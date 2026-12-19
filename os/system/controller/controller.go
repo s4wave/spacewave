@@ -31,17 +31,13 @@ import (
 var Version = controller.MustParseVersion("0.0.1")
 
 // ControllerID is the ID of the controller.
-const ControllerID = "os/system"
+const ControllerID = os_system.ConfigID
 
-// Controller runs a placed os/system node. While its World engine is up it
-// serves the Stager and the Space's blocks, read only, on the bus, and shows
-// the release the node binds as its status. A release it cannot read shows
-// as rejected. The console judges the signature, since only the Device's
-// pins can.
+// Controller runs a placed os/system node on its Device's bus.
 type Controller struct {
-	// le is the logger.
+	// le is the log entry.
 	le *logrus.Entry
-	// b is the bus the services are published on.
+	// b is the Device's bus, where the controller publishes its services.
 	b bus.Bus
 	// conf is the config.
 	conf *os_system.Config
@@ -62,11 +58,21 @@ type Controller struct {
 	// does not change with the World.
 	revision *os_system_stager.Revision
 
-	// reboot guards rebootRequested and wakes WatchRelease when RequestReboot
-	// releases a revision held at Ready to reboot.
+	// reboot guards currentReleaseSeqno, currentReleaseRoot, and
+	// approvedRebootRoot, waking WatchRelease streams when reboot approval
+	// changes. Only authoritative World observations (serve and RequestReboot)
+	// update currentReleaseRoot; individual WatchRelease streams never mutate
+	// shared state.
 	reboot broadcast.Broadcast
-	// rebootRequested records that a person or schedule triggered a reboot.
-	rebootRequested bool
+	// currentReleaseSeqno is the highest World seqno recorded in
+	// currentReleaseRoot so an older read never overwrites a newer release.
+	currentReleaseSeqno uint64
+	// currentReleaseRoot is the canonical root ref string of the authoritative
+	// bound release, or empty when absent or unreadable.
+	currentReleaseRoot string
+	// approvedRebootRoot is the immutable candidate image root approved by
+	// RequestReboot, or empty when no reboot is approved.
+	approvedRebootRoot string
 }
 
 // NewController constructs a system controller.
@@ -116,6 +122,11 @@ func (c *Controller) serve(ctx context.Context, eng world.Engine) error {
 		return err
 	}
 
+	// Reset the engine-scoped seqno floor and approval state before publishing
+	// services on the bus so WatchRelease and RequestReboot never see prior
+	// engine state and new approvals cannot be wiped by startup.
+	c.resetEngineState()
+
 	// Publish them on the bus for as long as eng serves.
 	invoker := bifrost_rpc.NewInvokerController(c.le, c.b, c.GetControllerInfo(), mux, nil)
 	release, err := c.b.AddController(ctx, invoker, nil)
@@ -124,15 +135,44 @@ func (c *Controller) serve(ctx context.Context, eng world.Engine) error {
 	}
 	defer release()
 
-	// Show each release the node binds.
-	return watchRelease(ctx, eng, c.conf.GetObjectKey(), func(r *os_release.Release, err error) error {
-		c.showRelease(r, err)
+	// Follow the authoritative bound release object.
+	return watchRelease(ctx, eng, c.conf.GetObjectKey(), func(seqno uint64, r *os_release.Release, err error) error {
+		c.showRelease(seqno, r, err)
 		return nil
 	})
 }
 
-// showRelease shows the release r, or the error reading it.
-func (c *Controller) showRelease(r *os_release.Release, err error) {
+// resetEngineState clears engine-scoped release tracking when a new World
+// engine begins serving.
+func (c *Controller) resetEngineState() {
+	// Reset seqno, current root, and approval under the reboot lock.
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	changed := c.approvedRebootRoot != ""
+	c.currentReleaseSeqno = 0
+	c.currentReleaseRoot = ""
+	c.approvedRebootRoot = ""
+	if changed {
+		l.Broadcast()
+	}
+}
+
+// showRelease shows the release r observed at seqno, or the error reading it.
+func (c *Controller) showRelease(seqno uint64, r *os_release.Release, err error) {
+	// Update the authoritative release root monotonically and clear any stale
+	// reboot approval if the release changed or disappeared.
+	if err == nil {
+		c.setAuthoritativeRelease(seqno, releaseRootString(r))
+	} else {
+		c.setAuthoritativeRelease(seqno, "")
+	}
+
+	// Report pinned nodes directly without advertising staged releases.
+	if c.isPinned() {
+		c.setStatus(s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, "pinned")
+		return
+	}
+
 	// Show the image root of a readable release.
 	if err == nil {
 		image, ierr := r.Image()
@@ -176,15 +216,20 @@ func (c *Controller) setStatus(state s4wave_device.DeviceCapabilityState, detail
 // setRevision stores the console's report, waking the watchers when it
 // changes the revisions.
 func (c *Controller) setRevision(r *os_system_stager.Revision) {
-	// Clear any pending reboot trigger once the Device reports a trial or idle
-	// accepted state.
-	if _, held := r.GetUpdate().(*os_system_stager.Revision_ReadyToReboot); !held {
-		rl := c.reboot.Lock()
-		if c.rebootRequested {
-			c.rebootRequested = false
-			rl.Broadcast()
+	// Clear any pending reboot approval once the Device enters Trial, or when
+	// RolledBack / Accepted reports the exact approved root so a stale startup
+	// report never clears a newer release's approval.
+	switch r.GetUpdate().(type) {
+	case *os_system_stager.Revision_Trial:
+		c.clearApprovedReboot()
+	case *os_system_stager.Revision_RolledBack:
+		if failed := r.GetRolledBack().MarshalString(); failed != "" {
+			c.clearApprovedRebootIfMatches(failed)
 		}
-		rl.Unlock()
+	case nil:
+		if accepted := r.GetAccepted().MarshalString(); accepted != "" {
+			c.clearApprovedRebootIfMatches(accepted)
+		}
 	}
 
 	// Store a changed report and wake its watchers.
@@ -197,28 +242,103 @@ func (c *Controller) setRevision(r *os_system_stager.Revision) {
 	l.Broadcast()
 }
 
-// requestReboot marks a held revision ready to reboot and wakes WatchRelease.
-func (c *Controller) requestReboot() {
-	// Record the reboot request once and wake any waiting WatchRelease stream.
+// clearApprovedReboot clears any active reboot approval and wakes watchers.
+func (c *Controller) clearApprovedReboot() {
+	// Drop any recorded approval root and broadcast if one was active.
 	l := c.reboot.Lock()
 	defer l.Unlock()
-	if c.rebootRequested {
+	if c.approvedRebootRoot == "" {
 		return
 	}
-	c.rebootRequested = true
+	c.approvedRebootRoot = ""
 	l.Broadcast()
 }
 
-// rebootState returns whether the configured policy holds reboots, whether a
-// reboot has been requested, and a channel closed on the next change.
-func (c *Controller) rebootState() (hold bool, requested bool, ch <-chan struct{}) {
-	// Derive hold from the configured policy and snapshot rebootRequested.
+// clearApprovedRebootIfMatches clears approvedRebootRoot only when it matches
+// root and wakes watchers.
+func (c *Controller) clearApprovedRebootIfMatches(root string) {
+	// Drop the approval only if it names root, preserving approvals for newer releases.
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	if c.approvedRebootRoot != root {
+		return
+	}
+	c.approvedRebootRoot = ""
+	l.Broadcast()
+}
+
+// setAuthoritativeRelease updates the controller's authoritative current
+// release root when seqno is at least currentReleaseSeqno, clearing any prior
+// approval whenever the release root changes or disappears.
+func (c *Controller) setAuthoritativeRelease(seqno uint64, root string) {
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	c.applyAuthoritativeReleaseLocked(seqno, root, &l)
+}
+
+// applyAuthoritativeReleaseLocked updates currentReleaseRoot if seqno is not
+// behind currentReleaseSeqno. The caller must hold c.reboot.
+func (c *Controller) applyAuthoritativeReleaseLocked(seqno uint64, root string, l *broadcast.Locked) {
+	// Ignore an out-of-order snapshot older than the last recorded seqno.
+	if seqno < c.currentReleaseSeqno {
+		return
+	}
+	c.currentReleaseSeqno = seqno
+	if root == c.currentReleaseRoot {
+		return
+	}
+	c.currentReleaseRoot = root
+	if c.approvedRebootRoot != "" {
+		c.approvedRebootRoot = ""
+		l.Broadcast()
+	}
+}
+
+// approveReboot atomically compares target against the authoritative release
+// observed at seqno (advancing currentReleaseRoot when seqno is current) and
+// records target as the sole approved reboot root. It refuses an empty target,
+// a pinned policy, an absent release, or a root mismatch.
+func (c *Controller) approveReboot(seqno uint64, observedRoot string, target *block.BlockRef) error {
+	// Reject an empty candidate root or a pinned policy before acquiring state.
+	if target.GetEmpty() {
+		return errors.New("request reboot: target_root is required")
+	}
+	if c.isPinned() {
+		return errors.New("request reboot: node reboot policy is pinned")
+	}
+	targetRoot := target.MarshalString()
+
+	// Atomically reconcile observedRoot against any newer seqno and verify exact match.
+	l := c.reboot.Lock()
+	defer l.Unlock()
+	c.applyAuthoritativeReleaseLocked(seqno, observedRoot, &l)
+	if c.currentReleaseRoot == "" {
+		return errors.New("request reboot: no active release")
+	}
+	if targetRoot != c.currentReleaseRoot {
+		return errors.Errorf("request reboot: target_root %s does not match current release %s", targetRoot, c.currentReleaseRoot)
+	}
+
+	// Record the verified target root once and wake waiting WatchRelease streams.
+	if c.approvedRebootRoot == targetRoot {
+		return nil
+	}
+	c.approvedRebootRoot = targetRoot
+	l.Broadcast()
+	return nil
+}
+
+// rebootState returns whether the configured policy holds reboots, the
+// immutable root currently approved for reboot (or empty), and a channel
+// closed on the next change.
+func (c *Controller) rebootState() (hold bool, approvedRoot string, ch <-chan struct{}) {
+	// Derive hold from the configured policy and snapshot approvedRebootRoot.
 	policy := c.conf.GetRebootPolicy()
 	hold = policy == os_system.RebootPolicy_REBOOT_POLICY_MANUAL ||
 		policy == os_system.RebootPolicy_REBOOT_POLICY_MAINTENANCE_WINDOW
 	l := c.reboot.Lock()
 	defer l.Unlock()
-	return hold, c.rebootRequested, l.WaitCh()
+	return hold, c.approvedRebootRoot, l.WaitCh()
 }
 
 // isPinned reports whether the node's policy pins the currently accepted
@@ -244,6 +364,19 @@ func (c *Controller) HandleDirective(context.Context, directive.Instance) ([]dir
 // Close releases the controller.
 func (c *Controller) Close() error {
 	return nil
+}
+
+// releaseRootString extracts the canonical root string from r, or empty if r
+// is nil or unreadable.
+func releaseRootString(r *os_release.Release) string {
+	if r == nil {
+		return ""
+	}
+	img, err := r.Image()
+	if err != nil {
+		return ""
+	}
+	return img.GetRootRef().MarshalString()
 }
 
 // _ is a type assertion

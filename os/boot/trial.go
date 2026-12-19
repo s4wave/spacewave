@@ -29,9 +29,12 @@ type Stop uint8
 const (
 	// PowerOff stops the machine: BusyBox poweroff, or the shell's exit.
 	PowerOff Stop = iota
-	// Reboot restarts the machine: BusyBox reboot, or a trial that missed its
-	// deadline or failed.
+	// Reboot restarts the machine into the active boot set (config.txt), used
+	// for BusyBox reboot, trial rollback, or boot-set recovery reboot.
 	Reboot
+	// RebootTryboot restarts the machine into a newly staged trial boot set
+	// using Pi 4's one-shot "0 tryboot" flag when tryboot.txt is present.
+	RebootTryboot
 )
 
 // trialRun watches a trial boot from its selection: once healthy closes, a

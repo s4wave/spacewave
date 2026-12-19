@@ -312,20 +312,10 @@ func readSysUint64(path string) (uint64, bool, error) {
 	return val, true, nil
 }
 
-// BootSetMountPath is the default mountpoint for a board's FAT32 boot partition.
-const BootSetMountPath = "/boot-set"
-
-// BootSetMountDir returns BootSetMountPath when it holds a mounted Pi 4 boot
-// partition, or "" otherwise.
-func BootSetMountDir() string {
-	if IsPi4BootPartition(BootSetMountPath) {
-		return BootSetMountPath
-	}
-	return ""
-}
-
 // mountBootSetPartition mounts the p1 sibling of a p2 backing device (such as
-// /dev/mmcblk0p1) at /boot-set as vfat when present.
+// /dev/mmcblk0p1) at /boot-set as vfat when SPACEWAVE_OS_BOOT_SET_SELECTOR=1
+// is set and the sibling partition exists. Default-off skips mounting FAT media
+// completely so production devices never expose or mutate the boot partition.
 func mountBootSetPartition(backingDev string) {
 	// Resolve the p1 sibling of a partitioned backing device.
 	if !strings.HasSuffix(backingDev, "p2") {
@@ -333,6 +323,10 @@ func mountBootSetPartition(backingDev string) {
 	}
 	bootDev := strings.TrimSuffix(backingDev, "p2") + "p1"
 	if _, err := os.Stat(bootDev); err != nil { //nolint:gosec // sibling /dev partition path
+		return
+	}
+	if !BootSetSelectorEnabled() {
+		println("SPACEWAVE_OS_BOOT_MOUNT_SKIP device=" + bootDev + " reason=selector-disabled")
 		return
 	}
 
@@ -348,25 +342,32 @@ func mountBootSetPartition(backingDev string) {
 }
 
 // RebootSystem restarts the machine, passing "0 tryboot" via LINUX_REBOOT_CMD_RESTART2
-// when a Pi 4 tryboot.txt is staged on the boot partition.
+// when a Pi 4 tryboot.txt is currently mounted on /boot-set. Callers that
+// unmount /boot-set before rebooting should capture ShouldTrybootReboot() prior
+// to unmount and invoke RebootSystemWithTryboot instead.
 func RebootSystem() error {
-	// Use Pi 4's native tryboot flag when a staged tryboot.txt is present.
-	if dir := BootSetMountDir(); dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, pi4TrybootFile)); err == nil {
-			println("SPACEWAVE_OS_REBOOT_TRYBOOT")
-			arg := []byte("0 tryboot\x00")
-			_, _, errno := unix.Syscall6(
-				unix.SYS_REBOOT,
-				unix.LINUX_REBOOT_MAGIC1,
-				unix.LINUX_REBOOT_MAGIC2,
-				unix.LINUX_REBOOT_CMD_RESTART2,
-				uintptr(unsafe.Pointer(&arg[0])), //nolint:gosec // NUL-terminated reboot arg
-				0,
-				0,
-			)
-			if errno == 0 {
-				return nil
-			}
+	return RebootSystemWithTryboot(ShouldTrybootReboot())
+}
+
+// RebootSystemWithTryboot restarts the machine, passing Pi 4's one-shot
+// "0 tryboot" command via LINUX_REBOOT_CMD_RESTART2 only when tryboot is true
+// and SPACEWAVE_OS_BOOT_SET_SELECTOR=1 is enabled.
+func RebootSystemWithTryboot(tryboot bool) error {
+	// Use Pi 4's native tryboot flag only when explicitly opted in and requested.
+	if tryboot && BootSetSelectorEnabled() {
+		println("SPACEWAVE_OS_REBOOT_TRYBOOT")
+		arg := []byte("0 tryboot\x00")
+		_, _, errno := unix.Syscall6(
+			unix.SYS_REBOOT,
+			unix.LINUX_REBOOT_MAGIC1,
+			unix.LINUX_REBOOT_MAGIC2,
+			unix.LINUX_REBOOT_CMD_RESTART2,
+			uintptr(unsafe.Pointer(&arg[0])), //nolint:gosec // NUL-terminated reboot arg
+			0,
+			0,
+		)
+		if errno == 0 {
+			return nil
 		}
 	}
 	return unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)

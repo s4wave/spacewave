@@ -3,7 +3,6 @@ package boot
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -91,6 +90,16 @@ type Selection struct {
 	accepted *block.BlockRef
 	// trial is the trial's authorization block while this boot tries it.
 	trial *block.BlockRef
+	// RebootRequired is true when boot-time recovery just flipped the durable
+	// boot-set selector to match accepted, so PID 1 must reboot into the newly
+	// promoted kernel/initramfs before opening or verifying rootfs.
+	RebootRequired bool
+	// TrialBootMismatch is true when a staged trial boot set exists on disk
+	// but reliable running-slot evidence is unavailable or does not match the
+	// staged trial slot (for example after a cold power cut before tryboot).
+	// PID 1 must reboot (non-tryboot) immediately so the next boot rolls back
+	// without serving or accepting an untried kernel/DTB/firmware.
+	TrialBootMismatch bool
 }
 
 // OnTrial reports whether this boot serves a trial, which must reach health
@@ -110,7 +119,9 @@ func (s *Selection) AcceptArgs(dir string) []string {
 
 // RunAcceptTrial accepts the trial that the four arguments after accept-trial
 // specify, as AcceptArgs wrote them: the image directory, the served root, and
-// the accepted and trial authorizations the boot selected.
+// the accepted and trial authorizations the boot selected. An optional fifth
+// argument overrides the boot-set directory; otherwise BootSetMountDir() is
+// used. Boot-set promotion errors are propagated rather than swallowed.
 func RunAcceptTrial(args []string) error {
 	// Decode the selection. An absent accepted slot is an empty argument.
 	sel := &Selection{Image: &bucket.ObjectRef{}}
@@ -120,36 +131,92 @@ func RunAcceptTrial(args []string) error {
 			return err
 		}
 	}
+	bootSetDir := BootSetMountDir()
+	if len(args) >= 5 {
+		bootSetDir = args[4]
+	}
+	return AcceptTrialWithBootSet(context.Background(), logrus.NewEntry(logrus.New()), args[0], bootSetDir, sel)
+}
 
-	// Publish the acceptance against the slots the boot selected from.
-	if err := AcceptTrial(context.Background(), logrus.NewEntry(logrus.New()), args[0], sel); err != nil {
+// AcceptTrialWithBootSet validates bootSetDir and reliable /proc running-slot
+// evidence against the trial image BEFORE committing accepted in dir, commits
+// AcceptTrial, and atomically switches the durable boot-set selector.
+func AcceptTrialWithBootSet(
+	ctx context.Context,
+	le *logrus.Entry,
+	dir, bootSetDir string,
+	sel *Selection,
+) error {
+	return AcceptTrialWithBootSetEvidence(ctx, le, dir, bootSetDir, sel, ReadRunningBootSlotEvidence("/proc"))
+}
+
+// AcceptTrialWithBootSetEvidence validates bootSetDir and ev against the trial
+// image BEFORE committing accepted in dir, refusing with zero mutations if
+// boot-set provenance is ambiguous/unsupported or ev does not confirm that the
+// staged trial boot set actually booted. Errors are propagated rather than
+// swallowed.
+func AcceptTrialWithBootSetEvidence(
+	ctx context.Context,
+	le *logrus.Entry,
+	dir, bootSetDir string,
+	sel *Selection,
+	ev BootSlotEvidence,
+) error {
+	// Require an active trial selection before touching bootSetDir or image.s4wave.
+	if !sel.OnTrial() {
+		return errors.New("accept: this boot serves no trial")
+	}
+
+	// Inspect whether this trial changes /boot-set relative to accepted without
+	// mutating image.s4wave or any FAT boot-set directory.
+	acceptedImage, err := readAuthorizedImageRef(ctx, dir, sel.trial, sel.Image.GetRootRef())
+	if err != nil {
+		return err
+	}
+	var prevAccepted *bucket.ObjectRef
+	if sel.accepted != nil {
+		prevAccepted, err = readAuthorizedImageRef(ctx, dir, sel.accepted, nil)
+		if err != nil {
+			return err
+		}
+	}
+	bootSetChanged, err := bootSetChangedInStore(ctx, le, dir, prevAccepted, acceptedImage)
+	if err != nil {
 		return err
 	}
 
-	// Promote any staged Pi 4 tryboot boot set to active now that the trial passed.
-	if IsPi4BootPartition("/boot-set") {
-		acceptPi4BootSetIfPresent()
+	// Default-off runtime switch retains prior rootfs-only acceptance and fails
+	// closed when a changed /boot-set requires firmware selector updates.
+	if !BootSetSelectorEnabled() {
+		if bootSetChanged {
+			println("SPACEWAVE_OS_BOOT_SET_DISABLED root=" + acceptedImage.GetRootRef().MarshalString())
+			return ErrBootSetSelectorDisabled
+		}
+		return AcceptTrial(ctx, le, dir, sel)
 	}
-	return nil
-}
+	if bootSetChanged && bootSetDir == "" {
+		return ErrBootSetDirRequired
+	}
 
-// acceptPi4BootSetIfPresent promotes /boot-set/trial to /boot-set/active when
-// tryboot.txt is present after a successful trial boot.
-func acceptPi4BootSetIfPresent() {
-	// Skip when no tryboot.txt was staged for this revision.
-	const dir = "/boot-set"
-	if _, err := os.Stat(filepath.Join(dir, pi4TrybootFile)); err != nil {
-		return
+	// Validate bootSetDir and running-slot evidence BEFORE committing accepted
+	// in image.s4wave so ambiguity or untried boot sets refuse cleanly.
+	if bootSetDir != "" {
+		if err := prepareAcceptedBootSet(ctx, le, dir, bootSetDir, acceptedImage, bootSetChanged, ev); err != nil {
+			return err
+		}
 	}
-	adapter, err := NewPi4BootSetAdapter(dir)
-	if err != nil {
-		return
+
+	// Publish the acceptance in image.s4wave now that bootSetDir is verified.
+	if err := AcceptTrial(ctx, le, dir, sel); err != nil {
+		return err
 	}
-	if err := adapter.AcceptBootSet(context.Background()); err != nil {
-		println("SPACEWAVE_OS_BOOT_SET_ACCEPT_ERR err=" + err.Error())
-		return
+	if bootSetDir == "" {
+		return nil
 	}
-	println("SPACEWAVE_OS_BOOT_SET_ACCEPTED dir=" + dir)
+
+	// Atomically promote the verified immutable boot-set slot and clear trial selector.
+	_, err = reconcileAcceptedBootSet(ctx, le, dir, bootSetDir, acceptedImage)
+	return err
 }
 
 // blockReader reads stored blocks, as a read-only image store does.
@@ -165,13 +232,44 @@ type blockReader interface {
 // recorded as rolled back, and the accepted revision is served. The store is
 // written only in those two cases, so an ordinary boot changes no byte.
 func SelectRevision(ctx context.Context, le *logrus.Entry, dir string, pinned []peer.ID) (*Selection, error) {
+	return SelectRevisionWithBootSet(ctx, le, dir, BootSetMountDir(), pinned)
+}
+
+// SelectRevisionWithBootSet chooses the revision this boot serves from dir and
+// reconciles any staged boot-set trial files under bootSetDir using reliable
+// running-slot evidence from /proc.
+func SelectRevisionWithBootSet(ctx context.Context, le *logrus.Entry, dir, bootSetDir string, pinned []peer.ID) (*Selection, error) {
+	return SelectRevisionWithBootSetEvidence(ctx, le, dir, bootSetDir, pinned, ReadRunningBootSlotEvidence("/proc"))
+}
+
+// SelectRevisionWithBootSetEvidence chooses the revision this boot serves from
+// dir and reconciles any staged boot-set trial files under bootSetDir using ev:
+//   - A pending trial that no boot has tried is marked attempted and verified
+//     against ev when a trial boot set is staged; if ev does not match (or is
+//     unavailable), TrialBootMismatch is set so PID 1 reboots cleanly to roll
+//     back instead of serving or accepting an untried kernel/DTB/firmware.
+//   - A trial already tried or not authorized is dropped and recorded as rolled
+//     back, and any staged immutable boot set proven not to belong to accepted
+//     is retired.
+//   - When serving accepted with no pending trial, any staged immutable boot
+//     set durably proven to match accepted is promoted (setting RebootRequired
+//     if the active selector changed), any proven orphan is retired, and any
+//     ambiguous or legacy data is preserved untouched.
+func SelectRevisionWithBootSetEvidence(ctx context.Context, le *logrus.Entry, dir, bootSetDir string, pinned []peer.ID, ev BootSlotEvidence) (*Selection, error) {
+	// Default-off runtime switch retains prior rootfs-only startup and rollback
+	// without reading, reconciling, or mutating any FAT boot-set directory.
+	if !BootSetSelectorEnabled() {
+		bootSetDir = ""
+	}
+
 	// Read and verify the revision roots in one read-only snapshot.
 	revs, err := readRevisions(ctx, dir, pinned)
 	if err != nil {
 		return nil, err
 	}
 
-	// Try a pending authorized trial once: mark it before serving it.
+	// Try a pending authorized trial once: mark it attempted before serving it,
+	// and verify reliable running-slot evidence when a trial boot set is staged.
 	trial := revs.trial
 	if trial.auth != nil && trial.err == nil && !trial.auth.EqualsRef(revs.attempted) {
 		err := setRevisionRoots(ctx, le, dir, nil, []block.NamedRoot{{Name: attemptedRoot, Previous: revs.attempted, Ref: trial.auth}})
@@ -181,17 +279,23 @@ func SelectRevision(ctx context.Context, le *logrus.Entry, dir string, pinned []
 		root := trial.image.GetRootRef().MarshalString()
 		println("SPACEWAVE_OS_TRIAL root=" + root)
 		println("SPACEWAVE_OS_AUTHORIZED signer=" + trial.signer.String() + " root=" + root)
-		return &Selection{Image: trial.image, accepted: revs.accepted.auth, trial: trial.auth}, nil
+		mismatch := false
+		if bootErr := verifyRunningTrialBootSet(bootSetDir, ev); bootErr != nil {
+			mismatch = true
+			println("SPACEWAVE_OS_TRIAL_BOOT_MISMATCH err=" + bootErr.Error())
+		}
+		return &Selection{Image: trial.image, accepted: revs.accepted.auth, trial: trial.auth, TrialBootMismatch: mismatch}, nil
 	}
 
 	// Drop a trial already tried or not authorized, recording its root.
 	if trial.auth != nil {
-		if err := rollBack(ctx, le, dir, revs); err != nil {
+		if err := rollBack(ctx, le, dir, bootSetDir, revs); err != nil {
 			return nil, err
 		}
 	}
 
-	// Serve the accepted revision.
+	// Verify the accepted revision before reconciling any staged boot set
+	// against it so ambiguous or unreadable states never discard boot files.
 	accepted := revs.accepted
 	if accepted.auth == nil {
 		return nil, errors.New("image store holds no accepted revision; install a card first")
@@ -199,8 +303,19 @@ func SelectRevision(ctx context.Context, le *logrus.Entry, dir string, pinned []
 	if accepted.err != nil {
 		return nil, accepted.err
 	}
+	rebootRequired := false
+	if trial.auth == nil {
+		promoted, rerr := reconcileAcceptedBootSet(ctx, le, dir, bootSetDir, accepted.image)
+		if rerr != nil {
+			println("SPACEWAVE_OS_BOOT_SET_RECONCILE_ERR err=" + rerr.Error())
+		}
+		rebootRequired = promoted
+	}
 	println("SPACEWAVE_OS_AUTHORIZED signer=" + accepted.signer.String() + " root=" + accepted.image.GetRootRef().MarshalString())
-	return &Selection{Image: accepted.image, accepted: accepted.auth}, nil
+	if rebootRequired {
+		println("SPACEWAVE_OS_BOOT_SET_REBOOT_REQUIRED root=" + accepted.image.GetRootRef().MarshalString())
+	}
+	return &Selection{Image: accepted.image, accepted: accepted.auth, RebootRequired: rebootRequired}, nil
 }
 
 // AcceptTrial makes the trial sel serves the accepted revision, in one publish
@@ -245,17 +360,15 @@ func AuthorizeImage(ctx context.Context, le *logrus.Entry, dir string, signed *p
 	})
 }
 
-// StageRevision copies the revision signed authorizes from src, a store that
-// serves each block with its child list, such as another image store or a
-// Space's bucket, into the image store in dir and publishes it as the trial,
-// with its authorization, in one commit that also frees the record of the
-// last trial that rolled back, so the roots tell what the last update did. It
-// refuses while another trial is pending. It returns the number of blocks it
-// copied.
-func StageRevision(ctx context.Context, le *logrus.Entry, dir string, src block.StoreOps, signed *peer.SignedMsg, image *bucket.ObjectRef) (_ int, retErr error) {
-	// Build the authorization before copying, so a bad one copies nothing.
-	auth, err := authorizationBlock(signed, image)
-	if err != nil {
+// CopyRevision validates signed against image and copies every block of
+// image's graph that the image store in dir lacks from src, without
+// publishing the trial root. Under a manual or maintenance-window reboot
+// policy this pre-stages the blocks so a held revision can wait at
+// ReadyToReboot without altering boot selection if the operator refuses or the
+// machine restarts before approval. It returns the number of blocks copied.
+func CopyRevision(ctx context.Context, le *logrus.Entry, dir string, src block.StoreOps, signed *peer.SignedMsg, image *bucket.ObjectRef) (_ int, retErr error) {
+	// Validate the authorization before opening or writing to the image store.
+	if _, err := authorizationBlock(signed, image); err != nil {
 		return 0, err
 	}
 	vol, err := openImageWriter(ctx, le, dir)
@@ -264,28 +377,60 @@ func StageRevision(ctx context.Context, le *logrus.Entry, dir string, src block.
 	}
 	defer func() { retErr = errors.Join(retErr, vol.Close()) }()
 
-	// Copy the blocks the store lacks.
-	copied, err := copyRevision(ctx, vol, src, image.GetRootRef())
+	// Copy only the blocks the store lacks so repeated runs copy nothing.
+	return copyRevision(ctx, vol, src, image.GetRootRef())
+}
+
+// PublishTrial publishes a previously copied revision as the pending trial
+// root in dir, with its authorization, in one atomic commit that also frees
+// the record of the last trial that rolled back. It refuses while another
+// trial is pending.
+func PublishTrial(ctx context.Context, le *logrus.Entry, dir string, signed *peer.SignedMsg, image *bucket.ObjectRef) (retErr error) {
+	// Build the authorization block before opening the store.
+	auth, err := authorizationBlock(signed, image)
 	if err != nil {
-		return copied, err
+		return err
 	}
+	vol, err := openImageWriter(ctx, le, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, vol.Close()) }()
 
 	// Publish the trial and free the last rollback's record, so the roots
 	// alone tell whether the newest trial rolled back. The writer is the
 	// store's only one, so the record read here is current.
 	rolledBack, err := vol.GetBucketRoot(ctx, imageBucket, rolledBackRoot)
 	if err != nil {
-		return copied, err
+		return err
 	}
 	roots := []block.NamedRoot{{Name: trialRoot, Ref: auth.Ref}}
 	if rolledBack != nil {
 		roots = append(roots, block.NamedRoot{Name: rolledBackRoot, Previous: rolledBack})
 	}
-	err = vol.SetBucketRoots(ctx, imageBucket, []*block.PutBatchEntry{auth}, roots)
+	if err := vol.SetBucketRoots(ctx, imageBucket, []*block.PutBatchEntry{auth}, roots); err != nil {
+		return err
+	}
+	println("SPACEWAVE_OS_STAGED root=" + image.GetRootRef().MarshalString())
+	return nil
+}
+
+// StageRevision copies the revision signed authorizes from src, a store that
+// serves each block with its child list, such as another image store or a
+// Space's bucket, into the image store in dir and publishes it as the trial,
+// with its authorization, in one commit that also frees the record of the
+// last trial that rolled back, so the roots tell what the last update did. It
+// refuses while another trial is pending. It returns the number of blocks it
+// copied.
+func StageRevision(ctx context.Context, le *logrus.Entry, dir string, src block.StoreOps, signed *peer.SignedMsg, image *bucket.ObjectRef) (int, error) {
+	// Copy missing blocks first, then atomically publish the trial root.
+	copied, err := CopyRevision(ctx, le, dir, src, signed, image)
 	if err != nil {
 		return copied, err
 	}
-	println("SPACEWAVE_OS_STAGED root=" + image.GetRootRef().MarshalString())
+	if err := PublishTrial(ctx, le, dir, signed, image); err != nil {
+		return copied, err
+	}
 	return copied, nil
 }
 
@@ -340,8 +485,9 @@ func OpenImageStore(ctx context.Context, le *logrus.Entry, dir string) (_ *volum
 }
 
 // rollBack drops the pending trial and records its root as rolled back, in
-// one publish, and reports the rollback on the console.
-func rollBack(ctx context.Context, le *logrus.Entry, dir string, revs *revisions) error {
+// one publish, reports the rollback on the console, and cleans up any staged
+// boot-set trial under bootSetDir.
+func rollBack(ctx context.Context, le *logrus.Entry, dir, bootSetDir string, revs *revisions) error {
 	// Free the trial and attempted names.
 	trial := revs.trial
 	roots := []block.NamedRoot{{Name: trialRoot, Previous: trial.auth}}
@@ -374,6 +520,15 @@ func rollBack(ctx context.Context, le *logrus.Entry, dir string, revs *revisions
 		return err
 	}
 	println("SPACEWAVE_OS_ROLLED_BACK root=" + root.MarshalString() + " reason=" + reason)
+
+	// Reconcile any staged boot-set trial against the verified accepted image
+	// so failed trial files are discarded while accepted or ambiguous files are
+	// preserved.
+	if revs.accepted.auth != nil && revs.accepted.err == nil {
+		if _, err := reconcileAcceptedBootSet(ctx, le, dir, bootSetDir, revs.accepted.image); err != nil {
+			println("SPACEWAVE_OS_BOOT_SET_RECONCILE_ERR err=" + err.Error())
+		}
+	}
 	return nil
 }
 

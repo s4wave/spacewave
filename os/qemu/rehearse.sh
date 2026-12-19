@@ -4,16 +4,32 @@
 # creates its data Volume, reports ready, writes and syncs a file in that
 # Volume, and closes every store on poweroff; when the kill trial then keeps
 # every acknowledged record across two SIGKILLs; when the revision trial moves
-# the guest to a staged revision across power cuts in staging and in the trial
-# boot, and rolls a broken one back, with that file intact; and when a copy whose card an unpinned signer authorized refuses to
-# boot. Run it in the os/qemu tool image
-# with /dev/kvm, as the rehearsal Step does.
+# the guest to a staged revision with a revision-identity marker across power
+# cuts in staging and in the trial boot, rolls a broken trial back, and drops
+# an unapproved-signer trial with that file intact; and when a copy whose card
+# an unpinned signer authorized refuses to boot. Run it in the os/qemu tool
+# image with /dev/kvm, as the rehearsal Step does, or directly on a Linux host
+# with ACCEL=tcg and BUSYBOX=/path/to/static-busybox.
 # Usage: rehearse.sh IMAGES IMAGE INIT RECEIPT
 #   IMAGES holds bzImage and rootfs.cpio.lz4; IMAGE is the image store the
 #   install Step also writes; INIT is the static spacewave-init that writes a
 #   rehearsal card; RECEIPT is a directory written only after every check
 #   passes, whose root file names the image root the guest authorized and
 #   booted, so a signer can refuse a receipt for another image.
+# Optional environment variables:
+#   BUSYBOX                            path to static busybox (default: /bin/busybox)
+#   REHEARSAL_REVISION_MARKER          revision-identity marker seeded into the
+#                                      staged good revision (/etc/spacewave-option-trace);
+#                                      proves revision identity only, never package
+#                                      or kernel capability (default:
+#                                      SPACEWAVE_OS_REVISION_MARKER=fixture-good)
+#   REHEARSAL_CAPABILITY_PROBES        opt-in comma-separated real guest probes
+#                                      executed via capability_probe.py (for
+#                                      example: jq,wireguard on a Forge-built board)
+#   REHEARSAL_NEGATIVE_CAPABILITY_PROBES
+#                                      opt-in comma-separated real guest probes
+#                                      expected to FAIL on a fixture carrying only
+#                                      the revision-identity marker
 # The guest's console streams to stdout, so a failed boot keeps its log.
 set -eu
 
@@ -26,6 +42,15 @@ image=$2
 init=$3
 receipt=$4
 tools=$(cd "$(dirname "$0")" && pwd)
+busybox=${BUSYBOX:-/bin/busybox}
+revision_marker=${REHEARSAL_REVISION_MARKER:-${REHEARSAL_OPTION_LINE:-SPACEWAVE_OS_REVISION_MARKER=fixture-good}}
+capability_probes=${REHEARSAL_CAPABILITY_PROBES:-}
+negative_capability_probes=${REHEARSAL_NEGATIVE_CAPABILITY_PROBES:-}
+
+if [ ! -x "$busybox" ]; then
+    echo "rehearsal failed: static busybox not executable at $busybox (set BUSYBOX)" >&2
+    exit 2
+fi
 
 # Copy the image and leave the data Volume absent, so the boot pins, verifies
 # and creates it as an install does.
@@ -36,26 +61,42 @@ mkdir -m 700 "$fixture/root"
 cp -R "$image" "$fixture/root/image"
 chmod -R u+w "$fixture/root/image"
 
-# Seed two revisions for the guest to stage under the image's transform, as a
-# Space builds each revision under its own: good, which differs from the image
-# by one file, and broken, whose workload is an init one byte longer than the
-# boot set's, so its image check fails. Seeding reads the built image, which
-# the card's authorization below makes the accepted revision.
-mkdir -p "$fixture/revision/etc" "$fixture/root/staging/good" "$fixture/root/staging/broken"
+# Seed three revisions for the guest to stage under the image's transform, as a
+# Space builds each revision under its own: good, which adds revision-identity
+# markers only; broken, whose workload is an init one byte longer than the boot
+# set's, so its image check fails; and unapproved, a valid image signed by a
+# second key the guest never pinned. Seeding reads the built image, which the
+# card's authorization below makes the accepted revision.
+mkdir -p "$fixture/revision/etc" "$fixture/root/staging/good" "$fixture/root/staging/broken" "$fixture/root/staging/unapproved"
 echo good > "$fixture/revision/etc/spacewave-revision"
-tar -C "$fixture/revision" -cf "$fixture/revision.tar" etc/spacewave-revision
-GOMAXPROCS=2 "$fixture/init" seed-revision "$fixture/root/image" "$fixture/root/staging/good/image" /bin/busybox "$fixture/revision.tar"
+printf '%s\n' "$revision_marker" > "$fixture/revision/etc/spacewave-option-trace"
+tar -C "$fixture/revision" -cf "$fixture/revision.tar" etc/spacewave-revision etc/spacewave-option-trace
+GOMAXPROCS=2 "$fixture/init" seed-revision "$fixture/root/image" "$fixture/root/staging/good/image" "$busybox" "$fixture/revision.tar"
 cp "$fixture/init" "$fixture/broken-init"
 printf x >> "$fixture/broken-init"
-GOMAXPROCS=2 "$fixture/broken-init" seed-revision "$fixture/root/image" "$fixture/root/staging/broken/image" /bin/busybox "$fixture/revision.tar"
+GOMAXPROCS=2 "$fixture/broken-init" seed-revision "$fixture/root/image" "$fixture/root/staging/broken/image" "$busybox" "$fixture/revision.tar"
+mkdir -p "$fixture/unapproved/etc"
+echo unapproved > "$fixture/unapproved/etc/spacewave-revision"
+tar -C "$fixture/unapproved" -cf "$fixture/unapproved.tar" etc/spacewave-revision
+GOMAXPROCS=2 "$fixture/init" seed-revision "$fixture/root/image" "$fixture/root/staging/unapproved/image" "$busybox" "$fixture/unapproved.tar"
 
-# Authorize the image with a throwaway signer, and sign both revisions with
-# the same key.
+# Authorize the image with a throwaway signer, sign good and broken with the
+# same pinned key, and sign unapproved with a distinct unpinned key.
 GOMAXPROCS=2 "$fixture/init" rehearsal-card "$fixture/root/image" "$fixture/key"
 for revision in good broken; do
     GOMAXPROCS=2 "$fixture/init" rehearsal-sign "$fixture/root/staging/$revision/image" "$fixture/key" \
         "$fixture/root/staging/$revision/authorization"
 done
+
+# Prepare the unpinned key via the first-boot refusal copy so both the card
+# refusal trial and the runtime unapproved-revision trial share a real key that
+# the guest never pinned.
+mkdir -m 700 "$fixture/refused" "$fixture/refused/data"
+cp -R "$image" "$fixture/refused/image"
+chmod -R u+w "$fixture/refused/image"
+GOMAXPROCS=2 "$fixture/init" rehearsal-card "$fixture/refused/image" "$fixture/refused-key"
+GOMAXPROCS=2 "$fixture/init" rehearsal-sign "$fixture/root/staging/unapproved/image" "$fixture/refused-key" \
+    "$fixture/root/staging/unapproved/authorization"
 
 # Write the store as ext4 (no Btrfs CoW beneath s4db) on a 4 GiB disk, which
 # clears the data Volume's disk reserve once first boot grows the store.
@@ -93,6 +134,16 @@ if [ ! -f "$fixture/stopped" ]; then
     exit 1
 fi
 
+# Opt-in real guest capability probe on the initial booted image (for example,
+# proving real jq JSON transformation and WireGuard kernel/module presence on a
+# Forge-built board image before staging fixture revisions).
+if [ -n "$capability_probes" ]; then
+    timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/capability_probe.py" \
+        --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
+        --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img" \
+        --require "$capability_probes"
+fi
+
 # Kill the guest twice mid-write on the same disk; every record it
 # acknowledged must survive each reopen.
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/kill_trial.py" \
@@ -100,19 +151,30 @@ timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/kill_trial.py" \
     --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img"
 
 # Stage good across a power cut, survive a cut trial boot by rolling back and
-# restaging, accept good, then stage broken and boot back to good; the data
-# Volume keeps the probe the first boot wrote.
+# restaging, accept good and verify its revision-identity marker inside the
+# running guest, stage broken and roll back to good, then stage unapproved and
+# verify it is dropped as unpinned while good and the data Volume probe stay
+# intact.
 timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/revision_trial.py" \
     --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
-    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img"
+    --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img" \
+    --option-trace "$revision_marker"
 
-# Pin the first card's signer on a fresh copy whose card a second throwaway
-# key signed, as a card rewritten after first boot would be; the boot must
-# refuse the image before opening it or its data.
-mkdir -m 700 "$fixture/refused" "$fixture/refused/data"
-cp -R "$image" "$fixture/refused/image"
-chmod -R u+w "$fixture/refused/image"
-GOMAXPROCS=2 "$fixture/init" rehearsal-card "$fixture/refused/image" "$fixture/refused-key"
+# Opt-in negative capability test on the accepted good fixture revision: proves
+# that carrying /etc/spacewave-option-trace alone cannot satisfy real jq or
+# WireGuard capability probes.
+if [ -n "$negative_capability_probes" ]; then
+    timeout -k 30 "${REHEARSAL_TIMEOUT:-600}" python3 "$tools/capability_probe.py" \
+        --accel "${ACCEL:-kvm}" --kernel "$images/bzImage" \
+        --initramfs "$images/rootfs.cpio.lz4" --disk "$fixture/disk.img" \
+        --require "$negative_capability_probes" \
+        --assert-marker "$revision_marker" \
+        --expect-fail
+fi
+
+# Pin the first card's signer on the refusal copy whose card the second
+# throwaway key signed, as a card rewritten after first boot would be; the boot
+# must refuse the image before opening it or its data.
 install -m 600 "$fixture/root/image/signers" "$fixture/refused/data/pinned-signers"
 truncate -s 256M "$fixture/refused.img"
 mke2fs -t ext4 -q -F -d "$fixture/refused" -E resize=16G "$fixture/refused.img"
@@ -129,4 +191,8 @@ if [ -z "$booted" ]; then
 fi
 mkdir -p "$fixture/receipt"
 printf '%s\n' "$booted" > "$fixture/receipt/root"
+printf '%s\n' "$revision_marker" > "$fixture/receipt/revision-marker"
+if [ -n "$capability_probes" ]; then
+    printf '%s\n' "$capability_probes" > "$fixture/receipt/capability-probes"
+fi
 mv "$fixture/receipt" "$receipt"

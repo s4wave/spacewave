@@ -74,9 +74,14 @@ message WatchReleaseResponse {
   bool reboot_requested = 3;
 }
 
-// RequestRebootRequest triggers a reboot into a revision held at Ready to
-// reboot.
-message RequestRebootRequest {}
+// RequestRebootRequest triggers a reboot into a specific staged revision held
+// at Ready to reboot. The node refuses an empty target_root or one that does
+// not match its authoritative current release.
+message RequestRebootRequest {
+  // TargetRoot is the immutable image root ref approved for reboot.
+  // ref: wire, immutable candidate image root approved by the caller
+  .block.BlockRef target_root = 1;
+}
 
 // RequestRebootResponse acknowledges RequestReboot.
 message RequestRebootResponse {}

@@ -149,7 +149,14 @@ func main() {
 	} else {
 		err = boot.Run(ctx, workload, store)
 	}
+	tryboot := false
 	if pid1 && store != "" {
+		// Decide Pi 4 tryboot BEFORE unmounting /boot-set, and only when
+		// entering a newly staged trial (never on rollback or recovery reboot).
+		if stop == boot.RebootTryboot {
+			tryboot = boot.ShouldTrybootReboot()
+		}
+
 		// Console cleanup joined users and closed every store before backing unmount.
 		paths := []string{"/store"}
 		if os.Getenv("SPACEWAVE_OS_CONFIG") != "" {
@@ -168,7 +175,7 @@ func main() {
 	}
 	if err != nil {
 		println("SPACEWAVE_OS_FAILED: " + err.Error())
-		if console && stop != boot.Reboot {
+		if console && stop != boot.Reboot && stop != boot.RebootTryboot {
 			finish(err)
 		}
 	} else {
@@ -176,9 +183,9 @@ func main() {
 	}
 	if pid1 {
 		unix.Sync()
-		if stop == boot.Reboot {
+		if stop == boot.Reboot || stop == boot.RebootTryboot {
 			println("SPACEWAVE_OS_REBOOT")
-			finish(boot.RebootSystem())
+			finish(boot.RebootSystemWithTryboot(tryboot))
 		} else {
 			println("SPACEWAVE_OS_POWEROFF")
 			finish(unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF))
@@ -225,7 +232,7 @@ var storeCommands = map[string]storeCommand{
 	"stage": {"IMAGE-DIRECTORY SOURCE-IMAGE-DIRECTORY AUTHORIZATION", 3, 3, func(args []string) error {
 		return stageImage(args[0], args[1], args[2])
 	}},
-	"accept-trial":  {"IMAGE-DIRECTORY ROOT ACCEPTED TRIAL", 4, 4, boot.RunAcceptTrial},
+	"accept-trial":  {"IMAGE-DIRECTORY ROOT ACCEPTED TRIAL [BOOT-SET-DIR]", 4, 5, boot.RunAcceptTrial},
 	"stage-release": {"IMAGE-DIRECTORY DATA-DIRECTORY [BOOT-SET-DIR]", 2, 3, boot.RunStageRelease},
 	"seed-data": {"ABSENT-DIRECTORY", 1, 1, func(args []string) error {
 		return seedData(args[0])

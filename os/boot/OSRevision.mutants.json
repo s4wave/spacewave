@@ -7,7 +7,7 @@
         "                 /\\ UNCHANGED roots"
       ]
     ],
-    "expect": "TrialOnce"
+    "expect": "TrialSettles"
   },
   {
     "name": "the node restages a revision that rolled back",
@@ -23,8 +23,8 @@
     "name": "the trial is accepted before its daemon is healthy",
     "replace": [
       [
-        "Accept == /\\ phase = \"healthy\"",
-        "Accept == /\\ phase \\in {\"serving\", \"healthy\"}"
+        "AcceptRootfs == /\\ phase = \"healthy\"",
+        "AcceptRootfs == /\\ phase \\in {\"serving\", \"healthy\"}"
       ]
     ],
     "expect": "AcceptedGood"
@@ -53,10 +53,168 @@
     "name": "publishing a trial keeps the last rollback's record",
     "replace": [
       [
-        "           /\\ roots' = [roots EXCEPT !.trial = placed, !.attempted = None,\n                                     !.rolledBack = None]",
-        "           /\\ roots' = [roots EXCEPT !.trial = placed, !.attempted = None]"
+        "           /\\ roots' = [roots EXCEPT !.trial = stageCand, !.attempted = None,\n                                     !.rolledBack = None]",
+        "           /\\ roots' = [roots EXCEPT !.trial = stageCand, !.attempted = None]"
       ]
     ],
     "expect": "RootsTellOutcome"
+  },
+  {
+    "name": "replacing a release keeps the earlier reboot approval",
+    "replace": [
+      [
+        "            /\\ approved' = None\n            /\\ UNCHANGED <<phase, serving, roots, present, everApproved,\n                           stageCand, readySlots, trashSlots, activeSlot,",
+        "            /\\ UNCHANGED <<phase, serving, roots, present, approved, everApproved,\n                           stageCand, readySlots, trashSlots, activeSlot,"
+      ]
+    ],
+    "expect": "ApprovalMatchesPlaced"
+  },
+  {
+    "name": "deleting a release keeps the earlier reboot approval",
+    "replace": [
+      [
+        "                 /\\ approved' = None\n                 /\\ UNCHANGED <<phase, serving, roots, present, everPlaced,\n                                everApproved, stageCand, readySlots,",
+        "                 /\\ UNCHANGED <<phase, serving, roots, present, everPlaced,\n                                approved, everApproved, stageCand, readySlots,"
+      ]
+    ],
+    "expect": "ApprovalMatchesPlaced"
+  },
+  {
+    "name": "publishing a trial before writing the trial boot-set selector",
+    "replace": [
+      [
+        "           /\\ approved = stageCand /\\ trialSlot = stageCand\n           /\\ trialSlot \\in readySlots",
+        "           /\\ approved = stageCand"
+      ]
+    ],
+    "expect": "TrialBootSetMatched"
+  },
+  {
+    "name": "rollback leaves the failed trial selector on disk",
+    "replace": [
+      [
+        "    /\\ trialSlot' = IF trialSlot # None /\\ trialSlot # Accepted\n                    THEN None ELSE trialSlot\n    /\\ phase' = \"retiringRollbackSlot\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, readySlots, trashSlots,\n                   activeSlot, bootMode, runningBootSet, trialServes, cuts,",
+        "    /\\ phase' = \"retiringRollbackSlot\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, readySlots, trashSlots,\n                   activeSlot, trialSlot, bootMode, runningBootSet, trialServes, cuts,"
+      ]
+    ],
+    "expect": "RollbackBootSetClean"
+  },
+  {
+    "name": "staging a boot set and trial selector without reboot approval",
+    "replace": [
+      [
+        "StageImmutableSlot ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ approved = stageCand /\\ trialSlot = None",
+        "StageImmutableSlot ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ trialSlot = None"
+      ],
+      [
+        "WriteTrialSelector ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ approved = stageCand /\\ trialSlot = None",
+        "WriteTrialSelector ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ trialSlot = None"
+      ]
+    ],
+    "expect": "BootSetAndTrialApproved"
+  },
+  {
+    "name": "boot recovery blindly deletes an unpromoted accepted trial selector instead of flipping activeSlot",
+    "replace": [
+      [
+        "RecoverAcceptSelector ==\n    /\\ phase = \"selecting\" /\\ Trial = None /\\ Accepted \\in Signed\n    /\\ trialSlot # None /\\ trialSlot = Accepted /\\ trialSlot \\in readySlots\n    /\\ activeSlot # trialSlot\n    /\\ activeSlot' = trialSlot\n    /\\ UNCHANGED <<phase, serving, roots, present, placed, everPlaced,\n                   superseded, approved, everApproved, stageCand, readySlots,\n                   trashSlots, trialSlot, bootMode, runningBootSet,",
+        "RecoverAcceptSelector ==\n    /\\ phase = \"selecting\" /\\ Trial = None /\\ Accepted \\in Signed\n    /\\ trialSlot # None /\\ trialSlot = Accepted /\\ trialSlot \\in readySlots\n    /\\ activeSlot # trialSlot\n    /\\ trialSlot' = None\n    /\\ UNCHANGED <<phase, serving, roots, present, placed, everPlaced,\n                   superseded, approved, everApproved, stageCand, readySlots,\n                   trashSlots, activeSlot, bootMode, runningBootSet,"
+      ]
+    ],
+    "expect": "TrialSettles"
+  },
+  {
+    "name": "accepting a trial swallows activeSlot promotion",
+    "replace": [
+      [
+        "FlipActiveSelector ==\n    /\\ phase = \"acceptingSelector\"\n    /\\ activeSlot' = IF trialSlot # None /\\ trialSlot = Accepted /\\ trialSlot \\in readySlots\n                     THEN trialSlot ELSE activeSlot\n    /\\ phase' = \"clearingTrialSelector\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, readySlots, trashSlots,\n                   trialSlot, bootMode, runningBootSet, trialServes, cuts,",
+        "FlipActiveSelector ==\n    /\\ phase = \"acceptingSelector\"\n    /\\ trialSlot' = None\n    /\\ phase' = \"clearingTrialSelector\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, readySlots, trashSlots,\n                   activeSlot, bootMode, runningBootSet, trialServes, cuts,"
+      ]
+    ],
+    "expect": "AcceptedBootSetMatched"
+  },
+  {
+    "name": "publishing a pre-approved candidate after the release was deleted or replaced",
+    "replace": [
+      [
+        "Publish == /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n           /\\ approved = stageCand /\\ trialSlot = stageCand\n           /\\ trialSlot \\in readySlots",
+        "Publish == /\\ phase = \"healthy\" /\\ serving = Accepted /\\ Trial = None\n           /\\ stageCand # None /\\ stageCand \\in present /\\ trialSlot = stageCand\n           /\\ trialSlot \\in readySlots"
+      ]
+    ],
+    "expect": "NeverPublishSuperseded"
+  },
+  {
+    "name": "cancelling a release after boot-set staging leaves an orphan trial selector on disk",
+    "replace": [
+      [
+        "               /\\ trialSlot' = IF trialSlot = stageCand THEN None ELSE trialSlot\n               /\\ stageCand' = None\n               /\\ UNCHANGED <<phase, serving, roots, present, placed,\n                              everPlaced, superseded, approved, everApproved,\n                              readySlots, trashSlots, activeSlot, bootMode,",
+        "               /\\ stageCand' = None\n               /\\ UNCHANGED <<phase, serving, roots, present, placed,\n                              everPlaced, superseded, approved, everApproved,\n                              readySlots, trashSlots, activeSlot, trialSlot, bootMode,"
+      ]
+    ],
+    "expect": "AcceptedBootSetMatched"
+  },
+  {
+    "name": "power cut retains volatile in-memory reboot approval",
+    "replace": [
+      [
+        "            /\\ bootMode' = \"normal\" /\\ approved' = None /\\ stageCand' = None\n            /\\ cuts' = cuts + 1\n            /\\ UNCHANGED <<roots, present, placed, everPlaced, superseded,\n                           everApproved, readySlots, trashSlots, activeSlot,",
+        "            /\\ bootMode' = \"normal\" /\\ stageCand' = None\n            /\\ cuts' = cuts + 1\n            /\\ UNCHANGED <<roots, present, placed, everPlaced, superseded,\n                           approved, everApproved, readySlots, trashSlots, activeSlot,"
+      ]
+    ],
+    "expect": "ApprovalMatchesPlaced"
+  },
+  {
+    "name": "garbage collection retires the active boot slot while config.txt selects it",
+    "replace": [
+      [
+        "    /\\ r # activeSlot /\\ r # trialSlot /\\ r # Accepted /\\ r # Trial",
+        "    /\\ r # trialSlot /\\ r # Trial"
+      ]
+    ],
+    "expect": "FirmwareBootableAlways"
+  },
+  {
+    "name": "staging writes the trial selector before the immutable slot is ready on disk",
+    "replace": [
+      [
+        "WriteTrialSelector ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ approved = stageCand /\\ trialSlot = None\n    /\\ stageCand \\in readySlots",
+        "WriteTrialSelector ==\n    /\\ CanStage /\\ stageCand = placed /\\ stageCand \\in present\n    /\\ approved = stageCand /\\ trialSlot = None"
+      ]
+    ],
+    "expect": "FirmwareBootableAlways"
+  },
+  {
+    "name": "rollback retires the failed slot before clearing the trial selector",
+    "replace": [
+      [
+        "ClearRollbackSelector ==\n    /\\ phase = \"clearingRollbackSelector\"\n    /\\ trialSlot' = IF trialSlot # None /\\ trialSlot # Accepted\n                    THEN None ELSE trialSlot\n    /\\ phase' = \"retiringRollbackSlot\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, readySlots, trashSlots,\n                   activeSlot, bootMode, runningBootSet, trialServes, cuts,",
+        "ClearRollbackSelector ==\n    /\\ phase = \"clearingRollbackSelector\"\n    /\\ readySlots' = IF trialSlot # None /\\ trialSlot # Accepted\n                     THEN readySlots \\ {trialSlot} ELSE readySlots\n    /\\ phase' = \"retiringRollbackSlot\"\n    /\\ UNCHANGED <<serving, roots, present, placed, everPlaced, superseded,\n                   approved, everApproved, stageCand, trashSlots,\n                   activeSlot, trialSlot, bootMode, runningBootSet, trialServes, cuts,"
+      ]
+    ],
+    "expect": "FirmwareBootableAlways"
+  },
+  {
+    "name": "boot recovery serves accepted without rebooting into the newly promoted boot slot",
+    "replace": [
+      [
+        "ServeAccepted == /\\ phase \\in {\"selecting\", \"rolledBack\"} /\\ Trial = None\n                 /\\ Accepted \\in Signed /\\ trialSlot = None\n                 /\\ runningBootSet = Accepted",
+        "ServeAccepted == /\\ phase \\in {\"selecting\", \"rolledBack\"} /\\ Trial = None\n                 /\\ Accepted \\in Signed /\\ trialSlot = None"
+      ]
+    ],
+    "expect": "ServedMatchesRunningBootSet"
+  },
+  {
+    "name": "trial boot serves and accepts an untried kernel boot set after cold boot of activeSlot",
+    "replace": [
+      [
+        "ServeTrial == /\\ phase = \"trying\" /\\ runningBootSet = Trial",
+        "ServeTrial == /\\ phase = \"trying\""
+      ],
+      [
+        "AcceptRootfs == /\\ phase = \"healthy\" /\\ Trial # None /\\ serving = Trial\n                /\\ runningBootSet = Trial",
+        "AcceptRootfs == /\\ phase = \"healthy\" /\\ Trial # None /\\ serving = Trial"
+      ]
+    ],
+    "expect": "ServedMatchesRunningBootSet"
   }
 ]

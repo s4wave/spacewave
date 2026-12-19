@@ -4444,7 +4444,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/system/stager": {
-          "hash": "3ab6352708934d427bfd4526e238ab443bc5b4a40fb0ade5260a345a36fafab7",
+          "hash": "d7db99b0171fdb9b030f2b47bee7b532e69761ea52f12a920b9e1a0e62a432eb",
           "generatedFiles": [
             "os/system/stager/stager.pb.go",
             "os/system/stager/stager.pb.ts",

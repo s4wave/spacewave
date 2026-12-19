@@ -19,22 +19,15 @@ const pi4TrybootFile = "tryboot.txt"
 // pi4FirmwareMarker names the Raspberry Pi 4 GPU firmware binary on a FAT32 boot partition.
 const pi4FirmwareMarker = "start4.elf"
 
-// pi4ActiveDir names the active boot-set prefix directory on the FAT32 boot partition.
-const pi4ActiveDir = "active"
-
-// pi4TrialDir names the staged trial boot-set prefix directory on the FAT32 boot partition.
-const pi4TrialDir = "trial"
-
-// pi4PrevDir names the backup prefix directory retained when accepting a trial boot set.
-const pi4PrevDir = "prev"
-
 // Pi4BootSetAdapter stages, accepts, and rolls back a Raspberry Pi 4 FAT32 boot
-// partition using the Pi 4 firmware's native tryboot.txt and os_prefix support.
-// Staging writes <bootMount>/trial/ and <bootMount>/tryboot.txt without touching
-// config.txt or <bootMount>/active/, so an unbootable trial falls back cleanly
-// on the next power cycle.
+// partition using immutable content-addressed slot directories
+// (<bootMount>/bs-<16hex>) and the Pi 4 firmware's native config.txt /
+// tryboot.txt os_prefix selector (always emitted under [all] when conditional
+// sections are present). The directory referenced by config.txt is never
+// renamed, mutated, or removed while selected, and staging never deletes an
+// existing standby or untagged slot in place.
 type Pi4BootSetAdapter struct {
-	// bootMount is the mounted FAT32 boot partition path (for example /boot/firmware).
+	// bootMount is the mounted FAT32 boot partition path (for example /boot-set).
 	bootMount string
 }
 
@@ -60,114 +53,273 @@ func IsPi4BootPartition(bootMount string) bool {
 	return false
 }
 
-// StageBootSet exports src into <bootMount>/trial/ and writes tryboot.txt with
-// os_prefix=trial/ while leaving config.txt and <bootMount>/active/ untouched.
-func (a *Pi4BootSetAdapter) StageBootSet(ctx context.Context, src *unixfs.FSHandle) error {
-	// Ensure the boot mount exists and export the trial boot set into a temp dir.
-	if err := os.MkdirAll(a.bootMount, 0o755); err != nil { //nolint:gosec // boot partition owned by init
-		return err
+// ActiveSlot returns the durable slot directory currently selected by
+// config.txt's Pi 4-applicable os_prefix (bs-<id>, legacy active, slot-a/slot-b,
+// or "" when unset).
+func (a *Pi4BootSetAdapter) ActiveSlot() (string, error) {
+	return a.activeSlotName()
+}
+
+// TrialSlot returns the trial slot directory currently selected by
+// tryboot.txt's Pi 4-applicable os_prefix, or "" when tryboot.txt is absent.
+func (a *Pi4BootSetAdapter) TrialSlot() (string, error) {
+	return a.trialSlotName()
+}
+
+// activeSlotName parses config.txt's Pi 4-applicable os_prefix to identify the
+// active slot directory. An absent os_prefix falls back to legacy active/ if
+// present; an explicit empty os_prefix= selects the FAT32 root ("", nil).
+func (a *Pi4BootSetAdapter) activeSlotName() (string, error) {
+	// Read config.txt if present and extract its Pi 4-applicable os_prefix.
+	cfgPath := filepath.Join(a.bootMount, pi4ConfigFile)
+	cfg, err := readOptionalFile(cfgPath)
+	if err != nil {
+		return "", err
 	}
-	tmpDir, err := os.MkdirTemp(a.bootMount, "stage-*")
+	prefix, found := parsePi4OSPrefix(cfg)
+	if !found {
+		if legacyInfo, lerr := os.Lstat(filepath.Join(a.bootMount, bootSetLegacyActiveDir)); lerr == nil && legacyInfo.IsDir() {
+			return bootSetLegacyActiveDir, nil
+		}
+		return "", nil
+	}
+	if prefix == "" {
+		return "", nil
+	}
+	if !isSafeSlotDirName(prefix) {
+		return "", ErrBootSetAmbiguous
+	}
+	return prefix, nil
+}
+
+// trialSlotName parses tryboot.txt's Pi 4-applicable os_prefix and validates
+// that it names a recognized trial slot (bs-<id>, legacy trial, or slot-a/slot-b).
+func (a *Pi4BootSetAdapter) trialSlotName() (string, error) {
+	// Inspect tryboot.txt without following symlinks.
+	tryPath := filepath.Join(a.bootMount, pi4TrybootFile)
+	info, err := os.Lstat(tryPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", ErrBootSetAmbiguous
+	}
+
+	// Parse Pi 4-applicable os_prefix and validate the target slot name.
+	data, err := os.ReadFile(tryPath) //nolint:gosec // boot partition file managed by init
+	if err != nil {
+		return "", err
+	}
+	prefix, found := parsePi4OSPrefix(string(data))
+	if !found || !isValidTrialSlotName(prefix) {
+		return "", ErrBootSetAmbiguous
+	}
+	return prefix, nil
+}
+
+// StageBootSet hashes src, exports it into a fresh immutable bs-<id> slot, and
+// writes tryboot.txt with os_prefix=<slotID>/ while leaving config.txt and the
+// active slot untouched.
+func (a *Pi4BootSetAdapter) StageBootSet(ctx context.Context, src *unixfs.FSHandle) error {
+	// Derive the immutable slot ID from src's content digest.
+	sum, err := hashBootSetTree(ctx, src)
 	if err != nil {
 		return err
 	}
-	if err := exportDirSynced(ctx, tmpDir, src); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return err
-	}
+	slotID := immutableBootSetSlotID("", sum)
+	return a.stageBootSetWithMeta(ctx, src, slotID, &bootSetProvenance{TreeSHA256: sum})
+}
 
-	// Atomically publish the staged directory at <bootMount>/trial.
-	trialPath := filepath.Join(a.bootMount, pi4TrialDir)
-	if err := os.RemoveAll(trialPath); err != nil {
-		_ = os.RemoveAll(tmpDir)
+// stageBootSetWithMeta exports src (and optional durable provenance) into
+// immutable slotID and then atomically replaces tryboot.txt via writeFileSynced
+// without pre-deleting any existing tryboot selector.
+func (a *Pi4BootSetAdapter) stageBootSetWithMeta(ctx context.Context, src *unixfs.FSHandle, slotID string, meta *bootSetProvenance) error {
+	// Reject ambiguous or unsupported selectors before mutating disk, then stage immutable slotID first.
+	activeSlot, err := a.activeSlotName()
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmpDir, trialPath); err != nil {
-		_ = os.RemoveAll(tmpDir)
+	if _, err := a.trialSlotName(); err != nil {
 		return err
 	}
+	if err := stageIntoImmutableSlot(ctx, a.bootMount, slotID, src, meta, activeSlot); err != nil {
+		return err
+	}
+	return a.writeTrialSelector(ctx, slotID)
+}
 
-	// Write tryboot.txt pointing at trial/ while keeping config.txt unchanged.
+// writeTrialSelector writes tryboot.txt pointing at slotName (under [all] when
+// config.txt contains conditional [section] filters) while keeping config.txt unchanged.
+func (a *Pi4BootSetAdapter) writeTrialSelector(_ context.Context, slotName string) error {
+	// Emit tryboot.txt pointing at slotName while leaving config.txt untouched.
+	if !isImmutableSlot(slotName) {
+		return ErrBootSetAmbiguous
+	}
 	baseCfg, err := readOptionalFile(filepath.Join(a.bootMount, pi4ConfigFile))
 	if err != nil {
 		return err
 	}
-	trybootCfg := withPi4OSPrefix(baseCfg, pi4TrialDir+"/")
+	trybootCfg := withPi4OSPrefix(baseCfg, slotName+"/")
 	if err := writeFileSynced(a.bootMount, pi4TrybootFile, []byte(trybootCfg)); err != nil {
 		return err
 	}
 	return syncDir(a.bootMount)
 }
 
-// AcceptBootSet promotes <bootMount>/trial/ to <bootMount>/active/ (retaining
-// any previous active directory as <bootMount>/prev/), updates config.txt to
-// os_prefix=active/, and removes tryboot.txt.
-func (a *Pi4BootSetAdapter) AcceptBootSet(_ context.Context) error {
-	// Require a staged trial directory before rotating active boot files.
-	trialPath := filepath.Join(a.bootMount, pi4TrialDir)
-	if _, err := os.Stat(trialPath); err != nil {
-		return errors.Join(errors.New("pi4-boot-set: trial directory missing"), err)
-	}
-
-	// Rotate any existing active directory to prev and promote trial to active.
-	activePath := filepath.Join(a.bootMount, pi4ActiveDir)
-	prevPath := filepath.Join(a.bootMount, pi4PrevDir)
-	if _, err := os.Stat(activePath); err == nil {
-		if err := os.RemoveAll(prevPath); err != nil {
-			return err
-		}
-		if err := os.Rename(activePath, prevPath); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(trialPath, activePath); err != nil {
+// AcceptBootSet atomically updates config.txt to os_prefix=<trialSlot>/ via a
+// synced sibling rename, removes tryboot.txt, and retires older third-generation
+// Spacewave slots while preserving the immediate previous active slot on disk.
+func (a *Pi4BootSetAdapter) AcceptBootSet(ctx context.Context) error {
+	// Require tryboot.txt to select a complete immutable slot directory.
+	prevActive, err := a.activeSlotName()
+	if err != nil {
 		return err
 	}
+	trialSlot, err := a.trialSlotName()
+	if err != nil {
+		return err
+	}
+	if !isImmutableSlot(trialSlot) {
+		return errors.New("pi4-boot-set: immutable tryboot selector missing")
+	}
+	trialInfo, err := os.Lstat(filepath.Join(a.bootMount, trialSlot))
+	if err != nil || !trialInfo.IsDir() {
+		return errors.Join(errors.New("pi4-boot-set: trial slot directory missing"), err)
+	}
 
-	// Point config.txt at active/ and remove the one-shot tryboot.txt.
+	// Atomically flip config.txt first, then remove the one-shot tryboot.txt.
 	baseCfg, err := readOptionalFile(filepath.Join(a.bootMount, pi4ConfigFile))
 	if err != nil {
 		return err
 	}
-	activeCfg := withPi4OSPrefix(baseCfg, pi4ActiveDir+"/")
+	activeCfg := withPi4OSPrefix(baseCfg, trialSlot+"/")
 	if err := writeFileSynced(a.bootMount, pi4ConfigFile, []byte(activeCfg)); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(a.bootMount, pi4TrybootFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := syncDir(a.bootMount); err != nil {
+		return err
+	}
+	if err := a.clearTrialSelector(ctx); err != nil {
+		return err
+	}
+
+	// Retain trialSlot (now active) and prevActive (backup); retire older bs-*.
+	pruneRetiredBootSets(a.bootMount, trialSlot, "", prevActive)
+	return nil
+}
+
+// clearTrialSelector removes tryboot.txt and syncs bootMount.
+func (a *Pi4BootSetAdapter) clearTrialSelector(_ context.Context) error {
+	// Remove tryboot.txt if present and flush directory entries.
+	err := os.Remove(filepath.Join(a.bootMount, pi4TrybootFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return syncDir(a.bootMount)
 }
 
-// RollbackBootSet removes tryboot.txt and <bootMount>/trial/ while leaving
-// config.txt and <bootMount>/active/ intact.
-func (a *Pi4BootSetAdapter) RollbackBootSet(_ context.Context) error {
-	// Remove tryboot.txt and the failed trial directory, then sync bootMount.
-	if err := os.Remove(filepath.Join(a.bootMount, pi4TrybootFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+// RollbackBootSet removes tryboot.txt first and then retires a failed immutable
+// bs-* slot via trash-* while leaving config.txt and the active slot intact.
+func (a *Pi4BootSetAdapter) RollbackBootSet(ctx context.Context) error {
+	// Read both selectors and refuse to ever delete the active slot.
+	activeSlot, err := a.activeSlotName()
+	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(a.bootMount, pi4TrialDir)); err != nil {
+	trialSlot, err := a.trialSlotName()
+	if err != nil {
 		return err
 	}
-	return syncDir(a.bootMount)
+	if trialSlot == "" {
+		return nil
+	}
+	if trialSlot == activeSlot {
+		return ErrBootSetAmbiguous
+	}
+
+	// Remove tryboot.txt before retiring the failed immutable slot via trash-*.
+	if err := a.clearTrialSelector(ctx); err != nil {
+		return err
+	}
+	if isImmutableSlot(trialSlot) {
+		return retireSlotDir(a.bootMount, trialSlot)
+	}
+	return nil
 }
 
-// withPi4OSPrefix returns config.txt contents with os_prefix set to prefix,
-// preserving all other board configuration lines.
+// isPi4ApplicableSection reports whether a lowercased Raspberry Pi config.txt
+// conditional section header applies to a Raspberry Pi 4B.
+func isPi4ApplicableSection(section string) bool {
+	return section == "[all]" || section == "[pi4]"
+}
+
+// parsePi4OSPrefix returns the last Pi 4B-applicable os_prefix value in cfg
+// (respecting [section] filters such as [all], [pi4], [cm4], [pi5], [none])
+// with trailing slashes stripped, and whether one was present.
+func parsePi4OSPrefix(cfg string) (string, bool) {
+	// Follow Raspberry Pi 4B GPU firmware section evaluation and last-wins rules.
+	section := "[all]"
+	var value string
+	found := false
+	for line := range strings.SplitSeq(cfg, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			section = strings.ToLower(trimmed)
+			continue
+		}
+		if !isPi4ApplicableSection(section) {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(trimmed, "os_prefix="); ok {
+			if idx := strings.IndexByte(rest, '#'); idx >= 0 {
+				rest = rest[:idx]
+			}
+			value = strings.TrimRight(strings.TrimSpace(rest), "/")
+			found = true
+		}
+	}
+	return value, found
+}
+
+// withPi4OSPrefix returns config.txt contents with Pi 4-applicable os_prefix
+// set to prefix while preserving all other lines and non-Pi-4 conditional
+// sections. Whenever existing contains conditional [section] headers and does
+// not end in [all], it emits [all] before os_prefix so Pi 4B firmware always
+// applies the directive unconditionally.
 func withPi4OSPrefix(existing, prefix string) string {
-	// Keep non-os_prefix lines from existing config.txt intact.
+	// Strip only Pi 4-applicable os_prefix= lines while tracking conditional sections.
+	section := "[all]"
+	hasSections := false
 	var kept []string
 	for line := range strings.SplitSeq(existing, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "os_prefix=") {
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			section = strings.ToLower(trimmed)
+			hasSections = true
+			kept = append(kept, line)
+			continue
+		}
+		if isPi4ApplicableSection(section) && strings.HasPrefix(trimmed, "os_prefix=") {
 			continue
 		}
 		kept = append(kept, line)
 	}
 
-	// Trim trailing blank lines before appending os_prefix.
+	// Trim trailing blank lines and emit [all] if a non-[all] section is open.
 	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
 		kept = kept[:len(kept)-1]
+	}
+	if hasSections && section != "[all]" {
+		kept = append(kept, "[all]")
 	}
 	kept = append(kept, "os_prefix="+prefix)
 	return strings.Join(kept, "\n") + "\n"
@@ -215,5 +367,9 @@ func writeFileSynced(dir, name string, data []byte) error {
 	return nil
 }
 
-// _ is a type assertion.
-var _ BootSetAdapter = (*Pi4BootSetAdapter)(nil)
+// _ are type assertions.
+var (
+	_ BootSetAdapter           = (*Pi4BootSetAdapter)(nil)
+	_ provenanceBootSetAdapter = (*Pi4BootSetAdapter)(nil)
+	_ slotBootSetAdapter       = (*Pi4BootSetAdapter)(nil)
+)
