@@ -84,3 +84,34 @@ func TestWriteImageToDeviceAndExport(t *testing.T) {
 		t.Fatal("exported card must never contain a device.key")
 	}
 }
+
+// TestImageLengthFencesWrites checks the first byte beyond the image even when
+// the source supplies the whole oversized payload in a single read.
+func TestImageLengthFencesWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload, want string
+		size                int64
+	}{
+		{"short", "ab", "ab..", 3},
+		{"long", "abcd", "abc.", 3},
+		{"empty", "", "....", 0},
+		{"negative", "a", "....", -1},
+		{"capacity", "abcde", "....", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "media")
+			if err := os.WriteFile(path, []byte("...."), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target := DeviceTarget{Path: path, SizeBytes: 4, Removable: true}
+			digest, err := WriteImageToDevice(t.Context(), bytes.NewBufferString(tc.payload), target, tc.size, nil)
+			if err == nil || digest != "" {
+				t.Fatalf("invalid image reported success: %q %v", digest, err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("target = %q, want %q, err = %v", got, tc.want, err)
+			}
+		})
+	}
+}

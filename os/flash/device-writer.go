@@ -59,6 +59,9 @@ func WriteImageToDevice(
 	if image == nil {
 		return "", errors.New("flash: image reader is required")
 	}
+	if expectedBytes <= 0 {
+		return "", errors.New("flash: image size must be positive")
+	}
 	if expectedBytes > target.SizeBytes {
 		return "", errors.New("flash: image exceeds target device capacity")
 	}
@@ -137,17 +140,30 @@ func copyWithProgress(
 	total int64,
 	onProgress func(written, total int64),
 ) (int64, error) {
-	// Stream chunks until EOF or context cancellation.
+	// Never send bytes beyond the declared extent to the target. Probe for
+	// trailing input separately so even a maximum int64 length cannot wrap.
 	buf := make([]byte, flashChunkBytes)
 	var written int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return written, err
 		}
-		n, rerr := src.Read(buf)
+		if written == total {
+			n, err := io.ReadFull(src, buf[:1])
+			if n != 0 {
+				return written, errors.New("flash: image exceeds declared length")
+			}
+			if err == io.EOF {
+				return written, nil
+			}
+			return written, err
+		}
+		n, rerr := src.Read(buf[:min(int64(len(buf)), total-written)])
 		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
+			if count, werr := dst.Write(buf[:n]); werr != nil {
 				return written, werr
+			} else if count != n {
+				return written, io.ErrShortWrite
 			}
 			_, _ = hasher.Write(buf[:n])
 			written += int64(n)
@@ -156,6 +172,9 @@ func copyWithProgress(
 			}
 		}
 		if errors.Is(rerr, io.EOF) {
+			if written != total {
+				return written, io.ErrUnexpectedEOF
+			}
 			return written, nil
 		}
 		if rerr != nil {
