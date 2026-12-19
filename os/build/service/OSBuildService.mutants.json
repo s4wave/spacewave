@@ -1,0 +1,146 @@
+[
+  {
+    "name": "read-only reader plans build",
+    "replace": [
+      [
+        "  /\\ phase = \"idle\"\n  /\\ callerAllowed /\\ callerWriter\n  /\\ ~hostPathInput /\\ pinsValid",
+        "  /\\ phase = \"idle\"\n  /\\ callerAllowed\n  /\\ ~hostPathInput /\\ pinsValid"
+      ]
+    ],
+    "expect": "NoReadOnlyOrCrossSpaceMutation"
+  },
+  {
+    "name": "host path input admitted into PlanBuild",
+    "replace": [
+      [
+        "  /\\ ~hostPathInput /\\ pinsValid\n  /\\ deviceApproved /\\ hasConsent\n  /\\ planRev' = wsRev",
+        "  /\\ pinsValid\n  /\\ deviceApproved /\\ hasConsent\n  /\\ planRev' = wsRev"
+      ]
+    ],
+    "expect": "NoHostPathAllowed"
+  },
+  {
+    "name": "unapproved device executes build without consent gate",
+    "replace": [
+      [
+        "  /\\ deviceApproved /\\ hasConsent\n  /\\ planRev' = wsRev",
+        "  /\\ planRev' = wsRev"
+      ],
+      [
+        "  /\\ deviceApproved /\\ hasConsent\n  /\\ childSpaceCreated /\\ childWorkerActive",
+        "  /\\ childSpaceCreated /\\ childWorkerActive"
+      ]
+    ],
+    "expect": "NoUnapprovedDeviceOrHostFallback"
+  },
+  {
+    "name": "substituted plan digest starts build",
+    "replace": [
+      [
+        "  /\\ wsRev = planRev /\\ planDigestMatches\n  /\\ started' = TRUE\n  /\\ phase' = \"running\"",
+        "  /\\ wsRev = planRev\n  /\\ started' = TRUE\n  /\\ phase' = \"running\""
+      ]
+    ],
+    "expect": "NoStaleOrSubstitutedStart"
+  },
+  {
+    "name": "StartBuild reports succeeded on submission",
+    "replace": [
+      [
+        "  /\\ started' = TRUE\n  /\\ phase' = \"running\"\n  /\\ jobState' = \"pending\"",
+        "  /\\ started' = TRUE\n  /\\ phase' = \"succeeded\"\n  /\\ jobState' = \"pending\""
+      ]
+    ],
+    "expect": "NoFalseSuccess"
+  },
+  {
+    "name": "PlanBuild writes directly into parent Space",
+    "replace": [
+      [
+        "  /\\ childSpaceCreated' = TRUE\n  /\\ childWorkerActive' = TRUE\n  /\\ phase' = \"planned\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planDigestMatches, started, graphAuditPassed,\n                 handoffVerified, reconnectReadAllowed, reconnectSucceeded,\n                 jobState, outputsVerified, promoted, parentWrites, hostFallbackUsed>>",
+        "  /\\ childSpaceCreated' = TRUE\n  /\\ childWorkerActive' = TRUE\n  /\\ phase' = \"planned\"\n  /\\ parentWrites' = 1\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planDigestMatches, started, graphAuditPassed,\n                 handoffVerified, reconnectReadAllowed, reconnectSucceeded,\n                 jobState, outputsVerified, promoted, hostFallbackUsed>>"
+      ]
+    ],
+    "expect": "NoParentWriteBeforePromotion"
+  },
+  {
+    "name": "PromoteArtifact runs without explicit target grant",
+    "replace": [
+      [
+        "  /\\ callerAllowed /\\ callerWriter /\\ reconnectParentMatches /\\ hasPromoteGrant /\\ ~promoted",
+        "  /\\ callerAllowed /\\ callerWriter /\\ reconnectParentMatches /\\ ~promoted"
+      ]
+    ],
+    "expect": "NoUnverifiedOrUnauthorizedPromotion"
+  },
+  {
+    "name": "terminal success leaks live child worker",
+    "replace": [
+      [
+        "  /\\ graphAuditPassed' = TRUE\n  /\\ outputsVerified' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"succeeded\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 started, handoffVerified, reconnectReadAllowed, reconnectSucceeded,\n                 jobState, promoted, parentWrites, hostFallbackUsed>>",
+        "  /\\ graphAuditPassed' = TRUE\n  /\\ outputsVerified' = TRUE\n  /\\ phase' = \"succeeded\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 childWorkerActive, started, handoffVerified, reconnectReadAllowed,\n                 reconnectSucceeded, jobState, promoted, parentWrites, hostFallbackUsed>>"
+      ]
+    ],
+    "expect": "TerminalDisposesWorkerPreservingOutputs"
+  },
+  {
+    "name": "pre-start CancelBuildRun leaves start fence open",
+    "replace": [
+      [
+        "  /\\ phase = \"planned\" /\\ ~started\n  /\\ callerAllowed /\\ callerWriter\n  /\\ started' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"canceled\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 graphAuditPassed, handoffVerified, reconnectReadAllowed,\n                 reconnectSucceeded, jobState, outputsVerified, promoted,\n                 parentWrites, hostFallbackUsed>>",
+        "  /\\ phase = \"planned\" /\\ ~started\n  /\\ callerAllowed /\\ callerWriter\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"canceled\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 started, graphAuditPassed, handoffVerified, reconnectReadAllowed,\n                 reconnectSucceeded, jobState, outputsVerified, promoted,\n                 parentWrites, hostFallbackUsed>>"
+      ]
+    ],
+    "expect": "NoStartAfterCancel"
+  },
+  {
+    "name": "cross-Space reconnect reads another Space build run",
+    "replace": [
+      [
+        "  /\\ callerAllowed /\\ reconnectParentMatches\n  /\\ ~reconnectReadAllowed",
+        "  /\\ callerAllowed\n  /\\ ~reconnectReadAllowed"
+      ]
+    ],
+    "expect": "NoCrossSpaceReconnectAccess"
+  },
+  {
+    "name": "B1 unaudited graph run reports succeeded",
+    "replace": [
+      [
+        "  /\\ phase = \"verifying\" /\\ jobState = \"complete\" /\\ ~requiresHandoff\n  /\\ graphAuditPassed' = TRUE\n  /\\ outputsVerified' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"succeeded\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 started, handoffVerified, reconnectReadAllowed, reconnectSucceeded,\n                 jobState, promoted, parentWrites, hostFallbackUsed>>",
+        "  /\\ phase = \"verifying\" /\\ jobState = \"complete\" /\\ ~requiresHandoff\n  /\\ outputsVerified' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"succeeded\"\n  /\\ UNCHANGED <<callerAllowed, callerWriter, hostPathInput, pinsValid,\n                 deviceApproved, hasConsent, hasPromoteGrant, reconnectParentMatches,\n                 requiresHandoff, wsRev, planRev, planDigestMatches, childSpaceCreated,\n                 started, graphAuditPassed, handoffVerified, reconnectReadAllowed,\n                 reconnectSucceeded, jobState, promoted, parentWrites, hostFallbackUsed>>"
+      ]
+    ],
+    "expect": "NoUnauditedOrIncompleteHandoffSuccess"
+  },
+  {
+    "name": "B2 reconnect reports succeeded when required handoff failed or was interrupted",
+    "replace": [
+      [
+        "  /\\ phase = \"succeeded\" /\\ outputsVerified /\\ graphAuditPassed\n  /\\ (~requiresHandoff \\/ handoffVerified)\n  /\\ ~reconnectSucceeded",
+        "  /\\ jobState = \"complete\"\n  /\\ ~reconnectSucceeded"
+      ]
+    ],
+    "expect": "NoUnauditedOrIncompleteHandoffSuccess"
+  },
+  {
+    "name": "B4 non-stale StartBuild error leaves phase planned with started true",
+    "replace": [
+      [
+        "  /\\ started' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"failed\"",
+        "  /\\ started' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"planned\""
+      ]
+    ],
+    "expect": "NoStartErrorPlannedDeadlock"
+  },
+  {
+    "name": "B4 cancel during system-sources assembly publishes succeeded",
+    "replace": [
+      [
+        "  /\\ phase = \"assembling\" /\\ callerAllowed /\\ callerWriter\n  /\\ jobState' = \"canceled\"\n  /\\ handoffVerified' = FALSE\n  /\\ outputsVerified' = FALSE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"canceled\"",
+        "  /\\ phase = \"assembling\" /\\ callerAllowed /\\ callerWriter\n  /\\ jobState' = \"canceled\"\n  /\\ handoffVerified' = FALSE\n  /\\ outputsVerified' = TRUE\n  /\\ childWorkerActive' = FALSE\n  /\\ phase' = \"succeeded\""
+      ]
+    ],
+    "expect": "NoUnauditedOrIncompleteHandoffSuccess"
+  }
+]

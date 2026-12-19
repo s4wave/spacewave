@@ -3,15 +3,21 @@ package os_sources_debian
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"strings"
 )
 
 // ParseDeb822 parses RFC822/Deb822 control stanzas separated by blank lines into
 // lowercase-keyed field maps, preserving continuation lines.
 func ParseDeb822(data []byte) ([]map[string]string, error) {
-	// Normalize CRLF and scan line-by-line accumulating stanzas.
-	normalized := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	scanner := bufio.NewScanner(bytes.NewReader(normalized))
+	return ParseDeb822Reader(bytes.NewReader(data))
+}
+
+// ParseDeb822Reader streams RFC822/Deb822 control stanzas from r without
+// copying the entire input into a normalized contiguous buffer.
+func ParseDeb822Reader(r io.Reader) ([]map[string]string, error) {
+	// Scan line-by-line stripping optional CR endings and accumulating stanzas.
+	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	var stanzas []map[string]string
 	cur := make(map[string]string)
@@ -19,7 +25,7 @@ func ParseDeb822(data []byte) ([]map[string]string, error) {
 
 	// Accumulate key:value pairs and indented continuation lines per stanza.
 	for scanner.Scan() {
-		line := scanner.Text()
+		line := strings.TrimRight(scanner.Text(), "\r")
 		if strings.TrimSpace(line) == "" {
 			if len(cur) > 0 {
 				stanzas = append(stanzas, cur)

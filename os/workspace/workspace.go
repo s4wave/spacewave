@@ -44,6 +44,11 @@ func (w *SkiffOSWorkspace) Validate() error {
 			}
 		}
 	}
+
+	// Validate additive Spacewave OS system source provider settings when present.
+	if err := w.GetSystemSources().Validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -66,9 +71,15 @@ func (w *SkiffOSWorkspace) CanonicalDigest() string {
 	b.WriteString("buildroot_key=" + strings.TrimSpace(w.GetBuildrootSourceKey()) + "\n")
 	b.WriteString("buildroot_rev=" + strings.TrimSpace(w.GetBuildrootRevision()) + "\n")
 	b.WriteString("linux_rev=" + strings.TrimSpace(w.GetLinuxRevision()) + "\n")
+
+	// Include verified configuration, release, and offline download archive pins.
 	b.WriteString("br_digest=" + strings.TrimSpace(w.GetBuildrootConfigDigest()) + "\n")
 	b.WriteString("linux_digest=" + strings.TrimSpace(w.GetLinuxConfigDigest()) + "\n")
 	b.WriteString("release=" + strings.TrimSpace(w.GetReleaseObjectKey()) + "\n")
+	if dlKey, dlRev := strings.TrimSpace(w.GetDownloadsSourceKey()), strings.TrimSpace(w.GetDownloadsRevision()); dlKey != "" || dlRev != "" {
+		b.WriteString("downloads_key=" + dlKey + "\n")
+		b.WriteString("downloads_rev=" + dlRev + "\n")
+	}
 
 	// Include ordered layers and their pinned sources and dependency overrides.
 	for _, layer := range w.GetLayers() {
@@ -89,6 +100,7 @@ func (w *SkiffOSWorkspace) CanonicalDigest() string {
 	for _, frag := range frags {
 		b.WriteString("frag=" + frag.GetPath() + "\n" + frag.GetContent() + "\n---\n")
 	}
+	writeSystemSourcesDigest(&b, w.GetSystemSources())
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
@@ -173,7 +185,37 @@ func DetectConflicts(base, local, remote *SkiffOSWorkspace) []*ConflictEntry {
 	addFieldConflict("skiffos_revision", base.GetSkiffosRevision(), local.GetSkiffosRevision(), remote.GetSkiffosRevision())
 	addFieldConflict("buildroot_revision", base.GetBuildrootRevision(), local.GetBuildrootRevision(), remote.GetBuildrootRevision())
 	addFieldConflict("linux_revision", base.GetLinuxRevision(), local.GetLinuxRevision(), remote.GetLinuxRevision())
+
+	// Compare offline downloads pins and ordered layer selections.
+	addFieldConflict("downloads_source_key", base.GetDownloadsSourceKey(), local.GetDownloadsSourceKey(), remote.GetDownloadsSourceKey())
+	addFieldConflict("downloads_revision", base.GetDownloadsRevision(), local.GetDownloadsRevision(), remote.GetDownloadsRevision())
 	addFieldConflict("layers", formatLayerNames(base), formatLayerNames(local), formatLayerNames(remote))
+
+	// Compare Spacewave OS system source mode, board adapter, and provider selections.
+	addFieldConflict(
+		"source_mode",
+		base.GetSourceMode().String(),
+		local.GetSourceMode().String(),
+		remote.GetSourceMode().String(),
+	)
+	addFieldConflict(
+		"board_adapter_provider",
+		base.EffectiveBoardAdapterProvider().String(),
+		local.EffectiveBoardAdapterProvider().String(),
+		remote.EffectiveBoardAdapterProvider().String(),
+	)
+	addFieldConflict(
+		"base_root_provider",
+		formatProviderSummary(base.GetSystemSources().GetBaseRoot()),
+		formatProviderSummary(local.GetSystemSources().GetBaseRoot()),
+		formatProviderSummary(remote.GetSystemSources().GetBaseRoot()),
+	)
+	addFieldConflict(
+		"kernel_provider",
+		formatProviderSummary(base.GetSystemSources().GetKernel()),
+		formatProviderSummary(local.GetSystemSources().GetKernel()),
+		formatProviderSummary(remote.GetSystemSources().GetKernel()),
+	)
 
 	// Compare per-symbol assignments inside Buildroot and Linux override fragments.
 	for _, domain := range []os_kconfig.KconfigDomain{

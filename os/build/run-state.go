@@ -71,6 +71,8 @@ type RunSnapshot struct {
 	PlanDigest string
 	// WorkspaceRevision is the workspace revision frozen in the Plan.
 	WorkspaceRevision uint64
+	// PrimaryOutputStep names the frozen Plan's authoritative primary output step.
+	PrimaryOutputStep string
 	// Phase is the authoritative lifecycle state.
 	Phase RunPhase
 	// OutputsVerified is true only when every required output tree was read back
@@ -100,6 +102,7 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 		ChildSpaceID:      plan.ChildSpaceID,
 		PlanDigest:        plan.PlanDigest,
 		WorkspaceRevision: plan.WorkspaceRevision,
+		PrimaryOutputStep: plan.PrimaryOutputStep,
 		Phase:             PhaseRunning,
 		Tasks:             make(map[string]*TaskSnapshot, len(plan.Order)),
 		Artifacts:         make(map[string]*TreeManifest),

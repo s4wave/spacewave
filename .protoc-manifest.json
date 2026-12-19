@@ -4359,6 +4359,20 @@
             "net/transport/websocket/http/http.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/build/service": {
+          "hash": "fb7961b1a21fe30ede4b23c8d2cedf5cc286df94bad5729b2d96e011a086aac3",
+          "generatedFiles": [
+            "os/build/service/service.pb.go",
+            "os/build/service/service.pb.ts",
+            "os/build/service/service_srpc.pb.go",
+            "os/build/service/service_srpc.pb.ts",
+            "os/build/service/service_typeid.pb.go",
+            "os/build/service/service_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "os/build/service/service.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/os/guestbridge": {
           "hash": "371475f4249e6626eb1252dc10662e68f65975d421bf0d5aa4b55d21a1293078",
           "generatedFiles": [
@@ -4433,6 +4447,20 @@
             "os/release/publish/config.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/sources/service": {
+          "hash": "986a21db3405d58957ace4999046500a855b250d6dbed0335d08a01b4c67a7a2",
+          "generatedFiles": [
+            "os/sources/service/service.pb.go",
+            "os/sources/service/service.pb.ts",
+            "os/sources/service/service_srpc.pb.go",
+            "os/sources/service/service_srpc.pb.ts",
+            "os/sources/service/service_typeid.pb.go",
+            "os/sources/service/service_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "os/sources/service/service.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/os/system": {
           "hash": "c87eda37c03a813b89dee63716c31964525d1701ff10a4fac73b40a92a689810",
           "generatedFiles": [
@@ -4456,7 +4484,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/workspace": {
-          "hash": "aa889ea36c329614cfc2426dbade1ceb9974f0940843a00078b1d128c9627955",
+          "hash": "d06959f624425cfa653bfe22f7d29fd1b849e22ae71c20767f2ced7b9e73eefa",
           "generatedFiles": [
             "os/workspace/authoring.pb.go",
             "os/workspace/authoring.pb.ts",

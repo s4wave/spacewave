@@ -33,6 +33,7 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
+	"github.com/s4wave/spacewave/net/util/labels"
 )
 
 const (
@@ -180,6 +181,11 @@ func BuildStageTarget(req *SandboxStageRequest) (*forge_target.Target, error) {
 	// Validate required request fields and defaults.
 	if req == nil || strings.TrimSpace(req.SpaceID) == "" || len(req.Entrypoint) == 0 {
 		return nil, errors.Wrap(ErrInvalidPin, "sandbox stage request requires space ID and entrypoint")
+	}
+	if stepName := strings.TrimSpace(req.StepName); stepName != "" {
+		if err := labels.ValidateDNSLabel(stepName); err != nil {
+			return nil, errors.Wrapf(ErrInvalidPin, "sandbox step name %q is not a valid RFC 1123 DNS label: %v", stepName, err)
+		}
 	}
 	floor := req.IsolationFloor
 	if floor == forge_sandbox.IsolationFloor_ISOLATION_FLOOR_UNKNOWN {
@@ -837,7 +843,10 @@ func writeBoundedTarFile(
 // isKernelConfigPath reports whether clean names a Linux kernel config file.
 func isKernelConfigPath(clean string) bool {
 	base := path.Base(clean)
-	return strings.HasPrefix(base, "config-") || clean == "boot/config" || clean == "linux.config" || clean == ".config"
+	if strings.HasPrefix(base, "config-") || clean == "boot/config" || clean == "linux.config" || clean == ".config" {
+		return true
+	}
+	return base == "config" && (strings.HasPrefix(clean, "usr/lib/modules/") || strings.HasPrefix(clean, "lib/modules/"))
 }
 
 // inspectELFData runs fail-closed ELF arch, ABI, and module vermagic checks.

@@ -84,10 +84,57 @@ func (reg *spaceServiceRegistry) apply(r *SpaceResource, mux srpc.Mux) error {
 	// Register each Space-scoped service on the new SpaceResource mux.
 	for _, entry := range entries {
 		if err := entry.reg(r, mux); err != nil {
+			r.Close()
 			return err
 		}
 	}
 	return nil
+}
+
+// OnClose registers fn to run when Close tears down this SpaceResource.
+// Callbacks run once in reverse registration order; if Close has already run,
+// fn runs immediately outside the lock.
+func (r *SpaceResource) OnClose(fn func()) {
+	// Ignore nil receivers or callbacks.
+	if r == nil || fn == nil {
+		return
+	}
+
+	// Append the hook under closeMu, or invoke it immediately if already closed.
+	r.closeMu.Lock()
+	alreadyClosed := r.closed
+	if !alreadyClosed {
+		r.closeHooks = append(r.closeHooks, fn)
+	}
+	r.closeMu.Unlock()
+	if alreadyClosed {
+		fn()
+	}
+}
+
+// Close runs every teardown callback registered via OnClose in reverse order.
+// It is idempotent and safe to call multiple times.
+func (r *SpaceResource) Close() {
+	// Ignore nil receivers.
+	if r == nil {
+		return
+	}
+
+	// Mark the resource closed and take ownership of all registered hooks once.
+	r.closeMu.Lock()
+	if r.closed {
+		r.closeMu.Unlock()
+		return
+	}
+	r.closed = true
+	hooks := r.closeHooks
+	r.closeHooks = nil
+	r.closeMu.Unlock()
+
+	// Invoke teardown callbacks in LIFO order outside closeMu.
+	for i := len(hooks) - 1; i >= 0; i-- {
+		hooks[i]()
+	}
 }
 
 // GetBus returns the ControllerBus attached to this SpaceResource.

@@ -1,0 +1,106 @@
+[
+  {
+    "name": "root-only provider claims board adapter during switch",
+    "replace": [
+      [
+        "    /\\ nextBoard \\in BoardProviders",
+        "    /\\ nextBoard \\in Providers"
+      ],
+      [
+        "    \\/ \\E p \\in Providers, b \\in BoardProviders, w \\in BOOLEAN, pin \\in BOOLEAN :",
+        "    \\/ \\E p \\in Providers, b \\in Providers, w \\in BOOLEAN, pin \\in BOOLEAN :"
+      ]
+    ],
+    "expect": "BoardAdapterPreserved"
+  },
+  {
+    "name": "read-only caller mutates workspace or stages",
+    "replace": [
+      [
+        "ApplyBaseRootSwitch(nextProv, nextBoard, isWriter, pinned) ==\n    /\\ phase = \"idle\"\n    /\\ wsRev < MaxRev\n    /\\ isWriter",
+        "ApplyBaseRootSwitch(nextProv, nextBoard, isWriter, pinned) ==\n    /\\ phase = \"idle\"\n    /\\ wsRev < MaxRev"
+      ]
+    ],
+    "expect": "NoUnauthorizedMutation"
+  },
+  {
+    "name": "stage starts without verified cryptographic trust",
+    "replace": [
+      [
+        "    /\\ pinned\n    /\\ trusted\n    /\\ sboxOk\n    /\\ callerIsWriter' = isWriter\n    /\\ lastActorWriter' = isWriter\n    /\\ inputsPinned' = TRUE\n    /\\ trustVerified' = TRUE",
+        "    /\\ pinned\n    /\\ sboxOk\n    /\\ callerIsWriter' = isWriter\n    /\\ lastActorWriter' = isWriter\n    /\\ inputsPinned' = TRUE\n    /\\ trustVerified' = trusted"
+      ]
+    ],
+    "expect": "NoUnverifiedOrUnsandboxedStage"
+  },
+  {
+    "name": "stage runs without approved bwrap device and consent",
+    "replace": [
+      [
+        "    /\\ sboxOk\n    /\\ callerIsWriter' = isWriter\n    /\\ lastActorWriter' = isWriter\n    /\\ inputsPinned' = TRUE\n    /\\ trustVerified' = TRUE\n    /\\ releaseAuthorized' = FALSE\n    /\\ sandboxReady' = TRUE",
+        "    /\\ callerIsWriter' = isWriter\n    /\\ lastActorWriter' = isWriter\n    /\\ inputsPinned' = TRUE\n    /\\ trustVerified' = TRUE\n    /\\ releaseAuthorized' = FALSE\n    /\\ sandboxReady' = sboxOk"
+      ]
+    ],
+    "expect": "NoUnverifiedOrUnsandboxedStage"
+  },
+  {
+    "name": "promote handoff before assembled verification",
+    "replace": [
+      [
+        "    /\\ phase = \"assembled\"\n    /\\ verified\n    /\\ ~childWorkerActive\n    /\\ isWriter",
+        "    /\\ phase \\in {\"staging\", \"assembled\"}\n    /\\ isWriter"
+      ]
+    ],
+    "expect": "NoParentWriteBeforeVerifiedPromote"
+  },
+  {
+    "name": "promote to unauthorized parent target key",
+    "replace": [
+      [
+        "    /\\ isWriter\n    /\\ promoteAuthorized\n    /\\ ~targetIsParent",
+        "    /\\ isWriter\n    /\\ ~targetIsParent"
+      ]
+    ],
+    "expect": "NoParentWriteBeforeVerifiedPromote"
+  },
+  {
+    "name": "provider switch drops uncarried setting warning",
+    "replace": [
+      [
+        "    /\\ preservedDrafts' = preservedDrafts \\cup {baseRootProv}\n    /\\ uncarriedLogged' = TRUE",
+        "    /\\ preservedDrafts' = preservedDrafts \\cup {baseRootProv}\n    /\\ uncarriedLogged' = FALSE"
+      ]
+    ],
+    "expect": "BoardAdapterPreserved"
+  },
+  {
+    "name": "succeeded handoff leaks active child worker",
+    "replace": [
+      [
+        "    /\\ IF stageOk /\\ compatOk THEN\n           /\\ phase' = \"assembled\"\n           /\\ verified' = TRUE\n           /\\ childWorkerActive' = FALSE",
+        "    /\\ IF stageOk /\\ compatOk THEN\n           /\\ phase' = \"assembled\"\n           /\\ verified' = TRUE\n           /\\ childWorkerActive' = TRUE"
+      ]
+    ],
+    "expect": "NoLeakedChildWorker"
+  },
+  {
+    "name": "child worker attaches to shared host bus instead of isolated bus",
+    "replace": [
+      [
+        "    /\\ childWorkerActive' = TRUE\n    /\\ workerBusIsolated' = TRUE",
+        "    /\\ childWorkerActive' = TRUE\n    /\\ workerBusIsolated' = FALSE"
+      ]
+    ],
+    "expect": "NoLeakedChildWorker"
+  },
+  {
+    "name": "reconnect promote targets parent or foreign child space",
+    "replace": [
+      [
+        "    /\\ promoteAuthorized\n    /\\ ~targetIsParent\n    /\\ targetBelongsToParent\n    /\\ ~parentPromoted",
+        "    /\\ promoteAuthorized\n    /\\ ~parentPromoted"
+      ]
+    ],
+    "expect": "ReconnectChildBoundToParent"
+  }
+]

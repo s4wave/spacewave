@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"maps"
@@ -19,6 +20,10 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 )
+
+// schemeArchPackageOpenPGP identifies trust verification where the pacman sync
+// DB is unsigned and every staged package must verify a detached signature.
+const schemeArchPackageOpenPGP = "arch-package-openpgp"
 
 // Provider implements os_sources.Provider for Arch Linux signed sync databases
 // and atomic coherent pacman transaction staging into Space UnixFS.
@@ -64,26 +69,49 @@ func (p *Provider) Resolve(ctx context.Context, req *os_sources.ResolveRequest) 
 		verifier = os_sources.NewCompositeTrustVerifier()
 	}
 
-	// Verify cryptographic signature over the pacman sync DB before parsing.
-	keyID, scheme, err := verifier.VerifyDetached(ctx, cfg.SyncDBRaw, cfg.SyncDBSig, cfg.Snapshot.Keyring)
-	if err != nil {
-		return nil, err
+	// Verify optional sync DB SHA-256 pin and detached sync DB signature when present.
+	if cfg.SyncDBSHA256 != "" {
+		if _, err := os_sources.VerifyDigestSHA256("arch sync.db", cfg.SyncDBRaw, cfg.SyncDBSHA256); err != nil {
+			return nil, err
+		}
 	}
+	var keyIDs []string
+	var scheme string
+	if len(cfg.SyncDBSig) > 0 {
+		keyID, verScheme, err := verifier.VerifyDetached(ctx, cfg.SyncDBRaw, cfg.SyncDBSig, cfg.Snapshot.Keyring)
+		if err != nil {
+			return nil, err
+		}
+		keyIDs = []string{keyID}
+		scheme = verScheme
+	} else {
+		scheme = schemeArchPackageOpenPGP
+		keyIDs = collectKeyringKeyIDs(cfg.Snapshot.Keyring)
+	}
+
+	// Parse sync DB entries and solve one coherent atomic pacman transaction.
 	entries, err := ParseSyncDB(cfg.SyncDBRaw)
 	if err != nil {
 		return nil, err
 	}
-
-	// Solve one coherent atomic pacman transaction in topological order.
 	ordered, depEdges, err := resolveTransaction(entries, cfg.RequestedPackages, archName)
 	if err != nil {
 		return nil, err
+	}
+
+	// Require valid base64 %PGPSIG% on every package when sync DB is unsigned.
+	var extraMeta map[string]string
+	if len(cfg.SyncDBSig) == 0 {
+		extraMeta, err = collectArchPackagePGPSigs(ordered)
+		if err != nil {
+			return nil, err
+		}
 	}
 	records, pkgDigests, kernelRel, err := buildArchPackageRecords(ordered, depEdges, cfg.PinnedArtifacts)
 	if err != nil {
 		return nil, err
 	}
-	return buildArchLockedPlan(req, cfg, keyID, scheme, records, pkgDigests, kernelRel), nil
+	return buildArchLockedPlan(req, cfg, keyIDs, scheme, extraMeta, records, pkgDigests, kernelRel), nil
 }
 
 // StagePlan verifies every .pkg.tar.* SHA-256 (and optional detached signature)
@@ -135,7 +163,7 @@ func (p *Provider) StagePlan(
 
 // validateArchResolveRequest checks pins, architecture, and role constraints.
 func validateArchResolveRequest(req *os_sources.ResolveRequest) (*ResolveConfig, string, error) {
-	// Require target profile, ResolveConfig, Arch architecture, and keyring.
+	// Require target profile, ResolveConfig, and Arch target architecture.
 	if req == nil || req.Profile == nil {
 		return nil, "", errors.Wrap(os_sources.ErrInvalidPin, "arch resolve request requires target profile")
 	}
@@ -147,8 +175,13 @@ func validateArchResolveRequest(req *os_sources.ResolveRequest) (*ResolveConfig,
 	if archName == "" {
 		return nil, "", errors.Wrapf(os_sources.ErrArchMismatch, "unsupported Arch architecture for %s", req.Profile.Arch)
 	}
-	if len(cfg.Snapshot.Keyring) == 0 || len(cfg.SyncDBRaw) == 0 || len(cfg.SyncDBSig) == 0 {
-		return nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "arch snapshot requires pinned keyring and signed sync DB")
+
+	// Enforce pinned keyring, sync DB trust mode, and non-board output ownership.
+	if len(cfg.Snapshot.Keyring) == 0 || len(cfg.SyncDBRaw) == 0 {
+		return nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "arch snapshot requires pinned keyring and sync DB")
+	}
+	if len(cfg.SyncDBSig) == 0 && !cfg.AllowUnsignedSyncDBWithSignedPackages {
+		return nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "arch snapshot requires signed sync DB or AllowUnsignedSyncDBWithSignedPackages")
 	}
 	for _, role := range req.OwnedOutputs {
 		if role.IsBoardAdapterRole() {
@@ -179,7 +212,14 @@ func buildArchPackageRecords(
 		}
 		role := classifyArchPackageRole(e.Name)
 		if role == os_sources.OutputRoleKernel && kernelRel == "" {
-			kernelRel = e.Version + "-arch"
+			switch {
+			case strings.Contains(e.Version, ".arch"):
+				kernelRel = strings.Replace(e.Version, ".arch", "-arch", 1)
+			case strings.Contains(e.Version, "arch"):
+				kernelRel = e.Version
+			default:
+				kernelRel = e.Version + "-arch"
+			}
 		}
 		deps := slices.Clone(depEdges[e.Name])
 		slices.Sort(deps)
@@ -211,11 +251,46 @@ func classifyArchPackageRole(name string) os_sources.OutputRole {
 	return os_sources.OutputRoleBaseRoot
 }
 
+// collectKeyringKeyIDs returns the sorted, deduplicated non-empty key IDs from
+// a pinned keyring.
+func collectKeyringKeyIDs(keyring []os_sources.KeyringPin) []string {
+	// Extract non-empty key IDs and canonicalize their ordering.
+	ids := make([]string, 0, len(keyring))
+	for _, k := range keyring {
+		if id := strings.TrimSpace(k.KeyID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// collectArchPackagePGPSigs validates that every resolved package carries a
+// non-empty valid base64 %PGPSIG% and returns MetadataDigests entries for them.
+func collectArchPackagePGPSigs(ordered []PackageEntry) (map[string]string, error) {
+	// Decode each package's %PGPSIG% to fail closed on missing or invalid base64.
+	sigs := make(map[string]string, len(ordered))
+	for _, e := range ordered {
+		rawSig := strings.TrimSpace(e.PGPSig)
+		if rawSig == "" {
+			return nil, errors.Wrapf(os_sources.ErrUntrustedSignature, "arch package %s missing %%PGPSIG%%", e.Name)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(rawSig)
+		if err != nil || len(decoded) == 0 {
+			return nil, errors.Wrapf(os_sources.ErrUntrustedSignature, "arch package %s has invalid base64 %%PGPSIG%%", e.Name)
+		}
+		sigs["pgpsig:"+e.Name] = rawSig
+	}
+	return sigs, nil
+}
+
 // buildArchLockedPlan freezes the verified Arch LockedPlan.
 func buildArchLockedPlan(
 	req *os_sources.ResolveRequest,
 	cfg *ResolveConfig,
-	keyID, scheme string,
+	keyIDs []string,
+	scheme string,
+	extraMeta map[string]string,
 	records []os_sources.PackageRecord,
 	pkgDigests map[string]string,
 	kernelRel string,
@@ -233,6 +308,9 @@ func buildArchLockedPlan(
 	}
 
 	// Build LockedPlan with verified trust evidence and deterministic PlanDigest.
+	metaDigests := make(map[string]string, 1+len(extraMeta))
+	metaDigests["sync.db"] = dbDigest
+	maps.Copy(metaDigests, extraMeta)
 	kMode := os_sources.KernelConfigMode("")
 	if slices.Contains(owned, os_sources.OutputRoleKernel) || slices.Contains(owned, os_sources.OutputRoleModules) {
 		kMode = os_sources.KernelConfigModePrebuiltPublished
@@ -257,8 +335,8 @@ func buildArchLockedPlan(
 			Provider:          os_sources.ProviderArch,
 			Verified:          true,
 			Scheme:            scheme,
-			KeyIDs:            []string{keyID},
-			MetadataDigests:   map[string]string{"sync.db": dbDigest},
+			KeyIDs:            keyIDs,
+			MetadataDigests:   metaDigests,
 			PackageDigests:    pkgDigests,
 			VerifiedAt:        now.UTC(),
 			ReleaseAuthorized: false,
@@ -284,22 +362,11 @@ func verifyAndParseArchPkgs(
 	wantArch := plan.TargetArch.ArchLinuxArch()
 	archives := make([]*PkgArchive, 0, len(plan.Packages))
 
-	// Verify digest, optional detached sig, and .PKGINFO arch for each package.
+	// Verify digest, detached sig, and .PKGINFO arch for each package.
 	for _, pkg := range plan.Packages {
-		blob, ok := cfg.PackageBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.PackageBlobs[pkg.Name]
-		}
-		if !ok || len(blob) == 0 {
-			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing arch package blob for %s (%s)", pkg.Name, pkg.Filename)
-		}
-		if _, err := os_sources.VerifyDigestSHA256("arch "+pkg.Name, blob, pkg.SHA256); err != nil {
+		blob, err := verifyArchPkgBlob(ctx, plan, cfg, verifier, keyring, pkg)
+		if err != nil {
 			return nil, err
-		}
-		if sig, hasSig := lookupPkgSig(cfg.PackageSigs, pkg); hasSig {
-			if _, _, err := verifier.VerifyDetached(ctx, blob, sig, keyring); err != nil {
-				return nil, err
-			}
 		}
 		ar, err := ParsePkgArchive(blob)
 		if err != nil {
@@ -313,6 +380,72 @@ func verifyAndParseArchPkgs(
 	return archives, nil
 }
 
+// verifyArchPkgBlob locates the package archive blob, verifies its SHA-256
+// digest, and verifies its detached signature (required in arch-package-openpgp
+// mode and optional in signed-DB mode).
+func verifyArchPkgBlob(
+	ctx context.Context,
+	plan *os_sources.LockedPlan,
+	cfg *StageConfig,
+	verifier os_sources.TrustVerifier,
+	keyring []os_sources.KeyringPin,
+	pkg os_sources.PackageRecord,
+) ([]byte, error) {
+	// Locate the package blob by filename, base filename, then name and verify SHA-256.
+	blob, ok := cfg.PackageBlobs[pkg.Filename]
+	if !ok {
+		if base := path.Base(pkg.Filename); base != "" && base != "." {
+			blob, ok = cfg.PackageBlobs[base]
+		}
+	}
+	if !ok {
+		blob, ok = cfg.PackageBlobs[pkg.Name]
+	}
+	if !ok || len(blob) == 0 {
+		return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing arch package blob for %s (%s)", pkg.Name, pkg.Filename)
+	}
+	if _, err := os_sources.VerifyDigestSHA256("arch "+pkg.Name, blob, pkg.SHA256); err != nil {
+		return nil, err
+	}
+
+	// Resolve detached signature from StageConfig or plan %PGPSIG% metadata.
+	sig, hasSig, err := resolveArchPkgSig(plan, cfg.PackageSigs, pkg)
+	if err != nil {
+		return nil, err
+	}
+	if plan.Trust.Scheme == schemeArchPackageOpenPGP && !hasSig {
+		return nil, errors.Wrapf(os_sources.ErrUntrustedSignature, "missing required package signature for arch package %s", pkg.Name)
+	}
+	if hasSig {
+		if _, _, err := verifier.VerifyDetached(ctx, blob, sig, keyring); err != nil {
+			return nil, err
+		}
+	}
+	return blob, nil
+}
+
+// resolveArchPkgSig looks up a package's detached signature in StageConfig
+// (by Filename then Name) and falls back to base64-decoding plan %PGPSIG%.
+func resolveArchPkgSig(
+	plan *os_sources.LockedPlan,
+	sigs map[string][]byte,
+	pkg os_sources.PackageRecord,
+) ([]byte, bool, error) {
+	// Prefer explicit detached signature bytes provided in StageConfig.
+	if sig, ok := lookupPkgSig(sigs, pkg); ok {
+		return sig, true, nil
+	}
+	encoded := strings.TrimSpace(plan.Trust.MetadataDigests["pgpsig:"+pkg.Name])
+	if encoded == "" {
+		return nil, false, nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(decoded) == 0 {
+		return nil, false, errors.Wrapf(os_sources.ErrUntrustedSignature, "invalid base64 %%PGPSIG%% in plan for arch package %s", pkg.Name)
+	}
+	return decoded, true, nil
+}
+
 // lookupPkgSig checks for an optional detached signature by filename or name.
 func lookupPkgSig(sigs map[string][]byte, pkg os_sources.PackageRecord) ([]byte, bool) {
 	// Look up detached signature by package filename first, then package name.
@@ -321,6 +454,11 @@ func lookupPkgSig(sigs map[string][]byte, pkg os_sources.PackageRecord) ([]byte,
 	}
 	if s, ok := sigs[pkg.Filename]; ok && len(s) > 0 {
 		return s, true
+	}
+	if base := path.Base(pkg.Filename); base != "" && base != "." {
+		if s, ok := sigs[base]; ok && len(s) > 0 {
+			return s, true
+		}
 	}
 	s, ok := sigs[pkg.Name]
 	return s, ok && len(s) > 0
@@ -497,20 +635,9 @@ func stageArchViaForgeSandboxStreaming(
 	var orderLines []string
 	var licenses []os_sources.LicenseRecord
 	for i, pkg := range plan.Packages {
-		blob, ok := cfg.PackageBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.PackageBlobs[pkg.Name]
-		}
-		if !ok || len(blob) == 0 {
-			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing arch package blob for %s (%s)", pkg.Name, pkg.Filename)
-		}
-		if _, err := os_sources.VerifyDigestSHA256("arch "+pkg.Name, blob, pkg.SHA256); err != nil {
+		blob, err := verifyArchPkgBlob(ctx, plan, cfg, verifier, keyring, pkg)
+		if err != nil {
 			return nil, err
-		}
-		if sig, hasSig := lookupPkgSig(cfg.PackageSigs, pkg); hasSig {
-			if _, _, err := verifier.VerifyDetached(ctx, blob, sig, keyring); err != nil {
-				return nil, err
-			}
 		}
 		fname := "pkg-" + strconv.Itoa(i) + ".pkg.tar.zst"
 		inFiles[fname] = blob
@@ -524,16 +651,13 @@ func stageArchViaForgeSandboxStreaming(
 	if err != nil {
 		return nil, err
 	}
-	script := "set -eu\n" +
-		"mkdir -p /tmp/stage-root/var/lib/pacman/local /tmp/out/staged\n" +
-		"while read -r name ver pkgfile; do\n" +
-		"  [ -z \"$name\" ] && continue\n" +
-		"  dbdir=\"/tmp/stage-root/var/lib/pacman/local/$name-$ver\"\n" +
-		"  mkdir -p \"$dbdir\"\n" +
-		"  tar --exclude='.PKGINFO' --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.INSTALL' -xf \"/tmp/in/pkgs/$pkgfile\" -C /tmp/stage-root\n" +
-		"  printf '%%NAME%%\\n%s\\n\\n%%VERSION%%\\n%s\\n' \"$name\" \"$ver\" > \"$dbdir/desc\"\n" +
-		"done < /tmp/in/pkgs/install.order\n" +
-		"tar --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
+
+	// Build the offline extraction script and run it inside Forge Sandbox.
+	wantBase := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleBaseRoot)
+	wantKernel := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleKernel)
+	wantMods := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleModules)
+	wantFW := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleFirmware)
+	script := buildArchSandboxScript(wantBase)
 	handle, err := sctx.SandboxRunner.RunStage(ctx, &os_sources.SandboxStageRequest{
 		SpaceID:     sctx.SpaceID,
 		StepName:    "arch-stage",
@@ -546,24 +670,43 @@ func stageArchViaForgeSandboxStreaming(
 		return nil, err
 	}
 
-	// Stream staged/rootfs.tar directly from UnixFS into the final rootfs tree.
-	objKey := "os-sources/arch/base_root-" + plan.PlanDigest[:12]
-	imported, err := os_sources.ImportTarFromUnixFS(ctx, sctx.Engine, objKey, handle.RootRef, "rootfs.tar", os_sources.TarImportOptions{
-		Provider:       os_sources.ProviderArch,
-		DefaultPackage: "arch",
-		ExpectedArch:   plan.TargetArch,
-		ExpectedABI:    plan.TargetABI,
-		Limits:         sctx.Limits,
-		Timestamp:      sctx.Now,
-	})
+	// Partition staged/rootfs.tar in one streaming pass into disjoint per-role UnixFS trees.
+	roleObjKeys := make(map[os_sources.OutputRole]string, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		roleObjKeys[role] = "os-sources/arch/" + string(role) + "-" + plan.PlanDigest[:12]
+	}
+	importedByRole, err := os_sources.ImportRoleTreesFromUnixFS(
+		ctx,
+		sctx.Engine,
+		handle.RootRef,
+		"rootfs.tar",
+		roleObjKeys,
+		func(clean string) os_sources.OutputRole {
+			return classifyArchPathRole(clean, wantKernel, wantMods, wantFW)
+		},
+		os_sources.TarImportOptions{
+			Provider:       os_sources.ProviderArch,
+			DefaultPackage: "arch",
+			ExpectedArch:   plan.TargetArch,
+			ExpectedABI:    plan.TargetABI,
+			Limits:         sctx.Limits,
+			Timestamp:      sctx.Now,
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	out, err := buildArchStagedOutput(plan, sctx, os_sources.OutputRoleBaseRoot, objKey, imported, licenses)
-	if err != nil {
-		return nil, err
+
+	// Construct one verified StagedOutput per owned role from its disjoint UnixFS tree.
+	outputs := make([]*os_sources.StagedOutput, 0, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		out, oerr := buildArchStagedOutput(plan, sctx, role, roleObjKeys[role], importedByRole[role], licenses)
+		if oerr != nil {
+			return nil, oerr
+		}
+		outputs = append(outputs, out)
 	}
-	return []*os_sources.StagedOutput{out}, nil
+	return outputs, nil
 }
 
 // importArchRoleOutputs imports staged role tars into Space UnixFS.
@@ -687,7 +830,9 @@ func buildArchStagedOutput(
 func classifyArchPathRole(clean string, wantKernel, wantMods, wantFW bool) os_sources.OutputRole {
 	// Route Arch's usr/lib/modules/<kver>/vmlinuz and boot/config-* to kernel role.
 	if wantKernel {
-		if strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/config-") ||
+		if strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/bzImage") ||
+			strings.HasPrefix(clean, "boot/Image") || strings.HasPrefix(clean, "boot/config-") ||
+			strings.HasPrefix(clean, "boot/System.map") ||
 			(strings.HasPrefix(clean, "usr/lib/modules/") && (strings.HasSuffix(clean, "/vmlinuz") || strings.HasSuffix(clean, "/config"))) {
 			return os_sources.OutputRoleKernel
 		}
@@ -699,6 +844,29 @@ func classifyArchPathRole(clean string, wantKernel, wantMods, wantFW bool) os_so
 		return os_sources.OutputRoleFirmware
 	}
 	return os_sources.OutputRoleBaseRoot
+}
+
+// buildArchSandboxScript builds the offline Bubblewrap extraction script,
+// emitting pacman local DB metadata only when base_root is owned.
+func buildArchSandboxScript(wantBase bool) string {
+	// Extract each verified package archive into /tmp/stage-root deterministically.
+	dbInit := "mkdir -p /tmp/stage-root /tmp/out/staged\n"
+	dbWrite := ""
+	if wantBase {
+		dbInit = "mkdir -p /tmp/stage-root/var/lib/pacman/local /tmp/out/staged\n"
+		dbWrite = "  dbdir=\"/tmp/stage-root/var/lib/pacman/local/$name-$ver\"\n" +
+			"  mkdir -p \"$dbdir\"\n" +
+			"  printf '%%NAME%%\\n%s\\n\\n%%VERSION%%\\n%s\\n' \"$name\" \"$ver\" > \"$dbdir/desc\"\n"
+	}
+	return "set -eu\n" +
+		dbInit +
+		"while read -r name ver pkgfile; do\n" +
+		"  [ -z \"$name\" ] && continue\n" +
+		"  tar --keep-directory-symlink --exclude='.PKGINFO' --exclude='.BUILDINFO' " +
+		"--exclude='.MTREE' --exclude='.INSTALL' -xf \"/tmp/in/pkgs/$pkgfile\" -C /tmp/stage-root\n" +
+		dbWrite +
+		"done < /tmp/in/pkgs/install.order\n" +
+		"tar --hard-dereference --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
 }
 
 var _ os_sources.Provider = (*Provider)(nil)

@@ -15,14 +15,14 @@ import type { BlockRef } from '@go/github.com/s4wave/spacewave/db/block/block.pb
 import type { Revision } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
 
 /** PackageDiffSummary lists added, removed, and changed paths between two revisions. */
-export interface PackageDiffSummary {
+interface PackageDiffSummary {
   added: string[]
   removed: string[]
   changed: string[]
 }
 
 /** MachineServiceItem describes one app or container running on a Machine. */
-export interface MachineServiceItem {
+interface MachineServiceItem {
   name: string
   image: string
   status: 'running' | 'starting' | 'stopped'

@@ -184,4 +184,17 @@ var ObjectWizards = []*ObjectWizard{
 		WizardTypeId:       "wizard/vm/v86",
 		Experimental:       true,
 	},
+	{
+		TypeId:             "os/workspace",
+		DisplayName:        "OS Config",
+		Description:        "SkiffOS or Buildroot system image configuration",
+		Category:           "OS",
+		IconName:           "LuCpu",
+		CreateOpId:         "spacewave/wizard/create",
+		DefaultNamePattern: "OS Config",
+		KeyPrefix:          "os/workspace/",
+		Persistent:         true,
+		WizardTypeId:       "wizard/os/workspace",
+		Experimental:       true,
+	},
 }

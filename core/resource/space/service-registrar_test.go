@@ -2,9 +2,12 @@ package resource_space
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -165,5 +168,60 @@ func TestSpaceIDUsesProviderRef(t *testing.T) {
 		if got := r.GetSpaceID(); got != id {
 			t.Fatalf("provider id %q: got %q", id, got)
 		}
+	}
+}
+
+// TestSpaceResourceCloseRunsRegistrarHooksInReverseOrderAndIdempotently verifies
+// that SpaceResource.Close invokes registrar OnClose hooks once in LIFO order,
+// runs late OnClose registrations immediately, and cleans up earlier hooks when
+// a subsequent registrar fails during construction.
+func TestSpaceResourceCloseRunsRegistrarHooksInReverseOrderAndIdempotently(t *testing.T) {
+	// Register two SpaceServiceRegistrars that attach OnClose hooks in order.
+	var order []string
+	unregFirst := RegisterSpaceServiceRegistrar(func(r *SpaceResource, _ srpc.Mux) error {
+		r.OnClose(func() { order = append(order, "first") })
+		return nil
+	})
+	defer unregFirst()
+	unregSecond := RegisterSpaceServiceRegistrar(func(r *SpaceResource, _ srpc.Mux) error {
+		r.OnClose(func() { order = append(order, "second") })
+		return nil
+	})
+	defer unregSecond()
+
+	// Construct a SpaceResource and verify Close runs hooks once in LIFO order.
+	res := NewSpaceResource(nil, nil, &stubSpaceBody{spaceID: "space-close-order"})
+	if len(order) != 0 {
+		t.Fatalf("hooks ran before Close: %v", order)
+	}
+	res.Close()
+	res.Close()
+	if !slices.Equal(order, []string{"second", "first"}) {
+		t.Fatalf("Close hook order = %v, want [second first]", order)
+	}
+
+	// Verify an OnClose hook registered after Close runs immediately once.
+	res.OnClose(func() { order = append(order, "late") })
+	if !slices.Equal(order, []string{"second", "first", "late"}) {
+		t.Fatalf("late OnClose order = %v, want [second first late]", order)
+	}
+
+	// Verify partial registration failure in apply still closes earlier hooks.
+	reg := &spaceServiceRegistry{}
+	var partial []string
+	reg.register(func(r *SpaceResource, _ srpc.Mux) error {
+		r.OnClose(func() { partial = append(partial, "early") })
+		return nil
+	})
+	wantErr := errors.New("boom")
+	reg.register(func(_ *SpaceResource, _ srpc.Mux) error {
+		return wantErr
+	})
+	partialRes := &SpaceResource{space: &stubSpaceBody{spaceID: "space-partial"}}
+	if err := reg.apply(partialRes, srpc.NewMux()); !errors.Is(err, wantErr) {
+		t.Fatalf("apply error = %v, want %v", err, wantErr)
+	}
+	if !slices.Equal(partial, []string{"early"}) {
+		t.Fatalf("partial registration cleanup = %v, want [early]", partial)
 	}
 }

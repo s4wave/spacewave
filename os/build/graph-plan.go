@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 )
 
@@ -22,12 +23,42 @@ type GraphPlanOptions struct {
 	RequestedPackages []string
 	// Hooks lists optional external post-build or post-image assembly steps.
 	Hooks []os_build_showinfo.AssemblyStep
+	// SkipBaseInputsForPackages optionally omits named spec.Inputs (for example,
+	// "cfg", "dl", or "skiffos") from package steps when replaced by per-package
+	// scoped inputs in PackageInputs so unrelated edits preserve Forge reuse.
+	SkipBaseInputsForPackages map[string]struct{}
+	// PackageInputs optionally supplies per-package pinned inputs (for example,
+	// a filtered per-package .config or package-scoped dl/fragment tree).
+	PackageInputs map[string][]PinnedInput
+	// PackageMaterialized holds child Space BlockRefs for PackageInputs keyed by
+	// package name and input name.
+	PackageMaterialized map[string]map[string]*block.BlockRef
+	// SkipBaseInputsForAssemble optionally omits named spec.Inputs from the
+	// assembly step when replaced by AssembleInputs.
+	SkipBaseInputsForAssemble map[string]struct{}
+	// AssembleInputs optionally supplies assembly-only pinned inputs (for
+	// example, full board .config, overlays, and post-build/post-image hooks).
+	AssembleInputs []PinnedInput
+	// AssembleMaterialized holds child Space BlockRefs for AssembleInputs.
+	AssembleMaterialized map[string]*block.BlockRef
+	// ToolRootVerifier optionally caches verified ToolRoot metadata fingerprints
+	// across repeated PlanGraphBuild calls to avoid unbounded multi-GB rereads.
+	ToolRootVerifier *ToolRootVerifier
+	// ConfigPinsAuthoritative indicates that graph.Pins was partitioned with
+	// BuildConfigPins so SW_GLOBAL_CFG_DIGEST, SW_PKG_INPUT_DIGEST, and
+	// SW_PKG_REUSE_KEY authoritatively cover .config inputs. When true, package
+	// tasks receive the full unmodified Buildroot .config while setting
+	// ReuseIgnoreInputs=["cfg"] so removing or editing an unrelated package does
+	// not defeat Forge zero-pass reuse on unaffected packages. Assembly never
+	// ignores "cfg".
+	ConfigPinsAuthoritative bool
 }
 
 // PlanGraphBuild freezes a per-package Forge Sandbox plan from graph, verifying
-// spec.ToolRoot, attaching its pre-compilation PreviewPlan, and wiring each
-// package's predecessors as read-only UnixFS TASK_OUTPUT mounts followed by
-// ordered image assembly.
+// spec.ToolRoot (via opts.ToolRootVerifier when provided), attaching its
+// pre-compilation PreviewPlan, and wiring each package's direct and transitive
+// predecessors as read-only UnixFS TASK_OUTPUT mounts followed by ordered image
+// assembly.
 func PlanGraphBuild(
 	spec *BuildSpec,
 	runID string,
@@ -38,11 +69,11 @@ func PlanGraphBuild(
 	cache map[string]os_build_showinfo.CachedArtifact,
 	opts GraphPlanOptions,
 ) (*Plan, error) {
-	// Validate spec and verify the declared ToolRoot digest on disk.
+	// Validate spec and verify the declared ToolRoot digest without unbounded rereads.
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
-	if err := spec.ToolRoot.Verify(); err != nil {
+	if err := opts.ToolRootVerifier.Verify(spec.ToolRoot); err != nil {
 		return nil, err
 	}
 
@@ -62,6 +93,7 @@ func PlanGraphBuild(
 	if err != nil {
 		return nil, err
 	}
+	pkgBaseInputs, pkgBaseMounts := filterBaseSandboxInputs(baseInputs, baseMounts, opts.SkipBaseInputsForPackages)
 
 	// Assign unique RFC-1123 Forge Task names for every enabled package in graph.Order.
 	jobs := effectiveBuildJobs(spec)
@@ -74,21 +106,82 @@ func PlanGraphBuild(
 		pkgCmd = []string{"/bin/sh", "-ec", nativePackageBuildScript}
 	}
 
-	// Synthesize one offline Forge Sandbox Task per enabled package with read-only
-	// predecessor output mounts and ReuseOutputs enabled.
+	// Synthesize one offline Forge Sandbox Task per enabled package with direct
+	// deps mounted at /tmp/in/deps/<pkg>, transitive-only ancestors mounted at
+	// /tmp/in/ancestors/<pkg>, and ReuseOutputs enabled.
 	for _, pkgName := range graph.Order {
 		node := graph.Nodes[pkgName]
 		stepName := stepNames[pkgName]
 		taskKey := forge_job.NewJobTaskKey(jobKey, stepName)
-		pkgInputs := slices.Clone(baseInputs)
-		pkgMounts := maps.Clone(baseMounts)
+		pkgInputs := slices.Clone(pkgBaseInputs)
+		pkgMounts := maps.Clone(pkgBaseMounts)
+		if extraIns := opts.PackageInputs[pkgName]; len(extraIns) > 0 {
+			var appendErr error
+			pkgInputs, pkgMounts, appendErr = appendScopedSandboxInputs(
+				pkgInputs,
+				pkgMounts,
+				extraIns,
+				opts.PackageMaterialized[pkgName],
+			)
+			if appendErr != nil {
+				return nil, errors.Wrapf(appendErr, "package %q scoped inputs", pkgName)
+			}
+		}
+
+		// Wire direct dependencies under /tmp/in/deps and transitive ancestors under /tmp/in/ancestors.
+		directSet := make(map[string]struct{}, len(node.Dependencies))
 		depStepNames := make([]string, 0, len(node.Dependencies))
 		for _, depPkg := range node.Dependencies {
+			directSet[depPkg] = struct{}{}
 			depStep := stepNames[depPkg]
 			depStepNames = append(depStepNames, depStep)
 			inName := "dep-" + depStep
 			pkgInputs = append(pkgInputs, taskOutputInput(inName, forge_job.NewJobTaskKey(jobKey, depStep), "pkg"))
 			pkgMounts[inName] = "/tmp/in/deps/" + depPkg
+		}
+		transitiveDeps := TransitivePredecessors(graph, pkgName)
+		for _, ancPkg := range transitiveDeps {
+			if _, isDirect := directSet[ancPkg]; isDirect {
+				continue
+			}
+			ancStep := stepNames[ancPkg]
+			inName := "anc-" + ancStep
+			pkgInputs = append(pkgInputs, taskOutputInput(inName, forge_job.NewJobTaskKey(jobKey, ancStep), "pkg"))
+			pkgMounts[inName] = "/tmp/in/ancestors/" + ancPkg
+		}
+
+		// Encode the package sandbox Target with deterministic env and Buildroot metadata.
+		extraEnv := map[string]string{
+			"HOME":                   "/tmp/out/.work/home",
+			"TMPDIR":                 "/tmp/out/.work",
+			"USER":                   "spacewave",
+			"TERM":                   "dumb",
+			"BR2_CCACHE_DIR":         "/tmp/out/.work/ccache",
+			"SW_STEP":                "package",
+			"SW_PKG_NAME":            node.Name,
+			"SW_PKG_TYPE":            node.Type,
+			"SW_PKG_VERSION":         node.Version,
+			"SW_PKG_VIRTUAL":         strconv.FormatBool(node.Virtual),
+			"SW_PKG_STAMP_DIR":       node.StampDir,
+			"SW_PKG_INSTALL_IMAGES":  strconv.FormatBool(node.InstallImages),
+			"SW_PKG_REUSE_KEY":       node.ReuseKey,
+			"SW_PKG_DEPS":            strings.Join(node.Dependencies, ","),
+			"SW_PKG_TRANSITIVE_DEPS": strings.Join(transitiveDeps, ","),
+			"SW_GLOBAL_CFG_DIGEST":   graph.Pins.GlobalConfigDigest,
+			"SW_BUILD_ENV_DIGEST":    graph.Pins.BuildEnvDigest,
+			"SW_PKG_INPUT_DIGEST":    node.InputDigest(graph.Pins),
+			"SW_TOOLROOT_DIGEST":     spec.ToolRoot.Digest,
+			"SW_BOARD":               spec.Board,
+			"SW_REPRODUCIBLE":        strconv.FormatBool(spec.Reproducible),
+			"SW_JLEVEL":              strconv.Itoa(jobs),
+		}
+		if pkgName == "linux" {
+			if spec.LinuxConfigDigest != "" {
+				extraEnv["SW_LINUX_CFG_DIGEST"] = spec.LinuxConfigDigest
+			}
+			if spec.LinuxRevision != "" {
+				extraEnv["SW_LINUX_REVISION"] = spec.LinuxRevision
+			}
 		}
 		target, err := buildSandboxTarget(spec, sandboxStepParams{
 			inputs:      pkgInputs,
@@ -96,25 +189,13 @@ func PlanGraphBuild(
 			outputTrees: []string{"pkg"},
 			outputFiles: []string{"pkg.log"},
 			entrypoint:  pkgCmd,
-			extraEnv: map[string]string{
-				"SW_STEP":              "package",
-				"SW_PKG_NAME":          node.Name,
-				"SW_PKG_TYPE":          node.Type,
-				"SW_PKG_VERSION":       node.Version,
-				"SW_PKG_VIRTUAL":       strconv.FormatBool(node.Virtual),
-				"SW_PKG_REUSE_KEY":     node.ReuseKey,
-				"SW_PKG_DEPS":          strings.Join(node.Dependencies, ","),
-				"SW_GLOBAL_CFG_DIGEST": graph.Pins.GlobalConfigDigest,
-				"SW_BUILD_ENV_DIGEST":  graph.Pins.BuildEnvDigest,
-				"SW_PKG_INPUT_DIGEST":  node.InputDigest(graph.Pins),
-				"SW_TOOLROOT_DIGEST":   spec.ToolRoot.Digest,
-				"SW_BOARD":             spec.Board,
-				"SW_REPRODUCIBLE":      strconv.FormatBool(spec.Reproducible),
-				"SW_JLEVEL":            strconv.Itoa(jobs),
-			},
+			extraEnv:    extraEnv,
 		})
 		if err != nil {
 			return nil, errors.Wrapf(err, "plan package step %q", pkgName)
+		}
+		if opts.ConfigPinsAuthoritative {
+			target.Exec.ReuseIgnoreInputs = []string{"cfg"}
 		}
 		steps[stepName] = &StepPlan{
 			Name:        stepName,
@@ -133,8 +214,19 @@ func PlanGraphBuild(
 
 	// Synthesize the assembly step wired solely from the currently enabled packages
 	// in topological order so removed packages vanish from the assembled image.
-	assembleInputs := slices.Clone(baseInputs)
-	assembleMounts := maps.Clone(baseMounts)
+	assembleInputs, assembleMounts := filterBaseSandboxInputs(baseInputs, baseMounts, opts.SkipBaseInputsForAssemble)
+	if len(opts.AssembleInputs) > 0 {
+		var appendErr error
+		assembleInputs, assembleMounts, appendErr = appendScopedSandboxInputs(
+			assembleInputs,
+			assembleMounts,
+			opts.AssembleInputs,
+			opts.AssembleMaterialized,
+		)
+		if appendErr != nil {
+			return nil, errors.Wrap(appendErr, "assemble scoped inputs")
+		}
+	}
 	assembleDeps := make([]string, 0, len(graph.Order))
 	for i, pkgName := range graph.Order {
 		stepName := stepNames[pkgName]
@@ -154,12 +246,18 @@ func PlanGraphBuild(
 		outputFiles: []string{"manifest.json", "assemble.log"},
 		entrypoint:  assembleCmd,
 		extraEnv: map[string]string{
+			"HOME":               "/tmp/out/.work/home",
+			"TMPDIR":             "/tmp/out/.work",
+			"USER":               "spacewave",
+			"TERM":               "dumb",
+			"BR2_CCACHE_DIR":     "/tmp/out/.work/ccache",
 			"SW_STEP":            "assemble",
 			"SW_BOARD":           spec.Board,
 			"SW_PKG_ORDER":       strings.Join(graph.Order, ","),
 			"SW_GRAPH_DIGEST":    graph.GraphDigest,
 			"SW_TOOLROOT_DIGEST": spec.ToolRoot.Digest,
 			"SW_REPRODUCIBLE":    strconv.FormatBool(spec.Reproducible),
+			"SW_JLEVEL":          strconv.Itoa(jobs),
 		},
 	})
 	if err != nil {
@@ -270,128 +368,66 @@ func assignPackageStepNames(pkgOrder []string) map[string]string {
 	return out
 }
 
-// nativePackageBuildScript runs real offline Buildroot per-package compilation
-// (BR2_PER_PACKAGE_DIRECTORIES=y) using read-only predecessor archives mounted
-// under /tmp/in/deps and private writable scratch under /tmp/work/out.
-const nativePackageBuildScript = `set -eu
-mkdir -p /tmp/work/out/per-package /tmp/out/pkg
-: > /tmp/out/pkg.log
-fail() {
-  printf '%s\n' "$1" >> /tmp/out/pkg.log
-  cat /tmp/out/pkg.log >&2
-  exit 2
-}
-BR_DIR=""
-if [ -f /tmp/in/buildroot/Makefile ]; then
-  BR_DIR="/tmp/in/buildroot"
-elif [ -f /tmp/in/skiffos/buildroot/Makefile ]; then
-  BR_DIR="/tmp/in/skiffos/buildroot"
-elif [ -f /opt/buildroot/Makefile ]; then
-  BR_DIR="/opt/buildroot"
-else
-  fail "missing pinned Buildroot Makefile under /tmp/in/buildroot, /tmp/in/skiffos/buildroot, or /opt/buildroot"
-fi
-if [ -f /tmp/in/cfg/buildroot.config ]; then
-  cp /tmp/in/cfg/buildroot.config /tmp/work/out/.config
-elif [ -f /tmp/in/cfg/.config ]; then
-  cp /tmp/in/cfg/.config /tmp/work/out/.config
-else
-  fail "missing pinned Buildroot config under /tmp/in/cfg"
-fi
-set --
-if [ -f /tmp/in/resolved/linux.config ]; then
-  cp /tmp/in/resolved/linux.config /tmp/work/linux.config
-  set -- \
-    BR2_LINUX_KERNEL_USE_DEFCONFIG= \
-    BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG= \
-    BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y \
-    BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config
-elif [ -f /tmp/in/cfg/linux.config ]; then
-  cp /tmp/in/cfg/linux.config /tmp/work/linux.config
-  set -- \
-    BR2_LINUX_KERNEL_USE_DEFCONFIG= \
-    BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG= \
-    BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y \
-    BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config
-fi
-if [ -d /tmp/in/deps ]; then
-  for depdir in /tmp/in/deps/*; do
-    [ -d "$depdir" ] || continue
-    dep=$(basename "$depdir")
-    mkdir -p "/tmp/work/out/per-package/$dep"
-    if [ -f "$depdir/per-package.tar" ]; then
-      tar -xf "$depdir/per-package.tar" -C "/tmp/work/out/per-package/$dep"
-    fi
-  done
-fi
-DL_DIR="/tmp/work/dl"
-mkdir -p "$DL_DIR"
-if [ -d /tmp/in/dl ]; then
-  DL_DIR="/tmp/in/dl"
-fi
-if ! make -C "$BR_DIR" O=/tmp/work/out \
-  BR2_PER_PACKAGE_DIRECTORIES=y \
-  BR2_DL_DIR="$DL_DIR" \
-  BR2_JLEVEL="${SW_JLEVEL:-4}" \
-  BR2_REPRODUCIBLE=y \
-  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}" \
-  "$@" \
-  "$SW_PKG_NAME" >> /tmp/out/pkg.log 2>&1; then
-  cat /tmp/out/pkg.log >&2
-  exit 2
-fi
-if [ -d "/tmp/work/out/per-package/$SW_PKG_NAME" ]; then
-  tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1700000000}" --owner=0 --group=0 --numeric-owner \
-    -cf /tmp/out/pkg/per-package.tar -C "/tmp/work/out/per-package/$SW_PKG_NAME" .
-fi
-if [ -d /tmp/work/out/images ]; then
-  for f in /tmp/work/out/images/*; do
-    if [ -f "$f" ] && [ ! -L "$f" ]; then
-      cp "$f" /tmp/out/pkg/
-    fi
-  done
-fi
-if [ -z "$(ls -A /tmp/out/pkg)" ]; then
-  fail "native package build $SW_PKG_NAME produced no artifacts"
-fi
-`
+// filterBaseSandboxInputs returns cloned base inputs and mounts with any names
+// listed in skip omitted so scoped per-package or assembly inputs can replace them.
+func filterBaseSandboxInputs(
+	baseInputs []*forge_target.Input,
+	baseMounts map[string]string,
+	skip map[string]struct{},
+) ([]*forge_target.Input, map[string]string) {
+	// Fast path when no base inputs are skipped.
+	if len(skip) == 0 {
+		return slices.Clone(baseInputs), maps.Clone(baseMounts)
+	}
 
-// nativeGraphAssembleScript merges per-package outputs in declared topological
-// order into /tmp/out/images and fails closed when no real outputs are present.
-const nativeGraphAssembleScript = `set -eu
-mkdir -p /tmp/work/merged /tmp/out/images
-: > /tmp/out/assemble.log
-fail() {
-  printf '%s\n' "$1" >> /tmp/out/assemble.log
-  cat /tmp/out/assemble.log >&2
-  exit 2
+	// Copy only inputs and mount entries not present in skip.
+	inputs := make([]*forge_target.Input, 0, len(baseInputs))
+	for _, in := range baseInputs {
+		if _, omit := skip[in.GetName()]; omit {
+			continue
+		}
+		inputs = append(inputs, in)
+	}
+	mounts := make(map[string]string, len(baseMounts))
+	for name, target := range baseMounts {
+		if _, omit := skip[name]; omit {
+			continue
+		}
+		mounts[name] = target
+	}
+	return inputs, mounts
 }
-merged=0
-if [ -d /tmp/in/pkgs ]; then
-  for d in $(ls /tmp/in/pkgs | sort -V); do
-    pkgdir="/tmp/in/pkgs/$d"
-    if [ -f "$pkgdir/per-package.tar" ]; then
-      tar -xf "$pkgdir/per-package.tar" -C /tmp/work/merged
-      merged=$((merged + 1))
-    fi
-    for f in "$pkgdir"/*; do
-      [ -f "$f" ] && [ ! -L "$f" ] || continue
-      base=$(basename "$f")
-      [ "$base" = "per-package.tar" ] && continue
-      cp "$f" "/tmp/out/images/$base"
-      merged=$((merged + 1))
-    done
-  done
-fi
-if [ "$merged" -eq 0 ]; then
-  fail "graph assembly received no package artifacts"
-fi
-if [ -d /tmp/work/merged/target ] && [ -n "$(ls -A /tmp/work/merged/target)" ]; then
-  tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-1700000000}" --owner=0 --group=0 --numeric-owner \
-    -cf /tmp/out/images/rootfs.tar -C /tmp/work/merged/target .
-fi
-printf '{"board":"%s","graph_digest":"%s","packages":"%s"}\n' \
-  "$SW_BOARD" "$SW_GRAPH_DIGEST" "$SW_PKG_ORDER" > /tmp/out/images/manifest.json
-cp /tmp/out/images/manifest.json /tmp/out/manifest.json
-printf 'assembled %d package outputs\n' "$merged" >> /tmp/out/assemble.log
-`
+
+// appendScopedSandboxInputs appends sorted scoped PinnedInputs using refs into
+// inputs and mounts, failing closed on missing refs or duplicate input names.
+func appendScopedSandboxInputs(
+	inputs []*forge_target.Input,
+	mounts map[string]string,
+	scoped []PinnedInput,
+	refs map[string]*block.BlockRef,
+) ([]*forge_target.Input, map[string]string, error) {
+	// Sort scoped inputs by name so generated Targets remain canonical.
+	sorted := slices.Clone(scoped)
+	slices.SortFunc(sorted, func(a, b PinnedInput) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	for _, in := range sorted {
+		if _, dup := mounts[in.Name]; dup {
+			return nil, nil, errors.Wrapf(ErrInvalidSpec, "duplicate scoped input %q", in.Name)
+		}
+		ref := refs[in.Name]
+		if ref == nil || ref.GetEmpty() {
+			ref = in.RootRef
+		}
+		if ref == nil || ref.GetEmpty() {
+			return nil, nil, errors.Wrapf(ErrInvalidSpec, "materialized ref missing for scoped input %q", in.Name)
+		}
+		inputs = append(inputs, &forge_target.Input{
+			Name:      in.Name,
+			InputType: forge_target.InputType_InputType_VALUE,
+			Value:     forge_value.NewValueWithBlockRef(in.Name, ref),
+		})
+		mounts[in.Name] = in.EffectiveTarget()
+	}
+	return inputs, mounts, nil
+}

@@ -44,6 +44,93 @@ export const SystemSourceMode_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * SystemSourceProviderKind identifies one supported Linux system source provider.
+ *
+ * @generated from enum os.workspace.SystemSourceProviderKind
+ */
+export enum SystemSourceProviderKind {
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN defaults to SkiffOS for board/root/kernel.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT builds from a Buildroot tree and defconfig.
+   */
+  BUILDROOT = 1,
+
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS composes SkiffOS layers above Buildroot.
+   */
+  SKIFFOS = 2,
+
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN resolves signed Debian APT snapshots and dpkg roots.
+   */
+  DEBIAN = 3,
+
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_GENTOO resolves pinned Gentoo Portage profiles and binary packages.
+   */
+  GENTOO = 4,
+
+  /**
+   * SYSTEM_SOURCE_PROVIDER_KIND_ARCH resolves signed Arch Linux pacman databases and packages.
+   */
+  ARCH = 5,
+}
+
+export const SystemSourceProviderKind_Enum = /* @__PURE__ */ createEnumType(
+  'os.workspace.SystemSourceProviderKind',
+  [
+    [0, 'SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN'],
+    [1, 'SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT'],
+    [2, 'SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS'],
+    [3, 'SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN'],
+    [4, 'SYSTEM_SOURCE_PROVIDER_KIND_GENTOO'],
+    [5, 'SYSTEM_SOURCE_PROVIDER_KIND_ARCH'],
+  ],
+)
+
+/**
+ * KernelConfigMode records whether Linux Kconfig editing is available for the
+ * selected kernel provider.
+ *
+ * @generated from enum os.workspace.KernelConfigMode
+ */
+export enum KernelConfigMode {
+  /**
+   * KERNEL_CONFIG_MODE_UNKNOWN defaults to source Kconfig for SkiffOS/Buildroot kernels.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * KERNEL_CONFIG_MODE_SOURCE_KCONFIG indicates a source-built kernel with editable Linux Kconfig.
+   */
+  SOURCE_KCONFIG = 1,
+
+  /**
+   * KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG indicates a prebuilt kernel with read-only published config.
+   */
+  PREBUILT_PUBLISHED_CONFIG = 2,
+
+  /**
+   * KERNEL_CONFIG_MODE_PREBUILT_OPAQUE indicates a prebuilt kernel without a published config.
+   */
+  PREBUILT_OPAQUE = 3,
+}
+
+export const KernelConfigMode_Enum = /* @__PURE__ */ createEnumType(
+  'os.workspace.KernelConfigMode',
+  [
+    [0, 'KERNEL_CONFIG_MODE_UNKNOWN'],
+    [1, 'KERNEL_CONFIG_MODE_SOURCE_KCONFIG'],
+    [2, 'KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG'],
+    [3, 'KERNEL_CONFIG_MODE_PREBUILT_OPAQUE'],
+  ],
+)
+
+/**
  * SkiffOSLayer references one ordered configuration layer inside a Spacewave
  * OS Workspace (matching SkiffOS SKIFF_CONFIG composition).
  *
@@ -211,6 +298,22 @@ export interface SkiffOSWorkspace {
    * SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile authoring.
    */
   sourceMode?: SystemSourceMode
+  /**
+   * SystemSources holds independent base_root and kernel provider selections,
+   * pinned board adapter ownership, target compatibility rules, and preserved
+   * provider drafts for SYSTEM_SOURCE_MODE_SPACEWAVE_OS workspaces.
+   */
+  systemSources?: SystemSourcesConfig
+  /**
+   * DownloadsSourceKey names an optional pinned Space World UnixFS tree holding
+   * offline Buildroot download archives mounted read-only at /tmp/in/dl.
+   */
+  downloadsSourceKey?: string
+  /**
+   * DownloadsRevision pins the immutable UnixFS root BlockRef digest for
+   * DownloadsSourceKey (required whenever DownloadsSourceKey is set).
+   */
+  downloadsRevision?: string
 }
 
 export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
@@ -237,5 +340,244 @@ export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
       [18, 'buildroot_config_digest', 9],
       [19, 'linux_config_digest', 9],
       [20, 'source_mode', 14, 0, SystemSourceMode_Enum],
+      [21, 'system_sources', 11, 0, SystemSourcesConfig.codec],
+      [22, 'downloads_source_key', 9],
+      [23, 'downloads_revision', 9],
+    ],
+  )
+
+/**
+ * PinnedSpaceInput binds one Space World object (Git Repo, Git Worktree, or
+ * UnixFS tree) to an immutable commit SHA or content digest pin. Host paths are
+ * forbidden.
+ *
+ * @generated from message os.workspace.PinnedSpaceInput
+ */
+export interface PinnedSpaceInput {
+  /**
+   * ObjectKey names the Space World object supplying this input.
+   */
+  objectKey?: string
+  /**
+   * Pin fixes the immutable Git commit SHA (40 hex) or UnixFS root hash/BlockRef.
+   */
+  pin?: string
+  /**
+   * Subpath optionally selects a clean relative path inside ObjectKey.
+   */
+  subpath?: string
+  /**
+   * ExpectedSha256 optionally pins the expected SHA-256 hex digest of a file at Subpath.
+   */
+  expectedSha256?: string
+}
+
+export const PinnedSpaceInput: MessageType<PinnedSpaceInput> =
+  /* @__PURE__ */ createMessageType<PinnedSpaceInput>(
+    'os.workspace.PinnedSpaceInput',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'pin', 9],
+      [3, 'subpath', 9],
+      [4, 'expected_sha256', 9],
+    ],
+  )
+
+/**
+ * ProviderSourceSelection configures one independent system source provider
+ * (used for base_root or kernel+modules in SYSTEM_SOURCE_MODE_SPACEWAVE_OS).
+ *
+ * @generated from message os.workspace.ProviderSourceSelection
+ */
+export interface ProviderSourceSelection {
+  /**
+   * Provider selects Buildroot, SkiffOS, Debian, Gentoo, or Arch.
+   */
+  provider?: SystemSourceProviderKind
+  /**
+   * SnapshotInput pins the Space World object containing repository metadata,
+   * signed release/sync index files, and pinned binary packages or source tree.
+   */
+  snapshotInput?: PinnedSpaceInput
+  /**
+   * KeyringInput pins the Space World object containing the trusted Ed25519 or OpenPGP keyring.
+   */
+  keyringInput?: PinnedSpaceInput
+  /**
+   * Suite identifies the distribution suite, channel, or repository name.
+   */
+  suite?: string
+  /**
+   * Component identifies the distribution component or binhost section.
+   */
+  component?: string
+  /**
+   * SnapshotRevision records the human-readable snapshot timestamp or revision pin.
+   */
+  snapshotRevision?: string
+  /**
+   * RequestedPackages lists top-level package names or Gentoo atoms selected from this provider.
+   */
+  requestedPackages?: string[]
+  /**
+   * ProfilePath pins a Gentoo Portage profile path when provider is GENTOO.
+   */
+  profilePath?: string
+  /**
+   * Chost pins the Gentoo CHOST toolchain tuple when provider is GENTOO.
+   */
+  chost?: string
+  /**
+   * UseFlags lists Gentoo USE flags when provider is GENTOO.
+   */
+  useFlags?: string[]
+  /**
+   * PackagesIndexPath overrides the relative index path inside SnapshotInput.
+   */
+  packagesIndexPath?: string
+  /**
+   * ContainerImageDigest pins the Forge Sandbox staging environment digest when non-empty.
+   */
+  containerImageDigest?: string
+  /**
+   * KernelConfigMode records whether the kernel supplied by this selection is source-built or prebuilt.
+   */
+  kernelConfigMode?: KernelConfigMode
+  /**
+   * KernelPackagePrefix optionally identifies kernel packages (for example, "linux-image-").
+   */
+  kernelPackagePrefix?: string
+}
+
+export const ProviderSourceSelection: MessageType<ProviderSourceSelection> =
+  /* @__PURE__ */ createMessageType<ProviderSourceSelection>(
+    'os.workspace.ProviderSourceSelection',
+    () => [
+      [1, 'provider', 14, 0, SystemSourceProviderKind_Enum],
+      [2, 'snapshot_input', 11, 0, PinnedSpaceInput.codec],
+      [3, 'keyring_input', 11, 0, PinnedSpaceInput.codec],
+      [4, 'suite', 9],
+      [5, 'component', 9],
+      [6, 'snapshot_revision', 9],
+      [7, 'requested_packages', 9, 1],
+      [8, 'profile_path', 9],
+      [9, 'chost', 9],
+      [10, 'use_flags', 9, 1],
+      [11, 'packages_index_path', 9],
+      [12, 'container_image_digest', 9],
+      [13, 'kernel_config_mode', 14, 0, KernelConfigMode_Enum],
+      [14, 'kernel_package_prefix', 9],
+    ],
+  )
+
+/**
+ * PreservedProviderDraft retains one provider's previous settings verbatim when
+ * switching away to another provider so switching back loses nothing and no
+ * distribution-specific flags are silently translated.
+ *
+ * @generated from message os.workspace.PreservedProviderDraft
+ */
+export interface PreservedProviderDraft {
+  /**
+   * Slot identifies which independent slot this draft belonged to ("base_root" or "kernel").
+   */
+  slot?: string
+  /**
+   * Selection stores the complete previous ProviderSourceSelection verbatim.
+   */
+  selection?: ProviderSourceSelection
+  /**
+   * SavedAtUnix records the UTC Unix timestamp when this draft was preserved.
+   */
+  savedAtUnix?: bigint
+}
+
+export const PreservedProviderDraft: MessageType<PreservedProviderDraft> =
+  /* @__PURE__ */ createMessageType<PreservedProviderDraft>(
+    'os.workspace.PreservedProviderDraft',
+    () => [
+      [1, 'slot', 9],
+      [2, 'selection', 11, 0, ProviderSourceSelection.codec],
+      [3, 'saved_at_unix', 3],
+    ],
+  )
+
+/**
+ * SystemSourcesConfig holds the additive Spacewave OS provider configuration on
+ * SkiffOSWorkspace: pinned board adapter ownership plus independent base root
+ * and kernel/module source selections and preserved provider drafts.
+ *
+ * @generated from message os.workspace.SystemSourcesConfig
+ */
+export interface SystemSourcesConfig {
+  /**
+   * BoardAdapterProvider names the board-capable provider owning bootloader,
+   * firmware, device trees, and initramfs inputs. Defaults to SKIFFOS; root-only
+   * providers (DEBIAN, GENTOO, ARCH) are forbidden here.
+   */
+  boardAdapterProvider?: SystemSourceProviderKind
+  /**
+   * BaseRoot selects the independent provider supplying the immutable base root tree.
+   */
+  baseRoot?: ProviderSourceSelection
+  /**
+   * Kernel selects the independent provider supplying the Linux kernel and matching modules.
+   */
+  kernel?: ProviderSourceSelection
+  /**
+   * TargetArch pins the canonical target CPU architecture ("amd64", "arm64", "riscv64", "armhf").
+   */
+  targetArch?: string
+  /**
+   * TargetAbi pins the target userspace C library ABI ("glibc", "musl", "static").
+   */
+  targetAbi?: string
+  /**
+   * BootProtocol pins the board boot protocol ("bios_bzimage", "efi", "uboot", "rpi_firmware").
+   */
+  bootProtocol?: string
+  /**
+   * RequireS4fs enforces that the selected kernel/modules supply s4fs.
+   */
+  requireS4fs?: boolean
+  /**
+   * RequiredDrivers lists early-storage or board kernel drivers required before handoff succeeds.
+   */
+  requiredDrivers?: string[]
+  /**
+   * RequiredFirmware lists board-required firmware relative paths required before handoff succeeds.
+   */
+  requiredFirmware?: string[]
+  /**
+   * PreservedDrafts retains prior provider selections per (slot, provider) verbatim
+   * in deterministic sorted order so switching back restores previous settings without loss.
+   */
+  preservedDrafts?: PreservedProviderDraft[]
+  /**
+   * LastHandoffDigest records the SHA-256 manifest digest of the last verified handoff, if any.
+   */
+  lastHandoffDigest?: string
+  /**
+   * LastHandoffObjectKey records the promoted parent Space World key of the last verified handoff, if any.
+   */
+  lastHandoffObjectKey?: string
+}
+
+export const SystemSourcesConfig: MessageType<SystemSourcesConfig> =
+  /* @__PURE__ */ createMessageType<SystemSourcesConfig>(
+    'os.workspace.SystemSourcesConfig',
+    () => [
+      [1, 'board_adapter_provider', 14, 0, SystemSourceProviderKind_Enum],
+      [2, 'base_root', 11, 0, ProviderSourceSelection.codec],
+      [3, 'kernel', 11, 0, ProviderSourceSelection.codec],
+      [4, 'target_arch', 9],
+      [5, 'target_abi', 9],
+      [6, 'boot_protocol', 9],
+      [7, 'require_s4fs', 8],
+      [8, 'required_drivers', 9, 1],
+      [9, 'required_firmware', 9, 1],
+      [10, 'preserved_drafts', 11, 1, PreservedProviderDraft.codec],
+      [11, 'last_handoff_digest', 9],
+      [12, 'last_handoff_object_key', 9],
     ],
   )

@@ -487,6 +487,7 @@ func (r *SessionResource) mountSpaceResponse(
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
 	releaseSpaceResource := func() {
+		spaceResource.Close()
 		releaseOpPlugins()
 		releaseMountedSpace()
 	}

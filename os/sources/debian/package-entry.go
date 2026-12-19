@@ -3,6 +3,7 @@ package os_sources_debian
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,11 @@ import (
 	"github.com/pkg/errors"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 )
+
+// maxDebianPackagesIndexBytes caps decompressed Debian Packages indices at
+// 256 MiB so full official suite indices (~50 MiB uncompressed for bookworm
+// main/amd64) parse cleanly while decompression bombs still fail closed.
+const maxDebianPackagesIndexBytes int64 = 256 << 20
 
 // PackageEntry represents one binary package stanza from a Debian Packages index.
 type PackageEntry struct {
@@ -47,17 +53,22 @@ type PackageEntry struct {
 	Description string
 }
 
-// ParsePackagesIndex decompresses (when gzip or zstd) and parses a Debian
-// Packages index into PackageEntry records.
+// ParsePackagesIndex decompresses (when gzip or zstd) and streams a Debian
+// Packages index into PackageEntry records under bounded memory.
 func ParsePackagesIndex(raw []byte) ([]PackageEntry, error) {
-	// Automatically decompress gzip or zstd Packages indices when detected.
-	decoded, err := decodeMaybeCompressed(raw)
+	// Open a streaming decompressor bounded by maxDebianPackagesIndexBytes.
+	reader, closeFn, err := openPackagesIndexReader(raw)
 	if err != nil {
 		return nil, errors.Wrap(err, "decompress debian Packages index")
 	}
-	stanzas, err := ParseDeb822(decoded)
+	defer closeFn()
+	lim := &io.LimitedReader{R: reader, N: maxDebianPackagesIndexBytes + 1}
+	stanzas, err := ParseDeb822Reader(lim)
 	if err != nil {
 		return nil, err
+	}
+	if lim.N == 0 {
+		return nil, errors.Wrapf(os_sources.ErrArtifactTooLarge, "debian Packages index exceeds limit of %d bytes", maxDebianPackagesIndexBytes)
 	}
 
 	// Convert each Deb822 stanza into a validated PackageEntry.
@@ -95,24 +106,23 @@ func ParsePackagesIndex(raw []byte) ([]PackageEntry, error) {
 	return entries, nil
 }
 
-// decodeMaybeCompressed transparently decodes gzip or zstd byte slices.
-func decodeMaybeCompressed(raw []byte) ([]byte, error) {
+// openPackagesIndexReader sniffs gzip or zstd headers and returns a streaming
+// reader over the uncompressed Packages text.
+func openPackagesIndexReader(raw []byte) (io.Reader, func(), error) {
 	// Sniff gzip and zstd magic bytes before falling back to plain text.
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		gz, err := gzip.NewReader(bytes.NewReader(raw))
 		if err != nil {
-			return nil, err
+			return nil, func() {}, err
 		}
-		defer gz.Close() //nolint:errcheck
-		return os_sources.ReadBounded(gz, os_sources.DefaultMaxMetadataBytes, "debian Packages.gz")
+		return gz, func() { _ = gz.Close() }, nil
 	}
 	if len(raw) >= 4 && raw[0] == 0x28 && raw[1] == 0xb5 && raw[2] == 0x2f && raw[3] == 0xfd {
 		zr, err := zstd.NewReader(bytes.NewReader(raw))
 		if err != nil {
-			return nil, err
+			return nil, func() {}, err
 		}
-		defer zr.Close()
-		return os_sources.ReadBounded(zr, os_sources.DefaultMaxMetadataBytes, "debian Packages.zst")
+		return zr, zr.Close, nil
 	}
-	return raw, nil
+	return bytes.NewReader(raw), func() {}, nil
 }

@@ -14,6 +14,12 @@ type ResolveConfig struct {
 	// SyncDBSig holds the detached signature over SyncDBRaw verified against
 	// Snapshot.Keyring.
 	SyncDBSig []byte
+	// AllowUnsignedSyncDBWithSignedPackages permits an unsigned pacman sync DB
+	// when every resolved package carries a valid base64 %PGPSIG% verified
+	// against Snapshot.Keyring during StagePlan.
+	AllowUnsignedSyncDBWithSignedPackages bool
+	// SyncDBSHA256 optionally pins the lowercase hex SHA-256 digest of SyncDBRaw.
+	SyncDBSHA256 string
 	// RequestedPackages lists top-level Arch package names to install.
 	RequestedPackages []string
 	// PinnedArtifacts optionally pins exact SHA-256 digests for specific packages.

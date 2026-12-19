@@ -272,7 +272,10 @@ func checkPackagePin(e PackageEntry, pins map[string]os_sources.ArtifactPin) err
 // classifyDebianPackageRole identifies kernel and firmware packages by name.
 func classifyDebianPackageRole(pkgName string) (os_sources.OutputRole, string) {
 	if rel, ok := strings.CutPrefix(pkgName, "linux-image-"); ok {
-		return os_sources.OutputRoleKernel, rel
+		if len(rel) > 0 && rel[0] >= '0' && rel[0] <= '9' {
+			return os_sources.OutputRoleKernel, rel
+		}
+		return os_sources.OutputRoleKernel, ""
 	}
 	if strings.HasPrefix(pkgName, "firmware-") {
 		return os_sources.OutputRoleFirmware, ""
@@ -347,10 +350,7 @@ func verifyAndParseDebs(plan *os_sources.LockedPlan, cfg *StageConfig) ([]*DebAr
 	// Check every package blob against its signed SHA-256 pin first.
 	archives := make([]*DebArchive, 0, len(plan.Packages))
 	for _, pkg := range plan.Packages {
-		blob, ok := cfg.DebBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.DebBlobs[pkg.Name]
-		}
+		blob, ok := lookupDebBlob(cfg.DebBlobs, pkg)
 		if !ok || len(blob) == 0 {
 			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing .deb archive bytes for %s (%s)", pkg.Name, pkg.Filename)
 		}
@@ -517,10 +517,7 @@ func stageDebsViaForgeSandboxStreaming(
 	var orderLines []string
 	var licenses []os_sources.LicenseRecord
 	for _, pkg := range plan.Packages {
-		blob, ok := cfg.DebBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.DebBlobs[pkg.Name]
-		}
+		blob, ok := lookupDebBlob(cfg.DebBlobs, pkg)
 		if !ok || len(blob) == 0 {
 			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing .deb archive bytes for %s (%s)", pkg.Name, pkg.Filename)
 		}
@@ -543,27 +540,13 @@ func stageDebsViaForgeSandboxStreaming(
 	if err != nil {
 		return nil, err
 	}
-	script := "set -eu\n" +
-		"mkdir -p /tmp/stage-root/var/lib/dpkg/info /tmp/out/staged\n" +
-		": > /tmp/stage-root/var/lib/dpkg/status\n" +
-		"while read -r pkg debfile; do\n" +
-		"  [ -z \"$pkg\" ] && continue\n" +
-		"  mkdir -p \"/tmp/work/$pkg\"\n" +
-		"  if command -v dpkg-deb >/dev/null 2>&1; then\n" +
-		"    dpkg-deb -x \"/tmp/in/debs/$debfile\" /tmp/stage-root\n" +
-		"    dpkg-deb -e \"/tmp/in/debs/$debfile\" \"/tmp/work/$pkg\"\n" +
-		"  else\n" +
-		"    (cd \"/tmp/work/$pkg\" && ar x \"/tmp/in/debs/$debfile\")\n" +
-		"    tar -xf /tmp/work/\"$pkg\"/data.tar.* -C /tmp/stage-root\n" +
-		"    tar -xf /tmp/work/\"$pkg\"/control.tar.* -C \"/tmp/work/$pkg\"\n" +
-		"  fi\n" +
-		"  cat \"/tmp/work/$pkg/control\" >> /tmp/stage-root/var/lib/dpkg/status\n" +
-		"  printf '\\nStatus: install ok installed\\n\\n' >> /tmp/stage-root/var/lib/dpkg/status\n" +
-		"  if [ -f \"/tmp/work/$pkg/md5sums\" ]; then\n" +
-		"    cp \"/tmp/work/$pkg/md5sums\" \"/tmp/stage-root/var/lib/dpkg/info/$pkg.md5sums\"\n" +
-		"  fi\n" +
-		"done < /tmp/in/debs/install.order\n" +
-		"tar --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
+
+	// Build the offline extraction script and run it inside Forge Sandbox.
+	wantBase := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleBaseRoot)
+	wantKernel := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleKernel)
+	wantMods := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleModules)
+	wantFW := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleFirmware)
+	script := buildDebianSandboxScript(wantBase)
 	handle, err := sctx.SandboxRunner.RunStage(ctx, &os_sources.SandboxStageRequest{
 		SpaceID:     sctx.SpaceID,
 		StepName:    "debian-stage",
@@ -576,24 +559,43 @@ func stageDebsViaForgeSandboxStreaming(
 		return nil, err
 	}
 
-	// Stream staged/rootfs.tar directly from UnixFS into the final rootfs tree.
-	objKey := "os-sources/debian/base_root-" + plan.PlanDigest[:12]
-	imported, err := os_sources.ImportTarFromUnixFS(ctx, sctx.Engine, objKey, handle.RootRef, "rootfs.tar", os_sources.TarImportOptions{
-		Provider:       os_sources.ProviderDebian,
-		DefaultPackage: "debian",
-		ExpectedArch:   plan.TargetArch,
-		ExpectedABI:    plan.TargetABI,
-		Limits:         sctx.Limits,
-		Timestamp:      sctx.Now,
-	})
+	// Partition staged/rootfs.tar in one streaming pass into disjoint per-role UnixFS trees.
+	roleObjKeys := make(map[os_sources.OutputRole]string, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		roleObjKeys[role] = "os-sources/debian/" + string(role) + "-" + plan.PlanDigest[:12]
+	}
+	importedByRole, err := os_sources.ImportRoleTreesFromUnixFS(
+		ctx,
+		sctx.Engine,
+		handle.RootRef,
+		"rootfs.tar",
+		roleObjKeys,
+		func(clean string) os_sources.OutputRole {
+			return classifyDebianPathRole(clean, wantKernel, wantMods, wantFW)
+		},
+		os_sources.TarImportOptions{
+			Provider:       os_sources.ProviderDebian,
+			DefaultPackage: "debian",
+			ExpectedArch:   plan.TargetArch,
+			ExpectedABI:    plan.TargetABI,
+			Limits:         sctx.Limits,
+			Timestamp:      sctx.Now,
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	out, err := buildDebianStagedOutput(plan, sctx, os_sources.OutputRoleBaseRoot, objKey, imported, licenses)
-	if err != nil {
-		return nil, err
+
+	// Construct one verified StagedOutput per owned role from its disjoint UnixFS tree.
+	outputs := make([]*os_sources.StagedOutput, 0, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		out, oerr := buildDebianStagedOutput(plan, sctx, role, roleObjKeys[role], importedByRole[role], licenses)
+		if oerr != nil {
+			return nil, oerr
+		}
+		outputs = append(outputs, out)
 	}
-	return []*os_sources.StagedOutput{out}, nil
+	return outputs, nil
 }
 
 // importDebianRoleOutputs streams each staged role tar into Space UnixFS,
@@ -718,7 +720,8 @@ func buildDebianStagedOutput(
 // firmware, or base_root according to the plan's owned roles.
 func classifyDebianPathRole(clean string, wantKernel, wantMods, wantFW bool) os_sources.OutputRole {
 	// Route kernel images/configs, /lib/modules, and /lib/firmware to their roles.
-	if wantKernel && (strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/config-") || strings.HasPrefix(clean, "boot/System.map")) {
+	if wantKernel && (strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/bzImage") ||
+		strings.HasPrefix(clean, "boot/Image") || strings.HasPrefix(clean, "boot/config-") || strings.HasPrefix(clean, "boot/System.map")) {
 		return os_sources.OutputRoleKernel
 	}
 	if wantMods && (strings.HasPrefix(clean, "lib/modules/") || strings.HasPrefix(clean, "usr/lib/modules/")) {
@@ -774,6 +777,68 @@ func writeRegularTarEntry(tw *tar.Writer, name string, data []byte, mode int64, 
 	}
 	_, err := tw.Write(data)
 	return err
+}
+
+// lookupDebBlob resolves a package's .deb bytes by full repository path, base
+// filename, or package name.
+func lookupDebBlob(blobs map[string][]byte, pkg os_sources.PackageRecord) ([]byte, bool) {
+	if b, ok := blobs[pkg.Filename]; ok && len(b) > 0 {
+		return b, true
+	}
+	if base := path.Base(pkg.Filename); base != "" && base != "." {
+		if b, ok := blobs[base]; ok && len(b) > 0 {
+			return b, true
+		}
+	}
+	b, ok := blobs[pkg.Name]
+	return b, ok && len(b) > 0
+}
+
+// buildDebianSandboxScript builds the offline Bubblewrap extraction script,
+// materializing /var/lib/dpkg metadata only when base_root is owned.
+func buildDebianSandboxScript(wantBase bool) string {
+	// Unpack each verified .deb data archive preserving merged-usr symlinks and
+	// dereferencing hardlinks for UnixFS compatibility.
+	if !wantBase {
+		return "set -eu\n" +
+			"mkdir -p /tmp/stage-root /tmp/out/staged\n" +
+			"while read -r pkg debfile; do\n" +
+			"  [ -z \"$pkg\" ] && continue\n" +
+			"  mkdir -p \"/tmp/work/$pkg\"\n" +
+			"  if command -v dpkg-deb >/dev/null 2>&1; then\n" +
+			"    dpkg-deb -x \"/tmp/in/debs/$debfile\" /tmp/stage-root\n" +
+			"  else\n" +
+			"    (cd \"/tmp/work/$pkg\" && ar x \"/tmp/in/debs/$debfile\")\n" +
+			"    tar --keep-directory-symlink -xf /tmp/work/\"$pkg\"/data.tar.* -C /tmp/stage-root\n" +
+			"  fi\n" +
+			"done < /tmp/in/debs/install.order\n" +
+			"tar --hard-dereference --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
+	}
+	return "set -eu\n" +
+		"mkdir -p /tmp/stage-root/var/lib/dpkg/info /tmp/out/staged\n" +
+		": > /tmp/stage-root/var/lib/dpkg/status\n" +
+		"while read -r pkg debfile; do\n" +
+		"  [ -z \"$pkg\" ] && continue\n" +
+		"  mkdir -p \"/tmp/work/$pkg\"\n" +
+		"  if command -v dpkg-deb >/dev/null 2>&1; then\n" +
+		"    dpkg-deb -x \"/tmp/in/debs/$debfile\" /tmp/stage-root\n" +
+		"    dpkg-deb -e \"/tmp/in/debs/$debfile\" \"/tmp/work/$pkg\"\n" +
+		"    dpkg-deb --fsys-tarfile \"/tmp/in/debs/$debfile\" | tar -tf - > \"/tmp/stage-root/var/lib/dpkg/info/$pkg.list\"\n" +
+		"  else\n" +
+		"    (cd \"/tmp/work/$pkg\" && ar x \"/tmp/in/debs/$debfile\")\n" +
+		"    tar --keep-directory-symlink -xf /tmp/work/\"$pkg\"/data.tar.* -C /tmp/stage-root\n" +
+		"    tar -xf /tmp/work/\"$pkg\"/control.tar.* -C \"/tmp/work/$pkg\"\n" +
+		"    tar -tf /tmp/work/\"$pkg\"/data.tar.* > \"/tmp/stage-root/var/lib/dpkg/info/$pkg.list\"\n" +
+		"  fi\n" +
+		"  while IFS= read -r line || [ -n \"$line\" ]; do\n" +
+		"    [ -n \"$line\" ] && printf '%s\\n' \"$line\"\n" +
+		"  done < \"/tmp/work/$pkg/control\" >> /tmp/stage-root/var/lib/dpkg/status\n" +
+		"  printf 'Status: install ok installed\\n\\n' >> /tmp/stage-root/var/lib/dpkg/status\n" +
+		"  if [ -f \"/tmp/work/$pkg/md5sums\" ]; then\n" +
+		"    cp \"/tmp/work/$pkg/md5sums\" \"/tmp/stage-root/var/lib/dpkg/info/$pkg.md5sums\"\n" +
+		"  fi\n" +
+		"done < /tmp/in/debs/install.order\n" +
+		"tar --hard-dereference --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
 }
 
 var _ os_sources.Provider = (*Provider)(nil)

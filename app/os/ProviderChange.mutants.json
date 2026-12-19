@@ -1,0 +1,94 @@
+[
+  {
+    "name": "a stale preview still offers Apply",
+    "replace": [
+      [
+        "     ELSE step' = \"stale\" /\\ rev' = saved\n",
+        "     ELSE UNCHANGED <<step, rev>>\n"
+      ]
+    ],
+    "expect": "ApplyOnlyCurrent",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "Apply ignores blocking errors",
+    "replace": [
+      [
+        "Applicable == step \\in {\"previewed\", \"applyFailed\"} /\\ ~blocked /\\ ~dirty",
+        "Applicable == step \\in {\"previewed\", \"applyFailed\"} /\\ ~dirty"
+      ]
+    ],
+    "expect": "ApplyOnlyPreviewed",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "Apply over unsaved draft edits",
+    "replace": [
+      [
+        "Applicable == step \\in {\"previewed\", \"applyFailed\"} /\\ ~blocked /\\ ~dirty",
+        "Applicable == step \\in {\"previewed\", \"applyFailed\"} /\\ ~blocked"
+      ]
+    ],
+    "expect": "ApplyOnlyPreviewed",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "Apply fences on the revision the editor knows now",
+    "replace": [
+      [
+        "  /\\ \\/ /\\ rev = saved /\\ saved < Max /\\ saved' = saved + 1\n",
+        "  /\\ \\/ /\\ seen = saved /\\ saved < Max /\\ saved' = saved + 1\n"
+      ]
+    ],
+    "expect": "NoOverwrite",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "previewing again keeps the old fence",
+    "replace": [
+      [
+        "  /\\ step' = \"previewing\" /\\ rev' = seen\n",
+        "  /\\ step' = \"previewing\" /\\ UNCHANGED rev\n"
+      ],
+      [
+        "  /\\ UNCHANGED <<svc, saved, seen, dirty, blocked>>\n\nPreviewAnswer",
+        "  /\\ UNCHANGED <<svc, saved, seen, dirty, blocked>>\n\nPreviewAnswer"
+      ]
+    ],
+    "expect": "ApplyOnlyCurrent",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "a refusal read back keeps a stale fence",
+    "replace": [
+      [
+        "           ELSE rev' = saved /\\ step' = \"stale\"\n",
+        "           ELSE step' = \"applyFailed\" /\\ UNCHANGED rev\n"
+      ]
+    ],
+    "expect": "ApplyOnlyCurrent",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "a dropped service leaves the save in flight",
+    "replace": [
+      [
+        "       [] step = \"applying\" -> step' = \"applyFailed\" /\\ UNCHANGED rev\n",
+        "       [] step = \"applying\" -> UNCHANGED <<step, rev>>\n"
+      ]
+    ],
+    "expect": "SaveNeedsService",
+    "config": "ProviderChange.cfg"
+  },
+  {
+    "name": "a lost save behind a newer one still offers Apply",
+    "replace": [
+      [
+        "  /\\ CASE step = \"applying\" /\\ rev # seen -> step' = \"stale\" /\\ rev' = seen\n",
+        "  /\\ CASE step = \"applying\" /\\ rev # seen -> step' = \"applyFailed\" /\\ UNCHANGED rev\n"
+      ]
+    ],
+    "expect": "ApplyOnlyCurrent",
+    "config": "ProviderChange.cfg"
+  }
+]

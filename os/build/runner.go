@@ -37,11 +37,14 @@ type Runner struct {
 }
 
 // NewRunner constructs a build Runner scoped to child and clusterKey.
+// workerLostCh is optional and, when non-nil, closes to signal unexpected
+// Worker loss while waiting on child Space revisions.
 func NewRunner(
 	le *logrus.Entry,
 	child *ChildSpace,
 	clusterKey string,
 	placement *forge_worker.Placement,
+	workerLostCh <-chan struct{},
 ) (*Runner, error) {
 	if child == nil {
 		return nil, errors.Wrap(ErrInvalidSpec, "child space is required")
@@ -53,17 +56,12 @@ func NewRunner(
 		le = logrus.NewEntry(logrus.New())
 	}
 	return &Runner{
-		le:         le,
-		child:      child,
-		clusterKey: clusterKey,
-		placement:  placement.CloneVT(),
+		le:           le,
+		child:        child,
+		clusterKey:   clusterKey,
+		placement:    placement.CloneVT(),
+		workerLostCh: workerLostCh,
 	}, nil
-}
-
-// SetWorkerLostChannel attaches a notification channel that closes when the
-// assigned Worker stops or disconnects unexpectedly.
-func (r *Runner) SetWorkerLostChannel(ch <-chan struct{}) {
-	r.workerLostCh = ch
 }
 
 // Submit validates plan freshness and child Space grants, creates the Forge Job
@@ -168,6 +166,58 @@ func (r *Runner) Submit(
 	}, nil
 }
 
+// WaitSeqnoOrWorkerLost blocks until the child Space World reaches nextSeqno,
+// the assigned Worker is lost, or ctx is canceled. It always cancels and joins
+// its internal wait goroutine before returning, and returns ErrWorkerLost when
+// Worker loss is signaled before the World advances.
+func (r *Runner) WaitSeqnoOrWorkerLost(ctx context.Context, nextSeqno uint64) (uint64, error) {
+	// Fail fast when the caller context is already done or no loss channel is attached.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if r.workerLostCh == nil {
+		return r.child.WorldState.WaitSeqno(ctx, nextSeqno)
+	}
+	select {
+	case <-r.workerLostCh:
+		return 0, ErrWorkerLost
+	default:
+	}
+
+	// Run WaitSeqno under a cancellable child context so Worker loss can abort and join it.
+	type waitResult struct {
+		seqno uint64
+		err   error
+	}
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	defer cancelWait()
+	done := make(chan waitResult, 1)
+	go func() {
+		seqno, err := r.child.WorldState.WaitSeqno(waitCtx, nextSeqno)
+		done <- waitResult{seqno: seqno, err: err}
+	}()
+
+	// Select among World advancement, Worker loss, and caller cancellation, joining on exit.
+	select {
+	case res := <-done:
+		return res.seqno, res.err
+	case <-r.workerLostCh:
+		cancelWait()
+		res := <-done
+		if res.err == nil {
+			return res.seqno, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		return 0, ErrWorkerLost
+	case <-ctx.Done():
+		cancelWait()
+		<-done
+		return 0, ctx.Err()
+	}
+}
+
 // Wait watches World revisions in the child Space (zero polling) until the run
 // reaches a terminal phase, the context ends, or Worker loss is signaled.
 func (r *Runner) Wait(ctx context.Context, plan *Plan) (*RunSnapshot, error) {
@@ -185,45 +235,15 @@ func (r *Runner) Wait(ctx context.Context, plan *Plan) (*RunSnapshot, error) {
 			return snap, phaseError(snap)
 		}
 
-		// Wait concurrently for the next World revision or Worker loss signal.
-		if r.workerLostCh != nil {
-			select {
-			case <-r.workerLostCh:
+		// Wait for the next World revision, Worker loss signal, or cancellation.
+		if _, err := r.WaitSeqnoOrWorkerLost(ctx, seq+1); err != nil {
+			if errors.Is(err, ErrWorkerLost) {
 				snap.Phase = PhaseWorkerLost
 				snap.OutputsVerified = false
 				snap.FailureReason = ErrWorkerLost.Error()
 				return snap, ErrWorkerLost
-			default:
 			}
-		}
-		waitCtx, cancelWait := context.WithCancel(ctx)
-		workerLost := false
-		var stopMonitor func()
-		if r.workerLostCh != nil {
-			done := make(chan struct{})
-			go func() {
-				select {
-				case <-r.workerLostCh:
-					workerLost = true
-					cancelWait()
-				case <-done:
-				}
-			}()
-			stopMonitor = func() { close(done) }
-		}
-		_, waitErr := r.child.WorldState.WaitSeqno(waitCtx, seq+1)
-		if stopMonitor != nil {
-			stopMonitor()
-		}
-		cancelWait()
-		if workerLost {
-			snap.Phase = PhaseWorkerLost
-			snap.OutputsVerified = false
-			snap.FailureReason = ErrWorkerLost.Error()
-			return snap, ErrWorkerLost
-		}
-		if waitErr != nil {
-			return snap, waitErr
+			return snap, err
 		}
 	}
 }

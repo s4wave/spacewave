@@ -3,6 +3,7 @@ package os_sources_buildroot
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
@@ -11,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
+	"github.com/s4wave/spacewave/net/util/labels"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 )
 
@@ -192,5 +195,124 @@ func TestBuildrootDirectExportAndFailClosed(t *testing.T) {
 		Config:       &cycCfg,
 	}); !errors.Is(err, os_sources.ErrDependencyCycle) {
 		t.Fatalf("cyclic show-info: got %v, want ErrDependencyCycle", err)
+	}
+}
+
+// recordingSandboxRunner captures every SandboxStageRequest emitted by Buildroot
+// and validates its StepName and BuildStageTarget without needing Linux bwrap.
+type recordingSandboxRunner struct {
+	// engine commits synthetic staged/role.tar trees into the test World.
+	engine *forge_testbed.Testbed
+	// stepNames records each StepName received by RunStage.
+	stepNames []string
+	// roleTars maps stepName to tar bytes returned as staged/role.tar.
+	roleTars map[string][]byte
+}
+
+// RunStage records and validates req before returning a UnixFS StageTreeHandle.
+func (r *recordingSandboxRunner) RunStage(ctx context.Context, req *os_sources.SandboxStageRequest) (*os_sources.StageTreeHandle, error) {
+	// Enforce RFC 1123 DNS-label validity and full BuildStageTarget validation.
+	if err := labels.ValidateDNSLabel(req.StepName); err != nil {
+		return nil, err
+	}
+	if _, err := os_sources.BuildStageTarget(req); err != nil {
+		return nil, err
+	}
+	r.stepNames = append(r.stepNames, req.StepName)
+	ref, err := os_sources.StoreBytesMapToUnixFS(
+		ctx,
+		r.engine.Engine,
+		"os-sources/buildroot/rec-"+req.StepName,
+		map[string][]byte{"role.tar": r.roleTars[req.StepName]},
+		time.Unix(1700000000, 0).UTC(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &os_sources.StageTreeHandle{WorldState: r.engine.WorldState, RootRef: ref, TreeName: "staged"}, nil
+}
+
+// TestBuildrootSandboxStepNamesValidDNSLabels verifies Buildroot emits valid
+// RFC 1123 Forge task step names across every OutputRole including
+// base_root, device_trees, and initramfs_inputs.
+func TestBuildrootSandboxStepNamesValidDNSLabels(t *testing.T) {
+	// Build a minimal Buildroot plan owning all 7 roles.
+	ctx := t.Context()
+	tb, err := forge_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	def := []byte("BR2_x86_64=y\nBR2_TOOLCHAIN_USES_GLIBC=y\n")
+	show := []byte(`{"busybox":{"type":"target","version":"1.36.1","licenses":"GPL-2.0"}}`)
+	profile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderBuildroot, os_sources.ProviderBuildroot)
+	allRoles := []os_sources.OutputRole{
+		os_sources.OutputRoleBaseRoot,
+		os_sources.OutputRoleKernel,
+		os_sources.OutputRoleModules,
+		os_sources.OutputRoleFirmware,
+		os_sources.OutputRoleDeviceTrees,
+		os_sources.OutputRoleBootloader,
+		os_sources.OutputRoleInitramfsInputs,
+	}
+
+	// Resolve a Buildroot plan owning all 7 roles.
+	prov := NewProvider()
+	plan, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelBuildroot,
+		Profile:      profile,
+		OwnedOutputs: allRoles,
+		Config: &ResolveConfig{
+			BuildrootSnapshot: os_sources.RepoSnapshotPin{Name: "buildroot", Revision: "2025.02"},
+			ToolchainPin:      "gcc-14.2-glibc-2.40",
+			DefconfigRaw:      def,
+			DefconfigDigest:   shaHex(def),
+			ShowInfoJSON:      show,
+			ShowInfoDigest:    shaHex(show),
+			KernelRelease:     "6.12.9-br",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Buildroot Resolve failed: %v", err)
+	}
+
+	// Prepare archives and non-host UnixFS ToolRoot, then run StagePlan in Sandbox mode.
+	if _, err := os_sources.StoreBytesMapToUnixFS(ctx, tb.Engine, "os-sources/buildroot/toolroot", map[string][]byte{"bin/sh": []byte("#!/bin/sh\n")}, time.Unix(1700000000, 0).UTC()); err != nil {
+		t.Fatal(err)
+	}
+	roleArchives := make(map[os_sources.OutputRole][]byte, len(allRoles))
+	roleDigests := make(map[os_sources.OutputRole]string, len(allRoles))
+	recTars := make(map[string][]byte, len(allRoles))
+	for _, role := range allRoles {
+		ar := buildTar(t, map[string][]byte{"role/" + role.StepSlug() + ".dat": []byte(role)})
+		roleArchives[role] = ar
+		roleDigests[role] = shaHex(ar)
+		recTars["buildroot-"+role.StepSlug()] = ar
+	}
+
+	// Execute Buildroot StagePlan in sandbox mode and verify all 7 step names.
+	rec := &recordingSandboxRunner{engine: tb, roleTars: recTars}
+	outs, err := prov.StagePlan(ctx, plan, &os_sources.StageContext{
+		Engine:        tb.Engine,
+		WorldState:    tb.WorldState,
+		SpaceID:       "fixture-space-000000000000000001",
+		Profile:       profile,
+		Mode:          os_sources.StageModeSandbox,
+		SandboxRunner: rec,
+		Config: &StageConfig{
+			RoleArchives:       roleArchives,
+			RoleArchiveDigests: roleDigests,
+			ToolRoot: &forge_sandbox.SandboxRoot{
+				Source: &forge_sandbox.SandboxRoot_Unixfs{
+					Unixfs: &forge_sandbox.UnixfsRoot{ObjectKey: "os-sources/buildroot/toolroot"},
+				},
+			},
+		},
+	})
+	if err != nil || len(outs) != len(allRoles) {
+		t.Fatalf("Buildroot StagePlan sandbox failed: err=%v outs=%d", err, len(outs))
+	}
+	if len(rec.stepNames) != len(allRoles) {
+		t.Fatalf("recorded %d steps, want %d: %v", len(rec.stepNames), len(allRoles), rec.stepNames)
 	}
 }

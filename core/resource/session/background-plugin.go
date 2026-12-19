@@ -160,8 +160,9 @@ func (r *SessionResource) MountSpace(
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
 
-	// Release the operation plugins, then the body before the SharedObject.
+	// Release registered Space services and operation plugins, then the body before the SharedObject.
 	release := func() {
+		spaceResource.Close()
 		releaseOpPlugins()
 		bodyMountRef.Release()
 		soMountRef.Release()

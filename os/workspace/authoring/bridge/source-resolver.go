@@ -79,6 +79,9 @@ func (r *WorldSourceResolver) ResolveAndStage(ctx context.Context, ref SourceRef
 	if pin == "" {
 		return nil, errors.Wrapf(ErrUnpinnedSource, "source %q", key)
 	}
+	if !isCleanPinToken(pin) {
+		return nil, errors.Wrapf(ErrSourcePinMismatch, "malformed source pin %q for %q", pin, key)
+	}
 
 	// Look up the object and its type in this Space World, releasing the handle.
 	objState, exists, err := r.ws.GetObject(ctx, key)
@@ -197,22 +200,45 @@ func (r *WorldSourceResolver) resolveGitWorktree(ctx context.Context, key, pin s
 	if workdirRef == nil || strings.TrimSpace(workdirRef.GetObjectKey()) == "" {
 		return nil, errors.Wrapf(ErrSourceNotFound, "worktree %q has no checked-out workdir", key)
 	}
+	if _, perr := validateBlockRefPin(pin); perr != nil {
+		return nil, errors.Wrapf(perr, "worktree %q", key)
+	}
+	workdirKey, err := ValidateWorldObjectKey(workdirRef.GetObjectKey())
+	if err != nil {
+		return nil, errors.Wrapf(err, "worktree %q workdir key", key)
+	}
+
+	// Enforce content-addressed UnixFS workdir type before reading its root ref or cache.
+	fsType := workdirRef.GetFsType()
+	if fsType == 0 {
+		typeID, terr := world_types.GetObjectType(ctx, r.ws, workdirKey)
+		if terr != nil {
+			return nil, errors.Wrapf(terr, "read workdir object type %q", workdirKey)
+		}
+		fsType, terr = unixfs_world.TypeIDToFSType(typeID)
+		if terr != nil {
+			return nil, errors.Wrapf(ErrUnsupportedSourceType, "worktree workdir type %q: %v", typeID, terr)
+		}
+	}
+	if fsType != unixfs_world.FSType_FSType_FS_NODE {
+		return nil, errors.Wrapf(ErrUnsupportedSourceType, "worktree workdir %q has unsupported fs type %s", workdirKey, fsType.String())
+	}
 
 	// Read the workdir object's immutable root BlockRef from this Space World.
-	workdirObj, exists, err := r.ws.GetObject(ctx, workdirRef.GetObjectKey())
+	workdirObj, exists, err := r.ws.GetObject(ctx, workdirKey)
 	defer world.ReleaseObjectState(workdirObj)
 	if err != nil {
-		return nil, errors.Wrapf(err, "lookup workdir object %q", workdirRef.GetObjectKey())
+		return nil, errors.Wrapf(err, "lookup workdir object %q", workdirKey)
 	}
 	if !exists || workdirObj == nil {
-		return nil, errors.Wrapf(ErrSourceNotFound, "workdir object %q missing", workdirRef.GetObjectKey())
+		return nil, errors.Wrapf(ErrSourceNotFound, "workdir object %q missing", workdirKey)
 	}
 	workdirRootRef, _, rootErr := workdirObj.GetRootRef(ctx)
 	if rootErr != nil {
-		return nil, errors.Wrapf(rootErr, "read workdir root ref %q", workdirRef.GetObjectKey())
+		return nil, errors.Wrapf(rootErr, "read workdir root ref %q", workdirKey)
 	}
 	if workdirRootRef == nil || workdirRootRef.GetRootRef().GetEmpty() {
-		return nil, errors.Wrapf(ErrSourceNotFound, "worktree %q workdir %q has empty root", key, workdirRef.GetObjectKey())
+		return nil, errors.Wrapf(ErrSourceNotFound, "worktree %q workdir %q has empty root", key, workdirKey)
 	}
 
 	// Pin strictly against the immutable workdir UnixFS BlockRef, refusing HEAD commit SHAs.
@@ -239,21 +265,7 @@ func (r *WorldSourceResolver) resolveGitWorktree(ctx context.Context, key, pin s
 		}, nil
 	}
 
-	// Validate the workdir UnixFS type and optional path prefix before staging.
-	fsType := workdirRef.GetFsType()
-	if fsType == 0 {
-		typeID, terr := world_types.GetObjectType(ctx, r.ws, workdirRef.GetObjectKey())
-		if terr != nil {
-			return nil, errors.Wrapf(terr, "read workdir object type %q", workdirRef.GetObjectKey())
-		}
-		fsType, terr = unixfs_world.TypeIDToFSType(typeID)
-		if terr != nil {
-			return nil, errors.Wrapf(ErrUnsupportedSourceType, "worktree workdir type %q: %v", typeID, terr)
-		}
-	}
-	if fsType != unixfs_world.FSType_FSType_FS_NODE {
-		return nil, errors.Wrapf(ErrUnsupportedSourceType, "worktree workdir %q has unsupported fs type %s", workdirRef.GetObjectKey(), fsType.String())
-	}
+	// Validate any optional workdir path prefix before staging.
 	var prefixPath []string
 	if refPath := workdirRef.GetPath(); len(refPath.GetNodes()) > 0 {
 		if verr := refPath.Validate(true, true); verr != nil {
@@ -289,6 +301,9 @@ func (r *WorldSourceResolver) resolveUnixFS(
 	rootRef *bucket.ObjectRef,
 ) (*ResolvedSource, error) {
 	// Verify the Space UnixFS root BlockRef matches the requested pin.
+	if _, perr := validateBlockRefPin(pin); perr != nil {
+		return nil, errors.Wrapf(perr, "unixfs %q", key)
+	}
 	if rootRef == nil || rootRef.GetRootRef().GetEmpty() {
 		return nil, errors.Wrapf(ErrSourceNotFound, "unixfs object %q has empty root", key)
 	}
@@ -557,13 +572,36 @@ func matchBlockRefPin(pin string, ref *block.BlockRef) (string, bool) {
 	return "", false
 }
 
-// isUnixFSObjectType reports whether objType names a UnixFS World object type.
+// validateBlockRefPin rejects empty, whitespace/control-contaminated, or
+// syntactically malformed UnixFS BlockRef/hex-digest pins before storage access.
+func validateBlockRefPin(raw string) (string, error) {
+	// Reject empty pins, whitespace, control characters, and path/ref delimiters.
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", errors.Wrap(ErrUnpinnedSource, "immutable UnixFS pin is required")
+	}
+	if !isCleanPinToken(trimmed) {
+		return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
+	}
+
+	// Accept either a valid non-empty base58 BlockRef or a hex hash digest.
+	if ref, err := block.UnmarshalBlockRefB58(trimmed); err == nil && ref != nil && ref.Validate(false) == nil {
+		return trimmed, nil
+	}
+	if isHexDigestPin(trimmed) {
+		return trimmed, nil
+	}
+	return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
+}
+
+// isUnixFSObjectType reports whether objType names a content-addressed Space
+// World UnixFS tree type, rejecting live FSHostVolume objects.
 func isUnixFSObjectType(objType string) bool {
 	if objType == "" {
 		return false
 	}
-	_, err := unixfs_world.TypeIDToFSType(objType)
-	return err == nil
+	fsType, err := unixfs_world.TypeIDToFSType(objType)
+	return err == nil && (fsType == unixfs_world.FSType_FSType_FS_NODE || fsType == unixfs_world.FSType_FSType_FS_OBJECT)
 }
 
 // isHexCommitSHA reports whether s is a 40-character lowercase hex Git SHA.

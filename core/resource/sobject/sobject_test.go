@@ -628,6 +628,98 @@ func TestMountSharedObjectBodyUsesBodyDirectiveForNativeBody(t *testing.T) {
 	}
 }
 
+// TestMountSharedObjectBodyReleaseClosesRegisteredSpaceServices verifies that
+// releasing a mounted Space body resource invokes SpaceServiceRegistrar OnClose
+// hooks before releasing the underlying Space body directive reference.
+func TestMountSharedObjectBodyReleaseClosesRegisteredSpaceServices(t *testing.T) {
+	// Require native body mounting for the directive lifecycle test.
+	if !testMountSharedObjectBodyAvailable {
+		t.Skip("native body mounting is unavailable under goscript")
+	}
+
+	// Start a testbed and track close-vs-body-release order.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	var events []string
+	var bodyReleasedAtClose int32 = -1
+	ref := &sobject.SharedObjectRef{
+		ProviderResourceRef: &provider.ProviderResourceRef{
+			Id:                "so-teardown",
+			ProviderId:        "local",
+			ProviderAccountId: "acct",
+		},
+		BlockStoreId: "store-teardown",
+	}
+	so := &testMountedSharedObject{id: "so-teardown", b: tb.Bus}
+	bodyType := "test-native-teardown"
+	body := &testSpaceBody{ref: ref, so: so}
+	handler := &testBodyMountHandler{
+		bodyType:  bodyType,
+		ref:       ref,
+		so:        so,
+		body:      body,
+		releaseCh: make(chan struct{}, 1),
+	}
+	unreg := resource_space.RegisterSpaceServiceRegistrar(func(r *resource_space.SpaceResource, _ srpc.Mux) error {
+		if r.GetSpaceID() != "so-teardown" {
+			return nil
+		}
+		r.OnClose(func() {
+			bodyReleasedAtClose = handler.releaseCt.Load()
+			events = append(events, "service-close")
+		})
+		return nil
+	})
+	defer unreg()
+
+	// Mount the native Space body through its directive resolver.
+	removeHandler, err := tb.Bus.AddHandler(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer removeHandler()
+	resourceCtx := &testResourceClientContext{}
+	ctx = resource_server.WithResourceClientContext(ctx, resourceCtx)
+	r := &SharedObjectResource{
+		le:            tb.Logger,
+		b:             tb.Bus,
+		sharedObject:  so,
+		meta:          &sobject.SharedObjectMeta{BodyType: bodyType},
+		ref:           ref,
+		sessionPeerID: "session-peer",
+	}
+	resp, err := r.MountSharedObjectBody(ctx, &s4wave_sobject.MountSharedObjectBodyRequest{})
+	if err != nil {
+		t.Fatalf("MountSharedObjectBody() error = %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("registrar close hook ran before release: %v", events)
+	}
+
+	// Release the Space body resource and verify service close ran before body release.
+	if !resourceCtx.ReleaseResource(resp.GetResourceId()) {
+		t.Fatal("expected mounted Space resource release")
+	}
+	if len(events) != 1 || events[0] != "service-close" {
+		t.Fatalf("expected registrar close hook to run once, got %v", events)
+	}
+	if bodyReleasedAtClose != 0 {
+		t.Fatalf("expected service-close before body release, got body release count %d during close", bodyReleasedAtClose)
+	}
+	select {
+	case <-handler.releaseCh:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("expected underlying body directive release, got %d", handler.releaseCt.Load())
+	}
+	if handler.releaseCt.Load() != 1 {
+		t.Fatalf("expected underlying body release count 1, got %d", handler.releaseCt.Load())
+	}
+}
+
 // _ is a type assertion
 var _ s4wave_sobject.SRPCSharedObjectResourceService_WatchSharedObjectHealthStream = (*testSharedObjectHealthStream)(nil)
 

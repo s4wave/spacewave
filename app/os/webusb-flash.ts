@@ -1,24 +1,24 @@
 /** WebUSBTransferOutResult describes the subset of USBOutTransferResult used by BOT writes. */
-export interface WebUSBTransferOutResult {
+interface WebUSBTransferOutResult {
   status: 'ok' | 'stall' | 'babble'
   bytesWritten: number
 }
 
 /** WebUSBTransferInResult describes the subset of USBInTransferResult used by BOT reads. */
-export interface WebUSBTransferInResult {
+interface WebUSBTransferInResult {
   status: 'ok' | 'stall' | 'babble'
   data?: DataView
 }
 
 /** WebUSBEndpointLike describes a USB bulk endpoint descriptor. */
-export interface WebUSBEndpointLike {
+interface WebUSBEndpointLike {
   endpointNumber: number
   direction: 'in' | 'out'
   type: 'bulk' | 'interrupt' | 'isochronous'
 }
 
 /** WebUSBInterfaceLike describes a USB interface holding mass-storage bulk endpoints. */
-export interface WebUSBInterfaceLike {
+interface WebUSBInterfaceLike {
   interfaceNumber: number
   alternates: Array<{
     interfaceClass: number
@@ -57,7 +57,7 @@ export interface WebUSBFlashProgress {
 }
 
 /** WebUSBStorageEndpoints holds the claimed interface and bulk IN/OUT endpoint numbers. */
-export interface WebUSBStorageEndpoints {
+interface WebUSBStorageEndpoints {
   interfaceNumber: number
   inEndpoint: number
   outEndpoint: number
@@ -115,7 +115,7 @@ export async function requestWebUSBStorageDevice(): Promise<WebUSBDeviceLike> {
 }
 
 /** findMassStorageEndpoints locates the Bulk-Only Mass Storage interface and endpoints. */
-export function findMassStorageEndpoints(
+function findMassStorageEndpoints(
   device: WebUSBDeviceLike,
 ): WebUSBStorageEndpoints {
   // Scan interfaces for a SCSI Bulk-Only Mass Storage alternate with IN and OUT bulk endpoints.
@@ -150,7 +150,7 @@ export function findMassStorageEndpoints(
 }
 
 /** buildCBW encodes a 31-byte USB Mass Storage Command Block Wrapper. */
-export function buildCBW(
+function buildCBW(
   tag: number,
   transferLength: number,
   directionIn: boolean,
@@ -170,10 +170,7 @@ export function buildCBW(
 }
 
 /** parseCSW validates a 13-byte USB Mass Storage Command Status Wrapper. */
-export function parseCSW(
-  data: DataView | undefined,
-  expectedTag: number,
-): void {
+function parseCSW(data: DataView | undefined, expectedTag: number): void {
   // Verify length, signature, matching command tag, and zero pass status.
   if (!data || data.byteLength < CSW_LENGTH) {
     throw new Error('WebUSB flash: short CSW response')

@@ -66,7 +66,7 @@ func (p *Provider) Resolve(ctx context.Context, req *os_sources.ResolveRequest) 
 	}
 
 	// Verify cryptographic signature over the Portage binhost Packages index.
-	idxBody, keyID, scheme, err := verifyPackagesSignature(ctx, verifier, cfg)
+	idxBody, keyIDs, scheme, err := verifyPackagesSignature(ctx, verifier, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -84,13 +84,13 @@ func (p *Provider) Resolve(ctx context.Context, req *os_sources.ResolveRequest) 
 		return nil, err
 	}
 	manifest := ParseManifest(cfg.ManifestRaw)
-	records, pkgDigests, kernelRel, kMode, err := buildGentooPackageRecords(ordered, depEdges, manifest, cfg.PinnedArtifacts)
+	records, pkgDigests, metaDigests, kernelRel, kMode, err := buildGentooPackageRecords(ordered, depEdges, manifest, cfg.PinnedArtifacts)
 	if err != nil {
 		return nil, err
 	}
 
 	// Freeze deterministic LockedPlan with verified trust evidence.
-	return buildGentooLockedPlan(req, cfg, idxBody, keyID, scheme, records, pkgDigests, kernelRel, kMode), nil
+	return buildGentooLockedPlan(req, cfg, idxBody, keyIDs, scheme, records, pkgDigests, metaDigests, kernelRel, kMode), nil
 }
 
 // StagePlan verifies every Gentoo binary package SHA-256 (and BLAKE2b when
@@ -124,8 +124,8 @@ func (p *Provider) StagePlan(
 		return stageGentooViaForgeSandboxStreaming(ctx, plan, cfg, sctx)
 	}
 
-	// Fixture-only path: verify every binary package digest before unpacking.
-	archives, err := verifyAndParseGPKGs(plan, cfg)
+	// Fixture-only path: verify every binary package digest and signature before unpacking.
+	archives, err := verifyAndParseGPKGs(ctx, plan, cfg, sctx.Verifier)
 	if err != nil {
 		return nil, err
 	}
@@ -165,30 +165,54 @@ func validateGentooResolveRequest(req *os_sources.ResolveRequest) (*ResolveConfi
 	return cfg, nil
 }
 
-// verifyPackagesSignature verifies clearsigned or detached-signed Packages index.
+// verifyPackagesSignature verifies clearsigned or detached-signed Packages index,
+// or authorizes deferred per-archive GLEP 78 verification when VerifyGPKGSignatures
+// is explicitly enabled.
 func verifyPackagesSignature(
 	ctx context.Context,
 	verifier os_sources.TrustVerifier,
 	cfg *ResolveConfig,
-) ([]byte, string, string, error) {
+) ([]byte, []string, string, error) {
 	// Verify clearsigned Packages index when supplied.
 	if len(cfg.PackagesIndexSigned) > 0 {
 		body, keyID, err := verifier.VerifyClearsigned(ctx, cfg.PackagesIndexSigned, cfg.Snapshot.Keyring)
 		if err != nil {
-			return nil, "", "", err
+			return nil, nil, "", err
 		}
-		return body, keyID, "clearsigned", nil
+		return body, []string{keyID}, "clearsigned", nil
 	}
 
-	// Otherwise verify detached Packages + PackagesIndexSig.
-	if len(cfg.PackagesIndexRaw) == 0 || len(cfg.PackagesIndexSig) == 0 {
-		return nil, "", "", errors.Wrap(os_sources.ErrUntrustedSignature, "gentoo requires signed Packages index")
+	// Verify detached Packages + PackagesIndexSig when supplied.
+	if len(cfg.PackagesIndexSig) > 0 {
+		if len(cfg.PackagesIndexRaw) == 0 {
+			return nil, nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "gentoo requires Packages index bytes alongside signature")
+		}
+		keyID, scheme, err := verifier.VerifyDetached(ctx, cfg.PackagesIndexRaw, cfg.PackagesIndexSig, cfg.Snapshot.Keyring)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		return cfg.PackagesIndexRaw, []string{keyID}, scheme, nil
 	}
-	keyID, scheme, err := verifier.VerifyDetached(ctx, cfg.PackagesIndexRaw, cfg.PackagesIndexSig, cfg.Snapshot.Keyring)
-	if err != nil {
-		return nil, "", "", err
+
+	// Fail closed unless per-GPKG GLEP 78 OpenPGP verification is explicitly enabled.
+	if !cfg.VerifyGPKGSignatures {
+		return nil, nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "gentoo requires signed Packages index")
 	}
-	return cfg.PackagesIndexRaw, keyID, scheme, nil
+	if len(cfg.Snapshot.Keyring) == 0 || len(cfg.PackagesIndexRaw) == 0 {
+		return nil, nil, "", errors.Wrap(os_sources.ErrUntrustedSignature, "gentoo VerifyGPKGSignatures requires keyring and PackagesIndexRaw")
+	}
+	if strings.TrimSpace(cfg.PackagesIndexSHA256) != "" {
+		if _, err := os_sources.VerifyDigestSHA256("gentoo Packages index", cfg.PackagesIndexRaw, cfg.PackagesIndexSHA256); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	keyIDs := make([]string, 0, len(cfg.Snapshot.Keyring))
+	for _, k := range cfg.Snapshot.Keyring {
+		if k.KeyID != "" {
+			keyIDs = append(keyIDs, k.KeyID)
+		}
+	}
+	return cfg.PackagesIndexRaw, keyIDs, "gentoo-gpkg-openpgp", nil
 }
 
 // buildGentooPackageRecords checks Manifest and explicit pins and builds records.
@@ -197,15 +221,16 @@ func buildGentooPackageRecords(
 	depEdges map[string][]string,
 	manifest map[string]ManifestEntry,
 	pins map[string]os_sources.ArtifactPin,
-) ([]os_sources.PackageRecord, map[string]string, string, os_sources.KernelConfigMode, error) {
-	// Convert each resolved package checking Manifest and explicit SHA-256 pins.
+) ([]os_sources.PackageRecord, map[string]string, map[string]string, string, os_sources.KernelConfigMode, error) {
+	// Convert each resolved package checking Manifest and explicit digest pins.
 	records := make([]os_sources.PackageRecord, 0, len(ordered))
 	digests := make(map[string]string, len(ordered))
+	metaDigests := make(map[string]string, len(ordered)*2)
 	kernelRel := ""
 	kMode := os_sources.KernelConfigMode("")
 	for _, e := range ordered {
 		if err := checkGentooPins(e, manifest, pins); err != nil {
-			return nil, nil, "", "", err
+			return nil, nil, nil, "", "", err
 		}
 		role, rel, mode := classifyGentooPackage(e)
 		if kernelRel == "" && rel != "" {
@@ -229,17 +254,35 @@ func buildGentooPackageRecords(
 			Role:          role,
 			USEFlags:      slices.Clone(e.USE),
 		})
-		digests[e.CPV] = e.SHA256
+		if e.SHA256 != "" {
+			digests[e.CPV] = e.SHA256
+		} else if e.BLAKE2b != "" {
+			digests[e.CPV] = e.BLAKE2b
+		} else {
+			digests[e.CPV] = e.SHA512
+		}
+		if e.BLAKE2b != "" {
+			metaDigests["blake2b:"+e.CPV] = e.BLAKE2b
+		}
+		if e.SHA512 != "" {
+			metaDigests["sha512:"+e.CPV] = e.SHA512
+		}
 	}
-	return records, digests, kernelRel, kMode, nil
+	return records, digests, metaDigests, kernelRel, kMode, nil
 }
 
 // checkGentooPins cross-checks Manifest and user ArtifactPin digests for e.
 func checkGentooPins(e PackageEntry, manifest map[string]ManifestEntry, pins map[string]os_sources.ArtifactPin) error {
-	// Cross-check Portage Manifest SHA-256 when listed.
+	// Cross-check Portage Manifest strong digests when listed.
 	if m, ok := manifest[path.Base(e.Path)]; ok {
-		if m.SHA256 != "" && !strings.EqualFold(m.SHA256, e.SHA256) {
+		if m.SHA256 != "" && e.SHA256 != "" && !strings.EqualFold(m.SHA256, e.SHA256) {
 			return errors.Wrapf(os_sources.ErrDigestMismatch, "gentoo Manifest SHA256 for %s disagrees with Packages index", e.CPV)
+		}
+		if m.BLAKE2b != "" && e.BLAKE2b != "" && !strings.EqualFold(m.BLAKE2b, e.BLAKE2b) {
+			return errors.Wrapf(os_sources.ErrDigestMismatch, "gentoo Manifest BLAKE2B for %s disagrees with Packages index", e.CPV)
+		}
+		if m.SHA512 != "" && e.SHA512 != "" && !strings.EqualFold(m.SHA512, e.SHA512) {
+			return errors.Wrapf(os_sources.ErrDigestMismatch, "gentoo Manifest SHA512 for %s disagrees with Packages index", e.CPV)
 		}
 	}
 	if pin, ok := pins[e.CPV]; ok {
@@ -271,9 +314,11 @@ func buildGentooLockedPlan(
 	req *os_sources.ResolveRequest,
 	cfg *ResolveConfig,
 	idxBody []byte,
-	keyID, scheme string,
+	keyIDs []string,
+	scheme string,
 	records []os_sources.PackageRecord,
 	pkgDigests map[string]string,
+	metaDigests map[string]string,
 	kernelRel string,
 	kMode os_sources.KernelConfigMode,
 ) *os_sources.LockedPlan {
@@ -287,6 +332,11 @@ func buildGentooLockedPlan(
 	if now.IsZero() {
 		now = time.Unix(1700000000, 0).UTC()
 	}
+
+	// Combine Packages index digest with per-package BLAKE2B and SHA512 metadata pins.
+	allMeta := make(map[string]string, len(metaDigests)+1)
+	allMeta["Packages"] = idxDigest
+	maps.Copy(allMeta, metaDigests)
 
 	// Build LockedPlan with verified trust evidence and deterministic PlanDigest.
 	owned := slices.Clone(req.OwnedOutputs)
@@ -314,8 +364,8 @@ func buildGentooLockedPlan(
 			Provider:          os_sources.ProviderGentoo,
 			Verified:          true,
 			Scheme:            scheme,
-			KeyIDs:            []string{keyID},
-			MetadataDigests:   map[string]string{"Packages": idxDigest},
+			KeyIDs:            slices.Clone(keyIDs),
+			MetadataDigests:   allMeta,
 			PackageDigests:    pkgDigests,
 			VerifiedAt:        now.UTC(),
 			ReleaseAuthorized: false,
@@ -325,19 +375,70 @@ func buildGentooLockedPlan(
 	return plan
 }
 
-// verifyAndParseGPKGs checks every binary package SHA-256 before unpacking.
-func verifyAndParseGPKGs(plan *os_sources.LockedPlan, cfg *StageConfig) ([]*GPKGArchive, error) {
-	// Verify each package archive digest and unpack in memory.
+// verifyGentooPackageBlob verifies all pinned strong digests (SHA256, BLAKE2B,
+// SHA512) and, when plan.Trust.Scheme is "gentoo-gpkg-openpgp", verifies the
+// outer .gpkg.tar container's internal GLEP 78 signatures before unpacking.
+func verifyGentooPackageBlob(
+	ctx context.Context,
+	plan *os_sources.LockedPlan,
+	pkg os_sources.PackageRecord,
+	blob []byte,
+	verifier os_sources.TrustVerifier,
+) error {
+	// Verify every pinned strong digest and fail closed when none are pinned.
+	label := "gentoo " + pkg.Name
+	verified := 0
+	if pkg.SHA256 != "" {
+		if _, err := os_sources.VerifyDigestSHA256(label, blob, pkg.SHA256); err != nil {
+			return err
+		}
+		verified++
+	}
+	if b2 := plan.Trust.MetadataDigests["blake2b:"+pkg.Name]; b2 != "" {
+		if _, err := os_sources.VerifyDigestBLAKE2b512(label, blob, b2); err != nil {
+			return err
+		}
+		verified++
+	}
+	if s512 := plan.Trust.MetadataDigests["sha512:"+pkg.Name]; s512 != "" {
+		if _, err := os_sources.VerifyDigestSHA512(label, blob, s512); err != nil {
+			return err
+		}
+		verified++
+	}
+	if verified == 0 {
+		return errors.Wrapf(os_sources.ErrInvalidPin, "gentoo package %s has no pinned strong digest", pkg.Name)
+	}
+
+	// Enforce per-archive GLEP 78 OpenPGP verification when required by the plan.
+	if plan.Trust.Scheme == "gentoo-gpkg-openpgp" {
+		var keyring []os_sources.KeyringPin
+		for _, snap := range plan.Pins.Snapshots {
+			keyring = append(keyring, snap.Keyring...)
+		}
+		if err := VerifyGPKGSignatures(ctx, label, blob, verifier, keyring); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyAndParseGPKGs checks every binary package digest and optional GLEP 78
+// signature before unpacking.
+func verifyAndParseGPKGs(
+	ctx context.Context,
+	plan *os_sources.LockedPlan,
+	cfg *StageConfig,
+	verifier os_sources.TrustVerifier,
+) ([]*GPKGArchive, error) {
+	// Verify each package archive digest and signature, then unpack in memory.
 	archives := make([]*GPKGArchive, 0, len(plan.Packages))
 	for _, pkg := range plan.Packages {
-		blob, ok := cfg.PackageBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.PackageBlobs[pkg.Name]
-		}
+		blob, ok := lookupGentooPkgBlob(cfg.PackageBlobs, pkg)
 		if !ok || len(blob) == 0 {
 			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing gentoo binary archive for %s (%s)", pkg.Name, pkg.Filename)
 		}
-		if _, err := os_sources.VerifyDigestSHA256("gentoo "+pkg.Name, blob, pkg.SHA256); err != nil {
+		if err := verifyGentooPackageBlob(ctx, plan, pkg, blob, verifier); err != nil {
 			return nil, err
 		}
 		ar, err := ParseGPKGArchive(blob)
@@ -522,14 +623,11 @@ func stageGentooViaForgeSandboxStreaming(
 	var orderLines []string
 	var licenses []os_sources.LicenseRecord
 	for i, pkg := range plan.Packages {
-		blob, ok := cfg.PackageBlobs[pkg.Filename]
-		if !ok {
-			blob, ok = cfg.PackageBlobs[pkg.Name]
-		}
+		blob, ok := lookupGentooPkgBlob(cfg.PackageBlobs, pkg)
 		if !ok || len(blob) == 0 {
 			return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "missing gentoo binary archive for %s (%s)", pkg.Name, pkg.Filename)
 		}
-		if _, err := os_sources.VerifyDigestSHA256("gentoo "+pkg.Name, blob, pkg.SHA256); err != nil {
+		if err := verifyGentooPackageBlob(ctx, plan, pkg, blob, sctx.Verifier); err != nil {
 			return nil, err
 		}
 		fname := "pkg-" + strconv.Itoa(i) + ".gpkg.tar"
@@ -544,19 +642,13 @@ func stageGentooViaForgeSandboxStreaming(
 	if err != nil {
 		return nil, err
 	}
-	script := "set -eu\n" +
-		"mkdir -p /tmp/stage-root/var/db/pkg /tmp/out/staged\n" +
-		"while read -r cpv gpkg; do\n" +
-		"  [ -z \"$cpv\" ] && continue\n" +
-		"  work=\"/tmp/work/$cpv\"\n" +
-		"  mkdir -p \"$work\" \"/tmp/stage-root/var/db/pkg/$cpv\"\n" +
-		"  tar -xf \"/tmp/in/gpkgs/$gpkg\" -C \"$work\"\n" +
-		"  img=$(find \"$work\" -name 'image.tar*' | head -n 1)\n" +
-		"  meta=$(find \"$work\" -name 'metadata.tar*' | head -n 1)\n" +
-		"  [ -n \"$img\" ] && tar --strip-components=1 -xf \"$img\" -C /tmp/stage-root\n" +
-		"  [ -n \"$meta\" ] && tar --strip-components=1 -xf \"$meta\" -C \"/tmp/stage-root/var/db/pkg/$cpv\"\n" +
-		"done < /tmp/in/gpkgs/install.order\n" +
-		"tar --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
+
+	// Build the offline extraction script and run it inside Forge Sandbox.
+	wantBase := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleBaseRoot)
+	wantKernel := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleKernel)
+	wantMods := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleModules)
+	wantFW := slices.Contains(plan.OwnedOutputs, os_sources.OutputRoleFirmware)
+	script := buildGentooSandboxScript(wantBase)
 	handle, err := sctx.SandboxRunner.RunStage(ctx, &os_sources.SandboxStageRequest{
 		SpaceID:     sctx.SpaceID,
 		StepName:    "gentoo-stage",
@@ -569,24 +661,43 @@ func stageGentooViaForgeSandboxStreaming(
 		return nil, err
 	}
 
-	// Stream staged/rootfs.tar directly from UnixFS into the final rootfs tree.
-	objKey := "os-sources/gentoo/base_root-" + plan.PlanDigest[:12]
-	imported, err := os_sources.ImportTarFromUnixFS(ctx, sctx.Engine, objKey, handle.RootRef, "rootfs.tar", os_sources.TarImportOptions{
-		Provider:       os_sources.ProviderGentoo,
-		DefaultPackage: "gentoo",
-		ExpectedArch:   plan.TargetArch,
-		ExpectedABI:    plan.TargetABI,
-		Limits:         sctx.Limits,
-		Timestamp:      sctx.Now,
-	})
+	// Partition staged/rootfs.tar in one streaming pass into disjoint per-role UnixFS trees.
+	roleObjKeys := make(map[os_sources.OutputRole]string, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		roleObjKeys[role] = "os-sources/gentoo/" + string(role) + "-" + plan.PlanDigest[:12]
+	}
+	importedByRole, err := os_sources.ImportRoleTreesFromUnixFS(
+		ctx,
+		sctx.Engine,
+		handle.RootRef,
+		"rootfs.tar",
+		roleObjKeys,
+		func(clean string) os_sources.OutputRole {
+			return classifyGentooPathRole(clean, wantKernel, wantMods, wantFW)
+		},
+		os_sources.TarImportOptions{
+			Provider:       os_sources.ProviderGentoo,
+			DefaultPackage: "gentoo",
+			ExpectedArch:   plan.TargetArch,
+			ExpectedABI:    plan.TargetABI,
+			Limits:         sctx.Limits,
+			Timestamp:      sctx.Now,
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	out, err := buildGentooStagedOutput(plan, sctx, os_sources.OutputRoleBaseRoot, objKey, imported, licenses)
-	if err != nil {
-		return nil, err
+
+	// Construct one verified StagedOutput per owned role from its disjoint UnixFS tree.
+	outputs := make([]*os_sources.StagedOutput, 0, len(plan.OwnedOutputs))
+	for _, role := range plan.OwnedOutputs {
+		out, oerr := buildGentooStagedOutput(plan, sctx, role, roleObjKeys[role], importedByRole[role], licenses)
+		if oerr != nil {
+			return nil, oerr
+		}
+		outputs = append(outputs, out)
 	}
-	return []*os_sources.StagedOutput{out}, nil
+	return outputs, nil
 }
 
 // importGentooRoleOutputs imports staged role tars into Space UnixFS and
@@ -708,7 +819,8 @@ func buildGentooStagedOutput(
 // classifyGentooPathRole routes kernel, modules, firmware, or root paths.
 func classifyGentooPathRole(clean string, wantKernel, wantMods, wantFW bool) os_sources.OutputRole {
 	// Route /boot/vmlinuz*, /lib/modules*, and /lib/firmware* to owned roles.
-	if wantKernel && (strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/config-") || strings.HasPrefix(clean, "boot/System.map")) {
+	if wantKernel && (strings.HasPrefix(clean, "boot/vmlinuz") || strings.HasPrefix(clean, "boot/bzImage") ||
+		strings.HasPrefix(clean, "boot/Image") || strings.HasPrefix(clean, "boot/config-") || strings.HasPrefix(clean, "boot/System.map")) {
 		return os_sources.OutputRoleKernel
 	}
 	if wantMods && (strings.HasPrefix(clean, "lib/modules/") || strings.HasPrefix(clean, "usr/lib/modules/")) {
@@ -718,6 +830,48 @@ func classifyGentooPathRole(clean string, wantKernel, wantMods, wantFW bool) os_
 		return os_sources.OutputRoleFirmware
 	}
 	return os_sources.OutputRoleBaseRoot
+}
+
+// lookupGentooPkgBlob resolves a Gentoo binary archive by repository path,
+// base filename, or CPV name.
+func lookupGentooPkgBlob(blobs map[string][]byte, pkg os_sources.PackageRecord) ([]byte, bool) {
+	if b, ok := blobs[pkg.Filename]; ok && len(b) > 0 {
+		return b, true
+	}
+	if base := path.Base(pkg.Filename); base != "" && base != "." {
+		if b, ok := blobs[base]; ok && len(b) > 0 {
+			return b, true
+		}
+	}
+	b, ok := blobs[pkg.Name]
+	return b, ok && len(b) > 0
+}
+
+// buildGentooSandboxScript builds the offline Bubblewrap extraction script,
+// materializing /var/db/pkg VDB entries only when base_root is owned.
+func buildGentooSandboxScript(wantBase bool) string {
+	// Extract each verified gpkg image archive and optionally record Portage VDB.
+	dbInit := "mkdir -p /tmp/stage-root /tmp/out/staged\n"
+	metaWork := "  mkdir -p \"$work\"\n"
+	metaExtract := ""
+	if wantBase {
+		dbInit = "mkdir -p /tmp/stage-root/var/db/pkg /tmp/out/staged\n"
+		metaWork = "  mkdir -p \"$work\" \"/tmp/stage-root/var/db/pkg/$cpv\"\n"
+		metaExtract = "  meta=$(find \"$work\" -name 'metadata.tar*' ! -name '*.sig' | head -n 1)\n" +
+			"  [ -n \"$meta\" ] && tar --strip-components=1 -xf \"$meta\" -C \"/tmp/stage-root/var/db/pkg/$cpv\"\n"
+	}
+	return "set -eu\n" +
+		dbInit +
+		"while read -r cpv gpkg; do\n" +
+		"  [ -z \"$cpv\" ] && continue\n" +
+		"  work=\"/tmp/work/$cpv\"\n" +
+		metaWork +
+		"  tar -xf \"/tmp/in/gpkgs/$gpkg\" -C \"$work\"\n" +
+		"  img=$(find \"$work\" -name 'image.tar*' ! -name '*.sig' | head -n 1)\n" +
+		"  [ -n \"$img\" ] && tar --keep-directory-symlink --strip-components=1 -xf \"$img\" -C /tmp/stage-root\n" +
+		metaExtract +
+		"done < /tmp/in/gpkgs/install.order\n" +
+		"tar --hard-dereference --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/rootfs.tar -C /tmp/stage-root .\n"
 }
 
 var _ os_sources.Provider = (*Provider)(nil)

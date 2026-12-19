@@ -1,0 +1,158 @@
+---
+title: "OS Editor Build view: plan, start, verify, copy"
+---
+stateDiagram-v2
+  s0: Not built
+  s1: Planning build
+  s2: Unsaved edits
+  s3: Build planned
+  s4: Saving
+  s5: Building
+  s6: Build stale
+  s7: Starting build
+  s8: Canceling build
+  s9: Build canceled
+  s10: Build denied
+  s11: Build failed
+  s12: Worker lost
+  s13: Verifying outputs
+  s14: Plan outdated
+  s15: Build succeeded
+  s16: Copying images
+  s17: Build succeeded, role output shown
+  s18: Images copied
+  s19: Copying role output
+  s20: Role output copied
+  [*] --> s0
+  s0 --> s1: Plan build
+  s0 --> s2: edits
+  s1 --> s0: refused
+  s1 --> s3: planned
+  s1 --> s2: edits
+  s2 --> s0: edits
+  s2 --> s4: Save
+  s3 --> s5: run running
+  s3 --> s6: run stale
+  s3 --> s1: Plan build
+  s3 --> s7: Start build
+  s3 --> s2: edits
+  s4 --> s0: saved
+  s4 --> s2: refused
+  s2 --> s1: edits
+  s5 --> s8: Cancel build
+  s5 --> s9: run canceled
+  s5 --> s10: run denied
+  s5 --> s11: run failed
+  s5 --> s12: run lost
+  s5 --> s13: run verifying
+  s5 --> s2: edits
+  s6 --> s1: Plan build
+  s6 --> s2: edits
+  s7 --> s3: answered
+  s7 --> s5: started
+  s7 --> s2: edits
+  s4 --> s1: saved
+  s2 --> s3: edits
+  s8 --> s5: answered
+  s8 --> s2: edits
+  s9 --> s1: Plan build
+  s9 --> s2: edits
+  s10 --> s1: Plan build
+  s10 --> s2: edits
+  s11 --> s1: Plan build
+  s11 --> s2: edits
+  s12 --> s1: Plan build
+  s12 --> s2: edits
+  s13 --> s9: run canceled
+  s13 --> s11: run failed
+  s13 --> s8: Cancel build
+  s13 --> s15: run succeeded or verified
+  s13 --> s2: edits
+  s1 --> s5: refused
+  s1 --> s6: refused
+  s7 --> s6: answered
+  s4 --> s14: saved
+  s2 --> s5: edits
+  s2 --> s6: edits
+  s2 --> s7: edits
+  s14 --> s5: run running
+  s14 --> s6: run stale
+  s14 --> s1: Plan build
+  s14 --> s2: edits
+  s8 --> s9: answered
+  s8 --> s10: answered
+  s8 --> s11: answered
+  s8 --> s12: answered
+  s8 --> s13: answered
+  s15 --> s1: Plan build
+  s15 --> s16: Copy
+  s15 --> s2: edits
+  s15 --> s17: Choose output
+  s1 --> s9: refused
+  s1 --> s10: refused
+  s1 --> s11: refused
+  s1 --> s12: refused
+  s1 --> s13: refused
+  s7 --> s9: answered
+  s7 --> s10: answered
+  s7 --> s11: answered
+  s7 --> s12: answered
+  s7 --> s13: answered
+  s2 --> s8: edits
+  s2 --> s9: edits
+  s2 --> s10: edits
+  s2 --> s11: edits
+  s2 --> s12: edits
+  s4 --> s5: saved
+  s4 --> s6: saved
+  s2 --> s13: edits
+  s4 --> s7: saved
+  s1 --> s14: refused
+  s7 --> s14: answered
+  s8 --> s15: answered
+  s1 --> s15: refused
+  s7 --> s15: answered
+  s16 --> s15: copy failed
+  s16 --> s18: copy promoted
+  s16 --> s1: Plan build
+  s16 --> s2: edits
+  s2 --> s14: edits
+  s4 --> s8: saved
+  s4 --> s9: saved
+  s4 --> s10: saved
+  s4 --> s11: saved
+  s4 --> s12: saved
+  s2 --> s15: edits
+  s4 --> s13: saved
+  s17 --> s15: Choose output
+  s17 --> s1: Plan build
+  s17 --> s19: Copy
+  s17 --> s2: edits
+  s18 --> s17: Choose output
+  s18 --> s1: Plan build
+  s18 --> s2: edits
+  s1 --> s16: refused
+  s4 --> s15: saved
+  s2 --> s16: edits
+  s8 --> s17: answered
+  s1 --> s17: refused
+  s7 --> s17: answered
+  s19 --> s17: copy failed
+  s19 --> s20: copy promoted
+  s19 --> s1: Plan build
+  s19 --> s2: edits
+  s2 --> s17: edits
+  s1 --> s18: refused
+  s2 --> s18: edits
+  s4 --> s16: saved
+  s20 --> s15: Choose output
+  s20 --> s1: Plan build
+  s20 --> s2: edits
+  s1 --> s19: refused
+  s4 --> s17: saved
+  s2 --> s19: edits
+  s4 --> s18: saved
+  s1 --> s20: refused
+  s2 --> s20: edits
+  s4 --> s19: saved
+  s4 --> s20: saved

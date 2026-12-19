@@ -55,13 +55,19 @@ import (
 // upgrades formats on its own, since a person cannot pass the app a flag. The
 // development CLI asks the operator to opt in.
 func composeNative(composition *compose.Composition) {
-	// Create the shared brokers and set the native desktop action.
+	// Create the shared brokers.
 	status := resource_listener.NewStatusBroker()
 	frees := spacewave_cli.NewCollectorFrees()
 	upgrade := spacewave_cli.NewFormatUpgrade(func() bool { return composition.Distribution })
 	cache := spacewave_cli.NewVolumeCache()
+
+	// Apply the same device policy to authoring and build execution.
 	devicePolicy := &device_policy.PolicyStore{}
 	registerOSAuthoringBridge(devicePolicy)
+	RegisterOSSourcesService(devicePolicy)
+	RegisterOSBuildService(devicePolicy)
+
+	// Configure the native desktop action and volume callbacks.
 	composition.NativeAction = openDesktop
 	composition.ConfigureVolume = func(id string, conf config.Config) {
 		frees.ConfigureVolume(id, conf)

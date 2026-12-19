@@ -28,6 +28,8 @@ type harnessOptions struct {
 	consent forge_sandbox.PolicyConsent
 	// policy overrides the default ChildSpacePolicy when non-nil.
 	policy *os_build.ChildSpacePolicy
+	// workerLostCh optionally signals unexpected Worker loss to the Runner.
+	workerLostCh <-chan struct{}
 }
 
 // buildHarness owns separate parent and child Spaces plus a real Forge Worker,
@@ -170,7 +172,7 @@ func newBuildHarness(t *testing.T, opts harnessOptions) *buildHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err := os_build.NewRunner(childTB.Logger, child, clusterKey, nil)
+	runner, err := os_build.NewRunner(childTB.Logger, child, clusterKey, nil, opts.workerLostCh)
 	if err != nil {
 		t.Fatal(err)
 	}

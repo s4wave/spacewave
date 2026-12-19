@@ -87,6 +87,7 @@ import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.j
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { canDeleteSpaceObject, canRenameSpace } from './permissions.js'
+import { OSAuthoringProvider } from '@s4wave/app/os/OSAuthoringProvider.js'
 import { SpaceCreatesContext, useSpaceCreates } from './useSpaceCreates.js'
 import {
   useSpaceContentsMount,
@@ -604,68 +605,70 @@ export function SpaceContainer() {
   return (
     <StateNamespaceProvider namespace={spaceNamespace}>
       <SpaceContext.Provider resource={spaceResource}>
-        <SpaceContentsContext.Provider resource={spaceContentsResource}>
-          <SpaceCreatesContext.Provider value={spaceCreates}>
-            {ready && routeSpaceState && spaceWorld ? (
-              <SpaceContainerContext.Provider
-                spaceId={sharedObjectId}
-                spaceName={titleSpaceName}
-                spaceWorldResource={spaceWorldResource}
-                spaceWorld={spaceWorld}
-                spaceObjectTargets={spaceObjectTargets}
-                navigateToRoot={navigateToRoot}
-                navigateToObjects={navigateToObjects}
-                switchObjectAtCurrentPosition={switchObjectAtCurrentPosition}
-                spaceState={routeSpaceState}
-                spaceSharingState={spaceSharingState}
-                quorumHealthState={quorumHealthState}
-                onOpenRecovery={handleOpenRecovery}
-                orgState={spaceOrgState}
-                canDeleteObjects={canDeleteObjects}
-                openObjectInNewTab={openObjectInNewTab}
-                buildExportUrl={buildExportUrl}
-                objectKey={objectKey}
-                objectPath={objectPath || undefined}
-                navigateToSubPath={navigateToSubPath}
-              >
-                {renderLevel(
-                  <SpaceDetails
-                    spaceName={spaceName}
-                    canRename={canRename}
-                    canShare={canManageSharing}
-                    orgId={spaceOrgId}
-                    onClose={handleCloseDetails}
-                    onSharing={handleSharingClick}
-                    onExport={handleExportClick}
-                    onDelete={handleDeleteClick}
-                    onRename={handleRenameStart}
-                    onOrgClick={() =>
-                      navigate({ path: `../../org/${spaceOrgId}` })
-                    }
-                  />,
-                  <>
-                    <SpaceCommands
+        <OSAuthoringProvider space={space}>
+          <SpaceContentsContext.Provider resource={spaceContentsResource}>
+            <SpaceCreatesContext.Provider value={spaceCreates}>
+              {ready && routeSpaceState && spaceWorld ? (
+                <SpaceContainerContext.Provider
+                  spaceId={sharedObjectId}
+                  spaceName={titleSpaceName}
+                  spaceWorldResource={spaceWorldResource}
+                  spaceWorld={spaceWorld}
+                  spaceObjectTargets={spaceObjectTargets}
+                  navigateToRoot={navigateToRoot}
+                  navigateToObjects={navigateToObjects}
+                  switchObjectAtCurrentPosition={switchObjectAtCurrentPosition}
+                  spaceState={routeSpaceState}
+                  spaceSharingState={spaceSharingState}
+                  quorumHealthState={quorumHealthState}
+                  onOpenRecovery={handleOpenRecovery}
+                  orgState={spaceOrgState}
+                  canDeleteObjects={canDeleteObjects}
+                  openObjectInNewTab={openObjectInNewTab}
+                  buildExportUrl={buildExportUrl}
+                  objectKey={objectKey}
+                  objectPath={objectPath || undefined}
+                  navigateToSubPath={navigateToSubPath}
+                >
+                  {renderLevel(
+                    <SpaceDetails
+                      spaceName={spaceName}
                       canRename={canRename}
                       canShare={canManageSharing}
-                      onRenameSpace={handleRenameStart}
-                      onShareSpace={handleSharingClick}
-                    />
-                    <CreateObjectButton />
-                    <SpaceQuorumBanner />
-                    <SpaceTabContextProvider parentPaths={parentPaths}>
-                      <SpaceBody />
-                    </SpaceTabContextProvider>
-                  </>,
-                )}
-              </SpaceContainerContext.Provider>
-            ) : (
-              renderLevel(
-                undefined,
-                <SpaceMounting onBack={handleMountingBack} />,
-              )
-            )}
-          </SpaceCreatesContext.Provider>
-        </SpaceContentsContext.Provider>
+                      orgId={spaceOrgId}
+                      onClose={handleCloseDetails}
+                      onSharing={handleSharingClick}
+                      onExport={handleExportClick}
+                      onDelete={handleDeleteClick}
+                      onRename={handleRenameStart}
+                      onOrgClick={() =>
+                        navigate({ path: `../../org/${spaceOrgId}` })
+                      }
+                    />,
+                    <>
+                      <SpaceCommands
+                        canRename={canRename}
+                        canShare={canManageSharing}
+                        onRenameSpace={handleRenameStart}
+                        onShareSpace={handleSharingClick}
+                      />
+                      <CreateObjectButton />
+                      <SpaceQuorumBanner />
+                      <SpaceTabContextProvider parentPaths={parentPaths}>
+                        <SpaceBody />
+                      </SpaceTabContextProvider>
+                    </>,
+                  )}
+                </SpaceContainerContext.Provider>
+              ) : (
+                renderLevel(
+                  undefined,
+                  <SpaceMounting onBack={handleMountingBack} />,
+                )
+              )}
+            </SpaceCreatesContext.Provider>
+          </SpaceContentsContext.Provider>
+        </OSAuthoringProvider>
       </SpaceContext.Provider>
       <AddUserDialog
         open={sharingOpen}
