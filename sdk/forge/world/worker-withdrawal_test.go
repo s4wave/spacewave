@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -25,6 +26,9 @@ import (
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
+	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
+	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	target_json "github.com/s4wave/spacewave/forge/target/json"
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
@@ -159,6 +163,12 @@ type workerHarness struct {
 	memoryBytes uint64
 	// cards are the graphics cards this fixture declares.
 	cards []*s4wave_device.GraphicsCard
+	// backends are the runtime backends this fixture declares.
+	backends []string
+	// sandboxRegistry holds the host SandboxRuntime adapters when enabled.
+	sandboxRegistry *forge_sandbox.Registry
+	// sandboxConsent gates sandbox execution against the active declaration.
+	sandboxConsent *workerConsentGate
 }
 
 // harnessWorkerKey and harnessClusterKey are the harness's Worker and Cluster
@@ -184,6 +194,10 @@ type workerHarnessOptions struct {
 	// reopen opens a World that already holds the Worker and Cluster, as a
 	// restarted host process does, instead of creating them.
 	reopen bool
+	// backends overrides the declared runtime backends; nil defaults to docker.
+	backends []string
+	// enableSandbox wires the host sandbox registry, consent gate, and stopper.
+	enableSandbox bool
 }
 
 // newWorkerHarnessWithOptions keeps storage alive until runtime cleanup has joined.
@@ -253,30 +267,65 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 			t.Fatal(err)
 		}
 	}
+
+	// Build the host sandbox registry and consent gate when sandbox execution is enabled.
+	backends := options.backends
+	if backends == nil {
+		backends = []string{"docker"}
+	} else {
+		backends = slices.Clone(backends)
+	}
+	var (
+		sandboxRegistry *forge_sandbox.Registry
+		sandboxConsent  *workerConsentGate
+	)
+	if options.enableSandbox {
+		sandboxConsent = &workerConsentGate{}
+		sandboxRegistry, err = newHostSandboxRegistry(ctx, tb.Engine, sandboxConsent)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Assemble the Worker harness with its declared capacity and backends.
 	return &workerHarness{
-		ctx:          ctx,
-		le:           logrus.NewEntry(logrus.New()),
-		tb:           tb,
-		sender:       sender,
-		workerPeerID: workerPeer.GetPeerID(),
-		workerKey:    workerKey,
-		script:       script,
-		milliCpu:     cmp.Or(options.milliCpu, 2000),
-		memoryBytes:  options.memoryBytes,
-		cards:        options.cards,
+		ctx:             ctx,
+		le:              logrus.NewEntry(logrus.New()),
+		tb:              tb,
+		sender:          sender,
+		workerPeerID:    workerPeer.GetPeerID(),
+		workerKey:       workerKey,
+		script:          script,
+		milliCpu:        cmp.Or(options.milliCpu, 2000),
+		memoryBytes:     options.memoryBytes,
+		cards:           options.cards,
+		backends:        backends,
+		sandboxRegistry: sandboxRegistry,
+		sandboxConsent:  sandboxConsent,
 	}
 }
 
 // declaration returns the Worker declaration the Device publishes.
 func (h *workerHarness) declaration() *s4wave_device.ForgeWorkerDeclaration {
 	return &s4wave_device.ForgeWorkerDeclaration{
-		WorkerObjectKey: harnessWorkerKey, MilliCpu: h.milliCpu, MemoryBytes: h.memoryBytes, Backends: []string{"docker"}, Cards: h.cards,
+		WorkerObjectKey: harnessWorkerKey, MilliCpu: h.milliCpu, MemoryBytes: h.memoryBytes, Backends: slices.Clone(h.backends), Cards: h.cards,
 	}
 }
 
 // newAdmission constructs the admission of one Worker execution lifetime.
 func (h *workerHarness) newAdmission(claimID string) *WorkerAdmission {
-	return NewWorkerAdmission(h.tb.Engine, harnessWorkerKey, h.workerPeerID, claimID, forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner()))
+	// Combine the sandbox stopper with Docker's stopper when sandboxes are enabled.
+	var stopper forge_runtime.RuntimeStopper = forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner())
+	if h.sandboxRegistry != nil {
+		stopper = forge_lib_sandbox.NewStopper(h.sandboxRegistry, stopper)
+	}
+
+	// Construct the WorkerAdmission and bind local sandbox consent immediately.
+	admission := NewWorkerAdmission(h.tb.Engine, harnessWorkerKey, h.workerPeerID, claimID, stopper)
+	if h.sandboxConsent != nil {
+		h.sandboxConsent.bind(admission)
+	}
+	return admission
 }
 
 // startWorker runs one Worker execution that receives declaration updates.
@@ -288,6 +337,8 @@ func (h *workerHarness) startWorker(admission *WorkerAdmission, updates <-chan *
 	resource := &forgeWorkerResource{
 		objectKey: harnessWorkerKey, b: testbedResolverBus{Bus: h.tb.Bus}, le: h.le, peerID: h.workerPeerID, engineID: h.tb.EngineID,
 		admission:            admission,
+		sandboxRegistry:      h.sandboxRegistry,
+		sandboxConsent:       h.sandboxConsent,
 		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return stream, nil },
 	}
 
