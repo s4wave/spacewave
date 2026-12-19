@@ -1,0 +1,62 @@
+[
+  {
+    "name": "stage without verifying cryptographic trust",
+    "replace": [
+      [
+        "    /\\ trustVerified[p]\n    /\\ stagedRole[r] = \"none\"",
+        "    /\\ stagedRole[r] = \"none\""
+      ]
+    ],
+    "expect": "NoUnverifiedStage"
+  },
+  {
+    "name": "staging mounts host root",
+    "replace": [
+      [
+        "    /\\ hostRootMounted' = [hostRootMounted EXCEPT ![p] = FALSE]",
+        "    /\\ hostRootMounted' = [hostRootMounted EXCEPT ![p] = TRUE]"
+      ]
+    ],
+    "expect": "NoHostRootFallback"
+  },
+  {
+    "name": "root-only provider claims board adapter role",
+    "replace": [
+      [
+        "    /\\ (r \\in BoardRoles => p \\in BoardProviders)",
+        "    /\\ TRUE"
+      ]
+    ],
+    "expect": "RootOnlyCannotReplaceBoard"
+  },
+  {
+    "name": "handoff assembles despite path collision",
+    "replace": [
+      [
+        "    /\\ compatPassed\n    /\\ ~pathCollision",
+        "    /\\ compatPassed"
+      ]
+    ],
+    "expect": "NoIncompatibleHandoff"
+  },
+  {
+    "name": "handoff assembles without compatibility check",
+    "replace": [
+      [
+        "    /\\ compatPassed\n    /\\ ~pathCollision\n    /\\ handoffState' = \"assembled\"",
+        "    /\\ ~pathCollision\n    /\\ handoffState' = \"assembled\""
+      ]
+    ],
+    "expect": "NoIncompatibleHandoff"
+  },
+  {
+    "name": "provider switch silently translates flags",
+    "replace": [
+      [
+        "    /\\ uncarriedLogged' = TRUE",
+        "    /\\ uncarriedLogged' = FALSE"
+      ]
+    ],
+    "expect": "NoSilentFlagTranslation"
+  }
+]
