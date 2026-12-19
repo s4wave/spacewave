@@ -2,7 +2,10 @@ package provider_local_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -17,12 +20,14 @@ import (
 	"github.com/s4wave/spacewave/core/transport"
 )
 
-// ticketRequest records the signing headers of one signal ticket request.
+// ticketRequest records the signing headers and body of one signal ticket
+// request. A post-quantum session sends its PeerKeyBundle in the body.
 type ticketRequest struct {
 	peerID    string
 	timestamp string
 	bodyHash  string
 	signature string
+	body      []byte
 }
 
 // signalingServer serves the trusted cloud signaling endpoints used by
@@ -45,12 +50,18 @@ func newSignalingServer() *signalingServer {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		s.tickets.Add(1)
 		s.first.CompareAndSwap(nil, &ticketRequest{
 			peerID:    r.Header.Get("X-Peer-ID"),
 			timestamp: r.Header.Get("X-Timestamp"),
 			bodyHash:  r.Header.Get("X-Sw-Hash"),
 			signature: r.Header.Get("X-Signature"),
+			body:      body,
 		})
 		data, err := (&api.SignalTicketResponse{Token: "test-token"}).MarshalVT()
 		if err != nil {
@@ -113,16 +124,24 @@ func TestStandaloneSessionMountsWithStalledSignaling(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	// Start a signaling server that never answers the ticket request.
+	// Start a signaling server that never answers the ticket request. The
+	// handler also ends on stop: the server notices a client disconnect only
+	// once the handler reads the key bundle body, so r.Context alone can outlive
+	// the client and block server.Close forever.
 	ticketStarted := make(chan struct{}, 1)
+	stop := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case ticketStarted <- struct{}{}:
 		default:
 		}
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
 	}))
 	defer server.Close()
+	defer close(stop)
 
 	// Start a local account against the stalled signaling URL.
 	_, _, acc, _, release := setupProviderAndSession(ctx, t, server.URL)
@@ -204,13 +223,18 @@ func TestStandaloneSessionSignaling(t *testing.T) {
 				wantPrefix = "spacewave"
 			}
 
-			// Build the signing payload the ticket must have signed.
+			// Require the signed hash to cover the body sent, then build the
+			// signing payload the ticket must have signed.
+			bodyHash := sha256.Sum256(req.body)
+			if got := hex.EncodeToString(bodyHash[:]); req.bodyHash != got {
+				t.Fatalf("ticket body hash header = %q, want %q", req.bodyHash, got)
+			}
 			payload, err := (&api.SigningPayload{
 				EnvPrefix:     wantPrefix,
 				Method:        http.MethodPost,
 				Path:          "/api/signal/ticket",
 				TimestampMs:   timestampMs,
-				ContentLength: 0,
+				ContentLength: int64(len(req.body)),
 				BodyHashHex:   req.bodyHash,
 			}).MarshalVT()
 			if err != nil {
