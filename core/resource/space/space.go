@@ -98,6 +98,9 @@ func NewSpaceResourceWithSessionPeerIDAndHostPluginID(
 		func(mux srpc.Mux) error {
 			return s4wave_space.SRPCRegisterSpaceResourceService(mux, spaceResource)
 		},
+		func(mux srpc.Mux) error {
+			return registerSpaceServices(spaceResource, mux)
+		},
 	)
 	return spaceResource
 }

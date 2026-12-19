@@ -35,6 +35,11 @@ type workspaceSession struct {
 	activeDraftRevision uint64
 	// activeAttemptID identifies the unique active ResolveDraft attempt for activeDraftRevision.
 	activeAttemptID uint64
+	// activeBaseRevision records the BaseCommittedRevision submitted with activeAttemptID.
+	activeBaseRevision uint64
+	// resolvedBaseRevision records the exact BaseCommittedRevision validated by the
+	// active SolveResolved state so SaveDraft can never write against a newer head.
+	resolvedBaseRevision uint64
 	// activeDraftDigest records the canonical digest of the payload bound to activeAttemptID.
 	activeDraftDigest string
 	// layerPlan holds the latest resolved SkiffOS layer plan.

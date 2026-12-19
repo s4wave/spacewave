@@ -4401,6 +4401,16 @@
             "os/kconfig/kconfig.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/kconfig/sandbox": {
+          "hash": "fb16ec91ea37fb42bc07cba2c17926862a7b6a8b759dadf268e4989f4e10376c",
+          "generatedFiles": [
+            "os/kconfig/sandbox/sandbox.pb.go",
+            "os/kconfig/sandbox/sandbox.pb.ts"
+          ],
+          "protoFiles": [
+            "os/kconfig/sandbox/sandbox.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/os/release": {
           "hash": "df5546fc30c295c806f4c6dfaf809bb69bef51e568e7fd4da53bd9dea7a7b5fb",
           "generatedFiles": [
@@ -4446,7 +4456,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/workspace": {
-          "hash": "51865939eec6a378a6cc16e573ec1917e9a825b40680d5da7d48404c386113f1",
+          "hash": "aa889ea36c329614cfc2426dbade1ceb9974f0940843a00078b1d128c9627955",
           "generatedFiles": [
             "os/workspace/authoring.pb.go",
             "os/workspace/authoring.pb.ts",

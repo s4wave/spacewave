@@ -136,13 +136,21 @@ func LoadSkiffOSProject(sourceRoot string, extraRoots []string) (*SkiffOSProject
 	return proj, nil
 }
 
-// AvailableLayerNames returns all discovered "<category>/<name>" layer names
-// in deterministic sorted order.
-func (p *SkiffOSProject) AvailableLayerNames() []string {
+// AvailableLayers returns the read-only layer definitions in name order.
+// The caller owns the slice. The project retains the definitions.
+func (p *SkiffOSProject) AvailableLayers() []*SkiffLayer {
 	if p == nil || len(p.Layers) == 0 {
 		return nil
 	}
-	return slices.Sorted(maps.Keys(p.Layers))
+
+	// Sort by the lookup key used during dependency resolution.
+	layers := make([]*SkiffLayer, 0, len(p.Layers))
+	for _, name := range slices.Sorted(maps.Keys(p.Layers)) {
+		if layer := p.Layers[name]; layer != nil {
+			layers = append(layers, layer)
+		}
+	}
+	return layers
 }
 
 // ResolveLayers expands SkiffOS layer dependencies in enumerate_configs.sh

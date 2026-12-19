@@ -1011,7 +1011,8 @@ func (x *GetCatalogRequest) GetDomain() kconfig.KconfigDomain {
 	return kconfig.KconfigDomain(0)
 }
 
-// GetCatalogResponse returns the pinned DomainCatalog.
+// GetCatalogResponse returns the pinned DomainCatalog for catalogs within
+// StarPC's single-message size limit. Oversized catalogs must use StreamCatalog.
 type GetCatalogResponse struct {
 	unknownFields []byte
 	// Catalog holds the collapsible menu hierarchy and symbol catalog.
@@ -1029,6 +1030,81 @@ func (x *GetCatalogResponse) GetCatalog() *kconfig.DomainCatalog {
 		return x.Catalog
 	}
 	return nil
+}
+
+// GetCatalogChunk carries one ordered, bounded slice of a serialized
+// os.kconfig.DomainCatalog protobuf payload over StarPC streaming.
+type GetCatalogChunk struct {
+	unknownFields []byte
+	// ChunkIndex is the 0-based sequential index of this chunk (0..TotalChunks-1).
+	ChunkIndex uint32 `protobuf:"varint,1,opt,name=chunk_index,json=chunkIndex,proto3" json:"chunkIndex,omitempty"`
+	// TotalChunks is the total number of chunks in this stream (>= 1).
+	TotalChunks uint32 `protobuf:"varint,2,opt,name=total_chunks,json=totalChunks,proto3" json:"totalChunks,omitempty"`
+	// TotalBytes is the exact byte length of the serialized DomainCatalog payload.
+	TotalBytes uint64 `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"totalBytes,omitempty"`
+	// PayloadSha256 is the lowercase hex SHA-256 digest of the complete serialized bytes.
+	PayloadSha256 string `protobuf:"bytes,4,opt,name=payload_sha256,json=payloadSha256,proto3" json:"payloadSha256,omitempty"`
+	// CatalogDigest is DomainCatalog.catalog_digest for post-decode cross-checking.
+	CatalogDigest string `protobuf:"bytes,5,opt,name=catalog_digest,json=catalogDigest,proto3" json:"catalogDigest,omitempty"`
+	// Data holds this chunk's raw bytes (bounded to <= 1 MiB per chunk).
+	Data []byte `protobuf:"bytes,6,opt,name=data,proto3" json:"data,omitempty"`
+	// Eof is true on the final chunk (chunk_index == total_chunks - 1) and false earlier.
+	Eof bool `protobuf:"varint,7,opt,name=eof,proto3" json:"eof,omitempty"`
+}
+
+func (x *GetCatalogChunk) Reset() {
+	*x = GetCatalogChunk{}
+}
+
+func (*GetCatalogChunk) ProtoMessage() {}
+
+func (x *GetCatalogChunk) GetChunkIndex() uint32 {
+	if x != nil {
+		return x.ChunkIndex
+	}
+	return 0
+}
+
+func (x *GetCatalogChunk) GetTotalChunks() uint32 {
+	if x != nil {
+		return x.TotalChunks
+	}
+	return 0
+}
+
+func (x *GetCatalogChunk) GetTotalBytes() uint64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+func (x *GetCatalogChunk) GetPayloadSha256() string {
+	if x != nil {
+		return x.PayloadSha256
+	}
+	return ""
+}
+
+func (x *GetCatalogChunk) GetCatalogDigest() string {
+	if x != nil {
+		return x.CatalogDigest
+	}
+	return ""
+}
+
+func (x *GetCatalogChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *GetCatalogChunk) GetEof() bool {
+	if x != nil {
+		return x.Eof
+	}
+	return false
 }
 
 // ResolveDraftRequest submits draft layer changes and Kconfig edits for native
@@ -1630,6 +1706,28 @@ func (m *GetCatalogResponse) CloneVT() *GetCatalogResponse {
 }
 
 func (m *GetCatalogResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GetCatalogChunk) CloneVT() *GetCatalogChunk {
+	if m == nil {
+		return (*GetCatalogChunk)(nil)
+	}
+	r := new(GetCatalogChunk)
+	r.ChunkIndex = m.ChunkIndex
+	r.TotalChunks = m.TotalChunks
+	r.TotalBytes = m.TotalBytes
+	r.PayloadSha256 = m.PayloadSha256
+	r.CatalogDigest = m.CatalogDigest
+	r.Eof = m.Eof
+	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GetCatalogChunk) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2335,6 +2433,44 @@ func (this *GetCatalogResponse) EqualVT(that *GetCatalogResponse) bool {
 
 func (this *GetCatalogResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*GetCatalogResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GetCatalogChunk) EqualVT(that *GetCatalogChunk) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ChunkIndex != that.ChunkIndex {
+		return false
+	}
+	if this.TotalChunks != that.TotalChunks {
+		return false
+	}
+	if this.TotalBytes != that.TotalBytes {
+		return false
+	}
+	if this.PayloadSha256 != that.PayloadSha256 {
+		return false
+	}
+	if this.CatalogDigest != that.CatalogDigest {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	if this.Eof != that.Eof {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GetCatalogChunk) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GetCatalogChunk)
 	if !ok {
 		return false
 	}
@@ -4022,6 +4158,96 @@ func (x *GetCatalogResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the GetCatalogChunk message to JSON.
+func (x *GetCatalogChunk) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ChunkIndex != 0 || s.HasField("chunkIndex") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("chunkIndex")
+		s.WriteUint32(x.ChunkIndex)
+	}
+	if x.TotalChunks != 0 || s.HasField("totalChunks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalChunks")
+		s.WriteUint32(x.TotalChunks)
+	}
+	if x.TotalBytes != 0 || s.HasField("totalBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalBytes")
+		s.WriteUint64(x.TotalBytes)
+	}
+	if x.PayloadSha256 != "" || s.HasField("payloadSha256") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payloadSha256")
+		s.WriteString(x.PayloadSha256)
+	}
+	if x.CatalogDigest != "" || s.HasField("catalogDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogDigest")
+		s.WriteString(x.CatalogDigest)
+	}
+	if len(x.Data) > 0 || s.HasField("data") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("data")
+		s.WriteBytes(x.Data)
+	}
+	if x.Eof || s.HasField("eof") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eof")
+		s.WriteBool(x.Eof)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GetCatalogChunk to JSON.
+func (x *GetCatalogChunk) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GetCatalogChunk message from JSON.
+func (x *GetCatalogChunk) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "chunk_index", "chunkIndex":
+			s.AddField("chunk_index")
+			x.ChunkIndex = s.ReadUint32()
+		case "total_chunks", "totalChunks":
+			s.AddField("total_chunks")
+			x.TotalChunks = s.ReadUint32()
+		case "total_bytes", "totalBytes":
+			s.AddField("total_bytes")
+			x.TotalBytes = s.ReadUint64()
+		case "payload_sha256", "payloadSha256":
+			s.AddField("payload_sha256")
+			x.PayloadSha256 = s.ReadString()
+		case "catalog_digest", "catalogDigest":
+			s.AddField("catalog_digest")
+			x.CatalogDigest = s.ReadString()
+		case "data":
+			s.AddField("data")
+			x.Data = s.ReadBytes()
+		case "eof":
+			s.AddField("eof")
+			x.Eof = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GetCatalogChunk from JSON.
+func (x *GetCatalogChunk) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the ResolveDraftRequest message to JSON.
 func (x *ResolveDraftRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -5550,6 +5776,73 @@ func (m *GetCatalogResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *GetCatalogChunk) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GetCatalogChunk) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GetCatalogChunk) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Eof {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Eof)
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.Data) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.CatalogDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CatalogDigest)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.PayloadSha256) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PayloadSha256)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.TotalBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalBytes))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.TotalChunks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalChunks))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.ChunkIndex != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ChunkIndex))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *ResolveDraftRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6201,6 +6494,23 @@ func (m *GetCatalogResponse) SizeVT() (n int) {
 		l = m.Catalog.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GetCatalogChunk) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ChunkIndex)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalChunks)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalBytes)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PayloadSha256)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CatalogDigest)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Eof)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6924,6 +7234,47 @@ func (x *GetCatalogResponse) MarshalProtoText() string {
 }
 
 func (x *GetCatalogResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GetCatalogChunk) MarshalProtoText() string {
+	if x == nil {
+		return "GetCatalogChunk {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GetCatalogChunk")
+	if x.ChunkIndex != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "chunk_index")
+		protobuf_go_lite.TextWriteUint(&sb, x.ChunkIndex)
+	}
+	if x.TotalChunks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_chunks")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalChunks)
+	}
+	if x.TotalBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalBytes)
+	}
+	if x.PayloadSha256 != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload_sha256")
+		protobuf_go_lite.TextWriteString(&sb, x.PayloadSha256)
+	}
+	if x.CatalogDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.CatalogDigest)
+	}
+	if len(x.Data) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	if x.Eof != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "eof")
+		protobuf_go_lite.TextWriteBool(&sb, x.Eof)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GetCatalogChunk) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -8687,6 +9038,114 @@ func (m *GetCatalogResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GetCatalogChunk) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GetCatalogChunk: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GetCatalogChunk: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChunkIndex", wireType)
+			}
+			m.ChunkIndex = 0
+			m.ChunkIndex, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalChunks", wireType)
+			}
+			m.TotalChunks = 0
+			m.TotalChunks, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalBytes", wireType)
+			}
+			m.TotalBytes = 0
+			m.TotalBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PayloadSha256", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PayloadSha256 = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CatalogDigest = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
+			}
+			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Eof", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Eof = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

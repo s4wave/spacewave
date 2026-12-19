@@ -1,0 +1,86 @@
+syntax = "proto3";
+package os.kconfig.sandbox;
+
+import "github.com/s4wave/spacewave/os/kconfig/kconfig.proto";
+
+// SandboxFragmentFile carries one ordered fragment file's relative path and
+// text content across the Forge sandbox helper boundary.
+message SandboxFragmentFile {
+  // RelPath is the layer-relative fragment path (for example, "kernel/qemu").
+  string rel_path = 1;
+  // Content is the UTF-8 Kconfig fragment text.
+  string content = 2;
+}
+
+// SandboxFragmentLayer carries one ordered SkiffOS fragment layer across the
+// Forge sandbox helper boundary with container-scoped directory paths only.
+message SandboxFragmentLayer {
+  // Name identifies the SkiffOS layer or override stage.
+  string name = 1;
+  // Origin classifies which SkiffOS composition stage contributed this layer.
+  .os.kconfig.ValueOrigin origin = 2;
+  // Dir holds the container-scoped read-only directory path for placeholder
+  // substitution, or empty when no directory applies.
+  string dir = 3;
+  // Files lists the layer's ordered fragment files.
+  repeated SandboxFragmentFile files = 4;
+}
+
+// EvaluateRequest is the generated protobuf wire envelope passed from
+// os/kconfig/sandbox into spacewave-kconfig-eval inside Forge Bubblewrap
+// isolation. Every path field carries only a declared container mount path
+// under /tmp/kconfig and never a client-chosen host path.
+message EvaluateRequest {
+  // Domain selects Buildroot, Linux, BusyBox, or U-Boot Kconfig.
+  .os.kconfig.KconfigDomain domain = 1;
+  // SourceRoot is the container-scoped read-only source mount (/tmp/kconfig/src).
+  string source_root = 2;
+  // ScratchDir is the container-scoped writable scratch mount (/tmp/kconfig/scratch).
+  string scratch_dir = 3;
+  // WorkspaceName names the SKIFF_WORKSPACE override namespace.
+  string workspace_name = 4;
+  // Arch selects the target Linux architecture (for example, "x86_64" or "arm64").
+  string arch = 5;
+  // LinuxSourceDir is the optional container-scoped read-only Linux source mount.
+  string linux_source_dir = 6;
+  // LinuxTarballDir is the optional container-scoped read-only Linux tarball mount.
+  string linux_tarball_dir = 7;
+  // BuildrootHostDir is the optional container-scoped read-only Buildroot host/
+  // cross-toolchain sysroot mount (/tmp/kconfig/buildroot-host) projected from
+  // trusted worker configuration. Empty selects explicit linux-preview mode.
+  string buildroot_host_dir = 8;
+  // Layers holds the ordered domain fragment layers.
+  repeated SandboxFragmentLayer layers = 9;
+  // BuildrootLayers holds the ordered Buildroot fragment layers so standalone
+  // Linux evaluation derives Buildroot linux.mk and package fixups.
+  repeated SandboxFragmentLayer buildroot_layers = 10;
+  // BuildrootConfig optionally holds pre-resolved Buildroot .config bytes for
+  // deriving Buildroot linux.mk fixups and target cross-toolchain metadata.
+  bytes buildroot_config = 11;
+  // BuildrootExternalDirs holds container-scoped read-only BR2_EXTERNAL paths.
+  repeated string buildroot_external_dirs = 12;
+  // BuildrootPatchesDirs holds container-scoped read-only buildroot_patches paths.
+  repeated string buildroot_patches_dirs = 13;
+  // KernelPatchesDirs holds container-scoped read-only kernel_patches paths.
+  repeated string kernel_patches_dirs = 14;
+  // UbootPatchesDirs holds container-scoped read-only uboot_patches paths.
+  repeated string uboot_patches_dirs = 15;
+  // RootOverlayDirs holds container-scoped read-only root_overlay paths.
+  repeated string root_overlay_dirs = 16;
+  // TargetOptimization holds concatenated SkiffOS cflags/ strings for BR2_TARGET_OPTIMIZATION.
+  string target_optimization = 17;
+  // SkiffVersion holds the pinned SkiffOS version string (REPLACEME_SKIFF_VERSION).
+  string skiff_version = 18;
+  // SkiffVersionCommit holds the pinned SkiffOS short commit (REPLACEME_SKIFF_VERSION_COMMIT).
+  string skiff_version_commit = 19;
+  // DraftRevision binds the returned DomainResolution to the caller's draft revision.
+  uint64 draft_revision = 20;
+  // Edits holds explicit user Kconfig edits to apply on top of the baseline.
+  repeated .os.kconfig.KconfigEdit edits = 21;
+  // ExistingOverrideFragment holds previously saved workspace override fragment text.
+  string existing_override_fragment = 22;
+  // FragmentTargetPath names the workspace-relative destination path for the minimal fragment.
+  string fragment_target_path = 23;
+  // SourcePin records the pinned source identity for catalog and resolution outputs.
+  .os.kconfig.SourcePin source_pin = 24;
+}
