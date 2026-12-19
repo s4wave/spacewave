@@ -76,8 +76,13 @@ func raceAlternates[T any](
 	hit func(T) bool,
 	alternates ...func(context.Context) (T, error),
 ) raceResult[T] {
-	// Without a watch or an alternate the primary answers alone.
+	// Without a watch, an alternate, or a pauseable backend the primary answers alone.
 	if pause == nil || len(alternates) == 0 {
+		v, err := primary(ctx)
+		return raceResult[T]{v: v, err: err}
+	}
+	paused, changed := pause()
+	if !paused && changed == nil {
 		v, err := primary(ctx)
 		return raceResult[T]{v: v, err: err}
 	}
@@ -93,22 +98,30 @@ func raceAlternates[T any](
 
 	// Ask the next alternate while the backend is paused, and serve the
 	// first answer that counts.
-	altCtx := context.WithValue(ctx, racingKey{}, true)
+	var altCtx context.Context
 	var altDone chan raceAnswer[T]
 	var res raceResult[T]
+	first := true
 	for {
-		var changed <-chan struct{}
+		var waitChanged <-chan struct{}
 		if next := len(res.missed); altDone == nil && next < len(alternates) {
-			var paused bool
-			paused, changed = pause()
+			if first {
+				first = false
+				waitChanged = changed
+			} else {
+				paused, waitChanged = pause()
+			}
 			if paused {
+				if altCtx == nil {
+					altCtx = context.WithValue(ctx, racingKey{}, true)
+				}
 				altDone = make(chan raceAnswer[T], 1)
 				alt := alternates[next]
 				go func() {
 					v, err := alt(altCtx)
 					altDone <- raceAnswer[T]{v, err}
 				}()
-				changed = nil
+				waitChanged = nil
 			}
 		}
 		select {
@@ -121,7 +134,7 @@ func raceAlternates[T any](
 			}
 			altDone = nil
 			res.missed = append(res.missed, a)
-		case <-changed:
+		case <-waitChanged:
 		}
 	}
 }
@@ -182,6 +195,10 @@ func (r *pausedReads) BeginReadOperation(ctx context.Context) (block.StoreOps, f
 
 // GetStoredBlock reads the chain, racing the alternates in a pause.
 func (r *pausedReads) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	// Skip racing allocations when the backend cannot pause.
+	if paused, changed := r.pause(); !paused && changed == nil {
+		return r.StoreOps.GetStoredBlock(ctx, ref)
+	}
 	return r.read(ctx, ref, func(ctx context.Context) (*block.StoredBlock, error) {
 		return r.StoreOps.GetStoredBlock(ctx, ref)
 	})
@@ -189,6 +206,10 @@ func (r *pausedReads) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (
 
 // GetBlock reads the chain, racing the alternates in a pause.
 func (r *pausedReads) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	// Skip racing allocations and StoredBlock boxing when the backend cannot pause.
+	if paused, changed := r.pause(); !paused && changed == nil {
+		return r.StoreOps.GetBlock(ctx, ref)
+	}
 	stored, err := r.read(ctx, ref, func(ctx context.Context) (*block.StoredBlock, error) {
 		data, found, err := r.StoreOps.GetBlock(ctx, ref)
 		if err != nil || !found {
@@ -202,6 +223,11 @@ func (r *pausedReads) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte
 // StatBlock stats the block through the chain's metadata path, racing the
 // alternates' reads in a pause.
 func (r *pausedReads) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
+	// Skip racing allocations when the backend cannot pause.
+	if paused, changed := r.pause(); !paused && changed == nil {
+		return r.StoreOps.StatBlock(ctx, ref)
+	}
+
 	// Stat each alternate's block from its read.
 	alternates := make([]func(context.Context) (*block.BlockStat, error), len(r.alternates))
 	for i, alt := range r.alternates {

@@ -58,12 +58,15 @@ func (f runFilter) addHash(h uint64) {
 	}
 }
 
-// has reports whether key may have been added.
-func (f runFilter) has(key []byte) bool {
-	base, h := f.probe(keyHash(key))
+// hasHash reports whether a key with hash h may have been added.
+func (f runFilter) hasHash(h uint64) bool {
+	// Select the 512-bit block once so each probe avoids repeated bounds checks.
+	const blockBytes = filterBlockBits / 8
+	base, h := f.probe(h)
+	blk := f.b[base : base+blockBytes : base+blockBytes]
 	for range filterProbes {
-		bit := h % filterBlockBits
-		if f.b[base+bit/8]&(1<<(bit%8)) == 0 {
+		bit := h & (filterBlockBits - 1)
+		if blk[bit>>3]&(1<<(bit&7)) == 0 {
 			return false
 		}
 		h = h*0x9e3779b97f4a7c15 + 1

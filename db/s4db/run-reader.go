@@ -238,6 +238,12 @@ func (sc *getScratch) bufs() (filter, index, block *[]byte) {
 // get returns the value of key in the run, reading through the cache, or
 // through sc around it when sc is set.
 func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
+	return rr.getHashed(key, keyHash(key), sc)
+}
+
+// getHashed returns the value of key in the run using precomputed filter hash h,
+// reading through the cache or through sc around it when sc is set.
+func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, bool, error) {
 	// Find the partition, and ask its filter.
 	if bytes.Compare(key, rr.footer.smallest) < 0 || bytes.Compare(key, rr.footer.largest) > 0 {
 		return value{}, false, nil
@@ -251,7 +257,7 @@ func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
 	if err != nil {
 		return value{}, false, err
 	}
-	if !decodeRunFilter(fb).has(key) {
+	if !decodeRunFilter(fb).hasHash(h) {
 		return value{}, false, nil
 	}
 
@@ -289,6 +295,8 @@ func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
 // most, and tests each one's range before it touches the run's reader. A
 // lookup through sc leaves the block cache alone.
 func (db *DB) lookupRuns(st *state, key []byte, sc *getScratch) (value, bool, error) {
+	var h uint64
+	var hashed bool
 	for _, lv := range st.m.levelSlices() {
 		// A lower level holds key in at most its first run ending at or
 		// after it.
@@ -307,7 +315,11 @@ func (db *DB) lookupRuns(st *state, key []byte, sc *getScratch) (value, bool, er
 			if err != nil {
 				return value{}, false, err
 			}
-			v, ok, err := rr.get(key, sc)
+			if !hashed {
+				h = keyHash(key)
+				hashed = true
+			}
+			v, ok, err := rr.getHashed(key, h, sc)
 			if err != nil {
 				return value{}, false, err
 			}

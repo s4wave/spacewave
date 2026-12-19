@@ -483,20 +483,34 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 		return err
 	}
 
+	// Retain the head and republish when this head already completed, unless
+	// a full copy must fetch the linked chunks an earlier walk skipped. Check
+	// this before readLinkedCopy so completed heads skip mounting AccountSettings.
+	if progress.GetComplete() && progress.GetHead().EqualVT(head) {
+		recheck := false
+		if progress.GetLinkedProofs() {
+			full := linkedFullCopy
+			if !full {
+				full, err = a.KeepLinkedCopies(ctx)
+				if err != nil {
+					return err
+				}
+			}
+			recheck = full
+		}
+		if !recheck {
+			if err := holdAccountWorld(ctx, so.GetBlockStore(), head.GetRootRef()); err != nil {
+				return err
+			}
+			state.publishCopyProgress(progress)
+			return nil
+		}
+	}
+
 	// Read, once per walk, how the walk treats linked chunks.
 	mode, err := a.readLinkedCopy(ctx, so, progress.GetLinkedProofs())
 	if err != nil {
 		return err
-	}
-
-	// Retain the head and republish when this head already completed, unless
-	// a full copy must fetch the linked chunks an earlier walk skipped.
-	if progress.GetComplete() && progress.GetHead().EqualVT(head) && !mode.recheck {
-		if err := holdAccountWorld(ctx, so.GetBlockStore(), head.GetRootRef()); err != nil {
-			return err
-		}
-		state.publishCopyProgress(progress)
-		return nil
 	}
 
 	// Mark the proofs before a walk that may count linked chunks as present,

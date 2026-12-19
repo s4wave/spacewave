@@ -67,17 +67,46 @@ func ProcessAccountSettingsOps(
 // ReadSnapshot returns the account settings of snap, replayed from its
 // checkpoint through its operation set. A nil snap holds empty settings.
 func ReadSnapshot(ctx context.Context, snap sobject.SharedObjectStateSnapshot) (*AccountSettings, error) {
-	// Replay the settings from the checkpoint.
+	// Decode the checkpoint state once before replaying accepted operations in place.
 	settings := &AccountSettings{}
 	if snap == nil {
 		return settings, nil
 	}
-	res, err := sobject.Fold(ctx, snap, ProcessAccountSettingsOps)
+	checkpoint, err := snap.GetCheckpoint(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "replay account settings")
 	}
-	if err := settings.UnmarshalVT(res.StateData); err != nil {
-		return nil, errors.Wrap(err, "unmarshal account settings state")
+	if stateData := checkpoint.GetStateData(); len(stateData) > 0 {
+		if err := settings.UnmarshalVT(stateData); err != nil {
+			return nil, errors.Wrap(err, "unmarshal account settings state")
+		}
+	}
+
+	// Replay each authorized non-acknowledgment operation directly onto settings.
+	set, err := snap.GetOperationSet(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "replay account settings")
+	}
+	cfg, err := snap.GetConfig(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "replay account settings")
+	}
+	for _, h := range set.Order() {
+		inner := set.Get(h)
+		if sobject.ReplayRefusal(set, cfg, h, inner) != "" || inner.IsAcknowledgment() {
+			continue
+		}
+		_, opData, reason, err := sobject.PrepareReplayOp(ctx, snap, inner)
+		if err != nil {
+			return nil, errors.Wrap(err, "replay account settings")
+		}
+		if reason != "" {
+			continue
+		}
+		if _, err := inner.ParsePeerID(); err != nil {
+			return nil, errors.Wrap(err, "replay account settings")
+		}
+		_ = settings.applyOpData(opData)
 	}
 	return settings, nil
 }
