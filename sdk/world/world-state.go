@@ -481,6 +481,7 @@ func (ws *WorldState) GetObjectRootRefsBatch(ctx context.Context, keys []string)
 			ObjectKey: ref.GetObjectKey(),
 			RootRef:   ref.GetRootRef().Clone(),
 			Rev:       ref.GetRev(),
+			ModSeqno:  ref.GetModSeqno(),
 			Exists:    ref.GetExists(),
 		}
 	}

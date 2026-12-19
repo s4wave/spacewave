@@ -2202,6 +2202,10 @@ export interface ObjectRootRef {
    * Exists indicates whether the object key exists.
    */
   exists?: boolean
+  /**
+   * ModSeqno is the World seqno after the last commit that changed the object.
+   */
+  modSeqno?: bigint
 }
 
 export const ObjectRootRef: MessageType<ObjectRootRef> =
@@ -2212,6 +2216,7 @@ export const ObjectRootRef: MessageType<ObjectRootRef> =
       [2, 'root_ref', 11, 0, ObjectRef.codec],
       [3, 'rev', 4],
       [4, 'exists', 8],
+      [5, 'mod_seqno', 4],
     ],
   )
 

@@ -14,6 +14,8 @@ type ObjectRootRef struct {
 	RootRef *bucket.ObjectRef
 	// Rev is the object revision.
 	Rev uint64
+	// ModSeqno is the World seqno after the last commit that changed the object.
+	ModSeqno uint64
 	// Exists is true when the object exists.
 	Exists bool
 }
@@ -49,12 +51,18 @@ func GetObjectRootRefsBatch(ctx context.Context, ws WorldState, keys []string) (
 			continue
 		}
 		rootRef, rev, err := obj.GetRootRef(ctx)
+		if err != nil {
+			ReleaseObjectState(obj)
+			return nil, err
+		}
+		modSeqno, err := obj.GetModSeqno(ctx)
 		ReleaseObjectState(obj)
 		if err != nil {
 			return nil, err
 		}
 		ref.RootRef = rootRef
 		ref.Rev = rev
+		ref.ModSeqno = modSeqno
 	}
 	return out, nil
 }

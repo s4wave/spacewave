@@ -2586,6 +2586,8 @@ type ObjectRootRef struct {
 	Rev uint64 `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
 	// Exists indicates whether the object key exists.
 	Exists bool `protobuf:"varint,4,opt,name=exists,proto3" json:"exists,omitempty"`
+	// ModSeqno is the World seqno after the last commit that changed the object.
+	ModSeqno uint64 `protobuf:"varint,5,opt,name=mod_seqno,json=modSeqno,proto3" json:"modSeqno,omitempty"`
 }
 
 func (x *ObjectRootRef) Reset() {
@@ -2620,6 +2622,13 @@ func (x *ObjectRootRef) GetExists() bool {
 		return x.Exists
 	}
 	return false
+}
+
+func (x *ObjectRootRef) GetModSeqno() uint64 {
+	if x != nil {
+		return x.ModSeqno
+	}
+	return 0
 }
 
 // GetObjectRootRefsBatchRequest is the request type for
@@ -6421,6 +6430,7 @@ func (m *ObjectRootRef) CloneVT() *ObjectRootRef {
 	r.ObjectKey = m.ObjectKey
 	r.Rev = m.Rev
 	r.Exists = m.Exists
+	r.ModSeqno = m.ModSeqno
 	r.RootRef = protobuf_go_lite.CloneVTValue(m.RootRef)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -9635,6 +9645,9 @@ func (this *ObjectRootRef) EqualVT(that *ObjectRootRef) bool {
 		return false
 	}
 	if this.Exists != that.Exists {
+		return false
+	}
+	if this.ModSeqno != that.ModSeqno {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -16006,6 +16019,11 @@ func (x *ObjectRootRef) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("exists")
 		s.WriteBool(x.Exists)
 	}
+	if x.ModSeqno != 0 || s.HasField("modSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("modSeqno")
+		s.WriteUint64(x.ModSeqno)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -16039,6 +16057,9 @@ func (x *ObjectRootRef) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "exists":
 			s.AddField("exists")
 			x.Exists = s.ReadBool()
+		case "mod_seqno", "modSeqno":
+			s.AddField("mod_seqno")
+			x.ModSeqno = s.ReadUint64()
 		}
 	})
 }
@@ -23598,6 +23619,11 @@ func (m *ObjectRootRef) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ModSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ModSeqno))
+		i--
+		dAtA[i] = 0x28
+	}
 	if m.Exists {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Exists)
 		i--
@@ -28121,6 +28147,7 @@ func (m *ObjectRootRef) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Rev)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Exists)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ModSeqno)
 	n += len(m.unknownFields)
 	return n
 }
@@ -31071,6 +31098,10 @@ func (x *ObjectRootRef) MarshalProtoText() string {
 	if x.Exists != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "exists")
 		protobuf_go_lite.TextWriteBool(&sb, x.Exists)
+	}
+	if x.ModSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "mod_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.ModSeqno)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -38009,6 +38040,15 @@ func (m *ObjectRootRef) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Exists = bool(v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ModSeqno", wireType)
+			}
+			m.ModSeqno = 0
+			m.ModSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

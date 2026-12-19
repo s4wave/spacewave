@@ -932,6 +932,8 @@ message ObjectRootRef {
   uint64 rev = 3;
   // Exists indicates whether the object key exists.
   bool exists = 4;
+  // ModSeqno is the World seqno after the last commit that changed the object.
+  uint64 mod_seqno = 5;
 }
 
 // GetObjectRootRefsBatchRequest is the request type for

@@ -773,6 +773,7 @@ func (r *WorldStateResource) GetObjectRootRefsBatch(
 			ObjectKey: ref.ObjectKey,
 			RootRef:   ref.RootRef,
 			Rev:       ref.Rev,
+			ModSeqno:  ref.ModSeqno,
 			Exists:    ref.Exists,
 		}
 	}

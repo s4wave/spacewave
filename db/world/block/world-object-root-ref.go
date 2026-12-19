@@ -25,6 +25,7 @@ func (t *WorldState) GetObjectRootRefsBatch(ctx context.Context, keys []string) 
 		}
 		ref.RootRef = t.externalObjectRef(obj.GetRootRef())
 		ref.Rev = obj.GetRev()
+		ref.ModSeqno = obj.GetModSeqno()
 	}
 	return out, nil
 }
