@@ -35,6 +35,8 @@ import {
   SpaceSequencer,
   SpaceSharingState,
   SpaceState,
+  UpdatePluginRepositoryRequest,
+  UpdatePluginRepositoryResponse,
   ValidatePluginRepositoryRequest,
   ValidatePluginRepositoryResponse,
   WatchQuorumHealthRequest,
@@ -178,6 +180,16 @@ export class Space extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<ValidatePluginRepositoryResponse> {
     return this.service.ValidatePluginRepository(request, abortSignal)
+  }
+
+  // updatePluginRepository checks out the commit the last fetch moved
+  // refs/remotes/origin/HEAD to, replacing the repository's workdir. The
+  // request names that commit; the call is refused if it has moved since.
+  public async updatePluginRepository(
+    request: UpdatePluginRepositoryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdatePluginRepositoryResponse> {
+    return this.service.UpdatePluginRepository(request, abortSignal)
   }
 
   /** openPluginFrontend retains live source on the selected native device. */

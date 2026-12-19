@@ -69,6 +69,13 @@ service SpaceResourceService {
   // requires the same commit and an empty list of refusals.
   rpc ValidatePluginRepository(ValidatePluginRepositoryRequest) returns (ValidatePluginRepositoryResponse) {}
 
+  // UpdatePluginRepository checks out the commit a fetch moved
+  // refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+  // commit's files. The request names the commit the person saw, and the call
+  // is refused when the fetched commit has moved since. Builds already queued
+  // keep the source they pinned.
+  rpc UpdatePluginRepository(UpdatePluginRepositoryRequest) returns (UpdatePluginRepositoryResponse) {}
+
   // OpenPluginFrontend retains a source-backed compiler on the selected device.
   // The returned Resource serves bldr.frontend.Frontend. Release cancels the
   // job.
@@ -207,6 +214,23 @@ message ValidatePluginRepositoryResponse {
   string source_key = 2;
   // Validation is what the repository declares and why it may not build.
   .bldr.project.validate.Validation validation = 3;
+}
+
+// UpdatePluginRepositoryRequest selects a fetched plugin repository and the
+// fetched commit to check out.
+message UpdatePluginRepositoryRequest {
+  // Repository is the GitHub owner/repo, or its https://github.com URL.
+  string repository = 1;
+  // Commit is the fetched commit to check out. It must equal the commit
+  // refs/remotes/origin/HEAD resolves to.
+  string commit = 2;
+}
+
+// UpdatePluginRepositoryResponse is the commit the worktree now has checked
+// out.
+message UpdatePluginRepositoryResponse {
+  // Commit is the commit the repository's worktree has checked out.
+  string commit = 1;
 }
 
 // OpenPluginFrontendResponse identifies the authoring attachment and its logs.

@@ -64,6 +64,12 @@ type SRPCSpaceResourceServiceClient interface {
 	// has checked out, before any of its code runs. Building the repository
 	// requires the same commit and an empty list of refusals.
 	ValidatePluginRepository(ctx context.Context, in *ValidatePluginRepositoryRequest) (*ValidatePluginRepositoryResponse, error)
+	// UpdatePluginRepository checks out the commit a fetch moved
+	// refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+	// commit's files. The request names the commit the person saw, and the call
+	// is refused when the fetched commit has moved since. Builds already queued
+	// keep the source they pinned.
+	UpdatePluginRepository(ctx context.Context, in *UpdatePluginRepositoryRequest) (*UpdatePluginRepositoryResponse, error)
 	// OpenPluginFrontend retains a source-backed compiler on the selected device.
 	// The returned Resource serves bldr.frontend.Frontend. Release cancels the
 	// job.
@@ -423,6 +429,15 @@ func (c *srpcSpaceResourceServiceClient) ValidatePluginRepository(ctx context.Co
 	return out, nil
 }
 
+func (c *srpcSpaceResourceServiceClient) UpdatePluginRepository(ctx context.Context, in *UpdatePluginRepositoryRequest) (*UpdatePluginRepositoryResponse, error) {
+	out := new(UpdatePluginRepositoryResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "UpdatePluginRepository", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcSpaceResourceServiceClient) OpenPluginFrontend(ctx context.Context, in *BuildSpacePluginRequest) (*OpenPluginFrontendResponse, error) {
 	out := new(OpenPluginFrontendResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "OpenPluginFrontend", in, out)
@@ -728,6 +743,12 @@ type SRPCSpaceResourceServiceServer interface {
 	// has checked out, before any of its code runs. Building the repository
 	// requires the same commit and an empty list of refusals.
 	ValidatePluginRepository(context.Context, *ValidatePluginRepositoryRequest) (*ValidatePluginRepositoryResponse, error)
+	// UpdatePluginRepository checks out the commit a fetch moved
+	// refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+	// commit's files. The request names the commit the person saw, and the call
+	// is refused when the fetched commit has moved since. Builds already queued
+	// keep the source they pinned.
+	UpdatePluginRepository(context.Context, *UpdatePluginRepositoryRequest) (*UpdatePluginRepositoryResponse, error)
 	// OpenPluginFrontend retains a source-backed compiler on the selected device.
 	// The returned Resource serves bldr.frontend.Frontend. Release cancels the
 	// job.
@@ -825,6 +846,7 @@ func (SRPCSpaceResourceServiceHandler) GetMethodIDs() []string {
 		"BuildSpacePlugin",
 		"FetchPluginRepository",
 		"ValidatePluginRepository",
+		"UpdatePluginRepository",
 		"OpenPluginFrontend",
 		"SetSpaceSequencer",
 		"SetSpaceControl",
@@ -887,6 +909,8 @@ func (d *SRPCSpaceResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_FetchPluginRepository(d.impl, strm)
 	case "ValidatePluginRepository":
 		return true, d.InvokeMethod_ValidatePluginRepository(d.impl, strm)
+	case "UpdatePluginRepository":
+		return true, d.InvokeMethod_UpdatePluginRepository(d.impl, strm)
 	case "OpenPluginFrontend":
 		return true, d.InvokeMethod_OpenPluginFrontend(d.impl, strm)
 	case "SetSpaceSequencer":
@@ -1111,6 +1135,18 @@ func (SRPCSpaceResourceServiceHandler) InvokeMethod_ValidatePluginRepository(imp
 		return err
 	}
 	out, err := impl.ValidatePluginRepository(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSpaceResourceServiceHandler) InvokeMethod_UpdatePluginRepository(impl SRPCSpaceResourceServiceServer, strm srpc.Stream) error {
+	req := new(UpdatePluginRepositoryRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.UpdatePluginRepository(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -1500,6 +1536,14 @@ type SRPCSpaceResourceService_ValidatePluginRepositoryStream interface {
 }
 
 type srpcSpaceResourceService_ValidatePluginRepositoryStream struct {
+	srpc.Stream
+}
+
+type SRPCSpaceResourceService_UpdatePluginRepositoryStream interface {
+	srpc.Stream
+}
+
+type srpcSpaceResourceService_UpdatePluginRepositoryStream struct {
 	srpc.Stream
 }
 

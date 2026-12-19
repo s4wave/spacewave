@@ -61,6 +61,8 @@ import {
   SpaceContentsState,
   SpaceSharingState,
   SpaceState,
+  UpdatePluginRepositoryRequest,
+  UpdatePluginRepositoryResponse,
   ValidatePluginRepositoryRequest,
   ValidatePluginRepositoryResponse,
   WatchProcessBindingsRequest,
@@ -281,6 +283,21 @@ export const SpaceResourceServiceDefinition = {
       name: 'ValidatePluginRepository',
       I: ValidatePluginRepositoryRequest,
       O: ValidatePluginRepositoryResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * UpdatePluginRepository checks out the commit a fetch moved
+     * refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+     * commit's files. The request names the commit the person saw, and the call
+     * is refused when the fetched commit has moved since. Builds already queued
+     * keep the source they pinned.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.UpdatePluginRepository
+     */
+    UpdatePluginRepository: {
+      name: 'UpdatePluginRepository',
+      I: UpdatePluginRepositoryRequest,
+      O: UpdatePluginRepositoryResponse,
       kind: MethodKind.Unary,
     },
     /**
@@ -642,6 +659,20 @@ export interface SpaceResourceService {
     request: ValidatePluginRepositoryRequest,
     abortSignal?: AbortSignal,
   ): Promise<ValidatePluginRepositoryResponse>
+
+  /**
+   * UpdatePluginRepository checks out the commit a fetch moved
+   * refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+   * commit's files. The request names the commit the person saw, and the call
+   * is refused when the fetched commit has moved since. Builds already queued
+   * keep the source they pinned.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.UpdatePluginRepository
+   */
+  UpdatePluginRepository(
+    request: UpdatePluginRepositoryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdatePluginRepositoryResponse>
 
   /**
    * OpenPluginFrontend retains a source-backed compiler on the selected device.
@@ -1006,6 +1037,21 @@ export interface SpaceResourceServiceHandler {
   ): Promise<ValidatePluginRepositoryResponse>
 
   /**
+   * UpdatePluginRepository checks out the commit a fetch moved
+   * refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+   * commit's files. The request names the commit the person saw, and the call
+   * is refused when the fetched commit has moved since. Builds already queued
+   * keep the source they pinned.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.UpdatePluginRepository
+   */
+  UpdatePluginRepository(
+    request: UpdatePluginRepositoryRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<UpdatePluginRepositoryResponse>
+
+  /**
    * OpenPluginFrontend retains a source-backed compiler on the selected device.
    * The returned Resource serves bldr.frontend.Frontend. Release cancels the
    * job.
@@ -1210,6 +1256,7 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
     this.BuildSpacePlugin = this.BuildSpacePlugin.bind(this)
     this.FetchPluginRepository = this.FetchPluginRepository.bind(this)
     this.ValidatePluginRepository = this.ValidatePluginRepository.bind(this)
+    this.UpdatePluginRepository = this.UpdatePluginRepository.bind(this)
     this.OpenPluginFrontend = this.OpenPluginFrontend.bind(this)
     this.SetSpaceSequencer = this.SetSpaceSequencer.bind(this)
     this.SetSpaceControl = this.SetSpaceControl.bind(this)
@@ -1560,6 +1607,29 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
       abortSignal || undefined,
     )
     return ValidatePluginRepositoryResponse.fromBinary(result)
+  }
+
+  /**
+   * UpdatePluginRepository checks out the commit a fetch moved
+   * refs/remotes/origin/HEAD to, replacing the repository's workdir with that
+   * commit's files. The request names the commit the person saw, and the call
+   * is refused when the fetched commit has moved since. Builds already queued
+   * keep the source they pinned.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.UpdatePluginRepository
+   */
+  async UpdatePluginRepository(
+    request: UpdatePluginRepositoryRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdatePluginRepositoryResponse> {
+    const requestMsg = UpdatePluginRepositoryRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpaceResourceServiceDefinition.methods.UpdatePluginRepository.name,
+      UpdatePluginRepositoryRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return UpdatePluginRepositoryResponse.fromBinary(result)
   }
 
   /**

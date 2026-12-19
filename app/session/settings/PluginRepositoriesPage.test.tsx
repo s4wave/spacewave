@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   space: {
     fetchPluginRepository: vi.fn(),
     validatePluginRepository: vi.fn(),
+    updatePluginRepository: vi.fn(),
     buildSpacePlugin: vi.fn(),
   },
   inventory: undefined as PluginRepositoryInventory | undefined,
@@ -164,6 +165,66 @@ describe('PluginRepositoriesPage', () => {
       repository: 's4wave/stale',
       deviceKey: 'devices/laptop',
     })
+  })
+
+  it('updates to the fetched commit and reviews it', async () => {
+    // Render one current and one stale repository.
+    mocks.inventory = {
+      devices: [laptop],
+      addDeviceWizards: [],
+      repositories: [
+        { name: 's4wave/current', pinnedCommit: pinned, fetchedCommit: pinned },
+        { name: 's4wave/stale', pinnedCommit: pinned, fetchedCommit: newer },
+      ],
+    }
+    mocks.space.updatePluginRepository.mockResolvedValue({ commit: newer })
+    mocks.space.validatePluginRepository.mockResolvedValue({
+      commit: newer,
+      sourceKey: 'plugin-repos/s4wave/stale/workdir',
+      validation: { plugins: [{ manifestId: 'stale' }] },
+    })
+    render(<PluginRepositoriesPage />)
+
+    // Only the stale repository offers Update. It checks out the fetched
+    // commit, then opens that commit's review.
+    const update = screen.getAllByRole('button', { name: 'Update' })
+    expect(update).toHaveLength(1)
+    fireEvent.click(update[0])
+    expect(await screen.findByText('Review s4wave/stale')).toBeDefined()
+    expect(mocks.space.updatePluginRepository).toHaveBeenCalledWith({
+      repository: 's4wave/stale',
+      commit: newer,
+    })
+    expect(mocks.space.validatePluginRepository).toHaveBeenCalledWith({
+      repository: 's4wave/stale',
+    })
+
+    // The listing still shows the replaced commit until its next read, which
+    // does not mark the review stale.
+    expect(screen.queryByText(/moved to another commit/)).toBe(null)
+  })
+
+  it('reports a refused update with its next step', async () => {
+    // Render a stale repository whose fetched commit moved since the read.
+    mocks.inventory = {
+      devices: [laptop],
+      addDeviceWizards: [],
+      repositories: [
+        { name: 's4wave/stale', pinnedCommit: pinned, fetchedCommit: newer },
+      ],
+    }
+    mocks.space.updatePluginRepository.mockRejectedValue(
+      new Error('the newest fetched commit is ccc; check for updates again'),
+    )
+    render(<PluginRepositoriesPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+    expect(
+      await screen.findByText(
+        'Could not update s4wave/stale: the newest fetched commit is ccc; check for updates again',
+      ),
+    ).toBeDefined()
+    expect(mocks.space.validatePluginRepository).not.toHaveBeenCalled()
   })
 
   it('reviews the pinned commit and builds it on confirm', async () => {

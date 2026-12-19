@@ -8,6 +8,8 @@ import (
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/pkg/errors"
 	bldr_project_validate "github.com/s4wave/spacewave/bldr/project/validate"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
@@ -23,6 +25,7 @@ import (
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_lib_git_clone "github.com/s4wave/spacewave/forge/lib/git/clone"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	"github.com/s4wave/spacewave/net/util/confparse"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	uuid "github.com/satori/go.uuid"
 )
@@ -34,6 +37,10 @@ const pluginRepositoryTaskName = "fetch"
 // pluginRepositoryKeyPrefix prefixes the git repository object of each
 // GitHub repository. The worktree and workdir sit beneath that object.
 const pluginRepositoryKeyPrefix = "plugin-repos/"
+
+// pluginRepositoryRemoteHead is the remote-tracking ref a single-branch fetch
+// of a plugin repository moves to the default branch's newest commit.
+const pluginRepositoryRemoteHead plumbing.ReferenceName = "refs/remotes/origin/HEAD"
 
 // githubRepositoryPattern matches a GitHub owner and repository name.
 var githubRepositoryPattern = regexp.MustCompile(`^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})$`)
@@ -138,7 +145,10 @@ func (r *SpaceResource) FetchPluginRepository(ctx context.Context, req *s4wave_s
 
 // ValidatePluginRepository validates the commit a fetched plugin repository
 // has checked out. It reads the Space World only. No repository code runs.
-func (r *SpaceResource) ValidatePluginRepository(ctx context.Context, req *s4wave_space.ValidatePluginRepositoryRequest) (*s4wave_space.ValidatePluginRepositoryResponse, error) {
+func (r *SpaceResource) ValidatePluginRepository(
+	ctx context.Context,
+	req *s4wave_space.ValidatePluginRepositoryRequest,
+) (*s4wave_space.ValidatePluginRepositoryResponse, error) {
 	// Derive the repository object keys from the GitHub repository.
 	name, err := parseGitHubRepository(req.GetRepository())
 	if err != nil {
@@ -161,6 +171,93 @@ func (r *SpaceResource) ValidatePluginRepository(ctx context.Context, req *s4wav
 		SourceKey:  repoKey + "/workdir",
 		Validation: validation,
 	}, nil
+}
+
+// UpdatePluginRepository checks out the commit a fetch moved
+// refs/remotes/origin/HEAD to. The checkout replaces the repository's workdir
+// with that commit's files and leaves its HEAD detached at the commit. The
+// requested commit must equal the fetched commit, so the worktree moves only
+// to a commit the person saw. A build pins its source when it is queued, so a
+// queued build keeps the files it pinned. One write transaction reads the
+// remote-tracking ref and applies GitWorktreeCheckoutOp, which rewrites the
+// worktree index and every workdir block.
+func (r *SpaceResource) UpdatePluginRepository(
+	ctx context.Context,
+	req *s4wave_space.UpdatePluginRepositoryRequest,
+) (*s4wave_space.UpdatePluginRepositoryResponse, error) {
+	// Derive the repository object keys from the GitHub repository.
+	name, err := parseGitHubRepository(req.GetRepository())
+	if err != nil {
+		return nil, err
+	}
+	repoKey := pluginRepositoryKeyPrefix + name
+	worktreeKey := repoKey + "/worktree"
+
+	// Require the mounted Session as the sender.
+	if r.sessionPeerID == "" {
+		return nil, errors.New("updating a plugin repository requires a mounted session identity")
+	}
+	sender, err := confparse.ParsePeerID(r.sessionPeerID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Open the transaction that reads the fetched commit and checks it out.
+	tx, err := r.space.GetWorldEngine().NewTransaction(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+
+	// Require a fetched worktree and the commit the caller saw fetched.
+	objectType, err := world_types.GetObjectType(ctx, tx, worktreeKey)
+	if err != nil {
+		return nil, err
+	}
+	if objectType != git_world.WorktreeTypeID {
+		return nil, errors.New("fetch the plugin repository first")
+	}
+	fetched, err := lookupFetchedCommit(ctx, tx, repoKey)
+	if err != nil {
+		return nil, err
+	}
+	if fetched.String() != req.GetCommit() {
+		return nil, errors.Errorf("the newest fetched commit is %s; check for updates again", fetched)
+	}
+
+	// Check out the fetched commit, replacing the workdir.
+	commit, err := git_block.NewHash(fetched)
+	if err != nil {
+		return nil, err
+	}
+	op := git_world.NewGitWorktreeCheckoutOp(worktreeKey, repoKey, &git_block.CheckoutOpts{Commit: commit, Force: true})
+	op.Timestamp = timestamppb.Now()
+	if _, _, err := tx.ApplyWorldOp(ctx, op, sender); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &s4wave_space.UpdatePluginRepositoryResponse{Commit: fetched.String()}, nil
+}
+
+// lookupFetchedCommit resolves refs/remotes/origin/HEAD, the ref each fetch of
+// the repository at repoKey moves, to its commit.
+func lookupFetchedCommit(ctx context.Context, ws world.WorldState, repoKey string) (plumbing.Hash, error) {
+	var fetched plumbing.Hash
+	_, _, err := git_world.AccessWorldObjectRepo(ctx, ws, repoKey, false, nil, nil, nil, func(repo *git.Repository) error {
+		// Follow the symbolic remote HEAD to the fetched branch's commit.
+		ref, err := repo.Reference(pluginRepositoryRemoteHead, true)
+		if errors.Is(err, plumbing.ErrReferenceNotFound) {
+			return errors.New("the plugin repository has no fetched commit; check for updates first")
+		}
+		if err != nil {
+			return err
+		}
+		fetched = ref.Hash()
+		return nil
+	})
+	return fetched, err
 }
 
 // checkPluginRepositoryBuild admits a build of a plugin repository's workdir

@@ -61,6 +61,8 @@ const BUILD_MEMORY_BYTES = 2n << 30n
  * States: the Space loading; the Space failing to load (retry); no Device in
  * the Space (Add a Device opens the Space's Add Device wizard); Devices but
  * none able to build (Add a Device, or pick another in the picker); and ready.
+ * A repository whose check found a newer commit offers Update, which checks
+ * that commit out and opens its review.
  */
 export function PluginRepositoriesPage() {
   // Read the developer Space's Devices and repositories on each revision.
@@ -128,6 +130,12 @@ export function PluginRepositoriesPage() {
                   disabled={!canFetch || review.pending}
                   onCheck={() => void jobs.fetchRepository('check', repo.name)}
                   onReview={() => void review.open(repo.name)}
+                  onUpdate={() =>
+                    void review.open(repo.name, {
+                      from: repo.pinnedCommit,
+                      to: repo.fetchedCommit,
+                    })
+                  }
                 />
               ))}
             </ul>
@@ -365,7 +373,11 @@ function ReviewSheet({
       repository={reviewed.repository}
       review={reviewed.response}
       device={device}
-      stale={pinned?.pinnedCommit !== reviewed.response.commit}
+      stale={
+        pinned != null &&
+        pinned.pinnedCommit !== reviewed.response.commit &&
+        pinned.pinnedCommit !== reviewed.replaced
+      }
       busy={busy}
       onConfirm={() => {
         onBuild(reviewed)
@@ -380,6 +392,9 @@ function ReviewSheet({
 interface Review {
   repository: string
   response: ValidatePluginRepositoryResponse
+  // replaced is the commit an update moved the repository off. The listing
+  // shows it until its next read, so it does not mark the review stale.
+  replaced?: string
 }
 
 /** usePluginRepositoryReview validates a repository for the review sheet. */
@@ -388,17 +403,24 @@ function usePluginRepositoryReview(space: Space | null | undefined) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
-  // Validate the checked-out commit and open the sheet with the result.
+  // Validate the checked-out commit and open the sheet with the result. With
+  // a fetched commit, first check it out, so the sheet reviews the update.
   const open = useCallback(
-    async (repository: string) => {
+    async (repository: string, update?: { from: string; to: string }) => {
       if (!space) return
       setPending(true)
       setError('')
       try {
+        if (update) {
+          await space.updatePluginRepository({ repository, commit: update.to })
+        }
         const response = await space.validatePluginRepository({ repository })
-        setValue({ repository, response })
+        setValue({ repository, response, replaced: update?.from })
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setError(
+          update ? `Could not update ${repository}: ${message}` : message,
+        )
       } finally {
         setPending(false)
       }
@@ -619,18 +641,22 @@ function shortCommit(hash: string): string {
 
 /**
  * PluginRepositoryRow shows one repository's pinned and fetched commits, and
- * offers a review of the pinned commit before building the commit.
+ * offers a review of the pinned commit before building the commit. When a
+ * check found a newer commit, Update moves the pin to it and opens its review.
+ * Update sits inside the permanent actions so they keep their place.
  */
 function PluginRepositoryRow({
   repository,
   disabled,
   onCheck,
   onReview,
+  onUpdate,
 }: {
   repository: PluginRepository
   disabled: boolean
   onCheck: () => void
   onReview: () => void
+  onUpdate: () => void
 }) {
   const { name, pinnedCommit, fetchedCommit } = repository
   const update = fetchedCommit !== '' && fetchedCommit !== pinnedCommit
@@ -653,6 +679,16 @@ function PluginRepositoryRow({
           {status}
         </p>
       </div>
+      {update && (
+        <DashboardButton
+          variant="primary"
+          icon={null}
+          disabled={disabled}
+          onClick={onUpdate}
+        >
+          Update
+        </DashboardButton>
+      )}
       <DashboardButton icon={null} disabled={disabled} onClick={onCheck}>
         Check for updates
       </DashboardButton>

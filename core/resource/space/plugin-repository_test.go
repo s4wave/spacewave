@@ -1,6 +1,7 @@
 package resource_space
 
 import (
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -228,5 +229,118 @@ func TestValidatePluginRepository(t *testing.T) {
 	}
 	if _, err := client.BuildSpacePlugin(ctx, build); err == nil || !strings.Contains(err.Error(), "repository is refused") || !strings.Contains(err.Error(), "vite.config.ts") {
 		t.Fatalf("refused repository reached build submission: %v", err)
+	}
+}
+
+// TestUpdatePluginRepository checks out a fetched commit only when the request
+// names it, and replaces the workdir so files the new commit removed are gone.
+func TestUpdatePluginRepository(t *testing.T) {
+	// Create a local source repository whose first commit validation refuses.
+	dir := t.TempDir()
+	src, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcWt, err := src.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitFiles := func(files map[string]string, remove ...string) string {
+		t.Helper()
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := srcWt.Add(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range remove {
+			if _, err := srcWt.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sig := &object.Signature{Name: "Test", Email: "test@example.com", When: time.Now()}
+		commit, err := srcWt.Commit("plugin", &git.CommitOptions{Author: sig, Committer: sig})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return commit.String()
+	}
+	first := maps.Clone(pluginRepositoryFiles)
+	first["vite.config.ts"] = "export default {}\n"
+	firstCommit := commitFiles(first)
+
+	// Clone the first commit into a testbed with a build Device.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	peer := tb.Volume.GetPeerID()
+	setupPluginBuildSource(t, tb, peer)
+	fetch := &forge_lib_git_clone.Config{
+		ObjectKey: "plugin-repos/acme/colors",
+		CloneOpts: &git_block.CloneOpts{Url: (&url.URL{Scheme: "file", Path: dir}).String(), Depth: 1, SingleBranch: true},
+		WorktreeOpts: &git_world.GitCreateWorktreeOp{
+			ObjectKey:     "plugin-repos/acme/colors/worktree",
+			WorkdirRef:    &unixfs_world.UnixfsRef{ObjectKey: "plugin-repos/acme/colors/workdir", FsType: unixfs_world.FSType_FSType_FS_NODE},
+			CreateWorkdir: true,
+		},
+	}
+	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	body := &spaceResourceChatBody{engine: tb.Engine, engineID: tb.EngineID, bucketID: tb.EngineBucketID}
+	resource := NewSpaceResourceWithSessionPeerID(tb.Logger, tb.Bus, body, peer.String())
+	client := s4wave_space.NewSRPCSpaceResourceServiceClient(spaceResourceClient(t, resource.GetMux()))
+
+	// Updating a repository that was never fetched is refused.
+	if _, err := client.UpdatePluginRepository(ctx, &s4wave_space.UpdatePluginRepositoryRequest{Repository: "acme/other", Commit: firstCommit}); err == nil || !strings.Contains(err.Error(), "fetch the plugin repository first") {
+		t.Fatalf("updated a repository that was never fetched: %v", err)
+	}
+
+	// Commit an update that removes the refused file, then fetch it.
+	update := maps.Clone(pluginRepositoryFiles)
+	update["bldr.star"] = strings.Replace(update["bldr.star"], "Color swatches", "Color swatches v2", 1)
+	secondCommit := commitFiles(update, "vite.config.ts")
+	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// The fetch leaves the worktree on the first commit.
+	validate := &s4wave_space.ValidatePluginRepositoryRequest{Repository: "acme/colors"}
+	before, err := client.ValidatePluginRepository(ctx, validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.GetCommit() != firstCommit || len(before.GetValidation().GetRefusals()) == 0 {
+		t.Fatalf("fetch moved the worktree: %v", before)
+	}
+
+	// An update naming any commit other than the fetched one is refused.
+	if _, err := client.UpdatePluginRepository(ctx, &s4wave_space.UpdatePluginRepositoryRequest{Repository: "acme/colors", Commit: firstCommit}); err == nil || !strings.Contains(err.Error(), "check for updates again") {
+		t.Fatalf("updated to a commit that is not the fetched one: %v", err)
+	}
+
+	// Update to the fetched commit.
+	response, err := client.UpdatePluginRepository(ctx, &s4wave_space.UpdatePluginRepositoryRequest{Repository: "github.com/acme/colors", Commit: secondCommit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetCommit() != secondCommit {
+		t.Fatalf("update checked out %s, want %s", response.GetCommit(), secondCommit)
+	}
+
+	// The workdir now holds the second commit's files only.
+	after, err := client.ValidatePluginRepository(ctx, validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins := after.GetValidation().GetPlugins()
+	if after.GetCommit() != secondCommit || len(after.GetValidation().GetRefusals()) != 0 ||
+		len(plugins) != 1 || plugins[0].GetDescription() != "Color swatches v2" {
+		t.Fatalf("workdir does not match the updated commit: %v", after)
 	}
 }

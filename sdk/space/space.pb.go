@@ -430,6 +430,58 @@ func (x *ValidatePluginRepositoryResponse) GetValidation() *validate.Validation 
 	return nil
 }
 
+// UpdatePluginRepositoryRequest selects a fetched plugin repository and the
+// fetched commit to check out.
+type UpdatePluginRepositoryRequest struct {
+	unknownFields []byte
+	// Repository is the GitHub owner/repo, or its https://github.com URL.
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Commit is the fetched commit to check out. It must equal the commit
+	// refs/remotes/origin/HEAD resolves to.
+	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+}
+
+func (x *UpdatePluginRepositoryRequest) Reset() {
+	*x = UpdatePluginRepositoryRequest{}
+}
+
+func (*UpdatePluginRepositoryRequest) ProtoMessage() {}
+
+func (x *UpdatePluginRepositoryRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *UpdatePluginRepositoryRequest) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+// UpdatePluginRepositoryResponse is the commit the worktree now has checked
+// out.
+type UpdatePluginRepositoryResponse struct {
+	unknownFields []byte
+	// Commit is the commit the repository's worktree has checked out.
+	Commit string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+}
+
+func (x *UpdatePluginRepositoryResponse) Reset() {
+	*x = UpdatePluginRepositoryResponse{}
+}
+
+func (*UpdatePluginRepositoryResponse) ProtoMessage() {}
+
+func (x *UpdatePluginRepositoryResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
 // OpenPluginFrontendResponse identifies the authoring attachment and its logs.
 type OpenPluginFrontendResponse struct {
 	unknownFields []byte
@@ -2812,6 +2864,39 @@ func (m *ValidatePluginRepositoryResponse) CloneMessageVT() protobuf_go_lite.Clo
 	return m.CloneVT()
 }
 
+func (m *UpdatePluginRepositoryRequest) CloneVT() *UpdatePluginRepositoryRequest {
+	if m == nil {
+		return (*UpdatePluginRepositoryRequest)(nil)
+	}
+	r := new(UpdatePluginRepositoryRequest)
+	r.Repository = m.Repository
+	r.Commit = m.Commit
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdatePluginRepositoryRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *UpdatePluginRepositoryResponse) CloneVT() *UpdatePluginRepositoryResponse {
+	if m == nil {
+		return (*UpdatePluginRepositoryResponse)(nil)
+	}
+	r := new(UpdatePluginRepositoryResponse)
+	r.Commit = m.Commit
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdatePluginRepositoryResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *OpenPluginFrontendResponse) CloneVT() *OpenPluginFrontendResponse {
 	if m == nil {
 		return (*OpenPluginFrontendResponse)(nil)
@@ -4166,6 +4251,49 @@ func (this *ValidatePluginRepositoryResponse) EqualVT(that *ValidatePluginReposi
 
 func (this *ValidatePluginRepositoryResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ValidatePluginRepositoryResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *UpdatePluginRepositoryRequest) EqualVT(that *UpdatePluginRepositoryRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Repository != that.Repository {
+		return false
+	}
+	if this.Commit != that.Commit {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdatePluginRepositoryRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdatePluginRepositoryRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *UpdatePluginRepositoryResponse) EqualVT(that *UpdatePluginRepositoryResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Commit != that.Commit {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdatePluginRepositoryResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdatePluginRepositoryResponse)
 	if !ok {
 		return false
 	}
@@ -6319,6 +6447,98 @@ func (x *ValidatePluginRepositoryResponse) UnmarshalProtoJSON(s *json.UnmarshalS
 
 // UnmarshalJSON unmarshals the ValidatePluginRepositoryResponse from JSON.
 func (x *ValidatePluginRepositoryResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UpdatePluginRepositoryRequest message to JSON.
+func (x *UpdatePluginRepositoryRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Repository != "" || s.HasField("repository") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("repository")
+		s.WriteString(x.Repository)
+	}
+	if x.Commit != "" || s.HasField("commit") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("commit")
+		s.WriteString(x.Commit)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdatePluginRepositoryRequest to JSON.
+func (x *UpdatePluginRepositoryRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdatePluginRepositoryRequest message from JSON.
+func (x *UpdatePluginRepositoryRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "repository":
+			s.AddField("repository")
+			x.Repository = s.ReadString()
+		case "commit":
+			s.AddField("commit")
+			x.Commit = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdatePluginRepositoryRequest from JSON.
+func (x *UpdatePluginRepositoryRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UpdatePluginRepositoryResponse message to JSON.
+func (x *UpdatePluginRepositoryResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Commit != "" || s.HasField("commit") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("commit")
+		s.WriteString(x.Commit)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdatePluginRepositoryResponse to JSON.
+func (x *UpdatePluginRepositoryResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdatePluginRepositoryResponse message from JSON.
+func (x *UpdatePluginRepositoryResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "commit":
+			s.AddField("commit")
+			x.Commit = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdatePluginRepositoryResponse from JSON.
+func (x *UpdatePluginRepositoryResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -10543,6 +10763,85 @@ func (m *ValidatePluginRepositoryResponse) MarshalToSizedBufferVT(dAtA []byte) (
 	return len(dAtA) - i, nil
 }
 
+func (m *UpdatePluginRepositoryRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdatePluginRepositoryRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdatePluginRepositoryRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Commit) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Commit)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Repository) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Repository)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *UpdatePluginRepositoryResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdatePluginRepositoryResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdatePluginRepositoryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Commit) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Commit)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *OpenPluginFrontendResponse) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -13810,6 +14109,29 @@ func (m *ValidatePluginRepositoryResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *UpdatePluginRepositoryRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Repository)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Commit)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *UpdatePluginRepositoryResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Commit)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *OpenPluginFrontendResponse) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -14893,6 +15215,44 @@ func (x *ValidatePluginRepositoryResponse) MarshalProtoText() string {
 }
 
 func (x *ValidatePluginRepositoryResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *UpdatePluginRepositoryRequest) MarshalProtoText() string {
+	if x == nil {
+		return "UpdatePluginRepositoryRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdatePluginRepositoryRequest")
+	if x.Repository != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "repository")
+		protobuf_go_lite.TextWriteString(&sb, x.Repository)
+	}
+	if x.Commit != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "commit")
+		protobuf_go_lite.TextWriteString(&sb, x.Commit)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdatePluginRepositoryRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *UpdatePluginRepositoryResponse) MarshalProtoText() string {
+	if x == nil {
+		return "UpdatePluginRepositoryResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdatePluginRepositoryResponse")
+	if x.Commit != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "commit")
+		protobuf_go_lite.TextWriteString(&sb, x.Commit)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdatePluginRepositoryResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -17027,6 +17387,122 @@ func (m *ValidatePluginRepositoryResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdatePluginRepositoryRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdatePluginRepositoryRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdatePluginRepositoryRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Repository", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Repository = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Commit", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Commit = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdatePluginRepositoryResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdatePluginRepositoryResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdatePluginRepositoryResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Commit", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Commit = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

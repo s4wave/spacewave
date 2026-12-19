@@ -366,6 +366,52 @@ export const ValidatePluginRepositoryResponse: MessageType<ValidatePluginReposit
   )
 
 /**
+ * UpdatePluginRepositoryRequest selects a fetched plugin repository and the
+ * fetched commit to check out.
+ *
+ * @generated from message s4wave.space.UpdatePluginRepositoryRequest
+ */
+export interface UpdatePluginRepositoryRequest {
+  /**
+   * Repository is the GitHub owner/repo, or its https://github.com URL.
+   */
+  repository?: string
+  /**
+   * Commit is the fetched commit to check out. It must equal the commit
+   * refs/remotes/origin/HEAD resolves to.
+   */
+  commit?: string
+}
+
+export const UpdatePluginRepositoryRequest: MessageType<UpdatePluginRepositoryRequest> =
+  /* @__PURE__ */ createMessageType<UpdatePluginRepositoryRequest>(
+    's4wave.space.UpdatePluginRepositoryRequest',
+    () => [
+      [1, 'repository', 9],
+      [2, 'commit', 9],
+    ],
+  )
+
+/**
+ * UpdatePluginRepositoryResponse is the commit the worktree now has checked
+ * out.
+ *
+ * @generated from message s4wave.space.UpdatePluginRepositoryResponse
+ */
+export interface UpdatePluginRepositoryResponse {
+  /**
+   * Commit is the commit the repository's worktree has checked out.
+   */
+  commit?: string
+}
+
+export const UpdatePluginRepositoryResponse: MessageType<UpdatePluginRepositoryResponse> =
+  /* @__PURE__ */ createMessageType<UpdatePluginRepositoryResponse>(
+    's4wave.space.UpdatePluginRepositoryResponse',
+    () => [[1, 'commit', 9]],
+  )
+
+/**
  * OpenPluginFrontendResponse identifies the authoring attachment and its logs.
  *
  * @generated from message s4wave.space.OpenPluginFrontendResponse
