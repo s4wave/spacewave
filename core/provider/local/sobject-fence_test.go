@@ -1,3 +1,5 @@
+//go:build !js && !wasip1
+
 package provider_local
 
 import (
