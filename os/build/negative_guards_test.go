@@ -473,7 +473,7 @@ func TestDefaultPlanScriptsDeclareLogsAndKernelConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkgScript := strings.Join(pkgCfg.GetSpec().GetArgs(), " ")
-	if !strings.Contains(pkgScript, "BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config") || !slices.Contains(pkgCfg.GetOutputs(), "pkg.log") {
+	if !strings.Contains(pkgScript, `BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$WORK_ROOT/linux.config"`) || !slices.Contains(pkgCfg.GetOutputs(), "pkg.log") {
 		t.Fatal("graph package script missing linux.config wiring or pkg.log output")
 	}
 }

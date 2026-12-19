@@ -18,6 +18,10 @@
 
 EXTENDS Naturals
 
+CONSTANT RunApi \* the Space serves the OS build service
+CONSTANT Roles  \* the run hands off system source outputs beside its images
+CONSTANT Granted \* the trees the run's plan may copy into the Space
+
 People == {"writer", "reader"}
 Buttons == {"plan", "start", "cancel", "promote"}
 
@@ -26,6 +30,7 @@ Runs == {"none", "planned", "running", "verifying", "succeeded", "failed",
 Requests == {"none", "plan", "start", "cancel"}
 Promotions == {"none", "promoting", "promoted", "failed"}
 Artifacts == IF Roles THEN {"images", "role"} ELSE {"images"}
+ASSUME Granted \subseteq Artifacts
 
 \* dirty: the draft differs from the saved revision. saving: a save is in
 \* flight. run: the build service's phase of the run shown. verified: the
@@ -33,11 +38,6 @@ Artifacts == IF Roles THEN {"images", "role"} ELSE {"images"}
 \* current saved revision. req: the plan, start or cancel press in flight.
 \* promo: the copy of an output tree into the Space. art: the output tree
 \* shown. pa: the tree the last copy press asked for.
-CONSTANT RunApi \* the Space serves the OS build service
-CONSTANT Roles  \* the run hands off system source outputs beside its images
-CONSTANT Granted \* the trees the run's plan may copy into the Space
-ASSUME Granted \subseteq Artifacts
-
 VARIABLES dirty, saving, run, verified, fresh, req, promo, art, pa
 vars == <<dirty, saving, run, verified, fresh, req, promo, art, pa>>
 
