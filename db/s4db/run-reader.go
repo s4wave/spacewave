@@ -209,6 +209,7 @@ func returnScratch(sc *getScratch) {
 	if sc == nil {
 		return
 	}
+	sc.reader, sc.last = nil, nil
 	if cap(sc.block) > maxPooledScratch {
 		sc.block = nil
 	}
@@ -221,18 +222,32 @@ func returnScratch(sc *getScratch) {
 // every lookup in a run. An inline value found through sc lasts until the next
 // lookup through the same scratch.
 type getScratch struct {
-	// block holds the most recently read data block.
+	// block is writable scratch. A shared cache hit must never become scratch.
 	block []byte
+	// reader and at identify the immutable bytes in last for this worker.
+	reader *runReader
+	at     ref
+	last   []byte
 }
 
-// bufs returns the buffers the filter, index and block reads land in: nil for
-// filter and index so small partition metadata stays cached, and &sc.block for
-// data blocks when sc is non-nil.
-func (sc *getScratch) bufs() (filter, index, block *[]byte) {
+// pointBlock reuses a verified block while the worker pins the same snapshot.
+func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
+	// Foreground reads use the shared cache.
 	if sc == nil {
-		return nil, nil, nil
+		return rr.block(at, nil)
 	}
-	return nil, nil, &sc.block
+	if sc.reader == rr && sc.at == at {
+		return sc.last, nil
+	}
+
+	// Even a failed read can overwrite the previous block.
+	sc.reader, sc.last = nil, nil
+	b, err := rr.block(at, &sc.block)
+	if err != nil {
+		return nil, err
+	}
+	sc.reader, sc.at, sc.last = rr, at, b
+	return b, nil
 }
 
 // get returns the value of key in the run, reading through the cache, or
@@ -252,8 +267,7 @@ func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, boo
 	if i < 0 {
 		return value{}, false, nil
 	}
-	fbuf, xbuf, bbuf := sc.bufs()
-	fb, err := rr.metaBlock(rr.footer.parts[i].filter, fbuf)
+	fb, err := rr.metaBlock(rr.footer.parts[i].filter, nil)
 	if err != nil {
 		return value{}, false, err
 	}
@@ -262,7 +276,7 @@ func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, boo
 	}
 
 	// Find the block by its fence.
-	x, err := rr.index(i, xbuf)
+	x, err := rr.index(i, nil)
 	if err != nil {
 		return value{}, false, err
 	}
@@ -276,7 +290,7 @@ func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, boo
 	}
 
 	// Search the block.
-	bb, err := rr.block(f.at, bbuf)
+	bb, err := rr.pointBlock(f.at, sc)
 	if err != nil {
 		return value{}, false, err
 	}
