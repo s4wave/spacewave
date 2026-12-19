@@ -61,6 +61,7 @@ func composeNative(composition *compose.Composition) {
 	upgrade := spacewave_cli.NewFormatUpgrade(func() bool { return composition.Distribution })
 	cache := spacewave_cli.NewVolumeCache()
 	devicePolicy := &device_policy.PolicyStore{}
+	registerOSAuthoringBridge(devicePolicy)
 	composition.NativeAction = openDesktop
 	composition.ConfigureVolume = func(id string, conf config.Config) {
 		frees.ConfigureVolume(id, conf)

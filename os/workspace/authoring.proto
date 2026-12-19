@@ -263,10 +263,30 @@ message GetCatalogRequest {
   .os.kconfig.KconfigDomain domain = 2;
 }
 
-// GetCatalogResponse returns the pinned DomainCatalog.
+// GetCatalogResponse returns the pinned DomainCatalog for catalogs within
+// StarPC's single-message size limit. Oversized catalogs must use StreamCatalog.
 message GetCatalogResponse {
   // Catalog holds the collapsible menu hierarchy and symbol catalog.
   .os.kconfig.DomainCatalog catalog = 1;
+}
+
+// GetCatalogChunk carries one ordered, bounded slice of a serialized
+// os.kconfig.DomainCatalog protobuf payload over StarPC streaming.
+message GetCatalogChunk {
+  // ChunkIndex is the 0-based sequential index of this chunk (0..TotalChunks-1).
+  uint32 chunk_index = 1;
+  // TotalChunks is the total number of chunks in this stream (>= 1).
+  uint32 total_chunks = 2;
+  // TotalBytes is the exact byte length of the serialized DomainCatalog payload.
+  uint64 total_bytes = 3;
+  // PayloadSha256 is the lowercase hex SHA-256 digest of the complete serialized bytes.
+  string payload_sha256 = 4;
+  // CatalogDigest is DomainCatalog.catalog_digest for post-decode cross-checking.
+  string catalog_digest = 5;
+  // Data holds this chunk's raw bytes (bounded to <= 1 MiB per chunk).
+  bytes data = 6;
+  // Eof is true on the final chunk (chunk_index == total_chunks - 1) and false earlier.
+  bool eof = 7;
 }
 
 // ResolveDraftRequest submits draft layer changes and Kconfig edits for native
@@ -329,7 +349,12 @@ service WorkspaceAuthoringService {
   // PreviewLayers computes SkiffOS dependency expansion, cycle checks, and merge order.
   rpc PreviewLayers(PreviewLayersRequest) returns (PreviewLayersResponse);
   // GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+  // Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+  // callers should prefer StreamCatalog for lossless full-catalog transport.
   rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse);
+  // StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+  // protobuf chunks with SHA-256 verification and zero lossy compaction.
+  rpc StreamCatalog(GetCatalogRequest) returns (stream GetCatalogChunk);
   // ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
   rpc ResolveDraft(ResolveDraftRequest) returns (ResolveDraftResponse);
   // SaveDraft commits verified minimal override fragments and digests to the World.

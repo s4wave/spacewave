@@ -718,7 +718,8 @@ export const GetCatalogRequest: MessageType<GetCatalogRequest> =
   )
 
 /**
- * GetCatalogResponse returns the pinned DomainCatalog.
+ * GetCatalogResponse returns the pinned DomainCatalog for catalogs within
+ * StarPC's single-message size limit. Oversized catalogs must use StreamCatalog.
  *
  * @generated from message os.workspace.GetCatalogResponse
  */
@@ -733,6 +734,57 @@ export const GetCatalogResponse: MessageType<GetCatalogResponse> =
   /* @__PURE__ */ createMessageType<GetCatalogResponse>(
     'os.workspace.GetCatalogResponse',
     () => [[1, 'catalog', 11, 0, DomainCatalog.codec]],
+  )
+
+/**
+ * GetCatalogChunk carries one ordered, bounded slice of a serialized
+ * os.kconfig.DomainCatalog protobuf payload over StarPC streaming.
+ *
+ * @generated from message os.workspace.GetCatalogChunk
+ */
+export interface GetCatalogChunk {
+  /**
+   * ChunkIndex is the 0-based sequential index of this chunk (0..TotalChunks-1).
+   */
+  chunkIndex?: number
+  /**
+   * TotalChunks is the total number of chunks in this stream (>= 1).
+   */
+  totalChunks?: number
+  /**
+   * TotalBytes is the exact byte length of the serialized DomainCatalog payload.
+   */
+  totalBytes?: bigint
+  /**
+   * PayloadSha256 is the lowercase hex SHA-256 digest of the complete serialized bytes.
+   */
+  payloadSha256?: string
+  /**
+   * CatalogDigest is DomainCatalog.catalog_digest for post-decode cross-checking.
+   */
+  catalogDigest?: string
+  /**
+   * Data holds this chunk's raw bytes (bounded to <= 1 MiB per chunk).
+   */
+  data?: Uint8Array
+  /**
+   * Eof is true on the final chunk (chunk_index == total_chunks - 1) and false earlier.
+   */
+  eof?: boolean
+}
+
+export const GetCatalogChunk: MessageType<GetCatalogChunk> =
+  /* @__PURE__ */ createMessageType<GetCatalogChunk>(
+    'os.workspace.GetCatalogChunk',
+    () => [
+      [1, 'chunk_index', 13],
+      [2, 'total_chunks', 13],
+      [3, 'total_bytes', 4],
+      [4, 'payload_sha256', 9],
+      [5, 'catalog_digest', 9],
+      [6, 'data', 12],
+      [7, 'eof', 8],
+    ],
   )
 
 /**

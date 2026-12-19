@@ -3,6 +3,7 @@
 /* eslint-disable */
 
 import {
+  GetCatalogChunk,
   GetCatalogRequest,
   GetCatalogResponse,
   ImportProjectRequest,
@@ -58,6 +59,8 @@ export const WorkspaceAuthoringServiceDefinition = {
     },
     /**
      * GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+     * Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+     * callers should prefer StreamCatalog for lossless full-catalog transport.
      *
      * @generated from rpc os.workspace.WorkspaceAuthoringService.GetCatalog
      */
@@ -66,6 +69,18 @@ export const WorkspaceAuthoringServiceDefinition = {
       I: GetCatalogRequest,
       O: GetCatalogResponse,
       kind: MethodKind.Unary,
+    },
+    /**
+     * StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+     * protobuf chunks with SHA-256 verification and zero lossy compaction.
+     *
+     * @generated from rpc os.workspace.WorkspaceAuthoringService.StreamCatalog
+     */
+    StreamCatalog: {
+      name: 'StreamCatalog',
+      I: GetCatalogRequest,
+      O: GetCatalogChunk,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
@@ -133,6 +148,8 @@ export interface WorkspaceAuthoringService {
 
   /**
    * GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+   * Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+   * callers should prefer StreamCatalog for lossless full-catalog transport.
    *
    * @generated from rpc os.workspace.WorkspaceAuthoringService.GetCatalog
    */
@@ -140,6 +157,17 @@ export interface WorkspaceAuthoringService {
     request: GetCatalogRequest,
     abortSignal?: AbortSignal,
   ): Promise<GetCatalogResponse>
+
+  /**
+   * StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+   * protobuf chunks with SHA-256 verification and zero lossy compaction.
+   *
+   * @generated from rpc os.workspace.WorkspaceAuthoringService.StreamCatalog
+   */
+  StreamCatalog(
+    request: GetCatalogRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<GetCatalogChunk>
 
   /**
    * ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
@@ -204,6 +232,8 @@ export interface WorkspaceAuthoringServiceHandler {
 
   /**
    * GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+   * Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+   * callers should prefer StreamCatalog for lossless full-catalog transport.
    *
    * @generated from rpc os.workspace.WorkspaceAuthoringService.GetCatalog
    */
@@ -212,6 +242,18 @@ export interface WorkspaceAuthoringServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<GetCatalogResponse>
+
+  /**
+   * StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+   * protobuf chunks with SHA-256 verification and zero lossy compaction.
+   *
+   * @generated from rpc os.workspace.WorkspaceAuthoringService.StreamCatalog
+   */
+  StreamCatalog(
+    request: GetCatalogRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<GetCatalogChunk>
 
   /**
    * ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
@@ -259,6 +301,7 @@ export class WorkspaceAuthoringServiceClient implements WorkspaceAuthoringServic
     this.ImportProject = this.ImportProject.bind(this)
     this.PreviewLayers = this.PreviewLayers.bind(this)
     this.GetCatalog = this.GetCatalog.bind(this)
+    this.StreamCatalog = this.StreamCatalog.bind(this)
     this.ResolveDraft = this.ResolveDraft.bind(this)
     this.SaveDraft = this.SaveDraft.bind(this)
     this.WatchAuthoringState = this.WatchAuthoringState.bind(this)
@@ -303,6 +346,8 @@ export class WorkspaceAuthoringServiceClient implements WorkspaceAuthoringServic
 
   /**
    * GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+   * Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+   * callers should prefer StreamCatalog for lossless full-catalog transport.
    *
    * @generated from rpc os.workspace.WorkspaceAuthoringService.GetCatalog
    */
@@ -318,6 +363,26 @@ export class WorkspaceAuthoringServiceClient implements WorkspaceAuthoringServic
       abortSignal || undefined,
     )
     return GetCatalogResponse.fromBinary(result)
+  }
+
+  /**
+   * StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+   * protobuf chunks with SHA-256 verification and zero lossy compaction.
+   *
+   * @generated from rpc os.workspace.WorkspaceAuthoringService.StreamCatalog
+   */
+  StreamCatalog(
+    request: GetCatalogRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<GetCatalogChunk> {
+    const requestMsg = GetCatalogRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      WorkspaceAuthoringServiceDefinition.methods.StreamCatalog.name,
+      GetCatalogRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(GetCatalogChunk)(result)
   }
 
   /**

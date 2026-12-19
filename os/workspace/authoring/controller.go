@@ -427,13 +427,14 @@ func (c *AuthoringController) ResolveDraft(
 		linuxTar = sess.linuxTarballDir
 		buildrootHostDir = sess.buildrootHostDir
 
-		// Record the incoming draft revision, payload digest, and pending edits.
+		// Record the incoming draft revision, submitted base revision, payload digest, and pending edits.
 		if req.GetWorkspace().SizeVT() != 0 {
 			sess.draftWorkspace = req.GetWorkspace().CloneVT()
 		}
 		draftWS = sess.draftWorkspace.CloneVT()
 		sess.activeDraftRevision = draftRev
 		sess.activeAttemptID = attemptID
+		sess.activeBaseRevision = req.GetBaseCommittedRevision()
 		sess.activeDraftDigest = payloadDigest
 		sess.pendingEdits = cloneEdits(req.GetEdits())
 
@@ -660,13 +661,14 @@ func (c *AuthoringController) SaveDraft(
 	}
 	wsKey := strings.TrimSpace(req.GetWorkspaceKey())
 	var (
-		sessionID uint64
-		attemptID uint64
-		draftRev  uint64
-		baseWS    *os_workspace.SkiffOSWorkspace
-		draftWS   *os_workspace.SkiffOSWorkspace
-		resolved  *os_workspace.SolveResolved
-		found     bool
+		sessionID       uint64
+		attemptID       uint64
+		draftRev        uint64
+		resolvedBaseRev uint64
+		baseWS          *os_workspace.SkiffOSWorkspace
+		draftWS         *os_workspace.SkiffOSWorkspace
+		resolved        *os_workspace.SolveResolved
+		found           bool
 	)
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Look up the session and copy its identity and revision state.
@@ -678,6 +680,7 @@ func (c *AuthoringController) SaveDraft(
 		sessionID = sess.sessionID
 		attemptID = sess.activeAttemptID
 		draftRev = sess.activeDraftRevision
+		resolvedBaseRev = sess.resolvedBaseRevision
 
 		// Snapshot the base, draft, and verified solve state for SaveDraft.
 		baseWS = sess.baseWorkspace.CloneVT()
@@ -721,12 +724,12 @@ func (c *AuthoringController) SaveDraft(
 		}
 	}
 
-	// Compute the exact submitted revision and canonical digest before writing.
+	// Compute the exact candidate revision and digest from the resolved draft's base.
 	expectedRev := req.GetExpectedCommittedRevision()
-	candidate.DraftRevision = expectedRev + 1
+	candidate.DraftRevision = resolvedBaseRev + 1
 	candidate.BaseRevisionDigest = candidate.CanonicalDigest()
 
-	// Check World head revision and commit atomically via SaveWorkspaceOp.
+	// Enforce expected_committed_revision == resolvedBaseRev and commit atomically against resolvedBaseRev.
 	if c.worldState != nil {
 		headWS, exists, err := os_workspace.ReadWorkspace(ctx, c.worldState, wsKey)
 		if err != nil {
@@ -736,18 +739,20 @@ func (c *AuthoringController) SaveDraft(
 		if exists && headWS != nil {
 			actualRev = headWS.GetDraftRevision()
 		}
-		if actualRev != expectedRev {
-			return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, expectedRev, actualRev, baseWS, candidate, headWS), nil
+		if expectedRev != resolvedBaseRev || actualRev != resolvedBaseRev {
+			return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, actualRev, baseWS, candidate, headWS), nil
 		}
 
-		// Commit atomically via SaveWorkspaceOp without adopting any post-write competitor readback.
-		op := os_workspace.NewSaveWorkspaceOp(wsKey, expectedRev, candidate, c.now())
+		// Commit atomically against the submitted base revision without adopting any post-write competitor readback.
+		op := os_workspace.NewSaveWorkspaceOp(wsKey, resolvedBaseRev, candidate, c.now())
 		if _, _, err := c.worldState.ApplyWorldOp(ctx, op, c.sender); err != nil {
 			if errors.Is(err, os_workspace.ErrRevisionConflict) {
-				return c.handleSaveRaceConflict(ctx, wsKey, sessionID, attemptID, draftRev, expectedRev, baseWS, candidate)
+				return c.handleSaveRaceConflict(ctx, wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, baseWS, candidate)
 			}
 			return nil, errors.Wrap(err, "apply save workspace op")
 		}
+	} else if expectedRev != resolvedBaseRev {
+		return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, expectedRev, baseWS, candidate, baseWS), nil
 	}
 
 	// Update committed metadata on the matching session while keeping any
@@ -985,8 +990,13 @@ func (c *AuthoringController) commitSolveStateIfCurrent(
 			out = staleResponseState(draftRev, "stale solve response discarded because a newer draft attempt is active", priorResolvedAt, priorResolved)
 			return
 		}
+
+		// Record the committed solve state and bind its validated base revision for SaveDraft.
 		sess.layerPlan = plan.CloneVT()
 		sess.solveState = nextState.CloneVT()
+		if nextState.GetResolved() != nil {
+			sess.resolvedBaseRevision = sess.activeBaseRevision
+		}
 		sess.version++
 		out = sess.solveState.CloneVT()
 		broadcast()
@@ -1369,13 +1379,9 @@ func convertLayerPlan(plan *os_kconfig.ResolvedSkiffPlan) *os_workspace.LayerPla
 // collectAvailableLayers converts all discovered SkiffOSProject layers into
 // sorted ResolvedLayer metadata records for ImportProjectResponse.
 func collectAvailableLayers(project *os_kconfig.SkiffOSProject) []*os_workspace.ResolvedLayer {
-	names := project.AvailableLayerNames()
-	out := make([]*os_workspace.ResolvedLayer, 0, len(names))
-	for _, name := range names {
-		layer := project.Layers[name]
-		if layer == nil {
-			continue
-		}
+	layers := project.AvailableLayers()
+	out := make([]*os_workspace.ResolvedLayer, 0, len(layers))
+	for _, layer := range layers {
 		out = append(out, &os_workspace.ResolvedLayer{
 			Name:               layer.Name,
 			Role:               os_workspace.LayerRole_LAYER_ROLE_REQUESTED,

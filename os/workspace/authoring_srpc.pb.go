@@ -19,7 +19,12 @@ type SRPCWorkspaceAuthoringServiceClient interface {
 	// PreviewLayers computes SkiffOS dependency expansion, cycle checks, and merge order.
 	PreviewLayers(ctx context.Context, in *PreviewLayersRequest) (*PreviewLayersResponse, error)
 	// GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+	// Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+	// callers should prefer StreamCatalog for lossless full-catalog transport.
 	GetCatalog(ctx context.Context, in *GetCatalogRequest) (*GetCatalogResponse, error)
+	// StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+	// protobuf chunks with SHA-256 verification and zero lossy compaction.
+	StreamCatalog(ctx context.Context, in *GetCatalogRequest) (SRPCWorkspaceAuthoringService_StreamCatalogClient, error)
 	// ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
 	ResolveDraft(ctx context.Context, in *ResolveDraftRequest) (*ResolveDraftResponse, error)
 	// SaveDraft commits verified minimal override fragments and digests to the World.
@@ -71,6 +76,39 @@ func (c *srpcWorkspaceAuthoringServiceClient) GetCatalog(ctx context.Context, in
 		return nil, err
 	}
 	return out, nil
+}
+
+func (c *srpcWorkspaceAuthoringServiceClient) StreamCatalog(ctx context.Context, in *GetCatalogRequest) (SRPCWorkspaceAuthoringService_StreamCatalogClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "StreamCatalog", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcWorkspaceAuthoringService_StreamCatalogClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCWorkspaceAuthoringService_StreamCatalogClient interface {
+	srpc.Stream
+	Recv() (*GetCatalogChunk, error)
+	RecvTo(*GetCatalogChunk) error
+}
+
+type srpcWorkspaceAuthoringService_StreamCatalogClient struct {
+	srpc.Stream
+}
+
+func (x *srpcWorkspaceAuthoringService_StreamCatalogClient) Recv() (*GetCatalogChunk, error) {
+	m := new(GetCatalogChunk)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcWorkspaceAuthoringService_StreamCatalogClient) RecvTo(m *GetCatalogChunk) error {
+	return x.MsgRecv(m)
 }
 
 func (c *srpcWorkspaceAuthoringServiceClient) ResolveDraft(ctx context.Context, in *ResolveDraftRequest) (*ResolveDraftResponse, error) {
@@ -130,7 +168,12 @@ type SRPCWorkspaceAuthoringServiceServer interface {
 	// PreviewLayers computes SkiffOS dependency expansion, cycle checks, and merge order.
 	PreviewLayers(context.Context, *PreviewLayersRequest) (*PreviewLayersResponse, error)
 	// GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+	// Over StarPC, catalogs exceeding the single-packet wire cap return an explicit oversize error;
+	// callers should prefer StreamCatalog for lossless full-catalog transport.
 	GetCatalog(context.Context, *GetCatalogRequest) (*GetCatalogResponse, error)
+	// StreamCatalog streams the complete serialized DomainCatalog as ordered, bounded
+	// protobuf chunks with SHA-256 verification and zero lossy compaction.
+	StreamCatalog(*GetCatalogRequest, SRPCWorkspaceAuthoringService_StreamCatalogStream) error
 	// ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
 	ResolveDraft(context.Context, *ResolveDraftRequest) (*ResolveDraftResponse, error)
 	// SaveDraft commits verified minimal override fragments and digests to the World.
@@ -168,6 +211,7 @@ func (SRPCWorkspaceAuthoringServiceHandler) GetMethodIDs() []string {
 		"ImportProject",
 		"PreviewLayers",
 		"GetCatalog",
+		"StreamCatalog",
 		"ResolveDraft",
 		"SaveDraft",
 		"WatchAuthoringState",
@@ -189,6 +233,8 @@ func (d *SRPCWorkspaceAuthoringServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_PreviewLayers(d.impl, strm)
 	case "GetCatalog":
 		return true, d.InvokeMethod_GetCatalog(d.impl, strm)
+	case "StreamCatalog":
+		return true, d.InvokeMethod_StreamCatalog(d.impl, strm)
 	case "ResolveDraft":
 		return true, d.InvokeMethod_ResolveDraft(d.impl, strm)
 	case "SaveDraft":
@@ -234,6 +280,15 @@ func (SRPCWorkspaceAuthoringServiceHandler) InvokeMethod_GetCatalog(impl SRPCWor
 		return err
 	}
 	return strm.MsgSend(out)
+}
+
+func (SRPCWorkspaceAuthoringServiceHandler) InvokeMethod_StreamCatalog(impl SRPCWorkspaceAuthoringServiceServer, strm srpc.Stream) error {
+	req := new(GetCatalogRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcWorkspaceAuthoringService_StreamCatalogStream{strm}
+	return impl.StreamCatalog(req, serverStrm)
 }
 
 func (SRPCWorkspaceAuthoringServiceHandler) InvokeMethod_ResolveDraft(impl SRPCWorkspaceAuthoringServiceServer, strm srpc.Stream) error {
@@ -291,6 +346,29 @@ type SRPCWorkspaceAuthoringService_GetCatalogStream interface {
 
 type srpcWorkspaceAuthoringService_GetCatalogStream struct {
 	srpc.Stream
+}
+
+type SRPCWorkspaceAuthoringService_StreamCatalogStream interface {
+	srpc.Stream
+	Send(*GetCatalogChunk) error
+	SendAndClose(*GetCatalogChunk) error
+}
+
+type srpcWorkspaceAuthoringService_StreamCatalogStream struct {
+	srpc.Stream
+}
+
+func (x *srpcWorkspaceAuthoringService_StreamCatalogStream) Send(m *GetCatalogChunk) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcWorkspaceAuthoringService_StreamCatalogStream) SendAndClose(m *GetCatalogChunk) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
 }
 
 type SRPCWorkspaceAuthoringService_ResolveDraftStream interface {
