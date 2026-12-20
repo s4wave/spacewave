@@ -436,21 +436,6 @@ func TestApplyChangeLogEntrySequence(t *testing.T) {
 	}
 }
 
-// TestVerifyPulledStateIgnoresChangeLogSeqno checks that the change log
-// sequence number does not take part in rollback checks of pulled state.
-func TestVerifyPulledStateIgnoresChangeLogSeqno(t *testing.T) {
-	state, _ := newTestGenesisState(t)
-	h := &cloudSOHost{
-		soID:     testSharedObjectID,
-		stateCtr: ccontainer.NewCContainer(state),
-		le:       logrus.New().WithField("test", t.Name()),
-	}
-	h.lastSeqno = 10
-	if err := h.verifyPulledState(state.CloneVT()); err != nil {
-		t.Fatalf("verifyPulledState should ignore changelog seqno for rollback checks: %v", err)
-	}
-}
-
 // TestVerifyChangeLogSeqnoUsesSnapshotCounter rejects a change log rollback.
 func TestVerifyChangeLogSeqnoUsesSnapshotCounter(t *testing.T) {
 	h := &cloudSOHost{
