@@ -1,5 +1,11 @@
 package provider_local
 
+import (
+	"context"
+
+	"github.com/s4wave/spacewave/net/crypto"
+)
+
 // RetainsP2PPeer reports whether a keeps a link to the peer remote across P2P
 // sync restarts.
 func (a *ProviderAccount) RetainsP2PPeer(remote string) bool {
@@ -23,4 +29,13 @@ func (a *ProviderAccount) ForgetP2PPeers() {
 // needed, so a miss in every other source is final.
 func (a *ProviderAccount) P2PSourceNotNeeded() bool {
 	return a.p2pSourceStatus() == p2pSourceNotNeeded
+}
+
+// ReplaceSessionTransport starts a second transport for the session in place
+// of the running one, through the replace on mismatch path pairing uses. The
+// signing prefix differs from the mount's, so the configurations mismatch; with
+// no signaling URL the prefix is never used.
+func (a *ProviderAccount) ReplaceSessionTransport(ctx context.Context, sessionPriv crypto.PrivKey) error {
+	_, _, err := a.ensureSessionTransport(ctx, sessionPriv, "", "test-replacement")
+	return err
 }

@@ -351,7 +351,7 @@ func TestSessionTransportReadyErrorCleanupUsesFreshBudgetAfterCallerExpiry(t *te
 
 	replacementCtx, replacementCancel := context.WithTimeout(ctx, time.Second)
 	defer replacementCancel()
-	if err := acc.EnsureSessionTransport(replacementCtx, sessionKey, ""); err != nil {
+	if _, _, err := acc.ensureSessionTransport(replacementCtx, sessionKey, "", ""); err != nil {
 		t.Fatalf("same-configuration replacement: %v", err)
 	}
 	replacement := acc.GetSessionTransport()

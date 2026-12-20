@@ -72,7 +72,7 @@ func TestSpaceMemberLinkAdmission(t *testing.T) {
 		acc  *provider_local.ProviderAccount
 		sess *provider_local.Session
 	}{{owner, ownerSess}, {memberAcc, memberSess}, {strangerAcc, strangerSess}, {neighborAcc, neighborSess}} {
-		if err := s.acc.CreateSessionTransport(ctx, s.sess.GetPrivKey(), ""); err != nil {
+		if err := s.acc.EnsureConfiguredSessionTransport(ctx, s.sess.GetPrivKey()); err != nil {
 			t.Fatal(err)
 		}
 		defer s.acc.StopSessionTransport()

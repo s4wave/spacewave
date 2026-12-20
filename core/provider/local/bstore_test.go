@@ -94,7 +94,7 @@ func TestMountedBlockStoreReadUsesPriorSourceDuringReplacement(t *testing.T) {
 	defer release()
 
 	// Create the first session transport.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -146,7 +146,7 @@ func TestMountedBlockStoreReadUsesPriorSourceDuringReplacement(t *testing.T) {
 	}()
 
 	// Replace the session transport while the prior source is still mounted.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.ReplaceSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	second := acc.GetSessionTransport()

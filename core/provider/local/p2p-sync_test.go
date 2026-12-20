@@ -104,11 +104,11 @@ func TestBlockSyncDEX(t *testing.T) {
 	defer releaseB()
 
 	// Create transports.
-	if err := accA.CreateSessionTransport(ctx, sessA.GetPrivKey(), ""); err != nil {
+	if err := accA.EnsureConfiguredSessionTransport(ctx, sessA.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer accA.StopSessionTransport()
-	if err := accB.CreateSessionTransport(ctx, sessB.GetPrivKey(), ""); err != nil {
+	if err := accB.EnsureConfiguredSessionTransport(ctx, sessB.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer accB.StopSessionTransport()
@@ -154,7 +154,7 @@ func TestStartP2PSyncSameTransportRestartAddsDesiredWork(t *testing.T) {
 	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	soRelease()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -276,7 +276,7 @@ func TestStartP2PSyncAddsSharedObjectAfterStartup(t *testing.T) {
 	_, sessRef, acc, sess, release := setupProviderAndSession(ctx, t)
 	defer release()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -359,7 +359,7 @@ func TestStartP2PSyncCoalescedCallerOwnsLifecycle(t *testing.T) {
 	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	soRelease()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -476,7 +476,7 @@ func TestStartP2PSyncDoesNotCoalesceAcrossTransports(t *testing.T) {
 	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	soRelease()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -526,7 +526,7 @@ func TestStartP2PSyncDoesNotCoalesceAcrossTransports(t *testing.T) {
 		t.Fatal("timed out waiting for the first P2P startup load")
 	}
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.ReplaceSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	second := acc.GetSessionTransport()
@@ -582,7 +582,7 @@ func TestP2PSyncRetiresWhenFinalOwnerExits(t *testing.T) {
 	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	soRelease()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
@@ -621,7 +621,7 @@ func TestStopP2PSyncReleasesResourceRegisteredDuringStartup(t *testing.T) {
 	_, soRelease := mountAccountSettingsSO(ctx, t, tb.Bus, accountID)
 	soRelease()
 
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()

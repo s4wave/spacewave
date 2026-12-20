@@ -194,7 +194,7 @@ func TestSupersededTransportStartupReturnsSuperseded(t *testing.T) {
 	acc.stopSessionTransportState(sts)
 }
 
-func TestCreateSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing.T) {
+func TestSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing.T) {
 	// Start a pairing account under a cancelable context.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -202,9 +202,9 @@ func TestCreateSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing
 	defer release()
 
 	// Create a transport and capture its ready wait channels.
-	sts, err := acc.createSessionTransport(ctx, sessionKey, "")
+	sts, _, err := acc.ensureSessionTransport(ctx, sessionKey, "", "")
 	if err != nil {
-		t.Fatalf("createSessionTransport: %v", err)
+		t.Fatalf("ensureSessionTransport: %v", err)
 	}
 	var stateWaitCh, providerWaitCh <-chan struct{}
 	sts.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
@@ -230,8 +230,8 @@ func TestCreateSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing
 	// Require a later ensure to build a fresh transport.
 	newCtx, newCancel := context.WithTimeout(context.Background(), time.Second)
 	defer newCancel()
-	if err := acc.EnsureSessionTransport(newCtx, sessionKey, ""); err != nil {
-		t.Fatalf("EnsureSessionTransport after cancellation: %v", err)
+	if _, _, err := acc.ensureSessionTransport(newCtx, sessionKey, "", ""); err != nil {
+		t.Fatalf("ensureSessionTransport after cancellation: %v", err)
 	}
 	current := acc.GetSessionTransport()
 	if current == nil || current == sts.transport {
@@ -251,42 +251,6 @@ func TestSessionTransportReadyCommitRejectsReplacement(t *testing.T) {
 			t.Fatal("replaced transport recorded readiness")
 		}
 	})
-}
-
-// TestCreateSessionTransportOutlivesCaller proves that a session mounted by an
-// enrollment RPC does not bind its transport to the RPC deadline.
-func TestCreateSessionTransportOutlivesCaller(t *testing.T) {
-	// Start a pairing account and release it on return.
-	ctx := t.Context()
-	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
-	defer release()
-
-	// Create the transport, then cancel the caller context.
-	callerCtx, cancelCaller := context.WithCancel(ctx)
-	if err := acc.CreateSessionTransport(callerCtx, sessionKey, ""); err != nil {
-		t.Fatal(err)
-	}
-	cancelCaller()
-
-	// Require the transport to stay up after the caller returns.
-	timer := time.NewTimer(100 * time.Millisecond)
-	defer timer.Stop()
-	for {
-		var current *sessionTransportState
-		var changed <-chan struct{}
-		acc.transportBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			current = acc.sessionTransport
-			changed = getWaitCh()
-		})
-		if current == nil {
-			t.Fatal("session transport stopped with its mounting caller")
-		}
-		select {
-		case <-changed:
-		case <-timer.C:
-			return
-		}
-	}
 }
 
 // TestEnsureConfiguredSessionTransportOutlivesCaller proves an enrollment RPC
@@ -332,7 +296,7 @@ func TestEnsureConfiguredSessionTransportDoesNotReplaceMountedTransport(t *testi
 	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
 	defer release()
 	acc.t.p.signalingURL = "https://spacewave.app"
-	if err := acc.CreateSessionTransport(ctx, sessionKey, ""); err != nil {
+	if _, _, err := acc.ensureSessionTransport(ctx, sessionKey, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()

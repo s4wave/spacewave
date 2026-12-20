@@ -179,7 +179,7 @@ func TestGeneratePairingCodeSignsRelayRequestWithSigningEnvPrefix(t *testing.T) 
 			defer release()
 
 			// Start the session transport for pairing.
-			if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+			if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 				t.Fatal(err)
 			}
 			defer acc.StopSessionTransport()
@@ -200,8 +200,9 @@ func TestGeneratePairingCodeSignsRelayRequestWithSigningEnvPrefix(t *testing.T) 
 	}
 }
 
-// TestPairingCreatesTransport verifies that GeneratePairingCode creates
-// the session transport if it is not already running.
+// TestPairingCreatesTransport verifies that GenerateCode serves pairing over
+// the Session's transport, which carries the Session's identity, and reuses
+// it on a second code.
 func TestPairingCreatesTransport(t *testing.T) {
 	// Use the test context for pairing.
 	ctx := t.Context()
@@ -210,14 +211,9 @@ func TestPairingCreatesTransport(t *testing.T) {
 	_, _, acc, sess, release := setupProviderAndSession(ctx, t)
 	defer release()
 
-	// Pre-create transport without signaling (test relay is HTTP only).
-	if err := acc.EnsureSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	// Settle the transport without signaling (test relay is HTTP only).
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatalf("settle session transport startup: %v", err)
-	}
-
-	// Create the session transport before generating a code.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
-		t.Fatal(err)
 	}
 
 	// Serve the pairing relay and stop the transport on return.
@@ -284,7 +280,7 @@ func TestCompletePairingWaitsForLink(t *testing.T) {
 	defer srv.Close()
 
 	// Pre-create transport without signaling (test relay is HTTP only).
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -370,7 +366,7 @@ func TestCompletePairingReplacesEmptyTransportWithSignaling(t *testing.T) {
 	defer srv.Close()
 
 	// Settle the empty transport before completing the signaled pairing.
-	if err := acc.EnsureSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatalf("settle session transport startup: %v", err)
 	}
 
@@ -411,7 +407,7 @@ func TestWatchPairingStatus(t *testing.T) {
 	}
 
 	// Pre-create transport without signaling (test relay is HTTP only).
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -448,7 +444,7 @@ func TestWatchPairingStatus(t *testing.T) {
 
 	// Require the session transport before completing the code.
 	if acc.GetSessionTransport() == nil {
-		if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+		if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 			t.Fatal(err)
 		}
 	}

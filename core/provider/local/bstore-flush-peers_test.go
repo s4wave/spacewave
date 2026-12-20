@@ -216,7 +216,7 @@ func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
 	// Start an account's session transport, and mount a shared object.
 	_, _, acc, sess, release := setupProviderAndSessionInternal(ctx, t)
 	defer release()
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()

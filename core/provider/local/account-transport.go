@@ -124,43 +124,6 @@ func sessionTransportCleanupContext(ctx context.Context) (context.Context, conte
 	return context.WithTimeout(cleanupCtx, timeout)
 }
 
-// CreateSessionTransport creates and starts a session transport using the
-// given session private key and signaling URL. If a transport is already
-// running, it is stopped first.
-//
-// The transport runs via a retrying RoutineContainer. Startup attempts remain
-// owned by the same transport until readiness or a terminal stop.
-func (a *ProviderAccount) CreateSessionTransport(ctx context.Context, sessionKey crypto.PrivKey, signalingURL string) error {
-	_, err := a.createSessionTransport(ctx, sessionKey, signalingURL)
-	return err
-}
-
-// createSessionTransport starts an account-owned transport and waits for its readiness.
-func (a *ProviderAccount) createSessionTransport(ctx context.Context, sessionKey crypto.PrivKey, signalingURL string) (*sessionTransportState, error) {
-	// Lock the account with a replacement context.
-	cleanupCtx, cleanupCancel := sessionTransportReplacementContext(ctx)
-	defer cleanupCancel()
-	rel, err := a.mtx.Lock(cleanupCtx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Start the session transport on the account lifecycle and wait until it is ready.
-	ownerCtx := a.lifecycleCtx
-	if ownerCtx == nil {
-		ownerCtx = ctx
-	}
-	sts, err := a.startSessionTransportLocked(ownerCtx, cleanupCtx, sessionKey, signalingURL, "")
-	rel()
-	if err != nil {
-		return nil, err
-	}
-	if err := a.waitSessionTransportReady(ctx, sts); err != nil {
-		return nil, err
-	}
-	return sts, nil
-}
-
 // waitExistingSessionTransportReady waits for readiness while detecting replacement and exit.
 func (a *ProviderAccount) waitExistingSessionTransportReady(ctx context.Context, sts *sessionTransportState) error {
 	for {
@@ -614,16 +577,6 @@ func (a *ProviderAccount) lookupCloudRelayEndpoint(ctx context.Context) cloudRel
 	}
 	a.le.WithField("signaling-url", relay.url).WithField("signing-env-prefix", relay.signingEnvPrefix).Debug("resolved cloud signaling endpoint")
 	return relay
-}
-
-// EnsureSessionTransport creates the session transport if not already running.
-func (a *ProviderAccount) EnsureSessionTransport(
-	ctx context.Context,
-	sessionPriv crypto.PrivKey,
-	relayURL string,
-) error {
-	_, _, err := a.ensureSessionTransport(ctx, sessionPriv, relayURL, "")
-	return err
 }
 
 // EnsureConfiguredSessionTransport follows the session mount's transport and

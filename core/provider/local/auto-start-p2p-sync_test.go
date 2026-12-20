@@ -26,8 +26,8 @@ func TestAutoStartP2PSyncIfNeededNoDevices(t *testing.T) {
 	defer release()
 
 	// Create a session transport and stop it when the test returns.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
-		t.Fatalf("CreateSessionTransport: %v", err)
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
+		t.Fatalf("EnsureConfiguredSessionTransport: %v", err)
 	}
 	defer acc.StopSessionTransport()
 
@@ -37,12 +37,9 @@ func TestAutoStartP2PSyncIfNeededNoDevices(t *testing.T) {
 		t.Fatal("expected non-nil session transport")
 	}
 
-	// Require the peer source to stay undecided until auto-start runs.
-	if acc.P2PSourceNotNeeded() {
-		t.Fatal("expected the peer source to be starting before auto-start")
-	}
-
-	// Auto-start P2P sync when no paired device needs it.
+	// Auto-start P2P sync when no paired device needs it. The session mount
+	// runs the same check when its transport starts, so the record may already
+	// be set; a second pass must leave it set and sync stopped.
 	if err := acc.AutoStartP2PSyncIfNeeded(ctx, st); err != nil {
 		t.Fatalf("AutoStartP2PSyncIfNeeded: %v", err)
 	}
@@ -81,8 +78,8 @@ func TestAutoStartP2PSyncIfNeededWithDevice(t *testing.T) {
 	soRelease()
 
 	// Create a session transport, auto-start sync, and require it to run.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
-		t.Fatalf("CreateSessionTransport: %v", err)
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
+		t.Fatalf("EnsureConfiguredSessionTransport: %v", err)
 	}
 	defer acc.StopSessionTransport()
 	st := acc.GetSessionTransport()
@@ -145,8 +142,8 @@ func TestAutoStartP2PSyncIfNeededWithSharedSpace(t *testing.T) {
 	acc.GetSOListCtr().SetValue(soList)
 
 	// Create a session transport and capture the link directive it submits.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
-		t.Fatalf("CreateSessionTransport: %v", err)
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
+		t.Fatalf("EnsureConfiguredSessionTransport: %v", err)
 	}
 	defer acc.StopSessionTransport()
 	st := acc.GetSessionTransport()
@@ -238,8 +235,8 @@ func TestAutoStartP2PSyncIfNeededRetainsParticipants(t *testing.T) {
 	}
 
 	// Start the session transport.
-	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
-		t.Fatalf("CreateSessionTransport: %v", err)
+	if err := acc.EnsureConfiguredSessionTransport(ctx, sess.GetPrivKey()); err != nil {
+		t.Fatalf("EnsureConfiguredSessionTransport: %v", err)
 	}
 	defer acc.StopSessionTransport()
 	st := acc.GetSessionTransport()

@@ -20,7 +20,7 @@ func TestStartP2PSyncConfiguresOneForwardHop(t *testing.T) {
 	// Start a local account session and its session transport.
 	_, _, account, session, release := setupProviderAndSession(ctx, t)
 	t.Cleanup(release)
-	if err := account.CreateSessionTransport(ctx, session.GetPrivKey(), ""); err != nil {
+	if err := account.EnsureConfiguredSessionTransport(ctx, session.GetPrivKey()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(account.StopSessionTransport)
