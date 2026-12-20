@@ -98,8 +98,8 @@ describe('license data integrity', () => {
         'https://github.com/aperturerobotics/protobuf-es-lite',
       ],
       [
-        'github.com/aperturerobotics/go-quickjs-wasi-reactor',
-        'https://github.com/aperturerobotics/go-quickjs-wasi-reactor',
+        'github.com/aperturerobotics/isojs',
+        'https://github.com/aperturerobotics/isojs',
       ],
       [
         'github.com/aperturerobotics/bldr-saucer',

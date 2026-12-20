@@ -6,17 +6,13 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"strconv"
 	"strings"
 
 	"github.com/aperturerobotics/fastjson"
-	quickjs "github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs"
+	"github.com/aperturerobotics/isojs/engine"
+	"github.com/aperturerobotics/isojs/vm"
 	"github.com/pkg/errors"
-	bldr_util_qjsbytecode "github.com/s4wave/spacewave/bldr/util/qjsbytecode"
 	s4wave_function "github.com/s4wave/spacewave/sdk/function"
-	"github.com/sirupsen/logrus"
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // Harness is the module that runs a PureFunction. The browser runner
@@ -32,40 +28,18 @@ const InputPlaceholder = "__PURE_FUNCTION_INPUT__"
 // harnessName is the module name of the harness.
 const harnessName = "/harness.js"
 
-// bytecodeOwner is the bytecode cache directory of PureFunction modules.
-const bytecodeOwner = "pure-function"
+// stepsPerInterruptCheck maps one QuickJS interrupt check (~10,000 VM ops) to
+// IsoJS VM steps.
+const stepsPerInterruptCheck uint64 = 10_000
 
-// stackBytes is the reactor's shadow stack, which its linear memory holds
-// besides the heap.
-const stackBytes = 8 << 20
+// Runner runs PureFunctions, each in a fresh pure-Go IsoJS session, so one run
+// cannot change the next and every run spends its budget from the start.
+type Runner struct{}
 
-// memorySlackBytes is the linear memory a run may use beyond its heap limit
-// and stack, for the allocator and the reactor's static data.
-const memorySlackBytes = 16 << 20
-
-// Runner runs PureFunctions, each in a fresh QuickJS instance, so one run
-// cannot change the next and every run spends its budget from the start. Runs
-// may proceed concurrently and share the native code compiled from the reactor.
-type Runner struct {
-	// compiled caches the native code wazero compiles from the reactor.
-	compiled wazero.CompilationCache
-	// le logs bytecode cache loads, set with bytecode.
-	le *logrus.Entry
-	// bytecode caches function modules, nil to compile them every run.
-	bytecode *bldr_util_qjsbytecode.Cache
-}
-
-// NewRunner returns a runner that compiles function modules every run.
+// NewRunner returns a runner that evaluates function modules in fresh IsoJS
+// sessions.
 func NewRunner() *Runner {
-	return &Runner{compiled: wazero.NewCompilationCache()}
-}
-
-// NewRunnerWithBytecode returns a runner that loads function modules through
-// the bytecode cache, logging to le.
-func NewRunnerWithBytecode(le *logrus.Entry, bytecode *bldr_util_qjsbytecode.Cache) *Runner {
-	r := NewRunner()
-	r.le, r.bytecode = le, bytecode
-	return r
+	return &Runner{}
 }
 
 // RunJSON runs fn on the protobuf JSON input and returns its output as JSON.
@@ -78,70 +52,67 @@ func (r *Runner) RunJSON(ctx context.Context, fn *s4wave_function.PureFunction, 
 		return nil, errors.New("the input is not JSON")
 	}
 
-	// Create a runtime whose linear memory holds the heap limit and stack.
+	// Compute the run's memory and step budgets and prepare the harness source.
 	budget := fn.GetBudget()
-	memLimit := budget.GetMemoryLimit()
-	memPages := (uint64(memLimit) + stackBytes + memorySlackBytes) >> 16
-	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().
-		WithCompilationCache(r.compiled).
-		WithCloseOnContextDone(true).
-		WithMemoryLimitPages(uint32(min(memPages, 65536))))
-	defer rt.Close(ctx)
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
-		return nil, err
-	}
-	mod, err := quickjs.CompileQuickJS(ctx, rt)
-	if err != nil {
-		return nil, err
-	}
-
-	// Start an instance with no files, environment or real clock.
-	var stdout, stderr bytes.Buffer
-	qjs, err := quickjs.NewQuickJSWithModule(ctx, rt, mod, wazero.NewModuleConfig().
-		WithStdout(&stdout).
-		WithStderr(&stderr))
-	if err != nil {
-		return nil, err
-	}
-	defer qjs.Close(ctx)
-	if err := qjs.Init(ctx, []string{"qjs", "--memory-limit", memoryLimitArg(memLimit)}); err != nil {
-		return nil, errors.Wrap(err, "init quickjs")
-	}
-
-	// Register the function's module.
-	src := []byte(fn.GetModule())
-	if r.bytecode != nil {
-		_, _, err = r.bytecode.LoadModule(ctx, r.le, qjs, bytecodeOwner, s4wave_function.ModuleName, src)
-	} else {
-		_, err = qjs.CompileModule(ctx, fn.GetModule(), s4wave_function.ModuleName)
-	}
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, &FunctionError{Message: msg}
-		}
-		return nil, errors.Wrap(err, "load function module")
-	}
-
-	// Run the harness under the instruction budget.
-	if err := qjs.SetInterruptBudget(ctx, int64(budget.GetInterruptLimit())); err != nil {
-		return nil, err
-	}
+	memLimit := uint64(budget.GetMemoryLimit())
+	maxSteps := uint64(budget.GetInterruptLimit()) * stepsPerInterruptCheck
 	harness := strings.Replace(Harness, InputPlaceholder, string(input), 1)
-	runErr := qjs.EvalWithFilename(ctx, harness, harnessName, true)
-	if runErr == nil {
-		runErr = qjs.RunLoop(ctx)
-	}
+	moduleSrc := fn.GetModule()
 
-	// Report a canceled run or a spent budget before the harness's result.
+	// Start a fresh isolated IsoJS session with a two-module virtual resolver.
+	var stdout, stderr bytes.Buffer
+	sess := engine.NewSessionWithConfig(engine.SessionConfig{
+		Stdout:           &stdout,
+		Stderr:           &stderr,
+		DefineGlobalThis: true,
+		Limits: vm.Limits{
+			MaxHeapBytes:              &memLimit,
+			MaxSteps:                  &maxSteps,
+			AllowCircular:             true,
+			AllowFunctionConstructors: true,
+		},
+		ModuleResolver: func(_, specifier string) (engine.ModuleSource, error) {
+			switch specifier {
+			case harnessName:
+				return engine.ModuleSource{ID: harnessName, Source: harness}, nil
+			case s4wave_function.ModuleName:
+				return engine.ModuleSource{ID: s4wave_function.ModuleName, Source: moduleSrc}, nil
+			default:
+				return engine.ModuleSource{}, errors.Errorf("imports are not allowed: %q", specifier)
+			}
+		},
+	})
+	defer sess.Interrupt()
+
+	// Clear ambient host-like globals and provide print for the harness result line.
+	sess.SetGlobal("require", vm.UndefValue())
+	sess.SetGlobal("Buffer", vm.UndefValue())
+	v := sess.VM()
+	printFn := sess.RegisterNative("__pure_function_print", func(m *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
+		if len(args) > 0 {
+			s, err := m.ToString(args[0])
+			if err != nil {
+				return vm.ErrRes(m.ErrorValue(err))
+			}
+			stdout.WriteString(s)
+		}
+		stdout.WriteByte('\n')
+		return vm.Ok(vm.UndefValue())
+	})
+	sess.SetGlobal("print", printFn)
+
+	// Evaluate the harness module and map cancellation or budget exhaustion.
+	_, runErr := sess.ImportModule(ctx, harnessName)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	left, err := qjs.InterruptBudget(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if left == 0 {
-		return nil, ErrInstructionBudget
+	if fatal := v.Fatal; fatal != nil {
+		switch fatal.Kind {
+		case vm.DiagnosticStepExceeded:
+			return nil, ErrInstructionBudget
+		case vm.DiagnosticMemoryLimitExceeded:
+			return nil, ErrMemoryBudget
+		}
 	}
 	return parseResult(stdout.Bytes(), stderr.String(), runErr)
 }
@@ -182,10 +153,4 @@ func parseResult(stdout []byte, stderr string, runErr error) ([]byte, error) {
 		return nil, errors.New("the function returned no output")
 	}
 	return output.MarshalTo(nil), nil
-}
-
-// memoryLimitArg formats a heap limit for the reactor's --memory-limit
-// option, which reads a bare number as KiB.
-func memoryLimitArg(limit uint32) string {
-	return strconv.FormatUint(uint64(limit), 10) + "b"
 }

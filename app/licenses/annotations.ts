@@ -107,11 +107,11 @@ export const annotations: Record<string, DependencyAnnotation> = {
     internal: true,
     repo: 'https://github.com/aperturerobotics/bbolt',
   },
-  'github.com/aperturerobotics/go-quickjs-wasi-reactor': {
+  'github.com/aperturerobotics/isojs': {
     category: 'go-runtime',
-    purpose: 'QuickJS JavaScript engine compiled to WASM reactor',
+    purpose: 'Pure-Go isolated JavaScript engine',
     internal: true,
-    repo: 'https://github.com/aperturerobotics/go-quickjs-wasi-reactor',
+    repo: 'https://github.com/aperturerobotics/isojs',
   },
   'github.com/aperturerobotics/bldr-saucer': {
     category: 'internal',

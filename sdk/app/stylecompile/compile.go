@@ -2,7 +2,7 @@
 
 // Package stylecompile compiles Tailwind utility classes found in a two-file
 // Space app's view sources against Spacewave's carried theme using the linked
-// wazero-quickjs engine, with zero network or filesystem access.
+// pure-Go IsoJS engine, with zero network or filesystem access.
 package stylecompile
 
 import (
@@ -18,19 +18,20 @@ import (
 	"unicode/utf8"
 
 	"github.com/aperturerobotics/fastjson"
-	quickjs "github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs"
+	"github.com/aperturerobotics/isojs/engine"
+	"github.com/aperturerobotics/isojs/vm"
 	"github.com/pkg/errors"
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 const (
 	// maxCandidates bounds the number of unique candidate tokens compiled per build.
 	maxCandidates = 16384
-	// maxWasmMemoryPages caps QuickJS linear memory at 128 MiB (2048 * 64 KiB).
-	maxWasmMemoryPages = 2048
-	// compileTimeout bounds one stylesheet compile in QuickJS.
+	// maxHeapBytes caps the IsoJS heap for one stylesheet compile at 128 MiB.
+	maxHeapBytes uint64 = 128 << 20
+	// compileTimeout bounds one stylesheet compile in IsoJS.
 	compileTimeout = 10 * time.Second
+	// compilerModulePath is the virtual ES module path for compiler.mjs.
+	compilerModulePath = "/compiler.mjs"
 )
 
 //go:embed compiler.mjs meta.json
@@ -48,9 +49,6 @@ var (
 
 	scriptOnce   sync.Once
 	cachedScript string
-
-	cacheOnce   sync.Once
-	cachedCache wazero.CompilationCache
 )
 
 // loadMeta parses the embedded meta.json once using fastjson.
@@ -84,15 +82,6 @@ func loadScript() string {
 		cachedScript = string(data)
 	})
 	return cachedScript
-}
-
-// loadCache creates the process-wide wazero CompilationCache once so QuickJS
-// compiles to native machine code only on the first stylesheet build.
-func loadCache() wazero.CompilationCache {
-	cacheOnce.Do(func() {
-		cachedCache = wazero.NewCompilationCache()
-	})
-	return cachedCache
 }
 
 // CompilerVersion returns the embedded Tailwind compiler version string.
@@ -244,31 +233,17 @@ func AppendJSONString(dst []byte, s string) []byte {
 	return append(dst, '"')
 }
 
-// Compile runs the embedded Tailwind compiler in wazero-quickjs over candidates
+// Compile runs the embedded Tailwind compiler in IsoJS over candidates
 // and returns the scoped CSS text wrapped in @scope ([scopeAttr]).
 func Compile(ctx context.Context, scopeAttr string, candidates []string) (string, error) {
-	// Validate scopeAttr and create a bounded wazero runtime sharing the compiled cache.
+	// Validate scopeAttr and bound the compilation deadline.
 	if !isValidScopeAttr(scopeAttr) {
 		return "", errors.Errorf("style scope attribute %q must match ^data-[a-z0-9-]+$", scopeAttr)
 	}
 	compileCtx, cancel := context.WithTimeout(ctx, compileTimeout)
 	defer cancel()
-	r := wazero.NewRuntimeWithConfig(compileCtx, wazero.NewRuntimeConfig().
-		WithCompilationCache(loadCache()).
-		WithMemoryLimitPages(maxWasmMemoryPages).
-		WithCloseOnContextDone(true))
-	defer func() {
-		_ = r.Close(context.Background())
-	}()
-	if _, err := wasi_snapshot_preview1.Instantiate(compileCtx, r); err != nil {
-		return "", errors.Wrap(err, "instantiate wasi")
-	}
-	mod, err := quickjs.CompileQuickJS(compileCtx, r)
-	if err != nil {
-		return "", errors.Wrap(err, "compile quickjs module")
-	}
 
-	// Encode the compile request as strict RFC 8259 JSON onto stdin.
+	// Encode the compile request as strict RFC 8259 JSON.
 	reqBytes := make([]byte, 0, 128+len(candidates)*16)
 	reqBytes = append(reqBytes, `{"scopeAttr":`...)
 	reqBytes = AppendJSONString(reqBytes, scopeAttr)
@@ -280,30 +255,56 @@ func Compile(ctx context.Context, scopeAttr string, candidates []string) (string
 		reqBytes = AppendJSONString(reqBytes, c)
 	}
 	reqBytes = append(reqBytes, `]}`...)
-	var stdout, stderr bytes.Buffer
-	cfg := wazero.NewModuleConfig().
-		WithName("").
-		WithStdin(bytes.NewReader(reqBytes)).
-		WithStdout(&stdout).
-		WithStderr(&stderr).
-		WithSysNanotime().
-		WithSysWalltime()
+	reqJSON := string(reqBytes)
 
-	// Instantiate QuickJS, evaluate the embedded Tailwind compiler, and drain promises.
-	qjs, err := quickjs.NewQuickJSWithModule(compileCtx, r, mod, cfg)
-	if err != nil {
-		return "", errors.Wrap(err, "create quickjs instance")
-	}
-	defer func() {
-		_ = qjs.Close(context.Background())
-	}()
-	if err := qjs.Init(compileCtx, []string{"qjs", "--std"}); err != nil {
-		return "", errors.Wrap(err, "init quickjs")
-	}
-	if err := qjs.EvalWithFilename(compileCtx, loadScript(), "compiler.mjs", true); err != nil {
-		return "", errors.Wrapf(err, "eval style compiler: %s", strings.TrimSpace(stderr.String()))
-	}
-	if err := qjs.RunLoop(compileCtx); err != nil {
+	// Start a bounded IsoJS session with zero filesystem or network access.
+	var stdout, stderr bytes.Buffer
+	heapLimit := maxHeapBytes
+	sess := engine.NewSessionWithConfig(engine.SessionConfig{
+		Stdout:           &stdout,
+		Stderr:           &stderr,
+		DefineGlobalThis: true,
+		Limits: vm.Limits{
+			MaxHeapBytes:              &heapLimit,
+			AllowCircular:             true,
+			AllowFunctionConstructors: true,
+		},
+		ModuleResolver: func(_, specifier string) (engine.ModuleSource, error) {
+			if specifier == compilerModulePath {
+				return engine.ModuleSource{ID: compilerModulePath, Source: loadScript()}, nil
+			}
+			return engine.ModuleSource{}, errors.Errorf("unsupported module import %q", specifier)
+		},
+	})
+	defer sess.Interrupt()
+
+	// Provide globalThis.std.in.readAsString for the JSON compile request.
+	v := sess.VM()
+	stdID := v.NewObject()
+	inID := v.NewObject()
+	v.Method(inID, "readAsString", 0, func(m *vm.Vm, _ vm.Value, _ []vm.Value, _ vm.Id) (vm.Value, error) {
+		return m.StrVal(reqJSON), nil
+	})
+	v.Define(stdID, v.Atoms.Intern("in"), vm.ObjValue(inID))
+
+	// Provide globalThis.std.out.{puts, flush} and attach std to the global scope.
+	outID := v.NewObject()
+	v.Method(outID, "puts", 1, func(m *vm.Vm, _ vm.Value, args []vm.Value, _ vm.Id) (vm.Value, error) {
+		s, err := m.ToString(vm.Arg(args, 0))
+		if err != nil {
+			return vm.UndefValue(), err
+		}
+		stdout.WriteString(s)
+		return vm.UndefValue(), nil
+	})
+	v.Method(outID, "flush", 0, func(_ *vm.Vm, _ vm.Value, _ []vm.Value, _ vm.Id) (vm.Value, error) {
+		return vm.UndefValue(), nil
+	})
+	v.Define(stdID, v.Atoms.Intern("out"), vm.ObjValue(outID))
+	sess.SetGlobal("std", vm.ObjValue(stdID))
+
+	// Evaluate the embedded Tailwind compiler module and collect its CSS output.
+	if _, err := sess.ImportModule(compileCtx, compilerModulePath); err != nil {
 		return "", errors.Wrapf(err, "run style compiler: %s", strings.TrimSpace(stderr.String()))
 	}
 	if stderr.Len() != 0 && stdout.Len() == 0 {

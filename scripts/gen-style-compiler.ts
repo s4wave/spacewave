@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { rolldown } from 'rolldown'
 
 const root = resolve(import.meta.dirname, '..')
 const outDir = resolve(root, 'sdk/app/stylecompile')
@@ -38,7 +39,9 @@ async function main() {
   }
   const themeDigest = themeHash.digest('hex')
 
-  // Build a single-file QuickJS ESM bundle with Tailwind's compile() and inlined theme.
+  // Build a single-file ESM bundle with Tailwind's compile() and inlined theme.
+  // Keep syntax minification off so Bun preserves statement boundaries instead
+  // of collapsing the entire bundle into one giant comma expression.
   const entrySource = `
 import { compile } from ${JSON.stringify(resolve(root, 'node_modules/tailwindcss/dist/lib.mjs'))}
 
@@ -65,21 +68,22 @@ globalThis.std.out.flush()
 `
   const tempEntry = resolve(outDir, '.entry.tmp.mjs')
   await writeFile(tempEntry, entrySource, 'utf8')
-  const result = await Bun.build({
-    entrypoints: [tempEntry],
-    target: 'browser',
-    format: 'esm',
-    minify: true,
+  // Bundle and downlevel ES2022 private class members (#name) to ES2020 for
+  // IsoJS with rolldown, keeping line breaks so IsoJS's NestingBound scanner
+  // stays bounded.
+  const bundle = await rolldown({
+    input: tempEntry,
     external: ['std'],
+    transform: { target: 'es2020' },
   })
+  const { output } = await bundle.generate({
+    format: 'esm',
+    minify: false,
+  })
+  await bundle.close()
   const { unlink } = await import('node:fs/promises')
   await unlink(tempEntry)
-  if (!result.success) {
-    throw new Error(
-      `build style compiler failed: ${result.logs.map((l) => l.message).join('\n')}`,
-    )
-  }
-  const text = `${banner}\n${await result.outputs[0]!.text()}`
+  const text = `${banner}\n${output[0]!.code}`
   await writeFile(resolve(outDir, 'compiler.mjs'), text, 'utf8')
   await writeFile(
     resolve(outDir, 'meta.json'),

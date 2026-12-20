@@ -22,27 +22,20 @@ export const OutcomeInstructionBudget: Outcome = 2
 // OutcomeMemoryBudget is a run that passed its memory limit.
 export const OutcomeMemoryBudget: Outcome = 3
 
-// compiled holds the compiled reactor of each reactor slice, so a Device
-// compiles the reactor once however many functions it runs.
-const compiled = new WeakMap<object, Promise<WebAssembly.Module>>()
+import reactorWasmUrl from 'quickjs-wasi-reactor/qjs-wasi.wasm?url'
 
-// compileReactor returns the compiled reactor wasm.
-function compileReactor(
-  reactor: NonNullable<$.Slice<number>>,
-): Promise<WebAssembly.Module> {
-  let mod = compiled.get(reactor)
-  if (!mod) {
-    // GoScript byte slices view an ArrayBuffer, never shared memory.
-    const bytes = (
-      reactor instanceof Uint8Array
-        ? reactor
-        : new Uint8Array($.asArray(reactor))
-    ) as Uint8Array<ArrayBuffer>
-    mod = WebAssembly.compile(bytes)
-    compiled.set(reactor, mod)
-    mod.catch(() => compiled.delete(reactor))
+// compiled caches the compiled reactor wasm across PureFunction runs.
+let compiled: Promise<WebAssembly.Module> | undefined
+
+// compileReactor loads and compiles the reactor wasm once.
+function compileReactor(): Promise<WebAssembly.Module> {
+  if (!compiled) {
+    compiled = WebAssembly.compileStreaming(fetch(reactorWasmUrl))
+    compiled.catch(() => {
+      compiled = undefined
+    })
   }
-  return mod
+  return compiled
 }
 
 // Run runs module's default export on the protobuf JSON input in a fresh
@@ -51,17 +44,13 @@ function compileReactor(
 // thrown message, as outcome says. The error is a failure of the runner.
 export async function Run(
   _ctx: context.Context | null,
-  reactor: $.Slice<number>,
   module: string,
   memoryLimit: number,
   interruptLimit: number,
   input: string,
 ): Promise<[Outcome, string, $.GoError]> {
-  if (!reactor) {
-    return [OutcomeOutput, '', $.newError('the reactor wasm is empty')]
-  }
   try {
-    const wasm = await compileReactor(reactor)
+    const wasm = await compileReactor()
     const output = await runPureFunctionJson(
       wasm,
       {

@@ -6,14 +6,13 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/fastjson"
-	quickjswasi "github.com/aperturerobotics/go-quickjs-wasi-reactor"
 	"github.com/pkg/errors"
 	s4wave_function "github.com/s4wave/spacewave/sdk/function"
 	function_run_browser "github.com/s4wave/spacewave/sdk/function/run/browser"
 )
 
-// Runner runs PureFunctions, each in a fresh QuickJS instance of the reactor
-// the native runner embeds, on the browser's WebAssembly API.
+// Runner runs PureFunctions, each in a fresh QuickJS instance on the browser's
+// WebAssembly API.
 type Runner struct{}
 
 // NewRunner returns a runner.
@@ -35,7 +34,6 @@ func (r *Runner) RunJSON(ctx context.Context, fn *s4wave_function.PureFunction, 
 	budget := fn.GetBudget()
 	outcome, result, err := function_run_browser.Run(
 		ctx,
-		quickjswasi.QuickJSWASM,
 		fn.GetModule(),
 		budget.GetMemoryLimit(),
 		budget.GetInterruptLimit(),

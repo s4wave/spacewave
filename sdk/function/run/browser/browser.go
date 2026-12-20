@@ -39,7 +39,6 @@ const (
 // a failure of the runner itself.
 func Run(
 	ctx context.Context,
-	reactor []byte,
 	module string,
 	memoryLimit, interruptLimit uint32,
 	input string,

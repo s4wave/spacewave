@@ -8,16 +8,11 @@ import (
 	"errors"
 	"flag"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/aperturerobotics/fastjson"
-	quickjs "github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs"
-	bldr_util_qjsbytecode "github.com/s4wave/spacewave/bldr/util/qjsbytecode"
 	s4wave_function "github.com/s4wave/spacewave/sdk/function"
 	s4wave_prom "github.com/s4wave/spacewave/sdk/prom"
-	"github.com/sirupsen/logrus"
-	"github.com/tetratelabs/wazero"
 )
 
 // update rewrites the fixture's compiled module and output.
@@ -146,12 +141,10 @@ func readFixture(t *testing.T) *fixture {
 	}
 }
 
-// newTestRunner returns a runner that caches modules in a temporary directory.
-func newTestRunner(t *testing.T) (*Runner, *bldr_util_qjsbytecode.Cache) {
+// newTestRunner returns a runner for PureFunction tests.
+func newTestRunner(t *testing.T) *Runner {
 	t.Helper()
-	cache := bldr_util_qjsbytecode.NewCache(t.TempDir())
-	le := logrus.NewEntry(logrus.New())
-	return NewRunnerWithBytecode(le, cache), cache
+	return NewRunner()
 }
 
 // compileFunction compiles source into a PureFunction with a budget.
@@ -170,13 +163,13 @@ func compileFunction(t *testing.T, source string, budget *s4wave_function.Budget
 	}
 }
 
-// TestRunThrough compiles the fixture's function, runs it on protobuf input
-// to protobuf output, and reruns it from the cached bytecode.
+// TestRunThrough compiles the fixture's function and runs it on protobuf input
+// to protobuf output.
 func TestRunThrough(t *testing.T) {
-	// Read the fixture and start a runner with an empty bytecode cache.
+	// Read the fixture and start a runner.
 	ctx := context.Background()
 	fx := readFixture(t)
-	runner, cache := newTestRunner(t)
+	runner := newTestRunner(t)
 
 	// The fixture holds the module Compile gives its source.
 	module, err := s4wave_function.Compile(fx.Source)
@@ -225,29 +218,7 @@ func TestRunThrough(t *testing.T) {
 	}
 	t.Logf("output: %s", got)
 
-	// The first run cached the module under the reactor build, name and
-	// source.
-	cacheFile := bldr_util_qjsbytecode.FileName(s4wave_function.ModuleName, []byte(module))
-	cachePath := filepath.Join(cache.OwnerDir(bytecodeOwner), cacheFile)
-	if _, err := os.Stat(cachePath); err != nil {
-		t.Fatal(err)
-	}
-
-	// Replace the cached bytecode with another module's under the same name.
-	// The next run links the cache entry instead of compiling the source.
-	marker := compileBytecode(t, "export default () => ({ labels: [{ name: 'from', value: 'cache' }] })")
-	if err := os.WriteFile(cachePath, marker, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cached, err := runner.RunJSON(ctx, fn, fx.Input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(cached, []byte(`"cache"`)) {
-		t.Fatalf("the second run compiled the source: %s", cached)
-	}
-
-	// A different source has its own entry.
+	// A different source runs independently in its own session.
 	other := compileFunction(t, "export default () => ({ labels: [{ name: 'from', value: 'source' }] })", nil)
 	compiled, err := runner.RunJSON(ctx, other, fx.Input)
 	if err != nil {
@@ -258,43 +229,12 @@ func TestRunThrough(t *testing.T) {
 	}
 }
 
-// compileBytecode compiles a module named ModuleName to bytecode in a
-// separate instance.
-func compileBytecode(t *testing.T, source string) []byte {
-	// Compile the TS source to a module.
-	t.Helper()
-	ctx := context.Background()
-	module, err := s4wave_function.Compile(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Start a separate QuickJS instance.
-	rt := wazero.NewRuntime(ctx)
-	defer rt.Close(ctx)
-	qjs, err := quickjs.NewQuickJS(ctx, rt, wazero.NewModuleConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer qjs.Close(ctx)
-	if err := qjs.Init(ctx, []string{"qjs"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Compile the module to bytecode under the function's module name.
-	bytecode, err := qjs.CompileModule(ctx, module, s4wave_function.ModuleName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bytecode
-}
-
 // TestRunBudget fails runs past their instruction or memory budget, and keeps
 // a run within budget.
 func TestRunBudget(t *testing.T) {
 	// Start a runner and use an empty input.
 	ctx := context.Background()
-	runner, _ := newTestRunner(t)
+	runner := newTestRunner(t)
 	input := []byte(`{}`)
 
 	// A loop that never ends passes its instruction budget, even inside try.
@@ -331,7 +271,7 @@ func TestRunBudget(t *testing.T) {
 func TestRunErrors(t *testing.T) {
 	// Start a runner and use an empty input.
 	ctx := context.Background()
-	runner, _ := newTestRunner(t)
+	runner := newTestRunner(t)
 	input := []byte(`{}`)
 
 	// A thrown error is a FunctionError with its message.

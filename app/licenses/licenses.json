@@ -931,22 +931,6 @@
       "copyrightNotice": "Copyright (c) 2026 Christian Stewart <christian@aperture.us>"
     },
     {
-      "name": "github.com/aperturerobotics/go-quickjs-wasi-reactor",
-      "version": "v0.15.2-0.20261026103803-2730c79cc47e",
-      "spdx": "MIT",
-      "source": "go",
-      "repo": "https://github.com/aperturerobotics/go-quickjs-wasi-reactor",
-      "copyrightNotice": "Copyright (c) 2024-2025 Christian Stewart\nCopyright (c) 2017-2024 Fabrice Bellard\nCopyright (c) 2017-2024 Charlie Gordon\nCopyright (c) 2023-2025 Ben Noordhuis\nCopyright (c) 2023-2025 Saúl Ibarra Corretgé"
-    },
-    {
-      "name": "github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs",
-      "version": "v0.0.0-20261026103803-2730c79cc47e",
-      "spdx": "MIT",
-      "source": "go",
-      "repo": "https://github.com/aperturerobotics/go-quickjs-wasi-reactor",
-      "copyrightNotice": "Copyright (c) 2024-2025 Christian Stewart\nCopyright (c) 2017-2024 Fabrice Bellard\nCopyright (c) 2017-2024 Charlie Gordon\nCopyright (c) 2023-2025 Ben Noordhuis\nCopyright (c) 2023-2025 Saúl Ibarra Corretgé"
-    },
-    {
       "name": "github.com/aperturerobotics/go-websocket",
       "version": "v1.8.15-0.20261024221652-c1205734f50c",
       "spdx": "ISC",
@@ -964,7 +948,7 @@
     },
     {
       "name": "github.com/aperturerobotics/isojs",
-      "version": "v0.0.0-20261220221318-400be2f0e210",
+      "version": "v0.0.0-20261220224524-8bcbb32045b5",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/isojs",

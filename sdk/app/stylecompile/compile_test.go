@@ -11,7 +11,7 @@ import (
 )
 
 // TestCompileColorsView measures cold and warm Tailwind utility compilation on
-// wazero-quickjs for plugin/colors/view.tsx and verifies scoped output for a
+// IsoJS for plugin/colors/view.tsx and verifies scoped output for a
 // custom utility class absent from the host stylesheet.
 func TestCompileColorsView(t *testing.T) {
 	// Read the real colors view and append a unique arbitrary utility class.
@@ -24,7 +24,7 @@ func TestCompileColorsView(t *testing.T) {
 	candidates := ExtractCandidates(augmented)
 	scopeAttr := ScopeAttrForManifest("colors")
 
-	// Time cold compile (includes wazero module compilation) and warm compiles.
+	// Time cold compile and warm compiles.
 	t0 := time.Now()
 	css1, err := Compile(ctx, scopeAttr, candidates)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestCompileColorsView(t *testing.T) {
 		t.Fatal(err)
 	}
 	warmDur := time.Since(t1)
-	t.Logf("wazero-quickjs style compile: cold=%v warm=%v bytes=%d candidates=%d version=%s",
+	t.Logf("isojs style compile: cold=%v warm=%v bytes=%d candidates=%d version=%s",
 		coldDur, warmDur, len(css1), len(candidates), CompilerVersion())
 
 	// Verify deterministic scoped output containing both standard and custom utility classes.

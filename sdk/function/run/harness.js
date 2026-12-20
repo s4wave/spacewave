@@ -67,7 +67,9 @@ try {
   line = JSON.stringify({ output: output ?? {} })
 } catch (err) {
   const outOfMemory =
-    err instanceof InternalError && err.message === 'out of memory'
+    typeof InternalError === 'function' &&
+    err instanceof InternalError &&
+    err.message === 'out of memory'
   let error
   try {
     error = String(err)
