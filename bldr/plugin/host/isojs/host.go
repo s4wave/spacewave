@@ -55,6 +55,8 @@ const (
 	BootScriptPath = "/boot/plugin-isojs.esm.js"
 	// DistFsMount is the virtual mount path for plugin dist files.
 	DistFsMount = "/dist"
+	// AssetsFsMount is the virtual mount path for plugin asset files.
+	AssetsFsMount = "/assets"
 	// WebPkgsMount is the virtual mount path for plugin web packages.
 	WebPkgsMount = "/b/pkg"
 
@@ -195,11 +197,12 @@ func (h *IsoJsHost) ExecutePlugin(
 	ctx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
-	// Build scoped read-only filesystems for /dist and /b/pkg.
+	// Build scoped read-only filesystems for /dist, /assets, and /b/pkg.
 	pluginDistFS := unixfs_iofs.NewFS(ctx, pluginDist)
+	var pluginAssetsFS fs.FS
 	var pluginWebPkgsFS fs.FS
 	if pluginAssets != nil {
-		pluginAssetsFS := unixfs_iofs.NewFS(ctx, pluginAssets)
+		pluginAssetsFS = unixfs_iofs.NewFS(ctx, pluginAssets)
 		if info, statErr := fs.Stat(pluginAssetsFS, plugin.PluginAssetsWebPkgsDir); statErr == nil && info.IsDir() {
 			sub, subErr := fs.Sub(pluginAssetsFS, plugin.PluginAssetsWebPkgsDir)
 			if subErr != nil {
@@ -266,7 +269,7 @@ func (h *IsoJsHost) ExecutePlugin(
 			AllowCircular:             true,
 			AllowFunctionConstructors: true,
 		},
-		ModuleResolver: buildPluginResolver(pluginDistFS, pluginWebPkgsFS),
+		ModuleResolver: buildPluginResolver(pluginDistFS, pluginAssetsFS, pluginWebPkgsFS),
 	})
 
 	// Wire the plugin runtime environment and host globals.
@@ -350,8 +353,8 @@ func (h *IsoJsHost) ExecutePlugin(
 }
 
 // buildPluginResolver creates a strictly scoped read-only ES module resolver
-// serving only BootScriptPath, /dist/*, and /b/pkg/*.
-func buildPluginResolver(distFS, webPkgsFS fs.FS) engine.ModuleResolver {
+// serving only BootScriptPath, /dist/*, /assets/*, and /b/pkg/*.
+func buildPluginResolver(distFS, assetsFS, webPkgsFS fs.FS) engine.ModuleResolver {
 	return func(referrer, specifier string) (engine.ModuleSource, error) {
 		// Resolve relative specifiers and serve only allowed virtual mounts.
 		resolved := engine.ResolvePathSpecifier(referrer, specifier)
@@ -364,6 +367,17 @@ func buildPluginResolver(distFS, webPkgsFS fs.FS) engine.ModuleResolver {
 				return engine.ModuleSource{}, fmt.Errorf("invalid dist module path: %q", specifier)
 			}
 			data, err := fs.ReadFile(distFS, rel)
+			if err != nil {
+				return engine.ModuleSource{}, err
+			}
+			return engine.ModuleSource{ID: resolved, Source: string(data)}, nil
+		}
+		if assetsFS != nil && strings.HasPrefix(resolved, AssetsFsMount+"/") {
+			rel := strings.TrimPrefix(resolved, AssetsFsMount+"/")
+			if !fs.ValidPath(rel) {
+				return engine.ModuleSource{}, fmt.Errorf("invalid assets module path: %q", specifier)
+			}
+			data, err := fs.ReadFile(assetsFS, rel)
 			if err != nil {
 				return engine.ModuleSource{}, err
 			}
@@ -687,6 +701,12 @@ func (rt *pluginRuntime) installGlobals() {
 	}))
 	v.Define(gtID, v.Atoms.Intern("performance"), vm.ObjValue(perfID))
 	rt.sess.SetGlobal("performance", vm.ObjValue(perfID))
+
+	// Provide navigator.userAgent matching QuickJSGlobalScope.
+	navID := v.NewObject()
+	v.Define(navID, v.Atoms.Intern("userAgent"), engine.GoToVM(v, "isojs"))
+	v.Define(gtID, v.Atoms.Intern("navigator"), vm.ObjValue(navID))
+	rt.sess.SetGlobal("navigator", vm.ObjValue(navID))
 
 	// Ensure globalThis.console is visible to the boot harness.
 	if c := rt.sess.VM().GetGlobal("console"); c.Kind != vm.KindUndef {

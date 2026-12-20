@@ -44,7 +44,7 @@ require (
 	github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs v0.0.0-20261026103803-2730c79cc47e
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/aperturerobotics/isojs v0.0.0-20261220205800-5e43d523cd07
+	github.com/aperturerobotics/isojs v0.0.0-20261220221318-400be2f0e210
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
 	github.com/aperturerobotics/starpc v0.52.7-0.20261218025551-8f19d378d272 // master
