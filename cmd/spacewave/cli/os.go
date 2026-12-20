@@ -78,6 +78,7 @@ func newOSCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		Name:  "os",
 		Usage: "plan, build and inspect OS images on a Linux Device",
 		Subcommands: []*cli.Command{
+			newOSConfigCommand(&common, slices.Clone(runFlags)),
 			newOSBuildCommand(false),
 			newOSBuildCommand(true),
 			newOSRunsCommand(&common, slices.Clone(runFlags)),
@@ -86,6 +87,7 @@ func newOSCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			newOSLogsCommand(&common, slices.Clone(runFlags)),
 			newOSBrowseCommand(&common, slices.Clone(runFlags)),
 			newOSCatCommand(&common, slices.Clone(runFlags)),
+			newOSFlashCommand(&common, slices.Clone(runFlags)),
 			newOSCancelCommand(&common, slices.Clone(runFlags)),
 		},
 	}
