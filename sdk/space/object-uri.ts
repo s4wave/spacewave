@@ -2,7 +2,7 @@ import { cleanPath } from '@aptre/bldr'
 
 export const SUBPATH_DELIMITER = '/-/'
 export const PATH_SEPARATOR = '/'
-export const CROSS_SPACE_URI_SCHEME = 'space://'
+const CROSS_SPACE_URI_SCHEME = 'space://'
 
 export interface ParsedCrossSpaceUri {
   spaceId: string
