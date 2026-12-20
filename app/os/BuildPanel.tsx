@@ -676,24 +676,70 @@ function PackageRow({ node }: { node: PreviewNode }) {
   )
 }
 
-// Tasks lists the run's steps and the log of a failed one.
+// Tasks lists the run's steps with progressive disclosure for inputs, outputs, and logs.
 function Tasks({ tasks }: { tasks: BuildTaskSnapshot[] }) {
   return (
     <section aria-label="Steps" className="flex flex-col gap-1">
       <h4 className="text-foreground-alt font-medium">Steps</h4>
       <ul className="flex flex-col">
-        {tasks.map((t) => (
-          <li
-            key={t.taskKey || t.name}
-            className="flex flex-wrap items-baseline gap-x-2 py-1"
-          >
-            <span className="font-mono">{t.name}</span>
-            <span className="text-foreground-alt">{taskState(t)}</span>
-            {(t.failed ?? false) && t.failError && (
-              <span className="text-destructive">{t.failError}</span>
-            )}
-          </li>
-        ))}
+        {tasks.map((t) => {
+          const inputs = t.inputs ?? []
+          const outputs = t.outputs ?? []
+          const logs = t.logs ?? []
+          const hasDetail =
+            inputs.length > 0 || outputs.length > 0 || logs.length > 0
+          return (
+            <li
+              key={t.taskKey || t.name}
+              className="border-foreground/6 flex flex-col gap-1 border-b py-1 last:border-b-0"
+            >
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-mono">{t.name}</span>
+                <span className="text-foreground-alt">{taskState(t)}</span>
+                {(t.failed ?? false) && t.failError && (
+                  <span className="text-destructive">{t.failError}</span>
+                )}
+              </div>
+              {hasDetail && (
+                <details className="flex flex-col gap-1">
+                  <summary className="text-foreground-alt focus-ring cursor-pointer rounded">
+                    Details ({inputs.length} inputs, {outputs.length} outputs,{' '}
+                    {logs.length} log lines)
+                  </summary>
+                  <div className="flex flex-col gap-2 pt-1 pl-3">
+                    {inputs.length > 0 && (
+                      <FactList dense>
+                        {inputs.map((inp) => (
+                          <FactRow
+                            key={`in-${inp.name}`}
+                            label={`Input: ${inp.name}`}
+                            value={inp.rootRef || inp.sourceTaskKey || ''}
+                          />
+                        ))}
+                      </FactList>
+                    )}
+                    {outputs.length > 0 && (
+                      <FactList dense>
+                        {outputs.map((out) => (
+                          <FactRow
+                            key={`out-${out.name}`}
+                            label={`Output: ${out.name}`}
+                            value={out.rootRef ?? ''}
+                          />
+                        ))}
+                      </FactList>
+                    )}
+                    {logs.length > 0 && (
+                      <pre className="bg-background-secondary text-metadata max-h-60 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
+                        {logs.slice(-200).join('\n')}
+                      </pre>
+                    )}
+                  </div>
+                </details>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
