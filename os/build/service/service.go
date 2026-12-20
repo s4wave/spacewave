@@ -91,6 +91,7 @@ type Service struct {
 	newRunIDFn                func() string
 
 	mu            sync.RWMutex
+	opMu          sync.Mutex
 	runs          map[string]*managedRun
 	verifiedCache map[string]map[string]os_build_showinfo.CachedArtifact
 	bgCtx         context.Context
@@ -194,6 +195,12 @@ func (s *Service) PlanBuild(ctx context.Context, req *PlanBuildRequest) (*PlanBu
 	if err := s.requireWriter(ctx); err != nil {
 		return nil, err
 	}
+	return s.planBuildAsWriter(ctx, req)
+}
+
+// planBuildAsWriter executes PlanBuild after writer authority has already been verified.
+func (s *Service) planBuildAsWriter(ctx context.Context, req *PlanBuildRequest) (*PlanBuildResponse, error) {
+	// Validate request and provisioner availability.
 	if req == nil {
 		return nil, errors.Wrap(os_build.ErrInvalidSpec, "plan request is nil")
 	}
@@ -760,9 +767,29 @@ func (s *Service) ListBuildRuns(ctx context.Context, req *ListBuildRunsRequest) 
 	}
 	s.mu.RUnlock()
 	snaps := make([]*BuildRunSnapshot, 0, len(runs))
+	seenRunIDs := make(map[string]struct{}, len(runs))
 	for _, r := range runs {
 		if snap := r.snapshot(); snap != nil {
 			snaps = append(snaps, snap)
+			seenRunIDs[snap.GetRunId()] = struct{}{}
+		}
+	}
+
+	// Merge persisted parent-World BuildOperations so runs remain discoverable
+	// after daemon restarts without mounting every child Space eagerly.
+	if persistedOps, perr := listBuildOperations(ctx, s.parentWS, filterKey); perr == nil {
+		for _, op := range persistedOps {
+			runID := strings.TrimSpace(op.GetRunId())
+			if runID == "" {
+				continue
+			}
+			if _, dup := seenRunIDs[runID]; dup {
+				continue
+			}
+			if snap := buildRunSnapshotFromOperation(op); snap != nil {
+				snaps = append(snaps, snap)
+				seenRunIDs[runID] = struct{}{}
+			}
 		}
 	}
 	sortSnapshotsNewestFirst(snaps)
