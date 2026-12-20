@@ -657,6 +657,19 @@ func applyEditsToOverrides(
 	// Seed explicit overrides from any previously saved workspace override fragment.
 	overrides := parseDotConfig(domain, existingFragment)
 
+	// A generated Buildroot .config records environment outputs alongside
+	// the user's settings. Recompute those paths from the current sandbox
+	// before applying fresh edits, which must still be checked for conflicts.
+	if domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT &&
+		strings.HasPrefix(existingFragment, "#\n# Automatically generated file; DO NOT EDIT.\n# Buildroot ") {
+		delete(overrides, "BR2_DEFCONFIG")
+		for _, name := range strings.Fields(overrides["BR2_EXTERNAL_NAMES"]) {
+			delete(overrides, "BR2_EXTERNAL_"+name+"_PATH")
+			delete(overrides, "BR2_EXTERNAL_"+name+"_VERSION")
+		}
+		delete(overrides, "BR2_EXTERNAL_NAMES")
+	}
+
 	// Fold each edit for this domain into the override map.
 	for _, edit := range edits {
 		if edit == nil {
