@@ -73,6 +73,7 @@ type Service struct {
 	provisioner               SubSpaceProvisioner
 	consent                   forge_sandbox.PolicyConsent
 	showInfoEval              ShowInfoEvaluator
+	downloadFetcher           DownloadFetcher
 	defaultEnvDigest          string
 	defaultResolver           string
 	defaultCluster            string
@@ -135,6 +136,7 @@ func NewService(opts Options) *Service {
 		provisioner:      opts.Provisioner,
 		consent:          opts.Consent,
 		showInfoEval:     showInfoEval,
+		downloadFetcher:  opts.DownloadFetcher,
 		defaultEnvDigest: strings.TrimSpace(opts.DefaultBuildEnvDigest),
 		defaultResolver:  strings.TrimSpace(opts.DefaultResolverVersion),
 		defaultCluster:   clusterKey,

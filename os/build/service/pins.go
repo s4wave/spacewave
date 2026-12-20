@@ -477,26 +477,50 @@ func resolveWorkspaceSources(
 		}
 	}
 
-	// Verify optional pinned offline downloads UnixFS tree mounted at /tmp/in/dl.
+	// Verify optional fixed offline downloads snapshot (Advanced) or attach the
+	// Space's growing UnixFS downloads cache root when present.
 	dlKeyRaw := strings.TrimSpace(ws.GetDownloadsSourceKey())
 	dlRevRaw := strings.TrimSpace(ws.GetDownloadsRevision())
-	if dlKeyRaw != "" {
-		dlKey, err := ValidateWorldObjectKey(dlKeyRaw)
-		if err != nil {
-			return nil, nil, nil, err
+	switch EffectiveDownloadsMode(ws) {
+	case os_workspace.DownloadsMode_DOWNLOADS_MODE_FIXED_SNAPSHOT:
+		if dlKeyRaw != "" {
+			dlKey, err := ValidateWorldObjectKey(dlKeyRaw)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			dlSrc, err := verifyDownloadsObject(ctx, parentWS, dlKey, dlRevRaw)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if prevPin, dup := seenPins[dlKey]; dup && dlSrc.Pin != prevPin {
+				return nil, nil, nil, errors.Wrapf(ErrSourcePinMismatch, "duplicate downloads source %q pin %q conflicts with %q", dlKey, dlSrc.Pin, prevPin)
+			}
+			seenPins[dlKey] = dlSrc.Pin
+			readKeys[dlKey] = struct{}{}
+			sources = append(sources, dlSrc)
+		} else if dlRevRaw != "" {
+			return nil, nil, nil, errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
 		}
-		dlSrc, err := verifyDownloadsObject(ctx, parentWS, dlKey, dlRevRaw)
-		if err != nil {
-			return nil, nil, nil, err
+	default:
+		if dlRevRaw != "" && dlKeyRaw == "" {
+			return nil, nil, nil, errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
 		}
-		if prevPin, dup := seenPins[dlKey]; dup && dlSrc.Pin != prevPin {
-			return nil, nil, nil, errors.Wrapf(ErrSourcePinMismatch, "duplicate downloads source %q pin %q conflicts with %q", dlKey, dlSrc.Pin, prevPin)
+		if cacheKey, err := resolveExistingDownloadsCacheKey(ctx, parentWS, ws.GetDownloadsCacheKey()); err == nil && cacheKey != "" {
+			if rootRef, exists, rerr := readDownloadsCacheRoot(ctx, parentWS, cacheKey); rerr == nil && exists && rootRef != nil && !rootRef.GetEmpty() {
+				pin := rootRef.MarshalString()
+				if prevPin, dup := seenPins[cacheKey]; !dup || prevPin == pin {
+					seenPins[cacheKey] = pin
+					readKeys[cacheKey] = struct{}{}
+					sources = append(sources, ResolvedInput{
+						Name:      "dl",
+						SourceKey: cacheKey,
+						Kind:      sourceKindUnixFS,
+						Pin:       pin,
+						RootRef:   rootRef.CloneVT(),
+					})
+				}
+			}
 		}
-		seenPins[dlKey] = dlSrc.Pin
-		readKeys[dlKey] = struct{}{}
-		sources = append(sources, dlSrc)
-	} else if dlRevRaw != "" {
-		return nil, nil, nil, errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
 	}
 
 	// Validate and verify every layer source object key and pin.
