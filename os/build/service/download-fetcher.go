@@ -44,39 +44,55 @@ func (f *HTTPDownloadFetcher) FetchArchive(ctx context.Context, req *DownloadReq
 		client = &http.Client{Timeout: defaultDownloadTimeout}
 	}
 
-	// Attempt each declared HTTP(S) URI in order.
-	var lastErr error
+	// Attempt each declared HTTP(S) URI in order, falling back to the next mirror
+	// when a mirror returns an HTTP error or a digest mismatch.
+	expected := strings.ToLower(strings.TrimSpace(req.GetSha256()))
+	checkDigest := isValidPinnedDigestHex(expected)
+	var lastErr, corruptErr error
 	for _, rawURI := range req.GetUris() {
 		uri := NormalizeBuildrootDownloadURI(rawURI, req.GetFilename())
 		if uri == "" {
 			continue
 		}
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+		data, err := fetchOneMirrorURI(ctx, client, uri)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		resp, err := client.Do(httpReq)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		data, rerr := readBoundedBody(resp.Body, maxDownloadArchiveBytes)
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			lastErr = errors.Errorf("HTTP %d from %s", resp.StatusCode, uri)
-			continue
-		}
-		if rerr != nil {
-			lastErr = rerr
-			continue
+		if checkDigest {
+			if actual, ok := verifyPinnedArchiveDigest(data, expected); !ok {
+				corruptErr = errors.Wrapf(ErrCorruptDownload, "archive %q from %s expected digest %s, got %s", req.GetFilename(), uri, expected, actual)
+				continue
+			}
 		}
 		return data, nil
+	}
+	if corruptErr != nil {
+		return nil, corruptErr
 	}
 	if lastErr == nil {
 		lastErr = errors.New("no valid http(s) URIs available")
 	}
 	return nil, errors.Wrapf(ErrDownloadFetchFailed, "archive %q: %v", req.GetFilename(), lastErr)
+}
+
+// fetchOneMirrorURI fetches one normalized HTTP(S) URL with bounded size.
+func fetchOneMirrorURI(ctx context.Context, client *http.Client, uri string) ([]byte, error) {
+	// Perform the HTTP GET and enforce 200 OK and maxDownloadArchiveBytes.
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	data, rerr := readBoundedBody(resp.Body, maxDownloadArchiveBytes)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.Errorf("HTTP %d from %s", resp.StatusCode, uri)
+	}
+	return data, rerr
 }
 
 // NormalizeBuildrootDownloadURI converts either a direct http(s) archive URL or
