@@ -337,8 +337,10 @@ func TestKeyIndexBuildStreams(t *testing.T) {
 	}
 	defer tx.Discard()
 
-	// Measure the heap the collecting fold holds once it has folded every edge.
-	base := liveHeap()
+	// Measure the heap the collecting fold holds once it has folded every
+	// edge, as the heap it frees when it drops the collected quads. Measuring
+	// against the heap after each fold, rather than before it, keeps garbage
+	// that earlier tests release meanwhile out of the difference.
 	collected, err := tx.LookupGraphQuads(ctx, index.filter, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -351,13 +353,13 @@ func TestKeyIndexBuildStreams(t *testing.T) {
 		}
 		keys[key] = struct{}{}
 	}
-	collectedHeap := liveHeap() - base
+	held := liveHeap()
 	runtime.KeepAlive(collected)
+	collectedHeap := held - liveHeap()
 
-	// Measure the heap the streaming fold holds at its last edge.
-	base = liveHeap()
+	// Measure the heap the streaming fold holds at its last edge, as the
+	// heap it frees once the iteration returns.
 	var seen int
-	var streamedHeap int64
 	streamed := make(map[string]struct{})
 	err = tx.IterateGraphQuads(ctx, index.filter, func(edge world.GraphQuad) error {
 		// Fold the edge's key, and measure at the last edge.
@@ -368,13 +370,14 @@ func TestKeyIndexBuildStreams(t *testing.T) {
 		}
 		streamed[key] = struct{}{}
 		if seen == edges {
-			streamedHeap = liveHeap() - base
+			held = liveHeap()
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	streamedHeap := held - liveHeap()
 
 	// Both folds find the same keys, and streaming holds a fraction of the heap.
 	if seen != edges || len(streamed) != len(keys) {

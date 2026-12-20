@@ -143,3 +143,23 @@ func TestIterateGraphQuads(t *testing.T) {
 		})
 	}
 }
+
+// TestGraphQuadsKVUseBatchCollector checks that a Cayley KV World reaches its
+// store's batch collector for one-filter lookups and iterations. The KV store
+// has no cursor streamer, and its plain handle iterator reads each quad's
+// primitives one at a time, which made production cold starts read the
+// graph roughly a hundred times more slowly.
+func TestGraphQuadsKVUseBatchCollector(t *testing.T) {
+	ctx := t.Context()
+	ws := newIterateTestWorld(t, ctx, WorldFormat_WORLD_FORMAT_CAYLEY_KV, 4)
+	graphHd, err := ws.graph(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := graphHd.QuadStore.(graphQuadStreamer); ok {
+		t.Skip("the KV store streams from its cursor; the batch fallback is unused")
+	}
+	if ws.format.batchCollector(graphHd.QuadStore, 1) == nil {
+		t.Fatal("KV World has no one-filter batch collector; lookups and iterations would read each quad's primitives one at a time")
+	}
+}
