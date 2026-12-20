@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	// maxDownloadArchiveBytes caps one fetched source archive at 512 MiB.
-	maxDownloadArchiveBytes = 512 << 20
+	// maxDownloadArchiveBytes caps one fetched source archive at 2 GiB
+	// (linux-firmware tarballs exceed 640 MiB).
+	maxDownloadArchiveBytes = 2 << 30
 	// defaultDownloadTimeout bounds each upstream archive HTTP request.
-	defaultDownloadTimeout = 2 * time.Minute
+	defaultDownloadTimeout = 10 * time.Minute
 )
 
 // DownloadFetcher retrieves raw archive bytes for one Buildroot DownloadRequirement
