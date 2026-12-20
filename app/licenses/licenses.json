@@ -963,6 +963,14 @@
       "copyrightNotice": "Copyright (c) 2020 kolesnikovae"
     },
     {
+      "name": "github.com/aperturerobotics/isojs",
+      "version": "v0.0.0-20261220205800-5e43d523cd07",
+      "spdx": "MIT",
+      "source": "go",
+      "repo": "https://github.com/aperturerobotics/isojs",
+      "copyrightNotice": "Copyright (c) 2026 Christian Stewart <christian@aperture.us>\nCopyright (c) 2026 Christian Stewart <christian@cjs.zip>\nCopyright (c) 2026 Anomaly"
+    },
+    {
       "name": "github.com/aperturerobotics/json-iterator-lite",
       "version": "v1.1.0",
       "spdx": "MIT",
