@@ -422,8 +422,21 @@ func (c *Cursor) followSubBlock(refID uint32) *Cursor {
 		return nil
 	}
 
-	// Load the sub-block value before creating its cursor.
-	sbBlk := sbCtor(true)
+	// Load the sub-block without creating it, since creating writes the new
+	// value into the parent. A missing sub-block of a shared parent is
+	// created in the cursor's private copy, which leaves the shared block that
+	// other transactions read unchanged.
+	sbBlk := sbCtor(false)
+	if sbBlk == nil || sbBlk.IsNil() {
+		if err := c.pos.ownBlock(); err != nil {
+			return nil
+		}
+		sbCtor = c.pos.blk.(BlockWithSubBlocks).GetSubBlockCtor(refID)
+		if sbCtor == nil {
+			return nil
+		}
+		sbBlk = sbCtor(true)
+	}
 	if sbBlk == nil || sbBlk.IsNil() {
 		return nil
 	}
