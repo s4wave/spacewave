@@ -729,6 +729,22 @@ fail() {
   tail -n 200 "$WORK_ROOT/build.log" >&2
   exit 2
 }
+stream_to_log() {
+  log_file="$1"
+  shift
+  pipe_path="$WORK_ROOT/make.pipe"
+  rm -f "$pipe_path"
+  if mkfifo "$pipe_path" 2>/dev/null; then
+    tee -a "$log_file" < "$pipe_path" &
+    tee_pid=$!
+    rc=0
+    "$@" > "$pipe_path" 2>&1 || rc=$?
+    wait "$tee_pid" 2>/dev/null || true
+    rm -f "$pipe_path"
+    return "$rc"
+  fi
+  "$@" >> "$log_file" 2>&1
+}
 BR_DIR=""
 if [ -f /tmp/in/buildroot/Makefile ]; then
   BR_DIR="/tmp/in/buildroot"
@@ -806,12 +822,13 @@ if [ -f /tmp/work/linux.fragment ]; then
 fi
 TARGET="${SW_MAKE_TARGET:-all}"
 JLEVEL="${SW_JLEVEL:-4}"
-if ! make -C "$BR_DIR" O="$WORK_ROOT/out" \
+if ! stream_to_log "$WORK_ROOT/build.log" \
+  make -C "$BR_DIR" O="$WORK_ROOT/out" \
   BR2_DL_DIR="$WORK_ROOT/dl" \
   BR2_JLEVEL="$JLEVEL" \
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}" \
   "$@" \
-  "$TARGET" >> "$WORK_ROOT/build.log" 2>&1; then
+  "$TARGET"; then
   tail -n 200 "$WORK_ROOT/build.log" >&2
   exit 2
 fi
