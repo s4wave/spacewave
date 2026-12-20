@@ -218,17 +218,19 @@ func (h *ProcessHost) ExecutePlugin(
 
 	// Pass the start info and state path to the plugin environment, with the
 	// plugin and instance in plain text for reading a process list's environment.
+	// Strip host GOGC/GOMEMLIMIT so a multi-gigabyte daemon budget is not
+	// inherited blindly by every plugin child process.
 	// NOTE: the pluginID is validated to be a valid-dns-identifier
-	entrypointProc.Env = append(
-		os.Environ(),
-		"BLDR_PLUGIN_START_INFO="+pluginStartInfoJsonB64,
-		bldr_plugin.StatePathEnv+"="+pluginStateDir,
-		"BLDR_PLUGIN_ID="+pluginID,
-		"BLDR_PLUGIN_INSTANCE_KEY="+instanceKey,
-	)
-	if exe, err := os.Executable(); err == nil {
-		entrypointProc.Env = append(entrypointProc.Env, bldr_plugin.HostExecutableEnv+"="+exe)
+	extraEnv := []string{
+		"BLDR_PLUGIN_START_INFO=" + pluginStartInfoJsonB64,
+		bldr_plugin.StatePathEnv + "=" + pluginStateDir,
+		"BLDR_PLUGIN_ID=" + pluginID,
+		"BLDR_PLUGIN_INSTANCE_KEY=" + instanceKey,
 	}
+	if exe, err := os.Executable(); err == nil {
+		extraEnv = append(extraEnv, bldr_plugin.HostExecutableEnv+"="+exe)
+	}
+	entrypointProc.Env = pluginProcessEnv(os.Environ(), extraEnv...)
 
 	// Write the start info to a file next to the entrypoint.
 	instanceDetailsPath := filepath.Join(pluginDistDir, ".plugin-start-info")
