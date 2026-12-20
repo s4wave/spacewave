@@ -60,35 +60,18 @@ type WorldOpRegistryBridgeController struct {
 	loadDeadline time.Duration
 }
 
-// BridgeOption configures a WorldOpRegistryBridgeController.
-type BridgeOption func(*WorldOpRegistryBridgeController)
-
-// WithPluginLoadDeadline sets how long PrepareApply waits for an operation's
-// plugin to load before PrepareApply reports the plugin unavailable. The
-// default deadline is pluginLoadDeadline.
-func WithPluginLoadDeadline(d time.Duration) BridgeOption {
-	return func(c *WorldOpRegistryBridgeController) {
-		c.loadDeadline = d
-	}
-}
-
 // NewWorldOpRegistryBridgeController creates a new WorldOpRegistryBridgeController.
 func NewWorldOpRegistryBridgeController(
 	le *logrus.Entry,
 	b bus.Bus,
 	registry *WorldOpRegistryResource,
-	opts ...BridgeOption,
 ) *WorldOpRegistryBridgeController {
-	c := &WorldOpRegistryBridgeController{
+	return &WorldOpRegistryBridgeController{
 		le:           le,
 		b:            b,
 		registry:     registry,
 		loadDeadline: pluginLoadDeadline,
 	}
-	for _, opt := range opts {
-		opt(c)
-	}
-	return c
 }
 
 // GetControllerInfo returns controller info.

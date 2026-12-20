@@ -85,8 +85,6 @@ type BufferedStore struct {
 	// writeFailures counts the batch writes that failed in a row, which sets
 	// the drain's back-off. A written batch resets it.
 	writeFailures int
-	// writeFailuresTotal counts every failed batch write.
-	writeFailuresTotal uint64
 
 	// pins holds the reader pins of pending roots by ref key until the drain
 	// writes each root.
@@ -776,7 +774,6 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 			pins = s.takeWrittenPinsLocked(batch)
 		} else if ctx.Err() == nil {
 			s.writeFailures++
-			s.writeFailuresTotal++
 			if !errors.Is(err, tx.ErrNotWrite) {
 				backoff = drainBackoff(s.writeFailures)
 			}
@@ -818,16 +815,6 @@ func (s *BufferedStore) drainNextBatch(ctx context.Context) (bool, error) {
 // doubling from 50ms to at most 5s.
 func drainBackoff(n int) time.Duration {
 	return min(50*time.Millisecond<<min(n-1, 7), 5*time.Second)
-}
-
-// DrainWriteFailures returns the number of batch writes to the inner store
-// that failed since the store was built.
-func (s *BufferedStore) DrainWriteFailures() uint64 {
-	var n uint64
-	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		n = s.writeFailuresTotal
-	})
-	return n
 }
 
 // takeDrainBatchLocked pops the next batch from the queue, bounded by

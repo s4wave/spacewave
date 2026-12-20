@@ -510,8 +510,11 @@ func TestBufferedStoreReportsDrainErrorAtFlush(t *testing.T) {
 	if found {
 		t.Fatal("expected failed drain to avoid persistence")
 	}
-	if n := store.DrainWriteFailures(); n != 1 {
-		t.Fatalf("counted %d failed writes, want 1", n)
+	inner.mtx.Lock()
+	writes := inner.putCalls + inner.batchCalls
+	inner.mtx.Unlock()
+	if writes != 1 {
+		t.Fatalf("inner store saw %d write attempts, want 1", writes)
 	}
 
 	// The buffer keeps accepting writes under its bound after the failure.

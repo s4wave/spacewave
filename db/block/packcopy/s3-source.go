@@ -51,11 +51,6 @@ func (r *RateLimitedObjectStore) Requests() uint64 {
 	return r.requests.Load()
 }
 
-// SlowedDown reports whether the store has latched on a 503 SlowDown.
-func (r *RateLimitedObjectStore) SlowedDown() bool {
-	return r.slowedDown.Load()
-}
-
 // isSlowDown reports whether err is an HTTP 503 or S3 SlowDown status error.
 func isSlowDown(err error) bool {
 	var se *block_store_s3.StatusError

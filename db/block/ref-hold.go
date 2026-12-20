@@ -293,16 +293,3 @@ func holdRead(ctx context.Context, ref *BlockRef) {
 		RefHoldFromContext(ctx).add(ref)
 	}
 }
-
-// ReadRefHoldStats returns the held table's size.
-func ReadRefHoldStats() RefHoldStats {
-	var st RefHoldStats
-	for i := range heldRefs {
-		s := &heldRefs[i]
-		s.mtx.Lock()
-		st.Blocks += len(s.index)
-		st.Slots += len(s.keys)
-		s.mtx.Unlock()
-	}
-	return st
-}

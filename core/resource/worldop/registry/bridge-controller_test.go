@@ -305,7 +305,7 @@ func TestWorldOpRegistryBridgeControllerDeadlineReleasesWriter(t *testing.T) {
 	// Apply the operation through the World resource over the engine, which
 	// holds the writer for it.
 	ws := world.NewEngineWorldState(tb.Engine, true)
-	res := resource_world.NewMount(le, tb.Bus, lookupPluginOp(ctx, t, tb, le), resource_world.WithSessionPeerID(tb.Volume.GetPeerID())).NewWorldStateResource(ws)
+	res := resource_world.NewMount(le, tb.Bus, lookupPluginOp(ctx, t, tb, le, 0), resource_world.WithSessionPeerID(tb.Volume.GetPeerID())).NewWorldStateResource(ws)
 	applied := make(chan *s4wave_world.ApplyWorldOpResponse, 1)
 	go func() {
 		resp, err := res.ApplyWorldOp(ctx, &s4wave_world.ApplyWorldOpRequest{OpTypeId: "test/plugin-op", OpData: []byte("op-data"), KnownErrorCode: s4wave_world.KnownErrorCode})
@@ -356,7 +356,7 @@ func TestWorldOpRegistryBridgeControllerRetriesShareWriteBudget(t *testing.T) {
 		t.Fatalf("AddController plugin load: %v", err)
 	}
 	defer rel()
-	lookupOp := lookupPluginOp(ctx, t, tb, le)
+	lookupOp := lookupPluginOp(ctx, t, tb, le, 0)
 	op, err := lookupOp(ctx, "test/plugin-op")
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +526,7 @@ func TestWorldOpRegistryBridgeControllerColdLoadHoldsNoWriter(t *testing.T) {
 	// its plugin loads, under a short load deadline.
 	const loadDeadline = 2 * time.Second
 	ws := world.NewEngineWorldState(tb.Engine, true)
-	lookup := lookupPluginOp(ctx, t, tb, le, WithPluginLoadDeadline(loadDeadline))
+	lookup := lookupPluginOp(ctx, t, tb, le, loadDeadline)
 	res := resource_world.NewMount(le, tb.Bus, lookup, resource_world.WithSessionPeerID(tb.Volume.GetPeerID())).NewWorldStateResource(ws)
 	applied := make(chan *s4wave_world.ApplyWorldOpResponse, 1)
 	start := time.Now()
@@ -1022,7 +1022,7 @@ func TestWorldOpRegistryBridgeControllerPluginWriteGuard(t *testing.T) {
 		t.Fatalf("AddController plugin load: %v", err)
 	}
 	defer rel()
-	lookup := lookupPluginOp(ctx, t, tb, le)
+	lookup := lookupPluginOp(ctx, t, tb, le, 0)
 	res := resource_world.NewMount(le, tb.Bus, lookup, resource_world.WithSessionPeerID(sender)).NewWorldStateResource(ws)
 	resp, err := res.ApplyWorldOp(ctx, &s4wave_world.ApplyWorldOpRequest{OpTypeId: "test/plugin-op", OpData: []byte("op-data")})
 	if err != nil {
@@ -1303,8 +1303,9 @@ func (s *lookupCountingWorldState) LookupGraphQuads(ctx context.Context, filter 
 }
 
 // lookupPluginOp registers test/plugin-op for test-plugin, attaches the
-// registry bridge to the bus of tb, and returns the lookup it resolves.
-func lookupPluginOp(ctx context.Context, t *testing.T, tb *world_testbed.Testbed, le *logrus.Entry, opts ...BridgeOption) world.LookupOp {
+// registry bridge to the bus of tb, and returns the lookup it resolves. A
+// positive loadDeadline replaces the bridge's plugin load deadline.
+func lookupPluginOp(ctx context.Context, t *testing.T, tb *world_testbed.Testbed, le *logrus.Entry, loadDeadline time.Duration) world.LookupOp {
 	t.Helper()
 	registry := NewWorldOpRegistryResource(nil)
 	registry.registrations[1] = &s4wave_worldop_registry.WorldOpRegistration{
@@ -1312,7 +1313,11 @@ func lookupPluginOp(ctx context.Context, t *testing.T, tb *world_testbed.Testbed
 		RegistrationId:  1,
 		PluginId:        "test-plugin",
 	}
-	rel, err := tb.Bus.AddController(ctx, NewWorldOpRegistryBridgeController(le, tb.Bus, registry, opts...), nil)
+	bridge := NewWorldOpRegistryBridgeController(le, tb.Bus, registry)
+	if loadDeadline > 0 {
+		bridge.loadDeadline = loadDeadline
+	}
+	rel, err := tb.Bus.AddController(ctx, bridge, nil)
 	if err != nil {
 		t.Fatalf("AddController bridge: %v", err)
 	}
@@ -1872,7 +1877,7 @@ func TestBridgedOpWritesFilesThroughStackedGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer relTypes()
-	lookup := lookupPluginOp(ctx, t, tb, le)
+	lookup := lookupPluginOp(ctx, t, tb, le, 0)
 
 	// Apply the op unguarded and guarded as the plugin.
 	for _, guarded := range []bool{false, true} {
