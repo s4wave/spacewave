@@ -45,8 +45,11 @@ type WorldStateResource struct {
 	mountOptions
 	// mountEngine registers a descendant Engine under the same mount policy.
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error)
-	// traits caches resolved type metadata across ListTypeCounts RPCs on this mount.
+	// traits holds resolved type traits, shared with the granting Engine
+	// Resource or owned by this one.
 	traits *typeTraitCache
+	// ownsTraits reports that this Resource built traits and closes it.
+	ownsTraits bool
 }
 
 // newWorldStateResource binds snapshot RPCs to a supplied mux and trusted options.
@@ -63,8 +66,9 @@ func newWorldStateResource(
 	traits *typeTraitCache,
 	access mountOptions,
 ) *WorldStateResource {
-	// Default to a per-resource type-trait cache when the mount supplied none.
-	if traits == nil {
+	// Own a type trait cache when the granting Resource shares none.
+	ownsTraits := traits == nil
+	if ownsTraits {
 		traits = newTypeTraitCache(b)
 	}
 
@@ -72,7 +76,7 @@ func newWorldStateResource(
 	wsResource := &WorldStateResource{
 		le: le, b: b, lookupOp: lookupOp, storage: world.WorldStorage(ws),
 		mountOptions: access, mountEngine: mountEngine,
-		traits: traits,
+		traits: traits, ownsTraits: ownsTraits,
 	}
 	wsResource.ws = world.GuardWorldState(ws, wsResource.writeGuard)
 	if engine != nil {
@@ -96,10 +100,19 @@ func newWorldStateResource(
 	return wsResource
 }
 
-// Close withdraws typed demand owned by this World snapshot mount.
+// Close withdraws typed demand and type trait watches owned by this World
+// snapshot mount.
 func (r *WorldStateResource) Close() {
 	if r.typedResource != nil {
 		r.typedResource.Close()
+	}
+	r.closeTraits()
+}
+
+// closeTraits releases the type trait watches when this Resource owns them.
+func (r *WorldStateResource) closeTraits() {
+	if r.ownsTraits {
+		r.traits.close()
 	}
 }
 
@@ -425,11 +438,7 @@ func (r *WorldStateResource) ListObjects(ctx context.Context, req *s4wave_world.
 	// listing names each object by its declared title.
 	objects := objectMetadataToProto(metadata)
 	if req.GetDeclared() {
-		traits := r.traits
-		if traits == nil {
-			traits = newTypeTraitCache(r.b)
-		}
-		if err := setObjectMetadataDeclarations(ctx, traits, r.ws, objects); err != nil {
+		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, objects); err != nil {
 			return nil, err
 		}
 	}
@@ -709,7 +718,7 @@ func (r *WorldStateResource) ListObjectsWithType(ctx context.Context, req *s4wav
 
 	// Read what the page's bodies declare when asked and the type declares it.
 	if req.GetDeclared() && len(objKeys) != 0 {
-		tr, err := lookupTypeTraits(ctx, r.b, req.GetTypeId())
+		tr, err := r.traits.get(ctx, req.GetTypeId())
 		if err != nil {
 			return nil, err
 		}
@@ -726,17 +735,13 @@ func (r *WorldStateResource) ListObjectsWithType(ctx context.Context, req *s4wav
 // the query, in pages.
 func (r *WorldStateResource) SearchObjectsWithType(
 	req *s4wave_world.SearchObjectsWithTypeRequest, strm s4wave_world.SRPCWorldStateResourceService_SearchObjectsWithTypeStream) error {
-	return searchObjectsWithType(strm.Context(), r.b, r.ws, req, strm.Send)
+	return searchObjectsWithType(strm.Context(), r.traits, r.ws, req, strm.Send)
 }
 
 // ListTypeCounts returns the number of objects of each type.
 func (r *WorldStateResource) ListTypeCounts(ctx context.Context, req *s4wave_world.ListTypeCountsRequest) (*s4wave_world.ListTypeCountsResponse, error) {
-	// Resolve type counts using the mount's shared type-trait cache.
-	traits := r.traits
-	if traits == nil {
-		traits = newTypeTraitCache(r.b)
-	}
-	entries, err := listTypeCountEntries(ctx, traits, r.ws)
+	// Mark each type count with its cached traits.
+	entries, err := listTypeCountEntries(ctx, r.traits, r.ws)
 	if err != nil {
 		return nil, err
 	}
@@ -746,11 +751,7 @@ func (r *WorldStateResource) ListTypeCounts(ctx context.Context, req *s4wave_wor
 // WatchTypeCounts streams every type count, then the counts each World change
 // moves.
 func (r *WorldStateResource) WatchTypeCounts(req *s4wave_world.WatchTypeCountsRequest, strm s4wave_world.SRPCWorldStateResourceService_WatchTypeCountsStream) error {
-	traits := r.traits
-	if traits == nil {
-		traits = newTypeTraitCache(r.b)
-	}
-	return watchTypeCountEntries(strm.Context(), traits, r.ws, strm.Send)
+	return watchTypeCountEntries(strm.Context(), r.traits, r.ws, strm.Send)
 }
 
 // GetObjectRootRefsBatch returns root references for object keys.
@@ -809,11 +810,7 @@ func (r *WorldStateResource) GetObjectMetadataBatch(
 
 	// Read the declarations when asked, one batch per declaring type.
 	if req.GetDeclared() {
-		traits := r.traits
-		if traits == nil {
-			traits = newTypeTraitCache(r.b)
-		}
-		if err := setObjectMetadataDeclarations(ctx, traits, r.ws, out); err != nil {
+		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, out); err != nil {
 			return nil, err
 		}
 	}
@@ -963,14 +960,19 @@ func (r *WorldStateResource) renderBodiesJSON(ctx context.Context, bodies []*s4w
 		byType[md.TypeID] = append(byType[md.TypeID], idx[j])
 	}
 
-	// Render each type's bodies with one lookup and at most one plugin call.
+	// Render each type's bodies with its cached traits and at most one plugin
+	// call.
 	for _, typeID := range typeIDs {
 		members := byType[typeID]
 		raw := make([][]byte, len(members))
 		for k, i := range members {
 			raw[k] = bodies[i].GetBody()
 		}
-		rendered, err := renderTypeJSON(ctx, r.le, r.b, typeID, raw)
+		tr, err := r.traits.get(ctx, typeID)
+		if err != nil {
+			return err
+		}
+		rendered, err := renderTypeJSON(ctx, r.le, r.b, tr, typeID, raw)
 		if err != nil {
 			return err
 		}
@@ -981,22 +983,14 @@ func (r *WorldStateResource) renderBodiesJSON(ctx context.Context, bodies []*s4w
 	return nil
 }
 
-// renderTypeJSON renders bodies of typeID as JSON through the host block
-// type lookup, or else through the registered ObjectType's owner. It returns
+// renderTypeJSON renders bodies of typeID as JSON through the host block type
+// tr carries, or else through the registered ObjectType's owner. It returns
 // empty strings when neither knows the type or the owner fails, so one
 // failing plugin leaves only its own bodies without JSON.
-func renderTypeJSON(ctx context.Context, le *logrus.Entry, b bus.Bus, typeID string, bodies [][]byte) ([]string, error) {
+func renderTypeJSON(ctx context.Context, le *logrus.Entry, b bus.Bus, tr typeTraits, typeID string, bodies [][]byte) ([]string, error) {
 	// Decode in the host when its block types include typeID.
-	btv, _, btRef, err := bus.ExecOneOffTyped[blocktype.LookupBlockTypeValue](ctx, b, blocktype.NewLookupBlockType(typeID), bus.ReturnWhenIdle(), nil)
-	if err != nil {
-		return nil, err
-	}
-	if btv != nil {
-		defer btRef.Release()
-		return blocktype.RenderJSON(btv.GetValue(), bodies), nil
-	}
-	if btRef != nil {
-		btRef.Release()
+	if tr.blockType != nil {
+		return blocktype.RenderJSON(tr.blockType, bodies), nil
 	}
 
 	// Ask the plugin that registered typeID.

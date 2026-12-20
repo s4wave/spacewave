@@ -385,6 +385,7 @@ func (o *bridgeOperation) applyWorldOp(
 		resource_world.WithWriteGuard(guard),
 	}
 	wsResource := resource_world.NewMount(o.le, o.b, lookupOp, opts...).NewWorldStateResource(ws)
+	defer wsResource.Close()
 	typedResource := resource_world.NewTypedObjectResourceWithContext(
 		objecttype.WithSessionPeerID(ctx, sender), o.le, o.b, ws, nil, opts...,
 	)

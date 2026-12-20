@@ -67,6 +67,7 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 	if err != nil {
 		return nil, err
 	}
+	defer engineResource.Close()
 	engineResourceID, err := resources.AttachResource(ctx, "quickstart-world-engine", engineResource.GetMux())
 	if err != nil {
 		return nil, errors.Wrap(err, "attach quickstart world engine")

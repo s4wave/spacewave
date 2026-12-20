@@ -118,6 +118,7 @@ func (r *TxResource) Release() {
 	if r.typedResource != nil {
 		r.typedResource.Close()
 	}
+	r.closeTraits()
 	r.tx.Discard()
 }
 

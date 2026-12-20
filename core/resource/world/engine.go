@@ -57,8 +57,11 @@ type EngineResource struct {
 	typedResource *TypedObjectResource
 	// readOnlyScope marks a cross-Space read-only scoped World view.
 	readOnlyScope bool
-	// traits caches resolved type metadata across RPCs on this Engine mount.
+	// traits holds resolved type traits for this Engine and the Resources it
+	// grants, shared with a parent or owned by this one.
 	traits *typeTraitCache
+	// ownsTraits reports that this Resource built traits and closes it.
+	ownsTraits bool
 }
 
 // newEngineResource binds Engine RPCs to descendant Engine registration.
@@ -76,7 +79,8 @@ func newEngineResource(
 	// open a transaction past the mount's write guard.
 	access := newMountOptions(opts...)
 	retainer, w := w, world.GuardEngine(w, access.writeGuard)
-	if traits == nil {
+	ownsTraits := traits == nil
+	if ownsTraits {
 		traits = newTypeTraitCache(b)
 	}
 
@@ -92,6 +96,7 @@ func newEngineResource(
 		mountEngine:       mountEngine,
 		readOnlyScope:     access.readOnlyScope,
 		traits:            traits,
+		ownsTraits:        ownsTraits,
 	}
 
 	// Attach typed-object access to the world engine.
@@ -120,10 +125,14 @@ func (r *EngineResource) GetEngine() world.Engine {
 	return r.engine
 }
 
-// Close releases typed object handles owned by this resource mount.
-// It leaves the supplied engine and its storage running.
+// Close releases typed object handles and type trait watches owned by this
+// resource mount. It leaves the supplied engine and its storage running.
+// Resources it granted keep working: their trait lookups resolve afresh.
 func (r *EngineResource) Close() {
 	r.typedResource.Close()
+	if r.ownsTraits {
+		r.traits.close()
+	}
 }
 
 // GetEngineInfo returns information about the world engine.
@@ -290,7 +299,7 @@ func (r *EngineResource) SearchObjectsWithType(
 	defer tx.Discard()
 
 	// Search the snapshot.
-	return searchObjectsWithType(ctx, r.b, tx, req, strm.Send)
+	return searchObjectsWithType(ctx, r.traits, tx, req, strm.Send)
 }
 
 // WaitObjectRev waits for an object revision through the engine's key watch.

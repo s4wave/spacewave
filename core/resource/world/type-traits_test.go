@@ -21,7 +21,10 @@ import (
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
+	"github.com/s4wave/spacewave/sdk/world/objecttype"
+	objecttype_controller "github.com/s4wave/spacewave/sdk/world/objecttype/controller"
 )
 
 // TestWorldStateResourceTypeTraits checks that the type count listing marks
@@ -152,5 +155,94 @@ func TestWorldStateResourceTypeTraits(t *testing.T) {
 	}
 	if page.GetObjects()[0].GetDeclaration().GetTitle() != "" {
 		t.Fatalf("declaration without asking: %v", page.GetObjects()[0])
+	}
+}
+
+// lateObjectType is a built-in ObjectType whose registry metadata marks its
+// objects internal.
+type lateObjectType struct {
+	objecttype.ObjectType
+}
+
+// GetObjectTypeMetadata returns metadata that hides the type's objects.
+func (lateObjectType) GetObjectTypeMetadata() *s4wave_objecttype_registry.ObjectTypeMetadata {
+	return &s4wave_objecttype_registry.ObjectTypeMetadata{Visibility: s4wave_objecttype_registry.ObjectTypeVisibility_OBJECT_TYPE_VISIBILITY_INTERNAL}
+}
+
+// TestTypeTraitsFollowRegistry checks that a type registered after the
+// Resource first resolved it, and later released, changes the listing's
+// traits as soon as the registry answers, without waiting out a cache.
+func TestTypeTraitsFollowRegistry(t *testing.T) {
+	ctx := t.Context()
+	tb, cleanup := setupWorldTestbed(ctx, t)
+	t.Cleanup(cleanup)
+
+	// Store one object of a type nobody has registered yet.
+	const typeID = "test/late"
+	obj, _, err := world.CreateWorldObject(ctx, tb.WorldState, "late/a", func(bcs *block.Cursor) error {
+		bcs.SetBlock(&space_world.SpaceSettings{}, true)
+		return nil
+	})
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world_types.SetObjectType(ctx, tb.WorldState, "late/a", typeID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Serve the World and read whether the type is internal.
+	resource := resource_world.NewMount(nil, tb.Bus, nil).NewWorldStateResource(tb.WorldState)
+	t.Cleanup(resource.Close)
+	client := s4wave_world.NewSRPCWorldStateResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux()))))
+	internal := func() bool {
+		counts, err := client.ListTypeCounts(ctx, &s4wave_world.ListTypeCountsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range counts.GetTypeCounts() {
+			if e.GetTypeId() == typeID {
+				return e.GetInternal()
+			}
+		}
+		t.Fatalf("no count for %s", typeID)
+		return false
+	}
+	if internal() {
+		t.Fatal("an unregistered type listed as internal")
+	}
+
+	// awaitRegistry returns once the registry has answered for the type, so
+	// the Resource's watch on the same lookup has seen the answer.
+	awaitRegistry := func(want bool) {
+		md, err := s4wave_objecttype_registry.ExLookupObjectTypeMetadata(ctx, tb.Bus, typeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (md != nil) != want {
+			t.Fatalf("registry metadata %v, want present %v", md, want)
+		}
+	}
+
+	// Register the type: the next listing marks it internal.
+	rel, err := tb.Bus.AddController(ctx, objecttype_controller.NewController(func(_ context.Context, id string) (objecttype.ObjectType, error) {
+		if id != typeID {
+			return nil, nil
+		}
+		return lateObjectType{ObjectType: objecttype.NewObjectType(typeID, nil)}, nil
+	}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitRegistry(true)
+	if !internal() {
+		t.Fatal("a type registered after the first listing stayed unregistered")
+	}
+
+	// Release it: the next listing forgets the registration.
+	rel()
+	awaitRegistry(false)
+	if internal() {
+		t.Fatal("a released type stayed internal")
 	}
 }

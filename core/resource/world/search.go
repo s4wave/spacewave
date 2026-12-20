@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
@@ -20,7 +19,7 @@ const searchPageSize = 100
 // client's flow control bounds how far the walk runs ahead.
 func searchObjectsWithType(
 	ctx context.Context,
-	b bus.Bus,
+	traits *typeTraitCache,
 	ws world.WorldState,
 	req *s4wave_world.SearchObjectsWithTypeRequest,
 	send func(*s4wave_world.SearchObjectsWithTypeResponse) error,
@@ -35,7 +34,7 @@ func searchObjectsWithType(
 		pageSize = searchPageSize
 	}
 	pageSize = min(pageSize, world_types.ObjectTypePageLimit)
-	tr, err := lookupTypeTraits(ctx, b, typeID)
+	tr, err := traits.get(ctx, typeID)
 	if err != nil {
 		return err
 	}
