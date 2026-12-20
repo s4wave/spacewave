@@ -14,6 +14,21 @@ const valueChunkRunBit = uint64(1) << 63
 // blockCache so large blobs never displace hot run blocks or metadata.
 const maxCachedValueBytes = 64 << 10
 
+// valueEntryOverhead approximates the per-entry heap overhead (cacheBlock,
+// cacheItem, map slots, and queue entry) charged alongside cap(data) for
+// external values so small cached values stay within CacheBytes.
+const valueEntryOverhead = 256
+
+// cacheEntryBytes returns the byte charge for one cache entry: len(data) for
+// run blocks and metadata, and cap(data)+valueEntryOverhead for external
+// values so thousands of small values cannot exceed the byte budget.
+func cacheEntryBytes(k cacheKey, data []byte) int64 {
+	if k.run&valueChunkRunBit != 0 {
+		return int64(cap(data)) + valueEntryOverhead
+	}
+	return int64(len(data))
+}
+
 // defaultCacheBytes is the budget of the cache shared by every DB opened
 // without its own.
 const defaultCacheBytes = 512 << 20
@@ -183,6 +198,11 @@ type blockCache struct {
 	// smallBytes is the bytes in small. It is kept at a tenth of the
 	// budget.
 	smallBytes int64
+	// values holds cached external values in second-chance FIFO order, bounded
+	// to a quarter of budget so external values never displace LSM blocks.
+	values ringQueue[*cacheItem]
+	// valueBytes is the charged bytes held in values.
+	valueBytes int64
 	// ghost remembers keys evicted from small, bounded to ghostMax.
 	ghost map[cacheKey]struct{}
 	// ghostOrder holds ghost keys oldest first.
@@ -346,11 +366,11 @@ func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
 		c.events.oversize++
 		return
 	}
+
+	// Count the admission and clone external value bytes for caller ownership.
 	cls := classIndex(meta)
 	c.events.inserts[cls]++
 	c.events.insertBytes[cls] += uint64(len(data))
-
-	// Clone external value bytes so the caller owns its returned slice.
 	stored := data
 	if k.run&valueChunkRunBit != 0 {
 		stored = bytes.Clone(data)
@@ -375,9 +395,14 @@ func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
 	s.blocks[k] = blk
 	s.mtx.Unlock()
 
-	// Place metadata or ghost hits into main and cold data blocks into small.
-	c.bytes += int64(len(stored))
-	if _, ok := c.ghost[k]; ok || meta {
+	// Place external values in their bounded queue, metadata or ghost hits
+	// into main, and cold data blocks into small.
+	charge := cacheEntryBytes(k, stored)
+	c.bytes += charge
+	if k.run&valueChunkRunBit != 0 {
+		c.values.push(it)
+		c.valueBytes += charge
+	} else if _, ok := c.ghost[k]; ok || meta {
 		if ok && !meta {
 			c.events.ghostAdmits++
 		}
@@ -386,10 +411,10 @@ func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
 	} else {
 		it.small = true
 		c.small.push(it)
-		c.smallBytes += int64(len(stored))
+		c.smallBytes += charge
 	}
 
-	// Evict until the cache is within budget.
+	// Evict until external values and total cache bytes fit within budget.
 	c.evictLocked()
 }
 
@@ -408,23 +433,57 @@ func (c *blockCache) setBudget(budget int64) {
 	c.evictLocked()
 }
 
-// evictLocked drops entries until the cache's held bytes fit within c.budget.
-// The caller must hold c.mtx.
+// evictLocked drops entries until external values stay within a quarter of
+// c.budget and total held bytes fit within c.budget. The caller must hold
+// c.mtx.
 func (c *blockCache) evictLocked() {
+	// Keep cached external values bounded to a quarter of the total budget.
+	valueLimit := c.budget / 4
+	for c.valueBytes > valueLimit && c.values.len() != 0 {
+		c.evictValue()
+	}
+
+	// Evict across small, main, and values until total bytes fit c.budget.
 	for c.bytes > c.budget {
 		if c.smallBytes > c.budget/10 && c.small.len() != 0 {
 			c.evictSmall()
 			continue
 		}
-		if c.main.len() == 0 {
-			if c.small.len() == 0 {
-				break
-			}
+		if c.main.len() != 0 {
+			c.evictMain()
+			continue
+		}
+		if c.small.len() != 0 {
 			c.evictSmall()
 			continue
 		}
-		c.evictMain()
+		if c.values.len() != 0 {
+			c.evictValue()
+			continue
+		}
+		break
 	}
+}
+
+// evictValue takes the oldest external value item, giving hit values a second
+// chance and dropping cold values immediately.
+func (c *blockCache) evictValue() {
+	// Skip tombstoned entries dropped with their value chunk.
+	it := c.values.pop()
+	if it.block == nil {
+		return
+	}
+
+	// Retain hot values with remaining hits; drop cold values.
+	if it.block.hits.Load() > 0 {
+		it.block.hits.Add(^uint32(0))
+		c.values.push(it)
+		c.events.mainKeeps++
+		return
+	}
+	c.valueBytes -= cacheEntryBytes(it.key, it.block.data)
+	c.events.smallDrops++
+	c.forget(it)
 }
 
 // evictSmall takes the oldest small item: promoted to main when it was read,
@@ -435,7 +494,7 @@ func (c *blockCache) evictSmall() {
 	if it.block == nil {
 		return
 	}
-	c.smallBytes -= int64(len(it.block.data))
+	c.smallBytes -= cacheEntryBytes(it.key, it.block.data)
 
 	// Promote or drop.
 	if it.block.hits.Load() > 0 {
@@ -484,7 +543,7 @@ func (c *blockCache) forget(it *cacheItem) {
 	s.mtx.Lock()
 	delete(s.blocks, it.key)
 	s.mtx.Unlock()
-	c.bytes -= int64(len(it.block.data))
+	c.bytes -= cacheEntryBytes(it.key, it.block.data)
 	c.events.evictedBytes += uint64(len(it.block.data))
 }
 
@@ -507,12 +566,16 @@ func (c *blockCache) drop(run runKey) {
 
 // dropRunLocked removes every item of run while c.mtx is held.
 func (c *blockCache) dropRunLocked(run runKey) {
+	isVal := run.run&valueChunkRunBit != 0
 	for _, it := range c.items[run] {
+		charge := cacheEntryBytes(it.key, it.block.data)
 		c.events.runDrops++
 		c.events.evictedBytes += uint64(len(it.block.data))
-		c.bytes -= int64(len(it.block.data))
-		if it.small {
-			c.smallBytes -= int64(len(it.block.data))
+		c.bytes -= charge
+		if isVal {
+			c.valueBytes -= charge
+		} else if it.small {
+			c.smallBytes -= charge
 		}
 		s := c.shard(it.key)
 		s.mtx.Lock()
