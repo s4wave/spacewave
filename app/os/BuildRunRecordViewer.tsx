@@ -31,6 +31,8 @@ import {
   type RecordRead,
 } from './build-run-record.js'
 import { BuildPanel } from './BuildPanel.js'
+import type { OSHostStatus } from './os-host.js'
+import { OSHostStatusLine } from './OSHostStatusLine.js'
 import { useParentBuild } from './useParentBuild.js'
 import { useRecordRun } from './useRecordRun.js'
 
@@ -71,7 +73,7 @@ export function BuildRunRecordViewer({
 
 // RecordBody follows the run of one checked record.
 function RecordBody({ rec }: { rec: BuildRunRecordMsg }) {
-  const parent = useParentBuild(rec.parentSpaceId ?? '')
+  const parent = useParentBuild(rec.parentSpaceId ?? '', rec.deviceKey ?? '')
   const run = useRecordRun(parent.service, rec)
   const service = !!parent.service && parent.access !== 'none'
   const phase = recordPhase(run.model, rec, parent.access, service)
@@ -84,6 +86,7 @@ function RecordBody({ rec }: { rec: BuildRunRecordMsg }) {
         presses: recordPresses(run.model, phase, rec, parent.access, service),
         access: parent.access,
         problem: parent.problem,
+        host: parent.host,
         onCancel: () => run.dispatch({ type: 'cancelRequested' }),
         onFiles: () => run.dispatch({ type: 'filesRequested' }),
         onArtifact: (artifact) =>
@@ -101,6 +104,8 @@ interface RecordRunView {
   presses: Set<BuildPress>
   access: ParentAccess
   problem?: string
+  // host is the run's host, which the viewer reaches and never replaces.
+  host?: OSHostStatus
   onCancel: () => void
   onFiles: () => void
   // onArtifact shows another output tree's files; copies stay in the editor.
@@ -139,6 +144,15 @@ export function BuildRunRecordView({ read, run }: BuildRunRecordViewProps) {
         <Badge variant={phaseVariant(run.phase)}>{phaseLabel[run.phase]}</Badge>
       }
       description={`${rec.workspaceKey || 'OS Config'}, saved revision ${String(rec.workspaceRevision ?? 0n)}`}
+      notice={
+        run.host && (
+          <OSHostStatusLine
+            status={run.host}
+            scope="run"
+            className="border-foreground/6 viewer-inset-x border-b py-1.5 text-xs"
+          />
+        )
+      }
       facts={
         <>
           <FactRow label="Run" value={rec.runId ?? ''} />
@@ -160,12 +174,10 @@ export function BuildRunRecordView({ read, run }: BuildRunRecordViewProps) {
         presses={run.presses}
         block={recordBlock(rec, run.access, run.problem)}
         writer={false}
-        devices={{ state: 'loaded', items: [] }}
-        deviceKey={rec.deviceKey ?? ''}
+        host={rec.deviceKey ?? ''}
         mode={rec.mode ?? 0}
         artifacts={runArtifacts(run.model.run)}
         onArtifact={run.onArtifact}
-        onDevice={none}
         onMode={none}
         onPlan={none}
         onStart={none}
@@ -215,11 +227,13 @@ function phaseVariant(phase: BuildPhase): BadgeVariant {
   }
 }
 
-// Shell frames the viewer as the OS Editor frames its views.
+// Shell frames the viewer as the OS Editor frames its views, with a notice
+// line under the bar.
 function Shell(props: {
   description: string
   state?: ReactNode
   facts?: ReactNode
+  notice?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -233,6 +247,7 @@ function Shell(props: {
           props.facts ? { label: 'Build run', facts: props.facts } : undefined
         }
       />
+      {props.notice}
       <div className="viewer-inset min-h-0 flex-1 overflow-y-auto">
         {props.children}
       </div>

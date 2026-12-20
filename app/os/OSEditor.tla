@@ -77,8 +77,8 @@ Hint(p) ==
     [] Behind -> "Saved elsewhere"
     [] solve = "running" -> "Resolving"
     [] solve = "conflict" -> "Conflict"
-    [] solve = "stale" -> "No Worker online"
-    [] ~online -> "Offline"
+    [] solve = "stale" -> "No OS host"
+    [] ~online -> "No OS host"
     [] ~Writer(p) -> "Read only"
     [] OTHER -> ""
 

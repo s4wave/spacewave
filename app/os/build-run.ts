@@ -82,6 +82,7 @@ export interface BuildRunModel {
 /** BuildRunEvent is a press, a service answer or a watched snapshot. */
 export type BuildRunEvent =
   | { type: 'restored'; ref: RunRef }
+  | { type: 'hostChanged' }
   | { type: 'listed'; runs: BuildRunSnapshot[] }
   | { type: 'planRequested'; request: PlanBuildRequest }
   | { type: 'planned'; seq: number; snapshot: BuildRunSnapshot }
@@ -195,6 +196,10 @@ export function buildRunReducer(
   e: BuildRunEvent,
 ): BuildRunModel {
   switch (e.type) {
+    case 'hostChanged':
+      // Runs live on the host that ran them: another host starts over, and
+      // the sequence moves on so no answer from the old host applies.
+      return { ...initialBuildRun, seq: m.seq + 1 }
     case 'restored':
       // A run the editor showed before is watched again by its ref.
       if (m.ref || !e.ref.runId) return m
@@ -408,7 +413,8 @@ export interface BuildGate {
   writer: boolean
   // saved is a saved OS Config with no edits or save in flight.
   saved: boolean
-  // deviceKey is the Device chosen to build on, or empty.
+  // deviceKey is the linked OS host's Device key, or empty: a build runs on
+  // the host that plans it.
   deviceKey: string
 }
 
@@ -452,30 +458,16 @@ export function buildPresses(
 
 /** planBlock says why Plan is missing, or undefined when it shows or need not. */
 export function planBlock(phase: BuildPhase, g: BuildGate): string | undefined {
+  if (!g.deviceKey) return 'Builds run on the OS host. Connect one above.'
   if (!g.service)
-    return 'Building needs the OS build service, which this Space does not offer. Your saved OS Config is kept for it.'
+    return 'Building needs the OS build service, which this host does not offer. Your saved OS Config is kept for it.'
   if (!g.writer)
     return 'You can watch builds of this OS Config but not start one.'
   if (busyPhases.has(phase)) return undefined
   if (!g.saved)
     return 'A build uses the saved OS Config. Save or discard the draft first.'
-  if (!g.deviceKey) return 'Choose a Device to build on.'
   return undefined
 }
-
-/** BuildDevice is a Device of this Space a build can run on. */
-export interface BuildDevice {
-  key: string
-  label: string
-  // worker is whether the Device offers a selectable Forge Worker.
-  worker: boolean
-}
-
-/** DeviceList is the read of this Space's Devices. */
-export type DeviceList =
-  | { state: 'loading' }
-  | { state: 'loaded'; items: BuildDevice[] }
-  | { state: 'failed'; message: string }
 
 /** PlanChoice is what the person chose for a new plan. */
 export interface PlanChoice {

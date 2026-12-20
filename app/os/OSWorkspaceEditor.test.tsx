@@ -58,6 +58,7 @@ import {
 
 import { OSAuthoringContext } from './os-authoring-context.js'
 import { OSBuildContext } from './os-build-context.js'
+import { OSHostContext, type OSHostState } from './os-host-context.js'
 import { OSSourcesContext } from './os-sources-context.js'
 import type { EditorAccess } from './editor-access.js'
 import {
@@ -313,7 +314,7 @@ describe('OSWorkspaceEditor', () => {
   })
 })
 
-// The Space lists one Device whose Forge Worker can build.
+// World queries read one key; the build tests read no Space sources.
 const deviceKeys = {
   value: ['device/lab'],
   loading: false,
@@ -323,21 +324,23 @@ const deviceKeys = {
 vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
   useWorldQuery: () => deviceKeys,
 }))
-vi.mock('../scene/worker-devices.js', () => ({
-  watchWorkerDevices: async function* (
-    _w: unknown,
-    _k: string[],
-    signal: AbortSignal,
-  ) {
-    yield {
-      devices: {
-        'device/lab': { label: 'Lab Device', worker: true, cards: 0 },
-      },
-      reading: false,
-    }
-    await new Promise((resolve) => signal.addEventListener('abort', resolve))
-  },
-}))
+
+// linkedHost is an OS host choice whose chosen Device is linked.
+function linkedHost(key: string, label: string): OSHostState {
+  const host = { key, label, peerId: `peer-${key}`, local: false, problem: '' }
+  return {
+    status: {
+      kind: 'ready',
+      host,
+      connection: { client: {} as never, released: false },
+    },
+    devices: [host],
+    chosen: key,
+    choose: () => {},
+    retry: () => {},
+  }
+}
+const labHost = linkedHost('device/lab', 'Lab Device')
 
 // snap is a snapshot of run-1 of saved revision 4, whose plan granted the
 // images a copy.
@@ -450,13 +453,13 @@ function renderBuild(
   state: StateNamespace,
   onViewObject: (key: string) => void = () => {},
 ) {
-  const view = render(buildTree(svc, build, state, onViewObject))
+  const view = render(buildTree(svc, build, state, onViewObject, labHost))
   return {
     ...view,
     // swap gives the editor another build service, or none, as a daemon
-    // restart does.
-    swap: (next: OSBuildService | null) =>
-      view.rerender(buildTree(svc, next, state, onViewObject)),
+    // restart does; with host it is another host's service.
+    swap: (next: OSBuildService | null, host: OSHostState = labHost) =>
+      view.rerender(buildTree(svc, next, state, onViewObject, host)),
   }
 }
 
@@ -465,19 +468,22 @@ function buildTree(
   build: OSBuildService | null,
   state: StateNamespace,
   onViewObject: (key: string) => void,
+  host: OSHostState,
 ) {
   return (
     <StateNamespaceContext value={state}>
-      <OSAuthoringContext value={svc}>
-        <OSBuildContext value={build}>
-          <OSWorkspaceEditor
-            workspaceKey="os/workspace/lab"
-            worldState={world}
-            access="writer"
-            onViewObject={onViewObject}
-          />
-        </OSBuildContext>
-      </OSAuthoringContext>
+      <OSHostContext value={host}>
+        <OSAuthoringContext value={svc}>
+          <OSBuildContext value={build}>
+            <OSWorkspaceEditor
+              workspaceKey="os/workspace/lab"
+              worldState={world}
+              access="writer"
+              onViewObject={onViewObject}
+            />
+          </OSBuildContext>
+        </OSAuthoringContext>
+      </OSHostContext>
     </StateNamespaceContext>
   )
 }
@@ -502,6 +508,49 @@ describe('OSWorkspaceEditor builds', () => {
     savedValue = null
   })
 
+  it('starts the Build view over on another host and plans there', async () => {
+    const user = userEvent.setup()
+    savedValue = saved
+    const state: StateNamespace = { namespace: [], stateAtom: atom({}) }
+    const { svc } = savedSession()
+    const lab = fakeBuild()
+    const view = renderBuild(svc, lab.svc, state)
+    await waitFor(() => expect(lab.calls.lists).toBe(1))
+    await openBuild(user)
+    await user.click(await screen.findByRole('button', { name: 'Plan build' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Build planned' }),
+    ).toBeTruthy()
+
+    // Another host shows none of the lab host's runs, lists its own and
+    // plans on itself; the lab host gets no further request.
+    const other = fakeBuild()
+    view.swap(other.svc, linkedHost('device/other', 'Other Device'))
+    await waitFor(() => expect(other.calls.lists).toBe(1))
+    expect(screen.queryByRole('heading', { name: 'Build planned' })).toBeNull()
+    const form = await screen.findByRole('region', { name: 'Plan a build' })
+    expect(within(form).getByText('Other Device')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Plan build' }))
+    await waitFor(() => expect(other.calls.plans).toHaveLength(1))
+    expect(other.calls.plans[0]?.deviceKey).toBe('device/other')
+    expect(lab.calls.plans).toHaveLength(1)
+  })
+
+  it('offers no plan without a linked host', async () => {
+    const user = userEvent.setup()
+    savedValue = saved
+    const state: StateNamespace = { namespace: [], stateAtom: atom({}) }
+    const { svc } = savedSession()
+    const view = renderBuild(svc, fakeBuild().svc, state)
+    const unlinked: OSHostState = { ...labHost, status: { kind: 'unchosen' } }
+    view.swap(null, unlinked)
+    await openBuild(user)
+    expect(
+      await screen.findByText('Builds run on the OS host. Connect one above.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Plan build' })).toBeNull()
+  })
+
   it('plans, starts, verifies and promotes a build, then reconnects', async () => {
     const user = userEvent.setup()
     savedValue = saved
@@ -513,10 +562,9 @@ describe('OSWorkspaceEditor builds', () => {
     await waitFor(() => expect(build.calls.lists).toBe(1))
     await openBuild(user)
 
-    // Plan saved revision 4 on the only Worker Device.
-    expect(
-      ((await screen.findByLabelText('Device')) as HTMLSelectElement).value,
-    ).toBe('device/lab')
+    // Plan saved revision 4 on the linked OS host.
+    const form = await screen.findByRole('region', { name: 'Plan a build' })
+    expect(within(form).getByText('Lab Device')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Plan build' }))
     await waitFor(() => expect(build.calls.plans).toHaveLength(1))
     expect(build.calls.plans[0]).toMatchObject({
@@ -1716,9 +1764,9 @@ describe('OSWorkspaceEditor access, fences and catalogs', () => {
     // The Worker leaves: Save hides and the draft says why; it returns
     // with the Worker.
     view.setService(null)
-    expect(await screen.findByText(/Save returns when a Worker/)).toBeTruthy()
+    expect(await screen.findByText(/Save returns when its host/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.getByText('No OS host')).toBeTruthy()
     view.setService(svc)
     expect(await screen.findAllByRole('button', { name: 'Save' })).toBeTruthy()
 
@@ -1737,7 +1785,7 @@ describe('OSWorkspaceEditor access, fences and catalogs', () => {
     )
     await waitFor(() => expect(calls.resolves).toHaveLength(2))
     view.setService(null)
-    expect(await screen.findByText('No Worker online')).toBeTruthy()
+    expect(await screen.findByText('No OS host')).toBeTruthy()
     svc.ResolveDraft = answer
     view.setService(svc)
     await waitFor(() => expect(calls.resolves).toHaveLength(3))

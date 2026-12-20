@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, type Dispatch } from 'react'
+import { useEffect, useReducer, useRef, useState, type Dispatch } from 'react'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -23,7 +23,7 @@ export interface BuildRunSession {
   model: BuildRunModel
   phase: BuildPhase
   dispatch: Dispatch<BuildRunEvent>
-  // missing says why this Space offers no OS build service, once known.
+  // missing says why no OS build service is reachable, once known.
   missing?: string
   savedRevision: bigint
   // rewatch reopens a watch that stopped reconnecting, set only then.
@@ -34,21 +34,29 @@ export interface BuildRunSession {
  * useBuildRun follows the build run of one saved OS Config. It remembers the
  * run shown in the tab's state so a reopened editor watches it again, lists
  * this OS Config's runs once when none is remembered, watches the run shown
- * through WatchBuildRun, and sends each press the model holds. Cost per
- * editor: one ListBuildRuns call when no run is remembered and one watch
- * stream per run shown; presses send one RPC each.
+ * through WatchBuildRun, and sends each press the model holds. Runs live
+ * in the memory of the host that ran them, so each host keeps its own
+ * remembered run and another host starts the model over. Cost per editor:
+ * one ListBuildRuns call when no run is remembered and one watch stream per
+ * run shown; presses send one RPC each.
  */
 export function useBuildRun(
   service: OSBuildService | null,
   workspaceKey: string,
   savedRevision: bigint,
+  hostKey: string,
 ): BuildRunSession {
   const [model, dispatch] = useReducer(buildRunReducer, initialBuildRun)
+  const [host, setHost] = useState(hostKey)
+  if (host !== hostKey) {
+    setHost(hostKey)
+    dispatch({ type: 'hostChanged' })
+  }
 
-  // Restore the run this tab showed before, once its stored ref loads.
+  // Restore the run this tab showed on this host, once its stored ref loads.
   const stored = useStateAtomValue<RunRef | null>(
     null,
-    `osBuildRun:${workspaceKey}`,
+    `osBuildRun:${workspaceKey}:${hostKey}`,
     null,
   )
   const storedId = stored.value?.runId ?? ''
@@ -85,16 +93,15 @@ export function useBuildRun(
   }
 }
 
-// missingService says why Build is unavailable: no Space, or a Space whose
-// Worker does not serve the OS build service.
+// missingService says why Build is unavailable: no linked OS host, or a host
+// that does not serve the OS build service.
 function missingService(
   service: OSBuildService | null,
   err: Error | null | undefined,
 ): string | undefined {
-  if (!service)
-    return 'Building needs the OS build service, which needs a mounted Space.'
+  if (!service) return 'Builds run on the OS host. Connect one above.'
   if (err && /unimplemented|not implemented|unknown service/i.test(err.message))
-    return 'This Space does not run the OS build service yet. Your saved OS Config is kept for it.'
+    return 'This host does not run the OS build service yet. Your saved OS Config is kept for it.'
   return undefined
 }
 
@@ -190,7 +197,7 @@ function useRequestRun(
         dispatch({
           type: 'requestFailed',
           seq,
-          message: 'No Space is mounted.',
+          message: 'No OS host is connected.',
         })
         return null
       }

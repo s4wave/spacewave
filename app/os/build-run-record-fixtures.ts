@@ -13,6 +13,7 @@ import {
   type ParentAccess,
 } from './build-run-record.js'
 import type { BuildRunRecordViewProps } from './BuildRunRecordViewer.js'
+import type { OSHostDevice, OSHostStatus } from './os-host.js'
 
 // Fixtures of the build run viewer for layout tests: one record of run-1
 // in each state the viewer draws differently.
@@ -32,6 +33,23 @@ const runRecord: BuildRunRecord = {
   createdAt: new Date('2026-12-19T09:00:00Z'),
 }
 
+/** labHost is the run's host, device/lab, as the viewer reads it. */
+const labHost: OSHostDevice = {
+  key: 'device/lab',
+  label: 'Lab workstation',
+  peerId: 'peer-lab',
+  local: false,
+  problem: '',
+}
+
+// withHost adds the run's host status to fixture props p.
+function withHost(
+  p: BuildRunRecordViewProps,
+  host: OSHostStatus,
+): BuildRunRecordViewProps {
+  return p.run ? { ...p, run: { ...p.run, host } } : p
+}
+
 /** recordFixtures lists every state the build run viewer draws. */
 export const recordFixtures = [
   'loading',
@@ -45,6 +63,7 @@ export const recordFixtures = [
   'failed',
   'succeeded',
   'canceled',
+  'host-unavailable',
 ] as const
 
 /** RecordFixture names a state the build run viewer draws. */
@@ -115,7 +134,11 @@ export function recordViewProps(f: RecordFixture): BuildRunRecordViewProps {
         'you are not in that Space',
       )
     case 'running-writer':
-      return followed(runRecord, 'writer', true, [running])
+      return withHost(followed(runRecord, 'writer', true, [running]), {
+        kind: 'ready',
+        host: labHost,
+        connection: { client: undefined, released: false } as never,
+      })
     case 'running-reader':
       return followed(runRecord, 'reader', true, [running])
     case 'lost':
@@ -141,5 +164,11 @@ export function recordViewProps(f: RecordFixture): BuildRunRecordViewProps {
         true,
         [running],
       )
+    case 'host-unavailable':
+      // The run's host went offline: the run stays on it, unreachable.
+      return withHost(followed(runRecord, 'writer', false, [running]), {
+        kind: 'unavailable',
+        host: { ...labHost, problem: 'Lab workstation is offline.' },
+      })
   }
 }

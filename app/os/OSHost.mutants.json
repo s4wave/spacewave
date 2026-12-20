@@ -1,0 +1,46 @@
+[
+  {
+    "name": "a chosen host that goes offline keeps its link",
+    "replace": [
+      [
+        "       /\\ IF d = chosen /\\ s # \"ready\"\n            THEN link' = \"idle\" /\\ sent' = None\n            ELSE UNCHANGED <<link, sent>>\n",
+        "       /\\ UNCHANGED <<link, sent>>\n"
+      ]
+    ],
+    "expect": "LinkOnlyChosenReady",
+    "config": "OSHost.cfg"
+  },
+  {
+    "name": "an offline host falls back to another ready Device",
+    "replace": [
+      [
+        "  /\\ UNCHANGED <<list, chosen>>\n\n\\* The linked host",
+        "  /\\ chosen' \\in Devices \\cup {None} /\\ UNCHANGED list\n\n\\* The linked host"
+      ]
+    ],
+    "expect": "NoSilentFallback",
+    "config": "OSHost.cfg"
+  },
+  {
+    "name": "a host change keeps the request sent to the old host",
+    "replace": [
+      [
+        "  /\\ link' = \"idle\" /\\ sent' = None\n  /\\ UNCHANGED <<list, up>>\n",
+        "  /\\ link' = \"idle\"\n  /\\ UNCHANGED <<list, up, sent>>\n"
+      ]
+    ],
+    "expect": "SentOnlyToChosen",
+    "config": "OSHost.cfg"
+  },
+  {
+    "name": "this client's own Device goes through the access too",
+    "replace": [
+      [
+        "  /\\ link' = IF chosen = Local THEN \"linked\" ELSE \"connecting\"\n",
+        "  /\\ link' = \"connecting\"\n"
+      ]
+    ],
+    "expect": "LocalNeverRefused",
+    "config": "OSHost.cfg"
+  }
+]

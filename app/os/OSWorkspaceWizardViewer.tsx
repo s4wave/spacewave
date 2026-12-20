@@ -10,7 +10,7 @@ import { WizardGone } from '../wizard/WizardGone.js'
 import { WizardLoading } from '../wizard/WizardLoading.js'
 import { useEditorAccess } from './editor-access.js'
 import { osWorkspaceTargetKey } from './os-workspace-wizard.js'
-import { OSServicesProvider } from './OSServicesProvider.js'
+import { OSHostProvider } from './OSHostProvider.js'
 import { OSWorkspaceEditor } from './OSWorkspaceViewer.js'
 import { pressClass } from './setup-styles.js'
 
@@ -87,7 +87,7 @@ export function OSWorkspaceWizardViewer(props: ObjectViewerComponentProps) {
         </div>
       )}
       <div className="min-h-0 flex-1">
-        <OSServicesProvider>
+        <OSHostProvider workspaceKey={targetKey} worldState={props.worldState}>
           <OSWorkspaceEditor
             workspaceKey={targetKey}
             worldState={props.worldState}
@@ -96,7 +96,7 @@ export function OSWorkspaceWizardViewer(props: ObjectViewerComponentProps) {
             onSaved={onSaved}
             onCancelNew={() => void ws.handleCancel()}
           />
-        </OSServicesProvider>
+        </OSHostProvider>
       </div>
     </div>
   )

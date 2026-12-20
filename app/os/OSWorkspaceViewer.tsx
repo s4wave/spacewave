@@ -41,7 +41,9 @@ import type { KconfigCatalogState } from './kconfig/KconfigEditor.js'
 import { OSAuthoringContext } from './os-authoring-context.js'
 import { OSBuildContext } from './os-build-context.js'
 import { OSSourcesContext } from './os-sources-context.js'
-import { OSServicesProvider } from './OSServicesProvider.js'
+import { OSHostContext } from './os-host-context.js'
+import { OSHostPicker } from './OSHostPicker.js'
+import { OSHostProvider } from './OSHostProvider.js'
 import { OSBuildView } from './OSBuildView.js'
 import { OSEditorView, type OSEditorTab } from './OSEditorView.js'
 import type { LayerBrowserSlot } from './OSSetupForm.js'
@@ -81,11 +83,11 @@ const workspaceQuery = blockQuery(SkiffOSWorkspaceTypeID, (d) =>
   SkiffOSWorkspace.fromBinary(d),
 )
 
-// noWorker is the reason a draft waits when no authoring service is reachable.
-const noWorker = 'no Worker is connected to this Space'
+// noWorker is the reason a draft waits when no OS host is linked.
+const noWorker = 'no OS host is connected'
 const noWorkerProblem: SourceProblem = {
   kind: 'other',
-  text: 'No Worker is connected to this Space. Start a Worker, then try again.',
+  text: 'No OS host is connected. Choose a host above, then try again.',
 }
 
 // skiffosInput is the saved SkiffOS source pinned as a provider input, which
@@ -116,14 +118,14 @@ export function OSWorkspaceViewer({
   const { navigateToObjects } = SpaceContainerContext.useContext()
   const access = useEditorAccess()
   return (
-    <OSServicesProvider>
+    <OSHostProvider workspaceKey={objectKey} worldState={worldState}>
       <OSWorkspaceEditor
         workspaceKey={objectKey}
         worldState={worldState}
         access={access}
         onViewObject={(key) => navigateToObjects([key])}
       />
-    </OSServicesProvider>
+    </OSHostProvider>
   )
 }
 
@@ -180,6 +182,7 @@ function WorkspaceEditor({
   const [choice, setChoice] = useState<SourceOption>()
 
   const saved = useSavedSession(
+    service,
     worldState,
     workspaceKey,
     model,
@@ -238,12 +241,16 @@ function WorkspaceEditor({
     fresh,
   )
 
-  // Follow the saved OS Config's build once it has a source to build.
+  // Follow the saved OS Config's build on its host once it has a source to
+  // build. Each host keeps its own runs.
   const buildService = use(OSBuildContext)
+  const hostStatus = use(OSHostContext)?.status
+  const host = hostStatus?.kind === 'ready' ? hostStatus.host : undefined
   const run = useBuildRun(
     fresh ? null : buildService,
     workspaceKey,
     model.committedRevision,
+    host?.key ?? '',
   )
 
   // Save asks the Worker to write the resolved draft over the saved revision
@@ -321,7 +328,7 @@ function WorkspaceEditor({
         view: (
           <OSBuildView
             session={run}
-            worldState={worldState}
+            host={host}
             workspaceKey={workspaceKey}
             service={!!buildService}
             writer={writer}
@@ -368,8 +375,9 @@ type ProjectDispatch = Dispatch<Parameters<typeof projectReducer>[1]>
 type Service = WorkspaceAuthoringService | null
 
 // useSavedSession follows the saved OS Config in the World, tells the host
-// once one exists and reloads its source into the Worker's session.
+// once one exists and reloads its source into the OS host's session.
 function useSavedSession(
+  service: Service,
   worldState: Resource<IWorldState>,
   workspaceKey: string,
   model: AuthoringModel,
@@ -394,17 +402,29 @@ function useSavedSession(
     if (hasSaved) onSaved?.()
   }, [hasSaved, onSaved])
 
-  // Reload the saved source into the Worker's session once per saved key and
-  // pin, which also lists the layers it offers. The bare key asks the service
-  // to pin it from the saved OS Config, so a reader may reload it too. An
-  // import this editor ran for that same source needs no reload.
+  // Reload the saved source into the host's session once per linked host and
+  // saved key and pin, which also lists the layers it offers. The bare key
+  // asks the service to pin it from the saved OS Config, so a reader may
+  // reload it too. An import this editor ran for that same source on the
+  // same host needs no reload, and one still running is sent again to the
+  // new host by useImportRun. The draft stays in the model; the import's
+  // answer sends a changed draft to the new host to resolve.
   const savedSource = projectSource(model.committed)
-  const [hydrated, setHydrated] = useState('')
+  const [hydrated, setHydrated] = useState<{ service: Service; id: string }>({
+    service: null,
+    id: '',
+  })
   const lastJob =
     project.importing.kind === 'idle' ? undefined : project.importing.job
-  if (savedSource.id && savedSource.id !== hydrated) {
-    setHydrated(savedSource.id)
-    if (lastJob?.request.sourceRoot !== savedSource.id)
+  const hostChanged = service !== hydrated.service
+  if (
+    service &&
+    savedSource.id &&
+    (hostChanged || savedSource.id !== hydrated.id)
+  ) {
+    setHydrated({ service, id: savedSource.id })
+    const rerun = project.importing.kind === 'importing'
+    if (hostChanged ? !rerun : lastJob?.request.sourceRoot !== savedSource.id)
       dispatchProject({
         type: 'importStarted',
         job: {
@@ -756,6 +776,7 @@ function EditorShell(props: { description: string; children?: ReactNode }) {
         title="OS Config"
         description={<span>{props.description}</span>}
       />
+      <OSHostPicker />
       <div className="viewer-inset min-h-0 flex-1 overflow-y-auto">
         {props.children}
       </div>

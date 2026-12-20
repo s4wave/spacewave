@@ -163,11 +163,11 @@ describe('OSEditorView', () => {
       {
         type: 'workerLost',
         revision: 1n,
-        reason: 'no Worker is connected to this Space',
+        reason: 'no OS host is connected',
       },
     )
     render(<Harness start={m} />)
-    expect(screen.getByText('No Worker online')).toBeTruthy()
+    expect(screen.getByText('No OS host')).toBeTruthy()
     expect(screen.getByText(/Your\s+draft is kept/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })

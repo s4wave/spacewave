@@ -36,6 +36,7 @@ import {
 } from './kconfig/KconfigEditor.js'
 import { KconfigResolution } from './kconfig/KconfigResolution.js'
 import type { DownloadsPicker } from './OfflineDownloads.js'
+import { OSHostPicker } from './OSHostPicker.js'
 import { OSSetupForm, type LayerBrowserSlot } from './OSSetupForm.js'
 
 /** OSEditorTab is the view of the OS Editor: Setup, a Kconfig domain or Build. */
@@ -211,6 +212,8 @@ export function OSEditorView({
           ),
         }}
       />
+
+      <OSHostPicker />
 
       <EditorNotices
         model={model}

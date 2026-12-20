@@ -1,0 +1,38 @@
+---
+title: "OS host picker: choose, connect, lose and retry"
+---
+stateDiagram-v2
+  s0: Reading Devices
+  s1: Could not read Devices
+  s2: Host removed
+  s3: Host unavailable
+  s4: Connecting
+  s5: No OS host
+  s6: Choose a host
+  s7: Connected
+  s8: Host refused
+  [*] --> s0
+  s0 --> s1: read failed
+  s0 --> s2: read
+  s0 --> s3: read
+  s0 --> s4: read
+  s0 --> s5: read
+  s0 --> s6: read
+  s1 --> s0: retry
+  s2 --> s3: host offline
+  s2 --> s4: host ready or choose host
+  s3 --> s2: host gone
+  s3 --> s4: host ready or choose host
+  s4 --> s2: host gone
+  s4 --> s3: host offline
+  s4 --> s7: own Device or host answered
+  s5 --> s6: Device changed
+  s6 --> s4: choose host
+  s6 --> s5: Device changed
+  s7 --> s2: host gone
+  s7 --> s3: host offline
+  s7 --> s4: link lost or choose host
+  s4 --> s8: host refused
+  s8 --> s2: host gone
+  s8 --> s3: host offline
+  s8 --> s4: retry or choose host
