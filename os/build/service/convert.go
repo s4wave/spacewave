@@ -389,10 +389,47 @@ func taskSnapshotToProto(ts *os_build.TaskSnapshot, kind string) *BuildTaskSnaps
 		Failed:         ts.Failed,
 		Canceled:       ts.Canceled,
 		FailError:      ts.FailError,
-		Logs:           slices.Clone(ts.Logs),
+		Logs:           boundSnapshotTaskLogs(ts.Logs),
 		Outputs:        outputs,
 		Inputs:         inputs,
 	}
+}
+
+const (
+	// maxSnapshotTaskLogLines caps per-task log preview lines embedded in
+	// BuildRunSnapshot; full task logs stream via WatchBuildTaskLogs.
+	maxSnapshotTaskLogLines = 32
+	// maxSnapshotTaskLogLineBytes bounds a single compiler command line in
+	// BuildRunSnapshot so a 217+ task graph stays well below the 10 MB SRPC cap.
+	maxSnapshotTaskLogLineBytes = 512
+	// maxSnapshotTaskLogBytes bounds total log preview bytes per task.
+	maxSnapshotTaskLogBytes = 4096
+)
+
+// boundSnapshotTaskLogs returns the bounded chronological tail of logs so large
+// package-graph BuildRunSnapshots never exceed the SRPC frame size limit.
+func boundSnapshotTaskLogs(logs []string) []string {
+	// Return nil immediately when the task has no recorded logs.
+	if len(logs) == 0 {
+		return nil
+	}
+
+	// Collect lines from the end while staying within line and byte budgets.
+	tail := make([]string, 0, min(len(logs), maxSnapshotTaskLogLines))
+	totalBytes := 0
+	for i := len(logs) - 1; i >= 0 && len(tail) < maxSnapshotTaskLogLines; i-- {
+		line := logs[i]
+		if len(line) > maxSnapshotTaskLogLineBytes {
+			line = line[:maxSnapshotTaskLogLineBytes-3] + "..."
+		}
+		if len(tail) > 0 && totalBytes+len(line) > maxSnapshotTaskLogBytes {
+			break
+		}
+		tail = append(tail, line)
+		totalBytes += len(line)
+	}
+	slices.Reverse(tail)
+	return tail
 }
 
 // attachOutcome populates the BuildRunSnapshot.Outcome oneof matching out.Phase.
