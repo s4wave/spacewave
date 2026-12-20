@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/util/refcount"
+	"github.com/s4wave/spacewave/db/block"
 )
 
 // RefCountTx wraps an engine transaction with a refcount reference.
@@ -63,9 +64,15 @@ func (r *RefCountTx) GetObjectBodiesBatchPageConditional(
 	return GetObjectBodiesBatchPageConditional(ctx, r.tx, keys, known, byteBudget)
 }
 
+// DecodeObjectBodies decodes object bodies through the wrapped transaction.
+func (r *RefCountTx) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*ObjectBody, bool, error) {
+	return DecodeObjectBodies(ctx, r.tx, keys, ctor)
+}
+
 // _ is a type assertion
 var (
 	_ Tx                           = (*RefCountTx)(nil)
 	_ ObjectRootRefBatcher         = (*RefCountTx)(nil)
 	_ ConditionalObjectBodyBatcher = (*RefCountTx)(nil)
+	_ ObjectBodyDecoder            = (*RefCountTx)(nil)
 )

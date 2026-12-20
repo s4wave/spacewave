@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
@@ -46,6 +47,11 @@ func (w *WorldState) GetObjectBodiesBatchPageConditional(
 	byteBudget int,
 ) ([]*world.ObjectBody, uint32, uint64, error) {
 	return world.GetObjectBodiesBatchPageConditional(ctx, w.WorldState, keys, known, byteBudget)
+}
+
+// DecodeObjectBodies decodes object bodies through the wrapped state.
+func (w *WorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*world.ObjectBody, bool, error) {
+	return world.DecodeObjectBodies(ctx, w.WorldState, keys, ctor)
 }
 
 func objectKeyForLogging(key string) string {

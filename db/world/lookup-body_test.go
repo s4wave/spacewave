@@ -177,4 +177,47 @@ func TestBodyReadsReportLostRootBlock(t *testing.T) {
 	}
 }
 
+// TestLookupObjectBodyRepeatSkipsStore pins the store reads of a repeated
+// typed body lookup on a local World. The lookup decodes the root block
+// through the block cursor, so the decoded-block cache answers the repeat and
+// the store serves no block, as for the object's other records. A byte read
+// fetches the body from the store on every lookup.
+func TestLookupObjectBodyRepeatSkipsStore(t *testing.T) {
+	// Seed an object with a body.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	state, _, err := world.CreateWorldObject(ctx, world.NewEngineWorldState(tb.Engine, true), "example/body", func(cursor *block.Cursor) error {
+		cursor.SetBlock(block_mock.NewExample("retained value"), true)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	world.ReleaseObjectState(state)
+
+	// Look the body up twice, each in its own read snapshot.
+	ws := world.NewEngineWorldState(tb.Engine, false)
+	lookup := func() block.ReadCounterSnapshot {
+		ctx, counter := block.WithReadCounter(ctx)
+		value, err := world.LookupObjectBody[block_mock.Example](ctx, ws, "example/body")
+		if err != nil || value.GetMsg() != "retained value" {
+			t.Fatalf("body = %v, error = %v", value, err)
+		}
+		return counter.Snapshot()
+	}
+	first, repeat := lookup(), lookup()
+	t.Logf("store reads: first %d, repeat %d; cache hits: first %d, repeat %d",
+		first.BlockReadCount, repeat.BlockReadCount, first.DecodedBlockCacheHitCount, repeat.DecodedBlockCacheHitCount)
+
+	// Require the repeat to read nothing from the store.
+	if repeat.BlockReadCount != 0 || repeat.DecodedBlockCacheHitCount == 0 {
+		t.Fatalf("repeat lookup read %d store blocks and %d cached, want 0 and some",
+			repeat.BlockReadCount, repeat.DecodedBlockCacheHitCount)
+	}
+}
+
 var _ world.WorldState = (*bodyOnlyWorld)(nil)

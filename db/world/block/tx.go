@@ -104,6 +104,15 @@ func (t *Tx) GetObjectBodiesBatchPageConditional(
 	return bodies, consumed, seqno, err
 }
 
+// DecodeObjectBodies decodes object bodies while holding the read lock.
+func (t *Tx) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) (bodies []*world.ObjectBody, ok bool, err error) {
+	err = t.locked(ctx, false, func() error {
+		bodies, ok, err = t.state.DecodeObjectBodies(ctx, keys, ctor)
+		return err
+	})
+	return bodies, ok, err
+}
+
 // WaitSeqno waits for the seqno of the world state to be >= value.
 // Returns the seqno when the condition is reached.
 // If value == 0, this might return immediately unconditionally.

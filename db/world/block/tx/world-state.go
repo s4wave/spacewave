@@ -110,6 +110,19 @@ func (w *WorldState) GetObjectBodiesBatchPageConditional(
 	return world.GetObjectBodiesBatchPageConditional(ctx, w.world, keys, known, byteBudget)
 }
 
+// DecodeObjectBodies decodes object bodies through the wrapped state.
+func (w *WorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*world.ObjectBody, bool, error) {
+	// Hold the WorldState lock while decoding.
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+
+	// Reject reads after the WorldState is discarded.
+	if w.discarded {
+		return nil, false, tx.ErrDiscarded
+	}
+	return world.DecodeObjectBodies(ctx, w.world, keys, ctor)
+}
+
 // WaitSeqno waits for the seqno of the world state to be >= value.
 // Returns the seqno when the condition is reached.
 // If value == 0, this might return immediately unconditionally.

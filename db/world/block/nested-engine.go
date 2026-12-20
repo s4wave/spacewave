@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/tx"
@@ -264,6 +265,11 @@ func (t *nestedTx) GetObjectBodiesBatchPageConditional(
 	byteBudget int,
 ) ([]*world.ObjectBody, uint32, uint64, error) {
 	return world.GetObjectBodiesBatchPageConditional(ctx, t.Tx, keys, known, byteBudget)
+}
+
+// DecodeObjectBodies decodes object bodies through the wrapped transaction.
+func (t *nestedTx) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*world.ObjectBody, bool, error) {
+	return world.DecodeObjectBodies(ctx, t.Tx, keys, ctor)
 }
 
 // _ is a type assertion

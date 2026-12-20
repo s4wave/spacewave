@@ -221,19 +221,22 @@ func readObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out
 // root block that storage lacks sets MissingRoot instead of failing, so a
 // batch can answer the other keys.
 func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_lookup.Cursor, objKey string) (*ObjectBody, error) {
-	return lookupObjectBodyFromConditional(ctx, ws, root, objKey, ObjectBodyVersion{}, 0)
+	return readObjectBodyFrom(ctx, ws, root, objKey, ObjectBodyVersion{}, 0, nil)
 }
 
-// lookupObjectBodyFromConditional reads one object's body entry and skips the
-// root block fetch when ws is read-only and the authorized object's (Rev,
-// ModSeqno) matches a non-zero known version at or before pageSeqno.
-func lookupObjectBodyFromConditional(
+// readObjectBodyFrom reads one object's body entry. It skips the root block
+// fetch when ws is read-only and the authorized object's (Rev, ModSeqno)
+// matches a non-zero known version at or before pageSeqno. With a non-nil
+// ctor it decodes the root block through the block cursor into
+// ObjectBody.decoded instead of fetching its bytes.
+func readObjectBodyFrom(
 	ctx context.Context,
 	ws WorldState,
 	root *bucket_lookup.Cursor,
 	objKey string,
 	known ObjectBodyVersion,
 	pageSeqno uint64,
+	ctor func() block.Block,
 ) (*ObjectBody, error) {
 	// Acquire the requested object state for the body read.
 	out := &ObjectBody{ObjectKey: objKey}
@@ -282,9 +285,28 @@ func lookupObjectBodyFromConditional(
 		root = followed
 	}
 
+	// Decode the root block for an in-process caller. The cursor answers from
+	// the decoded-block cache, refreshes store state, and keeps the block with
+	// its decoded refs. Its transaction is writable, so a cache hit is a
+	// private copy unless the type is block.DecodedBlockShareable. An empty
+	// root decodes as ctor's empty block; a lost one reports
+	// block.ErrNotFound.
+	_, bcs := root.BuildTransactionAtRef(nil, rootRef.GetRootRef())
+	if ctor != nil {
+		blk, err := bcs.Unmarshal(ctx, ctor)
+		switch {
+		case err == nil:
+			out.decoded = blk
+		case errors.Is(err, block.ErrNotFound):
+			out.MissingRoot = rootRef.GetRootRef().Clone()
+		default:
+			return nil, err
+		}
+		return out, nil
+	}
+
 	// Fetch the root block. A store reports an absent root block either as
 	// not found or as block.ErrNotFound; both mean the object's data is lost.
-	_, bcs := root.BuildTransactionAtRef(nil, rootRef.GetRootRef())
 	body, keep, found, err := bcs.FetchWithKeep(ctx)
 	if err != nil && !errors.Is(err, block.ErrNotFound) {
 		return nil, err

@@ -3,6 +3,7 @@ package world_block
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -33,4 +34,17 @@ func (e *EngineTx) GetObjectBodiesBatchPageConditional(
 		return err
 	})
 	return bodies, consumed, seqno, err
+}
+
+// DecodeObjectBodies decodes object bodies in one transaction.
+func (e *EngineTx) DecodeObjectBodies(
+	ctx context.Context,
+	keys []string,
+	ctor func() block.Block,
+) (bodies []*world.ObjectBody, ok bool, err error) {
+	err = e.performOp(ctx, func(tx *Tx) error {
+		bodies, ok, err = tx.DecodeObjectBodies(ctx, keys, ctor)
+		return err
+	})
+	return bodies, ok, err
 }

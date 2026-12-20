@@ -3,6 +3,7 @@ package world
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -51,6 +52,60 @@ type ObjectBody struct {
 	// set when the store served the block without them; see
 	// block.Cursor.FetchWithKeep. It never crosses a process boundary.
 	keep func(context.Context, []*block.BlockRef)
+	// decoded is the body decoded with an ObjectBodyDecoder caller's
+	// constructor, in place of Body. It never crosses a process boundary.
+	decoded block.Block
+}
+
+// ObjectBodyDecoder is an optional WorldState interface for a state that reads
+// object root blocks in process. A wrapper records and checks the keys as it
+// does for a page. A state that refuses raw World access, or that reads blocks
+// across a process boundary, does not implement it.
+type ObjectBodyDecoder interface {
+	// DecodeObjectBodies answers keys as GetObjectBodiesBatch does, in order
+	// and at one World revision, but decodes each existing body with ctor
+	// through the block cursor instead of returning its bytes, so the
+	// decoded-block cache answers a repeated read without the store. Each
+	// body belongs to the caller unless its type declares
+	// block.DecodedBlockShareable. ok is false when the state cannot decode
+	// in process, and the caller then reads bytes.
+	DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) (bodies []*ObjectBody, ok bool, err error)
+}
+
+// DecodeObjectBodies decodes the bodies of keys through ws when ws implements
+// ObjectBodyDecoder. ok is false when it does not or cannot decode in process.
+func DecodeObjectBodies(ctx context.Context, ws WorldState, keys []string, ctor func() block.Block) ([]*ObjectBody, bool, error) {
+	decoder, ok := ws.(ObjectBodyDecoder)
+	if !ok {
+		return nil, false, nil
+	}
+	return decoder.DecodeObjectBodies(ctx, keys, ctor)
+}
+
+// LookupObjectBodiesDecoded implements ObjectBodyDecoder for a store that reads
+// one revision in process, such as a block World state. It reads each body as
+// LookupObjectBodiesPage does, through one World storage cursor with up to
+// width lookups in flight, and decodes it with ctor. Every body is answered,
+// since no page envelope bounds an in-process result.
+func LookupObjectBodiesDecoded(ctx context.Context, ws WorldState, keys []string, ctor func() block.Block, width int) ([]*ObjectBody, error) {
+	// An empty request reads nothing.
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	// Decode every body through one storage cursor with width in flight.
+	var bodies []*ObjectBody
+	err := ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
+		var err error
+		bodies, _, err = getObjectBodiesBatchPageIndexed(ctx, keys, math.MaxInt, width, func(ctx context.Context, i int) (*ObjectBody, error) {
+			return readObjectBodyFrom(ctx, ws, root, keys[i], ObjectBodyVersion{}, 0, ctor)
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return bodies, nil
 }
 
 // ConditionalObjectBodyBatcher is an optional interface implemented by
@@ -227,7 +282,7 @@ func LookupObjectBodiesPageConditional(
 			if allowSkip && i < len(known) {
 				kv = known[i]
 			}
-			return lookupObjectBodyFromConditional(ctx, ws, root, keys[i], kv, seqno)
+			return readObjectBodyFrom(ctx, ws, root, keys[i], kv, seqno, nil)
 		})
 		return err
 	})
@@ -360,8 +415,13 @@ func LookupObjectBodies[T any, PT block.Ptr[T]](
 	ws WorldState,
 	objKeys []string,
 ) ([]*ObjectBodyResult[PT], error) {
-	// Fetch serialized object bodies in the requested key order.
-	bodies, err := GetObjectBodiesBatch(ctx, ws, objKeys)
+	// Decode the bodies in process when the state can, so the decoded-block
+	// cache answers repeats. Otherwise fetch serialized bodies in key order.
+	ctor := func() block.Block { return PT(new(T)) }
+	bodies, decoded, err := DecodeObjectBodies(ctx, ws, objKeys, ctor)
+	if err == nil && !decoded {
+		bodies, err = GetObjectBodiesBatch(ctx, ws, objKeys)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +433,15 @@ func LookupObjectBodies[T any, PT block.Ptr[T]](
 			ObjectKey:   body.ObjectKey,
 			Exists:      body.Exists,
 			MissingRoot: body.MissingRoot,
+		}
+		if body.decoded != nil {
+			out, ok := body.decoded.(PT)
+			if !ok {
+				return nil, block.ErrUnexpectedType
+			}
+			result.Body = out
+			results[i] = result
+			continue
 		}
 		if body.Exists && body.MissingRoot == nil {
 			result.Body = PT(new(T))

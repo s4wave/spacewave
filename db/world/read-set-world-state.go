@@ -3,6 +3,7 @@ package world
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/net/peer"
@@ -135,6 +136,13 @@ func (s *readSetWorldState) GetObjectBodiesBatchPageConditional(
 ) ([]*ObjectBody, uint32, uint64, error) {
 	s.reads.addKeys(keys...)
 	return GetObjectBodiesBatchPageConditional(ctx, s.WorldState, keys, known, byteBudget)
+}
+
+// DecodeObjectBodies records the object keys and decodes through the wrapped
+// state.
+func (s *readSetWorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*ObjectBody, bool, error) {
+	s.reads.addKeys(keys...)
+	return DecodeObjectBodies(ctx, s.WorldState, keys, ctor)
 }
 
 // HasObject records the object key.

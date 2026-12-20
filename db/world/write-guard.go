@@ -842,6 +842,11 @@ func (s *guardedWorldState) GetObjectBodiesBatchPageConditional(
 	return GetObjectBodiesBatchPageConditional(ctx, s.ws, keys, known, byteBudget)
 }
 
+// DecodeObjectBodies decodes object bodies through the wrapped state.
+func (s *guardedWorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*ObjectBody, bool, error) {
+	return DecodeObjectBodies(ctx, s.ws, keys, ctor)
+}
+
 // WaitObjectRev waits through the wrapped state.
 func (s *guardedWorldState) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
 	return WaitObjectRev(ctx, s.ws, key, rev, ignoreNotFound)

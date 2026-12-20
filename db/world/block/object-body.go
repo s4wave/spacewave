@@ -3,6 +3,7 @@ package world_block
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -39,5 +40,20 @@ func (t *WorldState) GetObjectBodiesBatchPageConditional(
 	return world.LookupObjectBodiesPageConditional(ctx, t, keys, known, byteBudget, objectBodyLookahead)
 }
 
+// DecodeObjectBodies decodes object bodies in process through the block
+// cursor, so the decoded-block cache answers repeated reads. Lookahead matches
+// GetObjectBodiesBatchPage.
+func (t *WorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*world.ObjectBody, bool, error) {
+	width := objectBodyLookahead
+	if t.write {
+		width = 1
+	}
+	bodies, err := world.LookupObjectBodiesDecoded(ctx, t, keys, ctor, width)
+	return bodies, err == nil, err
+}
+
 // _ is a type assertion.
-var _ world.ConditionalObjectBodyBatcher = (*WorldState)(nil)
+var (
+	_ world.ConditionalObjectBodyBatcher = (*WorldState)(nil)
+	_ world.ObjectBodyDecoder            = (*WorldState)(nil)
+)
