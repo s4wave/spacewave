@@ -3,6 +3,7 @@ import { LuTrash2 } from 'react-icons/lu'
 
 import type { LayerPlan } from '@go/github.com/s4wave/spacewave/os/workspace/authoring.pb.js'
 import {
+  DownloadsMode,
   SystemSourceMode,
   type SkiffOSWorkspace,
 } from '@go/github.com/s4wave/spacewave/os/workspace/workspace.pb.js'
@@ -150,15 +151,66 @@ export function OSSetupForm({
       <ProjectSourceFacts workspace={workspace} source={source} />
 
       {downloads && (
-        <OfflineDownloads
-          workspace={workspace}
-          editable={editable}
-          onChange={onChange}
-          picker={downloads}
-        />
+        <details className="flex flex-col gap-2">
+          <summary className="text-foreground-alt focus-ring min-h-viewer-press cursor-pointer content-center rounded font-medium">
+            Advanced
+          </summary>
+          <div className="flex flex-col gap-3 pt-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-foreground-alt">Downloads source</span>
+              <select
+                aria-label="Downloads mode"
+                value={String(effectiveDownloadsMode(workspace))}
+                disabled={!editable}
+                onChange={(e) =>
+                  set('downloadsMode', Number(e.target.value) as DownloadsMode)
+                }
+                className={fieldClass}
+              >
+                <option value={String(DownloadsMode.SHARED_CACHE)}>
+                  Shared Space cache (default)
+                </option>
+                <option value={String(DownloadsMode.FIXED_SNAPSHOT)}>
+                  Fixed offline snapshot
+                </option>
+              </select>
+            </label>
+            {effectiveDownloadsMode(workspace) ===
+            DownloadsMode.FIXED_SNAPSHOT ? (
+              <OfflineDownloads
+                workspace={workspace}
+                editable={editable}
+                onChange={(next) =>
+                  onChange({
+                    ...next,
+                    downloadsMode: DownloadsMode.FIXED_SNAPSHOT,
+                  })
+                }
+                picker={downloads}
+              />
+            ) : (
+              <p className="text-foreground-alt/70 max-w-prose">
+                New archives are verified against pinned package hashes and
+                merged into this Space&apos;s growing UnixFS downloads cache.
+                Each build plan freezes an immutable snapshot for the offline
+                sandbox.
+              </p>
+            )}
+          </div>
+        </details>
       )}
     </div>
   )
+}
+
+/** effectiveDownloadsMode mirrors the backend default without migrating saved configs. */
+function effectiveDownloadsMode(workspace: SkiffOSWorkspace): DownloadsMode {
+  if (workspace.downloadsMode) {
+    return workspace.downloadsMode
+  }
+  return workspace.downloadsSourceKey?.trim()
+    ? DownloadsMode.FIXED_SNAPSHOT
+    : DownloadsMode.SHARED_CACHE
 }
 
 // ProjectSourceFacts shows the project's pinned sources and, under them,
