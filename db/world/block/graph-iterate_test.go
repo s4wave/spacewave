@@ -144,22 +144,28 @@ func TestIterateGraphQuads(t *testing.T) {
 	}
 }
 
-// TestGraphQuadsKVUseBatchCollector checks that a Cayley KV World reaches its
-// store's batch collector for one-filter lookups and iterations. The KV store
-// has no cursor streamer, and its plain handle iterator reads each quad's
-// primitives one at a time, which made production cold starts read the
-// graph roughly a hundred times more slowly.
-func TestGraphQuadsKVUseBatchCollector(t *testing.T) {
+// TestGraphQuadsKVUseBatchedReads checks that a Cayley KV World reaches its
+// store's batched reads for one-filter lookups and iterations: lookups
+// through the batch collector, and iterations through the store's streamer,
+// which reads in the collector's batches and holds one batch of quads. The
+// plain handle iterator reads each quad's primitives one at a time, which
+// made production cold starts read the graph roughly a hundred times more
+// slowly, and collecting a whole filter held every edge during KeyIndex
+// builds.
+func TestGraphQuadsKVUseBatchedReads(t *testing.T) {
+	// Open a Cayley KV World and its graph store.
 	ctx := t.Context()
 	ws := newIterateTestWorld(t, ctx, WorldFormat_WORLD_FORMAT_CAYLEY_KV, 4)
 	graphHd, err := ws.graph(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := graphHd.QuadStore.(graphQuadStreamer); ok {
-		t.Skip("the KV store streams from its cursor; the batch fallback is unused")
+
+	// Iterations stream, and lookups collect in batches.
+	if _, ok := graphHd.QuadStore.(graphQuadStreamer); !ok {
+		t.Fatal("KV World has no streamer; iterations would collect every quad of the filter before the callback runs")
 	}
 	if ws.format.batchCollector(graphHd.QuadStore, 1) == nil {
-		t.Fatal("KV World has no one-filter batch collector; lookups and iterations would read each quad's primitives one at a time")
+		t.Fatal("KV World has no one-filter batch collector; lookups would read each quad's primitives one at a time")
 	}
 }

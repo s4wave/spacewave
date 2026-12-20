@@ -15,7 +15,7 @@ import (
 )
 
 // graphQuadStreamer streams the quads matching a filter from the store's own
-// cursor, one at a time.
+// cursor, one at a time, holding a bounded part of the result.
 type graphQuadStreamer interface {
 	// IterateFilteredQuads calls cb with each quad matching the filter until
 	// cb returns false or an error.
@@ -162,11 +162,13 @@ func (t *WorldState) lookupGraphQuadsOnWorld(ctx context.Context, filter world.G
 	return results[0], nil
 }
 
-// iterateGraphQuadsOnWorld streams one filter's quads from the graph store's
-// cursor within one storage read scope, holding only the current quad. A
-// store without a cursor streamer, such as the Cayley KV store, collects the
-// filter through its batch collector and forwards the result: reading each
-// quad's primitives one at a time costs far more than holding the slice.
+// iterateGraphQuadsOnWorld streams one filter's quads from the graph store
+// within one storage read scope. A store with a streamer bounds what it
+// holds: nodegraph holds the current quad, and the Cayley KV store one batch
+// of quads read with its collector's batched primitive reads. A store
+// without one collects the filter through its batch collector and forwards
+// the result: reading each quad's primitives one at a time costs far more
+// than holding the slice.
 func (t *WorldState) iterateGraphQuadsOnWorld(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
 	// Hold one storage read operation for the entire read.
 	ctx, worldGraph, release, err := t.beginGraphRead(ctx)
