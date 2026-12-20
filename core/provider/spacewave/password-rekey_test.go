@@ -129,6 +129,10 @@ func TestRekeyLegacyPassword(t *testing.T) {
 	}
 
 	t.Run("login", func(t *testing.T) {
+		// Skip the seconds and 1GiB each of the three derivations costs at the
+		// default scrypt cost.
+		auth_method_password.LowerScryptCostForTest(t, 10)
+
 		// An account a GoScript v0.5.5 build created stores only the legacy key.
 		username, password := "rekey-user", []byte(strings.Repeat("p", 70))
 		legacyPriv, ok, err := auth_method_password.LegacyKeyWithUsernamePassword(username, password)
