@@ -27,7 +27,8 @@ func (b *BlockStore) ListRoots(ctx context.Context, prefix string, fn func(block
 // another device wrote, brings the block's bytes and refs from the read path
 // into the same change, so the local store never holds a root on a block it
 // has not stored. A block the read path holds without its refs refuses the
-// change.
+// change, unless the local store dropped its child lists, as localRootEntry
+// describes.
 func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntry, roots []block.NamedRoot) error {
 	// Index the blocks the change stores itself.
 	batch := make(map[string]struct{}, len(entries))
@@ -57,7 +58,15 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 }
 
 // localRootEntry returns the entry that stores ref locally with its refs, or
-// nil when the local store holds it.
+// nil when the local store holds it. It refuses a block the read path holds
+// without its refs, since a store that keeps child lists would store it as a
+// leaf and collect its children. A store that dropped its lists records no
+// refs and never collects, so it takes such a block: every listless block
+// uploads without refs, and a root moving onto one whose local bytes were
+// evicted brings it back from the backend this way.
+//
+// Cost per call: one local existence read; for a block the local store lacks,
+// one read path block read.
 func (b *BlockStore) localRootEntry(ctx context.Context, ref *block.BlockRef) (*block.PutBatchEntry, error) {
 	// Skip a block the local store holds.
 	found, err := b.Store.GetBlockExists(ctx, ref)
@@ -73,10 +82,16 @@ func (b *BlockStore) localRootEntry(ctx context.Context, ref *block.BlockRef) (*
 	if stored == nil {
 		return nil, fmt.Errorf("local provider root: %w", block.NotFoundError(ref))
 	}
-	if !stored.RefsSource.Recorded() {
+	if !stored.RefsSource.Recorded() && !b.listsDropped() {
 		return nil, errors.Wrap(block.ErrRefsUnknown, ref.MarshalString())
 	}
 	return &block.PutBatchEntry{Ref: ref, Data: stored.Data, Refs: stored.Refs, RefsKnown: stored.RefsSource.Asserted()}, nil
+}
+
+// listsDropped reports whether the local store is a volume that dropped its
+// child lists.
+func (b *BlockStore) listsDropped() bool {
+	return b.placement != nil && listsDropped(b.placement.tracker)
 }
 
 // PinRoot forwards a reader pin to the underlying store.

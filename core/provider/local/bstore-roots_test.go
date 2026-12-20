@@ -115,3 +115,53 @@ func TestSetRootsBringsRemoteRootBlock(t *testing.T) {
 		t.Fatalf("pinned block after collection = %v, %v; want stored", found, err)
 	}
 }
+
+// TestSetRootsListlessEvicted checks that on a Volume that dropped its child
+// lists a root moves onto, and a reader pins, a block only the read path
+// holds without its refs, as a listless block whose local bytes were evicted
+// after it uploaded without refs: the store takes the bytes back, and the
+// block reads.
+func TestSetRootsListlessEvicted(t *testing.T) {
+	// Serve two blocks without refs from the read path only.
+	ctx := t.Context()
+	source := newBatchForwardTestStore()
+	evicted, _, err := source.PutBlock(ctx, []byte("evicted listless root"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedRef, _, err := source.PutBlock(ctx, []byte("evicted listless pin"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vol, err := volume_kvtx.NewVolume(ctx, "test/listless", store_kvkey.NewDefaultKVKey(), store_kvtx_inmem.NewStore(),
+		&store_kvtx.Config{SkipChildLists: true}, false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = vol.Close() })
+	store := &BlockStore{
+		ForwardingStore: bstore.ForwardingStore{Store: block_store.NewStore("dest", vol), ReadStore: source},
+		placement:       &placementState{tracker: vol},
+	}
+
+	// The move brings the block back and sets the root.
+	if err := store.SetRoots(ctx, nil, []block.NamedRoot{{Name: "head", Ref: evicted}}); err != nil {
+		t.Fatalf("move onto an evicted listless block: %v", err)
+	}
+	if held, err := vol.GetRoot(ctx, "head"); err != nil || !held.EqualsRef(evicted) {
+		t.Fatalf("root = %v, %v; want the evicted block", held, err)
+	}
+	if _, found, err := vol.GetBlock(ctx, evicted); err != nil || !found {
+		t.Fatalf("evicted block after the move found=%v err=%v", found, err)
+	}
+
+	// A pin brings its block back too.
+	release, err := store.PinRoot(ctx, pinnedRef)
+	if err != nil {
+		t.Fatalf("pin of an evicted listless block: %v", err)
+	}
+	release()
+	if found, err := vol.GetBlockExists(ctx, pinnedRef); err != nil || !found {
+		t.Fatalf("pinned block found=%v err=%v", found, err)
+	}
+}
