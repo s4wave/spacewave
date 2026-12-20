@@ -1572,3 +1572,24 @@ func findSymbolByName(entries []*os_kconfig.SymbolEntry, name string) *os_kconfi
 	}
 	return nil
 }
+
+// TestGeneratedBuildrootEnvironment separates computed paths from explicit settings.
+func TestGeneratedBuildrootEnvironment(t *testing.T) {
+	// Model an imported full config and a handwritten fragment with the same lines.
+	d := os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT
+	fragment := "BR2_DEFCONFIG=\"/tmp/in/skiffos/config\"\nBR2_EXTERNAL_NAMES=\"SKIFFOS\"\nBR2_EXTERNAL_SKIFFOS_PATH=\"/tmp/in/skiffos/ext\"\nBR2_EXTERNAL_SKIFFOS_VERSION=\"1\"\nBR2_PACKAGE_JQ=y\n"
+	generated := "#\n# Automatically generated file; DO NOT EDIT.\n# Buildroot 2026.11 Configuration\n#\n" + fragment
+	got := applyEditsToOverrides(d, generated, nil)
+	if len(got) != 1 || got["BR2_PACKAGE_JQ"] != "y" {
+		t.Fatalf("generated overrides: %v", got)
+	}
+	if len(applyEditsToOverrides(d, fragment, nil)) != 5 {
+		t.Fatal("lost an explicit setting")
+	}
+
+	// A new edit must still undergo validation even for a computed field.
+	edits := []*os_kconfig.KconfigEdit{{Domain: d, SymbolName: "BR2_DEFCONFIG", Value: "/requested"}}
+	if applyEditsToOverrides(d, generated, edits)["BR2_DEFCONFIG"] != "/requested" {
+		t.Fatal("lost a new edit")
+	}
+}

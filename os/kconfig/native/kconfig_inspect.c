@@ -446,7 +446,9 @@ static void emit_symbols(struct menu_table *mt)
 		size_t j;
 		bool first_item;
 
-		if (!sym || !sym->name || !sym->name[0])
+		/* A quoted literal such as "aarch64" is not a setting. Emitting it
+		 * would shadow BR2_aarch64 when the client adds domain prefixes. */
+		if (!sym || !sym->name || !sym->name[0] || (sym->flags & SYMBOL_CONST))
 			continue;
 
 		mrec = find_menu_for_sym(mt, sym);
