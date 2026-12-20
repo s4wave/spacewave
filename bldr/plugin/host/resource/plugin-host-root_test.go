@@ -8,70 +8,10 @@ import (
 	desktop_tray "github.com/s4wave/spacewave/bldr/desktop/tray"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
 	"github.com/s4wave/spacewave/bldr/resource"
+	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	sdk_plugin_host "github.com/s4wave/spacewave/bldr/sdk/plugin/host"
 )
-
-type testResourceClientContext struct {
-	ctx context.Context
-
-	nextID   uint32
-	muxes    map[uint32]srpc.Invoker
-	values   map[uint32]any
-	releases map[uint32]func()
-}
-
-func newTestResourceClientContext(ctx context.Context) *testResourceClientContext {
-	return &testResourceClientContext{
-		ctx:      ctx,
-		muxes:    make(map[uint32]srpc.Invoker),
-		values:   make(map[uint32]any),
-		releases: make(map[uint32]func()),
-	}
-}
-
-func (c *testResourceClientContext) Context() context.Context {
-	return c.ctx
-}
-
-func (c *testResourceClientContext) AddResource(mux srpc.Invoker, releaseFn func()) (uint32, error) {
-	return c.AddResourceValue(mux, nil, releaseFn)
-}
-
-func (c *testResourceClientContext) AddResourceValue(mux srpc.Invoker, value any, releaseFn func()) (uint32, error) {
-	// Retain a new resource identifier with its mux, value and release callback.
-	c.nextID++
-	resourceID := c.nextID
-	c.muxes[resourceID] = mux
-	c.values[resourceID] = value
-	c.releases[resourceID] = releaseFn
-	return resourceID, nil
-}
-
-func (c *testResourceClientContext) ReleaseResource(resourceID uint32) bool {
-	// Release the retained resource and remove its mock client records.
-	releaseFn := c.releases[resourceID]
-	if releaseFn == nil {
-		return false
-	}
-	delete(c.muxes, resourceID)
-	delete(c.values, resourceID)
-	delete(c.releases, resourceID)
-	releaseFn()
-	return true
-}
-
-func (c *testResourceClientContext) GetResourceValue(resourceID uint32) (any, error) {
-	value, ok := c.values[resourceID]
-	if !ok {
-		return nil, resource.ErrResourceNotFound
-	}
-	return value, nil
-}
-
-func (c *testResourceClientContext) GetAttachedResource(id uint32) (srpc.Client, error) {
-	return nil, resource.ErrResourceNotFound
-}
 
 func TestPluginHostRootReportsInitialCapabilityRegistrationTerminalState(t *testing.T) {
 	// Verify completed capability registration reports success when the plugin root is released.
@@ -126,86 +66,94 @@ func TestPluginHostRootReportsInitialCapabilityRegistrationTerminalState(t *test
 }
 
 func TestPluginHostRootAccessDesktopTrayUsesProcessLifetimeRoot(t *testing.T) {
-	// Create a plugin root that accesses the process-lifetime desktop tray.
-	ctx := context.Background()
+	// Serve a plugin root that accesses the process-lifetime desktop tray.
+	ctx := t.Context()
 	hostRoot := plugin_host_root.NewRoot()
 	pluginRoot := NewPluginHostRoot(nil, "test-plugin", "main", nil, nil, nil, hostRoot, "atoms", "volume", nil)
-	pluginClient := newTestResourceClientContext(ctx)
+	client, rootClient := newTestResourceClient(t, pluginRoot.GetMux())
 
-	// Access the desktop tray and verify its plugin resource exposes registration.
-	resp, err := pluginRoot.AccessDesktopTray(
-		resource_server.WithResourceClientContext(ctx, pluginClient),
+	// Access the desktop tray through the plugin host service.
+	resp, err := sdk_plugin_host.NewSRPCPluginHostResourceServiceClient(rootClient).AccessDesktopTray(
+		ctx,
 		&sdk_plugin_host.AccessDesktopTrayRequest{},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	trayMux := pluginClient.muxes[resp.GetResourceId()]
-	query, ok := trayMux.(srpc.QueryableInvoker)
-	if !ok {
-		t.Fatal("expected queryable tray resource mux")
+	trayRef := client.CreateResourceReference(resp.GetResourceId())
+	defer trayRef.Release()
+	trayClient, err := trayRef.GetClient()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !query.HasServiceMethod(
-		desktop_tray.SRPCDesktopTrayResourceServiceServiceID,
-		"RegisterDesktopTrayEntry",
-	) {
-		t.Fatal("expected desktop tray service on plugin-accessible resource")
-	}
+	tray := desktop_tray.NewSRPCDesktopTrayResourceServiceClient(trayClient)
 
-	// Register a desktop tray entry through the process-lifetime root mux.
-	regClient := newTestResourceClientContext(ctx)
-	tray := desktop_tray.NewSRPCDesktopTrayResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(hostRoot.GetMux()))))
-	regResp, err := tray.RegisterDesktopTrayEntry(
-		resource_server.WithResourceClientContext(ctx, regClient),
-		&desktop_tray.RegisterDesktopTrayEntryRequest{
-			Entry: &desktop_tray.DesktopTrayEntry{
-				Id:      "status",
-				Kind:    desktop_tray.DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
-				Label:   "Runtime",
-				Enabled: true,
-			},
+	// Register a tray entry through the accessed tray.
+	regResp, err := tray.RegisterDesktopTrayEntry(ctx, &desktop_tray.RegisterDesktopTrayEntryRequest{
+		Entry: &desktop_tray.DesktopTrayEntry{
+			Id:      "status",
+			Kind:    desktop_tray.DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
+			Label:   "Runtime",
+			Enabled: true,
 		},
-	)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Verify the tray entry survives release of the accessing plugin root.
 	pluginRoot.Release()
-	state := snapshotDesktopTray(t, tray)
-	if len(state.GetEntries()) != 1 {
-		t.Fatalf("expected host root entry to survive plugin root release, got %d", len(state.GetEntries()))
-	}
-
-	// Release the tray registration and verify its entry disappears.
-	if !regClient.ReleaseResource(regResp.GetResourceId()) {
-		t.Fatal("expected registration release")
-	}
-	state = snapshotDesktopTray(t, tray)
-	if len(state.GetEntries()) != 0 {
-		t.Fatalf("expected registration release to remove entry, got %d", len(state.GetEntries()))
-	}
-}
-
-// snapshotDesktopTray captures one tray snapshot through its resource service.
-func snapshotDesktopTray(t *testing.T, tray desktop_tray.SRPCDesktopTrayResourceServiceClient) *desktop_tray.DesktopTrayState {
-	// Open the tray watch and release it after the first snapshot.
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	strm, err := tray.WatchDesktopTray(ctx, &desktop_tray.WatchDesktopTrayRequest{})
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	strm, err := tray.WatchDesktopTray(watchCtx, &desktop_tray.WatchDesktopTrayRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer strm.Close()
+	if n := len(recvDesktopTrayState(t, strm).GetEntries()); n != 1 {
+		t.Fatalf("expected host root entry to survive plugin root release, got %d", n)
+	}
 
-	// Read the current tray state.
+	// Release the tray registration and verify its entry disappears.
+	client.CreateResourceReference(regResp.GetResourceId()).Release()
+	if n := len(recvDesktopTrayState(t, strm).GetEntries()); n != 0 {
+		t.Fatalf("expected registration release to remove entry, got %d", n)
+	}
+}
+
+// newTestResourceClient serves root through a real Resource server over an
+// in-memory pipe and returns the client with its root resource client.
+func newTestResourceClient(t *testing.T, root srpc.Invoker) (*resource_client.Client, srpc.Client) {
+	t.Helper()
+	serverMux := srpc.NewMux()
+	if err := resource_server.NewResourceServer(root, "").Register(serverMux); err != nil {
+		t.Fatal(err)
+	}
+	client, err := resource_client.NewClient(
+		t.Context(),
+		resource.NewSRPCResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(serverMux)))),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Release)
+	rootRef := client.AccessRootResource()
+	t.Cleanup(rootRef.Release)
+	rootClient, err := rootRef.GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, rootClient
+}
+
+// recvDesktopTrayState reads the next tray state from a watch.
+func recvDesktopTrayState(
+	t *testing.T,
+	strm desktop_tray.SRPCDesktopTrayResourceService_WatchDesktopTrayClient,
+) *desktop_tray.DesktopTrayState {
+	t.Helper()
 	resp, err := strm.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return resp.GetState()
 }
-
-// _ checks the mock resource client context contract.
-var _ resource_server.ResourceClientContext = (*testResourceClientContext)(nil)

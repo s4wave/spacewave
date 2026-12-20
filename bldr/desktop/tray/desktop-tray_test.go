@@ -2,7 +2,6 @@ package desktop_tray
 
 import (
 	"context"
-	"io"
 	"testing"
 	"time"
 
@@ -11,88 +10,6 @@ import (
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 )
-
-type testResourceClientContext struct {
-	ctx context.Context
-
-	nextID   uint32
-	values   map[uint32]any
-	releases map[uint32]func()
-	attached map[uint32]srpc.Client
-}
-
-func newTestResourceClientContext(ctx context.Context) *testResourceClientContext {
-	return &testResourceClientContext{
-		ctx:      ctx,
-		values:   make(map[uint32]any),
-		releases: make(map[uint32]func()),
-		attached: make(map[uint32]srpc.Client),
-	}
-}
-
-func (c *testResourceClientContext) Context() context.Context {
-	return c.ctx
-}
-
-func (c *testResourceClientContext) AddResource(mux srpc.Invoker, releaseFn func()) (uint32, error) {
-	return c.AddResourceValue(mux, nil, releaseFn)
-}
-
-func (c *testResourceClientContext) AddResourceValue(mux srpc.Invoker, value any, releaseFn func()) (uint32, error) {
-	// Allocate the next resource ID and record the value and release hook.
-	c.nextID++
-	resourceID := c.nextID
-	c.values[resourceID] = value
-	c.releases[resourceID] = releaseFn
-	return resourceID, nil
-}
-
-func (c *testResourceClientContext) ReleaseResource(resourceID uint32) bool {
-	// Invoke and forget the release hook when the resource exists.
-	releaseFn := c.releases[resourceID]
-	if releaseFn == nil {
-		return false
-	}
-	delete(c.releases, resourceID)
-	delete(c.values, resourceID)
-	releaseFn()
-	return true
-}
-
-func (c *testResourceClientContext) GetResourceValue(resourceID uint32) (any, error) {
-	value, ok := c.values[resourceID]
-	if !ok {
-		return nil, resource.ErrResourceNotFound
-	}
-	return value, nil
-}
-
-func (c *testResourceClientContext) GetAttachedResource(id uint32) (srpc.Client, error) {
-	client := c.attached[id]
-	if client == nil {
-		return nil, resource.ErrResourceNotFound
-	}
-	return client, nil
-}
-
-type testActionClient struct {
-	requests []*HandleDesktopTrayActionRequest
-}
-
-func (c *testActionClient) ExecCall(ctx context.Context, service, method string, in, out srpc.Message) error {
-	req := in.(*HandleDesktopTrayActionRequest)
-	c.requests = append(c.requests, req.CloneVT())
-	return nil
-}
-
-func (c *testActionClient) NewStream(
-	ctx context.Context,
-	service string,
-	method string,
-	firstMsg srpc.Message,
-) (srpc.Stream, error) {
-	return nil, resource.ErrResourceNotFound
-}
 
 type testActionHandler struct {
 	requests []*HandleDesktopTrayActionRequest
@@ -106,60 +23,74 @@ func (h *testActionHandler) HandleDesktopTrayAction(
 	return &HandleDesktopTrayActionResponse{}, nil
 }
 
-type testWatchStream struct {
-	ctx context.Context
-
-	updates chan *WatchDesktopTrayResponse
-}
-
-func newTestWatchStream(ctx context.Context) *testWatchStream {
-	return &testWatchStream{
-		ctx:     ctx,
-		updates: make(chan *WatchDesktopTrayResponse, 8),
+// attachTestActionHandler attaches a recording action handler to client and
+// returns it with the attached resource ID, detached at test cleanup.
+func attachTestActionHandler(t *testing.T, client *resource_client.Client) (*testActionHandler, uint32) {
+	t.Helper()
+	handler := &testActionHandler{}
+	handlerMux := srpc.NewMux()
+	if err := SRPCRegisterDesktopTrayActionHandlerService(handlerMux, handler); err != nil {
+		t.Fatalf("register action handler: %v", err)
 	}
-}
-
-func (s *testWatchStream) Context() context.Context {
-	return s.ctx
-}
-
-func (s *testWatchStream) MsgSend(msg srpc.Message) error {
-	return nil
-}
-
-func (s *testWatchStream) MsgRecv(msg srpc.Message) error {
-	return io.EOF
-}
-
-func (s *testWatchStream) CloseSend() error {
-	return nil
-}
-
-func (s *testWatchStream) Close() error {
-	return nil
-}
-
-func (s *testWatchStream) Send(resp *WatchDesktopTrayResponse) error {
-	s.updates <- resp.CloneVT()
-	return nil
-}
-
-func (s *testWatchStream) SendAndClose(resp *WatchDesktopTrayResponse) error {
-	if resp != nil {
-		return s.Send(resp)
+	id, err := client.AttachRawInvoker(t.Context(), "test-tray-action", handlerMux)
+	if err != nil {
+		t.Fatalf("attach action handler: %v", err)
 	}
-	return nil
+	t.Cleanup(func() { _ = client.DetachResource(context.Background(), id) })
+	return handler, id
+}
+
+// accessTrayEntry returns the entry service of a registration resource, holding
+// its reference until test cleanup.
+func accessTrayEntry(
+	t *testing.T,
+	client *resource_client.Client,
+	resourceID uint32,
+) SRPCDesktopTrayEntryResourceServiceClient {
+	t.Helper()
+	ref := client.CreateResourceReference(resourceID)
+	t.Cleanup(ref.Release)
+	cc, err := ref.GetClient()
+	if err != nil {
+		t.Fatalf("entry resource client: %v", err)
+	}
+	return NewSRPCDesktopTrayEntryResourceServiceClient(cc)
+}
+
+// trayState reads the current tray state from a fresh watch.
+func trayState(t *testing.T, tray SRPCDesktopTrayResourceServiceClient) *DesktopTrayState {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	strm, err := tray.WatchDesktopTray(ctx, &WatchDesktopTrayRequest{})
+	if err != nil {
+		t.Fatalf("watch tray: %v", err)
+	}
+	defer strm.Close()
+	return recvTrayState(t, strm)
+}
+
+// registerTrayEntry registers entry through the tray service.
+func registerTrayEntry(
+	t *testing.T,
+	tray SRPCDesktopTrayResourceServiceClient,
+	req *RegisterDesktopTrayEntryRequest,
+) *RegisterDesktopTrayEntryResponse {
+	t.Helper()
+	resp, err := tray.RegisterDesktopTrayEntry(t.Context(), req)
+	if err != nil {
+		t.Fatalf("register %q: %v", req.GetEntry().GetId(), err)
+	}
+	return resp
 }
 
 func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
-	// Build the request context and the tray under test.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	ctx := t.Context()
+	client, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
 
 	// Register a status entry and an action entry.
-	statusResp, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	statusResp := registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:        "status",
 			Kind:      DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
@@ -171,10 +102,7 @@ func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
 			IconState: DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_NORMAL,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	actionResp, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	actionResp := registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:        "open",
 			Kind:      DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION,
@@ -186,12 +114,9 @@ func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
 			IconState: DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ACTIVE,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Expect the action entry to sort before the status entry with an active icon.
-	state := tray.snapshot()
+	state := trayState(t, tray)
 	entries := state.GetEntries()
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(entries))
@@ -204,11 +129,7 @@ func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
 	}
 
 	// Toggle the action entry active and disabled through its resource.
-	value, err := client.GetResourceValue(actionResp.GetResourceId())
-	if err != nil {
-		t.Fatal(err)
-	}
-	entryResource := value.(*DesktopTrayEntryResource)
+	entryResource := accessTrayEntry(t, client, actionResp.GetResourceId())
 	if _, err := entryResource.SetDesktopTrayEntryActive(ctx, &SetDesktopTrayEntryActiveRequest{Active: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +138,7 @@ func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
 	}
 
 	// Expect the snapshot to reflect the active and disabled flags.
-	state = tray.snapshot()
-	entries = state.GetEntries()
+	entries = trayState(t, tray).GetEntries()
 	if !entries[0].GetActive() {
 		t.Fatal("expected active entry")
 	}
@@ -226,26 +146,27 @@ func TestDesktopTrayRegistryOrdersEntriesAndUpdatesState(t *testing.T) {
 		t.Fatal("expected disabled entry")
 	}
 
-	// Release the status entry and expect only the action entry left.
-	if !client.ReleaseResource(statusResp.GetResourceId()) {
-		t.Fatal("expected release to unregister entry")
+	// Release the status entry and expect the watch to drop it.
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	strm, err := tray.WatchDesktopTray(watchCtx, &WatchDesktopTrayRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	state = tray.snapshot()
-	entries = state.GetEntries()
+	recvTrayState(t, strm)
+	client.CreateResourceReference(statusResp.GetResourceId()).Release()
+	entries = recvTrayState(t, strm).GetEntries()
 	if len(entries) != 1 || entries[0].GetId() != "open" {
 		t.Fatalf("unexpected entries after release: %#v", entries)
 	}
 }
 
 func TestDesktopTrayRegistryDerivesStatusTextFromTitleEntry(t *testing.T) {
-	// Build the request context and the tray under test.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	_, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
 
 	// Register a title entry with an active icon state.
-	_, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:        "title",
 			Kind:      DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
@@ -253,12 +174,9 @@ func TestDesktopTrayRegistryDerivesStatusTextFromTitleEntry(t *testing.T) {
 			IconState: DesktopTrayIconState_DESKTOP_TRAY_ICON_STATE_ACTIVE,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Expect the status text and icon state to derive from the title entry.
-	state := tray.snapshot()
+	state := trayState(t, tray)
 	if state.GetStatusText() != "Syncing" {
 		t.Fatalf("status text = %q, want Syncing", state.GetStatusText())
 	}
@@ -268,28 +186,22 @@ func TestDesktopTrayRegistryDerivesStatusTextFromTitleEntry(t *testing.T) {
 }
 
 func TestDesktopTrayRegistryWatchStreamsSnapshots(t *testing.T) {
-	// Cancel the context when the test finishes.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-
-	// Start the watch stream in the background.
-	client := newTestResourceClientContext(ctx)
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
-	strm := newTestWatchStream(ctx)
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- tray.WatchDesktopTray(&WatchDesktopTrayRequest{}, strm)
-	}()
+	_, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
 
 	// Expect an empty initial snapshot.
-	resp := <-strm.updates
-	if len(resp.GetState().GetEntries()) != 0 {
-		t.Fatalf("expected empty initial snapshot, got %d entries", len(resp.GetState().GetEntries()))
+	strm, err := tray.WatchDesktopTray(ctx, &WatchDesktopTrayRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(recvTrayState(t, strm).GetEntries()); n != 0 {
+		t.Fatalf("expected empty initial snapshot, got %d entries", n)
 	}
 
 	// Register a runtime entry after the watch started.
-	_, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:      "runtime",
 			Kind:    DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
@@ -297,36 +209,29 @@ func TestDesktopTrayRegistryWatchStreamsSnapshots(t *testing.T) {
 			Enabled: true,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Expect the new entry to appear in the streamed snapshot.
-	resp = <-strm.updates
-	entries := resp.GetState().GetEntries()
+	entries := recvTrayState(t, strm).GetEntries()
 	if len(entries) != 1 || entries[0].GetId() != "runtime" {
 		t.Fatalf("unexpected watch snapshot: %#v", entries)
 	}
 
-	// Cancel the context and expect the watch to stop with the error.
+	// Cancel the context and expect the watch to end.
 	cancel()
-	if err := <-errCh; err != context.Canceled {
-		t.Fatalf("expected canceled watch, got %v", err)
+	if _, err := strm.Recv(); err == nil {
+		t.Fatal("expected watch to end after cancel")
 	}
 }
 
 func TestDesktopTrayRegistryInvokesAttachedActionHandlers(t *testing.T) {
-	// Build the request context with an attached action client.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	actionClient := &testActionClient{}
-	client.attached[7] = actionClient
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	ctx := t.Context()
+	client, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
+	handler, handlerID := attachTestActionHandler(t, client)
 
 	// Register an action entry referencing the attached handler resource.
-	_, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
-		AttachedActionResourceId: 7,
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
+		AttachedActionResourceId: handlerID,
 		Entry: &DesktopTrayEntry{
 			Id:      "open",
 			Kind:    DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION,
@@ -338,38 +243,31 @@ func TestDesktopTrayRegistryInvokesAttachedActionHandlers(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Invoke the entry and expect one request to reach the handler.
-	_, err = tray.InvokeDesktopTrayEntry(ctx, &InvokeDesktopTrayEntryRequest{EntryId: "open"})
-	if err != nil {
+	if _, err := tray.InvokeDesktopTrayEntry(ctx, &InvokeDesktopTrayEntryRequest{EntryId: "open"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(actionClient.requests) != 1 {
-		t.Fatalf("expected 1 action request, got %d", len(actionClient.requests))
+	if len(handler.requests) != 1 {
+		t.Fatalf("expected 1 action request, got %d", len(handler.requests))
 	}
-	if actionClient.requests[0].GetEntryId() != "open" {
-		t.Fatalf("unexpected entry id: %s", actionClient.requests[0].GetEntryId())
+	if handler.requests[0].GetEntryId() != "open" {
+		t.Fatalf("unexpected entry id: %s", handler.requests[0].GetEntryId())
 	}
-	if actionClient.requests[0].GetAction().GetRoute() != "/spaces" {
-		t.Fatalf("unexpected route: %s", actionClient.requests[0].GetAction().GetRoute())
+	if handler.requests[0].GetAction().GetRoute() != "/spaces" {
+		t.Fatalf("unexpected route: %s", handler.requests[0].GetAction().GetRoute())
 	}
 }
 
 func TestDesktopTrayRegistryRejectsNonInvokableEntries(t *testing.T) {
-	// Build the request context with an attached action client.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	actionClient := &testActionClient{}
-	client.attached[7] = actionClient
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	ctx := t.Context()
+	client, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
+	handler, handlerID := attachTestActionHandler(t, client)
 
 	// Register a disabled action entry and a status entry.
-	_, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
-		AttachedActionResourceId: 7,
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
+		AttachedActionResourceId: handlerID,
 		Entry: &DesktopTrayEntry{
 			Id:      "disabled",
 			Kind:    DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION,
@@ -380,77 +278,59 @@ func TestDesktopTrayRegistryRejectsNonInvokableEntries(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:    "status",
 			Kind:  DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
 			Label: "Status",
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Expect both entries to reject invocation without touching the handler.
-	if _, err := tray.InvokeDesktopTrayEntry(ctx, &InvokeDesktopTrayEntryRequest{EntryId: "disabled"}); err != ErrDesktopTrayEntryNotInvokable {
-		t.Fatalf("expected disabled entry to be non-invokable, got %v", err)
+	for _, id := range []string{"disabled", "status"} {
+		_, err := tray.InvokeDesktopTrayEntry(ctx, &InvokeDesktopTrayEntryRequest{EntryId: id})
+		if err == nil || err.Error() != ErrDesktopTrayEntryNotInvokable.Error() {
+			t.Fatalf("expected %s entry to be non-invokable, got %v", id, err)
+		}
 	}
-	if _, err := tray.InvokeDesktopTrayEntry(ctx, &InvokeDesktopTrayEntryRequest{EntryId: "status"}); err != ErrDesktopTrayEntryNotInvokable {
-		t.Fatalf("expected status entry to be non-invokable, got %v", err)
-	}
-	if len(actionClient.requests) != 0 {
-		t.Fatalf("expected no action requests, got %d", len(actionClient.requests))
+	if len(handler.requests) != 0 {
+		t.Fatalf("expected no action requests, got %d", len(handler.requests))
 	}
 }
 
 func TestDesktopTrayRegistryRejectsDuplicateEntryIDs(t *testing.T) {
-	// Build the request context and the tray under test.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	ctx := t.Context()
+	client, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
 
 	// Register an entry and expect a duplicate registration to fail.
-	first, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	first := registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:    "same",
 			Kind:  DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
 			Label: "First",
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	_, err := tray.RegisterDesktopTrayEntry(ctx, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:    "same",
 			Kind:  DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
 			Label: "Second",
 		},
 	})
-	if err != ErrDesktopTrayEntryDuplicate {
+	if err == nil || err.Error() != ErrDesktopTrayEntryDuplicate.Error() {
 		t.Fatalf("expected duplicate entry error, got %v", err)
 	}
 
-	// Rename a separate entry onto the held ID through its resource.
-	value, err := client.GetResourceValue(first.GetResourceId())
-	if err != nil {
-		t.Fatal(err)
-	}
-	entryResource := value.(*DesktopTrayEntryResource)
-	_, err = tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+	// Rename the first entry onto an ID another registration holds.
+	registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:    "other",
 			Kind:  DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_STATUS,
 			Label: "Other",
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	entryResource := accessTrayEntry(t, client, first.GetResourceId())
 	_, err = entryResource.SetDesktopTrayEntry(ctx, &SetDesktopTrayEntryRequest{
 		Entry: &DesktopTrayEntry{
 			Id:    "other",
@@ -458,21 +338,18 @@ func TestDesktopTrayRegistryRejectsDuplicateEntryIDs(t *testing.T) {
 			Label: "Renamed",
 		},
 	})
-	if err != ErrDesktopTrayEntryDuplicate {
+	if err == nil || err.Error() != ErrDesktopTrayEntryDuplicate.Error() {
 		t.Fatalf("expected duplicate update error, got %v", err)
 	}
 }
 
 func TestDesktopTrayRegistrySortsTiesByEntryIDThenResourceID(t *testing.T) {
-	// Build the request context and the tray under test.
-	ctx := context.Background()
-	client := newTestResourceClientContext(ctx)
-	reqCtx := resource_server.WithResourceClientContext(ctx, client)
-	tray := NewDesktopTray()
+	_, tray, release := newTestDesktopTrayResourceClient(t)
+	defer release()
 
 	// Register three entries that tie on path, group, and order.
 	for _, id := range []string{"zeta", "alpha", "middle"} {
-		_, err := tray.RegisterDesktopTrayEntry(reqCtx, &RegisterDesktopTrayEntryRequest{
+		registerTrayEntry(t, tray, &RegisterDesktopTrayEntryRequest{
 			Entry: &DesktopTrayEntry{
 				Id:      id,
 				Kind:    DesktopTrayEntryKind_DESKTOP_TRAY_ENTRY_KIND_ACTION,
@@ -483,13 +360,10 @@ func TestDesktopTrayRegistrySortsTiesByEntryIDThenResourceID(t *testing.T) {
 				Enabled: true,
 			},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 
 	// Expect the snapshot to order the entries by ID.
-	entries := tray.snapshot().GetEntries()
+	entries := trayState(t, tray).GetEntries()
 	got := []string{entries[0].GetId(), entries[1].GetId(), entries[2].GetId()}
 	want := []string{"alpha", "middle", "zeta"}
 	for i := range want {
@@ -961,10 +835,3 @@ func recvTrayStateWithActionKind(
 	t.Fatalf("did not receive entry %q with action kind %v", entryID, kind)
 	return nil
 }
-
-// _ is a type assertion
-var (
-	_ resource_server.ResourceClientContext                 = (*testResourceClientContext)(nil)
-	_ SRPCDesktopTrayResourceService_WatchDesktopTrayStream = (*testWatchStream)(nil)
-	_ srpc.Client                                           = (*testActionClient)(nil)
-)

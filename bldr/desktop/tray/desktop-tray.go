@@ -290,15 +290,6 @@ func (r *DesktopTray) setEnabled(resourceID uint32, enabled bool) error {
 	return nil
 }
 
-func (r *DesktopTray) snapshot() *DesktopTrayState {
-	// Snapshot the tray state under the broadcast lock.
-	var state *DesktopTrayState
-	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		state = r.snapshotLocked()
-	})
-	return state
-}
-
 func (r *DesktopTray) snapshotLocked() *DesktopTrayState {
 	// Collect the valid registrations in deterministic order.
 	regs := make([]*desktopTrayRegistration, 0, len(r.registrations))
