@@ -33,6 +33,8 @@ type Options struct {
 	SandboxRuntime forge_sandbox.SandboxRuntime
 	// ShowInfoEvaluator optionally overrides Bubblewrap make show-info execution.
 	ShowInfoEvaluator ShowInfoEvaluator
+	// DownloadFetcher optionally overrides HTTP archive fetching for the growing downloads cache.
+	DownloadFetcher DownloadFetcher
 	// DefaultBuildEnvDigest supplies a fallback build environment pin when omitted in requests.
 	DefaultBuildEnvDigest string
 	// DefaultResolverVersion identifies the plan resolver version.
