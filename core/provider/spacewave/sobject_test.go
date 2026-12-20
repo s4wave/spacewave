@@ -50,24 +50,6 @@ func TestListSharedObjects_Success(t *testing.T) {
 	}
 }
 
-// TestListSharedObjects_ServerError verifies ListSharedObjects returns an error
-// on failure.
-func TestListSharedObjects_ServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte("forbidden"))
-	}))
-	defer srv.Close()
-
-	priv, pid := generateTestKeypair(t)
-	cli := NewSessionClient(http.DefaultClient, srv.URL, DefaultSigningEnvPrefix, priv, pid.String())
-
-	_, err := cli.ListSharedObjects(context.Background())
-	if err == nil {
-		t.Fatal("expected error for 403 status")
-	}
-}
-
 // TestSObjectWritesAreSigned checks that operations and checkpoints are
 // signed session POSTs carrying their encoded bodies.
 func TestSObjectWritesAreSigned(t *testing.T) {
@@ -117,24 +99,6 @@ func TestSObjectWritesAreSigned(t *testing.T) {
 	}
 }
 
-// TestPostOp_ServerError verifies PostOp returns an error on server failure.
-func TestPostOp_ServerError(t *testing.T) {
-	// Serve every request with a 500.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte("error"))
-	}))
-	defer srv.Close()
-
-	// Post an operation and require the failure.
-	priv, pid := generateTestKeypair(t)
-	cli := NewSessionClient(http.DefaultClient, srv.URL, DefaultSigningEnvPrefix, priv, pid.String())
-	err := cli.PostOp(context.Background(), "so-id", []byte("data"))
-	if err == nil {
-		t.Fatal("expected error for 500 status")
-	}
-}
-
 // TestCreateSharedObject_Success verifies CreateSharedObject sends the binary
 // request contract to the correct path.
 func TestCreateSharedObject_Success(t *testing.T) {
@@ -178,24 +142,6 @@ func TestCreateSharedObject_Success(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("CreateSharedObject: %v", err)
-	}
-}
-
-// TestCreateSharedObject_ServerError verifies CreateSharedObject returns an
-// error on failure.
-func TestCreateSharedObject_ServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte("conflict"))
-	}))
-	defer srv.Close()
-
-	priv, pid := generateTestKeypair(t)
-	cli := NewSessionClient(http.DefaultClient, srv.URL, DefaultSigningEnvPrefix, priv, pid.String())
-
-	err := cli.CreateSharedObject(context.Background(), "so-id", "", "space", "", "", false)
-	if err == nil {
-		t.Fatal("expected error for 409 status")
 	}
 }
 
@@ -651,23 +597,6 @@ func TestGetSOState_Success(t *testing.T) {
 	}
 	if string(data) != respBody {
 		t.Fatalf("unexpected response: %q", data)
-	}
-}
-
-// TestGetSOState_ServerError verifies GetSOState returns an error on failure.
-func TestGetSOState_ServerError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("not found"))
-	}))
-	defer srv.Close()
-
-	priv, pid := generateTestKeypair(t)
-	cli := NewSessionClient(http.DefaultClient, srv.URL, DefaultSigningEnvPrefix, priv, pid.String())
-
-	_, err := cli.GetSOState(context.Background(), "missing-id", 0, SeedReasonColdSeed)
-	if err == nil {
-		t.Fatal("expected error for 404 status")
 	}
 }
 

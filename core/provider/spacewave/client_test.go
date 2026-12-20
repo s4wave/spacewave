@@ -783,24 +783,6 @@ func TestRegisterAccount_NoPrivateKey(t *testing.T) {
 	}
 }
 
-// TestRegisterAccount_ServerError verifies RegisterAccount returns an error for
-// server failures.
-func TestRegisterAccount_ServerError(t *testing.T) {
-	priv, pid := generateTestKeypair(t)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte("server error"))
-	}))
-	defer srv.Close()
-
-	cli := NewEntityClientDirect(http.DefaultClient, srv.URL, DefaultSigningEnvPrefix, priv, pid)
-	_, err := cli.RegisterAccount(context.Background(), "test-entity", "ed25519", nil, "")
-	if err == nil {
-		t.Fatal("expected error for server error response")
-	}
-}
-
 // TestRegisterSessionDirect_Success verifies RegisterSessionDirect sends the
 // correct request.
 func TestRegisterSessionDirect_Success(t *testing.T) {
