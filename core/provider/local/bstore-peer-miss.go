@@ -13,18 +13,14 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// peerReadWait is the bound of a read from peers. Without a peer
+// peerReadWait is the default bound of a read from peers. Without a peer
 // session the solicit store waits for one indefinitely, so a block every other
 // tier lacks would hang its reader. Past the bound the read fails with
 // block.ErrUnavailable. A read from a store that measures each read's progress
 // ends only once the bound passes with nothing arriving toward it, as
 // stallBound describes: on a slow link a peer's answers queue behind each other
 // in its session, so one answer can take longer than the bound while the link
-// stays busy. Within the bound a failed read, such as one the peer answered
-// with an error because a tier of its own was away, asks again after a pause
-// that backs off to peerReadPauseMax, and a read with no peer session waits for
-// one and asks as soon as it connects. A peer's answer that it lacks the block
-// is final.
+// stays busy.
 const peerReadWait = 3 * time.Second
 
 // peerReadPauseMin and peerReadPauseMax bound the pause after a peer read
@@ -34,11 +30,34 @@ const (
 	peerReadPauseMax = 5 * time.Second
 )
 
+// peerReadBound is the bound of a read from peers, SetPeerReadWait's value.
+var peerReadBound atomic.Int64
+
 // errPeerStalled marks a peer read that ended because nothing arrived within
 // its bound. Unlike a peer's answer that it lacks the block, a stall proves
 // nothing about whether any peer holds the block: the link may have dropped
 // with the session left open, so the block may arrive without a new session.
 var errPeerStalled = errors.New("nothing arrived")
+
+// SetPeerReadWait bounds each read from peers, from the next read on. Zero or
+// less restores peerReadWait. Within the bound a failed read, such as one the
+// peer answered with an error because a tier of its own was away, asks again
+// after a pause that backs off to peerReadPauseMax, and a read with no peer
+// session waits for one and asks as soon as it connects. A peer's answer that
+// it lacks the block is final. A backend whose blocks are still served by the
+// World's old owner sets a bound long enough to outlast that owner's restarts.
+// Programs that embed the provider call it; nothing in this repository does.
+func SetPeerReadWait(d time.Duration) {
+	peerReadBound.Store(int64(max(d, 0)))
+}
+
+// peerReadLimit returns the bound of a read from peers.
+func peerReadLimit() time.Duration {
+	if d := time.Duration(peerReadBound.Load()); d > 0 {
+		return d
+	}
+	return peerReadWait
+}
 
 // peerMissReport is the shortest interval between two reports of the blocks
 // that reached the peers. A replica that backfills reads every block from
@@ -246,9 +265,9 @@ func (p *peerMissLog) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte
 }
 
 // GetStoredBlock logs the miss and reads the block and its refs from peers,
-// asking again after a failure until peerReadWait, as it describes. A read
-// racing a paused backend logs nothing and misses at once with no peer
-// connected, as peerMissLog describes.
+// asking again after a failure until peerReadLimit, as SetPeerReadWait
+// describes. A read racing a paused backend logs nothing and misses at once
+// with no peer connected, as peerMissLog describes.
 func (p *peerMissLog) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	switch {
 	case !racingBackend(ctx):
@@ -285,7 +304,7 @@ func peersConnected(store block.StoreOps) bool {
 }
 
 // readPeers asks the peers in store for ref until one answers, or
-// peerReadWait ends, and counts the outcome once in counts, which may be nil.
+// peerReadLimit ends, and counts the outcome once in counts, which may be nil.
 // A read that failed while its caller still waited warns through le, once per
 // block, as warnPeerFailed describes. A read that failed only because peers
 // refused the block, as peerRefused proves, is remembered in unserved, which
@@ -330,7 +349,7 @@ func readPeers(
 	// Ask the peers until one answers, or the bound ends. A timeout keeps
 	// the cause an earlier attempt found, and an attempt the bound cut off
 	// neither proves nor disproves a refusal.
-	readCtx, cancel := withStallBound(ctx, peerReadWait, store)
+	readCtx, cancel := withStallBound(ctx, peerReadLimit(), store)
 	defer cancel()
 	pause := peerReadPauseMin
 	for {
@@ -531,7 +550,7 @@ func peerReadErr(ctx, readCtx context.Context, ref *block.BlockRef, err error) e
 	case err == nil, ctx.Err() != nil:
 		return err
 	case readCtx.Err() != nil:
-		return fmt.Errorf("%w: no peer served block %s: %w for %v: %v", block.ErrUnavailable, ref.MarshalString(), errPeerStalled, peerReadWait, err)
+		return fmt.Errorf("%w: no peer served block %s: %w for %v: %v", block.ErrUnavailable, ref.MarshalString(), errPeerStalled, peerReadLimit(), err)
 	case errors.Is(err, block.ErrUnavailable), errors.Is(err, block.ErrBlockCorrupt):
 		return err
 	default:
