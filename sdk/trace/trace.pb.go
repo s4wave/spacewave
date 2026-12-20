@@ -297,7 +297,7 @@ type S4DbCacheStats struct {
 	MetaHits uint64 `protobuf:"varint,8,opt,name=meta_hits,json=metaHits,proto3" json:"metaHits,omitempty"`
 	// MetaMisses counts filter and index lookups the cache missed.
 	MetaMisses uint64 `protobuf:"varint,9,opt,name=meta_misses,json=metaMisses,proto3" json:"metaMisses,omitempty"`
-	// DataInserts counts data blocks admitted.
+	// DataInserts counts data blocks and external values admitted.
 	DataInserts uint64 `protobuf:"varint,10,opt,name=data_inserts,json=dataInserts,proto3" json:"dataInserts,omitempty"`
 	// MetaInserts counts filter and index partitions admitted.
 	MetaInserts uint64 `protobuf:"varint,11,opt,name=meta_inserts,json=metaInserts,proto3" json:"metaInserts,omitempty"`
@@ -323,6 +323,10 @@ type S4DbCacheStats struct {
 	RunDrops uint64 `protobuf:"varint,21,opt,name=run_drops,json=runDrops,proto3" json:"runDrops,omitempty"`
 	// EvictedBytes counts the bytes of every eviction and run drop.
 	EvictedBytes uint64 `protobuf:"varint,22,opt,name=evicted_bytes,json=evictedBytes,proto3" json:"evictedBytes,omitempty"`
+	// ValueHits counts external value lookups the cache answered.
+	ValueHits uint64 `protobuf:"varint,23,opt,name=value_hits,json=valueHits,proto3" json:"valueHits,omitempty"`
+	// ValueMisses counts external value lookups the cache missed.
+	ValueMisses uint64 `protobuf:"varint,24,opt,name=value_misses,json=valueMisses,proto3" json:"valueMisses,omitempty"`
 }
 
 func (x *S4DbCacheStats) Reset() {
@@ -481,6 +485,20 @@ func (x *S4DbCacheStats) GetRunDrops() uint64 {
 func (x *S4DbCacheStats) GetEvictedBytes() uint64 {
 	if x != nil {
 		return x.EvictedBytes
+	}
+	return 0
+}
+
+func (x *S4DbCacheStats) GetValueHits() uint64 {
+	if x != nil {
+		return x.ValueHits
+	}
+	return 0
+}
+
+func (x *S4DbCacheStats) GetValueMisses() uint64 {
+	if x != nil {
+		return x.ValueMisses
 	}
 	return 0
 }
@@ -873,6 +891,8 @@ func (m *S4DbCacheStats) CloneVT() *S4DbCacheStats {
 	r.MainDrops = m.MainDrops
 	r.RunDrops = m.RunDrops
 	r.EvictedBytes = m.EvictedBytes
+	r.ValueHits = m.ValueHits
+	r.ValueMisses = m.ValueMisses
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1245,6 +1265,12 @@ func (this *S4DbCacheStats) EqualVT(that *S4DbCacheStats) bool {
 		return false
 	}
 	if this.EvictedBytes != that.EvictedBytes {
+		return false
+	}
+	if this.ValueHits != that.ValueHits {
+		return false
+	}
+	if this.ValueMisses != that.ValueMisses {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1978,6 +2004,16 @@ func (x *S4DbCacheStats) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("evictedBytes")
 		s.WriteUint64(x.EvictedBytes)
 	}
+	if x.ValueHits != 0 || s.HasField("valueHits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("valueHits")
+		s.WriteUint64(x.ValueHits)
+	}
+	if x.ValueMisses != 0 || s.HasField("valueMisses") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("valueMisses")
+		s.WriteUint64(x.ValueMisses)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2061,6 +2097,12 @@ func (x *S4DbCacheStats) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "evicted_bytes", "evictedBytes":
 			s.AddField("evicted_bytes")
 			x.EvictedBytes = s.ReadUint64()
+		case "value_hits", "valueHits":
+			s.AddField("value_hits")
+			x.ValueHits = s.ReadUint64()
+		case "value_misses", "valueMisses":
+			s.AddField("value_misses")
+			x.ValueMisses = s.ReadUint64()
 		}
 	})
 }
@@ -2764,6 +2806,20 @@ func (m *S4DbCacheStats) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ValueMisses != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ValueMisses))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xc0
+	}
+	if m.ValueHits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ValueHits))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xb8
+	}
 	if m.EvictedBytes != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EvictedBytes))
 		i--
@@ -3206,6 +3262,8 @@ func (m *S4DbCacheStats) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.MainDrops)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.RunDrops)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.EvictedBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.ValueHits)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.ValueMisses)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3551,6 +3609,14 @@ func (x *S4DbCacheStats) MarshalProtoText() string {
 	if x.EvictedBytes != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "evicted_bytes")
 		protobuf_go_lite.TextWriteUint(&sb, x.EvictedBytes)
+	}
+	if x.ValueHits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_hits")
+		protobuf_go_lite.TextWriteUint(&sb, x.ValueHits)
+	}
+	if x.ValueMisses != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value_misses")
+		protobuf_go_lite.TextWriteUint(&sb, x.ValueMisses)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4524,6 +4590,24 @@ func (m *S4DbCacheStats) UnmarshalVT(dAtA []byte) error {
 			}
 			m.EvictedBytes = 0
 			m.EvictedBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 23:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ValueHits", wireType)
+			}
+			m.ValueHits = 0
+			m.ValueHits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 24:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ValueMisses", wireType)
+			}
+			m.ValueMisses = 0
+			m.ValueMisses, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

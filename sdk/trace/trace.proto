@@ -108,7 +108,7 @@ message S4dbCacheStats {
   uint64 meta_hits = 8;
   // MetaMisses counts filter and index lookups the cache missed.
   uint64 meta_misses = 9;
-  // DataInserts counts data blocks admitted.
+  // DataInserts counts data blocks and external values admitted.
   uint64 data_inserts = 10;
   // MetaInserts counts filter and index partitions admitted.
   uint64 meta_inserts = 11;
@@ -134,6 +134,10 @@ message S4dbCacheStats {
   uint64 run_drops = 21;
   // EvictedBytes counts the bytes of every eviction and run drop.
   uint64 evicted_bytes = 22;
+  // ValueHits counts external value lookups the cache answered.
+  uint64 value_hits = 23;
+  // ValueMisses counts external value lookups the cache missed.
+  uint64 value_misses = 24;
 }
 
 // S4dbReadStats counts the s4db reads of the process that leave the block

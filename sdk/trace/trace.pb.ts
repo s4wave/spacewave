@@ -285,7 +285,7 @@ export interface S4dbCacheStats {
    */
   metaMisses?: bigint
   /**
-   * DataInserts counts data blocks admitted.
+   * DataInserts counts data blocks and external values admitted.
    */
   dataInserts?: bigint
   /**
@@ -336,6 +336,14 @@ export interface S4dbCacheStats {
    * EvictedBytes counts the bytes of every eviction and run drop.
    */
   evictedBytes?: bigint
+  /**
+   * ValueHits counts external value lookups the cache answered.
+   */
+  valueHits?: bigint
+  /**
+   * ValueMisses counts external value lookups the cache missed.
+   */
+  valueMisses?: bigint
 }
 
 export const S4dbCacheStats: MessageType<S4dbCacheStats> =
@@ -364,6 +372,8 @@ export const S4dbCacheStats: MessageType<S4dbCacheStats> =
       [20, 'main_drops', 4],
       [21, 'run_drops', 4],
       [22, 'evicted_bytes', 4],
+      [23, 'value_hits', 4],
+      [24, 'value_misses', 4],
     ],
   )
 
