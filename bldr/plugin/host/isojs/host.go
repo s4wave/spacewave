@@ -126,7 +126,15 @@ func (h *IsoJsHost) ExecutePlugin(
 	pluginDist, pluginAssets *unixfs.FSHandle,
 	hostMux srpc.Mux,
 	rpcInit plugin_host.PluginRpcInitCb,
-) error {
+) (retErr error) {
+	// Convert any unexpected IsoJS interpreter panic into a plugin-scoped error
+	// so a misbehaving plugin cannot crash the host Go process.
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = errors.Errorf("isojs plugin panic: %v", r)
+		}
+	}()
+
 	// Restrict entrypoints to JavaScript modules.
 	if !strings.HasSuffix(entrypoint, ".mjs") && !strings.HasSuffix(entrypoint, ".js") {
 		return errors.Errorf("entrypoint must have a .mjs or .js extension: %q", entrypoint)
@@ -679,19 +687,6 @@ func (rt *pluginRuntime) installGlobals() {
 	}))
 	v.Define(gtID, v.Atoms.Intern("performance"), vm.ObjValue(perfID))
 	rt.sess.SetGlobal("performance", vm.ObjValue(perfID))
-
-	// Provide a minimal Proxy constructor shim (returns target) because IsoJS
-	// does not yet implement ES6 Proxy traps; bldr/sdk/resource/client.ts
-	// constructs a module-level releasedResourceClient Proxy on boot.
-	proxyFn := rt.sess.RegisterNative("Proxy", func(_ *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
-		if len(args) > 0 {
-			return vm.Ok(args[0])
-		}
-		return vm.Ok(vm.ObjValue(v.NewObject()))
-	})
-	v.Heap.Get(proxyFn.Obj()).Flags |= vm.FlagConstructor
-	v.Define(gtID, v.Atoms.Intern("Proxy"), proxyFn)
-	rt.sess.SetGlobal("Proxy", proxyFn)
 
 	// Ensure globalThis.console is visible to the boot harness.
 	if c := rt.sess.VM().GetGlobal("console"); c.Kind != vm.KindUndef {

@@ -27,7 +27,7 @@ import (
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_plugin_compiler_js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
-	plugin_host_wazero_quickjs "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs"
+	plugin_host_isojs "github.com/s4wave/spacewave/bldr/plugin/host/isojs"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	bldr_web_bundler_vite "github.com/s4wave/spacewave/bldr/web/bundler/vite"
 	bldr_web_bundler_vite_compiler "github.com/s4wave/spacewave/bldr/web/bundler/vite/compiler"
@@ -56,14 +56,14 @@ func TestPluginCompilerJs(t *testing.T) {
 	b := tb.GetBus()
 	tb.AddFactory(bldr_plugin_compiler_js.NewFactory(b))
 	tb.AddFactory(bldr_manifest_builder_controller.NewFactory(b))
-	tb.AddFactory(plugin_host_wazero_quickjs.NewFactory(b))
+	tb.AddFactory(plugin_host_isojs.NewFactory(b))
 	tb.AddFactory(bldr_web_bundler_vite_compiler.NewFactory(b))
 
 	// load the plugin host which will execute the plugin once it is ready.
-	quickjsHost, _, quickjsHostRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_wazero_quickjs.Controller](
+	quickjsHost, _, quickjsHostRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_isojs.Controller](
 		ctx,
 		tb.GetBus(),
-		resolver.NewLoadControllerWithConfig(plugin_host_wazero_quickjs.NewConfig()),
+		resolver.NewLoadControllerWithConfig(plugin_host_isojs.NewConfig()),
 		nil,
 	)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestPluginCompilerJs(t *testing.T) {
 		&bldr_plugin_compiler_js.Config{
 			Modules: []*bldr_plugin_compiler_js.JsModule{{
 				Kind:       bldr_plugin_compiler_js.JsModuleKind_JS_MODULE_KIND_BACKEND,
-				Path:       "./bldr/plugin/host/wazero-quickjs/plugin-quickjs_test.ts",
+				Path:       "./bldr/plugin/host/isojs/plugin-isojs_test.ts",
 				Entrypoint: true,
 			}},
 		},
@@ -197,7 +197,7 @@ func TestPluginCompilerJs(t *testing.T) {
 	for _, inputFile := range buildResult.GetInputManifest().GetFiles() {
 		inputPath := filepath.ToSlash(inputFile.GetPath())
 		switch {
-		case strings.HasSuffix(inputPath, "bldr/plugin/host/wazero-quickjs/plugin-quickjs_test.ts"):
+		case strings.HasSuffix(inputPath, "bldr/plugin/host/isojs/plugin-isojs_test.ts"):
 			foundModuleInput = true
 		case strings.HasSuffix(inputPath, "bldr/plugin/compiler/js/entrypoint.ts"):
 			foundEntrypointInput = true

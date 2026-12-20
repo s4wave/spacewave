@@ -987,16 +987,6 @@
             "bldr/plugin/host/storage/volume/config.proto"
           ]
         },
-        "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs": {
-          "hash": "08560648b4574f91df435415b6223541db2636256c5284fb2a5259c1b5489f89",
-          "generatedFiles": [
-            "bldr/plugin/host/wazero-quickjs/config.pb.go",
-            "bldr/plugin/host/wazero-quickjs/config.pb.ts"
-          ],
-          "protoFiles": [
-            "bldr/plugin/host/wazero-quickjs/config.proto"
-          ]
-        },
         "github.com/s4wave/spacewave/bldr/plugin/host/web": {
           "hash": "76f4f90647166bfba35025e10c4ee771b6c7819cf84a4cad4a8acaa24a26d6c6",
           "generatedFiles": [

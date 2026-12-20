@@ -74,7 +74,7 @@ func TestPluginCompilerJsComposedAssetsEqualDiskRoundTrip(t *testing.T) {
 			WebPkgs: []*bldr_web_bundler.WebPkgRefConfig{{Id: "sonner"}},
 			Modules: []*bldr_plugin_compiler_js.JsModule{{
 				Kind:       bldr_plugin_compiler_js.JsModuleKind_JS_MODULE_KIND_BACKEND,
-				Path:       "./bldr/plugin/host/wazero-quickjs/plugin-quickjs_test.ts",
+				Path:       "./bldr/plugin/host/isojs/plugin-isojs_test.ts",
 				Entrypoint: true,
 			}},
 		},

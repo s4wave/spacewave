@@ -20,9 +20,9 @@ import (
 	bldr_plugin_handle_web_view "github.com/s4wave/spacewave/bldr/plugin/handle-web-view"
 	plugin_host_configset "github.com/s4wave/spacewave/bldr/plugin/host/configset"
 	plugin_host_export "github.com/s4wave/spacewave/bldr/plugin/host/export"
+	plugin_host_isojs "github.com/s4wave/spacewave/bldr/plugin/host/isojs"
 	plugin_host_process "github.com/s4wave/spacewave/bldr/plugin/host/process"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
-	plugin_host_wazero_quickjs "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs"
 	bldr_plugin_load "github.com/s4wave/spacewave/bldr/plugin/load"
 	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
 	bldr_project_watcher "github.com/s4wave/spacewave/bldr/project/watcher"
@@ -215,7 +215,7 @@ var factories = []cli_entrypoint.AddFactoryFunc{func(b bus.Bus) []controller.Fac
 }, func(b bus.Bus) []controller.Factory {
 	return []controller.Factory{plugin_host_scheduler.NewFactory(b)}
 }, func(b bus.Bus) []controller.Factory {
-	return []controller.Factory{plugin_host_wazero_quickjs.NewFactory(b)}
+	return []controller.Factory{plugin_host_isojs.NewFactory(b)}
 }, func(b bus.Bus) []controller.Factory {
 	return []controller.Factory{plugin_space.NewFactory(b)}
 }, func(b bus.Bus) []controller.Factory {

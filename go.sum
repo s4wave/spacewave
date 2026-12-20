@@ -73,6 +73,8 @@ github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2 h1:Bdhe
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2/go.mod h1:rermUVAqgbyHwou/ivIKCOfSep66zSswQrRzTZ8GSBI=
 github.com/aperturerobotics/isojs v0.0.0-20261220195015-71821e9f10ed h1:hy1onsFtuhLvoTtoPT8+arPTto6vsHO1oIvkBu6hYOI=
 github.com/aperturerobotics/isojs v0.0.0-20261220195015-71821e9f10ed/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
+github.com/aperturerobotics/isojs v0.0.0-20261220205800-5e43d523cd07 h1:V1XL4lwT9jVHng1RQ7e0s0SLAiFaPODtbEhdM+dgxLs=
+github.com/aperturerobotics/isojs v0.0.0-20261220205800-5e43d523cd07/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
 github.com/aperturerobotics/json-iterator-lite v1.1.0 h1:ZLLqHhHTKYlmCAP873ras2e/yVU/THtwC+ji3tXLMMg=
 github.com/aperturerobotics/json-iterator-lite v1.1.0/go.mod h1:SvGGBv3OVxUyqO0ZxA/nvs6z3cg7NIbZ64TnbV2OISo=
 github.com/aperturerobotics/jsonpath v0.1.1-0.20260922211658-605a6e457746 h1:waXip7d6NNFUiUVYMw4OWHtfApfz6J6EODfiJaM1dCM=

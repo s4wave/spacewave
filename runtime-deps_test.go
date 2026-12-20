@@ -112,10 +112,9 @@ var runtimeModules = []string{
 	"github.com/restic/chunker",
 	"github.com/tidwall/btree",
 
-	// The plugin host's WebAssembly and QuickJS runtimes, which also run SQLite.
-	"github.com/aperturerobotics/go-quickjs-wasi-reactor",
-	"github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs",
-	"github.com/tetratelabs/wazero",
+	// The plugin host's pure-Go JavaScript runtime and its URL IDNA dependency.
+	"github.com/aperturerobotics/isojs",
+	"golang.org/x/text",
 
 	// Windows pipes and job objects for plugin processes.
 	"github.com/Microsoft/go-winio",

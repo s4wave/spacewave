@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	generatedFilename    = "plugin-quickjs.esm.js"
-	intermediateFilename = "plugin-quickjs.esb.js"
+	generatedFilename    = "plugin-isojs.esm.js"
+	intermediateFilename = "plugin-isojs.esb.js"
 )
 
 func main() {
@@ -51,8 +51,8 @@ func generate(ctx context.Context, le *logrus.Entry) error {
 			OutputRoot:   workingDir,
 			BldrDistRoot: bldrRoot,
 			Entrypoints: []*bldr_web_bundler_rolldown.Entrypoint{{
-				Name:      "plugin-quickjs",
-				InputPath: filepath.Join(workingDir, "plugin-quickjs.ts"),
+				Name:      "plugin-isojs",
+				InputPath: filepath.Join(workingDir, "plugin-isojs.ts"),
 			}},
 			Format:         "es",
 			Platform:       "browser",
@@ -69,8 +69,8 @@ func generate(ctx context.Context, le *logrus.Entry) error {
 	if err != nil {
 		return err
 	}
-	if output := result.GetEntrypointOutputs()["plugin-quickjs"]; output != generatedFilename {
-		return fmt.Errorf("QuickJS generator output = %q, want %q", output, generatedFilename)
+	if output := result.GetEntrypointOutputs()["plugin-isojs"]; output != generatedFilename {
+		return fmt.Errorf("IsoJS generator output = %q, want %q", output, generatedFilename)
 	}
 	return nil
 }

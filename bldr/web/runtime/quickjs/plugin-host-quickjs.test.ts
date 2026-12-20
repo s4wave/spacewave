@@ -601,7 +601,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -657,7 +657,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -713,7 +713,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -789,7 +789,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -908,7 +908,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -1051,7 +1051,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -1221,7 +1221,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )
@@ -1458,7 +1458,7 @@ describe('plugin-host-quickjs runner lifecycle', () => {
       if (url === '/b/qjs/plugin-quickjs.esm.js') {
         return new Response(
           readFileSync(
-            resolve('bldr/plugin/host/wazero-quickjs/plugin-quickjs.esm.js'),
+            resolve('bldr/plugin/host/isojs/plugin-isojs.esm.js'),
             'utf8',
           ),
         )

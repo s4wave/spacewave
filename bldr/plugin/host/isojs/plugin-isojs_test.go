@@ -21,7 +21,6 @@ import (
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	plugin_host_isojs "github.com/s4wave/spacewave/bldr/plugin/host/isojs"
-	plugin_host_wazero_quickjs "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	bldr_web_bundler_rolldown "github.com/s4wave/spacewave/bldr/web/bundler/rolldown"
 	"github.com/sirupsen/logrus"
@@ -38,7 +37,6 @@ func bundleFixture(t testing.TB, inputFile string, external []string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quickjsDir := filepath.Clean(filepath.Join(workingDir, "../wazero-quickjs"))
 	bldrRoot := filepath.Clean(filepath.Join(workingDir, "../../.."))
 	outputRoot := t.TempDir()
 
@@ -48,13 +46,13 @@ func bundleFixture(t testing.TB, inputFile string, external []string) string {
 		t.TempDir(),
 		bldrRoot,
 		&bldr_web_bundler_rolldown.BuildRequest{
-			WorkingDir:   quickjsDir,
+			WorkingDir:   workingDir,
 			SourceRoot:   bldrRoot,
 			OutputRoot:   outputRoot,
 			BldrDistRoot: bldrRoot,
 			Entrypoints: []*bldr_web_bundler_rolldown.Entrypoint{{
 				Name:      "plugin-isojs-test",
-				InputPath: filepath.Join(quickjsDir, inputFile),
+				InputPath: filepath.Join(workingDir, inputFile),
 			}},
 			Format:         "es",
 			Platform:       "browser",
@@ -83,18 +81,18 @@ func bundleFixture(t testing.TB, inputFile string, external []string) string {
 
 func TestPluginHostIsojs(t *testing.T) {
 	t.Run("without web packages", func(t *testing.T) {
-		testPluginHostIsojs(t, "plugin-quickjs_test.ts", nil, false)
+		testPluginHostIsojs(t, "plugin-isojs_test.ts", nil, false)
 	})
 	t.Run("with web package", func(t *testing.T) {
 		testPluginHostIsojs(
 			t,
-			"plugin-quickjs-web-pkg_test.ts",
+			"plugin-isojs-web-pkg_test.ts",
 			[]string{"/b/pkg/@aptre/protobuf-es-lite/message.mjs"},
 			true,
 		)
 	})
 	t.Run("vite module runner", func(t *testing.T) {
-		testPluginHostIsojs(t, "plugin-quickjs-runner_test.ts", nil, false)
+		testPluginHostIsojs(t, "plugin-isojs-runner_test.ts", nil, false)
 	})
 }
 
@@ -376,7 +374,7 @@ export default async function main() {
 }
 `
 		// Plugin B verifies neither mutation is visible in its realm and signals success via RPC.
-		scriptB := bundleFixture(t, "plugin-quickjs_test.ts", nil)
+		scriptB := bundleFixture(t, "plugin-isojs_test.ts", nil)
 		scriptB = `
 if (({}).pollutedByA !== undefined) throw new Error('Object.prototype leaked across plugins');
 if (globalThis.secretFromA !== undefined) throw new Error('globalThis leaked across plugins');
@@ -422,190 +420,68 @@ if (globalThis.secretFromA !== undefined) throw new Error('globalThis leaked acr
 	})
 }
 
-func BenchmarkPluginHostComparison(b *testing.B) {
-	scriptContents := bundleFixture(b, "plugin-quickjs_test.ts", nil)
+func BenchmarkPluginHostIsoJS(b *testing.B) {
+	scriptContents := bundleFixture(b, "plugin-isojs_test.ts", nil)
 
-	runBench := func(b *testing.B, useIsoJS bool) {
-		log := logrus.New()
-		log.SetLevel(logrus.ErrorLevel)
-		le := logrus.NewEntry(log)
+	log := logrus.New()
+	log.SetLevel(logrus.ErrorLevel)
+	le := logrus.NewEntry(log)
 
-		ctx := context.Background()
-		tb, err := testbed.BuildTestbedWithSchedulerConfig(ctx, le, testbed.AllowHostServices(starpc_mock.SRPCMockServiceID))
-		if err != nil {
-			b.Fatal(err)
-		}
-		defer tb.Release()
-
-		bus := tb.GetBus()
-		var platformID string
-		if useIsoJS {
-			tb.AddFactory(plugin_host_isojs.NewFactory(bus))
-			h, _, ref, err := loader.WaitExecControllerRunningTyped[*plugin_host_isojs.Controller](
-				ctx, bus, resolver.NewLoadControllerWithConfig(plugin_host_isojs.NewConfig()), nil,
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer ref.Release()
-			platformID = h.GetPlatformId()
-		} else {
-			tb.AddFactory(plugin_host_wazero_quickjs.NewFactory(bus))
-			h, _, ref, err := loader.WaitExecControllerRunningTyped[*plugin_host_wazero_quickjs.Controller](
-				ctx, bus, resolver.NewLoadControllerWithConfig(&plugin_host_wazero_quickjs.Config{CacheDir: b.TempDir()}), nil,
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer ref.Release()
-			platformID = h.GetPlatformId()
-		}
-
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			iterCtx, iterCancel := context.WithTimeout(ctx, 30*time.Second)
-			calledPromise := promise.NewPromise[*starpc_mock.MockMsg]()
-			mockServer := &starpc_mock.MockServer{
-				MockRequestCb: func(ctx context.Context, msg *starpc_mock.MockMsg) (*starpc_mock.MockMsg, error) {
-					calledPromise.SetResult(msg, nil)
-					return &starpc_mock.MockMsg{Body: "bench-ok"}, nil
-				},
-			}
-			mux := tb.GetMux()
-			mockServer.Register(mux)
-
-			pluginID := fmt.Sprintf("bench-plugin-%d", i)
-			_, pRef, err := bus.AddDirective(iterCtx, bldr_plugin.NewLoadPlugin(pluginID), nil)
-			if err != nil {
-				iterCancel()
-				b.Fatal(err)
-			}
-			assetsFS, distFS := memfs.New(), memfs.New()
-			if err := billy_util.WriteFile(distFS, "p.js", []byte(scriptContents), 0o644); err != nil {
-				pRef.Release()
-				iterCancel()
-				b.Fatal(err)
-			}
-			meta := bldr_manifest.NewManifestMeta(pluginID, bldr_manifest.BuildType_DEV, platformID, 1)
-			if _, _, err := tb.CreateManifestWithBilly(iterCtx, meta, "p.js", distFS, assetsFS, timestamppb.Now()); err != nil {
-				pRef.Release()
-				iterCancel()
-				b.Fatal(err)
-			}
-			if _, err := calledPromise.Await(iterCtx); err != nil {
-				pRef.Release()
-				iterCancel()
-				b.Fatal(err)
-			}
-			pRef.Release()
-			iterCancel()
-		}
-	}
-
-	b.Run("IsoJS", func(b *testing.B) { runBench(b, true) })
-	b.Run("WazeroQuickJS", func(b *testing.B) { runBench(b, false) })
-}
-
-func BenchmarkPluginHostRPCRoundtrip(b *testing.B) {
-	// Bundle a plugin that executes 50 sequential MockRequest RPCs after startup.
-	workingDir, err := os.Getwd()
+	ctx := context.Background()
+	tb, err := testbed.BuildTestbedWithSchedulerConfig(ctx, le, testbed.AllowHostServices(starpc_mock.SRPCMockServiceID))
 	if err != nil {
 		b.Fatal(err)
 	}
-	quickjsDir := filepath.Clean(filepath.Join(workingDir, "../wazero-quickjs"))
-	bldrRoot := filepath.Clean(filepath.Join(workingDir, "../../.."))
-	tmpEntry := filepath.Join(quickjsDir, "plugin-bench-rpc_tmp.ts")
-	src := `import type { BackendAPI } from '../../../sdk/plugin.js'
-import * as mock from 'starpc/mock'
-export default async function main(backendAPI: BackendAPI) {
-  const client = new mock.MockClient(backendAPI.client)
-  for (let i = 0; i < 50; i++) {
-    await client.MockRequest({ body: 'ping-' + i })
-  }
-  await client.MockRequest({ body: 'done' })
-}
-`
-	if err := os.WriteFile(tmpEntry, []byte(src), 0o644); err != nil {
+	defer tb.Release()
+
+	bus := tb.GetBus()
+	tb.AddFactory(plugin_host_isojs.NewFactory(bus))
+	h, _, ref, err := loader.WaitExecControllerRunningTyped[*plugin_host_isojs.Controller](
+		ctx, bus, resolver.NewLoadControllerWithConfig(plugin_host_isojs.NewConfig()), nil,
+	)
+	if err != nil {
 		b.Fatal(err)
 	}
-	defer os.Remove(tmpEntry)
-	scriptContents := bundleFixture(b, "plugin-bench-rpc_tmp.ts", nil)
+	defer ref.Release()
+	platformID := h.GetPlatformId()
 
-	runBench := func(b *testing.B, useIsoJS bool) {
-		log := logrus.New()
-		log.SetLevel(logrus.ErrorLevel)
-		le := logrus.NewEntry(log)
-		ctx := context.Background()
-		tb, err := testbed.BuildTestbedWithSchedulerConfig(ctx, le, testbed.AllowHostServices(starpc_mock.SRPCMockServiceID))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		iterCtx, iterCancel := context.WithTimeout(ctx, 30*time.Second)
+		calledPromise := promise.NewPromise[*starpc_mock.MockMsg]()
+		mockServer := &starpc_mock.MockServer{
+			MockRequestCb: func(ctx context.Context, msg *starpc_mock.MockMsg) (*starpc_mock.MockMsg, error) {
+				calledPromise.SetResult(msg, nil)
+				return &starpc_mock.MockMsg{Body: "bench-ok"}, nil
+			},
+		}
+		mockServer.Register(tb.GetMux())
+
+		pluginID := fmt.Sprintf("bench-plugin-%d", i)
+		_, pRef, err := bus.AddDirective(iterCtx, bldr_plugin.NewLoadPlugin(pluginID), nil)
 		if err != nil {
+			iterCancel()
 			b.Fatal(err)
 		}
-		defer tb.Release()
-		bus := tb.GetBus()
-		var platformID string
-		if useIsoJS {
-			tb.AddFactory(plugin_host_isojs.NewFactory(bus))
-			h, _, ref, err := loader.WaitExecControllerRunningTyped[*plugin_host_isojs.Controller](
-				ctx, bus, resolver.NewLoadControllerWithConfig(plugin_host_isojs.NewConfig()), nil,
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer ref.Release()
-			platformID = h.GetPlatformId()
-		} else {
-			tb.AddFactory(plugin_host_wazero_quickjs.NewFactory(bus))
-			h, _, ref, err := loader.WaitExecControllerRunningTyped[*plugin_host_wazero_quickjs.Controller](
-				ctx, bus, resolver.NewLoadControllerWithConfig(&plugin_host_wazero_quickjs.Config{CacheDir: b.TempDir()}), nil,
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
-			defer ref.Release()
-			platformID = h.GetPlatformId()
-		}
-
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			iterCtx, iterCancel := context.WithTimeout(ctx, 30*time.Second)
-			donePromise := promise.NewPromise[*starpc_mock.MockMsg]()
-			mockServer := &starpc_mock.MockServer{
-				MockRequestCb: func(ctx context.Context, msg *starpc_mock.MockMsg) (*starpc_mock.MockMsg, error) {
-					if msg.GetBody() == "done" {
-						donePromise.SetResult(msg, nil)
-					}
-					return &starpc_mock.MockMsg{Body: "pong"}, nil
-				},
-			}
-			mockServer.Register(tb.GetMux())
-
-			pluginID := fmt.Sprintf("bench-rpc-%d", i)
-			_, pRef, err := bus.AddDirective(iterCtx, bldr_plugin.NewLoadPlugin(pluginID), nil)
-			if err != nil {
-				iterCancel()
-				b.Fatal(err)
-			}
-			assetsFS, distFS := memfs.New(), memfs.New()
-			_ = billy_util.WriteFile(distFS, "p.js", []byte(scriptContents), 0o644)
-			meta := bldr_manifest.NewManifestMeta(pluginID, bldr_manifest.BuildType_DEV, platformID, 1)
-			if _, _, err := tb.CreateManifestWithBilly(iterCtx, meta, "p.js", distFS, assetsFS, timestamppb.Now()); err != nil {
-				pRef.Release()
-				iterCancel()
-				b.Fatal(err)
-			}
-			if _, err := donePromise.Await(iterCtx); err != nil {
-				pRef.Release()
-				iterCancel()
-				b.Fatal(err)
-			}
+		assetsFS, distFS := memfs.New(), memfs.New()
+		if err := billy_util.WriteFile(distFS, "p.js", []byte(scriptContents), 0o644); err != nil {
 			pRef.Release()
 			iterCancel()
+			b.Fatal(err)
 		}
-		_ = bldrRoot
+		meta := bldr_manifest.NewManifestMeta(pluginID, bldr_manifest.BuildType_DEV, platformID, 1)
+		if _, _, err := tb.CreateManifestWithBilly(iterCtx, meta, "p.js", distFS, assetsFS, timestamppb.Now()); err != nil {
+			pRef.Release()
+			iterCancel()
+			b.Fatal(err)
+		}
+		if _, err := calledPromise.Await(iterCtx); err != nil {
+			pRef.Release()
+			iterCancel()
+			b.Fatal(err)
+		}
+		pRef.Release()
+		iterCancel()
 	}
-
-	b.Run("IsoJS_50RPCs", func(b *testing.B) { runBench(b, true) })
-	b.Run("WazeroQuickJS_50RPCs", func(b *testing.B) { runBench(b, false) })
 }

@@ -22,7 +22,7 @@ import (
 	bldr_manifest_trust "github.com/s4wave/spacewave/bldr/manifest/trust"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
-	plugin_host "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs"
+	plugin_host "github.com/s4wave/spacewave/bldr/plugin/host/isojs"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	bundler "github.com/s4wave/spacewave/bldr/web/bundler/rolldown"

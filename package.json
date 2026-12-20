@@ -97,7 +97,7 @@
     "gen:carried-sdk": "bun scripts/gen-carried-sdk.ts",
     "gen:style-compiler": "bun scripts/gen-style-compiler.ts",
     "gen:docs-code": "bun scripts/docs-code-gen.ts",
-    "gen:quickjs": "go generate ./bldr/plugin/host/wazero-quickjs",
+    "gen:quickjs": "go generate ./bldr/plugin/host/isojs",
     "gen:resource:python": "bun run go:aptre -- generate --targets=bldr/resource/resource.proto --language=python --rpc=starpc-python",
     "gen:session-journey:python": "bun scripts/gen-closure.ts --root=sdk/root/root.proto --root=sdk/session/session.proto --language=python --rpc=starpc-python",
     "gen": "bun run go:aptre -- generate && bun run gen:web-plugin:cpp && bun run gen:web-plugin:rust && bun run gen:web-plugin:python && bun run gen:resource:python && bun run gen:session-journey:python && bun scripts/postprocess-generated.ts && bun run gen:rolldown-runner && bun run gen:quickjs && bun run gen:docs-code",

@@ -4,20 +4,15 @@ package plugin_host_default
 
 import (
 	"context"
-	"path/filepath"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	plugin_host_controller "github.com/s4wave/spacewave/bldr/plugin/host/controller"
+	plugin_host_isojs "github.com/s4wave/spacewave/bldr/plugin/host/isojs"
 	plugin_host_process "github.com/s4wave/spacewave/bldr/plugin/host/process"
-	plugin_host_quickjs "github.com/s4wave/spacewave/bldr/plugin/host/wazero-quickjs"
 )
-
-// quickjsCacheDir is the QuickJS host cache directory under the plugins state
-// root. A plugin id is a DNS label, so it never matches this directory's name.
-const quickjsCacheDir = ".quickjs-cache"
 
 // PluginHostControllerFactories construct the plugin host controller factory.
 var PluginHostControllerFactories = [](func(bus bus.Bus) controller.Factory){
@@ -25,7 +20,7 @@ var PluginHostControllerFactories = [](func(bus bus.Bus) controller.Factory){
 		return plugin_host_process.NewFactory(b)
 	},
 	func(b bus.Bus) controller.Factory {
-		return plugin_host_quickjs.NewFactory(b)
+		return plugin_host_isojs.NewFactory(b)
 	},
 }
 
@@ -33,7 +28,7 @@ var PluginHostControllerFactories = [](func(bus bus.Bus) controller.Factory){
 type PluginHostController struct {
 	// ProcessHost runs native plugins as processes.
 	ProcessHost *plugin_host_controller.Controller
-	// QuickjsHost runs js plugins under QuickJS in wazero.
+	// QuickjsHost runs js plugins under pure-Go IsoJS.
 	QuickjsHost *plugin_host_controller.Controller
 }
 
@@ -60,14 +55,13 @@ func StartPluginHost(
 		return nil, nil, err
 	}
 
-	// Start the QuickJS plugin host controller, releasing the process host on
+	// Start the IsoJS plugin host controller, releasing the process host on
 	// failure.
-	pluginHostQuickjsConf := plugin_host_quickjs.NewConfig()
-	pluginHostQuickjsConf.CacheDir = filepath.Join(pluginsStateRoot, quickjsCacheDir)
+	pluginHostIsojsConf := plugin_host_isojs.NewConfig()
 	quickjsHostCtrl, _, quickjsHostRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_controller.Controller](
 		ctx,
 		b,
-		resolver.NewLoadControllerWithConfig(pluginHostQuickjsConf),
+		resolver.NewLoadControllerWithConfig(pluginHostIsojsConf),
 		nil,
 	)
 	if err != nil {
