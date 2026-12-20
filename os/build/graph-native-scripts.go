@@ -57,6 +57,23 @@ fail() {
   exit 2
 }
 
+stream_to_log() {
+  log_file="$1"
+  shift
+  pipe_path="$WORK_ROOT/make.pipe"
+  rm -f "$pipe_path"
+  if mkfifo "$pipe_path" 2>/dev/null; then
+    tee -a "$log_file" < "$pipe_path" &
+    tee_pid=$!
+    rc=0
+    "$@" > "$pipe_path" 2>&1 || rc=$?
+    wait "$tee_pid" 2>/dev/null || true
+    rm -f "$pipe_path"
+    return "$rc"
+  fi
+  "$@" >> "$log_file" 2>&1
+}
+
 find_dep_dir() {
   dep="$1"
   if [ -d "/tmp/in/deps/$dep" ]; then
@@ -292,15 +309,16 @@ if [ -d /tmp/in/dl ]; then
   fi
 fi
 
-# Execute Buildroot's native make for ONLY $SW_PKG_NAME.
-if ! make -C "$BR_DIR" O="$WORK_ROOT/out" \
+# Execute Buildroot's native make for ONLY $SW_PKG_NAME while streaming live output.
+if ! stream_to_log "$WORK_ROOT/pkg.log" \
+  make -C "$BR_DIR" O="$WORK_ROOT/out" \
   BR2_PER_PACKAGE_DIRECTORIES=y \
   BR2_DL_DIR="$WORK_ROOT/dl" \
   BR2_CCACHE_DIR="$WORK_ROOT/ccache" \
   BR2_JLEVEL="${SW_JLEVEL:-4}" \
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}" \
   "$@" \
-  "$SW_PKG_NAME" >> "$WORK_ROOT/pkg.log" 2>&1; then
+  "$SW_PKG_NAME"; then
   exit 2
 fi
 

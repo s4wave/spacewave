@@ -24,11 +24,6 @@ func (s *Service) WatchBuildOperation(_ *WatchBuildOperationRequest, _ SRPCOSBui
 	return errNotImplemented
 }
 
-// WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task.
-func (s *Service) WatchBuildTaskLogs(_ *WatchBuildTaskLogsRequest, _ SRPCOSBuildService_WatchBuildTaskLogsStream) error {
-	return errNotImplemented
-}
-
 // BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
 func (s *Service) BrowseRunTree(_ context.Context, _ *BrowseRunTreeRequest) (*BrowseRunTreeResponse, error) {
 	return nil, errNotImplemented

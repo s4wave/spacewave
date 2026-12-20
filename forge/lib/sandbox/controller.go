@@ -152,6 +152,10 @@ func (c *Controller) executeWithRoot(
 	}
 	defer cleanupIO()
 
+	// Stream bounded stdout/stderr batches into Execution.LogEntries during execution
+	// so live Buildroot compiler output reaches watchers before the sandbox exits.
+	streamer := newSandboxLogStreamer(ctx, c.handle.WriteLog)
+
 	// Reserve Worker capacity and launch under the Worker's drain fence.
 	var (
 		grant   Reservation
@@ -161,6 +165,7 @@ func (c *Controller) executeWithRoot(
 	for {
 		grant, err = c.admission.Reserve(ctx, c.handle.GetExecutionObjectKey(), caps.GetBackendId(), spec, c.handle.SetWaiting)
 		if err != nil {
+			streamer.Close(context.WithoutCancel(ctx))
 			return errors.Wrap(err, "reserve sandbox capacity")
 		}
 		err = grant.Launch(ctx, func(runtimeID string) (*forge_runtime.BackendRuntimeIdentity, error) {
@@ -174,6 +179,8 @@ func (c *Controller) executeWithRoot(
 				Spec:                 spec,
 				RootCursor:           rootCursor,
 				Devices:              grant.Devices(),
+				Stdout:               streamer.Writer("info"),
+				Stderr:               streamer.Writer("warn"),
 			})
 			if startErr != nil {
 				return nil, startErr
@@ -187,6 +194,7 @@ func (c *Controller) executeWithRoot(
 			break
 		}
 		if _, relErr := grant.Release(context.WithoutCancel(ctx)); relErr != nil {
+			streamer.Close(context.WithoutCancel(ctx))
 			return errors.Wrap(relErr, "release drained sandbox capacity")
 		}
 	}
@@ -216,15 +224,18 @@ func (c *Controller) executeWithRoot(
 		}
 	}()
 	if err != nil {
+		streamer.Close(context.WithoutCancel(ctx))
 		return err
 	}
 
 	// Wait for the sandbox workload to exit or for execution cancellation.
 	exitCode, output, waitErr := started.Wait(ctx)
 	if ctx.Err() != nil {
+		streamer.Close(context.WithoutCancel(ctx))
 		return context.Canceled
 	}
-	if output != "" {
+	streamer.Close(ctx)
+	if output != "" && streamer.StreamedBytes() == 0 {
 		if err := c.handle.WriteLog(ctx, "info", output); err != nil {
 			return errors.Wrap(err, "retain sandbox output")
 		}
