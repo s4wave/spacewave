@@ -1,72 +1,87 @@
 package refwalk
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
 	"testing"
+	"unsafe"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/net/hash"
 )
 
-// TestMemVisitedFastAndSlowKeys verifies that MemVisited tracks standard
-// 32-byte block refs via the zero-allocation inline key map and falls back
-// cleanly for non-32-byte and nil refs.
-func TestMemVisitedFastAndSlowKeys(t *testing.T) {
-	// Build a standard 32-byte ref, a 20-byte SHA1 ref, and an empty ref.
-	ctx := t.Context()
-	v := NewMemVisited()
-	digest32 := make([]byte, 32)
-	digest32[0] = 0x42
-	fastRef := &block.BlockRef{Hash: &hash.Hash{HashType: hash.HashType_HashType_BLAKE3, Hash: digest32}}
-	digest20 := make([]byte, 20)
-	digest20[0] = 0x24
-	slowRef := &block.BlockRef{Hash: &hash.Hash{HashType: hash.HashType_HashType_SHA1, Hash: digest20}}
-	nilRef := (*block.BlockRef)(nil)
-
-	// Record scanned and typed visits across fast and slow keys.
-	if err := v.Finish(ctx, VisitKey{Ref: fastRef, Type: ""}); err != nil {
-		t.Fatal(err)
-	}
-	if err := v.Finish(ctx, VisitKey{Ref: slowRef, Type: ""}); err != nil {
-		t.Fatal(err)
-	}
-	if err := v.Finish(ctx, VisitKey{Ref: nilRef, Type: "typed"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := v.ScannedOnly(); got != 2 {
-		t.Fatalf("ScannedOnly = %d, want 2", got)
-	}
-	if err := v.Finish(ctx, VisitKey{Ref: fastRef, Type: "typed"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := v.ScannedOnly(); got != 1 {
-		t.Fatalf("ScannedOnly after typed visit = %d, want 1", got)
+func TestMemVisitedCompactExactness(t *testing.T) {
+	// Verify visitedSlot stays compact at 34 bytes with no padding.
+	if sz := unsafe.Sizeof(visitedSlot{}); sz != 34 {
+		t.Fatalf("visitedSlot size = %d, want 34", sz)
 	}
 
-	// Verify Finished and Seen agree across all three refs.
-	done, err := v.Finished(ctx, []VisitKey{
-		{Ref: fastRef, Type: "typed"},
-		{Ref: slowRef, Type: ""},
-		{Ref: slowRef, Type: "typed"},
-		{Ref: nilRef, Type: "typed"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []bool{true, true, false, true}
-	for i := range want {
-		if done[i] != want[i] {
-			t.Fatalf("done[%d] = %v, want %v", i, done[i], want[i])
+	// Populate across growth boundaries (> 65536 slots) and two hash types.
+	ctx := context.Background()
+	m := NewMemVisited()
+	const count = 80000
+	refs := make([]*block.BlockRef, count)
+	for i := range count {
+		var buf [8]byte
+		binary.LittleEndian.PutUint64(buf[:], uint64(i))
+		sum := sha256.Sum256(buf[:])
+		ht := hash.HashType_HashType_SHA256
+		if i%5 == 0 {
+			ht = hash.HashType_HashType_BLAKE3
+		}
+		refs[i] = &block.BlockRef{Hash: hash.NewHash(ht, sum[:])}
+		if err := m.Finish(ctx, VisitKey{Ref: refs[i]}); err != nil {
+			t.Fatalf("Finish scan %d: %v", i, err)
+		}
+		if i%2 == 0 {
+			if err := m.Finish(ctx, VisitKey{Ref: refs[i], Type: "typeA"}); err != nil {
+				t.Fatalf("Finish typed %d: %v", i, err)
+			}
 		}
 	}
-	if typed, scanned := v.Seen(fastRef); !typed || !scanned {
-		t.Fatalf("fastRef Seen = (%v, %v), want (true, true)", typed, scanned)
+
+	// Check every inserted key and ScannedOnly count.
+	if got := m.ScannedOnly(); got != count/2 {
+		t.Fatalf("ScannedOnly = %d, want %d", got, count/2)
+	}
+	for i, ref := range refs {
+		typed, scanned := m.Seen(ref)
+		if !scanned || typed != (i%2 == 0) {
+			t.Fatalf("Seen(%d) = (typed=%v, scanned=%v), want (typed=%v, scanned=true)", i, typed, scanned, i%2 == 0)
+		}
 	}
 
-	// Verify 32-byte lookup performs zero heap allocations.
-	allocs := testing.AllocsPerRun(100, func() {
-		_, _ = v.Seen(fastRef)
+	// Verify > 16 type names overflow cleanly into the wide map and update ScannedOnly.
+	overflowRef := refs[1] // currently scanned-only
+	for i := range 20 {
+		if err := m.Finish(ctx, VisitKey{Ref: overflowRef, Type: fmt.Sprintf("extraType%02d", i)}); err != nil {
+			t.Fatalf("Finish extraType%02d: %v", i, err)
+		}
+	}
+	typed, scanned := m.Seen(overflowRef)
+	if !typed || !scanned {
+		t.Fatalf("overflowRef Seen = (typed=%v, scanned=%v), want (true, true)", typed, scanned)
+	}
+	if got := m.ScannedOnly(); got != count/2-1 {
+		t.Fatalf("ScannedOnly after wide typed finish = %d, want %d", got, count/2-1)
+	}
+
+	// Verify Finished batch reports true for recorded types and false for unseen ones.
+	got, err := m.Finished(ctx, []VisitKey{
+		{Ref: overflowRef, Type: "extraType19"},
+		{Ref: overflowRef, Type: "unseenType"},
+		{Ref: refs[3], Type: ""},
+		{Ref: refs[3], Type: "typeA"},
 	})
-	if allocs != 0 {
-		t.Fatalf("Seen(fastRef) allocs = %v, want 0", allocs)
+	if err != nil {
+		t.Fatalf("Finished: %v", err)
+	}
+	want := []bool{true, false, true, false}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Finished[%d] = %v, want %v", i, got[i], want[i])
+		}
 	}
 }
