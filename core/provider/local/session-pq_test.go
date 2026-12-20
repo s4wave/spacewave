@@ -19,6 +19,10 @@ func TestLocalSessionPQKeysDefaultOn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
+	// The GoScript package init selects legacy keys for this package's tests.
+	// Clear the variable so this half still checks the unset default here.
+	t.Setenv("SPACEWAVE_PQ_DEFAULT_KEYS", "")
+
 	// A default local session mounts with ML-DSA-65 + PeerKeyBundle.
 	_, _, acc, sess, release := setupProviderAndSessionInternal(ctx, t)
 	defer release()
