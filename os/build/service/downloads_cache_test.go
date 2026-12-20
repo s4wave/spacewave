@@ -3,6 +3,7 @@ package os_build_service_test
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"sync"
@@ -41,14 +42,20 @@ func sha256Hex(b []byte) string {
 // verification, corrupt archive rejection, repeat offline reuse with zero
 // fetches, safe concurrent merges, and immutable per-plan root freezing.
 func TestDownloadsCacheVerifyReuseConcurrentAndFreeze(t *testing.T) {
-	// Verify Buildroot .hash file parsing ignores comments and non-sha256 lines.
+	// Verify Buildroot .hash file parsing handles sha256 and sha512 while ignoring comments.
+	sha512Sum := sha512.Sum512([]byte("binutils-2.47"))
+	sha512Hex := hex.EncodeToString(sha512Sum[:])
 	parsed := os_build_service.ParseBuildrootHashContent([]byte(`
 # Upstream hashes
 md5  0123456789abcdef0123456789abcdef  ignored.tar.gz
 sha256  ` + sha256Hex([]byte("busybox-v1")) + `  busybox-1.36.1.tar.bz2
+sha512  ` + sha512Hex + `  binutils-2.47.tar.xz
 `))
 	if got := parsed["busybox-1.36.1.tar.bz2"]; got != sha256Hex([]byte("busybox-v1")) {
-		t.Fatalf("ParseBuildrootHashContent got %q, want %q", got, sha256Hex([]byte("busybox-v1")))
+		t.Fatalf("ParseBuildrootHashContent sha256 got %q, want %q", got, sha256Hex([]byte("busybox-v1")))
+	}
+	if got := parsed["binutils-2.47.tar.xz"]; got != sha512Hex {
+		t.Fatalf("ParseBuildrootHashContent sha512 got %q, want %q", got, sha512Hex)
 	}
 
 	// Verify EffectiveDownloadsMode defaults new workspaces to SHARED_CACHE and

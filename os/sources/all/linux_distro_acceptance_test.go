@@ -602,9 +602,10 @@ func TestRealOfficialDebianBookwormAPTStageAndBootLinux(t *testing.T) {
 		}
 		var kOut, mOut *os_sources.StagedOutput
 		for _, o := range kernOuts {
-			if o.Role == os_sources.OutputRoleKernel {
+			switch o.Role {
+			case os_sources.OutputRoleKernel:
 				kOut = o
-			} else if o.Role == os_sources.OutputRoleModules {
+			case os_sources.OutputRoleModules:
 				mOut = o
 			}
 		}

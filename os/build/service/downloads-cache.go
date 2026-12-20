@@ -3,6 +3,7 @@ package os_build_service
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -61,9 +63,9 @@ func EffectiveDownloadsMode(ws *os_workspace.SkiffOSWorkspace) os_workspace.Down
 
 // ParseBuildrootHashContent parses Buildroot .hash file lines of the form
 // "<algo> <hex_digest> <filename>" and returns a map of filename -> lowercase
-// 64-hex SHA-256 digest.
+// 64-hex SHA-256 or 128-hex SHA-512 digest (preferring sha256 when both exist).
 func ParseBuildrootHashContent(content []byte) map[string]string {
-	// Parse each non-comment line and keep valid sha256 digests.
+	// Parse each non-comment line and keep valid sha256 and sha512 digests.
 	out := make(map[string]string)
 	for _, rawLine := range strings.Split(string(content), "\n") {
 		line := strings.TrimSpace(rawLine)
@@ -74,24 +76,29 @@ func ParseBuildrootHashContent(content []byte) map[string]string {
 		if len(fields) < 3 {
 			continue
 		}
-		if strings.ToLower(fields[0]) != "sha256" {
-			continue
-		}
+		algo := strings.ToLower(fields[0])
 		digest := strings.ToLower(fields[1])
-		if !isValidSHA256Hex(digest) {
+		filename := path.Base(fields[2])
+		if filename == "" || filename == "." || filename == "/" {
 			continue
 		}
-		filename := path.Base(fields[2])
-		if filename != "" && filename != "." && filename != "/" {
-			out[filename] = digest
+		switch algo {
+		case "sha256":
+			if isValidHexLen(digest, 64) {
+				out[filename] = digest
+			}
+		case "sha512":
+			if isValidHexLen(digest, 128) && out[filename] == "" {
+				out[filename] = digest
+			}
 		}
 	}
 	return out
 }
 
-// isValidSHA256Hex reports whether s is a 64-character lowercase hexadecimal string.
-func isValidSHA256Hex(s string) bool {
-	if len(s) != 64 {
+// isValidHexLen reports whether s is a lowercase hexadecimal string of length n.
+func isValidHexLen(s string, n int) bool {
+	if len(s) != n {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
@@ -101,6 +108,23 @@ func isValidSHA256Hex(s string) bool {
 		}
 	}
 	return true
+}
+
+// isValidPinnedDigestHex reports whether s is a valid 64-hex SHA-256 or 128-hex SHA-512 digest.
+func isValidPinnedDigestHex(s string) bool {
+	return isValidHexLen(s, 64) || isValidHexLen(s, 128)
+}
+
+// verifyPinnedArchiveDigest verifies raw against a 64-hex SHA-256 or 128-hex SHA-512 digest.
+func verifyPinnedArchiveDigest(raw []byte, expected string) (string, bool) {
+	if len(expected) == 128 {
+		sum := sha512.Sum512(raw)
+		actual := hex.EncodeToString(sum[:])
+		return actual, actual == expected
+	}
+	sum := sha256.Sum256(raw)
+	actual := hex.EncodeToString(sum[:])
+	return actual, actual == expected
 }
 
 // DownloadsCacheResult records the resolved downloads cache key and frozen
@@ -159,48 +183,11 @@ func EnsureDownloadsInCache(
 		}, nil
 	}
 
-	// Fetch and SHA-256 verify every missing archive OUTSIDE any World lock.
-	type verifiedArchive struct {
-		relPath string
-		data    []byte
+	// Fetch and verify every missing archive OUTSIDE any World lock with bounded concurrency.
+	toMerge, err := fetchAndVerifyMissingArchives(ctx, missing, fetcher)
+	if err != nil {
+		return nil, err
 	}
-	var toMerge []verifiedArchive
-	for _, req := range missing {
-		expected := strings.ToLower(strings.TrimSpace(req.GetSha256()))
-		if !isValidSHA256Hex(expected) {
-			return nil, errors.Wrapf(
-				ErrUnverifiedDownload,
-				"archive %q (package %q) has no trusted pinned sha256 digest",
-				req.GetFilename(),
-				req.GetPackageName(),
-			)
-		}
-		if fetcher == nil {
-			fetcher = &HTTPDownloadFetcher{}
-		}
-		raw, ferr := fetcher.FetchArchive(ctx, req)
-		if ferr != nil {
-			return nil, ferr
-		}
-		sum := sha256.Sum256(raw)
-		actual := hex.EncodeToString(sum[:])
-		if actual != expected {
-			return nil, errors.Wrapf(
-				ErrCorruptDownload,
-				"archive %q expected sha256 %s, got %s",
-				req.GetFilename(),
-				expected,
-				actual,
-			)
-		}
-		toMerge = append(toMerge, verifiedArchive{
-			relPath: cacheArchiveRelPath(req),
-			data:    raw,
-		})
-	}
-	slices.SortFunc(toMerge, func(a, b verifiedArchive) int {
-		return strings.Compare(a.relPath, b.relPath)
-	})
 
 	// Merge newly verified archives into the Space's growing UnixFS cache inside
 	// a serialized World write transaction so concurrent planners never lose entries.
@@ -259,6 +246,114 @@ func EnsureDownloadsInCache(
 		FrozenRef:   frozenRef.CloneVT(),
 		AddedCount:  len(toMerge),
 		ReusedCount: reusedCount,
+	}, nil
+}
+
+// verifiedDownloadArchive holds one verified archive payload ready for UnixFS merge.
+type verifiedDownloadArchive struct {
+	relPath string
+	data    []byte
+}
+
+// fetchAndVerifyMissingArchives validates every missing requirement's pinned
+// digest, fetches missing archives outside any World lock with bounded
+// concurrency, verifies each payload digest, and returns sorted entries.
+func fetchAndVerifyMissingArchives(
+	ctx context.Context,
+	missing []*DownloadRequirement,
+	fetcher DownloadFetcher,
+) ([]verifiedDownloadArchive, error) {
+	// Fail closed immediately if any missing requirement lacks a pinned digest.
+	if fetcher == nil {
+		fetcher = &HTTPDownloadFetcher{}
+	}
+	for _, req := range missing {
+		expected := strings.ToLower(strings.TrimSpace(req.GetSha256()))
+		if !isValidPinnedDigestHex(expected) {
+			return nil, errors.Wrapf(
+				ErrUnverifiedDownload,
+				"archive %q (package %q) has no trusted pinned sha256/sha512 digest",
+				req.GetFilename(),
+				req.GetPackageName(),
+			)
+		}
+	}
+
+	// Queue all missing archive indices for bounded parallel HTTP fetch.
+	const maxWorkers = 6
+	workers := min(len(missing), maxWorkers)
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan int, len(missing))
+	for i := range missing {
+		jobs <- i
+	}
+	close(jobs)
+
+	// Run bounded workers and stop early on the first fetch or digest error.
+	results := make([]verifiedDownloadArchive, len(missing))
+	var firstErr error
+	var errOnce sync.Once
+	var wg sync.WaitGroup
+	recordErr := func(err error) {
+		errOnce.Do(func() {
+			firstErr = err
+			cancel()
+		})
+	}
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				if fetchCtx.Err() != nil {
+					return
+				}
+				entry, ferr := fetchAndVerifyOneArchive(fetchCtx, missing[idx], fetcher)
+				if ferr != nil {
+					recordErr(ferr)
+					return
+				}
+				results[idx] = entry
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+
+	// Sort verified entries by relative path for deterministic UnixFS merge order.
+	slices.SortFunc(results, func(a, b verifiedDownloadArchive) int {
+		return strings.Compare(a.relPath, b.relPath)
+	})
+	return results, nil
+}
+
+// fetchAndVerifyOneArchive downloads and verifies one archive against its pinned digest.
+func fetchAndVerifyOneArchive(
+	ctx context.Context,
+	req *DownloadRequirement,
+	fetcher DownloadFetcher,
+) (verifiedDownloadArchive, error) {
+	// Fetch raw bytes outside any lock and verify against the pinned SHA-256 or SHA-512 digest.
+	expected := strings.ToLower(strings.TrimSpace(req.GetSha256()))
+	raw, err := fetcher.FetchArchive(ctx, req)
+	if err != nil {
+		return verifiedDownloadArchive{}, err
+	}
+	if actual, ok := verifyPinnedArchiveDigest(raw, expected); !ok {
+		return verifiedDownloadArchive{}, errors.Wrapf(
+			ErrCorruptDownload,
+			"archive %q expected digest %s, got %s",
+			req.GetFilename(),
+			expected,
+			actual,
+		)
+	}
+	return verifiedDownloadArchive{
+		relPath: cacheArchiveRelPath(req),
+		data:    raw,
 	}, nil
 }
 
@@ -579,6 +674,23 @@ func loadTrustedBuildrootHashes(
 	// Parse matching .hash files from parent/child UnixFS trees first.
 	readHashFilesFromWorld(ctx, parentWS, parentRoots, hashPaths, out)
 	readHashFilesFromWorld(ctx, childWS, childRoots, hashPaths, out)
+
+	// Also parse any custom .hash files pinned in the workspace's composed cfg overrides.
+	for _, src := range resolved.Sources {
+		if src.Kind != sourceKindOverrides || src.OverrideFS == nil {
+			continue
+		}
+		for fname, f := range src.OverrideFS {
+			if !strings.HasSuffix(strings.ToLower(fname), ".hash") || f == nil {
+				continue
+			}
+			for archive, digest := range ParseBuildrootHashContent(f.Data) {
+				if out[archive] == "" {
+					out[archive] = digest
+				}
+			}
+		}
+	}
 
 	// Fall back to the verified read-only toolRoot's /opt/buildroot for remaining files.
 	if toolRoot != nil && strings.TrimSpace(toolRoot.HostPath) != "" {
