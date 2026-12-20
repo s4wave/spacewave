@@ -75,45 +75,6 @@ const SCSI_READ_10 = 0x28
 const SCSI_WRITE_10 = 0x2a
 const MAX_TRANSFER_BYTES = 64 * 1024
 
-/** isWebUSBSupported reports whether the current browser exposes navigator.usb. */
-export function isWebUSBSupported(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    typeof (navigator as { usb?: unknown }).usb === 'object' &&
-    (navigator as { usb?: { requestDevice?: unknown } }).usb?.requestDevice !==
-      undefined
-  )
-}
-
-/** requestWebUSBStorageDevice opens the browser WebUSB picker for Mass Storage BOT devices. */
-export async function requestWebUSBStorageDevice(): Promise<WebUSBDeviceLike> {
-  if (!isWebUSBSupported()) {
-    throw new Error('WebUSB is not available in this browser')
-  }
-  const usb = (
-    navigator as unknown as {
-      usb: {
-        requestDevice: (opts: {
-          filters: Array<{
-            classCode: number
-            subclassCode: number
-            protocolCode: number
-          }>
-        }) => Promise<WebUSBDeviceLike>
-      }
-    }
-  ).usb
-  return usb.requestDevice({
-    filters: [
-      {
-        classCode: USB_CLASS_MASS_STORAGE,
-        subclassCode: USB_SUBCLASS_SCSI,
-        protocolCode: USB_PROTOCOL_BOT,
-      },
-    ],
-  })
-}
-
 /** findMassStorageEndpoints locates the Bulk-Only Mass Storage interface and endpoints. */
 function findMassStorageEndpoints(
   device: WebUSBDeviceLike,
