@@ -20,7 +20,7 @@ func TestPreMountUnlockReachesHeldLockedSession(t *testing.T) {
 	mountRef, tkr, _ := acc.sessions.AddKeyRef("sess-1")
 	defer mountRef.Release()
 	pinnedRef, _, _ := acc.sessions.AddKeyRef("sess-1")
-	tkr.releasePinnedRefFn = pinnedRef.Release
+	tkr.unlock.Pin(pinnedRef.Release)
 	sess := &Session{
 		lifecycleCtx: t.Context(),
 		tkr:          tkr,
@@ -44,8 +44,8 @@ func TestPreMountUnlockReachesHeldLockedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer scrub.Scrub(privPEM)
-	held := tkr.deliverUnlock(privPEM)
-	if held != sess {
+	held, ok := tkr.unlock.Deliver(privPEM)
+	if !ok || held != sess {
 		t.Fatalf("pre-mount unlock did not reach the held locked Session: %p", held)
 	}
 	if err := held.unlockWithPEM(t.Context(), privPEM); err != nil {
@@ -62,7 +62,7 @@ func TestPreMountUnlockReachesHeldLockedSession(t *testing.T) {
 	}
 
 	// A later unlock goes to the tracker's next run once nothing is locked.
-	if next := tkr.deliverUnlock(privPEM); next != nil {
+	if _, ok := tkr.unlock.Deliver(privPEM); ok {
 		t.Fatal("unlocked Session stayed recorded as locked")
 	}
 	sess.revokeCredential()

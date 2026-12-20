@@ -115,7 +115,7 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 	// Resolve the pending unlock for the mounted Session key.
 	reference, tracker, _ := a.sessions.AddKeyRef(id)
 	defer reference.Release()
-	tracker.unlockProm.SetResult(slices.Clone(plain), nil)
+	tracker.unlock.Offer(plain)
 
 	// Mount the migrated Session under this account.
 	_, releaseSession, err := a.MountSession(ctx, ref, nil)

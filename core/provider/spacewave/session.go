@@ -299,9 +299,9 @@ func (s *Session) installUnlockedKey(privPEM []byte) error {
 	s.tkr.a.maybeSetSessionClient(s.tkr.id, credential, s.sessionPid)
 
 	// Republish the retained Session and its unlocked transition lifetime.
-	s.tkr.clearLocked(s)
+	s.tkr.unlock.ClearLocked(s)
 	selfRef, _, _ := s.tkr.a.sessions.AddKeyRef(s.tkr.id)
-	s.tkr.setPinnedRef(selfRef.Release)
+	s.tkr.unlock.Pin(selfRef.Release)
 	s.tkr.sessionProm.SetResult(s, nil)
 	if s.transitionWatcher != nil {
 		s.transitionWatcher.SetContext(credential.Context(), true)
@@ -341,8 +341,8 @@ func (s *Session) LockSession(ctx context.Context) error {
 	// Invalidate future mounts, record the locked Session so a pre-mount
 	// unlock reaches it while other mounts hold it, and release the pin.
 	s.tkr.sessionProm.SetPromise(nil)
-	s.tkr.markLocked(s)
-	s.tkr.releasePinnedRef()
+	s.tkr.unlock.MarkLocked(s)
+	s.tkr.unlock.Unpin()
 
 	// Publish the locked session state.
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
@@ -541,13 +541,13 @@ func (a *ProviderAccount) UnlockPINSession(ctx context.Context, ref *session.Ses
 		return err
 	}
 
-	// Unblock the tracker waiting on unlockProm, or install the key on the
+	// Unblock the tracker waiting on its unlock, or install the key on the
 	// locked Session that other mounts keep running past that wait.
 	defer scrub.Scrub(privPEM)
 	tkrRef, tkr, _ := a.sessions.AddKeyRef(sessionID)
 	defer tkrRef.Release()
 	tkr.ref.SetResult(ref, nil)
-	if held := tkr.deliverUnlock(privPEM); held != nil {
+	if held, ok := tkr.unlock.Deliver(privPEM); ok {
 		if err := held.unlockWithPEM(ctx, privPEM); err != nil {
 			return err
 		}

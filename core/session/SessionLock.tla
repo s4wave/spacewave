@@ -10,18 +10,20 @@
 \*    in one kvtx transaction; ReadLockMode reads PIN when the lock params
 \*    exist. A tracker that finds neither /pk nor PIN files generates a new
 \*    identity (Fresh), which strands the old Session.
-\*  - The tracker reads the mode once per run. In PIN mode it awaits
-\*    unlockProm; in auto-unlock mode it decrypts /pk. Once unlocked it pins
-\*    its own reference, so it stays up until locked.
+\*  - Both trackers keep the unlock wait, the locked Session and the pin in
+\*    one session_unlock.Handoff (core/session/unlock). The tracker reads the
+\*    mode once per run. In PIN mode it awaits the Handoff; in auto-unlock
+\*    mode it decrypts /pk. Once unlocked it pins its own reference, so it
+\*    stays up until locked.
 \*  - Session.LockSession (PIN mode only, under lockTransition) scrubs the
-\*    key, clears sessionProm, records the locked Session with markLocked,
-\*    which also replaces unlockProm, and drops the pin. The tracker run keeps
+\*    key, clears sessionProm, records the locked Session with MarkLocked,
+\*    which also arms a fresh wait, and drops the pin. The tracker run keeps
 \*    going while another mount holds it.
 \*  - Session.UnlockSession is the unlock of a mounted Session.
 \*    ProviderAccount.UnlockPINSession is the PIN overlay's unlock before a
-\*    mount: it holds a tracker ref, calls deliverUnlock, installs the key on
-\*    the locked Session it returns or resolves unlockProm, then awaits
-\*    sessionProm. A tracker run that exits calls clearLocked.
+\*    mount: it holds a tracker ref, calls Deliver, installs the key on
+\*    the locked Session it returns or resolves the wait, then awaits
+\*    sessionProm. A tracker run that exits calls ClearLocked.
 \*  - Session.SetLockMode switches mode under lockTransition while unlocked.
 \*  - ProviderAccount.ResetPINSession writes auto-unlock, then RemoveKey
 \*    restarts the tracker, which the caller mounts again.
@@ -89,13 +91,13 @@ Start ==
             /\ fresh' = IF files[1] = "none" THEN fresh \cup {1} ELSE fresh
   /\ UNCHANGED <<files, reg, holders, pre, pend, lockedRec, mw, rs, mig, mc, hand, crashes>>
 
-\* Consume is the PIN-mode run taking the key from unlockProm.
+\* Consume is the PIN-mode run taking the key from the Handoff wait.
 Consume ==
   /\ tk = "waitPin" /\ pend
   /\ tk' = "unlocked" /\ key' = TRUE /\ pinned' = TRUE /\ pend' = FALSE
   /\ UNCHANGED <<files, reg, fresh, holders, pre, lockedRec, mw, rs, mig, mc, hand, crashes>>
 
-\* Drop ends a tracker no reference holds; its unlockProm goes with it.
+\* Drop ends a tracker no reference holds; its Handoff goes with it.
 Drop ==
   /\ Refs = 0 /\ (tk # "down" \/ pend \/ lockedRec)
   /\ tk' = "down" /\ key' = FALSE /\ pend' = FALSE /\ lockedRec' = FALSE
@@ -131,7 +133,7 @@ PreRequest ==
   /\ pre' = "req"
   /\ UNCHANGED <<files, reg, fresh, tk, key, pinned, holders, pend, lockedRec, mw, rs, mig, mc, hand, crashes>>
 
-\* PreDeliver is deliverUnlock: install on the recorded locked Session, or
+\* PreDeliver is Handoff.Deliver: install on the recorded locked Session, or
 \* resolve the unlock wait of the tracker's run.
 PreDeliver ==
   /\ pre = "req"

@@ -166,7 +166,7 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 	reference, tracker, _ := a.sessions.AddKeyRef(ref.GetProviderResourceRef().GetId())
 	defer reference.Release()
 	tracker.ref.SetResult(ref, nil)
-	tracker.unlockProm.SetResult(slices.Clone(keyData), nil)
+	tracker.unlock.Offer(keyData)
 
 	// Mount the destination Session and start its transport and sync.
 	mounted, releaseSession, err := a.MountSession(ctx, ref, nil)

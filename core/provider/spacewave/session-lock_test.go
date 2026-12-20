@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/util/promise"
 	"github.com/pkg/errors"
 	session_lock "github.com/s4wave/spacewave/core/session/lock"
+	session_unlock "github.com/s4wave/spacewave/core/session/unlock"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -24,15 +25,14 @@ func TestLockSessionInvalidatesFutureMountsAndDropsOwnedSigner(t *testing.T) {
 	// Construct the mounted Session and its release hook.
 	sessionProm := promise.NewPromiseContainer[*Session]()
 	sessionProm.SetResult(&Session{}, nil)
-	unlockProm := promise.NewPromiseContainer[[]byte]()
 	released := 0
 	tkr := &sessionTracker{
-		a:                  acc,
-		id:                 "sess-1",
-		sessionProm:        sessionProm,
-		unlockProm:         unlockProm,
-		releasePinnedRefFn: func() { released++ },
+		a:           acc,
+		id:          "sess-1",
+		sessionProm: sessionProm,
+		unlock:      session_unlock.NewHandoff[*Session](),
 	}
+	tkr.unlock.Pin(func() { released++ })
 	sess := &Session{
 		tkr:         tkr,
 		sessionPriv: newSessionCredential(context.Background(), priv),
@@ -52,8 +52,8 @@ func TestLockSessionInvalidatesFutureMountsAndDropsOwnedSigner(t *testing.T) {
 	if prom, _ := sessionProm.GetPromise(); prom != nil {
 		t.Fatal("expected session promise to be cleared")
 	}
-	if tkr.unlockProm == unlockProm {
-		t.Fatal("expected unlock promise to be replaced")
+	if held, ok := tkr.unlock.Deliver(nil); !ok || held != sess {
+		t.Fatal("expected lock to record the locked Session")
 	}
 	if released != 1 {
 		t.Fatalf("expected pinned ref release once, got %d", released)
@@ -234,7 +234,7 @@ func TestLockSessionDropsPinnedTrackerSoNextMountGetsFreshTracker(t *testing.T) 
 		t.Fatal("expected pinned ref to reuse the existing tracker")
 	}
 	tkr.sessionProm.SetResult(&Session{}, nil)
-	tkr.releasePinnedRefFn = pinnedRef.Release
+	tkr.unlock.Pin(pinnedRef.Release)
 
 	sess := &Session{
 		tkr:         tkr,
