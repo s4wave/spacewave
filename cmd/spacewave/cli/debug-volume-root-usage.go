@@ -27,14 +27,18 @@ import (
 // debugVolumeRootUsageArgs holds the inputs of a root usage measure.
 type debugVolumeRootUsageArgs struct {
 	// refs is the optional file of B58 refs to measure, each optionally
-	// followed by a tab and a label.
+	// followed by a tab and a label, and another tab and a group.
 	refs string
 }
 
 // BuildFlags returns the refs flag.
 func (a *debugVolumeRootUsageArgs) BuildFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "refs", Usage: "file of B58 refs to measure too, one per line, optionally followed by a tab and a label", Destination: &a.refs},
+		&cli.StringFlag{
+			Name:        "refs",
+			Usage:       "file of B58 refs to measure too, one per line, optionally followed by a tab and a label, then a tab and a group",
+			Destination: &a.refs,
+		},
 	}
 }
 
@@ -90,8 +94,8 @@ func (a *debugVolumeRootUsageArgs) measure(ctx context.Context, path string, out
 }
 
 // readUsageRefs parses the refs file at path, or returns nil for no path.
-// A line holds a B58 ref and optionally a tab and a label. Blank lines and
-// lines starting with # are skipped.
+// A line holds a B58 ref, optionally a tab and a label, and optionally another
+// tab and a group. Blank lines and lines starting with # are skipped.
 func readUsageRefs(path string) (refs []block_gc.UsageRef, err error) {
 	// Open the file unless no path was given.
 	if path == "" {
@@ -103,19 +107,20 @@ func readUsageRefs(path string) (refs []block_gc.UsageRef, err error) {
 	}
 	defer func() { err = stderrors.Join(err, f.Close()) }()
 
-	// Parse each line's ref and label.
+	// Parse each line's ref, label and group.
 	scan := bufio.NewScanner(f)
 	for line := 1; scan.Scan(); line++ {
 		text := strings.TrimSpace(scan.Text())
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		field, label, _ := strings.Cut(text, "\t")
+		field, rest, _ := strings.Cut(text, "\t")
+		label, group, _ := strings.Cut(rest, "\t")
 		ref, err := block.UnmarshalBlockRefB58(field)
 		if err != nil {
 			return nil, errors.Wrapf(err, "refs line %d", line)
 		}
-		refs = append(refs, block_gc.UsageRef{Label: cmp.Or(strings.TrimSpace(label), field), Ref: ref})
+		refs = append(refs, block_gc.UsageRef{Label: cmp.Or(strings.TrimSpace(label), field), Group: strings.TrimSpace(group), Ref: ref})
 	}
 	return refs, scan.Err()
 }
@@ -123,8 +128,9 @@ func readUsageRefs(path string) (refs []block_gc.UsageRef, err error) {
 // rootUsageHeader names the columns of the report's rows.
 const rootUsageHeader = "kind\tbucket\tname\tlease\ttarget\tblocks\tbytes\tbig bytes\tabsent\tonly blocks\tonly bytes\n"
 
-// writeRootUsage prints one row per bucket, largest first, per root and per
-// ref, then the Volume's totals as comment lines.
+// writeRootUsage prints one row per bucket and per named group of refs, each
+// largest first, per root and per ref, then the Volume's totals as comment
+// lines.
 func writeRootUsage(out io.Writer, u *block_gc.RootUsage, skipped uint64, took time.Duration) error {
 	// Print the buckets by the bytes their roots reach.
 	rows := []string{rootUsageHeader}
@@ -134,6 +140,17 @@ func writeRootUsage(out io.Writer, u *block_gc.RootUsage, skipped uint64, took t
 	})
 	for _, b := range buckets {
 		rows = append(rows, usageRow("bucket", b.BucketID, strconv.Itoa(b.Roots)+" roots", "", "", b.Tally))
+	}
+
+	// Print the groups of refs the same way, when any ref names one.
+	if slices.ContainsFunc(u.RefGroups, func(g block_gc.UsageRefGroup) bool { return g.Group != "" }) {
+		groups := slices.Clone(u.RefGroups)
+		slices.SortStableFunc(groups, func(a, b block_gc.UsageRefGroup) int {
+			return cmp.Compare(b.Tally.Reached.Bytes, a.Tally.Reached.Bytes)
+		})
+		for _, g := range groups {
+			rows = append(rows, usageRow("group", usageText(g.Group), strconv.Itoa(g.Refs)+" refs", "", "", g.Tally))
+		}
 	}
 
 	// Print each root with its lease and target, then each ref.
@@ -204,8 +221,8 @@ func newDebugVolumeRootUsageCommand() *cli.Command {
 		Description: "Reads an s4db volume file in one read-only snapshot. It may run beside the daemon " +
 			"that has the volume open. It reads the stored blocks' sizes from the index, never their bytes, " +
 			"then walks the child lists from every named root and every ref in --refs. " +
-			"Each row counts the stored blocks and bytes a root, a bucket or a ref reaches, and the part " +
-			"no other root, bucket or ref reaches. Its graph takes about 60 bytes per block and 12 per list entry; " +
+			"Each row counts the stored blocks and bytes a root, a bucket, a ref or a group of refs reaches, and the part " +
+			"no other root, bucket, ref or group reaches. Its graph takes about 60 bytes per block and 12 per list entry; " +
 			"a volume of 6.7 million blocks took 3 minutes and peaked at a 2.4 GB footprint. It writes nothing.",
 		Flags:  args.BuildFlags(),
 		Action: args.Run,

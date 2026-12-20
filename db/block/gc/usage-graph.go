@@ -281,6 +281,19 @@ func (g *usageGraph) walk(ctx context.Context, seed, group []int32, groups int) 
 	return w, nil
 }
 
+// union tallies every node some seed of w reached. Its Only equals its
+// Reached, since no other set competes.
+func (w *usageWalk) union(g *usageGraph) UsageTally {
+	var t UsageTally
+	for v := range g.nodes() {
+		if w.owner[v] != usageNone {
+			g.reach(&t, v)
+		}
+	}
+	t.Only = t.Reached
+	return t
+}
+
 // reach adds node v to t: to its Reached bytes when the Volume stores it,
 // otherwise to Absent.
 func (g *usageGraph) reach(t *UsageTally, v int32) {

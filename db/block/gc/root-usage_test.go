@@ -13,8 +13,8 @@ import (
 
 // TestMeasureRoots measures roots that share blocks across and within
 // buckets, with an absent child, an attested root, every reachable lease
-// state, a refs set, and an unreached orphan whose 21-byte key takes the
-// graph's side map.
+// state, a refs set whose groups interleave, and an unreached orphan whose
+// 21-byte key takes the graph's side map.
 func TestMeasureRoots(t *testing.T) {
 	// Name each block by a digest and give the stored ones sizes.
 	ctx := t.Context()
@@ -66,8 +66,10 @@ func TestMeasureRoots(t *testing.T) {
 		}
 	}
 
-	// Measure the roots and two refs.
-	u, err := MeasureRoots(ctx, rec, stored, []UsageRef{{Label: "a parent", Ref: pa}, {Label: "shared", Ref: shared}}, now)
+	// Measure the roots and three refs in two groups, interleaved so that
+	// group x reaches the shared block again after group y has.
+	refs := []UsageRef{{Label: "a parent", Group: "x", Ref: pa}, {Label: "shared", Group: "y", Ref: shared}, {Label: "b parent", Group: "x", Ref: pb}}
+	u, err := MeasureRoots(ctx, rec, stored, refs, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +121,22 @@ func TestMeasureRoots(t *testing.T) {
 	if got, want := u.Refs[1].Tally, (UsageTally{Reached: BlockBytes{1, 1000, 0}}); got != want {
 		t.Fatalf("ref shared tallied %+v, want %+v", got, want)
 	}
-	refsTotal := BlockBytes{3, 301010, 300000}
+	if got, want := u.Refs[2].Tally, (UsageTally{Reached: BlockBytes{2, 1020, 0}, Only: BlockBytes{1, 20, 0}}); got != want {
+		t.Fatalf("ref b parent tallied %+v, want %+v", got, want)
+	}
+	wantGroups := []UsageRefGroup{
+		{"x", 2, UsageTally{Reached: BlockBytes{4, 301030, 300000}, Only: BlockBytes{3, 300030, 300000}, Absent: 1}},
+		{"y", 1, UsageTally{Reached: BlockBytes{1, 1000, 0}}},
+	}
+	if len(u.RefGroups) != len(wantGroups) {
+		t.Fatalf("measured %d ref groups, want %d", len(u.RefGroups), len(wantGroups))
+	}
+	for i, want := range wantGroups {
+		if u.RefGroups[i] != want {
+			t.Fatalf("ref group %d is %+v, want %+v", i, u.RefGroups[i], want)
+		}
+	}
+	refsTotal := BlockBytes{4, 301030, 300000}
 	if got, want := u.RefsTotal, (UsageTally{Reached: refsTotal, Only: refsTotal, Absent: 1}); got != want {
 		t.Fatalf("the refs together tallied %+v, want %+v", got, want)
 	}
@@ -134,7 +151,7 @@ func TestMeasureRoots(t *testing.T) {
 		Edges:           5,
 	}
 	gotTotals := *u
-	gotTotals.Roots, gotTotals.Buckets, gotTotals.Refs = nil, nil, nil
+	gotTotals.Roots, gotTotals.Buckets, gotTotals.Refs, gotTotals.RefGroups = nil, nil, nil, nil
 	if gotTotals.Stored != wantTotals.Stored || gotTotals.Reached != wantTotals.Reached || gotTotals.Shared != wantTotals.Shared ||
 		gotTotals.Unreached != wantTotals.Unreached || gotTotals.UnreachedListed != wantTotals.UnreachedListed ||
 		gotTotals.Absent != wantTotals.Absent || gotTotals.Lists != wantTotals.Lists || gotTotals.Edges != wantTotals.Edges {

@@ -28,6 +28,8 @@ type RootUsage struct {
 	Buckets []UsageBucket
 	// Refs holds the refs the caller asked to measure, in its order.
 	Refs []UsageRef
+	// RefGroups holds each group of refs, in the order of its first ref.
+	RefGroups []UsageRefGroup
 	// RefsTotal counts what the refs reach together. Its Only equals its
 	// Reached.
 	RefsTotal UsageTally
@@ -112,19 +114,62 @@ func MeasureRoots(ctx context.Context, rec *Records, stored StoredSizes, refs []
 	}
 	u.tally(g, w)
 
-	// Walk from each ref as one set of its own.
+	// Order the refs by group, since the walk needs each group's seeds
+	// adjacent.
 	if len(refs) == 0 {
 		return u, nil
 	}
-	w, err = g.walk(ctx, refSeeds, make([]int32, len(refs)), 1)
+	order, groups := u.groupRefs()
+	seeds := make([]int32, len(order))
+	for i, ri := range order {
+		seeds[i] = refSeeds[ri]
+	}
+
+	// Walk from the refs as one set of their own, and tally each ref, each
+	// group and their union.
+	w, err = g.walk(ctx, seeds, groups, len(u.RefGroups))
 	if err != nil {
 		return nil, err
 	}
-	for i := range u.Refs {
-		u.Refs[i].Tally = w.seeds[i]
+	for i, ri := range order {
+		u.Refs[ri].Tally = w.seeds[i]
 	}
-	u.RefsTotal = w.groups[0]
+	for i := range u.RefGroups {
+		u.RefGroups[i].Tally = w.groups[i]
+	}
+	u.RefsTotal = w.union(g)
 	return u, nil
+}
+
+// groupRefs fills u.RefGroups from the refs' groups, in the order of each
+// group's first ref. It returns the refs' indices ordered by group, keeping
+// the refs' order within a group, and the group of each.
+func (u *RootUsage) groupRefs() (order []int, groups []int32) {
+	// Number the groups by first appearance.
+	index := make(map[string]int32)
+	of := make([]int32, len(u.Refs))
+	for i, ref := range u.Refs {
+		gi, ok := index[ref.Group]
+		if !ok {
+			gi = int32(len(u.RefGroups)) //nolint:gosec // ref counts fit int32.
+			index[ref.Group] = gi
+			u.RefGroups = append(u.RefGroups, UsageRefGroup{Group: ref.Group})
+		}
+		u.RefGroups[gi].Refs++
+		of[i] = gi
+	}
+
+	// Order the refs by group.
+	order = make([]int, len(u.Refs))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(of[a], of[b]) })
+	groups = make([]int32, len(order))
+	for i, ri := range order {
+		groups[i] = of[ri]
+	}
+	return order, groups
 }
 
 // readLists adds each child list in rec to g as edges, reading the packed
