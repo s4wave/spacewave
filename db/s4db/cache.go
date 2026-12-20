@@ -10,9 +10,20 @@ import (
 // chunks rather than LSM runs so run IDs and value chunk numbers never collide.
 const valueChunkRunBit = uint64(1) << 63
 
+// smallCachedValueBytes is the maximum external value size admitted on first
+// touch into blockCache. Larger hot external values up to maxCachedValueBytes
+// require a second touch through valueGhost so one-shot large blobs never
+// displace smaller hot values.
+const smallCachedValueBytes = 64 << 10
+
 // maxCachedValueBytes caps the largest single external value admitted into
-// blockCache so large blobs never displace hot run blocks or metadata.
-const maxCachedValueBytes = 64 << 10
+// blockCache even on repeated touches (further bounded by budget/32 so small
+// device caches <= 2 MiB keep a 64 KiB ceiling).
+const maxCachedValueBytes = 1 << 20
+
+// valueGhostMax bounds the number of large external value keys remembered for
+// second-touch admission.
+const valueGhostMax = 2048
 
 // valueEntryOverhead approximates the per-entry heap overhead (cacheBlock,
 // cacheItem, map slots, and queue entry) charged alongside cap(data) for
@@ -210,6 +221,11 @@ type blockCache struct {
 	ghost map[cacheKey]struct{}
 	// ghostOrder holds ghost keys oldest first.
 	ghostOrder ringQueue[cacheKey]
+	// valueGhost remembers large (> smallCachedValueBytes) external value keys
+	// seen once so only repeated hot large values enter values.
+	valueGhost map[cacheKey]struct{}
+	// valueGhostOrder holds valueGhost keys oldest first.
+	valueGhostOrder ringQueue[cacheKey]
 	// events counts admissions and evictions, under mtx.
 	events cacheEvents
 }
@@ -267,9 +283,10 @@ const ghostMax = 4096
 // newBlockCache returns a cache of budget bytes.
 func newBlockCache(budget int64) *blockCache {
 	c := &blockCache{
-		budget: budget,
-		items:  make(map[runKey]map[uint64]*cacheItem),
-		ghost:  make(map[cacheKey]struct{}),
+		budget:     budget,
+		items:      make(map[runKey]map[uint64]*cacheItem),
+		ghost:      make(map[cacheKey]struct{}),
+		valueGhost: make(map[cacheKey]struct{}),
 	}
 	for i := range c.shards {
 		c.shards[i].blocks = make(map[cacheKey]*cacheBlock)
@@ -364,13 +381,29 @@ func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
 		return
 	}
 
-	// Skip a block larger than its class may hold: a quarter of the budget,
-	// or for an external value the smaller of its cap and a sixteenth.
+	// Skip a block larger than its class may hold. External values up to
+	// smallCachedValueBytes (and budget/16) admit on first touch; larger
+	// external values up to min(maxCachedValueBytes, budget/32) require a
+	// second touch via valueGhost so one-shot large blobs never pollute values.
 	limit := c.budget / 4
-	if k.run&valueChunkRunBit != 0 {
-		limit = min(maxCachedValueBytes, c.budget/16)
-	}
-	if int64(len(data)) > limit || limit <= 0 {
+	isVal := k.run&valueChunkRunBit != 0
+	if isVal {
+		smallLimit := min(smallCachedValueBytes, c.budget/16)
+		largeLimit := min(maxCachedValueBytes, c.budget/32)
+		limit = max(smallLimit, largeLimit)
+		if int64(len(data)) > limit || limit <= 0 {
+			c.events.oversize++
+			return
+		}
+		if int64(len(data)) > smallLimit {
+			if _, seen := c.valueGhost[k]; !seen {
+				c.rememberValueGhost(k)
+				return
+			}
+			delete(c.valueGhost, k)
+			c.events.ghostAdmits++
+		}
+	} else if int64(len(data)) > limit || limit <= 0 {
 		c.events.oversize++
 		return
 	}
@@ -561,6 +594,16 @@ func (c *blockCache) remember(k cacheKey) {
 	c.ghostOrder.push(k)
 	for c.ghostOrder.len() > ghostMax {
 		delete(c.ghost, c.ghostOrder.pop())
+	}
+}
+
+// rememberValueGhost records a large external value key for second-touch
+// admission, forgetting the oldest past valueGhostMax.
+func (c *blockCache) rememberValueGhost(k cacheKey) {
+	c.valueGhost[k] = struct{}{}
+	c.valueGhostOrder.push(k)
+	for c.valueGhostOrder.len() > valueGhostMax {
+		delete(c.valueGhost, c.valueGhostOrder.pop())
 	}
 }
 

@@ -357,3 +357,106 @@ func TestExternalValueCacheConcurrentRace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestExternalValueCacheLargeSecondTouch verifies that values above 64 KiB
+// stay rejected on small <= 2 MiB caches, and on larger caches admit only on a
+// second touch via valueGhost so one-shot large reads do not pollute the cache
+// while repeated hot large blocks (such as 776 KiB blobs) hit in memory.
+func TestExternalValueCacheLargeSecondTouch(t *testing.T) {
+	// Open a small 2 MiB cache that must keep the 64 KiB ceiling.
+	ctx := context.Background()
+	smallDB := openTest(t, filepath.Join(t.TempDir(), "small.s4wave"), Options{CacheBytes: 2 << 20, memtable: 64 << 10})
+	defer smallDB.Close()
+
+	// Write a 128 KiB external value into the small-cache database.
+	key := []byte("obj/large-776k")
+	val128 := bytes.Repeat([]byte("L"), 128<<10)
+	wtx, err := smallDB.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wtx.Set(ctx, key, val128); err != nil {
+		wtx.Discard()
+		t.Fatal(err)
+	}
+	if err := wtx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read three times on the 2 MiB cache and confirm zero hits.
+	for range 3 {
+		rtx, err := smallDB.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := rtx.Get(ctx, key)
+		rtx.Discard()
+		if err != nil || !found || !bytes.Equal(got, val128) {
+			t.Fatalf("small cache Get mismatch found=%v err=%v", found, err)
+		}
+	}
+	if got := smallDB.HandleReadStats().ValueCacheHits; got != 0 {
+		t.Fatalf("small 2 MiB cache admitted >64 KiB value: hits=%d", got)
+	}
+
+	// Open a 32 MiB cache (budget/32 = 1 MiB) and seed two 776 KiB values.
+	largeDB := openTest(t, filepath.Join(t.TempDir(), "large.s4wave"), Options{CacheBytes: 32 << 20, memtable: 64 << 10})
+	defer largeDB.Close()
+	val776 := bytes.Repeat([]byte("H"), 776<<10)
+	oneShotKey := []byte("obj/oneshot-776k")
+
+	// Commit both 776 KiB values in one write transaction.
+	wtx2, err := largeDB.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wtx2.Set(ctx, key, val776); err != nil {
+		wtx2.Discard()
+		t.Fatal(err)
+	}
+	if err := wtx2.Set(ctx, oneShotKey, val776); err != nil {
+		wtx2.Discard()
+		t.Fatal(err)
+	}
+	if err := wtx2.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Touch 1 of both keys must miss and only record valueGhost (no admission).
+	readOnce := func(k []byte) []byte {
+		rtx, err := largeDB.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := rtx.Get(ctx, k)
+		rtx.Discard()
+		if err != nil || !found || len(got) != len(val776) {
+			t.Fatalf("Get(%q) mismatch found=%v len=%d err=%v", k, found, len(got), err)
+		}
+		return got
+	}
+	readOnce(oneShotKey)
+	readOnce(key)
+	if st := largeDB.runs.cache.stats(); st.Bytes != 0 {
+		t.Fatalf("one-shot 776 KiB reads admitted into cache: bytes=%d", st.Bytes)
+	}
+
+	// Touch 2 of the hot key admits it via valueGhost; touches 3..5 hit in RAM.
+	got2 := readOnce(key)
+	got2[0] ^= 0xff
+	before := largeDB.HandleReadStats()
+	for range 3 {
+		got := readOnce(key)
+		if !bytes.Equal(got, val776) {
+			t.Fatal("cached 776 KiB value corrupted by caller mutation")
+		}
+		got[len(got)-1] ^= 0xaa
+	}
+	after := largeDB.HandleReadStats()
+	if after.CheckedValueReads != before.CheckedValueReads {
+		t.Fatalf("checked value reads rose %d -> %d on hot 776 KiB cache hits", before.CheckedValueReads, after.CheckedValueReads)
+	}
+	if after.ValueCacheHits != before.ValueCacheHits+3 {
+		t.Fatalf("value cache hits = %d -> %d, want +3", before.ValueCacheHits, after.ValueCacheHits)
+	}
+}
