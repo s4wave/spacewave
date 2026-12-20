@@ -69,7 +69,9 @@ func (c *releaseClosure) read(ctx context.Context, eng world.Engine, fn func(rea
 				}
 				buckets[entry.source] = b
 			}
-			stored, err := buckets[entry.source].GetStoredBlock(ctx, entry.ref)
+
+			// Stream pack input without retaining the archive in the value cache.
+			stored, err := buckets[entry.source].GetStoredBlock(block.WithBackground(ctx), entry.ref)
 			if err != nil {
 				return nil, err
 			}
@@ -215,6 +217,10 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 	blocks := c.index
 	walked := map[walkedBlock]struct{}{}
 	sources := map[string]int{}
+
+	// The walk can read the same payload for decoding and for its refs.
+	// Keep these bulk reads out of the foreground value cache.
+	ctx = block.WithBackground(ctx)
 	err = eng.AccessWorldState(ctx, nil, func(cursor *bucket_lookup.Cursor) error {
 		// Register the World root and append remaining object roots in stable order.
 		head = cursor.GetRefWithOpArgs()
