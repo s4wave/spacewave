@@ -32,11 +32,6 @@ func (a *ProviderAccount) runGCCleanup(ctx context.Context) error {
 // collectGCRootlessBlocks runs one collection pass of the account's volume,
 // which frees what no held named root reaches.
 func (a *ProviderAccount) collectGCRootlessBlocks(ctx context.Context) (block_gc.CollectResult, error) {
-	// Use the installed collector when a test replaces the volume pass.
-	if a.gcCleanupCollect != nil {
-		return a.gcCleanupCollect(ctx)
-	}
-
 	// Refuse to collect while the block stores write to an SQL primary, whose
 	// blocks reference volume blocks without child lists.
 	if a.sqlPrimary.Load() {

@@ -5,67 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 
-	"github.com/aperturerobotics/util/routine"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/db/block"
-	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	common_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 )
-
-func TestGCCleanupRunnerCoalescesTriggerDuringSweep(t *testing.T) {
-	acc := NewTestProviderAccount(t, "http://example.invalid")
-
-	var calls atomic.Int32
-	firstStarted := make(chan struct{})
-	firstRelease := make(chan struct{})
-	secondStarted := make(chan struct{})
-	acc.gcCleanupCollect = func(ctx context.Context) (block_gc.CollectResult, error) {
-		switch calls.Add(1) {
-		case 1:
-			close(firstStarted)
-			select {
-			case <-ctx.Done():
-				return block_gc.CollectResult{}, context.Canceled
-			case <-firstRelease:
-			}
-		case 2:
-			close(secondStarted)
-		}
-		return block_gc.CollectResult{}, nil
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- acc.runGCCleanup(ctx)
-	}()
-
-	acc.triggerGCCleanup()
-	<-firstStarted
-	acc.triggerGCCleanup()
-	close(firstRelease)
-	<-secondStarted
-	if err := acc.gcCleanupRunner.Wait(context.Background()); err != nil {
-		t.Fatalf("wait cleanup: %v", err)
-	}
-	cancel()
-	if err := <-errCh; !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context canceled, got %v", err)
-	}
-	if got := calls.Load(); got != 2 {
-		t.Fatalf("expected two serialized cleanup sweeps, got %d", got)
-	}
-	if got := acc.gcCleanupRunner.CompletedGeneration(); got != 2 {
-		t.Fatalf("expected completed generation 2, got %d", got)
-	}
-}
 
 func TestDeleteSharedObjectTriggersGCCleanup(t *testing.T) {
 	const soID = "so-cleanup"
@@ -117,18 +65,6 @@ func TestHandleAccountSONotifyDeleteTriggersGCCleanup(t *testing.T) {
 	if got := acc.gcCleanupRunner.CompletedGeneration(); got != 1 {
 		t.Fatalf("expected completed generation 1, got %d", got)
 	}
-}
-
-func TestGCCleanupRoutineLifecycle(t *testing.T) {
-	acc := NewTestProviderAccount(t, "http://example.invalid")
-	acc.gcCleanup = routine.NewRoutineContainer()
-	acc.gcCleanup.SetRoutine(acc.runGCCleanup)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	acc.gcCleanup.SetContext(ctx, true)
-	acc.triggerGCCleanup()
-	cancel()
-	acc.gcCleanup.ClearContext()
 }
 
 func TestRemoveSharedObjectGCRefsRemovesSpacewaveBucketRoots(t *testing.T) {

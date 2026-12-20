@@ -166,8 +166,6 @@ type ProviderAccount struct {
 	p2pSyncMtx sync.Mutex
 	// syncTelemetry stores sync activity snapshots keyed by block store id.
 	syncTelemetry synctelemetry.Store
-	// gcCleanupCollect overrides cleanup collection in tests.
-	gcCleanupCollect provider_gccleanup.CollectFunc
 
 	// orgBcast fires when org list changes.
 	// Guards orgList, orgListValid, and orgStateCache.

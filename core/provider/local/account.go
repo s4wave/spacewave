@@ -144,8 +144,6 @@ type ProviderAccount struct {
 	deleteResume *routine.RoutineContainer
 	// gcCleanupRunner serializes provider-account cleanup sweeps.
 	gcCleanupRunner *provider_gccleanup.Runner
-	// gcCleanupCollect overrides cleanup collection in tests.
-	gcCleanupCollect provider_gccleanup.CollectFunc
 	// migrationHook runs in tests at each step of a migration import.
 	migrationHook func(context.Context, migrationStep) error
 	// evictAdmit paces the eviction passes of the placed block stores, or
