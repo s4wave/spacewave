@@ -159,6 +159,10 @@ func (c *fakeTraceClient) CaptureGoroutineProfile(ctx context.Context, req *s4wa
 	return &fakeGoroutineProfileStream{ctx: ctx, data: cloneTraceChunks(c.goroutineData)}, nil
 }
 
+func (c *fakeTraceClient) GetCacheStats(context.Context, *s4wave_trace.GetCacheStatsRequest) (*s4wave_trace.GetCacheStatsResponse, error) {
+	return &s4wave_trace.GetCacheStatsResponse{}, nil
+}
+
 type fakeTraceStream struct {
 	ctx context.Context
 }

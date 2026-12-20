@@ -147,7 +147,7 @@ func (rr *runReader) metaBlock(r ref, scratch *[]byte) ([]byte, error) {
 func (rr *runReader) readBlock(r ref, scratch *[]byte, meta bool) ([]byte, error) {
 	// Serve the cache.
 	k := cacheKey{db: rr.src.db, run: rr.meta.id, off: r.off}
-	if b := rr.src.cache.get(k); b != nil {
+	if b := rr.src.cache.lookup(k, meta); b != nil {
 		return b, nil
 	}
 
@@ -168,6 +168,8 @@ func (rr *runReader) readBlock(r ref, scratch *[]byte, meta bool) ([]byte, error
 		}
 	} else {
 		*scratch = b
+		readCounters.bypassReads.Add(1)
+		readCounters.bypassBytes.Add(uint64(len(b)))
 	}
 	return b, nil
 }

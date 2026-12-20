@@ -9,6 +9,8 @@ import {
   CaptureGoroutineProfileResponse,
   CaptureMemoryProfileRequest,
   CaptureMemoryProfileResponse,
+  GetCacheStatsRequest,
+  GetCacheStatsResponse,
   StartTraceRequest,
   StartTraceResponse,
   StopTraceRequest,
@@ -73,6 +75,15 @@ export const TraceServiceDefinition = {
       O: CaptureGoroutineProfileResponse,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * @generated from rpc s4wave.trace.TraceService.GetCacheStats
+     */
+    GetCacheStats: {
+      name: 'GetCacheStats',
+      I: GetCacheStatsRequest,
+      O: GetCacheStatsResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -119,6 +130,14 @@ export interface TraceService {
     request: CaptureGoroutineProfileRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<CaptureGoroutineProfileResponse>
+
+  /**
+   * @generated from rpc s4wave.trace.TraceService.GetCacheStats
+   */
+  GetCacheStats(
+    request: GetCacheStatsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetCacheStatsResponse>
 }
 
 /**
@@ -169,6 +188,15 @@ export interface TraceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<CaptureGoroutineProfileResponse>
+
+  /**
+   * @generated from rpc s4wave.trace.TraceService.GetCacheStats
+   */
+  GetCacheStats(
+    request: GetCacheStatsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<GetCacheStatsResponse>
 }
 
 export const TraceServiceServiceName = TraceServiceDefinition.typeName
@@ -184,6 +212,7 @@ export class TraceServiceClient implements TraceService {
     this.CaptureCPUProfile = this.CaptureCPUProfile.bind(this)
     this.CaptureMemoryProfile = this.CaptureMemoryProfile.bind(this)
     this.CaptureGoroutineProfile = this.CaptureGoroutineProfile.bind(this)
+    this.GetCacheStats = this.GetCacheStats.bind(this)
   }
   /**
    * @generated from rpc s4wave.trace.TraceService.StartTrace
@@ -268,5 +297,22 @@ export class TraceServiceClient implements TraceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(CaptureGoroutineProfileResponse)(result)
+  }
+
+  /**
+   * @generated from rpc s4wave.trace.TraceService.GetCacheStats
+   */
+  async GetCacheStats(
+    request: GetCacheStatsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetCacheStatsResponse> {
+    const requestMsg = GetCacheStatsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      TraceServiceDefinition.methods.GetCacheStats.name,
+      GetCacheStatsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return GetCacheStatsResponse.fromBinary(result)
   }
 }

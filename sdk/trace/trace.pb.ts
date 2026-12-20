@@ -194,3 +194,286 @@ export const CaptureGoroutineProfileResponse: MessageType<CaptureGoroutineProfil
     's4wave.trace.CaptureGoroutineProfileResponse',
     () => [[1, 'data', 12]],
   )
+
+/**
+ * GetCacheStatsRequest is the request for GetCacheStats.
+ *
+ * @generated from message s4wave.trace.GetCacheStatsRequest
+ */
+export interface GetCacheStatsRequest {}
+
+export const GetCacheStatsRequest: MessageType<GetCacheStatsRequest> =
+  /* @__PURE__ */ createMessageType<GetCacheStatsRequest>(
+    's4wave.trace.GetCacheStatsRequest',
+    () => [],
+  )
+
+/**
+ * GetCacheStatsResponse is a snapshot of the process's shared read caches:
+ * their budgets and holdings now, and their counters since the process
+ * started. Rates come from the difference of two snapshots.
+ *
+ * @generated from message s4wave.trace.GetCacheStatsResponse
+ */
+export interface GetCacheStatsResponse {
+  /**
+   * BlockCache is the shared s4db block cache of run data blocks and their
+   * filter and index partitions.
+   */
+  blockCache?: S4dbCacheStats
+  /**
+   * BlockReads counts the s4db reads that leave the block cache alone.
+   */
+  blockReads?: S4dbReadStats
+  /**
+   * DecodedCache is the shared pool of decoded blocks.
+   */
+  decodedCache?: DecodedBlockCacheStats
+}
+
+export const GetCacheStatsResponse: MessageType<GetCacheStatsResponse> =
+  /* @__PURE__ */ createMessageType<GetCacheStatsResponse>(
+    's4wave.trace.GetCacheStatsResponse',
+    () => [
+      [1, 'block_cache', 11, 0, S4dbCacheStats.codec],
+      [2, 'block_reads', 11, 0, S4dbReadStats.codec],
+      [3, 'decoded_cache', 11, 0, DecodedBlockCacheStats.codec],
+    ],
+  )
+
+/**
+ * S4dbCacheStats is a snapshot of an s4db block cache. Data means run data
+ * blocks; meta means filter and index partitions.
+ *
+ * @generated from message s4wave.trace.S4dbCacheStats
+ */
+export interface S4dbCacheStats {
+  /**
+   * BudgetBytes is the byte limit.
+   */
+  budgetBytes?: bigint
+  /**
+   * Bytes is the bytes held.
+   */
+  bytes?: bigint
+  /**
+   * SmallBytes is the part of bytes in the small admission queue.
+   */
+  smallBytes?: bigint
+  /**
+   * Entries is the blocks held.
+   */
+  entries?: bigint
+  /**
+   * Ghosts is the keys remembered after eviction from the small queue.
+   */
+  ghosts?: bigint
+  /**
+   * DataHits counts data block lookups the cache answered.
+   */
+  dataHits?: bigint
+  /**
+   * DataMisses counts data block lookups the cache missed.
+   */
+  dataMisses?: bigint
+  /**
+   * MetaHits counts filter and index lookups the cache answered.
+   */
+  metaHits?: bigint
+  /**
+   * MetaMisses counts filter and index lookups the cache missed.
+   */
+  metaMisses?: bigint
+  /**
+   * DataInserts counts data blocks admitted.
+   */
+  dataInserts?: bigint
+  /**
+   * MetaInserts counts filter and index partitions admitted.
+   */
+  metaInserts?: bigint
+  /**
+   * DataInsertBytes counts the bytes of data_inserts.
+   */
+  dataInsertBytes?: bigint
+  /**
+   * MetaInsertBytes counts the bytes of meta_inserts.
+   */
+  metaInsertBytes?: bigint
+  /**
+   * Duplicates counts inserts of a block already held: concurrent misses.
+   */
+  duplicates?: bigint
+  /**
+   * Oversize counts blocks refused for exceeding a quarter of the budget.
+   */
+  oversize?: bigint
+  /**
+   * GhostAdmits counts data blocks admitted to main from the ghost set.
+   */
+  ghostAdmits?: bigint
+  /**
+   * Promotions counts small items moved to main for being read.
+   */
+  promotions?: bigint
+  /**
+   * SmallDrops counts small items evicted unread.
+   */
+  smallDrops?: bigint
+  /**
+   * MainKeeps counts main items reinserted for being read.
+   */
+  mainKeeps?: bigint
+  /**
+   * MainDrops counts main items evicted.
+   */
+  mainDrops?: bigint
+  /**
+   * RunDrops counts items dropped with their run by a merge or a close.
+   */
+  runDrops?: bigint
+  /**
+   * EvictedBytes counts the bytes of every eviction and run drop.
+   */
+  evictedBytes?: bigint
+}
+
+export const S4dbCacheStats: MessageType<S4dbCacheStats> =
+  /* @__PURE__ */ createMessageType<S4dbCacheStats>(
+    's4wave.trace.S4dbCacheStats',
+    () => [
+      [1, 'budget_bytes', 3],
+      [2, 'bytes', 3],
+      [3, 'small_bytes', 3],
+      [4, 'entries', 3],
+      [5, 'ghosts', 3],
+      [6, 'data_hits', 4],
+      [7, 'data_misses', 4],
+      [8, 'meta_hits', 4],
+      [9, 'meta_misses', 4],
+      [10, 'data_inserts', 4],
+      [11, 'meta_inserts', 4],
+      [12, 'data_insert_bytes', 4],
+      [13, 'meta_insert_bytes', 4],
+      [14, 'duplicates', 4],
+      [15, 'oversize', 4],
+      [16, 'ghost_admits', 4],
+      [17, 'promotions', 4],
+      [18, 'small_drops', 4],
+      [19, 'main_keeps', 4],
+      [20, 'main_drops', 4],
+      [21, 'run_drops', 4],
+      [22, 'evicted_bytes', 4],
+    ],
+  )
+
+/**
+ * S4dbReadStats counts the s4db reads of the process that leave the block
+ * cache alone.
+ *
+ * @generated from message s4wave.trace.S4dbReadStats
+ */
+export interface S4dbReadStats {
+  /**
+   * BypassReads counts data blocks a background pass read into scratch.
+   */
+  bypassReads?: bigint
+  /**
+   * BypassBytes counts the bytes of bypass_reads.
+   */
+  bypassBytes?: bigint
+  /**
+   * ValueReads counts out-of-line values read from the file.
+   */
+  valueReads?: bigint
+  /**
+   * ValueBytes counts the bytes of value_reads.
+   */
+  valueBytes?: bigint
+}
+
+export const S4dbReadStats: MessageType<S4dbReadStats> =
+  /* @__PURE__ */ createMessageType<S4dbReadStats>(
+    's4wave.trace.S4dbReadStats',
+    () => [
+      [1, 'bypass_reads', 4],
+      [2, 'bypass_bytes', 4],
+      [3, 'value_reads', 4],
+      [4, 'value_bytes', 4],
+    ],
+  )
+
+/**
+ * DecodedBlockCacheStats is a snapshot of the shared decoded-block pool.
+ *
+ * @generated from message s4wave.trace.DecodedBlockCacheStats
+ */
+export interface DecodedBlockCacheStats {
+  /**
+   * MaxCost is the cost budget.
+   */
+  maxCost?: bigint
+  /**
+   * RetainedCost is the cost held.
+   */
+  retainedCost?: bigint
+  /**
+   * Entries is the decoded blocks held.
+   */
+  entries?: bigint
+  /**
+   * ReadCost is the part of retained_cost charged for reader metadata.
+   */
+  readCost?: bigint
+  /**
+   * ReadSlots is the entries with reader metadata attached.
+   */
+  readSlots?: bigint
+  /**
+   * Hits counts lookups the pool answered.
+   */
+  hits?: bigint
+  /**
+   * Misses counts lookups the pool missed.
+   */
+  misses?: bigint
+  /**
+   * Stores counts blocks stored.
+   */
+  stores?: bigint
+  /**
+   * Rejections counts stores refused for exceeding a shard budget.
+   */
+  rejections?: bigint
+  /**
+   * Evictions counts entries evicted.
+   */
+  evictions?: bigint
+  /**
+   * CostAdded is the sum of costs stored.
+   */
+  costAdded?: bigint
+  /**
+   * CostEvicted is the sum of costs evicted.
+   */
+  costEvicted?: bigint
+}
+
+export const DecodedBlockCacheStats: MessageType<DecodedBlockCacheStats> =
+  /* @__PURE__ */ createMessageType<DecodedBlockCacheStats>(
+    's4wave.trace.DecodedBlockCacheStats',
+    () => [
+      [1, 'max_cost', 3],
+      [2, 'retained_cost', 3],
+      [3, 'entries', 3],
+      [4, 'read_cost', 3],
+      [5, 'read_slots', 3],
+      [6, 'hits', 4],
+      [7, 'misses', 4],
+      [8, 'stores', 4],
+      [9, 'rejections', 4],
+      [10, 'evictions', 4],
+      [11, 'cost_added', 3],
+      [12, 'cost_evicted', 3],
+    ],
+  )

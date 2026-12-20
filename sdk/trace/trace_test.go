@@ -20,6 +20,7 @@ type testTraceService struct {
 	goroutineCall  int
 	goroutineReq   *CaptureGoroutineProfileRequest
 	memProfileCall int
+	cacheCalls     int
 }
 
 func (t *testTraceService) StartTrace(_ context.Context, req *StartTraceRequest) (*StartTraceResponse, error) {
@@ -64,6 +65,11 @@ func (t *testTraceService) CaptureGoroutineProfile(req *CaptureGoroutineProfileR
 	return strm.Send(&CaptureGoroutineProfileResponse{Data: []byte("goroutine-profile")})
 }
 
+func (t *testTraceService) GetCacheStats(context.Context, *GetCacheStatsRequest) (*GetCacheStatsResponse, error) {
+	t.cacheCalls++
+	return &GetCacheStatsResponse{BlockCache: &S4DbCacheStats{DataHits: 7}}, nil
+}
+
 func newTestTraceClient(t *testing.T, impl SRPCTraceServiceServer) SRPCTraceServiceClient {
 	// Mark failures as originating from the calling test.
 	t.Helper()
@@ -86,6 +92,9 @@ func newTestTraceClient(t *testing.T, impl SRPCTraceServiceServer) SRPCTraceServ
 	}
 	if !mux.HasServiceMethod(SRPCTraceServiceServiceID, "CaptureMemoryProfile") {
 		t.Fatal("expected CaptureMemoryProfile to be registered")
+	}
+	if !mux.HasServiceMethod(SRPCTraceServiceServiceID, "GetCacheStats") {
+		t.Fatal("expected GetCacheStats to be registered")
 	}
 
 	// Connect an in-memory client to the registered service.
@@ -221,5 +230,14 @@ func TestTraceServiceContract(t *testing.T) {
 	}
 	if !bytes.Equal(goroutineData, []byte("goroutine-profile")) {
 		t.Fatalf("expected streamed goroutine profile %q, got %q", []byte("goroutine-profile"), goroutineData)
+	}
+
+	// Read the cache counters and verify one round trips.
+	stats, err := client.GetCacheStats(ctx, &GetCacheStatsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if impl.cacheCalls != 1 || stats.GetBlockCache().GetDataHits() != 7 {
+		t.Fatalf("unexpected GetCacheStats call: %d %+v", impl.cacheCalls, stats)
 	}
 }

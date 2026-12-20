@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/s4db"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 )
 
@@ -227,6 +229,65 @@ func (s *Service) CaptureGoroutineProfile(
 		}
 	}
 	return nil
+}
+
+// GetCacheStats returns a snapshot of the process's shared read caches: the
+// s4db block cache, the s4db reads that leave it alone, and the decoded-block
+// pool. Each reading sums lock-free counters, so a caller may poll it without
+// slowing reads; rates come from the difference of two snapshots.
+func (s *Service) GetCacheStats(
+	_ context.Context,
+	_ *s4wave_trace.GetCacheStatsRequest,
+) (*s4wave_trace.GetCacheStatsResponse, error) {
+	bc := s4db.SharedCacheStats()
+	br := s4db.ProcessReadStats()
+	dc := block.SharedDecodedBlockCacheSnapshot()
+	return &s4wave_trace.GetCacheStatsResponse{
+		BlockCache: &s4wave_trace.S4DbCacheStats{
+			BudgetBytes:     bc.BudgetBytes,
+			Bytes:           bc.Bytes,
+			SmallBytes:      bc.SmallBytes,
+			Entries:         bc.Entries,
+			Ghosts:          bc.Ghosts,
+			DataHits:        bc.DataHits,
+			DataMisses:      bc.DataMisses,
+			MetaHits:        bc.MetaHits,
+			MetaMisses:      bc.MetaMisses,
+			DataInserts:     bc.DataInserts,
+			MetaInserts:     bc.MetaInserts,
+			DataInsertBytes: bc.DataInsertBytes,
+			MetaInsertBytes: bc.MetaInsertBytes,
+			Duplicates:      bc.Duplicates,
+			Oversize:        bc.Oversize,
+			GhostAdmits:     bc.GhostAdmits,
+			Promotions:      bc.Promotions,
+			SmallDrops:      bc.SmallDrops,
+			MainKeeps:       bc.MainKeeps,
+			MainDrops:       bc.MainDrops,
+			RunDrops:        bc.RunDrops,
+			EvictedBytes:    bc.EvictedBytes,
+		},
+		BlockReads: &s4wave_trace.S4DbReadStats{
+			BypassReads: br.BypassReads,
+			BypassBytes: br.BypassBytes,
+			ValueReads:  br.ValueReads,
+			ValueBytes:  br.ValueBytes,
+		},
+		DecodedCache: &s4wave_trace.DecodedBlockCacheStats{
+			MaxCost:      dc.MaxCost,
+			RetainedCost: dc.RetainedCost,
+			Entries:      dc.Entries,
+			ReadCost:     dc.ReadCost,
+			ReadSlots:    dc.ReadSlots,
+			Hits:         dc.Hits,
+			Misses:       dc.Misses,
+			Stores:       dc.Stores,
+			Rejections:   dc.Rejections,
+			Evictions:    dc.Evictions,
+			CostAdded:    dc.CostAdded,
+			CostEvicted:  dc.CostEvicted,
+		},
+	}, nil
 }
 
 // _ is a type assertion

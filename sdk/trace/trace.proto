@@ -7,6 +7,7 @@ service TraceService {
   rpc CaptureCPUProfile(CaptureCPUProfileRequest) returns (stream CaptureCPUProfileResponse);
   rpc CaptureMemoryProfile(CaptureMemoryProfileRequest) returns (stream CaptureMemoryProfileResponse);
   rpc CaptureGoroutineProfile(CaptureGoroutineProfileRequest) returns (stream CaptureGoroutineProfileResponse);
+  rpc GetCacheStats(GetCacheStatsRequest) returns (GetCacheStatsResponse);
 }
 
 // StartTraceRequest is the request for StartTrace.
@@ -68,4 +69,110 @@ message CaptureGoroutineProfileRequest {
 message CaptureGoroutineProfileResponse {
   // Data is a chunk of the raw pprof goroutine profile bytes.
   bytes data = 1;
+}
+
+// GetCacheStatsRequest is the request for GetCacheStats.
+message GetCacheStatsRequest {}
+
+// GetCacheStatsResponse is a snapshot of the process's shared read caches:
+// their budgets and holdings now, and their counters since the process
+// started. Rates come from the difference of two snapshots.
+message GetCacheStatsResponse {
+  // BlockCache is the shared s4db block cache of run data blocks and their
+  // filter and index partitions.
+  S4dbCacheStats block_cache = 1;
+  // BlockReads counts the s4db reads that leave the block cache alone.
+  S4dbReadStats block_reads = 2;
+  // DecodedCache is the shared pool of decoded blocks.
+  DecodedBlockCacheStats decoded_cache = 3;
+}
+
+// S4dbCacheStats is a snapshot of an s4db block cache. Data means run data
+// blocks; meta means filter and index partitions.
+message S4dbCacheStats {
+  // BudgetBytes is the byte limit.
+  int64 budget_bytes = 1;
+  // Bytes is the bytes held.
+  int64 bytes = 2;
+  // SmallBytes is the part of bytes in the small admission queue.
+  int64 small_bytes = 3;
+  // Entries is the blocks held.
+  int64 entries = 4;
+  // Ghosts is the keys remembered after eviction from the small queue.
+  int64 ghosts = 5;
+  // DataHits counts data block lookups the cache answered.
+  uint64 data_hits = 6;
+  // DataMisses counts data block lookups the cache missed.
+  uint64 data_misses = 7;
+  // MetaHits counts filter and index lookups the cache answered.
+  uint64 meta_hits = 8;
+  // MetaMisses counts filter and index lookups the cache missed.
+  uint64 meta_misses = 9;
+  // DataInserts counts data blocks admitted.
+  uint64 data_inserts = 10;
+  // MetaInserts counts filter and index partitions admitted.
+  uint64 meta_inserts = 11;
+  // DataInsertBytes counts the bytes of data_inserts.
+  uint64 data_insert_bytes = 12;
+  // MetaInsertBytes counts the bytes of meta_inserts.
+  uint64 meta_insert_bytes = 13;
+  // Duplicates counts inserts of a block already held: concurrent misses.
+  uint64 duplicates = 14;
+  // Oversize counts blocks refused for exceeding a quarter of the budget.
+  uint64 oversize = 15;
+  // GhostAdmits counts data blocks admitted to main from the ghost set.
+  uint64 ghost_admits = 16;
+  // Promotions counts small items moved to main for being read.
+  uint64 promotions = 17;
+  // SmallDrops counts small items evicted unread.
+  uint64 small_drops = 18;
+  // MainKeeps counts main items reinserted for being read.
+  uint64 main_keeps = 19;
+  // MainDrops counts main items evicted.
+  uint64 main_drops = 20;
+  // RunDrops counts items dropped with their run by a merge or a close.
+  uint64 run_drops = 21;
+  // EvictedBytes counts the bytes of every eviction and run drop.
+  uint64 evicted_bytes = 22;
+}
+
+// S4dbReadStats counts the s4db reads of the process that leave the block
+// cache alone.
+message S4dbReadStats {
+  // BypassReads counts data blocks a background pass read into scratch.
+  uint64 bypass_reads = 1;
+  // BypassBytes counts the bytes of bypass_reads.
+  uint64 bypass_bytes = 2;
+  // ValueReads counts out-of-line values read from the file.
+  uint64 value_reads = 3;
+  // ValueBytes counts the bytes of value_reads.
+  uint64 value_bytes = 4;
+}
+
+// DecodedBlockCacheStats is a snapshot of the shared decoded-block pool.
+message DecodedBlockCacheStats {
+  // MaxCost is the cost budget.
+  int64 max_cost = 1;
+  // RetainedCost is the cost held.
+  int64 retained_cost = 2;
+  // Entries is the decoded blocks held.
+  int64 entries = 3;
+  // ReadCost is the part of retained_cost charged for reader metadata.
+  int64 read_cost = 4;
+  // ReadSlots is the entries with reader metadata attached.
+  int64 read_slots = 5;
+  // Hits counts lookups the pool answered.
+  uint64 hits = 6;
+  // Misses counts lookups the pool missed.
+  uint64 misses = 7;
+  // Stores counts blocks stored.
+  uint64 stores = 8;
+  // Rejections counts stores refused for exceeding a shard budget.
+  uint64 rejections = 9;
+  // Evictions counts entries evicted.
+  uint64 evictions = 10;
+  // CostAdded is the sum of costs stored.
+  int64 cost_added = 11;
+  // CostEvicted is the sum of costs evicted.
+  int64 cost_evicted = 12;
 }

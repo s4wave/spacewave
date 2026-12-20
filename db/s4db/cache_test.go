@@ -178,3 +178,63 @@ func TestBlockCacheSetBudget(t *testing.T) {
 		t.Fatalf("shard bytes = %d, cache bytes = %d", shardBytes, c.bytes)
 	}
 }
+
+// TestBlockCacheStatsCount walks one cache through each counted event and
+// checks the snapshot: lookups by class and outcome, admissions, duplicate
+// and oversize refusals, promotion, unread drops to the ghost set, a ghost
+// admission, and a run drop, with the held bytes equal to the admitted bytes
+// less the evicted bytes.
+func TestBlockCacheStatsCount(t *testing.T) {
+	// Miss, admit, hit and re-admit one data block, then admit and hit one
+	// metadata block and offer one block over a quarter of the budget.
+	c := newBlockCache(64 << 10)
+	k := cacheKey{run: 1, off: 0}
+	if c.lookup(k, false) != nil {
+		t.Fatal("empty cache returned a block")
+	}
+	c.put(k, make([]byte, 1<<10))
+	if c.lookup(k, false) == nil {
+		t.Fatal("admitted data block missed")
+	}
+	c.put(k, make([]byte, 1<<10))
+	m := cacheKey{run: 1, off: 1}
+	c.putMeta(m, make([]byte, 1<<10))
+	if c.lookup(m, true) == nil {
+		t.Fatal("admitted metadata block missed")
+	}
+	c.put(cacheKey{run: 1, off: 2}, make([]byte, 17<<10))
+
+	// Stream unread data blocks past the budget: the read block is promoted
+	// and the oldest unread ones drop to the ghost set. Then admit the first
+	// dropped one again, straight to main.
+	for i := range uint64(80) {
+		c.put(cacheKey{run: 2, off: i}, make([]byte, 1<<10))
+	}
+	if c.get(cacheKey{run: 2, off: 0}) != nil {
+		t.Fatal("oldest unread block survived the stream")
+	}
+	c.put(cacheKey{run: 2, off: 0}, make([]byte, 1<<10))
+	c.drop(runKey{run: 1})
+
+	// Check each counter and the byte balance.
+	st := c.stats()
+	if st.DataMisses != 1 || st.DataHits != 1 || st.MetaHits != 1 || st.MetaMisses != 0 {
+		t.Fatalf("lookups: %+v", st)
+	}
+	if st.DataInserts != 82 || st.MetaInserts != 1 || st.Duplicates != 1 || st.Oversize != 1 {
+		t.Fatalf("admissions: %+v", st)
+	}
+	if st.Promotions != 1 || st.SmallDrops == 0 || st.GhostAdmits != 1 || st.RunDrops != 2 {
+		t.Fatalf("evictions: %+v", st)
+	}
+	if int64(st.DataInsertBytes+st.MetaInsertBytes-st.EvictedBytes) != st.Bytes || st.Bytes > st.BudgetBytes {
+		t.Fatalf("byte balance: %+v", st)
+	}
+	var entries int64
+	for _, run := range c.items {
+		entries += int64(len(run))
+	}
+	if st.Entries != entries || st.Ghosts == 0 {
+		t.Fatalf("holdings: entries %d, items %d, %+v", st.Entries, entries, st)
+	}
+}

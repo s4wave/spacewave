@@ -246,11 +246,23 @@ func (c *DecodedBlockCache) Snapshot() DecodedBlockCacheSnapshot {
 		return DecodedBlockCacheSnapshot{}
 	}
 
-	// Capture the pool budget, its retained cost and its event counters.
-	st := c.pool.stats()
+	return c.pool.snapshot()
+}
+
+// SharedDecodedBlockCacheSnapshot returns the metrics of the process-wide
+// pool behind NewDecodedBlockCache, the sum over every scope in it.
+func SharedDecodedBlockCacheSnapshot() DecodedBlockCacheSnapshot {
+	return sharedDecodedBlockPool().snapshot()
+}
+
+// snapshot returns the pool's budget, its retained cost and its event
+// counters.
+func (p *decodedBlockPool) snapshot() DecodedBlockCacheSnapshot {
+	st := p.stats()
+	maxCost := p.maxCost.Load()
 	return DecodedBlockCacheSnapshot{
-		MaxCost:       c.MaxCost(),
-		RemainingCost: c.MaxCost() - st.retained,
+		MaxCost:       maxCost,
+		RemainingCost: maxCost - st.retained,
 		RetainedCost:  st.retained,
 		Entries:       st.entries,
 		ReadCost:      st.readCost,

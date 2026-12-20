@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/s4db"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 )
 
@@ -508,5 +510,26 @@ func TestTraceServiceReturnsStreamingErrors(t *testing.T) {
 	)
 	if !errors.Is(err, sendErr) {
 		t.Fatalf("expected streaming error, got %v", err)
+	}
+}
+
+func TestTraceServiceGetCacheStats(t *testing.T) {
+	// Give both shared caches budgets the response must report back.
+	s4db.SetSharedCacheBytes(3 << 20)
+	block.SetSharedDecodedBlockCacheMaxCost(5 << 20)
+
+	// Read the process cache counters through the Service client.
+	client := newTestTraceClient(t, NewService())
+	resp, err := client.GetCacheStats(context.Background(), &s4wave_trace.GetCacheStatsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Require each section to carry its cache's budget.
+	if got := resp.GetBlockCache().GetBudgetBytes(); got != 3<<20 {
+		t.Fatalf("block cache budget = %d", got)
+	}
+	if got := resp.GetDecodedCache().GetMaxCost(); got != 5<<20 {
+		t.Fatalf("decoded cache budget = %d", got)
 	}
 }

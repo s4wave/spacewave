@@ -141,6 +141,10 @@ type cacheShard struct {
 	mtx sync.RWMutex
 	// blocks maps cached keys in this shard to their *cacheBlock.
 	blocks map[cacheKey]*cacheBlock
+	// reads counts lookups by class (data, meta) and outcome (miss, hit)
+	// without the lock. Counting by shard keeps readers of different shards
+	// from writing one counter.
+	reads [2][2]atomic.Uint64
 }
 
 // blockCache holds run blocks, index partitions and filter partitions under
@@ -172,6 +176,55 @@ type blockCache struct {
 	ghost map[cacheKey]struct{}
 	// ghostOrder holds ghost keys oldest first.
 	ghostOrder ringQueue[cacheKey]
+	// events counts admissions and evictions, under mtx.
+	events cacheEvents
+}
+
+// cacheEvents counts what the cache admitted and evicted since it was made.
+// Every field changes under blockCache.mtx.
+type cacheEvents struct {
+	// inserts and insertBytes count admitted blocks by class: data, meta.
+	inserts, insertBytes [2]uint64
+	// duplicates counts inserts of a block already held: concurrent misses
+	// of one block, each of which read it.
+	duplicates uint64
+	// oversize counts blocks refused for exceeding a quarter of the budget.
+	oversize uint64
+	// ghostAdmits counts data blocks admitted to main from the ghost set.
+	ghostAdmits uint64
+	// promotions counts small items moved to main for being read.
+	promotions uint64
+	// smallDrops counts small items evicted unread, to the ghost set.
+	smallDrops uint64
+	// mainKeeps counts main items reinserted for being read.
+	mainKeeps uint64
+	// mainDrops counts main items evicted.
+	mainDrops uint64
+	// runDrops counts items dropped with their run by a merge or close.
+	runDrops uint64
+	// evictedBytes counts the bytes of smallDrops, mainDrops and runDrops.
+	evictedBytes uint64
+}
+
+// classIndex returns the counter index of a block class.
+func classIndex(meta bool) int {
+	if meta {
+		return 1
+	}
+	return 0
+}
+
+// lookup returns the cached block, or nil, counting the outcome under the
+// block's class.
+func (c *blockCache) lookup(k cacheKey, meta bool) []byte {
+	// Read the block, then count the outcome in the key's shard.
+	b := c.get(k)
+	hit := 0
+	if b != nil {
+		hit = 1
+	}
+	c.shard(k).reads[classIndex(meta)][hit].Add(1)
+	return b
 }
 
 // ghostMax bounds the ghost set.
@@ -236,9 +289,17 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	// Skip a block the cache already holds or cannot hold.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	if _, ok := c.items[k.runKey()][k.off]; ok || int64(len(data)) > c.budget/4 {
+	if _, ok := c.items[k.runKey()][k.off]; ok {
+		c.events.duplicates++
 		return
 	}
+	if int64(len(data)) > c.budget/4 {
+		c.events.oversize++
+		return
+	}
+	cls := classIndex(meta)
+	c.events.inserts[cls]++
+	c.events.insertBytes[cls] += uint64(len(data))
 
 	// Register the block in items.
 	blk := &cacheBlock{data: data}
@@ -262,6 +323,9 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	// Place metadata or ghost hits into main and cold data blocks into small.
 	c.bytes += int64(len(data))
 	if _, ok := c.ghost[k]; ok || meta {
+		if ok && !meta {
+			c.events.ghostAdmits++
+		}
 		delete(c.ghost, k)
 		c.main.push(it)
 	} else {
@@ -323,8 +387,10 @@ func (c *blockCache) evictSmall() {
 		it.block.hits.Store(0)
 		it.small = false
 		c.main.push(it)
+		c.events.promotions++
 		return
 	}
+	c.events.smallDrops++
 	c.forget(it)
 	c.remember(it.key)
 }
@@ -342,8 +408,10 @@ func (c *blockCache) evictMain() {
 		// Readers only raise the count, so it is still above zero here.
 		it.block.hits.Add(^uint32(0))
 		c.main.push(it)
+		c.events.mainKeeps++
 		return
 	}
+	c.events.mainDrops++
 	c.forget(it)
 }
 
@@ -362,6 +430,7 @@ func (c *blockCache) forget(it *cacheItem) {
 	delete(s.blocks, it.key)
 	s.mtx.Unlock()
 	c.bytes -= int64(len(it.block.data))
+	c.events.evictedBytes += uint64(len(it.block.data))
 }
 
 // remember adds k to the ghost set, forgetting the oldest past ghostMax.
@@ -379,6 +448,8 @@ func (c *blockCache) drop(run runKey) {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	for _, it := range c.items[run] {
+		c.events.runDrops++
+		c.events.evictedBytes += uint64(len(it.block.data))
 		c.bytes -= int64(len(it.block.data))
 		if it.small {
 			c.smallBytes -= int64(len(it.block.data))
