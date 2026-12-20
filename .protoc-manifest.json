@@ -4386,7 +4386,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/build/service": {
-          "hash": "fb7961b1a21fe30ede4b23c8d2cedf5cc286df94bad5729b2d96e011a086aac3",
+          "hash": "707e5cc1e9596a8e35f8f6e1699e02af8d94b757993ca02a3242fe797b0c5a33",
           "generatedFiles": [
             "os/build/service/service.pb.go",
             "os/build/service/service.pb.ts",
@@ -4510,7 +4510,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/workspace": {
-          "hash": "d06959f624425cfa653bfe22f7d29fd1b849e22ae71c20767f2ced7b9e73eefa",
+          "hash": "a75a7e4c59f45fab602b41c74648aa8d291073b8d9ca66248774c11b266155a1",
           "generatedFiles": [
             "os/workspace/authoring.pb.go",
             "os/workspace/authoring.pb.ts",

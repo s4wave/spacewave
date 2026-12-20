@@ -206,6 +206,92 @@ export const InvalidationReason_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * OperationPhase records the persisted parent-World lifecycle state of a build
+ * planning and submission operation.
+ *
+ * @generated from enum os.build.service.OperationPhase
+ */
+export enum OperationPhase {
+  /**
+   * OPERATION_PHASE_UNKNOWN is unset.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * OPERATION_PHASE_PLANNING indicates planning intent is persisted and running asynchronously.
+   */
+  PLANNING = 1,
+
+  /**
+   * OPERATION_PHASE_PLANNED indicates a frozen plan and child Space exist awaiting submission.
+   */
+  PLANNED = 2,
+
+  /**
+   * OPERATION_PHASE_SUBMITTING indicates StartBuild has been claimed idempotently.
+   */
+  SUBMITTING = 3,
+
+  /**
+   * OPERATION_PHASE_RUNNING indicates Forge Tasks are executing in the child Space.
+   */
+  RUNNING = 4,
+
+  /**
+   * OPERATION_PHASE_VERIFYING indicates Forge completed and outputs are being verified.
+   */
+  VERIFYING = 5,
+
+  /**
+   * OPERATION_PHASE_SUCCEEDED indicates terminal verified completion.
+   */
+  SUCCEEDED = 6,
+
+  /**
+   * OPERATION_PHASE_FAILED indicates planning, compile, assembly, or verification failure.
+   */
+  FAILED = 7,
+
+  /**
+   * OPERATION_PHASE_CANCELED indicates the operation or run was canceled.
+   */
+  CANCELED = 8,
+
+  /**
+   * OPERATION_PHASE_ACCESS_DENIED indicates caller, writer, device, or consent refusal.
+   */
+  ACCESS_DENIED = 9,
+
+  /**
+   * OPERATION_PHASE_WORKER_LOST indicates the assigned Forge Worker stopped before completion.
+   */
+  WORKER_LOST = 10,
+
+  /**
+   * OPERATION_PHASE_STALE indicates the workspace or pinned inputs changed after the plan froze.
+   */
+  STALE = 11,
+}
+
+export const OperationPhase_Enum = /* @__PURE__ */ createEnumType(
+  'os.build.service.OperationPhase',
+  [
+    [0, 'OPERATION_PHASE_UNKNOWN'],
+    [1, 'OPERATION_PHASE_PLANNING'],
+    [2, 'OPERATION_PHASE_PLANNED'],
+    [3, 'OPERATION_PHASE_SUBMITTING'],
+    [4, 'OPERATION_PHASE_RUNNING'],
+    [5, 'OPERATION_PHASE_VERIFYING'],
+    [6, 'OPERATION_PHASE_SUCCEEDED'],
+    [7, 'OPERATION_PHASE_FAILED'],
+    [8, 'OPERATION_PHASE_CANCELED'],
+    [9, 'OPERATION_PHASE_ACCESS_DENIED'],
+    [10, 'OPERATION_PHASE_WORKER_LOST'],
+    [11, 'OPERATION_PHASE_STALE'],
+  ],
+)
+
+/**
  * DownloadRequirement identifies one source archive declared by a Buildroot package.
  *
  * @generated from message os.build.service.DownloadRequirement
@@ -615,6 +701,51 @@ export const TaskOutputRef: MessageType<TaskOutputRef> =
   )
 
 /**
+ * TaskInputRef describes one resolved Forge Task input wired into a build step.
+ *
+ * @generated from message os.build.service.TaskInputRef
+ */
+export interface TaskInputRef {
+  /**
+   * Name is the Forge Task input name (for example, "dl", "cfg", "resolved", or "dep-busybox").
+   */
+  name?: string
+  /**
+   * Kind classifies the input ("pinned", "task_output", or "download").
+   */
+  kind?: string
+  /**
+   * SourceTaskKey names the upstream Forge Task key when Kind is "task_output".
+   */
+  sourceTaskKey?: string
+  /**
+   * SourceOutputName names the upstream Forge Task output when Kind is "task_output".
+   */
+  sourceOutputName?: string
+  /**
+   * RootRef is the marshaled immutable UnixFS BlockRef string when available.
+   */
+  rootRef?: string
+  /**
+   * MountTarget is the read-only sandbox mount path inside the step (for example, "/tmp/in/dl").
+   */
+  mountTarget?: string
+}
+
+export const TaskInputRef: MessageType<TaskInputRef> =
+  /* @__PURE__ */ createMessageType<TaskInputRef>(
+    'os.build.service.TaskInputRef',
+    () => [
+      [1, 'name', 9],
+      [2, 'kind', 9],
+      [3, 'source_task_key', 9],
+      [4, 'source_output_name', 9],
+      [5, 'root_ref', 9],
+      [6, 'mount_target', 9],
+    ],
+  )
+
+/**
  * BuildTaskSnapshot captures the observed World ledger state of one Forge Task.
  *
  * @generated from message os.build.service.BuildTaskSnapshot
@@ -668,6 +799,10 @@ export interface BuildTaskSnapshot {
    * Outputs lists published BlockRef outputs in sorted name order.
    */
   outputs?: TaskOutputRef[]
+  /**
+   * Inputs lists resolved Forge Task inputs in sorted name order.
+   */
+  inputs?: TaskInputRef[]
 }
 
 export const BuildTaskSnapshot: MessageType<BuildTaskSnapshot> =
@@ -686,6 +821,7 @@ export const BuildTaskSnapshot: MessageType<BuildTaskSnapshot> =
       [10, 'fail_error', 9],
       [11, 'logs', 9, 1],
       [12, 'outputs', 11, 1, TaskOutputRef.codec],
+      [13, 'inputs', 11, 1, TaskInputRef.codec],
     ],
   )
 
@@ -965,6 +1101,18 @@ export interface BuildRunSnapshot {
    */
   promoteTargets?: string[]
   /**
+   * DownloadsCacheKey names the Space UnixFS downloads cache or fixed snapshot object used.
+   */
+  downloadsCacheKey?: string
+  /**
+   * DownloadsFrozenRef records the immutable UnixFS BlockRef frozen for /tmp/in/dl.
+   */
+  downloadsFrozenRef?: string
+  /**
+   * DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
+   */
+  downloadsFixedSnapshot?: boolean
+  /**
    * Outcome holds typed terminal or refusal evidence matching Phase.
    *
    * @generated from oneof os.build.service.BuildRunSnapshot.outcome
@@ -1009,6 +1157,9 @@ export const BuildRunSnapshot: MessageType<BuildRunSnapshot> =
       [24, 'worker_lost', 11, 0, RunOutcomeWorkerLost.codec, 'outcome'],
       [25, 'stale', 11, 0, RunOutcomeStale.codec, 'outcome'],
       [26, 'promote_targets', 9, 1],
+      [27, 'downloads_cache_key', 9],
+      [28, 'downloads_frozen_ref', 9],
+      [29, 'downloads_fixed_snapshot', 8],
     ],
   )
 
@@ -1293,6 +1444,18 @@ export interface BuildRunRecord {
    * RequireShowInfo is true.
    */
   showInfoPins?: ShowInfoPinsRecord
+  /**
+   * DownloadsCacheKey names the Space UnixFS downloads cache or fixed snapshot object used.
+   */
+  downloadsCacheKey?: string
+  /**
+   * DownloadsFrozenRef records the immutable UnixFS BlockRef frozen for /tmp/in/dl.
+   */
+  downloadsFrozenRef?: string
+  /**
+   * DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
+   */
+  downloadsFixedSnapshot?: boolean
 }
 
 export const BuildRunRecord: MessageType<BuildRunRecord> =
@@ -1331,6 +1494,9 @@ export const BuildRunRecord: MessageType<BuildRunRecord> =
       [30, 'required_images', 11, 1, ImageRequirementRecord.codec],
       [31, 'require_show_info', 8],
       [32, 'show_info_pins', 11, 0, ShowInfoPinsRecord.codec],
+      [33, 'downloads_cache_key', 9],
+      [34, 'downloads_frozen_ref', 9],
+      [35, 'downloads_fixed_snapshot', 8],
     ],
   )
 
@@ -1721,4 +1887,675 @@ export const ListBuildRunsResponse: MessageType<ListBuildRunsResponse> =
   /* @__PURE__ */ createMessageType<ListBuildRunsResponse>(
     'os.build.service.ListBuildRunsResponse',
     () => [[1, 'runs', 11, 1, BuildRunSnapshot.codec]],
+  )
+
+/**
+ * BuildOperation persists planning, submission, and progress state in the parent
+ * Space World under os/build/operation/<operation_id> so clients and restarts
+ * resume and discover runs without polling or duplicate submissions.
+ *
+ * @generated from message os.build.service.BuildOperation
+ */
+export interface BuildOperation {
+  /**
+   * OperationId uniquely identifies this persisted build operation.
+   */
+  operationId?: string
+  /**
+   * IdempotencyKey deduplicates repeated SubmitPlanBuild requests.
+   */
+  idempotencyKey?: string
+  /**
+   * ParentSpaceId is the parent Space ID owning this operation.
+   */
+  parentSpaceId?: string
+  /**
+   * WorkspaceKey is the parent Space os/workspace object key.
+   */
+  workspaceKey?: string
+  /**
+   * WorkspaceRevision is the saved workspace draft_revision bound to this operation.
+   */
+  workspaceRevision?: bigint
+  /**
+   * Mode records whole-image or package-graph mode.
+   */
+  mode?: BuildMode
+  /**
+   * DeviceKey is the approved parent Space Device object key.
+   */
+  deviceKey?: string
+  /**
+   * WorkerKey is the Forge Worker object key once resolved.
+   */
+  workerKey?: string
+  /**
+   * ClusterKey is the Forge Cluster key inside ChildSpaceId.
+   */
+  clusterKey?: string
+  /**
+   * Phase is the current persisted operation phase.
+   */
+  phase?: OperationPhase
+  /**
+   * RunId identifies the BuildRunRecord inside ChildSpaceId once created.
+   */
+  runId?: string
+  /**
+   * ChildSpaceId identifies the isolated disposable run sub-Space once created.
+   */
+  childSpaceId?: string
+  /**
+   * JobKey is the Forge Job key inside ChildSpaceId once created.
+   */
+  jobKey?: string
+  /**
+   * PlanDigest is the frozen plan digest once planning completes.
+   */
+  planDigest?: string
+  /**
+   * InputDigest is the frozen pinned input digest once planning completes.
+   */
+  inputDigest?: string
+  /**
+   * StartCommandId records the idempotency token that claimed StartBuild.
+   */
+  startCommandId?: string
+  /**
+   * TotalTasks is the total number of planned Forge Tasks.
+   */
+  totalTasks?: number
+  /**
+   * CompletedTasks is the number of completed Forge Tasks.
+   */
+  completedTasks?: number
+  /**
+   * RunningTasks is the number of currently executing Forge Tasks.
+   */
+  runningTasks?: number
+  /**
+   * FailedTasks is the number of failed Forge Tasks.
+   */
+  failedTasks?: number
+  /**
+   * OutputsVerified is true only after terminal output verification succeeded.
+   */
+  outputsVerified?: boolean
+  /**
+   * PrimaryManifestDigest holds the verified primary output tree digest.
+   */
+  primaryManifestDigest?: string
+  /**
+   * FailureReason explains why the operation failed, canceled, or was refused.
+   */
+  failureReason?: string
+  /**
+   * RecoveryHint provides an actionable next step when the operation failed or stalled.
+   */
+  recoveryHint?: string
+  /**
+   * CreatedAt records when planning intent was first persisted.
+   */
+  createdAt?: Date
+  /**
+   * UpdatedAt records when this operation state last transitioned.
+   */
+  updatedAt?: Date
+}
+
+export const BuildOperation: MessageType<BuildOperation> =
+  /* @__PURE__ */ createMessageType<BuildOperation>(
+    'os.build.service.BuildOperation',
+    () => [
+      [1, 'operation_id', 9],
+      [2, 'idempotency_key', 9],
+      [3, 'parent_space_id', 9],
+      [4, 'workspace_key', 9],
+      [5, 'workspace_revision', 4],
+      [6, 'mode', 14, 0, BuildMode_Enum],
+      [7, 'device_key', 9],
+      [8, 'worker_key', 9],
+      [9, 'cluster_key', 9],
+      [10, 'phase', 14, 0, OperationPhase_Enum],
+      [11, 'run_id', 9],
+      [12, 'child_space_id', 9],
+      [13, 'job_key', 9],
+      [14, 'plan_digest', 9],
+      [15, 'input_digest', 9],
+      [16, 'start_command_id', 9],
+      [17, 'total_tasks', 13],
+      [18, 'completed_tasks', 13],
+      [19, 'running_tasks', 13],
+      [20, 'failed_tasks', 13],
+      [21, 'outputs_verified', 8],
+      [22, 'primary_manifest_digest', 9],
+      [23, 'failure_reason', 9],
+      [24, 'recovery_hint', 9],
+      [25, 'created_at', 11, 0, Timestamp.codec],
+      [26, 'updated_at', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * SubmitPlanBuildRequest persists planning intent in the parent Space World and
+ * returns an operation key immediately while planning executes asynchronously.
+ *
+ * @generated from message os.build.service.SubmitPlanBuildRequest
+ */
+export interface SubmitPlanBuildRequest {
+  /**
+   * Plan carries the build plan parameters.
+   */
+  plan?: PlanBuildRequest
+  /**
+   * IdempotencyKey deduplicates retries for the same planning intent.
+   */
+  idempotencyKey?: string
+}
+
+export const SubmitPlanBuildRequest: MessageType<SubmitPlanBuildRequest> =
+  /* @__PURE__ */ createMessageType<SubmitPlanBuildRequest>(
+    'os.build.service.SubmitPlanBuildRequest',
+    () => [
+      [1, 'plan', 11, 0, PlanBuildRequest.codec],
+      [2, 'idempotency_key', 9],
+    ],
+  )
+
+/**
+ * SubmitPlanBuildResponse returns the persisted operation key and initial state.
+ *
+ * @generated from message os.build.service.SubmitPlanBuildResponse
+ */
+export interface SubmitPlanBuildResponse {
+  /**
+   * OperationKey is the parent Space World object key (os/build/operation/<id>).
+   */
+  operationKey?: string
+  /**
+   * Operation is the persisted BuildOperation state.
+   */
+  operation?: BuildOperation
+}
+
+export const SubmitPlanBuildResponse: MessageType<SubmitPlanBuildResponse> =
+  /* @__PURE__ */ createMessageType<SubmitPlanBuildResponse>(
+    'os.build.service.SubmitPlanBuildResponse',
+    () => [
+      [1, 'operation_key', 9],
+      [2, 'operation', 11, 0, BuildOperation.codec],
+    ],
+  )
+
+/**
+ * SubmitStartBuildRequest submits a planned BuildOperation idempotently.
+ *
+ * @generated from message os.build.service.SubmitStartBuildRequest
+ */
+export interface SubmitStartBuildRequest {
+  /**
+   * OperationKey names the parent Space World os/build/operation object.
+   */
+  operationKey?: string
+  /**
+   * RunId optionally identifies the run when OperationKey is omitted.
+   */
+  runId?: string
+  /**
+   * PlanDigest must match the frozen plan digest.
+   */
+  planDigest?: string
+  /**
+   * ExpectedWorkspaceRevision optionally fences submission to the observed revision.
+   */
+  expectedWorkspaceRevision?: bigint
+  /**
+   * CommandId deduplicates retries of the same start command.
+   */
+  commandId?: string
+}
+
+export const SubmitStartBuildRequest: MessageType<SubmitStartBuildRequest> =
+  /* @__PURE__ */ createMessageType<SubmitStartBuildRequest>(
+    'os.build.service.SubmitStartBuildRequest',
+    () => [
+      [1, 'operation_key', 9],
+      [2, 'run_id', 9],
+      [3, 'plan_digest', 9],
+      [4, 'expected_workspace_revision', 4],
+      [5, 'command_id', 9],
+    ],
+  )
+
+/**
+ * SubmitStartBuildResponse returns the updated BuildOperation state.
+ *
+ * @generated from message os.build.service.SubmitStartBuildResponse
+ */
+export interface SubmitStartBuildResponse {
+  /**
+   * OperationKey is the parent Space World object key.
+   */
+  operationKey?: string
+  /**
+   * Operation is the updated persisted BuildOperation state.
+   */
+  operation?: BuildOperation
+}
+
+export const SubmitStartBuildResponse: MessageType<SubmitStartBuildResponse> =
+  /* @__PURE__ */ createMessageType<SubmitStartBuildResponse>(
+    'os.build.service.SubmitStartBuildResponse',
+    () => [
+      [1, 'operation_key', 9],
+      [2, 'operation', 11, 0, BuildOperation.codec],
+    ],
+  )
+
+/**
+ * WatchBuildOperationRequest subscribes to live BuildOperation updates in the parent Space World.
+ *
+ * @generated from message os.build.service.WatchBuildOperationRequest
+ */
+export interface WatchBuildOperationRequest {
+  /**
+   * OperationKey names the parent Space World os/build/operation object.
+   */
+  operationKey?: string
+  /**
+   * OperationId optionally identifies the operation when OperationKey is omitted.
+   */
+  operationId?: string
+}
+
+export const WatchBuildOperationRequest: MessageType<WatchBuildOperationRequest> =
+  /* @__PURE__ */ createMessageType<WatchBuildOperationRequest>(
+    'os.build.service.WatchBuildOperationRequest',
+    () => [
+      [1, 'operation_key', 9],
+      [2, 'operation_id', 9],
+    ],
+  )
+
+/**
+ * WatchBuildTaskLogsRequest streams bounded incremental log lines for one Forge Task
+ * in a run's isolated child Space with offset-based resume and optional final tail.
+ *
+ * @generated from message os.build.service.WatchBuildTaskLogsRequest
+ */
+export interface WatchBuildTaskLogsRequest {
+  /**
+   * RunId identifies the build run.
+   */
+  runId?: string
+  /**
+   * ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+   */
+  childSpaceId?: string
+  /**
+   * TaskName identifies the step name inside the Plan (for example, "compile" or "pkg-busybox").
+   */
+  taskName?: string
+  /**
+   * AfterSeq resumes strictly after this 1-based monotonic sequence number (0 starts from the beginning).
+   */
+  afterSeq?: bigint
+  /**
+   * Follow keeps the stream open while the task is active; false returns available lines and closes.
+   */
+  follow?: boolean
+  /**
+   * IncludeFinalTail appends lines from the published .log output file once the task completes.
+   */
+  includeFinalTail?: boolean
+}
+
+export const WatchBuildTaskLogsRequest: MessageType<WatchBuildTaskLogsRequest> =
+  /* @__PURE__ */ createMessageType<WatchBuildTaskLogsRequest>(
+    'os.build.service.WatchBuildTaskLogsRequest',
+    () => [
+      [1, 'run_id', 9],
+      [2, 'child_space_id', 9],
+      [3, 'task_name', 9],
+      [4, 'after_seq', 4],
+      [5, 'follow', 8],
+      [6, 'include_final_tail', 8],
+    ],
+  )
+
+/**
+ * BuildLogLine is one monotonically sequenced log line from a Forge Task execution.
+ *
+ * @generated from message os.build.service.BuildLogLine
+ */
+export interface BuildLogLine {
+  /**
+   * Seq is the 1-based monotonic sequence number within this task's log stream.
+   */
+  seq?: bigint
+  /**
+   * Level is the log severity (for example, "info", "warn", "error").
+   */
+  level?: string
+  /**
+   * Text is the single log line content.
+   */
+  text?: string
+  /**
+   * Timestamp records when this log entry was appended.
+   */
+  timestamp?: Date
+  /**
+   * FromFinalTail is true when this line came from the published final .log artifact.
+   */
+  fromFinalTail?: boolean
+}
+
+export const BuildLogLine: MessageType<BuildLogLine> =
+  /* @__PURE__ */ createMessageType<BuildLogLine>(
+    'os.build.service.BuildLogLine',
+    () => [
+      [1, 'seq', 4],
+      [2, 'level', 9],
+      [3, 'text', 9],
+      [4, 'timestamp', 11, 0, Timestamp.codec],
+      [5, 'from_final_tail', 8],
+    ],
+  )
+
+/**
+ * WatchBuildTaskLogsResponse delivers one bounded batch of incremental log lines.
+ *
+ * @generated from message os.build.service.WatchBuildTaskLogsResponse
+ */
+export interface WatchBuildTaskLogsResponse {
+  /**
+   * TaskName is the step name inside the Plan.
+   */
+  taskName?: string
+  /**
+   * TaskState is the current Forge Task state string.
+   */
+  taskState?: string
+  /**
+   * Complete is true when the Task reached TaskState_COMPLETE.
+   */
+  complete?: boolean
+  /**
+   * Failed is true when the Task failed with a non-canceled error.
+   */
+  failed?: boolean
+  /**
+   * Canceled is true when the Task completed with Canceled set.
+   */
+  canceled?: boolean
+  /**
+   * Lines holds newly available log lines with Seq > request.after_seq.
+   */
+  lines?: BuildLogLine[]
+  /**
+   * NextSeq is the highest sequence number delivered so far (pass as after_seq on reconnect).
+   */
+  nextSeq?: bigint
+  /**
+   * Truncated is true when earlier live output exceeded the per-execution stream cap.
+   */
+  truncated?: boolean
+}
+
+export const WatchBuildTaskLogsResponse: MessageType<WatchBuildTaskLogsResponse> =
+  /* @__PURE__ */ createMessageType<WatchBuildTaskLogsResponse>(
+    'os.build.service.WatchBuildTaskLogsResponse',
+    () => [
+      [1, 'task_name', 9],
+      [2, 'task_state', 9],
+      [3, 'complete', 8],
+      [4, 'failed', 8],
+      [5, 'canceled', 8],
+      [6, 'lines', 11, 1, BuildLogLine.codec],
+      [7, 'next_seq', 4],
+      [8, 'truncated', 8],
+    ],
+  )
+
+/**
+ * RunTreeEntry describes one directory entry inside a child-Space UnixFS tree.
+ *
+ * @generated from message os.build.service.RunTreeEntry
+ */
+export interface RunTreeEntry {
+  /**
+   * Name is the entry's basename.
+   */
+  name?: string
+  /**
+   * Path is the relative slash-separated path from the tree root.
+   */
+  path?: string
+  /**
+   * IsDir is true for directories.
+   */
+  isDir?: boolean
+  /**
+   * Size is the file length in bytes (zero for directories and symlinks).
+   */
+  size?: bigint
+  /**
+   * Mode is the recorded POSIX file mode bits.
+   */
+  mode?: number
+  /**
+   * SymlinkTarget holds the link target when Mode includes a symlink bit.
+   */
+  symlinkTarget?: string
+}
+
+export const RunTreeEntry: MessageType<RunTreeEntry> =
+  /* @__PURE__ */ createMessageType<RunTreeEntry>(
+    'os.build.service.RunTreeEntry',
+    () => [
+      [1, 'name', 9],
+      [2, 'path', 9],
+      [3, 'is_dir', 8],
+      [4, 'size', 3],
+      [5, 'mode', 13],
+      [6, 'symlink_target', 9],
+    ],
+  )
+
+/**
+ * BrowseRunTreeRequest lists one directory inside a verified child-Space UnixFS tree
+ * belonging to a build run (step input, step output, or verified artifact).
+ *
+ * @generated from message os.build.service.BrowseRunTreeRequest
+ */
+export interface BrowseRunTreeRequest {
+  /**
+   * RunId identifies the build run.
+   */
+  runId?: string
+  /**
+   * ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+   */
+  childSpaceId?: string
+  /**
+   * RootRef optionally selects an exact BlockRef belonging to this run's task inputs or outputs.
+   */
+  rootRef?: string
+  /**
+   * StepName optionally selects a step when resolving ArtifactName.
+   */
+  stepName?: string
+  /**
+   * ArtifactName optionally selects an output tree name when RootRef is empty.
+   */
+  artifactName?: string
+  /**
+   * Path is the relative directory path inside the UnixFS tree ("" or "/" for root).
+   */
+  path?: string
+}
+
+export const BrowseRunTreeRequest: MessageType<BrowseRunTreeRequest> =
+  /* @__PURE__ */ createMessageType<BrowseRunTreeRequest>(
+    'os.build.service.BrowseRunTreeRequest',
+    () => [
+      [1, 'run_id', 9],
+      [2, 'child_space_id', 9],
+      [3, 'root_ref', 9],
+      [4, 'step_name', 9],
+      [5, 'artifact_name', 9],
+      [6, 'path', 9],
+    ],
+  )
+
+/**
+ * BrowseRunTreeResponse returns sorted entries for one directory in a child-Space UnixFS tree.
+ *
+ * @generated from message os.build.service.BrowseRunTreeResponse
+ */
+export interface BrowseRunTreeResponse {
+  /**
+   * RootRef is the resolved immutable UnixFS root BlockRef string.
+   */
+  rootRef?: string
+  /**
+   * Path is the normalized relative directory path.
+   */
+  path?: string
+  /**
+   * Verified reports whether the producing run reached verified terminal success.
+   */
+  verified?: boolean
+  /**
+   * Entries lists sorted directory entries (directories first, then files by name).
+   */
+  entries?: RunTreeEntry[]
+}
+
+export const BrowseRunTreeResponse: MessageType<BrowseRunTreeResponse> =
+  /* @__PURE__ */ createMessageType<BrowseRunTreeResponse>(
+    'os.build.service.BrowseRunTreeResponse',
+    () => [
+      [1, 'root_ref', 9],
+      [2, 'path', 9],
+      [3, 'verified', 8],
+      [4, 'entries', 11, 1, RunTreeEntry.codec],
+    ],
+  )
+
+/**
+ * ReadRunFileRequest reads a bounded byte slice from a regular file inside a
+ * child-Space UnixFS tree belonging to a build run.
+ *
+ * @generated from message os.build.service.ReadRunFileRequest
+ */
+export interface ReadRunFileRequest {
+  /**
+   * RunId identifies the build run.
+   */
+  runId?: string
+  /**
+   * ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+   */
+  childSpaceId?: string
+  /**
+   * RootRef optionally selects an exact BlockRef belonging to this run's task inputs or outputs.
+   */
+  rootRef?: string
+  /**
+   * StepName optionally selects a step when resolving ArtifactName.
+   */
+  stepName?: string
+  /**
+   * ArtifactName optionally selects an output tree name when RootRef is empty.
+   */
+  artifactName?: string
+  /**
+   * Path is the relative file path inside the UnixFS tree.
+   */
+  path?: string
+  /**
+   * Offset is the starting byte offset to read from.
+   */
+  offset?: bigint
+  /**
+   * MaxBytes bounds the number of bytes returned (defaults to 64 KiB, capped at 256 KiB).
+   */
+  maxBytes?: number
+}
+
+export const ReadRunFileRequest: MessageType<ReadRunFileRequest> =
+  /* @__PURE__ */ createMessageType<ReadRunFileRequest>(
+    'os.build.service.ReadRunFileRequest',
+    () => [
+      [1, 'run_id', 9],
+      [2, 'child_space_id', 9],
+      [3, 'root_ref', 9],
+      [4, 'step_name', 9],
+      [5, 'artifact_name', 9],
+      [6, 'path', 9],
+      [7, 'offset', 4],
+      [8, 'max_bytes', 13],
+    ],
+  )
+
+/**
+ * ReadRunFileResponse returns a bounded slice of one file from a child-Space UnixFS tree.
+ *
+ * @generated from message os.build.service.ReadRunFileResponse
+ */
+export interface ReadRunFileResponse {
+  /**
+   * RootRef is the resolved immutable UnixFS root BlockRef string.
+   */
+  rootRef?: string
+  /**
+   * Path is the normalized relative file path.
+   */
+  path?: string
+  /**
+   * Offset is the starting byte offset of Data.
+   */
+  offset?: bigint
+  /**
+   * TotalSize is the total byte length of the file.
+   */
+  totalSize?: bigint
+  /**
+   * Eof is true when Offset + len(Data) == TotalSize.
+   */
+  eof?: boolean
+  /**
+   * IsBinary is true when Data contains NUL bytes or invalid UTF-8 binary content.
+   */
+  isBinary?: boolean
+  /**
+   * Data holds the requested byte slice.
+   */
+  data?: Uint8Array
+  /**
+   * Sha256 holds the hex SHA-256 digest when the full file fits or was verified.
+   */
+  sha256?: string
+  /**
+   * Verified reports whether the producing run reached verified terminal success.
+   */
+  verified?: boolean
+}
+
+export const ReadRunFileResponse: MessageType<ReadRunFileResponse> =
+  /* @__PURE__ */ createMessageType<ReadRunFileResponse>(
+    'os.build.service.ReadRunFileResponse',
+    () => [
+      [1, 'root_ref', 9],
+      [2, 'path', 9],
+      [3, 'offset', 4],
+      [4, 'total_size', 3],
+      [5, 'eof', 8],
+      [6, 'is_binary', 8],
+      [7, 'data', 12],
+      [8, 'sha256', 9],
+      [9, 'verified', 8],
+    ],
   )
