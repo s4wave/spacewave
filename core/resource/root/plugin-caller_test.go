@@ -473,7 +473,7 @@ var pluginCallerAllowed = map[string][]string{
 	},
 	s4wave_device.SRPCDeviceResourceServiceServiceID: {
 		"WatchDeviceState", "WatchDeviceAvailability", "ReportDeviceStatus",
-		"AccessCheckoutRoot",
+		"AccessCheckoutRoot", "AccessOSServices",
 	},
 	s4wave_flowgraph.SRPCFlowgraphResourceServiceServiceID: {
 		"OpenNodePort", "GetFlowgraph", "UpdateFlowgraph", "WatchFlowgraph",
