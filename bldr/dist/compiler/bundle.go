@@ -619,6 +619,7 @@ func BuildDistBundle(
 		enableTinygo,
 		gocompiler.RuntimeStartupTraceBuildTagsForWebWasm(isWebPlatform, enableTinygo),
 		distEntrypointLDFlags(buildPlatform, meta.GetEntrypointRole()),
+		"", // pgoProfile
 	)
 	if err != nil {
 		return err

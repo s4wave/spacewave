@@ -403,6 +403,7 @@ func (d *DevtoolBus) executeWebWasm(
 		useTinygo,
 		gocompiler.RuntimeStartupTraceBuildTagsForWebWasm(true, useTinygo),
 		nil,
+		"", // pgoProfile
 	); err != nil {
 		return err
 	}

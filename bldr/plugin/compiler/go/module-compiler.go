@@ -299,6 +299,8 @@ func generatedPluginModulePath(moduleID string) (string, error) {
 
 // CompilePlugin compiles the plugin to outFile.
 // The module structure should have been built already.
+// pgoProfile is the absolute path of the CPU profile passed as -pgo, or empty
+// for a plain build.
 func (m *ModuleCompiler) CompilePlugin(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -308,6 +310,7 @@ func (m *ModuleCompiler) CompilePlugin(
 	enableCgo bool,
 	useTinygo bool,
 	linkerFlags []string,
+	pgoProfile string,
 ) error {
 	workDir := m.pluginCodegenPath
 	return gocompiler.ExecBuildEntrypoint(
@@ -321,6 +324,7 @@ func (m *ModuleCompiler) CompilePlugin(
 		useTinygo,
 		nil,
 		linkerFlags,
+		pgoProfile,
 	)
 }
 

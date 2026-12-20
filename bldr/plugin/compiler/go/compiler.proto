@@ -154,6 +154,16 @@ message Config {
   // address in dev builds) into the single -ldflags argument of the build.
   // Build type and platform type overrides append to the base list.
   repeated string linker_flags = 20;
+
+  // PgoProfile is the path of a Go CPU profile, relative to the project
+  // root, that the native and WebAssembly plugin builds pass to the Go
+  // compiler as -pgo, making them profile guided builds. A generated plugin
+  // main package never sits beside the program's own default.pgo, so -pgo=auto
+  // cannot find it; point this at that file instead. The profile is an input
+  // of the build, so changing it rebuilds the plugin. TinyGo builds and the
+  // development wrapper's debug builds ignore it. A build type or platform
+  // type override replaces it when set.
+  string pgo_profile = 21;
 }
 
 // PreBuildHookResult is the output of a pre-build hook.

@@ -42,6 +42,10 @@ func shouldRunWasmOpt(diagnostic bool) (bool, error) {
 }
 
 // ExecBuildEntrypoint builds an entrypoint main package.
+// pgoProfile is the absolute path of a CPU profile the Go compiler uses for a
+// profile guided build (-pgo), or empty for a plain build. The entrypoint is a
+// generated main package, so -pgo=auto would never find the program's own
+// default.pgo. TinyGo has no profile guided builds and ignores it.
 func ExecBuildEntrypoint(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -53,6 +57,7 @@ func ExecBuildEntrypoint(
 	useTinygo bool,
 	buildTags []string,
 	ldFlags []string,
+	pgoProfile string,
 ) error {
 	// Resolve the entrypoint build mode and wasm diagnostic setting.
 	isRelease := buildType.IsRelease()
@@ -110,6 +115,9 @@ func ExecBuildEntrypoint(
 		}
 
 		args = append(args, "-tags="+strings.Join(buildTags, ","))
+		if pgoProfile != "" {
+			args = append(args, "-pgo="+pgoProfile)
+		}
 	} else {
 		cmd = "tinygo"
 		args, err = newTinyGoBuildArgs(buildPlatform, buildType, outBinPathRel, buildTags)

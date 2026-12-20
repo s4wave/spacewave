@@ -1,6 +1,7 @@
 package bldr_plugin_compiler_go
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -91,6 +92,9 @@ func (c *Config) Validate() error {
 	}
 	if _, err := c.GetGoCompiler().GoCompiler(); err != nil {
 		return errors.Wrap(err, "go_compiler")
+	}
+	if err := ValidatePgoProfile(c.GetPgoProfile()); err != nil {
+		return errors.Wrap(err, "pgo_profile")
 	}
 
 	// Validate each build type and platform type override.
@@ -188,10 +192,28 @@ func (c *Config) Merge(o *Config) {
 	// Append the linker flags override.
 	c.LinkerFlags = append(c.LinkerFlags, o.GetLinkerFlags()...)
 
+	// Replace the profile when the override sets one.
+	if pgoProfile := o.GetPgoProfile(); pgoProfile != "" {
+		c.PgoProfile = pgoProfile
+	}
+
 	// Append the esbuild flags override.
 	if esbuildFlags := o.GetEsbuildFlags(); len(esbuildFlags) != 0 {
 		c.EsbuildFlags = append(c.EsbuildFlags, esbuildFlags...)
 	}
+}
+
+// ValidatePgoProfile checks that a pgo_profile path, when set, is a slash
+// separated path inside the project root: not absolute and never climbing out
+// through "..". The build reads it relative to the project source path.
+func ValidatePgoProfile(pgoProfile string) error {
+	if pgoProfile == "" {
+		return nil
+	}
+	if !filepath.IsLocal(filepath.FromSlash(pgoProfile)) || strings.Contains(pgoProfile, "\\") {
+		return errors.Errorf("must be a relative path inside the project: %q", pgoProfile)
+	}
+	return nil
 }
 
 // GoCompiler returns the shared compiler mode value.

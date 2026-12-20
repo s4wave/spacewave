@@ -231,6 +231,7 @@ func (c *Controller) BuildManifest(
 		false, // useTinygo
 		nil,   // buildTags
 		nil,   // ldFlags
+		"",    // pgoProfile
 	)
 	if err != nil {
 		return nil, err

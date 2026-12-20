@@ -297,6 +297,17 @@ export interface Config {
    * Build type and platform type overrides append to the base list.
    */
   linkerFlags?: string[]
+  /**
+   * PgoProfile is the path of a Go CPU profile, relative to the project
+   * root, that the native and WebAssembly plugin builds pass to the Go
+   * compiler as -pgo, making them profile guided builds. A generated plugin
+   * main package never sits beside the program's own default.pgo, so -pgo=auto
+   * cannot find it; point this at that file instead. The profile is an input
+   * of the build, so changing it rebuilds the plugin. TinyGo builds and the
+   * development wrapper's debug builds ignore it. A build type or platform
+   * type override replaces it when set.
+   */
+  pgoProfile?: string
 }
 
 export const Config: MessageType<Config> =
@@ -322,6 +333,7 @@ export const Config: MessageType<Config> =
       [18, 'enable_imported_factory_discovery', 14, 0, Enabled_Enum],
       [19, 'goscript_deferred_functions', 9, 1],
       [20, 'linker_flags', 9, 1],
+      [21, 'pgo_profile', 9],
     ],
   )
 

@@ -44,6 +44,9 @@ type BuildPluginOpts struct {
 	DelveAddr string
 	// LinkerFlags are extra linker flags merged into the build's -ldflags.
 	LinkerFlags []string
+	// PgoProfile is the project relative path of the CPU profile the plugin
+	// binary build passes to the Go compiler as -pgo, or empty for none.
+	PgoProfile string
 
 	// DisableRpcFetch disables rpc fetch controllers in the plugin.
 	DisableRpcFetch bool

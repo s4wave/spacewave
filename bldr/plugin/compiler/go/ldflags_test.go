@@ -65,6 +65,7 @@ func TestCompilePluginLinkerFlags(t *testing.T) {
 		false,
 		false,
 		[]string{testVersionFlag},
+		"",
 	)
 	if err != nil {
 		t.Fatal(err)

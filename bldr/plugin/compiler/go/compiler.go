@@ -369,6 +369,7 @@ func (c *Controller) BuildManifest(
 				WebPluginID:                       pluginBuildConf.GetWebPluginId(),
 				DelveAddr:                         pluginBuildConf.GetDelveAddr(),
 				LinkerFlags:                       pluginBuildConf.GetLinkerFlags(),
+				PgoProfile:                        pluginBuildConf.GetPgoProfile(),
 				DisableRpcFetch:                   pluginBuildConf.GetDisableRpcFetch(),
 				ConfigSet:                         pluginBuildConf.GetConfigSet(),
 				HostConfigSet:                     pluginBuildConf.GetHostConfigSet(),
@@ -1090,6 +1091,10 @@ func (c *Controller) BuildPlugin(
 	}
 	if compilePluginBinary {
 		le.Info("compiling plugin binary")
+		pgoProfilePath, err := resolvePgoProfile(sourcePath, opts.PgoProfile)
+		if err != nil {
+			return nil, err
+		}
 		if err := mc.CompilePlugin(
 			ctx,
 			le,
@@ -1099,6 +1104,7 @@ func (c *Controller) BuildPlugin(
 			enableCgo,
 			enableTinygo,
 			opts.LinkerFlags,
+			pgoProfilePath,
 		); err != nil {
 			return nil, err
 		}
@@ -1229,7 +1235,7 @@ func (c *Controller) BuildPlugin(
 
 	// Create the input manifest with the module source files.
 	inputManifest := &bldr_manifest_builder.InputManifest{Metadata: inputManifestMetaBin}
-	moduleSrcFiles := existingSourceFiles(sourcePath, "go.mod", "go.sum", "vendor/modules.txt")
+	moduleSrcFiles := existingSourceFiles(sourcePath, "go.mod", "go.sum", "vendor/modules.txt", opts.PgoProfile)
 
 	// Record the Go and asset input files in the manifest.
 	if err := appendInputManifestFiles(
@@ -1862,43 +1868,6 @@ func buildViteGoVariableDefs(
 	}
 
 	return goVariableDefs, nil
-}
-
-// existingSourceFiles resolves existing source-relative inputs to full paths.
-// The Go input filter requires paths rooted in the builder's source directory.
-func existingSourceFiles(sourcePath string, relPaths ...string) []string {
-	var existing []string
-	for _, relPath := range relPaths {
-		if relPath == "" {
-			continue
-		}
-		absPath := filepath.Join(sourcePath, relPath)
-		fileInfo, err := os.Stat(absPath)
-		if err != nil || fileInfo.IsDir() {
-			continue
-		}
-		existing = append(existing, absPath)
-	}
-	return existing
-}
-
-// existingSourceDirs filters source-relative directory paths to absolute paths that exist.
-func existingSourceDirs(sourcePath string, relPaths ...string) ([]string, []string) {
-	var existingAbs []string
-	var existingRel []string
-	for _, relPath := range relPaths {
-		if relPath == "" {
-			continue
-		}
-		absPath := filepath.Join(sourcePath, relPath)
-		fileInfo, err := os.Stat(absPath)
-		if err != nil || !fileInfo.IsDir() {
-			continue
-		}
-		existingAbs = append(existingAbs, absPath)
-		existingRel = append(existingRel, relPath)
-	}
-	return existingAbs, existingRel
 }
 
 // localReplaceGoScriptOverrideFiles returns override sources under local replacement gs directories.
