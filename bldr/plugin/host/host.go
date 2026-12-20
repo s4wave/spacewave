@@ -46,6 +46,8 @@ type PluginHost interface {
 	// ExecutePlugin executes the plugin with the given ID.
 	// If the plugin was already initialized, existing state can be reused.
 	// The plugin should be stopped if/when the function exits.
+	// Return only after every host RPC handler started for the plugin has
+	// returned (ServeHostCalls); the caller then releases hostMux.
 	// Return ErrPluginUninitialized if the plugin was not ready.
 	// Should expect to be called only once (at a time) for a plugin ID.
 	// pluginDist contains the plugin distribution files (binaries and assets).

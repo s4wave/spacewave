@@ -71,8 +71,18 @@ func (h *proxyHost) ExecutePlugin(
 	if err != nil {
 		return err
 	}
-	defer mc.Close()
-	go func() { _ = srpc.NewServer(hostRpcMux).AcceptMuxedConn(ctx, mc) }()
+
+	// Serve the caller's host mux. Closing mc ends the accept loop; the
+	// wait joins its calls before the caller releases hostRpcMux.
+	hostCalls := make(chan struct{})
+	defer func() {
+		_ = mc.Close()
+		<-hostCalls
+	}()
+	go func() {
+		defer close(hostCalls)
+		_ = plugin_host.ServeHostCalls(ctx, mc, hostRpcMux)
+	}()
 
 	// Start the plugin through the exported execution service.
 	session := srpc.NewClientWithMuxedConn(mc)

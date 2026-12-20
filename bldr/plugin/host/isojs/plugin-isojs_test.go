@@ -3,10 +3,14 @@
 package plugin_host_isojs_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -418,6 +422,136 @@ if (globalThis.secretFromA !== undefined) throw new Error('globalThis leaked acr
 			t.Fatalf("plugin B failed isolation check or RPC: %v", err)
 		}
 	})
+}
+
+// TestPluginHostIsojsRestart unloads a plugin while its host RPC handler is
+// blocked and loads it again, after the predecessor returned or while it
+// drains. The predecessor's ExecutePlugin must return only after that handler
+// returned, since the scheduler releases the host mux next, and the successor
+// must serve RPC.
+func TestPluginHostIsojsRestart(t *testing.T) {
+	t.Run("after predecessor returned", func(t *testing.T) {
+		testPluginHostIsojsRestart(t, true)
+	})
+	t.Run("while predecessor drains", func(t *testing.T) {
+		testPluginHostIsojsRestart(t, false)
+	})
+}
+
+// testPluginHostIsojsRestart runs one restart. The reload follows the
+// predecessor's cancel, and with waitReturn its ExecutePlugin return.
+func testPluginHostIsojsRestart(t *testing.T, waitReturn bool) {
+	// Bundle the fixture, which calls the mock service once it starts.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	log := logrus.New()
+	log.SetLevel(logrus.WarnLevel)
+	le := logrus.NewEntry(log)
+	script := bundleFixture(t, "plugin-isojs_test.ts", nil)
+
+	// Start the scheduler testbed and the IsoJS host controller.
+	tb, err := testbed.BuildTestbedWithSchedulerConfig(ctx, le, testbed.AllowHostServices(starpc_mock.SRPCMockServiceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	b := tb.GetBus()
+	tb.AddFactory(plugin_host_isojs.NewFactory(b))
+	isoHost, _, isoHostRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_isojs.Controller](
+		ctx, b, resolver.NewLoadControllerWithConfig(plugin_host_isojs.NewConfig()), nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer isoHostRef.Release()
+
+	// The first call blocks until its context ends and takes 300ms to unwind;
+	// a later call answers at once.
+	var calls atomic.Int32
+	var firstDone atomic.Bool
+	firstEntered, firstCanceled := make(chan struct{}), make(chan struct{})
+	served := promise.NewPromise[*starpc_mock.MockMsg]()
+	mockServer := &starpc_mock.MockServer{
+		MockRequestCb: func(ctx context.Context, msg *starpc_mock.MockMsg) (*starpc_mock.MockMsg, error) {
+			if calls.Add(1) == 1 {
+				close(firstEntered)
+				<-ctx.Done()
+				close(firstCanceled)
+				time.Sleep(300 * time.Millisecond)
+				firstDone.Store(true)
+				return nil, ctx.Err()
+			}
+			served.SetResult(msg, nil)
+			return &starpc_mock.MockMsg{Body: "restarted"}, nil
+		},
+	}
+	mockServer.Register(tb.GetMux())
+
+	// Publish the plugin manifest.
+	const pluginID = "restart-plugin"
+	assetsFS, distFS := memfs.New(), memfs.New()
+	if err := billy_util.WriteFile(distFS, "p.js", []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta := bldr_manifest.NewManifestMeta(pluginID, bldr_manifest.BuildType_DEV, isoHost.GetPlatformId(), 1)
+	if _, _, err := tb.CreateManifestWithBilly(ctx, meta, "p.js", distFS, assetsFS, timestamppb.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Load the plugin and wait for its blocked call.
+	_, firstRef, err := b.AddDirective(ctx, bldr_plugin.NewLoadPlugin(pluginID), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-firstEntered:
+	case <-ctx.Done():
+		t.Fatal("first instance never called the host")
+	}
+
+	// Unload it and wait until the predecessor is stopping: a reload before
+	// the reference is released keeps the same instance. Once ExecutePlugin
+	// returned, its handler must have returned.
+	firstRef.Release()
+	select {
+	case <-firstCanceled:
+	case <-ctx.Done():
+		t.Fatal("unload did not cancel the predecessor's call")
+	}
+	if waitReturn {
+		waitExecutePluginReturned(ctx, t)
+		if !firstDone.Load() {
+			t.Fatal("ExecutePlugin returned while the predecessor's host RPC handler still ran")
+		}
+	}
+
+	// Load it again and require the successor to serve RPC.
+	_, secondRef, err := b.AddDirective(ctx, bldr_plugin.NewLoadPlugin(pluginID), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondRef.Release()
+	if _, err := served.Await(ctx); err != nil {
+		t.Fatalf("successor did not serve RPC: %v", err)
+	}
+}
+
+// waitExecutePluginReturned waits until no goroutine runs IsoJsHost.ExecutePlugin.
+func waitExecutePluginReturned(ctx context.Context, t *testing.T) {
+	t.Helper()
+	for {
+		// Dump the stacks; no invocation frame means every invocation returned.
+		var buf bytes.Buffer
+		_ = pprof.Lookup("goroutine").WriteTo(&buf, 2)
+		if !strings.Contains(buf.String(), "isojs.(*IsoJsHost).ExecutePlugin") {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("ExecutePlugin did not return after unload")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func BenchmarkPluginHostIsoJS(b *testing.B) {

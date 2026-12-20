@@ -1,0 +1,76 @@
+[
+  {
+    "name": "premature return: ExecutePlugin returns while a host RPC handler runs",
+    "replace": [
+      [
+        "/\\ ~accepting /\\ ~pumping /\\ handlers = 0",
+        "/\\ ~accepting /\\ ~pumping"
+      ]
+    ],
+    "expect": "NoProducerAfterReturn",
+    "config": "IsoJsInvocation.cfg"
+  },
+  {
+    "name": "late callback: a host RPC call starts after the transport closed",
+    "replace": [
+      [
+        "Accept == /\\ accepting /\\ open /\\ calls < MaxCalls",
+        "Accept == /\\ calls < MaxCalls"
+      ]
+    ],
+    "expect": "NoProducerAfterReturn",
+    "config": "IsoJsInvocation.cfg"
+  },
+  {
+    "name": "return without joining the accept loop",
+    "replace": [
+      [
+        "/\\ ~accepting /\\ ~pumping /\\ handlers = 0",
+        "/\\ ~pumping /\\ handlers = 0"
+      ]
+    ],
+    "expect": "NoProducerAfterReturn",
+    "config": "IsoJsInvocation.cfg"
+  },
+  {
+    "name": "return without joining the stdin pump",
+    "replace": [
+      [
+        "/\\ ~accepting /\\ ~pumping /\\ handlers = 0",
+        "/\\ ~accepting /\\ handlers = 0"
+      ]
+    ],
+    "expect": "NoProducerAfterReturn",
+    "config": "IsoJsInvocation.cfg"
+  },
+  {
+    "name": "base order: the transport closes before cancel and a teardown error replaces the result",
+    "replace": [
+      [
+        "CloseTransport == /\\ phase = \"stopping\" /\\ canceled /\\ open",
+        "CloseTransport == /\\ phase = \"stopping\" /\\ open"
+      ],
+      [
+        "AcceptExit == /\\ accepting /\\ ~open /\\ accepting' = FALSE",
+        "AcceptExit == /\\ accepting /\\ ~open /\\ accepting' = FALSE /\\ canceled' = TRUE /\\ cause' = IF canceled THEN cause ELSE \"stream\""
+      ],
+      [
+        "              /\\ UNCHANGED <<phase, cause, first, result, canceled, open,\n                             pumping, handlers, calls>>",
+        "              /\\ UNCHANGED <<phase, first, result, open,\n                             pumping, handlers, calls>>"
+      ]
+    ],
+    "expect": "ResultIsInitiating",
+    "config": "IsoJsInvocation.cfg"
+  },
+  {
+    "name": "the stop sequence never cancels the run context",
+    "replace": [
+      [
+        "/\\ WF_vars(phase = \"stopping\" /\\ Cancel)",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "StopReturns",
+    "config": "IsoJsInvocation.cfg"
+  }
+]

@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -239,14 +238,28 @@ func (h *IsoJsHost) ExecutePlugin(
 		return err
 	}
 
-	// Serve incoming host RPC streams from the plugin in the background.
-	var acceptStreamErr atomic.Pointer[error]
-	srv := srpc.NewServer(hostMux)
-	go func() {
-		if err := srv.AcceptMuxedConn(ctx, muxedConn); err != nil && ctx.Err() == nil {
-			acceptStreamErr.Store(&err)
+	// Serve host RPC calls from the plugin. A stream error while the run is
+	// live is a stop cause and cancels the run.
+	var stop stopCause
+	var producers sync.WaitGroup
+	producers.Go(func() {
+		err := plugin_host.AcceptHostCalls(ctx, muxedConn, hostMux, &producers)
+		if ctx.Err() == nil {
+			stop.set(err)
 			cancelRun()
 		}
+	})
+
+	// Stop after the event loop returned: cancel every call context, close
+	// the transport and pipes so blocked reads and writes fail, and join the
+	// accept loop, its call handlers and the stdin pump (IsoJsInvocation.tla).
+	defer func() {
+		// Unblock every producer, then join them.
+		cancelRun()
+		_ = muxedConn.Close()
+		_ = stdinWrite.Close()
+		_ = outRead.Close()
+		producers.Wait()
 	}()
 
 	// Capture stdout/stderr logs and last stderr line for diagnostics.
@@ -281,7 +294,7 @@ func (h *IsoJsHost) ExecutePlugin(
 	defer rt.close()
 
 	// Pump incoming yamux bytes from stdinRead into rt.stdinCh.
-	go func() {
+	producers.Go(func() {
 		buf := make([]byte, 32*1024)
 		for {
 			n, readErr := stdinRead.Read(buf)
@@ -301,7 +314,7 @@ func (h *IsoJsHost) ExecutePlugin(
 				return
 			}
 		}
-	}()
+	})
 
 	// Interrupt IsoJS immediately if ctx cancels.
 	watcherDone := make(chan struct{})
@@ -319,37 +332,15 @@ func (h *IsoJsHost) ExecutePlugin(
 	}()
 
 	// Boot the plugin by importing the embedded ES module boot harness.
+	// A stream error latched first keeps its cause.
 	if _, err := sess.ImportModule(ctx, BootScriptPath); err != nil {
-		if errPtr := acceptStreamErr.Load(); errPtr != nil {
-			return *errPtr
-		}
-		if ctx.Err() != nil {
-			return context.Canceled
-		}
-		if reason := stderr.lastLine(); reason != "" {
-			return errors.Wrapf(err, "isojs boot: %s", reason)
-		}
-		return errors.Wrap(err, "isojs boot")
+		stop.set(runResult(ctx, "isojs boot", err, stderr))
+		return stop.err
 	}
 
 	// Run the event loop until exit, error, EOF, or context cancellation.
-	err = rt.runEventLoop(ctx)
-	_ = outWrite.Close()
-
-	// Prioritize stream errors and context cancellation over loop errors.
-	if errPtr := acceptStreamErr.Load(); errPtr != nil {
-		return *errPtr
-	}
-	if ctx.Err() != nil {
-		return context.Canceled
-	}
-	if err != nil {
-		if reason := stderr.lastLine(); reason != "" {
-			return errors.Wrapf(err, "isojs event loop: %s", reason)
-		}
-		return errors.Wrap(err, "isojs event loop")
-	}
-	return nil
+	stop.set(runResult(ctx, "isojs event loop", rt.runEventLoop(ctx), stderr))
+	return stop.err
 }
 
 // buildPluginResolver creates a strictly scoped read-only ES module resolver
@@ -862,6 +853,7 @@ type lastLineWriter struct {
 	line string
 }
 
+// Write records the last non-empty line of p and forwards p to w.
 func (l *lastLineWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	for _, seg := range bytes.Split(p, []byte{'\n'}) {
@@ -873,6 +865,7 @@ func (l *lastLineWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
+// lastLine returns the last non-empty line written.
 func (l *lastLineWriter) lastLine() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

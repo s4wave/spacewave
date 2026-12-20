@@ -277,9 +277,15 @@ func (h *ProcessHost) ExecutePlugin(
 		WithField("debug-socket", pluginStartInfo.DebugSocketPath(pipeListener.GetRootDir())).
 		Info("started plugin process")
 
-	// Accept plugin IPC connections until the context is canceled.
+	// Accept plugin IPC connections until the context is canceled. The
+	// shutdown below closes the active connection once the process exited
+	// and joins this goroutine with its host calls before returning.
 	errCh := make(chan error, 5)
+	ipcDone := make(chan struct{})
+	ipcCtx, closeIPC := context.WithCancel(context.WithoutCancel(ctx))
+	defer closeIPC()
 	go func() {
+		defer close(ipcDone)
 		// wait for sub-process to connect
 		for {
 			if ctx.Err() != nil {
@@ -307,7 +313,9 @@ func (h *ProcessHost) ExecutePlugin(
 				_ = conn.Close()
 				continue
 			}
+			stopClose := context.AfterFunc(ipcCtx, func() { _ = muxedConn.Close() })
 			err = h.execPluginIPC(ctx, muxedConn, hostMux, rpcInit)
+			stopClose()
 			_ = rpcInit(nil)
 			if err != nil && err != context.Canceled && err != io.EOF {
 				le.WithError(err).Warn("plugin ipc exited with error")
@@ -345,6 +353,10 @@ func (h *ProcessHost) ExecutePlugin(
 
 		// Wait for the process exit to be confirmed.
 		<-exited
+
+		// Close the IPC connection and join its host calls.
+		closeIPC()
+		<-ipcDone
 	}()
 
 	// Return the first startup error, logging captured stderr lines.
@@ -384,9 +396,9 @@ func (h *ProcessHost) execPluginIPC(
 		return err
 	}
 
-	// Serve incoming requests on the host mux until an error occurs.
-	srv := srpc.NewServer(hostMux)
-	return srv.AcceptMuxedConn(ctx, muxedConn)
+	// Serve incoming requests on the host mux until the connection closes,
+	// returning after every call handler returned.
+	return plugin_host.ServeHostCalls(ctx, muxedConn, hostMux)
 }
 
 // pluginDistDir returns the dist checkout directory for a plugin.
