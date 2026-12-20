@@ -1593,3 +1593,24 @@ func TestGeneratedBuildrootEnvironment(t *testing.T) {
 		t.Fatal("lost a new edit")
 	}
 }
+
+// TestSavedCatalog keeps the saved value and the reset target distinct.
+func TestSavedCatalog(t *testing.T) {
+	// Reopening a saved edit must preserve the board default for reset.
+	const name = "CONFIG_PM_AUTOSLEEP"
+	base := &os_kconfig.SymbolEntry{Name: name, EffectiveValue: "n"}
+	saved := &os_kconfig.SymbolEntry{Name: name, EffectiveValue: "y"}
+	catalog := savedCatalog(&resolutionInputs{
+		Req:          &os_kconfig.EvaluateRequest{WorkspaceName: "test"},
+		BaselineSnap: &inspectedSnapshot{ByName: map[string]*inspectedSymbol{name: {Entry: base}}},
+		EditedSnap: &inspectedSnapshot{
+			ByName:  map[string]*inspectedSymbol{name: {Entry: saved}},
+			Catalog: &os_kconfig.DomainCatalog{Symbols: []*os_kconfig.SymbolEntry{saved}},
+		},
+		ExplicitOverrides: map[string]string{name: "y"},
+	})
+	got := catalog.Symbols[0]
+	if got.BaselineValue != "n" || got.EffectiveValue != "y" || !got.ChangedFromBaseline || got.RequestedValue != "y" {
+		t.Fatalf("reopened setting: %v", got)
+	}
+}

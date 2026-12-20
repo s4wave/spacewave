@@ -100,7 +100,7 @@ func NewNativeEngine() *NativeEngine {
 	return &NativeEngine{}
 }
 
-// Catalog returns the full Kconfig menu hierarchy and baseline symbol catalog
+// Catalog returns the full Kconfig menu hierarchy and saved symbol catalog
 // for the pinned source tree named in req.
 func (e *NativeEngine) Catalog(
 	ctx context.Context,
@@ -116,9 +116,9 @@ func (e *NativeEngine) Catalog(
 	var catalog *os_kconfig.DomainCatalog
 	switch req.Domain {
 	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT:
-		catalog, err = catalogBuildroot(ctx, e.compiler(), req)
+		_, err = evaluateBuildroot(ctx, e.compiler(), req, &catalog)
 	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX:
-		catalog, err = catalogLinux(ctx, e.compiler(), req)
+		_, err = evaluateLinux(ctx, e.compiler(), req, &catalog)
 	default:
 		return nil, errors.Wrapf(os_kconfig.ErrInvalidDomain, "unsupported domain %s", req.Domain.String())
 	}
@@ -149,9 +149,9 @@ func (e *NativeEngine) Evaluate(
 	var resolution *os_kconfig.DomainResolution
 	switch req.Domain {
 	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT:
-		resolution, err = evaluateBuildroot(ctx, e.compiler(), req)
+		resolution, err = evaluateBuildroot(ctx, e.compiler(), req, nil)
 	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX:
-		resolution, err = evaluateLinux(ctx, e.compiler(), req)
+		resolution, err = evaluateLinux(ctx, e.compiler(), req, nil)
 	default:
 		return nil, errors.Wrapf(os_kconfig.ErrInvalidDomain, "unsupported domain %s", req.Domain.String())
 	}
@@ -1301,6 +1301,17 @@ func collectKconfigObjects(dir string) ([]string, error) {
 func isExecutableFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
+// savedCatalog keeps the effective menus and values from native Kconfig and
+// compares them with the untouched board defaults for reset and provenance.
+func savedCatalog(in *resolutionInputs) *os_kconfig.DomainCatalog {
+	// Reconcile indirect effects as well as directly saved assignments.
+	for name, sym := range in.EditedSnap.ByName {
+		value, explicit := in.ExplicitOverrides[name]
+		reconcileSymbolEntry(in, in.BaselineSnap.ByName[name], sym, value, explicit)
+	}
+	return in.EditedSnap.Catalog
 }
 
 // _ is a type assertion

@@ -204,10 +204,10 @@ func (c *AuthoringController) ImportProject(
 				DraftRevision: committedRev,
 				State:         &os_workspace.SolveState_Idle{Idle: &os_workspace.SolveIdle{}},
 			},
-			catalogs:           make(map[os_kconfig.KconfigDomain]*os_kconfig.DomainCatalog),
-			catalogPlanDigests: make(map[os_kconfig.KconfigDomain]string),
-			upstreamClean:      true,
-			version:            1,
+			catalogs:      make(map[os_kconfig.KconfigDomain]*os_kconfig.DomainCatalog),
+			catalogKeys:   make(map[os_kconfig.KconfigDomain]string),
+			upstreamClean: true,
+			version:       1,
 		}
 		c.sessions[sessionKeyFromContext(ctx, wsKey)] = sess
 		snap = sess.snapshot()
@@ -283,9 +283,9 @@ func (c *AuthoringController) GetCatalog(
 		if sess, ok := c.sessions[sessKey]; ok {
 			sessionID = sess.sessionID
 			cached = sess.catalogs[domain]
-			cachedDomDigest = sess.catalogPlanDigests[domain]
+			cachedDomDigest = sess.catalogKeys[domain]
 			cachedBrCat = sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
-			cachedBrDigest = sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
+			cachedBrDigest = sess.catalogKeys[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
 			project = sess.project
 			draftWS = sess.draftWorkspace.CloneVT()
 			sourceRoot = sess.sourceRoot
@@ -303,7 +303,8 @@ func (c *AuthoringController) GetCatalog(
 	if err != nil {
 		return nil, err
 	}
-	if cached != nil && cachedDomDigest == plan.PlanDigest {
+	catalogKey := plan.PlanDigest + ":" + draftWS.CanonicalDigest()
+	if cached != nil && cachedDomDigest == catalogKey {
 		return &os_workspace.GetCatalogResponse{Catalog: cached.CloneVT()}, nil
 	}
 	if c.engine == nil {
@@ -321,7 +322,7 @@ func (c *AuthoringController) GetCatalog(
 	var newlyResolvedBrCat *os_kconfig.DomainCatalog
 	if domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX {
 		var matchingBrCat *os_kconfig.DomainCatalog
-		if cachedBrCat != nil && cachedBrDigest == plan.PlanDigest {
+		if cachedBrCat != nil && cachedBrDigest == catalogKey {
 			matchingBrCat = cachedBrCat
 		}
 		linuxVer, brCat, lerr := c.deriveBuildrootLinuxVersion(
@@ -355,10 +356,10 @@ func (c *AuthoringController) GetCatalog(
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID {
 			sess.catalogs[domain] = catalog.CloneVT()
-			sess.catalogPlanDigests[domain] = plan.PlanDigest
+			sess.catalogKeys[domain] = catalogKey
 			if newlyResolvedBrCat != nil {
 				sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = newlyResolvedBrCat.CloneVT()
-				sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = plan.PlanDigest
+				sess.catalogKeys[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = catalogKey
 			}
 			if derivedLinuxVer != "" && sess.draftWorkspace != nil && sess.draftWorkspace.GetLinuxRevision() == "" {
 				sess.draftWorkspace.LinuxRevision = derivedLinuxVer
@@ -577,6 +578,7 @@ func (c *AuthoringController) ResolveDraft(
 
 	// Evaluate the requested domains (Buildroot before Linux so Linux receives
 	// the exact resolved Buildroot kernel version) outside the broadcast lock.
+	catalogKey := plan.PlanDigest + ":" + draftWS.CanonicalDigest()
 	domains := orderEvalDomains(req.GetDomains())
 	resolved := &os_workspace.SolveResolved{
 		LayerPlan: protoPlan,
@@ -587,7 +589,7 @@ func (c *AuthoringController) ResolveDraft(
 			var matchingBrCat *os_kconfig.DomainCatalog
 			c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 				if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID &&
-					sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] == plan.PlanDigest {
+					sess.catalogKeys[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] == catalogKey {
 					matchingBrCat = sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
 				}
 			})
@@ -609,7 +611,7 @@ func (c *AuthoringController) ResolveDraft(
 				c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 					if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID {
 						sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = brCat.CloneVT()
-						sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = plan.PlanDigest
+						sess.catalogKeys[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = catalogKey
 					}
 				})
 			}
