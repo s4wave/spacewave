@@ -1188,7 +1188,7 @@ func runNativeCommand(
 	if err := cmd.Run(); err != nil {
 		errText := strings.TrimSpace(stderr.String())
 		if errText != "" {
-			return nil, errors.Wrapf(err, "run %s %s: %s", name, strings.Join(args, " "), errText)
+			return nil, errors.Wrapf(err, "%s: %s (run %s)", name, strings.Join(strings.Fields(errText), " "), strings.Join(args, " "))
 		}
 		return nil, errors.Wrapf(err, "run %s %s", name, strings.Join(args, " "))
 	}

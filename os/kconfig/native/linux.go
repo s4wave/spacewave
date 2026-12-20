@@ -3,6 +3,9 @@ package os_kconfig_native
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,15 +14,6 @@ import (
 	"github.com/pkg/errors"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 )
-
-// linuxTools holds the cached native Linux scripts/kconfig/conf and
-// kconfig_inspect binary paths compiled inside ScratchDir.
-type linuxTools struct {
-	// ConfBin is the path to the compiled Linux conf executable.
-	ConfBin string
-	// InspectBin is the path to the compiled Linux kconfig_inspect executable.
-	InspectBin string
-}
 
 // catalogLinux loads the pinned Linux Kconfig catalog using native out-of-tree
 // scripts/kconfig/conf and kconfig_inspect inside req.ScratchDir, applying
@@ -50,10 +44,6 @@ func catalogLinux(
 		rawArch = brPlan.KernelArch
 	}
 	arch, _ := normalizeLinuxArch(rawArch)
-	tools, err := ensureLinuxTools(ctx, cc, linuxSrc, arch, req.ScratchDir)
-	if err != nil {
-		return nil, err
-	}
 
 	// Merge baseline fragments and append Buildroot fixup provenance.
 	workDir := filepath.Join(req.ScratchDir, "linux")
@@ -86,7 +76,13 @@ func catalogLinux(
 		return nil, err
 	}
 	effectivePin := effectiveLinuxSourcePin(req.SourcePin, tc)
-	snap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
+
+	// Reuse this evaluation's out-of-tree Kconfig objects.
+	inspector := filepath.Join(workDir, "kconfig_inspect")
+	if err := buildLinuxInspectBinary(ctx, cc, linuxSrc, baseOutDir, inspector); err != nil {
+		return nil, err
+	}
+	snap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +123,6 @@ func evaluateLinux(
 		rawArch = brPlan.KernelArch
 	}
 	arch, _ := normalizeLinuxArch(rawArch)
-	tools, err := ensureLinuxTools(ctx, cc, linuxSrc, arch, req.ScratchDir)
-	if err != nil {
-		return nil, err
-	}
 
 	// Merge baseline fragments and prepare ScratchDir/linux.
 	workDir := filepath.Join(req.ScratchDir, "linux")
@@ -167,7 +159,13 @@ func evaluateLinux(
 	if err != nil {
 		return nil, err
 	}
-	baseSnap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
+
+	// Reuse this evaluation's out-of-tree Kconfig objects.
+	inspector := filepath.Join(workDir, "kconfig_inspect")
+	if err := buildLinuxInspectBinary(ctx, cc, linuxSrc, baseOutDir, inspector); err != nil {
+		return nil, err
+	}
+	baseSnap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +188,7 @@ func evaluateLinux(
 	if err != nil {
 		return nil, err
 	}
-	editSnap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, editOutDir, editCfgPath, effectivePin)
+	editSnap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, editOutDir, editCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
@@ -283,6 +281,12 @@ func locateOrExtractLinuxSource(
 		return "", err
 	}
 
+	// The sandbox tool image can include an immutable extraction keyed by
+	// the exact archive. Never substitute a tree based only on its version.
+	if dir := preparedLinuxTree(req.ToolBuildrootDir, tarballPath, wantedRev); dir != "" {
+		return dir, nil
+	}
+
 	// Extract the matched tarball into ScratchDir/linux-src once and verify its Makefile version.
 	extractRoot := filepath.Join(req.ScratchDir, "linux-src")
 	if err := os.MkdirAll(extractRoot, 0o755); err != nil {
@@ -340,6 +344,35 @@ func locateOrExtractLinuxSource(
 		tarballPath,
 		wantedRev,
 	)
+}
+
+// preparedLinuxTree selects an operator-provisioned source tree from a
+// read-only tool image. A missing or incompatible entry uses normal extraction.
+func preparedLinuxTree(toolDir, archive, revision string) string {
+	// Avoid hashing archives on hosts without a prepared source store.
+	if toolDir == "" {
+		return ""
+	}
+	root := filepath.Join(filepath.Dir(toolDir), "linux-src")
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return ""
+	}
+
+	// Match archive bytes before trusting the tool image's kernel version.
+	f, err := os.Open(archive)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	dir := filepath.Join(root, hex.EncodeToString(h.Sum(nil)))
+	if !hasLinuxKconfigTree(dir) || !readLinuxMakefileVersion(dir).Matches(revision) {
+		return ""
+	}
+	return dir
 }
 
 // hasLinuxKconfigTree reports whether dir contains Linux's Kconfig and scripts/kconfig.
@@ -459,58 +492,8 @@ func normalizeLinuxArch(raw string) (string, string) {
 	}
 }
 
-// ensureLinuxTools builds Linux scripts/kconfig/conf and kconfig_inspect
-// out-of-tree inside ScratchDir/tools/linux-kconfig using O=<scratch-out>.
-func ensureLinuxTools(
-	ctx context.Context,
-	cc string,
-	linuxSrc string,
-	arch string,
-	scratchDir string,
-) (*linuxTools, error) {
-	// Reuse cached binaries when both conf and kconfig_inspect already exist.
-	toolDir := filepath.Join(scratchDir, "tools", "linux-kconfig")
-	confBin := filepath.Join(toolDir, "conf")
-	inspectBin := filepath.Join(toolDir, "kconfig_inspect")
-	if isExecutableFile(confBin) && isExecutableFile(inspectBin) {
-		return &linuxTools{
-			ConfBin:    confBin,
-			InspectBin: inspectBin,
-		}, nil
-	}
-
-	// Build scripts/kconfig/conf strictly out-of-tree via O=<buildDir>.
-	buildDir := filepath.Join(toolDir, "build")
-	if err := os.MkdirAll(buildDir, 0o755); err != nil {
-		return nil, errors.Wrap(err, "create linux kconfig build dir")
-	}
-	makeArgs := []string{
-		"-C", linuxSrc,
-		"O=" + buildDir,
-		"ARCH=" + arch,
-		"HOSTCC=" + cc,
-		"defconfig",
-	}
-	if _, err := runNativeCommand(ctx, buildDir, os.Environ(), "make", makeArgs...); err != nil {
-		return nil, errors.Wrap(os_kconfig.ErrNativeToolUnavailable, err.Error())
-	}
-
-	// Compile and link kconfig_inspect.c against Linux's out-of-tree kconfig objects.
-	if err := buildLinuxInspectBinary(ctx, cc, linuxSrc, buildDir, inspectBin); err != nil {
-		return nil, err
-	}
-	if err := copyExecutableFile(filepath.Join(buildDir, "scripts", "kconfig", "conf"), confBin); err != nil {
-		return nil, errors.Wrap(err, "install cached linux conf")
-	}
-
-	return &linuxTools{
-		ConfBin:    confBin,
-		InspectBin: inspectBin,
-	}, nil
-}
-
-// buildLinuxInspectBinary compiles kconfig_inspect.c against Linux's out-of-tree
-// scripts/kconfig objects and writes the linked binary to inspectBin.
+// buildLinuxInspectBinary links the inspector to the objects that produced
+// the baseline configuration, avoiding a second kernel defconfig build.
 func buildLinuxInspectBinary(
 	ctx context.Context,
 	cc string,
@@ -699,7 +682,7 @@ func inspectLinuxConfig(
 	ctx context.Context,
 	cc string,
 	tc *pinnedLinuxToolchain,
-	tools *linuxTools,
+	inspector string,
 	linuxSrc string,
 	arch string,
 	outDir string,
@@ -708,7 +691,7 @@ func inspectLinuxConfig(
 ) (*inspectedSnapshot, error) {
 	// Run kconfig_inspect against linuxSrc/Kconfig with out-of-tree environment variables.
 	env := linuxKconfigEnv(cc, tc, linuxSrc, arch, outDir, configPath)
-	out, err := runNativeCommand(ctx, linuxSrc, env, tools.InspectBin, "Kconfig", configPath)
+	out, err := runNativeCommand(ctx, linuxSrc, env, inspector, "Kconfig", configPath)
 	if err != nil {
 		return nil, errors.Wrap(err, "run linux kconfig_inspect")
 	}

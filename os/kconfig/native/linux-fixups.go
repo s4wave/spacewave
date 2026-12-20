@@ -132,7 +132,10 @@ func resolveBuildrootKernelPlan(
 	if err := prepareBuildrootOutDir(ctx, brDir, planOutDir, validExtDirs); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(planOutDir, ".config"), brCfgBytes, 0o644); err != nil {
+
+	// Resolve Forge input paths only inside the private make query.
+	queryConfig := kernelPlanConfig(brCfgBytes, req.SourceRoot)
+	if err := os.WriteFile(filepath.Join(planOutDir, ".config"), queryConfig, 0o644); err != nil {
 		return nil, errors.Wrap(err, "write scratch buildroot .config for kernel fixups")
 	}
 
@@ -142,6 +145,8 @@ func resolveBuildrootKernelPlan(
 		"-s",
 		"-C", brDir,
 		"O=" + planOutDir,
+		// Buildroot creates DL_DIR even for printvars. Keep it off the read-only tool tree.
+		"BR2_DL_DIR=" + filepath.Join(planOutDir, "dl"),
 		"BR2_EXTERNAL=" + strings.Join(validExtDirs, ":"),
 		"printvars",
 		"VARS=KERNEL_ARCH GNU_TARGET_NAME PACKAGES LINUX_KCONFIG_FIXUP_CMDS PACKAGES_LINUX_CONFIG_FIXUPS %_LINUX_CONFIG_FIXUPS",
@@ -152,6 +157,22 @@ func resolveBuildrootKernelPlan(
 	}
 	vars := parsePrintvarsOutput(string(out))
 	return parseBuildrootKernelPlanFromPrintvars(vars, brCfg), nil
+}
+
+// kernelPlanConfig maps Forge's SkiffOS mount to the same read-only input
+// in the evaluator. Keep the original configuration and its digest intact.
+func kernelPlanConfig(config []byte, sourceRoot string) []byte {
+	// Only sandbox mount paths are stable and safe to embed in Make syntax.
+	if sourceRoot != "/tmp/kconfig/src" {
+		return config
+	}
+	lines := strings.Split(string(config), "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "BR2_GLOBAL_PATCH_DIR=") {
+			lines[i] = strings.ReplaceAll(line, "/tmp/in/skiffos/", sourceRoot+"/")
+		}
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
 
 // loadOrResolveBuildrootConfigForLinux obtains resolved Buildroot .config bytes
