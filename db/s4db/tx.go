@@ -162,7 +162,7 @@ func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 	}
 
 	// Copy inline bytes out of shared memory or read referenced value bytes.
-	data, err := t.db.readValue(v)
+	data, err := t.db.readValueWith(v, !t.background)
 	if err != nil {
 		return nil, false, err
 	}
@@ -202,7 +202,7 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 		if !ok {
 			return nil
 		}
-		data, err := t.db.readValue(v)
+		data, err := t.db.readValueWith(v, !t.background)
 		if err != nil {
 			return err
 		}

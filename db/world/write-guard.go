@@ -831,6 +831,17 @@ func (s *guardedWorldState) GetObjectBodiesBatchPage(ctx context.Context, keys [
 	return s.ws.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
 }
 
+// GetObjectBodiesBatchPageConditional reads conditionally through the wrapped
+// state.
+func (s *guardedWorldState) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []ObjectBodyVersion,
+	byteBudget int,
+) ([]*ObjectBody, uint32, uint64, error) {
+	return GetObjectBodiesBatchPageConditional(ctx, s.ws, keys, known, byteBudget)
+}
+
 // WaitObjectRev waits through the wrapped state.
 func (s *guardedWorldState) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
 	return WaitObjectRev(ctx, s.ws, key, rev, ignoreNotFound)

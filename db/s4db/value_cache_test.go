@@ -1,0 +1,348 @@
+package s4db
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/s4wave/spacewave/db/block"
+)
+
+// TestExternalValueCacheHitsAndOwnership verifies that repeated foreground
+// external value reads hit blockCache without re-reading storage, and that
+// mutating a returned slice never corrupts cached bytes.
+func TestExternalValueCacheHitsAndOwnership(t *testing.T) {
+	// Open a file-backed s4db with an explicit small cache budget.
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "valcache.s4wave")
+	db := openTest(t, path, Options{CacheBytes: 2 << 20, memtable: 64 << 10})
+	defer db.Close()
+
+	// Write an external value (> inlineMax).
+	key := []byte("obj/ext-1")
+	want := bytes.Repeat([]byte("abcdefgh"), 512) // 4 KiB
+	tx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Set(ctx, key, want); err != nil {
+		tx.Discard()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Warm the external value and mutate the returned slice to verify ownership isolation.
+	rtx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := rtx.Get(ctx, key)
+	rtx.Discard()
+	if err != nil || !found || !bytes.Equal(got, want) {
+		t.Fatalf("warm Get = (%d, %v, %v), want %d bytes", len(got), found, err, len(want))
+	}
+	got[0] ^= 0xff
+	got[len(got)-1] ^= 0xff
+
+	// Subsequent reads must hit blockCache with zero new checked value reads.
+	before := db.HandleReadStats()
+	for i := range 5 {
+		rtx, err := db.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := rtx.Get(ctx, key)
+		rtx.Discard()
+		if err != nil || !found || !bytes.Equal(got, want) {
+			t.Fatalf("hit %d: Get mismatch found=%v err=%v", i, found, err)
+		}
+		got[0] ^= 0xaa
+	}
+	after := db.HandleReadStats()
+	if after.CheckedValueReads != before.CheckedValueReads {
+		t.Fatalf("checked value reads increased from %d to %d on cache hits", before.CheckedValueReads, after.CheckedValueReads)
+	}
+	if after.ValueCacheHits < before.ValueCacheHits+5 {
+		t.Fatalf("value cache hits = %d -> %d, want +5", before.ValueCacheHits, after.ValueCacheHits)
+	}
+}
+
+// TestExternalValueCacheBackgroundBypassAndDeletion verifies that background
+// reads do not admit values into blockCache, deleted keys never resurrect, and
+// oversized values do not evict hot run metadata.
+func TestExternalValueCacheBackgroundBypassAndDeletion(t *testing.T) {
+	// Open a DB with a tight 512 KiB cache budget.
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "bg-del.s4wave")
+	db := openTest(t, path, Options{CacheBytes: 512 << 10, memtable: 64 << 10})
+	defer db.Close()
+
+	// Write normal and oversized (> 64 KiB) external values.
+	normalKey := []byte("obj/normal")
+	normalVal := bytes.Repeat([]byte("N"), 4<<10)
+	bigKey := []byte("obj/oversized")
+	bigVal := bytes.Repeat([]byte("B"), 128<<10)
+	tx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Set(ctx, normalKey, normalVal); err != nil {
+		tx.Discard()
+		t.Fatal(err)
+	}
+	if err := tx.Set(ctx, bigKey, bigVal); err != nil {
+		tx.Discard()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// A background read must not admit normalKey into blockCache.
+	bgCtx := block.WithBackground(ctx)
+	bgTx, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := bgTx.Get(bgCtx, normalKey)
+	bgTx.Discard()
+	if err != nil || !found || !bytes.Equal(got, normalVal) {
+		t.Fatalf("background Get failed: found=%v err=%v", found, err)
+	}
+	beforeFg := db.HandleReadStats()
+	fgTx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err = fgTx.Get(ctx, normalKey)
+	fgTx.Discard()
+	if err != nil || !found || !bytes.Equal(got, normalVal) {
+		t.Fatalf("foreground Get failed: found=%v err=%v", found, err)
+	}
+	afterFg := db.HandleReadStats()
+	if afterFg.CheckedValueReads != beforeFg.CheckedValueReads+1 {
+		t.Fatalf("background read polluted value cache: checked reads %d -> %d", beforeFg.CheckedValueReads, afterFg.CheckedValueReads)
+	}
+
+	// Oversized values must never enter blockCache.
+	beforeBig := db.HandleReadStats()
+	for range 2 {
+		rtx, err := db.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, ok, err := rtx.Get(ctx, bigKey)
+		rtx.Discard()
+		if err != nil || !ok || !bytes.Equal(v, bigVal) {
+			t.Fatalf("big Get failed: ok=%v err=%v", ok, err)
+		}
+	}
+	afterBig := db.HandleReadStats()
+	if afterBig.CheckedValueReads != beforeBig.CheckedValueReads+2 {
+		t.Fatalf("oversized value entered cache: checked reads %d -> %d", beforeBig.CheckedValueReads, afterBig.CheckedValueReads)
+	}
+
+	// Deleting normalKey must never resurrect the cached value bytes.
+	wtx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wtx.Delete(ctx, normalKey); err != nil {
+		wtx.Discard()
+		t.Fatal(err)
+	}
+	if err := wtx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rtx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, found, err = rtx.Get(ctx, normalKey)
+	rtx.Discard()
+	if err != nil || found {
+		t.Fatalf("deleted key resurrected: found=%v err=%v", found, err)
+	}
+}
+
+// TestExternalValueCacheInvalidationOnCleanAndClose checks that sealing/freeing
+// value chunks and closing a handle drop cached external values cleanly, and
+// that corrupt bytes on disk fail checksum and are never cached.
+func TestExternalValueCacheInvalidationOnCleanAndClose(t *testing.T) {
+	// Populate a shared-cache DB and cache an external value.
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "close-clean.s4wave")
+	db := openTest(t, path, Options{memtable: 64 << 10})
+	key := []byte("obj/k1")
+	val := bytes.Repeat([]byte("X"), 4<<10)
+	wtx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wtx.Set(ctx, key, val); err != nil {
+		wtx.Discard()
+		t.Fatal(err)
+	}
+	if err := wtx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rtx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := rtx.Get(ctx, key); err != nil || !ok {
+		rtx.Discard()
+		t.Fatalf("Get failed: ok=%v err=%v", ok, err)
+	}
+	rtx.Discard()
+
+	// Verify forgetValueChunks removes cached entries for that chunk.
+	st, stripe := db.acquire()
+	v, ok, err := db.lookup(st, key)
+	db.release(st, stripe)
+	if err != nil || !ok || !v.isRef() {
+		t.Fatalf("lookup ref failed: ok=%v ref=%v err=%v", ok, v.isRef(), err)
+	}
+	chunk := chunkOf(v.ref.off)
+	db.runs.forgetValueChunks([]uint64{chunk})
+	k := cacheKey{db: db.runs.db, run: valueChunkRunBit | chunk, off: v.ref.off}
+	if got := db.runs.cache.getChecked(k, v.ref.n, v.ref.crc); got != nil {
+		t.Fatal("forgetValueChunks left cached external value behind")
+	}
+
+	// Re-cache, then close handle and confirm zero entries remain for db.runs.db.
+	rtx, err = db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = rtx.Get(ctx, key)
+	rtx.Discard()
+	dbID := db.runs.db
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shared := sharedCache()
+	shared.mtx.Lock()
+	remaining := 0
+	for rk, m := range shared.items {
+		if rk.db == dbID {
+			remaining += len(m)
+		}
+	}
+	shared.mtx.Unlock()
+	if remaining != 0 {
+		t.Fatalf("Close left %d cached entries in sharedCache", remaining)
+	}
+
+	// Corrupt the external value byte on disk, reopen, and verify ErrCorrupt.
+	db2 := openTest(t, path, Options{CacheBytes: 1 << 20, memtable: 64 << 10})
+	defer db2.Close()
+	buf := make([]byte, 1)
+	if _, err := db2.s.ReadAt(buf, fileOff(v.ref.off)); err != nil {
+		t.Fatal(err)
+	}
+	buf[0] ^= 0xff
+	if _, err := db2.s.WriteAt(buf, fileOff(v.ref.off)); err != nil {
+		t.Fatal(err)
+	}
+	rtx2, err := db2.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = rtx2.Get(ctx, key)
+	rtx2.Discard()
+	if !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("corrupted external value returned %v, want ErrCorrupt", err)
+	}
+}
+
+// TestExternalValueCacheConcurrentRace exercises concurrent foreground and
+// background Get/GetBatch readers alongside writers under -race.
+func TestExternalValueCacheConcurrentRace(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "race.s4wave")
+	db := openTest(t, path, Options{CacheBytes: 256 << 10, memtable: 64 << 10})
+	defer db.Close()
+
+	// Seed 64 external values.
+	const nKeys = 64
+	keys := make([][]byte, nKeys)
+	tx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range nKeys {
+		keys[i] = fmt.Appendf(nil, "race/k/%03d", i)
+		val := bytes.Repeat([]byte{byte(i + 1)}, 2<<10)
+		if err := tx.Set(ctx, keys[i], val); err != nil {
+			tx.Discard()
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run parallel foreground readers, background readers, and updaters.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 8)
+	for worker := range 4 {
+		wg.Go(func() {
+			rctx := ctx
+			if worker == 3 {
+				rctx = block.WithBackground(ctx)
+			}
+			for range 25 {
+				rtx, err := db.NewTransaction(rctx, false)
+				if err != nil {
+					errCh <- err
+					return
+				}
+				vals, found, err := rtx.(*Tx).GetBatch(rctx, keys[:16])
+				rtx.Discard()
+				if err != nil {
+					errCh <- err
+					return
+				}
+				for i, ok := range found {
+					if !ok || len(vals[i]) != 2<<10 {
+						errCh <- fmt.Errorf("unexpected value for %d: ok=%v len=%d", i, ok, len(vals[i]))
+						return
+					}
+					vals[i][0] ^= 0xff
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for round := range 10 {
+			wtx, err := db.NewTransaction(ctx, true)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			idx := round % 16
+			val := bytes.Repeat([]byte{byte(idx + round + 1)}, 2<<10)
+			if err := wtx.Set(ctx, keys[idx], val); err != nil {
+				wtx.Discard()
+				errCh <- err
+				return
+			}
+			if err := wtx.Commit(ctx); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	})
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
+	}
+}

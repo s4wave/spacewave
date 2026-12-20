@@ -20,6 +20,7 @@
 package s4db
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"math/rand/v2"
@@ -128,6 +129,29 @@ type DB struct {
 	// recovery is the torn log tail this handle's open cut, or nil. The open
 	// sets it before the handle is returned, and nothing writes it after.
 	recovery *TornTailRecovery
+	// checkedValueReads counts verified external value file reads.
+	checkedValueReads atomic.Uint64
+	// checkedValueBytes counts verified external value bytes read from storage.
+	checkedValueBytes atomic.Uint64
+	// valueCacheHits counts external value hits served from blockCache.
+	valueCacheHits atomic.Uint64
+	// valueCacheMisses counts external value misses that read from storage.
+	valueCacheMisses atomic.Uint64
+}
+
+// HandleReadStats returns a point-in-time snapshot of this handle's checked
+// reads and block/value cache hits and misses.
+func (db *DB) HandleReadStats() HandleReadStats {
+	return HandleReadStats{
+		CheckedBlockReads: db.runs.checkedBlockReads.Load(),
+		CheckedBlockBytes: db.runs.checkedBlockBytes.Load(),
+		DataCacheHits:     db.runs.dataCacheHits.Load(),
+		DataCacheMisses:   db.runs.dataCacheMisses.Load(),
+		CheckedValueReads: db.checkedValueReads.Load(),
+		CheckedValueBytes: db.checkedValueBytes.Load(),
+		ValueCacheHits:    db.valueCacheHits.Load(),
+		ValueCacheMisses:  db.valueCacheMisses.Load(),
+	}
 }
 
 // open claims writer ownership before recovering the database, closing s on failure.
@@ -432,6 +456,7 @@ func (db *DB) tail(st *state, verify bool) (*state, *TornTailRecovery, error) {
 		if r.kind == kindMerge {
 			db.runs.forget(r.removed)
 		}
+		db.forgetRecordChunks(r)
 	}
 	if torn != nil {
 		torn.Offset = next.pos
@@ -451,16 +476,27 @@ func (db *DB) cutTorn(st *state) (*state, error) {
 }
 
 // verify reports whether every value a commit's ops reference matches its
-// checksum.
+// checksum directly from storage.
 func (db *DB) verify(ops []op) bool {
 	for _, o := range ops {
 		if o.val.isRef() {
-			if _, err := db.readValue(o.val); err != nil {
+			if _, err := db.readValueUncached(o.val); err != nil {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// forgetRecordChunks invalidates cached external values in any chunk sealed,
+// freed, or truncated by r so reclaimed file offsets never serve stale bytes.
+func (db *DB) forgetRecordChunks(r *record) {
+	switch r.kind {
+	case kindSealed, kindFree:
+		db.runs.forgetValueChunks(r.chunks)
+	case kindTruncate:
+		db.runs.forgetValueChunksFrom(r.next)
+	}
 }
 
 // tailLoop applies the writable process's records on a read-only handle.
@@ -608,15 +644,52 @@ func (db *DB) lookupWith(st *state, key []byte, sc *getScratch) (value, bool, er
 	return db.lookupRuns(st, key, sc)
 }
 
-// readValue returns the bytes of v: an inline value's own bytes, or the
-// checked bytes a reference points at, in a new buffer.
-func (db *DB) readValue(v value) ([]byte, error) {
-	// An inline value is in memory.
+// readValueWith returns an inline value's bytes or a newly owned copy of a
+// referenced external value. When external value caching is enabled, hits are
+// served from blockCache without reading storage, and misses insert only when
+// admit is true (foreground reads).
+func (db *DB) readValueWith(v value, admit bool) ([]byte, error) {
+	// An inline value is already in memory.
 	if !v.isRef() {
 		return v.inline, nil
 	}
 
-	// Read and check the referenced bytes.
+	// Serve verified external values from blockCache when enabled.
+	useCache := !db.opts.DisableValueCache
+	var k cacheKey
+	if useCache {
+		k = cacheKey{
+			db:  db.runs.db,
+			run: valueChunkRunBit | chunkOf(v.ref.off),
+			off: v.ref.off,
+		}
+		if cached := db.runs.cache.getChecked(k, v.ref.n, v.ref.crc); cached != nil {
+			db.valueCacheHits.Add(1)
+			return bytes.Clone(cached), nil
+		}
+		db.valueCacheMisses.Add(1)
+	}
+
+	// Read and verify the referenced bytes from storage.
+	b, err := db.readValueUncached(v)
+	if err != nil {
+		return nil, err
+	}
+	if useCache && admit {
+		db.runs.cache.putValue(k, b, v.ref.crc)
+	}
+	return b, nil
+}
+
+// readValueUncached reads and verifies a referenced value directly from
+// storage into a new buffer without consulting or updating blockCache.
+func (db *DB) readValueUncached(v value) ([]byte, error) {
+	// Return inline bytes directly without touching storage.
+	if !v.isRef() {
+		return v.inline, nil
+	}
+
+	// Read and verify the referenced bytes against their CRC-32C.
 	readCounters.valueReads.Add(1)
 	readCounters.valueBytes.Add(uint64(v.ref.n))
 	b := make([]byte, v.ref.n)
@@ -626,6 +699,8 @@ func (db *DB) readValue(v value) ([]byte, error) {
 	if checksum(b) != v.ref.crc {
 		return nil, errors.Wrapf(ErrCorrupt, "value checksum mismatch at %d", v.ref.off)
 	}
+	db.checkedValueReads.Add(1)
+	db.checkedValueBytes.Add(uint64(len(b)))
 	return b, nil
 }
 

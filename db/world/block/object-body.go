@@ -22,3 +22,22 @@ func (t *WorldState) GetObjectBodiesBatchPage(ctx context.Context, keys []string
 	}
 	return world.LookupObjectBodiesPage(ctx, t, keys, byteBudget, width)
 }
+
+// GetObjectBodiesBatchPageConditional reads one page of object bodies,
+// skipping root block fetches for read-only objects whose (Rev, ModSeqno)
+// matches known when ModSeqno stamping is enabled. Write states or disabled
+// ModSeqno stamping always perform full reads.
+func (t *WorldState) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []world.ObjectBodyVersion,
+	byteBudget int,
+) ([]*world.ObjectBody, uint32, uint64, error) {
+	if t.write || modSeqnoOff || len(known) == 0 {
+		return t.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
+	}
+	return world.LookupObjectBodiesPageConditional(ctx, t, keys, known, byteBudget, objectBodyLookahead)
+}
+
+// _ is a type assertion.
+var _ world.ConditionalObjectBodyBatcher = (*WorldState)(nil)

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/pkg/errors"
 )
@@ -36,6 +37,14 @@ type runs struct {
 	mtx sync.RWMutex
 	// readers maps each run id to its reader.
 	readers map[uint64]*runReader
+	// checkedBlockReads counts verified file reads in readChecked.
+	checkedBlockReads atomic.Uint64
+	// checkedBlockBytes counts verified bytes read from storage in readChecked.
+	checkedBlockBytes atomic.Uint64
+	// dataCacheHits counts run data block cache hits.
+	dataCacheHits atomic.Uint64
+	// dataCacheMisses counts run data block cache misses.
+	dataCacheMisses atomic.Uint64
 }
 
 // newRuns returns the read side of the runs in s, with a block cache of its
@@ -90,19 +99,28 @@ func (rs *runs) forget(ids []uint64) {
 	}
 }
 
-// close drops the cached blocks of every run this handle read, which are the
-// runs it holds readers of, so a shared cache keeps no closed handle's blocks.
-// A read racing the close may cache a block afterwards; it ages out of the
-// queues like any block never read again.
-func (rs *runs) close() {
-	// Collect the run ids under the lock, then drop them as a merge would.
-	rs.mtx.Lock()
-	ids := make([]uint64, 0, len(rs.readers))
-	for id := range rs.readers {
-		ids = append(ids, id)
+// forgetValueChunks drops cached external values belonging to chunks that were
+// sealed or freed so reclaimed chunks can never serve stale bytes.
+func (rs *runs) forgetValueChunks(chunks []uint64) {
+	for _, chunk := range chunks {
+		rs.cache.drop(runKey{db: rs.db, run: valueChunkRunBit | chunk})
 	}
+}
+
+// forgetValueChunksFrom drops cached external values in chunks at or past
+// minChunk after file truncation.
+func (rs *runs) forgetValueChunksFrom(minChunk uint64) {
+	rs.cache.dropValueChunksFrom(rs.db, minChunk)
+}
+
+// close drops the cached blocks and cached external values of this handle so a
+// shared cache retains nothing after close. A read racing the close may cache
+// a block afterwards; it ages out of the queues like any block never read again.
+func (rs *runs) close() {
+	rs.mtx.Lock()
+	clear(rs.readers)
 	rs.mtx.Unlock()
-	rs.forget(ids)
+	rs.cache.dropDB(rs.db)
 }
 
 // readChecked reads the bytes at r into buf and checks them. With no buf the
@@ -125,6 +143,8 @@ func (rs *runs) readChecked(r ref, buf []byte) ([]byte, error) {
 	if checksum(b) != r.crc {
 		return nil, errors.Wrapf(ErrCorrupt, "checksum mismatch at %d", r.off)
 	}
+	rs.checkedBlockReads.Add(1)
+	rs.checkedBlockBytes.Add(uint64(len(b)))
 	return b, nil
 }
 
@@ -148,7 +168,13 @@ func (rr *runReader) readBlock(r ref, scratch *[]byte, meta bool) ([]byte, error
 	// Serve the cache.
 	k := cacheKey{db: rr.src.db, run: rr.meta.id, off: r.off}
 	if b := rr.src.cache.lookup(k, meta); b != nil {
+		if !meta {
+			rr.src.dataCacheHits.Add(1)
+		}
 		return b, nil
+	}
+	if !meta {
+		rr.src.dataCacheMisses.Add(1)
 	}
 
 	// Read, then keep the block or the buffer.

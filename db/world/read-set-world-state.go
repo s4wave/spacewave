@@ -125,6 +125,18 @@ func (s *readSetWorldState) GetObjectBodiesBatchPage(ctx context.Context, keys [
 	return s.WorldState.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
 }
 
+// GetObjectBodiesBatchPageConditional records all requested keys and forwards
+// the conditional page read through the wrapped state.
+func (s *readSetWorldState) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []ObjectBodyVersion,
+	byteBudget int,
+) ([]*ObjectBody, uint32, uint64, error) {
+	s.reads.addKeys(keys...)
+	return GetObjectBodiesBatchPageConditional(ctx, s.WorldState, keys, known, byteBudget)
+}
+
 // HasObject records the object key.
 func (s *readSetWorldState) HasObject(ctx context.Context, key string) (bool, error) {
 	s.reads.addKeys(key)

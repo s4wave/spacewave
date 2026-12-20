@@ -38,11 +38,52 @@ type ObjectBody struct {
 	// block.NotFoundError; a batch reports it per entry, so one lost block
 	// does not hide the others.
 	MissingRoot *block.BlockRef
+	// Unchanged reports that the object still exists at the caller's verified
+	// (Rev, ModSeqno) on a read-only snapshot, so the root block body fetch
+	// was skipped and Body is empty. Full reads leave Unchanged false.
+	Unchanged bool
 
 	// keep stores the body's block once its decoder knows the block's refs,
 	// set when the store served the block without them; see
 	// block.Cursor.FetchWithKeep. It never crosses a process boundary.
 	keep func(context.Context, []*block.BlockRef)
+}
+
+// ConditionalObjectBodyBatcher is an optional interface implemented by
+// WorldStates that can skip root block body fetches for read-only objects
+// whose current authorized (Rev, ModSeqno) matches the caller's verified
+// version. Implementations must always perform full reads on write states,
+// when ModSeqno stamping is disabled, or when known is empty or zero at an
+// index.
+type ConditionalObjectBodyBatcher interface {
+	// GetObjectBodiesBatchPageConditional reads one page of object bodies,
+	// skipping root block fetches where known[i] is non-zero and matches the
+	// authorized object's current (Rev, ModSeqno) on a read-only snapshot.
+	GetObjectBodiesBatchPageConditional(
+		ctx context.Context,
+		keys []string,
+		known []ObjectBodyVersion,
+		byteBudget int,
+	) (bodies []*ObjectBody, consumed uint32, seqno uint64, err error)
+}
+
+// GetObjectBodiesBatchPageConditional reads one page of object bodies from ws,
+// using ConditionalObjectBodyBatcher when ws supports it and known is
+// non-empty, and otherwise falling back to a full GetObjectBodiesBatchPage.
+func GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	ws WorldState,
+	keys []string,
+	known []ObjectBodyVersion,
+	byteBudget int,
+) ([]*ObjectBody, uint32, uint64, error) {
+	if len(known) == 0 || !ws.GetReadOnly() {
+		return ws.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
+	}
+	if batcher, ok := ws.(ConditionalObjectBodyBatcher); ok {
+		return batcher.GetObjectBodiesBatchPageConditional(ctx, keys, known, byteBudget)
+	}
+	return ws.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
 }
 
 // RootErr returns block.NotFoundError naming the missing root block, or nil
@@ -146,7 +187,23 @@ func LookupObjectBodiesPage(
 	byteBudget int,
 	width int,
 ) ([]*ObjectBody, uint32, uint64, error) {
-	// Read the seqno, then each body until the page is full.
+	return LookupObjectBodiesPageConditional(ctx, ws, keys, nil, byteBudget, width)
+}
+
+// LookupObjectBodiesPageConditional is LookupObjectBodiesPage with optional
+// per-key verified versions. On a read-only snapshot, an object whose current
+// authorized (Rev, ModSeqno) matches a non-zero known[i] (with ModSeqno <=
+// page seqno) skips its root block fetch and sets Unchanged. Write states or
+// empty/zero known entries always perform full body reads.
+func LookupObjectBodiesPageConditional(
+	ctx context.Context,
+	ws WorldState,
+	keys []string,
+	known []ObjectBodyVersion,
+	byteBudget int,
+	width int,
+) ([]*ObjectBody, uint32, uint64, error) {
+	// Read the snapshot seqno and check whether conditional skipping applies.
 	if len(keys) == 0 {
 		return nil, 0, 0, nil
 	}
@@ -154,12 +211,19 @@ func LookupObjectBodiesPage(
 	if err != nil {
 		return nil, 0, 0, err
 	}
+	allowSkip := ws.GetReadOnly() && len(known) > 0 && seqno > 0
+
+	// Read each body through one World storage cursor until the page is full.
 	var bodies []*ObjectBody
 	var consumed uint32
 	err = ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
 		var err error
-		bodies, consumed, err = getObjectBodiesBatchPage(ctx, keys, byteBudget, width, func(ctx context.Context, key string) (*ObjectBody, error) {
-			return lookupObjectBodyFrom(ctx, ws, root, key)
+		bodies, consumed, err = getObjectBodiesBatchPageIndexed(ctx, keys, byteBudget, width, func(ctx context.Context, i int) (*ObjectBody, error) {
+			var kv ObjectBodyVersion
+			if allowSkip && i < len(known) {
+				kv = known[i]
+			}
+			return lookupObjectBodyFromConditional(ctx, ws, root, keys[i], kv, seqno)
 		})
 		return err
 	})
@@ -179,8 +243,22 @@ func getObjectBodiesBatchPage(
 	width int,
 	lookup func(context.Context, string) (*ObjectBody, error),
 ) ([]*ObjectBody, uint32, error) {
+	return getObjectBodiesBatchPageIndexed(ctx, keys, byteBudget, width, func(ctx context.Context, i int) (*ObjectBody, error) {
+		return lookup(ctx, keys[i])
+	})
+}
+
+// getObjectBodiesBatchPageIndexed answers keys by position until the page
+// reaches byteBudget, reading through a lookahead of width.
+func getObjectBodiesBatchPageIndexed(
+	ctx context.Context,
+	keys []string,
+	byteBudget int,
+	width int,
+	lookup func(context.Context, int) (*ObjectBody, error),
+) ([]*ObjectBody, uint32, error) {
 	// Answer each key in order from the lookahead until the page is full.
-	ahead := newBodyLookahead(ctx, keys, width, lookup)
+	ahead := newBodyLookahead(ctx, len(keys), width, lookup)
 	defer ahead.close()
 	out := make([]*ObjectBody, 0, len(keys))
 	encodedSize := 0
@@ -239,6 +317,9 @@ func objectBodyEncodedSize(body *ObjectBody) int {
 	if body.MissingRoot != nil {
 		refSize := body.MissingRoot.SizeVT()
 		bodySize += 1 + protoVarintSize(uint64(refSize)) + refSize //nolint:gosec // an encoded size is non-negative
+	}
+	if body.Unchanged {
+		bodySize += 2
 	}
 	return 1 + protoVarintSize(uint64(bodySize)) + bodySize
 }

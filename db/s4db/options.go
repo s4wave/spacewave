@@ -3,16 +3,20 @@ package s4db
 // Options configures a database.
 type Options struct {
 	// CacheBytes bounds the block cache of decoded run blocks, index
-	// partitions and filters in a cache of the handle's own. Zero shares one
-	// 512 MiB cache among every handle in the process opened with zero, so
-	// opening more databases never multiplies it. Blocks are allocated only as
-	// read. The memtable has its own budget, a constant of the file.
+	// partitions, filters and external values in a cache of the handle's own.
+	// Zero shares one 512 MiB cache among every handle in the process opened
+	// with zero, so opening more databases never multiplies it. Blocks are
+	// allocated only as read. The memtable has its own budget, a constant of
+	// the file.
 	CacheBytes int
 	// BackgroundSnapshotCacheBytes bounds the per-snapshot cache of verified
 	// immutable run data blocks shared by background workers while a snapshot
 	// is pinned. Zero selects defaultBackgroundSnapshotCacheBytes; a negative
 	// value disables the cache.
 	BackgroundSnapshotCacheBytes int
+	// DisableValueCache disables caching of verified foreground external values
+	// in blockCache, forcing every external value read to read from storage.
+	DisableValueCache bool
 	// Families are key prefixes whose values Stats counts apart. A key
 	// counts under the first family it starts with.
 	Families [][]byte

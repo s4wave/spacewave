@@ -1,9 +1,18 @@
 package s4db
 
 import (
+	"bytes"
 	"sync"
 	"sync/atomic"
 )
+
+// valueChunkRunBit marks cacheKey.run entries belonging to external value
+// chunks rather than LSM runs so run IDs and value chunk numbers never collide.
+const valueChunkRunBit = uint64(1) << 63
+
+// maxCachedValueBytes caps the largest single external value admitted into
+// blockCache so large blobs never displace hot run blocks or metadata.
+const maxCachedValueBytes = 64 << 10
 
 // defaultCacheBytes is the budget of the cache shared by every DB opened
 // without its own.
@@ -68,6 +77,8 @@ type cacheBlock struct {
 	// a small-queue item with any hits and keeps a main-queue item with
 	// some. Readers count without the write lock, so it is atomic.
 	hits atomic.Uint32
+	// crc holds the CRC-32C of data when validated on lookup (external values).
+	crc uint32
 }
 
 // cacheItem is a cached block's place in the queues.
@@ -271,21 +282,55 @@ func (c *blockCache) get(k cacheKey) []byte {
 	return b.data
 }
 
+// getChecked returns a cached external value only when its length and CRC-32C
+// match the requested reference, or nil on a miss or mismatch.
+func (c *blockCache) getChecked(k cacheKey, n, crc uint32) []byte {
+	// Find the entry and verify length and CRC before counting the hit.
+	s := c.shard(k)
+	s.mtx.RLock()
+	b := s.blocks[k]
+	s.mtx.RUnlock()
+	if b == nil || len(b.data) != int(n) || b.crc != crc {
+		return nil
+	}
+
+	// Count the read up to the S3-FIFO cap.
+	for {
+		h := b.hits.Load()
+		if h >= 3 || b.hits.CompareAndSwap(h, h+1) {
+			break
+		}
+	}
+	return b.data
+}
+
 // put caches a data block under k, evicting as the budget requires.
 func (c *blockCache) put(k cacheKey, data []byte) {
-	c.insert(k, data, false)
+	c.insert(k, data, 0, false)
 }
 
 // putMeta caches a filter or index partition under k directly in the main
 // queue with maximum retention hits so data-block scans do not evict run
 // metadata.
 func (c *blockCache) putMeta(k cacheKey, data []byte) {
-	c.insert(k, data, true)
+	c.insert(k, data, 0, true)
 }
 
-// insert stores data under k in either the small queue (data blocks) or the
-// main queue with full hits (metadata or ghost hits), evicting to budget.
-func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
+// putValue caches a verified external value under k using a defensive copy so
+// caller mutations cannot corrupt cached bytes. Entries enter S3-FIFO's small
+// queue unless promoted from the ghost set, protecting hot run blocks and
+// metadata from one-shot scans.
+func (c *blockCache) putValue(k cacheKey, data []byte, crc uint32) {
+	if int64(len(data)) > maxCachedValueBytes {
+		return
+	}
+	c.insert(k, data, crc, false)
+}
+
+// insert stores data under k in either the small queue (data blocks and cold
+// external values) or the main queue (metadata or ghost hits), evicting to
+// budget.
+func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
 	// Skip a block the cache already holds or cannot hold.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
@@ -293,7 +338,11 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 		c.events.duplicates++
 		return
 	}
-	if int64(len(data)) > c.budget/4 {
+	limit := c.budget / 4
+	if k.run&valueChunkRunBit != 0 {
+		limit = min(maxCachedValueBytes, c.budget/16)
+	}
+	if int64(len(data)) > limit || limit <= 0 {
 		c.events.oversize++
 		return
 	}
@@ -301,8 +350,14 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	c.events.inserts[cls]++
 	c.events.insertBytes[cls] += uint64(len(data))
 
+	// Clone external value bytes so the caller owns its returned slice.
+	stored := data
+	if k.run&valueChunkRunBit != 0 {
+		stored = bytes.Clone(data)
+	}
+
 	// Register the block in items.
-	blk := &cacheBlock{data: data}
+	blk := &cacheBlock{data: stored, crc: crc}
 	if meta {
 		blk.hits.Store(3)
 	}
@@ -321,7 +376,7 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	s.mtx.Unlock()
 
 	// Place metadata or ghost hits into main and cold data blocks into small.
-	c.bytes += int64(len(data))
+	c.bytes += int64(len(stored))
 	if _, ok := c.ghost[k]; ok || meta {
 		if ok && !meta {
 			c.events.ghostAdmits++
@@ -331,7 +386,7 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	} else {
 		it.small = true
 		c.small.push(it)
-		c.smallBytes += int64(len(data))
+		c.smallBytes += int64(len(stored))
 	}
 
 	// Evict until the cache is within budget.
@@ -447,6 +502,11 @@ func (c *blockCache) remember(k cacheKey) {
 func (c *blockCache) drop(run runKey) {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
+	c.dropRunLocked(run)
+}
+
+// dropRunLocked removes every item of run while c.mtx is held.
+func (c *blockCache) dropRunLocked(run runKey) {
 	for _, it := range c.items[run] {
 		c.events.runDrops++
 		c.events.evictedBytes += uint64(len(it.block.data))
@@ -461,6 +521,29 @@ func (c *blockCache) drop(run runKey) {
 		it.block = nil
 	}
 	delete(c.items, run)
+}
+
+// dropDB forgets every run block and cached external value belonging to dbID.
+func (c *blockCache) dropDB(dbID uint64) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	for rk := range c.items {
+		if rk.db == dbID {
+			c.dropRunLocked(rk)
+		}
+	}
+}
+
+// dropValueChunksFrom forgets cached external values in chunks >= minChunk for
+// dbID after truncation.
+func (c *blockCache) dropValueChunksFrom(dbID, minChunk uint64) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	for rk := range c.items {
+		if rk.db == dbID && rk.run&valueChunkRunBit != 0 && (rk.run&^valueChunkRunBit) >= minChunk {
+			c.dropRunLocked(rk)
+		}
+	}
 }
 
 // rangeBlocks visits every entry held by the reader shards (for tests).

@@ -13,8 +13,8 @@ import (
 type bodyLookahead struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	keys   []string
-	lookup func(context.Context, string) (*ObjectBody, error)
+	count  int
+	lookup func(context.Context, int) (*ObjectBody, error)
 	slots  []bodyLookaheadSlot
 	next   int
 	wg     sync.WaitGroup
@@ -28,32 +28,32 @@ type bodyLookaheadSlot struct {
 	done chan struct{}
 }
 
-// newBodyLookahead returns a lookahead of width over keys. A width of 1 or
-// less runs each lookup on the reader's goroutine.
+// newBodyLookahead returns a lookahead of width over count keys. A width of 1
+// or less runs each lookup on the reader's goroutine.
 func newBodyLookahead(
 	ctx context.Context,
-	keys []string,
+	count int,
 	width int,
-	lookup func(context.Context, string) (*ObjectBody, error),
+	lookup func(context.Context, int) (*ObjectBody, error),
 ) *bodyLookahead {
-	a := &bodyLookahead{ctx: ctx, keys: keys, lookup: lookup}
-	if width > 1 && len(keys) > 1 {
+	a := &bodyLookahead{ctx: ctx, count: count, lookup: lookup}
+	if width > 1 && count > 1 {
 		a.ctx, a.cancel = context.WithCancel(ctx)
-		a.slots = make([]bodyLookaheadSlot, min(width, len(keys)))
+		a.slots = make([]bodyLookaheadSlot, min(width, count))
 	}
 	return a
 }
 
-// result returns the lookup of keys[i]. Callers read i in increasing order,
+// result returns the lookup of index i. Callers read i in increasing order,
 // each once.
 func (a *bodyLookahead) result(i int) (*ObjectBody, error) {
 	// Run inline without a ring.
 	if len(a.slots) == 0 {
-		return a.lookup(a.ctx, a.keys[i])
+		return a.lookup(a.ctx, i)
 	}
 
 	// Fill the ring up to width keys ahead of i, then wait on i.
-	for ; a.next < len(a.keys) && a.next < i+len(a.slots); a.next++ {
+	for ; a.next < a.count && a.next < i+len(a.slots); a.next++ {
 		a.start(a.next)
 	}
 	s := &a.slots[i%len(a.slots)]
@@ -61,13 +61,13 @@ func (a *bodyLookahead) result(i int) (*ObjectBody, error) {
 	return s.body, s.err
 }
 
-// start runs the lookup of keys[i] into its ring slot.
+// start runs the lookup of index i into its ring slot.
 func (a *bodyLookahead) start(i int) {
 	s := &a.slots[i%len(a.slots)]
 	*s = bodyLookaheadSlot{done: make(chan struct{})}
 	a.wg.Go(func() {
 		defer close(s.done)
-		s.body, s.err = a.lookup(a.ctx, a.keys[i])
+		s.body, s.err = a.lookup(a.ctx, i)
 	})
 }
 

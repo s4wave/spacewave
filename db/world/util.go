@@ -220,6 +220,20 @@ func readObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out
 // root block that storage lacks sets MissingRoot instead of failing, so a
 // batch can answer the other keys.
 func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_lookup.Cursor, objKey string) (*ObjectBody, error) {
+	return lookupObjectBodyFromConditional(ctx, ws, root, objKey, ObjectBodyVersion{}, 0)
+}
+
+// lookupObjectBodyFromConditional reads one object's body entry and skips the
+// root block fetch when ws is read-only and the authorized object's (Rev,
+// ModSeqno) matches a non-zero known version at or before pageSeqno.
+func lookupObjectBodyFromConditional(
+	ctx context.Context,
+	ws WorldState,
+	root *bucket_lookup.Cursor,
+	objKey string,
+	known ObjectBodyVersion,
+	pageSeqno uint64,
+) (*ObjectBody, error) {
 	// Acquire the requested object state for the body read.
 	out := &ObjectBody{ObjectKey: objKey}
 	obj, found, err := ws.GetObject(ctx, objKey)
@@ -241,6 +255,17 @@ func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_looku
 	out.ModSeqno, err = obj.GetModSeqno(ctx)
 	if err != nil {
 		return nil, err
+	}
+
+	// Skip the root block fetch only on a read-only snapshot when both Rev and
+	// ModSeqno are non-zero, match the caller's verified version, and are at
+	// or before the snapshot seqno.
+	if known.Rev != 0 && known.ModSeqno != 0 &&
+		ws.GetReadOnly() &&
+		out.Rev == known.Rev && out.ModSeqno == known.ModSeqno &&
+		out.ModSeqno <= pageSeqno {
+		out.Unchanged = true
+		return out, nil
 	}
 
 	// Follow the root only when it leaves the storage cursor's bucket or

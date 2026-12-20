@@ -78,6 +78,11 @@ func newEngineResource(
 	// Guard the engine itself, so no handle or factory under this mount can
 	// open a transaction past the mount's write guard.
 	access := newMountOptions(opts...)
+	if access.subscriberID == 0 {
+		subscriberID := nextObjectBodySubscriberID.Add(1)
+		opts = append(append([]WorldStateResourceOption(nil), opts...), withSubscriberID(subscriberID))
+		access = newMountOptions(opts...)
+	}
 	retainer, w := w, world.GuardEngine(w, access.writeGuard)
 	ownsTraits := traits == nil
 	if ownsTraits {

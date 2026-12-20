@@ -313,8 +313,10 @@ func (w *writer) append(ctx context.Context, base, next *state, r *record, write
 	}
 	db.written.Add(int64(len(link) + len(rec)))
 
-	// Publish the new state.
+	// Publish the new state and drop cached external values from any sealed,
+	// freed, or truncated chunks.
 	next.apply(r, db.budget)
+	db.forgetRecordChunks(r)
 	return db.publish(ctx, next)
 }
 

@@ -73,6 +73,10 @@ type mountOptions struct {
 	// readOnlyScope marks a cross-Space read-only scoped World view that
 	// refuses mutations, raw storage cursors, root retention, and typed/nested escapes.
 	readOnlyScope bool
+	// subscriberID is the anonymous local mount ID used for bounded reuse metrics.
+	subscriberID uint64
+	// reuseTracker records bounded process-local object body reuse metrics.
+	reuseTracker *ObjectBodyReuseTracker
 }
 
 // WorldStateResourceOption configures trusted access inherited by mounted Resources.
@@ -135,6 +139,18 @@ func WithWriteGuard(guard world.WriteGuard) WorldStateResourceOption {
 // opens, and typed object handler escapes.
 func WithReadOnlyScope() WorldStateResourceOption {
 	return func(r *mountOptions) { r.readOnlyScope = true }
+}
+
+// WithObjectBodyReuseTracker configures the bounded process-local reuse tracker
+// for GetObjectBodiesBatch calls under this mount.
+func WithObjectBodyReuseTracker(tracker *ObjectBodyReuseTracker) WorldStateResourceOption {
+	return func(r *mountOptions) { r.reuseTracker = tracker }
+}
+
+// withSubscriberID propagates an EngineResource's anonymous local mount ID into
+// its snapshot and transaction descendants for reuse accounting.
+func withSubscriberID(id uint64) WorldStateResourceOption {
+	return func(r *mountOptions) { r.subscriberID = id }
 }
 
 // newMountOptions applies trusted options in order, preserving the last binding.

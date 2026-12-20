@@ -50,6 +50,12 @@ type WorldStateResource struct {
 	traits *typeTraitCache
 	// ownsTraits reports that this Resource built traits and closes it.
 	ownsTraits bool
+	// subscriberID is the anonymous local ID of the mount for reuse telemetry.
+	subscriberID uint64
+	// reuseScopeHash is the seeded hash of this Resource's access scope.
+	reuseScopeHash uint64
+	// reuseTracker records bounded process-local reuse telemetry.
+	reuseTracker *ObjectBodyReuseTracker
 }
 
 // newWorldStateResource binds snapshot RPCs to a supplied mux and trusted options.
@@ -72,11 +78,28 @@ func newWorldStateResource(
 		traits = newTypeTraitCache(b)
 	}
 
+	// Resolve the anonymous subscriber identity, reuse tracker, and read scope.
+	subscriberID := access.subscriberID
+	if subscriberID == 0 {
+		subscriberID = nextObjectBodySubscriberID.Add(1)
+	}
+	tracker := access.reuseTracker
+	if tracker == nil {
+		tracker = DefaultObjectBodyReuseTracker()
+	}
+	var readScope *worldReadScope
+	if sp, ok := world.Untracked(ws).(readScopeProvider); ok {
+		readScope = sp.readScope()
+	}
+
 	// Select the granting storage and capture its trusted Resource options.
 	wsResource := &WorldStateResource{
 		le: le, b: b, lookupOp: lookupOp, storage: world.WorldStorage(ws),
 		mountOptions: access, mountEngine: mountEngine,
 		traits: traits, ownsTraits: ownsTraits,
+		subscriberID:   subscriberID,
+		reuseScopeHash: tracker.hashScope(access.spaceID, access.engineID, access.readOnlyScope, readScope),
+		reuseTracker:   tracker,
 	}
 	wsResource.ws = world.GuardWorldState(ws, wsResource.writeGuard)
 	if engine != nil {
@@ -897,6 +920,7 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 	}
 
 	// Stream object body pages and count existing objects.
+	r.reuseTracker.RecordRequest(r.subscriberID, r.reuseScopeHash)
 	bodyBudget, onePage := objectBodiesBatchBudget, req.GetPageBudget() != 0
 	if onePage {
 		bodyBudget = min(bodyBudget, int(req.GetPageBudget()))
@@ -913,6 +937,7 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 					record.ResultObjectCount++
 				}
 			}
+			r.reuseTracker.RecordPage(r.subscriberID, r.reuseScopeHash, r.spaceID, resp)
 			if req.GetJson() {
 				if err := r.renderBodiesJSON(ctx, resp.GetBodies()); err != nil {
 					return err

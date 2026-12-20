@@ -89,6 +89,21 @@ func (t *Tx) GetObjectBodiesBatchPage(
 	return bodies, consumed, seqno, err
 }
 
+// GetObjectBodiesBatchPageConditional reads one conditional page of object
+// bodies and the transaction seqno under one read lock.
+func (t *Tx) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []world.ObjectBodyVersion,
+	byteBudget int,
+) (bodies []*world.ObjectBody, consumed uint32, seqno uint64, err error) {
+	err = t.locked(ctx, false, func() error {
+		bodies, consumed, seqno, err = t.state.GetObjectBodiesBatchPageConditional(ctx, keys, known, byteBudget)
+		return err
+	})
+	return bodies, consumed, seqno, err
+}
+
 // WaitSeqno waits for the seqno of the world state to be >= value.
 // Returns the seqno when the condition is reached.
 // If value == 0, this might return immediately unconditionally.

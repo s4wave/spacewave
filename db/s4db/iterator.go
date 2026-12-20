@@ -51,6 +51,8 @@ type Iterator struct {
 	prefix []byte
 	// reverse iterates in descending order.
 	reverse bool
+	// cache admits foreground external values into blockCache.
+	cache bool
 	// showDeleted stands on deleted keys instead of stepping over them, as
 	// ShowDeleted describes.
 	showDeleted bool
@@ -83,7 +85,7 @@ type Iterator struct {
 // instead of populating the shared block cache.
 func newIterator(db *DB, st *state, changes *btree.BTreeG[tentry], prefix []byte, reverse, cache bool) *Iterator {
 	// Buffered changes come first.
-	it := &Iterator{db: db, st: st, prefix: prefix, reverse: reverse}
+	it := &Iterator{db: db, st: st, prefix: prefix, reverse: reverse, cache: cache}
 	if changes != nil {
 		it.layers = append(it.layers, &treeIter[tentry]{
 			it:    changes.Iter(),
@@ -141,7 +143,7 @@ func (it *Iterator) Value() ([]byte, error) {
 	if it.ent.buffered {
 		return it.ent.data, nil
 	}
-	return it.db.readValue(it.ent.val)
+	return it.db.readValueWith(it.ent.val, it.cache)
 }
 
 // ValueLen returns the current value's length without reading a value chunk.

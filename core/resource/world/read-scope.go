@@ -783,6 +783,17 @@ type scopedReadWorldState struct {
 	scope *worldReadScope
 }
 
+// readScopeProvider exposes a scoped WorldState's compiled allow-list for
+// anonymous scope-hash calculation in reuse telemetry.
+type readScopeProvider interface {
+	readScope() *worldReadScope
+}
+
+// readScope returns the compiled allow-list enforced by this read-scoped state.
+func (s *scopedReadWorldState) readScope() *worldReadScope {
+	return s.scope
+}
+
 // GetReadOnly always returns true for a cross-Space read view.
 func (*scopedReadWorldState) GetReadOnly() bool {
 	return true
@@ -1064,6 +1075,25 @@ func (s *scopedReadWorldState) GetObjectBodiesBatchPage(
 		return nil, 0, 0, err
 	}
 	return s.base.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
+}
+
+// GetObjectBodiesBatchPageConditional verifies lease and every requested key
+// against scope before delegating the conditional page read to the pinned
+// target read transaction.
+func (s *scopedReadWorldState) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []world.ObjectBodyVersion,
+	byteBudget int,
+) ([]*world.ObjectBody, uint32, uint64, error) {
+	// Check lease and verify all requested keys before any unchanged skip.
+	if err := checkLeaseCtx(ctx, s.leaseCtx); err != nil {
+		return nil, 0, 0, err
+	}
+	if err := verifyKeysInState(ctx, s.base, s.scope, keys); err != nil {
+		return nil, 0, 0, err
+	}
+	return world.GetObjectBodiesBatchPageConditional(ctx, s.base, keys, known, byteBudget)
 }
 
 // AccessCayleyGraph refuses unfiltered Cayley handles on a cross-Space view.
