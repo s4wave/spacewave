@@ -284,6 +284,8 @@ static void walk_menu(struct menu_table *mt, struct menu *m, int parent_id, int 
 		int child_choice = choice_group_id;
 		if (m->sym && sym_is_choice(m->sym))
 			child_choice = cur_id;
+		else if (m->sym)
+			child_choice = -1;
 		const char **cur_path = mt->items[cur_id].path;
 		size_t cur_path_len = mt->items[cur_id].path_len;
 		child = m->list;
@@ -356,17 +358,27 @@ static void collect_expr_syms(struct expr *e, struct sym_list *sl)
 static struct menu_node_rec *find_menu_for_sym(struct menu_table *mt, struct symbol *sym)
 {
 	size_t i;
+	struct menu_node_rec *prompt_match = NULL;
+	struct menu_node_rec *choice_match = NULL;
 	struct menu_node_rec *fallback = NULL;
 
 	for (i = 0; i < mt->len; i++) {
 		if (mt->items[i].menu && mt->items[i].menu->sym == sym) {
-			if (mt->items[i].menu->prompt)
-				return &mt->items[i];
+			if (mt->items[i].menu->prompt) {
+				if (mt->items[i].choice_group_id >= 0)
+					return &mt->items[i];
+				if (!prompt_match)
+					prompt_match = &mt->items[i];
+			}
+			if (mt->items[i].choice_group_id >= 0 && !choice_match)
+				choice_match = &mt->items[i];
 			if (!fallback)
 				fallback = &mt->items[i];
 		}
 	}
-	return fallback;
+	if (prompt_match)
+		return prompt_match;
+	return choice_match ? choice_match : fallback;
 }
 
 static void emit_menus(struct menu_table *mt)
@@ -511,7 +523,11 @@ static void emit_symbols(struct menu_table *mt)
 			}
 		}
 		fputs("],\"choice_group_id\":", stdout);
+#ifdef HAVE_SYM_IS_CHOICE_VALUE
+		if (sym_is_choice_value(sym) && mrec && mrec->choice_group_id >= 0)
+#else
 		if (mrec && mrec->choice_group_id >= 0)
+#endif
 			printf("\"m%d\"", mrec->choice_group_id);
 		else
 			fputs("\"\"", stdout);
