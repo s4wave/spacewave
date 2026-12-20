@@ -50,8 +50,8 @@ type workspaceSession struct {
 	pendingEdits []*os_kconfig.KconfigEdit
 	// catalogs caches initial DomainCatalog snapshots by domain.
 	catalogs map[os_kconfig.KconfigDomain]*os_kconfig.DomainCatalog
-	// catalogPlanDigests records the LayerPlan digest for each cached catalog.
-	catalogPlanDigests map[os_kconfig.KconfigDomain]string
+	// catalogKeys records the layer plan and saved workspace digests for each cached catalog.
+	catalogKeys map[os_kconfig.KconfigDomain]string
 	// upstreamClean records whether read-only source verification passed.
 	upstreamClean bool
 	// version increments on every state mutation to wake WatchAuthoringState streams.

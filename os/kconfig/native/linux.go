@@ -15,85 +15,6 @@ import (
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 )
 
-// catalogLinux loads the pinned Linux Kconfig catalog using native out-of-tree
-// scripts/kconfig/conf and kconfig_inspect inside req.ScratchDir, applying
-// Buildroot linux.mk + package fixups and validating any pinned Buildroot
-// cross-toolchain (or tagging the catalog as preview when cross tools are absent).
-func catalogLinux(
-	ctx context.Context,
-	cc string,
-	req *os_kconfig.EvaluateRequest,
-) (*os_kconfig.DomainCatalog, error) {
-	// Resolve Buildroot linux.mk kernel fixups and validate pinned cross-toolchain (or preview mode).
-	brPlan, err := resolveBuildrootKernelPlan(ctx, cc, req)
-	if err != nil {
-		return nil, err
-	}
-	tc, err := resolvePinnedLinuxToolchain(ctx, cc, req.BuildrootHostDir, brPlan)
-	if err != nil {
-		return nil, err
-	}
-
-	// Locate or extract the pinned Linux kernel source tree and build or reuse Kconfig tools.
-	linuxSrc, err := locateOrExtractLinuxSource(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	rawArch := req.Arch
-	if rawArch == "" && brPlan != nil {
-		rawArch = brPlan.KernelArch
-	}
-	arch, _ := normalizeLinuxArch(rawArch)
-
-	// Merge baseline fragments and append Buildroot fixup provenance.
-	workDir := filepath.Join(req.ScratchDir, "linux")
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, errors.Wrap(err, "create linux scratch dir")
-	}
-	finalConfigDir, _ := deterministicSkiffWorkspacePaths(req)
-	meta := buildSkiffSubstitutions(req, finalConfigDir)
-	merged := mergeLayerFragmentsWithMeta(req.Domain, req.Layers, req.SourceRoot, meta)
-
-	// Record late Buildroot fixup provenance and materialize baseline.fragment.
-	var fixups []buildrootKernelFixup
-	if brPlan != nil {
-		fixups = brPlan.Fixups
-		appendFixupProvenance(merged.Provenance, fixups)
-	}
-	var baseFrags []string
-	if strings.TrimSpace(merged.MergedText) != "" {
-		baseFragPath := filepath.Join(workDir, "baseline.fragment")
-		if err := os.WriteFile(baseFragPath, []byte(merged.MergedText), 0o644); err != nil {
-			return nil, errors.Wrap(err, "write linux baseline fragment")
-		}
-		baseFrags = append(baseFrags, baseFragPath)
-	}
-
-	// Resolve clean ARCH defconfig + baseline fragments + Buildroot fixups and introspect.
-	baseOutDir := filepath.Join(workDir, "baseline-out")
-	baseCfgPath, _, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, baseOutDir, baseFrags, fixups)
-	if err != nil {
-		return nil, err
-	}
-	effectivePin := effectiveLinuxSourcePin(req.SourcePin, tc)
-
-	// Reuse this evaluation's out-of-tree Kconfig objects.
-	inspector := filepath.Join(workDir, "kconfig_inspect")
-	if err := buildLinuxInspectBinary(ctx, cc, linuxSrc, baseOutDir, inspector); err != nil {
-		return nil, err
-	}
-	snap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
-	if err != nil {
-		return nil, err
-	}
-
-	// Attach merged layer and late Buildroot fixup provenance to every baseline catalog symbol.
-	for name, sym := range snap.ByName {
-		attachProvenance(sym.Entry, merged.Provenance[name])
-	}
-	return snap.Catalog, nil
-}
-
 // evaluateLinux resolves baseline, edited, and clean-room round-trip Linux
 // kernel configurations natively inside req.ScratchDir, applying Buildroot
 // linux.mk + package fixups and surfacing late forced settings and preview vs
@@ -102,6 +23,7 @@ func evaluateLinux(
 	ctx context.Context,
 	cc string,
 	req *os_kconfig.EvaluateRequest,
+	catalog **os_kconfig.DomainCatalog,
 ) (*os_kconfig.DomainResolution, error) {
 	// Resolve Buildroot linux.mk kernel fixups and validate pinned cross-toolchain (or preview mode).
 	brPlan, err := resolveBuildrootKernelPlan(ctx, cc, req)
@@ -172,6 +94,14 @@ func evaluateLinux(
 
 	// Apply existing override fragment and draft edits into override.fragment.
 	explicitOverrides := applyEditsToOverrides(req.Domain, req.ExistingOverrideFragment, req.Edits)
+	if catalog != nil && len(explicitOverrides) == 0 {
+		// No workspace settings to apply. Reuse the inspected board defaults.
+		for name, sym := range baseSnap.ByName {
+			attachProvenance(sym.Entry, merged.Provenance[name])
+		}
+		*catalog = baseSnap.Catalog
+		return nil, nil
+	}
 	overrideText := formatOverrideFragment(explicitOverrides, baseSnap)
 	editFrags := slices.Clone(baseFrags)
 	if strings.TrimSpace(overrideText) != "" {
@@ -191,6 +121,16 @@ func evaluateLinux(
 	editSnap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, editOutDir, editCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
+	}
+
+	// Browsing needs native dependency resolution but no save round trip.
+	if catalog != nil {
+		*catalog = savedCatalog(&resolutionInputs{
+			Req: req, BaselineSnap: baseSnap, EditedSnap: editSnap,
+			Provenance: merged.Provenance, ExplicitOverrides: explicitOverrides,
+			BuildrootFixupSources: fixupSources,
+		})
+		return nil, nil
 	}
 
 	// Construct the minimal override fragment preserving explicit disables and omitting transitive selects.

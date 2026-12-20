@@ -36,59 +36,13 @@ type buildrootTools struct {
 	InspectBin string
 }
 
-// catalogBuildroot loads the pinned Buildroot Kconfig catalog using native
-// Buildroot conf and kconfig_inspect inside req.ScratchDir.
-func catalogBuildroot(
-	ctx context.Context,
-	cc string,
-	req *os_kconfig.EvaluateRequest,
-) (*os_kconfig.DomainCatalog, error) {
-	// Locate the read-only Buildroot tree and compile or reuse native Kconfig tools.
-	brDir, err := locateBuildrootDir(req.SourceRoot, req.ToolBuildrootDir)
-	if err != nil {
-		return nil, err
-	}
-	tools, err := ensureBuildrootTools(ctx, cc, brDir, req.ScratchDir)
-	if err != nil {
-		return nil, err
-	}
-
-	// Merge baseline fragments and resolve the clean baseline .config in ScratchDir.
-	workDir := filepath.Join(req.ScratchDir, "buildroot")
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, errors.Wrap(err, "create buildroot scratch dir")
-	}
-	hostEnv := probeBuildrootHostEnv(ctx, cc, brDir)
-	merged, baseText := buildBuildrootBaselineText(req)
-	baseDefconfig := filepath.Join(workDir, "baseline.defconfig")
-	if err := os.WriteFile(baseDefconfig, []byte(baseText), 0o644); err != nil {
-		return nil, errors.Wrap(err, "write buildroot baseline defconfig")
-	}
-
-	// Resolve and introspect the baseline configuration.
-	baseOutDir := filepath.Join(workDir, "baseline-out")
-	baseCfgPath, _, err := resolveBuildrootDefconfig(ctx, tools, brDir, baseOutDir, baseDefconfig, req.BuildrootExternalDirs, hostEnv)
-	if err != nil {
-		return nil, err
-	}
-	snap, err := inspectBuildrootConfig(ctx, tools, brDir, baseOutDir, baseCfgPath, req, hostEnv)
-	if err != nil {
-		return nil, err
-	}
-
-	// Attach merged layer provenance to every baseline catalog symbol.
-	for name, sym := range snap.ByName {
-		attachProvenance(sym.Entry, merged.Provenance[name])
-	}
-	return snap.Catalog, nil
-}
-
 // evaluateBuildroot resolves baseline, edited, and clean-room round-trip
 // Buildroot configurations natively inside req.ScratchDir.
 func evaluateBuildroot(
 	ctx context.Context,
 	cc string,
 	req *os_kconfig.EvaluateRequest,
+	catalog **os_kconfig.DomainCatalog,
 ) (*os_kconfig.DomainResolution, error) {
 	// Locate the read-only Buildroot tree and compile or reuse native Kconfig tools.
 	brDir, err := locateBuildrootDir(req.SourceRoot, req.ToolBuildrootDir)
@@ -125,6 +79,14 @@ func evaluateBuildroot(
 
 	// Apply existing override fragment and draft edits into edited.defconfig.
 	explicitOverrides := applyEditsToOverrides(req.Domain, req.ExistingOverrideFragment, req.Edits)
+	if catalog != nil && len(explicitOverrides) == 0 {
+		// No workspace settings to apply. Reuse the inspected board defaults.
+		for name, sym := range baseSnap.ByName {
+			attachProvenance(sym.Entry, merged.Provenance[name])
+		}
+		*catalog = baseSnap.Catalog
+		return nil, nil
+	}
 	overrideText := formatOverrideFragment(explicitOverrides, baseSnap)
 	editDefconfig := filepath.Join(workDir, "edited.defconfig")
 	if err := os.WriteFile(editDefconfig, []byte(baseText+"\n"+overrideText), 0o644); err != nil {
@@ -140,6 +102,15 @@ func evaluateBuildroot(
 	editSnap, err := inspectBuildrootConfig(ctx, tools, brDir, editOutDir, editCfgPath, req, hostEnv)
 	if err != nil {
 		return nil, err
+	}
+
+	// Browsing needs native dependency resolution but no save round trip.
+	if catalog != nil {
+		*catalog = savedCatalog(&resolutionInputs{
+			Req: req, BaselineSnap: baseSnap, EditedSnap: editSnap,
+			Provenance: merged.Provenance, ExplicitOverrides: explicitOverrides,
+		})
+		return nil, nil
 	}
 
 	// Construct the minimal override fragment omitting incidental defaults and transitive selects.
