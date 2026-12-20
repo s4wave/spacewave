@@ -377,6 +377,11 @@ func findLinuxTarball(req *os_kconfig.EvaluateRequest, wantedRev string) (string
 		)
 	}
 
+	// A sandbox may carry a separate archive beside its tool tree.
+	if req.LinuxTarballDir == "" && req.ToolBuildrootDir != "" {
+		searchDirs = append(searchDirs, filepath.Join(filepath.Dir(req.ToolBuildrootDir), "linux-dl"))
+	}
+
 	// Probe exact expected filenames in search order without substring or sorted fallbacks.
 	for _, dir := range searchDirs {
 		for _, exact := range exactNames {

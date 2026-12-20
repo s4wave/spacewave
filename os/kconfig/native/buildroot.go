@@ -44,7 +44,7 @@ func catalogBuildroot(
 	req *os_kconfig.EvaluateRequest,
 ) (*os_kconfig.DomainCatalog, error) {
 	// Locate the read-only Buildroot tree and compile or reuse native Kconfig tools.
-	brDir, err := locateBuildrootDir(req.SourceRoot)
+	brDir, err := locateBuildrootDir(req.SourceRoot, req.ToolBuildrootDir)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func evaluateBuildroot(
 	req *os_kconfig.EvaluateRequest,
 ) (*os_kconfig.DomainResolution, error) {
 	// Locate the read-only Buildroot tree and compile or reuse native Kconfig tools.
-	brDir, err := locateBuildrootDir(req.SourceRoot)
+	brDir, err := locateBuildrootDir(req.SourceRoot, req.ToolBuildrootDir)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func buildBuildrootBaselineText(req *os_kconfig.EvaluateRequest) (*layerMergeRes
 
 // locateBuildrootDir locates a read-only Buildroot root containing Config.in
 // and support/kconfig/Makefile under sourceRoot.
-func locateBuildrootDir(sourceRoot string) (string, error) {
+func locateBuildrootDir(sourceRoot, toolDir string) (string, error) {
 	// Require a non-empty source root path.
 	if strings.TrimSpace(sourceRoot) == "" {
 		return "", errors.Wrap(os_kconfig.ErrMissingSource, "source root is empty")
@@ -234,6 +234,15 @@ func locateBuildrootDir(sourceRoot string) (string, error) {
 	candidates := []string{
 		filepath.Join(sourceRoot, "buildroot"),
 		sourceRoot,
+	}
+
+	// Only detached layers may use the tool root. Never mask a broken checkout.
+	if toolDir != "" {
+		_, nestedErr := os.Lstat(candidates[0])
+		_, directErr := os.Lstat(filepath.Join(sourceRoot, "Config.in"))
+		if os.IsNotExist(nestedErr) && os.IsNotExist(directErr) {
+			candidates = append(candidates, toolDir)
+		}
 	}
 	for _, dir := range candidates {
 		makefile := filepath.Join(dir, "support", "kconfig", "Makefile")
