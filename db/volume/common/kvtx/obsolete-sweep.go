@@ -28,8 +28,9 @@ const obsoleteSweepKeys = 256
 // letting a waiting writer in between, and drops each kind from the state
 // once none of its records remain. It deletes only those kinds under the
 // liveness prefix: no format the Volume runs reads those kinds. It never
-// deletes a child list, a block or another record. A crash leaves the rest for
-// the next open.
+// deletes a child list, a block or another record; only the dropped list
+// sweep (SetDroppedListSweep) deletes child lists, on a Volume that dropped
+// them. A crash leaves the rest for the next open.
 func (v *Volume) runObsoleteSweep(ctx context.Context, kinds []byte) {
 	// Delete each obsolete kind under the liveness prefix, as background
 	// work, then drop it from the state.

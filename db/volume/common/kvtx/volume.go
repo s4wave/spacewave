@@ -194,6 +194,9 @@ type Volume struct {
 	obsoleteCancel context.CancelFunc
 	// obsoleteDone closes when the obsolete records sweep has stopped.
 	obsoleteDone chan struct{}
+	// dropSweep deletes the child lists of a Volume that dropped them while
+	// its owner keeps it on.
+	dropSweep droppedListSweep
 	// heldCancel stops the format 13 background pending-recovery and owe pass.
 	heldCancel context.CancelFunc
 	// heldDone closes when the format 13 background upkeep has stopped.
@@ -1194,6 +1197,7 @@ func (v *Volume) Close() error {
 		v.obsoleteCancel()
 		<-v.obsoleteDone
 	}
+	v.closeDroppedListSweep()
 	if v.releaseCancel != nil {
 		v.releaseCancel()
 		<-v.releaseDone

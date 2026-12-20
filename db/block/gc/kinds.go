@@ -119,6 +119,19 @@ var LegacyGraphKinds = kindsWithState(kindStatusRetiredGraph)
 // 10 neither writes nor reads, derived from kindTable.
 var Format9Kinds = kindsWithState(kindStatusRetiredFormat9)
 
+// DroppedListKinds are the record kinds a Volume that dropped its child lists
+// may delete while it runs: the child lists, the counts, the free queue and the
+// up and down logs. Only a collector or an adoption reads them to decide a
+// block's life, and MarkListsDropped turns both off for good, so no reader of
+// a dropped Volume ends a block's life from them. A missing list there means
+// only that the block's refs are unknown. MarkListsDropped leaves the Volume
+// unadopted and Land writes none of the counts, queue or logs while it is, so
+// on a Volume never adopted the sweep deletes only child lists. One adopted
+// before the drop may also hold counts, queue entries and logs, which nothing
+// reads while unadopted. A recount that clears ListsDropped must rebuild every
+// list and reset every adoption record, as an adoption does, first.
+var DroppedListKinds = []byte{kindChildren, kindCount, kindQueue, kindUpLog, kindDownLog}
+
 // Format13OnlyKinds are the record kinds written only on format 13 stores,
 // which a copy to format 12 omits.
 var Format13OnlyKinds = []byte{kindHeld, kindPending, kindForeign, kindPeer, kindHoleNamer}
