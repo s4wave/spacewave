@@ -163,14 +163,7 @@ func (r ReadCursor) loadCursor() *Cursor {
 // generation. Store refresh happens before this method, outside cache locks.
 func (r ReadCursor) current(ctx context.Context) *decodedBlockReadData {
 	// Require the same active scope that admitted this retained payload.
-	if r.link == nil || !r.cache.enabled() {
-		return nil
-	}
-	cache := decodedBlockCacheFromContext(ctx)
-	if cache == nil {
-		cache = r.source.t.readerCache()
-	}
-	if cache != r.cache {
+	if r.link == nil || !r.scopeCurrent(ctx) {
 		return nil
 	}
 
@@ -180,16 +173,39 @@ func (r ReadCursor) current(ctx context.Context) *decodedBlockReadData {
 		return nil
 	}
 	data := slot.data.Load()
-	if data == nil || data.scopeID != r.cache.id || data.epochs != r.cache.epochs(data.refKey) || removedSince(data.refKey, data.durableGen) {
+	if !r.valid(data) {
 		return nil
 	}
 	slot.recent.Store(true)
 	return data
 }
 
+// scopeCurrent reports whether the reader's captured scope is enabled and is
+// still the scope this read resolves to.
+func (r ReadCursor) scopeCurrent(ctx context.Context) bool {
+	if !r.cache.enabled() {
+		return false
+	}
+	cache := decodedBlockCacheFromContext(ctx)
+	if cache == nil {
+		cache = r.source.t.readerCache()
+	}
+	return cache == r.cache
+}
+
+// valid reports whether data was admitted by the reader's scope and has not
+// since been invalidated in that scope or durably removed.
+func (r ReadCursor) valid(data *decodedBlockReadData) bool {
+	return data != nil && data.scopeID == r.cache.id && data.epochs == r.cache.epochs(data.refKey) && !removedSince(data.refKey, data.durableGen)
+}
+
 // UnmarshalReadBlock returns the immutable decoded block at reader as a *T.
 // Exact decoded types, transforms and cache scopes remain separate. Node misses
 // use Cursor.Unmarshal, preserving validation, staging and durable admission.
+// A read-only transaction memoizes the read data of each block it admits, so a
+// repeated follow of the same reference, even from a fresh reader, skips the
+// pool lookup under the same scope, invalidation and removal checks; the memo
+// hit still reports the read to the hit observer.
 func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor) (PT, error) {
 	// Stop absent or cancelled reads before using the borrowed authority.
 	if reader.source == nil {
@@ -212,16 +228,33 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 		}
 	}
 
+	// Reuse the block this read-only transaction already admitted here.
+	memo := reader.source.t.readMemoOf()
+	memoKey, memoized := newReadMemoKey(reader.ref)
+	memoized = memoized && memo != nil && reader.link != nil && reader.scopeCurrent(ctx)
+	if memoized {
+		if data := memo.get(memoKey); reader.valid(data) {
+			if out, ok := data.block.(PT); ok {
+				observeDecodedBlockHit(ctx, reader.ref)
+				return out, nil
+			}
+		}
+	}
+
 	// Reuse a node only when its concrete decoded type matches this request.
 	if data := reader.current(ctx); data != nil {
 		if out, ok := data.block.(PT); ok {
 			observeDecodedBlockHit(ctx, reader.ref)
 			ContextReadCounter(ctx).recordCacheHit(false)
+			if memoized {
+				memo.put(memoKey, data)
+			}
 			return out, nil
 		}
 	}
 
-	// Load through the normal verified decoder and attach only a durable entry.
+	// Load through the normal verified decoder, and attach and memoize only a
+	// durable entry.
 	cursor := reader.loadCursor()
 	out, err := UnmarshalBlock[T, PT](ctx, cursor)
 	if err != nil || out == nil {
@@ -234,6 +267,9 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 		if ok && cache == reader.cache {
 			if slot := cache.readSlot(key); slot != nil {
 				reader.link.slot.Store(slot)
+				if memoized {
+					memo.put(memoKey, slot.data.Load())
+				}
 			}
 		}
 	}

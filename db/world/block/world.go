@@ -721,7 +721,7 @@ func (t *WorldState) Discard() {
 		return
 	}
 
-	// Drop the trees and the unpublished staged writes.
+	// Drop the trees, the unpublished staged writes and the read memo.
 	if t.objTree != nil {
 		t.objTree.Discard()
 	}
@@ -729,6 +729,7 @@ func (t *WorldState) Discard() {
 		t.graphTree.Discard()
 	}
 	t.btx.DiscardStagedWrites()
+	t.bcs.GetTransaction().DropReadMemo()
 
 	// Release the written blocks the final root does not reach.
 	if t.ownedStore != nil {

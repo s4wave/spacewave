@@ -87,6 +87,23 @@ func TestReadCursorAuthority(t *testing.T) {
 		t.Fatal("old cache scope supplied the new scope's read")
 	}
 
+	// A fresh reader starts from the transaction's memo, which must honor the
+	// same scope change and a later durable removal.
+	third := block.NewDecodedBlockCache()
+	defer third.Close()
+	tx.SetDecodedBlockCache(third)
+	for _, step := range []string{"scope change", "durable removal"} {
+		fresh := block.NewReadCursor(ctx, source, ref)
+		counted, counter = block.WithReadCounter(ctx)
+		if _, err := block.UnmarshalReadBlock[okra.Page](counted, *fresh); err != nil {
+			t.Fatal(err)
+		}
+		if counter.Snapshot().DecodedBlockUnmarshalCount != 1 {
+			t.Fatalf("memoized page survived the %s", step)
+		}
+		block.InvalidateRemovedBlock(ref)
+	}
+
 	// An identical reference in another owner scope cannot hide absent storage.
 	otherTx, otherSource := block.NewTransaction(blockmock.NewMockStore(0), xfrm, ref, nil)
 	otherTx.SetReadOnly()

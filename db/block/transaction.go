@@ -75,6 +75,9 @@ type Transaction struct {
 	privateBlocks atomic.Pointer[DecodedBlockCache]
 	// readOnly rejects writes.
 	readOnly atomic.Bool
+	// memo keeps the blocks a read-only transaction's ReadCursors decoded.
+	// See readMemo.
+	memo readMemo
 	// stagedStore buffers content-addressed sub-tree blocks until a write drains
 	// them before the root that references them.
 	stagedStore atomic.Pointer[BufferedStore]
