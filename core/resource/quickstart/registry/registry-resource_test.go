@@ -64,69 +64,6 @@ func setupQuickstartRegistryClient(t *testing.T) (context.Context, *resource_cli
 	return ctx, client, r
 }
 
-type testQuickstartResourceClient struct {
-	ctx        context.Context
-	nextID     uint32
-	releaseFns map[uint32]func()
-	values     map[uint32]any
-}
-
-func newTestQuickstartResourceClient(ctx context.Context) *testQuickstartResourceClient {
-	return &testQuickstartResourceClient{
-		ctx:        ctx,
-		nextID:     1,
-		releaseFns: make(map[uint32]func()),
-		values:     make(map[uint32]any),
-	}
-}
-
-func (c *testQuickstartResourceClient) Context() context.Context {
-	return c.ctx
-}
-
-func (c *testQuickstartResourceClient) AddResource(mux srpc.Invoker, releaseFn func()) (uint32, error) {
-	return c.AddResourceValue(mux, nil, releaseFn)
-}
-
-func (c *testQuickstartResourceClient) AddResourceValue(_ srpc.Invoker, value any, releaseFn func()) (uint32, error) {
-	// Retain the resource value and cleanup under a fresh resource ID.
-	id := c.nextID
-	c.nextID++
-	c.releaseFns[id] = releaseFn
-	c.values[id] = value
-	return id, nil
-}
-
-func (c *testQuickstartResourceClient) ReleaseResource(resourceID uint32) bool {
-	// Find the resource cleanup before releasing its retained value.
-	releaseFn, ok := c.releaseFns[resourceID]
-	if !ok {
-		return false
-	}
-
-	// Remove the resource records and invoke their cleanup.
-	delete(c.releaseFns, resourceID)
-	delete(c.values, resourceID)
-	if releaseFn != nil {
-		releaseFn()
-	}
-	return true
-}
-
-func (c *testQuickstartResourceClient) GetResourceValue(resourceID uint32) (any, error) {
-	value, ok := c.values[resourceID]
-	if !ok {
-		return nil, resource.ErrResourceNotFound
-	}
-	return value, nil
-}
-
-func (c *testQuickstartResourceClient) GetAttachedResource(id uint32) (srpc.Client, error) {
-	return nil, resource.ErrResourceNotFound
-}
-
-var _ resource_server.ResourceClientContext = (*testQuickstartResourceClient)(nil)
-
 func TestNewQuickstartRegistryResource(t *testing.T) {
 	// Create an empty quickstart registry for initialization checks.
 	r := NewQuickstartRegistryResource(nil, nil, nil)
@@ -301,13 +238,18 @@ func TestRegisterQuickstartListWatchAndRelease(t *testing.T) {
 }
 
 func TestRegisterQuickstartRejectsDuplicateIdFromDifferentPlugin(t *testing.T) {
-	// Prepare a quickstart registry with a resource client context.
-	r := NewQuickstartRegistryResource(nil, nil, nil)
-	clientCtx := newTestQuickstartResourceClient(context.Background())
-	ctx := resource_server.WithResourceClientContext(context.Background(), clientCtx)
+	// Connect to the root quickstart registry service.
+	ctx, client, _ := setupQuickstartRegistryClient(t)
+	rootRef := client.AccessRootResource()
+	t.Cleanup(rootRef.Release)
+	rootClient, err := rootRef.GetClient()
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	svc := s4wave_quickstart_registry.NewSRPCQuickstartRegistryResourceServiceClient(rootClient)
 
 	// Register the original plugin quickstart.
-	resp, err := r.RegisterQuickstart(ctx, &s4wave_quickstart_registry.RegisterQuickstartRequest{
+	resp, err := svc.RegisterQuickstart(ctx, &s4wave_quickstart_registry.RegisterQuickstartRequest{
 		Registration: &s4wave_quickstart_registry.QuickstartRegistration{
 			QuickstartId: "sample-workspace",
 			PluginId:     "sample-web",
@@ -324,7 +266,7 @@ func TestRegisterQuickstartRejectsDuplicateIdFromDifferentPlugin(t *testing.T) {
 	}
 
 	// Verify another plugin cannot replace the same quickstart ID.
-	_, err = r.RegisterQuickstart(ctx, &s4wave_quickstart_registry.RegisterQuickstartRequest{
+	_, err = svc.RegisterQuickstart(ctx, &s4wave_quickstart_registry.RegisterQuickstartRequest{
 		Registration: &s4wave_quickstart_registry.QuickstartRegistration{
 			QuickstartId: "sample-workspace",
 			PluginId:     "spacewave-v86",
@@ -333,12 +275,13 @@ func TestRegisterQuickstartRejectsDuplicateIdFromDifferentPlugin(t *testing.T) {
 			Category:     "compute",
 		},
 	})
-	if err != ErrQuickstartIdAlreadyRegistered {
+	// SRPC carries only the error text across the connection.
+	if err == nil || err.Error() != ErrQuickstartIdAlreadyRegistered.Error() {
 		t.Fatalf("expected ErrQuickstartIdAlreadyRegistered, got %v", err)
 	}
 
 	// Verify duplicate rejection preserves the original registration.
-	list, err := r.ListQuickstarts(ctx, &s4wave_quickstart_registry.ListQuickstartsRequest{})
+	list, err := svc.ListQuickstarts(ctx, &s4wave_quickstart_registry.ListQuickstartsRequest{})
 	if err != nil {
 		t.Fatal(err.Error())
 	}
