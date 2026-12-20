@@ -654,6 +654,18 @@ func applyEditsToOverrides(
 	existingFragment string,
 	edits []*os_kconfig.KconfigEdit,
 ) map[string]string {
+	return applyEditsToOverridesWithChoices(domain, existingFragment, edits, nil)
+}
+
+// applyEditsToOverridesWithChoices folds ExistingOverrideFragment and req.Edits
+// into explicit overrides, dropping stale saved choice-group sibling pins when
+// an explicit new edit selects or resets a member of that choice group.
+func applyEditsToOverridesWithChoices(
+	domain os_kconfig.KconfigDomain,
+	existingFragment string,
+	edits []*os_kconfig.KconfigEdit,
+	baseSnap *inspectedSnapshot,
+) map[string]string {
 	// Seed explicit overrides from any previously saved workspace override fragment.
 	overrides := parseDotConfig(domain, existingFragment)
 
@@ -670,7 +682,9 @@ func applyEditsToOverrides(
 		delete(overrides, "BR2_EXTERNAL_NAMES")
 	}
 
-	// Fold each edit for this domain into the override map.
+	// Fold each edit for this domain and record symbols explicitly touched in edits.
+	newEdits := make(map[string]string)
+	resetSelectedChoice := make(map[string]struct{})
 	for _, edit := range edits {
 		if edit == nil {
 			continue
@@ -683,12 +697,113 @@ func applyEditsToOverrides(
 			continue
 		}
 		if edit.GetReset_() {
+			if overrides[name] == "y" {
+				resetSelectedChoice[name] = struct{}{}
+			}
 			delete(overrides, name)
+			delete(newEdits, name)
 			continue
 		}
+		delete(resetSelectedChoice, name)
 		overrides[name] = edit.GetValue()
+		newEdits[name] = edit.GetValue()
 	}
+
+	// Drop stale saved choice-group siblings superseded by explicit new choice edits.
+	reconcileChoiceOverrides(overrides, newEdits, resetSelectedChoice, baseSnap)
 	return overrides
+}
+
+// indexChoiceGroups maps each non-empty ChoiceGroupId in snap to its sorted
+// canonical member symbol names.
+func indexChoiceGroups(snap *inspectedSnapshot) map[string][]string {
+	// Collect and sort all choice members per choice group ID.
+	if snap == nil {
+		return nil
+	}
+	groups := make(map[string][]string)
+	for name, sym := range snap.ByName {
+		groupID := sym.Entry.GetChoiceGroupId()
+		if groupID == "" {
+			continue
+		}
+		groups[groupID] = append(groups[groupID], name)
+	}
+	for groupID := range groups {
+		slices.Sort(groups[groupID])
+	}
+	return groups
+}
+
+// symbolChoiceGroup returns the ChoiceGroupId for name in snap, or empty string.
+func symbolChoiceGroup(snap *inspectedSnapshot, name string) string {
+	if snap == nil {
+		return ""
+	}
+	sym := snap.ByName[name]
+	if sym == nil {
+		return ""
+	}
+	return sym.Entry.GetChoiceGroupId()
+}
+
+// reconcileChoiceOverrides clears stale saved sibling pins in a choice group
+// whenever newEdits explicitly selects a member ("y") or resets a previously
+// selected member without setting another sibling.
+func reconcileChoiceOverrides(
+	overrides map[string]string,
+	newEdits map[string]string,
+	resetSelectedChoice map[string]struct{},
+	baseSnap *inspectedSnapshot,
+) {
+	// Return early when no choice metadata or explicit edits need reconciliation.
+	if baseSnap == nil || (len(newEdits) == 0 && len(resetSelectedChoice) == 0) {
+		return
+	}
+	groups := indexChoiceGroups(baseSnap)
+	if len(groups) == 0 {
+		return
+	}
+
+	// Clear saved sibling pins for any choice group with an explicit new "y" selection.
+	selectedGroups := make(map[string]struct{})
+	for name, val := range newEdits {
+		if val != "y" {
+			continue
+		}
+		groupID := symbolChoiceGroup(baseSnap, name)
+		if groupID == "" {
+			continue
+		}
+		selectedGroups[groupID] = struct{}{}
+	}
+	for groupID := range selectedGroups {
+		for _, member := range groups[groupID] {
+			if _, edited := newEdits[member]; edited {
+				continue
+			}
+			delete(overrides, member)
+		}
+	}
+
+	// Clear saved sibling "n" pins when a previously-selected choice member is reset.
+	for name := range resetSelectedChoice {
+		groupID := symbolChoiceGroup(baseSnap, name)
+		if groupID == "" {
+			continue
+		}
+		if _, hasNew := selectedGroups[groupID]; hasNew {
+			continue
+		}
+		for _, member := range groups[groupID] {
+			if _, edited := newEdits[member]; edited {
+				continue
+			}
+			if overrides[member] == "n" {
+				delete(overrides, member)
+			}
+		}
+	}
 }
 
 // buildMinimalFragment constructs the minimal deterministic override fragment
@@ -700,34 +815,94 @@ func buildMinimalFragment(
 	editedValues map[string]string,
 	editedSnap *inspectedSnapshot,
 ) string {
-	// Select explicit overrides whose resolved effective value differs from baseline.
-	names := slices.Sorted(maps.Keys(explicitOverrides))
-	var sb strings.Builder
-	for _, name := range names {
+	// Collect explicit overrides whose resolved effective value differs from baseline,
+	// plus any displaced baseline choice sibling needed for deterministic round-trip.
+	emitValues := make(map[string]string, len(explicitOverrides))
+	groups := indexChoiceGroups(editedSnap)
+	for name := range explicitOverrides {
 		effVal := effectiveConfigValue(editedValues, editedSnap, name)
 		baseVal := effectiveConfigValue(baselineValues, nil, name)
 		if effVal == baseVal {
 			continue
 		}
+		emitValues[name] = effVal
+		if effVal != "y" {
+			continue
+		}
+		groupID := symbolChoiceGroup(editedSnap, name)
+		if groupID == "" {
+			continue
+		}
+		for _, sib := range groups[groupID] {
+			if sib == name {
+				continue
+			}
+			if effectiveConfigValue(baselineValues, nil, sib) == "y" &&
+				effectiveConfigValue(editedValues, editedSnap, sib) == "n" {
+				if _, exists := emitValues[sib]; !exists {
+					emitValues[sib] = "n"
+				}
+			}
+		}
+	}
+
+	// Format all emitted lines in deterministic sorted symbol order.
+	names := slices.Sorted(maps.Keys(emitValues))
+	var sb strings.Builder
+	for _, name := range names {
 		symType := os_kconfig.SymbolType_SYMBOL_TYPE_UNKNOWN
 		if editedSnap != nil {
 			if sym, ok := editedSnap.ByName[name]; ok {
 				symType = sym.Entry.GetType()
 			}
 		}
-		sb.WriteString(formatConfigLine(name, effVal, symType))
+		sb.WriteString(formatConfigLine(name, emitValues[name], symType))
 		sb.WriteByte('\n')
 	}
 	return sb.String()
 }
 
-// formatOverrideFragment formats all explicit overrides for native Kconfig input.
+// formatOverrideFragment formats all explicit overrides for native Kconfig input,
+// adding explicit disables for displaced baseline choice siblings so native
+// Kconfig switches choices deterministically regardless of declaration order.
 func formatOverrideFragment(
 	explicitOverrides map[string]string,
 	baselineSnap *inspectedSnapshot,
 ) string {
-	// Emit every explicit override line sorted by canonical symbol name.
-	names := slices.Sorted(maps.Keys(explicitOverrides))
+	// Clone overrides and explicitly disable displaced baseline siblings for
+	// non-conflicting choice selections.
+	render := maps.Clone(explicitOverrides)
+	if groups := indexChoiceGroups(baselineSnap); len(groups) > 0 {
+		selectedByGroup := make(map[string][]string)
+		for name, val := range explicitOverrides {
+			if val != "y" {
+				continue
+			}
+			if groupID := symbolChoiceGroup(baselineSnap, name); groupID != "" {
+				selectedByGroup[groupID] = append(selectedByGroup[groupID], name)
+			}
+		}
+		for groupID, selected := range selectedByGroup {
+			if len(selected) != 1 {
+				continue
+			}
+			chosen := selected[0]
+			for _, sib := range groups[groupID] {
+				if sib == chosen {
+					continue
+				}
+				if _, pinned := render[sib]; pinned {
+					continue
+				}
+				if sym := baselineSnap.ByName[sib]; sym != nil && sym.Entry.GetEffectiveValue() == "y" {
+					render[sib] = "n"
+				}
+			}
+		}
+	}
+
+	// Emit every override line sorted by canonical symbol name.
+	names := slices.Sorted(maps.Keys(render))
 	var sb strings.Builder
 	for _, name := range names {
 		symType := os_kconfig.SymbolType_SYMBOL_TYPE_UNKNOWN
@@ -736,7 +911,7 @@ func formatOverrideFragment(
 				symType = sym.Entry.GetType()
 			}
 		}
-		sb.WriteString(formatConfigLine(name, explicitOverrides[name], symType))
+		sb.WriteString(formatConfigLine(name, render[name], symType))
 		sb.WriteByte('\n')
 	}
 	return sb.String()
@@ -856,7 +1031,7 @@ func computeSymbolChangesAndDiagnostics(
 	// Evaluate each symbol in sorted order for changes, deltas, and diagnostics.
 	changed := make([]*os_kconfig.SymbolEntry, 0)
 	deltas := make([]*os_kconfig.SymbolEntry, 0)
-	diags := make([]*os_kconfig.Diagnostic, 0)
+	diags := detectChoiceConflicts(in)
 	for _, name := range slices.Sorted(maps.Keys(allNames)) {
 		baseSym, editSym := lookupSnapshotPair(in.BaselineSnap, in.EditedSnap, name)
 		reqVal, hasOverride := in.ExplicitOverrides[name]
@@ -887,6 +1062,45 @@ func computeSymbolChangesAndDiagnostics(
 		}
 	}
 	return changed, deltas, diags
+}
+
+// detectChoiceConflicts emits a blocking DIAGNOSTIC_CODE_CHOICE_CONFLICT when
+// explicit overrides request "y" for more than one member of the same choice group.
+func detectChoiceConflicts(in *resolutionInputs) []*os_kconfig.Diagnostic {
+	// Group explicitly enabled choice members by their ChoiceGroupId.
+	selectedByGroup := make(map[string][]string)
+	for name, val := range in.ExplicitOverrides {
+		if val != "y" {
+			continue
+		}
+		groupID := symbolChoiceGroup(in.EditedSnap, name)
+		if groupID == "" {
+			groupID = symbolChoiceGroup(in.BaselineSnap, name)
+		}
+		if groupID == "" {
+			continue
+		}
+		selectedByGroup[groupID] = append(selectedByGroup[groupID], name)
+	}
+
+	// Emit one blocking choice-conflict error per conflicting choice group.
+	var diags []*os_kconfig.Diagnostic
+	for _, groupID := range slices.Sorted(maps.Keys(selectedByGroup)) {
+		selected := selectedByGroup[groupID]
+		if len(selected) <= 1 {
+			continue
+		}
+		slices.Sort(selected)
+		diags = append(diags, &os_kconfig.Diagnostic{
+			Severity:   os_kconfig.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_ERROR,
+			Code:       os_kconfig.DiagnosticCode_DIAGNOSTIC_CODE_CHOICE_CONFLICT,
+			Domain:     in.Req.Domain,
+			SymbolName: selected[0],
+			Message: "choice group " + groupID + " cannot enable multiple symbols: " +
+				strings.Join(selected, ", "),
+		})
+	}
+	return diags
 }
 
 // collectAllSymbolNames returns the union of symbol names across snapshots and overrides.
@@ -1213,7 +1427,7 @@ func runNativeCommand(
 func detectKconfigCFlags(headerDirs []string) []string {
 	// Scan kconfig headers for API version signatures across Buildroot and Linux versions.
 	var flags []string
-	var haveChangeable, haveImply, haveOneArgForAll, haveInternalH, haveMenuFilename, haveExprList bool
+	var haveChangeable, haveChoiceValue, haveImply, haveOneArgForAll, haveInternalH, haveMenuFilename, haveExprList bool
 	for _, dir := range headerDirs {
 		if _, err := os.Stat(filepath.Join(dir, "internal.h")); err == nil {
 			haveInternalH = true
@@ -1226,6 +1440,9 @@ func detectKconfigCFlags(headerDirs []string) []string {
 			text := string(raw)
 			if strings.Contains(text, "sym_is_changeable") {
 				haveChangeable = true
+			}
+			if strings.Contains(text, "sym_is_choice_value") {
+				haveChoiceValue = true
 			}
 			if strings.Contains(text, "P_IMPLY") {
 				haveImply = true
@@ -1245,6 +1462,9 @@ func detectKconfigCFlags(headerDirs []string) []string {
 	// Emit corresponding preprocessor defines for detected header capabilities.
 	if haveChangeable {
 		flags = append(flags, "-DHAVE_SYM_IS_CHANGEABLE")
+	}
+	if haveChoiceValue {
+		flags = append(flags, "-DHAVE_SYM_IS_CHOICE_VALUE")
 	}
 	if haveImply {
 		flags = append(flags, "-DHAVE_KCONFIG_IMPLY")

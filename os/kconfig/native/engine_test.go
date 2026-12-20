@@ -1614,3 +1614,226 @@ func TestSavedCatalog(t *testing.T) {
 		t.Fatalf("reopened setting: %v", got)
 	}
 }
+
+// makeChoiceSnapshot builds a minimal inspectedSnapshot with a three-member
+// choice group (optA, optB, optC) plus one non-choice symbol (other).
+func makeChoiceSnapshot(
+	groupID string,
+	optA string, valA string,
+	optB string, valB string,
+	optC string, valC string,
+	other string, valOther string,
+) *inspectedSnapshot {
+	// Populate choice members with ChoiceGroupId and the unrelated symbol without one.
+	entries := []*os_kconfig.SymbolEntry{
+		{Name: optA, Type: os_kconfig.SymbolType_SYMBOL_TYPE_BOOL, ChoiceGroupId: groupID, EffectiveValue: valA, BaselineValue: valA, Visible: true, Changeable: true, AllowedValues: []string{"n", "y"}},
+		{Name: optB, Type: os_kconfig.SymbolType_SYMBOL_TYPE_BOOL, ChoiceGroupId: groupID, EffectiveValue: valB, BaselineValue: valB, Visible: true, Changeable: true, AllowedValues: []string{"n", "y"}},
+		{Name: optC, Type: os_kconfig.SymbolType_SYMBOL_TYPE_BOOL, ChoiceGroupId: groupID, EffectiveValue: valC, BaselineValue: valC, Visible: true, Changeable: true, AllowedValues: []string{"n", "y"}},
+		{Name: other, Type: os_kconfig.SymbolType_SYMBOL_TYPE_BOOL, EffectiveValue: valOther, BaselineValue: valOther, Visible: true, Changeable: true, AllowedValues: []string{"n", "y"}},
+	}
+	byName := make(map[string]*inspectedSymbol, len(entries))
+	for _, entry := range entries {
+		byName[entry.Name] = &inspectedSymbol{Entry: entry}
+	}
+	return &inspectedSnapshot{
+		Catalog: &os_kconfig.DomainCatalog{Symbols: entries},
+		ByName:  byName,
+	}
+}
+
+// TestChoiceSelectionFromSavedConfig verifies explicit new choice selection for
+// both Buildroot and Linux when a previously saved config pins a sibling to y
+// or pins the newly selected choice symbol to n.
+func TestChoiceSelectionFromSavedConfig(t *testing.T) {
+	// Exercise both Buildroot and Linux choice-group naming and round-trip paths.
+	cases := []struct {
+		name      string
+		domain    os_kconfig.KconfigDomain
+		optA      string
+		optB      string
+		optC      string
+		other     string
+		savedFrag string
+	}{
+		{
+			name:   "buildroot_saved_full_config",
+			domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT,
+			optA:   "BR2_INIT_SYSTEMD",
+			optB:   "BR2_INIT_BUSYBOX",
+			optC:   "BR2_INIT_SYSV",
+			other:  "BR2_PACKAGE_JQ",
+			savedFrag: "#\n# Automatically generated file; DO NOT EDIT.\n# Buildroot 2026.11 Configuration\n#\n" +
+				"# BR2_INIT_SYSTEMD is not set\nBR2_INIT_BUSYBOX=y\n# BR2_INIT_SYSV is not set\nBR2_PACKAGE_JQ=y\n",
+		},
+		{
+			name:      "linux_saved_override_fragment",
+			domain:    os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX,
+			optA:      "CONFIG_PREEMPT_NONE",
+			optB:      "CONFIG_PREEMPT_VOLUNTARY",
+			optC:      "CONFIG_PREEMPT",
+			other:     "CONFIG_PM_AUTOSLEEP",
+			savedFrag: "# CONFIG_PREEMPT_NONE is not set\nCONFIG_PREEMPT_VOLUNTARY=y\n# CONFIG_PREEMPT is not set\nCONFIG_PM_AUTOSLEEP=y\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Baseline defaults to optA=y, optB=n, optC=n, other=n.
+			baseSnap := makeChoiceSnapshot("m7", tc.optA, "y", tc.optB, "n", tc.optC, "n", tc.other, "n")
+			baseCfg := tc.optA + "=y\n# " + tc.optB + " is not set\n# " + tc.optC + " is not set\n# " + tc.other + " is not set\n"
+
+			// Select optC=y while saved config pins sibling optB=y and optC=n.
+			overrides := applyEditsToOverridesWithChoices(tc.domain, tc.savedFrag, []*os_kconfig.KconfigEdit{
+				{Domain: tc.domain, SymbolName: tc.optC, Value: "y"},
+			}, baseSnap)
+			if overrides[tc.optC] != "y" || overrides[tc.other] != "y" {
+				t.Fatalf("expected %s=y and %s=y, got %v", tc.optC, tc.other, overrides)
+			}
+			if _, ok := overrides[tc.optA]; ok {
+				t.Fatalf("expected stale saved sibling %s to be cleared, got %v", tc.optA, overrides)
+			}
+			if _, ok := overrides[tc.optB]; ok {
+				t.Fatalf("expected stale saved sibling %s to be cleared, got %v", tc.optB, overrides)
+			}
+
+			// Native override input must disable baseline sibling optA and enable optC.
+			overrideText := formatOverrideFragment(overrides, baseSnap)
+			if !strings.Contains(overrideText, "# "+tc.optA+" is not set\n") || !strings.Contains(overrideText, tc.optC+"=y\n") {
+				t.Fatalf("unexpected override fragment:\n%s", overrideText)
+			}
+			if strings.Contains(overrideText, tc.optB) {
+				t.Fatalf("stale sibling %s leaked into override fragment:\n%s", tc.optB, overrideText)
+			}
+
+			// Build minimal fragment and verify clean resolution with zero conflicts.
+			editSnap := makeChoiceSnapshot("m7", tc.optA, "n", tc.optB, "n", tc.optC, "y", tc.other, "y")
+			editCfg := "# " + tc.optA + " is not set\n# " + tc.optB + " is not set\n" + tc.optC + "=y\n" + tc.other + "=y\n"
+			baseMap := parseDotConfig(tc.domain, baseCfg)
+			editMap := parseDotConfig(tc.domain, editCfg)
+			minimal := buildMinimalFragment(overrides, baseMap, editMap, editSnap)
+			if !strings.Contains(minimal, "# "+tc.optA+" is not set\n") ||
+				!strings.Contains(minimal, tc.optC+"=y\n") ||
+				!strings.Contains(minimal, tc.other+"=y\n") ||
+				strings.Contains(minimal, tc.optB) {
+				t.Fatalf("unexpected minimal fragment:\n%s", minimal)
+			}
+			res := buildResolution(&resolutionInputs{
+				Req:               &os_kconfig.EvaluateRequest{Domain: tc.domain, WorkspaceName: "ws"},
+				BaselineConfig:    []byte(baseCfg),
+				EditedConfig:      []byte(editCfg),
+				RoundtripConfig:   []byte(editCfg),
+				BaselineSnap:      baseSnap,
+				EditedSnap:        editSnap,
+				ExplicitOverrides: overrides,
+				MinimalFragment:   minimal,
+			})
+			if res.GetHasConflicts() || !res.GetRoundtripVerified() {
+				t.Fatalf("expected clean roundtrip without conflicts, got conflicts=%v rt=%v diags=%+v", res.GetHasConflicts(), res.GetRoundtripVerified(), res.GetDiagnostics())
+			}
+
+			// Selecting back to baseline optA=y must produce an empty choice diff.
+			backOverrides := applyEditsToOverridesWithChoices(tc.domain, tc.savedFrag, []*os_kconfig.KconfigEdit{
+				{Domain: tc.domain, SymbolName: tc.optA, Value: "y"},
+			}, baseSnap)
+			backSnap := makeChoiceSnapshot("m7", tc.optA, "y", tc.optB, "n", tc.optC, "n", tc.other, "y")
+			backCfg := tc.optA + "=y\n# " + tc.optB + " is not set\n# " + tc.optC + " is not set\n" + tc.other + "=y\n"
+			backMinimal := buildMinimalFragment(backOverrides, baseMap, parseDotConfig(tc.domain, backCfg), backSnap)
+			if backMinimal != tc.other+"=y\n" {
+				t.Fatalf("expected only unrelated override after reverting choice to baseline, got:\n%s", backMinimal)
+			}
+
+			// Resetting the previously saved choice optB clears stale sibling optA=n.
+			resetOverrides := applyEditsToOverridesWithChoices(tc.domain, tc.savedFrag, []*os_kconfig.KconfigEdit{
+				{Domain: tc.domain, SymbolName: tc.optB, Reset_: true},
+			}, baseSnap)
+			if _, ok := resetOverrides[tc.optA]; ok {
+				t.Fatalf("expected reset of %s to clear saved sibling disable %s, got %v", tc.optB, tc.optA, resetOverrides)
+			}
+			if _, ok := resetOverrides[tc.optB]; ok {
+				t.Fatalf("expected %s to be deleted on reset, got %v", tc.optB, resetOverrides)
+			}
+		})
+	}
+}
+
+// TestChoiceConflictAndUnrelatedDiagnosticsPreserved verifies that conflicting
+// choice selections report DIAGNOSTIC_CODE_CHOICE_CONFLICT and that switching
+// a choice never suppresses unrelated error diagnostics.
+func TestChoiceConflictAndUnrelatedDiagnosticsPreserved(t *testing.T) {
+	// Two explicit choice selections in the same request must fail with CHOICE_CONFLICT.
+	domain := os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX
+	baseSnap := makeChoiceSnapshot("m9", "CONFIG_PREEMPT_NONE", "y", "CONFIG_PREEMPT_VOLUNTARY", "n", "CONFIG_PREEMPT", "n", "CONFIG_NET", "n")
+	conflictOverrides := applyEditsToOverridesWithChoices(domain, "CONFIG_PREEMPT_NONE=y\n", []*os_kconfig.KconfigEdit{
+		{Domain: domain, SymbolName: "CONFIG_PREEMPT_VOLUNTARY", Value: "y"},
+		{Domain: domain, SymbolName: "CONFIG_PREEMPT", Value: "y"},
+	}, baseSnap)
+	if conflictOverrides["CONFIG_PREEMPT_VOLUNTARY"] != "y" || conflictOverrides["CONFIG_PREEMPT"] != "y" {
+		t.Fatalf("expected both conflicting edits preserved, got %v", conflictOverrides)
+	}
+	editSnap := makeChoiceSnapshot("m9", "CONFIG_PREEMPT_NONE", "n", "CONFIG_PREEMPT_VOLUNTARY", "y", "CONFIG_PREEMPT", "n", "CONFIG_NET", "n")
+	conflictRes := buildResolution(&resolutionInputs{
+		Req:               &os_kconfig.EvaluateRequest{Domain: domain, WorkspaceName: "ws"},
+		BaselineConfig:    []byte("CONFIG_PREEMPT_NONE=y\n"),
+		EditedConfig:      []byte("CONFIG_PREEMPT_VOLUNTARY=y\n"),
+		RoundtripConfig:   []byte("CONFIG_PREEMPT_VOLUNTARY=y\n"),
+		BaselineSnap:      baseSnap,
+		EditedSnap:        editSnap,
+		ExplicitOverrides: conflictOverrides,
+	})
+	if !conflictRes.GetHasConflicts() {
+		t.Fatalf("expected HasConflicts=true for conflicting choice edits, got diags=%+v", conflictRes.GetDiagnostics())
+	}
+	foundChoiceConflict := false
+	for _, d := range conflictRes.GetDiagnostics() {
+		if d.GetCode() == os_kconfig.DiagnosticCode_DIAGNOSTIC_CODE_CHOICE_CONFLICT &&
+			d.GetSeverity() == os_kconfig.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_ERROR {
+			foundChoiceConflict = true
+		}
+	}
+	if !foundChoiceConflict {
+		t.Fatalf("expected DIAGNOSTIC_CODE_CHOICE_CONFLICT error, got %+v", conflictRes.GetDiagnostics())
+	}
+
+	// Switching a choice must not suppress unrelated unknown-symbol diagnostics.
+	savedWithUnknown := "CONFIG_PREEMPT_VOLUNTARY=y\nCONFIG_DOES_NOT_EXIST=y\n"
+	switchedOverrides := applyEditsToOverridesWithChoices(domain, savedWithUnknown, []*os_kconfig.KconfigEdit{
+		{Domain: domain, SymbolName: "CONFIG_PREEMPT", Value: "y"},
+	}, baseSnap)
+	switchedSnap := makeChoiceSnapshot("m9", "CONFIG_PREEMPT_NONE", "n", "CONFIG_PREEMPT_VOLUNTARY", "n", "CONFIG_PREEMPT", "y", "CONFIG_NET", "n")
+	switchedRes := buildResolution(&resolutionInputs{
+		Req:               &os_kconfig.EvaluateRequest{Domain: domain, WorkspaceName: "ws"},
+		BaselineConfig:    []byte("CONFIG_PREEMPT_NONE=y\n"),
+		EditedConfig:      []byte("CONFIG_PREEMPT=y\n"),
+		RoundtripConfig:   []byte("CONFIG_PREEMPT=y\n"),
+		BaselineSnap:      baseSnap,
+		EditedSnap:        switchedSnap,
+		ExplicitOverrides: switchedOverrides,
+	})
+	if !switchedRes.GetHasConflicts() {
+		t.Fatal("expected unrelated unknown symbol to keep HasConflicts=true")
+	}
+	foundUnknown := false
+	for _, d := range switchedRes.GetDiagnostics() {
+		if d.GetCode() == os_kconfig.DiagnosticCode_DIAGNOSTIC_CODE_UNKNOWN_SYMBOL && d.GetSymbolName() == "CONFIG_DOES_NOT_EXIST" {
+			foundUnknown = true
+		}
+		if d.GetCode() == os_kconfig.DiagnosticCode_DIAGNOSTIC_CODE_CHOICE_CONFLICT {
+			t.Fatalf("unexpected choice conflict after valid choice switch: %+v", d)
+		}
+	}
+	if !foundUnknown {
+		t.Fatalf("expected unrelated UNKNOWN_SYMBOL diagnostic preserved, got %+v", switchedRes.GetDiagnostics())
+	}
+}
+
+// TestDetectKconfigCFlagsChoiceValue verifies sym_is_choice_value header detection.
+func TestDetectKconfigCFlagsChoiceValue(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "expr.h"), []byte("static inline bool sym_is_choice_value(struct symbol *sym) { return false; }\n"), 0o644); err != nil {
+		t.Fatalf("write expr.h: %v", err)
+	}
+	flags := detectKconfigCFlags([]string{dir})
+	if !slices.Contains(flags, "-DHAVE_SYM_IS_CHOICE_VALUE") {
+		t.Fatalf("expected -DHAVE_SYM_IS_CHOICE_VALUE in %v", flags)
+	}
+}

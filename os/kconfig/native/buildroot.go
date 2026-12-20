@@ -78,7 +78,7 @@ func evaluateBuildroot(
 	}
 
 	// Apply existing override fragment and draft edits into edited.defconfig.
-	explicitOverrides := applyEditsToOverrides(req.Domain, req.ExistingOverrideFragment, req.Edits)
+	explicitOverrides := applyEditsToOverridesWithChoices(req.Domain, req.ExistingOverrideFragment, req.Edits, baseSnap)
 	if catalog != nil && len(explicitOverrides) == 0 {
 		// No workspace settings to apply. Reuse the inspected board defaults.
 		for name, sym := range baseSnap.ByName {
