@@ -257,11 +257,11 @@ func (r *Store) lookupLooseObject(ot plumbing.ObjectType, oh plumbing.Hash) (plu
 		return nil, err
 	}
 	encObj, encObjCs, err := r.lookupEncodedObject(key)
-	if err != nil || encObj == nil {
-		if err == plumbing.ErrObjectNotFound || encObj == nil {
-			return nil, plumbing.ErrObjectNotFound
-		}
+	if err != nil {
 		return nil, err
+	}
+	if encObj == nil {
+		return nil, plumbing.ErrObjectNotFound
 	}
 
 	// Check the stored metadata against the requested hash and type.
