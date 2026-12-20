@@ -44,6 +44,42 @@ export const SystemSourceMode_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * DownloadsMode selects whether offline Buildroot archives come from the
+ * Space's shared growing UnixFS downloads cache or an explicit fixed snapshot.
+ *
+ * @generated from enum os.workspace.DownloadsMode
+ */
+export enum DownloadsMode {
+  /**
+   * DOWNLOADS_MODE_UNKNOWN uses the Space's growing cache when no fixed pin is set,
+   * or preserves fixed-snapshot behavior when downloads_source_key is already set.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * DOWNLOADS_MODE_SHARED_CACHE uses the Space's growing UnixFS downloads cache,
+   * verifying new archives against pinned package metadata and freezing an immutable
+   * root per build plan.
+   */
+  SHARED_CACHE = 1,
+
+  /**
+   * DOWNLOADS_MODE_FIXED_SNAPSHOT pins one explicit read-only UnixFS downloads tree
+   * (downloads_source_key + downloads_revision) under Advanced settings.
+   */
+  FIXED_SNAPSHOT = 2,
+}
+
+export const DownloadsMode_Enum = /* @__PURE__ */ createEnumType(
+  'os.workspace.DownloadsMode',
+  [
+    [0, 'DOWNLOADS_MODE_UNKNOWN'],
+    [1, 'DOWNLOADS_MODE_SHARED_CACHE'],
+    [2, 'DOWNLOADS_MODE_FIXED_SNAPSHOT'],
+  ],
+)
+
+/**
  * SystemSourceProviderKind identifies one supported Linux system source provider.
  *
  * @generated from enum os.workspace.SystemSourceProviderKind
@@ -314,6 +350,15 @@ export interface SkiffOSWorkspace {
    * DownloadsSourceKey (required whenever DownloadsSourceKey is set).
    */
   downloadsRevision?: string
+  /**
+   * DownloadsMode selects shared growing Space cache vs explicit fixed snapshot.
+   */
+  downloadsMode?: DownloadsMode
+  /**
+   * DownloadsCacheKey optionally selects a specific Space UnixFS downloads cache object
+   * when DownloadsMode is DOWNLOADS_MODE_SHARED_CACHE.
+   */
+  downloadsCacheKey?: string
 }
 
 export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
@@ -343,6 +388,8 @@ export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
       [21, 'system_sources', 11, 0, SystemSourcesConfig.codec],
       [22, 'downloads_source_key', 9],
       [23, 'downloads_revision', 9],
+      [24, 'downloads_mode', 14, 0, DownloadsMode_Enum],
+      [25, 'downloads_cache_key', 9],
     ],
   )
 

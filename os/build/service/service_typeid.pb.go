@@ -15,7 +15,16 @@ func (*BuildRunRecord) TypeID() string {
 	return BuildRunRecordTypeID
 }
 
+// BuildOperationTypeID is the type ID of BuildOperation.
+const BuildOperationTypeID = "os/build/operation"
+
+// TypeID returns the type ID of BuildOperation.
+func (*BuildOperation) TypeID() string {
+	return BuildOperationTypeID
+}
+
 // ServiceTypes lists the typed messages of service.proto.
 var ServiceTypes = []typeid.Type{
 	{ID: BuildRunRecordTypeID, New: func() any { return new(BuildRunRecord) }},
+	{ID: BuildOperationTypeID, New: func() any { return new(BuildOperation) }},
 }

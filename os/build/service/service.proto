@@ -219,6 +219,22 @@ message TaskOutputRef {
   string digest = 5;
 }
 
+// TaskInputRef describes one resolved Forge Task input wired into a build step.
+message TaskInputRef {
+  // Name is the Forge Task input name (for example, "dl", "cfg", "resolved", or "dep-busybox").
+  string name = 1;
+  // Kind classifies the input ("pinned", "task_output", or "download").
+  string kind = 2;
+  // SourceTaskKey names the upstream Forge Task key when Kind is "task_output".
+  string source_task_key = 3;
+  // SourceOutputName names the upstream Forge Task output when Kind is "task_output".
+  string source_output_name = 4;
+  // RootRef is the marshaled immutable UnixFS BlockRef string when available.
+  string root_ref = 5;
+  // MountTarget is the read-only sandbox mount path inside the step (for example, "/tmp/in/dl").
+  string mount_target = 6;
+}
+
 // BuildTaskSnapshot captures the observed World ledger state of one Forge Task.
 message BuildTaskSnapshot {
   // Name is the step name inside the frozen Plan.
@@ -245,6 +261,8 @@ message BuildTaskSnapshot {
   repeated string logs = 11;
   // Outputs lists published BlockRef outputs in sorted name order.
   repeated TaskOutputRef outputs = 12;
+  // Inputs lists resolved Forge Task inputs in sorted name order.
+  repeated TaskInputRef inputs = 13;
 }
 
 // RunOutcomeSucceeded carries terminal verification evidence for RUN_PHASE_SUCCEEDED.
@@ -371,6 +389,12 @@ message BuildRunSnapshot {
   // PromoteTargets lists parent Space object keys pre-authorized for post-success
   // PromoteArtifact on this run, in deterministic sorted order.
   repeated string promote_targets = 26;
+  // DownloadsCacheKey names the Space UnixFS downloads cache or fixed snapshot object used.
+  string downloads_cache_key = 27;
+  // DownloadsFrozenRef records the immutable UnixFS BlockRef frozen for /tmp/in/dl.
+  string downloads_frozen_ref = 28;
+  // DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
+  bool downloads_fixed_snapshot = 29;
 }
 
 // BuildStepRecord persists one frozen StepPlan inside the disposable child Space World
@@ -501,6 +525,12 @@ message BuildRunRecord {
   // ShowInfoPins stores the BuildPins passed to ValidateRealShowInfo when
   // RequireShowInfo is true.
   ShowInfoPinsRecord show_info_pins = 32;
+  // DownloadsCacheKey names the Space UnixFS downloads cache or fixed snapshot object used.
+  string downloads_cache_key = 33;
+  // DownloadsFrozenRef records the immutable UnixFS BlockRef frozen for /tmp/in/dl.
+  string downloads_frozen_ref = 34;
+  // DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
+  bool downloads_fixed_snapshot = 35;
 }
 
 // PlanBuildRequest freezes a pinned build plan for a saved SkiffOSWorkspace
@@ -639,6 +669,281 @@ message ListBuildRunsResponse {
   repeated BuildRunSnapshot runs = 1;
 }
 
+// OperationPhase records the persisted parent-World lifecycle state of a build
+// planning and submission operation.
+enum OperationPhase {
+  // OPERATION_PHASE_UNKNOWN is unset.
+  OPERATION_PHASE_UNKNOWN = 0;
+  // OPERATION_PHASE_PLANNING indicates planning intent is persisted and running asynchronously.
+  OPERATION_PHASE_PLANNING = 1;
+  // OPERATION_PHASE_PLANNED indicates a frozen plan and child Space exist awaiting submission.
+  OPERATION_PHASE_PLANNED = 2;
+  // OPERATION_PHASE_SUBMITTING indicates StartBuild has been claimed idempotently.
+  OPERATION_PHASE_SUBMITTING = 3;
+  // OPERATION_PHASE_RUNNING indicates Forge Tasks are executing in the child Space.
+  OPERATION_PHASE_RUNNING = 4;
+  // OPERATION_PHASE_VERIFYING indicates Forge completed and outputs are being verified.
+  OPERATION_PHASE_VERIFYING = 5;
+  // OPERATION_PHASE_SUCCEEDED indicates terminal verified completion.
+  OPERATION_PHASE_SUCCEEDED = 6;
+  // OPERATION_PHASE_FAILED indicates planning, compile, assembly, or verification failure.
+  OPERATION_PHASE_FAILED = 7;
+  // OPERATION_PHASE_CANCELED indicates the operation or run was canceled.
+  OPERATION_PHASE_CANCELED = 8;
+  // OPERATION_PHASE_ACCESS_DENIED indicates caller, writer, device, or consent refusal.
+  OPERATION_PHASE_ACCESS_DENIED = 9;
+  // OPERATION_PHASE_WORKER_LOST indicates the assigned Forge Worker stopped before completion.
+  OPERATION_PHASE_WORKER_LOST = 10;
+  // OPERATION_PHASE_STALE indicates the workspace or pinned inputs changed after the plan froze.
+  OPERATION_PHASE_STALE = 11;
+}
+
+// BuildOperation persists planning, submission, and progress state in the parent
+// Space World under os/build/operation/<operation_id> so clients and restarts
+// resume and discover runs without polling or duplicate submissions.
+message BuildOperation {
+  option (typeid.id) = "os/build/operation";
+
+  // OperationId uniquely identifies this persisted build operation.
+  string operation_id = 1;
+  // IdempotencyKey deduplicates repeated SubmitPlanBuild requests.
+  string idempotency_key = 2;
+  // ParentSpaceId is the parent Space ID owning this operation.
+  string parent_space_id = 3;
+  // WorkspaceKey is the parent Space os/workspace object key.
+  string workspace_key = 4;
+  // WorkspaceRevision is the saved workspace draft_revision bound to this operation.
+  uint64 workspace_revision = 5;
+  // Mode records whole-image or package-graph mode.
+  BuildMode mode = 6;
+  // DeviceKey is the approved parent Space Device object key.
+  string device_key = 7;
+  // WorkerKey is the Forge Worker object key once resolved.
+  string worker_key = 8;
+  // ClusterKey is the Forge Cluster key inside ChildSpaceId.
+  string cluster_key = 9;
+  // Phase is the current persisted operation phase.
+  OperationPhase phase = 10;
+  // RunId identifies the BuildRunRecord inside ChildSpaceId once created.
+  string run_id = 11;
+  // ChildSpaceId identifies the isolated disposable run sub-Space once created.
+  string child_space_id = 12;
+  // JobKey is the Forge Job key inside ChildSpaceId once created.
+  string job_key = 13;
+  // PlanDigest is the frozen plan digest once planning completes.
+  string plan_digest = 14;
+  // InputDigest is the frozen pinned input digest once planning completes.
+  string input_digest = 15;
+  // StartCommandId records the idempotency token that claimed StartBuild.
+  string start_command_id = 16;
+  // TotalTasks is the total number of planned Forge Tasks.
+  uint32 total_tasks = 17;
+  // CompletedTasks is the number of completed Forge Tasks.
+  uint32 completed_tasks = 18;
+  // RunningTasks is the number of currently executing Forge Tasks.
+  uint32 running_tasks = 19;
+  // FailedTasks is the number of failed Forge Tasks.
+  uint32 failed_tasks = 20;
+  // OutputsVerified is true only after terminal output verification succeeded.
+  bool outputs_verified = 21;
+  // PrimaryManifestDigest holds the verified primary output tree digest.
+  string primary_manifest_digest = 22;
+  // FailureReason explains why the operation failed, canceled, or was refused.
+  string failure_reason = 23;
+  // RecoveryHint provides an actionable next step when the operation failed or stalled.
+  string recovery_hint = 24;
+  // CreatedAt records when planning intent was first persisted.
+  .google.protobuf.Timestamp created_at = 25;
+  // UpdatedAt records when this operation state last transitioned.
+  .google.protobuf.Timestamp updated_at = 26;
+}
+
+// SubmitPlanBuildRequest persists planning intent in the parent Space World and
+// returns an operation key immediately while planning executes asynchronously.
+message SubmitPlanBuildRequest {
+  // Plan carries the build plan parameters.
+  PlanBuildRequest plan = 1;
+  // IdempotencyKey deduplicates retries for the same planning intent.
+  string idempotency_key = 2;
+}
+
+// SubmitPlanBuildResponse returns the persisted operation key and initial state.
+message SubmitPlanBuildResponse {
+  // OperationKey is the parent Space World object key (os/build/operation/<id>).
+  string operation_key = 1;
+  // Operation is the persisted BuildOperation state.
+  BuildOperation operation = 2;
+}
+
+// SubmitStartBuildRequest submits a planned BuildOperation idempotently.
+message SubmitStartBuildRequest {
+  // OperationKey names the parent Space World os/build/operation object.
+  string operation_key = 1;
+  // RunId optionally identifies the run when OperationKey is omitted.
+  string run_id = 2;
+  // PlanDigest must match the frozen plan digest.
+  string plan_digest = 3;
+  // ExpectedWorkspaceRevision optionally fences submission to the observed revision.
+  uint64 expected_workspace_revision = 4;
+  // CommandId deduplicates retries of the same start command.
+  string command_id = 5;
+}
+
+// SubmitStartBuildResponse returns the updated BuildOperation state.
+message SubmitStartBuildResponse {
+  // OperationKey is the parent Space World object key.
+  string operation_key = 1;
+  // Operation is the updated persisted BuildOperation state.
+  BuildOperation operation = 2;
+}
+
+// WatchBuildOperationRequest subscribes to live BuildOperation updates in the parent Space World.
+message WatchBuildOperationRequest {
+  // OperationKey names the parent Space World os/build/operation object.
+  string operation_key = 1;
+  // OperationId optionally identifies the operation when OperationKey is omitted.
+  string operation_id = 2;
+}
+
+// WatchBuildTaskLogsRequest streams bounded incremental log lines for one Forge Task
+// in a run's isolated child Space with offset-based resume and optional final tail.
+message WatchBuildTaskLogsRequest {
+  // RunId identifies the build run.
+  string run_id = 1;
+  // ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+  string child_space_id = 2;
+  // TaskName identifies the step name inside the Plan (for example, "compile" or "pkg-busybox").
+  string task_name = 3;
+  // AfterSeq resumes strictly after this 1-based monotonic sequence number (0 starts from the beginning).
+  uint64 after_seq = 4;
+  // Follow keeps the stream open while the task is active; false returns available lines and closes.
+  bool follow = 5;
+  // IncludeFinalTail appends lines from the published .log output file once the task completes.
+  bool include_final_tail = 6;
+}
+
+// BuildLogLine is one monotonically sequenced log line from a Forge Task execution.
+message BuildLogLine {
+  // Seq is the 1-based monotonic sequence number within this task's log stream.
+  uint64 seq = 1;
+  // Level is the log severity (for example, "info", "warn", "error").
+  string level = 2;
+  // Text is the single log line content.
+  string text = 3;
+  // Timestamp records when this log entry was appended.
+  .google.protobuf.Timestamp timestamp = 4;
+  // FromFinalTail is true when this line came from the published final .log artifact.
+  bool from_final_tail = 5;
+}
+
+// WatchBuildTaskLogsResponse delivers one bounded batch of incremental log lines.
+message WatchBuildTaskLogsResponse {
+  // TaskName is the step name inside the Plan.
+  string task_name = 1;
+  // TaskState is the current Forge Task state string.
+  string task_state = 2;
+  // Complete is true when the Task reached TaskState_COMPLETE.
+  bool complete = 3;
+  // Failed is true when the Task failed with a non-canceled error.
+  bool failed = 4;
+  // Canceled is true when the Task completed with Canceled set.
+  bool canceled = 5;
+  // Lines holds newly available log lines with Seq > request.after_seq.
+  repeated BuildLogLine lines = 6;
+  // NextSeq is the highest sequence number delivered so far (pass as after_seq on reconnect).
+  uint64 next_seq = 7;
+  // Truncated is true when earlier live output exceeded the per-execution stream cap.
+  bool truncated = 8;
+}
+
+// RunTreeEntry describes one directory entry inside a child-Space UnixFS tree.
+message RunTreeEntry {
+  // Name is the entry's basename.
+  string name = 1;
+  // Path is the relative slash-separated path from the tree root.
+  string path = 2;
+  // IsDir is true for directories.
+  bool is_dir = 3;
+  // Size is the file length in bytes (zero for directories and symlinks).
+  int64 size = 4;
+  // Mode is the recorded POSIX file mode bits.
+  uint32 mode = 5;
+  // SymlinkTarget holds the link target when Mode includes a symlink bit.
+  string symlink_target = 6;
+}
+
+// BrowseRunTreeRequest lists one directory inside a verified child-Space UnixFS tree
+// belonging to a build run (step input, step output, or verified artifact).
+message BrowseRunTreeRequest {
+  // RunId identifies the build run.
+  string run_id = 1;
+  // ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+  string child_space_id = 2;
+  // RootRef optionally selects an exact BlockRef belonging to this run's task inputs or outputs.
+  string root_ref = 3;
+  // StepName optionally selects a step when resolving ArtifactName.
+  string step_name = 4;
+  // ArtifactName optionally selects an output tree name when RootRef is empty.
+  string artifact_name = 5;
+  // Path is the relative directory path inside the UnixFS tree ("" or "/" for root).
+  string path = 6;
+}
+
+// BrowseRunTreeResponse returns sorted entries for one directory in a child-Space UnixFS tree.
+message BrowseRunTreeResponse {
+  // RootRef is the resolved immutable UnixFS root BlockRef string.
+  string root_ref = 1;
+  // Path is the normalized relative directory path.
+  string path = 2;
+  // Verified reports whether the producing run reached verified terminal success.
+  bool verified = 3;
+  // Entries lists sorted directory entries (directories first, then files by name).
+  repeated RunTreeEntry entries = 4;
+}
+
+// ReadRunFileRequest reads a bounded byte slice from a regular file inside a
+// child-Space UnixFS tree belonging to a build run.
+message ReadRunFileRequest {
+  // RunId identifies the build run.
+  string run_id = 1;
+  // ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+  string child_space_id = 2;
+  // RootRef optionally selects an exact BlockRef belonging to this run's task inputs or outputs.
+  string root_ref = 3;
+  // StepName optionally selects a step when resolving ArtifactName.
+  string step_name = 4;
+  // ArtifactName optionally selects an output tree name when RootRef is empty.
+  string artifact_name = 5;
+  // Path is the relative file path inside the UnixFS tree.
+  string path = 6;
+  // Offset is the starting byte offset to read from.
+  uint64 offset = 7;
+  // MaxBytes bounds the number of bytes returned (defaults to 64 KiB, capped at 256 KiB).
+  uint32 max_bytes = 8;
+}
+
+// ReadRunFileResponse returns a bounded slice of one file from a child-Space UnixFS tree.
+message ReadRunFileResponse {
+  // RootRef is the resolved immutable UnixFS root BlockRef string.
+  string root_ref = 1;
+  // Path is the normalized relative file path.
+  string path = 2;
+  // Offset is the starting byte offset of Data.
+  uint64 offset = 3;
+  // TotalSize is the total byte length of the file.
+  int64 total_size = 4;
+  // Eof is true when Offset + len(Data) == TotalSize.
+  bool eof = 5;
+  // IsBinary is true when Data contains NUL bytes or invalid UTF-8 binary content.
+  bool is_binary = 6;
+  // Data holds the requested byte slice.
+  bytes data = 7;
+  // Sha256 holds the hex SHA-256 digest when the full file fits or was verified.
+  string sha256 = 8;
+  // Verified reports whether the producing run reached verified terminal success.
+  bool verified = 9;
+}
+
 // OSBuildService bridges saved SkiffOSWorkspace objects to isolated Forge
 // Sandbox builds over SpaceResource's authenticated StarPC mux.
 service OSBuildService {
@@ -660,4 +965,18 @@ service OSBuildService {
   rpc PromoteArtifact(PromoteArtifactRequest) returns (PromoteArtifactResponse);
   // ListBuildRuns lists known build runs for the Space or a specific workspace.
   rpc ListBuildRuns(ListBuildRunsRequest) returns (ListBuildRunsResponse);
+  // SubmitPlanBuild persists planning intent in the parent Space World and returns
+  // an operation key promptly while planning executes asynchronously.
+  rpc SubmitPlanBuild(SubmitPlanBuildRequest) returns (SubmitPlanBuildResponse);
+  // SubmitStartBuild submits a planned BuildOperation idempotently without duplicating Forge Jobs.
+  rpc SubmitStartBuild(SubmitStartBuildRequest) returns (SubmitStartBuildResponse);
+  // WatchBuildOperation streams persisted BuildOperation transitions without polling.
+  rpc WatchBuildOperation(WatchBuildOperationRequest) returns (stream BuildOperation);
+  // WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task with
+  // offset-based resume, follow, and optional final .log tail delivery.
+  rpc WatchBuildTaskLogs(WatchBuildTaskLogsRequest) returns (stream WatchBuildTaskLogsResponse);
+  // BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
+  rpc BrowseRunTree(BrowseRunTreeRequest) returns (BrowseRunTreeResponse);
+  // ReadRunFile reads a bounded byte slice from a file in a child-Space UnixFS tree.
+  rpc ReadRunFile(ReadRunFileRequest) returns (ReadRunFileResponse);
 }

@@ -3,6 +3,9 @@
 /* eslint-disable */
 
 import {
+  BrowseRunTreeRequest,
+  BrowseRunTreeResponse,
+  BuildOperation,
   BuildRunSnapshot,
   CancelBuildRunRequest,
   CancelBuildRunResponse,
@@ -14,9 +17,18 @@ import {
   PlanBuildResponse,
   PromoteArtifactRequest,
   PromoteArtifactResponse,
+  ReadRunFileRequest,
+  ReadRunFileResponse,
   StartBuildRequest,
   StartBuildResponse,
+  SubmitPlanBuildRequest,
+  SubmitPlanBuildResponse,
+  SubmitStartBuildRequest,
+  SubmitStartBuildResponse,
+  WatchBuildOperationRequest,
   WatchBuildRunRequest,
+  WatchBuildTaskLogsRequest,
+  WatchBuildTaskLogsResponse,
 } from './service.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
@@ -116,6 +128,74 @@ export const OSBuildServiceDefinition = {
       O: ListBuildRunsResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * SubmitPlanBuild persists planning intent in the parent Space World and returns
+     * an operation key promptly while planning executes asynchronously.
+     *
+     * @generated from rpc os.build.service.OSBuildService.SubmitPlanBuild
+     */
+    SubmitPlanBuild: {
+      name: 'SubmitPlanBuild',
+      I: SubmitPlanBuildRequest,
+      O: SubmitPlanBuildResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * SubmitStartBuild submits a planned BuildOperation idempotently without duplicating Forge Jobs.
+     *
+     * @generated from rpc os.build.service.OSBuildService.SubmitStartBuild
+     */
+    SubmitStartBuild: {
+      name: 'SubmitStartBuild',
+      I: SubmitStartBuildRequest,
+      O: SubmitStartBuildResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * WatchBuildOperation streams persisted BuildOperation transitions without polling.
+     *
+     * @generated from rpc os.build.service.OSBuildService.WatchBuildOperation
+     */
+    WatchBuildOperation: {
+      name: 'WatchBuildOperation',
+      I: WatchBuildOperationRequest,
+      O: BuildOperation,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task with
+     * offset-based resume, follow, and optional final .log tail delivery.
+     *
+     * @generated from rpc os.build.service.OSBuildService.WatchBuildTaskLogs
+     */
+    WatchBuildTaskLogs: {
+      name: 'WatchBuildTaskLogs',
+      I: WatchBuildTaskLogsRequest,
+      O: WatchBuildTaskLogsResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
+     *
+     * @generated from rpc os.build.service.OSBuildService.BrowseRunTree
+     */
+    BrowseRunTree: {
+      name: 'BrowseRunTree',
+      I: BrowseRunTreeRequest,
+      O: BrowseRunTreeResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ReadRunFile reads a bounded byte slice from a file in a child-Space UnixFS tree.
+     *
+     * @generated from rpc os.build.service.OSBuildService.ReadRunFile
+     */
+    ReadRunFile: {
+      name: 'ReadRunFile',
+      I: ReadRunFileRequest,
+      O: ReadRunFileResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -199,6 +279,68 @@ export interface OSBuildService {
     request: ListBuildRunsRequest,
     abortSignal?: AbortSignal,
   ): Promise<ListBuildRunsResponse>
+
+  /**
+   * SubmitPlanBuild persists planning intent in the parent Space World and returns
+   * an operation key promptly while planning executes asynchronously.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitPlanBuild
+   */
+  SubmitPlanBuild(
+    request: SubmitPlanBuildRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SubmitPlanBuildResponse>
+
+  /**
+   * SubmitStartBuild submits a planned BuildOperation idempotently without duplicating Forge Jobs.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitStartBuild
+   */
+  SubmitStartBuild(
+    request: SubmitStartBuildRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SubmitStartBuildResponse>
+
+  /**
+   * WatchBuildOperation streams persisted BuildOperation transitions without polling.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildOperation
+   */
+  WatchBuildOperation(
+    request: WatchBuildOperationRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<BuildOperation>
+
+  /**
+   * WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task with
+   * offset-based resume, follow, and optional final .log tail delivery.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildTaskLogs
+   */
+  WatchBuildTaskLogs(
+    request: WatchBuildTaskLogsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchBuildTaskLogsResponse>
+
+  /**
+   * BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
+   *
+   * @generated from rpc os.build.service.OSBuildService.BrowseRunTree
+   */
+  BrowseRunTree(
+    request: BrowseRunTreeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<BrowseRunTreeResponse>
+
+  /**
+   * ReadRunFile reads a bounded byte slice from a file in a child-Space UnixFS tree.
+   *
+   * @generated from rpc os.build.service.OSBuildService.ReadRunFile
+   */
+  ReadRunFile(
+    request: ReadRunFileRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadRunFileResponse>
 }
 
 /**
@@ -288,6 +430,74 @@ export interface OSBuildServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ListBuildRunsResponse>
+
+  /**
+   * SubmitPlanBuild persists planning intent in the parent Space World and returns
+   * an operation key promptly while planning executes asynchronously.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitPlanBuild
+   */
+  SubmitPlanBuild(
+    request: SubmitPlanBuildRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<SubmitPlanBuildResponse>
+
+  /**
+   * SubmitStartBuild submits a planned BuildOperation idempotently without duplicating Forge Jobs.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitStartBuild
+   */
+  SubmitStartBuild(
+    request: SubmitStartBuildRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<SubmitStartBuildResponse>
+
+  /**
+   * WatchBuildOperation streams persisted BuildOperation transitions without polling.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildOperation
+   */
+  WatchBuildOperation(
+    request: WatchBuildOperationRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<BuildOperation>
+
+  /**
+   * WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task with
+   * offset-based resume, follow, and optional final .log tail delivery.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildTaskLogs
+   */
+  WatchBuildTaskLogs(
+    request: WatchBuildTaskLogsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchBuildTaskLogsResponse>
+
+  /**
+   * BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
+   *
+   * @generated from rpc os.build.service.OSBuildService.BrowseRunTree
+   */
+  BrowseRunTree(
+    request: BrowseRunTreeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<BrowseRunTreeResponse>
+
+  /**
+   * ReadRunFile reads a bounded byte slice from a file in a child-Space UnixFS tree.
+   *
+   * @generated from rpc os.build.service.OSBuildService.ReadRunFile
+   */
+  ReadRunFile(
+    request: ReadRunFileRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ReadRunFileResponse>
 }
 
 export const OSBuildServiceServiceName = OSBuildServiceDefinition.typeName
@@ -305,6 +515,12 @@ export class OSBuildServiceClient implements OSBuildService {
     this.InspectArtifactTree = this.InspectArtifactTree.bind(this)
     this.PromoteArtifact = this.PromoteArtifact.bind(this)
     this.ListBuildRuns = this.ListBuildRuns.bind(this)
+    this.SubmitPlanBuild = this.SubmitPlanBuild.bind(this)
+    this.SubmitStartBuild = this.SubmitStartBuild.bind(this)
+    this.WatchBuildOperation = this.WatchBuildOperation.bind(this)
+    this.WatchBuildTaskLogs = this.WatchBuildTaskLogs.bind(this)
+    this.BrowseRunTree = this.BrowseRunTree.bind(this)
+    this.ReadRunFile = this.ReadRunFile.bind(this)
   }
   /**
    * PlanBuild validates pins and approved Device, creates an isolated run sub-Space,
@@ -441,5 +657,121 @@ export class OSBuildServiceClient implements OSBuildService {
       abortSignal || undefined,
     )
     return ListBuildRunsResponse.fromBinary(result)
+  }
+
+  /**
+   * SubmitPlanBuild persists planning intent in the parent Space World and returns
+   * an operation key promptly while planning executes asynchronously.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitPlanBuild
+   */
+  async SubmitPlanBuild(
+    request: SubmitPlanBuildRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SubmitPlanBuildResponse> {
+    const requestMsg = SubmitPlanBuildRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      OSBuildServiceDefinition.methods.SubmitPlanBuild.name,
+      SubmitPlanBuildRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return SubmitPlanBuildResponse.fromBinary(result)
+  }
+
+  /**
+   * SubmitStartBuild submits a planned BuildOperation idempotently without duplicating Forge Jobs.
+   *
+   * @generated from rpc os.build.service.OSBuildService.SubmitStartBuild
+   */
+  async SubmitStartBuild(
+    request: SubmitStartBuildRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SubmitStartBuildResponse> {
+    const requestMsg = SubmitStartBuildRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      OSBuildServiceDefinition.methods.SubmitStartBuild.name,
+      SubmitStartBuildRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return SubmitStartBuildResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchBuildOperation streams persisted BuildOperation transitions without polling.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildOperation
+   */
+  WatchBuildOperation(
+    request: WatchBuildOperationRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<BuildOperation> {
+    const requestMsg = WatchBuildOperationRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      OSBuildServiceDefinition.methods.WatchBuildOperation.name,
+      WatchBuildOperationRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(BuildOperation)(result)
+  }
+
+  /**
+   * WatchBuildTaskLogs streams bounded incremental log lines for a Forge Task with
+   * offset-based resume, follow, and optional final .log tail delivery.
+   *
+   * @generated from rpc os.build.service.OSBuildService.WatchBuildTaskLogs
+   */
+  WatchBuildTaskLogs(
+    request: WatchBuildTaskLogsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchBuildTaskLogsResponse> {
+    const requestMsg = WatchBuildTaskLogsRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      OSBuildServiceDefinition.methods.WatchBuildTaskLogs.name,
+      WatchBuildTaskLogsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchBuildTaskLogsResponse)(result)
+  }
+
+  /**
+   * BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
+   *
+   * @generated from rpc os.build.service.OSBuildService.BrowseRunTree
+   */
+  async BrowseRunTree(
+    request: BrowseRunTreeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<BrowseRunTreeResponse> {
+    const requestMsg = BrowseRunTreeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      OSBuildServiceDefinition.methods.BrowseRunTree.name,
+      BrowseRunTreeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return BrowseRunTreeResponse.fromBinary(result)
+  }
+
+  /**
+   * ReadRunFile reads a bounded byte slice from a file in a child-Space UnixFS tree.
+   *
+   * @generated from rpc os.build.service.OSBuildService.ReadRunFile
+   */
+  async ReadRunFile(
+    request: ReadRunFileRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadRunFileResponse> {
+    const requestMsg = ReadRunFileRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      OSBuildServiceDefinition.methods.ReadRunFile.name,
+      ReadRunFileRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ReadRunFileResponse.fromBinary(result)
   }
 }

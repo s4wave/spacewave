@@ -15,6 +15,21 @@ enum SystemSourceMode {
   SYSTEM_SOURCE_MODE_SPACEWAVE_OS = 3;
 }
 
+// DownloadsMode selects whether offline Buildroot archives come from the
+// Space's shared growing UnixFS downloads cache or an explicit fixed snapshot.
+enum DownloadsMode {
+  // DOWNLOADS_MODE_UNKNOWN uses the Space's growing cache when no fixed pin is set,
+  // or preserves fixed-snapshot behavior when downloads_source_key is already set.
+  DOWNLOADS_MODE_UNKNOWN = 0;
+  // DOWNLOADS_MODE_SHARED_CACHE uses the Space's growing UnixFS downloads cache,
+  // verifying new archives against pinned package metadata and freezing an immutable
+  // root per build plan.
+  DOWNLOADS_MODE_SHARED_CACHE = 1;
+  // DOWNLOADS_MODE_FIXED_SNAPSHOT pins one explicit read-only UnixFS downloads tree
+  // (downloads_source_key + downloads_revision) under Advanced settings.
+  DOWNLOADS_MODE_FIXED_SNAPSHOT = 2;
+}
+
 // SkiffOSLayer references one ordered configuration layer inside a Spacewave
 // OS Workspace (matching SkiffOS SKIFF_CONFIG composition).
 message SkiffOSLayer {
@@ -105,6 +120,11 @@ message SkiffOSWorkspace {
   // DownloadsRevision pins the immutable UnixFS root BlockRef digest for
   // DownloadsSourceKey (required whenever DownloadsSourceKey is set).
   string downloads_revision = 23;
+  // DownloadsMode selects shared growing Space cache vs explicit fixed snapshot.
+  DownloadsMode downloads_mode = 24;
+  // DownloadsCacheKey optionally selects a specific Space UnixFS downloads cache object
+  // when DownloadsMode is DOWNLOADS_MODE_SHARED_CACHE.
+  string downloads_cache_key = 25;
 }
 
 // SystemSourceProviderKind identifies one supported Linux system source provider.
