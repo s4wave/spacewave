@@ -61,6 +61,10 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 				Usage:   "watch for changes (append mode)",
 				EnvVars: []string{"SPACEWAVE_WATCH"},
 			},
+			&cli.BoolFlag{
+				Name:  "root-refs",
+				Usage: "add each object's root block ref to the table, reading each object once",
+			},
 		},
 		Action: func(c *cli.Context) error {
 			// Mount the session, Space and World engine.
@@ -83,13 +87,13 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 				defer engineCleanup()
 
 				// List once, or again after each World change when watching.
-				prefix, watch, outputFormat := c.String("prefix"), c.Bool("watch"), c.String("output")
+				prefix, watch, outputFormat, rootRefs := c.String("prefix"), c.Bool("watch"), c.String("output"), c.Bool("root-refs")
 				for {
 					seqno, err := engine.GetSeqno(ctx)
 					if err != nil {
 						return errors.Wrap(err, "get world seqno")
 					}
-					if err := streamWorldContents(ctx, os.Stdout, engine, prefix, outputFormat); err != nil {
+					if err := streamWorldContents(ctx, os.Stdout, engine, prefix, outputFormat, rootRefs); err != nil {
 						return err
 					}
 					if !watch {
@@ -182,8 +186,8 @@ func buildObjectInfoCommand(statePath *string, sessionIdx *uint, spaceID *string
 						if bucketID := rootRef.GetBucketId(); bucketID != "" {
 							fields = append(fields, [2]string{"Bucket", bucketID})
 						}
-						if h := rootRef.GetRootRef().GetHash(); len(h.GetHash()) > 0 {
-							fields = append(fields, [2]string{"Hash", h.GetHashType().String() + " (" + strconv.Itoa(len(h.GetHash())) + " bytes)"})
+						if root := rootRef.GetRootRef(); !root.GetEmpty() {
+							fields = append(fields, [2]string{"Root Ref", root.MarshalString()})
 						}
 					}
 				}

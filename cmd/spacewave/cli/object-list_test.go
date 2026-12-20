@@ -117,7 +117,7 @@ func TestStreamObjectsBeforeLastPage(t *testing.T) {
 			}
 
 			// Stream both pages.
-			if err := streamObjects(ctx, w, l, "", format); err != nil {
+			if err := streamObjects(ctx, w, l, "", format, nil); err != nil {
 				t.Fatal(err)
 			}
 
@@ -161,7 +161,7 @@ func TestStreamObjectsTable(t *testing.T) {
 			// Stream the pages as a table.
 			var buf bytes.Buffer
 			l := &fakeLister{failAt: -1, pages: tt.pages}
-			if err := streamObjects(context.Background(), &buf, l, "", "text"); err != nil {
+			if err := streamObjects(context.Background(), &buf, l, "", "text", nil); err != nil {
 				t.Fatal(err)
 			}
 
@@ -170,6 +170,40 @@ func TestStreamObjectsTable(t *testing.T) {
 				t.Fatalf("output %q, want %q", buf.String(), tt.want)
 			}
 		})
+	}
+}
+
+// TestStreamObjectsRootRefs adds each object's root ref as a third column,
+// stops at the first failed read, and refuses the formats without the column.
+func TestStreamObjectsRootRefs(t *testing.T) {
+	// Name a root for a-0 only and fail the read of b-0.
+	roots := func(_ context.Context, key string) (string, error) {
+		switch key {
+		case "a-0":
+			return "2W1Mref", nil
+		case "b-0":
+			return "", errors.New("gone")
+		}
+		return "", nil
+	}
+	pages := [][]*world_types.ObjectMetadata{objPage("a", 2, "t"), typePage("x"), objPage("b", 1, "u")}
+
+	// Stream the table and stop at the failed read after the first page.
+	var buf bytes.Buffer
+	err := streamObjects(context.Background(), &buf, &fakeLister{failAt: -1, pages: pages}, "", "text", roots)
+	if err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Fatalf("streaming returned %v, want the root read failure", err)
+	}
+	if want := "KEY  TYPE  ROOT REF\na-0  t     2W1Mref\na-1  t\n"; buf.String() != want {
+		t.Fatalf("output %q, want %q", buf.String(), want)
+	}
+
+	// Refuse JSON and YAML before reading a page.
+	for _, format := range []string{"json", "yaml"} {
+		l := &fakeLister{failAt: -1, pages: pages}
+		if err := streamObjects(context.Background(), &buf, l, "", format, roots); err == nil || l.calls != 0 {
+			t.Fatalf("%s with root refs returned %v after %d reads, want a refusal before any", format, err, l.calls)
+		}
 	}
 }
 
@@ -200,7 +234,7 @@ func TestStreamObjectsJSON(t *testing.T) {
 
 			// Stream the same pages.
 			var buf bytes.Buffer
-			if err := streamObjects(context.Background(), &buf, &fakeLister{failAt: -1, pages: tt.pages}, "", "json"); err != nil {
+			if err := streamObjects(context.Background(), &buf, &fakeLister{failAt: -1, pages: tt.pages}, "", "json", nil); err != nil {
 				t.Fatal(err)
 			}
 			if buf.String() != string(want)+"\n" {
@@ -218,7 +252,7 @@ func TestStreamObjectsPageError(t *testing.T) {
 			// Stream pages whose second read fails.
 			var buf bytes.Buffer
 			l := &fakeLister{failAt: 1, pages: [][]*world_types.ObjectMetadata{objPage("a", 2, "t"), objPage("b", 2, "t")}}
-			err := streamObjects(context.Background(), &buf, l, "", format)
+			err := streamObjects(context.Background(), &buf, l, "", format, nil)
 			if err == nil || !strings.Contains(err.Error(), "list objects: boom") {
 				t.Fatalf("error %v, want list objects: boom", err)
 			}

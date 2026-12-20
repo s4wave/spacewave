@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
@@ -23,9 +24,40 @@ type objectLister interface {
 	ListObjects(ctx context.Context, prefix, delimiter, startAfter string, limit uint32) (objects []*world_types.ObjectMetadata, prefixes []string, more bool, err error)
 }
 
-// withObjectLister runs fn with the objects of engine read from one World
-// transaction, which it discards afterwards.
-func withObjectLister(ctx context.Context, engine *sdk_engine.SDKEngine, fn func(objectLister) error) error {
+// objectRootRef returns the BlockRef, in B58, that the root of the object at
+// key names, or "" when the object has no root block.
+type objectRootRef func(ctx context.Context, key string) (string, error)
+
+// txRootRef reads each object's root ref from tx, the transaction the listing
+// reads, with one GetObject and one GetRootRef call per object.
+func txRootRef(tx world.WorldState) objectRootRef {
+	return func(ctx context.Context, key string) (string, error) {
+		// Look up the object the listing just returned.
+		obj, found, err := tx.GetObject(ctx, key)
+		defer world.ReleaseObjectState(obj)
+		if err != nil {
+			return "", errors.Wrapf(err, "get object %q", key)
+		}
+		if !found {
+			return "", errors.Errorf("listed object %q is missing from the same transaction", key)
+		}
+
+		// Read its root ref.
+		ref, _, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return "", errors.Wrapf(err, "root ref of object %q", key)
+		}
+		if root := ref.GetRootRef(); !root.GetEmpty() {
+			return root.MarshalString(), nil
+		}
+		return "", nil
+	}
+}
+
+// withObjectLister runs fn with a World transaction of engine, which it
+// discards afterwards. The transaction lists the objects and reads their
+// state.
+func withObjectLister(ctx context.Context, engine *sdk_engine.SDKEngine, fn func(*sdk_engine.SDKTx) error) error {
 	// Read every page from one World transaction.
 	tx, err := engine.NewTransaction(ctx, false)
 	if err != nil {
@@ -98,8 +130,8 @@ func collectWorldContents(ctx context.Context, lister objectLister, prefix strin
 // so a large Space never needs one oversized response, and returns them all.
 // Object type registrations are listed as types.
 func listWorldContents(ctx context.Context, engine *sdk_engine.SDKEngine, prefix string) (wc *space_world.WorldContents, err error) {
-	err = withObjectLister(ctx, engine, func(l objectLister) error {
-		wc, err = collectWorldContents(ctx, l, prefix)
+	err = withObjectLister(ctx, engine, func(tx *sdk_engine.SDKTx) error {
+		wc, err = collectWorldContents(ctx, tx, prefix)
 		return err
 	})
 	return wc, err
@@ -110,15 +142,28 @@ func listWorldContents(ctx context.Context, engine *sdk_engine.SDKEngine, prefix
 // Text output is a key and type table aligned per page, with one header. JSON
 // output is the one WorldContents document, whose arrays grow as pages arrive.
 // A failure leaves the rows already written, and a JSON document unfinished.
-// YAML sorts the document's keys, so it is collected and written once.
-func streamWorldContents(ctx context.Context, w io.Writer, engine *sdk_engine.SDKEngine, prefix, outputFormat string) error {
-	return withObjectLister(ctx, engine, func(l objectLister) error {
-		return streamObjects(ctx, w, l, prefix, outputFormat)
+// YAML sorts the document's keys, so it is collected and written once. With
+// rootRefs the table adds each object's root ref, read in the same
+// transaction.
+func streamWorldContents(ctx context.Context, w io.Writer, engine *sdk_engine.SDKEngine, prefix, outputFormat string, rootRefs bool) error {
+	return withObjectLister(ctx, engine, func(tx *sdk_engine.SDKTx) error {
+		var roots objectRootRef
+		if rootRefs {
+			roots = txRootRef(tx)
+		}
+		return streamObjects(ctx, w, tx, prefix, outputFormat, roots)
 	})
 }
 
-// streamObjects writes the objects l lists under prefix in outputFormat.
-func streamObjects(ctx context.Context, w io.Writer, l objectLister, prefix, outputFormat string) error {
+// streamObjects writes the objects l lists under prefix in outputFormat. A
+// non-nil roots adds the ROOT REF column, which only the table has.
+func streamObjects(ctx context.Context, w io.Writer, l objectLister, prefix, outputFormat string, roots objectRootRef) error {
+	// Refuse the root column in the formats that have no place for it.
+	if roots != nil && (outputFormat == "json" || outputFormat == "yaml") {
+		return errors.New("--root-refs prints only the table output")
+	}
+
+	// Write the format.
 	switch outputFormat {
 	case "json":
 		return streamWorldContentsJSON(ctx, w, l, prefix)
@@ -133,12 +178,13 @@ func streamObjects(ctx context.Context, w io.Writer, l objectLister, prefix, out
 		}
 		return formatOutput(data, outputFormat)
 	}
-	return streamWorldContentsTable(ctx, w, l, prefix)
+	return streamWorldContentsTable(ctx, w, l, prefix, roots)
 }
 
 // streamWorldContentsTable writes each page's objects as table rows, with the
-// header before the first row, and "no objects" when there are none.
-func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, prefix string) error {
+// header before the first row, and "no objects" when there are none. A
+// non-nil roots fills a third column with each object's root ref.
+func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, prefix string, roots objectRootRef) error {
 	// Write each page's rows as the page arrives.
 	wrote := false
 	err := eachObjectPage(ctx, l, prefix, func(page []*world_types.ObjectMetadata) error {
@@ -152,9 +198,20 @@ func streamWorldContentsTable(ctx context.Context, w io.Writer, l objectLister, 
 		var rows [][]string
 		if !wrote {
 			rows = append(rows, []string{"KEY", "TYPE"})
+			if roots != nil {
+				rows[0] = append(rows[0], "ROOT REF")
+			}
 		}
 		for _, obj := range objs {
-			rows = append(rows, []string{obj.GetObjectKey(), obj.GetObjectType()})
+			row := []string{obj.GetObjectKey(), obj.GetObjectType()}
+			if roots != nil {
+				ref, err := roots(ctx, obj.GetObjectKey())
+				if err != nil {
+					return err
+				}
+				row = append(row, ref)
+			}
+			rows = append(rows, row)
 		}
 		var buf bytes.Buffer
 		writeTable(&buf, "", rows)

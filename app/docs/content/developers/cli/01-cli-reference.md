@@ -76,10 +76,11 @@ generate` writes a PEM backup key.
 - `space object list|info|graph|create|delete`
 - `fs ls|cat|mkdir|rm|write|mv|stat`
 
-`space object list --watch` keeps printing the list as it changes. `fs`
-commands accept a path to an object, an object plus a path inside its files, or
-a full web-style URI. `space object create` can create built-in kinds such as
-UnixFS, Git, and Canvas, as well as other object types.
+`space object list --watch` keeps printing the list as it changes, and
+`--root-refs` adds each object's root block ref. `space object info` prints the
+root ref too. `fs` commands accept a path to an object, an object plus a path
+inside its files, or a full web-style URI. `space object create` can create
+built-in kinds such as UnixFS, Git, and Canvas, as well as other object types.
 
 ## Features and devices
 
