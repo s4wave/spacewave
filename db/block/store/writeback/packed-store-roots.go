@@ -15,6 +15,17 @@ func (s *PackedStore) HoldsRoots() bool {
 // PinRoot forwards a reader pin to the local store. A block held in the Log
 // without a local record, such as one diverted before external child lists
 // existed, is landed in the local store under a stage before pinning.
+//
+// The stage first lands the block external, as every diverted write does: a
+// Volume that keeps child lists records it by its list, which the pin then
+// finds. A Volume that dropped its lists records nothing for an external
+// entry, so the pin still misses; the stage then stores the block's bytes,
+// which such a Volume finds, and the pin holds it. The stage and the pin are
+// separate transactions, so only a record the stage leaves bridges them.
+//
+// Cost: one local pin; for a block the local store lacks, one Log read, one
+// staged put and a second pin; on a Volume that dropped its lists, one more
+// staged put of the bytes and a third pin.
 func (s *PackedStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
 	// Pin on the local store first; only a missing block falls back to the Log.
 	release, err := block.PinRoot(ctx, s.local, ref)
@@ -31,7 +42,21 @@ func (s *PackedStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(),
 		return nil, err
 	}
 
-	// Land the Log block in the local store under a stage until the pin holds it.
+	// Land the Log block in the local store under a stage until the pin
+	// holds it, then with its bytes when the external entry left no record.
+	release, err = s.stagePin(ctx, entry)
+	if !entry.External || !errors.Is(err, block.ErrNotFound) {
+		return release, err
+	}
+	stored := *entry
+	stored.External = false
+	return s.stagePin(ctx, &stored)
+}
+
+// stagePin puts entry in the local store under a stage, then pins its block
+// before releasing the stage.
+func (s *PackedStore) stagePin(ctx context.Context, entry *block.PutBatchEntry) (func(), error) {
+	// Hold the put under the stage until the pin holds the block.
 	staged, releaseStage, err := block.OpenStage(ctx, s.local)
 	if err != nil {
 		return nil, err
@@ -40,7 +65,7 @@ func (s *PackedStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(),
 	if _, err := staged.PutBlockBatch(ctx, []*block.PutBatchEntry{entry}); err != nil {
 		return nil, err
 	}
-	return block.PinRoot(ctx, s.local, ref)
+	return block.PinRoot(ctx, s.local, entry.Ref)
 }
 
 // OpenStage opens a stage on the local store and wraps it, so staged writes
