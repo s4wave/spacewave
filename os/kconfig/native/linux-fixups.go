@@ -108,7 +108,7 @@ func resolveBuildrootKernelPlan(
 	req *os_kconfig.EvaluateRequest,
 ) (*buildrootKernelPlan, error) {
 	// Skip Buildroot fixup extraction when SourceRoot does not contain a Buildroot tree.
-	brDir, err := locateBuildrootDir(req.SourceRoot)
+	brDir, err := locateBuildrootDir(req.SourceRoot, req.ToolBuildrootDir)
 	if err != nil {
 		if strings.TrimSpace(req.BuildrootHostDir) != "" {
 			return nil, errors.Wrap(os_kconfig.ErrMissingSource, "buildroot_host_dir requires a Buildroot tree under source_root")

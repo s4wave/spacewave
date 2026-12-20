@@ -7,6 +7,9 @@ type EvaluateRequest struct {
 	Domain KconfigDomain
 	// SourceRoot holds the read-only SkiffOS or Buildroot root directory path.
 	SourceRoot string
+	// ToolBuildrootDir is supplied only by the sandbox helper, never by the wire request.
+	// A detached SkiffOS layer tree uses the same read-only Buildroot as the build.
+	ToolBuildrootDir string
 	// ScratchDir holds an isolated writable scratch directory for tool builds and outputs.
 	ScratchDir string
 	// WorkspaceName names the SKIFF_WORKSPACE override namespace.

@@ -54,6 +54,9 @@ func run(args []string) error {
 		return fmt.Errorf("decode request: %w", err)
 	}
 
+	// Detached SkiffOS inputs keep the tool tree separate from layer paths.
+	evalReq.ToolBuildrootDir = "/opt/buildroot"
+
 	// Execute the requested Kconfig pass inside this sandbox container.
 	engine := os_kconfig_native.NewNativeEngine()
 	var outBytes []byte
