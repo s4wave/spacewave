@@ -9,21 +9,6 @@ import (
 // errNotImplemented is returned by newly declared RPCs until their implementation commits land.
 var errNotImplemented = errors.New("os/build/service: rpc not yet implemented")
 
-// SubmitPlanBuild persists planning intent in the parent Space World and returns an operation key.
-func (s *Service) SubmitPlanBuild(_ context.Context, _ *SubmitPlanBuildRequest) (*SubmitPlanBuildResponse, error) {
-	return nil, errNotImplemented
-}
-
-// SubmitStartBuild submits a planned BuildOperation idempotently.
-func (s *Service) SubmitStartBuild(_ context.Context, _ *SubmitStartBuildRequest) (*SubmitStartBuildResponse, error) {
-	return nil, errNotImplemented
-}
-
-// WatchBuildOperation streams persisted BuildOperation transitions without polling.
-func (s *Service) WatchBuildOperation(_ *WatchBuildOperationRequest, _ SRPCOSBuildService_WatchBuildOperationStream) error {
-	return errNotImplemented
-}
-
 // BrowseRunTree lists entries in a verified child-Space UnixFS tree belonging to a build run.
 func (s *Service) BrowseRunTree(_ context.Context, _ *BrowseRunTreeRequest) (*BrowseRunTreeResponse, error) {
 	return nil, errNotImplemented
