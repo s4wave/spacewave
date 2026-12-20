@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/go-git/go-git/v6/storage"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
 	hydra_git "github.com/s4wave/spacewave/db/git"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -31,8 +32,17 @@ type Store struct {
 	packTree kvtx.BlockTx
 	// packCache retains decoded indexes for the Store lifetime.
 	packCache map[plumbing.Hash]*storePackCacheEntry
+	// packOrder holds decoded pack entries in MRU order for in-memory lookups.
+	packOrder []*storePackCacheEntry
+	// packIndexLoaded reports that packCache and packOrder reflect packTree.
+	packIndexLoaded bool
 	// packLRU orders open data readers from newest to oldest.
 	packLRU *list.List
+	// packChunkPool shares a single bounded decoded chunk cache across all
+	// packfile readers in this Store so multi-pack walks never thrash chunks.
+	packChunkPool *blob.ChunkPool
+	// nextPackPoolKey assigns unique owner IDs within packChunkPool.
+	nextPackPoolKey uint64
 	// objectCache is shared by all pack readers in this Store.
 	objectCache *cache.ObjectLRU
 
@@ -124,13 +134,16 @@ func (r *Store) Commit() error {
 
 // Close closes the store, canceling the context.
 func (r *Store) Close() error {
-	// Close cached packfile readers and cancel the Store context.
+	// Close cached packfile readers, release shared chunks, and cancel context.
 	for _, entry := range r.packCache {
 		if entry.pack != nil {
 			_ = entry.pack.Close()
 		}
 	}
 	r.packCache = nil
+	r.packOrder = nil
+	r.packIndexLoaded = false
+	r.packChunkPool.Clear()
 	r.ctxCancel()
 	return nil
 }
@@ -233,10 +246,14 @@ func (r *Store) setBlockTransaction(btx *block.Transaction, bcs *block.Cursor) e
 		return err
 	}
 
-	// Initialize packfile reader tracking for the new transaction.
+	// Initialize packfile reader tracking and shared chunk pool for the new tx.
+	r.packChunkPool.Clear()
 	r.btx, r.bcs = btx, bcs
 	r.packCache = make(map[plumbing.Hash]*storePackCacheEntry)
+	r.packOrder = nil
+	r.packIndexLoaded = false
 	r.packLRU = list.New()
+	r.packChunkPool = blob.NewChunkPool(packfileChunkPoolLimit)
 
 	// Match go-git's 96 MiB default once per Store, rather than once per pack.
 	r.objectCache = cache.NewObjectLRU(cache.DefaultMaxSize)

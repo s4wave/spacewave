@@ -82,6 +82,13 @@ func (r *Reader) SetChunkCacheLimit(limit int) {
 	r.chunkCache.setLimit(limit)
 }
 
+// SetChunkPool attaches a shared bounded ChunkPool under owner so multiple
+// Readers share one chunk memory budget without evicting hot chunks when
+// Readers close and reopen.
+func (r *Reader) SetChunkPool(pool *ChunkPool, owner uint64) {
+	r.chunkCache.setPool(pool, owner)
+}
+
 // Read implements the reader interface.
 // Read and Seek must not run concurrently.
 func (r *Reader) Read(p []byte) (n int, err error) {

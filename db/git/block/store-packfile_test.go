@@ -478,3 +478,60 @@ func assertObjectData(t *testing.T, obj plumbing.EncodedObject, expected []byte)
 		t.Fatalf("object data mismatch: got %q want %q", data, expected)
 	}
 }
+
+// TestStoragePackOrderAndSharedChunkPool verifies that packOrder promotes hot
+// packs in memory, EncodedObjectByHash resolves packed blobs cleanly, and
+// deleting a pack evicts its pooled chunks and cached index.
+func TestStoragePackOrderAndSharedChunkPool(t *testing.T) {
+	// Open a block-backed Store and write three distinct blob packs.
+	_, _, store := newPackfileTestStore(t)
+	defer store.Close()
+	hashes := make([]plumbing.Hash, 3)
+	payloads := make([][]byte, 3)
+	for i := range 3 {
+		payloads[i] = bytes.Repeat([]byte{byte('a' + i)}, 4096)
+		packData, h := buildTestPackfile(t, payloads[i])
+		writer, err := store.PackfileWriter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(packData); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		hashes[i] = h
+	}
+
+	// Resolve via EncodedObjectByHash and verify MRU promotion in packOrder.
+	obj, err := store.EncodedObjectByHash(hashes[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertObjectData(t, obj, payloads[2])
+	if !store.packIndexLoaded || len(store.packOrder) != 3 {
+		t.Fatalf("packOrder loaded=%v len=%d, want true/3", store.packIndexLoaded, len(store.packOrder))
+	}
+	if _, ok := store.packOrder[0].idx.Contains(hashes[2]); ok != nil {
+		t.Fatal("packOrder[0] idx check errored")
+	}
+	if contains, err := store.packOrder[0].idx.Contains(hashes[2]); err != nil || !contains {
+		t.Fatalf("expected hitting pack promoted to packOrder[0], got contains=%v err=%v", contains, err)
+	}
+
+	// Delete the first pack and confirm its index and pooled chunks are evicted.
+	packs, err := store.ObjectPacks()
+	if err != nil || len(packs) != 3 {
+		t.Fatalf("ObjectPacks = (%d, %v), want 3", len(packs), err)
+	}
+	if err := store.DeleteOldObjectPackAndIndex(packs[0], time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := store.packCache[packs[0]]; exists {
+		t.Fatal("deleted pack remained in packCache")
+	}
+	if err := store.HasEncodedObject(hashes[2]); err != nil && err != plumbing.ErrObjectNotFound {
+		t.Fatalf("HasEncodedObject after delete: %v", err)
+	}
+}

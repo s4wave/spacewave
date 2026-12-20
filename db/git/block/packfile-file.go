@@ -31,12 +31,31 @@ type PackfileFile struct {
 
 // NewPackfileFile opens a read-only file at a blob cursor owned by the caller.
 func NewPackfileFile(ctx context.Context, name string, cursor *block.Cursor) (*PackfileFile, error) {
-	// Open the immutable pack blob and determine its file size.
+	return NewPackfileFileWithPool(ctx, name, cursor, nil, 0)
+}
+
+// NewPackfileFileWithPool opens a read-only packfile backed by cursor, sharing
+// chunk data through pool under poolKey when pool is non-nil (or falling back
+// to a private packfileChunkCacheLimit cache otherwise).
+func NewPackfileFileWithPool(
+	ctx context.Context,
+	name string,
+	cursor *block.Cursor,
+	pool *blob.ChunkPool,
+	poolKey uint64,
+) (*PackfileFile, error) {
+	// Open the immutable pack blob and attach either the shared pool or local cache.
 	reader, err := blob.NewReader(ctx, cursor)
 	if err != nil {
 		return nil, err
 	}
-	reader.SetChunkCacheLimit(packfileChunkCacheLimit)
+	if pool != nil {
+		reader.SetChunkPool(pool, poolKey)
+	} else {
+		reader.SetChunkCacheLimit(packfileChunkCacheLimit)
+	}
+
+	// Determine the file size and rewind to the pack start.
 	size, err := reader.Seek(0, io.SeekEnd)
 	if err != nil {
 		_ = reader.Close()

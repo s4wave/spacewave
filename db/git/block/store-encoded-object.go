@@ -238,14 +238,28 @@ func (r *Store) EncodedObject(ot plumbing.ObjectType, oh plumbing.Hash) (plumbin
 	}
 
 	// Find a loose object by type, falling back to packed storage.
+	encObj, err := r.lookupLooseObject(ot, oh)
+	if err != nil {
+		if err == plumbing.ErrObjectNotFound {
+			return r.lookupPackedObject(ot, oh)
+		}
+		return nil, err
+	}
+	return encObj, nil
+}
+
+// lookupLooseObject resolves a loose encoded object of type ot by hash oh
+// without falling back to packfiles.
+func (r *Store) lookupLooseObject(ot plumbing.ObjectType, oh plumbing.Hash) (plumbing.EncodedObject, error) {
+	// Find a loose object by type.
 	key, err := r.buildEncodedObjectKey(ot, oh)
 	if err != nil {
 		return nil, err
 	}
 	encObj, encObjCs, err := r.lookupEncodedObject(key)
 	if err != nil || encObj == nil {
-		if err == plumbing.ErrObjectNotFound {
-			return r.lookupPackedObject(ot, oh)
+		if err == plumbing.ErrObjectNotFound || encObj == nil {
+			return nil, plumbing.ErrObjectNotFound
 		}
 		return nil, err
 	}
@@ -284,15 +298,16 @@ func (r *Store) EncodedObjectByHash(ph plumbing.Hash) (plumbing.EncodedObject, e
 		}
 	}
 
+	// Check loose objects across all types first so packed objects are probed once.
 	for i := EncodedObjectType(1); i <= EncodedObjectType_EncodedObjectType_MAX; i++ {
-		encObj, err := r.EncodedObject(i.ToObjectType(), ph)
+		encObj, err := r.lookupLooseObject(i.ToObjectType(), ph)
 		if err != nil {
 			if err != plumbing.ErrObjectNotFound {
 				return nil, err
 			}
-		} else if encObj != nil {
-			return encObj, nil
+			continue
 		}
+		return encObj, nil
 	}
 	return r.lookupPackedObject(plumbing.AnyObject, ph)
 }
@@ -357,17 +372,14 @@ func (r *Store) HasEncodedObject(ph plumbing.Hash) error {
 		}
 	}
 
-	// Search pack indexes while keeping their data readers closed.
+	// Search decoded pack indexes in memory while keeping data readers closed.
 	if r.packTree == nil {
 		return plumbing.ErrObjectNotFound
 	}
-	it := r.packTree.BlockIterate(r.ctx, nil, false, false)
-	defer it.Close()
-	for it.Next() {
-		entry, err := r.packCacheEntry(it.ValueCursor())
-		if err != nil {
-			return err
-		}
+	if err := r.ensurePackIndexLoaded(); err != nil {
+		return err
+	}
+	for _, entry := range r.packOrder {
 		contains, err := entry.idx.Contains(ph)
 		if err != nil {
 			return err
@@ -375,11 +387,6 @@ func (r *Store) HasEncodedObject(ph plumbing.Hash) error {
 		if contains {
 			return nil
 		}
-	}
-
-	// Propagate index traversal failures before reporting an absent hash.
-	if err := it.Err(); err != nil {
-		return err
 	}
 	return plumbing.ErrObjectNotFound
 }

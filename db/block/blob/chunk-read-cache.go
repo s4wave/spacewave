@@ -21,6 +21,10 @@ type chunkReadCache struct {
 	entries []chunkReadCacheEntry
 	// ahead is the streaming read-ahead window, or nil for random access.
 	ahead *chunkReadAhead
+	// pool is an optional shared bounded LRU pool across multiple Readers.
+	pool *ChunkPool
+	// poolOwner identifies this Reader's chunks inside pool.
+	poolOwner uint64
 }
 
 // chunkReadCacheEntry is the data of one chunk by index.
@@ -33,6 +37,16 @@ type chunkReadCacheEntry struct {
 // cache miss needs room, and the latest chunk is always retained.
 func (c *chunkReadCache) setLimit(limit int) {
 	c.limit = limit
+}
+
+// setPool attaches a shared ChunkPool under owner so multiple Readers share
+// one bounded chunk budget while each keeps only its latest chunk locally.
+func (c *chunkReadCache) setPool(pool *ChunkPool, owner uint64) {
+	c.pool = pool
+	c.poolOwner = owner
+	if pool != nil {
+		c.limit = 0
+	}
 }
 
 // read reads a chunk range, enabling bounded read-ahead for streaming requests.
@@ -49,8 +63,13 @@ func (c *chunkReadCache) read(ctx context.Context, chunks *sbset.SubBlockSet, bu
 // fetch returns cached data or fetches and retains the requested chunk.
 // The caller has checked that the chunk size fits in an int.
 func (c *chunkReadCache) fetch(ctx context.Context, chunk *Chunk, cursor *block.Cursor, idx int) ([]byte, error) {
-	// Reuse retained bytes, or make room before fetching a missing chunk.
+	// Reuse locally retained bytes first, then consult any shared ChunkPool.
 	if data, ok := c.get(idx); ok {
+		return data, nil
+	}
+	if data, ok := c.pool.Get(c.poolOwner, idx); ok {
+		c.evict(len(data))
+		c.add(idx, data)
 		return data, nil
 	}
 	c.evict(int(chunk.GetSize())) //nolint:gosec // the caller validated the chunk bounds.
@@ -67,7 +86,8 @@ func (c *chunkReadCache) fetch(ctx context.Context, chunk *Chunk, cursor *block.
 		return nil, err
 	}
 
-	// Retain the fetched bytes as the most recently used chunk.
+	// Retain the fetched bytes in the shared pool and local MRU slot.
+	c.pool.Put(c.poolOwner, idx, data)
 	c.add(idx, data)
 	return data, nil
 }

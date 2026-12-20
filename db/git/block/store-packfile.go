@@ -20,9 +20,14 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 )
 
-// openPackReaderLimit caps retained chunk data near 32 MiB (four readers at
-// packfileChunkCacheLimit) while decoded indexes stay cached.
-const openPackReaderLimit = 4
+// packfileChunkPoolLimit bounds total decoded chunk bytes shared across all
+// packfile readers in one Store at 32 MiB.
+const packfileChunkPoolLimit = 32 << 20
+
+// openPackReaderLimit bounds retained open packfile readers while all readers
+// share packfileChunkPoolLimit via Store.packChunkPool, eliminating chunk
+// thrashing on repositories with many incremental packfiles.
+const openPackReaderLimit = 32
 
 // PackfileWriter returns a writer that stores an incoming Git packfile.
 //
@@ -94,30 +99,96 @@ func (r *Store) DeleteOldObjectPackAndIndex(ph plumbing.Hash, t time.Time) error
 	if !t.IsZero() {
 		return nil
 	}
-	// Release the cached reader before dropping its metadata.
-	if entry := r.packCache[ph]; entry != nil {
-		if entry.pack != nil {
-			if err := entry.pack.Close(); err != nil {
-				return err
-			}
-			r.packLRU.Remove(entry.recent)
-		}
-		delete(r.packCache, ph)
+	// Release the cached reader, chunks, and metadata before deleting from packTree.
+	if err := r.evictPackCacheEntry(ph); err != nil {
+		return err
 	}
+	r.packIndexLoaded = false
 	return r.packTree.Delete(r.ctx, slices.Clone(ph.Bytes()))
 }
 
+// evictPackCacheEntry closes any open reader for ph, forgets its pooled
+// chunks, and removes ph from packCache and packOrder.
+func (r *Store) evictPackCacheEntry(ph plumbing.Hash) error {
+	// Return early when ph is not cached, otherwise close any open reader.
+	entry := r.packCache[ph]
+	if entry == nil {
+		return nil
+	}
+	if entry.pack != nil {
+		if err := entry.pack.Close(); err != nil {
+			return err
+		}
+		r.packLRU.Remove(entry.recent)
+		entry.pack = nil
+		entry.recent = nil
+	}
+
+	// Forget pooled chunks and remove the entry from packCache and packOrder.
+	r.packChunkPool.Forget(entry.poolKey)
+	delete(r.packCache, ph)
+	r.packOrder = slices.DeleteFunc(r.packOrder, func(e *storePackCacheEntry) bool {
+		return e == entry
+	})
+	return nil
+}
+
+// ensurePackIndexLoaded scans packTree once per transaction to populate
+// packCache and packOrder without opening any pack data readers.
+func (r *Store) ensurePackIndexLoaded() error {
+	// Skip scanning packTree once indexes for this transaction are loaded.
+	if r.packIndexLoaded || r.packTree == nil {
+		return nil
+	}
+
+	// Walk packTree once, reusing already-decoded indexes in packCache.
+	it := r.packTree.BlockIterate(r.ctx, nil, false, false)
+	defer it.Close()
+	order := make([]*storePackCacheEntry, 0, len(r.packCache))
+	for it.Next() {
+		entry, err := r.packCacheEntry(it.ValueCursor())
+		if err != nil {
+			return err
+		}
+		order = append(order, entry)
+	}
+	if err := it.Err(); err != nil {
+		return err
+	}
+
+	// Retain the decoded pack list for O(N_packs) memory-only probes.
+	r.packOrder = order
+	r.packIndexLoaded = true
+	return nil
+}
+
 func (r *Store) lookupPackedObject(ot plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
-	// Report a missing object when the Store has no packfile tree.
+	// Load pack indexes once, then probe membership purely in memory.
 	if r.packTree == nil {
 		return nil, plumbing.ErrObjectNotFound
 	}
+	if err := r.ensurePackIndexLoaded(); err != nil {
+		return nil, err
+	}
 
-	// Search stored packfiles for the requested Git object.
-	it := r.packTree.BlockIterate(r.ctx, nil, false, false)
-	defer it.Close()
-	for it.Next() {
-		obj, err := r.lookupPackedObjectInCursor(it.ValueCursor(), h)
+	// Search decoded pack indexes in MRU order and open only the matching pack.
+	for i, entry := range r.packOrder {
+		contains, err := entry.idx.Contains(h)
+		if err != nil {
+			return nil, err
+		}
+		if !contains {
+			continue
+		}
+		if i > 0 {
+			copy(r.packOrder[1:i+1], r.packOrder[0:i])
+			r.packOrder[0] = entry
+		}
+		pack, err := r.openPackfileReader(entry, nil)
+		if err != nil {
+			return nil, err
+		}
+		obj, err := pack.Get(h)
 		if err != nil {
 			if err == plumbing.ErrObjectNotFound {
 				continue
@@ -128,11 +199,6 @@ func (r *Store) lookupPackedObject(ot plumbing.ObjectType, h plumbing.Hash) (plu
 			return nil, plumbing.ErrObjectNotFound
 		}
 		return obj, nil
-	}
-
-	// Report any failure while searching the packfile metadata.
-	if err := it.Err(); err != nil {
-		return nil, err
 	}
 	return nil, plumbing.ErrObjectNotFound
 }
@@ -181,29 +247,6 @@ func (r *Store) iterPackedObjects(ot plumbing.ObjectType, seen map[plumbing.Hash
 	return out, nil
 }
 
-// lookupPackedObjectInCursor checks a pack's index before opening its data reader.
-func (r *Store) lookupPackedObjectInCursor(cs *block.Cursor, h plumbing.Hash) (plumbing.EncodedObject, error) {
-	// Decode or reuse the pack index to test membership without reading pack data.
-	entry, err := r.packCacheEntry(cs)
-	if err != nil {
-		return nil, err
-	}
-	contains, err := entry.idx.Contains(h)
-	if err != nil {
-		return nil, err
-	}
-	if !contains {
-		return nil, plumbing.ErrObjectNotFound
-	}
-
-	// Open only the pack that contains the object.
-	pack, err := r.openPackfileReader(entry, cs)
-	if err != nil {
-		return nil, err
-	}
-	return pack.Get(h)
-}
-
 // buildPackfileReader returns a reader for a pack selected by its cursor.
 func (r *Store) buildPackfileReader(cs *block.Cursor) (*go_git_packfile.Packfile, error) {
 	entry, err := r.packCacheEntry(cs)
@@ -221,8 +264,13 @@ func (r *Store) openPackfileReader(entry *storePackCacheEntry, cs *block.Cursor)
 		return entry.pack, nil
 	}
 
-	// Attach the shared object cache and the pack's decoded index to a new reader.
-	file, err := NewPackfileFile(r.ctx, "pack-"+entry.hash.String()+".pack", cs.FollowSubBlock(1))
+	// Attach the shared chunk pool, object cache, and decoded index to a new reader.
+	dataCursor := entry.dataCursor
+	if dataCursor == nil && cs != nil {
+		dataCursor = cs.FollowSubBlock(1)
+		entry.dataCursor = dataCursor
+	}
+	file, err := NewPackfileFileWithPool(r.ctx, "pack-"+entry.hash.String()+".pack", dataCursor, r.packChunkPool, entry.poolKey)
 	if err != nil {
 		return nil, err
 	}
@@ -276,8 +324,14 @@ func (r *Store) packCacheEntry(cs *block.Cursor) (*storePackCacheEntry, error) {
 		return nil, err
 	}
 
-	// Retain the decoded pack index for later Store lookups.
-	entry := &storePackCacheEntry{hash: packHash, idx: idx}
+	// Retain the decoded pack index, data cursor, and chunk-pool owner ID.
+	r.nextPackPoolKey++
+	entry := &storePackCacheEntry{
+		hash:       packHash,
+		poolKey:    r.nextPackPoolKey,
+		dataCursor: cs.FollowSubBlock(1),
+		idx:        idx,
+	}
 	r.packCache[packHash] = entry
 	return entry, nil
 }
@@ -330,6 +384,10 @@ type storePackfileWriter struct {
 type storePackCacheEntry struct {
 	// hash identifies the pack and its blobs.
 	hash plumbing.Hash
+	// poolKey identifies this pack's chunks inside Store.packChunkPool.
+	poolKey uint64
+	// dataCursor points to the pack's blob sub-block so reopens skip packTree.
+	dataCursor *block.Cursor
 	// idx remains available after the data reader is evicted.
 	idx *idxfile.MemoryIndex
 	// pack is the open data reader, when retained.
@@ -388,16 +446,11 @@ func (w *storePackfileWriter) Close() error {
 	w.pack.PackSize = w.pack.GetPackBlob().GetTotalSize()
 	w.pack.IdxSize = uint64(idxBuf.Len()) //nolint:gosec
 
-	// Discard the cached reader and index for a replaced pack.
-	if entry := r.packCache[packHash]; entry != nil {
-		if entry.pack != nil {
-			if err := entry.pack.Close(); err != nil {
-				return err
-			}
-			r.packLRU.Remove(entry.recent)
-		}
-		delete(r.packCache, packHash)
+	// Discard any cached reader, chunks, and index for a replaced pack.
+	if err := r.evictPackCacheEntry(packHash); err != nil {
+		return err
 	}
+	r.packIndexLoaded = false
 
 	// Store the metadata under the pack checksum, then its index blob.
 	key := slices.Clone(packHash.Bytes())
