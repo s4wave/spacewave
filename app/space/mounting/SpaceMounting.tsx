@@ -27,7 +27,7 @@ interface SpaceMountingFieldViewProps {
 // field, the icon in its recessed well with the rim glowing toward the moons,
 // and a Back button. It fills the nearest positioned ancestor. See the
 // loading screen section of DESIGN.md.
-export function SpaceMountingFieldView({
+function SpaceMountingFieldView({
   exiting,
   onExited,
   onBack,
