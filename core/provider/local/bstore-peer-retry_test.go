@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -65,24 +66,22 @@ func peerReadRef(t *testing.T) *block.BlockRef {
 // TestPeerReadRetriesFailures checks that a failed peer read asks again
 // within the bound and returns the block a later read finds.
 func TestPeerReadRetriesFailures(t *testing.T) {
-	SetPeerReadWait(10 * time.Second)
-	defer SetPeerReadWait(0)
-	want := &block.StoredBlock{Data: []byte("served")}
-	peers := &flakyPeers{fails: 3, blk: want}
-	blk, _, err := peerRead(t, peers)
-	if err != nil || blk != want {
-		t.Fatalf("read: %v %v", blk, err)
-	}
-	if n := peers.reads.Load(); n != 4 {
-		t.Fatalf("%d reads, want 4", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		want := &block.StoredBlock{Data: []byte("served")}
+		peers := &flakyPeers{fails: 3, blk: want}
+		blk, _, err := peerRead(t, peers)
+		if err != nil || blk != want {
+			t.Fatalf("read: %v %v", blk, err)
+		}
+		if n := peers.reads.Load(); n != 4 {
+			t.Fatalf("%d reads, want 4", n)
+		}
+	})
 }
 
 // TestPeerReadMissIsFinal checks that a peer's answer that it lacks the block
 // ends the read at once.
 func TestPeerReadMissIsFinal(t *testing.T) {
-	SetPeerReadWait(10 * time.Second)
-	defer SetPeerReadWait(0)
 	peers := &flakyPeers{}
 	blk, took, err := peerRead(t, peers)
 	if blk != nil || err != nil || took > time.Second || peers.reads.Load() != 1 {
@@ -93,37 +92,37 @@ func TestPeerReadMissIsFinal(t *testing.T) {
 // TestPeerReadFailsUnavailable checks that a peer read failing past the bound
 // fails with block.ErrUnavailable identifying the block, not a miss.
 func TestPeerReadFailsUnavailable(t *testing.T) {
-	SetPeerReadWait(300 * time.Millisecond)
-	defer SetPeerReadWait(0)
-	peers := &flakyPeers{fails: 1 << 30}
-	blk, took, err := peerRead(t, peers)
-	if blk != nil || !errors.Is(err, block.ErrUnavailable) || took > 2*time.Second {
-		t.Fatalf("away: %v %v after %v", blk, err, took)
-	}
-	if !strings.Contains(err.Error(), peerReadRef(t).MarshalString()) {
-		t.Fatalf("away: %v does not name the block", err)
-	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		t.Fatalf("away: %v reads as the caller's own context ending", err)
-	}
-	if peers.reads.Load() < 2 {
-		t.Fatalf("%d reads, want retries", peers.reads.Load())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		peers := &flakyPeers{fails: 1 << 30}
+		blk, took, err := peerRead(t, peers)
+		if blk != nil || !errors.Is(err, block.ErrUnavailable) || took > 2*peerReadWait {
+			t.Fatalf("away: %v %v after %v", blk, err, took)
+		}
+		if !strings.Contains(err.Error(), peerReadRef(t).MarshalString()) {
+			t.Fatalf("away: %v does not name the block", err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			t.Fatalf("away: %v reads as the caller's own context ending", err)
+		}
+		if peers.reads.Load() < 2 {
+			t.Fatalf("%d reads, want retries", peers.reads.Load())
+		}
+	})
 }
 
 // TestPeerReadBoundIsNotCallerDeadline checks that a peer read whose bound
 // ends inside the peer store fails identifying the block, and does not read
 // as the caller's own deadline.
 func TestPeerReadBoundIsNotCallerDeadline(t *testing.T) {
-	SetPeerReadWait(200 * time.Millisecond)
-	defer SetPeerReadWait(0)
-	blk, _, err := peerRead(t, &flakyPeers{stall: true})
-	if blk != nil || !errors.Is(err, block.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("stalled: %v %v", blk, err)
-	}
-	if !strings.Contains(err.Error(), peerReadRef(t).MarshalString()) {
-		t.Fatalf("stalled: %v does not name the block", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		blk, _, err := peerRead(t, &flakyPeers{stall: true})
+		if blk != nil || !errors.Is(err, block.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stalled: %v %v", blk, err)
+		}
+		if !strings.Contains(err.Error(), peerReadRef(t).MarshalString()) {
+			t.Fatalf("stalled: %v does not name the block", err)
+		}
+	})
 }
 
 // presentPeers is flakyPeers reporting whether a peer session is open.

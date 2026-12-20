@@ -75,9 +75,6 @@ func newSessionPeerLog(peers *sessionPeers) *peerMissLog {
 // 100 ms with the root in unavailable, as it did after the bound, and in absent
 // when the read path has no peer tier at all.
 func TestFlushAbsentRootReturnsAtOnce(t *testing.T) {
-	// Bound peer reads far past the check, so a waiting pin fails it.
-	SetPeerReadWait(10 * time.Second)
-	defer SetPeerReadWait(0)
 
 	// Find the ref of a root that no store holds.
 	ctx := t.Context()
@@ -152,9 +149,7 @@ func TestFlushAbsentRootReturnsAtOnce(t *testing.T) {
 // return.
 func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Bound peer reads, and find a block no peer serves.
-		SetPeerReadWait(10 * time.Second)
-		defer SetPeerReadWait(0)
+		// Find a block no peer serves.
 		ctx := t.Context()
 		ref, _, err := newBatchForwardTestStore().PutBlock(ctx, []byte("unserved"), nil)
 		if err != nil {
@@ -203,8 +198,8 @@ func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 		if _, err := log.GetStoredBlock(block.WithWaitingRead(ctx), ref); !errors.Is(err, block.ErrUnavailable) {
 			t.Fatalf("waiting read after the drop = %v, want unavailable", err)
 		}
-		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed < 10*time.Second || n != 4 {
-			t.Fatalf("waiting read took %v and asked %d times in all, want the 10s bound and 4", elapsed, n)
+		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed < peerReadWait || n != 4 {
+			t.Fatalf("waiting read took %v and asked %d times in all, want the %v bound and 4", elapsed, n, peerReadWait)
 		}
 	})
 }
@@ -215,9 +210,6 @@ func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 // flush returns within a second with the root in unavailable rather than
 // waiting the peer read bound.
 func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
-	// Bound peer reads far past the check, so a waiting pin fails it.
-	SetPeerReadWait(10 * time.Second)
-	defer SetPeerReadWait(0)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 

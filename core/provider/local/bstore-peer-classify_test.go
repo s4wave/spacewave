@@ -59,8 +59,6 @@ func (s *classStore) GetBlockExists(context.Context, *block.BlockRef) (bool, err
 // its classifier running, and returns the placement's classes once one counts.
 func classifiedPeerRead(t *testing.T, store *classStore) PeerServedClasses {
 	t.Helper()
-	SetPeerReadWait(10 * time.Second)
-	defer SetPeerReadWait(0)
 
 	// Place the store over the backend.
 	backend := &account_settings.StorageBackend{}
