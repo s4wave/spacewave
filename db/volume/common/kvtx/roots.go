@@ -80,6 +80,14 @@ func (v *Volume) GetChildList(ctx context.Context, ref *block.BlockRef) ([]*bloc
 	return children, source, err
 }
 
+// ListsDropped reports whether the Volume dropped its child lists, as
+// block_gc.LivenessState.ListsDropped describes: HasChildLists then no longer
+// tells which blocks it stores, so a caller that ends a block's life on a
+// missing list must keep every block instead.
+func (v *Volume) ListsDropped() bool {
+	return v.listsDropped
+}
+
 // HasChildLists reports, for each ref, whether the Volume keeps its child
 // list, which is whether the Volume stores it in the liveness sense: a block
 // whose bytes were evicted keeps its list. It reads all of them in one

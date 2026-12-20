@@ -129,6 +129,15 @@ type Volume struct {
 	// describes, the rollback switch the store config's AdoptStrictListless
 	// sets.
 	adoptStrictListless bool
+	// listless makes every Land store bytes and move roots only, as
+	// block_gc.LandListless describes, and every cache fill write no fill
+	// roots, the store config's SkipChildLists. It is set only on a writable
+	// Volume with atomic commits whose state records ListsDropped.
+	listless bool
+	// listsDropped reports that the Volume's state records ListsDropped, read
+	// at open, or that this open recorded it: its child lists no longer tell
+	// which blocks it stores.
+	listsDropped bool
 	// formatVersion is the store format version active on this Volume
 	// (FormatVersion or FormatReadable). Stores at FormatReadable run the
 	// format 13 held-edge paths.
@@ -393,6 +402,24 @@ func NewVolumeWithBackend(
 		preserveFrees := conf.GetPreserveCollectorFrees()
 		frees := conf.GetCollectorFrees() || (preserveFrees && state.GetFrees())
 		v.heldMode = rootHeldMode(conf.GetRootHeldCheck(), frees)
+
+		// Keep no child lists when the config skips them, on a Volume that
+		// hides no block a listless Land could not reveal again. A Volume
+		// that dropped its lists never frees, with or without the switch.
+		v.listsDropped = state.GetListsDropped()
+		if conf.GetSkipChildLists() && !v.readOnly {
+			if err := checkListless(conf, state, parked, frees, v.heldFormat()); err != nil {
+				return nil, volume.Permanent(err)
+			}
+			v.listless = true
+			v.heldMode = block_gc.HeldOff
+		}
+		if frees && (v.listless || v.listsDropped) {
+			frees = false
+			if v.le != nil {
+				v.le.Warn("collector frees disabled: the volume dropped its child lists")
+			}
+		}
 		if frees && (!kvtx.SerializesWriters(store) || v.heldMode != block_gc.HeldEnforce) {
 			frees = false
 			if v.le != nil {
@@ -410,6 +437,12 @@ func NewVolumeWithBackend(
 			}
 			if err := v.advanceOpenEpoch(ctx); err != nil {
 				return nil, err
+			}
+			if v.listless && !v.listsDropped {
+				if _, err := block_gc.MarkListsDropped(ctx, collectorStore{v: v}); err != nil {
+					return nil, err
+				}
+				v.listsDropped = true
 			}
 			if _, err := block_gc.SetFrees(ctx, collectorStore{v: v}, frees); err != nil {
 				return nil, err
@@ -441,6 +474,30 @@ func NewVolumeWithBackend(
 	}
 	op.Handoff()
 	return v, nil
+}
+
+// checkListless returns why a Volume with state, which parked a block when
+// parked is set, may not skip its child lists under conf with frees as
+// resolved, or nil. A listless Land counts no holder and clears no park or
+// unmark, so the Volume must free nothing and hide nothing: frees off, no
+// format 13 held edges, and a generation that is Settled or Open with no
+// parked block.
+func checkListless(conf *store_kvtx.Config, state *block_gc.LivenessState, parked, frees, heldFormat bool) error {
+	switch {
+	case frees:
+		return errors.New("skip_child_lists requires collector frees off")
+	case conf.GetStampHeldFormat() || heldFormat:
+		return errors.New("skip_child_lists refuses a format 13 store and stamp_held_format")
+	case state.GetGeneration() == block_gc.Generation_GENERATION_SWEEPING:
+		return errors.New("skip_child_lists refuses a volume whose settle is sweeping")
+	case state.GetGeneration() == block_gc.Generation_GENERATION_OPEN && parked:
+		return errors.New("skip_child_lists refuses a volume that parked a block")
+	case !state.GetListsDropped() && (state.GetAdoption() == block_gc.Adoption_ADOPTION_ADOPTING || len(state.GetRelease().GetBlock()) != 0):
+		// The drop ends the run without deleting its records, and no later
+		// adoption could clean them up.
+		return errors.New("skip_child_lists refuses a volume with an adoption or release in progress")
+	}
+	return nil
 }
 
 // rootHeldMode returns the Land mode for check: off and observe as set, and

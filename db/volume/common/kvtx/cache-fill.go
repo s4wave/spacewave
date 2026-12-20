@@ -292,6 +292,14 @@ const fillRootPrefix = "fill:"
 // before the fill. The fill transaction falls back to the store's writer after
 // repeated conflicts.
 func (v *Volume) landFill(ctx context.Context, p *physicalTx, owner string, entries []*block.PutBatchEntry) ([]bool, block_gc.FillDrops, error) {
+	// A Volume that dropped its child lists never collects, so its fills
+	// store every entry's bytes, whether or not their refs were decoded,
+	// with no list and no fill root, with or without the switch.
+	if v.listsDropped {
+		existed, err := block_gc.LandListless(ctx, p.rec, p.blocks, v.now(), entries)
+		return existed, block_gc.FillDrops{}, err
+	}
+
 	// Refill the listed blocks' bytes, dropping the copied entries of the
 	// others.
 	rest, existed, drops, err := block_gc.RefillBlocks(ctx, p.rec, p.blocks, entries)

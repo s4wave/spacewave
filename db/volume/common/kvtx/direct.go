@@ -326,8 +326,12 @@ func (v *Volume) heldByStage(ctx context.Context, rec *block_gc.Records, ref *bl
 }
 
 // landMoves stores entries and moves the roots of each bucket in p in one
-// Land, as block_gc.Land describes, at the Volume's clock.
+// Land, as block_gc.Land describes, at the Volume's clock, or, on a Volume
+// that skips its child lists, as block_gc.LandListless describes.
 func (v *Volume) landMoves(ctx context.Context, p *physicalTx, entries []*block.PutBatchEntry, moves ...block_gc.BucketRoots) ([]bool, error) {
+	if v.listless {
+		return block_gc.LandListless(ctx, p.rec, p.blocks, v.now(), entries, moves...)
+	}
 	puts := block_gc.PutHold{Mode: v.heldMode, Observed: v.observeNotHeld, DefaultAbsent: block_gc.AbsentPending}
 	return block_gc.Land(ctx, p.rec, p.blocks, v.now(), entries, puts, moves...)
 }

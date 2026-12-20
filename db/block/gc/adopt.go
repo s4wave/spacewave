@@ -253,7 +253,9 @@ func ResetAdoption(ctx context.Context, store Store) error {
 // field: the collector then frees nothing, and the next switch-on counts
 // again over whatever was written meanwhile. A stored switch whose frees
 // mark is stale reads as off (Records.GetState), so a write by a build that
-// knew nothing of the switch also makes the next switch-on count again.
+// knew nothing of the switch also makes the next switch-on count again. It
+// refuses to turn frees on with ErrListsDropped for a Volume that dropped its
+// lists.
 func SetFrees(ctx context.Context, store Store, frees bool) (*LivenessState, error) {
 	var state *LivenessState
 	err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
@@ -262,6 +264,11 @@ func SetFrees(ctx context.Context, store Store, frees bool) (*LivenessState, err
 		state, err = rec.GetState(ctx)
 		if err != nil || state.GetFrees() == frees {
 			return err
+		}
+
+		// Refuse frees on a Volume whose counts no list backs.
+		if frees && state.GetListsDropped() {
+			return ErrListsDropped
 		}
 
 		// Record the switch, and on switching on return to unadopted and clear
@@ -307,12 +314,20 @@ func claimAdoption(ctx context.Context, store Store, run string, resume bool) (a
 	var start adoptStart
 	var owner string
 	err := store.Update(ctx, func(rec *Records, _ block.StoreOps) error {
-		// Leave an adopted Volume.
+		// Read the state.
 		start, owner = adoptClaimed, run
 		state, err := rec.GetState(ctx)
 		if err != nil {
 			return err
 		}
+
+		// Refuse an adoption of a Volume that dropped its lists: its
+		// counts would prove free a block whose parent has no list.
+		if run != "" && state.GetListsDropped() {
+			return ErrListsDropped
+		}
+
+		// Leave an adopted Volume.
 		if state.GetAdoption() == Adoption_ADOPTION_ADOPTED {
 			start, owner = adoptAdopted, state.GetAdoptionRun()
 			return nil

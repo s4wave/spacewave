@@ -23,9 +23,10 @@ func NewConfig(path string, table string) *Config {
 	}
 }
 
-// Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// Validate checks that the configuration names its store and that a Volume
+// skipping its child lists has collection off.
 func (c *Config) Validate() error {
+	// Require the store's path, table and key options.
 	if c.GetPath() == "" {
 		return errors.New("path must be specified")
 	}
@@ -34,6 +35,11 @@ func (c *Config) Validate() error {
 	}
 	if err := c.GetKvKeyOpts().Validate(); err != nil {
 		return err
+	}
+
+	// A Volume that skips its child lists must never collect.
+	if c.GetStoreConfig().GetSkipChildLists() && !c.GetVolumeConfig().GCDisabled() {
+		return errors.New("store_config.skip_child_lists requires volume_config.gc_interval_dur \"0\"")
 	}
 	return nil
 }

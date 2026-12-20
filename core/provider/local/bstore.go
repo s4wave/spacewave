@@ -47,6 +47,20 @@ type childListReader interface {
 	HasChildLists(ctx context.Context, refs []*block.BlockRef) ([]bool, error)
 }
 
+// listsDropper is a childListReader that reports whether it dropped its child
+// lists, after which a missing list no longer means a block is not stored.
+type listsDropper interface {
+	// ListsDropped reports whether the volume dropped its child lists.
+	ListsDropped() bool
+}
+
+// listsDropped reports whether tracker is a volume that dropped its child
+// lists.
+func listsDropped(tracker childListReader) bool {
+	d, ok := tracker.(listsDropper)
+	return ok && d.ListsDropped()
+}
+
 // GetFileSegments returns the store serving the blocks of linked files, or
 // nil when the store cannot link files: a store whose SQL backend is primary
 // reads through sqlPrimaryStores, which has no file tier.

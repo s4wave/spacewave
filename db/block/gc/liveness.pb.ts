@@ -330,6 +330,17 @@ export interface LivenessState {
    * on format 12 stores.
    */
   heldUpgrade?: HeldUpgrade
+  /**
+   * ListsDropped records that a Volume stored blocks without child lists or
+   * counts, under the store Config's skip_child_lists, or deleted its lists.
+   * Its lists and counts no longer describe its blocks, so it stays
+   * unadopted with frees off: SetFrees refuses to turn frees on and an
+   * adoption refuses to start, and with no adoption the collector frees
+   * nothing. Only a recount from the roots that rebuilds every list may
+   * clear it. A build that predates the field reads it as unset, so run
+   * such a build on a Volume with this set only with frees off.
+   */
+  listsDropped?: boolean
 }
 
 export const LivenessState: MessageType<LivenessState> =
@@ -355,6 +366,7 @@ export const LivenessState: MessageType<LivenessState> =
       [28, 'revive_end', 4],
       [29, 'open_epoch', 4],
       [30, 'held_upgrade', 11, 0, HeldUpgrade.codec],
+      [31, 'lists_dropped', 8],
     ],
   )
 

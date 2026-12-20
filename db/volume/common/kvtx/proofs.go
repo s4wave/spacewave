@@ -134,7 +134,10 @@ func (v *Volume) recordRootProofs(ctx context.Context, roots []*block.BlockRef) 
 
 // carryRootProofs writes into p the proofs of at most limit pending roots
 // that p still holds, and returns the keys of all it took, so the commit
-// forgets them.
+// forgets them. A Volume that skips its child lists holds no root in the
+// records' sense, so it records no proof: a listless Land never checks that a
+// block's children are stored, and a proof would claim a tree it may lack, so
+// a copy walks such a tree again instead.
 func (v *Volume) carryRootProofs(ctx context.Context, p *physicalTx, limit int) ([]string, error) {
 	// Take at most limit pending root proofs.
 	proofs := make(map[string]*block.BlockRef)

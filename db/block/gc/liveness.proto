@@ -190,6 +190,15 @@ message LivenessState {
   // establishes front pushes and hole namer entries for pre-stamp lists. Unset
   // on format 12 stores.
   HeldUpgrade held_upgrade = 30;
+  // ListsDropped records that a Volume stored blocks without child lists or
+  // counts, under the store Config's skip_child_lists, or deleted its lists.
+  // Its lists and counts no longer describe its blocks, so it stays
+  // unadopted with frees off: SetFrees refuses to turn frees on and an
+  // adoption refuses to start, and with no adoption the collector frees
+  // nothing. Only a recount from the roots that rebuilds every list may
+  // clear it. A build that predates the field reads it as unset, so run
+  // such a build on a Volume with this set only with frees off.
+  bool lists_dropped = 31;
 }
 
 // HeldUpgrade records the progress of the format 13 background owe pass.

@@ -179,6 +179,20 @@ export interface Config {
    * when CollectorFrees is on.
    */
   preserveCollectorFrees?: boolean
+  /**
+   * SkipChildLists stores blocks without child lists, counts or logs: a Land
+   * writes the blocks' bytes and moves the roots, and nothing else, and a
+   * cache fill writes no fill roots. The first writable open records
+   * LivenessState.lists_dropped, which keeps the Volume from collecting
+   * until a recount rebuilds its lists, even once this switch is off. The
+   * open refuses the switch with collector_frees, stamp_held_format, a
+   * format 13 store, a settle that sweeps or parked a block, or an adoption or
+   * release in progress, and checks no root holds. A store without atomic
+   * commits keeps no liveness records and ignores it. Use it only on a Volume
+   * whose collection is off, as the SQLite Volume requires, and whose readers
+   * accept refs unknown for the blocks it stores without a list.
+   */
+  skipChildLists?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -195,4 +209,5 @@ export const Config: MessageType<Config> =
     [16, 'collector_record_slices', 8],
     [17, 'stamp_held_format', 8],
     [18, 'preserve_collector_frees', 8],
+    [19, 'skip_child_lists', 8],
   ])

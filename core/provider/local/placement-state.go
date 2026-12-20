@@ -241,10 +241,20 @@ func (p *placementState) recordedReads() block.StoreOps {
 // live reports which blocks a bucket reclaim must keep: the blocks the volume
 // keeps child lists for, and any the local store holds. Only the collector
 // ends a listed block's life, so a block whose local value was dropped stays
-// live, and a volume without child lists keeps what it stores.
+// live, and a volume without child lists keeps what it stores. A volume that
+// dropped its lists stores blocks a missing list cannot tell apart from
+// garbage, and never collects, so every block stays live.
 func (p *placementState) live(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
-	// Keep the blocks the graph tracks.
+	// Keep every block of a volume that dropped its lists.
 	live := make([]bool, len(refs))
+	if listsDropped(p.tracker) {
+		for i := range live {
+			live[i] = true
+		}
+		return live, nil
+	}
+
+	// Keep the blocks the graph tracks.
 	if p.tracker != nil {
 		tracked, err := p.tracker.HasChildLists(ctx, refs)
 		if err != nil {
@@ -308,9 +318,14 @@ func (p *placementState) fill(ctx context.Context, primary block.StoreOps, ref *
 		// either value, including a fill served by a peer. Both queue behind
 		// the volume's writers. The Volume keeps no list of an untracked
 		// block, so its fill is also kept for the decode.
-		if tracked[0] {
+		// A Volume that dropped its lists stores every fill as given, so
+		// its fill needs no second write once decoded.
+		switch {
+		case tracked[0]:
 			p.wb.Refill(ref, stored)
-		} else {
+		case listsDropped(p.tracker):
+			p.wb.CacheFill(ref, stored)
+		default:
 			keepDecoded()
 			p.wb.CacheFill(ref, stored)
 		}

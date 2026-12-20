@@ -204,7 +204,7 @@ func (v *Volume) renewLocked(ctx context.Context, start bool) (time.Time, error)
 			return err
 		}
 		var moves []block.NamedRoot
-		moves, lost, err = rehold(ctx, p, old, id, current, stageOf)
+		moves, lost, err = rehold(ctx, p, old, id, current, stageOf, v.listsDropped)
 		if err != nil {
 			return err
 		}
@@ -324,14 +324,16 @@ func (v *Volume) heldRoots(ctx context.Context) ([]block.NamedRoot, map[string]s
 // new lease id, and the stages lost: each root the store indexes under the
 // old lease, and each of current, which this process holds in memory. A root
 // of current that the collector released is held again while its block is
-// stored with holders, and its stage is lost otherwise. A root moved since
-// the snapshot is left alone.
+// stored with holders, or on a Volume whose lists dropped, which frees
+// nothing, while the store holds its bytes, and its stage is lost otherwise.
+// A root moved since the snapshot is left alone.
 func rehold(
 	ctx context.Context,
 	p *physicalTx,
 	old, id string,
 	current []block.NamedRoot,
 	stageOf map[string]string,
+	dropped bool,
 ) ([]block.NamedRoot, []string, error) {
 	// Move each root the store holds under the old lease.
 	moves := make(map[string]block.NamedRoot)
@@ -370,6 +372,9 @@ func rehold(
 			continue
 		default:
 			stored, err := p.rec.Held(ctx, root.Ref)
+			if err == nil && !stored && dropped {
+				stored, err = p.blocks.GetBlockExists(ctx, root.Ref)
+			}
 			if err != nil {
 				return nil, nil, err
 			}
