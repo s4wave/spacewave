@@ -8,6 +8,11 @@ type Options struct {
 	// opening more databases never multiplies it. Blocks are allocated only as
 	// read. The memtable has its own budget, a constant of the file.
 	CacheBytes int
+	// BackgroundSnapshotCacheBytes bounds the per-snapshot cache of verified
+	// immutable run data blocks shared by background workers while a snapshot
+	// is pinned. Zero selects defaultBackgroundSnapshotCacheBytes; a negative
+	// value disables the cache.
+	BackgroundSnapshotCacheBytes int
 	// Families are key prefixes whose values Stats counts apart. A key
 	// counts under the first family it starts with.
 	Families [][]byte
@@ -43,6 +48,19 @@ const minMemtable = 64 << 10
 
 // defaultMemtable is the memtable budget of a new file.
 const defaultMemtable = 64 << 20
+
+// bgSnapshotCacheBudget returns the resolved byte budget for a background
+// snapshot cache, returning 0 when disabled.
+func (o Options) bgSnapshotCacheBudget() int64 {
+	switch {
+	case o.BackgroundSnapshotCacheBytes < 0:
+		return 0
+	case o.BackgroundSnapshotCacheBytes == 0:
+		return defaultBackgroundSnapshotCacheBytes
+	default:
+		return int64(o.BackgroundSnapshotCacheBytes)
+	}
+}
 
 // withDefaults returns o with zero fields set to their defaults.
 func (o Options) withDefaults() Options {

@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/s4wave/spacewave/db/block"
+	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	block_store_kvtx "github.com/s4wave/spacewave/db/block/store/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -38,11 +39,22 @@ type storeReader struct {
 }
 
 // BeginReadOperation opens a read scope on the store, recording the removal
-// generation before its snapshot opens.
+// generation before its snapshot opens. On plain atomic kvtx Volumes it pins
+// one shared read-only kvtx transaction so block reads, batched stored-block
+// reads, child-list lookups, and hideAbsent checks reuse one snapshot without
+// opening nested transactions.
 func (r storeReader) BeginReadOperation(ctx context.Context) (block.StoreOps, func(), error) {
 	// A read scope reads its snapshot for its life.
 	if r.scoped {
 		return r, func() {}, nil
+	}
+
+	// Pin a single kvtx transaction on plain atomic Volumes without a separate
+	// BlockDomain.
+	if r.volume != nil && r.volume.atomic {
+		if _, hasDomain := r.volume.kvtxStore.(BlockDomain); !hasDomain {
+			return newScopedStoreReader(ctx, r)
+		}
 	}
 
 	// Record the removal generation, then open the snapshot.
@@ -100,24 +112,107 @@ func (r storeReader) readStoredBlockChunk(ctx context.Context, refs []*block.Blo
 	}
 	defer tx.Discard()
 
-	// Select the block store view backed by tx, or decline if a separate domain
-	// owns block storage without BlockTx.
-	var blk block.StoreOps
+	// Dispatch BlockTx stores sequentially, plain kvtx stores through batched
+	// GetBatch so sorted background reads reuse worker scratch, and decline
+	// separate non-BlockTx BlockDomains.
 	if btx, ok := tx.(BlockTx); ok {
-		blk = btx.GetBlockStore()
-	} else if _, hasDomain := r.volume.kvtxStore.(BlockDomain); !hasDomain {
-		blk = block_store_kvtx.NewKVTxBlock(r.volume.kvKey, kvtx.NewTxStore(tx), r.volume.GetHashType())
-	} else {
+		out, errs, err := r.readStoredBlockChunkSeq(ctx, tx, btx.GetBlockStore(), gen, refs)
+		return out, errs, true, err
+	}
+	if _, hasDomain := r.volume.kvtxStore.(BlockDomain); hasDomain {
 		return nil, nil, false, nil
 	}
+	out, errs, err := r.readStoredBlockChunkBatched(ctx, tx, gen, refs)
+	return out, errs, true, err
+}
 
+// readStoredBlockChunkBatched reads block bytes and child lists for refs in
+// one kvtx.GetBatch call inside tx, preserving per-ref validation, hash
+// verification, noteCorrupt, MarkDurableRead, and corruption isolation.
+func (r storeReader) readStoredBlockChunkBatched(ctx context.Context, tx kvtx.Tx, gen uint64, refs []*block.BlockRef) ([]*block.StoredBlock, []error, error) {
+	// Validate each ref and collect paired block and child-list keys.
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	rec := OpenRecords(tx)
+	out := make([]*block.StoredBlock, len(refs))
+	errs := make([]error, len(refs))
+	validIdx := make([]int, 0, len(refs))
+	keys := make([][]byte, 0, 2*len(refs))
+	for i, ref := range refs {
+		if err := ref.Validate(false); err != nil {
+			errs[i] = r.volume.noteCorrupt(err)
+			continue
+		}
+		rm, err := ref.MarshalKey()
+		if err != nil {
+			errs[i] = r.volume.noteCorrupt(err)
+			continue
+		}
+		validIdx = append(validIdx, i)
+		keys = append(keys, r.volume.kvKey.GetBlockKey(rm), rec.ChildListKey(ref))
+	}
+	if len(keys) == 0 {
+		return out, errs, nil
+	}
+
+	// Fetch all block bytes and child lists in one sorted GetBatch call; on a
+	// non-context storage error fall back to per-ref reads inside the same tx
+	// so healthy refs still succeed and corrupt refs isolate to errs[i].
+	vals, found, err := kvtx.GetBatch(ctx, tx, keys)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		blk := block_store_kvtx.NewKVTxBlock(r.volume.kvKey, kvtx.NewTxStore(tx), r.volume.GetHashType())
+		return r.readStoredBlockChunkSeq(ctx, tx, blk, gen, refs)
+	}
+
+	// Verify each found block, mark it durable, and decode its child list.
+	for j, i := range validIdx {
+		if !found[2*j] {
+			continue
+		}
+		ref := refs[i]
+		data := vals[2*j]
+		if err := block.VerifyRead(ref, data, ""); err != nil {
+			errs[i] = r.volume.noteCorrupt(err)
+			continue
+		}
+		block.MarkDurableRead(block.BatchBlockContext(ctx, ref), ref, gen)
+		stored := &block.StoredBlock{Data: data}
+		if found[2*j+1] {
+			children, source, err := block_gc.DecodeChildList(vals[2*j+1])
+			if err != nil {
+				errs[i] = err
+				continue
+			}
+			if source.Recorded() && children == nil {
+				children = []*block.BlockRef{}
+			}
+			stored.Refs, stored.RefsSource = children, source
+		}
+		out[i] = stored
+	}
+	return out, errs, nil
+}
+
+// readStoredBlockChunkSeq reads each block and its child list sequentially
+// inside tx, used by BlockTx stores and as the corruption-isolation fallback.
+func (r storeReader) readStoredBlockChunkSeq(
+	ctx context.Context,
+	tx kvtx.Tx,
+	blk block.StoreOps,
+	gen uint64,
+	refs []*block.BlockRef,
+) ([]*block.StoredBlock, []error, error) {
 	// Read each block and its child list inside the same snapshot.
 	rec := OpenRecords(tx)
 	out := make([]*block.StoredBlock, len(refs))
 	errs := make([]error, len(refs))
 	for i, ref := range refs {
 		if ctx.Err() != nil {
-			return nil, nil, true, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		stored, err := blk.GetStoredBlock(ctx, ref)
 		if err != nil {
@@ -141,7 +236,7 @@ func (r storeReader) readStoredBlockChunk(ctx context.Context, refs []*block.Blo
 		}
 		out[i] = stored
 	}
-	return out, errs, true, nil
+	return out, errs, nil
 }
 
 // GetStoredBlock reads a block with its child list: a store that knows its

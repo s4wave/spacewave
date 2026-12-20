@@ -208,10 +208,12 @@ func borrowScratch() *getScratch {
 
 // returnScratch returns sc to scratchPool, dropping oversized buffers.
 func returnScratch(sc *getScratch) {
+	// Release any pinned background entry and clear references before pooling.
 	if sc == nil {
 		return
 	}
-	sc.reader, sc.last = nil, nil
+	sc.releaseBGEntry()
+	sc.reader, sc.last, sc.bgCache = nil, nil, nil
 	if cap(sc.block) > maxPooledScratch {
 		sc.block = nil
 	}
@@ -230,6 +232,20 @@ type getScratch struct {
 	reader *runReader
 	at     ref
 	last   []byte
+	// bgCache is the optional snapshot-scoped cache of verified immutable
+	// blocks shared by background workers while the snapshot stays pinned.
+	bgCache *bgBlockCache
+	// bgEntry is the currently pinned bgBlockCache entry whose bytes last
+	// points into, released before the next pointBlock replacement or pool return.
+	bgEntry *bgCacheEntry
+}
+
+// releaseBGEntry releases any pinned bgBlockCache entry held by sc.
+func (sc *getScratch) releaseBGEntry() {
+	if sc.bgEntry != nil {
+		sc.bgCache.releaseEntry(sc.bgEntry)
+		sc.bgEntry = nil
+	}
 }
 
 // pointBlock reuses a verified block while the worker pins the same snapshot.
@@ -242,12 +258,48 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 		return sc.last, nil
 	}
 
-	// Even a failed read can overwrite the previous block.
+	// Release any prior pinned background entry and check the foreground
+	// blockCache first without inserting into it.
+	sc.releaseBGEntry()
 	sc.reader, sc.last = nil, nil
-	b, err := rr.block(at, &sc.block)
+	fgKey := cacheKey{db: rr.src.db, run: rr.meta.id, off: at.off}
+	if b := rr.src.cache.get(fgKey); b != nil {
+		sc.reader, sc.at, sc.last = rr, at, b
+		return b, nil
+	}
+
+	// Check the snapshot-scoped background cache and second-touch admission
+	// filter before reading the file.
+	bgKey := bgBlockKey{db: rr.src.db, run: rr.meta.id, at: at}
+	entry, buf, admit := sc.bgCache.lookupOrNote(bgKey, int64(at.n))
+	if entry != nil {
+		sc.bgEntry = entry
+		sc.reader, sc.at, sc.last = rr, at, entry.data
+		return entry.data, nil
+	}
+
+	// Read and verify the extent. When admitted into the snapshot cache, read
+	// into a dedicated or recycled cache buffer that never aliases sc.block;
+	// otherwise reuse writable sc.block directly.
+	if admit {
+		b, err := rr.src.readChecked(at, buf)
+		if err != nil {
+			sc.bgCache.recycleBuf(buf)
+			return nil, err
+		}
+		if e := sc.bgCache.putPinned(bgKey, b); e != nil {
+			sc.bgEntry = e
+			sc.reader, sc.at, sc.last = rr, at, e.data
+			return e.data, nil
+		}
+		sc.reader, sc.at, sc.last = rr, at, b
+		return b, nil
+	}
+	b, err := rr.src.readChecked(at, sc.block)
 	if err != nil {
 		return nil, err
 	}
+	sc.block = b
 	sc.reader, sc.at, sc.last = rr, at, b
 	return b, nil
 }

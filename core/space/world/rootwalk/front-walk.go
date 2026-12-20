@@ -112,12 +112,22 @@ type frontWalkState struct {
 	walker     *refwalk.Walker
 	vis        *frontVisited
 	blocks     block.StoreOps
+	curBlocks  block.StoreOps
 	stored     block_gc.StoredBlockReader
 	spaces     []Space
 	spaceIdx   int
 	session    *Session
 	curRebuild *block_gc.ListRebuild
 	curRead    uint64
+}
+
+// concurrentSnapshotOpener is implemented by stores whose read scopes can stay
+// pinned across a bounded Stage 2 slice alongside MarkedBatch and ListRebuild
+// writes without risking nested-transaction deadlock.
+type concurrentSnapshotOpener interface {
+	// SupportsConcurrentSnapshots reports whether read scopes may remain open
+	// alongside concurrent reads and writes without deadlock.
+	SupportsConcurrentSnapshots() bool
 }
 
 // visitor returns the rootwalk.Visitor bound to s.curRebuild and s.curRead so
@@ -148,18 +158,24 @@ func (s *frontWalkState) visitBlocks(ctx context.Context, batch []refwalk.Visit)
 		}
 		s.curRead++
 
-		// Read the stored child list when needed to verify an untyped scan.
+		// Read the stored child list when needed to verify an untyped scan,
+		// reusing the list already fetched with the block when blocks and
+		// stored are the same store.
 		var list []*block.BlockRef
 		var hasList bool
 		if rd.Node.Untyped != "" && s.stored != nil {
-			sb, err := s.stored.GetStoredBlock(ctx, rd.Node.Ref)
-			if err != nil {
-				return err
+			if rd.HasStored && sameStore(s.blocks, s.stored) {
+				list, hasList = rd.StoredRefs, rd.RefsSource.Recorded()
+			} else {
+				sb, err := s.stored.GetStoredBlock(ctx, rd.Node.Ref)
+				if err != nil {
+					return err
+				}
+				if sb == nil {
+					continue
+				}
+				list, hasList = sb.Refs, sb.RefsSource.Recorded()
 			}
-			if sb == nil {
-				continue
-			}
-			list, hasList = sb.Refs, sb.RefsSource.Recorded()
 		}
 
 		// Compute the verified walk, held, and scanned-extra edges.
@@ -171,8 +187,8 @@ func (s *frontWalkState) visitBlocks(ctx context.Context, batch []refwalk.Visit)
 		if proof.Cause != "" {
 			continue
 		}
-		if rd.Node.Untyped != "" && len(proof.Refs) != 0 && s.blocks != nil {
-			walk, held, err := refwalk.PartitionAbsentRefs(ctx, proof.Refs, s.blocks.GetBlockExistsBatch, nil)
+		if rd.Node.Untyped != "" && len(proof.Refs) != 0 && s.curBlocks != nil {
+			walk, held, err := refwalk.PartitionAbsentRefs(ctx, proof.Refs, s.curBlocks.GetBlockExistsBatch, nil)
 			if err != nil {
 				return err
 			}
@@ -195,11 +211,40 @@ func (s *frontWalkState) visitBlocks(ctx context.Context, batch []refwalk.Visit)
 // step advances the online front walk up to budget, flushes verified lists
 // through rebuild, and returns the slice's proof tally.
 func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild, budget time.Duration) (block_gc.FrontProof, error) {
-	// Bind this slice's rebuild and release the Walker's World-type read
-	// snapshot when this slice returns.
-	defer s.walker.Close()
+	// Pin one bounded read snapshot across this slice when the underlying store
+	// supports concurrent snapshots, releasing it before rebuild.Flush and
+	// before step returns so no snapshot or cache ever spans slices.
+	activeBlocks := s.blocks
+	var releaseScope func()
+	if capStore, ok := s.blocks.(concurrentSnapshotOpener); ok && capStore.SupportsConcurrentSnapshots() {
+		scoped, release, err := s.blocks.BeginReadOperation(ctx)
+		if err != nil {
+			return block_gc.FrontProof{}, err
+		}
+		activeBlocks = scoped
+		releaseScope = release
+		s.walker.SetStore(scoped)
+	}
+	scopeReleased := false
+	endScope := func() {
+		// Close the walker's type snapshot and release the slice read scope once.
+		if scopeReleased {
+			return
+		}
+		scopeReleased = true
+		s.walker.Close()
+		if releaseScope != nil {
+			s.walker.SetStore(s.blocks)
+			releaseScope()
+		}
+		s.curBlocks = nil
+	}
+	defer endScope()
+
+	// Bind this slice's rebuild and active block view.
 	s.vis.rebuild = rebuild
 	s.curRebuild = rebuild
+	s.curBlocks = activeBlocks
 	s.curRead = 0
 	defer func() {
 		s.vis.rebuild = nil
@@ -242,6 +287,9 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 		s.session = nil
 		s.spaceIdx++
 	}
+
+	// Release the slice's pinned read snapshot before flushing verified lists.
+	endScope()
 
 	// Flush this slice's verified lists and report progress. Release the
 	// accumulated visited set once every Space in the pass has finished.
@@ -314,4 +362,17 @@ func (v *frontVisited) Finish(ctx context.Context, key refwalk.VisitKey) error {
 // Reached reports whether ref was already walked typed or scanned in this pass.
 func (v *frontVisited) Reached(ctx context.Context, ref *block.BlockRef) (typed, scanned bool, err error) {
 	return v.mem.Reached(ctx, ref)
+}
+
+// sameStore reports whether blocks and stored refer to the exact same store
+// instance, returning false for nil or non-comparable concrete types.
+func sameStore(blocks block.StoreOps, stored block_gc.StoredBlockReader) bool {
+	if blocks == nil || stored == nil {
+		return false
+	}
+	tb, ts := reflect.TypeOf(blocks), reflect.TypeOf(stored)
+	if tb != ts || !tb.Comparable() {
+		return false
+	}
+	return any(blocks) == any(stored)
 }

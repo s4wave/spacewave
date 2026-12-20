@@ -467,16 +467,8 @@ func (k *KVTxBlock) getBlockExistsBatch(ctx context.Context, tx kvtx.TxOps, refs
 		return nil, err
 	}
 
-	// Check each key.
-	out := make([]bool, len(keys))
-	for i, key := range keys {
-		found, err := tx.Exists(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = found
-	}
-	return out, nil
+	// Check all keys in one batched lookup when supported.
+	return kvtx.ExistsBatch(ctx, tx, keys)
 }
 
 // StatBlock returns metadata about a block without reading its data.

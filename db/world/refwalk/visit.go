@@ -44,6 +44,16 @@ type Visit struct {
 	// Data is the block as stored, before any transform decodes it, when
 	// the walker keeps bytes and the block was found, or nil otherwise.
 	Data []byte
+	// StoredRefs is the child list the store recorded for an untyped block
+	// when HasStored is true.
+	StoredRefs []*block.BlockRef
+	// RefsSource says what the store knows of StoredRefs when HasStored is
+	// true.
+	RefsSource block.RefsSource
+	// HasStored reports that StoredRefs and RefsSource came from the same
+	// GetStoredBlock or GetStoredBlockBatch read that fetched the block's
+	// bytes and proved its presence.
+	HasStored bool
 	// blk is the decoded block, nil when decoding failed or was skipped.
 	blk any
 }

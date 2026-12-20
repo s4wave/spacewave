@@ -85,6 +85,9 @@ type Tx struct {
 	// background reports that this transaction was opened with a background
 	// context, so data-block reads bypass the block cache via pooled scratch.
 	background bool
+	// bgCache holds verified immutable run blocks shared by background reads
+	// while t.st stays pinned. Explicitly cleared before db.release.
+	bgCache *bgBlockCache
 	// done is set after Commit or Discard.
 	done bool
 }
@@ -146,6 +149,7 @@ func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 	var sc *getScratch
 	if t.background {
 		sc = borrowScratch()
+		sc.bgCache = t.bgCache
 		defer returnScratch(sc)
 	}
 	v, found, err := t.db.lookupWith(t.st, key, sc)
@@ -190,7 +194,7 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 	if t.changes != nil && len(t.known) < maxKnownEntries {
 		seen = make([]knownValue, len(keys))
 	}
-	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, v value, ok bool) error {
+	err = t.db.lookupEachWith(t.st, keys, order, !t.background, t.bgCache, func(i int, v value, ok bool) error {
 		// Record snapshot metadata for write transactions before reading value bytes.
 		if seen != nil {
 			seen[i] = knownValue{val: stripInline(v), found: ok}
@@ -236,7 +240,7 @@ func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
 	if t.changes != nil && len(t.known) < maxKnownEntries {
 		seen = make([]knownValue, len(keys))
 	}
-	err = t.db.lookupEach(t.st, keys, order, !t.background, func(i int, v value, ok bool) error {
+	err = t.db.lookupEachWith(t.st, keys, order, !t.background, t.bgCache, func(i int, v value, ok bool) error {
 		if seen != nil {
 			seen[i] = knownValue{val: stripInline(v), found: ok}
 		}
@@ -323,6 +327,7 @@ func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
 	var sc *getScratch
 	if t.background {
 		sc = borrowScratch()
+		sc.bgCache = t.bgCache
 		defer returnScratch(sc)
 	}
 	v, found, err := t.db.lookupWith(t.st, key, sc)
@@ -525,7 +530,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 	})
 
 	// Write them against the published state, which the writer lock keeps
-	// current, unless a flush failed, then release the snapshot and the lock.
+	// current, unless a flush failed.
 	defer db.endWrite()
 	if db.sched != nil {
 		defer db.sched.fg.begin()()
@@ -539,6 +544,10 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 		}
 		err = db.w.commit(ctx, base, changes, false, known)
 	}
+
+	// Clear any background snapshot cache before releasing the snapshot and lock.
+	t.bgCache.clear()
+	t.bgCache = nil
 	db.release(t.st, t.stripe)
 	seq := db.cur.Load().seq
 	db.w.unlock()
@@ -583,6 +592,8 @@ func (t *Tx) Discard() {
 
 	// Release the snapshot and any writer lock without publishing changes.
 	t.done = true
+	t.bgCache.clear()
+	t.bgCache = nil
 	t.db.release(t.st, t.stripe)
 	if t.changes != nil {
 		if t.reads == nil {
@@ -626,7 +637,7 @@ func (t *Tx) resolveChanges() {
 
 	// Look up the remaining keys outside the writer lock and cache their metadata.
 	resolved := make([]knownValue, len(missing))
-	err := t.db.lookupEach(t.st, missing, nil, !t.background, func(i int, v value, found bool) error {
+	err := t.db.lookupEachWith(t.st, missing, nil, !t.background, t.bgCache, func(i int, v value, found bool) error {
 		resolved[i] = knownValue{val: stripInline(v), found: found}
 		return nil
 	})
@@ -671,19 +682,24 @@ func (t *Tx) pruneKnown(snap, base *state) {
 // snapshot changed a key it read. Otherwise it releases the lock and the
 // snapshot and returns kvtx.ErrConflict.
 func (t *Tx) lockValidated(ctx context.Context) error {
-	// Take the lock and the state it caught up to, in place of the
-	// snapshot.
+	// Take the lock and acquire the state it caught up to.
 	db := t.db
 	if err := db.w.lock(ctx); err != nil {
+		t.bgCache.clear()
+		t.bgCache = nil
 		db.release(t.st, t.stripe)
 		return err
 	}
+
+	// Validate reads against base, then clear bgCache before releasing snap.
 	snap := t.st
 	base, stripe := db.acquire()
 	conflict := changedSince(snap, base, t.reads)
 	if !conflict {
 		t.pruneKnown(snap, base)
 	}
+	t.bgCache.clear()
+	t.bgCache = nil
 	db.release(snap, t.stripe)
 	t.st, t.stripe = base, stripe
 

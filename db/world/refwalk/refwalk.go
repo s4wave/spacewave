@@ -339,9 +339,12 @@ func (w *Walker) PayloadNode(ctx context.Context, world *bucket.ObjectRef, ref *
 
 // prefetchedBlock holds the pre-read result for one node in a walk batch.
 type prefetchedBlock struct {
-	has   bool
-	found bool
-	data  []byte
+	has        bool
+	found      bool
+	data       []byte
+	hasStored  bool
+	storedRefs []*block.BlockRef
+	refsSource block.RefsSource
 }
 
 // prefetchBatch reads raw leaf existence via GetBlockExistsBatch and non-leaf
@@ -394,7 +397,14 @@ func (w *Walker) prefetchBatch(ctx context.Context, batch []Node) ([]prefetchedB
 			if stored == nil {
 				out[i] = prefetchedBlock{has: true, found: false}
 			} else {
-				out[i] = prefetchedBlock{has: true, found: true, data: stored.Data}
+				out[i] = prefetchedBlock{
+					has:        true,
+					found:      true,
+					data:       stored.Data,
+					hasStored:  true,
+					storedRefs: stored.Refs,
+					refsSource: stored.RefsSource,
+				}
 			}
 			return nil
 		})
@@ -605,6 +615,13 @@ func (w *Walker) Close() {
 	w.typesWorld, w.typesEngine, w.typesTx = nil, nil, nil
 }
 
+// SetStore replaces the block store subsequent reads use, closing any open
+// World-type snapshot first so it does not keep reading through the old store.
+func (w *Walker) SetStore(store block.StoreOps) {
+	w.Close()
+	w.store = store
+}
+
 // readPrefetched reads, decodes and extracts the refs of one block, reusing
 // prefetched existence or bytes when pf.has is true. Only raw byte leaves and
 // the explicit presence-only mode skip decoding. It touches no walk state, so
@@ -698,20 +715,34 @@ func (w *Walker) readPrefetched(ctx context.Context, n Node, pf prefetchedBlock)
 
 // readUntyped reads one block the walk has no type for and scans its bytes
 // for refs. Bytes that are not a message hold none. It keeps the stored bytes
-// when the walker keeps them.
+// when the walker keeps them, and preserves the stored child list from the
+// same store read so callers verifying untyped scans do not reread the block.
 func (w *Walker) readUntyped(ctx context.Context, n Node, pf prefetchedBlock) (Visit, error) {
-	// Read the stored bytes, reusing prefetched data when available.
+	// Read the stored bytes and child list, reusing prefetched data when available.
 	rd := Visit{Node: n}
 	var data []byte
 	var found bool
-	var err error
 	if pf.has {
 		data, found = pf.data, pf.found
+		if found && pf.hasStored {
+			rd.StoredRefs = pf.storedRefs
+			rd.RefsSource = pf.refsSource
+			rd.HasStored = true
+		}
 	} else {
-		data, found, err = w.store.GetBlock(ctx, n.Ref)
+		stored, err := w.store.GetStoredBlock(ctx, n.Ref)
+		if err != nil {
+			return rd, err
+		}
+		if stored != nil {
+			data, found = stored.Data, true
+			rd.StoredRefs = stored.Refs
+			rd.RefsSource = stored.RefsSource
+			rd.HasStored = true
+		}
 	}
-	if err != nil || !found {
-		return rd, err
+	if !found {
+		return rd, nil
 	}
 
 	// Keep the stored bytes when requested and scan under the holder's transform.

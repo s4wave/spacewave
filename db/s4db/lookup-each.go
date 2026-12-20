@@ -26,6 +26,12 @@ const lookupSlow = 100 * time.Microsecond
 // read around the block cache, for a background pass, and an inline value fn
 // receives lasts only until fn returns.
 func (db *DB) lookupEach(st *state, keys [][]byte, order []int, cache bool, fn func(i int, v value, found bool) error) error {
+	return db.lookupEachWith(st, keys, order, cache, nil, fn)
+}
+
+// lookupEachWith is lookupEach with an optional snapshot-scoped background
+// block cache shared across the call's workers.
+func (db *DB) lookupEachWith(st *state, keys [][]byte, order []int, cache bool, bgCache *bgBlockCache, fn func(i int, v value, found bool) error) error {
 	// Answer what the memtable holds, and queue the rest for the runs.
 	count := len(order)
 	if order == nil {
@@ -57,6 +63,7 @@ func (db *DB) lookupEach(st *state, keys [][]byte, order []int, cache bool, fn f
 		var sc *getScratch
 		if !cache {
 			sc = borrowScratch()
+			sc.bgCache = bgCache
 			defer returnScratch(sc)
 		}
 		for {

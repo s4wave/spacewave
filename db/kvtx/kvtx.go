@@ -283,3 +283,24 @@ func OwnsWriter(store Store) bool {
 	}
 	return false
 }
+
+// ConcurrentSnapshotsStore is a store whose read-only snapshots never block
+// or deadlock concurrent read or write transactions on the same handle or
+// goroutine (for example s4db MVCC snapshots, unlike bbolt where nested
+// transactions during mmap growth deadlock).
+type ConcurrentSnapshotsStore interface {
+	Store
+	// SupportsConcurrentSnapshots reports whether read-only snapshots may stay
+	// open alongside concurrent read and write transactions without deadlock.
+	SupportsConcurrentSnapshots() bool
+}
+
+// SupportsConcurrentSnapshots reports whether store supports keeping a
+// read-only snapshot open alongside concurrent reads and writes without
+// deadlock.
+func SupportsConcurrentSnapshots(store Store) bool {
+	if s, ok := store.(ConcurrentSnapshotsStore); ok {
+		return s.SupportsConcurrentSnapshots()
+	}
+	return false
+}

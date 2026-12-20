@@ -980,6 +980,12 @@ func (v *Volume) BeginReadOperation(ctx context.Context) (block.StoreOps, func()
 	return v.reader().BeginReadOperation(ctx)
 }
 
+// SupportsConcurrentSnapshots reports whether a read scope opened on v may
+// stay pinned alongside concurrent reads and writes without deadlock.
+func (v *Volume) SupportsConcurrentSnapshots() bool {
+	return v != nil && v.atomic && kvtx.SupportsConcurrentSnapshots(v.kvtxStore)
+}
+
 // GetBlock reads a block from the embedded store.
 func (v *Volume) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
 	return v.reader().GetBlock(ctx, ref)

@@ -593,21 +593,35 @@ func (r *Records) GetChildren(ctx context.Context, ref *block.BlockRef) ([]*bloc
 	return children, true, err
 }
 
+// ChildListKey returns the kvtx key holding the child list of ref.
+func (r *Records) ChildListKey(ref *block.BlockRef) []byte {
+	return r.key(kindChildren, BlockKey(ref))
+}
+
+// DecodeChildList decodes a raw kindChildren record value into its child refs
+// and RefsSource, matching GetChildList.
+func DecodeChildList(value []byte) ([]*block.BlockRef, block.RefsSource, error) {
+	children, err := DecodeChildren(value)
+	if err != nil {
+		return nil, block.RefsUnknown, err
+	}
+	if listMarked(value) {
+		return children, block.RefsAsserted, nil
+	}
+	return children, block.RefsListed, nil
+}
+
 // GetChildList returns the children in the child list of ref and what the
 // list proves: RefsAsserted for a marked list, RefsListed for an unverified
 // one, which may lack a child, and RefsUnknown when the Volume does not store
 // ref.
 func (r *Records) GetChildList(ctx context.Context, ref *block.BlockRef) ([]*block.BlockRef, block.RefsSource, error) {
 	// Read the list, then say what its mark proves.
-	value, found, err := r.tx.Get(ctx, r.key(kindChildren, BlockKey(ref)))
+	value, found, err := r.tx.Get(ctx, r.ChildListKey(ref))
 	if err != nil || !found {
 		return nil, block.RefsUnknown, err
 	}
-	children, err := DecodeChildren(value)
-	if listMarked(value) {
-		return children, block.RefsAsserted, err
-	}
-	return children, block.RefsListed, err
+	return DecodeChildList(value)
 }
 
 // HasChildren reports whether the child list of ref exists.

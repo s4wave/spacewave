@@ -642,9 +642,13 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 		return nil, err
 	}
 	bg := block.IsBackground(ctx)
+	var bgCache *bgBlockCache
+	if bg {
+		bgCache = newBGBlockCache(db.opts.bgSnapshotCacheBudget())
+	}
 	if !write {
 		st, stripe := db.acquire()
-		return &Tx{db: db, st: st, stripe: stripe, background: bg}, nil
+		return &Tx{db: db, st: st, stripe: stripe, background: bg, bgCache: bgCache}, nil
 	}
 	if db.opts.ReadOnly {
 		return nil, ErrReadOnly
@@ -663,14 +667,14 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	bound := kvtx.BoundReads(ctx)
 	if kvtx.IsOptimisticContext(ctx) {
 		st, stripe := db.acquire()
-		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet(), bound: bound, background: bg}, nil
+		return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), reads: newReadSet(), bound: bound, background: bg, bgCache: bgCache}, nil
 	}
 	if err := db.w.lock(ctx); err != nil {
 		db.endWrite()
 		return nil, err
 	}
 	st, stripe := db.acquire()
-	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), bound: bound, background: bg}, nil
+	return &Tx{db: db, st: st, stripe: stripe, changes: newChanges(), bound: bound, background: bg, bgCache: bgCache}, nil
 }
 
 // beginWrite counts a write transaction, refusing it once Close began.
@@ -750,6 +754,12 @@ func (db *DB) SerializesWriters() bool {
 // OwnsWriter reports true: lockWriterOwner keeps at most one writable process
 // open on the file from open to close.
 func (db *DB) OwnsWriter() bool {
+	return true
+}
+
+// SupportsConcurrentSnapshots reports true: s4db read snapshots are lock-free
+// MVCC pins that never block or deadlock concurrent read or write transactions.
+func (db *DB) SupportsConcurrentSnapshots() bool {
 	return true
 }
 
@@ -852,9 +862,10 @@ func (db *DB) closingMark() {
 
 // _ is a type assertion
 var (
-	_ kvtx.Store              = (*DB)(nil)
-	_ kvtx.OrderedCommitStore = (*DB)(nil)
-	_ kvtx.AtomicCommitStore  = (*DB)(nil)
-	_ kvtx.WriterQueueStore   = (*DB)(nil)
-	_ kvtx.ReadOnlyStore      = (*DB)(nil)
+	_ kvtx.Store                    = (*DB)(nil)
+	_ kvtx.OrderedCommitStore       = (*DB)(nil)
+	_ kvtx.AtomicCommitStore        = (*DB)(nil)
+	_ kvtx.WriterQueueStore         = (*DB)(nil)
+	_ kvtx.ReadOnlyStore            = (*DB)(nil)
+	_ kvtx.ConcurrentSnapshotsStore = (*DB)(nil)
 )
