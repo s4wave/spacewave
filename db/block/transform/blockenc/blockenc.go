@@ -65,6 +65,23 @@ func (s *BlockEnc) DecodeBlock(data []byte) ([]byte, error) {
 	return out, err
 }
 
+// DecodeBlockWithAlloc decodes the block using alloc for the output buffer
+// instead of the step's default allocator. Callers that only inspect the
+// decoded bytes temporarily (such as refscan.Read) can pass a pooled scratch
+// buffer and return it once scanning completes.
+func (s *BlockEnc) DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error) {
+	// Fall back to the default allocator when callers pass nil.
+	if alloc == nil {
+		alloc = s.alloc
+	}
+
+	// Decrypt using a pooled cipher instance and the chosen allocator.
+	crypt := s.getCrypt()
+	out, err := crypt.Decrypt(alloc, data)
+	s.relCrypt(crypt)
+	return out, err
+}
+
 // getCrypt gets a crypt from the pool.
 func (s *BlockEnc) getCrypt() blockenc.Method {
 	nv := s.cryptArena.Get()

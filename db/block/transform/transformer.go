@@ -329,15 +329,28 @@ func (t *Transformer) EncodeBlock(data []byte) ([]byte, error) {
 // DecodeBlock decodes the block according to the config.
 // May reuse the same byte slice if possible.
 func (t *Transformer) DecodeBlock(data []byte) ([]byte, error) {
+	return t.DecodeBlockWithAlloc(data, nil)
+}
+
+// DecodeBlockWithAlloc decodes the block in reverse step order, supplying
+// alloc to any step that supports caller-provided output buffers.
+func (t *Transformer) DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error) {
 	// Leave untransformed data untouched when no decode steps exist.
 	if len(t.steps) == 0 {
 		return data, nil
 	}
 
 	// Reverse the configured steps to restore the original block.
+	type allocStep interface {
+		DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error)
+	}
 	var err error
 	for _, s := range slices.Backward(t.steps) {
-		data, err = s.DecodeBlock(data)
+		if as, ok := s.(allocStep); ok && alloc != nil {
+			data, err = as.DecodeBlockWithAlloc(data, alloc)
+		} else {
+			data, err = s.DecodeBlock(data)
+		}
 		if err != nil {
 			return nil, err
 		}

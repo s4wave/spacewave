@@ -3,20 +3,70 @@ package refscan
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/s4wave/spacewave/db/block"
 )
+
+// maxScanScratchCap bounds the size of pooled decrypt scratch buffers so an
+// unusually large block does not pin excess memory in the pool.
+const maxScanScratchCap = 2 << 20
+
+// scanScratchBuf wraps a reusable byte slice for temporary block decryption.
+type scanScratchBuf struct {
+	b []byte
+}
+
+// scanScratchPool reuses decrypt output buffers across refscan.Read calls.
+// Hits copies every extracted digest out of the decoded buffer before Read
+// returns, so pooled buffers are never retained by callers.
+var scanScratchPool = sync.Pool{
+	New: func() any { return &scanScratchBuf{} },
+}
+
+// allocDecoder is optionally implemented by transformers that accept a
+// caller-provided output buffer allocator for DecodeBlock.
+type allocDecoder interface {
+	DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error)
+}
 
 // Read decodes data with xfrm, when set, and scans the result with
 // Hits. It returns the decode error, and opaque for decoded bytes that are
 // neither a message nor a page tree page, which hold no refs a scan can read. A transformer may decode
 // in place, so a caller that keeps data passes a copy.
 func Read(xfrm block.Transformer, data []byte) (hits []Hit, opaque bool, err error) {
+	// Decode into a pooled scratch buffer when xfrm supports caller allocation.
 	if xfrm != nil {
+		if ad, ok := xfrm.(allocDecoder); ok {
+			scratch := scanScratchPool.Get().(*scanScratchBuf)
+			used := false
+			alloc := func(n int) []byte {
+				// Use the pooled buffer at most once so multi-step transforms
+				// cannot overwrite an earlier step's output buffer.
+				if used || n > maxScanScratchCap {
+					return make([]byte, n)
+				}
+				used = true
+				if cap(scratch.b) < n {
+					scratch.b = make([]byte, n)
+				}
+				return scratch.b[:n]
+			}
+			data, err = ad.DecodeBlockWithAlloc(data, alloc)
+			if err != nil {
+				scanScratchPool.Put(scratch)
+				return nil, false, err
+			}
+			hits, ok := Hits(data)
+			scanScratchPool.Put(scratch)
+			return hits, !ok, nil
+		}
 		if data, err = xfrm.DecodeBlock(data); err != nil {
 			return nil, false, err
 		}
 	}
+
+	// Scan the decoded bytes and report whether they were opaque.
 	hits, ok := Hits(data)
 	return hits, !ok, nil
 }
