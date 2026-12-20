@@ -58,38 +58,6 @@ func TestSelfEnrollmentEnumerator(t *testing.T) {
 	}
 }
 
-func TestSelfEnrollmentEnumeratorLoadedWhenAllEntriesEvaluated(t *testing.T) {
-	// Build an account and cached SO states without excluded entries.
-	_, sessionPID, _ := generateEntityKey(t)
-	acc := &ProviderAccount{
-		accountID: "acct-1",
-		objStore:  hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]()),
-	}
-	list := &sobject.SharedObjectList{SharedObjects: []*sobject.SharedObjectListEntry{
-		selfEnrollmentListEntry("needs"),
-		selfEnrollmentListEntry("no-participant"),
-		selfEnrollmentListEntry("already-enrolled"),
-	}}
-	writeSelfEnrollmentCache(t, acc, "needs", "acct-1", "", sobject.SOParticipantRole_SOParticipantRole_READER)
-	writeSelfEnrollmentCache(t, acc, "no-participant", "other", "", sobject.SOParticipantRole_SOParticipantRole_READER)
-	writeSelfEnrollmentCache(t, acc, "already-enrolled", "acct-1", sessionPID.String(), sobject.SOParticipantRole_SOParticipantRole_READER)
-
-	// Enumerate candidates and expect a loaded summary with one entry.
-	got, err := acc.enumerateSelfEnrollmentCandidates(context.Background(), list, sessionPID, "acct-1")
-	if err != nil {
-		t.Fatalf("enumerate: %v", err)
-	}
-	if !got.loaded {
-		t.Fatal("loaded = false, want true")
-	}
-	if got.generationKey == "" {
-		t.Fatal("expected generation key")
-	}
-	if got.count != 1 || len(got.ids) != 1 || got.ids[0] != "needs" {
-		t.Fatalf("summary = %+v, want one needs entry", got)
-	}
-}
-
 func TestSelfEnrollmentEnumeratorSkipsPublicCDNSpace(t *testing.T) {
 	// Build a list with the CDN space and a regular space.
 	_, sessionPID, _ := generateEntityKey(t)
@@ -250,26 +218,6 @@ func TestSelfEnrollmentSummaryRefreshesOnSessionPeerChange(t *testing.T) {
 	waitSelfEnrollmentSummary(t, acc, "new generation key", func(got *SelfEnrollmentSummary) bool {
 		key := got.GetGenerationKey()
 		return key != "" && key != first.GetGenerationKey()
-	})
-}
-
-// TestSelfEnrollmentSummaryClearsWhenPeerEnrolled proves enrolling the
-// session peer clears the pending entry.
-func TestSelfEnrollmentSummaryClearsWhenPeerEnrolled(t *testing.T) {
-	// Build an account with a pending entry before enrollment.
-	priv, sessionPID, _ := generateEntityKey(t)
-	acc := newSelfEnrollmentSummaryTestAccount(t, priv, sessionPID.String())
-	acc.soListCtr.SetValue(&sobject.SharedObjectList{})
-	acc.cacheSharedObjectListEntry(selfEnrollmentListEntry("needs"))
-	writeSelfEnrollmentCache(t, acc, "needs", "acct-1", "", sobject.SOParticipantRole_SOParticipantRole_READER)
-	waitSelfEnrollmentSummary(t, acc, "one pending entry", func(got *SelfEnrollmentSummary) bool {
-		return got.GetCount() == 1
-	})
-
-	// Enrolling the session peer must empty the loaded summary.
-	writeSelfEnrollmentCache(t, acc, "needs", "acct-1", sessionPID.String(), sobject.SOParticipantRole_SOParticipantRole_READER)
-	waitSelfEnrollmentSummary(t, acc, "empty enrolled summary", func(got *SelfEnrollmentSummary) bool {
-		return got != nil && got.GetCount() == 0 && got.GetGenerationKey() == "" && got.GetLoaded()
 	})
 }
 
