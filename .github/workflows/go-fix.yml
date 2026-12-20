@@ -76,10 +76,15 @@ jobs:
           converged=false
           for pass in $(seq 1 "$max_passes"); do
             before=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
-            go fix -embedlit=false ./...
+            # Overlapping fixes can update files and return 1 asking for
+            # another pass. Require a clean exit on the unchanged pass.
+            status=0
+            go fix -embedlit=false ./... || status=$?
+            if [ "$status" -gt 1 ]; then exit "$status"; fi
             after=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
             echo "go fix pass $pass: diff $before -> $after"
             if [ "$before" = "$after" ]; then
+              if [ "$status" -ne 0 ]; then exit "$status"; fi
               converged=true
               break
             fi
