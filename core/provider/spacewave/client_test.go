@@ -62,30 +62,56 @@ func TestNormalizeSigningEnvPrefix(t *testing.T) {
 	}
 }
 
-// TestClientConstructorsUseExplicitSigningEnvPrefix checks that clients retain their signing namespace.
+// TestClientConstructorsUseExplicitSigningEnvPrefix checks that the entity
+// and session clients sign under the namespace they were built with, so a
+// staging client's requests verify only as staging requests.
 func TestClientConstructorsUseExplicitSigningEnvPrefix(t *testing.T) {
+	// Verify each request against a payload in the staging namespace.
+	const envPfx = "spacewave-staging"
 	priv, pid := generateTestKeypair(t)
+	var verified int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var hdrs []string
+		for _, k := range strings.Split(r.Header.Get("X-Signed-Headers"), ",") {
+			if k != "" {
+				hdrs = append(hdrs, k+"="+r.Header.Get(k))
+			}
+		}
+		ts, _ := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+		payload, err := (&api.SigningPayload{
+			EnvPrefix:     envPfx,
+			Method:        r.Method,
+			Path:          r.URL.Path,
+			TimestampMs:   ts,
+			BodyHashHex:   r.Header.Get("X-Sw-Hash"),
+			SignedHeaders: strings.Join(hdrs, ","),
+		}).MarshalVT()
+		sig, serr := base64.StdEncoding.DecodeString(r.Header.Get("X-Signature"))
+		if err != nil || serr != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if ok, err := priv.GetPublic().Verify(payload, sig); err != nil || !ok {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		verified++
+	}))
+	defer srv.Close()
 
-	entityCli := NewEntityClientDirect(
-		http.DefaultClient,
-		"https://staging.spacewave.app",
-		"spacewave-staging",
-		priv,
-		pid,
-	)
-	if got := entityCli.envPfx; got != "spacewave-staging" {
-		t.Fatalf("entity client env prefix: got %q, want %q", got, "spacewave-staging")
+	// Send one request through each constructor's client.
+	entityCli := NewEntityClientDirect(http.DefaultClient, srv.URL, envPfx, priv, pid)
+	sessCli := NewSessionClient(http.DefaultClient, srv.URL, envPfx, priv, pid.String())
+	for name, cli := range map[string]*SignedHTTPClient{
+		"entity":  entityCli.SignedHTTPClient,
+		"session": sessCli.SignedHTTPClient,
+	} {
+		if _, err := cli.doGet(t.Context(), "/api/test", SeedReasonColdSeed); err != nil {
+			t.Fatalf("%s client request did not verify in %s: %v", name, envPfx, err)
+		}
 	}
-
-	sessCli := NewSessionClient(
-		http.DefaultClient,
-		"https://account-staging.spacewave.app",
-		"spacewave-staging",
-		priv,
-		pid.String(),
-	)
-	if got := sessCli.envPfx; got != "spacewave-staging" {
-		t.Fatalf("session client env prefix: got %q, want %q", got, "spacewave-staging")
+	if verified != 2 {
+		t.Fatalf("verified %d requests, want 2", verified)
 	}
 }
 

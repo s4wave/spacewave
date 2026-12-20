@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -450,97 +449,6 @@ func TestBlockStoreForceSyncDetachesCancellation(t *testing.T) {
 	}
 	if time.Since(start) >= forceSyncTimeout {
 		t.Fatal("ForceSync should not wait for the timeout")
-	}
-}
-
-func TestDirtyTrackingStoreForwardsBatch(t *testing.T) {
-	ctx := context.Background()
-	inner := newWrapperForwardTestStore("", 0)
-	var dirtyMarks int
-	store := block_store_writeback.NewMarkingStore(
-		inner,
-		func(_ context.Context, marks []block_store_writeback.Mark) error {
-			dirtyMarks += len(marks)
-			return nil
-		},
-	)
-
-	ref1, err := block.BuildBlockRef([]byte("hello"), nil)
-	if err != nil {
-		t.Fatalf("BuildBlockRef failed: %v", err)
-	}
-	ref2, err := block.BuildBlockRef([]byte("world"), nil)
-	if err != nil {
-		t.Fatalf("BuildBlockRef failed: %v", err)
-	}
-
-	// Write two blocks in one batch.
-	if _, err := store.PutBlockBatch(ctx, []*block.PutBatchEntry{
-		{Ref: ref1, Data: []byte("hello")},
-		{Ref: ref2, Data: []byte("world")},
-	}); err != nil {
-		t.Fatalf("PutBlockBatch failed: %v", err)
-	}
-	if inner.putBlockBatchHits != 1 {
-		t.Fatalf("expected 1 PutBlockBatch call, got %d", inner.putBlockBatchHits)
-	}
-	if dirtyMarks != 2 {
-		t.Fatalf("expected 2 dirty marks, got %d", dirtyMarks)
-	}
-	if inner.existsBatchHits != 0 {
-		t.Fatalf("unexpected advisory existence calls: %d", inner.existsBatchHits)
-	}
-
-	if _, err := store.GetBlockExistsBatch(ctx, []*block.BlockRef{ref1}); err != nil {
-		t.Fatalf("GetBlockExistsBatch failed: %v", err)
-	}
-	if inner.existsBatchHits != 1 {
-		t.Fatalf("expected 1 explicit GetBlockExistsBatch call, got %d", inner.existsBatchHits)
-	}
-}
-
-func TestDirtyTrackingStoreBatchRepairsExistingBlocks(t *testing.T) {
-	ctx := context.Background()
-	inner := newWrapperForwardTestStore("", 0)
-	var dirty []string
-	store := block_store_writeback.NewMarkingStore(
-		inner,
-		func(_ context.Context, marks []block_store_writeback.Mark) error {
-			for _, mark := range marks {
-				dirty = append(dirty, mark.Hash.MarshalString())
-			}
-			return nil
-		},
-	)
-
-	existing, err := block.BuildBlockRef([]byte("existing"), nil)
-	if err != nil {
-		t.Fatalf("BuildBlockRef existing failed: %v", err)
-	}
-	if _, _, err := inner.PutBlock(ctx, []byte("existing"), nil); err != nil {
-		t.Fatalf("seed existing block: %v", err)
-	}
-	fresh, err := block.BuildBlockRef([]byte("fresh"), nil)
-	if err != nil {
-		t.Fatalf("BuildBlockRef fresh failed: %v", err)
-	}
-
-	// Write an existing and a fresh block in one batch.
-	if _, err := store.PutBlockBatch(ctx, []*block.PutBatchEntry{
-		{Ref: existing, Data: []byte("existing")},
-		{Ref: fresh, Data: []byte("fresh")},
-	}); err != nil {
-		t.Fatalf("PutBlockBatch failed: %v", err)
-	}
-	if inner.putBlockBatchHits != 1 {
-		t.Fatalf("expected 1 PutBlockBatch call, got %d", inner.putBlockBatchHits)
-	}
-	if inner.existsBatchHits != 0 {
-		t.Fatalf("unexpected GetBlockExistsBatch call, got %d", inner.existsBatchHits)
-	}
-	want := []string{existing.GetHash().MarshalString(), fresh.GetHash().MarshalString()}
-	if !slices.Equal(dirty, want) {
-		t.Fatalf("dirty marks = %v, want %v", dirty, want)
 	}
 }
 

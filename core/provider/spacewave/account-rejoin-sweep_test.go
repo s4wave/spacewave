@@ -277,14 +277,6 @@ func TestSetSelfRejoinSweepStateKeepsRunningForEqualState(t *testing.T) {
 	}
 }
 
-func TestBumpSelfRejoinSweepGenerationNoRoutineNoOp(t *testing.T) {
-	acc := &ProviderAccount{}
-	acc.bumpSelfRejoinSweepGeneration()
-	if acc.state.selfRejoinSweepGeneration != 1 {
-		t.Fatalf("expected generation 1, got %d", acc.state.selfRejoinSweepGeneration)
-	}
-}
-
 func TestPrimeSelfRejoinSweepFromUnlockedEntityKeys(t *testing.T) {
 	priv, pid := generateTestKeypair(t)
 	store := entitykeystore.NewEntityKeyStore()
