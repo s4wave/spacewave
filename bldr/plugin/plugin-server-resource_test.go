@@ -3,6 +3,7 @@ package bldr_plugin
 import (
 	"context"
 	"encoding/base64"
+	"runtime/pprof"
 	"sync/atomic"
 	"testing"
 
@@ -84,8 +85,8 @@ func TestPluginServerResourceServiceFallsThroughToBus(t *testing.T) {
 }
 
 // TestServePluginRpcCallerStamp checks that PluginRpc refuses a stream without
-// a valid host stamp, and that a stamped call carries its caller on the
-// context its handler sees.
+// a valid host stamp, and that a stamped call carries its caller and its
+// plugin pprof label on the context its handler sees.
 func TestServePluginRpcCallerStamp(t *testing.T) {
 	ctx := t.Context()
 	seen := &callerResourceService{}
@@ -136,6 +137,9 @@ func TestServePluginRpcCallerStamp(t *testing.T) {
 	if got := seen.caller.Load(); !got.EqualVT(want) {
 		t.Fatalf("handler saw caller %v, want %v", got, want)
 	}
+	if got := seen.label.Load(); got == nil || *got != "colors" {
+		t.Fatalf("handler saw plugin label %v, want colors", got)
+	}
 }
 
 // stampedPlugin serves PluginRpc calls with inv.
@@ -148,15 +152,20 @@ func (p stampedPlugin) PluginRpc(strm SRPCPlugin_PluginRpcStream) error {
 	return ServePluginRpc(strm, func(*PluginCaller) srpc.Invoker { return p.inv })
 }
 
-// callerResourceService records the caller of its ResourceClient call.
+// callerResourceService records the caller of its ResourceClient call and
+// the plugin pprof label on its stream context.
 type callerResourceService struct {
 	sentinelResourceService
 	caller atomic.Pointer[PluginCaller]
+	label  atomic.Pointer[string]
 }
 
-// ResourceClient records the caller, then answers as the sentinel.
+// ResourceClient records the caller and label, then answers as the sentinel.
 func (s *callerResourceService) ResourceClient(strm resource.SRPCResourceService_ResourceClientStream) error {
 	s.caller.Store(PluginCallerFromContext(strm.Context()))
+	if label, ok := pprof.Label(strm.Context(), "plugin"); ok {
+		s.label.Store(&label)
+	}
 	return s.sentinelResourceService.ResourceClient(strm)
 }
 

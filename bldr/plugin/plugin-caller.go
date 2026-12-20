@@ -3,6 +3,7 @@ package bldr_plugin
 import (
 	"context"
 	"encoding/base64"
+	"runtime/pprof"
 
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -104,10 +105,16 @@ type pluginCallerInvoker struct {
 	inv    srpc.Invoker
 }
 
-// InvokeMethod serves the call with the caller on its stream context.
-func (i *pluginCallerInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+// InvokeMethod serves the call with the caller on its stream context. The
+// call runs under the pprof label plugin=<plugin id>, and the label rides on
+// the stream context, so a nested pprof.Do such as the Resource server's rpc
+// label keeps it and a CPU profile splits each RPC's cost by calling plugin.
+func (i *pluginCallerInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (handled bool, err error) {
 	ctx := WithPluginCaller(strm.Context(), i.caller)
-	return i.inv.InvokeMethod(serviceID, methodID, srpc.NewStreamWithContext(strm, ctx))
+	pprof.Do(ctx, pprof.Labels("plugin", i.caller.GetPluginId()), func(ctx context.Context) {
+		handled, err = i.inv.InvokeMethod(serviceID, methodID, srpc.NewStreamWithContext(strm, ctx))
+	})
+	return handled, err
 }
 
 // _ is a type assertion
