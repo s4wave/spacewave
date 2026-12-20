@@ -45,9 +45,10 @@ const packsDir = "packs"
 // holds.
 //
 // Invariant: the cache holds only copies of blocks that the durable store
-// holds. Fill takes a block only from a read of that store, so a block that
-// only another source holds, such as a read fallback, a peer or a writer's
-// queue, never enters it. Losing the cache loses nothing.
+// holds. Fill takes a block only from a read of that store, and TakeEvicted
+// only from a packahead pack the store holds, so a block that only another
+// source holds, such as a read fallback, a peer or a writer's queue, never
+// enters it. Losing the cache loses nothing.
 //
 // Reads never wait on the packs' writer: a fill only queues its block, and one
 // goroutine appends the queue in batches. The packs load in the background

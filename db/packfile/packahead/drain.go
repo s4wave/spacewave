@@ -39,6 +39,11 @@ type Drain struct {
 	// failures counts the Run calls that ended in an error other than their
 	// context's.
 	failures atomic.Uint64
+	// handed counts the values evictions handed off, and handedBytes their
+	// size.
+	handed, handedBytes atomic.Uint64
+	// handoffFailures counts the evictions whose hand-off stopped early.
+	handoffFailures atomic.Uint64
 }
 
 // NewDrain builds a Drain of log.
@@ -55,6 +60,8 @@ func (d *Drain) Status() (DrainStatus, <-chan struct{}) {
 	// Upload metrics are recorded before the log marks a pack uploaded.
 	st.Written, st.WrittenBytes = d.written.Load(), d.writtenBytes.Load()
 	st.Listed, st.Failures = d.listed.Load(), d.failures.Load()
+	st.Handed, st.HandedBytes = d.handed.Load(), d.handedBytes.Load()
+	st.HandoffFailures = d.handoffFailures.Load()
 	return st, changed
 }
 
@@ -70,8 +77,11 @@ func (d *Drain) Run(ctx context.Context, remote Remote) error {
 	}
 
 	// Let the Log advance one pack or wait until it has work.
+	evict := func(seq uint64) error {
+		return d.evict(ctx, seq)
+	}
 	for {
-		if err := d.log.drainStep(ctx, d.opts.KeepBytes, upload); err != nil {
+		if err := d.log.drainStep(ctx, d.opts.KeepBytes, upload, evict); err != nil {
 			if ctx.Err() == nil {
 				d.failures.Add(1)
 			}
@@ -110,6 +120,28 @@ func (d *Drain) upload(ctx context.Context, remote Remote, p PackInfo, last int6
 	}
 	d.log.MarkUploaded(p.Seq)
 	return sent, nil
+}
+
+// evict evicts uploaded pack seq, handing its values to the current
+// Handoff when the options name one, and counts the hand-off.
+func (d *Drain) evict(ctx context.Context, seq uint64) error {
+	// Evict plainly when no hand-off is configured or switched on.
+	var handoff Handoff
+	if d.opts.Handoff != nil {
+		handoff = d.opts.Handoff()
+	}
+	if handoff == nil {
+		return d.log.Evict(ctx, seq)
+	}
+
+	// Hand off and evict, counting what the hand-off took.
+	res, err := d.log.EvictTo(ctx, seq, handoff)
+	d.handed.Add(uint64(res.Handed))           //nolint:gosec // non-negative.
+	d.handedBytes.Add(uint64(res.HandedBytes)) //nolint:gosec // non-negative.
+	if res.HandoffErr != nil && ctx.Err() == nil {
+		d.handoffFailures.Add(1)
+	}
+	return err
 }
 
 // UploadedBefore reports whether the remote holds every value the Log took

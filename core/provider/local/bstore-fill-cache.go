@@ -83,8 +83,10 @@ func (t *bstoreTracker) fillCache() FillCache {
 	return nil
 }
 
-// _ are type assertions: the disk and memory fill caches.
+// _ are type assertions: the disk and memory fill caches, and the disk
+// cache's hand-off.
 var (
-	_ FillCache = (*block_store_fillcache.Cache)(nil)
-	_ FillCache = (*block_store_memcache.Cache)(nil)
+	_ FillCache   = (*block_store_fillcache.Cache)(nil)
+	_ EvictedFill = (*block_store_fillcache.Cache)(nil)
+	_ FillCache   = (*block_store_memcache.Cache)(nil)
 )

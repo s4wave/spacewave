@@ -20,17 +20,140 @@ import (
 // and EvictedRegistered in PackAhead.tla). A value written again into a
 // later pack stays readable there. Evicting an unknown pack does nothing.
 func (l *Log) Evict(ctx context.Context, seq uint64) error {
+	_, err := l.EvictTo(ctx, seq, nil)
+	return err
+}
+
+// EvictTo evicts finalized pack seq as Evict does, first handing handoff
+// the values the pack still locates and GC has not removed, in offset order,
+// at most carryBatchBytes of them per call. With a handoff the pack must be
+// marked uploaded, as the Drain evicts only uploaded packs, so every value
+// handed off is one the remote holds (PackAheadEvictFill.tla); otherwise
+// EvictTo returns an error and keeps the pack. The pack unlinks only after the hand-off ends,
+// so a reader finds each value in the pack or wherever handoff put it. A
+// failed hand-off still evicts the pack, as Evict would; a canceled ctx
+// leaves the pack in place for a later eviction. A nil handoff hands off
+// nothing.
+//
+// Cost per pack: one table pass of locationBatchSize entries per lock hold,
+// one read of each handed value, outside the lock, and its bytes held one
+// batch at a time.
+func (l *Log) EvictTo(ctx context.Context, seq uint64, handoff Handoff) (EvictResult, error) {
 	// Claim the pack and read its index.
+	var res EvictResult
 	p, index, release, err := l.evicting(ctx, seq)
 	if err != nil || p == nil {
-		return err
+		return res, err
 	}
 	defer release()
+
+	// A hand-off copies values only from a pack the Log saw upload
+	// (UploadCheck in PackAheadEvictFill.tla), so the remote holds each one.
+	// Refuse others, keeping the pack.
+	if handoff != nil {
+		var uploaded bool
+		l.bcast.HoldLock(func(func(), func() <-chan struct{}) {
+			uploaded = p.uploaded
+		})
+		if !uploaded {
+			return res, errors.Errorf("hand off pack %s before its upload", seqText(seq))
+		}
+	}
 
 	// The caller proved the remote durably holds the pack. Apply deferred
 	// removals before losing the table entries that identify their backing.
 	l.MarkUploaded(seq)
-	return l.unlink(p, index)
+
+	// Hand off the values the pack still locates before dropping them. A
+	// canceled hand-off keeps the pack, which the next eviction hands off.
+	if handoff != nil {
+		res = l.handOff(ctx, p, index, handoff)
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+	}
+	return res, l.unlink(p, index)
+}
+
+// handOff reads the values claimed pack p still locates and GC has not
+// removed, in offset order, and gives them to handoff in batches. It stops at
+// the first failed read or handoff, recording the failure in the result.
+func (l *Log) handOff(ctx context.Context, p *pack, index []*kvfile.IndexEntry, handoff Handoff) EvictResult {
+	// Choose every value the pack still locates.
+	var res EvictResult
+	values := l.locatedValues(p, index, func(location) bool { return true })
+
+	// Read them in order and hand them off one batch at a time. Each batch is
+	// a fresh slice, since handoff may keep it.
+	var batch []EvictedValue
+	var batchBytes int
+
+	// flush hands off the batch and counts it.
+	flush := func() error {
+		// Skip an empty batch.
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := handoff(ctx, batch); err != nil {
+			return err
+		}
+		res.Handed += len(batch)
+		res.HandedBytes += int64(batchBytes)
+		batch, batchBytes = nil, 0
+		return nil
+	}
+
+	// Read each value, flushing a batch once it reaches carryBatchBytes.
+	for _, v := range values {
+		value := make([]byte, v.loc.size())
+		if err := readAtFull(p.f, value, int64(v.loc.off)); err != nil {
+			res.HandoffErr = errors.Wrapf(err, "read pack %s", seqText(p.seq))
+			return res
+		}
+		batch = append(batch, EvictedValue{Block: Block{Key: v.key, Value: value}, Read: v.loc.read()})
+		if batchBytes += len(value); batchBytes >= carryBatchBytes {
+			if err := flush(); err != nil {
+				res.HandoffErr = err
+				return res
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		res.HandoffErr = err
+	}
+	return res
+}
+
+// locatedValue is a value a claimed pack still locates, at its location.
+type locatedValue struct {
+	// key is the value's pack index key.
+	key []byte
+	// loc is the value's location in the pack.
+	loc location
+}
+
+// locatedValues returns the values of index that claimed pack p still
+// locates, that GC has not removed and that keep accepts, in offset order.
+// It holds the lock for one batch of index entries at a time, and calls keep
+// under it, in index order.
+func (l *Log) locatedValues(p *pack, index []*kvfile.IndexEntry, keep func(location) bool) []locatedValue {
+	// Select one batch of index entries per lock hold.
+	var values []locatedValue
+	for batch := range slices.Chunk(index, locationBatchSize) {
+		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			for _, e := range batch {
+				t := tailOf(e.GetKey())
+				loc, ok := l.table[t]
+				if ok && l.packOf(loc) == p && p.removed[t] == nil && keep(loc) {
+					values = append(values, locatedValue{key: e.GetKey(), loc: loc})
+				}
+			}
+		})
+	}
+
+	// Order them by offset, for sequential reads of the pack.
+	slices.SortFunc(values, func(a, b locatedValue) int { return cmp.Compare(a.loc.off, b.loc.off) })
+	return values
 }
 
 // carryBatchBytes bounds the values one carry append writes.
@@ -53,25 +176,14 @@ func (l *Log) EvictCarry(ctx context.Context, seq uint64, carryBytes int64) (int
 	defer release()
 
 	// Choose the read values the pack still locates and GC has not removed,
-	// in offset order, one batch of index entries per lock hold.
-	type carried struct {
-		key []byte
-		loc location
-	}
-	var carry []carried
-	for batch := range slices.Chunk(index, locationBatchSize) {
-		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			for _, e := range batch {
-				t := tailOf(e.GetKey())
-				loc, ok := l.table[t]
-				if ok && l.packOf(loc) == p && loc.read() && p.removed[t] == nil && int64(loc.size()) <= carryBytes {
-					carryBytes -= int64(loc.size())
-					carry = append(carry, carried{key: e.GetKey(), loc: loc})
-				}
-			}
-		})
-	}
-	slices.SortFunc(carry, func(a, b carried) int { return cmp.Compare(a.loc.off, b.loc.off) })
+	// in offset order, within the carry budget.
+	carry := l.locatedValues(p, index, func(loc location) bool {
+		if !loc.read() || int64(loc.size()) > carryBytes {
+			return false
+		}
+		carryBytes -= int64(loc.size())
+		return true
+	})
 
 	// Read them in order and append them in batches, relocating each.
 	var batch []Block

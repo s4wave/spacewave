@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -104,8 +105,47 @@ func (t *bstoreTracker) openPacks(ctx context.Context, le *logrus.Entry, local b
 	return &storePacks{
 		log:    log,
 		packed: block_store_writeback.NewPackedStore(log, local, divert),
-		drain:  packahead.NewDrain(log, packahead.DrainOptions{KeepBytes: conf.KeepBytes, Admit: t.admitUpload}),
+		drain:  packahead.NewDrain(log, packahead.DrainOptions{KeepBytes: conf.KeepBytes, Admit: t.admitUpload, Handoff: t.evictHandoff}),
 	}, nil
+}
+
+// packaheadEvictFill hands the values of each packahead pack the drain
+// evicts to the account's fill cache while set. See SetPackaheadEvictFill.
+var packaheadEvictFill atomic.Bool
+
+// SetPackaheadEvictFill turns on or off handing the values of each uploaded
+// packahead pack the drain evicts past KeepBytes to the account's fill cache,
+// for every store, including those already mounted. On, a block written past
+// the keep stays local in the fill cache, under the fill cache's own bound and
+// its read-carrying eviction, instead of falling to the backend: the eviction
+// appends the pack's live values to the fill cache before it unlinks the pack,
+// one read and one append per value, and downloads nothing. Off, the default,
+// eviction unlinks the pack and its values are read from the backend again.
+// An account whose fill cache cannot take evicted values hands off nothing.
+func SetPackaheadEvictFill(on bool) {
+	packaheadEvictFill.Store(on)
+}
+
+// EvictedFill is a FillCache that takes the values of evicted packahead packs,
+// as the disk fill cache does.
+type EvictedFill interface {
+	// TakeEvicted stores copies of values an eviction hands off, returning
+	// once it serves them. It is a packahead.Handoff.
+	TakeEvicted(ctx context.Context, values []packahead.EvictedValue) error
+}
+
+// evictHandoff returns where the store's drain hands an evicted pack's
+// values: the account's fill cache while SetPackaheadEvictFill is on and the
+// cache takes them, else nil, which evicts handing off nothing.
+func (t *bstoreTracker) evictHandoff() packahead.Handoff {
+	if !packaheadEvictFill.Load() {
+		return nil
+	}
+	fill, ok := t.fillCache().(EvictedFill)
+	if !ok {
+		return nil
+	}
+	return fill.TakeEvicted
 }
 
 // admitUpload paces one upload by the account's upload admit, when it has

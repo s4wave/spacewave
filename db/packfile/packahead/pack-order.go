@@ -152,6 +152,13 @@ type DrainStatus struct {
 	Listed uint64
 	// Failures counts the Run calls that failed other than by their context.
 	Failures uint64
+	// Handed counts the values this Drain's evictions handed off.
+	Handed uint64
+	// HandedBytes is the size of the values this Drain's evictions handed off.
+	HandedBytes uint64
+	// HandoffFailures counts the evictions whose hand-off stopped early, by
+	// a failed read of the pack or a refusing Handoff.
+	HandoffFailures uint64
 }
 
 // watchDrainStatus reports the finalized pack totals and the next Log notification.
@@ -169,12 +176,13 @@ func (l *Log) watchDrainStatus() (DrainStatus, <-chan struct{}) {
 }
 
 // drainStep uploads the oldest pending pack, evicts the oldest finalized pack
-// when the log exceeds a positive retention budget, or waits for a Log change.
-func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackInfo) error) error {
+// with evict when the log exceeds a positive retention budget, or waits for a
+// Log change.
+func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackInfo) error, evict func(seq uint64) error) error {
 	// Select one upload or eviction, or watch for the next pack.
 	var pending PackInfo
 	var haveUpload bool
-	var evict *pack
+	var oldest *pack
 	var changed <-chan struct{}
 	l.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
 		if oldest := l.pending.Front(); oldest != nil {
@@ -182,7 +190,7 @@ func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackIn
 			return
 		}
 		if keepBytes > 0 && l.finalBytes > keepBytes {
-			evict = l.finals.Front().Value.(*pack)
+			oldest = l.finals.Front().Value.(*pack)
 			return
 		}
 		changed = getWaitCh()
@@ -192,8 +200,8 @@ func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackIn
 	if haveUpload {
 		return upload(pending)
 	}
-	if evict != nil {
-		return l.Evict(ctx, evict.seq)
+	if oldest != nil {
+		return evict(oldest.seq)
 	}
 
 	// A watch closes on the next change to the drained Log.

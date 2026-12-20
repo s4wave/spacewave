@@ -24,11 +24,14 @@ type Counts struct {
 	Evicted uint64
 	// Carried are the blocks eviction carried forward into the open pack.
 	Carried uint64
+	// Taken are the blocks TakeEvicted appended from evicted packahead
+	// packs.
+	Taken uint64
 }
 
 // counters are the atomic counts behind Counts that the packs do not keep.
 type counters struct {
-	hits, misses, queued, dropped, written, writeFailed atomic.Uint64
+	hits, misses, queued, dropped, written, writeFailed, taken atomic.Uint64
 }
 
 // Counts returns the cache's counters since Open.
@@ -43,5 +46,6 @@ func (c *Cache) Counts() Counts {
 		WriteFailed: c.counts.writeFailed.Load(),
 		Evicted:     packs.Evicted,
 		Carried:     packs.Carried,
+		Taken:       c.counts.taken.Load(),
 	}
 }

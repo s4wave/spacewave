@@ -1,0 +1,17 @@
+[
+  {
+    "name": "hand off a pack before it uploads",
+    "replace": [["  /\\ UploadCheck => uploaded\n", "  /\\ TRUE\n"]],
+    "expect": "FillBacked"
+  },
+  {
+    "name": "hand off every value in the pack index",
+    "replace": [["IF LocatedCheck\n", "IF FALSE\n"]],
+    "expect": "NoDeadHandoff"
+  },
+  {
+    "name": "unlink before the hand-off ends",
+    "replace": [["  /\\ CopyFirst => todo = {}\n", "  /\\ TRUE\n"]],
+    "expect": "Continuity"
+  }
+]

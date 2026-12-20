@@ -193,6 +193,14 @@ func (c *Cache) Put(ctx context.Context, blocks []packahead.Block) error {
 	return l.AppendUnsynced(ctx, blocks)
 }
 
+// MarkRead marks the values under keys read, as a Get does, so eviction
+// carries them forward. Before the load it marks nothing.
+func (c *Cache) MarkRead(keys [][]byte) {
+	if l := c.log.Load(); l != nil {
+		l.MarkRead(keys)
+	}
+}
+
 // Has reports whether the cache holds a value under key, false before the
 // load.
 func (c *Cache) Has(key []byte) bool {
