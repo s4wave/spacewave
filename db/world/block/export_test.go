@@ -1,10 +1,13 @@
 package world_block
 
 import (
+	"bytes"
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -124,4 +127,66 @@ func GraphKeyValuesForTest(ctx context.Context, tx world.Tx) (map[string]string,
 			return out, err
 		})
 	})
+}
+
+// ApplyGraphKVDiffForTest applies raw KV puts and deletes directly to the
+// World's graph tree in one committed transaction, for exact per-key-family
+// page-write attribution measurements.
+func ApplyGraphKVDiffForTest(
+	ctx context.Context,
+	eng *Engine,
+	puts map[string][]byte,
+	dels []string,
+) error {
+	// Open a write transaction on the engine.
+	wtx, err := eng.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	etx := wtx.(*EngineTx)
+
+	// Apply the raw KV batch directly to the graph tree.
+	err = etx.performOp(ctx, func(t *Tx) error {
+		return t.locked(ctx, true, func() error {
+			kv, err := t.state.graphKvTx(ctx)
+			if err != nil {
+				return err
+			}
+			if batch, ok := kv.(kvtx.WriteBatchTxOps); ok {
+				entries := make([]kvtx.WriteBatchEntry, 0, len(dels)+len(puts))
+				for _, k := range dels {
+					entries = append(entries, kvtx.WriteBatchEntry{Key: []byte(k), Delete: true})
+				}
+				for k, v := range puts {
+					entries = append(entries, kvtx.WriteBatchEntry{Key: []byte(k), Value: v})
+				}
+				slices.SortFunc(entries, func(a, b kvtx.WriteBatchEntry) int {
+					return bytes.Compare(a.Key, b.Key)
+				})
+				if err := batch.ApplyWriteBatch(ctx, entries); err != nil {
+					return err
+				}
+			} else {
+				for _, k := range dels {
+					if err := kv.Delete(ctx, []byte(k)); err != nil {
+						return err
+					}
+				}
+				for k, v := range puts {
+					if err := kv.Set(ctx, []byte(k), v); err != nil {
+						return err
+					}
+				}
+			}
+			t.state.bcs.MarkDirty()
+			return nil
+		})
+	})
+	if err != nil {
+		wtx.Discard()
+		return err
+	}
+
+	// Commit the transaction so the graph tree flushes into the new World root.
+	return wtx.Commit(ctx)
 }
