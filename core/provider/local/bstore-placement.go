@@ -372,7 +372,7 @@ func (t *bstoreTracker) openBackendStore(
 	// An FTPS server logs in from its netrc file and has no credential Secret.
 	le := t.a.le.WithField("bstore-id", t.id)
 	if location := backend.GetFtps(); location.SizeVT() != 0 {
-		store, err := buildFTPSBlockStore(le, location, nil, t.packIndexStore(), t.nodeReads())
+		store, err := buildFTPSBlockStore(le, location, nil, t.packIndexStore())
 		if err != nil {
 			return nil, err
 		}

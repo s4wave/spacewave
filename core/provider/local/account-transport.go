@@ -405,11 +405,6 @@ func (a *ProviderAccount) GetSessionTransport() *transport.SessionTransport {
 	return st
 }
 
-// GetTransportBroadcast returns the transport state broadcast.
-func (a *ProviderAccount) GetTransportBroadcast() *broadcast.Broadcast {
-	return &a.transportBcast
-}
-
 // GetTransportSnapshotWithWait returns whether transport is running and its wait channel.
 func (a *ProviderAccount) GetTransportSnapshotWithWait() (bool, <-chan struct{}) {
 	var running bool

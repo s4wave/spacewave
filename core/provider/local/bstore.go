@@ -20,7 +20,6 @@ import (
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_controller "github.com/s4wave/spacewave/db/block/store/controller"
 	block_store_filesegment "github.com/s4wave/spacewave/db/block/store/filesegment"
-	block_store_nodepush "github.com/s4wave/spacewave/db/block/store/nodepush"
 	block_store_writeback "github.com/s4wave/spacewave/db/block/store/writeback"
 	"github.com/s4wave/spacewave/db/bucket"
 	lookup_concurrent "github.com/s4wave/spacewave/db/bucket/lookup/concurrent"
@@ -34,8 +33,6 @@ const blockStoreBucketConfigRev = 2
 // BlockStore implements the bstore interface.
 type BlockStore struct {
 	bstore.ForwardingStore
-	// push sends the store's publications to its storage node, or is nil.
-	push *block_store_nodepush.Publisher
 	// copyStore reads like readStore without filling the local cache.
 	copyStore block.StoreOps
 	// placement is the store's storage backend and upload queue.
@@ -165,8 +162,6 @@ func NewBlockStoreRef(providerID, providerAccountID, bstoreID string) *bstore.Bl
 
 // bstoreTracker tracks a BlockStore in the ProviderAccount.
 type bstoreTracker struct {
-	// nodeClient reaches the store's storage node, nil while none is up.
-	nodeClient atomic.Pointer[block_store_nodepush.Client]
 	// a is the provider account.
 	a *ProviderAccount
 	// id is the bstore id.
@@ -505,16 +500,6 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 		ForwardingStore: bstore.ForwardingStore{Store: localStore, ReadStore: block_store.NewStore(blockStoreLocalID, reads), DecodedBlocks: decodedBlocks},
 		copyStore:       copies,
 		placement:       placement,
-	}
-
-	// Push publications to the storage node, for a store the account
-	// selects. Serve mode only reads the node.
-	if sqlStore == nil && placement.serveOnly {
-		stopReads := t.startNodeReads(ctx, le)
-		defer stopReads()
-	} else if sqlStore == nil {
-		stopPush := t.startNodePush(ctx, le, wb, placement, bstoreHandle)
-		defer stopPush()
 	}
 
 	// Adopt packs other writers uploaded to the bucket into this store's

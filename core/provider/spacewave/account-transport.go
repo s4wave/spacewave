@@ -404,11 +404,6 @@ func (a *ProviderAccount) getSessionBusForSession(sessionID string) bus.Bus {
 	return nil
 }
 
-// GetTransportBroadcast returns the transport state broadcast.
-func (a *ProviderAccount) GetTransportBroadcast() *broadcast.Broadcast {
-	return &a.transportBcast
-}
-
 // GetTransportSnapshotWithWait returns the legacy default transport state.
 func (a *ProviderAccount) GetTransportSnapshotWithWait() (bool, <-chan struct{}) {
 	return a.getTransportSnapshotWithWaitForSession("")

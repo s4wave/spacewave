@@ -2570,16 +2570,6 @@
             "db/block/store/kvfile/http/http.proto"
           ]
         },
-        "github.com/s4wave/spacewave/db/block/store/nodepush": {
-          "hash": "042e462f654eb837e4ac7f85df73f3d26a0977628a2f5aaee7a54322527e59df",
-          "generatedFiles": [
-            "db/block/store/nodepush/nodepush.pb.go",
-            "db/block/store/nodepush/nodepush.pb.ts"
-          ],
-          "protoFiles": [
-            "db/block/store/nodepush/nodepush.proto"
-          ]
-        },
         "github.com/s4wave/spacewave/db/block/store/overlay": {
           "hash": "7b677526b60addc3536aa1c649340760fcf14e845b6284a7f2b4fa8cc782bdd7",
           "generatedFiles": [

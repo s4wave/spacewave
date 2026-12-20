@@ -121,22 +121,6 @@ func SessionObjectStoreID(providerID, accountID string) string {
 	}, "/")
 }
 
-// SessionObjectStorePrivKey returns the object store key for the priv key for a session with the given id.
-func SessionObjectStorePrivKey(sessionID string) []byte {
-	return []byte(strings.Join([]string{
-		sessionID,
-		"pk",
-	}, "/"))
-}
-
-// SessionObjectStoreStateKey returns the object store key for the state for a session with the given id.
-func SessionObjectStoreStateKey(sessionID string) []byte {
-	return []byte(strings.Join([]string{
-		sessionID,
-		"state",
-	}, "/"))
-}
-
 // SobjectObjectStoreListKey returns the object store key for the shared object list.
 func SobjectObjectStoreListKey() []byte {
 	return []byte("so-list")
