@@ -33,7 +33,8 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 	// Read the paired Devices and account Sessions from account settings.
 	settings, err := a.readAccountSettings(ctx)
 	if err != nil {
-		if isAutoStartReadCanceled(err) {
+		// A read the caller canceled is not worth a warning.
+		if stderrors.Is(err, context.Canceled) {
 			return nil
 		}
 		a.le.WithError(err).Warn("failed to read paired devices for auto-start")
@@ -182,8 +183,4 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 		}
 	}
 	return nil
-}
-
-func isAutoStartReadCanceled(err error) bool {
-	return stderrors.Is(err, context.Canceled)
 }
