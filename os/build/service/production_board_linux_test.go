@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
+	"github.com/aperturerobotics/fastjson"
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/ulid"
@@ -311,14 +311,23 @@ func loadReferenceShowInfoPackages(t *testing.T, refShowPath string) []string {
 	if err != nil {
 		t.Fatalf("read reference show-info %s: %v", refShowPath, err)
 	}
-	var parsed map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+
+	// Only top-level keys identify packages. Leave the package metadata in place.
+	var parser fastjson.Parser
+	root, err := parser.ParseBytes(raw)
+	if err != nil {
 		t.Fatalf("parse reference show-info %s: %v", refShowPath, err)
 	}
-	pkgs := make([]string, 0, len(parsed))
-	for name := range parsed {
-		pkgs = append(pkgs, name)
+	packages, err := root.Object()
+	if err != nil {
+		t.Fatalf("reference show-info %s must be an object: %v", refShowPath, err)
 	}
+
+	// Copy the keys out of the parser before sorting.
+	pkgs := make([]string, 0, packages.Len())
+	packages.Visit(func(name []byte, _ *fastjson.Value) {
+		pkgs = append(pkgs, string(name))
+	})
 	slices.Sort(pkgs)
 	if len(pkgs) != 216 {
 		t.Fatalf("expected 216 reference packages in %s, got %d", refShowPath, len(pkgs))
