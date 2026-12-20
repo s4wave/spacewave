@@ -97,7 +97,7 @@ func newWorldStateResource(
 	}
 
 	// Select the granting storage and capture its trusted Resource options.
-	if !ws.GetReadOnly() {
+	if bodyCursor != nil && (ws == nil || !ws.GetReadOnly()) {
 		bodyCursor = nil
 	}
 	wsResource := &WorldStateResource{
