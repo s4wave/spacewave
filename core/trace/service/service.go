@@ -253,6 +253,8 @@ func (s *Service) GetCacheStats(
 			DataMisses:      bc.DataMisses,
 			MetaHits:        bc.MetaHits,
 			MetaMisses:      bc.MetaMisses,
+			ValueHits:       bc.ValueHits,
+			ValueMisses:     bc.ValueMisses,
 			DataInserts:     bc.DataInserts,
 			MetaInserts:     bc.MetaInserts,
 			DataInsertBytes: bc.DataInsertBytes,

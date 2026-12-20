@@ -52,6 +52,7 @@ func TestExternalValueCacheHitsAndOwnership(t *testing.T) {
 
 	// Subsequent reads must hit blockCache with zero new checked value reads.
 	before := db.HandleReadStats()
+	beforeCache := db.runs.cache.stats()
 	for i := range 5 {
 		rtx, err := db.NewTransaction(ctx, false)
 		if err != nil {
@@ -70,6 +71,16 @@ func TestExternalValueCacheHitsAndOwnership(t *testing.T) {
 	}
 	if after.ValueCacheHits < before.ValueCacheHits+5 {
 		t.Fatalf("value cache hits = %d -> %d, want +5", before.ValueCacheHits, after.ValueCacheHits)
+	}
+
+	// The cache's own counters, which debug cache-stats reports, see the same
+	// hits and no new misses.
+	afterCache := db.runs.cache.stats()
+	if afterCache.ValueHits != beforeCache.ValueHits+5 || afterCache.ValueMisses != beforeCache.ValueMisses {
+		t.Fatalf("cache value hits/misses = %d/%d -> %d/%d, want +5/+0", beforeCache.ValueHits, beforeCache.ValueMisses, afterCache.ValueHits, afterCache.ValueMisses)
+	}
+	if beforeCache.ValueMisses == 0 {
+		t.Fatal("warm read did not count a value miss")
 	}
 }
 

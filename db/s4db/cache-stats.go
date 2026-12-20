@@ -24,7 +24,13 @@ type CacheStats struct {
 	MetaHits uint64
 	// MetaMisses counts filter and index partition lookups it did not.
 	MetaMisses uint64
-	// DataInserts counts admitted data blocks.
+	// ValueHits counts external value lookups the cache answered with bytes
+	// whose length and CRC-32C match the reference.
+	ValueHits uint64
+	// ValueMisses counts external value lookups it did not. A miss reads the
+	// value from the file, and a foreground miss then admits it.
+	ValueMisses uint64
+	// DataInserts counts admitted data blocks and external values.
 	DataInserts uint64
 	// MetaInserts counts admitted filter and index partitions.
 	MetaInserts uint64
@@ -71,6 +77,8 @@ func (c *blockCache) stats() CacheStats {
 		st.DataHits += s.reads[0][1].Load()
 		st.MetaMisses += s.reads[1][0].Load()
 		st.MetaHits += s.reads[1][1].Load()
+		st.ValueMisses += s.values[0].Load()
+		st.ValueHits += s.values[1].Load()
 		s.mtx.RLock()
 		st.Entries += int64(len(s.blocks))
 		s.mtx.RUnlock()

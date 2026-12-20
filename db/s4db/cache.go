@@ -171,6 +171,9 @@ type cacheShard struct {
 	// without the lock. Counting by shard keeps readers of different shards
 	// from writing one counter.
 	reads [2][2]atomic.Uint64
+	// values counts external value lookups by outcome (miss, hit), the same
+	// way.
+	values [2]atomic.Uint64
 }
 
 // blockCache holds run blocks, index partitions and filter partitions under
@@ -311,8 +314,10 @@ func (c *blockCache) getChecked(k cacheKey, n, crc uint32) []byte {
 	b := s.blocks[k]
 	s.mtx.RUnlock()
 	if b == nil || len(b.data) != int(n) || b.crc != crc {
+		s.values[0].Add(1)
 		return nil
 	}
+	s.values[1].Add(1)
 
 	// Count the read up to the S3-FIFO cap.
 	for {
@@ -351,13 +356,16 @@ func (c *blockCache) putValue(k cacheKey, data []byte, crc uint32) {
 // external values) or the main queue (metadata or ghost hits), evicting to
 // budget.
 func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
-	// Skip a block the cache already holds or cannot hold.
+	// Skip a block the cache already holds.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if _, ok := c.items[k.runKey()][k.off]; ok {
 		c.events.duplicates++
 		return
 	}
+
+	// Skip a block larger than its class may hold: a quarter of the budget,
+	// or for an external value the smaller of its cap and a sixteenth.
 	limit := c.budget / 4
 	if k.run&valueChunkRunBit != 0 {
 		limit = min(maxCachedValueBytes, c.budget/16)
