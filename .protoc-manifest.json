@@ -5624,7 +5624,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/trace": {
-          "hash": "334294488fbec25bbc24e8563663a346cb00e8af6ef8a5dde21dcc402b62b8a4",
+          "hash": "8b825da068d7226ef480e2909c9fc11d890d088c92b0f65260550905fc9604c3",
           "generatedFiles": [
             "sdk/trace/trace.pb.go",
             "sdk/trace/trace.pb.ts",

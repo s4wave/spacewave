@@ -56,6 +56,9 @@ type WorldStateResource struct {
 	reuseScopeHash uint64
 	// reuseTracker records bounded process-local reuse telemetry.
 	reuseTracker *ObjectBodyReuseTracker
+	// bodyCursor optionally caches verified read-only object bodies for the
+	// granting EngineResource mount alone. Nil on write states.
+	bodyCursor *world.ObjectBodyCursor
 }
 
 // newWorldStateResource binds snapshot RPCs to a supplied mux and trusted options.
@@ -70,6 +73,7 @@ func newWorldStateResource(
 	typed bool,
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error),
 	traits *typeTraitCache,
+	bodyCursor *world.ObjectBodyCursor,
 	access mountOptions,
 ) *WorldStateResource {
 	// Own a type trait cache when the granting Resource shares none.
@@ -93,6 +97,9 @@ func newWorldStateResource(
 	}
 
 	// Select the granting storage and capture its trusted Resource options.
+	if !ws.GetReadOnly() {
+		bodyCursor = nil
+	}
 	wsResource := &WorldStateResource{
 		le: le, b: b, lookupOp: lookupOp, storage: world.WorldStorage(ws),
 		mountOptions: access, mountEngine: mountEngine,
@@ -100,6 +107,7 @@ func newWorldStateResource(
 		subscriberID:   subscriberID,
 		reuseScopeHash: tracker.hashScope(access.spaceID, access.engineID, access.readOnlyScope, readScope),
 		reuseTracker:   tracker,
+		bodyCursor:     bodyCursor,
 	}
 	wsResource.ws = world.GuardWorldState(ws, wsResource.writeGuard)
 	if engine != nil {
@@ -461,7 +469,7 @@ func (r *WorldStateResource) ListObjects(ctx context.Context, req *s4wave_world.
 	// listing names each object by its declared title.
 	objects := objectMetadataToProto(metadata)
 	if req.GetDeclared() {
-		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, objects); err != nil {
+		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, r.bodyCursor, objects); err != nil {
 			return nil, err
 		}
 	}
@@ -745,7 +753,7 @@ func (r *WorldStateResource) ListObjectsWithType(ctx context.Context, req *s4wav
 		if err != nil {
 			return nil, err
 		}
-		ds, err := objectDeclarations(ctx, r.ws, tr, objKeys)
+		ds, err := objectDeclarations(ctx, r.ws, r.bodyCursor, tr, objKeys)
 		if err != nil {
 			return nil, err
 		}
@@ -758,7 +766,7 @@ func (r *WorldStateResource) ListObjectsWithType(ctx context.Context, req *s4wav
 // the query, in pages.
 func (r *WorldStateResource) SearchObjectsWithType(
 	req *s4wave_world.SearchObjectsWithTypeRequest, strm s4wave_world.SRPCWorldStateResourceService_SearchObjectsWithTypeStream) error {
-	return searchObjectsWithType(strm.Context(), r.traits, r.ws, req, strm.Send)
+	return searchObjectsWithType(strm.Context(), r.traits, r.ws, r.bodyCursor, req, strm.Send)
 }
 
 // ListTypeCounts returns the number of objects of each type.
@@ -833,7 +841,7 @@ func (r *WorldStateResource) GetObjectMetadataBatch(
 
 	// Read the declarations when asked, one batch per declaring type.
 	if req.GetDeclared() {
-		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, out); err != nil {
+		if err := setObjectMetadataDeclarations(ctx, r.traits, r.ws, r.bodyCursor, out); err != nil {
 			return nil, err
 		}
 	}
@@ -842,7 +850,7 @@ func (r *WorldStateResource) GetObjectMetadataBatch(
 
 // setObjectMetadataDeclarations fills the declaration of each entry whose type
 // declares anything, reading each type's bodies in one budgeted batch.
-func setObjectMetadataDeclarations(ctx context.Context, traits *typeTraitCache, ws world.WorldState, mds []*s4wave_world.ObjectMetadata) error {
+func setObjectMetadataDeclarations(ctx context.Context, traits *typeTraitCache, ws world.WorldState, bodyCursor *world.ObjectBodyCursor, mds []*s4wave_world.ObjectMetadata) error {
 	// Group the entries by type, keeping request order within each type.
 	byType := make(map[string][]*s4wave_world.ObjectMetadata)
 	var order []string
@@ -868,7 +876,7 @@ func setObjectMetadataDeclarations(ctx context.Context, traits *typeTraitCache, 
 		for i, md := range group {
 			keys[i] = md.GetObjectKey()
 		}
-		ds, err := objectDeclarations(ctx, ws, tr, keys)
+		ds, err := objectDeclarations(ctx, ws, bodyCursor, tr, keys)
 		if err != nil {
 			return err
 		}
@@ -925,9 +933,10 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 	if onePage {
 		bodyBudget = min(bodyBudget, int(req.GetPageBudget()))
 	}
-	retErr = streamObjectBodyPages(
+	retErr = streamObjectBodyPagesWithCursor(
 		ctx,
 		r.ws,
+		r.bodyCursor,
 		req.GetObjectKeys(),
 		bodyBudget,
 		onePage,
@@ -946,6 +955,9 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 			return strm.Send(resp)
 		},
 	)
+	if retErr != nil && r.readOnlyScope && r.bodyCursor != nil {
+		r.bodyCursor.Reset()
+	}
 	return retErr
 }
 
@@ -1053,8 +1065,33 @@ func streamObjectBodyPages(
 	onePage bool,
 	send func(*s4wave_world.GetObjectBodiesBatchResponse) error,
 ) error {
+	return streamObjectBodyPagesWithCursor(ctx, ws, nil, keys, bodyBudget, onePage, send)
+}
+
+// streamObjectBodyPagesWithCursor behaves like streamObjectBodyPages and uses
+// bodyCursor on read-only snapshots to skip unchanged root block fetches while
+// preserving full-read responses, page budgets, and authorization checks.
+func streamObjectBodyPagesWithCursor(
+	ctx context.Context,
+	ws world.WorldState,
+	bodyCursor *world.ObjectBodyCursor,
+	keys []string,
+	bodyBudget int,
+	onePage bool,
+	send func(*s4wave_world.GetObjectBodiesBatchResponse) error,
+) error {
 	for start := 0; start < len(keys); {
-		bodies, consumed, worldSeqno, err := ws.GetObjectBodiesBatchPage(ctx, keys[start:], bodyBudget)
+		var (
+			bodies     []*world.ObjectBody
+			consumed   uint32
+			worldSeqno uint64
+			err        error
+		)
+		if bodyCursor != nil && ws.GetReadOnly() {
+			bodies, consumed, worldSeqno, err = bodyCursor.ReadStatePage(ctx, ws, keys[start:], bodyBudget)
+		} else {
+			bodies, consumed, worldSeqno, err = ws.GetObjectBodiesBatchPage(ctx, keys[start:], bodyBudget)
+		}
 		if err != nil {
 			return err
 		}

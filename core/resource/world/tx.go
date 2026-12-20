@@ -48,13 +48,17 @@ func newTxResource(
 	engine world.Engine,
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error),
 	traits *typeTraitCache,
+	bodyCursor *world.ObjectBodyCursor,
 	opts ...WorldStateResourceOption,
 ) *TxResource {
 	// Construct the transaction Resource with the granting World options.
 	access := newMountOptions(opts...)
 	engine = world.GuardEngine(engine, access.writeGuard)
 	mux := srpc.NewMux()
-	wsResource := newWorldStateResource(le, b, tx, lookupOp, mux, engine, false, mountEngine, traits, access)
+	if !tx.GetReadOnly() {
+		bodyCursor = nil
+	}
+	wsResource := newWorldStateResource(le, b, tx, lookupOp, mux, engine, false, mountEngine, traits, bodyCursor, access)
 	txResource := &TxResource{
 		WorldStateResource: wsResource,
 		tx:                 tx,

@@ -297,14 +297,23 @@ func watchTypeCountEntries(ctx context.Context, traits *typeTraitCache, ws world
 // the type declares anything, and nil otherwise. It reads each budgeted page
 // of bodies once and hands the page to the type's owner in one call. A
 // missing or withheld body declares nothing, so the client shows its key.
-func objectDeclarations(ctx context.Context, ws world.WorldState, tr typeTraits, keys []string) ([]*s4wave_world.ObjectDeclaration, error) {
+func objectDeclarations(ctx context.Context, ws world.WorldState, bodyCursor *world.ObjectBodyCursor, tr typeTraits, keys []string) ([]*s4wave_world.ObjectDeclaration, error) {
 	if !tr.declares() || len(keys) == 0 {
 		return nil, nil
 	}
 	out := make([]*s4wave_world.ObjectDeclaration, 0, len(keys))
 	for start := 0; start < len(keys); {
-		// Read one budgeted page of bodies.
-		bodies, consumed, _, err := ws.GetObjectBodiesBatchPage(ctx, keys[start:], objectBodiesBatchBudget)
+		// Read one budgeted page of bodies, reusing unchanged bodies on read-only mounts.
+		var (
+			bodies   []*world.ObjectBody
+			consumed uint32
+			err      error
+		)
+		if bodyCursor != nil && ws.GetReadOnly() {
+			bodies, consumed, _, err = bodyCursor.ReadStatePage(ctx, ws, keys[start:], objectBodiesBatchBudget)
+		} else {
+			bodies, consumed, _, err = ws.GetObjectBodiesBatchPage(ctx, keys[start:], objectBodiesBatchBudget)
+		}
 		if err != nil {
 			return nil, err
 		}

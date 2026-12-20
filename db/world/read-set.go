@@ -192,7 +192,15 @@ func (r *ReadSet) touchedLocked(changes *ChangeSet) bool {
 // WaitChange runs: each one restarts the wait from afterSeqno, so a change
 // that lands before the read of what it changed still ends it.
 func (r *ReadSet) WaitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno uint64) (uint64, error) {
-	return r.waitChange(ctx, w, afterSeqno, nil)
+	seqno, _, err := r.waitChangeWithChanges(ctx, w, afterSeqno, nil)
+	return seqno, err
+}
+
+// WaitChangeWithChanges behaves like WaitChange and also returns the waking
+// ChangeSet when a World change ended the wait, or nil when a rerun context
+// ended it without a World ChangeSet.
+func (r *ReadSet) WaitChangeWithChanges(ctx context.Context, w WorldWaitSeqno, afterSeqno uint64) (uint64, *ChangeSet, error) {
+	return r.waitChangeWithChanges(ctx, w, afterSeqno, nil)
 }
 
 // waitChange is WaitChange that also ends when a change touches any of the
@@ -200,6 +208,13 @@ func (r *ReadSet) WaitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno u
 // so a change that touches none of them never wakes the wait, and a shared
 // set answers every view waiting on it from its memo.
 func (r *ReadSet) waitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno uint64, shared []*ReadSet) (uint64, error) {
+	seqno, _, err := r.waitChangeWithChanges(ctx, w, afterSeqno, shared)
+	return seqno, err
+}
+
+// waitChangeWithChanges waits for the first touching change of w across r and
+// shared, returning both the waking seqno and its ChangeSet.
+func (r *ReadSet) waitChangeWithChanges(ctx context.Context, w WorldWaitSeqno, afterSeqno uint64, shared []*ReadSet) (uint64, *ChangeSet, error) {
 	// touches checks one ChangeSet against the reads and the shared sets.
 	touches := func(cs *ChangeSet) bool {
 		return r.Touched(cs) || slices.ContainsFunc(shared, func(set *ReadSet) bool { return set.Touched(cs) })
@@ -218,7 +233,7 @@ func (r *ReadSet) waitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno u
 			reruns = set.appendReruns(reruns)
 		}
 		if slices.ContainsFunc(reruns, ended) {
-			return afterSeqno, nil
+			return afterSeqno, nil, nil
 		}
 
 		// Record the reads for the change feed's index.
@@ -235,8 +250,9 @@ func (r *ReadSet) waitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno u
 			stops[i] = context.AfterFunc(rerun, cancel)
 		}
 		var seqno uint64
-		err := WatchInterestedChanges(watchCtx, w, afterSeqno, interest, func(s uint64, _ *ChangeSet) error {
-			seqno = s
+		var matched *ChangeSet
+		err := WatchInterestedChanges(watchCtx, w, afterSeqno, interest, func(s uint64, cs *ChangeSet) error {
+			seqno, matched = s, cs
 			return errReadsTouched
 		})
 		stop()
@@ -249,15 +265,15 @@ func (r *ReadSet) waitChange(ctx context.Context, w WorldWaitSeqno, afterSeqno u
 		// from afterSeqno after a new read so the feed tests the earlier
 		// changes against it too.
 		if errors.Is(err, errReadsTouched) {
-			return seqno, nil
+			return seqno, matched, nil
 		}
 		if ctx.Err() == nil && slices.ContainsFunc(reruns, ended) {
-			return afterSeqno, nil
+			return afterSeqno, nil, nil
 		}
 		if added.Err() != nil && ctx.Err() == nil && errors.Is(err, context.Canceled) {
 			continue
 		}
-		return 0, err
+		return 0, nil, err
 	}
 }
 

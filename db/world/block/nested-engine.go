@@ -255,10 +255,22 @@ func (t *nestedTx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef
 	return world.WaitObjectChange(ctx, t.Tx, seen)
 }
 
+// GetObjectBodiesBatchPageConditional forwards conditional object body reads
+// through the retained nested transaction snapshot.
+func (t *nestedTx) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []world.ObjectBodyVersion,
+	byteBudget int,
+) ([]*world.ObjectBody, uint32, uint64, error) {
+	return world.GetObjectBodiesBatchPageConditional(ctx, t.Tx, keys, known, byteBudget)
+}
+
 // _ is a type assertion
 var (
-	_ world.Engine           = (*NestedEngine)(nil)
-	_ world.ObjectRootWaiter = (*NestedEngine)(nil)
-	_ world.Tx               = (*nestedTx)(nil)
-	_ world.ObjectRootWaiter = (*nestedTx)(nil)
+	_ world.Engine                       = (*NestedEngine)(nil)
+	_ world.ObjectRootWaiter             = (*NestedEngine)(nil)
+	_ world.Tx                           = (*nestedTx)(nil)
+	_ world.ObjectRootWaiter             = (*nestedTx)(nil)
+	_ world.ConditionalObjectBodyBatcher = (*nestedTx)(nil)
 )

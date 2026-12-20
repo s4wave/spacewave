@@ -43,6 +43,10 @@ type ObjectBody struct {
 	// was skipped and Body is empty. Full reads leave Unchanged false.
 	Unchanged bool
 
+	// rootHash hashes the object's root ref, bucket ID, and transform config
+	// for ObjectBodyCursor verification across snapshots.
+	rootHash uint64
+
 	// keep stores the body's block once its decoder knows the block's refs,
 	// set when the store served the block without them; see
 	// block.Cursor.FetchWithKeep. It never crosses a process boundary.

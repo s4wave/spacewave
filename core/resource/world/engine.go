@@ -31,6 +31,11 @@ type batchOp struct {
 	sender peer.ID
 }
 
+// engineBodyCursorMaxBytes bounds verified object bodies retained per
+// EngineResource mount. Aggregate bytes across all live mounts are further
+// bounded by world.DefaultObjectBodyCursorPool.
+const engineBodyCursorMaxBytes int64 = 2 << 20
+
 // EngineResource wraps an Engine for resource access.
 type EngineResource struct {
 	// le logs Resource and controller lifecycle failures.
@@ -62,6 +67,9 @@ type EngineResource struct {
 	traits *typeTraitCache
 	// ownsTraits reports that this Resource built traits and closes it.
 	ownsTraits bool
+	// bodyCursor caches verified read-only object bodies for this mount alone,
+	// bounded by engineBodyCursorMaxBytes and the process aggregate pool.
+	bodyCursor *world.ObjectBodyCursor
 }
 
 // newEngineResource binds Engine RPCs to descendant Engine registration.
@@ -90,6 +98,7 @@ func newEngineResource(
 	}
 
 	// Capture trusted access options and initialize the resource wrapper.
+	bodyCursor := world.NewObjectBodyCursorWithPool(w, engineBodyCursorMaxBytes, world.DefaultObjectBodyCursorPool())
 	engineResource := &EngineResource{
 		le:                le,
 		b:                 b,
@@ -102,6 +111,7 @@ func newEngineResource(
 		readOnlyScope:     access.readOnlyScope,
 		traits:            traits,
 		ownsTraits:        ownsTraits,
+		bodyCursor:        bodyCursor,
 	}
 
 	// Attach typed-object access to the world engine.
@@ -134,6 +144,7 @@ func (r *EngineResource) GetEngine() world.Engine {
 // resource mount. It leaves the supplied engine and its storage running.
 // Resources it granted keep working: their trait lookups resolve afresh.
 func (r *EngineResource) Close() {
+	r.bodyCursor.Close()
 	r.typedResource.Close()
 	if r.ownsTraits {
 		r.traits.close()
@@ -173,7 +184,7 @@ func (r *EngineResource) ExecuteWorldOp(ctx context.Context, req *s4wave_world.A
 		return nil, unbridgedScopeErr("cross-space world view is read-only")
 	}
 	state := newWorldStateResource(
-		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, r.traits, newMountOptions(r.worldStateOptions...),
+		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, r.traits, nil, newMountOptions(r.worldStateOptions...),
 	)
 	return state.ApplyWorldOp(ctx, req)
 }
@@ -304,7 +315,7 @@ func (r *EngineResource) SearchObjectsWithType(
 	defer tx.Discard()
 
 	// Search the snapshot.
-	return searchObjectsWithType(ctx, r.traits, tx, req, strm.Send)
+	return searchObjectsWithType(ctx, r.traits, tx, r.bodyCursor, req, strm.Send)
 }
 
 // WaitObjectRev waits for an object revision through the engine's key watch.
@@ -346,8 +357,14 @@ func (r *EngineResource) NewTransaction(ctx context.Context, req *s4wave_world.N
 		return &s4wave_world.NewTransactionResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 
-	// Register the transaction resource with its release hook.
-	txResource := newTxResource(r.le, r.b, wtx, r.lookupOp, r.engine, r.mountEngine, r.traits, r.worldStateOptions...)
+	// Register the transaction resource with its release hook. Only read-only
+	// transactions receive the mount's conditional object-body cursor so staged
+	// writes always bypass retained state.
+	var bodyCursor *world.ObjectBodyCursor
+	if wtx.GetReadOnly() {
+		bodyCursor = r.bodyCursor
+	}
+	txResource := newTxResource(r.le, r.b, wtx, r.lookupOp, r.engine, r.mountEngine, r.traits, bodyCursor, r.worldStateOptions...)
 	id, err := resourceCtx.AddResource(txResource.GetMux(), func() {
 		txResource.Release()
 	})
@@ -497,9 +514,16 @@ func (r *EngineResource) WatchWorldState(
 		}
 		currentID = resourceID
 
-		// Wait for a change to something the client read.
-		if _, err := reads.WaitChange(ctx, r.engine, seqno); err != nil {
+		// Wait for a change to something the client read, invalidating changed
+		// keys or resetting the mount's cursor on history gaps or Unknown.
+		_, changes, err := reads.WaitChangeWithChanges(ctx, r.engine, seqno)
+		if err != nil {
 			return err
+		}
+		if changes == nil || changes.Unknown {
+			r.bodyCursor.Reset()
+		} else if len(changes.Keys) > 0 {
+			r.bodyCursor.InvalidateKeys(changes.Keys)
 		}
 	}
 }
@@ -526,7 +550,7 @@ func (r *EngineResource) addTrackedWorldState(
 
 	// Register the tracked resource over the transaction lease.
 	trackedResource := newWorldStateResource(
-		r.le, r.b, reads.Track(wtx), r.lookupOp, srpc.NewMux(), r.engine, true, r.mountEngine, r.traits, newMountOptions(r.worldStateOptions...),
+		r.le, r.b, reads.Track(wtx), r.lookupOp, srpc.NewMux(), r.engine, true, r.mountEngine, r.traits, r.bodyCursor, newMountOptions(r.worldStateOptions...),
 	)
 	txLease := newResourceLease(wtx.Discard)
 	release := func() {

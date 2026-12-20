@@ -3,6 +3,7 @@ package world
 import (
 	"context"
 
+	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -246,24 +247,26 @@ func lookupObjectBodyFromConditional(
 	}
 	defer ReleaseObjectState(obj)
 
-	// Read the object root, its revision and its ModSeqno.
+	// Read the object root, its revision, its ModSeqno, and its root hash.
 	rootRef, rev, err := obj.GetRootRef(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out.Rev, out.Exists = rev, true
+	out.rootHash = hashObjectRootRef(rootRef)
 	out.ModSeqno, err = obj.GetModSeqno(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Skip the root block fetch only on a read-only snapshot when both Rev and
-	// ModSeqno are non-zero, match the caller's verified version, and are at
-	// or before the snapshot seqno.
+	// Skip the root block fetch only on a read-only snapshot when Rev and
+	// ModSeqno are non-zero, match the caller's verified version at or before
+	// pageSeqno, and the root ref, bucket, and transform hash matches.
 	if known.Rev != 0 && known.ModSeqno != 0 &&
 		ws.GetReadOnly() &&
 		out.Rev == known.Rev && out.ModSeqno == known.ModSeqno &&
-		out.ModSeqno <= pageSeqno {
+		out.ModSeqno <= pageSeqno &&
+		(known.RootHash == 0 || out.rootHash == known.RootHash) {
 		out.Unchanged = true
 		return out, nil
 	}
@@ -293,6 +296,25 @@ func lookupObjectBodyFromConditional(
 		out.MissingRoot = rootRef.GetRootRef().Clone()
 	}
 	return out, nil
+}
+
+// hashObjectRootRef hashes the full serialized ObjectRef (bucket ID, root
+// BlockRef, and transform config) so any bucket, ref, or transform change
+// forces a fresh authorized fetch. Never returns zero for a valid ObjectRef.
+func hashObjectRootRef(rootRef *bucket.ObjectRef) uint64 {
+	// Marshal the full ObjectRef and hash its bytes.
+	var h uint64
+	if rootRef != nil {
+		if raw, err := rootRef.MarshalVT(); err == nil {
+			h = xxhash.Sum64(raw)
+		}
+	}
+
+	// Map a zero digest to 1 so zero strictly means unset.
+	if h == 0 {
+		return 1
+	}
+	return h
 }
 
 // LookupObjectRef looks up & unmarshals an object ref from the world.

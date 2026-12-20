@@ -52,8 +52,20 @@ func (r *RefCountTx) GetObjectRootRefsBatch(ctx context.Context, keys []string) 
 	return GetObjectRootRefsBatch(ctx, r.tx, keys)
 }
 
+// GetObjectBodiesBatchPageConditional forwards conditional object body reads
+// through the wrapped transaction.
+func (r *RefCountTx) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []ObjectBodyVersion,
+	byteBudget int,
+) ([]*ObjectBody, uint32, uint64, error) {
+	return GetObjectBodiesBatchPageConditional(ctx, r.tx, keys, known, byteBudget)
+}
+
 // _ is a type assertion
 var (
-	_ Tx                   = (*RefCountTx)(nil)
-	_ ObjectRootRefBatcher = (*RefCountTx)(nil)
+	_ Tx                           = (*RefCountTx)(nil)
+	_ ObjectRootRefBatcher         = (*RefCountTx)(nil)
+	_ ConditionalObjectBodyBatcher = (*RefCountTx)(nil)
 )

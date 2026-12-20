@@ -37,6 +37,17 @@ func (w *WorldState) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootR
 	return world.WaitObjectChange(ctx, w.WorldState, seen)
 }
 
+// GetObjectBodiesBatchPageConditional forwards conditional object body reads
+// through the underlying WorldState.
+func (w *WorldState) GetObjectBodiesBatchPageConditional(
+	ctx context.Context,
+	keys []string,
+	known []world.ObjectBodyVersion,
+	byteBudget int,
+) ([]*world.ObjectBody, uint32, uint64, error) {
+	return world.GetObjectBodiesBatchPageConditional(ctx, w.WorldState, keys, known, byteBudget)
+}
+
 func objectKeyForLogging(key string) string {
 	return "len=" + strconv.Itoa(len(key))
 }

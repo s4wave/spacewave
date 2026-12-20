@@ -246,6 +246,8 @@ type GetCacheStatsResponse struct {
 	BlockReads *S4DbReadStats `protobuf:"bytes,2,opt,name=block_reads,json=blockReads,proto3" json:"blockReads,omitempty"`
 	// DecodedCache is the shared pool of decoded blocks.
 	DecodedCache *DecodedBlockCacheStats `protobuf:"bytes,3,opt,name=decoded_cache,json=decodedCache,proto3" json:"decodedCache,omitempty"`
+	// ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
+	ObjectBodyCursor *ObjectBodyCursorStats `protobuf:"bytes,4,opt,name=object_body_cursor,json=objectBodyCursor,proto3" json:"objectBodyCursor,omitempty"`
 }
 
 func (x *GetCacheStatsResponse) Reset() {
@@ -271,6 +273,13 @@ func (x *GetCacheStatsResponse) GetBlockReads() *S4DbReadStats {
 func (x *GetCacheStatsResponse) GetDecodedCache() *DecodedBlockCacheStats {
 	if x != nil {
 		return x.DecodedCache
+	}
+	return nil
+}
+
+func (x *GetCacheStatsResponse) GetObjectBodyCursor() *ObjectBodyCursorStats {
+	if x != nil {
+		return x.ObjectBodyCursor
 	}
 	return nil
 }
@@ -670,6 +679,108 @@ func (x *DecodedBlockCacheStats) GetCostEvicted() int64 {
 	return 0
 }
 
+// ObjectBodyCursorStats is a snapshot of process-wide subscriber-private
+// ObjectBodyCursor activity and aggregate retained memory.
+type ObjectBodyCursorStats struct {
+	unknownFields []byte
+	// MaxAggregateBytes is the aggregate retained byte ceiling across cursors.
+	MaxAggregateBytes int64 `protobuf:"varint,1,opt,name=max_aggregate_bytes,json=maxAggregateBytes,proto3" json:"maxAggregateBytes,omitempty"`
+	// RetainedBytes is the aggregate body bytes currently held across cursors.
+	RetainedBytes int64 `protobuf:"varint,2,opt,name=retained_bytes,json=retainedBytes,proto3" json:"retainedBytes,omitempty"`
+	// ActiveCursors is the number of live registered cursors.
+	ActiveCursors int64 `protobuf:"varint,3,opt,name=active_cursors,json=activeCursors,proto3" json:"activeCursors,omitempty"`
+	// Requests counts conditional ReadStatePage and ReadState calls.
+	Requests uint64 `protobuf:"varint,4,opt,name=requests,proto3" json:"requests,omitempty"`
+	// UnchangedSkips counts body fetches skipped via verified revision match.
+	UnchangedSkips uint64 `protobuf:"varint,5,opt,name=unchanged_skips,json=unchangedSkips,proto3" json:"unchangedSkips,omitempty"`
+	// UnchangedSkipBytes counts retained body bytes served without re-fetching.
+	UnchangedSkipBytes uint64 `protobuf:"varint,6,opt,name=unchanged_skip_bytes,json=unchangedSkipBytes,proto3" json:"unchangedSkipBytes,omitempty"`
+	// FullFetches counts body entries fetched from the World store.
+	FullFetches uint64 `protobuf:"varint,7,opt,name=full_fetches,json=fullFetches,proto3" json:"fullFetches,omitempty"`
+	// Evictions counts entries evicted to stay within per-cursor or pool caps.
+	Evictions uint64 `protobuf:"varint,8,opt,name=evictions,proto3" json:"evictions,omitempty"`
+	// Invalidations counts entries dropped by change-stream invalidation.
+	Invalidations uint64 `protobuf:"varint,9,opt,name=invalidations,proto3" json:"invalidations,omitempty"`
+	// Resets counts full cursor resets (gaps, disconnects, revocation, close).
+	Resets uint64 `protobuf:"varint,10,opt,name=resets,proto3" json:"resets,omitempty"`
+}
+
+func (x *ObjectBodyCursorStats) Reset() {
+	*x = ObjectBodyCursorStats{}
+}
+
+func (*ObjectBodyCursorStats) ProtoMessage() {}
+
+func (x *ObjectBodyCursorStats) GetMaxAggregateBytes() int64 {
+	if x != nil {
+		return x.MaxAggregateBytes
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetRetainedBytes() int64 {
+	if x != nil {
+		return x.RetainedBytes
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetActiveCursors() int64 {
+	if x != nil {
+		return x.ActiveCursors
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetRequests() uint64 {
+	if x != nil {
+		return x.Requests
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetUnchangedSkips() uint64 {
+	if x != nil {
+		return x.UnchangedSkips
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetUnchangedSkipBytes() uint64 {
+	if x != nil {
+		return x.UnchangedSkipBytes
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetFullFetches() uint64 {
+	if x != nil {
+		return x.FullFetches
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetEvictions() uint64 {
+	if x != nil {
+		return x.Evictions
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetInvalidations() uint64 {
+	if x != nil {
+		return x.Invalidations
+	}
+	return 0
+}
+
+func (x *ObjectBodyCursorStats) GetResets() uint64 {
+	if x != nil {
+		return x.Resets
+	}
+	return 0
+}
+
 func (m *StartTraceRequest) CloneVT() *StartTraceRequest {
 	if m == nil {
 		return (*StartTraceRequest)(nil)
@@ -854,6 +965,7 @@ func (m *GetCacheStatsResponse) CloneVT() *GetCacheStatsResponse {
 	r.BlockCache = protobuf_go_lite.CloneVTValue(m.BlockCache)
 	r.BlockReads = protobuf_go_lite.CloneVTValue(m.BlockReads)
 	r.DecodedCache = protobuf_go_lite.CloneVTValue(m.DecodedCache)
+	r.ObjectBodyCursor = protobuf_go_lite.CloneVTValue(m.ObjectBodyCursor)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -946,6 +1058,31 @@ func (m *DecodedBlockCacheStats) CloneVT() *DecodedBlockCacheStats {
 }
 
 func (m *DecodedBlockCacheStats) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ObjectBodyCursorStats) CloneVT() *ObjectBodyCursorStats {
+	if m == nil {
+		return (*ObjectBodyCursorStats)(nil)
+	}
+	r := new(ObjectBodyCursorStats)
+	r.MaxAggregateBytes = m.MaxAggregateBytes
+	r.RetainedBytes = m.RetainedBytes
+	r.ActiveCursors = m.ActiveCursors
+	r.Requests = m.Requests
+	r.UnchangedSkips = m.UnchangedSkips
+	r.UnchangedSkipBytes = m.UnchangedSkipBytes
+	r.FullFetches = m.FullFetches
+	r.Evictions = m.Evictions
+	r.Invalidations = m.Invalidations
+	r.Resets = m.Resets
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ObjectBodyCursorStats) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1184,6 +1321,9 @@ func (this *GetCacheStatsResponse) EqualVT(that *GetCacheStatsResponse) bool {
 	if !protobuf_go_lite.IsEqualVT(this.DecodedCache, that.DecodedCache) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.ObjectBodyCursor, that.ObjectBodyCursor) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1360,6 +1500,53 @@ func (this *DecodedBlockCacheStats) EqualVT(that *DecodedBlockCacheStats) bool {
 
 func (this *DecodedBlockCacheStats) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DecodedBlockCacheStats)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ObjectBodyCursorStats) EqualVT(that *ObjectBodyCursorStats) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.MaxAggregateBytes != that.MaxAggregateBytes {
+		return false
+	}
+	if this.RetainedBytes != that.RetainedBytes {
+		return false
+	}
+	if this.ActiveCursors != that.ActiveCursors {
+		return false
+	}
+	if this.Requests != that.Requests {
+		return false
+	}
+	if this.UnchangedSkips != that.UnchangedSkips {
+		return false
+	}
+	if this.UnchangedSkipBytes != that.UnchangedSkipBytes {
+		return false
+	}
+	if this.FullFetches != that.FullFetches {
+		return false
+	}
+	if this.Evictions != that.Evictions {
+		return false
+	}
+	if this.Invalidations != that.Invalidations {
+		return false
+	}
+	if this.Resets != that.Resets {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ObjectBodyCursorStats) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ObjectBodyCursorStats)
 	if !ok {
 		return false
 	}
@@ -1839,6 +2026,11 @@ func (x *GetCacheStatsResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("decodedCache")
 		x.DecodedCache.MarshalProtoJSON(s.WithField("decodedCache"))
 	}
+	if x.ObjectBodyCursor != nil || s.HasField("objectBodyCursor") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectBodyCursor")
+		x.ObjectBodyCursor.MarshalProtoJSON(s.WithField("objectBodyCursor"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1877,6 +2069,13 @@ func (x *GetCacheStatsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.DecodedCache = &DecodedBlockCacheStats{}
 			x.DecodedCache.UnmarshalProtoJSON(s.WithField("decoded_cache", true))
+		case "object_body_cursor", "objectBodyCursor":
+			if s.ReadNil() {
+				x.ObjectBodyCursor = nil
+				return
+			}
+			x.ObjectBodyCursor = &ObjectBodyCursorStats{}
+			x.ObjectBodyCursor.UnmarshalProtoJSON(s.WithField("object_body_cursor", true))
 		}
 	})
 }
@@ -2305,6 +2504,120 @@ func (x *DecodedBlockCacheStats) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the DecodedBlockCacheStats from JSON.
 func (x *DecodedBlockCacheStats) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ObjectBodyCursorStats message to JSON.
+func (x *ObjectBodyCursorStats) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.MaxAggregateBytes != 0 || s.HasField("maxAggregateBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxAggregateBytes")
+		s.WriteInt64(x.MaxAggregateBytes)
+	}
+	if x.RetainedBytes != 0 || s.HasField("retainedBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("retainedBytes")
+		s.WriteInt64(x.RetainedBytes)
+	}
+	if x.ActiveCursors != 0 || s.HasField("activeCursors") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activeCursors")
+		s.WriteInt64(x.ActiveCursors)
+	}
+	if x.Requests != 0 || s.HasField("requests") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requests")
+		s.WriteUint64(x.Requests)
+	}
+	if x.UnchangedSkips != 0 || s.HasField("unchangedSkips") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("unchangedSkips")
+		s.WriteUint64(x.UnchangedSkips)
+	}
+	if x.UnchangedSkipBytes != 0 || s.HasField("unchangedSkipBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("unchangedSkipBytes")
+		s.WriteUint64(x.UnchangedSkipBytes)
+	}
+	if x.FullFetches != 0 || s.HasField("fullFetches") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fullFetches")
+		s.WriteUint64(x.FullFetches)
+	}
+	if x.Evictions != 0 || s.HasField("evictions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("evictions")
+		s.WriteUint64(x.Evictions)
+	}
+	if x.Invalidations != 0 || s.HasField("invalidations") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("invalidations")
+		s.WriteUint64(x.Invalidations)
+	}
+	if x.Resets != 0 || s.HasField("resets") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resets")
+		s.WriteUint64(x.Resets)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ObjectBodyCursorStats to JSON.
+func (x *ObjectBodyCursorStats) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ObjectBodyCursorStats message from JSON.
+func (x *ObjectBodyCursorStats) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "max_aggregate_bytes", "maxAggregateBytes":
+			s.AddField("max_aggregate_bytes")
+			x.MaxAggregateBytes = s.ReadInt64()
+		case "retained_bytes", "retainedBytes":
+			s.AddField("retained_bytes")
+			x.RetainedBytes = s.ReadInt64()
+		case "active_cursors", "activeCursors":
+			s.AddField("active_cursors")
+			x.ActiveCursors = s.ReadInt64()
+		case "requests":
+			s.AddField("requests")
+			x.Requests = s.ReadUint64()
+		case "unchanged_skips", "unchangedSkips":
+			s.AddField("unchanged_skips")
+			x.UnchangedSkips = s.ReadUint64()
+		case "unchanged_skip_bytes", "unchangedSkipBytes":
+			s.AddField("unchanged_skip_bytes")
+			x.UnchangedSkipBytes = s.ReadUint64()
+		case "full_fetches", "fullFetches":
+			s.AddField("full_fetches")
+			x.FullFetches = s.ReadUint64()
+		case "evictions":
+			s.AddField("evictions")
+			x.Evictions = s.ReadUint64()
+		case "invalidations":
+			s.AddField("invalidations")
+			x.Invalidations = s.ReadUint64()
+		case "resets":
+			s.AddField("resets")
+			x.Resets = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ObjectBodyCursorStats from JSON.
+func (x *ObjectBodyCursorStats) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -2744,6 +3057,16 @@ func (m *GetCacheStatsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ObjectBodyCursor != nil {
+		size, err := m.ObjectBodyCursor.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
 	if m.DecodedCache != nil {
 		size, err := m.DecodedCache.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -3091,6 +3414,88 @@ func (m *DecodedBlockCacheStats) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	return len(dAtA) - i, nil
 }
 
+func (m *ObjectBodyCursorStats) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ObjectBodyCursorStats) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ObjectBodyCursorStats) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Resets != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Resets))
+		i--
+		dAtA[i] = 0x50
+	}
+	if m.Invalidations != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Invalidations))
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.Evictions != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Evictions))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.FullFetches != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FullFetches))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.UnchangedSkipBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UnchangedSkipBytes))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.UnchangedSkips != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UnchangedSkips))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Requests != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Requests))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ActiveCursors != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActiveCursors))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.RetainedBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetainedBytes))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.MaxAggregateBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxAggregateBytes))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *StartTraceRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -3230,6 +3635,10 @@ func (m *GetCacheStatsResponse) SizeVT() (n int) {
 		l = m.DecodedCache.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.ObjectBodyCursor != nil {
+		l = m.ObjectBodyCursor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3300,6 +3709,26 @@ func (m *DecodedBlockCacheStats) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Evictions)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CostAdded)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CostEvicted)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ObjectBodyCursorStats) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxAggregateBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetainedBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ActiveCursors)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Requests)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.UnchangedSkips)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.UnchangedSkipBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FullFetches)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Evictions)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Invalidations)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Resets)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3509,6 +3938,10 @@ func (x *GetCacheStatsResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "decoded_cache")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.DecodedCache)
 	}
+	if x.ObjectBodyCursor != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_body_cursor")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ObjectBodyCursor)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -3712,6 +4145,59 @@ func (x *DecodedBlockCacheStats) MarshalProtoText() string {
 }
 
 func (x *DecodedBlockCacheStats) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ObjectBodyCursorStats) MarshalProtoText() string {
+	if x == nil {
+		return "ObjectBodyCursorStats {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ObjectBodyCursorStats")
+	if x.MaxAggregateBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_aggregate_bytes")
+		protobuf_go_lite.TextWriteInt(&sb, x.MaxAggregateBytes)
+	}
+	if x.RetainedBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retained_bytes")
+		protobuf_go_lite.TextWriteInt(&sb, x.RetainedBytes)
+	}
+	if x.ActiveCursors != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_cursors")
+		protobuf_go_lite.TextWriteInt(&sb, x.ActiveCursors)
+	}
+	if x.Requests != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "requests")
+		protobuf_go_lite.TextWriteUint(&sb, x.Requests)
+	}
+	if x.UnchangedSkips != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unchanged_skips")
+		protobuf_go_lite.TextWriteUint(&sb, x.UnchangedSkips)
+	}
+	if x.UnchangedSkipBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unchanged_skip_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.UnchangedSkipBytes)
+	}
+	if x.FullFetches != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "full_fetches")
+		protobuf_go_lite.TextWriteUint(&sb, x.FullFetches)
+	}
+	if x.Evictions != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "evictions")
+		protobuf_go_lite.TextWriteUint(&sb, x.Evictions)
+	}
+	if x.Invalidations != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "invalidations")
+		protobuf_go_lite.TextWriteUint(&sb, x.Invalidations)
+	}
+	if x.Resets != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resets")
+		protobuf_go_lite.TextWriteUint(&sb, x.Resets)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ObjectBodyCursorStats) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -4352,6 +4838,21 @@ func (m *GetCacheStatsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectBodyCursor", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ObjectBodyCursor == nil {
+				m.ObjectBodyCursor = &ObjectBodyCursorStats{}
+			}
+			if err := m.ObjectBodyCursor.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -4838,6 +5339,139 @@ func (m *DecodedBlockCacheStats) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CostEvicted = 0
 			m.CostEvicted, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ObjectBodyCursorStats) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ObjectBodyCursorStats: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ObjectBodyCursorStats: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxAggregateBytes", wireType)
+			}
+			m.MaxAggregateBytes = 0
+			m.MaxAggregateBytes, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RetainedBytes", wireType)
+			}
+			m.RetainedBytes = 0
+			m.RetainedBytes, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActiveCursors", wireType)
+			}
+			m.ActiveCursors = 0
+			m.ActiveCursors, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Requests", wireType)
+			}
+			m.Requests = 0
+			m.Requests, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnchangedSkips", wireType)
+			}
+			m.UnchangedSkips = 0
+			m.UnchangedSkips, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnchangedSkipBytes", wireType)
+			}
+			m.UnchangedSkipBytes = 0
+			m.UnchangedSkipBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FullFetches", wireType)
+			}
+			m.FullFetches = 0
+			m.FullFetches, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Evictions", wireType)
+			}
+			m.Evictions = 0
+			m.Evictions, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Invalidations", wireType)
+			}
+			m.Invalidations = 0
+			m.Invalidations, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Resets", wireType)
+			}
+			m.Resets = 0
+			m.Resets, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
