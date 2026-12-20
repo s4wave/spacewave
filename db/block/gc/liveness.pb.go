@@ -379,8 +379,9 @@ type LivenessState struct {
 	// Its lists and counts no longer describe its blocks, so it stays
 	// unadopted with frees off: SetFrees refuses to turn frees on and an
 	// adoption refuses to start, and with no adoption the collector frees
-	// nothing. Only a recount from the roots that rebuilds every list may
-	// clear it. A build that predates the field reads it as unset, so run
+	// nothing. A writable open lands without lists from then on, as
+	// skip_child_lists describes, whatever the config. Only a recount from the
+	// roots that rebuilds every list may clear it. A build that predates the field reads it as unset, so run
 	// such a build on a Volume with this set only with frees off.
 	ListsDropped bool `protobuf:"varint,31,opt,name=lists_dropped,json=listsDropped,proto3" json:"listsDropped,omitempty"`
 }

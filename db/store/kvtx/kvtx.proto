@@ -116,8 +116,9 @@ message Config {
   // SkipChildLists stores blocks without child lists, counts or logs: a Land
   // writes the blocks' bytes and moves the roots, and nothing else, and a
   // cache fill writes no fill roots. The first writable open records
-  // LivenessState.lists_dropped, which keeps the Volume from collecting
-  // until a recount rebuilds its lists, even once this switch is off. The
+  // LivenessState.lists_dropped, after which the Volume lands this way and
+  // never collects, even once this switch is off, until a recount rebuilds
+  // its lists. The
   // open refuses the switch with collector_frees, stamp_held_format, a
   // format 13 store, a settle that sweeps or parked a block, or an adoption or
   // release in progress, and checks no root holds. A store without atomic

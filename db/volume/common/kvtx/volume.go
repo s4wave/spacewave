@@ -405,10 +405,13 @@ func NewVolumeWithBackend(
 
 		// Keep no child lists when the config skips them, on a Volume that
 		// hides no block a listless Land could not reveal again. A Volume
-		// that dropped its lists never frees, with or without the switch.
+		// that dropped its lists lands listless and never frees from then
+		// on, with or without the switch: a Land that keeps lists would
+		// refuse a root onto a block stored without one.
 		v.listsDropped = state.GetListsDropped()
-		if conf.GetSkipChildLists() && !v.readOnly {
-			if err := checkListless(conf, state, parked, frees, v.heldFormat()); err != nil {
+		skip := conf.GetSkipChildLists()
+		if (skip || v.listsDropped) && !v.readOnly {
+			if err := checkListless(conf, state, parked, frees && skip, v.heldFormat()); err != nil {
 				return nil, volume.Permanent(err)
 			}
 			v.listless = true

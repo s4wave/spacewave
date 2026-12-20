@@ -294,8 +294,8 @@ const fillRootPrefix = "fill:"
 func (v *Volume) landFill(ctx context.Context, p *physicalTx, owner string, entries []*block.PutBatchEntry) ([]bool, block_gc.FillDrops, error) {
 	// A Volume that dropped its child lists never collects, so its fills
 	// store every entry's bytes, whether or not their refs were decoded,
-	// with no list and no fill root, with or without the switch.
-	if v.listsDropped {
+	// with no list and no fill root.
+	if v.listless {
 		existed, err := block_gc.LandListless(ctx, p.rec, p.blocks, v.now(), entries)
 		return existed, block_gc.FillDrops{}, err
 	}

@@ -110,8 +110,21 @@ func TestListlessVolume(t *testing.T) {
 	if err := v.SetBucketRoots(t.Context(), "b", nil, []block.NamedRoot{{Name: "head", Previous: p}}); err != nil {
 		t.Fatal(err)
 	}
+
+	// Without the switch the Volume still lands listless: a block lands with
+	// no list, and a root moves onto a block stored without one.
+	c := tr.add(t, "C", "F")
+	if err := v.SetBucketRoots(t.Context(), "b", tr.entries("C"), []block.NamedRoot{{Name: "next", Ref: c}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetBucketRoots(t.Context(), "b", nil, []block.NamedRoot{{Name: "next", Ref: f, Previous: c}}); err != nil {
+		t.Fatalf("root onto a listless block without the switch: %v", err)
+	}
+	if listed, err := v.HasChildLists(t.Context(), []*block.BlockRef{c}); err != nil || listed[0] {
+		t.Fatalf("block landed with a list after the switch went off: %v %v", listed, err)
+	}
 	collectAll(t, v)
-	requireReads(t, v, tr, "A", "B", "P")
+	requireReads(t, v, tr, "A", "B", "P", "F", "C")
 	if _, err := block_gc.SetFrees(t.Context(), collectorStore{v: v}, true); !errors.Is(err, block_gc.ErrListsDropped) {
 		t.Fatalf("set frees: %v, want ErrListsDropped", err)
 	}
