@@ -1,0 +1,374 @@
+package os_build_service
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"path"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
+	"github.com/s4wave/spacewave/db/world"
+	os_build "github.com/s4wave/spacewave/os/build"
+)
+
+const (
+	// defaultReadRunFileMaxBytes is the default bounded slice size (64 KiB).
+	defaultReadRunFileMaxBytes = 64 * 1024
+	// maxReadRunFileBytes caps a single ReadRunFile response at 256 KiB.
+	maxReadRunFileBytes = 256 * 1024
+)
+
+// BrowseRunTree lists sorted directory entries inside a verified child-Space
+// UnixFS tree belonging to a build run (step input, step output, or artifact).
+func (s *Service) BrowseRunTree(
+	ctx context.Context,
+	req *BrowseRunTreeRequest,
+) (*BrowseRunTreeResponse, error) {
+	// Enforce Space caller authorization and validate run identity.
+	if err := s.requireCaller(ctx); err != nil {
+		return nil, err
+	}
+	if req == nil || strings.TrimSpace(req.GetRunId()) == "" {
+		return nil, errors.Wrap(ErrRunNotFound, "run_id is required")
+	}
+	cleanPath, err := cleanBrowsePath(req.GetPath())
+	if err != nil {
+		return nil, err
+	}
+
+	// Open the run's isolated child Space and resolve a verified UnixFS root BlockRef.
+	childWS, rootRef, verified, release, err := s.resolveRunTreeRoot(
+		ctx,
+		req.GetRunId(),
+		req.GetChildSpaceId(),
+		req.GetRootRef(),
+		req.GetStepName(),
+		req.GetArtifactName(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Traverse to cleanPath inside childWS and list its directory entries.
+	var entries []*RunTreeEntry
+	if err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Open the root FSTree and navigate to cleanPath when non-empty.
+		_, bcs := cs.BuildTransactionAtRef(nil, rootRef)
+		tree, terr := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+		if terr != nil {
+			return errors.Wrap(terr, "open run unixfs root directory")
+		}
+		targetDir := tree
+		if cleanPath != "" {
+			sub, ent, lerr := resolveUnixFSChildTree(tree, cleanPath)
+			if lerr != nil {
+				return lerr
+			}
+			if sub == nil || ent == nil || ent.GetNodeType() != unixfs_block.NodeType_NodeType_DIRECTORY {
+				return errors.Errorf("path %q is not a directory", cleanPath)
+			}
+			targetDir = sub
+		}
+
+		// Collect directory entries with metadata and sort dirs before files.
+		for _, de := range targetDir.DirectoryEntries {
+			name := de.GetName()
+			if name == "" {
+				continue
+			}
+			entryPath := name
+			if cleanPath != "" {
+				entryPath = cleanPath + "/" + name
+			}
+			isDir := de.GetNodeType() == unixfs_block.NodeType_NodeType_DIRECTORY
+			var size int64
+			var mode uint32
+			var symTarget string
+			if childTree, _, cerr := targetDir.LookupFollowDirent(name); cerr == nil && childTree != nil {
+				if !isDir && de.GetNodeType() == unixfs_block.NodeType_NodeType_FILE {
+					size = int64(childTree.FileSize()) //nolint:gosec // file sizes fit in int64
+				}
+				if perm, perr := childTree.GetPermissions(); perr == nil {
+					mode = uint32(perm)
+				}
+				if de.GetNodeType() == unixfs_block.NodeType_NodeType_SYMLINK {
+					if parts, ok, serr := childTree.Readlink(); serr == nil && ok {
+						symTarget = strings.Join(parts, "/")
+					}
+				}
+			}
+			entries = append(entries, &RunTreeEntry{
+				Name:          name,
+				Path:          entryPath,
+				IsDir:         isDir,
+				Size:          size,
+				Mode:          mode,
+				SymlinkTarget: symTarget,
+			})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(entries, func(a, b *RunTreeEntry) int {
+		if a.GetIsDir() != b.GetIsDir() {
+			if a.GetIsDir() {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	return &BrowseRunTreeResponse{
+		RootRef:  rootRef.MarshalString(),
+		Path:     cleanPath,
+		Verified: verified,
+		Entries:  entries,
+	}, nil
+}
+
+// ReadRunFile reads a bounded byte slice from a regular file inside a verified
+// child-Space UnixFS tree belonging to a build run.
+func (s *Service) ReadRunFile(
+	ctx context.Context,
+	req *ReadRunFileRequest,
+) (*ReadRunFileResponse, error) {
+	// Enforce Space caller authorization and validate run ID and file path.
+	if err := s.requireCaller(ctx); err != nil {
+		return nil, err
+	}
+	if req == nil || strings.TrimSpace(req.GetRunId()) == "" {
+		return nil, errors.Wrap(ErrRunNotFound, "run_id is required")
+	}
+	cleanPath, err := cleanBrowsePath(req.GetPath())
+	if err != nil {
+		return nil, err
+	}
+	if cleanPath == "" {
+		return nil, errors.Wrap(os_build.ErrInvalidSpec, "file path is required")
+	}
+	maxBytes := int(req.GetMaxBytes())
+	if maxBytes <= 0 {
+		maxBytes = defaultReadRunFileMaxBytes
+	}
+	if maxBytes > maxReadRunFileBytes {
+		maxBytes = maxReadRunFileBytes
+	}
+
+	// Open the run's isolated child Space and resolve a verified UnixFS root BlockRef.
+	childWS, rootRef, verified, release, err := s.resolveRunTreeRoot(
+		ctx,
+		req.GetRunId(),
+		req.GetChildSpaceId(),
+		req.GetRootRef(),
+		req.GetStepName(),
+		req.GetArtifactName(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Locate the regular file and read only the requested [offset, offset+maxBytes) slice.
+	offset := req.GetOffset()
+	var (
+		data      []byte
+		totalSize int64
+		eof       bool
+		digest    string
+	)
+	if err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Open the root FSTree and resolve cleanPath to a regular file.
+		_, bcs := cs.BuildTransactionAtRef(nil, rootRef)
+		tree, terr := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+		if terr != nil {
+			return errors.Wrap(terr, "open run unixfs root directory")
+		}
+		fileTree, ent, lerr := resolveUnixFSChildTree(tree, cleanPath)
+		if lerr != nil {
+			return lerr
+		}
+		if fileTree == nil || ent == nil || ent.GetNodeType() != unixfs_block.NodeType_NodeType_FILE {
+			return errors.Errorf("path %q is not a regular file", cleanPath)
+		}
+		totalSize = int64(fileTree.FileSize()) //nolint:gosec // file sizes fit in int64
+		if int64(offset) >= totalSize {        //nolint:gosec // checked against totalSize
+			eof = true
+			return nil
+		}
+
+		// Stream only the bounded slice starting at offset via the UnixFS file handle.
+		fh, herr := fileTree.BuildFileHandle(ctx)
+		if herr != nil {
+			return herr
+		}
+		if offset > 0 {
+			if _, serr := fh.Seek(int64(offset), io.SeekStart); serr != nil { //nolint:gosec // bounded by totalSize
+				return serr
+			}
+		}
+
+		// Read up to maxBytes and compute SHA-256 when the entire file fit.
+		buf := make([]byte, maxBytes)
+		n, rerr := io.ReadFull(fh, buf)
+		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
+			return rerr
+		}
+		data = buf[:n]
+		eof = int64(offset)+int64(n) >= totalSize //nolint:gosec // bounded by totalSize
+		if offset == 0 && eof {
+			sum := sha256.Sum256(data)
+			digest = hex.EncodeToString(sum[:])
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	isBinary := bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data)
+	return &ReadRunFileResponse{
+		RootRef:   rootRef.MarshalString(),
+		Path:      cleanPath,
+		Offset:    offset,
+		TotalSize: totalSize,
+		Eof:       eof,
+		IsBinary:  isBinary,
+		Data:      data,
+		Sha256:    digest,
+		Verified:  verified,
+	}, nil
+}
+
+// resolveRunTreeRoot opens the run's child Space (enforcing parent ownership)
+// and resolves either an explicitly requested root_ref (verified to belong to
+// this run's task inputs, outputs, or artifacts) or a (step_name, artifact_name)
+// pair.
+func (s *Service) resolveRunTreeRoot(
+	ctx context.Context,
+	runID string,
+	childSpaceID string,
+	wantRootRef string,
+	stepName string,
+	artifactName string,
+) (world.WorldState, *block.BlockRef, bool, func(), error) {
+	// Open child Space World and inspect the run state.
+	childWS, plan, rec, release, err := s.resolveChildWorldAndPlan(ctx, runID, childSpaceID)
+	if err != nil {
+		return nil, nil, false, nil, err
+	}
+	var rawSnap *os_build.RunSnapshot
+	if run, ok := s.getRun(runID); ok {
+		rawSnap = run.rawSnapshot()
+	}
+	if rawSnap == nil {
+		rawSnap, err = os_build.InspectRun(ctx, childWS, plan)
+		if err != nil {
+			release()
+			return nil, nil, false, nil, err
+		}
+		applyPersistedRunRecordState(rawSnap, rec, true)
+		if attachErr := attachPersistedHandoffOutputs(ctx, childWS, rawSnap, rec); attachErr != nil {
+			release()
+			return nil, nil, false, nil, attachErr
+		}
+	}
+	verified := rawSnap.Phase == os_build.PhaseSucceeded && rawSnap.OutputsVerified
+
+	// If root_ref is specified, verify it belongs to one of this run's task inputs/outputs.
+	if trimmedRef := strings.TrimSpace(wantRootRef); trimmedRef != "" {
+		if matched := findAllowedRunRef(rawSnap, trimmedRef); matched != nil {
+			return childWS, matched, verified, release, nil
+		}
+		release()
+		return nil, nil, false, nil, errors.Wrapf(ErrAccessDenied, "root_ref %q does not belong to run %q", trimmedRef, runID)
+	}
+
+	// Otherwise resolve by (step_name, artifact_name), defaulting to PrimaryOutputTree.
+	treeName := strings.TrimSpace(artifactName)
+	if treeName == "" {
+		treeName = plan.PrimaryOutputTree
+	}
+	ref, err := findTaskOutputRef(rawSnap, plan, strings.TrimSpace(stepName), treeName)
+	if err != nil {
+		release()
+		return nil, nil, false, nil, err
+	}
+	return childWS, ref, verified, release, nil
+}
+
+// findAllowedRunRef returns the matching BlockRef if wantRef is present among
+// rawSnap's task inputs, task outputs, or verified artifacts.
+func findAllowedRunRef(rawSnap *os_build.RunSnapshot, wantRef string) *block.BlockRef {
+	if rawSnap == nil {
+		return nil
+	}
+	for _, ts := range rawSnap.Tasks {
+		if ts == nil {
+			continue
+		}
+		for _, ref := range ts.OutputRefs {
+			if ref != nil && !ref.GetEmpty() && ref.MarshalString() == wantRef {
+				return ref
+			}
+		}
+		for _, ref := range ts.InputRefs {
+			if ref != nil && !ref.GetEmpty() && ref.MarshalString() == wantRef {
+				return ref
+			}
+		}
+	}
+	return nil
+}
+
+// resolveUnixFSChildTree walks cleanPath segment by segment from root and
+// returns the target child's FSTree and Dirent.
+func resolveUnixFSChildTree(root *unixfs_block.FSTree, cleanPath string) (*unixfs_block.FSTree, *unixfs_block.Dirent, error) {
+	// Walk every path segment using LookupFollowDirent.
+	cur := root
+	var lastEnt *unixfs_block.Dirent
+	for _, seg := range strings.Split(cleanPath, "/") {
+		if seg == "" {
+			continue
+		}
+		next, ent, err := cur.LookupFollowDirent(seg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if next == nil || ent == nil {
+			return nil, nil, errors.Errorf("path %q not found", cleanPath)
+		}
+		cur = next
+		lastEnt = ent
+	}
+	return cur, lastEnt, nil
+}
+
+// cleanBrowsePath normalizes a relative UnixFS path and rejects traversal.
+func cleanBrowsePath(raw string) (string, error) {
+	// Reject backslashes and parent-directory traversal segments.
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "/" || trimmed == "." {
+		return "", nil
+	}
+	if strings.Contains(trimmed, "\\") {
+		return "", errors.Wrapf(os_build.ErrInvalidSpec, "invalid browse path %q", raw)
+	}
+	cleaned := strings.TrimPrefix(path.Clean("/"+trimmed), "/")
+	if cleaned == "." {
+		return "", nil
+	}
+	for _, seg := range strings.Split(cleaned, "/") {
+		if seg == ".." {
+			return "", errors.Wrapf(os_build.ErrInvalidSpec, "path traversal rejected in %q", raw)
+		}
+	}
+	return cleaned, nil
+}
