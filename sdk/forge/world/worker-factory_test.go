@@ -4,6 +4,7 @@ package s4wave_forge_world
 
 import (
 	"context"
+	"crypto/rand"
 	stderrors "errors"
 	"sync/atomic"
 	"testing"
@@ -29,8 +30,9 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// TestWorkerHasPeerID accepts every linked session, not just the first keypair.
-func TestWorkerHasPeerID(t *testing.T) {
+// TestWorkerKeypairFor accepts every linked session, not just the first
+// keypair, and builds each local peer from its stored keypair.
+func TestWorkerKeypairFor(t *testing.T) {
 	// Open the Forge testbed for Worker peer relationships.
 	ctx := t.Context()
 	tb, err := forge_testbed.Default(ctx)
@@ -74,25 +76,48 @@ func TestWorkerHasPeerID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create a Worker linked to both keypairs.
-	const workerKey = "workers/multi-peer"
-	if _, _, err := forge_worker.CreateWorker(ctx, tb.WorldState, workerKey, "multi-peer",
-		[]*identity.Keypair{firstKeypair, secondKeypair}, firstID); err != nil {
+	// Build a hash-based PQ keypair, whose ID does not embed its public key.
+	_, _, pqBundle, pqID, err := peer.GeneratePQIdentity(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqKeypair, err := identity.NewKeypairWithBundle(pqBundle, "", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify each linked peer can serve the Worker.
-	for _, id := range []peer.ID{firstID, second.GetPeerID()} {
-		linked, err := workerHasPeerID(ctx, tb.WorldState, workerKey, id)
-		if err != nil || !linked {
-			t.Fatalf("linked peer %s: linked=%t error=%v", id, linked, err)
+	// Create a Worker linked to all three keypairs.
+	const workerKey = "workers/multi-peer"
+	if _, _, err := forge_worker.CreateWorker(ctx, tb.WorldState, workerKey, "multi-peer",
+		[]*identity.Keypair{firstKeypair, secondKeypair, pqKeypair}, firstID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify each linked peer can serve the Worker and builds its local peer
+	// from the stored keypair, including the hash-based ID.
+	for _, id := range []peer.ID{firstID, second.GetPeerID(), pqID} {
+		linked, err := workerKeypairFor(ctx, tb.WorldState, workerKey, id)
+		if err != nil || linked == nil {
+			t.Fatalf("linked peer %s: keypair=%v error=%v", id, linked, err)
+		}
+		workerPeer, err := workerPeerFromKeypair(linked, id)
+		if err != nil {
+			t.Fatalf("linked peer %s: build peer: %v", id, err)
+		}
+		if workerPeer.GetPeerID() != id || workerPeer.GetPubKey() == nil {
+			t.Fatalf("linked peer %s: built peer %s", id, workerPeer.GetPeerID())
 		}
 	}
 
+	// A keypair whose bundle names another peer is refused.
+	if _, err := workerPeerFromKeypair(pqKeypair, firstID); err == nil {
+		t.Fatal("mismatched key bundle built a Worker peer")
+	}
+
 	// Verify the unlinked peer cannot serve the Worker.
-	linked, err := workerHasPeerID(ctx, tb.WorldState, workerKey, third.GetPeerID())
-	if err != nil || linked {
-		t.Fatalf("unlinked peer: linked=%t error=%v", linked, err)
+	linked, err := workerKeypairFor(ctx, tb.WorldState, workerKey, third.GetPeerID())
+	if err != nil || linked != nil {
+		t.Fatalf("unlinked peer: keypair=%v error=%v", linked, err)
 	}
 }
 
@@ -112,10 +137,10 @@ func TestForgeWorkerExecuteReturnsWorkerControllerError(t *testing.T) {
 	workerBus := &workerExitBus{Bus: baseBus, exitErr: controllerErr}
 	stream := &forgeWorkerExecuteStream{ctx: ctx}
 	resource := &forgeWorkerResource{
-		objectKey:            "worker/test",
-		b:                    workerBus,
-		le:                   le,
-		peerID:               workerPeer.GetPeerID(),
+		objectKey: "worker/test",
+		b:         workerBus,
+		le:        le,
+		peerID:    workerPeer.GetPeerID(), workerPeer: workerPeer,
 		admission:            testWorkerRuntime{},
 		openDeclarationWatch: openTestWorkerDeclarationWatch,
 	}
@@ -148,7 +173,7 @@ func TestForgeWorkerExecuteReturnsCleanControllerExit(t *testing.T) {
 	baseBus := inmem.NewBus(directive_controller.NewController(ctx, le))
 	resource := &forgeWorkerResource{
 		objectKey: "worker/test", b: &workerExitBus{Bus: baseBus}, le: le,
-		peerID: workerPeer.GetPeerID(), admission: testWorkerRuntime{},
+		peerID: workerPeer.GetPeerID(), workerPeer: workerPeer, admission: testWorkerRuntime{},
 		openDeclarationWatch: openTestWorkerDeclarationWatch,
 	}
 
@@ -177,7 +202,7 @@ func TestForgeWorkerDeclarationRemovalReachesAdmission(t *testing.T) {
 	applied := make(chan *s4wave_device.ForgeWorkerDeclaration, 2)
 	stream := &changingWorkerDeclarationStream{ctx: ctx, updates: updates}
 	resource := &forgeWorkerResource{
-		objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(),
+		objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer,
 		admission:            &observingWorkerRuntime{applied: applied, pendingOnRemoval: true},
 		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return stream, nil },
 	}
@@ -267,7 +292,7 @@ func TestForgeWorkerCancellationRenewsThroughStop(t *testing.T) {
 
 	// Connect Worker admission to the controlled renewal clock.
 	resource := &forgeWorkerResource{
-		objectKey: "worker/a", b: workerBus, le: le, peerID: workerPeer.GetPeerID(),
+		objectKey: "worker/a", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer,
 		admission:            &notifyingWorkerRuntime{WorkerAdmission: admission, stopEntered: stopper.entered, renewed: renewed},
 		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return watch, nil },
 		renewTick:            renewTick,
@@ -478,7 +503,7 @@ func TestForgeWorkerSteadyStatusAndCancellation(t *testing.T) {
 		base := inmem.NewBus(directive_controller.NewController(ctx, le))
 		workerBus := &workerExitBus{Bus: base, started: make(chan struct{}), released: make(chan struct{})}
 		stream := &forgeWorkerExecuteStream{ctx: ctx}
-		resource := &forgeWorkerResource{objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), admission: testWorkerRuntime{}, openDeclarationWatch: openTestWorkerDeclarationWatch}
+		resource := &forgeWorkerResource{objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer, admission: testWorkerRuntime{}, openDeclarationWatch: openTestWorkerDeclarationWatch}
 
 		// Start the Worker execution and wait for its controller.
 		done := make(chan error, 1)

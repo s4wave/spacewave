@@ -32,6 +32,7 @@ import (
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
+	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -66,12 +67,16 @@ func forgeWorkerFactory(
 	}
 
 	// A Worker may serve several Device peers. This session runs only when linked.
-	linked, err := workerHasPeerID(ctx, ws, objectKey, sessionPeerID)
+	linked, err := workerKeypairFor(ctx, ws, objectKey, sessionPeerID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !linked {
+	if linked == nil {
 		return nil, func() {}, nil
+	}
+	workerPeer, err := workerPeerFromKeypair(linked, sessionPeerID)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// Build the host sandbox registry with declaration-backed local consent and
@@ -98,6 +103,7 @@ func forgeWorkerFactory(
 		b:               b,
 		le:              le,
 		peerID:          sessionPeerID,
+		workerPeer:      workerPeer,
 		engineID:        engineID,
 		admission:       admission,
 		sandboxRegistry: sandboxRegistry,
@@ -112,22 +118,48 @@ func forgeWorkerFactory(
 	return mux, func() {}, nil
 }
 
-// workerHasPeerID reports whether the session peer is linked to this Worker.
-func workerHasPeerID(ctx context.Context, ws world.WorldState, objectKey string, sessionPeerID peer.ID) (bool, error) {
+// workerKeypairFor returns the Worker keypair linked to the session peer, or
+// nil when the session peer is not linked to this Worker.
+func workerKeypairFor(ctx context.Context, ws world.WorldState, objectKey string, sessionPeerID peer.ID) (*identity.Keypair, error) {
 	kps, _, err := forge_worker.CollectWorkerKeypairs(ctx, ws, objectKey)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for _, kp := range kps {
 		pid, err := kp.ParsePeerID()
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if pid == sessionPeerID {
-			return true, nil
+			return kp, nil
 		}
 	}
-	return false, nil
+	return nil, nil
+}
+
+// workerPeerFromKeypair builds the local Worker peer from its linked keypair.
+// A hash-based peer ID does not embed its public key, so the keypair's signed
+// bundle supplies it; a legacy IDENTITY ID still resolves from the ID alone.
+func workerPeerFromKeypair(kp *identity.Keypair, peerID peer.ID) (peer.Peer, error) {
+	// A legacy keypair carries no bundle; its ID embeds the public key.
+	bundle := kp.GetKeyBundle()
+	if bundle.SizeVT() == 0 {
+		workerPeer, err := peer.NewPeerWithID(peerID)
+		if err != nil {
+			return nil, errors.Wrap(err, "build worker peer")
+		}
+		return workerPeer, nil
+	}
+
+	// Verify the bundle and require it to name the linked session peer.
+	workerPeer, err := peer.NewPeerWithBundle(bundle)
+	if err != nil {
+		return nil, errors.Wrap(err, "build worker peer from key bundle")
+	}
+	if workerPeer.GetPeerID() != peerID {
+		return nil, errors.Errorf("worker key bundle names peer %s, want %s", workerPeer.GetPeerID(), peerID)
+	}
+	return workerPeer, nil
 }
 
 // workerConsentGate forwards sandbox PolicyConsent checks to the owning
@@ -170,6 +202,8 @@ type forgeWorkerResource struct {
 	le *logrus.Entry
 	// peerID supplies the local worker authority.
 	peerID peer.ID
+	// workerPeer is the local Worker peer built from its linked keypair.
+	workerPeer peer.Peer
 	// engineID identifies the worker's World engine.
 	engineID string
 	// admission owns this Worker's sole capacity claim and Docker lifecycle.
@@ -292,11 +326,7 @@ func (r *forgeWorkerResource) Execute(
 	}
 
 	// Attach the local Worker peer controller for this execution.
-	workerPeer, err := peer.NewPeerWithID(r.peerID)
-	if err != nil {
-		return errors.Wrap(err, "build worker peer")
-	}
-	peerCtrl := peer_controller.NewController(le, workerPeer)
+	peerCtrl := peer_controller.NewController(le, r.workerPeer)
 	peerRelease, err := r.b.AddController(ctx, peerCtrl, nil)
 	if err != nil {
 		return errors.Wrap(err, "add worker peer controller")

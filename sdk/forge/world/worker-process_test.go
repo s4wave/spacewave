@@ -36,10 +36,10 @@ func TestForgeWorkerProcessSteadyStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		resource := &forgeWorkerResource{
-			objectKey:            "worker/steady-stream",
-			b:                    workerBus,
-			le:                   le,
-			peerID:               workerPeer.GetPeerID(),
+			objectKey: "worker/steady-stream",
+			b:         workerBus,
+			le:        le,
+			peerID:    workerPeer.GetPeerID(), workerPeer: workerPeer,
 			admission:            testWorkerRuntime{},
 			openDeclarationWatch: openTestWorkerDeclarationWatch,
 		}
@@ -128,12 +128,17 @@ func TestForgeWorkerProcessStream(t *testing.T) {
 			if !test.cancel {
 				workerBus = &workerExitBus{Bus: tb.Bus, exitErr: test.exitErr}
 			}
+			volumePeer, err := tb.Volume.GetPeer(testCtx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
 			resource := &forgeWorkerResource{
 				objectKey:            "worker/process-stream",
 				ws:                   tb.WorldState,
 				b:                    workerBus,
 				le:                   tb.Logger,
 				peerID:               tb.Volume.GetPeerID(),
+				workerPeer:           volumePeer,
 				engineID:             tb.EngineID,
 				admission:            testWorkerRuntime{},
 				openDeclarationWatch: openTestWorkerDeclarationWatch,

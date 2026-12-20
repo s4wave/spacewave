@@ -21,6 +21,7 @@ import (
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/identity"
+	identity_world "github.com/s4wave/spacewave/identity/world"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -75,14 +76,14 @@ func buildForgeCreateClusterCommand(statePath *string, sessionIdx *uint, spaceID
 			}
 			ctx := c.Context
 			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
-				// Read the session peer ID.
+				// Build the session keypair the Cluster links to.
 				info, err := sess.GetSessionInfo(ctx)
 				if err != nil {
 					return errors.Wrap(err, "get Cluster session info")
 				}
-				entityPeerID, err := peer.IDB58Decode(info.GetPeerId())
+				keypair, entityPeerID, err := sessionKeypair(info, "Cluster")
 				if err != nil {
-					return errors.Wrap(err, "parse Cluster session peer")
+					return err
 				}
 
 				// Resolve the Space ID.
@@ -111,6 +112,13 @@ func buildForgeCreateClusterCommand(statePath *string, sessionIdx *uint, spaceID
 					return errors.Wrap(err, "new transaction")
 				}
 				defer tx.Discard()
+
+				// Store the session keypair before the Cluster links its peer by
+				// ID: a hash-based peer ID cannot be turned back into a keypair.
+				// An existing keypair is kept.
+				if _, err := identity_world.EnsureKeypairsExist(ctx, tx, entityPeerID, []*identity.Keypair{keypair}, false); err != nil {
+					return errors.Wrap(err, "store Cluster session keypair")
+				}
 
 				// Apply the cluster create operation.
 				op := forge_cluster.NewClusterCreateOp(key, name, entityPeerID)
@@ -337,23 +345,10 @@ func buildForgeCreateWorkerCommand(statePath *string, sessionIdx *uint, spaceID 
 					)
 				}
 
-				// Validate the session public key and parse the worker peer. A
-				// hash-based peer ID only matches through its key bundle.
-				publicKeyPEM := strings.TrimSpace(info.GetCryptoInfo().GetPublicKeyPem())
-				if publicKeyPEM == "" {
-					return errors.New("mounted Worker session has no public key")
-				}
-				keypair := &identity.Keypair{
-					PeerId:    peerID,
-					PubKey:    publicKeyPEM,
-					KeyBundle: info.GetCryptoInfo().GetKeyBundle(),
-				}
-				if err := keypair.Validate(); err != nil {
-					return errors.Wrap(err, "validate Worker session keypair")
-				}
-				workerPeerID, err := keypair.ParsePeerID()
+				// Build the session keypair and parse the worker peer.
+				keypair, workerPeerID, err := sessionKeypair(info, "Worker")
 				if err != nil {
-					return errors.Wrap(err, "parse Worker session peer")
+					return err
 				}
 
 				// Resolve the Space and open the World engine.
@@ -404,4 +399,31 @@ func buildForgeCreateWorkerCommand(statePath *string, sessionIdx *uint, spaceID 
 			})
 		},
 	}
+}
+
+// sessionKeypair builds the identity Keypair of the mounted session peer. A
+// hash-based peer ID matches its public key only through the session's key
+// bundle, so the bundle is carried when present. role names the object the
+// keypair is linked to in errors.
+func sessionKeypair(info *s4wave_session.GetSessionInfoResponse, role string) (*identity.Keypair, peer.ID, error) {
+	// Require the session public key the keypair records.
+	publicKeyPEM := strings.TrimSpace(info.GetCryptoInfo().GetPublicKeyPem())
+	if publicKeyPEM == "" {
+		return nil, "", errors.Errorf("mounted %s session has no public key", role)
+	}
+
+	// Validate the keypair, which checks a bundle against the peer ID.
+	keypair := &identity.Keypair{
+		PeerId:    info.GetPeerId(),
+		PubKey:    publicKeyPEM,
+		KeyBundle: info.GetCryptoInfo().GetKeyBundle(),
+	}
+	if err := keypair.Validate(); err != nil {
+		return nil, "", errors.Wrapf(err, "validate %s session keypair", role)
+	}
+	peerID, err := keypair.ParsePeerID()
+	if err != nil {
+		return nil, "", errors.Wrapf(err, "parse %s session peer", role)
+	}
+	return keypair, peerID, nil
 }

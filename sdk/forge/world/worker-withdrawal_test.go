@@ -154,6 +154,8 @@ type workerHarness struct {
 	sender peer.ID
 	// workerPeerID is the Worker's peer.
 	workerPeerID peer.ID
+	// workerPeer is the Worker's local peer.
+	workerPeer peer.Peer
 	// workerKey is the Worker's private key, which signs as the Space owner.
 	workerKey crypto.PrivKey
 	// script is the Docker CLI the Jobs run.
@@ -294,6 +296,7 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 		tb:              tb,
 		sender:          sender,
 		workerPeerID:    workerPeer.GetPeerID(),
+		workerPeer:      workerPeer,
 		workerKey:       workerKey,
 		script:          script,
 		milliCpu:        cmp.Or(options.milliCpu, 2000),
@@ -335,7 +338,7 @@ func (h *workerHarness) startWorker(admission *WorkerAdmission, updates <-chan *
 	executeCtx, cancelExecute := context.WithCancel(h.ctx)
 	stream := &changingWorkerDeclarationStream{ctx: executeCtx, updates: updates, initialDeclaration: h.declaration()}
 	resource := &forgeWorkerResource{
-		objectKey: harnessWorkerKey, b: testbedResolverBus{Bus: h.tb.Bus}, le: h.le, peerID: h.workerPeerID, engineID: h.tb.EngineID,
+		objectKey: harnessWorkerKey, b: testbedResolverBus{Bus: h.tb.Bus}, le: h.le, peerID: h.workerPeerID, workerPeer: h.workerPeer, engineID: h.tb.EngineID,
 		admission:            admission,
 		sandboxRegistry:      h.sandboxRegistry,
 		sandboxConsent:       h.sandboxConsent,
