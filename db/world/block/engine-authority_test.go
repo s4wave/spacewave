@@ -1183,6 +1183,33 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 		}
 	})
 
+	// Discard queues the stage for release in bounded slices. One collector
+	// pass can finish its log before the next slice drops its roots. Drive
+	// another pass while any discarded payload remains, with a hard bound.
+	checkDiscarded := func(refs []*bucket.ObjectRef) {
+		t.Helper()
+		roots := make([]*block.BlockRef, len(refs))
+		for i, ref := range refs {
+			roots[i] = ref.GetRootRef()
+		}
+
+		// Check the whole stage, independent of its hash order.
+		for range 8 {
+			f.collect(t)
+			found, err := f.store.GetBlockExistsBatch(ctx, roots)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(found) != len(roots) {
+				t.Fatalf("got %d existence results for %d roots", len(found), len(roots))
+			}
+			if !slices.Contains(found, true) {
+				return
+			}
+		}
+		t.Fatal("discarded stage still holds payloads after eight collections")
+	}
+
 	// A commit too large for the write buffer drains early under its stage,
 	// and keeps every drained block across collections that run past the
 	// grace period until its swap. An abandoned one frees them.
@@ -1224,10 +1251,7 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 			t.Fatal("collection freed an early drain of an open writer")
 		}
 		d.Discard()
-		f.collect(t)
-		if f.stored(t, abandoned[0].GetRootRef()) {
-			t.Fatal("an abandoned writer's early drain survived collection")
-		}
+		checkDiscarded(abandoned)
 	})
 
 	// A rehearsal too large for its buffer drains early under its own
@@ -1239,13 +1263,11 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer rtx.Discard()
-		var first *bucket.ObjectRef
-		for i, key := range fixtureKeys("rehearsal-", 4200) {
-			ref := fixturePayload(t, rtx, key)
-			if i == 0 {
-				first = ref
-			}
+		var drained []*bucket.ObjectRef
+		for _, key := range fixtureKeys("rehearsal-", 4200) {
+			drained = append(drained, fixturePayload(t, rtx, key))
 		}
+		first := drained[0]
 		if !f.stored(t, first.GetRootRef()) {
 			t.Fatal("the rehearsal did not drain early")
 		}
@@ -1256,10 +1278,7 @@ func TestEngineAuthorityRunThrough(t *testing.T) {
 			t.Fatal("collection freed an early drain of an open rehearsal")
 		}
 		rtx.Discard()
-		f.collect(t)
-		if f.stored(t, first.GetRootRef()) {
-			t.Fatal("a discarded rehearsal's early drain survived collection")
-		}
+		checkDiscarded(drained)
 	})
 
 	// A World read and a small commit grow at most with the depth of the
