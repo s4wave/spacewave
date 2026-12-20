@@ -91,7 +91,7 @@ export function EditorNotices({
   if (!online && model.dirty && model.solve.state?.case === 'resolved')
     return (
       <Notice tone="warn" icon={<LuUnplug />}>
-        No Worker online. Your draft is kept; Save returns when a Worker
+        No OS host connected. Your draft is kept; Save returns when its host
         connects.
       </Notice>
     )
@@ -197,8 +197,8 @@ function StaleNotice({
 }) {
   return (
     <Notice tone="warn" icon={<LuUnplug />}>
-      No Worker online{reason ? ` (${reason})` : ''}. Your draft is kept and
-      resolves when a Worker connects.
+      No OS host connected{reason ? ` (${reason})` : ''}. Your draft is kept and
+      resolves when its host connects.
       {model.lastResolved ? ' Values shown are from an earlier draft.' : ''}
     </Notice>
   )

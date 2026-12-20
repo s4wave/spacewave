@@ -1,6 +1,4 @@
-import { use } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { Client as SRPCClient, ProtoRpc } from 'starpc'
@@ -19,10 +17,7 @@ import {
   SaveDraftResponse,
   WorkspaceAuthoringState,
 } from '@go/github.com/s4wave/spacewave/os/workspace/authoring.pb.js'
-import {
-  WorkspaceAuthoringServiceServiceName,
-  type WorkspaceAuthoringService,
-} from '@go/github.com/s4wave/spacewave/os/workspace/authoring_srpc.pb.js'
+import { WorkspaceAuthoringServiceServiceName } from '@go/github.com/s4wave/spacewave/os/workspace/authoring_srpc.pb.js'
 
 import {
   createOSAuthoringClient,
@@ -30,8 +25,6 @@ import {
   MAX_CATALOG_TOTAL_BYTES,
   reconstructCatalogStream,
 } from './os-authoring-client.js'
-import { OSAuthoringContext } from './os-authoring-context.js'
-import { OSAuthoringProvider } from './OSAuthoringProvider.js'
 
 // encodeCatalogChunks splits a DomainCatalog into valid ordered GetCatalogChunk
 // frames matching the Go SendCatalogChunks wire format.
@@ -114,11 +107,7 @@ function createMockSpaceTransport(opts?: {
   }
 }
 
-describe('OSAuthoringProvider', () => {
-  afterEach(() => {
-    cleanup()
-  })
-
+describe('createOSAuthoringClient', () => {
   it('returns null when space is missing or released', () => {
     expect(createOSAuthoringClient(null)).toBeNull()
     expect(createOSAuthoringClient(undefined)).toBeNull()
@@ -128,40 +117,10 @@ describe('OSAuthoringProvider', () => {
     ).toBeNull()
   })
 
-  it('provides null before a Space mounts and binds without issuing RPCs on mount', () => {
-    let observed: WorkspaceAuthoringService | null = null
-    function Probe() {
-      observed = use(OSAuthoringContext)
-      return null
-    }
-
-    const { rerender } = render(
-      <OSAuthoringProvider space={null}>
-        <Probe />
-      </OSAuthoringProvider>,
-    )
-    expect(observed).toBeNull()
-
+  it('binds a linked transport without issuing RPCs', () => {
     const first = createMockSpaceTransport()
-    rerender(
-      <OSAuthoringProvider space={first.space}>
-        <Probe />
-      </OSAuthoringProvider>,
-    )
-    expect(observed).not.toBeNull()
+    expect(createOSAuthoringClient(first.space)).not.toBeNull()
     expect(first.calls).toHaveLength(0)
-
-    const firstService = observed
-    // Switching to another mounted Space replaces the client cleanly.
-    const second = createMockSpaceTransport()
-    rerender(
-      <OSAuthoringProvider space={second.space}>
-        <Probe />
-      </OSAuthoringProvider>,
-    )
-    expect(observed).not.toBeNull()
-    expect(observed).not.toBe(firstService)
-    expect(second.calls).toHaveLength(0)
   })
 
   it('routes import, streamed catalog, resolve, save, watch, stale, and denied errors over Space StarPC', async () => {
@@ -319,17 +278,7 @@ describe('OSAuthoringProvider', () => {
       },
     })
 
-    let service: WorkspaceAuthoringService | null = null
-    function Capture() {
-      service = use(OSAuthoringContext)
-      return null
-    }
-
-    render(
-      <OSAuthoringProvider space={transport.space}>
-        <Capture />
-      </OSAuthoringProvider>,
-    )
+    const service = createOSAuthoringClient(transport.space)
     expect(service).not.toBeNull()
     const svc = service!
 

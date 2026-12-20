@@ -21,7 +21,7 @@ export interface EditorChip {
 
 /**
  * editorChip names what the person sees: the catalog loading or failed, a
- * save, a newer save over the draft, the draft's solve, a Worker gone, then
+ * save, a newer save over the draft, the draft's solve, its OS host gone, then
  * the latest build of the saved OS Config.
  * A build reads Build succeeded only once the build service verified its outputs.
  */
@@ -45,7 +45,7 @@ export function editorChip(
     case 'conflict':
       return { label: 'Conflict', variant: 'conflict' }
     case 'stale':
-      return { label: 'No Worker online', variant: 'outline' }
+      return { label: 'No OS host', variant: 'outline' }
     case 'failed':
       return { label: 'Resolve failed', variant: 'conflict' }
   }
@@ -54,7 +54,7 @@ export function editorChip(
   if (m.dirty) {
     if (m.save.kind === 'failed')
       return { label: 'Save failed', variant: 'conflict' }
-    if (!online) return { label: 'Offline', variant: 'outline' }
+    if (!online) return { label: 'No OS host', variant: 'outline' }
     const s = m.solve.state
     if (s?.case === 'resolved') {
       if (!(s.value.canSave ?? false))

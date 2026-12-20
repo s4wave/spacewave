@@ -19,6 +19,8 @@ import { buildPanelProps, type BuildFixture } from './build-fixtures.js'
 import { BuildPanel } from './BuildPanel.js'
 import { phaseLabel } from './build-run.js'
 import type { EditorAccess } from './editor-access.js'
+import type { OSHostDevice, OSHostStatus, OSHostTransport } from './os-host.js'
+import { OSHostContext, type OSHostState } from './os-host-context.js'
 import { OSEditorHarness } from './OSEditorHarness.js'
 import {
   buildrootCatalog,
@@ -71,6 +73,7 @@ interface PaneState {
   start?: AuthoringModel
   online?: boolean
   access?: EditorAccess
+  host?: OSHostState
 }
 
 async function renderPane(
@@ -91,21 +94,23 @@ async function renderPane(
         } as CSSProperties
       }
     >
-      <OSEditorHarness
-        start={state.start ?? (build ? model() : resolvedDraft(preview))}
-        online={state.online}
-        access={state.access}
-        tab={tab}
-        build={build ? built(build) : undefined}
-        catalogs={
-          preview
-            ? {
-                linux: loaded({ ...linuxCatalog, sourcePin: previewPin }),
-                buildroot: loaded(buildrootCatalog),
-              }
-            : undefined
-        }
-      />
+      <OSHostContext value={state.host ?? null}>
+        <OSEditorHarness
+          start={state.start ?? (build ? model() : resolvedDraft(preview))}
+          online={state.online}
+          access={state.access}
+          tab={tab}
+          build={build ? built(build) : undefined}
+          catalogs={
+            preview
+              ? {
+                  linux: loaded({ ...linuxCatalog, sourcePin: previewPin }),
+                  buildroot: loaded(buildrootCatalog),
+                }
+              : undefined
+          }
+        />
+      </OSHostContext>
     </div>,
   )
   return { screen, pane: screen.getByTestId('pane').element() as HTMLElement }
@@ -225,7 +230,7 @@ describe('OSEditorView layout', () => {
       const offline = await renderPane(width, 'setup', undefined, false, {
         online: false,
       })
-      expect(offline.pane.textContent).toContain('Save returns when a Worker')
+      expect(offline.pane.textContent).toContain('Save returns when its host')
       fits(offline.pane)
       await cleanup()
       const reader = await renderPane(width, 'setup', undefined, false, {
@@ -286,6 +291,55 @@ describe('OSEditorView layout', () => {
       expect([...lefts]).toHaveLength(1)
       expect([...rights]).toHaveLength(1)
     })
+  }
+
+  // The host picker also runs at a phone width, where its status wraps.
+  for (const width of [...widths, 320]) {
+    for (const [name, status] of hostCases) {
+      it(`fits a ${width}px pane with the host picker ${name}`, async () => {
+        const { pane } = await renderPane(width, 'setup', undefined, false, {
+          host: hostState(status),
+        })
+        const region = pane.querySelector<HTMLElement>(
+          'section[aria-label="OS host"]',
+        )!
+        const line = region.querySelector<HTMLElement>('[role="status"]')!
+        expect(line.textContent).toContain(`${hostLabels[status.kind]}.`)
+        const select = region.querySelector('select')
+        if (select) {
+          // The status line describes the picker, and on a wide pane they
+          // share one row on one text baseline. Both are the same size, so
+          // equal first line tops mean equal baselines.
+          expect(select.getAttribute('aria-describedby')).toBe(line.id)
+          expect(accessibleName(select)).toContain('OS host')
+          if (width === 1280) {
+            const a = region.querySelector('label > span')!.getClientRects()[0]
+            const b = line.querySelector('.font-medium')!.getClientRects()[0]
+            expect(Math.abs(a.top - b.top)).toBeLessThanOrEqual(1)
+          }
+        }
+        const retry = [...region.querySelectorAll('button')].some(
+          (b) => b.textContent?.trim() === 'Retry',
+        )
+        expect(retry).toBe(
+          status.kind === 'refused' || status.kind === 'unreadable',
+        )
+        // The picker's row starts on the bar's inset edge.
+        const bar = pane.querySelector('header')!.firstElementChild!
+        expect(
+          Math.abs(
+            region.firstElementChild!.getBoundingClientRect().left -
+              bar.getBoundingClientRect().left,
+          ),
+        ).toBeLessThanOrEqual(1)
+        // Every word of the status stays inside the row.
+        const edge = region.getBoundingClientRect().right
+        for (const s of line.querySelectorAll('span'))
+          for (const r of s.getClientRects())
+            expect(r.right).toBeLessThanOrEqual(edge + 0.5)
+        fits(pane)
+      })
+    }
   }
 })
 
@@ -504,3 +558,70 @@ describe('SystemSources layout', () => {
     })
   }
 })
+
+// The host fixtures: a ready remote host and one that is offline.
+const labHost: OSHostDevice = {
+  key: 'device/lab',
+  label: 'Lab workstation',
+  peerId: 'peer-lab',
+  local: false,
+  problem: '',
+}
+const piHost: OSHostDevice = {
+  key: 'device/pi',
+  label: 'Pi',
+  peerId: 'peer-pi',
+  local: false,
+  problem: 'Pi is offline.',
+}
+const linked = { client: {}, released: false } as unknown as OSHostTransport
+
+// hostCases is one picker status of each kind the editor can draw.
+const hostCases: [string, OSHostStatus][] = [
+  ['reading', { kind: 'reading' }],
+  ['unreadable', { kind: 'unreadable', message: 'permission denied' }],
+  ['with no host', { kind: 'none' }],
+  ['unchosen', { kind: 'unchosen' }],
+  ['removed', { kind: 'removed', key: 'device/gone' }],
+  ['unavailable', { kind: 'unavailable', host: piHost }],
+  ['connecting', { kind: 'connecting', host: labHost }],
+  [
+    'refused',
+    {
+      kind: 'refused',
+      host: labHost,
+      message: "this app cannot reach another Device's OS services yet",
+    },
+  ],
+  ['linked', { kind: 'ready', host: labHost, connection: linked }],
+]
+
+const hostLabels: Record<OSHostStatus['kind'], string> = {
+  reading: 'Reading Devices',
+  unreadable: 'Could not read Devices',
+  none: 'No OS host',
+  unchosen: 'Choose a host',
+  removed: 'Host removed',
+  unavailable: 'Host unavailable',
+  connecting: 'Connecting',
+  refused: 'Host refused',
+  ready: 'Connected',
+}
+
+// hostState is the picker state behind status: its Devices and choice.
+function hostState(status: OSHostStatus): OSHostState {
+  const loaded = status.kind !== 'reading' && status.kind !== 'unreadable'
+  const devices =
+    !loaded || status.kind === 'none'
+      ? status.kind === 'none'
+        ? [piHost]
+        : []
+      : [labHost, piHost]
+  const chosen =
+    status.kind === 'removed'
+      ? status.key
+      : 'host' in status
+        ? status.host.key
+        : ''
+  return { status, devices, chosen, choose: () => {}, retry: () => {} }
+}

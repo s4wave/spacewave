@@ -98,6 +98,17 @@ describe('BuildRunRecordView layout', () => {
         expect(cancel).toBe(f === 'running-writer')
         if (f === 'refused' || f === 'missing')
           expect(pane.querySelector('[role="alert"]')).not.toBeNull()
+        // The run's host shows under the bar and is never offered to change.
+        const host = [...pane.querySelectorAll('[role="status"]')].map(
+          (s) => s.textContent ?? '',
+        )
+        if (f === 'running-writer')
+          expect(host).toContain('Connected. This run is on Lab workstation.')
+        if (f === 'host-unavailable')
+          expect(host).toContain(
+            'Host unavailable. Lab workstation is offline. The run stays on it; its progress returns when it does.',
+          )
+        expect(pane.querySelector('select')).toBeNull()
         fits(pane)
       })
 })

@@ -96,6 +96,27 @@ describe('buildRunReducer', () => {
     expect(buildPhase(late, 4n)).toBe('planning')
   })
 
+  it('starts over on another host and drops the old host answers', () => {
+    const m = apply({ type: 'planRequested', request: {} })
+    const moved = buildRunReducer(m, { type: 'hostChanged' })
+    expect(moved.ref).toBeUndefined()
+    expect(moved.request).toEqual({ kind: 'none' })
+    expect(moved.seq).toBe(m.seq + 1)
+
+    // The plan answer the old host sends after the switch is dropped.
+    const late = buildRunReducer(moved, {
+      type: 'planned',
+      seq: m.seq,
+      snapshot: run(RunPhase.PLANNED),
+    })
+    expect(late).toBe(moved)
+
+    // A shown run is forgotten too: it lives on the host that ran it.
+    expect(
+      buildRunReducer(planned(), { type: 'hostChanged' }).ref,
+    ).toBeUndefined()
+  })
+
   it('keeps an ended run ended when a late start answer arrives', () => {
     let m = buildRunReducer(planned(), {
       type: 'startRequested',
@@ -447,7 +468,7 @@ describe('build gate', () => {
     )
     expect(planBlock('none', { ...gate, writer: false })).toMatch(/watch/)
     expect(planBlock('none', { ...gate, saved: false })).toMatch(/draft/)
-    expect(planBlock('none', { ...gate, deviceKey: '' })).toMatch(/Device/)
+    expect(planBlock('none', { ...gate, deviceKey: '' })).toMatch(/OS host/)
     expect(planBlock('none', gate)).toBeUndefined()
     expect(
       buildPresses(initialBuildRun, 'none', { ...gate, writer: false }).size,

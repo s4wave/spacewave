@@ -33,7 +33,6 @@ import {
   type BuildPhase,
   type BuildPress,
   type BuildRunModel,
-  type DeviceList,
   type Promotion,
   type RunArtifact,
   promoteFailure,
@@ -51,14 +50,13 @@ export interface BuildPanelProps {
   presses: Set<BuildPress>
   block?: string
   writer: boolean
-  devices: DeviceList
-  deviceKey: string
+  // host names the OS host a plan builds on, empty while none is linked.
+  host: string
   mode: BuildMode
   // artifacts lists the output trees a person can inspect and copy, the
   // primary tree first; target is where the tree shown copies to.
   artifacts: RunArtifact[]
   target?: string
-  onDevice: (key: string) => void
   onMode: (mode: BuildMode) => void
   onPlan: () => void
   onStart: () => void
@@ -72,7 +70,7 @@ export interface BuildPanelProps {
 }
 
 /**
- * BuildPanel plans a build of the saved OS Config on a chosen Device,
+ * BuildPanel plans a build of the saved OS Config on its OS host,
  * previews what it reuses and builds, starts it, follows it to its outcome
  * and offers the verified images. Every state the build service reports has
  * its own statement; Succeeded shows only with verified outputs.
@@ -99,14 +97,14 @@ export function BuildPanel(p: BuildPanelProps) {
   )
 }
 
-// PlanForm chooses the Device and mode and plans a build.
+// PlanForm names the host, chooses the mode and plans a build.
 function PlanForm(p: BuildPanelProps) {
   const planned = !!p.model.run
   return (
     <section aria-label="Plan a build" className="flex flex-col gap-2">
       <h3 className="text-foreground-alt font-medium">Plan a build</h3>
       <div className="flex flex-wrap items-end gap-3">
-        <DeviceField {...p} />
+        <HostField host={p.host} />
         <label className="flex flex-col gap-1">
           <span className="text-foreground-alt">Mode</span>
           <select
@@ -134,41 +132,16 @@ function PlanForm(p: BuildPanelProps) {
   )
 }
 
-// DeviceField picks a Device that offers a Forge Worker.
-function DeviceField(p: BuildPanelProps) {
-  const d = p.devices
-  if (d.state === 'loading')
-    return <p className="text-foreground-alt">Reading Devices…</p>
-  if (d.state === 'failed')
-    return (
-      <Line tone="bad" icon={<LuCircleAlert />} alert>
-        Could not read this Space's Devices: {d.message}
-      </Line>
-    )
-  const workers = d.items.filter((x) => x.worker)
-  if (!workers.length)
-    return (
-      <p className="text-foreground-alt">
-        No Device in this Space offers a Forge Worker. Add a Device with
-        Bubblewrap sandboxing to build here.
-      </p>
-    )
+// HostField names the OS host a plan builds on; the picker above the views
+// chooses it, so a plan never names a Device the editor is not linked to.
+function HostField({ host }: { host: string }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-foreground-alt">Device</span>
-      <select
-        aria-label="Device"
-        value={p.deviceKey}
-        onChange={(e) => p.onDevice(e.target.value)}
-        className={cn(fieldClass, 'max-w-full')}
-      >
-        {workers.map((x) => (
-          <option key={x.key} value={x.key}>
-            {x.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-foreground-alt">Builds on</span>
+      <span className="h-viewer-press flex max-w-64 min-w-0 items-center">
+        <span className="truncate">{host || 'No OS host'}</span>
+      </span>
+    </div>
   )
 }
 

@@ -32,7 +32,7 @@ export const DeviceCapabilityKindDisplay = 'display'
 export const DeviceCapabilityKindOSHost = 'os-host'
 
 /** OSServicesProtocolPrefix is the Bifrost protocol prefix for remote OS RPCs. */
-export const OSServicesProtocolPrefix = 'spacewave/os-services/1/'
+const OSServicesProtocolPrefix = 'spacewave/os-services/1/'
 
 /** OSWorkspaceAuthoringServiceID is the StarPC service ID for WorkspaceAuthoringService. */
 export const OSWorkspaceAuthoringServiceID =
@@ -384,6 +384,7 @@ export class DeviceHandle extends Resource implements IDeviceHandle {
     }
     const signal = options?.abortSignal ?? abortSignal
     const response = await this.service.AccessOSServices(request, signal)
+    if (!response.resourceId) throw new Error('OS host returned no resource')
     const ref = this.resourceRef.createRef(response.resourceId ?? 0)
     return {
       handle: new DeviceOSServicesHandle(ref, response),
