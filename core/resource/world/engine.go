@@ -427,7 +427,7 @@ func (r *EngineResource) AccessWorldState(ctx context.Context, req *s4wave_world
 
 // StageWorldState opens a World stage owned by a stage resource.
 func (r *EngineResource) StageWorldState(ctx context.Context, req *s4wave_world.StageWorldStateRequest) (*s4wave_world.StageWorldStateResponse, error) {
-	return addWorldStageResource(ctx, r.le, r.b, r.engine.StageWorldState)
+	return addWorldStageResource(ctx, r.le, r.b, newMountOptions(r.worldStateOptions...).stageHold, r.engine.StageWorldState)
 }
 
 // loadWorldRootSnapshot reads the committed root through one engine read scope.

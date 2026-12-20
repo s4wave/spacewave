@@ -75,8 +75,21 @@ func (h *pluginExecHandler) executeWithWorld(ctx context.Context, client SRPCPlu
 	if err := input.Validate(); err != nil {
 		return err
 	}
+
+	// Keep each stage the plugin opens until every response is applied: the
+	// plugin returns refs built under a stage it releases before answering,
+	// and SetOutputs adopts them only after, which requires them held. The
+	// deferred Close runs after executeClient applied the last response and
+	// after the Resource client ended, so it releases every stage.
+	stages := resource_world.NewStageHold()
+	defer stages.Close()
+
+	// Mount the World as the plugin's writer, holding its stages.
 	engine := resource_world.NewMount(
-		h.le, h.b, nil, resource_world.WithWriteGuard(space_world_optypes.NewPluginWriteGuard(h.conf.GetPluginId()))).NewEngineResource(
+		h.le, h.b, nil,
+		resource_world.WithWriteGuard(space_world_optypes.NewPluginWriteGuard(h.conf.GetPluginId())),
+		resource_world.WithStageHold(stages),
+	).NewEngineResource(
 		input.GetWorldEngine(),
 		&sdk_world.EngineInfo{EngineId: input.GetWorldEngineID()},
 	)

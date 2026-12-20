@@ -216,7 +216,7 @@ func (r *WorldStateResource) BuildStorageCursor(ctx context.Context, req *s4wave
 
 // StageWorldState opens a staging scope on the World state.
 func (r *WorldStateResource) StageWorldState(ctx context.Context, req *s4wave_world.StageWorldStateRequest) (*s4wave_world.StageWorldStateResponse, error) {
-	return addWorldStageResource(ctx, r.le, r.b, r.ws.StageWorldState)
+	return addWorldStageResource(ctx, r.le, r.b, r.stageHold, r.ws.StageWorldState)
 }
 
 // AccessWorldState builds a bucket lookup cursor with an optional ref.

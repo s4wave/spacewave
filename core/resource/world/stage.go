@@ -90,11 +90,12 @@ func (r *WorldStageResource) ReleaseRoots(ctx context.Context, req *s4wave_world
 
 // addWorldStageResource opens a stage with open and registers it with the
 // resource client of ctx. Releasing the resource, or ending the client,
-// releases the stage.
+// releases the stage, deferred until hold closes when hold is set.
 func addWorldStageResource(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
+	hold *StageHold,
 	open func(context.Context) (world.WorldStage, error),
 ) (*s4wave_world.StageWorldStateResponse, error) {
 	// Acquire the resource client and open the stage.
@@ -109,7 +110,7 @@ func addWorldStageResource(
 
 	// Release the stage with its resource or resource client.
 	stageResource := NewWorldStageResource(le, b, stage)
-	id, err := resourceCtx.AddResource(stageResource.GetMux(), stage.Release)
+	id, err := resourceCtx.AddResource(stageResource.GetMux(), hold.deferRelease(stage.Release))
 	if err != nil {
 		stage.Release()
 		return nil, err

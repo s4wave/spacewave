@@ -49,6 +49,8 @@ type WorldStateOperationObserver func(WorldStateOperationRecord)
 type mountOptions struct {
 	// options retains the trusted options propagated into descendants.
 	options []WorldStateResourceOption
+	// stageHold, when set, keeps released stages until its owner closes it.
+	stageHold *StageHold
 	// outerEngine is the Space Engine that authorized a nested World mount.
 	outerEngine world.Engine
 
