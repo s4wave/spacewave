@@ -620,9 +620,13 @@ func collectGraphDownloadRequirements(
 				hashPaths[trimmed] = struct{}{}
 			}
 		}
+		dlDir := strings.TrimSpace(node.DlDir)
+		if dlDir == "" {
+			dlDir = pkgName
+		}
 		for _, dl := range node.Downloads {
 			rawReqs = append(rawReqs, &DownloadRequirement{
-				PackageName: pkgName,
+				PackageName: dlDir,
 				Filename:    dl.Source,
 				Source:      dl.Source,
 				Uris:        slices.Clone(dl.URIs),
