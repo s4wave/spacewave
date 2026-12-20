@@ -788,6 +788,38 @@ func runStage2ExtentPass(
 	return m
 }
 
+// TestStage2MarkedBatchPinnedTxScaling is a two-size scaling test verifying
+// that Stage 2 MarkedBatch reuses the slice-pinned read transaction instead of
+// opening a fresh View transaction per batch, achieving bgBlockCache hits at
+// both small and larger graph sizes with exact traversal parity.
+func TestStage2MarkedBatchPinnedTxScaling(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		spaces  int
+		typed   int
+		untyped int
+	}{
+		{name: "small", spaces: 2, typed: 24, untyped: 12},
+		{name: "medium", spaces: 4, typed: 48, untyped: 24},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fix := buildScaledStage2Fixture(t, tc.spaces, tc.typed, tc.untyped)
+			base := runStage2ExtentPass(t, fix, false, 200*time.Millisecond, false, "")
+			mb := base.callerStats["MarkedBatch"]
+			if mb.calls == 0 || mb.keys == 0 {
+				t.Fatalf("%s: expected MarkedBatch calls > 0, got calls=%d keys=%d", tc.name, mb.calls, mb.keys)
+			}
+			// When MarkedBatch shares the slice-pinned read snapshot, repeated
+			// MarkedBatch calls within a slice must hit bgBlockCache rather than
+			// recording zero bgHits on every fresh View transaction.
+			if mb.bgHits == 0 && mb.blockReads > 0 {
+				t.Fatalf("%s: MarkedBatch had 0 bgBlockCache hits across %d calls (%d keys, %d blockReads); expected pinned-tx reuse",
+					tc.name, mb.calls, mb.keys, mb.blockReads)
+			}
+		})
+	}
+}
+
 // TestStage2ExtentCallerAttribution verifies that the test-only caller harness
 // attributes Stage 2 background reads and preserves exact traversal parity when
 // MarkedBatch shares the slice-pinned read transaction.
@@ -812,8 +844,11 @@ func TestStage2ExtentCallerAttribution(t *testing.T) {
 		t.Logf("base caller=%s calls=%d keys=%d blkReads=%d", k, c.calls, c.keys, c.blockReads)
 	}
 	t.Logf("readTxs base=%d pinned=%d", base.readTxs, pinned.readTxs)
-	if pinned.readTxs >= base.readTxs {
-		t.Fatalf("expected MarkedBatch pinned-tx sharing to reduce read transactions: base=%d pinned=%d",
+	// Production front-walk now reuses the slice-pinned read transaction for
+	// MarkedBatch directly, so baseline and shadow pinned-tx runs must match in
+	// read transaction count.
+	if base.readTxs != pinned.readTxs {
+		t.Fatalf("expected baseline MarkedBatch to reuse pinned tx (base.readTxs=%d != pinned.readTxs=%d)",
 			base.readTxs, pinned.readTxs)
 	}
 }

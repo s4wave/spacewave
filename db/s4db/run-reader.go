@@ -390,6 +390,48 @@ func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, boo
 	return v, ok, nil
 }
 
+// resolveRunExtent probes m's key bounds, cached partition Bloom filter, and
+// cached fence index to find the candidate data-block extent for key without
+// reading data blocks. It reports ok=false when the run cannot hold key.
+func (db *DB) resolveRunExtent(m *runMeta, key []byte, h uint64) (*runReader, ref, bool, error) {
+	// Load the cached run reader and check key bounds.
+	rr, err := db.runs.reader(*m)
+	if err != nil {
+		return nil, ref{}, false, err
+	}
+	if bytes.Compare(key, rr.footer.smallest) < 0 || bytes.Compare(key, rr.footer.largest) > 0 {
+		return nil, ref{}, false, nil
+	}
+	i := rr.partitionFor(key)
+	if i < 0 {
+		return nil, ref{}, false, nil
+	}
+
+	// Probe the cached partition Bloom filter.
+	fb, err := rr.metaBlock(rr.footer.parts[i].filter, nil)
+	if err != nil {
+		return nil, ref{}, false, err
+	}
+	if !decodeRunFilter(fb).hasHash(h) {
+		return nil, ref{}, false, nil
+	}
+
+	// Locate the data-block extent via the cached fence index.
+	x, err := rr.index(i, nil)
+	if err != nil {
+		return nil, ref{}, false, err
+	}
+	j, err := x.floor(key)
+	if err != nil || j < 0 {
+		return nil, ref{}, false, err
+	}
+	f, err := x.at(j)
+	if err != nil {
+		return nil, ref{}, false, err
+	}
+	return rr, f.at, true, nil
+}
+
 // lookupRuns returns the value of key in the newest run of st that holds it.
 // A tombstone found first hides the key. Level 0's runs overlap and are read
 // newest first. Each lower level's runs do not, so only the one whose range

@@ -479,42 +479,6 @@ func (db *DB) lookupEachGrouped(
 	return nil
 }
 
-// resolveRunExtent probes the run's partition filter and fence index to find
-// the candidate data-block ref for key, returning ok=false on filter miss.
-func (db *DB) resolveRunExtent(m *runMeta, key []byte, h uint64) (*runReader, ref, bool, error) {
-	rr, err := db.runs.reader(*m)
-	if err != nil {
-		return nil, ref{}, false, err
-	}
-	if bytes.Compare(key, rr.footer.smallest) < 0 || bytes.Compare(key, rr.footer.largest) > 0 {
-		return nil, ref{}, false, nil
-	}
-	i := rr.partitionFor(key)
-	if i < 0 {
-		return nil, ref{}, false, nil
-	}
-	fb, err := rr.metaBlock(rr.footer.parts[i].filter, nil)
-	if err != nil {
-		return nil, ref{}, false, err
-	}
-	if !decodeRunFilter(fb).hasHash(h) {
-		return nil, ref{}, false, nil
-	}
-	x, err := rr.index(i, nil)
-	if err != nil {
-		return nil, ref{}, false, err
-	}
-	j, err := x.floor(key)
-	if err != nil || j < 0 {
-		return nil, ref{}, false, err
-	}
-	f, err := x.at(j)
-	if err != nil {
-		return nil, ref{}, false, err
-	}
-	return rr, f.at, true, nil
-}
-
 // pointBlockFirstTouch mirrors pointBlock but admits misses into sc.bgCache on
 // the first touch (bypassing the second-touch ghost filter) for shadow testing.
 func (rr *runReader) pointBlockFirstTouch(at ref, sc *getScratch) ([]byte, error) {
@@ -1194,6 +1158,115 @@ func regroupBatches(batches []tracedBatchRecord, n int) []tracedBatchRecord {
 		out = append(out, tracedBatchRecord{caller: "regrouped", op: "get", keys: cur})
 	}
 	return out
+}
+
+// TestLookupEachSlowPathScaling is a two-size scaling test verifying that
+// lookupEachWith eliminates parallel duplicate extent reads under slow storage
+// at both 256-key and 1024-key batches while preserving exact key-value parity.
+func TestLookupEachSlowPathScaling(t *testing.T) {
+	ctx := t.Context()
+	dbPath, batches := buildSyntheticExtentBench(t)
+	allKeys := make([][]byte, 0, 1024)
+	for _, b := range batches {
+		allKeys = append(allKeys, b.keys...)
+		if len(allKeys) >= 1024 {
+			allKeys = allKeys[:1024]
+			break
+		}
+	}
+
+	for _, batchSize := range []int{256, 1024} {
+		t.Run(fmt.Sprintf("n=%d", batchSize), func(t *testing.T) {
+			db, err := Open(dbPath, Options{
+				ReadOnly:                     true,
+				CacheBytes:                   256 << 10,
+				BackgroundSnapshotCacheBytes: 256 << 10,
+			})
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			defer func() { _ = db.Close() }()
+			ts := newTracingStorage(db)
+			ts.readDelay = 150 * time.Microsecond
+			db.runs.s = ts
+
+			st, stripe := db.acquire()
+			defer db.release(st, stripe)
+			for _, rm := range st.m.runs {
+				if rr, rerr := db.runs.reader(rm); rerr == nil {
+					for _, p := range rr.footer.parts {
+						_, _ = rr.metaBlock(p.filter, nil)
+						_, _ = rr.metaBlock(p.index, nil)
+					}
+				}
+			}
+
+			keys := allKeys[:batchSize]
+			order := make([]int, len(keys))
+			for i := range order {
+				order[i] = i
+			}
+			slices.SortFunc(order, func(i, j int) int { return bytes.Compare(keys[i], keys[j]) })
+
+			wantFound := make([]bool, len(keys))
+			wantVals := make([][]byte, len(keys))
+			bgRef := newBGBlockCache(256 << 10)
+			if err := db.lookupEachSingleWorker(st, keys, order, false, bgRef, func(i int, v value, found bool) error {
+				wantFound[i] = found
+				if found {
+					b, rerr := db.readValueWith(v, false, true)
+					if rerr != nil {
+						return rerr
+					}
+					if !v.isRef() {
+						b = bytes.Clone(b)
+					}
+					wantVals[i] = b
+				}
+				return nil
+			}); err != nil {
+				bgRef.clear()
+				t.Fatalf("lookupEachSingleWorker: %v", err)
+			}
+			bgRef.clear()
+
+			ts.reset()
+			ts.beginBatch()
+			gotFound := make([]bool, len(keys))
+			gotVals := make([][]byte, len(keys))
+			bgCur := newBGBlockCache(256 << 10)
+			err = db.lookupEachWith(st, keys, order, false, bgCur, func(i int, v value, found bool) error {
+				gotFound[i] = found
+				if found {
+					b, rerr := db.readValueWith(v, false, true)
+					if rerr != nil {
+						return rerr
+					}
+					if !v.isRef() {
+						b = bytes.Clone(b)
+					}
+					gotVals[i] = b
+				}
+				return nil
+			})
+			bgCur.clear()
+			sum := ts.finish()
+			if err != nil {
+				t.Fatalf("lookupEachWith: %v", err)
+			}
+			for i := range keys {
+				if gotFound[i] != wantFound[i] || !bytes.Equal(gotVals[i], wantVals[i]) {
+					t.Fatalf("key %d mismatch: got found=%v len=%d want found=%v len=%d",
+						i, gotFound[i], len(gotVals[i]), wantFound[i], len(wantVals[i]))
+				}
+			}
+			if sum.parallelDupReads != 0 {
+				t.Fatalf("n=%d: parallelDupReads=%d (dataReads=%d distinct=%d), want 0",
+					batchSize, sum.parallelDupReads, sum.dataReads, sum.distinctAcrossBatches)
+			}
+			_ = ctx
+		})
+	}
 }
 
 // buildSyntheticExtentBench builds a multi-run database and batch trace when no

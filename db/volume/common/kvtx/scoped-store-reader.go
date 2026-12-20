@@ -276,6 +276,27 @@ func (r *scopedStoreReader) GetBlockExistsBatch(ctx context.Context, refs []*blo
 	return exists, nil
 }
 
+// MarkedBatch reports which blocks in refs already carry the current verifier
+// mark on their stored kindChildren record, reading from r's pinned snapshot so
+// Stage 2 leaf-mark checks share the slice's background block cache.
+func (r *scopedStoreReader) MarkedBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	// Skip empty requests before taking r.mtx.
+	if len(refs) == 0 {
+		return []bool{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// Read kindChildren marks inside the pinned read transaction.
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	if r.closed {
+		return nil, block_store_kvtx.ErrReadOperationClosed
+	}
+	return block_gc.MarkedBatchInRecords(ctx, OpenRecords(r.tx), refs)
+}
+
 // StatBlock returns size metadata for ref from the pinned transaction.
 func (r *scopedStoreReader) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
 	// Encode the key before locking.

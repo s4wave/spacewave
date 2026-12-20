@@ -656,26 +656,43 @@ func (r *ListRebuild) MarkedBatch(ctx context.Context, refs []*block.BlockRef) (
 	}
 
 	// Read all kindChildren records in one batched snapshot.
-	err := r.store.View(ctx, func(rec *Records) error {
-		// Build the liveness child list keys and fetch them in one batch.
-		keys := make([][]byte, len(refs))
-		for i, ref := range refs {
-			keys[i] = rec.key(kindChildren, BlockKey(ref))
-		}
-		vals, found, err := kvtx.GetBatch(ctx, rec.tx, keys)
-		if err != nil {
-			return err
-		}
-
-		// Record which entries carry the current verifier mark.
-		for i := range refs {
-			if found[i] && listMarked(vals[i]) {
-				out[i] = true
-			}
-		}
-		return nil
+	var err error
+	err = r.store.View(ctx, func(rec *Records) error {
+		out, err = MarkedBatchInRecords(ctx, rec, refs)
+		return err
 	})
 	return out, err
+}
+
+// MarkedBatchInRecords reports which blocks in refs already carry the current
+// verifier mark on their stored kindChildren record inside an open Records
+// snapshot, allowing a caller with an active read snapshot to share its
+// background block cache without opening a fresh View transaction per batch.
+func MarkedBatchInRecords(ctx context.Context, rec *Records, refs []*block.BlockRef) ([]bool, error) {
+	// Return early on an empty request.
+	out := make([]bool, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+
+	// Build the liveness child-list keys (O(len(refs)), bounded by walk batchSize)
+	// and fetch them in one sorted batch.
+	keys := make([][]byte, len(refs))
+	for i, ref := range refs {
+		keys[i] = rec.key(kindChildren, BlockKey(ref))
+	}
+	vals, found, err := kvtx.GetBatch(ctx, rec.tx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	// Record which entries carry the current verifier mark.
+	for i := range refs {
+		if found[i] && listMarked(vals[i]) {
+			out[i] = true
+		}
+	}
+	return out, nil
 }
 
 // HasFront reports whether the settle front currently holds at least one entry.

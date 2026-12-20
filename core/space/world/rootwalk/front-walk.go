@@ -130,6 +130,14 @@ type concurrentSnapshotOpener interface {
 	SupportsConcurrentSnapshots() bool
 }
 
+// markedBatchReader is optionally implemented by a slice-scoped block reader
+// that can answer kindChildren verifier-mark queries from its pinned read
+// snapshot, sharing the slice's background block cache.
+type markedBatchReader interface {
+	// MarkedBatch reports which blocks in refs carry the current verifier mark.
+	MarkedBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error)
+}
+
 // visitor returns the rootwalk.Visitor bound to s.curRebuild and s.curRead so
 // a Session resumed across slices always verifies into the active slice's
 // ListRebuild.
@@ -232,6 +240,7 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 			return
 		}
 		scopeReleased = true
+		s.vis.marked = nil
 		s.walker.Close()
 		if releaseScope != nil {
 			s.walker.SetStore(s.blocks)
@@ -241,8 +250,14 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 	}
 	defer endScope()
 
-	// Bind this slice's rebuild and active block view.
+	// Bind this slice's rebuild, pinned mark reader (when blocks and stored
+	// share the same Volume), and active block view.
 	s.vis.rebuild = rebuild
+	if sameStore(s.blocks, s.stored) {
+		if mr, ok := activeBlocks.(markedBatchReader); ok {
+			s.vis.marked = mr
+		}
+	}
 	s.curRebuild = rebuild
 	s.curBlocks = activeBlocks
 	s.curRead = 0
@@ -317,6 +332,7 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 type frontVisited struct {
 	mem     *refwalk.MemVisited
 	rebuild *block_gc.ListRebuild
+	marked  markedBatchReader
 }
 
 // Finished reports which keys in keys can be skipped by the online front walk.
@@ -341,8 +357,14 @@ func (v *frontVisited) Finished(ctx context.Context, keys []refwalk.VisitKey) ([
 		return done, nil
 	}
 
-	// Skip ByteSlice chunks whose stored child list is already marked.
-	marked, err := v.rebuild.MarkedBatch(ctx, checkRefs)
+	// Skip ByteSlice chunks whose stored child list is already marked, reusing
+	// the slice's pinned read snapshot when available.
+	var marked []bool
+	if v.marked != nil {
+		marked, err = v.marked.MarkedBatch(ctx, checkRefs)
+	} else {
+		marked, err = v.rebuild.MarkedBatch(ctx, checkRefs)
+	}
 	if err != nil {
 		return nil, err
 	}
