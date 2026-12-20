@@ -3,8 +3,23 @@ package provider_local
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 )
+
+// StartP2PSync starts P2P sync with a generation owned by ctx, so the
+// generation retires when ctx ends, as it does in production when the account
+// lifecycle ends.
+func (a *ProviderAccount) StartP2PSync(ctx context.Context, sessionTransport *transport.SessionTransport) error {
+	return a.startP2PSync(ctx, ctx, sessionTransport)
+}
+
+// GetRendezvousSet returns the rendezvous token set the session transport
+// matches against.
+func (a *ProviderAccount) GetRendezvousSet() *rendezvous.Set {
+	return a.rendezvous.Set()
+}
 
 // RetainsP2PPeer reports whether a keeps a link to the peer remote across P2P
 // sync restarts.

@@ -282,7 +282,7 @@ func TestAccountMergeCopyHeldPastGrace(t *testing.T) {
 	// Collect past the grace.
 	for range 2 {
 		target.triggerGCCleanup()
-		if err := target.WaitGCCleanup(ctx); err != nil {
+		if err := target.gcCleanupRunner.Wait(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}

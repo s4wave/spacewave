@@ -124,7 +124,7 @@ func TestPackaheadPlacedStore(t *testing.T) {
 	go func() { done <- p.drain.Run(runCtx, packRemote) }()
 	deadline := time.After(10 * time.Second)
 	for {
-		status, changed := b.GetPackStatus()
+		status, changed := p.packStatus()
 		if status.LocalBytes == 0 && status.Pending == 0 && !log.Has(packfile.BlockKey(garbageRef.GetHash())) {
 			break
 		}

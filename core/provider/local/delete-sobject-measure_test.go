@@ -304,7 +304,7 @@ func rehearseDeleteCrash(t *testing.T) {
 	held, passes := len(own["so1"]), 0
 	for passes == 0 || (held != 0 && passes < 8) {
 		a.triggerGCCleanup()
-		if err := a.WaitGCCleanup(ctx); err != nil {
+		if err := a.gcCleanupRunner.Wait(ctx); err != nil {
 			t.Fatal(err)
 		}
 		passes++
@@ -702,7 +702,7 @@ func rehearseDeleteSharedObject(t *testing.T, off bool) {
 	held, passes := heldAtOpen, 0
 	for passes == 0 || (held != 0 && passes < 8) {
 		a.triggerGCCleanup()
-		if err := a.WaitGCCleanup(ctx); err != nil {
+		if err := a.gcCleanupRunner.Wait(ctx); err != nil {
 			t.Fatal(err)
 		}
 		passes++

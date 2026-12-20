@@ -89,13 +89,6 @@ func (r *rendezvousRegistry) rebuildLocked() {
 	r.set.Rebuild(time.Now(), entries)
 }
 
-// GetRendezvousSet returns the account's live rotating-HMAC rendezvous token
-// set, updated on Space and Account settings mount, unmount, and SOKeyEpoch
-// rotation.
-func (a *ProviderAccount) GetRendezvousSet() *rendezvous.Set {
-	return a.rendezvous.Set()
-}
-
 // rendezvousScopeForSO classifies soID as ScopeAccount when it is an account
 // settings SharedObject, or ScopeSpace otherwise.
 func (a *ProviderAccount) rendezvousScopeForSO(soID string) rendezvous.Scope {

@@ -20,11 +20,6 @@ func (a *ProviderAccount) triggerGCCleanup() {
 	a.gcCleanupRunner.Trigger()
 }
 
-// WaitGCCleanup waits for pending account GC cleanup to finish.
-func (a *ProviderAccount) WaitGCCleanup(ctx context.Context) error {
-	return a.gcCleanupRunner.Wait(ctx)
-}
-
 func (a *ProviderAccount) runGCCleanup(ctx context.Context) error {
 	return a.gcCleanupRunner.Run(ctx)
 }

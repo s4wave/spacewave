@@ -28,13 +28,6 @@ func (b *BlockStore) GetUploadStatus() (UploadStatus, <-chan struct{}) {
 	return b.placement.uploadStatus()
 }
 
-// GetPackStatus returns the status of the finalized packs of the store's
-// packahead log, and a channel that closes when it next changes, or nils when
-// the store has no log.
-func (b *BlockStore) GetPackStatus() (*packahead.DrainStatus, <-chan struct{}) {
-	return b.placement.packStatus()
-}
-
 // uploadStatus returns the placement's backend, the status of its upload
 // queue, fallback and reads, and the status of its packs, with a channel closed
 // when the backend, the upload queue or the packs change. With a packahead log

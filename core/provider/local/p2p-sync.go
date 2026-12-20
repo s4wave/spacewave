@@ -567,15 +567,6 @@ func (a *ProviderAccount) releaseP2PSyncState(state *p2pSyncState) {
 	}
 }
 
-// StartP2PSync starts SO sync and DEX block exchange for all mounted
-// shared objects. Called when a P2P-linked device connects.
-//
-// The method waits for sessionTransport readiness and starts sync controllers
-// on its child bus.
-func (a *ProviderAccount) StartP2PSync(ctx context.Context, sessionTransport *transport.SessionTransport) error {
-	return a.startP2PSync(ctx, ctx, sessionTransport)
-}
-
 // StartPersistentP2PSync starts P2P sync for the provider-account lifetime
 // while bounding startup by ctx.
 func (a *ProviderAccount) StartPersistentP2PSync(ctx context.Context, sessionTransport *transport.SessionTransport) error {
@@ -1226,7 +1217,7 @@ func (a *ProviderAccount) startSOSync(
 	}()
 
 	// Mount the SO to ensure the tracker is initialized with the ref.
-	// The initialized tracker is necessary when StartP2PSync is called from
+	// The initialized tracker is necessary when startP2PSync is called from
 	// auto-start (before any UI-driven mount).
 	so, relSO, err := a.MountSharedObject(ctx, ref, nil)
 	if err != nil {
