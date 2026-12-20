@@ -193,7 +193,12 @@ describe('createWebPkgRemapPlugin', () => {
       } as never,
       '@aptre/protobuf-es-lite/google/protobuf/timestamp.pb.js',
       '/repo/src/entry.js',
-      { isEntry: false },
+      {
+        isEntry: false,
+        attributes: {},
+        importerRawId: '/repo/src/entry.js',
+        importerAttributes: {},
+      },
     )
     expect(resolved).toEqual({
       id: 'bldr-web-pkg/@aptre/protobuf-es-lite/google/protobuf/timestamp.mjs',
@@ -275,7 +280,12 @@ describe('createWebPkgRemapPlugin', () => {
         } as never,
         '@aptre/protobuf-es-lite',
         path.join(root, 'src', 'entry.js'),
-        { isEntry: false },
+        {
+          isEntry: false,
+          attributes: {},
+          importerRawId: path.join(root, 'src', 'entry.js'),
+          importerAttributes: {},
+        },
       )
       expect(resolved).toEqual({
         id: '/entrypoint/pkgs/@aptre/protobuf-es-lite/dist/index.mjs',
@@ -431,7 +441,12 @@ describe('createWebPkgRemapPlugin', () => {
       } as never,
       'pkg/index.js',
       path.join(root, 'src', 'entry.js'),
-      { isEntry: false },
+      {
+        isEntry: false,
+        attributes: {},
+        importerRawId: path.join(root, 'src', 'entry.js'),
+        importerAttributes: {},
+      },
     )
 
     expect(result).toEqual({ id: 'bldr-web-pkg/pkg/index.mjs', external: true })
