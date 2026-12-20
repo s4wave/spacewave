@@ -351,11 +351,31 @@ func taskSnapshotToProto(ts *os_build.TaskSnapshot, kind string) *BuildTaskSnaps
 		outNames = append(outNames, name)
 	}
 	slices.Sort(outNames)
+
+	// Convert sorted output refs into TaskOutputRef messages.
 	outputs := make([]*TaskOutputRef, 0, len(outNames))
 	for _, name := range outNames {
 		ref := ts.OutputRefs[name]
 		if ref != nil && !ref.GetEmpty() {
 			outputs = append(outputs, &TaskOutputRef{Name: name, RootRef: ref.MarshalString()})
+		}
+	}
+
+	// Sort resolved input names for deterministic protobuf encoding.
+	inNames := make([]string, 0, len(ts.InputRefs))
+	for name := range ts.InputRefs {
+		inNames = append(inNames, name)
+	}
+	slices.Sort(inNames)
+	inputs := make([]*TaskInputRef, 0, len(inNames))
+	for _, name := range inNames {
+		ref := ts.InputRefs[name]
+		if ref != nil && !ref.GetEmpty() {
+			inputs = append(inputs, &TaskInputRef{
+				Name:    name,
+				Kind:    "pinned",
+				RootRef: ref.MarshalString(),
+			})
 		}
 	}
 	return &BuildTaskSnapshot{
@@ -371,6 +391,7 @@ func taskSnapshotToProto(ts *os_build.TaskSnapshot, kind string) *BuildTaskSnaps
 		FailError:      ts.FailError,
 		Logs:           slices.Clone(ts.Logs),
 		Outputs:        outputs,
+		Inputs:         inputs,
 	}
 }
 

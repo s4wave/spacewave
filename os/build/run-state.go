@@ -290,12 +290,17 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 		}
 	}
 
-	// Extract published BLOCK_REF outputs from the Task's ValueSet and merge any
-	// non-tree diagnostic outputs preserved on the Execution.
+	// Extract published BLOCK_REF outputs and resolved BLOCK_REF inputs from the Task's ValueSet.
 	outRefs := make(map[string]*block.BlockRef)
 	for _, v := range task.GetValueSet().GetOutputs() {
 		if bktRef, err := v.ToBucketRef(); err == nil && bktRef != nil && !bktRef.GetRootRef().GetEmpty() {
 			outRefs[v.GetName()] = bktRef.GetRootRef()
+		}
+	}
+	inRefs := make(map[string]*block.BlockRef)
+	for _, v := range task.GetValueSet().GetInputs() {
+		if bktRef, err := v.ToBucketRef(); err == nil && bktRef != nil && !bktRef.GetRootRef().GetEmpty() {
+			inRefs[v.GetName()] = bktRef.GetRootRef()
 		}
 	}
 	for name, ref := range execDiagRefs {
@@ -321,6 +326,7 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 		Logs:           logs,
 		LogTail:        logTail,
 		OutputRefs:     outRefs,
+		InputRefs:      inRefs,
 	}, nil
 }
 

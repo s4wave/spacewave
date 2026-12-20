@@ -30,4 +30,6 @@ type TaskSnapshot struct {
 	// OutputRefs maps output name to its published BlockRef (including declared
 	// diagnostic files preserved on nonzero exit, never partial output_trees).
 	OutputRefs map[string]*block.BlockRef
+	// InputRefs maps resolved Forge Task input name to its BlockRef in the child Space.
+	InputRefs map[string]*block.BlockRef
 }
