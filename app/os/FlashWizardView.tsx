@@ -5,14 +5,14 @@ import { LuDownload, LuHardDrive, LuUsb, LuWifi } from 'react-icons/lu'
 export type FlashTargetMode = 'card' | 'webusb' | 'image-file'
 
 /** FlashWizardState models the lifecycle of flashing a Spacewave OS image. */
-export type FlashWizardState =
+type FlashWizardState =
   | { kind: 'idle' }
   | { kind: 'writing'; progressText?: string }
   | { kind: 'done'; outputLabel: string }
   | { kind: 'failed'; message: string }
 
 /** FlashRequest carries the user's flash choices (never a Device identity key). */
-export interface FlashRequest {
+interface FlashRequest {
   mode: FlashTargetMode
   targetDevice?: string
   wifi?: {
