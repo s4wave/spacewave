@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +20,8 @@ import (
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	os_build "github.com/s4wave/spacewave/os/build"
+	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -426,4 +431,288 @@ func upsertArchiveInTree(
 		return errors.Wrapf(err, "create cache file %q", relPath)
 	}
 	return fileTree.InitFileWithBytes(ctx, data)
+}
+
+// ensureSharedDownloadsForGraph populates the Space's growing UnixFS downloads
+// cache for SHARED_CACHE workspaces, verifies every missing archive against its
+// pinned Buildroot .hash file, and freezes the resulting immutable UnixFS root
+// into the disposable child Space as materialized["dl"].
+func ensureSharedDownloadsForGraph(
+	ctx context.Context,
+	parentEngine world.Engine,
+	parentWS world.WorldState,
+	child *os_build.ChildSpace,
+	resolved *ResolvedWorkspace,
+	materialized map[string]*block.BlockRef,
+	graph *os_build_showinfo.PackageGraph,
+	toolRoot *os_build.ToolRoot,
+	fetcher DownloadFetcher,
+	ts time.Time,
+) error {
+	// Skip fixed-snapshot workspaces or graphs that declare no downloads.
+	if parentEngine == nil || parentWS == nil || child == nil || resolved == nil || graph == nil {
+		return nil
+	}
+	if EffectiveDownloadsMode(resolved.Workspace) != os_workspace.DownloadsMode_DOWNLOADS_MODE_SHARED_CACHE {
+		return nil
+	}
+	if fetcher == nil && resolved.Workspace.GetDownloadsMode() != os_workspace.DownloadsMode_DOWNLOADS_MODE_SHARED_CACHE {
+		return nil
+	}
+	reqs := collectGraphDownloadRequirements(ctx, parentWS, child.WorldState, resolved, materialized, graph, toolRoot)
+	if len(reqs) == 0 {
+		return nil
+	}
+
+	// Ensure every required archive is verified and stored in the Space's growing cache.
+	res, err := EnsureDownloadsInCache(
+		ctx,
+		parentEngine,
+		parentWS,
+		resolved.WorkspaceKey,
+		resolved.DownloadsCacheKey,
+		reqs,
+		fetcher,
+		ts,
+	)
+	if err != nil {
+		return err
+	}
+	if res == nil || res.FrozenRef == nil || res.FrozenRef.GetEmpty() {
+		return nil
+	}
+
+	// Freeze the immutable UnixFS root into the child Space and update Spec.Inputs.
+	pin := res.FrozenRef.MarshalString()
+	prevRef := findResolvedSourceRootRef(resolved.Sources, "dl")
+	if prevRef == nil || prevRef.MarshalString() != pin || materialized["dl"] == nil || materialized["dl"].GetEmpty() {
+		copied, merr := child.MaterializePinnedInputs(ctx, parentWS, []os_build.PinnedInput{{
+			Name:      "dl",
+			SourceKey: res.CacheKey,
+			RootRef:   res.FrozenRef,
+			Digest:    pin,
+		}}, ts)
+		if merr != nil {
+			return merr
+		}
+		materialized["dl"] = copied["dl"]
+	}
+	upsertFrozenDownloadsInput(resolved, res.CacheKey, res.FrozenRef, pin)
+	return nil
+}
+
+// collectGraphDownloadRequirements builds DownloadRequirements from graph and
+// attaches trusted pinned SHA-256 digests parsed from Buildroot .hash files.
+func collectGraphDownloadRequirements(
+	ctx context.Context,
+	parentWS world.WorldState,
+	childWS world.WorldState,
+	resolved *ResolvedWorkspace,
+	materialized map[string]*block.BlockRef,
+	graph *os_build_showinfo.PackageGraph,
+	toolRoot *os_build.ToolRoot,
+) []*DownloadRequirement {
+	// Collect unique hash file paths referenced by packages that declare downloads.
+	hashPaths := make(map[string]struct{})
+	var rawReqs []*DownloadRequirement
+	for _, pkgName := range graph.Order {
+		node := graph.Nodes[pkgName]
+		if node == nil || len(node.Downloads) == 0 {
+			continue
+		}
+		for _, hp := range node.Hashes {
+			if trimmed := strings.TrimSpace(hp); trimmed != "" {
+				hashPaths[trimmed] = struct{}{}
+			}
+		}
+		for _, dl := range node.Downloads {
+			rawReqs = append(rawReqs, &DownloadRequirement{
+				PackageName: pkgName,
+				Filename:    dl.Source,
+				Source:      dl.Source,
+				Uris:        slices.Clone(dl.URIs),
+			})
+		}
+	}
+	if len(rawReqs) == 0 {
+		return nil
+	}
+
+	// Parse trusted SHA-256 digests from pinned source trees and verified toolRoot.
+	trustedHashes := loadTrustedBuildrootHashes(ctx, parentWS, childWS, resolved, materialized, hashPaths, toolRoot)
+	for _, req := range rawReqs {
+		fname := path.Base(strings.TrimSpace(req.GetFilename()))
+		if sha := trustedHashes[fname]; sha != "" {
+			req.Sha256 = sha
+		}
+	}
+	return rawReqs
+}
+
+// loadTrustedBuildrootHashes reads and parses Buildroot .hash files from pinned
+// UnixFS/Git source trees and the verified read-only toolRoot.
+func loadTrustedBuildrootHashes(
+	ctx context.Context,
+	parentWS world.WorldState,
+	childWS world.WorldState,
+	resolved *ResolvedWorkspace,
+	materialized map[string]*block.BlockRef,
+	hashPaths map[string]struct{},
+	toolRoot *os_build.ToolRoot,
+) map[string]string {
+	// Gather parent and child UnixFS roots for buildroot/skiffos source trees.
+	out := make(map[string]string)
+	if len(hashPaths) == 0 {
+		return out
+	}
+	var parentRoots, childRoots []*block.BlockRef
+	for _, name := range []string{"buildroot", "skiffos"} {
+		if pRef := findResolvedSourceRootRef(resolved.Sources, name); pRef != nil && parentWS != nil {
+			parentRoots = append(parentRoots, pRef)
+			continue
+		}
+		if cRef := materialized[name]; cRef != nil && !cRef.GetEmpty() && childWS != nil {
+			childRoots = append(childRoots, cRef)
+		}
+	}
+
+	// Parse matching .hash files from parent/child UnixFS trees first.
+	readHashFilesFromWorld(ctx, parentWS, parentRoots, hashPaths, out)
+	readHashFilesFromWorld(ctx, childWS, childRoots, hashPaths, out)
+
+	// Fall back to the verified read-only toolRoot's /opt/buildroot for remaining files.
+	if toolRoot != nil && strings.TrimSpace(toolRoot.HostPath) != "" {
+		brRoot := filepath.Join(toolRoot.HostPath, "opt", "buildroot")
+		for hp := range hashPaths {
+			cleaned := strings.TrimPrefix(path.Clean("/"+hp), "/")
+			if cleaned == "" || strings.Contains(cleaned, "..") {
+				continue
+			}
+			full := filepath.Join(brRoot, filepath.FromSlash(cleaned))
+			raw, err := os.ReadFile(full) //nolint:gosec // verified read-only toolRoot path
+			if err != nil {
+				continue
+			}
+			for fname, digest := range ParseBuildrootHashContent(raw) {
+				if out[fname] == "" {
+					out[fname] = digest
+				}
+			}
+		}
+	}
+	return out
+}
+
+// readHashFilesFromWorld reads Buildroot .hash files from roots in ws into out.
+func readHashFilesFromWorld(
+	ctx context.Context,
+	ws world.WorldState,
+	roots []*block.BlockRef,
+	hashPaths map[string]struct{},
+	out map[string]string,
+) {
+	// Skip when no world state or source roots are available.
+	if ws == nil || len(roots) == 0 {
+		return
+	}
+	_ = ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		trees := make([]*unixfs_block.FSTree, 0, len(roots)*2)
+		for _, ref := range roots {
+			_, bcs := cs.BuildTransactionAtRef(nil, ref)
+			tree, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+			if err != nil {
+				continue
+			}
+			trees = append(trees, tree)
+			if brSub, _, lerr := lookupUnixFSPath(tree, "buildroot"); lerr == nil && brSub != nil {
+				trees = append(trees, brSub)
+			}
+		}
+		for hp := range hashPaths {
+			raw := readFileBytesFromTrees(ctx, trees, hp)
+			if len(raw) == 0 {
+				continue
+			}
+			for fname, digest := range ParseBuildrootHashContent(raw) {
+				if out[fname] == "" {
+					out[fname] = digest
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// readFileBytesFromTrees reads a bounded regular file (up to 1 MiB) from trees.
+func readFileBytesFromTrees(ctx context.Context, trees []*unixfs_block.FSTree, relPath string) []byte {
+	// Normalize relPath and reject traversal or absolute paths.
+	trimmed := strings.TrimPrefix(strings.TrimSpace(relPath), "./")
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") || strings.Contains(trimmed, "..") {
+		return nil
+	}
+	for _, tree := range trees {
+		_, dirent, err := lookupUnixFSPath(tree, trimmed)
+		if err != nil || dirent == nil || dirent.GetNodeRef().GetEmpty() {
+			continue
+		}
+		fileTree, ferr := tree.OpenVersion(ctx, dirent.GetNodeRef())
+		if ferr != nil {
+			continue
+		}
+		fh, herr := fileTree.BuildFileHandle(ctx)
+		if herr != nil {
+			continue
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(fh, 1<<20))
+		_ = fh.Close()
+		if rerr == nil && len(raw) > 0 {
+			return raw
+		}
+	}
+	return nil
+}
+
+// upsertFrozenDownloadsInput updates or appends the immutable "dl" entry in
+// resolved.Sources and resolved.Spec.Inputs after EnsureDownloadsInCache.
+func upsertFrozenDownloadsInput(resolved *ResolvedWorkspace, cacheKey string, frozenRef *block.BlockRef, pin string) {
+	// Update existing "dl" entry in resolved.Sources or append a new one.
+	updatedSource := false
+	for i := range resolved.Sources {
+		if resolved.Sources[i].Name == "dl" {
+			resolved.Sources[i].SourceKey = cacheKey
+			resolved.Sources[i].Kind = sourceKindUnixFS
+			resolved.Sources[i].Pin = pin
+			resolved.Sources[i].RootRef = frozenRef.CloneVT()
+			updatedSource = true
+			break
+		}
+	}
+	if !updatedSource {
+		resolved.Sources = append(resolved.Sources, ResolvedInput{
+			Name:      "dl",
+			SourceKey: cacheKey,
+			Kind:      sourceKindUnixFS,
+			Pin:       pin,
+			RootRef:   frozenRef.CloneVT(),
+		})
+	}
+
+	// Update existing "dl" entry in resolved.Spec.Inputs or append a new one.
+	frozenInput := os_build.PinnedInput{
+		Name:      "dl",
+		SourceKey: cacheKey,
+		RootRef:   frozenRef.CloneVT(),
+		Digest:    pin,
+	}
+	updatedInput := false
+	for i := range resolved.Spec.Inputs {
+		if resolved.Spec.Inputs[i].Name == "dl" {
+			resolved.Spec.Inputs[i] = frozenInput
+			updatedInput = true
+			break
+		}
+	}
+	if !updatedInput {
+		resolved.Spec.Inputs = append(resolved.Spec.Inputs, frozenInput)
+	}
 }

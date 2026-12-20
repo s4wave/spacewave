@@ -75,6 +75,9 @@ type ResolvedWorkspace struct {
 	Sources []ResolvedInput
 	// ReadInputKeys lists the exact parent Space object keys authorized for read-only copy.
 	ReadInputKeys map[string]struct{}
+	// DownloadsCacheKey holds the reserved per-Space shared downloads cache key
+	// when EffectiveDownloadsMode(Workspace) is DOWNLOADS_MODE_SHARED_CACHE.
+	DownloadsCacheKey string
 	// ProviderPinsDigest is the deterministic SHA-256 hex digest over verified
 	// SPACEWAVE_OS SystemSourcesConfig provider pins (empty for non-provider builds).
 	ProviderPinsDigest string
@@ -194,9 +197,28 @@ func ResolvePinnedWorkspace(
 		Pins:               pins,
 		Sources:            sources,
 		ReadInputKeys:      readKeys,
+		DownloadsCacheKey:  findReservedDownloadsCacheKey(ws, readKeys),
 		ProviderPinsDigest: providerPinsDigest,
 		InputDigest:        combineInputDigest(spec.InputDigest(), providerPinsDigest),
 	}, nil
+}
+
+// findReservedDownloadsCacheKey returns the per-Space downloads cache key
+// reserved in readKeys for SHARED_CACHE workspaces, or "" for FIXED_SNAPSHOT.
+func findReservedDownloadsCacheKey(ws *os_workspace.SkiffOSWorkspace, readKeys map[string]struct{}) string {
+	// Skip shared cache resolution for explicit fixed-snapshot workspaces.
+	if EffectiveDownloadsMode(ws) != os_workspace.DownloadsMode_DOWNLOADS_MODE_SHARED_CACHE {
+		return ""
+	}
+	if explicit := strings.TrimSpace(ws.GetDownloadsCacheKey()); explicit != "" {
+		return explicit
+	}
+	for k := range readKeys {
+		if strings.HasPrefix(k, downloadsCacheKeyPrefix) {
+			return k
+		}
+	}
+	return ""
 }
 
 // validateSavedWorkspace enforces that ws is valid, saved, pinned, and matches
@@ -505,20 +527,22 @@ func resolveWorkspaceSources(
 		if dlRevRaw != "" && dlKeyRaw == "" {
 			return nil, nil, nil, errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
 		}
-		if cacheKey, err := resolveExistingDownloadsCacheKey(ctx, parentWS, ws.GetDownloadsCacheKey()); err == nil && cacheKey != "" {
-			if rootRef, exists, rerr := readDownloadsCacheRoot(ctx, parentWS, cacheKey); rerr == nil && exists && rootRef != nil && !rootRef.GetEmpty() {
-				pin := rootRef.MarshalString()
-				if prevPin, dup := seenPins[cacheKey]; !dup || prevPin == pin {
-					seenPins[cacheKey] = pin
-					readKeys[cacheKey] = struct{}{}
-					sources = append(sources, ResolvedInput{
-						Name:      "dl",
-						SourceKey: cacheKey,
-						Kind:      sourceKindUnixFS,
-						Pin:       pin,
-						RootRef:   rootRef.CloneVT(),
-					})
-				}
+		cacheKey, cerr := resolveDownloadsCacheKey(ctx, parentWS, "", ws.GetDownloadsCacheKey())
+		if cerr != nil {
+			return nil, nil, nil, cerr
+		}
+		readKeys[cacheKey] = struct{}{}
+		if rootRef, exists, rerr := readDownloadsCacheRoot(ctx, parentWS, cacheKey); rerr == nil && exists && rootRef != nil && !rootRef.GetEmpty() {
+			pin := rootRef.MarshalString()
+			if prevPin, dup := seenPins[cacheKey]; !dup || prevPin == pin {
+				seenPins[cacheKey] = pin
+				sources = append(sources, ResolvedInput{
+					Name:      "dl",
+					SourceKey: cacheKey,
+					Kind:      sourceKindUnixFS,
+					Pin:       pin,
+					RootRef:   rootRef.CloneVT(),
+				})
 			}
 		}
 	}

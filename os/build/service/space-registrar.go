@@ -53,6 +53,9 @@ type SpaceRegistrarConfig struct {
 	ProvisionerFactory func(r *resource_space.SpaceResource) SubSpaceProvisioner
 	// ShowInfoEvaluatorFactory optionally overrides ShowInfoEvaluator creation in tests.
 	ShowInfoEvaluatorFactory func(r *resource_space.SpaceResource) ShowInfoEvaluator
+	// DownloadFetcher optionally enables upstream HTTP(S) archive fetching for
+	// the Space's growing UnixFS downloads cache.
+	DownloadFetcher DownloadFetcher
 }
 
 // spaceResourceAuthorizer enforces SpaceResource caller binding and writer
@@ -132,6 +135,7 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			Consent:                   cfg.Consent,
 			SandboxRuntime:            cfg.Runtime,
 			ShowInfoEvaluator:         showInfoEval,
+			DownloadFetcher:           cfg.DownloadFetcher,
 			DefaultBuildEnvDigest:     cfg.DefaultBuildEnvDigest,
 			DefaultResolverVersion:    cfg.DefaultResolverVersion,
 			DefaultClusterKey:         cfg.DefaultClusterKey,

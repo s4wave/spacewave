@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -45,8 +47,8 @@ func (f *HTTPDownloadFetcher) FetchArchive(ctx context.Context, req *DownloadReq
 	// Attempt each declared HTTP(S) URI in order.
 	var lastErr error
 	for _, rawURI := range req.GetUris() {
-		uri := strings.TrimSpace(rawURI)
-		if !strings.HasPrefix(uri, "https://") && !strings.HasPrefix(uri, "http://") {
+		uri := NormalizeBuildrootDownloadURI(rawURI, req.GetFilename())
+		if uri == "" {
 			continue
 		}
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
@@ -75,6 +77,44 @@ func (f *HTTPDownloadFetcher) FetchArchive(ctx context.Context, req *DownloadReq
 		lastErr = errors.New("no valid http(s) URIs available")
 	}
 	return nil, errors.Wrapf(ErrDownloadFetchFailed, "archive %q: %v", req.GetFilename(), lastErr)
+}
+
+// NormalizeBuildrootDownloadURI converts either a direct http(s) archive URL or
+// a Buildroot show-info URI ("https+https://...", "https|urlencode+https://...")
+// into a concrete http(s) download URL for filename, returning "" for unsupported schemes.
+func NormalizeBuildrootDownloadURI(rawURI, filename string) string {
+	// Accept direct http(s) archive URLs as-is.
+	trimmed := strings.TrimSpace(rawURI)
+	if strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://") {
+		return trimmed
+	}
+
+	// Parse Buildroot "<scheme>[|<flags>]+<base-url>" declarations.
+	plus := strings.IndexByte(trimmed, '+')
+	if plus <= 0 || plus+1 >= len(trimmed) {
+		return ""
+	}
+	prefix := strings.ToLower(trimmed[:plus])
+	baseURL := strings.TrimSpace(trimmed[plus+1:])
+	if !strings.HasPrefix(baseURL, "https://") && !strings.HasPrefix(baseURL, "http://") {
+		return ""
+	}
+	if !strings.HasPrefix(prefix, "http") {
+		return ""
+	}
+
+	// Append the archive filename when the Buildroot URI names a mirror directory.
+	fname := path.Base(strings.TrimSpace(filename))
+	if fname == "" || fname == "." || fname == "/" {
+		return baseURL
+	}
+	if strings.Contains(prefix, "urlencode") {
+		fname = url.PathEscape(fname)
+	}
+	if strings.HasSuffix(baseURL, "/"+fname) {
+		return baseURL
+	}
+	return strings.TrimRight(baseURL, "/") + "/" + fname
 }
 
 // readBoundedBody reads up to maxBytes from r, failing closed if the body exceeds maxBytes.

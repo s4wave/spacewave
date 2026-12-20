@@ -858,11 +858,26 @@ func (s *Service) buildFrozenPlan(
 		}
 	}
 
-	// Validate real Buildroot show-info JSON, collect scoped dl/patch/hash pins,
+	// Validate real Buildroot show-info JSON, ensure shared downloads cache
+	// archives are verified and frozen, collect scoped dl/patch/hash pins,
 	// and partition Buildroot .config via os_build.BuildConfigPins for per-package reuse.
 	prelimGraph, err := os_build.ValidateRealShowInfo(rawShowInfo, resolved.Pins)
 	if err != nil {
 		return nil, nil, errors.Wrapf(ErrShowInfoFailed, "parse make show-info: %v", err)
+	}
+	if err := ensureSharedDownloadsForGraph(
+		ctx,
+		s.parentEngine,
+		s.parentWS,
+		runSpace.Child,
+		resolved,
+		materialized,
+		prelimGraph,
+		s.toolRoot,
+		s.downloadFetcher,
+		s.nowFn(),
+	); err != nil {
+		return nil, nil, err
 	}
 	if len(resolvedConfig) == 0 {
 		resolvedConfig = extractComposedBuildrootConfig(resolved.Sources)

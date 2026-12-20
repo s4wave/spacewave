@@ -212,3 +212,45 @@ sha256  ` + sha256Hex([]byte("busybox-v1")) + `  busybox-1.36.1.tar.bz2
 		t.Fatalf("older frozen plan snapshot mutated: entries=%+v", oldManifest.Entries)
 	}
 }
+
+func TestNormalizeBuildrootDownloadURI(t *testing.T) {
+	t.Parallel()
+
+	// Verify Buildroot mirror URIs, direct URLs, and rejected non-HTTP schemes.
+	cases := []struct {
+		raw      string
+		filename string
+		want     string
+	}{
+		{
+			raw:      "https://example.invalid/busybox-1.36.1.tar.bz2",
+			filename: "busybox-1.36.1.tar.bz2",
+			want:     "https://example.invalid/busybox-1.36.1.tar.bz2",
+		},
+		{
+			raw:      "https+https://github.com/tukaani-project/xz/releases/download/v5.8.4",
+			filename: "xz-5.8.4.tar.bz2",
+			want:     "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.bz2",
+		},
+		{
+			raw:      "https|urlencode+https://sources.buildroot.net/xz/",
+			filename: "xz+5.8.4.tar.bz2",
+			want:     "https://sources.buildroot.net/xz/xz+5.8.4.tar.bz2",
+		},
+		{
+			raw:      "git+https://example.invalid/repo.git",
+			filename: "repo.tar.gz",
+			want:     "",
+		},
+		{
+			raw:      "file:///etc/passwd",
+			filename: "passwd",
+			want:     "",
+		},
+	}
+	for _, tc := range cases {
+		if got := os_build_service.NormalizeBuildrootDownloadURI(tc.raw, tc.filename); got != tc.want {
+			t.Errorf("NormalizeBuildrootDownloadURI(%q, %q) = %q, want %q", tc.raw, tc.filename, got, tc.want)
+		}
+	}
+}
