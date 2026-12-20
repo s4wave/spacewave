@@ -552,6 +552,14 @@ func (r *spaceReplay) bind(ctx context.Context, head *bucket.ObjectRef) (*world_
 		return nil, err
 	}
 	r.engine, r.cursor, r.bound = engine, cursor, head.CloneVT()
+
+	// Log the World's layout once per built engine, so the log tells which
+	// Worlds still run an older format.
+	built := r.a.le
+	if format, ok := engine.GetFormat(); ok {
+		built = built.WithField("world-format", format.String())
+	}
+	built.Info("space world engine built")
 	return engine, nil
 }
 

@@ -1445,6 +1445,16 @@ func (e *Engine) GetSeqno(ctx context.Context) (uint64, error) {
 	return p.seqno, nil
 }
 
+// GetFormat returns the stored layout of the published head's World root. It
+// reports false when the engine is closed or the head holds no decoded root.
+func (e *Engine) GetFormat() (WorldFormat, bool) {
+	p := e.pub.Load()
+	if p == nil || p.rootBlock == nil {
+		return 0, false
+	}
+	return p.rootBlock.GetFormat(), true
+}
+
 // WaitSeqno waits for the seqno of the world state to be >= value.
 // Returns the seqno when the condition is reached.
 // If value == 0, this might return immediately unconditionally.

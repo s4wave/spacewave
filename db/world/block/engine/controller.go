@@ -230,7 +230,11 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 	// Retain the engine and its store reference across execution restarts.
 	seqno, _ := engine.GetSeqno(ctx)
-	le.WithField("world-seqno", seqno).Info("world engine ready")
+	ready := le.WithField("world-seqno", seqno)
+	if format, ok := engine.GetFormat(); ok {
+		ready = ready.WithField("world-format", format.String())
+	}
+	ready.Info("world engine ready")
 	var wengine world.Engine = engine
 	if c.conf.GetVerbose() {
 		wengine = world_vlogger.NewEngine(le, wengine)

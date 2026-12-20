@@ -146,6 +146,11 @@ func TestSeededWorldStartsInTheConfiguredFormat(t *testing.T) {
 	if root.GetFormat() != world_block.NewestWorldFormat || !root.GetLastChangeDisable() {
 		t.Fatalf("seeded World root has format %v and changelog disabled %v", root.GetFormat(), root.GetLastChangeDisable())
 	}
+
+	// Require the engine to report the same layout its log line names.
+	if format, ok := engine.GetFormat(); !ok || format != world_block.NewestWorldFormat {
+		t.Fatalf("engine reports format %v (ok %v)", format, ok)
+	}
 }
 
 // TestReplayMovesEngineToAnotherWorld checks that a replay whose next
