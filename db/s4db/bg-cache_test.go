@@ -314,3 +314,59 @@ func leftPadInt(n, width int) string {
 	}
 	return string(bytes.Repeat([]byte("0"), width-len(s))) + s
 }
+
+// TestBGBlockCacheProcessStats verifies that ProcessBGReadStats tracks
+// background cache misses, admissions, hits, evictions, and verified block
+// reads accurately.
+func TestBGBlockCacheProcessStats(t *testing.T) {
+	// Capture baseline counters and construct a tight 32 KiB bgBlockCache.
+	before := ProcessBGReadStats()
+	c := newBGBlockCache(32 << 10)
+	defer c.clear()
+
+	// Touch k1 twice to admit via ghost, then hit k1 on the third touch.
+	k1 := bgBlockKey{db: 1, run: 1, at: ref{off: 1, n: 8 << 10}}
+	if e, _, admit := c.lookupOrNote(k1, 8<<10); e != nil || admit {
+		t.Fatalf("touch 1 unexpected hit=%v admit=%v", e != nil, admit)
+	}
+	if e, _, admit := c.lookupOrNote(k1, 8<<10); e != nil || !admit {
+		t.Fatalf("touch 2 expected admit, got hit=%v admit=%v", e != nil, admit)
+	}
+	e1 := c.putPinned(k1, make([]byte, 8<<10))
+	if e1 == nil {
+		t.Fatal("putPinned(k1) returned nil")
+	}
+	c.releaseEntry(e1)
+
+	// Confirm touch 3 hits k1 and updates ProcessBGReadStats.
+	eHit, _, _ := c.lookupOrNote(k1, 8<<10)
+	if eHit == nil {
+		t.Fatal("touch 3 expected bgCache hit")
+	}
+	c.releaseEntry(eHit)
+
+	// Admit five more 8 KiB blocks to force at least one eviction.
+	for i := uint64(2); i <= 6; i++ {
+		ki := bgBlockKey{db: 1, run: 1, at: ref{off: i, n: 8 << 10}}
+		_, _, _ = c.lookupOrNote(ki, 8<<10)
+		_, _, _ = c.lookupOrNote(ki, 8<<10)
+		if e := c.putPinned(ki, make([]byte, 8<<10)); e != nil {
+			c.releaseEntry(e)
+		}
+	}
+
+	// Verify misses, hits, admits, and evictions all advanced.
+	after := ProcessBGReadStats()
+	if after.BGCacheHits <= before.BGCacheHits {
+		t.Fatalf("bgCacheHits did not advance: %d -> %d", before.BGCacheHits, after.BGCacheHits)
+	}
+	if after.BGCacheMisses <= before.BGCacheMisses {
+		t.Fatalf("bgCacheMisses did not advance: %d -> %d", before.BGCacheMisses, after.BGCacheMisses)
+	}
+	if after.BGCacheAdmits <= before.BGCacheAdmits {
+		t.Fatalf("bgCacheAdmits did not advance: %d -> %d", before.BGCacheAdmits, after.BGCacheAdmits)
+	}
+	if after.BGCacheEvictions <= before.BGCacheEvictions {
+		t.Fatalf("bgCacheEvictions did not advance: %d -> %d", before.BGCacheEvictions, after.BGCacheEvictions)
+	}
+}

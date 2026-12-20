@@ -87,6 +87,9 @@ message GetCacheStatsResponse {
   DecodedBlockCacheStats decoded_cache = 3;
   // ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
   ObjectBodyCursorStats object_body_cursor = 4;
+  // Stage2Collector reports process-wide Stage 2 collector progress, backlog,
+  // and background storage read and snapshot-cache metrics.
+  Stage2CollectorStats stage2_collector = 5;
 }
 
 // S4dbCacheStats is a snapshot of an s4db block cache. Data means run data
@@ -206,4 +209,44 @@ message ObjectBodyCursorStats {
   uint64 invalidations = 9;
   // Resets counts full cursor resets (gaps, disconnects, revocation, close).
   uint64 resets = 10;
+}
+
+// Stage2CollectorStats is a snapshot of process-wide Stage 2 collector
+// progress, active backlog, and s4db background point-read and snapshot-cache
+// counters.
+message Stage2CollectorStats {
+  // ActivePasses is the number of Volumes currently running a Stage 2 pass.
+  int64 active_passes = 1;
+  // RemainingWalkers is the number of queued walkers across active passes.
+  int64 remaining_walkers = 2;
+  // FrontBacklog is the estimated remaining unproved front entries.
+  int64 front_backlog = 3;
+  // Slices counts Stage 2 walk slices executed since process start.
+  uint64 slices = 4;
+  // EligibleVisits counts eligible block visits executed in Stage 2 slices.
+  uint64 eligible_visits = 5;
+  // ProvedBlocks counts blocks proved across Stage 2 slices.
+  uint64 proved_blocks = 6;
+  // TotalSliceDurationUs is the cumulative slice execution time in microseconds.
+  uint64 total_slice_duration_us = 7;
+  // BgConsecHits counts consecutive worker block reuses within a batch.
+  uint64 bg_consec_hits = 8;
+  // BgFgCacheHits counts background lookups answered from foreground blockCache.
+  uint64 bg_fg_cache_hits = 9;
+  // BgCacheHits counts snapshot-scoped bgBlockCache hits.
+  uint64 bg_cache_hits = 10;
+  // BgCacheMisses counts snapshot-scoped bgBlockCache misses.
+  uint64 bg_cache_misses = 11;
+  // BgCacheAdmits counts second-touch admissions into bgBlockCache.
+  uint64 bg_cache_admits = 12;
+  // BgCacheEvictions counts entries evicted from bgBlockCache.
+  uint64 bg_cache_evictions = 13;
+  // BgBlockReads counts verified run blocks read from storage by background point reads.
+  uint64 bg_block_reads = 14;
+  // BgBlockBytes counts verified run bytes read from storage by background point reads.
+  uint64 bg_block_bytes = 15;
+  // BgValueReads counts verified external values read from storage by background lookups.
+  uint64 bg_value_reads = 16;
+  // BgValueBytes counts verified external value bytes read from storage by background lookups.
+  uint64 bg_value_bytes = 17;
 }

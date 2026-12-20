@@ -276,11 +276,12 @@ func (sc *getScratch) releaseBGEntry() {
 
 // pointBlock reuses a verified block while the worker pins the same snapshot.
 func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
-	// Foreground reads use the shared cache.
+	// Foreground reads use the shared cache; consecutive worker hits reuse last.
 	if sc == nil {
 		return rr.block(at, nil)
 	}
 	if sc.reader == rr && sc.at == at {
+		bgReadCounters.consecHits.Add(1)
 		return sc.last, nil
 	}
 
@@ -290,6 +291,7 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 	sc.reader, sc.last = nil, nil
 	fgKey := cacheKey{db: rr.src.db, run: rr.meta.id, off: at.off}
 	if b := rr.src.cache.get(fgKey); b != nil {
+		bgReadCounters.fgCacheHits.Add(1)
 		sc.reader, sc.at, sc.last = rr, at, b
 		return b, nil
 	}
@@ -313,6 +315,8 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 			sc.bgCache.recycleBuf(buf)
 			return nil, err
 		}
+		bgReadCounters.blockReads.Add(1)
+		bgReadCounters.blockBytes.Add(uint64(len(b)))
 		if e := sc.bgCache.putPinned(bgKey, b); e != nil {
 			sc.bgEntry = e
 			sc.reader, sc.at, sc.last = rr, at, e.data
@@ -321,10 +325,14 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 		sc.reader, sc.at, sc.last = rr, at, b
 		return b, nil
 	}
+
+	// Read directly into writable sc.block when not admitting into bgCache.
 	b, err := rr.src.readChecked(at, sc.block)
 	if err != nil {
 		return nil, err
 	}
+	bgReadCounters.blockReads.Add(1)
+	bgReadCounters.blockBytes.Add(uint64(len(b)))
 	sc.block = b
 	sc.reader, sc.at, sc.last = rr, at, b
 	return b, nil

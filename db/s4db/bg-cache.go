@@ -96,7 +96,7 @@ func (c *bgBlockCache) lookupOrNote(k bgBlockKey, n int64) (entry *bgCacheEntry,
 		return nil, nil, false
 	}
 
-	// Serve a pinned cache hit or consult the second-touch ghost filter.
+	// Serve a pinned cache hit or count a miss before checking the ghost filter.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.released {
@@ -106,9 +106,11 @@ func (c *bgBlockCache) lookupOrNote(k bgBlockKey, n int64) (entry *bgCacheEntry,
 		if e := c.entries[k]; e != nil {
 			e.hit = true
 			e.refs++
+			bgReadCounters.bgCacheHits.Add(1)
 			return e, nil, false
 		}
 	}
+	bgReadCounters.bgCacheMisses.Add(1)
 	if n <= 0 || n > c.budget/4 {
 		return nil, nil, false
 	}
@@ -214,6 +216,7 @@ func (c *bgBlockCache) evictLocked(need int64) {
 		}
 		delete(c.entries, old.key)
 		c.bytes -= int64(cap(old.data))
+		bgReadCounters.bgCacheEvictions.Add(1)
 		old.refs--
 		if old.refs == 0 {
 			c.recycleBufLocked(old.data)
@@ -280,6 +283,7 @@ func (c *bgBlockCache) putPinned(k bgBlockKey, data []byte) *bgCacheEntry {
 	c.entries[k] = e
 	c.order.push(e)
 	c.bytes += n
+	bgReadCounters.bgCacheAdmits.Add(1)
 	return e
 }
 

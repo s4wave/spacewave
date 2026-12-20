@@ -233,6 +233,11 @@ export interface GetCacheStatsResponse {
    * ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
    */
   objectBodyCursor?: ObjectBodyCursorStats
+  /**
+   * Stage2Collector reports process-wide Stage 2 collector progress, backlog,
+   * and background storage read and snapshot-cache metrics.
+   */
+  stage2Collector?: Stage2CollectorStats
 }
 
 export const GetCacheStatsResponse: MessageType<GetCacheStatsResponse> =
@@ -243,6 +248,7 @@ export const GetCacheStatsResponse: MessageType<GetCacheStatsResponse> =
       [2, 'block_reads', 11, 0, S4dbReadStats.codec],
       [3, 'decoded_cache', 11, 0, DecodedBlockCacheStats.codec],
       [4, 'object_body_cursor', 11, 0, ObjectBodyCursorStats.codec],
+      [5, 'stage2_collector', 11, 0, Stage2CollectorStats.codec],
     ],
   )
 
@@ -556,5 +562,107 @@ export const ObjectBodyCursorStats: MessageType<ObjectBodyCursorStats> =
       [8, 'evictions', 4],
       [9, 'invalidations', 4],
       [10, 'resets', 4],
+    ],
+  )
+
+/**
+ * Stage2CollectorStats is a snapshot of process-wide Stage 2 collector
+ * progress, active backlog, and s4db background point-read and snapshot-cache
+ * counters.
+ *
+ * @generated from message s4wave.trace.Stage2CollectorStats
+ */
+export interface Stage2CollectorStats {
+  /**
+   * ActivePasses is the number of Volumes currently running a Stage 2 pass.
+   */
+  activePasses?: bigint
+  /**
+   * RemainingWalkers is the number of queued walkers across active passes.
+   */
+  remainingWalkers?: bigint
+  /**
+   * FrontBacklog is the estimated remaining unproved front entries.
+   */
+  frontBacklog?: bigint
+  /**
+   * Slices counts Stage 2 walk slices executed since process start.
+   */
+  slices?: bigint
+  /**
+   * EligibleVisits counts eligible block visits executed in Stage 2 slices.
+   */
+  eligibleVisits?: bigint
+  /**
+   * ProvedBlocks counts blocks proved across Stage 2 slices.
+   */
+  provedBlocks?: bigint
+  /**
+   * TotalSliceDurationUs is the cumulative slice execution time in microseconds.
+   */
+  totalSliceDurationUs?: bigint
+  /**
+   * BgConsecHits counts consecutive worker block reuses within a batch.
+   */
+  bgConsecHits?: bigint
+  /**
+   * BgFgCacheHits counts background lookups answered from foreground blockCache.
+   */
+  bgFgCacheHits?: bigint
+  /**
+   * BgCacheHits counts snapshot-scoped bgBlockCache hits.
+   */
+  bgCacheHits?: bigint
+  /**
+   * BgCacheMisses counts snapshot-scoped bgBlockCache misses.
+   */
+  bgCacheMisses?: bigint
+  /**
+   * BgCacheAdmits counts second-touch admissions into bgBlockCache.
+   */
+  bgCacheAdmits?: bigint
+  /**
+   * BgCacheEvictions counts entries evicted from bgBlockCache.
+   */
+  bgCacheEvictions?: bigint
+  /**
+   * BgBlockReads counts verified run blocks read from storage by background point reads.
+   */
+  bgBlockReads?: bigint
+  /**
+   * BgBlockBytes counts verified run bytes read from storage by background point reads.
+   */
+  bgBlockBytes?: bigint
+  /**
+   * BgValueReads counts verified external values read from storage by background lookups.
+   */
+  bgValueReads?: bigint
+  /**
+   * BgValueBytes counts verified external value bytes read from storage by background lookups.
+   */
+  bgValueBytes?: bigint
+}
+
+export const Stage2CollectorStats: MessageType<Stage2CollectorStats> =
+  /* @__PURE__ */ createMessageType<Stage2CollectorStats>(
+    's4wave.trace.Stage2CollectorStats',
+    () => [
+      [1, 'active_passes', 3],
+      [2, 'remaining_walkers', 3],
+      [3, 'front_backlog', 3],
+      [4, 'slices', 4],
+      [5, 'eligible_visits', 4],
+      [6, 'proved_blocks', 4],
+      [7, 'total_slice_duration_us', 4],
+      [8, 'bg_consec_hits', 4],
+      [9, 'bg_fg_cache_hits', 4],
+      [10, 'bg_cache_hits', 4],
+      [11, 'bg_cache_misses', 4],
+      [12, 'bg_cache_admits', 4],
+      [13, 'bg_cache_evictions', 4],
+      [14, 'bg_block_reads', 4],
+      [15, 'bg_block_bytes', 4],
+      [16, 'bg_value_reads', 4],
+      [17, 'bg_value_bytes', 4],
     ],
   )

@@ -141,7 +141,7 @@ func (it *Iterator) Value() ([]byte, error) {
 	if it.ent.buffered {
 		return it.ent.data, nil
 	}
-	return it.db.readValueWith(it.ent.val, false)
+	return it.db.readValueWith(it.ent.val, false, false)
 }
 
 // ValueLen returns the current value's length without reading a value chunk.

@@ -248,6 +248,9 @@ type GetCacheStatsResponse struct {
 	DecodedCache *DecodedBlockCacheStats `protobuf:"bytes,3,opt,name=decoded_cache,json=decodedCache,proto3" json:"decodedCache,omitempty"`
 	// ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
 	ObjectBodyCursor *ObjectBodyCursorStats `protobuf:"bytes,4,opt,name=object_body_cursor,json=objectBodyCursor,proto3" json:"objectBodyCursor,omitempty"`
+	// Stage2Collector reports process-wide Stage 2 collector progress, backlog,
+	// and background storage read and snapshot-cache metrics.
+	Stage2Collector *Stage2CollectorStats `protobuf:"bytes,5,opt,name=stage2_collector,json=stage2Collector,proto3" json:"stage2Collector,omitempty"`
 }
 
 func (x *GetCacheStatsResponse) Reset() {
@@ -280,6 +283,13 @@ func (x *GetCacheStatsResponse) GetDecodedCache() *DecodedBlockCacheStats {
 func (x *GetCacheStatsResponse) GetObjectBodyCursor() *ObjectBodyCursorStats {
 	if x != nil {
 		return x.ObjectBodyCursor
+	}
+	return nil
+}
+
+func (x *GetCacheStatsResponse) GetStage2Collector() *Stage2CollectorStats {
+	if x != nil {
+		return x.Stage2Collector
 	}
 	return nil
 }
@@ -781,6 +791,172 @@ func (x *ObjectBodyCursorStats) GetResets() uint64 {
 	return 0
 }
 
+// Stage2CollectorStats is a snapshot of process-wide Stage 2 collector
+// progress, active backlog, and s4db background point-read and snapshot-cache
+// counters.
+type Stage2CollectorStats struct {
+	unknownFields []byte
+	// ActivePasses is the number of Volumes currently running a Stage 2 pass.
+	ActivePasses int64 `protobuf:"varint,1,opt,name=active_passes,json=activePasses,proto3" json:"activePasses,omitempty"`
+	// RemainingWalkers is the number of queued walkers across active passes.
+	RemainingWalkers int64 `protobuf:"varint,2,opt,name=remaining_walkers,json=remainingWalkers,proto3" json:"remainingWalkers,omitempty"`
+	// FrontBacklog is the estimated remaining unproved front entries.
+	FrontBacklog int64 `protobuf:"varint,3,opt,name=front_backlog,json=frontBacklog,proto3" json:"frontBacklog,omitempty"`
+	// Slices counts Stage 2 walk slices executed since process start.
+	Slices uint64 `protobuf:"varint,4,opt,name=slices,proto3" json:"slices,omitempty"`
+	// EligibleVisits counts eligible block visits executed in Stage 2 slices.
+	EligibleVisits uint64 `protobuf:"varint,5,opt,name=eligible_visits,json=eligibleVisits,proto3" json:"eligibleVisits,omitempty"`
+	// ProvedBlocks counts blocks proved across Stage 2 slices.
+	ProvedBlocks uint64 `protobuf:"varint,6,opt,name=proved_blocks,json=provedBlocks,proto3" json:"provedBlocks,omitempty"`
+	// TotalSliceDurationUs is the cumulative slice execution time in microseconds.
+	TotalSliceDurationUs uint64 `protobuf:"varint,7,opt,name=total_slice_duration_us,json=totalSliceDurationUs,proto3" json:"totalSliceDurationUs,omitempty"`
+	// BgConsecHits counts consecutive worker block reuses within a batch.
+	BgConsecHits uint64 `protobuf:"varint,8,opt,name=bg_consec_hits,json=bgConsecHits,proto3" json:"bgConsecHits,omitempty"`
+	// BgFgCacheHits counts background lookups answered from foreground blockCache.
+	BgFgCacheHits uint64 `protobuf:"varint,9,opt,name=bg_fg_cache_hits,json=bgFgCacheHits,proto3" json:"bgFgCacheHits,omitempty"`
+	// BgCacheHits counts snapshot-scoped bgBlockCache hits.
+	BgCacheHits uint64 `protobuf:"varint,10,opt,name=bg_cache_hits,json=bgCacheHits,proto3" json:"bgCacheHits,omitempty"`
+	// BgCacheMisses counts snapshot-scoped bgBlockCache misses.
+	BgCacheMisses uint64 `protobuf:"varint,11,opt,name=bg_cache_misses,json=bgCacheMisses,proto3" json:"bgCacheMisses,omitempty"`
+	// BgCacheAdmits counts second-touch admissions into bgBlockCache.
+	BgCacheAdmits uint64 `protobuf:"varint,12,opt,name=bg_cache_admits,json=bgCacheAdmits,proto3" json:"bgCacheAdmits,omitempty"`
+	// BgCacheEvictions counts entries evicted from bgBlockCache.
+	BgCacheEvictions uint64 `protobuf:"varint,13,opt,name=bg_cache_evictions,json=bgCacheEvictions,proto3" json:"bgCacheEvictions,omitempty"`
+	// BgBlockReads counts verified run blocks read from storage by background point reads.
+	BgBlockReads uint64 `protobuf:"varint,14,opt,name=bg_block_reads,json=bgBlockReads,proto3" json:"bgBlockReads,omitempty"`
+	// BgBlockBytes counts verified run bytes read from storage by background point reads.
+	BgBlockBytes uint64 `protobuf:"varint,15,opt,name=bg_block_bytes,json=bgBlockBytes,proto3" json:"bgBlockBytes,omitempty"`
+	// BgValueReads counts verified external values read from storage by background lookups.
+	BgValueReads uint64 `protobuf:"varint,16,opt,name=bg_value_reads,json=bgValueReads,proto3" json:"bgValueReads,omitempty"`
+	// BgValueBytes counts verified external value bytes read from storage by background lookups.
+	BgValueBytes uint64 `protobuf:"varint,17,opt,name=bg_value_bytes,json=bgValueBytes,proto3" json:"bgValueBytes,omitempty"`
+}
+
+func (x *Stage2CollectorStats) Reset() {
+	*x = Stage2CollectorStats{}
+}
+
+func (*Stage2CollectorStats) ProtoMessage() {}
+
+func (x *Stage2CollectorStats) GetActivePasses() int64 {
+	if x != nil {
+		return x.ActivePasses
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetRemainingWalkers() int64 {
+	if x != nil {
+		return x.RemainingWalkers
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetFrontBacklog() int64 {
+	if x != nil {
+		return x.FrontBacklog
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetSlices() uint64 {
+	if x != nil {
+		return x.Slices
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetEligibleVisits() uint64 {
+	if x != nil {
+		return x.EligibleVisits
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetProvedBlocks() uint64 {
+	if x != nil {
+		return x.ProvedBlocks
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetTotalSliceDurationUs() uint64 {
+	if x != nil {
+		return x.TotalSliceDurationUs
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgConsecHits() uint64 {
+	if x != nil {
+		return x.BgConsecHits
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgFgCacheHits() uint64 {
+	if x != nil {
+		return x.BgFgCacheHits
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgCacheHits() uint64 {
+	if x != nil {
+		return x.BgCacheHits
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgCacheMisses() uint64 {
+	if x != nil {
+		return x.BgCacheMisses
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgCacheAdmits() uint64 {
+	if x != nil {
+		return x.BgCacheAdmits
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgCacheEvictions() uint64 {
+	if x != nil {
+		return x.BgCacheEvictions
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgBlockReads() uint64 {
+	if x != nil {
+		return x.BgBlockReads
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgBlockBytes() uint64 {
+	if x != nil {
+		return x.BgBlockBytes
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgValueReads() uint64 {
+	if x != nil {
+		return x.BgValueReads
+	}
+	return 0
+}
+
+func (x *Stage2CollectorStats) GetBgValueBytes() uint64 {
+	if x != nil {
+		return x.BgValueBytes
+	}
+	return 0
+}
+
 func (m *StartTraceRequest) CloneVT() *StartTraceRequest {
 	if m == nil {
 		return (*StartTraceRequest)(nil)
@@ -966,6 +1142,7 @@ func (m *GetCacheStatsResponse) CloneVT() *GetCacheStatsResponse {
 	r.BlockReads = protobuf_go_lite.CloneVTValue(m.BlockReads)
 	r.DecodedCache = protobuf_go_lite.CloneVTValue(m.DecodedCache)
 	r.ObjectBodyCursor = protobuf_go_lite.CloneVTValue(m.ObjectBodyCursor)
+	r.Stage2Collector = protobuf_go_lite.CloneVTValue(m.Stage2Collector)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1083,6 +1260,38 @@ func (m *ObjectBodyCursorStats) CloneVT() *ObjectBodyCursorStats {
 }
 
 func (m *ObjectBodyCursorStats) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *Stage2CollectorStats) CloneVT() *Stage2CollectorStats {
+	if m == nil {
+		return (*Stage2CollectorStats)(nil)
+	}
+	r := new(Stage2CollectorStats)
+	r.ActivePasses = m.ActivePasses
+	r.RemainingWalkers = m.RemainingWalkers
+	r.FrontBacklog = m.FrontBacklog
+	r.Slices = m.Slices
+	r.EligibleVisits = m.EligibleVisits
+	r.ProvedBlocks = m.ProvedBlocks
+	r.TotalSliceDurationUs = m.TotalSliceDurationUs
+	r.BgConsecHits = m.BgConsecHits
+	r.BgFgCacheHits = m.BgFgCacheHits
+	r.BgCacheHits = m.BgCacheHits
+	r.BgCacheMisses = m.BgCacheMisses
+	r.BgCacheAdmits = m.BgCacheAdmits
+	r.BgCacheEvictions = m.BgCacheEvictions
+	r.BgBlockReads = m.BgBlockReads
+	r.BgBlockBytes = m.BgBlockBytes
+	r.BgValueReads = m.BgValueReads
+	r.BgValueBytes = m.BgValueBytes
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *Stage2CollectorStats) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1324,6 +1533,9 @@ func (this *GetCacheStatsResponse) EqualVT(that *GetCacheStatsResponse) bool {
 	if !protobuf_go_lite.IsEqualVT(this.ObjectBodyCursor, that.ObjectBodyCursor) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Stage2Collector, that.Stage2Collector) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -1547,6 +1759,74 @@ func (this *ObjectBodyCursorStats) EqualVT(that *ObjectBodyCursorStats) bool {
 
 func (this *ObjectBodyCursorStats) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ObjectBodyCursorStats)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *Stage2CollectorStats) EqualVT(that *Stage2CollectorStats) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ActivePasses != that.ActivePasses {
+		return false
+	}
+	if this.RemainingWalkers != that.RemainingWalkers {
+		return false
+	}
+	if this.FrontBacklog != that.FrontBacklog {
+		return false
+	}
+	if this.Slices != that.Slices {
+		return false
+	}
+	if this.EligibleVisits != that.EligibleVisits {
+		return false
+	}
+	if this.ProvedBlocks != that.ProvedBlocks {
+		return false
+	}
+	if this.TotalSliceDurationUs != that.TotalSliceDurationUs {
+		return false
+	}
+	if this.BgConsecHits != that.BgConsecHits {
+		return false
+	}
+	if this.BgFgCacheHits != that.BgFgCacheHits {
+		return false
+	}
+	if this.BgCacheHits != that.BgCacheHits {
+		return false
+	}
+	if this.BgCacheMisses != that.BgCacheMisses {
+		return false
+	}
+	if this.BgCacheAdmits != that.BgCacheAdmits {
+		return false
+	}
+	if this.BgCacheEvictions != that.BgCacheEvictions {
+		return false
+	}
+	if this.BgBlockReads != that.BgBlockReads {
+		return false
+	}
+	if this.BgBlockBytes != that.BgBlockBytes {
+		return false
+	}
+	if this.BgValueReads != that.BgValueReads {
+		return false
+	}
+	if this.BgValueBytes != that.BgValueBytes {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *Stage2CollectorStats) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*Stage2CollectorStats)
 	if !ok {
 		return false
 	}
@@ -2031,6 +2311,11 @@ func (x *GetCacheStatsResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("objectBodyCursor")
 		x.ObjectBodyCursor.MarshalProtoJSON(s.WithField("objectBodyCursor"))
 	}
+	if x.Stage2Collector != nil || s.HasField("stage2Collector") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("stage2Collector")
+		x.Stage2Collector.MarshalProtoJSON(s.WithField("stage2Collector"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2076,6 +2361,13 @@ func (x *GetCacheStatsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ObjectBodyCursor = &ObjectBodyCursorStats{}
 			x.ObjectBodyCursor.UnmarshalProtoJSON(s.WithField("object_body_cursor", true))
+		case "stage2_collector", "stage2Collector":
+			if s.ReadNil() {
+				x.Stage2Collector = nil
+				return
+			}
+			x.Stage2Collector = &Stage2CollectorStats{}
+			x.Stage2Collector.UnmarshalProtoJSON(s.WithField("stage2_collector", true))
 		}
 	})
 }
@@ -2621,6 +2913,176 @@ func (x *ObjectBodyCursorStats) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the Stage2CollectorStats message to JSON.
+func (x *Stage2CollectorStats) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ActivePasses != 0 || s.HasField("activePasses") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activePasses")
+		s.WriteInt64(x.ActivePasses)
+	}
+	if x.RemainingWalkers != 0 || s.HasField("remainingWalkers") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("remainingWalkers")
+		s.WriteInt64(x.RemainingWalkers)
+	}
+	if x.FrontBacklog != 0 || s.HasField("frontBacklog") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frontBacklog")
+		s.WriteInt64(x.FrontBacklog)
+	}
+	if x.Slices != 0 || s.HasField("slices") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("slices")
+		s.WriteUint64(x.Slices)
+	}
+	if x.EligibleVisits != 0 || s.HasField("eligibleVisits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eligibleVisits")
+		s.WriteUint64(x.EligibleVisits)
+	}
+	if x.ProvedBlocks != 0 || s.HasField("provedBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("provedBlocks")
+		s.WriteUint64(x.ProvedBlocks)
+	}
+	if x.TotalSliceDurationUs != 0 || s.HasField("totalSliceDurationUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("totalSliceDurationUs")
+		s.WriteUint64(x.TotalSliceDurationUs)
+	}
+	if x.BgConsecHits != 0 || s.HasField("bgConsecHits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgConsecHits")
+		s.WriteUint64(x.BgConsecHits)
+	}
+	if x.BgFgCacheHits != 0 || s.HasField("bgFgCacheHits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgFgCacheHits")
+		s.WriteUint64(x.BgFgCacheHits)
+	}
+	if x.BgCacheHits != 0 || s.HasField("bgCacheHits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgCacheHits")
+		s.WriteUint64(x.BgCacheHits)
+	}
+	if x.BgCacheMisses != 0 || s.HasField("bgCacheMisses") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgCacheMisses")
+		s.WriteUint64(x.BgCacheMisses)
+	}
+	if x.BgCacheAdmits != 0 || s.HasField("bgCacheAdmits") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgCacheAdmits")
+		s.WriteUint64(x.BgCacheAdmits)
+	}
+	if x.BgCacheEvictions != 0 || s.HasField("bgCacheEvictions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgCacheEvictions")
+		s.WriteUint64(x.BgCacheEvictions)
+	}
+	if x.BgBlockReads != 0 || s.HasField("bgBlockReads") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgBlockReads")
+		s.WriteUint64(x.BgBlockReads)
+	}
+	if x.BgBlockBytes != 0 || s.HasField("bgBlockBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgBlockBytes")
+		s.WriteUint64(x.BgBlockBytes)
+	}
+	if x.BgValueReads != 0 || s.HasField("bgValueReads") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgValueReads")
+		s.WriteUint64(x.BgValueReads)
+	}
+	if x.BgValueBytes != 0 || s.HasField("bgValueBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bgValueBytes")
+		s.WriteUint64(x.BgValueBytes)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the Stage2CollectorStats to JSON.
+func (x *Stage2CollectorStats) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the Stage2CollectorStats message from JSON.
+func (x *Stage2CollectorStats) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "active_passes", "activePasses":
+			s.AddField("active_passes")
+			x.ActivePasses = s.ReadInt64()
+		case "remaining_walkers", "remainingWalkers":
+			s.AddField("remaining_walkers")
+			x.RemainingWalkers = s.ReadInt64()
+		case "front_backlog", "frontBacklog":
+			s.AddField("front_backlog")
+			x.FrontBacklog = s.ReadInt64()
+		case "slices":
+			s.AddField("slices")
+			x.Slices = s.ReadUint64()
+		case "eligible_visits", "eligibleVisits":
+			s.AddField("eligible_visits")
+			x.EligibleVisits = s.ReadUint64()
+		case "proved_blocks", "provedBlocks":
+			s.AddField("proved_blocks")
+			x.ProvedBlocks = s.ReadUint64()
+		case "total_slice_duration_us", "totalSliceDurationUs":
+			s.AddField("total_slice_duration_us")
+			x.TotalSliceDurationUs = s.ReadUint64()
+		case "bg_consec_hits", "bgConsecHits":
+			s.AddField("bg_consec_hits")
+			x.BgConsecHits = s.ReadUint64()
+		case "bg_fg_cache_hits", "bgFgCacheHits":
+			s.AddField("bg_fg_cache_hits")
+			x.BgFgCacheHits = s.ReadUint64()
+		case "bg_cache_hits", "bgCacheHits":
+			s.AddField("bg_cache_hits")
+			x.BgCacheHits = s.ReadUint64()
+		case "bg_cache_misses", "bgCacheMisses":
+			s.AddField("bg_cache_misses")
+			x.BgCacheMisses = s.ReadUint64()
+		case "bg_cache_admits", "bgCacheAdmits":
+			s.AddField("bg_cache_admits")
+			x.BgCacheAdmits = s.ReadUint64()
+		case "bg_cache_evictions", "bgCacheEvictions":
+			s.AddField("bg_cache_evictions")
+			x.BgCacheEvictions = s.ReadUint64()
+		case "bg_block_reads", "bgBlockReads":
+			s.AddField("bg_block_reads")
+			x.BgBlockReads = s.ReadUint64()
+		case "bg_block_bytes", "bgBlockBytes":
+			s.AddField("bg_block_bytes")
+			x.BgBlockBytes = s.ReadUint64()
+		case "bg_value_reads", "bgValueReads":
+			s.AddField("bg_value_reads")
+			x.BgValueReads = s.ReadUint64()
+		case "bg_value_bytes", "bgValueBytes":
+			s.AddField("bg_value_bytes")
+			x.BgValueBytes = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the Stage2CollectorStats from JSON.
+func (x *Stage2CollectorStats) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *StartTraceRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3056,6 +3518,16 @@ func (m *GetCacheStatsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Stage2Collector != nil {
+		size, err := m.Stage2Collector.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
 	}
 	if m.ObjectBodyCursor != nil {
 		size, err := m.ObjectBodyCursor.MarshalToSizedBufferVT(dAtA[:i])
@@ -3496,6 +3968,127 @@ func (m *ObjectBodyCursorStats) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	return len(dAtA) - i, nil
 }
 
+func (m *Stage2CollectorStats) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *Stage2CollectorStats) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Stage2CollectorStats) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.BgValueBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgValueBytes))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x88
+	}
+	if m.BgValueReads != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgValueReads))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x80
+	}
+	if m.BgBlockBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgBlockBytes))
+		i--
+		dAtA[i] = 0x78
+	}
+	if m.BgBlockReads != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgBlockReads))
+		i--
+		dAtA[i] = 0x70
+	}
+	if m.BgCacheEvictions != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgCacheEvictions))
+		i--
+		dAtA[i] = 0x68
+	}
+	if m.BgCacheAdmits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgCacheAdmits))
+		i--
+		dAtA[i] = 0x60
+	}
+	if m.BgCacheMisses != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgCacheMisses))
+		i--
+		dAtA[i] = 0x58
+	}
+	if m.BgCacheHits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgCacheHits))
+		i--
+		dAtA[i] = 0x50
+	}
+	if m.BgFgCacheHits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgFgCacheHits))
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.BgConsecHits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BgConsecHits))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.TotalSliceDurationUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TotalSliceDurationUs))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.ProvedBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ProvedBlocks))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.EligibleVisits != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EligibleVisits))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Slices != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Slices))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.FrontBacklog != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrontBacklog))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.RemainingWalkers != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RemainingWalkers))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.ActivePasses != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActivePasses))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *StartTraceRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -3639,6 +4232,10 @@ func (m *GetCacheStatsResponse) SizeVT() (n int) {
 		l = m.ObjectBodyCursor.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.Stage2Collector != nil {
+		l = m.Stage2Collector.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3729,6 +4326,33 @@ func (m *ObjectBodyCursorStats) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Evictions)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Invalidations)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Resets)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *Stage2CollectorStats) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ActivePasses)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RemainingWalkers)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrontBacklog)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Slices)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.EligibleVisits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ProvedBlocks)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalSliceDurationUs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgConsecHits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgFgCacheHits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgCacheHits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgCacheMisses)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgCacheAdmits)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgCacheEvictions)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgBlockReads)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BgBlockBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.BgValueReads)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.BgValueBytes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3941,6 +4565,10 @@ func (x *GetCacheStatsResponse) MarshalProtoText() string {
 	if x.ObjectBodyCursor != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_body_cursor")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ObjectBodyCursor)
+	}
+	if x.Stage2Collector != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stage2_collector")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Stage2Collector)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -4198,6 +4826,87 @@ func (x *ObjectBodyCursorStats) MarshalProtoText() string {
 }
 
 func (x *ObjectBodyCursorStats) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *Stage2CollectorStats) MarshalProtoText() string {
+	if x == nil {
+		return "Stage2CollectorStats {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Stage2CollectorStats")
+	if x.ActivePasses != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_passes")
+		protobuf_go_lite.TextWriteInt(&sb, x.ActivePasses)
+	}
+	if x.RemainingWalkers != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "remaining_walkers")
+		protobuf_go_lite.TextWriteInt(&sb, x.RemainingWalkers)
+	}
+	if x.FrontBacklog != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "front_backlog")
+		protobuf_go_lite.TextWriteInt(&sb, x.FrontBacklog)
+	}
+	if x.Slices != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "slices")
+		protobuf_go_lite.TextWriteUint(&sb, x.Slices)
+	}
+	if x.EligibleVisits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "eligible_visits")
+		protobuf_go_lite.TextWriteUint(&sb, x.EligibleVisits)
+	}
+	if x.ProvedBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "proved_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.ProvedBlocks)
+	}
+	if x.TotalSliceDurationUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "total_slice_duration_us")
+		protobuf_go_lite.TextWriteUint(&sb, x.TotalSliceDurationUs)
+	}
+	if x.BgConsecHits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_consec_hits")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgConsecHits)
+	}
+	if x.BgFgCacheHits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_fg_cache_hits")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgFgCacheHits)
+	}
+	if x.BgCacheHits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_cache_hits")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgCacheHits)
+	}
+	if x.BgCacheMisses != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_cache_misses")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgCacheMisses)
+	}
+	if x.BgCacheAdmits != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_cache_admits")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgCacheAdmits)
+	}
+	if x.BgCacheEvictions != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_cache_evictions")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgCacheEvictions)
+	}
+	if x.BgBlockReads != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_block_reads")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgBlockReads)
+	}
+	if x.BgBlockBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_block_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgBlockBytes)
+	}
+	if x.BgValueReads != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_value_reads")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgValueReads)
+	}
+	if x.BgValueBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bg_value_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.BgValueBytes)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *Stage2CollectorStats) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -4853,6 +5562,21 @@ func (m *GetCacheStatsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Stage2Collector", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Stage2Collector == nil {
+				m.Stage2Collector = &Stage2CollectorStats{}
+			}
+			if err := m.Stage2Collector.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -5472,6 +6196,202 @@ func (m *ObjectBodyCursorStats) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Resets = 0
 			m.Resets, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *Stage2CollectorStats) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: Stage2CollectorStats: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: Stage2CollectorStats: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActivePasses", wireType)
+			}
+			m.ActivePasses = 0
+			m.ActivePasses, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RemainingWalkers", wireType)
+			}
+			m.RemainingWalkers = 0
+			m.RemainingWalkers, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrontBacklog", wireType)
+			}
+			m.FrontBacklog = 0
+			m.FrontBacklog, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Slices", wireType)
+			}
+			m.Slices = 0
+			m.Slices, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EligibleVisits", wireType)
+			}
+			m.EligibleVisits = 0
+			m.EligibleVisits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProvedBlocks", wireType)
+			}
+			m.ProvedBlocks = 0
+			m.ProvedBlocks, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TotalSliceDurationUs", wireType)
+			}
+			m.TotalSliceDurationUs = 0
+			m.TotalSliceDurationUs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgConsecHits", wireType)
+			}
+			m.BgConsecHits = 0
+			m.BgConsecHits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgFgCacheHits", wireType)
+			}
+			m.BgFgCacheHits = 0
+			m.BgFgCacheHits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgCacheHits", wireType)
+			}
+			m.BgCacheHits = 0
+			m.BgCacheHits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgCacheMisses", wireType)
+			}
+			m.BgCacheMisses = 0
+			m.BgCacheMisses, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgCacheAdmits", wireType)
+			}
+			m.BgCacheAdmits = 0
+			m.BgCacheAdmits, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 13:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgCacheEvictions", wireType)
+			}
+			m.BgCacheEvictions = 0
+			m.BgCacheEvictions, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 14:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgBlockReads", wireType)
+			}
+			m.BgBlockReads = 0
+			m.BgBlockReads, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 15:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgBlockBytes", wireType)
+			}
+			m.BgBlockBytes = 0
+			m.BgBlockBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 16:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgValueReads", wireType)
+			}
+			m.BgValueReads = 0
+			m.BgValueReads, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 17:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BgValueBytes", wireType)
+			}
+			m.BgValueBytes = 0
+			m.BgValueBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

@@ -3,6 +3,7 @@ package kvtx
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -105,11 +106,48 @@ type frontProvers struct {
 	// pendingHeldDemoted records a held-edge demotion observed while
 	// stage2Active was true, flushed to Collector.NoteHeldDemoted on pass end.
 	pendingHeldDemoted atomic.Bool
+	// statsPassActive, statsWalkers, and statsBacklog hold this Volume's
+	// current contributions to stage2Counters gauges, guarded by runMtx.
+	statsPassActive bool
+	statsWalkers    int64
+	statsBacklog    int64
 }
 
-// finishStage2 clears stage2Active and flushes any deferred held-edge demotion
-// wake to the collector once the Stage 2 walk pass ends.
+// setStage2Gauges updates this Volume's exact contribution to process-wide
+// Stage 2 gauges under runMtx so active counts never drift on errors or exits.
+func (f *frontProvers) setStage2Gauges(active bool, walkers, backlog int64) {
+	// Clamp negative inputs before computing gauge deltas.
+	if walkers < 0 {
+		walkers = 0
+	}
+	if backlog < 0 {
+		backlog = 0
+	}
+
+	// Apply exact deltas to activePasses, remainingWalkers, and frontBacklog.
+	if active != f.statsPassActive {
+		if active {
+			stage2Counters.activePasses.Add(1)
+		} else {
+			stage2Counters.activePasses.Add(-1)
+		}
+		f.statsPassActive = active
+	}
+	if delta := walkers - f.statsWalkers; delta != 0 {
+		stage2Counters.remainingWalkers.Add(delta)
+		f.statsWalkers = walkers
+	}
+	if delta := backlog - f.statsBacklog; delta != 0 {
+		stage2Counters.frontBacklog.Add(delta)
+		f.statsBacklog = backlog
+	}
+}
+
+// finishStage2 clears stage2Active, zeros this Volume's Stage 2 gauges, and
+// flushes any deferred held-edge demotion wake once the walk pass ends.
 func (f *frontProvers) finishStage2(collector *block_gc.Collector) {
+	// Clear gauges and active state before notifying the collector.
+	f.setStage2Gauges(false, 0, 0)
 	f.stage2Active.Store(false)
 	if f.pendingHeldDemoted.Swap(false) && collector != nil {
 		collector.NoteHeldDemoted()
@@ -206,19 +244,40 @@ func (v *Volume) AddFrontWalker(open func(ctx context.Context) (block_gc.FrontWa
 
 // openWalkPass opens all registered Stage 2 walkers into f.walkPass.
 func (f *frontProvers) openWalkPass(ctx context.Context, walkOpeners []*frontWalkOpener) error {
+	// Open every registered Stage 2 walker, clearing partial state on error.
 	f.walkPass = f.walkPass[:0]
 	f.walkProved = 0
 	for _, reg := range walkOpeners {
 		walk, err := reg.open(ctx)
 		if err != nil {
 			f.walkPass = nil
+			f.setStage2Gauges(false, 0, 0)
 			return err
 		}
 		if walk != nil {
 			f.walkPass = append(f.walkPass, walk)
 		}
 	}
+
+	// Publish active Stage 2 pass and estimated unproved front backlog gauges.
+	if len(f.walkPass) == 0 {
+		f.setStage2Gauges(false, 0, 0)
+		return nil
+	}
+	var backlog int64
+	if f.passFrontSeen > f.passProved {
+		backlog = clampInt64(f.passFrontSeen - f.passProved)
+	}
+	f.setStage2Gauges(true, int64(len(f.walkPass)), backlog)
 	return nil
+}
+
+// clampInt64 converts a uint64 counter to int64, saturating at math.MaxInt64.
+func clampInt64(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
 }
 
 // markExhausted transitions f into idle if neither the front epoch nor the
@@ -329,11 +388,20 @@ func (f *frontProvers) startPass(ctx context.Context, rebuild *block_gc.ListRebu
 
 // runStage2Slice advances one bounded slice of the active Stage 2 walker pass.
 func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
-	// Step the current walker and drop the pass on error so it cannot resume
-	// with inconsistent active frames.
+	// Step the current walker within frontWalkSliceBudget.
 	f := &v.fronts
 	f.stage2Active.Store(true)
+	started := time.Now()
 	res, err := f.walkPass[0](block.WithBackground(ctx), rebuild, frontWalkSliceBudget)
+
+	// Record process-wide Stage 2 slice progress and duration counters.
+	durUs := max(int64(0), time.Since(started).Microseconds())
+	stage2Counters.slices.Add(1)
+	stage2Counters.eligibleVisits.Add(res.Read)
+	stage2Counters.provedBlocks.Add(res.Proved)
+	stage2Counters.totalSliceDurationUs.Add(uint64(durUs))
+
+	// Drop the pass and clear gauges on error so no stale frames survive.
 	if err != nil {
 		f.walkPass = nil
 		f.finishStage2(v.collector)
@@ -342,10 +410,12 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 
 	// Advance to the next walker or finish Stage 2 and record completion.
 	f.walkProved += res.Proved
+	backlog := max(int64(0), f.statsBacklog-clampInt64(res.Proved))
 	if res.Next == nil {
 		f.walkPass = f.walkPass[1:]
 		if len(f.walkPass) != 0 {
 			res.Next = frontWalkContinue
+			f.setStage2Gauges(true, int64(len(f.walkPass)), backlog)
 		} else {
 			f.finishStage2(v.collector)
 			if f.walkProved == 0 {
@@ -356,7 +426,11 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 				f.markExhausted(now)
 			}
 		}
+		return res, nil
 	}
+
+	// Keep active gauges updated while the current walker has more slices.
+	f.setStage2Gauges(true, int64(len(f.walkPass)), backlog)
 	return res, nil
 }
 

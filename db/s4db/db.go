@@ -647,8 +647,9 @@ func (db *DB) lookupWith(st *state, key []byte, sc *getScratch) (value, bool, er
 // readValueWith returns an inline value's bytes or a newly owned copy of a
 // referenced external value. When external value caching is enabled, hits are
 // served from blockCache without reading storage, and misses insert only when
-// admit is true (foreground reads).
-func (db *DB) readValueWith(v value, admit bool) ([]byte, error) {
+// admit is true (foreground reads). Background storage reads also increment
+// process-wide background value counters.
+func (db *DB) readValueWith(v value, admit, background bool) ([]byte, error) {
 	// An inline value is already in memory.
 	if !v.isRef() {
 		return v.inline, nil
@@ -674,6 +675,10 @@ func (db *DB) readValueWith(v value, admit bool) ([]byte, error) {
 	b, err := db.readValueUncached(v)
 	if err != nil {
 		return nil, err
+	}
+	if background {
+		bgReadCounters.valueReads.Add(1)
+		bgReadCounters.valueBytes.Add(uint64(len(b)))
 	}
 	if useCache && admit {
 		db.runs.cache.putValue(k, b, v.ref.crc)

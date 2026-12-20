@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/s4db"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 )
@@ -240,11 +241,13 @@ func (s *Service) GetCacheStats(
 	_ context.Context,
 	_ *s4wave_trace.GetCacheStatsRequest,
 ) (*s4wave_trace.GetCacheStatsResponse, error) {
-	// Snapshot lock-free process cache, read, and object-body cursor counters.
+	// Snapshot lock-free process cache, read, object-body cursor, and Stage 2 counters.
 	bc := s4db.SharedCacheStats()
 	br := s4db.ProcessReadStats()
+	bg := s4db.ProcessBGReadStats()
 	dc := block.SharedDecodedBlockCacheSnapshot()
 	oc := world.SharedObjectBodyCursorStats()
+	s2 := volume_kvtx.SharedStage2Stats()
 
 	// Encode all cache and cursor snapshots into the response message.
 	return &s4wave_trace.GetCacheStatsResponse{
@@ -305,6 +308,25 @@ func (s *Service) GetCacheStats(
 			Evictions:          oc.Evictions,
 			Invalidations:      oc.Invalidations,
 			Resets:             oc.Resets,
+		},
+		Stage2Collector: &s4wave_trace.Stage2CollectorStats{
+			ActivePasses:         s2.ActivePasses,
+			RemainingWalkers:     s2.RemainingWalkers,
+			FrontBacklog:         s2.FrontBacklog,
+			Slices:               s2.Slices,
+			EligibleVisits:       s2.EligibleVisits,
+			ProvedBlocks:         s2.ProvedBlocks,
+			TotalSliceDurationUs: s2.TotalSliceDurationUs,
+			BgConsecHits:         bg.ConsecHits,
+			BgFgCacheHits:        bg.FGCacheHits,
+			BgCacheHits:          bg.BGCacheHits,
+			BgCacheMisses:        bg.BGCacheMisses,
+			BgCacheAdmits:        bg.BGCacheAdmits,
+			BgCacheEvictions:     bg.BGCacheEvictions,
+			BgBlockReads:         bg.BlockReads,
+			BgBlockBytes:         bg.BlockBytes,
+			BgValueReads:         bg.ValueReads,
+			BgValueBytes:         bg.ValueBytes,
 		},
 	}, nil
 }
