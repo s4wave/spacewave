@@ -1,4 +1,4 @@
-package volume_controller
+package volume_collect
 
 import (
 	"time"
