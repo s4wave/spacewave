@@ -103,24 +103,36 @@ func evaluateLinux(
 		return nil, nil
 	}
 	overrideText := formatOverrideFragment(explicitOverrides, baseSnap)
-	editFrags := slices.Clone(baseFrags)
-	if strings.TrimSpace(overrideText) != "" {
+	var (
+		editCfgBytes []byte
+		editSnap     *inspectedSnapshot
+	)
+	if strings.TrimSpace(overrideText) == "" {
+		// No Linux overrides or edits: edited config is identical to the verified baseline.
+		editCfgBytes = baseCfgBytes
+		editSnap = baseSnap
+	} else {
+		editFrags := slices.Clone(baseFrags)
 		overridePath := filepath.Join(workDir, "override.fragment")
 		if err := os.WriteFile(overridePath, []byte(overrideText), 0o644); err != nil {
 			return nil, errors.Wrap(err, "write linux override fragment")
 		}
 		editFrags = append(editFrags, overridePath)
-	}
 
-	// Resolve and introspect the edited Linux kernel .config.
-	editOutDir := filepath.Join(workDir, "edited-out")
-	editCfgPath, editCfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, editOutDir, editFrags, fixups)
-	if err != nil {
-		return nil, err
-	}
-	editSnap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, editOutDir, editCfgPath, effectivePin)
-	if err != nil {
-		return nil, err
+		// Reuse compiled scripts/kconfig host tools in baseOutDir after resetting .config state.
+		if err := resetLinuxConfigState(baseOutDir); err != nil {
+			return nil, err
+		}
+		editCfgPath, cfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, baseOutDir, editFrags, fixups)
+		if err != nil {
+			return nil, err
+		}
+		snap, err := inspectLinuxConfig(ctx, cc, tc, inspector, linuxSrc, arch, baseOutDir, editCfgPath, effectivePin)
+		if err != nil {
+			return nil, err
+		}
+		editCfgBytes = cfgBytes
+		editSnap = snap
 	}
 
 	// Browsing needs native dependency resolution but no save round trip.
@@ -138,22 +150,29 @@ func evaluateLinux(
 	editMap := parseDotConfig(req.Domain, string(editCfgBytes))
 	minimalFragment := buildMinimalFragment(explicitOverrides, baseMap, editMap, editSnap)
 
-	// Run clean-room round-trip regeneration from clean arch defconfig plus baseline, minimal fragment, and Buildroot fixups.
-	rtOutDir := filepath.Join(workDir, "roundtrip-out")
-	if err := os.RemoveAll(rtOutDir); err != nil {
-		return nil, errors.Wrap(err, "clean linux roundtrip dir")
-	}
-	rtFrags := slices.Clone(baseFrags)
-	if strings.TrimSpace(minimalFragment) != "" {
+	// Run clean-room round-trip regeneration whenever minimalFragment differs from an already-resolved pass.
+	var rtCfgBytes []byte
+	trimmedMinimal := strings.TrimSpace(minimalFragment)
+	switch {
+	case trimmedMinimal == "":
+		rtCfgBytes = baseCfgBytes
+	case trimmedMinimal == strings.TrimSpace(overrideText):
+		rtCfgBytes = editCfgBytes
+	default:
+		if err := resetLinuxConfigState(baseOutDir); err != nil {
+			return nil, err
+		}
+		rtFrags := slices.Clone(baseFrags)
 		minimalPath := filepath.Join(workDir, "minimal.fragment")
 		if err := os.WriteFile(minimalPath, []byte(minimalFragment), 0o644); err != nil {
 			return nil, errors.Wrap(err, "write linux minimal fragment")
 		}
 		rtFrags = append(rtFrags, minimalPath)
-	}
-	_, rtCfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, rtOutDir, rtFrags, fixups)
-	if err != nil {
-		return nil, err
+		_, cfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, baseOutDir, rtFrags, fixups)
+		if err != nil {
+			return nil, err
+		}
+		rtCfgBytes = cfgBytes
 	}
 
 	// Assemble the authoritative DomainResolution with digests, deltas, late fixup provenance, and preview warnings.
@@ -472,6 +491,17 @@ func buildLinuxInspectBinary(
 	linkArgs := append([]string{"-o", inspectBin, inspectObj}, objs...)
 	if _, err := runNativeCommand(ctx, objKconfigDir, os.Environ(), cc, linkArgs...); err != nil {
 		return errors.Wrap(os_kconfig.ErrNativeToolUnavailable, err.Error())
+	}
+	return nil
+}
+
+// resetLinuxConfigState removes generated .config and include/config artifacts
+// from outDir while preserving already-compiled scripts/kconfig host binaries.
+func resetLinuxConfigState(outDir string) error {
+	for _, rel := range []string{".config", ".config.old", filepath.Join("include", "config"), filepath.Join("include", "generated")} {
+		if err := os.RemoveAll(filepath.Join(outDir, rel)); err != nil {
+			return errors.Wrapf(err, "reset linux config state %s", rel)
+		}
 	}
 	return nil
 }

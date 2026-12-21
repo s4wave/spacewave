@@ -326,7 +326,7 @@ func (c *AuthoringController) GetCatalog(
 			matchingBrCat = cachedBrCat
 		}
 		linuxVer, brCat, lerr := c.deriveBuildrootLinuxVersion(
-			ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, nil,
+			ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, nil, false,
 		)
 		if lerr != nil {
 			return nil, lerr
@@ -593,8 +593,9 @@ func (c *AuthoringController) ResolveDraft(
 					matchingBrCat = sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
 				}
 			})
+			planUnchanged := priorPlan != nil && priorPlan.GetPlanDigest() == plan.PlanDigest
 			linuxVer, brCat, lerr := c.deriveBuildrootLinuxVersion(
-				ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, resolved.GetBuildroot(),
+				ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, resolved.GetBuildroot(), planUnchanged,
 			)
 			if lerr != nil && !errors.Is(lerr, os_kconfig.ErrNativeToolUnavailable) {
 				failedState := &os_workspace.SolveState{
@@ -1022,7 +1023,7 @@ func (c *AuthoringController) ReopenAndVerify(
 	}
 	reopenWS := stored.CloneVT()
 	if linuxVer, _, lerr := c.deriveBuildrootLinuxVersion(
-		ctx, sourceRoot, opScratch, c.linuxSourceDir, c.linuxTarballDir, reopenWS, plan, nil, brRes,
+		ctx, sourceRoot, opScratch, c.linuxSourceDir, c.linuxTarballDir, reopenWS, plan, nil, brRes, false,
 	); lerr == nil && linuxVer != "" {
 		reopenWS.LinuxRevision = linuxVer
 	}
@@ -1389,6 +1390,7 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 	plan *os_kconfig.ResolvedSkiffPlan,
 	cachedBrCat *os_kconfig.DomainCatalog,
 	brRes *os_kconfig.DomainResolution,
+	planUnchanged bool,
 ) (string, *os_kconfig.DomainCatalog, error) {
 	// Prefer a newly edited BR2_LINUX_KERNEL_VERSION from brRes when present.
 	if brRes != nil {
@@ -1402,6 +1404,13 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 		if ver := deriveLinuxVersionFromSymbols(cachedBrCat.GetSymbols()); ver != "" {
 			return ver, nil, nil
 		}
+		return strings.TrimSpace(ws.GetLinuxRevision()), nil, nil
+	}
+
+	// When the layer plan is unchanged, Buildroot already resolved for this draft
+	// without changing BR2_LINUX_KERNEL_VERSION, and the workspace already carries
+	// a pinned Linux revision, avoid launching a redundant Buildroot Catalog sandbox.
+	if planUnchanged && brRes != nil && strings.TrimSpace(ws.GetLinuxRevision()) != "" {
 		return strings.TrimSpace(ws.GetLinuxRevision()), nil, nil
 	}
 

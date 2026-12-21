@@ -978,3 +978,65 @@ func layerNames(layers []*os_workspace.ResolvedLayer) []string {
 	}
 	return out
 }
+
+// countingCatalogEngine counts Catalog calls per domain while delegating to base.
+type countingCatalogEngine struct {
+	base            os_kconfig.Engine
+	buildrootCatCnt int
+}
+
+// Catalog increments buildrootCatCnt for Buildroot domain requests and delegates.
+func (e *countingCatalogEngine) Catalog(ctx context.Context, req *os_kconfig.EvaluateRequest) (*os_kconfig.DomainCatalog, error) {
+	if req.Domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT {
+		e.buildrootCatCnt++
+	}
+	return e.base.Catalog(ctx, req)
+}
+
+// Evaluate delegates to base.
+func (e *countingCatalogEngine) Evaluate(ctx context.Context, req *os_kconfig.EvaluateRequest) (*os_kconfig.DomainResolution, error) {
+	return e.base.Evaluate(ctx, req)
+}
+
+// TestResolveDraftSkipsRedundantBuildrootCatalogWhenPlanUnchanged proves that
+// full Buildroot+Linux ResolveDraft skips launching a redundant Buildroot
+// Catalog when the layer plan is unchanged and the workspace already pins a
+// Linux revision.
+func TestResolveDraftSkipsRedundantBuildrootCatalogWhenPlanUnchanged(t *testing.T) {
+	// Set up an AuthoringController backed by a counting fixture engine.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	skiffDir := createSkiffOSFixtureTree(t)
+	eng := &countingCatalogEngine{base: os_kconfig.NewQEMUAuthoringFixture()}
+	ctrl := os_workspace_authoring.NewAuthoringController(le, eng, os_workspace_authoring.ControllerOptions{
+		ScratchRoot: filepath.Join(t.TempDir(), "scratch-fast-cat"),
+		Now:         func() time.Time { return time.Unix(1_800_000_000, 0) },
+	})
+	const wsKey = "os/workspace/skiff-fast-cat"
+	imp, err := ctrl.ImportProject(ctx, &os_workspace.ImportProjectRequest{
+		WorkspaceKey:       wsKey,
+		SourceRoot:         skiffDir,
+		SkiffConfig:        []string{"intel/x64"},
+		SkiffWorkspaceName: "fast-cat",
+	})
+	if err != nil {
+		t.Fatalf("ImportProject: %v", err)
+	}
+
+	// Resolve with a pinned LinuxRevision and unchanged layer plan; Buildroot Catalog must not run.
+	ws := imp.GetState().GetWorkspace().CloneVT()
+	ws.LinuxRevision = "7.3.9"
+	if _, err := ctrl.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:  wsKey,
+		DraftRevision: 1,
+		Workspace:     ws,
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT, SymbolName: "BR2_PACKAGE_DOCKER_ENGINE", Value: "y"},
+		},
+	}); err != nil {
+		t.Fatalf("ResolveDraft: %v", err)
+	}
+	if eng.buildrootCatCnt != 0 {
+		t.Fatalf("expected 0 redundant Buildroot Catalog calls when plan is unchanged, got %d", eng.buildrootCatCnt)
+	}
+}
