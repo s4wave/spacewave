@@ -745,10 +745,34 @@ function Tasks({ tasks }: { tasks: BuildTaskSnapshot[] }) {
   )
 }
 
-// taskState names a step's state.
+// taskState names a step's state without leaking raw TaskState_ enum prefixes.
 function taskState(t: BuildTaskSnapshot): string {
   if (t.failed ?? false) return 'Failed'
   if (t.canceled ?? false) return 'Canceled'
   if (t.complete ?? false) return t.cachedFromTask ? 'Reused' : 'Done'
-  return t.state || 'Waiting'
+  const raw = (t.state ?? '').trim()
+  if (!raw) return 'Waiting'
+  const key = raw.replace(/^TaskState_/i, '').toUpperCase()
+  switch (key) {
+    case '':
+    case 'UNSPECIFIED':
+    case 'PENDING':
+    case 'QUEUED':
+    case 'WAITING':
+      return 'Waiting'
+    case 'RUNNING':
+    case 'IN_PROGRESS':
+      return 'Running'
+    case 'COMPLETE':
+    case 'COMPLETED':
+    case 'SUCCEEDED':
+      return t.cachedFromTask ? 'Reused' : 'Done'
+    case 'FAILED':
+      return 'Failed'
+    case 'CANCELED':
+    case 'CANCELLED':
+      return 'Canceled'
+    default:
+      return key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, ' ')
+  }
 }

@@ -664,6 +664,7 @@ function useResolveRun(
           },
           signal,
         )
+        if (signal.aborted) return null
         if (resp.solveState)
           dispatch({ type: 'solved', state: resp.solveState })
         else

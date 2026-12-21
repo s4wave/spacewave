@@ -1806,4 +1806,44 @@ describe('OSWorkspaceEditor access, fences and catalogs', () => {
       'The pinned version no longer matches this source. Choose its version again.',
     )
   })
+
+  it('ignores a failed ResolveDraft response settled after abort', async () => {
+    const user = userEvent.setup()
+    savedValue = saved
+    const { svc, calls } = savedSession()
+    const defaultResolve = svc.ResolveDraft
+    svc.ResolveDraft = (req, signal) => {
+      calls.resolves.push(req)
+      if (calls.resolves.length === 1) {
+        return new Promise((resolve) => {
+          signal?.addEventListener('abort', () => {
+            resolve({
+              solveState: {
+                draftRevision: req.draftRevision ?? 0n,
+                state: {
+                  case: 'failed',
+                  value: {
+                    message:
+                      'kconfig sandbox evaluate failed (exit -1): context canceled',
+                  },
+                },
+              },
+            })
+          })
+        })
+      }
+      return defaultResolve(req, signal)
+    }
+    renderAccess(svc)
+    await user.click(
+      await screen.findByRole('button', { name: 'Add pi/common' }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Apply layers' }),
+    )
+    await waitFor(() => expect(calls.resolves).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(calls.resolves.length).toBeGreaterThanOrEqual(2))
+    expect(screen.queryByText(/context canceled/i)).toBeNull()
+  })
 })
