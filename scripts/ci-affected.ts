@@ -236,6 +236,15 @@ const ownSpecJobs: SpecEntry[] = [
     workers: 1,
     timeout: 25,
   },
+  {
+    // The plugin build retain model with another member's pin writes and
+    // prunes takes 532 s, as long as the block GC job, so it runs beside
+    // the other jobs instead of lengthening models-minutes.
+    name: 'plugin-build-retain',
+    configs: 'core/space/world/ops/PluginBuildRetain-remote.cfg',
+    workers: 1,
+    timeout: 25,
+  },
 ]
 
 // MutantEntry is one nightly TLA+ mutant job matrix entry: the mutant sources

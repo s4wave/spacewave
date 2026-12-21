@@ -17,7 +17,7 @@ import (
 // A pinned artifact moves to the front of the plugin's ordered installation
 // list and retains one predecessor for its platform. Older pins for that
 // platform are removed, but every other platform's pins keep their relative
-// order.
+// order. An earlier pin whose build object is gone is removed.
 // Immutable manifests and build provenance remain in the World. The caller
 // supplies the World transaction that commits the installation.
 func InstallSpacePlugin(
@@ -62,7 +62,13 @@ func InstallSpacePlugin(
 			}
 
 			// Resolve each pin's platform through its immutable manifest.
+			// Drop a pin whose build is gone: another member's prune from an
+			// older snapshot can unlink a build this Space pinned since, and
+			// refusing the install would stop every later deploy.
 			previous, err := space_world.LookupSpacePluginManifest(ctx, ws, pluginID, key)
+			if errors.Is(err, world.ErrObjectNotFound) {
+				continue
+			}
 			if err != nil {
 				return false, err
 			}

@@ -170,4 +170,27 @@ func TestSelectRollbackTargetsAndPinSelection(t *testing.T) {
 	if len(darwinTargets) != 1 || darwinTargets[0].fromRev != 2 || darwinTargets[0].toRev != 1 || darwinTargets[0].toKey != darwinRev1 {
 		t.Fatalf("darwinTargets = %+v, want rev 2 -> rev 1 (%s)", darwinTargets, darwinRev1)
 	}
+
+	// Another member's prune unlinks linux rev 1 while the settings still
+	// pin it. Rollback skips that pin instead of failing, so only darwin
+	// keeps a target.
+	unlinkTx, err := tb.Engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatalf("unlink tx: %v", err)
+	}
+	if err := bldr_manifest_world.UnlinkManifest(ctx, unlinkTx, linuxRev1, defaultPluginHostObjectKey); err != nil {
+		unlinkTx.Discard()
+		t.Fatalf("unlink %s: %v", linuxRev1, err)
+	}
+	if err := unlinkTx.Commit(ctx); err != nil {
+		t.Fatalf("commit unlink: %v", err)
+	}
+	unlinkTx.Discard()
+	staleTargets, err := selectRollbackTargets(ctx, readWS(), pluginID, "")
+	if err != nil {
+		t.Fatalf("selectRollbackTargets with a pruned pin: %v", err)
+	}
+	if len(staleTargets) != 1 || staleTargets[0].toKey != darwinRev1 {
+		t.Fatalf("staleTargets = %+v, want only darwin rev 2 -> rev 1 (%s)", staleTargets, darwinRev1)
+	}
 }

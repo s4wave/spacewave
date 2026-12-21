@@ -43,6 +43,7 @@ func newPluginCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
 			buildPluginSetCommand(false),
 			newPluginRestartCommand(),
 			newPluginRollbackCommand(),
+			newPluginPruneCommand(),
 			buildPluginBackgroundCommand(),
 			buildPluginImportManifestCommand(getBus),
 			newPluginApprovalsCommand(),

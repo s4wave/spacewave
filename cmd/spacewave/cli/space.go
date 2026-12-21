@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -326,6 +327,12 @@ func newSpaceSettingsCommand(statePath *string, sessionIdx *uint) *cli.Command {
 				Name:  "changelog",
 				Usage: "keep a changelog of World changes: on or off",
 			},
+			&cli.UintFlag{
+				Name: "plugin-build-retain",
+				Usage: "keep the newest N revisions of each plugin build and unlink older unpinned builds on each deploy; " +
+					"0 keeps every build. Builds another Space pins by key through a catalog are not protected, " +
+					"and N=1 leaves no working build when the newest fails to start",
+			},
 		},
 		Action: func(c *cli.Context) error {
 			// Take the command context and check a requested change.
@@ -334,6 +341,11 @@ func newSpaceSettingsCommand(statePath *string, sessionIdx *uint) *cli.Command {
 			if changelog != "" && changelog != "on" && changelog != "off" {
 				return errors.Errorf("--changelog must be on or off, got %q", changelog)
 			}
+			setRetain := c.IsSet("plugin-build-retain")
+			if n := c.Uint("plugin-build-retain"); n > math.MaxUint32 {
+				return errors.Errorf("--plugin-build-retain %d is too large", n)
+			}
+			retain := uint32(c.Uint("plugin-build-retain")) //nolint:gosec // bounded above
 
 			// Connect to the daemon, mount the selected session and Space resource.
 			return withDaemonSession(ctx, c, *statePath, *sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
@@ -350,12 +362,25 @@ func newSpaceSettingsCommand(statePath *string, sessionIdx *uint) *cli.Command {
 				}
 				defer spaceCleanup()
 
-				// Apply a requested changelog setting.
-				if changelog != "" {
-					if err := setSpaceChangelog(ctx, client, spaceSvc, changelog == "on"); err != nil {
+				// Apply the requested settings in one write.
+				if changelog != "" || setRetain {
+					err := updateSpaceSettings(ctx, client, spaceSvc, func(settings *space_world.SpaceSettings) {
+						if changelog != "" {
+							settings.ChangelogEnabled = changelog == "on"
+						}
+						if setRetain {
+							settings.PluginBuildRetain = retain
+						}
+					})
+					if err != nil {
 						return err
 					}
-					os.Stdout.WriteString("Changelog " + changelog + ".\n")
+					if changelog != "" {
+						os.Stdout.WriteString("Changelog " + changelog + ".\n")
+					}
+					if setRetain {
+						os.Stdout.WriteString("Plugin builds: " + pluginBuildRetainText(retain) + ".\n")
+					}
 					return nil
 				}
 
@@ -390,14 +415,14 @@ func newSpaceSettingsCommand(statePath *string, sessionIdx *uint) *cli.Command {
 	}
 }
 
-// setSpaceChangelog writes the Space settings with the changelog setting.
-// The changelog setting switches the Space World's changelog in the same
-// transaction.
-func setSpaceChangelog(
+// updateSpaceSettings rewrites the Space settings with the changes edit
+// makes to a copy of the current settings. The changelog setting switches the
+// Space World's changelog in the same transaction.
+func updateSpaceSettings(
 	ctx context.Context,
 	client *sdkClient,
 	spaceSvc s4wave_space.SRPCSpaceResourceServiceClient,
-	enabled bool,
+	edit func(*space_world.SpaceSettings),
 ) error {
 	// Open a write transaction on the Space World.
 	engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
@@ -411,7 +436,7 @@ func setSpaceChangelog(
 	}
 	defer tx.Discard()
 
-	// Rewrite the current settings with the changelog setting.
+	// Rewrite the current settings with the requested changes.
 	settings, err := space_world.LookupSpaceSettingsBody(ctx, tx)
 	if err != nil {
 		return err
@@ -420,7 +445,7 @@ func setSpaceChangelog(
 		settings = &space_world.SpaceSettings{}
 	}
 	settings = settings.CloneVT()
-	settings.ChangelogEnabled = enabled
+	edit(settings)
 	_, _, err = space_world_ops.SetSpaceSettings(ctx, tx, "", space_world.SpaceSettingsObjectKey, settings, true, time.Now())
 	if err != nil {
 		return errors.Wrap(err, "set space settings")
@@ -810,12 +835,14 @@ func printSpaceState(
 
 // printSpaceSettings prints space settings to stdout.
 func printSpaceSettings(settings *space_world.SpaceSettings) {
-	// Write the settings fields and plugin list, or say there are none.
+	// Say there are no settings when the Space has none.
 	w := os.Stdout
 	if settings == nil {
 		w.WriteString("no settings\n")
 		return
 	}
+
+	// Collect the fields the settings set.
 	var fields [][2]string
 	if idx := settings.GetIndexPath(); idx != "" {
 		fields = append(fields, [2]string{"Index Path", idx})
@@ -823,6 +850,11 @@ func printSpaceSettings(settings *space_world.SpaceSettings) {
 	if settings.GetChangelogEnabled() {
 		fields = append(fields, [2]string{"Changelog", "on"})
 	}
+	if retain := settings.GetPluginBuildRetain(); retain != 0 {
+		fields = append(fields, [2]string{"Plugin Builds", pluginBuildRetainText(retain)})
+	}
+
+	// Write the fields and the plugin list, or say there are none.
 	if len(fields) > 0 {
 		writeFields(w, fields)
 	}
@@ -837,5 +869,17 @@ func printSpaceSettings(settings *space_world.SpaceSettings) {
 		}
 	} else if len(fields) == 0 {
 		w.WriteString("no settings\n")
+	}
+}
+
+// pluginBuildRetainText describes a plugin build retain count.
+func pluginBuildRetainText(retain uint32) string {
+	switch retain {
+	case 0:
+		return "keep every build"
+	case 1:
+		return "keep the newest revision"
+	default:
+		return "keep the newest " + strconv.FormatUint(uint64(retain), 10) + " revisions"
 	}
 }

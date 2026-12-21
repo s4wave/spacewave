@@ -14,16 +14,6 @@ import (
 // keeps, enough to roll back by reissue.
 const DefaultRetain = 3
 
-// platformKey selects one manifest's builds for one platform.
-type platformKey struct {
-	manifestID, buildType, platformID string
-}
-
-// keyOf returns the platform key of meta.
-func keyOf(meta *bldr_manifest.ManifestMeta) platformKey {
-	return platformKey{meta.GetManifestId(), meta.GetBuildType(), meta.GetPlatformId()}
-}
-
 // PruneManifests deletes from the manifest store at manifestKey every
 // manifest older than the newest retain revisions of its manifest ID, build
 // type and platform. A release published afterwards no longer reaches the
@@ -46,12 +36,7 @@ func PruneManifests(ctx context.Context, ws world.WorldState, manifestKey string
 	// platform.
 	var pruned []string
 	for _, manifests := range groups {
-		kept := make(map[platformKey]int)
-		for _, manifest := range manifests {
-			key := keyOf(manifest.Manifest.GetMeta())
-			if kept[key]++; kept[key] <= retain {
-				continue
-			}
+		for _, manifest := range manifest_world.SupersededManifests(manifests, retain, nil) {
 			if err := manifest_world.UnlinkManifest(ctx, ws, manifest.ManifestKey, manifestKey); err != nil {
 				return pruned, err
 			}
@@ -74,7 +59,7 @@ func ReissueManifest(ctx context.Context, ws world.WorldState, manifestKey strin
 	var source *bldr_manifest.Manifest
 	var newest uint64
 	for _, manifest := range groups[meta.GetManifestId()] {
-		if keyOf(manifest.Manifest.GetMeta()) != keyOf(meta) {
+		if manifest_world.ManifestGroupOf(manifest.Manifest.GetMeta()) != manifest_world.ManifestGroupOf(meta) {
 			continue
 		}
 		newest = max(newest, manifest.GetRev())
