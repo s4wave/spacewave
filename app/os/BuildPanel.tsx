@@ -834,15 +834,14 @@ function Preview({ preview }: { preview: BuildPreview }) {
           kind="text"
           control={null}
         />
-        <FactRow
-          label="Takes about"
-          value={durationText(
-            preview.estimatedDurationKnown,
-            preview.estimatedDurationSeconds,
-          )}
-          kind="text"
-          control={null}
-        />
+        {preview.estimatedDurationKnown && (
+          <FactRow
+            label="Takes about"
+            value={durationText(true, preview.estimatedDurationSeconds)}
+            kind="text"
+            control={null}
+          />
+        )}
       </FactList>
       {removed.length > 0 && (
         <p className="text-foreground-alt">

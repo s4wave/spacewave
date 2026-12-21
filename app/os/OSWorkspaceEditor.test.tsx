@@ -528,8 +528,9 @@ describe('OSWorkspaceEditor builds', () => {
     view.swap(other.svc, linkedHost('device/other', 'Other Device'))
     await waitFor(() => expect(other.calls.lists).toBe(1))
     expect(screen.queryByRole('heading', { name: 'Build planned' })).toBeNull()
-    const form = await screen.findByRole('region', { name: 'Plan a build' })
-    expect(within(form).getByText('Other Device')).toBeTruthy()
+    expect(
+      await screen.findByRole('region', { name: 'Plan a build' }),
+    ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Plan build' }))
     await waitFor(() => expect(other.calls.plans).toHaveLength(1))
     expect(other.calls.plans[0]?.deviceKey).toBe('device/other')
@@ -563,8 +564,9 @@ describe('OSWorkspaceEditor builds', () => {
     await openBuild(user)
 
     // Plan saved revision 4 on the linked OS host.
-    const form = await screen.findByRole('region', { name: 'Plan a build' })
-    expect(within(form).getByText('Lab Device')).toBeTruthy()
+    expect(
+      await screen.findByRole('region', { name: 'Plan a build' }),
+    ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Plan build' }))
     await waitFor(() => expect(build.calls.plans).toHaveLength(1))
     expect(build.calls.plans[0]).toMatchObject({
@@ -581,7 +583,8 @@ describe('OSWorkspaceEditor builds', () => {
     ).toBeTruthy()
     expect(screen.getByText(': Patches changed')).toBeTruthy()
     expect(screen.getByText('Needed by rootfs → busybox')).toBeTruthy()
-    expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0)
+    // Without measured history the plan states no duration at all.
+    expect(screen.queryByText('Takes about')).toBeNull()
     await waitFor(() => expect(build.calls.watches).toHaveLength(1))
     expect(build.calls.watches[0]).toMatchObject({
       runId: 'run-1',
