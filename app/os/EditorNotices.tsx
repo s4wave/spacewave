@@ -15,7 +15,11 @@ import type {
 } from '@go/github.com/s4wave/spacewave/os/workspace/authoring.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { isBehind, type AuthoringModel } from './authoring-model.js'
+import {
+  isBehind,
+  solveStageText,
+  type AuthoringModel,
+} from './authoring-model.js'
 import { KconfigDiagnostics } from './kconfig/KconfigDiagnostics.js'
 import { pressClass } from './setup-styles.js'
 
@@ -182,7 +186,8 @@ function RunningNotice({
   return (
     <Notice tone="busy" icon={spinner}>
       Resolving draft {String(model.draftRevision)}
-      {stage ? `: ${stage}` : ''}. Save turns on when the Worker resolves it.
+      {stage ? `: ${solveStageText(stage)}` : ''}. Save turns on when the Worker
+      resolves it.
     </Notice>
   )
 }

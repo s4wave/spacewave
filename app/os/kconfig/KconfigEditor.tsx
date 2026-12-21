@@ -18,6 +18,7 @@ import {
   domainLabel,
   domainPrefix,
   editFor,
+  effectiveChange,
   indexSymbols,
   isLinuxPreview,
   pinLabel,
@@ -152,12 +153,13 @@ function LoadedEditor({
   )
 
   // List the changed symbols: the person's edits, then what the Worker
-  // reports changed with them.
+  // reports changed from the baseline. Imported requests that restate the
+  // baseline are not changes.
   const changed = useMemo(() => {
     const names = new Set<string>()
     for (const e of edits) if (e.symbolName) names.add(e.symbolName)
     for (const s of resolution?.changedSymbols ?? [])
-      if (s.name) names.add(s.name)
+      if (s.name && effectiveChange(s)) names.add(s.name)
     return [...names].map((n) => symbols.get(n) ?? { name: n })
   }, [edits, resolution, symbols])
 

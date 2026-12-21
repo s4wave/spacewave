@@ -80,6 +80,21 @@ export function domainPrefix(domain: KconfigDomain): string {
 export type KconfigSymbols = ReadonlyMap<string, SymbolEntry>
 
 /**
+ * effectiveChange is a resolved symbol a person sees as changed: blocked,
+ * its value differs from the baseline, or the resolution overrode what was
+ * requested. A request that only restates the baseline, which a resolution
+ * lists among its changed symbols by contract, is no change. The CLI's os
+ * config diff uses the same test.
+ */
+export function effectiveChange(s: SymbolEntry): boolean {
+  if (s.blocked) return true
+  const effective = s.effectiveValue ?? ''
+  if (effective !== (s.baselineValue ?? '')) return true
+  const requested = s.requestedValue ?? ''
+  return requested !== '' && requested !== effective
+}
+
+/**
  * indexSymbols overlays a resolution's symbol deltas on a catalog. Cost: one
  * pass over the catalog and one over the deltas, run once per catalog or
  * resolution change, never per keystroke.

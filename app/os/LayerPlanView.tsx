@@ -14,6 +14,8 @@ export interface LayerPlanViewProps {
   plan?: LayerPlan
   // stale marks a plan for an older draft than the one shown.
   stale: boolean
+  // editable points to the chosen layers, whose order a person changes.
+  editable?: boolean
 }
 
 /** roleLabel names the merge stage a layer applies in. */
@@ -49,7 +51,7 @@ function neededBy(l: ResolvedLayer): string {
  * cannot resolve until its diagnostics, such as a cycle or a missing layer,
  * are fixed.
  */
-export function LayerPlanView({ plan, stale }: LayerPlanViewProps) {
+export function LayerPlanView({ plan, stale, editable }: LayerPlanViewProps) {
   if (!plan) {
     return (
       <p className="text-foreground-alt/60 text-xs">
@@ -70,6 +72,8 @@ export function LayerPlanView({ plan, stale }: LayerPlanViewProps) {
       </h3>
       <p className="text-foreground-alt/60">
         The Worker adds each layer&apos;s dependencies and orders them.
+        {editable &&
+          ' To change the order, move layers in Chosen layers above.'}
       </p>
       {blocked && (
         <p role="alert" className="text-destructive flex items-center gap-1.5">

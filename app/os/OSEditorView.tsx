@@ -24,6 +24,7 @@ import {
   canSave,
   domainEdits,
   domainResolution,
+  layerPlanStale,
   type AuthoringModel,
 } from './authoring-model.js'
 import type { BuildPhase } from './build-run.js'
@@ -227,9 +228,7 @@ export function OSEditorView({
           <OSSetupForm
             workspace={ws}
             layerPlan={model.layerPlan}
-            layerPlanStale={
-              model.solve.state?.case !== 'resolved' && !!model.layerPlan
-            }
+            layerPlanStale={layerPlanStale(model)}
             editable={editable}
             onChange={onWorkspace}
             layers={layers}

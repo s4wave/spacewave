@@ -9,6 +9,7 @@ import {
 
 import {
   checkValue,
+  effectiveChange,
   indexSymbols,
   prerequisiteEdits,
   searchSymbols,
@@ -152,5 +153,48 @@ describe('kconfig-symbols', () => {
       { domain: linux, symbolName: 'CONFIG_WIRELESS', value: 'y' },
       { domain: linux, symbolName: 'CONFIG_CFG80211', value: 'm' },
     ])
+  })
+})
+
+describe('effectiveChange', () => {
+  it('drops requests that restate the baseline and keeps real changes', () => {
+    // An imported defconfig line that matches the baseline is no change.
+    expect(
+      effectiveChange({
+        name: 'BR2_TARGET_ROOTFS_SQUASHFS',
+        baselineValue: 'y',
+        requestedValue: 'y',
+        effectiveValue: 'y',
+      }),
+    ).toBe(false)
+    expect(
+      effectiveChange({
+        name: 'BR2_PACKAGE_WIREGUARD_TOOLS',
+        baselineValue: 'n',
+        requestedValue: 'y',
+        effectiveValue: 'y',
+      }),
+    ).toBe(true)
+    // A request the resolution could not honor shows as a change.
+    expect(
+      effectiveChange({
+        name: 'WIREGUARD',
+        baselineValue: 'n',
+        requestedValue: 'y',
+        effectiveValue: 'n',
+      }),
+    ).toBe(true)
+    expect(
+      effectiveChange({
+        name: 'X',
+        baselineValue: 'y',
+        effectiveValue: 'y',
+        blocked: true,
+      }),
+    ).toBe(true)
+    // A change the Worker derived with no request still counts.
+    expect(
+      effectiveChange({ name: 'Y', baselineValue: '', effectiveValue: 'm' }),
+    ).toBe(true)
   })
 })

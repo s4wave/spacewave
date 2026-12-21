@@ -16,6 +16,8 @@ import {
   canSave,
   initialAuthoring,
   isBehind,
+  layerPlanStale,
+  solveStageText,
 } from './authoring-model.js'
 
 // The events of OSEditor.tla, drawn against the model they apply to: an
@@ -343,5 +345,35 @@ describe('authoringReducer', () => {
     expect(m.workspace.board).toBe('virt/qemu')
     expect(isBehind(m)).toBe(false)
     expect(authoringReducer(m, { type: 'keepMine' })).toBe(m)
+  })
+})
+
+describe('solveStageText', () => {
+  it('words Worker stage slugs and keeps sentences', () => {
+    expect(solveStageText('resolving-kconfig')).toBe(
+      'reading the Kconfig options',
+    )
+    expect(solveStageText('merging-layers')).toBe('merging layers')
+    expect(solveStageText('Waiting for a Worker')).toBe('Waiting for a Worker')
+  })
+})
+
+describe('layerPlanStale', () => {
+  it('marks the plan stale only while a newer draft is unresolved', () => {
+    const plan = { planDigest: 'p' }
+    const at = (c: 'idle' | 'running' | 'resolved' | 'failed') =>
+      layerPlanStale({
+        ...initialAuthoring(),
+        layerPlan: plan,
+        solve: {
+          draftRevision: 1n,
+          state: { case: c, value: {} },
+        } as SolveState,
+      })
+    expect(at('idle')).toBe(false)
+    expect(at('resolved')).toBe(false)
+    expect(at('running')).toBe(true)
+    expect(at('failed')).toBe(true)
+    expect(layerPlanStale(initialAuthoring())).toBe(false)
   })
 })

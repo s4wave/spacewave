@@ -101,7 +101,11 @@ export function LayerBrowser(p: LayerBrowserProps) {
           onCancel={p.onCancel}
         />
       ) : (
-        <LayerPlanView plan={p.plan} stale={p.planStale} />
+        <LayerPlanView
+          plan={p.plan}
+          stale={p.planStale}
+          editable={p.editable}
+        />
       )}
     </section>
   )

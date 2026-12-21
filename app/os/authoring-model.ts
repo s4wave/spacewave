@@ -384,3 +384,33 @@ export function domainResolution(
   if (s?.case === 'resolved') return { resolution: pick(s.value), stale: false }
   return { resolution: pick(m.lastResolved), stale: !!m.lastResolved }
 }
+
+// stageWords words the native solver's stage slugs.
+const stageWords: Record<string, string> = {
+  'resolving-kconfig': 'reading the Kconfig options',
+  'buildroot-defconfig': 'expanding the Buildroot defconfig',
+}
+
+/**
+ * solveStageText words a running solve's stage for a person: a known slug
+ * from the Worker in words, any other slug with its dashes as spaces, and
+ * the editor's own sentence as it is.
+ */
+export function solveStageText(stage: string): string {
+  const s = stage.trim()
+  if (stageWords[s]) return stageWords[s]
+  if (/^[a-z0-9]+([-_][a-z0-9]+)+$/.test(s)) return s.replace(/[-_]/g, ' ')
+  return s
+}
+
+/**
+ * layerPlanStale is whether the layer plan shown is for an earlier draft:
+ * an edit starts a new solve, so the plan lags while that solve runs, has
+ * no Worker, fails or conflicts. An idle solve is a clean draft whose plan
+ * the Worker sent with its session, and a resolved one carries its plan.
+ */
+export function layerPlanStale(m: AuthoringModel): boolean {
+  if (!m.layerPlan) return false
+  const c = m.solve.state?.case
+  return c === 'running' || c === 'stale' || c === 'failed' || c === 'conflict'
+}
