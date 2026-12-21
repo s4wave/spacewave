@@ -8,10 +8,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/aperturerobotics/cli"
 	"github.com/sirupsen/logrus"
 
+	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	cli_frees "github.com/s4wave/spacewave/cmd/spacewave/cli/frees"
+	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	"github.com/s4wave/spacewave/db/block/refscan"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
@@ -223,6 +226,67 @@ func TestCollectorFreesIntent(t *testing.T) {
 		}
 		if _, err := freesStart(t, root, nil, nil, nil); err == nil {
 			t.Fatalf("intent %s accepted", data)
+		}
+	}
+}
+
+// TestPluginImportKeepsAdoption exercises the import command's lazy bus open
+// between two serve opens. Only serve may change the persisted frees switch.
+func TestPluginImportKeepsAdoption(t *testing.T) {
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	path := filepath.Join(t.TempDir(), "account.s4wave")
+	open := func(conf *volume_s4db.Config) *volume_s4db.Volume {
+		t.Helper()
+		v, err := volume_s4db.NewVolume(ctx, le, conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	closeVolume := func(v *volume_s4db.Volume) {
+		t.Helper()
+		if err := v.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Establish a completed adoption and remember the run across opens.
+	serve := &volume_s4db.Config{Path: path, StoreConfig: &store_kvtx.Config{CollectorFrees: true}}
+	v := open(serve)
+	if _, err := v.Adopt(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := v.ReadLiveness(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeVolume(v)
+
+	// Stop at bus construction, before any actual manifest is needed.
+	f := NewCollectorFrees()
+	offline := &volume_s4db.Config{Path: path}
+	cmd := buildPluginImportManifestCommand(func() cli_entrypoint.CliBus {
+		f.ConfigureVolume("account", offline)
+		return nil
+	}, f)
+	if err := cmd.Action(&cli.Context{Context: ctx}); err == nil {
+		t.Fatal("expected missing bus")
+	}
+	if !offline.GetVolumeConfig().GCDisabled() || offline.GetStoreConfig().GetCollectorFrees() {
+		t.Fatal("import must not schedule collection or enable frees")
+	}
+
+	// Both the import and the following serve must see the same completed run.
+	for _, conf := range []*volume_s4db.Config{offline, serve} {
+		v = open(conf)
+		got, _, err := v.ReadLiveness(ctx)
+		closeVolume(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.GetFrees() || got.GetAdoption() != block_gc.Adoption_ADOPTION_ADOPTED || got.GetAdoptionRun() != before.GetAdoptionRun() {
+			t.Fatalf("lost adoption across open: frees=%v adoption=%v run=%q", got.GetFrees(), got.GetAdoption(), got.GetAdoptionRun())
 		}
 	}
 }

@@ -95,7 +95,7 @@ func NewCliCommands(
 		newOSCommand(getBus),
 		newSandboxCommand(getBus),
 		newVmCommand(getBus),
-		newPluginCommand(getBus),
+		newPluginCommand(getBus, frees),
 		newDebugCommand(getBus, upgrade),
 		newBifrostCommand(),
 		newHydraCommand(),

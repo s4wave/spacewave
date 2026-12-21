@@ -20,7 +20,7 @@ func TestPluralCommandAliases(t *testing.T) {
 		{name: "account", plural: "accounts", cmd: newAccountCommand(nil)},
 		{name: "session", plural: "sessions", cmd: newSessionCommand(nil)},
 		{name: "provider", plural: "providers", cmd: newProviderCommand(nil)},
-		{name: "plugin", plural: "plugins", cmd: newPluginCommand(nil)},
+		{name: "plugin", plural: "plugins", cmd: newPluginCommand(nil, NewCollectorFrees())},
 		{name: "vm", plural: "vms", cmd: newVmCommand(nil)},
 		{name: "device", plural: "devices", cmd: newDeviceCommand(nil)},
 	}

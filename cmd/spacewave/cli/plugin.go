@@ -32,7 +32,7 @@ import (
 const defaultPluginHostObjectKey = "plugin-host"
 
 // newPluginCommand builds the plugin command group.
-func newPluginCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
+func newPluginCommand(getBus func() cli_entrypoint.CliBus, frees *CollectorFrees) *cli.Command {
 	return &cli.Command{
 		Name:    "plugin",
 		Aliases: []string{"plugins"},
@@ -45,14 +45,14 @@ func newPluginCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
 			newPluginRollbackCommand(),
 			newPluginPruneCommand(),
 			buildPluginBackgroundCommand(),
-			buildPluginImportManifestCommand(getBus),
+			buildPluginImportManifestCommand(getBus, frees),
 			newPluginApprovalsCommand(),
 		},
 	}
 }
 
 // buildPluginImportManifestCommand builds the plugin import-manifest subcommand.
-func buildPluginImportManifestCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
+func buildPluginImportManifestCommand(getBus func() cli_entrypoint.CliBus, frees *CollectorFrees) *cli.Command {
 	// Declare the import flags and return the command.
 	var dbPath string
 	var manifestID string
@@ -87,6 +87,9 @@ func buildPluginImportManifestCommand(getBus func() cli_entrypoint.CliBus) *cli.
 			},
 		},
 		Action: func(c *cli.Context) error {
+			// The lazy bus can open account volumes during an offline import.
+			// Keep their existing counts valid until serve resumes collection.
+			frees.SetPreserveOnImport()
 			return runPluginImportManifest(c.Context, getBus, dbPath, targetDBPath, manifestID, objectKey)
 		},
 	}

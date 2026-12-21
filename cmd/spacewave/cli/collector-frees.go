@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/refscan"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/sirupsen/logrus"
 )
@@ -27,8 +28,8 @@ import (
 // also records the online front proof (--collector-verify-online), which a
 // Volume holding unverified lists needs before it frees anything. Serve loads
 // the intent before it builds the bus, and ConfigureVolume reads it as each
-// Volume opens. A Volume the intent does not name, and every Volume a process
-// other than serve opens, keeps frees off. The Volume records the switch: an
+// Volume opens. Offline plugin imports preserve the recorded switch without
+// running sweeps. Other opens default to frees off. The Volume records the switch: an
 // open that turns frees on returns it to unadopted, so it counts every holder
 // again before its first free, and an open with frees off turns them off.
 type CollectorFrees struct {
@@ -54,6 +55,8 @@ type CollectorFrees struct {
 	// verifyOnlineOff clears it.
 	verifyOnline, verifyOnlineOff bool
 
+	// preserveOnImport is set before the import command builds its local bus.
+	preserveOnImport bool
 	// root is the state root Load read the intent from, empty before Load.
 	root string
 	// intent is the applied intent, nil before Load. It does not change
@@ -282,12 +285,39 @@ func (f *CollectorFrees) Check(le *logrus.Entry, busRoot string) error {
 	return nil
 }
 
+// SetPreserveOnImport keeps persisted collector-frees switches intact and
+// disables periodic collection when an offline import command builds its bus.
+func (f *CollectorFrees) SetPreserveOnImport() {
+	f.preserveOnImport = true
+}
+
 // ConfigureVolume turns frees on, under the hold-until-free rule they run
 // under, for an s4db Volume the intent names in its state root.
 func (f *CollectorFrees) ConfigureVolume(id string, conf config.Config) {
 	// Find a named s4db Volume by its directory and file name.
 	volumeConf, ok := conf.(*volume_s4db.Config)
-	if !ok || f.intent == nil {
+	if !ok {
+		return
+	}
+
+	// Import writes must honor existing root holds. Leave the persisted
+	// switch alone and disable periodic collection in this short-lived bus.
+	if f.intent == nil {
+		if f.preserveOnImport {
+			store := volumeConf.GetStoreConfig().CloneVT()
+			if store == nil {
+				store = &store_kvtx.Config{}
+			}
+			store.CollectorFrees = false
+			store.PreserveCollectorFrees = true
+			volumeConf.StoreConfig = store
+			ctrl := volumeConf.GetVolumeConfig().CloneVT()
+			if ctrl == nil {
+				ctrl = &volume_controller.Config{}
+			}
+			ctrl.GcIntervalDur = "0s"
+			volumeConf.VolumeConfig = ctrl
+		}
 		return
 	}
 	path := filepath.Clean(volumeConf.GetPath())
