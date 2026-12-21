@@ -195,9 +195,7 @@ func runAdoptPerfFixture(t *testing.T, paced bool) {
 	var fgWriteLat []time.Duration
 	var fgErr atomic.Value
 
-	fgWG.Add(1)
-	go func() {
-		defer fgWG.Done()
+	fgWG.Go(func() {
 		ticker := time.NewTicker(5 * time.Millisecond)
 		defer ticker.Stop()
 		var seq uint64
@@ -255,7 +253,7 @@ func runAdoptPerfFixture(t *testing.T, paced bool) {
 				}
 			}
 		}
-	}()
+	})
 
 	// Snapshot counters before Adopt.
 	runtime.GC()

@@ -157,9 +157,7 @@ func TestAdoptBackgroundInterruptResumeAndConcurrentWrites(t *testing.T) {
 	fgCtx, fgCancel := context.WithCancel(ctx)
 	var fgWG sync.WaitGroup
 	var fgErr atomic.Value
-	fgWG.Add(1)
-	go func() {
-		defer fgWG.Done()
+	fgWG.Go(func() {
 		var prev *block.BlockRef
 		for seq := uint64(1); fgCtx.Err() == nil; seq++ {
 			buf := make([]byte, 64)
@@ -182,7 +180,7 @@ func TestAdoptBackgroundInterruptResumeAndConcurrentWrites(t *testing.T) {
 			}
 			time.Sleep(2 * time.Millisecond)
 		}
-	}()
+	})
 
 	// Second pass: resume paced background adoption to completion.
 	if _, err := v.Adopt(withBackgroundAdopt(ctx)); err != nil {
@@ -200,7 +198,7 @@ func TestAdoptBackgroundInterruptResumeAndConcurrentWrites(t *testing.T) {
 	vclk.Add(block_gc.DefaultGrace + time.Second)
 	collectAll(t, v)
 	requireAudit(t, v, 0)
-	for i := 0; i < numLeaves; i++ {
+	for i := range numLeaves {
 		got, found, err := v.GetBlock(ctx, leaves[i])
 		if err != nil || !found || !bytes.Equal(got, leafData[i]) {
 			t.Fatalf("leaf %d: found=%v err=%v", i, found, err)
