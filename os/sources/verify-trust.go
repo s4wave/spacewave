@@ -245,7 +245,7 @@ func (v *CompositeTrustVerifier) runGPGV(ctx context.Context, tmpDir, keyringPat
 	}
 
 	// Require explicit VALIDSIG status line to confirm cryptographic validity.
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		if strings.HasPrefix(line, "[GNUPG:] VALIDSIG ") {
 			fields := strings.Fields(line)
 			if len(fields) >= 3 {
@@ -262,25 +262,25 @@ func UnwrapPGPClearsign(doc []byte) ([]byte, bool) {
 	// Locate the clearsigned header and blank separator line before the body.
 	text := strings.ReplaceAll(string(doc), "\r\n", "\n")
 	header := "-----BEGIN PGP SIGNED MESSAGE-----\n"
-	idx := strings.Index(text, header)
-	if idx < 0 {
+	_, after, ok := strings.Cut(text, header)
+	if !ok {
 		return nil, false
 	}
-	rest := text[idx+len(header):]
+	rest := after
 
 	// Split the clearsigned body from the detached signature block.
-	sep := strings.Index(rest, "\n\n")
-	if sep < 0 {
+	_, after0, ok0 := strings.Cut(rest, "\n\n")
+	if !ok0 {
 		return nil, false
 	}
-	bodyAndSig := rest[sep+2:]
-	sigIdx := strings.Index(bodyAndSig, "\n-----BEGIN PGP SIGNATURE-----")
-	if sigIdx < 0 {
+	bodyAndSig := after0
+	before1, _, ok1 := strings.Cut(bodyAndSig, "\n-----BEGIN PGP SIGNATURE-----")
+	if !ok1 {
 		return nil, false
 	}
 
 	// Reverse RFC 4880 "- " dash escaping on body lines.
-	rawLines := strings.Split(bodyAndSig[:sigIdx], "\n")
+	rawLines := strings.Split(before1, "\n")
 	for i, l := range rawLines {
 		rawLines[i] = strings.TrimPrefix(l, "- ")
 	}
@@ -317,19 +317,19 @@ func splitEd25519Envelope(doc []byte) ([]byte, []byte, bool) {
 		return nil, nil, false
 	}
 	rest := s[len(head):]
-	mIdx := strings.Index(rest, mid)
-	if mIdx < 0 {
+	before, after, ok := strings.Cut(rest, mid)
+	if !ok {
 		return nil, nil, false
 	}
 
 	// Extract the payload and decode the hex signature before the trailer.
-	payload := []byte(rest[:mIdx])
-	sigPart := rest[mIdx+len(mid):]
-	tIdx := strings.Index(sigPart, tail)
-	if tIdx < 0 {
+	payload := []byte(before)
+	sigPart := after
+	before0, _, ok0 := strings.Cut(sigPart, tail)
+	if !ok0 {
 		return nil, nil, false
 	}
-	sig, err := hex.DecodeString(strings.TrimSpace(sigPart[:tIdx]))
+	sig, err := hex.DecodeString(strings.TrimSpace(before0))
 	if err != nil {
 		return nil, nil, false
 	}

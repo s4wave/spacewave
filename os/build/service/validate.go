@@ -55,7 +55,7 @@ func ValidateWorldObjectKey(raw string) (string, error) {
 	}
 
 	// Ensure every slash-separated path segment is non-empty and free of dot traversal.
-	for _, seg := range strings.Split(trimmed, "/") {
+	for seg := range strings.SplitSeq(trimmed, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
 		}

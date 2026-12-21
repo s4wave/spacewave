@@ -2,6 +2,7 @@ package os_build_service
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -298,8 +299,8 @@ func StartLocalSandboxWorker(
 	// Track cleanup callbacks in reverse startup order so partial failures clean up.
 	var cleanups []func()
 	rollback := func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanups[i]()
+		for _, cleanup := range slices.Backward(cleanups) {
+			cleanup()
 		}
 	}
 

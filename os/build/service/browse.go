@@ -334,7 +334,7 @@ func resolveUnixFSChildTree(root *unixfs_block.FSTree, cleanPath string) (*unixf
 	// Walk every path segment using LookupFollowDirent.
 	cur := root
 	var lastEnt *unixfs_block.Dirent
-	for _, seg := range strings.Split(cleanPath, "/") {
+	for seg := range strings.SplitSeq(cleanPath, "/") {
 		if seg == "" {
 			continue
 		}
@@ -365,10 +365,8 @@ func cleanBrowsePath(raw string) (string, error) {
 	if cleaned == "." {
 		return "", nil
 	}
-	for _, seg := range strings.Split(cleaned, "/") {
-		if seg == ".." {
-			return "", errors.Wrapf(os_build.ErrInvalidSpec, "path traversal rejected in %q", raw)
-		}
+	if slices.Contains(strings.Split(cleaned, "/"), "..") {
+		return "", errors.Wrapf(os_build.ErrInvalidSpec, "path traversal rejected in %q", raw)
 	}
 	return cleaned, nil
 }

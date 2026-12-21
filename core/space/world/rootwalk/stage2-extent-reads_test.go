@@ -685,9 +685,7 @@ func runStage2ExtentPass(
 	var fgLat []time.Duration
 	var fgWg sync.WaitGroup
 	if withFG && len(fix.fgRefs) > 0 {
-		fgWg.Add(1)
-		go func() {
-			defer fgWg.Done()
+		fgWg.Go(func() {
 			for i := 0; fgCtx.Err() == nil; i++ {
 				ref := fix.fgRefs[i%len(fix.fgRefs)]
 				t0 := time.Now()
@@ -696,7 +694,7 @@ func runStage2ExtentPass(
 					fgLat = append(fgLat, time.Since(t0))
 				}
 			}
-		}()
+		})
 	}
 
 	// Measure Pass 1 and Pass 2.

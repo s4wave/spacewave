@@ -167,10 +167,8 @@ func validateDisposableHostPathLexical(label, rawPath string) error {
 	if trimmed == "" || !strings.HasPrefix(trimmed, "/") {
 		return errors.Wrapf(ErrHostRootForbidden, "%s %q must be an absolute path outside host /", label, rawPath)
 	}
-	for _, seg := range strings.Split(trimmed, "/") {
-		if seg == ".." {
-			return errors.Wrapf(ErrHostRootForbidden, "%s %q cannot contain parent traversal", label, rawPath)
-		}
+	if slices.Contains(strings.Split(trimmed, "/"), "..") {
+		return errors.Wrapf(ErrHostRootForbidden, "%s %q cannot contain parent traversal", label, rawPath)
 	}
 	return validateResolvedHostPath(label, filepath.Clean(trimmed))
 }
@@ -940,10 +938,8 @@ func ensureParentHandle(ctx context.Context, rootHandle *unixfs.FSHandle, clean 
 func sanitizeTarPath(raw string) (string, error) {
 	// Reject explicit parent-directory traversal before path cleaning.
 	trimmed := strings.TrimSpace(raw)
-	for _, part := range strings.Split(trimmed, "/") {
-		if part == ".." {
-			return "", errors.Wrapf(ErrHostRootForbidden, "tar entry %q attempts path traversal", raw)
-		}
+	if slices.Contains(strings.Split(trimmed, "/"), "..") {
+		return "", errors.Wrapf(ErrHostRootForbidden, "tar entry %q attempts path traversal", raw)
 	}
 	clean := strings.TrimPrefix(path.Clean("/"+trimmed), "/")
 	if clean == "." {

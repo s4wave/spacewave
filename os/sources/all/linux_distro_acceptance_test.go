@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -546,9 +547,7 @@ func TestRealOfficialDebianBookwormAPTStageAndBootLinux(t *testing.T) {
 
 	// Fail closed on a tampered real .deb blob before staging.
 	tamperedBlobs := make(map[string][]byte, len(debBlobs))
-	for k, v := range debBlobs {
-		tamperedBlobs[k] = v
-	}
+	maps.Copy(tamperedBlobs, debBlobs)
 	firstPkg := basePlan.Packages[0]
 	orig := debBlobs[path.Base(firstPkg.Filename)]
 	bad := append([]byte(nil), orig...)
@@ -572,12 +571,8 @@ func TestRealOfficialDebianBookwormAPTStageAndBootLinux(t *testing.T) {
 	kernDebs := loadArtifactDir(t, filepath.Join(debDir, "kernel-pool"), ".deb")
 	if len(kernDebs) > 0 {
 		allDebs := make(map[string][]byte, len(debBlobs)+len(kernDebs))
-		for k, v := range debBlobs {
-			allDebs[k] = v
-		}
-		for k, v := range kernDebs {
-			allDebs[k] = v
-		}
+		maps.Copy(allDebs, debBlobs)
+		maps.Copy(allDebs, kernDebs)
 		kernProfile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderDebian, os_sources.ProviderDebian)
 		kernRCfg := *baseRCfg
 		kernRCfg.RequestedPackages = []string{kernPkg}
@@ -785,9 +780,7 @@ func TestRealOfficialArchCoreStageAndBootLinux(t *testing.T) {
 
 	// Fail closed on a tampered Arch package signature.
 	badSigs := make(map[string][]byte, len(pkgSigs))
-	for k, v := range pkgSigs {
-		badSigs[k] = v
-	}
+	maps.Copy(badSigs, pkgSigs)
 	firstPkg := plan.Packages[0]
 	tamperedSig := append([]byte(nil), pkgSigs[firstPkg.Filename]...)
 	if len(tamperedSig) > 0 {
@@ -928,9 +921,7 @@ func TestRealOfficialGentooBinhostStageAndBootLinux(t *testing.T) {
 
 	// Fail closed on a tampered official .gpkg.tar archive.
 	tampered := make(map[string][]byte, len(gpkgBlobs))
-	for k, v := range gpkgBlobs {
-		tampered[k] = v
-	}
+	maps.Copy(tampered, gpkgBlobs)
 	firstPkg := plan.Packages[0]
 	orig := gpkgBlobs[path.Base(firstPkg.Filename)]
 	bad := append([]byte(nil), orig...)

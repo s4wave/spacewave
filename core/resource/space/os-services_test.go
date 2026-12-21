@@ -143,7 +143,7 @@ func TestCheckSpaceAuthorizationScaling(t *testing.T) {
 		roles := make(map[string]sobject.SOParticipantRole, n+2)
 		roles[hostPeer.String()] = sobject.SOParticipantRole_SOParticipantRole_WRITER
 		roles[remotePeer.String()] = sobject.SOParticipantRole_SOParticipantRole_WRITER
-		for i := 0; i < n; i++ {
+		for range n {
 			roles[newSpaceTestPeerID(t).String()] = sobject.SOParticipantRole_SOParticipantRole_READER
 		}
 		body := &stubSpaceBody{

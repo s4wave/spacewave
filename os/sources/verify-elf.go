@@ -197,7 +197,7 @@ func classifyInterpreterABI(interp string) UserspaceABI {
 // .modinfo section and returns the kernel release prefix from vermagic=.
 func parseModinfoVermagic(raw []byte) string {
 	// Split NUL-delimited modinfo records and extract the first token of vermagic.
-	for _, entry := range bytes.Split(raw, []byte{0}) {
+	for entry := range bytes.SplitSeq(raw, []byte{0}) {
 		s := string(entry)
 		if val, ok := strings.CutPrefix(s, "vermagic="); ok {
 			fields := strings.Fields(val)

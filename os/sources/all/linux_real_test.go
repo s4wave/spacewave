@@ -173,8 +173,8 @@ func copyWithDeps(t *testing.T, root, binPath string, copied map[string]struct{}
 	if err != nil {
 		return
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, field := range strings.Fields(line) {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		for field := range strings.FieldsSeq(line) {
 			if strings.HasPrefix(field, "/") {
 				depReal, rErr := filepath.EvalSymlinks(field)
 				if rErr != nil {

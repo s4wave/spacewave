@@ -67,7 +67,7 @@ func ParseRelease(data []byte) (*ReleaseFile, error) {
 func parseReleaseChecksums(raw string) map[string]IndexEntry {
 	// Extract each valid 3-column checksum record into a path-keyed map.
 	out := make(map[string]IndexEntry)
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue

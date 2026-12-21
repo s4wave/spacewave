@@ -353,11 +353,10 @@ func (v *spillVisited) Finished(ctx context.Context, keys []refwalk.VisitKey) ([
 	})
 
 	// Probe runs from newest to oldest, stopping early once every query is resolved.
-	for rIdx := len(v.runs) - 1; rIdx >= 0; rIdx-- {
+	for _, run := range slices.Backward(v.runs) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		run := v.runs[rIdx]
 
 		// Filter to still-unresolved queries that pass this run's exact-negative Bloom filter.
 		var candidates []int
@@ -499,11 +498,11 @@ func (v *spillVisited) Reached(ctx context.Context, ref *block.BlockRef) (typed,
 		return mask&^1 != 0, mask&1 != 0, nil
 	}
 	key := encodeSpillRef(ref)
-	for rIdx := len(v.runs) - 1; rIdx >= 0; rIdx-- {
+	for _, run := range slices.Backward(v.runs) {
 		if err := ctx.Err(); err != nil {
 			return false, false, err
 		}
-		run := v.runs[rIdx]
+
 		if !spillBloomMayContain(run.bloom, key) {
 			v.stats.BloomSkips++
 			continue

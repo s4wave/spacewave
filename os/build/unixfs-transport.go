@@ -675,7 +675,7 @@ func validateSymlinkTargetWithPolicy(
 	trimmed := strings.TrimPrefix(target, "/")
 	var parts []string
 	if trimmed != "" {
-		for _, seg := range strings.Split(trimmed, "/") {
+		for seg := range strings.SplitSeq(trimmed, "/") {
 			if seg != "" {
 				parts = append(parts, seg)
 			}

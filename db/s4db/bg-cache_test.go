@@ -190,9 +190,7 @@ func TestBGBlockCacheSnapshotConcurrencyAndReopen(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
 	for w := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			batch := make([][]byte, 64)
 			for round := range 8 {
 				for j := range batch {
@@ -212,7 +210,7 @@ func TestBGBlockCacheSnapshotConcurrencyAndReopen(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errCh)

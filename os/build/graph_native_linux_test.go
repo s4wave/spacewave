@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1295,21 +1296,13 @@ func disablePackageInConfig(rawCfg []byte, sym string) []byte {
 func clonePins(src *os_build_showinfo.BuildPins) *os_build_showinfo.BuildPins {
 	cp := *src
 	cp.PackageConfigDigests = make(map[string]string, len(src.PackageConfigDigests))
-	for k, v := range src.PackageConfigDigests {
-		cp.PackageConfigDigests[k] = v
-	}
+	maps.Copy(cp.PackageConfigDigests, src.PackageConfigDigests)
 	cp.PatchDigests = make(map[string]string, len(src.PatchDigests))
-	for k, v := range src.PatchDigests {
-		cp.PatchDigests[k] = v
-	}
+	maps.Copy(cp.PatchDigests, src.PatchDigests)
 	cp.HashFileDigests = make(map[string]string, len(src.HashFileDigests))
-	for k, v := range src.HashFileDigests {
-		cp.HashFileDigests[k] = v
-	}
+	maps.Copy(cp.HashFileDigests, src.HashFileDigests)
 	cp.SourceDigests = make(map[string]string, len(src.SourceDigests))
-	for k, v := range src.SourceDigests {
-		cp.SourceDigests[k] = v
-	}
+	maps.Copy(cp.SourceDigests, src.SourceDigests)
 	return &cp
 }
 

@@ -2,6 +2,7 @@ package resource_space
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"strings"
@@ -136,8 +137,8 @@ func (r *SpaceResource) Close() {
 	r.closeMu.Unlock()
 
 	// Invoke teardown callbacks in LIFO order outside closeMu.
-	for i := len(hooks) - 1; i >= 0; i-- {
-		hooks[i]()
+	for _, hook := range slices.Backward(hooks) {
+		hook()
 	}
 }
 

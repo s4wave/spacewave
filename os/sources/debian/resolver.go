@@ -401,13 +401,13 @@ func parseDepClauses(expr string) []depClause {
 		return nil
 	}
 	var out []depClause
-	for _, rawClause := range strings.Split(expr, ",") {
+	for rawClause := range strings.SplitSeq(expr, ",") {
 		rawClause = strings.TrimSpace(rawClause)
 		if rawClause == "" {
 			continue
 		}
 		var alts []depAlt
-		for _, rawAlt := range strings.Split(rawClause, "|") {
+		for rawAlt := range strings.SplitSeq(rawClause, "|") {
 			if alt, ok := parseDepAlt(rawAlt); ok {
 				alts = append(alts, alt)
 			}
@@ -427,9 +427,9 @@ func parseDepAlt(raw string) (depAlt, bool) {
 		return depAlt{}, false
 	}
 	namePart, op, ver := s, "", ""
-	if lIdx := strings.IndexByte(s, '('); lIdx >= 0 {
-		namePart = strings.TrimSpace(s[:lIdx])
-		constraint := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s[lIdx+1:]), ")"))
+	if before, after, ok := strings.Cut(s, "("); ok {
+		namePart = strings.TrimSpace(before)
+		constraint := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(after), ")"))
 		if fields := strings.Fields(constraint); len(fields) >= 2 {
 			op, ver = fields[0], fields[1]
 		}

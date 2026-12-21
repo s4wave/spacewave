@@ -375,9 +375,7 @@ func MaterializeResolvedInputs(
 		if err != nil {
 			return nil, err
 		}
-		for k, ref := range copied {
-			materialized[k] = ref
-		}
+		maps.Copy(materialized, copied)
 	}
 
 	// Materialize verified Git commits, Git worktrees, and override fragments into child.Engine.
@@ -1284,13 +1282,7 @@ func deriveStepResources(mode os_build.BuildMode, dev *ApprovedDevice) (uint64, 
 	if stepCPU == 0 {
 		stepCPU = minBuildMilliCPU
 	}
-	jobs := int(stepCPU / 1000)
-	if jobs < 1 {
-		jobs = 1
-	}
-	if jobs > defaultMaxBuildJobs {
-		jobs = defaultMaxBuildJobs
-	}
+	jobs := min(max(int(stepCPU/1000), 1), defaultMaxBuildJobs)
 	return stepCPU, stepMem, jobs
 }
 

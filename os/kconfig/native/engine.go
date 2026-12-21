@@ -675,7 +675,7 @@ func applyEditsToOverridesWithChoices(
 	if domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT &&
 		strings.HasPrefix(existingFragment, "#\n# Automatically generated file; DO NOT EDIT.\n# Buildroot ") {
 		delete(overrides, "BR2_DEFCONFIG")
-		for _, name := range strings.Fields(overrides["BR2_EXTERNAL_NAMES"]) {
+		for name := range strings.FieldsSeq(overrides["BR2_EXTERNAL_NAMES"]) {
 			delete(overrides, "BR2_EXTERNAL_"+name+"_PATH")
 			delete(overrides, "BR2_EXTERNAL_"+name+"_VERSION")
 		}

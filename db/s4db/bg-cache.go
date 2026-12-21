@@ -155,10 +155,7 @@ func (c *bgBlockCache) rememberGhostLocked(k bgBlockKey) {
 // readChecked allocate a fresh slice. The caller must hold c.mtx.
 func (c *bgBlockCache) takeBufLocked(n int) []byte {
 	// Reuse a compatible buffer from the free list first.
-	maxCap := n + n/2
-	if maxCap < 32<<10 {
-		maxCap = 32 << 10
-	}
+	maxCap := max(n+n/2, 32<<10)
 	for i := len(c.free) - 1; i >= 0; i-- {
 		b := c.free[i]
 		if cap(b) >= n && cap(b) <= maxCap {

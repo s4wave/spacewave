@@ -181,8 +181,8 @@ func copyPathAndLibs(t *testing.T, root, hostPath string, copiedLibs map[string]
 	if err != nil {
 		return
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, field := range strings.Fields(line) {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		for field := range strings.FieldsSeq(line) {
 			if !strings.HasPrefix(field, "/") {
 				continue
 			}
@@ -244,8 +244,8 @@ func copyToolAndLibs(t *testing.T, root, tool string, copiedLibs map[string]bool
 	if err != nil {
 		return
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, field := range strings.Fields(line) {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		for field := range strings.FieldsSeq(line) {
 			if !strings.HasPrefix(field, "/") {
 				continue
 			}
@@ -873,7 +873,7 @@ func TestBwrapHelperPackagingAndIsolatedInvocationLinux(t *testing.T) {
 
 	// Parse SPACEWAVE_KCONFIG_HELPER_BIN from --print-env output and clean up its unique dir.
 	helperBin := ""
-	for _, line := range strings.Split(strings.TrimSpace(string(pkgOut)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(pkgOut)), "\n") {
 		if val, ok := strings.CutPrefix(line, "SPACEWAVE_KCONFIG_HELPER_BIN="); ok {
 			helperBin = strings.Trim(strings.TrimSpace(val), `"'`)
 		}

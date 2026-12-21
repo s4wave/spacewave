@@ -286,9 +286,7 @@ func TestServiceSaveDraftAndEnsureHydratedNoRace(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stopCh:
@@ -300,7 +298,7 @@ func TestServiceSaveDraftAndEnsureHydratedNoRace(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 	var baseRev uint64
 	for i := range 6 {

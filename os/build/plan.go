@@ -375,12 +375,8 @@ func buildSandboxTarget(spec *BuildSpec, p sandboxStepParams) (*forge_target.Tar
 		"TERM":              "dumb",
 		"BR2_CCACHE_DIR":    "/tmp/work/ccache",
 	}
-	for k, v := range spec.Env {
-		env[k] = v
-	}
-	for k, v := range p.extraEnv {
-		env[k] = v
-	}
+	maps.Copy(env, spec.Env)
+	maps.Copy(env, p.extraEnv)
 
 	// Bind the declared non-root ToolRoot explicitly (never nil / host "/") and
 	// leave BwrapPath empty so only the Worker's trusted bwrap executes. Mount

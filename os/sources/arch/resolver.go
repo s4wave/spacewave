@@ -287,8 +287,8 @@ func parseArchDep(expr string) (string, string, string) {
 	// Match multi-character operators before single-character operators.
 	s := strings.TrimSpace(expr)
 	for _, op := range []string{">=", "<=", "=", ">", "<"} {
-		if idx := strings.Index(s, op); idx >= 0 {
-			return strings.TrimSpace(s[:idx]), op, strings.TrimSpace(s[idx+len(op):])
+		if before, after, ok := strings.Cut(s, op); ok {
+			return strings.TrimSpace(before), op, strings.TrimSpace(after)
 		}
 	}
 	return s, "", ""

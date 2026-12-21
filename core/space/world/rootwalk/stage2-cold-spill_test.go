@@ -59,7 +59,7 @@ func readCgroupMemStats() cgroupMemStats {
 		return cgroupMemStats{}
 	}
 	var relPath string
-	for _, line := range strings.Split(strings.TrimSpace(string(rawCG)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(rawCG)), "\n") {
 		if after, ok := strings.CutPrefix(line, "0::"); ok {
 			relPath = strings.TrimSpace(after)
 			break
@@ -93,7 +93,7 @@ func readCgroupMemStats() cgroupMemStats {
 
 	// Parse anon, file, pgscan, and pgsteal from memory.stat.
 	if b, err := os.ReadFile(filepath.Join(base, "memory.stat")); err == nil {
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) != 2 {
 				continue
@@ -213,7 +213,7 @@ func loadShadowFixture(t *testing.T, dir string) *shadowFixture {
 
 	// Reconstruct dbPath, Space heads, Space bases, and foreground BlockRefs.
 	fix := &shadowFixture{}
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
 		key, val, ok := strings.Cut(line, "=")
 		if !ok {
 			continue
@@ -321,9 +321,7 @@ func runColdSpillDAG(
 	fgCtx, fgCancel := context.WithCancel(ctx)
 	defer fgCancel()
 	if fgVol != nil && len(fgRefs) > 0 {
-		fgWg.Add(1)
-		go func() {
-			defer fgWg.Done()
+		fgWg.Go(func() {
 			fgRng := rand.New(rand.NewPCG(9001, 1337))
 			idx := 0
 			for fgCtx.Err() == nil {
@@ -351,7 +349,7 @@ func runColdSpillDAG(
 					fgLat[slot] = d
 				}
 			}
-		}()
+		})
 	}
 
 	// Allocate a fixed 64-entry reusable batch of BlockRefs so harness RAM stays ~0 MiB.

@@ -1,6 +1,7 @@
 package os_build
 
 import (
+	"maps"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -96,9 +97,7 @@ func (p *BoardSpecParams) BuildWholeBoardSpec() (*BuildSpec, error) {
 	env := map[string]string{
 		"BR2_EXTERNAL": sandboxSkiffOSRoot + "/configs-base/pre/buildroot_ext",
 	}
-	for k, v := range p.ExtraEnv {
-		env[k] = v
-	}
+	maps.Copy(env, p.ExtraEnv)
 
 	// Build and validate the BuildSpec reusing PlanWholeBuild's unmodified default scripts.
 	spec := &BuildSpec{

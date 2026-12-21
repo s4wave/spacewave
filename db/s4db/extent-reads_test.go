@@ -822,7 +822,7 @@ func readProcIOSnapshot() procIOSnapshot {
 		return procIOSnapshot{}
 	}
 	st := procIOSnapshot{supported: true}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		parts := strings.SplitN(line, ":", 2)
 		if len(parts) != 2 {
 			continue
@@ -976,9 +976,7 @@ func TestExtentReadsBench(t *testing.T) {
 		var fgLat []time.Duration
 		var fgWg sync.WaitGroup
 		if tc.withFG && len(fgKeys) > 0 {
-			fgWg.Add(1)
-			go func() {
-				defer fgWg.Done()
+			fgWg.Go(func() {
 				for i := 0; fgCtx.Err() == nil; i++ {
 					t0 := time.Now()
 					_, _, err := db.lookup(st, fgKeys[i%len(fgKeys)])
@@ -986,7 +984,7 @@ func TestExtentReadsBench(t *testing.T) {
 						fgLat = append(fgLat, time.Since(t0))
 					}
 				}
-			}()
+			})
 		}
 
 		// Build the batch list for this case (exact recorded batches or regrouped chunks).

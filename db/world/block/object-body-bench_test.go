@@ -104,7 +104,7 @@ func procMemoryMiB() (rssMiB, hwmMiB float64) {
 	if err != nil {
 		return 0, 0
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
@@ -130,10 +130,7 @@ func percentileUs(samples []int64, p float64) float64 {
 	}
 	sorted := slices.Clone(samples)
 	slices.Sort(sorted)
-	idx := int(float64(len(sorted)-1) * p / 100.0)
-	if idx < 0 {
-		idx = 0
-	}
+	idx := max(int(float64(len(sorted)-1)*p/100.0), 0)
 	if idx >= len(sorted) {
 		idx = len(sorted) - 1
 	}

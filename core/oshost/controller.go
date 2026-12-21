@@ -498,11 +498,9 @@ func (c *Controller) cancelAllActive() {
 func (c *Controller) runRevocationMonitor(ctx context.Context) {
 	// Run the policy watcher alongside the dynamic Space membership watcher.
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		c.watchPolicyRevocation(ctx)
-	}()
+	})
 
 	// Re-bind the Space membership watcher whenever the active SpaceResource changes.
 	var watchCancel context.CancelFunc

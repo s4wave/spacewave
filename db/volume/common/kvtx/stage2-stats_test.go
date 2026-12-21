@@ -49,7 +49,7 @@ func TestStage2StatsGaugesAndCounters(t *testing.T) {
 	}
 
 	// Run all three slices across both walkers and confirm gauges return to zero.
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if _, err := vol.runStage2Slice(context.Background(), nil); err != nil {
 			t.Fatalf("slice %d: %v", i, err)
 		}

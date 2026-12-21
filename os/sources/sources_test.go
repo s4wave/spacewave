@@ -518,7 +518,7 @@ func TestStreamingLimitsAndUniqueJobKeys(t *testing.T) {
 
 	// Confirm NewStageJobKey generates collision-free ULID keys across reopens.
 	seen := make(map[string]struct{}, 32)
-	for i := 0; i < 32; i++ {
+	for range 32 {
 		k := NewStageJobKey("debian-stage")
 		if _, dup := seen[k]; dup {
 			t.Fatalf("duplicate stage job key generated: %q", k)

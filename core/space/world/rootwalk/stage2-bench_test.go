@@ -496,9 +496,7 @@ func runStage2Once(t *testing.T, fix *benchFixture, bgCacheBytes int, sliceBudge
 	fgCtx, fgCancel := context.WithCancel(ctx)
 	defer fgCancel()
 	if withConcurrentFG {
-		fgWg.Add(1)
-		go func() {
-			defer fgWg.Done()
+		fgWg.Go(func() {
 			idx := 0
 			for fgCtx.Err() == nil {
 				ref := fix.fgRefs[idx%len(fix.fgRefs)]
@@ -515,7 +513,7 @@ func runStage2Once(t *testing.T, fix *benchFixture, bgCacheBytes int, sliceBudge
 					fgLat = append(fgLat, time.Since(t0))
 				}
 			}
-		}()
+		})
 	}
 
 	// Snapshot GC, CPU, and memory counters before Pass 1.

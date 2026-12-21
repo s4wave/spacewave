@@ -2,6 +2,7 @@ package os_build_service
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -997,12 +998,10 @@ func (s *Service) startRunMonitor(run *managedRun) {
 	// Create a cancellable monitor context bound to the service lifecycle.
 	watchCtx, cancel := context.WithCancel(s.bgCtx)
 	run.setWatchCancel(cancel)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		defer cancel()
 		s.monitorRunLoop(watchCtx, run)
-	}()
+	})
 }
 
 // monitorRunLoop watches child Space World revisions with WaitSeqno and
@@ -1529,9 +1528,7 @@ func (s *Service) previousGraphAndCache(
 		return prevGraph, nil
 	}
 	cacheCopy := make(map[string]os_build_showinfo.CachedArtifact, len(perChild))
-	for k, v := range perChild {
-		cacheCopy[k] = v
-	}
+	maps.Copy(cacheCopy, perChild)
 	return prevGraph, cacheCopy
 }
 

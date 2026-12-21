@@ -167,11 +167,9 @@ func (s *Service) SubmitPlanBuild(
 	s.opMu.Unlock()
 
 	// Run planning asynchronously on s.bgCtx so client disconnect never cancels it.
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		s.executePlanOperation(opKey, op.CloneVT(), planReq)
-	}()
+	})
 	return &SubmitPlanBuildResponse{
 		OperationKey: opKey,
 		Operation:    op.CloneVT(),
@@ -328,11 +326,9 @@ func (s *Service) SubmitStartBuild(
 
 	// Mirror live BuildRunSnapshot transitions onto the persisted BuildOperation.
 	if run, ok := s.getRun(op.GetRunId()); ok {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		s.wg.Go(func() {
 			s.mirrorRunToOperation(opKey, run)
-		}()
+		})
 	}
 	return &SubmitStartBuildResponse{
 		OperationKey: opKey,

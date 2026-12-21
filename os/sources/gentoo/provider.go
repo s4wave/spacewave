@@ -592,9 +592,7 @@ func writePortageVDB(
 		"SIZE":     []byte(strconv.FormatInt(pkg.InstalledSize, 10) + "\n"),
 		"CONTENTS": []byte(strings.Join(contents, "\n") + "\n"),
 	}
-	for k, v := range meta {
-		files[k] = v
-	}
+	maps.Copy(files, meta)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		fullPath := vdbDir + "/" + name
 		data := files[name]

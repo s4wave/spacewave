@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -369,9 +370,7 @@ func buildShowInfoSandboxSpec(
 		"SW_LINUX_CFG_DIGEST":     spec.LinuxConfigDigest,
 		"SW_TOOLROOT_DIGEST":      spec.ToolRoot.Digest,
 	}
-	for k, v := range spec.Env {
-		env[k] = v
-	}
+	maps.Copy(env, spec.Env)
 
 	// Scale CPU and memory from spec (derived from approved Device), never starving at 512 MiB.
 	milliCPU := spec.MilliCPU

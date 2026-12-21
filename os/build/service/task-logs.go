@@ -149,8 +149,8 @@ func readTaskLogState(
 					level = "info"
 				}
 				ts := entry.GetTimestamp()
-				rawLines := strings.Split(strings.TrimRight(entry.GetMessage(), "\n"), "\n")
-				for _, line := range rawLines {
+				rawLines := strings.SplitSeq(strings.TrimRight(entry.GetMessage(), "\n"), "\n")
+				for line := range rawLines {
 					seq++
 					if strings.Contains(line, sandboxTruncatedMarker) {
 						out.truncated = true

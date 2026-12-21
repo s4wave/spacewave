@@ -338,7 +338,7 @@ func stageDebianDebsInSandbox(debsDir, outDir string) (int, string, error) {
 	var statusBuf bytes.Buffer
 	files := make(map[string][]byte)
 	symlinks := make(map[string]string)
-	for _, line := range strings.Split(strings.TrimSpace(string(orderBytes)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(orderBytes)), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
 			continue

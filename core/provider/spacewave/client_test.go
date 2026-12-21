@@ -72,7 +72,7 @@ func TestClientConstructorsUseExplicitSigningEnvPrefix(t *testing.T) {
 	var verified int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var hdrs []string
-		for _, k := range strings.Split(r.Header.Get("X-Signed-Headers"), ",") {
+		for k := range strings.SplitSeq(r.Header.Get("X-Signed-Headers"), ",") {
 			if k != "" {
 				hdrs = append(hdrs, k+"="+r.Header.Get(k))
 			}

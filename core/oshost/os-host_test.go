@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,9 +102,7 @@ type dynamicSharedObject struct {
 func newDynamicSharedObject(localPeer peer.ID, initialRoles map[string]sobject.SOParticipantRole) *dynamicSharedObject {
 	// Copy the initial role map into the first immutable state snapshot.
 	cp := make(map[string]sobject.SOParticipantRole, len(initialRoles))
-	for k, v := range initialRoles {
-		cp[k] = v
-	}
+	maps.Copy(cp, initialRoles)
 	snap := &dynamicSpaceState{roles: cp}
 	return &dynamicSharedObject{
 		localPeer: localPeer,
@@ -136,9 +135,7 @@ func (d *dynamicSharedObject) setRole(peerID peer.ID, role sobject.SOParticipant
 	d.mu.Lock()
 	d.roles[peerID.String()] = role
 	next := make(map[string]sobject.SOParticipantRole, len(d.roles))
-	for k, v := range d.roles {
-		next[k] = v
-	}
+	maps.Copy(next, d.roles)
 	d.mu.Unlock()
 	d.stateCtr.SetValue(&dynamicSpaceState{roles: next})
 	d.memBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
@@ -153,9 +150,7 @@ func (d *dynamicSharedObject) removePeer(peerID peer.ID) {
 	d.mu.Lock()
 	delete(d.roles, peerID.String())
 	next := make(map[string]sobject.SOParticipantRole, len(d.roles))
-	for k, v := range d.roles {
-		next[k] = v
-	}
+	maps.Copy(next, d.roles)
 	d.mu.Unlock()
 	d.stateCtr.SetValue(&dynamicSpaceState{roles: next})
 	d.memBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
@@ -256,7 +251,7 @@ func (e *bulkCatalogEngine) Catalog(ctx context.Context, req *os_kconfig.Evaluat
 	// Clone and append deterministic symbols to exceed 2.5 MiB serialized protobuf.
 	big := cat.CloneVT()
 	padHelp := strings.Repeat("skiffos-kconfig-catalog-payload-", 128)
-	for i := 0; i < 650; i++ {
+	for i := range 650 {
 		big.Symbols = append(big.Symbols, &os_kconfig.SymbolEntry{
 			Name:   "BR2_BULK_SYM_" + string(rune('A'+(i%26))) + "_" + hex.EncodeToString([]byte{byte(i >> 8), byte(i)}),
 			Prompt: "Bulk Kconfig symbol",

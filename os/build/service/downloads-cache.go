@@ -67,7 +67,7 @@ func EffectiveDownloadsMode(ws *os_workspace.SkiffOSWorkspace) os_workspace.Down
 func ParseBuildrootHashContent(content []byte) map[string]string {
 	// Parse each non-comment line and keep valid sha256 and sha512 digests.
 	out := make(map[string]string)
-	for _, rawLine := range strings.Split(string(content), "\n") {
+	for rawLine := range strings.SplitSeq(string(content), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -302,9 +302,7 @@ func fetchAndVerifyMissingArchives(
 		})
 	}
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for idx := range jobs {
 				if fetchCtx.Err() != nil {
 					return
@@ -316,7 +314,7 @@ func fetchAndVerifyMissingArchives(
 				}
 				results[idx] = entry
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if firstErr != nil {

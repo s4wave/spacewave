@@ -93,7 +93,7 @@ func parsePacmanDesc(raw []byte) (PackageEntry, error) {
 	// Parse "%KEY%" section headers and their line-delimited values.
 	sections := make(map[string][]string)
 	curKey := ""
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			curKey = ""

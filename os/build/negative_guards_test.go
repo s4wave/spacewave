@@ -323,7 +323,7 @@ func TestSolveMakeFailurePreservesDeclaredLogAndBoundedTail(t *testing.T) {
 	// Simulate a large (>8 KiB) make olddefconfig failure log written to /tmp/out/solve.log.
 	ts := time.Unix(1700000000, 0).UTC()
 	var logBuilder strings.Builder
-	for i := 0; i < 160; i++ {
+	for range 160 {
 		logBuilder.WriteString("make[1]: entering support/kconfig line padding for bounded tail check\n")
 	}
 	const sentinelErr = "make: *** [Makefile:1042: olddefconfig] Error 2: BR2_BROKEN_SYMBOL_TEST"

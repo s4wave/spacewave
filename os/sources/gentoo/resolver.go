@@ -557,7 +557,7 @@ func compareDotNumeric(a, b string) int {
 	ap := strings.Split(a, ".")
 	bp := strings.Split(b, ".")
 	n := max(len(ap), len(bp))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		as, bs := "0", "0"
 		if i < len(ap) {
 			as = ap[i]

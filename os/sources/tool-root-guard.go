@@ -133,28 +133,28 @@ func ResolveAndValidateHostPath(label, rawPath string, mustExist bool) (string, 
 func inspectAncestorSymlinks(label, cleaned string) error {
 	// Build ancestor prefixes from root down to cleaned.
 	parts := strings.Split(strings.TrimPrefix(cleaned, "/"), "/")
-	cur := ""
+	var cur strings.Builder
 	for _, part := range parts {
 		if part == "" {
 			continue
 		}
-		cur += "/" + part
-		info, err := os.Lstat(cur)
+		cur.WriteString("/" + part)
+		info, err := os.Lstat(cur.String())
 		if err != nil {
 			if os.IsNotExist(err) {
 				break
 			}
-			return errors.Wrapf(ErrHostRootForbidden, "%s ancestor %q stat failed: %v", label, cur, err)
+			return errors.Wrapf(ErrHostRootForbidden, "%s ancestor %q stat failed: %v", label, cur.String(), err)
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			continue
 		}
-		target, eErr := filepath.EvalSymlinks(cur)
+		target, eErr := filepath.EvalSymlinks(cur.String())
 		if eErr != nil {
-			return errors.Wrapf(ErrHostRootForbidden, "%s symlink ancestor %q cannot resolve: %v", label, cur, eErr)
+			return errors.Wrapf(ErrHostRootForbidden, "%s symlink ancestor %q cannot resolve: %v", label, cur.String(), eErr)
 		}
-		if !isPermittedOSTempAlias(cur, target) {
-			return errors.Wrapf(ErrHostRootForbidden, "%s traverses symlink %q", label, cur)
+		if !isPermittedOSTempAlias(cur.String(), target) {
+			return errors.Wrapf(ErrHostRootForbidden, "%s traverses symlink %q", label, cur.String())
 		}
 	}
 	return nil

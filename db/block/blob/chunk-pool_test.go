@@ -54,9 +54,7 @@ func TestChunkPoolLRUForgetAndClear(t *testing.T) {
 	var wg sync.WaitGroup
 	for g := range 4 {
 		owner := uint64(g + 10)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 50 {
 				p.Put(owner, i%4, []byte("xxxx"))
 				_, _ = p.Get(owner, i%4)
@@ -64,7 +62,7 @@ func TestChunkPoolLRUForgetAndClear(t *testing.T) {
 					p.Forget(owner)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if p.Size() > 10 {

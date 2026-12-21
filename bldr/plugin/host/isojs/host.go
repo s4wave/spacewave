@@ -352,8 +352,8 @@ func buildPluginResolver(distFS, assetsFS, webPkgsFS fs.FS) engine.ModuleResolve
 		if resolved == BootScriptPath {
 			return engine.ModuleSource{ID: BootScriptPath, Source: pluginIsojsBoot}, nil
 		}
-		if strings.HasPrefix(resolved, DistFsMount+"/") {
-			rel := strings.TrimPrefix(resolved, DistFsMount+"/")
+		if after, ok := strings.CutPrefix(resolved, DistFsMount+"/"); ok {
+			rel := after
 			if !fs.ValidPath(rel) {
 				return engine.ModuleSource{}, fmt.Errorf("invalid dist module path: %q", specifier)
 			}
@@ -856,7 +856,7 @@ type lastLineWriter struct {
 // Write records the last non-empty line of p and forwards p to w.
 func (l *lastLineWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
-	for _, seg := range bytes.Split(p, []byte{'\n'}) {
+	for seg := range bytes.SplitSeq(p, []byte{'\n'}) {
 		if s := strings.TrimSpace(string(seg)); s != "" {
 			l.line = s
 		}

@@ -77,12 +77,9 @@ func SendCatalogChunks(
 	catalogDigest := catalog.GetCatalogDigest()
 
 	// Emit ordered bounded slices with strict EOF on the final chunk only.
-	for idx := uint32(0); idx < totalChunks; idx++ {
+	for idx := range totalChunks {
 		start := int(idx) * chunkSize
-		end := start + chunkSize
-		if end > len(raw) {
-			end = len(raw)
-		}
+		end := min(start+chunkSize, len(raw))
 		chunk := &GetCatalogChunk{
 			ChunkIndex:    idx,
 			TotalChunks:   totalChunks,

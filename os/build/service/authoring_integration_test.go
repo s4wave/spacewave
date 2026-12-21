@@ -884,7 +884,7 @@ func allBR2ExternalDescsPresent(br2Ext string, inMounts map[string]string) bool 
 	if strings.TrimSpace(br2Ext) == "" {
 		return false
 	}
-	for _, entry := range strings.Split(br2Ext, ":") {
+	for entry := range strings.SplitSeq(br2Ext, ":") {
 		matched := false
 		for mountTarget, hostDir := range inMounts {
 			prefix := mountTarget + "/"

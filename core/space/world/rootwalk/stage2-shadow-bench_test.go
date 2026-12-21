@@ -74,7 +74,7 @@ func readProcIOStats() procIOStats {
 
 	// Parse rchar, wchar, read_bytes, and write_bytes fields.
 	st := procIOStats{Supported: true}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		parts := strings.SplitN(line, ":", 2)
 		if len(parts) != 2 {
 			continue
@@ -554,9 +554,7 @@ func runReadOnlyShadowWalk(
 	fgCtx, fgCancel := context.WithCancel(ctx)
 	defer fgCancel()
 	if fgVol != nil && len(fgRefs) > 0 {
-		fgWg.Add(1)
-		go func() {
-			defer fgWg.Done()
+		fgWg.Go(func() {
 			idx := 0
 			for fgCtx.Err() == nil {
 				ref := fgRefs[idx%len(fgRefs)]
@@ -573,7 +571,7 @@ func runReadOnlyShadowWalk(
 					fgLat = append(fgLat, time.Since(t0))
 				}
 			}
-		}()
+		})
 	}
 
 	// Snapshot baseline CPU, memory, s4db read, and Linux procfs I/O counters.

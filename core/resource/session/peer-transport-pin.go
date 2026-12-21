@@ -2,6 +2,7 @@ package resource_session
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -52,12 +53,7 @@ func pluginAllowsPeerProtocol(spaceID, protocolID string) bool {
 	if spaceID == "" || protocolID == "" || protocolID == string(s4wave_session.RemoteResourceProtocolID) {
 		return false
 	}
-	for _, seg := range strings.Split(protocolID, "/") {
-		if seg == spaceID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(protocolID, "/"), spaceID)
 }
 
 // spaceScopedStreamService wraps stream_api.SRPCStreamServiceServer for a
