@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -527,5 +528,182 @@ func TestBuildConfigPinsAndPlanGraphBuildKernelEditInvalidation(t *testing.T) {
 	}
 	if bbRK1 != bbRK2 {
 		t.Fatalf("kernel edit broke Forge reuse for unaffected pkg-busybox: %s != %s", bbRK1, bbRK2)
+	}
+}
+
+// TestGraphAssembleRestoresLinuxDepmodMetadataAndRejectsUnsafePaths exercises
+// the real nativeGraphAssembleScript against a stub Buildroot Makefile running
+// Buildroot's exact LINUX_VERSION_PROBED + LINUX_RUN_DEPMOD hook, proving that:
+//  1. Valid pkg-linux metadata restores .config, include/config/kernel.release,
+//     and a kernelrelease Makefile target before touching stamps so target-finalize
+//     runs depmod and emits modules.dep without recompiling linux.
+//  2. Unsafe stamp_dir traversal, unsafe kernel.release values, and symlinked
+//     linux build directories fail closed.
+func TestGraphAssembleRestoresLinuxDepmodMetadataAndRejectsUnsafePaths(t *testing.T) {
+	// Extract the real production nativeGraphAssembleScript from PlanGraphBuild.
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("requires make on PATH")
+	}
+	rt := newScriptedSandboxRuntime(newGraphBuildHandler())
+	h := newBuildHarness(t, harnessOptions{runtime: rt})
+	ts := time.Unix(1700000000, 0).UTC()
+	spec := seedParentWholeInputs(t, h, ts)
+	spec.Mode = os_build.BuildModeGraph
+	spec.RequiredImages = nil
+	matInputs, err := h.child.MaterializePinnedInputs(h.ctx, h.parentTB.WorldState, spec.Inputs, ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := &os_build_showinfo.BuildPins{
+		GlobalConfigDigest:   "global-depmod",
+		BuildrootRevision:    "br-rev",
+		SkiffOSRevision:      "sk-rev",
+		ContainerImageDigest: spec.ToolRoot.Digest,
+		BuildEnvDigest:       "env-1",
+		ResolverVersion:      "v1",
+	}
+	g, err := os_build_showinfo.ParseShowInfo([]byte(`{
+		"linux": {"type": "target", "version": "7.3.9", "dependencies": [], "install_images": true},
+		"rootfs-cpio": {"type": "rootfs", "version": "", "dependencies": ["linux"]}
+	}`), pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := os_build.PlanGraphBuild(spec, "depmod-check", h.child.Policy.ChildSpaceID, matInputs, g, nil, nil, os_build.GraphPlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asmCfg forge_lib_sandbox.Config
+	if err := asmCfg.UnmarshalJSON(plan.Targets["assemble"].GetExec().GetController().GetConfig()); err != nil {
+		t.Fatal(err)
+	}
+	args := asmCfg.GetSpec().GetArgs()
+	if len(args) < 2 {
+		t.Fatalf("unexpected assemble args: %v", args)
+	}
+	rawScript := args[1]
+
+	// Helper runs the real assemble script in an isolated temp root with a stub
+	// Buildroot Makefile implementing linux/linux.mk's exact LINUX_RUN_DEPMOD hook.
+	runAssemble := func(t *testing.T, metaJSON, kernelRelease, linuxConfig string, symlinkBuildDir bool) (string, error) {
+		t.Helper()
+		root := t.TempDir()
+		inDir := filepath.Join(root, "in")
+		outDir := filepath.Join(root, "out")
+		workLink := filepath.Join(root, "work")
+		brDir := filepath.Join(inDir, "buildroot")
+		cfgDir := filepath.Join(inDir, "cfg")
+		linuxPkg := filepath.Join(inDir, "pkgs", "0-linux")
+		rootfsPkg := filepath.Join(inDir, "pkgs", "1-rootfs-cpio")
+		for _, d := range []string{brDir, cfgDir, linuxPkg, rootfsPkg, outDir} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Write a stub Buildroot Makefile that evaluates LINUX_VERSION_PROBED via
+		// make -C $(O)/build/linux-7.3.9 -s kernelrelease and checks CONFIG_MODULES=y.
+		stubMakefile := strings.Join([]string{
+			"LINUX_DIR := $(O)/build/linux-7.3.9",
+			"LINUX_VERSION_PROBED = `MAKEFLAGS='$(filter-out w,$(MAKEFLAGS))' $(MAKE) -C $(LINUX_DIR) --no-print-directory -s kernelrelease 2>/dev/null`",
+			"target-finalize:",
+			"\t@mkdir -p $(O)/images",
+			"\t@ver=$(LINUX_VERSION_PROBED); \\",
+			"\t  if test -n \"$$ver\" && grep -q '^CONFIG_MODULES=y$$' $(LINUX_DIR)/.config; then \\",
+			"\t    printf 'depmod:%s\\n' \"$$ver\" > $(O)/images/modules.dep; \\",
+			"\t  else \\",
+			"\t    echo 'depmod-skipped' > $(O)/images/depmod.skipped; \\",
+			"\t  fi",
+			"rootfs-cpio:",
+			"\t@: > $(O)/images/rootfs.cpio",
+			"target-post-image:",
+			"\t@true",
+			"",
+		}, "\n")
+		if err := os.WriteFile(filepath.Join(brDir, "Makefile"), []byte(stubMakefile), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfgDir, "buildroot.config"), []byte("BR2_LINUX_KERNEL=y\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rootfsPkg, "rootfs-target.txt"), []byte("rootfs-cpio\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(linuxPkg, "meta.json"), []byte(metaJSON), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(linuxPkg, "kernel.release"), []byte(kernelRelease), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(linuxPkg, "linux.config"), []byte(linuxConfig), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if symlinkBuildDir {
+			escapeTarget := filepath.Join(root, "escape")
+			if err := os.MkdirAll(escapeTarget, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			buildDir := filepath.Join(outDir, ".work", "out", "build")
+			if err := os.MkdirAll(buildDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(escapeTarget, filepath.Join(buildDir, "linux-7.3.9")); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Relocate /tmp/in, /tmp/out, and /tmp/work inside root and execute via /bin/sh.
+		script := strings.ReplaceAll(rawScript, "/tmp/in", inDir)
+		script = strings.ReplaceAll(script, "/tmp/out", outDir)
+		script = strings.ReplaceAll(script, "/tmp/work", workLink)
+		cmd := exec.Command("/bin/sh", "-ec", script)
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"SW_BOARD=intel/x64",
+			"SW_GRAPH_DIGEST=test-graph",
+			"SW_PKG_ORDER=linux,rootfs-cpio",
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return string(out), err
+		}
+		depBytes, rerr := os.ReadFile(filepath.Join(outDir, "images", "modules.dep"))
+		if rerr != nil {
+			return string(out), rerr
+		}
+		return strings.TrimSpace(string(depBytes)), nil
+	}
+
+	// Case 1: Valid pkg-linux metadata restores .config + kernel.release + Makefile and runs depmod.
+	got, err := runAssemble(
+		t,
+		`{"pkg":"linux","stamp_dir":"build/linux-7.3.9"}`,
+		"7.3.9\n",
+		"CONFIG_MODULES=y\n# CONFIG_PRINTK_TIME is not set\n",
+		false,
+	)
+	if err != nil {
+		t.Fatalf("valid depmod assemble failed: %v\noutput:\n%s", err, got)
+	}
+	if got != "depmod:7.3.9" {
+		t.Fatalf("modules.dep marker = %q, want depmod:7.3.9", got)
+	}
+
+	// Case 2: Traversal in stamp_dir fails closed.
+	if out, err := runAssemble(t, `{"pkg":"linux","stamp_dir":"build/../escape"}`, "7.3.9\n", "CONFIG_MODULES=y\n", false); err == nil {
+		t.Fatalf("expected traversal stamp_dir to fail closed, got %q", out)
+	}
+
+	// Case 3: Unsafe kernel.release with slash or shell metacharacters fails closed.
+	if out, err := runAssemble(t, `{"pkg":"linux","stamp_dir":"build/linux-7.3.9"}`, "../7.3.9\n", "CONFIG_MODULES=y\n", false); err == nil {
+		t.Fatalf("expected traversal kernel.release to fail closed, got %q", out)
+	}
+	if out, err := runAssemble(t, `{"pkg":"linux","stamp_dir":"build/linux-7.3.9"}`, "7.3.9;id\n", "CONFIG_MODULES=y\n", false); err == nil {
+		t.Fatalf("expected shell-metachar kernel.release to fail closed, got %q", out)
+	}
+
+	// Case 4: Symlinked linux build directory fails closed.
+	if out, err := runAssemble(t, `{"pkg":"linux","stamp_dir":"build/linux-7.3.9"}`, "7.3.9\n", "CONFIG_MODULES=y\n", true); err == nil {
+		t.Fatalf("expected symlinked linux build dir to fail closed, got %q", out)
 	}
 }

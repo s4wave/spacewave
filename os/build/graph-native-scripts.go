@@ -583,11 +583,15 @@ merged=0
 rootfs_targets=""
 non_rootfs_pkgs=""
 first_pkg=""
+linux_pkgdir=""
 
 if [ -d /tmp/in/pkgs ]; then
   for d in $(ls /tmp/in/pkgs | sort -V); do
     pkgdir="/tmp/in/pkgs/$d"
     pkgname=$(printf '%s' "$d" | sed 's/^[0-9]*-//')
+    if [ "$pkgname" = "linux" ]; then
+      linux_pkgdir="$pkgdir"
+    fi
     if [ -f "$pkgdir/rootfs-target.txt" ]; then
       rt=$(cat "$pkgdir/rootfs-target.txt")
       if [ -n "$rt" ] && [ "$rt" != "rootfs-common" ]; then
@@ -665,6 +669,63 @@ if [ -n "$rootfs_targets" ] && [ -n "$BR_DIR" ] && { [ -f /tmp/in/cfg/buildroot.
     cp /tmp/in/cfg/buildroot.config "$WORK_ROOT/out/.config"
   else
     cp /tmp/in/cfg/.config "$WORK_ROOT/out/.config"
+  fi
+
+  # Restore minimal linux Kbuild metadata (.config, include/config/kernel.release,
+  # and a kernelrelease Makefile target) from pkg-linux before touching stamps
+  # so Buildroot's LINUX_RUN_DEPMOD target-finalize hook probes LINUX_VERSION_PROBED
+  # and generates modules.dep/modules.alias without recompiling linux.
+  if [ -n "$linux_pkgdir" ] && [ -f "$linux_pkgdir/kernel.release" ] && [ ! -L "$linux_pkgdir/kernel.release" ]; then
+    linux_release=$(head -n 1 "$linux_pkgdir/kernel.release" | tr -d '\r')
+    case "$linux_release" in
+      ""|.*|*/*|*..*|*[!A-Za-z0-9._+-]*)
+        fail "invalid linux kernel.release: $linux_release"
+        ;;
+    esac
+    linux_stamp_dir=""
+    if [ -f "$linux_pkgdir/meta.json" ] && [ ! -L "$linux_pkgdir/meta.json" ]; then
+      linux_stamp_dir=$(sed -n 's/.*"stamp_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$linux_pkgdir/meta.json" | head -n 1)
+    fi
+    if [ -z "$linux_stamp_dir" ]; then
+      for kcand in "$WORK_ROOT/out/build/linux" "$WORK_ROOT/out/build/linux-"*; do
+        [ -d "$kcand" ] && [ ! -L "$kcand" ] || continue
+        kbase=$(basename "$kcand")
+        case "$kbase" in
+          linux-headers|linux-headers-*|linux-firmware|linux-firmware-*) continue ;;
+          linux-pam|linux-pam-*|linux-tools|linux-tools-*) continue ;;
+          linux-backports|linux-backports-*|linux-serial-test|linux-serial-test-*) continue ;;
+        esac
+        linux_stamp_dir="build/$kbase"
+        break
+      done
+    fi
+    if [ -n "$linux_stamp_dir" ]; then
+      case "$linux_stamp_dir" in
+        build/*)
+          linux_stamp_base=${linux_stamp_dir#build/}
+          case "$linux_stamp_base" in
+            ""|.*|*/*|*..*|*[!A-Za-z0-9._+-]*)
+              fail "invalid linux stamp_dir: $linux_stamp_dir"
+              ;;
+          esac
+          ;;
+        *)
+          fail "invalid linux stamp_dir: $linux_stamp_dir"
+          ;;
+      esac
+      linux_dir="$WORK_ROOT/out/$linux_stamp_dir"
+      if [ -L "$linux_dir" ]; then
+        fail "refusing symlinked linux build dir: $linux_stamp_dir"
+      fi
+      mkdir -p "$linux_dir/include/config"
+      printf '%s\n' "$linux_release" > "$linux_dir/include/config/kernel.release"
+      if [ -f "$linux_pkgdir/linux.config" ] && [ ! -L "$linux_pkgdir/linux.config" ]; then
+        cp "$linux_pkgdir/linux.config" "$linux_dir/.config"
+      fi
+      if [ ! -f "$linux_dir/Makefile" ]; then
+        printf '.PHONY: kernelrelease\nkernelrelease:\n\t@cat include/config/kernel.release\n' > "$linux_dir/Makefile"
+      fi
+    fi
   fi
 
   # Touch all restored package stamps in Buildroot phase order so target-finalize

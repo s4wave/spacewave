@@ -304,8 +304,10 @@ func TestRealServiceIncrementalProofLinux(t *testing.T) {
 	)
 	recordSummary(libSum)
 
-	// Stage 8: Kernel-only change (kernel/override CONFIG_IKCONFIG=y -> 215 reused, 1 compiled: linux).
-	saveBoardWS(6, libCfg, "CONFIG_IKCONFIG=y\n")
+	// Stage 8: Kernel-only change (kernel/override disabling CONFIG_PRINTK_TIME
+	// from y to n -> 215 reused, 1 compiled: linux) + depmod index verification.
+	assertKernelConfigLine(t, filepath.Join(libSum.ExportDir, "linux.config"), "CONFIG_PRINTK_TIME=y", true)
+	saveBoardWS(6, libCfg, "# CONFIG_PRINTK_TIME is not set\n")
 	kernSum, kernSnap := runIncrementalProofStage(
 		t, ctx, client, wsKey, 6, libSnap.GetRunId(), "08-kernel-only",
 		uint32(len(refPkgs)-1), 1,
@@ -318,6 +320,9 @@ func TestRealServiceIncrementalProofLinux(t *testing.T) {
 	if kernSum.ArtifactDigests["bzImage"] == libSum.ArtifactDigests["bzImage"] {
 		t.Fatalf("Stage 8 kernel-only edit did not change bzImage digest")
 	}
+	assertKernelConfigLine(t, filepath.Join(kernSum.ExportDir, "linux.config"), "# CONFIG_PRINTK_TIME is not set", true)
+	assertKernelConfigLine(t, filepath.Join(kernSum.ExportDir, "linux.config"), "CONFIG_PRINTK_TIME=y", false)
+	assertKernelDepmodOutputsInCpio(t, kernSum.ExportDir)
 
 	// Stage 9: Architecture switch (BR2_x86_64=y -> BR2_aarch64=y -> 0 reused, 100% invalidation).
 	archCfg := switchBoardConfigToAarch64(libCfg)
@@ -836,6 +841,42 @@ func writeProofSummariesTSV(path string, summaries []incrementalProofStageSummar
 	_ = os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
+// assertKernelConfigLine verifies whether exactLine appears in cfgPath.
+func assertKernelConfigLine(t *testing.T, cfgPath, exactLine string, wantPresent bool) {
+	t.Helper()
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", cfgPath, err)
+	}
+	found := false
+	for line := range strings.Lines(string(raw)) {
+		if strings.TrimRight(line, "\r\n") == exactLine {
+			found = true
+			break
+		}
+	}
+	if found != wantPresent {
+		t.Fatalf("%s: line %q present=%v, want %v", cfgPath, exactLine, found, wantPresent)
+	}
+}
+
+// assertKernelDepmodOutputsInCpio verifies that modules.dep and modules.alias
+// for exportDir/kernel.release exist inside exportDir/rootfs.cpio.
+func assertKernelDepmodOutputsInCpio(t *testing.T, exportDir string) {
+	t.Helper()
+	rawRel, err := os.ReadFile(filepath.Join(exportDir, "kernel.release"))
+	if err != nil {
+		t.Fatalf("read kernel.release in %s: %v", exportDir, err)
+	}
+	rel := strings.TrimSpace(string(rawRel))
+	if rel == "" {
+		t.Fatalf("empty kernel.release in %s", exportDir)
+	}
+	cpioPath := filepath.Join(exportDir, "rootfs.cpio")
+	assertCpioPathPresence(t, cpioPath, "usr/lib/modules/"+rel+"/modules.dep", true)
+	assertCpioPathPresence(t, cpioPath, "usr/lib/modules/"+rel+"/modules.alias", true)
+}
+
 // shortHex returns the first 16 hex chars of s (or s when shorter).
 func shortHex(s string) string {
 	if len(s) > 16 {
@@ -1012,43 +1053,57 @@ func TestRealServiceIncrementalProofResumeLinux(t *testing.T) {
 		writeProofSummariesTSV(filepath.Join(exportsRoot, "proof-summary-resume.tsv"), summaries)
 	}
 
-	// Stage 6: Post-restart cold-cache hydration + leaf addition (re-enable ethtool
-	// with fresh BR2_PACKAGE_ETHTOOL_NETLINK=y -> 215 reused from disk, 1 compiled).
+	// Stage 6-7: Run leaf addition and libcurl rdeps unless SW_OS_INCREMENTAL_KERNEL_ONLY=1
+	// is set (when resuming directly from a warm Stage 7 cache).
 	leafCfg := toggleLeafSymbolInConfig(boardCfg)
 	removedCfg := disablePackageSymbol(leafCfg, "BR2_PACKAGE_ETHTOOL")
 	addedCfg := addEthtoolWithFreshOption(removedCfg)
-	saveResumedWS(4, addedCfg, "")
-	addSum, addSnap := runIncrementalProofStage(
-		t, ctx, client, wsKey, 4, prevRunID, "06-leaf-add-ethtool",
-		uint32(len(refPkgs)-1), 1,
-		filepath.Join(exportsRoot, "06-leaf-add-ethtool"),
-	)
-	recordSummary(addSum)
-	assertCpioPathPresence(t, filepath.Join(addSum.ExportDir, "rootfs.cpio"), "usr/bin/ethtool", true)
-
-	// Stage 7: Library reverse dependencies (BR2_PACKAGE_LIBCURL_VERBOSE=y -> 188 reused, 28 compiled).
 	libCfg := enableSymbolInConfig(addedCfg, "BR2_PACKAGE_LIBCURL_VERBOSE")
-	saveResumedWS(5, libCfg, "")
-	libSum, libSnap := runIncrementalProofStage(
-		t, ctx, client, wsKey, 5, addSnap.GetRunId(), "07-libcurl-rdeps",
-		uint32(len(refPkgs)-28), 28,
-		filepath.Join(exportsRoot, "07-libcurl-rdeps"),
-	)
-	recordSummary(libSum)
+	stage8PrevRunID := prevRunID
+	var prevBzDigest string
+	if strings.TrimSpace(os.Getenv("SW_OS_INCREMENTAL_KERNEL_ONLY")) != "1" {
+		saveResumedWS(4, addedCfg, "")
+		addSum, addSnap := runIncrementalProofStage(
+			t, ctx, client, wsKey, 4, prevRunID, "06-leaf-add-ethtool",
+			uint32(len(refPkgs)-1), 1,
+			filepath.Join(exportsRoot, "06-leaf-add-ethtool"),
+		)
+		recordSummary(addSum)
+		assertCpioPathPresence(t, filepath.Join(addSum.ExportDir, "rootfs.cpio"), "usr/bin/ethtool", true)
 
-	// Stage 8: Kernel-only change (kernel/override CONFIG_IKCONFIG=y -> 215 reused, 1 compiled: linux).
-	saveResumedWS(6, libCfg, "CONFIG_IKCONFIG=y\n")
+		saveResumedWS(5, libCfg, "")
+		libSum, libSnap := runIncrementalProofStage(
+			t, ctx, client, wsKey, 5, addSnap.GetRunId(), "07-libcurl-rdeps",
+			uint32(len(refPkgs)-28), 28,
+			filepath.Join(exportsRoot, "07-libcurl-rdeps"),
+		)
+		recordSummary(libSum)
+		assertKernelConfigLine(t, filepath.Join(libSum.ExportDir, "linux.config"), "CONFIG_PRINTK_TIME=y", true)
+		stage8PrevRunID = libSnap.GetRunId()
+		prevBzDigest = libSum.ArtifactDigests["bzImage"]
+	}
+
+	// Stage 8: Kernel-only change (kernel/override disabling CONFIG_PRINTK_TIME
+	// from y to n -> 215 reused, 1 compiled: linux) + depmod index verification.
+	saveResumedWS(6, libCfg, "# CONFIG_PRINTK_TIME is not set\n")
 	kernSum, kernSnap := runIncrementalProofStage(
-		t, ctx, client, wsKey, 6, libSnap.GetRunId(), "08-kernel-only",
+		t, ctx, client, wsKey, 6, stage8PrevRunID, "08-kernel-only-printk-time",
 		uint32(len(refPkgs)-1), 1,
-		filepath.Join(exportsRoot, "08-kernel-only"),
+		filepath.Join(exportsRoot, "08-kernel-only-printk-time"),
 	)
 	recordSummary(kernSum)
 	if !slices.Equal(kernSum.CompiledPackages, []string{"linux"}) {
 		t.Fatalf("Stage 8 compiled=%v, want [linux]", kernSum.CompiledPackages)
 	}
-	if kernSum.ArtifactDigests["bzImage"] == libSum.ArtifactDigests["bzImage"] {
+	if prevBzDigest != "" && kernSum.ArtifactDigests["bzImage"] == prevBzDigest {
 		t.Fatalf("Stage 8 kernel-only edit did not change bzImage digest")
+	}
+	assertKernelConfigLine(t, filepath.Join(kernSum.ExportDir, "linux.config"), "# CONFIG_PRINTK_TIME is not set", true)
+	assertKernelConfigLine(t, filepath.Join(kernSum.ExportDir, "linux.config"), "CONFIG_PRINTK_TIME=y", false)
+	assertKernelDepmodOutputsInCpio(t, kernSum.ExportDir)
+	if strings.TrimSpace(os.Getenv("SW_OS_INCREMENTAL_KERNEL_ONLY")) == "1" {
+		t.Logf("KERNEL-ONLY + DEPMOD PROOF PASSED! Export: %s", kernSum.ExportDir)
+		return
 	}
 
 	// Stage 9: Architecture switch (BR2_x86_64=y -> BR2_aarch64=y -> 0 reused, 100% invalidation).
