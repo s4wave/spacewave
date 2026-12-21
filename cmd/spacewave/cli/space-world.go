@@ -135,7 +135,7 @@ func buildSpaceWorldRollbackPlanCommand(statePath *string, sessionIdx *uint, spa
 			}
 			defer cleanup()
 
-			// Mount the requested session on the connection.
+			// Fix the upper bound before reading the newest entries.
 			snapshot, err := engine.GetWorldRootSnapshot(ctx)
 			if err != nil {
 				return errors.Wrap(err, "get world root snapshot")
@@ -151,8 +151,8 @@ func buildSpaceWorldRollbackPlanCommand(statePath *string, sessionIdx *uint, spa
 				return errors.Wrap(err, "read changelog")
 			}
 
-			// Resolve the space ID and mount the space service.
-			stats := summarizeRollbackPlan(entries)
+			// Report payload counts even when the requested range has gaps.
+			stats := summarizeRollbackPlan(entries, snapshot.GetSeqno(), targetSeqno, limit)
 			w := os.Stdout
 			writeFields(w, [][2]string{
 				{"Space", sid},
@@ -165,16 +165,9 @@ func buildSpaceWorldRollbackPlanCommand(statePath *string, sessionIdx *uint, spa
 				{"Partial Semantics", strconv.Itoa(stats.partial)},
 				{"Exact Root Rollback", "not exposed by current remote API"},
 			})
-			if limit != 0 && uint64(len(entries)) == limit && entries[len(entries)-1].Seqno > targetSeqno+1 {
-				w.WriteString("warning: inspection hit --limit before reaching target seqno\n")
-			}
-			if stats.missing == 0 && stats.partial == 0 {
-				w.WriteString("result: changelog entries carry complete payload for a forward revert plan\n")
-			} else {
-				w.WriteString("result: changelog entries are not sufficient for an exact forward revert plan\n")
-			}
+			w.WriteString("result: " + stats.result + "\n")
 
-			// Access the World engine for the space.
+			// List incomplete changes unless the caller requested all changes.
 			if showChanges || stats.missing != 0 || stats.partial != 0 {
 				rows := [][]string{{"SEQNO", "TYPE", "KEY", "STATUS"}}
 				for _, entry := range entries {
@@ -253,15 +246,31 @@ func mountSpaceWorldEngine(
 }
 
 type rollbackPlanStats struct {
+	result   string
 	total    int
 	complete int
 	missing  int
 	partial  int
 }
 
-func summarizeRollbackPlan(entries []*world_block.ChangeLogEntry) rollbackPlanStats {
+// summarizeRollbackPlan checks every sequence in (target, current], newest first.
+func summarizeRollbackPlan(entries []*world_block.ChangeLogEntry, current, target, limit uint64) rollbackPlanStats {
+	// A bare sequence marker after recording resumes carries no undo evidence.
 	var stats rollbackPlanStats
+	expected := current
 	for _, entry := range entries {
+		if stats.result == "" {
+			switch {
+			case entry.Seqno > current:
+				stats.result = "World advanced during inspection. Run rollback-plan again"
+			case expected <= target || entry.Seqno != expected || !hasFullChangeBatch(entry):
+				stats.result = "incomplete history at seqno " + strconv.FormatUint(expected, 10)
+			default:
+				expected--
+			}
+		}
+
+		// Count the available changes on both sides of a gap.
 		for _, change := range entry.Changes {
 			stats.total++
 			switch worldChangeUndoDataStatus(change) {
@@ -274,10 +283,36 @@ func summarizeRollbackPlan(entries []*world_block.ChangeLogEntry) rollbackPlanSt
 			}
 		}
 	}
+
+	// Reaching the limit is harmless when the last entry covers target + 1.
+	if stats.result == "" {
+		switch {
+		case len(entries) == 0:
+			stats.result = "no recorded entries for the requested range"
+		case expected != target && limit != 0 && uint64(len(entries)) == limit:
+			stats.result = "inspection stopped at --limit before reaching the target. Increase --limit"
+		case expected != target:
+			stats.result = "incomplete history at seqno " + strconv.FormatUint(expected, 10)
+		case stats.missing != 0 || stats.partial != 0:
+			stats.result = "insufficient undo data for a forward revert plan"
+		default:
+			stats.result = "changelog entries carry complete payload for a forward revert plan"
+		}
+	}
 	return stats
 }
 
+// hasFullChangeBatch excludes history boundaries and truncated batches.
+func hasFullChangeBatch(entry *world_block.ChangeLogEntry) bool {
+	return len(entry.Changes) > 0 && len(entry.Changes) == int(entry.TotalSize)
+}
+
 func changeLogEntryUndoDataStatus(entry *world_block.ChangeLogEntry) string {
+	// A sequence marker records a boundary without any changes.
+	if !hasFullChangeBatch(entry) {
+		return "missing"
+	}
+
 	// Summarize the undo-data status of each changelog change.
 	var missing, partial int
 	for _, change := range entry.Changes {
