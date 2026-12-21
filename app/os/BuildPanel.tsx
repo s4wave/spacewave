@@ -909,6 +909,7 @@ function StepList(props: {
   tasks: BuildTaskSnapshot[]
   logs?: TaskLogSource
   step: { runId: string; childSpaceId: string }
+  ended?: boolean
 }) {
   return (
     <ul className="flex flex-col">
@@ -918,6 +919,7 @@ function StepList(props: {
           task={t}
           logs={props.logs}
           step={props.step}
+          ended={props.ended}
         />
       ))}
     </ul>
@@ -935,11 +937,14 @@ function StepRow(props: {
   task: BuildTaskSnapshot
   logs?: TaskLogSource
   step: { runId: string; childSpaceId: string }
+  // ended is a run that stopped; a step it left Running reads Stopped.
+  ended?: boolean
 }) {
   const t = props.task
   // logOpen is whether this row follows its step's log stream.
   const [logOpen, setLogOpen] = useState(false)
-  const state = taskState(t)
+  const raw = taskState(t)
+  const state = props.ended && raw === 'Running' ? 'Stopped' : raw
   const canLog = !!props.logs && !!t.name && state !== 'Waiting'
   return (
     <li className="border-foreground/6 flex flex-col gap-1 border-b py-1 last:border-b-0">

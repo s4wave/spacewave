@@ -5,6 +5,7 @@ import { cleanup } from '@testing-library/react'
 import {
   BuildMode,
   type BuildRunSnapshot,
+  RunPhase,
   type WatchBuildTaskLogsRequest,
   type WatchBuildTaskLogsResponse,
 } from '@go/github.com/s4wave/spacewave/os/build/service/service.pb.js'
@@ -104,12 +105,16 @@ describe('BuildPanel', () => {
     panel(
       {
         ...running,
+        phase: RunPhase.CANCELED,
         outcome: { case: 'canceled', value: { reason: 'canceled' } },
       },
       'canceled',
       { presses: new Set(['plan']) },
     )
     expect(screen.getByText('Canceled.')).toBeTruthy()
+    // A step the run left running reads Stopped, never Running.
+    expect(screen.queryByText('Running')).toBeNull()
+    expect(screen.getAllByText('Stopped').length).toBeGreaterThan(0)
     const run = screen.getByRole('region', { name: 'Build run' })
     const plan = screen.getByRole('region', { name: 'Plan a build' })
     expect(
