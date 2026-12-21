@@ -999,33 +999,34 @@ func (e *countingCatalogEngine) Evaluate(ctx context.Context, req *os_kconfig.Ev
 }
 
 // TestResolveDraftSkipsRedundantBuildrootCatalogWhenPlanUnchanged proves that
-// full Buildroot+Linux ResolveDraft skips launching a redundant Buildroot
-// Catalog when the layer plan is unchanged and the workspace already pins a
-// Linux revision.
+// full Buildroot+Linux ResolveDraft never trusts a stale submitted
+// LinuxRevision when the effective Buildroot digest differs from trusted
+// committed data, and skips Catalog(BUILDROOT) when the effective Buildroot
+// .config is present in opScratch.
 func TestResolveDraftSkipsRedundantBuildrootCatalogWhenPlanUnchanged(t *testing.T) {
-	// Set up an AuthoringController backed by a counting fixture engine.
+	// Case 1: Submitted workspace carries a stale LinuxRevision with no scratch
+	// Buildroot .config and no matching committed BuildrootConfigDigest -> MUST
+	// fall back to Catalog(BUILDROOT).
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 	skiffDir := createSkiffOSFixtureTree(t)
 	eng := &countingCatalogEngine{base: os_kconfig.NewQEMUAuthoringFixture()}
 	ctrl := os_workspace_authoring.NewAuthoringController(le, eng, os_workspace_authoring.ControllerOptions{
-		ScratchRoot: filepath.Join(t.TempDir(), "scratch-fast-cat"),
+		ScratchRoot: filepath.Join(t.TempDir(), "scratch-stale-rev"),
 		Now:         func() time.Time { return time.Unix(1_800_000_000, 0) },
 	})
-	const wsKey = "os/workspace/skiff-fast-cat"
+	const wsKey = "os/workspace/skiff-stale-rev"
 	imp, err := ctrl.ImportProject(ctx, &os_workspace.ImportProjectRequest{
 		WorkspaceKey:       wsKey,
 		SourceRoot:         skiffDir,
 		SkiffConfig:        []string{"intel/x64"},
-		SkiffWorkspaceName: "fast-cat",
+		SkiffWorkspaceName: "stale-rev",
 	})
 	if err != nil {
 		t.Fatalf("ImportProject: %v", err)
 	}
-
-	// Resolve with a pinned LinuxRevision and unchanged layer plan; Buildroot Catalog must not run.
 	ws := imp.GetState().GetWorkspace().CloneVT()
-	ws.LinuxRevision = "7.3.9"
+	ws.LinuxRevision = "0.0.0-stale"
 	if _, err := ctrl.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
 		WorkspaceKey:  wsKey,
 		DraftRevision: 1,
@@ -1034,9 +1035,87 @@ func TestResolveDraftSkipsRedundantBuildrootCatalogWhenPlanUnchanged(t *testing.
 			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT, SymbolName: "BR2_PACKAGE_DOCKER_ENGINE", Value: "y"},
 		},
 	}); err != nil {
-		t.Fatalf("ResolveDraft: %v", err)
+		t.Fatalf("ResolveDraft(stale): %v", err)
 	}
-	if eng.buildrootCatCnt != 0 {
-		t.Fatalf("expected 0 redundant Buildroot Catalog calls when plan is unchanged, got %d", eng.buildrootCatCnt)
+	if eng.buildrootCatCnt != 1 {
+		t.Fatalf("expected 1 Buildroot Catalog fallback for stale LinuxRevision without digest match, got %d", eng.buildrootCatCnt)
 	}
+
+	// Case 2: When Evaluate(BUILDROOT) writes opScratch/buildroot/edited-out/.config,
+	// deriveBuildrootLinuxVersion reads the authoritative kernel version directly
+	// without launching a redundant Catalog(BUILDROOT), ignoring stale ws.LinuxRevision.
+	var seenLinuxRev string
+	scratchEng := &scratchWritingCatalogEngine{
+		base:             os_kconfig.NewQEMUAuthoringFixture(),
+		buildrootKernVer: "7.3.9",
+		onLinuxEval: func(req *os_kconfig.EvaluateRequest) {
+			seenLinuxRev = req.SourcePin.GetRevision()
+		},
+	}
+	ctrl2 := os_workspace_authoring.NewAuthoringController(le, scratchEng, os_workspace_authoring.ControllerOptions{
+		ScratchRoot: filepath.Join(t.TempDir(), "scratch-exact"),
+		Now:         func() time.Time { return time.Unix(1_800_000_000, 0) },
+	})
+	imp2, err := ctrl2.ImportProject(ctx, &os_workspace.ImportProjectRequest{
+		WorkspaceKey:       wsKey,
+		SourceRoot:         skiffDir,
+		SkiffConfig:        []string{"intel/x64"},
+		SkiffWorkspaceName: "exact-scratch",
+	})
+	if err != nil {
+		t.Fatalf("ImportProject(2): %v", err)
+	}
+	ws2 := imp2.GetState().GetWorkspace().CloneVT()
+	ws2.LinuxRevision = "0.0.0-stale"
+	if _, err := ctrl2.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:  wsKey,
+		DraftRevision: 1,
+		Workspace:     ws2,
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT, SymbolName: "BR2_PACKAGE_DOCKER_ENGINE", Value: "y"},
+		},
+	}); err != nil {
+		t.Fatalf("ResolveDraft(2): %v", err)
+	}
+	if scratchEng.buildrootCatCnt != 0 {
+		t.Fatalf("expected 0 redundant Buildroot Catalog calls when scratch .config is present, got %d", scratchEng.buildrootCatCnt)
+	}
+	if seenLinuxRev != "7.3.9" {
+		t.Fatalf("expected authoritative LinuxRevision 7.3.9 from scratch .config (ignoring stale 0.0.0-stale), got %q", seenLinuxRev)
+	}
+}
+
+// scratchWritingCatalogEngine writes opScratch/buildroot/edited-out/.config on
+// Buildroot Evaluate to mirror native Buildroot evaluation in unit tests.
+type scratchWritingCatalogEngine struct {
+	base             os_kconfig.Engine
+	buildrootKernVer string
+	buildrootCatCnt  int
+	onLinuxEval      func(req *os_kconfig.EvaluateRequest)
+}
+
+// Catalog counts Buildroot Catalog calls and delegates to base.
+func (e *scratchWritingCatalogEngine) Catalog(ctx context.Context, req *os_kconfig.EvaluateRequest) (*os_kconfig.DomainCatalog, error) {
+	if req.Domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT {
+		e.buildrootCatCnt++
+	}
+	return e.base.Catalog(ctx, req)
+}
+
+// Evaluate writes a resolved Buildroot .config on BUILDROOT and records Linux pins on LINUX.
+func (e *scratchWritingCatalogEngine) Evaluate(ctx context.Context, req *os_kconfig.EvaluateRequest) (*os_kconfig.DomainResolution, error) {
+	if req.Domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT && req.ScratchDir != "" {
+		outDir := filepath.Join(req.ScratchDir, "buildroot", "edited-out")
+		if err := os.MkdirAll(outDir, 0o755); err != nil {
+			return nil, err
+		}
+		cfg := "BR2_LINUX_KERNEL_VERSION=\"" + e.buildrootKernVer + "\"\n"
+		if err := os.WriteFile(filepath.Join(outDir, ".config"), []byte(cfg), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if req.Domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX && e.onLinuxEval != nil {
+		e.onLinuxEval(req)
+	}
+	return e.base.Evaluate(ctx, req)
 }

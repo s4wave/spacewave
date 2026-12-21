@@ -150,15 +150,13 @@ func evaluateLinux(
 	editMap := parseDotConfig(req.Domain, string(editCfgBytes))
 	minimalFragment := buildMinimalFragment(explicitOverrides, baseMap, editMap, editSnap)
 
-	// Run clean-room round-trip regeneration whenever minimalFragment differs from an already-resolved pass.
+	// Run clean-room round-trip regeneration from clean arch defconfig plus
+	// baseline, minimal fragment, and Buildroot fixups. Only an empty minimal
+	// fragment has exact input equivalence to the already-verified baseline pass.
 	var rtCfgBytes []byte
-	trimmedMinimal := strings.TrimSpace(minimalFragment)
-	switch {
-	case trimmedMinimal == "":
+	if strings.TrimSpace(minimalFragment) == "" {
 		rtCfgBytes = baseCfgBytes
-	case trimmedMinimal == strings.TrimSpace(overrideText):
-		rtCfgBytes = editCfgBytes
-	default:
+	} else {
 		if err := resetLinuxConfigState(baseOutDir); err != nil {
 			return nil, err
 		}

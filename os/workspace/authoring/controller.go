@@ -326,7 +326,7 @@ func (c *AuthoringController) GetCatalog(
 			matchingBrCat = cachedBrCat
 		}
 		linuxVer, brCat, lerr := c.deriveBuildrootLinuxVersion(
-			ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, nil, false,
+			ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, nil, plan, matchingBrCat, nil,
 		)
 		if lerr != nil {
 			return nil, lerr
@@ -397,6 +397,7 @@ func (c *AuthoringController) ResolveDraft(
 		priorPlan        *os_workspace.LayerPlan
 		priorResolved    *os_workspace.SolveResolved
 		priorResolvedAt  uint64
+		baseWS           *os_workspace.SkiffOSWorkspace
 		draftWS          *os_workspace.SkiffOSWorkspace
 		found            bool
 		staleReason      string
@@ -404,7 +405,7 @@ func (c *AuthoringController) ResolveDraft(
 	)
 	sessKey := sessionKeyFromContext(ctx, wsKey)
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Look up the workspace session and capture any previous resolved snapshot.
+		// Look up the workspace session and copy its base metadata.
 		sess, ok := c.sessions[sessKey]
 		if !ok {
 			return
@@ -414,6 +415,9 @@ func (c *AuthoringController) ResolveDraft(
 		committedRev = sess.committedRevision
 		activeRev = sess.activeDraftRevision
 		priorPlan = sess.layerPlan.CloneVT()
+		baseWS = sess.baseWorkspace.CloneVT()
+
+		// Capture any previously resolved snapshot for stale fallback.
 		if sess.solveState != nil {
 			if r := sess.solveState.GetResolved(); r != nil {
 				priorResolved = r.CloneVT()
@@ -593,9 +597,8 @@ func (c *AuthoringController) ResolveDraft(
 					matchingBrCat = sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
 				}
 			})
-			planUnchanged := priorPlan != nil && priorPlan.GetPlanDigest() == plan.PlanDigest
 			linuxVer, brCat, lerr := c.deriveBuildrootLinuxVersion(
-				ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, matchingBrCat, resolved.GetBuildroot(), planUnchanged,
+				ctx, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, baseWS, plan, matchingBrCat, resolved.GetBuildroot(),
 			)
 			if lerr != nil && !errors.Is(lerr, os_kconfig.ErrNativeToolUnavailable) {
 				failedState := &os_workspace.SolveState{
@@ -1023,7 +1026,7 @@ func (c *AuthoringController) ReopenAndVerify(
 	}
 	reopenWS := stored.CloneVT()
 	if linuxVer, _, lerr := c.deriveBuildrootLinuxVersion(
-		ctx, sourceRoot, opScratch, c.linuxSourceDir, c.linuxTarballDir, reopenWS, plan, nil, brRes, false,
+		ctx, sourceRoot, opScratch, c.linuxSourceDir, c.linuxTarballDir, reopenWS, stored, plan, nil, brRes,
 	); lerr == nil && linuxVer != "" {
 		reopenWS.LinuxRevision = linuxVer
 	}
@@ -1379,7 +1382,8 @@ func orderEvalDomains(requested []os_kconfig.KconfigDomain) []os_kconfig.Kconfig
 }
 
 // deriveBuildrootLinuxVersion resolves the exact Linux kernel version from
-// Buildroot resolution changes or the resolved Buildroot baseline catalog.
+// Buildroot's resolved scratch .config, resolution changes, cached catalog,
+// exact committed digest match, or a fresh Buildroot Catalog fallback.
 func (c *AuthoringController) deriveBuildrootLinuxVersion(
 	ctx context.Context,
 	sourceRoot string,
@@ -1387,19 +1391,22 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 	linuxSrc string,
 	linuxTar string,
 	ws *os_workspace.SkiffOSWorkspace,
+	baseWS *os_workspace.SkiffOSWorkspace,
 	plan *os_kconfig.ResolvedSkiffPlan,
 	cachedBrCat *os_kconfig.DomainCatalog,
 	brRes *os_kconfig.DomainResolution,
-	planUnchanged bool,
 ) (string, *os_kconfig.DomainCatalog, error) {
-	// Prefer a newly edited BR2_LINUX_KERNEL_VERSION from brRes when present.
+	// Prefer the exact Buildroot .config written by this operation's Evaluate(BUILDROOT) pass.
 	if brRes != nil {
+		if ver := readBuildrootLinuxVersionFromScratch(opScratch); ver != "" {
+			return ver, nil, nil
+		}
 		if editedVer := deriveLinuxVersionFromSymbols(brRes.GetChangedSymbols()); editedVer != "" {
 			return editedVer, nil, nil
 		}
 	}
 
-	// Next check the cached Buildroot catalog for the current layer plan.
+	// Next check the cached Buildroot catalog for the current layer plan and draft digest.
 	if cachedBrCat != nil {
 		if ver := deriveLinuxVersionFromSymbols(cachedBrCat.GetSymbols()); ver != "" {
 			return ver, nil, nil
@@ -1407,11 +1414,15 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 		return strings.TrimSpace(ws.GetLinuxRevision()), nil, nil
 	}
 
-	// When the layer plan is unchanged, Buildroot already resolved for this draft
-	// without changing BR2_LINUX_KERNEL_VERSION, and the workspace already carries
-	// a pinned Linux revision, avoid launching a redundant Buildroot Catalog sandbox.
-	if planUnchanged && brRes != nil && strings.TrimSpace(ws.GetLinuxRevision()) != "" {
-		return strings.TrimSpace(ws.GetLinuxRevision()), nil, nil
+	// Reuse the trusted committed LinuxRevision only when the resolved Buildroot
+	// effective config digest matches the trusted committed BuildrootConfigDigest.
+	if brRes != nil && baseWS != nil {
+		brDigest := strings.TrimSpace(brRes.GetEffectiveConfigDigest())
+		baseDigest := strings.TrimSpace(baseWS.GetBuildrootConfigDigest())
+		baseLinux := strings.TrimSpace(baseWS.GetLinuxRevision())
+		if brDigest != "" && brDigest == baseDigest && baseLinux != "" {
+			return baseLinux, nil, nil
+		}
 	}
 
 	// Otherwise resolve the Buildroot baseline catalog once in opScratch to read BR2_LINUX_KERNEL_VERSION.
@@ -1438,6 +1449,49 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 		return ver, brCat, nil
 	}
 	return strings.TrimSpace(ws.GetLinuxRevision()), brCat, nil
+}
+
+// readBuildrootLinuxVersionFromScratch reads BR2_LINUX_KERNEL_* assignments
+// directly from opScratch/buildroot/edited-out/.config when produced by the
+// native Buildroot evaluator in the same operation.
+func readBuildrootLinuxVersionFromScratch(opScratch string) string {
+	// Read the resolved Buildroot .config written by Evaluate(BUILDROOT) if present.
+	if strings.TrimSpace(opScratch) == "" {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(opScratch, "buildroot", "edited-out", ".config"))
+	if err != nil {
+		return ""
+	}
+	var version, customEnabled, customVal, sourceVer string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"`)
+		switch strings.TrimSpace(k) {
+		case "BR2_LINUX_KERNEL_VERSION":
+			version = v
+		case "BR2_LINUX_KERNEL_CUSTOM_VERSION":
+			customEnabled = v
+		case "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE":
+			customVal = v
+		case "BR2_LINUX_KERNEL_SOURCE_VERSION":
+			sourceVer = v
+		}
+	}
+	if version != "" && version != "custom" {
+		return version
+	}
+	if customEnabled == "y" && customVal != "" {
+		return customVal
+	}
+	return sourceVer
 }
 
 // deriveLinuxVersionFromSymbols extracts the resolved Linux kernel version from
