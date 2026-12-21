@@ -195,6 +195,56 @@ func resolveParentTreeRef(ctx context.Context, parentWS world.WorldState, in Pin
 	return ref, nil
 }
 
+// CopyUnixFSTreeBetweenWorlds streams a verified UnixFS directory tree from
+// srcWS at srcRoot into dstEngine under dstKey using strict relative symlink
+// validation so isolated Spaces can share verified immutable trees safely.
+func CopyUnixFSTreeBetweenWorlds(
+	ctx context.Context,
+	srcWS world.WorldState,
+	srcRoot *block.BlockRef,
+	dstEngine world.Engine,
+	dstKey string,
+	ts time.Time,
+) (*block.BlockRef, error) {
+	return copyUnixFSTreeBetweenWorlds(ctx, srcWS, srcRoot, dstEngine, dstKey, ts, symlinkPolicyStrictRelative)
+}
+
+// CopyBlockOutputBetweenWorlds copies a scalar output block (such as pkg.log
+// or manifest.json) from srcWS at srcRef into dstEngine and returns the stored
+// BlockRef in dstEngine.
+func CopyBlockOutputBetweenWorlds(
+	ctx context.Context,
+	srcWS world.WorldState,
+	srcRef *block.BlockRef,
+	dstEngine world.Engine,
+) (*block.BlockRef, error) {
+	// Read raw block bytes from srcWS before opening a write access on dstEngine.
+	data, err := ReadBlockOutput(ctx, srcWS, srcRef)
+	if err != nil {
+		return nil, err
+	}
+	if dstEngine == nil {
+		return nil, errors.Wrap(ErrInvalidSpec, "destination world engine is required")
+	}
+
+	// Store the raw bytes in dstEngine's block store and return its BlockRef.
+	var dstRef *block.BlockRef
+	err = world.ExecTransaction(ctx, dstEngine, true, func(ctx context.Context, ws world.WorldState) error {
+		return ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+			ref, _, putErr := cs.PutBlock(ctx, data, nil)
+			if putErr != nil {
+				return putErr
+			}
+			dstRef = ref
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "store copied scalar output block")
+	}
+	return dstRef, nil
+}
+
 // copyUnixFSTreeBetweenWorlds streams a UnixFS directory tree from srcWS at
 // srcRoot into dstEngine under dstKey so isolated Spaces with distinct
 // encryption transforms can exchange immutable trees safely.

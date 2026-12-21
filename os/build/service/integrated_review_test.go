@@ -72,7 +72,8 @@ func TestB1GraphPreviewNoFalseReuseAndAuditEnforced(t *testing.T) {
 		t.Fatalf("run 1 phase=%s verified=%v reason=%q", done1.GetPhase(), done1.GetOutputsVerified(), done1.GetFailureReason())
 	}
 
-	// Run 2 in fresh empty child Space C2 must report ReuseCount=0, BuildCount=2, and pass audit.
+	// Run 2 in fresh child Space C2 verifies and seeds Run 1's audited outputs
+	// (ReuseCount=2, BuildCount=0) and passes os_build.AuditGraphRun.
 	plan2, err := h.client.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
 		WorkspaceKey:      "os/workspace/b1-graph",
 		Mode:              os_build_service.BuildMode_BUILD_MODE_GRAPH,
@@ -85,8 +86,8 @@ func TestB1GraphPreviewNoFalseReuseAndAuditEnforced(t *testing.T) {
 		t.Fatalf("PlanBuild(2): %v", err)
 	}
 	prev2 := plan2.GetSnapshot().GetPreview()
-	if prev2.GetReuseCount() != 0 || prev2.GetBuildCount() != 2 {
-		t.Fatalf("expected honest empty-child preview reuse=0 build=2, got %d/%d", prev2.GetReuseCount(), prev2.GetBuildCount())
+	if prev2.GetReuseCount() != 2 || prev2.GetBuildCount() != 0 {
+		t.Fatalf("expected verified seeded preview reuse=2 build=0, got %d/%d", prev2.GetReuseCount(), prev2.GetBuildCount())
 	}
 	if _, err := h.client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
 		RunId:      plan2.GetSnapshot().GetRunId(),

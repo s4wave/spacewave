@@ -345,6 +345,12 @@ func AuditGraphRun(plan *Plan, snap *RunSnapshot) (*os_build_showinfo.ExecutionA
 	return os_build_showinfo.VerifyExecutionAgainstPreview(plan.Preview, actual, assembledPackages)
 }
 
+// AssignPackageStepNames maps every Buildroot package name to its unique, valid
+// RFC-1123 lowercase DNS label for Forge Task naming.
+func AssignPackageStepNames(pkgOrder []string) map[string]string {
+	return assignPackageStepNames(pkgOrder)
+}
+
 // assignPackageStepNames maps every Buildroot package name to a unique, valid
 // RFC-1123 lowercase DNS label for Forge Task naming.
 func assignPackageStepNames(pkgOrder []string) map[string]string {

@@ -2,7 +2,6 @@ package os_build_service
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -94,7 +93,7 @@ type Service struct {
 	mu            sync.RWMutex
 	opMu          sync.Mutex
 	runs          map[string]*managedRun
-	verifiedCache map[string]map[string]os_build_showinfo.CachedArtifact
+	verifiedCache map[string]verifiedPackageCacheEntry
 	bgCtx         context.Context
 	bgCancel      context.CancelFunc
 	wg            sync.WaitGroup
@@ -160,7 +159,7 @@ func NewService(opts Options) *Service {
 		nowFn:                     nowFn,
 		newRunIDFn:                newRunIDFn,
 		runs:                      make(map[string]*managedRun),
-		verifiedCache:             make(map[string]map[string]os_build_showinfo.CachedArtifact),
+		verifiedCache:             make(map[string]verifiedPackageCacheEntry),
 		bgCtx:                     bgCtx,
 		bgCancel:                  bgCancel,
 	}
@@ -918,8 +917,25 @@ func (s *Service) buildFrozenPlan(
 		}
 	}
 
-	// Reuse only outputs resident in this child, even when comparing with an older graph.
-	prevGraph, cacheSnap := s.previousGraphAndCache(req.GetPreviousRunId(), runSpace.ChildSpaceID)
+	// Synthesize frozen Targets, verify and seed eligible cached outputs into
+	// this child Space, and freeze the authoritative PreviewPlan against ONLY
+	// what was actually verified and seeded.
+	prevGraph, pkgCandidates := s.collectCandidatePackageCache(
+		ctx,
+		req.GetPreviousRunId(),
+		resolved.WorkspaceKey,
+	)
+	graphOpts := os_build.GraphPlanOptions{
+		RequestedPackages:         slices.Clone(req.GetRequestedPackages()),
+		SkipBaseInputsForPackages: scoped.skipPkgBase,
+		PackageInputs:             scoped.pkgInputs,
+		PackageMaterialized:       scoped.pkgMat,
+		SkipBaseInputsForAssemble: scoped.skipAssembleBase,
+		AssembleInputs:            scoped.assembleInputs,
+		AssembleMaterialized:      scoped.assembleMat,
+		ToolRootVerifier:          s.toolRootVerifier,
+		ConfigPinsAuthoritative:   configPinsAuthoritative,
+	}
 	plan, err := os_build.PlanGraphBuild(
 		resolved.Spec,
 		runID,
@@ -927,21 +943,33 @@ func (s *Service) buildFrozenPlan(
 		materialized,
 		graph,
 		prevGraph,
-		cacheSnap,
-		os_build.GraphPlanOptions{
-			RequestedPackages:         slices.Clone(req.GetRequestedPackages()),
-			SkipBaseInputsForPackages: scoped.skipPkgBase,
-			PackageInputs:             scoped.pkgInputs,
-			PackageMaterialized:       scoped.pkgMat,
-			SkipBaseInputsForAssemble: scoped.skipAssembleBase,
-			AssembleInputs:            scoped.assembleInputs,
-			AssembleMaterialized:      scoped.assembleMat,
-			ToolRootVerifier:          s.toolRootVerifier,
-			ConfigPinsAuthoritative:   configPinsAuthoritative,
-		},
+		nil,
+		graphOpts,
 	)
 	if err != nil {
 		return nil, nil, err
+	}
+	if seededCache := s.seedVerifiedPackageCache(
+		ctx,
+		runSpace.Child,
+		graph,
+		plan,
+		pkgCandidates,
+		s.nowFn(),
+	); len(seededCache) > 0 {
+		plan, err = os_build.PlanGraphBuild(
+			resolved.Spec,
+			runID,
+			runSpace.ChildSpaceID,
+			materialized,
+			graph,
+			prevGraph,
+			seededCache,
+			graphOpts,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	if resolved.ProviderPinsDigest != "" {
 		plan.InputDigest = resolved.InputDigest
@@ -1456,80 +1484,6 @@ func (s *Service) cancelReconnectedRun(
 	}
 	proj := runSnapshotToProto(plan, rawSnap, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 	return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
-}
-
-// recordVerifiedCache records verified package output refs scoped strictly to
-// run.plan.ChildSpaceID so a new empty disposable child Space never receives
-// false cross-child PREVIEW_ACTION_REUSE classifications (B1).
-func (s *Service) recordVerifiedCache(run *managedRun, rawSnap *os_build.RunSnapshot) {
-	// Skip runs without a parsed package graph preview or verified child Space ID.
-	if run == nil || run.graph == nil || run.plan == nil || rawSnap == nil || !rawSnap.OutputsVerified {
-		return
-	}
-	childSpaceID := strings.TrimSpace(run.plan.ChildSpaceID)
-	if childSpaceID == "" {
-		return
-	}
-
-	// Index each verified package output ref under its owning child Space.
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	perChild := s.verifiedCache[childSpaceID]
-	if perChild == nil {
-		perChild = make(map[string]os_build_showinfo.CachedArtifact)
-		s.verifiedCache[childSpaceID] = perChild
-	}
-	for pkgName, node := range run.graph.Nodes {
-		if node == nil || node.ReuseKey == "" {
-			continue
-		}
-		stepName := "pkg-" + pkgName
-		ts := rawSnap.Tasks[stepName]
-		if ts == nil {
-			continue
-		}
-		ref := ts.OutputRefs["pkg"]
-		if ref == nil || ref.GetEmpty() {
-			continue
-		}
-		var digest string
-		if m := rawSnap.Artifacts[stepName+"/pkg"]; m != nil {
-			digest = m.Digest
-		}
-		perChild[node.ReuseKey] = os_build_showinfo.CachedArtifact{
-			ReuseKey:      node.ReuseKey,
-			TaskKey:       ts.TaskKey,
-			OutputRootRef: ref.MarshalString(),
-			OutputDigest:  digest,
-		}
-	}
-}
-
-// previousGraphAndCache snapshots the optional previous run's PackageGraph for
-// invalidation explanations and returns ONLY verified cache entries resident
-// inside childSpaceID (empty for every new disposable child Space, preventing B1).
-func (s *Service) previousGraphAndCache(
-	previousRunID string,
-	childSpaceID string,
-) (*os_build_showinfo.PackageGraph, map[string]os_build_showinfo.CachedArtifact) {
-	// Snapshot previous graph and per-child verified cache under read lock.
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var prevGraph *os_build_showinfo.PackageGraph
-	if prevID := strings.TrimSpace(previousRunID); prevID != "" {
-		if prevRun := s.runs[prevID]; prevRun != nil {
-			prevGraph = prevRun.graph
-		}
-	}
-
-	// Copy only cache entries resident inside childSpaceID.
-	perChild := s.verifiedCache[strings.TrimSpace(childSpaceID)]
-	if len(perChild) == 0 {
-		return prevGraph, nil
-	}
-	cacheCopy := make(map[string]os_build_showinfo.CachedArtifact, len(perChild))
-	maps.Copy(cacheCopy, perChild)
-	return prevGraph, cacheCopy
 }
 
 // publishDenied updates run to RUN_PHASE_ACCESS_DENIED and wakes watchers.

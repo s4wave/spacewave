@@ -451,19 +451,19 @@ func TestPP6GraphBuildConfigPinsAndLeafEditReuse(t *testing.T) {
 		t.Fatalf("PlanBuild(v2 leaf edit): %v", err)
 	}
 	prev2 := p2.GetSnapshot().GetPreview()
-	// An unchanged digest makes zlib eligible for reuse only where the
-	// output is resident. This second child has no cached outputs.
+	// Run 2 verifies and seeds unchanged zlib from Run 1 into its fresh child
+	// Space while scheduling edited busybox to rebuild (reuse=1, build=1).
 	if p2.GetSnapshot().GetChildSpaceId() == p1.GetSnapshot().GetChildSpaceId() {
 		t.Fatal("expected a fresh child Space for the edited workspace")
 	}
-	if prev2.GetReuseCount() != 0 || prev2.GetBuildCount() != 2 {
-		t.Fatalf("expected fresh child preview reuse=0 build=2, got reuse=%d build=%d", prev2.GetReuseCount(), prev2.GetBuildCount())
+	if prev2.GetReuseCount() != 1 || prev2.GetBuildCount() != 1 {
+		t.Fatalf("expected seeded leaf-edit preview reuse=1 build=1, got reuse=%d build=%d", prev2.GetReuseCount(), prev2.GetBuildCount())
 	}
 	for _, node := range prev2.GetNodes() {
 		switch node.GetName() {
 		case "zlib":
-			if node.GetAction() != os_build_service.PreviewAction_PREVIEW_ACTION_BUILD {
-				t.Fatalf("expected zlib BUILD in empty child after busybox leaf edit, got %s (%v)", node.GetAction(), node.GetReasons())
+			if node.GetAction() != os_build_service.PreviewAction_PREVIEW_ACTION_REUSE {
+				t.Fatalf("expected zlib REUSE after busybox leaf edit, got %s (%v)", node.GetAction(), node.GetReasons())
 			}
 		case "busybox":
 			if node.GetAction() != os_build_service.PreviewAction_PREVIEW_ACTION_BUILD {

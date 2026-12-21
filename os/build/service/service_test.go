@@ -226,7 +226,8 @@ func TestGraphBuildMakeShowInfoPreviewAndCacheReuse(t *testing.T) {
 		t.Fatalf("graph run 1 phase=%s verified=%v reason=%q", done1.GetPhase(), done1.GetOutputsVerified(), done1.GetFailureReason())
 	}
 
-	// Plan 2 runs in a fresh empty child Space, so it must NOT promise false REUSE (B1).
+	// Plan 2 runs in a fresh disposable child Space, verifies and seeds Run 1's
+	// cached package outputs into it, and accurately reports 2/2 REUSE.
 	plan2, err := h.client.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
 		WorkspaceKey:      "os/workspace/graph-qemu",
 		Mode:              os_build_service.BuildMode_BUILD_MODE_GRAPH,
@@ -241,8 +242,8 @@ func TestGraphBuildMakeShowInfoPreviewAndCacheReuse(t *testing.T) {
 		t.Fatalf("expected distinct disposable child Space for plan 2")
 	}
 	prev2 := plan2.GetSnapshot().GetPreview()
-	if prev2.GetReuseCount() != 0 || prev2.GetBuildCount() != 2 {
-		t.Fatalf("fresh child Space graph preview counts reuse=%d build=%d, want 0/2", prev2.GetReuseCount(), prev2.GetBuildCount())
+	if prev2.GetReuseCount() != 2 || prev2.GetBuildCount() != 0 {
+		t.Fatalf("seeded child Space graph preview counts reuse=%d build=%d, want 2/0", prev2.GetReuseCount(), prev2.GetBuildCount())
 	}
 
 	// Execute Plan 2 in the fresh child Space and verify os_build.AuditGraphRun passes.
