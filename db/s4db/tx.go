@@ -85,8 +85,9 @@ type Tx struct {
 	// background reports that this transaction was opened with a background
 	// context, so data-block reads bypass the block cache via pooled scratch.
 	background bool
-	// bgCache holds verified immutable run blocks shared by background reads
-	// while t.st stays pinned. Explicitly cleared before db.release.
+	// bgCache points to the DB-owned cache of verified immutable run blocks
+	// shared by background reads while this transaction is live. Detached on
+	// Commit/Discard; cleared on DB.Close.
 	bgCache *bgBlockCache
 	// done is set after Commit or Discard.
 	done bool
@@ -545,8 +546,7 @@ func (t *Tx) commit(ctx context.Context, ordered bool) error {
 		err = db.w.commit(ctx, base, changes, false, known)
 	}
 
-	// Clear any background snapshot cache before releasing the snapshot and lock.
-	t.bgCache.clear()
+	// Detach the DB-owned background cache before releasing the snapshot and lock.
 	t.bgCache = nil
 	db.release(t.st, t.stripe)
 	seq := db.cur.Load().seq
@@ -592,7 +592,6 @@ func (t *Tx) Discard() {
 
 	// Release the snapshot and any writer lock without publishing changes.
 	t.done = true
-	t.bgCache.clear()
 	t.bgCache = nil
 	t.db.release(t.st, t.stripe)
 	if t.changes != nil {
@@ -685,20 +684,18 @@ func (t *Tx) lockValidated(ctx context.Context) error {
 	// Take the lock and acquire the state it caught up to.
 	db := t.db
 	if err := db.w.lock(ctx); err != nil {
-		t.bgCache.clear()
 		t.bgCache = nil
 		db.release(t.st, t.stripe)
 		return err
 	}
 
-	// Validate reads against base, then clear bgCache before releasing snap.
+	// Validate reads against base, then detach bgCache before releasing snap.
 	snap := t.st
 	base, stripe := db.acquire()
 	conflict := changedSince(snap, base, t.reads)
 	if !conflict {
 		t.pruneKnown(snap, base)
 	}
-	t.bgCache.clear()
 	t.bgCache = nil
 	db.release(snap, t.stripe)
 	t.st, t.stripe = base, stripe

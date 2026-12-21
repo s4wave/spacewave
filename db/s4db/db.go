@@ -68,6 +68,9 @@ type DB struct {
 	tailer *routine.RoutineContainer
 	// runs reads the runs through the block cache.
 	runs *runs
+	// bgCache holds verified immutable run blocks shared across background
+	// transactions while this DB handle is open. Cleared on Close.
+	bgCache *bgBlockCache
 	// budget is the file's memtable budget, from its header.
 	budget int64
 	// super is the newest superblock this handle read at open or made
@@ -190,6 +193,7 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		db.s = db.failStop
 	}
 	db.runs = newRuns(db.s, int64(opts.CacheBytes))
+	db.bgCache = newBGBlockCache(db.opts.bgSnapshotCacheBudget())
 	db.flush = newFlusher(db.s, &db.cur)
 	db.w = &writer{db: db}
 	if !opts.WritePartialPages {
@@ -201,6 +205,7 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		if db.watch != nil {
 			db.watch.close()
 		}
+		db.bgCache.clear()
 		db.runs.close()
 		_ = s.close()
 		return nil, err
@@ -724,7 +729,7 @@ func (db *DB) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
 	bg := block.IsBackground(ctx)
 	var bgCache *bgBlockCache
 	if bg {
-		bgCache = newBGBlockCache(db.opts.bgSnapshotCacheBudget())
+		bgCache = db.bgCache
 	}
 	if !write {
 		st, stripe := db.acquire()
@@ -899,6 +904,7 @@ func (db *DB) Close() error {
 	if wait, _ := db.tailer.SetRoutine(nil); wait != nil {
 		<-wait
 	}
+	db.bgCache.clear()
 	db.runs.close()
 	_, err := db.s.WriteAt(make([]byte, slotSize), int64(slotPage*pageSize+db.slot*slotSize))
 	if !db.opts.ReadOnly {

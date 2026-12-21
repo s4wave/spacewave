@@ -221,11 +221,12 @@ func TestBGBlockCacheSnapshotConcurrencyAndReopen(t *testing.T) {
 		t.Fatalf("bgCache exceeded hard budget: %+v", stx.bgCache)
 	}
 
-	// Discard must clear bgCache before snapshot release and preserve fg entries.
+	// Discard must detach stx.bgCache while keeping DB-owned bgCache reusable
+	// across background transactions, and preserve fg entries.
 	captured := stx.bgCache
 	tx.Discard()
-	if stx.bgCache != nil || !captured.released || captured.bytes != 0 || captured.freeBytes != 0 {
-		t.Fatalf("Discard did not clear bgCache cleanly: ptr=%v released=%v bytes=%d free=%d", stx.bgCache, captured.released, captured.bytes, captured.freeBytes)
+	if stx.bgCache != nil || captured.released {
+		t.Fatalf("Discard detached bgCache unexpectedly: ptr=%v released=%v", stx.bgCache, captured.released)
 	}
 	fgEntriesAfter := 0
 	db.runs.cache.rangeBlocks(func(cacheKey, *cacheBlock) { fgEntriesAfter++ })
@@ -245,11 +246,26 @@ func TestBGBlockCacheSnapshotConcurrencyAndReopen(t *testing.T) {
 	}
 	txCancel.Discard()
 
-	// Scattered 1-touch reads must not populate bgCache entries.
-	txScat, err := db.NewTransaction(bgCtx, false)
+	// Close must clear the DB-owned bgCache cleanly.
+	oldDBID := db.runs.db
+	if err := db.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if !captured.released || captured.bytes != 0 || captured.freeBytes != 0 {
+		t.Fatalf("Close did not clear bgCache cleanly: released=%v bytes=%d free=%d", captured.released, captured.bytes, captured.freeBytes)
+	}
+
+	// Reopen on a new handle ID and verify scattered 1-touch reads stay out of bgCache.
+	dbScat, err := Open(path, Options{CacheBytes: 256 << 10, BackgroundSnapshotCacheBytes: 256 << 10})
+	if err != nil {
+		t.Fatalf("reopen scattered: %v", err)
+	}
+	txScat, err := dbScat.NewTransaction(bgCtx, false)
 	if err != nil {
 		t.Fatalf("scattered tx: %v", err)
 	}
+
+	// Read 20 scattered keys once each; second-touch admission must admit zero entries.
 	scatKeys := make([][]byte, 20)
 	for i := range scatKeys {
 		scatKeys[i] = keys[(i*149)%totalKeys]
@@ -261,11 +277,8 @@ func TestBGBlockCacheSnapshotConcurrencyAndReopen(t *testing.T) {
 		t.Fatalf("scattered 1-touch reads admitted %d entries, want 0", n)
 	}
 	txScat.Discard()
-
-	// Close and reopen the database and verify clean cold-start reads on a new handle ID.
-	oldDBID := db.runs.db
-	if err := db.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
+	if err := dbScat.Close(); err != nil {
+		t.Fatalf("Close scattered: %v", err)
 	}
 	db2, err := Open(path, Options{CacheBytes: 256 << 10, BackgroundSnapshotCacheBytes: 256 << 10})
 	if err != nil {
@@ -366,5 +379,114 @@ func TestBGBlockCacheProcessStats(t *testing.T) {
 	}
 	if after.BGCacheEvictions <= before.BGCacheEvictions {
 		t.Fatalf("bgCacheEvictions did not advance: %d -> %d", before.BGCacheEvictions, after.BGCacheEvictions)
+	}
+}
+
+// TestBGBlockCacheCrossTxReuse verifies that the DB-owned bgBlockCache reuses
+// verified immutable run blocks across separate background transactions while
+// preserving MVCC snapshot isolation for concurrent writes and clearing cleanly
+// on DB.Close.
+func TestBGBlockCacheCrossTxReuse(t *testing.T) {
+	// Build a small on-disk s4db file and reopen with a 2 MiB bgCache.
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "bg-cross-tx.s4wave")
+	const totalKeys = 1000
+	keys := make([][]byte, totalKeys)
+	vals := make([][]byte, totalKeys)
+	for i := range totalKeys {
+		keys[i] = []byte("k/" + leftPadInt(i, 6))
+		vals[i] = bytes.Repeat([]byte{byte(i)}, 256)
+	}
+	err := Build(ctx, path, Options{CacheBytes: 1 << 20}, func(yield func(k, v []byte) error) error {
+		for i := range totalKeys {
+			if err := yield(keys[i], vals[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	db, err := Open(path, Options{CacheBytes: 64 << 10, BackgroundSnapshotCacheBytes: 2 << 20})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	bgCtx := block.WithBackground(ctx)
+	target := keys[100:120]
+
+	// Tx 1: first touch populates ghost filter.
+	tx1, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tx1.(*Tx).GetBatch(bgCtx, target); err != nil {
+		t.Fatal(err)
+	}
+	tx1.Discard()
+
+	// Tx 2: second touch admits the immutable run blocks into db.bgCache.
+	tx2, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tx2.(*Tx).GetBatch(bgCtx, target); err != nil {
+		t.Fatal(err)
+	}
+	tx2.Discard()
+
+	// Tx 3: third touch hits db.bgCache with zero new background block reads.
+	before := ProcessBGReadStats()
+	tx3, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := tx3.(*Tx).GetBatch(bgCtx, target)
+	tx3.Discard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := ProcessBGReadStats()
+	for i := range target {
+		if !found[i] || !bytes.Equal(got[i], vals[100+i]) {
+			t.Fatalf("tx3 key %d mismatch", i)
+		}
+	}
+	if after.BlockReads != before.BlockReads {
+		t.Fatalf("tx3 performed %d block reads, want 0 (cross-tx bgCache hit)", after.BlockReads-before.BlockReads)
+	}
+	if after.BGCacheHits <= before.BGCacheHits {
+		t.Fatalf("tx3 bgCacheHits did not increase: before=%d after=%d", before.BGCacheHits, after.BGCacheHits)
+	}
+
+	// Overwrite target[0] in a write transaction and verify Tx 4 sees the new value.
+	wtx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := []byte("updated-value-v2")
+	if err := wtx.Set(ctx, target[0], updated); err != nil {
+		t.Fatal(err)
+	}
+	if err := wtx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tx4, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got4, found4, err := tx4.(*Tx).GetBatch(bgCtx, target[:1])
+	tx4.Discard()
+	if err != nil || !found4[0] || !bytes.Equal(got4[0], updated) {
+		t.Fatalf("tx4 got=(%q, %v, %v), want %q", got4[0], found4[0], err, updated)
+	}
+
+	captured := db.bgCache
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !captured.released || captured.bytes != 0 || captured.freeBytes != 0 {
+		t.Fatalf("Close did not clear bgCache: released=%v bytes=%d free=%d", captured.released, captured.bytes, captured.freeBytes)
 	}
 }

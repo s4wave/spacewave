@@ -9,9 +9,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// lookupInFlight bounds the run lookups a batch keeps in flight, as the
-// design's commit and GetBatch keep up to 32 reads outstanding.
-const lookupInFlight = 32
+// lookupInFlight bounds the run lookups a foreground batch keeps in flight, as
+// the design's commit and GetBatch keep up to 32 reads outstanding.
+// bgLookupInFlight bounds background batch fanout so background upkeep does
+// not saturate CPU or storage I/O against foreground requests.
+const (
+	lookupInFlight   = 32
+	bgLookupInFlight = 4
+)
 
 // lookupSlow is the lookup time past which a batch starts more workers. A
 // lookup that slow read the device, where overlapping reads pays. One served
@@ -267,7 +272,11 @@ func (db *DB) lookupEachSlowGrouped(
 				}
 			}
 		}
-		workers := min(lookupInFlight, len(groups))
+		maxWorkers := lookupInFlight
+		if !cache {
+			maxWorkers = bgLookupInFlight
+		}
+		workers := min(maxWorkers, len(groups))
 		for range workers - 1 {
 			g.Go(runWorker)
 		}

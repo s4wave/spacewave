@@ -1433,8 +1433,9 @@ func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
 		ref *block.BlockRef
 		key []byte
 	}
+	const smallParents = 64
 	var parents []keyedRef
-	for i := range holdBatch + 20 {
+	for i := range smallParents + 3 {
 		r, k := mkRef(fmt.Sprintf("p-%04d", i))
 		parents = append(parents, keyedRef{ref: r, key: k})
 	}
@@ -1448,7 +1449,8 @@ func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
 	slices.SortFunc(cKids, func(a, b *block.BlockRef) int { return bytes.Compare(BlockKey(a), BlockKey(b)) })
 	midChild := BlockKey(cKids[holdChunk-1])
 
-	smallKids := make([]*block.BlockRef, len(parents)-3)
+	kidsPerParent := holdBatch/smallParents + 1
+	smallKids := make([]*block.BlockRef, smallParents*kidsPerParent)
 	for i := range smallKids {
 		smallKids[i], _ = mkRef(fmt.Sprintf("small-kid-%04d", i))
 	}
@@ -1491,9 +1493,11 @@ func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
 				return err
 			}
 		}
-		// Remaining small parents each hold a distinct child so len(h) crosses holdBatch.
+
+		// Remaining small parents hold distinct children so len(h) crosses
+		// holdBatch within a single sliceRecords scan.
 		for idx, p := range parents[3:] {
-			list := EncodeChildren([]*block.BlockRef{smallKids[idx]})
+			list := EncodeChildren(smallKids[idx*kidsPerParent : (idx+1)*kidsPerParent])
 			if err := rec.tx.Set(ctx, rec.key(kindChildren, p.key), list); err != nil {
 				return err
 			}
@@ -1561,10 +1565,17 @@ func TestCountChildrenTimedResumesPastMidListBorn(t *testing.T) {
 	if err := clearRun(ctx, st, "clear-run"); err != nil {
 		t.Fatalf("clearRun: %v", err)
 	}
-	// Only kindCount and kindAdoptBorn were non-empty, so exactly 2 clearing
-	// slices should emit progress (the other 9 empty kinds stay silent).
-	if len(st.progress) != 2 || !st.progress[0].Clearing || !st.progress[1].Clearing || st.progress[1].Slices != 2 {
-		t.Fatalf("clearRun progress = %+v, want exactly 2 Clearing slices", st.progress)
+
+	// Only kindCount and kindAdoptBorn were non-empty, so clearing slices
+	// should cover only those two kinds (the other 9 empty kinds stay silent).
+	wantClear := (len(cKids)+len(smallKids)+clearSliceRecords-1)/clearSliceRecords + 1
+	if len(st.progress) != wantClear {
+		t.Fatalf("clearRun progress = %d slices (%+v), want %d", len(st.progress), st.progress, wantClear)
+	}
+	for i, p := range st.progress {
+		if !p.Clearing || p.Slices != uint64(i+1) {
+			t.Fatalf("clearRun progress[%d] = %+v, want Clearing slice %d", i, p, i+1)
+		}
 	}
 }
 

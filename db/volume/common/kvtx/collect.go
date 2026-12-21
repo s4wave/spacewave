@@ -70,6 +70,57 @@ func (s collectorStore) UpdateUpkeep(ctx context.Context, fn func(rec *block_gc.
 // adoptLogInterval is the longest an adoption in progress goes unreported.
 const adoptLogInterval = time.Minute
 
+// backgroundAdoptKey marks a context running background adoption so PaceAdopt
+// bounds its CPU duty cycle without slowing synchronous Adopt callers.
+type backgroundAdoptKey struct{}
+
+// withBackgroundAdopt marks ctx as a background adoption pass.
+func withBackgroundAdopt(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundAdoptKey{}, true)
+}
+
+// isBackgroundAdopt reports whether ctx runs background adoption.
+func isBackgroundAdopt(ctx context.Context) bool {
+	v, _ := ctx.Value(backgroundAdoptKey{}).(bool)
+	return v
+}
+
+const (
+	// adoptPaceMin is the shortest pause between background adoption slices.
+	adoptPaceMin = 2 * time.Millisecond
+	// adoptPaceWriterMin is the shortest pause when foreground writers wait.
+	adoptPaceWriterMin = 10 * time.Millisecond
+	// adoptPaceMax caps the pause between background slices so progress continues.
+	adoptPaceMax = 50 * time.Millisecond
+)
+
+// PaceAdopt bounds background adoption CPU and yields to waiting foreground
+// writers between slices while preserving forward progress.
+func (s collectorStore) PaceAdopt(ctx context.Context, took time.Duration) error {
+	// Choose the inter-slice pause from background mode and waiting writers.
+	bg := isBackgroundAdopt(ctx)
+	waiting := s.v.WritersWaiting()
+	var wait time.Duration
+	switch {
+	case bg && waiting:
+		wait = min(max(2*took, adoptPaceWriterMin), adoptPaceMax)
+	case bg:
+		wait = min(max(took, adoptPaceMin), adoptPaceMax)
+	case waiting:
+		wait = time.Millisecond
+	default:
+		return nil
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
 // AdoptStrictListless reports whether the Volume's adoptions refuse every
 // holder of a block stored without a child list, as the store config's
 // AdoptStrictListless sets.
@@ -292,8 +343,8 @@ func (v *Volume) runBackgroundAdopt(ctx context.Context) {
 		case <-v.adoptWake:
 		}
 
-		// Adopt and log the outcome.
-		res, err := v.Adopt(ctx)
+		// Adopt and log the outcome, pacing slices to bound background CPU.
+		res, err := v.Adopt(withBackgroundAdopt(ctx))
 		switch {
 		case v.le == nil || ctx.Err() != nil:
 		case errors.Is(err, block_gc.ErrAdoptSuperseded):

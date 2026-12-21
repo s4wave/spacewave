@@ -58,6 +58,15 @@ type AdoptResult struct {
 // missing child lists, then adopt again.
 var ErrAdoptUnknown = errors.New("named blocks are stored without a child list")
 
+// AdoptPacer is implemented by a Store that paces adoption slices between
+// transactions to bound background CPU and yield to foreground writers while
+// preserving forward progress.
+type AdoptPacer interface {
+	// PaceAdopt waits between adoption slices after the previous slice took
+	// took. It returns ctx.Err() if ctx ends while waiting.
+	PaceAdopt(ctx context.Context, took time.Duration) error
+}
+
 // AdoptStrictness is implemented by a Store that chooses how its adoptions
 // treat the holders of a block stored without a child list. By default an
 // adoption refuses such a holder unless its own counts prove the holder, a
@@ -157,6 +166,7 @@ func Adopt(ctx context.Context, store Store, now func() time.Time) (AdoptResult,
 	// settle the stored blocks' counts, marking the Volume adopted.
 	a := &adoption{store: store, run: run, res: &res, budget: upkeepBudget(store)}
 	a.watch, _ = store.(AdoptWatcher)
+	a.pacer, _ = store.(AdoptPacer)
 	if s, ok := store.(AdoptStrictness); ok {
 		a.strict = s.AdoptStrictListless()
 	}
@@ -410,6 +420,8 @@ type adoption struct {
 	res *AdoptResult
 	// watch follows the run's progress, or is nil.
 	watch AdoptWatcher
+	// pacer paces adoption slices between transactions, or is nil.
+	pacer AdoptPacer
 	// strict refuses every holder of a block stored without a child list,
 	// as AdoptStrictness describes.
 	strict bool
@@ -436,6 +448,12 @@ type adoption struct {
 	// the store commits that run: a store may run a transaction again, and
 	// a timed run may end at another key than the run before it.
 	noted []adoptRecord
+	// markedSeen caches block keys already observed with a marked kindChildren
+	// record (listMarked == true) during this Adopt run, bounded by
+	// markedSeenMax. Invariant: a marked list is never downgraded to unmarked
+	// or deleted while adopting, so skipping kindChildren re-reads for keys
+	// in markedSeen preserves exact front semantics with zero stale state.
+	markedSeen map[string]struct{}
 }
 
 // count runs the adoption's passes from the cursor: it counts every holder
@@ -545,16 +563,23 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 	// commits, and of the last slice's run that end refused with
 	// errNeedAncestry: that run read through the pass's end, the range the
 	// slice reads again once the ancestry of its notes is found.
+	var sliceMore bool
 	update := func(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
+		// Run the slice transaction, keep committed notes, and pace before the next slice.
+		start := time.Now()
 		err := updateUpkeep(ctx, a.store, fn)
 		if err == nil || errors.Is(err, errNeedAncestry) {
 			a.keepNoted()
+		}
+		if err == nil && sliceMore && a.pacer != nil {
+			return a.pacer.PaceAdopt(ctx, time.Since(start))
 		}
 		return err
 	}
 	_, err := eachSlice(ctx, update, struct{}{}, nil, func(rec *Records, blocks block.StoreOps, _ struct{}) (struct{}, bool, error) {
 		// Start the run's clock, and read the cursor while the run holds
 		// the Volume.
+		sliceMore = false
 		clk := startClock(a.budget)
 		a.noted = a.noted[:0]
 		state, err := inRun(ctx, rec, a.run)
@@ -580,6 +605,7 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 				return struct{}{}, false, err
 			}
 		}
+		sliceMore = more
 		a.report(cur)
 		a.progress(p)
 		return struct{}{}, more, rec.SetState(ctx, state)
@@ -638,6 +664,9 @@ func (a *adoption) countChildren(ctx context.Context, rec *Records, _ block.Stor
 		}
 		h := make(holds)
 		for _, r := range sl.recs {
+			if gen == Generation_GENERATION_OPEN && listMarked(r.value) {
+				a.noteMarked(string(r.key))
+			}
 			w, err := walkList(r, &sl.born, gen, resumeChild(cur, r.key))
 			if err != nil {
 				return err
@@ -682,6 +711,9 @@ func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block
 	}
 	h := make(holds)
 	for i, r := range lists {
+		if gen == Generation_GENERATION_OPEN && listMarked(r.value) {
+			a.noteMarked(string(r.key))
+		}
 		w, err := walkList(r, &born, gen, resumeChild(cur, r.key))
 		if err != nil {
 			return nil, false, err
@@ -740,8 +772,9 @@ func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block
 // they keep mid-list clock checks cheap while letting s4db resolve keys in
 // parallel.
 const (
-	holdChunk = 16
-	holdBatch = 128
+	holdChunk     = 16
+	holdBatch     = 4096
+	markedSeenMax = 65536
 )
 
 // resumeChild returns the last child of the list at key that the count has
@@ -1249,19 +1282,31 @@ type holding struct {
 
 // add counts one holder of the block at key.
 func (h holds) add(key []byte, open bool) {
+	// Accumulate holder count and whether any marked parent opened key.
 	e := h[string(key)]
 	e.n++
 	e.open = e.open || open
 	h[string(key)] = e
 }
 
+// noteMarked records key as having a marked kindChildren record within the
+// bounded markedSeen cache.
+func (a *adoption) noteMarked(key string) {
+	if a.markedSeen == nil {
+		a.markedSeen = make(map[string]struct{}, 1024)
+	}
+	if len(a.markedSeen) < markedSeenMax {
+		a.markedSeen[key] = struct{}{}
+	}
+}
+
 // hold adds the holders h counts to the count records. While Open a block a
 // holder opens returns to the front unless its list is from content: the
 // free proof may have popped it while it was Dead, and the walk must verify
 // it before the flip. It reads the counts, and the lists of the opened
-// blocks, in a batch each in key order, so a slice costs batched reads
-// rather than a random point read per holder. The settle finds a holder of
-// a block stored without a child list.
+// blocks not already known marked, in a batch each in key order, so a slice
+// costs batched reads rather than a random point read per holder. The settle
+// finds a holder of a block stored without a child list.
 func (a *adoption) hold(ctx context.Context, rec *Records, h holds) error {
 	// Order the blocks by key.
 	keys := slices.Sorted(maps.Keys(h))
@@ -1290,12 +1335,15 @@ func (a *adoption) hold(ctx context.Context, rec *Records, h holds) error {
 			return err
 		}
 		if h[key].open {
-			opened = append(opened, key)
+			if _, marked := a.markedSeen[key]; !marked {
+				opened = append(opened, key)
+			}
 		}
 	}
 
 	// Return each opened block with a list not from content to the front,
-	// its list read in one batch.
+	// its list read in one batch, and remember marked blocks so repeated
+	// references skip kindChildren reads.
 	if len(opened) == 0 {
 		return nil
 	}
@@ -1308,10 +1356,15 @@ func (a *adoption) hold(ctx context.Context, rec *Records, h holds) error {
 		return err
 	}
 	for i, key := range opened {
-		if listed[i] && !listMarked(lists[i]) {
-			if err := rec.addFront(ctx, []byte(key)); err != nil {
-				return err
-			}
+		if !listed[i] {
+			continue
+		}
+		if listMarked(lists[i]) {
+			a.noteMarked(key)
+			continue
+		}
+		if err := rec.addFront(ctx, []byte(key)); err != nil {
+			return err
 		}
 	}
 	return nil
