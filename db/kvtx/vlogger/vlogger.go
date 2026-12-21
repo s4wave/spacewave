@@ -2,7 +2,9 @@ package kvtx_vlogger
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
+	"time"
 
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/sirupsen/logrus"
@@ -61,6 +63,16 @@ func (l *VLoggerStore) WritersWaiting() bool {
 	return ok && s.WritersWaiting()
 }
 
+// ReclaimFreePages forwards FreePageStore to the wrapped store, refusing when
+// it cannot return pages.
+func (l *VLoggerStore) ReclaimFreePages(ctx context.Context, pages int) (reclaimed, free int64, hold time.Duration, err error) {
+	s, ok := l.Store.(kvtx.FreePageStore)
+	if !ok {
+		return 0, 0, 0, errors.New("vlogger: the wrapped store cannot return free pages")
+	}
+	return s.ReclaimFreePages(ctx, pages)
+}
+
 // SerializesWriters forwards WriterIsolationStore to the wrapped store.
 func (l *VLoggerStore) SerializesWriters() bool {
 	return kvtx.SerializesWriters(l.Store)
@@ -102,5 +114,6 @@ func (l *VLoggerStore) CaptureDurability() kvtx.DurabilityPosition {
 // _ is a type assertion
 var (
 	_ kvtx.WriterQueueStore = (*VLoggerStore)(nil)
+	_ kvtx.FreePageStore    = (*VLoggerStore)(nil)
 	_ kvtx.ReadOnlyStore    = (*VLoggerStore)(nil)
 )

@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"context"
+	"time"
 
 	"github.com/s4wave/spacewave/db/tx"
 )
@@ -230,6 +231,18 @@ type WriterQueueStore interface {
 	Store
 	// WritersWaiting reports whether a write transaction waits to begin.
 	WritersWaiting() bool
+}
+
+// FreePageStore is a store whose file keeps the pages its deletes free and can
+// hand them back to the disk a slice at a time.
+type FreePageStore interface {
+	Store
+	// ReclaimFreePages returns up to pages of the file's free pages to the
+	// disk in one write transaction, queued as ctx's write class, and reports
+	// how many it returned, how many stay free, and how long it held the
+	// writer, its wait for the turn excluded. A file that cannot return pages
+	// returns none.
+	ReclaimFreePages(ctx context.Context, pages int) (reclaimed, free int64, hold time.Duration, err error)
 }
 
 // BoundReadsStore is a store whose write transactions honor WithBoundReads:

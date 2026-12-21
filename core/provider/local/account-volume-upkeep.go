@@ -33,3 +33,36 @@ func (a *ProviderAccount) DroppedListSweepStatus() (running bool, deleted uint64
 	}
 	return false, 0, false
 }
+
+// freePageReclaimer is a volume that returns its store's free pages to the
+// disk in the background while its owner keeps the reclaim on.
+type freePageReclaimer interface {
+	// SetFreePageReclaim turns the reclaim on or off.
+	SetFreePageReclaim(on bool) error
+	// FreePageReclaimStatus reports whether the reclaim runs, how many pages
+	// it returned since the volume opened, and how many stay free, -1 before
+	// its first slice.
+	FreePageReclaimStatus() (running bool, reclaimed, free int64)
+}
+
+// SetFreePageReclaim turns on or off the return of the free pages of the
+// account volume's store to the disk, as kvtx.Volume.SetFreePageReclaim
+// describes. The volume forgets the switch when it closes, so the owner sets
+// it again after each mount.
+func (a *ProviderAccount) SetFreePageReclaim(on bool) error {
+	r, ok := a.vol.(freePageReclaimer)
+	if !ok {
+		return errors.New("account volume cannot return free pages")
+	}
+	return r.SetFreePageReclaim(on)
+}
+
+// FreePageReclaimStatus reports the account volume's free page reclaim, as
+// kvtx.Volume.FreePageReclaimStatus describes. A volume without one reports it
+// stopped with the free count unknown.
+func (a *ProviderAccount) FreePageReclaimStatus() (running bool, reclaimed, free int64) {
+	if r, ok := a.vol.(freePageReclaimer); ok {
+		return r.FreePageReclaimStatus()
+	}
+	return false, 0, -1
+}

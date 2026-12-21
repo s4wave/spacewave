@@ -1505,4 +1505,5 @@ var (
 	_ kvtx.OrderedCommitStore = (*Store[SQLiteDriverConfig])(nil)
 	_ kvtx.AtomicCommitStore  = (*Store[SQLiteDriverConfig])(nil)
 	_ kvtx.WriterQueueStore   = (*Store[SQLiteDriverConfig])(nil)
+	_ kvtx.FreePageStore      = (*Store[SQLiteDriverConfig])(nil)
 )

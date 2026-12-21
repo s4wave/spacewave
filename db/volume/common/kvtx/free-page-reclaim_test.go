@@ -1,0 +1,105 @@
+package kvtx
+
+import (
+	"bytes"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
+)
+
+// TestFreePageReclaim checks that the reclaim refuses a store that cannot
+// return pages, that on a SQLite Volume it returns every page deletes freed
+// and stops by itself with the kept values intact, and that a closed Volume
+// refuses it.
+func TestFreePageReclaim(t *testing.T) {
+	// An in-memory store has no file to return pages from.
+	mem, _ := openConfVolume(t, newGuardedStore(t), &store_kvtx.Config{})
+	if err := mem.SetFreePageReclaim(true); err == nil {
+		t.Fatal("reclaim started on a store without free pages")
+	}
+
+	// Free pages in a SQLite file under a Volume: write values and delete
+	// all but every eighth.
+	ctx := t.Context()
+	store, err := store_kvtx_sqlite.Open(ctx, filepath.Join(t.TempDir(), "volume.db"), "kv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	v, _ := openConfVolume(t, store, &store_kvtx.Config{})
+	value := bytes.Repeat([]byte{3}, 16<<10)
+	key := func(i int) []byte { return []byte("reclaim-test/" + strconv.Itoa(i)) }
+	for _, del := range []bool{false, true} {
+		tx, err := store.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 256 {
+			switch {
+			case !del:
+				err = tx.Set(ctx, key(i), value)
+			case i%8 != 0:
+				err = tx.Delete(ctx, key(i))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if running, reclaimed, free := v.FreePageReclaimStatus(); running || reclaimed != 0 || free != -1 {
+		t.Fatalf("status before start running=%v reclaimed=%d free=%d", running, reclaimed, free)
+	}
+
+	// Turn it off at once and on again, and wait for it to stop by itself.
+	if err := v.SetFreePageReclaim(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetFreePageReclaim(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetFreePageReclaim(true); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		running, reclaimed, free := v.FreePageReclaimStatus()
+		if !running {
+			if reclaimed < 800 || free != 0 {
+				t.Fatalf("stopped with %d pages returned, %d free", reclaimed, free)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("reclaim still running after 20 s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The kept values read back.
+	rtx, err := store.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rtx.Discard()
+	for i := 0; i < 256; i += 8 {
+		got, ok, err := rtx.Get(ctx, key(i))
+		if err != nil || !ok || !bytes.Equal(got, value) {
+			t.Fatalf("kept %d: found %v, err %v", i, ok, err)
+		}
+	}
+
+	// A closed Volume refuses it.
+	if err := v.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetFreePageReclaim(true); err == nil {
+		t.Fatal("reclaim started on a closed Volume")
+	}
+}

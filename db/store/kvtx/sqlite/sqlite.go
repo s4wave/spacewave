@@ -51,6 +51,7 @@ type Store interface {
 	kvtx.OrderedCommitStore
 	kvtx.AtomicCommitStore
 	kvtx.WriterQueueStore
+	kvtx.FreePageStore
 
 	// GetDB returns the underlying SQL database connection.
 	GetDB() *sql.DB

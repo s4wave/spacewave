@@ -197,6 +197,9 @@ type Volume struct {
 	// dropSweep deletes the child lists of a Volume that dropped them while
 	// its owner keeps it on.
 	dropSweep droppedListSweep
+	// reclaim returns the store's free pages to the disk while its owner
+	// keeps it on.
+	reclaim freePageReclaim
 	// heldCancel stops the format 13 background pending-recovery and owe pass.
 	heldCancel context.CancelFunc
 	// heldDone closes when the format 13 background upkeep has stopped.
@@ -351,6 +354,7 @@ func NewVolumeWithBackend(
 	if !conf.GetStageOneTransaction() {
 		v.stageSlice = stageSliceEntries
 	}
+	v.reclaim.free.Store(-1)
 	v.coalesceRenewals = os.Getenv(coalesceRenewalsEnv) != "0"
 	if domain, ok := store.(BlockDomain); ok {
 		v.Store = store_kvtx.NewKVTxWithBlockStore(kvkey, store, domain.GetBlockStore(), conf)
@@ -1198,6 +1202,7 @@ func (v *Volume) Close() error {
 		<-v.obsoleteDone
 	}
 	v.closeDroppedListSweep()
+	v.closeFreePageReclaim()
 	if v.releaseCancel != nil {
 		v.releaseCancel()
 		<-v.releaseDone

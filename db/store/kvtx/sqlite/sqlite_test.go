@@ -368,6 +368,128 @@ func TestSQLiteAutoVacuum(t *testing.T) {
 	}
 }
 
+// TestSQLiteReclaimFreePages checks that ReclaimFreePages returns at most the
+// pages asked per call, returns every free page over repeated calls while the
+// kept values read back unchanged, and returns none from a file made without
+// incremental auto_vacuum.
+func TestSQLiteReclaimFreePages(t *testing.T) {
+	ctx := context.Background()
+	fill := func(db Store, n int, value []byte) {
+		tx, err := db.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err.Error())
+		}
+		for i := range n {
+			if err := tx.Set(ctx, []byte("k"+strconv.Itoa(i)), value); err != nil {
+				t.Fatal(err.Error())
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err.Error())
+		}
+	}
+	pageCount := func(db Store) int64 {
+		var n int64
+		if err := db.GetDB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&n); err != nil {
+			t.Fatal(err.Error())
+		}
+		return n
+	}
+
+	// Write values, keep every eighth, and delete the rest.
+	tp := newTempDBPath(t, "hydra-test-sqlite-reclaim-*.sqlite")
+	db, err := Open(ctx, tp, "kv")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	value := bytes.Repeat([]byte{7}, 16<<10)
+	fill(db, 128, value)
+	tx, err := db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	for i := range 128 {
+		if i%8 != 0 {
+			if err := tx.Delete(ctx, []byte("k"+strconv.Itoa(i))); err != nil {
+				t.Fatal(err.Error())
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err.Error())
+	}
+	before := pageCount(db)
+
+	// Return the free pages 50 at a time until a call returns none.
+	var total, free int64
+	for {
+		n, f, _, err := db.ReclaimFreePages(ctx, 50)
+		if err != nil {
+			t.Fatal(err.Error())
+		}
+		if n < 0 || n > 50 || (total == 0 && n != 50) {
+			t.Fatalf("reclaim returned %d pages after %d, want 50 first and at most 50 after", n, total)
+		}
+		total, free = total+n, f
+		if n == 0 {
+			break
+		}
+	}
+	if free != 0 || total < 400 {
+		t.Fatalf("reclaim returned %d pages, %d stay free", total, free)
+	}
+	if after := pageCount(db); after != before-total {
+		t.Fatalf("page count %d after returning %d of %d", after, total, before)
+	}
+
+	// The kept values read back.
+	rtx, err := db.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	for i := 0; i < 128; i += 8 {
+		got, ok, err := rtx.Get(ctx, []byte("k"+strconv.Itoa(i)))
+		if err != nil || !ok || !bytes.Equal(got, value) {
+			t.Fatalf("kept k%d: found %v, err %v", i, ok, err)
+		}
+	}
+	rtx.Discard()
+	if err := db.Close(); err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// A file made with auto_vacuum none returns no page and keeps its free
+	// pages.
+	tp = newTempDBPath(t, "hydra-test-sqlite-reclaim-none-*.sqlite")
+	db, err = Open(ctx, tp, "kv")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	defer db.Close()
+	for _, q := range []string{"PRAGMA auto_vacuum=NONE", "VACUUM"} {
+		if _, err := db.GetDB().ExecContext(ctx, q); err != nil {
+			t.Fatal(err.Error())
+		}
+	}
+	fill(db, 32, value)
+	tx, err = db.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	for i := range 32 {
+		if err := tx.Delete(ctx, []byte("k"+strconv.Itoa(i))); err != nil {
+			t.Fatal(err.Error())
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err.Error())
+	}
+	n, f, _, err := db.ReclaimFreePages(ctx, 50)
+	if err != nil || n != 0 || f == 0 {
+		t.Fatalf("none file: returned %d, free %d, err %v", n, f, err)
+	}
+}
+
 // TestSQLiteWriterContract walks the commit contract the kvtx Volume relies
 // on: ordered commits wait for a flush, full commits are durable, the deadline
 // flushes a pending commit, writers queue in arrival order, a read transaction
