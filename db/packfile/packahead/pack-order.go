@@ -175,9 +175,8 @@ func (l *Log) watchDrainStatus() (DrainStatus, <-chan struct{}) {
 	return st, changed
 }
 
-// drainStep uploads the oldest pending pack, evicts the oldest finalized pack
-// with evict when the log exceeds a positive retention budget, or waits for a
-// Log change.
+// drainStep trims the uploaded cache before taking another upload.
+// New pending packs add no cache bytes, so they cannot prolong eviction.
 func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackInfo) error, evict func(seq uint64) error) error {
 	// Select one upload or eviction, or watch for the next pack.
 	var pending PackInfo
@@ -185,12 +184,18 @@ func (l *Log) drainStep(ctx context.Context, keepBytes int64, upload func(PackIn
 	var oldest *pack
 	var changed <-chan struct{}
 	l.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		if oldest := l.pending.Front(); oldest != nil {
-			pending, haveUpload = packInfo(oldest.Value.(*pack)), true
-			return
+		// Only remote-confirmed packs count against the read cache.
+		if keepBytes > 0 && l.finalBytes-l.pendingBytes > keepBytes {
+			first := l.finals.Front().Value.(*pack)
+			if first.uploaded {
+				oldest = first
+				return
+			}
 		}
-		if keepBytes > 0 && l.finalBytes > keepBytes {
-			oldest = l.finals.Front().Value.(*pack)
+
+		// Upload a pending head before it can become eligible for eviction.
+		if next := l.pending.Front(); next != nil {
+			pending, haveUpload = packInfo(next.Value.(*pack)), true
 			return
 		}
 		changed = getWaitCh()

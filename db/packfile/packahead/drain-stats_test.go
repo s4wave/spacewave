@@ -92,3 +92,28 @@ func TestDrainStatusCounts(t *testing.T) {
 		t.Fatalf("a canceled run counted a failure: %+v", st)
 	}
 }
+
+// TestDrainEvictsWithPendingUploads keeps one uploaded pack while the
+// next upload fails, leaving its only copy on disk.
+func TestDrainEvictsWithPendingUploads(t *testing.T) {
+	// Finalize three packs and leave a fourth open.
+	l := handoffLog(t, 2)
+	for i := range 7 {
+		appendEach(t, l, testBlock(t, i, 256))
+	}
+	packs := waitFinalized(t, l, 3)
+
+	// Confirm the first two packs remotely and fail the third upload.
+	remote := &countRemote{listed: map[string]bool{packs[0].ID: true, packs[1].ID: true}, fail: true}
+	d := NewDrain(l, DrainOptions{KeepBytes: packs[1].Size})
+	if err := d.Run(t.Context(), remote); err == nil {
+		t.Fatal("expected the third upload to fail")
+	}
+
+	// Only the oldest confirmed pack exceeded the uploaded cache budget.
+	left, _ := l.GetPacks()
+	if len(left) != 2 || left[0].Seq != packs[1].Seq || !left[0].Uploaded ||
+		left[1].Seq != packs[2].Seq || left[1].Uploaded {
+		t.Fatalf("want the second pack cached and third pending, got %+v", left)
+	}
+}
