@@ -185,10 +185,15 @@ func testLivenessAdoptionPuts(t *testing.T) {
 		// Adopt, putting P again as a copy inside the first child count
 		// slice's snapshot.
 		markUnadopted(t, v)
-		put := false
-		probe := &adoptProbe{Store: collectorStore{v: v}, inside: func(rec *block_gc.Records) {
+		put, advanced := false, false
+		probe := &adoptProbe{Store: collectorStore{v: v}, budget: time.Hour, inside: func(rec *block_gc.Records) {
 			state, err := rec.GetState(ctx)
-			if err != nil || put || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_CHILDREN {
+			if err != nil || state.GetAdoptCursor().GetPhase() != block_gc.AdoptPhase_ADOPT_PHASE_CHILDREN {
+				return
+			}
+			if put {
+				// The retry must commit a short prefix despite the hour budget.
+				advanced = advanced || len(state.GetAdoptCursor().GetAfter()) != 0
 				return
 			}
 			put = true
@@ -201,8 +206,8 @@ func testLivenessAdoptionPuts(t *testing.T) {
 		if _, err := block_gc.Adopt(ctx, probe, v.now); err != nil {
 			t.Fatal(err)
 		}
-		if !put || probe.reruns == 0 {
-			t.Fatalf("put inside a slice %v with %d reruns, want a put and a rerun", put, probe.reruns)
+		if !put || probe.reruns == 0 || !advanced {
+			t.Fatalf("put=%v reruns=%d advanced=%v, want a short committed retry", put, probe.reruns, advanced)
 		}
 
 		// Once the logs net, the counts match a clean recount's, and

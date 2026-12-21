@@ -460,7 +460,15 @@ func TestBGBlockCacheCrossTxReuse(t *testing.T) {
 		t.Fatalf("tx3 bgCacheHits did not increase: before=%d after=%d", before.BGCacheHits, after.BGCacheHits)
 	}
 
-	// Overwrite target[0] in a write transaction and verify Tx 4 sees the new value.
+	// Pin the old snapshot across a write. Both snapshots share a cache
+	// but must see different versions of the same key.
+	old, err := db.NewTransaction(bgCtx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Discard()
+
+	// Overwrite the key and check the latest snapshot first.
 	wtx, err := db.NewTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -482,6 +490,14 @@ func TestBGBlockCacheCrossTxReuse(t *testing.T) {
 		t.Fatalf("tx4 got=(%q, %v, %v), want %q", got4[0], found4[0], err, updated)
 	}
 
+	// The earlier transaction must still see the original immutable bytes.
+	prior, ok, err := old.Get(bgCtx, target[0])
+	if err != nil || !ok || !bytes.Equal(prior, vals[100]) {
+		t.Fatalf("pinned snapshot returned %q, found=%v err=%v", prior, ok, err)
+	}
+	old.Discard()
+
+	// Closing the handle must release resident and recycled bytes.
 	captured := db.bgCache
 	if err := db.Close(); err != nil {
 		t.Fatal(err)

@@ -258,8 +258,8 @@ type getScratch struct {
 	reader *runReader
 	at     ref
 	last   []byte
-	// bgCache is the optional snapshot-scoped cache of verified immutable
-	// blocks shared by background workers while the snapshot stays pinned.
+	// bgCache is the optional DB-owned cache of verified immutable
+	// blocks shared by background workers across pinned snapshots.
 	bgCache *bgBlockCache
 	// bgEntry is the currently pinned bgBlockCache entry whose bytes last
 	// points into, released before the next pointBlock replacement or pool return.
@@ -296,7 +296,7 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 		return b, nil
 	}
 
-	// Check the snapshot-scoped background cache and second-touch admission
+	// Check the DB-owned background cache and second-touch admission
 	// filter before reading the file.
 	bgKey := bgBlockKey{db: rr.src.db, run: rr.meta.id, at: at}
 	entry, buf, admit := sc.bgCache.lookupOrNote(bgKey, int64(at.n))
@@ -306,7 +306,7 @@ func (rr *runReader) pointBlock(at ref, sc *getScratch) ([]byte, error) {
 		return entry.data, nil
 	}
 
-	// Read and verify the extent. When admitted into the snapshot cache, read
+	// Read and verify the extent. When admitted into the background cache, read
 	// into a dedicated or recycled cache buffer that never aliases sc.block;
 	// otherwise reuse writable sc.block directly.
 	if admit {

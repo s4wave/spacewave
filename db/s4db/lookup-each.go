@@ -71,7 +71,7 @@ func (db *DB) lookupEach(st *state, keys [][]byte, order []int, cache bool, fn f
 	return db.lookupEachWith(st, keys, order, cache, nil, fn)
 }
 
-// lookupEachWith is lookupEach with an optional snapshot-scoped background
+// lookupEachWith is lookupEach with an optional DB-owned background
 // block cache shared across the call's workers.
 func (db *DB) lookupEachWith(st *state, keys [][]byte, order []int, cache bool, bgCache *bgBlockCache, fn func(i int, v value, found bool) error) error {
 	// Answer what the memtable holds, and queue the rest for the runs.

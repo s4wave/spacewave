@@ -62,8 +62,8 @@ var ErrAdoptUnknown = errors.New("named blocks are stored without a child list")
 // transactions to bound background CPU and yield to foreground writers while
 // preserving forward progress.
 type AdoptPacer interface {
-	// PaceAdopt waits between adoption slices after the previous slice took
-	// took. It returns ctx.Err() if ctx ends while waiting.
+	// PaceAdopt waits after a committed slice for a pause based on its
+	// duration. It returns ctx.Err() if the context ends while waiting.
 	PaceAdopt(ctx context.Context, took time.Duration) error
 }
 
@@ -564,8 +564,10 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 	// errNeedAncestry: that run read through the pass's end, the range the
 	// slice reads again once the ancestry of its notes is found.
 	var sliceMore bool
+	var attemptBudget time.Duration
 	update := func(ctx context.Context, fn func(*Records, block.StoreOps) error) error {
 		// Run the slice transaction, keep committed notes, and pace before the next slice.
+		attemptBudget = a.budget
 		start := time.Now()
 		err := updateUpkeep(ctx, a.store, fn)
 		if err == nil || errors.Is(err, errNeedAncestry) {
@@ -580,7 +582,15 @@ func (a *adoption) pass(ctx context.Context, p AdoptPhase, slice adoptSlice, end
 		// Start the run's clock, and read the cursor while the run holds
 		// the Volume.
 		sliceMore = false
-		clk := startClock(a.budget)
+		clk := startClock(attemptBudget)
+
+		// On a child slice retry, ask the clock for the smallest resumable
+		// step. Replaying a cold batch of thousands of counts can exceed
+		// the warm limit for taking the writer under sustained conflicts.
+		// The next committed slice starts at the full budget again.
+		if p == AdoptPhase_ADOPT_PHASE_CHILDREN && a.budget > 0 {
+			attemptBudget = time.Nanosecond
+		}
 		a.noted = a.noted[:0]
 		state, err := inRun(ctx, rec, a.run)
 		if err != nil {
@@ -727,7 +737,9 @@ func (a *adoption) countChildrenTimed(ctx context.Context, rec *Records, _ block
 			if done {
 				break
 			}
-			if len(h) >= holdBatch || (!beforePending && clk.spent()) {
+			// A refilled list before the saved cursor cannot stop midway.
+			// Keep those exceptional batches small even after time expires.
+			if len(h) >= holdBatch || (beforePending && len(h) >= 128) || (!beforePending && clk.spent()) {
 				if err := a.hold(ctx, rec, h); err != nil {
 					return nil, false, err
 				}

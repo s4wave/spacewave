@@ -3,17 +3,16 @@ package s4db
 import "sync"
 
 // defaultBackgroundSnapshotCacheBytes is the default byte budget for the
-// verified immutable block cache shared by background workers within one
-// pinned snapshot.
+// verified immutable block cache shared by background workers on one DB handle.
 const defaultBackgroundSnapshotCacheBytes = 4 << 20
 
-// bgGhostMax bounds the number of missed block keys remembered per snapshot
+// bgGhostMax bounds the number of missed block keys remembered per handle
 // for second-touch admission, preventing one-shot scattered reads from
 // allocating cache buffers that are never reused.
 const bgGhostMax = 2048
 
-// bgBlockKey identifies one verified immutable run data block within a pinned
-// snapshot: the handle, the immutable run ID, and the full checked extent.
+// bgBlockKey identifies one verified immutable run data block across snapshots
+// by the handle, the immutable run ID, and the full checked extent.
 type bgBlockKey struct {
 	// db numbers the DB handle.
 	db uint64
@@ -38,11 +37,11 @@ type bgCacheEntry struct {
 }
 
 // bgBlockCache is a bounded cache of verified immutable run data blocks shared
-// by background readers within a single pinned snapshot. It uses second-touch
+// by background readers on one DB handle. It uses second-touch
 // ghost admission so one-shot scattered reads reuse writable sc.block without
 // allocating heap buffers, recycles evicted zero-ref buffers within budget to
 // eliminate allocator and GC churn under pressure, bypasses oversized blocks
-// above budget/4, and must be cleared before the owning snapshot is released.
+// above budget/4, and is cleared when the DB closes.
 type bgBlockCache struct {
 	// budget is the hard byte limit for resident plus free recycled buffers.
 	budget int64
@@ -67,11 +66,11 @@ type bgBlockCache struct {
 	ghost map[bgBlockKey]struct{}
 	// ghostOrder evicts the oldest ghost keys once ghost exceeds bgGhostMax.
 	ghostOrder ringQueue[bgBlockKey]
-	// released prevents any read, insert, or recycle once the owning snapshot releases.
+	// released prevents any read, insert, or recycle after DB.Close.
 	released bool
 }
 
-// newBGBlockCache constructs a snapshot-scoped background block cache bounded
+// newBGBlockCache constructs a DB-owned background block cache bounded
 // by budget bytes, or nil when budget is non-positive.
 func newBGBlockCache(budget int64) *bgBlockCache {
 	if budget <= 0 {
@@ -89,7 +88,7 @@ func (c *bgBlockCache) admits(n int64) bool {
 // lookupOrNote returns a pinned entry for k on a hit (caller must release it
 // via releaseEntry). On a miss, it reports admit=true with an optional
 // recycled buffer buf only when k fits within budget/4 and was already missed
-// earlier in this snapshot, so one-shot scattered reads keep reusing sc.block.
+// earlier on this handle, so one-shot scattered reads keep reusing sc.block.
 func (c *bgBlockCache) lookupOrNote(k bgBlockKey, n int64) (entry *bgCacheEntry, buf []byte, admit bool) {
 	// Return early when disabled.
 	if c == nil {
@@ -253,7 +252,7 @@ func (c *bgBlockCache) putPinned(k bgBlockKey, data []byte) *bgCacheEntry {
 		return nil
 	}
 
-	// Insert under the lock if the snapshot is still live.
+	// Insert under the lock if the DB is still open.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.released {
@@ -300,7 +299,7 @@ func (c *bgBlockCache) releaseEntry(e *bgCacheEntry) {
 }
 
 // clear drops every cached block, recycled buffer, and ghost key and marks the
-// cache released so no bytes survive past snapshot release.
+// cache released when the DB closes.
 func (c *bgBlockCache) clear() {
 	// Return early when disabled and acquire c.mtx to release all cached state.
 	if c == nil {
@@ -309,7 +308,7 @@ func (c *bgBlockCache) clear() {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 
-	// Drop resident entries and recycled buffers so no block bytes outlive the pin.
+	// Drop resident entries and recycled buffers so no resident bytes outlive the DB.
 	for _, e := range c.entries {
 		e.refs--
 	}

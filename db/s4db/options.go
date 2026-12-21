@@ -9,9 +9,9 @@ type Options struct {
 	// allocated only as read. The memtable has its own budget, a constant of
 	// the file.
 	CacheBytes int
-	// BackgroundSnapshotCacheBytes bounds the per-snapshot cache of verified
-	// immutable run data blocks shared by background workers while a snapshot
-	// is pinned. Zero selects defaultBackgroundSnapshotCacheBytes; a negative
+	// BackgroundSnapshotCacheBytes bounds the per-handle cache of verified
+	// immutable run data blocks shared across background transactions.
+	// Zero selects defaultBackgroundSnapshotCacheBytes; a negative
 	// value disables the cache.
 	BackgroundSnapshotCacheBytes int
 	// DisableValueCache disables caching of verified foreground external values
@@ -54,7 +54,7 @@ const minMemtable = 64 << 10
 const defaultMemtable = 64 << 20
 
 // bgSnapshotCacheBudget returns the resolved byte budget for a background
-// snapshot cache, returning 0 when disabled.
+// cache, returning 0 when disabled.
 func (o Options) bgSnapshotCacheBudget() int64 {
 	switch {
 	case o.BackgroundSnapshotCacheBytes < 0:
