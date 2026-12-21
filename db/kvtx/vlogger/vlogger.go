@@ -73,6 +73,16 @@ func (l *VLoggerStore) ReclaimFreePages(ctx context.Context, pages int) (reclaim
 	return s.ReclaimFreePages(ctx, pages)
 }
 
+// PunchFreePages forwards FreePageStore to the wrapped store, refusing when it
+// has no free pages to punch.
+func (l *VLoggerStore) PunchFreePages(ctx context.Context, pages int) (punched, free int64, hold time.Duration, err error) {
+	s, ok := l.Store.(kvtx.FreePageStore)
+	if !ok {
+		return 0, 0, 0, errors.New("vlogger: the wrapped store cannot punch free pages")
+	}
+	return s.PunchFreePages(ctx, pages)
+}
+
 // SerializesWriters forwards WriterIsolationStore to the wrapped store.
 func (l *VLoggerStore) SerializesWriters() bool {
 	return kvtx.SerializesWriters(l.Store)

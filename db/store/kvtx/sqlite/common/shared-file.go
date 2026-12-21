@@ -76,7 +76,35 @@ type fileMark struct {
 	refs int
 	// stop is the file's fail-stop state.
 	stop *kvtx.FailStop
+	// syncErr is the first failure syncDatabase met, guarded by syncMtx.
+	syncErr error
+	syncMtx sync.Mutex
 }
+
+// syncDatabase flushes the database file and returns its first failure from
+// then on. SQLite forgets a checkpoint's failed fsync: the kernel drops the
+// error once told, so the retry succeeds without the lost pages. The kernel
+// tells each descriptor once, so this one, open since before the Store's pool
+// and synced only here, still hears of a failure SQLite's descriptors heard.
+func (m *fileMark) syncDatabase() error {
+	m.syncMtx.Lock()
+	defer m.syncMtx.Unlock()
+	if m.syncErr == nil {
+		m.syncErr = syncDatabaseFile(m.fd)
+	}
+	return m.syncErr
+}
+
+// healthy reports whether no flush of the file or its log failed. It waits for
+// a running syncDatabase, so call it only for a mark no Store still uses.
+func (m *fileMark) healthy() bool {
+	m.syncMtx.Lock()
+	defer m.syncMtx.Unlock()
+	return m.syncErr == nil && m.stop.Failed() == nil
+}
+
+// syncDatabaseFile is syncFileData, replaced by tests.
+var syncDatabaseFile = syncFileData
 
 // sharedFile is one database file Stores in this process hold.
 type sharedFile struct {
@@ -312,7 +340,7 @@ func (h *fileHold) release() error {
 	h.released = true
 	f := h.file
 	if m := h.mark; m != nil {
-		if m.refs--; m.refs == 0 && m.stop.Failed() == nil {
+		if m.refs--; m.refs == 0 && m.healthy() {
 			h.table.marks = slices.DeleteFunc(h.table.marks, func(mark *fileMark) bool { return mark == m })
 			f.retired = append(f.retired, m.fd)
 		}

@@ -96,3 +96,11 @@ func CheckpointsDone(s any) <-chan struct{} {
 func (s *Store[T]) checkpointsExited() <-chan struct{} {
 	return s.checkpointsDone
 }
+
+// SetDatabaseSync replaces the flush PunchFreePages makes of the database file
+// until the returned func runs.
+func SetDatabaseSync(flush func(*os.File) error) (restore func()) {
+	was := syncDatabaseFile
+	syncDatabaseFile = flush
+	return func() { syncDatabaseFile = was }
+}

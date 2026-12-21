@@ -244,17 +244,32 @@ type FreePageStore interface {
 	// writer, its wait for the turn excluded. A file that cannot return pages
 	// returns none.
 	ReclaimFreePages(ctx context.Context, pages int) (reclaimed, free int64, hold time.Duration, err error)
+	// PunchFreePages hands the disk blocks of about pages of the file's free
+	// pages back to the file system, holding the writer as ctx's write class
+	// without writing. The pages stay free and the file keeps its size, so
+	// free counts them still. It returns none once no free page it finds holds
+	// blocks, ErrFreePagesBusy when a reader keeps it from punching now, and
+	// errors.ErrUnsupported for a file that cannot be punched.
+	PunchFreePages(ctx context.Context, pages int) (punched, free int64, hold time.Duration, err error)
 }
 
+// ErrFreePagesBusy is returned by PunchFreePages while a reader or a
+// checkpoint keeps it from punching. A later call may succeed.
+var ErrFreePagesBusy = errors.New("free pages busy")
+
 // FreePageReclaimPace paces a background return of a FreePageStore's free
-// pages. Each slice aims to hold the writer for Hold: the job doubles the slice
-// after a hold under half of Hold and halves it after one over Hold, between
-// 32 and MaxPages pages. MaxPages bounds a slice that lands on cold pages, each
-// moved page costing random reads of its parent and pointer map page. After
-// each slice the job rests Rest times as long as the slice held the writer, so
-// it holds the writer at most 1/(1+Rest) of the time; with YieldToWriters it
-// rests again, Hold at a time, while foreground writers queue. Foreground
-// writers take the writer turn before the job's next slice either way.
+// pages. The job punches them, which shrinks what the file takes on disk and
+// not its size. With Vacuum it then moves pages from the file's end into them
+// to cut it off, which is slow while many pages are free. Each slice aims to
+// hold the writer for Hold: the job doubles the slice after a hold under half
+// of Hold and halves it after one over Hold, between 32 and MaxPages pages.
+// MaxPages bounds a slice that lands on cold pages, each moved page costing
+// random reads of its parent and pointer map page; a punch slice may pass it by
+// the free pages one page lists. After each slice the job rests Rest times as
+// long as the slice held the writer, so it holds the writer at most 1/(1+Rest)
+// of the time; with YieldToWriters it rests again, Hold at a time, while
+// foreground writers queue. Foreground writers take the writer turn before the
+// job's next slice either way.
 type FreePageReclaimPace struct {
 	// Hold is the writer hold each slice aims for.
 	Hold time.Duration
@@ -264,6 +279,9 @@ type FreePageReclaimPace struct {
 	Rest float64
 	// YieldToWriters rests again while foreground writers queue.
 	YieldToWriters bool
+	// Vacuum also cuts free pages off the file's end once none is left to
+	// punch.
+	Vacuum bool
 }
 
 // DefaultFreePageReclaimPace is the pace a reclaim keeps until its owner sets
@@ -291,7 +309,11 @@ func (p FreePageReclaimPace) Validate() error {
 type FreePageReclaimStats struct {
 	// Running is set while the job runs.
 	Running bool
-	// Reclaimed counts the pages returned since the volume opened.
+	// Punched counts the pages punched since the volume opened.
+	Punched int64
+	// Busy counts the punch slices a reader or checkpoint refused.
+	Busy int64
+	// Reclaimed counts the pages cut off the file since the volume opened.
 	Reclaimed int64
 	// Free is the free page count the last slice read, -1 before one.
 	Free int64
@@ -301,7 +323,7 @@ type FreePageReclaimStats struct {
 	Hold time.Duration
 	// LastHold is the writer hold of the last slice.
 	LastHold time.Duration
-	// LastPages is the page count the last slice asked to move.
+	// LastPages is the page count the last slice asked for.
 	LastPages int64
 }
 

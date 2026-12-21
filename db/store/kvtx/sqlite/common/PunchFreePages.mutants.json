@@ -1,0 +1,12 @@
+[
+  {
+    "name": "a punch beside an uncopied log",
+    "replace": [["PunchUncopied == FALSE", "PunchUncopied == TRUE"]],
+    "expect": "LivePageKept"
+  },
+  {
+    "name": "a commit between the check and the punch",
+    "replace": [["PunchUnlocked == FALSE", "PunchUnlocked == TRUE"]],
+    "expect": "LivePageKept"
+  }
+]

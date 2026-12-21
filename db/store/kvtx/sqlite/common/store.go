@@ -133,6 +133,11 @@ type Store[T SQLiteDriverConfig] struct {
 	// checkpointer moves and reads them.
 	copyFrame, passCost time.Duration
 
+	// punchMtx runs one PunchFreePages at a time and guards punch, its plan,
+	// nil before one and once it is used up.
+	punchMtx sync.Mutex
+	punch    *punchPlan
+
 	// checkpointWake wakes the checkpointer after a commit.
 	checkpointWake chan struct{}
 	// stopCheckpoints ends the checkpointer.

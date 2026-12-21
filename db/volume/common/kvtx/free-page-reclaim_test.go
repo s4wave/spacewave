@@ -63,7 +63,7 @@ func TestFreePageReclaim(t *testing.T) {
 	if err := v.SetFreePageReclaimPace(kvtx.FreePageReclaimPace{Hold: time.Millisecond, MaxPages: 31}); err == nil {
 		t.Fatal("pace with 31 pages a slice accepted")
 	}
-	if err := v.SetFreePageReclaimPace(kvtx.FreePageReclaimPace{Hold: time.Second, MaxPages: 48, YieldToWriters: true}); err != nil {
+	if err := v.SetFreePageReclaimPace(kvtx.FreePageReclaimPace{Hold: time.Second, MaxPages: 48, YieldToWriters: true, Vacuum: true}); err != nil {
 		t.Fatal(err)
 	}
 

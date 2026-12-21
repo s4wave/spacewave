@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"context"
+	stderrors "errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,14 +12,18 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
-// reclaimSliceMin is the smallest slice the reclaim moves, and its first.
+// reclaimBusyRest is the rest after a punch slice a reader refused.
+const reclaimBusyRest = time.Second
+
+// reclaimSliceMin is the smallest slice the reclaim asks for, and its first.
 const reclaimSliceMin = 32
 
 // freePageReclaim hands the pages the Volume's store keeps free back to the
 // disk, a slice at a time paced as kvtx.FreePageReclaimPace describes, while
 // its owner keeps it on. Nothing records it on disk: an open starts with it
-// off at the default pace. It stops by itself when a slice
-// returns no page, because none stay free or the file cannot return them.
+// off at the default pace. It punches first and, when the pace says so,
+// vacuums after, and stops by itself when a slice of its last step returns no
+// page.
 type freePageReclaim struct {
 	// mtx guards the fields below against SetFreePageReclaim and Close.
 	mtx sync.Mutex
@@ -31,7 +36,10 @@ type freePageReclaim struct {
 	// active is set while the started job runs, so the status reads it
 	// without waiting on mtx, which a stop holds through a slice.
 	active atomic.Bool
-	// reclaimed counts the pages returned since the Volume opened.
+	// punched counts the pages punched since the Volume opened, and busy the
+	// punch slices refused.
+	punched, busy atomic.Int64
+	// reclaimed counts the pages cut off the file since the Volume opened.
 	reclaimed atomic.Int64
 	// free is the free page count the last slice read, -1 before one.
 	free atomic.Int64
@@ -55,12 +63,13 @@ type freePageReclaim struct {
 // Volume whose store cannot return pages, that opened read-only, or that is
 // closing.
 //
-// Invariant: the job changes where the store's file keeps its pages, never a
-// key or value: each slice is one write transaction of the store that commits
-// all of its moves or none.
+// Invariant: the job changes where the store's file keeps its pages and which
+// free pages hold disk blocks, never a key or value: a vacuum slice is one
+// write transaction that commits all of its moves or none, and a punch slice
+// touches only pages free in every state a reader or a crash can return to.
 //
-// Cost while on: per slice, one background writer turn moving at most the
-// pace's MaxPages pages, and a rest of Rest times its hold. Off, nothing.
+// Cost while on: per slice, one background writer turn over about the pace's
+// MaxPages pages at most, and a rest of Rest times its hold. Off, nothing.
 func (v *Volume) SetFreePageReclaim(on bool) error {
 	// Reap a job that stopped on its own, and stop a running one when turned
 	// off.
@@ -112,6 +121,8 @@ func (v *Volume) FreePageReclaimStatus() kvtx.FreePageReclaimStats {
 	r := &v.reclaim
 	return kvtx.FreePageReclaimStats{
 		Running:   r.active.Load(),
+		Punched:   r.punched.Load(),
+		Busy:      r.busy.Load(),
 		Reclaimed: r.reclaimed.Load(),
 		Free:      r.free.Load(),
 		Slices:    r.slices.Load(),
@@ -162,10 +173,11 @@ func (v *Volume) closeFreePageReclaim() {
 	r.stopLocked()
 }
 
-// runFreePageReclaim returns st's free pages in paced slices as background
-// writes until a slice returns none or ctx ends, and closes done when it
-// stops. A failed slice stops the job and leaves the rest for the next time it
-// is turned on.
+// runFreePageReclaim punches st's free pages in paced slices as background
+// writes until a slice returns none, then vacuums the same way while the pace
+// says so, and closes done when it stops. A store that cannot punch goes on to
+// the vacuum, and fails without one. A failed slice stops the job and leaves
+// the rest for the next time it is turned on.
 func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, done chan struct{}) {
 	// Mark the job stopped and signal done however it returns.
 	r := &v.reclaim
@@ -175,26 +187,45 @@ func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, 
 	// Run every slice as a background write, starting at the smallest size.
 	ctx = block.WithBackground(ctx)
 	pages := reclaimSliceMin
+	vacuuming := false
 	for {
 		// Return one slice at the current pace, within its page cap.
 		pace := r.currentPace()
 		pages = min(pages, pace.MaxPages)
-		n, free, hold, err := st.ReclaimFreePages(ctx, pages)
-		if err != nil {
+		slice, returned := st.PunchFreePages, &r.punched
+		if vacuuming {
+			slice, returned = st.ReclaimFreePages, &r.reclaimed
+		}
+		n, free, hold, err := slice(ctx, pages)
+		busy := errors.Is(err, kvtx.ErrFreePagesBusy)
+		if !vacuuming && pace.Vacuum && errors.Is(err, stderrors.ErrUnsupported) {
+			vacuuming = true
+			continue
+		}
+		if err != nil && !busy {
+			returned.Add(n)
 			if ctx.Err() == nil && v.le != nil {
 				v.le.WithError(err).Warn("returning free pages failed; turning the reclaim on again resumes")
 			}
 			return
 		}
-		r.reclaimed.Add(n)
-		r.free.Store(free)
-		r.slices.Add(1)
+		if busy {
+			r.busy.Add(1)
+		} else {
+			returned.Add(n)
+			r.free.Store(free)
+			r.slices.Add(1)
+		}
 		r.hold.Add(int64(hold))
 		r.lastHold.Store(int64(hold))
 		r.lastPages.Store(int64(pages))
-		if n == 0 {
+		if n == 0 && !busy {
+			if !vacuuming && pace.Vacuum {
+				vacuuming, pages = true, reclaimSliceMin
+				continue
+			}
 			if v.le != nil {
-				v.le.WithField("reclaimed", r.reclaimed.Load()).WithField("free", free).Info("returned the free pages")
+				v.le.WithField("punched", r.punched.Load()).WithField("reclaimed", r.reclaimed.Load()).WithField("free", free).Info("returned the free pages")
 			}
 			return
 		}
@@ -208,8 +239,12 @@ func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, 
 		}
 
 		// Rest Rest times the hold, then, when yielding, again while
-		// foreground writers queue.
+		// foreground writers queue. A refused slice rests longer, for the
+		// reader to end.
 		rest := time.Duration(float64(hold) * pace.Rest)
+		if busy {
+			rest = max(rest, reclaimBusyRest)
+		}
 		for {
 			if rest > 0 {
 				t := time.NewTimer(rest)
