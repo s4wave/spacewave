@@ -88,6 +88,7 @@ func newOSCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			newOSBrowseCommand(&common, slices.Clone(runFlags)),
 			newOSCatCommand(&common, slices.Clone(runFlags)),
 			newOSFlashCommand(&common, slices.Clone(runFlags)),
+			newOSQemuCommand(&common, slices.Clone(runFlags)),
 			newOSCancelCommand(&common, slices.Clone(runFlags)),
 		},
 	}
