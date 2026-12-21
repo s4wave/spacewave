@@ -2,6 +2,7 @@ package kvtx
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/s4wave/spacewave/db/tx"
@@ -243,6 +244,65 @@ type FreePageStore interface {
 	// writer, its wait for the turn excluded. A file that cannot return pages
 	// returns none.
 	ReclaimFreePages(ctx context.Context, pages int) (reclaimed, free int64, hold time.Duration, err error)
+}
+
+// FreePageReclaimPace paces a background return of a FreePageStore's free
+// pages. Each slice aims to hold the writer for Hold: the job doubles the slice
+// after a hold under half of Hold and halves it after one over Hold, between
+// 32 and MaxPages pages. MaxPages bounds a slice that lands on cold pages, each
+// moved page costing random reads of its parent and pointer map page. After
+// each slice the job rests Rest times as long as the slice held the writer, so
+// it holds the writer at most 1/(1+Rest) of the time; with YieldToWriters it
+// rests again, Hold at a time, while foreground writers queue. Foreground
+// writers take the writer turn before the job's next slice either way.
+type FreePageReclaimPace struct {
+	// Hold is the writer hold each slice aims for.
+	Hold time.Duration
+	// MaxPages caps the pages one slice moves.
+	MaxPages int
+	// Rest is the rest after a slice as a multiple of its hold.
+	Rest float64
+	// YieldToWriters rests again while foreground writers queue.
+	YieldToWriters bool
+}
+
+// DefaultFreePageReclaimPace is the pace a reclaim keeps until its owner sets
+// another: 25 ms slices, the checkpointer's own bound, of at most 1024 pages,
+// each followed by an equal rest, holding the writer at most half the time.
+func DefaultFreePageReclaimPace() FreePageReclaimPace {
+	return FreePageReclaimPace{Hold: 25 * time.Millisecond, MaxPages: 1024, Rest: 1}
+}
+
+// Validate refuses a pace without a positive hold, with fewer than 32 pages
+// a slice, or with a negative or non-finite rest.
+func (p FreePageReclaimPace) Validate() error {
+	switch {
+	case p.Hold <= 0:
+		return errors.New("free page reclaim pace: hold must be positive")
+	case p.MaxPages < 32:
+		return errors.New("free page reclaim pace: max pages must be at least 32")
+	case !(p.Rest >= 0 && p.Rest <= 1e6):
+		return errors.New("free page reclaim pace: rest must be between 0 and 1e6")
+	}
+	return nil
+}
+
+// FreePageReclaimStats reports a background free page reclaim.
+type FreePageReclaimStats struct {
+	// Running is set while the job runs.
+	Running bool
+	// Reclaimed counts the pages returned since the volume opened.
+	Reclaimed int64
+	// Free is the free page count the last slice read, -1 before one.
+	Free int64
+	// Slices counts the slices committed since the volume opened.
+	Slices int64
+	// Hold sums the writer hold of those slices.
+	Hold time.Duration
+	// LastHold is the writer hold of the last slice.
+	LastHold time.Duration
+	// LastPages is the page count the last slice asked to move.
+	LastPages int64
 }
 
 // BoundReadsStore is a store whose write transactions honor WithBoundReads:

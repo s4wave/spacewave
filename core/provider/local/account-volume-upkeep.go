@@ -1,6 +1,9 @@
 package provider_local
 
-import "github.com/pkg/errors"
+import (
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/kvtx"
+)
 
 // droppedListSweeper is a volume that deletes its dropped child lists in the
 // background while its owner keeps the sweep on.
@@ -39,10 +42,10 @@ func (a *ProviderAccount) DroppedListSweepStatus() (running bool, deleted uint64
 type freePageReclaimer interface {
 	// SetFreePageReclaim turns the reclaim on or off.
 	SetFreePageReclaim(on bool) error
-	// FreePageReclaimStatus reports whether the reclaim runs, how many pages
-	// it returned since the volume opened, and how many stay free, -1 before
-	// its first slice.
-	FreePageReclaimStatus() (running bool, reclaimed, free int64)
+	// SetFreePageReclaimPace sets the reclaim's pace.
+	SetFreePageReclaimPace(pace kvtx.FreePageReclaimPace) error
+	// FreePageReclaimStatus reports the reclaim.
+	FreePageReclaimStatus() kvtx.FreePageReclaimStats
 }
 
 // SetFreePageReclaim turns on or off the return of the free pages of the
@@ -57,12 +60,23 @@ func (a *ProviderAccount) SetFreePageReclaim(on bool) error {
 	return r.SetFreePageReclaim(on)
 }
 
+// SetFreePageReclaimPace sets the pace of the account volume's free page
+// reclaim, as kvtx.Volume.SetFreePageReclaimPace describes. The volume forgets
+// the pace when it closes, so the owner sets it again after each mount.
+func (a *ProviderAccount) SetFreePageReclaimPace(pace kvtx.FreePageReclaimPace) error {
+	r, ok := a.vol.(freePageReclaimer)
+	if !ok {
+		return errors.New("account volume cannot return free pages")
+	}
+	return r.SetFreePageReclaimPace(pace)
+}
+
 // FreePageReclaimStatus reports the account volume's free page reclaim, as
 // kvtx.Volume.FreePageReclaimStatus describes. A volume without one reports it
 // stopped with the free count unknown.
-func (a *ProviderAccount) FreePageReclaimStatus() (running bool, reclaimed, free int64) {
+func (a *ProviderAccount) FreePageReclaimStatus() kvtx.FreePageReclaimStats {
 	if r, ok := a.vol.(freePageReclaimer); ok {
 		return r.FreePageReclaimStatus()
 	}
-	return false, 0, -1
+	return kvtx.FreePageReclaimStats{Free: -1}
 }

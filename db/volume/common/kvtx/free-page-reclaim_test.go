@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 )
@@ -53,8 +54,17 @@ func TestFreePageReclaim(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if running, reclaimed, free := v.FreePageReclaimStatus(); running || reclaimed != 0 || free != -1 {
-		t.Fatalf("status before start running=%v reclaimed=%d free=%d", running, reclaimed, free)
+	if st := v.FreePageReclaimStatus(); st.Running || st.Reclaimed != 0 || st.Free != -1 || st.Slices != 0 {
+		t.Fatalf("status before start %+v", st)
+	}
+
+	// Refuse an invalid pace, and set one of small slices back to back,
+	// yielding to queued writers.
+	if err := v.SetFreePageReclaimPace(kvtx.FreePageReclaimPace{Hold: time.Millisecond, MaxPages: 31}); err == nil {
+		t.Fatal("pace with 31 pages a slice accepted")
+	}
+	if err := v.SetFreePageReclaimPace(kvtx.FreePageReclaimPace{Hold: time.Second, MaxPages: 48, YieldToWriters: true}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Turn it off at once and on again, and wait for it to stop by itself.
@@ -69,10 +79,15 @@ func TestFreePageReclaim(t *testing.T) {
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		running, reclaimed, free := v.FreePageReclaimStatus()
-		if !running {
-			if reclaimed < 800 || free != 0 {
-				t.Fatalf("stopped with %d pages returned, %d free", reclaimed, free)
+		st := v.FreePageReclaimStatus()
+		if !st.Running {
+			if st.Reclaimed < 800 || st.Free != 0 {
+				t.Fatalf("stopped with %d pages returned, %d free", st.Reclaimed, st.Free)
+			}
+			// Slices held at most 48 pages, so the job took at least
+			// Reclaimed/48 slices and one that found none.
+			if st.LastPages > 48 || st.Slices < st.Reclaimed/48+1 || st.Hold <= 0 || st.LastHold > st.Hold {
+				t.Fatalf("slice stats %+v", st)
 			}
 			break
 		}

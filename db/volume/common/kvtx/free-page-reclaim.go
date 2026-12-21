@@ -11,24 +11,13 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
-// Free page reclaim pacing. Each slice aims to hold the writer for about
-// reclaimSliceHold, the checkpointer's own bound: the job doubles the slice
-// after a hold under half of it and halves it after one over it, between
-// reclaimSliceMin and reclaimSliceMax pages. The cap bounds a slice that lands
-// on cold pages, each moved page costing random reads of its parent and
-// pointer map page, to well under a second. After each slice it rests at
-// least reclaimSliceHold and as long as the slice held the writer, so it holds
-// the writer at most half the time; while foreground writers queue, it rests
-// again before the next slice.
-const (
-	reclaimSliceHold = 25 * time.Millisecond
-	reclaimSliceMin  = 32
-	reclaimSliceMax  = 1024
-)
+// reclaimSliceMin is the smallest slice the reclaim moves, and its first.
+const reclaimSliceMin = 32
 
 // freePageReclaim hands the pages the Volume's store keeps free back to the
-// disk, a paced slice at a time, while its owner keeps it on. Nothing records
-// it on disk: an open starts with it off. It stops by itself when a slice
+// disk, a slice at a time paced as kvtx.FreePageReclaimPace describes, while
+// its owner keeps it on. Nothing records it on disk: an open starts with it
+// off at the default pace. It stops by itself when a slice
 // returns no page, because none stay free or the file cannot return them.
 type freePageReclaim struct {
 	// mtx guards the fields below against SetFreePageReclaim and Close.
@@ -46,11 +35,21 @@ type freePageReclaim struct {
 	reclaimed atomic.Int64
 	// free is the free page count the last slice read, -1 before one.
 	free atomic.Int64
+	// pace is the pace the job reads before each slice, nil for the default.
+	pace atomic.Pointer[kvtx.FreePageReclaimPace]
+	// slices counts the slices committed since the Volume opened.
+	slices atomic.Int64
+	// hold sums their writer hold in nanoseconds.
+	hold atomic.Int64
+	// lastHold is the last slice's writer hold in nanoseconds.
+	lastHold atomic.Int64
+	// lastPages is the page count the last slice asked to move.
+	lastPages atomic.Int64
 }
 
 // SetFreePageReclaim turns on or off the return of the free pages of the
 // Volume's store to the disk, as kvtx.FreePageStore describes. On, a
-// background job returns them in slices paced as reclaimSliceHold describes
+// background job returns them in slices paced as SetFreePageReclaimPace sets
 // until a slice returns none. Off, it stops the job and waits for its current
 // slice. Either is a no-op when the job is already in that state. It refuses a
 // Volume whose store cannot return pages, that opened read-only, or that is
@@ -61,7 +60,7 @@ type freePageReclaim struct {
 // all of its moves or none.
 //
 // Cost while on: per slice, one background writer turn moving at most the
-// slice's pages, and a rest as long as the slice took. Off, nothing.
+// pace's MaxPages pages, and a rest of Rest times its hold. Off, nothing.
 func (v *Volume) SetFreePageReclaim(on bool) error {
 	// Reap a job that stopped on its own, and stop a running one when turned
 	// off.
@@ -94,12 +93,40 @@ func (v *Volume) SetFreePageReclaim(on bool) error {
 	return nil
 }
 
-// FreePageReclaimStatus reports whether the free page reclaim is running, how
-// many pages it returned since the Volume opened, and how many pages the last
-// slice left free, -1 before the first slice.
-func (v *Volume) FreePageReclaimStatus() (running bool, reclaimed, free int64) {
+// SetFreePageReclaimPace sets the pace of the free page reclaim, which the
+// running job takes up at its next slice, as kvtx.FreePageReclaimPace
+// describes. It refuses an invalid pace. The Volume forgets the pace when it
+// closes, so the owner sets it again after each open.
+func (v *Volume) SetFreePageReclaimPace(pace kvtx.FreePageReclaimPace) error {
+	if err := pace.Validate(); err != nil {
+		return err
+	}
+	v.reclaim.pace.Store(&pace)
+	return nil
+}
+
+// FreePageReclaimStatus reports the free page reclaim: whether it runs, the
+// pages it returned and the slices it committed since the Volume opened, with
+// their writer hold, and the free pages the last slice left, -1 before one.
+func (v *Volume) FreePageReclaimStatus() kvtx.FreePageReclaimStats {
 	r := &v.reclaim
-	return r.active.Load(), r.reclaimed.Load(), r.free.Load()
+	return kvtx.FreePageReclaimStats{
+		Running:   r.active.Load(),
+		Reclaimed: r.reclaimed.Load(),
+		Free:      r.free.Load(),
+		Slices:    r.slices.Load(),
+		Hold:      time.Duration(r.hold.Load()),
+		LastHold:  time.Duration(r.lastHold.Load()),
+		LastPages: r.lastPages.Load(),
+	}
+}
+
+// currentPace returns the pace the owner set, or the default.
+func (r *freePageReclaim) currentPace() kvtx.FreePageReclaimPace {
+	if p := r.pace.Load(); p != nil {
+		return *p
+	}
+	return kvtx.DefaultFreePageReclaimPace()
 }
 
 // runningLocked reports whether a started job has not stopped. Holds mtx.
@@ -149,7 +176,9 @@ func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, 
 	ctx = block.WithBackground(ctx)
 	pages := reclaimSliceMin
 	for {
-		// Return one slice.
+		// Return one slice at the current pace, within its page cap.
+		pace := r.currentPace()
+		pages = min(pages, pace.MaxPages)
 		n, free, hold, err := st.ReclaimFreePages(ctx, pages)
 		if err != nil {
 			if ctx.Err() == nil && v.le != nil {
@@ -159,6 +188,10 @@ func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, 
 		}
 		r.reclaimed.Add(n)
 		r.free.Store(free)
+		r.slices.Add(1)
+		r.hold.Add(int64(hold))
+		r.lastHold.Store(int64(hold))
+		r.lastPages.Store(int64(pages))
 		if n == 0 {
 			if v.le != nil {
 				v.le.WithField("reclaimed", r.reclaimed.Load()).WithField("free", free).Info("returned the free pages")
@@ -166,25 +199,33 @@ func (v *Volume) runFreePageReclaim(ctx context.Context, st kvtx.FreePageStore, 
 			return
 		}
 
-		// Size the next slice toward the hold, then rest as long as this one
-		// held the writer, and again while foreground writers queue.
+		// Size the next slice toward the hold.
 		switch {
-		case hold < reclaimSliceHold/2 && pages < reclaimSliceMax:
-			pages *= 2
-		case hold > reclaimSliceHold && pages > reclaimSliceMin:
-			pages /= 2
+		case hold < pace.Hold/2 && pages < pace.MaxPages:
+			pages = min(pages*2, pace.MaxPages)
+		case hold > pace.Hold && pages > reclaimSliceMin:
+			pages = max(pages/2, reclaimSliceMin)
 		}
-		for rest := max(hold, reclaimSliceHold); ; rest = reclaimSliceHold {
-			t := time.NewTimer(rest)
-			select {
-			case <-ctx.Done():
-				t.Stop()
+
+		// Rest Rest times the hold, then, when yielding, again while
+		// foreground writers queue.
+		rest := time.Duration(float64(hold) * pace.Rest)
+		for {
+			if rest > 0 {
+				t := time.NewTimer(rest)
+				select {
+				case <-ctx.Done():
+					t.Stop()
+					return
+				case <-t.C:
+				}
+			} else if ctx.Err() != nil {
 				return
-			case <-t.C:
 			}
-			if !v.WritersWaiting() {
+			if !pace.YieldToWriters || !v.WritersWaiting() {
 				break
 			}
+			rest = pace.Hold
 		}
 	}
 }
