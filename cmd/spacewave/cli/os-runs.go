@@ -782,7 +782,7 @@ func writeOSRunSummary(w io.Writer, snap *os_build_service.BuildRunSnapshot, cur
 	if id := strings.TrimSpace(snap.GetInputDigest()); id != "" {
 		pairs = append(pairs, [2]string{"Input digest", truncateID(id, 20)})
 	}
-	pairs = append(pairs, [2]string{"Tasks", formatOSTaskCounts(snap.GetTasks())})
+	pairs = append(pairs, [2]string{"Tasks", formatOSTaskCounts(snap)})
 	if len(snap.GetArtifacts()) > 0 {
 		pairs = append(pairs, [2]string{"Artifacts", strconv.Itoa(len(snap.GetArtifacts())) + " verified tree(s)"})
 	}
@@ -840,7 +840,7 @@ func writeOSRunInspect(
 	// Print per-task state when --tasks or --task is requested.
 	if opts.showTasks || opts.taskFilter != "" {
 		io.WriteString(w, "\nTasks:\n")
-		writeOSTaskTable(w, snap.GetTasks(), opts.taskFilter)
+		writeOSTaskTable(w, snap, opts.taskFilter)
 	}
 
 	// Print task logs or failure log tail when --logs is requested.
@@ -857,8 +857,9 @@ func writeOSRunInspect(
 }
 
 // writeOSTaskTable prints the per-task execution breakdown.
-func writeOSTaskTable(w io.Writer, tasks []*os_build_service.BuildTaskSnapshot, taskFilter string) {
+func writeOSTaskTable(w io.Writer, snap *os_build_service.BuildRunSnapshot, taskFilter string) {
 	// Filter tasks by name when --task is set.
+	tasks := snap.GetTasks()
 	rows := [][]string{{"TASK", "KIND", "STATE", "PASSES", "CACHE", "OUTPUTS", "ERROR"}}
 	filter := strings.TrimSpace(taskFilter)
 	for _, t := range tasks {
@@ -876,7 +877,7 @@ func writeOSTaskTable(w io.Writer, tasks []*os_build_service.BuildTaskSnapshot, 
 		rows = append(rows, []string{
 			t.GetName(),
 			t.GetKind(),
-			t.GetState(),
+			osTaskOutcome(snap, t),
 			strconv.FormatUint(uint64(t.GetPassCount()), 10),
 			cacheCol,
 			fallbackString(strings.Join(outNames, ","), "-"),
@@ -1033,7 +1034,7 @@ func formatOSRunProgressLine(snap *os_build_service.BuildRunSnapshot) string {
 	// Summarize phase, task counts, and verified status on one line.
 	line := "[" + formatOSTimestamp(snap.GetUpdatedAt()) + "] " +
 		snap.GetRunId() + " " + formatOSRunPhase(snap.GetPhase()) +
-		" (" + formatOSTaskCounts(snap.GetTasks()) + ")"
+		" (" + formatOSTaskCounts(snap) + ")"
 	if snap.GetOutputsVerified() {
 		line += " verified"
 	}
@@ -1056,27 +1057,57 @@ func writeNewOSTaskLogs(w io.Writer, tasks []*os_build_service.BuildTaskSnapshot
 	}
 }
 
-// formatOSTaskCounts summarizes completed, failed, cached, and total task counts.
-func formatOSTaskCounts(tasks []*os_build_service.BuildTaskSnapshot) string {
-	// Count task outcomes in one pass.
-	var complete, failed, cached int
+// osTaskOutcome distinguishes Forge terminal flags from successful work.
+// Cancellation can freeze a snapshot before running passes acknowledge it.
+func osTaskOutcome(snap *os_build_service.BuildRunSnapshot, t *os_build_service.BuildTaskSnapshot) string {
+	switch {
+	case t.GetCanceled():
+		return "canceled"
+	case t.GetFailed():
+		return "failed"
+	case t.GetComplete():
+		return "done"
+	case snap.GetPhase() == os_build_service.RunPhase_RUN_PHASE_CANCELED:
+		return "unfinished at cancellation"
+	default:
+		return t.GetState()
+	}
+}
+
+// formatOSTaskCounts counts successful work separately from other outcomes.
+func formatOSTaskCounts(snap *os_build_service.BuildRunSnapshot) string {
+	// Count terminal outcomes once, including canceled tasks marked complete.
+	tasks := snap.GetTasks()
+	var complete, failed, cached, canceled, unfinished int
 	for _, t := range tasks {
-		if t.GetComplete() {
+		switch osTaskOutcome(snap, t) {
+		case "done":
 			complete++
-		}
-		if t.GetFailed() {
+			if strings.TrimSpace(t.GetCachedFromTask()) != "" {
+				cached++
+			}
+		case "failed":
 			failed++
-		}
-		if strings.TrimSpace(t.GetCachedFromTask()) != "" {
-			cached++
+		case "canceled":
+			canceled++
+		case "unfinished at cancellation":
+			unfinished++
 		}
 	}
+
+	// Keep successful work first, with cached results as a subset.
 	summary := strconv.Itoa(complete) + "/" + strconv.Itoa(len(tasks)) + " complete"
 	if cached > 0 {
 		summary += ", " + strconv.Itoa(cached) + " cached"
 	}
 	if failed > 0 {
 		summary += ", " + strconv.Itoa(failed) + " failed"
+	}
+	if canceled > 0 {
+		summary += ", " + strconv.Itoa(canceled) + " canceled"
+	}
+	if unfinished > 0 {
+		summary += ", " + strconv.Itoa(unfinished) + " unfinished at cancellation"
 	}
 	return summary
 }

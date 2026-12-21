@@ -436,3 +436,25 @@ func TestOSPlanFence(t *testing.T) {
 		}
 	}
 }
+
+// TestOSCanceledTaskSummary covers a run canceled while passes are draining.
+func TestOSCanceledTaskSummary(t *testing.T) {
+	snap := &os_build_service.BuildRunSnapshot{
+		Phase: os_build_service.RunPhase_RUN_PHASE_CANCELED,
+		Tasks: []*os_build_service.BuildTaskSnapshot{
+			{Name: "skeleton", Complete: true},
+			{Name: "xz", Complete: true, Canceled: true},
+			{Name: "zip", Complete: true, Failed: true},
+			{Name: "zstd", State: "TaskState_RUNNING"},
+		},
+	}
+	if got := formatOSTaskCounts(snap); got != "1/4 complete, 1 failed, 1 canceled, 1 unfinished at cancellation" {
+		t.Fatal(got)
+	}
+
+	var out bytes.Buffer
+	writeOSTaskTable(&out, snap, "zstd")
+	if strings.Contains(out.String(), "RUNNING") || !strings.Contains(out.String(), "unfinished at cancellation") {
+		t.Fatal(out.String())
+	}
+}
