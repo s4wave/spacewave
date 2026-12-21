@@ -946,6 +946,144 @@ func testLivenessSettleBuild(t *testing.T,
 		requireAudit(t, v, 0)
 	})
 
+	t.Run("front proof stops a pending walk after the front drains", func(t *testing.T) {
+		// Leave an unresolved root for Stage 2, then prove both lists
+		// outside the walker before it can spend a second slice.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(string, []*block.BlockRef) ([]*block.BlockRef, bool) { return nil, false })
+		var slices int
+		t.Cleanup(v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			return func(context.Context, *block_gc.ListRebuild, time.Duration) (block_gc.FrontProof, error) {
+				slices++
+				return block_gc.FrontProof{Next: []byte{1}}, nil
+			}, nil
+		}))
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		if proveFront(t, v).Next == nil {
+			t.Fatal("expected the first proof to schedule a walk")
+		}
+		if proveFront(t, v).Next == nil || slices != 1 {
+			t.Fatal("expected a resumable Stage 2 walk")
+		}
+
+		// A drained index must release the walk and its deferred wake.
+		verify(t, v, tr, "U", "K")
+		if countPrefix(t, store, front) != 0 {
+			t.Fatal("expected an empty front")
+		}
+		if result := proveFront(t, v); result.Next != nil || slices != 1 || v.fronts.stage2Active.Load() || len(v.fronts.walkPass) != 0 {
+			t.Fatalf("continued a drained walk: slices=%d result=%+v", slices, result)
+		}
+	})
+
+	t.Run("front proof waits after progress but still checks new children", func(t *testing.T) {
+		v, clk, _, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		prover(v, tr, func(string, []*block.BlockRef) ([]*block.BlockRef, bool) { return nil, false })
+		opened := 0
+		t.Cleanup(v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			opened++
+			return func(ctx context.Context, rebuild *block_gc.ListRebuild, _ time.Duration) (block_gc.FrontProof, error) {
+				if err := rebuild.VerifyEdgesAs(ctx, tr["U"].Ref, tr["U"].Refs, nil, nil, "test"); err != nil {
+					return block_gc.FrontProof{}, err
+				}
+				flushed, err := rebuild.Flush(ctx)
+				return block_gc.FrontProof{Read: 1, Proved: flushed.Verified, Rebuild: flushed}, err
+			}, nil
+		}))
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		proveFront(t, v)
+		if proof := proveFront(t, v); proof.Proved != 1 {
+			t.Fatalf("walk = %+v, want U verified", proof)
+		}
+
+		// K gets a byte check. Its arrival from this walk must neither
+		// reopen the graph nor postpone the original retry deadline.
+		clk.Add(block_gc.DefaultGrace / 2)
+		if proof := proveFront(t, v); proof.Unproved != 1 || proof.Next != nil || opened != 1 {
+			t.Fatalf("child check = %+v, opens=%d, want only K scanned", proof, opened)
+		}
+		if proof := proveFront(t, v); proof.Read != 0 {
+			t.Fatalf("idle = %+v, want no reads", proof)
+		}
+		clk.Add(block_gc.DefaultGrace/2 + time.Second)
+		if proof := proveFront(t, v); proof.Next == nil || opened != 2 {
+			t.Fatalf("retry = %+v, opens=%d, want second walk", proof, opened)
+		}
+	})
+
+	t.Run("front proof notices a write during a walker only pass", func(t *testing.T) {
+		v, clk, _, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		opened := 0
+		t.Cleanup(v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			opened++
+			return func(ctx context.Context, rebuild *block_gc.ListRebuild, _ time.Duration) (block_gc.FrontProof, error) {
+				if opened == 1 {
+					// Only the commit that verifies U belongs to the walker.
+					if err := rebuild.VerifyEdgesAs(ctx, tr["U"].Ref, tr["U"].Refs, nil, nil, "test"); err != nil {
+						return block_gc.FrontProof{}, err
+					}
+					flushed, err := rebuild.Flush(ctx)
+					if err != nil {
+						return block_gc.FrontProof{}, err
+					}
+
+					x, _, err := v.PutBlock(ctx, []byte("late-x"), &block.PutOpts{RefsKnown: false})
+					if err != nil {
+						return block_gc.FrontProof{}, err
+					}
+					tr["X"] = &block.PutBatchEntry{Ref: x}
+					if err := v.SetBucketRoots(ctx, "b", nil, []block.NamedRoot{{Name: "main", Ref: x, Previous: tr["U"].Ref}}); err != nil {
+						return block_gc.FrontProof{}, err
+					}
+					return block_gc.FrontProof{Read: 1, Proved: flushed.Verified}, nil
+				}
+				return block_gc.FrontProof{Read: 1}, nil
+			}, nil
+		}))
+		proveFront(t, v)
+		proveFront(t, v)
+		proveFront(t, v)
+		if opened != 2 {
+			t.Fatalf("opens=%d, want one retry for X", opened)
+		}
+
+		// A newly registered byte prover must wake both stages.
+		t.Cleanup(v.AddFrontProver(func(context.Context) (block_gc.ProveFunc, error) {
+			return func(context.Context, *block.BlockRef, []byte, []*block.BlockRef, bool) ([]*block.BlockRef, bool, error) {
+				return nil, false, nil
+			}, nil
+		}))
+		if proof := proveFront(t, v); proof.Next == nil || opened != 3 {
+			t.Fatalf("registration = %+v, opens=%d, want a new walk", proof, opened)
+		}
+		proveFront(t, v)
+
+		// A fresh target after a zero result also wakes the graph.
+		y, _, err := v.PutBlock(t.Context(), []byte("late-y"), &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := v.SetBucketRoots(t.Context(), "b", nil, []block.NamedRoot{{Name: "main", Ref: y, Previous: tr["X"].Ref}}); err != nil {
+			t.Fatal(err)
+		}
+		if proof := proveFront(t, v); proof.Next == nil || opened != 4 {
+			t.Fatalf("new target = %+v, opens=%d, want a new walk", proof, opened)
+		}
+	})
+
 	t.Run("front proof falls back to Stage 2 walker when byte prover proves zero", func(t *testing.T) {
 		// When Stage 1 byte-proving completes a pass with zero blocks proved
 		// while U remains on the front, Stage 2 invokes the registered

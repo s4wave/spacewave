@@ -93,6 +93,9 @@ type ListRebuild struct {
 	store Store
 	// dryRun compares the lists and counts what a rebuild would write.
 	dryRun bool
+	// frontPushes counts committed transactions that pushed the front
+	// without moving the generation. Failed attempts never count.
+	frontPushes uint64
 	// pending are the blocks not yet written.
 	pending []pendingList
 	// res counts the results.
@@ -101,6 +104,13 @@ type ListRebuild struct {
 	// writer, as UpkeepSlices describes, or zero for one transaction per
 	// batch.
 	budget time.Duration
+}
+
+// FrontPushes counts front epoch advances attributable to this rebuild
+// alone. A walk can discount these when scheduling its next graph pass.
+// A generation change always needs a fresh pass.
+func (r *ListRebuild) FrontPushes() uint64 {
+	return r.frontPushes
 }
 
 // pendingList is one block Verify or Undecodable queued.
@@ -246,6 +256,7 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 	for len(r.pending) != 0 {
 		var res ListRebuildResult
 		var n int
+		var pushed bool
 		err := updateUpkeep(block.WithBackground(ctx), r.store, func(rec *Records, blocks block.StoreOps) error {
 			// Refuse a Volume an adoption is counting or the settle flipped.
 			clk := startClock(r.budget)
@@ -265,11 +276,15 @@ func (r *ListRebuild) flush(ctx context.Context) error {
 				return err
 			}
 			n = handled
+			pushed = rec.PushedFront() && !rec.GenerationMoved()
 			if !rewrote {
 				return nil
 			}
 			return logRebuilt(ctx, rec, state, ups)
 		})
+		if err == nil && pushed {
+			r.frontPushes++
+		}
 		if err := r.added(ctx, res, n, err); err != nil {
 			return err
 		}
