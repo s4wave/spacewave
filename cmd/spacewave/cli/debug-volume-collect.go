@@ -269,15 +269,15 @@ func openVolumeFrontWalker(ctx context.Context, le *logrus.Entry, vol *volume_s4
 	return rootwalk.OpenFrontWalkerSpaces(le, vol, vol, space_world_optypes.LookupBlockType, spaces), nil
 }
 
-// pass runs one collection pass on vol and, when the report proves online and
-// the settle front held the flip, one front proof, adds their accounting and
-// logs the totals so far. A proof that proved a list or left front to read
-// reports more work, as the serve's collection loop runs its next pass at once.
+// pass collects once and, when online, proves one slice if the front
+// holds the flip or a previous proof needs to resume. A flip can clear
+// the hold before ProveFront releases its walk. A productive or pending
+// proof requests another collection pass.
 func (r *collectReport) pass(ctx context.Context, vol *volume_s4db.Volume) (block_gc.CollectResult, error) {
 	// Collect.
 	res, err := vol.Collect(ctx)
 	r.add(res)
-	if err == nil && r.online && res.FlipHold == block_gc.FlipHoldFront {
+	if err == nil && r.online && (res.FlipHold == block_gc.FlipHoldFront || r.proof.Next != nil) {
 		// Prove a slice of the front.
 		var proof block_gc.FrontProof
 		proof, err = vol.ProveFront(ctx)

@@ -75,6 +75,7 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 	// Sum the passes between reports, and track what holds the flip.
 	var report passReport
 	var hold holdReport
+	var proofPending bool
 	for {
 		// Pull the pass in when the volume entered the reserve.
 		entered, healthCh := reserve.entered()
@@ -115,13 +116,13 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 			hold.log(le, now)
 		}
 
-		// Prove the front online while it holds the flip (or as soon as
-		// scanFront observes front entries before the first flip check) and
-		// the switch is on. Burst up to frontProveBurst while blocks are being
-		// proved, yielding immediately if a foreground writer waits.
+		// Resume an unfinished proof even if the last slice drained the
+		// front and this collection flipped. ProveFront then releases the
+		// walk and its deferred wake. Keep Next across writer yields and
+		// report resets, independently of the current burst's progress.
 		proving := false
 		frontActive := hold.hold == block_gc.FlipHoldFront || (hold.hold == block_gc.FlipHoldNone && res.FrontScanned != 0)
-		if prover, ok := vol.(volume.FrontProver); ok && frontActive && refscan.FrontProve() {
+		if prover, ok := vol.(volume.FrontProver); ok && (frontActive || proofPending) && refscan.FrontProve() {
 			burstEnd := time.Now().Add(frontProveBurst)
 			for !writersWaiting(vol) {
 				proof, err := prover.ProveFront(ctx)
@@ -133,7 +134,8 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 					break
 				}
 				report.addProof(&proof)
-				proving = proof.Proved != 0 || proof.Next != nil
+				proofPending = proof.Next != nil
+				proving = proof.Proved != 0 || proofPending
 				if proof.Proved == 0 || proof.Next == nil || time.Now().After(burstEnd) {
 					break
 				}

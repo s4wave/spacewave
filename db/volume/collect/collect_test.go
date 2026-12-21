@@ -7,6 +7,7 @@ import (
 	"time"
 
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	common_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
@@ -96,6 +97,56 @@ func TestRunYieldsWhenWritersWaiting(t *testing.T) {
 	}
 	if got := vol.proves.Load(); got != 0 {
 		t.Fatalf("ProveFront called %d times while writer waited, want 0", got)
+	}
+}
+
+// TestRunResumesAfterFlip checks that a flip cannot strand a pending walker,
+// even when a writer delays its final call.
+func TestRunResumesAfterFlip(t *testing.T) {
+	// Configure short deterministic pauses and restore defaults on cleanup.
+	prevYield, prevCont := yieldPause, continuePause
+	yieldPause = 10 * time.Millisecond
+	continuePause = 2 * time.Millisecond
+	prevProve := refscan.SetFrontProve(true)
+	t.Cleanup(func() {
+		yieldPause = prevYield
+		continuePause = prevCont
+		refscan.SetFrontProve(prevProve)
+	})
+
+	// The first proof drains the front but leaves its walk open.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	vol := &yieldTestVolume{Volume: newTestVolume(t)}
+	vol.onProve = func(n int32) block_gc.FrontProof {
+		if n == 1 {
+			vol.waiting.Store(true)
+			return block_gc.FrontProof{Proved: 1, Next: []byte{1}}
+		}
+		if vol.collects.Load() != 3 {
+			t.Errorf("resumed at pass %d, want 3", vol.collects.Load())
+		}
+		return block_gc.FrontProof{}
+	}
+
+	// Pass two flips while the writer waits. No subsequent pass scans the
+	// front. Pass four must not reopen the completed proof.
+	vol.onCollect = func(n int32) block_gc.CollectResult {
+		switch n {
+		case 1:
+			return block_gc.CollectResult{FlipHold: block_gc.FlipHoldFront}
+		case 2:
+			return block_gc.CollectResult{Flipped: true}
+		case 3:
+			vol.waiting.Store(false)
+		case 5:
+			cancel()
+		}
+		return block_gc.CollectResult{}
+	}
+	_ = Run(ctx, logrus.NewEntry(logrus.New()), vol, 5*time.Millisecond)
+	if vol.collects.Load() < 5 || vol.proves.Load() != 2 {
+		t.Fatalf("passes=%d proofs=%d, want at least five passes and two proofs", vol.collects.Load(), vol.proves.Load())
 	}
 }
 
