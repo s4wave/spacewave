@@ -849,14 +849,101 @@ func testLivenessSettleBuild(t *testing.T,
 			t.Fatalf("Stage 2 slice 1 = %+v, want Next != nil", proof)
 		}
 		opened2 := prover(v, tr, func(_ string, refs []*block.BlockRef) ([]*block.BlockRef, bool) { return refs, true })
+		// Stage 1's turn opens the mid-pass registered prover, which proves
+		// U while the walk still runs.
+		if proof := proveFront(t, v); proof.Proved == 0 || proof.Next == nil || *opened2 != 1 {
+			t.Fatalf("interleaved slice = %+v (opened2=%d), want U proved mid-walk", proof, *opened2)
+		}
 		// Stage 2 slice 2 finishes with zero proved, but must not exhaust.
 		if proof := proveFront(t, v); proof.Next != nil {
 			t.Fatalf("Stage 2 slice 2 = %+v, want Next == nil", proof)
 		}
-		// Next ProveFront opens the mid-pass registered prover immediately.
-		if proof := proveFront(t, v); proof.Proved == 0 || *opened2 != 1 {
-			t.Fatalf("woken pass = %+v (opened2=%d), want U proved without idling", proof, *opened2)
+		// Next ProveFront starts a main pass, reopening the provers.
+		proveFront(t, v)
+		if *opened2 != 2 {
+			t.Fatalf("pass after the walk opened the new prover %d times, want 2 (no idling)", *opened2)
 		}
+	})
+
+	t.Run("front proof proves a pushed entry while the walk runs", func(t *testing.T) {
+		// A Stage 2 walk can run for an hour, and the flip waits on every
+		// front entry. Here the walk never ends. U holds the front, unproved,
+		// so a pass opens the walk; then main moves from U onto X, which a
+		// Space key proves. U pops once its release nets and ages, X is
+		// proved on Stage 1's turn between walk slices, and the old
+		// generation flips without the walk ending. The calls follow the
+		// sweep loop: one collection, then proofs while they make progress.
+		v, clk, store, tr := oldU(t, false)
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+		// The Space key proves only X, which the write below puts.
+		var xKey string
+		proveRelease := v.AddFrontProver(func(context.Context) (block_gc.ProveFunc, error) {
+			return func(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef, _ bool) ([]*block.BlockRef, bool, error) {
+				return nil, ref.MarshalString() == xKey, nil
+			}, nil
+		})
+		t.Cleanup(proveRelease)
+		var walkSlices int
+		release := v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			return func(context.Context, *block_gc.ListRebuild, time.Duration) (block_gc.FrontProof, error) {
+				walkSlices++
+				return block_gc.FrontProof{Read: 1, Next: []byte{1}}, nil
+			}, nil
+		})
+		t.Cleanup(release)
+		burst := func() (proved uint64) {
+			for {
+				proof := proveFront(t, v)
+				proved += proof.Proved
+				if proof.Proved == 0 || proof.Next == nil {
+					return proved
+				}
+			}
+		}
+
+		// The first pass reads U unproved and opens the walk, which takes
+		// the next burst's slice.
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		if proved := burst() + burst(); proved != 0 || walkSlices != 1 {
+			t.Fatalf("first bursts proved %d with %d walk slices, want the walk opened and stepped", proved, walkSlices)
+		}
+
+		// A write puts X, its list unknown, and moves main from U onto it
+		// while the walk runs.
+		xRef, _, err := v.PutBlock(t.Context(), []byte("provable-x"), &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr["X"] = &block.PutBatchEntry{Ref: xRef}
+		xKey = xRef.MarshalString()
+		if err := v.SetBucketRoots(t.Context(), "b", nil, []block.NamedRoot{{Name: "main", Ref: xRef, Previous: tr["U"].Ref}}); err != nil {
+			t.Fatal(err)
+		}
+		var proved uint64
+		var flipped bool
+		for range 16 {
+			clk.Add(block_gc.DefaultGrace + time.Second)
+			if flipped = collectAll(t, v).Flipped; flipped {
+				break
+			}
+			proved += burst()
+		}
+		if !flipped || proved != 1 || countPrefix(t, store, front) != 0 {
+			t.Fatalf("walk running: flipped %v, proved %d, front %d, want X proved and a flip", flipped, proved, countPrefix(t, store, front))
+		}
+
+		// The flip ends the walk, and the settle keeps X and sweeps U and K.
+		stepped := walkSlices
+		if proof := proveFront(t, v); proof.Read != 0 || walkSlices != stepped {
+			t.Fatalf("proof after the flip = %+v (walk slices %d, was %d), want no work", proof, walkSlices, stepped)
+		}
+		collectUntil(t, v, clk, func(res block_gc.CollectResult) bool { return res.Settled })
+		requireStored(t, v, tr, true, "A", "X")
+		requireStored(t, v, tr, false, "U", "K")
+		requireAudit(t, v, 0)
 	})
 
 	t.Run("front proof falls back to Stage 2 walker when byte prover proves zero", func(t *testing.T) {

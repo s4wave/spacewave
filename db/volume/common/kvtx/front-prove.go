@@ -44,7 +44,15 @@ const frontProveIdleRecheck = block_gc.DefaultGrace
 //   - Stage 2 Walking (len(walkPass) > 0): runs registered FrontWalkFuncs in
 //     frontWalkSliceBudget slices to prove non-AEAD blocks (unencrypted gzip
 //     manifests/blobs, plain-proto root blocks, per-object transforms) and
-//     demote typed held-only edges on format 13.
+//     demote typed held-only edges on format 13. A walk can take an hour on
+//     a large Volume, and the flip waits on every front entry, so while
+//     Stage 1 work is pending the walk alternates its slices with slices of
+//     an interleaved Stage 1 pass held in pass and next. Stage 1 work is
+//     pending while an interleaved pass is mid-flight, or once epoch or
+//     proverRev moved since the latest Stage 1 pass began. An interleaved
+//     pass proves what a Space key proves, as a main pass does, but leaves
+//     the pass totals, the Stage 2 trigger, and idling to the main pass, and
+//     the walk's end drops it.
 //   - Idle (exhausted == true): entered once Stage 1 (and Stage 2 when front
 //     entries remained) finishes with zero blocks proved and neither epoch nor
 //     proverRev advanced since pass start. While idle, ProveFront returns a
@@ -69,9 +77,18 @@ type frontProvers struct {
 	// runMtx serializes ProveFront executions and guards all pass fields below.
 	runMtx sync.Mutex
 	// pass are the Stage 1 provers of the pass in progress, built at its start.
+	// While walkPass is non-empty the pass in progress is an interleaved one.
 	pass []block_gc.ProveFunc
 	// next is the front key the Stage 1 pass resumes at, nil at a pass's start.
 	next []byte
+	// stage1Epoch and stage1ProverRev snapshot epoch and proverRev at the
+	// start of the latest Stage 1 pass, main or interleaved, so an active walk
+	// starts an interleaved pass only after the front or the provers changed.
+	stage1Epoch     uint64
+	stage1ProverRev uint64
+	// stage1Turn is set after each Stage 2 slice and cleared after each
+	// interleaved Stage 1 slice, so neither stage starves the other.
+	stage1Turn bool
 	// walkPass are the active Stage 2 walkers remaining in the current pass.
 	walkPass []block_gc.FrontWalkFunc
 	// passEpoch and passProverRev snapshot epoch and proverRev at pass start.
@@ -143,9 +160,15 @@ func (f *frontProvers) setStage2Gauges(active bool, walkers, backlog int64) {
 	}
 }
 
-// finishStage2 clears stage2Active, zeros this Volume's Stage 2 gauges, and
-// flushes any deferred held-edge demotion wake once the walk pass ends.
+// finishStage2 ends the walk pass: it drops the walkers and any Stage 1 pass
+// in progress, which only a reset or an interleaved pass leaves open here, so
+// the next ProveFront starts a main pass. It then clears stage2Active, zeros
+// this Volume's Stage 2 gauges, and flushes any deferred held-edge demotion
+// wake.
 func (f *frontProvers) finishStage2(collector *block_gc.Collector) {
+	// Drop the walk and any Stage 1 pass so the next call starts afresh.
+	f.walkPass, f.pass, f.next = nil, nil, nil
+
 	// Clear gauges and active state before notifying the collector.
 	f.setStage2Gauges(false, 0, 0)
 	f.stage2Active.Store(false)
@@ -260,6 +283,8 @@ func (f *frontProvers) openWalkPass(ctx context.Context, walkOpeners []*frontWal
 	}
 
 	// Publish active Stage 2 pass and estimated unproved front backlog gauges.
+	// The walk takes the first slice after the Stage 1 pass that opened it.
+	f.stage1Turn = false
 	if len(f.walkPass) == 0 {
 		f.setStage2Gauges(false, 0, 0)
 		return nil
@@ -291,9 +316,48 @@ func (f *frontProvers) markExhausted(now time.Time) {
 	}
 }
 
+// resetPass starts a main pass's bookkeeping at epoch and proverRev, which
+// also mark the latest Stage 1 pass start for interleaving.
+func (f *frontProvers) resetPass(epoch, proverRev uint64) {
+	// Snapshot the pass start and zero the pass totals.
+	f.passEpoch, f.passProverRev = epoch, proverRev
+	f.stage1Epoch, f.stage1ProverRev = epoch, proverRev
+	f.passProved, f.passUnproved, f.passFrontSeen = 0, 0, 0
+	f.walkProved = 0
+	f.exhausted = false
+}
+
+// openInterleavedPass opens the Stage 1 provers for a pass during a walk when
+// one is due: epoch or proverRev moved since the latest Stage 1 pass began.
+// It reports whether any prover built, leaving the start unmarked on error.
+func (f *frontProvers) openInterleavedPass(ctx context.Context, openers []*frontOpener) (bool, error) {
+	// Skip when no prover is registered or nothing changed since the last pass.
+	epoch, proverRev := f.epoch.Load(), f.proverRev.Load()
+	if len(openers) == 0 || (epoch == f.stage1Epoch && proverRev == f.stage1ProverRev) {
+		return false, nil
+	}
+
+	// Open the provers and mark the pass start.
+	if err := f.openProvers(ctx, openers); err != nil {
+		return false, err
+	}
+	f.stage1Epoch, f.stage1ProverRev = epoch, proverRev
+	return len(f.pass) != 0, nil
+}
+
+// endWalkTurn records which stage ran a slice while the walk runs. After a
+// Stage 2 slice the next call is Stage 1's turn, and after an interleaved
+// Stage 1 slice it is Stage 2's, so neither stage starves the other.
+func (f *frontProvers) endWalkTurn(stage1 bool) {
+	f.stage1Turn = !stage1
+}
+
 // ProveFront proves up to frontProofLimit blocks of the settle front with the
 // registered Stage 1 provers, or advances one bounded Stage 2 walk slice once
-// Stage 1 completes a pass with zero progress while front entries remain. It
+// Stage 1 completes a pass with zero progress while front entries remain.
+// While the walk runs and Stage 1 work is pending, calls alternate between a
+// walk slice and an interleaved Stage 1 slice, so an entry a Space key proves
+// leaves the front without waiting for the walk to end. It
 // returns a zero result when neither provers nor walkers are registered, when
 // an adoption counts, when the old generation is not Open, or while idle after
 // a full pass proved zero blocks and nothing changed on the front.
@@ -304,7 +368,7 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 	defer f.runMtx.Unlock()
 	openers, walkOpeners := f.snapshotOpeners()
 	if !v.atomic || (len(openers) == 0 && len(walkOpeners) == 0) {
-		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
+		f.exhausted = false
 		f.finishStage2(v.collector)
 		return block_gc.FrontProof{}, nil
 	}
@@ -318,20 +382,14 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 		if f.exhausted && f.exhaustedEpoch == epoch && f.exhaustedProverRev == proverRev && v.now().Sub(f.exhaustedAt) < frontProveIdleRecheck {
 			return block_gc.FrontProof{}, nil
 		}
-		f.passEpoch = epoch
-		f.passProverRev = proverRev
-		f.passProved = 0
-		f.passUnproved = 0
-		f.passFrontSeen = 0
-		f.walkProved = 0
-		f.exhausted = false
+		f.resetPass(epoch, proverRev)
 	}
 
 	// Open the rebuild, which refuses a Volume an adoption counts or the
 	// settle flipped.
 	rebuild, err := v.OpenListRebuild(ctx)
 	if errors.Is(err, block_gc.ErrListRebuildAdopting) || errors.Is(err, block_gc.ErrListsVerified) {
-		f.pass, f.next, f.walkPass, f.exhausted = nil, nil, nil, false
+		f.exhausted = false
 		f.finishStage2(v.collector)
 		return block_gc.FrontProof{}, nil
 	}
@@ -351,8 +409,17 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 		}
 	}
 
-	// Stage 2: advance one bounded slice of the active online graph walk.
+	// Stage 2: advance one bounded slice of the active online graph walk, or
+	// on Stage 1's turn one slice of an interleaved pass when one is due.
 	if len(f.walkPass) != 0 {
+		if f.stage1Turn {
+			res, ran, err := v.runInterleavedStage1Slice(ctx, rebuild, openers)
+			if ran || err != nil {
+				f.endWalkTurn(true)
+				return res, err
+			}
+		}
+		f.endWalkTurn(false)
 		return v.runStage2Slice(ctx, rebuild)
 	}
 
@@ -364,15 +431,8 @@ func (v *Volume) ProveFront(ctx context.Context) (block_gc.FrontProof, error) {
 // walkers when no Stage 1 prover builds and kindFront is non-empty.
 func (f *frontProvers) startPass(ctx context.Context, rebuild *block_gc.ListRebuild, openers []*frontOpener, walkOpeners []*frontWalkOpener) error {
 	// Open every registered Stage 1 byte-prover.
-	f.pass = f.pass[:0]
-	for _, reg := range openers {
-		prove, err := reg.open(ctx)
-		if err != nil {
-			return err
-		}
-		if prove != nil {
-			f.pass = append(f.pass, prove)
-		}
+	if err := f.openProvers(ctx, openers); err != nil {
+		return err
 	}
 	if len(f.pass) != 0 || len(walkOpeners) == 0 {
 		return nil
@@ -403,7 +463,6 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 
 	// Drop the pass and clear gauges on error so no stale frames survive.
 	if err != nil {
-		f.walkPass = nil
 		f.finishStage2(v.collector)
 		return res, err
 	}
@@ -434,10 +493,28 @@ func (v *Volume) runStage2Slice(ctx context.Context, rebuild *block_gc.ListRebui
 	return res, nil
 }
 
-// runStage1Slice proves up to frontProofLimit blocks on kindFront and starts
-// Stage 2 fallback when a complete Stage 1 pass proves zero blocks on a
-// non-empty front.
-func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
+// openProvers opens every registered Stage 1 byte-prover into f.pass, leaving
+// f.pass empty on error.
+func (f *frontProvers) openProvers(ctx context.Context, openers []*frontOpener) error {
+	// Open each prover in registration order, skipping openers that build none.
+	f.pass = f.pass[:0]
+	for _, reg := range openers {
+		prove, err := reg.open(ctx)
+		if err != nil {
+			f.pass = nil
+			return err
+		}
+		if prove != nil {
+			f.pass = append(f.pass, prove)
+		}
+	}
+	return nil
+}
+
+// proveStage1Slice proves up to frontProofLimit blocks on kindFront from next
+// with the pass's provers and advances next to where the pass resumes, nil at
+// the front's end.
+func (v *Volume) proveStage1Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
 	// Try each opened Stage 1 prover in turn for each block in the slice.
 	f := &v.fronts
 	provers := f.pass
@@ -454,13 +531,54 @@ func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebui
 	if err != nil {
 		return res, err
 	}
+	f.next = res.Next
+	return res, nil
+}
+
+// runInterleavedStage1Slice proves one Stage 1 slice between Stage 2 slices
+// and reports whether it ran. A pass is due while one is mid-flight, or when
+// epoch or proverRev moved since the latest Stage 1 pass began; it does not
+// run when none is due or no prover builds. Its result keeps Next set, as the
+// walk still has work, and its end only drops the provers, so the walk keeps
+// the Stage 2 trigger and idling to the main pass.
+func (v *Volume) runInterleavedStage1Slice(ctx context.Context, rebuild *block_gc.ListRebuild, openers []*frontOpener) (block_gc.FrontProof, bool, error) {
+	// Start a pass only after the front or the registered provers changed.
+	f := &v.fronts
+	if f.next == nil {
+		ready, err := f.openInterleavedPass(ctx, openers)
+		if err != nil || !ready {
+			return block_gc.FrontProof{}, false, err
+		}
+	}
+
+	// Prove one slice, dropping the provers at the front's end.
+	res, err := v.proveStage1Slice(ctx, rebuild)
+	if err != nil {
+		return res, true, err
+	}
+	if f.next == nil {
+		f.pass = nil
+	}
+	res.Next = frontWalkContinue
+	return res, true, nil
+}
+
+// runStage1Slice proves up to frontProofLimit blocks on kindFront and starts
+// Stage 2 fallback when a complete Stage 1 pass proves zero blocks on a
+// non-empty front.
+func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebuild) (block_gc.FrontProof, error) {
+	// Prove one slice of the main pass.
+	f := &v.fronts
+	res, err := v.proveStage1Slice(ctx, rebuild)
+	if err != nil {
+		return res, err
+	}
 
 	// Accumulate pass totals and either resume Stage 1, transition to Stage 2,
 	// or enter idle exhaustion.
 	f.passProved += res.Proved
 	f.passUnproved += res.Unproved
 	f.passFrontSeen += res.Read + res.Absent
-	f.next = res.Next
 	if f.next != nil {
 		return res, nil
 	}
