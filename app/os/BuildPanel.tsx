@@ -124,7 +124,6 @@ function PlanForm(p: BuildPanelProps) {
     <section aria-label="Plan a build" className="flex flex-col gap-2">
       <h3 className="text-foreground-alt font-medium">Plan a build</h3>
       <div className="flex flex-wrap items-end gap-3">
-        <HostField host={p.host} />
         <label className="flex flex-col gap-1">
           <span className="text-foreground-alt">Mode</span>
           <select
@@ -149,19 +148,6 @@ function PlanForm(p: BuildPanelProps) {
         rebuild. A plan builds saved revision {String(p.savedRevision)}.
       </p>
     </section>
-  )
-}
-
-// HostField names the OS host a plan builds on; the picker above the views
-// chooses it, so a plan never names a Device the editor is not linked to.
-function HostField({ host }: { host: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-foreground-alt">Builds on</span>
-      <span className="h-viewer-press flex max-w-64 min-w-0 items-center">
-        <span className="truncate">{host || 'No OS host'}</span>
-      </span>
-    </div>
   )
 }
 
