@@ -1,0 +1,64 @@
+[
+  {
+    "name": "prune unlinks a pinned build",
+    "replace": [
+      [
+        "Rev[b] \\notin KeptRevs(L) /\\ b \\notin P}",
+        "Rev[b] \\notin KeptRevs(L)}"
+      ]
+    ],
+    "expect": "PinsLinked"
+  },
+  {
+    "name": "prune keeps the newest Retain builds by count instead of by distinct revision",
+    "replace": [
+      [
+        "Rev[b] \\notin KeptRevs(L) /\\ b \\notin P}",
+        "Cardinality({c \\in L : Rev[c] > Rev[b] \\/ (Rev[c] = Rev[b] /\\ c > b)}) >= Retain /\\ b \\notin P}"
+      ]
+    ],
+    "expect": "NewestKept"
+  },
+  {
+    "name": "install fails when an earlier pin names a pruned build",
+    "replace": [
+      [
+        "InstallProceeds(p, L) == TRUE",
+        "InstallProceeds(p, L) == Range(p) \\subseteq L"
+      ]
+    ],
+    "config": "PluginBuildRetain-remote.cfg",
+    "expect": "DeployNotWedged"
+  },
+  {
+    "name": "rollback pins a build without checking it is still linked",
+    "replace": [
+      [
+        "IF lpin \\in linked /\\ InstallProceeds(pins, linked)",
+        "IF InstallProceeds(pins, linked)"
+      ]
+    ],
+    "expect": "PinsLinked"
+  },
+  {
+    "name": "deploy prunes when the Space sets no retain count",
+    "replace": [
+      [
+        "Pruned(L, P) == IF Enabled THEN Capped(Superseded(L, P)) ELSE {{}}",
+        "Pruned(L, P) == Capped(Superseded(L, P))"
+      ]
+    ],
+    "config": "PluginBuildRetain-disabled.cfg",
+    "expect": "DisabledKeepsAll"
+  },
+  {
+    "name": "Retain broken deploys in a row leave no working build",
+    "replace": [
+      [
+        "Cardinality(broken) < MaxBroken",
+        "Cardinality(broken) < Retain"
+      ]
+    ],
+    "expect": "RunningUsable"
+  }
+]

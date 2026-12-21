@@ -186,7 +186,12 @@ func selectRollbackTargets(
 	byPlatform := make(map[string]*platformPins)
 	var platformOrder []string
 	for _, key := range keys {
+		// Skip a pin whose build another member's prune unlinked; the next
+		// install drops it.
 		ref, err := space_world.LookupSpacePluginManifest(ctx, ws, pluginID, key)
+		if errors.Is(err, world.ErrObjectNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, errors.Wrapf(err, "lookup pinned manifest %s", key)
 		}

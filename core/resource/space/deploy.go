@@ -244,6 +244,14 @@ func (r *SpaceResource) publishManifestSet(
 		}
 	}
 
+	// A Space that sets a build retain count keeps only the plugin's newest
+	// builds and the ones its settings pin after the repin above. World GC
+	// frees the unlinked builds' blocks.
+	pruned, err := space_world_ops.PrunePluginBuilds(ctx, txws, objectKey, manifestID)
+	if err != nil {
+		return errors.Wrap(err, "prune superseded builds")
+	}
+
 	// Commit is the publication point. Sync and the result may be ambiguous
 	// after the commit.
 	if err := tx.Commit(ctx); err != nil {
@@ -253,6 +261,7 @@ func (r *SpaceResource) publishManifestSet(
 		return errors.Wrap(err, "sync manifest set")
 	}
 	r.le.WithField("manifest-id", manifestID).WithField("object-key", objectKey).
+		WithField("pruned-builds", len(pruned)).
 		Info("deploy manifest set complete")
 	return nil
 }

@@ -497,6 +497,184 @@ func TestDeployManifestsLeavesUnpinnedSpaceAlone(t *testing.T) {
 	}
 }
 
+// TestDeployManifestsPrunesSupersededBuilds checks the build retain count. A
+// Space without one keeps every build. With one, a deploy keeps the plugin's
+// newest revisions per platform and every pinned build, unlinks and deletes the
+// rest, and leaves other plugins alone. A settings write pinning a pruned build,
+// as another member's stale write can, does not stop the next deploy. The CLI's
+// rounds unlink at most their limit per transaction and plan again in each.
+func TestDeployManifestsPrunesSupersededBuilds(t *testing.T) {
+	// Start a manifest-aware World engine for the deployments.
+	ctx := context.Background()
+	tb, eng := newDeployIntegrationEngine(t, ctx)
+	defer tb.Release()
+	defer eng.Close()
+	r := &SpaceResource{le: tb.Logger, space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
+
+	// deployRev deploys one build and returns its object key once published.
+	const darwin = "desktop/darwin/arm64"
+	deployRev := func(id, platform string, rev uint64) string {
+		t.Helper()
+		ref, data := integrationRef(t, id, platform, rev, fmt.Sprintf("%s-%d", platform, rev))
+		blocks := map[string][]byte{ref.GetManifestRef().GetRootRef().MarshalString(): data}
+		if e := runIntegrationDeploy(t, r, ctx, blocks, integrationRequest(ref), nil); e != nil {
+			t.Fatalf("deploy %s %s rev %d: %v", id, platform, rev, e)
+		}
+		if _, e := eng.Sync(ctx); e != nil {
+			t.Fatal(e)
+		}
+		return bldr_manifest.NewManifestArtifactKey(ref.GetManifestRef())
+	}
+	// writeSettings applies edit, which writes settings or links builds, in
+	// one write transaction.
+	writeSettings := func(edit func(tx world.WorldState) error) {
+		t.Helper()
+		tx, e := eng.NewTransaction(ctx, true)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Discard()
+		if e := edit(tx); e != nil {
+			t.Fatal(e)
+		}
+		if e := tx.Commit(ctx); e != nil {
+			t.Fatal(e)
+		}
+	}
+	// linked returns the sorted builds the host links under id and checks
+	// that a pruned build's object is gone.
+	linked := func(id string, gone ...string) []string {
+		t.Helper()
+		ws := world.NewEngineWorldState(eng, false)
+		quads, e := ws.LookupGraphQuads(ctx, bldr_manifest_world.NewManifestQuad("plugin-host", "", id), 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		keys := make([]string, 0, len(quads))
+		for _, q := range quads {
+			key, e := world.GraphValueToKey(q.GetObj())
+			if e != nil {
+				t.Fatal(e)
+			}
+			keys = append(keys, key)
+		}
+		for _, key := range gone {
+			obj, found, e := ws.GetObject(ctx, key)
+			world.ReleaseObjectState(obj)
+			if e != nil || found {
+				t.Fatalf("pruned build %s: found=%v err=%v", key, found, e)
+			}
+		}
+		slices.Sort(keys)
+		return keys
+	}
+	// sorted returns a sorted copy, leaving a slice passed with ... in its
+	// deploy order.
+	sorted := func(keys ...string) []string {
+		keys = slices.Clone(keys)
+		slices.Sort(keys)
+		return keys
+	}
+
+	// Without a retain count every build stays.
+	other := []string{deployRev("other-core", darwin, 1), deployRev("other-core", darwin, 2), deployRev("other-core", darwin, 3)}
+	js1 := deployRev("gizmo-core", "js", 1)
+	g1 := deployRev("gizmo-core", darwin, 1)
+	g2 := deployRev("gizmo-core", darwin, 2)
+	if got, want := linked("other-core"), sorted(other...); !slices.Equal(got, want) {
+		t.Fatalf("other-core without a retain count: %v, want %v", got, want)
+	}
+
+	// Keep two revisions and pin gizmo-core's rev 1.
+	writeSettings(func(tx world.WorldState) error {
+		if _, _, e := space_world_ops.SetSpaceSettings(ctx, tx, "", "", &space_world.SpaceSettings{PluginBuildRetain: 2}, true, time.Now()); e != nil {
+			return e
+		}
+		_, e := space_world_ops.InstallSpacePlugin(ctx, tx, "", "gizmo-core", g1, time.Now())
+		return e
+	})
+
+	// Rev 3 repins to [g3 g1]. Rev 1 is below the newest two but pinned, so
+	// every build stays.
+	g3 := deployRev("gizmo-core", darwin, 3)
+	if got, want := linked("gizmo-core"), sorted(js1, g1, g2, g3); !slices.Equal(got, want) {
+		t.Fatalf("gizmo-core after rev 3: %v, want %v", got, want)
+	}
+
+	// Rev 4 repins to [g4 g3], so revs 1 and 2 go. The js build is its own
+	// platform and other-core was not deployed.
+	g4 := deployRev("gizmo-core", darwin, 4)
+	if got, want := linked("gizmo-core", g1, g2), sorted(js1, g3, g4); !slices.Equal(got, want) {
+		t.Fatalf("gizmo-core after rev 4: %v, want %v", got, want)
+	}
+	if got, want := linked("other-core"), sorted(other...); !slices.Equal(got, want) {
+		t.Fatalf("other-core after a gizmo-core deploy: %v, want %v", got, want)
+	}
+
+	// A stale settings write pins pruned rev 2 behind rev 4. The next deploy
+	// drops that pin, keeps rev 4 as the rollback pin and prunes rev 3.
+	writeSettings(func(tx world.WorldState) error {
+		_, _, e := space_world_ops.SetSpaceSettings(ctx, tx, "", "", &space_world.SpaceSettings{
+			PluginIds:           []string{"gizmo-core"},
+			PluginBuildRetain:   2,
+			PluginInstallations: map[string]*space_world.SpacePluginInstallation{"gizmo-core": {ManifestKeys: []string{g4, g2}}},
+		}, true, time.Now())
+		return e
+	})
+	g5 := deployRev("gizmo-core", darwin, 5)
+	if got, want := linked("gizmo-core", g3), sorted(js1, g4, g5); !slices.Equal(got, want) {
+		t.Fatalf("gizmo-core after rev 5: %v, want %v", got, want)
+	}
+	settings, e := space_world.LookupSpaceSettingsBody(ctx, world.NewEngineWorldState(eng, false))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if got, want := settings.GetPluginInstallations()["gizmo-core"].GetManifestKeys(), []string{g5, g4}; !slices.Equal(got, want) {
+		t.Fatalf("pins after rev 5: %v, want %v", got, want)
+	}
+
+	// Link an other-core build whose manifest block was never stored. No
+	// round can read it, so every round keeps it.
+	unreadableRoot, e := block.BuildBlockRef([]byte("never stored"), nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	const unreadable = "bldr/manifest/unreadable"
+	writeSettings(func(tx world.WorldState) error {
+		obj, err := tx.CreateObject(ctx, unreadable, &bucket.ObjectRef{RootRef: unreadableRoot})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		return tx.SetGraphQuad(ctx, bldr_manifest_world.NewManifestQuad("plugin-host", unreadable, "other-core"))
+	})
+
+	// Rounds of one build keep other-core's newest revision and the
+	// unreadable build: two rounds unlink one build each, and a third plans
+	// again and finds none.
+	var rounds int
+	planOther := func(ctx context.Context, ws world.WorldState) ([]*space_world_ops.PluginBuildPlan, error) {
+		rounds++
+		settings, err := space_world.LookupSpaceSettingsBody(ctx, ws)
+		if err != nil {
+			return nil, err
+		}
+		return space_world_ops.PlanPluginBuildPrune(ctx, ws, settings, "plugin-host", []string{"other-core"}, 1)
+	}
+	n, e := space_world_ops.PrunePluginBuildRounds(ctx, eng, "plugin-host", 1, planOther)
+	if e != nil || n != 2 || rounds != 3 {
+		t.Fatalf("other-core rounds: unlinked %d in %d rounds, err %v; want 2 in 3", n, rounds, e)
+	}
+	if got, want := linked("other-core", other[0], other[1]), sorted(other[2], unreadable); !slices.Equal(got, want) {
+		t.Fatalf("other-core after rounds: %v, want %v", got, want)
+	}
+
+	// A limit below one is refused instead of looping.
+	if _, e := space_world_ops.PrunePluginBuildRounds(ctx, eng, "plugin-host", 0, planOther); e == nil {
+		t.Fatal("rounds accepted a zero limit")
+	}
+}
+
 func TestDeployManifestsCancellationAndExactBlockExchangeRejectPublication(t *testing.T) {
 	// Start the World engine used to test invalid block exchanges.
 	baseCtx := context.Background()
