@@ -32,6 +32,7 @@ import {
 } from './build-run-record.js'
 import { BuildPanel } from './BuildPanel.js'
 import type { OSHostStatus } from './os-host.js'
+import type { TaskLogSource } from './step-log.js'
 import { OSHostStatusLine } from './OSHostStatusLine.js'
 import { useParentBuild } from './useParentBuild.js'
 import { useRecordRun } from './useRecordRun.js'
@@ -87,6 +88,7 @@ function RecordBody({ rec }: { rec: BuildRunRecordMsg }) {
         access: parent.access,
         problem: parent.problem,
         host: parent.host,
+        logs: parent.service ?? undefined,
         onCancel: () => run.dispatch({ type: 'cancelRequested' }),
         onFiles: () => run.dispatch({ type: 'filesRequested' }),
         onArtifact: (artifact) =>
@@ -106,6 +108,8 @@ interface RecordRunView {
   problem?: string
   // host is the run's host, which the viewer reaches and never replaces.
   host?: OSHostStatus
+  // logs streams a step's live log through the run's build service.
+  logs?: TaskLogSource
   onCancel: () => void
   onFiles: () => void
   // onArtifact shows another output tree's files; copies stay in the editor.
@@ -174,7 +178,9 @@ export function BuildRunRecordView({ read, run }: BuildRunRecordViewProps) {
         presses={run.presses}
         block={recordBlock(rec, run.access, run.problem)}
         writer={false}
-        host={rec.deviceKey ?? ''}
+        host={hostName(run.host)}
+        hostKey={rec.deviceKey ?? ''}
+        logs={run.logs}
         mode={rec.mode ?? 0}
         artifacts={runArtifacts(run.model.run)}
         onArtifact={run.onArtifact}
@@ -189,6 +195,11 @@ export function BuildRunRecordView({ read, run }: BuildRunRecordViewProps) {
       />
     </Shell>
   )
+}
+
+// hostName is the run host's Device label once the viewer reads it.
+function hostName(status?: OSHostStatus): string {
+  return status && 'host' in status ? status.host.label : ''
 }
 
 // readText states a record read that shows no run.

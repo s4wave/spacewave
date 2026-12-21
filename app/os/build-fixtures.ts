@@ -80,7 +80,8 @@ export function buildSnap(
 const tasks = [
   { name: 'linux', taskKey: 't-linux', complete: true, cachedFromTask: 'old' },
   { name: 'busybox', taskKey: 't-busybox', complete: true },
-  { name: 'wireguard-tools', taskKey: 't-wg', failed: false },
+  { name: 'wireguard-tools', taskKey: 't-wg', state: 'TaskState_RUNNING' },
+  { name: 'rootfs.squashfs', taskKey: 't-rootfs' },
 ]
 
 /** BuildFixture names a Build view state the layout tests draw. */
@@ -239,6 +240,7 @@ export function buildPanelProps(f: BuildFixture): BuildPanelProps {
     presses,
     writer: true,
     host: 'Lab workstation',
+    hostKey: 'device/lab',
     mode: BuildMode.GRAPH,
     artifacts: runArtifacts(model.run),
     target,

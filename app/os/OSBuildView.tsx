@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 
 import type { BuildMode } from '@go/github.com/s4wave/spacewave/os/build/service/service.pb.js'
 
@@ -12,6 +12,7 @@ import {
   runArtifacts,
 } from './build-run.js'
 import { BuildPanel } from './BuildPanel.js'
+import { OSBuildContext } from './os-build-context.js'
 import type { OSHostDevice } from './os-host.js'
 import type { BuildRunSession } from './useBuildRun.js'
 
@@ -44,6 +45,8 @@ export function OSBuildView(p: OSBuildViewProps) {
   const { session } = p
   const [mode, setMode] = useState<BuildMode>(defaultMode)
   const deviceKey = p.host?.key ?? ''
+  // The build service also streams each step's live log.
+  const logs = use(OSBuildContext) ?? undefined
 
   const gate = {
     service: p.service && !session.missing,
@@ -68,6 +71,8 @@ export function OSBuildView(p: OSBuildViewProps) {
       block={session.missing ?? planBlock(session.phase, gate)}
       writer={p.writer}
       host={p.host?.label ?? ''}
+      hostKey={deviceKey}
+      logs={logs}
       mode={mode}
       target={target}
       onMode={setMode}

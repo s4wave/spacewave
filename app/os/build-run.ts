@@ -4,6 +4,7 @@ import {
   RunPhase,
   type ArtifactTreeManifest,
   type BuildRunSnapshot,
+  type BuildTaskSnapshot,
   type PlanBuildRequest,
 } from '@go/github.com/s4wave/spacewave/os/build/service/service.pb.js'
 
@@ -669,4 +670,68 @@ export function bytesText(n: bigint | undefined): string {
     i++
   }
   return `${x.toFixed(1)} ${units[i]}`
+}
+
+/** taskState names a step's state without leaking raw TaskState_ enum prefixes. */
+export function taskState(t: BuildTaskSnapshot): string {
+  if (t.failed ?? false) return 'Failed'
+  if (t.canceled ?? false) return 'Canceled'
+  if (t.complete ?? false) return t.cachedFromTask ? 'Reused' : 'Done'
+  const raw = (t.state ?? '').trim()
+  if (!raw) return 'Waiting'
+  const key = raw.replace(/^TaskState_/i, '').toUpperCase()
+  switch (key) {
+    case '':
+    case 'UNSPECIFIED':
+    case 'PENDING':
+    case 'QUEUED':
+    case 'WAITING':
+      return 'Waiting'
+    case 'RUNNING':
+    case 'IN_PROGRESS':
+      return 'Running'
+    case 'COMPLETE':
+    case 'COMPLETED':
+    case 'SUCCEEDED':
+      return t.cachedFromTask ? 'Reused' : 'Done'
+    case 'FAILED':
+      return 'Failed'
+    case 'CANCELED':
+    case 'CANCELLED':
+      return 'Canceled'
+    default:
+      return key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, ' ')
+  }
+}
+
+/** StepCounts tallies a run's steps by what a person needs to know. */
+export interface StepCounts {
+  total: number
+  done: number
+  reused: number
+  running: number
+  failed: number
+}
+
+/** stepCounts tallies steps; done counts reused steps too. */
+export function stepCounts(tasks: BuildTaskSnapshot[]): StepCounts {
+  const c = { total: tasks.length, done: 0, reused: 0, running: 0, failed: 0 }
+  for (const t of tasks) {
+    const s = taskState(t)
+    if (s === 'Done' || s === 'Reused') c.done++
+    if (s === 'Reused') c.reused++
+    if (s === 'Running') c.running++
+    if (s === 'Failed') c.failed++
+  }
+  return c
+}
+
+/** progressText words step counts in one line. */
+export function progressText(c: StepCounts): string {
+  const parts = [
+    `${c.done} of ${c.total} steps done${c.reused ? ` (${c.reused} reused)` : ''}`,
+  ]
+  if (c.running) parts.push(`${c.running} running`)
+  if (c.failed) parts.push(`${c.failed} failed`)
+  return parts.join(', ')
 }

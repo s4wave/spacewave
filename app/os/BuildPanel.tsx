@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   LuCircleAlert,
   LuCircleCheck,
@@ -10,6 +10,7 @@ import {
   LuLoaderCircle,
   LuPlay,
   LuRefreshCw,
+  LuScrollText,
   LuUnplug,
 } from 'react-icons/lu'
 
@@ -38,8 +39,14 @@ import {
   promoteFailure,
   promoteGranted,
   ungrantedText,
+  progressText,
+  runEnded,
+  stepCounts,
+  taskState,
 } from './build-run.js'
 import { fieldClass, pressClass } from './setup-styles.js'
+import { StepLog } from './StepLog.js'
+import type { TaskLogSource } from './step-log.js'
 
 /** BuildPanelProps draws one OS Config's build run and its presses. */
 export interface BuildPanelProps {
@@ -51,7 +58,12 @@ export interface BuildPanelProps {
   block?: string
   writer: boolean
   // host names the OS host a plan builds on, empty while none is linked.
+  // hostKey is its Device key: a run on that Device shows the host's name,
+  // and a run on another Device never borrows it.
   host: string
+  hostKey?: string
+  // logs streams a step's live log; unset, steps show only their snapshot.
+  logs?: TaskLogSource
   mode: BuildMode
   // artifacts lists the output trees a person can inspect and copy, the
   // primary tree first; target is where the tree shown copies to.
@@ -77,10 +89,16 @@ export interface BuildPanelProps {
  */
 export function BuildPanel(p: BuildPanelProps) {
   const run = p.model.run
+  // A writer plans first; once a run shows, the run leads and planning
+  // again sits below it, hidden while the run is busy and Plan is not
+  // offered.
+  const planFirst = p.writer && !run
+  const planAfter = p.writer && !!run && p.presses.has('plan')
+  const blockLine = p.block && <p className="text-foreground-alt">{p.block}</p>
   return (
     <div className="flex flex-col gap-5 text-xs">
-      {p.writer && <PlanForm {...p} />}
-      {p.block && <p className="text-foreground-alt">{p.block}</p>}
+      {planFirst && <PlanForm {...p} />}
+      {!run && blockLine}
       {p.model.problem && (
         <Line tone="bad" icon={<LuCircleAlert />} alert>
           {p.model.problem}
@@ -88,6 +106,8 @@ export function BuildPanel(p: BuildPanelProps) {
       )}
       {p.model.watchLost && <WatchLost {...p} message={p.model.watchLost} />}
       {run && <RunSection {...p} run={run} />}
+      {run && blockLine}
+      {planAfter && <PlanForm {...p} />}
       {!run && p.phase === 'none' && !p.block && (
         <p className="text-foreground-alt">
           No build of this OS Config yet. Plan one to see what it builds.
@@ -198,46 +218,198 @@ function Line(props: {
 
 const spinner = <LuLoaderCircle className="motion-safe:animate-spin" />
 
-// RunSection shows the run: its outcome, facts, presses, plan and outputs.
+// RunSection shows the run with progressive disclosure: its phase, where it
+// builds and how far along it is, its presses and the steps that need eyes
+// now; the plan, every step and the run's IDs fold below.
 function RunSection(p: BuildPanelProps & { run: BuildRunSnapshot }) {
   const { run } = p
+  const tasks = run.tasks ?? []
+  // A step log needs the run's ID; the record of an unplanned run has none.
+  const ended = runEnded(run)
+  const steps: StepsProps = {
+    tasks,
+    ended,
+    logs: run.runId ? p.logs : undefined,
+    step: { runId: run.runId ?? '', childSpaceId: run.childSpaceId ?? '' },
+  }
   return (
     <section aria-label="Build run" className="flex flex-col gap-3">
       <h3 className="text-foreground-alt font-medium">{phaseLabel[p.phase]}</h3>
-      <PhaseLine phase={p.phase} run={run} saved={p.savedRevision} />
-      {(p.presses.has('start') || p.presses.has('cancel')) && (
-        <div className="flex flex-wrap gap-2">
-          {p.presses.has('start') && (
-            <button type="button" onClick={p.onStart} className={pressClass}>
-              <LuPlay aria-hidden />
-              Start build
-            </button>
-          )}
-          {p.presses.has('cancel') && (
-            <button type="button" onClick={p.onCancel} className={pressClass}>
-              <LuCircleSlash aria-hidden />
-              Cancel build
-            </button>
-          )}
-        </div>
+      <PhaseLine
+        phase={p.phase}
+        run={run}
+        saved={p.savedRevision}
+        host={runHost(p.host, p.hostKey, run.deviceKey)}
+      />
+      {tasks.length > 0 && <Progress tasks={tasks} run={run} ended={ended} />}
+      <RunPresses {...p} />
+      {p.phase === 'succeeded' && <Outputs {...p} run={run} />}
+      <NowSteps {...steps} />
+      {run.preview && (
+        <PlanPreview
+          preview={run.preview}
+          open={p.phase === 'planned' || p.phase === 'outdated'}
+        />
       )}
+      {tasks.length > 0 && (
+        <Fold summary={`All steps (${tasks.length})`}>
+          <StepList {...steps} />
+        </Fold>
+      )}
+      <RunDetails run={run} />
+    </section>
+  )
+}
+
+// RunPresses starts or cancels the run when the service allows it.
+function RunPresses(p: BuildPanelProps) {
+  if (!p.presses.has('start') && !p.presses.has('cancel')) return null
+  return (
+    <div className="flex flex-wrap gap-2">
+      {p.presses.has('start') && (
+        <button type="button" onClick={p.onStart} className={pressClass}>
+          <LuPlay aria-hidden />
+          Start build
+        </button>
+      )}
+      {p.presses.has('cancel') && (
+        <button type="button" onClick={p.onCancel} className={pressClass}>
+          <LuCircleSlash aria-hidden />
+          Cancel build
+        </button>
+      )}
+    </div>
+  )
+}
+
+// StepsProps are a run's steps and how to follow their logs.
+interface StepsProps {
+  tasks: BuildTaskSnapshot[]
+  // ended is a run that stopped; a step it left Running runs no more.
+  ended: boolean
+  logs?: TaskLogSource
+  step: { runId: string; childSpaceId: string }
+}
+
+// NowSteps lifts the running and failed steps, the ones a person watches,
+// above the folded list of every step.
+function NowSteps(p: StepsProps) {
+  const now = p.tasks.filter((t) => {
+    const s = taskState(t)
+    return s === 'Failed' || (s === 'Running' && !p.ended)
+  })
+  if (!now.length) return null
+  const running = now.some((t) => taskState(t) === 'Running')
+  return (
+    <section aria-label="Steps now" className="flex flex-col gap-1">
+      <h4 className="text-foreground-alt font-medium">
+        {running ? 'Building now' : 'Failed steps'}
+      </h4>
+      <StepList {...p} tasks={now} />
+    </section>
+  )
+}
+
+// PlanPreview shows the plan open while it waits to start, else folded.
+function PlanPreview(props: { preview: BuildPreview; open: boolean }) {
+  if (props.open) return <Preview preview={props.preview} />
+  return (
+    <Fold summary={previewSummary(props.preview)}>
+      <Preview preview={props.preview} />
+    </Fold>
+  )
+}
+
+// RunDetails folds the run's IDs and digests, for support and the CLI.
+function RunDetails({ run }: { run: BuildRunSnapshot }) {
+  return (
+    <Fold summary="Run details">
       <FactList dense>
-        <FactRow label="Run" value={run.runId ?? ''} />
         <FactRow
           label="Saved revision"
           value={String(run.workspaceRevision ?? 0n)}
           kind="text"
+          control={null}
         />
+        <FactRow label="Run" value={run.runId ?? ''} />
         <FactRow label="Device" value={run.deviceKey ?? ''} />
         <FactRow label="Worker" value={run.workerKey ?? ''} />
         <FactRow label="Plan" value={run.planDigest ?? ''} />
         <FactRow label="Inputs" value={run.inputDigest ?? ''} />
         <FactRow label="Job" value={run.jobKey ?? ''} />
+        {run.downloadsCacheKey && (
+          <FactRow label="Downloads cache" value={run.downloadsCacheKey} />
+        )}
       </FactList>
-      {p.phase === 'succeeded' && <Outputs {...p} run={run} />}
-      {run.preview && <Preview preview={run.preview} />}
-      {!!run.tasks?.length && <Tasks tasks={run.tasks} />}
-    </section>
+    </Fold>
+  )
+}
+
+// runHost names where a run builds: the OS host's name when the run is on
+// it, never a raw Device key. hostKey unset trusts host as the run's.
+function runHost(host: string, hostKey: string | undefined, device?: string) {
+  if (!device) return host || 'the chosen Device'
+  if (hostKey === undefined || hostKey === device) return host || 'its Device'
+  return 'another Device'
+}
+
+// Fold is a closed section a person opens for more.
+function Fold(props: { summary: string; children: ReactNode }) {
+  return (
+    <details className="flex flex-col gap-1">
+      <summary className="text-foreground-alt focus-ring min-h-viewer-press cursor-pointer content-center rounded font-medium">
+        {props.summary}
+      </summary>
+      <div className="flex flex-col gap-2 pt-1">{props.children}</div>
+    </details>
+  )
+}
+
+// count words n of a noun with its plural.
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
+// previewSummary is a folded plan's one line.
+function previewSummary(preview: BuildPreview): string {
+  return `Plan: builds ${count(preview.buildCount ?? 0, 'package')}, reuses ${preview.reuseCount ?? 0}`
+}
+
+// Progress shows how far along the run is from its steps, and when the
+// build service last reported. The run carries no start time, so it
+// shows no elapsed time rather than a guess.
+function Progress(props: {
+  tasks: BuildTaskSnapshot[]
+  run: BuildRunSnapshot
+  ended: boolean
+}) {
+  const counted = stepCounts(props.tasks)
+  const c = props.ended ? { ...counted, running: 0 } : counted
+  const pct = c.total ? Math.round((c.done / c.total) * 100) : 0
+  const at = props.run.updatedAt
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        role="progressbar"
+        aria-label="Build steps done"
+        aria-valuemin={0}
+        aria-valuemax={c.total}
+        aria-valuenow={c.done}
+        aria-valuetext={progressText(c)}
+        className="bg-foreground/8 h-1.5 w-full max-w-md overflow-hidden rounded-full"
+      >
+        <div
+          className={cn(
+            'browser-progress-width h-full rounded-full',
+            c.failed ? 'bg-destructive' : 'bg-brand',
+          )}
+          style={{ '--browser-progress-width': `${pct}%` }}
+        />
+      </div>
+      <p className="text-foreground-alt tabular-nums">
+        {progressText(c)}.{at && ` Last update ${at.toLocaleTimeString()}.`}
+      </p>
+    </div>
   )
 }
 
@@ -246,7 +418,7 @@ type PhaseText = {
   tone: Tone
   icon: ReactNode
   alert?: boolean
-  text: (run: BuildRunSnapshot, saved: bigint) => ReactNode
+  text: (run: BuildRunSnapshot, saved: bigint, host: string) => ReactNode
 }
 
 type Outcome = NonNullable<BuildRunSnapshot['outcome']>
@@ -299,9 +471,7 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
       `This plan builds saved revision ${String(run.workspaceRevision ?? 0n)}, but the OS Config is now at revision ${String(saved)}. Plan again to build it.`,
   },
   starting: busy(() => 'Starting the build.'),
-  running: busy(
-    (run) => `Building on ${run.deviceKey || 'the chosen Device'}.`,
-  ),
+  running: busy((_r, _s, host) => `Building on ${host}.`),
   verifying: busy(
     () => 'Built. Verifying every output file before it counts as done.',
   ),
@@ -318,8 +488,10 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
   canceled: {
     tone: 'muted',
     icon: <LuCircleSlash />,
-    text: (run) =>
-      `Canceled: ${reasonText(outcomeOf(run, 'canceled')?.reason, run, 'no reason given')}.`,
+    text: (run) => {
+      const why = reasonText(outcomeOf(run, 'canceled')?.reason, run, '')
+      return trivialCancel(why) ? 'Canceled.' : `Canceled: ${why}.`
+    },
   },
   accessDenied: {
     tone: 'bad',
@@ -335,9 +507,10 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
     tone: 'bad',
     icon: <LuUnplug />,
     alert: true,
-    text: (run) => {
+    text: (run, _s, host) => {
       const o = outcomeOf(run, 'workerLost')
-      const where = o?.deviceKey || run.deviceKey || 'its Device'
+      const where =
+        !o?.deviceKey || o.deviceKey === run.deviceKey ? host : 'another Device'
       return `Lost the Worker on ${where}: ${reasonText(o?.reason, run, 'it stopped answering')}. Plan again once the Device is back.`
     },
   },
@@ -355,17 +528,29 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
   },
 }
 
+// trivialCancel is a cancel reason that only repeats that it was canceled.
+function trivialCancel(reason: string): boolean {
+  const r = reason
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/, '')
+  return (
+    !r || /^(context )?cancell?ed( by (the )?(user|person|request))?$/.test(r)
+  )
+}
+
 // PhaseLine states the run's phase with the service's evidence for it.
 function PhaseLine(props: {
   phase: BuildPhase
   run: BuildRunSnapshot
   saved: bigint
+  host: string
 }) {
   if (props.phase === 'failed') return <FailedLine run={props.run} />
   const t = phaseText[props.phase]
   return (
     <Line tone={t.tone} icon={t.icon} alert={t.alert}>
-      {t.text(props.run, props.saved)}
+      {t.text(props.run, props.saved, props.host)}
     </Line>
   )
 }
@@ -460,6 +645,54 @@ function TreeRow({ tree }: { tree: ArtifactTreeManifest }) {
         {tree.digest}
       </span>
     </li>
+  )
+}
+
+// StepDetails folds a step's inputs and outputs, and its snapshot log lines
+// when no live log is offered.
+function StepDetails(props: { task: BuildTaskSnapshot; withLog: boolean }) {
+  const t = props.task
+  const inputs = t.inputs ?? []
+  const outputs = t.outputs ?? []
+  const logs = props.withLog ? (t.logs ?? []) : []
+  if (!inputs.length && !outputs.length && !logs.length) return null
+  const parts = [`${inputs.length} inputs`, `${outputs.length} outputs`]
+  if (logs.length) parts.push(`${logs.length} log lines`)
+  return (
+    <details className="flex flex-col gap-1">
+      <summary className="text-foreground-alt focus-ring cursor-pointer rounded">
+        Details ({parts.join(', ')})
+      </summary>
+      <div className="flex flex-col gap-2 pt-1 pl-3">
+        {inputs.length > 0 && (
+          <FactList dense>
+            {inputs.map((inp) => (
+              <FactRow
+                key={`in-${inp.name}`}
+                label={`Input: ${inp.name}`}
+                value={inp.rootRef || inp.sourceTaskKey || ''}
+              />
+            ))}
+          </FactList>
+        )}
+        {outputs.length > 0 && (
+          <FactList dense>
+            {outputs.map((out) => (
+              <FactRow
+                key={`out-${out.name}`}
+                label={`Output: ${out.name}`}
+                value={out.rootRef ?? ''}
+              />
+            ))}
+          </FactList>
+        )}
+        {logs.length > 0 && (
+          <pre className="bg-background-secondary text-metadata max-h-60 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
+            {logs.slice(-200).join('\n')}
+          </pre>
+        )}
+      </div>
+    </details>
   )
 }
 
@@ -594,26 +827,30 @@ function Preview({ preview }: { preview: BuildPreview }) {
       <FactList dense>
         <FactRow
           label="Builds"
-          value={`${preview.buildCount ?? 0} packages`}
+          value={count(preview.buildCount ?? 0, 'package')}
           kind="text"
+          control={null}
         />
         <FactRow
           label="Reuses"
-          value={`${preview.reuseCount ?? 0} packages`}
+          value={count(preview.reuseCount ?? 0, 'package')}
           kind="text"
+          control={null}
         />
         <FactRow
           label="Downloads"
-          value={`${downloads.length} archives`}
+          value={count(downloads.length, 'archive')}
           kind="text"
+          control={null}
         />
         <FactRow
-          label="Estimated time"
+          label="Takes about"
           value={durationText(
             preview.estimatedDurationKnown,
             preview.estimatedDurationSeconds,
           )}
           kind="text"
+          control={null}
         />
       </FactList>
       {removed.length > 0 && (
@@ -676,103 +913,77 @@ function PackageRow({ node }: { node: PreviewNode }) {
   )
 }
 
-// Tasks lists the run's steps with progressive disclosure for inputs, outputs, and logs.
-function Tasks({ tasks }: { tasks: BuildTaskSnapshot[] }) {
+// StepList lists steps; each can show its live log, and its inputs,
+// outputs and snapshot log lines fold under Details.
+function StepList(props: {
+  tasks: BuildTaskSnapshot[]
+  logs?: TaskLogSource
+  step: { runId: string; childSpaceId: string }
+}) {
   return (
-    <section aria-label="Steps" className="flex flex-col gap-1">
-      <h4 className="text-foreground-alt font-medium">Steps</h4>
-      <ul className="flex flex-col">
-        {tasks.map((t) => {
-          const inputs = t.inputs ?? []
-          const outputs = t.outputs ?? []
-          const logs = t.logs ?? []
-          const hasDetail =
-            inputs.length > 0 || outputs.length > 0 || logs.length > 0
-          return (
-            <li
-              key={t.taskKey || t.name}
-              className="border-foreground/6 flex flex-col gap-1 border-b py-1 last:border-b-0"
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-mono">{t.name}</span>
-                <span className="text-foreground-alt">{taskState(t)}</span>
-                {(t.failed ?? false) && t.failError && (
-                  <span className="text-destructive">{t.failError}</span>
-                )}
-              </div>
-              {hasDetail && (
-                <details className="flex flex-col gap-1">
-                  <summary className="text-foreground-alt focus-ring cursor-pointer rounded">
-                    Details ({inputs.length} inputs, {outputs.length} outputs,{' '}
-                    {logs.length} log lines)
-                  </summary>
-                  <div className="flex flex-col gap-2 pt-1 pl-3">
-                    {inputs.length > 0 && (
-                      <FactList dense>
-                        {inputs.map((inp) => (
-                          <FactRow
-                            key={`in-${inp.name}`}
-                            label={`Input: ${inp.name}`}
-                            value={inp.rootRef || inp.sourceTaskKey || ''}
-                          />
-                        ))}
-                      </FactList>
-                    )}
-                    {outputs.length > 0 && (
-                      <FactList dense>
-                        {outputs.map((out) => (
-                          <FactRow
-                            key={`out-${out.name}`}
-                            label={`Output: ${out.name}`}
-                            value={out.rootRef ?? ''}
-                          />
-                        ))}
-                      </FactList>
-                    )}
-                    {logs.length > 0 && (
-                      <pre className="bg-background-secondary text-metadata max-h-60 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
-                        {logs.slice(-200).join('\n')}
-                      </pre>
-                    )}
-                  </div>
-                </details>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+    <ul className="flex flex-col">
+      {props.tasks.map((t) => (
+        <StepRow
+          key={`${props.step.runId}/${t.taskKey || t.name}`}
+          task={t}
+          logs={props.logs}
+          step={props.step}
+        />
+      ))}
+    </ul>
   )
 }
 
-// taskState names a step's state without leaking raw TaskState_ enum prefixes.
-function taskState(t: BuildTaskSnapshot): string {
-  if (t.failed ?? false) return 'Failed'
-  if (t.canceled ?? false) return 'Canceled'
-  if (t.complete ?? false) return t.cachedFromTask ? 'Reused' : 'Done'
-  const raw = (t.state ?? '').trim()
-  if (!raw) return 'Waiting'
-  const key = raw.replace(/^TaskState_/i, '').toUpperCase()
-  switch (key) {
-    case '':
-    case 'UNSPECIFIED':
-    case 'PENDING':
-    case 'QUEUED':
-    case 'WAITING':
-      return 'Waiting'
-    case 'RUNNING':
-    case 'IN_PROGRESS':
-      return 'Running'
-    case 'COMPLETE':
-    case 'COMPLETED':
-    case 'SUCCEEDED':
-      return t.cachedFromTask ? 'Reused' : 'Done'
-    case 'FAILED':
-      return 'Failed'
-    case 'CANCELED':
-    case 'CANCELLED':
-      return 'Canceled'
-    default:
-      return key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, ' ')
-  }
+const stateTone: Record<string, string> = {
+  Running: 'text-foreground',
+  Failed: 'text-destructive',
+  Done: 'text-success',
+}
+
+// StepRow is one step: its name and state, a live log toggle and Details.
+function StepRow(props: {
+  task: BuildTaskSnapshot
+  logs?: TaskLogSource
+  step: { runId: string; childSpaceId: string }
+}) {
+  const t = props.task
+  // logOpen is whether this row follows its step's log stream.
+  const [logOpen, setLogOpen] = useState(false)
+  const state = taskState(t)
+  const canLog = !!props.logs && !!t.name && state !== 'Waiting'
+  return (
+    <li className="border-foreground/6 flex flex-col gap-1 border-b py-1 last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <span className="min-w-0 font-mono break-all">{t.name}</span>
+        <span className={stateTone[state] ?? 'text-foreground-alt'}>
+          {state}
+        </span>
+        {(t.failed ?? false) && t.failError && (
+          <span className="text-destructive">{t.failError}</span>
+        )}
+        {canLog && (
+          <button
+            type="button"
+            aria-expanded={logOpen}
+            onClick={() => setLogOpen(!logOpen)}
+            className={cn(pressClass, 'ml-auto')}
+          >
+            <LuScrollText aria-hidden />
+            {logOpen
+              ? 'Hide log'
+              : state === 'Running'
+                ? 'Show live log'
+                : 'Show log'}
+          </button>
+        )}
+      </div>
+      {logOpen && props.logs && (
+        <StepLog
+          source={props.logs}
+          step={{ ...props.step, taskName: t.name ?? '' }}
+        />
+      )}
+      <StepDetails task={t} withLog={!props.logs} />
+    </li>
+  )
 }

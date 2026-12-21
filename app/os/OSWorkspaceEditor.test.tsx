@@ -596,7 +596,7 @@ describe('OSWorkspaceEditor builds', () => {
       planDigest: 'plan-1',
       expectedWorkspaceRevision: 4n,
     })
-    expect(await screen.findByText('Building on device/lab.')).toBeTruthy()
+    expect(await screen.findByText('Building on Lab Device.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Cancel build' })).toBeTruthy()
 
     // Succeeded without verified outputs still reads verifying.
@@ -913,7 +913,7 @@ describe('OSWorkspaceEditor builds', () => {
 
     // The watch fails after a snapshot: the notice shows, the watch reopens.
     build.streams[0].push(snap(RunPhase.RUNNING))
-    expect(await screen.findByText('Building on device/lab.')).toBeTruthy()
+    expect(await screen.findByText('Building on Lab Device.')).toBeTruthy()
     build.streams[0].end(new Error('stream reset'))
     expect(
       await screen.findByText(/Lost the build's watch: stream reset/),
@@ -957,7 +957,7 @@ describe('OSWorkspaceEditor builds', () => {
     await waitFor(() => expect(build.calls.watches).toHaveLength(1))
     await openBuild(user)
     build.streams[0].push(snap(RunPhase.RUNNING))
-    expect(await screen.findByText('Building on device/lab.')).toBeTruthy()
+    expect(await screen.findByText('Building on Lab Device.')).toBeTruthy()
 
     // A clean end of a live run's watch is a lost watch, not a quiet build.
     build.streams[0].end()
