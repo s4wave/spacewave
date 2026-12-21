@@ -194,6 +194,22 @@ export interface Config {
    * accept refs unknown for the blocks it stores without a list.
    */
   skipChildLists?: boolean
+  /**
+   * CollectorPeerHeldPending lands an absent child of a block whose writer
+   * declares its children held by peers (block.PutBatchEntry.PeerHeld), such
+   * as a payload another device wrote that a Space's replay payloads root
+   * names, as pending, as the Volume did before it read the declaration.
+   * With the switch off (the default setting), such a child is recorded as
+   * held by peers: it leaves the settle's front unchanged, so the collector
+   * flips while no peer serves the block, and may free a stored block that
+   * only the absent child's list would hold. With it on the child joins the
+   * front and holds the flip until a put stores it or nothing holds it. The
+   * switch governs later puts only: a child already recorded held by peers
+   * stays so until a put stores it or nothing names it. Turning the
+   * collector's frees off stops every free. Remove the switch once the
+   * declaration has run in production.
+   */
+  collectorPeerHeldPending?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -211,4 +227,5 @@ export const Config: MessageType<Config> =
     [17, 'stamp_held_format', 8],
     [18, 'preserve_collector_frees', 8],
     [19, 'skip_child_lists', 8],
+    [20, 'collector_peer_held_pending', 8],
   ])

@@ -29,4 +29,16 @@ type PutBatchEntry struct {
 	// Kind is the kind the block's type declares, zero for none. A store that
 	// keeps the entry in memory, such as PendingStore, keeps it with the entry.
 	Kind BlockKind
+	// PeerHeld declares that the writer will not store a child in Refs that
+	// the store lacks: other devices wrote it, and a read fetches it from
+	// them. A Volume that keeps liveness records such a child as held by
+	// peers, which leaves the settle's front unchanged so the flip does not
+	// wait for it, instead of as pending, which holds the flip until a put
+	// stores it. The writer stores every child it wrote itself before, or in
+	// the same batch as, the entry, since the collector may free what lies
+	// below a child held by peers. The first naming of a child decides its
+	// record, so no writer on the device may owe a block the entry declares.
+	// A store that keeps no liveness, or forwards the entry over RPC, drops
+	// it, which lands the child pending.
+	PeerHeld bool
 }

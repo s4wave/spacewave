@@ -110,6 +110,30 @@ func (h *rootSet) set(roots []*block.BlockRef, links int) {
 	h.addedAt = nextAdded
 }
 
+// peerHeld reports whether h's blocks declare the roots they hold that the
+// store lacks as held by peers (block.PutBatchEntry.PeerHeld), so such a root
+// leaves the collector's settle front unchanged rather than holding its flip
+// until a put stores it. Only the replay payloads root declares it: a payload
+// this device writes is held before its admission appends it (holdAdmitted
+// requires it held, which a freeing Volume enforces), so a payload the store
+// lacks when the set names it is another device's, which no put here stores
+// and a replay fetches from the peers (payload-hold.go invariant 8). The
+// histories hold Worlds this device builds, which a later put may still store.
+func (h *rootSet) peerHeld() bool {
+	return h.name == RootReplayPayloads
+}
+
+// entry returns the block that holds msg, which lists refs, declaring its
+// absent roots held by peers when h does.
+func (h *rootSet) entry(msg *HeldRoots, refs []*block.BlockRef) (*block.PutBatchEntry, error) {
+	entry, err := refsEntry(msg, refs)
+	if err != nil {
+		return nil, err
+	}
+	entry.PeerHeld = h.peerHeld()
+	return entry, nil
+}
+
 // releases reports whether the set holds a root keep does not report. The
 // caller holds rootMtx.
 func (h *rootSet) releases(keep func(*block.BlockRef) bool) bool {
@@ -159,7 +183,7 @@ func (a *Adapter) setRootSets(ctx context.Context, hs []*rootSet, next [][]*bloc
 			roots = append(roots, block.NamedRoot{Name: h.name})
 			continue
 		}
-		entry, err := refsEntry(&HeldRoots{Roots: next[i]}, next[i])
+		entry, err := h.entry(&HeldRoots{Roots: next[i]}, next[i])
 		if err != nil {
 			return err
 		}
@@ -210,7 +234,7 @@ func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.Bl
 	if !prev.GetEmpty() {
 		refs = append(refs, prev)
 	}
-	entry, err := refsEntry(&HeldRoots{Roots: extra, Prev: prev}, refs)
+	entry, err := h.entry(&HeldRoots{Roots: extra, Prev: prev}, refs)
 	if err != nil {
 		return err
 	}
@@ -236,7 +260,7 @@ func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.Bl
 // block the store lost included. The caller holds rootMtx.
 func (a *Adapter) compactRoots(ctx context.Context, h *rootSet) error {
 	// Encode the set as one block and move the name onto it.
-	entry, err := refsEntry(&HeldRoots{Roots: h.roots}, h.roots)
+	entry, err := h.entry(&HeldRoots{Roots: h.roots}, h.roots)
 	if err != nil {
 		return err
 	}

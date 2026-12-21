@@ -332,7 +332,12 @@ func (v *Volume) landMoves(ctx context.Context, p *physicalTx, entries []*block.
 	if v.listless {
 		return block_gc.LandListless(ctx, p.rec, p.blocks, v.now(), entries, moves...)
 	}
-	puts := block_gc.PutHold{Mode: v.heldMode, Observed: v.observeNotHeld, DefaultAbsent: block_gc.AbsentPending}
+	puts := block_gc.PutHold{
+		Mode:           v.heldMode,
+		Observed:       v.observeNotHeld,
+		DefaultAbsent:  block_gc.AbsentPending,
+		IgnorePeerHeld: v.peerHeldPending,
+	}
 	return block_gc.Land(ctx, p.rec, p.blocks, v.now(), entries, puts, moves...)
 }
 

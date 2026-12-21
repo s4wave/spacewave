@@ -13,6 +13,7 @@ import (
 	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	cli_frees "github.com/s4wave/spacewave/cmd/spacewave/cli/frees"
 	"github.com/s4wave/spacewave/db/block/refscan"
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 )
 
@@ -40,9 +41,15 @@ func freesStart(t *testing.T, root string, on, off []string, set func(*Collector
 // freesOn reports whether f turns frees on for the Volume file at path, and
 // the recount rollback it sets.
 func freesOn(f *CollectorFrees, path string) (bool, bool) {
+	conf := freesConf(f, path)
+	return conf.GetCollectorFrees(), conf.GetCollectorRecountOnRewrite()
+}
+
+// freesConf returns the store config f sets for the Volume file at path.
+func freesConf(f *CollectorFrees, path string) *store_kvtx.Config {
 	conf := &volume_s4db.Config{Path: path}
 	f.ConfigureVolume("", conf)
-	return conf.GetStoreConfig().GetCollectorFrees(), conf.GetStoreConfig().GetCollectorRecountOnRewrite()
+	return conf.GetStoreConfig()
 }
 
 // TestCollectorFreesIntent checks that the frees choice survives starts
@@ -83,8 +90,10 @@ func TestCollectorFreesIntent(t *testing.T) {
 		t.Fatal("bus root other than the empty intent's accepted")
 	}
 
-	// Name main with the recount rollback, then restart without flags.
-	if _, err := freesStart(t, root, []string{"main"}, nil, func(f *CollectorFrees) { f.recountOnRewrite = true }); err != nil {
+	// Name main with the recount and peer-held rollbacks, then restart
+	// without flags.
+	rollbacks := func(f *CollectorFrees) { f.recountOnRewrite, f.peerHeldPending = true, true }
+	if _, err := freesStart(t, root, []string{"main"}, nil, rollbacks); err != nil {
 		t.Fatal(err)
 	}
 	stored := readIntent()
@@ -94,6 +103,9 @@ func TestCollectorFreesIntent(t *testing.T) {
 	}
 	if on, recount := freesOn(f, main); !on || !recount {
 		t.Fatalf("restart without flags: frees %v recount %v, want both on", on, recount)
+	}
+	if !freesConf(f, main).GetCollectorPeerHeldPending() {
+		t.Fatal("restart without flags dropped the peer-held rollback")
 	}
 	if on, _ := freesOn(f, other); on {
 		t.Fatal("frees on for a Volume the intent does not name")
@@ -125,6 +137,7 @@ func TestCollectorFreesIntent(t *testing.T) {
 		{name: "path as volume", on: []string{"../main"}},
 		{name: "on and off", on: []string{"other"}, off: []string{"other"}},
 		{name: "rollback without a volume", set: func(f *CollectorFrees) { f.keepUnreferenced = true }},
+		{name: "peer-held rollback without a volume", set: func(f *CollectorFrees) { f.peerHeldPending = true }},
 		{name: "trust listed with a stored volume", set: func(f *CollectorFrees) { f.trustListed = true }},
 	}
 	for _, tc := range refused {
@@ -141,8 +154,8 @@ func TestCollectorFreesIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if on, recount := freesOn(f, main); !on || recount {
-		t.Fatalf("renamed without rollback: frees %v recount %v", on, recount)
+	if on, recount := freesOn(f, main); !on || recount || freesConf(f, main).GetCollectorPeerHeldPending() {
+		t.Fatalf("renamed without rollback: frees %v recount %v peer-held pending %v", on, recount, freesConf(f, main).GetCollectorPeerHeldPending())
 	}
 
 	// An explicit off survives a restart without flags.

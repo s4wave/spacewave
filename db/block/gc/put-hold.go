@@ -28,6 +28,13 @@ type PutHold struct {
 	// DefaultAbsent sets the format 13 absent-walk-child policy for non-partial
 	// puts that do not declare a per-entry policy (default AbsentMissing).
 	DefaultAbsent AbsentPolicy
+	// IgnorePeerHeld lands the absent children of an entry that declares them
+	// held by peers (block.PutBatchEntry.PeerHeld) by DefaultAbsent, as every
+	// entry landed before the declaration existed. A copied entry and a
+	// partial put still land them held by peers. A child an earlier put
+	// recorded held by peers stays so until a put stores it or nothing names
+	// it.
+	IgnorePeerHeld bool
 }
 
 // requirePutsHeld refuses, counts or passes, as puts.Mode says, the born blocks

@@ -240,6 +240,7 @@ func Land(
 		logs:          state.GetAdoption() != Adoption_ADOPTION_UNADOPTED,
 		partial:       puts.Partial,
 		defaultAbsent: puts.DefaultAbsent,
+		ignorePeer:    puts.IgnorePeerHeld,
 		adopting:      state.GetAdoption() == Adoption_ADOPTION_ADOPTING,
 		gen:           state.GetGeneration(),
 		now:           now.UnixMilli(),
@@ -351,6 +352,9 @@ type bornBlock struct {
 	// keep reports a copied put of a parked block, which keeps its stored
 	// list: children is nil, and the list gives its children no new holder.
 	keep bool
+	// absent is the policy the entry's writer declared for its absent
+	// children, as lander.entryAbsent returns it.
+	absent AbsentPolicy
 	// held are the held-only children of a format 13 born block.
 	held []*block.BlockRef
 	// recovered reports that this born block replaced a format 13 recovered
@@ -382,10 +386,13 @@ type lander struct {
 	// adopting reports that an adoption is counting the Volume, so Land marks
 	// the blocks it gives birth to and the roots it moves, as Adopt reads.
 	adopting bool
-	// gen is the Volume's generation, which decides the settle's barrier.
 	// defaultAbsent is PutHold.DefaultAbsent for format 13 walk children.
 	defaultAbsent AbsentPolicy
-	gen           Generation
+	// ignorePeer is PutHold.IgnorePeerHeld: an entry's PeerHeld declaration
+	// lands its absent children by defaultAbsent.
+	ignorePeer bool
+	// gen is the Volume's generation, which decides the settle's barrier.
+	gen Generation
 	// now is the Land's time in Unix milliseconds, against which a root's
 	// lease must be live.
 	now int64
@@ -558,6 +565,7 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 				reborn:    kind == putReborn,
 				repark:    kind == putRepark || kind == putParked,
 				copied:    copied,
+				absent:    l.entryAbsent(entry),
 				recovered: kind == putRecovered || kind == putRecoveredCounted,
 			}
 			l.born[key] = b
@@ -587,7 +595,7 @@ func (l *lander) putEntries(ctx context.Context, entries []*block.PutBatchEntry)
 		}
 		list := BlockKey(entry.Ref)
 		if l.rec.HeldFormat() {
-			ups, err := l.holdRefilledHeld(ctx, list, children, held)
+			ups, err := l.holdRefilledHeld(ctx, list, children, held, l.entryAbsent(entry))
 			if err != nil {
 				return nil, err
 			}
@@ -1189,7 +1197,7 @@ func (l *lander) markStored(ctx context.Context, entry *block.PutBatchEntry) err
 	// A gained child lacks the holder the list now gives it, which the put
 	// logs, as logGained describes.
 	if gained {
-		if err := l.holdGained(ctx, key, old, packed); err != nil {
+		if err := l.holdGained(ctx, key, old, packed, l.entryAbsent(entry)); err != nil {
 			return err
 		}
 		if err := l.logGained(ctx, key, old, packed); err != nil {
@@ -1220,7 +1228,7 @@ func (l *lander) markStoredHeld(ctx context.Context, key, value []byte, entry *b
 
 	// Route any gained walk or held-only edges through holdEdges before writing.
 	if !bytes.Equal(allUnion, old) {
-		if err := l.holdGainedHeld(ctx, key, old, walkUnion, heldOnly); err != nil {
+		if err := l.holdGainedHeld(ctx, key, old, walkUnion, heldOnly, l.entryAbsent(entry)); err != nil {
 			return err
 		}
 	}
@@ -1309,7 +1317,7 @@ func (l *lander) unionCopied(ctx context.Context, entry *block.PutBatchEntry) er
 	if err != nil || bytes.Equal(union, old) {
 		return err
 	}
-	if err := l.holdGained(ctx, key, old, union); err != nil {
+	if err := l.holdGained(ctx, key, old, union, l.entryAbsent(entry)); err != nil {
 		return err
 	}
 	if err := l.rec.tx.Set(ctx, l.rec.key(kindChildren, key), union); err != nil {
@@ -1362,11 +1370,12 @@ func (l *lander) logGained(ctx context.Context, key, old, union []byte) error {
 // would hold its own children. A child the batch gives birth to is stored by
 // this Land with its list. It reads the gained children's lists in one batch,
 // the listed ones' counts in one more, and the bytes of those without a list
-// in a third.
-func (l *lander) holdGained(ctx context.Context, parentKey, old, union []byte) error {
+// in a third. absent is the policy the entry's writer declared
+// (lander.entryAbsent), which format 13 reads.
+func (l *lander) holdGained(ctx context.Context, parentKey, old, union []byte, absent AbsentPolicy) error {
 	// Format 13 routes gained edges through holdEdges.
 	if l.rec.HeldFormat() {
-		return l.holdGainedHeld(ctx, parentKey, old, union, nil)
+		return l.holdGainedHeld(ctx, parentKey, old, union, nil, absent)
 	}
 
 	// Gather the gained children the batch does not give birth to.
@@ -1474,17 +1483,37 @@ func (l *lander) holdChildren(ctx context.Context) error {
 	return l.requireListed(ctx, outside, listed)
 }
 
-// absentPolicy returns the format 13 absent-walk-child policy for an entry.
-func (l *lander) absentPolicy(copied bool) AbsentPolicy {
-	if l.partial || copied {
+// entryAbsent returns the policy entry's writer declares for its absent
+// format 13 walk children: held by peers when the entry sets
+// block.PutBatchEntry.PeerHeld and PutHold.IgnorePeerHeld does not turn the
+// declaration off, and PutHold.DefaultAbsent otherwise.
+//
+// Invariant: a child held by peers leaves the front unchanged, so the
+// collector may flip and free a stored block that only such a child's list
+// would hold. That loses nothing a writer still needs only while every
+// writer that declares it stores each child it wrote itself before, or in
+// the same batch as, the entry (AbsentPolicy.tla).
+func (l *lander) entryAbsent(entry *block.PutBatchEntry) AbsentPolicy {
+	if entry.PeerHeld && !l.ignorePeer {
 		return AbsentPeer
 	}
 	return l.defaultAbsent
 }
 
+// absentPolicy returns the format 13 absent-walk-child policy for an entry
+// whose writer declared absent: held by peers for a fill or a copied entry,
+// which write no child of their own, and absent otherwise.
+func (l *lander) absentPolicy(copied bool, absent AbsentPolicy) AbsentPolicy {
+	if l.partial || copied {
+		return AbsentPeer
+	}
+	return absent
+}
+
 // holdGainedHeld routes the walk and held-only children gained by parentKey
-// through Records.holdEdges on a format 13 store.
-func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, heldOnly []byte) error {
+// through Records.holdEdges on a format 13 store, under the policy absent the
+// entry's writer declared.
+func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, heldOnly []byte, absent AbsentPolicy) error {
 	// Collect gained walk children and gained held-only children.
 	gainedWalk, err := appendGained(nil, old, walkUnion)
 	if err != nil {
@@ -1509,7 +1538,7 @@ func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, 
 	for k := range l.born {
 		batchSet[k] = struct{}{}
 	}
-	absentPolicy := l.absentPolicy(false)
+	absentPolicy := l.absentPolicy(false, absent)
 	edges := make([]EdgeIntent, 0, len(gainedWalk)+len(gainedHeld))
 	for _, ck := range gainedWalk {
 		if _, ok := l.born[string(ck)]; ok {
@@ -1544,7 +1573,8 @@ func (l *lander) holdGainedHeld(ctx context.Context, parentKey, old, walkUnion, 
 
 // holdRefilledHeld routes a refilled hole's walk and held-only children
 // through Records.holdEdges on a format 13 store and returns the external ups.
-func (l *lander) holdRefilledHeld(ctx context.Context, parentKey []byte, children, held []*block.BlockRef) ([][]byte, error) {
+// absent is the policy the refilling entry's writer declared.
+func (l *lander) holdRefilledHeld(ctx context.Context, parentKey []byte, children, held []*block.BlockRef, absent AbsentPolicy) ([][]byte, error) {
 	// Skip when the refilled block has no children.
 	if len(children) == 0 && len(held) == 0 {
 		return nil, nil
@@ -1555,7 +1585,7 @@ func (l *lander) holdRefilledHeld(ctx context.Context, parentKey []byte, childre
 	for k := range l.born {
 		batchSet[k] = struct{}{}
 	}
-	absentPolicy := l.absentPolicy(false)
+	absentPolicy := l.absentPolicy(false, absent)
 
 	// Gather walk and deduplicated held-only edge intents.
 	var walkSet map[string]struct{}
@@ -1615,7 +1645,7 @@ func (l *lander) holdChildrenHeld(ctx context.Context) error {
 
 	// Evaluate each born block's edges through holdEdges.
 	for _, b := range l.order {
-		absentPolicy := l.absentPolicy(b.copied)
+		absentPolicy := l.absentPolicy(b.copied, b.absent)
 		includeHeld := !b.copied && len(b.held) != 0
 		if len(b.children) == 0 && !includeHeld {
 			continue

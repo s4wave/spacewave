@@ -46,6 +46,10 @@ type CollectorFrees struct {
 	// recountOnRewrite makes the added Volumes recount where they would log
 	// ups, as store_kvtx.Config.CollectorRecountOnRewrite describes.
 	recountOnRewrite bool
+	// peerHeldPending makes the added Volumes land an absent child its writer
+	// declares held by peers as pending, as
+	// store_kvtx.Config.CollectorPeerHeldPending describes.
+	peerHeldPending bool
 	// verifyOnline records the online front proof for later starts, and
 	// verifyOnlineOff clears it.
 	verifyOnline, verifyOnlineOff bool
@@ -127,6 +131,15 @@ func (f *CollectorFrees) BuildFlags() []cli.Flag {
 			Destination: &f.recountOnRewrite,
 		},
 		&cli.BoolFlag{
+			Name: "collector-peer-held-pending",
+			Usage: "land on the front of each --collector-frees volume the absent blocks a writer declares held by peers, " +
+				"such as the payloads other devices wrote that a space replays, the old behavior; " +
+				"such a block holds the flip until a put stores it. " +
+				"It governs later puts only; --collector-frees-off stops every free. " +
+				"Recorded with the volume; name it again without this flag to clear it",
+			Destination: &f.peerHeldPending,
+		},
+		&cli.BoolFlag{
 			Name: "collector-verify-online",
 			Usage: "prove the collector's settle front from each block's stored bytes under the account's Space keys, " +
 				"so lists a copy wrote unverified stop holding the flip without a ref repair; off leaves the front to a walk. " +
@@ -167,7 +180,7 @@ func (f *CollectorFrees) Load(root string) error {
 	if f.verifyOnline && f.verifyOnlineOff {
 		return errors.New("collector-verify-online: also turned off by --collector-verify-online-off")
 	}
-	if len(on) == 0 && (f.keepUnreferenced || f.recountOnRewrite) {
+	if len(on) == 0 && (f.keepUnreferenced || f.recountOnRewrite || f.peerHeldPending) {
 		return errors.New("collector rollback flags apply to the volumes named by --collector-frees; name them")
 	}
 	named := make(map[string]struct{}, len(on))
@@ -204,6 +217,7 @@ func (f *CollectorFrees) Load(root string) error {
 			Name:             name,
 			KeepUnreferenced: f.keepUnreferenced,
 			RecountOnRewrite: f.recountOnRewrite,
+			PeerHeldPending:  f.peerHeldPending,
 		})
 	}
 	for _, name := range off {
@@ -293,5 +307,6 @@ func (f *CollectorFrees) ConfigureVolume(id string, conf config.Config) {
 	storeConf.CollectorFrees = true
 	storeConf.CollectorKeepUnreferenced = vol.GetKeepUnreferenced()
 	storeConf.CollectorRecountOnRewrite = vol.GetRecountOnRewrite()
+	storeConf.CollectorPeerHeldPending = vol.GetPeerHeldPending()
 	volumeConf.StoreConfig = storeConf
 }

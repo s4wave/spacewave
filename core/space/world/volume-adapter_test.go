@@ -35,6 +35,25 @@ func newVolumeAdapter(t *testing.T, maxPending int, grace time.Duration) (*Adapt
 // configures, whose adapter reaches the bucket through wrap when it is set.
 // The store wrap returns holds roots and proofs.
 func newVolumeAdapterOn(t *testing.T, maxPending int, volConf config.Config, wrap func(block.StoreOps) block.StoreOps) (*Adapter, func()) {
+	a, vol := openVolumeAdapter(t, maxPending, volConf, wrap)
+	collect := func() {
+		t.Helper()
+		for range 16 {
+			res, err := vol.Collect(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.More {
+				return
+			}
+		}
+	}
+	return a, collect
+}
+
+// openVolumeAdapter returns the adapter newVolumeAdapterOn describes with its
+// Volume.
+func openVolumeAdapter(t *testing.T, maxPending int, volConf config.Config, wrap func(block.StoreOps) block.StoreOps) (*Adapter, *volume_kvtx.Volume) {
 	// Open the bucket.
 	ctx := t.Context()
 	log := logrus.New()
@@ -50,20 +69,8 @@ func newVolumeAdapterOn(t *testing.T, maxPending int, volConf config.Config, wra
 	}
 	t.Cleanup(cursor.Release)
 
-	// Build the adapter and the collection.
+	// Build the adapter over the bucket.
 	vol := tb.Volume.(*volume_kvtx.Volume)
-	collect := func() {
-		t.Helper()
-		for range 16 {
-			res, err := vol.Collect(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !res.More {
-				return
-			}
-		}
-	}
 	var bkt block.StoreOps = cursor.GetRawBucket()
 	if wrap != nil {
 		bkt = wrap(bkt)
@@ -82,7 +89,7 @@ func newVolumeAdapterOn(t *testing.T, maxPending int, volConf config.Config, wra
 		replayState: newReplayOpening(),
 		pages:       block.NewPendingStore(bkt, maxPending),
 	}
-	return a, collect
+	return a, vol
 }
 
 // bucketObject is a SharedObject whose block store is a bucket. Only
