@@ -2,6 +2,7 @@ package os_build_service
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -139,9 +140,7 @@ func (s *Service) collectCandidatePackageCache(
 		}
 	}
 	pkgCandidates := make(map[string]verifiedPackageCacheEntry, len(s.verifiedCache))
-	for k, v := range s.verifiedCache {
-		pkgCandidates[k] = v
-	}
+	maps.Copy(pkgCandidates, s.verifiedCache)
 	s.mu.RUnlock()
 
 	// Hydrate verified entries from persisted succeeded operations when memory
