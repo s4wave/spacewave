@@ -55,6 +55,13 @@ message SpaceSettings {
   // transaction. Enabling starts history after that write. Disabling drops
   // the history.
   bool changelog_enabled = 5;
+  // PluginBuildRetain is how many of the newest revisions of each plugin's
+  // builds, per build type and platform, the plugin host keeps linked. A
+  // deploy unlinks the older builds no installation pins, and World GC frees
+  // their blocks. Zero keeps every build. Builds another Space pins by key
+  // through a catalog reference are not protected, and one leaves no working
+  // build when the newest deploy fails to start.
+  uint32 plugin_build_retain = 6;
 }
 
 // CatalogManifestRef references a plugin manifest hosted in another mounted

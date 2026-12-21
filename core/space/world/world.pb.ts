@@ -220,6 +220,15 @@ export interface SpaceSettings {
    * the history.
    */
   changelogEnabled?: boolean
+  /**
+   * PluginBuildRetain is how many of the newest revisions of each plugin's
+   * builds, per build type and platform, the plugin host keeps linked. A
+   * deploy unlinks the older builds no installation pins, and World GC frees
+   * their blocks. Zero keeps every build. Builds another Space pins by key
+   * through a catalog reference are not protected, and one leaves no working
+   * build when the newest deploy fails to start.
+   */
+  pluginBuildRetain?: number
 }
 
 export const SpaceSettings: MessageType<SpaceSettings> =
@@ -231,6 +240,7 @@ export const SpaceSettings: MessageType<SpaceSettings> =
       [3, 'keybinding_overrides', 11, 0, KeybindingOverrideSet.codec],
       [4, 'plugin_installations', 11, 584, SpacePluginInstallation.codec],
       [5, 'changelog_enabled', 8],
+      [6, 'plugin_build_retain', 13],
     ],
   )
 
