@@ -490,7 +490,7 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
     icon: <LuCircleSlash />,
     text: (run) => {
       const why = reasonText(outcomeOf(run, 'canceled')?.reason, run, '')
-      return trivialCancel(why) ? 'Canceled.' : `Canceled: ${why}.`
+      return cancelText(why)
     },
   },
   accessDenied: {
@@ -528,15 +528,20 @@ const phaseText: Record<Exclude<BuildPhase, 'failed'>, PhaseText> = {
   },
 }
 
-// trivialCancel is a cancel reason that only repeats that it was canceled.
-function trivialCancel(reason: string): boolean {
-  const r = reason
-    .trim()
-    .toLowerCase()
-    .replace(/[.!]+$/, '')
-  return (
-    !r || /^(context )?cancell?ed( by (the )?(user|person|request))?$/.test(r)
-  )
+// cancelText states a cancel once: a bare cancel reads "Canceled.", and a
+// reason that already leads with the word is not prefixed again.
+function cancelText(reason: string): string {
+  const why = reason.trim().replace(/[.!]+$/, '')
+  const r = why.toLowerCase()
+  if (
+    !r ||
+    /^(context |run |build run )?cancell?ed( by (the )?(user|person|request))?$/.test(
+      r,
+    )
+  ) {
+    return 'Canceled.'
+  }
+  return r.startsWith('cancel') ? `${why}.` : `Canceled: ${why}.`
 }
 
 // PhaseLine states the run's phase with the service's evidence for it.

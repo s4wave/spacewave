@@ -128,6 +128,20 @@ describe('BuildPanel', () => {
     expect(screen.getByText('Canceled: disk full.')).toBeTruthy()
   })
 
+  it('does not repeat a reason that already says canceled', () => {
+    panel(
+      {
+        ...running,
+        outcome: {
+          case: 'canceled',
+          value: { reason: 'Canceled in the OS Editor' },
+        },
+      },
+      'canceled',
+    )
+    expect(screen.getByText('Canceled in the OS Editor.')).toBeTruthy()
+  })
+
   it('follows a running step log from the build service', async () => {
     const asked: WatchBuildTaskLogsRequest[] = []
     const logs: TaskLogSource = {
