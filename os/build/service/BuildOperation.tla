@@ -6,9 +6,14 @@
   Models:
     - Prompt persistence of OPERATION_PHASE_PLANNING in the parent World before
       creating any child Space.
+    - Prompt persistence of OPERATION_PHASE_SUBMITTING in the parent World while
+      Forge submission executes on the service lifecycle context.
     - Idempotent duplicate SubmitPlanBuild and SubmitStartBuild requests
       (at most one child Space and at most one Forge Job per operation key).
-    - Client disconnect does not cancel or duplicate an in-flight plan.
+    - Client disconnect during PLANNING, SUBMITTING, or RUNNING never cancels
+      or duplicates an in-flight operation; reconnecting clients rediscover it.
+    - Explicit cancellation transitions PLANNED, SUBMITTING, or RUNNING to
+      CANCELED and prevents late job activation.
     - Daemon restart recovers persisted operations cleanly without duplicating
       submissions or losing run discovery.
     - Workspace revision drift fences submission into STALE.
@@ -116,7 +121,8 @@ SubmitStartDuplicate ==
   /\ opPhase \in {"submitting", "running", "succeeded", "failed", "canceled", "stale"}
   /\ UNCHANGED vars
 
-\* Forge Job is submitted once and transitions SUBMITTING -> RUNNING.
+\* Forge Job is submitted once on the service lifecycle context and transitions
+\* SUBMITTING -> RUNNING even when the initiating client already disconnected.
 ForgeJobSubmitted ==
   /\ daemonUp
   /\ opPhase = "submitting"
@@ -124,6 +130,21 @@ ForgeJobSubmitted ==
   /\ jobCount' = 1
   /\ opPhase' = "running"
   /\ UNCHANGED <<wsRev, opWsRev, childCount, clientConnected, daemonUp>>
+
+\* Background submission fails cleanly (for example consent or Forge error).
+SubmitStartFail ==
+  /\ daemonUp
+  /\ opPhase = "submitting"
+  /\ jobCount = 0
+  /\ opPhase' = "failed"
+  /\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, clientConnected, daemonUp>>
+
+\* Explicit CancelBuildRun cancels a PLANNED, SUBMITTING, or RUNNING operation.
+ExplicitCancel ==
+  /\ daemonUp
+  /\ opPhase \in {"planned", "submitting", "running"}
+  /\ opPhase' = "canceled"
+  /\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, clientConnected, daemonUp>>
 
 \* Running build finishes.
 BuildFinish(target) ==
@@ -133,7 +154,7 @@ BuildFinish(target) ==
   /\ opPhase' = target
   /\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, clientConnected, daemonUp>>
 
-\* Client disconnects or reconnects at any time.
+\* Client disconnects or reconnects at any time without affecting opPhase.
 ClientToggle ==
   /\ clientConnected' = ~clientConnected
   /\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, jobCount, daemonUp>>
@@ -165,6 +186,8 @@ Next ==
   \/ SubmitStartStale
   \/ SubmitStartDuplicate
   \/ ForgeJobSubmitted
+  \/ SubmitStartFail
+  \/ ExplicitCancel
   \/ BuildFinish("succeeded")
   \/ BuildFinish("failed")
   \/ BuildFinish("canceled")
@@ -195,5 +218,13 @@ Safety ==
   /\ SingleChildSpace
   /\ SingleForgeJob
   /\ SucceededRequiresJob
+
+\* Client disconnect or reconnect never alters the persisted operation phase.
+DisconnectNeverAborts ==
+  [][(clientConnected' # clientConnected) => (opPhase' = opPhase)]_vars
+
+\* Terminal phases (including explicit cancellation) never revert or advance.
+TerminalSticks ==
+  [][(opPhase \in TerminalPhases) => (opPhase' = opPhase)]_vars
 
 =============================================================================

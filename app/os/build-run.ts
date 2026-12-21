@@ -1,8 +1,10 @@
 import {
   BuildMode,
   InvalidationReason,
+  OperationPhase,
   RunPhase,
   type ArtifactTreeManifest,
+  type BuildOperation,
   type BuildRunSnapshot,
   type BuildTaskSnapshot,
   type PlanBuildRequest,
@@ -20,6 +22,9 @@ export interface RunRef {
   runId: string
   childSpaceId: string
   jobKey: string
+  // operationKey names the persisted parent-World BuildOperation when known,
+  // so a reopened tab resumes watching an in-flight plan or start.
+  operationKey?: string
 }
 
 /** BuildRequest is the one press waiting on the build service. */
@@ -67,6 +72,8 @@ export interface BuildRunModel {
   // ref names the run shown, run is its latest snapshot.
   ref?: RunRef
   run?: BuildRunSnapshot
+  // opPhase tracks the persisted BuildOperation phase while planning or starting.
+  opPhase?: OperationPhase
   request: BuildRequest
   // problem is why the latest press failed; the next press clears it.
   problem?: string
@@ -85,6 +92,11 @@ export type BuildRunEvent =
   | { type: 'restored'; ref: RunRef }
   | { type: 'hostChanged' }
   | { type: 'listed'; runs: BuildRunSnapshot[] }
+  | {
+      type: 'operationUpdated'
+      operationKey: string
+      operation: BuildOperation
+    }
   | { type: 'planRequested'; request: PlanBuildRequest }
   | { type: 'planned'; seq: number; snapshot: BuildRunSnapshot }
   | { type: 'startRequested'; savedRevision: bigint }
@@ -132,20 +144,77 @@ export function runEnded(s: BuildRunSnapshot | undefined): boolean {
 }
 
 /** refOf names the run a snapshot describes. */
-export function refOf(s: BuildRunSnapshot): RunRef {
+export function refOf(s: BuildRunSnapshot, operationKey?: string): RunRef {
   return {
     runId: s.runId ?? '',
     childSpaceId: s.childSpaceId ?? '',
     jobKey: s.jobKey ?? '',
+    ...(operationKey ? { operationKey } : {}),
+  }
+}
+
+// operationPhaseToRunPhase maps a persisted BuildOperation phase to RunPhase.
+function operationPhaseToRunPhase(phase: OperationPhase | undefined): RunPhase {
+  switch (phase ?? OperationPhase.UNKNOWN) {
+    case OperationPhase.PLANNED:
+      return RunPhase.PLANNED
+    case OperationPhase.SUBMITTING:
+    case OperationPhase.RUNNING:
+      return RunPhase.RUNNING
+    case OperationPhase.VERIFYING:
+      return RunPhase.VERIFYING
+    case OperationPhase.SUCCEEDED:
+      return RunPhase.SUCCEEDED
+    case OperationPhase.FAILED:
+      return RunPhase.FAILED
+    case OperationPhase.CANCELED:
+      return RunPhase.CANCELED
+    case OperationPhase.ACCESS_DENIED:
+      return RunPhase.ACCESS_DENIED
+    case OperationPhase.WORKER_LOST:
+      return RunPhase.WORKER_LOST
+    case OperationPhase.STALE:
+      return RunPhase.STALE
+    default:
+      return RunPhase.UNKNOWN
+  }
+}
+
+/**
+ * snapshotFromOperation projects a persisted parent-World BuildOperation into
+ * a minimal BuildRunSnapshot until WatchBuildRun delivers the full snapshot.
+ */
+export function snapshotFromOperation(op: BuildOperation): BuildRunSnapshot {
+  return {
+    runId: op.runId ?? '',
+    jobKey: op.jobKey ?? '',
+    childSpaceId: op.childSpaceId ?? '',
+    workspaceKey: op.workspaceKey ?? '',
+    workspaceRevision: op.workspaceRevision ?? 0n,
+    mode: op.mode ?? BuildMode.UNKNOWN,
+    planDigest: op.planDigest ?? '',
+    inputDigest: op.inputDigest ?? '',
+    phase: operationPhaseToRunPhase(op.phase),
+    outputsVerified: op.outputsVerified ?? false,
+    deviceKey: op.deviceKey ?? '',
+    workerKey: op.workerKey ?? '',
+    clusterKey: op.clusterKey ?? '',
+    failureReason: op.failureReason ?? '',
+    updatedAt: op.updatedAt,
   }
 }
 
 // show replaces the run shown with a new one and forgets the old run's files.
-function show(m: BuildRunModel, s: BuildRunSnapshot): BuildRunModel {
+function show(
+  m: BuildRunModel,
+  s: BuildRunSnapshot,
+  operationKey?: string,
+): BuildRunModel {
   return {
     ...m,
-    ref: refOf(s),
+    ref: refOf(s, operationKey),
     run: s,
+    opPhase: undefined,
     watchLost: undefined,
     artifact: '',
     files: { kind: 'none' },
@@ -176,13 +245,33 @@ function phaseRank(s: BuildRunSnapshot | undefined): number {
 // before Start, cannot relabel the run or offer Start again.
 function accept(m: BuildRunModel, s: BuildRunSnapshot): BuildRunModel {
   if (!s.runId || s.runId !== m.ref?.runId) return m
-  if (phaseRank(s) < phaseRank(m.run)) return m
-  const ref = {
+  const nextRank = phaseRank(s)
+  const curRank = phaseRank(m.run)
+  if (nextRank < curRank) return m
+  // Do not overwrite a richer WatchBuildRun snapshot of the same phase with a
+  // lighter BuildOperation projection that has no tasks, preview, or outcome.
+  if (
+    nextRank === curRank &&
+    m.run &&
+    ((m.run.tasks?.length ?? 0) > 0 ||
+      !!m.run.preview ||
+      !!m.run.outcome ||
+      (m.run.promoteTargets?.length ?? 0) > 0) &&
+    (s.tasks?.length ?? 0) === 0 &&
+    !s.preview &&
+    !s.outcome &&
+    (s.promoteTargets?.length ?? 0) === 0
+  ) {
+    return m
+  }
+  const ref: RunRef = {
     runId: s.runId,
     childSpaceId: s.childSpaceId || m.ref.childSpaceId,
     jobKey: s.jobKey || m.ref.jobKey,
+    ...(m.ref.operationKey ? { operationKey: m.ref.operationKey } : {}),
   }
-  return { ...m, ref, run: s, watchLost: undefined }
+  const opPhase = nextRank >= 2 ? undefined : m.opPhase
+  return { ...m, ref, run: s, opPhase, watchLost: undefined }
 }
 
 // settled clears the request when an answer is for it.
@@ -202,14 +291,48 @@ export function buildRunReducer(
       // the sequence moves on so no answer from the old host applies.
       return { ...initialBuildRun, seq: m.seq + 1 }
     case 'restored':
-      // A run the editor showed before is watched again by its ref.
-      if (m.ref || !e.ref.runId) return m
+      // A run or persisted operation the editor showed before is watched again.
+      if (m.ref || (!e.ref.runId && !e.ref.operationKey)) return m
       return { ...m, ref: e.ref }
     case 'listed': {
       // With no run remembered, the newest run of this OS Config shows.
       const newest = e.runs.find((r) => !!r.runId)
       if (m.ref || !newest) return m
       return show(m, newest)
+    }
+    case 'operationUpdated': {
+      const op = e.operation
+      const phase = op.phase ?? OperationPhase.UNKNOWN
+      const ref: RunRef = {
+        runId: op.runId || m.ref?.runId || '',
+        childSpaceId: op.childSpaceId || m.ref?.childSpaceId || '',
+        jobKey: op.jobKey || m.ref?.jobKey || '',
+        operationKey: e.operationKey || m.ref?.operationKey,
+      }
+      const opPhase =
+        phase === OperationPhase.PLANNING || phase === OperationPhase.SUBMITTING
+          ? phase
+          : undefined
+      let next: BuildRunModel = { ...m, ref, opPhase, watchLost: undefined }
+      if (ref.runId && phase !== OperationPhase.PLANNING) {
+        const projected = snapshotFromOperation(op)
+        next =
+          m.run?.runId === ref.runId
+            ? accept(next, projected)
+            : show(next, projected, ref.operationKey)
+        next = { ...next, opPhase }
+      } else if (
+        phase === OperationPhase.FAILED ||
+        phase === OperationPhase.ACCESS_DENIED ||
+        phase === OperationPhase.CANCELED ||
+        phase === OperationPhase.STALE
+      ) {
+        next = {
+          ...next,
+          problem: op.failureReason || m.problem,
+        }
+      }
+      return next
     }
     case 'planRequested':
       if (m.request.kind !== 'none') return m
@@ -223,7 +346,7 @@ export function buildRunReducer(
       // A plan is a new run; it shows from its planned snapshot.
       const next = settled(m, e.seq)
       if (!next || m.request.kind !== 'planning' || !e.snapshot.runId) return m
-      return show(next, e.snapshot)
+      return show(next, e.snapshot, m.ref?.operationKey)
     }
     case 'startRequested': {
       // Start sends the saved revision as its fence; a plan of another
@@ -371,6 +494,8 @@ export function buildPhase(
   if (req === 'planning') return 'planning'
   if (req === 'starting') return 'starting'
   if (req === 'canceling') return 'canceling'
+  if (m.opPhase === OperationPhase.PLANNING) return 'planning'
+  if (m.opPhase === OperationPhase.SUBMITTING) return 'starting'
   const r = m.run
   // A remembered run connects until its watch answers; a watch that failed
   // first leaves the run unreachable, never Not built.

@@ -166,7 +166,7 @@ func (s *Service) SubmitPlanBuild(
 	}
 	s.opMu.Unlock()
 
-	// Run planning asynchronously on s.bgCtx so client disconnect never cancels it.
+	// Run planning asynchronously on s.opCtx so client disconnect never cancels it.
 	s.wg.Go(func() {
 		s.executePlanOperation(opKey, op.CloneVT(), planReq)
 	})
@@ -176,11 +176,11 @@ func (s *Service) SubmitPlanBuild(
 	}, nil
 }
 
-// executePlanOperation runs PlanBuild on s.bgCtx and updates the persisted
+// executePlanOperation runs PlanBuild on s.opCtx and updates the persisted
 // BuildOperation in parentEngine with either PLANNED or a clear failure/recovery.
 func (s *Service) executePlanOperation(opKey string, op *BuildOperation, planReq *PlanBuildRequest) {
 	// Execute PlanBuild on the service lifecycle context (surviving client disconnect).
-	resp, err := s.planBuildAsWriter(s.bgCtx, planReq)
+	resp, err := s.planBuildAsWriter(s.opCtx, planReq)
 	now := s.nowFn()
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -278,7 +278,7 @@ func (s *Service) SubmitStartBuild(
 		return &SubmitStartBuildResponse{OperationKey: opKey, Operation: op.CloneVT()}, nil
 	}
 
-	// Claim SUBMITTING atomically in parent World before invoking StartBuild.
+	// Claim SUBMITTING atomically in parent World before launching async StartBuild.
 	cmdID := strings.TrimSpace(req.GetCommandId())
 	if cmdID == "" {
 		cmdID = ulid.NewULID()
@@ -290,50 +290,97 @@ func (s *Service) SubmitStartBuild(
 		s.opMu.Unlock()
 		return nil, errors.Wrap(err, "persist submitting operation state")
 	}
+	opSnap := op.CloneVT()
 	s.opMu.Unlock()
 
-	// Submit the single Forge Job via StartBuild and persist the resulting state.
-	startResp, err := s.StartBuild(ctx, &StartBuildRequest{
+	// Run Forge submission on s.opCtx so client disconnect never aborts an accepted start.
+	s.wg.Go(func() {
+		s.executeStartOperation(opKey, opSnap, req.GetExpectedWorkspaceRevision())
+	})
+	return &SubmitStartBuildResponse{
+		OperationKey: opKey,
+		Operation:    opSnap.CloneVT(),
+	}, nil
+}
+
+// executeStartOperation runs startBuildAsWriter on s.opCtx and persists the
+// resulting RUNNING or terminal state onto the parent World BuildOperation.
+func (s *Service) executeStartOperation(opKey string, op *BuildOperation, expectedWorkspaceRevision uint64) {
+	// Submit the single Forge Job on the service lifecycle context (surviving client disconnect).
+	startResp, err := s.startBuildAsWriter(s.opCtx, &StartBuildRequest{
 		RunId:                     op.GetRunId(),
 		PlanDigest:                op.GetPlanDigest(),
-		ExpectedWorkspaceRevision: req.GetExpectedWorkspaceRevision(),
+		ExpectedWorkspaceRevision: expectedWorkspaceRevision,
 	})
-	now = s.nowFn()
+	now := s.nowFn()
 	s.opMu.Lock()
-	if cur, ok, gerr := loadBuildOperation(ctx, s.parentWS, opKey); gerr == nil && ok && cur != nil {
+	if cur, ok, gerr := loadBuildOperation(s.bgCtx, s.parentWS, opKey); gerr == nil && ok && cur != nil {
 		op = cur
 	}
+
+	// Persist terminal failure, staleness, denial, or cancellation if start did not succeed.
 	if err != nil {
 		op.Phase = OperationPhase_OPERATION_PHASE_FAILED
-		if errors.Is(err, os_build.ErrPlanStale) {
+		op.RecoveryHint = "Review the error and press P to replan."
+		switch {
+		case errors.Is(err, os_build.ErrPlanStale) || errors.Is(err, ErrPlanStale):
 			op.Phase = OperationPhase_OPERATION_PHASE_STALE
-		} else if errors.Is(err, os_build.ErrBuildCanceled) {
+		case errors.Is(err, os_build.ErrBuildCanceled):
 			op.Phase = OperationPhase_OPERATION_PHASE_CANCELED
+			op.RecoveryHint = ""
+		case errors.Is(err, ErrDeviceNotApproved) || errors.Is(err, ErrWriteDenied):
+			op.Phase = OperationPhase_OPERATION_PHASE_ACCESS_DENIED
 		}
 		op.FailureReason = err.Error()
-		op.RecoveryHint = "Review the error and press P to replan."
 		op.UpdatedAt = timestamp.New(now)
-		_ = storeBuildOperation(ctx, s.parentEngine, op)
+		_ = storeBuildOperation(s.bgCtx, s.parentEngine, op)
 		s.opMu.Unlock()
-		return &SubmitStartBuildResponse{OperationKey: opKey, Operation: op.CloneVT()}, nil
+		return
 	}
-	applySnapshotToOperation(op, startResp.GetSnapshot(), now)
-	if serr := storeBuildOperation(ctx, s.parentEngine, op); serr != nil {
-		s.opMu.Unlock()
-		return nil, serr
-	}
-	s.opMu.Unlock()
 
-	// Mirror live BuildRunSnapshot transitions onto the persisted BuildOperation.
-	if run, ok := s.getRun(op.GetRunId()); ok {
+	// Persist RUNNING state (without regressing a terminal phase) and mirror live updates.
+	if !isTerminalOperationPhase(op.GetPhase()) {
+		applySnapshotToOperation(op, startResp.GetSnapshot(), now)
+		_ = storeBuildOperation(s.bgCtx, s.parentEngine, op)
+	}
+	runID := op.GetRunId()
+	s.opMu.Unlock()
+	if run, ok := s.getRun(runID); ok {
 		s.wg.Go(func() {
 			s.mirrorRunToOperation(opKey, run)
 		})
 	}
-	return &SubmitStartBuildResponse{
-		OperationKey: opKey,
-		Operation:    op.CloneVT(),
-	}, nil
+}
+
+// markOperationCanceled updates a non-terminal persisted BuildOperation for
+// runID to OPERATION_PHASE_CANCELED when CancelBuildRun stops an unstarted or
+// reconnected run outside mirrorRunToOperation.
+func (s *Service) markOperationCanceled(runID, reason string) {
+	// Skip when parent World is unavailable or runID is empty.
+	runID = strings.TrimSpace(runID)
+	if s.parentEngine == nil || s.parentWS == nil || runID == "" {
+		return
+	}
+
+	// Locate and update any non-terminal BuildOperation matching runID under opMu.
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	ops, err := listBuildOperations(s.bgCtx, s.parentWS, "")
+	if err != nil {
+		return
+	}
+	now := s.nowFn()
+	for _, op := range ops {
+		if op.GetRunId() != runID || isTerminalOperationPhase(op.GetPhase()) {
+			continue
+		}
+		op.Phase = OperationPhase_OPERATION_PHASE_CANCELED
+		op.FailureReason = reason
+		op.RecoveryHint = ""
+		op.UpdatedAt = timestamp.New(now)
+		_ = storeBuildOperation(s.bgCtx, s.parentEngine, op)
+		return
+	}
 }
 
 // WatchBuildOperation streams persisted BuildOperation updates from the parent
@@ -406,7 +453,7 @@ func (s *Service) RecoverPersistedOperations(ctx context.Context) error {
 			op.RecoveryHint = "Press P to plan again."
 			op.UpdatedAt = timestamp.New(now)
 			_ = storeBuildOperation(ctx, s.parentEngine, op)
-		} else if op.GetPhase() == OperationPhase_OPERATION_PHASE_SUBMITTING && strings.TrimSpace(op.GetJobKey()) == "" {
+		} else if op.GetPhase() == OperationPhase_OPERATION_PHASE_SUBMITTING {
 			op.Phase = OperationPhase_OPERATION_PHASE_FAILED
 			op.FailureReason = "submission was interrupted by a host restart before Forge accepted the job"
 			op.RecoveryHint = "Press P to plan again."
@@ -446,7 +493,7 @@ func (s *Service) mirrorRunToOperation(opKey string, run *managedRun) {
 			}
 		}
 		select {
-		case <-s.bgCtx.Done():
+		case <-s.opCtx.Done():
 			return
 		case <-waitCh:
 		}
@@ -480,6 +527,41 @@ func (s *Service) resolveOperationForStart(
 	for _, op := range ops {
 		if op.GetRunId() == runID {
 			return buildOperationKey(op.GetOperationId()), op, nil
+		}
+	}
+
+	// Synthesize a persisted BuildOperation for an in-memory run planned via PlanBuild.
+	if run, ok := s.getRun(runID); ok {
+		snap := run.snapshot()
+		if snap != nil {
+			s.opMu.Lock()
+			defer s.opMu.Unlock()
+			if retryOps, rerr := listBuildOperations(ctx, s.parentWS, ""); rerr == nil {
+				for _, op := range retryOps {
+					if op.GetRunId() == runID {
+						return buildOperationKey(op.GetOperationId()), op, nil
+					}
+				}
+			}
+			opID := ulid.NewULID()
+			now := s.nowFn()
+			op := &BuildOperation{
+				OperationId:       opID,
+				ParentSpaceId:     s.parentSpaceID,
+				WorkspaceKey:      snap.GetWorkspaceKey(),
+				WorkspaceRevision: snap.GetWorkspaceRevision(),
+				Mode:              snap.GetMode(),
+				DeviceKey:         snap.GetDeviceKey(),
+				WorkerKey:         snap.GetWorkerKey(),
+				ClusterKey:        snap.GetClusterKey(),
+				CreatedAt:         timestamp.New(now),
+				UpdatedAt:         timestamp.New(now),
+			}
+			applySnapshotToOperation(op, snap, now)
+			if serr := storeBuildOperation(ctx, s.parentEngine, op); serr != nil {
+				return "", nil, errors.Wrap(serr, "persist build operation for planned run")
+			}
+			return buildOperationKey(opID), op, nil
 		}
 	}
 	return "", nil, errors.Wrapf(ErrRunNotFound, "no persisted operation found for run %q", runID)

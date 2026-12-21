@@ -96,6 +96,8 @@ type Service struct {
 	verifiedCache map[string]verifiedPackageCacheEntry
 	bgCtx         context.Context
 	bgCancel      context.CancelFunc
+	opCtx         context.Context
+	opCancel      context.CancelFunc
 	wg            sync.WaitGroup
 }
 
@@ -125,8 +127,9 @@ func NewService(opts Options) *Service {
 		showInfoEval = NewSandboxShowInfoEvaluator(opts.SandboxRuntime, opts.Consent, nil)
 	}
 
-	// Construct the service with its background watcher lifecycle context.
+	// Construct the service with its background and async operation lifecycle contexts.
 	bgCtx, bgCancel := context.WithCancel(context.Background())
+	opCtx, opCancel := context.WithCancel(bgCtx)
 	return &Service{
 		le:               le,
 		parentSpaceID:    strings.TrimSpace(opts.ParentSpaceID),
@@ -162,13 +165,17 @@ func NewService(opts Options) *Service {
 		verifiedCache:             make(map[string]verifiedPackageCacheEntry),
 		bgCtx:                     bgCtx,
 		bgCancel:                  bgCancel,
+		opCtx:                     opCtx,
+		opCancel:                  opCancel,
 	}
 }
 
-// Close cancels active run watchers, drains mounted disposable sub-Spaces while
-// their WorldEngines are still live, and then cancels the service lifecycle context.
+// Close cancels async operation workers and active run watchers, drains mounted
+// disposable sub-Spaces while their WorldEngines are still live, and then
+// cancels the service lifecycle context.
 func (s *Service) Close() {
-	// Snapshot active runs and cancel their monitor watchers without tearing down child mounts yet.
+	// Stop async operation goroutines and snapshot active runs before releasing mounts.
+	s.opCancel()
 	s.mu.Lock()
 	runs := make([]*managedRun, 0, len(s.runs))
 	for _, r := range s.runs {
@@ -348,10 +355,16 @@ func (s *Service) planBuildAsWriter(ctx context.Context, req *PlanBuildRequest) 
 // pinned inputs, and approved Device consent, submits real Forge Sandbox Tasks
 // into the isolated sub-Space, and returns RUN_PHASE_RUNNING.
 func (s *Service) StartBuild(ctx context.Context, req *StartBuildRequest) (*StartBuildResponse, error) {
-	// Enforce Space caller binding, writer authority, and required request fields.
+	// Enforce Space caller binding and writer authority before starting the build.
 	if err := s.requireWriter(ctx); err != nil {
 		return nil, err
 	}
+	return s.startBuildAsWriter(ctx, req)
+}
+
+// startBuildAsWriter executes StartBuild after writer authority has already been verified.
+func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest) (*StartBuildResponse, error) {
+	// Validate required request fields and locate the planned run in memory.
 	if req == nil || strings.TrimSpace(req.GetRunId()) == "" {
 		return nil, errors.Wrap(ErrRunNotFound, "run_id is required")
 	}
@@ -532,6 +545,7 @@ func (s *Service) CancelBuildRun(ctx context.Context, req *CancelBuildRunRequest
 			_ = persistBuildRunCanceled(ctx, rs.Child.Engine, run.runID, s.parentSpaceID, cancelReason)
 		}
 		run.releaseRunSpace()
+		s.markOperationCanceled(run.runID, cancelReason)
 		return &CancelBuildRunResponse{Snapshot: canceledProto.CloneVT()}, nil
 	case cancelAlreadyTerminal:
 		return &CancelBuildRunResponse{Snapshot: cur}, nil
@@ -1418,6 +1432,7 @@ func (s *Service) cancelReconnectedRun(
 		if perr := persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, cancelReason); perr != nil {
 			return nil, perr
 		}
+		s.markOperationCanceled(plan.RunID, cancelReason)
 		canceledRaw := &os_build.RunSnapshot{
 			RunID:             plan.RunID,
 			JobKey:            plan.JobKey,
@@ -1481,6 +1496,9 @@ func (s *Service) cancelReconnectedRun(
 	}
 	if rawSnap.FailureReason == "" {
 		rawSnap.FailureReason = cancelReason
+	}
+	if rawSnap.Phase == os_build.PhaseCanceled {
+		s.markOperationCanceled(plan.RunID, rawSnap.FailureReason)
 	}
 	proj := runSnapshotToProto(plan, rawSnap, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 	return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
@@ -1719,10 +1737,12 @@ func (r *managedRun) releaseRunSpace() {
 
 // finalizePreStartCancel persists and broadcasts RUN_PHASE_CANCELED when
 // CancelBuildRun arrived during StartBuild before submission, then disposes the worker mount.
-func (s *Service) finalizePreStartCancel(ctx context.Context, run *managedRun, reason string) {
-	// Persist cancellation in the disposable child Space before releasing its mount.
-	if rs := run.getRunSpace(); rs != nil && rs.Child != nil {
-		_ = persistBuildRunCanceled(ctx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+func (s *Service) finalizePreStartCancel(_ context.Context, run *managedRun, reason string) {
+	// Persist cancellation in the disposable child Space using a bounded context before disposal.
+	if rs := run.getRunSpace(); rs != nil && rs.Child != nil && rs.Child.Engine != nil {
+		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+		cancel()
 	}
 	canceledRaw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,

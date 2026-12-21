@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 	svc "github.com/s4wave/spacewave/os/build/service"
@@ -134,31 +135,144 @@ func checkedOSStart(req *svc.PlanBuildRequest, s *svc.BuildRunSnapshot) (*svc.St
 	return &svc.StartBuildRequest{RunId: s.GetRunId(), PlanDigest: s.GetPlanDigest(), ExpectedWorkspaceRevision: s.GetWorkspaceRevision()}, nil
 }
 
-// prepareBuild binds planning and optional submission to one host connection.
+// prepareBuild binds planning and optional submission to one host connection
+// using durable SubmitPlanBuild/SubmitStartBuild + WatchBuildOperation so
+// client disconnect never cancels an accepted host build.
 func (h *osHostConnection) prepareBuild(ctx context.Context, key string, rev uint64, m svc.BuildMode, submit bool) (*svc.BuildRunSnapshot, error) {
-	// Freeze the requested inputs and validate the receipt.
+	// Persist planning intent and wait for PLANNED over WatchBuildOperation.
 	req := &svc.PlanBuildRequest{WorkspaceKey: key, ExpectedWorkspaceRevision: rev, Mode: m, DeviceKey: h.deviceKey}
-	plan, err := h.build.PlanBuild(ctx, req)
+	planSub, err := h.build.SubmitPlanBuild(ctx, &svc.SubmitPlanBuildRequest{
+		Plan:           req,
+		IdempotencyKey: ulid.NewULID(),
+	})
 	if err != nil {
 		return nil, errors.Wrap(err, "plan OS build")
 	}
-	snap := plan.GetSnapshot()
+	plannedOp, err := waitOSBuildOperation(ctx, h.build, planSub.GetOperationKey(), func(op *svc.BuildOperation) bool {
+		return op.GetPhase() != svc.OperationPhase_OPERATION_PHASE_PLANNING &&
+			op.GetPhase() != svc.OperationPhase_OPERATION_PHASE_UNKNOWN
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "watch OS build plan")
+	}
+	if plannedOp.GetPhase() != svc.OperationPhase_OPERATION_PHASE_PLANNED {
+		return nil, operationPhaseError("plan OS build", plannedOp)
+	}
+
+	// Read the frozen PLANNED snapshot and validate it before optional submission.
+	snap, err := fetchFirstOSRunSnapshot(ctx, h.build, plannedOp.GetRunId(), plannedOp.GetChildSpaceId())
+	if err != nil {
+		return nil, errors.Wrap(err, "read planned OS build snapshot")
+	}
 	start, err := checkedOSStart(req, snap)
 	if err != nil {
 		return nil, err
 	}
+	if !submit {
+		return snap, nil
+	}
 
-	// Submit only after the host confirms the exact revision.
-	if submit {
-		// Start only the plan the host just returned for this workspace and Device.
-		result, err := h.build.StartBuild(ctx, start)
-		if err != nil {
-			return nil, errors.Wrapf(err, "start OS run %s", start.GetRunId())
-		}
-		snap = result.GetSnapshot()
-		if snap.GetRunId() != start.GetRunId() || snap.GetPlanDigest() != start.GetPlanDigest() || snap.GetChildSpaceId() != plan.GetSnapshot().GetChildSpaceId() {
-			return nil, errors.Errorf("unexpected submission receipt for run %s", start.GetRunId())
-		}
+	// Submit the frozen plan durably and wait for RUNNING or terminal settlement.
+	startSub, err := h.build.SubmitStartBuild(ctx, &svc.SubmitStartBuildRequest{
+		OperationKey:              planSub.GetOperationKey(),
+		RunId:                     start.GetRunId(),
+		PlanDigest:                start.GetPlanDigest(),
+		ExpectedWorkspaceRevision: start.GetExpectedWorkspaceRevision(),
+		CommandId:                 ulid.NewULID(),
+	})
+	if err != nil {
+		return nil, errors.Wrapf(err, "start OS run %s", start.GetRunId())
+	}
+	startedOp, err := waitOSBuildOperation(ctx, h.build, startSub.GetOperationKey(), func(op *svc.BuildOperation) bool {
+		return op.GetPhase() != svc.OperationPhase_OPERATION_PHASE_SUBMITTING &&
+			op.GetPhase() != svc.OperationPhase_OPERATION_PHASE_PLANNED &&
+			op.GetPhase() != svc.OperationPhase_OPERATION_PHASE_UNKNOWN
+	})
+	if err != nil {
+		return nil, errors.Wrapf(err, "watch start of OS run %s", start.GetRunId())
+	}
+	if isStartFailurePhase(startedOp.GetPhase()) {
+		return nil, operationPhaseError("start OS run "+start.GetRunId(), startedOp)
+	}
+
+	// Read the authoritative started snapshot and verify it matches the frozen plan.
+	snap, err = fetchFirstOSRunSnapshot(ctx, h.build, startedOp.GetRunId(), startedOp.GetChildSpaceId())
+	if err != nil {
+		return nil, errors.Wrapf(err, "read started OS run %s", start.GetRunId())
+	}
+	if snap.GetRunId() != start.GetRunId() || snap.GetPlanDigest() != start.GetPlanDigest() || snap.GetChildSpaceId() != plannedOp.GetChildSpaceId() {
+		return nil, errors.Errorf("unexpected submission receipt for run %s", start.GetRunId())
 	}
 	return snap, nil
+}
+
+// isStartFailurePhase reports whether phase indicates a failed or refused start.
+func isStartFailurePhase(phase svc.OperationPhase) bool {
+	return phase == svc.OperationPhase_OPERATION_PHASE_FAILED ||
+		phase == svc.OperationPhase_OPERATION_PHASE_STALE ||
+		phase == svc.OperationPhase_OPERATION_PHASE_CANCELED ||
+		phase == svc.OperationPhase_OPERATION_PHASE_ACCESS_DENIED
+}
+
+// operationPhaseError formats a non-success BuildOperation phase as an error.
+func operationPhaseError(prefix string, op *svc.BuildOperation) error {
+	reason := strings.TrimSpace(op.GetFailureReason())
+	if reason == "" {
+		reason = op.GetPhase().String()
+	}
+	return errors.Errorf("%s: %s", prefix, reason)
+}
+
+// waitOSBuildOperation streams a persisted BuildOperation until ready returns true.
+func waitOSBuildOperation(
+	ctx context.Context,
+	client svc.SRPCOSBuildServiceClient,
+	opKey string,
+	ready func(*svc.BuildOperation) bool,
+) (*svc.BuildOperation, error) {
+	// Open a WatchBuildOperation stream scoped to this wait call.
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	strm, err := client.WatchBuildOperation(watchCtx, &svc.WatchBuildOperationRequest{
+		OperationKey: opKey,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Read persisted phase updates until ready matches or the stream terminates.
+	var last *svc.BuildOperation
+	for {
+		op, rerr := strm.Recv()
+		if rerr != nil {
+			if last != nil && ready(last) {
+				return last, nil
+			}
+			return nil, rerr
+		}
+		last = op
+		if ready(op) {
+			return op, nil
+		}
+	}
+}
+
+// fetchFirstOSRunSnapshot reads the current BuildRunSnapshot for runID.
+func fetchFirstOSRunSnapshot(
+	ctx context.Context,
+	client svc.SRPCOSBuildServiceClient,
+	runID string,
+	childSpaceID string,
+) (*svc.BuildRunSnapshot, error) {
+	// Open WatchBuildRun briefly to read the authoritative snapshot.
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	strm, err := client.WatchBuildRun(watchCtx, &svc.WatchBuildRunRequest{
+		RunId:        runID,
+		ChildSpaceId: childSpaceID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return strm.Recv()
 }
