@@ -59,6 +59,11 @@ export interface Volume {
    * store_kvtx.Config.CollectorRecountOnRewrite describes.
    */
   recountOnRewrite?: boolean
+  /**
+   * PeerHeldPending lands an absent child a writer declares held by peers
+   * as pending, as store_kvtx.Config.CollectorPeerHeldPending describes.
+   */
+  peerHeldPending?: boolean
 }
 
 export const Volume: MessageType<Volume> =
@@ -68,5 +73,6 @@ export const Volume: MessageType<Volume> =
       [1, 'name', 9],
       [2, 'keep_unreferenced', 8],
       [3, 'recount_on_rewrite', 8],
+      [4, 'peer_held_pending', 8],
     ],
   )

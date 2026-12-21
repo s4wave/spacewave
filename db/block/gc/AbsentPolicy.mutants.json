@@ -1,0 +1,38 @@
+[
+  {
+    "name": "set appends an owed local block",
+    "replace": [["(x = \"l\" => \"l\" \\in stored)", "TRUE"]],
+    "expect": "PeerHeldByPeers",
+    "config": "AbsentPolicy.cfg"
+  },
+  {
+    "name": "set appends an owed local block, and the sweep deletes its child",
+    "replace": [["(x = \"l\" => \"l\" \\in stored)", "TRUE"]],
+    "expect": "NoLoss",
+    "config": "AbsentPolicy-loss.cfg"
+  },
+  {
+    "name": "flip ignores the front",
+    "replace": [["front = {} \\* FlipHoldFront", "TRUE"]],
+    "expect": "NoLoss",
+    "config": "AbsentPolicy-loss.cfg"
+  },
+  {
+    "name": "set declares its payloads pending",
+    "replace": [["IF Rollback THEN \"pending\" ELSE \"peer\"", "\"pending\""]],
+    "expect": "EventuallyFlipped",
+    "config": "AbsentPolicy.cfg"
+  },
+  {
+    "name": "world names a payload before hold",
+    "replace": [["(x = \"r\" => \"r\" \\in setNames)", "TRUE"]],
+    "expect": "EventuallyFlipped",
+    "config": "AbsentPolicy.cfg"
+  },
+  {
+    "name": "pending naming overrides a peer record",
+    "replace": [["IF x \\in stored \\/ rec[x] # \"none\"", "IF x \\in stored \\/ rec[x] = \"pending\""]],
+    "expect": "EventuallyFlipped",
+    "config": "AbsentPolicy.cfg"
+  }
+]

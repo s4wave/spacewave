@@ -124,6 +124,11 @@ type Volume struct {
 	// describes, the rollback switch the store config's
 	// CollectorRecountOnRewrite sets.
 	recountOnRewrite bool
+	// peerHeldPending makes every put land an absent child its writer
+	// declares held by peers (block.PutBatchEntry.PeerHeld) as pending, as
+	// block_gc.PutHold.IgnorePeerHeld describes, the rollback switch the
+	// store config's CollectorPeerHeldPending sets.
+	peerHeldPending bool
 	// adoptStrictListless makes the Volume's adoptions refuse every holder of a
 	// block stored without a child list, as block_gc.AdoptStrictness
 	// describes, the rollback switch the store config's AdoptStrictListless
@@ -346,6 +351,7 @@ func NewVolumeWithBackend(
 		health:    healthState{phase: volume.VolumeGCPhase_VOLUME_GC_PHASE_IDLE, phaseStart: time.Now()},
 
 		recountOnRewrite:    conf.GetCollectorRecountOnRewrite(),
+		peerHeldPending:     conf.GetCollectorPeerHeldPending(),
 		adoptStrictListless: conf.GetAdoptStrictListless(),
 	}
 	if !conf.GetCollectorRecordSlices() {

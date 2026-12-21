@@ -30,4 +30,7 @@ message Volume {
   // RecountOnRewrite recounts where the Volume would log ups, as
   // store_kvtx.Config.CollectorRecountOnRewrite describes.
   bool recount_on_rewrite = 3;
+  // PeerHeldPending lands an absent child a writer declares held by peers
+  // as pending, as store_kvtx.Config.CollectorPeerHeldPending describes.
+  bool peer_held_pending = 4;
 }

@@ -67,6 +67,20 @@ import (
 //     A refusal or a stop here would leave the Space read only on this
 //     replica for good, since every retry asks for the same lost block, while
 //     a replay that reads the payload asks the peers for it on its own.
+//   8. The set's blocks declare the payloads the store lacks held by peers
+//     (rootSet.peerHeld), so such a payload leaves the collector's settle
+//     front unchanged and the Volume flips without it. A payload this device
+//     writes is stored and held before its admission appends it:
+//     holdAdmitted requires it held, and a Volume that frees refuses the move
+//     otherwise. So an absent payload is another device's, and the collector
+//     frees below it only blocks a replay fetches from the peers again. Hold
+//     names an order's payloads before the driver applies it, so a World
+//     block that later names the same payload finds it held by peers; one
+//     that names it first lands it pending, which holds the flip as before.
+//     Land takes a batch's namings in entry order, so within one batch too
+//     the first naming decides. This relies on no block this device owes
+//     sharing its reference with an absent payload of another device's
+//     (AbsentPolicy.tla).
 //
 // Cost: Hold decodes each operation once, when an order first holds it, and
 // appends only the payloads it has not held, as one delta block of the root's
@@ -416,7 +430,7 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 	var drop *payloadDrop
 	if st != nil && !st.unresolved &&
 		(refEqual(base, st.world) || (kept && refEqual(a.replay.base.GetHeadRef().GetRootRef(), st.world))) {
-		if drop, err = planPayloadDrop(snap, st.keys, posKeys); err != nil {
+		if drop, err = planPayloadDrop(&a.payloads, snap, st.keys, posKeys); err != nil {
 			return err
 		}
 	}
@@ -475,10 +489,10 @@ type payloadDrop struct {
 	entry *block.PutBatchEntry
 }
 
-// planPayloadDrop returns the roots of held that keys or posKeys contain,
-// with the block that holds them, or nil when it keeps every root. It runs
-// outside rootMtx.
-func planPayloadDrop(held []*block.BlockRef, keys map[string]int, posKeys []string) (*payloadDrop, error) {
+// planPayloadDrop returns the roots of held, the roots of h, that keys or
+// posKeys contain, with the block that holds them, or nil when it keeps every
+// root. It runs outside rootMtx, so it reads only h's name.
+func planPayloadDrop(h *rootSet, held []*block.BlockRef, keys map[string]int, posKeys []string) (*payloadDrop, error) {
 	// Key the positions' payloads beside the order's.
 	pos := make(map[string]struct{}, len(posKeys))
 	for _, k := range posKeys {
@@ -503,7 +517,7 @@ func planPayloadDrop(held []*block.BlockRef, keys map[string]int, posKeys []stri
 	// Encode the block that holds them.
 	if len(d.roots) != 0 {
 		var err error
-		if d.entry, err = refsEntry(&HeldRoots{Roots: d.roots}, d.roots); err != nil {
+		if d.entry, err = h.entry(&HeldRoots{Roots: d.roots}, d.roots); err != nil {
 			return nil, err
 		}
 	}
@@ -543,7 +557,7 @@ func (a *Adapter) movePayloadDrop(ctx context.Context, d *payloadDrop, n int, mi
 		if top != nil {
 			refs = append(refs, top)
 		}
-		entry, err := refsEntry(&HeldRoots{Roots: extra, Prev: top}, refs)
+		entry, err := h.entry(&HeldRoots{Roots: extra, Prev: top}, refs)
 		if err != nil {
 			return err
 		}

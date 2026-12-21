@@ -1596,7 +1596,7 @@
           ]
         },
         "github.com/s4wave/spacewave/cmd/spacewave/cli/frees": {
-          "hash": "1bc6c9d78548f6f6ad6e3f575b89f0447aed22e290c07eab1a0946a80eb4714d",
+          "hash": "dbe065a10a6ec4ae78ea7b3003381907c2070dc7a7695347e69923bbc19e903d",
           "generatedFiles": [
             "cmd/spacewave/cli/frees/frees.pb.go",
             "cmd/spacewave/cli/frees/frees.pb.ts"
@@ -3084,7 +3084,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/store/kvtx": {
-          "hash": "d01551606e60a572051678664651824acd54cfecdabc7e70af2c734a2b1d4812",
+          "hash": "c2bf0220ed71c64d249ef24afe8e7b3702c1075f6c78fdaea4df82a4a8376055",
           "generatedFiles": [
             "db/store/kvtx/kvtx.pb.go",
             "db/store/kvtx/kvtx.pb.ts"

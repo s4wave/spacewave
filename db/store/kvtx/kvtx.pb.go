@@ -181,6 +181,20 @@ type Config struct {
 	// whose collection is off, as the SQLite Volume requires, and whose readers
 	// accept refs unknown for the blocks it stores without a list.
 	SkipChildLists bool `protobuf:"varint,19,opt,name=skip_child_lists,json=skipChildLists,proto3" json:"skipChildLists,omitempty"`
+	// CollectorPeerHeldPending lands an absent child of a block whose writer
+	// declares its children held by peers (block.PutBatchEntry.PeerHeld), such
+	// as a payload another device wrote that a Space's replay payloads root
+	// names, as pending, as the Volume did before it read the declaration.
+	// With the switch off (the default setting), such a child is recorded as
+	// held by peers: it leaves the settle's front unchanged, so the collector
+	// flips while no peer serves the block, and may free a stored block that
+	// only the absent child's list would hold. With it on the child joins the
+	// front and holds the flip until a put stores it or nothing holds it. The
+	// switch governs later puts only: a child already recorded held by peers
+	// stays so until a put stores it or nothing names it. Turning the
+	// collector's frees off stops every free. Remove the switch once the
+	// declaration has run in production.
+	CollectorPeerHeldPending bool `protobuf:"varint,20,opt,name=collector_peer_held_pending,json=collectorPeerHeldPending,proto3" json:"collectorPeerHeldPending,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -280,6 +294,13 @@ func (x *Config) GetSkipChildLists() bool {
 	return false
 }
 
+func (x *Config) GetCollectorPeerHeldPending() bool {
+	if x != nil {
+		return x.CollectorPeerHeldPending
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -298,6 +319,7 @@ func (m *Config) CloneVT() *Config {
 	r.StampHeldFormat = m.StampHeldFormat
 	r.PreserveCollectorFrees = m.PreserveCollectorFrees
 	r.SkipChildLists = m.SkipChildLists
+	r.CollectorPeerHeldPending = m.CollectorPeerHeldPending
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -351,6 +373,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.SkipChildLists != that.SkipChildLists {
+		return false
+	}
+	if this.CollectorPeerHeldPending != that.CollectorPeerHeldPending {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -477,6 +502,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("skipChildLists")
 		s.WriteBool(x.SkipChildLists)
 	}
+	if x.CollectorPeerHeldPending || s.HasField("collectorPeerHeldPending") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("collectorPeerHeldPending")
+		s.WriteBool(x.CollectorPeerHeldPending)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -533,6 +563,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "skip_child_lists", "skipChildLists":
 			s.AddField("skip_child_lists")
 			x.SkipChildLists = s.ReadBool()
+		case "collector_peer_held_pending", "collectorPeerHeldPending":
+			s.AddField("collector_peer_held_pending")
+			x.CollectorPeerHeldPending = s.ReadBool()
 		}
 	})
 }
@@ -570,6 +603,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CollectorPeerHeldPending {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CollectorPeerHeldPending)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xa0
 	}
 	if m.SkipChildLists {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SkipChildLists)
@@ -666,6 +706,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.StampHeldFormat)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.PreserveCollectorFrees)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.SkipChildLists)
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.CollectorPeerHeldPending)
 	n += len(m.unknownFields)
 	return n
 }
@@ -731,6 +772,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.SkipChildLists != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "skip_child_lists")
 		protobuf_go_lite.TextWriteBool(&sb, x.SkipChildLists)
+	}
+	if x.CollectorPeerHeldPending != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "collector_peer_held_pending")
+		protobuf_go_lite.TextWriteBool(&sb, x.CollectorPeerHeldPending)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -891,6 +936,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SkipChildLists = bool(v)
+		case 20:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CollectorPeerHeldPending", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CollectorPeerHeldPending = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
