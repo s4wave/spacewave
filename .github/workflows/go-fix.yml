@@ -8,6 +8,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/go-fix.yml'
+      - 'scripts/go-fix.sh'
 
 # Let a running pass finish: a whole-tree go fix takes about ten minutes, and on
 # a busy master each new push cancelled the last run before it could commit
@@ -72,28 +73,7 @@ jobs:
         env:
           GOFLAGS: -mod=mod -tags=purego
         run: |
-          max_passes=5
-          converged=false
-          for pass in $(seq 1 "$max_passes"); do
-            before=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
-            # Overlapping fixes can update files and return 1 asking for
-            # another pass. Require a clean exit on the unchanged pass.
-            status=0
-            go fix -embedlit=false ./... || status=$?
-            if [ "$status" -gt 1 ]; then exit "$status"; fi
-            after=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
-            echo "go fix pass $pass: diff $before -> $after"
-            if [ "$before" = "$after" ]; then
-              if [ "$status" -ne 0 ]; then exit "$status"; fi
-              converged=true
-              break
-            fi
-          done
-          if [ "$converged" != true ]; then
-            echo "go fix did not converge after $max_passes passes."
-            git --no-pager diff --stat
-            exit 1
-          fi
+          ./scripts/go-fix.sh ./...
 
           # Module loading can update manifests; this job publishes source fixes.
           git checkout -- go.mod go.sum
