@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	os_flash "github.com/s4wave/spacewave/os/flash"
@@ -112,5 +113,58 @@ func TestOSFlashClassificationSafetyAndDisposableWrite(t *testing.T) {
 	}
 	if gotHex != wantHex {
 		t.Fatalf("readback sha256 = %s, want %s", gotHex, wantHex)
+	}
+}
+
+func TestOSConfigDiffFiltersUnchangedAndFormatsLabels(t *testing.T) {
+	t.Parallel()
+
+	// Build a resolution with one changed symbol, one blocked symbol, and one unchanged override.
+	resolved := &os_workspace.SolveResolved{
+		CanSave: true,
+		Buildroot: &os_kconfig.DomainResolution{
+			Domain:                os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT,
+			RoundtripVerified:     true,
+			EffectiveConfigDigest: "abc123",
+			ChangedSymbols: []*os_kconfig.SymbolEntry{
+				{Name: "BR2_PACKAGE_JQ", BaselineValue: "n", EffectiveValue: "y", RequestedValue: "y"},
+				{Name: "BR2_ARCH", BaselineValue: "x86_64", EffectiveValue: "x86_64", RequestedValue: "x86_64"},
+				{Name: "BR2_BLOCKED_SYM", BaselineValue: "n", EffectiveValue: "n", RequestedValue: "y", Blocked: true},
+			},
+		},
+	}
+
+	// Render diff output and verify unchanged override noise is omitted.
+	var buf bytes.Buffer
+	if err := renderOSConfigDiffText(&buf, "os/workspace/demo", 1, 0, false, nil, resolved); err != nil {
+		t.Fatalf("renderOSConfigDiffText: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Buildroot (roundtrip_verified=true") || strings.Contains(out, "KCONFIG_DOMAIN_BUILDROOT") {
+		t.Fatalf("expected human domain heading in diff output, got:\n%s", out)
+	}
+	if !strings.Contains(out, "BR2_PACKAGE_JQ") || !strings.Contains(out, "BR2_BLOCKED_SYM") {
+		t.Fatalf("expected changed and blocked symbols in diff output, got:\n%s", out)
+	}
+	if strings.Contains(out, "BR2_ARCH") || !strings.Contains(out, "1 unchanged override entries omitted") {
+		t.Fatalf("expected unchanged override omitted with count, got:\n%s", out)
+	}
+
+	// Verify workspace config text formats source and downloads mode enums cleanly.
+	var showBuf bytes.Buffer
+	err := renderOSWorkspaceConfigText(&showBuf, "os/workspace/demo", &os_workspace.SkiffOSWorkspace{
+		Name:               "Demo",
+		Board:              "intel/x64",
+		DownloadsSourceKey: "os/sources/pin",
+	})
+	if err != nil {
+		t.Fatalf("renderOSWorkspaceConfigText: %v", err)
+	}
+	showOut := showBuf.String()
+	if strings.Contains(showOut, "SYSTEM_SOURCE_MODE_") || strings.Contains(showOut, "DOWNLOADS_MODE_") {
+		t.Fatalf("expected human mode labels, got:\n%s", showOut)
+	}
+	if !strings.Contains(showOut, "SkiffOS (default)") || !strings.Contains(showOut, "Fixed offline snapshot") {
+		t.Fatalf("missing expected human labels in:\n%s", showOut)
 	}
 }

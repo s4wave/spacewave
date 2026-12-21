@@ -831,8 +831,8 @@ func renderOSWorkspaceConfigText(w io.Writer, wsKey string, ws *os_workspace.Ski
 	_, _ = fmt.Fprintf(tw, "Name:\t%s\n", ws.GetName())
 	_, _ = fmt.Fprintf(tw, "Revision:\t%d\n", ws.GetDraftRevision())
 	_, _ = fmt.Fprintf(tw, "Board:\t%s\n", ws.GetBoard())
-	_, _ = fmt.Fprintf(tw, "Source Mode:\t%s\n", ws.GetSourceMode().String())
-	_, _ = fmt.Fprintf(tw, "Downloads Mode:\t%s\n", ws.GetDownloadsMode().String())
+	_, _ = fmt.Fprintf(tw, "Source Mode:\t%s\n", formatSystemSourceMode(ws.GetSourceMode()))
+	_, _ = fmt.Fprintf(tw, "Downloads Mode:\t%s\n", formatDownloadsMode(ws.GetDownloadsMode(), ws))
 
 	// Print optional downloads, kernel, and config digest pins.
 	if ck := ws.GetDownloadsCacheKey(); ck != "" {
@@ -876,7 +876,7 @@ func renderOSCatalogSearchText(
 	matches []*os_kconfig.SymbolEntry,
 ) error {
 	// Write header and aligned symbol table.
-	_, _ = fmt.Fprintf(w, "Catalog %s (%s): %d matches of %d symbols (query=%q)\n\n", wsKey, domain.String(), len(matches), total, query)
+	_, _ = fmt.Fprintf(w, "Catalog %s (%s): %d matches of %d symbols (query=%q)\n\n", wsKey, formatKconfigDomain(domain), len(matches), total, query)
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "SYMBOL\tVALUE\tBASELINE\tPROMPT")
 	for _, s := range matches {
@@ -908,24 +908,94 @@ func renderOSConfigDiffText(
 		}
 	}
 
-	// Print changed symbols for each evaluated domain.
+	// Print changed symbols for each evaluated domain, omitting unchanged override entries.
 	for _, dr := range []*os_kconfig.DomainResolution{resolved.GetBuildroot(), resolved.GetLinux()} {
 		if dr == nil {
 			continue
 		}
 		_, _ = fmt.Fprintf(w, "\n%s (roundtrip_verified=%v, digest=%s):\n",
-			dr.GetDomain().String(), dr.GetRoundtripVerified(), dr.GetEffectiveConfigDigest())
-		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "  SYMBOL\tBASELINE\tEFFECTIVE\tREQUESTED")
+			formatKconfigDomain(dr.GetDomain()), dr.GetRoundtripVerified(), dr.GetEffectiveConfigDigest())
+		var visible []*os_kconfig.SymbolEntry
+		unchanged := 0
 		for _, sym := range dr.GetChangedSymbols() {
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n",
-				sym.GetName(), sym.GetBaselineValue(), sym.GetEffectiveValue(), sym.GetRequestedValue())
+			if isEffectiveKconfigDiff(sym) {
+				visible = append(visible, sym)
+			} else {
+				unchanged++
+			}
 		}
-		if err := tw.Flush(); err != nil {
-			return err
+		if len(visible) == 0 {
+			_, _ = fmt.Fprintln(w, "  (no symbol value changes)")
+		} else {
+			tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+			_, _ = fmt.Fprintln(tw, "  SYMBOL\tBASELINE\tEFFECTIVE\tREQUESTED")
+			for _, sym := range visible {
+				_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n",
+					sym.GetName(), sym.GetBaselineValue(), sym.GetEffectiveValue(), sym.GetRequestedValue())
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+		}
+		if unchanged > 0 {
+			_, _ = fmt.Fprintf(w, "  (%d unchanged override entries omitted)\n", unchanged)
 		}
 	}
 	return nil
+}
+
+// isEffectiveKconfigDiff reports whether sym changed from baseline, diverged
+// from its requested value, or is blocked by a solver constraint.
+func isEffectiveKconfigDiff(sym *os_kconfig.SymbolEntry) bool {
+	if sym.GetBlocked() {
+		return true
+	}
+	if sym.GetEffectiveValue() != sym.GetBaselineValue() {
+		return true
+	}
+	req := sym.GetRequestedValue()
+	return req != "" && req != sym.GetEffectiveValue()
+}
+
+// formatSystemSourceMode returns a concise label for a SystemSourceMode enum.
+func formatSystemSourceMode(mode os_workspace.SystemSourceMode) string {
+	switch mode {
+	case os_workspace.SystemSourceMode_SYSTEM_SOURCE_MODE_SKIFFOS:
+		return "SkiffOS"
+	case os_workspace.SystemSourceMode_SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT:
+		return "Standalone Buildroot"
+	case os_workspace.SystemSourceMode_SYSTEM_SOURCE_MODE_SPACEWAVE_OS:
+		return "Spacewave OS"
+	default:
+		return "SkiffOS (default)"
+	}
+}
+
+// formatDownloadsMode returns a human label matching the web and TUI editors.
+func formatDownloadsMode(mode os_workspace.DownloadsMode, ws *os_workspace.SkiffOSWorkspace) string {
+	switch mode {
+	case os_workspace.DownloadsMode_DOWNLOADS_MODE_SHARED_CACHE:
+		return "Shared Space cache (default)"
+	case os_workspace.DownloadsMode_DOWNLOADS_MODE_FIXED_SNAPSHOT:
+		return "Fixed offline snapshot"
+	default:
+		if ws.GetDownloadsSourceKey() != "" {
+			return "Fixed offline snapshot"
+		}
+		return "Shared Space cache (default)"
+	}
+}
+
+// formatKconfigDomain returns a human label for a KconfigDomain enum.
+func formatKconfigDomain(domain os_kconfig.KconfigDomain) string {
+	switch domain {
+	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT:
+		return "Buildroot"
+	case os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX:
+		return "Linux"
+	default:
+		return "Unknown"
+	}
 }
 
 // writeStructuredOSValue formats v as indented JSON or YAML without encoding/json.
