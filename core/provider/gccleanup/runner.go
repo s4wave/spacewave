@@ -162,10 +162,11 @@ func (r *Runner) completeGeneration(generation uint64) {
 }
 
 func (r *Runner) logStats(res block_gc.CollectResult) {
-	if res.Freed == 0 && res.Lapsed == 0 {
+	if res.Freed == 0 && res.Swept == 0 && res.Lapsed == 0 {
 		return
 	}
 	r.le.WithField("freed", res.Freed).
+		WithField("swept", res.Swept).
 		WithField("lapsed", res.Lapsed).
 		WithField("netted", res.Netted).
 		WithField("duration", res.Duration.String()).

@@ -150,8 +150,9 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 			le.WithField("underflows", res.Underflows).Warn("gc pass refused count changes below zero")
 		}
 
-		// Let the storage reclaim the space of the freed blocks.
-		if res.Freed != 0 {
+		// Let the storage reclaim the space of the deleted blocks, whether the
+		// free queue or a settled generation's sweep deleted them.
+		if res.Freed != 0 || res.Swept != 0 {
 			if m, ok := vol.(storageMaintainer); ok {
 				if err := m.Maintenance(ctx); err != nil && ctx.Err() == nil {
 					le.WithError(err).Warn("storage maintenance failed")

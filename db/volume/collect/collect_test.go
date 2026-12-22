@@ -21,6 +21,7 @@ type yieldTestVolume struct {
 	waiting   atomic.Bool
 	collects  atomic.Int32
 	proves    atomic.Int32
+	maintains atomic.Int32
 	collectAt chan time.Time
 	onCollect func(n int32) block_gc.CollectResult
 	onProve   func(n int32) block_gc.FrontProof
@@ -49,6 +50,12 @@ func (v *yieldTestVolume) ProveFront(context.Context) (block_gc.FrontProof, erro
 		return v.onProve(n), nil
 	}
 	return block_gc.FrontProof{}, nil
+}
+
+// Maintenance records that Run asked the storage to reclaim space.
+func (v *yieldTestVolume) Maintenance(context.Context) error {
+	v.maintains.Add(1)
+	return nil
 }
 
 // WritersWaiting reports the injected foreground-writer state.
@@ -97,6 +104,31 @@ func TestRunYieldsWhenWritersWaiting(t *testing.T) {
 	}
 	if got := vol.proves.Load(); got != 0 {
 		t.Fatalf("ProveFront called %d times while writer waited, want 0", got)
+	}
+}
+
+// TestRunMaintainsAfterSweep checks that Run lets the storage reclaim space
+// after a pass that deleted blocks only by its sweep, and not after one that
+// deleted none.
+func TestRunMaintainsAfterSweep(t *testing.T) {
+	// Sweep on the first pass alone, and stop at the third.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	vol := &yieldTestVolume{Volume: newTestVolume(t)}
+	vol.onCollect = func(n int32) block_gc.CollectResult {
+		switch n {
+		case 1:
+			return block_gc.CollectResult{Swept: 1}
+		case 3:
+			cancel()
+		}
+		return block_gc.CollectResult{}
+	}
+
+	// Only the sweep's pass asks for maintenance.
+	_ = Run(ctx, logrus.NewEntry(logrus.New()), vol, time.Millisecond)
+	if passes, got := vol.collects.Load(), vol.maintains.Load(); passes < 3 || got != 1 {
+		t.Fatalf("maintained %d times in %d passes, want once", got, passes)
 	}
 }
 
