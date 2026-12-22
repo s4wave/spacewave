@@ -507,11 +507,12 @@ func (c *Cursor) SetAsSubBlock(refID uint32, parent *Cursor) error {
 		return ErrNotSubBlock
 	}
 
-	// Keep the position when it is already attached. SetBlock may have replaced
-	// its block, so the parent still takes the current one.
+	// Keep a position that is already attached. If SetBlock replaced its block,
+	// the parent takes the new one when the graph is written, and a detached
+	// copy of the parent alone keeps the block the parent was read with.
 	prevRef := parent.pos.refHandles[refID]
 	if prevRef != nil && c.pos == prevRef.target && c.pos.isSubBlock {
-		return parentBlkWithSubBlocks.ApplySubBlock(refID, subBlk)
+		return nil
 	}
 
 	// remove all parents
@@ -1380,9 +1381,18 @@ func (c *Cursor) copyToRecursive(targetCs *Cursor, cloneBlocks, markDirty bool) 
 
 		// clone block or clear if unable
 		if cloneBlocks {
-			// Recover a copied sub-block from its already copied parent.
+			// Clone the position's own block when the parent's copy may lack it:
+			// for a block, and for a dirty sub-block, which SetBlock may have
+			// replaced. A write of the graph takes a dirty sub-block the same way.
 			rstk.blk, rstk.shared = nil, false
-			if nstk.isSubBlock && len(rstk.parents) != 0 {
+			if !nstk.isSubBlock || nstk.dirty {
+				// may return nil, ignore errors
+				rstk.blk, _ = CloneBlock(nstk.blk)
+			}
+			cloned := rstk.blk != nil
+
+			// Recover any other sub-block from its already copied parent.
+			if nstk.isSubBlock && !cloned && len(rstk.parents) != 0 {
 				// attempt to re-get the already cloned sub-block
 				pref := rstk.parents[0]
 				psub, ok := pref.src.blk.(BlockWithSubBlocks)
@@ -1394,21 +1404,21 @@ func (c *Cursor) copyToRecursive(targetCs *Cursor, cloneBlocks, markDirty bool) 
 				}
 			}
 
-			// Clone block data that could not be recovered from a parent.
-			if !nstk.isSubBlock || (rstk.blk == nil && nstk.blk != nil) {
-				// Clone block data that could not be recovered from a parent.
+			// Clone a sub-block that could not be recovered from a parent.
+			if nstk.isSubBlock && rstk.blk == nil {
 				// may return nil, ignore errors
 				rstk.blk, _ = CloneBlock(nstk.blk)
+				cloned = rstk.blk != nil
+			}
 
-				// update sub-blocks if necessary
-				if nstk.isSubBlock && rstk.blk != nil {
-					for _, pref := range rstk.parents {
-						psub, ok := pref.src.blk.(BlockWithSubBlocks)
+			// Give each copied parent the sub-block cloned for it.
+			if nstk.isSubBlock && cloned {
+				for _, pref := range rstk.parents {
+					psub, ok := pref.src.blk.(BlockWithSubBlocks)
+					if ok {
+						subBlk, ok := rstk.blk.(SubBlock)
 						if ok {
-							subBlk, ok := rstk.blk.(SubBlock)
-							if ok {
-								_ = psub.ApplySubBlock(pref.id, subBlk)
-							}
+							_ = psub.ApplySubBlock(pref.id, subBlk)
 						}
 					}
 				}

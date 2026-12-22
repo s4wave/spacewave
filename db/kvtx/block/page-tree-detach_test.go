@@ -10,7 +10,7 @@ import (
 
 // TestPageTreeFlushSurvivesDetach copies a block graph after a page tree in it
 // flushed, and finds the flushed key in the copy. The flush replaces the block
-// at the tree's attached cursor, so the parent must take the replacement.
+// at the tree's attached cursor, so the copy must take the replacement.
 func TestPageTreeFlushSurvivesDetach(t *testing.T) {
 	// Open a page tree inside a larger block graph.
 	ctx := t.Context()
