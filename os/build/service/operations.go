@@ -434,29 +434,48 @@ func (s *Service) WatchBuildOperation(
 	}
 }
 
-// RecoverPersistedOperations settles any BuildOperation interrupted mid-PLANNING
-// or mid-SUBMITTING by a previous host crash so no operation remains stuck.
+// RecoverPersistedOperations settles any BuildOperation interrupted mid-PLANNING,
+// mid-SUBMITTING, or mid-RUNNING/VERIFYING by a previous host crash so no
+// operation remains stuck without an owning per-run Forge worker.
 func (s *Service) RecoverPersistedOperations(ctx context.Context) error {
 	// Skip when parent World is unavailable (for example read-only mounts).
 	if s.parentEngine == nil || s.parentWS == nil {
 		return nil
 	}
+
+	// Serialize recovery against concurrent SubmitPlanBuild and SubmitStartBuild calls.
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
 	ops, err := listBuildOperations(ctx, s.parentWS, "")
 	if err != nil {
 		return err
 	}
 	now := s.nowFn()
 	for _, op := range ops {
-		if op.GetPhase() == OperationPhase_OPERATION_PHASE_PLANNING && strings.TrimSpace(op.GetChildSpaceId()) == "" {
+		switch op.GetPhase() {
+		case OperationPhase_OPERATION_PHASE_PLANNING:
+			if strings.TrimSpace(op.GetChildSpaceId()) != "" {
+				continue
+			}
 			op.Phase = OperationPhase_OPERATION_PHASE_FAILED
 			op.FailureReason = "planning was interrupted by a host restart before the run space was created"
 			op.RecoveryHint = "Press P to plan again."
 			op.UpdatedAt = timestamp.New(now)
 			_ = storeBuildOperation(ctx, s.parentEngine, op)
-		} else if op.GetPhase() == OperationPhase_OPERATION_PHASE_SUBMITTING {
+		case OperationPhase_OPERATION_PHASE_SUBMITTING:
 			op.Phase = OperationPhase_OPERATION_PHASE_FAILED
 			op.FailureReason = "submission was interrupted by a host restart before Forge accepted the job"
 			op.RecoveryHint = "Press P to plan again."
+			op.UpdatedAt = timestamp.New(now)
+			_ = storeBuildOperation(ctx, s.parentEngine, op)
+		case OperationPhase_OPERATION_PHASE_RUNNING, OperationPhase_OPERATION_PHASE_VERIFYING:
+			if _, live := s.getRun(op.GetRunId()); live {
+				continue
+			}
+			op.Phase = OperationPhase_OPERATION_PHASE_WORKER_LOST
+			op.OutputsVerified = false
+			op.FailureReason = "host restarted while build was running; ephemeral run worker was lost"
+			op.RecoveryHint = "Press P to plan a fresh build from the saved workspace."
 			op.UpdatedAt = timestamp.New(now)
 			_ = storeBuildOperation(ctx, s.parentEngine, op)
 		}

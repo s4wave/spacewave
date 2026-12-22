@@ -264,6 +264,32 @@ func (r *Runner) Reconnect(ctx context.Context, plan *Plan) (*RunSnapshot, error
 // Cancel requests cancellation of every active Execution and Pass in the Job,
 // completes pending passless Tasks as canceled, and waits for terminal drain.
 func (r *Runner) Cancel(ctx context.Context, plan *Plan, reason string) (*RunSnapshot, error) {
+	if err := r.cancelTasks(ctx, plan, reason, false); err != nil {
+		return nil, err
+	}
+	return r.Wait(ctx, plan)
+}
+
+// CancelDetached cancels every non-complete Task in plan and completes active
+// Tasks directly so post-restart cancellation never blocks on a dead
+// task_controller.
+func (r *Runner) CancelDetached(ctx context.Context, plan *Plan, reason string) (*RunSnapshot, error) {
+	// Cancel executions, passes, and active tasks directly without waiting on a worker.
+	if err := r.cancelTasks(ctx, plan, reason, true); err != nil {
+		return nil, err
+	}
+
+	// Read back the settled Forge run snapshot from the child World.
+	snap, err := InspectRun(ctx, r.child.WorldState, plan)
+	if err != nil {
+		return nil, err
+	}
+	return snap, phaseError(snap)
+}
+
+// cancelTasks cancels non-complete Tasks in plan, optionally completing active
+// Tasks with existing Passes directly when no live task_controller is running.
+func (r *Runner) cancelTasks(ctx context.Context, plan *Plan, reason string, completeActiveTasks bool) error {
 	// Build a durable canceled Result payload.
 	if reason == "" {
 		reason = "build canceled by operator"
@@ -306,13 +332,16 @@ func (r *Runner) Cancel(ctx context.Context, plan *Plan, reason string) (*RunSna
 				}
 				_, _, _ = ws.ApplyWorldOp(ctx, pass_tx.NewTxCancel(passKey, cancelRes), r.child.Sender)
 			}
+			if completeActiveTasks {
+				_, _, _ = ws.ApplyWorldOp(ctx, task_tx.NewTxComplete(step.TaskKey, cancelRes), r.child.Sender)
+			}
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, errors.Wrapf(err, "cancel forge job %q", plan.JobKey)
+		return errors.Wrapf(err, "cancel forge job %q", plan.JobKey)
 	}
-	return r.Wait(ctx, plan)
+	return nil
 }
 
 // phaseError maps a terminal RunSnapshot's Phase to its typed sentinel error.

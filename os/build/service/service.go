@@ -1327,6 +1327,16 @@ func (s *Service) watchReconnectedRun(
 			return err
 		}
 		applyPersistedRunRecordState(rawSnap, latestRec, !sawRunning)
+		// Each run's Forge worker and controller stack live in-memory on the
+		// OSBuildService that created it; a reconnected run still in RUNNING or
+		// VERIFYING has lost its ephemeral worker across host restart.
+		if rawSnap.Phase == os_build.PhaseRunning || rawSnap.Phase == os_build.PhaseVerifying {
+			rawSnap.Phase = os_build.PhaseWorkerLost
+			rawSnap.OutputsVerified = false
+			if strings.TrimSpace(rawSnap.FailureReason) == "" {
+				rawSnap.FailureReason = "host restarted before build completed; ephemeral run worker was lost"
+			}
+		}
 		if rawSnap.Phase == os_build.PhaseRunning {
 			sawRunning = true
 		}
@@ -1472,8 +1482,9 @@ func (s *Service) cancelReconnectedRun(
 		return nil, err
 	}
 
-	// Drain the active Forge Job and never return SUCCEEDED for an incomplete/canceled run (B4).
-	rawSnap, err := runner.Cancel(ctx, plan, cancelReason)
+	// Cancel the detached Forge Job directly without blocking on a dead task_controller,
+	// and never return SUCCEEDED for an incomplete or canceled run (B4).
+	rawSnap, err := runner.CancelDetached(ctx, plan, cancelReason)
 	if err != nil && !errors.Is(err, os_build.ErrBuildCanceled) {
 		return nil, err
 	}
@@ -1492,12 +1503,12 @@ func (s *Service) cancelReconnectedRun(
 		rawSnap.Phase = os_build.PhaseCanceled
 		rawSnap.OutputsVerified = false
 		rawSnap.FailureReason = cancelReason
-		_ = persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, cancelReason)
 	}
 	if rawSnap.FailureReason == "" {
 		rawSnap.FailureReason = cancelReason
 	}
 	if rawSnap.Phase == os_build.PhaseCanceled {
+		_ = persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, rawSnap.FailureReason)
 		s.markOperationCanceled(plan.RunID, rawSnap.FailureReason)
 	}
 	proj := runSnapshotToProto(plan, rawSnap, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())

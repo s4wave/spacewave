@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/starpc/srpc"
+	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/net/peer"
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
@@ -390,5 +392,176 @@ func TestSubmitStartBuildPreservesCancelAndStaleFailure(t *testing.T) {
 	}
 	if staleResp.GetOperation().GetPhase() != os_build_service.OperationPhase_OPERATION_PHASE_STALE {
 		t.Fatalf("expected STALE on digest mismatch, got %s", staleResp.GetOperation().GetPhase())
+	}
+}
+
+// TestRestartSettlesOrphanedRunningRunWithoutHanging proves that closing the
+// OSBuildService while a Forge build task is RUNNING (stopping its ephemeral
+// per-run worker and task_controller) causes a fresh OSBuildService on restart
+// to settle the persisted BuildOperation to WORKER_LOST, report
+// RUN_PHASE_WORKER_LOST immediately on WatchBuildRun reconnect instead of
+// hanging in RUNNING, and allow CancelBuildRun to settle CANCELED without
+// blocking on a dead task_controller.
+func TestRestartSettlesOrphanedRunningRunWithoutHanging(t *testing.T) {
+	// Start a harness with a blocking sandbox runtime so the run stays RUNNING across restart.
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	startedCh := make(chan string, 4)
+	rt := newScriptedRuntime(defaultWholeScriptedHandler)
+	rt.blockCh = blockCh
+	rt.startedCh = startedCh
+
+	// Seed the workspace and approved build device in the parent Space.
+	h := newServiceHarness(t, rt, nil, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("br-restart-orphan"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	h.seedWorkspace("os/workspace/qemu-restart-orphan", &os_workspace.SkiffOSWorkspace{
+		Name:                  "QEMU Restart Orphan",
+		Board:                 "intel/x64",
+		Layers:                []*os_workspace.SkiffOSLayer{{Name: "virt/qemu"}},
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		LinuxConfigDigest:     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	})
+
+	// Submit a plan and wait for OPERATION_PHASE_PLANNED.
+	subPlan, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+		Plan: &os_build_service.PlanBuildRequest{
+			WorkspaceKey:              "os/workspace/qemu-restart-orphan",
+			ExpectedWorkspaceRevision: 1,
+			Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
+			DeviceKey:                 "device/builder-1",
+			RequiredOutputs:           []string{"bzImage", "rootfs.cpio", "manifest.json"},
+		},
+		IdempotencyKey: "plan-restart-orphan-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitPlanBuild: %v", err)
+	}
+	planCtx, planCancel := context.WithTimeout(h.ctx, 15*time.Second)
+	defer planCancel()
+	planStrm, err := h.client.WatchBuildOperation(planCtx, &os_build_service.WatchBuildOperationRequest{
+		OperationKey: subPlan.GetOperationKey(),
+	})
+	if err != nil {
+		t.Fatalf("WatchBuildOperation(plan): %v", err)
+	}
+	var plannedOp *os_build_service.BuildOperation
+	for {
+		op, rerr := planStrm.Recv()
+		if rerr != nil {
+			t.Fatalf("WatchBuildOperation(plan) Recv: %v", rerr)
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_PLANNED {
+			plannedOp = op
+			break
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_FAILED {
+			t.Fatalf("plan failed: %s", op.GetFailureReason())
+		}
+	}
+
+	// Start the build and wait until the sandbox task is actively RUNNING.
+	if _, err := h.client.SubmitStartBuild(h.ctx, &os_build_service.SubmitStartBuildRequest{
+		OperationKey: subPlan.GetOperationKey(),
+		PlanDigest:   plannedOp.GetPlanDigest(),
+		CommandId:    "start-restart-orphan-1",
+	}); err != nil {
+		t.Fatalf("SubmitStartBuild: %v", err)
+	}
+	select {
+	case <-startedCh:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("timed out waiting for task execution to start")
+	}
+
+	// Wait until the persisted BuildOperation reaches OPERATION_PHASE_RUNNING.
+	runCtx, runCancel := context.WithTimeout(h.ctx, 15*time.Second)
+	defer runCancel()
+	runStrm, err := h.client.WatchBuildOperation(runCtx, &os_build_service.WatchBuildOperationRequest{
+		OperationKey: subPlan.GetOperationKey(),
+	})
+	if err != nil {
+		t.Fatalf("WatchBuildOperation(running): %v", err)
+	}
+	for {
+		op, rerr := runStrm.Recv()
+		if rerr != nil {
+			t.Fatalf("WatchBuildOperation(running) Recv: %v", rerr)
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_RUNNING {
+			break
+		}
+	}
+
+	// Simulate a real daemon restart by closing the first SpaceResource and its OSBuildService,
+	// which kills the ephemeral child Space Forge worker and task_controller.
+	h.spaceRes.Close()
+
+	// Mount a fresh SpaceResource + OSBuildService on the same parent Space.
+	freshRes := resource_space.NewSpaceResourceWithSessionPeerID(
+		h.tb.Logger,
+		h.tb.Bus,
+		h.parentSpace,
+		h.tb.Volume.GetPeerID().String(),
+	)
+	t.Cleanup(freshRes.Close)
+	restarted := os_build_service.NewSRPCOSBuildServiceClient(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(freshRes.GetMux()))),
+	)
+
+	// Verify startup recovery settles the orphaned RUNNING operation to WORKER_LOST.
+	recCtx, recCancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer recCancel()
+	recStrm, err := restarted.WatchBuildOperation(recCtx, &os_build_service.WatchBuildOperationRequest{
+		OperationKey: subPlan.GetOperationKey(),
+	})
+	if err != nil {
+		t.Fatalf("WatchBuildOperation(post-restart): %v", err)
+	}
+	var recoveredOp *os_build_service.BuildOperation
+	for {
+		op, rerr := recStrm.Recv()
+		if rerr != nil {
+			t.Fatalf("WatchBuildOperation(post-restart) Recv: %v", rerr)
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_WORKER_LOST {
+			recoveredOp = op
+			break
+		}
+	}
+	if recoveredOp.GetRecoveryHint() == "" {
+		t.Fatalf("expected non-empty recovery hint on WORKER_LOST operation")
+	}
+
+	// Verify WatchBuildRun reconnect on the orphaned child Space returns WORKER_LOST immediately.
+	wCtx, wCancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer wCancel()
+	reconnSnap := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
+		RunId:        plannedOp.GetRunId(),
+		ChildSpaceId: plannedOp.GetChildSpaceId(),
+	})
+	if reconnSnap.GetPhase() != os_build_service.RunPhase_RUN_PHASE_WORKER_LOST {
+		t.Fatalf("post-restart WatchBuildRun phase=%s, want RUN_PHASE_WORKER_LOST", reconnSnap.GetPhase())
+	}
+	if reconnSnap.GetWorkerLost() == nil {
+		t.Fatalf("expected RunOutcomeWorkerLost populated on post-restart snapshot")
+	}
+
+	// Verify CancelBuildRun on the orphaned dead-worker run settles to CANCELED without hanging.
+	cCtx, cCancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer cCancel()
+	canceled, err := restarted.CancelBuildRun(cCtx, &os_build_service.CancelBuildRunRequest{
+		RunId:        plannedOp.GetRunId(),
+		ChildSpaceId: plannedOp.GetChildSpaceId(),
+		Reason:       "cancel orphaned run after restart",
+	})
+	if err != nil {
+		t.Fatalf("post-restart CancelBuildRun(orphaned) failed: %v", err)
+	}
+	if canceled.GetSnapshot().GetPhase() != os_build_service.RunPhase_RUN_PHASE_CANCELED {
+		t.Fatalf("post-restart CancelBuildRun(orphaned) phase=%s, want RUN_PHASE_CANCELED", canceled.GetSnapshot().GetPhase())
 	}
 }

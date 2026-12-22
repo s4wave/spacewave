@@ -13,7 +13,7 @@
     "name": "duplicate start submits a second Forge job",
     "replace": [
       [
-        "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\", \"succeeded\", \"failed\", \"canceled\", \"stale\"}\n  /\\ UNCHANGED vars",
+        "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\", \"succeeded\", \"failed\", \"canceled\", \"stale\", \"worker_lost\"}\n  /\\ UNCHANGED vars",
         "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\"}\n  /\\ jobCount' = jobCount + 1\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, clientConnected, daemonUp>>"
       ]
     ],

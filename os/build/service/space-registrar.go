@@ -153,6 +153,11 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			svc.Close()
 			return err
 		}
+		if svc.authorizer != nil && svc.authorizer.WriterPeerID() != "" {
+			svc.wg.Go(func() {
+				_ = svc.RecoverPersistedOperations(svc.opCtx)
+			})
+		}
 		r.OnClose(svc.Close)
 		return nil
 	}

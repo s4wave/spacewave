@@ -36,10 +36,10 @@ vars == <<
 
 Phases == {
   "none", "planning", "planned", "submitting", "running",
-  "succeeded", "failed", "canceled", "stale"
+  "succeeded", "failed", "canceled", "stale", "worker_lost"
 }
 
-TerminalPhases == {"succeeded", "failed", "canceled", "stale"}
+TerminalPhases == {"succeeded", "failed", "canceled", "stale", "worker_lost"}
 
 TypeOK ==
   /\ opPhase \in Phases
@@ -118,7 +118,7 @@ SubmitStartStale ==
 \* Duplicate SubmitStartBuild after already submitting/running is idempotent.
 SubmitStartDuplicate ==
   /\ daemonUp
-  /\ opPhase \in {"submitting", "running", "succeeded", "failed", "canceled", "stale"}
+  /\ opPhase \in {"submitting", "running", "succeeded", "failed", "canceled", "stale", "worker_lost"}
   /\ UNCHANGED vars
 
 \* Forge Job is submitted once on the service lifecycle context and transitions
@@ -173,6 +173,7 @@ DaemonRecover ==
   /\ daemonUp' = TRUE
   /\ opPhase' = IF opPhase = "planning" /\ childCount = 0 THEN "failed"
                 ELSE IF opPhase = "submitting" /\ jobCount = 0 THEN "failed"
+                ELSE IF opPhase = "running" THEN "worker_lost"
                 ELSE opPhase
   /\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, clientConnected>>
 
@@ -207,7 +208,7 @@ SingleChildSpace ==
 \* At most one Forge Job is ever submitted for an operation, and only after a child exists.
 SingleForgeJob ==
   /\ jobCount <= 1
-  /\ (jobCount = 1) => (childCount = 1 /\ opPhase \in {"running", "succeeded", "failed", "canceled"})
+  /\ (jobCount = 1) => (childCount = 1 /\ opPhase \in {"running", "succeeded", "failed", "canceled", "worker_lost"})
 
 \* Succeeded requires a submitted job and a child Space.
 SucceededRequiresJob ==
