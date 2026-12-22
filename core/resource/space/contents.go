@@ -22,6 +22,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	process_binding "github.com/s4wave/spacewave/core/plugin/process"
+	plugin_space "github.com/s4wave/spacewave/core/plugin/space"
 	"github.com/s4wave/spacewave/core/plugin/space/pluginids"
 	plugin_space_runtime "github.com/s4wave/spacewave/core/plugin/space/runtime"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -404,15 +405,21 @@ func (r *SpaceContentsResource) WatchState(
 		gen, runtimeCh, runtimeErr := r.runtime.GetGeneration()
 		accountIDs := pluginids.Missing(pluginIDs, r.runtime.GetAccountPluginIDs())
 		loadedIDs := map[string]struct{}{}
-		var loadedCh, requestedCh <-chan struct{}
+		var loadedCh, requestedCh, unadmittedCh <-chan struct{}
+		var unadmitted map[string]*plugin_space.UnadmittedInstall
+		platforms := map[string]struct{}{}
 		var requestedIDs []string
 		schedulerStatuses := map[string]*bldr_plugin.PluginStatus{}
 		schedulerManifests := map[string]*bldr_plugin.PluginManifestRecoveryStatus{}
 		schedulerExecutions := map[string]*bldr_plugin.PluginExecutionStatus{}
 		var waitStatusChange, waitHostChange func(context.Context) error
 		if gen != nil {
-			_, hostChanged, hostErr := gen.ObserveHosts()
+			hosts, hostChanged, hostErr := gen.ObserveHosts()
 			waitHostChange = hostChanged
+			for _, host := range hosts {
+				platforms[host.GetPlatformId()] = struct{}{}
+			}
+			unadmitted, unadmittedCh = gen.ObserveUnadmittedInstalls()
 			if hostErr != nil {
 				runtimeErr = errors.Wrap(hostErr, "watch daemon plugin hosts")
 			}
@@ -447,6 +454,13 @@ func (r *SpaceContentsResource) WatchState(
 			status.RunningManifestRef = schedulerExecutions[pid].GetRunningManifestRef()
 			status.RunningManifestRev = schedulerExecutions[pid].GetRunningManifestRev()
 			status.Swap = schedulerExecutions[pid].GetSwap()
+			if install := unadmitted[pid]; install != nil {
+				// Use the Space's status, because the scheduler was not asked
+				// to load these builds.
+				if swap := install.AwaitingApproval(platforms); swap != nil {
+					status.Swap = swap
+				}
+			}
 			if runtimeErr != nil {
 				status.State = s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_FAILED
 				status.Detail = runtimeErr.Error()
@@ -480,7 +494,7 @@ func (r *SpaceContentsResource) WatchState(
 		err = waitSpaceContentsSources(ctx, func(waitCtx context.Context) error {
 			_, err := reads.WaitChange(waitCtx, r.engine, prevSeqno)
 			return err
-		}, []<-chan struct{}{runtimeCh, loadedCh, requestedCh}, waitStatusChange, waitHostChange)
+		}, []<-chan struct{}{runtimeCh, loadedCh, requestedCh, unadmittedCh}, waitStatusChange, waitHostChange)
 		if err != nil {
 			return err
 		}

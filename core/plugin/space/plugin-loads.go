@@ -9,8 +9,8 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 )
 
-// pluginLoads is the state the watch loop keeps for the plugins the Space
-// loads. The watch loop goroutine owns it.
+// pluginLoads is the watch loop's state for the plugins that the Space loads.
+// Only the watch loop goroutine uses it.
 type pluginLoads struct {
 	// refs is the load of each plugin, by plugin ID.
 	refs map[string]pluginReference
@@ -20,7 +20,7 @@ type pluginLoads struct {
 	pinned map[string]pinnedManifests
 	// catalog resolves Device-approved shared plugin catalog references.
 	catalog *catalogManifestResolver
-	// gate admits the World manifests a load specifies.
+	// gate checks which builds from the Space World may run on this device.
 	gate *admissionGate
 }
 
