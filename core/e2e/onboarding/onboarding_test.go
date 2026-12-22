@@ -38,6 +38,7 @@ import (
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	provider_transfer "github.com/s4wave/spacewave/core/provider/transfer"
 	resource_session "github.com/s4wave/spacewave/core/resource/session"
 	"github.com/s4wave/spacewave/core/session"
@@ -1223,8 +1224,8 @@ func TestMultipleSessionListing(t *testing.T) {
 		len(after), cloudEntry.GetSessionIndex(), localEntry.GetSessionIndex())
 }
 
-// TestOrganizationLifecycle verifies creating, listing, and deleting
-// an organization on the cloud.
+// TestOrganizationLifecycle verifies that organizations created and renamed on
+// the cloud reach a watch of the account's organizations through its events.
 func TestOrganizationLifecycle(t *testing.T) {
 	// Bound the test by the suite context.
 	ctx, cancel := context.WithCancel(env.ctx)
@@ -1251,28 +1252,65 @@ func TestOrganizationLifecycle(t *testing.T) {
 	}
 	t.Cleanup(relAcc)
 	swAcc := accIface.(*provider_spacewave.ProviderAccount)
+	subscribeCloudAccount(ctx, t, cloudAccountID)
 	cli, err := swAcc.GetSessionClient()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Create an organization.
-	orgName := "Test Org " + ulid.NewULID()
-	createResp, err := cli.CreateOrganization(ctx, orgName)
-	if err != nil {
-		t.Fatal(err)
+	// Watch the organizations, each list replacing one nobody has read.
+	lists := make(chan []*api.OrgResponse, 1)
+	go func() {
+		_ = swAcc.Organizations().Watch(ctx, func(list []*api.OrgResponse) {
+			select {
+			case <-lists:
+			default:
+			}
+			lists <- list
+		})
+	}()
+	waitName := func(orgID, name string) {
+		t.Helper()
+		for {
+			select {
+			case list := <-lists:
+				for _, org := range list {
+					if org.GetId() == orgID && org.GetDisplayName() == name {
+						return
+					}
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatalf("organization %s was not shown as %q", orgID, name)
+			}
+		}
 	}
-	t.Logf("created org: %d bytes response", len(createResp))
 
-	// List organizations.
-	listResp, err := cli.ListOrganizations(ctx)
+	// Create an organization on the cloud alone, as another device would.
+	data, err := cli.CreateOrganization(ctx, "First name")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listResp) == 0 {
-		t.Fatal("ListOrganizations returned empty after creating org")
+	created := &api.OrgResponse{}
+	if err := created.UnmarshalVT(data); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("ListOrganizations: %d bytes", len(listResp))
+	waitName(created.GetId(), "First name")
+
+	// Read its details, then rename it and see both the list and the details follow.
+	if _, err := swAcc.Organizations().Snapshot(ctx, created.GetId()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.UpdateOrganization(ctx, created.GetId(), "Second name"); err != nil {
+		t.Fatal(err)
+	}
+	waitName(created.GetId(), "Second name")
+	snap, err := swAcc.Organizations().Snapshot(ctx, created.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Info.GetDisplayName() != "Second name" || !organizations.IsOwnerRole(snap.RoleID) {
+		t.Fatalf("details after the rename = %v as %s", snap.Info, snap.RoleID)
+	}
 }
 
 // TestBlockStoreSyncPushPull verifies constructing a packfile from blocks,
