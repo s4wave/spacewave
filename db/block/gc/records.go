@@ -1326,7 +1326,8 @@ func (r *Records) unrunParked(ctx context.Context, kind byte, page *keyPage) err
 			}
 		}
 	}
-	return r.pushOwedBatch(ctx, children)
+	_, err = r.pushOwedBatch(ctx, children)
+	return err
 }
 
 // repark takes the parked block at key back from the free, while Open, so
@@ -1992,6 +1993,16 @@ func eachKey(keys []byte, fn func(key []byte) error) error {
 		keys = keys[len(key):]
 	}
 	return nil
+}
+
+// countKeys returns how many block keys eachKey visits in keys before their
+// end or a malformed one.
+func countKeys(keys []byte) int {
+	n := 0
+	for key, ok := nextBlockKey(keys); ok; key, ok = nextBlockKey(keys) {
+		n, keys = n+1, keys[len(key):]
+	}
+	return n
 }
 
 // queueKey returns the queue key of the Dead block at key with ripe.

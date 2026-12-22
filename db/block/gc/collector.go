@@ -1090,8 +1090,8 @@ func (c *Collector) endLeases(
 // reports whether the slice was full, so more work may remain: a slice
 // that logged ups, as the revive of a released park does, is full.
 //
-// Cost: one up page read and delete per logPageKeys ups, one down page read
-// and delete per logPageKeys downs, one batched count record read of the
+// Cost: one read and delete per up and down page, each of at most logPageKeys
+// keys, one batched count record read of the
 // distinct blocks they reference, one list read per block that reaches zero,
 // and the count, queue and state writes that changed; a release page read per
 // releasePageChildren moved children; and per released park an up unparks,
@@ -1149,7 +1149,9 @@ func (c *Collector) net(ctx context.Context, rec *Records, res *CollectResult) (
 
 // netLogs adds the ups of the up pages from the up cursor, then the downs of
 // the aged down pages, in sequence order, to n, each page whole, the first
-// whatever its size, until budget keys, and deletes the pages. A first down
+// whatever its size, until budget keys, and deletes the pages. It counts each
+// page's own keys, since a Land's page holds as few as one, so small pages
+// share a slice. A first down
 // page stamped after the collector's clock, which a wall clock stepped back
 // leaves, it stamps at the clock, so it ages from the time the collector first
 // saw it. The pages after it wait behind it, which only delays frees. It
@@ -1169,8 +1171,8 @@ func (c *Collector) netLogs(ctx context.Context, n *netting, budget int) (bool, 
 	// up log's end.
 	used, full := 0, false
 	err := rec.scanUps(ctx, state.GetUpCursor(), func(seq uint64, keys []byte) (bool, error) {
-		// Stop at a page that might pass the budget, unless it is the first.
-		if used != 0 && used+logPageKeys > budget {
+		// Stop at a page that would pass the budget, unless it is the first.
+		if used != 0 && used+countKeys(keys) > budget {
 			full = true
 			return false, nil
 		}
@@ -1204,7 +1206,7 @@ func (c *Collector) netLogs(ctx context.Context, n *netting, budget int) (bool, 
 	state.DownCursor = heads.GetDownSeq()
 	err = rec.scanDowns(ctx, from, func(p downPage) (bool, error) {
 		// Restamp a page stamped after the clock, and stop at one not aged
-		// and one that might pass the budget unless it is the first.
+		// and one that would pass the budget unless it is the first.
 		state.DownCursor = p.seq
 		if p.at > now {
 			return false, rec.restampDown(ctx, p, now)
@@ -1212,7 +1214,7 @@ func (c *Collector) netLogs(ctx context.Context, n *netting, budget int) (bool, 
 		if p.at > horizon {
 			return false, nil
 		}
-		if used != 0 && used+logPageKeys > budget {
+		if used != 0 && used+countKeys(p.keys) > budget {
 			full = true
 			return false, nil
 		}

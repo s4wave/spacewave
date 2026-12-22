@@ -3,6 +3,7 @@ package block_gc
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -224,7 +225,8 @@ func (r *Records) pushChildren(ctx context.Context, packed []byte, skip func(key
 		}
 		keys = append(keys, key)
 	}
-	return r.pushOwedBatch(ctx, keys)
+	_, err := r.pushOwedBatch(ctx, keys)
+	return err
 }
 
 // pushOwedChunk bounds the keys one pushOwedBatch call hands to kvtx.GetBatch,
@@ -235,25 +237,29 @@ const pushOwedChunk = 256
 // pushOwedBatch pushes each block in keys that the walk owes a decode onto the
 // front, as pushOwed does, reading the children, holes and counts in bounded
 // batches so s4db resolves sorted runs in parallel instead of one random point
-// read per child.
-func (r *Records) pushOwedBatch(ctx context.Context, keys [][]byte) error {
+// read per child. It returns how many keys it pushed.
+func (r *Records) pushOwedBatch(ctx context.Context, keys [][]byte) (int, error) {
 	// Process keys in bounded chunks so large released pages stay bounded in
 	// memory and honor WithBoundReads between chunks.
+	pushed := 0
 	for start := 0; start < len(keys); start += pushOwedChunk {
-		if err := r.pushOwedBatchChunk(ctx, keys[start:min(start+pushOwedChunk, len(keys))]); err != nil {
-			return err
+		n, err := r.pushOwedBatchChunk(ctx, keys[start:min(start+pushOwedChunk, len(keys))])
+		if err != nil {
+			return pushed, err
 		}
+		pushed += n
 	}
-	return nil
+	return pushed, nil
 }
 
-// pushOwedBatchChunk resolves one bounded chunk of keys for pushOwedBatch.
-func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
-	// Read child lists in one batch; marked blocks are already proved and need
+// pushOwedBatchChunk resolves one bounded chunk of keys for pushOwedBatch
+// and returns how many it pushed.
+func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) (int, error) {
+	// Read child lists in one batch. Marked blocks are already proved and need
 	// nothing, unverified listed blocks join the front directly, and unlisted
 	// blocks move to the hole and count checks.
 	if len(keys) == 0 {
-		return nil
+		return 0, nil
 	}
 	listKeys := make([][]byte, len(keys))
 	for i, key := range keys {
@@ -261,28 +267,32 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 	}
 	lists, listed, err := kvtx.GetBatch(ctx, r.tx, listKeys)
 	if err != nil {
-		return err
+		return 0, err
 	}
+
+	// Push the unverified listed blocks and gather the unlisted ones.
+	pushed := 0
 	var unlisted [][]byte
 	for i, key := range keys {
 		if listed[i] {
 			if !listMarked(lists[i]) {
 				if err := r.addFront(ctx, key); err != nil {
-					return err
+					return pushed, err
 				}
+				pushed++
 			}
 			continue
 		}
 		unlisted = append(unlisted, key)
 	}
 	if len(unlisted) == 0 {
-		return nil
+		return pushed, nil
 	}
 
 	// Skip written-off holes in one batch when holes may exist.
 	open, err := r.holesOpen(ctx)
 	if err != nil {
-		return err
+		return pushed, err
 	}
 	if open {
 		holeKeys := make([][]byte, len(unlisted))
@@ -291,7 +301,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 		}
 		holes, hasHole, err := kvtx.GetBatch(ctx, r.tx, holeKeys)
 		if err != nil {
-			return err
+			return pushed, err
 		}
 		kept := unlisted[:0]
 		for i, key := range unlisted {
@@ -302,7 +312,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 		}
 		unlisted = kept
 		if len(unlisted) == 0 {
-			return nil
+			return pushed, nil
 		}
 	}
 
@@ -311,7 +321,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 	// lives under kindCount.
 	gen, err := r.generation(ctx)
 	if err != nil {
-		return err
+		return pushed, err
 	}
 	if gen != Generation_GENERATION_SWEEPING {
 		countKeys := make([][]byte, len(unlisted))
@@ -320,7 +330,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 		}
 		counts, hasCount, err := kvtx.GetBatch(ctx, r.tx, countKeys)
 		if err != nil {
-			return err
+			return pushed, err
 		}
 		for i := range unlisted {
 			if !hasCount[i] {
@@ -329,7 +339,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 			}
 			holders, _, err := decodeHolders(counts[i])
 			if err != nil {
-				return err
+				return pushed, err
 			}
 			r.pushedUnborn = r.pushedUnborn || holders == 1
 		}
@@ -337,7 +347,7 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 		for _, key := range unlisted {
 			holders, _, err := r.holders(ctx, key)
 			if err != nil {
-				return err
+				return pushed, err
 			}
 			r.pushedUnborn = r.pushedUnborn || holders == 1
 		}
@@ -346,10 +356,10 @@ func (r *Records) pushOwedBatchChunk(ctx context.Context, keys [][]byte) error {
 	// Push every owed unlisted block onto the settle front.
 	for _, key := range unlisted {
 		if err := r.addFront(ctx, key); err != nil {
-			return err
+			return pushed, err
 		}
 	}
-	return nil
+	return pushed + len(unlisted), nil
 }
 
 // pushHeldOwed preserves the format 13 settle front and Foreign invariants for
@@ -1177,8 +1187,10 @@ func minWake(a, b uint64) uint64 {
 // of its own, only the empty front.
 //
 // Cost: one sequential read of the named roots and of the down pages left,
-// and one list read per root and per down, once per collector. Each slice
-// holds the writer for at most sliceRecords roots or pages.
+// one list read per root, and one per distinct block a slice's down pages
+// name, in batches, once per collector and again after each reopen. Each
+// slice reads at most sliceRecords roots or pages, and holds the writer only
+// to commit.
 func (c *Collector) seed(ctx context.Context, past func() bool, res *CollectResult) (bool, error) {
 	// Seed the named roots first.
 	if c.seeded {
@@ -1197,8 +1209,10 @@ func (c *Collector) seed(ctx context.Context, past func() bool, res *CollectResu
 	}
 
 	// Then seed the down pages not netted yet.
-	more, err := resumeSlices(ctx, c.update, &c.seedDown, past, func(rec *Records, _ block.StoreOps, from uint64) (uint64, bool, error) {
-		return c.seedDownSlice(ctx, rec, res, from)
+	more, err := viewSlices(ctx, c, c.upkeep, &c.seedDown, past, &c.page, func(rec *Records, page *keyPage, from uint64) error {
+		return rec.readDownKeys(ctx, page, from, c.share(sliceRecords))
+	}, func(rec *Records, _ block.StoreOps, from uint64, page *keyPage) (uint64, bool, error) {
+		return c.seedDownSlice(ctx, rec, res, from, page)
 	})
 	c.seeded = err == nil && !more
 	return more, err
@@ -1376,38 +1390,78 @@ func (c *Collector) seedRootSlice(ctx context.Context, rec *Records, res *Collec
 	return page.resume(from), page.full, nil
 }
 
-// seedDownSlice pushes onto the front each block the walk owes a decode
-// referenced by up to a slice of down pages, from the down sequence from,
-// while the generation is Open, and returns the sequence after the last
-// page it read and whether more may follow. Netting deletes each page it
-// nets, so every page left references a block a root or list let go of within
-// Grace, which a reader may still pin.
-func (c *Collector) seedDownSlice(ctx context.Context, rec *Records, res *CollectResult, from uint64) (uint64, bool, error) {
-	// Read only while Open, from no earlier than the down cursor, before
-	// which every page is netted and deleted.
-	state, err := rec.GetState(ctx)
-	if err != nil || state.GetGeneration() != Generation_GENERATION_OPEN {
-		return from, false, err
+// readDownKeys reads into p the distinct block keys of up to n down pages
+// from the later of the down sequence from and the down cursor, before which
+// every page is netted and deleted, with the last page's key as p's last and
+// whether more pages follow. It reuses p's buffers.
+func (r *Records) readDownKeys(ctx context.Context, p *keyPage, from uint64, n int) error {
+	// Start past the netted pages.
+	state, err := r.GetState(ctx)
+	if err != nil {
+		return err
 	}
-	from = max(from, state.GetDownCursor())
+	p.packed, p.ends, p.last, p.full = p.packed[:0], p.ends[:0], p.last[:0], false
 
-	// Push the owed blocks each page references.
-	budget, n := c.share(sliceRecords), 0
-	err = rec.scanDowns(ctx, from, func(p downPage) (bool, error) {
-		if n == budget {
+	// Read until the page fills, taking each block once: the Lands of one
+	// busy World release the same blocks on many pages.
+	read, seen := 0, make(map[string]struct{})
+	return r.scanDowns(ctx, max(from, state.GetDownCursor()), func(d downPage) (bool, error) {
+		// Stop at a page past the slice.
+		if read == n {
+			p.full = true
 			return false, nil
 		}
-		n++
-		from = p.seq + 1
-		return true, eachKey(p.keys, func(key []byte) error {
-			pushed, err := rec.pushOwed(ctx, key)
-			if pushed {
-				res.Seeded++
+
+		// Pass the page, keeping the blocks no earlier page of the slice named.
+		read++
+		p.last = binary.BigEndian.AppendUint64(p.last[:0], d.seq)
+		return true, eachKey(d.keys, func(key []byte) error {
+			// Keep the first mention of the block.
+			if _, dup := seen[string(key)]; !dup {
+				seen[string(key)] = struct{}{}
+				p.packed = append(p.packed, key...)
+				p.ends = append(p.ends, len(p.packed))
 			}
-			return err
+			return nil
 		})
 	})
-	return from, n == budget, err
+}
+
+// seedDownSlice pushes onto the front each block in page, the blocks a read
+// snapshot found on a slice of down pages, that the walk owes a decode, while
+// the generation is Open, and returns the sequence after the last page read
+// and whether more may follow. Netting deletes each page it nets, so every
+// page left references a block a root or list let go of within Grace, which a
+// reader may still pin. Only the collector nets, between slices, so no page
+// leaves the log after the snapshot, and a page a Land appends since names
+// blocks the Land itself held, as seed describes.
+func (c *Collector) seedDownSlice(ctx context.Context, rec *Records, res *CollectResult, from uint64, page *keyPage) (uint64, bool, error) {
+	// Seed only while Open.
+	gen, err := rec.generation(ctx)
+	if err != nil || gen != Generation_GENERATION_OPEN {
+		return from, false, err
+	}
+
+	// Push the owed blocks in batches.
+	keys := make([][]byte, 0, len(page.ends))
+	err = page.each(func(key []byte) error {
+		keys = append(keys, key)
+		return nil
+	})
+	if err != nil {
+		return from, false, err
+	}
+	pushed, err := rec.pushOwedBatch(ctx, keys)
+	if err != nil {
+		return from, false, err
+	}
+	res.Seeded += uint64(pushed) //nolint:gosec // counts are never negative.
+
+	// Resume after the last page read.
+	if len(page.last) != 0 {
+		from = binary.BigEndian.Uint64(page.last) + 1
+	}
+	return from, page.full, nil
 }
 
 // runSlice adds a run entry for each list page names that its transaction
