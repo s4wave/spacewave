@@ -58,6 +58,15 @@ type NamedRoot struct {
 	// store that frees nothing by liveness ignores it, since every block it
 	// stores stays stored, and a store may be configured to only observe it.
 	RequireHeld bool
+	// History promises that the writer moves the name off Ref only in a move
+	// that holds, under this name or another, every tree it or its readers
+	// still use that references a block Ref reaches. A store that keeps the
+	// blocks of a tree in memory until a root lands it, such as PendingStore,
+	// may then forget the landed blocks even while a newer kept tree
+	// references them, since Ref holds them until that tree is held. A writer
+	// sets it on the roots that keep a history of its trees. Other stores
+	// ignore it.
+	History bool
 	// attested reports that the store layered below the one that holds the
 	// roots holds Ref, as StoreOverlay.SetRoots found, so the holding store
 	// may record the root without holding Ref when it lacks the block. Only

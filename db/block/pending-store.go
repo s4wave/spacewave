@@ -2,6 +2,7 @@ package block
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"slices"
 	"sync"
@@ -63,7 +64,15 @@ import (
 //     holds, and no block kept after the sweep's mark reaches it, or when
 //     RmBlock removes it. The sweep checks the holds and marks again under the
 //     lock it drops with, and walks from those its first walk missed.
-//   - A landing forgets no block a kept block references. A held block may
+//   - A landing that moves only history roots (NamedRoot.History) forgets
+//     every block it stored that no stage or pin holds or reaches through
+//     kept blocks, even one a kept block references: the history root holds
+//     that block until a move holds the tree that references it, as for any
+//     child that was never kept. Otherwise each landing would store again
+//     every block of the tree that is still in use, and those blocks would
+//     stay in memory as long as the tree uses them. HistoryLanding.tla in
+//     core/space/world checks the rule against the World histories.
+//   - Any other landing forgets no block a kept block references. A held block may
 //     reference a kept block its holder did not put, and the holder's landing
 //     stores only the kept blocks it reaches: a block forgotten here would be
 //     held in the inner store only by a root that may move off before the
@@ -115,6 +124,9 @@ type PendingStore struct {
 	mtx sync.RWMutex
 	// kept holds the blocks put and not yet stored, by reference.
 	kept map[pendingKey]*PutBatchEntry
+	// heldLandings makes a landing of history roots keep the blocks kept
+	// blocks reference, as any other landing does. See HistoryForgetEnv.
+	heldLandings bool
 	// held counts, by key, the open stages that put each kept block. Sweep
 	// keeps a held block and what it reaches: its writer has not referenced
 	// its root yet.
@@ -189,8 +201,15 @@ func NewPendingStore(inner StoreOps, maxBytes int) *PendingStore {
 		pins:      make(map[pendingKey]*pendingPin),
 		stages:    make(map[*pendingStage]struct{}),
 		maxBytes:  maxBytes,
+
+		heldLandings: os.Getenv(HistoryForgetEnv) == "off",
 	}
 }
+
+// HistoryForgetEnv identifies the environment variable that turns off
+// forgetting the blocks a landing of history roots stored while a kept block
+// references them, when set to "off". It is the fallback while the rule is new.
+const HistoryForgetEnv = "SPACEWAVE_BLOCK_HISTORY_FORGET"
 
 // Full reports whether the kept blocks reached half the bound, so the writer
 // references a tree before more puts must go to a stage.
@@ -708,8 +727,24 @@ func (s *PendingStore) SetRoots(ctx context.Context, entries []*PutBatchEntry, r
 	if err != nil {
 		return err
 	}
-	s.pinStored(ctx, s.drop(keys))
+	s.pinStored(ctx, s.drop(keys, !s.heldLandings && onlyHistory(roots)))
 	return nil
+}
+
+// onlyHistory reports whether roots moves a name onto a block and every such
+// move is a history root's.
+func onlyHistory(roots []NamedRoot) bool {
+	moved := false
+	for _, root := range roots {
+		if root.Ref.GetEmpty() {
+			continue
+		}
+		if !root.History {
+			return false
+		}
+		moved = true
+	}
+	return moved
 }
 
 // reach returns the kept blocks the roots reach, children before parents.
@@ -769,14 +804,81 @@ func (s *PendingStore) reachLocked(roots []*BlockRef, seen map[pendingKey]struct
 // keys in place and forgets them parents first through forgetSliced, so each
 // forgotten parent clears its children's referrers before their checks: a
 // tree no held block reaches leaves memory whole. A kept one stays until a
-// sweep finds it unreached. It returns the ready memory pins on the roots
-// among keys, which pinStored moves to the inner store before the moved root
-// lets go of the tree.
-func (s *PendingStore) drop(keys []pendingKey) []*pendingPin {
+// sweep finds it unreached. With history, only history roots landed the tree,
+// and forgetHistory first forgets the blocks other kept blocks reference. It
+// returns the ready memory pins on the roots among keys, which pinStored moves
+// to the inner store before the moved root lets go of the tree.
+func (s *PendingStore) drop(keys []pendingKey, history bool) []*pendingPin {
+	// Mark every block before any is forgotten.
 	landed := s.markStored(keys)
+
+	// Forget parents before their children.
 	slices.Reverse(keys)
+	if history {
+		s.forgetHistory(keys)
+	}
 	s.forgetSliced(keys)
 	return landed
+}
+
+// forgetHistory forgets each of keys, blocks a landing of history roots
+// stored, that no stage or pin holds or reaches through kept blocks. It leaves
+// a block the holds reach, whose holder may land a root of its own over it,
+// and leaves every block while a pin walks, since that pin may reach one it has
+// not held yet. forgetSliced and the sweeps decide the blocks it leaves.
+//
+// It takes the lock for at most dropSlice keys at a time and finds what the
+// holds reach again under each, so a hold taken between slices protects what
+// it reaches. Cost per slice: one visit of each held block's child refs and of
+// each kept block only they reach, usually the few blocks open writers staged.
+func (s *PendingStore) forgetHistory(keys []pendingKey) {
+	for slice := range slices.Chunk(keys, dropSlice) {
+		s.mtx.Lock()
+		if s.walking != 0 {
+			s.mtx.Unlock()
+			return
+		}
+		guarded := s.heldReachLocked()
+		for _, key := range slice {
+			_, stored := s.stored[key]
+			if _, ok := guarded[key]; stored && !ok && s.held[key] == 0 {
+				s.forgetLocked(key)
+			}
+		}
+		s.mtx.Unlock()
+	}
+}
+
+// heldReachLocked returns the kept blocks that the held blocks reach and no
+// stage or pin holds itself. The caller holds mtx.
+func (s *PendingStore) heldReachLocked() map[pendingKey]struct{} {
+	// Visit the unheld kept children of a block, noting each once.
+	reached := make(map[pendingKey]struct{})
+	var walk []*PutBatchEntry
+	visit := func(e *PutBatchEntry) {
+		for i := range liveRefCount(e) {
+			key := pendingKeyOf(liveRef(e, i))
+			child := s.kept[key]
+			if _, ok := reached[key]; ok || child == nil || s.held[key] != 0 {
+				continue
+			}
+			reached[key] = struct{}{}
+			walk = append(walk, child)
+		}
+	}
+
+	// Start from the held blocks, then descend through what they reach.
+	for key := range s.held {
+		if e := s.kept[key]; e != nil {
+			visit(e)
+		}
+	}
+	for len(walk) != 0 {
+		e := walk[len(walk)-1]
+		walk = walk[:len(walk)-1]
+		visit(e)
+	}
+	return reached
 }
 
 // markStored marks the kept blocks with keys stored, dropSlice blocks per

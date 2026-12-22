@@ -386,6 +386,55 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	if n := overlap.KeptBytes(); n != chainBytes {
 		t.Fatalf("landings during pin walks kept %d bytes beyond the pinned chain", n-chainBytes)
 	}
+
+	// A landing under a history root forgets the tree it stored even while a
+	// newer kept tree shares a block with it, but not a block an open stage's
+	// block references. The newer tree's landing stores only its own block.
+	tr.add(t, "S9")
+	tr.add(t, "G9")
+	tr.add(t, "O9", "S9", "G9")
+	tr.add(t, "N9", "S9")
+	tr.add(t, "H9", "G9")
+	put(ps, "S9")
+	put(ps, "G9")
+	put(ps, "O9")
+	put(ps, "N9")
+	guarding, releaseGuarding, err := ps.OpenStage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(guarding, "H9")
+	history := func(ref, prev *block.BlockRef) {
+		t.Helper()
+		if err := ps.SetRoots(ctx, nil, []block.NamedRoot{{Name: "pending-history", Ref: ref, Previous: prev, History: true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keeps := func(want bool, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if _, kept := ps.Unflushed(tr.ref(name)); kept != want {
+				t.Fatalf("%s kept = %v, want %v", name, kept, want)
+			}
+		}
+	}
+	history(tr.ref("O9"), nil)
+	keeps(false, "O9", "S9")
+	keeps(true, "N9", "G9", "H9")
+	history(tr.ref("N9"), tr.ref("O9"))
+	f.collect(t)
+	stored(true, "N9", "S9")
+	stored(false, "O9")
+	move("pending-guarded", tr.ref("H9"), nil)
+	releaseGuarding()
+	f.collect(t)
+	stored(true, "H9", "G9")
+	ps.Sweep(nil, ps.SweepMark())
+	if n := ps.KeptBytes(); n != 0 {
+		t.Fatalf("sweep after the guarding stage ended kept %d bytes, want 0", n)
+	}
+	move("pending-guarded", nil, tr.ref("H9"))
+	history(nil, tr.ref("N9"))
 	ps.SetKeepStaged(false)
 
 	// A stage stores each put at once, with the kept blocks below it, and

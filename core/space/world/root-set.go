@@ -123,6 +123,14 @@ func (h *rootSet) peerHeld() bool {
 	return h.name == RootReplayPayloads
 }
 
+// history reports whether h is one of the World histories, whose moves keep the
+// promise of block.NamedRoot.History: a trim releases a World only in the move
+// that holds every live World, and a World applied since builds on one of those.
+// The payloads and the imported roots leave their sets on their own.
+func (h *rootSet) history() bool {
+	return h.name == RootReplayCursor || h.name == RootPending || h.name == RootCheckpoint
+}
+
 // entry returns the block that holds msg, which lists refs, declaring its
 // absent roots held by peers when h does.
 func (h *rootSet) entry(msg *HeldRoots, refs []*block.BlockRef) (*block.PutBatchEntry, error) {
@@ -188,7 +196,7 @@ func (a *Adapter) setRootSets(ctx context.Context, hs []*rootSet, next [][]*bloc
 			return err
 		}
 		entries = append(entries, entry)
-		roots = append(roots, block.NamedRoot{Name: h.name, Ref: entry.Ref})
+		roots = append(roots, block.NamedRoot{Name: h.name, Ref: entry.Ref, History: h.history()})
 	}
 
 	// Move them together, then record the roots each holds.

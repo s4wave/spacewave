@@ -1209,3 +1209,114 @@ func testRebuiltRootReplays(t *testing.T, changelog bool) {
 	eng, engRef = f.remount(ctx, t, eng, engRef)
 	requireBlob("after a checkpoint and a remount")
 }
+
+// TestCheckpointsForgetStoredPages writes one object per operation in turn
+// over many objects, so every World shares most of its pages with the Worlds
+// around it, on a Volume that frees what nothing holds. Once each checkpoint
+// installs, memory keeps only pages of the few operations around it, however
+// many pages the World gathered, and the store gains only new ones. A snapshot
+// opened between two checkpoints, whose World no checkpoint stored, still
+// reads whole after the checkpoints that replaced its pages and a collection.
+func TestCheckpointsForgetStoredPages(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	defer cancel()
+	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, countOnly: true, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
+	eng, engRef := f.start(t)
+	defer func() { engRef.Release() }()
+
+	// Drop the changelog, whose entries would land every replaced page, and
+	// create the objects over many pages.
+	const objects = 3000
+	if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+		if _, _, err := space_world_ops.SetSpaceSettings(ctx, ws, "", "", &space_world.SpaceSettings{}, true, time.Now()); err != nil {
+			return err
+		}
+		for i := range objects {
+			obj, err := ws.CreateObject(ctx, "object-"+strconv.Itoa(i), nil)
+			world.ReleaseObjectState(obj)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// write commits one operation that sets object i's body to msg.
+	write := func(i int, msg string) {
+		t.Helper()
+		key := "object-" + strconv.Itoa(i)
+		if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+			_, _, err := world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
+				bcs.ClearAllRefs()
+				bcs.SetBlock(&block_mock.Example{Msg: msg}, true)
+				return nil
+			})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(ws world.WorldState, i int) string {
+		t.Helper()
+		var msg string
+		if _, _, err := world.AccessWorldObject(ctx, ws, "object-"+strconv.Itoa(i), false, func(bcs *block.Cursor) error {
+			blk, err := block.UnmarshalBlock[block_mock.Example](ctx, bcs)
+			msg = blk.GetMsg()
+			return err
+		}); err != nil {
+			t.Fatalf("read object %d: %v", i, err)
+		}
+		return msg
+	}
+
+	// Write rounds a little longer than a checkpoint, so operations follow
+	// each checkpoint, spread over the objects, and hold a snapshot of the
+	// first round's last World.
+	const perRound, stride = sobject.MinCheckpointOperations + 5, 97
+	n := 0
+	var snap world.Tx
+	var kept []int
+	for round := range 20 {
+		height := checkpointHeight(ctx, t, f.space(t))
+		for range perRound {
+			write(n*stride%objects, "write "+strconv.Itoa(n))
+			n++
+		}
+		waitCheckpointAbove(ctx, t, f.space(t), height)
+		if round == 0 {
+			var err error
+			if snap, err = eng.NewTransaction(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			defer snap.Discard()
+		}
+		f.collect(t)
+		kept = append(kept, adapterOf(ctx, t, eng).KeptPages().KeptBytes())
+	}
+
+	// Memory holds the few pages of each operation above the checkpoint, never
+	// the stored pages the World still uses.
+	t.Logf("kept bytes after each round: %v", kept)
+	if most, limit := slices.Max(kept), 4096*sobject.MinCheckpointOperations; most > limit {
+		t.Fatalf("the adapter kept %d bytes after a round, want at most %d", most, limit)
+	}
+
+	// The snapshot reads its World, and the head reads the last writes.
+	for i := range perRound {
+		if got, want := read(snap, i*stride%objects), "write "+strconv.Itoa(i); got != want {
+			t.Fatalf("the snapshot reads %q after write %d, want %q", got, i, want)
+		}
+	}
+	if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+		for i := range n {
+			if got, want := read(ws, i*stride%objects), "write "+strconv.Itoa(i); got != want {
+				t.Fatalf("the head reads %q after write %d, want %q", got, i, want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
