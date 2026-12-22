@@ -94,6 +94,28 @@ func (t *Table) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup) (sql.
 	return sql.PartitionsToPartitionIter(part), nil
 }
 
+// comparedWith returns ordinals with the columns that the lookup's ranges fix to
+// points added.
+func (p *tableLookupPartition) comparedWith(ordinals []int) []int {
+	// Count the leading columns that some range fixes.
+	points := 0
+	for _, entries := range p.ranges {
+		for _, values := range entries.points {
+			points = max(points, len(values))
+		}
+	}
+
+	// Add those that the caller does not read. Keep the result non-nil, because
+	// nil stands for every column.
+	only := append(make([]int, 0, len(ordinals)+points), ordinals...)
+	for _, ord := range p.ordinals[:points] {
+		if !slices.Contains(only, ord) {
+			only = append(only, ord)
+		}
+	}
+	return only
+}
+
 // mergeLookupRanges sorts ranges by key and joins those that share entries.
 // SQL ranges that do not overlap can still share entries, because rounding a
 // bound to the column's type or indexing a prefix of a value widens a range.
@@ -139,10 +161,22 @@ type tableLookupIter struct {
 	// are nil for the primary index, whose entries are the rows.
 	rowTree kvtx.BlockTx
 	rows    kvtx.BlockIterator
+
+	// ordinals are the columns to return, or nil for whole rows.
+	ordinals []int
+	// only are the columns to decode: the returned ones and those that matches
+	// compares. It is nil when ordinals is.
+	only []int
+	// held reads those columns from the index's entries, or is nil when the
+	// entries lack some of them.
+	held *entryColumns
+	// scratch is the row that held reads into, reused for every entry.
+	scratch sql.Row
 }
 
-// lookupRows returns an iterator over the rows of part.
-func (t *Table) lookupRows(ctx *sql.Context, part *tableLookupPartition) (sql.RowIter, error) {
+// lookupRows returns an iterator over the values at ordinals of the rows of
+// part, or over whole rows for nil ordinals.
+func (t *Table) lookupRows(ctx *sql.Context, part *tableLookupPartition, ordinals []int) (sql.RowIter, error) {
 	// Open the tree that stores every row.
 	partition, err := t.rowPartition()
 	if err != nil {
@@ -152,7 +186,17 @@ func (t *Table) lookupRows(ctx *sql.Context, part *tableLookupPartition) (sql.Ro
 	if err != nil {
 		return nil, err
 	}
-	iter := &tableLookupIter{table: t, part: part, ranges: slices.Clone(part.ranges)}
+	iter := &tableLookupIter{table: t, part: part, ranges: slices.Clone(part.ranges), ordinals: ordinals}
+
+	// Decode only the columns that the caller or a comparison uses, from the
+	// index's entries when they hold them.
+	if ordinals != nil {
+		iter.only = part.comparedWith(ordinals)
+		if !part.index.primary {
+			iter.held = part.index.entryColumns(iter.only)
+			iter.scratch = make(sql.Row, len(t.schema.Schema))
+		}
+	}
 
 	// Walk the rows themselves for the primary index, or the entries of a
 	// secondary index beside them.
@@ -203,7 +247,7 @@ func (i *tableLookupIter) Next(ctx *sql.Context) (sql.Row, error) {
 			return nil, err
 		}
 		if matches {
-			return row, nil
+			return projectRow(row, i.ordinals), nil
 		}
 	}
 }
@@ -242,19 +286,32 @@ func (i *tableLookupIter) advance() (bool, error) {
 	return false, nil
 }
 
-// row decodes the row that the current entry names.
+// row decodes the row that the current entry names, or the columns the lookup
+// reads of it. The next call may reuse a row without all of its columns.
 func (i *tableLookupIter) row(ctx *sql.Context) (sql.Row, error) {
 	// An entry of the primary index is the row.
 	if i.rows == nil {
-		return i.table.iteratorRow(GetDbContext(ctx), ctx, i.entries)
+		return i.table.iteratorRow(GetDbContext(ctx), ctx, i.entries, i.only)
 	}
 
-	// Find the row that a secondary entry names.
+	// Read the columns from the entry when it holds them.
+	format := i.table.root.GetFormat()
 	value, err := i.entries.Value()
 	if err != nil {
 		return nil, err
 	}
-	key, err := i.table.root.GetFormat().indexedRowKey(i.entries.Key(), value)
+	if i.held != nil {
+		exact, err := i.held.read(format, i.table.schema.Schema, i.scratch, i.entries.Key(), value)
+		if err != nil {
+			return nil, err
+		}
+		if exact {
+			return i.scratch, nil
+		}
+	}
+
+	// Find the row that the entry names.
+	key, err := format.indexedRowKey(i.entries.Key(), value)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +324,7 @@ func (i *tableLookupIter) row(ctx *sql.Context) (sql.Row, error) {
 	if !i.rows.Valid() || !bytes.Equal(i.rows.Key(), key) {
 		return nil, errors.Errorf("index %s names a row that table %s lacks (key %x)", i.part.index.name, i.table.name, key)
 	}
-	return i.table.iteratorRow(GetDbContext(ctx), ctx, i.rows)
+	return i.table.iteratorRow(GetDbContext(ctx), ctx, i.rows, i.only)
 }
 
 // matches reports whether row holds the leading values of one of the SQL ranges

@@ -242,9 +242,15 @@ func (t *Table) Partitions(ctx *sql.Context) (sql.PartitionIter, error) {
 //
 // A lookup partition reads its rows through an index.
 func (t *Table) PartitionRows(ctx *sql.Context, part sql.Partition) (sql.RowIter, error) {
+	return t.partitionRows(ctx, part, nil)
+}
+
+// partitionRows returns the values at ordinals of a partition's rows, or whole
+// rows for nil ordinals.
+func (t *Table) partitionRows(ctx *sql.Context, part sql.Partition, ordinals []int) (sql.RowIter, error) {
 	// Read the rows of an index lookup.
 	if lookup, ok := part.(*tableLookupPartition); ok {
-		return t.lookupRows(ctx, lookup)
+		return t.lookupRows(ctx, lookup, ordinals)
 	}
 
 	// Open an ordinary storage partition for a full table scan.
@@ -252,7 +258,7 @@ func (t *Table) PartitionRows(ctx *sql.Context, part sql.Partition) (sql.RowIter
 	if !ok {
 		return nil, ErrUnexpectedType
 	}
-	return pt.IterateRows(ctx)
+	return pt.iterateRows(ctx, ordinals)
 }
 
 // rowPartition returns the partition that stores every row. BuildTable creates

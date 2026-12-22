@@ -389,7 +389,7 @@ func (i *TableEditor) findKeylessKey(ctx *sql.Context, part *TablePartition, pre
 	it := tree.BlockIterate(GetDbContext(ctx), prefix, true, false)
 	defer it.Close()
 	for it.Next() {
-		existing, err := i.t.iteratorRow(GetDbContext(ctx), ctx, it)
+		existing, err := i.t.iteratorRow(GetDbContext(ctx), ctx, it, nil)
 		if err != nil {
 			return nil, err
 		}

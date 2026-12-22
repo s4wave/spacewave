@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/s4wave/spacewave/db/block"
@@ -146,7 +147,7 @@ func (t *Table) treeRow(sctx *sql.Context, tree kvtx.BlockTx, key []byte) (sql.R
 		if err != nil || cursor == nil {
 			return nil, err
 		}
-		return t.blockRow(ctx, sctx, cursor)
+		return t.blockRow(ctx, sctx, cursor, nil)
 	}
 
 	// Decode the row from the tree.
@@ -154,17 +155,18 @@ func (t *Table) treeRow(sctx *sql.Context, tree kvtx.BlockTx, key []byte) (sql.R
 	if err != nil || !found {
 		return nil, err
 	}
-	return t.encodedRow(ctx, sctx, data, func() (*block.Cursor, error) {
+	return t.encodedRow(ctx, sctx, data, nil, func() (*block.Cursor, error) {
 		return tree.GetCursorAtKey(ctx, key)
 	})
 }
 
 // iteratorRow decodes the row at the iterator's position. ctx covers storage
-// reads and sctx is the query that checks the row.
-func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.BlockIterator) (sql.Row, error) {
+// reads and sctx is the query that checks the row. only names the columns to
+// decode, and the rest are nil. A nil only decodes every column.
+func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.BlockIterator, only []int) (sql.Row, error) {
 	// Follow the reference to a row block.
 	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
-		return t.blockRow(ctx, sctx, it.ValueCursor())
+		return t.blockRow(ctx, sctx, it.ValueCursor(), only)
 	}
 
 	// Decode the row from the tree.
@@ -172,28 +174,31 @@ func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.Bloc
 	if err != nil {
 		return nil, err
 	}
-	return t.encodedRow(ctx, sctx, data, func() (*block.Cursor, error) {
+	return t.encodedRow(ctx, sctx, data, only, func() (*block.Cursor, error) {
 		return it.ValueCursor(), nil
 	})
 }
 
-// blockRow decodes the row block at cursor.
-func (t *Table) blockRow(ctx context.Context, sctx *sql.Context, cursor *block.Cursor) (sql.Row, error) {
+// blockRow decodes the columns at only, or every column for nil, of the row
+// block at cursor.
+func (t *Table) blockRow(ctx context.Context, sctx *sql.Context, cursor *block.Cursor, only []int) (sql.Row, error) {
 	// Detach the cursor so the decoded row outlives the tree transaction.
 	cursor = cursor.DetachTransaction()
 	stored, err := UnmarshalTableRow(ctx, cursor)
 	if err != nil {
 		return nil, err
 	}
-	return t.checkedRow(ctx, sctx, stored, cursor)
+	return t.checkedRow(ctx, sctx, stored, cursor, only)
 }
 
-// encodedRow decodes a row from the bytes its key holds. locate returns the
-// cursor at the row's block, which only a row with chunked values has.
+// encodedRow decodes the columns at only, or every column for nil, of a row from
+// the bytes its key holds. locate returns the cursor at the row's block, which
+// only a row with chunked values has.
 func (t *Table) encodedRow(
 	ctx context.Context,
 	sctx *sql.Context,
 	data []byte,
+	only []int,
 	locate func() (*block.Cursor, error),
 ) (sql.Row, error) {
 	// Decode the row, which copies what it keeps from data.
@@ -202,7 +207,7 @@ func (t *Table) encodedRow(
 		return nil, err
 	}
 	if !stored.readsThroughCursor() {
-		return t.checkedRow(ctx, sctx, stored, nil)
+		return t.checkedRow(ctx, sctx, stored, nil, only)
 	}
 
 	// Read the chunked values through the row's own block.
@@ -213,18 +218,46 @@ func (t *Table) encodedRow(
 	if cursor == nil {
 		return nil, block.ErrNotFound
 	}
-	return t.blockRow(ctx, sctx, cursor)
+	return t.blockRow(ctx, sctx, cursor, only)
 }
 
-// checkedRow converts a stored row to SQL values and checks them against the
-// table schema. cursor locates the row's block when it has one.
-func (t *Table) checkedRow(ctx context.Context, sctx *sql.Context, stored *TableRow, cursor *block.Cursor) (sql.Row, error) {
-	row, err := stored.FetchSqlRow(ctx, cursor)
+// checkedRow converts the columns at only, or every column for nil, of a stored
+// row to SQL values and checks them against the table schema. cursor locates the
+// row's block when it has one.
+func (t *Table) checkedRow(
+	ctx context.Context,
+	sctx *sql.Context,
+	stored *TableRow,
+	cursor *block.Cursor,
+	only []int,
+) (sql.Row, error) {
+	// Check a whole row at once.
+	if only == nil {
+		row, err := stored.FetchSqlRow(ctx, cursor)
+		if err != nil {
+			return nil, err
+		}
+		if err := t.schema.CheckRow(sctx, row); err != nil {
+			return nil, err
+		}
+		return row, nil
+	}
+
+	// Require the schema's width, so every column has a place in the row.
+	schema := t.schema.Schema
+	if count := len(stored.GetColumns()); count != len(schema) {
+		return nil, sql.ErrUnexpectedRowLength.New(len(schema), count)
+	}
+	row, err := stored.fetchSqlColumns(ctx, cursor, only)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.schema.CheckRow(sctx, row); err != nil {
-		return nil, err
+
+	// Check the columns that were read.
+	for _, ord := range only {
+		if !schema[ord].Check(sctx, row[ord]) {
+			return nil, sql.ErrUnexpectedType.New(ord, fmt.Sprintf("%T", row[ord]))
+		}
 	}
 	return row, nil
 }

@@ -471,11 +471,6 @@ func (idx *tableIndex) CanSupportOrderBy(expr sql.Expression) bool {
 	return false
 }
 
-// CoversColumns reports false because this index reads the underlying table.
-func (idx *tableIndex) CoversColumns([]string) bool {
-	return false
-}
-
 // PrefixLengths returns the key prefix length of each column, or zero for the
 // whole value.
 func (idx *tableIndex) PrefixLengths() []uint16 {

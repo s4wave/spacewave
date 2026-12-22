@@ -19,6 +19,8 @@ type TablePartitionRowIter struct {
 	it kvtx.BlockIterator
 	// table decodes the rows and checks them against its schema.
 	table *Table
+	// ordinals are the columns to return, or nil for whole rows.
+	ordinals []int
 }
 
 // NewTablePartitionRowIter constructs a table partition row iterator.
@@ -48,11 +50,11 @@ func (i *TablePartitionRowIter) GetRow(sctx *sql.Context) (sql.Row, error) {
 	}
 
 	// Decode the row in the format its table stores.
-	row, err := i.table.iteratorRow(i.ctx, sctx, i.it)
+	row, err := i.table.iteratorRow(i.ctx, sctx, i.it, i.ordinals)
 	if err != nil {
 		return nil, errors.Wrapf(err, "table partition row (key %x)", i.it.Key())
 	}
-	return row, nil
+	return projectRow(row, i.ordinals), nil
 }
 
 // Next retrieves the next row, or io.EOF after the partition is exhausted.

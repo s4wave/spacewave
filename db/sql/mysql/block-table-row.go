@@ -54,15 +54,30 @@ func (r *TableRow) readsThroughCursor() bool {
 // FetchSqlRow converts the encoded columns into a sql.Row of Go values, which
 // the caller checks against its schema.
 func (r *TableRow) FetchSqlRow(ctx context.Context, bcs *block.Cursor) (sql.Row, error) {
+	return r.fetchSqlColumns(ctx, bcs, nil)
+}
+
+// fetchSqlColumns converts the columns at only into a row as wide as the stored
+// one, leaving the others nil. A nil only converts every column.
+func (r *TableRow) fetchSqlColumns(ctx context.Context, bcs *block.Cursor, only []int) (sql.Row, error) {
 	// Size the SQL row to the stored columns.
 	rowCols := r.GetColumns()
 	cols := make(sql.Row, len(rowCols))
+	count := len(rowCols)
+	if only != nil {
+		count = len(only)
+	}
 
 	// Decode each stored column into its SQL row position. Only a chunked
 	// blob reads through a cursor, so the column set is followed at the
 	// first one and rows of scalars and inline blobs follow none.
 	var colSet *sbset.SubBlockSet
-	for i, col := range rowCols {
+	for n := range count {
+		i := n
+		if only != nil {
+			i = only[n]
+		}
+		col := rowCols[i]
 		var colcs *block.Cursor
 		if col.readsThroughCursor() {
 			if colSet == nil {

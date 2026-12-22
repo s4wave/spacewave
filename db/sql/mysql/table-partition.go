@@ -68,12 +68,27 @@ func (p *TablePartition) treeCursor() *block.Cursor {
 
 // IterateRows returns a row iterator.
 func (p *TablePartition) IterateRows(ctx *sql.Context) (sql.RowIter, error) {
+	return p.iterateRows(ctx, nil)
+}
+
+// iterateRows returns an iterator over the values at ordinals of each row, or
+// over whole rows for nil ordinals.
+func (p *TablePartition) iterateRows(ctx *sql.Context, ordinals []int) (sql.RowIter, error) {
+	// Open the tree for the life of the iterator.
 	cctx := GetDbContext(ctx)
 	tx, err := p.BuildTreeTx(cctx, false)
 	if err != nil {
 		return nil, err
 	}
-	return NewTablePartitionRowIter(cctx, tx, p.table)
+
+	// Narrow the rows as they are read.
+	rows, err := NewTablePartitionRowIter(cctx, tx, p.table)
+	if err != nil {
+		tx.Discard()
+		return nil, err
+	}
+	rows.ordinals = ordinals
+	return rows, nil
 }
 
 // _ is a type assertion
