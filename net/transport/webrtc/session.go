@@ -77,7 +77,8 @@ type sessionTracker struct {
 	key string
 	// peerID is the parsed remote peer id.
 	peerID peer.ID
-	// peerPub is the remote peer public key.
+	// peerPub is the key the remote peer ID embeds, or nil for an ID that only
+	// hashes its key.
 	peerPub crypto.PubKey
 	// offerer indicates the local peer offers and the remote peer answers.
 	offerer bool
@@ -89,6 +90,10 @@ type sessionTracker struct {
 	// signals are the attached signaling sessions with the remote peer, in
 	// attach order.
 	signals []*attachedSignal
+	// peerKem is the key a remote peer without peerPub announced, or nil.
+	peerKem crypto.KemPubKey
+	// keyRequests counts the times the remote peer asked for the local key.
+	keyRequests uint64
 	// dialers counts the DialPeer calls waiting for a link.
 	dialers int
 	// link is the current link, if any.
@@ -110,6 +115,15 @@ type attachedSignal struct {
 	// epoch is the last presence epoch the session reported. The tracker's
 	// w.bcast guards it.
 	epoch uint64
+	// announced is the last epoch the local key was announced in. The tracker's
+	// w.bcast guards it.
+	announced uint64
+	// answered is the tracker's keyRequests at that announcement. The tracker's
+	// w.bcast guards it.
+	answered uint64
+	// asked is the last epoch the remote key was asked for in. The tracker's
+	// w.bcast guards it.
+	asked uint64
 }
 
 // presence identifies one presence epoch of the remote peer on one signaling
@@ -187,6 +201,11 @@ func (s *sessionTracker) addSignal(ctx context.Context, id uint32, session signa
 			}
 		}
 	}()
+
+	// Exchange the keys the peers cannot read from each other's IDs.
+	if s.w.peerKey != nil || s.peerPub == nil {
+		go s.exchangeKeys(ctx, sig)
+	}
 }
 
 // removeSignal detaches the signaling session with the directive value id.
@@ -419,8 +438,17 @@ func (s *sessionTracker) sendSignal(
 		}
 	}()
 
-	// Encode the signal for the remote peer before transmission.
-	msgEnc, err := EncodeWebRtcSignal(sig, s.peerPub)
+	// Encode the signal for the remote peer once both peers know the keys.
+	kemPub, err := s.awaitPeerKeys(ctx, sess)
+	if err != nil {
+		return err
+	}
+	var msgEnc []byte
+	if s.peerPub != nil {
+		msgEnc, err = EncodeWebRtcSignal(sig, s.peerPub)
+	} else {
+		msgEnc, err = EncodeWebRtcSignalWithKem(sig, kemPub)
+	}
 	if err != nil {
 		return pkgerrors.Wrap(err, "encode web rtc signal")
 	}

@@ -28,21 +28,31 @@
 (* closing an unheld link, so it needs the local side not dialing.         *)
 (* Construction retry pauses collapse into a flag that clears fairly.      *)
 (*                                                                         *)
+(* Signals are sealed to the remote peer's key. A peer in Hashed has an id *)
+(* that only hashes its key, so it announces the key in each presence      *)
+(* epoch before it sends anything else (exchangeKeys). A peer sends        *)
+(* nothing else until it knows the remote key (sendSignal). A peer without *)
+(* the remote key asks for it once in each epoch, and a peer that is asked *)
+(* announces its key again. A transport that restarts on a running         *)
+(* signaling client loses the key within the epoch.                        *)
+(*                                                                         *)
 (* Bounds: DialerSets the sets of peers dialing at the start, Toggles dial *)
 (* changes, Fails PeerConnection failures, ConstructFails construction     *)
-(* failures, Closes local closes, Rejoins presence changes.                *)
+(* failures, Closes local closes, Rejoins presence changes, Restarts       *)
+(* transport restarts.                                                     *)
 (* SessionNegotiation.cfg checks the failure and close faults from every   *)
 (* initial dialer set; SessionNegotiation-toggle.cfg adds one dial change  *)
 (* with local closes; SessionNegotiation-rejoin.cfg checks one presence    *)
 (* change with exactly one peer dialing, the case where a dropped opening  *)
-(* signal strands the dialer. The faults are split across configs to keep  *)
-(* each search small. TypeOK bounds the session ids and queue              *)
+(* signal strands the dialer; SessionNegotiation-restart.cfg checks one    *)
+(* restart with both peers dialing. The faults are split across configs to *)
+(* keep each search small. TypeOK bounds the session ids and queue         *)
 (* lengths the protocol reaches (MaxPC, MaxQ) without guarding any action, *)
 (* so a negotiation livelock surfaces as a TypeOK failure.                 *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
-CONSTANTS DialerSets, Toggles, Fails, ConstructFails, Closes, Rejoins, MaxPC, MaxQ
+CONSTANTS Hashed, DialerSets, Toggles, Fails, ConstructFails, Closes, Rejoins, Restarts, MaxPC, MaxQ
 
 Peers == {1, 2}
 Other(p) == 3 - p
@@ -51,8 +61,10 @@ IsOfferer(p) == p < Other(p)
 NoMsg == [t |-> "none", oid |-> 0, from |-> 0]
 Req(pc) == [t |-> "req", oid |-> 0, from |-> pc]
 Offer(pc) == [t |-> "offer", oid |-> pc, from |-> pc]
+Key == [t |-> "key", oid |-> 0, from |-> 0]
+Ask == [t |-> "ask", oid |-> 0, from |-> 0]
 Answer(oid, pc) == [t |-> "answer", oid |-> oid, from |-> pc]
-Msgs == {NoMsg} \cup [t : {"req", "offer", "answer"}, oid : 0..MaxPC, from : 0..MaxPC]
+Msgs == {NoMsg, Key, Ask} \cup [t : {"req", "offer", "answer"}, oid : 0..MaxPC, from : 0..MaxPC]
 
 VARIABLES
     dialing,   \* a local caller holds a DialPeer
@@ -71,12 +83,18 @@ VARIABLES
     held,      \* offerer: last RequestOffer read before an answer landed
     ch,        \* in-order signals addressed to each peer
     nextPc,    \* next fresh PeerConnection id
+    known,     \* the peer holds the remote peer's key
+    ann,       \* presence epoch the peer last announced its key in, 0 for none
+    asked,     \* presence epoch the peer last asked for the remote key in
+    restarts,
     toggles, fails, cfails, closes, rejoins
 
+keyVars == <<known, ann, asked, restarts>>
 sessVars == <<st, pcid, sepoch, sent, lo, rem, pend, held>>
 envVars == <<dialing, presence, epoch, toggles, fails, cfails, closes, rejoins>>
 vars == <<dialing, presence, epoch, spent, first, pause, st, pcid, sepoch, sent, lo,
-          rem, pend, held, ch, nextPc, toggles, fails, cfails, closes, rejoins>>
+          rem, pend, held, ch, nextPc, known, ann, asked, restarts, toggles, fails, cfails, closes,
+          rejoins>>
 
 TypeOK ==
     /\ dialing \in [Peers -> BOOLEAN]
@@ -95,6 +113,9 @@ TypeOK ==
     /\ held \in [Peers -> Msgs]
     /\ \A p \in Peers : Len(ch[p]) <= MaxQ /\ \A i \in 1..Len(ch[p]) : ch[p][i] \in Msgs
     /\ nextPc \in 1..(MaxPC + 1)
+    /\ known \in [Peers -> BOOLEAN]
+    /\ ann \in [Peers -> 0..(Rejoins + 1)]
+    /\ asked \in [Peers -> 0..(Rejoins + 1)]
 
 Init ==
     /\ \E D \in DialerSets : dialing = [p \in Peers |-> p \in D]
@@ -113,9 +134,38 @@ Init ==
     /\ held = [p \in Peers |-> NoMsg]
     /\ ch = [p \in Peers |-> <<>>]
     /\ nextPc = 1
+    /\ known = [p \in Peers |-> Other(p) \notin Hashed]
+    /\ ann = [p \in Peers |-> 0]
+    /\ asked = [p \in Peers |-> 0]
+    /\ restarts = 0
     /\ toggles = 0 /\ fails = 0 /\ cfails = 0 /\ closes = 0 /\ rejoins = 0
 
 Send(c, q, m) == [c EXCEPT ![q] = Append(@, m)]
+
+\* exchangeKeys: the first signal of each presence epoch, sent again when asked.
+Announced(p) == p \in Hashed => ann[p] = epoch[p]
+Announce(p) ==
+    /\ ~Announced(p)
+    /\ ann' = [ann EXCEPT ![p] = epoch[p]]
+    /\ ch' = Send(ch, Other(p), Key)
+    /\ UNCHANGED <<sessVars, first, spent, pause, nextPc, known, asked, restarts>> /\ UNCHANGED envVars
+
+\* exchangeKeys: ask for an unknown remote key once in each epoch.
+AskKey(p) ==
+    /\ ~known[p] /\ asked[p] # epoch[p]
+    /\ asked' = [asked EXCEPT ![p] = epoch[p]]
+    /\ ch' = Send(ch, Other(p), Ask)
+    /\ UNCHANGED <<sessVars, first, spent, pause, nextPc, known, ann, restarts>> /\ UNCHANGED envVars
+
+\* The signal handler keeps an announced key, has an asked key announced again
+\* and hands on every other signal.
+KeyNext(p) == ch[p] # <<>> /\ Head(ch[p]) \in {Key, Ask}
+RecvKey(p) ==
+    /\ KeyNext(p)
+    /\ known' = [known EXCEPT ![p] = @ \/ Head(ch[p]) = Key]
+    /\ ann' = [ann EXCEPT ![p] = IF Head(ch[p]) = Ask THEN 0 ELSE @]
+    /\ ch' = [ch EXCEPT ![p] = Tail(@)]
+    /\ UNCHANGED <<sessVars, first, spent, pause, nextPc, asked, restarts>> /\ UNCHANGED envVars
 
 \* The PeerConnections of both sessions hold each other's descriptions.
 Paired ==
@@ -178,6 +228,7 @@ PauseEnd(p) ==
 \* signal is processed first.
 Negotiate(p) ==
     /\ st[p] = "neg" /\ ~sent[p] /\ pend[p] = NoMsg
+    /\ known[p] /\ Announced(p)
     /\ sent' = [sent EXCEPT ![p] = TRUE]
     /\ IF IsOfferer(p)
          THEN /\ lo' = [lo EXCEPT ![p] = TRUE]
@@ -187,7 +238,7 @@ Negotiate(p) ==
     /\ UNCHANGED <<st, pcid, sepoch, rem, pend, held, first, spent, pause, nextPc>>
     /\ UNCHANGED envVars
 
-HasMsg(p) == pend[p] # NoMsg \/ ch[p] # <<>>
+HasMsg(p) == pend[p] # NoMsg \/ (ch[p] # <<>> /\ ~KeyNext(p))
 Msg(p) == IF pend[p] # NoMsg THEN pend[p] ELSE Head(ch[p])
 Consume(p) == IF pend[p] # NoMsg THEN ch ELSE [ch EXCEPT ![p] = Tail(@)]
 ClearPend(p) == pend' = [pend EXCEPT ![p] = NoMsg]
@@ -242,7 +293,7 @@ RecvAnswerer(p, m, c) ==
            /\ EndSess(p, FALSE, NoMsg)
 
 Recv(p) ==
-    /\ st[p] # "idle" /\ HasMsg(p)
+    /\ st[p] # "idle" /\ HasMsg(p) /\ Announced(p)
     /\ IF IsOfferer(p)
          THEN RecvOfferer(p, Msg(p), Consume(p))
          ELSE RecvAnswerer(p, Msg(p), Consume(p))
@@ -250,7 +301,7 @@ Recv(p) ==
 
 \* execute between sessions: keep an opening signal, drop the rest.
 RecvIdle(p) ==
-    /\ st[p] = "idle" /\ ch[p] # <<>>
+    /\ st[p] = "idle" /\ ch[p] # <<>> /\ ~KeyNext(p)
     /\ ch' = [ch EXCEPT ![p] = Tail(@)]
     /\ first' = [first EXCEPT ![p] = IF Opens(p, Head(ch[p])) THEN Head(ch[p]) ELSE @]
     /\ UNCHANGED <<sessVars, spent, pause, nextPc>> /\ UNCHANGED envVars
@@ -316,6 +367,18 @@ Observe(p) ==
     /\ epoch' = [epoch EXCEPT ![p] = presence]
     /\ UNCHANGED <<sessVars, first, spent, pause, ch, nextPc, dialing, presence, toggles, fails, cfails, closes, rejoins>>
 
+\* Environment: a transport restarts on a running signaling client. It loses its
+\* session and the remote key, and the presence epoch stays.
+Restart(p) ==
+    /\ restarts < Restarts
+    /\ restarts' = restarts + 1
+    /\ EndSess(p, TRUE, NoMsg)
+    /\ pause' = [pause EXCEPT ![p] = FALSE]
+    /\ known' = [known EXCEPT ![p] = Other(p) \notin Hashed]
+    /\ ann' = [ann EXCEPT ![p] = 0]
+    /\ asked' = [asked EXCEPT ![p] = 0]
+    /\ UNCHANGED <<ch, nextPc>> /\ UNCHANGED envVars
+
 System(p) ==
     \/ Start(p) \/ PauseEnd(p) \/ Negotiate(p) \/ Recv(p) \/ RecvIdle(p)
     \/ Link(p) \/ EpochEnd(p) \/ OrphanEnd(p) \/ Observe(p)
@@ -323,19 +386,24 @@ System(p) ==
 Env(p) ==
     \/ ConstructFail(p) \/ PCFail(p) \/ LocalClose(p) \/ Toggle(p)
 
-Next == Rejoin \/ \E p \in Peers : System(p) \/ Env(p)
+Next ==
+    \/ (Rejoin \/ \E p \in Peers : System(p) \/ Env(p)) /\ UNCHANGED keyVars
+    \/ \E p \in Peers : Announce(p) \/ AskKey(p) \/ RecvKey(p) \/ Restart(p)
 
 Fairness ==
     \A p \in Peers :
-        /\ WF_vars(Start(p))
-        /\ WF_vars(PauseEnd(p))
-        /\ WF_vars(Negotiate(p))
-        /\ WF_vars(Recv(p))
-        /\ WF_vars(RecvIdle(p))
-        /\ WF_vars(Link(p))
-        /\ WF_vars(EpochEnd(p))
-        /\ WF_vars(OrphanEnd(p))
-        /\ WF_vars(Observe(p))
+        /\ WF_vars(Start(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(PauseEnd(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(Negotiate(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(Recv(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(RecvIdle(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(Link(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(EpochEnd(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(OrphanEnd(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(Observe(p) /\ UNCHANGED keyVars)
+        /\ WF_vars(Announce(p))
+        /\ WF_vars(AskKey(p))
+        /\ WF_vars(RecvKey(p))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -343,7 +411,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* Only the offerer offers; only the answerer requests and answers.
 RolesFixed ==
     \A p \in Peers : \A i \in 1..Len(ch[p]) :
-        ch[p][i].t \in (IF IsOfferer(p) THEN {"req", "answer"} ELSE {"offer"})
+        ch[p][i] \notin {Key, Ask} => ch[p][i].t \in (IF IsOfferer(p) THEN {"req", "answer"} ELSE {"offer"})
 
 \* The answerer requests an offer only before it holds a remote
 \* description, so no request trails its PeerConnection's answer.
@@ -353,6 +421,12 @@ RequestBeforeAnswer ==
             /\ rem[p] # ch[p][i].from
             /\ \A j \in 1..(i - 1) :
                    ~(ch[p][j].t = "answer" /\ ch[p][j].from = ch[p][i].from)
+
+\* A peer that reads a signal can answer it: the remote key came first. A
+\* restarted peer asks for the key instead, so its config omits this.
+KeyBeforeSignal ==
+    \A p \in Peers : \A i \in 1..Len(ch[p]) :
+        ch[p][i] \notin {Key, Ask} => known[p] \/ \E j \in 1..(i - 1) : ch[p][j] = Key
 
 \* A published link rests on an applied remote description.
 LinkedHasRemote == \A p \in Peers : st[p] = "linked" => rem[p] # 0

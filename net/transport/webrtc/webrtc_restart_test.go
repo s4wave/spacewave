@@ -38,24 +38,33 @@ const restartReconnectBound = 15 * time.Second
 // client while the link stays up, as a hosted signaling websocket does when
 // it reconnects. The survivor must then signal the restarted peer through the
 // new client instead of the closed one.
+//
+// Each case also runs between peers whose IDs only hash their keys. A restarted
+// transport has lost the key of the survivor, which stays present throughout.
 func TestTransportPeerRestartReconnects(t *testing.T) {
-	for _, restart := range []int{0, 2} {
-		for _, reconnect := range []bool{false, true} {
-			name := fmt.Sprintf("restart-p%d", restart)
-			if reconnect {
-				name += "-after-signaling-reconnect"
+	for _, hashed := range []bool{false, true} {
+		for _, restart := range []int{0, 2} {
+			for _, reconnect := range []bool{false, true} {
+				name := fmt.Sprintf("restart-p%d", restart)
+				if reconnect {
+					name += "-after-signaling-reconnect"
+				}
+				if hashed {
+					name += "-hashed"
+				}
+				t.Run(name, func(t *testing.T) {
+					testTransportPeerRestart(t, restart, reconnect, hashed)
+				})
 			}
-			t.Run(name, func(t *testing.T) {
-				testTransportPeerRestart(t, restart, reconnect)
-			})
 		}
 	}
 }
 
 // testTransportPeerRestart links p0 and p2 over WebRTC, optionally restarts
 // the signaling client of the surviving peer, restarts the transport of peer
-// restart, and requires the link to return in time.
-func testTransportPeerRestart(t *testing.T, restart int, reconnectSignaling bool) {
+// restart, and requires the link to return in time. The peers have post-quantum
+// identities when hashed is set.
+func testTransportPeerRestart(t *testing.T, restart int, reconnectSignaling, hashed bool) {
 	// Configure logging for transport negotiation and recovery.
 	ctx := t.Context()
 	log := logrus.New()
@@ -68,14 +77,17 @@ func testTransportPeerRestart(t *testing.T, restart int, reconnectSignaling bool
 
 	// Construct the endpoint peers and the signaling server between them.
 	g := graph.NewGraph()
-	addPeer := func() *graph.Peer {
+	addPeer := func(hashed bool) *graph.Peer {
+		if hashed {
+			return addHashedPeer(t, g)
+		}
 		p, err := graph.GenerateAddPeer(ctx, g)
 		if err != nil {
 			t.Fatal(err.Error())
 		}
 		return p
 	}
-	p0, p1, p2 := addPeer(), addPeer(), addPeer()
+	p0, p1, p2 := addPeer(hashed), addPeer(false), addPeer(hashed)
 	p1.AddFactory(func(b bus.Bus) controller.Factory { return signaling_server.NewFactory(b) })
 	p1.AddConfig("signaling-server", &signaling_server.Config{
 		Server: &stream_srpc_server.Config{

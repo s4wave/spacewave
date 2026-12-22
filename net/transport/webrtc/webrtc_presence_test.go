@@ -41,8 +41,16 @@ const unrefLinkLifetime = 12 * time.Second
 // A link held only by p0 comes up once: p2 closes it after its unreferenced
 // hold, and p0 does not dial again while p2 stays present. Once p2 also holds
 // it, one more link comes up and stays. When p2 leaves, p0 starts no session,
-// and when p2 returns the peers link once.
+// and when p2 returns the peers link once. A returned peer whose ID only hashes
+// its key learns the key of p0 again.
 func TestTransportLinksOnPresence(t *testing.T) {
+	t.Run("embedded", func(t *testing.T) { testTransportLinksOnPresence(t, false) })
+	t.Run("hashed", func(t *testing.T) { testTransportLinksOnPresence(t, true) })
+}
+
+// testTransportLinksOnPresence runs the test between peers with post-quantum
+// identities when hashed is set.
+func testTransportLinksOnPresence(t *testing.T, hashed bool) {
 	// Count transport log messages by transport address.
 	ctx := t.Context()
 	log := logrus.New()
@@ -58,14 +66,17 @@ func TestTransportLinksOnPresence(t *testing.T) {
 
 	// Construct the endpoint peers and the signaling server p1 between them.
 	g := graph.NewGraph()
-	addPeer := func() *graph.Peer {
+	addPeer := func(hashed bool) *graph.Peer {
+		if hashed {
+			return addHashedPeer(t, g)
+		}
 		p, err := graph.GenerateAddPeer(ctx, g)
 		if err != nil {
 			t.Fatal(err.Error())
 		}
 		return p
 	}
-	p0, p1, p2 := addPeer(), addPeer(), addPeer()
+	p0, p1, p2 := addPeer(hashed), addPeer(false), addPeer(hashed)
 
 	// Run the signaling server on p1 and point both signaling clients at it.
 	p1.AddFactory(func(b bus.Bus) controller.Factory { return signaling_server.NewFactory(b) })

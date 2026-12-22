@@ -90,22 +90,17 @@ func NewTestbed(ctx context.Context, le *logrus.Entry, opts TestbedOpts) (*Testb
 
 	// Start the peer controller unless peer setup is disabled.
 	if !opts.NoPeer {
-		peerConfig, err := peer_controller.NewConfigWithPrivKey(t.PrivKey)
+		// Mount the peer itself, since a configured key would lose its bundle.
+		p, err := peer.NewPeer(t.PrivKey)
 		if err != nil {
 			return nil, err
 		}
-		_, _, peerRef, err := bus.ExecOneOff(
-			ctx,
-			t.Bus,
-			resolver.NewLoadControllerWithConfig(peerConfig),
-			nil,
-			nil,
-		)
+		releasePeer, err := t.Bus.AddController(ctx, peer_controller.NewController(le, p), nil)
 		if err != nil {
 			t.Release()
 			return nil, err
 		}
-		rels = append(rels, peerRef.Release)
+		rels = append(rels, releasePeer)
 	}
 
 	// Start the echo stream controller unless echo is disabled.

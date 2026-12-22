@@ -102,7 +102,7 @@
     "name": "orphaned session never ends",
     "replace": [
       [
-        "        /\\ WF_vars(OrphanEnd(p))\n",
+        "        /\\ WF_vars(OrphanEnd(p) /\\ UNCHANGED keyVars)\n",
         ""
       ]
     ],
@@ -113,7 +113,7 @@
     "name": "link publication not fair",
     "replace": [
       [
-        "        /\\ WF_vars(Link(p))\n",
+        "        /\\ WF_vars(Link(p) /\\ UNCHANGED keyVars)\n",
         ""
       ]
     ],
@@ -124,7 +124,7 @@
     "name": "retry pause never ends",
     "replace": [
       [
-        "        /\\ WF_vars(PauseEnd(p))\n",
+        "        /\\ WF_vars(PauseEnd(p) /\\ UNCHANGED keyVars)\n",
         ""
       ]
     ],
@@ -163,5 +163,49 @@
     ],
     "expect": "DialerLinks",
     "config": "SessionNegotiation-rejoin.cfg"
+  },
+  {
+    "name": "a signal overtakes the key announcement",
+    "replace": [
+      [
+        "    /\\ known[p] /\\ Announced(p)\n",
+        "    /\\ known[p]\n"
+      ]
+    ],
+    "expect": "KeyBeforeSignal",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "a hashed peer never announces its key",
+    "replace": [
+      [
+        "        /\\ WF_vars(Announce(p))\n",
+        ""
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "a restarted peer never asks for the key",
+    "replace": [
+      [
+        "        /\\ WF_vars(AskKey(p))\n",
+        ""
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation-restart.cfg"
+  },
+  {
+    "name": "an asked peer does not announce its key again",
+    "replace": [
+      [
+        "IF Head(ch[p]) = Ask THEN 0 ELSE @",
+        "@"
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation-restart.cfg"
   }
 ]

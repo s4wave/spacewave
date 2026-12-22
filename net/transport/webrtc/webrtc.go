@@ -87,6 +87,9 @@ type WebRTC struct {
 	peerID peer.ID
 	// privKey is the local private key.
 	privKey crypto.PrivKey
+	// peerKey is the announcement of the local key, or nil when the local peer
+	// ID embeds the key.
+	peerKey []byte
 	// uuid is the unique id.
 	uuid uint64
 	// laddr is the local address.
@@ -142,6 +145,12 @@ func NewWebRTC(
 		return nil, err
 	}
 
+	// Encode the local key for remote peers that cannot read it from the ID.
+	peerKey, err := encodePeerKey(pKey)
+	if err != nil {
+		return nil, err
+	}
+
 	// Build the TLS identity used by signaling sessions.
 	identity, err := p2ptls.NewIdentity(pKey)
 	if err != nil {
@@ -175,6 +184,7 @@ func NewWebRTC(
 		tptType:    tptType,
 		peerID:     peerID,
 		privKey:    pKey,
+		peerKey:    peerKey,
 		uuid:       NewTransportUUID("webrtc-signal-rpc", peerID),
 		laddr:      peer.NewNetAddr(peerID),
 		handler:    c,

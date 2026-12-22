@@ -84,6 +84,23 @@ func (r *handleSignalPeerResolver) Resolve(ctx context.Context, handler directiv
 			return err
 		}
 
+		// Keep the key of a remote peer whose ID does not embed it.
+		if isPeerKey(data) {
+			kemPub, err := decodePeerKey(data, r.sess.GetRemotePeerID())
+			if err != nil {
+				r.t.le.WithError(err).Warnf("refused the key announced by %v", remotePeerIDStr)
+				return err
+			}
+			tkr.setPeerKey(kemPub)
+			continue
+		}
+
+		// Announce the local key again to a remote peer that lost it.
+		if string(data) == peerKeyRequest {
+			tkr.requestedKey()
+			continue
+		}
+
 		// The signature on the message was already verified.
 		sig, err := DecodeWebRtcSignal(data, r.t.privKey)
 		scrub.Scrub(data)
