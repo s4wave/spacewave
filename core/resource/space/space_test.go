@@ -13,8 +13,8 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/mailbox"
 	"github.com/s4wave/spacewave/core/resource/space/sharingstate"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -787,18 +787,24 @@ func (c *spaceRecordingResourceClient) client(t *testing.T, resourceID uint32) s
 
 var _ resource_server.ResourceClientContext = (*spaceRecordingResourceClient)(nil)
 
+// readOnlyMailboxOwner is an account that may not decide mailbox entries.
+type readOnlyMailboxOwner struct{ mailbox.Owner }
+
+// CanDecide refuses every decision.
+func (readOnlyMailboxOwner) CanDecide() bool { return false }
+
 // TestBridgeSharingMailboxReadsChangeBeforeStart checks that a mailbox change
 // between seeding the sharing state and starting the bridge reaches the state.
 func TestBridgeSharingMailboxReadsChangeBeforeStart(t *testing.T) {
 	// Seed the sharing state with no mailbox entries.
 	ctx := t.Context()
-	acc := &provider_spacewave.ProviderAccount{}
+	invites := mailbox.New(logrus.NewEntry(logrus.New()), readOnlyMailboxOwner{}, nil)
 	state := sharingstate.NewState(&sobject.SOState{}, nil, nil, nil)
 
 	// Deliver a pending entry before the bridge starts.
 	const soID = "so-1"
-	acc.ApplyMailboxEntryEvent(soID, &api.MailboxEntry{Id: 1, InviteId: "invite-1", Status: "pending"}, 1)
-	go bridgeSharingMailbox(ctx, state, acc, soID)
+	invites.Receive(soID, &api.MailboxEntry{Id: 1, InviteId: "invite-1", Status: "pending"}, 1)
+	go bridgeSharingMailbox(ctx, state, invites, soID)
 
 	// Wait for the sharing state to show the entry.
 	got := make(chan struct{})

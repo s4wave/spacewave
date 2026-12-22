@@ -17,7 +17,7 @@ func (t *sobjectTracker) fillParticipantAccounts(
 	cli *SessionClient,
 ) error {
 	// Only the owner may record accounts.
-	if !t.a.canAccessOwnerMailbox() {
+	if !t.a.canMutateCloudObjects() {
 		return nil
 	}
 	state, err := so.host.getHostState(ctx)

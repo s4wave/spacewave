@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -30,7 +29,6 @@ import (
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
-	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
 	"github.com/s4wave/spacewave/core/space"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/world"
@@ -104,12 +102,6 @@ type SessionResource struct {
 	cdnLookup func(sharedObjectID string) (sobject.SharedObject, *sobject.SharedObjectMeta)
 	// swRes is the cloud session sub-resource when backed by Spacewave Cloud.
 	swRes *SpacewaveSessionResource
-}
-
-// acceptedCloudInviteAccount refreshes discovery after accepting cloud admission.
-type acceptedCloudInviteAccount interface {
-	// RefreshSharedObjectList reloads the account's currently discoverable shared objects.
-	RefreshSharedObjectList(context.Context) error
 }
 
 // NewSessionResource creates a new SessionResource.
@@ -1640,15 +1632,9 @@ func (r *SessionResource) WithdrawSpaceJoinRequest(
 		}
 	case *provider_spacewave.ProviderAccount:
 		// The Space's mailbox holds a cloud request.
-		cli, err := acc.GetSessionClient()
-		if err != nil {
+		if err := withdrawCloudJoin(ctx, acc, acc.Mailbox(), cloudJoinRequest(inviteMsg, r.session.GetPeerId())); err != nil {
 			return nil, err
 		}
-		soID := inviteMsg.GetSharedObjectId()
-		if _, err := cli.WithdrawMailboxEntries(ctx, soID); err != nil {
-			return nil, err
-		}
-		acc.TrackMailboxRequest(soID, inviteMsg.GetInviteId(), r.session.GetPeerId().String(), "withdrawn")
 	default:
 		return nil, errors.New("unsupported provider type for join request withdrawal")
 	}
@@ -1717,94 +1703,10 @@ func (r *SessionResource) JoinSpaceViaInvite(
 			Result:         joinResult,
 		}, nil
 	case *provider_spacewave.ProviderAccount:
-		const inviteAcceptFastPathTimeout = time.Second
-
-		// Build the cloud join response and decode any targeted invitation.
-		// The cloud proves the account from the session, so it claims none.
-		joinResp, err := sobject_invite.BuildJoinResponse(inviteMsg.GetInviteId(), "", sessionKey)
-		if err != nil {
-			return nil, errors.Wrap(err, "build cloud join response")
-		}
-		var targetedEnvelope *api.TargetedInvitationEnvelope
-		if data := req.GetTargetedInvitationEnvelope(); len(data) > 0 {
-			targetedEnvelope = &api.TargetedInvitationEnvelope{}
-			if err := targetedEnvelope.UnmarshalVT(data); err != nil {
-				return nil, errors.Wrap(err, "unmarshal targeted invitation envelope")
-			}
-		}
-		cli, err := acc.GetSessionClient()
-		if err != nil {
-			return nil, err
-		}
-		acc.TrackMailboxRequest(
-			inviteMsg.GetSharedObjectId(),
-			inviteMsg.GetInviteId(),
-			r.session.GetPeerId().String(),
-			"pending",
-		)
-		submitResp, err := cli.SubmitMailboxEntry(ctx, inviteMsg.GetSharedObjectId(), &api.SubmitMailboxEntryRequest{
-			InviteId:         inviteMsg.GetInviteId(),
-			Token:            inviteMsg.GetToken(),
-			JoinResponse:     joinResp,
-			TargetedEnvelope: targetedEnvelope,
-		})
-		if err != nil {
-			return nil, err
-		}
-		status := submitResp.GetStatus()
-		if status != "" {
-			acc.TrackMailboxRequest(
-				inviteMsg.GetSharedObjectId(),
-				inviteMsg.GetInviteId(),
-				r.session.GetPeerId().String(),
-				status,
-			)
-		}
-		if status == "accepted" {
-			return acceptedCloudInviteJoinResponse(ctx, acc, inviteMsg.GetSharedObjectId())
-		}
-		waitCtx, waitCancel := context.WithTimeout(ctx, inviteAcceptFastPathTimeout)
-		defer waitCancel()
-		status, err = acc.WaitMailboxRequestDecision(
-			waitCtx,
-			inviteMsg.GetSharedObjectId(),
-			inviteMsg.GetInviteId(),
-			r.session.GetPeerId().String(),
-		)
-		if err == nil {
-			if status == "accepted" {
-				return acceptedCloudInviteJoinResponse(ctx, acc, inviteMsg.GetSharedObjectId())
-			}
-			if status == "rejected" {
-				return &s4wave_session.JoinSpaceViaInviteResponse{
-					SharedObjectId: inviteMsg.GetSharedObjectId(),
-					Result:         s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_REJECTED,
-				}, nil
-			}
-		} else if !errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
-		}
-		return &s4wave_session.JoinSpaceViaInviteResponse{
-			SharedObjectId: inviteMsg.GetSharedObjectId(),
-			Result:         s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_PENDING_OWNER_APPROVAL,
-		}, nil
+		return joinCloudSpace(ctx, acc, acc.Mailbox(), sessionKey, cloudJoinRequest(inviteMsg, r.session.GetPeerId()), req)
 	default:
 		return nil, errors.New("unsupported provider type for invite join")
 	}
-}
-
-func acceptedCloudInviteJoinResponse(
-	ctx context.Context,
-	acc acceptedCloudInviteAccount,
-	soID string,
-) (*s4wave_session.JoinSpaceViaInviteResponse, error) {
-	if err := acc.RefreshSharedObjectList(ctx); err != nil {
-		return nil, errors.Wrap(err, "refresh shared object list after accepted invite")
-	}
-	return &s4wave_session.JoinSpaceViaInviteResponse{
-		SharedObjectId: soID,
-		Result:         s4wave_session.JoinSpaceViaInviteResult_JoinSpaceViaInviteResult_ACCEPTED,
-	}, nil
 }
 
 // SetAppPluginIDs supplies application composition before the resource is published.

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aperturerobotics/util/broadcast"
@@ -173,4 +174,37 @@ func TestSeedWaiterContextCanceled(t *testing.T) {
 	if got := fetchN.Load(); got != 1 {
 		t.Fatalf("fetchFn called %d times, want 1", got)
 	}
+}
+
+// TestSeedWaiterOutlivesCanceledOwner proves a waiter fetches itself when the
+// caller it waited on gave up.
+func TestSeedWaiterOutlivesCanceledOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Start a fetch that only its caller's cancellation ends.
+		var seed Seed
+		var bcast broadcast.Broadcast
+		ownerCtx, cancel := context.WithCancel(t.Context())
+		go func() {
+			_ = seed.Run(ownerCtx, &bcast, func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			})
+		}()
+		synctest.Wait()
+
+		// Join it, then cancel its caller.
+		var fetched bool
+		done := make(chan error, 1)
+		go func() {
+			done <- seed.Run(t.Context(), &bcast, func(context.Context) error {
+				fetched = true
+				return nil
+			})
+		}()
+		synctest.Wait()
+		cancel()
+		if err := <-done; err != nil || !fetched {
+			t.Fatalf("waiter error = %v, fetched = %v", err, fetched)
+		}
+	})
 }

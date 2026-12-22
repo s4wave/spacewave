@@ -18,6 +18,8 @@ import (
 	plugin_space_runtime "github.com/s4wave/spacewave/core/plugin/space/runtime"
 	provider "github.com/s4wave/spacewave/core/provider"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/mailbox"
 	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/resource/space/hostplugin"
 	"github.com/s4wave/spacewave/core/resource/space/sharingstate"
@@ -294,27 +296,23 @@ func (r *SpaceResource) WatchSpaceSharingState(
 		defer releaseMailboxAcc()
 	}
 	soID := r.space.GetSharedObjectRef().GetProviderResourceRef().GetId()
+	var invites *mailbox.Mailbox
+	var mailboxEntries []*sharingstate.MailboxEntry
 	if swAcc != nil {
-		if _, err := swAcc.GetPendingMailboxEntriesCached(ctx, soID); err != nil {
-			r.le.WithError(err).Warn("failed to prime mailbox cache")
-		}
+		invites = swAcc.Mailbox()
+		mailboxEntries = loadSharingMailbox(ctx, r.le, invites, soID)
 	}
 	presentationState := loadSharingParticipantPresentationState(ctx, r.le, swAcc, soID)
 
 	// Fold the first snapshot of every source into one state.
-	var mailboxEntries []*sharingstate.MailboxEntry
-	if swAcc != nil {
-		snapshot, _ := swAcc.GetPendingMailboxEntriesSnapshot(soID)
-		mailboxEntries = sharingMailboxEntriesFromProto(snapshot)
-	}
 	state := sharingstate.NewState(soState, departing, mailboxEntries, presentationState)
 
 	// Bridge later source changes into the state.
 	bridgeCtx, cancelBridges := context.WithCancel(ctx)
 	defer cancelBridges()
 	go state.BridgeSOState(bridgeCtx, soStateCtr, readDeparting)
-	if swAcc != nil {
-		go bridgeSharingMailbox(bridgeCtx, state, swAcc, soID)
+	if invites != nil {
+		go bridgeSharingMailbox(bridgeCtx, state, invites, soID)
 	}
 	if jrh, ok := inviteHost.(sobject.JoinRequestHost); ok {
 		go state.BridgeJoinRequests(bridgeCtx, jrh.GetJoinRequestsCtr())
@@ -783,26 +781,33 @@ func (r *SpaceResource) contentsRuntimeConfig(ctx context.Context) *plugin_space
 	}
 }
 
+// loadSharingMailbox reads the pending mailbox entries of soID. When the read
+// fails it returns the entries the mailbox already holds.
+func loadSharingMailbox(ctx context.Context, le *logrus.Entry, invites *mailbox.Mailbox, soID string) []*sharingstate.MailboxEntry {
+	entries, err := invites.Pending(ctx, soID)
+	if err != nil {
+		le.WithError(err).Warn("failed to read the Space's mailbox")
+		entries = invites.Snapshot(soID)
+	}
+	return sharingMailboxEntriesFromProto(entries)
+}
+
 // bridgeSharingMailbox copies the pending mailbox entries of soID into state on
-// every account change until ctx ends.
-//
-// The mailbox cache is updated before the account broadcast fires, so taking
-// the wait channel before reading the cache cannot miss a change.
+// every mailbox change until ctx ends.
 func bridgeSharingMailbox(
 	ctx context.Context,
 	state *sharingstate.State,
-	swAcc *provider_spacewave.ProviderAccount,
+	invites *mailbox.Mailbox,
 	soID string,
 ) {
 	for {
-		// Take the wait channel before reading the mailbox cache.
-		waitCh := swAcc.ReadAccountState(nil)
+		// Take the wait channel before reading the entries.
+		waitCh := invites.Changed()
 
 		// Copy the current entries into the sharing state.
-		entries, _ := swAcc.GetPendingMailboxEntriesSnapshot(soID)
-		state.SetMailboxEntries(sharingMailboxEntriesFromProto(entries))
+		state.SetMailboxEntries(sharingMailboxEntriesFromProto(invites.Snapshot(soID)))
 
-		// Wait for the next account change.
+		// Wait for the next mailbox change.
 		select {
 		case <-ctx.Done():
 			return
@@ -933,17 +938,13 @@ func sharingSequencer(
 // sharingMailboxEntriesFromProto converts provider mailbox entries to sharing
 // state entries.
 func sharingMailboxEntriesFromProto(
-	entries []*s4wave_provider_spacewave.MailboxEntryInfo,
+	entries []*api.MailboxEntry,
 ) []*sharingstate.MailboxEntry {
 	if len(entries) == 0 {
 		return nil
 	}
 	out := make([]*sharingstate.MailboxEntry, 0, len(entries))
 	for _, entry := range entries {
-		if entry == nil {
-			out = append(out, nil)
-			continue
-		}
 		out = append(out, &sharingstate.MailboxEntry{
 			ID:        entry.GetId(),
 			InviteID:  entry.GetInviteId(),

@@ -97,7 +97,7 @@ func (e accountWSEvents) connected() {
 	acc.le.Debug("session ws connected; invalidating event-driven caches")
 	acc.resetSharedObjectLookup()
 	acc.BumpLocalEpoch()
-	acc.InvalidatePendingMailboxEntries()
+	acc.mailbox.Invalidate()
 	acc.InvalidateTargetedInvitations()
 	acc.orgs.Reload()
 
@@ -115,24 +115,20 @@ func (e accountWSEvents) connected() {
 	acc.bumpSelfRejoinSweepGeneration()
 }
 
-// inviteMailbox applies a received mailbox entry, then processes it.
+// inviteMailbox hands a received entry to the mailbox.
 func (e accountWSEvents) inviteMailbox(soID string, entry *api.MailboxEntry, updatedAt int64) {
-	// Apply a received entry, then process it.
 	if soID == "" || entry == nil {
 		return
 	}
 	e.acc.le.WithField("sobject-id", soID).
 		WithField("entry-id", entry.GetId()).
 		Debug("received mailbox add via ws notify")
-	e.acc.ApplyMailboxEntryEvent(soID, entry, updatedAt)
-	e.acc.triggerMailboxEntryAutoProcess(e.ctx, soID, entry)
+	e.acc.mailbox.Receive(soID, entry, updatedAt)
 }
 
-// inviteMailboxUpdate applies an updated mailbox entry, refreshes the shared
-// object list once the entry is accepted, then processes it.
+// inviteMailboxUpdate hands an updated entry to the mailbox and refreshes the
+// shared object list once the entry is accepted.
 func (e accountWSEvents) inviteMailboxUpdate(soID string, entry *api.MailboxEntry, updatedAt int64) {
-	// Apply an updated entry, refresh the list once it is accepted, then
-	// process it.
 	if soID == "" || entry == nil {
 		return
 	}
@@ -140,11 +136,10 @@ func (e accountWSEvents) inviteMailboxUpdate(soID string, entry *api.MailboxEntr
 		WithField("entry-id", entry.GetId()).
 		WithField("status", entry.GetStatus()).
 		Debug("received mailbox update via ws notify")
-	e.acc.ApplyMailboxEntryEvent(soID, entry, updatedAt)
+	e.acc.mailbox.Receive(soID, entry, updatedAt)
 	if entry.GetStatus() == "accepted" {
 		e.acc.invalidateSharedObjectList()
 	}
-	e.acc.triggerMailboxEntryAutoProcess(e.ctx, soID, entry)
 }
 
 // targetedInvitationsChanged reloads the targeted invitation inbox.

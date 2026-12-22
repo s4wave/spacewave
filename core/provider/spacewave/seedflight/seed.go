@@ -2,6 +2,7 @@ package seedflight
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aperturerobotics/util/broadcast"
 )
@@ -9,7 +10,8 @@ import (
 // Seed coordinates concurrent callers around a single fetch invocation.
 // The first caller runs the fetch function while waiters block on the supplied
 // broadcast and observe the same result. Once the fetch completes, a subsequent
-// Run call fires fetch again.
+// Run call fires fetch again. A waiter whose fetching caller gave up fetches
+// itself.
 //
 // Embed Seed next to the broadcast that already guards the related cache state.
 type Seed struct {
@@ -91,7 +93,7 @@ func (s *Seed) RunWhenReady(
 				err = s.lastErr
 			}
 		})
-		if done {
+		if done && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
 	}
