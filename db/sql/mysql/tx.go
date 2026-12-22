@@ -44,6 +44,9 @@ func (t *Tx) Commit(ctx context.Context) (cerr error) {
 	if t.commitOnce.CompareAndSwap(false, true) {
 		defer t.unlock()
 		t.bcs.SetBlock(t.root, true)
+		if err := t.flushTables(ctx); err != nil {
+			return err
+		}
 		res, _, err := t.tx.Write(ctx, true)
 		if err != nil {
 			cerr = err
@@ -110,10 +113,7 @@ func (t *Tx) openDatabaseLocked(ctx context.Context, name string, create, readOn
 		if !t.write {
 			return nil, tx.ErrNotWrite
 		}
-		_, rcs = t.root.InsertDatabase(name, nil, t.bcs)
-		t.bcs.SetBlock(t.root, true)
-		rcs = rcs.FollowRef(2, nil)                // follow ref field
-		rcs.SetBlock(NewDatabaseRootBlock(), true) // init empty db root
+		rcs = t.insertDatabaseLocked(name)
 	} else {
 		dsb, ok = nsb.(*RootDb)
 		if !ok {
@@ -123,10 +123,43 @@ func (t *Tx) openDatabaseLocked(ctx context.Context, name string, create, readOn
 	}
 
 	// Load the database root and retain its handle in the transaction.
-	ndb, err := NewDatabase(ctx, name, readOnly, rcs)
+	ndb, err := NewDatabase(ctx, name, readOnly, t.root.newTableFormat(), rcs)
 	if err != nil {
 		return nil, err
 	}
 	t.openDbs[name] = ndb
 	return ndb, nil
+}
+
+// insertDatabaseLocked adds an empty database to the catalog and returns the
+// cursor at its root. The first database fixes the format of the store's new
+// tables. The caller holds rmtx in a write transaction.
+func (t *Tx) insertDatabaseLocked(name string) *block.Cursor {
+	// Record the store's requested format while no database depends on it.
+	if format := t.store.tableFormat; format != 0 && len(t.root.GetDatabases()) == 0 {
+		t.root.TableFormat = format
+	}
+
+	// Insert the database record and initialize its root block.
+	_, rcs := t.root.InsertDatabase(name, nil, t.bcs)
+	t.bcs.SetBlock(t.root, true)
+	rcs = rcs.FollowRef(2, nil)
+	rcs.SetBlock(NewDatabaseRootBlock(), true)
+	return rcs
+}
+
+// flushTables applies the writes that open tables hold in their trees to the
+// block graph. Commit calls it before it writes the graph.
+func (t *Tx) flushTables(ctx context.Context) error {
+	for _, db := range t.openDbs {
+		if db == nil {
+			continue
+		}
+		for _, table := range db.tbls {
+			if err := table.flushTrees(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

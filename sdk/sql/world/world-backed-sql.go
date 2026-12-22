@@ -41,11 +41,12 @@ type WorldBackedSql struct {
 
 // NewWorldBackedSql opens a world-backed SQL database at the object's current
 // root. The database stages its writes until it publishes the root that
-// references them. Close releases the stage.
+// references them. Close releases the stage. opts configure the database.
 func NewWorldBackedSql(
 	ctx context.Context,
 	ws world.WorldState,
 	objectKey string,
+	opts ...sql_mysql.Option,
 ) (*WorldBackedSql, error) {
 	// Validate the World, storage cursor and SQL object key before opening the store.
 	if ws == nil {
@@ -76,7 +77,7 @@ func NewWorldBackedSql(
 		key:   objectKey,
 		stage: stage,
 	}
-	st.inner = sql_mysql.NewMysql(root, st.captureCommittedRoot)
+	st.inner = sql_mysql.NewMysql(root, st.captureCommittedRoot, opts...)
 	return st, nil
 }
 

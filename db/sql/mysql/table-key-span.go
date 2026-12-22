@@ -2,7 +2,6 @@ package mysql
 
 import (
 	"bytes"
-	"encoding/binary"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -10,7 +9,7 @@ import (
 
 // keySpan selects the keys under a prefix whose next component lies between
 // two inclusive bounds. Each bound is an encoded component: 0 for NULL, or 1
-// and an ordered word (see orderedWord). The span may select more keys than its
+// and an ordered value (see encodeKey). The span may select more keys than its
 // range, never fewer. The engine filters the rest because PreciseMatch is
 // false.
 type keySpan struct {
@@ -29,17 +28,17 @@ var (
 )
 
 // spanOf returns the keys of a column of typ that column selects. typ must be
-// an orderedType.
-func spanOf(ctx *sql.Context, typ sql.Type, column sql.MySQLRangeColumnExpr) keySpan {
+// one the format orders.
+func (f TableFormat) spanOf(ctx *sql.Context, typ sql.Type, column sql.MySQLRangeColumnExpr) keySpan {
 	// A lower cut at NULL starts at the prefix, so the span includes NULL.
 	var span keySpan
 	switch cut := column.LowerBound.(type) {
 	case sql.AboveNull:
 		span.lower = valueComponent
 	case sql.Below:
-		span.lower = boundComponent(ctx, typ, cut.Key, true)
+		span.lower = f.boundComponent(ctx, typ, cut.Key, true)
 	case sql.Above:
-		span.lower = boundComponent(ctx, typ, cut.Key, true)
+		span.lower = f.boundComponent(ctx, typ, cut.Key, true)
 	}
 
 	// An upper cut at AboveAll walks to the prefix's end.
@@ -47,21 +46,21 @@ func spanOf(ctx *sql.Context, typ sql.Type, column sql.MySQLRangeColumnExpr) key
 	case sql.BelowNull, sql.AboveNull:
 		span.upper = nullComponent
 	case sql.Below:
-		span.upper = boundComponent(ctx, typ, cut.Key, false)
+		span.upper = f.boundComponent(ctx, typ, cut.Key, false)
 	case sql.Above:
-		span.upper = boundComponent(ctx, typ, cut.Key, false)
+		span.upper = f.boundComponent(ctx, typ, cut.Key, false)
 	}
 	return span
 }
 
 // boundComponent encodes a range bound as an inclusive component bound that
-// holds every key of a value of typ within the range. Converting a number
+// holds every key of a value of typ within the range. Converting a number or time
 // rounds it to the nearest value of typ, which never passes the least value
 // above a lower bound or the greatest value below an upper bound. A bound past
 // either end of typ's range selects all or none of its values. GMS wraps a
 // negative into an unsigned type, so the converted value is not used there.
 // It returns nil, an open bound, when the key does not convert.
-func boundComponent(ctx *sql.Context, typ sql.Type, key any, lower bool) []byte {
+func (f TableFormat) boundComponent(ctx *sql.Context, typ sql.Type, key any, lower bool) []byte {
 	// Convert the bound as stored values were converted.
 	value, inRange, err := keyValue(ctx, typ, key)
 	if err != nil {
@@ -83,11 +82,11 @@ func boundComponent(ctx *sql.Context, typ sql.Type, key any, lower bool) []byte 
 	}
 
 	// Encode the converted value as a stored key component.
-	word, ok := orderedWord(value)
-	if !ok {
+	component, _, err := f.encodeKey(ctx, sql.Schema{{Type: typ}}, sql.Row{value}, nil)
+	if err != nil {
 		return nil
 	}
-	return binary.BigEndian.AppendUint64(bytes.Clone(valueComponent), word)
+	return component
 }
 
 // walk calls fn at each entry of it whose key is prefix followed by a component

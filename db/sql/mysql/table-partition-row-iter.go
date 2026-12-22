@@ -17,22 +17,22 @@ type TablePartitionRowIter struct {
 	tree kvtx.BlockTx
 	// it is the tree iterator.
 	it kvtx.BlockIterator
-	// schema is the table schema.
-	schema sql.Schema
+	// table decodes the rows and checks them against its schema.
+	table *Table
 }
 
 // NewTablePartitionRowIter constructs a table partition row iterator.
 func NewTablePartitionRowIter(
 	ctx context.Context,
 	tree kvtx.BlockTx,
-	schema sql.Schema,
+	table *Table,
 ) (*TablePartitionRowIter, error) {
 	it := tree.BlockIterate(ctx, nil, false, false)
 	return &TablePartitionRowIter{
-		ctx:    ctx,
-		tree:   tree,
-		it:     it,
-		schema: schema,
+		ctx:   ctx,
+		tree:  tree,
+		it:    it,
+		table: table,
 	}, nil
 }
 
@@ -47,29 +47,12 @@ func (i *TablePartitionRowIter) GetRow(sctx *sql.Context) (sql.Row, error) {
 		return nil, io.EOF
 	}
 
-	// Detach the row cursor so decoded values can be collected after the row
-	// read.
-	valueCs := i.it.ValueCursor().DetachTransaction()
-
-	// Decode the stored table row block at the detached value cursor.
-	tableRow, err := UnmarshalTableRow(i.ctx, valueCs)
+	// Decode the row in the format its table stores.
+	row, err := i.table.iteratorRow(i.ctx, sctx, i.it)
 	if err != nil {
-		return nil, errors.Wrapf(
-			err,
-			"unmarshal table partition row (key %x)", i.it.Key(),
-		)
+		return nil, errors.Wrapf(err, "table partition row (key %x)", i.it.Key())
 	}
-
-	// Fetch the decoded row values and check them against the table schema.
-	sqlRow, err := tableRow.FetchSqlRow(i.ctx, valueCs)
-	if err != nil {
-		return nil, err
-	}
-	if err := i.schema.CheckRow(sctx, sqlRow); err != nil {
-		return nil, err
-	}
-
-	return sqlRow, nil
+	return row, nil
 }
 
 // Next retrieves the next row, or io.EOF after the partition is exhausted.

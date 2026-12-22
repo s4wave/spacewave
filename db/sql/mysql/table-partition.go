@@ -7,7 +7,6 @@ import (
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
-	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 )
 
 // TablePartition is a table partition handle.
@@ -18,8 +17,8 @@ type TablePartition struct {
 	bcs *block.Cursor
 	// idx is the block index.
 	idx int
-	// schema is the table schema.
-	schema sql.Schema
+	// table owns the partition and the trees its transaction holds open.
+	table *Table
 }
 
 // NewTablePartition constructs a table partition handle.
@@ -28,25 +27,28 @@ type TablePartition struct {
 func NewTablePartition(
 	idx int,
 	t *TablePartitionRoot, bcs *block.Cursor,
-	schema sql.Schema,
+	table *Table,
 ) (*TablePartition, error) {
 	// ensure the partition impl is supported
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
 	return &TablePartition{
-		pt:     t,
-		bcs:    bcs,
-		idx:    idx,
-		schema: schema,
+		pt:    t,
+		bcs:   bcs,
+		idx:   idx,
+		table: table,
 	}, nil
 }
 
-// NewTablePartitionRoot constructs a new table partition root object.
-func NewTablePartitionRoot() *TablePartitionRoot {
-	return &TablePartitionRoot{
-		RowKeyValue: kvtx_block.NewKeyValueStore(0),
+// NewTablePartitionRoot constructs an empty table partition that stores rows of
+// schema in the format's tree.
+func NewTablePartitionRoot(format TableFormat, schema sql.Schema) (*TablePartitionRoot, error) {
+	rows, err := format.newRowTree(schema)
+	if err != nil {
+		return nil, err
 	}
+	return &TablePartitionRoot{RowKeyValue: rows}, nil
 }
 
 // Key returns the partition key.
@@ -54,24 +56,19 @@ func (p *TablePartition) Key() []byte {
 	return []byte(strconv.Itoa(p.idx))
 }
 
-// BuildTreeTx builds the avl tree transaction.
-func (p *TablePartition) BuildTreeTx(ctx context.Context, detach, write bool) (kvtx.BlockTx, error) {
-	// construct iavl tx
-	bcs := p.bcs.FollowSubBlock(1)
-	if detach {
-		bcs = bcs.DetachTransaction()
-	}
-	return p.pt.GetRowKeyValue().BuildKvTransaction(ctx, bcs, write)
+// BuildTreeTx opens the tree that stores the partition's rows.
+func (p *TablePartition) BuildTreeTx(ctx context.Context, write bool) (kvtx.BlockTx, error) {
+	return p.table.openTree(ctx, p.pt.GetRowKeyValue(), p.bcs.FollowSubBlock(1), write)
 }
 
 // IterateRows returns a row iterator.
 func (p *TablePartition) IterateRows(ctx *sql.Context) (sql.RowIter, error) {
 	cctx := GetDbContext(ctx)
-	tx, err := p.BuildTreeTx(cctx, false, false)
+	tx, err := p.BuildTreeTx(cctx, false)
 	if err != nil {
 		return nil, err
 	}
-	return NewTablePartitionRowIter(cctx, tx, p.schema)
+	return NewTablePartitionRowIter(cctx, tx, p.table)
 }
 
 // _ is a type assertion

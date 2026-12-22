@@ -24,7 +24,10 @@ var verbose = false
 // TODO enginetest from go-mysql-server
 
 // TestMysql runs the sql engine test suite.
-func TestMysql(t *testing.T) {
+func TestMysql(t *testing.T) { inTableFormats(t, testMysql) }
+
+// testMysql runs TestMysql on tables stored in format.
+func testMysql(t *testing.T, format TableFormat) {
 	// Create the SQL test context and logger.
 	ctx := context.Background()
 	log := logrus.New()
@@ -250,7 +253,7 @@ func TestMysqlReadInsertedRowBeforeCommit(t *testing.T) {
 	store := block_mock.NewMockStore(0)
 	tx, bcs := block.NewTransaction(store, nil, nil, nil)
 	bcs.SetBlock(NewDatabaseRootBlock(), true)
-	db, err := NewDatabase(ctx, "r2sql", false, bcs)
+	db, err := NewDatabase(ctx, "r2sql", false, TableFormat_TABLE_FORMAT_ROW_BLOCKS, bcs)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
@@ -320,6 +323,11 @@ func TestMysqlReadInsertedRowBeforeCommit(t *testing.T) {
 }
 
 func TestMysqlUpdateSingleTableWhere(t *testing.T) {
+	inTableFormats(t, testMysqlUpdateSingleTableWhere)
+}
+
+// testMysqlUpdateSingleTableWhere runs TestMysqlUpdateSingleTableWhere on tables stored in format.
+func testMysqlUpdateSingleTableWhere(t *testing.T, format TableFormat) {
 	// Create the SQL update test context and logger.
 	ctx := context.Background()
 	log := logrus.New()
@@ -336,7 +344,7 @@ func TestMysqlUpdateSingleTableWhere(t *testing.T) {
 	}
 
 	// Create and commit the database used by the SQL update test.
-	sq := NewMysql(oc, nil)
+	sq := NewMysql(oc, nil, WithTableFormat(format))
 	tx, err := sq.NewMysqlTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err.Error())
@@ -400,9 +408,14 @@ func TestMysqlUpdateSingleTableWhere(t *testing.T) {
 }
 
 func TestMysqlDeleteSingleTableWhere(t *testing.T) {
+	inTableFormats(t, testMysqlDeleteSingleTableWhere)
+}
+
+// testMysqlDeleteSingleTableWhere runs TestMysqlDeleteSingleTableWhere on tables stored in format.
+func testMysqlDeleteSingleTableWhere(t *testing.T, format TableFormat) {
 	// Open a test database for deleting a selected row.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create two rows and delete the row selected by its primary key.
@@ -432,10 +445,13 @@ func TestMysqlDeleteSingleTableWhere(t *testing.T) {
 	}
 }
 
-func TestMysqlAlterAddDropColumn(t *testing.T) {
+func TestMysqlAlterAddDropColumn(t *testing.T) { inTableFormats(t, testMysqlAlterAddDropColumn) }
+
+// testMysqlAlterAddDropColumn runs TestMysqlAlterAddDropColumn on tables stored in format.
+func testMysqlAlterAddDropColumn(t *testing.T, format TableFormat) {
 	// Open a test database for altering stored table columns.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create a stored row, add a column and update its value.
@@ -474,9 +490,14 @@ func TestMysqlAlterAddDropColumn(t *testing.T) {
 // ON UPDATE expressions read back from storage still plan. A stored expression
 // loaded as a parsed default left every plan over its table unresolved.
 func TestMysqlStoredColumnExpressions(t *testing.T) {
+	inTableFormats(t, testMysqlStoredColumnExpressions)
+}
+
+// testMysqlStoredColumnExpressions runs TestMysqlStoredColumnExpressions on tables stored in format.
+func testMysqlStoredColumnExpressions(t *testing.T, format TableFormat) {
 	// Open a test database for tables with stored column expressions.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Add a defaulted column to a stored table and index it, then insert
@@ -533,10 +554,13 @@ func TestMysqlStoredColumnExpressions(t *testing.T) {
 
 // TestMysqlTextValues reads text and bytes stored inline in the row block,
 // which decode without a cursor, up to just under the raw blob limit.
-func TestMysqlTextValues(t *testing.T) {
+func TestMysqlTextValues(t *testing.T) { inTableFormats(t, testMysqlTextValues) }
+
+// testMysqlTextValues runs TestMysqlTextValues on tables stored in format.
+func testMysqlTextValues(t *testing.T, format TableFormat) {
 	// Open a test database and store short, empty, inline and chunked values.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	long := strings.Repeat("0123456789abcdef", 44*1024)
 	chunked := strings.Repeat("0123456789abcdef", 128*1024)
@@ -580,9 +604,14 @@ func TestMysqlTextValues(t *testing.T) {
 }
 
 func TestMysqlDropDatabaseAndDropTable(t *testing.T) {
+	inTableFormats(t, testMysqlDropDatabaseAndDropTable)
+}
+
+// testMysqlDropDatabaseAndDropTable runs TestMysqlDropDatabaseAndDropTable on tables stored in format.
+func testMysqlDropDatabaseAndDropTable(t *testing.T, format TableFormat) {
 	// Open a test database for table and database removal.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create a database and table, insert a row and remove the table.
@@ -613,9 +642,14 @@ func TestMysqlDropDatabaseAndDropTable(t *testing.T) {
 }
 
 func TestMysqlPrimaryKeyEnforcedAndIndexedLookup(t *testing.T) {
+	inTableFormats(t, testMysqlPrimaryKeyEnforcedAndIndexedLookup)
+}
+
+// testMysqlPrimaryKeyEnforcedAndIndexedLookup runs TestMysqlPrimaryKeyEnforcedAndIndexedLookup on tables stored in format.
+func testMysqlPrimaryKeyEnforcedAndIndexedLookup(t *testing.T, format TableFormat) {
 	// Open a test database for primary-key enforcement.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create two rows with distinct primary keys.
@@ -646,9 +680,14 @@ func TestMysqlPrimaryKeyEnforcedAndIndexedLookup(t *testing.T) {
 }
 
 func TestMysqlSecondaryCreateDropIndex(t *testing.T) {
+	inTableFormats(t, testMysqlSecondaryCreateDropIndex)
+}
+
+// testMysqlSecondaryCreateDropIndex runs TestMysqlSecondaryCreateDropIndex on tables stored in format.
+func testMysqlSecondaryCreateDropIndex(t *testing.T, format TableFormat) {
 	// Open a test database for secondary-index operations.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create table rows and a secondary index on their quantities.
@@ -680,10 +719,13 @@ func TestMysqlSecondaryCreateDropIndex(t *testing.T) {
 	}
 }
 
-func TestMysqlJoinRegression(t *testing.T) {
+func TestMysqlJoinRegression(t *testing.T) { inTableFormats(t, testMysqlJoinRegression) }
+
+// testMysqlJoinRegression runs TestMysqlJoinRegression on tables stored in format.
+func testMysqlJoinRegression(t *testing.T, format TableFormat) {
 	// Open a test database for inner and left joins.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create users and orders with one matched user and one unmatched user.
@@ -762,9 +804,14 @@ func TestMysqlJoinRegression(t *testing.T) {
 }
 
 func TestMysqlDiscardChangesRollsBackFailedStatement(t *testing.T) {
+	inTableFormats(t, testMysqlDiscardChangesRollsBackFailedStatement)
+}
+
+// testMysqlDiscardChangesRollsBackFailedStatement runs TestMysqlDiscardChangesRollsBackFailedStatement on tables stored in format.
+func testMysqlDiscardChangesRollsBackFailedStatement(t *testing.T, format TableFormat) {
 	// Open a test database for statement rollback.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Create the original table row before a failing multi-row insert.
@@ -789,9 +836,14 @@ func TestMysqlDiscardChangesRollsBackFailedStatement(t *testing.T) {
 }
 
 func TestMysqlCrudUnsupportedOpsRegressionSweep(t *testing.T) {
+	inTableFormats(t, testMysqlCrudUnsupportedOpsRegressionSweep)
+}
+
+// testMysqlCrudUnsupportedOpsRegressionSweep runs TestMysqlCrudUnsupportedOpsRegressionSweep on tables stored in format.
+func testMysqlCrudUnsupportedOpsRegressionSweep(t *testing.T, format TableFormat) {
 	// Open a test database for the SQL operation regression sweep.
 	ctx := context.Background()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 
 	// Exercise database, row, column and secondary-index mutations.
@@ -843,7 +895,7 @@ func TestMysqlCrudUnsupportedOpsRegressionSweep(t *testing.T) {
 	}
 }
 
-func newMysqlTestDB(t *testing.T, ctx context.Context, dbName string) (*Mysql, *stdsql.DB) {
+func newMysqlTestDB(t *testing.T, ctx context.Context, format TableFormat, dbName string) (*Mysql, *stdsql.DB) {
 	// Start the storage testbed for a reusable SQL test database.
 	t.Helper()
 	tb, err := testbed.NewTestbed(ctx, logrus.NewEntry(logrus.New()))
@@ -858,7 +910,7 @@ func newMysqlTestDB(t *testing.T, ctx context.Context, dbName string) (*Mysql, *
 	}
 
 	// Create the SQL store and open a writable database transaction.
-	sq := NewMysql(oc, nil)
+	sq := NewMysql(oc, nil, WithTableFormat(format))
 	tx, err := sq.NewMysqlTransaction(ctx, true)
 	if err != nil {
 		t.Fatal(err.Error())

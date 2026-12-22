@@ -28,7 +28,7 @@ func (d *Database) CreateTable(ctx *sql.Context, name string, schema sql.Primary
 	// Build the table schema at the inserted table root reference.
 	d.bcs.SetBlock(d.root, true)
 	ics = ics.FollowRef(2, nil)
-	_, _, err := BuildTable(ctx, ics, name, schema, collation, comment)
+	_, _, err := BuildTable(ctx, ics, name, schema, collation, comment, d.format)
 	return err
 }
 

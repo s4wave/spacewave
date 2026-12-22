@@ -8,6 +8,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/types"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 )
 
 // Table is the block-graph backed data table cursor.
@@ -28,13 +29,16 @@ type Table struct {
 	autoIncIdx int
 	// autoIncVal is the next auto-increment value.
 	autoIncVal uint64
+
+	// trees holds the page trees a write transaction has open. See openTree.
+	trees map[*kvtx_block.KeyValueStore]flushTx
 }
 
 // loadRootState loads the schema and counters from a table root.
 func (t *Table) loadRootState(ctx context.Context, root *TableRoot) error {
-	// Refuse keys written in another encoding: lookups would miss their rows.
-	if format := root.GetKeyFormat(); format != tableKeyFormat {
-		return errors.Errorf("table key format %d is not %d: recreate the database to rewrite its keys", format, tableKeyFormat)
+	// Refuse a format this version cannot read: lookups would miss its rows.
+	if _, err := root.GetFormat().kvImplType(); err != nil {
+		return err
 	}
 
 	// Decode the table schema from its root block.
@@ -97,6 +101,8 @@ func (t *Table) replaceRoot(ctx context.Context, cursor *block.Cursor) error {
 	}
 
 	// Replace cached sub-block cursors as well as the inline root representation.
+	// Trees held over the previous graph go with it.
+	t.trees = nil
 	t.bcs.ClearAllRefs()
 	t.bcs.SetBlock(root, true)
 	for id, child := range children {
@@ -135,21 +141,28 @@ func BuildTable(
 	schema sql.PrimaryKeySchema,
 	collationID sql.CollationID,
 	comment string,
+	format TableFormat,
 ) (*TableRoot, *Table, error) {
+	// Create the one storage partition that holds every row, in the requested
+	// format.
+	partition, err := NewTablePartitionRoot(format, schema.Schema)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// Construct the table schema and primary-key column positions.
 	tr := &TableRoot{
-		KeyFormat:   tableKeyFormat,
+		Format:      format,
 		CollationId: uint32(collationID),
 		TableSchema: NewTableSchema(schema.Schema),
 		Comment:     comment,
+
+		TablePartitions: []*TablePartitionRoot{partition},
 	}
 	tr.PrimaryKeyOrdinals = make([]int32, len(schema.PkOrdinals))
 	for i, v := range schema.PkOrdinals {
 		tr.PrimaryKeyOrdinals[i] = int32(v) //nolint:gosec
 	}
-
-	// Create the one storage partition that holds every row.
-	tr.TablePartitions = []*TablePartitionRoot{NewTablePartitionRoot()}
 
 	// Initialize the table auto-increment column with its type zero value.
 	for i, colSch := range tr.GetTableSchema().GetColumns() {
@@ -168,7 +181,6 @@ func BuildTable(
 	}
 
 	// Attach the table root and load its table when a cursor is available.
-	var err error
 	var tbl *Table
 	if bcs != nil {
 		bcs.SetBlock(tr, true)
@@ -210,7 +222,7 @@ func (t *Table) PartitionAtIndex(ix int) (*TablePartition, error) {
 
 	// Follow the partition block.
 	bcs = bcs.FollowSubBlock(2).FollowSubBlock(uint32(ix)) //nolint:gosec
-	return NewTablePartition(ix, pts[ix], bcs, t.schema.Schema)
+	return NewTablePartition(ix, pts[ix], bcs, t)
 }
 
 // Collation returns the collation type ID.

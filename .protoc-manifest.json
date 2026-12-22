@@ -2936,7 +2936,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/block/pagetree": {
-          "hash": "d19124395cf5a2781bad80b79f28e79dff091f4e288b33c1ed4ae30221a896d9",
+          "hash": "017b0773f7cabd0d6b056b655fcae172abff415e8a3d8b7af802eb823dbdae4d",
           "generatedFiles": [
             "db/kvtx/block/pagetree/pagetree.pb.go",
             "db/kvtx/block/pagetree/pagetree.pb.ts"
@@ -3040,7 +3040,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/sql/mysql": {
-          "hash": "759f6f640f6e553d1a1e93673622ce9ec14bdaf41b2179a3a07d5ea1ab6996b2",
+          "hash": "36e0269304d680a7ce93a14f5978d133e0b75f97da58cceb56816adb1ab580a1",
           "generatedFiles": [
             "db/sql/mysql/mysql.pb.go",
             "db/sql/mysql/mysql.pb.ts"

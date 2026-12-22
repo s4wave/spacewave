@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/bucket"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
+	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
 	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
 	sql_rpc_client "github.com/s4wave/spacewave/db/sql/rpc/client"
 	"github.com/s4wave/spacewave/db/world"
@@ -195,6 +196,18 @@ func TestWorldBackedSqlFirstCommitFromNilRootLands(t *testing.T) {
 }
 
 func TestWorldBackedSqlConcurrentCommitsLandInWorldObjectRoot(t *testing.T) {
+	// Replay diverged commits on tables stored in each format.
+	for _, format := range []sql_mysql.TableFormat{
+		sql_mysql.TableFormat_TABLE_FORMAT_ROW_BLOCKS,
+		sql_mysql.TableFormat_TABLE_FORMAT_PAGES,
+	} {
+		t.Run(format.String(), func(t *testing.T) { testConcurrentCommitsLand(t, format) })
+	}
+}
+
+// testConcurrentCommitsLand commits from two clients at once to a table stored
+// in format, and checks that every row lands.
+func testConcurrentCommitsLand(t *testing.T, format sql_mysql.TableFormat) {
 	// Bound the concurrent SQL commit test with a cancelable context.
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -209,7 +222,7 @@ func TestWorldBackedSqlConcurrentCommitsLandInWorldObjectRoot(t *testing.T) {
 	// Create and seed the SQL object shared by the concurrent clients.
 	objectKey := "sql/concurrent-db"
 	createSqlDbObject(t, ctx, tb.WorldState, objectKey, true)
-	seedConcurrentSqlTable(t, ctx, tb, objectKey)
+	seedConcurrentSqlTable(t, ctx, tb.WorldState, objectKey, format)
 
 	// Open independent SRPC SQL clients against the same World object.
 	stores := make([]hydra_sql.SqlStore, 0, 2)
@@ -329,24 +342,20 @@ func TestWorldBackedSqlConcurrentCommitsLandInWorldObjectRoot(t *testing.T) {
 	}
 }
 
-func seedConcurrentSqlTable(t *testing.T, ctx context.Context, tb *testbed.Testbed, objectKey string) {
-	// Open an SRPC SQL client for seeding the concurrency fixture.
+func seedConcurrentSqlTable(
+	t *testing.T,
+	ctx context.Context,
+	ws world.WorldState,
+	objectKey string,
+	format sql_mysql.TableFormat,
+) {
+	// Commit the alpha database, which fixes the store's table format.
 	t.Helper()
-	inv, cleanup, err := s4wave_sql_world.SqlDbFactory(
-		ctx,
-		logrus.NewEntry(logrus.New()),
-		tb.Bus,
-		tb.Engine,
-		tb.WorldState,
-		objectKey,
-	)
+	store, err := s4wave_sql_world.NewWorldBackedSql(ctx, ws, objectKey, sql_mysql.WithTableFormat(format))
 	if err != nil {
-		t.Fatalf("SqlDbFactory(seed): %v", err)
+		t.Fatal(err)
 	}
-	defer cleanup()
-
-	// Commit the alpha database for the concurrent writers.
-	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
+	defer store.Close()
 	rootTx := openSqlTx(t, ctx, store, true, "")
 	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
 	commitSql(t, ctx, rootTx)

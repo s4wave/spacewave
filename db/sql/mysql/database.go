@@ -15,16 +15,18 @@ import (
 type Database struct {
 	name     string
 	readOnly bool
-	bcs      *block.Cursor
-	root     *DatabaseRoot
-	nsbs     *namedsbset.NamedSubBlockSet
+	// format is the format of tables the database creates.
+	format TableFormat
+	bcs    *block.Cursor
+	root   *DatabaseRoot
+	nsbs   *namedsbset.NamedSubBlockSet
 
 	// tbls contains table instances in memory.
 	tbls map[string]*Table
 }
 
-// NewDatabase constructs a new database handle.
-func NewDatabase(ctx context.Context, name string, readOnly bool, bcs *block.Cursor) (*Database, error) {
+// NewDatabase constructs a new database handle that creates tables in format.
+func NewDatabase(ctx context.Context, name string, readOnly bool, format TableFormat, bcs *block.Cursor) (*Database, error) {
 	dbr, err := block.UnmarshalBlock[DatabaseRoot](ctx, bcs)
 	if err != nil {
 		return nil, err
@@ -32,6 +34,7 @@ func NewDatabase(ctx context.Context, name string, readOnly bool, bcs *block.Cur
 	return &Database{
 		name:     name,
 		readOnly: readOnly,
+		format:   format,
 		bcs:      bcs,
 		root:     dbr,
 		nsbs:     dbr.GetRootTableSet(bcs),
@@ -91,6 +94,12 @@ func (d *Database) GetTableInsensitive(ctx *sql.Context, tblName string) (sql.Ta
 	tbln := tble.GetName()
 	if !strings.EqualFold(tbln, tblName) {
 		return nil, false, errors.Errorf("unexpected table name: %s", tbln)
+	}
+
+	// Share the open handle when the request spells the name in another case.
+	// A second handle would not see the writes the first one holds.
+	if tbl := d.tbls[tbln]; tbl != nil {
+		return tbl, true, nil
 	}
 
 	// Load the table root and retain its handle in the database cache.

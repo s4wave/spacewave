@@ -1,0 +1,205 @@
+package mysql
+
+import (
+	"context"
+
+	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/kvtx"
+	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
+)
+
+// flushTx is a tree transaction that buffers its writes until Flush applies
+// them to the block graph.
+type flushTx interface {
+	kvtx.BlockTx
+	// Flush applies the buffered writes to the tree's root.
+	Flush(ctx context.Context) error
+}
+
+// heldTree lends a tree the table keeps open. Ending the loan leaves the tree
+// and its buffered writes with the table.
+type heldTree struct {
+	flushTx
+}
+
+// Commit returns the tree to its table, which applies the writes later.
+func (heldTree) Commit(context.Context) error { return nil }
+
+// Discard returns the tree to its table without dropping its writes.
+func (heldTree) Discard() {}
+
+// openTree opens the tree stored in kv, located at bcs.
+//
+// A page tree applies its buffered writes in one pass, and rewrites every page
+// from the root down to a changed leaf each time it does. A write transaction
+// therefore opens each page tree once, shares it between readers and writers so
+// they see one state, and applies its writes in flushTrees.
+func (t *Table) openTree(
+	ctx context.Context,
+	kv *kvtx_block.KeyValueStore,
+	bcs *block.Cursor,
+	write bool,
+) (kvtx.BlockTx, error) {
+	// Open a separate tree where no write waits in a buffer.
+	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES || t.bcs.GetTransaction().IsReadOnly() {
+		return kv.BuildKvTransaction(ctx, bcs, write)
+	}
+
+	// Lend the tree the table already holds.
+	if tree := t.trees[kv]; tree != nil {
+		return heldTree{tree}, nil
+	}
+
+	// Open the tree for the rest of the write transaction.
+	tree, err := kv.BuildKvTransaction(ctx, bcs, true)
+	if err != nil {
+		return nil, err
+	}
+	held, ok := tree.(flushTx)
+	if !ok {
+		tree.Discard()
+		return nil, ErrUnexpectedType
+	}
+	if t.trees == nil {
+		t.trees = make(map[*kvtx_block.KeyValueStore]flushTx)
+	}
+	t.trees[kv] = held
+	return heldTree{held}, nil
+}
+
+// flushTrees applies the writes of every held tree to the table's block graph
+// and stops holding them. Call it before anything reads, copies or moves that
+// graph. After an error the transaction must not commit.
+func (t *Table) flushTrees(ctx context.Context) error {
+	for _, tree := range t.trees {
+		if err := tree.Flush(ctx); err != nil {
+			return err
+		}
+	}
+	t.trees = nil
+	return nil
+}
+
+// setTreeRow stores row under key. The page format holds the encoded row in the
+// tree. A row with a value too large to store inline refers to further blocks,
+// so either format stores it as a block of its own.
+func (t *Table) setTreeRow(
+	ctx context.Context,
+	tree kvtx.BlockTx,
+	key []byte,
+	row sql.Row,
+	opts *blob.BuildBlobOpts,
+) error {
+	// Build the row apart from the tree so value encoding cannot partially
+	// change it.
+	cursor := t.bcs.Detach(false)
+	cursor.ClearAllRefs()
+	stored, err := BuildTableRow(ctx, cursor, row, opts)
+	if err != nil {
+		return err
+	}
+	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES || stored.readsThroughCursor() {
+		return tree.SetCursorAtKey(ctx, key, cursor, false)
+	}
+
+	// Store the self-contained row in the tree.
+	data, err := stored.MarshalVT()
+	if err != nil {
+		return err
+	}
+	return tree.Set(ctx, key, data)
+}
+
+// treeRow decodes the row under key, or returns nil when there is none.
+func (t *Table) treeRow(sctx *sql.Context, tree kvtx.BlockTx, key []byte) (sql.Row, error) {
+	// Follow the reference to a row block.
+	ctx := GetDbContext(sctx)
+	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
+		cursor, err := tree.GetCursorAtKey(ctx, key)
+		if err != nil || cursor == nil {
+			return nil, err
+		}
+		return t.blockRow(ctx, sctx, cursor)
+	}
+
+	// Decode the row from the tree.
+	data, found, err := tree.Get(ctx, key)
+	if err != nil || !found {
+		return nil, err
+	}
+	return t.encodedRow(ctx, sctx, data, func() (*block.Cursor, error) {
+		return tree.GetCursorAtKey(ctx, key)
+	})
+}
+
+// iteratorRow decodes the row at the iterator's position. ctx covers storage
+// reads and sctx is the query that checks the row.
+func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.BlockIterator) (sql.Row, error) {
+	// Follow the reference to a row block.
+	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
+		return t.blockRow(ctx, sctx, it.ValueCursor())
+	}
+
+	// Decode the row from the tree.
+	data, err := it.Value()
+	if err != nil {
+		return nil, err
+	}
+	return t.encodedRow(ctx, sctx, data, func() (*block.Cursor, error) {
+		return it.ValueCursor(), nil
+	})
+}
+
+// blockRow decodes the row block at cursor.
+func (t *Table) blockRow(ctx context.Context, sctx *sql.Context, cursor *block.Cursor) (sql.Row, error) {
+	// Detach the cursor so the decoded row outlives the tree transaction.
+	cursor = cursor.DetachTransaction()
+	stored, err := UnmarshalTableRow(ctx, cursor)
+	if err != nil {
+		return nil, err
+	}
+	return t.checkedRow(ctx, sctx, stored, cursor)
+}
+
+// encodedRow decodes a row from the bytes its key holds. locate returns the
+// cursor at the row's block, which only a row with chunked values has.
+func (t *Table) encodedRow(
+	ctx context.Context,
+	sctx *sql.Context,
+	data []byte,
+	locate func() (*block.Cursor, error),
+) (sql.Row, error) {
+	// Decode the row, which copies what it keeps from data.
+	stored := &TableRow{}
+	if err := stored.UnmarshalVT(data); err != nil {
+		return nil, err
+	}
+	if !stored.readsThroughCursor() {
+		return t.checkedRow(ctx, sctx, stored, nil)
+	}
+
+	// Read the chunked values through the row's own block.
+	cursor, err := locate()
+	if err != nil {
+		return nil, err
+	}
+	if cursor == nil {
+		return nil, block.ErrNotFound
+	}
+	return t.blockRow(ctx, sctx, cursor)
+}
+
+// checkedRow converts a stored row to SQL values and checks them against the
+// table schema. cursor locates the row's block when it has one.
+func (t *Table) checkedRow(ctx context.Context, sctx *sql.Context, stored *TableRow, cursor *block.Cursor) (sql.Row, error) {
+	row, err := stored.FetchSqlRow(ctx, cursor)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.schema.CheckRow(sctx, row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}

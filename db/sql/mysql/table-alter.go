@@ -123,21 +123,33 @@ func (t *Table) rewriteRows(
 	renamedFrom, renamedTo string,
 	transform func(sql.Row) (sql.Row, error),
 ) error {
-	// Build the new layout in a detached table, leaving the old tree readable.
+	// Keep the table's format, which decides the kind of tree to rebuild.
+	impl, err := t.root.GetFormat().kvImplType()
+	if err != nil {
+		return err
+	}
+
+	// Detach a copy of the table, leaving the old trees readable.
 	next := *t
+	next.trees = nil
 	next.root = t.root.CloneVT()
 	next.bcs = t.bcs.Detach(false)
 	next.bcs.ClearAllRefs()
+
+	// Record the new schema and restart the row identities.
 	next.root.TableSchema = NewTableSchema(newSchema.Schema)
 	next.setPrimaryKeyOrdinals(newSchema.PkOrdinals)
 	next.root.RowNonce = 0
 
 	// Reset stored trees so every row and secondary reference is rebuilt.
 	for i := range next.root.TablePartitions {
-		next.root.TablePartitions[i] = NewTablePartitionRoot()
+		next.root.TablePartitions[i], err = NewTablePartitionRoot(next.root.GetFormat(), newSchema.Schema)
+		if err != nil {
+			return err
+		}
 	}
 	for _, index := range next.root.Indexes {
-		index.KeyValue = kvtx_block.NewKeyValueStore(0)
+		index.KeyValue = kvtx_block.NewKeyValueStore(impl)
 	}
 	if renamedFrom != "" {
 		next.renameIndexColumn(renamedFrom, renamedTo)
@@ -201,6 +213,9 @@ func (t *Table) rewriteRows(
 	}
 
 	// Publish the complete replacement layout only after every row succeeds.
+	if err := next.flushTrees(GetDbContext(ctx)); err != nil {
+		return err
+	}
 	return t.replaceRoot(GetDbContext(ctx), next.bcs)
 }
 

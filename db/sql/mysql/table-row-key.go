@@ -10,19 +10,16 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/types"
 )
 
-// tableKeyFormat is the TableRoot key format encodeTableKey writes.
-const tableKeyFormat = 1
-
-// encodeTableKey encodes SQL equality keys, one self-delimiting component per
-// column. Values are converted to their column type. A number is a fixed-width
-// word in SQL order (see orderedWord), so the keys of a number column sort as
-// SQL sorts its values. Any other value is length framed, text by its
-// collation's weights. This framing preserves equality but not order. NULL
-// sorts before every value.
+// encodeKey encodes SQL equality keys, one self-delimiting component per column.
+// Values are converted to their column type. NULL sorts before every value. A
+// number is a fixed-width word in SQL order (see orderedWord). The page format
+// also orders text, binary, time and decimal values (see appendOrderedValue).
+// Any other value is length framed, which preserves equality but not order. The
+// row block format frames text this way, by its collation's weights.
 // The second result reports whether any component is NULL. Row and schema must
 // have equal lengths. columns is nil or supplies one prefix definition per
 // column.
-func encodeTableKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []*TableIndexColumn) ([]byte, bool, error) {
+func (f TableFormat) encodeKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []*TableIndexColumn) ([]byte, bool, error) {
 	// Encode each component independently so NULL and composite keys cannot collide.
 	key := make([]byte, 0, len(row)*8)
 	hasNull := false
@@ -47,6 +44,19 @@ func encodeTableKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []
 			continue
 		}
 
+		// Order the remaining types the page format can.
+		length := 0
+		if len(columns) != 0 {
+			length = int(columns[ord].GetLength())
+		}
+		if f == TableFormat_TABLE_FORMAT_PAGES && orderedValueType(col.Type) {
+			key, err = appendOrderedValue(append(key, 1), col.Type, value, length)
+			if err != nil {
+				return nil, false, err
+			}
+			continue
+		}
+
 		// Use SQL wire values for other scalar types and collation weights for strings.
 		wire, err := col.Type.SQL(ctx, nil, value)
 		if err != nil {
@@ -54,24 +64,8 @@ func encodeTableKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []
 		}
 		data := wire.Raw()
 		if typ, ok := col.Type.(sql.StringType); ok && typ.IsStringType() {
-			// Apply index prefix lengths in characters, or bytes for binary columns.
-			text := string(data)
-			if len(columns) != 0 && columns[ord].GetLength() > 0 {
-				length := int(columns[ord].GetLength())
-				if types.IsBinaryType(typ) {
-					text = text[:min(length, len(text))]
-				} else {
-					runes := []rune(text)
-					text = string(runes[:min(length, len(runes))])
-				}
-			}
-
-			// CHAR comparison discards trailing spaces before applying the collation.
-			if types.IsChar(typ) {
-				text = strings.TrimRight(text, " ")
-			}
 			var weights bytes.Buffer
-			if err := typ.Collation().WriteWeightString(&weights, text); err != nil {
+			if err := typ.Collation().WriteWeightString(&weights, indexedText(typ, string(data), length)); err != nil {
 				return nil, false, err
 			}
 			data = weights.Bytes()
@@ -83,6 +77,26 @@ func encodeTableKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []
 		key = append(key, data...)
 	}
 	return key, hasNull, nil
+}
+
+// indexedText returns the part of text that a key of typ holds. length is the
+// index prefix length, or zero for the whole value.
+func indexedText(typ sql.StringType, text string, length int) string {
+	// Apply index prefix lengths in characters, or bytes for binary columns.
+	if length > 0 {
+		if types.IsBinaryType(typ) {
+			text = text[:min(length, len(text))]
+		} else {
+			runes := []rune(text)
+			text = string(runes[:min(length, len(runes))])
+		}
+	}
+
+	// CHAR comparison discards trailing spaces before applying the collation.
+	if types.IsChar(typ) {
+		text = strings.TrimRight(text, " ")
+	}
+	return text
 }
 
 // keyValue converts v to the value of typ that keys encode, with signed zero
@@ -119,15 +133,15 @@ func keyValue(ctx *sql.Context, typ sql.Type, v any) (any, sql.ConvertInRange, e
 func orderedWord(value any) (uint64, bool) {
 	switch v := value.(type) {
 	case int8:
-		return uint64(int64(v)) ^ 1<<63, true //nolint:gosec // the flip maps signed order onto unsigned order.
+		return signedWord(int64(v)), true
 	case int16:
-		return uint64(int64(v)) ^ 1<<63, true //nolint:gosec // the flip maps signed order onto unsigned order.
+		return signedWord(int64(v)), true
 	case int32:
-		return uint64(int64(v)) ^ 1<<63, true //nolint:gosec // the flip maps signed order onto unsigned order.
+		return signedWord(int64(v)), true
 	case int64:
-		return uint64(v) ^ 1<<63, true //nolint:gosec // the flip maps signed order onto unsigned order.
+		return signedWord(v), true
 	case int:
-		return uint64(int64(v)) ^ 1<<63, true //nolint:gosec // the flip maps signed order onto unsigned order.
+		return signedWord(int64(v)), true
 	case uint8:
 		return uint64(v), true
 	case uint16:
@@ -146,6 +160,11 @@ func orderedWord(value any) (uint64, bool) {
 	return 0, false
 }
 
+// signedWord maps v to a word in v's order.
+func signedWord(v int64) uint64 {
+	return uint64(v) ^ 1<<63 //nolint:gosec // the flip maps signed order onto unsigned order.
+}
+
 // floatWord maps f to a word in f's order.
 func floatWord(f float64) uint64 {
 	bits := math.Float64bits(f)
@@ -155,17 +174,19 @@ func floatWord(f float64) uint64 {
 	return bits | 1<<63
 }
 
-// orderedType reports whether the keys of a column of typ sort in SQL order,
-// so a span of its values is a span of keys: integers and floats, whose
-// values convert to the numbers orderedWord encodes.
-func orderedType(typ sql.Type) bool {
-	return types.IsInteger(typ) || types.IsFloat(typ)
+// ordersType reports whether the keys of a column of typ sort in SQL order, so a
+// span of its values is a span of keys.
+func (f TableFormat) ordersType(typ sql.Type) bool {
+	if types.IsInteger(typ) || types.IsFloat(typ) {
+		return true
+	}
+	return f == TableFormat_TABLE_FORMAT_PAGES && orderedValueType(typ)
 }
 
 // rowKey encodes the primary columns, or all columns for a keyless row prefix.
 func (t *Table) rowKey(ctx *sql.Context, row sql.Row) ([]byte, error) {
 	if len(t.schema.PkOrdinals) == 0 {
-		key, _, err := encodeTableKey(ctx, t.schema.Schema, row, nil)
+		key, _, err := t.root.GetFormat().encodeKey(ctx, t.schema.Schema, row, nil)
 		return key, err
 	}
 	key, _, err := t.columnKey(ctx, row, t.schema.PkOrdinals, nil)
@@ -188,5 +209,5 @@ func (t *Table) encodeColumns(ctx *sql.Context, ordinals []int, values sql.Row, 
 	for i, ord := range ordinals {
 		schema[i] = t.schema.Schema[ord]
 	}
-	return encodeTableKey(ctx, schema, values, columns)
+	return t.root.GetFormat().encodeKey(ctx, schema, values, columns)
 }

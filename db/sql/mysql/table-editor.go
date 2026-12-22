@@ -259,23 +259,16 @@ func (i *TableEditor) Delete(sqlCtx *sql.Context, row sql.Row) error {
 
 // storeRow writes one row and all of its secondary references without constraint checks.
 func (i *TableEditor) storeRow(ctx *sql.Context, row sql.Row, key []byte) error {
-	// Build the row independently so value encoding cannot partially change its tree.
-	cursor := i.t.bcs.Detach(false)
-	cursor.ClearAllRefs()
-	if _, err := BuildTableRow(GetDbContext(ctx), cursor, row, i.buildBlobOpts); err != nil {
-		return err
-	}
-
-	// Write the row reference into its primary partition.
+	// Write the row into its primary partition.
 	part, err := i.t.rowPartition()
 	if err != nil {
 		return err
 	}
-	tree, err := part.BuildTreeTx(GetDbContext(ctx), false, true)
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), true)
 	if err != nil {
 		return err
 	}
-	if err := tree.SetCursorAtKey(GetDbContext(ctx), key, cursor, false); err != nil {
+	if err := i.t.setTreeRow(GetDbContext(ctx), tree, key, row, i.buildBlobOpts); err != nil {
 		return err
 	}
 	return i.t.writeIndexes(ctx, row, key, false)
@@ -291,7 +284,7 @@ func (i *TableEditor) removeRow(ctx *sql.Context, row sql.Row, key []byte) error
 	if err != nil {
 		return err
 	}
-	tree, err := part.BuildTreeTx(GetDbContext(ctx), false, true)
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), true)
 	if err != nil {
 		return err
 	}
@@ -337,12 +330,19 @@ func (i *TableEditor) ensureUniqueRow(sqlCtx *sql.Context, row sql.Row, skipKey 
 		if err != nil {
 			return err
 		}
-		primary, found, err := tree.Get(GetDbContext(sqlCtx), key)
+		value, found, err := tree.Get(GetDbContext(sqlCtx), key)
 		tree.Discard()
 		if err != nil {
 			return err
 		}
-		if !found || bytes.Equal(primary, skipKey) {
+		if !found {
+			continue
+		}
+		primary, err := i.t.root.GetFormat().indexedRowKey(key, value)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(primary, skipKey) {
 			continue
 		}
 
@@ -410,7 +410,7 @@ func (i *TableEditor) findRowKey(ctx *sql.Context, row sql.Row) ([]byte, error) 
 // case or trailing spaces share a prefix and must be compared byte for byte.
 func (i *TableEditor) findKeylessKey(ctx *sql.Context, part *TablePartition, prefix []byte, row sql.Row) ([]byte, error) {
 	// Open a read transaction on the row tree.
-	tree, err := part.BuildTreeTx(GetDbContext(ctx), false, false)
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), false)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +420,7 @@ func (i *TableEditor) findKeylessKey(ctx *sql.Context, part *TablePartition, pre
 	it := tree.BlockIterate(GetDbContext(ctx), prefix, true, false)
 	defer it.Close()
 	for it.Next() {
-		existing, err := i.t.decodeRow(ctx, it.ValueCursor())
+		existing, err := i.t.iteratorRow(GetDbContext(ctx), ctx, it)
 		if err != nil {
 			return nil, err
 		}

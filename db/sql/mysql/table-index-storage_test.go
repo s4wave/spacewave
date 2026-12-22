@@ -4,6 +4,7 @@ import (
 	"context"
 	stdsql "database/sql"
 	"io"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,7 +52,7 @@ func TestStoredPrimaryKeyReads(t *testing.T) {
 	// Populate an actual SQL engine over a private block store.
 	ctx := sql.NewContext(t.Context())
 	ctx.SetCurrentDatabase("probe")
-	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil)
+	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil, WithTableFormat(TableFormat_TABLE_FORMAT_ROW_BLOCKS))
 
 	// Create the database and expose its write transaction to the SQL engine.
 	tx, err := database.NewMysqlTransaction(ctx, true)
@@ -112,7 +113,7 @@ func TestStoredPrimaryKeyReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree, err := partition.BuildTreeTx(ctx, false, false)
+		tree, err := partition.BuildTreeTx(ctx, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,10 +212,13 @@ func TestStoredPrimaryKeyReads(t *testing.T) {
 }
 
 // TestSecondaryIndexRollback restores every tree after a partially applied statement.
-func TestSecondaryIndexRollback(t *testing.T) {
+func TestSecondaryIndexRollback(t *testing.T) { inTableFormats(t, testSecondaryIndexRollback) }
+
+// testSecondaryIndexRollback runs TestSecondaryIndexRollback on tables stored in format.
+func testSecondaryIndexRollback(t *testing.T, format TableFormat) {
 	// Create distinct primary and secondary identities for a multi-row failure.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE rollback_indexed (id BIGINT PRIMARY KEY, tag VARCHAR(32) UNIQUE)",
@@ -254,10 +258,13 @@ func TestSecondaryIndexRollback(t *testing.T) {
 }
 
 // TestSecondaryIndexMutations verifies stored references through schema and row edits.
-func TestSecondaryIndexMutations(t *testing.T) {
+func TestSecondaryIndexMutations(t *testing.T) { inTableFormats(t, testSecondaryIndexMutations) }
+
+// testSecondaryIndexMutations runs TestSecondaryIndexMutations on tables stored in format.
+func testSecondaryIndexMutations(t *testing.T, format TableFormat) {
 	// Backfill unique, duplicate and NULL secondary keys from committed rows.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE indexed (id BIGINT PRIMARY KEY, tag VARCHAR(32), qty BIGINT)",
@@ -317,10 +324,13 @@ func TestSecondaryIndexMutations(t *testing.T) {
 }
 
 // TestKeylessIndexDuplicates preserves duplicate rows and their separate references.
-func TestKeylessIndexDuplicates(t *testing.T) {
+func TestKeylessIndexDuplicates(t *testing.T) { inTableFormats(t, testKeylessIndexDuplicates) }
+
+// testKeylessIndexDuplicates runs TestKeylessIndexDuplicates on tables stored in format.
+func testKeylessIndexDuplicates(t *testing.T, format TableFormat) {
 	// Create duplicate keyless rows and a nonunique secondary index.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE keyless (name VARCHAR(32), qty BIGINT)",
@@ -355,9 +365,14 @@ func TestKeylessIndexDuplicates(t *testing.T) {
 
 // TestIndexProbeConversionDoesNotMatchClampedKeys checks heterogeneous lookup joins.
 func TestIndexProbeConversionDoesNotMatchClampedKeys(t *testing.T) {
+	inTableFormats(t, testIndexProbeConversionDoesNotMatchClampedKeys)
+}
+
+// testIndexProbeConversionDoesNotMatchClampedKeys runs TestIndexProbeConversionDoesNotMatchClampedKeys on tables stored in format.
+func testIndexProbeConversionDoesNotMatchClampedKeys(t *testing.T, format TableFormat) {
 	// Probe a narrow integer primary key with values outside its stored domain.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE narrow_keys (id TINYINT PRIMARY KEY)",
@@ -377,10 +392,13 @@ func TestIndexProbeConversionDoesNotMatchClampedKeys(t *testing.T) {
 }
 
 // TestPrefixIndexLookupJoin excludes rows sharing only a stored prefix.
-func TestPrefixIndexLookupJoin(t *testing.T) {
+func TestPrefixIndexLookupJoin(t *testing.T) { inTableFormats(t, testPrefixIndexLookupJoin) }
+
+// testPrefixIndexLookupJoin runs TestPrefixIndexLookupJoin on tables stored in format.
+func testPrefixIndexLookupJoin(t *testing.T, format TableFormat) {
 	// Build a prefix bucket containing one exact and one inexact join candidate.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE prefix_keys (id BIGINT PRIMARY KEY, name VARCHAR(32))",
@@ -430,10 +448,13 @@ func queryStrings(t *testing.T, ctx context.Context, db *stdsql.DB, query string
 
 // TestUnsupportedPredicatesScan returns correct rows for ranges the index walks
 // as a span or cannot serve at all.
-func TestUnsupportedPredicatesScan(t *testing.T) {
+func TestUnsupportedPredicatesScan(t *testing.T) { inTableFormats(t, testUnsupportedPredicatesScan) }
+
+// testUnsupportedPredicatesScan runs TestUnsupportedPredicatesScan on tables stored in format.
+func testUnsupportedPredicatesScan(t *testing.T, format TableFormat) {
 	// Index a composite key and the primary key, then ask for ranges they cannot probe.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE scans (id BIGINT PRIMARY KEY, a BIGINT, b BIGINT)",
@@ -463,10 +484,13 @@ func TestUnsupportedPredicatesScan(t *testing.T) {
 // TestNumberSpanLookups serves spans of number columns through the index and
 // returns the rows a table scan returns, across negatives, signed zero, NULL,
 // rounded and out-of-range bounds.
-func TestNumberSpanLookups(t *testing.T) {
+func TestNumberSpanLookups(t *testing.T) { inTableFormats(t, testNumberSpanLookups) }
+
+// testNumberSpanLookups runs TestNumberSpanLookups on tables stored in format.
+func testNumberSpanLookups(t *testing.T, format TableFormat) {
 	// Store numbers on both sides of zero beside NULLs.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE nums (id BIGINT PRIMARY KEY, g VARCHAR(8), n BIGINT, u TINYINT UNSIGNED, d DOUBLE)",
@@ -524,12 +548,144 @@ func TestNumberSpanLookups(t *testing.T) {
 	}
 }
 
+// TestIndexedRangesMatchScans compares random ranges on an indexed column of
+// each ordered type with the same query on a copy of the table without indexes.
+func TestIndexedRangesMatchScans(t *testing.T) { inTableFormats(t, testIndexedRangesMatchScans) }
+
+// testIndexedRangesMatchScans runs TestIndexedRangesMatchScans on tables stored
+// in format.
+func testIndexedRangesMatchScans(t *testing.T, format TableFormat) {
+	// Name each column's type and the literals that rows and bounds draw from.
+	// Some bounds fall between stored values or beyond the column's range.
+	columns := []struct {
+		name, typ string
+		// index is the indexed part of the column.
+		index string
+		// values are the stored literals.
+		values []string
+		// bounds are literals used only in predicates.
+		bounds []string
+	}{
+		{
+			"txt", "VARCHAR(12)", "txt",
+			[]string{"''", "'a'", "'A'", "'ab'", "'a b'", "'b'", "'Zed'", "'é'", "'日本'", "'😀'", "'a\\0'", "'a\\0b'"},
+			[]string{"'aa'", "'zzzzzzzzzzzz'", "'~'"},
+		},
+		{
+			"folded", "VARCHAR(12) COLLATE utf8mb4_0900_ai_ci", "folded",
+			[]string{"''", "'a'", "'A'", "'ab'", "'AB'", "'b'", "'Zed'", "'é'", "'E'", "'f'"},
+			[]string{"'aB'", "'e'", "'zz'"},
+		},
+		{
+			"part", "VARCHAR(12)", "part(2)",
+			[]string{"''", "'a'", "'ab'", "'abc'", "'abd'", "'ac'", "'b'", "'日本語'"},
+			[]string{"'abcc'", "'abz'", "'日本'"},
+		},
+		{
+			"bin", "VARBINARY(8)", "bin",
+			[]string{"''", "X'00'", "X'0000'", "X'0001'", "X'01'", "X'61'", "X'6100'", "X'FF'", "X'FFFF'"},
+			[]string{"X'6000'", "X'FE'"},
+		},
+		{
+			"stamp", "DATETIME(6)", "stamp",
+			[]string{"'1000-01-01'", "'1969-12-31 23:59:59.999999'", "'1970-01-01'", "'2026-12-21 10:00:00.5'", "'2026-12-21 10:00:00.500001'", "'9999-12-31 23:59:59'"},
+			[]string{"'2026-12-21'", "'1970-01-01 00:00:00.000001'"},
+		},
+		{
+			"day", "DATE", "day",
+			[]string{"'1000-01-01'", "'1969-12-31'", "'1970-01-01'", "'2026-12-21'", "'2026-12-22'", "'9999-12-31'"},
+			[]string{"'2026-12-21 12:30:00'", "'2026-12-20 23:59:59'"},
+		},
+		{
+			"span", "TIME(6)", "span",
+			[]string{"'-838:59:59'", "'-00:00:01'", "'00:00:00'", "'12:30:00.25'", "'838:59:59'"},
+			[]string{"'12:30:00'", "'-12:00:00'"},
+		},
+		{
+			"price", "DECIMAL(10,2)", "price",
+			[]string{"-99999999.99", "-300", "-2.56", "-2.55", "-0.01", "0", "0.01", "2.55", "2.56", "300", "99999999.99"},
+			[]string{"-2.555", "2.555", "0.001", "-299.996"},
+		},
+	}
+
+	// Create one table with an index on each column and a copy without.
+	ctx := t.Context()
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
+	defer db.Close()
+	fields := "id BIGINT PRIMARY KEY"
+	for _, column := range columns {
+		fields += ", " + column.name + " " + column.typ
+	}
+	execMysqlStatements(t, ctx, db,
+		"CREATE TABLE indexed ("+fields+")",
+		"CREATE TABLE plain ("+fields+")",
+	)
+	for _, column := range columns {
+		execMysqlStatements(t, ctx, db, "CREATE INDEX idx_"+column.name+" ON indexed("+column.index+")")
+	}
+
+	// Store the same random rows in both, with repeated values and NULLs.
+	random := rand.New(rand.NewPCG(1, 2))
+	rows := make([]string, 80)
+	for id := range rows {
+		rows[id] = "(" + strconv.Itoa(id)
+		for _, column := range columns {
+			value := "NULL"
+			if i := random.IntN(len(column.values) + 1); i < len(column.values) {
+				value = column.values[i]
+			}
+			rows[id] += ", " + value
+		}
+		rows[id] += ")"
+	}
+	execMysqlStatements(t, ctx, db,
+		"INSERT INTO indexed VALUES "+strings.Join(rows, ", "),
+		"INSERT INTO plain VALUES "+strings.Join(rows, ", "),
+	)
+
+	// Ask both tables for the same random ranges.
+	for _, column := range columns {
+		literals := append(slices.Clone(column.values), column.bounds...)
+		pick := func() string { return literals[random.IntN(len(literals))] }
+		used := false
+		for range 60 {
+			// Choose one bound, two bounds or a point.
+			var where string
+			switch random.IntN(4) {
+			case 0, 1:
+				where = column.name + " " + []string{"<", "<=", ">", ">="}[random.IntN(4)] + " " + pick()
+			case 2:
+				where = column.name + " >= " + pick() + " AND " + column.name + " < " + pick()
+			default:
+				where = column.name + " = " + pick()
+			}
+
+			// Both tables return the same rows.
+			got := strings.Join(queryStrings(t, ctx, db, "SELECT id FROM indexed WHERE "+where+" ORDER BY id"), " ")
+			want := strings.Join(queryStrings(t, ctx, db, "SELECT id FROM plain WHERE "+where+" ORDER BY id"), " ")
+			if got != want {
+				t.Errorf("%s: ids %q, want %q", where, got, want)
+			}
+			plan := strings.Join(queryStrings(t, ctx, db, "EXPLAIN FORMAT=tree SELECT id FROM indexed WHERE "+where), "\n")
+			used = used || strings.Contains(plan, "IndexedTableAccess")
+		}
+
+		// The comparison means nothing for an index that no plan used.
+		if !used {
+			t.Errorf("%s: no query used the index", column.name)
+		}
+	}
+}
+
 // TestLeadingColumnLookups serves equality on the leading columns of a
 // composite primary or secondary key through the index.
-func TestLeadingColumnLookups(t *testing.T) {
+func TestLeadingColumnLookups(t *testing.T) { inTableFormats(t, testLeadingColumnLookups) }
+
+// testLeadingColumnLookups runs TestLeadingColumnLookups on tables stored in format.
+func testLeadingColumnLookups(t *testing.T, format TableFormat) {
 	// Store keys whose text is a byte prefix of another key's text.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE pairs (a VARCHAR(16), b BIGINT, c VARCHAR(16), d BIGINT, PRIMARY KEY (a, b))",
@@ -562,10 +718,13 @@ func TestLeadingColumnLookups(t *testing.T) {
 }
 
 // TestLookupJoinNullKeys never matches a NULL outer key to NULL inner rows.
-func TestLookupJoinNullKeys(t *testing.T) {
+func TestLookupJoinNullKeys(t *testing.T) { inTableFormats(t, testLookupJoinNullKeys) }
+
+// testLookupJoinNullKeys runs TestLookupJoinNullKeys on tables stored in format.
+func testLookupJoinNullKeys(t *testing.T, format TableFormat) {
 	// Store NULL keys on both sides of an indexed join.
 	ctx := t.Context()
-	_, db := newMysqlTestDB(t, ctx, "probe")
+	_, db := newMysqlTestDB(t, ctx, format, "probe")
 	defer db.Close()
 	execMysqlStatements(t, ctx, db,
 		"CREATE TABLE inner_keys (id BIGINT PRIMARY KEY, k BIGINT)",
@@ -587,7 +746,10 @@ func TestLookupJoinNullKeys(t *testing.T) {
 }
 
 // TestFailedAlterKeepsTable leaves rows and indexes untouched when a rewrite fails.
-func TestFailedAlterKeepsTable(t *testing.T) {
+func TestFailedAlterKeepsTable(t *testing.T) { inTableFormats(t, testFailedAlterKeepsTable) }
+
+// testFailedAlterKeepsTable runs TestFailedAlterKeepsTable on tables stored in format.
+func testFailedAlterKeepsTable(t *testing.T, format TableFormat) {
 	for _, test := range []struct {
 		// name is the failure kind and the suffix of the table it alters.
 		name string
@@ -604,7 +766,7 @@ func TestFailedAlterKeepsTable(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Create an indexed table whose rewrite the statement cannot complete.
 			ctx := t.Context()
-			_, db := newMysqlTestDB(t, ctx, "probe")
+			_, db := newMysqlTestDB(t, ctx, format, "probe")
 			defer db.Close()
 			execMysqlStatements(t, ctx, db,
 				"CREATE TABLE altered (id BIGINT PRIMARY KEY, v VARCHAR(16))",

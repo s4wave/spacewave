@@ -18,6 +18,9 @@ type storeRoot struct {
 	cursor RootCursor
 	// commitFn confirms each new root before the cursor advances, or is nil.
 	commitFn CommitFn
+	// tableFormat is the format of new tables in a store without databases, or
+	// unknown for the default.
+	tableFormat TableFormat
 }
 
 // lock takes the gate for reading or writing and returns its release.

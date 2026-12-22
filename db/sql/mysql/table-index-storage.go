@@ -2,10 +2,10 @@ package mysql
 
 import (
 	"bytes"
+	"encoding/binary"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -14,7 +14,7 @@ func (t *Table) indexTree(ctx *sql.Context, index *TableIndex, write bool) (kvtx
 	for i, candidate := range t.root.GetIndexes() {
 		if candidate == index {
 			cursor := t.bcs.FollowSubBlock(8).FollowSubBlock(uint32(i)).FollowSubBlock(5) //nolint:gosec
-			return index.GetKeyValue().BuildKvTransaction(GetDbContext(ctx), cursor, write)
+			return t.openTree(GetDbContext(ctx), index.GetKeyValue(), cursor, write)
 		}
 	}
 	return nil, errors.New("index is not attached to table")
@@ -40,11 +40,44 @@ func (t *Table) secondaryKey(ctx *sql.Context, index *TableIndex, row sql.Row, r
 	return key, unique, nil
 }
 
+// indexValue returns the value of an index entry for the row at rowKey. The row
+// block format stores rowKey itself. The page format stores the length of the
+// row key that a duplicate's entry key ends with, or zero and the row key when
+// the entry key identifies a unique value alone.
+func (f TableFormat) indexValue(rowKey []byte, unique bool) []byte {
+	if f != TableFormat_TABLE_FORMAT_PAGES {
+		return rowKey
+	}
+	if !unique {
+		return binary.AppendUvarint(nil, uint64(len(rowKey)))
+	}
+	return append([]byte{0}, rowKey...)
+}
+
+// indexedRowKey returns the row key that an index entry names (see indexValue).
+// The result shares memory with key or value.
+func (f TableFormat) indexedRowKey(key, value []byte) ([]byte, error) {
+	// The value is the row key in the row block format.
+	if f != TableFormat_TABLE_FORMAT_PAGES {
+		return value, nil
+	}
+
+	// Read the row key from the value or from the end of the entry key.
+	length, n := binary.Uvarint(value)
+	if n <= 0 || length > uint64(len(key)) {
+		return nil, errors.New("index entry does not name a row")
+	}
+	if length == 0 {
+		return value[n:], nil
+	}
+	return key[uint64(len(key))-length:], nil
+}
+
 // writeIndexes adds or removes every secondary reference for a stored row.
 func (t *Table) writeIndexes(ctx *sql.Context, row sql.Row, rowKey []byte, remove bool) error {
 	for _, index := range t.root.GetIndexes() {
 		// Compute the index entry before opening its tree.
-		key, _, err := t.secondaryKey(ctx, index, row, rowKey)
+		key, unique, err := t.secondaryKey(ctx, index, row, rowKey)
 		if err != nil {
 			return err
 		}
@@ -57,7 +90,7 @@ func (t *Table) writeIndexes(ctx *sql.Context, row sql.Row, rowKey []byte, remov
 		if remove {
 			err = tree.Delete(GetDbContext(ctx), key)
 		} else {
-			err = tree.Set(GetDbContext(ctx), key, rowKey)
+			err = tree.Set(GetDbContext(ctx), key, t.root.GetFormat().indexValue(rowKey, unique))
 		}
 		tree.Discard()
 		if err != nil {
@@ -74,38 +107,14 @@ func (t *Table) rowAtKey(ctx *sql.Context, key []byte) (sql.Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	tree, err := part.BuildTreeTx(GetDbContext(ctx), false, false)
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), false)
 	if err != nil {
 		return nil, err
 	}
 	defer tree.Discard()
 
-	// Resolve the single row reference without opening an iterator.
-	cursor, err := tree.GetCursorAtKey(GetDbContext(ctx), key)
-	if err != nil || cursor == nil {
-		return nil, err
-	}
-	return t.decodeRow(ctx, cursor)
-}
-
-// decodeRow decodes the stored row at cursor, enforcing the table schema.
-func (t *Table) decodeRow(ctx *sql.Context, cursor *block.Cursor) (sql.Row, error) {
-	// Detach the cursor so the decoded row outlives the tree transaction.
-	cursor = cursor.DetachTransaction()
-	stored, err := UnmarshalTableRow(GetDbContext(ctx), cursor)
-	if err != nil {
-		return nil, err
-	}
-
-	// Enforce the same row/schema contract as ordinary table iteration.
-	row, err := stored.FetchSqlRow(GetDbContext(ctx), cursor)
-	if err != nil {
-		return nil, err
-	}
-	if err := t.schema.CheckRow(ctx, row); err != nil {
-		return nil, err
-	}
-	return row, nil
+	// Resolve the single row without opening an iterator.
+	return t.treeRow(ctx, tree, key)
 }
 
 // scanRows returns every stored row. A null-safe join probes with a NULL-excluding
@@ -152,7 +161,7 @@ func (t *Table) lookupRows(ctx *sql.Context, lookup sql.IndexLookup) ([]sql.Row,
 		n := len(values)
 		var span keySpan
 		if index.spanColumn(ctx, r) {
-			span = spanOf(ctx, t.schema.Schema[ordinals[n]].Type, r[n])
+			span = t.root.GetFormat().spanOf(ctx, t.schema.Schema[ordinals[n]].Type, r[n])
 		} else if n == 0 {
 			return t.scanRows(ctx)
 		}
@@ -225,7 +234,7 @@ func (t *Table) indexRows(ctx *sql.Context, index *tableIndex, prefix []byte, sp
 	if err != nil {
 		return nil, err
 	}
-	keys, err := secondaryRowKeys(ctx, tree, prefix, span, single)
+	keys, err := t.secondaryRowKeys(ctx, tree, prefix, span, single)
 	tree.Discard()
 	if err != nil {
 		return nil, err
@@ -251,7 +260,7 @@ func (t *Table) rowsInSpan(ctx *sql.Context, prefix []byte, span keySpan) ([]key
 	if err != nil {
 		return nil, err
 	}
-	tree, err := part.BuildTreeTx(GetDbContext(ctx), false, false)
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), false)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +271,7 @@ func (t *Table) rowsInSpan(ctx *sql.Context, prefix []byte, span keySpan) ([]key
 	defer it.Close()
 	var rows []keyedRow
 	err = span.walk(it, prefix, func() error {
-		row, err := t.decodeRow(ctx, it.ValueCursor())
+		row, err := t.iteratorRow(GetDbContext(ctx), ctx, it)
 		if err != nil {
 			return err
 		}
@@ -274,14 +283,15 @@ func (t *Table) rowsInSpan(ctx *sql.Context, prefix []byte, span keySpan) ([]key
 
 // secondaryRowKeys resolves one unique key, or every entry under a prefix
 // within span.
-func secondaryRowKeys(ctx *sql.Context, tree kvtx.BlockTx, prefix []byte, span keySpan, single bool) ([][]byte, error) {
+func (t *Table) secondaryRowKeys(ctx *sql.Context, tree kvtx.BlockTx, prefix []byte, span keySpan, single bool) ([][]byte, error) {
 	// A complete unique tuple reads exactly one index entry.
 	if single {
 		value, found, err := tree.Get(GetDbContext(ctx), prefix)
 		if err != nil || !found {
 			return nil, err
 		}
-		return [][]byte{value}, nil
+		rowKey, err := t.root.GetFormat().indexedRowKey(prefix, value)
+		return [][]byte{rowKey}, err
 	}
 
 	// Other lookups walk the entries within the span.
@@ -289,11 +299,18 @@ func secondaryRowKeys(ctx *sql.Context, tree kvtx.BlockTx, prefix []byte, span k
 	defer it.Close()
 	var keys [][]byte
 	err := span.walk(it, prefix, func() error {
+		// Read the row key that the entry names.
 		value, err := it.Value()
 		if err != nil {
 			return err
 		}
-		keys = append(keys, bytes.Clone(value))
+		rowKey, err := t.root.GetFormat().indexedRowKey(it.Key(), value)
+		if err != nil {
+			return err
+		}
+
+		// Copy the key, which the iterator's next step may overwrite.
+		keys = append(keys, bytes.Clone(rowKey))
 		return nil
 	})
 	return keys, err

@@ -40,6 +40,17 @@ func (r *TableRow) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	return nil
 }
 
+// readsThroughCursor reports whether any column's value lives in blob chunks
+// outside the row, so reading the row needs a cursor at its block.
+func (r *TableRow) readsThroughCursor() bool {
+	for _, col := range r.GetColumns() {
+		if col.readsThroughCursor() {
+			return true
+		}
+	}
+	return false
+}
+
 // FetchSqlRow converts the encoded columns into a sql.Row of Go values, which
 // the caller checks against its schema.
 func (r *TableRow) FetchSqlRow(ctx context.Context, bcs *block.Cursor) (sql.Row, error) {

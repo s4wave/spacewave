@@ -2,11 +2,45 @@
 // @generated from file github.com/s4wave/spacewave/db/sql/mysql/mysql.proto (package mysql, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { BlockRef } from '../../block/block.pb.js'
 import { KeyValueStore } from '../../kvtx/block/kvtx.pb.js'
 import { Blob } from '../../block/blob/blob.pb.js'
+
+/**
+ * TableFormat identifies how a table stores its rows, indexes and keys.
+ *
+ * @generated from enum mysql.TableFormat
+ */
+export enum TableFormat {
+  /**
+   * TABLE_FORMAT_UNKNOWN is not a stored table format.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * TABLE_FORMAT_ROW_BLOCKS stores each row in a block of its own, referenced
+   * from a binary tree.
+   */
+  ROW_BLOCKS = 1,
+
+  /**
+   * TABLE_FORMAT_PAGES stores rows and index entries inline in the pages of
+   * page trees, under keys that sort as their column values do.
+   */
+  PAGES = 2,
+}
+
+export const TableFormat_Enum = /* @__PURE__ */ createEnumType(
+  'mysql.TableFormat',
+  [
+    [0, 'TABLE_FORMAT_UNKNOWN'],
+    [1, 'TABLE_FORMAT_ROW_BLOCKS'],
+    [2, 'TABLE_FORMAT_PAGES'],
+  ],
+)
 
 /**
  * Root is the root object of the mysql database.
@@ -18,11 +52,19 @@ export interface Root {
    * Databases contains the root set of databases, sorted by name.
    */
   databases?: RootDb[]
+  /**
+   * TableFormat is the format of new tables, set when the first database is
+   * created. Unknown means TABLE_FORMAT_ROW_BLOCKS.
+   */
+  tableFormat?: TableFormat
 }
 
 export const Root: MessageType<Root> = /* @__PURE__ */ createMessageType<Root>(
   'mysql.Root',
-  () => [[1, 'databases', 11, 1, RootDb.codec]],
+  () => [
+    [1, 'databases', 11, 1, RootDb.codec],
+    [2, 'table_format', 14, 0, TableFormat_Enum],
+  ],
 )
 
 /**
@@ -133,10 +175,10 @@ export interface TableRoot {
    */
   indexes?: TableIndex[]
   /**
-   * KeyFormat is the version of the row and index key encoding.
-   * Tables are readable only when it equals the current format.
+   * Format is how the table stores its rows, indexes and keys. A table in a
+   * format this version does not know is not readable.
    */
-  keyFormat?: number
+  format?: TableFormat
 }
 
 export const TableRoot: MessageType<TableRoot> =
@@ -149,7 +191,7 @@ export const TableRoot: MessageType<TableRoot> =
     [6, 'collation_id', 13],
     [7, 'comment', 9],
     [8, 'indexes', 11, 1, TableIndex.codec],
-    [9, 'key_format', 13],
+    [9, 'format', 14, 0, TableFormat_Enum],
   ])
 
 /**
@@ -223,7 +265,7 @@ export interface TablePartitionRoot {
   /**
    * RowKeyValue is the key/value tree of objects.
    * Key: encoded primary key, or encoded row and nonce for keyless tables.
-   * Value: cid.BlockRef -> Object
+   * Value: TableRow, as a referenced block or as inline bytes per TableFormat.
    */
   rowKeyValue?: KeyValueStore
 }

@@ -35,13 +35,28 @@ type Mysql struct {
 // Do not change the nrootBcs during this call.
 type CommitFn func(nref *bucket.ObjectRef) error
 
+// Option configures a Mysql handle.
+type Option func(*Mysql)
+
+// WithTableFormat stores tables in format when the handle creates the store's
+// first database. A store that has a database keeps the format it recorded.
+func WithTableFormat(format TableFormat) Option {
+	return func(t *Mysql) {
+		t.root.tableFormat = format
+	}
+}
+
 // NewMysql creates a handle with an optional root object cursor pointing to the
 // tree. The cursor ref can be empty to indicate a new tree.
-func NewMysql(rootCursor RootCursor, commitFn CommitFn) *Mysql {
-	return &Mysql{
+func NewMysql(rootCursor RootCursor, commitFn CommitFn, opts ...Option) *Mysql {
+	t := &Mysql{
 		engine: sqle.NewDefault(&databaseProvider{}),
 		root:   &storeRoot{cursor: rootCursor, commitFn: commitFn},
 	}
+	for _, opt := range opts {
+		opt(t)
+	}
+	return t
 }
 
 // Variables returns the engine variable bundle shared by this store's sessions.

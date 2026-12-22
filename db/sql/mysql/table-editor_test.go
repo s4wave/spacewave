@@ -12,12 +12,12 @@ import (
 )
 
 // openEditorTestTable creates a table through SQL and returns its engine and table handle.
-func openEditorTestTable(t *testing.T, name string, statements ...string) (*sql.Context, *sqle.Engine, *Table) {
+func openEditorTestTable(t *testing.T, format TableFormat, name string, statements ...string) (*sql.Context, *sqle.Engine, *Table) {
 	// Create a private database over an in-memory block store.
 	t.Helper()
 	ctx := sql.NewContext(t.Context())
 	ctx.SetCurrentDatabase("probe")
-	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil)
+	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil, WithTableFormat(format))
 
 	// Keep its writes in one transaction.
 	tx, err := database.NewMysqlTransaction(ctx, true)
@@ -72,8 +72,13 @@ func queryRowStrings(t *testing.T, ctx *sql.Context, engine *sqle.Engine, query 
 // TestKeylessMutationTargetsStoredRow edits the exact duplicate the engine supplies.
 // Under a case-insensitive collation 'a' and 'A' share a stored key prefix.
 func TestKeylessMutationTargetsStoredRow(t *testing.T) {
+	inTableFormats(t, testKeylessMutationTargetsStoredRow)
+}
+
+// testKeylessMutationTargetsStoredRow runs TestKeylessMutationTargetsStoredRow on tables stored in format.
+func testKeylessMutationTargetsStoredRow(t *testing.T, format TableFormat) {
 	// Store the case variants with the one that is not edited first.
-	ctx, engine, _ := openEditorTestTable(t, "keyless_ci",
+	ctx, engine, _ := openEditorTestTable(t, format, "keyless_ci",
 		"CREATE TABLE keyless_ci (x VARCHAR(16) COLLATE utf8mb4_general_ci)",
 		"INSERT INTO keyless_ci VALUES ('A'), ('a')",
 	)
@@ -100,6 +105,11 @@ func TestKeylessMutationTargetsStoredRow(t *testing.T) {
 
 // TestEditorDiscardChangesRestoresRows undoes deletes, updates and inserts of a failed statement.
 func TestEditorDiscardChangesRestoresRows(t *testing.T) {
+	inTableFormats(t, testEditorDiscardChangesRestoresRows)
+}
+
+// testEditorDiscardChangesRestoresRows runs TestEditorDiscardChangesRestoresRows on tables stored in format.
+func testEditorDiscardChangesRestoresRows(t *testing.T, format TableFormat) {
 	for _, test := range []struct {
 		// name identifies the table kind and the table it creates.
 		name string
@@ -132,7 +142,7 @@ func TestEditorDiscardChangesRestoresRows(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Record the scan, every edited secondary lookup and the row counter.
-			ctx, engine, table := openEditorTestTable(t, test.name, test.statements...)
+			ctx, engine, table := openEditorTestTable(t, format, test.name, test.statements...)
 			snapshot := func() []string {
 				out := queryRowStrings(t, ctx, engine, "SELECT * FROM "+test.name)
 				for _, tag := range []string{"a", "b", "d", "x"} {

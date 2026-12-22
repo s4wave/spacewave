@@ -5,10 +5,25 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 import "github.com/s4wave/spacewave/db/block/blob/blob.proto";
 import "github.com/s4wave/spacewave/db/kvtx/block/kvtx.proto";
 
+// TableFormat identifies how a table stores its rows, indexes and keys.
+enum TableFormat {
+  // TABLE_FORMAT_UNKNOWN is not a stored table format.
+  TABLE_FORMAT_UNKNOWN = 0;
+  // TABLE_FORMAT_ROW_BLOCKS stores each row in a block of its own, referenced
+  // from a binary tree.
+  TABLE_FORMAT_ROW_BLOCKS = 1;
+  // TABLE_FORMAT_PAGES stores rows and index entries inline in the pages of
+  // page trees, under keys that sort as their column values do.
+  TABLE_FORMAT_PAGES = 2;
+}
+
 // Root is the root object of the mysql database.
 message Root {
   // Databases contains the root set of databases, sorted by name.
   repeated RootDb databases = 1;
+  // TableFormat is the format of new tables, set when the first database is
+  // created. Unknown means TABLE_FORMAT_ROW_BLOCKS.
+  TableFormat table_format = 2;
 }
 
 // RootDb contains the root definition of a database.
@@ -56,9 +71,9 @@ message TableRoot {
   string comment = 7;
   // Indexes contains secondary index definitions and their stored trees.
   repeated TableIndex indexes = 8;
-  // KeyFormat is the version of the row and index key encoding.
-  // Tables are readable only when it equals the current format.
-  uint32 key_format = 9;
+  // Format is how the table stores its rows, indexes and keys. A table in a
+  // format this version does not know is not readable.
+  TableFormat format = 9;
 }
 
 // TableIndex is a secondary table index definition.
@@ -87,7 +102,7 @@ message TableIndexColumn {
 message TablePartitionRoot {
   // RowKeyValue is the key/value tree of objects.
   // Key: encoded primary key, or encoded row and nonce for keyless tables.
-  // Value: cid.BlockRef -> Object
+  // Value: TableRow, as a referenced block or as inline bytes per TableFormat.
   .kvtx.block.KeyValueStore row_key_value = 1;
 }
 

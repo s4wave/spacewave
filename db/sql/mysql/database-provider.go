@@ -79,14 +79,9 @@ func (p *databaseProvider) CreateDatabase(ctx *sql.Context, name string) error {
 		return tx.ErrNotWrite
 	}
 
-	// Insert the database record and initialize its root block.
-	_, rcs := transaction.root.InsertDatabase(name, nil, transaction.bcs)
-	transaction.bcs.SetBlock(transaction.root, true)
-	rcs = rcs.FollowRef(2, nil)
-	rcs.SetBlock(NewDatabaseRootBlock(), true)
-
-	// Open the created database and retain it in the transaction catalog.
-	db, err := NewDatabase(p.context(ctx), name, false, rcs)
+	// Create the database and retain it in the transaction catalog.
+	rcs := transaction.insertDatabaseLocked(name)
+	db, err := NewDatabase(p.context(ctx), name, false, transaction.root.newTableFormat(), rcs)
 	if err != nil {
 		return err
 	}

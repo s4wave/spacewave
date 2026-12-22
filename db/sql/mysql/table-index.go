@@ -98,16 +98,25 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 		cols[i] = &TableIndexColumn{Name: col.Name, Length: col.Length}
 	}
 
-	// Construct the secondary-index metadata from the requested definition.
+	// Construct the secondary-index metadata from the requested definition. Its
+	// tree matches the table's format.
+	impl, err := t.root.GetFormat().kvImplType()
+	if err != nil {
+		return err
+	}
 	index := &TableIndex{
 		Name:     def.Name,
 		Columns:  cols,
 		Unique:   def.IsUnique(),
 		Comment:  def.Comment,
-		KeyValue: kvtx_block.NewKeyValueStore(0),
+		KeyValue: kvtx_block.NewKeyValueStore(impl),
 	}
 
-	// Build on a detached graph so failure cannot leave a partial index.
+	// Build on a detached graph so failure cannot leave a partial index. The
+	// graph copies the table's blocks, so its held trees apply their writes first.
+	if err := t.flushTrees(GetDbContext(ctx)); err != nil {
+		return err
+	}
 	next, err := LoadTable(GetDbContext(ctx), t.name, t.bcs.DetachRecursive(false, true, false))
 	if err != nil {
 		return err
@@ -115,6 +124,9 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 	next.root.Indexes = append(next.root.Indexes, index)
 	next.bcs.SetBlock(next.root, true)
 	if err := next.populateIndex(ctx, index); err != nil {
+		return err
+	}
+	if err := next.flushTrees(GetDbContext(ctx)); err != nil {
 		return err
 	}
 	return t.replaceRoot(GetDbContext(ctx), next.bcs)
@@ -134,11 +146,11 @@ func (t *Table) populateIndex(ctx *sql.Context, index *TableIndex) error {
 		if err != nil {
 			return err
 		}
-		tx, err := partition.BuildTreeTx(GetDbContext(ctx), false, false)
+		tx, err := partition.BuildTreeTx(GetDbContext(ctx), false)
 		if err != nil {
 			return err
 		}
-		rows, err := NewTablePartitionRowIter(GetDbContext(ctx), tx, t.schema.Schema)
+		rows, err := NewTablePartitionRowIter(GetDbContext(ctx), tx, t)
 		if err != nil {
 			tx.Discard()
 			return err
@@ -171,7 +183,7 @@ func (t *Table) populateIndex(ctx *sql.Context, index *TableIndex) error {
 						return sql.ErrDuplicateEntry.New(index.GetName())
 					}
 				}
-				if err := tree.Set(GetDbContext(ctx), key, primaryKey); err != nil {
+				if err := tree.Set(GetDbContext(ctx), key, t.root.GetFormat().indexValue(primaryKey, unique)); err != nil {
 					return err
 				}
 			}
@@ -187,6 +199,11 @@ func (t *Table) populateIndex(ctx *sql.Context, index *TableIndex) error {
 func (t *Table) DropIndex(ctx *sql.Context, indexName string) error {
 	for i, index := range t.root.GetIndexes() {
 		if strings.EqualFold(index.GetName(), indexName) {
+			// Apply the held trees' writes: their cursors are about to move.
+			if err := t.flushTrees(GetDbContext(ctx)); err != nil {
+				return err
+			}
+
 			// Retain surviving cursor graphs before changing their positional IDs.
 			container := t.bcs.FollowSubBlock(8)
 			children, err := container.GetAllRefs(true)
@@ -343,7 +360,7 @@ func (idx *tableIndex) ColumnExpressionTypes(ctx *sql.Context) []sql.ColumnExpre
 
 // CanSupport accepts ranges that fix the index's leading columns to points,
 // optionally followed by a span of the next column when its keys sort in SQL
-// order (see orderedType), and the NULL-excluding probe a null-safe join plans
+// order (see ordersType), and the NULL-excluding probe a null-safe join plans
 // with before it binds a key. Later columns may select any span: a lookup walks
 // the keys under the encoded points within the span, and the engine filters the
 // rest because PreciseMatch is false. Other predicates use table scans.
@@ -373,7 +390,7 @@ func (idx *tableIndex) spanColumn(ctx *sql.Context, r sql.MySQLRange) bool {
 		return false
 	}
 	ord, ok := idx.table.columnOrdinal(idx.columns[n].GetName())
-	return ok && idx.columns[n].GetLength() == 0 && orderedType(idx.table.schema.Schema[ord].Type)
+	return ok && idx.columns[n].GetLength() == 0 && idx.table.root.GetFormat().ordersType(idx.table.schema.Schema[ord].Type)
 }
 
 // leadingPoints returns the values of the leading columns r fixes to one SQL
@@ -419,8 +436,8 @@ func isNotNullRange(column sql.MySQLRangeColumnExpr) bool {
 	return lowerOK && upperOK
 }
 
-// CanSupportOrderBy reports false: only number columns store keys in SQL order,
-// and lookups return rows in no defined order.
+// CanSupportOrderBy reports false because lookups return rows in no defined
+// order.
 func (idx *tableIndex) CanSupportOrderBy(expr sql.Expression) bool {
 	return false
 }
