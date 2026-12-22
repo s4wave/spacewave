@@ -70,11 +70,12 @@ const DefaultGrace = 15 * time.Minute
 const DefaultBudget = time.Second
 
 // sliceRecords bounds the down pages one net transaction restamps, and the
-// roots and pages one settle slice reads.
+// roots and list pages one settle slice reads.
 const sliceRecords = 256
 
-// slicePairs bounds the log keys one net transaction applies, in whole
-// pages, so a backlog splits across slices instead of making one long one.
+// slicePairs bounds the log keys one net transaction applies, and the keys of
+// the down log one seeding slice reads, in whole pages, so a backlog splits
+// across slices instead of making one long one.
 const slicePairs = 4096
 
 // sliceFrees bounds the blocks one free transaction frees.
