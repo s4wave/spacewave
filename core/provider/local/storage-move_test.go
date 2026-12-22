@@ -152,7 +152,7 @@ func setupPlacedStore(ctx context.Context, t *testing.T) *placedStoreTest {
 	t.Cleanup(srv.Close)
 
 	// Add the fake backend and require an empty usage check.
-	backendID, check, err := acc.AddStorageBackend(ctx, "fake", &account_settings.S3Location{
+	backendID, check, err := acc.StorageBackends().AddStorageBackend(ctx, "fake", &account_settings.S3Location{
 		Endpoint:     strings.TrimPrefix(srv.URL, "http://"),
 		Region:       "us-east-1",
 		Bucket:       "spaces",
@@ -836,7 +836,7 @@ func TestPlacedStoreSettleAndLiveness(t *testing.T) {
 // place re-places the Space on its backend with the cache settings.
 func (p *placedStoreTest) place(ctx context.Context, t *testing.T, cache *account_settings.BlockStoreCache) {
 	t.Helper()
-	err := p.acc.PlaceBlockStore(ctx, &account_settings.BlockStorePlacement{
+	err := p.acc.StorageBackends().PlaceBlockStore(ctx, &account_settings.BlockStorePlacement{
 		BlockStoreId:     p.tkr.id,
 		StorageBackendId: p.backendID,
 		Cache:            cache,

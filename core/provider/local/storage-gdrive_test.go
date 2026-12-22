@@ -101,7 +101,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 	}
 
 	// Add the backend, creating its root folder in My Drive.
-	backendID, check, err := acc.AddGdriveStorageBackend(ctx, "drive", &account_settings.GdriveLocation{AccountLabel: "me@example.com"},
+	backendID, check, err := acc.StorageBackends().AddGdriveStorageBackend(ctx, "drive", &account_settings.GdriveLocation{AccountLabel: "me@example.com"},
 		provider_storage.GdriveSignIn{RefreshToken: tok.RefreshToken, CreateFolder: "Spacewave"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 	if backend.GetGdrive().GetRootFolderId() != folders[0].ID || backend.GetGdrive().GetAccountLabel() != "me@example.com" {
 		t.Fatalf("backend = %v", backend)
 	}
-	creds, err := acc.ReadStorageCredentials(ctx, backend)
+	creds, err := acc.StorageBackends().ReadStorageCredentials(ctx, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 	// A second backend reuses the sign-in without a new device code, in a
 	// Secret of its own, and takes the first backend's account label.
 	polls := oauth.Polls()
-	secondID, check, err := acc.AddGdriveStorageBackend(ctx, "drive 2", nil,
+	secondID, check, err := acc.StorageBackends().AddGdriveStorageBackend(ctx, "drive 2", nil,
 		provider_storage.GdriveSignIn{ReuseBackendID: backendID, CreateFolder: "Spacewave 2"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := settings.FindStorageBackend(secondID)
-	secondCreds, err := acc.ReadStorageCredentials(ctx, second)
+	secondCreds, err := acc.StorageBackends().ReadStorageCredentials(ctx, second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestGdriveStorageBackend(t *testing.T) {
 
 	// Revoking the sign-in turns the check into a request to sign in again.
 	oauth.Revoke()
-	result, err := acc.CheckStorageBackend(ctx, backendID)
+	result, err := acc.StorageBackends().CheckStorageBackend(ctx, backendID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,7 +139,7 @@ func (a *ProviderAccount) MoveSpaceStorage(
 		if backendID != "" {
 			next.Cache = placement.GetCache().CloneVT()
 		}
-		if err := a.PlaceBlockStore(ctx, next); err != nil {
+		if err := a.storageManager.PlaceBlockStore(ctx, next); err != nil {
 			return err
 		}
 	}

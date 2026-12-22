@@ -71,7 +71,7 @@ func TestRemoteStorageRefusedDialsNothing(t *testing.T) {
 	}
 
 	// Fail the saved backend's check and the delete of its objects.
-	check, err := p.acc.CheckStorageBackend(ctx, p.backendID)
+	check, err := p.acc.StorageBackends().CheckStorageBackend(ctx, p.backendID)
 	if err != nil || check.GetOutcome() != block_store_s3.CheckOutcome_CHECK_OUTCOME_FAILED {
 		t.Fatalf("check = %v/%v", check, err)
 	}

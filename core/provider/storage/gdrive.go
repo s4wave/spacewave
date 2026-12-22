@@ -63,7 +63,8 @@ func gdriveCheckResult(err error) *block_store_s3.CheckResult {
 // refresh token or a saved Drive backend's, finds or creates its root folder
 // when asked, checks that it lists the folder, and saves the backend and its
 // refresh token in a new credential Secret. It returns an empty id and the
-// failed check when the folder or the check fails.
+// failed check when the folder or the check fails. It fails while the account
+// refuses remote storage.
 func (m *Manager) AddGdriveStorageBackend(
 	ctx context.Context,
 	displayName string,
@@ -71,6 +72,13 @@ func (m *Manager) AddGdriveStorageBackend(
 	signIn GdriveSignIn,
 	setDefault bool,
 ) (string, *block_store_s3.CheckResult, error) {
+	// Refuse the sign-in before it reaches Google.
+	if m.refuseRemote != nil {
+		if err := m.refuseRemote("gdrive", location.GetRootFolderId()); err != nil {
+			return "", nil, err
+		}
+	}
+
 	// Reject a taken name before touching Drive, so no folder is left behind.
 	if err := m.checkNewName(ctx, displayName); err != nil {
 		return "", nil, err

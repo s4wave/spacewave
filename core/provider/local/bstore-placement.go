@@ -380,7 +380,7 @@ func (t *bstoreTracker) openBackendStore(
 	}
 
 	// Read the credentials of the placed S3, SQL or Google Drive backend.
-	creds, err := t.a.ReadStorageCredentials(ctx, backend)
+	creds, err := t.a.storageManager.ReadStorageCredentials(ctx, backend)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +420,7 @@ func (t *bstoreTracker) openFallbackStore(
 	backend *account_settings.StorageBackend,
 ) (backendStore, error) {
 	// Open the fallback's table with its credential Secret.
-	creds, err := t.a.ReadStorageCredentials(ctx, backend)
+	creds, err := t.a.storageManager.ReadStorageCredentials(ctx, backend)
 	if err != nil {
 		return nil, err
 	}

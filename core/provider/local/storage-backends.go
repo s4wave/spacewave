@@ -11,57 +11,10 @@ import (
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 )
 
-// AddStorageBackend checks the bucket with the credentials and, when the check
-// passes, keeps the credentials in a storage credential Secret owned by the
-// account and records the backend in the account settings. It returns the new
-// backend id, or an empty id when the check failed.
-func (a *ProviderAccount) AddStorageBackend(
-	ctx context.Context,
-	displayName string,
-	location *account_settings.S3Location,
-	creds *block_store_s3.Credentials,
-	setDefault bool,
-) (string, *block_store_s3.CheckResult, error) {
-	return a.storageManager.AddStorageBackend(ctx, displayName, location, creds, setDefault)
-}
-
-// AddSQLStorageBackend checks the database with the credentials, whose access
-// key id is the database user and secret access key the password, and records
-// the backend as AddStorageBackend does. The check creates the blocks table.
-func (a *ProviderAccount) AddSQLStorageBackend(
-	ctx context.Context,
-	displayName string,
-	location *account_settings.SqlLocation,
-	creds *block_store_s3.Credentials,
-	setDefault bool,
-) (string, *block_store_s3.CheckResult, error) {
-	return a.storageManager.AddSQLStorageBackend(ctx, displayName, location, creds, setDefault)
-}
-
-// AddGdriveStorageBackend signs the backend in to Google Drive with a new
-// refresh token or a saved Drive backend's, finds or creates its root folder
-// when asked, and saves the backend after it lists the folder, keeping the
-// refresh token in a storage credential Secret owned by the account. It fails
-// while remote storage is refused, since the sign-in reaches Google.
-func (a *ProviderAccount) AddGdriveStorageBackend(
-	ctx context.Context,
-	displayName string,
-	location *account_settings.GdriveLocation,
-	signIn provider_storage.GdriveSignIn,
-	setDefault bool,
-) (string, *block_store_s3.CheckResult, error) {
-	// Refuse the sign-in before it reaches Google.
-	if err := refuseRemote("gdrive", location.GetRootFolderId()); err != nil {
-		return "", nil, err
-	}
-
-	// Sign in, check the folder and save the backend.
-	return a.storageManager.AddGdriveStorageBackend(ctx, displayName, location, signIn, setDefault)
-}
-
-// CheckStorageBackend runs the connectivity check against a saved backend.
-func (a *ProviderAccount) CheckStorageBackend(ctx context.Context, backendID string) (*block_store_s3.CheckResult, error) {
-	return a.storageManager.CheckStorageBackend(ctx, backendID)
+// StorageBackends returns the manager of the account's storage backends, their
+// credentials and the block stores placed on them.
+func (a *ProviderAccount) StorageBackends() *provider_storage.Manager {
+	return a.storageManager
 }
 
 // checkStorageLocation runs the connectivity check of the backend's bucket,
@@ -86,54 +39,9 @@ func checkStorageLocation(
 	return CheckS3Location(ctx, backend.GetS3(), creds)
 }
 
-// ReadStorageCredentials decrypts the credentials of a storage backend.
-func (a *ProviderAccount) ReadStorageCredentials(
-	ctx context.Context,
-	backend *account_settings.StorageBackend,
-) (*block_store_s3.Credentials, error) {
-	return a.storageManager.ReadStorageCredentials(ctx, backend)
-}
-
 // releaseStorageBackendStore deletes a released block store from its backend.
 func (a *ProviderAccount) releaseStorageBackendStore(ctx context.Context, blockStoreID, backendID string) error {
 	return a.releaseBlockStore(ctx, storageRelease{blockStoreID: blockStoreID, backendID: backendID})
-}
-
-// RemoveStorageBackend removes a backend that holds no Space and deletes its
-// credential Secret. While Spaces are placed on it, the error lists them.
-func (a *ProviderAccount) RemoveStorageBackend(ctx context.Context, backendID string) error {
-	return a.storageManager.RemoveStorageBackend(ctx, backendID)
-}
-
-// SetDefaultStorageBackend selects the backend new Spaces use, or the
-// account's own storage when backendID is empty.
-func (a *ProviderAccount) SetDefaultStorageBackend(ctx context.Context, backendID string) error {
-	return a.storageManager.SetDefaultStorageBackend(ctx, backendID)
-}
-
-// SetStorageBackendPricing overrides the price list storage reclaim uses for
-// a backend, or returns it to the published prices of the endpoint's service
-// when pricing is nil. The backend's open stores reopen with the new prices.
-func (a *ProviderAccount) SetStorageBackendPricing(
-	ctx context.Context,
-	backendID string,
-	pricing *block_store_s3.Pricing,
-) error {
-	return a.storageManager.SetStorageBackendPricing(ctx, backendID, pricing)
-}
-
-// ResolveNewSpaceStorageBackend returns the backend a new Space's blocks go on:
-// the requested backend, else the account's default backend, else none. When
-// accountStorage is set, returns none.
-func (a *ProviderAccount) ResolveNewSpaceStorageBackend(ctx context.Context, requestedID string, accountStorage bool) (string, error) {
-	return a.storageManager.ResolveNewSpaceStorageBackend(ctx, requestedID, accountStorage)
-}
-
-// PlaceBlockStore places a block store on a storage backend with its cache
-// settings. An empty backend id returns the store to the account's own
-// storage.
-func (a *ProviderAccount) PlaceBlockStore(ctx context.Context, placement *account_settings.BlockStorePlacement) error {
-	return a.storageManager.PlaceBlockStore(ctx, placement)
 }
 
 // SobjectBlockStoreID returns the block store ID for a SharedObject ID.

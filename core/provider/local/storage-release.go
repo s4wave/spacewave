@@ -69,7 +69,7 @@ func (a *ProviderAccount) releaseBlockStore(ctx context.Context, release storage
 	// and a bucket that keeps its packfiles never deletes one.
 	keeps := backend.GetSql().SizeVT() != 0 || backend.GetFtps().SizeVT() != 0 || backend.GetGdrive().SizeVT() != 0
 	if !keeps && !backend.GetS3().GetKeepPacks() {
-		creds, err := a.ReadStorageCredentials(ctx, backend)
+		creds, err := a.storageManager.ReadStorageCredentials(ctx, backend)
 		if err != nil {
 			return err
 		}
