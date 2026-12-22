@@ -11,7 +11,8 @@ import (
 )
 
 // TestCollectReportsBacklog checks that a pass its budget cut short reports the
-// log pages it left, and that a down page inside Grace stays counted.
+// generation and the log pages it left, and that a down page inside Grace stays
+// counted.
 func TestCollectReportsBacklog(t *testing.T) {
 	// Log many full up pages and one fresh down page on an adopted Volume.
 	const pages = 64
@@ -51,6 +52,9 @@ func TestCollectReportsBacklog(t *testing.T) {
 		}
 		if res.UpPages != last-res.Netted || res.DownPages != 1 {
 			t.Fatalf("left %d up and %d down pages after netting %d of %d", res.UpPages, res.DownPages, res.Netted, last)
+		}
+		if res.Generation != Generation_GENERATION_OPEN && !res.Flipped {
+			t.Fatalf("reported generation %s before a flip", res.Generation)
 		}
 		last = res.UpPages
 		if !res.More {

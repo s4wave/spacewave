@@ -11,20 +11,24 @@ import (
 // hold report once an interval, and that an idle Volume never does.
 func TestStallReport(t *testing.T) {
 	// Each step is one pass a minute after the last.
-	busy := block_gc.CollectResult{More: true}
-	netted := block_gc.CollectResult{Netted: 1}
-	idle := block_gc.CollectResult{}
+	busy := block_gc.CollectResult{More: true, Generation: block_gc.Generation_GENERATION_OPEN}
+	netted := block_gc.CollectResult{Netted: 1, Generation: block_gc.Generation_GENERATION_OPEN}
+	idle := block_gc.CollectResult{Generation: block_gc.Generation_GENERATION_OPEN}
+	settled := block_gc.CollectResult{Netted: 1, Generation: block_gc.Generation_GENERATION_SETTLED}
+	settledBusy := block_gc.CollectResult{More: true, Generation: block_gc.Generation_GENERATION_SETTLED}
 	for name, tc := range map[string]struct {
 		pass  block_gc.CollectResult
 		reset block_gc.CollectResult
 		want  int
 	}{
-		"backlog":       {pass: busy, reset: busy, want: 2},
-		"netting only":  {pass: netted, reset: netted, want: 2},
-		"idle":          {pass: idle, reset: idle, want: 0},
-		"flip resets":   {pass: busy, reset: block_gc.CollectResult{Flipped: true}, want: 1},
-		"settle resets": {pass: busy, reset: block_gc.CollectResult{Settled: true}, want: 1},
-		"hold resets":   {pass: busy, reset: block_gc.CollectResult{FlipHold: block_gc.FlipHoldFront}, want: 1},
+		"backlog":         {pass: busy, reset: busy, want: 2},
+		"netting only":    {pass: netted, reset: netted, want: 2},
+		"idle":            {pass: idle, reset: idle, want: 0},
+		"settled":         {pass: settled, reset: settled, want: 0},
+		"settled backlog": {pass: settledBusy, reset: settledBusy, want: 2},
+		"flip resets":     {pass: busy, reset: block_gc.CollectResult{Flipped: true}, want: 1},
+		"settle resets":   {pass: busy, reset: block_gc.CollectResult{Settled: true}, want: 1},
+		"hold resets":     {pass: busy, reset: block_gc.CollectResult{FlipHold: block_gc.FlipHoldFront}, want: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Run eleven passes with the reset at minute four, so only an

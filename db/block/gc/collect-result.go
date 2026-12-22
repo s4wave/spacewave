@@ -84,6 +84,9 @@ type CollectResult struct {
 	// PaceShift is the pace's share at the pass's end, as a power of two: a
 	// slice takes its base budgets shifted right by it.
 	PaceShift uint
+	// Generation is the Volume's generation when the pass ended, on an adopted
+	// Volume.
+	Generation Generation
 	// UpPages counts the up log pages left to net when the pass ended, on an
 	// adopted Volume.
 	UpPages uint64

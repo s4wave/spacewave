@@ -576,7 +576,8 @@ func (c *Collector) netAndFree(ctx context.Context, res *CollectResult, past fun
 	}
 }
 
-// readBacklog sets res's counts of the log pages left to net. Both logs append
+// readBacklog sets res's generation and its counts of the log pages left to
+// net, as the pass left them. Both logs append
 // at rising sequences and net in order, so each count is its log's end less its
 // cursor.
 //
@@ -590,6 +591,7 @@ func (c *Collector) readBacklog(ctx context.Context, res *CollectResult) error {
 		}
 
 		// Subtract each cursor from its log's end.
+		res.Generation = state.GetGeneration()
 		heads, err := rec.LogHeads(ctx, state)
 		if err != nil {
 			return err

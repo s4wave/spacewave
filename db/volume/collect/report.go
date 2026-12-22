@@ -205,9 +205,11 @@ const gcStallReportInterval = 5 * time.Minute
 
 // stallReport tracks passes that do work but neither flip, settle nor name a
 // hold. A pass that ends with netting or freeing left never tries the flip, so
-// holdReport stays silent while nothing is freed.
+// holdReport stays silent while nothing is freed. A Settled generation has
+// nothing to flip, so there only passes that leave work count.
 type stallReport struct {
-	// since is when the last flip, settle or named hold was, or the first pass.
+	// since is when the last flip, settle, named hold or Settled pass without
+	// work left was, or the first pass.
 	since time.Time
 	// logged is when the stall was last reported, or since.
 	logged time.Time
@@ -218,8 +220,10 @@ type stallReport struct {
 // note takes res, a pass that ended at now, and reports whether the stall is
 // due in the log. A Volume with no work never reports.
 func (r *stallReport) note(res *block_gc.CollectResult, now time.Time) bool {
-	// Progress, or a hold that holdReport names, starts the wait over.
-	if r.since.IsZero() || res.Flipped || res.Settled || res.FlipHold != block_gc.FlipHoldNone {
+	// Progress, a hold that holdReport names, or a Settled generation the pass
+	// left no work in starts the wait over.
+	idle := res.Generation == block_gc.Generation_GENERATION_SETTLED && !res.More
+	if r.since.IsZero() || res.Flipped || res.Settled || idle || res.FlipHold != block_gc.FlipHoldNone {
 		*r = stallReport{since: now, logged: now}
 		return false
 	}
@@ -238,6 +242,7 @@ func (r *stallReport) note(res *block_gc.CollectResult, now time.Time) bool {
 func (r *stallReport) log(le *logrus.Entry, res *block_gc.CollectResult, now time.Time) {
 	le.WithField("stalled-for", now.Sub(r.since).Round(time.Second).String()).
 		WithField("more", res.More).
+		WithField("generation", res.Generation.String()).
 		WithField("up-pages", res.UpPages).
 		WithField("down-pages", res.DownPages).
 		Info("gc working without a flip")
