@@ -282,8 +282,16 @@ func testValue(n int, seed uint64) []byte {
 // bulkRoot returns the Root a bulk load of model builds in a fresh store.
 func bulkRoot(tb testing.TB, model map[string][]byte) *Root {
 	tb.Helper()
+	return sizedBulkRoot(tb, model, 0)
+}
+
+// sizedBulkRoot returns the Root a bulk load of model builds in a fresh store,
+// in a tree cut for values of valueSize bytes.
+func sizedBulkRoot(tb testing.TB, model map[string][]byte, valueSize int) *Root {
+	// Load the sorted model into an empty tree.
+	tb.Helper()
 	ctx := context.Background()
-	tt := newTestTree(tb)
+	tt := newSizedTestTree(tb, valueSize)
 	keys := slices.Sorted(maps.Keys(model))
 	tt.update(func(tx *Tx) {
 		err := tx.ReplaceAll(ctx, func(yield func([]byte, []byte) bool) {
@@ -523,5 +531,51 @@ func TestRandomEditsMatchBulkLoad(t *testing.T) {
 			t.Fatalf("round %d: root %v differs from the bulk load's %v", round, tx.root, want)
 		}
 		tx.Discard()
+	}
+}
+
+// TestGrowthKeepsAnUnchangedTopPage grows trees from one page at their end and
+// at their start, by batches and row sizes that leave the old top page as it
+// was beside the new pages. The tree must keep that page: each commit has to
+// hold every key and have the bulk load's Root.
+func TestGrowthKeepsAnUnchangedTopPage(t *testing.T) {
+	const commits = 40
+	for _, valueSize := range []int{0, 100, MaxValueSize} {
+		for _, batch := range []int{1, 2, 5, 12, 40, 700} {
+			for _, down := range []bool{false, true} {
+				t.Run(fmt.Sprintf("value=%d/batch=%d/down=%v", valueSize, batch, down), func(t *testing.T) {
+					// Commit batches of consecutive keys in one direction.
+					tt := newSizedTestTree(t, valueSize)
+					model := make(map[string][]byte)
+					for commit := range commits {
+						var keys [][]byte
+						for i := range batch {
+							n := commit*batch + i
+							if down {
+								n = commits*batch - n
+							}
+							keys = append(keys, fmt.Appendf(nil, "object/%08d", n))
+							model[string(keys[i])] = []byte("v")
+						}
+						tt.set(keys, []byte("v"))
+
+						// Compare the tree with a load of the same keys.
+						tx := tt.read()
+						if size := tx.root.GetSize(); size != uint64(len(model)) {
+							t.Fatalf("commit %d: size %d, want %d", commit, size, len(model))
+						}
+						if want := sizedBulkRoot(t, model, valueSize); !tx.root.EqualVT(want) {
+							t.Fatalf("commit %d: root %v differs from the bulk load's %v", commit, tx.root, want)
+						}
+						tx.Discard()
+					}
+
+					// Read every key back.
+					tx := tt.read()
+					defer tx.Discard()
+					checkModel(t, tx, model)
+				})
+			}
+		}
 	}
 }

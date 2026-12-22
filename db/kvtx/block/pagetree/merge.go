@@ -44,12 +44,11 @@ func (t *Tx) merge(ctx context.Context, edits []edit) (*Root, error) {
 
 	// The edits left over change the list of pages of the top level, which
 	// held the one top page.
-	var pages []pageRef
-	for i := range edits {
-		if !edits[i].del {
-			pages = append(pages, pageRef{key: edits[i].key, ref: edits[i].payload})
-		}
+	top := treeCursor{top: *t.reader, level: uint8(height - 1)} //nolint:gosec // Root.Validate bounds the height by MaxHeight
+	if err := top.first(ctx); err != nil {
+		return nil, err
 	}
+	pages := editTopPage(top.pageRef(appendRef(nil, t.root.GetPageRef())), edits)
 	return t.settleTop(ctx, pages, height, size)
 }
 
@@ -114,6 +113,33 @@ func (t *Tx) settleTop(ctx context.Context, pages []pageRef, height uint32, size
 		}
 		ref = decodeRef(page.payload(0))
 	}
+}
+
+// editTopPage returns the sorted pages of a level that held the one page top,
+// after the sorted edits a merge of the level left. No edit names a page the
+// merge wrote again unchanged, so top stays in the list unless an edit has its
+// first key: a page that ends by rule keeps its bytes when a write adds pages
+// before or after it.
+func editTopPage(top pageRef, edits []edit) []pageRef {
+	// Place top before the first edit at or past its key.
+	at, named := slices.BinarySearchFunc(edits, top.key, func(e edit, key []byte) int {
+		return bytes.Compare(e.key, key)
+	})
+	pages := make([]pageRef, 0, len(edits)+1)
+	for i := range edits {
+		if i == at && !named {
+			pages = append(pages, top)
+		}
+		if !edits[i].del {
+			pages = append(pages, pageRef{key: edits[i].key, ref: edits[i].payload})
+		}
+	}
+
+	// Every edit sorts before a top page that no edit has reached.
+	if at == len(edits) {
+		pages = append(pages, top)
+	}
+	return pages
 }
 
 // mergeLevel applies sorted edits to the pages of one level and returns the
