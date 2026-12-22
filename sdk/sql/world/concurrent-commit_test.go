@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -393,6 +394,60 @@ func TestWorldBackedSqlLoadTable(t *testing.T) {
 	defer tx.Discard()
 	if name := querySingleString(t, ctx, tx, "SELECT name FROM soak WHERE id = 999"); name != "first-999" {
 		t.Fatalf("name = %q, want first-999", name)
+	}
+}
+
+// TestWorldBackedSqlChangedRows finds the rows that another client committed since
+// a root a reader kept.
+func TestWorldBackedSqlChangedRows(t *testing.T) {
+	// Seed a table with one row.
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	objectKey := "sql/changes-db"
+	createSqlDbObject(t, ctx, tb.WorldState, objectKey, true)
+	seedConcurrentSqlTable(t, ctx, tb.WorldState, objectKey, sql_mysql.TableFormat_TABLE_FORMAT_PAGES)
+	writer, closeWriter := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeWriter()
+	write := func(statement string) {
+		tx := openSqlTx(t, ctx, writer, true, "/alpha")
+		defer tx.Discard()
+		execSql(t, ctx, tx, statement)
+		commitSql(t, ctx, tx)
+	}
+	write("INSERT INTO soak VALUES (1, 'one')")
+
+	// Keep the root one reader saw, then commit from the writer.
+	before, closeBefore := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeBefore()
+	kept := openSqlTx(t, ctx, before, false, "/alpha")
+	older := kept.(sql_mysql.ChangeReader).RootRef()
+	kept.Discard()
+	write("UPDATE soak SET name = 'changed' WHERE id = 1")
+	write("INSERT INTO soak VALUES (2, 'two')")
+
+	// Read the changes from a store opened later.
+	after, closeAfter := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeAfter()
+	tx := openSqlTx(t, ctx, after, false, "/alpha")
+	defer tx.Discard()
+	var changes []sql_mysql.RowChange
+	for change, err := range tx.(sql_mysql.ChangeReader).ChangedRows(ctx, older, "alpha", "soak") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		changes = append(changes, change)
+	}
+	want := []sql_mysql.RowChange{
+		{Before: sql.Row{int64(1), "one"}, After: sql.Row{int64(1), "changed"}},
+		{After: sql.Row{int64(2), "two"}},
+	}
+	if !reflect.DeepEqual(changes, want) {
+		t.Fatalf("changes %v, want %v", changes, want)
 	}
 }
 

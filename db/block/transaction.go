@@ -257,6 +257,15 @@ func (t *Transaction) SetReadOnly() {
 	}
 }
 
+// ReadAt opens a read-only transaction rooted at ref, which reads through this
+// transaction's store, transformer and decoded blocks. It does not see blocks
+// that this transaction staged.
+func (t *Transaction) ReadAt(ref *BlockRef) (*Transaction, *Cursor) {
+	at := t.cloneDetached(&handle{ref: ref}, true)
+	at.SetReadOnly()
+	return at, newCursor(at, at.root, nil)
+}
+
 // sharesDecodedBlock reports whether the transaction takes blk from its
 // decoded-block cache without a clone. The cursor position records the shared
 // instance and copies it before changing it in place. A read-only transaction

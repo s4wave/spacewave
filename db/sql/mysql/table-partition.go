@@ -58,7 +58,12 @@ func (p *TablePartition) Key() []byte {
 
 // BuildTreeTx opens the tree that stores the partition's rows.
 func (p *TablePartition) BuildTreeTx(ctx context.Context, write bool) (kvtx.BlockTx, error) {
-	return p.table.openTree(ctx, p.pt.GetRowKeyValue(), p.bcs.FollowSubBlock(1), write)
+	return p.table.openTree(ctx, p.pt.GetRowKeyValue(), p.treeCursor(), write)
+}
+
+// treeCursor locates the tree that stores the partition's rows.
+func (p *TablePartition) treeCursor() *block.Cursor {
+	return p.bcs.FollowSubBlock(1)
 }
 
 // IterateRows returns a row iterator.

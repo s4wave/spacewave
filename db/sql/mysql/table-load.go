@@ -134,7 +134,7 @@ func (t *Table) loadRows(ctx *sql.Context, rows iter.Seq2[sql.Row, error]) error
 	if err != nil {
 		return err
 	}
-	loader, err := t.treeLoader(ctx, part.pt.GetRowKeyValue(), part.bcs.FollowSubBlock(1))
+	loader, err := t.treeLoader(ctx, part.pt.GetRowKeyValue(), part.treeCursor())
 	if err != nil {
 		return err
 	}

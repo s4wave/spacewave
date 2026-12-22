@@ -19,6 +19,10 @@ var (
 	ErrEmptyTable = errors.New("empty table with no columns is invalid")
 	// ErrTableNotEmpty is returned if a bulk load finds rows in its table.
 	ErrTableNotEmpty = errors.New("table is not empty")
+	// ErrChangesUnknown is returned if the rows changed since an older root
+	// cannot be told, because the root's blocks are gone or the table was
+	// redefined. The caller reads the whole table instead.
+	ErrChangesUnknown = errors.New("changed rows are unknown")
 	// ErrEmptyTableColumn is returned if an empty table column is found where one is expected.
 	ErrEmptyTableColumn = errors.New("empty table column schema is invalid")
 	// ErrEmptyTableColumnName is returned if an empty table column name is found where one is expected.
