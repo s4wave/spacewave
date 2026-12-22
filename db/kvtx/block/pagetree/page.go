@@ -190,6 +190,14 @@ func (p *Page) MarshalVT() ([]byte, error) {
 	return bytes.Clone(p.data), nil
 }
 
+// SharedEncoding returns the page's own encoding, which no page writes in place.
+func (p *Page) SharedEncoding() ([]byte, error) {
+	if len(p.data) == 0 {
+		return nil, errors.Wrap(ErrMalformedPage, "no entry")
+	}
+	return p.data, nil
+}
+
 // UnmarshalVT decodes the page from a copy of data.
 func (p *Page) UnmarshalVT(data []byte) error {
 	next, err := decodePage(bytes.Clone(data))
@@ -395,4 +403,5 @@ var (
 	_ block.DecodedBlockHeapSizer    = (*Page)(nil)
 	_ block.DecodedBlockUnmarshaler  = (*Page)(nil)
 	_ block.BlockWithRefTransformIDs = (*Page)(nil)
+	_ block.BlockWithSharedEncoding  = (*Page)(nil)
 )

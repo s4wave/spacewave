@@ -10,7 +10,6 @@ import (
 	"github.com/pkg/errors"
 	trace "github.com/s4wave/spacewave/db/traceutil"
 	"github.com/s4wave/spacewave/db/tx"
-	"github.com/s4wave/spacewave/net/hash"
 )
 
 // maxWriteConcurrency is the maximum concurrency for PutBlock calls.
@@ -449,9 +448,6 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 		return nil, nil, err
 	}
 
-	// Use the transaction's resolved hash type for every new block reference.
-	hashType := t.putOpts.GetHashType()
-
 	// A single reachable node has no parallel work. Run its encode and put on
 	// the caller. Larger graphs use the existing bounded worker queues.
 	var encodeQueue, writeQueue *conc.ConcurrentQueue
@@ -545,21 +541,9 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 					}
 				}
 				if !bn.isSubBlock {
-					bk, err := CastToBlock(bn.blk)
-					if err != nil {
-						handleErr(err)
-						return
-					}
-
-					// A ref naming the conf this block is encoded with says
-					// what an unmarked ref says, so it is stored unmarked.
-					if id := TransformID(t.xfrm); id != 0 {
-						if err := ClearCurrentRefTransformID(bn.blk, id); err != nil {
-							handleErr(err)
-							return
-						}
-					}
-					dat, err := bk.MarshalVT()
+					// Encode before enqueuing the write, since bn.blk may be
+					// cleared by clearTree after this point.
+					enc, err := t.encodeBlock(bn.blk)
 					if err != nil {
 						handleErr(err)
 						return
@@ -567,41 +551,15 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 					encodedBlocks.Add(1)
 
 					// Empty blocks retain the nil reference without a storage write.
-					if len(dat) != 0 {
-						if t.xfrm != nil {
-							dat, err = t.xfrm.EncodeBlock(dat)
-							if err != nil {
-								handleErr(err)
-								return
-							}
-						}
-						datHash, err := hash.Sum(hashType, dat)
-						if err != nil {
-							handleErr(err)
-							return
-						}
-						blkRef = NewBlockRef(datHash)
-						putOpts := t.putOpts.CloneVT()
-						putOpts.HashType = hashType
-						putOpts.ForceBlockRef = blkRef
-
-						// Extract walk and held-only refs before enqueuing write,
-						// since bn.blk may be cleared by clearTree after this point.
-						edges, err := ExtractEdges(bn.blk)
-						if err != nil {
-							handleErr(err)
-							return
-						}
-						putOpts.Refs, putOpts.HeldRefs, putOpts.RefsKnown = IdentityRefs(edges.Walk), IdentityRefs(edges.Held), true
-						kind := KindOf(bn.blk)
+					if len(enc.data) != 0 {
+						blkRef = enc.opts.GetForceBlockRef()
 
 						// Store content without a redundant existence probe.
 						put := func() {
 							// Count the block, then write it to the buffered store.
 							writeCtx, writeTask := trace.NewTask(ctx, "hydra/block/transaction/write-at-root/put-block")
 							putBlocks.Add(1)
-							RecordWrite(ctx, len(dat))
-							_, _, err := buffered.putBlock(writeCtx, dat, putOpts, kind, false)
+							err := buffered.putEncoded(writeCtx, enc)
 							writeTask.End()
 							if err != nil {
 								handleErr(err)

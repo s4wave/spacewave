@@ -28,10 +28,8 @@ func stagedCursor(ctx context.Context, tree *block.Cursor) *block.Cursor {
 // writeStagedBlock writes a finished page or value block into the staging
 // store of the tree cursor's transaction and returns its reference.
 func writeStagedBlock(ctx context.Context, tree *block.Cursor, blk block.Block) (*block.BlockRef, error) {
-	cursor := stagedCursor(ctx, tree)
-	cursor.SetBlock(blk, true)
-	ref, _, err := cursor.GetTransaction().WriteAtRoot(ctx, false, nil)
-	return ref, err
+	store, _ := tree.GetBlockStore()
+	return tree.GetTransaction().StageBlock(ctx, store, blk)
 }
 
 // privateCursor returns an empty cursor in a private transaction of the tree,

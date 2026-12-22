@@ -169,19 +169,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	} else {
 		opts = opts.CloneVT()
 	}
-	syncRequested := opts.GetSync()
-	opts.Sync = false
 	opts.HashType = opts.SelectHashType(s.inner.GetHashType())
-
-	// Complete buffered writes with the requested durability barrier.
-	finish := func(ref *BlockRef, existed bool) (*BlockRef, bool, error) {
-		if syncRequested {
-			if _, err := s.Sync(ctx); err != nil {
-				return ref, existed, err
-			}
-		}
-		return ref, existed, nil
-	}
 
 	// Verify the block content against its requested reference.
 	ref, err := BuildBlockRef(data, opts)
@@ -192,6 +180,44 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 		if !ref.EqualsRef(forceRef) {
 			return ref, false, ErrBlockRefMismatch
 		}
+	}
+
+	// Buffer the block, whose bytes stay the caller's.
+	return s.enqueue(ctx, ref, data, false, opts, kind, checkExists)
+}
+
+// putEncoded buffers a block that its writer encoded and hashed. It keeps an
+// owned block's bytes and references, and copies any other's.
+func (s *BufferedStore) putEncoded(ctx context.Context, enc *encodedBlock) error {
+	// Count the write, and copy the references the writer still shares.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	RecordWrite(ctx, len(enc.data))
+	opts := enc.opts
+	if !enc.owned {
+		opts = opts.CloneVT()
+	}
+
+	// Buffer the block without an existence probe.
+	_, _, err := s.enqueue(ctx, enc.opts.GetForceBlockRef(), enc.data, enc.owned, opts, enc.kind, false)
+	return err
+}
+
+// enqueue buffers a block whose content hashes to ref. It keeps the references
+// of opts, and data when owned is set, so nothing may change them afterwards. It
+// copies any other data, and ref, which it returns.
+func (s *BufferedStore) enqueue(ctx context.Context, ref *BlockRef, data []byte, owned bool, opts *PutOpts, kind BlockKind, checkExists bool) (*BlockRef, bool, error) {
+	// Complete buffered writes with the requested durability barrier.
+	syncRequested := opts.GetSync()
+	opts.Sync = false
+	finish := func(ref *BlockRef, existed bool) (*BlockRef, bool, error) {
+		if syncRequested {
+			if _, err := s.Sync(ctx); err != nil {
+				return ref, existed, err
+			}
+		}
+		return ref, existed, nil
 	}
 
 	// Encode the block reference for the pending queue.
@@ -259,11 +285,14 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	// Retain immutable block content while acquiring buffer capacity.
 	_, subtask := trace.NewTask(ctx, "hydra/block/buffered-store/enqueue")
 	defer subtask.End()
+	if !owned {
+		data = bytes.Clone(data)
+	}
 	pendingClone := &pendingBlock{
 		ref:           ref.Clone(),
-		data:          bytes.Clone(data),
-		refs:          CloneBlockRefs(opts.GetRefs()),
-		heldRefs:      CloneBlockRefs(opts.GetHeldRefs()),
+		data:          data,
+		refs:          opts.GetRefs(),
+		heldRefs:      opts.GetHeldRefs(),
 		refsKnown:     opts.GetRefsKnown(),
 		kind:          kind,
 		metadataBytes: metadataBytes,
@@ -407,14 +436,10 @@ func (s *BufferedStore) PutBlockBatch(ctx context.Context, entries []*PutBatchEn
 			}
 			continue
 		}
-		var ref *BlockRef
-		if entry.Ref != nil {
-			ref = entry.Ref.Clone()
-		}
 		_, pendingExisted, err := s.putBlock(ctx, entry.Data, &PutOpts{
-			ForceBlockRef: ref,
-			Refs:          CloneBlockRefs(entry.Refs),
-			HeldRefs:      CloneBlockRefs(entry.HeldRefs),
+			ForceBlockRef: entry.Ref,
+			Refs:          entry.Refs,
+			HeldRefs:      entry.HeldRefs,
 			RefsKnown:     entry.RefsKnown,
 		}, entry.Kind, false)
 		if err != nil {
