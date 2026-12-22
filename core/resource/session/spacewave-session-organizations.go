@@ -22,7 +22,7 @@ func (r *SpacewaveSessionResource) WatchOrganizations(
 	strm s4wave_session.SRPCSpacewaveSessionResourceService_WatchOrganizationsStream,
 ) error {
 	ctx := strm.Context()
-	return r.swAcc.Organizations().Watch(ctx, func(list []*api.OrgResponse) {
+	return r.orgs.Watch(ctx, func(list []*api.OrgResponse) {
 		orgs := make([]*s4wave_provider_spacewave.OrganizationInfo, len(list))
 		for i, o := range list {
 			orgs[i] = &s4wave_provider_spacewave.OrganizationInfo{
@@ -59,8 +59,8 @@ func (r *SpacewaveSessionResource) CreateOrganization(
 	// observe a stale list after this RPC returns. Root SO bootstrap and the full
 	// cloud refresh run through the ProviderAccount keyed org-sync routine.
 	orgID := info.GetId()
-	r.swAcc.Organizations().PublishCreated(&info)
-	r.swAcc.Organizations().QueueSync(orgID)
+	r.orgs.PublishCreated(&info)
+	r.orgs.QueueSync(orgID)
 
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.CreateOrganizationResponse{
@@ -77,7 +77,7 @@ func (r *SpacewaveSessionResource) CreateOrganization(
 func (r *SpacewaveSessionResource) queueOrgUpdateOp(ctx context.Context, orgID string, op *s4wave_org.UpdateOrgOp) {
 	// Prepare organization-specific logging before checking local authority.
 	le := r.le.WithField("org-id", orgID)
-	if !organizations.IsOwnerRole(r.swAcc.Organizations().Get(orgID).GetRole()) {
+	if !organizations.IsOwnerRole(r.orgs.Get(orgID).GetRole()) {
 		le.Debug("skipping local org update op: org SO is not owner-authoritative")
 		return
 	}
@@ -116,11 +116,11 @@ func (r *SpacewaveSessionResource) refreshOrganizationCaches(
 	orgID string,
 	refreshList bool,
 ) {
-	r.swAcc.Organizations().Invalidate(orgID)
+	r.orgs.Invalidate(orgID)
 	if !refreshList {
 		return
 	}
-	if err := r.swAcc.Organizations().Refresh(ctx); err != nil {
+	if err := r.orgs.Refresh(ctx); err != nil {
 		r.le.WithError(err).Warn("failed to refresh organization list")
 	}
 }
@@ -142,7 +142,7 @@ func (r *SpacewaveSessionResource) WatchOrganizationState(
 	for {
 		// Take the wait channel before loading, so a change during the load
 		// wakes the next iteration.
-		ch := r.swAcc.Organizations().Changed()
+		ch := r.orgs.Changed()
 
 		// Send the organization state when it differs from the last sent.
 		resp, err := r.loadOrganizationState(ctx, orgID)
@@ -171,7 +171,7 @@ func (r *SpacewaveSessionResource) loadOrganizationState(
 	orgID string,
 ) (*s4wave_provider_spacewave.WatchOrganizationStateResponse, error) {
 	// Read one consistent organization snapshot for the response.
-	snap, err := r.swAcc.Organizations().Snapshot(ctx, orgID)
+	snap, err := r.orgs.Snapshot(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package resource_session
 import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/session"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	"github.com/sirupsen/logrus"
@@ -22,6 +23,8 @@ type SpacewaveSessionResource struct {
 	session session.Session
 	// swAcc owns the account state and cloud operations.
 	swAcc *provider_spacewave.ProviderAccount
+	// orgs is the account's organizations.
+	orgs *organizations.Organizations
 }
 
 // NewSpacewaveSessionResource creates a new SpacewaveSessionResource.
@@ -38,6 +41,7 @@ func NewSpacewaveSessionResource(
 		b:       b,
 		session: sess,
 		swAcc:   swAcc,
+		orgs:    swAcc.Organizations(),
 	}
 }
 
