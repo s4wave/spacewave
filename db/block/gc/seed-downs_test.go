@@ -135,7 +135,7 @@ func TestReadDownKeysStopsAtBudget(t *testing.T) {
 	// Read a slice at each budget.
 	for budget, want := range map[int]int{1: 1, pageKeys: 1, 35: 3, pages * pageKeys: pages, 1000: pages} {
 		var page keyPage
-		if err := st.View(ctx, func(rec *Records) error { return rec.readDownKeys(ctx, &page, 0, budget) }); err != nil {
+		if err := st.View(ctx, func(rec *Records) error { return readDownKeys(ctx, rec, &page, 0, budget) }); err != nil {
 			t.Fatal(err)
 		}
 		if len(page.ends) != want*pageKeys || page.full != (want < pages) {
