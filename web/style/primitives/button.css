@@ -200,7 +200,12 @@
       var(--sw-color-destructive, #ff8f8f) 15%,
       transparent
     );
-    --btn-color: var(--sw-color-destructive, #ff8f8f);
+    /* Text in the destructive tone takes the error text colour, which reads
+       at AA over its own tint. */
+    --btn-color: var(
+      --sw-color-error-text,
+      var(--sw-color-destructive, #ff8f8f)
+    );
   }
 
   .sw-button[data-variant='dangerGhost'],
@@ -211,12 +216,10 @@
       var(--sw-color-destructive, #ff8f8f) 10%,
       transparent
     );
-    --btn-color: color-mix(
-      in oklab,
-      var(--sw-color-destructive, #ff8f8f) 70%,
-      transparent
+    --btn-color: var(
+      --sw-color-error-text,
+      var(--sw-color-destructive, #ff8f8f)
     );
-    --btn-color-hover: var(--sw-color-destructive, #ff8f8f);
   }
 
   .sw-button[data-variant='brandGhost'],
@@ -408,7 +411,10 @@
       var(--sw-color-destructive, #ff8f8f) 5%,
       transparent
     );
-    --btn-color-hover: var(--sw-color-destructive, #ff8f8f);
+    --btn-color-hover: var(
+      --sw-color-error-text,
+      var(--sw-color-destructive, #ff8f8f)
+    );
   }
 
   .sw-button[data-variant='errorGhost'],

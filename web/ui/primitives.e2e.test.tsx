@@ -18,8 +18,31 @@ import { Button } from './button.js'
 import { buttonVariants } from './button-variants.js'
 import { Input } from './input.js'
 
+// contrastRatio reads the WCAG contrast of an element's text against its own
+// background composited over an opaque surface color.
+function contrastRatio(el: HTMLElement, surface: string): number {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const paint = (color: string): number => {
+    ctx.fillStyle = color
+    ctx.fillRect(0, 0, 1, 1)
+    const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (v) => {
+      const c = v / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const style = getComputedStyle(el)
+  paint(surface)
+  const back = paint(style.backgroundColor)
+  const text = paint(style.color)
+  return (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05)
+}
+
 describe('PrimitiveKit Button and Input', () => {
   afterEach(async () => {
+    document.documentElement.removeAttribute('data-theme')
     await cleanup()
   })
 
@@ -88,6 +111,77 @@ describe('PrimitiveKit Button and Input', () => {
     await userEvent.hover(page.getByTestId('btn-hover'))
     expect(getComputedStyle(btn).backgroundColor).not.toBe('rgb(10, 20, 30)')
   })
+
+  it.each(['dark', 'high-contrast'])(
+    'keeps destructive button labels readable in the %s theme',
+    async (theme) => {
+      const variants = [
+        'dangerGhost',
+        'destructiveOutline',
+        'destructiveSubtle',
+        'errorGhost',
+      ] as const
+      const surfaces = [
+        'bg-background',
+        'bg-background-card',
+        'bg-background-secondary',
+      ]
+      // The --sw-* aliases resolve on the root, so the theme is set there.
+      document.documentElement.setAttribute('data-theme', theme)
+      await render(
+        <div>
+          {surfaces.map((surface) => (
+            <div
+              key={surface}
+              data-surface={surface}
+              className={`text-foreground ${surface}`}
+            >
+              {variants.map((variant) => (
+                <Button
+                  key={variant}
+                  variant={variant}
+                  data-testid={`${surface}-${variant}`}
+                  className="transition-none"
+                >
+                  Remove
+                </Button>
+              ))}
+            </div>
+          ))}
+        </div>,
+      )
+
+      const low: string[] = []
+      for (const surface of surfaces) {
+        const pane = document.querySelector<HTMLElement>(
+          `[data-surface="${surface}"]`,
+        )!
+        const back = getComputedStyle(pane).backgroundColor
+        for (const variant of variants) {
+          const id = `${surface}-${variant}`
+          const btn = document.querySelector<HTMLElement>(
+            `[data-testid="${id}"]`,
+          )!
+          const check = (state: string) => {
+            const ratio = contrastRatio(btn, back)
+            if (ratio < 4.5) low.push(`${id} ${state} ${ratio.toFixed(2)}`)
+          }
+          check('rest')
+          const { color, backgroundColor } = getComputedStyle(btn)
+          await userEvent.hover(page.getByTestId(id))
+          check('hover')
+          // errorGhost has no hover treatment of its own.
+          if (variant === 'errorGhost') continue
+          const hover = getComputedStyle(btn)
+          expect([hover.color, hover.backgroundColor], id).not.toEqual([
+            color,
+            backgroundColor,
+          ])
+        }
+      }
+      expect(low).toEqual([])
+    },
+  )
 
   it('renders Input variants, aria-invalid, and caller Tailwind overrides', async () => {
     await render(
