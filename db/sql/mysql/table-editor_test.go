@@ -180,3 +180,24 @@ func testEditorDiscardChangesRestoresRows(t *testing.T, format TableFormat) {
 		})
 	}
 }
+
+// TestPageTableRefusesLongKeylessRow refuses a row whose key no page can hold,
+// and takes the same value once a primary key identifies the row.
+func TestPageTableRefusesLongKeylessRow(t *testing.T) {
+	ctx, engine, _ := openEditorTestTable(t, TableFormat_TABLE_FORMAT_PAGES, "keyed",
+		"CREATE TABLE keyless (body LONGTEXT)", "CREATE TABLE keyed (id INT PRIMARY KEY, body LONGTEXT)")
+	if _, err := queryIndexTest(ctx, engine, "INSERT INTO keyless VALUES (REPEAT('a', 3000000))"); err == nil {
+		t.Error("the keyless table took a row its pages cannot hold")
+	}
+	if _, err := queryIndexTest(ctx, engine, "INSERT INTO keyed VALUES (1, REPEAT('a', 3000000))"); err != nil {
+		t.Error(err)
+	}
+	for query, want := range map[string]string{
+		"SELECT COUNT(*) FROM keyless":   "[0]",
+		"SELECT LENGTH(body) FROM keyed": "[3000000]",
+	} {
+		if got := queryRowStrings(t, ctx, engine, query); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s is %v, want %s", query, got, want)
+		}
+	}
+}

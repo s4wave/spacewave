@@ -183,6 +183,9 @@ func (t *Table) streamRows(
 		// Add the row under its primary key, which the loader requires to
 		// follow the key before it.
 		key, _, err := primary.encode(ctx, row)
+		if err == nil {
+			err = primary.format.checkRowKey(key)
+		}
 		if err != nil {
 			return errors.Wrapf(err, "row %d", n)
 		}

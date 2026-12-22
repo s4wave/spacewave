@@ -8,6 +8,7 @@ import (
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/types"
+	"github.com/pkg/errors"
 )
 
 // encodeKey encodes SQL equality keys, one self-delimiting component per column.
@@ -183,14 +184,36 @@ func (f TableFormat) ordersType(typ sql.Type) bool {
 	return f == TableFormat_TABLE_FORMAT_PAGES && orderedValueType(typ)
 }
 
+// maxPageRowKey is the longest row key a page table stores. A page holds each
+// key whole, and an inner page holds at least two, so this keeps every page well
+// under block.MaxBlockSize.
+const maxPageRowKey = 2 << 20
+
 // rowKey encodes the primary columns, or all columns for a keyless row prefix.
+// It refuses a key too long for a page.
 func (t *Table) rowKey(ctx *sql.Context, row sql.Row) ([]byte, error) {
+	// Encode the columns that identify the row.
+	var key []byte
+	var err error
 	if len(t.schema.PkOrdinals) == 0 {
-		key, _, err := t.root.GetFormat().encodeKey(ctx, t.schema.Schema, row, nil)
-		return key, err
+		key, _, err = t.root.GetFormat().encodeKey(ctx, t.schema.Schema, row, nil)
+	} else {
+		key, _, err = t.columnKey(ctx, row, t.schema.PkOrdinals, nil)
 	}
-	key, _, err := t.columnKey(ctx, row, t.schema.PkOrdinals, nil)
-	return key, err
+	if err != nil {
+		return nil, err
+	}
+
+	return key, t.root.GetFormat().checkRowKey(key)
+}
+
+// checkRowKey refuses a row key too long for a page.
+func (f TableFormat) checkRowKey(key []byte) error {
+	// Name the fix for a keyless row, whose key holds every column.
+	if f == TableFormat_TABLE_FORMAT_PAGES && len(key) > maxPageRowKey {
+		return errors.Errorf("a row of %d bytes is too long to identify by its columns: give the table a shorter primary key", len(key))
+	}
+	return nil
 }
 
 // columnKey encodes the selected row columns in index order.
