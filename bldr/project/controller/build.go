@@ -100,8 +100,8 @@ func (c *Controller) BuildAndRetainManifests(
 // including manifests compiled on demand as dependencies. Zero keeps configured
 // floors.
 //
-// A non-nil hold runs after the first results land, with the selected manifest
-// IDs, and the builders stay retained until it returns. On a watching
+// A non-nil hold runs after the first results land, with the manifest builds
+// selected, and the builders stay retained until it returns. On a watching
 // controller the builders rebuild each manifest as its sources change, so hold
 // observes every rebuild until it returns.
 func (c *Controller) BuildTargets(
@@ -112,7 +112,7 @@ func (c *Controller) BuildTargets(
 	targetsOverride []string,
 	buildPolicyOverride *manifest_build.BuildPolicy,
 	manifestRevision uint64,
-	hold func(ctx context.Context, manifestIDs []string) error,
+	hold func(ctx context.Context, built []*ManifestBuilderConfig) error,
 ) error {
 	return c.BuildTargetsWithPlatforms(ctx, remote, targets, buildType, targetsOverride, nil, buildPolicyOverride, manifestRevision, hold)
 }
@@ -129,7 +129,7 @@ func (c *Controller) BuildTargetsWithPlatforms(
 	platformsOverride []string,
 	buildPolicyOverride *manifest_build.BuildPolicy,
 	manifestRevision uint64,
-	hold func(ctx context.Context, manifestIDs []string) error,
+	hold func(ctx context.Context, built []*ManifestBuilderConfig) error,
 ) error {
 	// Read the project build targets from the current controller configuration.
 	conf := c.conf.Load()
@@ -200,21 +200,7 @@ func (c *Controller) BuildTargetsWithPlatforms(
 	if hold == nil {
 		return nil
 	}
-	return hold(ctx, manifestBuilderIDs(manifestBuilderConfs))
-}
-
-// manifestBuilderIDs returns the distinct manifest IDs of confs in order.
-func manifestBuilderIDs(confs []*ManifestBuilderConfig) []string {
-	var ids []string
-	seen := make(map[string]struct{}, len(confs))
-	for _, conf := range confs {
-		id := conf.GetManifestId()
-		if _, ok := seen[id]; !ok {
-			seen[id] = struct{}{}
-			ids = append(ids, id)
-		}
-	}
-	return ids
+	return hold(ctx, manifestBuilderConfs)
 }
 
 // ResolveBuildTarget resolves a build target with command-line overrides.

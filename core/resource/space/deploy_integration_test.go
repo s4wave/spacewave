@@ -860,6 +860,149 @@ func TestDeployManifestsFromExport(t *testing.T) {
 	}
 }
 
+// TestDeployManifestsFromBuiltPlatformExport deploys the export of a native
+// build whose devtool World still holds an older js build. The Space takes the
+// native build and keeps its newer js build. An export of a native build older
+// than the Space's is still refused.
+func TestDeployManifestsFromBuiltPlatformExport(t *testing.T) {
+	// Start an empty Space.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	const native = "desktop/darwin/arm64"
+	tb, eng := newDeployIntegrationEngine(t, ctx)
+	defer tb.Release()
+	defer eng.Close()
+	r := &SpaceResource{le: tb.Logger, space: &deployIntegrationBody{engine: eng, bucketID: tb.BucketId}}
+
+	// Deploy a newer js build and an older native build into it.
+	heldJS, heldJSData := integrationRef(t, "gizmo-core", "js", 560, "js")
+	heldNative, heldNativeData := integrationRef(t, "gizmo-core", native, 627, "native")
+	blocks := map[string][]byte{
+		heldJS.GetManifestRef().GetRootRef().MarshalString():     heldJSData,
+		heldNative.GetManifestRef().GetRootRef().MarshalString(): heldNativeData,
+	}
+	if err := runIntegrationDeploy(t, r, ctx, blocks, integrationRequest(heldJS, heldNative), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// deployBuild exports the native platform of a devtool World holding js at
+	// 354 and native at rev, and deploys every manifest in the export.
+	deployBuild := func(rev uint64) error {
+		// Export the build and read back the set space deploy --db sends.
+		dir := exportNativeBuild(t, ctx, le, native, rev)
+		vol, err := devtool_store.OpenVolumeCopy(ctx, le, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer vol.Close()
+		refs, err := devtool_store.LookupManifestSet(ctx, le, vol, "gizmo-core")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(refs) != 1 || refs[0].GetMeta().GetPlatformId() != native || refs[0].GetMeta().GetRev() != rev {
+			t.Fatalf("exported set = %v, want %s at rev %d alone", refs, native, rev)
+		}
+
+		// Deploy the whole export.
+		s := &deployIntegrationStream{ctx: ctx, source: vol, recv: []*deploy.DeployManifestsMessage{integrationRequest(refs...)}}
+		return runIntegrationStream(t, r, s)
+	}
+
+	// The newer native build deploys, then the older one is refused.
+	if err := deployBuild(628); err != nil {
+		t.Fatal(err)
+	}
+	if err := deployBuild(626); err == nil || !strings.Contains(err.Error(), native+" rev 626 would not run: the Space already holds rev 628") {
+		t.Fatalf("stale native deploy error = %v", err)
+	}
+
+	// The Space holds native 628 and its own js build, and nothing older of js
+	// or of the refused build.
+	deployed, _, err := bldr_manifest_world.CollectManifestsForManifestID(ctx, world.NewEngineWorldState(eng, false), "gizmo-core", nil, "plugin-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	revs := make(map[string][]uint64)
+	for _, m := range deployed {
+		platformID := m.Manifest.GetMeta().GetPlatformId()
+		revs[platformID] = append(revs[platformID], m.GetRev())
+	}
+	if !slices.Equal(revs["js"], []uint64{560}) || !slices.Contains(revs[native], 628) || slices.Contains(revs[native], 626) {
+		t.Fatalf("Space revs = %v, want js 560 alone and native 628 without 626", revs)
+	}
+}
+
+// exportNativeBuild stores gizmo-core for js at rev 354 and for platformID at
+// rev in a new devtool World, exports the platformID build alone, as bldr build
+// does, and returns the export directory.
+func exportNativeBuild(t *testing.T, ctx context.Context, le *logrus.Entry, platformID string, rev uint64) string {
+	// Open the devtool World.
+	t.Helper()
+	vol, err := devtool_store.OpenVolumeFile(ctx, le, filepath.Join(t.TempDir(), devtool_store.FileName), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	eng, err := devtool_store.OpenWorld(ctx, le, vol, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	ws := world.NewEngineWorldState(eng, true)
+
+	// Hold the new blocks until the World references them.
+	stage, err := eng.StageWorldState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Release()
+
+	// Store both builds under the plugin host.
+	for _, meta := range []*bldr_manifest.ManifestMeta{
+		{ManifestId: "gizmo-core", BuildType: "production", PlatformId: "js", Rev: 354},
+		{ManifestId: "gizmo-core", BuildType: "production", PlatformId: platformID, Rev: rev},
+	} {
+		// Write the manifest block into the World's bucket.
+		var ref *bldr_manifest.ManifestRef
+		err := stage.AccessWorldState(ctx, nil, func(bls *bucket_lookup.Cursor) error {
+			// Write the block at a new root.
+			btx, bcs := bls.BuildTransactionAtRef(nil, nil)
+			bcs.SetBlock(bldr_manifest.NewManifest(meta, "entry"), true)
+			root, _, err := btx.Write(ctx, true)
+			if err != nil {
+				return err
+			}
+
+			// Name the block by the World's bucket and transform.
+			objRef := bls.GetRef().Clone()
+			objRef.RootRef = root
+			ref = bldr_manifest.NewManifestRef(meta, objRef)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Link the manifest from the plugin host.
+		key := bldr_manifest.NewManifestArtifactKey(ref.GetManifestRef())
+		op := bldr_manifest_world.NewStoreManifestOp(key, []string{devtool_store.PluginHostObjectKey}, ref)
+		if _, _, err := ws.ApplyWorldOp(ctx, op, vol.GetPeerID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Export the platform this build compiled.
+	built, err := devtool_store.CollectBuiltManifestSet(ctx, ws, "gizmo-core", []string{platformID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := devtool_store.ExportManifestSets(ctx, le, ws, built, dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // writeExportedManifest builds a manifest with dist and assets trees in a
 // devtool World, as a build does, exports it with ExportManifestSets, and
 // returns the export directory and the built ref.

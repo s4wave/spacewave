@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/pkg/errors"
@@ -102,6 +103,50 @@ func CollectLatestManifestSet(
 		return bytes.Compare(aBytes, bBytes)
 	})
 	return result, nil
+}
+
+// CollectBuiltManifestSet returns the latest manifest reference of each platform
+// in platformIDs, in CollectLatestManifestSet order.
+//
+// The devtool World keeps every platform it ever built, so an older entry of a
+// platform outside platformIDs is left out. A platform in platformIDs that the
+// World does not hold is an error.
+func CollectBuiltManifestSet(
+	ctx context.Context,
+	ws world.WorldState,
+	manifestID string,
+	platformIDs []string,
+) ([]*bldr_manifest.ManifestRef, error) {
+	// Resolve the requested platforms to the IDs that builds record, such as
+	// desktop to the host's desktop/os/arch.
+	missing := make(map[string]struct{}, len(platformIDs))
+	for _, platformID := range platformIDs {
+		platform, err := bldr_platform.ParsePlatform(platformID)
+		if err != nil {
+			return nil, errors.Wrapf(err, "manifest %q platform", manifestID)
+		}
+		missing[platform.GetPlatformID()] = struct{}{}
+	}
+
+	// Keep the latest reference of each requested platform.
+	latest, err := CollectLatestManifestSet(ctx, ws, manifestID)
+	if err != nil {
+		return nil, err
+	}
+	built := make([]*bldr_manifest.ManifestRef, 0, len(missing))
+	for _, ref := range latest {
+		platformID := ref.GetMeta().GetPlatformId()
+		if _, ok := missing[platformID]; ok {
+			delete(missing, platformID)
+			built = append(built, ref)
+		}
+	}
+
+	// Refuse a set that lacks a requested platform.
+	if len(missing) != 0 {
+		return nil, errors.Errorf("manifest %q has no build for platforms %v", manifestID, slices.Sorted(maps.Keys(missing)))
+	}
+	return built, nil
 }
 
 // LookupManifestSet opens the devtool World on vol and collects one latest

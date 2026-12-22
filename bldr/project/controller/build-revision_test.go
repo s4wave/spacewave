@@ -98,8 +98,18 @@ func TestBuildTargetsManifestRevisionFloor(t *testing.T) {
 			defer release()
 
 			// Invoke the same finite-build entry point as the build command.
-			if err := ctrl.BuildTargets(ctx, "devtool", []string{"release"}, bldr_manifest.BuildType_RELEASE, nil, nil, tc.requested, nil); err != nil {
+			var held []*ManifestBuilderConfig
+			hold := func(_ context.Context, built []*ManifestBuilderConfig) error {
+				held = built
+				return nil
+			}
+			if err := ctrl.BuildTargets(ctx, "devtool", []string{"release"}, bldr_manifest.BuildType_RELEASE, nil, nil, tc.requested, hold); err != nil {
 				t.Fatal(err)
+			}
+
+			// The hold learns the one manifest build the target selected.
+			if len(held) != 1 || held[0].GetManifestId() != "app" {
+				t.Fatalf("held builds = %v, want app alone", held)
 			}
 
 			// Read the completed build from its committed World provenance.
@@ -125,6 +135,9 @@ func TestBuildTargetsManifestRevisionFloor(t *testing.T) {
 				}
 				if got := result.GetManifest().GetMeta().GetPlatformId(); got != expected.GetPlatformID() {
 					t.Fatalf("built platform = %s, want %s", got, expected.GetPlatformID())
+				}
+				if got := held[0].GetPlatformId(); got != expected.GetPlatformID() {
+					t.Fatalf("held platform = %s, want %s", got, expected.GetPlatformID())
 				}
 			}
 			if manifest.GetRev() != tc.configured {

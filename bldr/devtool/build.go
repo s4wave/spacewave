@@ -9,6 +9,7 @@ import (
 
 	devtool_store "github.com/s4wave/spacewave/bldr/devtool/store"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
 	"github.com/sirupsen/logrus"
 )
 
@@ -82,10 +83,10 @@ func (a *DevtoolArgs) BuildProject(ctx context.Context) (err error) {
 	}
 
 	// Hold the builders while watching or exporting.
-	var hold func(context.Context, []string) error
+	var hold func(context.Context, []*bldr_project_controller.ManifestBuilderConfig) error
 	if a.Watch || a.ExportDir != "" {
-		hold = func(ctx context.Context, manifestIDs []string) error {
-			return b.holdBuild(ctx, le, a.ExportDir, manifestIDs)
+		hold = func(ctx context.Context, built []*bldr_project_controller.ManifestBuilderConfig) error {
+			return b.holdBuild(ctx, le, a.ExportDir, built)
 		}
 	}
 
@@ -108,7 +109,7 @@ func (a *DevtoolArgs) BuildProject(ctx context.Context) (err error) {
 	)
 }
 
-// holdBuild exports the latest manifest sets of manifestIDs to the export
+// holdBuild exports the latest manifest of each build in built to the export
 // directory, then, when the build watches, again after each World change that
 // moves one of their roots, until ctx ends. A watched export that fails is
 // logged and retried on the next change, leaving the previous export in place.
@@ -116,7 +117,7 @@ func (d *DevtoolBus) holdBuild(
 	ctx context.Context,
 	le *logrus.Entry,
 	exportDir string,
-	manifestIDs []string,
+	built []*bldr_project_controller.ManifestBuilderConfig,
 ) error {
 	var exported string
 	for {
@@ -129,7 +130,7 @@ func (d *DevtoolBus) holdBuild(
 
 		// Export the sets when their roots moved.
 		if exportDir != "" {
-			exported, err = d.exportChanged(ctx, le, exportDir, manifestIDs, exported)
+			exported, err = d.exportChanged(ctx, le, exportDir, built, exported)
 			if err != nil && !d.watch {
 				return err
 			}
@@ -151,20 +152,33 @@ func (d *DevtoolBus) holdBuild(
 	}
 }
 
-// exportChanged exports the latest sets of manifestIDs when their roots differ
-// from prev, and returns the roots now exported.
+// exportChanged exports the latest manifest of each build in built when their
+// roots differ from prev, and returns the roots now exported. Platforms the
+// World holds from earlier builds are left out: a deploy refuses the whole set
+// when one of its manifests is older than the Space's.
 func (d *DevtoolBus) exportChanged(
 	ctx context.Context,
 	le *logrus.Entry,
 	exportDir string,
-	manifestIDs []string,
+	built []*bldr_project_controller.ManifestBuilderConfig,
 	prev string,
 ) (string, error) {
-	// Collect the latest set of each manifest and the roots the sets reference.
+	// Group the built platforms by manifest, in build order.
+	var manifestIDs []string
+	platformIDs := make(map[string][]string, len(built))
+	for _, conf := range built {
+		id := conf.GetManifestId()
+		if _, ok := platformIDs[id]; !ok {
+			manifestIDs = append(manifestIDs, id)
+		}
+		platformIDs[id] = append(platformIDs[id], conf.GetPlatformId())
+	}
+
+	// Collect the built set of each manifest and the roots the sets reference.
 	var refs []*bldr_manifest.ManifestRef
 	var roots strings.Builder
 	for _, id := range manifestIDs {
-		set, err := devtool_store.CollectLatestManifestSet(ctx, d.worldState, id)
+		set, err := devtool_store.CollectBuiltManifestSet(ctx, d.worldState, id, platformIDs[id])
 		if err != nil {
 			return prev, err
 		}
