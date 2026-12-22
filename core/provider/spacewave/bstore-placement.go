@@ -280,7 +280,7 @@ func (t *bstoreTracker) openBYOBackendStore(
 	backend *account_settings.StorageBackend,
 ) (provider_storage.BackendStore, error) {
 	// Decrypt the account's storage credentials Secret.
-	creds, err := t.a.ReadStorageCredentials(ctx, backend)
+	creds, err := t.a.storageManager.ReadStorageCredentials(ctx, backend)
 	if err != nil {
 		return nil, err
 	}

@@ -602,7 +602,7 @@ func (a *ProviderAccount) openBackupTarget(location *account_settings.GdriveLoca
 		if backend == nil {
 			return nil, nil, nil, errors.New("the backup's storage backend no longer exists")
 		}
-		creds, err := a.ReadStorageCredentials(ctx, backend)
+		creds, err := a.storageManager.ReadStorageCredentials(ctx, backend)
 		if err != nil {
 			return nil, nil, nil, err
 		}

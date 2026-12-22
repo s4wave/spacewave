@@ -445,6 +445,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		acc,
 		nil,
 		acc.releaseStorageBackendStore,
+		nil,
 	)
 
 	// Wire the session client, Self-Enrollment state and SharedObject list.

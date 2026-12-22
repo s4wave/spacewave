@@ -82,7 +82,7 @@ func (r *SessionResource) CheckStorageBackend(
 
 	// Check a saved backend by id.
 	if id := req.GetStorageBackendId(); id != "" {
-		result, err := prov.CheckStorageBackend(ctx, id)
+		result, err := prov.StorageBackends().CheckStorageBackend(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -110,13 +110,13 @@ func (r *SessionResource) AddStorageBackend(
 	var id string
 	var check *block_store_s3.CheckResult
 	if req.GetGdrive().SizeVT() != 0 || req.GetGdriveCreateFolder() != "" || req.GetReuseCredentialBackendId() != "" {
-		id, check, err = prov.AddGdriveStorageBackend(ctx, req.GetDisplayName(), req.GetGdrive(), provider_storage.GdriveSignIn{
+		id, check, err = prov.StorageBackends().AddGdriveStorageBackend(ctx, req.GetDisplayName(), req.GetGdrive(), provider_storage.GdriveSignIn{
 			RefreshToken:   req.GetCredentials().GetGdriveRefreshToken(),
 			ReuseBackendID: req.GetReuseCredentialBackendId(),
 			CreateFolder:   req.GetGdriveCreateFolder(),
 		}, req.GetSetDefault())
 	} else {
-		id, check, err = prov.AddStorageBackend(ctx, req.GetDisplayName(), req.GetS3(), req.GetCredentials(), req.GetSetDefault())
+		id, check, err = prov.StorageBackends().AddStorageBackend(ctx, req.GetDisplayName(), req.GetS3(), req.GetCredentials(), req.GetSetDefault())
 	}
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (r *SessionResource) RemoveStorageBackend(
 	if err != nil {
 		return nil, err
 	}
-	if err := prov.RemoveStorageBackend(ctx, req.GetStorageBackendId()); err != nil {
+	if err := prov.StorageBackends().RemoveStorageBackend(ctx, req.GetStorageBackendId()); err != nil {
 		return nil, err
 	}
 
@@ -154,7 +154,7 @@ func (r *SessionResource) SetDefaultStorageBackend(
 	if err != nil {
 		return nil, err
 	}
-	if err := prov.SetDefaultStorageBackend(ctx, req.GetStorageBackendId()); err != nil {
+	if err := prov.StorageBackends().SetDefaultStorageBackend(ctx, req.GetStorageBackendId()); err != nil {
 		return nil, err
 	}
 
@@ -173,7 +173,7 @@ func (r *SessionResource) SetStorageBackendPricing(
 	if err != nil {
 		return nil, err
 	}
-	if err := prov.SetStorageBackendPricing(ctx, req.GetStorageBackendId(), req.GetPricing()); err != nil {
+	if err := prov.StorageBackends().SetStorageBackendPricing(ctx, req.GetStorageBackendId(), req.GetPricing()); err != nil {
 		return nil, err
 	}
 
@@ -208,14 +208,14 @@ func (r *SessionResource) placeNewSpaceBlockStore(
 	}
 
 	// Resolve the target backend for the new Space.
-	backendID, err := prov.ResolveNewSpaceStorageBackend(ctx, req.GetStorageBackendId(), req.GetAccountStorage())
+	backendID, err := prov.StorageBackends().ResolveNewSpaceStorageBackend(ctx, req.GetStorageBackendId(), req.GetAccountStorage())
 	if err != nil || backendID == "" {
 		return "", err
 	}
 
 	// Place the Space's block store on the resolved backend.
 	blockStoreID := prov.SobjectBlockStoreID(soID)
-	if err := prov.PlaceBlockStore(ctx, &account_settings.BlockStorePlacement{
+	if err := prov.StorageBackends().PlaceBlockStore(ctx, &account_settings.BlockStorePlacement{
 		BlockStoreId:     blockStoreID,
 		StorageBackendId: backendID,
 	}); err != nil {
@@ -231,7 +231,7 @@ func (r *SessionResource) releaseNewSpaceBlockStore(ctx context.Context, blockSt
 	if err != nil {
 		return
 	}
-	if err := prov.PlaceBlockStore(context.WithoutCancel(ctx), &account_settings.BlockStorePlacement{
+	if err := prov.StorageBackends().PlaceBlockStore(context.WithoutCancel(ctx), &account_settings.BlockStorePlacement{
 		BlockStoreId: blockStoreID,
 	}); err != nil {
 		r.le.WithError(err).Warn("unable to remove placement of uncreated space")

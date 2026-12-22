@@ -344,6 +344,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		providerAcc,
 		checkStorageLocation,
 		providerAcc.releaseStorageBackendStore,
+		refuseRemote,
 	)
 
 	// Build the block store, shared object and session trackers.

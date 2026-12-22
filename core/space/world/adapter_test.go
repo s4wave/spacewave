@@ -181,7 +181,7 @@ func newAdapterFixtureOn(t *testing.T, opts fixtureOpts) *adapterFixture {
 	acc := f.acc
 	if opts.sql != nil {
 		acc.SetSQLPrimary(true)
-		backendID, check, err := acc.AddSQLStorageBackend(ctx, "sql", opts.sql, opts.creds, true)
+		backendID, check, err := acc.StorageBackends().AddSQLStorageBackend(ctx, "sql", opts.sql, opts.creds, true)
 		if err != nil || backendID == "" {
 			t.Fatalf("add the SQL backend: %v %v", check, err)
 		}
@@ -191,12 +191,12 @@ func newAdapterFixtureOn(t *testing.T, opts fixtureOpts) *adapterFixture {
 		t.Fatal(err)
 	}
 	if opts.sql != nil {
-		settings, err := acc.ResolveNewSpaceStorageBackend(ctx, "", false)
+		settings, err := acc.StorageBackends().ResolveNewSpaceStorageBackend(ctx, "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		placement := &account_settings.BlockStorePlacement{BlockStoreId: ref.GetBlockStoreId(), StorageBackendId: settings}
-		if err := acc.PlaceBlockStore(ctx, placement); err != nil {
+		if err := acc.StorageBackends().PlaceBlockStore(ctx, placement); err != nil {
 			t.Fatal(err)
 		}
 	}

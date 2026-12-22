@@ -25,6 +25,10 @@ type LocationChecker func(
 // ReleaseHook deletes a previously released block store from its backend.
 type ReleaseHook func(ctx context.Context, blockStoreID, backendID string) error
 
+// RemoteGate refuses an operation that would reach a remote storage service,
+// given the backend kind and where it lives.
+type RemoteGate func(kind, where string) error
+
 // Account supplies the provider-account operations Manager requires.
 type Account interface {
 	provider.ProviderAccount
@@ -45,6 +49,8 @@ type Manager struct {
 	checkLocation LocationChecker
 	// releaseStore deletes objects of a released block store before removal.
 	releaseStore ReleaseHook
+	// refuseRemote gates a sign-in to a remote service; nil refuses nothing.
+	refuseRemote RemoteGate
 }
 
 // NewManager constructs a storage backend Manager for acc.
@@ -54,6 +60,7 @@ func NewManager(
 	acc Account,
 	checkLocation LocationChecker,
 	releaseStore ReleaseHook,
+	refuseRemote RemoteGate,
 ) *Manager {
 	if checkLocation == nil {
 		checkLocation = defaultCheckLocation
@@ -64,6 +71,7 @@ func NewManager(
 		acc:           acc,
 		checkLocation: checkLocation,
 		releaseStore:  releaseStore,
+		refuseRemote:  refuseRemote,
 	}
 }
 
