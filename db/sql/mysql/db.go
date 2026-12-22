@@ -13,11 +13,11 @@ import (
 // ctx is used for the driver Resolve() function.
 func NewSqlDriver(ctx context.Context, tx *Tx, driverOpts *gdriver.Options) *gdriver.Driver {
 	// Borrow the store engine while preserving caller scan options.
-	opts := gdriver.Options{}
+	opts := gdriver.Options{Engine: tx.engine}
 	if driverOpts != nil {
 		opts = *driverOpts
+		opts.Engine = tx.engine
 	}
-	opts.Engine = tx.engine
 
 	// The context selects this transaction in the store engine's catalog.
 	provider := NewDriverProvider(ctx, tx)
@@ -28,7 +28,7 @@ func NewSqlDriver(ctx context.Context, tx *Tx, driverOpts *gdriver.Options) *gdr
 // NOTE: dsn is used to specify arguments and is NOT the db name.
 // ctx is used for the driver Resolve() function.
 func NewSqlConnector(ctx context.Context, tx *Tx, dsn string) (driver.Connector, error) {
-	driver := NewSqlDriver(ctx, tx, &gdriver.Options{})
+	driver := NewSqlDriver(ctx, tx, nil)
 	return driver.OpenConnector(dsn)
 }
 
