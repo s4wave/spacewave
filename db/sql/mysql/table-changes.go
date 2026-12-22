@@ -27,6 +27,8 @@ type RowChange struct {
 type ChangeReader interface {
 	// RootRef returns the root the transaction reads. See Tx.RootRef.
 	RootRef() *block.BlockRef
+	// KeepRoot keeps that root comparable. See Tx.KeepRoot.
+	KeepRoot(ctx context.Context) (func(), error)
 	// ChangedRows yields the rows changed since an older root. See Tx.ChangedRows.
 	ChangedRows(ctx context.Context, older *block.BlockRef, database, table string) iter.Seq2[RowChange, error]
 }
@@ -36,6 +38,19 @@ type ChangeReader interface {
 // transaction's rows, and passes it to ChangedRows of a later transaction.
 func (t *Tx) RootRef() *block.BlockRef {
 	return t.bcs.GetRef().Clone()
+}
+
+// KeepRoot keeps the root a read transaction reads comparable by ChangedRows
+// after the transaction ends, until the returned release. A store that writes
+// only the roots a checkpoint covers otherwise drops a root replaced before the
+// next one. It holds the root's blocks in memory while they are not stored, and
+// writes nothing. A stored block may still be freed once nothing else holds it,
+// and ChangedRows then yields ErrChangesUnknown.
+func (t *Tx) KeepRoot(ctx context.Context) (func(), error) {
+	if t.write {
+		return nil, errors.New("keeping a root needs a read transaction")
+	}
+	return block.PinRoot(block.WithMemoryPin(ctx), t.tx.GetStoreOps(), t.bcs.GetRef())
 }
 
 // ChangedRows yields each row of a table that differs between older, an earlier

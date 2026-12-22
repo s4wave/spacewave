@@ -147,6 +147,9 @@ type PendingStore struct {
 	// pins are the pins on kept roots no landing stored when they were
 	// taken, by root key, until their last release.
 	pins map[pendingKey]*pendingPin
+	// memoryPins counts, by root key, the pins WithMemoryPin took. Sweeps
+	// keep what the roots reach, and nothing else regards them.
+	memoryPins map[pendingKey]int
 	// walking counts the first pins walking their kept trees. While any
 	// walks, a landing's drop marks its blocks stored and leaves them in
 	// unforgotten, since a walking pin may reach one it has not held yet, and
@@ -202,6 +205,7 @@ func NewPendingStore(inner StoreOps, maxBytes int) *PendingStore {
 		stages:    make(map[*pendingStage]struct{}),
 		maxBytes:  maxBytes,
 
+		memoryPins:   make(map[pendingKey]int),
 		heldLandings: os.Getenv(HistoryForgetEnv) == "off",
 	}
 }
@@ -1037,13 +1041,18 @@ func (s *PendingStore) SweepMark() uint64 {
 }
 
 // Sweep drops the kept blocks kept at or before mark that none of live
-// reaches, keeping every block a stage or pin holds, every block kept after
-// mark, and what each of those reaches.
+// reaches, keeping every block a stage or pin holds, every root a memory pin
+// names, every block kept after mark, and what each of those reaches.
 func (s *PendingStore) Sweep(live []*BlockRef, mark uint64) {
 	// Mark what the live roots and the held blocks reach.
 	reached := make(map[pendingKey]struct{})
 	s.mtx.RLock()
 	for key := range s.held {
+		if e := s.kept[key]; e != nil {
+			live = append(live, e.Ref)
+		}
+	}
+	for key := range s.memoryPins {
 		if e := s.kept[key]; e != nil {
 			live = append(live, e.Ref)
 		}
@@ -1183,7 +1192,16 @@ func (p *pendingPin) isReady() bool {
 // at most a slice of blocks at a time, and, when the tree references stored
 // blocks, opens a stage and puts one block listing them. A repeat pin on a
 // pinned root, and a pin on a stored root, walk and write nothing here.
+//
+// A memory pin (WithMemoryPin) only makes each sweep walk from ref. It costs a
+// map entry, takes nothing in the inner store, and lets landings forget the
+// blocks they store.
 func (s *PendingStore) PinRoot(ctx context.Context, ref *BlockRef) (func(), error) {
+	// Note a memory pin's root for the sweeps.
+	if memoryPin(ctx) {
+		return s.pinMemory(ref), nil
+	}
+
 	// Share or take a memory pin on a kept root no landing stored.
 	if release, ok, err := s.pinKept(ctx, ref, false); ok {
 		return release, err
@@ -1201,6 +1219,30 @@ func (s *PendingStore) PinRoot(ctx context.Context, ref *BlockRef) (func(), erro
 		return release, perr
 	}
 	return nil, err
+}
+
+// pinMemory makes sweeps keep what ref reaches until the returned release.
+func (s *PendingStore) pinMemory(ref *BlockRef) func() {
+	// Count the pin on a kept root. A stored one needs none.
+	key := pendingKeyOf(ref)
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if s.kept[key] == nil {
+		return func() {}
+	}
+	s.memoryPins[key]++
+
+	// Uncount it once.
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mtx.Lock()
+			defer s.mtx.Unlock()
+			if s.memoryPins[key]--; s.memoryPins[key] <= 0 {
+				delete(s.memoryPins, key)
+			}
+		})
+	}
 }
 
 // pinKept shares or takes a memory pin on ref when ref is kept and no landing

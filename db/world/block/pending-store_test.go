@@ -435,6 +435,31 @@ func TestPendingStoreRunThrough(t *testing.T) {
 	}
 	move("pending-guarded", nil, tr.ref("H9"))
 	history(nil, tr.ref("N9"))
+
+	// A memory pin on a replaced kept root keeps its tree through sweeps,
+	// writes nothing, and lets a landing forget the blocks it stores.
+	tr.add(t, "S10")
+	tr.add(t, "U10")
+	tr.add(t, "P10", "S10", "U10")
+	tr.add(t, "Q10", "S10")
+	put(ps, "S10")
+	put(ps, "U10")
+	put(ps, "P10")
+	put(ps, "Q10")
+	releaseMemory, err := ps.PinRoot(block.WithMemoryPin(ctx), tr.ref("P10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history(tr.ref("Q10"), nil)
+	ps.Sweep(nil, ps.SweepMark())
+	keeps(true, "P10", "U10")
+	keeps(false, "Q10", "S10")
+	stored(false, "P10", "U10")
+	releaseMemory()
+	releaseMemory()
+	ps.Sweep(nil, ps.SweepMark())
+	keeps(false, "P10", "U10")
+	history(nil, tr.ref("Q10"))
 	ps.SetKeepStaged(false)
 
 	// A stage stores each put at once, with the kept blocks below it, and

@@ -36,6 +36,27 @@ func PinRoot(ctx context.Context, store StoreOps, ref *BlockRef) (func(), error)
 	return store.(LeasedRoots).PinRoot(ctx, ref)
 }
 
+// memoryPinKey marks a context whose pins hold only blocks kept in memory.
+type memoryPinKey struct{}
+
+// WithMemoryPin marks the pins taken with ctx as memory pins. A memory pin on
+// a root a store keeps in memory, as PendingStore does, keeps the blocks the
+// root reaches readable until the store holds them or the pin is released, and
+// writes nothing. It holds no stored block, so once nothing else holds one the
+// collector may free it. A caller takes one to compare a root with a later one
+// and reads everything again when a block is gone. A store that keeps no
+// blocks in memory takes an ordinary pin, and one that holds no roots takes
+// none.
+func WithMemoryPin(ctx context.Context) context.Context {
+	return context.WithValue(ctx, memoryPinKey{}, true)
+}
+
+// memoryPin reports whether ctx carries WithMemoryPin.
+func memoryPin(ctx context.Context) bool {
+	memory, _ := ctx.Value(memoryPinKey{}).(bool)
+	return memory
+}
+
 // OpenStage returns a store whose writes the stage holds, and the stage's
 // release. The stage holds each block until a parent written outside the stage
 // references it. After the release, the collector frees every block no other

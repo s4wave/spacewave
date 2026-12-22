@@ -19,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
@@ -1318,5 +1319,149 @@ func TestCheckpointsForgetStoredPages(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMemoryPinKeepsReplacedRoot replaces an object's root, then checkpoints
+// and collects. A memory pin a reader took on the replaced root keeps its
+// blocks readable, though no World holds them and the store never gains them,
+// and they leave memory after the release. Without a pin they are gone.
+func TestMemoryPinKeepsReplacedRoot(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	lookup := world.LookupOpSlice{optypes.LookupWorldOp, lookupRebuiltOp}.LookupOp
+	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: lookup}})
+	eng, engRef := f.start(t)
+	defer func() { engRef.Release() }()
+
+	// Create two objects in a World without a changelog, whose entries would
+	// store every replaced root.
+	keys := []string{"pinned", "plain"}
+	if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+		if _, _, err := space_world_ops.SetSpaceSettings(ctx, ws, "", "", &space_world.SpaceSettings{}, true, time.Now()); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			obj, err := ws.CreateObject(ctx, key, nil)
+			world.ReleaseObjectState(obj)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// build sets each object's root to the blob msg stands for.
+	build := func(msg string) {
+		t.Helper()
+		for _, key := range keys {
+			if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+				_, _, err := ws.ApplyWorldOp(ctx, &rebuiltOp{MockWorldOp: world_mock.NewMockWorldOp(key, key+" "+msg)}, "")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// openRoot calls fn with a transaction on ref in the World's storage.
+	openRoot := func(ref *bucket.ObjectRef, fn func(*block.Transaction, *block.Cursor) error) error {
+		return world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+			storage, err := ws.BuildStorageCursor(ctx)
+			if err != nil {
+				return err
+			}
+			defer storage.Release()
+			cursor, err := storage.FollowRef(ctx, ref)
+			if err != nil {
+				return err
+			}
+			defer cursor.Release()
+			btx, bcs := cursor.BuildTransaction(nil)
+			return fn(btx, bcs)
+		})
+	}
+
+	// Read each root and pin the first object's.
+	build("first")
+	roots := make(map[string]*bucket.ObjectRef)
+	if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+		for _, key := range keys {
+			obj, err := world.MustGetObject(ctx, ws, key)
+			if err != nil {
+				return err
+			}
+			ref, _, err := obj.GetRootRef(ctx)
+			world.ReleaseObjectState(obj)
+			if err != nil {
+				return err
+			}
+			roots[key] = ref.Clone()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var release func()
+	if err := openRoot(roots["pinned"], func(btx *block.Transaction, bcs *block.Cursor) (err error) {
+		release, err = block.PinRoot(block.WithMemoryPin(ctx), btx.GetStoreOps(), bcs.GetRef())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// readable reports whether key's first blob still reads whole.
+	readable := func(key string) bool {
+		t.Helper()
+		var got []byte
+		err := openRoot(roots[key], func(_ *block.Transaction, bcs *block.Cursor) (err error) {
+			got, err = blob.FetchToBytes(ctx, bcs)
+			return err
+		})
+		if err != nil {
+			t.Logf("read the replaced root of %s: %v", key, err)
+			return false
+		}
+		return bytes.Equal(got, rebuiltBlob(key+" first"))
+	}
+	stored := func(key string) bool {
+		t.Helper()
+		exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, roots[key].GetRootRef())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+
+	// pass replaces both roots over two checkpoints and collects.
+	pass := func(name string) {
+		t.Helper()
+		for round := range 2 {
+			height := checkpointHeight(ctx, t, f.space(t))
+			for i := range sobject.MinCheckpointOperations {
+				build(name + "-" + strconv.Itoa(round) + "-" + strconv.Itoa(i))
+			}
+			waitCheckpointAbove(ctx, t, f.space(t), height)
+		}
+		f.collect(t)
+	}
+
+	// Only the pinned root outlives the Worlds that held it, in memory alone.
+	pass("held")
+	if !readable("pinned") || stored("pinned") {
+		t.Fatalf("the pinned root is readable %v, stored %v, want only readable", readable("pinned"), stored("pinned"))
+	}
+	if readable("plain") {
+		t.Fatal("the unpinned root outlived the Worlds that held it")
+	}
+
+	// It leaves memory after the release.
+	release()
+	pass("released")
+	if readable("pinned") {
+		t.Fatal("the released root is still kept")
 	}
 }

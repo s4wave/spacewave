@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	block_store_test "github.com/s4wave/spacewave/db/block/store/test"
 )
 
 // readSetStore records the blocks read from a store and hides chosen ones.
@@ -251,6 +252,49 @@ func TestChangedRowsReportsMissingRoot(t *testing.T) {
 			if changes, err := readChanges(t, database, older); !errors.Is(err, ErrChangesUnknown) {
 				t.Fatalf("without block %s: %d changes and error %v, want %v", name, len(changes), err, ErrChangesUnknown)
 			}
+		}
+	})
+}
+
+// TestKeepRootKeepsReplacedRootComparable replaces a kept root in a store that
+// holds its blocks in memory, and sweeps all but the newer root. The replaced
+// root compares until its release, and nothing is stored.
+func TestKeepRootKeepsReplacedRootComparable(t *testing.T) {
+	inTableFormats(t, func(t *testing.T, format TableFormat) {
+		// Keep the first root through a read transaction.
+		inner := block_mock.NewMockStore(0)
+		pending := block.NewPendingStore(&block_store_test.HoldingStage{StoreOps: inner}, 1<<30)
+		database := NewMysql(&indexTestRoot{store: pending}, nil, WithTableFormat(format))
+		runMysqlTx(t, t.Context(), database, true,
+			"CREATE TABLE a (id BIGINT PRIMARY KEY, k BIGINT, v VARCHAR(64))", insertScattered(0, 500))
+		older := rootRef(t, database)
+		tx, err := database.NewMysqlTransaction(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := tx.KeepRoot(t.Context())
+		tx.Discard()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Replace it and sweep: the kept root still compares.
+		runMysqlTx(t, t.Context(), database, true, "UPDATE a SET v = 'changed' WHERE k < 100")
+		sweep := func() { pending.Sweep([]*block.BlockRef{rootRef(t, database)}, pending.SweepMark()) }
+		sweep()
+		changes, err := readChanges(t, database, older)
+		if err != nil || len(changes) == 0 {
+			t.Fatalf("read %d changes since the kept root: %v", len(changes), err)
+		}
+		if exists, err := inner.GetBlockExists(t.Context(), older); err != nil || exists {
+			t.Fatalf("keeping the root stored it: %v, %v", exists, err)
+		}
+
+		// Release it and sweep: the reader must read everything again.
+		release()
+		sweep()
+		if _, err := readChanges(t, database, older); !errors.Is(err, ErrChangesUnknown) {
+			t.Fatalf("after the release: error %v, want %v", err, ErrChangesUnknown)
 		}
 	})
 }
