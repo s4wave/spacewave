@@ -640,7 +640,9 @@ func (w *WorldState) GetTxBatch() *TxBatch {
 // itself, and the roots an operation set in its SetRoots, which ApplyWorldOp
 // and ApplyObjectOp fill by taking the roots before and after the apply. Replay
 // holds both while the entry is above the checkpoint (Tx.PayloadRefs), so a
-// durable operation never references an object root its store may drop.
+// durable operation never references an object root its store may drop. The one
+// exception is a root the operation marked with world.WithRebuiltRoot, whose
+// blocks applying the entry again builds.
 func (w *WorldState) takeSetRootsLocked() []*block.BlockRef {
 	return w.world.TakeSetRoots()
 }

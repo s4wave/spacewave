@@ -93,7 +93,7 @@ func (t *WorldState) CreateObject(ctx context.Context, key string, rootRef *buck
 
 	// Stamp the record at Commit, note its root, and open its state.
 	t.markObjectWritten(key, nbcs)
-	t.noteSetRoot(key, obj.GetRootRef())
+	t.noteSetRoot(ctx, key, obj.GetRootRef())
 	objState, err := NewObjectState(ctx, t, nbcs)
 	if err != nil {
 		return nil, err
@@ -109,7 +109,7 @@ func (t *WorldState) CreateObject(ctx context.Context, key string, rootRef *buck
 	}
 	if changeBcs != nil {
 		changeBcs.SetRef(5, nbcs)
-		t.noteLoggedRoot(obj.GetRootRef())
+		t.noteLoggedRoot(ctx, obj.GetRootRef())
 	}
 
 	// The object now exists for the rest of the transaction.

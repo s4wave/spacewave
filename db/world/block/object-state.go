@@ -119,7 +119,7 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *buc
 	if err := o.setRoot(ctx, root); err != nil {
 		return 0, err
 	}
-	o.w.noteSetRoot(o.key, nref)
+	o.w.noteSetRoot(ctx, o.key, nref)
 
 	// Queue the object-set change and link the current and previous roots.
 	changeBcs, err := o.w.queueWorldChange(ctx, &WorldChange{
@@ -135,7 +135,7 @@ func (o *ObjectState) SetRootRef(ctx context.Context, nref, expectedRootRef *buc
 		prevBcs := o.bcs.Detach(false) // clone bcs for previous revision
 		prevBcs.SetBlock(prevBlk, true)
 		changeBcs.SetRef(6, prevBcs)
-		o.w.noteLoggedRoot(nref)
+		o.w.noteLoggedRoot(ctx, nref)
 	}
 
 	return r, nil

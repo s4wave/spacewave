@@ -1049,3 +1049,163 @@ func TestPayloadBuiltInTx(t *testing.T) {
 	f.collect(t)
 	requireDurableSetRoots(ctx, t, so, optypes.LookupWorldOp)
 }
+
+// rebuiltOpTypeID is the type ID of rebuiltOp.
+const rebuiltOpTypeID = "test/space-world/rebuilt"
+
+// rebuiltOp sets the root of its object to a blob with nested chunks that it
+// builds from its message each time it applies.
+type rebuiltOp struct {
+	*world_mock.MockWorldOp
+}
+
+// TypeID returns the operation type identifier.
+func (o *rebuiltOp) TypeID() string {
+	return rebuiltOpTypeID
+}
+
+// rebuiltBlob returns the blob msg stands for.
+func rebuiltBlob(msg string) []byte {
+	return bytes.Repeat([]byte(msg+" of a blob the operation builds again. "), 40000)
+}
+
+// ApplyWorldOp builds the blob and sets the object's root to it.
+func (o *rebuiltOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, ws world.WorldState, _ peer.ID) (bool, error) {
+	// Open the object the operation writes.
+	obj, err := world.MustGetObject(ctx, ws, o.GetObjectKey())
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return true, err
+	}
+
+	// Replace its root with the blob.
+	_, _, err = world.AccessObjectState(world.WithRebuiltRoot(ctx), obj, true, func(bcs *block.Cursor) error {
+		bcs.ClearAllRefs()
+		_, err := blob.BuildBlobWithBytes(ctx, rebuiltBlob(o.GetNextMsg()), bcs)
+		return err
+	})
+	return true, err
+}
+
+// lookupRebuiltOp resolves rebuiltOp.
+func lookupRebuiltOp(_ context.Context, opTypeID string) (world.Operation, error) {
+	if opTypeID != rebuiltOpTypeID {
+		return nil, nil
+	}
+	return &rebuiltOp{MockWorldOp: &world_mock.MockWorldOp{}}, nil
+}
+
+// TestRebuiltRootReplaysAboveStoredWorld applies operations that build the
+// root they set, on a Volume that frees what nothing holds. The stored
+// operations name no root and the store lacks the blocks beneath it, yet the
+// object reads whole after a remount that drops every kept page, and again
+// after a checkpoint, a collection and another remount.
+func TestRebuiltRootReplaysAboveStoredWorld(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		changelog bool
+	}{
+		{"changelog off", false},
+		{"changelog on", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRebuiltRootReplays(t, tc.changelog)
+		})
+	}
+}
+
+// testRebuiltRootReplays is TestRebuiltRootReplaysAboveStoredWorld on a World
+// with or without a changelog, whose entries link the replaced root too.
+func testRebuiltRootReplays(t *testing.T, changelog bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	lookup := world.LookupOpSlice{optypes.LookupWorldOp, lookupRebuiltOp}.LookupOp
+	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: lookup}})
+	eng, engRef := f.start(t)
+	defer func() { engRef.Release() }()
+
+	// Create the object, then set its root twice.
+	if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+		settings := &space_world.SpaceSettings{ChangelogEnabled: changelog}
+		if _, _, err := space_world_ops.SetSpaceSettings(ctx, ws, "", "", settings, true, time.Now()); err != nil {
+			return err
+		}
+		obj, err := ws.CreateObject(ctx, "rebuilt", nil)
+		world.ReleaseObjectState(obj)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []string{"first", "second"} {
+		if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+			_, _, err := ws.ApplyWorldOp(ctx, &rebuiltOp{MockWorldOp: world_mock.NewMockWorldOp("rebuilt", msg)}, "")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// requireBlob fails unless the object holds the second blob.
+	requireBlob := func(phase string) {
+		t.Helper()
+		got, found, err := readBlob(ctx, eng, "rebuilt")
+		if err != nil || !found || !bytes.Equal(got, rebuiltBlob("second")) {
+			t.Fatalf("%s: read %d bytes, found %v: %v", phase, len(got), found, err)
+		}
+	}
+	requireBlob("after the writes")
+
+	// The operations name no root, and the store holds none.
+	applied := 0
+	for _, tx := range storedTxs(ctx, t, f.space(t)) {
+		for _, sub := range append([]*world_block_tx.Tx{tx}, tx.GetTxBatch().GetTxs()...) {
+			if sub.GetTxApplyWorldOp().GetOperationTypeId() != rebuiltOpTypeID {
+				continue
+			}
+			applied++
+			if n := len(sub.GetTxApplyWorldOp().GetSetRoots()); n != 0 {
+				t.Fatalf("the operation names %d set roots, want none", n)
+			}
+		}
+	}
+	if applied != 2 {
+		t.Fatalf("found %d stored operations above the checkpoint, want 2", applied)
+	}
+	var root *block.BlockRef
+	if err := world.ExecTransaction(ctx, eng, false, func(ctx context.Context, ws world.WorldState) error {
+		obj, err := world.MustGetObject(ctx, ws, "rebuilt")
+		defer world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		ref, _, err := obj.GetRootRef(ctx)
+		root = ref.GetRootRef().Clone()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := f.space(t).GetBlockStore().GetBlockExists(ctx, root); err != nil || exists {
+		t.Fatalf("the store holds the rebuilt root before a stored World does: %v, %v", exists, err)
+	}
+
+	// Replay builds it again.
+	f.collect(t)
+	eng, engRef = f.remount(ctx, t, eng, engRef)
+	requireBlob("after a remount above the stored World")
+
+	// A checkpoint stores it.
+	for i := range sobject.MinCheckpointOperations + 1 {
+		if err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+			obj, err := ws.CreateObject(ctx, "fill-"+strconv.Itoa(i), nil)
+			world.ReleaseObjectState(obj)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitCheckpoint(ctx, t, f.space(t))
+	f.collect(t)
+	requireBlob("after a checkpoint")
+	eng, engRef = f.remount(ctx, t, eng, engRef)
+	requireBlob("after a checkpoint and a remount")
+}

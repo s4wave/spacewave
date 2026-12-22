@@ -1,12 +1,14 @@
 package world_block
 
 import (
+	"context"
 	"maps"
 	"os"
 	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // SetRootHoldsEnv identifies the environment variable that turns off recording
@@ -31,8 +33,13 @@ var setRootHoldsOff = os.Getenv(SetRootHoldsEnv) == "off"
 // Every write of an object root into the object tree calls it, so a recorder
 // that takes the roots around an operation sees the final root of each object
 // the operation set, however deeply the operation nested its writes.
-func (t *WorldState) noteSetRoot(key string, ref *bucket.ObjectRef) {
-	if setRootHoldsOff {
+//
+// A root that ctx marks with world.WithRebuiltRoot is not noted, since replay
+// builds its blocks again. A root the same operation noted for key before it
+// stays noted: the operation may have staged that one earlier, and the rebuilt
+// root may reach its blocks.
+func (t *WorldState) noteSetRoot(ctx context.Context, key string, ref *bucket.ObjectRef) {
+	if setRootHoldsOff || world.RebuiltRoot(ctx) {
 		return
 	}
 	if ref.GetBucketId() != "" || ref.GetRootRef().GetEmpty() {
@@ -49,9 +56,11 @@ func (t *WorldState) noteSetRoot(key string, ref *bucket.ObjectRef) {
 // holding it on the entry's new side. The committed World reaches every such
 // root, including one a later write in the same operation replaced or whose
 // object it deleted, so each is held as the final roots are. Replay need not
-// rebuild it: the operation may only reference a block staged before it ran.
-func (t *WorldState) noteLoggedRoot(ref *bucket.ObjectRef) {
-	if setRootHoldsOff || ref.GetBucketId() != "" || ref.GetRootRef().GetEmpty() {
+// rebuild it: the operation may only reference a block staged before it ran. A
+// root that ctx marks with world.WithRebuiltRoot is rebuilt, so it is not
+// recorded.
+func (t *WorldState) noteLoggedRoot(ctx context.Context, ref *bucket.ObjectRef) {
+	if setRootHoldsOff || world.RebuiltRoot(ctx) || ref.GetBucketId() != "" || ref.GetRootRef().GetEmpty() {
 		return
 	}
 	t.loggedRoots = append(t.loggedRoots, ref.GetRootRef().Clone())

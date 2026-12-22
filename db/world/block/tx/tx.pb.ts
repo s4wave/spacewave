@@ -201,6 +201,8 @@ export interface TxApplyWorldOp {
    * SetRoots are the same-bucket object roots the operation set when its
    * author applied it. Replay holds them while the operation is above the
    * checkpoint, since it reads them again when it applies the operation.
+   * A root the operation builds again whenever it applies is left out. See
+   * world.WithRebuiltRoot.
    * ref: held by Tx.PayloadRefs
    */
   setRoots?: BlockRef[]

@@ -3420,7 +3420,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block/tx": {
-          "hash": "4ec2139bd95e6adca63788787e04a6a1a40aabb26b9a91e96443f6e8a0972629",
+          "hash": "ad4e2ec3efcbe8edd842065f36b5be81447de83c675f55a9941e74c6e7a87ecb",
           "generatedFiles": [
             "db/world/block/tx/tx.pb.go",
             "db/world/block/tx/tx.pb.ts"
