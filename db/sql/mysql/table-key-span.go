@@ -2,8 +2,10 @@ package mysql
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/dolthub/go-mysql-server/sql/types"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -80,6 +82,12 @@ func (f TableFormat) boundComponent(ctx *sql.Context, typ sql.Type, key any, low
 		if lower {
 			return afterValues
 		}
+		return nil
+	}
+
+	// CHAR keys lack trailing spaces, so text that sorts below a bound's own
+	// spaces, such as a tab, has a greater key than the bound.
+	if text, ok := key.(string); ok && !lower && types.IsChar(typ) && strings.HasSuffix(text, " ") {
 		return nil
 	}
 
