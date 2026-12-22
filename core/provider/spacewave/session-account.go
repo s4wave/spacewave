@@ -44,6 +44,7 @@ func NewSessionAccount(le *logrus.Entry, endpoint, accountID string, priv crypto
 		sfs:       prov.sfs,
 		soListCtr: ccontainer.NewCContainer[*sobject.SharedObjectList](nil),
 	}
+	acc.initCloudCaches()
 	signer := newSessionSigner("", pid, 0, priv, nil)
 	cli := &http.Client{Transport: prov.httpCli.Transport, Timeout: sessionAccountTimeout}
 	acc.sessionClient = newSessionClientFromSigner(cli, endpoint, DefaultSigningEnvPrefix, signer, &acc.recoveryKeypairs)

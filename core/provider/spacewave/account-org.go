@@ -5,6 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -37,7 +38,7 @@ func (a *ProviderAccount) reconcileOwnedOrganizationSpaces(ctx context.Context, 
 	}
 
 	// Read the organizations this account belongs to.
-	orgs, err := a.getOrganizationList(ctx)
+	orgs, err := a.orgs.List(ctx)
 	if err != nil {
 		return err
 	}
@@ -47,7 +48,7 @@ func (a *ProviderAccount) reconcileOwnedOrganizationSpaces(ctx context.Context, 
 		if orgID != "" && org.GetId() != orgID {
 			continue
 		}
-		if !isOrganizationOwnerRole(org.GetRole()) {
+		if !organizations.IsOwnerRole(org.GetRole()) {
 			continue
 		}
 		if err := a.reconcileOrganization(ctx, org.GetId()); err != nil {
@@ -77,7 +78,7 @@ func (a *ProviderAccount) reconcilePendingParticipant(ctx context.Context, soID,
 	}
 
 	// Resolve the organization that owns the shared object.
-	orgID, ok := a.GetCachedSharedObjectOrganizationID(soID)
+	orgID, ok := a.orgs.OwnerOf(soID)
 	if !ok {
 		meta, err := a.GetSharedObjectMetadata(ctx, soID)
 		if err != nil {
@@ -100,7 +101,7 @@ func (a *ProviderAccount) reconcilePendingParticipant(ctx context.Context, soID,
 		}
 
 		// Refresh the organization list before retrying the owner lookup.
-		a.fetchAndUpdateOrgList(ctx)
+		a.refreshOrganizationsOrWarn(ctx)
 		if recErr := a.reconcileOwnedOrganizationSpaces(ctx, orgID); recErr != nil {
 			return errors.Wrapf(
 				recErr,
@@ -212,45 +213,11 @@ func (a *ProviderAccount) revokeMemberSession(ctx context.Context, soID, session
 	return err
 }
 
-// getOrganizationList returns the cached org list when available, otherwise it
-// fetches it from the cloud.
-func (a *ProviderAccount) getOrganizationList(ctx context.Context) ([]*api.OrgResponse, error) {
-	// Use the cached list when it is valid.
-	var orgs []*api.OrgResponse
-	var valid bool
-	a.orgBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		orgs = append(orgs, a.orgList...)
-		valid = a.orgListValid
-	})
-	if valid {
-		return orgs, nil
-	}
-
-	// Otherwise fetch it from the Cloud.
-	cli, err := a.GetSessionClient()
-	if err != nil {
-		return nil, err
-	}
-
-	// List the organizations.
-	data, err := cli.ListOrganizations(ctx)
-	if err != nil {
-		return nil, errors.Wrap(err, "list organizations")
-	}
-
-	// Decode the list.
-	resp := &api.ListOrgsResponse{}
-	if err := resp.UnmarshalVT(data); err != nil {
-		return nil, errors.Wrap(err, "unmarshal organization list")
-	}
-	return resp.GetOrganizations(), nil
-}
-
 // reconcileOrganization enrolls members for every space owned by a single
 // organization.
 func (a *ProviderAccount) reconcileOrganization(ctx context.Context, orgID string) error {
 	// Read the organization's members and spaces.
-	info, err := a.getOrganizationInfo(ctx, orgID)
+	info, err := a.orgs.Fetch(ctx, orgID)
 	if err != nil {
 		return err
 	}
@@ -296,32 +263,10 @@ func (a *ProviderAccount) reconcileOrganization(ctx context.Context, orgID strin
 	return nil
 }
 
-// getOrganizationInfo retrieves full org info including members and spaces.
-func (a *ProviderAccount) getOrganizationInfo(ctx context.Context, orgID string) (*api.GetOrgResponse, error) {
-	// Require a session client.
-	cli, err := a.GetSessionClient()
-	if err != nil {
-		return nil, err
-	}
-
-	// Fetch the organization.
-	data, err := cli.GetOrganization(ctx, orgID)
-	if err != nil {
-		return nil, errors.Wrapf(err, "get organization %s", orgID)
-	}
-
-	// Decode it.
-	info := &api.GetOrgResponse{}
-	if err := info.UnmarshalVT(data); err != nil {
-		return nil, errors.Wrap(err, "unmarshal organization info")
-	}
-	return info, nil
-}
-
 // getOrganizationMemberRole returns the shared object role implied by an org
 // member binding.
 func (a *ProviderAccount) getOrganizationMemberRole(ctx context.Context, orgID, accountID string) (sobject.SOParticipantRole, error) {
-	info, err := a.getOrganizationInfo(ctx, orgID)
+	info, err := a.orgs.Fetch(ctx, orgID)
 	if err != nil {
 		return sobject.SOParticipantRole_SOParticipantRole_UNKNOWN, err
 	}
@@ -468,11 +413,6 @@ func buildOrganizationMemberRoleMap(
 		memberRoles[member.GetSubjectId()] = role
 	}
 	return memberRoles
-}
-
-// isOrganizationOwnerRole returns true when the role identifies an org owner.
-func isOrganizationOwnerRole(roleID string) bool {
-	return roleID == "owner" || roleID == "org:owner"
 }
 
 // organizationMemberRoleToSOParticipantRole maps org membership roles to shared

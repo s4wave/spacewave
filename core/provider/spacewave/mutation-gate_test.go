@@ -20,7 +20,7 @@ func markReadOnlyAccount(acc *ProviderAccount) {
 	acc.state.status = provider.ProviderAccountStatus_ProviderAccountStatus_READY
 }
 
-func TestBuildOrgSyncRoutineReadOnlySkipsCloudCalls(t *testing.T) {
+func TestSyncOrganizationReadOnlySkipsCloudCalls(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("unexpected org sync request: %s", r.URL.Path)
 	}))
@@ -29,9 +29,8 @@ func TestBuildOrgSyncRoutineReadOnlySkipsCloudCalls(t *testing.T) {
 	acc := NewTestProviderAccount(t, srv.URL)
 	markReadOnlyAccount(acc)
 
-	run, _ := acc.buildOrgSyncRoutine("org-1")
-	if err := run(context.Background()); err != nil {
-		t.Fatalf("run org sync routine: %v", err)
+	if err := acc.syncOrganization(context.Background(), "org-1"); err != nil {
+		t.Fatalf("sync organization: %v", err)
 	}
 }
 
@@ -73,19 +72,26 @@ func TestBuildMemberSessionSyncRoutineReadOnlySkipsCloudCalls(t *testing.T) {
 	}
 }
 
+// writeOwnedOrgList serves an organization list of one the account owns.
+func writeOwnedOrgList(t *testing.T, w http.ResponseWriter) {
+	_, _ = w.Write(mustMarshalVT(t, &api.ListOrgsResponse{Organizations: []*api.OrgResponse{{Id: "org-1", Role: "org:owner"}}}))
+}
+
 func TestBootstrapOrgSharedObjectsReadOnlySkipsCloudCalls(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/org/list" {
+			writeOwnedOrgList(t, w)
+			return
+		}
 		t.Fatalf("unexpected org bootstrap request: %s", r.URL.Path)
 	}))
 	defer srv.Close()
 
 	acc := NewTestProviderAccount(t, srv.URL)
 	markReadOnlyAccount(acc)
-	acc.orgListValid = true
-	acc.orgList = []*api.OrgResponse{{
-		Id:   "org-1",
-		Role: "owner",
-	}}
+	if err := acc.orgs.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	acc.soListCtr.SetValue(&sobject.SharedObjectList{})
 
 	acc.bootstrapOrgSharedObjects(context.Background())
@@ -95,6 +101,8 @@ func TestBootstrapOrgSharedObjectsConflictSkipsMount(t *testing.T) {
 	var createCalls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/org/list":
+			writeOwnedOrgList(t, w)
 		case "/api/org/org-1":
 			_, _ = w.Write(mustMarshalVT(t, &api.GetOrgResponse{
 				Id:          "org-1",
@@ -118,11 +126,9 @@ func TestBootstrapOrgSharedObjectsConflictSkipsMount(t *testing.T) {
 	acc.state.info = &api.AccountStateResponse{
 		SubscriptionStatus: s4wave_provider_spacewave.BillingStatus_BillingStatus_ACTIVE,
 	}
-	acc.orgListValid = true
-	acc.orgList = []*api.OrgResponse{{
-		Id:   "org-1",
-		Role: "org:owner",
-	}}
+	if err := acc.orgs.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	acc.soListCtr.SetValue(&sobject.SharedObjectList{})
 
 	acc.bootstrapOrgSharedObjects(context.Background())

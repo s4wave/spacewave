@@ -1036,7 +1036,7 @@ func loadSharingParticipantPresentationState(
 	}
 
 	// Resolve the SharedObject organization from the account cache or metadata.
-	orgID, ok := swAcc.GetCachedSharedObjectOrganizationID(soID)
+	orgID, ok := swAcc.Organizations().OwnerOf(soID)
 	if !ok {
 		meta, err := swAcc.GetSharedObjectMetadata(ctx, soID)
 		if err != nil {
@@ -1050,18 +1050,18 @@ func loadSharingParticipantPresentationState(
 	}
 
 	// Load organization members to map account identities to display labels.
-	orgInfo, _, _, err := swAcc.GetOrganizationSnapshot(ctx, orgID)
+	org, err := swAcc.Organizations().Snapshot(ctx, orgID)
 	if err != nil {
 		le.WithError(err).WithField("org-id", orgID).Warn("failed to load organization snapshot for participant presentation")
 		return state
 	}
-	if len(orgInfo.GetMembers()) == 0 {
+	if len(org.Info.GetMembers()) == 0 {
 		return state
 	}
 
 	// Build labels from the organization members with complete identities.
-	state.AccountLabels = make(map[string]string, len(orgInfo.GetMembers()))
-	for _, member := range orgInfo.GetMembers() {
+	state.AccountLabels = make(map[string]string, len(org.Info.GetMembers()))
+	for _, member := range org.Info.GetMembers() {
 		accountID := member.GetSubjectId()
 		entityID := member.GetEntityId()
 		if accountID == "" || entityID == "" {

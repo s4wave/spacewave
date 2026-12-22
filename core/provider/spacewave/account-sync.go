@@ -27,22 +27,35 @@ type memberSessionSyncKey struct {
 	added bool
 }
 
-// buildOrgSyncRoutine constructs the keyed org sync routine.
-func (a *ProviderAccount) buildOrgSyncRoutine(orgID string) (keyed.Routine, struct{}) {
-	return func(ctx context.Context) error {
-		if !a.canMutateCloudObjects() {
-			return nil
-		}
-		a.fetchAndUpdateOrgList(ctx)
-		if err := a.RefreshSharedObjectList(ctx); err != nil {
-			return errors.Wrap(err, "refresh shared object list")
-		}
-		if err := a.reconcileOwnedOrganizationSpaces(ctx, orgID); err != nil {
-			return errors.Wrap(err, "reconcile owned organization spaces")
-		}
-		a.bootstrapOrgSharedObjects(ctx)
+// syncOrganization brings the account in line with one changed organization: it
+// reloads the lists, enrolls members in the Spaces the account owns there and
+// creates any missing organization SharedObject.
+func (a *ProviderAccount) syncOrganization(ctx context.Context, orgID string) error {
+	// Only a session that may change cloud objects syncs organizations.
+	if !a.canMutateCloudObjects() {
 		return nil
-	}, struct{}{}
+	}
+
+	// Reload the lists. A failed organization refresh leaves the last list.
+	a.refreshOrganizationsOrWarn(ctx)
+	if err := a.RefreshSharedObjectList(ctx); err != nil {
+		return errors.Wrap(err, "refresh shared object list")
+	}
+
+	// Enroll members and create the missing SharedObjects.
+	if err := a.reconcileOwnedOrganizationSpaces(ctx, orgID); err != nil {
+		return errors.Wrap(err, "reconcile owned organization spaces")
+	}
+	a.bootstrapOrgSharedObjects(ctx)
+	return nil
+}
+
+// refreshOrganizationsOrWarn refreshes the organization list for work that can
+// go on with the last one.
+func (a *ProviderAccount) refreshOrganizationsOrWarn(ctx context.Context) {
+	if err := a.orgs.Refresh(ctx); err != nil {
+		a.le.WithError(err).Warn("failed to fetch org list")
+	}
 }
 
 // buildPendingParticipantSyncRoutine constructs the keyed pending participant routine.

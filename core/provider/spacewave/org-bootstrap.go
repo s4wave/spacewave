@@ -23,23 +23,13 @@ import (
 // when that field is non-empty AND the local SO list contains it. Empty means
 // the cloud has not yet seeded the org root SO and we should create it.
 func (a *ProviderAccount) bootstrapOrgSharedObjects(ctx context.Context) {
+	// Only a session that may change cloud objects creates one.
 	if !a.canMutateCloudObjects() {
 		return
 	}
 
-	// Read current owner org list.
-	var orgIDs []string
-	a.orgBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if !a.orgListValid {
-			return
-		}
-		for _, org := range a.orgList {
-			if !isOrganizationOwnerRole(org.GetRole()) {
-				continue
-			}
-			orgIDs = append(orgIDs, org.GetId())
-		}
-	})
+	// Read the organizations the account owns.
+	orgIDs := a.orgs.Owned()
 	if len(orgIDs) == 0 {
 		return
 	}
@@ -59,7 +49,7 @@ func (a *ProviderAccount) bootstrapOrgSharedObjects(ctx context.Context) {
 	// for whether the org has a seeded root SO; the local SO list is only
 	// used to skip when that root is already mirrored locally.
 	for _, orgID := range orgIDs {
-		info, err := a.getOrganizationInfo(ctx, orgID)
+		info, err := a.orgs.Fetch(ctx, orgID)
 		if err != nil {
 			a.le.WithField("org-id", orgID).WithError(err).Debug("bootstrap: failed to fetch org info")
 			continue
@@ -80,7 +70,7 @@ func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID str
 	le := a.le.WithField("org-id", orgID)
 	if info == nil {
 		var err error
-		info, err = a.getOrganizationInfo(ctx, orgID)
+		info, err = a.orgs.Fetch(ctx, orgID)
 		if err != nil {
 			le.WithError(err).Debug("bootstrap: failed to fetch org info")
 			return

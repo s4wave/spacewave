@@ -20,15 +20,14 @@ import (
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
 	"github.com/s4wave/spacewave/core/provider/spacewave/accountstatus"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
-	"github.com/s4wave/spacewave/core/provider/spacewave/billingcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/emailcache"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxrequest"
-	"github.com/s4wave/spacewave/core/provider/spacewave/managedbacache"
-	"github.com/s4wave/spacewave/core/provider/spacewave/orgstatecache"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/provider/spacewave/seedflight"
 	"github.com/s4wave/spacewave/core/provider/spacewave/selfenrollmentrun"
+	"github.com/s4wave/spacewave/core/provider/spacewave/snapshotcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/synctelemetry"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	"github.com/s4wave/spacewave/core/session"
@@ -39,6 +38,7 @@ import (
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	"github.com/sirupsen/logrus"
 )
 
@@ -125,8 +125,6 @@ type ProviderAccount struct {
 	launcherRecheckJobs *asyncCallbackJobs
 	// presentationJobs mirrors Session presentation metadata off the caller's path.
 	presentationJobs *asyncCallbackJobs
-	// orgListJobs refetches the loaded organization list after a reconnect.
-	orgListJobs *asyncCallbackJobs
 	// selfEnrollmentRefresh recomputes the self-enrollment summary off the
 	// caller's path, coalescing triggers that arrive during a scan.
 	selfEnrollmentRefresh *coalescedTriggerRoutine
@@ -138,8 +136,10 @@ type ProviderAccount struct {
 	entityKeyStore *EntityKeyStore
 	// selfEnrollmentRun tracks visible Session Self-Enrollment progress.
 	selfEnrollmentRun *selfEnrollmentRunState
-	// managedBAsCache caches the billing accounts created by this caller.
-	managedBAsCache *managedbacache.Store
+	// billing caches billing account state and usage by billing account id.
+	billing *snapshotcache.Store[billingSnapshot]
+	// managedBAs caches the billing accounts created by this caller.
+	managedBAs *snapshotcache.Store[s4wave_provider_spacewave.ListManagedBillingAccountsResponse]
 	// p2pSyncs contains direct invite / sync controllers keyed by Session ID.
 	p2pSyncs map[string]*p2pSyncState
 
@@ -167,17 +167,8 @@ type ProviderAccount struct {
 	// syncTelemetry stores sync activity snapshots keyed by block store id.
 	syncTelemetry synctelemetry.Store
 
-	// orgBcast fires when org list changes.
-	// Guards orgList, orgListValid, and orgStateCache.
-	orgBcast broadcast.Broadcast
-	// orgList is the cached org list from the cloud.
-	orgList []*api.OrgResponse
-	// orgListValid indicates orgList has been fetched at least once.
-	orgListValid bool
-	// orgStateCache caches full organization detail snapshots keyed by org id.
-	orgStateCache *orgstatecache.Store
-	// orgSyncs serializes org refresh and reconciliation work keyed by org id.
-	orgSyncs *keyed.Keyed[string, struct{}]
+	// orgs holds the organizations the account belongs to.
+	orgs *organizations.Organizations
 	// pendingParticipantSyncs serializes pending participant reconciliation work.
 	pendingParticipantSyncs *keyed.Keyed[pendingParticipantSyncKey, struct{}]
 	// memberSessionSyncs serializes member session add/remove reconciliation work.
@@ -294,8 +285,6 @@ type accountState struct {
 	cachedEmails []*api.AccountEmailInfo
 	// cachedEmailsValid indicates cachedEmails has been populated at least once.
 	cachedEmailsValid bool
-	// billingCache caches billing account state and usage by billing account id.
-	billingCache *billingcache.Store
 	// sharedObjectMetadata caches full shared-object metadata by SO ID.
 	sharedObjectMetadata map[string]*sharedObjectMetadataState
 	// pendingMailboxCache caches owner-visible pending mailbox metadata by SO ID.
@@ -438,6 +427,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		soListCtr:      t.p.getSOListCtr(t.accountID),
 		entityKeyStore: entityKeyStore,
 	}
+	acc.initCloudCaches()
 	acc.accountSettingsStore = accountsettings.NewStore(acc)
 	acc.storageManager = provider_storage.NewManager(
 		t.p.b,
@@ -505,7 +495,6 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		}
 	})
 	acc.presentationJobs = newAsyncCallbackJobs(nil)
-	acc.orgListJobs = newAsyncCallbackJobs(acc.refreshOrganizationState)
 	acc.selfEnrollmentRefresh = newCoalescedTriggerRoutine(le, "self-enrollment-refresh", acc.refreshSelfEnrollmentSummary)
 
 	// Refetch account state when a checkout completes.
@@ -527,16 +516,11 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		accountWSEvents{acc: acc, ctx: ctx},
 	)
 
-	// Build the block store and organization sync managers.
+	// Build the block store manager.
 	acc.bstores = keyed.NewKeyedRefCountWithLogger(
 		acc.buildBlockStoreTracker,
 		le,
 		keyed.WithRetry[string, *bstoreTracker](providerBackoff),
-	)
-	acc.orgSyncs = keyed.NewKeyedWithLogger(
-		acc.buildOrgSyncRoutine,
-		le.WithField("subsystem", "org-sync"),
-		keyed.WithRetry[string, struct{}](providerBackoff),
 	)
 
 	// Build the pending participant and member Session sync managers.
@@ -596,9 +580,9 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	acc.bstores.SetContext(ctx, true)
 	defer acc.bstores.ClearContext()
 
-	// Start the organization syncs.
-	acc.orgSyncs.SetContext(ctx, true)
-	defer acc.orgSyncs.ClearContext()
+	// Start the organization syncs and reloads.
+	acc.orgs.SetContext(ctx)
+	defer acc.orgs.ClearContext()
 
 	// Start the pending participant syncs.
 	acc.pendingParticipantSyncs.SetContext(ctx, true)
@@ -624,14 +608,11 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	acc.checkoutWatcher.SetContext(ctx)
 	defer acc.checkoutWatcher.ClearContext()
 
-	// Start the launcher recheck, presentation, organization list and
-	// self-enrollment refresh jobs.
+	// Start the launcher recheck, presentation and self-enrollment refresh jobs.
 	acc.launcherRecheckJobs.SetContext(ctx)
 	defer acc.launcherRecheckJobs.ClearContext()
 	acc.presentationJobs.SetContext(ctx)
 	defer acc.presentationJobs.ClearContext()
-	acc.orgListJobs.SetContext(ctx)
-	defer acc.orgListJobs.ClearContext()
 	acc.selfEnrollmentRefresh.SetContext(ctx)
 	defer acc.selfEnrollmentRefresh.ClearContext()
 
@@ -767,40 +748,22 @@ func (a *ProviderAccount) ReadAccountState(read func()) <-chan struct{} {
 	return ch
 }
 
-// ReadOrgState runs read, when not nil, while the organization cache is
-// locked, and returns a channel that closes at the next organization cache
-// change. read must not call a method that takes the organization lock.
-func (a *ProviderAccount) ReadOrgState(read func()) <-chan struct{} {
-	var ch <-chan struct{}
-	a.orgBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		ch = getWaitCh()
-		if read != nil {
-			read()
-		}
-	})
-	return ch
+// Organizations returns the organizations the account belongs to.
+func (a *ProviderAccount) Organizations() *organizations.Organizations {
+	return a.orgs
 }
 
-// GetCachedOrganization returns the cached org summary when available.
-func (a *ProviderAccount) GetCachedOrganization(orgID string) *api.OrgResponse {
-	if orgID == "" {
-		return nil
-	}
-
-	var org *api.OrgResponse
-	a.orgBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if !a.orgListValid {
-			return
-		}
-		for _, candidate := range a.orgList {
-			if candidate.GetId() != orgID {
-				continue
-			}
-			org = candidate.CloneVT()
-			return
-		}
+// initCloudCaches builds the account's caches of what the cloud holds, each
+// reading with the signer current at the time.
+func (a *ProviderAccount) initCloudCaches() {
+	a.billing = snapshotcache.NewStore(snapshotRefCountOptions, a.fetchBillingSnapshot)
+	a.managedBAs = snapshotcache.NewStore(snapshotRefCountOptions, a.fetchManagedBAs)
+	a.orgs = organizations.New(a.le, organizations.Options{
+		Client:          func() (organizations.Client, error) { return a.GetSessionClient() },
+		Sync:            a.syncOrganization,
+		SyncBackoff:     providerBackoff,
+		SnapshotOptions: snapshotRefCountOptions,
 	})
-	return org
 }
 
 // GetAccountStatus returns the current account status.
@@ -826,8 +789,8 @@ func (a *ProviderAccount) setEpoch(n uint64) {
 	a.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		if n > a.state.epoch {
 			a.state.epoch = n
-			a.getBillingCacheLocked().Invalidate("")
-			a.getManagedBAsCacheLocked().Invalidate()
+			a.billing.InvalidateAll()
+			a.managedBAs.InvalidateAll()
 			broadcast()
 		}
 	})
@@ -838,8 +801,8 @@ func (a *ProviderAccount) setEpoch(n uint64) {
 func (a *ProviderAccount) BumpLocalEpoch() {
 	a.accountBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		a.state.epoch++
-		a.getBillingCacheLocked().Invalidate("")
-		a.getManagedBAsCacheLocked().Invalidate()
+		a.billing.InvalidateAll()
+		a.managedBAs.InvalidateAll()
 		broadcast()
 	})
 }
