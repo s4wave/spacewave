@@ -114,9 +114,14 @@ type DecodedBlockCache struct {
 	closed atomic.Bool
 	// clearEpoch advances on InvalidateAll and Close.
 	clearEpoch atomic.Uint64
-	// refEpochs advance on InvalidateRef, one per stripe.
-	refEpochs [decodedBlockCacheStripes]atomic.Uint64
+	// refEpochs advance on InvalidateRef, one per stripe. Nil until the first
+	// InvalidateRef, and every stripe then reads as zero: most scopes serve one
+	// transaction and never invalidate a ref, and the table is 32 KiB.
+	refEpochs atomic.Pointer[decodedBlockCacheRefEpochs]
 }
+
+// decodedBlockCacheRefEpochs holds one invalidation epoch per stripe.
+type decodedBlockCacheRefEpochs [decodedBlockCacheStripes]atomic.Uint64
 
 // decodedBlockCacheKey identifies one decoded form of a block: its ref, type,
 // transform, and trust.
@@ -463,7 +468,7 @@ func (c *DecodedBlockCache) InvalidateRef(ctx context.Context, ref *BlockRef) {
 	if c == nil {
 		return
 	}
-	c.refEpoch(refKey).Add(1)
+	c.advanceRefEpoch(refKey)
 }
 
 // InvalidateAll makes every cached entry of this scope stale.
@@ -483,7 +488,7 @@ func (c *DecodedBlockCache) enabled() bool {
 // epochs returns the current invalidation epochs for refKey.
 func (c *DecodedBlockCache) epochs(refKey string) decodedBlockCacheEpochs {
 	return decodedBlockCacheEpochs{
-		ref:   c.refEpoch(refKey).Load(),
+		ref:   c.refEpoch(refKey),
 		clear: c.clearEpoch.Load(),
 	}
 }
@@ -532,8 +537,27 @@ func (c *DecodedBlockCache) storeToken(refKey string) decodedBlockCacheStoreToke
 }
 
 // refEpoch returns the invalidation epoch of the stripe refKey hashes to.
-func (c *DecodedBlockCache) refEpoch(refKey string) *atomic.Uint64 {
-	return &c.refEpochs[decodedBlockRefHash(refKey)%decodedBlockCacheStripes]
+func (c *DecodedBlockCache) refEpoch(refKey string) uint64 {
+	table := c.refEpochs.Load()
+	if table == nil {
+		return 0
+	}
+	return table[decodedBlockRefHash(refKey)%decodedBlockCacheStripes].Load()
+}
+
+// advanceRefEpoch raises the invalidation epoch of the stripe refKey hashes to.
+// The first call publishes the table while it is all zero, which reads as the
+// missing table does, so a reader sees the epoch change only at the raise.
+func (c *DecodedBlockCache) advanceRefEpoch(refKey string) {
+	// Publish the table once. A racing caller adopts the winner's.
+	table := c.refEpochs.Load()
+	if table == nil {
+		c.refEpochs.CompareAndSwap(nil, new(decodedBlockCacheRefEpochs))
+		table = c.refEpochs.Load()
+	}
+
+	// Raise the stripe, which makes its entries stale.
+	table[decodedBlockRefHash(refKey)%decodedBlockCacheStripes].Add(1)
 }
 
 // decodedBlockCacheRefKey marshals the ref into its cache key prefix.
