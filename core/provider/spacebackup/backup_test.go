@@ -1,4 +1,4 @@
-package provider_local
+package provider_spacebackup
 
 import (
 	"context"
@@ -6,14 +6,82 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pkg/errors"
-	block_store_gdrive "github.com/s4wave/spacewave/db/block/store/gdrive"
-
+	"github.com/aperturerobotics/util/backoff"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"github.com/s4wave/spacewave/db/kvtx"
+	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	"github.com/sirupsen/logrus"
 )
 
+// testRetry paces the retries of the tests' backups.
+var testRetry = &backoff.Backoff{}
+
+// testSource is a Source built from the functions a test gives.
+type testSource struct {
+	// run answers RunPass.
+	run func(context.Context, *account_settings.SpaceBackup, func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState
+	// watch answers WatchHead.
+	watch func(context.Context, *account_settings.SpaceBackup, func(uint64)) error
+}
+
+// CheckBackup accepts every backup.
+func (s testSource) CheckBackup(context.Context, *account_settings.SpaceBackup) error { return nil }
+
+// RunPass calls run.
+func (s testSource) RunPass(ctx context.Context, conf *account_settings.SpaceBackup, progress func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+	return s.run(ctx, conf, progress)
+}
+
+// WatchHead calls watch.
+func (s testSource) WatchHead(ctx context.Context, conf *account_settings.SpaceBackup, changed func(uint64)) error {
+	return s.watch(ctx, conf, changed)
+}
+
+// TestStartResumesAutomaticBackups proves an automatic backup runs after a
+// restart although nobody lists or runs it.
+func TestStartResumesAutomaticBackups(t *testing.T) {
+	// Report each pass of a Space whose checkpoint is at seqno 1.
+	passes := make(chan string, 4)
+	source := testSource{
+		run: func(_ context.Context, conf *account_settings.SpaceBackup, _ func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+			passes <- conf.GetSpaceId()
+			return upToDate(1, time.Now())
+		},
+		watch: func(ctx context.Context, conf *account_settings.SpaceBackup, changed func(uint64)) error {
+			changed(1)
+			<-ctx.Done()
+			return context.Cause(ctx)
+		},
+	}
+
+	// Save one automatic backup and one that is off, without running either.
+	var store kvtx.Store = store_kvtx_inmem.NewStore()
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	before := New(stopped, logrus.NewEntry(logrus.New()), store, source, testRetry)
+	for _, conf := range []*account_settings.SpaceBackup{
+		{SpaceId: "on", StorageBackendId: "d", Automatic: true},
+		{SpaceId: "off", StorageBackendId: "d"},
+	} {
+		if _, err := before.Set(t.Context(), conf); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Start again over the same registry.
+	New(t.Context(), logrus.NewEntry(logrus.New()), store, source, testRetry).Start()
+	select {
+	case spaceID := <-passes:
+		if spaceID != "on" {
+			t.Fatalf("backed up %q, want the automatic backup", spaceID)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the automatic backup did not resume")
+	}
+}
+
 // TestSpaceBackupRunJoinsAndSettles checks that a second request joins the
-// running pass, that RunSpaceBackup follows it until it settles, and that the
+// running pass, that Run follows it until it settles, and that the
 // settled state is saved and listed.
 func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	// Scope the account's lifecycle to the test.
@@ -42,9 +110,10 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	}
 
 	// Install the backup in the account and start its routines.
-	a := &ProviderAccount{lifecycleCtx: ctx, backups: make(map[string]*spaceBackup)}
+	a := New(ctx, logrus.NewEntry(logrus.New()), nil, nil, testRetry)
+	a.backups = make(map[string]*backup)
 	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d"}
-	b := newSpaceBackup(conf, nil, run, nil, systemBackupClock{}, save, a.notifySpaceBackups)
+	b := newBackup(conf, nil, testSource{run: run}, testRetry, systemClock{}, save, a.notify)
 	a.backups["b"] = b
 	b.setContext(ctx)
 
@@ -59,7 +128,7 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	var states []*account_settings.SpaceBackupState
 	done := make(chan error, 1)
 	go func() {
-		done <- a.RunSpaceBackup(ctx, "b", func(state *account_settings.SpaceBackupState) error {
+		done <- a.Run(ctx, "b", func(state *account_settings.SpaceBackupState) error {
 			states = append(states, state)
 			if len(states) == 1 {
 				close(release)
@@ -86,7 +155,7 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	lctx, lcancel := context.WithCancel(ctx)
 	defer lcancel()
 	go func() {
-		_ = a.WatchSpaceBackups(lctx, func(list *account_settings.SpaceBackupList) error {
+		_ = a.Watch(lctx, func(list *account_settings.SpaceBackupList) error {
 			listed <- list
 			lcancel()
 			return nil
@@ -98,26 +167,8 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	}
 }
 
-// TestBackupFailureStates checks the settled state of each Drive error.
-func TestBackupFailureStates(t *testing.T) {
-	// Map each error, wrapped as the client returns it.
-	wrap := func(err error) error { return errors.Wrap(err, "upload pack") }
-	if backupFailure(wrap(block_store_gdrive.ErrUploadLimit)).GetWaitingUploadLimit().GetResumeUnixSeconds() <= time.Now().Unix() {
-		t.Fatal("upload limit: want a wait with a resume time")
-	}
-	if backupFailure(wrap(block_store_gdrive.ErrQuotaFull)).GetWaitingQuota() == nil {
-		t.Fatal("quota: want a wait for quota")
-	}
-	if backupFailure(wrap(block_store_gdrive.ErrSignInAgain)).GetWaitingSignIn() == nil {
-		t.Fatal("sign-in: want a wait for sign-in")
-	}
-	if backupFailure(wrap(context.Canceled)).GetFailed().GetMessage() == "" {
-		t.Fatal("other: want a failure message")
-	}
-}
-
-// fakeBackupClock is a backupClock the test advances by hand.
-type fakeBackupClock struct {
+// fakeClock is a clock the test advances by hand.
+type fakeClock struct {
 	// mtx guards now and timers.
 	mtx sync.Mutex
 	// now is the current time.
@@ -128,20 +179,20 @@ type fakeBackupClock struct {
 	armed chan time.Time
 }
 
-// newFakeBackupClock returns a fake clock at start.
-func newFakeBackupClock(start time.Time) *fakeBackupClock {
-	return &fakeBackupClock{now: start, timers: make(map[chan time.Time]time.Time), armed: make(chan time.Time, 16)}
+// newFakeClock returns a fake clock at start.
+func newFakeClock(start time.Time) *fakeClock {
+	return &fakeClock{now: start, timers: make(map[chan time.Time]time.Time), armed: make(chan time.Time, 16)}
 }
 
 // Now returns the fake time.
-func (c *fakeBackupClock) Now() time.Time {
+func (c *fakeClock) Now() time.Time {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	return c.now
 }
 
 // NewTimer arms a timer that fires once Advance passes its deadline.
-func (c *fakeBackupClock) NewTimer(d time.Duration) (<-chan time.Time, func()) {
+func (c *fakeClock) NewTimer(d time.Duration) (<-chan time.Time, func()) {
 	// Register the timer at its deadline.
 	ch := make(chan time.Time, 1)
 	c.mtx.Lock()
@@ -159,7 +210,7 @@ func (c *fakeBackupClock) NewTimer(d time.Duration) (<-chan time.Time, func()) {
 }
 
 // Advance moves the clock forward by d and fires every timer now due.
-func (c *fakeBackupClock) Advance(d time.Duration) {
+func (c *fakeClock) Advance(d time.Duration) {
 	// Move the time under the lock.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
@@ -178,9 +229,9 @@ func (c *fakeBackupClock) Advance(d time.Duration) {
 // test drives.
 type autoBackupFixture struct {
 	// b is the backup.
-	b *spaceBackup
+	b *backup
 	// clock is the schedule's clock.
-	clock *fakeBackupClock
+	clock *fakeClock
 	// passes receives the start time of each pass.
 	passes chan time.Time
 	// changed receives the watch's checkpoint callback when it starts.
@@ -192,7 +243,7 @@ type autoBackupFixture struct {
 func newAutoBackupFixture(t *testing.T, conf *account_settings.SpaceBackup, settle func(n int, now time.Time) *account_settings.SpaceBackupState) *autoBackupFixture {
 	// Build the fixture's clock, passes and checkpoint watch.
 	f := &autoBackupFixture{
-		clock:   newFakeBackupClock(time.Unix(1_800_000_000, 0)),
+		clock:   newFakeClock(time.Unix(1_800_000_000, 0)),
 		passes:  make(chan time.Time, 16),
 		changed: make(chan func(uint64), 4),
 	}
@@ -212,7 +263,7 @@ func newAutoBackupFixture(t *testing.T, conf *account_settings.SpaceBackup, sett
 
 	// Start the backup under the test's lifecycle.
 	save := func(context.Context, *account_settings.SpaceBackupState) error { return nil }
-	f.b = newSpaceBackup(conf, nil, run, watch, f.clock, save, func() {})
+	f.b = newBackup(conf, nil, testSource{run: run, watch: watch}, testRetry, f.clock, save, func() {})
 	f.b.setContext(t.Context())
 	return f
 }

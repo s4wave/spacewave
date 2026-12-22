@@ -19,6 +19,7 @@ import (
 	provider "github.com/s4wave/spacewave/core/provider"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
+	provider_spacebackup "github.com/s4wave/spacewave/core/provider/spacebackup"
 	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
 	"github.com/s4wave/spacewave/core/session"
@@ -64,6 +65,8 @@ type ProviderAccount struct {
 	accountSettingsStore *accountsettings.Store
 	// storageManager handles storage backend CRUD, credentials, and placement.
 	storageManager *provider_storage.Manager
+	// backups runs the Space backups kept on this device.
+	backups *provider_spacebackup.Backups
 	// entityKeyStore retains unlocked entity keys across AccountResource mounts.
 	entityKeyStore *entitykeystore.EntityKeyStore
 
@@ -81,13 +84,6 @@ type ProviderAccount struct {
 	// enrolling counts, per shared object id, the enrollments writing its
 	// state before they list it. See beginEnrollmentLocked. Guarded by mtx.
 	enrolling map[string]int
-	// backupsMtx serializes loading the backup registry and changing it.
-	backupsMtx csync.Mutex
-	// backupsBcast guards backups and wakes backup watches.
-	backupsBcast broadcast.Broadcast
-	// backups holds each Space backup's actor by ID, nil until the registry
-	// loads. Guarded by backupsBcast.
-	backups map[string]*spaceBackup
 	// soListCtr is the list of shared objects.
 	soListCtr *ccontainer.CContainer[*sobject.SharedObjectList]
 	// linkedCopiesGen counts the changes of the keep-full-copy setting, so
@@ -346,6 +342,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		providerAcc.releaseStorageBackendStore,
 		refuseRemote,
 	)
+	providerAcc.backups = providerAcc.newSpaceBackups(ctx)
 
 	// Build the block store, shared object and session trackers.
 	providerAcc.bstores = keyed.NewKeyedRefCountWithLogger(
@@ -462,6 +459,9 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	defer providerAcc.gcCleanup.ClearContext()
 	providerAcc.deleteResume.SetContext(ctx, true)
 	defer providerAcc.deleteResume.ClearContext()
+
+	// Resume the automatic Space backups.
+	providerAcc.backups.Start()
 
 	// Offer the Volume's collector a prover and fallback walker of its settle front.
 	if fp, ok := vol.(volume.FrontProver); ok {
