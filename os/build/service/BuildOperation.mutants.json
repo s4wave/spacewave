@@ -3,8 +3,8 @@
     "name": "client disconnect aborts submitting build",
     "replace": [
       [
-        "ClientToggle ==\n  /\\ clientConnected' = ~clientConnected\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, jobCount, daemonUp>>",
-        "ClientToggle ==\n  /\\ clientConnected' = ~clientConnected\n  /\\ opPhase' = IF clientConnected /\\ opPhase = \"submitting\" THEN \"failed\" ELSE opPhase\n  /\\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, daemonUp>>"
+        "ClientToggle ==\n  /\\ clientConnected' = ~clientConnected\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, jobCount, daemonUp, liveMounts>>",
+        "ClientToggle ==\n  /\\ clientConnected' = ~clientConnected\n  /\\ opPhase' = IF clientConnected /\\ opPhase = \"submitting\" THEN \"failed\" ELSE opPhase\n  /\\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, daemonUp, liveMounts>>"
       ]
     ],
     "expect": "DisconnectNeverAborts"
@@ -14,9 +14,19 @@
     "replace": [
       [
         "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\", \"succeeded\", \"failed\", \"canceled\", \"stale\", \"worker_lost\"}\n  /\\ UNCHANGED vars",
-        "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\"}\n  /\\ jobCount' = jobCount + 1\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, clientConnected, daemonUp>>"
+        "SubmitStartDuplicate ==\n  /\\ daemonUp\n  /\\ opPhase \\in {\"submitting\", \"running\"}\n  /\\ jobCount' = jobCount + 1\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, clientConnected, daemonUp, liveMounts>>"
       ]
     ],
     "expect": "Safety"
+  },
+  {
+    "name": "second writable mount clobbers active planning",
+    "replace": [
+      [
+        "MountSecondService ==\n  /\\ daemonUp\n  /\\ liveMounts = 1\n  /\\ liveMounts' = 2\n  /\\ UNCHANGED <<opPhase, wsRev, opWsRev, childCount, jobCount, clientConnected, daemonUp>>",
+        "MountSecondService ==\n  /\\ daemonUp\n  /\\ liveMounts = 1\n  /\\ liveMounts' = 2\n  /\\ opPhase' = IF opPhase = \"planning\" /\\ childCount = 0 THEN \"failed\" ELSE opPhase\n  /\\ UNCHANGED <<wsRev, opWsRev, childCount, jobCount, clientConnected, daemonUp>>"
+      ]
+    ],
+    "expect": "LiveMountNeverClobbers"
   }
 ]

@@ -14,6 +14,9 @@ import (
 	os_sources "github.com/s4wave/spacewave/os/sources"
 )
 
+// startupRecoveryTimeout bounds synchronous boot recovery before serving RPCs.
+const startupRecoveryTimeout = 5 * time.Second
+
 // SpaceRegistrarConfig configures registration of the Space-scoped,
 // Forge-Bubblewrap-isolated OSBuildService onto SpaceResource muxes.
 type SpaceRegistrarConfig struct {
@@ -149,16 +152,28 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			SourcesBoardRoleOutputsFn: cfg.SourcesBoardRoleOutputsFn,
 			Now:                       cfg.Now,
 		})
+
+		// Claim a live writable mount slot and run startup recovery synchronously
+		// only on the 0 -> 1 transition before serving RPCs on mux.
+		releaseMount := func() {}
+		if hostPeer := svc.hostPeerID(); hostPeer != "" {
+			var isFirst bool
+			isFirst, releaseMount = defaultHostRecoveryGate.acquireMount(svc.parentSpaceID, hostPeer)
+			if isFirst {
+				recCtx, recCancel := context.WithTimeout(svc.opCtx, startupRecoveryTimeout)
+				_ = svc.RecoverPersistedOperations(recCtx)
+				recCancel()
+			}
+		}
 		if err := SRPCRegisterOSBuildService(mux, svc); err != nil {
 			svc.Close()
+			releaseMount()
 			return err
 		}
-		if svc.authorizer != nil && svc.authorizer.WriterPeerID() != "" {
-			svc.wg.Go(func() {
-				_ = svc.RecoverPersistedOperations(svc.opCtx)
-			})
-		}
-		r.OnClose(svc.Close)
+		r.OnClose(func() {
+			svc.Close()
+			releaseMount()
+		})
 		return nil
 	}
 }

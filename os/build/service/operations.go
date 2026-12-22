@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	os_build "github.com/s4wave/spacewave/os/build"
+	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
 const (
@@ -160,10 +161,13 @@ func (s *Service) SubmitPlanBuild(
 		CreatedAt:         timestamp.New(now),
 		UpdatedAt:         timestamp.New(now),
 	}
+	defaultHostRecoveryGate.registerActiveOp(s.parentSpaceID, opKey)
 	if err := storeBuildOperation(ctx, s.parentEngine, op); err != nil {
+		defaultHostRecoveryGate.unregisterActiveOp(s.parentSpaceID, opKey)
 		s.opMu.Unlock()
 		return nil, errors.Wrap(err, "persist build operation")
 	}
+	s.activeOps[opKey] = struct{}{}
 	s.opMu.Unlock()
 
 	// Run planning asynchronously on s.opCtx so client disconnect never cancels it.
@@ -180,6 +184,7 @@ func (s *Service) SubmitPlanBuild(
 // BuildOperation in parentEngine with either PLANNED or a clear failure/recovery.
 func (s *Service) executePlanOperation(opKey string, op *BuildOperation, planReq *PlanBuildRequest) {
 	// Execute PlanBuild on the service lifecycle context (surviving client disconnect).
+	defer s.clearActiveOp(opKey)
 	resp, err := s.planBuildAsWriter(s.opCtx, planReq)
 	now := s.nowFn()
 	s.opMu.Lock()
@@ -286,11 +291,16 @@ func (s *Service) SubmitStartBuild(
 	op.Phase = OperationPhase_OPERATION_PHASE_SUBMITTING
 	op.StartCommandId = cmdID
 	op.UpdatedAt = timestamp.New(now)
+	defaultHostRecoveryGate.registerActiveOp(s.parentSpaceID, opKey)
 	if err := storeBuildOperation(ctx, s.parentEngine, op); err != nil {
+		defaultHostRecoveryGate.unregisterActiveOp(s.parentSpaceID, opKey)
 		s.opMu.Unlock()
 		return nil, errors.Wrap(err, "persist submitting operation state")
 	}
+
+	// Record opKey as active before releasing opMu so recovery cannot race it.
 	opSnap := op.CloneVT()
+	s.activeOps[opKey] = struct{}{}
 	s.opMu.Unlock()
 
 	// Run Forge submission on s.opCtx so client disconnect never aborts an accepted start.
@@ -307,6 +317,7 @@ func (s *Service) SubmitStartBuild(
 // resulting RUNNING or terminal state onto the parent World BuildOperation.
 func (s *Service) executeStartOperation(opKey string, op *BuildOperation, expectedWorkspaceRevision uint64) {
 	// Submit the single Forge Job on the service lifecycle context (surviving client disconnect).
+	defer s.clearActiveOp(opKey)
 	startResp, err := s.startBuildAsWriter(s.opCtx, &StartBuildRequest{
 		RunId:                     op.GetRunId(),
 		PlanDigest:                op.GetPlanDigest(),
@@ -346,9 +357,7 @@ func (s *Service) executeStartOperation(opKey string, op *BuildOperation, expect
 	runID := op.GetRunId()
 	s.opMu.Unlock()
 	if run, ok := s.getRun(runID); ok {
-		s.wg.Go(func() {
-			s.mirrorRunToOperation(opKey, run)
-		})
+		s.startMirrorRunToOperation(opKey, run)
 	}
 }
 
@@ -379,7 +388,6 @@ func (s *Service) markOperationCanceled(runID, reason string) {
 		op.RecoveryHint = ""
 		op.UpdatedAt = timestamp.New(now)
 		_ = storeBuildOperation(s.bgCtx, s.parentEngine, op)
-		return
 	}
 }
 
@@ -434,9 +442,179 @@ func (s *Service) WatchBuildOperation(
 	}
 }
 
-// RecoverPersistedOperations settles any BuildOperation interrupted mid-PLANNING,
-// mid-SUBMITTING, or mid-RUNNING/VERIFYING by a previous host crash so no
-// operation remains stuck without an owning per-run Forge worker.
+// clearActiveOp removes opKey from the local and process-wide in-flight operation sets.
+func (s *Service) clearActiveOp(opKey string) {
+	s.opMu.Lock()
+	delete(s.activeOps, opKey)
+	s.opMu.Unlock()
+	defaultHostRecoveryGate.unregisterActiveOp(s.parentSpaceID, opKey)
+}
+
+// startMirrorRunToOperation launches mirrorRunToOperation at most once per run.
+func (s *Service) startMirrorRunToOperation(opKey string, run *managedRun) {
+	if run == nil || !run.mirrorStarted.CompareAndSwap(false, true) {
+		return
+	}
+	s.wg.Go(func() {
+		s.mirrorRunToOperation(opKey, run)
+	})
+}
+
+// syncOperationRunning updates any persisted PLANNED BuildOperation for run
+// when unary StartBuild transitions the run into RUNNING, and attaches live
+// mirroring so ListBuildRuns stays accurate across restarts.
+func (s *Service) syncOperationRunning(run *managedRun, snap *BuildRunSnapshot) {
+	// Skip when parent World is unavailable or run is nil.
+	if s.parentEngine == nil || s.parentWS == nil || run == nil || snap == nil {
+		return
+	}
+
+	// Update any non-terminal persisted BuildOperation for run.runID under opMu.
+	s.opMu.Lock()
+	ops, err := listBuildOperations(s.bgCtx, s.parentWS, "")
+	if err != nil {
+		s.opMu.Unlock()
+		return
+	}
+	now := s.nowFn()
+	var mirrorKey string
+	for _, op := range ops {
+		if op.GetRunId() != run.runID || isTerminalOperationPhase(op.GetPhase()) {
+			continue
+		}
+		applySnapshotToOperation(op, snap, now)
+		_ = storeBuildOperation(s.bgCtx, s.parentEngine, op)
+		if mirrorKey == "" {
+			mirrorKey = buildOperationKey(op.GetOperationId())
+		}
+	}
+	s.opMu.Unlock()
+	if mirrorKey != "" {
+		s.startMirrorRunToOperation(mirrorKey, run)
+	}
+}
+
+// isDeviceOwnedByHost reports whether deviceKey belongs to this Service's host
+// peer ID, using cache to avoid repeated parent-World Device reads.
+func (s *Service) isDeviceOwnedByHost(
+	ctx context.Context,
+	deviceKey string,
+	cache map[string]string,
+) bool {
+	// Allow recovery in unit tests that omit a session peer ID.
+	hostPeer := s.hostPeerID()
+	if hostPeer == "" {
+		return true
+	}
+	cleanKey := strings.TrimSpace(deviceKey)
+	if cleanKey == "" || s.parentWS == nil {
+		return false
+	}
+
+	// Look up the Device peer ID from cache or the parent Space World.
+	if peerID, ok := cache[cleanKey]; ok {
+		return peerID != "" && peerID == hostPeer
+	}
+	var devPeerID string
+	obj, exists, err := s.parentWS.GetObject(ctx, cleanKey)
+	defer world.ReleaseObjectState(obj)
+	if err == nil && exists && obj != nil {
+		_, _, _ = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+			dev, uerr := s4wave_device.UnmarshalDevice(ctx, bcs)
+			if uerr == nil && dev != nil {
+				devPeerID = strings.TrimSpace(dev.GetPeerId())
+			}
+			return uerr
+		})
+	}
+	cache[cleanKey] = devPeerID
+	return devPeerID != "" && devPeerID == hostPeer
+}
+
+// reconcilePlannedOperationFromChild inspects op's child Space read-only to
+// reconcile a persisted PLANNED BuildOperation whose child BuildRunRecord or
+// Forge Job already canceled, failed, succeeded, or lost its worker.
+func (s *Service) reconcilePlannedOperationFromChild(
+	ctx context.Context,
+	op *BuildOperation,
+	now interface{ Unix() int64 },
+) {
+	// Require provisioner, run ID, and child Space ID before mounting read-only.
+	runID := strings.TrimSpace(op.GetRunId())
+	childID := strings.TrimSpace(op.GetChildSpaceId())
+	if s.provisioner == nil || runID == "" || childID == "" {
+		return
+	}
+	child, release, err := s.provisioner.OpenRunSpace(ctx, childID)
+	if err != nil {
+		return
+	}
+	defer release()
+	rec, err := loadBuildRunRecord(ctx, child.WorldState, runID, s.parentSpaceID, childID)
+	if err != nil {
+		return
+	}
+
+	// Reconcile persisted child cancel or failure markers first.
+	if rec.GetCanceled() {
+		reason := strings.TrimSpace(rec.GetCancelReason())
+		if reason == "" {
+			reason = "canceled by user"
+		}
+		op.Phase = OperationPhase_OPERATION_PHASE_CANCELED
+		op.OutputsVerified = false
+		op.FailureReason = reason
+		op.RecoveryHint = ""
+		op.UpdatedAt = &timestamp.Timestamp{Seconds: now.Unix()}
+		_ = storeBuildOperation(ctx, s.parentEngine, op)
+		return
+	}
+	if rec.GetFailed() {
+		reason := strings.TrimSpace(rec.GetFailureReason())
+		if reason == "" {
+			reason = "build failed"
+		}
+		op.Phase = OperationPhase_OPERATION_PHASE_FAILED
+		op.OutputsVerified = false
+		op.FailureReason = reason
+		op.UpdatedAt = &timestamp.Timestamp{Seconds: now.Unix()}
+		_ = storeBuildOperation(ctx, s.parentEngine, op)
+		return
+	}
+
+	// Leave unstarted plans in PLANNED when no Forge Job exists in the child Space.
+	plan := planFromRunRecord(rec)
+	jobObj, exists, jerr := child.WorldState.GetObject(ctx, plan.JobKey)
+	world.ReleaseObjectState(jobObj)
+	if jerr != nil || !exists {
+		return
+	}
+
+	// Project the child Space Forge Job state onto the parent BuildOperation.
+	rawSnap, ierr := os_build.InspectRun(ctx, child.WorldState, plan)
+	if ierr != nil || rawSnap == nil {
+		return
+	}
+	applyPersistedRunRecordState(rawSnap, rec, true)
+	switch rawSnap.Phase {
+	case os_build.PhaseRunning, os_build.PhaseVerifying:
+		op.Phase = OperationPhase_OPERATION_PHASE_WORKER_LOST
+		op.OutputsVerified = false
+		op.FailureReason = "host restarted while build was running; ephemeral run worker was lost"
+		op.RecoveryHint = "Press P to plan a fresh build from the saved workspace."
+		op.UpdatedAt = &timestamp.Timestamp{Seconds: now.Unix()}
+		_ = storeBuildOperation(ctx, s.parentEngine, op)
+	case os_build.PhaseSucceeded, os_build.PhaseFailed, os_build.PhaseCanceled:
+		proj := runSnapshotToProto(plan, rawSnap, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
+		applySnapshotToOperation(op, proj, now)
+		_ = storeBuildOperation(ctx, s.parentEngine, op)
+	}
+}
+
+// RecoverPersistedOperations settles any BuildOperation owned by this host that
+// was interrupted mid-PLANNING, mid-SUBMITTING, or mid-RUNNING/VERIFYING by a
+// previous host crash, and reconciles stale PLANNED operations from their child
+// Space records without interfering with active or foreign-host operations.
 func (s *Service) RecoverPersistedOperations(ctx context.Context) error {
 	// Skip when parent World is unavailable (for example read-only mounts).
 	if s.parentEngine == nil || s.parentWS == nil {
@@ -451,7 +629,23 @@ func (s *Service) RecoverPersistedOperations(ctx context.Context) error {
 		return err
 	}
 	now := s.nowFn()
+	devicePeerCache := make(map[string]string)
 	for _, op := range ops {
+		// Never touch in-flight operations, live in-process runs, or foreign-host ops.
+		opKey := buildOperationKey(op.GetOperationId())
+		if _, active := s.activeOps[opKey]; active || defaultHostRecoveryGate.isOpActive(s.parentSpaceID, opKey) {
+			continue
+		}
+		if runID := strings.TrimSpace(op.GetRunId()); runID != "" {
+			if _, live := s.getRun(runID); live || defaultHostRecoveryGate.isRunActive(s.parentSpaceID, runID) {
+				continue
+			}
+		}
+		if !s.isDeviceOwnedByHost(ctx, op.GetDeviceKey(), devicePeerCache) {
+			continue
+		}
+
+		// Settle interrupted non-terminal phases and reconcile stale PLANNED ops.
 		switch op.GetPhase() {
 		case OperationPhase_OPERATION_PHASE_PLANNING:
 			if strings.TrimSpace(op.GetChildSpaceId()) != "" {
@@ -469,15 +663,14 @@ func (s *Service) RecoverPersistedOperations(ctx context.Context) error {
 			op.UpdatedAt = timestamp.New(now)
 			_ = storeBuildOperation(ctx, s.parentEngine, op)
 		case OperationPhase_OPERATION_PHASE_RUNNING, OperationPhase_OPERATION_PHASE_VERIFYING:
-			if _, live := s.getRun(op.GetRunId()); live {
-				continue
-			}
 			op.Phase = OperationPhase_OPERATION_PHASE_WORKER_LOST
 			op.OutputsVerified = false
 			op.FailureReason = "host restarted while build was running; ephemeral run worker was lost"
 			op.RecoveryHint = "Press P to plan a fresh build from the saved workspace."
 			op.UpdatedAt = timestamp.New(now)
 			_ = storeBuildOperation(ctx, s.parentEngine, op)
+		case OperationPhase_OPERATION_PHASE_PLANNED:
+			s.reconcilePlannedOperationFromChild(ctx, op, now)
 		}
 	}
 	return nil

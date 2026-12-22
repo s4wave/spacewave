@@ -12,6 +12,21 @@ import (
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
+// foreignHostAuthorizer simulates a writable mount on a different host peer ID.
+type foreignHostAuthorizer struct {
+	// peerID is the foreign host's peer ID.
+	peerID peer.ID
+}
+
+// CheckCaller admits callers on the foreign host.
+func (foreignHostAuthorizer) CheckCaller(context.Context) error { return nil }
+
+// CheckWriter admits writers on the foreign host.
+func (foreignHostAuthorizer) CheckWriter(context.Context) error { return nil }
+
+// WriterPeerID returns the foreign host's peer ID.
+func (a foreignHostAuthorizer) WriterPeerID() peer.ID { return a.peerID }
+
 // testOpAuthorizer admits callers in post-restart discovery tests.
 type testOpAuthorizer struct{}
 
@@ -563,5 +578,274 @@ func TestRestartSettlesOrphanedRunningRunWithoutHanging(t *testing.T) {
 	}
 	if canceled.GetSnapshot().GetPhase() != os_build_service.RunPhase_RUN_PHASE_CANCELED {
 		t.Fatalf("post-restart CancelBuildRun(orphaned) phase=%s, want RUN_PHASE_CANCELED", canceled.GetSnapshot().GetPhase())
+	}
+}
+
+// TestSecondWritableMountAndForeignHostNeverClobberActiveWork proves that:
+//  1. Mounting a second writable SpaceResource on the same Space while a
+//     SubmitPlanBuild or SubmitStartBuild/RUNNING build is active never triggers
+//     recovery or clobbers the active operation.
+//  2. A foreign host (different peer ID) calling RecoverPersistedOperations
+//     never mutates operations owned by another host.
+//  3. A sibling Service in the same process watching a live run does not
+//     falsely declare RUN_PHASE_WORKER_LOST.
+func TestSecondWritableMountAndForeignHostNeverClobberActiveWork(t *testing.T) {
+	// Start a harness with a blocking runtime so the run remains RUNNING during sibling mounts.
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	startedCh := make(chan string, 4)
+	rt := newScriptedRuntime(defaultWholeScriptedHandler)
+	rt.blockCh = blockCh
+	rt.startedCh = startedCh
+
+	// Seed the workspace and approved build device in the parent Space.
+	h := newServiceHarness(t, rt, nil, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("br-multi-mount"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	h.seedWorkspace("os/workspace/qemu-multi-mount", &os_workspace.SkiffOSWorkspace{
+		Name:                  "QEMU Multi Mount",
+		Board:                 "intel/x64",
+		Layers:                []*os_workspace.SkiffOSLayer{{Name: "virt/qemu"}},
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		LinuxConfigDigest:     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	})
+
+	// Submit a plan and immediately mount a second writable SpaceResource while planning is in flight.
+	subPlan, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+		Plan: &os_build_service.PlanBuildRequest{
+			WorkspaceKey:              "os/workspace/qemu-multi-mount",
+			ExpectedWorkspaceRevision: 1,
+			Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
+			DeviceKey:                 "device/builder-1",
+			RequiredOutputs:           []string{"bzImage", "rootfs.cpio", "manifest.json"},
+		},
+		IdempotencyKey: "plan-multi-mount-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitPlanBuild: %v", err)
+	}
+	secondRes := resource_space.NewSpaceResourceWithSessionPeerID(
+		h.tb.Logger,
+		h.tb.Bus,
+		h.parentSpace,
+		h.tb.Volume.GetPeerID().String(),
+	)
+	t.Cleanup(secondRes.Close)
+	siblingClient := os_build_service.NewSRPCOSBuildServiceClient(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(secondRes.GetMux()))),
+	)
+
+	// Verify the in-flight plan reaches PLANNED without being clobbered to FAILED.
+	planCtx, planCancel := context.WithTimeout(h.ctx, 15*time.Second)
+	defer planCancel()
+	planStrm, err := h.client.WatchBuildOperation(planCtx, &os_build_service.WatchBuildOperationRequest{
+		OperationKey: subPlan.GetOperationKey(),
+	})
+	if err != nil {
+		t.Fatalf("WatchBuildOperation(plan): %v", err)
+	}
+	var plannedOp *os_build_service.BuildOperation
+	for {
+		op, rerr := planStrm.Recv()
+		if rerr != nil {
+			t.Fatalf("WatchBuildOperation(plan) Recv: %v", rerr)
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_FAILED {
+			t.Fatalf("second writable mount clobbered active plan: %s", op.GetFailureReason())
+		}
+		if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_PLANNED {
+			plannedOp = op
+			break
+		}
+	}
+
+	// Start the build and wait until the sandbox task is actively RUNNING.
+	if _, err := h.client.SubmitStartBuild(h.ctx, &os_build_service.SubmitStartBuildRequest{
+		OperationKey: subPlan.GetOperationKey(),
+		PlanDigest:   plannedOp.GetPlanDigest(),
+		CommandId:    "start-multi-mount-1",
+	}); err != nil {
+		t.Fatalf("SubmitStartBuild: %v", err)
+	}
+	select {
+	case <-startedCh:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("timed out waiting for running task to start")
+	}
+
+	// Mount a third writable SpaceResource while RUNNING and invoke foreign-host recovery.
+	thirdRes := resource_space.NewSpaceResourceWithSessionPeerID(
+		h.tb.Logger,
+		h.tb.Bus,
+		h.parentSpace,
+		h.tb.Volume.GetPeerID().String(),
+	)
+	t.Cleanup(thirdRes.Close)
+	foreignSvc := os_build_service.NewService(os_build_service.Options{
+		ParentSpaceID:    h.parentID,
+		ParentEngine:     h.parentEngine,
+		ParentWorldState: h.parentWS,
+		Authorizer:       foreignHostAuthorizer{peerID: peer.ID("foreign-host-peer")},
+	})
+	defer foreignSvc.Close()
+	if err := foreignSvc.RecoverPersistedOperations(h.ctx); err != nil {
+		t.Fatalf("foreignSvc.RecoverPersistedOperations: %v", err)
+	}
+
+	// Verify sibling WatchBuildRun sees RUNNING (not false WORKER_LOST) while service 1 owns the run.
+	wCtx, wCancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer wCancel()
+	wStrm, err := siblingClient.WatchBuildRun(wCtx, &os_build_service.WatchBuildRunRequest{
+		RunId:        plannedOp.GetRunId(),
+		ChildSpaceId: plannedOp.GetChildSpaceId(),
+	})
+	if err != nil {
+		t.Fatalf("sibling WatchBuildRun: %v", err)
+	}
+	firstSnap, err := wStrm.Recv()
+	if err != nil {
+		t.Fatalf("sibling WatchBuildRun Recv: %v", err)
+	}
+	if firstSnap.GetPhase() != os_build_service.RunPhase_RUN_PHASE_RUNNING {
+		t.Fatalf("sibling WatchBuildRun phase=%s, want RUN_PHASE_RUNNING", firstSnap.GetPhase())
+	}
+}
+
+// TestDurableDiscoveryReconcilesOrphanedAndCanceledRuns proves that ListBuildRuns
+// (spacewave os runs) reports CANCELED after live CancelBuildRun and reconciles
+// orphaned runs started via unary StartBuild to RUN_PHASE_WORKER_LOST after restart.
+func TestDurableDiscoveryReconcilesOrphanedAndCanceledRuns(t *testing.T) {
+	// Start a harness with a blocking runtime so active runs stay RUNNING until canceled or restarted.
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	startedCh := make(chan string, 4)
+	rt := newScriptedRuntime(defaultWholeScriptedHandler)
+	rt.blockCh = blockCh
+	rt.startedCh = startedCh
+
+	// Seed the workspace and approved build device in the parent Space.
+	h := newServiceHarness(t, rt, nil, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("br-discovery"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	h.seedWorkspace("os/workspace/qemu-discovery", &os_workspace.SkiffOSWorkspace{
+		Name:                  "QEMU Discovery",
+		Board:                 "intel/x64",
+		Layers:                []*os_workspace.SkiffOSLayer{{Name: "virt/qemu"}},
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		LinuxConfigDigest:     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	})
+
+	// Helper that plans a run via SubmitPlanBuild and waits for PLANNED.
+	planRun := func(idemKey string) *os_build_service.BuildOperation {
+		t.Helper()
+
+		// Submit the plan and wait for OPERATION_PHASE_PLANNED.
+		sub, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+			Plan: &os_build_service.PlanBuildRequest{
+				WorkspaceKey:              "os/workspace/qemu-discovery",
+				ExpectedWorkspaceRevision: 1,
+				Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
+				DeviceKey:                 "device/builder-1",
+				RequiredOutputs:           []string{"bzImage", "rootfs.cpio", "manifest.json"},
+			},
+			IdempotencyKey: idemKey,
+		})
+		if err != nil {
+			t.Fatalf("SubmitPlanBuild(%s): %v", idemKey, err)
+		}
+		pCtx, pCancel := context.WithTimeout(h.ctx, 15*time.Second)
+		defer pCancel()
+		strm, err := h.client.WatchBuildOperation(pCtx, &os_build_service.WatchBuildOperationRequest{
+			OperationKey: sub.GetOperationKey(),
+		})
+		if err != nil {
+			t.Fatalf("WatchBuildOperation(%s): %v", idemKey, err)
+		}
+		for {
+			op, rerr := strm.Recv()
+			if rerr != nil {
+				t.Fatalf("WatchBuildOperation(%s) Recv: %v", idemKey, rerr)
+			}
+			if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_PLANNED {
+				return op
+			}
+			if op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_FAILED {
+				t.Fatalf("plan %s failed: %s", idemKey, op.GetFailureReason())
+			}
+		}
+	}
+
+	// Run 1: start via unary StartBuild, cancel while active, and verify CANCELED persists.
+	op1 := planRun("plan-discovery-cancel")
+	if _, err := h.client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:                     op1.GetRunId(),
+		PlanDigest:                op1.GetPlanDigest(),
+		ExpectedWorkspaceRevision: 1,
+	}); err != nil {
+		t.Fatalf("StartBuild(op1): %v", err)
+	}
+	select {
+	case <-startedCh:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("timed out waiting for op1 task start")
+	}
+	if _, err := h.client.CancelBuildRun(h.ctx, &os_build_service.CancelBuildRunRequest{
+		RunId:        op1.GetRunId(),
+		ChildSpaceId: op1.GetChildSpaceId(),
+		Reason:       "canceled active run",
+	}); err != nil {
+		t.Fatalf("CancelBuildRun(op1): %v", err)
+	}
+
+	// Run 2: start via unary StartBuild and simulate daemon crash while RUNNING.
+	op2 := planRun("plan-discovery-orphan")
+	if _, err := h.client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:                     op2.GetRunId(),
+		PlanDigest:                op2.GetPlanDigest(),
+		ExpectedWorkspaceRevision: 1,
+	}); err != nil {
+		t.Fatalf("StartBuild(op2): %v", err)
+	}
+	select {
+	case <-startedCh:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("timed out waiting for op2 task start")
+	}
+
+	// Simulate real daemon restart and verify ListBuildRuns reports CANCELED and WORKER_LOST.
+	h.spaceRes.Close()
+	freshRes := resource_space.NewSpaceResourceWithSessionPeerID(
+		h.tb.Logger,
+		h.tb.Bus,
+		h.parentSpace,
+		h.tb.Volume.GetPeerID().String(),
+	)
+	t.Cleanup(freshRes.Close)
+	restarted := os_build_service.NewSRPCOSBuildServiceClient(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(freshRes.GetMux()))),
+	)
+
+	// Verify ListBuildRuns reports CANCELED for op1 and WORKER_LOST for op2.
+	listed, err := restarted.ListBuildRuns(h.ctx, &os_build_service.ListBuildRunsRequest{
+		WorkspaceKey: "os/workspace/qemu-discovery",
+	})
+	if err != nil {
+		t.Fatalf("restarted.ListBuildRuns: %v", err)
+	}
+	phases := make(map[string]os_build_service.RunPhase, len(listed.GetRuns()))
+	for _, r := range listed.GetRuns() {
+		phases[r.GetRunId()] = r.GetPhase()
+	}
+	if phases[op1.GetRunId()] != os_build_service.RunPhase_RUN_PHASE_CANCELED {
+		t.Fatalf("op1 ListBuildRuns phase=%s, want RUN_PHASE_CANCELED", phases[op1.GetRunId()])
+	}
+	if phases[op2.GetRunId()] != os_build_service.RunPhase_RUN_PHASE_WORKER_LOST {
+		t.Fatalf("op2 ListBuildRuns phase=%s, want RUN_PHASE_WORKER_LOST", phases[op2.GetRunId()])
 	}
 }

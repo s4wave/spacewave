@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/util/broadcast"
@@ -60,6 +61,8 @@ type managedRun struct {
 	rawSnap         *os_build.RunSnapshot
 	handoffManifest *os_sources.HandoffManifest
 	watchCancel     context.CancelFunc
+	mirrorStarted   atomic.Bool
+	unregActiveRun  func()
 }
 
 // Service implements SRPCOSBuildServiceServer for one mounted Space.
@@ -93,6 +96,7 @@ type Service struct {
 	mu            sync.RWMutex
 	opMu          sync.Mutex
 	runs          map[string]*managedRun
+	activeOps     map[string]struct{}
 	verifiedCache map[string]verifiedPackageCacheEntry
 	bgCtx         context.Context
 	bgCancel      context.CancelFunc
@@ -162,6 +166,7 @@ func NewService(opts Options) *Service {
 		nowFn:                     nowFn,
 		newRunIDFn:                newRunIDFn,
 		runs:                      make(map[string]*managedRun),
+		activeOps:                 make(map[string]struct{}),
 		verifiedCache:             make(map[string]verifiedPackageCacheEntry),
 		bgCtx:                     bgCtx,
 		bgCancel:                  bgCancel,
@@ -329,6 +334,10 @@ func (s *Service) planBuildAsWriter(ctx context.Context, req *PlanBuildRequest) 
 		nil,
 		ts,
 	)
+
+	// Track live in-process run ownership until releaseRunSpace tears down the worker.
+	defaultHostRecoveryGate.registerActiveRun(s.parentSpaceID, runID)
+	var unregOnce sync.Once
 	run := &managedRun{
 		runID:           runID,
 		plan:            plan,
@@ -342,7 +351,14 @@ func (s *Service) planBuildAsWriter(ctx context.Context, req *PlanBuildRequest) 
 		promoteTargets:  promoteTargets,
 		promotedTargets: make(map[string]struct{}),
 		latest:          initSnap,
+		unregActiveRun: func() {
+			unregOnce.Do(func() {
+				defaultHostRecoveryGate.unregisterActiveRun(s.parentSpaceID, runID)
+			})
+		},
 	}
+
+	// Register run in s.runs and prune oldest completed snapshots.
 	s.mu.Lock()
 	s.runs[runID] = run
 	s.pruneCompletedRunsLocked()
@@ -451,6 +467,7 @@ func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest
 		return nil, errors.Wrap(os_build.ErrBuildCanceled, reason)
 	}
 	s.startRunMonitor(run)
+	s.syncOperationRunning(run, runningProto)
 	return &StartBuildResponse{Snapshot: runningProto.CloneVT()}, nil
 }
 
@@ -1255,6 +1272,7 @@ func (s *Service) watchReconnectedRun(
 	// BuildRunRecord each iteration so handoff/audit/failure/cancel commits are observed (B2).
 	var lastSent *BuildRunSnapshot
 	sawRunning := false
+	devicePeerCache := make(map[string]string)
 	for {
 		seqno, err := child.WorldState.GetSeqno(ctx)
 		if err != nil {
@@ -1327,10 +1345,12 @@ func (s *Service) watchReconnectedRun(
 			return err
 		}
 		applyPersistedRunRecordState(rawSnap, latestRec, !sawRunning)
-		// Each run's Forge worker and controller stack live in-memory on the
-		// OSBuildService that created it; a reconnected run still in RUNNING or
-		// VERIFYING has lost its ephemeral worker across host restart.
-		if rawSnap.Phase == os_build.PhaseRunning || rawSnap.Phase == os_build.PhaseVerifying {
+		// Only the owning host knows whether its local ephemeral worker died;
+		// never declare WORKER_LOST on a foreign host or while a sibling Service
+		// in this process actively owns the run.
+		if (rawSnap.Phase == os_build.PhaseRunning || rawSnap.Phase == os_build.PhaseVerifying) &&
+			s.isDeviceOwnedByHost(ctx, latestRec.GetDeviceKey(), devicePeerCache) &&
+			!defaultHostRecoveryGate.isRunActive(s.parentSpaceID, req.GetRunId()) {
 			rawSnap.Phase = os_build.PhaseWorkerLost
 			rawSnap.OutputsVerified = false
 			if strings.TrimSpace(rawSnap.FailureReason) == "" {
@@ -1457,6 +1477,24 @@ func (s *Service) cancelReconnectedRun(
 	}
 
 	// Return already-persisted terminal states cleanly before attempting job cancellation.
+	if rec.GetCanceled() {
+		reason := strings.TrimSpace(rec.GetCancelReason())
+		if reason == "" {
+			reason = cancelReason
+		}
+		s.markOperationCanceled(plan.RunID, reason)
+		canceledRaw := &os_build.RunSnapshot{
+			RunID:             plan.RunID,
+			JobKey:            plan.JobKey,
+			ChildSpaceID:      plan.ChildSpaceID,
+			PlanDigest:        plan.PlanDigest,
+			WorkspaceRevision: plan.WorkspaceRevision,
+			Phase:             os_build.PhaseCanceled,
+			FailureReason:     reason,
+		}
+		proj := runSnapshotToProto(plan, canceledRaw, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
+		return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
+	}
 	if rec.GetFailed() {
 		failRaw := &os_build.RunSnapshot{
 			RunID:             plan.RunID,
@@ -1744,6 +1782,9 @@ func (r *managedRun) releaseRunSpace() {
 	if rs != nil && rs.Release != nil {
 		rs.Release()
 	}
+	if r.unregActiveRun != nil {
+		r.unregActiveRun()
+	}
 }
 
 // finalizePreStartCancel persists and broadcasts RUN_PHASE_CANCELED when
@@ -1776,6 +1817,7 @@ func (s *Service) finalizePreStartCancel(_ context.Context, run *managedRun, rea
 	)
 	run.publish(canceledProto, canceledRaw)
 	run.releaseRunSpace()
+	s.markOperationCanceled(run.runID, reason)
 }
 
 // pruneCompletedRunsLocked evicts the oldest disposed terminal run snapshots
@@ -1924,9 +1966,12 @@ func (s *Service) finalizeActiveCancel(
 		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
 		cancel()
 	}
+
+	// Publish the terminal CANCELED snapshot, dispose the child worker, and sync parent BuildOperation.
 	proj := runSnapshotToProto(run.plan, canceledRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
 	run.publish(proj, canceledRaw)
 	run.releaseRunSpace()
+	s.markOperationCanceled(run.runID, reason)
 	return run.snapshot()
 }
 
