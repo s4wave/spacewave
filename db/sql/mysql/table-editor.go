@@ -101,7 +101,7 @@ func (i *TableEditor) Insert(sqlCtx *sql.Context, row sql.Row) error {
 	}
 
 	// Check the inserted row against primary and unique keys.
-	if err := i.ensureUniqueRow(checkCtx, row, nil); err != nil {
+	if err := i.ensureUniqueRow(checkCtx, row, rowKey, nil); err != nil {
 		return err
 	}
 
@@ -154,23 +154,19 @@ func (i *TableEditor) Update(sqlCtx *sql.Context, oldRow, newRow sql.Row) error 
 	if len(newRow) != len(schema) {
 		return sql.ErrInvalidColumnNumber.New(len(schema), len(newRow))
 	}
-	if err := schema.CheckRow(checkCtx, oldRow); err != nil {
+	if err := i.t.checkColumns(checkCtx, oldRow, nil); err != nil {
 		return err
 	}
-	if err := schema.CheckRow(checkCtx, newRow); err != nil {
+	if err := i.t.checkColumns(checkCtx, newRow, nil); err != nil {
 		return err
 	}
 
-	// Locate the existing row and check the replacement for key conflicts.
+	// Locate the existing row, and recompute the row identity, which changes with
+	// primary columns or keyless values.
 	rowKey, err := i.findRowKey(checkCtx, oldRow)
 	if err != nil {
 		return err
 	}
-	if err := i.ensureUniqueRow(checkCtx, newRow, rowKey); err != nil {
-		return err
-	}
-
-	// Recompute the row identity when primary columns or keyless values change.
 	newKey, err := i.t.rowKey(checkCtx, newRow)
 	if err != nil {
 		return err
@@ -179,16 +175,18 @@ func (i *TableEditor) Update(sqlCtx *sql.Context, oldRow, newRow sql.Row) error 
 		newKey = append(newKey, rowKey[len(rowKey)-8:]...)
 	}
 
+	// Check the replacement for key conflicts.
+	if err := i.ensureUniqueRow(checkCtx, newRow, newKey, rowKey); err != nil {
+		return err
+	}
+
 	// Journal both identities before replacing the row and its secondary references.
 	if i.statement {
 		i.changes = append(i.changes, tableRowChange{
 			before: slices.Clone(oldRow), after: slices.Clone(newRow), oldKey: rowKey, newKey: newKey,
 		})
 	}
-	if err := i.removeRow(checkCtx, oldRow, rowKey); err != nil {
-		return err
-	}
-	return i.storeRow(checkCtx, newRow, newKey)
+	return i.replaceRow(checkCtx, oldRow, rowKey, newRow, newKey)
 }
 
 // Delete deletes the row given.
@@ -209,7 +207,7 @@ func (i *TableEditor) Delete(sqlCtx *sql.Context, row sql.Row) error {
 	if len(row) != len(i.t.schema.Schema) {
 		return sql.ErrInvalidColumnNumber.New(len(i.t.schema.Schema), len(row))
 	}
-	if err := i.t.schema.CheckRow(checkCtx, row); err != nil {
+	if err := i.t.checkColumns(checkCtx, row, nil); err != nil {
 		return err
 	}
 
@@ -243,6 +241,30 @@ func (i *TableEditor) storeRow(ctx *sql.Context, row sql.Row, key []byte) error 
 	return i.t.writeIndexes(ctx, row, key, false)
 }
 
+// replaceRow replaces one row and those of its secondary references that differ,
+// without constraint checks. An index whose columns keep their values reads and
+// writes no page.
+func (i *TableEditor) replaceRow(ctx *sql.Context, oldRow sql.Row, oldKey []byte, newRow sql.Row, newKey []byte) error {
+	// Replace the row where it is, or move it to its new key.
+	part, err := i.t.rowPartition()
+	if err != nil {
+		return err
+	}
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), true)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(oldKey, newKey) {
+		if err := tree.Delete(GetDbContext(ctx), oldKey); err != nil {
+			return err
+		}
+	}
+	if err := i.t.setTreeRow(GetDbContext(ctx), tree, newKey, newRow, i.buildBlobOpts); err != nil {
+		return err
+	}
+	return i.t.moveIndexEntries(ctx, oldRow, oldKey, newRow, newKey)
+}
+
 // removeRow removes one row and its secondary references without constraint checks.
 func (i *TableEditor) removeRow(ctx *sql.Context, row sql.Row, key []byte) error {
 	// Remove secondary references before deleting the primary row identity.
@@ -260,26 +282,20 @@ func (i *TableEditor) removeRow(ctx *sql.Context, row sql.Row, key []byte) error
 	return tree.Delete(GetDbContext(ctx), key)
 }
 
-// ensureUniqueRow checks row against the primary key and every unique index,
-// skipping the stored row at skipKey. A conflict returns sql.UniqueKeyError
-// carrying the existing row, which INSERT ... ON DUPLICATE KEY UPDATE and
-// REPLACE use to update or delete it.
-func (i *TableEditor) ensureUniqueRow(sqlCtx *sql.Context, row sql.Row, skipKey []byte) error {
+// ensureUniqueRow checks row, whose key is rowKey, against the primary key and
+// every unique index, skipping the stored row at skipKey. A conflict returns
+// sql.UniqueKeyError carrying the existing row, which INSERT ... ON DUPLICATE
+// KEY UPDATE and REPLACE use to update or delete it.
+func (i *TableEditor) ensureUniqueRow(sqlCtx *sql.Context, row sql.Row, rowKey, skipKey []byte) error {
 	// Check the primary tree at the encoded row identity, excluding a replaced row.
 	pkOrds := i.t.schema.PkOrdinals
-	if len(pkOrds) != 0 {
-		key, err := i.t.rowKey(sqlCtx, row)
+	if len(pkOrds) != 0 && !bytes.Equal(rowKey, skipKey) {
+		existing, err := i.t.rowAtKey(sqlCtx, rowKey)
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(key, skipKey) {
-			existing, err := i.t.rowAtKey(sqlCtx, key)
-			if err != nil {
-				return err
-			}
-			if existing != nil {
-				return sql.NewUniqueKeyErr(formatKey(row, pkOrds), true, existing)
-			}
+		if existing != nil {
+			return sql.NewUniqueKeyErr(formatKey(row, pkOrds), true, existing)
 		}
 	}
 

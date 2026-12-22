@@ -846,3 +846,60 @@ func testFailedAlterKeepsTable(t *testing.T, format TableFormat) {
 		})
 	}
 }
+
+// TestUpdateLeavesUnchangedIndexes updates one indexed column, and expects the
+// other index's tree to stay unwritten. It reads the row block format, whose
+// trees mark their cursors at each write. A page tree stages its writes until
+// the commit, and one that ends as it began stores the same pages.
+func TestUpdateLeavesUnchangedIndexes(t *testing.T) {
+	// Commit a table with a unique and a plain index.
+	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil, WithTableFormat(TableFormat_TABLE_FORMAT_ROW_BLOCKS))
+	runMysqlTx(t, t.Context(), database, true,
+		"CREATE TABLE a (id INT PRIMARY KEY, code INT, score INT, UNIQUE KEY by_code (code), KEY by_score (score))",
+		"INSERT INTO a VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300)")
+
+	// Open the stored table in a transaction of its own.
+	ctx := sql.NewContext(t.Context())
+	ctx.SetCurrentDatabase("probe")
+	tx, err := database.NewMysqlTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	db, err := tx.OpenDatabase(ctx, "probe", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, _, err := db.GetTableInsensitive(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := found.(*Table)
+
+	// Change one indexed column.
+	editor := table.Updater(ctx).(*TableEditor)
+	editor.StatementBegin(ctx)
+	if err := editor.Update(ctx, sql.Row{int32(2), int32(20), int32(200)}, sql.Row{int32(2), int32(20), int32(150)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.StatementComplete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only that column's index has a write to store.
+	for _, index := range table.root.GetIndexes() {
+		cursor, err := table.indexCursor(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := cursor.IsDirty(), index.GetName() == "by_score"; got != want {
+			t.Errorf("index %s was written: %v, want %v", index.GetName(), got, want)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

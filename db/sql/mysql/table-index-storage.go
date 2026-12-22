@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"bytes"
 	"encoding/binary"
 
 	"github.com/dolthub/go-mysql-server/sql"
@@ -68,6 +69,45 @@ func (f TableFormat) indexedRowKey(key, value []byte) ([]byte, error) {
 		return value[n:], nil
 	}
 	return key[uint64(len(key))-length:], nil
+}
+
+// moveIndexEntries replaces the secondary references of a row that changed from
+// oldRow at oldKey to newRow at newKey, and leaves each one that stays the same.
+func (t *Table) moveIndexEntries(ctx *sql.Context, oldRow sql.Row, oldKey []byte, newRow sql.Row, newKey []byte) error {
+	format := t.root.GetFormat()
+	for _, index := range t.root.GetIndexes() {
+		// Compare the entries before opening the index's tree.
+		oldEntry, oldUnique, err := t.secondaryKey(ctx, index, oldRow, oldKey)
+		if err != nil {
+			return err
+		}
+		newEntry, newUnique, err := t.secondaryKey(ctx, index, newRow, newKey)
+		if err != nil {
+			return err
+		}
+		value := format.indexValue(newKey, newUnique)
+		moved := !bytes.Equal(oldEntry, newEntry)
+		if !moved && bytes.Equal(value, format.indexValue(oldKey, oldUnique)) {
+			continue
+		}
+
+		// Move the entry through the enclosing block transaction.
+		tree, err := t.indexTree(ctx, index, true)
+		if err != nil {
+			return err
+		}
+		if moved {
+			err = tree.Delete(GetDbContext(ctx), oldEntry)
+		}
+		if err == nil {
+			err = tree.Set(GetDbContext(ctx), newEntry, value)
+		}
+		tree.Discard()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeIndexes adds or removes every secondary reference for a stored row.
