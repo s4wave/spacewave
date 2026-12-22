@@ -520,10 +520,10 @@ func (s *countingSource) GetStoredBlock(_ context.Context, ref *block.BlockRef) 
 	return s.blocks[k], nil
 }
 
-// TestCatchUpPrunesHeldAndBuildsAccountStore verifies catch-up walks prune at
-// any ref already present in the target store, preserve h/priv and so/ rows,
-// and populate collector child lists in the output SQLite account store.
-func TestCatchUpPrunesHeldAndBuildsAccountStore(t *testing.T) {
+// TestCatchUpSkipsProvenAndBuildsAccountStore verifies a catch-up walk skips
+// what an earlier pass proved, preserves h/priv and so/ rows, and populates
+// collector child lists in the output SQLite account store.
+func TestCatchUpSkipsProvenAndBuildsAccountStore(t *testing.T) {
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 
@@ -587,15 +587,15 @@ func TestCatchUpPrunesHeldAndBuildsAccountStore(t *testing.T) {
 	defer target.Close()
 
 	// Pass 1 (H0): copy root0 -> shared -> leaf and record child lists.
+	proofs := store_kvtx_inmem.NewStore()
 	src1 := &countingSource{blocks: srcMap}
 	res1, err := Copy(ctx, &Options{
-		Roots:     []*block.BlockRef{root0.ref},
-		Target:    target,
-		Sources:   []Source{src1},
-		Proofs:    store_kvtx_inmem.NewStore(),
-		Holes:     func(*block.BlockRef, string) error { return nil },
-		PruneHeld: true,
-		OnCommitted: func(ctx context.Context, batch []*block.PutBatchEntry) error {
+		Roots:   []*block.BlockRef{root0.ref},
+		Target:  target,
+		Sources: []Source{src1},
+		Proofs:  proofs,
+		Holes:   func(*block.BlockRef, string) error { return nil },
+		BeforeWrite: func(ctx context.Context, batch []*block.PutBatchEntry) error {
 			return RecordChildLists(ctx, dstAcct, batch)
 		},
 	})
@@ -603,16 +603,15 @@ func TestCatchUpPrunesHeldAndBuildsAccountStore(t *testing.T) {
 		t.Fatalf("H0 pass failed: res=%+v err=%v", res1, err)
 	}
 
-	// Pass 2 (catch-up from H1 with fresh proofs): must prune at shared!
+	// Pass 2 (catch-up from H1 with the same proofs): must stop at shared.
 	src2 := &countingSource{blocks: srcMap}
 	res2, err := Copy(ctx, &Options{
-		Roots:     []*block.BlockRef{root1.ref},
-		Target:    target,
-		Sources:   []Source{src2},
-		Proofs:    store_kvtx_inmem.NewStore(),
-		Holes:     func(*block.BlockRef, string) error { return nil },
-		PruneHeld: true,
-		OnCommitted: func(ctx context.Context, batch []*block.PutBatchEntry) error {
+		Roots:   []*block.BlockRef{root1.ref},
+		Target:  target,
+		Sources: []Source{src2},
+		Proofs:  proofs,
+		Holes:   func(*block.BlockRef, string) error { return nil },
+		BeforeWrite: func(ctx context.Context, batch []*block.PutBatchEntry) error {
 			return RecordChildLists(ctx, dstAcct, batch)
 		},
 	})
@@ -620,7 +619,7 @@ func TestCatchUpPrunesHeldAndBuildsAccountStore(t *testing.T) {
 		t.Fatalf("H1 catch-up failed: res=%+v err=%v", res2, err)
 	}
 	if src2.reads[shared.ref.MarshalString()] != 0 || src2.reads[leaf.ref.MarshalString()] != 0 {
-		t.Fatalf("catch-up did not prune held subtree: reads=%v", src2.reads)
+		t.Fatalf("catch-up read a proven subtree: reads=%v", src2.reads)
 	}
 
 	// Verify h/priv and so/ rows were preserved and collector child lists are populated.

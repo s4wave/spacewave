@@ -152,7 +152,7 @@ func TestCopyTyped(t *testing.T) {
 	}
 }
 
-// TestCopyTypedKeepsHeldRefs checks that a block the copy decoded is committed
+// TestCopyTypedKeepsHeldRefs checks that a block the copy decoded is written
 // with its held-only ref, whether its source knows no refs or lists all but the
 // held one, and that the copy does not follow it.
 func TestCopyTypedKeepsHeldRefs(t *testing.T) {
@@ -178,7 +178,7 @@ func checkCopyHeldRefs(t *testing.T, rootRefs block.RefsSource) {
 		src[root.ref.MarshalString()] = &block.StoredBlock{Data: root.data, Refs: []*block.BlockRef{leaf.ref}, RefsSource: rootRefs}
 	}
 
-	// Copy with the typer, taking the root's committed entry.
+	// Copy with the typer, taking the root's written entry.
 	var got *block.PutBatchEntry
 	_, client := s3test.New(t)
 	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
@@ -190,7 +190,7 @@ func checkCopyHeldRefs(t *testing.T, rootRefs block.RefsSource) {
 		Proofs:  store_kvtx_inmem.NewStore(),
 		Holes:   func(*block.BlockRef, string) error { return nil },
 		Typer:   lineTyper{root: "node"},
-		OnCommitted: func(_ context.Context, batch []*block.PutBatchEntry) error {
+		BeforeWrite: func(_ context.Context, batch []*block.PutBatchEntry) error {
 			for _, entry := range batch {
 				if entry.Ref.EqualVT(root.ref) {
 					got = entry
@@ -205,6 +205,6 @@ func checkCopyHeldRefs(t *testing.T, rootRefs block.RefsSource) {
 
 	// The root's entry names both, apart.
 	if got == nil || len(got.Refs) != 1 || !got.Refs[0].EqualVT(leaf.ref) || len(got.HeldRefs) != 1 || !got.HeldRefs[0].EqualVT(other.ref) {
-		t.Fatalf("root committed as %v, want the leaf as a ref and the other root held", got)
+		t.Fatalf("root written as %v, want the leaf as a ref and the other root held", got)
 	}
 }

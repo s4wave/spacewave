@@ -1,0 +1,36 @@
+[
+  {
+    "name": "the walk ends at a block the target holds",
+    "replace": [
+      [
+        "Finished == {b \\in read : Reached({b}, Skip) \\subseteq read \\cup Skip}",
+        "Finished == {b \\in read : Reached({b}, Skip \\cup target) \\subseteq read \\cup Skip \\cup target}"
+      ],
+      [
+        "(Kids[b] \\ (read \\cup Skip))",
+        "(Kids[b] \\ (read \\cup Skip \\cup target))"
+      ]
+    ],
+    "expect": "ProofsTrue"
+  },
+  {
+    "name": "a flight stores its pack before its child lists",
+    "replace": [
+      [
+        "flights[i].step = \"pack\"\n",
+        "flights[i].step \\in {\"lists\", \"pack\"}\n"
+      ]
+    ],
+    "expect": "ListsLead"
+  },
+  {
+    "name": "a flight commits its proofs before an earlier flight",
+    "replace": [
+      [
+        "    /\\ Len(flights) > 0 /\\ flights[1].step = \"proofs\"\n    /\\ proofs' = proofs \\cup flights[1].proofs\n    /\\ flights' = Tail(flights)",
+        "    /\\ Len(flights) > 1 /\\ flights[2].step = \"proofs\"\n    /\\ proofs' = proofs \\cup flights[2].proofs\n    /\\ flights' = <<flights[1]>>"
+      ]
+    ],
+    "expect": "ProofsTrue"
+  }
+]

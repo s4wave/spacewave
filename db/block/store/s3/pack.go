@@ -104,7 +104,8 @@ type PackStore struct {
 	prefix string
 	// pricing is the price list of the service holding the bucket.
 	pricing *Pricing
-	// batchGap is the widest gap a batch read spans, from pricing.
+	// batchGap is the widest gap a batch read spans, from the options or
+	// pricing.
 	batchGap int64
 	// keepPacks stops compaction and reclaim.
 	keepPacks bool
@@ -221,7 +222,7 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 		bucket:    bucket,
 		prefix:    prefix,
 		pricing:   pricing,
-		batchGap:  batchGap(pricing),
+		batchGap:  cmp.Or(opts.BatchGap, batchGap(pricing)),
 		keepPacks: opts.KeepPacks,
 		entries:   make(map[string]*packfile.PackfileEntry),
 		loadedCh:  make(chan struct{}),

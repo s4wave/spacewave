@@ -532,6 +532,45 @@ func TestBatchReadScales(t *testing.T) {
 	}
 }
 
+// TestBatchGapOption checks that BatchGap sets the unwanted bytes a batch read
+// spans, and that zero leaves it to the prices.
+func TestBatchGapOption(t *testing.T) {
+	ctx := t.Context()
+
+	// Write one pack of ten blocks and wait for its extents.
+	_, client := newFakeBucket(t, nil)
+	kv := hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]())
+	writer := newIndexedStore(t, client, kv)
+	refs := adoptBlocks(ctx, t, writer, "b", 10)
+	waitFor(t, "the index holds every extent", func() bool { return tailsIdle(writer) })
+	writer.Close()
+
+	// Read the first and last blocks, which the other eight lie between.
+	for _, test := range []struct {
+		// gap is the option, and reads the range reads it leads to.
+		gap, reads int64
+	}{{gap: 0, reads: 1}, {gap: 1, reads: 2}, {gap: 16 << 10, reads: 1}} {
+		objs := &countingObjects{ObjectStore: client}
+		s := NewPackStore(logrus.NewEntry(logrus.New()), objs, "bucket", "p/", &PackStoreOptions{KeepPacks: true, Index: kv, RefreshInterval: time.Hour, BatchGap: test.gap})
+		t.Cleanup(s.Close)
+		if test.gap == 0 && s.batchGap != batchGap(s.pricing) {
+			t.Fatalf("gap %d without the option, want %d from the prices", s.batchGap, batchGap(s.pricing))
+		}
+		err := s.GetStoredBlockBatch(ctx, []*block.BlockRef{refs[0], refs[9]}, func(i int, stored *block.StoredBlock, err error) error {
+			if err == nil && stored == nil {
+				err = fmt.Errorf("block %d is missing", i)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := objs.rangeReads.Load(); got != test.reads {
+			t.Fatalf("gap %d: %d range reads, want %d", test.gap, got, test.reads)
+		}
+	}
+}
+
 // TestBatchCutsPartlyHeldSpans reads the first and third blocks of a pack,
 // whose run holds the second's bytes in its gap, and then the second and
 // fourth. The second batch cuts the second block from the held span and reads

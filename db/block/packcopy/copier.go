@@ -540,6 +540,8 @@ func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, ki
 
 // enqueue queues the nodes that are not proven, noting which of them the
 // target holds, and returns those that are proven, forgotten from the walk.
+// Only a proof ends the walk at a block. A block may be packed before some of
+// its children, so a block the target holds may have children it lacks.
 func (c *copier) enqueue(ctx context.Context, nodes []*node) ([]*node, error) {
 	// Ask the proofs and the target's index about all of them at once.
 	if len(nodes) == 0 {
@@ -561,10 +563,7 @@ func (c *copier) enqueue(ctx context.Context, nodes []*node) ([]*node, error) {
 	// Split the nodes.
 	var skipped []*node
 	for i, n := range nodes {
-		if proven[i] || (c.opts.PruneHeld && held[i]) {
-			if !proven[i] {
-				c.count(func(r *Result) { r.Held++ })
-			}
+		if proven[i] {
 			delete(c.nodes, n.ref.MarshalString())
 			skipped = append(skipped, n)
 			continue
@@ -683,17 +682,27 @@ func (c *copier) runFlusher(ctx context.Context, stop context.CancelCauseFunc) e
 	return <-committed
 }
 
-// upload stores a flush's graph records, then its pack. The records go first:
-// a pack with no proof yet is read back on resume and not written again.
+// upload stores a flush's records, then its pack. The records go first: a pack
+// with no proof yet is read back on resume and not written again.
 func (c *copier) upload(ctx context.Context, f *flush) error {
+	// Skip a flush that carries only proofs.
 	if len(f.batch) == 0 {
 		return nil
+	}
+
+	// Store the records of the blocks, such as their child lists.
+	if c.opts.BeforeWrite != nil {
+		if err := c.opts.BeforeWrite(ctx, f.batch); err != nil {
+			return errors.Wrap(err, "record the pack's blocks")
+		}
 	}
 	if c.opts.Graph != nil {
 		if err := c.opts.Graph.Write(ctx, f.batch); err != nil {
 			return errors.Wrap(err, "write graph records")
 		}
 	}
+
+	// Write the pack.
 	if _, err := c.opts.Target.PutBlockBatch(ctx, f.batch); err != nil {
 		return errors.Wrap(err, "write pack")
 	}
@@ -702,13 +711,6 @@ func (c *copier) upload(ctx context.Context, f *flush) error {
 
 // commitProofs commits the proofs of a durable flush and reports it.
 func (c *copier) commitProofs(ctx context.Context, f *flush) error {
-	// Run the post-commit hook (e.g. collector child lists) before proofs commit.
-	if c.opts.OnCommitted != nil && len(f.batch) != 0 {
-		if err := c.opts.OnCommitted(ctx, f.batch); err != nil {
-			return errors.Wrap(err, "commit batch hook")
-		}
-	}
-
 	// Commit the proofs in one transaction.
 	if len(f.proofs) != 0 {
 		tx, err := c.opts.Proofs.NewTransaction(ctx, true)

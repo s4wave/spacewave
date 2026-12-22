@@ -47,6 +47,12 @@ const (
 	defaultIndexTable = "pack_index"
 	// defaultSourceRate is the default fixed low B2/S3 source request rate (req/s).
 	defaultSourceRate = 4.0
+	// defaultSourceGap is the default --source-gap-bytes. A copy's requests
+	// are paced, not timed, so a second request costs less than the 500 kB
+	// a reader would span to save its latency. On a World whose packs are
+	// almost all dead, 16 KiB read a twelfth of the bytes for 13% more
+	// requests.
+	defaultSourceGap = 16 << 10
 )
 
 // Scratch file prefixes. Each view owns every key under its prefix.
@@ -102,8 +108,8 @@ type Args struct {
 	SourceRate float64
 	// MeasureCache is the path to Step 0's work/measure.db SQLite cache, read first.
 	MeasureCache string
-	// PruneHeld prunes catch-up walks at any ref already placed in the target store.
-	PruneHeld bool
+	// SourceGap is the widest run of unwanted bytes a source range read spans.
+	SourceGap int64
 	// OutputAccountStore is the path to the rebuilt SQLite account store populated
 	// with preserved h/priv and so/ rows and collector child lists.
 	OutputAccountStore string
@@ -173,7 +179,7 @@ func (a *Args) storeFlags() []cli.Flag {
 		&cli.StringFlag{Name: "source-region", Usage: "source S3/B2 region (defaults to --region)", Destination: &a.SourceRegion},
 		&cli.Float64Flag{Name: "source-rate", Usage: "fixed max requests/sec to the source S3/B2 bucket (stops on first 503 SlowDown)", Value: defaultSourceRate, Destination: &a.SourceRate},
 		&cli.StringFlag{Name: "measure-cache", Usage: "Step 0 work/measure.db SQLite cache, resolved before any local snapshot or B2 read", Destination: &a.MeasureCache},
-		&cli.BoolFlag{Name: "prune-held", Usage: "prune catch-up walks at any ref already placed in the target store", Destination: &a.PruneHeld},
+		&cli.Int64Flag{Name: "source-gap-bytes", Usage: "most unwanted bytes a source range read spans to join two blocks; zero uses the price of the source's service", Value: defaultSourceGap, Destination: &a.SourceGap},
 		&cli.StringFlag{Name: "output-account-store", Usage: "output SQLite account store to populate with preserved h/priv, so/ rows and collector child lists", Destination: &a.OutputAccountStore},
 		&cli.StringFlag{Name: "output-account-table", Usage: "KV table of --output-account-store", Value: "kv", Destination: &a.OutputAccountTable},
 		&cli.StringFlag{Name: "bucket", Usage: "target bucket; the key comes from " + keyIDEnv + " and " + keyEnv, Destination: &a.Bucket, Required: true},
@@ -324,12 +330,13 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	// pack would cost hours, and each pass takes a fresh copy of the index.
 	// Pass the source endpoint's pricing explicitly because r.meter wraps the
 	// underlying S3 client, so PackStore would otherwise fall back to AWS S3's
-	// tiny batch gap instead of B2's 500 KiB range-merge gap.
+	// prices when --source-gap-bytes is zero.
 	r.source = block_store_s3.NewPackStore(r.le, r.meter, sourceBucket, a.SourcePrefix, &block_store_s3.PackStoreOptions{
 		KeepPacks:  true,
 		Index:      kvtx_prefixer.NewPrefixer(r.sourceIndex, indexPrefix),
 		SoleWriter: true,
 		Pricing:    sourcePricing,
+		BatchGap:   a.SourceGap,
 		// Fetch only the requested block bytes on non-indexed fallbacks.
 		ExactReads: true,
 	})
@@ -496,10 +503,10 @@ func (a *Args) runCopy(*cli.Context) error {
 	}
 	defer holes.close()
 
-	// Populate collector child lists in the output account store as packs commit.
-	var onCommitted func(context.Context, []*block.PutBatchEntry) error
+	// Record collector child lists in the output account store before each pack.
+	var beforeWrite func(context.Context, []*block.PutBatchEntry) error
 	if r.outputAccount != nil {
-		onCommitted = func(ctx context.Context, batch []*block.PutBatchEntry) error {
+		beforeWrite = func(ctx context.Context, batch []*block.PutBatchEntry) error {
 			return packcopy.RecordChildLists(ctx, r.outputAccount, batch)
 		}
 	}
@@ -515,8 +522,7 @@ func (a *Args) runCopy(*cli.Context) error {
 		Typer:       typer,
 		Reads:       a.Reads,
 		Uploads:     a.Uploads,
-		PruneHeld:   a.PruneHeld,
-		OnCommitted: onCommitted,
+		BeforeWrite: beforeWrite,
 		Progress: func(p packcopy.Result) {
 			// Save the byte count and the holes found so far, so a crash
 			// keeps both as of this pack.

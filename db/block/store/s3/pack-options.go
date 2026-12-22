@@ -11,6 +11,9 @@ type PackStoreOptions struct {
 	// Pricing is the price list of the service holding the bucket. nil uses
 	// PricingForEndpoint for a *Client and the Amazon S3 prices otherwise.
 	Pricing *Pricing
+	// BatchGap is the widest run of unwanted bytes a batch read spans to join
+	// two blocks of a pack. Zero derives it from Pricing, as batchGap does.
+	BatchGap int64
 	// KeepPacks stops compaction and reclaim, so the store only ever adds
 	// packfiles.
 	KeepPacks bool

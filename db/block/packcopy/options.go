@@ -41,12 +41,12 @@ type Options struct {
 	// block comes from a source, which needs no request to the bucket, and a
 	// held block no source serves is a missing hole.
 	ReadTarget bool
-	// PruneHeld prunes the walk immediately at any ref already placed in the
-	// target store (Target.LocateBlocks returns true), for catch-up walks
-	// from newer HEAD snapshots whose shared subtrees are already durable.
-	PruneHeld bool
-	// OnCommitted is called after each pack is durable in Target and before
-	// its proofs commit, e.g. to record collector child lists in the output
-	// SQLite account store.
-	OnCommitted func(ctx context.Context, batch []*block.PutBatchEntry) error
+	// BeforeWrite is called with each pack's blocks before the pack is
+	// written, nil for none, such as to record their collector child lists.
+	// It runs for up to Uploads packs at once. Its records must be durable
+	// when it returns: a pack a crash leaves without a proof is held on
+	// resume and not written again, so nothing calls it for those blocks a
+	// second time. A record whose pack never lands names a block the next
+	// run writes, with the same record.
+	BeforeWrite func(ctx context.Context, batch []*block.PutBatchEntry) error
 }

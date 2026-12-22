@@ -242,8 +242,8 @@ func (s *PackStore) readPlaced(ctx context.Context, extents []batchExtent, reads
 // bytes do not hold it, or with the run's error when the range read failed.
 // Calls of fn never overlap. An error from fn ends the reads.
 //
-// Runs span gaps up to batchGap of the bucket's prices, so a read carries every
-// unwanted byte cheaper than a second request.
+// Runs span gaps up to s.batchGap. From the bucket's prices, that gap makes a
+// read carry every unwanted byte cheaper than a second request.
 func (s *PackStore) readRuns(ctx context.Context, extents []batchExtent, reads int, fn func(batchExtent, *block.StoredBlock, error) error) error {
 	// Read the runs, at most reads and readBatchBytes at a time.
 	var mtx sync.Mutex
