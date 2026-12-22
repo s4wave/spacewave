@@ -105,17 +105,9 @@ func (o *transportCompositionOwner) init(account *ProviderAccount) {
 	o.sessions = make(map[string]*transportCompositionSession)
 	o.startDirect = func(ctx context.Context, sessionID string, sessionKey crypto.PrivKey, signalingURL string) (transportCompositionLinkSource, error) {
 		// Start the Session transport and wait for readiness.
-		if err := account.createSessionTransportForSession(ctx, sessionID, sessionKey, signalingURL); err != nil {
+		st, err := account.startSessionTransport(ctx, sessionID, sessionKey, signalingURL)
+		if err != nil {
 			return nil, err
-		}
-
-		// Read back the published transport, cleaning up if it vanished.
-		st := account.getSessionTransportForSession(sessionID)
-		if st == nil {
-			if err := account.stopSessionTransportForSession(ctx, sessionID, nil); err != nil {
-				return nil, errors.Wrap(err, "stop missing session transport")
-			}
-			return nil, errors.New("session transport missing after startup")
 		}
 
 		// Start P2P sync on the transport's child bus.
@@ -127,7 +119,7 @@ func (o *transportCompositionOwner) init(account *ProviderAccount) {
 				err = failed
 			}
 			account.stopP2PSyncForSession(sessionID)
-			if stopErr := account.stopSessionTransportForSession(ctx, sessionID, nil); stopErr != nil {
+			if stopErr := account.sessionTransport(sessionID).Stop(ctx); stopErr != nil {
 				return nil, errors.Wrap(stopErr, "stop session transport after P2P startup failure")
 			}
 			return nil, err
@@ -136,12 +128,13 @@ func (o *transportCompositionOwner) init(account *ProviderAccount) {
 	}
 	o.stopDirect = func(sessionID string) {
 		account.stopP2PSyncForSession(sessionID)
-		if err := account.stopSessionTransportForSession(nil, sessionID, nil); err != nil {
+		if err := account.sessionTransport(sessionID).Stop(context.Background()); err != nil {
 			account.le.WithError(err).Warn("failed to stop session transport composition")
 		}
 	}
 	o.transportState = func(sessionID string) (bool, <-chan struct{}) {
-		return account.getTransportSnapshotWithWaitForSession(sessionID)
+		st, wait := account.sessionTransport(sessionID).GetWithWait()
+		return st != nil, wait
 	}
 }
 

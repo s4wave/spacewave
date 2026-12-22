@@ -119,10 +119,8 @@ type ProviderAccount struct {
 	// the invite, so auto-start must not dial these peers first. Memory-only:
 	// after a daemon restart the devices are dialed again for recovery.
 	p2pPendingEnrollPeers map[string]struct{}
-	// sessionTransport is the running session transport, nil when not active.
-	sessionTransport *sessionTransportState
-	// transportBcast guards sessionTransport state changes.
-	transportBcast broadcast.Broadcast
+	// sessionTransport holds the transport of the account's Session.
+	sessionTransport *sessionTransportSlot
 	// accountSettingsCloudSync mirrors local account settings to a linked cloud
 	// account settings SO when a linked cloud account is available.
 	accountSettingsCloudSync *routine.StateRoutineContainer[string]
@@ -332,6 +330,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		lifecycleCtx: ctx,
 		rendezvous:   newRendezvousRegistry(),
 	}
+	providerAcc.initSessionTransport()
 	providerAcc.accountSettingsStore = accountsettings.NewStore(providerAcc)
 	providerAcc.entityKeyStore = entitykeystore.NewEntityKeyStore()
 	providerAcc.storageManager = provider_storage.NewManager(

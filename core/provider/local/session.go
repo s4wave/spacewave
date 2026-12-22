@@ -20,6 +20,7 @@ import (
 	"github.com/s4wave/spacewave/core/session"
 	session_lock "github.com/s4wave/spacewave/core/session/lock"
 	session_unlock "github.com/s4wave/spacewave/core/session/unlock"
+	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/object"
 	"github.com/s4wave/spacewave/db/volume"
@@ -489,7 +490,7 @@ type sessionTracker struct {
 // Other failures are logged.
 func (t *sessionTracker) startTransport(ctx context.Context, sessionPriv crypto.PrivKey) error {
 	// Resolve the cloud relay for a linked account.
-	relay := cloudRelayEndpoint{}
+	relay := signalingEndpoint{}
 	if t.cloudAccountID != "" {
 		relay = t.a.lookupCloudRelayEndpoint(ctx)
 	}
@@ -499,7 +500,7 @@ func (t *sessionTracker) startTransport(ctx context.Context, sessionPriv crypto.
 
 	// Start the session transport and its persistent peer sync.
 	le := t.a.le.WithField("session-id", t.id)
-	_, _, err := t.a.ensureSessionTransportWithOwner(ctx, t.a.lifecycleCtx, sessionPriv, relay.url, relay.signingEnvPrefix, false)
+	st, err := t.a.ensureSessionTransport(ctx, t.a.lifecycleCtx, sessionPriv, relay, transport_slot.PolicyFollow)
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
@@ -507,10 +508,8 @@ func (t *sessionTracker) startTransport(ctx context.Context, sessionPriv crypto.
 		le.WithError(err).Warn("failed to start session transport")
 		return nil
 	}
-	if st := t.a.GetSessionTransport(); st != nil {
-		if err := t.a.AutoStartP2PSyncIfNeeded(ctx, st); err != nil {
-			le.WithError(err).Warn("failed to auto-start P2P sync")
-		}
+	if err := t.a.AutoStartP2PSyncIfNeeded(ctx, st); err != nil {
+		le.WithError(err).Warn("failed to auto-start P2P sync")
 	}
 	return nil
 }
@@ -780,9 +779,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	// PIN credentials remain authorized only for the unlocked Session lifetime.
 	defer func() {
 		if so.lockMode == session_lock.SessionLockMode_PIN_ENCRYPTED {
-			cleanupCtx, cancel := sessionTransportCleanupContext(ctx)
-			defer cancel()
-			if err := t.a.stopSessionPeerTransport(cleanupCtx, sessionPeerID); err != nil {
+			if err := t.a.stopSessionPeerTransport(ctx, sessionPeerID); err != nil {
 				le.WithError(err).Warn("failed to stop locked session transport")
 			}
 		}

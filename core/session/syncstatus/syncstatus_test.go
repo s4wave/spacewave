@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/core/pairing"
+	"github.com/s4wave/spacewave/core/sobject"
+	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
@@ -106,7 +108,7 @@ func TestWatchSyncStatusInitialSnapshots(t *testing.T) {
 	}{
 		{
 			name:   "local",
-			acc:    &provider_local.ProviderAccount{},
+			acc:    openLocalAccount{},
 			access: s4wave_session.SyncAccountAccessState_SyncAccountAccessState_LOCAL,
 		},
 		{
@@ -166,12 +168,40 @@ func TestWatchSyncStatusInitialSnapshots(t *testing.T) {
 	}
 }
 
+// openLocalAccount is an idle account whose readings never change.
+type openLocalAccount struct{ provider.ProviderAccount }
+
+// GetTransportSnapshotWithWait implements localAccount.
+func (openLocalAccount) GetTransportSnapshotWithWait() (bool, <-chan struct{}) {
+	return false, make(<-chan struct{})
+}
+
+// GetP2PSyncSnapshotWithWait implements localAccount.
+func (openLocalAccount) GetP2PSyncSnapshotWithWait() (bool, <-chan struct{}) {
+	return false, make(<-chan struct{})
+}
+
+// GetAccountCopyProgress implements localAccount.
+func (openLocalAccount) GetAccountCopyProgress() ([]*provider_local.AccountReplicaCopyState, <-chan struct{}) {
+	return nil, make(chan struct{})
+}
+
+// GetAccountTransferSnapshot implements localAccount.
+func (openLocalAccount) GetAccountTransferSnapshot() (dex_solicit.TransferSnapshot, []<-chan struct{}) {
+	return dex_solicit.TransferSnapshot{}, []<-chan struct{}{make(chan struct{})}
+}
+
+// GetSharedObjectList implements localAccount.
+func (openLocalAccount) GetSharedObjectList() *sobject.SharedObjectList {
+	return nil
+}
+
 func TestBuildLocalSyncStatusSnapshotWaitsForP2P(t *testing.T) {
 	// Run the P2P wait check in parallel.
 	t.Parallel()
 
 	// Build a local sync snapshot with no pairing engine.
-	acc := &provider_local.ProviderAccount{}
+	acc := openLocalAccount{}
 	sess := &testSyncStatusSession{acc: acc}
 
 	// Wait on pairing, transport, P2P, copy, and transfer sources.

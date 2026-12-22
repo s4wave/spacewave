@@ -18,6 +18,7 @@ import (
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -76,7 +77,7 @@ func buildSyncStatusSnapshot(
 	switch acc := sess.GetProviderAccount().(type) {
 	case *provider_spacewave.ProviderAccount:
 		return buildSpacewaveSyncStatusSnapshot(sess, acc, rate, now)
-	case *provider_local.ProviderAccount:
+	case localAccount:
 		return buildLocalSyncStatusSnapshot(sess, acc, rate, now)
 	default:
 		return &s4wave_session.WatchSyncStatusResponse{}, nil
@@ -127,9 +128,26 @@ func syncStatusHeld(store provider_spacewave.SyncTelemetryBlockStoreSnapshot) *s
 	}
 }
 
+// localAccount is what the status of a local Session reads from its account.
+// Each reading comes with the channels that close when it changes.
+type localAccount interface {
+	// GetTransportSnapshotWithWait returns whether the Session transport runs.
+	GetTransportSnapshotWithWait() (bool, <-chan struct{})
+	// GetP2PSyncSnapshotWithWait returns whether P2P sync runs.
+	GetP2PSyncSnapshotWithWait() (bool, <-chan struct{})
+	// GetAccountCopyProgress returns the progress of each Space's local copy.
+	GetAccountCopyProgress() ([]*provider_local.AccountReplicaCopyState, <-chan struct{})
+	// GetAccountTransferSnapshot returns the block traffic with peers.
+	GetAccountTransferSnapshot() (dex_solicit.TransferSnapshot, []<-chan struct{})
+	// GetSharedObjectList returns the current shared object list.
+	GetSharedObjectList() *sobject.SharedObjectList
+}
+
+// buildLocalSyncStatusSnapshot returns the status of a local Session and the
+// channels that close when it changes.
 func buildLocalSyncStatusSnapshot(
 	sess session.Session,
-	acc *provider_local.ProviderAccount,
+	acc localAccount,
 	rate *syncStatusRateState,
 	now time.Time,
 ) (*s4wave_session.WatchSyncStatusResponse, []<-chan struct{}) {

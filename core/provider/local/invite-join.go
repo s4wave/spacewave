@@ -12,6 +12,7 @@ import (
 	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
 	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/core/transport"
+	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -196,25 +197,12 @@ func (a *ProviderAccount) reachInviteOwner(
 	}
 
 	// A local account rendezvouses through the configured trusted cloud
-	// endpoint so WebRTC reconnects after restarts.
-	relay := a.fallbackSignalingEndpoint()
-
-	// Enrollment outlives this RPC. Bind its transport to the mounted account
-	// rather than to the invite request that happened to create it.
-	ownerCtx := a.lifecycleCtx
-	if ownerCtx == nil {
-		ownerCtx = ctx
-	}
-	if _, _, err := a.ensureSessionTransportWithOwner(
-		ctx, ownerCtx, sessionKey, relay.url, relay.signingEnvPrefix, true,
-	); err != nil {
+	// endpoint so WebRTC reconnects after restarts. Enrollment outlives this
+	// RPC, so the transport belongs to the mounted account rather than to the
+	// invite request that happened to create it.
+	st, err := a.ensureSessionTransport(ctx, a.transportOwner(ctx), sessionKey, a.fallbackSignalingEndpoint(), transport_slot.PolicyMatch)
+	if err != nil {
 		return nil, "", errors.Wrap(err, "start session transport")
-	}
-
-	// Return the transport the session reaches the owner on.
-	st := a.GetSessionTransport()
-	if st == nil {
-		return nil, "", errors.New("session transport not available")
 	}
 	if st.GetChildBus() == nil {
 		return nil, "", errors.New("session transport child bus not available")

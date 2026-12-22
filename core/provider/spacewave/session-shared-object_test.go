@@ -636,8 +636,7 @@ func TestSessionGetBusFallsBackWhenTransportMissing(t *testing.T) {
 	dc := directive_controller.NewController(ctx, logrus.NewEntry(logrus.New()))
 	parent := bus_inmem.NewBus(dc)
 	account := &ProviderAccount{
-		p:                 &Provider{b: parent},
-		sessionTransports: make(map[string]*sessionTransportState),
+		p: &Provider{b: parent},
 	}
 	sess := &Session{tkr: &sessionTracker{a: account, id: "A"}}
 	if got := sess.GetBus(); got != parent {

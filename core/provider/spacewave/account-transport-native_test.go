@@ -11,21 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	websocket "github.com/aperturerobotics/go-websocket"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
-	"github.com/aperturerobotics/util/routine"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/session"
 	session_controller "github.com/s4wave/spacewave/core/session/controller"
 	"github.com/s4wave/spacewave/core/sobject"
-	"github.com/s4wave/spacewave/core/transport"
-	"github.com/s4wave/spacewave/net/peer"
-	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
@@ -35,64 +30,6 @@ import (
 // browser build replaces that selector with a no-op (browser sessions obtain
 // transport from the web runtime), so these tests only apply to the native
 // build.
-
-// TestCreateSessionTransportCancellationAfterReadyClearsCurrentTransport checks
-// that cancellation publishes exit and removes the ready transport.
-func TestCreateSessionTransportCancellationAfterReadyClearsCurrentTransport(t *testing.T) {
-	// Start a ready transport under a cancelable lifetime.
-	acc := NewTestProviderAccount(t, "http://example.invalid")
-	priv, _ := generateTestKeypair(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := acc.CreateSessionTransport(ctx, priv, ""); err != nil {
-		t.Fatalf("CreateSessionTransport: %v", err)
-	}
-
-	// Subscribe to both transport exit and account removal before cancellation.
-	var sts *sessionTransportState
-	acc.transportBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		sts = acc.sessionTransports[""]
-	})
-	if sts == nil {
-		t.Fatal("expected ready session transport state")
-	}
-	var stateWaitCh <-chan struct{}
-	sts.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		stateWaitCh = getWaitCh()
-	})
-	running, transportWaitCh := acc.GetTransportSnapshotWithWait()
-	if !running {
-		t.Fatal("expected transport snapshot to report running")
-	}
-
-	// Cancel the transport and require both lifecycle notifications.
-	cancel()
-	select {
-	case <-stateWaitCh:
-	case <-time.After(time.Second):
-		t.Fatal("transport exit was not published")
-	}
-	select {
-	case <-transportWaitCh:
-	case <-time.After(time.Second):
-		t.Fatal("transport removal was not published")
-	}
-
-	// Confirm that the notifications describe the settled state.
-	sts.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if !sts.exited {
-			t.Fatal("expected canceled ready transport to publish exit")
-		}
-	})
-	if st := acc.GetSessionTransport(); st != nil {
-		t.Fatal("expected canceled ready session transport to be cleared")
-	}
-	running, _ = acc.GetTransportSnapshotWithWait()
-	if running {
-		t.Fatal("expected canceled transport snapshot to report not running")
-	}
-}
 
 // testSessionTransportStatusError exposes HTTP status independently of its text.
 type testSessionTransportStatusError struct {
@@ -331,58 +268,6 @@ func TestMountedSessionReRegistersAfterUnauthorizedTransport(t *testing.T) {
 	}
 }
 
-// TestSessionTransportReplacementReportsUncooperativeRoutine checks that a stop
-// cannot remove a transport whose routine has not exited.
-func TestSessionTransportReplacementReportsUncooperativeRoutine(t *testing.T) {
-	// Hold the old transport routine past cancellation until explicitly released.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	acc := NewTestProviderAccount(t, "")
-	acc.sessionTransports = make(map[string]*sessionTransportState)
-
-	started := make(chan struct{})
-	releaseRoutine := make(chan struct{})
-	routineExited := make(chan struct{})
-	rc := routine.NewRoutineContainer()
-	rc.SetRoutine(func(context.Context) error {
-		close(started)
-		<-releaseRoutine
-		close(routineExited)
-		return nil
-	})
-	rc.SetContext(ctx, false)
-	sts := &sessionTransportState{
-		sessionID: "",
-		rc:        rc,
-		readyRc:   routine.NewRoutineContainer(),
-	}
-	acc.sessionTransports[""] = sts
-
-	// Attempt replacement while the old routine is still running.
-	select {
-	case <-started:
-	case <-ctx.Done():
-		t.Fatalf("old routine did not start: %v", ctx.Err())
-	}
-	stopCtx, stopCancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	err := acc.stopSessionTransportForSession(stopCtx, "", sts)
-	stopCancel()
-	if err == nil {
-		t.Fatal("replacement returned nil while old routine ignored cancellation")
-	}
-	if got := acc.sessionTransports[""]; got != sts {
-		t.Fatal("replacement removed current state after an unconfirmed stop")
-	}
-
-	// Release and join the deliberately uncooperative routine.
-	close(releaseRoutine)
-	select {
-	case <-routineExited:
-	case <-ctx.Done():
-		t.Fatalf("old routine did not exit after release: %v", ctx.Err())
-	}
-}
-
 // TestSessionTransportUnauthorizedUsesStatusThroughWrappedMessage checks status
 // classification independently of wrapper text.
 func TestSessionTransportUnauthorizedUsesStatusThroughWrappedMessage(t *testing.T) {
@@ -391,109 +276,5 @@ func TestSessionTransportUnauthorizedUsesStatusThroughWrappedMessage(t *testing.
 	}, "message changed")
 	if !sessionTransportUnauthorized(err) {
 		t.Fatalf("classification lost unauthorized status through wrapped message: %v", err)
-	}
-}
-
-// TestCreateSessionTransportConcurrentReplacementKeepsNewTransport checks that
-// an old startup cannot clear its ready replacement.
-func TestCreateSessionTransportConcurrentReplacementKeepsNewTransport(t *testing.T) {
-	// Hold the old transport in startup until its replacement cancels it.
-	acc := NewTestProviderAccount(t, "")
-	gate := newStartupGate()
-	acc.p.transportOptions = []transport.SessionTransportOption{gate.option()}
-	oldPriv, _ := generateTestKeypair(t)
-	oldDone := make(chan error, 1)
-	go func() {
-		oldDone <- acc.CreateSessionTransport(context.Background(), oldPriv, "")
-	}()
-	waitForSessionTransportSignal(t, gate.started, time.Second, "old transport startup")
-
-	// Replace it with a ready transport carrying a different peer identity.
-	newPriv, _ := generateTestKeypair(t)
-	if err := acc.CreateSessionTransport(context.Background(), newPriv, ""); err != nil {
-		t.Fatalf("new CreateSessionTransport: %v", err)
-	}
-	current := acc.GetSessionTransport()
-	if current == nil {
-		t.Fatal("expected newer ready session transport to remain current")
-	}
-	if !current.GetPeerID().MatchesPrivateKey(newPriv) {
-		t.Fatalf("current transport peer = %q, want replacement peer", current.GetPeerID().String())
-	}
-
-	// Join old startup and confirm that its cleanup preserves the replacement.
-	select {
-	case err := <-oldDone:
-		if err == nil {
-			t.Fatal("expected old CreateSessionTransport to fail after replacement")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for old CreateSessionTransport to exit")
-	}
-	if acc.GetSessionTransport() != current {
-		t.Fatal("old CreateSessionTransport cleared the newer transport")
-	}
-}
-
-// TestCreateSessionTransportCancellationStopsStartup checks that cancellation
-// stops a pending startup and clears its transport.
-func TestCreateSessionTransportCancellationStopsStartup(t *testing.T) {
-	// Hold startup until its context is canceled.
-	acc := NewTestProviderAccount(t, "")
-	gate := newStartupGate()
-	acc.p.transportOptions = []transport.SessionTransportOption{gate.option()}
-	priv, _ := generateTestKeypair(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- acc.CreateSessionTransport(ctx, priv, "")
-	}()
-	waitForSessionTransportSignal(t, gate.started, time.Second, "transport startup")
-	cancel()
-
-	// Join startup and require the canceled transport to be removed.
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("CreateSessionTransport after cancel = %v, want context canceled", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for CreateSessionTransport cancellation")
-	}
-	if st := acc.GetSessionTransport(); st != nil {
-		t.Fatal("expected canceled session transport to be cleared")
-	}
-}
-
-// startupGate holds the first session transport that starts through it in
-// startup until its context ends. Later transports start without waiting.
-type startupGate struct {
-	started chan struct{}
-	first   atomic.Bool
-}
-
-func newStartupGate() *startupGate {
-	return &startupGate{started: make(chan struct{})}
-}
-
-// option returns the local transport option that waits on the gate.
-func (g *startupGate) option() transport.SessionTransportOption {
-	return transport.WithLocalTransport(func(ctx context.Context, _ *logrus.Entry, _ bus.Bus, _ peer.ID) (*transport_controller.Controller, func(), error) {
-		if g.first.Swap(true) {
-			return nil, func() {}, nil
-		}
-		close(g.started)
-		<-ctx.Done()
-		return nil, nil, ctx.Err()
-	})
-}
-
-// waitForSessionTransportSignal waits for a fixture event within the test bound.
-func waitForSessionTransportSignal(t *testing.T, ch <-chan struct{}, timeout time.Duration, name string) {
-	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(timeout):
-		t.Fatalf("timed out waiting for %s", name)
 	}
 }

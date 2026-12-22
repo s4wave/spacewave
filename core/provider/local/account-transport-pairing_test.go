@@ -12,10 +12,9 @@ import (
 	"github.com/s4wave/spacewave/core/pairing"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
+	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 
 	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/aperturerobotics/util/routine"
-	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
@@ -40,44 +39,12 @@ func newPairingTransportAccount(ctx context.Context, t *testing.T) (*ProviderAcc
 		lifecycleCtx: ctx,
 		soListCtr:    ccontainer.NewCContainer[*sobject.SharedObjectList](nil),
 	}
+	acc.initSessionTransport()
 	release := func() {
 		acc.StopSessionTransport()
 		tb.Release()
 	}
 	return acc, privKey, release
-}
-
-func startTestSessionTransport(
-	ctx context.Context,
-	t *testing.T,
-	acc *ProviderAccount,
-	sessionKey crypto.PrivKey,
-	signalingURL string,
-) *sessionTransportState {
-	// Build a session transport for the test account.
-	t.Helper()
-	st, err := transport.NewSessionTransport(
-		acc.le,
-		acc.t.p.b,
-		sessionKey,
-		signalingURL,
-		"",
-		transport.WithStartupRetry(),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Start the transport routine and publish it on the account.
-	rc := routine.NewRoutineContainer(routine.WithRetry(providerBackoff))
-	sts := &sessionTransportState{transport: st, rc: rc}
-	rc.SetRoutine(st.Execute)
-	rc.SetContext(ctx, false)
-	acc.transportBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		acc.sessionTransport = sts
-		bcast()
-	})
-	return sts
 }
 
 func pairingEngineForTest(t *testing.T, sess session.Session) *pairing.Engine {
@@ -124,74 +91,26 @@ func TestUnauthorizedSignalingStopsSessionTransport(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Start the transport and require it to stop after rejection.
-	sts, _, err := acc.ensureSessionTransport(ctx, sessionKey, server.URL, "")
-	if sts == nil {
-		t.Fatalf("ensureSessionTransport returned no transport state: %v", err)
-	}
-	for {
-		var exited bool
-		var exitErr error
-		var waitCh <-chan struct{}
-		sts.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			exited, exitErr = sts.exited, sts.err
-			waitCh = getWaitCh()
-		})
-		if exited {
-			var statusErr interface{ StatusCode() int }
-			if !errors.As(exitErr, &statusErr) || statusErr.StatusCode() != http.StatusUnauthorized {
-				t.Fatalf("transport exited with %v, want the unauthorized ticket error", exitErr)
+	// Start the transport and require it to stop after rejection, whether that
+	// comes before or after it is ready.
+	st, err := acc.ensureSessionTransport(ctx, ctx, sessionKey, signalingEndpoint{url: server.URL}, transport_slot.PolicyMatch)
+	if err == nil {
+		for running, wait := acc.GetTransportSnapshotWithWait(); running; running, wait = acc.GetTransportSnapshotWithWait() {
+			select {
+			case <-wait:
+			case <-ctx.Done():
+				t.Fatalf("transport did not exit after the ticket was rejected: %v", ctx.Err())
 			}
-			break
 		}
-		select {
-		case <-waitCh:
-		case <-ctx.Done():
-			t.Fatalf("transport did not exit after the ticket was rejected: %v", ctx.Err())
-		}
+		err = st.Err()
+	}
+	var statusErr interface{ StatusCode() int }
+	if !errors.As(err, &statusErr) || statusErr.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("transport exited with %v, want the unauthorized ticket error", err)
 	}
 	if acc.GetSessionTransport() != nil {
 		t.Fatal("failed transport remained current")
 	}
-}
-
-func TestTransportStartupCancellationReturnsCancellation(t *testing.T) {
-	// Start a pairing account and release it on return.
-	ctx := t.Context()
-	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
-	defer release()
-
-	// Start a session transport the test can cancel.
-	transportCtx, transportCancel := context.WithCancel(ctx)
-	defer transportCancel()
-	sts := startTestSessionTransport(transportCtx, t, acc, sessionKey, "")
-
-	// Cancel the wait and require context.Canceled.
-	waitCtx, waitCancel := context.WithCancel(ctx)
-	waitCancel()
-	if err := acc.waitSessionTransportReady(waitCtx, sts); !errors.Is(err, context.Canceled) {
-		t.Fatalf("startup cancellation returned %v", err)
-	}
-}
-
-func TestSupersededTransportStartupReturnsSuperseded(t *testing.T) {
-	// Start a pairing account and release it on return.
-	ctx := t.Context()
-	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
-	defer release()
-
-	// Start a session transport and mark it replaced.
-	transportCtx, transportCancel := context.WithCancel(ctx)
-	defer transportCancel()
-	sts := startTestSessionTransport(transportCtx, t, acc, sessionKey, "")
-	sts.setReplaced()
-
-	// Require the wait to report the transport as superseded.
-	err := acc.waitSessionTransportReady(ctx, sts)
-	if !errors.Is(err, errSessionTransportSuperseded) {
-		t.Fatalf("superseded startup returned %v", err)
-	}
-	acc.stopSessionTransportState(sts)
 }
 
 func TestSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing.T) {
@@ -201,28 +120,17 @@ func TestSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing.T) {
 	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
 	defer release()
 
-	// Create a transport and capture its ready wait channels.
-	sts, _, err := acc.ensureSessionTransport(ctx, sessionKey, "", "")
+	// Create a transport and subscribe to its end.
+	first, err := acc.ensureSessionTransport(ctx, ctx, sessionKey, signalingEndpoint{}, transport_slot.PolicyMatch)
 	if err != nil {
 		t.Fatalf("ensureSessionTransport: %v", err)
 	}
-	var stateWaitCh, providerWaitCh <-chan struct{}
-	sts.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		stateWaitCh = getWaitCh()
-	})
-	acc.transportBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-		providerWaitCh = getWaitCh()
-	})
+	_, wait := acc.GetTransportSnapshotWithWait()
 
-	// Cancel the caller and wait until both channels close.
+	// Cancel its owner and wait until it is gone.
 	cancel()
 	select {
-	case <-stateWaitCh:
-	case <-time.After(time.Second):
-		t.Fatal("ready transport did not publish exit after owner cancellation")
-	}
-	select {
-	case <-providerWaitCh:
+	case <-wait:
 	case <-time.After(time.Second):
 		t.Fatal("ready transport was not removed after owner cancellation")
 	}
@@ -230,27 +138,13 @@ func TestSessionTransportCancellationAfterReadyRecreatesCurrent(t *testing.T) {
 	// Require a later ensure to build a fresh transport.
 	newCtx, newCancel := context.WithTimeout(context.Background(), time.Second)
 	defer newCancel()
-	if _, _, err := acc.ensureSessionTransport(newCtx, sessionKey, "", ""); err != nil {
+	current, err := acc.ensureSessionTransport(newCtx, newCtx, sessionKey, signalingEndpoint{}, transport_slot.PolicyMatch)
+	if err != nil {
 		t.Fatalf("ensureSessionTransport after cancellation: %v", err)
 	}
-	current := acc.GetSessionTransport()
-	if current == nil || current == sts.transport {
+	if current == first {
 		t.Fatal("expected cancellation to recreate the current transport")
 	}
-}
-
-func TestSessionTransportReadyCommitRejectsReplacement(t *testing.T) {
-	sts := &sessionTransportState{}
-	sts.setReplaced()
-
-	if sts.setReady() {
-		t.Fatal("replaced transport committed readiness")
-	}
-	sts.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if sts.ready {
-			t.Fatal("replaced transport recorded readiness")
-		}
-	})
 }
 
 // TestEnsureConfiguredSessionTransportOutlivesCaller proves an enrollment RPC
@@ -273,13 +167,8 @@ func TestEnsureConfiguredSessionTransportOutlivesCaller(t *testing.T) {
 	timer := time.NewTimer(100 * time.Millisecond)
 	defer timer.Stop()
 	for {
-		var current *sessionTransportState
-		var changed <-chan struct{}
-		acc.transportBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			current = acc.sessionTransport
-			changed = getWaitCh()
-		})
-		if current == nil {
+		running, changed := acc.GetTransportSnapshotWithWait()
+		if !running {
 			t.Fatal("configured transport stopped with its caller")
 		}
 		select {
@@ -296,16 +185,13 @@ func TestEnsureConfiguredSessionTransportDoesNotReplaceMountedTransport(t *testi
 	acc, sessionKey, release := newPairingTransportAccount(ctx, t)
 	defer release()
 	acc.t.p.signalingURL = "https://spacewave.app"
-	if _, _, err := acc.ensureSessionTransport(ctx, sessionKey, "", ""); err != nil {
+	mounted, err := acc.ensureSessionTransport(ctx, ctx, sessionKey, signalingEndpoint{}, transport_slot.PolicyMatch)
+	if err != nil {
 		t.Fatal(err)
 	}
 	defer acc.StopSessionTransport()
 
 	// Require ensure to keep the mounted transport.
-	mounted := acc.GetSessionTransport()
-	if mounted == nil {
-		t.Fatal("expected mounted session transport")
-	}
 	if err := acc.EnsureConfiguredSessionTransport(ctx, sessionKey); err != nil {
 		t.Fatal(err)
 	}
