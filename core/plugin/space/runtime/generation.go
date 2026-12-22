@@ -117,6 +117,13 @@ func (g *Generation) WatchAwaitingApproval(ctx context.Context, pluginIDs []stri
 	return g.space.WatchAwaitingApproval(ctx, pluginIDs, cb)
 }
 
+// ObserveUnadmittedInstalls returns the plugins that wait for this device to
+// approve a build, by plugin ID, and a channel that closes when the list
+// changes.
+func (g *Generation) ObserveUnadmittedInstalls() (map[string]*plugin_space.UnadmittedInstall, <-chan struct{}) {
+	return g.space.GetUnadmittedInstallsAndWaitCh()
+}
+
 // Done returns a channel closed after the generation is released.
 func (g *Generation) Done() <-chan struct{} {
 	return g.done

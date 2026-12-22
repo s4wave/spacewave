@@ -11,22 +11,27 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 )
 
-// admissionGate admits the World manifests a Space specifies in its loads. A
-// Space lists plugins any member can specify, so the Space sends a World root
-// only while an AdmitPluginRoot for the session peer has a value: the release,
-// the development build or the device's person admitted it.
+// admissionGate tells the watch loop which plugin builds from the Space World
+// may run on this device. Any member of the Space can add a plugin, so a build
+// may run only if it belongs to the signed release or the development build, or
+// if the user of this device approved it. A build is identified by its manifest
+// root.
 //
-// The host scheduler also refuses an unadmitted root, and that is the
-// enforcement. This gate decides what to request. The gate falls back to the
-// release's plain load when no World root is admitted, withdraws a pinned
-// plugin, and releases a load whose root lost admission, none of which a host
-// given only unadmitted manifests can do: it can only wait.
+// The gate asks with one AdmitPluginRoot directive per root, for the session
+// peer. A value means the build may run. The root is refused when the directive
+// goes idle without a value, and also when the gate has no peer. Until the
+// directive first answers, the root is pending, and the watch loop leaves the
+// plugin's current load alone.
 //
-// A root with no value is refused: no resolver, no record and no peer all
-// refuse. A root is pending until its directive first goes idle or admits it,
-// so a pass neither falls back, withdraws nor releases on a watch that has not
-// answered yet. The watch loop goroutine owns the gate. A watch's callback only
-// flips its flags and wakes the loop.
+// The host scheduler makes the same check before it starts a build, so the gate
+// is not the security boundary. The Space needs the answers itself because the
+// scheduler can only wait for an approval. The Space can instead load the
+// release's build, unload a pinned plugin, or stop a build whose approval was
+// withdrawn.
+//
+// Only the watch loop goroutine uses the gate. The directive callbacks run on
+// other goroutines, so they only set the flags of a watch, under its lock, and
+// wake the loop.
 type admissionGate struct {
 	// b is the bus the admission directives are added on.
 	b bus.Bus
@@ -46,7 +51,7 @@ type admissionWatch struct {
 	admitted bool
 	// decided is set once the directive went idle or had a value.
 	decided bool
-	// used is set when the current pass asked for the root.
+	// used is set when the current pass checked the root.
 	used bool
 	// release releases the directive and its callback.
 	release func()
@@ -57,10 +62,11 @@ func newAdmissionGate(b bus.Bus, peerID string, wake func()) *admissionGate {
 	return &admissionGate{b: b, peerID: peerID, wake: wake, watches: make(map[sourceRoot]*admissionWatch)}
 }
 
-// admitted returns, keeping their order, the refs whose roots are admitted for
-// pluginID and the refs not refused: those admitted and those whose admission
-// has not answered yet. A root is pending when open holds more refs than
-// admitted. The function starts watching each root not yet watched.
+// admitted checks the builds in refs for pluginID and returns two lists in the
+// same order. The admitted list contains the builds that may run. The open list
+// also contains the builds that are still pending, so it is longer than
+// admitted while any answer is missing. The first call for a root starts
+// watching it.
 func (g *admissionGate) admitted(ctx context.Context, pluginID string, refs []*manifest.ManifestRef) (admitted, open []*manifest.ManifestRef) {
 	for _, ref := range refs {
 		w := g.watch(ctx, sourceRoot{pluginID: pluginID, root: manifestRoot(ref)})
@@ -78,10 +84,11 @@ func (g *admissionGate) admitted(ctx context.Context, pluginID string, refs []*m
 	return admitted, open
 }
 
-// watch returns the watch of key, adding its directive on first use. A root
-// with no peer, no root or a directive the bus refuses is never admitted.
+// watch returns the watch of key and adds its directive on the first call. The
+// build may never run if the peer or root is empty, or if the bus refuses the
+// directive.
 func (g *admissionGate) watch(ctx context.Context, key sourceRoot) *admissionWatch {
-	// Reuse the watch of a root already asked about.
+	// Reuse the watch from an earlier call.
 	if w := g.watches[key]; w != nil {
 		return w
 	}
@@ -97,8 +104,8 @@ func (g *admissionGate) watch(ctx context.Context, key sourceRoot) *admissionWat
 		return w
 	}
 
-	// Record the first answer and each flip of admission, and wake the loop
-	// to resend its loads.
+	// Record the first answer and each later change, and wake the loop so it
+	// updates the plugin's load.
 	w.decided = false
 	releaseState := di.AddStateCallback(func(idle bool, _ []error, vals []directive.AttachedValue) {
 		// Store the new admission and wake only on a change.
@@ -119,15 +126,15 @@ func (g *admissionGate) watch(ctx context.Context, key sourceRoot) *admissionWat
 	return w
 }
 
-// refused reports whether any root of refs answered that it is not admitted
-// for pluginID. A root still pending is not refused.
+// refused reports whether any build in refs may not run for pluginID. A pending
+// build does not count as refused.
 func (g *admissionGate) refused(ctx context.Context, pluginID string, refs []*manifest.ManifestRef) bool {
 	_, open := g.admitted(ctx, pluginID, refs)
 	return len(open) != len(refs)
 }
 
-// prune releases the watches the pass did not ask about and clears the marks
-// for the next pass.
+// prune releases each watch that the last pass did not use, and clears the used
+// marks before the next pass.
 func (g *admissionGate) prune() {
 	for key, w := range g.watches {
 		if !w.used {

@@ -165,16 +165,26 @@ func (f *continuityFixture) mount(t *testing.T) *SpaceContentsResource {
 	return mount
 }
 
-// install stores an executable plugin artifact in the Space and installs it.
+// install stores an executable plugin build in the Space, approves it on this
+// device and installs it.
 func (f *continuityFixture) install(t *testing.T) {
-	// Describe an artifact with an entrypoint for the host platform.
+	t.Helper()
+	key, ref := f.store(t, continuityPlatform, 1)
+	admitSpacePluginManifest(t, f.tb.Bus, spaceRuntimeManifestID, ref)
+	f.pin(t, key)
+}
+
+// store adds an executable plugin build for platform to the Space and returns
+// its key and reference.
+func (f *continuityFixture) store(t *testing.T, platform string, rev uint64) (string, *bucket.ObjectRef) {
+	// Describe an artifact with an entrypoint for the platform.
 	t.Helper()
 	distFS := memfs.New()
 	if err := billy_util.WriteFile(distFS, "entrypoint.js", []byte("export {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	manifest := bldr_manifest.NewManifest(
-		bldr_manifest.NewManifestMeta(spaceRuntimeManifestID, bldr_manifest.BuildType_DEV, continuityPlatform, 1),
+		bldr_manifest.NewManifestMeta(spaceRuntimeManifestID, bldr_manifest.BuildType_DEV, platform, rev),
 		"entrypoint.js",
 	)
 
@@ -206,18 +216,23 @@ func (f *continuityFixture) install(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Admit the artifact on this device and register it in the World.
-	admitSpacePluginManifest(t, f.tb.Bus, spaceRuntimeManifestID, objectRef)
+	// Register the artifact in the World.
 	key := bldr_manifest.NewManifestArtifactKey(objectRef)
 	if _, _, err := manifest_world.SetManifest(f.ctx, f.tb.WorldState, "", key, objectRef); err != nil {
 		t.Fatal(err)
 	}
 
-	// Install the stored artifact for the Space.
+	return key, objectRef
+}
+
+// pin installs the plugin from the builds with these keys, the preferred one
+// first.
+func (f *continuityFixture) pin(t *testing.T, keys ...string) {
+	t.Helper()
 	if _, _, err := space_world_ops.SetSpaceSettings(f.ctx, f.tb.WorldState, "", "", &space_world.SpaceSettings{
 		PluginIds: []string{spaceRuntimeManifestID},
 		PluginInstallations: map[string]*space_world.SpacePluginInstallation{
-			spaceRuntimeManifestID: {ManifestKeys: []string{key}},
+			spaceRuntimeManifestID: {ManifestKeys: keys},
 		},
 	}, true, time.Now()); err != nil {
 		t.Fatal(err)

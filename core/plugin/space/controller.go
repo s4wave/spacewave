@@ -136,6 +136,11 @@ type Controller struct {
 	pluginIDs []string
 	// loadedPlugins tracks demanded plugin startup readiness.
 	loadedPlugins loadedplugins.State
+	// unadmittedBcast guards unadmitted.
+	unadmittedBcast broadcast.Broadcast
+	// unadmitted lists the plugins that wait for this device to approve a
+	// build, by plugin ID. Each update replaces the map instead of changing it.
+	unadmitted map[string]*UnadmittedInstall
 	// bindingsStale reports that the process bindings may have changed since
 	// the last reconcile read them. Protected by bcast.
 	bindingsStale bool
@@ -226,12 +231,11 @@ func WithAccountPlugins(accountPlugins func() []string) FactoryOption {
 	return func(conf *factoryConfig) { conf.accountPlugins = accountPlugins }
 }
 
-// WithReplayPlugins loads the plugins replayPlugins returns even when the
-// Space no longer lists them, for a replay that waits at an operation they
-// handle. They load as listed plugins do: each starts on this device only from
-// a root the device's person allowed, or from the signed release's or
-// development build's own build. A Space root the device has not allowed
-// never starts. Call NotifyChanged after the list changes.
+// WithReplayPlugins loads the plugins that replayPlugins returns even when the
+// Space no longer lists them. A replay needs them when it reaches an operation
+// that they handle. As with a listed plugin, a build runs only if it belongs to
+// the signed release or the development build, or if the user of this device
+// approved it. Call NotifyChanged after the list changes.
 func WithReplayPlugins(replayPlugins func() []string) FactoryOption {
 	return func(conf *factoryConfig) { conf.replayPlugins = replayPlugins }
 }
@@ -621,12 +625,23 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 	activeFollowCatalogs := make(map[string]struct{})
 	defer loads.catalog.pruneWatchers(activeFollowCatalogs)
 
-	// Add a replacement demand before releasing the previous one. The scheduler
-	// retains the admitted worker while preparing this exact installation target.
+	// Publish the plugins that wait for approval when this pass ends. An
+	// approval belongs to a peer, so publish an empty list if the Space has no
+	// peer.
+	refused := make(map[string][]*manifest.ManifestRef)
+	defer func() {
+		if loads.gate.peerID == "" {
+			clear(refused)
+		}
+		c.setUnadmitted(loads.gate.peerID, refused)
+	}()
+
+	// Add each new load before releasing the one it replaces, so the scheduler
+	// keeps the running build until the new one is ready.
 	for _, pid := range ids {
-		// Specify the World manifests the gate admits: catalog references
-		// ahead of local installation keys (which act as ordered fallback), or
-		// the hosted selection of an unpinned plugin.
+		// Collect the plugin's builds, the preferred one first. A pinned plugin
+		// uses its catalog references, then its installation keys. An unpinned
+		// plugin of a hosted Space uses the builds selected from the World.
 		inst := installs[pid]
 		catalogRefs := inst.GetCatalogRefs()
 		installKeys := inst.GetManifestKeys()
@@ -647,10 +662,9 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 		}
 		admitted, open := loads.gate.admitted(ctx, pid, candidates)
 
-		// Stop at once a load that specifies a root which lost its
-		// admission, rather than when its replacement runs. The
-		// released load no longer runs, whatever its watch last said.
-		// The next load's watch reports from here.
+		// Stop a build as soon as its approval is withdrawn, without waiting
+		// for a replacement to run. Its load is released, so ignore what its
+		// watch last reported and use the watch of the next load.
 		previous, existed := refs[pid]
 		if existed && loads.gate.refused(ctx, pid, previous.replaced) {
 			previous.releasePrevious()
@@ -664,13 +678,12 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 			c.loadedPlugins.SetPluginState(pid, false, false)
 		}
 
-		// While any candidate's admission has not answered, keep the
-		// current load, or else specify every candidate not refused:
-		// the host then says which root awaits whose approval and runs
-		// none until every root it asks about has answered, so the
-		// first pass does not load a fallback only to swap it out. The
-		// answers wake the loop, and the next pass keeps, replaces or
-		// withdraws this load.
+		// Some answers are still pending. Keep the current load if there is
+		// one. Otherwise load every build that has not been refused. The
+		// scheduler reports which build needs whose approval, and starts none
+		// of them until it has every answer, so it never starts an older build
+		// only to replace it. Each answer wakes the loop, and the next pass
+		// updates this load.
 		if len(open) != len(admitted) {
 			if existed {
 				continue
@@ -678,13 +691,18 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 			admitted = open
 		}
 
-		// Keep an admitted load running while every newer root waits.
+		// Keep the approved build running while every newer build waits for
+		// approval.
 		if len(admitted) == 0 && len(candidates) != 0 && existed && len(previous.manifests) != 0 {
+			refused[pid] = candidates
 			continue
 		}
 
-		// Withdraw a pinned plugin none of whose installation is admitted.
+		// Unload a pinned plugin that has no approved build. Record its builds
+		// here, because the scheduler reports only the builds it was asked to
+		// load.
 		if len(installKeys) != 0 && len(admitted) == 0 {
+			refused[pid] = candidates
 			if existed {
 				previous.release()
 				delete(refs, pid)
@@ -698,11 +716,9 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 		if existed && slices.Equal(previous.manifestKeys, keys) {
 			continue
 		}
-		// A load that specifies a root not yet admitted is only ever
-		// sent to a host that asks for each root. The load specifies
-		// the peer so the host must ask. The peer is the gate's: a root
-		// is pending only while the gate asks about it for that peer,
-		// and a gate with no peer refuses every root.
+		// The load may include pending builds, so pass the peer to make the
+		// scheduler check each build. A pending build always comes with a peer,
+		// because the gate refuses every build when it has none.
 		demand := bldr_plugin.NewLoadPluginInstanced(pid, conf.GetSpaceId())
 		if len(admitted) != 0 {
 			demand = bldr_plugin.NewLoadPluginWithManifests(pid, conf.GetSpaceId(), loads.gate.peerID, admitted...)
