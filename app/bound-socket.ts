@@ -2,8 +2,13 @@ import { WebSocketConn, type OpenStreamFunc } from 'starpc'
 
 // openBoundSocketStream opens streams over a websocket to url. It dials on
 // the first stream and again after the socket closes, so the Resource client
-// reconnects when the daemon restarts.
-export function openBoundSocketStream(url: string): OpenStreamFunc {
+// reconnects when the daemon restarts. A web listener that restarts forgets the
+// page's capability and refuses every later dial, so onExpired runs when a dial
+// fails that way.
+export function openBoundSocketStream(
+  url: string,
+  onExpired: () => void,
+): OpenStreamFunc {
   let conn: Promise<WebSocketConn> | null = null
   return async () => {
     conn ??= dialBoundSocket(url).then(
@@ -13,12 +18,25 @@ export function openBoundSocketStream(url: string): OpenStreamFunc {
         })
         return next
       },
-      (err: unknown) => {
+      async (err: unknown) => {
         conn = null
+        if (await isCapabilityExpired(url)) onExpired()
         throw err
       },
     )
     return (await conn).openStream()
+  }
+}
+
+// isCapabilityExpired reports whether the listener answers url and refuses the
+// page's capability. A failed websocket hides its HTTP status, so this asks with
+// a plain request. An unreachable listener is not an expired one.
+async function isCapabilityExpired(url: string): Promise<boolean> {
+  try {
+    const resp = await fetch(url.replace(/^ws/, 'http'), { cache: 'no-store' })
+    return resp.status === 401
+  } catch {
+    return false
   }
 }
 

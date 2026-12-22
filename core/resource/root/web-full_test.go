@@ -134,4 +134,9 @@ func TestRenderFullBootShell(t *testing.T) {
 	if strings.Contains(text, "/boot.mjs") || strings.Contains(text, "/u/") {
 		t.Fatalf("full boot shell should neither start the WASM runtime nor force a route: %s", text)
 	}
+
+	// Check the capability past the HTTP cache and explain a refused one.
+	if !strings.Contains(text, "{ cache: 'no-store' }") || !strings.Contains(text, webExpiredLinkMessage) {
+		t.Fatalf("full boot shell should explain an expired link: %s", text)
+	}
 }

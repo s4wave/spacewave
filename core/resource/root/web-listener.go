@@ -45,6 +45,11 @@ const defaultWebListenMultiaddr = "/ip4/127.0.0.1/tcp/0"
 
 const webCapabilityCookie = "spacewave_local_cap"
 
+// webExpiredLinkMessage tells the user of a page whose secret or capability this
+// listener does not hold how to get a working link.
+const webExpiredLinkMessage = "This link no longer works, because Spacewave restarted or a newer link replaced it. " +
+	"Run your spacewave web command again and open the new link."
+
 const webListenerReadHeaderTimeout = 5 * time.Second
 
 // nativeCorePluginID is the plugin ID served in-process on the listener's bus.
@@ -808,7 +813,9 @@ func webListenerReleaseBootMetadataFromHTML(html string) (*webListenerReleaseBoo
 // Resource websocket, opening the bound Space when no route is given. The shell
 // first unregisters any service worker on the origin, such as one an unbound
 // listener on the same port left behind, which would answer the app's asset
-// requests with 503 for a WASM runtime that is not running.
+// requests with 503 for a WASM runtime that is not running. It fetches the app
+// manifest past the HTTP cache, because a cached copy would hide that this
+// listener refuses the page's capability.
 func renderWebListenerBootShell(
 	metadata *webListenerReleaseBootMetadata,
 	spec *webListenSpec,
@@ -850,7 +857,11 @@ func renderWebListenerBootShell(
   }
 }
 const appBase = ` + quoteWebListenerScriptString(appFrontendPath) + `;
-const manifestResp = await fetch(appBase + '.vite/manifest.json');
+const manifestResp = await fetch(appBase + '.vite/manifest.json', { cache: 'no-store' });
+if (manifestResp.status === 401) {
+  setBootstrapFailure(expiredLinkMessage);
+  throw new Error('Spacewave link expired');
+}
 if (!manifestResp.ok) {
   setBootstrapFailure('Spacewave app manifest failed: ' + manifestResp.status);
   throw new Error('Spacewave app manifest failed');
@@ -888,6 +899,7 @@ function setBootstrapFailure(message) {
   const root = document.getElementById('bldr-root') || document.getElementById('root') || document.body;
   if (root) root.textContent = message;
 }
+const expiredLinkMessage = ` + quoteWebListenerScriptString(webExpiredLinkMessage) + `;
 const searchParams = new URLSearchParams(location.search);
 const hashRaw = location.hash.slice(1);
 let hashPath = '';
@@ -905,6 +917,10 @@ if (otp) {
     method: 'POST',
     headers: { 'X-Spacewave-Bootstrap': otp },
   });
+  if (boot.status === 401) {
+    setBootstrapFailure(expiredLinkMessage);
+    throw new Error('Spacewave link expired');
+  }
   if (!boot.ok) {
     setBootstrapFailure('Spacewave bootstrap failed: ' + await boot.text());
     throw new Error('Spacewave bootstrap failed');

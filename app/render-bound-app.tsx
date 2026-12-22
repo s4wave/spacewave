@@ -11,11 +11,12 @@ import { openBoundSocketStream } from './bound-socket.js'
  * Resource service a bound web listener serves at resourcePath.
  */
 export function renderBoundApp(root: HTMLElement, resourcePath: string) {
-  // Connect the SRPC Resource client to the bound listener WebSocket.
+  // Connect the SRPC Resource client to the bound listener WebSocket. Reloading
+  // an expired page brings up the boot shell, which says how to get a new link.
   const url = new URL(resourcePath, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   const service = new ResourceServiceClient(
-    new SRPCClient(openBoundSocketStream(url.href)),
+    new SRPCClient(openBoundSocketStream(url.href, () => location.reload())),
   )
   const resourceClient = new ResourceClient(
     service,
