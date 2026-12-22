@@ -22,8 +22,10 @@ type RootCursor interface {
 
 // Mysql is the root of a mysql server data structure, containing named databases.
 type Mysql struct {
-	// engine keeps planning and variable state for this store across transactions.
+	// engine keeps planning and variable state across transactions.
 	engine *sqle.Engine
+	// borrowed reports that the engine is the caller's, who closes it.
+	borrowed bool
 	// root is the committed root and the gate its transactions hold.
 	root *storeRoot
 }
@@ -55,24 +57,57 @@ func WithSortDir(dir string) Option {
 	}
 }
 
+// Engine plans and runs statements. Building one costs more than most short
+// transactions, so a caller that opens many short-lived handles lends them one.
+// Any number of handles use it at once, each statement on the storage of its own
+// transaction. They share its variables that no session sets, its named locks
+// and its process list.
+type Engine struct {
+	// engine is the planner, whose catalog finds a statement's storage in its
+	// context.
+	engine *sqle.Engine
+}
+
+// NewEngine returns an engine to lend to handles with WithEngine.
+func NewEngine() *Engine {
+	return &Engine{engine: sqle.NewDefault(&databaseProvider{})}
+}
+
+// Close releases the engine after every handle that borrowed it is done.
+func (e *Engine) Close() error { return e.engine.Close() }
+
+// WithEngine runs the handle's statements on engine, which the caller closes,
+// instead of one the handle builds.
+func WithEngine(engine *Engine) Option {
+	return func(t *Mysql) {
+		t.engine, t.borrowed = engine.engine, true
+	}
+}
+
 // NewMysql creates a handle with an optional root object cursor pointing to the
 // tree. The cursor ref can be empty to indicate a new tree.
 func NewMysql(rootCursor RootCursor, commitFn CommitFn, opts ...Option) *Mysql {
-	t := &Mysql{
-		engine: sqle.NewDefault(&databaseProvider{}),
-		root:   &storeRoot{cursor: rootCursor, commitFn: commitFn},
-	}
+	t := &Mysql{root: &storeRoot{cursor: rootCursor, commitFn: commitFn}}
 	for _, opt := range opts {
 		opt(t)
+	}
+	if t.engine == nil {
+		t.engine = NewEngine().engine
 	}
 	return t
 }
 
-// Variables returns the engine variable bundle shared by this store's sessions.
+// Variables returns the engine variable bundle shared by the engine's sessions.
 func (t *Mysql) Variables() *sql.EngineVariables { return t.engine.Variables() }
 
-// Close releases engine resources after every store transaction has finished.
-func (t *Mysql) Close() error { return t.engine.Close() }
+// Close releases the handle's own engine after every store transaction has
+// finished. A borrowed engine stays open.
+func (t *Mysql) Close() error {
+	if t.borrowed {
+		return nil
+	}
+	return t.engine.Close()
+}
 
 // GetRootNodeRef returns the reference to the root node.
 func (t *Mysql) GetRootNodeRef(ctx context.Context) (*bucket.ObjectRef, error) {
