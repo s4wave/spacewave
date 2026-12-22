@@ -217,9 +217,7 @@ func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, err
 		return nil, nil, err
 	}
 	if seen != nil {
-		for _, i := range order {
-			t.remember(keys[i], seen[i].val, seen[i].found)
-		}
+		t.rememberBatch(keys, order, seen)
 	}
 	return values, found, nil
 }
@@ -252,9 +250,7 @@ func (t *Tx) ExistsBatch(ctx context.Context, keys [][]byte) ([]bool, error) {
 		return nil, err
 	}
 	if seen != nil {
-		for _, i := range order {
-			t.remember(keys[i], seen[i].val, seen[i].found)
-		}
+		t.rememberBatch(keys, order, seen)
 	}
 	return found, nil
 }
@@ -612,6 +608,18 @@ func (t *Tx) remember(key []byte, v value, found bool) {
 		t.known = make(map[string]knownValue)
 	}
 	t.known[string(key)] = knownValue{val: stripInline(v), found: found}
+}
+
+// rememberBatch records the snapshot metadata of the keys that order selects.
+// The first batch sizes the map for itself, so a transaction that reads one
+// large batch does not grow the map a doubling at a time.
+func (t *Tx) rememberBatch(keys [][]byte, order []int, seen []knownValue) {
+	if t.known == nil {
+		t.known = make(map[string]knownValue, min(len(order), maxKnownEntries))
+	}
+	for _, i := range order {
+		t.remember(keys[i], seen[i].val, seen[i].found)
+	}
 }
 
 // resolveChanges looks up each changed key's old value in the optimistic
