@@ -507,13 +507,11 @@ func (c *Cursor) SetAsSubBlock(refID uint32, parent *Cursor) error {
 		return ErrNotSubBlock
 	}
 
-	// Check if the parent needs to clear the old ref.
+	// Keep the position when it is already attached. SetBlock may have replaced
+	// its block, so the parent still takes the current one.
 	prevRef := parent.pos.refHandles[refID]
-	if prevRef != nil {
-		if c.pos == prevRef.target && c.pos.isSubBlock {
-			// no changes: already set
-			return nil
-		}
+	if prevRef != nil && c.pos == prevRef.target && c.pos.isSubBlock {
+		return parentBlkWithSubBlocks.ApplySubBlock(refID, subBlk)
 	}
 
 	// remove all parents
