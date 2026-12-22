@@ -1121,7 +1121,7 @@
     },
     {
       "name": "github.com/go-git/go-billy/v6",
-      "version": "v6.0.0-beta.1.0.20261210142117-bb7e36604f60",
+      "version": "v6.0.0-beta.1.0.20261221151112-92ee6da49d3a",
       "spdx": "Apache-2.0",
       "source": "go",
       "repo": "https://github.com/go-git/go-billy",
