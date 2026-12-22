@@ -15,8 +15,12 @@ import (
 // partitions, about 10 KiB for a 64 MiB run, so readers take any size.
 const partitionBlocks = 32
 
-// footerMagic ends a run footer.
-var footerMagic = [4]byte{'S', '4', 'R', 'N'}
+// footerMagic ends a legacy run footer whose filters use the low-9-bit LCG.
+// footerMagicV2 ends a run footer whose filters use the top-9-bit LCG.
+var (
+	footerMagic   = [4]byte{'S', '4', 'R', 'N'}
+	footerMagicV2 = [4]byte{'S', '4', 'R', '2'}
+)
 
 // runBuilder writes one run into reserved chunks: data blocks, then an index
 // partition and a filter partition per partitionBlocks blocks, then the
@@ -55,6 +59,8 @@ type runBuilder struct {
 	// respectively.
 	count             uint64
 	smallest, largest []byte
+	// legacyFilter writes S4RN filters and footer magic when set (tests).
+	legacyFilter bool
 }
 
 // fence locates one data block by its first key.
@@ -150,8 +156,14 @@ func (rb *runBuilder) closePartition() error {
 
 	// Build and place the filter.
 	f := newRunFilter(len(rb.hashes))
-	for _, h := range rb.hashes {
-		f.addHash(h)
+	if rb.legacyFilter {
+		for _, h := range rb.hashes {
+			f.addHash(h)
+		}
+	} else {
+		for _, h := range rb.hashes {
+			f.addHashV2(h)
+		}
 	}
 	filterAt, err := rb.place(f.encode())
 	if err != nil {
@@ -248,7 +260,11 @@ func (rb *runBuilder) finish() (runMeta, error) {
 		fb = appendRef(fb, p.index)
 		fb = appendRef(fb, p.filter)
 	}
-	fb = append(fb, footerMagic[:]...)
+	if rb.legacyFilter {
+		fb = append(fb, footerMagic[:]...)
+	} else {
+		fb = append(fb, footerMagicV2[:]...)
+	}
 
 	// Place it, flush the last chunk, and push the rest.
 	footerAt, err := rb.place(fb)
@@ -295,18 +311,28 @@ type runFooter struct {
 	smallest, largest []byte
 	// parts is the top index.
 	parts []partition
+	// filterV2 reports whether the run's filters use S4R2 top-9-bit probes.
+	filterV2 bool
 }
 
 // decodeRunFooter reads a footer.
 func decodeRunFooter(b []byte) (*runFooter, error) {
-	// Check the magic.
-	if len(b) < 4 || [4]byte(b[len(b)-4:]) != footerMagic {
+	// Check the magic and select the filter probe format.
+	if len(b) < 4 {
+		return nil, errors.Wrap(ErrCorrupt, "run footer magic")
+	}
+	var filterV2 bool
+	switch [4]byte(b[len(b)-4:]) {
+	case footerMagic:
+	case footerMagicV2:
+		filterV2 = true
+	default:
 		return nil, errors.Wrap(ErrCorrupt, "run footer magic")
 	}
 
 	// Decode the fields.
 	d := decoder{b: b[:len(b)-4]}
-	f := &runFooter{count: d.uvarint(), smallest: d.bytes(), largest: d.bytes()}
+	f := &runFooter{count: d.uvarint(), smallest: d.bytes(), largest: d.bytes(), filterV2: filterV2}
 	f.parts = make([]partition, d.count())
 	for i := range f.parts {
 		f.parts[i] = partition{key: d.bytes(), index: d.decodeRef(), filter: d.decodeRef()}

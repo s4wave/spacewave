@@ -15,6 +15,14 @@ const filterBlockBits = 512
 // filterProbes is the bits a key sets.
 const filterProbes = 7
 
+// filterShiftV2 selects the top 9 bits of the LCG state for S4R2 filters so
+// every probe depends on carries from the full 64-bit hash rather than only
+// the low 9 bits (which collapse to a ~22.3% false-positive rate).
+const filterShiftV2 = 55
+
+// filterMult is the odd 64-bit LCG multiplier used to step between probes.
+const filterMult = 0x9e3779b97f4a7c15
+
 // runFilter is a filter over the keys of one filter partition, held as its
 // encoded bytes: filterBlockBits/8 bytes per block, bit i of a block in byte
 // i/8 at bit i%8, the layout of little-endian 64-bit words. A lookup probes a
@@ -48,17 +56,18 @@ func (f runFilter) probe(h uint64) (uint64, uint64) {
 	return (h >> 32) % blocks * (filterBlockBits / 8), h
 }
 
-// addHash records a key by its hash.
+// addHash records a key using the legacy S4RN low-9-bit probe sequence.
 func (f runFilter) addHash(h uint64) {
 	base, h := f.probe(h)
 	for range filterProbes {
 		bit := h % filterBlockBits
 		f.b[base+bit/8] |= 1 << (bit % 8)
-		h = h*0x9e3779b97f4a7c15 + 1
+		h = h*filterMult + 1
 	}
 }
 
-// hasHash reports whether a key with hash h may have been added.
+// hasHash reports whether a key with hash h may have been added to a legacy
+// S4RN filter.
 func (f runFilter) hasHash(h uint64) bool {
 	// Select the 512-bit block once so each probe avoids repeated bounds checks.
 	const blockBytes = filterBlockBits / 8
@@ -69,7 +78,34 @@ func (f runFilter) hasHash(h uint64) bool {
 		if blk[bit>>3]&(1<<(bit&7)) == 0 {
 			return false
 		}
-		h = h*0x9e3779b97f4a7c15 + 1
+		h = h*filterMult + 1
+	}
+	return true
+}
+
+// addHashV2 records a key using the S4R2 top-9-bit probe sequence.
+func (f runFilter) addHashV2(h uint64) {
+	base, h := f.probe(h)
+	for range filterProbes {
+		bit := (h >> filterShiftV2) & (filterBlockBits - 1)
+		f.b[base+bit/8] |= 1 << (bit % 8)
+		h = h*filterMult + 1
+	}
+}
+
+// hasHashV2 reports whether a key with hash h may have been added to an S4R2
+// filter.
+func (f runFilter) hasHashV2(h uint64) bool {
+	// Select the 512-bit block once so each probe avoids repeated bounds checks.
+	const blockBytes = filterBlockBits / 8
+	base, h := f.probe(h)
+	blk := f.b[base : base+blockBytes : base+blockBytes]
+	for range filterProbes {
+		bit := (h >> filterShiftV2) & (filterBlockBits - 1)
+		if blk[bit>>3]&(1<<(bit&7)) == 0 {
+			return false
+		}
+		h = h*filterMult + 1
 	}
 	return true
 }

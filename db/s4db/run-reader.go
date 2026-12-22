@@ -344,6 +344,15 @@ func (rr *runReader) get(key []byte, sc *getScratch) (value, bool, error) {
 	return rr.getHashed(key, keyHash(key), sc)
 }
 
+// filterMayContain checks the partition filter bytes fb using the probe format
+// recorded by rr's footer magic.
+func (rr *runReader) filterMayContain(fb []byte, h uint64) bool {
+	if rr.footer.filterV2 {
+		return decodeRunFilter(fb).hasHashV2(h)
+	}
+	return decodeRunFilter(fb).hasHash(h)
+}
+
 // getHashed returns the value of key in the run using precomputed filter hash h,
 // reading through the cache or through sc around it when sc is set.
 func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, bool, error) {
@@ -359,7 +368,7 @@ func (rr *runReader) getHashed(key []byte, h uint64, sc *getScratch) (value, boo
 	if err != nil {
 		return value{}, false, err
 	}
-	if !decodeRunFilter(fb).hasHash(h) {
+	if !rr.filterMayContain(fb, h) {
 		return value{}, false, nil
 	}
 
@@ -412,7 +421,7 @@ func (db *DB) resolveRunExtent(m *runMeta, key []byte, h uint64) (*runReader, re
 	if err != nil {
 		return nil, ref{}, false, err
 	}
-	if !decodeRunFilter(fb).hasHash(h) {
+	if !rr.filterMayContain(fb, h) {
 		return nil, ref{}, false, nil
 	}
 
