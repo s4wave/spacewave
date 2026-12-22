@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/s4wave/spacewave/core/transport"
+	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 )
@@ -51,6 +52,6 @@ func (a *ProviderAccount) P2PSourceNotNeeded() bool {
 // signing prefix differs from the mount's, so the configurations mismatch; with
 // no signaling URL the prefix is never used.
 func (a *ProviderAccount) ReplaceSessionTransport(ctx context.Context, sessionPriv crypto.PrivKey) error {
-	_, _, err := a.ensureSessionTransport(ctx, sessionPriv, "", "test-replacement")
+	_, err := a.ensureSessionTransport(ctx, ctx, sessionPriv, signalingEndpoint{signingEnvPrefix: "test-replacement"}, transport_slot.PolicyMatch)
 	return err
 }

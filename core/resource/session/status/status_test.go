@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/core/provider"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	"github.com/s4wave/spacewave/core/session"
+	spacewave_transport "github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/peer"
 	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
 	s4wave_status "github.com/s4wave/spacewave/sdk/status"
@@ -550,5 +551,34 @@ func requirePlugins(t *testing.T, strm *watchPluginsStream, want ...string) {
 	}
 	if !slices.Equal(got, want) || resp.GetPluginCount() != uint32(len(want)) {
 		t.Fatalf("plugins = %v (count %d), want %v", got, resp.GetPluginCount(), want)
+	}
+}
+
+// networkSession is a Session with its own transport state.
+type networkSession struct {
+	session.Session
+	// account is the Session's account.
+	account provider.ProviderAccount
+}
+
+// GetProviderAccount returns the account.
+func (s *networkSession) GetProviderAccount() provider.ProviderAccount { return s.account }
+
+// GetSessionTransport returns no transport, as one that is starting.
+func (s *networkSession) GetSessionTransport() *spacewave_transport.SessionTransport { return nil }
+
+// GetTransportSnapshotWithWait reports a running transport.
+func (s *networkSession) GetTransportSnapshotWithWait() (bool, <-chan struct{}) {
+	return true, make(chan struct{})
+}
+
+// TestNetworkStatsReadTheSessionsOwnTransport proves a Session with its own
+// transport, as a cloud Session has, reports it although its account has none.
+func TestNetworkStatsReadTheSessionsOwnTransport(t *testing.T) {
+	type account struct{ provider.ProviderAccount }
+	r := &StatusResource{sess: &networkSession{account: account{}}}
+	resp, waits := r.buildNetworkStatsResponse()
+	if !resp.GetTransportRunning() || len(waits) != 1 {
+		t.Fatalf("running = %v with %d waits, want the Session's running transport", resp.GetTransportRunning(), len(waits))
 	}
 }

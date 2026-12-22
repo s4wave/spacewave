@@ -47,6 +47,18 @@ func (s *Session) clearPairingEngine() {
 	s.pairingEngine, s.pairingCancel = nil, nil
 }
 
+// GetSessionTransport returns this Session's running transport, or nil.
+func (s *Session) GetSessionTransport() *transport.SessionTransport {
+	return s.tkr.a.sessionTransport(s.tkr.id).Get()
+}
+
+// GetTransportSnapshotWithWait returns whether this Session's transport runs and
+// a channel closed at the next change.
+func (s *Session) GetTransportSnapshotWithWait() (bool, <-chan struct{}) {
+	st, wait := s.tkr.a.sessionTransport(s.tkr.id).GetWithWait()
+	return st != nil, wait
+}
+
 // GetPairingTransport uses this Session's ordinary transport composition.
 // Starting pairing explicitly enables the connection policy pairing requires.
 func (s *Session) GetPairingTransport(ctx context.Context, relay pairing.Relay) (*transport.SessionTransport, error) {
@@ -57,24 +69,12 @@ func (s *Session) GetPairingTransport(ctx context.Context, relay pairing.Relay) 
 		}
 	}
 
-	// Wait for the Session transport while retaining the account change notification.
-	a := s.tkr.a
+	// Wait until this Session's transport runs.
+	slot := s.tkr.a.sessionTransport(s.tkr.id)
 	for {
-		// Snapshot this Session's transport and the next account transport change.
-		var st *transport.SessionTransport
-		var state *sessionTransportState
-		var wait <-chan struct{}
-		a.transportBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			wait = getWait()
-			state = a.sessionTransports[s.tkr.id]
-			if state != nil {
-				st = state.transport
-			}
-		})
-
-		// Wait on the selected transport after releasing the account lock.
+		st, wait := slot.GetWithWait()
 		if st != nil {
-			return st, state.awaitReady(ctx)
+			return st, st.AwaitReady(ctx)
 		}
 
 		// Resume when a transport is published or the pairing request ends.

@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/pairing"
 	"github.com/s4wave/spacewave/core/transport"
+	transport_slot "github.com/s4wave/spacewave/core/transport/slot"
 )
 
 // ErrNoSessionTransport indicates an unavailable account transport.
@@ -54,12 +55,7 @@ func (s *Session) GetPairingTransport(ctx context.Context, relay pairing.Relay) 
 			return st, st.AwaitReady(ctx)
 		}
 	}
-	if _, _, err := a.ensureSessionTransport(ctx, s.GetPrivKey(), relay.URL, relay.SigningEnvPrefix); err != nil {
-		return nil, err
-	}
-	st := a.GetSessionTransport()
-	if st == nil {
-		return nil, ErrNoSessionTransport
-	}
-	return st, st.AwaitReady(ctx)
+
+	// Start one on the requested relay.
+	return a.ensureSessionTransport(ctx, ctx, s.GetPrivKey(), signalingEndpoint{url: relay.URL, signingEnvPrefix: relay.SigningEnvPrefix}, transport_slot.PolicyMatch)
 }

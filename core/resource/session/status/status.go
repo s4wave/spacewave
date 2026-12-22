@@ -507,7 +507,8 @@ func pluginSpaceID(schedulerKey, instanceKey string) string {
 	return ""
 }
 
-// networkStatusProvider exposes the account-owned transport and its lifecycle.
+// networkStatusProvider exposes a transport and its lifecycle. A cloud Session
+// has its own transport; the Sessions of a local account share the account's.
 type networkStatusProvider interface {
 	// GetSessionTransport returns the active transport, or nil.
 	GetSessionTransport() *spacewave_transport.SessionTransport
@@ -523,8 +524,11 @@ func (r *StatusResource) buildNetworkStatsResponse() (*s4wave_status.WatchNetwor
 		return resp, nil
 	}
 
-	// Return that snapshot when the account does not expose transport status.
-	provider, ok := r.sess.GetProviderAccount().(networkStatusProvider)
+	// Prefer the Session's own transport to its account's.
+	provider, ok := r.sess.(networkStatusProvider)
+	if !ok {
+		provider, ok = r.sess.GetProviderAccount().(networkStatusProvider)
+	}
 	if !ok {
 		return resp, nil
 	}

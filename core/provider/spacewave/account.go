@@ -8,7 +8,6 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/aperturerobotics/util/csync"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/aperturerobotics/util/refcount"
 	"github.com/aperturerobotics/util/routine"
@@ -78,8 +77,8 @@ type ProviderAccount struct {
 	sessionClientSessionID string
 	// sessionSignerGen is the generation of the last signer bound by the slot, guarded by accountBcast.
 	sessionSignerGen uint64
-	// sessionTransports contains direct transports keyed by mounted Session ID.
-	sessionTransports map[string]*sessionTransportState
+	// transports holds each Session's direct transport.
+	transports sessionTransports
 	// transportComposition selects the direct transport for each Session.
 	transportComposition transportCompositionOwner
 	// conf is the provider configuration.
@@ -156,10 +155,6 @@ type ProviderAccount struct {
 	// accountBcast fires when account state changes.
 	// Guards all fields in the accountState struct below.
 	accountBcast broadcast.Broadcast
-	// transportBcast guards sessionTransports.
-	transportBcast broadcast.Broadcast
-	// transportReplaceMtx serializes session transport create/replace/stop.
-	transportReplaceMtx csync.Mutex
 	// p2pSyncMtx guards p2pSyncs.
 	p2pSyncMtx sync.Mutex
 	// syncTelemetry stores sync activity snapshots keyed by block store id.
