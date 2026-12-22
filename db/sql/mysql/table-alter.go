@@ -25,7 +25,7 @@ func (t *Table) AddColumn(ctx *sql.Context, column *sql.Column, order *sql.Colum
 	if nextColumn.Source == "" {
 		nextColumn.Source = t.name
 	}
-	insertAt, err := t.columnOrderIndex(order, len(t.schema.Schema))
+	insertAt, err := t.columnOrderIndex(order, t.schema.Schema, len(t.schema.Schema))
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,12 @@ func (t *Table) AddColumn(ctx *sql.Context, column *sql.Column, order *sql.Colum
 
 	// Rewrite table rows with the new column inserted into their schema.
 	newSchema := slices.Insert(slices.Clone(t.schema.Schema), insertAt, &nextColumn)
-	newPK := primaryKeySchemaFor(newSchema)
+	newPK := t.movedPrimaryKey(newSchema, func(ord int) int {
+		if ord >= insertAt {
+			return ord + 1
+		}
+		return ord
+	})
 	return t.rewriteRows(ctx, newPK, "", "", func(row sql.Row) (sql.Row, error) {
 		// Build the row with the new column default at its schema position.
 		next := make(sql.Row, len(row)+1)
@@ -71,7 +76,12 @@ func (t *Table) DropColumn(ctx *sql.Context, columnName string) error {
 
 	// Rewrite table rows without the removed column.
 	newSchema := slices.Delete(slices.Clone(t.schema.Schema), dropAt, dropAt+1)
-	newPK := primaryKeySchemaFor(newSchema)
+	newPK := t.movedPrimaryKey(newSchema, func(ord int) int {
+		if ord > dropAt {
+			return ord - 1
+		}
+		return ord
+	})
 	return t.rewriteRows(ctx, newPK, "", "", func(row sql.Row) (sql.Row, error) {
 		next := make(sql.Row, len(row)-1)
 		copy(next, row[:dropAt])
@@ -80,7 +90,9 @@ func (t *Table) DropColumn(ctx *sql.Context, columnName string) error {
 	})
 }
 
-// ModifyColumn replaces an existing column definition and optionally moves it.
+// ModifyColumn replaces an existing column definition and optionally moves it. A
+// column of the primary key stays in it, and stays free of NULL. It refuses a
+// type that cannot hold a stored value.
 func (t *Table) ModifyColumn(ctx *sql.Context, columnName string, column *sql.Column, order *sql.ColumnOrder) error {
 	// Require an existing column and its replacement definition.
 	oldAt, ok := t.columnOrdinal(columnName)
@@ -96,15 +108,29 @@ func (t *Table) ModifyColumn(ctx *sql.Context, columnName string, column *sql.Co
 	if nextColumn.Source == "" {
 		nextColumn.Source = t.name
 	}
+	if t.schema.Schema[oldAt].PrimaryKey {
+		nextColumn.PrimaryKey, nextColumn.Nullable = true, false
+	}
 	withoutOld := slices.Delete(slices.Clone(t.schema.Schema), oldAt, oldAt+1)
-	insertAt, err := t.columnOrderIndex(order, len(withoutOld))
+	insertAt, err := t.columnOrderIndex(order, withoutOld, oldAt)
 	if err != nil {
 		return err
 	}
 
 	// Rewrite table rows with the replacement column at its new position.
 	newSchema := slices.Insert(withoutOld, insertAt, &nextColumn)
-	newPK := primaryKeySchemaFor(newSchema)
+	newPK := t.movedPrimaryKey(newSchema, func(ord int) int {
+		if ord == oldAt {
+			return insertAt
+		}
+		if ord > oldAt {
+			ord--
+		}
+		if ord >= insertAt {
+			ord++
+		}
+		return ord
+	})
 	return t.rewriteRows(ctx, newPK, columnName, nextColumn.Name, func(row sql.Row) (sql.Row, error) {
 		// Preserve the existing column value while moving it within the row.
 		value := row[oldAt]
@@ -190,14 +216,7 @@ func (t *Table) rewriteRows(
 				if err != nil {
 					return err
 				}
-				for i, column := range newSchema.Schema {
-					value, _, err := column.Type.Convert(ctx, row[i])
-					if err != nil {
-						return err
-					}
-					row[i] = value
-				}
-				if err := newSchema.CheckRow(ctx, row); err != nil {
+				if row, err = next.convertRow(ctx, row); err != nil {
 					return err
 				}
 
@@ -219,8 +238,9 @@ func (t *Table) rewriteRows(
 	return t.replaceRoot(GetDbContext(ctx), next.bcs)
 }
 
-// columnOrderIndex resolves a requested position in the table schema.
-func (t *Table) columnOrderIndex(order *sql.ColumnOrder, defaultIndex int) (int, error) {
+// columnOrderIndex resolves a requested position among columns, which lack the
+// column to place.
+func (t *Table) columnOrderIndex(order *sql.ColumnOrder, columns sql.Schema, defaultIndex int) (int, error) {
 	// Use the default column position when the request omits an order.
 	if order == nil {
 		return defaultIndex, nil
@@ -234,9 +254,11 @@ func (t *Table) columnOrderIndex(order *sql.ColumnOrder, defaultIndex int) (int,
 		return defaultIndex, nil
 	}
 
-	// Locate the named preceding column in the current table schema.
-	ord, ok := t.columnOrdinal(order.AfterColumn)
-	if !ok {
+	// Locate the named preceding column.
+	ord := slices.IndexFunc(columns, func(column *sql.Column) bool {
+		return strings.EqualFold(column.Name, order.AfterColumn)
+	})
+	if ord < 0 {
 		return 0, sql.ErrTableColumnNotFound.New(t.name, order.AfterColumn)
 	}
 	return ord + 1, nil
@@ -253,11 +275,16 @@ func columnDefaultValue(ctx *sql.Context, column *sql.Column) (any, error) {
 	return nil, nil
 }
 
-// primaryKeySchemaFor derives primary ordinals from the current column positions.
-func primaryKeySchemaFor(schema sql.Schema) sql.PrimaryKeySchema {
-	ordinals := make([]int, 0)
-	for i, col := range schema {
-		if col.PrimaryKey {
+// movedPrimaryKey returns schema with the table's primary key, whose columns keep
+// their order in the key. moved gives the position in schema of a current
+// column. A new column that the table's key lacks ends the key.
+func (t *Table) movedPrimaryKey(schema sql.Schema, moved func(int) int) sql.PrimaryKeySchema {
+	ordinals := make([]int, len(t.schema.PkOrdinals))
+	for i, ord := range t.schema.PkOrdinals {
+		ordinals[i] = moved(ord)
+	}
+	for i, column := range schema {
+		if column.PrimaryKey && !slices.Contains(ordinals, i) {
 			ordinals = append(ordinals, i)
 		}
 	}
