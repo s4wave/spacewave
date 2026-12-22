@@ -22,16 +22,26 @@ import (
 // targetWorldInput is the default input name for the target world.
 const targetWorldInput = "world"
 
-// executeWithConfig is the routine to execute the Execution controller.
+// executeWithConfig is the routine to execute the Execution controller. When the
+// run ends on its own, it wakes the control loop to reclaim an Execution the run
+// left unsettled: losing the lease writes nothing the World watch would report.
 func (c *Controller) executeWithConfig(rctx context.Context, execConf *ExecConfig) error {
 	// Renew the granted claim through its existing World operation.
 	claim := execConf.GetExecution().GetClaim()
 	lease := NewLease(c.le, claim.GetLeaseExpiresAt().AsTime(), c.claimLease, func(ctx context.Context, expiry time.Time) error {
 		return c.applyClaimTx(ctx, execution_transaction.NewTxRenewClaim(claim, expiry), c.peerID)
 	})
-	return lease.Execute(rctx, func(ctx context.Context) error {
+	err := lease.Execute(rctx, func(ctx context.Context) error {
 		return c.executeClaimed(ctx, execConf)
 	})
+
+	// Give up the claim's epoch after the target drained. A canceled routine was
+	// replaced or stopped, so its claim may still run.
+	if rctx.Err() == nil {
+		c.endedClaim.Store(claim)
+		c.objLoop.Wake()
+	}
+	return err
 }
 
 // executeClaimed executes and settles one target while its Lease retains custody.

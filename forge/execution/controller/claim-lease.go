@@ -13,7 +13,7 @@ import (
 )
 
 // reclaimableClaim is a claim this controller cannot run under, observed on
-// behalf of peerID: another controller's claim, or its own lapsed one.
+// behalf of peerID: another controller's claim, or its own lapsed or ended one.
 type reclaimableClaim struct {
 	// peerID is the peer the observer reclaims the Execution as.
 	peerID peer.ID
@@ -33,13 +33,21 @@ func compareReclaimableClaim(a, b *reclaimableClaim) bool {
 // reclaims the Execution. A renewal or a competing reclaim changes the observed
 // claim, which restarts the routine with the new state.
 func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableClaim) error {
-	// Wait once for the known lease deadline. The watch replaces renewed claims.
-	timer := time.NewTimer(time.Until(rc.claim.GetLeaseExpiresAt().AsTime()))
+	// Wait for the known lease deadline. The watch replaces renewed claims. The
+	// lease expires by the wall clock, which may step back while the monotonic
+	// timer runs, so wait again for whatever remains when the timer fires.
+	expiry := rc.claim.GetLeaseExpiresAt().AsTime()
+	timer := time.NewTimer(time.Until(expiry))
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return context.Canceled
-	case <-timer.C:
+	now := time.Now()
+	for !rc.claim.LeaseExpired(now) {
+		select {
+		case <-ctx.Done():
+			return context.Canceled
+		case <-timer.C:
+		}
+		now = time.Now()
+		timer.Reset(time.Until(expiry))
 	}
 
 	// Replace the expired claim. The epoch advances once, so a late write from the
@@ -48,7 +56,6 @@ func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableCla
 		WithField("claim-id", rc.claim.GetClaimId()).
 		WithField("claim-epoch", rc.claim.GetEpoch()).
 		Info("execution claim lease expired, reclaiming")
-	now := time.Now()
 	var placement *forge_worker.Placement
 	if c.conf.GetWorkerObjectKey() != "" {
 		placement = &forge_worker.Placement{

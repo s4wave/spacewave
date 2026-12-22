@@ -2,6 +2,7 @@ package execution_controller
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -62,6 +63,10 @@ type Controller struct {
 	// reclaimRoutine reclaims the Execution once the lease of a claim this
 	// controller cannot run under expires.
 	reclaimRoutine *routine.StateRoutineContainer[*reclaimableClaim]
+	// endedClaim is the last claim whose run returned before its routine was
+	// canceled. ProcessState does not start that epoch again, even if a late
+	// renewal commits, because the exited routine would ignore the same state.
+	endedClaim atomic.Pointer[forge_execution.Claim]
 	// cancelCtx closes once durable cancellation is observed, including for late listeners.
 	cancelCtx context.Context
 	// cancel signals durable cancellation independently of controller restarts.
@@ -291,9 +296,12 @@ func (c *Controller) processExecutionState(
 	// fence of its Lease. A restarted controller derives the id of its previous
 	// run's claim, so a matching id alone does not show a live holder. Observe any
 	// other claim without starting its target, and reclaim the Execution once its
-	// lease expires.
+	// lease expires. That includes a claim whose run already ended without settling
+	// the Execution: its routine does not restart, so only a new epoch can.
 	claim := exState.GetClaim()
-	if claim.GetClaimId() != c.claimID || claim.LeaseExpired(time.Now().Add(forge_execution.ClaimClockSkew)) {
+	ended := c.endedClaim.Load()
+	runEnded := ended != nil && ended.GetClaimId() == claim.GetClaimId() && ended.GetEpoch() == claim.GetEpoch()
+	if claim.GetClaimId() != c.claimID || runEnded || claim.LeaseExpired(time.Now().Add(forge_execution.ClaimClockSkew)) {
 		le.Debug("observing execution claim this controller cannot run under")
 		reclaimable = &reclaimableClaim{peerID: peerID, claim: claim}
 		return nil, reclaimable, true, nil
