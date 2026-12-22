@@ -1189,8 +1189,8 @@ func minWake(a, b uint64) uint64 {
 // Cost: one sequential read of the named roots and of the down pages left,
 // one list read per root, and one per distinct block a slice's down pages
 // name, in batches, once per collector and again after each reopen. Each
-// slice reads at most sliceRecords roots or pages, and holds the writer only
-// to commit.
+// slice reads at most sliceRecords roots, or slicePairs keys of down pages
+// and at least one page, and holds the writer only to commit.
 func (c *Collector) seed(ctx context.Context, past func() bool, res *CollectResult) (bool, error) {
 	// Seed the named roots first.
 	if c.seeded {
@@ -1210,7 +1210,7 @@ func (c *Collector) seed(ctx context.Context, past func() bool, res *CollectResu
 
 	// Then seed the down pages not netted yet.
 	more, err := viewSlices(ctx, c, c.upkeep, &c.seedDown, past, &c.page, func(rec *Records, page *keyPage, from uint64) error {
-		return rec.readDownKeys(ctx, page, from, c.share(sliceRecords))
+		return rec.readDownKeys(ctx, page, from, c.share(slicePairs))
 	}, func(rec *Records, _ block.StoreOps, from uint64, page *keyPage) (uint64, bool, error) {
 		return c.seedDownSlice(ctx, rec, res, from, page)
 	})
@@ -1390,11 +1390,14 @@ func (c *Collector) seedRootSlice(ctx context.Context, rec *Records, res *Collec
 	return page.resume(from), page.full, nil
 }
 
-// readDownKeys reads into p the distinct block keys of up to n down pages
-// from the later of the down sequence from and the down cursor, before which
-// every page is netted and deleted, with the last page's key as p's last and
-// whether more pages follow. It reuses p's buffers.
-func (r *Records) readDownKeys(ctx context.Context, p *keyPage, from uint64, n int) error {
+// readDownKeys reads into p the distinct block keys of the down pages from
+// the later of the down sequence from and the down cursor, before which every
+// page is netted and deleted, with the last page's key as p's last and whether
+// more pages follow. It takes whole pages until budget keys, the first whatever
+// its size: the slice that decides p may run again on each conflict, so a page
+// of keys that takes long to decide might never commit beside a busy writer.
+// It reuses p's buffers.
+func (r *Records) readDownKeys(ctx context.Context, p *keyPage, from uint64, budget int) error {
 	// Start past the netted pages.
 	state, err := r.GetState(ctx)
 	if err != nil {
@@ -1406,14 +1409,15 @@ func (r *Records) readDownKeys(ctx context.Context, p *keyPage, from uint64, n i
 	// busy World release the same blocks on many pages.
 	read, seen := 0, make(map[string]struct{})
 	return r.scanDowns(ctx, max(from, state.GetDownCursor()), func(d downPage) (bool, error) {
-		// Stop at a page past the slice.
-		if read == n {
+		// Stop at a page that would pass the budget, unless it is the first.
+		keys := countKeys(d.keys)
+		if read != 0 && read+keys > budget {
 			p.full = true
 			return false, nil
 		}
 
 		// Pass the page, keeping the blocks no earlier page of the slice named.
-		read++
+		read += keys
 		p.last = binary.BigEndian.AppendUint64(p.last[:0], d.seq)
 		return true, eachKey(d.keys, func(key []byte) error {
 			// Keep the first mention of the block.

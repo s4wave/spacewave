@@ -102,8 +102,44 @@ func TestSeedDownsPushesOwedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices := uint64(pages/sliceRecords + 1)
-	if want := slices * blocks * 2 / 3; res.Seeded == 0 || res.Seeded > want {
+	if want := uint64(st.upkeep) * blocks * 2 / 3; res.Seeded == 0 || res.Seeded > want { //nolint:gosec // small test count.
 		t.Errorf("seeded %d, want at most %d", res.Seeded, want)
+	}
+}
+
+// TestReadDownKeysStopsAtBudget checks that a seeding slice reads whole down
+// pages up to its key budget, and one page past it only when that is the
+// first, so no slice grows with the size of the down log.
+func TestReadDownKeysStopsAtBudget(t *testing.T) {
+	// Log pages of 10 distinct keys each.
+	const pages, pageKeys = 20, 10
+	ctx, st := t.Context(), newHeldTestStore()
+	err := st.Update(ctx, func(rec *Records, _ block.StoreOps) error {
+		state := &LivenessState{}
+		for i := range pages {
+			keys := make([][]byte, pageKeys)
+			for j := range keys {
+				sum := sha256.Sum256([]byte{byte(i), byte(j)})
+				keys[j] = BlockKey(block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA256, sum[:])))
+			}
+			if err := rec.appendLogs(ctx, state, time.Now(), nil, keys); err != nil {
+				return err
+			}
+		}
+		return rec.SetState(ctx, state)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Read a slice at each budget.
+	for budget, want := range map[int]int{1: 1, pageKeys: 1, 35: 3, pages * pageKeys: pages, 1000: pages} {
+		var page keyPage
+		if err := st.View(ctx, func(rec *Records) error { return rec.readDownKeys(ctx, &page, 0, budget) }); err != nil {
+			t.Fatal(err)
+		}
+		if len(page.ends) != want*pageKeys || page.full != (want < pages) {
+			t.Errorf("budget %d read %d keys, full %v, want %d pages", budget, len(page.ends), page.full, want)
+		}
 	}
 }
