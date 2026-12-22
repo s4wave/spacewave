@@ -18,6 +18,7 @@ import (
 	plugin_space_runtime "github.com/s4wave/spacewave/core/plugin/space/runtime"
 	provider "github.com/s4wave/spacewave/core/provider"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/resource/space/hostplugin"
 	"github.com/s4wave/spacewave/core/resource/space/sharingstate"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
@@ -1035,41 +1036,50 @@ func loadSharingParticipantPresentationState(
 		return state
 	}
 
-	// Resolve the SharedObject organization from the account cache or metadata.
-	orgID, ok := swAcc.Organizations().OwnerOf(soID)
+	// Label the members of the organization that owns the SharedObject.
+	state.AccountLabels = loadOrganizationLabels(ctx, le, swAcc, swAcc.Organizations(), soID)
+	return state
+}
+
+// loadOrganizationLabels returns the entity name of each member of the
+// organization that owns a SharedObject, by account ID. It returns nil when no
+// organization owns it or its members cannot be read.
+func loadOrganizationLabels(
+	ctx context.Context,
+	le *logrus.Entry,
+	swAcc *provider_spacewave.ProviderAccount,
+	orgs *organizations.Organizations,
+	soID string,
+) map[string]string {
+	// Resolve the organization from the loaded list or the SharedObject metadata.
+	orgID, ok := orgs.OwnerOf(soID)
 	if !ok {
 		meta, err := swAcc.GetSharedObjectMetadata(ctx, soID)
 		if err != nil {
 			le.WithError(err).WithField("so-id", soID).Warn("failed to load space metadata for participant presentation")
-			return state
+			return nil
 		}
 		if meta.GetOwnerType() != sobject.OwnerTypeOrganization || meta.GetOwnerId() == "" {
-			return state
+			return nil
 		}
 		orgID = meta.GetOwnerId()
 	}
 
-	// Load organization members to map account identities to display labels.
-	org, err := swAcc.Organizations().Snapshot(ctx, orgID)
+	// Read its members.
+	org, err := orgs.Snapshot(ctx, orgID)
 	if err != nil {
 		le.WithError(err).WithField("org-id", orgID).Warn("failed to load organization snapshot for participant presentation")
-		return state
-	}
-	if len(org.Info.GetMembers()) == 0 {
-		return state
+		return nil
 	}
 
-	// Build labels from the organization members with complete identities.
-	state.AccountLabels = make(map[string]string, len(org.Info.GetMembers()))
+	// Label the members with complete identities.
+	labels := make(map[string]string, len(org.Info.GetMembers()))
 	for _, member := range org.Info.GetMembers() {
-		accountID := member.GetSubjectId()
-		entityID := member.GetEntityId()
-		if accountID == "" || entityID == "" {
-			continue
+		if member.GetSubjectId() != "" && member.GetEntityId() != "" {
+			labels[member.GetSubjectId()] = member.GetEntityId()
 		}
-		state.AccountLabels[accountID] = entityID
 	}
-	return state
+	return labels
 }
 
 // SetAppPluginIDs supplies application composition before the resource is published.
