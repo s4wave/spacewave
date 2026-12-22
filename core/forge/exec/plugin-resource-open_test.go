@@ -3,6 +3,7 @@ package space_exec
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,9 +28,13 @@ func (silentPluginInvoker) InvokeMethod(_, _ string, strm srpc.Stream) (bool, er
 func TestPluginExecFailsWhenResourceServiceIsSilent(t *testing.T) {
 	// Serve a plugin whose Resource service accepts streams and stays silent.
 	client := NewSRPCPluginExecServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(silentPluginInvoker{}))))
+
+	// Run the bridge against it with a short open bound, counting its loads.
 	const bound = 300 * time.Millisecond
+	var loads atomic.Int32
 	registry := NewRegistry()
 	registry.Register(PluginExecConfigID, newPluginExecHandlerWithOpenTimeout(nil, func(context.Context, bus.Bus, string, func() error) (SRPCPluginExecServiceClient, directive.Reference, error) {
+		loads.Add(1)
 		return client, nil, nil
 	}, bound))
 	tb, peerID := setupIntegrationTest(t, registry)
@@ -55,6 +60,9 @@ func TestPluginExecFailsWhenResourceServiceIsSilent(t *testing.T) {
 		if !strings.Contains(failError, want) {
 			t.Fatalf("fail error %q does not contain %q", failError, want)
 		}
+	}
+	if n := loads.Load(); n != 1 {
+		t.Fatalf("silent plugin loaded %d times, want 1", n)
 	}
 	if elapsed > 10*bound {
 		t.Fatalf("execution took %s to fail, bound is %s", elapsed, bound)

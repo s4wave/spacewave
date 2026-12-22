@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/backoff"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
@@ -34,6 +35,22 @@ type pluginExecClientLoader func(
 	onWaiting func() error,
 ) (SRPCPluginExecServiceClient, directive.Reference, error)
 
+// pluginConnectAttempts bounds how many plugin instances one execution tries to
+// reach before it fails.
+const pluginConnectAttempts = 5
+
+// pluginConnectBackoff spaces the attempts. A plugin host still offers an ended
+// instance until it observes the disconnect, so an immediate retry can reach
+// the same one. Once the host drops it, the load waits for the next instance.
+var pluginConnectBackoff = &backoff.Backoff{
+	BackoffKind: backoff.BackoffKind_BackoffKind_EXPONENTIAL,
+	Exponential: &backoff.Exponential{
+		InitialInterval: 100,
+		MaxInterval:     1000,
+		Multiplier:      3,
+	},
+}
+
 // pluginExecHandler forwards execution to a plugin-owned controller.
 type pluginExecHandler struct {
 	// b resolves the plugin runtime and World ObjectType services.
@@ -55,7 +72,48 @@ type pluginExecHandler struct {
 
 // Execute loads the target plugin, calls its PluginExecService, and forwards
 // logs and outputs back to Forge.
+//
+// A plugin that goes away before it is sent the execution, as when a redeploy
+// replaces its process, is loaded and tried again up to pluginConnectAttempts
+// times. Execute never sends the execution again once a plugin was sent it, as
+// that plugin may have written to the World, and a silent plugin already used
+// its open bound. The Execution controller decides what those failures mean.
 func (h *pluginExecHandler) Execute(ctx context.Context) error {
+	// Try the plugin's current instance until one takes the execution.
+	bo := pluginConnectBackoff.Construct()
+	for attempt := 1; ; attempt++ {
+		// Run the execution unless the plugin goes away first.
+		err := h.executeOnce(ctx)
+		var disconnect *pluginDisconnectError
+		if !errors.As(err, &disconnect) {
+			return err
+		}
+		if attempt == pluginConnectAttempts {
+			return errors.Wrapf(err, "plugin %q went away on each of %d attempts", h.conf.GetPluginId(), attempt)
+		}
+
+		// Report the lost instance and the wait before the next one.
+		delay := bo.NextBackOff()
+		h.le.WithError(err).
+			WithField("plugin-id", h.conf.GetPluginId()).
+			WithField("attempt", attempt).
+			WithField("retry-in", delay.String()).
+			Warn("plugin went away before execution started; retrying")
+
+		// Let the plugin host observe the disconnect before loading again.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		//gostyle:timer backoff
+		case <-time.After(delay):
+		}
+	}
+}
+
+// executeOnce runs the execution on the plugin's current instance, holding the
+// instance until it returns. It fails with a pluginDisconnectError only when
+// the instance went away before it was sent the execution.
+func (h *pluginExecHandler) executeOnce(ctx context.Context) error {
 	// Retain the plugin service while recording any load wait on the Execution.
 	var waited bool
 	client, ref, err := h.load(ctx, h.b, h.conf.GetPluginId(), func() error {

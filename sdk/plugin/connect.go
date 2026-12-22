@@ -95,14 +95,24 @@ func connectPluginResources(ctx context.Context, b bus.Bus, pluginID, instanceKe
 	)
 }
 
+// isTransientPluginResourceClientInitError reports whether the plugin went away
+// before it answered the Resource client open.
 func isTransientPluginResourceClientInitError(err error) bool {
+	return IsPluginDisconnect(err) && strings.Contains(err.Error(), "receive resource client init")
+}
+
+// IsPluginDisconnect reports whether err reads as the connection to a plugin
+// ending, as when a redeploy replaces the plugin process. The cause arrives as
+// text from the far side of an RPC, so the check matches text. A canceled
+// caller reads the same way: check the caller's context first.
+func IsPluginDisconnect(err error) bool {
+	// A nil error is a live connection.
 	if err == nil {
 		return false
 	}
+
+	// Match the ways a stream reports that its peer ended.
 	msg := err.Error()
-	if !strings.Contains(msg, "receive resource client init") {
-		return false
-	}
 	return strings.Contains(msg, "context canceled") ||
 		strings.Contains(msg, "stream reset") ||
 		strings.Contains(msg, "EOF")

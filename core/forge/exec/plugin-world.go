@@ -10,8 +10,33 @@ import (
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	forge_target "github.com/s4wave/spacewave/forge/target"
+	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
 	sdk_world "github.com/s4wave/spacewave/sdk/world"
 )
+
+// pluginDisconnectError reports that the plugin went away while the bridge was
+// connecting to it. The plugin was never sent the execution request, so running
+// the execution again on the plugin's next instance repeats no work.
+type pluginDisconnectError struct {
+	err error
+}
+
+// Error returns the connection failure.
+func (e *pluginDisconnectError) Error() string { return e.err.Error() }
+
+// Unwrap returns the connection failure.
+func (e *pluginDisconnectError) Unwrap() error { return e.err }
+
+// markPluginDisconnect returns err as a pluginDisconnectError when the plugin's
+// end caused it, and unchanged otherwise. Call it only on failures from before
+// the execution request is sent. A canceled ctx is the caller ending the
+// execution, never the plugin.
+func markPluginDisconnect(ctx context.Context, err error) error {
+	if ctx.Err() != nil || !s4wave_plugin.IsPluginDisconnect(err) {
+		return err
+	}
+	return &pluginDisconnectError{err: err}
+}
 
 // defaultPluginResourceOpenTimeout bounds how long a plugin may take to answer
 // the Resource client open after it reported ready. An answering plugin replies
@@ -22,7 +47,8 @@ const defaultPluginResourceOpenTimeout = 30 * time.Second
 // The bound covers only the open: the returned client lives as long as ctx, so
 // a long execution is not cut off. A plugin that stays silent fails with a
 // cause identifying the plugin, instead of leaving the execution RUNNING
-// forever.
+// forever. A plugin that goes away during the open fails with a
+// pluginDisconnectError.
 func (h *pluginExecHandler) openPluginResources(ctx context.Context, client SRPCPluginExecServiceClient) (*resource_client.Client, error) {
 	// Cancel the open with a cause once the bound passes. The client keeps the
 	// derived context, so the client is released only when the execution
@@ -51,7 +77,7 @@ func (h *pluginExecHandler) openPluginResources(ctx context.Context, client SRPC
 		if fired && ctx.Err() == nil && cause != nil {
 			return nil, cause
 		}
-		return nil, errors.Wrap(err, "connect plugin execution resources")
+		return nil, markPluginDisconnect(ctx, errors.Wrap(err, "connect plugin execution resources"))
 	}
 
 	// Retire the open context with the client, which owns the stream from here.
@@ -65,7 +91,8 @@ func (h *pluginExecHandler) openPluginResources(ctx context.Context, client SRPC
 
 // executeWithWorld lends the execution's World through a client-owned Resource
 // tree, writing as the execution's plugin. Closing the client withdraws the
-// capability and joins outstanding RPCs.
+// capability and joins outstanding RPCs. A plugin that goes away before it is
+// sent req fails with a pluginDisconnectError.
 func (h *pluginExecHandler) executeWithWorld(ctx context.Context, client SRPCPluginExecServiceClient, req *PluginExecRequest) error {
 	// Resolve the World already granted to this execution.
 	input, ok := h.inputs["world"].(forge_target.InputValueWorld)
@@ -114,7 +141,7 @@ func (h *pluginExecHandler) executeWithWorld(ctx context.Context, client SRPCPlu
 	// Attach the engine for this request only. Persisted targets contain no IDs.
 	engineID, err := resources.AttachResourceTree(ctx, "forge-world", engine.GetMux())
 	if err != nil {
-		return errors.Wrap(err, "attach plugin execution World")
+		return markPluginDisconnect(ctx, errors.Wrap(err, "attach plugin execution World"))
 	}
 	req.AttachedEngineResourceId = engineID
 	return h.executeClient(ctx, NewSRPCPluginExecServiceClient(rootClient), req)
