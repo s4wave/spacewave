@@ -9,7 +9,6 @@ import (
 	"github.com/s4wave/spacewave/core/provider"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/net/crypto"
-	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
 // GetProviderCapabilities reports the hosted features supported by Spacewave Cloud.
@@ -49,11 +48,11 @@ func (a *ProviderAccount) RenameSharedObject(ctx context.Context, soID, displayN
 // earlier ones; a refusal rejects them all.
 func (a *ProviderAccount) ResolveJoinRequest(ctx context.Context, spaceID, peerID string, grant bool) error {
 	// Collect the peer's pending mailbox entries.
-	entries, err := a.GetPendingMailboxEntriesCached(ctx, spaceID)
+	entries, err := a.mailbox.Pending(ctx, spaceID)
 	if err != nil {
 		return err
 	}
-	entries = slices.DeleteFunc(slices.Clone(entries), func(entry *s4wave_provider_spacewave.MailboxEntryInfo) bool {
+	entries = slices.DeleteFunc(slices.Clone(entries), func(entry *api.MailboxEntry) bool {
 		return entry.GetPeerId() != peerID
 	})
 	if len(entries) == 0 {
@@ -61,12 +60,12 @@ func (a *ProviderAccount) ResolveJoinRequest(ctx context.Context, spaceID, peerI
 	}
 
 	// Decide each entry, accepting only the newest on a grant.
-	newest := slices.MaxFunc(entries, func(x, y *s4wave_provider_spacewave.MailboxEntryInfo) int {
+	newest := slices.MaxFunc(entries, func(x, y *api.MailboxEntry) int {
 		return cmp.Compare(x.GetId(), y.GetId())
 	})
 	for _, entry := range entries {
 		accept := grant && entry == newest
-		if err := a.ProcessMailboxEntry(ctx, spaceID, entry.GetId(), accept); err != nil {
+		if err := a.mailbox.Decide(ctx, spaceID, entry.GetId(), accept); err != nil {
 			return err
 		}
 	}

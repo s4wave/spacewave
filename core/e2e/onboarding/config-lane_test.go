@@ -20,6 +20,7 @@ import (
 	"github.com/aperturerobotics/util/ulid"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/mailbox"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
@@ -175,7 +176,9 @@ func joinLaneSpace(
 	if err != nil {
 		t.Fatal(err)
 	}
-	account.TrackMailboxRequest(soID, inviteID, peerID, "pending")
+	request := mailbox.Request{SpaceID: soID, InviteID: inviteID, PeerID: peerID}
+	requests := account.Mailbox()
+	requests.SetRequestStatus(request, "pending")
 	resp, err := cli.SubmitMailboxEntry(ctx, soID, &api.SubmitMailboxEntryRequest{
 		InviteId:     inviteID,
 		Token:        msg.GetToken(),
@@ -186,7 +189,7 @@ func joinLaneSpace(
 	}
 	status := resp.GetStatus()
 	if status != "accepted" {
-		status, err = account.WaitMailboxRequestDecision(ctx, soID, inviteID, peerID)
+		status, err = requests.WaitDecision(ctx, request)
 		if err != nil {
 			t.Fatal(err)
 		}

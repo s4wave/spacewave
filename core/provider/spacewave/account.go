@@ -22,10 +22,8 @@ import (
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/provider/spacewave/emailcache"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
-	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxcache"
-	"github.com/s4wave/spacewave/core/provider/spacewave/mailboxrequest"
+	"github.com/s4wave/spacewave/core/provider/spacewave/mailbox"
 	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
-	"github.com/s4wave/spacewave/core/provider/spacewave/seedflight"
 	"github.com/s4wave/spacewave/core/provider/spacewave/selfenrollmentrun"
 	"github.com/s4wave/spacewave/core/provider/spacewave/snapshotcache"
 	"github.com/s4wave/spacewave/core/provider/spacewave/synctelemetry"
@@ -173,12 +171,8 @@ type ProviderAccount struct {
 	pendingParticipantSyncs *keyed.Keyed[pendingParticipantSyncKey, struct{}]
 	// memberSessionSyncs serializes member session add/remove reconciliation work.
 	memberSessionSyncs *keyed.Keyed[memberSessionSyncKey, struct{}]
-	// mailboxAutoEntriesMtx guards mailboxAutoEntries.
-	mailboxAutoEntriesMtx sync.Mutex
-	// mailboxAutoEntries stores pending owner-side mailbox auto-process payloads.
-	mailboxAutoEntries map[mailboxAutoProcessKey]*api.MailboxEntry
-	// mailboxAutoProcessors serializes owner-side mailbox auto-processing.
-	mailboxAutoProcessors *keyed.Keyed[mailboxAutoProcessKey, struct{}]
+	// mailbox holds the invite redemptions waiting in the cloud.
+	mailbox *mailbox.Mailbox
 	// cdnRootChangedMtx guards cdnRootChangedCbs.
 	cdnRootChangedMtx sync.Mutex
 	// cdnRootChangedCbs fans out cdn-root-changed session WS frames to
@@ -287,12 +281,6 @@ type accountState struct {
 	cachedEmailsValid bool
 	// sharedObjectMetadata caches full shared-object metadata by SO ID.
 	sharedObjectMetadata map[string]*sharedObjectMetadataState
-	// pendingMailboxCache caches owner-visible pending mailbox metadata by SO ID.
-	pendingMailboxCache *mailboxcache.Store
-	// pendingMailboxSeeds coordinates one mailbox seed fetch per SO ID.
-	pendingMailboxSeeds map[string]*seedflight.Seed
-	// mailboxRequests tracks invitee-visible cloud invite mailbox decisions.
-	mailboxRequests mailboxrequest.Tracker
 }
 
 // buildProviderAccountTracker builds a new providerAccountTracker for an account id.
@@ -549,25 +537,12 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	)
 	acc.memberSessionSyncs = memberSessionSyncs
 
-	// Build the SharedObject and mailbox auto-processing managers.
+	// Build the SharedObject manager.
 	acc.sobjects = keyed.NewKeyedRefCountWithLogger(
 		acc.buildSharedObjectTracker,
 		le,
 		keyed.WithRetry[string, *sobjectTracker](providerBackoff),
 	)
-	var mailboxAutoProcessors *keyed.Keyed[mailboxAutoProcessKey, struct{}]
-	mailboxAutoProcessors = keyed.NewKeyedWithLogger(
-		acc.buildMailboxAutoProcessRoutine,
-		le.WithField("subsystem", "mailbox-auto-process"),
-		keyed.WithRetry[mailboxAutoProcessKey, struct{}](providerBackoff),
-		keyed.WithExitCb(func(key mailboxAutoProcessKey, _ keyed.Routine, _ struct{}, err error) {
-			if err == nil {
-				acc.clearMailboxAutoProcessEntry(key)
-				mailboxAutoProcessors.RemoveKey(key)
-			}
-		}),
-	)
-	acc.mailboxAutoProcessors = mailboxAutoProcessors
 
 	// Build the Session tracker manager.
 	acc.sessions = keyed.NewKeyedRefCountWithLogger(
@@ -596,9 +571,9 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	acc.sobjects.SetContext(ctx, true)
 	defer acc.sobjects.ClearContext()
 
-	// Start mailbox auto-processing.
-	acc.mailboxAutoProcessors.SetContext(ctx, true)
-	defer acc.mailboxAutoProcessors.ClearContext()
+	// Start deciding received mailbox entries.
+	acc.mailbox.SetContext(ctx)
+	defer acc.mailbox.ClearContext()
 
 	// Start the Session trackers.
 	acc.sessions.SetContext(ctx, true)
@@ -764,6 +739,12 @@ func (a *ProviderAccount) initCloudCaches() {
 		SyncBackoff:     providerBackoff,
 		SnapshotOptions: snapshotRefCountOptions,
 	})
+	a.mailbox = mailbox.New(a.le, mailboxOwner{a: a}, providerBackoff)
+}
+
+// Mailbox returns the invite redemptions waiting in the cloud.
+func (a *ProviderAccount) Mailbox() *mailbox.Mailbox {
+	return a.mailbox
 }
 
 // GetAccountStatus returns the current account status.

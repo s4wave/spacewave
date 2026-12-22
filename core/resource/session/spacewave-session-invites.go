@@ -108,7 +108,7 @@ func (r *SpacewaveSessionResource) ProcessMailboxEntry(
 	}
 
 	// Apply the mailbox acceptance or rejection through the account tracker.
-	if err := r.swAcc.ProcessMailboxEntry(ctx, spaceID, entryID, req.GetAccept()); err != nil {
+	if err := r.mailbox.Decide(ctx, spaceID, entryID, req.GetAccept()); err != nil {
 		return nil, err
 	}
 

@@ -7,294 +7,131 @@ import (
 	"slices"
 	"time"
 
-	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/mailbox"
 	"github.com/s4wave/spacewave/core/sobject"
 	sobject_invite "github.com/s4wave/spacewave/core/sobject/invite"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
-// mailboxAutoProcessKey identifies one mailbox entry of one Space.
-type mailboxAutoProcessKey struct {
-	soID    string
-	entryID int64
+// mailboxAccount is what deciding mailboxes needs of the account.
+type mailboxAccount interface {
+	sobject.SharedObjectProvider
+	// GetProviderID returns the ID of the account's provider.
+	GetProviderID() string
+	// GetAccountID returns the account's ID.
+	GetAccountID() string
+	// GetSessionClient returns the client that signs for the account.
+	GetSessionClient() (*SessionClient, error)
+	// EnsureSharedObjectListLoaded waits until the object list is loaded.
+	EnsureSharedObjectListLoaded(ctx context.Context) error
+	// canMutateCloudObjects reports whether the account may change cloud
+	// objects.
+	canMutateCloudObjects() bool
 }
 
-// invalidMailboxEntryError marks a mailbox entry that can never be accepted,
-// which the owner session rejects so the queue drains.
-type invalidMailboxEntryError struct {
-	err error
+// mailboxSpace is what admitting a redeemer needs of the Space.
+type mailboxSpace interface {
+	sobject.InviteHost
+	// AddParticipantWithBundle adds a participant and returns its grant, or nil
+	// when it already held the role.
+	AddParticipantWithBundle(
+		ctx context.Context,
+		peerID string,
+		pub crypto.PubKey,
+		bundle *peer.PeerKeyBundle,
+		role sobject.SOParticipantRole,
+		entityID, username string,
+	) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error)
 }
 
-// Error returns the reason the entry is invalid.
-func (e *invalidMailboxEntryError) Error() string {
-	return e.err.Error()
+// mailboxOwner decides the mailboxes of the Spaces its account owns.
+type mailboxOwner struct {
+	// a is the account.
+	a mailboxAccount
 }
 
-// Unwrap returns the reason the entry is invalid.
-func (e *invalidMailboxEntryError) Unwrap() error {
-	return e.err
+// CanDecide reports whether the account may change cloud objects.
+func (o mailboxOwner) CanDecide() bool {
+	return o.a.canMutateCloudObjects()
 }
 
-// ProcessMailboxEntry accepts or rejects a mailbox entry for a cloud space.
-//
-// Accepting or rejecting is the owner's decision: an accept admits the
-// redeemer of any usable invite, whatever conditions the invite carries.
-func (a *ProviderAccount) ProcessMailboxEntry(
-	ctx context.Context,
-	soID string,
-	entryID int64,
-	accept bool,
-) error {
-	// Validate the mailbox target and authenticated client.
-	if soID == "" {
-		return errors.New("shared object id is required")
+// FetchPending reads the pending entries of a Space's mailbox, or none when the
+// cloud refuses the account that mailbox.
+func (o mailboxOwner) FetchPending(ctx context.Context, soID string) ([]*api.MailboxEntry, error) {
+	// Resolve the client to sign with.
+	cli, err := o.a.GetSessionClient()
+	if err != nil {
+		return nil, err
 	}
-	if entryID == 0 {
-		return errors.New("entry id is required")
+
+	// Read the mailbox.
+	resp, err := cli.GetMailboxEntries(ctx, soID)
+	if err != nil && !isMailboxAccessDeniedCloudError(err) {
+		return nil, err
 	}
-	cli, err := a.GetSessionClient()
+	return resp.GetEntries(), nil
+}
+
+// Settle records the decision of an entry in the cloud.
+func (o mailboxOwner) Settle(ctx context.Context, soID string, entryID int64, accept bool) error {
+	cli, err := o.a.GetSessionClient()
 	if err != nil {
 		return err
 	}
-
-	// Load the pending mailbox snapshot.
-	resp, err := a.getPendingMailboxResponseCached(ctx, soID)
-	if err != nil {
-		return err
-	}
-
-	// Resolve the requested mailbox entry.
-	var entry *api.MailboxEntry
-	for _, candidate := range resp.GetEntries() {
-		if candidate.GetId() == entryID {
-			entry = candidate
-			break
-		}
-	}
-	if entry == nil {
-		return errors.New("mailbox entry not found")
-	}
-
-	// Apply the requested accept or reject action.
-	if !accept {
-		return a.rejectMailboxEntry(ctx, cli, soID, entry)
-	}
-	return a.acceptMailboxEntry(ctx, cli, soID, entry, false)
+	_, err = cli.ProcessMailboxEntry(ctx, soID, &api.ProcessMailboxEntryRequest{Id: entryID, Accept: accept})
+	return err
 }
 
-// processPendingMailboxEntries processes the current pending mailbox queue for
-// an owned cloud space.
-func (a *ProviderAccount) processPendingMailboxEntries(
-	ctx context.Context,
-	soID string,
-) error {
-	// Validate mailbox processing authority.
-	if soID == "" {
-		return errors.New("shared object id is required")
-	}
-	if !a.canAccessOwnerMailbox() {
-		return nil
-	}
-	cli, err := a.GetSessionClient()
-	if err != nil {
-		return err
-	}
-
-	// Load pending entries and process them in order.
-	resp, err := a.getPendingMailboxResponseCached(ctx, soID)
-	if err != nil {
-		return err
-	}
-
-	// Decide each pending entry under its invite's conditions.
-	for _, entry := range resp.GetEntries() {
-		if err := a.autoProcessMailboxEntry(ctx, cli, soID, entry); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// setMailboxAutoProcessEntry stores the entry an auto-process routine decides.
-func (a *ProviderAccount) setMailboxAutoProcessEntry(key mailboxAutoProcessKey, entry *api.MailboxEntry) {
-	a.mailboxAutoEntriesMtx.Lock()
-	if a.mailboxAutoEntries == nil {
-		a.mailboxAutoEntries = make(map[mailboxAutoProcessKey]*api.MailboxEntry)
-	}
-	a.mailboxAutoEntries[key] = entry.CloneVT()
-	a.mailboxAutoEntriesMtx.Unlock()
-}
-
-// getMailboxAutoProcessEntry returns a copy of the stored entry, or nil.
-func (a *ProviderAccount) getMailboxAutoProcessEntry(key mailboxAutoProcessKey) *api.MailboxEntry {
-	// Copy the entry under the lock.
-	a.mailboxAutoEntriesMtx.Lock()
-	defer a.mailboxAutoEntriesMtx.Unlock()
-	if entry := a.mailboxAutoEntries[key]; entry != nil {
-		return entry.CloneVT()
-	}
-	return nil
-}
-
-// clearMailboxAutoProcessEntry forgets the stored entry.
-func (a *ProviderAccount) clearMailboxAutoProcessEntry(key mailboxAutoProcessKey) {
-	a.mailboxAutoEntriesMtx.Lock()
-	delete(a.mailboxAutoEntries, key)
-	a.mailboxAutoEntriesMtx.Unlock()
-}
-
-// buildMailboxAutoProcessRoutine builds the keyed owner-side mailbox processor.
-func (a *ProviderAccount) buildMailboxAutoProcessRoutine(key mailboxAutoProcessKey) (keyed.Routine, struct{}) {
-	return func(ctx context.Context) error {
-		// Validate the keyed auto-process request.
-		if key.soID == "" || key.entryID == 0 {
-			return nil
-		}
-		if !a.canAccessOwnerMailbox() {
-			return nil
-		}
-
-		// Load the queued mailbox entry and authenticated client.
-		entry := a.getMailboxAutoProcessEntry(key)
-		if entry == nil {
-			return nil
-		}
-		cli, err := a.GetSessionClient()
-		if err != nil {
-			return err
-		}
-
-		// Process the queued entry and preserve cancellation errors.
-		if err := a.autoProcessMailboxEntry(ctx, cli, key.soID, entry); err != nil {
-			if errors.Is(err, context.Canceled) {
-				return err
-			}
-			a.le.WithError(err).
-				WithField("sobject-id", key.soID).
-				WithField("entry-id", key.entryID).
-				Debug("live mailbox auto-process failed")
-			return err
-		}
-		return nil
-	}, struct{}{}
-}
-
-// triggerMailboxEntryAutoProcess queues the owner-side decision of a
-// newly observed pending mailbox entry received via ws notify. Non-pending
-// events are ignored. Non-owner sessions that receive an event will no-op.
-func (a *ProviderAccount) triggerMailboxEntryAutoProcess(
-	_ context.Context,
-	soID string,
-	entry *api.MailboxEntry,
-) {
-	// Only an owner session decides pending entries.
-	if entry == nil || soID == "" || entry.GetStatus() != "pending" {
-		return
-	}
-	if !a.canAccessOwnerMailbox() {
-		return
-	}
-
-	// Store the entry and start its routine.
-	key := mailboxAutoProcessKey{
-		soID:    soID,
-		entryID: entry.GetId(),
-	}
-	a.setMailboxAutoProcessEntry(key, entry)
-	a.mailboxAutoProcessors.SetKey(key, false)
-}
-
-// autoProcessMailboxEntry decides a pending mailbox entry under its invite's
-// conditions. It accepts an entry the invite admits, rejects an invalid or
-// refused entry so the queue drains, and leaves a join request pending for
-// the owner.
-func (a *ProviderAccount) autoProcessMailboxEntry(
-	ctx context.Context,
-	cli *SessionClient,
-	soID string,
-	entry *api.MailboxEntry,
-) error {
-	// Try the conditional accept before rejecting invalid entries.
-	err := a.acceptMailboxEntry(ctx, cli, soID, entry, true)
-	var invalidErr *invalidMailboxEntryError
-	if !errors.As(err, &invalidErr) {
-		return err
-	}
-	return a.rejectMailboxEntry(ctx, cli, soID, entry)
-}
-
-// rejectMailboxEntry rejects a mailbox entry and removes it from the local queue.
-func (a *ProviderAccount) rejectMailboxEntry(
-	ctx context.Context,
-	cli *SessionClient,
-	soID string,
-	entry *api.MailboxEntry,
-) error {
-	if _, err := cli.ProcessMailboxEntry(ctx, soID, &api.ProcessMailboxEntryRequest{
-		Id:     entry.GetId(),
-		Accept: false,
-	}); err != nil {
-		return err
-	}
-	a.RemovePendingMailboxEntry(soID, entry.GetId())
-	return nil
-}
-
-// acceptMailboxEntry admits the redeemer of a valid mailbox entry.
-//
-// With conditional set, the invite's conditions decide first: a refused
-// redeemer returns an invalidMailboxEntryError, and a join request awaiting
-// approval stays pending without a decision.
-func (a *ProviderAccount) acceptMailboxEntry(
-	ctx context.Context,
-	cli *SessionClient,
-	soID string,
-	entry *api.MailboxEntry,
-	conditional bool,
-) error {
+// Admit adds the redeemer of a valid entry to the Space.
+func (o mailboxOwner) Admit(ctx context.Context, soID string, entry *api.MailboxEntry, conditional bool) (bool, error) {
 	// Mount the shared object for accepted-entry validation.
-	swSO, rel, err := a.mountSpaceSO(ctx, soID)
+	mounted, rel, err := o.mountSpace(ctx, soID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer rel()
 
 	// Resolve the owner account for targeted invitations.
 	ownerAccountID := ""
 	if entry.GetTargetedEnvelope().SizeVT() != 0 {
+		// Ask the cloud, which knows the account the session belongs to.
+		cli, err := o.a.GetSessionClient()
+		if err != nil {
+			return false, err
+		}
 		account, err := cli.GetAccountInfo(ctx)
 		if err != nil {
-			return errors.Wrap(err, "get owner account info")
+			return false, errors.Wrap(err, "get owner account info")
 		}
 		ownerAccountID = account.GetAccountId()
 	}
 
 	// Validate the invitation and responder proof.
-	redemption, err := validateMailboxEntryForAccept(ctx, swSO.host, soID, entry, ownerAccountID)
+	redemption, err := validateMailboxEntryForAccept(ctx, mounted.GetSOHost(), soID, entry, ownerAccountID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	invite, responderPeerID := redemption.invite, redemption.peerID
 
 	// Admit, queue or refuse the redeemer under the invite's conditions.
 	if conditional && !redemption.enrolled {
-		held, err := a.heldSpaceConfigs(ctx, invite)
+		held, err := o.heldSpaceConfigs(ctx, invite)
 		if err != nil {
-			return err
+			return false, err
 		}
 		switch sobject.RedeemInvite(invite, responderPeerID.String(), held) {
 		case sobject.InviteRedemptionRefuse:
-			return &invalidMailboxEntryError{err: errors.New("invite does not admit this peer")}
+			return false, &mailbox.InvalidEntryError{Err: errors.New("invite does not admit this peer")}
 		case sobject.InviteRedemptionQueue:
-			return nil
+			return false, nil
 		}
 	}
 
 	// Add the responder participant. A new grant consumes an invite use.
-	grant, _, _, err := swSO.AddParticipantWithBundle(
+	grant, _, _, err := mounted.AddParticipantWithBundle(
 		ctx,
 		responderPeerID.String(),
 		redemption.pubKey,
@@ -304,49 +141,47 @@ func (a *ProviderAccount) acceptMailboxEntry(
 		entry.GetEntityId(),
 	)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if grant != nil {
-		if err := swSO.IncrementInviteUses(ctx, swSO.privKey, invite.GetInviteId()); err != nil {
-			return errors.Wrap(err, "increment invite uses")
+		if err := mounted.IncrementInviteUses(ctx, mounted.GetPrivKey(), invite.GetInviteId()); err != nil {
+			return false, errors.Wrap(err, "increment invite uses")
 		}
 	}
-
-	// Commit the accepted mailbox decision to the cloud.
-	if _, err := cli.ProcessMailboxEntry(ctx, soID, &api.ProcessMailboxEntryRequest{
-		Id:     entry.GetId(),
-		Accept: true,
-	}); err != nil {
-		return err
-	}
-	a.RemovePendingMailboxEntry(soID, entry.GetId())
-	return nil
+	return true, nil
 }
 
 // heldSpaceConfigs reads this account's configuration of each Space a
 // participant_of invite lists, skipping Spaces the account does not list.
-func (a *ProviderAccount) heldSpaceConfigs(ctx context.Context, invite *sobject.SOInvite) (map[string]*sobject.SharedObjectConfig, error) {
+func (o mailboxOwner) heldSpaceConfigs(ctx context.Context, invite *sobject.SOInvite) (map[string]*sobject.SharedObjectConfig, error) {
 	// Without named Spaces there is nothing to read.
 	ids := invite.GetParticipantOf().GetSharedObjectIds()
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	// Read each named Space the account lists from its own copy.
-	if err := a.EnsureSharedObjectListLoaded(ctx); err != nil {
+	// Load the account's list.
+	if err := o.a.EnsureSharedObjectListLoaded(ctx); err != nil {
 		return nil, err
 	}
+	list, rel, err := o.a.AccessSharedObjectList(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rel()
+
+	// Read each named Space it holds from the account's own copy.
 	named := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		named[id] = struct{}{}
 	}
 	held := make(map[string]*sobject.SharedObjectConfig, len(ids))
-	for _, listed := range a.soListCtr.GetValue().GetSharedObjects() {
+	for _, listed := range list.GetValue().GetSharedObjects() {
 		id := listed.GetRef().GetProviderResourceRef().GetId()
 		if _, ok := named[id]; !ok {
 			continue
 		}
-		config, err := a.readSpaceConfig(ctx, id)
+		config, err := o.readSpaceConfig(ctx, id)
 		if err != nil {
 			return nil, errors.Wrapf(err, "read held space %s", id)
 		}
@@ -356,20 +191,38 @@ func (a *ProviderAccount) heldSpaceConfigs(ctx context.Context, invite *sobject.
 }
 
 // readSpaceConfig reads the current configuration of a Space this account holds.
-func (a *ProviderAccount) readSpaceConfig(ctx context.Context, soID string) (*sobject.SharedObjectConfig, error) {
+func (o mailboxOwner) readSpaceConfig(ctx context.Context, soID string) (*sobject.SharedObjectConfig, error) {
 	// Mount the Space.
-	swSO, rel, err := a.mountSpaceSO(ctx, soID)
+	mounted, rel, err := o.mountSpace(ctx, soID)
 	if err != nil {
 		return nil, err
 	}
 	defer rel()
 
 	// Read its current configuration from the host state.
-	state, err := swSO.host.getHostState(ctx)
+	state, err := mounted.GetSOHost().GetHostState(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return state.GetConfig(), nil
+}
+
+// mountSpace mounts a Space of the account.
+func (o mailboxOwner) mountSpace(ctx context.Context, soID string) (mailboxSpace, func(), error) {
+	// Mount the shared object.
+	ref := sobject.NewSharedObjectRef(o.a.GetProviderID(), o.a.GetAccountID(), soID, SobjectBlockStoreID(soID))
+	so, rel, err := o.a.MountSharedObject(ctx, ref, nil)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "mount shared object")
+	}
+
+	// Require one that can admit participants.
+	mounted, ok := so.(mailboxSpace)
+	if !ok {
+		rel()
+		return nil, nil, errors.New("unexpected shared object type")
+	}
+	return mounted, rel, nil
 }
 
 // mailboxRedemption is a mailbox entry that validated against the Space.
@@ -389,10 +242,10 @@ type mailboxRedemption struct {
 
 // validateMailboxEntryForAccept checks a mailbox entry against the Space state
 // host holds and returns the redemption it describes. An entry that can never
-// be accepted returns an invalidMailboxEntryError.
+// be accepted returns an mailbox.InvalidEntryError.
 func validateMailboxEntryForAccept(
 	ctx context.Context,
-	host *cloudSOHost,
+	host *sobject.SOHost,
 	soID string,
 	entry *api.MailboxEntry,
 	ownerAccountID string,
@@ -402,28 +255,28 @@ func validateMailboxEntryForAccept(
 		return nil, errors.New("mailbox entry is required")
 	}
 	if entry.GetAccountId() == "" {
-		return nil, &invalidMailboxEntryError{err: errors.New("mailbox entry account_id is required")}
+		return nil, &mailbox.InvalidEntryError{Err: errors.New("mailbox entry account_id is required")}
 	}
 	joinResp := entry.GetJoinResponse()
 	responderPeerID, responderPub, err := sobject_invite.ValidateJoinResponse(joinResp)
 	if err != nil {
-		return nil, &invalidMailboxEntryError{err: err}
+		return nil, &mailbox.InvalidEntryError{Err: err}
 	}
 	if responderPeerID.String() != entry.GetPeerId() {
-		return nil, &invalidMailboxEntryError{err: errors.New("mailbox entry peer_id does not match join response")}
+		return nil, &mailbox.InvalidEntryError{Err: errors.New("mailbox entry peer_id does not match join response")}
 	}
 	if joinResp.GetInviteId() != entry.GetInviteId() {
-		return nil, &invalidMailboxEntryError{err: errors.New("mailbox entry invite_id does not match join response")}
+		return nil, &mailbox.InvalidEntryError{Err: errors.New("mailbox entry invite_id does not match join response")}
 	}
 
 	// Find the redeemed invite in the current state.
-	state, err := host.getHostState(ctx)
+	state, err := host.GetHostState(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "get current shared object state")
 	}
 	invite := sobject.FindInvite(state, entry.GetInviteId())
 	if invite == nil {
-		return nil, &invalidMailboxEntryError{err: errors.New("invite not found")}
+		return nil, &mailbox.InvalidEntryError{Err: errors.New("invite not found")}
 	}
 
 	// A responder the Space already enrolled at the invite's role is accepted
@@ -440,10 +293,10 @@ func validateMailboxEntryForAccept(
 
 	// Check that the invite still admits this responder.
 	if err := sobject.ValidateInviteRedeemable(invite, responderPeerID.String()); err != nil {
-		return nil, &invalidMailboxEntryError{err: err}
+		return nil, &mailbox.InvalidEntryError{Err: err}
 	}
 	if err := validateTargetedMailboxProof(entry, invite, state, soID, ownerAccountID); err != nil {
-		return nil, &invalidMailboxEntryError{err: err}
+		return nil, &mailbox.InvalidEntryError{Err: err}
 	}
 	return redemption, nil
 }
@@ -591,3 +444,22 @@ func validateTargetedMailboxInviteMessageSignature(inviteMsg *sobject.SOInviteMe
 
 	return nil
 }
+
+// isMailboxAccessDeniedCloudError reports whether the cloud refused the caller
+// owner-side mailbox access for its lifecycle or role.
+func isMailboxAccessDeniedCloudError(err error) bool {
+	// Only a refusal carries one of the codes.
+	var ce *cloudError
+	if !errors.As(err, &ce) || ce.StatusCode != 403 {
+		return false
+	}
+	switch ce.Code {
+	case "account_read_only", "insufficient_role", "rbac_denied", "subscription_required":
+		return true
+	default:
+		return false
+	}
+}
+
+// _ is a type assertion
+var _ mailbox.Owner = mailboxOwner{}

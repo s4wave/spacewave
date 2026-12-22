@@ -157,7 +157,7 @@ func (a *ProviderAccount) runSelfRejoinSweep(
 		soID := ref.GetProviderResourceRef().GetId()
 		id := soID
 		group.Go(func() error {
-			if err := a.processPendingMailboxEntries(groupCtx, id); err != nil {
+			if err := a.mailbox.DecidePending(groupCtx, id); err != nil {
 				if groupCtx.Err() != nil {
 					return groupCtx.Err()
 				}
