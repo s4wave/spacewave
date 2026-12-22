@@ -90,7 +90,7 @@ export function RecoveryPage() {
       if (!root || !token) return undefined
       using provider = await root.lookupProvider('spacewave')
       const sw = new SpacewaveProvider(provider.resourceRef)
-      return sw.recoverVerify(token, signal)
+      return await sw.recoverVerify(token, signal)
     },
     [root, token],
   )

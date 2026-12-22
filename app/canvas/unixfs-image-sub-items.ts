@@ -64,5 +64,6 @@ export async function getUnixFSImageSubItems(
   if (!directory) return listDirectory(root, directory, fragment, signal)
 
   using directoryHandle = (await root.lookupPath(directory, signal)).handle
-  return listDirectory(directoryHandle, directory, fragment, signal)
+  // Await here: returning the promise would release the handle mid-read.
+  return await listDirectory(directoryHandle, directory, fragment, signal)
 }

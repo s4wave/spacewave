@@ -40,6 +40,14 @@ describe('getUnixFSImageSubItems', () => {
       { name: 'car.txt', isDir: false },
       { name: 'dog.png', isDir: false },
     ])
+    // A released handle has no entries to read.
+    const entries = await photos.readdirAll()
+    photos.readdirAll.mockImplementation(async () => {
+      await Promise.resolve()
+      if (photos[Symbol.dispose].mock.calls.length)
+        throw new Error('resource or client was released')
+      return entries
+    })
     root.lookupPath.mockResolvedValue({ handle: photos })
 
     const items = await getUnixFSImageSubItems(
