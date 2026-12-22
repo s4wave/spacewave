@@ -46,6 +46,15 @@ func WithTableFormat(format TableFormat) Option {
 	}
 }
 
+// WithSortDir sets the directory where building a large index writes its sort
+// files, instead of the system's temporary directory. The files hold index keys
+// in plain text, and a build removes them when it ends.
+func WithSortDir(dir string) Option {
+	return func(t *Mysql) {
+		t.root.sortDir = dir
+	}
+}
+
 // NewMysql creates a handle with an optional root object cursor pointing to the
 // tree. The cursor ref can be empty to indicate a new tree.
 func NewMysql(rootCursor RootCursor, commitFn CommitFn, opts ...Option) *Mysql {

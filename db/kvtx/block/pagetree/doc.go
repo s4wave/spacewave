@@ -201,7 +201,7 @@
 // leaves up: it loads each affected leaf once, runs the chunker from that
 // leaf's first key until a new page ends where a stored page ended, writes
 // each new page once, and repeats on the level above with the changed first
-// keys. ApplyWriteBatch fills the same buffer, and ReplaceAll runs the same
+// keys. ApplyWriteBatch fills the same buffer, and a Loader runs the same
 // chunker over a sorted stream.
 //
 // Cost. A commit that changes the value of one key reads one page per level

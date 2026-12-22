@@ -66,6 +66,7 @@ func (o *SqlSetRootOp) Validate() error {
 		switch statement.GetKind() {
 		case SqlStatementKind_SQL_STATEMENT_KIND_EXEC:
 		case SqlStatementKind_SQL_STATEMENT_KIND_QUERY:
+		case SqlStatementKind_SQL_STATEMENT_KIND_LOAD:
 		default:
 			return errors.New("sql/db: invalid statement kind")
 		}
@@ -142,6 +143,13 @@ func (o *SqlSetRootOp) rebaseRoot(
 	os world.ObjectState,
 	currentRoot *bucket.ObjectRef,
 ) (*bucket.ObjectRef, error) {
+	// Refuse to replay a bulk load, whose rows the statement does not carry.
+	for _, statement := range o.GetStatements() {
+		if statement.GetKind() == SqlStatementKind_SQL_STATEMENT_KIND_LOAD {
+			return nil, world.NewOpRefusedError(errors.Wrap(ErrLoadConflict, statement.GetQuery()))
+		}
+	}
+
 	// Replay SQL statements against the current World root and capture the result.
 	var nextRoot *bucket.ObjectRef
 	err := os.AccessWorldState(ctx, currentRoot, func(root *bucket_lookup.Cursor) error {

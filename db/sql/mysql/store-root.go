@@ -21,6 +21,9 @@ type storeRoot struct {
 	// tableFormat is the format of new tables in a store without databases, or
 	// unknown for the default.
 	tableFormat TableFormat
+	// sortDir is the directory of index sorts' files, or empty for the system's
+	// temporary directory.
+	sortDir string
 }
 
 // lock takes the gate for reading or writing and returns its release.

@@ -123,12 +123,22 @@ func (t *Tx) openDatabaseLocked(ctx context.Context, name string, create, readOn
 	}
 
 	// Load the database root and retain its handle in the transaction.
-	ndb, err := NewDatabase(ctx, name, readOnly, t.root.newTableFormat(), rcs)
+	return t.loadDatabaseLocked(ctx, name, readOnly, rcs)
+}
+
+// loadDatabaseLocked opens the database root at rcs and retains its handle in
+// the transaction. The caller holds rmtx.
+func (t *Tx) loadDatabaseLocked(ctx context.Context, name string, readOnly bool, rcs *block.Cursor) (*Database, error) {
+	// Load the root.
+	db, err := NewDatabase(ctx, name, readOnly, t.root.newTableFormat(), rcs)
 	if err != nil {
 		return nil, err
 	}
-	t.openDbs[name] = ndb
-	return ndb, nil
+
+	// Give the database the store's options and retain its handle.
+	db.sortDir = t.store.sortDir
+	t.openDbs[name] = db
+	return db, nil
 }
 
 // insertDatabaseLocked adds an empty database to the catalog and returns the

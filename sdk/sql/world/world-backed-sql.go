@@ -3,9 +3,11 @@ package s4wave_sql_world
 import (
 	"context"
 	"database/sql/driver"
+	"iter"
 	"sync"
 
 	"github.com/aperturerobotics/util/csync"
+	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -259,6 +261,28 @@ func (t *worldBackedSqlTx) GetSqlOps(ctx context.Context) (hydra_sql.SqlOps, err
 	return &recordingSqlOps{tx: t, inner: ops}, nil
 }
 
+// LoadTable fills an empty table with rows in ascending primary key order. The
+// World operation does not carry the rows, so Commit fails with ErrLoadConflict
+// when another client of the World object committed since the transaction began.
+func (t *worldBackedSqlTx) LoadTable(ctx context.Context, database, table string, rows iter.Seq2[sql.Row, error]) error {
+	// Load through the database's own transaction.
+	loader, ok := t.inner.(sql_mysql.TableLoader)
+	if !ok {
+		return errors.New("sql/db: the database does not load tables in bulk")
+	}
+	if err := loader.LoadTable(ctx, database, table, rows); err != nil {
+		return err
+	}
+
+	// Record the load so the operation is never rebased without it.
+	statement, err := buildSqlStatement(SqlStatementKind_SQL_STATEMENT_KIND_LOAD, t.dsn, database+"."+table, nil)
+	if err != nil {
+		return err
+	}
+	t.statements = append(t.statements, statement)
+	return nil
+}
+
 type recordingSqlOps struct {
 	tx    *worldBackedSqlTx
 	inner hydra_sql.SqlOps
@@ -308,4 +332,5 @@ var (
 	_ hydra_sql.SqlStore       = (*WorldBackedSql)(nil)
 	_ hydra_sql.SqlTransaction = (*worldBackedSqlTx)(nil)
 	_ hydra_sql.SqlOps         = (*recordingSqlOps)(nil)
+	_ sql_mysql.TableLoader    = (*worldBackedSqlTx)(nil)
 )

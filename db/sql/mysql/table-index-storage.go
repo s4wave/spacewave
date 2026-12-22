@@ -5,15 +5,24 @@ import (
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // indexTree opens the secondary index's tree within the table transaction.
 func (t *Table) indexTree(ctx *sql.Context, index *TableIndex, write bool) (kvtx.BlockTx, error) {
+	cursor, err := t.indexCursor(index)
+	if err != nil {
+		return nil, err
+	}
+	return t.openTree(GetDbContext(ctx), index.GetKeyValue(), cursor, write)
+}
+
+// indexCursor locates the secondary index's tree in the table's block graph.
+func (t *Table) indexCursor(index *TableIndex) (*block.Cursor, error) {
 	for i, candidate := range t.root.GetIndexes() {
 		if candidate == index {
-			cursor := t.bcs.FollowSubBlock(8).FollowSubBlock(uint32(i)).FollowSubBlock(5) //nolint:gosec
-			return t.openTree(GetDbContext(ctx), index.GetKeyValue(), cursor, write)
+			return t.bcs.FollowSubBlock(8).FollowSubBlock(uint32(i)).FollowSubBlock(5), nil //nolint:gosec
 		}
 	}
 	return nil, errors.New("index is not attached to table")
@@ -21,22 +30,11 @@ func (t *Table) indexTree(ctx *sql.Context, index *TableIndex, write bool) (kvtx
 
 // secondaryKey encodes index columns, suffixing nonunique and NULL keys by row.
 func (t *Table) secondaryKey(ctx *sql.Context, index *TableIndex, row sql.Row, rowKey []byte) ([]byte, bool, error) {
-	// Encode indexed values using the table's canonical column representation.
 	ordinals, err := t.indexColumnOrdinals(index.GetColumns())
 	if err != nil {
 		return nil, false, err
 	}
-	key, hasNull, err := t.columnKey(ctx, row, ordinals, index.GetColumns())
-	if err != nil {
-		return nil, false, err
-	}
-
-	// Keep each duplicate separately while unique non-null values have one key.
-	unique := index.GetUnique() && !hasNull
-	if !unique {
-		key = append(key, rowKey...)
-	}
-	return key, unique, nil
+	return t.keyColumns(ordinals, index.GetColumns()).indexKey(ctx, index, row, rowKey)
 }
 
 // indexValue returns the value of an index entry for the row at rowKey. The row

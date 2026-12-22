@@ -81,12 +81,8 @@ func (p *databaseProvider) CreateDatabase(ctx *sql.Context, name string) error {
 
 	// Create the database and retain it in the transaction catalog.
 	rcs := transaction.insertDatabaseLocked(name)
-	db, err := NewDatabase(p.context(ctx), name, false, transaction.root.newTableFormat(), rcs)
-	if err != nil {
-		return err
-	}
-	transaction.openDbs[name] = db
-	return nil
+	_, err = transaction.loadDatabaseLocked(p.context(ctx), name, false, rcs)
+	return err
 }
 
 // DropDatabase removes a database from the current writable transaction.

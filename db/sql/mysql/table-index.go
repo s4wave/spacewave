@@ -112,6 +112,9 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 	if err != nil {
 		return err
 	}
+	next.sortDir = t.sortDir
+
+	// Add the index and its entries, and publish the table with them.
 	next.root.Indexes = append(next.root.Indexes, index)
 	next.bcs.SetBlock(next.root, true)
 	if err := next.populateIndex(ctx, index); err != nil {
@@ -123,67 +126,82 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 	return t.replaceRoot(GetDbContext(ctx), next.bcs)
 }
 
-// populateIndex builds index entries and detects duplicate unique values.
+// populateIndex builds the entries of a new index and refuses duplicate unique
+// values. The page format sorts the entries and builds the tree once. The row
+// block format sets them one at a time.
 func (t *Table) populateIndex(ctx *sql.Context, index *TableIndex) error {
-	// Open the new secondary tree once for the full table walk.
+	// Sort the entries of a page table and build the tree from them.
+	if t.root.GetFormat() == TableFormat_TABLE_FORMAT_PAGES {
+		sort, err := t.newIndexSort(index, sortBudget)
+		if err != nil {
+			return err
+		}
+		defer sort.close()
+		if err := t.eachRow(ctx, func(row sql.Row, rowKey []byte) error {
+			return sort.add(ctx, row, rowKey)
+		}); err != nil {
+			return err
+		}
+		return sort.build(ctx)
+	}
+
+	// Set each entry after checking that no row holds its unique value.
 	tree, err := t.indexTree(ctx, index, true)
 	if err != nil {
 		return err
 	}
 	defer tree.Discard()
-	for part := range t.root.GetTablePartitions() {
-		// Read the old rows with their exact stored primary keys.
-		partition, err := t.PartitionAtIndex(part)
+	return t.eachRow(ctx, func(row sql.Row, rowKey []byte) error {
+		// Encode the entry and reject one that a unique value already has.
+		key, unique, err := t.secondaryKey(ctx, index, row, rowKey)
 		if err != nil {
 			return err
 		}
-		tx, err := partition.BuildTreeTx(GetDbContext(ctx), false)
-		if err != nil {
-			return err
-		}
-		rows, err := NewTablePartitionRowIter(GetDbContext(ctx), tx, t)
-		if err != nil {
-			tx.Discard()
-			return err
-		}
-
-		// Release the row walk before moving to the next partition.
-		err = func() error {
-			defer rows.Close(ctx)
-			for {
-				// Encode the indexed values of each stored row.
-				row, primaryKey, err := rows.NextWithKey(ctx)
-				if err == io.EOF {
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				key, unique, err := t.secondaryKey(ctx, index, row, primaryKey)
-				if err != nil {
-					return err
-				}
-
-				// Reject existing non-null unique entries before setting the reference.
-				if unique {
-					exists, err := tree.Exists(GetDbContext(ctx), key)
-					if err != nil {
-						return err
-					}
-					if exists {
-						return sql.ErrDuplicateEntry.New(index.GetName())
-					}
-				}
-				if err := tree.Set(GetDbContext(ctx), key, t.root.GetFormat().indexValue(primaryKey, unique)); err != nil {
-					return err
-				}
+		if unique {
+			exists, err := tree.Exists(GetDbContext(ctx), key)
+			if err != nil {
+				return err
 			}
-		}()
+			if exists {
+				return sql.ErrDuplicateEntry.New(index.GetName())
+			}
+		}
+		return tree.Set(GetDbContext(ctx), key, t.root.GetFormat().indexValue(rowKey, unique))
+	})
+}
+
+// eachRow calls fn with every stored row and its key, in key order. The key is
+// valid only during the call.
+func (t *Table) eachRow(ctx *sql.Context, fn func(row sql.Row, rowKey []byte) error) error {
+	// Open the partition that stores every row.
+	part, err := t.rowPartition()
+	if err != nil {
+		return err
+	}
+	tree, err := part.BuildTreeTx(GetDbContext(ctx), false)
+	if err != nil {
+		return err
+	}
+	rows, err := NewTablePartitionRowIter(GetDbContext(ctx), tree, t)
+	if err != nil {
+		tree.Discard()
+		return err
+	}
+	defer rows.Close(ctx)
+
+	// Visit the rows until the walk ends.
+	for {
+		row, rowKey, err := rows.NextWithKey(ctx)
+		if err == io.EOF {
+			return nil
+		}
 		if err != nil {
+			return err
+		}
+		if err := fn(row, rowKey); err != nil {
 			return err
 		}
 	}
-	return nil
 }
 
 // DropIndex removes a secondary tree and its definition.

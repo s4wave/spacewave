@@ -17,6 +17,8 @@ var (
 	ErrEmptyTableName = errors.New("empty table name is invalid")
 	// ErrEmptyTable is returned if an empty table is found where at least one column is expected.
 	ErrEmptyTable = errors.New("empty table with no columns is invalid")
+	// ErrTableNotEmpty is returned if a bulk load finds rows in its table.
+	ErrTableNotEmpty = errors.New("table is not empty")
 	// ErrEmptyTableColumn is returned if an empty table column is found where one is expected.
 	ErrEmptyTableColumn = errors.New("empty table column schema is invalid")
 	// ErrEmptyTableColumnName is returned if an empty table column name is found where one is expected.

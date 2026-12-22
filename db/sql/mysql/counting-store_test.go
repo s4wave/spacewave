@@ -14,6 +14,8 @@ type countingStore struct {
 	block.StoreOps
 	// puts counts the blocks the store did not have before.
 	puts atomic.Int64
+	// bytes counts the data of those blocks.
+	bytes atomic.Int64
 }
 
 // PutBlock stores a block and counts it when it is new.
@@ -21,6 +23,7 @@ func (s *countingStore) PutBlock(ctx context.Context, data []byte, opts *block.P
 	ref, had, err := s.StoreOps.PutBlock(ctx, data, opts)
 	if err == nil && !had {
 		s.puts.Add(1)
+		s.bytes.Add(int64(len(data)))
 	}
 	return ref, had, err
 }
@@ -28,9 +31,10 @@ func (s *countingStore) PutBlock(ctx context.Context, data []byte, opts *block.P
 // PutBlockBatch stores blocks and counts the new ones.
 func (s *countingStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
 	existed, err := s.StoreOps.PutBlockBatch(ctx, entries)
-	for _, had := range existed {
+	for i, had := range existed {
 		if !had {
 			s.puts.Add(1)
+			s.bytes.Add(int64(len(entries[i].Data)))
 		}
 	}
 	return existed, err

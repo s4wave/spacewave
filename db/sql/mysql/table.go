@@ -30,6 +30,9 @@ type Table struct {
 	// autoIncVal is the next auto-increment value.
 	autoIncVal uint64
 
+	// sortDir is the directory of index sorts' files. See WithSortDir.
+	sortDir string
+
 	// trees holds the page trees a write transaction has open. See openTree.
 	trees map[*kvtx_block.KeyValueStore]flushTx
 }
@@ -287,6 +290,37 @@ func (t *Table) Replacer(sqlCtx *sql.Context) sql.RowReplacer {
 // reserving it.
 func (t *Table) PeekNextAutoIncrementValue(*sql.Context) (uint64, error) {
 	return t.autoIncVal, nil
+}
+
+// nextAutoIncrement returns the counter that follows storing row while the
+// counter is current: the value after the row's own when that reaches current,
+// and otherwise current.
+func (t *Table) nextAutoIncrement(ctx *sql.Context, row sql.Row, current uint64) (uint64, error) {
+	// A table without an auto-increment column keeps its counter.
+	if t.autoIncIdx == 0 {
+		return current, nil
+	}
+
+	// Compare the row's value with the counter.
+	ord := t.autoIncIdx - 1
+	cmp, err := t.schema.Schema[ord].Type.Compare(ctx, row[ord], current)
+	if err != nil {
+		return 0, errors.Wrap(err, "auto increment type mismatch")
+	}
+	if cmp < 0 {
+		return current, nil
+	}
+
+	// Continue after the row's value.
+	v, _, err := types.Uint64.Convert(ctx, row[ord])
+	if err != nil {
+		return 0, errors.Wrap(err, "auto increment type mismatch")
+	}
+	stored, ok := v.(uint64)
+	if !ok {
+		return 0, errors.Errorf("auto increment type mismatch: converted to %T", v)
+	}
+	return stored + 1, nil
 }
 
 // GetNextAutoIncrementValue returns the current counter, raised to insertVal when larger.

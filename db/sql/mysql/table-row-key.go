@@ -195,12 +195,64 @@ func (t *Table) rowKey(ctx *sql.Context, row sql.Row) ([]byte, error) {
 
 // columnKey encodes the selected row columns in index order.
 func (t *Table) columnKey(ctx *sql.Context, row sql.Row, ordinals []int, columns []*TableIndexColumn) ([]byte, bool, error) {
-	// Project the row onto the index columns.
-	values := make(sql.Row, len(ordinals))
+	return t.keyColumns(ordinals, columns).encode(ctx, row)
+}
+
+// keyColumns encodes the same columns of many rows.
+type keyColumns struct {
+	// format is the table's format.
+	format TableFormat
+	// ordinals are the table positions of the columns, in key order.
+	ordinals []int
+	// schema holds the column at each ordinal.
+	schema sql.Schema
+	// columns supplies one prefix definition per column, or is nil.
+	columns []*TableIndexColumn
+	// values is the row's projection, reused for every row.
+	values sql.Row
+}
+
+// keyColumns resolves the columns at ordinals once. columns is nil or supplies
+// one prefix definition per column.
+func (t *Table) keyColumns(ordinals []int, columns []*TableIndexColumn) *keyColumns {
+	schema := make(sql.Schema, len(ordinals))
 	for i, ord := range ordinals {
-		values[i] = row[ord]
+		schema[i] = t.schema.Schema[ord]
 	}
-	return t.encodeColumns(ctx, ordinals, values, columns)
+	return &keyColumns{
+		format:   t.root.GetFormat(),
+		ordinals: ordinals,
+		schema:   schema,
+		columns:  columns,
+		values:   make(sql.Row, len(ordinals)),
+	}
+}
+
+// encode encodes the columns of row, and reports whether any is NULL.
+func (k *keyColumns) encode(ctx *sql.Context, row sql.Row) ([]byte, bool, error) {
+	for i, ord := range k.ordinals {
+		k.values[i] = row[ord]
+	}
+	return k.format.encodeKey(ctx, k.schema, k.values, k.columns)
+}
+
+// indexKey encodes the entry key of row in index, whose columns k holds. A key
+// that does not identify a unique value ends with rowKey. The second result
+// reports whether the key does.
+func (k *keyColumns) indexKey(ctx *sql.Context, index *TableIndex, row sql.Row, rowKey []byte) ([]byte, bool, error) {
+	// Encode the indexed values.
+	key, hasNull, err := k.encode(ctx, row)
+	if err != nil {
+		return nil, false, err
+	}
+
+	// Tell equal values apart by row, except where the index refuses them. A
+	// unique index accepts any number of NULLs.
+	unique := index.GetUnique() && !hasNull
+	if !unique {
+		key = append(key, rowKey...)
+	}
+	return key, unique, nil
 }
 
 // encodeColumns encodes values for the table columns at ordinals, in order.

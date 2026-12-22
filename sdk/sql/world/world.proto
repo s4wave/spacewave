@@ -15,6 +15,10 @@ enum SqlStatementKind {
   SQL_STATEMENT_KIND_EXEC = 1;
   // SQL_STATEMENT_KIND_QUERY replays via QueryContext and drains rows.
   SQL_STATEMENT_KIND_QUERY = 2;
+  // SQL_STATEMENT_KIND_LOAD records a bulk table load. It cannot replay because
+  // the statement does not carry the rows, so an operation that holds one
+  // applies only to the root its transaction started from.
+  SQL_STATEMENT_KIND_LOAD = 3;
 }
 
 // SqlArgument records one SQL bind argument.

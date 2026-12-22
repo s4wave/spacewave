@@ -5,6 +5,10 @@ import "errors"
 // ErrCommitPersisted reports that SQL committed before the world root update failed.
 var ErrCommitPersisted = errors.New("sql/db: commit persisted before world root update failed")
 
+// ErrLoadConflict reports that another transaction advanced the database while a
+// transaction loaded a table in bulk. The caller repeats the load.
+var ErrLoadConflict = errors.New("sql/db: database changed during a bulk load")
+
 // CommitPersistedError wraps an error after the inner SQL root already committed.
 type CommitPersistedError struct {
 	// Err is the World publication failure after the inner root committed.

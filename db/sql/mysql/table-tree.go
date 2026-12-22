@@ -82,9 +82,7 @@ func (t *Table) flushTrees(ctx context.Context) error {
 	return nil
 }
 
-// setTreeRow stores row under key. The page format holds the encoded row in the
-// tree. A row with a value too large to store inline refers to further blocks,
-// so either format stores it as a block of its own.
+// setTreeRow stores row under key.
 func (t *Table) setTreeRow(
 	ctx context.Context,
 	tree kvtx.BlockTx,
@@ -92,24 +90,36 @@ func (t *Table) setTreeRow(
 	row sql.Row,
 	opts *blob.BuildBlobOpts,
 ) error {
+	data, cursor, err := t.encodeRow(ctx, row, opts)
+	if err != nil {
+		return err
+	}
+	if cursor != nil {
+		return tree.SetCursorAtKey(ctx, key, cursor, false)
+	}
+	return tree.Set(ctx, key, data)
+}
+
+// encodeRow returns the value a tree stores for row: the encoded row, or the
+// cursor at its block. The page format holds the encoded row in the tree. A row
+// with a value too large to store inline refers to further blocks, so either
+// format stores it as a block of its own.
+func (t *Table) encodeRow(ctx context.Context, row sql.Row, opts *blob.BuildBlobOpts) ([]byte, *block.Cursor, error) {
 	// Build the row apart from the tree so value encoding cannot partially
 	// change it.
 	cursor := t.bcs.Detach(false)
 	cursor.ClearAllRefs()
 	stored, err := BuildTableRow(ctx, cursor, row, opts)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES || stored.readsThroughCursor() {
-		return tree.SetCursorAtKey(ctx, key, cursor, false)
+		return nil, cursor, nil
 	}
 
-	// Store the self-contained row in the tree.
+	// Encode the self-contained row.
 	data, err := stored.MarshalVT()
-	if err != nil {
-		return err
-	}
-	return tree.Set(ctx, key, data)
+	return data, nil, err
 }
 
 // treeRow decodes the row under key, or returns nil when there is none.

@@ -28,6 +28,13 @@ export enum SqlStatementKind {
    * SQL_STATEMENT_KIND_QUERY replays via QueryContext and drains rows.
    */
   QUERY = 2,
+
+  /**
+   * SQL_STATEMENT_KIND_LOAD records a bulk table load. It cannot replay because
+   * the statement does not carry the rows, so an operation that holds one
+   * applies only to the root its transaction started from.
+   */
+  LOAD = 3,
 }
 
 export const SqlStatementKind_Enum = /* @__PURE__ */ createEnumType(
@@ -36,6 +43,7 @@ export const SqlStatementKind_Enum = /* @__PURE__ */ createEnumType(
     [0, 'SQL_STATEMENT_KIND_UNSPECIFIED'],
     [1, 'SQL_STATEMENT_KIND_EXEC'],
     [2, 'SQL_STATEMENT_KIND_QUERY'],
+    [3, 'SQL_STATEMENT_KIND_LOAD'],
   ],
 )
 

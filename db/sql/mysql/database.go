@@ -17,9 +17,11 @@ type Database struct {
 	readOnly bool
 	// format is the format of tables the database creates.
 	format TableFormat
-	bcs    *block.Cursor
-	root   *DatabaseRoot
-	nsbs   *namedsbset.NamedSubBlockSet
+	// sortDir is the directory of index sorts' files. See WithSortDir.
+	sortDir string
+	bcs     *block.Cursor
+	root    *DatabaseRoot
+	nsbs    *namedsbset.NamedSubBlockSet
 
 	// tbls contains table instances in memory.
 	tbls map[string]*Table
@@ -107,6 +109,7 @@ func (d *Database) GetTableInsensitive(ctx *sql.Context, tblName string) (sql.Ta
 	if err != nil {
 		return nil, false, err
 	}
+	ttbl.sortDir = d.sortDir
 	d.tbls[tbln] = ttbl
 	return ttbl, true, nil
 }

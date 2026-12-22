@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/dolthub/go-mysql-server/sql"
-	"github.com/dolthub/go-mysql-server/sql/types"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block/blob"
 )
@@ -107,42 +106,12 @@ func (i *TableEditor) Insert(sqlCtx *sql.Context, row sql.Row) error {
 	}
 
 	// Advance the table auto-increment value past the inserted row.
-	autoIncIdx := i.t.autoIncIdx
-	schemaCols := i.t.schema.Schema
-	if autoIncIdx != 0 {
-		// Locate the auto-increment column and compare its inserted value.
-		autoIncIdx-- // 1-based index
-		autoIncVal := i.t.autoIncVal
-		if autoIncIdx >= len(schemaCols) {
-			return errors.Errorf("auto increment index out of range: %d > %d", autoIncIdx, len(schemaCols)-1)
-		}
-		autoIncCol := schemaCols[autoIncIdx]
-		cmp, err := autoIncCol.Type.Compare(sqlCtx, row[autoIncIdx], autoIncVal)
+	if i.t.autoIncIdx != 0 {
+		next, err := i.t.nextAutoIncrement(checkCtx, row, i.t.autoIncVal)
 		if err != nil {
-			return errors.Wrap(err, "auto increment type mismatch")
+			return err
 		}
-
-		// Convert larger inserted values into the next auto-increment value.
-		if cmp > 0 {
-			v, _, err := types.Uint64.Convert(sqlCtx, row[autoIncIdx])
-			if err != nil {
-				return errors.Wrap(err, "auto increment type mismatch")
-			}
-
-			// Require the converted auto-increment value to be an unsigned integer.
-			var ok bool
-			autoIncVal, ok = v.(uint64)
-			if !ok {
-				return errors.Errorf("auto increment type mismatch: converted to %T", v)
-			}
-			autoIncVal++ // Move onto next autoIncVal
-		} else if cmp == 0 {
-			autoIncVal++
-		}
-
-		// Persist the next auto-increment value in the table root.
-		err = i.SetAutoIncrementValue(sqlCtx, autoIncVal)
-		if err != nil {
+		if err := i.SetAutoIncrementValue(sqlCtx, next); err != nil {
 			return err
 		}
 	}

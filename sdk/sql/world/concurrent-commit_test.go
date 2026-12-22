@@ -3,12 +3,14 @@ package s4wave_sql_world_test
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/s4wave/spacewave/db/bucket"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
 	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
@@ -339,6 +341,58 @@ func testConcurrentCommitsLand(t *testing.T, format sql_mysql.TableFormat) {
 		if name != res.name {
 			t.Fatalf("id %d name = %q, want %q", res.id, name, res.name)
 		}
+	}
+}
+
+// TestWorldBackedSqlLoadTable lands a bulk load in the World, and refuses to
+// rebase one onto a root that another client advanced.
+func TestWorldBackedSqlLoadTable(t *testing.T) {
+	// Seed a database stored in the page format.
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	objectKey := "sql/load-db"
+	createSqlDbObject(t, ctx, tb.WorldState, objectKey, true)
+	seedConcurrentSqlTable(t, ctx, tb.WorldState, objectKey, sql_mysql.TableFormat_TABLE_FORMAT_PAGES)
+
+	// Load the table from one client while a second one holds the same root.
+	first, closeFirst := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeFirst()
+	second, closeSecond := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeSecond()
+	load := func(store hydra_sql.SqlStore, prefix string) error {
+		tx := openSqlTx(t, ctx, store, true, "/alpha")
+		defer tx.Discard()
+		err := tx.(sql_mysql.TableLoader).LoadTable(ctx, "alpha", "soak", func(yield func(sql.Row, error) bool) {
+			for id := range int64(1000) {
+				if !yield(sql.Row{id, prefix + strconv.FormatInt(id, 10)}, nil) {
+					return
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx.Commit(ctx)
+	}
+	if err := load(first, "first-"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The second load started from the root before the first one.
+	if err := load(second, "second-"); !errors.Is(err, s4wave_sql_world.ErrLoadConflict) {
+		t.Fatalf("load on a moved root returned %v, want %v", err, s4wave_sql_world.ErrLoadConflict)
+	}
+	final, closeFinal := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
+	defer closeFinal()
+	tx := openSqlTx(t, ctx, final, false, "/alpha")
+	defer tx.Discard()
+	if name := querySingleString(t, ctx, tx, "SELECT name FROM soak WHERE id = 999"); name != "first-999" {
+		t.Fatalf("name = %q, want first-999", name)
 	}
 }
 
