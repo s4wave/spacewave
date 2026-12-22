@@ -34,7 +34,7 @@ func (e accountWSEvents) accountChanged(epoch uint64) {
 func (e accountWSEvents) orgChanged(orgID string) {
 	e.acc.le.WithField("org-id", orgID).Debug("org changed via ws notify")
 	e.acc.InvalidateBillingSnapshot("")
-	e.acc.QueueOrganizationSync(orgID)
+	e.acc.orgs.QueueSync(orgID)
 }
 
 // pendingParticipant queues a sync of the shared object's pending participant.
@@ -99,7 +99,7 @@ func (e accountWSEvents) connected() {
 	acc.BumpLocalEpoch()
 	acc.InvalidatePendingMailboxEntries()
 	acc.InvalidateTargetedInvitations()
-	acc.orgListJobs.Trigger()
+	acc.orgs.Reload()
 
 	// The list refetch reconciles cached metadata by revision. Without
 	// a list refetch, every entry is stale.

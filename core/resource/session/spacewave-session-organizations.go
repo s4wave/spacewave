@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/resource/session/rootstate"
 	"github.com/s4wave/spacewave/core/sobject"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
@@ -21,7 +22,7 @@ func (r *SpacewaveSessionResource) WatchOrganizations(
 	strm s4wave_session.SRPCSpacewaveSessionResourceService_WatchOrganizationsStream,
 ) error {
 	ctx := strm.Context()
-	return r.swAcc.WatchOrgList(ctx, func(list []*api.OrgResponse) {
+	return r.swAcc.Organizations().Watch(ctx, func(list []*api.OrgResponse) {
 		orgs := make([]*s4wave_provider_spacewave.OrganizationInfo, len(list))
 		for i, o := range list {
 			orgs[i] = &s4wave_provider_spacewave.OrganizationInfo{
@@ -58,8 +59,8 @@ func (r *SpacewaveSessionResource) CreateOrganization(
 	// observe a stale list after this RPC returns. Root SO bootstrap and the full
 	// cloud refresh run through the ProviderAccount keyed org-sync routine.
 	orgID := info.GetId()
-	r.swAcc.PublishCreatedOrganization(&info)
-	r.swAcc.QueueOrganizationSync(orgID)
+	r.swAcc.Organizations().PublishCreated(&info)
+	r.swAcc.Organizations().QueueSync(orgID)
 
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.CreateOrganizationResponse{
@@ -76,7 +77,7 @@ func (r *SpacewaveSessionResource) CreateOrganization(
 func (r *SpacewaveSessionResource) queueOrgUpdateOp(ctx context.Context, orgID string, op *s4wave_org.UpdateOrgOp) {
 	// Prepare organization-specific logging before checking local authority.
 	le := r.le.WithField("org-id", orgID)
-	if !r.swAcc.HasCachedOwnerOrganization(orgID) {
+	if !organizations.IsOwnerRole(r.swAcc.Organizations().Get(orgID).GetRole()) {
 		le.Debug("skipping local org update op: org SO is not owner-authoritative")
 		return
 	}
@@ -115,11 +116,11 @@ func (r *SpacewaveSessionResource) refreshOrganizationCaches(
 	orgID string,
 	refreshList bool,
 ) {
-	r.swAcc.InvalidateOrganizationState(orgID)
+	r.swAcc.Organizations().Invalidate(orgID)
 	if !refreshList {
 		return
 	}
-	if err := r.swAcc.RefreshOrganizationList(ctx); err != nil {
+	if err := r.swAcc.Organizations().Refresh(ctx); err != nil {
 		r.le.WithError(err).Warn("failed to refresh organization list")
 	}
 }
@@ -141,7 +142,7 @@ func (r *SpacewaveSessionResource) WatchOrganizationState(
 	for {
 		// Take the wait channel before loading, so a change during the load
 		// wakes the next iteration.
-		ch := r.swAcc.ReadOrgState(nil)
+		ch := r.swAcc.Organizations().Changed()
 
 		// Send the organization state when it differs from the last sent.
 		resp, err := r.loadOrganizationState(ctx, orgID)
@@ -170,10 +171,11 @@ func (r *SpacewaveSessionResource) loadOrganizationState(
 	orgID string,
 ) (*s4wave_provider_spacewave.WatchOrganizationStateResponse, error) {
 	// Read one consistent organization snapshot for the response.
-	info, inviteResp, roleID, err := r.swAcc.GetOrganizationSnapshot(ctx, orgID)
+	snap, err := r.swAcc.Organizations().Snapshot(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
+	info := snap.Info
 	members := make([]*s4wave_provider_spacewave.OrgMemberInfo, len(info.GetMembers()))
 	for i, m := range info.GetMembers() {
 		members[i] = &s4wave_provider_spacewave.OrgMemberInfo{
@@ -194,8 +196,8 @@ func (r *SpacewaveSessionResource) loadOrganizationState(
 	}
 
 	// Project Cloud organization invites into the watch response.
-	invites := make([]*s4wave_provider_spacewave.OrgInviteInfo, len(inviteResp.GetInvites()))
-	for i, inv := range inviteResp.GetInvites() {
+	invites := make([]*s4wave_provider_spacewave.OrgInviteInfo, len(snap.Invites.GetInvites()))
+	for i, inv := range snap.Invites.GetInvites() {
 		invites[i] = &s4wave_provider_spacewave.OrgInviteInfo{
 			Id:        inv.GetId(),
 			Type:      inv.GetType(),
@@ -214,14 +216,14 @@ func (r *SpacewaveSessionResource) loadOrganizationState(
 		if err != nil {
 			return nil, err
 		}
-		rootState = rootstate.BuildInfo(rootStateSOID, health, roleID)
+		rootState = rootstate.BuildInfo(rootStateSOID, health, snap.RoleID)
 	}
 
 	return &s4wave_provider_spacewave.WatchOrganizationStateResponse{
 		Organization: &s4wave_provider_spacewave.OrganizationInfo{
 			Id:               info.GetId(),
 			DisplayName:      info.GetDisplayName(),
-			Role:             roleID,
+			Role:             snap.RoleID,
 			BillingAccountId: info.GetBillingAccountId(),
 		},
 		Members:   members,

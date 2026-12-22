@@ -7,6 +7,7 @@ import (
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/sobject"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 )
@@ -104,7 +105,7 @@ func (a *ProviderAccount) ReinitializeSharedObject(
 
 	// Restore the organization record in an organization root.
 	if isOrganizationRootSharedObject(meta, sharedObjectID) {
-		info, err := a.getOrganizationInfo(ctx, sharedObjectID)
+		info, err := a.orgs.Fetch(ctx, sharedObjectID)
 		if err != nil {
 			return err
 		}
@@ -185,11 +186,11 @@ func (a *ProviderAccount) authorizeSharedObjectMutation(
 				sharedObjectID,
 			)
 		}
-		_, _, roleID, err := a.GetOrganizationSnapshot(ctx, orgID)
+		snap, err := a.orgs.Snapshot(ctx, orgID)
 		if err != nil {
 			return err
 		}
-		if roleID != "owner" && roleID != "org:owner" {
+		if !organizations.IsOwnerRole(snap.RoleID) {
 			return errors.New("only organization owners can repair or reinitialize this shared object")
 		}
 		return nil
@@ -220,7 +221,7 @@ func (a *ProviderAccount) repairOrganizationRootSharedObject(
 	if err := a.reseedEmptySharedObject(ctx, cli, orgID); err != nil {
 		return err
 	}
-	info, err := a.getOrganizationInfo(ctx, orgID)
+	info, err := a.orgs.Fetch(ctx, orgID)
 	if err != nil {
 		return err
 	}
