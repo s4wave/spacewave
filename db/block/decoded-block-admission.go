@@ -260,9 +260,9 @@ type blockReadMark struct {
 	gen uint64
 	// staged is set when any store served staged content during the read.
 	staged bool
-	// keep stores the block once the reader decoded its refs, set by a store
+	// keep stores the block once the reader decoded its edges, set by a store
 	// that served it without them.
-	keep func(context.Context, []*BlockRef)
+	keep func(context.Context, Edges)
 }
 
 // withBlockReadMark attaches a fresh mark for a read of ref to ctx.
@@ -394,7 +394,9 @@ func (m *blockReadMark) adopt(from *blockReadMark) {
 }
 
 // KeepDecodedRefs asks the reader of ref on ctx to hand keep the block stored
-// with the refs the reader decodes from it, asserted, once it decodes the block.
+// with the refs the reader decodes from it, asserted, once it decodes the block,
+// its held-only refs among them: a Volume marks the block's child list from this
+// put and never reads the block again for a ref it left out.
 // A store that served the block with refs it only lists or does not know, which
 // a Volume does not trust to mark the block's child list, keeps it this way
 // with the refs a write of the block records. It does nothing for a block whose
@@ -420,13 +422,18 @@ func KeepDecodedRefs(ctx context.Context, ref *BlockRef, stored *StoredBlock, ke
 		return
 	}
 	data := append([]byte(nil), stored.Data...)
-	mark.keep = func(ctx context.Context, refs []*BlockRef) {
-		keep(ctx, &StoredBlock{Data: data, Refs: refs, RefsSource: RefsAsserted})
+	mark.keep = func(ctx context.Context, edges Edges) {
+		keep(ctx, &StoredBlock{
+			Data:       data,
+			Refs:       IdentityRefs(edges.Walk),
+			HeldRefs:   IdentityRefs(edges.Held),
+			RefsSource: RefsAsserted,
+		})
 	}
 }
 
 // takeKeep returns and clears the read's keep, or nil.
-func (m *blockReadMark) takeKeep() func(context.Context, []*BlockRef) {
+func (m *blockReadMark) takeKeep() func(context.Context, Edges) {
 	// An untracked read cannot have a callback.
 	if m == nil {
 		return nil

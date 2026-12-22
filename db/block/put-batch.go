@@ -42,3 +42,22 @@ type PutBatchEntry struct {
 	// it, which lands the child pending.
 	PeerHeld bool
 }
+
+// PutOpts returns options that put e alone as a batch put of e does: its ref
+// and copies of both ref sets, with what e declares of them. A store that
+// writes a batch one PutBlock at a time builds its options here, so none
+// declares the refs complete without the held-only ones. PutOpts cannot say
+// External or PeerHeld, and leaves CacheFill to a caller whose store keeps
+// fills apart.
+func (e *PutBatchEntry) PutOpts() *PutOpts {
+	var ref *BlockRef
+	if e.Ref != nil {
+		ref = e.Ref.Clone()
+	}
+	return &PutOpts{
+		ForceBlockRef: ref,
+		Refs:          CloneBlockRefs(e.Refs),
+		HeldRefs:      CloneBlockRefs(e.HeldRefs),
+		RefsKnown:     e.RefsKnown,
+	}
+}

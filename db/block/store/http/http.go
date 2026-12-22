@@ -178,15 +178,7 @@ func (b *HTTPBlock) PutBlockBatch(ctx context.Context, entries []*block.PutBatch
 			}
 			continue
 		}
-		var ref *block.BlockRef
-		if entry.Ref != nil {
-			ref = entry.Ref.Clone()
-		}
-		_, entryExisted, err := b.PutBlock(ctx, entry.Data, &block.PutOpts{
-			ForceBlockRef: ref,
-			Refs:          block.CloneBlockRefs(entry.Refs),
-			RefsKnown:     entry.RefsKnown,
-		})
+		_, entryExisted, err := b.PutBlock(ctx, entry.Data, entry.PutOpts())
 		if err != nil {
 			return nil, err
 		}

@@ -69,14 +69,14 @@ func PackManifestBundle(
 					if _, ok := blocks[key]; ok {
 						return true, nil
 					}
-					children, source, err := entry.BlockRefs(ctx, bls.GetBlockStore())
+					edges, source, err := entry.BlockRefs(ctx, bls.GetBlockStore())
 					if err != nil {
 						return false, err
 					}
-					graph.Add(entry.Ref, children)
+					graph.Add(entry.Ref, edges.Walk)
 					blocks[key] = packBlock{
 						hash:   entry.Ref.GetHash().CloneVT(),
-						stored: &block.StoredBlock{Data: bytes.Clone(entry.Data), Refs: children, RefsSource: source},
+						stored: &block.StoredBlock{Data: bytes.Clone(entry.Data), Refs: edges.Walk, HeldRefs: edges.Held, RefsSource: source},
 					}
 					return true, nil
 				},

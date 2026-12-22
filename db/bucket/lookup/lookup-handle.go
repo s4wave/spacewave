@@ -116,16 +116,9 @@ func (l *lookupBucket) PutBlockBatch(ctx context.Context, entries []*block.PutBa
 			}
 			continue
 		}
-		var ref *block.BlockRef
-		if entry.Ref != nil {
-			ref = entry.Ref.Clone()
-		}
-		_, entryExisted, err := l.PutBlock(ctx, entry.Data, &block.PutOpts{
-			ForceBlockRef: ref,
-			Refs:          block.CloneBlockRefs(entry.Refs),
-			RefsKnown:     entry.RefsKnown,
-			CacheFill:     entry.CacheFill,
-		})
+		opts := entry.PutOpts()
+		opts.CacheFill = entry.CacheFill
+		_, entryExisted, err := l.PutBlock(ctx, entry.Data, opts)
 		if err != nil {
 			return nil, err
 		}

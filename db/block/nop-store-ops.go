@@ -54,15 +54,7 @@ func (n NopStoreOps) PutBlockBatch(ctx context.Context, entries []*PutBatchEntry
 			}
 			continue
 		}
-		var ref *BlockRef
-		if entry.Ref != nil {
-			ref = entry.Ref.Clone()
-		}
-		_, entryExisted, err := n.PutBlock(ctx, entry.Data, &PutOpts{
-			ForceBlockRef: ref,
-			Refs:          entry.Refs,
-			RefsKnown:     entry.RefsKnown,
-		})
+		_, entryExisted, err := n.PutBlock(ctx, entry.Data, entry.PutOpts())
 		if err != nil {
 			return nil, err
 		}

@@ -271,6 +271,12 @@ export interface PutBlockBatchEntry {
    * RefsKnown declares refs complete, as block.PutOpts.refs_known does.
    */
   refsKnown?: boolean
+  /**
+   * HeldRefs are outgoing cross-bucket held-only refs recorded with this
+   * write, as block.PutOpts.held_refs are.
+   * ref: wire, bucket lookup RPC
+   */
+  heldRefs?: BlockRef[]
 }
 
 export const PutBlockBatchEntry: MessageType<PutBlockBatchEntry> =
@@ -282,6 +288,7 @@ export const PutBlockBatchEntry: MessageType<PutBlockBatchEntry> =
       [3, 'refs', 11, 1, BlockRef.codec],
       [4, 'tombstone', 8],
       [5, 'refs_known', 8],
+      [6, 'held_refs', 11, 1, BlockRef.codec],
     ],
   )
 

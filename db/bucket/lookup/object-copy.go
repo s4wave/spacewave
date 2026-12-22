@@ -262,15 +262,15 @@ func copyObjectToBucket(
 			// refs, a source's asserted ones, or listed ones verify proves
 			// from the bytes are declared known: a listed list may lack a
 			// child.
-			var refs []*block.BlockRef
+			var edges block.Edges
 			source := block.RefsAsserted
 			if ent.Ctor != nil || ent.Blk != nil {
-				refs, err = block.ExtractBlockRefs(ent.Blk)
+				edges, err = block.ExtractEdges(ent.Blk)
 			} else {
-				refs, source, err = ent.BlockRefs(ctx, readStore)
+				edges, source, err = ent.BlockRefs(ctx, readStore)
 			}
 			if err == nil && verify && !source.Asserted() {
-				refs, source, err = verifyListed(ctx, ent.Xfrm, ent.Data, refs, source, proofStore)
+				edges.Walk, source, err = verifyListed(ctx, ent.Xfrm, ent.Data, edges.Walk, source, proofStore)
 			}
 			if err != nil {
 				return false, err
@@ -290,7 +290,7 @@ func copyObjectToBucket(
 				if len(ent.Data) > maxPendingBytes {
 					batchTarget = target
 				}
-				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ent.Ref), Data: ent.Data, Refs: block.IdentityRefs(refs), RefsKnown: source.Asserted()}})
+				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ent.Ref), Data: ent.Data, Refs: block.IdentityRefs(edges.Walk), HeldRefs: block.IdentityRefs(edges.Held), RefsKnown: source.Asserted()}})
 			}
 			if err != nil && err != context.Canceled {
 				err = errors.Wrapf(err, "write ref %s", ent.Ref.MarshalString())

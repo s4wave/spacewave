@@ -53,7 +53,7 @@ func TestFetchKeepsRefsUnknownBlocks(t *testing.T) {
 	if err != nil || !found || keep == nil {
 		t.Fatalf("FetchWithKeep: err %v, found %v, keep %v", err, found, keep != nil)
 	}
-	keep(ctx, nil)
+	keep(ctx, block.Edges{})
 	if store.kept != 3 {
 		t.Fatalf("FetchWithKeep keep: kept %d", store.kept)
 	}

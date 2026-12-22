@@ -256,10 +256,10 @@ type switchedKeep struct {
 }
 
 // StoreDecodedRefs puts the block under its ref with its child list.
-func (k *switchedKeep) StoreDecodedRefs(ctx context.Context, ref *block.BlockRef, data []byte, refs []*block.BlockRef) error {
+func (k *switchedKeep) StoreDecodedRefs(ctx context.Context, ref *block.BlockRef, data []byte, edges block.Edges) error {
 	// Count the child refs that are not identities.
 	k.mtx.Lock()
-	for _, child := range refs {
+	for _, child := range edges.Walk {
 		if child.GetTransformId() != 0 {
 			k.marked++
 		}
@@ -267,7 +267,7 @@ func (k *switchedKeep) StoreDecodedRefs(ctx context.Context, ref *block.BlockRef
 	k.mtx.Unlock()
 
 	// Store the block as the source holds it.
-	_, err := k.dst.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ref), Data: data, Refs: block.IdentityRefs(refs), RefsKnown: true}})
+	_, err := k.dst.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ref), Data: data, Refs: block.IdentityRefs(edges.Walk), HeldRefs: edges.Held, RefsKnown: true}})
 	return err
 }
 

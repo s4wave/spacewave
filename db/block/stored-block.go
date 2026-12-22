@@ -90,5 +90,11 @@ func (b *StoredBlock) GetRefsSource() RefsSource {
 // put as partial refs, which a store that marks lists treats as no list. The
 // held refs go with the put as the block's held-only refs.
 func (b *StoredBlock) PutOpts(ref *BlockRef) *PutOpts {
-	return &PutOpts{ForceBlockRef: ref.Clone(), Refs: b.Refs, HeldRefs: b.HeldRefs, RefsKnown: b.RefsSource.Asserted()}
+	return b.PutBatchEntry(ref).PutOpts()
+}
+
+// PutBatchEntry returns the batch entry that stores the block under ref with
+// its refs, as PutOpts does. The entry shares the block's bytes and refs.
+func (b *StoredBlock) PutBatchEntry(ref *BlockRef) *PutBatchEntry {
+	return &PutBatchEntry{Ref: ref, Data: b.Data, Refs: b.Refs, HeldRefs: b.HeldRefs, RefsKnown: b.RefsSource.Asserted()}
 }

@@ -445,7 +445,8 @@ func (c *copier) handle(ctx context.Context, res readResult) error {
 			r.Read++
 			r.ReadBytes += uint64(len(res.stored.Data))
 		})
-		entry := &block.PutBatchEntry{Ref: res.node.ref, Data: res.stored.Data, Refs: res.stored.Refs, RefsKnown: res.stored.RefsSource.Recorded()}
+		entry := res.stored.PutBatchEntry(res.node.ref)
+		entry.RefsKnown = res.stored.RefsSource.Recorded()
 		c.place(res.node, entry, entryBytes(res.stored))
 	}
 

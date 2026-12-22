@@ -16,6 +16,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/packcopy"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -81,9 +82,9 @@ type walkKept struct {
 }
 
 // StoreDecodedRefs records the block and its ref count.
-func (k *walkKept) StoreDecodedRefs(_ context.Context, ref *block.BlockRef, _ []byte, refs []*block.BlockRef) error {
+func (k *walkKept) StoreDecodedRefs(_ context.Context, ref *block.BlockRef, _ []byte, edges block.Edges) error {
 	k.mtx.Lock()
-	k.refs[keyOf(ref)] = len(refs)
+	k.refs[keyOf(ref)] = len(edges.Walk)
 	k.mtx.Unlock()
 	return nil
 }
@@ -785,7 +786,7 @@ type walkSlowKeep struct {
 }
 
 // StoreDecodedRefs waits for release, then records the block.
-func (k *walkSlowKeep) StoreDecodedRefs(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef) error {
+func (k *walkSlowKeep) StoreDecodedRefs(_ context.Context, ref *block.BlockRef, _ []byte, _ block.Edges) error {
 	select {
 	case k.entered <- struct{}{}:
 	default:
@@ -829,21 +830,21 @@ func TestWalkKeepYields(t *testing.T) {
 	}
 
 	// The held block is not kept.
-	w.keepDecoded(ctx, walkItem{ref: held}, []byte("held"), nil)
+	w.keepDecoded(ctx, walkItem{ref: held}, []byte("held"), packcopy.Decoded{})
 
 	// One keep takes the only slot, so another is deferred at once.
 	done := make(chan struct{})
 	go func() {
-		w.keepDecoded(ctx, walkItem{ref: slow}, []byte("slow"), nil)
+		w.keepDecoded(ctx, walkItem{ref: slow}, []byte("slow"), packcopy.Decoded{})
 		close(done)
 	}()
 	<-keep.entered
-	w.keepDecoded(ctx, walkItem{ref: busy}, []byte("busy"), nil)
+	w.keepDecoded(ctx, walkItem{ref: busy}, []byte("busy"), packcopy.Decoded{})
 
 	// Once the slot frees, the next keep takes it.
 	close(keep.release)
 	<-done
-	w.keepDecoded(ctx, walkItem{ref: busy}, []byte("busy"), nil)
+	w.keepDecoded(ctx, walkItem{ref: busy}, []byte("busy"), packcopy.Decoded{})
 
 	st := w.Snapshot()
 	if st.GetKeepHeld() != 1 || st.GetKeepDeferred() != 1 || st.GetKeptDecoded() != 2 || st.GetKeepFailed() != 0 {

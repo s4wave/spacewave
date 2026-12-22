@@ -289,10 +289,11 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 						}
 						refs := stored.GetRefs()
 						if !stored.GetRefsSource().Recorded() {
-							refs, _, err = entry.BlockRefs(ctx, walk.GetBlockStore())
+							edges, _, err := entry.BlockRefs(ctx, walk.GetBlockStore())
 							if err != nil {
 								return false, err
 							}
+							refs = edges.Walk
 						}
 						index = len(c.blocks)
 						blocks[packKey] = index

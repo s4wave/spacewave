@@ -326,17 +326,18 @@ func (t *Typer) RootType(ref *block.BlockRef) any {
 }
 
 // Decode decodes a block by its type and returns its refs, typed where the
-// block declares its children's types.
-func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) ([]packcopy.TypedRef, bool, error) {
+// block declares its children's types, and its held-only refs.
+func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) (packcopy.Decoded, bool, error) {
 	// Decode only a type the Typer gave.
+	var dec packcopy.Decoded
 	nt, ok := typ.(*nodeType)
 	if !ok {
-		return nil, false, nil
+		return dec, false, nil
 	}
 
 	// A type that cannot hold refs is a leaf.
 	if !holdsRefs(nt.ctor()) {
-		return nil, true, nil
+		return dec, true, nil
 	}
 
 	// Decode the bytes by the type.
@@ -344,24 +345,24 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 		var err error
 		if data, err = nt.xfrm.DecodeBlock(data); err != nil {
 			t.count("undecodable bytes")
-			return nil, false, nil
+			return dec, false, nil
 		}
 	}
 	blk := nt.ctor()
 	if err := blk.UnmarshalVT(data); err != nil {
 		t.count("undecodable block")
-		return nil, false, nil
+		return dec, false, nil
 	}
 
 	// Take the refs a write records, then type each from the block.
-	refs, err := block.ExtractBlockRefs(blk)
+	edges, err := block.ExtractEdges(blk)
 	if err != nil {
 		t.count("refs not extracted")
-		return nil, false, nil
+		return dec, false, nil
 	}
 	kids, err := t.children(blk, nt, nt.values)
 	if err != nil {
-		return nil, false, err
+		return dec, false, err
 	}
 
 	// Return each recorded ref with the type its holder gives it, then any
@@ -370,25 +371,33 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 	for _, kid := range kids {
 		types[kid.Ref.MarshalString()] = kid.Type
 	}
-	out := make([]packcopy.TypedRef, 0, len(refs)+len(kids))
-	seen := make(map[string]struct{}, len(refs))
-	for _, r := range refs {
+	dec.Refs = make([]packcopy.TypedRef, 0, len(edges.Walk)+len(kids))
+	seen := make(map[string]struct{}, len(edges.Walk))
+	for _, r := range edges.Walk {
 		k := r.MarshalString()
 		seen[k] = struct{}{}
-		out = append(out, packcopy.TypedRef{Ref: r, Type: types[k]})
+		dec.Refs = append(dec.Refs, packcopy.TypedRef{Ref: r, Type: types[k]})
 	}
 	for _, kid := range kids {
 		if _, ok := seen[kid.Ref.MarshalString()]; !ok {
-			out = append(out, kid)
+			seen[kid.Ref.MarshalString()] = struct{}{}
+			dec.Refs = append(dec.Refs, kid)
 		}
 	}
-	return out, true, nil
+
+	// Keep the held-only refs that no walk follows.
+	for _, r := range edges.Held {
+		if _, ok := seen[r.MarshalString()]; !ok {
+			dec.Held = append(dec.Held, r)
+		}
+	}
+	return dec, true, nil
 }
 
 // holdsRefs reports whether a block of blk's type can reference other blocks.
 func holdsRefs(blk any) bool {
 	switch blk.(type) {
-	case block.BlockWithRefs, block.BlockWithSubBlocks:
+	case block.BlockWithRefs, block.BlockWithHeldRefs, block.BlockWithSubBlocks:
 		return true
 	}
 	return false

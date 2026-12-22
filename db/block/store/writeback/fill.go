@@ -259,12 +259,7 @@ func (s *Store) writeFills(ctx context.Context, batch []fill) error {
 	var refills []*block.PutBatchEntry
 	for _, f := range batch {
 		if f.refill {
-			refills = append(refills, &block.PutBatchEntry{
-				Ref:       f.ref,
-				Data:      f.stored.Data,
-				Refs:      f.stored.Refs,
-				RefsKnown: f.stored.RefsSource.Asserted(),
-			})
+			refills = append(refills, f.stored.PutBatchEntry(f.ref))
 		}
 	}
 	if len(refills) != 0 {

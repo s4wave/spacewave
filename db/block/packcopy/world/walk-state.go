@@ -589,12 +589,12 @@ func (w *Walk) typeNode(ctx context.Context, n *loadNode) {
 		n.gone = true
 		return
 	}
-	kids, ok, err := w.typer.Decode(ctx, n.typ, n.saved.GetRef(), stored.Data)
+	dec, ok, err := w.typer.Decode(ctx, n.typ, n.saved.GetRef(), stored.Data)
 	if err != nil || !ok {
 		return
 	}
-	n.kids = make(map[string]any, len(kids))
-	for _, kid := range kids {
+	n.kids = make(map[string]any, len(dec.Refs))
+	for _, kid := range dec.Refs {
 		if kid.Type != nil {
 			n.kids[kid.Ref.MarshalString()] = kid.Type
 		}

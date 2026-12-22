@@ -398,7 +398,7 @@ func checkSubtreeWriteback(ctx context.Context, t *testing.T, le *logrus.Entry, 
 
 		// Hand the store the decoded refs when it asked to keep the block.
 		if keep != nil {
-			keep(ctx, refs)
+			keep(ctx, block.Edges{Walk: refs})
 		}
 	}
 

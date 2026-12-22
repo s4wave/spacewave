@@ -101,6 +101,10 @@ message PutBlockBatchEntry {
   bool tombstone = 4;
   // RefsKnown declares refs complete, as block.PutOpts.refs_known does.
   bool refs_known = 5;
+  // HeldRefs are outgoing cross-bucket held-only refs recorded with this
+  // write, as block.PutOpts.held_refs are.
+  // ref: wire, bucket lookup RPC
+  repeated .block.BlockRef held_refs = 6;
 }
 
 // PutBlockBatchRequest is the request type for PutBlockBatch.

@@ -399,3 +399,36 @@ func TestTyperBatchesGraphReads(t *testing.T) {
 		})
 	}
 }
+
+// TestDecodeHeldRefs checks that decoding a block that names another bucket's
+// root returns the root as a held-only ref, which no walk follows, and that a
+// root in the block's own bucket stays a ref a walk follows.
+func TestDecodeHeldRefs(t *testing.T) {
+	// Name one root from its own bucket and from another.
+	root, err := block.BuildBlockRef([]byte("root"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typer := &Typer{untyped: make(map[string]uint64)}
+	typ := &nodeType{ctor: func() block.Block { return &bucket.ObjectRef{} }}
+	for _, bucketID := range []string{"", "other"} {
+		data, err := (&bucket.ObjectRef{RootRef: root, BucketId: bucketID}).MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Decode it and compare the two ref sets.
+		dec, ok, err := typer.Decode(t.Context(), typ, nil, data)
+		if err != nil || !ok {
+			t.Fatalf("decode in bucket %q: ok %v, err %v", bucketID, ok, err)
+		}
+		edges := dec.IdentityEdges()
+		walk, held := 1, 0
+		if bucketID != "" {
+			walk, held = 0, 1
+		}
+		if len(edges.Walk) != walk || len(edges.Held) != held {
+			t.Fatalf("bucket %q: %d walk and %d held refs, want %d and %d", bucketID, len(edges.Walk), len(edges.Held), walk, held)
+		}
+	}
+}

@@ -133,25 +133,25 @@ func (e *WalkObjectBlocksEntry) newSubBlockChild(refID uint32, sub block.SubBloc
 // without a constructor, such as an object root reached through an ObjectRef,
 // yields the refs store holds for it, with the store's source: its children
 // exist even when the walk cannot decode them.
-func (e *WalkObjectBlocksEntry) BlockRefs(ctx context.Context, store block.StoreOps) ([]*block.BlockRef, block.RefsSource, error) {
+func (e *WalkObjectBlocksEntry) BlockRefs(ctx context.Context, store block.StoreOps) (block.Edges, block.RefsSource, error) {
 	// Prefer the refs of the decoded block.
 	if e.Blk != nil {
-		refs, err := block.ExtractBlockRefs(e.Blk)
-		return refs, block.RefsAsserted, err
+		edges, err := block.ExtractEdges(e.Blk)
+		return edges, block.RefsAsserted, err
 	}
 
 	// Fall back to the refs stored with the undecoded block.
 	stored, err := store.GetStoredBlock(ctx, e.Ref)
 	if err != nil {
-		return nil, block.RefsUnknown, err
+		return block.Edges{}, block.RefsUnknown, err
 	}
 	if stored == nil {
-		return nil, block.RefsUnknown, errors.Wrap(block.ErrNotFound, e.Ref.MarshalString())
+		return block.Edges{}, block.RefsUnknown, errors.Wrap(block.ErrNotFound, e.Ref.MarshalString())
 	}
 	if !stored.RefsSource.Recorded() {
-		return nil, block.RefsUnknown, errors.Wrap(block.ErrRefsUnknown, e.Ref.MarshalString())
+		return block.Edges{}, block.RefsUnknown, errors.Wrap(block.ErrRefsUnknown, e.Ref.MarshalString())
 	}
-	return stored.Refs, stored.RefsSource, nil
+	return block.Edges{Walk: stored.Refs, Held: stored.HeldRefs}, stored.RefsSource, nil
 }
 
 // NewWalkObjectBlocksWithRef constructs a new walk tree entry with a root ref.

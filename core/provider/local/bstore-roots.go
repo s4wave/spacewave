@@ -85,7 +85,7 @@ func (b *BlockStore) localRootEntry(ctx context.Context, ref *block.BlockRef) (*
 	if !stored.RefsSource.Recorded() && !b.listsDropped() {
 		return nil, errors.Wrap(block.ErrRefsUnknown, ref.MarshalString())
 	}
-	return &block.PutBatchEntry{Ref: ref, Data: stored.Data, Refs: stored.Refs, RefsKnown: stored.RefsSource.Asserted()}, nil
+	return stored.PutBatchEntry(ref), nil
 }
 
 // listsDropped reports whether the local store is a volume that dropped its

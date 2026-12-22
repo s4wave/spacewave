@@ -129,6 +129,7 @@ func (r *BucketLookupCursorResource) PutBlockBatch(ctx context.Context, req *s4w
 			Ref:       entry.GetRef(),
 			Data:      entry.GetData(),
 			Refs:      entry.GetRefs(),
+			HeldRefs:  entry.GetHeldRefs(),
 			Tombstone: entry.GetTombstone(),
 			RefsKnown: entry.GetRefsKnown(),
 		}

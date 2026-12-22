@@ -228,6 +228,7 @@ func (o *StoreOverlay) fill(target StoreOps, ref *BlockRef, stored *StoredBlock)
 	}
 	putOpts.ForceBlockRef = ref.Clone()
 	putOpts.Refs = CloneBlockRefs(stored.Refs)
+	putOpts.HeldRefs = CloneBlockRefs(stored.HeldRefs)
 	putOpts.RefsKnown = stored.RefsSource.Asserted()
 
 	// Give the background writeback its own payload and cancellation cleanup.

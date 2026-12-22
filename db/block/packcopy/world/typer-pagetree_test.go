@@ -97,13 +97,13 @@ func TestTyperTypesPageTreeValues(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("block %s: found %v, err %v", next.Ref.MarshalString(), found, err)
 		}
-		refs, ok, err := typer.Decode(ctx, next.Type, next.Ref, data)
+		dec, ok, err := typer.Decode(ctx, next.Type, next.Ref, data)
 		if err != nil || !ok {
 			t.Fatalf("decode %s as %s: ok %v, err %v", next.Ref.MarshalString(), typer.Kind(next.Type), ok, err)
 		}
 
 		// Queue each ref once, and refuse one the holder left untyped.
-		for _, ref := range refs {
+		for _, ref := range dec.Refs {
 			if _, ok := ref.Type.(*nodeType); !ok {
 				t.Fatalf("%s block %s holds the untyped ref %s", typer.Kind(next.Type), next.Ref.MarshalString(), ref.Ref.MarshalString())
 			}

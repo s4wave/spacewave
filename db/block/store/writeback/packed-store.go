@@ -129,7 +129,7 @@ func (s *PackedStore) PutBlock(ctx context.Context, data []byte, opts *block.Put
 	}
 
 	// Store it as a batch of one.
-	entry := &block.PutBatchEntry{Ref: ref, Data: data, Refs: opts.GetRefs(), RefsKnown: opts.GetRefsKnown()}
+	entry := &block.PutBatchEntry{Ref: ref, Data: data, Refs: opts.GetRefs(), HeldRefs: opts.GetHeldRefs(), RefsKnown: opts.GetRefsKnown()}
 	existed, err := s.PutBlockBatch(ctx, []*block.PutBatchEntry{entry})
 	if err != nil {
 		return ref, false, err

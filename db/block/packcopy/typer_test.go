@@ -14,8 +14,8 @@ import (
 )
 
 // lineTyper types blocks whose bytes list their children, one "type ref" line
-// after the first. Type "node" decodes, type "leaf" holds no refs, and any
-// other type does not decode.
+// after the first. A "held" line names a held-only ref. Type "node" decodes,
+// type "leaf" holds no refs, and any other type does not decode.
 type lineTyper struct {
 	// root is the root's type.
 	root string
@@ -25,27 +25,31 @@ type lineTyper struct {
 func (l lineTyper) RootType(*block.BlockRef) any { return l.root }
 
 // Decode reads the child lines of a "node" block.
-func (lineTyper) Decode(_ context.Context, typ any, _ *block.BlockRef, data []byte) ([]TypedRef, bool, error) {
+func (lineTyper) Decode(_ context.Context, typ any, _ *block.BlockRef, data []byte) (Decoded, bool, error) {
 	switch typ {
 	case "leaf":
-		return nil, true, nil
+		return Decoded{}, true, nil
 	case "node":
 	default:
-		return nil, false, nil
+		return Decoded{}, false, nil
 	}
 	lines := strings.Split(string(data), "\n")
-	var out []TypedRef
+	var out Decoded
 	for _, line := range lines[1:] {
 		kind, b58, _ := strings.Cut(line, " ")
 		ref, err := block.UnmarshalBlockRefB58(b58)
 		if err != nil {
-			return nil, false, err
+			return Decoded{}, false, err
+		}
+		if kind == "held" {
+			out.Held = append(out.Held, ref)
+			continue
 		}
 		var t any
 		if kind != "-" {
 			t = kind
 		}
-		out = append(out, TypedRef{Ref: ref, Type: t})
+		out.Refs = append(out.Refs, TypedRef{Ref: ref, Type: t})
 	}
 	return out, true, nil
 }
@@ -145,5 +149,62 @@ func TestCopyTyped(t *testing.T) {
 	stored, err := target.GetStoredBlock(ctx, typed.ref)
 	if err != nil || stored == nil || !stored.RefsSource.Recorded() || len(stored.Refs) != 1 || !stored.Refs[0].EqualsRef(deep.ref) {
 		t.Fatalf("typed block stored as %v, %v", stored, err)
+	}
+}
+
+// TestCopyTypedKeepsHeldRefs checks that a block the copy decoded is committed
+// with its held-only ref, whether its source knows no refs or lists all but the
+// held one, and that the copy does not follow it.
+func TestCopyTypedKeepsHeldRefs(t *testing.T) {
+	t.Run("unknown", func(t *testing.T) { checkCopyHeldRefs(t, block.RefsUnknown) })
+	t.Run("listed", func(t *testing.T) { checkCopyHeldRefs(t, block.RefsListed) })
+}
+
+// checkCopyHeldRefs copies a root whose source says rootRefs of its refs.
+func checkCopyHeldRefs(t *testing.T, rootRefs block.RefsSource) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+
+	// Build a root that holds another bucket's root, which the source lacks.
+	leaf := newTypedBlock(t, "leaf")
+	other := newTypedBlock(t, "other")
+	root := newTypedBlock(t, "root", "leaf", leaf, "held", other)
+	src := mapSource{}
+	for _, b := range []*typedBlock{leaf, root} {
+		src[b.ref.MarshalString()] = &block.StoredBlock{Data: b.data}
+	}
+	if rootRefs.Recorded() {
+		src[root.ref.MarshalString()] = &block.StoredBlock{Data: root.data, Refs: []*block.BlockRef{leaf.ref}, RefsSource: rootRefs}
+	}
+
+	// Copy with the typer, taking the root's committed entry.
+	var got *block.PutBatchEntry
+	_, client := s3test.New(t)
+	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+	defer target.Close()
+	result, err := Copy(ctx, &Options{
+		Roots:   []*block.BlockRef{root.ref},
+		Target:  target,
+		Sources: []Source{src},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes:   func(*block.BlockRef, string) error { return nil },
+		Typer:   lineTyper{root: "node"},
+		OnCommitted: func(_ context.Context, batch []*block.PutBatchEntry) error {
+			for _, entry := range batch {
+				if entry.Ref.EqualVT(root.ref) {
+					got = entry
+				}
+			}
+			return nil
+		},
+	})
+	if err != nil || !result.Complete || result.Written != 2 {
+		t.Fatalf("copy: %+v, %v; want 2 blocks written with no hole", result, err)
+	}
+
+	// The root's entry names both, apart.
+	if got == nil || len(got.Refs) != 1 || !got.Refs[0].EqualVT(leaf.ref) || len(got.HeldRefs) != 1 || !got.HeldRefs[0].EqualVT(other.ref) {
+		t.Fatalf("root committed as %v, want the leaf as a ref and the other root held", got)
 	}
 }

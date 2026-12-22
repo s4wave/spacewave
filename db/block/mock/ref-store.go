@@ -53,7 +53,7 @@ func (s *RefStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpt
 func (s *RefStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
 	existed := make([]bool, len(entries))
 	for i, entry := range entries {
-		_, exists, err := s.PutBlock(ctx, entry.Data, &block.PutOpts{ForceBlockRef: entry.Ref, Refs: entry.Refs, RefsKnown: entry.RefsKnown})
+		_, exists, err := s.PutBlock(ctx, entry.Data, entry.PutOpts())
 		if err != nil {
 			return nil, err
 		}

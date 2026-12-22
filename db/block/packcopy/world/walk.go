@@ -84,8 +84,9 @@ type WalkSource interface {
 // DecodedStore stores a block read without its refs with the refs its type
 // decodes, as provider_local.BlockStore does.
 type DecodedStore interface {
-	// StoreDecodedRefs stores data as ref's block with refs as its refs.
-	StoreDecodedRefs(ctx context.Context, ref *block.BlockRef, data []byte, refs []*block.BlockRef) error
+	// StoreDecodedRefs stores data as ref's block with edges as its refs,
+	// held-only ones included, since the store marks its list as proved.
+	StoreDecodedRefs(ctx context.Context, ref *block.BlockRef, data []byte, edges block.Edges) error
 }
 
 // WalkHole is a block a walk could not read or learn the refs of.
@@ -725,12 +726,12 @@ func (w *Walk) visit(ctx context.Context, it walkItem) bool {
 	typer := w.typer
 	w.mtx.Unlock()
 	kind := typer.Kind(it.typ)
-	var kids []packcopy.TypedRef
+	var dec packcopy.Decoded
 	if it.typ != nil {
 		typed, ok, derr := typer.Decode(ctx, it.typ, it.ref, stored.Data)
 		switch {
 		case derr == nil && ok:
-			kids = typed
+			dec = typed
 			if !stored.RefsSource.Recorded() && !w.keepDecoded(ctx, it, stored.Data, typed) {
 				return false
 			}
@@ -752,8 +753,8 @@ func (w *Walk) visit(ctx context.Context, it walkItem) bool {
 		return true
 	}
 	if stored.RefsSource.Recorded() {
-		kids = mergeStoredRefs(kids, stored.Refs)
-		if w.conf.KeepAll && !w.keepDecoded(ctx, it, stored.Data, kids) {
+		dec.Refs = mergeStoredRefs(dec.Refs, stored.Refs)
+		if w.conf.KeepAll && !w.keepDecoded(ctx, it, stored.Data, dec) {
 			return false
 		}
 	}
@@ -764,7 +765,7 @@ func (w *Walk) visit(ctx context.Context, it walkItem) bool {
 	if !savableType(w.reg, it.typ) {
 		node.parent = it.parent
 	}
-	for _, kid := range kids {
+	for _, kid := range dec.Refs {
 		if kid.Ref.GetEmpty() {
 			continue
 		}
@@ -850,7 +851,7 @@ func mergeStoredRefs(typed []packcopy.TypedRef, refs []*block.BlockRef) []packco
 // hold, and defers one when every keep slot is busy, so the keeps take only
 // the writer time the World leaves. It reports false when ctx ended before
 // the keep finished, so the block is read again.
-func (w *Walk) keepDecoded(ctx context.Context, it walkItem, data []byte, typed []packcopy.TypedRef) bool {
+func (w *Walk) keepDecoded(ctx context.Context, it walkItem, data []byte, dec packcopy.Decoded) bool {
 	// Keep nothing without a store.
 	if w.conf.Keep == nil {
 		return true
@@ -879,15 +880,8 @@ func (w *Walk) keepDecoded(ctx context.Context, it walkItem, data []byte, typed 
 		defer w.keeping.Add(-1)
 	}
 
-	// Store the block with its decoded refs, each by its identity: a stored
-	// child list names blocks, and a transform id belongs to the ref alone.
-	refs := make([]*block.BlockRef, 0, len(typed))
-	for _, t := range typed {
-		if !t.Ref.GetEmpty() {
-			refs = append(refs, block.IdentityRef(t.Ref))
-		}
-	}
-	err := w.conf.Keep.StoreDecodedRefs(ctx, block.IdentityRef(it.ref), data, refs)
+	// Store the block with its decoded refs.
+	err := w.conf.Keep.StoreDecodedRefs(ctx, block.IdentityRef(it.ref), data, dec.IdentityEdges())
 	if err != nil && ctx.Err() != nil {
 		return false
 	}

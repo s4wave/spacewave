@@ -341,7 +341,7 @@ func (c *LookupController) writeback(
 	// blocks under it. The buckets share the entries, which they only read.
 	entries := make([]*block.PutBatchEntry, 0, 1+len(subtree))
 	if res.RefsSource.Recorded() {
-		entries = append(entries, &block.PutBatchEntry{Ref: ref.Clone(), Data: res.Data, Refs: res.Refs, RefsKnown: res.RefsSource.Asserted()})
+		entries = append(entries, res.PutBatchEntry(ref.Clone()))
 	}
 	listed := len(entries)
 	entries = append(entries, subtree...)
@@ -392,7 +392,7 @@ func (c *LookupController) keepDecoded(reqCtx context.Context, ref *block.BlockR
 		bh := *bhp
 
 		// The refs are asserted, so every bucket keeps the block.
-		entry := &block.PutBatchEntry{Ref: ref, Data: decoded.Data, Refs: decoded.Refs, RefsKnown: decoded.RefsSource.Asserted()}
+		entry := decoded.PutBatchEntry(ref)
 		if _, err := c.fillBuckets(ctx, bh, []*block.PutBatchEntry{entry}); err != nil {
 			c.le.WithField("ref", ref.MarshalString()).
 				WithError(err).

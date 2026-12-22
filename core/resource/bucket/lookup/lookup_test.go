@@ -455,7 +455,7 @@ func TestPutBlockBatchUsesCursorBatch(t *testing.T) {
 	_, err := resource.PutBlockBatch(ctx, &s4wave_bucket_lookup.PutBlockBatchRequest{
 		Entries: []*s4wave_bucket_lookup.PutBlockBatchEntry{
 			{Ref: firstRef, Data: firstData},
-			{Ref: secondRef, Data: secondData, Refs: []*block.BlockRef{firstRef}},
+			{Ref: secondRef, Data: secondData, Refs: []*block.BlockRef{firstRef}, HeldRefs: []*block.BlockRef{tombstoneRef}},
 			{Ref: tombstoneRef, Tombstone: true},
 		},
 	})
@@ -478,6 +478,9 @@ func TestPutBlockBatchUsesCursorBatch(t *testing.T) {
 	}
 	if !store.putBatchEntries[1].Refs[0].EqualVT(firstRef) {
 		t.Fatal("entry[1] refs did not preserve outgoing ref")
+	}
+	if held := store.putBatchEntries[1].HeldRefs; len(held) != 1 || !held[0].EqualVT(tombstoneRef) {
+		t.Fatalf("entry[1] held refs = %v, want the held-only ref", held)
 	}
 	if !store.putBatchEntries[2].Tombstone || !store.putBatchEntries[2].Ref.EqualVT(tombstoneRef) {
 		t.Fatal("entry[2] did not preserve tombstone")
