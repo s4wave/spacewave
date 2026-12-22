@@ -332,13 +332,14 @@ func TestRealBuildrootGraphBoardExecutionLinux(t *testing.T) {
 	}
 	exportRem := filepath.Join(scratchDir, "export-remove-ethtool")
 	fx.exportImagesTree(remSnap, remPlan, exportRem)
-	fx.assertPathPresenceInCpio(filepath.Join(exportV1, "rootfs.cpio"), "usr/sbin/ethtool", true)
-	fx.assertPathPresenceInCpio(filepath.Join(exportRem, "rootfs.cpio"), "usr/sbin/ethtool", false)
+	fx.assertPathPresenceInCpio(filepath.Join(exportV1, "rootfs.cpio"), "usr/bin/ethtool", true)
+	fx.assertPathPresenceInCpio(filepath.Join(exportRem, "rootfs.cpio"), "usr/bin/ethtool", false)
 	t.Logf("STAGE 3c PASS: Package removal reused=%d compiled=0 ethtool_absent=true elapsed=%s", len(fullRemoved.Order), time.Since(remStart).Round(time.Second))
 
 	// Stage 3d: Global option change -> confirm 216-package preview invalidates 100% (0 reuse)
 	// AND execute a real Buildroot global-edit rebuild on the host-ccache subgraph (0 reuse, 7 build).
-	globalCfg := bytes.Replace(boardCfg, []byte("BR2_OPTIMIZE_2=y"), []byte("BR2_OPTIMIZE_S=y"), 1)
+	globalCfg := bytes.Replace(boardCfg, []byte("BR2_OPTIMIZE_2=y"), []byte("# BR2_OPTIMIZE_2 is not set"), 1)
+	globalCfg = bytes.Replace(globalCfg, []byte("# BR2_OPTIMIZE_S is not set"), []byte("BR2_OPTIMIZE_S=y"), 1)
 	if bytes.Equal(globalCfg, boardCfg) {
 		globalCfg = append(slices.Clone(boardCfg), []byte("\nBR2_TARGET_GENERIC_HOSTNAME=\"skiff-global-edit\"\n")...)
 	}

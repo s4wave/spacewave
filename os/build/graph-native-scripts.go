@@ -349,9 +349,10 @@ if [ -z "$STAMP_REL" ] || [ ! -d "$WORK_ROOT/out/$STAMP_REL" ]; then
   done
 fi
 
-# Capture this package's Buildroot stamps and .files-list*.txt into stamps.tar.
+# Capture this package's Buildroot stamps, .files-list*.txt, and kconfig .config
+# (used by TARGET_FINALIZE_HOOKS such as BUSYBOX_INSTALL_ADD_TO_SHELLS).
 if [ -n "$STAMP_REL" ] && [ -d "$WORK_ROOT/out/$STAMP_REL" ]; then
-  stamp_files=$(cd "$WORK_ROOT/out" && find "$STAMP_REL" -maxdepth 1 \( -name '.stamp_*' -o -name '.files-list*.txt' \) | LC_ALL=C sort)
+  stamp_files=$(cd "$WORK_ROOT/out" && find "$STAMP_REL" -maxdepth 1 \( -name '.stamp_*' -o -name '.files-list*.txt' -o -name '.config' \) | LC_ALL=C sort)
   if [ -n "$stamp_files" ]; then
     printf '%s\n' "$stamp_files" > "$WORK_ROOT/stamps.list"
     tar --no-recursion --verbatim-files-from \
