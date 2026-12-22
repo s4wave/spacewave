@@ -4,6 +4,7 @@ import (
 	"context"
 	stdsql "database/sql"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -569,17 +570,17 @@ func testIndexedRangesMatchScans(t *testing.T, format TableFormat) {
 		{
 			"txt", "VARCHAR(12)", "txt",
 			[]string{"''", "'a'", "'A'", "'ab'", "'a b'", "'b'", "'Zed'", "'é'", "'日本'", "'😀'", "'a\\0'", "'a\\0b'"},
-			[]string{"'aa'", "'zzzzzzzzzzzz'", "'~'"},
+			[]string{"'aa'", "'zzzzzzzzzzzz'", "'~'", "'zzzzzzzzzzzzzzzzzzzz'", "'ab longer than any'"},
 		},
 		{
 			"folded", "VARCHAR(12) COLLATE utf8mb4_0900_ai_ci", "folded",
 			[]string{"''", "'a'", "'A'", "'ab'", "'AB'", "'b'", "'Zed'", "'é'", "'E'", "'f'"},
-			[]string{"'aB'", "'e'", "'zz'"},
+			[]string{"'aB'", "'e'", "'zz'", "'AB longer than any'"},
 		},
 		{
 			"part", "VARCHAR(12)", "part(2)",
 			[]string{"''", "'a'", "'ab'", "'abc'", "'abd'", "'ac'", "'b'", "'日本語'"},
-			[]string{"'abcc'", "'abz'", "'日本'"},
+			[]string{"'abcc'", "'abz'", "'日本'", "'abc longer than any'"},
 		},
 		{
 			"bin", "VARBINARY(8)", "bin",
@@ -604,7 +605,7 @@ func testIndexedRangesMatchScans(t *testing.T, format TableFormat) {
 		{
 			"price", "DECIMAL(10,2)", "price",
 			[]string{"-99999999.99", "-300", "-2.56", "-2.55", "-0.01", "0", "0.01", "2.55", "2.56", "300", "99999999.99"},
-			[]string{"-2.555", "2.555", "0.001", "-299.996"},
+			[]string{"-2.555", "2.555", "0.001", "-299.996", "-1e30", "1e30"},
 		},
 	}
 
@@ -645,19 +646,35 @@ func testIndexedRangesMatchScans(t *testing.T, format TableFormat) {
 
 	// Ask both tables for the same random ranges.
 	for _, column := range columns {
+		// Rank the rows by the column. Equal values share a rank, because their
+		// order among themselves is undefined.
+		ranks := make(map[string]int, len(rows))
+		for _, ranked := range queryStrings(t, ctx, db, "SELECT CONCAT(id, ' ', DENSE_RANK() OVER (ORDER BY "+column.name+")) FROM plain") {
+			id, rank, _ := strings.Cut(ranked, " ")
+			n, err := strconv.Atoi(rank)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ranks[id] = n
+		}
+
+		// Only whole values stored in ordered keys can replace a sort.
+		sorted := format == TableFormat_TABLE_FORMAT_PAGES && column.index == column.name
 		literals := append(slices.Clone(column.values), column.bounds...)
 		pick := func() string { return literals[random.IntN(len(literals))] }
 		used := false
 		for range 60 {
-			// Choose one bound, two bounds or a point.
+			// Choose one bound, two bounds, a point or a list of points.
 			var where string
-			switch random.IntN(4) {
+			switch random.IntN(5) {
 			case 0, 1:
 				where = column.name + " " + []string{"<", "<=", ">", ">="}[random.IntN(4)] + " " + pick()
 			case 2:
 				where = column.name + " >= " + pick() + " AND " + column.name + " < " + pick()
-			default:
+			case 3:
 				where = column.name + " = " + pick()
+			default:
+				where = column.name + " IN (" + pick() + ", " + pick() + ", " + pick() + ")"
 			}
 
 			// Both tables return the same rows.
@@ -668,6 +685,41 @@ func testIndexedRangesMatchScans(t *testing.T, format TableFormat) {
 			}
 			plan := strings.Join(queryStrings(t, ctx, db, "EXPLAIN FORMAT=tree SELECT id FROM indexed WHERE "+where), "\n")
 			used = used || strings.Contains(plan, "IndexedTableAccess")
+
+			// The first rows in either order have the first ranks of that order.
+			direction := []string{"", " DESC"}[random.IntN(2)]
+			limit := 1 + random.IntN(len(rows))
+			query := "SELECT id FROM indexed"
+			ids := slices.Collect(maps.Keys(ranks))
+			if random.IntN(4) != 0 {
+				query += " WHERE " + where
+				ids = strings.Fields(want)
+			}
+			query += " ORDER BY " + column.name + direction + " LIMIT " + strconv.Itoa(limit)
+			wantRanks := make([]int, len(ids))
+			for i, id := range ids {
+				wantRanks[i] = ranks[id]
+			}
+			slices.Sort(wantRanks)
+			if direction != "" {
+				slices.Reverse(wantRanks)
+			}
+			wantRanks = wantRanks[:min(limit, len(wantRanks))]
+			gotRanks := make([]int, 0, len(wantRanks))
+			for _, id := range queryStrings(t, ctx, db, query) {
+				gotRanks = append(gotRanks, ranks[id])
+			}
+			if !slices.Equal(gotRanks, wantRanks) {
+				t.Errorf("%s: ranks %v, want %v", query, gotRanks, wantRanks)
+			}
+
+			// A plan sorts rows only when the index cannot order them. The engine
+			// may also sort a list, whose values can be equal under the collation.
+			plan = strings.Join(queryStrings(t, ctx, db, "EXPLAIN FORMAT=tree "+query), "\n")
+			sorts := strings.Contains(plan, "Sort") || strings.Contains(plan, "TopN")
+			if sorts == sorted && (!sorts || column.name != "folded" || !strings.Contains(query, " IN ")) {
+				t.Errorf("%s: sorts=%v in plan\n%s", query, sorts, plan)
+			}
 		}
 
 		// The comparison means nothing for an index that no plan used.

@@ -237,11 +237,11 @@ func (t *Table) Partitions(ctx *sql.Context) (sql.PartitionIter, error) {
 
 // PartitionRows returns a table iterator for the rows in a partition.
 //
-// Index partitions already contain the rows fetched by their encoded keys.
+// A lookup partition reads its rows through an index.
 func (t *Table) PartitionRows(ctx *sql.Context, part sql.Partition) (sql.RowIter, error) {
-	// Return rows fetched by an index without opening a table scan.
-	if indexed, ok := part.(*tableLookupPartition); ok {
-		return sql.RowsToRowIter(indexed.rows...), nil
+	// Read the rows of an index lookup.
+	if lookup, ok := part.(*tableLookupPartition); ok {
+		return t.lookupRows(ctx, lookup)
 	}
 
 	// Open an ordinary storage partition for a full table scan.

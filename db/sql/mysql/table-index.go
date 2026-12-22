@@ -64,15 +64,6 @@ func (t *Table) PreciseMatch() bool {
 	return false
 }
 
-// LookupPartitions fetches matching rows from the stored index keys.
-func (t *Table) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup) (sql.PartitionIter, error) {
-	rows, err := t.lookupRows(ctx, lookup)
-	if err != nil {
-		return nil, err
-	}
-	return sql.PartitionsToPartitionIter(&tableLookupPartition{rows: rows}), nil
-}
-
 // CreateIndex builds a secondary tree from the existing rows.
 func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 	// Require an unused index name and a supported secondary-index constraint.
@@ -386,11 +377,7 @@ func (idx *tableIndex) CanSupport(ctx *sql.Context, ranges ...sql.Range) bool {
 // points that the index walks as a span of keys.
 func (idx *tableIndex) spanColumn(ctx *sql.Context, r sql.MySQLRange) bool {
 	n := len(leadingPoints(ctx, r))
-	if n == len(r) {
-		return false
-	}
-	ord, ok := idx.table.columnOrdinal(idx.columns[n].GetName())
-	return ok && idx.columns[n].GetLength() == 0 && idx.table.root.GetFormat().ordersType(idx.table.schema.Schema[ord].Type)
+	return n != len(r) && idx.ordersColumn(idx.columns[n])
 }
 
 // leadingPoints returns the values of the leading columns r fixes to one SQL
@@ -436,8 +423,32 @@ func isNotNullRange(column sql.MySQLRangeColumnExpr) bool {
 	return lowerOK && upperOK
 }
 
-// CanSupportOrderBy reports false because lookups return rows in no defined
-// order.
+// Order reports that lookups return rows in ascending order of the index
+// columns, with NULL first, when the keys of every column sort in SQL order.
+func (idx *tableIndex) Order(*sql.Context) sql.IndexOrder {
+	for _, column := range idx.columns {
+		if !idx.ordersColumn(column) {
+			return sql.IndexOrderNone
+		}
+	}
+	return sql.IndexOrderAsc
+}
+
+// Reversible reports that a lookup can read the index from its greatest key
+// down.
+func (idx *tableIndex) Reversible(*sql.Context) bool {
+	return true
+}
+
+// ordersColumn reports whether the index's keys hold whole values of column in
+// SQL order.
+func (idx *tableIndex) ordersColumn(column *TableIndexColumn) bool {
+	ord, ok := idx.table.columnOrdinal(column.GetName())
+	return ok && column.GetLength() == 0 && idx.table.root.GetFormat().ordersType(idx.table.schema.Schema[ord].Type)
+}
+
+// CanSupportOrderBy reports false because the index does not order rows by the
+// distance of a vector, the one expression the engine asks about.
 func (idx *tableIndex) CanSupportOrderBy(expr sql.Expression) bool {
 	return false
 }
@@ -479,4 +490,4 @@ func (idx *tableIndex) expressions() []sql.Expression {
 }
 
 // _ is a type assertion.
-var _ sql.Index = (*tableIndex)(nil)
+var _ sql.OrderedIndex = (*tableIndex)(nil)

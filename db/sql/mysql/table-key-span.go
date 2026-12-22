@@ -35,6 +35,8 @@ func (f TableFormat) spanOf(ctx *sql.Context, typ sql.Type, column sql.MySQLRang
 	switch cut := column.LowerBound.(type) {
 	case sql.AboveNull:
 		span.lower = valueComponent
+	case sql.AboveAll:
+		span.lower = afterValues
 	case sql.Below:
 		span.lower = f.boundComponent(ctx, typ, cut.Key, true)
 	case sql.Above:
@@ -89,26 +91,47 @@ func (f TableFormat) boundComponent(ctx *sql.Context, typ sql.Type, key any, low
 	return component
 }
 
-// walk calls fn at each entry of it whose key is prefix followed by a component
-// within the span, in key order. it must iterate prefix in sorted order.
-func (s keySpan) walk(it kvtx.Iterator, prefix []byte, fn func() error) error {
-	// Seek to the first key at or above the lower bound.
-	start := append(bytes.Clone(prefix), s.lower...)
-	if err := it.Seek(start); err != nil {
-		return err
+// keys returns the keys that are prefix followed by a component within the span.
+// Components end where their own bytes say, so every key with a component's
+// bytes after prefix holds that component.
+func (s keySpan) keys(prefix []byte) keyRange {
+	end, _ := kvtx.PrefixSuccessor(append(bytes.Clone(prefix), s.upper...))
+	return keyRange{start: append(bytes.Clone(prefix), s.lower...), end: end}
+}
+
+// keyRange is the keys from start up to but excluding end.
+type keyRange struct {
+	// start is the least key, or empty for the first key of the tree.
+	start []byte
+	// end is the least key above the range, or nil for the end of the tree.
+	end []byte
+}
+
+// contains reports whether key is in the range.
+func (r keyRange) contains(key []byte) bool {
+	return bytes.Compare(key, r.start) >= 0 && (r.end == nil || bytes.Compare(key, r.end) < 0)
+}
+
+// empty reports whether no key can be in the range.
+func (r keyRange) empty() bool {
+	return !r.contains(r.start)
+}
+
+// seek moves it to the range's first key, or with reverse to its last key. it
+// must iterate a whole tree in that direction. When the range holds no key, it
+// stands outside the range or on no entry.
+func (r keyRange) seek(it kvtx.Iterator, reverse bool) error {
+	// A forward walk begins at the least key.
+	if !reverse {
+		return it.Seek(r.start)
 	}
 
-	// Stop at the first component above the upper bound.
-	for ; it.Valid(); it.Next() {
-		if s.upper != nil {
-			component := it.Key()[len(prefix):]
-			if bytes.Compare(component[:min(len(component), len(s.upper))], s.upper) > 0 {
-				break
-			}
-		}
-		if err := fn(); err != nil {
-			return err
-		}
+	// A reverse walk begins below end, which the range excludes.
+	if err := it.Seek(r.end); err != nil {
+		return err
 	}
-	return it.Err()
+	if r.end != nil && it.Valid() && bytes.Equal(it.Key(), r.end) {
+		it.Next()
+	}
+	return nil
 }
