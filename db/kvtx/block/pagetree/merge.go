@@ -170,6 +170,7 @@ func (t *Tx) mergeLevel(ctx context.Context, level uint8, edits []edit, size uin
 		added = append(added, page)
 		return nil
 	})
+	defer builder.free()
 	cursor := treeCursor{top: *t.reader, level: level}
 	topRef := appendRef(nil, t.root.GetPageRef())
 

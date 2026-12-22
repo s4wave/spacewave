@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/s4wave/spacewave/db/block/blob"
 )
@@ -28,6 +29,18 @@ type levelBuilder struct {
 	t *Tx
 	// chunk decides where the open page ends.
 	chunk chunker
+	// builderBuffers hold the open page and the page before it.
+	*builderBuffers
+	// pages is the number of pages written.
+	pages int
+	// emit receives each written page.
+	emit func(ctx context.Context, page pageRef) error
+}
+
+// builderBuffers hold the entries of the pages a levelBuilder has not written.
+// Builders take them in turn, since a small commit builds each level of each
+// tree from a page or two. A written page copies what it keeps from them.
+type builderBuffers struct {
 	// entries are the open page's entries, and keys holds their key bytes.
 	entries []entry
 	keys    []byte
@@ -35,16 +48,42 @@ type levelBuilder struct {
 	// holds their key bytes.
 	held     []entry
 	heldKeys []byte
-	// pages is the number of pages written.
-	pages int
-	// emit receives each written page.
-	emit func(ctx context.Context, page pageRef) error
 }
 
+// builderBufferPool holds the buffers of finished builders.
+var builderBufferPool = sync.Pool{New: func() any { return &builderBuffers{} }}
+
+// maxPooledKeys bounds the key bytes that pooled buffers keep, which one long
+// key would otherwise hold for the life of the process.
+const maxPooledKeys = 64 << 10
+
 // newLevelBuilder returns a builder of the pages of a level, which passes
-// each page it writes to emit.
+// each page it writes to emit. A caller that is done with it calls free.
 func newLevelBuilder(t *Tx, level uint8, emit func(ctx context.Context, page pageRef) error) *levelBuilder {
-	return &levelBuilder{t: t, chunk: newChunker(level, t.root.GetValueSize()), emit: emit}
+	return &levelBuilder{
+		t:              t,
+		chunk:          newChunker(level, t.root.GetValueSize()),
+		builderBuffers: builderBufferPool.Get().(*builderBuffers), //nolint:forcetypeassert // the pool holds only this type
+		emit:           emit,
+	}
+}
+
+// free returns the builder's buffers for another builder to use. The builder
+// must not be used again.
+func (b *levelBuilder) free() {
+	// Leave buffers that grew past the bound to the collector.
+	buf := b.builderBuffers
+	b.builderBuffers = nil
+	if cap(buf.keys) > maxPooledKeys || cap(buf.heldKeys) > maxPooledKeys {
+		return
+	}
+
+	// Drop the payloads the entries refer to, and keep only the room.
+	clear(buf.entries[:cap(buf.entries)])
+	clear(buf.held[:cap(buf.held)])
+	buf.entries, buf.held = buf.entries[:0], buf.held[:0]
+	buf.keys, buf.heldKeys = buf.keys[:0], buf.heldKeys[:0]
+	builderBufferPool.Put(buf)
 }
 
 // open reports whether the builder holds entries of a page the chunker has
@@ -301,8 +340,17 @@ func (tb *treeBuilder) level(i int) *levelBuilder {
 
 // finish ends every level and returns the top page with the tree's height:
 // the page of the first level that fits in one page. It returns a height of
-// zero when no entry was added.
+// zero when no entry was added. The builder must not be used again.
 func (tb *treeBuilder) finish(ctx context.Context) (pageRef, uint32, error) {
+	// Return every level's buffers once the levels end.
+	defer func() {
+		for _, lb := range tb.levels {
+			lb.free()
+		}
+		tb.levels = nil
+	}()
+
+	// End the levels from the base up.
 	for i := 0; i < len(tb.levels); i++ {
 		// End the level, which hands its last page to the level above.
 		lb := tb.levels[i]
