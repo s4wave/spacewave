@@ -1,15 +1,5 @@
-field-leak bldr/devtool.DevtoolArgs.BldrSrcPath
-field-leak bldr/devtool.DevtoolArgs.BuildType
 field-leak bldr/devtool.DevtoolArgs.LogFiles
-field-leak bldr/devtool.DevtoolArgs.LogLevel
-field-leak bldr/devtool.DevtoolArgs.MinifyEntrypoint
-field-leak bldr/devtool.DevtoolArgs.StatePath
-field-leak bldr/devtool.DevtoolArgs.UseGitRoot
-field-leak bldr/devtool.DevtoolArgs.Watch
-field-leak bldr/devtool.DevtoolArgs.WebRenderer
-field-leak bldr/manifest/world.CollectedManifest.Manifest
 field-leak bldr/manifest/world.CollectedManifest.ManifestRef
-field-leak core/cdn/publish.Options.Client
 field-leak core/provider/local.ProviderAccount.vol
 field-leak core/provider/spacewave.ProviderAccount.vol
 field-leak db/block.blockReadMark.batch
@@ -30,24 +20,16 @@ field-leak db/testbed.Testbed.StaticResolver
 field-leak db/testbed.Testbed.Volume
 field-leak db/volume/common/kvtx.txBlocks.marks
 field-leak db/world/refwalk.Walker.visited
-field-leak net/transport/common/quic.Transport.laddr
 shallow-module db/store/kvkey
 shallow-module sdk/provider/spacewave
 shallow-module sdk/root
-tangle core/provider/local.Provider,core/provider/local.ProviderAccount,core/provider/local.Session,core/provider/local.SharedObject,core/provider/local.bstoreTracker,core/provider/local.providerAccountTracker,core/provider/local.sessionTracker,core/provider/local.sobjectResult,core/provider/local.sobjectRun,core/provider/local.sobjectTracker
-tangle core/provider/spacewave.Provider,core/provider/spacewave.ProviderAccount,core/provider/spacewave.Session,core/provider/spacewave.SharedObject,core/provider/spacewave.accountWSEvents,core/provider/spacewave.bstoreTracker,core/provider/spacewave.providerAccountTracker,core/provider/spacewave.selfEnrollmentRunState,core/provider/spacewave.sessionSharedObject,core/provider/spacewave.sessionSharedObjectMountController,core/provider/spacewave.sessionTracker,core/provider/spacewave.sobjectTracker,core/provider/spacewave.transportCompositionOwner
-tangle db/s4db.DB,db/s4db.Iterator,db/s4db.Lease,db/s4db.Tx,db/s4db.cleaner,db/s4db.flushJob,db/s4db.levelIter,db/s4db.mergeJob,db/s4db.runIter,db/s4db.runReader,db/s4db.runs,db/s4db.scheduler,db/s4db.startScheduler,db/s4db.writer
 tangle db/volume/s4db.appendDigest,db/volume/s4db.claimFiles,db/volume/s4db.claimState,db/volume/s4db.convertClaim,db/volume/s4db.digest,db/volume/s4db.matchesSource,db/volume/s4db.readBolt,db/volume/s4db.verifyConverted
-tangle plugin/wasivm/kernel.File,plugin/wasivm/kernel.Kernel,plugin/wasivm/kernel.OpenFile,plugin/wasivm/kernel.Process,plugin/wasivm/kernel.UnixConn,plugin/wasivm/kernel.UnixListener,plugin/wasivm/kernel.VFS,plugin/wasivm/kernel.VNode,plugin/wasivm/kernel.blocking,plugin/wasivm/kernel.bufferedPipe,plugin/wasivm/kernel.counter,plugin/wasivm/kernel.epollEntry,plugin/wasivm/kernel.epollSet,plugin/wasivm/kernel.exitFunc,plugin/wasivm/kernel.forkFunc,plugin/wasivm/kernel.getSeals,plugin/wasivm/kernel.hostFunc,plugin/wasivm/kernel.initTermOps,plugin/wasivm/kernel.intervalTimer,plugin/wasivm/kernel.link,plugin/wasivm/kernel.longjmpFunc,plugin/wasivm/kernel.mapping,plugin/wasivm/kernel.mount,plugin/wasivm/kernel.nameIn,plugin/wasivm/kernel.onlcrWriter,plugin/wasivm/kernel.pipeRights,plugin/wasivm/kernel.posixFunctions,plugin/wasivm/kernel.procCmdline,plugin/wasivm/kernel.procEnviron,plugin/wasivm/kernel.procState,plugin/wasivm/kernel.procStatm,plugin/wasivm/kernel.processTable,plugin/wasivm/kernel.pty,plugin/wasivm/kernel.readStatus,plugin/wasivm/kernel.resolvePath,plugin/wasivm/kernel.signalFile,plugin/wasivm/kernel.tty,plugin/wasivm/kernel.ttyInput,plugin/wasivm/kernel.unixListener,plugin/wasivm/kernel.unixSocket,plugin/wasivm/kernel.unrefFiles,plugin/wasivm/kernel.wait,plugin/wasivm/kernel.waitAny,plugin/wasivm/kernel.wasiFSFunctions,plugin/wasivm/kernel.wasiFiletype,plugin/wasivm/kernel.wasiFunctions,plugin/wasivm/kernel.wasiWriteDirent
 tangle plugin/wasivm/wayland.Compositor,plugin/wasivm/wayland.Window,plugin/wasivm/wayland.client,plugin/wasivm/wayland.frameHit,plugin/wasivm/wayland.frameOf,plugin/wasivm/wayland.global,plugin/wasivm/wayland.globals,plugin/wasivm/wayland.grab,plugin/wasivm/wayland.layerSurface,plugin/wasivm/wayland.output,plugin/wasivm/wayland.popup,plugin/wasivm/wayland.positioner,plugin/wasivm/wayland.readTexture,plugin/wasivm/wayland.region,plugin/wasivm/wayland.shmBuffer,plugin/wasivm/wayland.shmPool,plugin/wasivm/wayland.space,plugin/wasivm/wayland.surface,plugin/wasivm/wayland.toplevel,plugin/wasivm/wayland.view,plugin/wasivm/wayland.xdgSurface
 wide-directory .
 wide-directory bldr
 wide-directory bldr/devtool
 wide-directory bldr/devtool/status
-wide-directory bldr/dist/entrypoint
 wide-directory bldr/manifest
-wide-directory bldr/manifest/builder/controller
-wide-directory bldr/manifest/pack
 wide-directory bldr/manifest/world
 wide-directory bldr/plugin
 wide-directory bldr/plugin/compiler/go
@@ -55,11 +37,9 @@ wide-directory bldr/plugin/host
 wide-directory bldr/plugin/host/scheduler
 wide-directory bldr/project/controller
 wide-directory bldr/project/starlark
-wide-directory bldr/resource
 wide-directory bldr/resource/server
 wide-directory bldr/util
 wide-directory bldr/util/gocompiler
-wide-directory bldr/util/logfile
 wide-directory bldr/web/pkg
 wide-directory bldr/web/runtime
 wide-directory cmd
@@ -70,26 +50,19 @@ wide-directory core/checkoutroot
 wide-directory core/daemon
 wide-directory core/device/flowgraph
 wide-directory core/forge/exec
-wide-directory core/pairing
 wide-directory core/plugin/space
 wide-directory core/provider
 wide-directory core/provider/local
 wide-directory core/provider/spacewave
-wide-directory core/provider/spacewave/launcher
 wide-directory core/provider/spacewave/launcher/controller
-wide-directory core/release/publisher
 wide-directory core/resource
-wide-directory core/resource/desktop/statusprojector
 wide-directory core/resource/root
 wide-directory core/resource/session
 wide-directory core/resource/space
 wide-directory core/resource/world
 wide-directory core/sobject
-wide-directory core/space/migration
 wide-directory core/space/world
-wide-directory core/space/world/objecttypes
 wide-directory core/space/world/ops
-wide-directory core/space/world/optypes
 wide-directory core/transport
 wide-directory db
 wide-directory db/block
@@ -112,9 +85,7 @@ wide-directory db/opfs
 wide-directory db/packfile/packahead
 wide-directory db/packfile/store
 wide-directory db/s4db
-wide-directory db/s4db/s4dbv1
 wide-directory db/sql/mysql
-wide-directory db/store/kvtx
 wide-directory db/store/kvtx/sqlite/common
 wide-directory db/unixfs
 wide-directory db/unixfs/block
@@ -126,7 +97,6 @@ wide-directory db/volume/packmove
 wide-directory db/volume/s4db
 wide-directory db/world
 wide-directory db/world/block
-wide-directory db/world/block/engine
 wide-directory db/world/block/tx
 wide-directory db/world/recovery
 wide-directory e2e/goscriptbench
@@ -143,7 +113,6 @@ wide-directory net
 wide-directory net/peer
 wide-directory net/transport/webrtc
 wide-directory os/boot
-wide-directory plugin/prom
 wide-directory plugin/wasivm
 wide-directory plugin/wasivm/kernel
 wide-directory plugin/wasivm/wayland
@@ -154,3 +123,30 @@ wide-directory sdk/flowgraph
 wide-directory sdk/flowgraph/run
 wide-directory sdk/world
 wide-directory sdk/world/engine
+wide-receiver bldr/plugin/host/scheduler.pluginInstance 86
+wide-receiver core/provider/local.ProviderAccount 301
+wide-receiver core/provider/spacewave.ProviderAccount 351
+wide-receiver core/provider/spacewave.SessionClient 139
+wide-receiver core/provider/spacewave.cloudSOHost 104
+wide-receiver core/provider/spacewave.syncController 83
+wide-receiver core/resource/session.SessionResource 116
+wide-receiver core/resource/session.SpacewaveSessionResource 84
+wide-receiver core/resource/space.SpaceResource 71
+wide-receiver core/space/world.Adapter 139
+wide-receiver db/block.PendingStore 68
+wide-receiver db/block/gc.Records 158
+wide-receiver db/block/store/s3.PackStore 127
+wide-receiver db/block/store/s3.packIndex 81
+wide-receiver db/block/store/writeback.Store 66
+wide-receiver db/packfile/store.PackReader 63
+wide-receiver db/s4db.DB 61
+wide-receiver db/sql/mysql.Table 66
+wide-receiver db/volume/common/kvtx.Volume 184
+wide-receiver db/world/block.Engine 76
+wide-receiver db/world/block.WorldState 125
+wide-receiver db/world/viewcache.Cache 69
+wide-receiver e2e/wasm.Harness 69
+wide-receiver plugin/wasivm/kernel.Kernel 62
+wide-receiver plugin/wasivm/kernel.Process 243
+wide-receiver plugin/wasivm/wayland.Compositor 61
+wide-receiver sdk/session.Session 65
