@@ -259,19 +259,21 @@ func (r *NamedSubBlockSet) DeleteByName(name string) (NamedSubBlock, *block.Curs
 		ncs = r.bcs.FollowSubBlock(uint32(idx)) //nolint:gosec
 	}
 
-	// to delete: swap last index into index, decrement len, re-sort
-	slLen := r.sl.Len()
-	if slLen > 1 && idx != slLen-1 {
+	// Move each later entry down one index, so the set stays sorted: lookups
+	// search it by name, and a write cannot sort entries that have cursors.
+	last := r.sl.Len() - 1
+	for i := idx; i < last; i++ {
 		if r.bcs != nil {
-			iecs := r.bcs.FollowSubBlock(uint32(slLen - 1)) //nolint:gosec
-			r.bcs.ClearRef(uint32(slLen - 1))               //nolint:gosec
-			_ = iecs.SetAsSubBlock(uint32(idx), r.bcs)      //nolint:gosec
+			next := r.bcs.FollowSubBlock(uint32(i + 1)) //nolint:gosec // an index into a list in memory
+			r.bcs.ClearRef(uint32(i + 1))               //nolint:gosec // an index into a list in memory
+			_ = next.SetAsSubBlock(uint32(i), r.bcs)    //nolint:gosec // an index into a list in memory
 		}
-		ie := r.sl.Get(slLen - 1)
-		r.sl.Set(idx, ie)
+		r.sl.Set(i, r.sl.Get(i+1))
 	}
-	r.sl.Set(slLen-1, nil)
-	r.sl.Truncate(slLen - 1)
+
+	// Drop the vacated last index.
+	r.sl.Set(last, nil)
+	r.sl.Truncate(last)
 	return oldv, ncs, true
 }
 
@@ -342,11 +344,19 @@ func (r *NamedSubBlockSet) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	}
 }
 
-// BlockPreWriteHook is called when writing the block.
+// BlockPreWriteHook sorts the set before its block is written.
+//
+// The write holds the transaction's lock and has already placed the entries by
+// index, so it cannot move entries with cursors. A caller that adds entries
+// through a cursor sorts them itself, and an unsorted set fails the write.
 func (r *NamedSubBlockSet) BlockPreWriteHook() error {
-	if r != nil {
-		r.SortNamedRefs()
+	if r == nil || sort.IsSorted(r) {
+		return nil
 	}
+	if r.bcs.GetTransaction() != nil {
+		return ErrUnsorted
+	}
+	r.SortNamedRefs()
 	return nil
 }
 

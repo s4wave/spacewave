@@ -5,8 +5,10 @@ import (
 	stdsql "database/sql"
 	fmt "fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	sqle "github.com/dolthub/go-mysql-server"
 	"github.com/dolthub/go-mysql-server/sql"
@@ -639,6 +641,48 @@ func testMysqlDropDatabaseAndDropTable(t *testing.T, format TableFormat) {
 	if _, err := db.ExecContext(ctx, "USE doomed"); err == nil {
 		t.Fatal("expected dropped database USE to fail")
 	}
+}
+
+// TestMysqlDropTableKeepsOthers drops each table but one, the first and a middle
+// one included, and checks that every remaining table keeps its rows and its
+// name can still be found.
+func TestMysqlDropTableKeepsOthers(t *testing.T) {
+	inTableFormats(t, func(t *testing.T, format TableFormat) {
+		// A write that cannot order its tables must fail, not hang.
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		_, db := newMysqlTestDB(t, ctx, format, "probe")
+		defer db.Close()
+
+		// Create five tables of one row each.
+		tables := []string{"a", "b", "c", "d", "e"}
+		for i, table := range tables {
+			execMysqlStatements(t, ctx, db,
+				"CREATE TABLE "+table+" (id BIGINT NOT NULL PRIMARY KEY)",
+				"INSERT INTO "+table+" VALUES ("+strconv.Itoa(i)+")",
+			)
+		}
+
+		// Drop them one at a time and read the rest after each.
+		left := map[string]int{"a": 0, "b": 1, "c": 2, "d": 3, "e": 4}
+		for _, dropped := range []string{"b", "a", "d", "e"} {
+			execMysqlStatements(t, ctx, db, "DROP TABLE "+dropped)
+			delete(left, dropped)
+			for table, want := range left {
+				var got int
+				if err := db.QueryRowContext(ctx, "SELECT id FROM "+table).Scan(&got); err != nil || got != want {
+					t.Fatalf("table %s after dropping %s: row %d (%v), want %d", table, dropped, got, err, want)
+				}
+			}
+		}
+
+		// A dropped name can be created again, empty.
+		execMysqlStatements(t, ctx, db, "CREATE TABLE b (id BIGINT NOT NULL PRIMARY KEY)")
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM b").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("the new table holds %d rows (%v), want none", count, err)
+		}
+	})
 }
 
 func TestMysqlPrimaryKeyEnforcedAndIndexedLookup(t *testing.T) {
