@@ -158,6 +158,50 @@ func (t *Tx) insertDatabaseLocked(name string) *block.Cursor {
 	return rcs
 }
 
+// Warm reads the stored pages that committing the transaction's writes would
+// rewrite, and commits nothing. A caller that rehearses a write warms it and
+// discards the transaction, which costs none of the encoding, hashing and
+// storing that Commit does. Tables without page trees warm nothing.
+func (t *Tx) Warm(ctx context.Context) error {
+	for _, db := range t.openDbs {
+		if db == nil {
+			continue
+		}
+		for _, table := range db.tbls {
+			if err := table.warmTrees(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// TableRef returns the reference of a table's root as the transaction opened
+// the store, or an empty reference when the store lacks the table. Equal
+// references mean equal rows and definitions, so a caller that has checked a
+// table's contents need not read them again while the reference stays.
+func (t *Tx) TableRef(ctx context.Context, database, table string) (*block.BlockRef, error) {
+	// Open the database.
+	db, err := t.OpenDatabase(ctx, database, false)
+	if err != nil {
+		if ErrDatabaseNotFound.Is(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	// Read the reference in its catalog.
+	record, _, found := db.nsbs.LookupByName(table)
+	if !found {
+		return nil, nil
+	}
+	root, ok := record.(*DatabaseRootTable)
+	if !ok {
+		return nil, ErrUnexpectedType
+	}
+	return root.GetRef(), nil
+}
+
 // flushTables applies the writes that open tables hold in their trees to the
 // block graph. Commit calls it before it writes the graph.
 func (t *Tx) flushTables(ctx context.Context) error {

@@ -29,6 +29,8 @@ type ChangeReader interface {
 	RootRef() *block.BlockRef
 	// KeepRoot keeps that root comparable. See Tx.KeepRoot.
 	KeepRoot(ctx context.Context) (func(), error)
+	// TableRef returns the reference of a table's root. See Tx.TableRef.
+	TableRef(ctx context.Context, database, table string) (*block.BlockRef, error)
 	// ChangedRows yields the rows changed since an older root. See Tx.ChangedRows.
 	ChangedRows(ctx context.Context, older *block.BlockRef, database, table string) iter.Seq2[RowChange, error]
 }

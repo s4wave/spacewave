@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 )
 
@@ -257,6 +258,76 @@ func TestSingleKeyUpdateWritesOnePagePerLevel(t *testing.T) {
 			if n > 1 {
 				t.Fatalf("update %d rewrote %d pages on level %d", i, n, level)
 			}
+		}
+	}
+}
+
+// TestWarmReadsWhatFlushRewrites warms scattered writes and requires the warm
+// pass to store nothing, to leave the tree as it was, and to read every page
+// that the same writes then replace.
+func TestWarmReadsWhatFlushRewrites(t *testing.T) {
+	// Build the tree.
+	ctx := t.Context()
+	keys := graphKeys(16384, 6)
+	tt := newTestTree(t)
+	tt.setObjects(keys)
+	slices.SortFunc(keys, bytes.Compare)
+	pages := make(map[string]bool)
+	for _, level := range tt.levels() {
+		for _, page := range level {
+			pages[page.id] = true
+		}
+	}
+
+	// Warm new values, a removal and new keys, then discard them.
+	write := func(tx *Tx) {
+		for i := range 20 {
+			if err := tx.Set(ctx, keys[i*700], testValue(64, uint64(i))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Delete(ctx, keys[9001]); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Set(ctx, []byte("zzz"), testValue(64, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref := tt.ref
+	tt.store.reset()
+	tt.store.read = make(map[string]bool)
+	btx, cursor := block.NewTransaction(tt.store, nil, ref, nil)
+	tx, err := NewTx(ctx, cursor, btx, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(tx)
+	if err := tx.Warm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tx.Buffered() != 22 || !tx.root.GetPageRef().EqualsRef(tt.read().root.GetPageRef()) {
+		t.Fatalf("warming left %d writes and moved the root", tx.Buffered())
+	}
+	tx.Discard()
+	if puts := tt.store.puts.Load(); puts != 0 {
+		t.Fatalf("warming stored %d blocks", puts)
+	}
+
+	// Commit the same writes: each page they replace was read.
+	warmed := tt.store.read
+	tt.store.read = nil
+	tt.update(write)
+	for _, level := range tt.levels() {
+		for _, page := range level {
+			delete(pages, page.id)
+		}
+	}
+	if len(pages) < 20 {
+		t.Fatalf("the writes replaced %d pages, want at least 20", len(pages))
+	}
+	for page := range pages {
+		if !warmed[page] {
+			t.Errorf("the writes replaced page %s, which warming did not read", page)
 		}
 	}
 }

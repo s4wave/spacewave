@@ -25,6 +25,8 @@ type testStore struct {
 	// refs holds the outgoing references each block was written with, by
 	// the block's reference.
 	refs map[string][]*block.BlockRef
+	// read holds the digests of the blocks read, when it is not nil.
+	read map[string]bool
 }
 
 // newTestStore returns a counting store over an empty mock store.
@@ -40,6 +42,11 @@ func (s *testStore) BeginReadOperation(context.Context) (block.StoreOps, func(),
 // GetBlock counts a block read.
 func (s *testStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
 	s.gets.Add(1)
+	if s.read != nil {
+		s.mtx.Lock()
+		s.read[string(ref.GetHash().GetHash())] = true
+		s.mtx.Unlock()
+	}
 	return s.StoreOps.GetBlock(ctx, ref)
 }
 

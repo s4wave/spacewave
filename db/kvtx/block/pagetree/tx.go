@@ -1,6 +1,7 @@
 package kvtx_block_pagetree
 
 import (
+	"bytes"
 	"context"
 	"sync/atomic"
 
@@ -120,6 +121,39 @@ func (t *Tx) Flush(ctx context.Context) error {
 	t.replaceRoot(ctx, root)
 	t.buf.reset()
 	return nil
+}
+
+// Warm reads the stored pages that a Flush of the buffered writes would
+// rewrite, and changes nothing. A caller that will apply the same writes later,
+// under a lock, warms them first, so that Flush finds its pages in memory. It
+// reads one path for each leaf the writes reach. Flush may read a few pages
+// more, the neighbours of a page that no longer fits its rule.
+func (t *Tx) Warm(ctx context.Context) error {
+	// An empty tree and an empty buffer read nothing.
+	if t.flushErr != nil || t.reader == nil || t.buf.len() == 0 {
+		return t.flushErr
+	}
+
+	// Visit the leaf of each write.
+	cursor := treeCursor{top: *t.reader}
+	var bound []byte
+	var err error
+	visited, bounded := false, false
+	t.buf.writes.Scan(func(p *pending) bool {
+		// Skip a write the last leaf covers, and stop after the last leaf.
+		if visited && (!bounded || bytes.Compare(p.key, bound) < 0) {
+			return bounded
+		}
+
+		// Read the path to its leaf.
+		if err = cursor.seek(ctx, p.key); err != nil {
+			return false
+		}
+		visited = true
+		bound, bounded = cursor.upperBound()
+		return true
+	})
+	return err
 }
 
 // newRoot returns the Root of a tree with the given top page, key count and

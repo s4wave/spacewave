@@ -8,6 +8,7 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 )
 
 // flushTx is a tree transaction that buffers its writes until Flush applies
@@ -79,6 +80,20 @@ func (t *Table) flushTrees(ctx context.Context) error {
 		}
 	}
 	t.trees = nil
+	return nil
+}
+
+// warmTrees reads the stored pages that flushTrees would rewrite.
+func (t *Table) warmTrees(ctx context.Context) error {
+	for _, tree := range t.trees {
+		pages, ok := tree.(*kvtx_block_pagetree.Tx)
+		if !ok {
+			continue
+		}
+		if err := pages.Warm(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
