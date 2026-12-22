@@ -73,10 +73,17 @@ func newDecodedBlockReadData(scopeID uint64, key decodedBlockCacheKey, entry dec
 		return data, cost
 	}
 
-	// Reserve and charge every memoized edge before attachment.
+	// Reserve and charge every memoized edge before attachment. A block that
+	// hands out references of the caller's own needs no second copy.
 	data.links = make(map[uint32]*decodedBlockReadLink, count)
 	data.edges = make([]decodedBlockReadLink, count)
-	arena := NewRefArena(count, digestBytes)
+	_, owned := entry.block.(BlockWithSharedEncoding)
+	var arena RefArena
+	if !owned {
+		arena = NewRefArena(count, digestBytes)
+	}
+
+	// Link each child by its id.
 	index := 0
 	var edgeCost int64
 	for id, ref := range refs {
@@ -84,7 +91,10 @@ func newDecodedBlockReadData(scopeID uint64, key decodedBlockCacheKey, entry dec
 			continue
 		}
 		edge := &data.edges[index]
-		edge.ref = arena.Clone(ref)
+		edge.ref = ref
+		if !owned {
+			edge.ref = arena.Clone(ref)
+		}
 		edgeCost += 64 + 2*int64(ref.SizeVT())
 		if withRefs.GetBlockRefCtor(id) != nil {
 			edgeCost += 192
