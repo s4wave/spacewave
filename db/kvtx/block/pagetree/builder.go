@@ -44,7 +44,7 @@ type levelBuilder struct {
 // newLevelBuilder returns a builder of the pages of a level, which passes
 // each page it writes to emit.
 func newLevelBuilder(t *Tx, level uint8, emit func(ctx context.Context, page pageRef) error) *levelBuilder {
-	return &levelBuilder{t: t, chunk: newChunker(level), emit: emit}
+	return &levelBuilder{t: t, chunk: newChunker(level, t.root.GetValueSize()), emit: emit}
 }
 
 // open reports whether the builder holds entries of a page the chunker has
@@ -123,7 +123,7 @@ func (b *levelBuilder) flush(ctx context.Context) error {
 	// Join a short last page to the page before it.
 	if b.holding() && b.short() {
 		joined := append(b.held[:len(b.held):len(b.held)], b.entries...)
-		if c := measure(b.chunk.level, joined); c.nominal() <= PageMaxSize {
+		if c := b.chunk.measure(joined); c.nominal() <= PageMaxSize {
 			b.held, b.entries = joined, b.entries[:0]
 		}
 	}
@@ -145,7 +145,7 @@ func (b *levelBuilder) flush(ctx context.Context) error {
 func (b *levelBuilder) write(ctx context.Context, entries []entry) error {
 	// Fit a leaf into the page bound by spilling its longest values.
 	level := b.chunk.level
-	size := pageFixedSize + measure(level, entries).keySize
+	size := pageFixedSize + b.chunk.measure(entries).keySize
 	if level == 0 {
 		if err := b.settleSpills(ctx, entries, size); err != nil {
 			return err

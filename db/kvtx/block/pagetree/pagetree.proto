@@ -5,7 +5,7 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 
 // Root is the root sub-block of a page tree key/value store. It names the
 // tree's top page directly: a tree never stores a page above a level that
-// holds one page. An empty tree is the zero Root.
+// holds one page. An empty tree has no page, size or height.
 message Root {
   // PageRef points to the top page: the one page of the highest level.
   .block.BlockRef page_ref = 1;
@@ -14,4 +14,9 @@ message Root {
   // Height is the number of page levels: one more than the top page's level.
   // A tree whose top page is a leaf has height 1, and an empty tree height 0.
   uint32 height = 3;
+  // ValueSize is the typical length in bytes of the tree's inline values, which
+  // its leaf pages are cut to hold. It is set when the tree is created and never
+  // changes, because the page boundaries depend on it. Zero suits a tree whose
+  // values are empty, small or unknown.
+  uint32 value_size = 4;
 }

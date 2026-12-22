@@ -62,9 +62,9 @@ func (t *Tx) ReplaceAll(ctx context.Context, values iter.Seq2[[]byte, []byte]) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	root := &Root{}
+	root := t.newRoot(nil, 0, 0)
 	if height != 0 {
-		root = &Root{PageRef: decodeRef(top.ref), Size: size, Height: height}
+		root = t.newRoot(decodeRef(top.ref), size, height)
 	}
 	t.replaceRoot(ctx, root)
 	return nil

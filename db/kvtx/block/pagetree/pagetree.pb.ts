@@ -9,7 +9,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 /**
  * Root is the root sub-block of a page tree key/value store. It names the
  * tree's top page directly: a tree never stores a page above a level that
- * holds one page. An empty tree is the zero Root.
+ * holds one page. An empty tree has no page, size or height.
  *
  * @generated from message kvtx.block.pagetree.Root
  */
@@ -27,6 +27,13 @@ export interface Root {
    * A tree whose top page is a leaf has height 1, and an empty tree height 0.
    */
   height?: number
+  /**
+   * ValueSize is the typical length in bytes of the tree's inline values, which
+   * its leaf pages are cut to hold. It is set when the tree is created and never
+   * changes, because the page boundaries depend on it. Zero suits a tree whose
+   * values are empty, small or unknown.
+   */
+  valueSize?: number
 }
 
 export const Root: MessageType<Root> = /* @__PURE__ */ createMessageType<Root>(
@@ -35,5 +42,6 @@ export const Root: MessageType<Root> = /* @__PURE__ */ createMessageType<Root>(
     [1, 'page_ref', 11, 0, BlockRef.codec],
     [2, 'size', 4],
     [3, 'height', 13],
+    [4, 'value_size', 13],
   ],
 )

@@ -122,6 +122,12 @@ func (t *Tx) Flush(ctx context.Context) error {
 	return nil
 }
 
+// newRoot returns the Root of a tree with the given top page, key count and
+// height, cut for the same value size as the stored tree.
+func (t *Tx) newRoot(ref *block.BlockRef, size uint64, height uint32) *Root {
+	return &Root{PageRef: ref, Size: size, Height: height, ValueSize: t.root.GetValueSize()}
+}
+
 // replaceRoot makes root the stored tree and writes it to the Root block. The
 // Root holds its top page's reference, and the page itself is in the staging
 // store, so the cursor keeps no child.

@@ -17,6 +17,13 @@ func NewRootBlock() block.Block {
 	return &Root{}
 }
 
+// NewSizedRoot returns the empty tree whose leaf pages are cut for inline values
+// of about valueSize bytes, capped at MaxValueSize. A tree of rows sets it so
+// its short keys do not gather more rows in a page than the page can hold.
+func NewSizedRoot(valueSize int) *Root {
+	return &Root{ValueSize: uint32(min(max(valueSize, 0), MaxValueSize))} //nolint:gosec // bounded by MaxValueSize
+}
+
 // NewRootSubBlockCtor returns the sub-block constructor.
 func NewRootSubBlockCtor(r **Root) block.SubBlockCtor {
 	return block.NewSubBlockCtor(r, func() *Root { return &Root{} })
@@ -33,14 +40,23 @@ func (r *Root) BlockAliasIdentity() *block.AliasIdentityToken {
 }
 
 // Validate checks that the root's page reference, size and height agree: an
-// empty tree has none of them, and any other tree has all three.
+// empty tree has none of them, and any other tree has all three. The value size
+// is within its bound in both.
 func (r *Root) Validate() error {
+	// Reject a value size no page can be cut for.
+	if r.GetValueSize() > MaxValueSize {
+		return errors.Wrap(ErrMalformedRoot, "value size")
+	}
+
+	// An empty tree names no page.
 	if r.GetSize() == 0 {
 		if r.GetHeight() != 0 || !r.GetPageRef().GetEmpty() {
 			return errors.Wrap(ErrMalformedRoot, "empty tree with a page")
 		}
 		return nil
 	}
+
+	// Any other tree has a page and a height within the bound.
 	if r.GetHeight() == 0 || r.GetHeight() > MaxHeight {
 		return errors.Wrap(ErrMalformedRoot, "height")
 	}

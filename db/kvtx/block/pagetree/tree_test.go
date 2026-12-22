@@ -101,6 +101,20 @@ func newTestTree(tb testing.TB) *testTree {
 	return &testTree{tb: tb, store: newTestStore()}
 }
 
+// newSizedTestTree returns an empty tree cut for values of valueSize bytes.
+func newSizedTestTree(tb testing.TB, valueSize int) *testTree {
+	tb.Helper()
+	tt := newTestTree(tb)
+	btx, cursor := block.NewTransaction(tt.store, nil, nil, nil)
+	cursor.SetBlock(NewSizedRoot(valueSize), true)
+	ref, _, err := btx.Write(context.Background(), true)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tt.ref = ref
+	return tt
+}
+
 // update runs fn in a write transaction and commits it.
 func (tt *testTree) update(fn func(tx *Tx)) {
 	// Open a write transaction on the stored Root.

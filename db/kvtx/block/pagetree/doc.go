@@ -9,25 +9,27 @@
 // by the same rule. The first level that fits in one page is the top, and the
 // Root names that page directly with the key count and the height. No page
 // sits above a level of one page, so the Root never points at a page with a
-// single child. An empty tree is the zero Root and stores no page.
+// single child. An empty tree stores no page. The Root also records the value
+// size the tree's leaves are cut for, which is set when the tree is created.
 //
 // # Invariants
 //
-// Determinism. The Root is a function of the set of keys and values and of
-// the store's hash type and transform. It does not depend on the order of the
-// writes, on how they were batched into commits, or on whether the tree was
-// loaded in bulk. Every write path runs the one chunker below over sorted
-// entries, and a page has exactly one encoding.
+// Determinism. The Root is a function of the set of keys and values, of the
+// tree's value size and of the store's hash type and transform. It does not
+// depend on the order of the writes, on how they were batched into commits,
+// or on whether the tree was loaded in bulk. Every write path runs the one
+// chunker below over sorted entries, and a page has exactly one encoding.
 //
 // Shape from keys (A1). Whether a page ends after an entry is a function of
-// the level and of the keys the page holds so far. Values, value sizes, value
-// representations and child references never enter it. A value update, a
-// change of a value's size and a move between an inline and an external value
-// therefore change no boundary: the update rewrites the one leaf that holds
-// the key and the one page above it on each level.
+// the level, of the tree's value size and of the keys the page holds so far.
+// Values, value sizes, value representations and child references never enter
+// it. A value update, a change of a value's size and a move between an inline
+// and an external value therefore change no boundary: the update rewrites the
+// one leaf that holds the key and the one page above it on each level.
 //
 // Bounded pages (A2). Every page below the top is at least 512 bytes and at
-// most 8 KiB. See "Page boundaries" for the formula and its two exceptions.
+// most 8 KiB in a tree of value size 0. See "Page boundaries" for the formula
+// and its two exceptions.
 //
 // One hash per page (A4). A page stores no hash of itself or of its entries.
 // Its BlockRef is its only hash, and two pages with equal references hold
@@ -110,11 +112,12 @@
 //	low     = 6 + sum(keyCost + valueMin)     least size of the page
 //	nominal = 6 + sum(keyCost + valueBudget)  size with every value at budget
 //
-// A leaf has valueMin 1 (an empty inline value) and valueBudget 48. A value
-// of at most 46 bytes costs its true size, which is under the budget, and a
-// longer one may be spilled to a reference, which costs at most 37 bytes. An
-// internal page has valueMin 22 and valueBudget 36, the bounds of a child
-// reference. After each entry the page ends when:
+// In a tree of value size 0 a leaf has valueMin 1 (an empty inline value) and
+// valueBudget 48. See "Value size" for the other trees. A value of at most 46
+// bytes costs its true size, which is under the budget, and a longer one may
+// be spilled to a reference, which costs at most 37 bytes. An internal page
+// has valueMin 22 and valueBudget 36, the bounds of a child reference. After
+// each entry the page ends when:
 //
 //	low >= 512, and
 //	the page is a leaf or holds at least two entries, and
@@ -168,6 +171,27 @@
 // since the budget reserves 48 bytes a value. Inline values of hundreds of
 // bytes fill the same pages toward 8 KiB, where they spill: the boundaries
 // cannot move to make room, because they follow the keys alone.
+//
+// # Value size
+//
+// A tree of rows has short keys and values of a hundred bytes or more. Numbered
+// keys cost so little that the rule above gathers at least 81 of them in a leaf,
+// which overflows and spills most of its rows to blocks of their own. The owner
+// of such a tree creates it with NewSizedRoot, which records the typical length
+// of its values. A leaf then has valueMin equal to the encoded size of a value of
+// that length, and valueBudget the greater of that and 48. The rule is otherwise
+// the same, so the shape is still a function of the keys, and a tree of value
+// size 0 is cut exactly as before.
+//
+// Twelve entries of more than 128 bytes would carry a page past the target size,
+// so above that the threshold rises in proportion to the value size, up to one
+// hash in three at 512 bytes, the greatest size. Leaves of 20,000 numbered rows
+// average 1.3 KiB for values of 60 bytes and 1.8 to 2.0 KiB for values of 110 to
+// 450 bytes, and spill none.
+//
+// The size is a hint. Values shorter than it make smaller leaves, which may be
+// under 512 bytes. Longer values make larger leaves, which spill past 8 KiB. An
+// entry costs at most 1024 when its key costs at most 1024 less valueBudget.
 //
 // # Writes
 //

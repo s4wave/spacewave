@@ -38,7 +38,7 @@ func (t *Tx) merge(ctx context.Context, edits []edit) (*Root, error) {
 			return nil, err
 		}
 		if len(edits) == 0 {
-			return &Root{PageRef: t.root.GetPageRef().Clone(), Size: size, Height: height}, nil
+			return t.newRoot(t.root.GetPageRef().Clone(), size, height), nil
 		}
 	}
 
@@ -72,9 +72,9 @@ func (t *Tx) build(ctx context.Context, edits []edit) (*Root, error) {
 	// End the levels at the first one that fits in a page.
 	top, height, err := tb.finish(ctx)
 	if err != nil || height == 0 {
-		return &Root{}, err
+		return t.newRoot(nil, 0, 0), err
 	}
-	return &Root{PageRef: decodeRef(top.ref), Size: size, Height: height}, nil
+	return t.newRoot(decodeRef(top.ref), size, height), nil
 }
 
 // settleTop returns the root of a tree whose level height-1 consists of
@@ -82,7 +82,7 @@ func (t *Tx) build(ctx context.Context, edits []edit) (*Root, error) {
 func (t *Tx) settleTop(ctx context.Context, pages []pageRef, height uint32, size uint64) (*Root, error) {
 	// No page is the empty tree.
 	if len(pages) == 0 {
-		return &Root{}, nil
+		return t.newRoot(nil, 0, 0), nil
 	}
 
 	// Several pages need levels above them, up to one that fits in a page.
@@ -97,7 +97,7 @@ func (t *Tx) settleTop(ctx context.Context, pages []pageRef, height uint32, size
 		if err != nil {
 			return nil, err
 		}
-		return &Root{PageRef: decodeRef(top.ref), Size: size, Height: height}, nil
+		return t.newRoot(decodeRef(top.ref), size, height), nil
 	}
 
 	// One page is the top unless it has a single child: then the level below
@@ -110,7 +110,7 @@ func (t *Tx) settleTop(ctx context.Context, pages []pageRef, height uint32, size
 			return nil, err
 		}
 		if page.level == 0 || page.Len() > 1 {
-			return &Root{PageRef: ref, Size: size, Height: uint32(page.level) + 1}, nil
+			return t.newRoot(ref, size, uint32(page.level)+1), nil
 		}
 		ref = decodeRef(page.payload(0))
 	}

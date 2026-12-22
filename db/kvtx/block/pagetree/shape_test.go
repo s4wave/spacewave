@@ -3,6 +3,7 @@ package kvtx_block_pagetree
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -198,8 +199,8 @@ func TestInsertIntoDenseKeysRewritesFewPages(t *testing.T) {
 // than an edit that lets this test's constants drift.
 func TestFormatIsPinned(t *testing.T) {
 	// Pin the constants of the page rule and the value rule.
-	got := []int{PageMinSize, PageTargetSize, PageMaxSize, InlineValueLimit, restartInterval, leafValueBudget, spillFloor, childValueBudget, pageForceNominal, int(boundaryThreshold)}
-	want := []int{512, 2048, 8192, 1024, 16, 48, 46, 36, 7168, 357913941}
+	got := []int{PageMinSize, PageTargetSize, PageMaxSize, InlineValueLimit, restartInterval, leafValueBudget, spillFloor, childValueBudget, pageForceNominal, int(boundaryThreshold), MaxValueSize, boundaryValueSize}
+	want := []int{512, 2048, 8192, 1024, 16, 48, 46, 36, 7168, 357913941, 512, 128}
 	if !slices.Equal(got, want) {
 		t.Fatalf("format constants are %v, want %v", got, want)
 	}
@@ -265,13 +266,23 @@ func TestSingleKeyUpdateWritesOnePagePerLevel(t *testing.T) {
 // a bulk load give the same Root block, bit for bit.
 func TestWriteOrdersGiveOneRoot(t *testing.T) {
 	// Give the keys values of every kind: empty, inline, spilled and Blob.
-	ctx := t.Context()
 	keys := graphKeys(4000, 9)
 	slices.SortFunc(keys, bytes.Compare)
 	values := make(map[string][]byte, len(keys))
 	for i, key := range keys {
 		values[string(key)] = testValue([]int{0, 0, 30, 90, 700, 1024, 1500}[i%7], uint64(i))
 	}
+	for _, size := range []int{0, 110, 400} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) { testWriteOrders(t, size, keys, values) })
+	}
+}
+
+// testWriteOrders writes values, whose sorted keys are keys, along every write
+// path into trees cut for values of valueSize bytes.
+func testWriteOrders(t *testing.T, valueSize int, keys [][]byte, values map[string][]byte) {
+	// Start each path from an empty tree of the size.
+	ctx := t.Context()
+	newTestTree := func(t *testing.T) *testTree { return newSizedTestTree(t, valueSize) }
 	setAll := func(tx *Tx, order [][]byte) {
 		for _, key := range order {
 			if err := tx.Set(ctx, key, values[string(key)]); err != nil {
@@ -338,6 +349,62 @@ func TestWriteOrdersGiveOneRoot(t *testing.T) {
 	tx := random.read()
 	defer tx.Discard()
 	checkModel(t, tx, values)
+
+	// Emptying the tree keeps the size its next pages are cut for.
+	random.update(func(tx *Tx) {
+		for _, key := range keys {
+			if err := tx.Delete(ctx, key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	empty := random.read()
+	defer empty.Discard()
+	if !empty.root.EqualVT(NewSizedRoot(valueSize)) {
+		t.Fatalf("emptied tree has root %v", empty.root)
+	}
+}
+
+// TestSizedTreeKeepsValuesInline loads rows under dense numeric keys, which cost
+// so few bytes that an unsized tree gathers more rows than a page can hold. A tree
+// told the row size stores every row in its leaf, in pages near the target.
+func TestSizedTreeKeepsValuesInline(t *testing.T) {
+	for _, size := range []int{60, 110, 250, 450} {
+		// Load the rows in one commit.
+		tt := newSizedTestTree(t, size)
+		tt.store.reset()
+		tt.update(func(tx *Tx) {
+			err := tx.ReplaceAll(t.Context(), func(yield func([]byte, []byte) bool) {
+				for i := range 20000 {
+					if !yield(binary.BigEndian.AppendUint64(nil, uint64(i)), testValue(size, uint64(i))) { //nolint:gosec // i is not negative
+						return
+					}
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+
+		// Count the pages and the bytes of the leaves.
+		pages, leafBytes := 0, 0
+		levels := tt.levels()
+		for _, level := range levels {
+			pages += len(level)
+		}
+		for _, leaf := range levels[0] {
+			leafBytes += leaf.size
+		}
+
+		// Require a store of the pages and the Root alone, and a mean leaf that
+		// keeps both a commit of one row and a scan cheap.
+		mean := leafBytes / len(levels[0])
+		spilled := int(tt.store.puts.Load()) - pages - 1
+		t.Logf("values of %d bytes: %d leaves of %d bytes on average, %d spilled", size, len(levels[0]), mean, spilled)
+		if spilled != 0 || mean < 1024 || mean > 3072 {
+			t.Errorf("values of %d bytes: mean leaf is %d bytes with %d values spilled", size, mean, spilled)
+		}
+	}
 }
 
 // TestIteratorSeekMatchesModel seeks random keys under random prefixes in

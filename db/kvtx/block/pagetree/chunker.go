@@ -9,7 +9,7 @@ const (
 	// little, which the boundary threshold sets.
 	PageTargetSize = 2048
 	// PageMaxSize is the greatest encoded size of a page whose keys each cost
-	// at most pageMaxEntryNominal - leafValueBudget bytes.
+	// at most pageMaxEntryNominal less the level's value budget.
 	PageMaxSize = 8192
 	// InlineValueLimit is the longest byte value stored inline in a leaf.
 	InlineValueLimit = 1024
@@ -21,11 +21,11 @@ const (
 	// pageFixedSize is the encoded size of a page's format, level and count.
 	pageFixedSize = 6
 
-	// leafValueMin is the least encoded size of a leaf value: the tag of an
-	// empty inline value.
-	leafValueMin = 1
-	// leafValueBudget is the nominal encoded size of a leaf value. A value of
-	// at most spillFloor bytes and every reference cost no more.
+	// MaxValueSize is the greatest value size a tree's leaves are cut for.
+	MaxValueSize = 512
+
+	// leafValueBudget is the least nominal encoded size of a leaf value. A
+	// value of at most spillFloor bytes and every reference cost no more.
 	leafValueBudget = 48
 	// spillFloor is the longest inline value a full leaf never spills. With
 	// its two-byte tag it costs exactly leafValueBudget.
@@ -51,6 +51,11 @@ const (
 // on the page's start only through the least size and the forced size, and
 // the pages after an insert fall back onto the stored boundaries.
 const boundaryThreshold uint32 = 357913941
+
+// boundaryValueSize is the greatest value size cut at boundaryThreshold. Twelve
+// larger values would carry a page past the target size, so larger sizes raise
+// the threshold in proportion and end a page after about as many bytes.
+const boundaryValueSize = 128
 
 // keyHash returns the boundary hash of a key on a level: FNV-1a over the key,
 // seeded with the level and finished with the 32-bit Murmur3 mixer. It uses
@@ -83,6 +88,8 @@ type chunker struct {
 	// valueMin and valueBudget are the least and the nominal encoded size of
 	// an entry's value on this level.
 	valueMin, valueBudget int
+	// threshold is the exclusive upper bound of the key hashes that end a page.
+	threshold uint32
 	// count is the number of entries in the open page.
 	count int
 	// keySize is the encoded size of the key fields and restart offsets of
@@ -90,12 +97,22 @@ type chunker struct {
 	keySize int
 }
 
-// newChunker returns a chunker for the pages of a level with no open page.
-func newChunker(level uint8) chunker {
-	if level == 0 {
-		return chunker{valueMin: leafValueMin, valueBudget: leafValueBudget}
+// newChunker returns a chunker with no open page for the pages of a level, in a
+// tree whose leaves are cut for values of size bytes.
+func newChunker(level uint8, size uint32) chunker {
+	// Internal pages hold child references whatever the values are.
+	if level != 0 {
+		return chunker{level: level, valueMin: childValueMin, valueBudget: childValueBudget, threshold: boundaryThreshold}
 	}
-	return chunker{level: level, valueMin: childValueMin, valueBudget: childValueBudget}
+
+	// Count each leaf value at the tree's value size. At size zero that is the
+	// tag of an empty inline value.
+	c := chunker{valueMin: valueSize(int(size)), threshold: boundaryThreshold}
+	c.valueBudget = max(leafValueBudget, c.valueMin)
+	if size > boundaryValueSize {
+		c.threshold = boundaryThreshold / boundaryValueSize * size
+	}
+	return c
 }
 
 // reset starts a new open page.
@@ -103,7 +120,7 @@ func (c *chunker) reset() {
 	c.count, c.keySize = 0, 0
 }
 
-// low returns the least encoded size of the open page.
+// low returns the encoded size of the open page with every value at valueMin.
 func (c *chunker) low() int {
 	return pageFixedSize + c.keySize + c.count*c.valueMin
 }
@@ -126,7 +143,7 @@ func (c *chunker) add(key, prev []byte) bool {
 	}
 
 	// End the page at the forced size or on a key under the threshold.
-	return c.nominal() >= pageForceNominal || keyHash(c.level, key) < boundaryThreshold
+	return c.nominal() >= pageForceNominal || keyHash(c.level, key) < c.threshold
 }
 
 // account appends key to the open page without asking whether the page
@@ -141,10 +158,10 @@ func (c *chunker) account(key, prev []byte) {
 	c.count++
 }
 
-// measure returns the chunker of a level whose open page holds exactly
-// entries.
-func measure(level uint8, entries []entry) chunker {
-	c := newChunker(level)
+// measure returns the chunker of the same level and tree whose open page holds
+// exactly entries.
+func (c chunker) measure(entries []entry) chunker {
+	c.reset()
 	var prev []byte
 	for i := range entries {
 		c.account(entries[i].key, prev)
