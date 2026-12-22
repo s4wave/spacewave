@@ -121,6 +121,13 @@ func (t *Table) setTreeRow(
 // with a value too large to store inline refers to further blocks, so either
 // format stores it as a block of its own.
 func (t *Table) encodeRow(ctx context.Context, row sql.Row, opts *blob.BuildBlobOpts) ([]byte, *block.Cursor, error) {
+	// Write a page table's plain values straight to bytes.
+	if t.root.GetFormat() == TableFormat_TABLE_FORMAT_PAGES && opts == nil {
+		if data, ok := appendRow(make([]byte, 0, 16*len(row)), row); ok {
+			return data, nil, nil
+		}
+	}
+
 	// Build the row apart from the tree so value encoding cannot partially
 	// change it.
 	cursor := t.bcs.Detach(false)
@@ -201,6 +208,14 @@ func (t *Table) encodedRow(
 	only []int,
 	locate func() (*block.Cursor, error),
 ) (sql.Row, error) {
+	// Read the values straight from the bytes when they are all plain.
+	if row := readRow(data, len(t.schema.Schema), only); row != nil {
+		if err := t.checkColumns(sctx, row, only); err != nil {
+			return nil, err
+		}
+		return row, nil
+	}
+
 	// Decode the row, which copies what it keeps from data.
 	stored := &TableRow{}
 	if err := stored.UnmarshalVT(data); err != nil {
@@ -231,33 +246,37 @@ func (t *Table) checkedRow(
 	cursor *block.Cursor,
 	only []int,
 ) (sql.Row, error) {
-	// Check a whole row at once.
-	if only == nil {
-		row, err := stored.FetchSqlRow(ctx, cursor)
-		if err != nil {
-			return nil, err
-		}
-		if err := t.schema.CheckRow(sctx, row); err != nil {
-			return nil, err
-		}
-		return row, nil
+	// Require the schema's width, so every column has a place in the row.
+	if count, width := len(stored.GetColumns()), len(t.schema.Schema); count != width {
+		return nil, sql.ErrUnexpectedRowLength.New(width, count)
 	}
 
-	// Require the schema's width, so every column has a place in the row.
-	schema := t.schema.Schema
-	if count := len(stored.GetColumns()); count != len(schema) {
-		return nil, sql.ErrUnexpectedRowLength.New(len(schema), count)
-	}
+	// Convert and check the columns.
 	row, err := stored.fetchSqlColumns(ctx, cursor, only)
 	if err != nil {
 		return nil, err
 	}
-
-	// Check the columns that were read.
-	for _, ord := range only {
-		if !schema[ord].Check(sctx, row[ord]) {
-			return nil, sql.ErrUnexpectedType.New(ord, fmt.Sprintf("%T", row[ord]))
-		}
+	if err := t.checkColumns(sctx, row, only); err != nil {
+		return nil, err
 	}
 	return row, nil
+}
+
+// checkColumns checks the values of row at only, or every value for nil, against
+// the table schema. row is as wide as the schema.
+func (t *Table) checkColumns(sctx *sql.Context, row sql.Row, only []int) error {
+	count := len(row)
+	if only != nil {
+		count = len(only)
+	}
+	for n := range count {
+		ord := n
+		if only != nil {
+			ord = only[n]
+		}
+		if !checkValue(sctx, t.schema.Schema[ord], row[ord]) {
+			return sql.ErrUnexpectedType.New(ord, fmt.Sprintf("%T", row[ord]))
+		}
+	}
+	return nil
 }
