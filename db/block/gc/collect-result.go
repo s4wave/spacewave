@@ -84,6 +84,13 @@ type CollectResult struct {
 	// PaceShift is the pace's share at the pass's end, as a power of two: a
 	// slice takes its base budgets shifted right by it.
 	PaceShift uint
+	// UpPages counts the up log pages left to net when the pass ended, on an
+	// adopted Volume.
+	UpPages uint64
+	// DownPages counts the down log pages left to net when the pass ended, on
+	// an adopted Volume. It includes the pages still inside Grace, which no
+	// pass may net yet.
+	DownPages uint64
 	// More reports that the pass stopped with work left, as after a flip,
 	// which leaves the sweep to the next pass.
 	More bool

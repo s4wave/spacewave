@@ -198,3 +198,47 @@ func (h *holdReport) log(le *logrus.Entry, now time.Time) {
 		WithField("held-for", now.Sub(h.since).Round(time.Second).String()).
 		Info("gc flip held")
 }
+
+// gcStallReportInterval is how long the collector works without a flip, a
+// settle or a named hold before each report of it.
+const gcStallReportInterval = 5 * time.Minute
+
+// stallReport tracks passes that do work but neither flip, settle nor name a
+// hold. A pass that ends with netting or freeing left never tries the flip, so
+// holdReport stays silent while nothing is freed.
+type stallReport struct {
+	// since is when the last flip, settle or named hold was, or the first pass.
+	since time.Time
+	// logged is when the stall was last reported, or since.
+	logged time.Time
+	// worked reports that a pass since logged netted a page or left work.
+	worked bool
+}
+
+// note takes res, a pass that ended at now, and reports whether the stall is
+// due in the log. A Volume with no work never reports.
+func (r *stallReport) note(res *block_gc.CollectResult, now time.Time) bool {
+	// Progress, or a hold that holdReport names, starts the wait over.
+	if r.since.IsZero() || res.Flipped || res.Settled || res.FlipHold != block_gc.FlipHoldNone {
+		*r = stallReport{since: now, logged: now}
+		return false
+	}
+
+	// Report once an interval, only if a pass in it had work.
+	r.worked = r.worked || res.More || res.Netted != 0
+	if now.Sub(r.logged) < gcStallReportInterval {
+		return false
+	}
+	worked := r.worked
+	r.logged, r.worked = now, false
+	return worked
+}
+
+// log writes how long the stall has lasted and what res, its last pass, left.
+func (r *stallReport) log(le *logrus.Entry, res *block_gc.CollectResult, now time.Time) {
+	le.WithField("stalled-for", now.Sub(r.since).Round(time.Second).String()).
+		WithField("more", res.More).
+		WithField("up-pages", res.UpPages).
+		WithField("down-pages", res.DownPages).
+		Info("gc working without a flip")
+}

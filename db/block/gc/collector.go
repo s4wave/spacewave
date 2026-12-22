@@ -548,19 +548,56 @@ func (c *Collector) Collect(ctx context.Context) (res CollectResult, err error) 
 		}
 	}
 
-	// Net, then free. A free gives its children their downs, so once a free
-	// took a child to zero or started a paged release, net and free again:
-	// the release continues in netting, and a child ripe at an up cursor
-	// that already reached the up log's end frees in the same pass.
+	// Net and free, then count what is left for the report.
+	if err := c.netAndFree(ctx, &res, past); err != nil {
+		return res, err
+	}
+	return res, c.readBacklog(ctx, &res)
+}
+
+// netAndFree nets the logs and frees the ripe blocks until neither has work
+// for this pass, or until past, which sets More. A free gives its children
+// their downs, so once a free took a child to zero or started a paged release,
+// it nets and frees again: the release continues in netting, and a child ripe
+// at an up cursor that already reached the up log's end frees in the same pass.
+func (c *Collector) netAndFree(ctx context.Context, res *CollectResult, past func() bool) error {
 	for {
-		if res.More, err = c.netStep(ctx, &res, past); err != nil || res.More || !c.opts.Frees {
-			return res, err
+		// Net first, and free only once the logs hold nothing for this pass.
+		var err error
+		if res.More, err = c.netStep(ctx, res, past); err != nil || res.More || !c.opts.Frees {
+			return err
 		}
+
+		// Go around again only when a free made more to net.
 		again := false
-		if again, res.More, err = c.freeStep(ctx, &res, past); err != nil || res.More || !again {
-			return res, err
+		if again, res.More, err = c.freeStep(ctx, res, past); err != nil || res.More || !again {
+			return err
 		}
 	}
+}
+
+// readBacklog sets res's counts of the log pages left to net. Both logs append
+// at rising sequences and net in order, so each count is its log's end less its
+// cursor.
+//
+// Cost: one read snapshot with two point reads per pass, under no writer.
+func (c *Collector) readBacklog(ctx context.Context, res *CollectResult) error {
+	return c.store.View(ctx, func(rec *Records) error {
+		// Skip a Volume no pass nets.
+		state, err := rec.GetState(ctx)
+		if err != nil || state.GetAdoption() != Adoption_ADOPTION_ADOPTED {
+			return err
+		}
+
+		// Subtract each cursor from its log's end.
+		heads, err := rec.LogHeads(ctx, state)
+		if err != nil {
+			return err
+		}
+		res.UpPages = heads.GetUpSeq() - min(state.GetUpCursor(), heads.GetUpSeq())
+		res.DownPages = heads.GetDownSeq() - min(state.GetDownCursor(), heads.GetDownSeq())
+		return nil
+	})
 }
 
 // setDownFloor initializes the down cursor to the floor read in a snapshot.

@@ -72,9 +72,11 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 	hw, _ := vol.(volume.HealthWatcher)
 	reserve := &reserveWatch{hw: hw}
 
-	// Sum the passes between reports, and track what holds the flip.
+	// Sum the passes between reports, and track what holds the flip and how
+	// long the passes work without one.
 	var report passReport
 	var hold holdReport
+	var stall stallReport
 	var proofPending bool
 	for {
 		// Pull the pass in when the volume entered the reserve.
@@ -114,6 +116,9 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 		}
 		if hold.note(&res, now) {
 			hold.log(le, now)
+		}
+		if stall.note(&res, now) {
+			stall.log(le, &res, now)
 		}
 
 		// Resume an unfinished proof even if the last slice drained the
