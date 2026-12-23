@@ -216,6 +216,62 @@ func TestChangedRowsReadOnePath(t *testing.T) {
 	}
 }
 
+// TestChangedRowsSkipsUnchangedTable changes another table and requires that the
+// comparison reads neither the table's root nor any of its pages.
+func TestChangedRowsSkipsUnchangedTable(t *testing.T) {
+	inTableFormats(t, func(t *testing.T, format TableFormat) {
+		// Fill the table, then commit to another one.
+		store := &readSetStore{StoreOps: block_mock.NewMockStore(0), reads: make(map[string]int)}
+		database := NewMysql(&indexTestRoot{store: store}, nil, WithTableFormat(format))
+		runMysqlTx(t, t.Context(), database, true,
+			"CREATE TABLE a (id BIGINT PRIMARY KEY, k BIGINT, v VARCHAR(64))", insertScattered(0, 500),
+			"CREATE TABLE b (id BIGINT PRIMARY KEY)")
+		older := rootRef(t, database)
+		runMysqlTx(t, t.Context(), database, true, "INSERT INTO b VALUES (1)")
+
+		// Find no change in the roots of the store and the database alone.
+		clear(store.reads)
+		changes, err := readChanges(t, database, older)
+		if err != nil || len(changes) != 0 {
+			t.Fatalf("changes %v (%v), want none", changes, err)
+		}
+		if reads := len(store.reads); reads > 4 {
+			t.Errorf("an unchanged table read %d blocks, want at most 4", reads)
+		}
+	})
+}
+
+// TestChangedRowsOfSingleEdits inserts, updates and deletes one row at a time in
+// a page table of several levels, and requires exactly that row each time.
+func TestChangedRowsOfSingleEdits(t *testing.T) {
+	// Fill the table, with one row stored in a block of its own.
+	database := NewMysql(&indexTestRoot{store: block_mock.NewMockStore(0)}, nil, WithTableFormat(TableFormat_TABLE_FORMAT_PAGES))
+	runMysqlTx(t, t.Context(), database, true,
+		"CREATE TABLE a (id BIGINT PRIMARY KEY, k BIGINT, v LONGTEXT)", insertScattered(0, 20000))
+	chunked := strings.Repeat("abcdefghijklmnop", blob.DefRawHighWaterMark/16+1)
+
+	// Commit each edit and read it back.
+	for _, edit := range []struct {
+		// statement edits one row.
+		statement string
+		// want is the change it makes.
+		want string
+	}{
+		{"INSERT INTO a VALUES (5, 1, 'new')", "[] to [5 1 new]"},
+		{"UPDATE a SET v = 'newer' WHERE id = 5", "[5 1 new] to [5 1 newer]"},
+		{"UPDATE a SET v = '" + chunked + "' WHERE id = 5", "[5 1 newer] to [5 1 " + chunked + "]"},
+		{"UPDATE a SET k = 2 WHERE id = 5", "[5 1 " + chunked + "] to [5 2 " + chunked + "]"},
+		{"DELETE FROM a WHERE id = 5", "[5 2 " + chunked + "] to []"},
+	} {
+		older := rootRef(t, database)
+		runMysqlTx(t, t.Context(), database, true, edit.statement)
+		changes, err := readChanges(t, database, older)
+		if err != nil || !slices.Equal(changes, []string{edit.want}) {
+			t.Fatalf("%.60s: %d changes and error %v, want %.60s", edit.statement, len(changes), err, edit.want)
+		}
+	}
+}
+
 // TestChangedRowsReportsMissingRoot hides each block that only the older root
 // holds in turn, and requires a report rather than a wrong list.
 func TestChangedRowsReportsMissingRoot(t *testing.T) {

@@ -94,6 +94,55 @@ func WalkChangedKeysIn(ctx context.Context, before, after *block.Cursor, ranges 
 	return err
 }
 
+// WalkChangedEntriesIn calls fn with each entry WalkChangedKeysIn lists between
+// two page trees, with the values from the leaf pages the comparison loaded, so
+// a caller that needs them looks up no key. It returns an error for a root of
+// another tree. fn must not keep the entry's key, and its error stops the walk.
+func WalkChangedEntriesIn(ctx context.Context, before, after *block.Cursor, ranges []KeyRange, fn func(ChangedEntry) error) error {
+	// Require two page trees, whose leaves hold comparable values.
+	left, err := LoadKeyValueStore(ctx, before)
+	if err != nil {
+		return err
+	}
+	right, err := LoadKeyValueStore(ctx, after)
+	if err != nil {
+		return err
+	}
+	for _, root := range []*KeyValueStore{left, right} {
+		if root.GetImplType().layout() != KVImplType_KV_IMPL_TYPE_PAGE_TREE {
+			return fmt.Errorf("changed entries need page trees: %w", NewErrUnknownImpl(root.GetImplType()))
+		}
+	}
+
+	// Compare the pages within the ranges.
+	if len(ranges) == 0 {
+		return nil
+	}
+	_, err = changedPageEntries(ctx, before, after, left, right, normalizeKeyRanges(ranges), 0, fn)
+	return err
+}
+
+// changedPageEntries compares two page trees as changedKeys does, given the
+// decoded roots at the cursors.
+func changedPageEntries(
+	ctx context.Context,
+	before, after *block.Cursor,
+	beforeRoot, afterRoot *KeyValueStore,
+	ranges []KeyRange,
+	maxKeys int,
+	emit func(ChangedEntry) error,
+) (complete bool, err error) {
+	// Stand before both trees.
+	diff := &pageDiff{ranges: ranges}
+	if diff.before, err = newPageSide(ctx, before, beforeRoot); err != nil {
+		return false, err
+	}
+	if diff.after, err = newPageSide(ctx, after, afterRoot); err != nil {
+		return false, err
+	}
+	return diff.walk(ctx, maxKeys, emit)
+}
+
 // changedKeys compares two KV roots and calls emit with each changed key in
 // ascending order. A nil ranges compares every key, bounded by maxKeys and
 // changedKeysMaxVisits. Otherwise only keys in the sorted, disjoint ranges
@@ -105,12 +154,30 @@ func changedKeys(
 	maxKeys int,
 	emit func(key []byte) error,
 ) (complete bool, err error) {
-	// Open the before and after KV roots as lazy comparison frontiers.
-	left, err := newDiffTree(ctx, before)
+	// Open the before and after KV roots.
+	beforeRoot, err := LoadKeyValueStore(ctx, before)
 	if err != nil {
 		return false, err
 	}
-	right, err := newDiffTree(ctx, after)
+	afterRoot, err := LoadKeyValueStore(ctx, after)
+	if err != nil {
+		return false, err
+	}
+
+	// Compare two page trees in their pages.
+	if beforeRoot.GetImplType().layout() == KVImplType_KV_IMPL_TYPE_PAGE_TREE &&
+		afterRoot.GetImplType().layout() == KVImplType_KV_IMPL_TYPE_PAGE_TREE {
+		return changedPageEntries(ctx, before, after, beforeRoot, afterRoot, ranges, maxKeys, func(entry ChangedEntry) error {
+			return emit(entry.Key)
+		})
+	}
+
+	// Open the trees as lazy comparison frontiers.
+	left, err := newDiffTree(before, beforeRoot)
+	if err != nil {
+		return false, err
+	}
+	right, err := newDiffTree(after, afterRoot)
 	if err != nil {
 		return false, err
 	}
@@ -153,18 +220,8 @@ func changedKeys(
 			}
 		}
 
-		// Load the frontier nodes needed for the next comparison. A page
-		// tree page shorter than the other side's node waits unread: the
-		// taller node expands first, and may turn out to share the page.
-		load := []*diffTreeNode{a, b}
-		if a != nil && b != nil && a.kind == KVImplType_KV_IMPL_TYPE_PAGE_TREE && b.kind == a.kind && a.height != b.height {
-			if a.height < b.height {
-				load = load[1:]
-			} else {
-				load = load[:1]
-			}
-		}
-		if err := loadDiffTreeNodes(ctx, load); err != nil {
+		// Load the frontier nodes needed for the next comparison.
+		if err := loadDiffTreeNodes(ctx, []*diffTreeNode{a, b}); err != nil {
 			return false, err
 		}
 
@@ -219,11 +276,7 @@ func changedKeys(
 			changed, differs = a.key, true
 			left = left[:len(left)-1]
 		} else {
-			equal, err := equalLeafValues(ctx, a, b)
-			if err != nil {
-				return false, err
-			}
-			changed, differs = a.key, !equal
+			changed, differs = a.key, !bytes.Equal(a.value, b.value)
 			left, right = left[:len(left)-1], right[:len(right)-1]
 		}
 		if !differs {
@@ -376,43 +429,31 @@ func loadDiffTreeNodes(ctx context.Context, nodes []*diffTreeNode) error {
 type diffTreeNode struct {
 	cursor *block.Cursor
 	kind   KVImplType
-	// id names the subtree's contents, empty when unknown: a root page's,
-	// page tree page's or IAVL node's block ref digest, or an Okra child's
-	// entry hash, which
+	// id names the subtree's contents, empty when unknown: a root page's or
+	// IAVL node's block ref digest, or an Okra child's entry hash, which
 	// covers every key and value below it however the pages are packed into
 	// blocks. Two nodes of one kind with the same id hold the same entries.
 	id     string
 	loaded bool
 	leaf   bool
 	// height is the number of levels at and below the node, zero for a
-	// leaf. A page tree node knows it before it loads, any other once loaded.
+	// leaf. It is known once the node is loaded.
 	height uint32
 	// lower is a lower bound of the keys under the node, and a leaf's key
 	// once loaded. Every key under a node sorts before the lower bound of the
 	// node below it on the frontier.
 	lower []byte
 	key   []byte
-	value []byte
-	// entry is a page tree leaf's value, which is compared in its page
-	// rather than through value.
-	entry    pagetree.LeafValue
+	// value is what two leaves of one kind are compared by. It is empty only
+	// for a page tree leaf, which is compared here only with another kind's
+	// leaf and so always differs.
+	value    []byte
 	children []*diffTreeNode
 }
 
-// equalLeafValues reports whether two leaves of one key hold the same value.
-func equalLeafValues(ctx context.Context, a, b *diffTreeNode) (bool, error) {
-	if a.entry.Page != nil && b.entry.Page != nil {
-		return pagetree.EqualValues(ctx, a.entry, b.entry)
-	}
-	return bytes.Equal(a.value, b.value), nil
-}
-
-// newDiffTree opens only the root of the selected KV representation.
-func newDiffTree(ctx context.Context, cursor *block.Cursor) ([]*diffTreeNode, error) {
-	root, err := LoadKeyValueStore(ctx, cursor)
-	if err != nil {
-		return nil, err
-	}
+// newDiffTree locates the top node of the tree of the root at cursor, without
+// reading it.
+func newDiffTree(cursor *block.Cursor, root *KeyValueStore) ([]*diffTreeNode, error) {
 	kind := root.GetImplType().layout()
 	switch kind {
 	case KVImplType_KV_IMPL_TYPE_IAVL:
@@ -439,16 +480,16 @@ func newDiffTree(ctx context.Context, cursor *block.Cursor) ([]*diffTreeNode, er
 		return []*diffTreeNode{{
 			cursor: cursor.FollowSubBlock(4).FollowRef(1, treeRoot.GetPageRef()),
 			kind:   kind,
-			id:     refID(treeRoot.GetPageRef()),
-			height: treeRoot.GetHeight(),
 		}}, nil
 	default:
 		return nil, NewErrUnknownImpl(root.GetImplType())
 	}
 }
 
-// loadPageTree reads one page tree frontier page and exposes its leaf values
-// or its child pages in stack order, without reading the children.
+// loadPageTree reads one page tree frontier page and exposes its leaf keys or
+// its child pages in stack order, without reading the children. It serves the
+// comparison with a tree of another kind, which shares no page and holds no
+// comparable value. pageDiff compares two page trees.
 func (n *diffTreeNode) loadPageTree(ctx context.Context) error {
 	// Read the page, which decoding already validated.
 	page, err := block.UnmarshalBlock[pagetree.Page](ctx, n.cursor)
@@ -471,11 +512,9 @@ func (n *diffTreeNode) loadPageTree(ctx context.Context) error {
 		node.kind, node.lower = n.kind, keys[start:len(keys):len(keys)]
 		if page.Level() == 0 {
 			node.loaded, node.leaf, node.key = true, true, node.lower
-			node.entry = pagetree.LeafValue{Cursor: n.cursor, Page: page, Index: i}
 			continue
 		}
-		node.cursor, node.id = page.FollowChild(n.cursor, i), string(page.ChildID(i))
-		node.height = uint32(page.Level()) //nolint:gosec // a level is one byte
+		node.cursor = page.FollowChild(n.cursor, i)
 	}
 
 	// Push the children so the first key is on top of the stack.

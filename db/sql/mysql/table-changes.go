@@ -100,6 +100,24 @@ func (t *Tx) walkChangedRows(
 		return errors.New("changed rows need a read transaction")
 	}
 
+	// Compare the table's references, which are equal for equal rows and
+	// definitions, before opening the table or its trees.
+	previous, err := t.at(ctx, older)
+	if err != nil {
+		return err
+	}
+	olderRef, err := previous.TableRef(ctx, database, table)
+	if err != nil {
+		return err
+	}
+	ref, err := t.TableRef(ctx, database, table)
+	if err != nil {
+		return err
+	}
+	if !ref.GetEmpty() && ref.EqualsRef(olderRef) {
+		return nil
+	}
+
 	// Open the table at both roots.
 	sqlCtx := sql.NewContext(ctx)
 	after, err := t.openTable(sqlCtx, database, table)
@@ -108,10 +126,6 @@ func (t *Tx) walkChangedRows(
 	}
 	if after == nil {
 		return sql.ErrTableNotFound.New(table)
-	}
-	previous, err := t.at(ctx, older)
-	if err != nil {
-		return err
 	}
 	before, err := previous.openTable(sqlCtx, database, table)
 	if err != nil {
@@ -215,7 +229,7 @@ func (t *Table) walkRows(ctx *sql.Context, fn func(sql.Row) error) error {
 // walkTableChanges calls fn with each row that differs between two tables of the
 // same definition, in key order.
 func walkTableChanges(ctx *sql.Context, before, after *Table, fn func(RowChange) error) error {
-	// Open the row trees at both roots.
+	// Locate the row trees at both roots.
 	dbCtx := GetDbContext(ctx)
 	beforePart, err := before.rowPartition()
 	if err != nil {
@@ -226,7 +240,24 @@ func walkTableChanges(ctx *sql.Context, before, after *Table, fn func(RowChange)
 		return err
 	}
 
-	// Open a reader over each tree for the rows at the changed keys.
+	// Decode the rows of a page table from the leaves the comparison loads.
+	everyKey := []kvtx_block.KeyRange{{}}
+	if before.root.GetFormat() == TableFormat_TABLE_FORMAT_PAGES {
+		return kvtx_block.WalkChangedEntriesIn(dbCtx, beforePart.treeCursor(), afterPart.treeCursor(), everyKey, func(entry kvtx_block.ChangedEntry) error {
+			// Pass on the row at each root, nil where the key is absent.
+			old, err := before.changedRow(ctx, entry.Before)
+			if err != nil {
+				return err
+			}
+			row, err := after.changedRow(ctx, entry.After)
+			if err != nil {
+				return err
+			}
+			return fn(RowChange{Before: old, After: row})
+		})
+	}
+
+	// Open a reader over each tree for the row blocks at the changed keys.
 	beforeRows, err := beforePart.BuildTreeTx(dbCtx, false)
 	if err != nil {
 		return err
@@ -239,7 +270,6 @@ func walkTableChanges(ctx *sql.Context, before, after *Table, fn func(RowChange)
 	defer afterRows.Discard()
 
 	// Compare the trees over every key.
-	everyKey := []kvtx_block.KeyRange{{}}
 	return kvtx_block.WalkChangedKeysIn(dbCtx, beforePart.treeCursor(), afterPart.treeCursor(), everyKey, func(key []byte) error {
 		// Read the row from both trees. The comparison already loaded its pages.
 		old, err := before.treeRow(ctx, beforeRows, key)
@@ -251,6 +281,28 @@ func walkTableChanges(ctx *sql.Context, before, after *Table, fn func(RowChange)
 			return err
 		}
 		return fn(RowChange{Before: old, After: row})
+	})
+}
+
+// changedRow decodes a row of a page table from a value a comparison located,
+// or returns nil for an absent one.
+func (t *Table) changedRow(sctx *sql.Context, value kvtx_block.ChangedValue) (sql.Row, error) {
+	// Read a row with chunked values through its own block.
+	ctx := GetDbContext(sctx)
+	if !value.Exists() {
+		return nil, nil
+	}
+	if value.IsBlock() {
+		return t.blockRow(ctx, sctx, value.Cursor(), nil)
+	}
+
+	// Decode any other row from its bytes, which decoding copies from.
+	data, err := value.Bytes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return t.encodedRow(ctx, sctx, data, nil, func() (*block.Cursor, error) {
+		return value.Cursor(), nil
 	})
 }
 
