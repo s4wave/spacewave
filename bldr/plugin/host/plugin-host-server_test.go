@@ -14,6 +14,7 @@ import (
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
+	bldr_frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
@@ -250,5 +251,39 @@ func TestLoadPluginRefusesBorrowedPeer(t *testing.T) {
 	}
 	if err := load("spacewave-core", true, "session-peer"); err != nil {
 		t.Fatalf("trusted caller naming a peer: %v", err)
+	}
+}
+
+// TestHostBusInvokerMissingFrontendFails verifies that a host plugin probing
+// an absent Frontend service settles immediately instead of waiting until
+// caller timeout.
+func TestHostBusInvokerMissingFrontendFails(t *testing.T) {
+	// Start a bus with no Frontend service registered.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	b, _, err := core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Invoke each Frontend service ID form through the host bus invoker.
+	s := &PluginHostServer{b: b, le: le, pluginID: "web", hostExportPluginIDs: []string{"web"}}
+	mux := srpc.NewMux(s.HostBusInvoker(nil))
+	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux)))
+	for _, svcID := range []string{
+		bldr_frontend.SRPCFrontendServiceID,
+		"devtool/" + bldr_frontend.SRPCFrontendServiceID,
+		bldr_frontend.AttachedServicePrefix + "sess/" + bldr_frontend.SRPCFrontendServiceID,
+	} {
+		fc := bldr_frontend.NewSRPCFrontendClientWithServiceID(client, svcID)
+		strm, err := fc.Fetch(ctx)
+		if err == nil {
+			_, err = strm.Recv()
+			_ = strm.Close()
+		}
+		if err == nil || ctx.Err() != nil {
+			t.Fatalf("service %q did not settle immediately: err=%v ctx=%v", svcID, err, ctx.Err())
+		}
 	}
 }

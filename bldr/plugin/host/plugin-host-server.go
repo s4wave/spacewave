@@ -344,11 +344,13 @@ func (s *PluginHostServer) PluginFsRpc(rpcStream bldr_plugin.SRPCPluginHost_Plug
 func (s *PluginHostServer) HostBusInvoker(allowedServiceIDs []string) srpc.Invoker {
 	serverID := bldr_plugin.PluginServerID(s.pluginID, "")
 	return srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
-		// A host plugin reaches the whole bus. Retained frontend grants exist
-		// before their URLs are published and must fail after release, so
-		// only those calls skip waiting for the service.
+		// A host plugin reaches the whole bus. Retained frontend grants and
+		// frontend dev-server probes may not be registered (e.g., in release
+		// builds or after release), so those calls skip waiting for the service.
 		if s.callerIsHostPlugin() {
-			wait := !strings.HasPrefix(serviceID, bldr_frontend.AttachedServicePrefix)
+			wait := !strings.HasPrefix(serviceID, bldr_frontend.AttachedServicePrefix) &&
+				serviceID != bldr_frontend.SRPCFrontendServiceID &&
+				!strings.HasSuffix(serviceID, "/"+bldr_frontend.SRPCFrontendServiceID)
 			return bifrost_rpc.NewInvoker(s.b, serverID, wait).InvokeMethod(serviceID, methodID, strm)
 		}
 
