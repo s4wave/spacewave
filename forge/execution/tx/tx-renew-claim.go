@@ -11,7 +11,8 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 )
 
-// NewTxRenewClaim constructs a claim-fenced lease renewal.
+// NewTxRenewClaim constructs a claim-fenced lease renewal observed now. A lease
+// that expired before this call is not renewed.
 func NewTxRenewClaim(claim *forge_execution.Claim, leaseExpiresAt time.Time) *Tx {
 	return &Tx{
 		TxType: TxType_TxType_RENEW_CLAIM,
@@ -19,6 +20,7 @@ func NewTxRenewClaim(claim *forge_execution.Claim, leaseExpiresAt time.Time) *Tx
 			ClaimId:        claim.GetClaimId(),
 			ClaimEpoch:     claim.GetEpoch(),
 			LeaseExpiresAt: timestamp.New(leaseExpiresAt),
+			ObservedAt:     timestamp.Now(),
 		},
 	}
 }
@@ -57,6 +59,12 @@ func (t *TxRenewClaim) ExecuteTx(ctx context.Context, sender peer.ID, exCursor *
 	}
 	if err := root.GetExecutionState().EnsureMatches(forge_execution.State_ExecutionState_RUNNING, forge_execution.State_ExecutionState_CANCELING); err != nil {
 		return err
+	}
+
+	// Refuse to revive a lease that expired before the holder asked: a peer may
+	// already be reclaiming it.
+	if observedAt := t.GetObservedAt(); observedAt != nil && root.GetClaim().LeaseExpired(observedAt.AsTime()) {
+		return errors.Wrapf(ErrClaimExpired, "renew claim %s at epoch %d", root.GetClaim().GetClaimId(), root.GetClaim().GetEpoch())
 	}
 
 	// Persist the lease only when it extends the current one.

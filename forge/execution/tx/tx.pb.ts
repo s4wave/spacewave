@@ -163,6 +163,12 @@ export interface TxRenewClaim {
    * the current lease changes nothing.
    */
   leaseExpiresAt?: Date
+  /**
+   * ObservedAt is when the holder requested the renewal. The transaction is
+   * refused when the current lease expired at or before ObservedAt. It is unset
+   * on a renewal recorded before this field existed, which skips the check.
+   */
+  observedAt?: Date
 }
 
 export const TxRenewClaim: MessageType<TxRenewClaim> =
@@ -172,6 +178,7 @@ export const TxRenewClaim: MessageType<TxRenewClaim> =
       [1, 'claim_epoch', 4],
       [2, 'claim_id', 9],
       [3, 'lease_expires_at', 11, 0, Timestamp.codec],
+      [4, 'observed_at', 11, 0, Timestamp.codec],
     ],
   )
 

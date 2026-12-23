@@ -23,6 +23,59 @@ import (
 // leaseLossClaimLease renews 3s after a grant and fences 4s after it.
 const leaseLossClaimLease = 9 * time.Second
 
+// leaseLossFixture is a World with one Execution whose target is a
+// leaseLossHandler. No controller runs until a test starts one.
+type leaseLossFixture struct {
+	// tb runs the World and the controller factories.
+	tb *world_testbed.Testbed
+	// handler is the Execution's target.
+	handler *leaseLossHandler
+	// conf configures the Execution's controller.
+	conf *Config
+}
+
+// newLeaseLossFixture creates a pending Execution whose first run is first.
+func newLeaseLossFixture(t *testing.T, first func(context.Context) error) *leaseLossFixture {
+	// Start World services and register the Execution transactions.
+	t.Helper()
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	release, err := tb.Bus.AddController(ctx, world.NewLookupOpController("lease-loss-test-ops", tb.EngineID, world.NewSchema(execution_tx.TxTypes).LookupOp), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+
+	// Register the target through the production bridge.
+	const configID = "test/lease-loss-target"
+	handler := &leaseLossHandler{runs: new(atomic.Int32), started: make(chan struct{}), drained: make(chan struct{}), first: first}
+	registry := space_exec.NewRegistry()
+	registry.Register(configID, func(context.Context, *logrus.Entry, world.WorldState, forge_target.ExecControllerHandle, forge_target.InputMap, []byte) (space_exec.Handler, error) {
+		return handler, nil
+	})
+	for _, factory := range space_exec.BridgeFactories(registry) {
+		tb.StaticResolver.AddFactory(factory)
+	}
+	tb.StaticResolver.AddFactory(NewFactory(tb.Bus))
+
+	// Create the Execution and configure its controller with a short lease.
+	peerID := tb.Volume.GetPeerID()
+	const key = "test/lease-loss-execution"
+	_, err = forge_execution.CreateExecutionWithTarget(ctx, tb.WorldState, peerID, key, peerID, forge_target.NewValueSet(), &forge_target.Target{
+		Exec: &forge_target.Exec{Controller: &configset_proto.ControllerConfig{Id: configID, Rev: 1}},
+	}, nil, timestamp.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := NewConfig(tb.EngineID, key, peerID, &forge_target.InputWorld{EngineId: tb.EngineID})
+	conf.ClaimLease = leaseLossClaimLease.String()
+	return &leaseLossFixture{tb: tb, handler: handler, conf: conf}
+}
+
 // waitLeaseLost holds a target until its lease or cancellation interrupts it.
 func waitLeaseLost(ctx context.Context) error {
 	<-ctx.Done()
@@ -80,44 +133,10 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				// Start World services and register the Execution transactions.
-				ctx := t.Context()
-				tb, err := world_testbed.Default(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(tb.Release)
-				release, err := tb.Bus.AddController(ctx, world.NewLookupOpController("lease-loss-test-ops", tb.EngineID, world.NewSchema(execution_tx.TxTypes).LookupOp), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(release)
-
-				// Register the target through the production bridge.
-				const configID = "test/lease-loss-target"
-				var runs atomic.Int32
-				handler := &leaseLossHandler{runs: &runs, started: make(chan struct{}), drained: make(chan struct{}), first: tc.first}
-				registry := space_exec.NewRegistry()
-				registry.Register(configID, func(context.Context, *logrus.Entry, world.WorldState, forge_target.ExecControllerHandle, forge_target.InputMap, []byte) (space_exec.Handler, error) {
-					return handler, nil
-				})
-				for _, factory := range space_exec.BridgeFactories(registry) {
-					tb.StaticResolver.AddFactory(factory)
-				}
-				tb.StaticResolver.AddFactory(NewFactory(tb.Bus))
-
-				// Create the Execution and start its only controller.
-				peerID := tb.Volume.GetPeerID()
-				const key = "test/lease-loss-execution"
-				_, err = forge_execution.CreateExecutionWithTarget(ctx, tb.WorldState, peerID, key, peerID, forge_target.NewValueSet(), &forge_target.Target{
-					Exec: &forge_target.Exec{Controller: &configset_proto.ControllerConfig{Id: configID, Rev: 1}},
-				}, nil, timestamp.Now())
-				if err != nil {
-					t.Fatal(err)
-				}
-				conf := NewConfig(tb.EngineID, key, peerID, &forge_target.InputWorld{EngineId: tb.EngineID})
-				conf.ClaimLease = leaseLossClaimLease.String()
-				_, ref, err := StartControllerWithConfig(ctx, tb.Bus, conf)
+				// Start the only controller of a new Execution.
+				f := newLeaseLossFixture(t, tc.first)
+				ctx, tb, handler := t.Context(), f.tb, f.handler
+				_, ref, err := StartControllerWithConfig(ctx, tb.Bus, f.conf)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,7 +144,7 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 				<-handler.started
 
 				// End the first run and record the lease that then fences its claim.
-				state, obj, err := forge_execution.LookupExecution(ctx, tb.WorldState, key)
+				state, obj, err := forge_execution.LookupExecution(ctx, tb.WorldState, f.conf.GetObjectKey())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -133,7 +152,7 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 				tc.interrupt(t, tb, obj, state.GetClaim(), handler.drained)
 
 				// Read the lease the ended run left behind before a reclaim replaces it.
-				state, endedObj, err := forge_execution.LookupExecution(ctx, tb.WorldState, key)
+				state, endedObj, err := forge_execution.LookupExecution(ctx, tb.WorldState, f.conf.GetObjectKey())
 				world.ReleaseObjectState(endedObj)
 				if err != nil {
 					t.Fatal(err)
@@ -143,16 +162,16 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 				// Bound settlement in injected time, so a wedged controller fails.
 				waitCtx, stop := context.WithTimeout(ctx, time.Minute)
 				defer stop()
-				state, err = forge_execution.WaitExecutionComplete(waitCtx, tb.Logger, tb.WorldState, key)
+				state, err = forge_execution.WaitExecutionComplete(waitCtx, tb.Logger, tb.WorldState, f.conf.GetObjectKey())
 				if err != nil {
 					t.Fatal(err)
 				}
 
 				// Require the expected claim, target starts and result.
-				if claim := state.GetClaim(); claim.GetClaimId() != conf.GetClaimId() || claim.GetEpoch() != tc.epoch {
-					t.Fatalf("settled claim = %v, want id %q at epoch %d", claim, conf.GetClaimId(), tc.epoch)
+				if claim := state.GetClaim(); claim.GetClaimId() != f.conf.GetClaimId() || claim.GetEpoch() != tc.epoch {
+					t.Fatalf("settled claim = %v, want id %q at epoch %d", claim, f.conf.GetClaimId(), tc.epoch)
 				}
-				if got := runs.Load(); got != tc.runs {
+				if got := handler.runs.Load(); got != tc.runs {
 					t.Fatalf("target runs = %d, want %d", got, tc.runs)
 				}
 				if res := state.GetResult(); res.GetCanceled() != tc.canceled || res.IsSuccessful() == tc.canceled {
@@ -169,6 +188,67 @@ func TestEndedRunReclaimsOnSinglePeer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestEndedRunStaysEndedAcrossRestart restarts the routines of a controller whose
+// target failed to drain, before its control loop observes the ended run. The
+// restart must not settle the Execution under the epoch the run gave up.
+func TestEndedRunStaysEndedAcrossRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Claim the Execution as the controller under test.
+		f := newLeaseLossFixture(t, func(ctx context.Context) error {
+			<-ctx.Done()
+			return errors.New("drain failed")
+		})
+		ctx, tb, peerID, key := t.Context(), f.tb, f.tb.Volume.GetPeerID(), f.conf.GetObjectKey()
+		obj, err := world.MustGetObject(ctx, tb.WorldState, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { world.ReleaseObjectState(obj) })
+		applyClaimed(t, peerID, obj, execution_tx.NewTxStart(peerID, time.Now().Add(leaseLossClaimLease), f.conf.GetClaimId()))
+
+		// Run the routine without the control loop, which this test drives by hand.
+		ctrl := NewController(tb.Logger, tb.Bus, f.conf)
+		t.Cleanup(func() { _ = ctrl.Close() })
+		ctrl.busEngine.SetContext(ctx)
+		ctrl.execRoutine.SetContext(ctx, true)
+		process := func() {
+			// Reconcile the Execution's current revision once.
+			t.Helper()
+			ref, rev, err := obj.GetRootRef(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ctrl.ProcessState(ctx, tb.Logger, tb.WorldState, obj, ref, rev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		process()
+		<-f.handler.started
+
+		// Cancel the target, which then fails to drain and ends the run.
+		applyClaimed(t, peerID, obj, execution_tx.NewTxCancel())
+		process()
+		<-f.handler.drained
+		synctest.Wait()
+
+		// Restart as Controller.Execute does after its control loop fails.
+		restartCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		ctrl.execRoutine.SetContext(restartCtx, true)
+		synctest.Wait()
+
+		// Require the ended epoch to leave the Execution for the reclaim.
+		state, stateObj, err := forge_execution.LookupExecution(ctx, tb.WorldState, key)
+		world.ReleaseObjectState(stateObj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := state.GetExecutionState(); got != forge_execution.State_ExecutionState_CANCELING {
+			t.Fatalf("state after restart = %s under epoch %d, want CANCELING", got, state.GetClaim().GetEpoch())
+		}
+	})
 }
 
 // blockRenewal holds the World's writer slot past the fence and writes nothing,

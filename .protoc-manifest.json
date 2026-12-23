@@ -3572,7 +3572,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/execution/tx": {
-          "hash": "b971c8c8b6a8a7595fcf74ed240af76a197f286fe3676f75d40d0f51652522c5",
+          "hash": "cf2b527e6a44331e479e243e37366c76cc71ebecb3dc1a9a3610ba34ecf8f59f",
           "generatedFiles": [
             "forge/execution/tx/tx.pb.go",
             "forge/execution/tx/tx.pb.ts",

@@ -335,6 +335,38 @@ func TestRenewClaimExtendsLease(t *testing.T) {
 	}
 }
 
+// TestRenewClaimRefusesExpiredLease leaves a lapsed claim for a reclaim, and
+// still replays a renewal recorded before observed_at existed.
+func TestRenewClaimRefusesExpiredLease(t *testing.T) {
+	// Start a claim whose lease already ran out.
+	f := newClaimFixture(t)
+	lapsed := time.Now().Add(-time.Minute)
+	if err := f.apply(t, NewTxStart(f.peerID, lapsed, "owner-1")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Require the holder's late renewal to fail as fenced and change nothing.
+	owner1 := &forge_execution.Claim{ClaimId: "owner-1", Epoch: 1}
+	renewed := time.Now().Add(time.Hour)
+	renew := NewTxRenewClaim(owner1, renewed)
+	err := f.apply(t, renew)
+	if !errors.Is(err, ErrClaimExpired) || !IsClaimFenced(err) {
+		t.Fatalf("late renewal error = %v, want a fenced ErrClaimExpired", err)
+	}
+	if got := f.execution(t).GetClaim().GetLeaseExpiresAt().AsTime(); !got.Equal(lapsed) {
+		t.Fatalf("lease after late renewal = %v, want %v", got, lapsed)
+	}
+
+	// Require a renewal without an observation time to apply as it did before.
+	renew.GetTxRenewClaim().ObservedAt = nil
+	if err := f.apply(t, renew); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.execution(t).GetClaim().GetLeaseExpiresAt().AsTime(); !got.Equal(renewed) {
+		t.Fatalf("lease after replayed renewal = %v, want %v", got, renewed)
+	}
+}
+
 // TestReclaimCancelingExecution transfers custody without discarding cancellation.
 func TestReclaimCancelingExecution(t *testing.T) {
 	// Cancel an execution whose claimant then missed its lease.

@@ -75,3 +75,39 @@ func TestLeaseSelfFences(t *testing.T) {
 		})
 	}
 }
+
+// TestLeaseLapsedDuringSleepIsNotRenewed wakes both lease waits long after their
+// deadlines, as a system sleep does, and requires the lease to end unrenewed.
+func TestLeaseLapsedDuringSleepIsNotRenewed(t *testing.T) {
+	// Return each wait 10 minutes late, past the whole lease.
+	const slept = 10 * time.Minute
+	defer func(wait func(context.Context, time.Time) bool) { waitDeadline = wait }(waitDeadline)
+	waitDeadline = func(ctx context.Context, deadline time.Time) bool {
+		return waitTimer(ctx, deadline.Add(slept))
+	}
+	synctest.Test(t, func(t *testing.T) {
+		// Hold an operation under a lease that would otherwise renew.
+		start := time.Now()
+		var attempts atomic.Int32
+		lease := NewLease(nil, start.Add(forge_execution.DefaultClaimLease), forge_execution.DefaultClaimLease, func(context.Context, time.Time) error {
+			// End the lease at a wrong renewal, which would otherwise repeat forever.
+			attempts.Add(1)
+			return &execution_tx.StaleClaimEpochError{}
+		})
+		err := lease.Execute(t.Context(), func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Require the first wait to wake to end the lease without renewing it.
+		if got := attempts.Load(); got != 0 {
+			t.Fatalf("renewed a lapsed lease %d times", got)
+		}
+		if elapsed, want := time.Since(start), forge_execution.DefaultClaimLease/3+slept; elapsed != want {
+			t.Fatalf("operation lasted %s, want %s", elapsed, want)
+		}
+	})
+}

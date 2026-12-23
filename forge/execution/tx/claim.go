@@ -6,6 +6,9 @@ import (
 	uuid "github.com/satori/go.uuid"
 )
 
+// ErrClaimExpired reports a renewal of a claim whose lease already expired.
+var ErrClaimExpired = errors.New("execution claim lease expired")
+
 // implicitClaim fences legacy transaction callers to the current process. It
 // must not become a durable controller ID that survives reconstruction.
 var implicitClaim = &forge_execution.Claim{
@@ -46,10 +49,10 @@ func checkClaim(root *forge_execution.Claim, claimID string, claimEpoch uint64) 
 	}
 }
 
-// IsClaimFenced reports whether err rejects a write because another claim owns
-// the execution.
+// IsClaimFenced reports whether err rejects a write because its claim no longer
+// holds the execution: another claim owns it, or the claim's own lease expired.
 func IsClaimFenced(err error) bool {
 	var stale *StaleClaimEpochError
 	var held *ClaimHeldError
-	return errors.As(err, &stale) || errors.As(err, &held)
+	return errors.As(err, &stale) || errors.As(err, &held) || errors.Is(err, ErrClaimExpired)
 }

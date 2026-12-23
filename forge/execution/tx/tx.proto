@@ -73,6 +73,10 @@ message TxRenewClaim {
   // LeaseExpiresAt is the new lease expiry. A renewal that would not extend
   // the current lease changes nothing.
   google.protobuf.Timestamp lease_expires_at = 3;
+  // ObservedAt is when the holder requested the renewal. The transaction is
+  // refused when the current lease expired at or before ObservedAt. It is unset
+  // on a renewal recorded before this field existed, which skips the check.
+  google.protobuf.Timestamp observed_at = 4;
 }
 
 // TxSetWaiting records or clears what the Execution waits for under the

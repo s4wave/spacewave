@@ -2,6 +2,8 @@ package execution_controller
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
@@ -10,9 +12,10 @@ import (
 )
 
 // Lease renews one granted claim and cancels its operation ClaimClockSkew before
-// the last committed expiry. Renewal and settlement stop permanently on a stale
-// epoch. Reclaim cannot overlap operation when the reclaimer's clock lead plus
-// operation's cancellation drain time stays within ClaimClockSkew.
+// the last committed expiry by the wall clock, even if the system slept through it.
+// Renewal and settlement stop permanently on a stale epoch. Reclaim cannot overlap
+// operation when the reclaimer's clock lead plus operation's cancellation drain
+// time stays within ClaimClockSkew.
 type Lease struct {
 	// le reports transient renewal failures.
 	le *logrus.Entry
@@ -22,6 +25,8 @@ type Lease struct {
 	duration time.Duration
 	// renew commits a new expiry under the granted claim and honors cancellation.
 	renew func(context.Context, time.Time) error
+	// deadline is when the last committed lease fences the operation.
+	deadline atomic.Pointer[time.Time]
 }
 
 // NewLease constructs a lease for one granted claim with duration greater than
@@ -37,25 +42,22 @@ func NewLease(le *logrus.Entry, expiry time.Time, duration time.Duration, renew 
 // Execute joins renewal before returning. renew must honor its context.
 func (l *Lease) Execute(rctx context.Context, operation func(context.Context) error) error {
 	// Fence execution before the published expiry, including on reconstruction.
-	deadline := l.expiry.Add(-forge_execution.ClaimClockSkew)
-	if !time.Now().Before(deadline) {
+	l.commitExpiry(l.expiry)
+	if l.fenced() {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(rctx)
 	defer cancel()
-	fence := time.AfterFunc(time.Until(deadline), func() { cancel() })
-	defer fence.Stop()
 
-	// Keep renewal scoped to the operation and join it during shutdown.
-	renewCtx, stopRenew := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		l.renewUntilCanceled(renewCtx, fence, cancel)
-	}()
+	// Keep the fence and renewal scoped to the operation and join both during
+	// shutdown. They wait separately, so a blocked renewal cannot hold the fence.
+	keepCtx, stopKeep := context.WithCancel(ctx)
+	var keepers sync.WaitGroup
+	keepers.Go(func() { l.fenceAtDeadline(keepCtx, cancel) })
+	keepers.Go(func() { l.renewUntilCanceled(keepCtx, cancel) })
 	defer func() {
-		stopRenew()
-		<-done
+		stopKeep()
+		keepers.Wait()
 	}()
 
 	// Report ordinary operation failures while making lease loss terminal.
@@ -69,18 +71,38 @@ func (l *Lease) Execute(rctx context.Context, operation func(context.Context) er
 	return err
 }
 
-// renewUntilCanceled moves the cancellation deadline only after a committed
-// extension. The deadline callback remains independent of a blocked renew call.
-func (l *Lease) renewUntilCanceled(ctx context.Context, fence *time.Timer, cancel context.CancelFunc) {
-	// Schedule each required lease extension without inspecting cached liveness.
-	timer := time.NewTimer(time.Until(l.expiry.Add(-l.duration * 2 / 3)))
-	defer timer.Stop()
-	for {
-		// Wait for extension demand or the last committed lease's cancellation.
-		select {
-		case <-ctx.Done():
+// commitExpiry moves the fence to ClaimClockSkew before a committed expiry. It
+// drops the monotonic reading so that time the system slept counts.
+func (l *Lease) commitExpiry(expiry time.Time) {
+	deadline := expiry.Add(-forge_execution.ClaimClockSkew).Round(0)
+	l.deadline.Store(&deadline)
+}
+
+// fenced reports whether the last committed lease reached its fence.
+func (l *Lease) fenced() bool {
+	return untilWallClock(*l.deadline.Load()) <= 0
+}
+
+// fenceAtDeadline cancels the operation when the last committed lease reaches its
+// fence. It waits again when a renewal moved the fence during the wait.
+func (l *Lease) fenceAtDeadline(ctx context.Context, cancel context.CancelFunc) {
+	for waitDeadline(ctx, *l.deadline.Load()) {
+		if l.fenced() {
+			cancel()
 			return
-		case <-timer.C:
+		}
+	}
+}
+
+// renewUntilCanceled moves the fence only after a committed extension. A lease
+// that reached its fence is not renewed, since a peer may be reclaiming it.
+func (l *Lease) renewUntilCanceled(ctx context.Context, cancel context.CancelFunc) {
+	next := l.expiry.Add(-l.duration * 2 / 3)
+	for waitDeadline(ctx, next) {
+		// Give up a lease that lapsed before this extension, as after a sleep.
+		if l.fenced() {
+			cancel()
+			return
 		}
 
 		// Publish the new expiry before extending local execution authority.
@@ -90,7 +112,7 @@ func (l *Lease) renewUntilCanceled(ctx context.Context, fence *time.Timer, cance
 		case ctx.Err() != nil:
 			return
 		case err == nil:
-			fence.Reset(time.Until(expiry.Add(-forge_execution.ClaimClockSkew)))
+			l.commitExpiry(expiry)
 		case execution_tx.IsClaimFenced(err):
 			cancel()
 			return
@@ -98,7 +120,7 @@ func (l *Lease) renewUntilCanceled(ctx context.Context, fence *time.Timer, cance
 			l.le.WithError(err).Warn("renew execution claim lease")
 		}
 
-		// Request the next extension while the committed deadline remains armed.
-		timer.Reset(l.duration / 3)
+		// Request the next extension while the committed fence remains armed.
+		next = time.Now().Add(l.duration / 3)
 	}
 }

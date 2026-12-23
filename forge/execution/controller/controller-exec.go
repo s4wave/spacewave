@@ -35,13 +35,20 @@ func (c *Controller) executeWithConfig(rctx context.Context, execConf *ExecConfi
 		return c.executeClaimed(ctx, execConf)
 	})
 
-	// Give up the claim's epoch after the target drained. A canceled routine was
-	// replaced or stopped, so its claim may still run.
-	if rctx.Err() == nil {
-		c.endedClaim.Store(claim)
-		c.objLoop.Wake()
+	// A canceled routine was replaced or stopped, so its claim may still run.
+	if rctx.Err() != nil {
+		return err
 	}
-	return err
+
+	// Give up the claim's epoch after the target drained, and leave recovery to
+	// the reclaim. Returning an error would let a restarted controller run the
+	// routine again under the epoch it gave up.
+	if err != nil {
+		c.le.WithError(err).Warn("execution run ended without settling")
+	}
+	c.endedClaim.Store(claim)
+	c.objLoop.Wake()
+	return nil
 }
 
 // executeClaimed executes and settles one target while its Lease retains custody.
