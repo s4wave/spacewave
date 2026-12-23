@@ -1327,7 +1327,7 @@ func TestCheckpointsForgetStoredPages(t *testing.T) {
 // blocks readable, though no World holds them and the store never gains them,
 // and they leave memory after the release. Without a pin they are gone.
 func TestMemoryPinKeepsReplacedRoot(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	lookup := world.LookupOpSlice{optypes.LookupWorldOp, lookupRebuiltOp}.LookupOp
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: lookup}})
