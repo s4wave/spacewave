@@ -42,6 +42,9 @@ func (s *floorSpace) AccessLocalStateStore(context.Context, string, func()) (kvt
 	return s.local, func() {}, nil
 }
 
+// GetSharedObjectID returns the ID of the Space.
+func (s *floorSpace) GetSharedObjectID() string { return "floor-space" }
+
 // GetPeerID returns the device's peer ID.
 func (s *floorSpace) GetPeerID() peer.ID { return s.peerID }
 

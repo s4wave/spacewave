@@ -99,6 +99,8 @@ type fixtureOpts struct {
 	countOnly bool
 	// deadline is the provider's checkpoint_deadline, empty for its default.
 	deadline string
+	// flushDelay is how long each flush of dev takes.
+	flushDelay time.Duration
 }
 
 // newAdapterFixture creates a Space on a local provider.
@@ -217,6 +219,7 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 	switch {
 	case f.opts.dev != nil:
 		f.bootDev = newBootDevice(f.opts.dev)
+		f.bootDev.flushDelay = f.opts.flushDelay
 		tbOpts = append(tbOpts, testbed.WithStorages(newDeviceStorage("default", f.bootDev, storeConf)))
 	case f.opts.frees:
 		tbOpts = append(tbOpts, testbed.WithStorages(storage_inmem.NewInmemStorageWithStoreConfig("default", storeConf)))
@@ -1249,6 +1252,8 @@ func deleteSpace(ctx context.Context, t *testing.T, f *adapterFixture, served *s
 type bootDevice struct {
 	// mem is the device.
 	mem *device.Memory
+	// flushDelay is how long each flush takes.
+	flushDelay time.Duration
 	// mtx makes end wait for the calls in flight. Calls hold it shared.
 	mtx sync.RWMutex
 	// ended is set once the boot lost power. Guarded by mtx.
@@ -1298,6 +1303,9 @@ func (d *bootDevice) call(fn func() error) error {
 
 // Write applies writes in order and flushes when flush is set.
 func (d *bootDevice) Write(ctx context.Context, writes []device.Write, flush bool) error {
+	if flush && d.flushDelay != 0 {
+		time.Sleep(d.flushDelay)
+	}
 	return d.call(func() error { return d.mem.Write(ctx, writes, flush) })
 }
 

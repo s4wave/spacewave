@@ -184,7 +184,8 @@ func (r *EngineResource) ExecuteWorldOp(ctx context.Context, req *s4wave_world.A
 		return nil, unbridgedScopeErr("cross-space world view is read-only")
 	}
 	state := newWorldStateResource(
-		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, r.traits, nil, newMountOptions(r.worldStateOptions...),
+		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false,
+		r.mountEngine, r.traits, nil, newMountOptions(r.worldStateOptions...),
 	)
 	return state.ApplyWorldOp(ctx, req)
 }
@@ -344,9 +345,10 @@ func (r *EngineResource) NewTransaction(ctx context.Context, req *s4wave_world.N
 	// A write the World refuses before its turn opens returns as its code to
 	// a client that decodes it, and as the call's error otherwise. A write
 	// holds the World writer across its client's round trips, so it is
-	// leased: the engine ends it if its client stalls before Commit.
+	// leased: the engine ends it if its client stalls before Commit. The
+	// engine may run it on a fork instead when the client reruns it.
 	if req.GetWrite() {
-		ctx = world.WithWriterLease(ctx)
+		ctx = world.WithReruns(world.WithWriterLease(ctx), req.GetReruns())
 	}
 	wtx, err := r.engine.NewTransaction(ctx, req.GetWrite())
 	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)

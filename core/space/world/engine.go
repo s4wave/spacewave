@@ -58,6 +58,15 @@ func (e *Engine) OperationAuthor(ctx context.Context) (peer.ID, string, error) {
 // operations as this device's participant, as replay attributes them to the
 // operation's signer.
 func (e *Engine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	// Refuse a write here when it takes no turn until its commit, so a client
+	// that may not write learns it at open.
+	if write && e.ForksWrite(ctx) {
+		if err := e.a.admitWriter(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	// Open it, and apply its authenticated operations as this participant.
 	tx, err := e.Engine.NewTransaction(ctx, write)
 	if err != nil || !write {
 		return tx, err

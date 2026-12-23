@@ -15,7 +15,9 @@ import (
 // snapshot becomes invalid, it replays cb in a fresh transaction, up to
 // maxEngineWorldStateTries more times. cb must be safe to replay: it must
 // create or reset its per-attempt state and perform no external effects.
-// Every attempt of a write spends one WriteBudget.
+// Every attempt of a write spends one WriteBudget. A write refused
+// maxForkedTries times holds the writer from open, so no other write can
+// refuse it again.
 func ExecTransaction(
 	ctx context.Context,
 	eng Engine,
@@ -25,12 +27,12 @@ func ExecTransaction(
 	// Replay the complete attempt while the failure permits a fresh transaction.
 	ctx, budget := withWrite(ctx, write)
 	var err error
-	for range maxEngineWorldStateTries + 1 {
+	for try := range maxEngineWorldStateTries + 1 {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
 		var retry bool
-		if retry, err = replayWorldOp(budget, ExecTransactionOnce(ctx, eng, write, cb)); !retry {
+		if retry, err = replayWorldOp(budget, execTransaction(openTry(ctx, write, try), ctx, eng, write, cb)); !retry {
 			return err
 		}
 	}
@@ -39,7 +41,8 @@ func ExecTransaction(
 
 // ExecTransactionOnce runs one transaction attempt and returns its outcome
 // without replaying cb. Use it for immutable prepared payloads whose caller
-// must rebuild after supersession. The attempt spends one WriteBudget.
+// must rebuild after supersession. A caller that does rebuild says so with
+// WithReruns. The attempt spends one WriteBudget.
 func ExecTransactionOnce(
 	ctx context.Context,
 	eng Engine,
@@ -52,8 +55,24 @@ func ExecTransactionOnce(
 		return err
 	}
 
+	// Keep the caller's mark from the writes cb opens itself.
+	cbCtx := ctx
+	if write && Reruns(ctx) {
+		cbCtx = WithReruns(ctx, false)
+	}
+	return execTransaction(ctx, cbCtx, eng, write, cb)
+}
+
+// execTransaction opens one transaction with openCtx, runs cb in it with ctx
+// and commits a write with ctx.
+func execTransaction(
+	openCtx, ctx context.Context,
+	eng Engine,
+	write bool,
+	cb func(ctx context.Context, wtx WorldState) error,
+) error {
 	// Open the attempt's transaction.
-	wtx, err := eng.NewTransaction(ctx, write)
+	wtx, err := eng.NewTransaction(openCtx, write)
 	if err != nil {
 		return err
 	}

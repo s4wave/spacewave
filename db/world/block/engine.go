@@ -201,6 +201,9 @@ type Engine struct {
 	// its decoded World root, so a turn whose base is that candidate builds
 	// on it without reading the root block. Guarded by bcast.
 	admitted *admittedHead
+	// forks are the open writes that run outside the writer slot. Guarded by
+	// bcast.
+	forks map[*EngineTx]struct{}
 }
 
 // engineOptions are the optional Engine integrations an EngineOption sets.
@@ -217,6 +220,9 @@ type engineOptions struct {
 	// emptyRoot is the World a state on an empty root starts from, or nil
 	// for the zero World.
 	emptyRoot *World
+	// forkedWrites counts the leased writes of an engine that runs them on
+	// forks, or is nil for one that does not.
+	forkedWrites *ForkedWriteStats
 }
 
 // admittedHead is a candidate root an Authority admitted and its decoded World
@@ -253,6 +259,16 @@ func WithDeferredDurability() EngineOption {
 func WithRecordedOperations() EngineOption {
 	return func(o *engineOptions) {
 		o.recordOps = true
+	}
+}
+
+// WithForkedWrites runs each leased write whose client reruns it
+// (world.WithReruns) on a private fork that takes the writer only to commit,
+// counting outcomes in stats. It needs WithRecordedOperations, since the commit
+// applies the recorded operations.
+func WithForkedWrites(stats *ForkedWriteStats) EngineOption {
+	return func(o *engineOptions) {
+		o.forkedWrites = stats
 	}
 }
 
@@ -309,6 +325,7 @@ func NewEngine(
 		head:          &engineHead{root: root.Clone()},
 		verbose:       verbose,
 		snapshotTxs:   make(map[*EngineTx]struct{}),
+		forks:         make(map[*EngineTx]struct{}),
 		snapChanged:   make(chan struct{}),
 		live:          make(map[*publishedHead]struct{}),
 		engineOptions: options,
@@ -926,7 +943,7 @@ func (e *Engine) WaitIdle(ctx context.Context) error {
 
 		// Read the writer state and the wait for its next change.
 		locked := e.bcast.Lock()
-		busy := e.writeTx != nil || e.committing != 0 || e.retiring != 0
+		busy := e.writeTx != nil || len(e.forks) != 0 || e.committing != 0 || e.retiring != 0
 		wait := locked.WaitCh()
 		locked.Unlock()
 		if snaps == 0 && !busy {
@@ -958,10 +975,21 @@ func (e *Engine) finishCommit() {
 // An engine that records operations wraps a write transaction in a recorder
 // whose commit proposes the operations it applied.
 func (e *Engine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	// Run a write its client reruns on a fork, outside the writer slot.
+	if write && e.ForksWrite(ctx) {
+		return e.newForkedTx(ctx)
+	}
+	if write && e.forkedWrites != nil && world.WriterLease(ctx) > 0 {
+		e.forkedWrites.Held.Add(1)
+	}
+
+	// Open the transaction, which holds the slot when it writes.
 	etx, err := e.NewBlockEngineTransaction(ctx, write)
 	if err != nil {
 		return nil, err
 	}
+
+	// Record the operations a write applies when an Authority orders them.
 	if !write || !e.recordOps {
 		return etx, nil
 	}
@@ -1079,9 +1107,11 @@ func (e *Engine) NewBlockEngineTransaction(ctx context.Context, write bool) (*En
 	engTx.baseHeadRef = baseHeadRef
 	engTx.privateBase = private
 	engTx.turn = turn
+	engTx.refusal = world.FirstTryRefusal(ctx)
+
+	// Start its idle lease and give it the slot. Server-side operations pause
+	// and restart the lease, so it bounds only client idle time.
 	if lease := world.WriterLease(ctx); lease > 0 {
-		// Start the idle lease once the write is registered; server-side
-		// operations pause and restart it so it bounds only client idle time.
 		engTx.startLease(lease)
 	}
 	e.writeTx = engTx
@@ -1131,10 +1161,7 @@ func (e *Engine) openReadTx(ctx context.Context) (*EngineTx, error) {
 
 	// Register the snapshot for Engine.Close unless it closed meanwhile.
 	e.snapMu.Lock()
-	e.opening--
-	closed := e.snapClosed
-	e.signalSnapLocked()
-	if err == nil && !closed {
+	if err == nil && !e.snapClosed {
 		engTx = newEngineTx(e, nil)
 		engTx.readTx.Store(NewTx(world))
 		engTx.readRoot = head.cloneRef()
@@ -1143,13 +1170,22 @@ func (e *Engine) openReadTx(ctx context.Context) (*EngineTx, error) {
 			head.release()
 		}))
 		e.snapshotTxs[engTx] = struct{}{}
+		e.opening--
+		e.signalSnapLocked()
 	}
 	e.snapMu.Unlock()
 	if engTx != nil {
 		return engTx, nil
 	}
 
-	// Release what the failed open held.
+	// Release what the failed open held before Close stops waiting for it,
+	// since Close then releases the stores this uses.
+	defer func() {
+		e.snapMu.Lock()
+		e.opening--
+		e.signalSnapLocked()
+		e.snapMu.Unlock()
+	}()
 	if world != nil {
 		world.Discard()
 	}
@@ -1548,6 +1584,14 @@ func (e *Engine) Close() error {
 		retirements = append(retirements, e.beginRetirementLocked(retirement))
 	}
 
+	// Detach the forks whose commit has not begun. A fork still opening finds
+	// the engine closed and releases itself.
+	for fork := range e.forks {
+		if !fork.committing {
+			retirements = append(retirements, e.beginRetirementLocked(fork.detachLocked()))
+		}
+	}
+
 	// Reject new read snapshots and detach the registered ones.
 	e.snapMu.Lock()
 	e.snapClosed = true
@@ -1587,8 +1631,16 @@ func (e *Engine) Close() error {
 		e.drainRetirement(context.Background(), retirement)
 	}
 
-	// Join detached work, in-flight commit publication, read opens and change
-	// watches before baseRoot release.
+	// Join the opens in flight before taking bcast, which a fork still opening
+	// takes to find the Engine closed. No open starts after snapClosed.
+	e.snapMu.Lock()
+	for e.opening != 0 {
+		e.snapIdle.Wait()
+	}
+	e.snapMu.Unlock()
+
+	// Join detached work, in-flight commit publication and change watches
+	// before baseRoot release.
 	locked = e.bcast.Lock()
 	for e.retiring != 0 || e.committing != 0 {
 		wait := locked.WaitCh()
@@ -1597,9 +1649,9 @@ func (e *Engine) Close() error {
 		locked = e.bcast.Lock()
 	}
 
-	// Join read opens and snapshot releases, which run without bcast.
+	// Join snapshot releases, which run without bcast.
 	e.snapMu.Lock()
-	for e.opening != 0 || e.snapRetiring != 0 {
+	for e.snapRetiring != 0 {
 		e.snapIdle.Wait()
 	}
 	e.snapMu.Unlock()

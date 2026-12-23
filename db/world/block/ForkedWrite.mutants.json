@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a fork commits without checking its reads",
+    "replace": [["         /\\ r \\notin e.keys\n", ""]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "a missing link counts as no change",
+    "replace": [["    \\/ to = base\n", "    \\/ to = base\n    \\/ ~\\E e \\in evidence : e.to = to\n"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "the check stops at the published World instead of the newest candidate",
+    "replace": [["IF held \\/ Unchanged(fork.base, Newest, fork.read)", "IF held \\/ Unchanged(fork.base, pub, fork.read)"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "overlapping writes do commit",
+    "replace": [["NoStaleCommit == ~stale", "NoStaleCommit == ~stale /\\ NoOverlap"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "the last try runs on a fork too",
+    "replace": [["/\\ held' = TRUE", "/\\ held' = FALSE"]],
+    "expect": "Finishes"
+  },
+  {
+    "name": "the last try opens at the published World without the slot's newest",
+    "replace": [["pinned |-> TRUE, base |-> Newest", "pinned |-> TRUE, base |-> pub"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "an expired fork keeps its World",
+    "replace": [["/\\ client = \"gone\" /\\ fork.open\n          /\\ fork' = Closed", "/\\ client = \"gone\" /\\ fork.open\n          /\\ fork' = [Closed EXCEPT !.pinned = TRUE]"]],
+    "expect": "QuietEnds"
+  }
+]

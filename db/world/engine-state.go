@@ -410,7 +410,8 @@ func AppliesAtomically(ws any) bool {
 // performOp replays a complete operation in a fresh transaction after either a
 // coordinated head change or an invalid storage snapshot. Each failed attempt
 // is discarded before the next transaction opens. Every attempt of a write
-// spends one WriteBudget.
+// spends one WriteBudget, and one refused maxForkedTries times holds the writer
+// from open.
 func (e *engineWorldState) performOp(ctx context.Context, write bool, cb func(tx Tx) error) error {
 	// Refuse a write on a read-only state.
 	if !e.write && write {
@@ -427,7 +428,7 @@ func (e *engineWorldState) performOp(ctx context.Context, write bool, cb func(tx
 			return err
 		}
 		var retry bool
-		if retry, err = replayWorldOp(budget, e.performOpOnce(ctx, write, cb)); !retry {
+		if retry, err = replayWorldOp(budget, e.performOpOnce(openTry(ctx, write, tries), write, cb)); !retry {
 			return err
 		}
 	}

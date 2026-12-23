@@ -52,6 +52,62 @@ func (e *failedCommitEngine) NewTransaction(ctx context.Context, write bool) (wo
 	return &failedCommitTx{Tx: tx, err: e.err}, nil
 }
 
+// lateCommitClient sends CommitTx only once the server answered the call that
+// ended the commit's wait.
+type lateCommitClient struct {
+	s4wave_world.SRPCTxResourceServiceClient
+	// answered closes when the server answered that call.
+	answered chan struct{}
+	// old is set for a server built before EndCommitWait.
+	old bool
+}
+
+// EndCommitWait sends the call, or fails it as a server that lacks it does.
+func (c *lateCommitClient) EndCommitWait(ctx context.Context, req *s4wave_world.EndCommitWaitRequest) (*s4wave_world.EndCommitWaitResponse, error) {
+	defer close(c.answered)
+	if c.old {
+		return nil, srpc.ErrUnimplemented
+	}
+	return c.SRPCTxResourceServiceClient.EndCommitWait(ctx, req)
+}
+
+// Discard sends the call.
+func (c *lateCommitClient) Discard(ctx context.Context, req *s4wave_world.DiscardRequest) (*s4wave_world.DiscardResponse, error) {
+	defer close(c.answered)
+	return c.SRPCTxResourceServiceClient.Discard(ctx, req)
+}
+
+// CommitTx waits for the answer and commits.
+func (c *lateCommitClient) CommitTx(ctx context.Context, req *s4wave_world.CommitRequest) (*s4wave_world.CommitResponse, error) {
+	<-c.answered
+	return c.SRPCTxResourceServiceClient.CommitTx(ctx, req)
+}
+
+// TestHeldWriteCommitsAfterWaitEnded commits a write that reruns and already
+// holds the writer, whose caller stopped waiting for the writer before the
+// commit arrived. It lands, also on a server built before EndCommitWait.
+func TestHeldWriteCommitsAfterWaitEnded(t *testing.T) {
+	tb := world_testbed.MustDefault(t, t.Context())
+	for _, old := range []bool{false, true} {
+		// Hold the writer.
+		tx, err := tb.Engine.NewTransaction(t.Context(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resource := NewMount(nil, nil, nil).NewTxResource(tx, nil)
+		defer resource.Release()
+		rpc := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.mux)))
+		client := &lateCommitClient{SRPCTxResourceServiceClient: s4wave_world.NewSRPCTxResourceServiceClient(rpc), answered: make(chan struct{}), old: old}
+
+		// Commit after the wait ended.
+		ended, end := context.WithCancel(t.Context())
+		end()
+		if err := s4wave_world.CommitRemoteFork(world.WithCommitWait(t.Context(), ended), client); err != nil {
+			t.Fatalf("a held write with old server %v returned %v, want it to land", old, err)
+		}
+	}
+}
+
 // TestTxResourceCommitRefusalRestoredByType sends a commit the World refuses
 // across SRPC through CommitRemote, the decode both SDK Txs use, and checks
 // that the client restores the refusal by type with the server's message, that

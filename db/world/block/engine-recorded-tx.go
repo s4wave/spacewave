@@ -3,6 +3,7 @@ package world_block
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_block_tx "github.com/s4wave/spacewave/db/world/block/tx"
 )
@@ -41,20 +42,29 @@ func (t *recordedTx) Commit(ctx context.Context) error {
 	}
 
 	// Encode the batch the transaction applied.
-	batch := t.GetTxBatch()
-	if len(batch.GetTxs()) != 0 {
-		batch.ClearBucketID(t.etx.baseHeadRef.GetBucketId())
-		op, err := world_block_tx.NewTxBatch(batch)
-		if err == nil {
-			t.etx.operation, err = op.MarshalVT()
-			t.etx.recordedRoots = t.PayloadRoots()
-		}
-		if err != nil {
+	if batch := t.GetTxBatch(); len(batch.GetTxs()) != 0 {
+		if err := t.etx.setOperation(batch, t.PayloadRoots()); err != nil {
 			t.etx.Discard()
 			return err
 		}
 	}
 	return t.etx.Commit(ctx)
+}
+
+// setOperation makes the commit propose batch as its Operation, with roots as
+// the payloads batch references. It clears the engine's bucket ID from batch.
+func (e *EngineTx) setOperation(batch *world_block_tx.TxBatch, roots []*block.BlockRef) error {
+	// Encode the batch without this engine's bucket.
+	batch.ClearBucketID(e.baseHeadRef.GetBucketId())
+	op, err := world_block_tx.NewTxBatch(batch)
+	if err != nil {
+		return err
+	}
+
+	// Keep the encoded batch and its payloads for the commit.
+	e.operation, err = op.MarshalVT()
+	e.recordedRoots = roots
+	return err
 }
 
 // Discard drops the recorded operations and the engine transaction.

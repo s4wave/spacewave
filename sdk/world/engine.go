@@ -5,6 +5,7 @@ import (
 
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // Engine is the top-level resource for the World data structure.
@@ -69,7 +70,11 @@ func (e *Engine) WatchWorldRootSnapshots(ctx context.Context) (SRPCEngineResourc
 // Note: Engine might return a read-only transaction even if write=true.
 func (e *Engine) NewTransaction(ctx context.Context, write bool) (*Tx, error) {
 	// Request a World transaction with the desired write access.
-	resp, err := e.service.NewTransaction(ctx, &NewTransactionRequest{Write: write, KnownErrorCode: KnownErrorCode})
+	resp, err := e.service.NewTransaction(ctx, &NewTransactionRequest{
+		Write:          write,
+		KnownErrorCode: KnownErrorCode,
+		Reruns:         write && world.Reruns(ctx),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +89,7 @@ func (e *Engine) NewTransaction(ctx context.Context, write bool) (*Tx, error) {
 		txRef.Release()
 		return nil, err
 	}
+	tx.reruns = write && world.Reruns(ctx)
 	return tx, nil
 }
 

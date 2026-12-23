@@ -16,6 +16,8 @@ type SDKTx struct {
 	txService s4wave_world.SRPCTxResourceServiceClient
 	finished  atomic.Bool // a terminal RPC has returned; only reference release remains
 	hold      *writeHold  // opener of a write transaction; nil for a read
+	reruns    bool        // the write was opened as one that reruns, so it may wait for the writer in Commit
+	refusal   error       // what Commit returns instead of committing, or nil; see world.FirstTryRefusal
 }
 
 // NewSDKTx creates a new SDKTx wrapping a resource reference.
@@ -42,21 +44,34 @@ func NewSDKTx(client resource_client.ReferenceCreator, ref resource_client.Resou
 // Commit commits the transaction to storage. If ctx is already done, Commit
 // returns ctx's error and writes nothing. The request ignores ctx's
 // cancellation from the call on, so a caller's deadline does not abandon a
-// commit that started. Closing the transport still ends the call. A commit
-// rejected because another writer advanced the World returns an error
-// world.IsSuperseded matches, and one whose tree references a block the Volume
-// does not hold returns an error matching block.ErrRootNotHeld.
+// commit that started. A write opened with world.WithReruns may first wait for
+// the writer in its commit. That wait ends with world.CommitWait(ctx), and
+// Commit then returns its error and has written nothing. Closing the transport
+// still ends the call. A commit rejected because another writer advanced the
+// World returns an error world.IsSuperseded matches, and one whose tree
+// references a block the Volume does not hold returns an error matching
+// block.ErrRootNotHeld.
 func (tx *SDKTx) Commit(ctx context.Context) error {
-	// Refuse a caller that has already stopped waiting, then release the resource.
-	if err := ctx.Err(); err != nil {
+	// Refuse a caller that has already stopped waiting, or a try a test
+	// refuses, then release the resource.
+	err := ctx.Err()
+	reason := "canceled"
+	if err == nil && tx.refusal != nil {
+		err, reason = tx.refusal, "refused"
+	}
+	if err != nil {
 		tx.finished.Store(true)
 		tx.ref.Release()
-		tx.hold.finish("canceled")
+		tx.hold.finish(reason)
 		return err
 	}
 
 	// Send the commit, then release the finished transaction resource.
-	err := s4wave_world.CommitRemote(ctx, tx.txService)
+	commit := s4wave_world.CommitRemote
+	if tx.reruns {
+		commit = s4wave_world.CommitRemoteFork
+	}
+	err = commit(ctx, tx.txService)
 	tx.finished.Store(true)
 	tx.ref.Release()
 	tx.hold.finish("commit")
