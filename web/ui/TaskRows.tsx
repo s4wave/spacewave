@@ -156,13 +156,17 @@ function Task({
         <button
           type="button"
           aria-expanded={shown}
+          aria-current={row.status === 'running' ? 'step' : undefined}
           onClick={onToggle}
           className="hover:bg-foreground/6 focus-visible:outline-brand flex h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 px-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
         >
           {line}
         </button>
       ) : (
-        <div className="flex h-10 min-w-0 items-center gap-2.5 px-2.5">
+        <div
+          aria-current={row.status === 'running' ? 'step' : undefined}
+          className="flex h-10 min-w-0 items-center gap-2.5 px-2.5"
+        >
           {line}
         </div>
       )}
