@@ -1405,10 +1405,10 @@ func (s *sessionTracker) runSession(
 		}
 		lastLocalSeqno = nextLocalSeqno
 		if transmitted {
-			// Restart sending ice candidates & recheck
+			// Restart sending ice candidates while preserving waitCh so
+			// fatal session errors from xmitRoutine still wake the loop.
 			lastSentICE = 0
 			sentIceComplete = false
-			waitCh = nil
 			continue
 		}
 		// Transmit ICE candidates, continue if waitCh is invalidated meanwhile
