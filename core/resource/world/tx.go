@@ -100,6 +100,12 @@ func (r *TxResource) CommitTx(ctx context.Context, req *s4wave_world.CommitReque
 	return s4wave_world.NewCommitResponse(req.GetKnownErrorCode(), err)
 }
 
+// EndCommitWait does nothing: a write takes the writer when it opens, so no
+// commit waits for it.
+func (r *TxResource) EndCommitWait(context.Context, *s4wave_world.EndCommitWaitRequest) (*s4wave_world.EndCommitWaitResponse, error) {
+	return &s4wave_world.EndCommitWaitResponse{}, nil
+}
+
 // Discard discards the transaction without committing changes.
 func (r *TxResource) Discard(ctx context.Context, req *s4wave_world.DiscardRequest) (*s4wave_world.DiscardResponse, error) {
 	// Release typed descendants and discard the transaction exactly once.

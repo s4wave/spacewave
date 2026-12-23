@@ -189,6 +189,9 @@ message NewTransactionRequest {
   // RPC error, so a client built before that code existed fails the call
   // instead of reading the reply as success.
   WorldErrorCode known_error_code = 2;
+  // Reruns indicates that the client runs this write again when it is
+  // superseded, so the server may run it on a private fork.
+  bool reruns = 3;
 }
 
 // NewTransactionResponse is the response type for NewTransaction.
@@ -453,6 +456,13 @@ service TxResourceService {
 
   // Discard releases the retained transaction without publication.
   rpc Discard(DiscardRequest) returns (DiscardResponse);
+
+  // EndCommitWait says that the caller of CommitTx stopped waiting for the
+  // World's writer. It may arrive before CommitTx or beside it. A write opened
+  // with reruns may take the writer in CommitTx: if it still waits for the
+  // writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+  // has the writer ignores the call.
+  rpc EndCommitWait(EndCommitWaitRequest) returns (EndCommitWaitResponse);
 }
 
 // CommitRequest is the request type for CommitTx.
@@ -492,6 +502,12 @@ message DiscardRequest {}
 
 // DiscardResponse is the response type for Discard.
 message DiscardResponse {}
+
+// EndCommitWaitRequest is the request type for EndCommitWait.
+message EndCommitWaitRequest {}
+
+// EndCommitWaitResponse is the response type for EndCommitWait.
+message EndCommitWaitResponse {}
 
 // GetReadOnlyRequest is the request type for GetReadOnly.
 message GetReadOnlyRequest {}

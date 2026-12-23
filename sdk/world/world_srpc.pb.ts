@@ -33,6 +33,8 @@ import {
   DeleteObjectsBatchResponse,
   DiscardRequest,
   DiscardResponse,
+  EndCommitWaitRequest,
+  EndCommitWaitResponse,
   ErrRequest,
   ErrResponse,
   ExecuteWorldBatchRequest,
@@ -3022,6 +3024,21 @@ export const TxResourceServiceDefinition = {
       O: DiscardResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * EndCommitWait says that the caller of CommitTx stopped waiting for the
+     * World's writer. It may arrive before CommitTx or beside it. A write opened
+     * with reruns may take the writer in CommitTx: if it still waits for the
+     * writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+     * has the writer ignores the call.
+     *
+     * @generated from rpc s4wave.world.TxResourceService.EndCommitWait
+     */
+    EndCommitWait: {
+      name: 'EndCommitWait',
+      I: EndCommitWaitRequest,
+      O: EndCommitWaitResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -3051,6 +3068,20 @@ export interface TxResourceService {
     request: DiscardRequest,
     abortSignal?: AbortSignal,
   ): Promise<DiscardResponse>
+
+  /**
+   * EndCommitWait says that the caller of CommitTx stopped waiting for the
+   * World's writer. It may arrive before CommitTx or beside it. A write opened
+   * with reruns may take the writer in CommitTx: if it still waits for the
+   * writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+   * has the writer ignores the call.
+   *
+   * @generated from rpc s4wave.world.TxResourceService.EndCommitWait
+   */
+  EndCommitWait(
+    request: EndCommitWaitRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<EndCommitWaitResponse>
 }
 
 /**
@@ -3081,6 +3112,21 @@ export interface TxResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<DiscardResponse>
+
+  /**
+   * EndCommitWait says that the caller of CommitTx stopped waiting for the
+   * World's writer. It may arrive before CommitTx or beside it. A write opened
+   * with reruns may take the writer in CommitTx: if it still waits for the
+   * writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+   * has the writer ignores the call.
+   *
+   * @generated from rpc s4wave.world.TxResourceService.EndCommitWait
+   */
+  EndCommitWait(
+    request: EndCommitWaitRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<EndCommitWaitResponse>
 }
 
 export const TxResourceServiceServiceName = TxResourceServiceDefinition.typeName
@@ -3093,6 +3139,7 @@ export class TxResourceServiceClient implements TxResourceService {
     this.rpc = rpc
     this.CommitTx = this.CommitTx.bind(this)
     this.Discard = this.Discard.bind(this)
+    this.EndCommitWait = this.EndCommitWait.bind(this)
   }
   /**
    * CommitTx atomically publishes the retained transaction. A typed refusal
@@ -3131,6 +3178,29 @@ export class TxResourceServiceClient implements TxResourceService {
       abortSignal || undefined,
     )
     return DiscardResponse.fromBinary(result)
+  }
+
+  /**
+   * EndCommitWait says that the caller of CommitTx stopped waiting for the
+   * World's writer. It may arrive before CommitTx or beside it. A write opened
+   * with reruns may take the writer in CommitTx: if it still waits for the
+   * writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+   * has the writer ignores the call.
+   *
+   * @generated from rpc s4wave.world.TxResourceService.EndCommitWait
+   */
+  async EndCommitWait(
+    request: EndCommitWaitRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<EndCommitWaitResponse> {
+    const requestMsg = EndCommitWaitRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      TxResourceServiceDefinition.methods.EndCommitWait.name,
+      EndCommitWaitRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return EndCommitWaitResponse.fromBinary(result)
   }
 }
 /**
