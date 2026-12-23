@@ -100,10 +100,11 @@ func (c *Controller) BuildAndRetainManifests(
 // including manifests compiled on demand as dependencies. Zero keeps configured
 // floors.
 //
-// A non-nil hold runs after the first results land, with the manifest builds
-// selected, and the builders stay retained until it returns. On a watching
-// controller the builders rebuild each manifest as its sources change, so hold
-// observes every rebuild until it returns.
+// A non-nil hold runs after the first results land, with the selected builds
+// that made a manifest. A builder makes none for a platform it does not
+// support, as when a desktop target selects a JS plugin. The builders stay
+// retained until hold returns. On a watching controller they rebuild each
+// manifest as its sources change, so hold observes every rebuild until then.
 func (c *Controller) BuildTargets(
 	ctx context.Context,
 	remote string,
@@ -194,13 +195,22 @@ func (c *Controller) BuildTargetsWithPlatforms(
 		return err
 	}
 	defer releaseManifestBuilderRefs(refs)
-	if _, _, err := awaitManifestBuilderRefs(ctx, refs); err != nil {
+	manifestRefs, _, err := awaitManifestBuilderRefs(ctx, refs)
+	if err != nil {
 		return err
 	}
 	if hold == nil {
 		return nil
 	}
-	return hold(ctx, manifestBuilderConfs)
+
+	// Hold the builds that made a manifest.
+	var built []*ManifestBuilderConfig
+	for i, conf := range manifestBuilderConfs {
+		if manifestRefs[i] != nil {
+			built = append(built, conf)
+		}
+	}
+	return hold(ctx, built)
 }
 
 // ResolveBuildTarget resolves a build target with command-line overrides.

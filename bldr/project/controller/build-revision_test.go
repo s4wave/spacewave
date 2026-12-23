@@ -17,6 +17,59 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// TestBuildTargetsHoldsMadeManifests selects a platform the builder skips beside
+// one it builds, and requires the hold to learn only the one with a manifest.
+func TestBuildTargetsHoldsMadeManifests(t *testing.T) {
+	// Register a builder that skips the desktop platform.
+	const skipped, made = "desktop/linux/amd64", "web/js/wasm"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tb, err := testbed.BuildTestbed(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	state := &recordingFetchManifestBuilderState{built: make(map[string][]string), skips: skipped}
+	tb.AddFactory(manifest_builder_controller.NewFactory(tb.GetBus()))
+	tb.AddFactory(newRecordingFetchManifestBuilderFactory(tb.GetBus(), state))
+
+	// Select both platforms.
+	project := &bldr_project.ProjectConfig{
+		Id:        "skipped-platform",
+		Manifests: map[string]*bldr_project.ManifestConfig{"app": makeJSManifestConfig(t, nil)},
+		Build: map[string]*bldr_project.BuildConfig{
+			"release": {Manifests: []string{"app"}, PlatformIds: []string{skipped, made}},
+		},
+		Remotes: map[string]*bldr_project.RemoteConfig{
+			"devtool": {
+				EngineId:  tb.GetWorldEngineID(),
+				ObjectKey: tb.GetPluginHostObjKey(),
+				PeerId:    tb.GetVolume().GetPeerID().String(),
+			},
+		},
+	}
+	source := t.TempDir()
+	ctrl := NewController(tb.GetLogger(), tb.GetBus(), NewConfig(source, source, project, false, false))
+	release, err := tb.AddController(ctx, ctrl, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// Build them, and check what the hold learns.
+	var held []*ManifestBuilderConfig
+	hold := func(_ context.Context, built []*ManifestBuilderConfig) error {
+		held = built
+		return nil
+	}
+	if err := ctrl.BuildTargets(ctx, "devtool", []string{"release"}, bldr_manifest.BuildType_RELEASE, nil, nil, 0, hold); err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 1 || held[0].GetPlatformId() != made {
+		t.Fatalf("held builds = %v, want %s alone", held, made)
+	}
+}
+
 // TestBuildTargetsManifestRevisionFloor builds through the production revision allocator.
 func TestBuildTargetsManifestRevisionFloor(t *testing.T) {
 	// Check fresh Worlds and the configured and stored revision floors.

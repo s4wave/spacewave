@@ -198,6 +198,8 @@ func TestFetchManifestPropagatesBuilderErrorInWatchMode(t *testing.T) {
 type recordingFetchManifestBuilderState struct {
 	mtx   sync.Mutex
 	built map[string][]string
+	// skips is a platform the builder does not support, or empty.
+	skips string
 }
 
 // recordingFetchManifestBuilder records each manifest ID and its dependencies.
@@ -238,6 +240,11 @@ func (c *recordingFetchManifestBuilder) BuildManifest(
 	c.state.mtx.Lock()
 	c.state.built[meta.GetManifestId()] = builderConfig.GetDeps()
 	c.state.mtx.Unlock()
+
+	// Make no manifest for the platform it skips.
+	if c.state.skips != "" && meta.GetPlatformId() == c.state.skips {
+		return nil, nil
+	}
 	return bldr_manifest_builder.NewBuilderResult(
 		bldr_manifest.NewManifest(meta, "dist/"+meta.GetManifestId()),
 		&bucket.ObjectRef{BucketId: meta.GetManifestId()},
