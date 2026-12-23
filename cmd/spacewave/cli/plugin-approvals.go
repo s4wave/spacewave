@@ -371,14 +371,20 @@ func (a *pluginApprovalsApproveArgs) Run(c *cli.Context) error {
 	if len(pending) == 0 {
 		os.Stdout.WriteString("no pending roots\n")
 	}
+	return approvePendingRows(pending, s.peerID, func(row *pluginApprovalRow) error {
+		return s.approve(ctx, row)
+	})
+}
 
-	// Approve each distinct root in order.
+// approvePendingRows calls approve for each distinct root waiting on peerID, in
+// order, and reports each root that waits on another peer.
+func approvePendingRows(pending []*pluginApprovalRow, peerID string, approve func(*pluginApprovalRow) error) error {
 	for _, row := range mergeApprovalRows(pending, nil) {
-		if row.peerID != s.peerID {
+		if row.peerID != peerID {
 			os.Stdout.WriteString("skipped " + row.pluginID + " " + row.manifestRoot + ": waits on peer " + row.peerID + "\n")
 			continue
 		}
-		if err := s.approve(ctx, row); err != nil {
+		if err := approve(row); err != nil {
 			return err
 		}
 	}

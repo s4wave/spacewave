@@ -394,7 +394,8 @@ func formatPluginRevisions(p *s4wave_space.SpacePluginStatus, loc *time.Location
 	var revs string
 	switch {
 	case selected == "" && running == "":
-		return ""
+		// Nothing is selected while a pinned build awaits approval.
+		return strings.TrimPrefix(formatPluginSwap(p.GetPluginId(), p.GetSwap(), loc), "; ")
 	case running == "":
 		revs = selectedRev + " selected, none running"
 	case selected == running:

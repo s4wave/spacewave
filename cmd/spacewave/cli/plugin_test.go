@@ -231,6 +231,15 @@ func TestFormatPluginSwapStates(t *testing.T) {
 			ManifestRef: "ref-6b", ManifestRev: 6, RunningManifestRef: "ref-6a", RunningManifestRev: 6,
 		},
 		want: "colors  loaded  rev 6 selected, another build of rev 6 running\n",
+	}, {
+		name: "pinned build awaiting approval",
+		status: &s4wave_space.SpacePluginStatus{
+			PluginId: "colors", State: s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_LOADING,
+			Swap: &bldr_plugin.PluginSwap{State: &bldr_plugin.PluginSwap_AwaitingApproval{AwaitingApproval: &bldr_plugin.PluginSwapAwaitingApproval{
+				CandidateManifestRef: "ref-6", CandidateManifestRev: 6, PeerId: "peer-a", SinceAt: at("21:44:00"),
+			}}},
+		},
+		want: "colors  loading  rev 6 awaits approval on this device since 21:44:00\n",
 	}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
