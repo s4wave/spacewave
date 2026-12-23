@@ -144,12 +144,17 @@ func runThreadWasm(t *testing.T, wasm []byte, scenario, mark string) threadRun {
 	}
 	cancel()
 	<-killed
+
+	// Allow exiting goroutines a short window to finish unwinding.
+	deadline := time.Now().Add(200 * time.Millisecond)
 	after := runtime.NumGoroutine()
-	for range 1000 {
-		if after <= before {
-			break
+	for i := 0; after > before && (i < 1000 || time.Now().Before(deadline)); i++ {
+		if i < 1000 {
+			runtime.Gosched()
+		} else {
+			t := time.NewTimer(time.Millisecond) //gostyle:timer backoff
+			<-t.C
 		}
-		runtime.Gosched()
 		after = runtime.NumGoroutine()
 	}
 	if after > before {

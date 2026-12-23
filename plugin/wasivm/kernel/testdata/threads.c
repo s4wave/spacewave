@@ -266,6 +266,13 @@ static int join_worker(void *arg) {
 
 static int quick(void *arg) { return (int)(long)arg; }
 
+static volatile int detach_gate;
+static int wait_detach_gate(void *arg) {
+  (void)arg;
+  while (!detach_gate) futex_wait(&detach_gate, 0, -1);
+  return 0;
+}
+
 static void scenario_join(void) {
   int tids[3];
   thread_set_pointer(77);
@@ -282,10 +289,13 @@ static void scenario_join(void) {
   // The errors of join and detach.
   say("join_self", thread_join(thread_self(), 0));
   say("join_gone", thread_join(tids[0], 0));
-  int tid = spawn(quick, 0);
+  detach_gate = 0;
+  int tid = spawn(wait_detach_gate, 0);
   say("detach", thread_detach(tid));
   say("join_detached", thread_join(tid, 0));
   say("detach_twice", thread_detach(tid));
+  detach_gate = 1;
+  futex_wake(&detach_gate, 1);
 
   // An exited thread's stack serves the next thread.
   u32 pages = __builtin_wasm_memory_size(0);
