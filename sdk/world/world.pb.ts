@@ -556,6 +556,11 @@ export interface NewTransactionRequest {
    * instead of reading the reply as success.
    */
   knownErrorCode?: WorldErrorCode
+  /**
+   * Reruns indicates that the client runs this write again when it is
+   * superseded, so the server may run it on a private fork.
+   */
+  reruns?: boolean
 }
 
 export const NewTransactionRequest: MessageType<NewTransactionRequest> =
@@ -564,6 +569,7 @@ export const NewTransactionRequest: MessageType<NewTransactionRequest> =
     () => [
       [1, 'write', 8],
       [2, 'known_error_code', 14, 0, WorldErrorCode_Enum],
+      [3, 'reruns', 8],
     ],
   )
 
@@ -1088,6 +1094,32 @@ export interface DiscardResponse {}
 export const DiscardResponse: MessageType<DiscardResponse> =
   /* @__PURE__ */ createMessageType<DiscardResponse>(
     's4wave.world.DiscardResponse',
+    () => [],
+  )
+
+/**
+ * EndCommitWaitRequest is the request type for EndCommitWait.
+ *
+ * @generated from message s4wave.world.EndCommitWaitRequest
+ */
+export interface EndCommitWaitRequest {}
+
+export const EndCommitWaitRequest: MessageType<EndCommitWaitRequest> =
+  /* @__PURE__ */ createMessageType<EndCommitWaitRequest>(
+    's4wave.world.EndCommitWaitRequest',
+    () => [],
+  )
+
+/**
+ * EndCommitWaitResponse is the response type for EndCommitWait.
+ *
+ * @generated from message s4wave.world.EndCommitWaitResponse
+ */
+export interface EndCommitWaitResponse {}
+
+export const EndCommitWaitResponse: MessageType<EndCommitWaitResponse> =
+  /* @__PURE__ */ createMessageType<EndCommitWaitResponse>(
+    's4wave.world.EndCommitWaitResponse',
     () => [],
   )
 

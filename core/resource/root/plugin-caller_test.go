@@ -614,7 +614,7 @@ var pluginCallerAllowed = map[string][]string{
 		"WatchWorldState",
 	},
 	s4wave_world.SRPCTxResourceServiceServiceID: {
-		"CommitTx", "Discard",
+		"CommitTx", "Discard", "EndCommitWait",
 	},
 	s4wave_world.SRPCObjectIteratorResourceServiceServiceID: {
 		"Err", "Valid", "Key", "Next", "Seek", "Close",

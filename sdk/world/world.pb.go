@@ -601,6 +601,9 @@ type NewTransactionRequest struct {
 	// RPC error, so a client built before that code existed fails the call
 	// instead of reading the reply as success.
 	KnownErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=known_error_code,json=knownErrorCode,proto3" json:"knownErrorCode,omitempty"`
+	// Reruns indicates that the client runs this write again when it is
+	// superseded, so the server may run it on a private fork.
+	Reruns bool `protobuf:"varint,3,opt,name=reruns,proto3" json:"reruns,omitempty"`
 }
 
 func (x *NewTransactionRequest) Reset() {
@@ -621,6 +624,13 @@ func (x *NewTransactionRequest) GetKnownErrorCode() WorldErrorCode {
 		return x.KnownErrorCode
 	}
 	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+}
+
+func (x *NewTransactionRequest) GetReruns() bool {
+	if x != nil {
+		return x.Reruns
+	}
+	return false
 }
 
 // NewTransactionResponse is the response type for NewTransaction.
@@ -1255,6 +1265,28 @@ func (x *DiscardResponse) Reset() {
 }
 
 func (*DiscardResponse) ProtoMessage() {}
+
+// EndCommitWaitRequest is the request type for EndCommitWait.
+type EndCommitWaitRequest struct {
+	unknownFields []byte
+}
+
+func (x *EndCommitWaitRequest) Reset() {
+	*x = EndCommitWaitRequest{}
+}
+
+func (*EndCommitWaitRequest) ProtoMessage() {}
+
+// EndCommitWaitResponse is the response type for EndCommitWait.
+type EndCommitWaitResponse struct {
+	unknownFields []byte
+}
+
+func (x *EndCommitWaitResponse) Reset() {
+	*x = EndCommitWaitResponse{}
+}
+
+func (*EndCommitWaitResponse) ProtoMessage() {}
 
 // GetReadOnlyRequest is the request type for GetReadOnly.
 type GetReadOnlyRequest struct {
@@ -5357,6 +5389,7 @@ func (m *NewTransactionRequest) CloneVT() *NewTransactionRequest {
 	r := new(NewTransactionRequest)
 	r.Write = m.Write
 	r.KnownErrorCode = m.KnownErrorCode
+	r.Reruns = m.Reruns
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5759,6 +5792,36 @@ func (m *DiscardResponse) CloneVT() *DiscardResponse {
 }
 
 func (m *DiscardResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *EndCommitWaitRequest) CloneVT() *EndCommitWaitRequest {
+	if m == nil {
+		return (*EndCommitWaitRequest)(nil)
+	}
+	r := new(EndCommitWaitRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *EndCommitWaitRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *EndCommitWaitResponse) CloneVT() *EndCommitWaitResponse {
+	if m == nil {
+		return (*EndCommitWaitResponse)(nil)
+	}
+	r := new(EndCommitWaitResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *EndCommitWaitResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -8179,6 +8242,9 @@ func (this *NewTransactionRequest) EqualVT(that *NewTransactionRequest) bool {
 	if this.KnownErrorCode != that.KnownErrorCode {
 		return false
 	}
+	if this.Reruns != that.Reruns {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -8706,6 +8772,40 @@ func (this *DiscardResponse) EqualVT(that *DiscardResponse) bool {
 
 func (this *DiscardResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DiscardResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *EndCommitWaitRequest) EqualVT(that *EndCommitWaitRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *EndCommitWaitRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*EndCommitWaitRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *EndCommitWaitResponse) EqualVT(that *EndCommitWaitResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *EndCommitWaitResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*EndCommitWaitResponse)
 	if !ok {
 		return false
 	}
@@ -12453,6 +12553,11 @@ func (x *NewTransactionRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("knownErrorCode")
 		x.KnownErrorCode.MarshalProtoJSON(s)
 	}
+	if x.Reruns || s.HasField("reruns") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reruns")
+		s.WriteBool(x.Reruns)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -12476,6 +12581,9 @@ func (x *NewTransactionRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "known_error_code", "knownErrorCode":
 			s.AddField("known_error_code")
 			x.KnownErrorCode.UnmarshalProtoJSON(s)
+		case "reruns":
+			s.AddField("reruns")
+			x.Reruns = s.ReadBool()
 		}
 	})
 }
@@ -13627,6 +13735,66 @@ func (x *DiscardResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the DiscardResponse from JSON.
 func (x *DiscardResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the EndCommitWaitRequest message to JSON.
+func (x *EndCommitWaitRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the EndCommitWaitRequest to JSON.
+func (x *EndCommitWaitRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the EndCommitWaitRequest message from JSON.
+func (x *EndCommitWaitRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the EndCommitWaitRequest from JSON.
+func (x *EndCommitWaitRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the EndCommitWaitResponse message to JSON.
+func (x *EndCommitWaitResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the EndCommitWaitResponse to JSON.
+func (x *EndCommitWaitResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the EndCommitWaitResponse message from JSON.
+func (x *EndCommitWaitResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the EndCommitWaitResponse from JSON.
+func (x *EndCommitWaitResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -20831,6 +20999,11 @@ func (m *NewTransactionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Reruns {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Reruns)
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.KnownErrorCode != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KnownErrorCode))
 		i--
@@ -21799,6 +21972,70 @@ func (m *DiscardResponse) MarshalToVT(dAtA []byte) (int, error) {
 }
 
 func (m *DiscardResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *EndCommitWaitRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EndCommitWaitRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *EndCommitWaitRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *EndCommitWaitResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EndCommitWaitResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *EndCommitWaitResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m == nil {
 		return 0, nil
 	}
@@ -27342,6 +27579,7 @@ func (m *NewTransactionRequest) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Write)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.KnownErrorCode)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Reruns)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27639,6 +27877,26 @@ func (m *DiscardRequest) SizeVT() (n int) {
 }
 
 func (m *DiscardResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *EndCommitWaitRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *EndCommitWaitResponse) SizeVT() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -29614,6 +29872,10 @@ func (x *NewTransactionRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "known_error_code")
 		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.KnownErrorCode))
 	}
+	if x.Reruns != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reruns")
+		protobuf_go_lite.TextWriteBool(&sb, x.Reruns)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -30100,6 +30362,32 @@ func (x *DiscardResponse) MarshalProtoText() string {
 }
 
 func (x *DiscardResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *EndCommitWaitRequest) MarshalProtoText() string {
+	if x == nil {
+		return "EndCommitWaitRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "EndCommitWaitRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *EndCommitWaitRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *EndCommitWaitResponse) MarshalProtoText() string {
+	if x == nil {
+		return "EndCommitWaitResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "EndCommitWaitResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *EndCommitWaitResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -33827,6 +34115,16 @@ func (m *NewTransactionRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reruns", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reruns = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -35207,6 +35505,92 @@ func (m *DiscardResponse) UnmarshalVT(dAtA []byte) error {
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: DiscardResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *EndCommitWaitRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EndCommitWaitRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EndCommitWaitRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *EndCommitWaitResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EndCommitWaitResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EndCommitWaitResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:

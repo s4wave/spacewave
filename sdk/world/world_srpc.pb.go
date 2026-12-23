@@ -2665,6 +2665,12 @@ type SRPCTxResourceServiceClient interface {
 	CommitTx(ctx context.Context, in *CommitRequest) (*CommitResponse, error)
 	// Discard releases the retained transaction without publication.
 	Discard(ctx context.Context, in *DiscardRequest) (*DiscardResponse, error)
+	// EndCommitWait says that the caller of CommitTx stopped waiting for the
+	// World's writer. It may arrive before CommitTx or beside it. A write opened
+	// with reruns may take the writer in CommitTx: if it still waits for the
+	// writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+	// has the writer ignores the call.
+	EndCommitWait(ctx context.Context, in *EndCommitWaitRequest) (*EndCommitWaitResponse, error)
 }
 
 type srpcTxResourceServiceClient struct {
@@ -2703,12 +2709,27 @@ func (c *srpcTxResourceServiceClient) Discard(ctx context.Context, in *DiscardRe
 	return out, nil
 }
 
+func (c *srpcTxResourceServiceClient) EndCommitWait(ctx context.Context, in *EndCommitWaitRequest) (*EndCommitWaitResponse, error) {
+	out := new(EndCommitWaitResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "EndCommitWait", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCTxResourceServiceServer interface {
 	// CommitTx atomically publishes the retained transaction. A typed refusal
 	// returns in the response, not as an RPC error.
 	CommitTx(context.Context, *CommitRequest) (*CommitResponse, error)
 	// Discard releases the retained transaction without publication.
 	Discard(context.Context, *DiscardRequest) (*DiscardResponse, error)
+	// EndCommitWait says that the caller of CommitTx stopped waiting for the
+	// World's writer. It may arrive before CommitTx or beside it. A write opened
+	// with reruns may take the writer in CommitTx: if it still waits for the
+	// writer, CommitTx publishes nothing and refuses with SUPERSEDED. A write that
+	// has the writer ignores the call.
+	EndCommitWait(context.Context, *EndCommitWaitRequest) (*EndCommitWaitResponse, error)
 }
 
 const SRPCTxResourceServiceServiceID = "s4wave.world.TxResourceService"
@@ -2739,6 +2760,7 @@ func (SRPCTxResourceServiceHandler) GetMethodIDs() []string {
 	return []string{
 		"CommitTx",
 		"Discard",
+		"EndCommitWait",
 	}
 }
 
@@ -2755,6 +2777,8 @@ func (d *SRPCTxResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_CommitTx(d.impl, strm)
 	case "Discard":
 		return true, d.InvokeMethod_Discard(d.impl, strm)
+	case "EndCommitWait":
+		return true, d.InvokeMethod_EndCommitWait(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -2784,6 +2808,18 @@ func (SRPCTxResourceServiceHandler) InvokeMethod_Discard(impl SRPCTxResourceServ
 	return strm.MsgSend(out)
 }
 
+func (SRPCTxResourceServiceHandler) InvokeMethod_EndCommitWait(impl SRPCTxResourceServiceServer, strm srpc.Stream) error {
+	req := new(EndCommitWaitRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.EndCommitWait(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 type SRPCTxResourceService_CommitTxStream interface {
 	srpc.Stream
 }
@@ -2797,6 +2833,14 @@ type SRPCTxResourceService_DiscardStream interface {
 }
 
 type srpcTxResourceService_DiscardStream struct {
+	srpc.Stream
+}
+
+type SRPCTxResourceService_EndCommitWaitStream interface {
+	srpc.Stream
+}
+
+type srpcTxResourceService_EndCommitWaitStream struct {
 	srpc.Stream
 }
 
