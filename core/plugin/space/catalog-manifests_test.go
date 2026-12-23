@@ -240,3 +240,78 @@ func TestCatalogManifestResolverFollowLatestPinAndFallback(t *testing.T) {
 		t.Fatalf("resolveRefs unmounted catalog = %+v, want empty fallback", gotUnmounted)
 	}
 }
+
+// TestCatalogPolicyWakesLoopFromStart checks that the Space controller runs
+// another reconcile pass after the catalog resolver reads its first
+// DevicePolicy from the bus, and one more after the policy changes. The
+// resolver reads the first policy while the controller starts, so the race
+// detector fails this test if the resolver can wake the loop before the
+// controller has built it.
+func TestCatalogPolicyWakesLoopFromStart(t *testing.T) {
+	// Bound the test and build the testbed.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+
+	// Serve the policy store on the bus, as the daemon does.
+	stateRoot := t.TempDir()
+	store, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseStore, err := tb.Bus.AddController(ctx, device_policy.NewStoreController(store), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseStore()
+
+	// Report each reconcile pass.
+	passes := make(chan struct{})
+	tb.StaticResolver.AddFactory(NewFactory(tb.Bus, WithAccountPlugins(func() []string {
+		select {
+		case passes <- struct{}{}:
+		case <-ctx.Done():
+		}
+		return nil
+	})))
+	waitPass := func(reason string) {
+		t.Helper()
+		select {
+		case <-passes:
+		case <-ctx.Done():
+			t.Fatalf("no reconcile pass for %s", reason)
+		}
+	}
+
+	// Start the controller. The World does not change, so the second pass can
+	// only follow the wake for the first policy snapshot.
+	_, _, spaceRef, err := StartControllerWithConfig(ctx, tb.Bus, &Config{
+		SpaceId:       "space-test",
+		VolumeId:      tb.EngineVolumeID,
+		ObjectStoreId: tb.EngineObjectStoreID,
+		EngineId:      tb.EngineID,
+		SessionPeerId: tb.Volume.GetPeerID().String(),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spaceRef.Release()
+	waitPass("the start of the loop")
+	waitPass("the first policy snapshot")
+
+	// Change the policy and expect one more pass.
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		Revision:           1,
+		PluginCatalogSpace: []*device_policy.SpaceAddress{{ProviderId: "spacewave", AccountId: "acct-1", SpaceId: "aperture"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	waitPass("the policy change")
+}

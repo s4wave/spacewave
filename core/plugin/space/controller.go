@@ -480,33 +480,16 @@ func (c *Controller) resolveWorldFetchManifest(
 // directives from SpaceSettings and processes FetchManifest resolvers.
 // Always runs while the controller is alive (not gated on resolver presence).
 func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) error {
-	// Release the process set and plugin references when the loop ends.
-	le := c.GetLogger()
-	var watchLoop *world_control.WatchLoop
-	catalogBus := c.manifestSource
-	if catalogBus == nil {
-		catalogBus = c.GetBus()
-	}
-	loads := &pluginLoads{
-		refs:    make(map[string]pluginReference),
-		pinned:  make(map[string]pinnedManifests),
-		catalog: newCatalogManifestResolver(ctx, catalogBus, le, c.policyStore, func() { watchLoop.Wake() }),
-		gate:    newAdmissionGate(c.GetBus(), c.GetConfig().GetSessionPeerId(), func() { watchLoop.Wake() }),
-	}
-	defer func() {
-		// Tear down processes, plugin loads, catalog watchers, and admission gate.
-		c.processes.ClearContext()
-		for _, ref := range loads.refs {
-			ref.release()
-		}
-		loads.catalog.release()
-		loads.gate.release()
-		c.loadedPlugins.Reset()
-	}()
-	c.processes.SetContext(ctx, true)
-
 	// Reconcile plugins, resolvers, and processes on every World state change.
-	watchLoop = world_control.NewWatchLoop(le, "", world_control.NewWaitForStateHandler(func(
+	// Build the loop before the catalog resolver and the admission gate, because
+	// both call Wake from other goroutines and the resolver can do so at once.
+	// The loop remembers a Wake call made before its first wait.
+	le := c.GetLogger()
+	loads := &pluginLoads{
+		refs:   make(map[string]pluginReference),
+		pinned: make(map[string]pinnedManifests),
+	}
+	watchLoop := world_control.NewWatchLoop(le, "", world_control.NewWaitForStateHandler(func(
 		ctx context.Context,
 		ws world.WorldState,
 		_ world.ObjectState,
@@ -518,6 +501,28 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 		c.reconcileProcesses(ctx, ws)
 		return true, nil
 	}))
+
+	// Watch the catalog policy and plugin admissions, which the handler reads
+	// once the loop executes below.
+	catalogBus := c.manifestSource
+	if catalogBus == nil {
+		catalogBus = c.GetBus()
+	}
+	loads.catalog = newCatalogManifestResolver(ctx, catalogBus, le, c.policyStore, watchLoop.Wake)
+	loads.gate = newAdmissionGate(c.GetBus(), c.GetConfig().GetSessionPeerId(), watchLoop.Wake)
+
+	// Release the process set and plugin references when the loop ends.
+	defer func() {
+		// Tear down processes, plugin loads, catalog watchers, and admission gate.
+		c.processes.ClearContext()
+		for _, ref := range loads.refs {
+			ref.release()
+		}
+		loads.catalog.release()
+		loads.gate.release()
+		c.loadedPlugins.Reset()
+	}()
+	c.processes.SetContext(ctx, true)
 
 	// Publish the watch loop and clear it on return.
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
