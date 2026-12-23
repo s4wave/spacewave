@@ -96,7 +96,7 @@ func (b *tableBuild) publish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := (&Table{bcs: merged}).loadRootState(ctx, root); err != nil {
+	if err := (&Table{name: b.table.name, bcs: merged}).loadRootState(ctx, root); err != nil {
 		return err
 	}
 

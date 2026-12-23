@@ -202,12 +202,12 @@ func (t *Table) treeRow(sctx *sql.Context, tree kvtx.BlockTx, key []byte) (sql.R
 }
 
 // iteratorRow decodes the row at the iterator's position. ctx covers storage
-// reads and sctx is the query that checks the row. only names the columns to
-// decode, and the rest are nil. A nil only decodes every column.
-func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.BlockIterator, only []int) (sql.Row, error) {
+// reads and sctx is the query that checks the row. The row holds the columns that
+// projection places.
+func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.BlockIterator, projection *rowProjection) (sql.Row, error) {
 	// Follow the reference to a row block.
 	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
-		return t.blockRow(ctx, sctx, it.ValueCursor(), only)
+		return t.blockRow(ctx, sctx, it.ValueCursor(), projection)
 	}
 
 	// Decode the row from the tree.
@@ -215,36 +215,36 @@ func (t *Table) iteratorRow(ctx context.Context, sctx *sql.Context, it kvtx.Bloc
 	if err != nil {
 		return nil, err
 	}
-	return t.encodedRow(ctx, sctx, data, only, func() (*block.Cursor, error) {
+	return t.encodedRow(ctx, sctx, data, projection, func() (*block.Cursor, error) {
 		return it.ValueCursor(), nil
 	})
 }
 
-// blockRow decodes the columns at only, or every column for nil, of the row
-// block at cursor.
-func (t *Table) blockRow(ctx context.Context, sctx *sql.Context, cursor *block.Cursor, only []int) (sql.Row, error) {
+// blockRow decodes the columns that projection places from the row block at
+// cursor.
+func (t *Table) blockRow(ctx context.Context, sctx *sql.Context, cursor *block.Cursor, projection *rowProjection) (sql.Row, error) {
 	// Detach the cursor so the decoded row outlives the tree transaction.
 	cursor = cursor.DetachTransaction()
 	stored, err := UnmarshalTableRow(ctx, cursor)
 	if err != nil {
 		return nil, err
 	}
-	return t.checkedRow(ctx, sctx, stored, cursor, only)
+	return t.checkedRow(ctx, sctx, stored, cursor, projection)
 }
 
-// encodedRow decodes the columns at only, or every column for nil, of a row from
-// the bytes its key holds. locate returns the cursor at the row's block, which
-// only a row with chunked values has.
+// encodedRow decodes the columns that projection places from the bytes a row's key
+// holds. locate returns the cursor at the row's block, which only a row with
+// chunked values has.
 func (t *Table) encodedRow(
 	ctx context.Context,
 	sctx *sql.Context,
 	data []byte,
-	only []int,
+	projection *rowProjection,
 	locate func() (*block.Cursor, error),
 ) (sql.Row, error) {
 	// Read the values straight from the bytes when they are all plain.
-	if row := readRow(data, len(t.schema.Schema), only); row != nil {
-		if err := t.checkColumns(sctx, row, only); err != nil {
+	if row := readRow(data, len(t.schema.Schema), projection); row != nil {
+		if err := t.checkColumns(sctx, row, projection); err != nil {
 			return nil, err
 		}
 		return row, nil
@@ -256,7 +256,7 @@ func (t *Table) encodedRow(
 		return nil, err
 	}
 	if !stored.readsThroughCursor() {
-		return t.checkedRow(ctx, sctx, stored, nil, only)
+		return t.checkedRow(ctx, sctx, stored, nil, projection)
 	}
 
 	// Read the chunked values through the row's own block.
@@ -267,18 +267,18 @@ func (t *Table) encodedRow(
 	if cursor == nil {
 		return nil, block.ErrNotFound
 	}
-	return t.blockRow(ctx, sctx, cursor, only)
+	return t.blockRow(ctx, sctx, cursor, projection)
 }
 
-// checkedRow converts the columns at only, or every column for nil, of a stored
-// row to SQL values and checks them against the table schema. cursor locates the
-// row's block when it has one.
+// checkedRow converts the columns that projection places from a stored row to SQL
+// values and checks them against the table schema. cursor locates the row's block
+// when it has one.
 func (t *Table) checkedRow(
 	ctx context.Context,
 	sctx *sql.Context,
 	stored *TableRow,
 	cursor *block.Cursor,
-	only []int,
+	projection *rowProjection,
 ) (sql.Row, error) {
 	// Require the schema's width, so every column has a place in the row.
 	if count, width := len(stored.GetColumns()), len(t.schema.Schema); count != width {
@@ -286,30 +286,23 @@ func (t *Table) checkedRow(
 	}
 
 	// Convert and check the columns.
-	row, err := stored.fetchSqlColumns(ctx, cursor, only)
+	row, err := stored.fetchSqlColumns(ctx, cursor, projection)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.checkColumns(sctx, row, only); err != nil {
+	if err := t.checkColumns(sctx, row, projection); err != nil {
 		return nil, err
 	}
 	return row, nil
 }
 
-// checkColumns checks the values of row at only, or every value for nil, against
-// the table schema. row is as wide as the schema.
-func (t *Table) checkColumns(sctx *sql.Context, row sql.Row, only []int) error {
-	count := len(row)
-	if only != nil {
-		count = len(only)
-	}
-	for n := range count {
-		ord := n
-		if only != nil {
-			ord = only[n]
-		}
-		if !checkValue(sctx, t.schema.Schema[ord], row[ord]) {
-			return sql.ErrUnexpectedType.New(ord, fmt.Sprintf("%T", row[ord]))
+// checkColumns checks the values that projection placed in row against the table
+// schema.
+func (t *Table) checkColumns(sctx *sql.Context, row sql.Row, projection *rowProjection) error {
+	for i, value := range row {
+		ord := projection.ordinal(i)
+		if !checkValue(sctx, t.schema.Schema[ord], value) {
+			return sql.ErrUnexpectedType.New(ord, fmt.Sprintf("%T", value))
 		}
 	}
 	return nil

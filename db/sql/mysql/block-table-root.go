@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/dolthub/go-mysql-server/sql/types"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
@@ -34,6 +35,16 @@ func LoadTableRoot(ctx context.Context, cursor *block.Cursor) (*TableRoot, error
 	}
 	return niv, nil
 }
+
+// DecodedBlockCacheTypeKey returns the decoded-block cache type key.
+func (r *TableRoot) DecodedBlockCacheTypeKey() string {
+	return "db/sql/mysql.TableRoot"
+}
+
+// SharesDecodedBlockWithReaders marks TableRoot as safe for read-only
+// transactions to share without cloning, since a Table refuses to change one. A
+// write transaction takes a private copy.
+func (r *TableRoot) SharesDecodedBlockWithReaders() {}
 
 // Validate checks the table schema, partitions, indexes and auto-increment value.
 func (r *TableRoot) Validate() error {
@@ -100,11 +111,56 @@ func (r *TableRoot) FetchAutoIncrVal(
 	bcs *block.Cursor,
 	expectedType sql.Type,
 ) (any, sql.ConvertInRange, error) {
+	// Read a plain counter from the root itself.
+	if expectedType == types.Uint64 {
+		if val, ok := r.GetAutoIncrVal().plainCounter(); ok {
+			if r.GetAutoIncrVal().IsEmpty() {
+				return nil, sql.InRange, nil
+			}
+			return val, sql.InRange, nil
+		}
+	}
+
+	// Convert any other value.
 	autoIncrVal, err := r.GetAutoIncrVal().FetchSqlColumn(ctx, bcs.FollowSubBlock(4))
 	if err != nil {
 		return nil, sql.InRange, err
 	}
 	return expectedType.Convert(sql.NewContext(ctx), autoIncrVal)
+}
+
+// fetchAutoIncrCounter returns the stored auto-increment counter, or zero without
+// one. bcs should be located at the table root.
+func (r *TableRoot) fetchAutoIncrCounter(ctx context.Context, bcs *block.Cursor) (uint64, error) {
+	// Read a plain counter without an allocation.
+	if val, ok := r.GetAutoIncrVal().plainCounter(); ok {
+		return val, nil
+	}
+
+	// Convert any other value.
+	val, _, err := r.FetchAutoIncrVal(ctx, bcs, types.Uint64)
+	if err != nil || val == nil {
+		return 0, err
+	}
+	counter, ok := val.(uint64)
+	if !ok {
+		return 0, errors.New("auto-increment type must be uint64")
+	}
+	return counter, nil
+}
+
+// plainCounter returns the column's value when it is a non-negative integer, or
+// zero for NULL. It reports false for any other value.
+func (t *TableColumn) plainCounter() (uint64, bool) {
+	switch v := t.GetValue().(type) {
+	case nil:
+		return 0, true
+	case *TableColumn_UintValue:
+		return v.UintValue, true
+	case *TableColumn_IntValue:
+		return uint64(v.IntValue), v.IntValue >= 0 //nolint:gosec // the caller ignores a negative value.
+	}
+	return 0, false
 }
 
 // StoreAutoIncrVal stores the auto-increment value.
@@ -179,6 +235,8 @@ func (r *TableRoot) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 
 // _ is a type assertion
 var (
-	_ block.Block              = (*TableRoot)(nil)
-	_ block.BlockWithSubBlocks = (*TableRoot)(nil)
+	_ block.Block                     = (*TableRoot)(nil)
+	_ block.BlockWithSubBlocks        = (*TableRoot)(nil)
+	_ block.DecodedBlockCacheable     = (*TableRoot)(nil)
+	_ block.DecodedBlockReadShareable = (*TableRoot)(nil)
 )

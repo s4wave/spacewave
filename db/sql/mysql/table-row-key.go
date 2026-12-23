@@ -21,19 +21,30 @@ import (
 // have equal lengths. columns is nil or supplies one prefix definition per
 // column.
 func (f TableFormat) encodeKey(ctx *sql.Context, schema sql.Schema, row sql.Row, columns []*TableIndexColumn) ([]byte, bool, error) {
-	// Encode each component independently so NULL and composite keys cannot collide.
-	key := make([]byte, 0, len(row)*8)
+	return f.encodeKeyAt(ctx, schema, row, nil, columns)
+}
+
+// encodeKeyAt encodes a key as encodeKey does, taking the value of each column
+// from the place in row that ordinals gives, or from its own for nil ordinals.
+func (f TableFormat) encodeKeyAt(ctx *sql.Context, schema sql.Schema, row sql.Row, ordinals []int, columns []*TableIndexColumn) ([]byte, bool, error) {
+	// Encode each component independently so NULL and composite keys cannot
+	// collide. A number takes nine bytes.
+	key := make([]byte, 0, len(schema)*9)
 	hasNull := false
 	for ord, col := range schema {
 		// Represent NULL separately from every non-null value, including empty text.
-		if row[ord] == nil {
+		at := ord
+		if ordinals != nil {
+			at = ordinals[ord]
+		}
+		if row[at] == nil {
 			key = append(key, 0)
 			hasNull = true
 			continue
 		}
 
 		// Convert values before encoding so probes and stored rows share an identity.
-		value, _, err := keyValue(ctx, col.Type, row[ord])
+		value, _, err := keyValue(ctx, col.Type, row[at])
 		if err != nil {
 			return nil, false, err
 		}
@@ -193,13 +204,7 @@ const maxPageRowKey = 2 << 20
 // It refuses a key too long for a page.
 func (t *Table) rowKey(ctx *sql.Context, row sql.Row) ([]byte, error) {
 	// Encode the columns that identify the row.
-	var key []byte
-	var err error
-	if len(t.schema.PkOrdinals) == 0 {
-		key, _, err = t.root.GetFormat().encodeKey(ctx, t.schema.Schema, row, nil)
-	} else {
-		key, _, err = t.columnKey(ctx, row, t.schema.PkOrdinals, nil)
-	}
+	key, _, err := t.meta.rowKey.encode(ctx, row)
 	if err != nil {
 		return nil, err
 	}
@@ -216,12 +221,7 @@ func (f TableFormat) checkRowKey(key []byte) error {
 	return nil
 }
 
-// columnKey encodes the selected row columns in index order.
-func (t *Table) columnKey(ctx *sql.Context, row sql.Row, ordinals []int, columns []*TableIndexColumn) ([]byte, bool, error) {
-	return t.keyColumns(ordinals, columns).encode(ctx, row)
-}
-
-// keyColumns encodes the same columns of many rows.
+// keyColumns encodes the same columns of many rows. It never changes.
 type keyColumns struct {
 	// format is the table's format.
 	format TableFormat
@@ -231,58 +231,56 @@ type keyColumns struct {
 	schema sql.Schema
 	// columns supplies one prefix definition per column, or is nil.
 	columns []*TableIndexColumn
-	// values is the row's projection, reused for every row.
-	values sql.Row
 }
 
 // keyColumns resolves the columns at ordinals once. columns is nil or supplies
 // one prefix definition per column.
-func (t *Table) keyColumns(ordinals []int, columns []*TableIndexColumn) *keyColumns {
+func (m *tableMeta) keyColumns(ordinals []int, columns []*TableIndexColumn) *keyColumns {
 	schema := make(sql.Schema, len(ordinals))
 	for i, ord := range ordinals {
-		schema[i] = t.schema.Schema[ord]
+		schema[i] = m.schema.Schema[ord]
 	}
 	return &keyColumns{
-		format:   t.root.GetFormat(),
+		format:   m.definition.GetFormat(),
 		ordinals: ordinals,
 		schema:   schema,
 		columns:  columns,
-		values:   make(sql.Row, len(ordinals)),
 	}
 }
 
 // encode encodes the columns of row, and reports whether any is NULL.
 func (k *keyColumns) encode(ctx *sql.Context, row sql.Row) ([]byte, bool, error) {
-	for i, ord := range k.ordinals {
-		k.values[i] = row[ord]
-	}
-	return k.format.encodeKey(ctx, k.schema, k.values, k.columns)
+	return k.format.encodeKeyAt(ctx, k.schema, row, k.ordinals, k.columns)
 }
 
-// indexKey encodes the entry key of row in index, whose columns k holds. A key
-// that does not identify a unique value ends with rowKey. The second result
-// reports whether the key does.
-func (k *keyColumns) indexKey(ctx *sql.Context, index *TableIndex, row sql.Row, rowKey []byte) ([]byte, bool, error) {
+// encodePoints encodes values for the leading columns, in order, and reports
+// whether any is NULL.
+func (k *keyColumns) encodePoints(ctx *sql.Context, values sql.Row) ([]byte, bool, error) {
+	columns := k.columns
+	if columns != nil {
+		columns = columns[:len(values)]
+	}
+	return k.format.encodeKey(ctx, k.schema[:len(values)], values, columns)
+}
+
+// entryKey encodes the key of row's entry in the index. A key that does not
+// identify a unique value ends with rowKey. The second result reports whether
+// the key does.
+func (m *indexMeta) entryKey(ctx *sql.Context, row sql.Row, rowKey []byte) ([]byte, bool, error) {
 	// Encode the indexed values.
-	key, hasNull, err := k.encode(ctx, row)
+	if m.err != nil {
+		return nil, false, m.err
+	}
+	key, hasNull, err := m.key.encode(ctx, row)
 	if err != nil {
 		return nil, false, err
 	}
 
 	// Tell equal values apart by row, except where the index refuses them. A
 	// unique index accepts any number of NULLs.
-	unique := index.GetUnique() && !hasNull
+	unique := m.unique && !hasNull
 	if !unique {
 		key = append(key, rowKey...)
 	}
 	return key, unique, nil
-}
-
-// encodeColumns encodes values for the table columns at ordinals, in order.
-func (t *Table) encodeColumns(ctx *sql.Context, ordinals []int, values sql.Row, columns []*TableIndexColumn) ([]byte, bool, error) {
-	schema := make(sql.Schema, len(ordinals))
-	for i, ord := range ordinals {
-		schema[i] = t.schema.Schema[ord]
-	}
-	return t.root.GetFormat().encodeKey(ctx, schema, values, columns)
 }

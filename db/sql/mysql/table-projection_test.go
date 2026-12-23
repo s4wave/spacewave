@@ -93,14 +93,14 @@ func TestKeyValuesReadBack(t *testing.T) {
 		row := sql.Row{int64(9), uint64(9), 9.5, "nine"}
 		row[c.ordinal] = c.value
 		order := []int{c.ordinal, (c.ordinal + 1) % 4}
-		key, _, err := table.columnKey(ctx, row, order, nil)
+		key, _, err := table.meta.keyColumns(order, nil).encode(ctx, row)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		// Read both back.
 		got := make(sql.Row, len(row))
-		exact, err := readKey(table.schema.Schema, got, order, key)
+		exact, err := readKey(table.schema.Schema, nil, got, order, key)
 		if err != nil || exact != c.exact {
 			t.Errorf("%#v: exact %v, %v, want %v", c.value, exact, err, c.exact)
 			continue
@@ -111,7 +111,7 @@ func TestKeyValuesReadBack(t *testing.T) {
 
 		// Refuse every shorter key without reading past its end.
 		for n := range key {
-			if exact, err := readKey(table.schema.Schema, got, order, key[:n]); exact && err == nil {
+			if exact, err := readKey(table.schema.Schema, nil, got, order, key[:n]); exact && err == nil {
 				t.Errorf("%#v: read %d of %d bytes", c.value, n, len(key))
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/types"
@@ -50,14 +51,19 @@ func TestReadRowMatchesMessage(t *testing.T) {
 		}
 
 		// Read every column and some of them.
-		only := []int{random.IntN(len(row)), random.IntN(len(row))}
-		for _, only := range [][]int{nil, only, {}} {
+		some := []int{random.IntN(len(row)), random.IntN(len(row))}
+		for _, only := range []*rowProjection{nil, newRowProjection(some, 1, len(row)), newRowProjection(nil, 0, len(row))} {
 			want, err := stored.fetchSqlColumns(t.Context(), nil, only)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got := readRow(data, len(row), only); got == nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("read %#v at %v, want %#v", got, only, want)
+			}
+			for i, value := range want {
+				if value != nil && !reflect.DeepEqual(value, want[only.position(only.ordinal(i))]) {
+					t.Fatalf("placed %#v at %v", want, only)
+				}
 			}
 		}
 		if readRow(data, len(row)+1, nil) != nil || readRow(data, len(row)-1, nil) != nil {
@@ -92,12 +98,16 @@ func TestReadRowMatchesMessage(t *testing.T) {
 func TestCheckValueMatchesColumn(t *testing.T) {
 	ctx := sql.NewEmptyContext()
 	columnTypes := []sql.Type{
-		types.Int64, types.Uint64, types.Float64, types.Int32, types.Uint8, types.LongText, types.TinyText, types.LongBlob,
+		types.Int8, types.Int16, types.Int24, types.Int32, types.Int64, types.Uint8, types.Uint16, types.Uint24, types.Uint32, types.Uint64,
+		types.Boolean, types.Year, types.Float32, types.Float64, types.DatetimeMaxPrecision, types.Date, types.TimestampMaxPrecision, types.Time, types.LongText, types.TinyText, types.LongBlob,
 		types.MustCreateStringWithDefaults(sqltypes.VarChar, 3), types.MustCreateStringWithDefaults(sqltypes.Char, 3),
 		types.MustCreateString(sqltypes.VarChar, 3, sql.Collation_latin1_bin),
 	}
 	values := []any{
 		nil, int64(1), int64(-1), int64(1 << 40), uint64(1), uint64(math.MaxUint64), 1.5, "", "abc", "abcd", "日本語", "日本語x",
+		int64(127), int64(128), int64(-129), int64(255), int64(256), int64(1 << 23), uint64(1 << 24), int8(-1), int16(300), int32(-40000),
+		uint8(200), uint16(40000), uint32(1 << 31), time.Unix(0, 0).UTC(), time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC),
+		time.Date(-5, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(20000, 1, 1, 0, 0, 0, 0, time.UTC), false,
 		"a\xffb", strings.Repeat("x", 255), strings.Repeat("x", 256), []byte("abc"), true,
 	}
 	for _, typ := range columnTypes {

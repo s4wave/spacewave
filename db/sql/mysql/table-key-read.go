@@ -28,16 +28,20 @@ func readableKeyType(typ sql.Type) bool {
 		text.Collation() == sql.Collation_utf8mb4_0900_bin
 }
 
-// readKey sets the values of row at ordinals from the components that key begins
-// with, in order. Every column must have a readableKeyType. It reports false when
-// the key may stand for another value than the stored one.
-func readKey(schema sql.Schema, row sql.Row, ordinals []int, key []byte) (bool, error) {
+// readKey reads the components that key begins with, which hold the columns at
+// ordinals in order, and sets those that projection places in row. Every column
+// must have a readableKeyType. It reports false when the key may stand for
+// another value than the stored one.
+func readKey(schema sql.Schema, projection *rowProjection, row sql.Row, ordinals []int, key []byte) (bool, error) {
 	for _, ord := range ordinals {
 		value, rest, exact, err := readKeyValue(schema[ord].Type, key)
 		if err != nil || !exact {
 			return false, err
 		}
-		row[ord], key = value, rest
+		if at := projection.position(ord); at >= 0 {
+			row[at] = value
+		}
+		key = rest
 	}
 	return true, nil
 }

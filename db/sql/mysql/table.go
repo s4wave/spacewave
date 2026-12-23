@@ -19,8 +19,14 @@ type Table struct {
 	ctx context.Context
 	// name is the SQL table name.
 	name string
-	// schema contains the decoded columns and primary-key positions.
+	// schema contains the decoded columns and primary-key positions. The engine
+	// may change its columns.
 	schema sql.PrimaryKeySchema
+	// meta is the resolved definition of the table in root, which other tables
+	// may share.
+	meta *tableMeta
+	// indexes describes the indexes of meta to the planner.
+	indexes []sql.Index
 	// bcs locates the table root in the block transaction.
 	bcs *block.Cursor
 	// root contains the stored schema, partitions and indexes.
@@ -48,51 +54,63 @@ func (t *Table) loadRootState(ctx context.Context, root *TableRoot) error {
 		return err
 	}
 
-	// Decode the table schema from its root block.
-	schema, err := root.GetTableSchema().ToSqlSchema()
+	// Resolve the definition, and load the counter of an auto-increment column.
+	meta, err := tableMetas.resolve(t.name, root)
 	if err != nil {
 		return err
 	}
-
-	// Build the SQL primary-key schema from stored column positions.
-	pkOrdsVals := root.GetPrimaryKeyOrdinals()
-	pkOrds := make([]int, len(pkOrdsVals))
-	for i, v := range pkOrdsVals {
-		pkOrds[i] = int(v)
-	}
-	pkSchema := sql.NewPrimaryKeySchema(schema, pkOrds...)
-
-	// Load the table auto-increment column and its stored value.
-	var autoIncIdx int
 	autoIncVal := uint64(1)
-	for i, colSch := range root.GetTableSchema().GetColumns() {
-		if !colSch.GetAutoIncrement() {
-			continue
-		}
-		autoIncIdx = i + 1
-		autoIncInter, _, err := root.FetchAutoIncrVal(ctx, t.bcs, types.Uint64)
+	if meta.autoIncIdx != 0 {
+		stored, err := root.fetchAutoIncrCounter(ctx, t.bcs)
 		if err != nil {
-			return errors.Wrapf(err, "table_schema: columns[%d]: auto_incr_val", i)
+			return errors.Wrapf(err, "table_schema: columns[%d]: auto_incr_val", meta.autoIncIdx-1)
 		}
-		if autoIncInter != nil {
-			var ok bool
-			autoIncVal, ok = autoIncInter.(uint64)
-			if !ok {
-				return errors.New("auto-increment type must be uint64")
-			}
-			if autoIncVal == 0 {
-				autoIncVal = 1
-			}
-		}
-		break
+		autoIncVal = max(autoIncVal, stored)
 	}
 
 	// Publish the schema and auto-increment state on the loaded table.
-	t.schema = pkSchema
+	t.schema = meta.newSchema()
 	t.root = root
-	t.autoIncIdx = autoIncIdx
+	t.autoIncIdx = meta.autoIncIdx
 	t.autoIncVal = autoIncVal
+	t.adoptMeta(meta)
 	return nil
+}
+
+// reloadIndexes resolves the definition again after a change to the indexes in
+// the table's root.
+func (t *Table) reloadIndexes() error {
+	// Keep the table's columns, which index changes leave alone.
+	meta, err := tableMetas.resolve(t.name, t.root)
+	if err != nil {
+		return err
+	}
+	t.adoptMeta(meta)
+	return nil
+}
+
+// adoptMeta takes meta as the table's definition and describes its indexes. It
+// runs before the table is shared, so concurrent readers find them in place.
+func (t *Table) adoptMeta(meta *tableMeta) {
+	// Give the planner the primary index first.
+	count := len(meta.secondary)
+	if meta.primary != nil {
+		count++
+	}
+	described := make([]tableIndex, 0, count)
+	if meta.primary != nil {
+		described = append(described, tableIndex{indexMeta: meta.primary, table: t})
+	}
+	for _, index := range meta.secondary {
+		described = append(described, tableIndex{indexMeta: index, table: t})
+	}
+
+	// Publish the descriptions with the definition.
+	t.meta = meta
+	t.indexes = make([]sql.Index, count)
+	for i := range described {
+		t.indexes[i] = &described[i]
+	}
 }
 
 // replaceRoot adopts a complete table graph detached within the transaction,
@@ -250,12 +268,12 @@ func (t *Table) PartitionRows(ctx *sql.Context, part sql.Partition) (sql.RowIter
 	return t.partitionRows(ctx, part, nil)
 }
 
-// partitionRows returns the values at ordinals of a partition's rows, or whole
-// rows for nil ordinals.
-func (t *Table) partitionRows(ctx *sql.Context, part sql.Partition, ordinals []int) (sql.RowIter, error) {
+// partitionRows returns the columns that projection places from a partition's
+// rows, or whole rows for nil.
+func (t *Table) partitionRows(ctx *sql.Context, part sql.Partition, projection *rowProjection) (sql.RowIter, error) {
 	// Read the rows of an index lookup.
 	if lookup, ok := part.(*tableLookupPartition); ok {
-		return t.lookupRows(ctx, lookup, ordinals)
+		return t.lookupRows(ctx, lookup, projection)
 	}
 
 	// Open an ordinary storage partition for a full table scan.
@@ -263,7 +281,7 @@ func (t *Table) partitionRows(ctx *sql.Context, part sql.Partition, ordinals []i
 	if !ok {
 		return nil, ErrUnexpectedType
 	}
-	return pt.iterateRows(ctx, ordinals)
+	return pt.iterateRows(ctx, projection)
 }
 
 // rowPartition returns the partition that stores every row. BuildTable creates

@@ -71,9 +71,9 @@ func (p *TablePartition) IterateRows(ctx *sql.Context) (sql.RowIter, error) {
 	return p.iterateRows(ctx, nil)
 }
 
-// iterateRows returns an iterator over the values at ordinals of each row, or
-// over whole rows for nil ordinals.
-func (p *TablePartition) iterateRows(ctx *sql.Context, ordinals []int) (sql.RowIter, error) {
+// iterateRows returns an iterator over the columns that projection places from
+// each row, or over whole rows for nil.
+func (p *TablePartition) iterateRows(ctx *sql.Context, projection *rowProjection) (sql.RowIter, error) {
 	// Open the tree for the life of the iterator.
 	cctx := GetDbContext(ctx)
 	tx, err := p.BuildTreeTx(cctx, false)
@@ -87,7 +87,7 @@ func (p *TablePartition) iterateRows(ctx *sql.Context, ordinals []int) (sql.RowI
 		tx.Discard()
 		return nil, err
 	}
-	rows.ordinals = ordinals
+	rows.projection = projection
 	return rows, nil
 }
 

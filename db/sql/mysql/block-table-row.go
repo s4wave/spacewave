@@ -57,26 +57,18 @@ func (r *TableRow) FetchSqlRow(ctx context.Context, bcs *block.Cursor) (sql.Row,
 	return r.fetchSqlColumns(ctx, bcs, nil)
 }
 
-// fetchSqlColumns converts the columns at only into a row as wide as the stored
-// one, leaving the others nil. A nil only converts every column.
-func (r *TableRow) fetchSqlColumns(ctx context.Context, bcs *block.Cursor, only []int) (sql.Row, error) {
-	// Size the SQL row to the stored columns.
+// fetchSqlColumns converts the columns that projection places into a row.
+func (r *TableRow) fetchSqlColumns(ctx context.Context, bcs *block.Cursor, projection *rowProjection) (sql.Row, error) {
+	// Size the SQL row to the columns.
 	rowCols := r.GetColumns()
-	cols := make(sql.Row, len(rowCols))
-	count := len(rowCols)
-	if only != nil {
-		count = len(only)
-	}
+	cols := projection.newRow(len(rowCols))
 
 	// Decode each stored column into its SQL row position. Only a chunked
 	// blob reads through a cursor, so the column set is followed at the
 	// first one and rows of scalars and inline blobs follow none.
 	var colSet *sbset.SubBlockSet
-	for n := range count {
-		i := n
-		if only != nil {
-			i = only[n]
-		}
+	for n := range cols {
+		i := projection.ordinal(n)
 		col := rowCols[i]
 		var colcs *block.Cursor
 		if col.readsThroughCursor() {
@@ -89,7 +81,7 @@ func (r *TableRow) fetchSqlColumns(ctx context.Context, bcs *block.Cursor, only 
 		if err != nil {
 			return nil, err
 		}
-		cols[i] = val
+		cols[n] = val
 	}
 	return cols, nil
 }

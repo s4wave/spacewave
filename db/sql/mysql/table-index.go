@@ -2,10 +2,10 @@ package mysql
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/dolthub/go-mysql-server/sql"
-	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/pkg/errors"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	"github.com/s4wave/spacewave/db/tx"
@@ -13,18 +13,9 @@ import (
 
 // tableIndex describes a stored equality index to the SQL planner.
 type tableIndex struct {
-	// table supplies the indexed column types and stored roots.
+	*indexMeta
+	// table is the table handle that lent the index.
 	table *Table
-	// name identifies the index within the table.
-	name string
-	// columns contains indexed columns in key order.
-	columns []*TableIndexColumn
-	// unique indicates that non-null tuples identify at most one row.
-	unique bool
-	// comment is the index's SQL comment.
-	comment string
-	// primary selects the row tree instead of a secondary reference tree.
-	primary bool
 }
 
 // IndexedAccess returns a table that resolves equality lookups through stored keys.
@@ -34,30 +25,7 @@ func (t *Table) IndexedAccess(ctx *sql.Context, lookup sql.IndexLookup) sql.Inde
 
 // GetIndexes returns primary-key and secondary index metadata for planning.
 func (t *Table) GetIndexes(ctx *sql.Context) ([]sql.Index, error) {
-	indexes := make([]sql.Index, 0, len(t.root.GetIndexes())+1)
-	if len(t.schema.PkOrdinals) != 0 {
-		cols := make([]*TableIndexColumn, len(t.schema.PkOrdinals))
-		for i, ord := range t.schema.PkOrdinals {
-			cols[i] = &TableIndexColumn{Name: t.schema.Schema[ord].Name}
-		}
-		indexes = append(indexes, &tableIndex{
-			table:   t,
-			name:    "PRIMARY",
-			columns: cols,
-			unique:  true,
-			primary: true,
-		})
-	}
-	for _, index := range t.root.GetIndexes() {
-		indexes = append(indexes, &tableIndex{
-			table:   t,
-			name:    index.GetName(),
-			columns: index.GetColumns(),
-			unique:  index.GetUnique(),
-			comment: index.GetComment(),
-		})
-	}
-	return indexes, nil
+	return slices.Clone(t.indexes), nil
 }
 
 // PreciseMatch reports whether IndexedAccess can replace predicate filters.
@@ -118,6 +86,9 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 	next := build.next
 	next.root.Indexes = append(next.root.Indexes, index)
 	next.bcs.SetBlock(next.root, true)
+	if err := next.reloadIndexes(); err != nil {
+		return err
+	}
 	if err := next.populateIndex(ctx, index); err != nil {
 		return err
 	}
@@ -240,7 +211,7 @@ func (t *Table) DropIndex(ctx *sql.Context, indexName string) error {
 				}
 			}
 			t.bcs.SetBlock(t.root, true)
-			return nil
+			return t.reloadIndexes()
 		}
 	}
 	return errors.Errorf("index %q not found", indexName)
@@ -267,7 +238,7 @@ func (t *Table) RenameIndex(ctx *sql.Context, fromIndexName string, toIndexName 
 	// Publish the new index name in the dirty table root.
 	index.Name = toIndexName
 	t.bcs.SetBlock(t.root, true)
-	return nil
+	return t.reloadIndexes()
 }
 
 // indexByName resolves a secondary index using SQL's case-insensitive names.
@@ -280,27 +251,19 @@ func (t *Table) indexByName(name string) *TableIndex {
 	return nil
 }
 
-// indexColumnOrdinals resolves index column names to their table positions.
-func (t *Table) indexColumnOrdinals(columns []*TableIndexColumn) ([]int, error) {
-	ords := make([]int, len(columns))
-	for i, col := range columns {
-		ord, ok := t.columnOrdinal(col.GetName())
-		if !ok {
-			return nil, sql.ErrKeyColumnDoesNotExist.New(col.GetName())
+// metaOf returns the resolved definition of an index in the table's root.
+func (t *Table) metaOf(index *TableIndex) (*indexMeta, error) {
+	for i, candidate := range t.root.GetIndexes() {
+		if candidate == index && i < len(t.meta.secondary) {
+			return t.meta.secondary[i], nil
 		}
-		ords[i] = ord
 	}
-	return ords, nil
+	return nil, errors.New("index is not attached to table")
 }
 
 // columnOrdinal finds a column using SQL's case-insensitive names.
 func (t *Table) columnOrdinal(name string) (int, bool) {
-	for i, col := range t.schema.Schema {
-		if strings.EqualFold(col.Name, name) {
-			return i, true
-		}
-	}
-	return 0, false
+	return t.meta.columnOrdinal(name)
 }
 
 // ID returns the index name.
@@ -320,10 +283,9 @@ func (idx *tableIndex) Table() string {
 
 // Expressions returns the indexed column expressions as strings.
 func (idx *tableIndex) Expressions() []string {
-	exprs := idx.expressions()
-	out := make([]string, len(exprs))
-	for i, expr := range exprs {
-		out[i] = expr.String()
+	out := make([]string, len(idx.expressions))
+	for i, expr := range idx.expressions {
+		out[i] = expr.Expression
 	}
 	return out
 }
@@ -365,15 +327,7 @@ func (idx *tableIndex) IsGenerated() bool {
 
 // ColumnExpressionTypes returns each indexed expression with its type.
 func (idx *tableIndex) ColumnExpressionTypes(ctx *sql.Context) []sql.ColumnExpressionType {
-	exprs := idx.expressions()
-	out := make([]sql.ColumnExpressionType, len(exprs))
-	for i, expr := range exprs {
-		out[i] = sql.ColumnExpressionType{
-			Expression: expr.String(),
-			Type:       expr.Type(ctx),
-		}
-	}
-	return out
+	return slices.Clone(idx.expressions)
 }
 
 // CanSupport accepts ranges that fix the index's leading columns to points,
@@ -402,9 +356,9 @@ func (idx *tableIndex) CanSupport(ctx *sql.Context, ranges ...sql.Range) bool {
 
 // spanColumn reports whether r selects a span of the column after its leading
 // points that the index walks as a span of keys.
-func (idx *tableIndex) spanColumn(ctx *sql.Context, r sql.MySQLRange) bool {
+func (m *indexMeta) spanColumn(ctx *sql.Context, r sql.MySQLRange) bool {
 	n := len(leadingPoints(ctx, r))
-	return n != len(r) && idx.ordersColumn(idx.columns[n])
+	return n != len(r) && m.ordered[n]
 }
 
 // leadingPoints returns the values of the leading columns r fixes to one SQL
@@ -453,10 +407,8 @@ func isNotNullRange(column sql.MySQLRangeColumnExpr) bool {
 // Order reports that lookups return rows in ascending order of the index
 // columns, with NULL first, when the keys of every column sort in SQL order.
 func (idx *tableIndex) Order(*sql.Context) sql.IndexOrder {
-	for _, column := range idx.columns {
-		if !idx.ordersColumn(column) {
-			return sql.IndexOrderNone
-		}
+	if slices.Contains(idx.ordered, false) {
+		return sql.IndexOrderNone
 	}
 	return sql.IndexOrderAsc
 }
@@ -465,13 +417,6 @@ func (idx *tableIndex) Order(*sql.Context) sql.IndexOrder {
 // down.
 func (idx *tableIndex) Reversible(*sql.Context) bool {
 	return true
-}
-
-// ordersColumn reports whether the index's keys hold whole values of column in
-// SQL order.
-func (idx *tableIndex) ordersColumn(column *TableIndexColumn) bool {
-	ord, ok := idx.table.columnOrdinal(column.GetName())
-	return ok && column.GetLength() == 0 && idx.table.root.GetFormat().ordersType(idx.table.schema.Schema[ord].Type)
 }
 
 // CanSupportOrderBy reports false because the index does not order rows by the
@@ -483,32 +428,7 @@ func (idx *tableIndex) CanSupportOrderBy(expr sql.Expression) bool {
 // PrefixLengths returns the key prefix length of each column, or zero for the
 // whole value.
 func (idx *tableIndex) PrefixLengths() []uint16 {
-	out := make([]uint16, len(idx.columns))
-	for i, col := range idx.columns {
-		if col.GetLength() > 0 && col.GetLength() <= int64(^uint16(0)) {
-			out[i] = uint16(col.GetLength()) //nolint:gosec // the explicit positive uint16 bound protects the MySQL prefix field.
-		}
-	}
-	return out
-}
-
-// expressions returns planner fields for the index's ordered column list.
-func (idx *tableIndex) expressions() []sql.Expression {
-	exprs := make([]sql.Expression, len(idx.columns))
-	for i, indexCol := range idx.columns {
-		ord, _ := idx.table.columnOrdinal(indexCol.GetName())
-		col := idx.table.schema.Schema[ord]
-		exprs[i] = expression.NewGetFieldWithTable(
-			ord,
-			0,
-			col.Type,
-			"",
-			idx.table.name,
-			col.Name,
-			col.Nullable,
-		)
-	}
-	return exprs
+	return slices.Clone(idx.prefixes)
 }
 
 // _ is a type assertion.

@@ -1,9 +1,8 @@
 package mysql
 
 import (
-	"slices"
-
 	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // projectedTable reads some of a table's columns. Everything but its rows and
@@ -12,8 +11,8 @@ type projectedTable struct {
 	*Table
 	// names are the columns as the engine named them.
 	names []string
-	// ordinals are the columns' positions in the table, in the order of names.
-	ordinals []int
+	// projection places the columns in the order of names.
+	projection *rowProjection
 	// schema describes the rows the table returns.
 	schema sql.Schema
 }
@@ -27,21 +26,22 @@ func (t *Table) WithProjections(_ *sql.Context, names []string) (sql.Table, erro
 	}
 
 	// Resolve the columns once for every row.
-	projected := &projectedTable{
-		Table:    t,
-		names:    names,
-		ordinals: make([]int, len(names)),
-		schema:   make(sql.Schema, len(names)),
-	}
+	ordinals := make([]int, len(names))
+	schema := make(sql.Schema, len(names))
 	for i, name := range names {
 		ord, ok := t.columnOrdinal(name)
 		if !ok {
 			return nil, sql.ErrTableColumnNotFound.New(t.name, name)
 		}
-		projected.ordinals[i] = ord
-		projected.schema[i] = t.schema.Schema[ord]
+		ordinals[i] = ord
+		schema[i] = t.schema.Schema[ord]
 	}
-	return projected, nil
+	return &projectedTable{
+		Table:      t,
+		names:      names,
+		projection: newRowProjection(ordinals, len(ordinals), len(t.schema.Schema)),
+		schema:     schema,
+	}, nil
 }
 
 // Projections returns nil because the table returns every column.
@@ -66,20 +66,7 @@ func (p *projectedTable) IndexedAccess(*sql.Context, sql.IndexLookup) sql.Indexe
 
 // PartitionRows returns the narrowed rows of a partition.
 func (p *projectedTable) PartitionRows(ctx *sql.Context, part sql.Partition) (sql.RowIter, error) {
-	return p.partitionRows(ctx, part, p.ordinals)
-}
-
-// projectRow returns the values of row at ordinals, or row itself for nil
-// ordinals.
-func projectRow(row sql.Row, ordinals []int) sql.Row {
-	if ordinals == nil {
-		return row
-	}
-	projected := make(sql.Row, len(ordinals))
-	for i, ord := range ordinals {
-		projected[i] = row[ord]
-	}
-	return projected
+	return p.partitionRows(ctx, part, p.projection)
 }
 
 // CoversColumns reports whether the index's entries hold every named column, so
@@ -93,7 +80,7 @@ func (idx *tableIndex) CoversColumns(names []string) bool {
 	// Resolve the columns the entries must hold.
 	ordinals := make([]int, len(names))
 	for i, name := range names {
-		ord, ok := idx.table.columnOrdinal(name)
+		ord, ok := idx.indexMeta.table.columnOrdinal(name)
 		if !ok {
 			return false
 		}
@@ -102,71 +89,73 @@ func (idx *tableIndex) CoversColumns(names []string) bool {
 	return idx.entryColumns(ordinals) != nil
 }
 
-// entryColumns describes the table columns that an index's entries hold.
+// entryColumns describes the table columns that a read takes from an index's
+// entries.
 type entryColumns struct {
-	// indexed are the positions of the index columns, in key order.
+	// indexed are the positions of the leading index columns up to the last one
+	// read, in key order.
 	indexed []int
-	// primary are the positions of the primary key's columns, in key order. It
-	// is empty when a read needs none of them.
+	// primary are the positions of the leading primary key columns up to the last
+	// one that the read takes from the row key, in key order.
 	primary []int
 }
 
 // entryColumns returns how to read the columns at ordinals from the entries of a
-// secondary index, or nil when the entries do not hold them all.
-func (idx *tableIndex) entryColumns(ordinals []int) *entryColumns {
+// secondary index, or nil when the entries do not hold them all. Any entry
+// stands for its row, so a read of no columns takes nothing more from it.
+func (m *indexMeta) entryColumns(ordinals []int) *entryColumns {
+	// Take nothing from the entry for no columns.
+	held := &entryColumns{}
+	if len(ordinals) == 0 {
+		return held
+	}
+
 	// Only page tables end an entry with values that read back.
-	table := idx.table
-	if table.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
+	if m.err != nil || m.table.definition.GetFormat() != TableFormat_TABLE_FORMAT_PAGES {
 		return nil
 	}
 
-	// Require whole values of every indexed column.
-	held := &entryColumns{indexed: make([]int, len(idx.columns))}
-	for i, column := range idx.columns {
-		ord, ok := table.columnOrdinal(column.GetName())
-		if !ok || column.GetLength() != 0 || !readableKeyType(table.schema.Schema[ord].Type) {
-			return nil
-		}
-		held.indexed[i] = ord
-	}
-
-	// Find the remaining columns in the row key.
+	// Find each column in the index's own values, or else in the row key.
 	for _, ord := range ordinals {
-		if slices.Contains(held.indexed, ord) {
+		if at := m.places[ord]; at >= 0 {
+			held.indexed = m.key.ordinals[:max(len(held.indexed), at+1)]
 			continue
 		}
-		if !slices.Contains(table.schema.PkOrdinals, ord) {
+		primary := m.table.primary
+		if primary == nil || primary.places[ord] < 0 {
 			return nil
 		}
-		held.primary = table.schema.PkOrdinals
-	}
-
-	// Require whole values of the row key's columns when it supplies any.
-	for _, ord := range held.primary {
-		if !readableKeyType(table.schema.Schema[ord].Type) {
-			return nil
-		}
+		held.primary = primary.key.ordinals[:max(len(held.primary), primary.places[ord]+1)]
 	}
 	return held
 }
 
-// read sets row's values from an index entry. It reports false when a value in
-// the entry may differ from the stored one, so the caller must read the row.
-func (c *entryColumns) read(format TableFormat, schema sql.Schema, row sql.Row, key, value []byte) (bool, error) {
+// read sets the values that projection places in row from the index entry that
+// it stands on. It reports false when a value in the entry may differ from the
+// stored one, so the caller must read the row.
+func (c *entryColumns) read(format TableFormat, schema sql.Schema, projection *rowProjection, row sql.Row, it kvtx.BlockIterator) (bool, error) {
 	// Read the indexed values.
-	if exact, err := readKey(schema, row, c.indexed, key); err != nil || !exact {
+	key := it.Key()
+	if exact, err := readKey(schema, projection, row, c.indexed, key); err != nil || !exact {
 		return false, err
 	}
 	if len(c.primary) == 0 {
+		projection.repeat(row)
 		return true, nil
 	}
 
 	// Read the row key's values.
+	value, err := it.Value()
+	if err != nil {
+		return false, err
+	}
 	rowKey, err := format.indexedRowKey(key, value)
 	if err != nil {
 		return false, err
 	}
-	return readKey(schema, row, c.primary, rowKey)
+	exact, err := readKey(schema, projection, row, c.primary, rowKey)
+	projection.repeat(row)
+	return exact, err
 }
 
 // _ is a type assertion.

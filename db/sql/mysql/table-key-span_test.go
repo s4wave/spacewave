@@ -133,7 +133,7 @@ func TestLookupKeepsUnconvertiblePoint(t *testing.T) {
 		ctx, _, table := openEditorTestTable(t, format, "a",
 			"CREATE TABLE a (id BIGINT PRIMARY KEY, k BIGINT, at DATETIME, KEY by_at (at), KEY by_k_at (k, at))",
 			"INSERT INTO a VALUES (1, 1, '2020-01-01'), (2, 1, '2021-01-01'), (3, 2, '2022-01-01')")
-		if _, _, err := table.encodeColumns(ctx, []int{2}, sql.Row{"no time"}, nil); err == nil {
+		if _, _, err := table.meta.keyColumns([]int{2}, nil).encodePoints(ctx, sql.Row{"no time"}); err == nil {
 			t.Fatal("the column converts the probe")
 		}
 

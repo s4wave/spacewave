@@ -165,7 +165,7 @@ func (t *Table) streamRows(
 ) error {
 	// Convert and store the rows one at a time.
 	dbCtx := GetDbContext(ctx)
-	primary := t.keyColumns(t.schema.PkOrdinals, nil)
+	primary := t.meta.rowKey
 	counter := t.autoIncVal
 	n := 0
 	for values, err := range rows {
@@ -268,8 +268,8 @@ type indexSort struct {
 	table *Table
 	// index is the index to build.
 	index *TableIndex
-	// columns encodes the indexed values of a row.
-	columns *keyColumns
+	// meta encodes the index's keys.
+	meta *indexMeta
 	// sorter orders the entries.
 	sorter *extsort.Sorter
 }
@@ -277,8 +277,8 @@ type indexSort struct {
 // newIndexSort starts a sort of index's entries that keeps about budget bytes in
 // memory. The caller closes it.
 func (t *Table) newIndexSort(index *TableIndex, budget int) (*indexSort, error) {
-	// Resolve the index columns once for every row.
-	ordinals, err := t.indexColumnOrdinals(index.GetColumns())
+	// Resolve the index once for every row.
+	meta, err := t.metaOf(index)
 	if err != nil {
 		return nil, err
 	}
@@ -288,16 +288,16 @@ func (t *Table) newIndexSort(index *TableIndex, budget int) (*indexSort, error) 
 		budget = math.MaxInt
 	}
 	return &indexSort{
-		table:   t,
-		index:   index,
-		columns: t.keyColumns(ordinals, index.GetColumns()),
-		sorter:  extsort.New(t.sortDir, budget),
+		table:  t,
+		index:  index,
+		meta:   meta,
+		sorter: extsort.New(t.sortDir, budget),
 	}, nil
 }
 
 // add collects the entry of the row stored at rowKey.
 func (s *indexSort) add(ctx *sql.Context, row sql.Row, rowKey []byte) error {
-	key, unique, err := s.columns.indexKey(ctx, s.index, row, rowKey)
+	key, unique, err := s.meta.entryKey(ctx, row, rowKey)
 	if err != nil {
 		return err
 	}

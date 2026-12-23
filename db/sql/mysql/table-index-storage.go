@@ -3,8 +3,10 @@ package mysql
 import (
 	"bytes"
 	"encoding/binary"
+	"time"
 
 	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/dolthub/go-mysql-server/sql/types"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -31,11 +33,11 @@ func (t *Table) indexCursor(index *TableIndex) (*block.Cursor, error) {
 
 // secondaryKey encodes index columns, suffixing nonunique and NULL keys by row.
 func (t *Table) secondaryKey(ctx *sql.Context, index *TableIndex, row sql.Row, rowKey []byte) ([]byte, bool, error) {
-	ordinals, err := t.indexColumnOrdinals(index.GetColumns())
+	meta, err := t.metaOf(index)
 	if err != nil {
 		return nil, false, err
 	}
-	return t.keyColumns(ordinals, index.GetColumns()).indexKey(ctx, index, row, rowKey)
+	return meta.entryKey(ctx, row, rowKey)
 }
 
 // indexValue returns the value of an index entry for the row at rowKey. The row
@@ -75,13 +77,23 @@ func (f TableFormat) indexedRowKey(key, value []byte) ([]byte, error) {
 // oldRow at oldKey to newRow at newKey, and leaves each one that stays the same.
 func (t *Table) moveIndexEntries(ctx *sql.Context, oldRow sql.Row, oldKey []byte, newRow sql.Row, newKey []byte) error {
 	format := t.root.GetFormat()
+	sameKey := bytes.Equal(oldKey, newKey)
 	for _, index := range t.root.GetIndexes() {
-		// Compare the entries before opening the index's tree.
-		oldEntry, oldUnique, err := t.secondaryKey(ctx, index, oldRow, oldKey)
+		// Equal values under an equal row key make an equal entry.
+		meta, err := t.metaOf(index)
 		if err != nil {
 			return err
 		}
-		newEntry, newUnique, err := t.secondaryKey(ctx, index, newRow, newKey)
+		if sameKey && meta.err == nil && sameValues(oldRow, newRow, meta.key.ordinals) {
+			continue
+		}
+
+		// Compare the entries before opening the index's tree.
+		oldEntry, oldUnique, err := meta.entryKey(ctx, oldRow, oldKey)
+		if err != nil {
+			return err
+		}
+		newEntry, newUnique, err := meta.entryKey(ctx, newRow, newKey)
 		if err != nil {
 			return err
 		}
@@ -108,6 +120,31 @@ func (t *Table) moveIndexEntries(ctx *sql.Context, oldRow sql.Row, oldKey []byte
 		}
 	}
 	return nil
+}
+
+// sameValues reports whether two rows hold the same plain values at ordinals, so
+// that both encode to the same key. It reports false for other types of value,
+// and for equal values of two types.
+func sameValues(a, b sql.Row, ordinals []int) bool {
+	for _, ord := range ordinals {
+		same := false
+		switch v := a[ord].(type) {
+		case nil:
+			same = b[ord] == nil
+		case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, string, types.Timespan:
+			same = v == b[ord]
+		case []byte:
+			w, ok := b[ord].([]byte)
+			same = ok && bytes.Equal(v, w)
+		case time.Time:
+			w, ok := b[ord].(time.Time)
+			same = ok && v.Equal(w)
+		}
+		if !same {
+			return false
+		}
+	}
+	return true
 }
 
 // writeIndexes adds or removes every secondary reference for a stored row.

@@ -41,6 +41,16 @@ func (r *DatabaseRoot) IsNil() bool {
 	return r == nil
 }
 
+// DecodedBlockCacheTypeKey returns the decoded-block cache type key.
+func (r *DatabaseRoot) DecodedBlockCacheTypeKey() string {
+	return "db/sql/mysql.DatabaseRoot"
+}
+
+// SharesDecodedBlockWithReaders marks DatabaseRoot as safe for read-only
+// transactions to share without cloning. A write transaction takes a private
+// copy.
+func (r *DatabaseRoot) SharesDecodedBlockWithReaders() {}
+
 // Validate validates the database root block.
 func (r *DatabaseRoot) Validate() error {
 	var prevName string
@@ -145,6 +155,8 @@ func (r *DatabaseRoot) InsertTable(name string, ref *block.BlockRef, bcs *block.
 
 // _ is a type assertion
 var (
-	_ block.Block              = (*DatabaseRoot)(nil)
-	_ block.BlockWithSubBlocks = (*DatabaseRoot)(nil)
+	_ block.Block                     = (*DatabaseRoot)(nil)
+	_ block.BlockWithSubBlocks        = (*DatabaseRoot)(nil)
+	_ block.DecodedBlockCacheable     = (*DatabaseRoot)(nil)
+	_ block.DecodedBlockReadShareable = (*DatabaseRoot)(nil)
 )

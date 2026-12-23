@@ -337,11 +337,11 @@ func (i *TableEditor) ensureUniqueRow(sqlCtx *sql.Context, row sql.Row, rowKey, 
 		if err != nil {
 			return err
 		}
-		ordinals, err := i.t.indexColumnOrdinals(index.GetColumns())
+		meta, err := i.t.metaOf(index)
 		if err != nil {
 			return err
 		}
-		return sql.NewUniqueKeyErr(formatKey(row, ordinals), false, existing)
+		return sql.NewUniqueKeyErr(formatKey(row, meta.key.ordinals), false, existing)
 	}
 	return nil
 }

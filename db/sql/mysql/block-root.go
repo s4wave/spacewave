@@ -36,6 +36,16 @@ func LoadRoot(ctx context.Context, cursor *block.Cursor) (*Root, error) {
 	return niv, nil
 }
 
+// DecodedBlockCacheTypeKey returns the decoded-block cache type key.
+func (n *Root) DecodedBlockCacheTypeKey() string {
+	return "db/sql/mysql.Root"
+}
+
+// SharesDecodedBlockWithReaders marks Root as safe for read-only
+// transactions to share without cloning. A write transaction takes a private
+// copy.
+func (n *Root) SharesDecodedBlockWithReaders() {}
+
 // Validate validates the root block.
 func (n *Root) Validate() error {
 	var prevName string
@@ -137,6 +147,8 @@ func (n *Root) InsertDatabase(name string, ref *block.BlockRef, bcs *block.Curso
 
 // _ is a type assertion
 var (
-	_ block.Block              = (*Root)(nil)
-	_ block.BlockWithSubBlocks = (*Root)(nil)
+	_ block.Block                     = (*Root)(nil)
+	_ block.BlockWithSubBlocks        = (*Root)(nil)
+	_ block.DecodedBlockCacheable     = (*Root)(nil)
+	_ block.DecodedBlockReadShareable = (*Root)(nil)
 )
