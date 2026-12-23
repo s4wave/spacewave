@@ -1,5 +1,5 @@
-import { type Atom, type StateType } from '@s4wave/web/state/persist.js'
-import { atom } from '@s4wave/web/state/persist-store.js'
+import { atom, type Atom } from '@s4wave/web/state/atom.js'
+import type { StateType } from '@s4wave/web/state/persist.js'
 import { createContext, use } from 'react'
 import type { Root } from '@s4wave/sdk/root'
 import {
