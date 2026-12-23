@@ -182,18 +182,25 @@ func TestWatchedJobRestartsAfterWorkerReconnect(t *testing.T) {
 	}
 
 	// Reproduce a coalesced fast retry: the next observed Task is also
-	// COMPLETE but has a different result. The Job must not keep old success.
-	_, _, err = world.AccessWorldObject(ctx, tb.WorldState, taskKey, true, func(cursor *block.Cursor) error {
-		// Decode the completed Task before changing its result.
-		task, err := forge_task.UnmarshalTask(ctx, cursor)
-		if err != nil {
+	// COMPLETE but has a different result, and the retry activates its Job.
+	// The Job must not keep old success.
+	err = world.ExecTransaction(ctx, tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Persist the failed result without changing the completed Task state.
+		if _, _, err := world.AccessWorldObject(ctx, ws, taskKey, true, func(cursor *block.Cursor) error {
+			// Decode the completed Task and overwrite its result.
+			task, err := forge_task.UnmarshalTask(ctx, cursor)
+			if err != nil {
+				return err
+			}
+			task.Result = forge_value.NewResultWithError(errors.New("example failure"))
+			cursor.SetBlock(task, true)
+			return nil
+		}); err != nil {
 			return err
 		}
 
-		// Persist the failed result without changing the completed Task state.
-		task.Result = forge_value.NewResultWithError(errors.New("example failure"))
-		cursor.SetBlock(task, true)
-		return nil
+		// Activate the owning Job as production retry transactions do.
+		return forge_job.ActivateTaskJobs(ctx, ws, taskKey)
 	})
 	if err != nil {
 		t.Fatal(err)
