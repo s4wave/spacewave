@@ -42,19 +42,20 @@
 (*                                                                         *)
 (* Bounds: HashedSets the sets of peers with hashed ids, DialerSets the    *)
 (* sets of peers dialing at the start, Toggles dial changes, Fails         *)
-(* PeerConnection failures, ConstructFails construction failures, Closes   *)
-(* local closes, Rejoins presence changes, Restarts transport restarts.    *)
-(* SessionNegotiation.cfg checks the failure and close faults from every   *)
-(* initial dialer set; SessionNegotiation-toggle.cfg adds one dial change  *)
-(* with local closes; SessionNegotiation-rejoin.cfg checks one presence    *)
-(* change with exactly one peer dialing, the case where a dropped opening  *)
-(* signal strands the dialer; SessionNegotiation-restart.cfg checks one    *)
-(* restart, without DialerLinks: a peer that restarts after it read an     *)
-(* offer or a request strands a sole dialer until the next presence        *)
-(* change. The faults are split across configs to keep each search small.   *)
-(* TypeOK bounds the session ids and queue lengths the protocol reaches    *)
-(* (MaxPC, MaxQ) without guarding any action, so a negotiation livelock    *)
-(* surfaces as a TypeOK failure.                                           *)
+(* PeerConnection and send failures, ConstructFails construction failures, *)
+(* Closes local closes, Rejoins presence changes, Restarts transport       *)
+(* restarts. SessionNegotiation.cfg checks the failure and close faults    *)
+(* from every initial dialer set; SessionNegotiation-toggle.cfg adds one   *)
+(* dial change with local closes; SessionNegotiation-rejoin.cfg checks one *)
+(* presence change with exactly one peer dialing, the case where a dropped *)
+(* opening signal strands the dialer; SessionNegotiation-rejoin-fail.cfg   *)
+(* adds one failure to that presence change;                               *)
+(* SessionNegotiation-restart.cfg checks one restart, without DialerLinks: *)
+(* a peer that restarts after it read an offer or a request strands a sole *)
+(* dialer until the next presence change. The faults are split across      *)
+(* configs to keep each search small. TypeOK bounds the session ids and    *)
+(* queue lengths the protocol reaches (MaxPC, MaxQ) without guarding any   *)
+(* action, so a negotiation livelock surfaces as a TypeOK failure.         *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -347,34 +348,50 @@ Link(p) ==
     /\ UNCHANGED <<pcid, sepoch, sent, lo, rem, pend, held, out, first, spent, pause, ch, nextPc>>
     /\ UNCHANGED envVars
 
-\* A presence change ends a session whose link is not up. The opening
-\* signal the session never read, or else an offer request it read before
-\* any answer landed, or an offer whose answer it never sent, opens the next
-\* session (unansweredSignal).
+\* unansweredSignal: the opening signal the session never read, or else an offer
+\* request it read before any answer landed, or an offer whose answer it never
+\* sent. It opens the session after one that ends early.
+Owes(p) ==
+    IF pend[p] # NoMsg THEN pend[p]
+    ELSE IF ~IsOfferer(p) \/ rem[p] = 0 THEN held[p] ELSE NoMsg
+
+\* A presence change ends a session whose link is not up.
 EpochEnd(p) ==
     /\ st[p] = "neg" /\ sepoch[p] # epoch[p]
-    /\ EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]
-                         ELSE IF ~IsOfferer(p) \/ rem[p] = 0 THEN held[p] ELSE NoMsg)
+    /\ EndSess(p, FALSE, Owes(p))
     /\ UNCHANGED <<pause, ch, nextPc>> /\ UNCHANGED envVars
 
 \* The counterpart PeerConnection closed: a linked session sees the remote
-\* close the data channel, an unlinked one fails ICE. ICE takes tens of
-\* seconds to fail, longer than the outbox waits for the key and its cooldown,
-\* so an unlinked session has sent its answer by then.
+\* close the data channel, an unlinked one fails ICE. ICE may fail before the
+\* answer is sent. The next session then answers the same offer and may fail the
+\* same way until the key arrives, so Fails bounds those failures. The offerer
+\* has moved on, so that offer is stale, but the answerer cannot tell this from
+\* another ICE failure.
 OrphanEnd(p) ==
-    /\ Orphan(p) /\ (st[p] = "linked" \/ out[p] = <<>>)
-    /\ EndSess(p, st[p] # "linked", NoMsg)
-    /\ UNCHANGED <<pause, ch, nextPc>> /\ UNCHANGED envVars
+    LET early == st[p] # "linked" /\ Owes(p) # NoMsg IN
+    /\ Orphan(p)
+    /\ early => fails < Fails
+    /\ fails' = IF early THEN fails + 1 ELSE fails
+    /\ EndSess(p, st[p] # "linked", IF early THEN Owes(p) ELSE NoMsg)
+    /\ UNCHANGED <<pause, ch, nextPc, dialing, presence, epoch, toggles, cfails, closes, rejoins>>
 
 \* Environment: ICE failure or lost path, both rearm. ICE checks start only
 \* once the remote description is applied, so a PeerConnection without one
-\* never fails. An unlinked one has sent its answer, as in OrphanEnd.
+\* never fails. It may fail before the session sent its answer.
 PCFail(p) ==
     /\ st[p] # "idle" /\ rem[p] # 0 /\ fails < Fails
-    /\ (st[p] = "linked" \/ out[p] = <<>>)
     /\ fails' = fails + 1
-    /\ EndSess(p, TRUE, NoMsg)
+    /\ EndSess(p, TRUE, Owes(p))
     /\ UNCHANGED <<pause, ch, nextPc, dialing, presence, epoch, toggles, cfails, closes, rejoins>>
+
+\* Environment: a signal could not be sent. The next session starts after a
+\* pause and answers the same remote signal.
+SendFail(p) ==
+    /\ out[p] # <<>> /\ known[p] /\ fails < Fails
+    /\ fails' = fails + 1
+    /\ pause' = [pause EXCEPT ![p] = TRUE]
+    /\ EndSess(p, TRUE, Owes(p))
+    /\ UNCHANGED <<ch, nextPc, dialing, presence, epoch, toggles, cfails, closes, rejoins>>
 
 \* Environment: the link layer closes a link no local caller holds.
 LocalClose(p) ==
@@ -431,7 +448,7 @@ System(p) ==
     \/ Link(p) \/ EpochEnd(p) \/ OrphanEnd(p) \/ Observe(p)
 
 Env(p) ==
-    \/ ConstructFail(p) \/ PCFail(p) \/ LocalClose(p) \/ Toggle(p)
+    \/ ConstructFail(p) \/ PCFail(p) \/ SendFail(p) \/ LocalClose(p) \/ Toggle(p)
 
 Next ==
     \/ (\E p \in Peers : System(p) \/ Env(p)) /\ UNCHANGED keyVars

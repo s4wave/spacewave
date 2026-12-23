@@ -237,8 +237,8 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
-    // The four WebRTC negotiation configs take 395 s: the presence change
-    // 308 s and the transport restart 63 s.
+    // The five WebRTC negotiation configs take 375 s: the presence change
+    // 205 s and the transport restart 114 s.
     name: 'SessionNegotiation',
     configs: 'net/transport/webrtc/SessionNegotiation*.cfg',
     workers: 1,

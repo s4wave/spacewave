@@ -243,7 +243,7 @@ func (s *sessionTracker) opensSession(sig *WebRtcSignal) bool {
 // instead of redialing a peer that does not want the link. A session the local
 // peer ends, whose PeerConnection fails, or whose link lost its path leaves the
 // epoch for the next dial.
-// A session that could not be constructed leaves the epoch, and the remote
+// A session that ended with a retryError leaves the epoch, and the remote
 // request that opened it, for a retry after a pause.
 func (s *sessionTracker) execute(ctx context.Context) error {
 	// Log the tracker lifetime.
@@ -279,8 +279,8 @@ func (s *sessionTracker) execute(ctx context.Context) error {
 	var spent presence
 	var first *WebRtcSignal
 
-	// retry is the pause after the last construction failure, zero after a
-	// session that was constructed. retryAt is when the next session may start.
+	// retry is the pause after the last retryError, zero after a session that
+	// ended otherwise. retryAt is when the next session may start.
 	var retry time.Duration
 	var retryAt time.Time
 	for {
@@ -305,13 +305,13 @@ func (s *sessionTracker) execute(ctx context.Context) error {
 				spent = presence{}
 			}
 
-			// A session that could not be constructed leaves the epoch, and
+			// A session that ended with a retryError leaves the epoch, and
 			// any remote signal that opened it, to a retry after a growing
 			// pause, so one failed credential fetch cannot strand the link
 			// until the remote peer rejoins.
-			var construct *constructError
+			var retryErr *retryError
 			switch {
-			case !errors.As(err, &construct):
+			case !errors.As(err, &retryErr):
 				retry = 0
 			case retry == 0:
 				retry = constructRetryMin
@@ -1064,33 +1064,34 @@ func (s *sessionTracker) transmitLocalNegotiation(
 }
 
 // constructRetryMin and constructRetryMax bound the pause before the next
-// session after one could not be constructed.
+// session after a retryError.
 const (
 	constructRetryMin = time.Second
 	constructRetryMax = 30 * time.Second
 )
 
-// constructError reports a session that ended before its PeerConnection
-// existed, as when the ICE credential fetch fails. The remote peer never saw
-// the session, so the session spends no presence epoch.
-type constructError struct {
+// retryError reports a session that ended for a local reason: its PeerConnection
+// could not be constructed, as when the ICE credential fetch fails, or a signal
+// could not be sent. The session spends no presence epoch, and the next one
+// starts after a pause.
+type retryError struct {
 	err error
 }
 
-// Error returns the construction failure.
-func (e *constructError) Error() string { return e.err.Error() }
+// Error returns the local failure.
+func (e *retryError) Error() string { return e.err.Error() }
 
-// Unwrap returns the construction failure.
-func (e *constructError) Unwrap() error { return e.err }
+// Unwrap returns the local failure.
+func (e *retryError) Unwrap() error { return e.err }
 
 // runSession runs one PeerConnection session with the remote peer at pres,
 // starting from the remote signal first when set. rearm reports that a later
 // dial may start another session in the same presence epoch: the local peer
-// closed the link, the PeerConnection failed, or the PeerConnection could not
-// be constructed. next is a remote signal that opens the following session:
-// the request of a remote peer that replaced its PeerConnection, or first
-// again when the PeerConnection could not be constructed, so the retry still
-// answers the remote peer that asked for the session.
+// closed the link, the PeerConnection failed or could not be constructed, or a
+// signal could not be sent. next is a remote signal that opens the following
+// session: the request of a remote peer that replaced its PeerConnection, or a
+// signal this session ended without answering, so the retry still answers the
+// remote peer that waits for it.
 func (s *sessionTracker) runSession(
 	ctx context.Context,
 	pres presence,
@@ -1109,7 +1110,7 @@ func (s *sessionTracker) runSession(
 	// for the answer, so the retry opens from the same remote signal.
 	sess, waitCh, err := s.newSession(ctx)
 	if err != nil {
-		return true, first, &constructError{err: pkgerrors.Wrap(err, phase)}
+		return true, first, &retryError{err: pkgerrors.Wrap(err, phase)}
 	}
 	defer sess.close()
 
@@ -1136,7 +1137,9 @@ func (s *sessionTracker) runSession(
 	xmitRoutine := routine.NewStateRoutineContainer(
 		func(t1, t2 signaling.SignalPeerSession) bool { return t1 == t2 },
 		routine.WithExitCb(func(err error) {
-			sess.failWithErr(pkgerrors.Wrap(err, "signal transmit routine"))
+			if err != nil {
+				sess.failWithErr(&retryError{err: pkgerrors.Wrap(err, "signal transmit routine")})
+			}
 		}),
 	)
 	_, _, _ = xmitRoutine.SetStateRoutine(func(ctx context.Context, signal signaling.SignalPeerSession) error {
@@ -1173,11 +1176,11 @@ func (s *sessionTracker) runSession(
 	var xmitSession signaling.SignalPeerSession
 
 	// unanswered is the last offer request this offerer session read before
-	// an answer landed. A session that ends on a presence change hands it to
-	// the next session, which still owes the remote peer an offer: the
-	// remote asks only once per negotiation and waits without a timeout. In an
-	// answerer session it is the offer that the last queued answer replies to,
-	// and answerSent is closed once that answer is sent.
+	// an answer landed. A session that ends early hands it to the next
+	// session, which still owes the remote peer an offer: the remote asks only
+	// once per negotiation and waits without a timeout. In an answerer session
+	// it is the offer that the last queued answer replies to, and answerSent is
+	// closed once that answer is sent.
 	var unanswered *WebRtcSignal
 	var answerSent <-chan struct{}
 
@@ -1324,12 +1327,24 @@ func (s *sessionTracker) runSession(
 			waitCh = getWaitCh()
 		})
 
+		// A session that fails before it answers the remote peer hands the
+		// signal it owes to the next session, along with an opening signal read
+		// just now.
+		var unread *WebRtcSignal
+		if currRxSdp != nil && s.opensSession(incoming) {
+			unread = incoming
+		}
+
 		// A failed PeerConnection or a link that lost its path may regain it
 		// in a new session. A link the local peer closed leaves the epoch for
 		// the next dial. Any other failure, such as the remote peer closing
 		// the link, spends the epoch.
 		if currConnState == webrtc.PeerConnectionStateFailed {
-			return true, nil, errors.New("webrtc connection failed")
+			return true, s.unansweredSignal(sess, unread, unanswered, answerSent), errors.New("webrtc connection failed")
+		}
+		var retryErr *retryError
+		if errors.As(currFatalErr, &retryErr) {
+			return true, s.unansweredSignal(sess, unread, unanswered, answerSent), currFatalErr
 		}
 		if currFatalErr != nil {
 			rearm := errors.Is(currFatalErr, errLinkClosedLocally) || errors.Is(currFatalErr, errLinkPathLost)
@@ -1454,11 +1469,11 @@ func (s *sessionTracker) runSession(
 	}
 }
 
-// unansweredSignal returns the remote signal a session ending on a presence
-// change still owes an answer: the opening signal it never read, or else the
-// offer request it read before any answer landed, or the offer whose answer it
-// never sent. The remote peer sends each once per negotiation and waits for the
-// answer without a timeout, so the next session opens from it.
+// unansweredSignal returns the remote signal a session that ends on a presence
+// change or a failure still owes an answer: the opening signal it never read, or
+// else the offer request it read before any answer landed, or the offer whose
+// answer it never sent. The remote peer sends each once per negotiation and
+// waits for the answer without a timeout, so the next session opens from it.
 func (s *sessionTracker) unansweredSignal(
 	sess *session,
 	unread, unanswered *WebRtcSignal,

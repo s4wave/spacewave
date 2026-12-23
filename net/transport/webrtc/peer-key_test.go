@@ -168,6 +168,28 @@ func TestPeerKeyAnnouncement(t *testing.T) {
 		}
 	}
 
+	// Refuse a valid bundle that carries no key to seal with.
+	signing, _, _, _, err := peer.GeneratePQIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signOnly, err := peer.NewPeerKeyBundle(signing, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signOnlyID, err := peer.IDFromBundle(signOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := signOnly.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ = newKeyTestTracker(t, local, signOnlyID)
+	if _, err := s.handleKeySignal(append([]byte(peerKeyMagic), data...)); !errors.Is(err, peer.ErrNoKemKey) || s.peerKem != nil {
+		t.Fatalf("refused a bundle without a KEM key with %v, want %v", err, peer.ErrNoKemKey)
+	}
+
 	// A peer whose ID embeds its key announces nothing.
 	plain, _ := newEmbeddedKey(t)
 	if msg := announcementOf(t, plain); msg != nil {
@@ -192,11 +214,12 @@ func TestEncodePeerKeyRequiresKem(t *testing.T) {
 	empty := signOnly.CloneVT()
 	empty.KemKey = &crypto.EncapsulationKey{}
 
-	// Refuse an identity that lacks either half.
+	// Refuse an identity that lacks either half, or a bundle for a hashed ID.
 	for name, priv := range map[string]crypto.PrivKey{
 		"public":  peer.WrapBundlePrivKey(signing, kemPriv, signOnly),
 		"empty":   peer.WrapBundlePrivKey(signing, kemPriv, empty),
 		"private": peer.WrapBundlePrivKey(signing, nil, bundle),
+		"bundled": signing,
 	} {
 		if _, err := encodePeerKey(priv); !errors.Is(err, peer.ErrNoKemKey) {
 			t.Errorf("without the %s half: %v, want %v", name, err, peer.ErrNoKemKey)

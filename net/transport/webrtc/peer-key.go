@@ -38,13 +38,20 @@ const (
 // the remote peer reads the key from the peer ID. It refuses an identity that
 // remote peers could not seal signals to or that could not open them.
 func encodePeerKey(privKey crypto.PrivKey) ([]byte, error) {
-	// An Ed25519 peer ID embeds its key.
-	bundled, ok := privKey.(peer.BundlePrivKey)
-	if !ok {
-		return nil, nil
+	// Without a bundle to announce, the peer ID must embed the key.
+	bundled, _ := privKey.(peer.BundlePrivKey)
+	var bundle *peer.PeerKeyBundle
+	if bundled != nil {
+		bundle = bundled.GetKeyBundle()
 	}
-	bundle := bundled.GetKeyBundle()
 	if bundle == nil {
+		id, err := peer.IDFromPrivateKey(privKey)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := id.ExtractPublicKey(); err != nil {
+			return nil, errors.Wrap(peer.ErrNoKemKey, "local peer ID hashes a key without a bundle")
+		}
 		return nil, nil
 	}
 

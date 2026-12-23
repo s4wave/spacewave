@@ -146,8 +146,8 @@
     "name": "presence change drops a held offer request",
     "replace": [
       [
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) THEN held[p] ELSE NoMsg)"
+        "    /\\ EndSess(p, FALSE, Owes(p))\n",
+        "    /\\ EndSess(p, FALSE, IF pend[p] # NoMsg \\/ ~IsOfferer(p) THEN Owes(p) ELSE NoMsg)\n"
       ]
     ],
     "expect": "DialerLinks",
@@ -157,8 +157,8 @@
     "name": "presence change drops the unread opening signal",
     "replace": [
       [
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
-        "EndSess(p, FALSE, IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)"
+        "    /\\ EndSess(p, FALSE, Owes(p))\n",
+        "    /\\ EndSess(p, FALSE, IF pend[p] # NoMsg THEN NoMsg ELSE Owes(p))\n"
       ]
     ],
     "expect": "DialerLinks",
@@ -212,11 +212,33 @@
     "name": "presence change drops an offer whose answer was not sent",
     "replace": [
       [
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)"
+        "    /\\ EndSess(p, FALSE, Owes(p))\n",
+        "    /\\ EndSess(p, FALSE, IF pend[p] # NoMsg \\/ IsOfferer(p) THEN Owes(p) ELSE NoMsg)\n"
       ]
     ],
     "expect": "DialerLinks",
     "config": "SessionNegotiation-rejoin.cfg"
+  },
+  {
+    "name": "ICE failure drops an offer whose answer was not sent",
+    "replace": [
+      [
+        "    /\\ EndSess(p, TRUE, Owes(p))\n    /\\ UNCHANGED <<pause, ch,",
+        "    /\\ EndSess(p, TRUE, NoMsg)\n    /\\ UNCHANGED <<pause, ch,"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "a failed send drops the signal it answered",
+    "replace": [
+      [
+        "    /\\ EndSess(p, TRUE, Owes(p))\n    /\\ UNCHANGED <<ch, nextPc, dialing",
+        "    /\\ EndSess(p, TRUE, NoMsg)\n    /\\ UNCHANGED <<ch, nextPc, dialing"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation.cfg"
   }
 ]
