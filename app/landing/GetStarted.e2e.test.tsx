@@ -62,6 +62,14 @@ function compositedContrastRatio(background: string, overlay: string): number {
 }
 
 describe('GetStarted browser layout', () => {
+  it('names the search box for screen readers', async () => {
+    await renderGetStarted()
+
+    await expect
+      .element(page.getByRole('combobox', { name: 'Get started' }))
+      .toBeVisible()
+  })
+
   it('keeps quickstart icon boxes square and distinct from the palette surface', async () => {
     await render(
       <RouterProvider path="/" onNavigate={() => {}}>

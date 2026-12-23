@@ -150,7 +150,10 @@ export function OrganizationDashboard() {
         </div>
 
         <div className="w-full max-w-md">
-          <Command variant="dashboard">
+          <Command
+            label={!isEmpty ? 'Search spaces' : 'Get started'}
+            variant="dashboard"
+          >
             <CommandInput
               variant="dashboard"
               placeholder={!isEmpty ? 'Search spaces...' : 'Get started...'}

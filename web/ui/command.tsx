@@ -123,12 +123,16 @@ const commandShortcutVariants = cva('', {
   },
 })
 
+// Command is a searchable list. label names its search box for screen readers:
+// cmdk points the box at a hidden label element, so an empty label leaves the
+// box without a name whatever its placeholder says.
 function Command({
   className,
   variant,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive> &
-  VariantProps<typeof commandVariants>) {
+}: Omit<React.ComponentProps<typeof CommandPrimitive>, 'label'> & {
+  label: string
+} & VariantProps<typeof commandVariants>) {
   return (
     <CommandPrimitive
       data-slot="command"
@@ -172,7 +176,10 @@ function CommandDialog({
         )}
         showCloseButton={showCloseButton}
       >
-        <Command className="[&_[cmdk-group-heading]]:text-foreground-alt **:data-[slot=command-input-wrapper]:h-10 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-1.5 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-4 [&_[cmdk-input-wrapper]_svg]:w-4 [&_[cmdk-input]]:h-10 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-1.5 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4">
+        <Command
+          label={title}
+          className="[&_[cmdk-group-heading]]:text-foreground-alt **:data-[slot=command-input-wrapper]:h-10 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-1.5 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-4 [&_[cmdk-input-wrapper]_svg]:w-4 [&_[cmdk-input]]:h-10 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-1.5 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4"
+        >
           {children}
         </Command>
       </DialogContent>
@@ -194,7 +201,7 @@ function CommandInput({
         commandInputWrapperVariants({ variant }),
       )}
     >
-      <LuSearch className="text-foreground-alt size-4 shrink-0" />
+      <LuSearch aria-hidden className="text-foreground-alt size-4 shrink-0" />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(

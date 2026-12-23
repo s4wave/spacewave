@@ -127,7 +127,7 @@ export function UnixFSMoveDialog({
         </DialogHeader>
 
         <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
-          <Command variant="folder">
+          <Command label="Search folders" variant="folder">
             <CommandInput placeholder="Search folders…" />
             <CommandList className="max-h-72">
               {dirs.loading && (

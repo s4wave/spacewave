@@ -252,7 +252,7 @@ const GetStarted = ({ className, sessions }: GetStartedProps) => {
   if (isStatic) return <StaticGetStarted className={className} />
 
   return (
-    <Command variant="landing" className={className}>
+    <Command label="Get started" variant="landing" className={className}>
       <CommandInput
         ref={inputRef}
         variant="landing"

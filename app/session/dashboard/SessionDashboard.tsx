@@ -1017,7 +1017,10 @@ function DashboardCommandPalette({
   }, [recentSpaces, orgs])
 
   return (
-    <Command variant="dashboard">
+    <Command
+      label={hasSpaces ? 'Search spaces' : 'Get started'}
+      variant="dashboard"
+    >
       <CommandInput
         ref={inputRef}
         variant="dashboard"
