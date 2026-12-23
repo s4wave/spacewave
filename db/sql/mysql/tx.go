@@ -22,10 +22,12 @@ type Tx struct {
 	engine *sqle.Engine
 	write  bool
 
-	root    *Root
-	tx      *block.Transaction
-	bcs     *block.Cursor
-	rmtx    sync.RWMutex
+	root *Root
+	tx   *block.Transaction
+	bcs  *block.Cursor
+	// rmtx guards openDbs and the database catalog in root.
+	rmtx sync.RWMutex
+	// openDbs holds the open databases by name.
 	openDbs map[string]*Database
 }
 
@@ -69,6 +71,8 @@ func (t *Tx) Discard() {
 
 // DatabaseCount returns the number of databases in the tree.
 func (t *Tx) DatabaseCount() int {
+	t.rmtx.RLock()
+	defer t.rmtx.RUnlock()
 	return len(t.root.GetDatabases())
 }
 
@@ -163,14 +167,9 @@ func (t *Tx) insertDatabaseLocked(name string) *block.Cursor {
 // discards the transaction, which costs none of the encoding, hashing and
 // storing that Commit does. Tables without page trees warm nothing.
 func (t *Tx) Warm(ctx context.Context) error {
-	for _, db := range t.openDbs {
-		if db == nil {
-			continue
-		}
-		for _, table := range db.tbls {
-			if err := table.warmTrees(ctx); err != nil {
-				return err
-			}
+	for _, table := range t.openTables() {
+		if err := table.warmTrees(ctx); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -189,31 +188,32 @@ func (t *Tx) TableRef(ctx context.Context, database, table string) (*block.Block
 		}
 		return nil, err
 	}
-
-	// Read the reference in its catalog.
-	record, _, found := db.nsbs.LookupByName(table)
-	if !found {
-		return nil, nil
-	}
-	root, ok := record.(*DatabaseRootTable)
-	if !ok {
-		return nil, ErrUnexpectedType
-	}
-	return root.GetRef(), nil
+	return db.tableRef(table)
 }
 
 // flushTables applies the writes that open tables hold in their trees to the
 // block graph. Commit calls it before it writes the graph.
 func (t *Tx) flushTables(ctx context.Context) error {
-	for _, db := range t.openDbs {
-		if db == nil {
-			continue
-		}
-		for _, table := range db.tbls {
-			if err := table.flushTrees(ctx); err != nil {
-				return err
-			}
+	for _, table := range t.openTables() {
+		if err := table.flushTrees(ctx); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// openTables returns the tables that the transaction has open in any database.
+func (t *Tx) openTables() []*Table {
+	// Hold the catalog while reading it.
+	t.rmtx.RLock()
+	defer t.rmtx.RUnlock()
+
+	// Collect the tables of each database.
+	var tables []*Table
+	for _, db := range t.openDbs {
+		if db != nil {
+			tables = append(tables, db.openTables()...)
+		}
+	}
+	return tables
 }

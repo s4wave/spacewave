@@ -10,6 +10,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/tx"
 )
 
 // TableEditor implements row management operations against a table.
@@ -462,6 +463,11 @@ func sameRow(ctx *sql.Context, schema sql.Schema, a, b sql.Row) (bool, error) {
 
 // SetAutoIncrementValue sets a new AUTO_INCREMENT value.
 func (i *TableEditor) SetAutoIncrementValue(sqlCtx *sql.Context, val uint64) error {
+	// Refuse a read transaction, whose table root other readers share.
+	if i.t.bcs.GetTransaction().IsReadOnly() {
+		return tx.ErrNotWrite
+	}
+
 	// Use the SQL operation context when storing the auto-increment value.
 	cctx := i.ctx
 	if sqlCtx != nil && sqlCtx.Context != nil {
@@ -487,8 +493,9 @@ func (i *TableEditor) AcquireAutoIncrementLock(ctx *sql.Context) (func(), error)
 // DiscardChanges is called if a statement encounters an error, and all current
 // changes since the statement beginning should be discarded.
 func (i *TableEditor) DiscardChanges(ctx *sql.Context, errorEncountered error) error {
-	// Restore only failed statements whose edits were journaled.
-	if errorEncountered == nil || !i.statement {
+	// Restore only failed statements whose edits were journaled. A read
+	// transaction refused every edit.
+	if errorEncountered == nil || !i.statement || i.t.bcs.GetTransaction().IsReadOnly() {
 		return nil
 	}
 	i.statement = false

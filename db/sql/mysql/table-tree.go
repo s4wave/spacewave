@@ -10,6 +10,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
+	"github.com/s4wave/spacewave/db/tx"
 )
 
 // flushTx is a tree transaction that buffers its writes until Flush applies
@@ -44,6 +45,16 @@ func (t *Table) openTree(
 	bcs *block.Cursor,
 	write bool,
 ) (kvtx.BlockTx, error) {
+	// Refuse a write that no commit would store.
+	if write {
+		if t.bcs.GetTransaction().IsReadOnly() {
+			return nil, tx.ErrNotWrite
+		}
+		if t.flushErr != nil {
+			return nil, t.flushErr
+		}
+	}
+
 	// Open a separate tree where no write waits in a buffer.
 	if t.root.GetFormat() != TableFormat_TABLE_FORMAT_PAGES || t.bcs.GetTransaction().IsReadOnly() {
 		return kv.BuildKvTransaction(ctx, bcs, write)
@@ -72,16 +83,39 @@ func (t *Table) openTree(
 }
 
 // flushTrees applies the writes of every held tree to the table's block graph
-// and stops holding them. Call it before anything reads, copies or moves that
-// graph. After an error the transaction must not commit.
+// and stops holding them. An error is final: the writes stay in a tree that can
+// no longer apply them, so the table refuses further writes and every later
+// flushTrees, the commit's included, returns the error. A statement that leaves
+// the transaction open calls settleTrees instead.
 func (t *Table) flushTrees(ctx context.Context) error {
 	for _, tree := range t.trees {
 		if err := tree.Flush(ctx); err != nil {
+			t.flushErr = err
 			return err
 		}
 	}
 	t.trees = nil
 	return nil
+}
+
+// settleTrees applies the writes of every held tree as flushTrees does, before a
+// statement reads, copies or moves the table's block graph. Canceling the
+// statement leaves the held writes ready for the commit: the cancelable part
+// only reads the pages to rewrite, and the rewrite then finds them in memory.
+func (t *Table) settleTrees(ctx context.Context) error {
+	// Read the pages while the statement may still stop.
+	if len(t.trees) == 0 {
+		return nil
+	}
+	if err := t.warmTrees(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// Rewrite them whether or not the statement goes on.
+	return t.flushTrees(context.WithoutCancel(ctx))
 }
 
 // warmTrees reads the stored pages that flushTrees would rewrite.

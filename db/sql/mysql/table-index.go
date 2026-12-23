@@ -8,6 +8,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/pkg/errors"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
+	"github.com/s4wave/spacewave/db/tx"
 )
 
 // tableIndex describes a stored equality index to the SQL planner.
@@ -103,27 +104,24 @@ func (t *Table) CreateIndex(ctx *sql.Context, def sql.IndexDef) error {
 		KeyValue: kvtx_block.NewKeyValueStore(impl),
 	}
 
-	// Build on a detached graph so failure cannot leave a partial index. The
-	// graph copies the table's blocks, so its held trees apply their writes first.
-	if err := t.flushTrees(GetDbContext(ctx)); err != nil {
+	// Build beside the table so failure cannot leave a partial index. The build
+	// copies the table's blocks, so its held trees apply their writes first.
+	if err := t.settleTrees(GetDbContext(ctx)); err != nil {
 		return err
 	}
-	next, err := LoadTable(GetDbContext(ctx), t.name, t.bcs.DetachRecursive(false, true, false))
+	build, err := t.beginBuild(GetDbContext(ctx), true)
 	if err != nil {
 		return err
 	}
-	next.sortDir = t.sortDir
 
 	// Add the index and its entries, and publish the table with them.
+	next := build.next
 	next.root.Indexes = append(next.root.Indexes, index)
 	next.bcs.SetBlock(next.root, true)
 	if err := next.populateIndex(ctx, index); err != nil {
 		return err
 	}
-	if err := next.flushTrees(GetDbContext(ctx)); err != nil {
-		return err
-	}
-	return t.replaceRoot(GetDbContext(ctx), next.bcs)
+	return build.publish(GetDbContext(ctx))
 }
 
 // populateIndex builds the entries of a new index and refuses duplicate unique
@@ -206,10 +204,16 @@ func (t *Table) eachRow(ctx *sql.Context, fn func(row sql.Row, rowKey []byte) er
 
 // DropIndex removes a secondary tree and its definition.
 func (t *Table) DropIndex(ctx *sql.Context, indexName string) error {
+	// Refuse a read transaction, whose table root other readers share.
+	if t.bcs.GetTransaction().IsReadOnly() {
+		return tx.ErrNotWrite
+	}
+
+	// Find the index by its name and remove it.
 	for i, index := range t.root.GetIndexes() {
 		if strings.EqualFold(index.GetName(), indexName) {
 			// Apply the held trees' writes: their cursors are about to move.
-			if err := t.flushTrees(GetDbContext(ctx)); err != nil {
+			if err := t.settleTrees(GetDbContext(ctx)); err != nil {
 				return err
 			}
 
@@ -244,6 +248,11 @@ func (t *Table) DropIndex(ctx *sql.Context, indexName string) error {
 
 // RenameIndex renames secondary index metadata.
 func (t *Table) RenameIndex(ctx *sql.Context, fromIndexName string, toIndexName string) error {
+	// Refuse a read transaction, whose table root other readers share.
+	if t.bcs.GetTransaction().IsReadOnly() {
+		return tx.ErrNotWrite
+	}
+
 	// Require an unused secondary-index name.
 	if strings.EqualFold(toIndexName, "PRIMARY") || t.indexByName(toIndexName) != nil {
 		return sql.ErrDuplicateKey.New(toIndexName)

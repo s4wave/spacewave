@@ -9,6 +9,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
+	"github.com/s4wave/spacewave/db/tx"
 )
 
 // Table is the block-graph backed data table cursor.
@@ -35,6 +36,9 @@ type Table struct {
 
 	// trees holds the page trees a write transaction has open. See openTree.
 	trees map[*kvtx_block.KeyValueStore]flushTx
+	// flushErr is the error of a failed flushTrees. The table then takes no more
+	// writes, and the transaction does not commit.
+	flushErr error
 }
 
 // loadRootState loads the schema and counters from a table root.
@@ -91,7 +95,8 @@ func (t *Table) loadRootState(ctx context.Context, root *TableRoot) error {
 	return nil
 }
 
-// replaceRoot adopts a complete detached table graph, including uncommitted rows.
+// replaceRoot adopts a complete table graph detached within the transaction,
+// including uncommitted rows.
 func (t *Table) replaceRoot(ctx context.Context, cursor *block.Cursor) error {
 	// Resolve the replacement root and its loaded child graphs before detaching them.
 	root, err := block.UnmarshalBlock[TableRoot](ctx, cursor)
@@ -105,7 +110,7 @@ func (t *Table) replaceRoot(ctx context.Context, cursor *block.Cursor) error {
 
 	// Replace cached sub-block cursors as well as the inline root representation.
 	// Trees held over the previous graph go with it.
-	t.trees = nil
+	t.trees, t.flushErr = nil, nil
 	t.bcs.ClearAllRefs()
 	t.bcs.SetBlock(root, true)
 	for id, child := range children {
@@ -339,6 +344,12 @@ func (t *Table) GetNextAutoIncrementValue(sqlCtx *sql.Context, insertVal any) (u
 
 	// Reserve larger explicit values in the loaded table state.
 	if cmp > 0 && insertVal != nil {
+		// Readers share the table of a read transaction.
+		if t.bcs.GetTransaction().IsReadOnly() {
+			return 0, tx.ErrNotWrite
+		}
+
+		// Raise the counter to the value.
 		v, _, err := types.Uint64.Convert(sqlCtx, insertVal)
 		if err != nil {
 			return 0, err

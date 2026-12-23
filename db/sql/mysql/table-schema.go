@@ -27,17 +27,12 @@ func (s *TableSchema) Validate() error {
 		return ErrEmptyTable
 	}
 
-	// Validate the columns and enforce single primary-key and auto-increment columns.
-	var hasPk, hasAutoIncr bool
+	// Validate the columns and allow one auto-increment column. Several columns
+	// may form the primary key.
+	var hasAutoIncr bool
 	for i, col := range s.GetColumns() {
 		if err := col.Validate(); err != nil {
 			return errors.Wrapf(err, "columns[%d]", i)
-		}
-		if col.GetPrimaryKey() {
-			if hasPk {
-				return errors.Errorf("columns[%d]: multiple primary key not supported", i)
-			}
-			hasPk = true
 		}
 		if col.GetAutoIncrement() {
 			if hasAutoIncr {

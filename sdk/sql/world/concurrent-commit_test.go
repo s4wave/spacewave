@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/s4wave/spacewave/db/bucket"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
 	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
 	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
@@ -342,6 +343,62 @@ func testConcurrentCommitsLand(t *testing.T, format sql_mysql.TableFormat) {
 		if name != res.name {
 			t.Fatalf("id %d name = %q, want %q", res.id, name, res.name)
 		}
+	}
+}
+
+// TestSqlSetRootOpRebasesOnEmptyRoot replays the commit of a store's first
+// database on an object without a root, and expects the format the writer chose.
+func TestSqlSetRootOpRebasesOnEmptyRoot(t *testing.T) {
+	// Start a World.
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	for _, format := range []sql_mysql.TableFormat{
+		sql_mysql.TableFormat_TABLE_FORMAT_ROW_BLOCKS,
+		sql_mysql.TableFormat_TABLE_FORMAT_PAGES,
+	} {
+		t.Run(format.String(), func(t *testing.T) {
+			// Commit a database in the format to one object.
+			source, target := "sql/source-"+format.String(), "sql/target-"+format.String()
+			createSqlDbObject(t, ctx, tb.WorldState, source, true)
+			seedConcurrentSqlTable(t, ctx, tb.WorldState, source, format)
+			root := getObjectRoot(t, ctx, tb.WorldState, source)
+
+			// Replay its statement on another, which moved off the base to an
+			// empty root.
+			createEmptySqlDbObject(t, ctx, tb.WorldState, target)
+			op := s4wave_sql_world.NewSqlSetRootOp(target, root, root, []*s4wave_sql_world.SqlStatement{{
+				Kind:  s4wave_sql_world.SqlStatementKind_SQL_STATEMENT_KIND_EXEC,
+				Query: "CREATE DATABASE beta",
+			}})
+			if _, sysErr, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil || sysErr {
+				t.Fatalf("rebase returned %v, system error %v", err, sysErr)
+			}
+
+			// Read the format from the root it stored.
+			var got sql_mysql.TableFormat
+			rebased := getObjectRoot(t, ctx, tb.WorldState, target)
+			object, err := world.MustGetObject(ctx, tb.WorldState, target)
+			defer world.ReleaseObjectState(object)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := object.AccessWorldState(ctx, rebased, func(cursor *bucket_lookup.Cursor) error {
+				_, bcs := cursor.BuildTransaction(nil)
+				stored, err := sql_mysql.LoadRoot(ctx, bcs)
+				got = stored.GetTableFormat()
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got != format {
+				t.Errorf("rebased store has format %s, want %s", got, format)
+			}
+		})
 	}
 }
 

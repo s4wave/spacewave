@@ -155,17 +155,22 @@ func (t *Table) rewriteRows(
 		return err
 	}
 
-	// Detach a copy of the table, leaving the old trees readable.
-	next := *t
-	next.trees = nil
-	next.root = t.root.CloneVT()
-	next.bcs = t.bcs.Detach(false)
+	// Build beside the table, leaving the old trees readable.
+	build, err := t.beginBuild(GetDbContext(ctx), false)
+	if err != nil {
+		return err
+	}
+	next := build.next
 	next.bcs.ClearAllRefs()
 
-	// Record the new schema and restart the row identities.
+	// Record the new schema and restart the row identities. The counter goes
+	// with the last auto-increment column.
 	next.root.TableSchema = NewTableSchema(newSchema.Schema)
 	next.setPrimaryKeyOrdinals(newSchema.PkOrdinals)
 	next.root.RowNonce = 0
+	if !newSchema.HasAutoIncrement() {
+		next.root.AutoIncrVal = nil
+	}
 
 	// Reset stored trees so every row and secondary reference is rebuilt.
 	for i := range next.root.TablePartitions {
@@ -232,10 +237,7 @@ func (t *Table) rewriteRows(
 	}
 
 	// Publish the complete replacement layout only after every row succeeds.
-	if err := next.flushTrees(GetDbContext(ctx)); err != nil {
-		return err
-	}
-	return t.replaceRoot(GetDbContext(ctx), next.bcs)
+	return build.publish(GetDbContext(ctx))
 }
 
 // columnOrderIndex resolves a requested position among columns, which lack the
@@ -279,12 +281,17 @@ func columnDefaultValue(ctx *sql.Context, column *sql.Column) (any, error) {
 // their order in the key. moved gives the position in schema of a current
 // column. A new column that the table's key lacks ends the key.
 func (t *Table) movedPrimaryKey(schema sql.Schema, moved func(int) int) sql.PrimaryKeySchema {
+	// Move the key's columns in their order.
 	ordinals := make([]int, len(t.schema.PkOrdinals))
+	kept := make([]bool, len(schema))
 	for i, ord := range t.schema.PkOrdinals {
 		ordinals[i] = moved(ord)
+		kept[ordinals[i]] = true
 	}
+
+	// Add a new key column.
 	for i, column := range schema {
-		if column.PrimaryKey && !slices.Contains(ordinals, i) {
+		if column.PrimaryKey && !kept[i] {
 			ordinals = append(ordinals, i)
 		}
 	}

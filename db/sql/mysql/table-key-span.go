@@ -86,8 +86,9 @@ func (f TableFormat) boundComponent(ctx *sql.Context, typ sql.Type, key any, low
 	}
 
 	// CHAR keys lack trailing spaces, so text that sorts below a bound's own
-	// spaces, such as a tab, has a greater key than the bound.
-	if text, ok := key.(string); ok && !lower && types.IsChar(typ) && strings.HasSuffix(text, " ") {
+	// spaces, such as a tab, has a greater key than the bound. The conversion
+	// trimmed them from value, so look at the bound as it came.
+	if !lower && types.IsChar(typ) && endsInSpace(ctx, key) {
 		return nil
 	}
 
@@ -97,6 +98,26 @@ func (f TableFormat) boundComponent(ctx *sql.Context, typ sql.Type, key any, low
 		return nil
 	}
 	return component
+}
+
+// endsInSpace reports whether bound is text, as a string or bytes and possibly
+// in a wrapper, that ends in a space. It also reports true for a wrapper it
+// cannot read.
+func endsInSpace(ctx *sql.Context, bound any) bool {
+	// Read a wrapped bound.
+	text, err := sql.UnwrapAny(ctx, bound)
+	if err != nil {
+		return true
+	}
+
+	// Only text can end in a space.
+	switch text := text.(type) {
+	case string:
+		return strings.HasSuffix(text, " ")
+	case []byte:
+		return bytes.HasSuffix(text, []byte(" "))
+	}
+	return false
 }
 
 // keys returns the keys that are prefix followed by a component within the span.

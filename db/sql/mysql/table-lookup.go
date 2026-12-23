@@ -75,7 +75,11 @@ func (t *Table) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup) (sql.
 			continue
 		}
 		if err != nil {
-			return nil, err
+			// A scan compares a value that the column's type cannot represent and
+			// decides by the comparison. Read every entry the points before it
+			// select, in order, and leave the rest to the engine's filter.
+			values, prefix, hasNull = t.encodablePoints(ctx, ordinals, values, index.columns)
+			n, span = len(values), keySpan{}
 		}
 
 		// Keep the ranges that can hold an entry.
@@ -92,6 +96,19 @@ func (t *Table) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup) (sql.
 	// Read each entry once, in order.
 	part.ranges = mergeLookupRanges(part.ranges)
 	return sql.PartitionsToPartitionIter(part), nil
+}
+
+// encodablePoints returns the leading values that convert to their columns'
+// types, their encoded key, and whether one of them is NULL. It is called with
+// values that do not all convert.
+func (t *Table) encodablePoints(ctx *sql.Context, ordinals []int, values sql.Row, columns []*TableIndexColumn) (sql.Row, []byte, bool) {
+	for n := len(values) - 1; n > 0; n-- {
+		prefix, hasNull, err := t.encodeColumns(ctx, ordinals[:n], values[:n], columns[:n])
+		if err == nil {
+			return values[:n], prefix, hasNull
+		}
+	}
+	return nil, nil, false
 }
 
 // comparedWith returns ordinals with the columns that the lookup's ranges fix to

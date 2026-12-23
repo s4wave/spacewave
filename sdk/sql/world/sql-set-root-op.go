@@ -150,6 +150,17 @@ func (o *SqlSetRootOp) rebaseRoot(
 		}
 	}
 
+	// Create the first database in the format the writer chose. Any other root
+	// records its own.
+	var opts []sql_mysql.Option
+	if currentRoot.GetRootRef().GetEmpty() {
+		format, err := o.tableFormat(ctx, os)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, sql_mysql.WithTableFormat(format))
+	}
+
 	// Replay SQL statements against the current World root and capture the result.
 	var nextRoot *bucket.ObjectRef
 	err := os.AccessWorldState(ctx, currentRoot, func(root *bucket_lookup.Cursor) error {
@@ -159,7 +170,7 @@ func (o *SqlSetRootOp) rebaseRoot(
 		db := sql_mysql.NewMysql(rootCursor, func(root *bucket.ObjectRef) error {
 			nextRoot = root.Clone()
 			return nil
-		})
+		}, opts...)
 		defer db.Close()
 
 		// Select the SQL transaction DSN from the replay statements.
@@ -222,6 +233,20 @@ func (o *SqlSetRootOp) rebaseRoot(
 		return nil, errors.New("sql/db: rebased root was not captured")
 	}
 	return nextRoot, nil
+}
+
+// tableFormat returns the format that the operation's own root stores new tables
+// in, or unknown when the root does not record one.
+func (o *SqlSetRootOp) tableFormat(ctx context.Context, os world.ObjectState) (sql_mysql.TableFormat, error) {
+	// Read the format from the root block, which an empty root lacks.
+	var format sql_mysql.TableFormat
+	err := os.AccessWorldState(ctx, o.GetRootRef(), func(root *bucket_lookup.Cursor) error {
+		_, cursor := root.BuildTransaction(nil)
+		stored, err := sql_mysql.LoadRoot(ctx, cursor)
+		format = stored.GetTableFormat()
+		return err
+	})
+	return format, err
 }
 
 func buildSqlStatement(

@@ -60,19 +60,17 @@ func (t *Table) load(ctx *sql.Context, rows iter.Seq2[sql.Row, error]) error {
 		return errors.Wrapf(err, "load table %s", t.name)
 	}
 
-	// Build on a detached graph so a failure leaves the table empty.
-	dbCtx := GetDbContext(ctx)
-	next, err := LoadTable(dbCtx, t.name, t.bcs.DetachRecursive(false, true, false))
+	// Build beside the table so a failure leaves it empty.
+	build, err := t.beginBuild(GetDbContext(ctx), true)
 	if err != nil {
 		return err
 	}
-	next.sortDir = t.sortDir
 
 	// Publish the loaded table once it is complete.
-	if err := next.loadRows(ctx, rows); err != nil {
+	if err := build.next.loadRows(ctx, rows); err != nil {
 		return errors.Wrapf(err, "load table %s", t.name)
 	}
-	return t.replaceRoot(dbCtx, next.bcs)
+	return build.publish(GetDbContext(ctx))
 }
 
 // checkLoadable returns an error unless load can fill the table.
@@ -88,8 +86,8 @@ func (t *Table) checkLoadable(ctx *sql.Context) error {
 		return errors.New("a table without a primary key does not load in bulk")
 	}
 
-	// Apply held writes, which the detached graph would miss.
-	if err := t.flushTrees(GetDbContext(ctx)); err != nil {
+	// Apply held writes, which the copied graph would miss.
+	if err := t.settleTrees(GetDbContext(ctx)); err != nil {
 		return err
 	}
 

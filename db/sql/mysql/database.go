@@ -2,7 +2,10 @@ package mysql
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/pkg/errors"
@@ -11,7 +14,9 @@ import (
 )
 
 // Database is the block-graph backed SQL db cursor.
-// NOTE: calls are not concurrency-safe.
+//
+// Callers that share a read transaction may use it at once. Those of a write
+// transaction run one statement at a time.
 type Database struct {
 	name     string
 	readOnly bool
@@ -23,7 +28,9 @@ type Database struct {
 	root    *DatabaseRoot
 	nsbs    *namedsbset.NamedSubBlockSet
 
-	// tbls contains table instances in memory.
+	// mtx guards tbls and the table catalog in root and nsbs.
+	mtx sync.RWMutex
+	// tbls holds the open tables by their stored names.
 	tbls map[string]*Table
 }
 
@@ -65,38 +72,23 @@ func (d *Database) MarkDirty() {
 // should be returned. If there is more than one table that matches a case
 // insensitive comparison the resolution strategy is not defined.
 func (d *Database) GetTableInsensitive(ctx *sql.Context, tblName string) (sql.Table, bool, error) {
-	// Open the database table set in the SQL operation context.
-	cctx := GetDbContext(ctx)
-	set := d.root.GetRootTableSet(d.bcs)
-
-	// Use an exact cached table match when one exists.
-	// search exact match
-	tbl, ok := d.tbls[tblName]
-	if ok {
-		return tbl, tbl != nil, nil
+	// Use an open table with the exact name.
+	d.mtx.RLock()
+	tbl := d.tbls[tblName]
+	d.mtx.RUnlock()
+	if tbl != nil {
+		return tbl, true, nil
 	}
 
-	// Find the stored table by exact or case-insensitive name.
-	nsb, bcs, found := set.LookupByName(tblName)
-	if !found {
-		// search case insensitive
-		nsb, bcs, found = set.LookupByNameCaseInsensitive(tblName)
-		if !found {
-			return nil, false, nil
-		}
+	// Hold the catalog while opening the table, so callers at once share one
+	// handle, and find its record.
+	d.mtx.Lock()
+	defer d.mtx.Unlock()
+	tble, bcs, err := d.lookupTableLocked(tblName)
+	if err != nil || tble == nil {
+		return nil, false, err
 	}
-
-	// Require a database table record from the named block set.
-	tble, ok := nsb.(*DatabaseRootTable)
-	if !ok {
-		return nil, false, ErrUnexpectedType
-	}
-
-	// Verify the stored table name matches the requested name.
 	tbln := tble.GetName()
-	if !strings.EqualFold(tbln, tblName) {
-		return nil, false, errors.Errorf("unexpected table name: %s", tbln)
-	}
 
 	// Share the open handle when the request spells the name in another case.
 	// A second handle would not see the writes the first one holds.
@@ -105,7 +97,7 @@ func (d *Database) GetTableInsensitive(ctx *sql.Context, tblName string) (sql.Ta
 	}
 
 	// Load the table root and retain its handle in the database cache.
-	ttbl, err := LoadTable(cctx, tbln, bcs.FollowRef(2, tble.GetRef()))
+	ttbl, err := LoadTable(GetDbContext(ctx), tbln, bcs.FollowRef(2, tble.GetRef()))
 	if err != nil {
 		return nil, false, err
 	}
@@ -114,8 +106,63 @@ func (d *Database) GetTableInsensitive(ctx *sql.Context, tblName string) (sql.Ta
 	return ttbl, true, nil
 }
 
+// lookupTableLocked finds the catalog record of a table and its cursor by the
+// exact name, or else by the name in another case. It returns nil when the
+// database has no such table. The caller holds mtx.
+func (d *Database) lookupTableLocked(name string) (*DatabaseRootTable, *block.Cursor, error) {
+	// Find the record.
+	record, bcs, found := d.nsbs.LookupByName(name)
+	if !found {
+		record, bcs, found = d.nsbs.LookupByNameCaseInsensitive(name)
+	}
+	if !found {
+		return nil, nil, nil
+	}
+
+	// Require a table record with the name.
+	table, ok := record.(*DatabaseRootTable)
+	if !ok {
+		return nil, nil, ErrUnexpectedType
+	}
+	if !strings.EqualFold(table.GetName(), name) {
+		return nil, nil, errors.Errorf("unexpected table name: %s", table.GetName())
+	}
+	return table, bcs, nil
+}
+
+// tableRef returns the reference of the root of the table with the exact name, or
+// an empty reference when the catalog lacks it.
+func (d *Database) tableRef(name string) (*block.BlockRef, error) {
+	// Hold the catalog while reading it.
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
+
+	// Copy the reference, which belongs to the catalog's record.
+	record, _, found := d.nsbs.LookupByName(name)
+	if !found {
+		return nil, nil
+	}
+	table, ok := record.(*DatabaseRootTable)
+	if !ok {
+		return nil, ErrUnexpectedType
+	}
+	return table.GetRef().Clone(), nil
+}
+
+// openTables returns the tables that are open now.
+func (d *Database) openTables() []*Table {
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
+	return slices.Collect(maps.Values(d.tbls))
+}
+
 // GetTableNames returns the table names of every table in the database.
 func (d *Database) GetTableNames(ctx *sql.Context) ([]string, error) {
+	// Hold the catalog while reading it.
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
+
+	// Copy the names.
 	tables := d.root.GetTables()
 	names := make([]string, len(tables))
 	for i, t := range tables {

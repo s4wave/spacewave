@@ -94,19 +94,26 @@ func (n *Root) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 
 // GetRootDbSet returns the root db set sub-block.
 //
-// bcs is optional.
+// bcs is optional. A read-only transaction gets a set of its own for each call
+// and leaves the cursor as it was, so its callers may share the transaction.
 func (n *Root) GetRootDbSet(bcs *block.Cursor) *namedsbset.NamedSubBlockSet {
-	if bcs != nil {
-		bcs = bcs.FollowSubBlock(1)
-		b, _ := bcs.GetBlock()
-		nrs, ok := b.(*namedsbset.NamedSubBlockSet)
-		if !ok || nrs.GetCursor() == nil {
-			nrs = newRootDbsSetContainer(n, bcs)
-			bcs.SetBlock(nrs, true)
-		}
-		return nrs
+	// Build a set without a cursor when there is none to follow.
+	if bcs == nil {
+		return newRootDbsSetContainer(n, nil)
 	}
-	return newRootDbsSetContainer(n, nil)
+	bcs = bcs.FollowSubBlock(1)
+	if bcs.GetTransaction().IsReadOnly() {
+		return newRootDbsSetContainer(n, bcs)
+	}
+
+	// Keep one set at the cursor of a write transaction.
+	b, _ := bcs.GetBlock()
+	nrs, ok := b.(*namedsbset.NamedSubBlockSet)
+	if !ok || nrs.GetCursor() == nil {
+		nrs = newRootDbsSetContainer(n, bcs)
+		bcs.SetBlock(nrs, true)
+	}
+	return nrs
 }
 
 // InsertDatabase inserts a new database. Caller should check if it doesn't exist before calling.
