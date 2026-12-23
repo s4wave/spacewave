@@ -201,6 +201,8 @@ type Engine struct {
 	// its decoded World root, so a turn whose base is that candidate builds
 	// on it without reading the root block. Guarded by bcast.
 	admitted *admittedHead
+	// optimistic counts the outcomes of optimistic writes.
+	optimistic OptimisticStats
 }
 
 // engineOptions are the optional Engine integrations an EngineOption sets.
@@ -958,10 +960,18 @@ func (e *Engine) finishCommit() {
 // An engine that records operations wraps a write transaction in a recorder
 // whose commit proposes the operations it applied.
 func (e *Engine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	// Run a remote client's write on a fork, outside the writer slot.
+	if write && e.optimisticWrite(ctx) {
+		return e.newOptimisticTx(ctx)
+	}
+
+	// Open the transaction, which holds the slot when it writes.
 	etx, err := e.NewBlockEngineTransaction(ctx, write)
 	if err != nil {
 		return nil, err
 	}
+
+	// Record the operations a write applies when an Authority orders them.
 	if !write || !e.recordOps {
 		return etx, nil
 	}

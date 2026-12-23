@@ -52,6 +52,9 @@ type EngineTx struct {
 	// the batch set and then replaced or deleted, or a payload the World does
 	// not reach, is still stored with the operation that references it.
 	recordedRoots []*block.BlockRef
+	// forkDrained reports that the fork the operation was recorded on wrote a
+	// payload to its stage early, set with operation. Only that stage holds it.
+	forkDrained bool
 	// turn is the Authority's write turn, held from the open until the commit
 	// is decided or the transaction is discarded. Moved out under the Engine
 	// lock.
@@ -343,7 +346,7 @@ func (e *EngineTx) admit(ctx context.Context, turn world.Turn) (*bucket.ObjectRe
 		Root:           nroot.Clone(),
 		Seqno:          seqno,
 		Entries:        batch.Entries,
-		Staged:         batch.Drained,
+		Staged:         batch.Drained || e.forkDrained,
 		Operation:      e.operation,
 		ConfirmDurable: confirmDurable,
 	})

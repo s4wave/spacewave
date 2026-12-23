@@ -54,3 +54,22 @@ func WriterLease(ctx context.Context) time.Duration {
 	}
 	return DefaultWriterLease
 }
+
+// maxForkedTries is how many times ExecTransaction lets other writes refuse a
+// write before it holds the writer from open. A held writer stops every other
+// write for all of its round trips, so one record that many writers share costs
+// the whole World when this is small.
+const maxForkedTries = 8
+
+// heldWriterKey is the context key of WithHeldWriter.
+type heldWriterKey struct{}
+
+// WithHeldWriter makes a write opened with ctx hold the writer from open to
+// commit where the engine would run it on a fork. A write that keeps losing to
+// shorter ones then finishes in one more run.
+func WithHeldWriter(ctx context.Context) context.Context {
+	return context.WithValue(ctx, heldWriterKey{}, struct{}{})
+}
+
+// HeldWriter reports whether ctx carries WithHeldWriter.
+func HeldWriter(ctx context.Context) bool { return ctx.Value(heldWriterKey{}) != nil }

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "a fork commits without checking its reads",
+    "replace": [["         /\\ r \\notin e.keys\n", ""]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "a missing link counts as no change",
+    "replace": [["    \\/ to = base\n", "    \\/ to = base\n    \\/ ~\\E e \\in evidence : e.to = to\n"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "the check stops at the published World instead of the newest candidate",
+    "replace": [["IF Unchanged(fork.base, Newest, fork.read)", "IF Unchanged(fork.base, pub, fork.read)"]],
+    "expect": "NoStaleCommit"
+  },
+  {
+    "name": "overlapping writes do commit",
+    "replace": [["NoStaleCommit == ~stale", "NoStaleCommit == ~stale /\\ NoOverlap"]],
+    "expect": "NoStaleCommit"
+  }
+]

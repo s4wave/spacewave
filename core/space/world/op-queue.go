@@ -2,6 +2,7 @@ package space_world
 
 import (
 	"context"
+	"os"
 	"slices"
 
 	"github.com/aperturerobotics/util/broadcast"
@@ -67,11 +68,100 @@ func (q *opQueue) remove(adm *spaceAdmission) bool {
 	return removed
 }
 
+// GroupCommitEnv set to "on" writes the operations that wait while a state
+// write runs with one state write, on a SharedObject that can. Any other value
+// writes each with its own.
+const GroupCommitEnv = "SPACEWAVE_WORLD_GROUP_COMMIT"
+
+// maxOperationGroup bounds the operations of one state write, so one write's
+// size and its waiters' latency stay bounded.
+const maxOperationGroup = 64
+
+// executeGroups is execute writing every waiting admission, up to
+// maxOperationGroup, with one state write of so. A lone admission is written at
+// once: a group forms only from what arrives during the write before it.
+func (q *opQueue) executeGroups(ctx context.Context, so sobject.GroupOperationQueuer, queued func(*spaceAdmission, *sobject.SOOperationPosition, error)) error {
+	for {
+		// Take the oldest waiting admissions, waiting for one.
+		var group []*spaceAdmission
+		var stopped error
+		err := q.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			// Leave the queue alone until an admission waits.
+			if len(q.waiting) == 0 {
+				return false, nil
+			}
+
+			// Take at most one group.
+			n := min(len(q.waiting), maxOperationGroup)
+			group, stopped = slices.Clone(q.waiting[:n]), q.stopped
+			q.waiting = q.waiting[n:]
+			return true, nil
+		})
+		if err != nil {
+			return context.Canceled
+		}
+
+		// Land each admission's root moves. The first lands its own and
+		// leaves the rest, so start from the newest, whose landing covers all.
+		newest := group[len(group)-1]
+		if stopped == nil {
+			_ = newest.a.landQueued(ctx, newest)
+		}
+		sent := make([]*spaceAdmission, 0, len(group))
+		ops := make([]*sobject.GroupedOperation, 0, len(group))
+		for _, adm := range group {
+			err := stopped
+			if err == nil {
+				err = adm.a.landQueued(ctx, adm)
+			}
+			if ctx.Err() != nil {
+				return context.Canceled
+			}
+			if err != nil {
+				queued(adm, nil, err)
+				continue
+			}
+			op := &sobject.GroupedOperation{Encode: func() ([]byte, error) { return nil, nil }}
+			if adm.op != nil {
+				op.Encode = func() ([]byte, error) {
+					data, err := adm.a.expectWrite(adm)
+					if err == nil {
+						adm.a.registerSent(adm)
+					}
+					return data, err
+				}
+				op.Receipt = &adm.receipt
+			}
+			sent, ops = append(sent, adm), append(ops, op)
+		}
+		if len(ops) == 0 {
+			continue
+		}
+
+		// Write the group and report each result in admission order.
+		so.QueueOperations(ctx, ops)
+		for i, adm := range sent {
+			if adm.op != nil {
+				adm.a.sentReturned(adm, ops[i].Err)
+			}
+		}
+		if ctx.Err() != nil && slices.ContainsFunc(ops, func(op *sobject.GroupedOperation) bool { return op.Err != nil }) {
+			return context.Canceled
+		}
+		for i, adm := range sent {
+			queued(adm, ops[i].Position, ops[i].Err)
+		}
+	}
+}
+
 // execute passes each waiting admission's operation to QueueOperation until
 // ctx ends, then calls queued with the admission, the operation's position,
 // and the error. The driver decides the admission of an operation with data
 // once the driver applies the operation.
 func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, *sobject.SOOperationPosition, error)) error {
+	if so, ok := q.so.(sobject.GroupOperationQueuer); ok && os.Getenv(GroupCommitEnv) == "on" {
+		return q.executeGroups(ctx, so, queued)
+	}
 	for {
 		// Take the oldest waiting admission, waiting for one.
 		var adm *spaceAdmission

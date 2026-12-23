@@ -181,6 +181,53 @@ func (l *LocalSOHost) QueueOperation(ctx context.Context, op []byte) (string, *s
 	return l.QueueOperationWithReceipt(ctx, op, nil)
 }
 
+// QueueOperations signs and writes ops with one state write, then waits for a
+// snapshot holding the last one written, which holds every one before it.
+func (l *LocalSOHost) QueueOperations(ctx context.Context, ops []*sobject.GroupedOperation) {
+	// Sign and write the group.
+	ctx, task := trace.NewTask(ctx, "alpha/local-so/queue-operations")
+	defer task.End()
+	l.soHost.AddLocalOperations(ctx, l.le, l.sfs, l.privKey, ops)
+	var last *sobject.GroupedOperation
+	for _, op := range ops {
+		if op.Err == nil {
+			last = op
+		}
+	}
+	if last == nil {
+		return
+	}
+
+	// Wait for the snapshot past ctx's cancellation, as
+	// QueueOperationWithReceipt does.
+	ctx, cancel := l.detach(ctx)
+	defer cancel()
+	if err := l.waitQueued(ctx, last.LocalID, last.Position); err != nil {
+		for _, op := range ops {
+			if op.Err == nil {
+				op.Err = err
+			}
+		}
+	}
+}
+
+// waitQueued waits for a snapshot holding the local operation localID at pos,
+// or a checkpoint covering it.
+func (l *LocalSOHost) waitQueued(ctx context.Context, localID string, pos *sobject.SOOperationPosition) error {
+	peerID := l.peerID.String()
+	_, err := l.stateSnapCtr.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+		if snap == nil {
+			return false, nil
+		}
+		set, err := snap.GetOperationSet(ctx)
+		if err != nil {
+			return false, err
+		}
+		return set.Find(peerID, localID) != nil || set.Covers(peerID, pos.GetNonce()), nil
+	}, nil)
+	return err
+}
+
 // QueueOperationWithReceipt exposes the signed position before the local
 // host commits it, then waits for the same snapshot as QueueOperation.
 func (l *LocalSOHost) QueueOperationWithReceipt(ctx context.Context, op []byte, receipt *sobject.SignedOperationReceipt) (string, *sobject.SOOperationPosition, error) {

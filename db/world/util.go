@@ -15,7 +15,9 @@ import (
 // snapshot becomes invalid, it replays cb in a fresh transaction, up to
 // maxEngineWorldStateTries more times. cb must be safe to replay: it must
 // create or reset its per-attempt state and perform no external effects.
-// Every attempt of a write spends one WriteBudget.
+// Every attempt of a write spends one WriteBudget. A write refused
+// maxForkedTries times holds the writer from open, so no other write can
+// refuse it again.
 func ExecTransaction(
 	ctx context.Context,
 	eng Engine,
@@ -25,9 +27,12 @@ func ExecTransaction(
 	// Replay the complete attempt while the failure permits a fresh transaction.
 	ctx, budget := withWrite(ctx, write)
 	var err error
-	for range maxEngineWorldStateTries + 1 {
+	for try := range maxEngineWorldStateTries + 1 {
 		if err = ctx.Err(); err != nil {
 			return err
+		}
+		if write && try == maxForkedTries {
+			ctx = WithHeldWriter(ctx)
 		}
 		var retry bool
 		if retry, err = replayWorldOp(budget, ExecTransactionOnce(ctx, eng, write, cb)); !retry {

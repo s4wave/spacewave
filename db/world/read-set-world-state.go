@@ -238,6 +238,19 @@ func (s *readSetWorldState) DeleteGraphObject(ctx context.Context, value string)
 	return s.WorldState.DeleteGraphObject(ctx, value)
 }
 
+// TrackedWorldState is a WorldState recording its reads in a ReadSet, for an
+// engine that wraps it to apply operations through itself. Its ApplyWorldOp
+// records a read of the whole World, so a wrapper whose own ApplyWorldOp hands
+// the operation a tracked state records the operation's reads one by one.
+type TrackedWorldState struct {
+	*readSetWorldState
+}
+
+// TrackWorldState is Track returning a state another type can embed.
+func (r *ReadSet) TrackWorldState(ws WorldState) TrackedWorldState {
+	return TrackedWorldState{&readSetWorldState{WorldState: ws, reads: r}}
+}
+
 // _ is a type assertion
 var (
 	_ WorldState           = (*readSetWorldState)(nil)
