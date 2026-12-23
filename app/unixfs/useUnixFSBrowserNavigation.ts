@@ -28,7 +28,7 @@ interface UnixFSBrowserNavigationOptions {
 
 /**
  * useUnixFSBrowserNavigation returns the history, parent, path, and open
- * handlers. Each clears the pending entry name before it navigates.
+ * handlers. Each ends an unfinished inline edit before it navigates.
  */
 export function useUnixFSBrowserNavigation({
   unixfsId,
@@ -42,25 +42,25 @@ export function useUnixFSBrowserNavigation({
   const canGoUp = displayPath !== '/'
 
   const handleBack = useCallback(() => {
-    dispatch({ type: 'set-pending-name', name: null })
+    dispatch({ type: 'navigate', pendingName: null })
     history?.goBack()
   }, [dispatch, history])
 
   const handleForward = useCallback(() => {
-    dispatch({ type: 'set-pending-name', name: null })
+    dispatch({ type: 'navigate', pendingName: null })
     history?.goForward()
   }, [dispatch, history])
 
   const handleUp = useCallback(() => {
     if (!canGoUp) return
-    dispatch({ type: 'set-pending-name', name: null })
+    dispatch({ type: 'navigate', pendingName: null })
     navigate(localNavigation({ path: getUnixFSParentPath(displayPath) }))
   }, [canGoUp, dispatch, displayPath, navigate])
 
   // handlePathChange follows a path the user edited in the toolbar.
   const handlePathChange = useCallback(
     (newPath: string) => {
-      dispatch({ type: 'set-pending-name', name: null })
+      dispatch({ type: 'navigate', pendingName: null })
       navigate(localNavigation({ path: newPath }))
     },
     [dispatch, navigate],
@@ -73,7 +73,7 @@ export function useUnixFSBrowserNavigation({
 
       if (entries.length === 1 || localOnly) {
         const entry = entries[0]
-        dispatch({ type: 'set-pending-name', name: entry.id })
+        dispatch({ type: 'navigate', pendingName: entry.id })
         navigate({ path: './' + entry.name })
         return
       }

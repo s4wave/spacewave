@@ -65,6 +65,7 @@ interface MockDirEntry extends FileEntry {
 
 interface MockFileListProps {
   entries: FileEntry[]
+  onOpen?: (entries: FileEntry[]) => void
   placeholder?: ReactNode
   dropTargetEntryId?: string | null
   renderEntry?: RenderEntryCallback
@@ -217,6 +218,7 @@ vi.mock('@s4wave/web/editors/file-browser/FileList.js', async () => ({
               }}
               onDragLeave={(event) => onEntryDragLeave?.(entry, event)}
               onDrop={(event) => onEntryDrop?.(entry, event)}
+              onDoubleClick={() => props.onOpen?.([entry])}
             >
               {renderEntry?.({ entry, defaultNode, path: '/' }) ?? defaultNode}
             </div>
@@ -1048,6 +1050,50 @@ describe('UnixFSBrowser drag gating', () => {
     await waitFor(() => {
       expect(h.mockRename).toHaveBeenCalledWith('file.txt', 'renamed.txt')
     })
+  })
+
+  it('keeps a double click inside the rename field from opening the row', async () => {
+    // Start renaming the selected file.
+    const user = userEvent.setup()
+    renderBrowser()
+    select(['file'])
+    act(() => {
+      triggerRenameCommand()
+    })
+
+    // A double click selects a word in the field and opens nothing.
+    await user.dblClick(screen.getByDisplayValue('file.txt'))
+    expect(h.mockNavigate).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue('file.txt')).toBeDefined()
+  })
+
+  it('ends an unfinished rename when the browser navigates', () => {
+    // Start renaming the selected file.
+    renderBrowser()
+    select(['file'])
+    act(() => {
+      triggerRenameCommand()
+    })
+    expect(screen.getByDisplayValue('file.txt')).toBeDefined()
+
+    // Navigate without moving focus out of the field first.
+    fireEvent.click(screen.getByRole('button', { name: 'Navigate to root' }))
+    expect(screen.queryByDisplayValue('file.txt')).toBeNull()
+  })
+
+  it('opens nothing from the previous rows while the next path loads', () => {
+    // Keep the rows on screen while the next path's stat loads.
+    h.mockStatResource = {
+      value: null,
+      loading: true,
+      error: null,
+      retry: vi.fn(),
+    }
+    renderBrowser({ currentPath: '/docs' })
+
+    // A second double click on a row must not open docs/docs.
+    fireEvent.doubleClick(screen.getAllByTestId(/^file-entry-/)[0])
+    expect(h.mockNavigate).not.toHaveBeenCalled()
   })
 
   it('confirms inline rename with the confirm button', async () => {

@@ -19,6 +19,11 @@ interface UnixFSInlineEntryRendererOptions {
   onNewFileCancel: () => void
 }
 
+/**
+ * useUnixFSInlineEntryRenderer renders the rename, new folder and new file
+ * fields in their rows. Clicks inside a field stay there: the row selects on a
+ * click and opens on a double click, which selects a word in a field.
+ */
 export function useUnixFSInlineEntryRenderer({
   newFolderName,
   newFileName,
@@ -53,6 +58,7 @@ export function useUnixFSInlineEntryRenderer({
             data-rename-actions="true"
             onClick={(event) => event.stopPropagation()}
             onMouseDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
           >
             <input
               aria-label="Rename entry"
@@ -66,7 +72,7 @@ export function useUnixFSInlineEntryRenderer({
                   lastDot > 0 ? lastDot : name.length,
                 )
               }}
-              className="bg-background text-foreground border-brand min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none"
+              className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none"
               defaultValue={renameRef.current}
               onChange={(event) => {
                 renameRef.current = event.target.value
@@ -132,11 +138,12 @@ export function useUnixFSInlineEntryRenderer({
           className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden"
           onClick={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
         >
           <input
             aria-label={placeholder}
             ref={(element) => element?.focus()}
-            className="bg-background text-foreground border-brand min-w-0 flex-1 rounded border px-1 py-0 text-xs outline-none"
+            className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1 py-0 text-xs outline-none"
             value={value}
             onChange={(event) => handleNameChange(event.target.value)}
             onKeyDown={(event) => {

@@ -20,7 +20,8 @@ export interface UnixFSBrowserState {
 }
 
 export type UnixFSBrowserAction =
-  | { type: 'set-pending-name'; name: string | null }
+  // navigate leaves the current path. pendingName is the entry being opened.
+  | { type: 'navigate'; pendingName: string | null }
   | { type: 'set-context-menu'; menu: ContextMenuState | null }
   | { type: 'start-rename'; entry: FileEntry }
   | { type: 'clear-rename' }
@@ -59,8 +60,15 @@ function unixFSBrowserReducer(
   action: UnixFSBrowserAction,
 ): UnixFSBrowserState {
   switch (action.type) {
-    case 'set-pending-name':
-      return { ...state, pendingName: action.name }
+    case 'navigate':
+      // An inline field names an entry of the path being left.
+      return {
+        ...state,
+        pendingName: action.pendingName,
+        renamingEntry: null,
+        newFolderName: null,
+        newFileName: null,
+      }
     case 'set-context-menu':
       return { ...state, contextMenu: action.menu }
     case 'start-rename':

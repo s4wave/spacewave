@@ -598,9 +598,39 @@ function UnixFSBrowserListing({
   ...listing
 }: { model: UnixFSBrowserModel } & Pick<
   ComponentProps<typeof UnixFSDirectoryListing>,
-  'entries' | 'displayEntries' | 'loadingId' | 'DirectoryHeader' | 'renderEntry'
+  'entries' | 'displayEntries' | 'DirectoryHeader' | 'renderEntry'
 >) {
   return <UnixFSDirectoryListing {...model.listingProps} {...listing} />
+}
+
+// ignoreRow is the action of a row that belongs to the path being left.
+const ignoreRow = () => {}
+
+/**
+ * UnixFSBrowserPreviousListing keeps the previous path's rows on screen while
+ * the next path loads. The rows do nothing, since every action resolves an
+ * entry's name against the current path, where it names something else.
+ */
+function UnixFSBrowserPreviousListing({
+  model,
+}: {
+  model: UnixFSBrowserModel
+}) {
+  return (
+    <UnixFSDirectoryListing
+      {...model.listingProps}
+      entries={model.deferredFileEntries}
+      displayEntries={model.deferredFileEntries}
+      loadingId={model.entriesResource.loading ? model.pendingName : null}
+      onOpen={ignoreRow}
+      onContextMenu={ignoreRow}
+      getDragEnvelope={undefined}
+      getDownloadDragTarget={undefined}
+      onEntryDragOver={undefined}
+      onEntryDragLeave={undefined}
+      onEntryDrop={undefined}
+    />
+  )
 }
 
 /** UnixFSBrowserLoading renders the full loading state of the first load. */
@@ -659,14 +689,7 @@ function UnixFSBrowserContent(props: ResolvedBrowserProps) {
         model={model}
         floatingDiagnostics={model.loadingDiagnostics}
       >
-        {browserBody ?? (
-          <UnixFSBrowserListing
-            model={model}
-            entries={model.deferredFileEntries}
-            displayEntries={model.deferredFileEntries}
-            loadingId={model.entriesResource.loading ? model.pendingName : null}
-          />
-        )}
+        {browserBody ?? <UnixFSBrowserPreviousListing model={model} />}
       </UnixFSBrowserInteractive>
     )
   }
