@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/pkg/errors"
@@ -228,7 +227,7 @@ func StartSession(ctx context.Context, cfg *SessionConfig) (*ConsoleSession, err
 	_ = os.Remove(info.QMPSocket)
 	cmd := exec.CommandContext(ctx, qemuPath, args...)
 	if cfg.Detach {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		detachProcess(cmd)
 	}
 	if cfg.Stderr != nil {
 		cmd.Stderr = cfg.Stderr
@@ -390,22 +389,13 @@ func StopSessionDir(ctx context.Context, runtimeDir string) error {
 	if waitPIDExit(ctx, info.PID, 3*time.Second) {
 		return nil
 	}
-	_ = syscall.Kill(info.PID, syscall.SIGTERM)
+	_ = terminatePID(info.PID)
 	if waitPIDExit(ctx, info.PID, 3*time.Second) {
 		return nil
 	}
-	_ = syscall.Kill(info.PID, syscall.SIGKILL)
+	_ = killPID(info.PID)
 	waitPIDExit(ctx, info.PID, 2*time.Second)
 	return nil
-}
-
-// isPIDAlive checks whether pid exists using kill(pid, 0).
-func isPIDAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // waitPIDExit waits up to limit for pid to exit using a bounded ticker.
