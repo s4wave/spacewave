@@ -1122,7 +1122,9 @@ func (a *WorldRuntimeAdmission) ReconcilePendingStops(ctx context.Context, ref W
 func (a *WorldRuntimeAdmission) expireOne(ctx context.Context, ref WorkerClaimRef, objKey string, now time.Time) (*CleanupReceipt, error) {
 	var out *CleanupReceipt
 	err := a.withTx(ctx, true, func(ctx context.Context, ws world.WorldState) error {
-		// Load an expired live reservation and verify its Worker claim.
+		// Load an expired live reservation and verify its Worker claim. A try
+		// that lost its commit left no receipt.
+		out = nil
 		res, err := LookupReservation(ctx, ws, objKey)
 		if err != nil {
 			return err
@@ -1280,7 +1282,9 @@ func (a *WorldRuntimeAdmission) finalizeStop(
 	// Record the stop receipt and capacity credit atomically.
 	var out *CleanupReceipt
 	err := a.withTx(ctx, true, func(ctx context.Context, ws world.WorldState) error {
-		// Recheck the Worker claim after stopping the backend runtime.
+		// Recheck the Worker claim after stopping the backend runtime. A try that
+		// lost its commit left no receipt.
+		out = nil
 		if _, err := loadOwnedCapacity(ctx, ws, workerObjectKey, ref, ownerEpoch, a.now()); err != nil {
 			// Claim turnover between stop and finalize: for
 			// sweep/reconcile the turnover is a benign skip. The
@@ -1292,6 +1296,7 @@ func (a *WorldRuntimeAdmission) finalizeStop(
 			return err
 		}
 
+		// Release the reservation and keep its receipt.
 		var err error
 		out, err = a.ReleaseInTx(ctx, ws, objKey, executionObjectKey, runtimeIdentity, generation, runtimeStopped, reason)
 		return err
