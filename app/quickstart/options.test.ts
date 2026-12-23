@@ -92,28 +92,26 @@ describe('quickstart options', () => {
   it('derives release-visible quickstart inventories from the same policy', () => {
     expect(
       getVisibleQuickstartOptions(false).map((option) => option.id),
-    ).toEqual(['account', 'pair', 'space', 'drive', 'git', 'canvas'])
+    ).toEqual(['account', 'pair', 'drive', 'space', 'git', 'canvas'])
     expect(
       getPublicQuickstartOptions(false).map((option) => option.id),
-    ).toEqual(['space', 'drive', 'git', 'canvas'])
+    ).toEqual(['drive', 'space', 'git', 'canvas'])
     expect(
       getVisibleQuickstartOptions(true).map((option) => option.id),
     ).toContain('device')
   })
 
-  it('keeps drive quickstart copy aligned without changing release ordering', () => {
+  it('offers a drive before an empty space', () => {
     const drive = getQuickstartOption('drive')
 
-    expect(drive.description).toBe(
-      'Private browser files with offline work and device sync',
-    )
+    expect(drive.description).toBe('Private files and folders')
     expect(drive.seoDescription).toContain('offline file browsing')
     expect(drive.seoDescription).toContain(
       'private sync through your own devices',
     )
     expect(
       getVisibleQuickstartOptions(false).map((option) => option.id),
-    ).toEqual(['account', 'pair', 'space', 'drive', 'git', 'canvas'])
+    ).toEqual(['account', 'pair', 'drive', 'space', 'git', 'canvas'])
   })
 
   it('lets release runtime visibility include experimental quickstarts without changing public release pages', () => {
@@ -126,6 +124,6 @@ describe('quickstart options', () => {
     ).toContain('device')
     expect(
       getPublicQuickstartOptions(false).map((option) => option.id),
-    ).toEqual(['space', 'drive', 'git', 'canvas'])
+    ).toEqual(['drive', 'space', 'git', 'canvas'])
   })
 })

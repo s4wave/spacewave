@@ -233,8 +233,8 @@ describe('GetStarted', () => {
       )
 
     expect(storageLinks.map((link) => link.textContent)).toEqual([
-      'Create an Empty SpaceStart with a blank space',
-      'Create a DrivePrivate browser files with offline work and device sync',
+      'Create a DrivePrivate files and folders',
+      'Create an Empty SpaceAdd files, chat, canvas and more',
       'Create/clone a Git RepositoryStart fresh or clone an existing Git repository',
       'Create a CanvasVisual workspace with objects on a canvas',
     ])

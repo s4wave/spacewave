@@ -105,8 +105,8 @@ describe('dynamic quickstart options', () => {
     expect(merged.map((option) => option.id)).toEqual([
       'account',
       'pair',
-      'space',
       'drive',
+      'space',
       'git',
       'canvas',
       'gizmo-workspace',

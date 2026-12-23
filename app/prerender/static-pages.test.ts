@@ -14,8 +14,8 @@ describe('buildQuickstartStaticPages', () => {
     const pages = buildQuickstartStaticPages(getPublicQuickstartOptions(false))
 
     expect(pages.map((page) => page.path)).toEqual([
-      '/quickstart/space',
       '/quickstart/drive',
+      '/quickstart/space',
       '/quickstart/git',
       '/quickstart/canvas',
     ])

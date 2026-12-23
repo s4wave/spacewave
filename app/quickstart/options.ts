@@ -67,22 +67,22 @@ export const QUICKSTART_OPTIONS = [
     hidden: true,
   },
   {
-    id: 'space',
-    name: 'Create an Empty Space',
-    description: 'Start with a blank space',
-    seoDescription:
-      'Create a blank Spacewave space in your browser, then add files, notes, canvases, or custom objects as your local-first workspace grows.',
-    category: 'storage',
-    icon: LuBox,
-  },
-  {
     id: 'drive',
     name: 'Create a Drive',
-    description: 'Private browser files with offline work and device sync',
+    description: 'Private files and folders',
     seoDescription:
       'Create a Spacewave Drive workspace with folders, uploads, downloads, offline file browsing, and private sync through your own devices.',
     category: 'storage',
     icon: LuHardDrive,
+  },
+  {
+    id: 'space',
+    name: 'Create an Empty Space',
+    description: 'Add files, chat, canvas and more',
+    seoDescription:
+      'Create a blank Spacewave space in your browser, then add files, notes, canvases, or custom objects as your local-first workspace grows.',
+    category: 'storage',
+    icon: LuBox,
   },
   {
     id: 'git',
