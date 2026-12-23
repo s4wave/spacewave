@@ -34,6 +34,11 @@ type TxResource struct {
 	terminalMtx sync.Mutex
 	// terminal records acceptance of a commit or discard under terminalMtx.
 	terminal bool
+	// commitWait bounds how long a commit waits for the writer. EndCommitWait or
+	// a release ends it through stopWait.
+	commitWait context.Context
+	// stopWait ends commitWait with the reason a relayed commit passes on.
+	stopWait context.CancelCauseFunc
 }
 
 // newTxResource creates transaction RPCs with the granting mount policy.
@@ -65,6 +70,7 @@ func newTxResource(
 		mux:                mux,
 		engine:             engine,
 	}
+	txResource.commitWait, txResource.stopWait = context.WithCancelCause(context.Background())
 
 	// Register transaction control on the World Resource mux.
 	_ = s4wave_world.SRPCRegisterTxResourceService(mux, txResource)
@@ -78,7 +84,8 @@ func newTxResource(
 	return txResource
 }
 
-// CommitTx commits the transaction.
+// CommitTx commits the transaction. A commit that still waits for the writer
+// when EndCommitWait arrives gives up and reports a supersession.
 func (r *TxResource) CommitTx(ctx context.Context, req *s4wave_world.CommitRequest) (*s4wave_world.CommitResponse, error) {
 	// Fence terminal transaction operations under the transaction lock.
 	r.terminalMtx.Lock()
@@ -96,13 +103,14 @@ func (r *TxResource) CommitTx(ctx context.Context, req *s4wave_world.CommitReque
 	if r.typedResource != nil {
 		r.typedResource.Close()
 	}
-	err := r.tx.Commit(ctx)
+	err := r.tx.Commit(world.WithCommitWait(ctx, r.commitWait))
 	return s4wave_world.NewCommitResponse(req.GetKnownErrorCode(), err)
 }
 
-// EndCommitWait does nothing: a write takes the writer when it opens, so no
-// commit waits for it.
+// EndCommitWait ends the wait of a commit that does not have the writer yet,
+// whether it is under way or still to come. Any other write ignores it.
 func (r *TxResource) EndCommitWait(context.Context, *s4wave_world.EndCommitWaitRequest) (*s4wave_world.EndCommitWaitResponse, error) {
+	r.stopWait(world.ErrCommitWaitEnded)
 	return &s4wave_world.EndCommitWaitResponse{}, nil
 }
 
@@ -122,9 +130,13 @@ func (r *TxResource) Discard(ctx context.Context, req *s4wave_world.DiscardReque
 
 // Release discards the underlying transaction exactly once.
 func (r *TxResource) Release() {
+	// Release once.
 	if !r.released.CompareAndSwap(false, true) {
 		return
 	}
+
+	// End a commit's wait for the writer, then close what the transaction owns.
+	r.stopWait(world.ErrCommitWaitEnded)
 	if r.typedResource != nil {
 		r.typedResource.Close()
 	}

@@ -177,6 +177,9 @@ func (a *Adapter) engineOptions() []world_block.EngineOption {
 		world_block.WithRecordedOperations(),
 		world_block.WithEmptyRoot(SpaceInitWorldOp().NewRoot()),
 	}
+	if a.forkWrites {
+		opts = append(opts, world_block.WithForkedWrites(world_block.GetForkedWriteStats(a.so.GetSharedObjectID())))
+	}
 	if a.opts.ReaderPinDelay != nil {
 		opts = append(opts, world_block.WithReaderPinDelay(*a.opts.ReaderPinDelay))
 	}

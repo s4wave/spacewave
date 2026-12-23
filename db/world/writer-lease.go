@@ -31,7 +31,8 @@ type writerLeaseKey struct{}
 // round trips, holds the writer while its client computes, stalls or loses
 // its link, so its host bounds the hold instead of letting one client keep
 // every other writer waiting. A Commit that begins within the lease runs to
-// its end.
+// its end. A write that runs on a fork (WithReruns) keeps no writer waiting,
+// and its lease bounds how long it keeps its World from the collector.
 func WithWriterLease(ctx context.Context) context.Context {
 	return context.WithValue(ctx, writerLeaseKey{}, struct{}{})
 }

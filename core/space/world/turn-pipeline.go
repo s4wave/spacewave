@@ -68,14 +68,8 @@ func (a *Adapter) initOp(ctx context.Context) (*WorldOp, error) {
 // nonwriters and departing owners, waits for opening replay, and returns
 // *sobject.WriteWait while replay waits.
 func (a *Adapter) Begin(ctx context.Context) (world.Turn, error) {
-	// Gate before reading the role so reload yields the retryable retirement
-	// error, rather than an ended mount's state-read error.
-	if err := a.gateWrite(ctx, nil); err != nil {
-		return nil, err
-	}
-
-	// Refuse a participant that cannot write.
-	if err := a.checkWrites(ctx); err != nil {
+	// Refuse a write this participant cannot make.
+	if err := a.admitWriter(ctx); err != nil {
 		return nil, err
 	}
 
@@ -102,6 +96,17 @@ func (a *Adapter) Begin(ctx context.Context) (world.Turn, error) {
 		t.after, t.afterHead = a.writerAdmissionLocked(), a.headState.lastWrite(a.so.GetPeerID().String())
 	})
 	return t, nil
+}
+
+// admitWriter waits until the Space takes writes and refuses a participant
+// that cannot write, before a turn or a forked write opens.
+func (a *Adapter) admitWriter(ctx context.Context) error {
+	// Gate before reading the role so reload yields the retryable retirement
+	// error, rather than an ended mount's state-read error.
+	if err := a.gateWrite(ctx, nil); err != nil {
+		return err
+	}
+	return a.checkWrites(ctx)
 }
 
 // checkWrites refuses nonwriters and departing owners with tx.ErrNotWrite.

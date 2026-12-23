@@ -106,6 +106,7 @@ func (e *SDKEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, e
 	resp, err := e.service.NewTransaction(ctx, &s4wave_world.NewTransactionRequest{
 		Write:          write,
 		KnownErrorCode: s4wave_world.KnownErrorCode,
+		Reruns:         write && world.Reruns(ctx),
 	})
 	if err != nil {
 		return nil, err
@@ -123,6 +124,8 @@ func (e *SDKEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, e
 	}
 	if !resp.ReadOnly {
 		tx.hold = newWriteHold()
+		tx.reruns = world.Reruns(ctx)
+		tx.refusal = world.FirstTryRefusal(ctx)
 	}
 	return tx, nil
 }
@@ -195,7 +198,12 @@ func (e *SDKEngine) WatchChanges(ctx context.Context, afterSeqno uint64, touches
 // interest by those names and sends only the changes referencing one.
 // Otherwise the remote engine sends every change. Either way the interest
 // filters here too, since a name may match changes the interest rejects.
-func (e *SDKEngine) WatchIndexedChanges(ctx context.Context, afterSeqno uint64, interest *world.ChangeInterest, cb func(seqno uint64, changes *world.ChangeSet) error) error {
+func (e *SDKEngine) WatchIndexedChanges(
+	ctx context.Context,
+	afterSeqno uint64,
+	interest *world.ChangeInterest,
+	cb func(seqno uint64, changes *world.ChangeSet) error,
+) error {
 	var delta *s4wave_world.ChangeInterestDelta
 	if keys, patterns, ok := interest.Names(); ok {
 		delta = s4wave_world.NewChangeInterestDelta(1, keys, patterns)

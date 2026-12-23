@@ -52,6 +52,12 @@ type EngineTx struct {
 	// the batch set and then replaced or deleted, or a payload the World does
 	// not reach, is still stored with the operation that references it.
 	recordedRoots []*block.BlockRef
+	// refusal is what Commit returns instead of committing, or nil; see
+	// world.FirstTryRefusal.
+	refusal error
+	// forkDrained reports that the fork the operation was recorded on wrote a
+	// payload to its stage early, set with operation. Only that stage holds it.
+	forkDrained bool
 	// turn is the Authority's write turn, held from the open until the commit
 	// is decided or the transaction is discarded. Moved out under the Engine
 	// lock.
@@ -126,6 +132,10 @@ func (e *EngineTx) CommitBlockTransaction(ctx context.Context) (*bucket.ObjectRe
 	if e.writeTx == nil {
 		e.Discard()
 		return nil, tx.ErrNotWrite
+	}
+	if e.refusal != nil {
+		e.Discard()
+		return nil, e.refusal
 	}
 
 	// Set rel and stop the idle lease before moving the turn out of Engine
@@ -343,7 +353,7 @@ func (e *EngineTx) admit(ctx context.Context, turn world.Turn) (*bucket.ObjectRe
 		Root:           nroot.Clone(),
 		Seqno:          seqno,
 		Entries:        batch.Entries,
-		Staged:         batch.Drained,
+		Staged:         batch.Drained || e.forkDrained,
 		Operation:      e.operation,
 		ConfirmDurable: confirmDurable,
 	})
@@ -632,9 +642,10 @@ func (e *EngineTx) stopLease() {
 
 // expire ends a leased write that stayed idle past its lease, so a remote
 // holder that stalls between operations cannot keep every other writer
-// waiting. It ignores stale timer callbacks superseded by a running operation,
-// Commit, or Discard, and marks the write expired before claiming it so a
-// Commit that loses the race reports the expiry.
+// waiting, nor a fork keep its head and its blocks. It ignores stale timer
+// callbacks superseded by a running operation, Commit, or Discard, and marks
+// the write expired before claiming it so a Commit that loses the race reports
+// the expiry.
 func (e *EngineTx) expire(gen uint64) {
 	// Ignore callbacks from an older idle period or a write that is busy or
 	// already claimed.
@@ -659,7 +670,7 @@ func (e *EngineTx) expire(gen uint64) {
 	}
 
 	// Discard the write so the next writer acquires.
-	e.engine.le.WithField("lease", e.leaseDur).Warn("World write held the writer past its lease; discarding it")
+	e.engine.le.WithField("lease", e.leaseDur).Warn("World write went quiet past its lease; discarding it")
 	e.retireWrite()
 }
 
@@ -699,8 +710,8 @@ func (e *EngineTx) detachSnapshotLocked() engineRetirement {
 	return engineRetirement{readTx: e.readTx.Load(), readHead: e.readHead.Swap(nil)}
 }
 
-// detachLocked removes this write transaction from Engine.writeTx without
-// waiting for its transaction locks or Authority turn.
+// detachLocked removes this write transaction from Engine.writeTx or
+// Engine.forks without waiting for its transaction locks or Authority turn.
 func (e *EngineTx) detachLocked() engineRetirement {
 	// Mark the transaction discarded and stop its lease before removing its
 	// Engine registrations.
@@ -716,8 +727,10 @@ func (e *EngineTx) detachLocked() engineRetirement {
 	e.turn = nil
 	e.privateBase = nil
 
-	// Move Engine.writeTxRel into the retirement, which releases the serialized
-	// write turn after the Engine lock drops.
+	// Drop a fork's registration, or move Engine.writeTxRel into the
+	// retirement, which releases the serialized write turn after the Engine
+	// lock drops.
+	delete(e.engine.forks, e)
 	if e.engine.writeTx == e {
 		e.engine.writeTx = nil
 		retirement.writeTxRel = e.engine.writeTxRel

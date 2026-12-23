@@ -88,6 +88,9 @@ type Adapter struct {
 	expectWrites bool
 	// orderedHolds selects write ordering for holdAdmitted when the store supports it.
 	orderedHolds bool
+	// forkWrites runs the writes remote clients rerun on forks; see
+	// ForkedWritesEnv.
+	forkWrites bool
 	// deferMoves queues the admission root moves for the durable step; see
 	// DeferredRootMoveEnv.
 	deferMoves bool
@@ -156,6 +159,7 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 			payloads:         rootSet{name: RootReplayPayloads},
 			retained:         newRetainedHold(),
 		},
+		forkWrites:      !opts.transient && switchedOn(os.Getenv(ForkedWritesEnv), so.GetSharedObjectID()),
 		deferMoves:      !opts.transient && os.Getenv(DeferredRootMoveEnv) == "on",
 		fences:          make(map[string]*spaceFence),
 		payloadVersions: make(map[string]uint32),

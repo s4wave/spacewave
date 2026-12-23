@@ -3,7 +3,9 @@ package s4wave_world
 import (
 	"context"
 
+	"github.com/pkg/errors"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // Tx represents a transaction against the world state.
@@ -18,6 +20,9 @@ import (
 type Tx struct {
 	*WorldState
 	txService SRPCTxResourceServiceClient
+	// reruns is set for a write opened as one that reruns, which may wait for
+	// the writer in Commit.
+	reruns bool
 }
 
 // NewTx creates a new Tx resource wrapper.
@@ -50,7 +55,9 @@ func NewTx(client resource_client.ReferenceCreator, ref resource_client.Resource
 // A ctx that is already done returns its error and writes nothing. The request
 // ignores ctx's cancellation from the call on, because canceling an RPC does
 // not roll back an admitted write: a caller's deadline never abandons a commit
-// that started, and a nil result means the write is placed. Closing the
+// that started, and a nil result means the write is placed. A write opened with
+// world.WithReruns may wait for the writer first, until world.CommitWait(ctx)
+// ends, and then returns its error and has written nothing. Closing the
 // transport still ends the call, and its outcome is then unknown.
 //
 // A commit rejected because another writer advanced the World returns an error
@@ -60,6 +67,9 @@ func NewTx(client resource_client.ReferenceCreator, ref resource_client.Resource
 func (tx *Tx) Commit(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if tx.reruns {
+		return CommitRemoteFork(ctx, tx.txService)
 	}
 	return CommitRemote(ctx, tx.txService)
 }
@@ -76,6 +86,31 @@ func CommitRemote(ctx context.Context, svc SRPCTxResourceServiceClient) error {
 		return err
 	}
 	return commitResponseError(resp)
+}
+
+// CommitRemoteFork is CommitRemote for a write opened as one that reruns, which
+// may run on a fork and then waits for the writer in its commit. When
+// world.CommitWait(ctx) ends first, it tells the server to give up that wait. A
+// write that has the writer, and a server built before EndCommitWait, commit all
+// the same. It waits for the commit's own answer, so its result is known: the
+// wait's error when the commit wrote nothing, and nil when it landed.
+func CommitRemoteFork(ctx context.Context, svc SRPCTxResourceServiceClient) error {
+	// End the server's wait beside the commit once the caller stops waiting.
+	wait := world.CommitWait(ctx)
+	endCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(wait, func() { _, _ = svc.EndCommitWait(endCtx, &EndCommitWaitRequest{}) })
+	defer stop()
+
+	// Report the wait's end over the refusal it caused. A server that relays
+	// its own client's commit passes the refusal on, since that client holds the
+	// error to report.
+	err := CommitRemote(ctx, svc)
+	if wait.Err() != nil && !errors.Is(context.Cause(wait), world.ErrCommitWaitEnded) &&
+		world.IsSuperseded(err) && !errors.Is(err, world.ErrDurabilityUnknown) {
+		return wait.Err()
+	}
+	return err
 }
 
 // Discard discards the transaction without committing changes.
