@@ -237,6 +237,14 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
+    // The four WebRTC negotiation configs take 395 s: the presence change
+    // 308 s and the transport restart 63 s.
+    name: 'SessionNegotiation',
+    configs: 'net/transport/webrtc/SessionNegotiation*.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
     // The plugin build retain model with another member's pin writes and
     // prunes takes 532 s, as long as the block GC job, so it runs beside
     // the other jobs instead of lengthening models-minutes.

@@ -84,20 +84,13 @@ func (r *handleSignalPeerResolver) Resolve(ctx context.Context, handler directiv
 			return err
 		}
 
-		// Keep the key of a remote peer whose ID does not embed it.
-		if isPeerKey(data) {
-			kemPub, err := decodePeerKey(data, r.sess.GetRemotePeerID())
-			if err != nil {
-				r.t.le.WithError(err).Warnf("refused the key announced by %v", remotePeerIDStr)
-				return err
-			}
-			tkr.setPeerKey(kemPub)
-			continue
+		// Exchange the keys that the peer IDs do not embed.
+		handled, err := tkr.handleKeySignal(data)
+		if err != nil {
+			r.t.le.WithError(err).Warnf("refused the key announced by %v", remotePeerIDStr)
+			return err
 		}
-
-		// Announce the local key again to a remote peer that lost it.
-		if string(data) == peerKeyRequest {
-			tkr.requestedKey()
+		if handled {
 			continue
 		}
 

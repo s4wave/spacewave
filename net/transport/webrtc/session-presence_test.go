@@ -136,4 +136,38 @@ func TestPresenceChangeKeepsOfferRequest(t *testing.T) {
 	})
 }
 
+// TestPresenceChangeKeepsUnansweredOffer verifies that an answerer session
+// ending on a presence change hands the next session the offer whose answer
+// still waits for the key of the remote peer. The offerer sends an offer once
+// and would otherwise wait until the next rejoin.
+func TestPresenceChangeKeepsUnansweredOffer(t *testing.T) {
+	// Run an answerer session that does not know the remote key.
+	s, sig := newPresenceTestTracker(t)
+	s.offerer, s.peerPub = false, nil
+	pres, _, _ := s.snapshot()
+	var next *WebRtcSignal
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		_, next, err = s.runSession(t.Context(), pres, nil)
+		done <- err
+	}()
+
+	// Deliver an offer, then publish the rejoin it raced with.
+	_, desc := newLocalOffer(t)
+	offer := &WebRtcSignal{Body: &WebRtcSignal_Sdp{Sdp: &WebRtcSdp{
+		TxSeqno: 1,
+		SdpType: "offer",
+		Sdp:     desc.SDP,
+		OfferId: offerDigest(desc.SDP),
+	}}}
+	s.rxSignal <- offer
+	rejoin(s, sig)
+
+	// The session ends on the presence change and hands the offer on.
+	if err := <-done; err == nil || next != offer {
+		t.Fatalf("runSession = (%v, %v), want the unanswered offer", next, err)
+	}
+}
+
 var _ signaling.SignalPeerSession = (*presenceTestSignal)(nil)

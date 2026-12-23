@@ -48,7 +48,7 @@
     "replace": [
       [
         "           \\* replacesRemotePeerConnection: start over from this offer\n           /\\ ch' = c\n           /\\ EndSess(p, FALSE, m)",
-        "           \\* replacesRemotePeerConnection: start over from this offer\n           /\\ ch' = c\n           /\\ ClearPend(p)\n           /\\ UNCHANGED <<st, pcid, sepoch, sent, lo, rem, held, first, spent>>"
+        "           \\* replacesRemotePeerConnection: start over from this offer\n           /\\ ch' = c\n           /\\ ClearPend(p)\n           /\\ UNCHANGED <<st, pcid, sepoch, sent, lo, rem, held, out, first, spent>>"
       ]
     ],
     "expect": "BothDialingLink",
@@ -69,8 +69,8 @@
     "name": "answerer requests an offer after applying one",
     "replace": [
       [
-        "ch' = IF rem[p] = 0 THEN Send(ch, Other(p), Req(pcid[p])) ELSE ch",
-        "ch' = Send(ch, Other(p), Req(pcid[p]))"
+        "out' = IF rem[p] = 0 THEN Push(p, Req(pcid[p])) ELSE out",
+        "out' = Push(p, Req(pcid[p]))"
       ]
     ],
     "expect": "RequestBeforeAnswer",
@@ -146,8 +146,8 @@
     "name": "presence change drops a held offer request",
     "replace": [
       [
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)",
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p] ELSE NoMsg)"
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) THEN held[p] ELSE NoMsg)"
       ]
     ],
     "expect": "DialerLinks",
@@ -157,23 +157,12 @@
     "name": "presence change drops the unread opening signal",
     "replace": [
       [
-        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)",
-        "EndSess(p, FALSE, IF rem[p] = 0 THEN held[p] ELSE NoMsg)"
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
+        "EndSess(p, FALSE, IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)"
       ]
     ],
     "expect": "DialerLinks",
     "config": "SessionNegotiation-rejoin.cfg"
-  },
-  {
-    "name": "a signal overtakes the key announcement",
-    "replace": [
-      [
-        "    /\\ known[p] /\\ Announced(p)\n",
-        "    /\\ known[p]\n"
-      ]
-    ],
-    "expect": "KeyBeforeSignal",
-    "config": "SessionNegotiation.cfg"
   },
   {
     "name": "a hashed peer never announces its key",
@@ -183,7 +172,7 @@
         ""
       ]
     ],
-    "expect": "BothDialingLink",
+    "expect": "KeyLearned",
     "config": "SessionNegotiation.cfg"
   },
   {
@@ -194,18 +183,40 @@
         ""
       ]
     ],
-    "expect": "BothDialingLink",
+    "expect": "KeyLearned",
     "config": "SessionNegotiation-restart.cfg"
   },
   {
     "name": "an asked peer does not announce its key again",
     "replace": [
       [
-        "IF Head(ch[p]) = Ask THEN 0 ELSE @",
-        "@"
+        "![p] = @ \\/ Head(ch[p]) = Ask]",
+        "![p] = @]"
       ]
     ],
-    "expect": "BothDialingLink",
+    "expect": "KeyLearned",
     "config": "SessionNegotiation-restart.cfg"
+  },
+  {
+    "name": "a signal is sent without the remote key",
+    "replace": [
+      [
+        "    /\\ out[p] # <<>> /\\ known[p]\n",
+        "    /\\ out[p] # <<>>\n"
+      ]
+    ],
+    "expect": "SealedToKnownKey",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "presence change drops an offer whose answer was not sent",
+    "replace": [
+      [
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF ~IsOfferer(p) \\/ rem[p] = 0 THEN held[p] ELSE NoMsg)",
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation-rejoin.cfg"
   }
 ]

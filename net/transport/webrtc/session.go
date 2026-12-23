@@ -92,8 +92,6 @@ type sessionTracker struct {
 	signals []*attachedSignal
 	// peerKem is the key a remote peer without peerPub announced, or nil.
 	peerKem crypto.KemPubKey
-	// keyRequests counts the times the remote peer asked for the local key.
-	keyRequests uint64
 	// dialers counts the DialPeer calls waiting for a link.
 	dialers int
 	// link is the current link, if any.
@@ -118,9 +116,12 @@ type attachedSignal struct {
 	// announced is the last epoch the local key was announced in. The tracker's
 	// w.bcast guards it.
 	announced uint64
-	// answered is the tracker's keyRequests at that announcement. The tracker's
-	// w.bcast guards it.
-	answered uint64
+	// announcedAt is when the local key was last announced. The tracker's w.bcast
+	// guards it.
+	announcedAt time.Time
+	// keyOwed indicates the remote peer asked for the local key and no
+	// announcement has answered it. The tracker's w.bcast guards it.
+	keyOwed bool
 	// asked is the last epoch the remote key was asked for in. The tracker's
 	// w.bcast guards it.
 	asked uint64
@@ -438,8 +439,8 @@ func (s *sessionTracker) sendSignal(
 		}
 	}()
 
-	// Encode the signal for the remote peer once both peers know the keys.
-	kemPub, err := s.awaitPeerKeys(ctx, sess)
+	// Encode the signal for the remote peer once its key is known.
+	kemPub, err := s.awaitPeerKey(ctx)
 	if err != nil {
 		return err
 	}
@@ -1157,13 +1158,6 @@ func (s *sessionTracker) runSession(
 		}
 	}()
 
-	// xmitSignal queues a signal for the remote peer. signalSent is closed
-	// once the most recently queued signal is sent.
-	var signalSent <-chan struct{}
-	xmitSignal := func(msg *WebRtcSignal) {
-		signalSent = outbox.push(msg)
-	}
-
 	// recheck wakes the loop to transmit the next local ICE candidate.
 	recheck := make(chan struct{}, 1)
 	recheckNext := func() {
@@ -1181,8 +1175,23 @@ func (s *sessionTracker) runSession(
 	// unanswered is the last offer request this offerer session read before
 	// an answer landed. A session that ends on a presence change hands it to
 	// the next session, which still owes the remote peer an offer: the
-	// remote asks only once per negotiation and waits without a timeout.
+	// remote asks only once per negotiation and waits without a timeout. In an
+	// answerer session it is the offer that the last queued answer replies to,
+	// and answerSent is closed once that answer is sent.
 	var unanswered *WebRtcSignal
+	var answerSent <-chan struct{}
+
+	// xmitSignal queues a signal for the remote peer. signalSent is closed
+	// once the most recently queued signal is sent. incoming is the last signal
+	// read, which a queued answer replies to.
+	var signalSent <-chan struct{}
+	var incoming *WebRtcSignal
+	xmitSignal := func(msg *WebRtcSignal) {
+		signalSent = outbox.push(msg)
+		if msg.GetSdp().GetSdpType() == webrtc.SDPTypeAnswer.String() {
+			unanswered, answerSent = incoming, signalSent
+		}
+	}
 
 	// lastSentICE is the index of the last ICE candidate sent.
 	var lastSentICE int
@@ -1209,7 +1218,7 @@ func (s *sessionTracker) runSession(
 			linked = sess.linked
 		})
 		if !linked && curr != pres {
-			return false, s.unansweredSignal(sess, rxSignal, unanswered), errors.New("remote peer presence changed before the link came up")
+			return false, s.unansweredSignal(sess, rxSignal, unanswered, answerSent), errors.New("remote peer presence changed before the link came up")
 		}
 
 		// Prioritize receiving an incoming signal first.
@@ -1243,7 +1252,7 @@ func (s *sessionTracker) runSession(
 		if rxSignal != nil {
 			phase = "process incoming signal"
 			sig := rxSignal
-			rxSignal = nil
+			rxSignal, incoming = nil, sig
 			switch b := sig.GetBody().(type) {
 			case *WebRtcSignal_RequestOffer:
 				if !s.offerer {
@@ -1447,13 +1456,27 @@ func (s *sessionTracker) runSession(
 
 // unansweredSignal returns the remote signal a session ending on a presence
 // change still owes an answer: the opening signal it never read, or else the
-// offer request it read before any answer landed. The remote peer sends each
-// once per negotiation and waits for it without a timeout, so the next session
-// opens from it.
-func (s *sessionTracker) unansweredSignal(sess *session, unread, unanswered *WebRtcSignal) *WebRtcSignal {
+// offer request it read before any answer landed, or the offer whose answer it
+// never sent. The remote peer sends each once per negotiation and waits for the
+// answer without a timeout, so the next session opens from it.
+func (s *sessionTracker) unansweredSignal(
+	sess *session,
+	unread, unanswered *WebRtcSignal,
+	answerSent <-chan struct{},
+) *WebRtcSignal {
 	// Hand over the opening signal the session never read.
 	if unread != nil {
 		return unread
+	}
+
+	// Hand over the offer unless its answer was sent.
+	if !s.offerer {
+		select {
+		case <-answerSent:
+			return nil
+		default:
+			return unanswered
+		}
 	}
 
 	// Hand over the offer request unless an answer landed for it.
