@@ -505,8 +505,50 @@ describe('direct Rolldown/Oxc owner', () => {
     )
     expect(result.diagnostics ?? []).toEqual([])
     const outputs = result.outputs ?? []
-    expect(
-      outputs.some((o) => o.path?.includes('goscript-scc-0')),
-    ).toBe(true)
+    expect(outputs.some((o) => o.path?.includes('goscript-scc-0'))).toBe(true)
+  })
+
+  it('resolves ?url asset imports from packages whose exports omit the asset', async () => {
+    const project = await makeProject()
+    const pkgDir = join(project.root, 'node_modules', 'wasm-reactor-fixture')
+    await fs.mkdir(pkgDir, { recursive: true })
+    await fs.writeFile(
+      join(pkgDir, 'package.json'),
+      JSON.stringify({
+        name: 'wasm-reactor-fixture',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': { import: './index.js' },
+        },
+      }),
+    )
+    await fs.writeFile(join(pkgDir, 'index.js'), 'export const ok = true\n')
+    const wasmBytes = Uint8Array.from([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ])
+    await fs.writeFile(join(pkgDir, 'reactor.wasm'), wasmBytes)
+    await fs.writeFile(
+      join(project.root, 'main.ts'),
+      "import wasmUrl from 'wasm-reactor-fixture/reactor.wasm?url'\nexport const url = wasmUrl\n",
+    )
+
+    const result = await runBuild(
+      project.request({
+        assetFileNames: 'assets/[name]-[hash][extname]',
+      }),
+      dependencyRoot,
+    )
+    expect(result.diagnostics ?? []).toEqual([])
+    const outputs = result.outputs ?? []
+    const emittedWasm = outputs.find(
+      (o) => o.path?.startsWith('assets/reactor-') && o.path?.endsWith('.wasm'),
+    )
+    expect(emittedWasm).toBeDefined()
+    const entryOutput = await fs.readFile(
+      join(project.output, 'main.js'),
+      'utf8',
+    )
+    expect(entryOutput).toContain(emittedWasm!.path!)
   })
 })

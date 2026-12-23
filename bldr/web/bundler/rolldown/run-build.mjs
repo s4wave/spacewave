@@ -571,7 +571,50 @@ async function runBuild(request, dependencyRoot) {
       return null;
     return existingSourcePath(join2(sourceRoot, "vendor", "github.com", "s4wave", "goscript", "gs", rel));
   };
+  const resolveUrlAssetImport = (source, importer) => {
+    if (!source.endsWith("?url"))
+      return null;
+    const specifier = source.slice(0, -"?url".length);
+    if (!specifier)
+      return null;
+    if (specifier.startsWith("./") || specifier.startsWith("../") || isAbsolute2(specifier)) {
+      if (!isAbsolute2(specifier) && (!importer || importer.startsWith("\x00"))) {
+        return null;
+      }
+      const candidate = isAbsolute2(specifier) ? specifier : resolve2(dirname2(importer), specifier);
+      if (!existingFile(candidate))
+        return null;
+      const resolved = canonicalPath(candidate);
+      trackInput(resolved);
+      return `\x00url:${resolved}`;
+    }
+    const segments = specifier.split("/");
+    if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
+      return null;
+    }
+    const searchRoots = [sourceRoot, workingDir, dependencyRoot];
+    if (importer && !importer.startsWith("\x00")) {
+      let dir = dirname2(importer);
+      while (true) {
+        searchRoots.push(dir);
+        const parent = dirname2(dir);
+        if (parent === dir)
+          break;
+        dir = parent;
+      }
+    }
+    for (const root of searchRoots) {
+      const candidate = join2(root, "node_modules", ...segments);
+      if (existingFile(candidate)) {
+        const resolved = canonicalPath(candidate);
+        trackInput(resolved);
+        return `\x00url:${resolved}`;
+      }
+    }
+    return null;
+  };
   const resolvedSources = [
+    /\?url$/,
     /^@aptre\/bldr(?:-sdk|-react)?(?:\/|$)/,
     /^@go\/.*\.js$/,
     new RegExp(`^(?:${DIST_SOURCE_PREFIXES.map(escapeRegExp).join("|")}).*\\.js$`),
@@ -589,6 +632,7 @@ async function runBuild(request, dependencyRoot) {
   }
   const loadedIds = [
     /^\0virtual:/,
+    /^\0url:/,
     ...[...sourceOverrides.keys(), ...entryInjects.keys()].map((filePath) => exactPattern(filePath.split(sep2).join("/")))
   ];
   if (goscript)
@@ -619,6 +663,9 @@ async function runBuild(request, dependencyRoot) {
       handler(source, importer) {
         if (virtualModules.has(source))
           return `\x00virtual:${source}`;
+        const urlAsset = resolveUrlAssetImport(source, importer);
+        if (urlAsset)
+          return urlAsset;
         if (goscript && source === "node:events")
           return NODE_EVENTS_ID;
         if (isConfiguredExternal(source)) {
@@ -653,6 +700,16 @@ async function runBuild(request, dependencyRoot) {
         }
         if (id.startsWith("\x00virtual:")) {
           return virtualModules.get(id.slice("\x00virtual:".length)) ?? null;
+        }
+        if (id.startsWith("\x00url:")) {
+          const filePath = id.slice("\x00url:".length);
+          const ref = this.emitFile({
+            type: "asset",
+            name: basename(filePath),
+            source: readFileSync2(filePath)
+          });
+          return `export default import.meta.ROLLUP_FILE_URL_${ref};
+`;
         }
         const normalizedID = normalize(id);
         const overrideSource = sourceOverrides.get(normalizedID);

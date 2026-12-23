@@ -94,8 +94,15 @@ type IdFilter = {
   exclude?: RegExp[]
 }
 
+type EmittedAsset = {
+  type: 'asset'
+  name?: string
+  source: string | Uint8Array
+}
+
 type PluginContext = {
   getModuleIds: () => IterableIterator<string>
+  emitFile: (asset: EmittedAsset) => string
 }
 
 type Plugin = {
@@ -111,7 +118,10 @@ type Plugin = {
   }
   load?: {
     filter: { id: IdFilter }
-    handler: (id: string) => string | Uint8Array | PluginLoadResult | null
+    handler: (
+      this: PluginContext,
+      id: string,
+    ) => string | Uint8Array | PluginLoadResult | null
   }
   transform?: {
     filter: { code: RegExp }
@@ -691,11 +701,62 @@ export async function runBuild(
     )
   }
 
+  // Resolve ?url asset imports to an on-disk file, including package assets
+  // shipped in node_modules without a package.json exports entry.
+  const resolveUrlAssetImport = (
+    source: string,
+    importer?: string,
+  ): string | null => {
+    if (!source.endsWith('?url')) return null
+    const specifier = source.slice(0, -'?url'.length)
+    if (!specifier) return null
+    if (
+      specifier.startsWith('./') ||
+      specifier.startsWith('../') ||
+      isAbsolute(specifier)
+    ) {
+      if (!isAbsolute(specifier) && (!importer || importer.startsWith('\0'))) {
+        return null
+      }
+      const candidate = isAbsolute(specifier)
+        ? specifier
+        : resolve(dirname(importer!), specifier)
+      if (!existingFile(candidate)) return null
+      const resolved = canonicalPath(candidate)
+      trackInput(resolved)
+      return `\0url:${resolved}`
+    }
+    const segments = specifier.split('/')
+    if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+      return null
+    }
+    const searchRoots: string[] = [sourceRoot, workingDir, dependencyRoot]
+    if (importer && !importer.startsWith('\0')) {
+      let dir = dirname(importer)
+      while (true) {
+        searchRoots.push(dir)
+        const parent = dirname(dir)
+        if (parent === dir) break
+        dir = parent
+      }
+    }
+    for (const root of searchRoots) {
+      const candidate = join(root, 'node_modules', ...segments)
+      if (existingFile(candidate)) {
+        const resolved = canonicalPath(candidate)
+        trackInput(resolved)
+        return `\0url:${resolved}`
+      }
+    }
+    return null
+  }
+
   // resolvedSources selects the specifiers internalResolver handles. The
   // native resolver handles the rest through resolve.alias, which maps
   // @goscript to the GoScript output, and extensionAlias, which prefers the
   // TypeScript source of a .js import.
   const resolvedSources = [
+    /\?url$/,
     /^@aptre\/bldr(?:-sdk|-react)?(?:\/|$)/,
     /^@go\/.*\.js$/,
     new RegExp(
@@ -717,6 +778,7 @@ export async function runBuild(
   }
   const loadedIds = [
     /^\0virtual:/,
+    /^\0url:/,
     ...[...sourceOverrides.keys(), ...entryInjects.keys()].map((filePath) =>
       exactPattern(filePath.split(sep).join('/')),
     ),
@@ -745,6 +807,8 @@ export async function runBuild(
       handler(source, importer) {
         // Return configured virtual modules before resolving package paths.
         if (virtualModules.has(source)) return `\0virtual:${source}`
+        const urlAsset = resolveUrlAssetImport(source, importer)
+        if (urlAsset) return urlAsset
         if (goscript && source === 'node:events') return NODE_EVENTS_ID
         if (isConfiguredExternal(source)) {
           return { id: source, external: true }
@@ -784,6 +848,15 @@ export async function runBuild(
         }
         if (id.startsWith('\0virtual:')) {
           return virtualModules.get(id.slice('\0virtual:'.length)) ?? null
+        }
+        if (id.startsWith('\0url:')) {
+          const filePath = id.slice('\0url:'.length)
+          const ref = this.emitFile({
+            type: 'asset',
+            name: basename(filePath),
+            source: readFileSync(filePath),
+          })
+          return `export default import.meta.ROLLUP_FILE_URL_${ref};\n`
         }
         const normalizedID = normalize(id)
         const overrideSource = sourceOverrides.get(normalizedID)
