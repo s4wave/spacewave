@@ -84,14 +84,16 @@ func TestInvalidationCostFollowsAffectedReaders(t *testing.T) {
 // measureInvalidation builds tc's readers and returns the cost of a catch-up
 // over one write to the active part.
 func measureInvalidation(t *testing.T, tc invalidationCase, affected int) invalidationCost {
-	// Seed the written key and one key per untouched part.
+	// Seed the written key and one key per untouched part in one commit.
 	_, engine := readsStore(t)
 	ctx := t.Context()
 	cache := &Cache{engine: engine}
-	seed(t, engine, "active")
+	seedKeys := make([]string, 0, tc.parts+1)
+	seedKeys = append(seedKeys, "active")
 	for p := range tc.parts {
-		seed(t, engine, fmt.Sprintf("quiet:%d", p))
+		seedKeys = append(seedKeys, fmt.Sprintf("quiet:%d", p))
 	}
+	seedBatch(t, engine, seedKeys)
 	partOf := func(key string) func(context.Context, world.WorldState) (any, error) {
 		return func(ctx context.Context, tx world.WorldState) (any, error) {
 			if _, err := tx.HasObject(ctx, key); err != nil {
@@ -148,29 +150,8 @@ func measureInvalidation(t *testing.T, tc invalidationCase, affected int) invali
 		return count
 	}
 
-	// Time a reader of the cache's lock beside each catch-up.
-	var waited atomic.Int64
-	stop := make(chan struct{})
-	probed := make(chan struct{})
-	go func() {
-		defer close(probed)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			started := time.Now()
-			cache.mtx.Lock()
-			cache.mtx.Unlock() //nolint:staticcheck // the probe only times the wait.
-			if wait := time.Since(started); int64(wait) > waited.Load() {
-				waited.Store(int64(wait))
-			}
-			runtime.Gosched()
-		}
-	}()
-
-	// Write the active part's key and catch up, 30 times.
+	// Write the active part's key and catch up, 30 times, without a
+	// concurrent lock-wait probe competing for scheduling during MemStats.
 	const rounds = 30
 	durs := make([]time.Duration, 0, rounds)
 	mallocs := make([]uint64, 0, rounds)
@@ -207,6 +188,33 @@ func measureInvalidation(t *testing.T, tc invalidationCase, affected int) invali
 			}
 		}
 		readAll("differs", affected, "part:active", "active", true)
+	}
+
+	// Time a reader of the cache's lock beside one catch-up after allocations
+	// have been measured.
+	var waited atomic.Int64
+	stop := make(chan struct{})
+	probed := make(chan struct{})
+	go func() {
+		defer close(probed)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			started := time.Now()
+			cache.mtx.Lock()
+			cache.mtx.Unlock() //nolint:staticcheck // the probe only times the wait.
+			if wait := time.Since(started); int64(wait) > waited.Load() {
+				waited.Store(int64(wait))
+			}
+			runtime.Gosched()
+		}
+	}()
+	seqno := rewrite(t, engine, "active")
+	if err := cache.Advance(ctx, seqno); err != nil {
+		t.Fatal(err)
 	}
 	close(stop)
 	<-probed
@@ -254,6 +262,28 @@ func measureInvalidation(t *testing.T, tc invalidationCase, affected int) invali
 	return invalidationCost{
 		p50: durs[rounds/2], p99: durs[rounds-1], lockWait: time.Duration(waited.Load()),
 		mallocs: mallocs[rounds/2], candidates: candidates, comparisons: counts[rounds/2],
+	}
+}
+
+// seedBatch creates every key in keys in a single transaction.
+func seedBatch(t *testing.T, engine world.Engine, keys []string) {
+	// Commit all seed objects together so large-part fixtures stay fast.
+	t.Helper()
+	ctx := t.Context()
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for _, key := range keys {
+		obj, err := tx.CreateObject(ctx, key, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.ReleaseObjectState(obj)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
