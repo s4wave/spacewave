@@ -10,6 +10,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -1002,6 +1003,7 @@ func TestEngineResourceOperationObserverPropagatesToTransactions(t *testing.T) {
 
 type worldStateOperationResourceContext struct {
 	ctx      context.Context
+	mtx      sync.Mutex
 	nextID   uint32
 	releases map[uint32]func()
 	invokers map[uint32]srpc.Invoker
@@ -1016,9 +1018,9 @@ func (c *worldStateOperationResourceContext) AddResource(mux srpc.Invoker, relea
 }
 
 func (c *worldStateOperationResourceContext) AddResourceValue(mux srpc.Invoker, _ any, releaseFn func()) (uint32, error) {
-
-	// Perform the action.
-	c.nextID++
+	// Guard resource registration maps against concurrent release and lookup.
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
 	if c.releases == nil {
 		c.releases = make(map[uint32]func())
 	}
@@ -1028,20 +1030,25 @@ func (c *worldStateOperationResourceContext) AddResourceValue(mux srpc.Invoker, 
 	if releaseFn == nil {
 		releaseFn = func() {}
 	}
+
+	// Assign a new resource ID and store its release and invoker hooks.
+	c.nextID++
 	c.releases[c.nextID] = releaseFn
 	c.invokers[c.nextID] = mux
 	return c.nextID, nil
 }
 
 func (c *worldStateOperationResourceContext) ReleaseResource(resourceID uint32) bool {
-
-	// Record releaseFn and ok.
+	// Remove the resource entry under the lock before invoking its release hook.
+	c.mtx.Lock()
 	releaseFn, ok := c.releases[resourceID]
 	if !ok {
+		c.mtx.Unlock()
 		return false
 	}
 	delete(c.releases, resourceID)
 	delete(c.invokers, resourceID)
+	c.mtx.Unlock()
 	releaseFn()
 	return true
 }
@@ -1051,7 +1058,10 @@ func (c *worldStateOperationResourceContext) GetResourceValue(uint32) (any, erro
 }
 
 func (c *worldStateOperationResourceContext) GetAttachedResource(resourceID uint32) (srpc.Client, error) {
+	// Snapshot the attached invoker under the lock.
+	c.mtx.Lock()
 	mux, ok := c.invokers[resourceID]
+	c.mtx.Unlock()
 	if !ok {
 		return nil, resource.ErrResourceNotFound
 	}
