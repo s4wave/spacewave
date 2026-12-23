@@ -588,6 +588,32 @@
         }
       }
     },
+    "a8f54a14503666d4614399abca8ca450e2e3eddfc964beca4c027fff6a2e3293": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/block/packcopy": {
+          "hash": "2574ee79a673a047ee9141db43962a8d035c8be4f646bf00357e3344fe037f66",
+          "generatedFiles": [
+            "db/block/packcopy/packcopy.pb.go",
+            "db/block/packcopy/packcopy.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/packcopy/packcopy.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/db/block/packcopy/world": {
+          "hash": "4bc49844acf3a65d0fa23500402309e1699236307d18a9fb1ef58df0b3870ef5",
+          "generatedFiles": [
+            "db/block/packcopy/world/world.pb.go",
+            "db/block/packcopy/world/world.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/packcopy/world/world.proto"
+          ]
+        }
+      }
+    },
     "c7c29dc8d864923c6dc00ae527effcc26825ae98ab7acd6080f6b5617a810437": {
       "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -2493,7 +2519,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy": {
-          "hash": "f8a6a2c696a8a5a32cf06f64cd25140b0f2ae99866892fb91809c4cb634256ae",
+          "hash": "eda5309070a23ea40776e5ae0b0c8f74a1c12bc0baa7f3f4421406f8e528f3a0",
           "generatedFiles": [
             "db/block/packcopy/packcopy.pb.go",
             "db/block/packcopy/packcopy.pb.ts"
@@ -2503,7 +2529,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy/world": {
-          "hash": "6a8300c6527dbcb2df263d9b5f3efb9783f428558ed66c50633ebd52041c625f",
+          "hash": "4fb276780d8b9829593fefa309ca7a374acbad54cdb7419abf5aff91852aa1ee",
           "generatedFiles": [
             "db/block/packcopy/world/world.pb.go",
             "db/block/packcopy/world/world.pb.ts"
@@ -5793,6 +5819,22 @@
           ],
           "protoFiles": [
             "core/provider/local/local.proto"
+          ]
+        }
+      }
+    },
+    "cd8d55d53f5cd57d73a8cef92375bb16e112fddf1eab7dab7d58b8683b2cfd43": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/block/packcopy/world": {
+          "hash": "4fb276780d8b9829593fefa309ca7a374acbad54cdb7419abf5aff91852aa1ee",
+          "generatedFiles": [
+            "db/block/packcopy/world/world.pb.go",
+            "db/block/packcopy/world/world.pb.ts"
+          ],
+          "protoFiles": [
+            "db/block/packcopy/world/world.proto"
           ]
         }
       }

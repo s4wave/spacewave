@@ -76,6 +76,24 @@ message WalkType {
   uint32 xfrm = 4;
 }
 
+// SavedType is a block type that stands alone, without a state file's header.
+message SavedType {
+  // Ctor is the Go type of the block.
+  string ctor = 1;
+  // Values is the Go type of the values of the tree the block belongs to, or
+  // empty for none.
+  string values = 2;
+  // ObjectRoot marks the root of an Object.
+  bool object_root = 3;
+  // Transforms holds the transform confs of the head the block belongs to, or
+  // is unset for a block with no transform. For a block of the World's own
+  // trees its root ref is the World root the block was reached from.
+  // ref: local scratch file of a copy
+  bucket.ObjectRef transforms = 4;
+  // TransformId selects the block's conf among Transforms.
+  uint32 transform_id = 5;
+}
+
 // WalkChunk is one part of a state file's frontier.
 message WalkChunk {
   // Nodes are blocks the walk read whose children wait in the frontier, each

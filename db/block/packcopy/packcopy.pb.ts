@@ -53,3 +53,62 @@ export const GraphRecords: MessageType<GraphRecords> =
     'packcopy.GraphRecords',
     () => [[1, 'records', 11, 1, GraphRecord.codec]],
   )
+
+/**
+ * FetchRow is one block a fetch pass has reached and not read, as a row of its
+ * queue in the scratch file.
+ *
+ * @generated from message packcopy.FetchRow
+ */
+export interface FetchRow {
+  /**
+   * Ref is the block.
+   * ref: local scratch file of a copy
+   */
+  ref?: BlockRef
+  /**
+   * Type is the number of the block's saved type, or 0 for no known type.
+   */
+  type?: number
+  /**
+   * Tries counts the failed reads of the block.
+   */
+  tries?: number
+  /**
+   * Leaf marks an undecoded block whose source recorded no refs.
+   */
+  leaf?: boolean
+}
+
+export const FetchRow: MessageType<FetchRow> =
+  /* @__PURE__ */ createMessageType<FetchRow>('packcopy.FetchRow', () => [
+    [1, 'ref', 11, 0, BlockRef.codec],
+    [2, 'type', 13],
+    [3, 'tries', 13],
+    [4, 'leaf', 8],
+  ])
+
+/**
+ * FetchHeld is a ref a fetch pass did not follow whose target the source holds,
+ * as a row of its queue in the scratch file.
+ *
+ * @generated from message packcopy.FetchHeld
+ */
+export interface FetchHeld {
+  /**
+   * Block is the block that holds the ref.
+   * ref: local scratch file of a copy
+   */
+  block?: BlockRef
+  /**
+   * Target is the block it names.
+   * ref: local scratch file of a copy
+   */
+  target?: BlockRef
+}
+
+export const FetchHeld: MessageType<FetchHeld> =
+  /* @__PURE__ */ createMessageType<FetchHeld>('packcopy.FetchHeld', () => [
+    [1, 'block', 11, 0, BlockRef.codec],
+    [2, 'target', 11, 0, BlockRef.codec],
+  ])

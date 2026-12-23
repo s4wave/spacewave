@@ -21,3 +21,28 @@ message GraphRecords {
   // Records are the pack's blocks.
   repeated GraphRecord records = 1;
 }
+
+// FetchRow is one block a fetch pass has reached and not read, as a row of its
+// queue in the scratch file.
+message FetchRow {
+  // Ref is the block.
+  // ref: local scratch file of a copy
+  block.BlockRef ref = 1;
+  // Type is the number of the block's saved type, or 0 for no known type.
+  uint32 type = 2;
+  // Tries counts the failed reads of the block.
+  uint32 tries = 3;
+  // Leaf marks an undecoded block whose source recorded no refs.
+  bool leaf = 4;
+}
+
+// FetchHeld is a ref a fetch pass did not follow whose target the source holds,
+// as a row of its queue in the scratch file.
+message FetchHeld {
+  // Block is the block that holds the ref.
+  // ref: local scratch file of a copy
+  block.BlockRef block = 1;
+  // Target is the block it names.
+  // ref: local scratch file of a copy
+  block.BlockRef target = 2;
+}

@@ -180,6 +180,50 @@ export const WalkType: MessageType<WalkType> =
   ])
 
 /**
+ * SavedType is a block type that stands alone, without a state file's header.
+ *
+ * @generated from message packcopy.world.SavedType
+ */
+export interface SavedType {
+  /**
+   * Ctor is the Go type of the block.
+   */
+  ctor?: string
+  /**
+   * Values is the Go type of the values of the tree the block belongs to, or
+   * empty for none.
+   */
+  values?: string
+  /**
+   * ObjectRoot marks the root of an Object.
+   */
+  objectRoot?: boolean
+  /**
+   * Transforms holds the transform confs of the head the block belongs to, or
+   * is unset for a block with no transform. For a block of the World's own
+   * trees its root ref is the World root the block was reached from.
+   * ref: local scratch file of a copy
+   */
+  transforms?: ObjectRef
+  /**
+   * TransformId selects the block's conf among Transforms.
+   */
+  transformId?: number
+}
+
+export const SavedType: MessageType<SavedType> =
+  /* @__PURE__ */ createMessageType<SavedType>(
+    'packcopy.world.SavedType',
+    () => [
+      [1, 'ctor', 9],
+      [2, 'values', 9],
+      [3, 'object_root', 8],
+      [4, 'transforms', 11, 0, ObjectRef.codec],
+      [5, 'transform_id', 13],
+    ],
+  )
+
+/**
  * WalkChunk is one part of a state file's frontier.
  *
  * @generated from message packcopy.world.WalkChunk
