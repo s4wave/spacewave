@@ -194,9 +194,7 @@ func TestDriverProviderConcurrentRace(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
 	for worker := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for round := range 40 {
 				idx := (worker + round) % len(dsns)
 				connector, err := drv.OpenConnector(dsns[idx])
@@ -233,7 +231,7 @@ func TestDriverProviderConcurrentRace(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errCh)

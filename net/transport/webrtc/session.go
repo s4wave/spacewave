@@ -1342,8 +1342,7 @@ func (s *sessionTracker) runSession(
 		if currConnState == webrtc.PeerConnectionStateFailed {
 			return true, s.unansweredSignal(sess, unread, unanswered, answerSent), errors.New("webrtc connection failed")
 		}
-		var retryErr *retryError
-		if errors.As(currFatalErr, &retryErr) {
+		if _, ok := errors.AsType[*retryError](currFatalErr); ok {
 			return true, s.unansweredSignal(sess, unread, unanswered, answerSent), currFatalErr
 		}
 		if currFatalErr != nil {

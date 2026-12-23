@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -196,9 +197,7 @@ func TestWalkChangedEntriesMatchesFullComparison(t *testing.T) {
 	}
 	for _, mutate := range mutations {
 		next := make(map[string][]byte)
-		for key, value := range contents[len(contents)-1] {
-			next[key] = value
-		}
+		maps.Copy(next, contents[len(contents)-1])
 		mutate(next)
 		contents = append(contents, next)
 	}
