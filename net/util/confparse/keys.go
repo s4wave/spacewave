@@ -116,12 +116,24 @@ func ParsePrivateKey(privKeyStr string) (crypto.PrivKey, error) {
 	return crypto.UnmarshalPrivateKey(data)
 }
 
-// MarshalPrivateKey marshals the private key in b58 format.
+// MarshalPrivateKey marshals the private key in b58 format, or PEM when key
+// carries a post-quantum PeerKeyBundle wrapper that raw key bytes cannot hold.
 func MarshalPrivateKey(key crypto.PrivKey) (string, error) {
+	// Treat a nil key as empty.
 	if key == nil {
 		return "", nil
 	}
 
+	// Preserve PeerKeyBundle and KEM key material via PEM.
+	if bpk, ok := key.(peer.BundlePrivKey); ok && bpk.GetKeyBundle().SizeVT() != 0 {
+		pemData, err := MarshalPrivateKeyPEM(key)
+		if err != nil {
+			return "", err
+		}
+		return string(pemData), nil
+	}
+
+	// Encode standalone private keys in base58.
 	data, err := crypto.MarshalPrivateKey(key)
 	if err != nil {
 		return "", err

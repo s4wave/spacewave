@@ -67,3 +67,37 @@ func testKeyTypes(t *testing.T, testFunc func(*testing.T, crypto.PrivKey, crypto
 		testFunc(t, priv, pub)
 	})
 }
+
+// TestParseBundlePrivKey verifies that MarshalPrivateKey and ParsePrivateKey
+// preserve a post-quantum PeerKeyBundle and KEM private key through PEM.
+func TestParseBundlePrivKey(t *testing.T) {
+	// Generate and wrap a post-quantum identity.
+	sigPriv, kemPriv, bundle, wantID, err := peer.GeneratePQIdentity(rand.Reader)
+	if err != nil {
+		t.Fatalf("GeneratePQIdentity: %v", err)
+	}
+	wrapped := peer.WrapBundlePrivKey(sigPriv, kemPriv, bundle)
+
+	// Round-trip through MarshalPrivateKey and ParsePrivateKey.
+	encoded, err := MarshalPrivateKey(wrapped)
+	if err != nil {
+		t.Fatalf("MarshalPrivateKey: %v", err)
+	}
+	parsed, err := ParsePrivateKey(encoded)
+	if err != nil {
+		t.Fatalf("ParsePrivateKey: %v", err)
+	}
+
+	// Verify the bundle wrapper, key equality, and peer ID survive intact.
+	if !parsed.Equals(wrapped) {
+		t.Fatal("parsed key does not equal wrapped BundlePrivKey")
+	}
+	bpk, ok := parsed.(peer.BundlePrivKey)
+	if !ok || bpk.GetKeyBundle().SizeVT() == 0 || bpk.GetKemPrivKey() == nil {
+		t.Fatalf("parsed key lost BundlePrivKey material: %T", parsed)
+	}
+	gotID, err := peer.IDFromPrivateKey(parsed)
+	if err != nil || gotID != wantID {
+		t.Fatalf("IDFromPrivateKey = (%s, %v), want %s", gotID, err, wantID)
+	}
+}

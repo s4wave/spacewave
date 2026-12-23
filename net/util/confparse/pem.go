@@ -5,6 +5,7 @@ import (
 
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/keypem"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // parsePublicKeyPEM parses the public key from a configuration.
@@ -43,8 +44,8 @@ func parsePrivateKeyPEM(privKeyDat []byte) (crypto.PrivKey, error) {
 		return nil, nil
 	}
 
-	// Parse the configured private key from its PEM data.
-	key, err := keypem.ParsePrivKeyPem(privKeyDat)
+	// Parse the configured private key and optional PQ bundle from PEM.
+	key, kemKey, bundle, err := keypem.ParseIdentityPem(privKeyDat)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +55,7 @@ func parsePrivateKeyPEM(privKeyDat []byte) (crypto.PrivKey, error) {
 		return nil, errors.New("no pem data found")
 	}
 
-	return key, nil
+	return peer.WrapBundlePrivKey(key, kemKey, bundle), nil
 }
 
 // MarshalPrivateKeyPEM marshals the private key in pem format.
