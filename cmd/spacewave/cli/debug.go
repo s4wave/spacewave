@@ -31,6 +31,7 @@ func newDebugCommand(_ func() cli_entrypoint.CliBus, upgrade *FormatUpgrade) *cl
 			newDebugMemoryProfileCommand(),
 			newDebugGoroutineProfileCommand(),
 			newDebugCacheStatsCommand(),
+			newDebugMetricsCommand(),
 			newDebugVolumeUsageCommand(),
 			newDebugVolumeCopyCommand(),
 			newDebugVolumePreviousGetCommand(),
