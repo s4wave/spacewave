@@ -30,11 +30,13 @@ var hostProducerPattern = regexp.MustCompile(`bldr/plugin/host/isojs\.|starpc/sr
 
 // transportTails match transport goroutines their owners do not join and that
 // cannot deliver once ExecutePlugin closed the transport: yamux's RTT ticker
-// waits for CloseChan, yamux's recv loop makes a no-op close call after
-// Session.Close joined it, and RwcConn's rxPump returns its read error into a
-// packet channel nobody reads. They may run at the return but must exit.
+// waits for CloseChan, yamux's sendLoop exits after Session.Close closes
+// shutdownCh without joining it, yamux's recv loop makes a no-op close call
+// after Session.Close joined it, and RwcConn's rxPump returns its read error
+// into a packet channel nobody reads. They may run at the return but must exit.
 var transportTails = []string{
 	"go-yamux/v5.(*Session).startMeasureRTT",
+	"go-yamux/v5.(*Session).sendLoop",
 	"go-yamux/v5.(*Session).close(",
 	"srpc.(*RwcConn).rxPump",
 }
