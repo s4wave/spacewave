@@ -14,6 +14,9 @@ const (
 	cancelEventIdent = 1
 	// deadlineEventIdent identifies the continuous-time deadline timer.
 	deadlineEventIdent = 2
+	// maxContinuousWait bounds one kernel timer. A later deadline, which a peer
+	// may place centuries away, takes several.
+	maxContinuousWait = 24 * time.Hour
 )
 
 // waitWallClock blocks until the wall clock reaches deadline, and reports false
@@ -52,7 +55,7 @@ func waitContinuous(ctx context.Context, deadline time.Time) (bool, error) {
 		Filter: unix.EVFILT_USER,
 		Flags:  unix.EV_ADD | unix.EV_CLEAR,
 	}}
-	if _, err := unix.Kevent(kq, register, nil, nil); err != nil {
+	if err := applyKevents(kq, register); err != nil {
 		return false, err
 	}
 
@@ -66,7 +69,7 @@ func waitContinuous(ctx context.Context, deadline time.Time) (bool, error) {
 			Filter: unix.EVFILT_USER,
 			Fflags: unix.NOTE_TRIGGER,
 		}}
-		_, _ = unix.Kevent(kq, trigger, nil, nil)
+		_ = applyKevents(kq, trigger)
 	})
 	defer func() {
 		if !stopTrigger() {
@@ -76,6 +79,8 @@ func waitContinuous(ctx context.Context, deadline time.Time) (bool, error) {
 
 	// Arm the timer for the time left and block until it or the user event
 	// fires. The wall clock decides, so a clock that stepped back waits again.
+	// NOTE_CRITICAL keeps power saving from delaying the timer, since the fence
+	// has only ClaimClockSkew to spare.
 	events := make([]unix.Kevent_t, 1)
 	for ctx.Err() == nil {
 		remaining := untilWallClock(deadline)
@@ -86,8 +91,8 @@ func waitContinuous(ctx context.Context, deadline time.Time) (bool, error) {
 			Ident:  deadlineEventIdent,
 			Filter: unix.EVFILT_TIMER,
 			Flags:  unix.EV_ADD | unix.EV_ONESHOT,
-			Fflags: unix.NOTE_MACH_CONTINUOUS_TIME,
-			Data:   int64((remaining + time.Millisecond - 1) / time.Millisecond),
+			Fflags: unix.NOTE_MACH_CONTINUOUS_TIME | unix.NOTE_CRITICAL,
+			Data:   continuousDelay(remaining),
 		}}
 		n, err := unix.Kevent(kq, timer, events, nil)
 		if err != nil && err != unix.EINTR {
@@ -98,4 +103,22 @@ func waitContinuous(ctx context.Context, deadline time.Time) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// continuousDelay returns the kernel timer's delay in milliseconds for a positive
+// remaining time. It rounds up so the timer never fires early, and is always
+// positive: the kernel fires a negative delay at once, which would spin the wait.
+func continuousDelay(remaining time.Duration) int64 {
+	return int64((min(remaining, maxContinuousWait)-1)/time.Millisecond) + 1
+}
+
+// applyKevents applies changes to kq without waiting for events. It retries an
+// interrupted call, which may not have applied them. Every change passed here is
+// safe to apply twice.
+func applyKevents(kq int, changes []unix.Kevent_t) error {
+	for {
+		if _, err := unix.Kevent(kq, changes, nil, nil); err != unix.EINTR {
+			return err
+		}
+	}
 }
