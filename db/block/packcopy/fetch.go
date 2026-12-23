@@ -34,6 +34,9 @@ type FetchResult struct {
 	// Queued is the blocks this run added to its queue less those it finished.
 	// It is negative once a resumed run has finished more than it added.
 	Queued int64
+	// Restarted is set when the saved queue held a type this build cannot
+	// load, so the pass began again from the roots.
+	Restarted bool
 	// Dropped counts the blocks no source served, by hole reason. The copy
 	// meets them again and lists them.
 	Dropped map[string]uint64
@@ -74,12 +77,14 @@ func Fetch(ctx context.Context, opts *FetchOptions) (*FetchResult, error) {
 		remote: remote,
 		result: FetchResult{Dropped: make(map[string]uint64)},
 	}
-	if err := f.queue.open(ctx, opts.Queue, opts.Typer); err != nil {
+	restarted, err := f.queue.open(ctx, opts.Queue, opts.Typer)
+	if err != nil {
 		return nil, errors.Wrap(err, "open the fetch queue")
 	}
+	f.result.Restarted = restarted
 
 	// Queue the roots, then sweep until nothing is left.
-	err := f.seed(ctx)
+	err = f.seed(ctx)
 	for err == nil {
 		var more bool
 		if more, err = f.step(ctx); !more {

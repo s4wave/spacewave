@@ -98,12 +98,13 @@ func (a *Args) runFetch(*cli.Context) error {
 // fetchFields describes a fetch result with the source counters.
 func (r *run) fetchFields(p *packcopy.FetchResult, opened *openedSources) logrus.Fields {
 	fields := logrus.Fields{
-		"local":    p.Local,
-		"fetched":  p.Fetched,
-		"queued":   p.Queued,
-		"stranded": p.Stranded,
-		"short":    p.Short,
-		"used":     r.meter.Used(),
+		"local":     p.Local,
+		"fetched":   p.Fetched,
+		"queued":    p.Queued,
+		"stranded":  p.Stranded,
+		"short":     p.Short,
+		"restarted": p.Restarted,
+		"used":      r.meter.Used(),
 	}
 	for reason, count := range p.Dropped {
 		fields["dropped-"+reason] = count

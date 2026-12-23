@@ -16,7 +16,7 @@ type SavingTyper interface {
 	// types have equal forms.
 	SaveType(typ any) ([]byte, error)
 	// LoadType rebuilds a saved type. It returns false for a type this build
-	// does not know.
+	// does not know, which restarts a saved queue.
 	LoadType(data []byte) (any, bool, error)
 }
 

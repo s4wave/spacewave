@@ -222,6 +222,52 @@ func TestFetchResumes(t *testing.T) {
 	}
 }
 
+// forgetfulTyper cannot load the type it saved for leaves.
+type forgetfulTyper struct{ lineTyper }
+
+// LoadType loads the root's type, which the nodes share, and no other.
+func (f forgetfulTyper) LoadType(data []byte) (any, bool, error) {
+	if string(data) != f.root {
+		return nil, false, nil
+	}
+	return string(data), true, nil
+}
+
+// TestFetchRestartsWithoutTypes stops a fetch at every request in turn, with a
+// typer that cannot load the types the queue saved, and checks that no run
+// drops a block for want of its type or reads one twice.
+func TestFetchRestartsWithoutTypes(t *testing.T) {
+	f := newFetchFixture(t, 8)
+	var fetched uint64
+	var restarts int
+	for run := 0; ; run++ {
+		if run > 2*f.blocks {
+			t.Fatal("the fetch does not end")
+		}
+		result, err := f.run(t, &rangeCounter{ObjectStore: f.client, limit: 1, err: ErrBudget}, func(o *FetchOptions) {
+			o.localBatch, o.remoteBatch = 5, 16
+			o.Typer = forgetfulTyper{lineTyper{root: "node"}}
+		})
+		fetched += result.Fetched
+		if result.Restarted {
+			restarts++
+		}
+		if len(result.Dropped) != 0 {
+			t.Fatalf("run %d dropped %v", run, result.Dropped)
+		}
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, ErrBudget) {
+			t.Fatal(err)
+		}
+	}
+	if restarts == 0 || fetched != uint64(f.blocks) {
+		t.Fatalf("%d restarts, fetched %d blocks in all, want %d", restarts, fetched, f.blocks)
+	}
+	f.checkCopy(t)
+}
+
 // TestFetchStopsAtProofs checks that a fetch does not go below a proven block,
 // and that one from a newer root reads only what that root adds.
 func TestFetchStopsAtProofs(t *testing.T) {

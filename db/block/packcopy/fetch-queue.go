@@ -112,20 +112,92 @@ type fetchQueue struct {
 	typer SavingTyper
 	// cursors are the last key taken from each lane, nil at its start.
 	cursors [laneCount][]byte
-	// types are the types by number, less one. A type this build cannot
-	// load is nil.
+	// types are the types by number, less one.
 	types []any
 	// typeIDs numbers the types by their saved form.
 	typeIDs map[string]uint32
 }
 
-// open binds the queue to store and loads its types.
-func (q *fetchQueue) open(ctx context.Context, store kvtx.Store, typer SavingTyper) error {
-	// Read the types in the order of their numbers.
-	q.store, q.typer, q.typeIDs = store, typer, make(map[string]uint32)
-	tx, err := store.NewTransaction(ctx, false)
+// open binds the queue to store and loads its types, and reports whether it
+// emptied the queue. A block read without its type can lose everything below
+// it, so a queue with a type that does not load starts again from the roots.
+// The walk then finds each block an earlier run read in the cache.
+func (q *fetchQueue) open(ctx context.Context, store kvtx.Store, typer SavingTyper) (bool, error) {
+	// Load the types.
+	q.store, q.typer = store, typer
+	loaded, err := q.loadTypes(ctx)
+	if err != nil || loaded {
+		return false, err
+	}
+
+	// Start again.
+	if err := q.reset(ctx); err != nil {
+		return false, errors.Wrap(err, "empty the queue")
+	}
+	return true, nil
+}
+
+// fetchResetSlice is the number of rows one transaction of a reset deletes.
+const fetchResetSlice = 16384
+
+// reset empties the queue in slices. The types go last: a reset that stops
+// partway leaves the type that did not load, so the next open resets again and
+// never resumes half a queue.
+func (q *fetchQueue) reset(ctx context.Context) error {
+	for _, kind := range []byte{
+		kindFetchSeen, kindFetchLocal, kindFetchRemote, kindFetchWaiting, kindFetchUndecoded, kindFetchHeld, kindFetchType,
+	} {
+		for {
+			n, err := q.deleteSlice(ctx, kind)
+			if err != nil {
+				return err
+			}
+			if n < fetchResetSlice {
+				break
+			}
+		}
+	}
+	q.types, q.typeIDs = nil, make(map[string]uint32)
+	return nil
+}
+
+// deleteSlice deletes up to fetchResetSlice rows of kind and returns how many.
+func (q *fetchQueue) deleteSlice(ctx context.Context, kind byte) (int, error) {
+	// Open the transaction.
+	tx, err := q.store.NewTransaction(ctx, true)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	defer tx.Discard()
+
+	// Collect the keys.
+	it := tx.Iterate(ctx, []byte{kind}, true, false)
+	defer it.Close()
+	var keys [][]byte
+	for len(keys) < fetchResetSlice && it.Next() {
+		keys = append(keys, bytes.Clone(it.Key()))
+	}
+	if err := it.Err(); err != nil {
+		return 0, err
+	}
+
+	// Delete them once the iterator is closed.
+	it.Close()
+	for _, key := range keys {
+		if err := tx.Delete(ctx, key); err != nil {
+			return 0, err
+		}
+	}
+	return len(keys), tx.Commit(ctx)
+}
+
+// loadTypes reads the saved types, and reports whether every one loaded.
+func (q *fetchQueue) loadTypes(ctx context.Context) (bool, error) {
+	// Read the types in the order of their numbers.
+	q.types, q.typeIDs = nil, make(map[string]uint32)
+	tx, err := q.store.NewTransaction(ctx, false)
+	if err != nil {
+		return false, err
 	}
 	defer tx.Discard()
 	it := tx.Iterate(ctx, []byte{kindFetchType}, true, false)
@@ -133,21 +205,24 @@ func (q *fetchQueue) open(ctx context.Context, store kvtx.Store, typer SavingTyp
 	for it.Next() {
 		data, err := it.ValueCopy(nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 
-		// Load the type. A block of a type that does not load is read
-		// untyped, by the refs its source lists.
+		// Load the type. A pass without a typer uses none.
 		var typ any
-		if typer != nil {
-			if typ, _, err = typer.LoadType(data); err != nil {
-				return errors.Wrap(err, "load a saved type")
+		if q.typer != nil {
+			var ok bool
+			if typ, ok, err = q.typer.LoadType(data); err != nil {
+				return false, errors.Wrap(err, "load a saved type")
+			}
+			if !ok {
+				return false, nil
 			}
 		}
 		q.types = append(q.types, typ)
 		q.typeIDs[string(data)] = uint32(len(q.types)) //nolint:gosec // few types.
 	}
-	return it.Err()
+	return true, it.Err()
 }
 
 // take returns the next rows of lane in key order, at most limit, without
@@ -340,10 +415,6 @@ func (q *fetchQueue) typeID(ctx context.Context, tx kvtx.Tx, typ any) (uint32, e
 		return 0, errors.Wrap(err, "save a type")
 	}
 	if id, ok := q.typeIDs[string(data)]; ok {
-		// Take the type itself in place of one that did not load.
-		if q.types[id-1] == nil {
-			q.types[id-1] = typ
-		}
 		return id, nil
 	}
 
