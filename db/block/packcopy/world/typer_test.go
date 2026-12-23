@@ -387,14 +387,32 @@ func TestTyperBatchesGraphReads(t *testing.T) {
 				t.Fatalf("loading the listing made %d reads, want 0", n)
 			}
 
-			// Another type set lists again rather than reuse the listing.
+			// A type no longer wanted leaves the listing, which saves without it.
+			delete(roots, "test/gamma")
+			dropped := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
 			roots["test/added"] = blob.NewBlobBlock
-			relisted := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
-			if _, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{relisted}), heads, roots, opts); err != nil {
+			fewer, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{dropped}), heads, roots, opts)
+			if err != nil {
 				t.Fatal(err)
 			}
+			for key, typeID := range fewer.objects {
+				if typeID == "test/gamma" {
+					t.Fatalf("object %s kept a type no longer wanted", key)
+				}
+			}
+
+			// A type the saved listing lacks is listed and joins the others.
+			roots["test/gamma"] = blob.NewBlobBlock
+			relisted := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
+			again, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{relisted}), heads, roots, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(again.objects, typer.objects) {
+				t.Fatalf("completed listing %v, want %v", again.objects, typer.objects)
+			}
 			if relisted.batchCalls.Load() == 0 {
-				t.Fatal("a changed type set reused the listing")
+				t.Fatal("the missing type was not listed")
 			}
 		})
 	}

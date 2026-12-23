@@ -154,8 +154,14 @@ func (s *volumeSource) GetStoredBlockBatch(ctx context.Context, refs []*block.Bl
 	return nil
 }
 
-// _ checks volumeSource implements packcopy.BatchSource and LocalSource.
+// LocateBlocks reports the blocks the Volume holds, in a transaction of its own.
+func (s *volumeSource) LocateBlocks(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	return s.blocks.GetBlockExistsBatch(ctx, refs)
+}
+
+// _ checks volumeSource implements packcopy.BatchSource, LocalSource and Locator.
 var (
+	_ packcopy.Locator     = (*volumeSource)(nil)
 	_ packcopy.BatchSource = (*volumeSource)(nil)
 	_ packcopy.LocalSource = (*volumeSource)(nil)
 )

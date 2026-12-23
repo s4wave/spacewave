@@ -128,7 +128,7 @@ func savableType(reg map[string]block.Ctor, typ any) bool {
 
 	// A transformer of a head's conf table is not one config a state file
 	// can name, so a resume types the block from its parent.
-	if nt.xfrmSet {
+	if nt.xfrmTable != nil {
 		return false
 	}
 

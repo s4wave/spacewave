@@ -573,9 +573,26 @@ func TestCatchUpSkipsProvenAndBuildsAccountStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dstAcct.Close()
-	preserved, err := PreserveAccountRows(ctx, srcAcct, dstAcct)
+	tx, err := dstAcct.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Set(ctx, []byte("so/deleted/head"), []byte("from an earlier pass")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PreserveAccountRows(ctx, store_kvtx_inmem.NewStore(), tx); err == nil {
+		t.Fatal("took the rows of a source without a private key")
+	}
+	preserved, err := PreserveAccountRows(ctx, srcAcct, tx)
 	if err != nil || preserved != 2 {
 		t.Fatalf("PreserveAccountRows = %d, %v; want 2", preserved, err)
+	}
+	if found, err := tx.Exists(ctx, []byte("so/deleted/head")); err != nil || found {
+		t.Fatalf("a row the source deleted is still there: %t, %v", found, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	_, client := s3test.New(t)

@@ -17,6 +17,7 @@ package packcopy_cli
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aperturerobotics/cli"
 	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
@@ -34,17 +35,30 @@ type World struct {
 	RootTypes packcopy_world.RootTypes
 }
 
-// Commands returns the copy, sample and fill-packs commands over a. A caller may add
-// flags to the copy command for what its World reads.
+// Commands returns the copy, fetch, verify, sample and fill-packs commands over
+// a. A caller may add flags to the first three for what its World reads.
 func (a *Args) Commands() []*cli.Command {
 	sample := &sampleArgs{}
 	fill := &fillMeasureArgs{}
+	verify := &verifyArgs{}
 	return []*cli.Command{
 		{
 			Name:   "copy",
 			Usage:  "run one pass, writing what no source could serve to the holes list",
-			Flags:  append(a.storeFlags(), a.copyFlags()...),
+			Flags:  slices.Concat(a.storeFlags(), a.copyFlags(), a.finishFlags()),
 			Action: a.runCopy,
+		},
+		{
+			Name:   "fetch",
+			Usage:  "read what a copy of the same roots will need into the measure cache, in the order of the source's packs, writing no pack",
+			Flags:  append(a.storeFlags(), a.copyFlags()...),
+			Action: a.runFetch,
+		},
+		{
+			Name:   "verify",
+			Usage:  "prove the clean store from its own packs, index and child lists, failing on a missing or damaged block and on a wrong ref",
+			Flags:  a.verifyFlags(verify),
+			Action: func(*cli.Context) error { return a.runVerify(verify) },
 		},
 		{
 			Name:   "sample",

@@ -27,6 +27,7 @@ import (
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
 	"github.com/s4wave/spacewave/db/s4db"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
+	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/sirupsen/logrus"
 )
 
@@ -59,6 +60,8 @@ const (
 var (
 	// proofsPrefix holds the proofs.
 	proofsPrefix = []byte("proof/")
+	// fetchPrefix holds the fetch pass's queue.
+	fetchPrefix = []byte("fetch/")
 	// meterKey holds the bytes read from the source, across runs.
 	meterKey = []byte("meter/used")
 	// targetKey holds the target the proofs describe.
@@ -111,7 +114,7 @@ type Args struct {
 	// SourceGap is the widest run of unwanted bytes a source range read spans.
 	SourceGap int64
 	// OutputAccountStore is the path to the rebuilt SQLite account store populated
-	// with preserved h/priv and so/ rows and collector child lists.
+	// with collector child lists, and at the finish with the account's rows.
 	OutputAccountStore string
 	// OutputAccountTable is the KV table name of OutputAccountStore.
 	OutputAccountTable string
@@ -137,6 +140,14 @@ type Args struct {
 	Holes string
 	// Store identifies the block store in the holes list.
 	Store string
+	// Finish stamps the output account store after a pass that proved every
+	// root, save for the holes AcceptHoles lists.
+	Finish bool
+	// AccountSource is the Volume file whose private key and SharedObject rows
+	// a finished copy takes.
+	AccountSource string
+	// AcceptHoles is a holes list of the blocks a finished copy may lack.
+	AcceptHoles string
 	// TypeListing is the World typer's listing file; empty puts it beside
 	// the scratch file.
 	TypeListing string
@@ -180,7 +191,7 @@ func (a *Args) storeFlags() []cli.Flag {
 		&cli.Float64Flag{Name: "source-rate", Usage: "fixed max requests/sec to the source S3/B2 bucket (stops on first 503 SlowDown)", Value: defaultSourceRate, Destination: &a.SourceRate},
 		&cli.StringFlag{Name: "measure-cache", Usage: "Step 0 work/measure.db SQLite cache, resolved before any local snapshot or B2 read", Destination: &a.MeasureCache},
 		&cli.Int64Flag{Name: "source-gap-bytes", Usage: "most unwanted bytes a source range read spans to join two blocks; zero uses the price of the source's service", Value: defaultSourceGap, Destination: &a.SourceGap},
-		&cli.StringFlag{Name: "output-account-store", Usage: "output SQLite account store to populate with preserved h/priv, so/ rows and collector child lists", Destination: &a.OutputAccountStore},
+		&cli.StringFlag{Name: "output-account-store", Usage: "output SQLite account store to populate with collector child lists", Destination: &a.OutputAccountStore},
 		&cli.StringFlag{Name: "output-account-table", Usage: "KV table of --output-account-store", Value: "kv", Destination: &a.OutputAccountTable},
 		&cli.StringFlag{Name: "bucket", Usage: "target bucket; the key comes from " + keyIDEnv + " and " + keyEnv, Destination: &a.Bucket, Required: true},
 		&cli.StringFlag{Name: "endpoint", Usage: "target S3 endpoint", Value: "https://s3.us-east-005.backblazeb2.com", Destination: &a.Endpoint},
@@ -190,7 +201,7 @@ func (a *Args) storeFlags() []cli.Flag {
 	}
 }
 
-// copyFlags binds the flags of the copy command.
+// copyFlags binds the flags the copy and fetch commands share.
 func (a *Args) copyFlags() []cli.Flag {
 	return append([]cli.Flag{
 		&cli.StringSliceFlag{Name: "root", Usage: "block to copy, as a b58 ref; repeat for each", Destination: &a.Roots},
@@ -198,10 +209,19 @@ func (a *Args) copyFlags() []cli.Flag {
 		&cli.StringSliceFlag{Name: "frames", Usage: "block frame file pulled from production; repeat for each", Destination: &a.Frames},
 		&cli.StringFlag{Name: "holes", Usage: "holes list to write, which block-export takes as it is", Value: "holes.txt", Destination: &a.Holes},
 		&cli.StringFlag{Name: "store", Usage: "block store name in the holes list", Value: "hyperline-world", Destination: &a.Store},
-		&cli.StringFlag{Name: "type-listing", Usage: "World object type listing saved for the next run; default: the scratch path plus .types", Destination: &a.TypeListing},
+		&cli.StringFlag{Name: "type-listing", Usage: "World object type listing an earlier version saved for the same head, which saves looking up its objects; default: the scratch path plus .types", Destination: &a.TypeListing},
 		&cli.IntFlag{Name: "reads", Usage: "block reads kept in flight", Value: packcopy.DefaultReads, Destination: &a.Reads},
 		&cli.IntFlag{Name: "uploads", Usage: "packs uploaded at once; each holds about 100 MiB of memory", Value: 8, Destination: &a.Uploads},
 	}, slices.Concat(a.Volume.flags(), a.FillPacks.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
+}
+
+// finishFlags binds the flags of the copy command that end a copy.
+func (a *Args) finishFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.BoolFlag{Name: "finish", Usage: "once the pass proves every root, stamp --output-account-store so its owner can open it, with the roots held", Destination: &a.Finish},
+		&cli.StringFlag{Name: "account-source", Usage: "Volume store file, bolt or SQLite, whose private key and SharedObject rows --finish copies; read with --volume-table or --volume-bucket", Destination: &a.AccountSource},
+		&cli.StringFlag{Name: "accept-holes", Usage: "holes --finish allows, as lines of a holes list; list only blocks confirmed missing from the source", Destination: &a.AcceptHoles},
+	}
 }
 
 // run holds what a command opened.
@@ -264,19 +284,8 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	}
 	indexPrefix := block_store_s3.PackIndexPrefix(a.StoreID)
 
-	// Reach the target bucket first so S3/B2 source can share credentials/defaults.
-	keyID, key := os.Getenv(keyIDEnv), os.Getenv(keyEnv)
-	if keyID == "" || key == "" {
-		return nil, errors.Errorf("set %s and %s", keyIDEnv, keyEnv)
-	}
-	endpoint, insecure := strings.CutPrefix(a.Endpoint, "http://")
-	r.objects, err = block_store_s3.BuildClient(&block_store_s3.ClientConfig{
-		Endpoint:    strings.TrimPrefix(endpoint, "https://"),
-		Region:      a.Region,
-		DisableSsl:  insecure,
-		Credentials: &block_store_s3.Credentials{AccessKeyId: keyID, SecretAccessKey: key},
-	})
-	if err != nil {
+	// Reach the target bucket.
+	if r.objects, err = a.targetClient(); err != nil {
 		return nil, err
 	}
 
@@ -291,8 +300,8 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	var sourcePricing *block_store_s3.Pricing
 	switch {
 	case a.SourceBucket != "":
-		srcKeyID := cmp.Or(os.Getenv(sourceKeyIDEnv), keyID)
-		srcKey := cmp.Or(os.Getenv(sourceKeyEnv), key)
+		srcKeyID := cmp.Or(os.Getenv(sourceKeyIDEnv), os.Getenv(keyIDEnv))
+		srcKey := cmp.Or(os.Getenv(sourceKeyEnv), os.Getenv(keyEnv))
 		srcEndpointRaw := cmp.Or(a.SourceEndpoint, a.Endpoint)
 		srcEndpoint, srcInsecure := strings.CutPrefix(srcEndpointRaw, "http://")
 		r.sourceObjects, err = block_store_s3.BuildClient(&block_store_s3.ClientConfig{
@@ -361,6 +370,21 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	return r, nil
 }
 
+// targetClient reaches the target bucket with the key in the environment.
+func (a *Args) targetClient() (*block_store_s3.Client, error) {
+	keyID, key := os.Getenv(keyIDEnv), os.Getenv(keyEnv)
+	if keyID == "" || key == "" {
+		return nil, errors.Errorf("set %s and %s", keyIDEnv, keyEnv)
+	}
+	endpoint, insecure := strings.CutPrefix(a.Endpoint, "http://")
+	return block_store_s3.BuildClient(&block_store_s3.ClientConfig{
+		Endpoint:    strings.TrimPrefix(endpoint, "https://"),
+		Region:      a.Region,
+		DisableSsl:  insecure,
+		Credentials: &block_store_s3.Credentials{AccessKeyId: keyID, SecretAccessKey: key},
+	})
+}
+
 // close releases what open opened, saving the byte count.
 func (r *run) close() {
 	// Close the stores, then their connections and index files.
@@ -415,29 +439,25 @@ func (a *Args) runCopy(*cli.Context) error {
 		return err
 	}
 
-	// Parse the roots.
-	values := a.Roots.Value()
-	roots := make([]*block.BlockRef, len(values))
-	for i, value := range values {
-		if roots[i], err = block.UnmarshalBlockRefB58(value); err != nil {
-			return errors.Wrap(err, "parse --root")
+	// Refuse an account store that would miss the child lists of the blocks the
+	// target already holds: a pass writes only those of the packs it adds.
+	if r.outputAccount != nil {
+		if err := a.checkLists(ctx, r); err != nil {
+			return err
 		}
 	}
 
-	// Read the World roots, which the copy also copies.
-	var heads []*bucket.ObjectRef
-	if a.World != nil {
-		if heads, err = a.World.Heads(ctx); err != nil {
-			return errors.Wrap(err, "read the world roots")
-		}
-		for _, head := range heads {
-			if !head.GetRootRef().GetEmpty() {
-				roots = append(roots, head.GetRootRef())
-			}
-		}
+	// Read the roots, and the holes a finished copy may have.
+	roots, heads, err := a.openRoots(ctx)
+	if err != nil {
+		return err
 	}
-	if len(roots) == 0 {
-		return errors.New("no root to copy: give --root or a World")
+	if a.Finish && (r.outputAccount == nil || a.AccountSource == "") {
+		return errors.New("--finish needs --output-account-store and --account-source")
+	}
+	accepted, err := readHoles(a.AcceptHoles, packcopy.ReasonMissing, packcopy.ReasonCorrupt)
+	if err != nil {
+		return errors.Wrap(err, "read --accept-holes")
 	}
 
 	// Write target packs in default-on graph order (writer.PackGraph).
@@ -452,46 +472,15 @@ func (a *Args) runCopy(*cli.Context) error {
 	}
 	defer opened.close()
 
-	// Type the blocks by the World read through the same sources, so a block
-	// a source serves without its refs is decoded rather than left a hole.
-	var typer packcopy.Typer
-	if a.World != nil {
-		listing := a.TypeListing
-		if listing == "" {
-			listing = a.Scratch + ".types"
-		}
-		wt, err := packcopy_world.NewWithOptions(ctx, r.le, packcopy.NewSourceStore(opened.sources), heads, a.World.RootTypes, &packcopy_world.Options{
-			Stats:       opened.stats,
-			ListingPath: listing,
-		})
-		if ferr := opened.flush(); ferr != nil {
-			r.le.WithError(ferr).Warn("flush measure cache after typing")
-		}
-		if err != nil {
-			return errors.Wrap(err, "type the world")
-		}
-		// An object of a type that failed to list would become a hole
-		// before any pack is written; stop so a rerun can list it.
-		if failed := wt.FailedTypes(); len(failed) != 0 {
-			return errors.Errorf("listing %d of %d object types failed, first %s; nothing was copied", len(failed), len(a.World.RootTypes), failed[0])
-		}
-		typer = wt
+	// Type the blocks. A nil World typer must stay a nil interface.
+	hidden, closeTyper, err := a.openTyper(ctx, r, opened, heads)
+	if err != nil {
+		return err
 	}
-
-	// Preserve h/priv and so/ rows into the rebuilt SQLite account store.
-	if r.outputAccount != nil {
-		if files := a.Volume.files.Value(); len(files) > 0 {
-			srcAcct, closeSrcAcct, err := a.Volume.openFile(ctx, files[0])
-			if err != nil {
-				return errors.Wrap(err, "open account snapshot for h/priv and so/ preservation")
-			}
-			preserved, perr := packcopy.PreserveAccountRows(ctx, srcAcct, r.outputAccount)
-			_ = closeSrcAcct()
-			if perr != nil {
-				return perr
-			}
-			r.le.WithField("rows", preserved).Info("preserved h/priv and so/ rows into output account store")
-		}
+	var typer packcopy.Typer
+	if hidden != nil {
+		defer closeTyper()
+		typer = hidden
 	}
 
 	// Write the holes list afresh: it records what this pass could not serve.
@@ -501,6 +490,7 @@ func (a *Args) runCopy(*cli.Context) error {
 	if err != nil {
 		return err
 	}
+	holes.accepted = accepted
 	defer holes.close()
 
 	// Record collector child lists in the output account store before each pack.
@@ -548,7 +538,144 @@ func (a *Args) runCopy(*cli.Context) error {
 		maps.Copy(fields, opened.stats())
 		r.le.WithFields(fields).Info("pass finished")
 	}
-	return err
+	if err != nil || !a.Finish {
+		return err
+	}
+
+	// Refuse an unfinished copy. A pass that ended without an error read all it
+	// could reach, so only its holes keep a root unproven.
+	if refused := holes.refusedCount(); refused != 0 {
+		return errors.Errorf("the copy is not finished: %d holes are not in --accept-holes", refused)
+	}
+	if !result.Complete && len(result.Holes) == 0 {
+		return errors.New("the copy is not finished: a root is unproven")
+	}
+
+	// Take the account's own rows from its Volume in the same transaction.
+	account, closeAccount, err := a.Volume.openFile(ctx, a.AccountSource)
+	if err != nil {
+		return errors.Wrap(err, "open --account-source")
+	}
+	defer closeAccount() //nolint:errcheck // opened read-only.
+	var rows int
+	if err := volume_kvtx.StampRebuiltStore(ctx, r.outputAccount, roots, func(tx kvtx.TxOps) error {
+		var err error
+		rows, err = packcopy.PreserveAccountRows(ctx, account, tx)
+		return err
+	}); err != nil {
+		return errors.Wrap(err, "stamp the output account store")
+	}
+	r.le.WithFields(logrus.Fields{"roots": len(roots), "account-rows": rows}).Info("finished the output account store")
+	return nil
+}
+
+// checkLists refuses an output account store without a child list beside a
+// target that holds blocks.
+func (a *Args) checkLists(ctx context.Context, r *run) error {
+	// Pass a store that holds lists.
+	held, err := volume_kvtx.HoldsChildLists(ctx, r.outputAccount)
+	if err != nil || held {
+		return err
+	}
+
+	// Look for any row of the target's index.
+	tx, err := r.targetIndex.NewTransaction(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	it := tx.Iterate(ctx, block_store_s3.PackIndexPrefix(a.StoreID), true, false)
+	defer it.Close()
+	if it.Next() {
+		return errors.New("--output-account-store holds no child list of the blocks the target holds; use the copy's own account store, or a new prefix, index and scratch file")
+	}
+	return it.Err()
+}
+
+// openRoots returns the blocks to copy: the --root refs and then the World's
+// roots, which it also returns as heads.
+func (a *Args) openRoots(ctx context.Context) ([]*block.BlockRef, []*bucket.ObjectRef, error) {
+	// Parse the --root refs.
+	values := a.Roots.Value()
+	roots := make([]*block.BlockRef, len(values))
+	var err error
+	for i, value := range values {
+		if roots[i], err = block.UnmarshalBlockRefB58(value); err != nil {
+			return nil, nil, errors.Wrap(err, "parse --root")
+		}
+		if roots[i].GetEmpty() {
+			return nil, nil, errors.New("--root is empty")
+		}
+	}
+
+	// Read the World roots.
+	var heads []*bucket.ObjectRef
+	if a.World != nil {
+		if heads, err = a.World.Heads(ctx); err != nil {
+			return nil, nil, errors.Wrap(err, "read the world roots")
+		}
+		for _, head := range heads {
+			if head.GetRootRef().GetEmpty() {
+				return nil, nil, errors.New("a World root is empty")
+			}
+			roots = append(roots, head.GetRootRef())
+		}
+	}
+	if len(roots) == 0 {
+		return nil, nil, errors.New("no root to copy: give --root or a World")
+	}
+	return roots, heads, nil
+}
+
+// openTyper types the blocks by the World read through the opened sources, so
+// a block a source serves without its refs is decoded rather than left a hole.
+// It returns nil when there is no World.
+func (a *Args) openTyper(ctx context.Context, r *run, opened *openedSources, heads []*bucket.ObjectRef) (*packcopy.HiddenRefs, func(), error) {
+	// Type each object the walk reaches from its World root. A listing saved
+	// for the same heads saves the lookups of a first copy.
+	if a.World == nil {
+		return nil, nil, nil
+	}
+	listing := cmp.Or(a.TypeListing, a.Scratch+".types")
+	typer, err := packcopy_world.NewWithOptions(ctx, r.le, packcopy.NewSourceStore(opened.sources), heads, a.World.RootTypes, &packcopy_world.Options{
+		Stats:       opened.stats,
+		ListingPath: listing,
+		Lookup:      true,
+	})
+	if ferr := opened.flush(); ferr != nil {
+		r.le.WithError(ferr).Warn("flush measure cache after typing")
+	}
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "type the world")
+	}
+
+	// Follow the refs a type hides to any block of the source's packs, of a
+	// Volume, which may hold blocks it has not uploaded, or of the fill packs.
+	if err := requireIndexed(ctx, r.source); err != nil {
+		typer.Close()
+		return nil, nil, err
+	}
+	stores := []packcopy.Locator{r.source}
+	for _, src := range opened.sources {
+		if held, ok := src.(packcopy.Locator); ok {
+			stores = append(stores, held)
+		}
+	}
+	opened.hidden = packcopy.NewHiddenRefs(typer, stores...)
+	return opened.hidden, typer.Close, nil
+}
+
+// requireIndexed refuses a source whose index has packs without block rows,
+// since a block only they hold would not be found.
+func requireIndexed(ctx context.Context, source *block_store_s3.PackStore) error {
+	unindexed, err := source.UnindexedPacks(ctx)
+	if err != nil {
+		return errors.Wrap(err, "load --source-index")
+	}
+	if unindexed != 0 {
+		return errors.Errorf("--source-index has %d packs that are not indexed; take a copy after they are", unindexed)
+	}
+	return nil
 }
 
 // openedSources holds the cache-first source chain, its write-through cache
@@ -567,6 +694,8 @@ type openedSources struct {
 	source *block_store_s3.PackStore
 	// remotes are the wrapped remote sources whose read counts are reported.
 	remotes []*packcopy.WriteThroughSource
+	// hidden follows the refs the World's types hide, nil without a World.
+	hidden *packcopy.HiddenRefs
 	// limiter is the S3/B2 request rate limiter, nil for SFTP.
 	limiter *packcopy.RateLimitedObjectStore
 	// closeFn closes every opened source in reverse order.
@@ -621,6 +750,10 @@ func (o *openedSources) stats() logrus.Fields {
 	// the local replica's hits, which are not cache hits.
 	if o.source != nil {
 		fields["remote-spanned"] = o.source.ReadCounts().Spanned
+	}
+	if o.hidden != nil {
+		fields["hidden-named"] = o.hidden.Named()
+		fields["hidden-followed"] = o.hidden.Followed()
 	}
 	if o.fill != nil {
 		maps.Copy(fields, o.fill.fields())

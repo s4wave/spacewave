@@ -67,6 +67,41 @@ func GetObjectMetadataBatch(ctx context.Context, ws world.WorldState, keys []str
 	return result, nil
 }
 
+// GetObjectTypeBatch returns the type of each object key, empty for none, in
+// one batched graph lookup. The result preserves the input key order.
+func GetObjectTypeBatch(ctx context.Context, ws world.WorldStateGraph, keys []string) ([]string, error) {
+	// Return no types when the caller supplies no object keys.
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	// Look up the type edges of every key, in the order of the keys.
+	filters := make([]world.GraphQuad, len(keys))
+	for i, key := range keys {
+		filters[i] = world.NewGraphQuadWithKeys(key, TypePred.String(), "", "")
+	}
+	quads, err := ws.LookupGraphQuadsBatch(ctx, filters, typeGraphLookupLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	// Take each key's first edge to a type object.
+	types := make([]string, len(keys))
+	for i := range quads {
+		for _, q := range quads[i] {
+			typeKey, err := world.GraphValueToKey(q.GetObj())
+			if err != nil {
+				return nil, err
+			}
+			if typeID, ok := strings.CutPrefix(typeKey, TypesPrefix); ok {
+				types[i] = typeID
+				break
+			}
+		}
+	}
+	return types, nil
+}
+
 // setTypeBatch updates result metadata from a type quad.
 func setTypeBatch(q world.GraphQuad, resultByKey map[string][]*ObjectMetadata) error {
 	// Ignore graph quads without both object endpoints.

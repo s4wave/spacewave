@@ -2,8 +2,10 @@ package packcopy
 
 import (
 	"context"
+	"slices"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/packfile"
 )
 
 // ReasonUndecodable is a block with unknown refs that its type does not
@@ -22,6 +24,27 @@ type Typer interface {
 	Decode(ctx context.Context, typ any, ref *block.BlockRef, data []byte) (dec Decoded, ok bool, err error)
 }
 
+// BatchTyper is a Typer that must read other blocks to decode some blocks, such
+// as a World's Object, whose root's type is in the World's graph. Prepare reads
+// for a batch of them together. A caller holds no batch of the copy's sources
+// open around Prepare, or around Decode of a block Waits names, since both read
+// through those sources.
+type BatchTyper interface {
+	Typer
+	// Waits reports whether Decode of data as typ reads other blocks.
+	Waits(typ any, data []byte) bool
+	// Prepare does those reads for blocks. Decode works without it.
+	Prepare(ctx context.Context, blocks []TypedData) error
+}
+
+// TypedData is a block's bytes with its type.
+type TypedData struct {
+	// Type is the block's type.
+	Type any
+	// Data is the block's stored bytes.
+	Data []byte
+}
+
 // Decoded is every ref a decoded block holds.
 type Decoded struct {
 	// Refs are the refs a walk follows, each with its type or nil.
@@ -30,6 +53,11 @@ type Decoded struct {
 	// their targets live and are recorded with the block, and no walk follows
 	// them.
 	Held []*block.BlockRef
+	// Named are other hashes the block's bytes hold in the encoding of a ref.
+	// Most are plain data. One that names a stored block shows a child that the
+	// type hides, as when a block is decoded by the wrong type. A walk follows
+	// none of them, save through HiddenRefs.
+	Named []*block.BlockRef
 }
 
 // IdentityEdges returns the refs a store records for the block, each by its
@@ -53,52 +81,99 @@ type TypedRef struct {
 	Type any
 }
 
-// typeBlock decodes a read block by the node's type. A block whose store knows
-// its refs keeps them with the held-only refs decoded from its bytes, and its
-// children gain their types. A block whose refs are unknown takes the decoded
-// refs, or stays a hole when its type cannot decode it.
-func (c *copier) typeBlock(ctx context.Context, n *node, stored *block.StoredBlock) (*block.StoredBlock, map[string]any, string, error) {
-	// An untyped block keeps what its store says.
-	if c.opts.Typer == nil || n.typ == nil {
-		if !stored.RefsSource.Recorded() {
-			return nil, nil, ReasonRefsUnknown, nil
-		}
-		return stored, nil, "", nil
-	}
-
-	// Decode the block by its type.
-	dec, ok, err := c.opts.Typer.Decode(ctx, n.typ, n.ref, stored.Data)
+// typeBlock decodes stored, the verified block ref, as typ. A block whose store
+// lists its refs keeps them, with any its bytes name and the list lacks, since a
+// recorded list may lack a child. It gains the held-only refs decoded from its
+// bytes, and its children gain their types. A block whose refs are unknown takes
+// the decoded refs, or stays a hole when its type cannot decode it.
+func typeBlock(ctx context.Context, typer Typer, typ any, ref *block.BlockRef, stored *block.StoredBlock) (*block.StoredBlock, map[string]any, string, error) {
+	dec, err := decodeTyped(ctx, typer, typ, ref, stored)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if !ok {
-		if !stored.RefsSource.Recorded() {
-			return nil, nil, ReasonUndecodable, nil
-		}
-		return stored, nil, "", nil
+	typed, kids, reason := applyDecoded(stored, dec, typer != nil && typ != nil)
+	return typed, kids, reason, nil
+}
+
+// decodeTyped decodes stored as typ, and returns nil for a block without a type
+// or one its type does not decode.
+func decodeTyped(ctx context.Context, typer Typer, typ any, ref *block.BlockRef, stored *block.StoredBlock) (*Decoded, error) {
+	if typer == nil || typ == nil {
+		return nil, nil
 	}
+	dec, ok, err := typer.Decode(ctx, typ, ref, stored.Data)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &dec, nil
+}
+
+// applyDecoded merges what a block's bytes say of its refs, nil when they were
+// not decoded, with what its store says, as typeBlock describes. typed is set
+// for a block that has a type.
+func applyDecoded(stored *block.StoredBlock, dec *Decoded, typed bool) (*block.StoredBlock, map[string]any, string) {
+	// A block that was not decoded keeps what its store says.
+	if dec == nil {
+		switch {
+		case stored.RefsSource.Recorded():
+			return stored, nil, ""
+		case typed:
+			return nil, nil, ReasonUndecodable
+		}
+		return nil, nil, ReasonRefsUnknown
+	}
+
+	// Type the children.
 	kids := make(map[string]any, len(dec.Refs))
 	for _, t := range dec.Refs {
 		if t.Type != nil && !t.Ref.GetEmpty() {
 			kids[t.Ref.MarshalString()] = t.Type
 		}
 	}
-	if stored.RefsSource.Recorded() {
-		// Add the held refs only the bytes name: a pack keeps none.
-		if len(dec.Held) != 0 {
-			held := *stored
-			held.HeldRefs = dec.Held
-			stored = &held
-		}
-		return stored, kids, "", nil
-	}
-
-	// Take the decoded refs in place of the unknown ones.
 	refs := make([]*block.BlockRef, 0, len(dec.Refs))
 	for _, t := range dec.Refs {
 		if !t.Ref.GetEmpty() {
 			refs = append(refs, t.Ref)
 		}
 	}
-	return &block.StoredBlock{Data: stored.Data, Refs: refs, HeldRefs: dec.Held, RefsSource: block.RefsAsserted}, kids, "", nil
+	if stored.RefsSource.Recorded() {
+		// Add the held refs only the bytes name, which a pack keeps none of,
+		// and the refs the list lacks.
+		lacks := lackedRefs(stored.Refs, refs)
+		if len(dec.Held) != 0 || len(lacks) != 0 {
+			full := *stored
+			full.HeldRefs = dec.Held
+			full.Refs = slices.Concat(stored.Refs, lacks)
+			stored = &full
+		}
+		return stored, kids, ""
+	}
+
+	// Take the decoded refs in place of the unknown ones.
+	return &block.StoredBlock{Data: stored.Data, Refs: refs, HeldRefs: dec.Held, RefsSource: block.RefsAsserted}, kids, ""
+}
+
+// lackedRefs returns the refs of want that have lacks.
+func lackedRefs(have, want []*block.BlockRef) []*block.BlockRef {
+	// Collect the refs held.
+	held := make(map[string]struct{}, len(have))
+	for _, ref := range have {
+		if !ref.GetEmpty() {
+			held[string(packfile.BlockKey(ref.GetHash()))] = struct{}{}
+		}
+	}
+
+	// Take the others, each once.
+	var out []*block.BlockRef
+	for _, ref := range want {
+		if ref.GetEmpty() {
+			continue
+		}
+		key := string(packfile.BlockKey(ref.GetHash()))
+		if _, ok := held[key]; !ok {
+			held[key] = struct{}{}
+			out = append(out, ref)
+		}
+	}
+	return out
 }

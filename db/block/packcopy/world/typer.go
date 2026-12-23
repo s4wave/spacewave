@@ -38,10 +38,14 @@ type Options struct {
 	// and completion logs.
 	Stats func() logrus.Fields
 	// ListingPath, when set, is the type listing file. A listing saved there
-	// for the same heads and types is read instead of listing again, and a
+	// for the same heads is read, and only the types it lacks are listed. A
 	// listing in which no type failed is saved there. The heads must be
 	// pinned: a listing of a moving head is stale on the next run.
 	ListingPath string
+	// Lookup types each Object when the walk reaches it, from the World root
+	// the walk came from, in place of listing every object of the head. It
+	// reads a listing saved at ListingPath for the same heads and saves none.
+	Lookup bool
 }
 
 // RootTypes maps an object type ID to the constructor of its root block.
@@ -51,23 +55,34 @@ type RootTypes map[string]block.Ctor
 type Typer struct {
 	// le logs what the typer cannot type.
 	le *logrus.Entry
+	// store serves the World's blocks to the type lookups.
+	store block.StoreOps
+	// ctx ends the type lookups' World snapshots.
+	ctx context.Context
+	// lookup types an Object no listing names from its World root.
+	lookup bool
 	// worlds holds the type of each World root by marshaled ref.
 	worlds map[string]*nodeType
-	// objects holds each object's type ID by key.
+	// objects holds the type ID of each object of the head by key. With
+	// lookup set it may lack objects.
 	objects map[string]string
+	// head is the World root objects were listed from.
+	head *worldRoot
 	// roots maps object types to their root constructors.
 	roots RootTypes
 	// failed lists, sorted, the types whose listing failed in New. Their
 	// unlisted objects stay untyped.
 	failed []string
 
-	// mtx guards xfrms and untyped.
+	// mtx guards xfrms, untyped and worldRoots.
 	mtx sync.Mutex
 	// xfrms caches transformers by marshaled config.
 	xfrms map[string]block.Transformer
 	// untyped counts the sightings of refs left without a type, by reason. A
 	// block reached from several holders counts once per holder.
 	untyped map[string]uint64
+	// worldRoots holds each World root by marshaled ref.
+	worldRoots map[string]*worldRoot
 }
 
 // nodeType is the type of one block: what constructs it, what decodes its
@@ -79,15 +94,18 @@ type nodeType struct {
 	xfrm block.Transformer
 	// xfrmConf is the config xfrm was built from, nil for none.
 	xfrmConf *block_transform.Config
-	// xfrmSet marks a transformer of a head that lists earlier transform
-	// confs, which resolves the transform id of each ref below it. A state
-	// file names a transform by one config, so it does not save such a type:
-	// a resume types the block again from its parent.
-	xfrmSet bool
+	// xfrmTable holds the transform confs of a head that lists earlier ones,
+	// whose transformer resolves the transform id of each ref below it, or
+	// is nil. A state file names a transform by one config, so it does not
+	// save such a type: a resume types the block again from its parent.
+	xfrmTable *bucket.ObjectRef
 	// values constructs the values of the tree, nil for none.
 	values block.Ctor
 	// objectRoot marks the root of an Object, typed by the object's type.
 	objectRoot bool
+	// world is the World root a block of the World's own trees was reached
+	// from, nil for an Object's root and the blocks under it.
+	world *worldRoot
 }
 
 // Kinds of block Kind reports.
@@ -169,48 +187,63 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		return nil, errors.New("no World head")
 	}
 	t := &Typer{
-		le:      le,
-		worlds:  make(map[string]*nodeType, len(heads)),
-		objects: make(map[string]string),
-		roots:   roots,
-		xfrms:   make(map[string]block.Transformer),
-		untyped: make(map[string]uint64),
+		le:         le,
+		store:      store,
+		ctx:        ctx,
+		lookup:     opts != nil && opts.Lookup,
+		worlds:     make(map[string]*nodeType, len(heads)),
+		objects:    make(map[string]string),
+		roots:      roots,
+		xfrms:      make(map[string]block.Transformer),
+		untyped:    make(map[string]uint64),
+		worldRoots: make(map[string]*worldRoot, len(heads)),
 	}
 	for _, h := range heads {
 		if h.GetRootRef().GetEmpty() {
 			continue
 		}
-		xfrm, set, err := t.headTransformer(h, h.GetRootRef())
+		xfrm, table, err := t.headTransformer(h, h.GetRootRef())
 		if err != nil {
 			return nil, err
 		}
-		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{ctor: world_block.NewWorldBlock, xfrm: xfrm, xfrmConf: h.GetTransformConf(), xfrmSet: set}
+		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{ctor: world_block.NewWorldBlock, xfrm: xfrm, xfrmConf: h.GetTransformConf(), xfrmTable: table, world: t.worldRoot(h)}
 	}
 	head := heads[0]
+	t.head = t.worldRoot(head)
 
-	// Read a listing saved for these heads and types, listing again when it
-	// is missing, stale or damaged.
+	// Read a listing saved for these heads, and list only the types it lacks.
+	// List every type when it is missing, stale or damaged.
 	sortedTypes := slices.Sorted(maps.Keys(roots))
+	unlisted := sortedTypes
 	var listingPath string
 	if opts != nil {
 		listingPath = opts.ListingPath
 	}
 	if listingPath != "" {
 		start := time.Now()
-		objects, err := loadTypeListing(listingPath, heads, sortedTypes)
+		objects, missing, err := loadTypeListing(listingPath, heads, sortedTypes)
 		if err != nil {
 			le.WithError(err).WithField("path", listingPath).Warn("read the type listing file; listing again")
 		}
 		if objects != nil {
 			t.objects = objects
+			unlisted = missing
 			le.WithFields(logrus.Fields{
-				"objects": len(objects),
-				"types":   len(roots),
-				"path":    listingPath,
-				"took":    time.Since(start).Round(time.Millisecond).String(),
+				"objects":  len(objects),
+				"types":    len(roots),
+				"unlisted": unlisted,
+				"path":     listingPath,
+				"took":     time.Since(start).Round(time.Millisecond).String(),
 			}).Info("read the world's object types from the listing file")
-			return t, nil
+			if len(unlisted) == 0 {
+				return t, nil
+			}
 		}
+	}
+
+	// Leave the other objects to their lookups.
+	if t.lookup {
+		return t, nil
 	}
 
 	// Open a snapshot of the head with a decoded block cache.
@@ -235,7 +268,7 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		statsFn = opts.Stats
 	}
 
-	// Read every requested type using the World's batched graph scanner while
+	// Read every unlisted type using the World's batched graph scanner while
 	// logging periodic progress with optional cache and remote counters.
 	start := time.Now()
 	lastLog := start
@@ -243,7 +276,7 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 	if !ok {
 		return nil, errors.Errorf("world snapshot tx %T does not implement ReadObjectTypes", tx)
 	}
-	objects, failed, err := reader.ReadObjectTypes(ctx, sortedTypes, func(p world_block.ObjectTypeProgress) {
+	objects, failed, err := reader.ReadObjectTypes(ctx, unlisted, func(p world_block.ObjectTypeProgress) {
 		// Throttle progress logs to interval.
 		now := time.Now()
 		if now.Sub(lastLog) < interval {
@@ -272,8 +305,8 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		return nil, err
 	}
 
-	// Store the resolved object map and log the completion summary.
-	t.objects = objects
+	// Add the resolved objects to the listed ones and log the summary.
+	maps.Copy(t.objects, objects)
 	t.failed = failed
 	fields := logrus.Fields{
 		"objects":      len(t.objects),
@@ -335,8 +368,18 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 		return dec, false, nil
 	}
 
-	// A type that cannot hold refs is a leaf.
+	// A type that cannot hold refs is a leaf. Look for hashes in its bytes,
+	// since the type may be wrong. Bytes the transform refuses may hide any.
 	if !holdsRefs(nt.ctor()) {
+		if nt.xfrm != nil {
+			plain, err := nt.xfrm.DecodeBlock(data)
+			if err != nil {
+				t.count("undecodable leaf bytes")
+				return dec, false, nil
+			}
+			data = plain
+		}
+		dec.Named = namedRefs(data, nil)
 		return dec, true, nil
 	}
 
@@ -360,7 +403,7 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 		t.count("refs not extracted")
 		return dec, false, nil
 	}
-	kids, err := t.children(blk, nt, nt.values)
+	kids, err := t.children(ctx, blk, nt, nt.values)
 	if err != nil {
 		return dec, false, err
 	}
@@ -391,6 +434,16 @@ func (t *Typer) Decode(ctx context.Context, typ any, ref *block.BlockRef, data [
 			dec.Held = append(dec.Held, r)
 		}
 	}
+
+	// Look for hashes that none of them names.
+	known := make(map[string]struct{}, len(dec.Refs)+len(dec.Held))
+	for _, r := range dec.Refs {
+		known[block.IdentityRef(r.Ref).MarshalString()] = struct{}{}
+	}
+	for _, r := range dec.Held {
+		known[block.IdentityRef(r).MarshalString()] = struct{}{}
+	}
+	dec.Named = namedRefs(data, known)
 	return dec, true, nil
 }
 
@@ -404,12 +457,12 @@ func holdsRefs(blk any) bool {
 }
 
 // children returns the typed children of a decoded block.
-func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.TypedRef, error) {
+func (t *Typer) children(ctx context.Context, blk any, nt *nodeType, values block.Ctor) ([]packcopy.TypedRef, error) {
 	// Objects declare their roots' types through the World graph. Only tree
 	// blocks pass the tree's value constructor down.
 	switch b := blk.(type) {
 	case *world_block.Object:
-		return t.objectRoot(b, nt)
+		return t.objectRoot(ctx, b, nt)
 	case *kvtx_block.KeyValueStore, *kvtx_block_iavl.Node, *kvtx_block_okra.Root, *kvtx_block_okra.Page,
 		*kvtx_block_pagetree.Root, *kvtx_block_pagetree.Page:
 	default:
@@ -443,7 +496,7 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 			if err != nil {
 				return nil, errors.Wrapf(err, "ref %s", ref.MarshalString())
 			}
-			out = append(out, packcopy.TypedRef{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmSet: nt.xfrmSet, values: values}})
+			out = append(out, packcopy.TypedRef{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmTable: nt.xfrmTable, values: values, world: nt.world}})
 		}
 	}
 
@@ -458,7 +511,7 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 				continue
 			}
 			subValues := kvtx_block.SubTreeValues(blk, id, values)
-			kids, err := t.children(sub, nt, subValues)
+			kids, err := t.children(ctx, sub, nt, subValues)
 			if err != nil {
 				return nil, err
 			}
@@ -469,7 +522,7 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 }
 
 // objectRoot returns an Object's root, typed by the object's type.
-func (t *Typer) objectRoot(o *world_block.Object, nt *nodeType) ([]packcopy.TypedRef, error) {
+func (t *Typer) objectRoot(ctx context.Context, o *world_block.Object, nt *nodeType) ([]packcopy.TypedRef, error) {
 	// A root in another bucket is not a ref of this block.
 	root := o.GetRootRef()
 	if root.GetRootRef().GetEmpty() || root.GetBucketId() != "" {
@@ -482,8 +535,11 @@ func (t *Typer) objectRoot(o *world_block.Object, nt *nodeType) ([]packcopy.Type
 	}
 
 	// Type the root by the object's type.
-	typeID, ok := t.objects[o.GetKey()]
-	if !ok {
+	typeID, err := t.objectType(ctx, o.GetKey(), nt.world)
+	if err != nil {
+		return nil, errors.Wrapf(err, "type of object %s", o.GetKey())
+	}
+	if typeID == "" {
 		t.count("object without a listed type")
 		return []packcopy.TypedRef{{Ref: ref}}, nil
 	}
@@ -496,32 +552,33 @@ func (t *Typer) objectRoot(o *world_block.Object, nt *nodeType) ([]packcopy.Type
 	// Decode the root with its own transform confs when the root declares
 	// them, and otherwise under the conf its ref names among the holder's.
 	if root.HasTransformTable() {
-		xfrm, set, err := t.headTransformer(root, ref)
+		xfrm, table, err := t.headTransformer(root, ref)
 		if err != nil {
 			return nil, err
 		}
-		return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: root.GetTransformConf(), xfrmSet: set, objectRoot: true}}}, nil
+		return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: root.GetTransformConf(), xfrmTable: table, objectRoot: true}}}, nil
 	}
 	xfrm, err := block.ResolveRefTransformer(nt.xfrm, ref)
 	if err != nil {
 		return nil, errors.Wrapf(err, "object root %s", ref.MarshalString())
 	}
-	return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmSet: nt.xfrmSet, objectRoot: true}}}, nil
+	return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmTable: nt.xfrmTable, objectRoot: true}}}, nil
 }
 
 // headTransformer returns the transformer of the block ref names under the
-// transform confs of head, and whether head lists earlier confs: the head's
-// conf for a ref without a transform id, and the conf the id names
-// otherwise. The transformer of a conf table is built once per table.
-func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (block.Transformer, bool, error) {
+// transform confs of head, and the table of those confs, or nil when head
+// lists no earlier ones: the head's conf for a ref without a transform id, and
+// the conf the id names otherwise. The transformer of a conf table is built
+// once per table.
+func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (block.Transformer, *bucket.ObjectRef, error) {
 	// A head with one conf and no id reads as its conf alone.
 	if head.GetTransformConfId() == 0 && len(head.GetEarlierTransformConfs()) == 0 {
 		xfrm, err := t.transformer(head.GetTransformConf())
 		if err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		xfrm, err = block.ResolveRefTransformer(xfrm, ref)
-		return xfrm, false, err
+		return xfrm, nil, err
 	}
 
 	// Key the cache by the bytes of the conf table.
@@ -532,7 +589,7 @@ func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (bl
 	}
 	data, err := table.MarshalVT()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	key := "head:" + string(data)
 
@@ -543,7 +600,7 @@ func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (bl
 		set, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: t.le}, transform_all.BuildFactorySet(), table)
 		if err != nil {
 			t.mtx.Unlock()
-			return nil, false, errors.Wrap(err, "build world transform")
+			return nil, nil, errors.Wrap(err, "build world transform")
 		}
 		xfrm = set
 		t.xfrms[key] = xfrm
@@ -552,7 +609,7 @@ func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (bl
 
 	// Resolve the conf the ref names.
 	xfrm, err = block.ResolveRefTransformer(xfrm, ref)
-	return xfrm, true, err
+	return xfrm, table, err
 }
 
 // transformer returns the transformer for conf, built once per config.
@@ -584,5 +641,8 @@ func (t *Typer) count(reason string) {
 	t.mtx.Unlock()
 }
 
-// _ is a type assertion.
-var _ packcopy.Typer = (*Typer)(nil)
+// _ checks the interfaces a copy finds on its Typer.
+var (
+	_ packcopy.SavingTyper = (*Typer)(nil)
+	_ packcopy.BatchTyper  = (*Typer)(nil)
+)

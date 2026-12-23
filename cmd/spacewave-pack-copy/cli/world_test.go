@@ -221,8 +221,8 @@ func TestCommandTypesWorld(t *testing.T) {
 		t.Fatalf("holes list without the World: %q, %v", list, err)
 	}
 
-	// A cache holding only the World's root cannot list the object types, so
-	// the copy stops before it writes rather than holing every object.
+	// A cache holding only the World's root leaves the blocks below it holes,
+	// and a run with every block then completes the same copy.
 	starvedPath := filepath.Join(dir, "starved.db")
 	starvedStore, err := store_kvtx_sqlite.Open(ctx, starvedPath, "scratch")
 	if err != nil {
@@ -248,8 +248,32 @@ func TestCommandTypesWorld(t *testing.T) {
 	}
 	starved := newArgs("starved", &World{Heads: heads, RootTypes: rootTypes})
 	starved.MeasureCache = starvedPath
-	if err := starved.runCopy(nil); err == nil || !strings.Contains(err.Error(), "object types failed") {
-		t.Fatalf("starved copy: %v, want the failed types", err)
+	starved.OutputAccountStore = filepath.Join(dir, "starved-account.db")
+	starved.Finish = true
+	starved.AccountSource = newAccountSource(t, dir)
+	starved.Volume.table = "kv"
+	if err := starved.runCopy(nil); err == nil || !strings.Contains(err.Error(), "--accept-holes") {
+		t.Fatalf("finish a copy with holes: %v", err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || !bytes.Contains(list, []byte(" missing\n")) {
+		t.Fatalf("holes list of the starved copy: %q, %v", list, err)
+	}
+
+	// Accepting those holes finishes it.
+	starved.AcceptHoles = filepath.Join(dir, "accepted.txt")
+	if err := os.Rename(holes, starved.AcceptHoles); err != nil {
+		t.Fatal(err)
+	}
+	if err := starved.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	starved.AcceptHoles = ""
+	starved.MeasureCache = cachePath
+	if err := starved.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("holes list of the fed copy: %q, %v", list, err)
 	}
 
 	// With the World but no root types, the World's own tree is copied and
@@ -475,6 +499,93 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 		t.Fatalf("run2 made %d remote source GETs after cache warm-up, want 0", run2Gets)
 	}
 
+	// Fetch the World into a fresh measure cache. A copy after it reads nothing
+	// from the source, and neither does a second fetch.
+	sourceGets.Store(0)
+	fetched := newRunArgs("fetched")
+	fetched.MeasureCache = filepath.Join(dir, "measure-fetched.db")
+	fetched.OutputAccountStore = filepath.Join(dir, "account.db")
+	fetched.Finish = true
+	fetched.AccountSource = newAccountSource(t, dir)
+	fetched.Volume.table = "kv"
+	if err := fetched.runFetch(nil); err != nil {
+		t.Fatal(err)
+	}
+	fetchGets := sourceGets.Load()
+	// The World's change log is a list whose links are read one by one, so it
+	// may cost a request a revision. The rest must share requests.
+	if fetchGets == 0 || uint64(fetchGets) >= totalBlocks/2 {
+		t.Fatalf("the fetch made %d source GETs for %d blocks, want fewer than half", fetchGets, totalBlocks)
+	}
+	if err := fetched.runFetch(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := fetched.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("holes after the fetch: %q, %v", list, err)
+	}
+	if gets := sourceGets.Load(); gets != fetchGets {
+		t.Fatalf("the copy after the fetch made %d source GETs, want 0", gets-fetchGets)
+	}
+
+	// The copy verifies from its own files. A second pass downloads no pack
+	// again, and fails once a child list lost its refs.
+	verify := func(name string) error {
+		check := *fetched
+		check.Scratch = filepath.Join(dir, name)
+		return check.runVerify(&verifyArgs{packs: filepath.Join(dir, "mirror")})
+	}
+	if err := verify("verify-good"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify("verify-good"); err == nil {
+		t.Fatal("verify took the scratch file of another pass")
+	}
+	unset := *fetched
+	unset.Roots = *cli.NewStringSlice("")
+	if err := unset.runVerify(&verifyArgs{packs: filepath.Join(dir, "mirror")}); err == nil {
+		t.Fatal("verify took an empty root")
+	}
+	unsafe := *fetched
+	unsafe.Scratch = filepath.Join(dir, "verify-unsafe")
+	unsafe.AcceptHoles = filepath.Join(dir, "unsafe.txt")
+	if err := os.WriteFile(unsafe.AcceptHoles, []byte("hyperline-world 00 "+packcopy.FaultList+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unsafe.runVerify(&verifyArgs{packs: filepath.Join(dir, "mirror")}); err == nil || !strings.Contains(err.Error(), "may be accepted") {
+		t.Fatalf("verify accepted a wrong child list: %v", err)
+	}
+	foreign := *fetched
+	foreign.Scratch = filepath.Join(dir, "verify-foreign")
+	foreign.SourceIndex = foreign.TargetIndex
+	if err := foreign.runVerify(&verifyArgs{packs: filepath.Join(dir, "mirror")}); err == nil || !strings.Contains(err.Error(), "own index") {
+		t.Fatalf("verify took the copy's own index as the source's: %v", err)
+	}
+	fresh := *fetched
+	fresh.OutputAccountStore = filepath.Join(dir, "fresh-account.db")
+	if err := fresh.runCopy(nil); err == nil || !strings.Contains(err.Error(), "holds no child list") {
+		t.Fatalf("copy into an account store without the target's lists: %v", err)
+	}
+	account, err := store_kvtx_sqlite.OpenWithPragmas(ctx, fetched.OutputAccountStore, "kv", store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = packcopy.RecordChildLists(ctx, account, []*block.PutBatchEntry{{Ref: head.GetRootRef()}})
+	if cerr := account.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verify("verify-bad"); err == nil || !strings.Contains(err.Error(), "1 faults,") {
+		t.Fatalf("verify of a copy whose root lost its child list: %v", err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || !bytes.HasSuffix(list, []byte(" "+packcopy.FaultList+"\n")) {
+		t.Fatalf("faults list: %q, %v", list, err)
+	}
+
 	// Run 3: copy with a fresh measure cache and a local replica holding the
 	// first half of each source pack, as a copy cut short would. The replica
 	// serves the blocks its files hold, the bucket serves the blocks past
@@ -569,4 +680,30 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 		t.Fatalf("fill-packs left %v of %v rows as misses with a filled measure cache", fields["miss-rows"], fields["index-rows"])
 	}
 	t.Logf("fill-packs: %v", fields)
+}
+
+// newAccountSource writes a Volume file that holds a private key.
+func newAccountSource(t *testing.T, dir string) string {
+	// Create the file.
+	t.Helper()
+	path := filepath.Join(dir, "source-account.db")
+	store, err := store_kvtx_sqlite.OpenWithPragmas(t.Context(), path, "kv", store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// Write the key.
+	tx, err := store.NewTransaction(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Set(t.Context(), []byte("h/priv"), []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

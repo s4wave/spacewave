@@ -37,9 +37,9 @@ func (a *localPacksArgs) flags() []cli.Flag {
 // through PackDir, and the index's rows are only read. Its blocks are read,
 // not held, so they prove nothing about the target.
 //
-// A block the index does not place, a pack whose file is absent, a range the
-// file does not hold, bytes that fail the block's hash and any read error
-// answer no block, so the next source reads it. Concurrent reads of one block
+// A block the index does not place and a pack whose file is absent answer no
+// block. Any other failed read answers its error, so a block no later source
+// serves either is not taken for one the source lacks. Concurrent reads of one block
 // share one range read, as the PackStore's readPlaced does for any batch.
 type localPacks struct {
 	// src reads the blocks, withholding the refs --unknown-refs lists.
@@ -49,11 +49,15 @@ type localPacks struct {
 	// dir serves the pack files.
 	dir *packcopy.PackDir
 
+	// strict is for a caller with no other source: an absent pack is an error
+	// too, and the reads count as remote, which are tried again.
+	strict bool
+
 	// hits counts the blocks served.
 	hits atomic.Uint64
 	// hitBytes counts their bytes, which the bucket would have served.
 	hitBytes atomic.Uint64
-	// errs counts the reads that failed and fell through.
+	// errs counts the failed reads.
 	errs atomic.Uint64
 }
 
@@ -89,43 +93,56 @@ func (a *localPacksArgs) open(le *logrus.Entry, index kvtx.Store, prefix string,
 }
 
 // IsLocal reports that the replica is on local disk.
-func (l *localPacks) IsLocal() bool { return true }
+func (l *localPacks) IsLocal() bool { return !l.strict }
 
 // GetStoredBlock reads one block, or none.
 func (l *localPacks) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	var out *block.StoredBlock
-	err := l.GetStoredBlockBatch(ctx, []*block.BlockRef{ref}, func(_ int, stored *block.StoredBlock, _ error) error {
+	err := l.GetStoredBlockBatch(ctx, []*block.BlockRef{ref}, func(_ int, stored *block.StoredBlock, err error) error {
 		out = stored
-		return nil
+		return err
 	})
 	return out, err
 }
 
-// GetStoredBlockBatch reads the blocks the replica holds, answering every
-// other ref with no block and no error.
+// GetStoredBlockBatch reads the blocks the replica holds. It answers a failed
+// read with its error and, unless strict, a block of an absent pack with none.
 func (l *localPacks) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
-	// Read the batch, turning each failed read into a miss.
-	err := l.src.GetStoredBlockBatch(ctx, refs, func(i int, stored *block.StoredBlock, err error) error {
-		if err != nil {
-			if ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
+	// Read the batch, keeping apart an error of fn, which ends it.
+	answered := make([]bool, len(refs))
+	var fnErr error
+	answer := func(i int, stored *block.StoredBlock, err error) error {
+		// Count the answer.
+		answered[i] = true
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return context.Cause(ctx)
+		case !l.strict && errors.Is(err, block_store_s3.ErrNotFound):
+			stored, err = nil, nil
+		case err != nil:
 			l.errs.Add(1)
 			stored = nil
-		}
-		if stored != nil {
+		case stored != nil:
 			l.hits.Add(1)
 			l.hitBytes.Add(uint64(len(stored.Data)))
 		}
-		return fn(i, stored, nil)
-	})
-
-	// A failed batch leaves its unanswered refs to the next source.
-	if err != nil && ctx.Err() == nil {
-		l.errs.Add(1)
-		return nil
+		fnErr = fn(i, stored, err)
+		return fnErr
 	}
-	return err
+	err := l.src.GetStoredBlockBatch(ctx, refs, answer)
+	if err == nil || fnErr != nil || ctx.Err() != nil {
+		return err
+	}
+
+	// A failed batch fails each block it did not answer.
+	for i := range refs {
+		if !answered[i] {
+			if aerr := answer(i, nil, err); aerr != nil {
+				return aerr
+			}
+		}
+	}
+	return nil
 }
 
 // fields returns the replica's counts for the progress log.

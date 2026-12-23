@@ -93,6 +93,11 @@ func (f *fillPacks) GetStoredBlockBatch(ctx context.Context, refs []*block.Block
 	return f.src.GetStoredBlockBatch(ctx, refs, fn)
 }
 
+// LocateBlocks reports the blocks the packs hold.
+func (f *fillPacks) LocateBlocks(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	return f.packs.LocateBlocks(ctx, refs)
+}
+
 // fields returns the packs' counts for the progress log, named as the local
 // replica's are.
 func (f *fillPacks) fields() logrus.Fields {

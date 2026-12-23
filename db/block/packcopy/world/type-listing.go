@@ -16,34 +16,50 @@ import (
 const typeListingChunkLen = 65536
 
 // loadTypeListing reads the type listing file at path when it was saved for
-// heads and types, the sorted type IDs, and returns its objects by key. It
-// returns nil with no error when the file is missing or was saved for other
-// heads or types. A damaged file is an error; the caller lists again.
-func loadTypeListing(path string, heads []*bucket.ObjectRef, types []string) (map[string]string, error) {
+// heads. It returns the objects of types, the sorted type IDs, by key, and the
+// types the file was not listed for, which the caller lists. It returns nil
+// objects with no error when the file is missing or was saved for other heads.
+// A damaged file is an error; the caller lists every type again.
+func loadTypeListing(path string, heads []*bucket.ObjectRef, types []string) (map[string]string, []string, error) {
 	// Open the file; a missing one means no listing was saved.
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 
-	// Read the header and refuse a listing of other heads or types.
+	// Read the header and refuse a listing of other heads.
 	r := bufio.NewReaderSize(f, 1<<20)
 	header := &TypeListing{}
 	if err := readWalkMsg(r, header); err != nil {
-		return nil, errors.Wrap(err, "read the type listing header")
+		return nil, nil, errors.Wrap(err, "read the type listing header")
 	}
-	if !slices.EqualFunc(header.GetHeads(), heads, (*bucket.ObjectRef).EqualVT) || !slices.Equal(header.GetTypes(), types) {
-		return nil, nil
+	if !slices.EqualFunc(header.GetHeads(), heads, (*bucket.ObjectRef).EqualVT) {
+		return nil, nil, nil
+	}
+
+	// Find the listed types still wanted and the wanted types not listed.
+	names := header.GetTypes()
+	wanted := make([]bool, len(names))
+	listed := make(map[string]struct{}, len(names))
+	for i, name := range names {
+		_, wanted[i] = slices.BinarySearch(types, name)
+		listed[name] = struct{}{}
+	}
+	var unlisted []string
+	for _, typ := range types {
+		if _, ok := listed[typ]; !ok {
+			unlisted = append(unlisted, typ)
+		}
 	}
 
 	// Read the chunks until the end of the file, naming each object's type
 	// by the header's string so the map shares one copy of each type ID.
 	objects := make(map[string]string, header.GetObjects())
-	names := header.GetTypes()
+	var read uint64
 	for {
 		chunk := &TypeListingChunk{}
 		err := readWalkMsg(r, chunk)
@@ -51,26 +67,29 @@ func loadTypeListing(path string, heads []*bucket.ObjectRef, types []string) (ma
 			break
 		}
 		if err != nil {
-			return nil, errors.Wrap(err, "read a type listing chunk")
+			return nil, nil, errors.Wrap(err, "read a type listing chunk")
 		}
 		keys, idxs := chunk.GetKeys(), chunk.GetTypeIndexes()
 		if len(keys) != len(idxs) {
-			return nil, errors.Errorf("type listing chunk of %d keys and %d types", len(keys), len(idxs))
+			return nil, nil, errors.Errorf("type listing chunk of %d keys and %d types", len(keys), len(idxs))
 		}
 		for i, key := range keys {
 			if int(idxs[i]) >= len(names) {
-				return nil, errors.Errorf("type listing names type %d of %d", idxs[i], len(names))
+				return nil, nil, errors.Errorf("type listing names type %d of %d", idxs[i], len(names))
 			}
-			objects[key] = names[idxs[i]]
+			if wanted[idxs[i]] {
+				objects[key] = names[idxs[i]]
+			}
 		}
+		read += uint64(len(keys))
 	}
 
 	// A file cut short by a crash before its rename cannot reach here, but
 	// check the count so any other loss is a relist, not missing types.
-	if uint64(len(objects)) != header.GetObjects() {
-		return nil, errors.Errorf("type listing holds %d of %d objects", len(objects), header.GetObjects())
+	if read != header.GetObjects() {
+		return nil, nil, errors.Errorf("type listing holds %d of %d objects", read, header.GetObjects())
 	}
-	return objects, nil
+	return objects, unlisted, nil
 }
 
 // saveTypeListing writes objects, listed from heads for types, the sorted

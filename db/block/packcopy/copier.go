@@ -182,8 +182,11 @@ type node struct {
 	done bool
 	// holed is set when a hole sits at or under the block.
 	holed bool
-	// typ is the block's type for the Typer, nil when unknown.
+	// typ is the block's type for the Typer, nil when unknown. A type that
+	// arrives before popped is set replaces nil.
 	typ any
+	// popped is set when the block leaves the queue.
+	popped bool
 	// seq is the block's place in pop order, set when it leaves the queue.
 	seq uint64
 	// ride is the block's pack entry while it waits for its first child to
@@ -302,6 +305,7 @@ func (c *copier) walk(ctx context.Context) error {
 		}
 		for stop == nil && inFlight < c.reads && len(c.queue) != 0 {
 			n := c.queue[len(c.queue)-1]
+			n.popped = true
 			c.queue = c.queue[:len(c.queue)-1]
 			c.pop(n)
 			inFlight++
@@ -359,7 +363,7 @@ func (c *copier) readTyped(ctx context.Context, src Source, n *node) (*block.Sto
 	if err != nil || reason != "" {
 		return nil, nil, reason, err
 	}
-	return c.typeBlock(ctx, n, stored)
+	return typeBlock(ctx, c.opts.Typer, n.typ, n.ref, stored)
 }
 
 // readFrom reads and checks a block from one store, returning the reason the
@@ -407,9 +411,10 @@ const maxReadErrorsLogged = 20
 var readErrorsLogged atomic.Int64
 
 // worseReason returns the reason that says more about a block no store could
-// serve: a store that held it outranks one that did not.
+// serve: a store that held it outranks one that did not, and a failed read,
+// which leaves open what the store holds, outranks both.
 func worseReason(a, b string) string {
-	if a == ReasonMissing {
+	if a == ReasonMissing || b == ReasonError {
 		return b
 	}
 	return a
@@ -506,6 +511,8 @@ func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, ki
 			child = &node{ref: ref, typ: kids[key], under: n}
 			c.nodes[key] = child
 			fresh = append(fresh, child)
+		} else if child.typ == nil && !child.popped {
+			child.typ = kids[key]
 		}
 
 		// Only a block with a hole under it stays in nodes once done.

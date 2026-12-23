@@ -194,6 +194,54 @@ func (s *PackStore) LocateBlocks(ctx context.Context, refs []*block.BlockRef) ([
 	return s.index.locateAll(ctx, keys)
 }
 
+// BlockPlace is where a store keeps a block. The zero place is unknown.
+type BlockPlace struct {
+	// Pack is the id of the pack.
+	Pack string
+	// Off is the offset of the block's bytes in the pack.
+	Off int64
+}
+
+// PlaceBlocks returns the place the local index gives each ref, without reading
+// any pack. A block that is not indexed, or whose row holds no extent, has the
+// zero place. The store must have been opened with an Index.
+func (s *PackStore) PlaceBlocks(ctx context.Context, refs []*block.BlockRef) ([]BlockPlace, error) {
+	// Load the pack table first, as LocateBlocks does.
+	if s.index == nil {
+		return nil, errors.New("pack store has no index")
+	}
+	if err := s.loadEntries(ctx); err != nil {
+		return nil, err
+	}
+
+	// Look up each block's extent.
+	extents, err := s.index.locateExtents(ctx, refs)
+	if err != nil {
+		return nil, err
+	}
+	places := make([]BlockPlace, len(refs))
+	for _, e := range extents {
+		places[e.i] = BlockPlace{Pack: e.id, Off: e.off}
+	}
+	return places, nil
+}
+
+// UnindexedPacks returns the number of packs the local index lists and has no
+// block rows for. While it is not zero, LocateBlocks may miss a block the store
+// holds. The store must have been opened with an Index.
+func (s *PackStore) UnindexedPacks(ctx context.Context) (int, error) {
+	// Load the pack table first, as LocateBlocks does.
+	if s.index == nil {
+		return 0, errors.New("pack store has no index")
+	}
+	if err := s.loadEntries(ctx); err != nil {
+		return 0, err
+	}
+	s.index.mtx.RLock()
+	defer s.index.mtx.RUnlock()
+	return len(s.index.pending), nil
+}
+
 // EntriesLoaded reports whether the pack table is loaded, after which
 // LocateBlocks reads only the local index and makes no bucket request. The
 // table stays loaded once it is.

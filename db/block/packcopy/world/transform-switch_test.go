@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	"github.com/s4wave/spacewave/db/block/packcopy"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
@@ -354,6 +355,72 @@ func TestSwitchedWorldWalkers(t *testing.T) {
 		}
 		if err := sw.check(ctx, keep.dst); err != nil {
 			t.Fatalf("target of the walk: %v", err)
+		}
+	})
+
+	// Types saved by one typer and loaded by another decode every block to
+	// the same refs, whichever conf wrote it.
+	t.Run("saved types", func(t *testing.T) {
+		// Build both typers.
+		heads := []*bucket.ObjectRef{sw.head}
+		saver, err := New(ctx, sw.le, sw.tb.Volume, heads, RootTypes{"test/blob": blob.NewBlobBlock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loader, err := New(ctx, sw.le, sw.tb.Volume, heads, RootTypes{"test/blob": blob.NewBlobBlock})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Walk with the types of the first, decoding with those of the second.
+		queue := []packcopy.TypedRef{{Ref: sw.head.GetRootRef(), Type: saver.RootType(sw.head.GetRootRef())}}
+		seen := make(map[string]struct{})
+		ids := make(map[uint32]int)
+		for len(queue) != 0 {
+			// Save and load the block's type.
+			n := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			key := block.IdentityRef(n.Ref).MarshalString()
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			data, err := saver.SaveType(n.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			typ, ok, err := loader.LoadType(data)
+			if err != nil || !ok {
+				t.Fatalf("load type of %s: %v, %v", key, ok, err)
+			}
+			saved := &SavedType{}
+			if err := saved.UnmarshalVT(data); err != nil {
+				t.Fatal(err)
+			}
+			ids[saved.GetTransformId()]++
+
+			// Decode the block both ways.
+			bytes, found, err := sw.tb.Volume.GetBlock(ctx, block.IdentityRef(n.Ref))
+			if err != nil || !found {
+				t.Fatalf("read %s: %v, %v", key, found, err)
+			}
+			want, wok, err := saver.Decode(ctx, n.Type, n.Ref, bytes)
+			if err != nil || !wok {
+				t.Fatalf("decode %s: %v, %v", key, wok, err)
+			}
+			got, gok, err := loader.Decode(ctx, typ, n.Ref, bytes)
+			if err != nil || !gok || len(got.Refs) != len(want.Refs) {
+				t.Fatalf("decode %s by its loaded type: %d refs, %v, %v; want %d", key, len(got.Refs), gok, err, len(want.Refs))
+			}
+			for i := range want.Refs {
+				if !got.Refs[i].Ref.EqualVT(want.Refs[i].Ref) {
+					t.Fatalf("ref %d of %s differs", i, key)
+				}
+			}
+			queue = append(queue, want.Refs...)
+		}
+		if ids[1] == 0 || ids[2] == 0 || ids[3] == 0 {
+			t.Fatalf("walked blocks of confs %v, want each of the three", ids)
 		}
 	})
 

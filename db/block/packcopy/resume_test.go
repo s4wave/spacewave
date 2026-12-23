@@ -2,6 +2,8 @@ package packcopy
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,8 +15,10 @@ import (
 	"github.com/s4wave/spacewave/db/block/store/s3/s3test"
 	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 )
 
 // errCrash stops a pass at a durable write.
@@ -215,4 +219,51 @@ func checkCrash(t *testing.T, crash func(f *resumeFixture)) {
 		t.Fatalf("resume: %+v, %v", result, err)
 	}
 	f.checkComplete(t, ctx, root, parent, leaf)
+}
+
+// TestRecordChildListsAtOnce checks that packs uploading at once can record
+// their child lists in one SQLite account store.
+func TestRecordChildListsAtOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	account, err := store_kvtx_sqlite.OpenWithPragmas(ctx, filepath.Join(t.TempDir(), "account.db"), "kv", store_kvtx_sqlite.Pragmas{Sync: store_kvtx_sqlite.SyncFull, WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer account.Close()
+
+	// Record eight packs at once, several times each.
+	leaf := newTestBlock(t, "leaf")
+	var eg errgroup.Group
+	for pack := range 8 {
+		eg.Go(func() error {
+			for round := range 10 {
+				batch := make([]*block.PutBatchEntry, 500)
+				for i := range batch {
+					ref, err := block.BuildBlockRef(fmt.Appendf(nil, "%d %d %d", pack, round, i), nil)
+					if err != nil {
+						return err
+					}
+					batch[i] = &block.PutBatchEntry{Ref: ref, Refs: []*block.BlockRef{leaf.ref}}
+				}
+				if err := RecordChildLists(ctx, account, batch); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Count the lists.
+	tx, err := account.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if n, err := tx.Size(ctx); err != nil || n != 8*10*500 {
+		t.Fatalf("account store holds %d lists, %v; want 40000", n, err)
+	}
 }

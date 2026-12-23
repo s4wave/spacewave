@@ -208,3 +208,34 @@ func checkCopyHeldRefs(t *testing.T, rootRefs block.RefsSource) {
 		t.Fatalf("root written as %v, want the leaf as a ref and the other root held", got)
 	}
 }
+
+// TestCopyFollowsRefsItsSourceLost checks that a copy follows and records a ref
+// the block's bytes name and its source's list lacks.
+func TestCopyFollowsRefsItsSourceLost(t *testing.T) {
+	// List one of the root's two leaves.
+	leaf, lost := newTypedBlock(t, "leaf"), newTypedBlock(t, "lost")
+	root := newTypedBlock(t, "root", "leaf", leaf, "leaf", lost)
+	src := mapSource{root.ref.MarshalString(): {Data: root.data, Refs: root.refs[:1], RefsSource: block.RefsListed}}
+	for _, b := range []*typedBlock{leaf, lost} {
+		src[b.ref.MarshalString()] = &block.StoredBlock{Data: b.data, RefsSource: block.RefsListed}
+	}
+
+	// Copy it, and read the root back.
+	_, client := s3test.New(t)
+	target := block_store_s3.NewPackStore(logrus.NewEntry(logrus.New()), client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+	defer target.Close()
+	result, err := Copy(t.Context(), &Options{
+		Roots:   []*block.BlockRef{root.ref},
+		Target:  target,
+		Sources: []Source{src},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes:   func(*block.BlockRef, string) error { return nil },
+		Typer:   lineTyper{root: "node"},
+	})
+	if err != nil || !result.Complete || result.Written != 3 {
+		t.Fatalf("copy: %+v, %v; want all 3 blocks", result, err)
+	}
+	if stored, err := target.GetStoredBlock(t.Context(), root.ref); err != nil || stored == nil || len(stored.Refs) != 2 {
+		t.Fatalf("root stored as %v, %v; want both refs", stored, err)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/aperturerobotics/go-kvfile"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	"github.com/s4wave/spacewave/db/packfile"
 	"golang.org/x/sync/errgroup"
 )
@@ -207,6 +208,17 @@ func (h *HashPacks) Holds(tail KeyTail) (size uint32, ok bool) {
 	return loc.size, ok
 }
 
+// LocateBlocks reports the blocks the packs place.
+func (h *HashPacks) LocateBlocks(_ context.Context, refs []*block.BlockRef) ([]bool, error) {
+	held := make([]bool, len(refs))
+	for i, ref := range refs {
+		if tail, ok := KeyTailOf(packfile.BlockKey(ref.GetHash())); ok {
+			_, held[i] = h.Holds(tail)
+		}
+	}
+	return held, nil
+}
+
 // SampleRefs returns the refs of up to n blocks from packs chosen at random,
 // reading those packs' indexes again for the full keys the map does not keep.
 // A key that does not parse as a hash is skipped.
@@ -281,8 +293,9 @@ func (h *HashPacks) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*b
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, block_store_s3.ErrNotFound) {
 			h.errs.Add(1)
+			return nil, err
 		}
 		return nil, nil
 	}
@@ -302,14 +315,14 @@ func (h *HashPacks) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*b
 }
 
 // GetStoredBlockBatch reads the blocks the packs hold, answering every other
-// ref with no block and no error.
+// ref with no block. A failed read answers its error.
 func (h *HashPacks) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
 	for i, ref := range refs {
 		stored, err := h.GetStoredBlock(ctx, ref)
-		if err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
-		if err := fn(i, stored, nil); err != nil {
+		if err := fn(i, stored, err); err != nil {
 			return err
 		}
 	}
@@ -320,4 +333,5 @@ func (h *HashPacks) GetStoredBlockBatch(ctx context.Context, refs []*block.Block
 var (
 	_ BatchSource = (*HashPacks)(nil)
 	_ LocalSource = (*HashPacks)(nil)
+	_ Locator     = (*HashPacks)(nil)
 )

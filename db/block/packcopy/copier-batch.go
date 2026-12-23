@@ -98,6 +98,7 @@ func (c *copier) popBatch(take int) []*node {
 	for i := range take {
 		last := len(c.queue) - 1
 		batch[i] = c.queue[last]
+		batch[i].popped = true
 		c.queue[last] = nil
 		c.queue = c.queue[:last]
 		c.pop(batch[i])
@@ -149,11 +150,8 @@ func (c *copier) readLocalSourceBatch(ctx context.Context, src Source, pending [
 	}
 	resps := make([]rawResp, len(pending))
 	if batcher, ok := src.(BatchSource); ok {
-		var cbMtx sync.Mutex
-		err := batcher.GetStoredBlockBatch(ctx, refs, func(i int, stored *block.StoredBlock, err error) error {
-			cbMtx.Lock()
+		err := readLocalBatch(ctx, batcher, refs, func(i int, stored *block.StoredBlock, err error) error {
 			resps[i] = rawResp{stored: stored, err: err}
-			cbMtx.Unlock()
 			return nil
 		})
 		if err != nil {
@@ -163,12 +161,30 @@ func (c *copier) readLocalSourceBatch(ctx context.Context, src Source, pending [
 			if isBudgetOrSlowDown(err) {
 				return nil, nil, err
 			}
+
+			// Leave the blocks to the next source, as failed reads.
+			for i := range pending {
+				pending[i].reason = worseReason(pending[i].reason, ReasonError)
+			}
 			return nil, pending, nil
 		}
 	} else {
 		for i, ref := range refs {
 			stored, err := src.GetStoredBlock(ctx, ref)
 			resps[i] = rawResp{stored: stored, err: err}
+		}
+	}
+
+	// Prepare the typer for the blocks whose decoding reads others.
+	if bt, ok := c.opts.Typer.(BatchTyper); ok {
+		var blocks []TypedData
+		for i, p := range pending {
+			if resps[i].stored != nil && bt.Waits(p.node.typ, resps[i].stored.Data) {
+				blocks = append(blocks, TypedData{Type: p.node.typ, Data: resps[i].stored.Data})
+			}
+		}
+		if err := bt.Prepare(ctx, blocks); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -181,7 +197,7 @@ func (c *copier) readLocalSourceBatch(ctx context.Context, src Source, pending [
 			return nil, nil, err
 		}
 		if reason == "" {
-			typed, kids, treason, terr := c.typeBlock(ctx, p.node, stored)
+			typed, kids, treason, terr := typeBlock(ctx, c.opts.Typer, p.node.typ, p.node.ref, stored)
 			if terr != nil {
 				return nil, nil, terr
 			}
@@ -261,16 +277,24 @@ func (c *copier) streamFromSource(
 
 	// Stream batch results when the source implements BatchSource.
 	if batcher, ok := src.(BatchSource); ok {
+		// Decode after the batch the blocks whose decoding reads others: the
+		// batch holds the source's read slots until it ends.
+		bt, _ := c.opts.Typer.(BatchTyper)
+		var later []int
+		var blocks []TypedData
+		var verified []*block.StoredBlock
+
+		// Classify and verify each result, then decode it.
 		var cbMtx sync.Mutex
 		err := batcher.GetStoredBlockBatch(ctx, refs, func(j int, stored *block.StoredBlock, err error) error {
 			// Serialize handle calls across concurrent batch run completions.
 			cbMtx.Lock()
 			defer cbMtx.Unlock()
+
+			// Verify the block.
 			idx := idxs[j]
 			n := pending[idx].node
-
-			// Classify and verify the read result before typing.
-			verified, reason, cerr := classifyRead(ctx, src, n.ref, stored, err)
+			stored, reason, cerr := classifyRead(ctx, src, n.ref, stored, err)
 			if cerr != nil {
 				return cerr
 			}
@@ -279,18 +303,21 @@ func (c *copier) streamFromSource(
 				return nil
 			}
 
-			// Type-decode the block and pass verified hits directly to handle.
-			typed, kids, treason, terr := c.typeBlock(ctx, n, verified)
-			if terr != nil {
-				return terr
-			}
-			if treason != "" {
-				reasons[idx] = worseReason(reasons[idx], treason)
+			// Leave a block whose decoding reads others until the batch ends.
+			if bt != nil && bt.Waits(n.typ, stored.Data) {
+				later = append(later, idx)
+				verified = append(verified, stored)
+				blocks = append(blocks, TypedData{Type: n.typ, Data: stored.Data})
 				return nil
 			}
-			answered[idx] = true
-			return c.handle(ctx, readResult{node: n, stored: typed, held: n.held || heldOnly, kids: kids})
+			return c.handleStored(ctx, pending, answered, reasons, idx, stored, heldOnly)
 		})
+		if err == nil && len(later) != 0 {
+			err = bt.Prepare(ctx, blocks)
+		}
+		for i := 0; err == nil && i < len(later); i++ {
+			err = c.handleStored(ctx, pending, answered, reasons, later[i], verified[i], heldOnly)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return context.Cause(ctx)
@@ -341,6 +368,25 @@ func (c *copier) streamFromSource(
 		}
 	}
 	return nil
+}
+
+// handleStored decodes stored, the verified block of the pending slot idx, by
+// its type and passes it to handle, or records why it cannot.
+func (c *copier) handleStored(ctx context.Context, pending []pendingNode, answered []bool, reasons []string, idx int, stored *block.StoredBlock, heldOnly bool) error {
+	// Decode the block.
+	n := pending[idx].node
+	typed, kids, reason, err := typeBlock(ctx, c.opts.Typer, n.typ, n.ref, stored)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		reasons[idx] = worseReason(reasons[idx], reason)
+		return nil
+	}
+
+	// Answer its slot.
+	answered[idx] = true
+	return c.handle(ctx, readResult{node: n, stored: typed, held: n.held || heldOnly, kids: kids})
 }
 
 // classifyRead applies readFrom's error classification and hash verification to

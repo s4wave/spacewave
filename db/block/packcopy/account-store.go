@@ -2,18 +2,13 @@ package packcopy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
-)
-
-const (
-	// accountCopyBatchKeys bounds keys written per SQLite transaction when
-	// preserving h/priv and so/ rows.
-	accountCopyBatchKeys = 2048
 )
 
 // preservedAccountPrefixes are the account-store key prefixes copied verbatim
@@ -23,87 +18,63 @@ var preservedAccountPrefixes = [][]byte{
 	[]byte("so/"),
 }
 
-// PreserveAccountRows copies every h/priv and so/ row from src into dst in
-// bounded write transactions so the rebuilt account store keeps its private
-// identity and shared-object metadata intact.
-func PreserveAccountRows(ctx context.Context, src, dst kvtx.Store) (int, error) {
-	// Stream each preserved prefix from src and write to dst in batches.
-	total := 0
-	for _, prefix := range preservedAccountPrefixes {
-		n, err := copyPrefixRows(ctx, src, dst, prefix)
-		if err != nil {
-			return total, errors.Wrapf(err, "preserve %q rows", string(prefix))
-		}
-		total += n
-	}
-	return total, nil
-}
+// accountKeyPrefix begins the rows that hold a Volume's private key.
+var accountKeyPrefix = []byte("h/priv")
 
-// kvPair holds one key-value pair buffered for a batched copy commit.
-type kvPair struct {
-	key   []byte
-	value []byte
-}
-
-// copyPrefixRows streams prefix from src into dst in accountCopyBatchKeys
-// write transactions.
-func copyPrefixRows(ctx context.Context, src, dst kvtx.Store, prefix []byte) (int, error) {
-	// Open a single read snapshot on src.
+// PreserveAccountRows makes the h/priv and so/ rows of dst those of src, so the
+// rebuilt account store keeps its private identity and shared-object metadata.
+// It refuses a src without a private key. The rows are few and small, so one
+// transaction holds them.
+func PreserveAccountRows(ctx context.Context, src kvtx.Store, dst kvtx.TxOps) (int, error) {
+	// Read the source in one snapshot, and check it is an account's.
 	rtx, err := src.NewTransaction(ctx, false)
 	if err != nil {
 		return 0, err
 	}
 	defer rtx.Discard()
+	if held, err := holdsPrefix(ctx, rtx, accountKeyPrefix); err != nil || !held {
+		return 0, cmp.Or(err, errors.New("the account source holds no private key"))
+	}
 
-	// Prepare the batched write flush closure.
-	var batch []kvPair
-	written := 0
-	flush := func() error {
-		// Commit the buffered key-value pairs in one transaction.
-		if len(batch) == 0 {
+	// Replace the rows of each prefix.
+	total := 0
+	for _, prefix := range preservedAccountPrefixes {
+		// Collect the old keys first, since a scan must not see its deletes.
+		var old [][]byte
+		if err := dst.ScanPrefixKeys(ctx, prefix, func(key []byte) error {
+			old = append(old, bytes.Clone(key))
 			return nil
+		}); err != nil {
+			return 0, err
 		}
-		err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
-			return dst.NewTransaction(ctx, true)
-		}, func(ctx context.Context, wtx kvtx.Tx) error {
-			for _, p := range batch {
-				if err := wtx.Set(ctx, p.key, p.value); err != nil {
-					return err
-				}
+		for _, key := range old {
+			if err := dst.Delete(ctx, key); err != nil {
+				return 0, err
 			}
-			return nil
-		})
-		if err != nil {
-			return err
 		}
-		written += len(batch)
-		batch = batch[:0]
-		return nil
-	}
 
-	// Scan prefix and flush in bounded slices.
-	err = rtx.ScanPrefix(ctx, prefix, func(key, value []byte) error {
-		batch = append(batch, kvPair{
-			key:   bytes.Clone(key),
-			value: bytes.Clone(value),
-		})
-		if len(batch) >= accountCopyBatchKeys {
-			return flush()
+		// Write the source's.
+		if err := rtx.ScanPrefix(ctx, prefix, func(key, value []byte) error {
+			total++
+			return dst.Set(ctx, bytes.Clone(key), bytes.Clone(value))
+		}); err != nil {
+			return 0, errors.Wrapf(err, "preserve %q rows", string(prefix))
 		}
-		return nil
-	})
-	if err != nil {
-		return written, err
 	}
-	if err := flush(); err != nil {
-		return written, err
-	}
-	return written, nil
+	return total, nil
+}
+
+// holdsPrefix reports whether tx holds a key under prefix.
+func holdsPrefix(ctx context.Context, tx kvtx.TxOps, prefix []byte) (bool, error) {
+	it := tx.Iterate(ctx, prefix, true, false)
+	defer it.Close()
+	return it.Next(), it.Err()
 }
 
 // RecordChildLists writes collector child-list records into dst for every
 // block in batch so Volume GC and continuous pack reclaim can track liveness
-// immediately on the rebuilt world/v3/ store.
+// immediately on the rebuilt world/v3/ store. It refuses a store a Volume has
+// used, in the transaction that writes.
 func RecordChildLists(ctx context.Context, dst kvtx.Store, batch []*block.PutBatchEntry) error {
 	// Nothing to write for an empty batch.
 	if dst == nil || len(batch) == 0 {
@@ -115,6 +86,9 @@ func RecordChildLists(ctx context.Context, dst kvtx.Store, batch []*block.PutBat
 		return dst.NewTransaction(ctx, true)
 	}, func(ctx context.Context, tx kvtx.Tx) error {
 		rec := volume_kvtx.OpenRecords(tx)
+		if err := volume_kvtx.CheckRebuilding(ctx, rec); err != nil {
+			return err
+		}
 		for _, entry := range batch {
 			if entry == nil || entry.Ref.GetEmpty() {
 				continue
