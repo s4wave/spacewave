@@ -822,9 +822,11 @@ func TestStage2MarkedBatchPinnedTxScaling(t *testing.T) {
 // attributes Stage 2 background reads and preserves exact traversal parity when
 // MarkedBatch shares the slice-pinned read transaction.
 func TestStage2ExtentCallerAttribution(t *testing.T) {
+	// Use an unbounded slice budget so cold vs warm wall-clock jitter cannot
+	// split one pass into more slices and skew read transaction counts.
 	fix := buildScaledStage2Fixture(t, 2, 16, 16)
-	base := runStage2ExtentPass(t, fix, false, 150*time.Millisecond, false, "")
-	pinned := runStage2ExtentPass(t, fix, true, 150*time.Millisecond, false, "")
+	base := runStage2ExtentPass(t, fix, false, 0, false, "")
+	pinned := runStage2ExtentPass(t, fix, true, 0, false, "")
 
 	if base.pass1Visits == 0 || base.pass1Proved == 0 {
 		t.Fatalf("expected non-zero pass1 visits/proved, got visits=%d proved=%d", base.pass1Visits, base.pass1Proved)
