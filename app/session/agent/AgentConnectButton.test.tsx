@@ -37,9 +37,16 @@ vi.mock('@s4wave/app/hooks/useListenerStatus.js', () => ({
   useListenerStatus: () => null,
 }))
 
-vi.mock('@s4wave/web/router/router-context.js', () => ({
-  usePath: () => '/u/1',
-}))
+vi.mock('@s4wave/web/router/router-context.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@s4wave/web/router/router-context.js')
+    >()
+  return {
+    ...actual,
+    usePath: () => '/u/1',
+  }
+})
 
 // BarProbe renders the registered button the way the bottom bar does: from
 // the item registry, not from the component that registered it.
