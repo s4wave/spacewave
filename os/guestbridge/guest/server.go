@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
@@ -290,8 +291,16 @@ func (s *Server) AttachTerminal(stream guestbridge.SRPCGuestBridgeService_Attach
 		}
 	}()
 
-	// Wait for the child process to exit, drain output, and emit the EXIT frame.
+	// Wait for the child process to exit and drain buffered PTY output before
+	// closing the master fd, bounded in case a grandchild holds the slave open.
 	exitCode, waitErr := termProc.Wait()
+	drainTimer := time.NewTimer(2 * time.Second) //gostyle:timer deadline
+	select {
+	case <-outDone:
+	case <-ctx.Done():
+	case <-drainTimer.C:
+	}
+	drainTimer.Stop()
 	_ = termProc.Close()
 	<-outDone
 	if waitErr != nil && exitCode == -1 {
