@@ -501,6 +501,7 @@ var snapshotReplacements = []struct {
 	{regexp.MustCompile(`01[0-9a-z]{6}\.\.\.`), "01xxxxxx..."},
 	{regexp.MustCompile(`01[0-9a-z]{24}`), "01xxxxxxxxxxxxxxxxxxxxxxxx"},
 	{regexp.MustCompile(`12D3Koo[0-9A-Za-z]{13}\.\.\.`), "12D3KooXXXXXXXXXXXXX..."},
+	{regexp.MustCompile(`Qm[1-9A-HJ-NP-Za-km-z]{18}\.\.\.`), "QmXXXXXXXXXXXXXXXXXX..."},
 }
 
 func normalizeSnapshotOutput(got string, st scriptState) string {
