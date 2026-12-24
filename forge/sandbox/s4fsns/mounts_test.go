@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,9 +87,14 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 	if spec.Mounts[0].Target != "/data" || spec.Mounts[0].Cursor != mountCursor {
 		t.Fatalf("unixfs mount = %+v, want /data with its cursor", spec.Mounts[0])
 	}
-	runDir := filepath.Join(base, id+".run")
-	if spec.Mounts[1].Source != runDir || spec.Mounts[1].Target != GuestBridgeRunDir || spec.Mounts[1].Cursor != nil {
-		t.Fatalf("run dir mount = %+v, want %s at %s", spec.Mounts[1], runDir, GuestBridgeRunDir)
+
+	// The run directory is this run's own and private.
+	runDir := spec.Mounts[1].Source
+	if filepath.Dir(runDir) != base || !strings.HasPrefix(filepath.Base(runDir), id+"-") || spec.Mounts[1].Target != GuestBridgeRunDir || spec.Mounts[1].Cursor != nil {
+		t.Fatalf("run dir mount = %+v, want one of %s in %s at %s", spec.Mounts[1], id, base, GuestBridgeRunDir)
+	}
+	if info, err := os.Stat(runDir); err != nil || info.Mode().Perm() != 0o700 || !spec.Mounts[1].NoSuidNoDev {
+		t.Fatalf("run dir %v, %v, mount %+v, want a private directory without device files", info, err, spec.Mounts[1])
 	}
 	rt.mtx.Lock()
 	sock := rt.instances[id].bridgeSocket
@@ -102,8 +108,8 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 	if err != nil || !receipt.GetRuntimeStopped() {
 		t.Fatalf("Stop: receipt=%+v err=%v", receipt, err)
 	}
-	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
-		t.Fatalf("run dir after Stop: %v, want not exist", err)
+	if left, err := os.ReadDir(base); err != nil || len(left) != 0 {
+		t.Fatalf("directories after Stop: %v, %v, want none", left, err)
 	}
 
 	// A UnixFS mount without a resolved cursor is refused.

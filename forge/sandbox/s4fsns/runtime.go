@@ -75,7 +75,7 @@ type instance struct {
 	specDigest string
 	// done closes once runNamespace and its unmount-before-close defer finish.
 	done chan struct{}
-	// mtx guards result, runErr, bridgeClient, and parentCheckpointKey.
+	// mtx guards result, runErr, bridgeClient, stopped, and parentCheckpointKey.
 	mtx sync.Mutex
 	// result holds the completed ExecResult once done closes.
 	result *os_container.ExecResult
@@ -83,6 +83,8 @@ type instance struct {
 	runErr error
 	// bridgeClient caches the single persistent muxed GuestBridge client.
 	bridgeClient *guestbridge_host.Client
+	// stopped means Stop closed bridgeClient, so no new one may be stored.
+	stopped bool
 	// parentCheckpointKey tracks the most recent checkpoint key for lineage.
 	parentCheckpointKey string
 }
@@ -235,25 +237,28 @@ func (r *Runtime) startInstance(
 	if err != nil {
 		return nil, err
 	}
-	mountDir := filepath.Join(r.mountBaseDir, sanitizeName(req.RuntimeID))
-	if err := os.MkdirAll(mountDir, 0o755); err != nil {
+	mountDir, err := newMountDir(r.mountBaseDir, req.RuntimeID)
+	if err != nil {
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
 	}
 
 	// Own a host directory for the GuestBridge socket outside the s4fs root and
-	// bind it at GuestBridgeRunDir, so the host dials a host inode.
+	// bind it at GuestBridgeRunDir, so the host dials a host inode. The workload
+	// writes to it, so its files get no special rights.
 	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
 	var runDir string
 	if bridgeSocket == "" {
 		runDir = mountDir + ".run"
-		if err := os.MkdirAll(runDir, 0o755); err != nil {
+		if err := os.Mkdir(runDir, 0o700); err != nil {
+			removeInstanceDirs(mountDir, "")
 			return nil, errors.Wrap(err, "create s4fs-ns run directory")
 		}
 		bridgeSocket = filepath.Join(runDir, GuestBridgeSocketName)
 		containerSpec.Mounts = append(containerSpec.Mounts, os_container.MountSpec{
-			Source: runDir,
-			Target: GuestBridgeRunDir,
-			Mode:   boot.DataMountDirect,
+			Source:      runDir,
+			Target:      GuestBridgeRunDir,
+			Mode:        boot.DataMountDirect,
+			NoSuidNoDev: true,
 		})
 	}
 
@@ -268,6 +273,7 @@ func (r *Runtime) startInstance(
 	} else if store != nil && store.BucketTemplate != nil && req.UpperCursor == nil && !containerSpec.ReadOnlyRoot {
 		overlay, err = checkpoint.NewOverlayCheckpoint(context.WithoutCancel(ctx), req.RootCursor, store.BucketTemplate)
 		if err != nil {
+			removeInstanceDirs(mountDir, runDir)
 			return nil, err
 		}
 		rootCursor = overlay.Cursor()
@@ -359,6 +365,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	inst.mtx.Lock()
 	bc := inst.bridgeClient
 	inst.bridgeClient = nil
+	inst.stopped = true
 	inst.mtx.Unlock()
 	if bc != nil {
 		_ = bc.Close()
@@ -398,10 +405,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	if inst.overlay != nil {
 		inst.overlay.Release()
 	}
-	_ = os.Remove(inst.mountDir)
-	if inst.runDir != "" {
-		_ = os.RemoveAll(inst.runDir)
-	}
+	removeInstanceDirs(inst.mountDir, inst.runDir)
 	r.mtx.Lock()
 	delete(r.instances, runtimeID)
 	r.mtx.Unlock()
@@ -499,32 +503,67 @@ func (r *Runtime) Attach(
 }
 
 // getOrDialBridge returns the instance's live GuestBridge client, dialing one
-// when none was dialed yet or the last one's connection ended.
+// when none was dialed yet or the last one's connection ended. It returns
+// ErrRuntimeNotFound once Stop closed the client.
 func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
 	// Reuse the live client.
 	i.mtx.Lock()
-	client := i.bridgeClient
+	client, stopped := i.bridgeClient, i.stopped
 	i.mtx.Unlock()
+	if stopped {
+		return nil, errors.Wrap(forge_sandbox.ErrRuntimeNotFound, "s4fs-ns runtime stopped")
+	}
 	if client != nil && !client.Closed() {
 		return client, nil
 	}
 
-	// Dial outside the lock, then keep whichever live client was stored first.
-	dialed, err := guestbridge_host.DialUnix(ctx, i.bridgeSocket)
+	// Dial outside the lock, then keep whichever live client was stored first,
+	// or none when Stop ran meanwhile.
+	dialed, err := i.dialBridge(ctx)
 	if err != nil {
 		return nil, err
 	}
 	i.mtx.Lock()
 	unused := i.bridgeClient
-	if unused != nil && !unused.Closed() {
+	stopped = i.stopped
+	switch {
+	case stopped:
+		unused = dialed
+	case unused != nil && !unused.Closed():
 		client, unused = unused, dialed
-	} else {
+	default:
 		client = dialed
 		i.bridgeClient = dialed
 	}
 	i.mtx.Unlock()
+
+	// Close the client that lost.
 	if unused != nil {
 		_ = unused.Close()
+	}
+	if stopped {
+		return nil, errors.Wrap(forge_sandbox.ErrRuntimeNotFound, "s4fs-ns runtime stopped")
+	}
+	return client, nil
+}
+
+// dialBridge opens a new GuestBridge connection. The workload controls the run
+// directory, so a socket there is reached without following links.
+func (i *instance) dialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
+	// Dial the socket path the spec names, if any.
+	if i.runDir == "" {
+		return guestbridge_host.DialUnix(ctx, i.bridgeSocket)
+	}
+
+	// Dial the socket in the run directory.
+	conn, err := dialRunDirSocket(ctx, i.runDir)
+	if err != nil {
+		return nil, err
+	}
+	client, err := guestbridge_host.NewClient(ctx, conn)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
 	}
 	return client, nil
 }
@@ -738,10 +777,11 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 				return nil, errors.Errorf("s4fs-ns: cache mount %s was not resolved", m.GetTarget())
 			}
 			mounts = append(mounts, os_container.MountSpec{
-				Source:   dir,
-				Target:   m.GetTarget(),
-				Mode:     boot.DataMountDirect,
-				ReadOnly: m.GetReadOnly(),
+				Source:      dir,
+				Target:      m.GetTarget(),
+				Mode:        boot.DataMountDirect,
+				ReadOnly:    m.GetReadOnly(),
+				NoSuidNoDev: true,
 			})
 		default:
 			mounts = append(mounts, os_container.MountSpec{
@@ -795,6 +835,25 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 		}
 	}
 	return out, nil
+}
+
+// newMountDir creates a mountpoint directory for one run under base. Its random
+// name keeps runs with the same runtime ID, such as those of two Spaces, apart.
+// Only this user may enter it, or base when this call creates it.
+func newMountDir(base, runtimeID string) (string, error) {
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(base, sanitizeName(runtimeID)+"-*")
+}
+
+// removeInstanceDirs removes a run's mountpoint, which must be unmounted, and its
+// run directory when runDir is set.
+func removeInstanceDirs(mountDir, runDir string) {
+	_ = os.Remove(mountDir)
+	if runDir != "" {
+		_ = os.RemoveAll(runDir)
+	}
 }
 
 // sanitizeName replaces path separators so runtimeID maps to a single directory

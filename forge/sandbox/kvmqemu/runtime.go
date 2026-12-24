@@ -84,7 +84,8 @@ type instance struct {
 	// done closes once cmd.Wait returns (nil for adopted instances).
 	done chan struct{}
 
-	// mtx guards exitCode, waitErr, bridgeClient, and parentCheckpointKey.
+	// mtx guards exitCode, waitErr, bridgeClient, stopped, and
+	// parentCheckpointKey.
 	mtx sync.Mutex
 	// exitCode records the QEMU process exit code after exit.
 	exitCode int
@@ -92,6 +93,8 @@ type instance struct {
 	waitErr error
 	// bridgeClient caches the single persistent muxed GuestBridge client.
 	bridgeClient *guestbridge_host.Client
+	// stopped means Stop closed bridgeClient, so no new one may be stored.
+	stopped bool
 	// parentCheckpointKey tracks the most recent checkpoint key for lineage.
 	parentCheckpointKey string
 }
@@ -476,6 +479,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	inst.mtx.Lock()
 	bc := inst.bridgeClient
 	inst.bridgeClient = nil
+	inst.stopped = true
 	inst.mtx.Unlock()
 	if bc != nil {
 		_ = bc.Close()
@@ -1136,32 +1140,46 @@ func (i *instance) waitExit(ctx context.Context, d time.Duration) bool {
 }
 
 // getOrDialBridge returns the instance's live GuestBridge client, dialing one
-// when none was dialed yet or the last one's connection ended.
+// when none was dialed yet or the last one's connection ended. It returns
+// ErrRuntimeNotFound once Stop closed the client.
 func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
 	// Reuse the live client.
 	i.mtx.Lock()
-	client := i.bridgeClient
+	client, stopped := i.bridgeClient, i.stopped
 	i.mtx.Unlock()
+	if stopped {
+		return nil, errors.Wrap(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime stopped")
+	}
 	if client != nil && !client.Closed() {
 		return client, nil
 	}
 
-	// Dial outside the lock, then keep whichever live client was stored first.
+	// Dial outside the lock, then keep whichever live client was stored first,
+	// or none when Stop ran meanwhile.
 	dialed, err := guestbridge_host.Dial(ctx, i.bridgeAddr)
 	if err != nil {
 		return nil, err
 	}
 	i.mtx.Lock()
 	unused := i.bridgeClient
-	if unused != nil && !unused.Closed() {
+	stopped = i.stopped
+	switch {
+	case stopped:
+		unused = dialed
+	case unused != nil && !unused.Closed():
 		client, unused = unused, dialed
-	} else {
+	default:
 		client = dialed
 		i.bridgeClient = dialed
 	}
 	i.mtx.Unlock()
+
+	// Close the client that lost.
 	if unused != nil {
 		_ = unused.Close()
+	}
+	if stopped {
+		return nil, errors.Wrap(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime stopped")
 	}
 	return client, nil
 }
