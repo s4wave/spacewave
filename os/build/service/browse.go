@@ -61,6 +61,9 @@ func (s *Service) BrowseRunTree(
 	// Traverse to cleanPath inside childWS and list its directory entries.
 	var entries []*RunTreeEntry
 	if err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		entries = nil
+
 		// Open the root FSTree and navigate to cleanPath when non-empty.
 		_, bcs := cs.BuildTransactionAtRef(nil, rootRef)
 		tree, terr := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)

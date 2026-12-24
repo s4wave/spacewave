@@ -596,6 +596,8 @@ func logicalSizeForRef(ctx context.Context, ws world.WorldState, root *bucket.Ob
 	}
 	var total uint64
 	err := ws.AccessWorldState(ctx, root, func(cursor *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		total = 0
 		return bucket_lookup.WalkObjectBlocks(ctx, bucket_lookup.NewWalkObjectBlocksWithRef(root.GetRootRef(), nil), func(entry *bucket_lookup.WalkObjectBlocksEntry) (bool, error) {
 			// Ignore absent DAG entries and propagate block read failures.
 			if entry == nil {

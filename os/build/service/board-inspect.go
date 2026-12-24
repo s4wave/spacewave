@@ -97,17 +97,21 @@ func inspectBoardOutputTree(
 	if childWS == nil || rootRef == nil || rootRef.GetEmpty() {
 		return nil, errors.Wrapf(os_sources.ErrMissingRequiredOutput, "board output tree %q is missing", treeName)
 	}
-	res := &inspectedBoardTree{
-		DetectedBootProtocols: make(map[os_sources.BootProtocol]struct{}),
-		KernelConfig:          make(map[string]string),
-		DetectedDrivers:       make(map[string]struct{}),
-		DetectedFirmware:      make(map[string]struct{}),
-	}
 
 	// Stream and inspect every entry beneath rootRef inside childWS.
+	var res *inspectedBoardTree
 	var entries []os_build.ArtifactEntry
 	var totalBytes int64
 	err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		entries, totalBytes = nil, 0
+		res = &inspectedBoardTree{
+			DetectedBootProtocols: make(map[os_sources.BootProtocol]struct{}),
+			KernelConfig:          make(map[string]string),
+			DetectedDrivers:       make(map[string]struct{}),
+			DetectedFirmware:      make(map[string]struct{}),
+		}
+
 		// Open a read-only UnixFS directory handle at rootRef and walk recursively.
 		treeCs := cs.Clone()
 		treeCs.SetRootRef(rootRef)

@@ -423,6 +423,9 @@ func findMissingCacheArchives(
 	var missing []*DownloadRequirement
 	reused := 0
 	if err := parentWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		missing, reused = nil, 0
+
 		// Open the existing UnixFS root tree and classify each archive as reused or missing.
 		_, bcs := cs.BuildTransactionAtRef(nil, existingRoot)
 		tree, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)

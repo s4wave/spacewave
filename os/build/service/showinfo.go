@@ -275,6 +275,9 @@ func stageMaterializedInputsReadOnly(
 	})
 	staged := make([]stagedInputMount, 0, len(sortedInputs))
 	err := req.ChildWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		staged = staged[:0]
+
 		// Check out each materialized UnixFS tree into its own subdirectory under stageRoot.
 		for _, in := range sortedInputs {
 			ref := req.MaterializedInputs[in.Name]

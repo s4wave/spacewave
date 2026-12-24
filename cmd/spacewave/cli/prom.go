@@ -330,6 +330,8 @@ func (a *promTargetListArgs) Run(c *cli.Context) error {
 	var rows []row
 	err := a.withSpace(c, func(_ *sdkClient, _ s4wave_space.SRPCSpaceResourceServiceClient, engine world.Engine) error {
 		return world.ExecTransaction(c.Context, engine, false, func(ctx context.Context, tx world.WorldState) error {
+			// Start over on a replay.
+			rows = nil
 			return s4wave_prom.WalkTargets(ctx, tx, func(key string, meta *s4wave_prom.TargetMeta, status *s4wave_prom.TargetStatus) error {
 				rows = append(rows, row{key: key, meta: meta, status: status})
 				return nil

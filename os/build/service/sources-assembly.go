@@ -577,6 +577,9 @@ func inspectHandoffRoleTree(
 	var entries []os_build.ArtifactEntry
 	var totalBytes int64
 	err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Start over on a replay.
+		entries, totalBytes = nil, 0
+
 		// Open a read-only UnixFS directory cursor at rootRef.
 		treeCs := cs.Clone()
 		treeCs.SetRootRef(rootRef)

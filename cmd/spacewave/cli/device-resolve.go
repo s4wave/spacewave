@@ -30,6 +30,8 @@ func listDevicesInWorld(ctx context.Context, engine *sdk_engine.SDKEngine) ([]de
 	// Read each Device body inside a single read-only World transaction.
 	var entries []deviceEntry
 	err = world.ExecTransaction(ctx, engine, false, func(ctx context.Context, ws world.WorldState) error {
+		// Start over on a replay.
+		entries = nil
 		for _, obj := range wc.GetObjects() {
 			if obj.GetObjectType() != s4wave_device.DeviceTypeID {
 				continue

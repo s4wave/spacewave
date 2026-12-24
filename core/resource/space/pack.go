@@ -105,7 +105,7 @@ func (a *liveSpacePackAdapter) currentWorldRoots(ctx context.Context) ([]*block.
 	var roots []*block.BlockRef
 	err = tx.AccessWorldState(ctx, nil, func(cursor *bucket_lookup.Cursor) error {
 		if ref := cursor.GetRef(); ref != nil && !ref.GetRootRef().GetEmpty() {
-			roots = append(roots, ref.GetRootRef())
+			roots = []*block.BlockRef{ref.GetRootRef()}
 		}
 		return nil
 	})

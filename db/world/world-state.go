@@ -32,6 +32,10 @@ type WorldStorage interface {
 	// AccessWorldState builds a bucket lookup cursor with an optional ref.
 	// If the ref is empty, returns a cursor pointing to the root world state.
 	// The lookup cursor will be released after cb returns.
+	//
+	// It may run cb again, even after cb returned nil, when the engine behind
+	// the storage is replaced during the call. cb must be safe to replay: it
+	// must create or reset its per-attempt state.
 	AccessWorldState(
 		ctx context.Context,
 		ref *bucket.ObjectRef,

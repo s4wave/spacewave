@@ -226,14 +226,15 @@ func (c *releaseClosure) collect(ctx context.Context, eng world.Engine, metadata
 		head = cursor.GetRefWithOpArgs()
 		roots[head.MarshalString()] = head
 		ctors[head.MarshalString()] = func() block.Block { return &world_block.World{} }
+		walkKeys := slices.Clone(rootKeys)
 		for _, key := range slices.Sorted(maps.Keys(roots)) {
 			if _, selected := selectedRoots[key]; !selected {
-				rootKeys = append(rootKeys, key)
+				walkKeys = append(walkKeys, key)
 			}
 		}
 
 		// Each object retains the owning bucket and transform during traversal.
-		for _, key := range rootKeys {
+		for _, key := range walkKeys {
 			ref := roots[key]
 			walk, err := cursor.FollowRef(ctx, ref)
 			if err != nil {
