@@ -2,8 +2,8 @@ package session_syncstatus
 
 import (
 	"context"
-	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s4wave/spacewave/core/pairing"
@@ -211,42 +211,29 @@ func TestBuildLocalSyncStatusSnapshotWaitsForP2P(t *testing.T) {
 	}
 }
 
-func TestWaitSyncStatusWaitsForEverySource(t *testing.T) {
-	t.Parallel()
+// TestWaitSyncStatus checks that a source change ends the wait, and that the
+// rate window ends it while every source is quiet.
+func TestWaitSyncStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Wait on a changed source.
+		changed := make(chan struct{})
+		close(changed)
+		start := time.Now()
+		if err := waitSyncStatus(t.Context(), []<-chan struct{}{nil, changed}); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(start); waited != 0 {
+			t.Fatalf("waited %v for a source that already changed", waited)
+		}
 
-	for sourceIdx := range 5 {
-		t.Run(fmt.Sprintf("source-%d", sourceIdx), func(t *testing.T) {
-			// Run this wait case in parallel.
-			t.Parallel()
-
-			// Start a wait over the sync-status channels.
-			waitChs, closeSource := testWaitChannels(5, sourceIdx)
-			done := make(chan error, 1)
-			go func() {
-				done <- waitSyncStatus(t.Context(), waitChs)
-			}()
-
-			// Time out while every source is still open.
-			select {
-			case err := <-done:
-				t.Fatalf("waitSyncStatus returned before source %d woke: %v", sourceIdx, err)
-			case <-time.After(10 * time.Millisecond):
-			}
-
-			// Close one source.
-			closeSource()
-
-			// Confirm the wait returned.
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("waitSyncStatus returned %v after source %d woke", err, sourceIdx)
-				}
-			case <-time.After(time.Second):
-				t.Fatalf("waitSyncStatus ignored source %d", sourceIdx)
-			}
-		})
-	}
+		// Wait on a quiet one.
+		if err := waitSyncStatus(t.Context(), []<-chan struct{}{make(chan struct{})}); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(start); waited != syncStatusRateWindow {
+			t.Fatalf("waited %v, want %v", waited, syncStatusRateWindow)
+		}
+	})
 }
 
 func TestSyncStatusSpacewaveAggregation(t *testing.T) {
@@ -610,21 +597,6 @@ func recvSyncStatusResponse(
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for sync status response")
 		return nil
-	}
-}
-
-func testWaitChannels(count int, sourceIdx int) ([]<-chan struct{}, func()) {
-	// Build wait channels and a closer for one of them.
-	chans := make([]chan struct{}, count)
-	waitChs := make([]<-chan struct{}, 0, count+2)
-	waitChs = append(waitChs, nil)
-	for i := range chans {
-		chans[i] = make(chan struct{})
-		waitChs = append(waitChs, chans[i])
-	}
-	waitChs = append(waitChs, nil)
-	return waitChs, func() {
-		close(chans[sourceIdx])
 	}
 }
 

@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -69,10 +69,8 @@ func TestSessionTransportAdoptsAuthenticatedLink(t *testing.T) {
 		if len(links) == 1 && links[0].RemotePeerID == remotePeer {
 			break
 		}
-		select {
-		case <-ctx.Done():
+		if err := broadcast.WaitAny(ctx, waits...); err != nil {
 			t.Fatal("adopted link did not enter the Session transport")
-		case <-waitAny(waits):
 		}
 	}
 
@@ -84,21 +82,6 @@ func TestSessionTransportAdoptsAuthenticatedLink(t *testing.T) {
 		t.Fatal("Session transport shutdown did not close the adopted link")
 	}
 	<-executeDone
-}
-
-func waitAny(channels []<-chan struct{}) <-chan struct{} {
-	done := make(chan struct{})
-	var once sync.Once
-	for _, channel := range channels {
-		go func() {
-			select {
-			case <-channel:
-				once.Do(func() { close(done) })
-			case <-done:
-			}
-		}()
-	}
-	return done
 }
 
 type adoptTestLink struct {

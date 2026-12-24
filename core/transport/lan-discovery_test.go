@@ -47,7 +47,7 @@ func TestLANDiscoveryThirdPeerJoinPreservesExistingLinks(t *testing.T) {
 	}
 
 	// Wait for peerA and peerB to discover each other via mDNS and link at PathLAN.
-	waitPeerPathLAN(ctx, t, peerA, peerB.GetPeerID(), 15*time.Second)
+	waitPeerPath(ctx, t, peerA, peerB.GetPeerID(), link.PathLAN, 15*time.Second)
 	abLinkIDs := snapshotPeerLinkIDs(t, peerA, peerB.GetPeerID())
 
 	// Open a persistent stream from peerA to peerB and verify it stays open
@@ -75,7 +75,7 @@ func TestLANDiscoveryThirdPeerJoinPreservesExistingLinks(t *testing.T) {
 	if err := peerC.AwaitReady(ctx); err != nil {
 		t.Fatal(err)
 	}
-	waitPeerPathLAN(ctx, t, peerA, peerC.GetPeerID(), 15*time.Second)
+	waitPeerPath(ctx, t, peerA, peerC.GetPeerID(), link.PathLAN, 15*time.Second)
 
 	// Confirm every existing A<->B QUIC link remained open across the
 	// third-peer join (never restarted) and its open stream still transfers bytes.
@@ -86,23 +86,6 @@ func TestLANDiscoveryThirdPeerJoinPreservesExistingLinks(t *testing.T) {
 		}
 	}
 	assertStreamEcho(t, ms.GetStream(), []byte("after-third-peer"))
-}
-
-// waitPeerPathLAN waits until st holds a PathLAN link to remote.
-func waitPeerPathLAN(ctx context.Context, t *testing.T, st *transport.SessionTransport, remote peer.ID, timeout time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if path, ok := st.PeerPath(remote); ok && path == link.PathLAN {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("context canceled waiting for PathLAN link to %s: %v", remote.String(), ctx.Err())
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	t.Fatalf("timed out waiting for PathLAN link from %s to %s", st.GetPeerID().String(), remote.String())
 }
 
 // snapshotPeerLinkIDs returns the set of live LinkIDs from st to remote.

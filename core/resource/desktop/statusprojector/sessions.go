@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/cdn"
@@ -293,10 +292,6 @@ func watchWatchableChange[T comparable](
 		_, _ = ctr.WaitValueChange(ctx, current, nil)
 	}()
 	return ch
-}
-
-func waitAnyStatusChange(ctx context.Context, waitChs []<-chan struct{}) bool {
-	return broadcast.WaitAny(ctx, waitChs...) != nil
 }
 
 func releaseAll(releases []func()) {

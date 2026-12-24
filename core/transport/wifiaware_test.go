@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
@@ -93,7 +94,7 @@ func TestSessionTransportWiFiAwarePathLocalRangeDropAndReauthorize(t *testing.T)
 	}
 
 	// Wait for automatic PathLocal link establishment and verify stream echo.
-	waitPeerPathLocal(ctx, t, peerA, peerB.GetPeerID(), 10*time.Second)
+	waitPeerPath(ctx, t, peerA, peerB.GetPeerID(), link.PathLocal, 10*time.Second)
 	const echoProto = protocol.ID("test/wifiaware-echo/1")
 	releaseEcho, err := peerB.ServeAuthorized(echoProto, echoStreamHandler{}, nil)
 	if err != nil {
@@ -110,7 +111,7 @@ func TestSessionTransportWiFiAwarePathLocalRangeDropAndReauthorize(t *testing.T)
 	allowPeerB.Store(true)
 	time.Sleep(80 * time.Millisecond)
 	radio.SetInRange(drvA, drvB, true)
-	waitPeerPathLocal(ctx, t, peerA, peerB.GetPeerID(), 10*time.Second)
+	waitPeerPath(ctx, t, peerA, peerB.GetPeerID(), link.PathLocal, 10*time.Second)
 	verifyEchoOverPathLocal(ctx, t, peerA, peerB.GetPeerID(), echoProto, []byte("recovered-over-nan"))
 
 	// Revoke peerB while in range and verify Reauthorize tears down PathLocal immediately.
@@ -153,55 +154,18 @@ func verifyEchoOverPathLocal(
 	assertStreamEcho(t, ms.GetStream(), msg)
 }
 
-// waitAnyLinkChange blocks until any channel in waits closes or ctx ends.
-func waitAnyLinkChange(ctx context.Context, waits []<-chan struct{}) error {
-	// Combine multiple wait channels into one merged notification channel.
-	if len(waits) == 0 {
-		// //gostyle:timer external
-		timer := time.NewTimer(25 * time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			return nil
-		}
-	}
-	done := make(chan struct{})
-	merged := make(chan struct{}, 1)
-	for _, ch := range waits {
-		go func(c <-chan struct{}) {
-			select {
-			case <-c:
-				select {
-				case merged <- struct{}{}:
-				default:
-				}
-			case <-done:
-			}
-		}(ch)
-	}
-	defer close(done)
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-merged:
-		return nil
-	}
-}
-
-// waitPeerPathLocal waits until st reports a live PathLocal link to remote.
-func waitPeerPathLocal(ctx context.Context, t *testing.T, st *transport.SessionTransport, remote peer.ID, timeout time.Duration) {
+// waitPeerPath waits until want is the best live path from st to remote.
+func waitPeerPath(ctx context.Context, t *testing.T, st *transport.SessionTransport, remote peer.ID, want link.Path, timeout time.Duration) {
 	t.Helper()
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
-		if path, ok := st.PeerPath(remote); ok && path == link.PathLocal {
+		path, ok, waits := st.PeerPathWithWait(remote)
+		if ok && path == want {
 			return
 		}
-		_, waits := st.GetLinkSnapshotsWithWait()
-		if err := waitAnyLinkChange(waitCtx, waits); err != nil {
-			t.Fatalf("timed out waiting for PathLocal link from %s to %s", st.GetPeerID(), remote)
+		if err := broadcast.WaitAny(waitCtx, waits...); err != nil {
+			t.Fatalf("no %v path from %s to %s: %v", want, st.GetPeerID(), remote, err)
 		}
 	}
 }
@@ -212,11 +176,11 @@ func waitPeerUnlinked(ctx context.Context, t *testing.T, st *transport.SessionTr
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
-		if _, ok := st.PeerPath(remote); !ok {
+		_, ok, waits := st.PeerPathWithWait(remote)
+		if !ok {
 			return
 		}
-		_, waits := st.GetLinkSnapshotsWithWait()
-		if err := waitAnyLinkChange(waitCtx, waits); err != nil {
+		if err := broadcast.WaitAny(waitCtx, waits...); err != nil {
 			t.Fatalf("timed out waiting for link teardown from %s to %s", st.GetPeerID(), remote)
 		}
 	}

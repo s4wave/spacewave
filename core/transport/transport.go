@@ -417,27 +417,8 @@ func (t *SessionTransport) PeerPathWithWait(remote peer.ID) (link.Path, bool, []
 // PeerPath returns the highest-ranked live link path class currently held to
 // remote across all active transport controllers, and whether any link exists.
 func (t *SessionTransport) PeerPath(remote peer.ID) (link.Path, bool) {
-	// Snapshot the active transport controllers under the broadcast lock.
-	var controllers []*transport_controller.Controller
-	t.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		controllers = slices.Clone(t.linkControllers)
-	})
-
-	// Pick the highest-ranked live link path for remote across controllers.
-	var (
-		best  link.Path
-		found bool
-	)
-	for _, ctrl := range controllers {
-		for _, lnk := range ctrl.GetPeerLinks(remote) {
-			path := link.GetPath(lnk)
-			if !found || link.PathRank(path) > link.PathRank(best) {
-				best = path
-				found = true
-			}
-		}
-	}
-	return best, found
+	path, ok, _ := t.PeerPathWithWait(remote)
+	return path, ok
 }
 
 // Ready returns a channel that closes when the child bus and local

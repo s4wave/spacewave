@@ -93,9 +93,9 @@ func projectRuntimeTrayStatus(
 		}
 		logDesktopTrayProjection(le, previous, current, changed)
 
-		ctxDone := snapshot.wait(ctx)
+		err = snapshot.wait(ctx)
 		snapshot.release()
-		if ctxDone {
+		if err != nil {
 			return nil
 		}
 	}

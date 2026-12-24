@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/link"
@@ -97,9 +98,7 @@ func TestSessionTransportUDPAuthorizesPeers(t *testing.T) {
 				if _, ok := linked[dialerID]; ok {
 					return
 				}
-				select {
-				case <-waitAny(waitChs):
-				case <-ctx.Done():
+				if err := broadcast.WaitAny(ctx, waitChs...); err != nil {
 					t.Fatal("admitted peer did not link")
 				}
 			}
@@ -151,9 +150,7 @@ func TestSessionTransportUDPAdmitsNamedPeers(t *testing.T) {
 		if _, ok := linked[remoteID]; ok {
 			return
 		}
-		select {
-		case <-waitAny(waitChs):
-		case <-ctx.Done():
+		if err := broadcast.WaitAny(ctx, waitChs...); err != nil {
 			t.Fatal("named peer did not link")
 		}
 	}
@@ -221,9 +218,7 @@ func TestSessionTransportUDPNamedOnly(t *testing.T) {
 		if _, ok := linked[named.GetPeerID()]; ok {
 			break
 		}
-		select {
-		case <-waitAny(waitChs):
-		case <-ctx.Done():
+		if err := broadcast.WaitAny(ctx, waitChs...); err != nil {
 			t.Fatal("named peer did not link")
 		}
 	}
@@ -339,9 +334,7 @@ func TestSessionTransportReauthorizeClosesRevokedPeer(t *testing.T) {
 		if _, ok := linked[dialerID]; !ok {
 			return
 		}
-		select {
-		case <-waitAny(waitChs):
-		case <-ctx.Done():
+		if err := broadcast.WaitAny(ctx, waitChs...); err != nil {
 			t.Fatal("revoked peer kept its link")
 		}
 	}

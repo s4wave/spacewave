@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/util/broadcast"
 	desktop_runtime "github.com/s4wave/spacewave/bldr/web/electron/desktop-runtime"
 	spacewave_launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher"
 	"github.com/s4wave/spacewave/core/resource/desktop/statusprojector/updatepolicy"
@@ -74,8 +75,9 @@ func (s *desktopTraySourceSnapshot) buildRuntimeState() *desktop_runtime.Desktop
 	return BuildDesktopRuntimeState(s.listener, s.projection)
 }
 
-func (s *desktopTraySourceSnapshot) wait(ctx context.Context) bool {
-	return waitAnyStatusChange(ctx, s.waitChs)
+// wait waits until a source of the snapshot changes or ctx ends.
+func (s *desktopTraySourceSnapshot) wait(ctx context.Context) error {
+	return broadcast.WaitAny(ctx, s.waitChs...)
 }
 
 func (s *desktopTraySourceSnapshot) release() {

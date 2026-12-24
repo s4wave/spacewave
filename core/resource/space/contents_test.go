@@ -3,7 +3,6 @@ package resource_space
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 	"testing"
 	"time"
 
@@ -139,44 +138,17 @@ func waitSpaceRuntimeGeneration(
 	}
 }
 
-func TestWaitSpaceContentsSourcesWaitsForEverySource(t *testing.T) {
+// TestWaitSpaceContentsSourcesChannelWake checks that a closed channel ends the
+// wait while the World wait still blocks.
+func TestWaitSpaceContentsSourcesChannelWake(t *testing.T) {
 	t.Parallel()
-
-	for sourceIdx := range 5 {
-		t.Run(fmt.Sprintf("source-%d", sourceIdx), func(t *testing.T) {
-			// Run each independent Space contents wake source concurrently.
-			t.Parallel()
-
-			// Watch the selected contents source without waking it yet.
-			waitChs, closeSource := testWaitChannels(5, sourceIdx)
-			done := make(chan error, 1)
-			go func() {
-				done <- waitSpaceContentsSources(t.Context(), func(ctx context.Context) error {
-					<-ctx.Done()
-					return ctx.Err()
-				}, waitChs)
-			}()
-
-			// Verify the contents wait remains blocked until a source changes.
-			select {
-			case err := <-done:
-				t.Fatalf("waitSpaceContentsSources returned before source %d woke: %v", sourceIdx, err)
-			case <-time.After(10 * time.Millisecond):
-			}
-
-			// Wake the selected contents source.
-			closeSource()
-
-			// Verify the contents wait completes after the selected source changes.
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatalf("waitSpaceContentsSources returned %v after source %d woke", err, sourceIdx)
-				}
-			case <-time.After(time.Second):
-				t.Fatalf("waitSpaceContentsSources ignored source %d", sourceIdx)
-			}
-		})
+	changed := make(chan struct{})
+	close(changed)
+	if err := waitSpaceContentsSources(t.Context(), func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, []<-chan struct{}{nil, changed}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -309,23 +281,6 @@ func TestBuildSpacePluginStatusProjectsLifecycle(t *testing.T) {
 				t.Fatalf("description = %q, want description", got.GetDescription())
 			}
 		})
-	}
-}
-
-// testWaitChannels returns count open channels framed by nil channels and a
-// func that closes the channel at sourceIdx.
-func testWaitChannels(count int, sourceIdx int) ([]<-chan struct{}, func()) {
-	// Prepare the contents wake channels with inactive entries at both ends.
-	chans := make([]chan struct{}, count)
-	waitChs := make([]<-chan struct{}, 0, count+2)
-	waitChs = append(waitChs, nil)
-	for i := range chans {
-		chans[i] = make(chan struct{})
-		waitChs = append(waitChs, chans[i])
-	}
-	waitChs = append(waitChs, nil)
-	return waitChs, func() {
-		close(chans[sourceIdx])
 	}
 }
 

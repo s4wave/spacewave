@@ -477,18 +477,14 @@ func (s *CoreRootServer) WatchAllAccountStatuses(
 			prev = resp
 		}
 
-		ctxDone := waitAny(ctx, waitChs)
+		err = broadcast.WaitAny(ctx, waitChs...)
 		for _, release := range releases {
 			release()
 		}
-		if ctxDone {
-			return ctx.Err()
+		if err != nil {
+			return err
 		}
 	}
-}
-
-func waitAny(ctx context.Context, waitChs []<-chan struct{}) bool {
-	return broadcast.WaitAny(ctx, waitChs...) != nil
 }
 
 func (s *CoreRootServer) snapshotAllAccountStatuses(
