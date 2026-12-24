@@ -7,11 +7,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,15 +25,12 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
-	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
 	web_pkg_http "github.com/s4wave/spacewave/bldr/web/pkg/http"
 	web_runtime_http "github.com/s4wave/spacewave/bldr/web/runtime/http"
-	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
-	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
-	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	bifrost_http "github.com/s4wave/spacewave/net/http"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 	"github.com/sirupsen/logrus"
@@ -290,11 +285,9 @@ type webListener struct {
 	bldrHTTP        *web_runtime_http.Handler
 	// appFrontendPath pins the app files to the listener's first manifest.
 	appFrontendPath string
-	// webPkgBasePath pins package modules to the listener's web manifest.
-	webPkgBasePath string
-	// webPkgBases maps each package ID that webPkgPluginIDs hold to the
-	// pinned base of the first plugin that holds it.
-	webPkgBases map[string]string
+	// webPkgs routes package modules to the listener's pinned web manifests. It
+	// is nil when the listener does not serve the native app.
+	webPkgs *plugin_assets_webpkg.Routes
 	// resources serves the bound or full Resource service, or is nil when unbound.
 	resources *srpc.HTTPServer
 	// releaseAssets releases the native app files and their web packages.
@@ -407,8 +400,7 @@ func newWebListener(
 			return nil, err
 		}
 		listener.appFrontendPath = assets.appFrontendPath
-		listener.webPkgBasePath = assets.webPkgBasePath
-		listener.webPkgBases = assets.pkgBases
+		listener.webPkgs = assets.webPkgs
 		listener.releaseAssets = assets.release
 	}
 	listener.server = &http.Server{
@@ -472,11 +464,8 @@ func (l *webListener) Close() {
 type boundAssets struct {
 	// appFrontendPath is the app's frontend module prefix.
 	appFrontendPath string
-	// webPkgBasePath is the web package plugin's package prefix.
-	webPkgBasePath string
-	// pkgBases maps each package ID to the prefix of the first plugin in
-	// webPkgPluginIDs that holds it.
-	pkgBases map[string]string
+	// webPkgs routes each package to the first of webPkgPluginIDs that holds it.
+	webPkgs *plugin_assets_webpkg.Routes
 	// release releases the mounted files.
 	release func()
 }
@@ -513,94 +502,20 @@ func holdBoundAssets(ctx context.Context, b bus.Bus) (*boundAssets, error) {
 	}
 
 	// Route each package to the first plugin that holds it.
-	assets := &boundAssets{
+	pkgArtifacts := make([]string, len(webPkgPluginIDs))
+	for i, pluginID := range webPkgPluginIDs {
+		pkgArtifacts[i] = artifacts[pluginID]
+	}
+	webPkgs, err := plugin_assets_webpkg.Resolve(ctx, b, pkgArtifacts...)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &boundAssets{
 		appFrontendPath: bldr_plugin.PluginAssetsHttpPrefix + artifacts[webAppPluginID] + "/v/b/fe/",
-		pkgBases:        make(map[string]string),
+		webPkgs:         webPkgs,
 		release:         release,
-	}
-	for _, pluginID := range webPkgPluginIDs {
-		base := bldr_plugin.PluginAssetsHttpPrefix + artifacts[pluginID] + "/" + bldr_plugin.PluginAssetsWebPkgsDir + "/"
-		if pluginID == webPkgPluginID {
-			assets.webPkgBasePath = base
-		}
-		pkgIDs, err := listWebPkgIDs(ctx, b, artifacts[pluginID])
-		if err != nil {
-			release()
-			return nil, errors.Wrapf(err, "list %s web packages", pluginID)
-		}
-		for _, pkgID := range pkgIDs {
-			if _, ok := assets.pkgBases[pkgID]; !ok {
-				assets.pkgBases[pkgID] = base
-			}
-		}
-	}
-	return assets, nil
-}
-
-// listWebPkgIDs lists the web packages in a mounted assets artifact: each
-// entry of its web packages directory, and each entry of a scope directory
-// such as @pierre. An artifact without the directory holds no packages.
-func listWebPkgIDs(ctx context.Context, b bus.Bus, artifactID string) ([]string, error) {
-	// Open the artifact's assets filesystem while its mount is held.
-	access, accessRef, err := unixfs_access.ExAccessUnixFS(ctx, b, bldr_plugin.PluginAssetsFsId(artifactID), true, nil)
-	if err != nil {
-		return nil, err
-	}
-	if accessRef == nil {
-		return nil, errors.Wrap(unixfs_errors.ErrFsNotFound, artifactID)
-	}
-	defer accessRef.Release()
-	handle, releaseHandle, err := access(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer releaseHandle()
-	fsys := unixfs_iofs.NewFS(ctx, handle)
-
-	// Read the package directory and one level below each scope.
-	entries, err := fs.ReadDir(fsys, bldr_plugin.PluginAssetsWebPkgsDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var pkgIDs []string
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if !strings.HasPrefix(name, "@") {
-			pkgIDs = append(pkgIDs, name)
-			continue
-		}
-		scoped, err := fs.ReadDir(fsys, path.Join(bldr_plugin.PluginAssetsWebPkgsDir, name))
-		if err != nil {
-			return nil, err
-		}
-		for _, pkg := range scoped {
-			if pkg.IsDir() {
-				pkgIDs = append(pkgIDs, name+"/"+pkg.Name())
-			}
-		}
-	}
-	return pkgIDs, nil
-}
-
-// webPkgBase returns the pinned base that serves the package file at pkgPath,
-// a path such as "@scope/name/file.mjs". A package no bound plugin lists falls
-// to the web package plugin.
-func (l *webListener) webPkgBase(pkgPath string) string {
-	pkgID, rest, _ := strings.Cut(pkgPath, "/")
-	if strings.HasPrefix(pkgID, "@") {
-		name, _, _ := strings.Cut(rest, "/")
-		pkgID += "/" + name
-	}
-	if base, ok := l.webPkgBases[pkgID]; ok {
-		return base
-	}
-	return l.webPkgBasePath
+	}, nil
 }
 
 // ServeHTTP serves the boot shell and bootstrap exchange to anyone, and every
@@ -745,7 +660,7 @@ func (l *webListener) serveBootShell(rw http.ResponseWriter, req *http.Request) 
 	}
 
 	// Render and serve the local bootstrap shell.
-	shell, err := renderWebListenerBootShell(metadata, l.spec, l.appFrontendPath, l.webPkgBasePath, l.webPkgBases)
+	shell, err := renderWebListenerBootShell(metadata, l.spec, l.appFrontendPath, l.webPkgs)
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 		return
@@ -819,8 +734,8 @@ func webListenerReleaseBootMetadataFromHTML(html string) (*webListenerReleaseBoo
 func renderWebListenerBootShell(
 	metadata *webListenerReleaseBootMetadata,
 	spec *webListenSpec,
-	appFrontendPath, webPkgBasePath string,
-	pkgBases map[string]string,
+	appFrontendPath string,
+	webPkgs *plugin_assets_webpkg.Routes,
 ) ([]byte, error) {
 	// Bind package imports before the app loads any module. A bound app comes
 	// from the daemon's own build, which can import shared package modules the
@@ -828,14 +743,7 @@ func renderWebListenerBootShell(
 	// pinned web packages instead of the release entrypoint. A package another
 	// plugin holds, such as a code viewer's, gets its own longer prefix.
 	importMapScript := metadata.importMapScript
-	if webPkgBasePath != "" {
-		imports := web_pkg_external.BldrDistImportMap(webPkgBasePath)
-		imports["bldr-web-pkg/"] = webPkgBasePath
-		for pkgID, base := range pkgBases {
-			if base != webPkgBasePath {
-				imports["bldr-web-pkg/"+pkgID+"/"] = base + pkgID + "/"
-			}
-		}
+	if imports := webPkgs.ImportMap(); imports != nil {
 		importMapScript = "<script type=\"importmap\">" + web_entrypoint_index.ImportMap{Imports: imports}.String() + "</script>"
 	}
 
@@ -952,8 +860,8 @@ func quoteWebListenerScriptString(value string) string {
 
 func (l *webListener) serveNativeRuntimeHTTP(rw http.ResponseWriter, req *http.Request) {
 	// Redirect bound package modules before relative imports choose their base URL.
-	if pkgPath, ok := strings.CutPrefix(req.URL.Path, bldr_plugin.PluginWebPkgHttpPrefix); ok && l.webPkgBasePath != "" {
-		web_pkg_http.RedirectToPinnedBase(rw, req, l.webPkgBase(pkgPath), pkgPath)
+	if pkgPath, ok := strings.CutPrefix(req.URL.Path, bldr_plugin.PluginWebPkgHttpPrefix); ok && l.webPkgs != nil {
+		web_pkg_http.RedirectToPinnedBase(rw, req, l.webPkgs.Base(pkgPath), pkgPath)
 		return
 	}
 

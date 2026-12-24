@@ -5,14 +5,12 @@ package devtool
 import (
 	"context"
 	"io"
-	"io/fs"
 	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -25,18 +23,15 @@ import (
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
 	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
-	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
 	web_pkg_http "github.com/s4wave/spacewave/bldr/web/pkg/http"
 	web_plugin_compiler "github.com/s4wave/spacewave/bldr/web/plugin/compiler"
 	web_runtime_http "github.com/s4wave/spacewave/bldr/web/runtime/http"
-	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
-	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
-	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	"github.com/sirupsen/logrus"
@@ -545,7 +540,7 @@ func (s *nativeWebServer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			http.Error(rw, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		web_pkg_http.RedirectToPinnedBase(rw, req, assets.webPkgBase(pkgPath), pkgPath)
+		web_pkg_http.RedirectToPinnedBase(rw, req, assets.webPkgs.Base(pkgPath), pkgPath)
 		return
 	}
 
@@ -669,12 +664,12 @@ func (s *nativeWebServer) serveIndex(rw http.ResponseWriter, req *http.Request) 
 		liveImports, err := s.frontendService.WebPkgImports(req.Context())
 		if err != nil {
 			s.le.WithError(err).Warn("native web live frontend imports unavailable; falling back to snapshot")
-			html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgBasePath, assets.pkgBases, nativeWebResourcePath)
+			html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgs, nativeWebResourcePath)
 		} else {
-			html = renderNativeWebLiveIndex(assets.webPkgBasePath, assets.pkgBases, liveImports, nativeWebResourcePath, nativeWebFrontendRPCPath)
+			html = renderNativeWebLiveIndex(assets.webPkgs, liveImports, nativeWebResourcePath, nativeWebFrontendRPCPath)
 		}
 	} else {
-		html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgBasePath, assets.pkgBases, nativeWebResourcePath)
+		html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgs, nativeWebResourcePath)
 	}
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -685,10 +680,8 @@ func (s *nativeWebServer) serveIndex(rw http.ResponseWriter, req *http.Request) 
 type nativeWebAssets struct {
 	// appFrontendPath is the local spacewave-app frontend prefix.
 	appFrontendPath string
-	// webPkgBasePath is the primary spacewave-web package prefix.
-	webPkgBasePath string
-	// pkgBases maps each package ID to its owning local plugin's package prefix.
-	pkgBases map[string]string
+	// webPkgs routes each package to the local plugin that holds it.
+	webPkgs *plugin_assets_webpkg.Routes
 	// release frees any temporary directive references held during resolution.
 	release func()
 }
@@ -696,21 +689,8 @@ type nativeWebAssets struct {
 // sameRoots reports whether a and b point at the same frontend builds.
 func (a *nativeWebAssets) sameRoots(b *nativeWebAssets) bool {
 	return a.appFrontendPath == b.appFrontendPath &&
-		a.webPkgBasePath == b.webPkgBasePath &&
-		maps.Equal(a.pkgBases, b.pkgBases)
-}
-
-// webPkgBase returns the pinned local base URL for pkgPath.
-func (a *nativeWebAssets) webPkgBase(pkgPath string) string {
-	pkgID, rest, _ := strings.Cut(pkgPath, "/")
-	if strings.HasPrefix(pkgID, "@") {
-		name, _, _ := strings.Cut(rest, "/")
-		pkgID += "/" + name
-	}
-	if base, ok := a.pkgBases[pkgID]; ok {
-		return base
-	}
-	return a.webPkgBasePath
+		a.webPkgs.DefaultBase == b.webPkgs.DefaultBase &&
+		maps.Equal(a.webPkgs.Bases, b.webPkgs.Bases)
 }
 
 // resolveLocalAssets mounts the current checkout's frontend manifests and
@@ -749,97 +729,25 @@ func (s *nativeWebServer) resolveLocalAssets(ctx context.Context) (*nativeWebAss
 	}
 
 	// Build the package map across spacewave-web and spacewave-code.
-	assets := &nativeWebAssets{
+	webPkgs, err := plugin_assets_webpkg.Resolve(ctx, s.b, artifacts[nativeWebPkgPluginID], artifacts[nativeWebCodePluginID])
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &nativeWebAssets{
 		appFrontendPath: bldr_plugin.PluginAssetsHttpPrefix + artifacts[nativeWebAppPluginID] + "/v/b/fe/",
-		pkgBases:        make(map[string]string),
+		webPkgs:         webPkgs,
 		release:         release,
-	}
-	for _, pluginID := range []string{nativeWebPkgPluginID, nativeWebCodePluginID} {
-		artifactID := artifacts[pluginID]
-		if artifactID == "" {
-			continue
-		}
-		base := bldr_plugin.PluginAssetsHttpPrefix + artifactID + "/" + bldr_plugin.PluginAssetsWebPkgsDir + "/"
-		if pluginID == nativeWebPkgPluginID {
-			assets.webPkgBasePath = base
-		}
-		pkgIDs, err := listNativeWebPkgIDs(ctx, s.b, artifactID)
-		if err != nil {
-			release()
-			return nil, errors.Wrapf(err, "list %s web packages", pluginID)
-		}
-		for _, pkgID := range pkgIDs {
-			if _, ok := assets.pkgBases[pkgID]; !ok {
-				assets.pkgBases[pkgID] = base
-			}
-		}
-	}
-	return assets, nil
-}
-
-// listNativeWebPkgIDs lists the web package IDs present in artifactID's assets.
-func listNativeWebPkgIDs(ctx context.Context, b bus.Bus, artifactID string) ([]string, error) {
-	// Open the plugin's mounted assets filesystem.
-	access, accessRef, err := unixfs_access.ExAccessUnixFS(ctx, b, bldr_plugin.PluginAssetsFsId(artifactID), true, nil)
-	if err != nil {
-		return nil, err
-	}
-	if accessRef == nil {
-		return nil, errors.Wrap(unixfs_errors.ErrFsNotFound, artifactID)
-	}
-	defer accessRef.Release()
-	handle, releaseHandle, err := access(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer releaseHandle()
-	fsys := unixfs_iofs.NewFS(ctx, handle)
-
-	// Enumerate top-level packages and scoped packages under web-pkgs.
-	entries, err := fs.ReadDir(fsys, bldr_plugin.PluginAssetsWebPkgsDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var pkgIDs []string
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if !strings.HasPrefix(name, "@") {
-			pkgIDs = append(pkgIDs, name)
-			continue
-		}
-		scoped, err := fs.ReadDir(fsys, path.Join(bldr_plugin.PluginAssetsWebPkgsDir, name))
-		if err != nil {
-			return nil, err
-		}
-		for _, pkg := range scoped {
-			if pkg.IsDir() {
-				pkgIDs = append(pkgIDs, name+"/"+pkg.Name())
-			}
-		}
-	}
-	return pkgIDs, nil
+	}, nil
 }
 
 // renderNativeWebIndex builds the HTML page that unregisters any stale service
 // worker, installs the local checkout's import map, loads app/App.tsx from the
 // checkout's Vite manifest, and mounts renderBoundApp over resourcePath.
-func renderNativeWebIndex(appFrontendPath, webPkgBasePath string, pkgBases map[string]string, resourcePath string) []byte {
+func renderNativeWebIndex(appFrontendPath string, webPkgs *plugin_assets_webpkg.Routes, resourcePath string) []byte {
 	// Build the import map pointing shared and emitted packages at local assets.
 	var importMapScript string
-	if webPkgBasePath != "" {
-		imports := web_pkg_external.BldrDistImportMap(webPkgBasePath)
-		imports["bldr-web-pkg/"] = webPkgBasePath
-		for pkgID, base := range pkgBases {
-			if base != webPkgBasePath {
-				imports["bldr-web-pkg/"+pkgID+"/"] = base + pkgID + "/"
-			}
-		}
+	if imports := webPkgs.ImportMap(); imports != nil {
 		importMapScript = `<script type="importmap">` + web_entrypoint_index.ImportMap{Imports: imports}.String() + `</script>`
 	}
 
@@ -894,22 +802,14 @@ app.renderBoundApp(document.getElementById('bldr-root'), ` + quoteNativeWebScrip
 // renderNativeWebLiveIndex builds the HTML page for standalone native web dev
 // mode using the live Vite graph over /b/fe/ and HMR over frontendRPCPath.
 func renderNativeWebLiveIndex(
-	webPkgBasePath string,
-	pkgBases map[string]string,
+	webPkgs *plugin_assets_webpkg.Routes,
 	liveImports map[string]string,
 	resourcePath string,
 	frontendRPCPath string,
 ) []byte {
 	// Merge the static package bases with the live compiler's source package shims.
 	var importMapScript string
-	if webPkgBasePath != "" {
-		imports := web_pkg_external.BldrDistImportMap(webPkgBasePath)
-		imports["bldr-web-pkg/"] = webPkgBasePath
-		for pkgID, base := range pkgBases {
-			if base != webPkgBasePath {
-				imports["bldr-web-pkg/"+pkgID+"/"] = base + pkgID + "/"
-			}
-		}
+	if imports := webPkgs.ImportMap(); imports != nil {
 		maps.Copy(imports, liveImports)
 		importMapScript = `<script type="importmap">` + web_entrypoint_index.ImportMap{Imports: imports}.String() + `</script>`
 	}

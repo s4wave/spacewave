@@ -11,6 +11,7 @@ import (
 	"github.com/aperturerobotics/go-websocket"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/core/provider"
@@ -172,8 +173,11 @@ func TestRenderBoundBootShell(t *testing.T) {
 	metadata := &webListenerReleaseBootMetadata{importMapScript: `<script type="importmap">{"imports":{"react":"/entrypoint/release/pkgs/react/index.mjs"}}</script>`}
 	spec := &webListenSpec{spaceID: "space/1", sessionIdx: 2}
 	webBase := "/b/pa/spacewave-web/manifest/web-root/pkgs/"
-	pkgBases := map[string]string{"react": webBase, "@pierre/diffs": "/b/pa/spacewave-code/manifest/code-root/pkgs/"}
-	shell, err := renderWebListenerBootShell(metadata, spec, "/b/pa/spacewave-app/manifest/root/v/b/fe/", webBase, pkgBases)
+	webPkgs := &plugin_assets_webpkg.Routes{
+		DefaultBase: webBase,
+		Bases:       map[string]string{"react": webBase, "@pierre/diffs": "/b/pa/spacewave-code/manifest/code-root/pkgs/"},
+	}
+	shell, err := renderWebListenerBootShell(metadata, spec, "/b/pa/spacewave-app/manifest/root/v/b/fe/", webPkgs)
 	if err != nil {
 		t.Fatal(err)
 	}

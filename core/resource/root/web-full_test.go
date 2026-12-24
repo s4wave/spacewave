@@ -9,6 +9,7 @@ import (
 
 	"github.com/aperturerobotics/go-websocket"
 	"github.com/aperturerobotics/starpc/srpc"
+	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
@@ -121,7 +122,7 @@ func TestRenderFullBootShell(t *testing.T) {
 	// Render the shell for a full listener.
 	metadata := &webListenerReleaseBootMetadata{importMapScript: `<script type="importmap">{"imports":{}}</script>`}
 	spec := &webListenSpec{full: true}
-	shell, err := renderWebListenerBootShell(metadata, spec, "/b/pa/spacewave-app/manifest/root/v/b/fe/", "/b/pa/spacewave-web/manifest/web-root/pkgs/", nil)
+	shell, err := renderWebListenerBootShell(metadata, spec, "/b/pa/spacewave-app/manifest/root/v/b/fe/", &plugin_assets_webpkg.Routes{DefaultBase: "/b/pa/spacewave-web/manifest/web-root/pkgs/"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	plugin_assets_webpkg "github.com/s4wave/spacewave/bldr/plugin/assets/webpkg"
 	"github.com/sirupsen/logrus"
 )
 
@@ -104,9 +105,9 @@ func TestNativeWebDaemonProxyBootstrapAndForward(t *testing.T) {
 func TestRenderNativeWebIndex(t *testing.T) {
 	html := string(renderNativeWebIndex(
 		"/b/pa/spacewave-app/manifest/root1/v/b/fe/",
-		"/b/pa/spacewave-web/manifest/root2/v/b/pkg/",
-		map[string]string{
-			"@pierre/diffs": "/b/pa/spacewave-code/manifest/root3/v/b/pkg/",
+		&plugin_assets_webpkg.Routes{
+			DefaultBase: "/b/pa/spacewave-web/manifest/root2/v/b/pkg/",
+			Bases:       map[string]string{"@pierre/diffs": "/b/pa/spacewave-code/manifest/root3/v/b/pkg/"},
 		},
 		nativeWebResourcePath,
 	))
