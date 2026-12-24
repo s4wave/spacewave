@@ -116,23 +116,30 @@ func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer fileTask.End()
 	}
 
-	// Build an http.FileSystem from the FSHandle.
+	// Serve the requested file from the projected filesystem.
 	hfs := unixfs_access_http.NewFileSystem(fileCtx, fsh, "", "")
+	serveFile(w, r.Clone(fileCtx), hfs, req.ProjectedPath)
+}
+
+// serveFile serves the file at projectedPath in hfs, as an attachment unless
+// the request asks for it inline.
+func serveFile(w http.ResponseWriter, r *http.Request, hfs http.FileSystem, projectedPath string) {
+	// Any writer of the Space can author the file, so keep it from running as a
+	// page of the app.
+	space_http_header.SetUntrustedContentHeaders(w)
 
 	// Set Content-Disposition unless inline mode is requested.
 	if r.URL.Query().Get("inline") == "" {
-		fileName := req.ProjectedPath
-		if idx := strings.LastIndex(req.ProjectedPath, "/"); idx >= 0 {
-			fileName = req.ProjectedPath[idx+1:]
+		fileName := projectedPath
+		if idx := strings.LastIndex(projectedPath, "/"); idx >= 0 {
+			fileName = projectedPath[idx+1:]
 		}
 		space_http_header.SetAttachmentHeader(w, fileName)
 	}
 
 	// Serve the file using the standard http.FileServer.
-	nr := r.Clone(fileCtx)
-	nr.URL = &url.URL{Path: "/" + req.ProjectedPath}
-	handler := unixfs_access_http.NewFileServer(hfs)
-	handler.ServeHTTP(w, nr)
+	r.URL = &url.URL{Path: "/" + projectedPath}
+	unixfs_access_http.NewFileServer(hfs).ServeHTTP(w, r)
 }
 
 // _ is a type assertion
