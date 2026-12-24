@@ -390,8 +390,9 @@ func TestRemoteCommandSurvivesDisconnects(t *testing.T) {
 	}
 
 	// Start a command, read its first output, and drop the viewer's stream and
-	// then its whole transport.
-	const script = "trap 'echo stopping; exit 42' TERM; echo ready; read line; echo got $line; while :; do sleep 0.05; done"
+	// then its whole transport. Cancel signals the script's sleep too, and a
+	// shell may report that on stderr, so the script discards stderr.
+	const script = "exec 2>/dev/null; trap 'echo stopping; exit 42' TERM; echo ready; read line; echo got $line; while :; do sleep 0.05; done"
 	first, stopFirst := m.addViewer(true)
 	if _, err := first.StartCommand(ctx, shellRequest("job", script, 0)); err != nil {
 		t.Fatal(err)
