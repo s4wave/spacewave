@@ -4,14 +4,12 @@ package s4wave_core_e2e
 
 import (
 	"context"
-	"slices"
 
 	manifest_fetch_plugin "github.com/s4wave/spacewave/bldr/manifest/fetch/plugin"
 	plugin_host_default "github.com/s4wave/spacewave/bldr/plugin/host/default"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
 	"github.com/s4wave/spacewave/bldr/testbed"
 	web_plugin_compiler "github.com/s4wave/spacewave/bldr/web/plugin/compiler"
-	s4wave_testbed "github.com/s4wave/spacewave/sdk/testbed"
 	"github.com/sirupsen/logrus"
 )
 
@@ -22,14 +20,10 @@ const e2ePluginID = "spacewave-e2e"
 // TypeScript fixture and frontend plugins. Go plugins run as native processes.
 //
 // startPlugins are the run's start plugins. They form the host set, as a
-// distribution's startup plugins do, except the E2E fixture plugin: it stays
-// outside like any added plugin and reaches the testbed's
-// TestbedResourceService only by that service's ID.
+// distribution's startup plugins do. That includes the E2E fixture plugin,
+// which creates accounts and Spaces with the app's own setup code.
 func NewNativeTestbed(ctx context.Context, le *logrus.Entry, startPlugins []string) (*testbed.Testbed, error) {
 	// Start the native plugin scheduler and retain its testbed.
-	hostPluginIDs := slices.DeleteFunc(slices.Clone(startPlugins), func(id string) bool {
-		return id == e2ePluginID
-	})
 	tb, err := testbed.BuildTestbedWithSchedulerConfig(ctx, le, func(
 		engineID, objectKey, volumeID, peerID string,
 	) *plugin_host_scheduler.Config {
@@ -37,8 +31,7 @@ func NewNativeTestbed(ctx context.Context, le *logrus.Entry, startPlugins []stri
 			"", engineID, objectKey, volumeID, peerID, true, false, false,
 			[]string{e2ePluginID, "spacewave-web", "spacewave-app"},
 		)
-		conf.HostExportPluginIds = hostPluginIDs
-		conf.AllowedHostServiceIds = []string{s4wave_testbed.SRPCTestbedResourceServiceServiceID}
+		conf.HostExportPluginIds = startPlugins
 		return conf
 	})
 	if err != nil {

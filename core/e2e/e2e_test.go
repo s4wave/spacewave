@@ -118,9 +118,8 @@ func TestSpacewaveCoreE2E(t *testing.T) {
 	// Register the testbed resource service directly on the testbed mux. The
 	// plugin's host mux has its own ResourceServer from the scheduler, so
 	// wrapping the testbed service in a ResourceServer here would be
-	// shadowed. The E2E plugin is outside the host set. The host reaches
-	// this service for the E2E plugin only because NewNativeTestbed allows
-	// the service's ID.
+	// shadowed. The E2E plugin reaches it over the host bus, as any plugin in
+	// the host set can.
 	if err := testbedResourceServer.Register(tb.GetMux()); err != nil {
 		t.Fatal(err.Error())
 	}
