@@ -36,6 +36,9 @@ type state struct {
 	// before the one holding its replay point pending. The rest stay, since
 	// the superblock it produces replays them.
 	logChunks []uint64
+	// retireStray lets a flush record make pending the log chunks of the table
+	// that the log does not use. See retireStrayLog.
+	retireStray bool
 	// inSuper is the last record whose effect on the manifest the superblock
 	// already holds, so replaying it changes only the memtable.
 	inSuper uint64
@@ -81,7 +84,14 @@ type logPoint struct {
 // memtable sized for budget bytes. Records through sb.seq apply to the
 // memtable alone, since the manifest holds their effect on the table.
 func newState(sb superblock, m *manifest, budget int64) *state {
+	// The replay point can lie before the last chunk of a log extent, so list
+	// the rest of the extent too: the records continue there with no link that
+	// would add those chunks.
 	replay := logPoint{pos: sb.memPos, end: sb.memEnd, crc: sb.memCrc, writer: sb.memWriter, spare: sb.memSpare}
+	logChunks := []uint64{chunkOf(sb.memPos)}
+	for c := logChunks[0] + 1; chunkStart(c) < sb.memEnd; c++ {
+		logChunks = append(logChunks, c)
+	}
 	return &state{
 		seq:       sb.through,
 		m:         m,
@@ -89,7 +99,7 @@ func newState(sb superblock, m *manifest, budget int64) *state {
 		flushed:   sb.through,
 		keptFrom:  sb.through,
 		replay:    replay,
-		logChunks: []uint64{chunkOf(sb.memPos)},
+		logChunks: logChunks,
 		inSuper:   sb.seq,
 		pos:       sb.memPos,
 		end:       sb.memEnd,
@@ -437,6 +447,64 @@ func (st *state) flush(r *record, budget int64, table bool) {
 		}
 	}
 	st.logChunks = st.logChunks[i:]
+	if table && st.retireStray {
+		st.retireStrayLog(r.seq)
+	}
+}
+
+// retireStrayLog makes pending from record seq the log chunks of the table that
+// are neither in logChunks nor the standby. Versions that listed only the first
+// chunk of the extent holding the replay point left the extent's other chunks
+// behind as log chunks, which nothing else frees and which hold the file's end.
+//
+// Every log chunk that recovery or a snapshot at seq reads is in logChunks: it
+// starts with the whole extent of the replay point, and each link adds the whole
+// extent it continues in. So a chunk missing from both holds only records before
+// the replay point. It stays pending until the superblock of this flush is
+// durable and no older snapshot is pinned, as a chunk that a flush retires does.
+//
+// The table also holds the file's header and superblocks, below firstChunk, as
+// log chunks. They are never stray.
+//
+// A handle that replays this record without the sweep keeps the chunk as a log
+// chunk until the record that frees it, which names it, so both tables agree on
+// every chunk that a writer may take. LogExtent.tla checks the sweep.
+//
+// It costs one comparison of counts per flush record, and one scan of the table
+// in memory when they differ.
+func (st *state) retireStrayLog(seq uint64) {
+	// Compare the table's count with the chunks the log and the header use.
+	table := st.m.table
+	used := int64(len(st.logChunks))
+	if st.spare != 0 && !slices.Contains(st.logChunks, st.spare) {
+		used++
+	}
+	for c := range uint64(firstChunk) {
+		if table.get(c).kind == chunkLog {
+			used++
+		}
+	}
+	if table.count(chunkLog) <= used {
+		return
+	}
+
+	// Index the chunks the log uses.
+	inUse := make(map[uint64]struct{}, len(st.logChunks))
+	for _, c := range st.logChunks {
+		inUse[c] = struct{}{}
+	}
+
+	// Collect the others before changing the table they are read from.
+	var stray []uint64
+	for c, e := range table.all() {
+		if c < firstChunk || e.kind != chunkLog || c == st.spare {
+			continue
+		}
+		if _, ok := inUse[c]; !ok {
+			stray = append(stray, c)
+		}
+	}
+	table.mark(stray, chunkEntry{kind: chunkPending, owner: chunkLog, seq: seq})
 }
 
 // addRuns adds a flush or merge record's runs and the chunks of the
