@@ -486,9 +486,13 @@ async function loadWebViewScriptModuleUncached<T>(
   options: LoadWebViewScriptModuleOptions<T>,
 ): Promise<T> {
   const isRootPluginAsset = isWebViewRootPluginAssetPath(scriptPath)
-  // Native imports expose completion but no byte progress.
+  // Native imports expose completion but no byte progress. A view starts its
+  // load while it renders, and the loading screen follows the downloads, so
+  // announce this one once the render has returned.
   if (isRootPluginAsset) {
-    beginBootDownload(scriptPath, webViewDownloadLabel(scriptPath))
+    queueMicrotask(() => {
+      beginBootDownload(scriptPath, webViewDownloadLabel(scriptPath))
+    })
   }
 
   const importModule = options.importModule ?? importWebViewScriptModule<T>

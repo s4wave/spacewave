@@ -10,7 +10,10 @@ import {
   webViewModuleImportErrorEvent,
   webViewRootAssetStatusEvent,
 } from './web-view-module-loader.js'
-import { readBootDownloads } from '../bldr/boot-downloads.js'
+import {
+  readBootDownloads,
+  subscribeBootDownloads,
+} from '../bldr/boot-downloads.js'
 
 function pluginAssetResponse(
   status: number,
@@ -66,6 +69,26 @@ describe('WebView boot deadlines', () => {
     expect(globalThis.__bldrWebViewModuleImportError?.message).toBe(
       importFailure.message,
     )
+  })
+
+  it('announces the download after the caller returns', async () => {
+    const onChange = vi.fn()
+    const unsubscribe = subscribeBootDownloads(onChange)
+    const scriptPath = '/b/pa/spacewave-app/v/app/Rendered.mjs'
+    const module = deferred<unknown>()
+
+    // A view calls this while it renders, when no other component may update.
+    const load = loadWebViewScriptModule(scriptPath, {
+      importModule: () => module.promise,
+    })
+    expect(onChange).not.toHaveBeenCalled()
+
+    const find = () => readBootDownloads().find((d) => d.id === scriptPath)
+    await vi.waitFor(() => expect(find()?.state).toBe('active'))
+    module.resolve({})
+    await load
+    expect(find()?.state).toBe('complete')
+    unsubscribe()
   })
 
   it('reports a recoverable stall and keeps the download active', async () => {
