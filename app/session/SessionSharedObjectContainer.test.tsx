@@ -774,7 +774,7 @@ describe('SessionSharedObjectContainer', () => {
     expect(screen.getByText('Shared object degraded')).toBeTruthy()
     expect(
       screen.getByText(
-        /partially available, but alpha detected a recoverable problem/i,
+        /partially available, but spacewave detected a recoverable problem/i,
       ),
     ).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()

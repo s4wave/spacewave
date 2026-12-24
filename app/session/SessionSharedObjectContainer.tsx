@@ -168,7 +168,7 @@ function getHealthSummary(health: SharedObjectHealth): {
       badge: 'Closed',
       title: 'Initial state rejected',
       description:
-        'The shared object state failed verification, so Alpha closed the mount instead of retrying indefinitely.',
+        'The shared object state failed verification, so Spacewave closed the mount instead of retrying indefinitely.',
       hint: 'The owner needs to repair or republish the shared object state.',
     }
   }
@@ -197,7 +197,7 @@ function getHealthSummary(health: SharedObjectHealth): {
       badge: 'Closed',
       title: 'Transform configuration invalid',
       description:
-        'Alpha could not decode the transform configuration needed to read this content.',
+        'Spacewave could not decode the transform configuration needed to read this content.',
       hint: 'The shared object data needs repair before it can be opened.',
     }
   }
@@ -229,7 +229,7 @@ function getHealthSummary(health: SharedObjectHealth): {
       badge: 'Degraded',
       title: 'Shared object degraded',
       description:
-        'The shared object is partially available, but Alpha detected a recoverable problem.',
+        'The shared object is partially available, but Spacewave detected a recoverable problem.',
       hint: '',
     }
   }
@@ -242,7 +242,7 @@ function getHealthSummary(health: SharedObjectHealth): {
     description:
       health.layer === SharedObjectHealthLayer.BODY
         ? 'The shared object opened, but the body content could not be mounted.'
-        : 'Alpha could not mount this shared object.',
+        : 'Spacewave could not open this shared object.',
     hint: '',
   }
 }
@@ -278,7 +278,7 @@ function getSharedObjectMutationPermission(
     return {
       canMutate: false,
       disabledReason:
-        'Alpha is still checking whether this account can repair this shared object.',
+        'Spacewave is still checking whether this account can repair this shared object.',
     }
   }
 
@@ -658,7 +658,7 @@ function RemediationPanel({
         <RemediationConfirm
           Icon={LuShieldAlert}
           title="Confirm reinitialize"
-          description="Reinitialize is destructive. It rewrites this shared object in place on the same shared object id and URL. Use repair first when you want Alpha to retry the normal recovery path without discarding the current state."
+          description="Reinitialize is destructive. It rewrites this shared object in place on the same shared object id and URL. Use repair first when you want Spacewave to retry the normal recovery path without discarding the current state."
           pending={mutationPending}
           onCancel={flow.cancelReinitialize}
           onConfirm={flow.confirmReinitialize}

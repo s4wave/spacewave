@@ -78,7 +78,7 @@ function summariseHealth(health: SharedObjectHealth): HealthSummary {
       state: 'error',
       title: 'Shared object degraded',
       detail:
-        'The shared object is partially available, but Alpha detected a recoverable problem.',
+        'The shared object is partially available, but Spacewave detected a recoverable problem.',
     }
   }
   return summariseClosed(health)
@@ -150,7 +150,7 @@ function summariseClosed(health: SharedObjectHealth): HealthSummary {
         detail:
           health.layer === SharedObjectHealthLayer.BODY
             ? 'The shared object opened, but the body content could not be mounted.'
-            : 'Alpha could not mount this shared object.',
+            : 'Spacewave could not open this shared object.',
       }
   }
 }
