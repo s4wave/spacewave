@@ -11,7 +11,7 @@ import (
 const (
 	// localRuns is the most runs of one local batch read at once. A lookup in
 	// a file larger than memory waits for a few small disk reads, so one at a
-	// time leaves the disk idle: 180 blocks a second on nj-1.
+	// time leaves the disk idle: 180 blocks a second on one SSD.
 	localRuns = 32
 	// localRunMin is the fewest blocks of a run, so that opening a run's read
 	// transaction stays cheap beside its lookups.

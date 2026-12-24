@@ -341,6 +341,17 @@ func (f *fetcher) place(ctx context.Context, refs []*block.BlockRef) ([]block_st
 
 // stepRemote reads rows from the other sources into the cache.
 func (f *fetcher) stepRemote(ctx context.Context, rows []*fetchRow) error {
+	// Look the places up again, several runs at once. The source looks them
+	// up one at a time before it reads, and in an index larger than memory
+	// each lookup waits for the disk unless this one just read its pages.
+	refs := make([]*block.BlockRef, len(rows))
+	for i, row := range rows {
+		refs[i] = row.ref
+	}
+	if _, err := f.place(ctx, refs); err != nil {
+		return errors.Wrap(err, "place blocks")
+	}
+
 	// Read the blocks, keeping the error that stopped the reads.
 	read := newFetchRead(rows)
 	readErr := f.read(ctx, f.remote, read)
