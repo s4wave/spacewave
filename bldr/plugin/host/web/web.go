@@ -226,7 +226,9 @@ func (h *WebHost) ExecutePlugin(
 		baseControllerID += "/" + executionKey
 	}
 	rpcServiceControllerID := baseControllerID + "/rpc-host"
-	var hostInvoker srpc.Invoker = hostMux
+
+	// Serve the host's calls to this plugin's worker alone.
+	hostInvoker := newHostCalls(hostMux)
 	rpcServiceCtrl := bifrost_rpc.NewRpcServiceController(
 		controller.NewInfo(rpcServiceControllerID, Version, "rpc host for plugin"),
 		func(ctx context.Context, released func()) (srpc.Invoker, func(), error) {
@@ -238,10 +240,13 @@ func (h *WebHost) ExecutePlugin(
 		nil,
 		regexp.MustCompile("^"+regexp.QuoteMeta("web-worker/"+pluginWebWorkerID)+"$"),
 	)
+
+	// Unmount the handler before joining the calls it already accepted.
 	relRpcServiceCtrl, err := h.b.AddController(ctx, rpcServiceCtrl, nil)
 	if err != nil {
 		return err
 	}
+	defer hostInvoker.close()
 	defer relRpcServiceCtrl()
 
 	// Initialize the rpc client for calling the plugin. Its calls fail when
