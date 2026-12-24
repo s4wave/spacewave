@@ -24,7 +24,10 @@ import type { ObjectInfo } from './object.pb.js'
 import { ObjectViewerLoadingState } from './ObjectViewerLoadingState.js'
 import { SandboxedViewerFrame } from './SandboxedViewerFrame.js'
 import { debugViewerComponentID } from './useObjectViewer.js'
-import { evaluateViewerSandboxPolicy } from './viewer-sandbox-policy.js'
+import {
+  evaluateViewerSandboxPolicy,
+  UNTRUSTED_VIEWER,
+} from './viewer-sandbox-policy.js'
 
 interface ObjectViewerContentProps {
   objectInfo: ObjectInfo
@@ -179,7 +182,9 @@ function MissingViewerCard({
 // in a slot that is the size container named pane. A viewer lays out by the
 // pane's width and height through the @pane-* variants, since it sits in a grid
 // cell the person resizes on both axes. The slot fills its parent, which must
-// give it a definite height: a size container ignores its content's size.
+// give it a definite height: a size container ignores its content's size. The
+// mount holds the person's approval of the viewer, so its parent keys it by
+// viewerIdentity.
 function MountedViewer({
   component,
   standalone,
@@ -191,12 +196,8 @@ function MountedViewer({
   const [approved, setApproved] = useState(false)
   const Component = component.component
   const disablePadding = standalone || component.disablePadding === true
-  const provenance = component.provenance
-    ? {
-        ...component.provenance,
-        approved: component.provenance.approved || approved,
-      }
-    : undefined
+  const origin = component.provenance ?? UNTRUSTED_VIEWER
+  const provenance = { ...origin, approved: origin.approved || approved }
   const policy = evaluateViewerSandboxPolicy(provenance)
 
   return (
@@ -207,7 +208,7 @@ function MountedViewer({
       )}
     >
       <WebViewErrorBoundary>
-        {policy.mode !== 'trusted-inline' && provenance ? (
+        {policy.mode !== 'trusted-inline' ? (
           <SandboxedViewerFrame
             title={component.name}
             scriptUrl={component.scriptUrl ?? ''}
@@ -222,6 +223,16 @@ function MountedViewer({
       </WebViewErrorBoundary>
     </div>
   )
+}
+
+// viewerIdentity names the code a viewer runs: its component ID, the script it
+// loads and the plugin it came from. Two viewers may share a component ID.
+function viewerIdentity(component: ObjectViewerComponent): string {
+  return JSON.stringify([
+    component.componentID,
+    component.scriptUrl,
+    component.provenance?.pluginId,
+  ])
 }
 
 // ObjectViewerContent mounts the selected viewer, or explains that none is
@@ -251,8 +262,10 @@ export function ObjectViewerContent({
     )
   }
 
+  // Each viewer gets its own mount, so approving one never approves the next.
   return (
     <MountedViewer
+      key={viewerIdentity(component)}
       component={component}
       standalone={standalone}
       objectInfo={objectInfo}

@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest'
 
 import { SandboxedViewerFrame } from './SandboxedViewerFrame.js'
 import {
+  BUILTIN_VIEWER,
   dispatchIframeBridgeRequest,
   evaluateViewerSandboxPolicy,
   rankViewersByPrecedence,
   STRICT_VIEWER_IFRAME_SANDBOX,
+  UNTRUSTED_VIEWER,
   type IframeBridgeHandler,
+  type ViewerProvenance,
 } from './viewer-sandbox-policy.js'
 
 describe('ViewerSandboxPolicy and deterministic ViewerRegistry precedence', () => {
@@ -43,6 +46,20 @@ describe('ViewerSandboxPolicy and deterministic ViewerRegistry precedence', () =
     expect(approved.sandboxAttr).not.toContain('allow-top-navigation')
   })
 
+  it('mounts only a viewer that names a trusted tier in the page', () => {
+    for (const tier of ['builtin', 'loaded-plugin'] as const) {
+      expect(evaluateViewerSandboxPolicy({ tier }).mode).toBe('trusted-inline')
+    }
+
+    // A missing or unknown tier is untrusted, not built in.
+    const unknown = { tier: 'mystery' } as unknown as ViewerProvenance
+    for (const provenance of [undefined, UNTRUSTED_VIEWER, unknown]) {
+      const decision = evaluateViewerSandboxPolicy(provenance)
+      expect(decision.mode).toBe('awaiting-approval')
+      expect(decision.allowOriginAccess).toBe(false)
+    }
+  })
+
   it('ranks viewers deterministically: explicit tab -> Space-local -> personal plugin Space -> built-in', () => {
     const shuffled = [
       {
@@ -69,6 +86,22 @@ describe('ViewerSandboxPolicy and deterministic ViewerRegistry precedence', () =
       'space.viewer',
       'personal.viewer',
       'builtin.viewer',
+    ])
+  })
+
+  it('ranks a viewer without a known tier after every other viewer', () => {
+    const mystery = { tier: 'mystery' } as unknown as ViewerProvenance
+    const ranked = rankViewersByPrecedence([
+      { componentID: 'a.unknown', provenance: mystery },
+      { componentID: 'b.unlabelled', defaultForType: true },
+      { componentID: 'c.builtin', provenance: BUILTIN_VIEWER },
+      { componentID: 'd.space', provenance: UNTRUSTED_VIEWER },
+    ])
+    expect(ranked.map((v) => v.componentID)).toEqual([
+      'd.space',
+      'c.builtin',
+      'b.unlabelled',
+      'a.unknown',
     ])
   })
 
@@ -119,5 +152,20 @@ describe('ViewerSandboxPolicy and deterministic ViewerRegistry precedence', () =
     expect(frameHtml).toContain('<iframe')
     expect(frameHtml).toContain('sandbox="allow-scripts"')
     expect(frameHtml).not.toContain('allow-same-origin')
+  })
+
+  it('shows an error instead of an empty frame when a viewer has no script', () => {
+    for (const approved of [false, true]) {
+      const html = renderToStaticMarkup(
+        <SandboxedViewerFrame
+          title="Shared Tool"
+          scriptUrl=""
+          provenance={{ tier: 'space-shared-untrusted', approved }}
+        />,
+      )
+      expect(html).not.toContain('<iframe')
+      expect(html).not.toContain('Approve')
+      expect(html).toContain('This viewer has no script to load.')
+    }
   })
 })

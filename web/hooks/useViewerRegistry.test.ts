@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import { renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +24,7 @@ import {
   getViewersForType,
   useAllViewers,
   viewerRegistrationToComponent,
+  ViewerRegistryContext,
 } from './viewer-registry.js'
 
 function component(
@@ -102,6 +104,53 @@ describe('useAllViewers', () => {
     renderHook(() => useAllViewers(rootResource, 'space/one'))
 
     expect(mappedRegistrations).toEqual([webRegistration])
+  })
+
+  it('keeps the provenance each viewer names and adds none', () => {
+    const labelled: ObjectViewerComponent = {
+      ...component('spacewave.debug.viewer', '*'),
+      provenance: { tier: 'builtin' },
+    }
+    const staticViewers = [
+      labelled,
+      component('gizmo.unlabelled.viewer', 'gizmo/worklist'),
+    ]
+    const dynamicViewer = viewerRegistrationToComponent({
+      componentId: 'gizmo.worklist.viewer',
+      typeId: 'gizmo/worklist',
+      scriptPath: '/plugins/gizmo/worklist.js',
+    })
+    if (!dynamicViewer) throw new Error('registration did not map')
+    h.useDynamicRegistrations.mockReturnValueOnce([dynamicViewer])
+
+    const { result } = renderHook(
+      () =>
+        useAllViewers({
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }) =>
+          createElement(
+            ViewerRegistryContext.Provider,
+            { value: staticViewers },
+            children,
+          ),
+      },
+    )
+
+    expect(
+      result.current.map((viewer) => [
+        viewer.componentID,
+        viewer.provenance?.tier,
+      ]),
+    ).toEqual([
+      ['spacewave.debug.viewer', 'builtin'],
+      ['gizmo.unlabelled.viewer', undefined],
+      ['gizmo.worklist.viewer', 'loaded-plugin'],
+    ])
   })
 })
 

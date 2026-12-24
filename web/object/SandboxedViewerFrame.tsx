@@ -1,6 +1,7 @@
 import { LuShieldQuestion } from 'react-icons/lu'
 
 import { ApprovalExpired } from '@s4wave/web/ui/ApprovalExpired.js'
+import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 
 import {
   evaluateViewerSandboxPolicy,
@@ -18,6 +19,8 @@ export interface SandboxedViewerFrameProps {
  * SandboxedViewerFrame enforces ViewerSandboxPolicy (D1) for shared multi-user
  * Space plugins: shows an explicit approval gate before loading, and mounts
  * approved viewers inside an opaque-origin iframe (`sandbox="allow-scripts"`).
+ * A viewer without a script has nothing to approve or load, so it shows an
+ * error instead of a blank frame.
  */
 export function SandboxedViewerFrame({
   title,
@@ -26,6 +29,17 @@ export function SandboxedViewerFrame({
   onApprove,
 }: SandboxedViewerFrameProps) {
   const decision = evaluateViewerSandboxPolicy(provenance)
+
+  if (!scriptUrl) {
+    return (
+      <div className="bg-background-primary flex h-full items-center justify-center p-6">
+        <ErrorState
+          title={`Can't open ${title}`}
+          message="This viewer has no script to load."
+        />
+      </div>
+    )
+  }
 
   if (decision.mode === 'awaiting-approval') {
     // The gate asks once and has one answer, opening the viewer in its

@@ -43,6 +43,7 @@ function liveViewer(
     componentID: `live/${attached.session.id}/${entrypoint}`,
     typeID,
     name: 'Live preview',
+    provenance: { tier: 'loaded-plugin' },
     component: lazy(async () => {
       const url = await attached.transport.resolve(entrypoint)
       return import(/* @vite-ignore */ url) as Promise<{

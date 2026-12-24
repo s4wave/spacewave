@@ -2,6 +2,7 @@ import { lazy } from 'react'
 
 import { BuildRunRecordTypeID } from '@go/github.com/s4wave/spacewave/os/build/service/service_typeid.pb.js'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
+import { BUILTIN_VIEWER } from '@s4wave/web/object/viewer-sandbox-policy.js'
 import { getBaseObjectViewers } from '@s4wave/web/sdk/app/base-viewers.js'
 import { createViewerCatalog } from '@s4wave/web/sdk/app/viewer-catalog.js'
 import { getViewersForType } from '@s4wave/web/hooks/viewer-registry.js'
@@ -44,6 +45,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     // The listing outranks the gallery, which would win the componentID tie.
     defaultForType: true,
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       loadDriveViewer().then((module) => ({
         default: module.DriveViewer,
@@ -56,6 +58,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'UnixFS Gallery',
     category: 'Files',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/unixfs/UnixFSGalleryViewer.js').then((module) => ({
         default: module.UnixFSGalleryViewer,
@@ -67,6 +70,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'git/repo',
     name: 'Git Repo',
     category: 'Code',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       loadGitRepoViewer().then((module) => ({
         default: module.GitRepoViewer,
@@ -78,6 +82,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'git/worktree',
     name: 'Git Worktree',
     category: 'Code',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/git/GitWorktreeViewer.js').then((module) => ({
         default: module.GitWorktreeViewer,
@@ -90,6 +95,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Canvas',
     category: 'Layout',
     disablePadding: true,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       loadCanvasViewer().then((module) => ({
         default: module.CanvasViewer,
@@ -101,6 +107,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/task',
     name: 'Task',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeTaskViewer.js').then((module) => ({
         default: module.ForgeTaskViewer,
@@ -112,6 +119,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/job',
     name: 'Job',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeJobViewer.js').then((module) => ({
         default: module.ForgeJobViewer,
@@ -123,6 +131,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/cluster',
     name: 'Cluster',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeClusterViewer.js').then((module) => ({
         default: module.ForgeClusterViewer,
@@ -134,6 +143,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/worker',
     name: 'Worker',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeWorkerViewer.js').then((module) => ({
         default: module.ForgeWorkerViewer,
@@ -145,6 +155,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/pass',
     name: 'Pass',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgePassViewer.js').then((module) => ({
         default: module.ForgePassViewer,
@@ -156,6 +167,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'forge/execution',
     name: 'Execution',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeExecutionViewer.js').then((module) => ({
         default: module.ForgeExecutionViewer,
@@ -167,6 +179,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/forge/dashboard',
     name: 'Forge Dashboard',
     category: 'Forge',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/forge/ForgeDashboardViewer.js').then((module) => ({
         default: module.ForgeDashboardViewer,
@@ -178,6 +191,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'bldr/manifest',
     name: 'Manifest',
     category: 'Build',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/manifest/ManifestViewer.js').then((module) => ({
         default: module.ManifestViewer,
@@ -189,6 +203,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave-chat/channel',
     name: 'Chat Channel',
     category: 'Chat',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/chat/ChatChannelViewer.js').then((module) => ({
         default: module.ChatChannelViewer,
@@ -200,6 +215,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave-chat/message',
     name: 'Chat Message',
     category: 'Chat',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/chat/ChatMessageViewer.js').then((module) => ({
         default: module.ChatMessageViewer,
@@ -211,6 +227,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/organization',
     name: 'Organization',
     category: 'Management',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/org/OrgViewer.js').then((module) => ({
         default: module.OrgViewer,
@@ -222,6 +239,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/secret',
     name: 'Secret',
     category: 'Management',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/secret/SecretViewer.js').then((module) => ({
         default: module.SecretViewer,
@@ -233,6 +251,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'kv/store',
     name: 'Key/Value Store',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/kv/KvStoreViewer.js').then((module) => ({
         default: module.KvStoreViewer,
@@ -244,6 +263,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'prom/dashboard',
     name: 'Dashboard',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/prom/PromDashboardViewer.js').then((module) => ({
         default: module.PromDashboardViewer,
@@ -255,6 +275,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'prom/target',
     name: 'Scrape target',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/prom/PromTargetViewer.js').then((module) => ({
         default: module.PromTargetViewer,
@@ -267,6 +288,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Alarm',
     category: 'Data',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/alarm/AlarmViewer.js').then((module) => ({
         default: module.AlarmViewer,
@@ -278,6 +300,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/db',
     name: 'SQL Database',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlDbViewer.js').then((module) => ({
         default: module.SqlDbViewer,
@@ -289,6 +312,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/query',
     name: 'SQL Query',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlQueryViewer.js').then((module) => ({
         default: module.SqlQueryViewer,
@@ -300,6 +324,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/query-result',
     name: 'SQL Query Result',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlQueryResultViewer.js').then((module) => ({
         default: module.SqlQueryResultViewer,
@@ -311,6 +336,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/schema',
     name: 'SQL Schema',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlSchemaViewer.js').then((module) => ({
         default: module.SqlSchemaViewer,
@@ -322,6 +348,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/table-view',
     name: 'SQL Table View',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlTableViewViewer.js').then((module) => ({
         default: module.SqlTableViewViewer,
@@ -333,6 +360,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'sql/workbench',
     name: 'SQL Workbench',
     category: 'Data',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sql/SqlWorkbenchViewer.js').then((module) => ({
         default: module.SqlWorkbenchViewer,
@@ -344,6 +372,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/device',
     name: 'Device',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/device/DeviceViewer.js').then((module) => ({
         default: module.DeviceViewer,
@@ -355,6 +384,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/ssh-host',
     name: 'SSH Host',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/device/SshHostViewer.js').then((module) => ({
         default: module.SshHostViewer,
@@ -366,6 +396,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/computers',
     name: 'Computers',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/device/ComputersDashboardViewer.js').then(
         (module) => ({ default: module.ComputersDashboardViewer }),
@@ -377,6 +408,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'flowgraph',
     name: 'Flowgraph',
     category: 'Systems',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/flowgraph/FlowgraphViewer.js').then((module) => ({
         default: module.FlowgraphViewer,
@@ -388,6 +420,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/terminal',
     name: 'Terminal',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/terminal/TerminalViewer.js').then((module) => ({
         default: module.TerminalViewer,
@@ -399,6 +432,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/camera',
     name: 'Camera',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/camera/CameraViewer.js').then((module) => ({
         default: module.CameraViewer,
@@ -410,6 +444,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'spacewave/display',
     name: 'Display',
     category: 'Devices',
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/display/DisplayViewer.js').then((module) => ({
         default: module.DisplayViewer,
@@ -422,6 +457,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Sandbox',
     category: 'Devices',
     disablePadding: true,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/sandbox/SandboxViewer.js').then((module) => ({
         default: module.SandboxViewer,
@@ -434,6 +470,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Add Device',
     category: 'Devices',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/device/AddDeviceWizardViewer.js').then((module) => ({
         default: module.AddDeviceWizardViewer,
@@ -446,6 +483,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Job Wizard',
     category: 'Forge',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/ForgeJobWizardViewer.js').then((module) => ({
         default: module.ForgeJobWizardViewer,
@@ -458,6 +496,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Task Wizard',
     category: 'Forge',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/ForgeTaskWizardViewer.js').then((module) => ({
         default: module.ForgeTaskWizardViewer,
@@ -470,6 +509,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Git Repo Wizard',
     category: 'Code',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/GitRepoWizardViewer.js').then((module) => ({
         default: module.GitRepoWizardViewer,
@@ -482,6 +522,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'New User Intro',
     category: 'System',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/IntroWizardViewer.js').then((module) => ({
         default: module.IntroWizardViewer,
@@ -494,6 +535,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'VM Wizard',
     category: 'VM',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/VmV86WizardViewer.js').then((module) => ({
         default: module.VmV86WizardViewer,
@@ -506,6 +548,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'OS Config Wizard',
     category: 'OS',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/os/OSWorkspaceWizardViewer.js').then((module) => ({
         default: module.OSWorkspaceWizardViewer,
@@ -518,6 +561,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'OS Editor',
     category: 'OS',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/os/OSWorkspaceViewer.js').then((module) => ({
         default: module.OSWorkspaceViewer,
@@ -530,6 +574,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Build run',
     category: 'OS',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/os/BuildRunRecordViewer.js').then((module) => ({
         default: module.BuildRunRecordViewer,
@@ -542,6 +587,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Machine OS',
     category: 'OS',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/os/MachineOSViewer.js').then((module) => ({
         default: module.MachineOSViewer,
@@ -554,6 +600,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Flash Spacewave OS',
     category: 'OS',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/os/FlashWizardViewer.js').then((module) => ({
         default: module.FlashWizardViewer,
@@ -566,6 +613,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
     name: 'Wizard',
     category: 'System',
     requiresObjectState: false,
+    provenance: BUILTIN_VIEWER,
     component: lazy(() =>
       import('@s4wave/app/wizard/WizardViewer.js').then((module) => ({
         default: module.WizardViewer,

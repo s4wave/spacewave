@@ -60,7 +60,10 @@ export interface ObjectViewerComponent {
   // world object handle before it can render. Components that open their typed
   // resource directly can render from a trusted object type hint.
   requiresObjectState?: boolean
-  // provenance records the trust tier and approval state for ViewerSandboxPolicy.
+  // provenance records the trust tier and approval state for
+  // ViewerSandboxPolicy. An app's catalog names the builtin tier on each of
+  // its own viewers and the viewer registry names the tier of a plugin's viewer. A
+  // viewer without provenance is untrusted.
   provenance?: ViewerProvenance
   // scriptUrl is the bundle URL used when mounting inside SandboxedViewerFrame.
   scriptUrl?: string

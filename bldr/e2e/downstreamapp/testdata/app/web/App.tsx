@@ -35,6 +35,7 @@ const downstreamViewer: ObjectViewerComponent = {
   componentID: 'mercury.note.viewer',
   typeID: 'mercury/note',
   name: 'Mercury Note',
+  provenance: { tier: 'builtin' },
   component: () => <div>Mercury Note Viewer</div>,
 }
 const catalog = createViewerCatalog({

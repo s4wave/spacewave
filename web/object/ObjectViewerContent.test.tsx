@@ -86,6 +86,7 @@ describe('ObjectViewerContent', () => {
       componentID: 'gizmo.llm-session.viewer',
       typeID: 'gizmo/llm-session',
       name: 'LlmSession',
+      provenance: { tier: 'builtin' },
       component: PendingViewer,
     }
 
@@ -117,6 +118,7 @@ describe('ObjectViewerContent', () => {
       componentID: 'gizmo.worklist.viewer',
       typeID: 'gizmo/worklist',
       name: 'Worklist',
+      provenance: { tier: 'loaded-plugin' },
       component: BrokenViewer,
     }
 
@@ -136,6 +138,83 @@ describe('ObjectViewerContent', () => {
       ),
     ).toBeDefined()
   })
+
+  it('does not run a viewer without provenance in the page', () => {
+    const viewer = vi.fn(() => <span>Viewer ran</span>)
+    const component: ObjectViewerComponent = {
+      componentID: 'gizmo.unlabelled.viewer',
+      typeID: 'gizmo/worklist',
+      name: 'Unlabelled',
+      scriptUrl: '/b/pa/gizmo/viewer.mjs',
+      component: viewer,
+    }
+
+    const { container } = render(
+      <ObjectViewerContent
+        objectInfo={buildObjectInfo()}
+        worldState={buildWorldState()}
+        typeID="gizmo/worklist"
+        component={component}
+      />,
+    )
+    expect(container.querySelector('iframe')).toBeNull()
+
+    // Approval opens the viewer in its frame, still outside the page.
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe(
+      'allow-scripts',
+    )
+    expect(viewer).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'component', change: { componentID: 'gizmo.other.viewer' } },
+    { name: 'script', change: { scriptUrl: '/b/pa/gizmo/other.html' } },
+    {
+      name: 'plugin',
+      change: {
+        provenance: {
+          tier: 'space-shared-untrusted' as const,
+          pluginId: 'teammate/other',
+        },
+      },
+    },
+  ])(
+    'asks again when the approved viewer gives way to another $name',
+    ({ change }) => {
+      const first: ObjectViewerComponent = {
+        componentID: 'gizmo.shared.viewer',
+        typeID: 'gizmo/worklist',
+        name: 'Shared',
+        provenance: {
+          tier: 'space-shared-untrusted',
+          pluginId: 'teammate/tool',
+        },
+        scriptUrl: '/b/pa/gizmo/viewer.html',
+        component: () => null,
+      }
+      const view = (component: ObjectViewerComponent) => (
+        <ObjectViewerContent
+          objectInfo={buildObjectInfo()}
+          worldState={buildWorldState()}
+          typeID="gizmo/worklist"
+          component={component}
+        />
+      )
+
+      // Approve the first viewer. A new render of it keeps the approval.
+      const { container, rerender } = render(view(first))
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      rerender(view({ ...first }))
+      expect(container.querySelector('iframe')).not.toBeNull()
+
+      // The second viewer opens only after its own approval.
+      rerender(view({ ...first, ...change }))
+      expect(container.querySelector('iframe')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      expect(container.querySelector('iframe')).not.toBeNull()
+    },
+  )
 
   it('shows a recovery state before opening the debug viewer fallback', () => {
     const onSelectComponent = vi.fn()

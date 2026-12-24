@@ -1,9 +1,17 @@
 type ViewerTrustTier =
   | 'builtin'
+  | 'loaded-plugin'
   | 'personal-plugin-space'
   | 'space-local-private'
   | 'space-shared-untrusted'
 
+/**
+ * ViewerProvenance says where a viewer's code came from. builtin is code in the
+ * app's own bundle. loaded-plugin is code from a plugin this device loaded:
+ * the plugin host starts only a plugin of the signed release, a build the
+ * person approved on this device, or a development build's own plugins. A
+ * loaded plugin is trusted with the app's access.
+ */
 export interface ViewerProvenance {
   tier: ViewerTrustTier
   pluginId?: string
@@ -46,20 +54,49 @@ const TIER_RANK: Record<ViewerTrustTier, number> = {
   'space-local-private': 1,
   'space-shared-untrusted': 1,
   'personal-plugin-space': 2,
+  'loaded-plugin': 3,
   builtin: 3,
 }
 
+// UNKNOWN_TIER_RANK sorts a viewer that names no known tier after the others.
+const UNKNOWN_TIER_RANK = 4
+
+// tierRank returns the precedence of a viewer's tier, lowest first. The tier
+// can hold any value at run time.
+function tierRank(provenance: ViewerProvenance | undefined): number {
+  const ranks: Partial<Record<string, number>> = TIER_RANK
+  return ranks[provenance?.tier ?? ''] ?? UNKNOWN_TIER_RANK
+}
+
+// INLINE_TIERS are the tiers trusted to run in the app's page.
+const INLINE_TIERS: ReadonlySet<ViewerTrustTier> = new Set([
+  'builtin',
+  'loaded-plugin',
+  'personal-plugin-space',
+  'space-local-private',
+])
+
 /**
- * evaluateViewerSandboxPolicy enforces D1: built-ins, personal plugin library
- * Spaces, and private single-user Space-local plugins mount inline; shared
- * multi-user Space plugins require explicit approval and a strict opaque-origin
- * iframe sandbox bridged over MessagePort.
+ * BUILTIN_VIEWER is the provenance of a viewer in the app's own bundle. The
+ * app's catalog names it on each entry; nothing infers it.
+ */
+export const BUILTIN_VIEWER: ViewerProvenance = { tier: 'builtin' }
+
+/** UNTRUSTED_VIEWER is the provenance of a viewer that names none. */
+export const UNTRUSTED_VIEWER: ViewerProvenance = {
+  tier: 'space-shared-untrusted',
+}
+
+/**
+ * evaluateViewerSandboxPolicy decides how a viewer mounts. Only a viewer that
+ * names a trusted tier mounts in the app's page. Any other viewer, including
+ * one without provenance, needs approval and runs in a strict opaque-origin
+ * iframe.
  */
 export function evaluateViewerSandboxPolicy(
   provenance: ViewerProvenance | undefined,
 ): SandboxPolicyDecision {
-  const tier: ViewerTrustTier = provenance?.tier ?? 'builtin'
-  if (tier !== 'space-shared-untrusted') {
+  if (provenance && INLINE_TIERS.has(provenance.tier)) {
     return {
       mode: 'trusted-inline',
       sandboxAttr: '',
@@ -86,6 +123,7 @@ export function evaluateViewerSandboxPolicy(
  * 2. Space-local plugin
  * 3. Personal always-mounted plugin Space
  * 4. Built-in viewer
+ * 5. Viewer without provenance or with an unknown tier
  * Ties break by defaultForType, then lexicographical componentID.
  */
 export function rankViewersByPrecedence<T extends RankedViewerCandidate>(
@@ -99,8 +137,8 @@ export function rankViewersByPrecedence<T extends RankedViewerCandidate>(
       preferredComponentID && b.componentID === preferredComponentID ? 0 : 1
     if (aPreferred !== bPreferred) return aPreferred - bPreferred
 
-    const aRank = TIER_RANK[a.provenance?.tier ?? 'builtin']
-    const bRank = TIER_RANK[b.provenance?.tier ?? 'builtin']
+    const aRank = tierRank(a.provenance)
+    const bRank = tierRank(b.provenance)
     if (aRank !== bRank) return aRank - bRank
 
     const aDefault = a.defaultForType ? 0 : 1

@@ -27,6 +27,7 @@ export function useStaticViewers(): ObjectViewerComponent[] {
 }
 
 // useAllViewers returns all viewers: static from context + dynamic from RPC.
+// Each viewer keeps the provenance its catalog or registration gave it.
 export function useAllViewers(
   rootResource: Resource<Root>,
   instanceKey = '',
@@ -100,7 +101,9 @@ export function getViewersForType(
 
 // viewerRegistrationToComponent converts a ViewerRegistration to an
 // ObjectViewerComponent. The function uses React.lazy to dynamically load the
-// viewer module from the script path.
+// viewer module from the script path. Only a loaded plugin can register a
+// viewer, so the function names that tier itself and never reads one from the
+// registration, which the plugin writes.
 export function viewerRegistrationToComponent(
   reg: ViewerRegistration,
 ): ObjectViewerComponent | null {
@@ -115,6 +118,7 @@ export function viewerRegistrationToComponent(
     name: reg.viewerName || typeId,
     category: reg.category || undefined,
     defaultForType: reg.defaultForType || undefined,
+    provenance: { tier: 'loaded-plugin' },
     scriptUrl: scriptPath,
     component: createLiveViewComponent(scriptPath),
   }

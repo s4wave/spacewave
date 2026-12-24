@@ -35,6 +35,21 @@ describe('viewer catalog split', () => {
     expect(productIDs).toContain('spacewave.unixfs.viewer')
   })
 
+  it('names every viewer of the app as built in and no other', () => {
+    const unlabelled = {
+      componentID: 'downstream.notes.viewer',
+      typeID: 'downstream/notes',
+      name: 'Downstream Notes',
+      component: () => null,
+    }
+    const viewers = getAllObjectViewers([unlabelled])
+    expect(
+      viewers
+        .filter((viewer) => viewer.provenance?.tier !== 'builtin')
+        .map(componentID),
+    ).toEqual(['downstream.notes.viewer'])
+  })
+
   it('merges base, product, and downstream viewers in app order', () => {
     const downstreamViewer = {
       componentID: 'downstream.notes.viewer',
