@@ -3,6 +3,8 @@ package block_store_fillcache
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
+	"github.com/s4wave/spacewave/db/packfile"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/sirupsen/logrus"
@@ -161,5 +164,58 @@ func TestCacheFillsBlocksWithUnknownRefs(t *testing.T) {
 	}
 	if stored.RefsSource.Recorded() {
 		t.Fatal("the cached block reports its refs known")
+	}
+}
+
+// TestCacheReplacesDamagedCopy damages a cached block on disk and checks that
+// the read that finds the damage falls through and refills the block, so the
+// next read is served by the cache again.
+func TestCacheReplacesDamagedCopy(t *testing.T) {
+	// Fill one block, then reopen twice so its pack is finalized on disk.
+	dir := t.TempDir()
+	src, refs := testBlocks(t, 2)
+	ref := refs[1]
+	c := openTest(t, dir, 1<<30)
+	fillRead(t, c, src, ref)
+	c.Close()
+	openTest(t, dir, 1<<30).Close()
+
+	// Flip one byte of the block's data in its pack file.
+	files, err := filepath.Glob(filepath.Join(dir, packsDir, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var damaged int
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := bytes.Index(data, bytes.Repeat([]byte{1, 0}, 1<<10))
+		if at < 0 {
+			continue
+		}
+		data[at] ^= 0xff
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		damaged++
+	}
+	if damaged != 1 {
+		t.Fatalf("damaged %d of %d pack files, want 1", damaged, len(files))
+	}
+
+	// The first read finds the damage, reads the durable store and refills.
+	c = openTest(t, dir, 1<<30)
+	if !c.packs.Has(packfile.BlockKey(ref.GetHash())) {
+		t.Fatal("the reopened cache does not hold the damaged copy")
+	}
+	fillRead(t, c, src, ref)
+
+	// The second read is served by the cache.
+	before := src.reads.Load()
+	fillRead(t, c, src, ref)
+	if n := src.reads.Load() - before; n != 0 {
+		t.Fatalf("the read after the refill touched the durable store %d times, want 0", n)
 	}
 }

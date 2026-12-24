@@ -85,7 +85,9 @@ func Open(ctx context.Context, dir string, opts Options) *Cache {
 func (c *Cache) run(ctx context.Context, dir string) {
 	// Load the Log and serve from it.
 	defer close(c.done)
-	l, err := packahead.Open(ctx, dir, c.opts.Log)
+	logOpts := c.opts.Log
+	logOpts.Copies = true
+	l, err := packahead.Open(ctx, dir, logOpts)
 	if err != nil {
 		c.settle(stateFailed, err)
 		return

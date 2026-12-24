@@ -983,6 +983,9 @@ func (l *Log) HasDurable(key []byte) bool {
 // the upload no other copy serves it. A marked value reports no durable
 // copy, so a put of the value again appends the value, clears the mark and
 // keeps the value past the upload.
+//
+// In a Log of copies, a finalized pack counts as uploaded here, since a slower
+// store holds each value: a put after Remove appends the value again.
 func (l *Log) Remove(key []byte) {
 	// A short key cannot identify a location.
 	if len(key) < block.BlockDigestTailLen {
@@ -993,7 +996,8 @@ func (l *Log) Remove(key []byte) {
 	t := tailOf(key)
 	stripe := block.BlockRemovalStripeForDigest(key)
 
-	// Drop the location now if its pack uploaded, or defer to the upload.
+	// Drop the location now if another store holds the value, or defer to the
+	// upload.
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// A missed location has nothing to remove.
 		loc, ok := l.table[t]
@@ -1001,9 +1005,11 @@ func (l *Log) Remove(key []byte) {
 			return
 		}
 
-		// An uploaded pack can release its location now.
+		// An uploaded pack, or a finalized pack of copies, can release its
+		// location now. An open pack cannot take the same key twice, so its
+		// removal is deferred.
 		p := l.packOf(loc)
-		if p.uploaded {
+		if p.uploaded || (l.opts.Copies && p.state == packFinal) {
 			block.InvalidateRemovedBlockStripe(stripe)
 			l.dropLocationLocked(t, loc)
 			return

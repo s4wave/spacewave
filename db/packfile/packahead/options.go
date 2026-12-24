@@ -23,6 +23,10 @@ type Options struct {
 	// each pack with identity.NewPackID, as a store that deletes packs
 	// needs.
 	PackID func(result *writer.PackResult) (string, error)
+	// Copies marks a Log of copies, such as a cache, whose values a slower
+	// store also holds. Its packs never upload, so Remove forgets a value in a
+	// finalized pack at once instead of waiting for the upload.
+	Copies bool
 	// ReserveBytes is the free disk an Append must leave: one whose blocks
 	// would leave less returns ErrReserve and writes nothing, so the log never
 	// takes the space another store on the disk needs. Zero keeps none.
