@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package git_cli implements the Git command line for a checkout of a Spacewave
 // Git worktree.
 //

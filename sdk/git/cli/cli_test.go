@@ -1,3 +1,5 @@
+//go:build !js
+
 package git_cli_test
 
 import (

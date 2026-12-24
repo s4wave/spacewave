@@ -1,3 +1,5 @@
+//go:build !js
+
 // Command spacewave-git is the git of a Spacewave sandbox. It is installed as
 // /usr/bin/git and runs Git commands against the checkout of a Git worktree in a
 // Space.
