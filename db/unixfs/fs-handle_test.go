@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -849,4 +850,64 @@ func TestWriteBehindIdleFlushError(t *testing.T) {
 			}
 		})
 	})
+}
+
+// fakeDirent is a directory entry with only a name.
+type fakeDirent struct {
+	FSCursorDirent
+	name string
+}
+
+// GetName returns the entry name.
+func (d fakeDirent) GetName() string { return d.name }
+
+// listingOps lists names, then calls done if set and returns its error.
+type listingOps struct {
+	fakeOps
+	names []string
+	done  func() error
+}
+
+// ReaddirAll delivers the names and ends the listing.
+func (o *listingOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent FSCursorDirent) error) error {
+	for _, name := range o.names {
+		if err := cb(fakeDirent{name: name}); err != nil {
+			return err
+		}
+	}
+	if o.done != nil {
+		return o.done()
+	}
+	return nil
+}
+
+// TestReaddirAllDeliversEachEntryOnce tests that a cursor released partway
+// through a listing neither repeats nor drops an entry.
+func TestReaddirAllDeliversEachEntryOnce(t *testing.T) {
+	// Release the first ops after two entries and serve a complete listing next.
+	cursor := &fakeCursor{}
+	first := &listingOps{names: []string{"b", "d"}}
+	first.done = func() error {
+		first.released.Store(true)
+		cursor.setOps(&listingOps{names: []string{"a", "b", "c", "d"}})
+		return unixfs_errors.ErrReleased
+	}
+	cursor.setOps(first)
+	h, err := NewFSHandle(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+
+	// The restarted listing delivers only the entries the first one did not.
+	var got []string
+	if err := h.ReaddirAll(t.Context(), 0, func(ent FSCursorDirent) error {
+		got = append(got, ent.GetName())
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"b", "d", "a", "c"}; !slices.Equal(got, want) {
+		t.Fatalf("listing = %v, want %v", got, want)
+	}
 }

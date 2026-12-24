@@ -348,9 +348,36 @@ func (h *FSHandle) Truncate(ctx context.Context, nsize uint64, ts time.Time) err
 }
 
 // ReaddirAll reads all directory entries.
+//
+// A cursor released partway through the listing restarts it on a new cursor. cb
+// then gets only the entries it has not accepted yet, so it sees no name twice.
 func (h *FSHandle) ReaddirAll(ctx context.Context, skip uint64, cb func(ent FSCursorDirent) error) error {
+	var accepted []string
 	return h.i().accessInode(ctx, func(cursor FSCursor, ops FSCursorOps) error {
-		return ops.ReaddirAll(ctx, skip, cb)
+		// Collect the names an earlier attempt delivered.
+		var seen map[string]struct{}
+		if len(accepted) != 0 {
+			seen = make(map[string]struct{}, len(accepted))
+			for _, name := range accepted {
+				seen[name] = struct{}{}
+			}
+		}
+
+		// Deliver the rest, recording each name once cb accepts it.
+		return ops.ReaddirAll(ctx, skip, func(ent FSCursorDirent) error {
+			// Skip an entry cb already has.
+			name := ent.GetName()
+			if _, ok := seen[name]; ok {
+				return nil
+			}
+
+			// Record the entry only if cb accepts it.
+			if err := cb(ent); err != nil {
+				return err
+			}
+			accepted = append(accepted, name)
+			return nil
+		})
 	})
 }
 
