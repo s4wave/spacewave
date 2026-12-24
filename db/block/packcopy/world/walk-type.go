@@ -2,7 +2,6 @@ package packcopy_world
 
 import (
 	"reflect"
-	"sync"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
@@ -32,47 +31,11 @@ var walkCtors = []block.Ctor{
 	block_transform.NewTransformConfigBlock,
 }
 
-// ctorNameCache maps constructor code pointers to the Go type names they build.
-type ctorNameCache struct {
-	// mtx guards names.
-	mtx sync.RWMutex
-	// names caches the Go type name by constructor code pointer.
-	names map[uintptr]string
-}
-
-// load returns the cached type name for ptr.
-func (c *ctorNameCache) load(ptr uintptr) (string, bool) {
-	c.mtx.RLock()
-	name, ok := c.names[ptr]
-	c.mtx.RUnlock()
-	return name, ok
-}
-
-// store caches name under ptr.
-func (c *ctorNameCache) store(ptr uintptr, name string) {
-	c.mtx.Lock()
-	if c.names == nil {
-		c.names = make(map[uintptr]string)
-	}
-	c.names[ptr] = name
-	c.mtx.Unlock()
-}
-
-// ctorNames caches the Go type each constructor builds, by its code pointer.
-var ctorNames ctorNameCache
-
-// ctorName returns the Go type ctor builds.
+// ctorName returns the Go type ctor builds. It builds a block to learn it: the
+// constructors one function wraps share their code pointer, so the pointer does
+// not identify the type.
 func ctorName(ctor block.Ctor) string {
-	// Take the name cached for the constructor's code.
-	ptr := reflect.ValueOf(ctor).Pointer()
-	if name, ok := ctorNames.load(ptr); ok {
-		return name
-	}
-
-	// Build a block to learn its type, and cache the type name.
-	name := reflect.TypeOf(ctor()).String()
-	ctorNames.store(ptr, name)
-	return name
+	return reflect.TypeOf(ctor()).String()
 }
 
 // walkRegistry maps the Go types a saved position may record to their
