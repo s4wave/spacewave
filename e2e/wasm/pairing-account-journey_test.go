@@ -5,6 +5,7 @@ package wasm
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -232,7 +233,9 @@ func startPairingPages(t *testing.T, source, receiving playwright.Page, sourceIn
 		}
 	}
 	if !strings.Contains(receivingRoute, "{offer}") {
-		if err := receiving.GetByPlaceholder("Paste offer payload here…").Fill(payload); err != nil {
+		// The pair page and the link device wizard label this field differently.
+		offerField := receiving.GetByRole("textbox", playwright.PageGetByRoleOptions{Name: regexp.MustCompile("^Offer ")})
+		if err := offerField.Fill(payload); err != nil {
 			t.Fatal(err)
 		}
 		if err := receiving.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Accept offer", Exact: new(true)}).Click(); err != nil {

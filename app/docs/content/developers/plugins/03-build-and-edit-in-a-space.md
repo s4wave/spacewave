@@ -16,8 +16,8 @@ project, choose the manifest ID and pick a registered build device.
 
 Click **Build** to take a snapshot of the source. Forge, Spacewave's job
 runner, builds that snapshot on the selected device. You can keep editing
-without affecting the build in progress. Follow compilation in the build logs,
-then install the manifest in the open Space once the build succeeds.
+without affecting the build in progress. Follow compilation in the build logs.
+A build that succeeds installs the plugin into the open Space.
 
 The build device needs the local Bldr toolchain. The build uses the Space's
 existing World and plugin host.
@@ -78,13 +78,13 @@ side.
 
 1. Choose the frontend module and an object the plugin created. The plugin's
    **Create** action is next to the preview if you need a new object.
-2. Open a UTF-8 source file, choose **Edit file**, make your change, then
-   **Save file**. A save replaces the whole file, up to 512 KiB. If a save
+2. Open a UTF-8 source file, choose **Edit**, make your change, then
+   **Save**. A save replaces the whole file, up to 512 KiB. If a save
    fails, your unsaved text stays in the editor. Saved changes reach the Vite
    compiler on the build device. React and CSS edits update the preview without
    restarting the backend or losing stored data.
 3. Close the editor when you are done. This stops the compiler. To publish the
-   change for other clients, choose **Build**, then **Install in this Space**.
+   change for other clients, choose **Build**.
 
 The preview needs `@vitejs/plugin-react` for React Refresh. For the Colors
 example, add this `package.json`:

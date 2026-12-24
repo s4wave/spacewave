@@ -194,19 +194,12 @@ describe('docs viewer responsive layout', () => {
       )
       .toBeInTheDocument()
     await page
-      .getByRole('textbox', { name: 'Search documentation' })
+      .getByRole('combobox', { name: 'Search documentation' })
       .fill('backup')
     await expect
-      .element(
-        page.getByRole('button', {
-          name: 'Backup and Lock Setup',
-          exact: true,
-        }),
-      )
+      .element(page.getByRole('option', { name: /^Backup and Lock Setup/ }))
       .toBeInTheDocument()
-    await page
-      .getByRole('button', { name: 'Backup and Lock Setup', exact: true })
-      .click()
+    await page.getByRole('option', { name: /^Backup and Lock Setup/ }).click()
     await expect
       .element(page.getByRole('heading', { name: 'Backup and Lock Setup' }))
       .toBeInTheDocument()
