@@ -290,6 +290,8 @@ def e2e_release_wasm_launcher_config(web_go_compiler=None):
 
 # GoScript shared runtime web package provided by spacewave-core and consumed
 # by non-bootstrap GoScript plugins so V8 shares one compiled bytecode cache.
+# spacewave-core serves only the packages it imports itself, so a plugin may
+# consume it only when it imports no others: TestGoScriptSharedConsumers.
 GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared")
 EXCLUDED_GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared", exclude=True)
 
@@ -401,13 +403,12 @@ manifest("spacewave-debug",
 
 manifest("spacewave-cli-plugin",
     builder="bldr/plugin/compiler/go",
-    rev=1,
+    rev=2,
     config={
         "goPkgs": ["./plugin/cli"],
         "configSet": {
             "spacewave-cli-plugin": config_entry("plugin/cli", 1),
         },
-        "webPkgs": [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {
                 "goCompiler": "GO_COMPILER_GOSCRIPT",
@@ -434,13 +435,12 @@ manifest("spacewave-flowgraph",
 
 manifest("spacewave-sql",
     builder="bldr/plugin/compiler/go",
-    rev=2,
+    rev=3,
     config={
         "goPkgs": ["./plugin/sql"],
         "configSet": {
             "spacewave-sql": config_entry("plugin/sql", 1),
         },
-        "webPkgs": [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
         "platformTypes": {
             "js": {
                 "goCompiler": "GO_COMPILER_GOSCRIPT",
@@ -470,13 +470,13 @@ manifest("spacewave-prom",
 # remote world or deploy includes it; only the -wasivm builds below do.
 manifest("spacewave-wasivm",
     builder="bldr/plugin/compiler/go",
-    rev=1,
+    rev=2,
     config={
         "goPkgs": ["./plugin/wasivm"],
         "configSet": {
             "spacewave-wasivm": config_entry("plugin/wasivm", 1),
         },
-        "webPkgs": EXCLUDED_WEB_PKGS + [EXCLUDED_GOSCRIPT_SHARED_WEB_PKG],
+        "webPkgs": EXCLUDED_WEB_PKGS,
         "platformTypes": {
             "js": {"goCompiler": "GO_COMPILER_GOSCRIPT"},
         },
