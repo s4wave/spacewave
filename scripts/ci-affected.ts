@@ -129,7 +129,7 @@ const members: Member[] = [
     lint_go_script: '',
     lint_js_script: '',
     test_go_script: 'test:go:bldr',
-    test_js_script: '',
+    test_js_script: 'bldr:test:js:unit',
   },
   // Each GoScript shard runs its test:go:goscript:<shard> script.
   ...Object.keys(goscriptShards).map((shard) => ({

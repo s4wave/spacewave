@@ -31,7 +31,6 @@ function crossOriginIsolationPlugin(): Plugin {
   }
 }
 
-const commonPlugins = [crossOriginIsolationPlugin(), goTsResolver(repoRoot)]
 const bldrAliases = [
   ...buildGoAliases(repoRoot),
   {
@@ -67,17 +66,14 @@ const bldrAliases = [
 
 export default defineConfig({
   root: repoRoot,
-  plugins: commonPlugins,
+  plugins: [crossOriginIsolationPlugin(), goTsResolver(repoRoot)],
   resolve: {
     alias: bldrAliases,
   },
   test: {
+    // Each project extends this file, so it inherits the plugins and aliases.
     projects: [
       {
-        plugins: commonPlugins,
-        resolve: {
-          alias: bldrAliases,
-        },
         test: {
           name: 'unit',
           environment: 'happy-dom',
@@ -96,11 +92,6 @@ export default defineConfig({
         },
       },
       {
-        // The browser project needs its own plugins config.
-        plugins: commonPlugins,
-        resolve: {
-          alias: bldrAliases,
-        },
         test: {
           name: 'browser',
           include: ['bldr/**/*.browser.test.ts', 'bldr/**/*.e2e.test.ts'],

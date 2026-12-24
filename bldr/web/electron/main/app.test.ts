@@ -14,7 +14,10 @@ const daemonQuitMocks = vi.hoisted(() => ({
 const appUpdateMocks = vi.hoisted(() => ({
   applyRpc: vi.fn(),
   startHelper: vi.fn(),
+  startLauncher: vi.fn(),
 }));
+
+const platformState = { value: "linux" };
 
 Reflect.set(globalThis, "BLDR_DEBUG", false);
 
@@ -171,8 +174,15 @@ vi.mock("../../document/document_srpc.pb.js", () => ({
   },
 }));
 
+vi.mock("os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("os")>();
+  const os = { ...actual, platform: () => platformState.value };
+  return { ...os, default: os };
+});
+
 vi.mock("./app-update.js", () => ({
   startAppBundleUpdate: appUpdateMocks.startHelper,
+  startLauncherUpdate: appUpdateMocks.startLauncher,
 }));
 
 vi.mock("../../bldr/web-runtime.js", () => ({
@@ -239,6 +249,7 @@ describe("BldrElectronApp", () => {
     Reflect.set(globalThis, "BLDR_DEBUG", false);
     browserWindows.length = 0;
     webRuntimeInstances.length = 0;
+    platformState.value = "linux";
     vi.clearAllMocks();
     mockElectronApp.quit.mockReset();
     mockElectronApp.requestSingleInstanceLock.mockReturnValue(true);
@@ -248,6 +259,7 @@ describe("BldrElectronApp", () => {
       }),
     );
     appUpdateMocks.startHelper.mockResolvedValue(undefined);
+    appUpdateMocks.startLauncher.mockResolvedValue(undefined);
     vi.resetModules();
   });
 
@@ -510,6 +522,7 @@ describe("BldrElectronApp", () => {
   });
 
   it("routes the macOS application-menu Quit through the daemon decision before shell exit", async () => {
+    platformState.value = "darwin";
     vi.stubEnv("SPACEWAVE_DESKTOP_DAEMON_SOCKET_PATH", "/tmp/desktop.sock");
     daemonQuitMocks.connect.mockResolvedValue({
       rpc: {},
@@ -581,6 +594,7 @@ describe("BldrElectronApp", () => {
   });
 
   it("closes the macOS shell after the menu Quit claims an unused daemon", async () => {
+    platformState.value = "darwin";
     vi.stubEnv("SPACEWAVE_DESKTOP_DAEMON_SOCKET_PATH", "/tmp/desktop.sock");
     daemonQuitMocks.connect.mockResolvedValue({
       rpc: {},
@@ -940,7 +954,11 @@ describe("BldrElectronApp", () => {
     expect(resource.QuitDesktopRuntime).toHaveBeenCalledWith({});
   });
 
-  it("replaces the installed app that opened the desktop and quits Electron after its helper starts", async () => {
+  it.each([
+    { platform: "darwin", helper: appUpdateMocks.startHelper },
+    { platform: "linux", helper: appUpdateMocks.startLauncher },
+  ])("replaces the installed app on $platform and quits Electron after its helper starts", async ({ platform, helper }) => {
+    platformState.value = platform;
     const [electron, { BldrElectronApp }] = await Promise.all([
       import("electron"),
       import("./app.js"),
@@ -973,10 +991,10 @@ describe("BldrElectronApp", () => {
       "ApplyUpdate",
       ApplyUpdateRequest.toBinary({ target: UpdateTarget.APP }),
     );
-    expect(appUpdateMocks.startHelper).toHaveBeenCalledWith(
-      "/tmp/staged/Spacewave.app",
-      "/Applications/Spacewave.app",
-      "/tmp/electron-state",
+    const paths = ["/tmp/staged/Spacewave.app", "/Applications/Spacewave.app"];
+    expect(helper).toHaveBeenCalledExactlyOnceWith(
+      ...paths,
+      ...(platform === "darwin" ? ["/tmp/electron-state"] : []),
       process.pid,
     );
     expect(mockElectronApp.quit).toHaveBeenCalledTimes(1);

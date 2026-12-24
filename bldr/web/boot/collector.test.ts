@@ -44,6 +44,7 @@ vi.mock('@aptre/bldr', () => ({
 
 vi.mock('../bldr/browser-release-update.js', () => ({
   initBrowserReleaseUpdates: vi.fn(),
+  reloadStaleReleaseDocument: () => Promise.resolve(false),
 }))
 
 vi.mock('../bldr/startup-marks.js', () => ({

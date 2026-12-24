@@ -28,7 +28,9 @@ vi.mock('react-dom/client', () => ({
   hydrateRoot: hydrateRootMock,
 }))
 
-vi.mock('@aptre/bldr-react', () => ({
+vi.mock('@aptre/bldr-react', async () => ({
+  // Load startup through the real view loader.
+  ...(await vi.importActual('../bldr-react/view-loader.js')),
   BldrRoot: ({ children }: { children?: ReactNode }) =>
     React.createElement(React.Fragment, null, children),
   WebViewErrorBoundary: ({ children }: { children: ReactNode }) =>
@@ -38,7 +40,8 @@ vi.mock('@aptre/bldr-react', () => ({
   }),
 }))
 
-vi.mock('@aptre/bldr', () => ({
+vi.mock('@aptre/bldr', async () => ({
+  ...(await vi.importActual('../bldr/view-registry.js')),
   get isDesktop() {
     return bldrRuntimeMock.isDesktop
   },

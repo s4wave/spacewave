@@ -81,6 +81,9 @@ export const isMac = os.platform() === 'darwin'
 
 // isWindows reports whether the app runs on Windows.
 const isWindows = os.platform() === 'win32'
+
+// isLinux reports whether the app runs on Linux.
+const isLinux = os.platform() === 'linux'
 // BLDR_DEBUG is set if this is a debug build.
 declare const BLDR_DEBUG: boolean | undefined
 
@@ -229,7 +232,7 @@ export class BldrElectronApp {
       if (isWindows) {
         app.setAppUserModelId(init.appId)
       } else if (
-        process.platform === 'linux' &&
+        isLinux &&
         typeof (app as { setDesktopName?: (name: string) => void }).setDesktopName === 'function'
       ) {
         ;(app as { setDesktopName: (name: string) => void }).setDesktopName(
@@ -376,7 +379,6 @@ export class BldrElectronApp {
     ipcMain.handle(
       'BLDR_ELECTRON_APPLY_APP_UPDATE',
       async (event, webViewId: string) => {
-        const isLinux = process.platform === 'linux'
         if (!isMac && !isWindows && !isLinux) {
           throw new Error(
             'installed app updates are only supported on macOS, Windows, and Linux',
