@@ -1,71 +1,8 @@
 import { BootPhase } from './report.pb.js'
 
 // This module is the single TypeScript source of the BootReport startup
-// vocabulary. The validator and the collector both consume it so accepted
-// labels, owners, operations, and phases cannot drift between them.
-
-export const bootMarkLabels = new Set([
-  'boot.started',
-  'boot.aborted',
-  'boot.sealed',
-  'content-ready',
-  'runtime.started',
-  'runtime.failed',
-  'runtime.last-observed',
-  'worker.ready',
-  'boot-status.loading',
-  'boot-status.manifest',
-  'boot-status.manifest-ready',
-  'boot-status.wasm',
-  'boot-status.entrypoint',
-  'boot-status.entrypoint-error',
-  'shell.entrypoint-loaded',
-  'shell.container-resolved',
-  'boot-status.runtime',
-  'runtime.wait-start',
-  'runtime.mode-selected',
-  'service-worker.install-start',
-  'service-worker.register-start',
-  'runtime.client-open-start',
-  'service-worker.install-ready',
-  'service-worker.register-ready',
-  'service-worker.update-ready',
-  'service-worker.activate-ready',
-  'service-worker.control-ready',
-  'service-worker.port-started',
-  'service-worker.port-sent',
-  'runtime.worker-create-start',
-  'runtime.worker-created',
-  'runtime.opfs-bridge-ready',
-  'runtime.client-open-sent',
-  'runtime.client-channel-opened',
-  'runtime.client-channel-acked',
-  'runtime.connected',
-  'runtime.client-connect-ack',
-  'runtime.event-connected',
-  'runtime.wait-conn-ready',
-  'runtime.wait-ready',
-  'shell.deferred-boot-ready',
-  'shell.immediate-boot-ready',
-  'boot-status.ready',
-  'manifest-copy.selected',
-  'manifest-copy.waiting-for-running',
-  'manifest-copy.copying',
-  'manifest-copy.done',
-  'manifest-copy.failed',
-  'boot-status.app',
-  'shell.boot-requested',
-  'quickstart.static-handoff-requested',
-  'webview.loading-surface-mounted',
-  'webview.registered',
-  'worker.first-ready',
-  'plugin.frontend-ready',
-  'plugin.capability-ready',
-  'webview.stylesheet-ready',
-  'webview.component-ready',
-  'webview.revealed',
-  'webview.loading-surface-revealed',
-])
+// vocabulary, which the validator and the collector share. validator.go holds
+// the Go copy, and testdata/vocabulary-vectors.txt checks both.
 
 export const bootOwners = new Set([
   'bldr',
@@ -179,9 +116,15 @@ export const bootEntrypoints = new Set([
 
 export const bootProjects = new Set(['spacewave'])
 
-export const bootBrowserEngines = new Set(['chromium', 'webkit'])
+export const bootBrowserEngines = new Set(['chromium', 'firefox', 'webkit'])
 
-export const bootOSFamilies = new Set(['android', 'darwin', 'ios', 'linux', 'windows'])
+export const bootOSFamilies = new Set([
+  'android',
+  'darwin',
+  'ios',
+  'linux',
+  'windows',
+])
 
 export const bootArchitectures = new Set(['amd64', 'arm64', 'wasm'])
 
@@ -250,6 +193,11 @@ export const bootMarkPhases: ReadonlyMap<string, BootPhase> = new Map([
   ['webview.revealed', BootPhase.DONE],
   ['webview.loading-surface-revealed', BootPhase.DONE],
 ])
+
+// bootMarkLabels holds every accepted startup mark.
+export const bootMarkLabels: ReadonlySet<string> = new Set(
+  bootMarkPhases.keys(),
+)
 
 // bootMarkErrorCodes maps failure marks to the stable terminal error codes the
 // validator accepts. Marks absent from the map do not fail a boot.

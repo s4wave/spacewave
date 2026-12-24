@@ -1,49 +1,3 @@
-const staticRoutes = new Set([
-  '/',
-  '/landing',
-  '/landing/drive',
-  '/landing/chat',
-  '/landing/devices',
-  '/landing/plugins',
-  '/landing/notes',
-  '/landing/cli',
-  '/landing/hydra',
-  '/landing/bifrost',
-  '/landing/controllerbus',
-  '/tos',
-  '/privacy',
-  '/pricing',
-  '/dmca',
-  '/community',
-  '/licenses',
-  '/download',
-  '/download/cli',
-  '/blog',
-])
-
-function isStaticRoute(pathname: string): boolean {
-  if (staticRoutes.has(pathname)) return true
-  if (pathname.startsWith('/blog/')) return true
-  if (pathname.startsWith('/landing/')) return true
-  if (pathname.startsWith('/quickstart/')) return true
-  return false
-}
-
-function isPathnameAppRoute(pathname: string): boolean {
-  return (
-    pathname === '/login' ||
-    pathname === '/signup' ||
-    pathname === '/sessions' ||
-    pathname === '/recover' ||
-    pathname === '/pair' ||
-    pathname.startsWith('/pair/') ||
-    pathname === '/join' ||
-    pathname.startsWith('/join/') ||
-    pathname.startsWith('/auth/') ||
-    pathname.startsWith('/checkout/')
-  )
-}
-
 function stripQueryParams(path: string): string {
   const idx = path.indexOf('?')
   if (idx === -1) return path
@@ -69,22 +23,14 @@ function normalizeAppPath(path: string): string {
   return decodePath(normalized)
 }
 
-function getAppPath(): string {
-  const hash = window.location.hash.slice(1)
-  if (hash) return normalizeAppPath(hash)
-  const pathname = window.location.pathname
-  if (isStaticRoute(pathname) || isPathnameAppRoute(pathname)) {
-    return normalizeAppPath(pathname)
-  }
-  return '/'
-}
-
+// setAppPath sends the page to an app path. It keeps the hash at the root
+// pathname, except on a page with a query, which stays where it is.
 export function setAppPath(path: string): void {
   const normalized = normalizeAppPath(path)
   if (
     window.location.pathname === '/' &&
     !window.location.search &&
-    getAppPath() === normalized
+    normalizeAppPath(window.location.hash) === normalized
   ) {
     return
   }

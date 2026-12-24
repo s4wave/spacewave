@@ -24,6 +24,20 @@ import {
   type BootValidationViolation,
   type BootValue,
 } from './report.pb.js'
+import {
+  bootArchitectures,
+  bootBrowserEngines,
+  bootCounterNames,
+  bootDetailKeys,
+  bootDetailStrings,
+  bootEntrypoints,
+  bootMarkLabels,
+  bootOSFamilies,
+  bootOperations,
+  bootOwners,
+  bootProjects,
+  bootTerminalErrorCodes,
+} from './vocabulary.js'
 
 const noGapDivisor = 20n
 const completePartsPerMillion = 1_000_000n
@@ -41,187 +55,6 @@ const maxBootSpanDepth = 64
 const maxUint64 = (1n << 64n) - 1n
 const maxInt64 = (1n << 63n) - 1n
 const minInt64 = -(1n << 63n)
-
-const bootMarkLabels = new Set([
-  'boot.started',
-  'boot.aborted',
-  'boot.sealed',
-  'content-ready',
-  'runtime.started',
-  'runtime.failed',
-  'runtime.last-observed',
-  'worker.ready',
-  'boot-status.loading',
-  'boot-status.manifest',
-  'boot-status.manifest-ready',
-  'boot-status.wasm',
-  'boot-status.entrypoint',
-  'boot-status.entrypoint-error',
-  'shell.entrypoint-loaded',
-  'shell.container-resolved',
-  'boot-status.runtime',
-  'runtime.wait-start',
-  'runtime.mode-selected',
-  'service-worker.install-start',
-  'service-worker.register-start',
-  'runtime.client-open-start',
-  'service-worker.install-ready',
-  'service-worker.register-ready',
-  'service-worker.update-ready',
-  'service-worker.activate-ready',
-  'service-worker.control-ready',
-  'service-worker.port-started',
-  'service-worker.port-sent',
-  'runtime.worker-create-start',
-  'runtime.worker-created',
-  'runtime.opfs-bridge-ready',
-  'runtime.client-open-sent',
-  'runtime.client-channel-opened',
-  'runtime.client-channel-acked',
-  'runtime.connected',
-  'runtime.client-connect-ack',
-  'runtime.event-connected',
-  'runtime.wait-conn-ready',
-  'runtime.wait-ready',
-  'shell.deferred-boot-ready',
-  'shell.immediate-boot-ready',
-  'boot-status.ready',
-  'manifest-copy.selected',
-  'manifest-copy.waiting-for-running',
-  'manifest-copy.copying',
-  'manifest-copy.done',
-  'manifest-copy.failed',
-  'boot-status.app',
-  'shell.boot-requested',
-  'quickstart.static-handoff-requested',
-  'webview.loading-surface-mounted',
-  'webview.registered',
-  'worker.first-ready',
-  'plugin.frontend-ready',
-  'plugin.capability-ready',
-  'webview.stylesheet-ready',
-  'webview.component-ready',
-  'webview.revealed',
-  'webview.loading-surface-revealed',
-])
-
-const bootOwners = new Set([
-  'bldr',
-  'browser',
-  'cdn',
-  'entrypoint',
-  'fixture',
-  'manifest-materializer',
-  'network',
-  'opfs',
-  'plugin-host',
-  'runtime',
-  'scheduler',
-  'service-worker',
-  'shell',
-  'webview',
-  'worker',
-])
-
-const bootOperations = new Set([
-  'access-manifest',
-  'checksum',
-  'copy-manifest',
-  'decode',
-  'dist-main',
-  'download-entrypoint',
-  'execute-plugin',
-  'load-dist-main',
-  'open-release-world',
-  'opfs-read',
-  'opfs-write',
-  'publish-local-ref',
-  'read-release-blocks',
-  'release-block-request',
-  'release-pack-range',
-  'release-world-provider',
-  'runtime',
-  'select-startup-manifests',
-  'sync-manifest',
-  'wait-for-provider',
-  'wait-for-running',
-  'worker-request',
-])
-
-const bootDetailKeys = new Set([
-  'attempt-count',
-  'blocks-copied',
-  'blocks-deduped',
-  'blocks-existing',
-  'blocks-seen',
-  'blocks-written',
-  'cache-mode',
-  'candidate-count',
-  'copied-bytes',
-  'demand-read-bytes',
-  'demand-read-count',
-  'duration-ratio',
-  'logical-source-bytes',
-  'phase',
-  'revision-count',
-  'skipped-subtrees',
-  'written-bytes',
-])
-
-const bootDetailStrings = new Set([
-  'cold',
-  'warm',
-  'hot',
-  'selected',
-  'waiting-for-running',
-  'copying',
-  'local-ref-publication',
-  'sync',
-  'done',
-  'failed',
-])
-
-const bootCounterNames = new Set([
-  'blocks-copied',
-  'blocks-deduped',
-  'blocks-existing',
-  'blocks-seen',
-  'blocks-written',
-  'copied-bytes',
-  'demand-read-bytes',
-  'demand-read-count',
-  'download-bytes',
-  'logical-source-bytes',
-  'revision-count',
-  'selected-candidates',
-  'skipped-subtrees',
-  'written-bytes',
-])
-
-const bootTerminalErrorCodes = new Set([
-  'boot-interrupted',
-  'entrypoint-load-failed',
-  'manifest-copy-failed',
-  'runtime-init-failed',
-  'startup-aborted',
-  'startup-timeout',
-])
-
-const bootEntrypoints = new Set([
-  'canvas',
-  'computers',
-  'drive',
-  'forge',
-  'space',
-])
-
-const bootProjects = new Set(['spacewave'])
-
-const bootBrowserEngines = new Set(['chromium', 'firefox', 'webkit'])
-
-const bootOSFamilies = new Set(['android', 'darwin', 'ios', 'linux', 'windows'])
-
-const bootArchitectures = new Set(['amd64', 'arm64', 'wasm'])
 
 type Interval = readonly [bigint, bigint]
 type SpanFrame = Readonly<{
