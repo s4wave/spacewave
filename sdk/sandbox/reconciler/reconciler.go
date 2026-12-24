@@ -932,18 +932,19 @@ func (r *Reconciler) snapshotSandbox(ctx context.Context, objKey string, sb *s4w
 // stopSandbox stops a running sandbox, releases its display, and commits DORMANT.
 func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) {
 	// Remove active tracking and tear down the sandbox instance.
-	gen := sb.GetRunGeneration()
 	backendID := sb.GetBackendId()
 	if inst != nil {
-		gen = inst.generation
 		backendID = inst.backendID
 		r.mtx.Lock()
 		delete(r.active, objKey)
 		r.mtx.Unlock()
 		r.teardownInstance(ctx, inst)
 	}
+
+	// Answer the stop request, which has a newer generation than the instance it
+	// stopped. The World drops a report of an older generation.
 	r.commitObservation(
-		ctx, objKey, gen,
+		ctx, objKey, sb.GetRunGeneration(),
 		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
 		backendID, sb.GetActiveCheckpointKey(), "", "",
 	)

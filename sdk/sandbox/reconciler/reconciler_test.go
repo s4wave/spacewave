@@ -182,6 +182,60 @@ func (f *fakeSandboxRuntime) Reconcile(_ context.Context, _ *forge_runtime.Backe
 	return &forge_sandbox.ReconcileResult{}, nil
 }
 
+// TestReconcilerReportsStop verifies that the pass that stops a running sandbox
+// also reports it stopped, because no other World change may follow.
+func TestReconcilerReportsStop(t *testing.T) {
+	// Host one sandbox on a fake backend.
+	ctx, le := t.Context(), logrus.NewEntry(logrus.New())
+	tb := world_testbed.MustDefault(t, ctx)
+	runtime := &fakeSandboxRuntime{}
+	registry, err := forge_sandbox.NewRegistry(ctx, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", registry, nil)
+	t.Cleanup(func() { reconciler.Close(context.Background()) })
+	const key = "sandbox/stop"
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/init"},
+		MilliCpu:       1000,
+		MemoryBytes:    256 << 20,
+		Backend:        &forge_sandbox.SandboxSpec_KvmQemu{KvmQemu: &forge_sandbox.KvmQemuBackendConfig{Accel: "kvm"}},
+	}
+
+	// Create it.
+	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, s4wave_sandbox.NewCreateSandboxOp(key, "stop", spec, "", time.Now()), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each request takes one pass.
+	for _, step := range []struct {
+		request, want s4wave_sandbox.SandboxLifecycleState
+	}{
+		{s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING},
+		{s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT},
+	} {
+		if _, _, err := tb.WorldState.ApplyWorldOp(ctx, s4wave_sandbox.NewSetSandboxStateOp(key, step.request, "", false, time.Now()), ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reconciler.ReconcilePass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		sandbox, err := world.LookupObjectBody[s4wave_sandbox.Sandbox](ctx, tb.WorldState, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sandbox.GetObservedState() != step.want {
+			t.Fatalf("after a request for %s the sandbox is %s", step.request, sandbox.GetObservedState())
+		}
+	}
+	if runtime.stops != 1 {
+		t.Fatalf("%d stops", runtime.stops)
+	}
+}
+
 // TestReconcilerLifecycle verifies that Reconciler drives BOOTING -> RUNNING
 // (with virtual display registration and Display World object), SNAPSHOTTING,
 // RESTORING (including ABI_MISMATCH), and DORMANT.
