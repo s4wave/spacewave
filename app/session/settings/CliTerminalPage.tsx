@@ -1,13 +1,10 @@
 import { useCallback, useMemo } from 'react'
 import { useBldrContext } from '@aptre/bldr-react'
+import { useResourcesContext } from '@aptre/bldr-sdk/hooks/ResourcesContext.js'
 import { Client as SRPCClient } from 'starpc'
 import type { MessageStream } from 'starpc'
 import { LuTerminal } from 'react-icons/lu'
 
-import {
-  CliTerminalServiceClient,
-  CliTerminalServiceServiceName,
-} from '@s4wave/sdk/cli/terminal/terminal_srpc.pb.js'
 import {
   TerminalFrameKind,
   type TerminalFrame,
@@ -16,14 +13,12 @@ import {
   TerminalPane,
   type TerminalPaneConnector,
 } from '@s4wave/app/terminal/TerminalPane.js'
+import { connectCliTerminal } from '@s4wave/app/terminal/connect-cli-terminal.js'
 import { useCliTerminalSession } from '@s4wave/app/terminal/cli-terminal-session-context.js'
 import { SessionFrame } from '@s4wave/app/session/SessionFrame.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
 import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
-
-const cliTerminalServiceId =
-  'plugin/spacewave-cli-plugin/' + CliTerminalServiceServiceName
 
 // singleTerminalFrame routes a local connection failure through the same stream
 // lifecycle as terminal RPC output.
@@ -54,26 +49,22 @@ export function CliTerminalPage() {
   const webDocument = bldrContext?.webDocument ?? null
   const webViewUuid = bldrContext?.webView?.getUuid() ?? null
 
-  const cliTerminal = useMemo(() => {
-    if (!webDocument || !webViewUuid) return null
-    const rpcClient = new SRPCClient(
-      webDocument.buildWebViewHostOpenStream(webViewUuid),
-    )
-    return new CliTerminalServiceClient(rpcClient, {
-      service: cliTerminalServiceId,
-    })
-  }, [webDocument, webViewUuid])
+  const core = useResourcesContext()?.client ?? null
 
   const openTerminal = useMemo<TerminalPaneConnector>(() => {
-    if (!cliTerminal) {
+    if (!webDocument || !webViewUuid || !core) {
       return () =>
         singleTerminalFrame({
           kind: TerminalFrameKind.ERROR,
           error: 'runtime-unavailable',
         })
     }
-    return (frames, signal) => cliTerminal.RunCli(frames, signal)
-  }, [cliTerminal])
+    const plugin = new SRPCClient(
+      webDocument.buildWebViewHostOpenStream(webViewUuid),
+    )
+    return (frames, signal) =>
+      connectCliTerminal(plugin, core, sessionIndex, frames, signal)
+  }, [webDocument, webViewUuid, core, sessionIndex])
 
   const connectTerminal = useCliTerminalSession(sessionIndex, openTerminal)
 

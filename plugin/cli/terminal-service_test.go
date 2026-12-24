@@ -38,7 +38,7 @@ func TestRunCliSupportedWhoamiCommandWritesRunnerOutput(t *testing.T) {
 	)
 
 	// Run whoami through the terminal service.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestRunCliHelpBuiltinsListRunnerCommandMetadata(t *testing.T) {
 			)
 
 			// Run the help alias through the terminal service.
-			if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+			if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 				t.Fatalf("RunCli: %v", err)
 			}
 
@@ -143,7 +143,7 @@ func TestRunCliUnsupportedCommandWritesSupportedSetSettingsPointerAndContinuesPr
 	)
 
 	// Run both commands through the terminal prompt loop.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -174,12 +174,12 @@ func TestRunCliUnsupportedFlagWritesAllowedFlagSet(t *testing.T) {
 		{
 			name: "top-level command excludes watch flags",
 			line: "whoami --watch\n",
-			want: "error: unsupported flag: --watch (allowed flags: --output, -o, --session-index)\r\n",
+			want: "error: unsupported flag: --watch (allowed flags: --output, -o)\r\n",
 		},
 		{
 			name: "space list includes watch flags",
 			line: "space list --bogus\n",
-			want: "error: unsupported flag: --bogus (allowed flags: --output, -o, --session-index, --watch, -w)\r\n",
+			want: "error: unsupported flag: --bogus (allowed flags: --output, -o, --watch, -w)\r\n",
 		},
 	}
 
@@ -194,7 +194,7 @@ func TestRunCliUnsupportedFlagWritesAllowedFlagSet(t *testing.T) {
 			)
 
 			// Run the command through terminal flag validation.
-			if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+			if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 				t.Fatalf("RunCli: %v", err)
 			}
 
@@ -223,7 +223,7 @@ func TestRunCliHistoryRecallSupportsCursorEditingWithXtermArrowEscapes(t *testin
 	)
 
 	// Run the space command and its edited history entry.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -249,7 +249,7 @@ func TestRunCliHistoryDownRestoresNewerEntryAndDraft(t *testing.T) {
 	)
 
 	// Run the terminal history and draft restoration sequence.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -307,7 +307,7 @@ func TestRunCliClearWritesXtermClearSequenceAndPrompt(t *testing.T) {
 	)
 
 	// Run clear through the terminal service.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -327,7 +327,7 @@ func TestRunCliExitSendsExitFrame(t *testing.T) {
 	)
 
 	// Run exit through the terminal service.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -407,7 +407,7 @@ func TestRunCliChunksLargeCommandOutputFrames(t *testing.T) {
 	)
 
 	// Run the large space list through the terminal service.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -440,7 +440,7 @@ func TestRunCliWatchFalseRunsSpaceList(t *testing.T) {
 	)
 
 	// Run the space list through the terminal service.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -468,7 +468,7 @@ func TestRunCliRunnerCommandErrorWritesTerminalErrorAndReprintsPrompt(t *testing
 	)
 
 	// Run whoami through the failing runner client factory.
-	if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+	if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 		t.Fatalf("RunCli: %v", err)
 	}
 
@@ -512,7 +512,7 @@ func TestRunCliCloseOrEOFReturnsAfterMountedCommandReleasesRunnerResources(t *te
 			strm := newTerminalStream(tt.frames...)
 
 			// Run the space command through the selected shutdown path.
-			if err := cli_plugin.NewTerminalService(factory).RunCli(strm); err != nil {
+			if err := cli_plugin.NewTerminalService(factory.openSession).RunCli(strm); err != nil {
 				t.Fatalf("RunCli: %v", err)
 			}
 
@@ -563,6 +563,7 @@ type terminalStream struct {
 	sentNotify              chan struct{}
 	waitForPromptBeforeNext bool
 	nextPromptCount         int
+	initSent                bool
 
 	closeSend bool
 	closed    bool
@@ -591,7 +592,22 @@ func (s *terminalStream) SendAndClose(frame *s4wave_terminal.TerminalFrame) erro
 	return s.CloseSend()
 }
 
-func (s *terminalStream) Recv() (*s4wave_terminal.TerminalFrame, error) {
+func (s *terminalStream) Recv() (*s4wave_cli_terminal.RunCliRequest, error) {
+	// Lend the Session first, then pass on each frame.
+	if !s.initSent {
+		s.initSent = true
+		return &s4wave_cli_terminal.RunCliRequest{Body: &s4wave_cli_terminal.RunCliRequest_Init{
+			Init: &s4wave_cli_terminal.RunCliInit{SessionResourceId: 1, SessionIndex: 1},
+		}}, nil
+	}
+	frame, err := s.recvFrame()
+	if err != nil {
+		return nil, err
+	}
+	return &s4wave_cli_terminal.RunCliRequest{Body: &s4wave_cli_terminal.RunCliRequest_Frame{Frame: frame}}, nil
+}
+
+func (s *terminalStream) recvFrame() (*s4wave_terminal.TerminalFrame, error) {
 	// Receive interactive terminal frames until the channel closes or the context ends.
 	if s.recvCh != nil {
 		select {
@@ -656,12 +672,12 @@ func (s *terminalStream) closeRecv() {
 	close(s.recvCh)
 }
 
-func (s *terminalStream) RecvTo(msg *s4wave_terminal.TerminalFrame) error {
-	frame, err := s.Recv()
+func (s *terminalStream) RecvTo(msg *s4wave_cli_terminal.RunCliRequest) error {
+	req, err := s.Recv()
 	if err != nil {
 		return err
 	}
-	*msg = *frame
+	*msg = *req
 	return nil
 }
 
@@ -674,7 +690,7 @@ func (s *terminalStream) MsgSend(msg srpc.Message) error {
 }
 
 func (s *terminalStream) MsgRecv(msg srpc.Message) error {
-	frame, ok := msg.(*s4wave_terminal.TerminalFrame)
+	frame, ok := msg.(*s4wave_cli_terminal.RunCliRequest)
 	if !ok {
 		return errors.Errorf("unexpected recv message type %T", msg)
 	}
@@ -780,7 +796,7 @@ func runTerminalServiceAsync(t *testing.T, factory *terminalFakeFactory, strm *t
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		done <- cli_plugin.NewTerminalService(factory).RunCli(strm)
+		done <- cli_plugin.NewTerminalService(factory.openSession).RunCli(strm)
 	}()
 	waitForTerminalOutput(t, strm, "spacewave> ")
 	return done
@@ -862,6 +878,10 @@ type terminalFakeFactory struct {
 	client       runner.Client
 	newClientErr error
 	newCalls     int
+}
+
+func (f *terminalFakeFactory) openSession(ctx context.Context, init *s4wave_cli_terminal.RunCliInit) (runner.ClientFactory, error) {
+	return f, nil
 }
 
 func (f *terminalFakeFactory) NewClient(ctx context.Context, c *cli.Context) (runner.Client, error) {

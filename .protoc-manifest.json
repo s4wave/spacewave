@@ -4866,7 +4866,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/cli/terminal": {
-          "hash": "17388b21c791b477d18b5d89a683c42c010224d3773a5d544ba19b888b57d096",
+          "hash": "8d9c05b8da55acd54f8f8dc8f437e0d34dc5005ce9ad355016a0f8cfff529f92",
           "generatedFiles": [
             "sdk/cli/terminal/terminal.pb.go",
             "sdk/cli/terminal/terminal.pb.ts",

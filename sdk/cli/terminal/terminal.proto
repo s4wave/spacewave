@@ -7,5 +7,26 @@ option go_package = "github.com/s4wave/spacewave/sdk/cli/terminal;s4wave_cli_ter
 
 // CliTerminalService runs the browser-safe Spacewave CLI over terminal frames.
 service CliTerminalService {
-  rpc RunCli(stream .s4wave.terminal.TerminalFrame) returns (stream .s4wave.terminal.TerminalFrame);
+  // RunCli runs one prompt. The first request carries init, and every later
+  // request carries a frame.
+  rpc RunCli(stream RunCliRequest) returns (stream .s4wave.terminal.TerminalFrame);
+}
+
+// RunCliRequest is one message from the terminal page to the prompt.
+message RunCliRequest {
+  oneof body {
+    // Init lends the Session the commands read.
+    RunCliInit init = 1;
+    // Frame carries terminal input and control.
+    .s4wave.terminal.TerminalFrame frame = 2;
+  }
+}
+
+// RunCliInit names the Session the page lends for the life of the prompt.
+message RunCliInit {
+  // SessionResourceId is the page's attached resource. It serves the Session
+  // reads the commands make.
+  uint32 session_resource_id = 1;
+  // SessionIndex is the index of that Session on this device.
+  uint32 session_index = 2;
 }

@@ -392,7 +392,15 @@ function createTerminalFrameQueue(): TerminalFrameQueue {
               })
             })
           }
-          return { next }
+          return {
+            next,
+            // A reader that stops early takes no more frames, so close must not
+            // wait for it.
+            return() {
+              resolveClose()
+              return Promise.resolve({ done: true, value: undefined })
+            },
+          }
         },
       }
     },

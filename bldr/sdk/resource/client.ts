@@ -76,6 +76,17 @@ const resourceClientInitTimeoutMS = 30000
 const resourceClientInitTimeoutMessage =
   'ResourceClient stream did not initialize before timeout'
 
+/**
+ * isResourceClientInitTimeout reports whether error says that the server did
+ * not answer a new client in time, as when a plugin is still being loaded. The
+ * client starts a new connection on its next call.
+ */
+export function isResourceClientInitTimeout(error: unknown): boolean {
+  if (!(error instanceof ResourceClientError)) return false
+  if (error.message === resourceClientInitTimeoutMessage) return true
+  return isResourceClientInitTimeout(error.cause)
+}
+
 function withResourceClientInitTimeout<T>(promise: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false
@@ -1416,12 +1427,7 @@ export class Client {
   // expected transport reset or init timeout that needs no warning.
   private shouldRetryResourceClientStreamSilently(error: unknown): boolean {
     // An init timeout is expected.
-    if (
-      error instanceof ResourceClientError &&
-      error.message === resourceClientInitTimeoutMessage
-    ) {
-      return true
-    }
+    if (isResourceClientInitTimeout(error)) return true
 
     // A yamux stream reset is expected, by text or by name and message.
     const errText = String(error)

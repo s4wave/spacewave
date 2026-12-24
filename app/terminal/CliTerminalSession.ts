@@ -73,7 +73,9 @@ export class CliTerminalSession {
     return attachment.channel.stream()
   }
 
-  // dispose closes the owned CLI stream and every attached pane.
+  // dispose cancels the owned CLI stream and closes every attached pane. It does
+  // not wait for the plugin to read anything: a plugin that stalls must not keep
+  // the Session that the stream lends it.
   dispose() {
     if (this.#disposed) return
     this.#disposed = true
@@ -82,14 +84,8 @@ export class CliTerminalSession {
       attachment.channel.close()
     }
     this.#attachments.clear()
-    if (!this.#started || this.#ended) {
-      this.#abort.abort()
-      this.#input.discard()
-      return
-    }
-    const closeDelivered = this.#input.push({ kind: TerminalFrameKind.CLOSE })
-    this.#input.close()
-    void closeDelivered.finally(() => this.#abort.abort())
+    this.#abort.abort()
+    this.#input.discard()
   }
 
   #start() {
@@ -204,14 +200,6 @@ class TerminalInputChannel {
     return promise
   }
 
-  close() {
-    this.#closed = true
-    if (this.#frames.length !== 0) return
-    for (const waiter of this.#waiters.splice(0)) {
-      waiter({ done: true, value: undefined })
-    }
-  }
-
   discard() {
     this.#closed = true
     for (const queued of this.#frames.splice(0)) {
@@ -229,11 +217,6 @@ class TerminalInputChannel {
           const queued = this.#frames.shift()
           if (queued) {
             queued.delivered()
-            if (this.#closed && this.#frames.length === 0) {
-              for (const waiter of this.#waiters.splice(0)) {
-                waiter({ done: true, value: undefined })
-              }
-            }
             return Promise.resolve({ done: false, value: queued.frame })
           }
           if (this.#closed) {

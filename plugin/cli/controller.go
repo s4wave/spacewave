@@ -7,6 +7,9 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	"github.com/s4wave/spacewave/bldr/resource"
+	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	s4wave_cli_terminal "github.com/s4wave/spacewave/sdk/cli/terminal"
 )
@@ -21,7 +24,8 @@ var Version = controller.MustParseVersion("0.0.1")
 type Controller struct {
 	*bus.BusController[*Config]
 
-	mux srpc.Mux
+	// mux serves the plugin's resource service.
+	mux srpc.Invoker
 }
 
 // NewFactory constructs the component factory.
@@ -36,16 +40,31 @@ func NewFactory(b bus.Bus) controller.Factory {
 			return &Config{}
 		},
 		func(base *bus.BusController[*Config]) (*Controller, error) {
-			// Register the terminal service on the controller RPC mux.
-			ctrl := &Controller{BusController: base}
+			// Serve the terminal on the plugin's resource root, so the caller can
+			// attach the Session it lends.
+			rootMux := resource_server.NewResourceMux(func(mux srpc.Mux) error {
+				return s4wave_cli_terminal.SRPCRegisterCliTerminalService(mux, NewTerminalService(OpenLentSession))
+			})
 			mux := srpc.NewMux()
-			if err := s4wave_cli_terminal.SRPCRegisterCliTerminalService(mux, NewTerminalService(NewCoreClientFactory(b))); err != nil {
+			if err := resource_server.NewResourceServer(rootMux, ControllerID).Register(mux); err != nil {
 				return nil, err
 			}
-			ctrl.mux = mux
-			return ctrl, nil
+			return &Controller{BusController: base, mux: NewHostSetInvoker(mux)}, nil
 		},
 	)
+}
+
+// NewHostSetInvoker serves inv to the pages and to the plugins the host starts
+// itself, and refuses every other plugin with ErrNotHostPlugin. Resource IDs are
+// small numbers that any caller of a resource service may name, so another
+// plugin that reached this one could use a Session that a page lends.
+func NewHostSetInvoker(inv srpc.Invoker) srpc.Invoker {
+	return srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+		if caller := bldr_plugin.PluginCallerFromContext(strm.Context()); caller != nil && !caller.GetHostSet() {
+			return true, bldr_plugin.ErrNotHostPlugin
+		}
+		return inv.InvokeMethod(serviceID, methodID, strm)
+	})
 }
 
 // HandleDirective asks if the handler can resolve the directive.
@@ -53,8 +72,8 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 	// Inspect the requested RPC service directive.
 	switch d := di.GetDirective().(type) {
 	case bifrost_rpc.LookupRpcService:
-		// Resolve the CLI terminal service when its ID matches.
-		if d.LookupRpcServiceID() == s4wave_cli_terminal.SRPCCliTerminalServiceServiceID {
+		// Resolve the plugin's resource service when its ID matches.
+		if d.LookupRpcServiceID() == resource.SRPCResourceServiceServiceID {
 			return directive.R(bifrost_rpc.NewLookupRpcServiceResolver(c.mux), nil)
 		}
 	}

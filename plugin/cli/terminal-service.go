@@ -22,26 +22,46 @@ const (
 	fullNativeCLIPointer = "Open Command Line settings for the full native CLI."
 )
 
+// OpenSession returns the client factory for the Session that init lends.
+type OpenSession func(ctx context.Context, init *s4wave_cli_terminal.RunCliInit) (runner.ClientFactory, error)
+
 // TerminalService runs the browser-safe Spacewave CLI command prompt over terminal frames.
 type TerminalService struct {
-	config runner.Config
+	openSession OpenSession
 }
 
-// NewTerminalService constructs a CLI terminal service.
-func NewTerminalService(factory runner.ClientFactory) *TerminalService {
-	return &TerminalService{
-		config: runner.Config{ClientFactory: factory},
-	}
+// NewTerminalService constructs a CLI terminal service that reads each
+// prompt's Session through openSession.
+func NewTerminalService(openSession OpenSession) *TerminalService {
+	return &TerminalService{openSession: openSession}
 }
 
 // RunCli serves one command-prompt terminal stream.
 func (s *TerminalService) RunCli(strm s4wave_cli_terminal.SRPCCliTerminalService_RunCliStream) error {
-	return newPromptSession(strm, s.config).run(strm.Context())
+	// Take the Session the caller lends before any frame.
+	req, err := strm.Recv()
+	if err != nil {
+		return err
+	}
+	init := req.GetInit()
+	if init == nil {
+		return errors.New("the first terminal request must lend a session")
+	}
+	factory, err := s.openSession(strm.Context(), init)
+	if err != nil {
+		return err
+	}
+
+	// Run the prompt over that Session.
+	config := runner.Config{ClientFactory: factory}
+	return newPromptSession(strm, config, init.GetSessionIndex()).run(strm.Context())
 }
 
 type promptSession struct {
 	strm   s4wave_cli_terminal.SRPCCliTerminalService_RunCliStream
 	config runner.Config
+	// sessionIdx is the index of the Session the commands read.
+	sessionIdx uint32
 
 	outMu sync.Mutex
 
@@ -81,8 +101,8 @@ type terminalOutputWriter struct {
 	session *promptSession
 }
 
-func newPromptSession(strm s4wave_cli_terminal.SRPCCliTerminalService_RunCliStream, config runner.Config) *promptSession {
-	return &promptSession{strm: strm, config: config, historyIndex: -1}
+func newPromptSession(strm s4wave_cli_terminal.SRPCCliTerminalService_RunCliStream, config runner.Config, sessionIdx uint32) *promptSession {
+	return &promptSession{strm: strm, config: config, sessionIdx: sessionIdx, historyIndex: -1}
 }
 
 func (s *promptSession) run(ctx context.Context) error {
@@ -170,9 +190,9 @@ func (s *promptSession) recvFrames(ctx context.Context) <-chan terminalRecv {
 	ch := make(chan terminalRecv, 1)
 	go func() {
 		for {
-			frame, err := s.strm.Recv()
+			req, err := s.strm.Recv()
 			select {
-			case ch <- terminalRecv{frame: frame, err: err}:
+			case ch <- terminalRecv{frame: req.GetFrame(), err: err}:
 			case <-ctx.Done():
 				return
 			}
@@ -409,14 +429,14 @@ func (s *promptSession) executeCommand(ctx context.Context, line string) error {
 	// Run the selected command.
 	switch args[0] {
 	case "status":
-		err = runner.RunStatus(config, cliCtx, opts.outputFormat, opts.sessionIdx)
+		err = runner.RunStatus(config, cliCtx, opts.outputFormat, s.sessionIdx)
 	case "whoami":
-		err = runner.RunWhoami(config, cliCtx, opts.outputFormat, opts.sessionIdx)
+		err = runner.RunWhoami(config, cliCtx, opts.outputFormat, s.sessionIdx)
 	case "space", "spaces":
 		if len(opts.positional) != 1 || opts.positional[0] != "list" {
 			return s.writeUnsupportedCommandError(strings.Join(args, " "))
 		}
-		err = runner.RunSpaceList(config, cliCtx, opts.outputFormat, opts.sessionIdx, opts.watch)
+		err = runner.RunSpaceList(config, cliCtx, opts.outputFormat, s.sessionIdx, opts.watch)
 	}
 	return err
 }
@@ -541,21 +561,20 @@ func supportedCommandSetLine() string {
 
 func allowedFlagSet(allowWatch bool) string {
 	if allowWatch {
-		return "--output, -o, --session-index, --watch, -w"
+		return "--output, -o, --watch, -w"
 	}
-	return "--output, -o, --session-index"
+	return "--output, -o"
 }
 
 type browserCommandOptions struct {
 	outputFormat string
-	sessionIdx   uint32
 	watch        bool
 	positional   []string
 }
 
 func parseBrowserCommandOptions(args []string, allowWatch bool) (browserCommandOptions, error) {
 	// Initialize defaults shared by all browser CLI commands.
-	opts := browserCommandOptions{outputFormat: "text", sessionIdx: 1}
+	opts := browserCommandOptions{outputFormat: "text"}
 
 	// Parse flags and retain positional command arguments.
 	for i := 0; i < len(args); i++ {
@@ -571,22 +590,6 @@ func parseBrowserCommandOptions(args []string, allowWatch bool) (browserCommandO
 			opts.outputFormat = strings.TrimPrefix(arg, "--output=")
 		case strings.HasPrefix(arg, "-o="):
 			opts.outputFormat = strings.TrimPrefix(arg, "-o=")
-		case arg == "--session-index":
-			i++
-			if i >= len(args) {
-				return opts, errors.New(arg + " requires a value")
-			}
-			sessionIdx, err := parseSessionIndex(args[i])
-			if err != nil {
-				return opts, err
-			}
-			opts.sessionIdx = sessionIdx
-		case strings.HasPrefix(arg, "--session-index="):
-			sessionIdx, err := parseSessionIndex(strings.TrimPrefix(arg, "--session-index="))
-			if err != nil {
-				return opts, err
-			}
-			opts.sessionIdx = sessionIdx
 		case arg == "--watch" || arg == "-w":
 			if !allowWatch {
 				return opts, errors.New("unsupported flag: " + arg + " (allowed flags: " + allowedFlagSet(false) + ")")
@@ -617,14 +620,6 @@ func parseBrowserCommandOptions(args []string, allowWatch bool) (browserCommandO
 		}
 	}
 	return opts, nil
-}
-
-func parseSessionIndex(raw string) (uint32, error) {
-	idx, err := strconv.ParseUint(raw, 10, 32)
-	if err != nil {
-		return 0, errors.Wrap(err, "parse session index")
-	}
-	return uint32(idx), nil
 }
 
 func hasInterrupt(data []byte) bool {

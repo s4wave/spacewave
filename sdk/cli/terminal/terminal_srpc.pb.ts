@@ -2,6 +2,7 @@
 // @generated from file github.com/s4wave/spacewave/sdk/cli/terminal/terminal.proto (package s4wave.cli.terminal, syntax proto3)
 /* eslint-disable */
 
+import { RunCliRequest } from './terminal.pb.js'
 import { TerminalFrame } from '../../terminal/terminal.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
@@ -21,11 +22,14 @@ export const CliTerminalServiceDefinition = {
   typeName: 's4wave.cli.terminal.CliTerminalService',
   methods: {
     /**
+     * RunCli runs one prompt. The first request carries init, and every later
+     * request carries a frame.
+     *
      * @generated from rpc s4wave.cli.terminal.CliTerminalService.RunCli
      */
     RunCli: {
       name: 'RunCli',
-      I: TerminalFrame,
+      I: RunCliRequest,
       O: TerminalFrame,
       kind: MethodKind.BiDiStreaming,
     },
@@ -39,10 +43,13 @@ export const CliTerminalServiceDefinition = {
  */
 export interface CliTerminalService {
   /**
+   * RunCli runs one prompt. The first request carries init, and every later
+   * request carries a frame.
+   *
    * @generated from rpc s4wave.cli.terminal.CliTerminalService.RunCli
    */
   RunCli(
-    request: MessageStream<TerminalFrame>,
+    request: MessageStream<RunCliRequest>,
     abortSignal?: AbortSignal,
   ): MessageStream<TerminalFrame>
 }
@@ -54,10 +61,13 @@ export interface CliTerminalService {
  */
 export interface CliTerminalServiceHandler {
   /**
+   * RunCli runs one prompt. The first request carries init, and every later
+   * request carries a frame.
+   *
    * @generated from rpc s4wave.cli.terminal.CliTerminalService.RunCli
    */
   RunCli(
-    request: MessageStream<TerminalFrame>,
+    request: MessageStream<RunCliRequest>,
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<TerminalFrame>
@@ -75,16 +85,19 @@ export class CliTerminalServiceClient implements CliTerminalService {
     this.RunCli = this.RunCli.bind(this)
   }
   /**
+   * RunCli runs one prompt. The first request carries init, and every later
+   * request carries a frame.
+   *
    * @generated from rpc s4wave.cli.terminal.CliTerminalService.RunCli
    */
   RunCli(
-    request: MessageStream<TerminalFrame>,
+    request: MessageStream<RunCliRequest>,
     abortSignal?: AbortSignal,
   ): MessageStream<TerminalFrame> {
     const result = this.rpc.bidirectionalStreamingRequest(
       this.service,
       CliTerminalServiceDefinition.methods.RunCli.name,
-      buildEncodeMessageTransform(TerminalFrame)(request),
+      buildEncodeMessageTransform(RunCliRequest)(request),
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(TerminalFrame)(result)

@@ -58,7 +58,6 @@ var notEnrolledInAnySlice = []string{
 	"TestWasmHarnessTraceConfig",
 	// These fell behind the app and need repair before a slice can run them.
 	"TestGoScriptChatQuickstartMessagingParity",
-	"TestGoScriptCliTerminalCommands",
 	"TestSpaceCollectionsPlugin",
 	"TestSharedWorkerOpfsReturnGate",
 	// This persistent-context regression targets macOS WebKit. Linux WebKit

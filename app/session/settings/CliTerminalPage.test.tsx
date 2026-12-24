@@ -20,8 +20,8 @@ const cliPageMocks = vi.hoisted(() => ({
   srpcClient: vi.fn(function (openStream: unknown) {
     return { openStream }
   }),
-  cliTerminalServiceName: 'CliTerminalService',
-  cliTerminalClientArgs: [] as Array<{ rpcClient: unknown; options: unknown }>,
+  core: { core: true },
+  connectArgs: [] as unknown[][],
   runCli: vi.fn(),
   runCliInputFrames: [] as TerminalFrame[],
   runCliSignals: [] as AbortSignal[],
@@ -48,17 +48,21 @@ vi.mock('starpc', () => ({
   Client: cliPageMocks.srpcClient,
 }))
 
-vi.mock('@s4wave/sdk/cli/terminal/terminal_srpc.pb.js', () => ({
-  CliTerminalServiceServiceName: cliPageMocks.cliTerminalServiceName,
-  CliTerminalServiceClient: vi.fn(function (
-    rpcClient: unknown,
-    options: unknown,
-  ) {
-    cliPageMocks.cliTerminalClientArgs.push({ rpcClient, options })
-    return {
-      RunCli: cliPageMocks.runCli,
-    }
-  }),
+vi.mock('@aptre/bldr-sdk/hooks/ResourcesContext.js', () => ({
+  useResourcesContext: () => ({ client: cliPageMocks.core }),
+}))
+
+vi.mock('@s4wave/app/terminal/connect-cli-terminal.js', () => ({
+  connectCliTerminal: (
+    plugin: unknown,
+    core: unknown,
+    sessionIndex: number,
+    frames: AsyncIterable<TerminalFrame>,
+    signal: AbortSignal,
+  ) => {
+    cliPageMocks.connectArgs.push([plugin, core, sessionIndex])
+    return cliPageMocks.runCli(frames, signal)
+  },
 }))
 
 vi.mock('@s4wave/app/terminal/TerminalPane.js', () => ({
@@ -107,7 +111,7 @@ describe('CliTerminalPage', () => {
     cliPageMocks.navigate.mockReset()
     cliPageMocks.buildWebViewHostOpenStream.mockClear()
     cliPageMocks.srpcClient.mockClear()
-    cliPageMocks.cliTerminalClientArgs.length = 0
+    cliPageMocks.connectArgs.length = 0
     cliPageMocks.runCli.mockReset()
     cliPageMocks.runCliInputFrames.length = 0
     cliPageMocks.runCliSignals.length = 0
@@ -173,13 +177,8 @@ describe('CliTerminalPage', () => {
     expect(cliPageMocks.srpcClient).toHaveBeenCalledWith({
       webViewUuid: 'web-view-7',
     })
-    expect(cliPageMocks.cliTerminalClientArgs).toEqual([
-      {
-        rpcClient: { openStream: { webViewUuid: 'web-view-7' } },
-        options: {
-          service: `plugin/spacewave-cli-plugin/${cliPageMocks.cliTerminalServiceName}`,
-        },
-      },
+    expect(cliPageMocks.connectArgs).toEqual([
+      [{ openStream: { webViewUuid: 'web-view-7' } }, cliPageMocks.core, 7],
     ])
     expect(cliPageMocks.runCliSignals).toHaveLength(1)
     expect(cliPageMocks.runCliSignals[0]).not.toBe(controller.signal)
