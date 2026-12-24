@@ -287,6 +287,10 @@ func (r *Runner) CancelDetached(ctx context.Context, plan *Plan, reason string) 
 	return snap, phaseError(snap)
 }
 
+// cancelCommitTries bounds how often cancelTasks commits when each outcome is
+// unknown.
+const cancelCommitTries = 4
+
 // cancelTasks cancels non-complete Tasks in plan, optionally completing active
 // Tasks with existing Passes directly when no live task_controller is running.
 func (r *Runner) cancelTasks(ctx context.Context, plan *Plan, reason string, completeActiveTasks bool) error {
@@ -297,7 +301,7 @@ func (r *Runner) cancelTasks(ctx context.Context, plan *Plan, reason string, com
 	cancelRes := forge_value.NewResultWithCanceled(errors.New(reason))
 
 	// Cancel every non-complete Task's Executions, Passes, or pending state.
-	err := world.ExecTransaction(ctx, r.child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+	cancelIncomplete := func(ctx context.Context, ws world.WorldState) error {
 		for _, name := range plan.Order {
 			step := plan.Steps[name]
 			task, err := forge_task.LookupTaskBody(ctx, ws, step.TaskKey)
@@ -337,7 +341,14 @@ func (r *Runner) cancelTasks(ctx context.Context, plan *Plan, reason string, com
 			}
 		}
 		return nil
-	})
+	}
+
+	// An unmount of the run's Space can leave the commit's outcome unknown. A
+	// repeat reads the World again and skips what the lost commit canceled.
+	err := world.ExecTransaction(ctx, r.child.Engine, true, cancelIncomplete)
+	for tries := 1; errors.Is(err, world.ErrDurabilityUnknown) && tries < cancelCommitTries; tries++ {
+		err = world.ExecTransaction(ctx, r.child.Engine, true, cancelIncomplete)
+	}
 	if err != nil {
 		return errors.Wrapf(err, "cancel forge job %q", plan.JobKey)
 	}
