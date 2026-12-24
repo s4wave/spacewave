@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -511,4 +512,97 @@ func acceptTestState(h *cloudSOHost, state *sobject.SOState) {
 		h.setAcceptedState(state)
 		broadcast()
 	})
+}
+
+// TestCloudPulledStateDropsFormerReaderGrant pulls a state whose older key
+// epoch still grants a peer that a removal took out of the config.
+func TestCloudPulledStateDropsFormerReaderGrant(t *testing.T) {
+	// Grant epochs 1 and 2 to the owner, and epoch 1 to a former reader too.
+	held, key := newTestGenesisState(t)
+	readers := held.GetConfig().GetParticipants()
+	_, formerID := generateTestKeypair(t)
+	former := &sobject.SOParticipantConfig{PeerId: formerID.String(), Role: sobject.SOParticipantRole_SOParticipantRole_READER}
+	pulled := held.CloneVT()
+	for prev, granted := range [][]*sobject.SOParticipantConfig{append(slices.Clone(readers), former), readers} {
+		_, epoch, err := sobject.RotateTransformKey(key, testSharedObjectID, granted, uint64(prev), 0) //nolint:gosec // prev is 0 or 1.
+		if err != nil {
+			t.Fatal(err)
+		}
+		pulled.SetKeyEpoch(epoch)
+	}
+
+	// The host accepts the state without that grant.
+	host := &cloudSOHost{
+		le: logrus.New().WithField("test", t.Name()), soID: testSharedObjectID,
+		stateCtr: ccontainer.NewCContainer(held), verifiedConfig: held.GetConfig(),
+		lastConfigChainHash: held.GetConfig().GetConfigChainHash(), cloudState: held.CloneVT(),
+	}
+	if err := host.verifyPulledState(pulled); err != nil {
+		t.Fatal(err)
+	}
+	epoch := pulled.GetKeyEpoch(1)
+	if epoch.FindGrant(formerID.String()) != nil || epoch.FindGrant(readers[0].GetPeerId()) == nil {
+		t.Fatalf("pulled epoch 1 grants %v", epoch.GetGrants())
+	}
+}
+
+// TestCloudSnapshotKeepsHeldGrant accepts a snapshot that lacks a grant this
+// replica took from a peer before it first pulled the state.
+func TestCloudSnapshotKeepsHeldGrant(t *testing.T) {
+	// The replica holds a grant to epoch 1 that the Cloud never stored.
+	held, key := newTestGenesisState(t)
+	_, epoch, err := sobject.RotateTransformKey(key, testSharedObjectID, held.GetConfig().GetParticipants(), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.SetKeyEpoch(epoch)
+	served := held.CloneVT()
+	served.GetKeyEpoch(1).Grants = nil
+
+	// Pull the snapshot and accept it.
+	host := &cloudSOHost{
+		le: logrus.New().WithField("test", t.Name()), soID: testSharedObjectID, peerID: mustPeerID(t, key),
+		stateCtr: ccontainer.NewCContainer(held), verifiedConfig: held.GetConfig(),
+		lastConfigChainHash: held.GetConfig().GetConfigChainHash(), peerState: held.CloneVT(),
+	}
+	if err := host.verifyPulledState(served); err != nil {
+		t.Fatal(err)
+	}
+	release, err := host.lockAccept(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := host.acceptCloudSnapshot(t.Context(), served, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.stateCtr.GetValue().GetKeyEpoch(1); !got.EqualVT(epoch) {
+		t.Fatalf("held epoch 1 after the snapshot: %v", got)
+	}
+}
+
+// TestCloudPulledStateWithoutCheckpointChecksGrants refuses an altered
+// grant in a state that has no checkpoint yet.
+func TestCloudPulledStateWithoutCheckpointChecksGrants(t *testing.T) {
+	// Alter a signed grant in a state without a checkpoint.
+	held, key := newTestGenesisState(t)
+	_, epoch, err := sobject.RotateTransformKey(key, testSharedObjectID, held.GetConfig().GetParticipants(), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := held.CloneVT()
+	served.Checkpoint = nil
+	served.SetKeyEpoch(epoch)
+	altered := served.GetKeyEpoch(1).GetGrants()[0]
+	altered.InnerData = append([]byte{1}, altered.GetInnerData()...)
+
+	// The host refuses it.
+	host := &cloudSOHost{
+		le: logrus.New().WithField("test", t.Name()), soID: testSharedObjectID,
+		stateCtr: ccontainer.NewCContainer[*sobject.SOState](nil), verifiedConfig: held.GetConfig(),
+		lastConfigChainHash: held.GetConfig().GetConfigChainHash(),
+	}
+	if err := host.verifyPulledState(served); err == nil {
+		t.Fatal("accepted an altered grant without a checkpoint")
+	}
 }

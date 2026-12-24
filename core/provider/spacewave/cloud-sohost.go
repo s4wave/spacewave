@@ -753,7 +753,9 @@ func (h *cloudSOHost) verifyChangeLogSeqno(snapshotSeqno uint64) error {
 }
 
 // verifyPulledState verifies a pulled SOState on the client.
-// Checks config chain hash continuity and checkpoint authority.
+// Checks config chain hash continuity and checkpoint authority. It first
+// settles the grants the Cloud still serves from before a removal
+// (sobject.SOState.SettleServedGrants), so state must not be shared.
 func (h *cloudSOHost) verifyPulledState(state *sobject.SOState) error {
 	var held *sobject.SOState
 	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -762,6 +764,9 @@ func (h *cloudSOHost) verifyPulledState(state *sobject.SOState) error {
 			held = h.stateCtr.GetValue()
 		}
 	})
+	if err := state.SettleServedGrants(held); err != nil {
+		return errors.Wrap(err, "settle served grants")
+	}
 	return h.verifyStateAgainst(state, held, true)
 }
 
@@ -802,25 +807,9 @@ func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState, pulled bo
 		}
 	}
 
-	// An uninitialized cloud object is legal only before a checkpoint has
-	// been accepted.
-	if state.GetCheckpoint().SizeVT() == 0 {
-		if held.GetCheckpoint().SizeVT() != 0 {
-			return errors.New("cloud checkpoint rollback")
-		}
-		return nil
-	}
-
-	// Every signature verifies, and the verified participants authorize each
-	// checkpoint and grant this host has not adopted yet. Replay authorizes
-	// operations under the config each references.
-	validate := state.ValidateStored
-	if pulled {
-		validate = state.Validate
-	}
-	if err := validate(h.soID); err != nil {
-		return err
-	}
+	// The verified participants authorize each grant this host has not adopted
+	// yet, also in a state without a checkpoint, whose keys the first
+	// checkpoint uses.
 	cfg := state.GetConfig()
 	for _, epoch := range state.GetKeyEpochs() {
 		heldEpoch := held.GetKeyEpoch(epoch.GetEpoch())
@@ -837,6 +826,26 @@ func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState, pulled bo
 				return errors.Wrapf(err, "key epoch %d grant", epoch.GetEpoch())
 			}
 		}
+	}
+
+	// An uninitialized cloud object is legal only before a checkpoint has
+	// been accepted.
+	if state.GetCheckpoint().SizeVT() == 0 {
+		if held.GetCheckpoint().SizeVT() != 0 {
+			return errors.New("cloud checkpoint rollback")
+		}
+		return nil
+	}
+
+	// Every signature verifies, and the verified participants authorize a
+	// checkpoint this host has not adopted yet. Replay authorizes operations
+	// under the config each references.
+	validate := state.ValidateStored
+	if pulled {
+		validate = state.Validate
+	}
+	if err := validate(h.soID); err != nil {
+		return err
 	}
 	if state.GetCheckpoint().EqualVT(held.GetCheckpoint()) {
 		return nil

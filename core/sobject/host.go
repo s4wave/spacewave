@@ -613,7 +613,9 @@ func (s *SOHost) MergeInviteSnapshot(ctx context.Context, candidate *SOState, li
 }
 
 // writeInviteSnapshot validates an invitation, then commits the state next
-// derives from the held state with the invitation's lineage.
+// derives from the held state with the invitation's lineage. It settles the
+// candidate's grants from before a removal (SOState.SettleServedGrants), so the
+// candidate must not be shared.
 func (s *SOHost) writeInviteSnapshot(
 	ctx context.Context,
 	candidate *SOState,
@@ -624,6 +626,9 @@ func (s *SOHost) writeInviteSnapshot(
 	// replacement boundary.
 	if s.syncFuncs.CheckpointLock == nil || len(candidate.GetConfig().GetConfigChainHash()) == 0 {
 		return ErrConfigHistoryUnavailable
+	}
+	if err := candidate.SettleServedGrants(nil); err != nil {
+		return errors.Wrap(err, "settle invitation grants")
 	}
 	if err := candidate.Validate(s.sharedObjectID); err != nil {
 		return err

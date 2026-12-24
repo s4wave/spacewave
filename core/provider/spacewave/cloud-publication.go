@@ -382,6 +382,15 @@ func (h *cloudSOHost) acceptCloudSnapshot(ctx context.Context, cloud *sobject.SO
 	}
 	next.MergeControlMessages(h.soID, other.GetControlMessages())
 
+	// Keep the grants this replica holds and the snapshot lacks: a peer or its
+	// own removal may have given it keys the Cloud never stored. A union too
+	// large to store leaves the snapshot's epochs as they are.
+	if missing := other.GrantsMissingFrom(next); len(missing) != 0 {
+		if err := next.MergeKeyEpochs(h.soID, missing); err != nil {
+			h.le.WithError(err).Warn("kept only the key epochs of the merged snapshot")
+		}
+	}
+
 	// The lane path supersedes only what the verified cloud checkpoint
 	// covers; the whole-queue path also drops what a newer local checkpoint
 	// covers.

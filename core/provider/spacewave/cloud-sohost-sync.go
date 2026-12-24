@@ -38,28 +38,22 @@ func (h *cloudSOHost) stateWithVerifiedConfig(state *sobject.SOState, config *so
 		return nil
 	}
 
-	// Clone the state and compute read access for each participant.
+	// Project the config onto a copy of the state.
 	next := state.Clone()
 	next.Config = config.CloneVT()
-	participants := config.GetParticipants()
-	readable := make(map[string]bool, len(participants))
-	for _, participant := range participants {
-		readable[participant.GetPeerId()] = sobject.CanReadState(participant.GetRole())
-	}
 
 	// Local revocation fences all content capabilities before notification.
-	if !readable[h.peerID.String()] {
+	localPeerID := h.peerID.String()
+	if !slices.ContainsFunc(config.GetParticipants(), func(p *sobject.SOParticipantConfig) bool {
+		return p.GetPeerId() == localPeerID && sobject.CanReadState(p.GetRole())
+	}) {
 		next.KeyEpochs = nil
 		next.Ops = nil
 		return next
 	}
 
 	// Retain only the grants of readers.
-	for _, epoch := range next.GetKeyEpochs() {
-		epoch.Grants = slices.DeleteFunc(epoch.Grants, func(grant *sobject.SOGrant) bool {
-			return !readable[grant.GetPeerId()]
-		})
-	}
+	next.DropFormerReaderGrants()
 	return next
 }
 
