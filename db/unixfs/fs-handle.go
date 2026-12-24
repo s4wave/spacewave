@@ -718,7 +718,7 @@ func (h *FSHandle) Readlink(ctx context.Context, name string) ([]string, bool, e
 	var isAbs bool
 	err := handle.i().accessInode(ctx, func(cursor FSCursor, ops FSCursorOps) error {
 		var err error
-		link, isAbs, err = ops.Readlink(ctx, name)
+		link, isAbs, err = ops.Readlink(ctx, "")
 		return err
 	})
 	return link, isAbs, err

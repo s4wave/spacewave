@@ -3,6 +3,7 @@ package unixfs_world_testbed
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -625,5 +626,41 @@ func TestFsBilly_WriteFile(t *testing.T) {
 	}
 	if s := int(fi.Size()); s < len(data) {
 		t.Fatalf("expected size %d but got %d", len(data), s)
+	}
+}
+
+// TestReadlinkByName tests that reading a link by its name in the parent returns
+// the same target as reading it at its own handle.
+func TestReadlinkByName(t *testing.T) {
+	// Create a link in a World filesystem.
+	ctx := t.Context()
+	tb, err := hydra_testbed.NewTestbed(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	root, _, err := BuildTestbed(tb, objKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(root.Release)
+	want := []string{"docs", "readme"}
+	if err := root.Symlink(ctx, true, "link", want, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read it both ways.
+	link, err := root.Lookup(ctx, "link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer link.Release()
+
+	// Compare both results.
+	for name, h := range map[string]*unixfs.FSHandle{"link": root, "": link} {
+		got, isAbs, err := h.Readlink(ctx, name)
+		if err != nil || !isAbs || !slices.Equal(got, want) {
+			t.Fatalf("Readlink(%q) = %v, %v, %v", name, got, isAbs, err)
+		}
 	}
 }
