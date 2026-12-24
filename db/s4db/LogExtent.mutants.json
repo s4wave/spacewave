@@ -1,0 +1,42 @@
+[
+  {
+    "name": "an open lists only the first chunk of the replay extent",
+    "replace": [
+      [
+        "LET first == IF WholeExtent THEN",
+        "LET first == IF FALSE THEN"
+      ]
+    ],
+    "expect": "NoStray"
+  },
+  {
+    "name": "the stray sweep takes the spare",
+    "replace": [
+      [
+        "(Range(rest) \\cup dropped \\cup {spare})",
+        "(Range(rest) \\cup dropped)"
+      ]
+    ],
+    "expect": "LiveLogKept"
+  },
+  {
+    "name": "the stray sweep takes the replay extent",
+    "replace": [
+      [
+        "(Range(rest) \\cup dropped \\cup {spare})",
+        "(dropped \\cup {spare})"
+      ]
+    ],
+    "expect": "LiveLogKept"
+  },
+  {
+    "name": "a pending chunk is freed before both superblocks follow it",
+    "replace": [
+      [
+        "\\A s \\in supers : s.seq >= table[c].seq",
+        "\\E s \\in supers : s.seq >= table[c].seq"
+      ]
+    ],
+    "expect": "SupersReadable"
+  }
+]

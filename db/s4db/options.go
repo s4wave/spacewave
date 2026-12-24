@@ -43,6 +43,10 @@ type Options struct {
 	// Without it, every merge of level 0 rewrites those level 1 runs, however
 	// little level 0 holds. Either way the file has the same format.
 	FoldLevel0 bool
+	// RetireStrayLog lets a flush free log chunks that the log does not use,
+	// which earlier versions left behind. Without it they keep their space, and
+	// one at the end of the file keeps every free chunk below it in the file.
+	RetireStrayLog bool
 	// OnRecovery is called, when set, once from a writable open that cut a
 	// torn log tail, after the cut is durable and before the open returns.
 	// It is never called for a clean log, a new file or a read-only open,

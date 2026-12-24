@@ -75,6 +75,60 @@ func TestFlushKeepsReplayChunks(t *testing.T) {
 	}
 }
 
+// TestOpenListsReplayExtent opens a superblock whose replay point lies in the
+// first chunk of a three-chunk log extent, and checks that a flush whose replay
+// point has left the extent makes all three chunks pending.
+func TestOpenListsReplayExtent(t *testing.T) {
+	m := newManifest()
+	m.table.mark([]uint64{2, 3, 4}, chunkEntry{kind: chunkLog})
+	st := newState(superblock{memPos: chunkStart(2) + 100, memEnd: chunkStart(5)}, m, 1<<20)
+	if !slices.Equal(st.logChunks, []uint64{2, 3, 4}) {
+		t.Fatalf("log chunks %v, want [2 3 4]", st.logChunks)
+	}
+
+	// Continue in chunk 5 and flush from there.
+	st.apply(&record{seq: 1, kind: kindLink, next: 5, span: 1, size: 100}, 1<<20)
+	st.apply(&record{seq: 2, kind: kindFlush, through: 1, replay: st.point(), size: 100}, 1<<20)
+	for _, c := range []uint64{2, 3, 4} {
+		if e := st.m.table.get(c); e.kind != chunkPending || e.seq != 2 {
+			t.Fatalf("chunk %d is %+v, want pending at 2", c, e)
+		}
+	}
+	if !slices.Equal(st.logChunks, []uint64{5}) {
+		t.Fatalf("log chunks %v, want [5]", st.logChunks)
+	}
+}
+
+// TestRetireStrayLog flushes a state whose table has log chunks that the log
+// does not use, and checks that the flush makes only those pending: the header,
+// the replay chunk, the active extent and the standby stay. Without the option
+// the stray chunks stay too.
+func TestRetireStrayLog(t *testing.T) {
+	for _, retire := range []bool{true, false} {
+		// Use log chunks 5 and 6, standby 7 and strays 3, 9 and 10.
+		m := newManifest()
+		m.table.mark([]uint64{3, 5, 9, 10}, chunkEntry{kind: chunkLog})
+		st := newState(superblock{memPos: chunkStart(5), memEnd: chunkStart(6)}, m, 1<<20)
+		st.retireStray = retire
+		replay := st.point()
+		st.apply(&record{seq: 1, kind: kindLink, next: 6, span: 1, spare: 7, size: 100}, 1<<20)
+		st.apply(&record{seq: 2, kind: kindFlush, through: 1, replay: replay, spare: 7, size: 100}, 1<<20)
+
+		// Only the strays may change.
+		for c, e := range st.m.table.all() {
+			stray := slices.Contains([]uint64{3, 9, 10}, c)
+			used := slices.Contains([]uint64{0, 5, 6, 7}, c)
+			switch {
+			case stray && retire && (e.kind != chunkPending || e.owner != chunkLog || e.seq != 2):
+				t.Fatalf("stray chunk %d is %+v, want pending at 2", c, e)
+			case (used || stray && !retire) && e.kind != chunkLog:
+				t.Fatalf("retire %v: chunk %d is %+v, want log", retire, c, e)
+			}
+		}
+		checkTally(t, st.m.table)
+	}
+}
+
 // TestPick checks the merge pick. A level 0 run at the top of the file never
 // moves down alone: the pick takes the whole level, which keeps the newest
 // version of every key above the older ones. Level 0 competes with the lower

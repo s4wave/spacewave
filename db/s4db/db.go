@@ -274,7 +274,9 @@ func (db *DB) load() error {
 		return err
 	}
 	db.super = sb
-	st, torn, err := db.tail(newState(sb, m, db.budget), true)
+	st := newState(sb, m, db.budget)
+	st.retireStray = db.opts.RetireStrayLog
+	st, torn, err := db.tail(st, true)
 	if err != nil {
 		return err
 	}

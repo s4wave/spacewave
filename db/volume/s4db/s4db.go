@@ -42,6 +42,11 @@ const moveLongValuesEnv = "SPACEWAVE_S4DB_MOVE_LONG_VALUES"
 // the level 1 runs it overlaps.
 const foldLevel0Env = "SPACEWAVE_S4DB_FOLD_LEVEL0"
 
+// retireStrayLogEnv names the environment variable that, set to "0", opens a
+// database without s4db.Options.RetireStrayLog, so log chunks that an earlier
+// version left behind keep their space.
+const retireStrayLogEnv = "SPACEWAVE_S4DB_RETIRE_STRAY_LOG"
+
 // ControllerID identifies the s4db volume controller.
 const ControllerID = "hydra/volume/s4db"
 
@@ -114,6 +119,7 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 		WritePartialPages: os.Getenv(partialPagesEnv) == "1",
 		MoveLongValues:    os.Getenv(moveLongValuesEnv) != "0",
 		FoldLevel0:        os.Getenv(foldLevel0Env) != "0",
+		RetireStrayLog:    os.Getenv(retireStrayLogEnv) != "0",
 	}
 
 	// Open it, converting a file the previous engine wrote in place first,
