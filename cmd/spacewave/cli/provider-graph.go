@@ -94,8 +94,8 @@ func collectProviderGraphSnapshot(ctx context.Context, client *sdkClient, provid
 		return nil, err
 	}
 	type acctSessions struct {
-		firstIdx uint32
-		peerIDs  []string
+		firstIdx   uint32
+		sessionIDs []string
 	}
 	byAcct := make(map[string]*acctSessions)
 	var acctOrder []string
@@ -111,8 +111,8 @@ func collectProviderGraphSnapshot(ctx context.Context, client *sdkClient, provid
 			byAcct[acctID] = entry
 			acctOrder = append(acctOrder, acctID)
 		}
-		if peerID := ref.GetId(); peerID != "" {
-			entry.peerIDs = append(entry.peerIDs, peerID)
+		if sessionID := ref.GetId(); sessionID != "" {
+			entry.sessionIDs = append(entry.sessionIDs, sessionID)
 		}
 	}
 	slices.Sort(acctOrder)
@@ -132,10 +132,12 @@ func collectProviderGraphSnapshot(ctx context.Context, client *sdkClient, provid
 		}
 		snap.Accounts = append(snap.Accounts, acct)
 
-		slices.Sort(entry.peerIDs)
-		for _, peerID := range slices.Compact(entry.peerIDs) {
+		// The local snapshot identifies each session by its session ID, which is
+		// what the session list holds. It carries the ID in PeerId.
+		slices.Sort(entry.sessionIDs)
+		for _, sessionID := range slices.Compact(entry.sessionIDs) {
 			snap.Sessions = append(snap.Sessions, &provider_graph.Session{
-				PeerId:    peerID,
+				PeerId:    sessionID,
 				AccountId: acctID,
 			})
 		}
@@ -347,7 +349,7 @@ func writeProviderGraph(w io.Writer, snap *provider_graph.Snapshot, outputFormat
 	}
 	if len(snap.Sessions) > 0 {
 		io.WriteString(w, "\nSessions ("+strconv.Itoa(len(snap.Sessions))+")\n")
-		rows := [][]string{{"PEER", "ACCOUNT"}}
+		rows := [][]string{{"SESSION", "ACCOUNT"}}
 		for _, s := range snap.Sessions {
 			rows = append(rows, []string{s.GetPeerId(), s.GetAccountId()})
 		}
@@ -444,7 +446,7 @@ func marshalProviderGraphJSON(snap *provider_graph.Snapshot, edges []providerGra
 		ms.WriteObjectStart()
 		var f bool
 		ms.WriteMoreIf(&f)
-		ms.WriteObjectField("peerId")
+		ms.WriteObjectField("sessionId")
 		ms.WriteString(s.GetPeerId())
 		ms.WriteMoreIf(&f)
 		ms.WriteObjectField("accountId")
