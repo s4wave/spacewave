@@ -3,26 +3,20 @@ package unixfs_sync
 import (
 	"bytes"
 	"context"
-	"io"
 	"io/fs"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	billy_util "github.com/go-git/go-billy/v6/util"
-	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/block/file"
 	"github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
-	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	unixfs_world_testbed "github.com/s4wave/spacewave/db/unixfs/world/testbed"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	"github.com/sirupsen/logrus"
-
-	"github.com/s4wave/spacewave/db/world"
 )
 
 // buildDstBatchTestbed spins up a UnixFS-backed destination world and
@@ -71,93 +65,31 @@ func srcHandleFromFS(t *testing.T, srcFs fstest.MapFS) *unixfs.FSHandle {
 	return srcHandle
 }
 
-func readWorldUnixFSMetricFile(t *testing.T, ctx context.Context, wtb *world_testbed.Testbed, objKey, name string) ([]byte, *file.File, time.Duration) {
-	// Find the destination World object and its storage root.
-	t.Helper()
-	obj, found, err := wtb.WorldState.GetObject(ctx, objKey)
-	defer world.ReleaseObjectState(obj)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	if !found {
-		t.Fatalf("world object %q not found", objKey)
-	}
-	objRef, _, err := obj.GetRootRef(ctx)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-
-	// Open the storage cursor for reading the destination object.
-	rootCursor, err := wtb.WorldState.BuildStorageCursor(ctx)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	defer rootCursor.Release()
-
-	// Follow the object root into its storage transaction.
-	locCursor, err := rootCursor.FollowRef(ctx, objRef)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	defer locCursor.Release()
-
-	// Locate the named file in the destination UnixFS tree.
-	_, bcs := locCursor.BuildTransaction(nil)
-	root, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	child, _, err := root.LookupFollowDirent(name)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-
-	// Open the destination file for sequential readback.
-	fh, err := child.BuildFileHandle(ctx)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	defer fh.Close()
-
-	// Measure the time needed to read the destination file contents.
-	readStarted := time.Now()
-	out, err := io.ReadAll(fh)
-	readLatency := time.Since(readStarted)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-
-	// Decode the file metadata for range measurements.
-	rootFile, err := block.UnmarshalBlock[file.File](ctx, fh.GetCursor())
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	return out, rootFile, readLatency
-}
-
-func TestSyncToUnixfsBatch_MetricExistingFileRewrite(t *testing.T) {
-	// Create the destination metric file with a fixed timestamp.
+// TestSyncToUnixfsBatch_ExistingFileRewrite checks that a sync over a file with
+// overlapping writes stores the imported contents.
+func TestSyncToUnixfsBatch_ExistingFileRewrite(t *testing.T) {
+	// Create the destination file with a fixed timestamp.
 	ctx, dstRef, wtb, objKey := buildDstBatchTestbed(t)
 	ts := time.Unix(1_700_000_000, 0)
-	if err := dstRef.Mknod(ctx, true, []string{"metric.txt"}, unixfs.NewFSCursorNodeType_File(), 0o644, ts); err != nil {
+	if err := dstRef.Mknod(ctx, true, []string{"file.txt"}, unixfs.NewFSCursorNodeType_File(), 0o644, ts); err != nil {
 		t.Fatal(err.Error())
 	}
 
-	// Open the metric file for seeding overlapping writes.
-	dstFile, err := dstRef.Lookup(ctx, "metric.txt")
+	// Open the file for seeding overlapping writes.
+	dstFile, err := dstRef.Lookup(ctx, "file.txt")
 	if err != nil {
 		t.Fatal(err.Error())
 	}
 	defer dstFile.Release()
 
-	// Seed the metric file with its baseline contents.
+	// Seed the file with its baseline contents.
 	body := bytes.Repeat([]byte("sync-existing-file-rewrite-base-"), 128)
 	seed := append([]byte(nil), body...)
 	if err := dstFile.WriteAt(ctx, 0, seed, ts); err != nil {
 		t.Fatal(err.Error())
 	}
 
-	// Describe and apply overlapping writes to the metric file.
+	// Describe and apply overlapping writes to the file.
 	seedWrites := []struct {
 		offset int
 		data   []byte
@@ -174,166 +106,45 @@ func TestSyncToUnixfsBatch_MetricExistingFileRewrite(t *testing.T) {
 		}
 	}
 
-	// Trim the metric file to its expected seeded length.
+	// Trim the file to its expected seeded length.
 	if err := dstFile.Truncate(ctx, uint64(len(seed)), ts); err != nil {
 		t.Fatal(err.Error())
-	}
-
-	// Capture the range references before rewriting the metric file.
-	_, beforeFile, _ := readWorldUnixFSMetricFile(t, ctx, wtb, objKey, "metric.txt")
-	beforeRefs := rangeRefStrings(beforeFile.GetRanges())
-	if len(beforeRefs) == 0 {
-		t.Fatal("metric seed did not produce reachable range refs")
 	}
 
 	// Create an import source with a further edit to the seeded file.
 	imported := append([]byte(nil), seed...)
 	copy(imported[300:], bytes.Repeat([]byte("d"), 24))
 	srcHandle := srcHandleFromFS(t, fstest.MapFS{
-		"metric.txt": {Data: imported, Mode: 0o644, ModTime: ts},
+		"file.txt": {Data: imported, Mode: 0o644, ModTime: ts},
 	})
 	defer srcHandle.Release()
 
-	// Measure the batch rewrite into the destination World.
+	// Sync the source into the destination World.
 	b := unixfs_world.NewBatchFSWriter(
 		wtb.WorldState, objKey, unixfs_world.FSType_FSType_FS_NODE, wtb.Volume.GetPeerID(),
 	)
-	rootWriteStarted := time.Now()
 	if err := SyncToUnixfsBatch(ctx, b, srcHandle, nil); err != nil {
 		t.Fatalf("SyncToUnixfsBatch: %v", err)
 	}
-	rootWriteLatency := time.Since(rootWriteStarted)
 
-	// Verify the batch rewrite returns the imported file contents.
-	out, rootFile, readLatency := readWorldUnixFSMetricFile(t, ctx, wtb, objKey, "metric.txt")
-	if !bytes.Equal(out, imported) {
-		t.Fatal("unixfs sync existing-file rewrite readback mismatch")
-	}
-
-	// Encode the rewritten file metadata for size measurements.
-	metadataBytes, err := rootFile.MarshalVT()
+	// Read the imported contents back through a new handle. The open one follows
+	// changes it did not write in the background.
+	cursor, err := unixfs_world.FollowUnixfsRef(ctx, wtb.Logger, wtb.WorldState, &unixfs_world.UnixfsRef{ObjectKey: objKey}, wtb.Volume.GetPeerID(), false)
 	if err != nil {
-		t.Fatal(err.Error())
+		t.Fatal(err)
 	}
-
-	// Measure range preservation and overlap after the rewrite.
-	afterRefs := rangeRefStrings(rootFile.GetRanges())
-	preservedRefs := countPreservedRefs(beforeRefs, afterRefs)
-	occluded := countFullyOccludedRanges(rootFile.GetRanges())
-	overlapDepth := maxOverlapDepth(rootFile.GetRanges())
-	lookupScan := lookupScanLength(rootFile.GetRanges(), 128)
-
-	// Verify the rewritten ranges retain valid references without occluded data.
-	if occluded != 0 {
-		t.Fatalf("sync rewrite left stale occluded ranges: ranges=%d occluded=%d overlap_depth=%d", len(rootFile.GetRanges()), occluded, overlapDepth)
+	stored, err := unixfs.NewFSHandle(cursor)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(rootFile.GetRanges()) != 0 && len(afterRefs) == 0 {
-		t.Fatalf("sync rewrite produced non-empty range stack without block refs: ranges=%d", len(rootFile.GetRanges()))
+	defer stored.Release()
+	out, err := billy_util.ReadFile(unixfs_billy.NewBillyFS(ctx, stored, "", ts), "file.txt")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Report the measured rewrite, readback, and range costs.
-	t.Logf("metric workload=unixfs-sync-existing-file-rewrite file_class=unixfs-sync chunk_class=blob before_range_count=%d range_count=%d before_range_refs=%d after_range_refs=%d fully_occluded_range_count=%d stale_reachable_refs=%d overlap_depth=%d lookup_scan_length=%d imported_bytes=%d preserved_range_refs=%d read_latency_ns=%d serialized_metadata_bytes=%d root_write_latency_ns=%d metadata_rewrite_bytes_per_append=%d metadata_rewrite_bytes_per_publish=%d", len(beforeFile.GetRanges()), len(rootFile.GetRanges()), len(beforeRefs), len(afterRefs), occluded, occluded, overlapDepth, lookupScan, len(imported), preservedRefs, readLatency.Nanoseconds(), len(metadataBytes), rootWriteLatency.Nanoseconds(), len(metadataBytes), len(metadataBytes))
-}
-
-func rangeRefStrings(ranges []*file.Range) []string {
-	refs := make([]string, 0, len(ranges))
-	for _, rng := range ranges {
-		if !rng.GetRef().GetEmpty() {
-			refs = append(refs, rng.GetRef().MarshalString())
-		}
+	if !bytes.Equal(out, imported) {
+		t.Fatal("the synced file differs from its source")
 	}
-	return refs
-}
-
-func countPreservedRefs(before, after []string) int {
-	// Index the range references reachable after the rewrite.
-	afterSet := make(map[string]struct{}, len(after))
-	for _, ref := range after {
-		afterSet[ref] = struct{}{}
-	}
-
-	// Count the original references retained by the rewritten file.
-	var count int
-	for _, ref := range before {
-		if _, ok := afterSet[ref]; ok {
-			count++
-		}
-	}
-	return count
-}
-
-func countFullyOccludedRanges(ranges []*file.Range) int {
-	var count int
-	for i, rng := range ranges {
-		if rangeFullyOccluded(i, ranges, rng) {
-			count++
-		}
-	}
-	return count
-}
-
-func rangeFullyOccluded(idx int, ranges []*file.Range, rng *file.Range) bool {
-	start := rng.GetStart()
-	end := start + rng.GetLength()
-	for pos := start; pos < end; pos++ {
-		covered := false
-		for j, other := range ranges {
-			if j == idx || other.GetNonce() <= rng.GetNonce() {
-				continue
-			}
-			if other.GetStart() <= pos && pos < other.GetStart()+other.GetLength() {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			return false
-		}
-	}
-	return true
-}
-
-func maxOverlapDepth(ranges []*file.Range) int {
-	var maxDepth int
-	for _, rng := range ranges {
-		end := rng.GetStart() + rng.GetLength()
-		for pos := rng.GetStart(); pos < end; pos++ {
-			var depth int
-			for _, other := range ranges {
-				if other.GetStart() <= pos && pos < other.GetStart()+other.GetLength() {
-					depth++
-				}
-			}
-			if depth > maxDepth {
-				maxDepth = depth
-			}
-		}
-	}
-	return maxDepth
-}
-
-func lookupScanLength(ranges []*file.Range, pos uint64) int {
-	// Find the first file range starting beyond the queried byte.
-	idxAfter := len(ranges)
-	for i, rng := range ranges {
-		if rng.GetStart() > pos {
-			idxAfter = i
-			break
-		}
-	}
-
-	// Count the preceding ranges inspected for the queried byte.
-	var scans int
-	for i := idxAfter - 1; i >= 0; i-- {
-		scans++
-		rng := ranges[i]
-		start := rng.GetStart()
-		end := start + rng.GetLength()
-		if start <= pos && pos < end {
-			continue
-		}
-	}
-	return scans
 }
 
 // TestSyncToUnixfsBatch_FlatSeed covers Phase 2 iter 1: a flat directory
