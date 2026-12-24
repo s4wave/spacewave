@@ -39,8 +39,9 @@ def package_daemon(
     certificates: Path,
     output: Path,
     guestbridge: Path | None = None,
+    git: Path | None = None,
 ) -> None:
-    """Stream the binary, optional GuestBridge, CA bundle and mountpoints into a new archive."""
+    """Stream the binaries, CA bundle and mountpoints into a new archive."""
     require_static(spacewave)
     files = [
         ("usr/bin/spacewave", spacewave, 0o755),
@@ -49,6 +50,9 @@ def package_daemon(
     if guestbridge is not None:
         require_static(guestbridge)
         files.append(("usr/bin/spacewave-guestbridge", guestbridge, 0o755))
+    if git is not None:
+        require_static(git)
+        files.append(("usr/bin/git", git, 0o755))
     with tarfile.open(output, "x") as archive:
         for name, source, mode in files:
             with source.open("rb") as content:
@@ -72,12 +76,19 @@ def main() -> None:
         default=None,
         help="optional static spacewave-guestbridge binary to install at /usr/bin/spacewave-guestbridge",
     )
+    parser.add_argument(
+        "--git",
+        type=Path,
+        default=None,
+        help="optional static spacewave-git binary to install at /usr/bin/git",
+    )
     arguments = parser.parse_args()
     package_daemon(
         arguments.spacewave,
         arguments.certificates,
         arguments.output,
         guestbridge=arguments.guestbridge,
+        git=arguments.git,
     )
 
 

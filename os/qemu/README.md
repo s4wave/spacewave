@@ -24,7 +24,9 @@ Spacewave OS:
 - `install.sh` — writes a deployable QEMU disk image (`disk.img`) beside its
   boot set without a pre-created data Volume.
 - `package_daemon.py` — packages a static `spacewave` binary, CA bundle, and
-  mountpoints into the image assets tar.
+  mountpoints into the image assets tar. `--guestbridge` and `--git` add static
+  `spacewave-guestbridge` and `spacewave-git` binaries, the second as
+  `/usr/bin/git`.
 - `install-tools.sh` — installs an unprivileged Debian amd64 tool bundle
   (QEMU, `btrfs-progs`, GNU `cpio`, static BusyBox) for hosts without system
   packages.
