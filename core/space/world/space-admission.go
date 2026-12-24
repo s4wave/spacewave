@@ -51,6 +51,9 @@ type spaceAdmission struct {
 	done chan struct{}
 	// receipt is the operation's signed identity before it can enter replay.
 	receipt sobject.SignedOperationReceipt
+	// grouped is the operation's place in its group once executeGroups wrote
+	// it, or nil. Only the queue goroutine uses it.
+	grouped *sobject.GroupedOperation
 	// after is the pending admission whose candidate this candidate was built
 	// on, or nil when it was built on the installed head.
 	after *spaceAdmission

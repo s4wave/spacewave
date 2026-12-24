@@ -1,5 +1,3 @@
-//go:build !goscript
-
 package space_world_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	mrand "math/rand/v2"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -36,6 +35,7 @@ func TestForkedWriteDeferredDrained(t *testing.T) {
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()
+	held := forkOutcomes(f)[3]
 	if err := adapterOf(ctx, t, eng).WaitCursorSaved(ctx); err != nil {
 		t.Fatalf("the first replay cursor save did not land: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestForkedWriteDeferredDrained(t *testing.T) {
 	if err != nil || !found || !bytes.Equal(got, data) {
 		t.Fatalf("the drained blob read %d bytes, found %v, %v, want %d; %s", len(got), found, err, len(data), f.collectReport(ctx))
 	}
-	if held := forkOutcomes(f)[3]; held != 0 {
+	if held = forkOutcomes(f)[3] - held; held != 0 {
 		t.Fatalf("%d writes held the slot, want every write on a fork", held)
 	}
 }
@@ -103,12 +103,22 @@ func TestForkedWriteDeferredDrained(t *testing.T) {
 // forked writers whose root moves are deferred, while the collector runs. After
 // each cut it boots, frees what no durable hold keeps, and requires every root
 // a stored operation names, every write that returned without an error, and
-// every blob that read back after an earlier cut.
+// every blob that read back after an earlier cut. It runs with one state write
+// for each operation and with one for each group that waits.
 func TestForkedWritesPowerCut(t *testing.T) {
+	for _, grouped := range []string{"off", "on"} {
+		t.Run("grouped="+grouped, func(t *testing.T) { testForkedWritesPowerCut(t, grouped) })
+	}
+}
+
+// testForkedWritesPowerCut is TestForkedWritesPowerCut with grouped writes set
+// to grouped.
+func testForkedWritesPowerCut(t *testing.T, grouped string) {
 	// Start an engine on a device that can lose power.
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	t.Setenv(space_world.DeferredRootMoveEnv, "on")
+	t.Setenv(space_world.GroupedWritesEnv, grouped)
 	ctx = forkWrites(ctx, t)
 	lookup := optypes.LookupWorldOp
 	dev := device.NewMemory()
@@ -125,7 +135,13 @@ func TestForkedWritesPowerCut(t *testing.T) {
 		return nil
 	})()
 
-	const cuts, writers = 24, 6
+	// Each cut reads every earlier blob again. GoScript runs 24 cuts in about
+	// four minutes, so it makes a third of them.
+	const writers = 6
+	cuts := 24
+	if runtime.GOOS == "js" {
+		cuts = 8
+	}
 	rng := mrand.New(mrand.NewPCG(7, 0)) //nolint:gosec
 	var mtx sync.Mutex
 	blobs, durable := make(map[string][]byte), make(map[string]bool)

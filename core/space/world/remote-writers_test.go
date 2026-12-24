@@ -68,11 +68,13 @@ const flushDelay = 14 * time.Millisecond
 
 // writerModes are the ways an engine serves a remote client's write. It holds
 // the writer slot from open to commit, or runs the write on a fork, or also
-// moves held roots in the durable step.
-var writerModes = []struct{ name, fork, deferred string }{
-	{"slot", "off", "off"},
-	{"fork", "on", "off"},
-	{"fork+defer", "on", "on"},
+// moves held roots in the durable step, or also writes waiting operations
+// together.
+var writerModes = []struct{ name, fork, deferred, grouped string }{
+	{"slot", "off", "off", "off"},
+	{"fork", "on", "off", "off"},
+	{"fork+defer", "on", "on", "off"},
+	{"fork+defer+group", "on", "on", "on"},
 }
 
 // writerLoads are the concurrent writers measured. records is how many records
@@ -104,6 +106,7 @@ func TestRemoteWriterThroughput(t *testing.T) {
 			// Start an engine holding a record for each writer.
 			t.Setenv(space_world.ForkedWritesEnv, mode.fork)
 			t.Setenv(space_world.DeferredRootMoveEnv, mode.deferred)
+			t.Setenv(space_world.GroupedWritesEnv, mode.grouped)
 			f := newAdapterFixtureOn(t, fixtureOpts{dev: device.NewMemory(), frees: true, flushDelay: flushDelay})
 			eng, ref := f.start(t)
 			defer ref.Release()
@@ -164,7 +167,7 @@ func TestRemoteWriterThroughput(t *testing.T) {
 					longest = tookLong[len(tookLong)-1]
 				}
 				after := forkOutcomes(f)
-				t.Logf("mode=%-10s writers=%-3d records=%-3d hot=%-2d writes=%-5d %7.1f writes/s  p50=%-8s p99=%-8s gave-up=%d forks committed=%d touched=%d unlisted=%d held=%d long=%d max=%s",
+				t.Logf("mode=%-16s writers=%-3d records=%-3d hot=%-2d writes=%-5d %7.1f writes/s  p50=%-8s p99=%-8s gave-up=%d forks committed=%d touched=%d unlisted=%d held=%d long=%d max=%s",
 					mode.name, c.writers, c.records, c.hot, len(took), float64(len(took))/elapsed.Seconds(),
 					took[len(took)/2].Round(100*time.Microsecond), took[len(took)*99/100].Round(100*time.Microsecond), gaveUp.Load(),
 					after[0]-before[0], after[1]-before[1], after[2]-before[2], after[3]-before[3], len(tookLong), longest.Round(time.Millisecond))

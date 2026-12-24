@@ -166,6 +166,9 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),
 	}
+	if groups, ok := so.(sobject.GroupOperationQueuer); ok && !opts.transient && switchedOn(os.Getenv(GroupedWritesEnv), so.GetSharedObjectID()) {
+		a.queue.groups = groups
+	}
 	switch keepStagedMode {
 	case "1":
 		a.pages.SetKeepStaged(true)
