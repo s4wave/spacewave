@@ -8,6 +8,7 @@ import (
 	bus_bridge "github.com/aperturerobotics/controllerbus/bus/bridge"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	bldr_core "github.com/s4wave/spacewave/bldr/core"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
@@ -36,6 +37,8 @@ type Generation struct {
 	scheduler *plugin_host_scheduler.Controller
 	// space runs the Space plugins and process bindings on bus.
 	space *plugin_space.Controller
+	// pluginStatus holds the status rows of the Space's plugins.
+	pluginStatus *ccontainer.CContainer[*bldr_plugin.PluginStatusSnapshot]
 	// terminal receives the first error that ends the generation.
 	terminal chan error
 	// done is closed after the generation is released.
@@ -65,9 +68,10 @@ func startGeneration(
 	// Build the generation with its own cancelable context.
 	ctx, cancel := context.WithCancel(ctx)
 	g := &Generation{
-		terminal: make(chan error, 1),
-		done:     make(chan struct{}),
-		cancel:   cancel,
+		pluginStatus: ccontainer.NewCContainerVT(&bldr_plugin.PluginStatusSnapshot{}),
+		terminal:     make(chan error, 1),
+		done:         make(chan struct{}),
+		cancel:       cancel,
 	}
 
 	// Start it, undoing the completed steps on failure.
@@ -172,15 +176,6 @@ func (g *Generation) WaitForReleaseOr(event <-chan struct{}, stops [4]<-chan str
 // ObserveHosts reads the generation's plugin hosts and their next change waiter.
 func (g *Generation) ObserveHosts() ([]plugin_host.PluginHost, func(context.Context) error, error) {
 	return g.scheduler.GetHostState()
-}
-
-// ObservePluginStatus reads plugin status and waits for that exact snapshot to change.
-func (g *Generation) ObservePluginStatus() (*bldr_plugin.PluginStatusSnapshot, func(context.Context) error) {
-	snapshot := g.scheduler.PluginStatus()
-	return snapshot, func(ctx context.Context) error {
-		_, err := g.scheduler.WaitPluginStatusChange(ctx, snapshot)
-		return err
-	}
 }
 
 // RestartPlugin ends the selected plugin execution so its scheduler starts it again.
@@ -301,6 +296,13 @@ func (g *Generation) start(
 	}
 	g.releases = append(g.releases, spaceRef.Release)
 	g.space = space
+
+	// Follow the plugins' status on the bus that receives their loads.
+	loadBus := child
+	if conf.GetHostPluginId() != "" {
+		loadBus = parent
+	}
+	go g.followPluginStatus(ctx, le, loadBus, conf.GetSpaceId())
 	return nil
 }
 

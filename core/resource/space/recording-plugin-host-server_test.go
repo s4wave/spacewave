@@ -16,6 +16,8 @@ type recordingPluginHostServer struct {
 	requests chan *bldr_plugin.LoadPluginRequest
 	// released closes when a LoadPlugin stream ends.
 	released chan struct{}
+	// status receives each status snapshot WatchPluginStatus sends.
+	status chan *bldr_plugin.PluginStatusSnapshot
 	// once closes released.
 	once sync.Once
 }
@@ -25,6 +27,7 @@ func newRecordingPluginHostServer() *recordingPluginHostServer {
 	return &recordingPluginHostServer{
 		requests: make(chan *bldr_plugin.LoadPluginRequest, 1),
 		released: make(chan struct{}),
+		status:   make(chan *bldr_plugin.PluginStatusSnapshot, 1),
 	}
 }
 
@@ -71,12 +74,21 @@ func (h *recordingPluginHostServer) PluginFsRpc(bldr_plugin.SRPCPluginHost_Plugi
 	return errors.New("PluginFsRpc is not used by this test")
 }
 
-// WatchPluginStatus rejects the unused status path.
+// WatchPluginStatus sends each snapshot written to status.
 func (h *recordingPluginHostServer) WatchPluginStatus(
-	*bldr_plugin.WatchPluginStatusRequest,
-	bldr_plugin.SRPCPluginHost_WatchPluginStatusStream,
+	_ *bldr_plugin.WatchPluginStatusRequest,
+	strm bldr_plugin.SRPCPluginHost_WatchPluginStatusStream,
 ) error {
-	return errors.New("WatchPluginStatus is not used by this test")
+	for {
+		select {
+		case <-strm.Context().Done():
+			return strm.Context().Err()
+		case status := <-h.status:
+			if err := strm.Send(&bldr_plugin.WatchPluginStatusResponse{Status: status}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // ResolveWebEntry rejects the unused web entry path.

@@ -148,6 +148,16 @@ func TestSpaceRuntimeRoutesPluginHostLoadToParentEntrypoint(t *testing.T) {
 			status.GetState() == s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_LOADED
 	})
 
+	// The parent's scheduler runs the plugin, so its rows carry the build the
+	// Space shows. The rows of another Space are ignored.
+	host.status <- &bldr_plugin.PluginStatusSnapshot{ManifestRecovery: []*bldr_plugin.PluginManifestRecoveryStatus{
+		{PluginId: spaceRuntimeManifestID, InstanceKey: "another-space", ExecuteManifestRev: 3},
+		{PluginId: spaceRuntimeManifestID, InstanceKey: "space-test", ExecuteManifestRev: 5},
+	}}
+	watchSpaceRuntimeState(t, ctx, resource, func(state *s4wave_space.SpaceContentsState) bool {
+		return state.GetPlugins()[0].GetManifestRev() == 5
+	})
+
 	// An unused host joins while the parent load remains active.
 	addSpaceRuntimePluginHost(t, tb.Bus, "unused/platform")
 	waitSpaceRuntimeHost(t, ctx, gen.GetScheduler(), "unused/platform")
