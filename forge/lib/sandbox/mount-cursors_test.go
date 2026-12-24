@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
@@ -15,25 +16,10 @@ import (
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	forge_target "github.com/s4wave/spacewave/forge/target"
 	sandbox_reconciler "github.com/s4wave/spacewave/sdk/sandbox/reconciler"
 	"github.com/sirupsen/logrus"
 )
-
-// resolvingAdmission is a capacity ledger whose Worker can read the Space.
-type resolvingAdmission struct {
-	*worldAdmissionAdapter
-	// ws holds the Space's UnixFS objects.
-	ws world.WorldState
-}
-
-// ResolveCursors opens the trees spec names, as the production Worker does.
-func (a *resolvingAdmission) ResolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (unixfs.FSCursor, map[string]unixfs.FSCursor, func(), error) {
-	resolved, err := sandbox_reconciler.NewMountResolver(logrus.NewEntry(logrus.New()), a.ws, "").ResolveMounts(ctx, spec)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return resolved.Root, resolved.Cursors, resolved.Release, nil
-}
 
 // TestControllerResolvesMountCursors checks that a Forge run hands its backend the
 // Space trees its spec mounts and the directories the Worker staged, and that a
@@ -99,13 +85,15 @@ func TestControllerResolvesMountCursors(t *testing.T) {
 	if _, err := ledger.ObserveWorker(ctx, "worker/forge", claim, capacity.OwnerEpoch, 2000, 4<<30, []string{forge_sandbox.BackendS4fsNs}, nil); err != nil {
 		t.Fatal(err)
 	}
+
+	// Run Tasks as the production Worker does, with its resolver.
+	le := logrus.NewEntry(logrus.New())
+	admission := &worldAdmissionAdapter{adm: ledger, workerKey: "worker/forge", ref: claim, epoch: capacity.OwnerEpoch}
+	factory := forge_lib_sandbox.NewWorkerFactory(tb.Bus, admission, registry, nil)
+	factory.SetMountResolver(sandbox_reconciler.NewMountResolver(le, tb.WorldState, ""))
 	run := func(execKey, source string) error {
 		t.Helper()
-		admission := &resolvingAdmission{
-			worldAdmissionAdapter: &worldAdmissionAdapter{adm: ledger, workerKey: "worker/forge", ref: claim, epoch: capacity.OwnerEpoch},
-			ws:                    tb.WorldState,
-		}
-		ctrl := forge_lib_sandbox.NewController(logrus.NewEntry(logrus.New()), nil, &forge_lib_sandbox.Config{
+		ctrl, err := factory.Construct(ctx, &forge_lib_sandbox.Config{
 			OutputDir:   "/out",
 			OutputTrees: []string{"report"},
 			Spec: &forge_sandbox.SandboxSpec{
@@ -117,11 +105,15 @@ func TestControllerResolvesMountCursors(t *testing.T) {
 					{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: source, Target: "/app", ReadOnly: true},
 				},
 			},
-		}, admission, registry, nil)
-		if err := ctrl.InitForgeExecController(ctx, nil, &fakeHandle{execKey: execKey, accessStorage: tb.WorldState.AccessWorldState}); err != nil {
+		}, controller.ConstructOpts{Logger: le})
+		if err != nil {
+			return err
+		}
+		exec := ctrl.(forge_target.ExecController)
+		if err := exec.InitForgeExecController(ctx, nil, &fakeHandle{execKey: execKey, accessStorage: tb.WorldState.AccessWorldState}); err != nil {
 			t.Fatal(err)
 		}
-		return ctrl.Execute(ctx)
+		return exec.Execute(ctx)
 	}
 
 	// The run may fail later for its missing output, but the backend read the build.

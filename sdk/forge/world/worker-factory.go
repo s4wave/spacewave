@@ -384,6 +384,15 @@ func (r *forgeWorkerResource) Execute(
 	execRegistry := space_exec.NewDefaultRegistryWithBus(r.b)
 	bridgeFactories := space_exec.BridgeFactories(execRegistry)
 
+	// Construct the reconciler of kept sandboxes. Forge sandbox tasks share its
+	// mount resolver, so both use the same caches and approved image signers.
+	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, declared.deviceKey, r.sandboxRegistry, r.sandboxConsent)
+	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
+		reconciler.SetSpaceID(ref.GetBlockStoreId())
+	}
+	reconciler.Mounts().SetCacheRoot(hostSandboxCacheRoot())
+	reconciler.Mounts().SetImageSigners(declared.imageSigners)
+
 	// Collect the forge controller factories the WorkerController starts via
 	// LoadControllerWithConfig directives. Native builds add the OS image
 	// factories.
@@ -402,7 +411,9 @@ func (r *forgeWorkerResource) Execute(
 		if sa, ok := r.admission.(interface {
 			SandboxAdmission() forge_lib_sandbox.Admission
 		}); ok {
-			forgeFactories = append(forgeFactories, forge_lib_sandbox.NewWorkerFactory(r.b, sa.SandboxAdmission(), r.sandboxRegistry, r.sandboxConsent))
+			sandboxFactory := forge_lib_sandbox.NewWorkerFactory(r.b, sa.SandboxAdmission(), r.sandboxRegistry, r.sandboxConsent)
+			sandboxFactory.SetMountResolver(reconciler.Mounts())
+			forgeFactories = append(forgeFactories, sandboxFactory)
 		}
 	}
 	forgeFactories = append(forgeFactories, osImageFactories(r.b)...)
@@ -433,12 +444,6 @@ func (r *forgeWorkerResource) Execute(
 
 	// Start the kept spacewave/sandbox reconciler beside WorkerController so
 	// SandboxViewer Boot, Snapshot, Restore, and Stop ops drive host runtimes.
-	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, declared.deviceKey, r.sandboxRegistry, r.sandboxConsent)
-	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
-		reconciler.SetSpaceID(ref.GetBlockStoreId())
-	}
-	reconciler.Mounts().SetCacheRoot(hostSandboxCacheRoot())
-	reconciler.Mounts().SetImageSigners(declared.imageSigners)
 	reconcileCtx, cancelReconcile := context.WithCancel(ctx)
 	reconcileDone := make(chan struct{})
 	go func() {

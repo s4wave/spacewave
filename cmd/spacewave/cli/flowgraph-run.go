@@ -127,7 +127,8 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 
 // commit applies a transaction that creates, resumes or cancels the run key,
 // as the initiating session's peer, then approves the run's process binding in
-// that session's Space runtime and prints key.
+// that session's Space runtime and prints key. It sets a.spaceID to the ID of the
+// selected Space before it calls apply.
 func (a *flowgraphArgs) commit(c *cli.Context, key string, apply func(ctx context.Context, tx world.WorldState, sender peer.ID) error) error {
 	// Connect to the daemon before borrowing the initiating session.
 	return withDaemonClient(c.Context, c, a.statePath, func(client *sdkClient) error {
@@ -145,6 +146,7 @@ func (a *flowgraphArgs) commit(c *cli.Context, key string, apply func(ctx contex
 		if err != nil {
 			return err
 		}
+		a.spaceID = sid
 
 		// Mount the Space and its World engine under that session's capability.
 		space, releaseSpace, err := client.mountSpace(c.Context, session, sid)

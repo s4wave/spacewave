@@ -37,6 +37,7 @@ func newSandboxCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		Subcommands: []*cli.Command{
 			newSandboxListCommand(&statePath, &sessionIdx, &spaceID),
 			newSandboxCreateCommand(&statePath, &sessionIdx, &spaceID),
+			newSandboxFillCacheCommand(&statePath, &sessionIdx, &spaceID),
 			newSandboxStateCommand(
 				"boot",
 				"request a sandbox boot",
@@ -119,12 +120,13 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 		bootNow    bool
 		rootKey    string
 		entrypoint string
+		dev        sandboxDevArgs
 	)
 	return &cli.Command{
 		Name:      "create",
 		Usage:     "create a spacewave/sandbox World object",
 		ArgsUsage: "[<object-key>]",
-		Flags: []cli.Flag{
+		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "name", Usage: "display name", Value: "Spacewave OS KVM", Destination: &name},
 			&cli.StringFlag{Name: "backend", Usage: "backend (kvm-qemu, s4fs-ns, bwrap)", Value: forge_sandbox.BackendKvmQemu, Destination: &backend},
 			&cli.StringFlag{Name: "kernel", Usage: "path to Linux bzImage kernel", Destination: &kernelPath},
@@ -149,7 +151,7 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 					"and SPACEWAVE_FORGE_READ_PATHS or SPACEWAVE_FORGE_WRITE_PATHS lists), " +
 					"or tmpfs (empty source); repeatable",
 			},
-		},
+		}, dev.BuildFlags()...),
 		Action: func(c *cli.Context) error {
 			// Build the SandboxSpec for the requested backend.
 			objKey := strings.TrimSpace(c.Args().First())
@@ -161,6 +163,9 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 				return err
 			}
 			if err := applySandboxWorkloadFlags(spec, rootKey, entrypoint, c.StringSlice("mount")); err != nil {
+				return err
+			}
+			if err := dev.apply(spec, c.StringSlice("ignore")); err != nil {
 				return err
 			}
 

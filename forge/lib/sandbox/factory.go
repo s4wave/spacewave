@@ -20,6 +20,9 @@ type Factory struct {
 	registry *forge_sandbox.Registry
 	// consent checks local DevicePolicy before executing a sandbox.
 	consent forge_sandbox.PolicyConsent
+	// mounts opens what a spec reads from the Space and the Worker's caches, or
+	// is nil on a Worker that supports neither.
+	mounts forge_sandbox.MountResolver
 }
 
 // NewWorkerFactory binds unified sandbox execution to one Worker's admission
@@ -39,6 +42,13 @@ func NewWorkerFactory(
 		registry:  registry,
 		consent:   consent,
 	}
+}
+
+// SetMountResolver lets sandboxes use roots, UnixFS mounts and cache mounts that
+// mounts opens. Call it before the factory is registered. Without it the backend
+// refuses such a sandbox.
+func (f *Factory) SetMountResolver(mounts forge_sandbox.MountResolver) {
+	f.mounts = mounts
 }
 
 // GetConfigID returns the configuration ID for the sandbox controller.
@@ -62,7 +72,9 @@ func (f *Factory) Construct(
 	conf config.Config,
 	opts controller.ConstructOpts,
 ) (controller.Controller, error) {
-	return NewController(opts.GetLogger(), f.bus, conf.(*Config), f.admission, f.registry, f.consent), nil
+	ctrl := NewController(opts.GetLogger(), f.bus, conf.(*Config), f.admission, f.registry, f.consent)
+	ctrl.mounts = f.mounts
+	return ctrl, nil
 }
 
 // GetVersion returns the version of the sandbox controller.

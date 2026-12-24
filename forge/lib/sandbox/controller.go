@@ -41,6 +41,9 @@ type Controller struct {
 	registry *forge_sandbox.Registry
 	// consent checks local DevicePolicy before executing a sandbox.
 	consent forge_sandbox.PolicyConsent
+	// mounts opens what the spec reads from the Space and the Worker's caches. It
+	// may be nil.
+	mounts forge_sandbox.MountResolver
 	// inputVals holds the Execution's resolved inputs.
 	inputVals forge_target.InputMap
 	// handle writes execution logs, waits, and outputs.
@@ -87,9 +90,10 @@ func (c *Controller) InitForgeExecController(
 }
 
 // Execute selects a backend meeting spec's isolation floor and DevicePolicy
-// consent, resolves any UnixFS RootInput cursor lazily from storage, reserves
-// capacity from forge/runtime, starts the sandbox, waits for exit or
-// cancellation, and fences capacity release behind CleanupReceipt.
+// consent, opens the spec's root and mounts from the Space, resolves any UnixFS
+// RootInput cursor lazily from storage, reserves capacity from forge/runtime,
+// starts the sandbox, waits for exit or cancellation, and fences capacity release
+// behind CleanupReceipt.
 func (c *Controller) Execute(ctx context.Context) error {
 	// Require initialization, valid config, admission, and a backend registry.
 	if c.handle == nil {
@@ -112,10 +116,21 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 
+	// Open what the spec reads from the Space, and release it once
+	// executeWithRoot has torn the sandbox down.
+	resolved := &forge_sandbox.ResolvedMounts{}
+	if c.mounts != nil {
+		resolved, err = c.mounts.ResolveMounts(ctx, c.conf.GetSpec())
+		if err != nil {
+			return errors.Wrap(err, "resolve sandbox mounts")
+		}
+	}
+	defer resolved.Release()
+
 	// Run directly when no UnixFS root input is configured.
 	rootInput := c.conf.GetRootInput()
 	if rootInput == "" {
-		return c.executeWithRoot(ctx, rt, caps, nil)
+		return c.executeWithRoot(ctx, rt, caps, resolved, nil)
 	}
 
 	// Open the UnixFS root cursor lazily inside AccessStorage so it stays valid
@@ -133,16 +148,18 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 		// Execute the sandbox with the lazy root cursor; grant.Release finishes
 		// before rootFS.Release runs.
-		return c.executeWithRoot(ctx, rt, caps, rootFS)
+		return c.executeWithRoot(ctx, rt, caps, resolved, rootFS)
 	})
 }
 
-// executeWithRoot reserves capacity, launches rt with rootCursor, waits for
-// exit or cancellation, and releases capacity solely through grant.Release.
+// executeWithRoot reserves capacity, launches rt with resolved and rootCursor,
+// waits for exit or cancellation, and releases capacity solely through
+// grant.Release. A rootCursor takes the place of a root in resolved.
 func (c *Controller) executeWithRoot(
 	ctx context.Context,
 	rt forge_sandbox.SandboxRuntime,
 	caps *forge_sandbox.BackendCapabilities,
+	resolved *forge_sandbox.ResolvedMounts,
 	rootCursor unixfs.FSCursor,
 ) (retErr error) {
 	// Prepare optional InputMounts and OutputDir bind mounts before reserving capacity.
@@ -151,21 +168,6 @@ func (c *Controller) executeWithRoot(
 		return ioErr
 	}
 	defer cleanupIO()
-
-	// Open the Space trees the spec names. They stay open until the runtime has
-	// stopped, because this deferred release runs after the capacity release.
-	var mountCursors map[string]unixfs.FSCursor
-	if resolver, ok := c.admission.(CursorResolver); ok {
-		specRoot, cursors, releaseCursors, err := resolver.ResolveCursors(ctx, c.conf.GetSpec())
-		if err != nil {
-			return errors.Wrap(err, "open sandbox trees")
-		}
-		defer releaseCursors()
-		mountCursors = cursors
-		if rootCursor == nil {
-			rootCursor = specRoot
-		}
-	}
 
 	// Stream bounded stdout/stderr batches into Execution.LogEntries during execution
 	// so live Buildroot compiler output reaches watchers before the sandbox exits.
@@ -185,7 +187,7 @@ func (c *Controller) executeWithRoot(
 		}
 		err = grant.Launch(ctx, func(runtimeID string) (*forge_runtime.BackendRuntimeIdentity, error) {
 			// Start the selected sandbox runtime under the fenced runtime ID.
-			res, startErr := rt.Start(ctx, &forge_sandbox.StartRequest{
+			req := &forge_sandbox.StartRequest{
 				RuntimeID:            runtimeID,
 				ReservationObjectKey: grant.ReservationObjectKey(),
 				ExecutionObjectKey:   c.handle.GetExecutionObjectKey(),
@@ -193,13 +195,16 @@ func (c *Controller) executeWithRoot(
 				SpaceID:              c.conf.GetSpaceId(),
 				Spec:                 c.conf.GetSpec(),
 				WorkerMounts:         mounts,
-				RootCursor:           rootCursor,
-				MountCursors:         mountCursors,
 				StagedRoots:          stagedRoots,
 				Devices:              grant.Devices(),
 				Stdout:               streamer.Writer("info"),
 				Stderr:               streamer.Writer("warn"),
-			})
+			}
+			resolved.Apply(req)
+			if rootCursor != nil {
+				req.RootCursor = rootCursor
+			}
+			res, startErr := rt.Start(ctx, req)
 			if startErr != nil {
 				return nil, startErr
 			}

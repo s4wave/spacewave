@@ -3,7 +3,6 @@ package forge_lib_sandbox
 import (
 	"context"
 
-	"github.com/s4wave/spacewave/db/unixfs"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_target "github.com/s4wave/spacewave/forge/target"
@@ -21,19 +20,6 @@ type Admission interface {
 		spec *forge_sandbox.SandboxSpec,
 		waiting Waiting,
 	) (Reservation, error)
-}
-
-// CursorResolver is implemented by an Admission whose Worker can read the Space
-// UnixFS objects a SandboxSpec names as its root and mounts.
-type CursorResolver interface {
-	// ResolveCursors opens spec's UnixFS root, nil when it has none, and its
-	// UnixFS mounts by target. release must run after the runtime has stopped.
-	ResolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (
-		root unixfs.FSCursor,
-		mounts map[string]unixfs.FSCursor,
-		release func(),
-		err error,
-	)
 }
 
 // Waiting reports what blocks a Reserve, or nil once nothing does, matching
