@@ -151,6 +151,12 @@ describe('PrimitiveKit Button and Input', () => {
         </div>,
       )
 
+      // Rest colors need the pointer off the buttons, and an earlier test may
+      // have left it where the first one now is.
+      await userEvent.hover(
+        page.getByTestId('bg-background-secondary-errorGhost'),
+      )
+
       const low: string[] = []
       for (const surface of surfaces) {
         const pane = document.querySelector<HTMLElement>(
