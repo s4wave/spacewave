@@ -180,6 +180,7 @@ func TestRunFooterCompatAndMixedRuns(t *testing.T) {
 			t.Fatalf("Commit: %v", err)
 		}
 	}
+	waitFlushed(t, dbFlush)
 	if err := dbFlush.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
