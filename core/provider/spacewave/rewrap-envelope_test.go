@@ -2,10 +2,16 @@ package provider_spacewave
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"testing"
 
+	"github.com/aperturerobotics/util/keyed"
 	"github.com/aperturerobotics/util/scrub"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/session"
+	session_lock "github.com/s4wave/spacewave/core/session/lock"
+	"github.com/s4wave/spacewave/db/kvtx/hashmap"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/envelope"
 	"github.com/s4wave/spacewave/net/keypem"
@@ -115,5 +121,62 @@ func assertNoUnlock(t *testing.T, env *envelope.Envelope, priv bifrost_crypto.Pr
 	}
 	if got != nil || result.GetSuccess() {
 		t.Fatalf("[%s] expected failure but envelope was unlocked", label)
+	}
+}
+
+// TestRewrapSessionEnvelopeEveryTime checks that each change of the account's
+// sign-in keys reseals a mounted Session for the new key, and that a canceled
+// rewrap does not report success.
+func TestRewrapSessionEnvelopeEveryTime(t *testing.T) {
+	// Mount an unlocked Session.
+	priv, pid := generateTestKeypair(t)
+	acc := NewTestProviderAccount(t, "https://example.com")
+	acc.sessions = keyed.NewKeyedRefCount[string, *sessionTracker](acc.buildSessionTracker)
+	ref, tkr, _ := acc.sessions.AddKeyRef("sess-1")
+	defer ref.Release()
+	store := hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]())
+	tkr.sessionProm.SetResult(&Session{
+		lifecycleCtx: t.Context(),
+		tkr:          tkr,
+		objStore:     store,
+		sessionPriv:  newSessionCredential(t.Context(), priv),
+		sessionPid:   pid,
+	}, nil)
+	sessPEM, err := keypem.MarshalPrivKeyPem(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scrub.Scrub(sessPEM)
+
+	// Replace the sign-in key and rewrap, often enough to meet a random skip.
+	for range 20 {
+		entity, entityID := generateTestKeypair(t)
+		acc.accountBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			acc.state.info = &api.AccountStateResponse{Keypairs: []*session.EntityKeypair{{PeerId: entityID.String()}}}
+		})
+		if err := acc.RewrapSessionEnvelope(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := store.NewTransaction(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _, err := tx.Get(t.Context(), session_lock.MakeKey("sess-1", session_lock.SuffixEnvelope))
+		tx.Discard()
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := &envelope.Envelope{}
+		if err := env.UnmarshalVT(data); err != nil {
+			t.Fatal(err)
+		}
+		assertUnlock(t, env, entity, sessPEM, "new sign-in key")
+	}
+
+	// Refuse to report a canceled rewrap as done.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := acc.RewrapSessionEnvelope(ctx); err == nil {
+		t.Fatal("canceled rewrap reported success")
 	}
 }

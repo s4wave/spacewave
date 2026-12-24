@@ -73,10 +73,13 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context, keypairs []
 			continue
 		}
 
-		// Read only an already resolved Session without waiting for a mount.
-		checkCtx, checkCancel := context.WithCancel(ctx)
-		checkCancel()
-		sess, err := prom.Await(checkCtx)
+		// Skip a Session whose mount failed. A tracker publishes the promise
+		// with its result set, so this does not wait. A canceled ctx must not
+		// read as a failed mount, since the caller would report success.
+		sess, err := prom.Await(ctx)
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		if err != nil || sess == nil {
 			continue
 		}
