@@ -31,22 +31,13 @@ type Testbed struct {
 	WorldState world.WorldState
 }
 
-// NewTestbed constructs a new world testbed from a Hydra testbed.
-func NewTestbed(tb *testbed.Testbed, opts ...Option) (t *Testbed, tbErr error) {
+// NewTestbed constructs a new world testbed from a Hydra testbed. Releasing the
+// testbed stops the World engine and waits for it before it closes the volume.
+func NewTestbed(tb *testbed.Testbed, opts ...Option) (*Testbed, error) {
 	// Require the Hydra testbed that supplies World storage and controllers.
 	if tb == nil {
 		return nil, errors.New("testbed cannot be nil")
 	}
-
-	// Release acquired World directives if construction fails.
-	var rels []func()
-	defer func() {
-		if tbErr != nil {
-			for _, r := range rels {
-				r()
-			}
-		}
-	}()
 
 	// Apply the requested World engine logging and changelog options.
 	var worldVerbose, enableChangelog bool
@@ -64,7 +55,7 @@ func NewTestbed(tb *testbed.Testbed, opts ...Option) (t *Testbed, tbErr error) {
 	}
 
 	// Attach the World testbed to the Hydra context and bus.
-	t = &Testbed{Testbed: tb}
+	t := &Testbed{Testbed: tb}
 	ctx, b, sr := tb.Context, tb.Bus, tb.StaticResolver
 
 	// Register the storage and World engine factories on the testbed bus.
@@ -98,12 +89,29 @@ func NewTestbed(tb *testbed.Testbed, opts ...Option) (t *Testbed, tbErr error) {
 	engConf.Verbose = worldVerbose
 	engConf.Format = WorldFormat()
 
-	// Start the World engine and retain its directive for failure cleanup.
-	eng, engRef, err := world.StartEngine(ctx, b, engConf, nil)
+	// Start the World engine. An engine that exits ends the wait below.
+	startCtx, cancelStart := context.WithCancelCause(ctx)
+	defer cancelStart(nil)
+	relEngine, err := tb.StartController(ctx, engConf, func(err error) {
+		cancelStart(errors.Wrap(err, "world engine exited"))
+	})
 	if err != nil {
 		return nil, err
 	}
-	rels = append(rels, engRef.Release)
+
+	// Wait until the engine serves the World or fails.
+	eng := world.NewBusEngine(ctx, b, t.EngineID)
+	if _, err := eng.GetSeqno(startCtx); err != nil {
+		// Prefer the engine's own error, which stopping it would replace.
+		if cause := context.Cause(startCtx); cause != nil {
+			err = cause
+		}
+		relEngine()
+		return nil, err
+	}
+
+	// Stop the engine before the testbed closes its volume.
+	tb.AddReleaseFunc(relEngine)
 	t.Engine = eng
 	t.WorldState = world.NewEngineWorldState(eng, true)
 	return t, nil

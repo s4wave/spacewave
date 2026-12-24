@@ -2,7 +2,11 @@ package testbed
 
 import (
 	"context"
+	"slices"
 	"testing"
+
+	"github.com/aperturerobotics/controllerbus/controller"
+	world_block_engine "github.com/s4wave/spacewave/db/world/block/engine"
 )
 
 // mustDefaultTB is a testing.TB stub recording Fatal and Cleanup calls.
@@ -64,5 +68,29 @@ func TestMustDefaultRegistersRelease(t *testing.T) {
 	ftb.cleanups[0]()
 	if !released {
 		t.Error("registered cleanup did not release the testbed")
+	}
+}
+
+// TestReleaseStopsEngine verifies that Release has stopped the World engine by
+// the time it closes the volume that the engine writes to.
+func TestReleaseStopsEngine(t *testing.T) {
+	// Report whether the World engine's controller is attached to the bus.
+	tb, err := Default(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := func() bool {
+		return slices.ContainsFunc(tb.Bus.GetControllers(), func(ctrl controller.Controller) bool {
+			return ctrl.GetControllerInfo().GetId() == world_block_engine.ControllerID
+		})
+	}
+	if !running() {
+		t.Fatal("the World engine is not running")
+	}
+
+	// Release the testbed and require the engine to be gone.
+	tb.Release()
+	if running() {
+		t.Fatal("Release left the World engine running")
 	}
 }

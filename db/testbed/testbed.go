@@ -313,33 +313,58 @@ func startVolume(
 	le *logrus.Entry,
 	conf config.Config,
 ) (volume.Controller, func(), error) {
-	// Resolve the controller factory for the requested volume configuration.
+	// Start the controller and require its volume interface.
+	ctrl, rel, err := startController(ctx, b, le, conf, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	vc, ok := ctrl.(volume.Controller)
+	if !ok {
+		rel()
+		return nil, nil, errors.Errorf("config %s is not a volume controller", conf.GetConfigID())
+	}
+	return vc, rel, nil
+}
+
+// StartController constructs the controller for conf and runs it on the testbed
+// bus until the returned release, which waits for the controller to exit and
+// close. A controller that uses the testbed volume must be released before the
+// volume closes, as one passed to AddReleaseFunc is. exited, if set, receives
+// the controller's result when it closes. The testbed does not restart a
+// controller that fails.
+func (t *Testbed) StartController(ctx context.Context, conf config.Config, exited func(error)) (func(), error) {
+	_, rel, err := startController(ctx, t.Bus, t.Logger, conf, exited)
+	return rel, err
+}
+
+// startController constructs the controller for conf and attaches it to the bus.
+// The returned release waits for the controller to exit and close.
+func startController(
+	ctx context.Context,
+	b bus.Bus,
+	le *logrus.Entry,
+	conf config.Config,
+	exited func(error),
+) (controller.Controller, func(), error) {
+	// Resolve the controller factory for the configuration.
 	factory, factoryRef, err := resolver.ExLoadFactoryByConfig(ctx, b, conf)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "load volume factory")
+		return nil, nil, errors.Wrapf(err, "load factory for %s", conf.GetConfigID())
 	}
 	defer factoryRef.Release()
 
-	// Construct the configured controller and require its volume interface.
+	// Construct the configured controller.
 	ctrl, err := factory.Construct(ctx, conf, controller.ConstructOpts{
 		Logger: le.WithField("config", conf.GetConfigID()),
 	})
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "construct volume controller")
-	}
-	vc, ok := ctrl.(volume.Controller)
-	if !ok {
-		// The controller never ran, so Close has nothing to report.
-		_ = ctrl.Close()
-		return nil, nil, errors.Errorf("config %s is not a volume controller", conf.GetConfigID())
+		return nil, nil, errors.Wrapf(err, "construct %s", conf.GetConfigID())
 	}
 
-	// Attach the volume controller and release it if the bus rejects it.
-	rel, err := b.AddController(ctx, vc, nil)
+	// Attach the controller. The bus closes one that it rejects.
+	rel, err := b.AddController(ctx, ctrl, exited)
 	if err != nil {
-		// The bus rejected the controller before running it.
-		_ = vc.Close()
 		return nil, nil, err
 	}
-	return vc, rel, nil
+	return ctrl, rel, nil
 }
