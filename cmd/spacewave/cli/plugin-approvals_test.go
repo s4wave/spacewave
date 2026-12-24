@@ -3,8 +3,11 @@
 package spacewave_cli
 
 import (
+	"bytes"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
@@ -48,7 +51,7 @@ func TestApproveAllPendingIncludesPinnedBuild(t *testing.T) {
 
 	// Only this peer's root is approved, once.
 	var approved []string
-	if err := approvePendingRows(pending, "peer-a", func(row *pluginApprovalRow) error {
+	if err := approvePendingRows(t.Output(), pending, "peer-a", func(row *pluginApprovalRow) error {
 		approved = append(approved, row.pluginID+" "+row.manifestRoot)
 		return nil
 	}); err != nil {
@@ -56,5 +59,54 @@ func TestApproveAllPendingIncludesPinnedBuild(t *testing.T) {
 	}
 	if want := []string{"colors " + root}; !slices.Equal(approved, want) {
 		t.Fatalf("approved = %v, want %v", approved, want)
+	}
+}
+
+// TestPluginApprovalWarning checks that the person reads what a plugin's viewers
+// can do when they list a waiting root and before an approval is recorded.
+func TestPluginApprovalWarning(t *testing.T) {
+	// The warning states the access in plain words.
+	const access = "viewers run inside the app with your full access to it"
+	waiting := &pluginApprovalRow{pluginID: "colors", manifestRoot: "root", pending: true, peerID: "peer-a"}
+
+	// Approving writes the warning once, before the first approval.
+	var warn bytes.Buffer
+	approved := 0
+	second := &pluginApprovalRow{pluginID: "shapes", manifestRoot: "root", pending: true, peerID: "peer-a"}
+	if err := approvePendingRows(&warn, []*pluginApprovalRow{waiting, second}, "peer-a", func(*pluginApprovalRow) error {
+		approved++
+		if strings.Count(warn.String(), access) != 1 {
+			t.Errorf("warning before approval %d = %q", approved, warn.String())
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if approved != 2 {
+		t.Fatalf("approved %d roots, want 2", approved)
+	}
+
+	// Listing a waiting root writes the warning apart from the rows.
+	var out bytes.Buffer
+	warn.Reset()
+	if err := writeApprovalRows(&out, &warn, []*pluginApprovalRow{waiting}, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(warn.String(), access) || strings.Contains(out.String(), access) {
+		t.Fatalf("list wrote %q and warned %q", out.String(), warn.String())
+	}
+
+	// Listing only decided roots needs no warning.
+	warn.Reset()
+	if err := writeApprovalRows(&out, &warn, []*pluginApprovalRow{{pluginID: "colors", manifestRoot: "root"}}, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if warn.Len() != 0 {
+		t.Fatalf("warned %q with nothing waiting", warn.String())
+	}
+
+	// The help of the approve command states it too.
+	if !strings.Contains(newPluginApprovalsApproveCommand().Description, access) {
+		t.Fatal("approve help does not state the access")
 	}
 }

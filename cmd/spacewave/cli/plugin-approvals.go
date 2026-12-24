@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -18,6 +19,10 @@ import (
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
+
+// pluginApprovalWarning tells the person what approving a plugin gives it.
+const pluginApprovalWarning = "A plugin's viewers run inside the app with your full access to it. " +
+	"Approve only plugins you trust."
 
 // pluginApprovalRow is one plugin manifest root as approvals list shows it:
 // a root a Space plugin waits on, a decision the session holds, or both.
@@ -260,7 +265,8 @@ func newPluginApprovalsCommand() *cli.Command {
 		Name:  "approvals",
 		Usage: "list and approve the plugin manifest roots Space plugins wait on",
 		Description: "A Space plugin runs a manifest root only once a release, a development build " +
-			"or this device's person admits it. These commands show and record that person's decisions.",
+			"or this device's person admits it. These commands show and record that person's decisions.\n\n" +
+			pluginApprovalWarning,
 		Subcommands: []*cli.Command{
 			newPluginApprovalsListCommand(),
 			newPluginApprovalsApproveCommand(),
@@ -305,14 +311,33 @@ func (a *pluginApprovalsListArgs) Run(c *cli.Context) error {
 	}
 
 	// Print one row per root.
-	rows := mergeApprovalRows(pending, decisions)
+	return writeApprovalRows(os.Stdout, os.Stderr, mergeApprovalRows(pending, decisions), time.Local)
+}
+
+// writeApprovalRows writes one line per row to out. When a root still waits on
+// a decision, it writes the approval warning to warn, so out has only rows.
+func writeApprovalRows(out, warn io.Writer, rows []*pluginApprovalRow, loc *time.Location) error {
+	// Say so when there is nothing to list.
 	if len(rows) == 0 {
-		os.Stdout.WriteString("no pending roots and no decisions\n")
+		_, err := io.WriteString(out, "no pending roots and no decisions\n")
+		return err
 	}
+
+	// Write each row.
+	pending := false
 	for _, row := range rows {
-		os.Stdout.WriteString(formatApprovalRow(row, time.Local))
+		pending = pending || row.pending
+		if _, err := io.WriteString(out, formatApprovalRow(row, loc)); err != nil {
+			return err
+		}
 	}
-	return nil
+
+	// Warn the person before they decide on a waiting root.
+	if !pending {
+		return nil
+	}
+	_, err := io.WriteString(warn, pluginApprovalWarning+"\n")
+	return err
 }
 
 // pluginApprovalsApproveArgs are the arguments of plugin approvals approve.
@@ -325,11 +350,12 @@ type pluginApprovalsApproveArgs struct {
 func newPluginApprovalsApproveCommand() *cli.Command {
 	args := &pluginApprovalsApproveArgs{}
 	return &cli.Command{
-		Name:      "approve",
-		Usage:     "allow a plugin manifest root to run on this device",
-		ArgsUsage: "<plugin-id> <manifest-root> | --all-pending",
-		Flags:     args.BuildFlags(),
-		Action:    args.Run,
+		Name:        "approve",
+		Usage:       "allow a plugin manifest root to run on this device",
+		ArgsUsage:   "<plugin-id> <manifest-root> | --all-pending",
+		Description: pluginApprovalWarning,
+		Flags:       args.BuildFlags(),
+		Action:      args.Run,
 	}
 }
 
@@ -358,8 +384,10 @@ func (a *pluginApprovalsApproveArgs) Run(c *cli.Context) error {
 	defer s.close()
 
 	// Approve the named root.
+	approve := func(row *pluginApprovalRow) error { return s.approve(ctx, row) }
 	if !a.allPending {
-		return s.approve(ctx, &pluginApprovalRow{pluginID: c.Args().Get(0), manifestRoot: c.Args().Get(1)})
+		row := &pluginApprovalRow{pluginID: c.Args().Get(0), manifestRoot: c.Args().Get(1)}
+		return approveRows(os.Stderr, []*pluginApprovalRow{row}, approve)
 	}
 
 	// Approve each root waiting on this session's peer. A root waiting on
@@ -371,19 +399,37 @@ func (a *pluginApprovalsApproveArgs) Run(c *cli.Context) error {
 	if len(pending) == 0 {
 		os.Stdout.WriteString("no pending roots\n")
 	}
-	return approvePendingRows(pending, s.peerID, func(row *pluginApprovalRow) error {
-		return s.approve(ctx, row)
-	})
+	return approvePendingRows(os.Stderr, pending, s.peerID, approve)
 }
 
 // approvePendingRows calls approve for each distinct root waiting on peerID, in
 // order, and reports each root that waits on another peer.
-func approvePendingRows(pending []*pluginApprovalRow, peerID string, approve func(*pluginApprovalRow) error) error {
+func approvePendingRows(warn io.Writer, pending []*pluginApprovalRow, peerID string, approve func(*pluginApprovalRow) error) error {
+	// Keep the roots that wait on peerID.
+	var rows []*pluginApprovalRow
 	for _, row := range mergeApprovalRows(pending, nil) {
 		if row.peerID != peerID {
 			os.Stdout.WriteString("skipped " + row.pluginID + " " + row.manifestRoot + ": waits on peer " + row.peerID + "\n")
 			continue
 		}
+		rows = append(rows, row)
+	}
+	return approveRows(warn, rows, approve)
+}
+
+// approveRows writes the approval warning to warn once, then calls approve for
+// each row in order. It writes nothing when there are no rows.
+func approveRows(warn io.Writer, rows []*pluginApprovalRow, approve func(*pluginApprovalRow) error) error {
+	// Warn before the first approval takes effect.
+	if len(rows) == 0 {
+		return nil
+	}
+	if _, err := io.WriteString(warn, pluginApprovalWarning+"\n"); err != nil {
+		return err
+	}
+
+	// Approve each row.
+	for _, row := range rows {
 		if err := approve(row); err != nil {
 			return err
 		}
