@@ -268,6 +268,9 @@ go_plugin_config(
 | `enableCompression` | bool |
 | `esbuildFlags` | list[string] |
 
+`platformTypes` keys are full platform IDs such as `desktop/darwin/arm64` or base
+IDs such as `desktop`. When both match a build, the full ID wins.
+
 ### js_plugin_config()
 
 For builder `bldr/plugin/compiler/js`.

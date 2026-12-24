@@ -48,6 +48,19 @@ func ParsePlatform(id string) (Platform, error) {
 	}
 }
 
+// OverrideKeys returns the platform IDs that can name a config override for p.
+//
+// The base platform ID comes before the full one, so applying the overrides in
+// order lets the more specific override win.
+func OverrideKeys(p Platform) []string {
+	// A platform with no variants has the same base and full ID.
+	baseID, fullID := p.GetBasePlatformID(), p.GetPlatformID()
+	if baseID == fullID {
+		return []string{fullID}
+	}
+	return []string{baseID, fullID}
+}
+
 // IsWebPlatform returns true if the platform targets a web browser environment.
 // This includes web/js/wasm (WebAssembly in browser) and js (pure JavaScript).
 func IsWebPlatform(p Platform) bool {

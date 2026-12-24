@@ -1,13 +1,12 @@
 package bldr_web_bundler_vite_compiler
 
 import (
-	"slices"
-
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
+	"github.com/s4wave/spacewave/bldr/util/merge"
 	bldr_web_bundler "github.com/s4wave/spacewave/bldr/web/bundler"
 )
 
@@ -124,69 +123,20 @@ func (c *Config) Merge(o *Config) {
 	}
 }
 
-// FlattenBuildTypes flattens the build_type tree given the current build type.
-//
-// Clears the BuildTypes field and applies all relevant BuildType overrides to c.
-func (c *Config) FlattenBuildTypes(filterBuildType bldr_manifest.BuildType) {
-
-	// Walk the build-type tree and merge each matching config.
-	mergeConfigs := []*Config{c}
-	for len(mergeConfigs) != 0 {
-		conf := mergeConfigs[len(mergeConfigs)-1]
-
-		// Find the config for this specific build type (e.g., "dev" or "release")
-		buildTypeConfig, ok := conf.GetBuildTypes()[filterBuildType.String()]
-		conf.BuildTypes = nil // Clear the build types to avoid recursion
-		if ok && !slices.Contains(mergeConfigs, buildTypeConfig) {
-			// Add the build-type specific config to be processed
-			mergeConfigs = append(mergeConfigs, buildTypeConfig)
-			continue
-		}
-
-		// dequeue the current config from the stack
-		mergeConfigs[len(mergeConfigs)-1] = nil
-		mergeConfigs = mergeConfigs[:len(mergeConfigs)-1]
-
-		// merge into base config (but skip if it's the original config to avoid self-merge)
-		if conf != c {
-			c.Merge(conf)
-		}
-	}
+// FlattenBuildTypes applies the overrides for buildType to c and clears BuildTypes.
+func (c *Config) FlattenBuildTypes(buildType bldr_manifest.BuildType) {
+	merge.ApplyOverrides(c, c.GetBuildTypes(), buildType.String())
+	c.BuildTypes = nil
 }
 
-// FlattenPlatformTypes flattens the platform_types tree given the current build platform.
+// FlattenPlatformTypes applies the overrides for buildPlatform to c and clears
+// PlatformTypes.
 //
-// Checks both the full platform ID (e.g., "desktop/darwin/arm64") and the base
-// platform ID (e.g., "desktop"). Full ID match is applied first, then base ID.
-// Clears the PlatformTypes field and applies all relevant overrides to c.
+// An override for the full platform ID (e.g., "desktop/darwin/arm64") wins over
+// one for the base platform ID (e.g., "desktop").
 func (c *Config) FlattenPlatformTypes(buildPlatform bldr_platform.Platform) {
-
-	// Read and clear the platform types before merging overrides.
-	platformTypes := c.GetPlatformTypes()
+	merge.ApplyOverrides(c, c.GetPlatformTypes(), bldr_platform.OverrideKeys(buildPlatform)...)
 	c.PlatformTypes = nil
-	if len(platformTypes) == 0 {
-		return
-	}
-
-	// Apply the full platform ID match, then the base platform ID.
-	fullID := buildPlatform.GetPlatformID()
-	baseID := buildPlatform.GetBasePlatformID()
-
-	// Apply full platform ID match first.
-	if conf, ok := platformTypes[fullID]; ok {
-		conf.PlatformTypes = nil
-		c.Merge(conf)
-	}
-
-	// None
-	// Apply base platform ID match second (if different from the full
-	// platform ID).
-	if baseID != fullID {
-		if conf, ok := platformTypes[baseID]; ok {
-			conf.PlatformTypes = nil
-			c.Merge(conf)
-		}
-	}
 }
 
 // Validate validates the ViteBundleMeta configuration.
