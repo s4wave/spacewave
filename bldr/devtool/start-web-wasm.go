@@ -288,7 +288,7 @@ func (d *DevtoolBus) executeWebWasm(
 	linkWsPath := "/bldr-dev/web-wasm/link.ws"
 	infoPath := "/bldr-dev/web-wasm/info"
 	wsPeerID := d.peerID.String()
-	wsCtrl, _, wsRef, err := loader.WaitExecControllerRunning(
+	wsTpt, _, wsRef, err := loader.WaitExecControllerRunningTyped[*transport_controller.Controller](
 		ctx,
 		d.b,
 		resolver.NewLoadControllerWithConfig(&transport_websocket.Config{
@@ -302,7 +302,6 @@ func (d *DevtoolBus) executeWebWasm(
 	defer wsRef.Release()
 
 	// Resolve the websocket transport from the running controller.
-	wsTpt := wsCtrl.(*transport_controller.Controller)
 	tpt, err := wsTpt.GetTransport(ctx)
 	if err != nil {
 		return err

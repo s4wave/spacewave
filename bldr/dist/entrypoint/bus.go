@@ -266,7 +266,7 @@ func BuildDistBus(
 	}
 
 	// Retain the state volume until the distribution bus has stopped.
-	volCtrli, _, diRef, err := loader.WaitExecControllerRunning(
+	volCtrl, _, diRef, err := loader.WaitExecControllerRunningTyped[volume.Controller](
 		ctx,
 		b,
 		resolver.NewLoadControllerWithConfig(volumeConf),
@@ -277,13 +277,6 @@ func BuildDistBus(
 		return nil, err
 	}
 	rels.add(diRef.Release)
-
-	// Resolve the volume from the running controller.
-	volCtrl, ok := volCtrli.(volume.Controller)
-	if !ok {
-		rel()
-		return nil, errors.New("volume controller returned invalid value")
-	}
 
 	// Get the live volume handle for the distribution state.
 	vol, err := volCtrl.GetVolume(ctx)

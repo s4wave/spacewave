@@ -225,7 +225,7 @@ func BuildDistBundle(
 	defer volCtxCancel(nil)
 
 	// Run the working volume controller and resolve its volume.
-	workingVolCtrli, _, workingVolRef, err := loader.WaitExecControllerRunning(
+	workingVolCtrl, _, workingVolRef, err := loader.WaitExecControllerRunningTyped[*volume_controller.Controller](
 		ctx,
 		workBus,
 		resolver.NewLoadControllerWithConfig(workingDbVolConf),
@@ -235,10 +235,6 @@ func BuildDistBundle(
 		return err
 	}
 	defer workingVolRef.Release()
-	workingVolCtrl, ok := workingVolCtrli.(*volume_controller.Controller)
-	if !ok {
-		return errors.New("unexpected type for volume controller")
-	}
 	workingVol, err := workingVolCtrl.GetVolume(volCtx)
 	if err != nil {
 		if cause := context.Cause(volCtx); cause != nil {
@@ -278,7 +274,7 @@ func BuildDistBundle(
 	embedEngineConf.Ephemeral = true
 
 	// Run the embedded world engine controller.
-	embedEngineCtrli, _, embedEngineCtrlRef, err := loader.WaitExecControllerRunning(
+	embedEngineCtrl, _, embedEngineCtrlRef, err := loader.WaitExecControllerRunningTyped[*world_block_engine.Controller](
 		ctx,
 		workBus,
 		resolver.NewLoadControllerWithConfig(embedEngineConf),
@@ -290,10 +286,6 @@ func BuildDistBundle(
 	defer embedEngineCtrlRef.Release()
 
 	// Resolve the block engine from the running controller.
-	embedEngineCtrl, ok := embedEngineCtrli.(*world_block_engine.Controller)
-	if !ok {
-		return errors.New("unexpected type for world block engine controller")
-	}
 	embedEngine, err := embedEngineCtrl.GetWorldEngine(ctx)
 	if err != nil {
 		return err

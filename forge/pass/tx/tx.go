@@ -5,7 +5,6 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
-	"github.com/s4wave/spacewave/db/block/byteslice"
 	"github.com/s4wave/spacewave/db/world"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	"github.com/s4wave/spacewave/net/peer"
@@ -91,35 +90,6 @@ func (t *Tx) LocateTx() (Transaction, error) {
 	default:
 		return nil, errors.Wrap(world.ErrUnhandledOp, t.String())
 	}
-}
-
-// ByteSliceToTx converts a byte slice block to a Tx.
-// If blk is nil, ByteSliceToTx returns nil, nil.
-// If the blk is already parsed to a Tx, ByteSliceToTx returns the Tx.
-func ByteSliceToTx(blk block.Block) (*Tx, error) {
-	// Preserve an absent pass transaction block.
-	if blk == nil {
-		return nil, nil
-	}
-
-	// Decode a byte slice containing a pass transaction.
-	var out *Tx
-	nr, ok := blk.(*byteslice.ByteSlice)
-	if ok && nr != nil {
-		out = &Tx{}
-		if err := out.UnmarshalVT(nr.GetBytes()); err != nil {
-			return nil, err
-		}
-		return out, nil
-	}
-
-	// Require a decoded pass transaction for other block representations.
-	out, ok = blk.(*Tx)
-	if !ok {
-		return out, block.ErrUnexpectedType
-	}
-
-	return out, nil
 }
 
 // ApplyWorldOp applies the operation as a world operation.

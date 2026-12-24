@@ -13,7 +13,6 @@ import (
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_control "github.com/s4wave/spacewave/db/world/control"
@@ -92,24 +91,13 @@ func StartControllerWithConfig(
 	b bus.Bus,
 	conf *Config,
 ) (*Controller, directive.Reference, error) {
-	// Load the controller and wait for it to execute.
-	ctrl, _, ref, err := loader.WaitExecControllerRunning(
+	ctrl, _, ref, err := loader.WaitExecControllerRunningTyped[*Controller](
 		ctx,
 		b,
 		resolver.NewLoadControllerWithConfig(conf),
 		nil,
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Return the loaded controller with its reference.
-	c, ok := ctrl.(*Controller)
-	if !ok {
-		ref.Release()
-		return nil, nil, block.ErrUnexpectedType
-	}
-	return c, ref, nil
+	return ctrl, ref, err
 }
 
 // GetControllerInfo returns information about the controller.

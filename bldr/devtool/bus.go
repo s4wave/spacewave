@@ -626,7 +626,7 @@ func (d *DevtoolBus) startProjectController(
 	}
 
 	// Start the project watcher controller and wait for it to run.
-	ctrl, _, ctrlRef, err := loader.WaitExecControllerRunning(
+	projWatcher, _, ctrlRef, err := loader.WaitExecControllerRunningTyped[*bldr_project_watcher.Controller](
 		ctx,
 		d.b,
 		resolver.NewLoadControllerWithConfig(projWatcherConfig),
@@ -637,7 +637,6 @@ func (d *DevtoolBus) startProjectController(
 	}
 
 	// Wait for the project controller and attach its status producers.
-	projWatcher := ctrl.(*bldr_project_watcher.Controller)
 	projCtrl, err := projWatcher.WaitProjectController(ctx)
 	if err != nil {
 		ctrlRef.Release()

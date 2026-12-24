@@ -94,25 +94,13 @@ func BuildVolumeController(ctx context.Context, le *logrus.Entry, b bus.Bus, con
 
 // ExecVolumeController executes the volume controller on the bus and returns the volume controller.
 func ExecVolumeController(ctx context.Context, b bus.Bus, conf *Config) (volume.Controller, directive.Reference, error) {
-	// Wait for the configured volume controller to run on the bus.
-	volCtrli, _, ref, err := loader.WaitExecControllerRunning(
+	volCtrl, _, ref, err := loader.WaitExecControllerRunningTyped[volume.Controller](
 		ctx,
 		b,
 		resolver.NewLoadControllerWithConfig(conf),
 		nil,
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Require a volume controller before transferring its directive reference.
-	volCtrl, ok := volCtrli.(volume.Controller)
-	if !ok {
-		ref.Release()
-		return nil, nil, errors.New("volume controller returned invalid value")
-	}
-
-	return volCtrl, ref, nil
+	return volCtrl, ref, err
 }
 
 // DeleteVolume removes the backing store of the volume conf names without

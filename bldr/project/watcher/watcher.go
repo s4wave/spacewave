@@ -171,21 +171,13 @@ func (c *Controller) start(ctx context.Context, disposed func()) (*bldr_project_
 	}
 
 	// Start the controller.
-	ctrl, _, ctrlRef, err := loader.WaitExecControllerRunning(
+	projCtrl, _, ctrlRef, err := loader.WaitExecControllerRunningTyped[*bldr_project_controller.Controller](
 		ctx,
 		c.GetBus(),
 		resolver.NewLoadControllerWithConfig(projCtrlConf),
 		disposed,
 	)
-	if err != nil {
-		return nil, nil, err
-	}
-	projCtrl, ok := ctrl.(*bldr_project_controller.Controller)
-	if !ok {
-		ctrlRef.Release()
-		return nil, nil, errors.New("project controller returned with unknown type")
-	}
-	return projCtrl, ctrlRef, nil
+	return projCtrl, ctrlRef, err
 }
 
 // loadProjectControllerConfig loads a merged copy of the project controller config.

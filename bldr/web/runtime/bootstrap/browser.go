@@ -45,11 +45,13 @@ func StartRuntimeStack(
 	b bus.Bus,
 	opts RuntimeStackOpts,
 ) (*RuntimeStack, error) {
+	// Make the browser runtime controller loadable.
 	if opts.StaticResolver != nil {
 		opts.StaticResolver.AddFactory(browser.NewFactory(b))
 	}
 
-	webRuntimeCtrli, _, webRuntimeRef, err := loader.WaitExecControllerRunning(
+	// Start the controller and wait for its runtime.
+	webRuntimeCtrl, _, webRuntimeRef, err := loader.WaitExecControllerRunningTyped[web_runtime.WebRuntimeController](
 		ctx,
 		b,
 		resolver.NewLoadControllerWithConfig(&browser.Config{
@@ -61,18 +63,14 @@ func StartRuntimeStack(
 	if err != nil {
 		return nil, errors.Wrap(err, "start web runtime controller")
 	}
-
-	webRuntimeCtrl, ok := webRuntimeCtrli.(web_runtime.WebRuntimeController)
-	if !ok {
-		webRuntimeRef.Release()
-		return nil, errors.New("web runtime controller does not implement WebRuntimeController")
-	}
 	rt, err := webRuntimeCtrl.GetWebRuntime(ctx)
 	if err != nil {
 		webRuntimeRef.Release()
 		return nil, errors.Wrap(err, "get web runtime")
 	}
 
+	// Refresh the browser's index cache, falling back to a direct refresh when
+	// the RPC fails.
 	stack := &RuntimeStack{
 		WebRuntime: rt,
 		rels:       []func(){webRuntimeRef.Release},
@@ -83,7 +81,6 @@ func StartRuntimeStack(
 		}
 		triggerBrowserIndexCacheRefresh(le)
 	}
-
 	return stack, nil
 }
 

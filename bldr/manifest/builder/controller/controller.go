@@ -186,7 +186,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 	// Track disposal and cancel the controller context on disposal.
 	var wasDisposed atomic.Bool
-	builderCtrlInter, _, ctrlRef, err := loader.WaitExecControllerRunning(
+	builderCtrl, _, ctrlRef, err := loader.WaitExecControllerRunningTyped[bldr_manifest_builder.Controller](
 		nctx,
 		c.bus,
 		resolver.NewLoadControllerWithConfigAndOpts(pconf, directive.ValueOptions{}, execBackoff),
@@ -205,19 +205,6 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 	defer ctrlRef.Release()
-
-	// Cast the running controller to a manifest builder controller.
-	builderCtrl, ok := builderCtrlInter.(bldr_manifest_builder.Controller)
-	if !ok {
-		err := errors.Errorf("builder must implement bldr_manifest_builder.Controller: %#v", builderCtrlInter)
-		c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
-			State:   ManifestBuilderLifecycleStateError,
-			Summary: "start builder controller",
-			Error:   err.Error(),
-		})
-		c.resultPromise.SetResult(nil, err)
-		return err
-	}
 
 	// Create the build owner and loop until the context ends.
 	var startupValidated bool

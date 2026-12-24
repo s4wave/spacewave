@@ -175,7 +175,8 @@ func (c *Controller) Execute(ctx context.Context) (rerr error) {
 
 	// forward RPC service ids with the HostServiceID to the devtool
 	// The controller forwards LookupRpcClient<devtool/*>.
-	fwdDevtoolCtrlI, _, fwdDevtoolRpcRef, err := loader.WaitExecControllerRunning(ctx, b, resolver.NewLoadControllerWithConfig(&stream_srpc_client_controller.Config{
+	// Its controller also makes the calls without service prefix stripping.
+	fwdDevtoolCtrl, _, fwdDevtoolRpcRef, err := loader.WaitExecControllerRunningTyped[*stream_srpc_client_controller.Controller](ctx, b, resolver.NewLoadControllerWithConfig(&stream_srpc_client_controller.Config{
 		Client: &stream_srpc_client.Config{
 			ServerPeerIds:    []string{devtoolInfo.GetDevtoolPeerId()},
 			PerServerBackoff: devtoolBackoff,
@@ -189,9 +190,6 @@ func (c *Controller) Execute(ctx context.Context) (rerr error) {
 		return err
 	}
 	defer fwdDevtoolRpcRef.Release()
-
-	// Keep the devtool controller for calls without service prefix stripping.
-	fwdDevtoolCtrl := fwdDevtoolCtrlI.(*stream_srpc_client_controller.Controller)
 
 	// forward LookupVolume directives via RPC to the devtool
 	devtoolVolumeInfo := devtoolInfo.GetDevtoolVolumeInfo()
