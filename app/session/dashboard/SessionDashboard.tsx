@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useReducer,
@@ -972,7 +973,8 @@ function DashboardCommandPalette({
 
   const hasSpaces = recentSpaces.length > 0
   const [query, setQuery] = useState('')
-  const showScrollCue = recentSpaces.length > 2 && query.length === 0
+  const [listRef, cueRef, spacesHidden] = useHiddenSpaces()
+  const showScrollCue = spacesHidden && query.length === 0
 
   const handleSpaceSelect = useCallback(
     (space: DashboardSpace) => {
@@ -1029,6 +1031,7 @@ function DashboardCommandPalette({
         onValueChange={setQuery}
       />
       <CommandList
+        ref={listRef}
         variant="transparent"
         className="very-short:sm:[&_[cmdk-list-sizer]]:grid very-short:sm:[&_[cmdk-list-sizer]]:grid-cols-2 very-short:sm:[&_[cmdk-list-sizer]]:items-start very-short:sm:[&_[cmdk-separator]]:hidden overscroll-y-contain"
       >
@@ -1065,6 +1068,7 @@ function DashboardCommandPalette({
       </CommandList>
       {showScrollCue && (
         <div
+          ref={cueRef}
           role="note"
           className="border-foreground/8 bg-background-card/80 text-foreground-alt/60 micro-ten flex h-7 shrink-0 items-center justify-center gap-1 border-t select-none"
         >
@@ -1074,6 +1078,35 @@ function DashboardCommandPalette({
       )}
     </Command>
   )
+}
+
+// useHiddenSpaces reports whether the last Space of the list starts out below
+// the room the list has. The room includes the scroll cue's own height, so
+// showing the cue cannot be the reason to keep it.
+function useHiddenSpaces() {
+  const [list, setList] = useState<HTMLElement | null>(null)
+  const cueRef = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState(false)
+  useEffect(() => {
+    if (!list) return
+    const measure = () => {
+      const room = list.clientHeight + (cueRef.current?.offsetHeight ?? 0)
+      const last = [
+        ...list.querySelectorAll('[cmdk-item][data-value^="space-"]'),
+      ].at(-1)
+      const bottom = last
+        ? last.getBoundingClientRect().bottom -
+          list.getBoundingClientRect().top +
+          list.scrollTop
+        : 0
+      setHidden(bottom > room + 1)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    for (const child of list.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [list])
+  return [setList, cueRef, hidden] as const
 }
 
 function getSpaceSourceLabel(source: string | undefined): string {

@@ -386,7 +386,49 @@ describe('SessionDashboard', () => {
     await Promise.resolve()
   })
 
-  it('shows an overflow cue and the owner-provided source for every space row', () => {
+  it('shows the scroll cue only while a Space is out of view', () => {
+    // Report each observed element at once, as a browser does after layout.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(readonly report: () => void) {}
+        observe() {
+          this.report()
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 0, 0, 0))
+    const spaces = ['Household', 'Studio', 'Trip'].map((name) => ({
+      id: name,
+      name,
+    }))
+    const dashboard = (
+      <SessionDashboard spaces={spaces} onQuickstartClick={vi.fn()} />
+    )
+
+    try {
+      const short = render(dashboard)
+      expect(screen.queryByRole('note')).toBeNull()
+      short.unmount()
+
+      rect.mockImplementation(function (this: Element) {
+        return new DOMRect(0, 0, 0, this.hasAttribute('cmdk-item') ? 400 : 0)
+      })
+      render(dashboard)
+      expect(screen.getByRole('note').textContent).toContain(
+        'Scroll to see all 3 spaces',
+      )
+    } finally {
+      rect.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows the owner-provided source for every space row', () => {
     const spaces = [
       {
         id: 'space-owned-drive',
@@ -415,9 +457,6 @@ describe('SessionDashboard', () => {
       />,
     )
 
-    expect(screen.getByRole('note').textContent).toContain(
-      'Scroll to see all 3 spaces',
-    )
     for (const { name, expectedSource } of spaces) {
       const row = screen.getByText(name).closest('[cmdk-item]')
       expect(row).not.toBeNull()
