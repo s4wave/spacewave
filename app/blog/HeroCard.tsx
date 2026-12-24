@@ -19,11 +19,8 @@ export function HeroCard({ post }: HeroCardProps) {
   }, [navigate, post.url])
 
   return (
-    <article className="border-foreground/8 bg-background-card/20 group relative cursor-pointer overflow-hidden rounded-2xl border transition duration-300 hover:-translate-y-0.5 hover:border-white/12">
-      {/* Subtle gradient glow on hover */}
-      <div className="from-brand/5 pointer-events-none absolute inset-0 bg-gradient-to-br via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-
-      <div className="relative flex flex-col gap-6 p-6 @lg:flex-row @lg:items-start @lg:gap-10 @lg:p-10">
+    <article className="border-foreground/8 bg-background-card/50 group relative cursor-pointer overflow-hidden rounded-xl border transition duration-300 hover:-translate-y-0.5 hover:border-white/12">
+      <div className="relative flex flex-col gap-6 p-6 @lg:flex-row @lg:items-start @lg:gap-10 @lg:p-8">
         {/* Content */}
         <div className="flex-1">
           <div className="mb-4 flex flex-wrap gap-2">
@@ -46,7 +43,7 @@ export function HeroCard({ post }: HeroCardProps) {
             {post.summary}
           </p>
 
-          <div className="text-brand flex items-center gap-2 text-sm font-medium opacity-0 transition duration-300 group-hover:opacity-100">
+          <div className="text-brand flex items-center gap-2 text-sm font-medium">
             Read post
             <LuArrowRight
               aria-hidden

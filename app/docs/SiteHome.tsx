@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { LuArrowRight, LuBookOpen, LuArrowLeft } from 'react-icons/lu'
+import { LuArrowRight, LuArrowLeft } from 'react-icons/lu'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { siteDefs } from './sections.js'
 import type { DocSection } from './types.js'
@@ -63,6 +63,9 @@ const siteHomePaths: Record<
   ],
 }
 
+// sectionPreviewPages is how many page titles a section card shows.
+const sectionPreviewPages = 3
+
 // SiteHomeProps defines the props for SiteHome.
 interface SiteHomeProps {
   siteId: string
@@ -106,36 +109,46 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
         <h1 className="text-foreground mb-3 text-2xl font-semibold tracking-tight @lg:text-3xl">
           {site?.label ?? siteId}
         </h1>
-        <p className="text-foreground-alt text-sm leading-relaxed @lg:text-base">
+        <p className="text-foreground-alt text-sm leading-relaxed text-pretty @lg:text-base">
           {site?.description}
         </p>
       </header>
 
       {startPaths.length > 0 && (
-        <div className="mb-10 grid gap-4 @lg:grid-cols-3">
-          {startPaths.map((path) => (
-            <button
-              type="button"
-              key={path.url}
-              onClick={() => goToPage(path.url)}
-              className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-start gap-3 rounded-xl border p-5 text-left transition-colors duration-200"
-            >
-              <h2 className="text-foreground text-base font-semibold">
-                {path.title}
-              </h2>
-              <p className="text-foreground-alt/70 text-sm leading-relaxed">
-                {path.summary}
-              </p>
-              <span className="text-brand group-hover:text-brand-highlight mt-auto flex items-center gap-1.5 text-xs font-medium transition-colors">
-                Open
-                <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
-              </span>
-            </button>
-          ))}
-        </div>
+        <section className="mb-12">
+          <h2 className="text-foreground mb-4 text-lg leading-snug font-semibold">
+            Start here
+          </h2>
+          <div className="grid gap-4 @lg:grid-cols-3">
+            {startPaths.map((path) => (
+              <button
+                type="button"
+                key={path.url}
+                onClick={() => goToPage(path.url)}
+                className="border-foreground/8 bg-background-card/50 hover:border-foreground/15 group flex cursor-pointer flex-col items-start gap-2 rounded-lg border p-5 text-left transition-colors duration-200"
+              >
+                <h3 className="text-foreground text-base leading-snug font-semibold">
+                  {path.title}
+                </h3>
+                <p className="text-foreground-alt/70 text-sm leading-relaxed">
+                  {path.summary}
+                </p>
+                <span className="text-brand group-hover:text-brand-highlight mt-auto flex items-center gap-1.5 pt-2 text-xs font-medium transition-colors">
+                  Open
+                  <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
-      <div className="grid gap-5 @lg:grid-cols-2 @5xl:grid-cols-3">
+      {startPaths.length > 0 && (
+        <h2 className="text-foreground mb-4 text-lg leading-snug font-semibold">
+          All sections
+        </h2>
+      )}
+      <div className="grid gap-4 @lg:grid-cols-2 @5xl:grid-cols-3">
         {sections.map((section) => {
           const firstPage = section.pages[0]
           return (
@@ -144,24 +157,23 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
               key={section.id}
               onClick={() => firstPage && goToPage(firstPage.url)}
               disabled={!firstPage}
-              className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-start gap-3 rounded-xl border p-6 text-left transition-colors duration-200 disabled:cursor-default disabled:opacity-50"
+              className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 group flex cursor-pointer flex-col items-start gap-3 rounded-lg border p-5 text-left transition-colors duration-200 disabled:cursor-default disabled:opacity-50"
             >
-              <div className="bg-brand/10 text-brand flex size-10 items-center justify-center rounded-lg">
-                <LuBookOpen className="size-5" />
-              </div>
-              <h2 className="text-foreground text-lg font-semibold">
+              <h3 className="text-foreground text-base leading-snug font-semibold">
                 {section.label}
-              </h2>
-              <p className="text-foreground-alt/70 text-sm leading-relaxed">
+              </h3>
+              <ul className="text-foreground-alt/70 flex flex-col gap-1.5 text-sm">
+                {section.pages.slice(0, sectionPreviewPages).map((page) => (
+                  <li key={page.url}>{page.title}</li>
+                ))}
+              </ul>
+              <span className="text-brand group-hover:text-brand-highlight mt-auto flex items-center gap-1.5 pt-1 text-xs font-medium transition-colors">
                 {section.pages.length}{' '}
                 {section.pages.length === 1 ? 'page' : 'pages'}
-              </p>
-              {firstPage && (
-                <span className="text-brand group-hover:text-brand-highlight mt-auto flex items-center gap-1.5 text-xs font-medium transition-colors">
-                  Get started
+                {firstPage && (
                   <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
-                </span>
-              )}
+                )}
+              </span>
             </button>
           )
         })}

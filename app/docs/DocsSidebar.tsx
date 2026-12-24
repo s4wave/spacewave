@@ -73,13 +73,13 @@ export function DocsSidebar({ sections, currentDoc }: DocsSidebarProps) {
         </button>
 
         {categories.map((cat) => (
-          <div key={cat.name} className="mb-4">
-            <h2 className="text-foreground-alt/60 tracking-brand-spaced mb-1.5 px-2 text-xs font-semibold uppercase">
+          <div key={cat.name} className="mb-6">
+            <h2 className="text-foreground-alt/60 tracking-brand-spaced mb-3 px-2 text-xs font-medium uppercase">
               {cat.name}
             </h2>
             {cat.sections.map((section) => (
-              <div key={`${section.site}/${section.id}`} className="mb-2.5">
-                <h3 className="text-foreground-alt/60 tracking-brand-spaced mb-1 px-2 text-xs font-medium uppercase">
+              <div key={`${section.site}/${section.id}`} className="mb-4">
+                <h3 className="text-foreground mb-1 px-2 text-xs font-semibold">
                   {section.label}
                 </h3>
                 <ul className="flex flex-col">

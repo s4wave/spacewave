@@ -27,7 +27,7 @@ export function BlogIndex({ posts }: BlogIndexProps) {
       <button
         type="button"
         onClick={goHome}
-        className="text-foreground-alt hover:text-brand absolute top-4 left-4 z-20 flex items-center gap-2 text-sm transition-colors"
+        className="text-foreground-alt hover:text-brand absolute top-6 left-4 z-20 flex items-center gap-2 text-sm transition-colors @lg:left-8"
       >
         <LuArrowLeft className="size-4" />
         <span className="select-none">Back to home</span>
@@ -38,7 +38,7 @@ export function BlogIndex({ posts }: BlogIndexProps) {
         <h1 className="text-foreground mb-5 text-center text-4xl font-semibold tracking-tight @lg:text-5xl">
           Spacewave Blog
         </h1>
-        <p className="text-foreground-alt mx-auto max-w-xl text-center text-sm leading-relaxed font-light @lg:text-base">
+        <p className="text-foreground-alt mx-auto max-w-xl text-center text-base leading-relaxed text-balance @lg:text-lg">
           Development updates, release announcements, and technical deep dives.
         </p>
 
@@ -50,10 +50,7 @@ export function BlogIndex({ posts }: BlogIndexProps) {
         </div>
       </header>
 
-      {/* Gradient separator */}
-      <div className="bg-foreground/7 relative z-10 mx-auto h-px w-full max-w-5xl" />
-
-      <main className="relative z-10 mx-auto w-full max-w-5xl px-4 pt-10 pb-20 @lg:px-8">
+      <main className="relative z-10 mx-auto w-full max-w-5xl px-4 pt-4 pb-20 @lg:px-8">
         {/* Featured post */}
         {latest && (
           <section className="mb-14">
@@ -64,12 +61,9 @@ export function BlogIndex({ posts }: BlogIndexProps) {
         {/* Post list */}
         {rest.length > 0 && (
           <section>
-            <div className="mb-6 flex items-center gap-3">
-              <h2 className="text-foreground text-sm font-semibold tracking-wide uppercase">
-                More posts
-              </h2>
-              <div className="bg-foreground/7 h-px flex-1" />
-            </div>
+            <h2 className="text-foreground mb-4 text-xl leading-snug font-semibold tracking-tight">
+              More posts
+            </h2>
             <PostList posts={rest} />
           </section>
         )}

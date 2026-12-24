@@ -96,7 +96,7 @@ export function DocsLayout({
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(
     null,
   )
-  const maxWidth = contentWidth === 'wide' ? 'max-w-5xl' : 'max-w-3xl'
+  const maxWidth = contentWidth === 'wide' ? 'max-w-5xl' : 'max-w-2xl'
 
   return (
     <div
