@@ -59,18 +59,7 @@ var notEnrolledInAnySlice = []string{
 	// These fell behind the app and need repair before a slice can run them.
 	"TestGoScriptChatQuickstartMessagingParity",
 	"TestGoScriptCliTerminalCommands",
-	"TestGoScriptDeviceQuickstartOpensDurableComputersDashboard",
-	"TestGoScriptDeviceViewerPresentationSmoke",
-	"TestGoScriptDriveBrowserLayoutDropReloadUIParity",
-	"TestGoScriptFSHandleBrowserResourceOperations",
-	"TestGoScriptObjectLayoutRuntimeParity",
-	"TestGoScriptQuickstartSpaceDirectRouteMountGate",
-	"TestGoScriptUnixFSLargeMultiFileDropCompletes",
 	"TestSpaceCollectionsPlugin",
-	"TestQuickstartDriveUploadBudgetProfiles",
-	"TestQuickstartKvEditPersistsAfterReload",
-	"TestQuickstartSqlRunCreatesLinkedQueryResult",
-	"TestQuickstartSqlWorkbenchPinsPersistAfterReload",
 	"TestSharedWorkerOpfsReturnGate",
 	// This persistent-context regression targets macOS WebKit. Linux WebKit
 	// connects its runtime but does not expose the app debug root this test uses.

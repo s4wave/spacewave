@@ -504,13 +504,13 @@ jobs:
             timeout_minutes: 30
             job_timeout_minutes: 50
           - name: drive-ui
-            run: '^Test(GoScriptDriveAccountDeleteRemovesVolume|GoScriptDriveBrowserMoveDragDeleteUIParity|GoScriptObjectLayoutSeedModelParity|GoScriptProjectedExportDownloadBrowserParity|GoScriptQuickstartDriveDirectRouteMountGate|GoScriptQuickstartDrivePerformanceProof|GoScriptSharedObjectDirectRouteBodyMountGate|QuickstartDriveSplitTabNavigation)$'
-            timeout_minutes: 30
-            job_timeout_minutes: 50
+            run: '^Test(GoScriptDriveAccountDeleteRemovesVolume|GoScriptDriveBrowserLayoutDropReloadUIParity|GoScriptDriveBrowserMoveDragDeleteUIParity|GoScriptFSHandleBrowserResourceOperations|GoScriptObjectLayoutRuntimeParity|GoScriptObjectLayoutSeedModelParity|GoScriptProjectedExportDownloadBrowserParity|GoScriptQuickstartDriveDirectRouteMountGate|GoScriptQuickstartDrivePerformanceProof|GoScriptQuickstartSpaceDirectRouteMountGate|GoScriptSharedObjectDirectRouteBodyMountGate|GoScriptUnixFSLargeMultiFileDropCompletes|QuickstartDriveSplitTabNavigation|QuickstartDriveUploadBudgetProfiles)$'
+            timeout_minutes: 45
+            job_timeout_minutes: 65
           - name: object-types
-            run: '^Test(GoScriptBlogDynamicQuickstartRetainedStateParity|GoScriptCanvasQuickstartScenario|GoScriptGitQuickstartLocalCreateReloadParity|GoScriptNotesDynamicQuickstartsParity|NotebookSavedViewsAcrossClients)$'
-            timeout_minutes: 30
-            job_timeout_minutes: 50
+            run: '^Test(GoScriptBlogDynamicQuickstartRetainedStateParity|GoScriptCanvasQuickstartScenario|GoScriptDeviceQuickstartOpensDurableComputersDashboard|GoScriptDeviceViewerPresentationSmoke|GoScriptGitQuickstartLocalCreateReloadParity|GoScriptNotesDynamicQuickstartsParity|NotebookSavedViewsAcrossClients|QuickstartKvEditPersistsAfterReload|QuickstartSqlRunCreatesLinkedQueryResult|QuickstartSqlWorkbenchPinsPersistAfterReload)$'
+            timeout_minutes: 45
+            job_timeout_minutes: 65
           - name: pairing-desktop
             run: '^TestPairingBrowserDesktopJourney$'
             electron: true
