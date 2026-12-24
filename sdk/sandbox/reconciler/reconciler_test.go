@@ -5,6 +5,7 @@ package s4wave_sandbox_reconciler
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,8 @@ type fakeSandboxRuntime struct {
 	restoreErr error
 	// stopFail fails the first N Stop calls to simulate a busy mount.
 	stopFail int
+	// stopped closes on the first Stop that succeeds, when non-nil.
+	stopped chan struct{}
 	// attachFail fails the first N Attach calls to simulate GuestBridge boot lag.
 	attachFail int
 	// attaches counts Attach calls.
@@ -89,12 +92,22 @@ func (f *fakeSandboxRuntime) Stop(_ context.Context, _ string) (*forge_runtime.C
 	shouldFail := f.stopFail > 0
 	if shouldFail {
 		f.stopFail--
+	} else if f.stopped != nil {
+		close(f.stopped)
+		f.stopped = nil
 	}
 	f.mtx.Unlock()
 	if shouldFail {
 		return &forge_runtime.CleanupReceipt{}, errors.New("unmount root: device or resource busy")
 	}
 	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
+}
+
+// failStops makes the next n Stop calls fail.
+func (f *fakeSandboxRuntime) failStops(n int) {
+	f.mtx.Lock()
+	f.stopFail = n
+	f.mtx.Unlock()
 }
 
 // Attach returns a live virtual display Session for ATTACHMENT_KIND_DISPLAY,
@@ -599,9 +612,44 @@ func TestReconcilerResolvesUnixfsCursors(t *testing.T) {
 	}
 }
 
+// unreliableEngine fails World reads on request to simulate a transient error.
+type unreliableEngine struct {
+	world.Engine
+	// failOpen fails NewTransaction for a read.
+	failOpen atomic.Bool
+	// failRead fails each object read inside a read transaction.
+	failRead atomic.Bool
+}
+
+// NewTransaction opens a transaction unless a read was asked to fail.
+func (e *unreliableEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
+	// Fail the open of a read.
+	if !write && e.failOpen.Load() {
+		return nil, errors.New("open read transaction: connection reset")
+	}
+
+	// Open the transaction and fail its object reads when asked.
+	tx, err := e.Engine.NewTransaction(ctx, write)
+	if err != nil || write || !e.failRead.Load() {
+		return tx, err
+	}
+	return &unreliableTx{Tx: tx}, nil
+}
+
+// unreliableTx is a read transaction whose object reads fail.
+type unreliableTx struct {
+	world.Tx
+}
+
+// GetObject always fails.
+func (*unreliableTx) GetObject(context.Context, string) (world.ObjectState, bool, error) {
+	return nil, false, errors.New("read object: connection reset")
+}
+
 // TestReconcilerStopsDeletedSandbox verifies one pass stops a running sandbox
-// whose object was deleted, retries a stop that failed, and starts a new
-// object created under the key of a deleted one.
+// whose object was deleted, a failed read stops nothing, a stop that failed is
+// retried, and a new object created under the key of a deleted one starts its
+// own instance and never uses the old one.
 func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 	// Set up an in-memory World.
 	ctx := t.Context()
@@ -623,12 +671,14 @@ func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
-	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	engine := &unreliableEngine{Engine: tb.Engine}
+	reconciler := New(le, nil, engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
 	t.Cleanup(func() { reconciler.Close(context.Background()) })
 
-	// create applies the ops that create and boot the sandbox at now.
+	// create applies the ops that create the sandbox and request state at now.
 	const objKey = "sandbox/deleted-1"
-	create := func(now time.Time) {
+	const booting = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING
+	create := func(now time.Time, state s4wave_sandbox.SandboxLifecycleState) {
 		t.Helper()
 		for _, op := range []world.Operation{
 			s4wave_sandbox.NewCreateSandboxOp(objKey, objKey, &forge_sandbox.SandboxSpec{
@@ -637,7 +687,7 @@ func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 				MilliCpu:       1000,
 				MemoryBytes:    256 << 20,
 			}, "", now),
-			s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, "", false, now),
+			s4wave_sandbox.NewSetSandboxStateOp(objKey, state, "", false, now),
 		} {
 			if _, _, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil {
 				t.Fatalf("ApplyWorldOp(%s): %v", op.TypeID(), err)
@@ -653,13 +703,16 @@ func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 		}
 	}
 
-	// pass runs one reconcile pass and checks the calls made so far and
-	// whether an instance is still tracked.
-	pass := func(step string, wantStarts, wantStops int, wantActive bool) {
+	// pass runs one reconcile pass and checks whether it failed, the calls made
+	// so far and whether an instance is still tracked.
+	pass := func(step string, wantErr bool, wantStarts, wantStops int, wantActive bool) {
+		// Run the pass.
 		t.Helper()
-		if _, err := reconciler.ReconcilePass(ctx); err != nil {
-			t.Fatalf("%s: ReconcilePass: %v", step, err)
+		if _, err := reconciler.ReconcilePass(ctx); (err != nil) != wantErr {
+			t.Fatalf("%s: ReconcilePass: %v, want error %v", step, err, wantErr)
 		}
+
+		// Compare the backend's calls and the tracked instance.
 		fakeRT.mtx.Lock()
 		starts, stops := fakeRT.starts, fakeRT.stops
 		fakeRT.mtx.Unlock()
@@ -672,29 +725,100 @@ func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 		}
 	}
 
-	// A deleted object's instance stops in the next pass, and only once.
+	// A read that fails leaves a live sandbox running.
 	now := time.Now().UTC()
-	create(now)
-	pass("boot", 1, 0, true)
+	create(now, booting)
+	pass("boot", false, 1, 0, true)
+	engine.failOpen.Store(true)
+	pass("failed open", true, 1, 0, true)
+	engine.failOpen.Store(false)
+
+	// So does a read that fails partway.
+	engine.failRead.Store(true)
+	pass("failed read", true, 1, 0, true)
+	engine.failRead.Store(false)
+	pass("read recovered", false, 1, 0, true)
+
+	// A deleted object's instance stops in the first pass that reads the World,
+	// and only once.
 	remove()
-	pass("delete", 1, 1, false)
-	pass("after delete", 1, 1, false)
+	engine.failOpen.Store(true)
+	pass("failed open after delete", true, 1, 0, true)
+	engine.failOpen.Store(false)
+	pass("delete", false, 1, 1, false)
+	pass("after delete", false, 1, 1, false)
 
 	// A stop that fails keeps the instance for the next pass.
-	create(now.Add(time.Second))
-	pass("boot again", 2, 1, true)
-	fakeRT.mtx.Lock()
-	fakeRT.stopFail = 1
-	fakeRT.mtx.Unlock()
+	create(now.Add(time.Second), booting)
+	pass("boot again", false, 2, 1, true)
+	fakeRT.failStops(1)
 	remove()
-	pass("failed stop", 2, 2, true)
-	pass("retried stop", 2, 3, false)
+	pass("failed stop", true, 2, 2, true)
+	pass("retried stop", false, 2, 3, false)
 
 	// An object created under a deleted key before the pass replaces the old
 	// instance with its own.
-	create(now.Add(2 * time.Second))
-	pass("boot before replacement", 3, 3, true)
+	create(now.Add(2*time.Second), booting)
+	pass("boot before replacement", false, 3, 3, true)
 	remove()
-	create(now.Add(3 * time.Second))
-	pass("replacement", 4, 4, true)
+	create(now.Add(3*time.Second), booting)
+	pass("replacement", false, 4, 4, true)
+
+	// Replace the object while its instance fails to stop.
+	fakeRT.failStops(1)
+	remove()
+	create(now.Add(4*time.Second), s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING)
+	pass("replacement after failed stop", true, 4, 5, true)
+
+	// Require that the replacement did not snapshot the old instance.
+	fakeRT.mtx.Lock()
+	snapshots := fakeRT.snapshots
+	fakeRT.mtx.Unlock()
+	if snapshots != 0 {
+		t.Fatalf("snapshots = %d, want none of the deleted object's instance", snapshots)
+	}
+	pass("old instance stopped", false, 4, 6, false)
+}
+
+// TestReconcilerRunRetriesFailedStop verifies Run stops a deleted sandbox whose
+// first stop failed, although the World does not change again.
+func TestReconcilerRunRetriesFailedStop(t *testing.T) {
+	// Set up an in-memory World.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.StandardLogger())
+	btb, err := hydra_testbed.NewTestbed(ctx, le, hydra_testbed.WithVerbose(false))
+	if err != nil {
+		t.Fatalf("hydra testbed: %v", err)
+	}
+	t.Cleanup(btb.Release)
+	tb, err := world_testbed.NewTestbed(btb, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatalf("world testbed: %v", err)
+	}
+	t.Cleanup(tb.Release)
+
+	// Track an instance whose object is absent and whose first stop fails.
+	stopped := make(chan struct{})
+	fakeRT := &fakeSandboxRuntime{stopFail: 1, stopped: stopped}
+	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	reconciler.active["sandbox/gone"] = &managedSandbox{objectKey: "sandbox/gone", runtimeID: "gone-g1", runtime: fakeRT}
+
+	// Run until the retry stops the instance.
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reconciler.Run(runCtx)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(20 * time.Second):
+		t.Error("deleted sandbox was not stopped again")
+	}
+	cancel()
+	<-done
 }

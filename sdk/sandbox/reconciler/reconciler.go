@@ -200,7 +200,10 @@ func (r *Reconciler) Run(ctx context.Context) {
 	if r == nil || r.registry == nil || r.engine == nil || r.ws == nil {
 		return
 	}
-	var lastSeqno uint64
+	var (
+		lastSeqno uint64
+		failures  uint
+	)
 	for {
 		// Read the current World seqno and reconcile all spacewave/sandbox objects.
 		seqno, err := r.ReconcilePass(ctx)
@@ -211,23 +214,46 @@ func (r *Reconciler) Run(ctx context.Context) {
 			lastSeqno = seqno
 		}
 
-		// Block on the next World seqno advance or a Worker declaration update.
-		if !r.waitForNextPass(ctx, lastSeqno+1) {
+		// Retry a failed pass with backoff. The World may never change again, and
+		// the pass may have been the one that stops a deleted sandbox.
+		var retryAfter time.Duration
+		if err != nil {
+			retryAfter = min(time.Second<<min(failures, 6), time.Minute)
+			failures++
+		} else {
+			failures = 0
+		}
+
+		// Block on the next World seqno advance, a Worker declaration update, or
+		// the retry of a failed pass.
+		if !r.waitForNextPass(ctx, lastSeqno+1, retryAfter) {
 			return
 		}
 	}
 }
 
 // waitForNextPass blocks until the World reaches nextSeqno, a declaration
-// update arrives on wakeCh, or ctx is cancelled.
-func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64) bool {
-	// Cancel WaitSeqno early if a local Worker declaration update arrives.
+// update arrives on wakeCh, a nonzero retryAfter elapses, or ctx is cancelled.
+// It returns false when the reconciler must exit.
+func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retryAfter time.Duration) bool {
+	// Arm the retry of a failed pass; a nil channel never fires.
+	var retryCh <-chan time.Time
+	if retryAfter != 0 {
+		//gostyle:timer backoff
+		timer := time.NewTimer(retryAfter)
+		defer timer.Stop()
+		retryCh = timer.C
+	}
+
+	// Cancel WaitSeqno early for a retry or a local Worker declaration update.
 	waitCtx, cancelWait := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		select {
 		case <-r.wakeCh:
+			cancelWait()
+		case <-retryCh:
 			cancelWait()
 		case <-waitCtx.Done():
 		}
@@ -263,7 +289,9 @@ func (r *Reconciler) Close(ctx context.Context) {
 
 // ReconcilePass reads every spacewave/sandbox object at the current World head,
 // stops each running instance whose object was deleted, and drives any pending
-// desired-state transition.
+// desired-state transition. A failed read stops nothing, since it does not show
+// that an object is gone. An error means the pass must run again even if the
+// World does not change.
 func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 	// Open a read transaction to snapshot all spacewave/sandbox objects.
 	tx, err := r.engine.NewTransaction(ctx, false)
@@ -282,7 +310,7 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 
 	// Stop the instances of deleted objects first, which frees their capacity
 	// and lets a new object under the same key start in this pass.
-	r.stopDeleted(ctx, keys, sandboxes)
+	stopErr := r.stopDeleted(ctx, keys, sandboxes)
 
 	// Reconcile each sandbox whose desired state differs from observed state.
 	for i, sb := range sandboxes {
@@ -291,15 +319,16 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 		}
 		r.reconcileSandbox(ctx, keys[i], sb)
 	}
-	return seqno, nil
+	return seqno, stopErr
 }
 
 // stopDeleted stops every active instance whose object is absent from keys, or
 // was replaced by an object created later under the same key. keys and
 // sandboxes are the complete list one successful World read returned. An
-// instance that does not stop stays active, so the next pass tries it again.
-// It costs one map entry per object and no World reads or writes.
-func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes []*s4wave_sandbox.Sandbox) {
+// instance that does not stop stays active, so the next pass tries it again,
+// and stopDeleted returns an error that names it. It costs one map entry per
+// object and no World reads or writes.
+func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes []*s4wave_sandbox.Sandbox) error {
 	// Index the objects that exist.
 	live := make(map[string]*s4wave_sandbox.Sandbox, len(keys))
 	for i, key := range keys {
@@ -329,14 +358,20 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 	r.mtx.Unlock()
 
 	// Stop them outside the lock and keep the ones that did not stop.
+	var running []string
 	for _, inst := range deleted {
 		r.le.WithField("sandbox", inst.objectKey).Info("stopping sandbox whose object was deleted")
 		if !r.teardownInstance(ctx, inst) {
 			r.mtx.Lock()
 			r.active[inst.objectKey] = inst
 			r.mtx.Unlock()
+			running = append(running, inst.objectKey)
 		}
 	}
+	if len(running) != 0 {
+		return errors.Errorf("deleted sandboxes did not stop: %s", strings.Join(running, ", "))
+	}
+	return nil
 }
 
 // reconcileSandbox executes one desired-state transition for objKey when needed.
@@ -347,6 +382,12 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 	r.mtx.Lock()
 	inst := r.active[objKey]
 	r.mtx.Unlock()
+
+	// Leave the object alone while the instance of a deleted object with the same
+	// key still runs, so it cannot snapshot or adopt that instance's files.
+	if inst != nil && !inst.createdAt.EqualVT(sb.GetCreatedAt()) {
+		return
+	}
 
 	// Dispatch the requested lifecycle transition.
 	switch desired {
