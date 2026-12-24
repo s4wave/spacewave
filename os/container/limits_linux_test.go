@@ -370,9 +370,9 @@ func TestRunInNamespaceLimits(t *testing.T) {
 			if c := res.Cleanup; !c.RuntimeStopped || !c.UnmountedRoot || c.Error != "" {
 				t.Fatalf("cleanup = %+v", c)
 			}
-			path := filepath.Join(DefaultCgroupParent, spec.Name+"."+strconv.Itoa(os.Getpid()))
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Fatalf("cgroup after the run: %v, want not exist", err)
+			left, err := filepath.Glob(filepath.Join(DefaultCgroupParent, spec.Name+"-*."+strconv.Itoa(os.Getpid())))
+			if err != nil || len(left) != 0 {
+				t.Fatalf("cgroups after the run = %v, %v, want none", left, err)
 			}
 		})
 	}

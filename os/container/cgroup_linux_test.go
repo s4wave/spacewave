@@ -46,8 +46,9 @@ func TestContainerCgroupLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(parent, "space_box."+strconv.Itoa(os.Getpid())); cg.path != want {
-		t.Fatalf("path = %q, want %q", cg.path, want)
+	pattern := filepath.Join(parent, "space_box-*."+strconv.Itoa(os.Getpid()))
+	if ok, err := filepath.Match(pattern, cg.path); err != nil || !ok {
+		t.Fatalf("path = %q, want a match of %q", cg.path, pattern)
 	}
 	for file, want := range map[string]string{"cpu.max": "150000 100000", "memory.max": "67108864"} {
 		raw, err := os.ReadFile(filepath.Join(cg.path, file))
@@ -65,6 +66,18 @@ func TestContainerCgroupLimits(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("cgroup no daemon named: %v, want it kept", err)
 		}
+	}
+
+	// Give a second container of the same name its own cgroup.
+	twin, err := newContainerCgroup(parent, "space/box", 1500, 64<<20)
+	if err != nil {
+		t.Fatalf("second container of one name: %v", err)
+	}
+	if err := twin.remove(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cg.path); err != nil {
+		t.Fatalf("first cgroup after the second was removed: %v", err)
 	}
 
 	// Remove fails while the cgroup has a child, and works once it does not.

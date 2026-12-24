@@ -60,8 +60,9 @@ func CheckCgroupLimits() error {
 // and memory limits. A zero limit leaves that resource unlimited. An empty
 // parent selects DefaultCgroupParent.
 //
-// The directory name ends in this process's ID, so two daemons that run a
-// container of the same name never share or remove each other's cgroup.
+// The directory name has a random part, so containers of the same name, such as
+// those of two Spaces, each get their own cgroup. It ends in this process's ID,
+// so a later daemon can tell which cgroups were left by one that died.
 func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*containerCgroup, error) {
 	// Give the parent's children the two controllers.
 	if parent == "" {
@@ -73,10 +74,11 @@ func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*con
 	removeDeadCgroups(parent)
 
 	// Create the container's cgroup.
-	cg := &containerCgroup{path: filepath.Join(parent, cgroupName(name)+"."+strconv.Itoa(os.Getpid()))}
-	if err := os.Mkdir(cg.path, 0o755); err != nil {
+	path, err := os.MkdirTemp(parent, cgroupName(name)+"-*."+strconv.Itoa(os.Getpid()))
+	if err != nil {
 		return nil, err
 	}
+	cg := &containerCgroup{path: path}
 
 	// Write the limits before any process enters it. Without swap, a container
 	// past its memory limit is reclaimed or killed instead of paging the host.
