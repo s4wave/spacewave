@@ -18,10 +18,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/pkg/errors"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	validate "github.com/s4wave/spacewave/bldr/project/validate"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -134,10 +137,24 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			viewMod, err := fs.ReadFile(unixfs_iofs.NewFS(ctx, assets), "modules/1.mjs")
+
+			// Find the view as the plugin host does: by its source path in the web
+			// manifest.
+			webManifest, err := fs.ReadFile(unixfs_iofs.NewFS(ctx, assets), bldr_plugin.PluginWebManifestPath)
 			if err != nil {
 				return err
 			}
+			viewFile := fastjson.GetString(webManifest, validate.SpaceAppViewEntryPath, "file")
+			if viewFile == "" {
+				return errors.Errorf("web manifest does not name the view: %s", webManifest)
+			}
+			viewMod, err := fs.ReadFile(unixfs_iofs.NewFS(ctx, assets), bldr_plugin.PluginWebAssetsDir+viewFile)
+			if err != nil {
+				return err
+			}
+
+			// Check that the entrypoint starts the backend, and that neither leaves
+			// an import that QuickJS cannot resolve.
 			entryText := string(entry)
 			if !strings.Contains(entryText, "/assets/modules/0.mjs") {
 				return errors.New("dist entrypoint missing backend module path")

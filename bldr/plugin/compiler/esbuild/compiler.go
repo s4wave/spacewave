@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/esbuild/pkg/api"
+	"github.com/aperturerobotics/fastjson"
 	"github.com/go-git/go-billy/v6"
 	"github.com/go-git/go-billy/v6/memfs"
 	"github.com/go-git/go-billy/v6/util"
@@ -22,6 +24,7 @@ import (
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	platform "github.com/s4wave/spacewave/bldr/platform"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	"github.com/s4wave/spacewave/bldr/project/bunlock"
 	bundler "github.com/s4wave/spacewave/bldr/web/bundler"
@@ -90,7 +93,7 @@ func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, sou
 			return nil, errors.Errorf("unknown js module kind: %s", mod.GetKind())
 		}
 		conf.Assets = append(conf.Assets, &bundle.EsbuildBundleEntrypoint{
-			InputPath: path.Clean(mod.GetPath()), OutputPath: "modules/" + strconv.Itoa(i),
+			InputPath: path.Clean(mod.GetPath()), OutputPath: moduleOutputPath(i, mod.GetKind()),
 		})
 	}
 
@@ -99,6 +102,17 @@ func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, sou
 		return nil, err
 	}
 	return &Compiler{le: le, bus: b, source: source, dependencies: dependencies, config: conf, repository: plugin.CloneVT(), entrypoint: entrypoint}, nil
+}
+
+// moduleOutputPath returns the assets path of repository module i, without its
+// extension. A frontend module goes in the web build directory, where the plugin
+// host looks up the views that a backend registers.
+func moduleOutputPath(i int, kind js.JsModuleKind) string {
+	name := "modules/" + strconv.Itoa(i)
+	if kind == js.JsModuleKind_JS_MODULE_KIND_FRONTEND {
+		return bldr_plugin.PluginWebAssetsDir + name
+	}
+	return name
 }
 
 // NewSpaceAppCompiler constructs a compiler for a validated two-file Space app
@@ -179,6 +193,9 @@ func (c *Compiler) BuildManifest(ctx context.Context, args *builder.BuildManifes
 
 	// Use the host's shared entrypoint lifecycle for repository modules and views.
 	if c.repository != nil {
+		if err := c.writeWebManifest(assets); err != nil {
+			return nil, err
+		}
 		entrypoint, err := c.repositoryEntrypoint(assets)
 		if err != nil {
 			return nil, err
@@ -298,6 +315,24 @@ func (c *Compiler) Execute(ctx context.Context) error { return nil }
 // Close has no retained compiler resources to release.
 func (c *Compiler) Close() error { return nil }
 
+// writeWebManifest records the built file of each frontend module under its
+// source path, for the plugin host's ResolveWebEntry.
+func (c *Compiler) writeWebManifest(assets billy.Filesystem) error {
+	// Name each file relative to the web build directory.
+	var arena fastjson.Arena
+	entries := arena.NewObject()
+	for i, mod := range c.repository.GetModules() {
+		if mod.GetKind() != js.JsModuleKind_JS_MODULE_KIND_FRONTEND {
+			continue
+		}
+		file := strings.TrimPrefix(moduleOutputPath(i, mod.GetKind()), bldr_plugin.PluginWebAssetsDir) + ".mjs"
+		entry := arena.NewObject()
+		entry.Set("file", arena.NewString(file))
+		entries.Set(path.Clean(mod.GetPath()), entry)
+	}
+	return util.WriteFile(assets, bldr_plugin.PluginWebManifestPath, entries.MarshalTo(nil), 0o644)
+}
+
 // repositoryEntrypoint maps emitted assets to Bldr's existing runtime records.
 func (c *Compiler) repositoryEntrypoint(assets billy.Filesystem) (string, error) {
 	// Clone explicit entrypoints so generated entries never mutate caller state.
@@ -308,7 +343,7 @@ func (c *Compiler) repositoryEntrypoint(assets billy.Filesystem) (string, error)
 		if !mod.GetEntrypoint() {
 			continue
 		}
-		name := "modules/" + strconv.Itoa(i)
+		name := moduleOutputPath(i, mod.GetKind())
 		if mod.GetKind() == js.JsModuleKind_JS_MODULE_KIND_BACKEND {
 			conf.BackendEntrypoints = append(conf.BackendEntrypoints, &js.BackendEntrypoint{ImportPath: "/assets/" + name + ".mjs"})
 			continue

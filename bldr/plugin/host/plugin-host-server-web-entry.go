@@ -12,13 +12,6 @@ import (
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 )
 
-// webAssetsDir is the assets directory of the plugin's web build, and
-// webManifestPath its Vite manifest. The plugin compilers write both.
-const (
-	webAssetsDir    = "v/b/fe/"
-	webManifestPath = webAssetsDir + ".vite/manifest.json"
-)
-
 // ResolveWebEntry resolves a web module of the running build to the path a
 // browser imports it from. It reads the Vite manifest from the assets of the
 // manifest this plugin runs, never a newer revision, so the path names files
@@ -39,7 +32,7 @@ func (s *PluginHostServer) ResolveWebEntry(
 	artifactID := bldr_plugin.PluginArtifactID(s.pluginID, root)
 
 	// Read the build's web manifest and look up the entry.
-	data, err := s.readAssetFile(ctx, bldr_plugin.PluginAssetsFsId(artifactID), webManifestPath)
+	data, err := s.readAssetFile(ctx, bldr_plugin.PluginAssetsFsId(artifactID), bldr_plugin.PluginWebManifestPath)
 	if err != nil {
 		return nil, errors.Wrap(err, "read web manifest")
 	}
@@ -70,7 +63,7 @@ func resolveWebManifestEntry(data []byte, entry, artifactID string) (string, err
 	if file == "" {
 		return "", errors.Errorf("web entry %s is absent from the build manifest", entry)
 	}
-	return bldr_plugin.PluginAssetHTTPPath(artifactID, webAssetsDir+file), nil
+	return bldr_plugin.PluginAssetHTTPPath(artifactID, bldr_plugin.PluginWebAssetsDir+file), nil
 }
 
 // readAssetFile reads the file at filePath from the unixfs with the ID fsID.

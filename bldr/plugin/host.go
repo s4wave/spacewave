@@ -170,6 +170,15 @@ func PluginDistHTTPPath(pluginID, httpPath string) string {
 	return sb.String()
 }
 
+// PluginWebAssetsDir is the assets directory of a plugin's web build, and
+// PluginWebManifestPath its Vite manifest: a JSON object from the source path
+// of each web module to its built file, relative to the directory. Every plugin
+// compiler writes both, and ResolveWebEntry reads them.
+const (
+	PluginWebAssetsDir    = "v/b/fe/"
+	PluginWebManifestPath = PluginWebAssetsDir + ".vite/manifest.json"
+)
+
 // PluginAssetHTTPPath adds the plugin asset file prefix to the given path.
 func PluginAssetHTTPPath(pluginID string, httpPath string) string {
 	// Build the asset route prefix for the requested plugin.

@@ -357,7 +357,7 @@ export const lazy = () => import('./lazy.ts')
 			if err != nil {
 				return err
 			}
-			for _, want := range []string{"createPluginEntrypoint", "carried-entrypoint", "/assets/modules/0.mjs", "modules/1.mjs", "modules/1.css"} {
+			for _, want := range []string{"createPluginEntrypoint", "carried-entrypoint", "/assets/modules/0.mjs", "v/b/fe/modules/1.mjs", "v/b/fe/modules/1.css"} {
 				if !strings.Contains(string(code), want) {
 					return errors.Errorf("repository entrypoint is missing %s", want)
 				}
@@ -372,14 +372,14 @@ export const lazy = () => import('./lazy.ts')
 			if err != nil {
 				return err
 			}
-			frontend, err := fs.ReadFile(output, "modules/1.mjs")
+			frontend, err := fs.ReadFile(output, "v/b/fe/modules/1.mjs")
 			if err != nil {
 				return err
 			}
 			if !strings.Contains(string(backend), "module.exports = 2") || !strings.Contains(string(frontend), "bundled-spacewave") || !strings.Contains(string(frontend), `from "react"`) {
 				return errors.New("repository modules did not use pinned dependencies and shared imports")
 			}
-			_, err = fs.ReadFile(output, "modules/1.css")
+			_, err = fs.ReadFile(output, "v/b/fe/modules/1.css")
 			return err
 		})
 		if err != nil {
