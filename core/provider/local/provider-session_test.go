@@ -26,6 +26,26 @@ func setupProviderAndSession(ctx context.Context, t *testing.T, signalingURL ...
 	*provider_local.Session,
 	func(),
 ) {
+	t.Helper()
+	conf := &provider_local.Config{}
+	if len(signalingURL) != 0 {
+		conf.SignalingUrl = signalingURL[0]
+	}
+	if len(signalingURL) > 1 {
+		conf.SignalingEnvPrefix = signalingURL[1]
+	}
+	return setupConfiguredProvider(ctx, t, conf)
+}
+
+// setupConfiguredProvider creates a testbed with an account and session of a
+// local provider that runs provCfg, whose provider, peer and storage IDs it sets.
+func setupConfiguredProvider(ctx context.Context, t *testing.T, provCfg *provider_local.Config) (
+	*testbed.Testbed,
+	*session.SessionRef,
+	*provider_local.ProviderAccount,
+	*provider_local.Session,
+	func(),
+) {
 	// Start the testbed.
 	t.Helper()
 	tb, err := testbed.Default(ctx)
@@ -35,18 +55,9 @@ func setupProviderAndSession(ctx context.Context, t *testing.T, signalingURL ...
 
 	// Load the local provider on the testbed volume.
 	providerID := "local"
-	peerID := tb.Volume.GetPeerID()
-	provCfg := &provider_local.Config{
-		ProviderId: providerID,
-		PeerId:     peerID.String(),
-		StorageId:  tb.StorageID,
-	}
-	if len(signalingURL) != 0 {
-		provCfg.SignalingUrl = signalingURL[0]
-	}
-	if len(signalingURL) > 1 {
-		provCfg.SignalingEnvPrefix = signalingURL[1]
-	}
+	provCfg.ProviderId = providerID
+	provCfg.PeerId = tb.Volume.GetPeerID().String()
+	provCfg.StorageId = tb.StorageID
 	tb.StaticResolver.AddFactory(provider_local.NewFactory(tb.Bus))
 	_, provCtrlRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(provCfg), nil)
 	if err != nil {

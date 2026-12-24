@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -160,20 +159,8 @@ func checkpointCadence(t *testing.T, countOnly bool) {
 	defer cancel()
 
 	// Start a daemon whose provider checkpoints in the mode.
-	tb, _, account, _, release := setupProviderAndSession(ctx, t)
+	tb, _, account, _, release := setupConfiguredProvider(ctx, t, &provider_local.Config{CheckpointCountOnly: countOnly})
 	t.Cleanup(release)
-	prov, provRef, err := provider.ExLookupProvider(ctx, tb.Bus, "local", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Checkpoint in the mode.
-	deadline := sobject.CheckpointDeadline
-	if countOnly {
-		deadline = 0
-	}
-	prov.(*provider_local.Provider).SetCheckpointDeadline(deadline)
-	provRef.Release()
 	tb.StaticResolver.AddFactory(space_world.NewEngineFactory(tb.Bus, space_world.OpTypes{}))
 
 	// The owner creates the Space and orders its operations.
