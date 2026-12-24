@@ -1,6 +1,7 @@
 from core.provider import provider_pb2 as _provider_pb2
 from core.session import session_pb2 as _session_pb2
 from core.sobject import sobject_pb2 as _sobject_pb2
+from net.peer import peer_pb2 as _peer_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -2176,12 +2177,14 @@ class SpaceLinkAuthRequest(_message.Message):
     def __init__(self, version: _Optional[int] = ..., session_type: _Optional[_Union[_session_pb2.SessionType, str]] = ..., agent_peer_id: _Optional[bytes] = ..., label: _Optional[str] = ..., callback_url: _Optional[str] = ..., requested_role: _Optional[_Union[_sobject_pb2.SOParticipantRole, str]] = ..., nonce: _Optional[bytes] = ..., expires_at: _Optional[int] = ..., target_hint: _Optional[bytes] = ..., completion_mode: _Optional[_Union[SpaceLinkCompletionMode, str]] = ...) -> None: ...
 
 class SpaceLinkAuthTicket(_message.Message):
-    __slots__ = ("payload", "agent_signature")
+    __slots__ = ("payload", "agent_signature", "agent_key_bundle")
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]
     AGENT_SIGNATURE_FIELD_NUMBER: _ClassVar[int]
+    AGENT_KEY_BUNDLE_FIELD_NUMBER: _ClassVar[int]
     payload: bytes
     agent_signature: bytes
-    def __init__(self, payload: _Optional[bytes] = ..., agent_signature: _Optional[bytes] = ...) -> None: ...
+    agent_key_bundle: _peer_pb2.PeerKeyBundle
+    def __init__(self, payload: _Optional[bytes] = ..., agent_signature: _Optional[bytes] = ..., agent_key_bundle: _Optional[_Union[_peer_pb2.PeerKeyBundle, _Mapping]] = ...) -> None: ...
 
 class PreviewSpaceLinkRequest(_message.Message):
     __slots__ = ("ticket",)

@@ -1,7 +1,9 @@
 package resource_session
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"strings"
 	"testing"
@@ -31,6 +33,76 @@ func TestVerifySpaceLinkTicketData(t *testing.T) {
 	}
 	if string(verified.payload.GetAgentPeerId()) != string(payload.GetAgentPeerId()) {
 		t.Fatal("agent peer id mismatch")
+	}
+}
+
+// TestSpaceLinkTicketCarriesPostQuantumAgentKey covers an agent whose peer ID
+// hashes its key bundle: the ticket proves the key, the approval hands the
+// bundle to the Space, and a ticket whose bundle is missing or belongs to
+// another peer is refused.
+func TestSpaceLinkTicketCarriesPostQuantumAgentKey(t *testing.T) {
+	// Sign a ticket with a post-quantum agent key.
+	now := time.Unix(100, 0)
+	priv, _, bundle, agent, err := peer.GeneratePQIdentity(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, otherBundle, _, err := peer.GeneratePQIdentity(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := (&s4wave_provider_spacewave.SpaceLinkAuthRequest{
+		Version:        spaceLinkAuthRequestVersion,
+		SessionType:    session.SessionType_SESSION_TYPE_DEVICE,
+		AgentPeerId:    []byte(agent),
+		Label:          "post-quantum device",
+		RequestedRole:  sobject.SOParticipantRole_SOParticipantRole_WRITER,
+		Nonce:          []byte("1234567890abcdef"),
+		ExpiresAt:      now.Add(time.Minute).Unix(),
+		CompletionMode: s4wave_provider_spacewave.SpaceLinkCompletionMode_SpaceLinkCompletionMode_CLI,
+	}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := priv.Sign(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := func(bundle *peer.PeerKeyBundle, signature []byte) []byte {
+		data, err := (&s4wave_provider_spacewave.SpaceLinkAuthTicket{
+			Payload: payload, AgentSignature: signature, AgentKeyBundle: bundle,
+		}).MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+
+	// The bundle proves the agent and reaches the Space with the grant.
+	verified, err := verifySpaceLinkTicketData(ticket(bundle, signature), now)
+	if err != nil {
+		t.Fatalf("verify ticket: %v", err)
+	}
+	target := &testSpaceLinkTarget{}
+	registrar := &testSpaceLinkRegistrar{resp: &api.RegisterSessionResponse{AccountId: "acct"}}
+	if _, err := approveVerifiedSpaceLink(t.Context(), verified, []byte("space"), "owner", &testSpaceLinkNonceConsumer{}, registrar, target); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if target.addPeerID != agent.String() || !target.addBundle.EqualVT(bundle) {
+		t.Fatal("approval did not hand the agent's bundle to the Space")
+	}
+
+	// A ticket without the agent's own bundle and signature proves nothing.
+	forged := bytes.Clone(signature)
+	forged[0] ^= 1
+	for name, data := range map[string][]byte{
+		"no bundle":       ticket(nil, signature),
+		"another bundle":  ticket(otherBundle, signature),
+		"wrong signature": ticket(bundle, forged),
+	} {
+		if _, err := verifySpaceLinkTicketData(data, now); err == nil {
+			t.Fatalf("%s: ticket was accepted", name)
+		}
 	}
 }
 
@@ -479,6 +551,7 @@ type testSpaceLinkTarget struct {
 	ownerPeerID  string
 	addPeerID    string
 	addPub       crypto.PubKey
+	addBundle    *peer.PeerKeyBundle
 	addRole      sobject.SOParticipantRole
 	addAccountID string
 	addUsername  string
@@ -494,6 +567,7 @@ func (t *testSpaceLinkTarget) addParticipant(
 	_ context.Context,
 	peerID string,
 	pub crypto.PubKey,
+	bundle *peer.PeerKeyBundle,
 	role sobject.SOParticipantRole,
 	accountID string,
 	username string,
@@ -502,6 +576,7 @@ func (t *testSpaceLinkTarget) addParticipant(
 	appendSpaceLinkEvent(t.events, "add")
 	t.addPeerID = peerID
 	t.addPub = pub
+	t.addBundle = bundle
 	t.addRole = role
 	t.addAccountID = accountID
 	t.addUsername = username

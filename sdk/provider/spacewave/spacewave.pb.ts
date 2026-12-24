@@ -23,6 +23,7 @@ import {
   SOParticipantAddOutcome_Enum,
   SOParticipantRole_Enum,
 } from '../../../core/sobject/sobject.pb.js'
+import { PeerKeyBundle } from '../../../net/peer/peer.pb.js'
 
 /**
  * LoginAccountPhase is a phase of a running LoginAccount.
@@ -6563,6 +6564,12 @@ export interface SpaceLinkAuthTicket {
    * AgentSignature verifies over Payload directly without reserialization.
    */
   agentSignature?: Uint8Array
+  /**
+   * AgentKeyBundle is the agent's self-signed PeerKeyBundle when the payload's
+   * agent_peer_id hashes it. The signed payload binds the bundle through that
+   * ID. A peer ID that embeds its key leaves it empty.
+   */
+  agentKeyBundle?: PeerKeyBundle
 }
 
 export const SpaceLinkAuthTicket: MessageType<SpaceLinkAuthTicket> =
@@ -6571,6 +6578,7 @@ export const SpaceLinkAuthTicket: MessageType<SpaceLinkAuthTicket> =
     () => [
       [1, 'payload', 12],
       [2, 'agent_signature', 12],
+      [3, 'agent_key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

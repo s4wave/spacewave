@@ -27,6 +27,8 @@ type verifiedSpaceLinkTicket struct {
 	payload     *s4wave_provider_spacewave.SpaceLinkAuthRequest
 	agentPeerID peer.ID
 	agentPub    crypto.PubKey
+	// agentBundle is the bundle agentPeerID hashes, or nil for an Ed25519 agent.
+	agentBundle *peer.PeerKeyBundle
 }
 
 type spaceLinkNonceConsumer interface {
@@ -43,7 +45,7 @@ type spaceLinkSessionRegistrar interface {
 
 type spaceLinkTargetSpace interface {
 	requireApproverOwner(ctx context.Context, approverPeerID string) error
-	addParticipant(ctx context.Context, peerID string, pub crypto.PubKey, role sobject.SOParticipantRole, accountID, username string) error
+	addParticipant(ctx context.Context, peerID string, pub crypto.PubKey, bundle *peer.PeerKeyBundle, role sobject.SOParticipantRole, accountID, username string) error
 }
 
 type mountedSpaceLinkTargetSpace struct {
@@ -58,11 +60,12 @@ func (m mountedSpaceLinkTargetSpace) addParticipant(
 	ctx context.Context,
 	peerID string,
 	pub crypto.PubKey,
+	bundle *peer.PeerKeyBundle,
 	role sobject.SOParticipantRole,
 	accountID string,
 	username string,
 ) error {
-	_, _, _, err := m.swSO.AddParticipant(ctx, peerID, pub, role, accountID, username)
+	_, _, _, err := m.swSO.AddParticipantWithBundle(ctx, peerID, pub, bundle, role, accountID, username)
 	return err
 }
 
@@ -85,7 +88,8 @@ func verifySpaceLinkTicketData(data []byte, now time.Time) (*verifiedSpaceLinkTi
 	if err != nil {
 		return nil, errors.Wrap(err, "parse spacelink agent peer id")
 	}
-	agentPub, err := peer.ResolveSigningKey(nil, agentPeerID)
+	agentBundle := ticket.GetAgentKeyBundle()
+	agentPub, err := peer.ResolveBundledKey(agentPeerID, agentBundle)
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve spacelink agent public key")
 	}
@@ -119,6 +123,7 @@ func verifySpaceLinkTicketData(data []byte, now time.Time) (*verifiedSpaceLinkTi
 		payload:     payload,
 		agentPeerID: agentPeerID,
 		agentPub:    agentPub,
+		agentBundle: agentBundle,
 	}, nil
 }
 
@@ -257,6 +262,7 @@ func approveVerifiedSpaceLink(
 		ctx,
 		sessionPeerID,
 		verified.agentPub,
+		verified.agentBundle,
 		payload.GetRequestedRole(),
 		registerResp.GetAccountId(),
 		registerResp.GetEntityId(),

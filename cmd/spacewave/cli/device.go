@@ -727,9 +727,14 @@ func buildDeviceSpaceLinkTicket(args deviceSpaceLinkTicketArgs) (string, time.Ti
 	if err != nil {
 		return "", time.Time{}, errors.Wrap(err, "sign spacelink payload")
 	}
+	var bundle *peer.PeerKeyBundle
+	if bundled, ok := args.priv.(peer.BundlePrivKey); ok {
+		bundle = bundled.GetKeyBundle()
+	}
 	ticketBytes, err := (&s4wave_provider_spacewave.SpaceLinkAuthTicket{
 		Payload:        payloadBytes,
 		AgentSignature: sig,
+		AgentKeyBundle: bundle,
 	}).MarshalVT()
 	if err != nil {
 		return "", time.Time{}, errors.Wrap(err, "marshal spacelink ticket")

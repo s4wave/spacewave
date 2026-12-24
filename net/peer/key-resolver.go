@@ -114,6 +114,27 @@ func ResolveSigningKey(resolver KeyResolver, id ID) (crypto.PubKey, error) {
 	return id.ExtractPublicKey()
 }
 
+// ResolveBundledKey returns the verified signing key of id. bundle is the key
+// bundle that travelled with id, and must hash to id. An empty bundle selects
+// the key that id itself embeds, or ErrNoPublicKey when it embeds none.
+func ResolveBundledKey(id ID, bundle *PeerKeyBundle) (crypto.PubKey, error) {
+	// Read a legacy peer's key from its ID.
+	if bundle.SizeVT() == 0 {
+		return id.ExtractPublicKey()
+	}
+
+	// Hash the bundle before its costlier signature check.
+	bundleID, err := BundleHashID(bundle)
+	if err != nil {
+		return nil, err
+	}
+	if bundleID != id {
+		return nil, errors.New("key bundle does not match the peer ID")
+	}
+	pub, _, err := bundle.Verify()
+	return pub, err
+}
+
 // ResolveSignatureSignerKey resolves the signing public key for signerID,
 // preferring an embedded public key on sig (verified against signerID for
 // hash-based PQ peer IDs) before falling back to ResolveSigningKey.

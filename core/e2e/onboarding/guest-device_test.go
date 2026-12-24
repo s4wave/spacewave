@@ -126,8 +126,12 @@ func TestCloudSpaceGuestDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var bundle *peer.PeerKeyBundle
+	if bundled, ok := guest.GetPrivKey().(peer.BundlePrivKey); ok {
+		bundle = bundled.GetKeyBundle()
+	}
 	ticket, err := (&s4wave_provider_spacewave.SpaceLinkAuthTicket{
-		Payload: payload, AgentSignature: signature,
+		Payload: payload, AgentSignature: signature, AgentKeyBundle: bundle,
 	}).MarshalVT()
 	if err != nil {
 		t.Fatal(err)
