@@ -781,3 +781,28 @@ func TestEngineWriterLeaseEndsStalledWrite(t *testing.T) {
 		t.Fatal("unleased write did not apply")
 	}
 }
+
+// TestEngineRetireDuringWriteOperation checks that a write whose engine retires
+// while one of its operations runs reports the retirement, which its caller
+// runs again on the successor, and not a bare discard.
+func TestEngineRetireDuringWriteOperation(t *testing.T) {
+	// Retire the engine from inside an operation of an open write.
+	ctx := t.Context()
+	engine := newRetirementTestEngine(t, ctx, nil)
+	write, err := engine.NewBlockEngineTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer write.Discard()
+	err = write.performOp(ctx, func(inner *Tx) error {
+		if err := engine.Retire(); err != nil {
+			return err
+		}
+		obj, _, err := inner.GetObject(ctx, "absent")
+		world.ReleaseObjectState(obj)
+		return err
+	})
+	if !errors.Is(err, world.ErrEngineRetired) {
+		t.Fatalf("operation across a retirement = %v, want world.ErrEngineRetired", err)
+	}
+}

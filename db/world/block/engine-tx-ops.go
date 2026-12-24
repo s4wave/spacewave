@@ -320,9 +320,10 @@ func (e *EngineTx) performOp(ctx context.Context, cb func(tx *Tx) error) error {
 			e.Discard()
 			return stderrors.Join(errors.Wrap(world.ErrSuperseded, "coordinated write snapshot"), err)
 		}
-		if errors.Is(err, tx.ErrDiscarded) && e.expired.Load() {
-			// The writer lease ended the write: report the supersession.
-			return world.ErrWriterLeaseExpired
+		if errors.Is(err, tx.ErrDiscarded) {
+			// Report why the write ended under the operation: its lease or the
+			// engine's retirement, which the caller runs again, or a discard.
+			return e.endedErr()
 		}
 		return err
 	}
