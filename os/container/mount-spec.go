@@ -16,6 +16,9 @@ type MountSpec struct {
 	Mode boot.DataMountMode
 	// ReadOnly mounts the target read-only when true.
 	ReadOnly bool
+	// NoSuidNoDev makes the kernel ignore set-user-ID bits and device files in a
+	// bind mount. Set it when the workload can write to Source.
+	NoSuidNoDev bool
 	// Cursor is the UnixFS cursor served, when set, over its own /dev/s4fs channel at
 	// Target instead of bind-mounting Source. The caller owns and releases it after
 	// the container exits.

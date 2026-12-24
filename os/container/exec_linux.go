@@ -182,7 +182,7 @@ func runInPrivateNamespace(
 		if strings.TrimSpace(m.Source) == "" {
 			continue
 		}
-		mount, err := bindMountTarget(m.Source, mountDir, m.Target, m.ReadOnly)
+		mount, err := bindMountTarget(m.Source, mountDir, m.Target, bindAttrs(&m))
 		if err != nil {
 			return res, err
 		}
@@ -257,39 +257,56 @@ func runInPrivateNamespace(
 	return res, nil
 }
 
-// bindMountTarget prepares target inside root as a file or directory matching
-// source and bind-mounts source onto it, read-only when requested.
-func bindMountTarget(source, root, target string, readOnly bool) (innerMount, error) {
-	// Resolve the mountpoint, a directory or a regular file like source.
-	info, err := os.Stat(source)
-	if err != nil {
-		return innerMount{}, err
+// bindAttrs returns the MOUNT_ATTR flags m asks for.
+func bindAttrs(m *MountSpec) uint64 {
+	// Translate each option of a bind mount.
+	var attrs uint64
+	if m.ReadOnly {
+		attrs |= unix.MOUNT_ATTR_RDONLY
 	}
-	at, err := openRootTarget(root, target, info.IsDir())
+	if m.NoSuidNoDev {
+		attrs |= unix.MOUNT_ATTR_NOSUID | unix.MOUNT_ATTR_NODEV
+	}
+	return attrs
+}
+
+// bindMountTarget prepares target inside root as a file or directory matching
+// source and bind-mounts source onto it. The mount has the flags of source's own
+// mount and attrs, a set of MOUNT_ATTR flags.
+//
+// The mount gets its flags while it is detached and is then attached to the
+// opened mountpoint. No step after the lookup names a path, so a workload that
+// swaps directories meanwhile can neither redirect the flags to another mount
+// nor use this one without them. It needs Linux 5.12.
+func bindMountTarget(source, root, target string, attrs uint64) (innerMount, error) {
+	// Clone source's mount without attaching it, and set its flags.
+	tree, err := unix.OpenTree(unix.AT_FDCWD, source, unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC)
+	if err != nil {
+		return innerMount{}, &os.PathError{Op: "clone mount", Path: source, Err: err}
+	}
+	defer func() { _ = unix.Close(tree) }()
+	if attrs != 0 {
+		if err := unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Attr_set: attrs}); err != nil {
+			return innerMount{}, &os.PathError{Op: "set mount flags", Path: source, Err: err}
+		}
+	}
+
+	// Resolve the mountpoint, a directory or a regular file like source.
+	var st unix.Stat_t
+	if err := unix.Fstat(tree, &st); err != nil {
+		return innerMount{}, &os.PathError{Op: "stat", Path: source, Err: err}
+	}
+	at, err := openRootTarget(root, target, st.Mode&unix.S_IFMT == unix.S_IFDIR)
 	if err != nil {
 		return innerMount{}, err
 	}
 	defer at.close()
 
-	// Bind-mount source and optionally remount the new mount read-only. A
-	// remount sets every flag, so repeat those the source's filesystem has.
-	if err := unix.Mount(source, at.fdPath(), "", unix.MS_BIND, ""); err != nil {
-		return innerMount{}, err
+	// Attach the finished mount to the opened mountpoint.
+	if err := unix.MoveMount(tree, "", at.fd, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH); err != nil {
+		return innerMount{}, &os.PathError{Op: "attach mount", Path: target, Err: err}
 	}
-	mount := innerMount{target: at.path, unmount: unmountFunc(at.path)}
-	if readOnly {
-		var st unix.Statfs_t
-		err := unix.Statfs(at.path, &st)
-		if err == nil {
-			kept := uintptr(st.Flags) & (unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC) //nolint:gosec // masked to three flag bits
-			err = unix.Mount("", at.path, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|kept, "")
-		}
-		if err != nil {
-			_ = mount.unmount()
-			return innerMount{}, err
-		}
-	}
-	return mount, nil
+	return innerMount{target: at.path, unmount: unmountFunc(at.path)}, nil
 }
 
 // mountCursorTarget prepares target inside root as a directory and mounts cursor
@@ -409,15 +426,15 @@ func mountMinimalDev(root string) ([]innerMount, error) {
 	mounts = append(mounts, innerMount{target: pts.path, unmount: unmountFunc(pts.path)})
 
 	// Bind its ptmx over /dev/ptmx.
-	ptmx, err := bindMountTarget(filepath.Join(pts.path, "ptmx"), root, "/dev/ptmx", false)
+	ptmx, err := bindMountTarget(filepath.Join(pts.path, "ptmx"), root, "/dev/ptmx", 0)
 	if err != nil {
 		return mounts, err
 	}
 	mounts = append(mounts, ptmx)
 
-	// Bind the host device nodes.
+	// Bind the host device nodes, which must keep working as devices.
 	for _, name := range minimalDevNodes {
-		node, err := bindMountTarget(filepath.Join("/dev", name), root, "/dev/"+name, false)
+		node, err := bindMountTarget(filepath.Join("/dev", name), root, "/dev/"+name, 0)
 		if err != nil {
 			return mounts, err
 		}
