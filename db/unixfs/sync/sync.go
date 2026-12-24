@@ -16,6 +16,9 @@ import (
 // Attempts to skip files by checking size and modification time.
 // The output path does not have to be empty when starting.
 // filterCb is optional and is called with each element in the fs tree.
+// Extended attributes are not written: a name such as security.capability can
+// grant a program rights on this machine, and another member of a shared Space
+// may have set it.
 // TODO: Does not (yet) support symlinks or other non-file and non-dir node types.
 func Sync(
 	ctx context.Context,

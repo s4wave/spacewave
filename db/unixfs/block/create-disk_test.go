@@ -14,8 +14,7 @@ import (
 )
 
 // TestCreateFromDiskPreservesXattrs verifies that CreateFromDisk captures
-// xattrs from the source filesystem and populates FSNode.Xattrs, enabling
-// round-trip through SyncXattrs.
+// xattrs from the source filesystem and populates FSNode.Xattrs.
 func TestCreateFromDiskPreservesXattrs(t *testing.T) {
 	// Create a temp dir with files and xattrs.
 	srcDir, err := os.MkdirTemp("", "hydra-xattr-test-*")

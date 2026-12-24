@@ -58,7 +58,6 @@ func readFileXattrs(path string) ([]*FSXattr, error) {
 }
 
 // transientXattrs are macOS xattrs that should not be preserved.
-// Matches the filter list in unixfs/sync/xattr.go.
 var transientXattrs = map[string]bool{
 	"com.apple.quarantine":                 true,
 	"com.apple.lastuseddate#PS":            true,
