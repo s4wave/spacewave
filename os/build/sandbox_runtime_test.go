@@ -72,7 +72,7 @@ func (r *scriptedSandboxRuntime) Start(ctx context.Context, req *forge_sandbox.S
 	// Extract read-only input mount sources and the writable /tmp/out host dir.
 	inMounts := make(map[string]string)
 	var outDir string
-	for _, m := range req.Spec.GetMounts() {
+	for _, m := range req.MountedSpec().GetMounts() {
 		if m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND {
 			continue
 		}

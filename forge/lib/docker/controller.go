@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	"github.com/sirupsen/logrus"
@@ -35,14 +36,18 @@ type Controller struct {
 	handle forge_target.ExecControllerHandle
 	// admission reserves and fences Docker runtimes for the owning Worker.
 	admission Admission
+	// host is the host access the owning Worker grants.
+	host *forge_hostaccess.Policy
 }
 
-// NewController constructs a docker controller.
+// NewController constructs a docker controller. A nil host grants the job no
+// host access.
 func NewController(
 	le *logrus.Entry,
 	bus bus.Bus,
 	conf *Config,
 	admission Admission,
+	host *forge_hostaccess.Policy,
 ) *Controller {
 	return &Controller{
 		le:        le,
@@ -50,6 +55,7 @@ func NewController(
 		conf:      conf,
 		runner:    NewExecDockerRunner(),
 		admission: admission,
+		host:      host,
 	}
 }
 
@@ -84,6 +90,14 @@ func (c *Controller) Execute(ctx context.Context) (retErr error) {
 	if c.admission == nil {
 		return errors.New("docker runtime admission unavailable")
 	}
+
+	// Take the Docker CLI from the Worker and refuse host access it does not
+	// grant, before the job has any effect.
+	conf, err := resolveHostAccess(c.conf, c.host)
+	if err != nil {
+		return err
+	}
+	c.conf = conf
 
 	// Prepare the host directories for the output and input mounts.
 	hd, err := c.prepareHostDir(ctx)

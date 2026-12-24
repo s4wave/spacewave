@@ -134,7 +134,7 @@ func TestControllerResolvesMountCursors(t *testing.T) {
 	}
 
 	// Each directory the Worker staged is named as such, so an allowlist can admit it.
-	mounts := got.Spec.GetMounts()
+	mounts := got.MountedSpec().GetMounts()
 	if len(mounts) != 2 || mounts[1].GetKind() != forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND {
 		t.Fatalf("mounts = %v, want the build and the output directory", mounts)
 	}

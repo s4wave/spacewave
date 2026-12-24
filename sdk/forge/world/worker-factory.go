@@ -20,6 +20,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	cluster_controller "github.com/s4wave/spacewave/forge/cluster/controller"
 	exec_controller "github.com/s4wave/spacewave/forge/execution/controller"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	forge_lib_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
@@ -79,17 +80,19 @@ func forgeWorkerFactory(
 		return nil, nil, err
 	}
 
-	// Build the host sandbox registry with declaration-backed local consent and
+	// Read the operator's host access from this process, then build the host
+	// sandbox registry with declaration-backed local consent and
 	// combine its stopper with Docker's stopper.
 	engineID := objecttype.EngineIDFromContext(ctx)
-	consent := &workerConsentGate{}
-	sandboxRegistry, err := newHostSandboxRegistry(ctx, engine, consent)
+	host := forge_hostaccess.FromEnv()
+	consent := &workerConsentGate{host: host}
+	sandboxRegistry, err := newHostSandboxRegistry(ctx, engine, consent, host)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "build sandbox runtime registry")
 	}
 	stopper := forge_lib_sandbox.NewStopper(
 		sandboxRegistry,
-		forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner()),
+		forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner(), host),
 	)
 
 	// Construct the linked Worker admission and execution service, binding
@@ -108,6 +111,7 @@ func forgeWorkerFactory(
 		admission:       admission,
 		sandboxRegistry: sandboxRegistry,
 		sandboxConsent:  consent,
+		host:            host,
 		openDeclarationWatch: func(ctx context.Context, b bus.Bus) (workerDeclarationStream, error) {
 			return openWorkerDeclarationWatch(ctx, b, engineID)
 		},
@@ -163,8 +167,11 @@ func workerPeerFromKeypair(kp *identity.Keypair, peerID peer.ID) (peer.Peer, err
 }
 
 // workerConsentGate forwards sandbox PolicyConsent checks to the owning
-// WorkerAdmission once constructed, failing closed while unbound.
+// WorkerAdmission once constructed, failing closed while unbound, and refuses
+// host access the operator has not granted.
 type workerConsentGate struct {
+	// host is the host access this Worker grants.
+	host *forge_hostaccess.Policy
 	// admission is bound immediately after WorkerAdmission construction.
 	admission atomic.Pointer[WorkerAdmission]
 }
@@ -174,18 +181,25 @@ func (g *workerConsentGate) bind(admission *WorkerAdmission) {
 	g.admission.Store(admission)
 }
 
-// CheckConsent delegates to the bound WorkerAdmission, failing closed if unbound.
+// CheckConsent checks the bound WorkerAdmission, failing closed if unbound,
+// then the spec's host access.
 func (g *workerConsentGate) CheckConsent(
 	ctx context.Context,
 	spaceID string,
 	backendID string,
 	spec *forge_sandbox.SandboxSpec,
 ) error {
+	// Require the active declaration to approve the backend.
 	adm := g.admission.Load()
 	if adm == nil {
 		return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "worker admission unbound for backend %q", backendID)
 	}
-	return adm.CheckConsent(ctx, spaceID, backendID, spec)
+	if err := adm.CheckConsent(ctx, spaceID, backendID, spec); err != nil {
+		return err
+	}
+
+	// Refuse host programs and paths the operator has not granted.
+	return forge_sandbox.CheckHostAccess(spec, backendID, g.host)
 }
 
 // forgeWorkerResource implements PersistentExecutionService for a Forge Worker.
@@ -212,6 +226,8 @@ type forgeWorkerResource struct {
 	sandboxRegistry *forge_sandbox.Registry
 	// sandboxConsent enforces daemon-owned Worker declaration consent.
 	sandboxConsent forge_sandbox.PolicyConsent
+	// host is the host access this Worker grants.
+	host *forge_hostaccess.Policy
 	// openDeclarationWatch connects the Worker to the daemon-owned declaration.
 	openDeclarationWatch func(context.Context, bus.Bus) (workerDeclarationStream, error)
 	// renewTick supplies a controlled renewal clock in tests.
@@ -323,10 +339,9 @@ func (r *forgeWorkerResource) Execute(
 
 	// Apply the initial declaration and retain cleanup custody on exit.
 	if err := r.admission.ApplyDeclaration(ctx, deviceKey, declaration); err != nil {
-		if !errors.Is(err, ErrWorkerStopPending) {
+		if !logHeldStop(le, err) {
 			return errors.Wrap(err, "observe worker capacity")
 		}
-		le.WithError(err).Warn("Worker runtime stop pending; retaining capacity claim")
 	}
 	defer func() {
 		// A stop that exceeds this deadline retains its World pending-stop
@@ -367,7 +382,7 @@ func (r *forgeWorkerResource) Execute(
 		task_controller.NewFactory(r.b),
 		pass_controller.NewFactory(r.b),
 		exec_controller.NewFactory(r.b),
-		forge_lib_docker.NewWorkerFactory(r.b, r.admission),
+		forge_lib_docker.NewWorkerFactory(r.b, r.admission, r.host),
 		forge_lib_skiffos.NewFactory(),
 		forge_lib_skiffos_audit.NewFactory(),
 		forge_lib_skiffos_update.NewFactory(),
@@ -466,19 +481,31 @@ func (r *forgeWorkerResource) Execute(
 			}
 			reconciler.SetDeviceKey(update.deviceKey)
 			if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, update.declaration); err != nil {
-				if !errors.Is(err, ErrWorkerStopPending) {
+				if !logHeldStop(le, err) {
 					return err
 				}
-				le.WithError(err).Warn("Worker runtime stop pending; retaining capacity claim")
 			}
 			reconciler.NotifyDeclarationChanged()
 		case err := <-renewErr:
-			if !errors.Is(err, ErrWorkerStopPending) {
+			if !logHeldStop(le, err) {
 				return errors.Wrap(err, "renew worker claim")
 			}
-			le.WithError(err).Warn("Worker runtime stop pending; retaining capacity claim")
 		}
 	}
+}
+
+// logHeldStop logs err and returns true when it only reports runtimes that the
+// Worker has not stopped, which end no Worker execution.
+func logHeldStop(le *logrus.Entry, err error) bool {
+	switch {
+	case errors.Is(err, ErrWorkerStopPending):
+		le.WithError(err).Warn("Worker runtime stop pending; retaining capacity claim")
+	case errors.Is(err, ErrWorkerStopDenied):
+		le.WithError(err).Warn("Worker cannot stop some runtimes; admitting work with the capacity left")
+	default:
+		return false
+	}
+	return true
 }
 
 // _ is a type assertion.

@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_lib_util_inputfs "github.com/s4wave/spacewave/forge/lib/util/inputfs"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
@@ -42,11 +43,14 @@ type Controller struct {
 	inputVals forge_target.InputMap
 	// handle contains the controller handle.
 	handle forge_target.ExecControllerHandle
+	// host is the host access the Worker grants.
+	host *forge_hostaccess.Policy
 }
 
-// NewController constructs a new SkiffOS build controller.
-func NewController(le *logrus.Entry, conf *Config) *Controller {
-	return &Controller{le: le, conf: conf}
+// NewController constructs a new SkiffOS build controller. A nil host lets no
+// checkout build.
+func NewController(le *logrus.Entry, conf *Config, host *forge_hostaccess.Policy) *Controller {
+	return &Controller{le: le, conf: conf, host: host}
 }
 
 // GetControllerInfo returns information about the controller.
@@ -68,8 +72,14 @@ func (c *Controller) InitForgeExecController(
 // output. A failed build returns its error, which retries the Execution with
 // backoff. The workspace keeps its build tree, so a retry resumes the build.
 func (c *Controller) Execute(ctx context.Context) error {
-	// Bring the Step's checkout to the source's commit.
+	// Require the operator's grant, since the build runs the job's source on
+	// the host.
 	conf := c.conf
+	if err := c.host.CheckBuildDir(conf.GetSkiffDir()); err != nil {
+		return err
+	}
+
+	// Bring the Step's checkout to the source's commit.
 	commit, err := c.syncSource(ctx, conf.GetSkiffDir())
 	if err != nil {
 		_ = c.handle.WriteLog(ctx, "error", err.Error())

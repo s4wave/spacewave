@@ -18,6 +18,8 @@ const (
 	defaultKVMDevicePath = "/dev/kvm"
 	// defaultQemuBinary is the default x86_64 QEMU system emulator binary.
 	defaultQemuBinary = "qemu-system-x86_64"
+	// DefaultRenderNode is the host's first DRM render node.
+	DefaultRenderNode = "/dev/dri/renderD128"
 )
 
 // HostCapabilities summarizes the Linux KVM, QEMU, nested virtualization, and
@@ -38,6 +40,9 @@ type HostCapabilities struct {
 	DesktopLocked bool
 	// DesktopLockReason describes why DesktopLocked is true.
 	DesktopLockReason string
+	// RenderNode is the DRM render node the guest's display may use, empty when
+	// the operator grants none. The probe leaves it empty.
+	RenderNode string
 }
 
 // HostProbeFunc probes HostCapabilities on the current machine.

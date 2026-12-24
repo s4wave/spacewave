@@ -91,9 +91,15 @@ func TestGiteaQEMUFlowgraph(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Run the existing Worker declaration, admission and Docker custody controllers.
+	// Grant the VM its disks, KVM and the host network, then run the existing
+	// Worker declaration, admission and Docker custody controllers.
+	inputs := filepath.Join(filepath.Dir(f.dir), "inputs")
+	h.host.DockerEnv = map[string]string{"DOCKER_HOST": os.Getenv("DOCKER_HOST"), "SPACEWAVE_REAL_DOCKER": dockerPath, "SPACEWAVE_STOP_BLOCK": filepath.Join(f.dir, "stop-block")}
+	h.host.ReadPaths = []string{inputs + "/kernel-root/boot/vmlinuz-6.12.116+deb13-amd64", inputs + "/app-initramfs.cpio.gz", inputs + "/run_app.py", startup}
+	h.host.WritePaths = []string{filepath.Join(f.dir, "system.img"), filepath.Join(f.dir, "configuration.img")}
+	h.host.Devices, h.host.Networks = []string{"/dev/kvm"}, []string{"host"}
 	admission := h.newAdmission("qemu-gitea-proof")
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 	updates := make(chan *s4wave_device.ForgeWorkerDeclaration, 1)
 	stopWorker := h.startWorker(admission, updates)
 	defer func() {
@@ -490,9 +496,9 @@ func (f *qemuGitea) createGraph(startup string) {
 	})
 }
 
-// dockerConfig supplies the real CLI, private daemon and finite capacity request.
+// dockerConfig names the Worker's CLI and supplies a finite capacity request.
 func (f *qemuGitea) dockerConfig() *forge_lib_docker.Config {
-	return &forge_lib_docker.Config{DockerPath: f.script, DockerEnv: map[string]string{"DOCKER_HOST": os.Getenv("DOCKER_HOST"), "SPACEWAVE_REAL_DOCKER": os.Getenv("SPACEWAVE_DOCKER"), "SPACEWAVE_STOP_BLOCK": filepath.Join(f.dir, "stop-block")}, Image: f.image, NetworkMode: "host", MilliCpu: 1000, MemoryBytes: 512 << 20, StopTimeoutSeconds: 45, OutputDir: "/outputs"}
+	return &forge_lib_docker.Config{DockerPath: f.script, Image: f.image, NetworkMode: "host", MilliCpu: 1000, MemoryBytes: 512 << 20, StopTimeoutSeconds: 45, OutputDir: "/outputs"}
 }
 
 // step resolves the ordinary Docker Target and declares its graph ports.

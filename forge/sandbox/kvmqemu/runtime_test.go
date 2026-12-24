@@ -133,6 +133,48 @@ func TestBuildLaunchPlanSpacewaveOSAndPlan9FS(t *testing.T) {
 		t.Fatalf("BuildLaunchPlan with a Git mount returned %v, want ErrCapabilitiesUnmet", err)
 	}
 
+	// Verify the same refusal covers a mount the Worker added.
+	workerReq := *p9Req
+	workerReq.WorkerMounts = gitReq.Spec.GetMounts()
+	if _, err := sandbox_kvmqemu.BuildLaunchPlan(&workerReq, dir, hostReady); !errors.Is(err, forge_sandbox.ErrCapabilitiesUnmet) {
+		t.Fatalf("BuildLaunchPlan with a Worker's Git mount returned %v, want ErrCapabilitiesUnmet", err)
+	}
+
+	// A host root reaches the guest read-only.
+	rootReq := *p9Req
+	rootReq.Spec = p9Req.Spec.CloneVT()
+	rootReq.Spec.Root = &forge_sandbox.SandboxRoot{Source: &forge_sandbox.SandboxRoot_Host{Host: &forge_sandbox.HostRoot{HostPath: "/srv/root"}}}
+	rootPlan, err := sandbox_kvmqemu.BuildLaunchPlan(&rootReq, dir, hostReady)
+	if err != nil {
+		t.Fatalf("BuildLaunchPlan(host root): %v", err)
+	}
+	if want := "local,id=s4fs_root,path=/srv/root,security_model=mapped-xattr,readonly=on"; !slices.Contains(rootPlan.Args, want) {
+		t.Fatalf("host root QEMU argv missing %q:\n%q", want, rootPlan.Args)
+	}
+
+	// A comma in any host path stays part of that path in QEMU's option lists.
+	commaReq := rootReq
+	commaReq.Spec = rootReq.Spec.CloneVT()
+	commaReq.Spec.GetRoot().GetHost().HostPath = "/srv/r,path=."
+	commaReq.Spec.GetKvmQemu().DiskPath = "/srv/d,format=qcow2"
+	commaReq.Spec.GetKvmQemu().ConfigDiskPath = "/srv/c,snapshot=on"
+	commaReq.Spec.GetKvmQemu().GuestBridgeSocket = "/srv/b,server=off"
+	commaPlan, err := sandbox_kvmqemu.BuildLaunchPlan(&commaReq, "/run/v,m", hostReady)
+	if err != nil {
+		t.Fatalf("BuildLaunchPlan(commas): %v", err)
+	}
+	for _, want := range []string{
+		"local,id=s4fs_root,path=/srv/r,,path=.,security_model=mapped-xattr,readonly=on",
+		"file=/srv/d,,format=qcow2,format=raw,if=virtio,cache=none",
+		"file=/srv/c,,snapshot=on,format=raw,if=virtio,cache=none",
+		"socket,id=guestbridge,path=/srv/b,,server=off,server=on,wait=off",
+		"unix:/run/v,,m/qmp.sock,server=on,wait=off",
+	} {
+		if !slices.Contains(commaPlan.Args, want) {
+			t.Errorf("QEMU argv missing %q:\n%q", want, commaPlan.Args)
+		}
+	}
+
 	// Verify fail-closed refusal when /dev/kvm is unavailable (zero silent downgrade).
 	noKVM := hostReady
 	noKVM.KVMAvailable = false

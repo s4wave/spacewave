@@ -4,6 +4,7 @@ package s4wave_forge_world
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -34,14 +36,16 @@ type admissionStopper struct {
 	unconfirmedStops int
 	// entered signals that Docker stop has begun.
 	entered chan struct{}
+	// deniedExecution is the Execution whose runtime this Worker must not stop.
+	deniedExecution string
 	// release lets a blocked Docker stop confirm.
 	release chan struct{}
 }
 
 // StopRuntime confirms a stop and records the persisted runtime name.
-func (s *admissionStopper) StopRuntime(ctx context.Context, rt *forge_runtime.BackendRuntimeIdentity) (bool, error) {
+func (s *admissionStopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservation) (bool, error) {
 	// Record the runtime stop and wait on any configured stop gate.
-	s.stopped = append(s.stopped, rt)
+	s.stopped = append(s.stopped, res.GetRuntime())
 	if s.entered != nil {
 		close(s.entered)
 		select {
@@ -52,6 +56,9 @@ func (s *admissionStopper) StopRuntime(ctx context.Context, rt *forge_runtime.Ba
 	}
 
 	// Return the configured error or unconfirmed runtime stop result.
+	if s.deniedExecution != "" && res.GetExecutionObjectKey() == s.deniedExecution {
+		return false, errors.Wrap(forge_runtime.ErrStopDenied, "another daemon")
+	}
 	if s.failOnce {
 		s.failOnce = false
 		return false, errors.New("Docker stop unconfirmed")
@@ -297,6 +304,76 @@ func TestWorkerAdmissionPendingStopRetainsClaim(t *testing.T) {
 	}
 	if len(stopper.stopped) != 2 {
 		t.Fatalf("runtime stop attempts = %d, want 2", len(stopper.stopped))
+	}
+}
+
+// TestWorkerAdmissionDeniedStopHoldsOnlyItsCapacity restarts a Worker that must
+// not stop one of its earlier runtimes. The Worker stops the others and admits
+// work on all but that runtime's capacity.
+func TestWorkerAdmissionDeniedStopHoldsOnlyItsCapacity(t *testing.T) {
+	// Launch four runtimes, then leave them as a crashed execution does.
+	first, stopper, eng := newWorkerAdmissionTestbed(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for _, key := range []string{"exec/a", "exec/b", "exec/denied", "exec/c"} {
+		grant, err := reserveDocker(t, first, ctx, key, &forge_lib_docker.Config{Image: "img", MilliCpu: 500, MemoryBytes: 1 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := grant.Launch(ctx, func(string) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Restart the Worker. It reports the denied stop with its reason.
+	stopper.deniedExecution = "exec/denied"
+	restarted := NewWorkerAdmission(eng, "worker/a", first.peerID, "claim-2", stopper)
+	declaration := &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/a", MilliCpu: 2000, MemoryBytes: 2 << 30, Backends: []string{"docker"},
+	}
+	err := restarted.ApplyDeclaration(ctx, "devices/self", declaration)
+	if !errors.Is(err, ErrWorkerStopDenied) || !strings.Contains(err.Error(), "another daemon") {
+		t.Fatalf("restart = %v, want ErrWorkerStopDenied with its reason", err)
+	}
+
+	// Only the denied runtime keeps its reservation and its capacity.
+	for key, want := range map[string]forge_runtime.ReservationState{
+		"exec/a":      forge_runtime.ReservationState_RESERVATION_STATE_RELEASED,
+		"exec/b":      forge_runtime.ReservationState_RESERVATION_STATE_RELEASED,
+		"exec/c":      forge_runtime.ReservationState_RESERVATION_STATE_RELEASED,
+		"exec/denied": forge_runtime.ReservationState_RESERVATION_STATE_PENDING_STOP,
+	} {
+		res, err := restarted.admission.LookupReservation(ctx, forge_runtime.BuildReservationObjectKey(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.State != want {
+			t.Errorf("%s: state = %s, want %s", key, res.State, want)
+		}
+	}
+	capacity, err := restarted.admission.LookupWorkerCapacityAdmission(ctx, "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.MilliCpuReserved != 500 || capacity.OwnerState != forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE {
+		t.Fatalf("denied stop left capacity %+v, want 500 reserved and active", capacity)
+	}
+
+	// The Worker runs work that fits in the rest, and keeps its claim.
+	if _, err := reserveDocker(t, restarted, ctx, "exec/new", &forge_lib_docker.Config{Image: "img", MilliCpu: 1500, MemoryBytes: 1 << 20}); err != nil {
+		t.Fatalf("reserve the capacity left: %v", err)
+	}
+	if err := restarted.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Removing the declaration stays pending while the denied runtime remains.
+	if err := restarted.ApplyDeclaration(ctx, "devices/self", nil); !errors.Is(err, ErrWorkerStopPending) {
+		t.Fatalf("drain = %v, want pending stop", err)
+	}
+	stopper.deniedExecution = ""
+	if err := restarted.Renew(ctx); err != nil {
+		t.Fatalf("drain once the stop is allowed: %v", err)
 	}
 }
 
@@ -860,6 +937,18 @@ func TestWorkerAdmissionSandboxConsentAndRemovedBackendDrain(t *testing.T) {
 	}
 	if err := admission.CheckConsent(ctx, "", forge_sandbox.BackendS4fsNs, spec); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
 		t.Fatalf("expected ErrPolicyDenied for undeclared s4fs-ns backend, got %v", err)
+	}
+
+	// The Worker's gate also needs the operator to grant the host root this
+	// spec runs on.
+	gate := &workerConsentGate{}
+	gate.bind(admission)
+	if err := gate.CheckConsent(ctx, "", forge_sandbox.BackendBwrap, spec); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("expected ErrPolicyDenied for the ungranted host root, got %v", err)
+	}
+	gate.host = &forge_hostaccess.Policy{ReadPaths: []string{"/"}}
+	if err := gate.CheckConsent(ctx, "", forge_sandbox.BackendBwrap, spec); err != nil {
+		t.Fatalf("expected consent for the granted host root, got %v", err)
 	}
 
 	// Reserve and launch a bwrap runtime through SandboxAdmission.

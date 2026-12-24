@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
 )
 
 // ConsoleSession manages one started QEMU process and its control sockets.
@@ -128,6 +129,10 @@ func BuildSessionArgs(cfg *SessionConfig) (string, []string, SessionInfo, error)
 		return "", nil, SessionInfo{}, err
 	}
 
+	// Expose the serial console on a socket and copy it to the log.
+	console := "socket,id=ser0,path=" + sandbox_kvmqemu.QemuOptionValue(info.ConsoleSocket) +
+		",server=on,wait=off,logfile=" + sandbox_kvmqemu.QemuOptionValue(info.SerialLog) + ",logappend=on"
+
 	// Build QEMU arguments exposing interactive serial console, log, and QMP.
 	args := []string{
 		"-no-user-config",
@@ -139,8 +144,8 @@ func BuildSessionArgs(cfg *SessionConfig) (string, []string, SessionInfo, error)
 		"-smp", strconv.FormatUint(vcpus, 10),
 		"-m", strconv.FormatUint(memMiB, 10),
 		"-pidfile", info.PIDFile,
-		"-qmp", "unix:" + info.QMPSocket + ",server=on,wait=off",
-		"-chardev", "socket,id=ser0,path=" + info.ConsoleSocket + ",server=on,wait=off,logfile=" + info.SerialLog + ",logappend=on",
+		"-qmp", "unix:" + sandbox_kvmqemu.QemuOptionValue(info.QMPSocket) + ",server=on,wait=off",
+		"-chardev", console,
 		"-serial", "chardev:ser0",
 		"-kernel", kernelPath,
 		"-append", appendLine,
@@ -151,10 +156,10 @@ func BuildSessionArgs(cfg *SessionConfig) (string, []string, SessionInfo, error)
 		args = append(args, "-initrd", initrd)
 	}
 	if diskPath != "" {
-		args = append(args, "-drive", "file="+diskPath+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+sandbox_kvmqemu.QemuOptionValue(diskPath)+",format=raw,if=virtio,cache=none")
 	}
 	if cfgDisk := strings.TrimSpace(cfg.ConfigDiskPath); cfgDisk != "" {
-		args = append(args, "-drive", "file="+cfgDisk+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+sandbox_kvmqemu.QemuOptionValue(cfgDisk)+",format=raw,if=virtio,cache=none")
 	}
 	if cfg.EnableUserNet {
 		args = append(args,

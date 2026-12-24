@@ -3596,7 +3596,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/lib/docker": {
-          "hash": "eb72bd54654ad7a4fc780792c0d17c691a15f9c7ac55eeaf3f8543789217777c",
+          "hash": "b2f7aabc4063c86f2d83fcaea9fc16e1a22b8f793686830f4c9eb593a71e7353",
           "generatedFiles": [
             "forge/lib/docker/config.pb.go",
             "forge/lib/docker/config.pb.ts"
@@ -3750,7 +3750,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "95748dfb8e33adffc355e9497bf1ef120f777f9b5c7e4b82e63147902a214a06",
+          "hash": "ff4347752fba723a9b8927696ce5613b6e15259c01d81893711460ff72731dc3",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"

@@ -146,7 +146,7 @@ func (c *Controller) executeWithRoot(
 	rootCursor unixfs.FSCursor,
 ) (retErr error) {
 	// Prepare optional InputMounts and OutputDir bind mounts before reserving capacity.
-	spec, outDir, stagedRoots, cleanupIO, ioErr := c.prepareIOMounts(ctx)
+	mounts, outDir, stagedRoots, cleanupIO, ioErr := c.prepareIOMounts(ctx)
 	if ioErr != nil {
 		return ioErr
 	}
@@ -156,12 +156,12 @@ func (c *Controller) executeWithRoot(
 	// stopped, because this deferred release runs after the capacity release.
 	var mountCursors map[string]unixfs.FSCursor
 	if resolver, ok := c.admission.(CursorResolver); ok {
-		specRoot, mounts, releaseCursors, err := resolver.ResolveCursors(ctx, spec)
+		specRoot, cursors, releaseCursors, err := resolver.ResolveCursors(ctx, c.conf.GetSpec())
 		if err != nil {
 			return errors.Wrap(err, "open sandbox trees")
 		}
 		defer releaseCursors()
-		mountCursors = mounts
+		mountCursors = cursors
 		if rootCursor == nil {
 			rootCursor = specRoot
 		}
@@ -178,7 +178,7 @@ func (c *Controller) executeWithRoot(
 		err     error
 	)
 	for {
-		grant, err = c.admission.Reserve(ctx, c.handle.GetExecutionObjectKey(), caps.GetBackendId(), spec, c.handle.SetWaiting)
+		grant, err = c.admission.Reserve(ctx, c.handle.GetExecutionObjectKey(), caps.GetBackendId(), c.conf.GetSpec(), c.handle.SetWaiting)
 		if err != nil {
 			streamer.Close(context.WithoutCancel(ctx))
 			return errors.Wrap(err, "reserve sandbox capacity")
@@ -191,7 +191,8 @@ func (c *Controller) executeWithRoot(
 				ExecutionObjectKey:   c.handle.GetExecutionObjectKey(),
 				Generation:           grant.Generation(),
 				SpaceID:              c.conf.GetSpaceId(),
-				Spec:                 spec,
+				Spec:                 c.conf.GetSpec(),
+				WorkerMounts:         mounts,
 				RootCursor:           rootCursor,
 				MountCursors:         mountCursors,
 				StagedRoots:          stagedRoots,

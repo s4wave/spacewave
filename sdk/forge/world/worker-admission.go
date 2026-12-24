@@ -4,6 +4,7 @@ package s4wave_forge_world
 
 import (
 	"context"
+	stderrors "errors"
 	"path"
 	"slices"
 	"strconv"
@@ -27,6 +28,10 @@ import (
 // ErrWorkerStopPending reports a durable pending stop whose owner claim must
 // keep renewing until the runtime stop confirms.
 var ErrWorkerStopPending = errors.New("Worker runtime stop remains pending")
+
+// ErrWorkerStopDenied reports that the Worker admits work, but holds the
+// capacity of runtimes it must not stop until its operator changes it.
+var ErrWorkerStopDenied = errors.New("Worker holds the capacity of runtimes it cannot stop")
 
 // WorkerAdmission owns one Worker's World capacity claim and Docker reservations.
 type WorkerAdmission struct {
@@ -70,7 +75,9 @@ func NewWorkerAdmission(eng world.Engine, workerKey string, peerID peer.ID, clai
 }
 
 // ApplyDeclaration claims and observes this Worker or drains it when the
-// declaration is nil or references another Worker.
+// declaration is nil or references another Worker. It returns
+// ErrWorkerStopDenied once the Worker admits work while it holds the capacity
+// of runtimes it must not stop.
 func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string, declared *s4wave_device.ForgeWorkerDeclaration) error {
 	// Fence new Worker reservations before changing the declaration.
 	w.mtx.Lock()
@@ -120,28 +127,21 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		return err
 	}
 	w.epoch = capacity.OwnerEpoch
+
+	// Stop the runtimes that an interrupted drain or an earlier execution left.
+	// A denied stop keeps only its own capacity.
+	var denied error
 	if capacity.OwnerState == forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_DRAINING {
-		ref, epoch := w.ref, w.epoch
-		w.mtx.Unlock()
-		_, err := w.admission.ReconcilePendingStops(ctx, ref)
-		if err == nil {
-			err = w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch)
-		}
-		w.mtx.Lock()
-		if err != nil {
-			return errors.Wrap(ErrWorkerStopPending, err.Error())
+		if denied, err = w.stopReservations(ctx); err != nil {
+			return err
 		}
 	}
 	if firstClaim && declared != nil && declared.GetWorkerObjectKey() == w.workerKey {
 		if _, err := w.admission.BeginDrainCapacity(ctx, w.workerKey, w.ref, w.epoch); err != nil {
 			return err
 		}
-		ref, epoch := w.ref, w.epoch
-		w.mtx.Unlock()
-		err := w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch)
-		w.mtx.Lock()
-		if err != nil {
-			return errors.Wrap(ErrWorkerStopPending, err.Error())
+		if denied, err = w.stopReservations(ctx); err != nil {
+			return err
 		}
 	}
 
@@ -153,12 +153,8 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		if _, err := w.admission.BeginDrainCapacity(ctx, w.workerKey, w.ref, w.epoch); err != nil {
 			return err
 		}
-		ref, epoch := w.ref, w.epoch
-		w.mtx.Unlock()
-		err := w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch)
-		w.mtx.Lock()
-		if err != nil {
-			return errors.Wrap(ErrWorkerStopPending, err.Error())
+		if denied, err = w.stopReservations(ctx); err != nil {
+			return err
 		}
 	}
 
@@ -184,12 +180,8 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 	}
 	w.setActive(capacity.OwnerState == forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE)
 	if !w.active {
-		ref, epoch := w.ref, w.epoch
-		w.mtx.Unlock()
-		err := w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch)
-		w.mtx.Lock()
-		if err != nil {
-			return errors.Wrap(ErrWorkerStopPending, err.Error())
+		if denied, err = w.stopReservations(ctx); err != nil {
+			return err
 		}
 		capacity, err = w.admission.LookupWorkerCapacityAdmission(ctx, w.workerKey)
 		if err != nil {
@@ -197,13 +189,48 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 		}
 		w.setActive(capacity.OwnerState == forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE)
 		if !w.active {
-			return ErrWorkerStopPending
+			return pendingStopError(denied)
 		}
 	}
-	return nil
+	return deniedStopError(denied)
 }
 
-// Renew extends the live Worker claim while this execution owns capacity.
+// stopReservations stops the Worker's persisted runtimes. It returns the stops
+// this Worker is denied, or an ErrWorkerStopPending when any other runtime
+// remains. The caller holds mtx, which it releases meanwhile.
+func (w *WorkerAdmission) stopReservations(ctx context.Context) (denied, err error) {
+	// Let claim renewal run while the runtimes stop.
+	ref, epoch := w.ref, w.epoch
+	w.mtx.Unlock()
+	defer w.mtx.Lock()
+	denied, err = w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch)
+	if err != nil {
+		return denied, pendingStopError(stderrors.Join(denied, err))
+	}
+	return denied, nil
+}
+
+// pendingStopError returns ErrWorkerStopPending with cause as its reason, if
+// there is one.
+func pendingStopError(cause error) error {
+	if cause == nil {
+		return ErrWorkerStopPending
+	}
+	return errors.Wrap(ErrWorkerStopPending, cause.Error())
+}
+
+// deniedStopError returns ErrWorkerStopDenied with denied as its reason, or
+// nil without one.
+func deniedStopError(denied error) error {
+	if denied == nil {
+		return nil
+	}
+	return errors.Wrap(ErrWorkerStopDenied, denied.Error())
+}
+
+// Renew extends the live Worker claim while this execution owns capacity, and
+// finishes a pending drain. It returns ErrWorkerStopDenied as ApplyDeclaration
+// does.
 func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	// Hold the Worker claim state and skip renewal after drain completes.
 	w.mtx.Lock()
@@ -234,9 +261,6 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	// Bound pending runtime stop reconciliation by the owner lease.
 	stopCtx, cancel := context.WithTimeout(ctx, forge_runtime.DefaultOwnerLeaseDuration/3)
 	defer cancel()
-	if _, err := w.admission.ReconcilePendingStops(stopCtx, w.ref); err != nil {
-		return errors.Wrap(ErrWorkerStopPending, err.Error())
-	}
 
 	// Complete drain when the declaration is absent or retargeted.
 	if w.declaration == nil || w.declaration.GetWorkerObjectKey() != w.workerKey {
@@ -252,8 +276,9 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	}
 
 	// Stop remaining reservations before restoring the declared Worker capacity.
-	if err := w.admission.StopWorkerReservations(stopCtx, w.workerKey, w.ref, w.epoch); err != nil {
-		return errors.Wrap(ErrWorkerStopPending, err.Error())
+	denied, err := w.admission.StopWorkerReservations(stopCtx, w.workerKey, w.ref, w.epoch)
+	if err != nil {
+		return pendingStopError(stderrors.Join(denied, err))
 	}
 
 	// Observe the retained declaration and reopen active admission.
@@ -264,9 +289,9 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	}
 	w.setActive(capacity.OwnerState == forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE)
 	if !w.active {
-		return ErrWorkerStopPending
+		return pendingStopError(denied)
 	}
-	return nil
+	return deniedStopError(denied)
 }
 
 // Close drains this Worker's remaining runtimes on a clean execution exit.
@@ -311,8 +336,8 @@ func (w *WorkerAdmission) drain(ctx context.Context, ref forge_runtime.WorkerCla
 	if _, err := w.admission.BeginDrainCapacity(ctx, w.workerKey, ref, epoch); err != nil {
 		return err
 	}
-	if err := w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch); err != nil {
-		return err
+	if denied, err := w.admission.StopWorkerReservations(ctx, w.workerKey, ref, epoch); denied != nil || err != nil {
+		return stderrors.Join(denied, err)
 	}
 	return w.admission.CompleteDrainCapacity(ctx, w.workerKey, ref, epoch)
 }
@@ -444,7 +469,7 @@ func (w *WorkerAdmission) reserve(
 		_, _ = w.admission.StopAndRelease(context.WithoutCancel(ctx), w.ref, w.epoch, res.ObjectKey(), res.Generation)
 		return nil, err
 	}
-	name := "spacewave-" + path.Base(res.ObjectKey()) + "-" + strconv.FormatUint(res.Generation, 10)
+	name := forge_lib_docker.ContainerName(res.ObjectKey(), res.Generation)
 	return &workerDockerReservation{
 		worker:     w,
 		key:        res.ObjectKey(),
@@ -516,7 +541,7 @@ func (r *workerDockerReservation) Launch(ctx context.Context, createAndStart fun
 	}
 	identity := &forge_runtime.BackendRuntimeIdentity{
 		Backend: "docker", Id: r.name, StopCommand: command,
-		StopEnv: forge_lib_docker.BuildDockerEnv(r.conf), StopTimeoutSeconds: r.conf.GetStopTimeoutSeconds(),
+		StopEnv: forge_lib_docker.BuildDaemonEnv(r.conf), StopTimeoutSeconds: r.conf.GetStopTimeoutSeconds(),
 	}
 	if _, err := w.admission.ActivateForClaim(ctx, r.key, identity, w.ref, w.epoch); err != nil {
 		w.mtx.Unlock()

@@ -15,13 +15,16 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
  */
 export interface Config {
   /**
-   * DockerPath is the docker CLI executable path.
-   * DockerPath defaults to "docker" when empty.
+   * DockerPath names the Docker CLI executable the job expects.
+   * The Worker always runs the CLI its operator chose. The job may leave
+   * DockerPath empty or repeat that path. The Worker refuses any other value.
    */
   dockerPath?: string
   /**
-   * DockerEnv is the explicit environment for the docker CLI subprocess.
-   * No host environment is inherited unless configured here.
+   * DockerEnv lists Docker CLI environment values the job expects.
+   * The Docker CLI always runs with the Docker settings, PATH and HOME of the
+   * Worker's own environment. The job may leave DockerEnv empty or repeat those
+   * values. The Worker refuses any other value.
    */
   dockerEnv?: { [key: string]: string }
   /**

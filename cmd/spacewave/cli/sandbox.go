@@ -145,7 +145,8 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 				Name: "mount",
 				Usage: "mount as KIND:SOURCE:TARGET[:ro] with KIND unixfs (Space object key), " +
 					"git (git/worktree object key), " +
-					"host (host path that SPACEWAVE_SANDBOX_HOST_PATHS allows on the Worker's Device), " +
+					"host (host path that SPACEWAVE_SANDBOX_HOST_PATHS allows on the Worker's Device, " +
+					"and SPACEWAVE_FORGE_READ_PATHS or SPACEWAVE_FORGE_WRITE_PATHS lists), " +
 					"or tmpfs (empty source); repeatable",
 			},
 		},

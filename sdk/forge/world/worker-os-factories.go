@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/world"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
 	sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
@@ -57,12 +58,14 @@ func hostSandboxCacheRoot() string {
 const envSandboxHostPaths = "SPACEWAVE_SANDBOX_HOST_PATHS"
 
 // newHostSandboxRegistry registers native Linux host sandbox adapters with
-// local DevicePolicy consent and World checkpoint storage. Browser and WASI
+// local DevicePolicy consent and World checkpoint storage. A KVM guest's
+// display uses the render node only when host grants it. Browser and WASI
 // builds exclude native OS container and boot dependencies.
 func newHostSandboxRegistry(
 	ctx context.Context,
 	engine world.Engine,
 	consent forge_sandbox.PolicyConsent,
+	host *forge_hostaccess.Policy,
 ) (*forge_sandbox.Registry, error) {
 	// Attach WorldEngine checkpoint storage when available on this host.
 	var cpStore *sandbox_checkpoint.Store
@@ -77,6 +80,12 @@ func newHostSandboxRegistry(
 	if err != nil {
 		return nil, errors.Wrap(err, envSandboxHostPaths)
 	}
+
+	// Give KVM guests the render node the operator lists.
+	var renderNode string
+	if host.CheckDevice(sandbox_kvmqemu.DefaultRenderNode) == nil {
+		renderNode = sandbox_kvmqemu.DefaultRenderNode
+	}
 	return forge_sandbox.NewRegistry(
 		ctx,
 		sandbox_bwrap.NewRuntime("", consent),
@@ -89,6 +98,7 @@ func newHostSandboxRegistry(
 			Consent:         consent,
 			HostPaths:       hostPaths,
 			CheckpointStore: cpStore,
+			RenderNode:      renderNode,
 		}),
 	)
 }

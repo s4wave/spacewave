@@ -3,6 +3,7 @@ package forge_sandbox
 import (
 	"context"
 	"io"
+	"slices"
 
 	"github.com/s4wave/spacewave/db/unixfs"
 )
@@ -22,6 +23,10 @@ type StartRequest struct {
 	SpaceID string
 	// Spec is the validated SandboxSpec to execute.
 	Spec *SandboxSpec
+	// WorkerMounts are the host directories the Worker prepared for this run,
+	// mounted after Spec's own mounts. They come from the Worker and not the
+	// job, so PolicyConsent does not see them.
+	WorkerMounts []*Mount
 	// RootCursor optionally supplies a pre-resolved UnixFS or OCI root cursor
 	// for backends that stream roots lazily (such as s4fs-ns).
 	RootCursor unixfs.FSCursor
@@ -50,4 +55,15 @@ type StartRequest struct {
 	Stdout io.Writer
 	// Stderr optionally receives streaming standard error.
 	Stderr io.Writer
+}
+
+// MountedSpec returns Spec with WorkerMounts appended to its mounts, for a
+// backend to build its run from.
+func (r *StartRequest) MountedSpec() *SandboxSpec {
+	if len(r.WorkerMounts) == 0 {
+		return r.Spec
+	}
+	spec := r.Spec.CloneVT()
+	spec.Mounts = slices.Concat(spec.Mounts, r.WorkerMounts)
+	return spec
 }

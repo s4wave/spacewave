@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -63,9 +64,12 @@ func Checkout(
 }
 
 // ValidateName checks that name can identify an input's directory under a
-// checkout root: non-empty, one path element, and not hidden.
+// checkout root: non-empty, one path element, and not hidden. The directory's
+// path becomes part of runtimes' option lists, so name also holds no comma or
+// control character.
 func ValidateName(name string) error {
-	if name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") {
+	if name == "" || strings.ContainsAny(name, "/\\") || strings.HasPrefix(name, ".") ||
+		strings.ContainsFunc(name, func(r rune) bool { return r == ',' || unicode.IsControl(r) }) {
 		return errors.Errorf("input must be a plain name: %q", name)
 	}
 	return nil

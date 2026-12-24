@@ -40,6 +40,7 @@ import (
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_lib_git_clone "github.com/s4wave/spacewave/forge/lib/git/clone"
 	forge_lib_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
@@ -646,8 +647,8 @@ const osRelease = "os/release"
 // mounts the named inputs, runs command and writes output under /outputs.
 func dockerConfig(image, dockerPath, output string, inputMounts map[string]string, command ...string) *forge_lib_docker.Config {
 	return &forge_lib_docker.Config{
-		DockerPath: dockerPath, DockerEnv: map[string]string{"DOCKER_HOST": os.Getenv("DOCKER_HOST")},
-		Image: image, NetworkMode: "none",
+		DockerPath: dockerPath,
+		Image:      image, NetworkMode: "none",
 		MilliCpu: 1000, MemoryBytes: 2 << 30, StopTimeoutSeconds: 45,
 		InputMounts: inputMounts, Command: command,
 		OutputDir: "/outputs", Outputs: []string{output},
@@ -925,10 +926,11 @@ func newSkiffOSProof(t *testing.T) *skiffOSProof {
 	// Open the World and register the Flowgraph, SkiffOS, update and Docker
 	// controllers.
 	h := newWorkerHarnessWithOptions(t, workerHarnessOptions{
-		timeout: 4 * time.Hour, memoryBytes: 4 << 30,
+		timeout: 4 * time.Hour, memoryBytes: 4 << 30, dockerPath: os.Getenv("SPACEWAVE_DOCKER"),
 		storage: []db_testbed.Option{db_testbed.WithVolumeConfig(&volume_s4db.Config{Path: worldPath})},
 	})
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
+	t.Setenv(forge_hostaccess.EnvBuildDirs, skiffDir)
 	h.tb.StaticResolver.AddFactory(forge_lib_skiffos.NewFactory())
 	h.tb.StaticResolver.AddFactory(forge_lib_git_clone.NewFactory(h.tb.Bus))
 	h.tb.StaticResolver.AddFactory(forge_lib_skiffos_audit.NewFactory())
@@ -937,8 +939,9 @@ func newSkiffOSProof(t *testing.T) *skiffOSProof {
 	h.tb.StaticResolver.AddFactory(os_image_build.NewFactory())
 	h.tb.StaticResolver.AddFactory(os_image_sign.NewFactory(h.tb.Bus))
 	h.tb.StaticResolver.AddFactory(os_release_publish.NewFactory())
+	h.host.Devices = []string{"/dev/kvm"}
 	admission := h.newAdmission("skiffos-proof")
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 
 	// Run the Worker that serves the runs. The Step runs where the Step is
 	// placed.

@@ -48,11 +48,12 @@ func TestBuildLaunchPlanDBusVAAPIAndFallback(t *testing.T) {
 	caps := HostCapabilities{
 		QemuPath:     "/usr/bin/qemu-system-x86_64",
 		KVMAvailable: true,
+		RenderNode:   DefaultRenderNode,
 	}
 
 	// Verify zero-copy D-Bus + VA-API + AC97 D-Bus audio launch arguments when detected.
-	detectDBusVAAPI = func() (string, string, bool) {
-		return "/dev/dri/renderD128", "/usr/local/bin/spacewave-vaapi-encoder", true
+	detectDBusVAAPI = func(node string) (string, string, bool) {
+		return node, "/usr/local/bin/spacewave-vaapi-encoder", node != ""
 	}
 	detectDBusAudio = func() bool { return true }
 	plan, err := BuildLaunchPlan(req, "/tmp/rt-dbus", caps)
@@ -87,8 +88,25 @@ func TestBuildLaunchPlanDBusVAAPIAndFallback(t *testing.T) {
 		t.Fatalf("expected no audiodev flag when audio-dbus.so absent: %v", noAudioPlan.Args)
 	}
 
+	// Verify that a host with a usable render node gives the guest a plain
+	// display when the operator does not grant the node.
+	ungranted := caps
+	ungranted.RenderNode = ""
+	plainPlan, err := BuildLaunchPlan(req, "/tmp/rt-ungranted", ungranted)
+	if err != nil {
+		t.Fatalf("BuildLaunchPlan(ungranted): %v", err)
+	}
+	plain := strings.Join(plainPlan.Args, " ")
+	if plainPlan.DBusRenderNode != "" || plainPlan.DBusDisplaySocket != "" ||
+		strings.Contains(plain, "renderD128") || strings.Contains(plain, "gl=on") || strings.Contains(plain, "virtio-gpu-gl-pci") {
+		t.Fatalf("ungranted render node is used: %s", plain)
+	}
+	if !strings.Contains(plain, "-display none") || !strings.Contains(plain, "-device virtio-gpu-pci") {
+		t.Fatalf("ungranted plan lacks the plain display: %s", plain)
+	}
+
 	// Verify clean fallback when D-Bus VA-API is unavailable.
-	detectDBusVAAPI = func() (string, string, bool) { return "", "", false }
+	detectDBusVAAPI = func(string) (string, string, bool) { return "", "", false }
 	fbPlan, err := BuildLaunchPlan(req, "/tmp/rt-fb", caps)
 	if err != nil {
 		t.Fatalf("BuildLaunchPlan(fallback): %v", err)

@@ -111,6 +111,10 @@ var (
 	// ErrCapacityDraining is returned when the record's claim is live but in
 	// the draining state and cannot accept new work.
 	ErrCapacityDraining = errors.New("worker capacity is draining")
+	// ErrStopDenied is returned by a RuntimeStopper for a runtime that this
+	// Worker must not stop, such as one another Docker daemon runs. Trying again
+	// does not help until the operator changes the Worker.
+	ErrStopDenied = errors.New("this Worker cannot stop the runtime")
 )
 
 // refusals are the errors that refuse a request without changing the ledger.

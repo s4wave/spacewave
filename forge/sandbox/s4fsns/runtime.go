@@ -835,7 +835,7 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 	if req == nil || req.Spec == nil {
 		return nil, forge_sandbox.ErrSpecRequired
 	}
-	spec := req.Spec
+	spec := req.MountedSpec()
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}

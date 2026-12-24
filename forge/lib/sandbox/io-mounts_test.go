@@ -83,12 +83,12 @@ func runOutputFixture(t *testing.T, tree bool, rt forge_sandbox.SandboxRuntime, 
 					return true, "", nil
 				}
 				var source string
-				for _, m := range req.Spec.GetMounts() {
+				for _, m := range req.MountedSpec().GetMounts() {
 					if m.GetTarget() == "/tmp/input" && m.GetReadOnly() {
 						source = filepath.Join(m.GetSource(), "kernel")
 					}
 				}
-				for _, m := range req.Spec.GetMounts() {
+				for _, m := range req.MountedSpec().GetMounts() {
 					if m.GetTarget() == "/tmp/out" && !m.GetReadOnly() {
 						if tree {
 							dir := filepath.Join(m.GetSource(), "images", "boot")

@@ -2,56 +2,124 @@ package forge_lib_docker
 
 import (
 	"context"
+	"os/exec"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/pkg/errors"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 )
 
-// Stopper stops Docker runtimes by their persisted CLI identity.
+// Stopper stops Docker runtimes with the Worker's own Docker CLI.
 type Stopper struct {
-	// runner executes the CLI with the saved path and environment.
+	// runner executes the CLI.
 	runner DockerRunner
+	// host selects the Worker's CLI and its environment.
+	host *forge_hostaccess.Policy
 }
 
-// NewStopper constructs an idempotent Docker runtime stopper.
-func NewStopper(runner DockerRunner) *Stopper {
-	return &Stopper{runner: runner}
+// NewStopper constructs an idempotent Docker runtime stopper that runs the CLI
+// host selects.
+func NewStopper(runner DockerRunner, host *forge_hostaccess.Policy) *Stopper {
+	return &Stopper{runner: runner, host: host}
 }
 
-// StopRuntime stops the named Docker container within its saved timeout and
-// removes it, confirming once the container is gone. Every Docker runtime
+// ContainerName returns the name of the container that runs one generation of a
+// reservation. The Worker creates and stops the container by this name.
+func ContainerName(reservationObjectKey string, generation uint64) string {
+	return "spacewave-" + path.Base(reservationObjectKey) + "-" + strconv.FormatUint(generation, 10)
+}
+
+// checkIdentity refuses a runtime recorded under another name than its
+// reservation's container, or under another CLI or daemon than the Worker's.
+// The record is in the Space, so the Worker neither stops any container nor
+// runs any command it names, and the Worker's own CLI would report the
+// container gone while it still runs elsewhere. Each refusal is an
+// ErrStopDenied.
+func (s *Stopper) checkIdentity(res *forge_runtime.Reservation) error {
+	// Compare the recorded name.
+	rt := res.GetRuntime()
+	if own := ContainerName(res.ObjectKey(), res.LaunchGeneration()); rt.GetId() != own {
+		return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %q is not the reservation's container %s", rt.GetId(), own)
+	}
+
+	// Compare the recorded CLI. An older record may leave the default out.
+	if rt.StopCommand != "" && !sameCommand(rt.StopCommand, s.host.GetDockerPath()) {
+		return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %s uses the Docker CLI %q, not this Worker's %q", rt.Id, rt.StopCommand, s.host.GetDockerPath())
+	}
+
+	// Compare the recorded daemon, by the variables the record holds. An older
+	// record holds fewer.
+	recorded := make(map[string]string, len(rt.StopEnv))
+	for _, entry := range rt.StopEnv {
+		key, val, _ := strings.Cut(entry, "=")
+		recorded[key] = val
+	}
+	for _, key := range daemonEnvKeys {
+		val, ok := recorded[key]
+		if own := s.host.GetDockerEnv()[key]; ok && val != own {
+			return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %s uses %s=%q, not this Worker's %q", rt.Id, key, val, own)
+		}
+	}
+	return nil
+}
+
+// sameCommand reports whether a and b name the same executable, either as
+// written or once both are looked up in this process's PATH, as docker and
+// /usr/bin/docker may.
+func sameCommand(a, b string) bool {
+	return a == b || commandPath(a) == commandPath(b)
+}
+
+// commandPath returns the absolute path that command runs, or command itself
+// when it is not found.
+func commandPath(command string) string {
+	found, err := exec.LookPath(command)
+	if err != nil {
+		return command
+	}
+	if abs, err := filepath.Abs(found); err == nil {
+		return abs
+	}
+	return found
+}
+
+// StopRuntime stops the reservation's Docker container within its saved timeout
+// and removes it, confirming once the container is gone. Every Docker runtime
 // ends here: its reservation's release after the Execution has read the exit
 // status and logs, a cancel or drain, and the next Worker's reconcile after a
 // crash left it running. Nothing reads the container after that, so removing
 // it keeps finished runs from piling up on the host. A container that stays
 // after a failed removal leaves the stop pending, to be retried.
-func (s *Stopper) StopRuntime(ctx context.Context, rt *forge_runtime.BackendRuntimeIdentity) (bool, error) {
-	// Require a Docker runtime before invoking its saved stop command.
-	if rt.Backend != "docker" {
-		return false, errors.Errorf("unsupported runtime backend %q", rt.Backend)
+func (s *Stopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservation) (bool, error) {
+	// Require a Docker runtime that this Worker's CLI reaches.
+	rt := res.GetRuntime()
+	if rt.GetBackend() != "docker" {
+		return false, errors.Errorf("unsupported runtime backend %q", rt.GetBackend())
+	}
+	if err := s.checkIdentity(res); err != nil {
+		return false, err
 	}
 
-	// Stop the container using its persisted CLI environment and timeout,
-	// then remove it, which also ends one the stop could not.
-	command := rt.StopCommand
-	if command == "" {
-		command = "docker"
-	}
+	// Stop the container within its saved timeout, then remove it, which also
+	// ends one the stop could not.
+	command, env := s.host.GetDockerPath(), BuildDockerEnv(&Config{DockerEnv: s.host.GetDockerEnv()})
 	args := []string{"stop"}
 	if rt.StopTimeoutSeconds != 0 {
 		args = append(args, "--time", strconv.FormatUint(uint64(rt.StopTimeoutSeconds), 10))
 	}
 	args = append(args, rt.Id)
-	_, stopErr := s.runner.Run(ctx, command, args, rt.StopEnv)
-	_, rmErr := s.runner.Run(ctx, command, []string{"rm", "--force", rt.Id}, rt.StopEnv)
+	_, stopErr := s.runner.Run(ctx, command, args, env)
+	_, rmErr := s.runner.Run(ctx, command, []string{"rm", "--force", rt.Id}, env)
 	if rmErr == nil {
 		return true, nil
 	}
 
 	// A failed removal may name a container already gone; list it to see.
-	out, listErr := s.runner.Run(ctx, command, []string{"ps", "-a", "--filter", "name=^/" + rt.Id + "$", "--format", "{{.ID}}"}, rt.StopEnv)
+	out, listErr := s.runner.Run(ctx, command, []string{"ps", "-a", "--filter", "name=^/" + rt.Id + "$", "--format", "{{.ID}}"}, env)
 	if listErr == nil && strings.TrimSpace(string(out)) == "" {
 		return true, nil
 	}

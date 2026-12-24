@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -188,5 +189,90 @@ func TestDevicePolicyConsent(t *testing.T) {
 	}
 	if spec.EffectiveNetworkMode() != forge_sandbox.NetworkMode_NETWORK_MODE_NONE {
 		t.Fatalf("default network mode = %s, want NETWORK_MODE_NONE", spec.EffectiveNetworkMode())
+	}
+}
+
+// TestCheckHostAccess refuses each host program and path a spec can name
+// until the Worker's operator grants it, and passes a spec that names none.
+func TestCheckHostAccess(t *testing.T) {
+	// Build the specs that ask for host access, with the grant each needs. A
+	// spec without a grant is refused by every Worker.
+	type ask struct {
+		backend string
+		spec    *forge_sandbox.SandboxSpec
+		grant   *forge_hostaccess.Policy
+	}
+	hostRoot := &forge_sandbox.SandboxRoot{Source: &forge_sandbox.SandboxRoot_Host{Host: &forge_sandbox.HostRoot{HostPath: "/srv/root"}}}
+	bwrap := func(conf *forge_sandbox.BwrapBackendConfig) *forge_sandbox.SandboxSpec {
+		return &forge_sandbox.SandboxSpec{Root: hostRoot, Backend: &forge_sandbox.SandboxSpec_Bwrap{Bwrap: conf}}
+	}
+	kvm := func(conf *forge_sandbox.KvmQemuBackendConfig) *forge_sandbox.SandboxSpec {
+		return &forge_sandbox.SandboxSpec{Backend: &forge_sandbox.SandboxSpec_KvmQemu{KvmQemu: conf}}
+	}
+	s4fs := func(conf *forge_sandbox.S4FsNsBackendConfig) *forge_sandbox.SandboxSpec {
+		return &forge_sandbox.SandboxSpec{Backend: &forge_sandbox.SandboxSpec_S4FsNs{S4FsNs: conf}}
+	}
+	mount := func(kind forge_sandbox.MountKind, readOnly bool) *forge_sandbox.SandboxSpec {
+		return &forge_sandbox.SandboxSpec{Mounts: []*forge_sandbox.Mount{{Kind: kind, Source: "/srv/a", Target: "/a", ReadOnly: readOnly}}}
+	}
+	read := func(paths ...string) *forge_hostaccess.Policy { return &forge_hostaccess.Policy{ReadPaths: paths} }
+	write := func(paths ...string) *forge_hostaccess.Policy {
+		return &forge_hostaccess.Policy{ReadPaths: []string{"/srv/root"}, WritePaths: paths}
+	}
+	const (
+		hostBind = forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND
+		unknown  = forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN
+	)
+
+	// Each spec is refused without its grant and passes with it.
+	for name, a := range map[string]ask{
+		"bwrap default root": {forge_sandbox.BackendBwrap, &forge_sandbox.SandboxSpec{}, read("/")},
+		"host root":          {forge_sandbox.BackendBwrap, &forge_sandbox.SandboxSpec{Root: hostRoot}, read("/srv/root")},
+		"read mount":         {forge_sandbox.BackendS4fsNs, mount(hostBind, true), read("/srv/a")},
+		"write mount":        {forge_sandbox.BackendS4fsNs, mount(hostBind, false), write("/srv/a")},
+		"mount without kind": {forge_sandbox.BackendS4fsNs, mount(unknown, false), write("/srv/a")},
+		"bwrap program":      {forge_sandbox.BackendBwrap, bwrap(&forge_sandbox.BwrapBackendConfig{BwrapPath: "/tmp/bwrap"}), nil},
+		"bwrap socket":       {forge_sandbox.BackendBwrap, bwrap(&forge_sandbox.BwrapBackendConfig{SpaceSocketPath: "/srv/a"}), write("/srv/a")},
+		"qemu program":       {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{QemuPath: "/tmp/qemu"}), nil},
+		"kernel":             {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{KernelPath: "/srv/a"}), read("/srv/a")},
+		"initramfs":          {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{InitramfsPath: "/srv/a"}), read("/srv/a")},
+		"disk":               {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{DiskPath: "/srv/a"}), write("/srv/a")},
+		"config disk":        {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{ConfigDiskPath: "/srv/a"}), write("/srv/a")},
+		"kvm bridge":         {forge_sandbox.BackendKvmQemu, kvm(&forge_sandbox.KvmQemuBackendConfig{GuestBridgeSocket: "/srv/a"}), write("/srv/a")},
+		"cgroup":             {forge_sandbox.BackendS4fsNs, s4fs(&forge_sandbox.S4FsNsBackendConfig{CgroupPath: "/srv/a"}), write("/srv/a")},
+		"s4fs socket":        {forge_sandbox.BackendS4fsNs, s4fs(&forge_sandbox.S4FsNsBackendConfig{SpaceSocketPath: "/srv/a"}), write("/srv/a")},
+		"internet": {
+			forge_sandbox.BackendKvmQemu,
+			&forge_sandbox.SandboxSpec{NetworkMode: forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET},
+			&forge_hostaccess.Policy{Networks: []string{"host"}},
+		},
+		"s4fs bridge": {forge_sandbox.BackendS4fsNs, s4fs(&forge_sandbox.S4FsNsBackendConfig{GuestBridgeSocket: "/srv/a"}), write("/srv/a")},
+	} {
+		if err := forge_sandbox.CheckHostAccess(a.spec, a.backend, read("/srv/root")); name != "host root" && !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+			t.Errorf("%s without a grant: err = %v, want ErrPolicyDenied", name, err)
+		}
+		if err := forge_sandbox.CheckHostAccess(a.spec, a.backend, nil); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+			t.Errorf("%s without a policy: err = %v, want ErrPolicyDenied", name, err)
+		}
+		if a.grant == nil {
+			continue
+		}
+		if err := forge_sandbox.CheckHostAccess(a.spec, a.backend, a.grant); err != nil {
+			t.Errorf("%s with its grant: %v", name, err)
+		}
+	}
+
+	// A spec on Space storage, tmpfs and the Worker's own cache needs no grant.
+	spec := &forge_sandbox.SandboxSpec{
+		Root: &forge_sandbox.SandboxRoot{Source: &forge_sandbox.SandboxRoot_Unixfs{Unixfs: &forge_sandbox.UnixfsRoot{ObjectKey: "root"}}},
+		Mounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "assets", Target: "/assets"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "repo/worktree", Target: "/work/.git"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_CACHE, Target: "/cache"},
+		},
+	}
+	if err := forge_sandbox.CheckHostAccess(spec, forge_sandbox.BackendS4fsNs, nil); err != nil {
+		t.Errorf("Space storage: %v", err)
 	}
 }

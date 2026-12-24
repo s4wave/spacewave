@@ -90,8 +90,10 @@ export enum NetworkMode {
   ALLOWLIST = 3,
 
   /**
-   * NETWORK_MODE_INTERNET permits outbound internet access through user-mode NAT
-   * without exposing host loopback or inbound ports.
+   * NETWORK_MODE_INTERNET permits outbound access through user-mode NAT, with no
+   * inbound ports. The sandbox reaches the internet, the host's network and the
+   * host's own loopback services, so a Worker runs it only when its operator
+   * lists the host network.
    */
   INTERNET = 4,
 }

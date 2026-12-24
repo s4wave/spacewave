@@ -26,6 +26,17 @@ func (r *Reservation) ObjectKey() string {
 	return BuildReservationObjectKey(r.ExecutionObjectKey)
 }
 
+// LaunchGeneration returns the generation whose runtime a pending stop ends.
+// Lease expiry raises the generation once, when the reservation enters the
+// pending stop, so its runtime started under the one before.
+func (r *Reservation) LaunchGeneration() uint64 {
+	if r.State == ReservationState_RESERVATION_STATE_PENDING_STOP && r.Generation > 1 &&
+		r.GetCleanup().GetReason() == CleanupReason_CLEANUP_REASON_EXPIRED {
+		return r.Generation - 1
+	}
+	return r.Generation
+}
+
 // Validate validates the reservation.
 func (r *Reservation) Validate() error {
 	// Validate the reservation identity, generation and lifecycle fields.

@@ -17,22 +17,21 @@ import (
 
 // prepareIOMounts materializes declared InputMounts into a temporary host directory,
 // allocates a writable temporary host directory for OutputDir when Outputs are declared,
-// and returns a cloned SandboxSpec with the corresponding bind mounts appended,
+// and returns the bind mounts of both for the Worker to add to the job's own,
 // and the temporary directories those binds read and write.
 func (c *Controller) prepareIOMounts(ctx context.Context) (
-	spec *forge_sandbox.SandboxSpec,
+	mounts []*forge_sandbox.Mount,
 	outDir string,
 	stagedRoots []string,
 	release func(),
 	err error,
 ) {
-	// Return the original spec unchanged when neither input mounts nor outputs are declared.
+	// Return no mounts when neither input mounts nor outputs are declared.
 	inputMounts := c.conf.GetInputMounts()
 	hasOutputs := len(c.conf.GetOutputs()) != 0 || len(c.conf.GetOutputTrees()) != 0
 	if len(inputMounts) == 0 && !hasOutputs {
-		return c.conf.GetSpec(), "", nil, func() {}, nil
+		return nil, "", nil, func() {}, nil
 	}
-	spec = c.conf.GetSpec().CloneVT()
 	var cleanups []func()
 	cleanup := func() {
 		for _, cleanup := range slices.Backward(cleanups) {
@@ -54,7 +53,7 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (
 			return nil, "", nil, func() {}, errors.Wrap(err, "checkout sandbox input mounts")
 		}
 		for _, name := range names {
-			spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
+			mounts = append(mounts, &forge_sandbox.Mount{
 				Kind:     forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND,
 				Source:   filepath.Join(inDir, name),
 				Target:   inputMounts[name],
@@ -72,14 +71,14 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (
 		}
 		cleanups = append(cleanups, func() { _ = os.RemoveAll(outDir) })
 		stagedRoots = append(stagedRoots, outDir)
-		spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
+		mounts = append(mounts, &forge_sandbox.Mount{
 			Kind:     forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND,
 			Source:   outDir,
 			Target:   c.conf.GetOutputDir(),
 			ReadOnly: false,
 		})
 	}
-	return spec, outDir, stagedRoots, cleanup, nil
+	return mounts, outDir, stagedRoots, cleanup, nil
 }
 
 // publishDeclaredOutputs stores declared files and directory trees written under outDir plus a

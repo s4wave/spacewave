@@ -27,10 +27,11 @@ func NewStopper(registry *forge_sandbox.Registry, fallback forge_runtime.Runtime
 	}
 }
 
-// StopRuntime stops the identified backend runtime and reports true only when
+// StopRuntime stops the reservation's backend runtime and reports true only when
 // CleanupReceipt confirms RuntimeStopped.
-func (s *Stopper) StopRuntime(ctx context.Context, rt *forge_runtime.BackendRuntimeIdentity) (bool, error) {
+func (s *Stopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservation) (bool, error) {
 	// Dispatch to a registered SandboxRuntime adapter when present.
+	rt := res.GetRuntime()
 	if rt == nil {
 		return true, nil
 	}
@@ -46,7 +47,7 @@ func (s *Stopper) StopRuntime(ctx context.Context, rt *forge_runtime.BackendRunt
 
 	// Delegate other backends (such as docker) to the fallback stopper.
 	if s.fallback != nil {
-		return s.fallback.StopRuntime(ctx, rt)
+		return s.fallback.StopRuntime(ctx, res)
 	}
 	return false, errors.Errorf("unsupported sandbox runtime backend %q", rt.GetBackend())
 }

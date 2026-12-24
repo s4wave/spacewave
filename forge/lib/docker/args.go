@@ -16,6 +16,28 @@ func BuildDockerEnv(conf *Config) []string {
 	return env
 }
 
+// daemonEnvKeys are the environment variables that choose which Docker daemon,
+// or which Podman container store, a CLI reaches. DOCKER_CONFIG and HOME locate
+// the Docker CLI's current context, and HOME and XDG_RUNTIME_DIR locate
+// Podman's store and rootless sockets.
+var daemonEnvKeys = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "HOME", "XDG_RUNTIME_DIR"}
+
+// BuildDaemonEnv renders the variables that choose the daemon as KEY=value
+// entries, for a runtime's record to name its daemon. An unset variable has an
+// empty value, which tells it apart from one that an older record left out.
+//
+// The entries don't name the context that docker context use selects in the
+// configuration directory. An operator who switches it, or edits the context's
+// endpoint, while containers run must switch it back for the Worker to stop
+// them. Setting DOCKER_HOST or DOCKER_CONTEXT avoids this.
+func BuildDaemonEnv(conf *Config) []string {
+	env := make([]string, 0, len(daemonEnvKeys))
+	for _, key := range daemonEnvKeys {
+		env = append(env, key+"="+conf.GetDockerEnv()[key])
+	}
+	return env
+}
+
 // ContainerUser is the numeric user, group and supplementary groups a
 // container runs as.
 type ContainerUser struct {
@@ -83,11 +105,12 @@ func buildCreateArgs(conf *Config, runtimeName string, mounts []*Mount, user *Co
 	return args
 }
 
-// buildMountArg renders one bind mount in docker --mount syntax.
+// buildMountArg renders one bind mount in docker --mount syntax, with the
+// options the Worker chooses before the paths.
 func buildMountArg(mount *Mount) string {
-	arg := "type=bind,source=" + mount.GetHostPath() + ",target=" + mount.GetContainerPath()
+	arg := "type=bind"
 	if mount.GetReadOnly() {
 		arg += ",readonly"
 	}
-	return arg
+	return arg + ",source=" + mount.GetHostPath() + ",target=" + mount.GetContainerPath()
 }

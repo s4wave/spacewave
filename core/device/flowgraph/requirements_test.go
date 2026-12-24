@@ -146,8 +146,8 @@ func TestRequirementPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admission.StopWorkerReservations(ctx, "worker/other", forge_runtime.WorkerClaimRef{DeviceObjectKey: testOtherKey, ClaimID: "worker/other"}, capacity.OwnerEpoch); err != nil {
-		t.Fatal(err)
+	if denied, err := admission.StopWorkerReservations(ctx, "worker/other", forge_runtime.WorkerClaimRef{DeviceObjectKey: testOtherKey, ClaimID: "worker/other"}, capacity.OwnerEpoch); denied != nil || err != nil {
+		t.Fatal(denied, err)
 	}
 	requireCapacity(t, ctx, engine, 0, 250)
 

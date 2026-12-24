@@ -229,7 +229,7 @@ func (s *splatTrain) startWorker(t *testing.T, options workerHarnessOptions, cla
 	h := newWorkerHarnessWithOptions(t, options)
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
 	admission := h.newAdmission(claimID)
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 	stop := h.startWorker(admission, nil)
 	t.Cleanup(func() { _ = stop() })
 	return &flowgraphFixture{workerHarness: h, t: t}
@@ -240,8 +240,6 @@ func (s *splatTrain) startWorker(t *testing.T, options workerHarnessOptions, cla
 func (f *flowgraphFixture) placeTrain(s *splatTrain) {
 	f.storeTree(splatPosesKey, os.DirFS(s.poses))
 	conf := s4wave_scene_capture.TrainConfig(s.image, s.steps)
-	conf.DockerPath = s.dockerPath
-	conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
 	train := f.stepNode(forge_lib_docker.ControllerID, conf, s4wave_scene_capture.OutputSplat, false)
 	train.GetStep().Target.Inputs = []*forge_target.Input{worldObjectInput(s4wave_scene_capture.InputPoses, splatPosesKey)}
 	f.storeGraph(splatGraphKey, "Capture", map[string]*s4wave_flowgraph.FlowgraphNode{"train": train}, nil)

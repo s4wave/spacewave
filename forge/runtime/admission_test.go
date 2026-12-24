@@ -25,23 +25,27 @@ type testStopper struct {
 	failFor string
 	stopErr error
 	calls   atomic.Int64
+	// launchGeneration is the launch generation of the last confirmed stop.
+	launchGeneration uint64
 }
 
 func newTestStopper() *testStopper {
 	return &testStopper{stopped: make(map[string]int)}
 }
 
-func (s *testStopper) StopRuntime(_ context.Context, rt *BackendRuntimeIdentity) (bool, error) {
+func (s *testStopper) StopRuntime(_ context.Context, res *Reservation) (bool, error) {
 	// Count runtime stop calls under the test stopper lock.
 	s.calls.Add(1)
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
+	rt := res.GetRuntime()
 	if rt.Id == s.failFor {
 		return false, s.stopErr
 	}
 
 	// Record the confirmed stop for this runtime identity.
 	s.stopped[rt.Id]++
+	s.launchGeneration = res.LaunchGeneration()
 	return true, nil
 }
 
@@ -469,6 +473,11 @@ func TestExpiryFencesGenerationReleasesOnceAndStopsLateReturn(t *testing.T) {
 	// then credited the debit exactly once in the finalizing transaction.
 	if r.Generation != 2 || r.Reason != CleanupReason_CLEANUP_REASON_EXPIRED || !r.Complete() {
 		t.Fatalf("unexpected expiry receipt: %+v", r)
+	}
+
+	// The stopper learns the generation the runtime started under.
+	if stopper.launchGeneration != res.Generation {
+		t.Fatalf("stopped launch generation %d, want %d", stopper.launchGeneration, res.Generation)
 	}
 
 	// Read the Worker capacity and check its reserved totals or lifecycle state.
@@ -982,5 +991,133 @@ func TestCardAdmission(t *testing.T) {
 	}
 	if credited.OwnerState != CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE || len(credited.ReservedCardIds) != 0 {
 		t.Fatalf("credit left %v holding %v", credited.OwnerState, credited.ReservedCardIds)
+	}
+}
+
+// TestRepeatedExpirySweepsKeepLaunchGeneration sweeps an expired lease three
+// times while its stop fails. The later sweeps leave the pending stop alone,
+// so the stop that succeeds still names the generation the runtime started
+// under.
+func TestRepeatedExpirySweepsKeepLaunchGeneration(t *testing.T) {
+	// Launch one runtime on a claimed Worker.
+	ctx, eng, _ := newTestbed(t)
+	stopper := newTestStopper()
+	stopper.failFor = "container-sweep"
+	stopper.stopErr = errors.New("docker daemon unreachable")
+	admission := NewWorldRuntimeAdmission(eng, stopper, time.Minute, time.Hour)
+	claimed, err := admission.ClaimWorkerCapacity(ctx, "worker/a", selfRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admission.ObserveWorker(ctx, "worker/a", selfRef, claimed.OwnerEpoch, 1_000, 1<<30, []string{"docker"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err := admission.Reserve(ctx, "worker/a", "exec/sweep", testRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admission.Activate(ctx, res.ObjectKey(), &BackendRuntimeIdentity{Backend: "docker", Id: "container-sweep"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the first of three sweeps fences the reservation.
+	for i := range 3 {
+		receipts, err := admission.ExpireLeases(ctx, selfRef, time.Now().Add(time.Duration(i+2)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(receipts) == 1) != (i == 0) {
+			t.Fatalf("sweep %d returned %d receipts", i, len(receipts))
+		}
+		pending, err := admission.LookupReservation(ctx, res.ObjectKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pending.Generation != res.Generation+1 || pending.LaunchGeneration() != res.Generation {
+			t.Fatalf("sweep %d: generation %d launched as %d, want %d launched as %d",
+				i, pending.Generation, pending.LaunchGeneration(), res.Generation+1, res.Generation)
+		}
+	}
+
+	// The daemon recovers, and the stop names the launch generation.
+	stopper.failFor = ""
+	done, err := admission.ReconcilePendingStops(ctx, selfRef)
+	if err != nil || len(done) != 1 || !done[0].Complete() {
+		t.Fatalf("reconcile = %+v err=%v, want one completed receipt", done, err)
+	}
+	if stopper.launchGeneration != res.Generation {
+		t.Fatalf("stopped launch generation %d, want %d", stopper.launchGeneration, res.Generation)
+	}
+}
+
+// TestStopsTryEveryReservation stops all runtimes but the one that fails, for
+// each kind of failure and both ways to stop.
+func TestStopsTryEveryReservation(t *testing.T) {
+	for name, stopErr := range map[string]error{"denied": ErrStopDenied, "failed": errors.New("unreachable")} {
+		// Launch three runtimes and fail the stop of the second.
+		ctx, eng, _ := newTestbed(t)
+		stopper := newTestStopper()
+		stopper.failFor, stopper.stopErr = "exec/2", stopErr
+		admission := NewWorldRuntimeAdmission(eng, stopper, time.Minute, time.Hour)
+		claimed, err := admission.ClaimWorkerCapacity(ctx, "worker/a", selfRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := admission.ObserveWorker(ctx, "worker/a", selfRef, claimed.OwnerEpoch, 8_000, 8<<30, []string{"docker"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		launch := func(keys ...string) {
+			for _, key := range keys {
+				res, err := admission.Reserve(ctx, "worker/a", key, testRequest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := admission.Activate(ctx, res.ObjectKey(), &BackendRuntimeIdentity{Backend: "docker", Id: key}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		launch("exec/1", "exec/2", "exec/3")
+
+		// Each other runtime stops, and the failure is reported by its kind.
+		denied, err := admission.StopWorkerReservations(ctx, "worker/a", selfRef, claimed.OwnerEpoch)
+		if (denied != nil) != (name == "denied") || (err != nil) != (name == "failed") {
+			t.Fatalf("%s: denied = %v, err = %v", name, denied, err)
+		}
+		if !errors.Is(denied, stopErr) && !errors.Is(err, stopErr) {
+			t.Fatalf("%s: denied = %v, err = %v, want %v", name, denied, err, stopErr)
+		}
+		for _, key := range []string{"exec/1", "exec/3"} {
+			if stopper.count(key) != 1 {
+				t.Errorf("%s: stopped %s %d times, want 1", name, key, stopper.count(key))
+			}
+		}
+
+		// Reconciliation of interrupted stops also passes the failure by.
+		launch("exec/4", "exec/5")
+		for _, key := range []string{"exec/4", "exec/5"} {
+			stopper.failFor, stopper.stopErr = key, errors.New("interrupted")
+			res, err := admission.LookupReservation(ctx, BuildReservationObjectKey(key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := admission.StopAndRelease(ctx, selfRef, claimed.OwnerEpoch, res.ObjectKey(), res.Generation); err == nil {
+				t.Fatal("expected an interrupted stop")
+			}
+		}
+		stopper.failFor, stopper.stopErr = "exec/2", stopErr
+		done, err := admission.ReconcilePendingStops(ctx, selfRef)
+		if len(done) != 2 || !errors.Is(err, stopErr) {
+			t.Fatalf("%s: reconcile completed %d stops with %v, want 2 and %v", name, len(done), err, stopErr)
+		}
+
+		// Only the failed runtime keeps its capacity.
+		capacity, err := lookupCapacityViaAdmission(ctx, admission, "worker/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if capacity.MilliCpuReserved != testRequest.MilliCpu {
+			t.Fatalf("%s: reserved %d, want %d", name, capacity.MilliCpuReserved, testRequest.MilliCpu)
+		}
 	}
 }

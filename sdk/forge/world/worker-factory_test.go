@@ -203,7 +203,7 @@ func TestForgeWorkerDeclarationRemovalReachesAdmission(t *testing.T) {
 	stream := &changingWorkerDeclarationStream{ctx: ctx, updates: updates}
 	resource := &forgeWorkerResource{
 		objectKey: "worker/test", b: workerBus, le: le, peerID: workerPeer.GetPeerID(), workerPeer: workerPeer,
-		admission:            &observingWorkerRuntime{applied: applied, pendingOnRemoval: true},
+		admission:            &observingWorkerRuntime{applied: applied, pendingOnRemoval: true, deniedStop: true},
 		openDeclarationWatch: func(context.Context, bus.Bus) (workerDeclarationStream, error) { return stream, nil },
 	}
 
@@ -388,6 +388,8 @@ type observingWorkerRuntime struct {
 	applied chan *s4wave_device.ForgeWorkerDeclaration
 	// pendingOnRemoval makes removal report retained stop custody.
 	pendingOnRemoval bool
+	// deniedStop makes each declaration report a runtime the Worker cannot stop.
+	deniedStop bool
 }
 
 // Reserve rejects Docker work outside this declaration delivery test.
@@ -403,6 +405,9 @@ func (r *observingWorkerRuntime) ApplyDeclaration(_ context.Context, key string,
 	r.applied <- declaration
 	if declaration == nil && r.pendingOnRemoval {
 		return ErrWorkerStopPending
+	}
+	if declaration != nil && r.deniedStop {
+		return deniedStopError(forge_runtime.ErrStopDenied)
 	}
 	return nil
 }

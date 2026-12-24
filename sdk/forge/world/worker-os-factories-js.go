@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/s4wave/spacewave/db/world"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 )
 
@@ -26,6 +27,7 @@ func newHostSandboxRegistry(
 	ctx context.Context,
 	_ world.Engine,
 	_ forge_sandbox.PolicyConsent,
+	_ *forge_hostaccess.Policy,
 ) (*forge_sandbox.Registry, error) {
 	return forge_sandbox.NewRegistry(ctx)
 }

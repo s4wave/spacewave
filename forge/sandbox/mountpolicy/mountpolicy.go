@@ -36,12 +36,14 @@ type Mount struct {
 	Cursor unixfs.FSCursor
 }
 
-// Resolve checks every mount of req and returns them in spec order. It fails on
+// Resolve checks every mount of req, first its spec's and then its Worker's, and
+// returns them in that order. It fails on
 // the first mount it cannot allow, so a sandbox never starts without a mount its
 // spec asked for.
 func Resolve(req *forge_sandbox.StartRequest, hostPaths *HostPaths) ([]Mount, error) {
-	mounts := make([]Mount, 0, len(req.Spec.GetMounts()))
-	for _, m := range req.Spec.GetMounts() {
+	requested := req.MountedSpec().GetMounts()
+	mounts := make([]Mount, 0, len(requested))
+	for _, m := range requested {
 		// Check the target against the guest's protected trees and the mounts
 		// before it.
 		target := m.GetTarget()

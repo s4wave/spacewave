@@ -282,3 +282,29 @@ func TestResolveUnixFSAndUnknownKind(t *testing.T) {
 		t.Fatalf("Resolve(unknown kind) = %v, want ErrCapabilitiesUnmet", err)
 	}
 }
+
+// TestResolveWorkerMounts checks that the Worker's own mounts follow the spec's
+// and meet the same checks.
+func TestResolveWorkerMounts(t *testing.T) {
+	// Resolve a staged directory after the spec's mount.
+	staged := t.TempDir()
+	req := &forge_sandbox.StartRequest{
+		Spec: &forge_sandbox.SandboxSpec{Mounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/work"},
+		}},
+		WorkerMounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: staged, Target: "/out"},
+		},
+		StagedRoots: []string{staged},
+	}
+	mounts, err := Resolve(req, nil)
+	if err != nil || len(mounts) != 2 || mounts[0].Target != "/work" || mounts[1].Target != "/out" {
+		t.Fatalf("Resolve = %+v, %v, want the staged directory after the spec's mount", mounts, err)
+	}
+
+	// Refuse the directory when it is not one the Worker staged.
+	req.StagedRoots = nil
+	if _, err := Resolve(req, nil); err == nil {
+		t.Fatal("Resolve accepted a Worker mount outside its staged directories")
+	}
+}

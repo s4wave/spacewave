@@ -144,7 +144,8 @@ func TestSandboxFlowgraphUnixFSBwrapLinux(t *testing.T) {
 // startSandboxFlowgraphFixture starts a Worker harness with host sandbox
 // runtimes wired and Flowgraph execution registered on its testbed bus.
 func startSandboxFlowgraphFixture(t *testing.T, backends []string, claimID string) *flowgraphFixture {
-	// Create the Worker harness with the requested declared backends.
+	// Create the Worker harness with the requested declared backends. Its
+	// bwrap Steps run on the host root.
 	t.Helper()
 	h := newWorkerHarnessWithOptions(t, workerHarnessOptions{
 		timeout:       2 * time.Minute,
@@ -152,6 +153,7 @@ func startSandboxFlowgraphFixture(t *testing.T, backends []string, claimID strin
 		backends:      backends,
 		enableSandbox: true,
 	})
+	h.host.ReadPaths = []string{"/"}
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
 	admission := h.newAdmission(claimID)
 	h.tb.StaticResolver.AddFactory(forge_lib_sandbox.NewWorkerFactory(h.tb.Bus, admission.SandboxAdmission(), h.sandboxRegistry, h.sandboxConsent))

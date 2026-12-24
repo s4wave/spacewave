@@ -119,6 +119,9 @@ type Config struct {
 	ProbeHost HostProbeFunc
 	// CheckpointStore enables live QMP RAM and O(1) overlay Snapshot/Restore.
 	CheckpointStore *checkpoint.Store
+	// RenderNode is the DRM render node a guest's display may use, none when
+	// empty.
+	RenderNode string
 }
 
 // Runtime implements forge_sandbox.SandboxRuntime for Linux QEMU + KVM virtual
@@ -132,6 +135,8 @@ type Runtime struct {
 	hostPaths *sandbox_mountpolicy.HostPaths
 	// probeHost probes KVM, QEMU, nested KVM, and desktop host lock state.
 	probeHost HostProbeFunc
+	// renderNode is the DRM render node a guest's display may use, or empty.
+	renderNode string
 	// migSeq allocates short, collision-free Unix migration socket names.
 	migSeq atomic.Uint64
 
@@ -174,6 +179,7 @@ func NewRuntimeWithConfig(cfg Config) *Runtime {
 		consent:         cfg.Consent,
 		hostPaths:       cfg.HostPaths,
 		probeHost:       probe,
+		renderNode:      cfg.RenderNode,
 		checkpointStore: cfg.CheckpointStore,
 		starting:        make(map[string]struct{}),
 		instances:       make(map[string]*instance),
@@ -297,6 +303,7 @@ func (r *Runtime) startInstance(
 	}
 	undo = append(undo, mounts.release)
 	hostCaps := r.probeHost()
+	hostCaps.RenderNode = r.renderNode
 	launchReq, err := resolveHostPaths(req, r.hostPaths, hostCaps)
 	if err != nil {
 		return nil, nil, err
@@ -1150,7 +1157,7 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 	dbusNode := ""
 	vaapiBin := ""
 	if _, err := os.Stat(dbusSock); err == nil {
-		if node, bin, ok := detectDBusVAAPI(); ok {
+		if node, bin, ok := detectDBusVAAPI(r.renderNode); ok {
 			dbusNode = node
 			vaapiBin = bin
 		} else {

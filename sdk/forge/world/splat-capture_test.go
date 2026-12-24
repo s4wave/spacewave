@@ -18,7 +18,6 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
-	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
@@ -69,10 +68,6 @@ func TestSplatCaptureFromVideo(t *testing.T) {
 			DeviceKey:       splatDeviceKey,
 			FramesPerSecond: 4,
 			TrainSteps:      s.steps,
-			Docker: func(conf *forge_lib_docker.Config) {
-				conf.DockerPath = s.dockerPath
-				conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
-			},
 		},
 		DriveKey:     splatDriveKey,
 		Path:         "clips/room.mp4",
@@ -182,10 +177,6 @@ func TestSplatImportFromFile(t *testing.T) {
 			SourceFile: s4wave_scene_capture.SourceFile(name),
 			SplatKey:   splatSceneKey,
 			DeviceKey:  splatDeviceKey,
-			Docker: func(conf *forge_lib_docker.Config) {
-				conf.DockerPath = s.dockerPath
-				conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
-			},
 		},
 		DriveKey:     splatDriveKey,
 		Path:         name,

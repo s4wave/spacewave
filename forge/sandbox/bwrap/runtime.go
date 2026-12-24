@@ -135,7 +135,7 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 	}
 
 	// Build the bwrap command line and verify the executable exists.
-	binPath, args, err := BuildArgs(r.bwrapPath, req.Spec, req.Devices)
+	binPath, args, err := BuildArgs(r.bwrapPath, req.MountedSpec(), req.Devices)
 	if err != nil {
 		return nil, err
 	}

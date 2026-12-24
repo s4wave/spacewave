@@ -2,10 +2,13 @@ package forge_lib_docker
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
@@ -46,7 +49,7 @@ func TestBuildCreateArgsPinsEnvMountsWorkdirImageCommand(t *testing.T) {
 		"--env", "ALPHA=one",
 		"--env", "BETA=two",
 		"--mount", "type=bind,source=/host/socket,target=/run/ghbot.sock",
-		"--mount", "type=bind,source=/host/work,target=/work/repo,readonly",
+		"--mount", "type=bind,readonly,source=/host/work,target=/work/repo",
 		"--entrypoint", "ghbot-agent",
 		"--", "ghbot:dev",
 		"--quiet", "-h",
@@ -94,7 +97,7 @@ func TestExecuteRejectsMissingRequestBeforeCreate(t *testing.T) {
 	} {
 		// Configure an offline Docker runner and execution admission grant.
 		runner := &recordingRunner{}
-		ctrl := NewController(nil, nil, conf, &recordingAdmission{name: "unused"})
+		ctrl := NewController(nil, nil, conf, &recordingAdmission{name: "unused"}, nil)
 		ctrl.runner = runner
 		ctrl.handle = noopExecHandle{}
 
@@ -104,6 +107,83 @@ func TestExecuteRejectsMissingRequestBeforeCreate(t *testing.T) {
 		}
 		if len(runner.commands) != 0 {
 			t.Fatalf("%s: Docker commands ran before validation: %+v", name, runner.commands)
+		}
+	}
+}
+
+// TestValidateRefusesMountValuesDockerWouldSplit refuses each value of a
+// --mount option that Docker's CSV reader would not read back as written.
+func TestValidateRefusesMountValuesDockerWouldSplit(t *testing.T) {
+	for name, set := range map[string]func(c *Config, val string){
+		"host path":      func(c *Config, val string) { c.Mounts = []*Mount{{HostPath: "/a" + val, ContainerPath: "/a"}} },
+		"container path": func(c *Config, val string) { c.Mounts = []*Mount{{HostPath: "/a", ContainerPath: "/a" + val}} },
+		"input name":     func(c *Config, val string) { c.InputMounts = map[string]string{"a" + val: "/a"} },
+		"input path":     func(c *Config, val string) { c.InputMounts = map[string]string{"a": "/a" + val} },
+		"output dir":     func(c *Config, val string) { c.OutputDir = "/a" + val },
+	} {
+		// An ordinary value passes, and each special character is refused.
+		for _, val := range []string{" b", ",b", "\"b", "\nb", "\rb", "\x00b"} {
+			conf := &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}
+			set(conf, val)
+			if err := conf.Validate(); (err == nil) != (val == " b") {
+				t.Errorf("%s with %q: err = %v", name, val, err)
+			}
+		}
+	}
+}
+
+// TestValidateImageRequiresRegistryReference accepts registry references and
+// refuses image names that Podman loads from the host.
+func TestValidateImageRequiresRegistryReference(t *testing.T) {
+	// Registry references pass, with a port, tag or digest.
+	digest := "@sha256:" + strings.Repeat("0a", 32)
+	for _, image := range []string{
+		"img", "ghbot:dev", "docker:dind", "debian" + digest, "localhost/a:b",
+		"localhost:5000/a/b__c:tag", "registry.example.com:5000/a-b/c.d:v1" + digest,
+		"[::1]:5000/a", "sha256:" + strings.Repeat("0a", 32),
+	} {
+		if err := validateImage(image); err != nil {
+			t.Errorf("%s: %v", image, err)
+		}
+	}
+
+	// Transports, host paths and malformed references are refused.
+	for _, image := range []string{
+		"", "--read-only", "docker-archive:/x", "docker-archive:x", "oci-archive:/x.tar", "oci:x", "oci:/x:tag",
+		"dir:/x", "dir:x", "containers-storage:x", "docker-daemon:x:latest", "sif:x", "sif:5000/x", "ostree:x",
+		"tarball:x", "atomic:x", "docker://x", "/x", "./x", "../x", "a//b", "Upper", "a b", "a\n", "a:", "a@sha256:00",
+		strings.Repeat("a", maxImageNameLen+1),
+	} {
+		if err := validateImage(image); err == nil {
+			t.Errorf("%q: image was accepted", image)
+		}
+	}
+}
+
+// TestExecuteRefusesUngrantedHostAccess runs no Docker command for a job that
+// asks a Worker without grants for host access.
+func TestExecuteRefusesUngrantedHostAccess(t *testing.T) {
+	for name, ask := range map[string]func(*Config){
+		"docker path": func(c *Config) { c.DockerPath = "/tmp/docker" },
+		"docker env":  func(c *Config) { c.DockerEnv = map[string]string{"DOCKER_HOST": "tcp://elsewhere:2375"} },
+		"mount":       func(c *Config) { c.Mounts = []*Mount{{HostPath: "/etc", ContainerPath: "/etc", ReadOnly: true}} },
+		"device":      func(c *Config) { c.Devices = []string{"/dev/kvm:/dev/kvm:rw"} },
+		"network":     func(c *Config) { c.NetworkMode = "host" },
+	} {
+		// Ask for one kind of host access.
+		conf := &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}
+		ask(conf)
+		runner := &recordingRunner{}
+		ctrl := NewController(nil, nil, conf, &recordingAdmission{name: "unused"}, nil)
+		ctrl.runner = runner
+		ctrl.handle = noopExecHandle{}
+
+		// The controller refuses it before any Docker effect.
+		if err := ctrl.Execute(t.Context()); !errors.Is(err, forge_hostaccess.ErrDenied) {
+			t.Errorf("%s: err = %v, want ErrDenied", name, err)
+		}
+		if len(runner.commands) != 0 {
+			t.Errorf("%s: Docker commands ran: %+v", name, runner.commands)
 		}
 	}
 }
@@ -136,7 +216,13 @@ func TestExecuteRunsCreateStartWait(t *testing.T) {
 			{HostPath: "/host/socket", ContainerPath: "/run/ghbot.sock"},
 		},
 		Command: []string{"ghbot-agent", "-h"},
-	}, admission)
+	}, admission, &forge_hostaccess.Policy{
+		DockerPath: "docker-test",
+		DockerEnv:  map[string]string{"DOCKER_HOST": "unix:///var/run/docker.sock"},
+		WritePaths: []string{"/host/socket"},
+		Devices:    []string{"/dev/kvm"},
+		Networks:   []string{"host"},
+	})
 	ctrl.runner = runner
 	handle := &recordingExecHandle{}
 	ctrl.handle = handle
@@ -194,7 +280,7 @@ func TestExecuteReservesAgainWhenDrainFencesLaunch(t *testing.T) {
 		},
 	}
 	admission := &recordingAdmission{name: "test-runtime", drainedLaunches: 1}
-	ctrl := NewController(nil, nil, &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}, admission)
+	ctrl := NewController(nil, nil, &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}, admission, nil)
 	ctrl.runner = runner
 	ctrl.handle = &recordingExecHandle{}
 
@@ -216,7 +302,7 @@ func TestExecuteRetainsOutputOnFailure(t *testing.T) {
 		"wait":   []byte("2\n"),
 		"logs":   []byte("compile failed\n"),
 	}, stderr: []byte("missing package\n")}
-	ctrl := NewController(nil, nil, &Config{Image: "go:latest", MilliCpu: 1000, MemoryBytes: 1 << 20}, &recordingAdmission{name: "test-runtime"})
+	ctrl := NewController(nil, nil, &Config{Image: "go:latest", MilliCpu: 1000, MemoryBytes: 1 << 20}, &recordingAdmission{name: "test-runtime"}, nil)
 	ctrl.runner = runner
 	handle := &recordingExecHandle{}
 	ctrl.handle = handle
@@ -246,7 +332,7 @@ func TestExecuteLaunchFailuresReleaseNamedGrant(t *testing.T) {
 				released++
 				return nil
 			}}
-			ctrl := NewController(nil, nil, &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}, grant)
+			ctrl := NewController(nil, nil, &Config{Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20}, grant, nil)
 			ctrl.runner = runner
 			ctrl.handle = noopExecHandle{}
 
@@ -289,7 +375,7 @@ func TestExecuteStopsContainerOnCancel(t *testing.T) {
 	}, &recordingAdmission{name: "test-runtime", release: func(ctx context.Context) error {
 		_, err := runner.Run(ctx, "docker-test", []string{"stop", "--time", "3", "test-runtime"}, []string{})
 		return err
-	}})
+	}}, &forge_hostaccess.Policy{DockerPath: "docker-test"})
 	ctrl.runner = runner
 	ctrl.handle = noopExecHandle{}
 

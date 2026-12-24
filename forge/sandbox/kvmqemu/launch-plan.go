@@ -71,6 +71,12 @@ type LaunchPlan struct {
 	VAAPIEncoderPath string
 }
 
+// QemuOptionValue escapes val for use as a value in a QEMU option list, such as
+// that of -drive or -chardev, where QEMU reads ",," as one comma of the value.
+func QemuOptionValue(val string) string {
+	return strings.ReplaceAll(val, ",", ",,")
+}
+
 // BuildLaunchPlan validates req against hostCaps and constructs the QEMU argv,
 // QMP/pidfile/serial paths, s4fs-kmod or plan9fs mount arguments, strict
 // network isolation flags, and GuestBridge endpoint without ever silently
@@ -222,18 +228,18 @@ func buildLaunchPlan(
 	vaapiEncoderPath := ""
 	dbusAudio := false
 	if req.Spec.GetCapabilities().GetGuiWayland() {
-		if renderNode, encoderPath, ok := detectDBusVAAPI(); ok {
+		if renderNode, encoderPath, ok := detectDBusVAAPI(hostCaps.RenderNode); ok {
 			dbusDisplaySock = filepath.Join(runtimeDir, "display-dbus.sock")
 			dbusRenderNode = renderNode
 			vaapiEncoderPath = encoderPath
 			dbusAudio = detectDBusAudio()
-			displayArg = "dbus,addr=unix:path=" + dbusDisplaySock + ",gl=on"
+			displayArg = "dbus,addr=unix:path=" + QemuOptionValue(dbusDisplaySock) + ",gl=on"
 			if dbusAudio {
 				displayArg += ",audiodev=snd0"
 			}
 			gpuDevice = "virtio-gpu-gl-pci,xres=2560,yres=1440"
-		} else if renderNode := detectVirglRenderNode(); renderNode != "" {
-			displayArg = "egl-headless,rendernode=" + renderNode
+		} else if renderNode := detectVirglRenderNode(hostCaps.RenderNode); renderNode != "" {
+			displayArg = "egl-headless,rendernode=" + QemuOptionValue(renderNode)
 			gpuDevice = "virtio-gpu-gl-pci"
 		} else {
 			gpuDevice = "virtio-gpu-pci"
@@ -249,7 +255,7 @@ func buildLaunchPlan(
 		"-smp", strconv.FormatUint(vcpus, 10),
 		"-m", strconv.FormatUint(memMiB, 10),
 		"-pidfile", pidFile,
-		"-qmp", "unix:" + qmpSock + ",server=on,wait=off",
+		"-qmp", "unix:" + QemuOptionValue(qmpSock) + ",server=on,wait=off",
 		"-serial", "file:" + serialLog,
 	}
 
@@ -281,22 +287,22 @@ func buildLaunchPlan(
 		args = append(args, "-initrd", initramfs)
 	}
 	if disk := strings.TrimSpace(cfg.GetDiskPath()); disk != "" {
-		args = append(args, "-drive", "file="+escapeOption(disk)+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+QemuOptionValue(disk)+",format=raw,if=virtio,cache=none")
 	}
 	if cfgDisk := strings.TrimSpace(cfg.GetConfigDiskPath()); cfgDisk != "" {
-		args = append(args, "-drive", "file="+escapeOption(cfgDisk)+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+QemuOptionValue(cfgDisk)+",format=raw,if=virtio,cache=none")
 	}
 
 	// Wire s4fs-kmod virtio-serial or stock-kernel plan9fs (virtio-9p) mounts.
 	if mountTransport == MountTransportPlan9FS {
 		if hostRoot := strings.TrimSpace(req.Spec.GetRoot().GetHost().GetHostPath()); hostRoot != "" {
 			args = append(args,
-				"-fsdev", "local,id=s4fs_root,path="+escapeOption(hostRoot)+",security_model=mapped-xattr",
+				"-fsdev", "local,id=s4fs_root,path="+QemuOptionValue(hostRoot)+",security_model=mapped-xattr,readonly=on",
 				"-device", "virtio-9p-pci,fsdev=s4fs_root,mount_tag=s4fs_root",
 			)
 		} else {
 			args = append(args,
-				"-chardev", "socket,id=plan9_root,path="+plan9Sock+",server=on,wait=off",
+				"-chardev", "socket,id=plan9_root,path="+QemuOptionValue(plan9Sock)+",server=on,wait=off",
 				"-device", "virtio-serial-pci",
 				"-device", "virtserialport,chardev=plan9_root,name=org.spacewave.plan9fs",
 			)
@@ -304,14 +310,14 @@ func buildLaunchPlan(
 	} else {
 		s4fsSock := filepath.Join(runtimeDir, "s4fs.sock")
 		args = append(args,
-			"-chardev", "socket,id=s4fs_chan,path="+s4fsSock+",server=on,wait=off",
+			"-chardev", "socket,id=s4fs_chan,path="+QemuOptionValue(s4fsSock)+",server=on,wait=off",
 			"-device", "virtio-serial-pci",
 			"-device", "virtserialport,chardev=s4fs_chan,name=org.spacewave.s4fs",
 		)
 	}
 
 	// Refuse a mount the guest cannot make instead of booting without it.
-	if slices.ContainsFunc(req.Spec.GetMounts(), func(m *forge_sandbox.Mount) bool {
+	if slices.ContainsFunc(req.MountedSpec().GetMounts(), func(m *forge_sandbox.Mount) bool {
 		return m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR
 	}) {
 		return nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount Git worktrees; use s4fs-ns")
@@ -325,7 +331,7 @@ func buildLaunchPlan(
 			SocketPath: bridgeSock,
 		}
 		args = append(args,
-			"-chardev", "socket,id=guestbridge,path="+escapeOption(bridgeSock)+",server=on,wait=off",
+			"-chardev", "socket,id=guestbridge,path="+QemuOptionValue(bridgeSock)+",server=on,wait=off",
 			"-device", "virtserialport,chardev=guestbridge,name=org.spacewave.guestbridge",
 		)
 	} else {
@@ -343,7 +349,7 @@ func buildLaunchPlan(
 		)
 	}
 
-	// Enforce strict network isolation: never attach unrestricted host NAT.
+	// Attach only the network the spec asks for.
 	allowedSpaceID := strings.TrimSpace(cfg.GetAllowedSpaceId())
 	if allowedSpaceID == "" {
 		allowedSpaceID = strings.TrimSpace(req.SpaceID)
@@ -356,7 +362,8 @@ func buildLaunchPlan(
 		// GuestBridge ForwardSpaceRPC scoped to one designated Space.
 		args = append(args, "-nic", "none")
 	case forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET:
-		// User-mode SLIRP NAT for explicit outbound internet access without inbound ports.
+		// User-mode NAT accepts no inbound ports, but it reaches the host's
+		// loopback, so CheckHostAccess requires the operator's host network.
 		args = append(args,
 			"-netdev", "user,id=net0",
 			"-device", "virtio-net-pci,netdev=net0",
@@ -384,7 +391,8 @@ func buildLaunchPlan(
 }
 
 // detectDBusVAAPI reports whether the host supports zero-copy QEMU D-Bus
-// DMA-BUF capture with host VA-API encoding. Tests may override this hook.
+// DMA-BUF capture with host VA-API encoding on the given render node, and never
+// does without one. Tests may override this hook.
 var detectDBusVAAPI = defaultDetectDBusVAAPI
 
 // detectDBusAudio reports whether the host QEMU installation includes
@@ -405,10 +413,11 @@ func defaultDetectDBusAudio() bool {
 }
 
 // defaultDetectDBusVAAPI checks for QEMU ui-dbus.so + hw-display-virtio-gpu-gl.so,
-// accessible /dev/dri/renderD128, dbus-daemon, and spacewave-vaapi-encoder.
-func defaultDetectDBusVAAPI() (renderNode, encoderPath string, ok bool) {
-	// Allow explicit opt-out for fallback verification.
-	if strings.TrimSpace(os.Getenv("SPACEWAVE_DISABLE_DBUS_DISPLAY")) == "1" {
+// accessible render node, dbus-daemon, and spacewave-vaapi-encoder.
+func defaultDetectDBusVAAPI(node string) (renderNode, encoderPath string, ok bool) {
+	// Require a render node, and allow explicit opt-out for fallback
+	// verification.
+	if node == "" || strings.TrimSpace(os.Getenv("SPACEWAVE_DISABLE_DBUS_DISPLAY")) == "1" {
 		return "", "", false
 	}
 
@@ -431,7 +440,6 @@ func defaultDetectDBusVAAPI() (renderNode, encoderPath string, ok bool) {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		return "", "", false
 	}
-	const node = "/dev/dri/renderD128"
 	f, err := os.OpenFile(node, os.O_RDWR, 0)
 	if err != nil {
 		return "", "", false
@@ -465,10 +473,16 @@ func findVAAPIEncoderBinary() string {
 	return ""
 }
 
-// detectVirglRenderNode returns /dev/dri/renderD128 when both the host render
-// node and QEMU's OpenGL/virgl modules are accessible, enabling hardware-
-// accelerated virtio-gpu-gl-pci compositing without falling back to llvmpipe.
-func detectVirglRenderNode() string {
+// detectVirglRenderNode returns renderNode when both it and QEMU's OpenGL/virgl
+// modules are accessible, enabling hardware-accelerated virtio-gpu-gl-pci
+// compositing without falling back to llvmpipe. It returns an empty string for
+// an empty renderNode.
+func detectVirglRenderNode(renderNode string) string {
+	// Require a render node to check.
+	if renderNode == "" {
+		return ""
+	}
+
 	// Require both QEMU's virtio-gpu-gl and egl-headless modules.
 	glModDirs := []string{"/usr/lib/x86_64-linux-gnu/qemu", "/usr/lib/aarch64-linux-gnu/qemu", "/usr/lib/qemu"}
 	hasModules := false
@@ -485,7 +499,6 @@ func detectVirglRenderNode() string {
 	}
 
 	// Verify the host DRM render node can be opened read-write by this user.
-	const renderNode = "/dev/dri/renderD128"
 	f, err := os.OpenFile(renderNode, os.O_RDWR, 0)
 	if err != nil {
 		return ""
@@ -538,12 +551,6 @@ func buildKernelCmdline(
 		parts = append(parts, extra)
 	}
 	return strings.Join(parts, " ")
-}
-
-// escapeOption quotes value for one field of a QEMU option list. A comma would
-// otherwise end the field and let a path set further options.
-func escapeOption(value string) string {
-	return strings.ReplaceAll(value, ",", ",,")
 }
 
 // chooseVsockCID returns the guest CID for runtimeID. It is stable for an ID, and

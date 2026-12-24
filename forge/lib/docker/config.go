@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
@@ -17,11 +18,8 @@ const ConfigID = ControllerID
 // Validate validates the configuration.
 func (c *Config) Validate() error {
 	// Validate the container image, resource requests, environments, and mounts.
-	if c.GetImage() == "" {
-		return errors.New("image cannot be empty")
-	}
-	if strings.HasPrefix(c.GetImage(), "-") {
-		return errors.New("image cannot start with a dash")
+	if err := validateImage(c.GetImage()); err != nil {
+		return err
 	}
 	if c.GetMilliCpu() == 0 || c.GetMemoryBytes() == 0 {
 		return errors.New("docker milli_cpu and memory_bytes requests must be set")
@@ -47,24 +45,46 @@ func (c *Config) Validate() error {
 		if mount.GetContainerPath() == "" {
 			return errors.New("mount container_path cannot be empty")
 		}
-		if strings.Contains(mount.GetHostPath(), ",") || strings.Contains(mount.GetContainerPath(), ",") {
-			return errors.New("mount paths cannot contain comma")
+		if err := validateMountValue("mount host_path", mount.GetHostPath()); err != nil {
+			return err
+		}
+		if err := validateMountValue("mount container_path", mount.GetContainerPath()); err != nil {
+			return err
 		}
 	}
 
-	// Each input declares a checkout directory and an absolute container
-	// path.
+	// Each input declares a checkout directory, whose name ends the mount's
+	// source, and an absolute container path.
 	for name, path := range c.GetInputMounts() {
 		if err := forge_lib_util_inputfs.ValidateName(name); err != nil {
 			return errors.Wrap(err, "input_mounts")
 		}
-		if !strings.HasPrefix(path, "/") || strings.Contains(path, ",") {
-			return errors.Errorf("input_mounts[%s]: container path must be absolute without comma: %q", name, path)
+		if err := validateMountValue("input_mounts name", name); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(path, "/") {
+			return errors.Errorf("input_mounts[%s]: container path must be absolute: %q", name, path)
+		}
+		if err := validateMountValue("input_mounts["+name+"]", path); err != nil {
+			return err
 		}
 	}
 
 	// Declared outputs need a directory to land in.
+	if err := validateMountValue("output_dir", c.GetOutputDir()); err != nil {
+		return err
+	}
 	return validateOutputs(c.GetOutputDir(), c.GetOutputs())
+}
+
+// validateMountValue refuses a value that Docker's --mount option, one CSV
+// record, would not read back as written: one with a comma, a double quote or
+// a control character such as a newline.
+func validateMountValue(field, val string) error {
+	if strings.ContainsFunc(val, func(r rune) bool { return r == ',' || r == '"' || unicode.IsControl(r) }) {
+		return errors.Errorf("%s cannot contain a comma, double quote or control character: %q", field, val)
+	}
+	return nil
 }
 
 // isCardDevice reports whether a host device path is a graphics card node:
@@ -85,9 +105,6 @@ func validateOutputs(dir string, outputs []string) error {
 	}
 	if dir == "" {
 		return errors.New("output_dir must be set with outputs")
-	}
-	if strings.Contains(dir, ",") {
-		return errors.New("output_dir cannot contain comma")
 	}
 
 	// Require each output to name one distinct file in the directory.

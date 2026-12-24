@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	stderrors "errors"
 	"os"
 	"os/exec"
@@ -24,6 +26,7 @@ import (
 	db_testbed "github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/world"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
@@ -43,24 +46,31 @@ import (
 )
 
 // fakeDockerScript stands in for the Docker CLI. Container creation answers
-// with the reserved runtime name as the container ID. Wait blocks on the Job's
-// gate fifo and prints the first exit status addressed to its container or to
-// any container. Stop addresses the status of a stopped container, as Docker
-// reports, so a stop that outlives its wait cannot end a later container. The
-// script uses only shell builtins because the CLI environment is empty.
+// with the reserved runtime name as the container ID and links that name to the
+// link of its image, which submit points at the Job's gate directory. Wait
+// blocks on the gate fifo and prints the first exit status addressed to its
+// container or to any container. Stop addresses the status of a stopped
+// container, as Docker reports, so a stop that outlives its wait cannot end a
+// later container. The script looks its links up beside itself.
 const fakeDockerScript = `#!/bin/sh
 case "$1" in
-create) echo "$3" ;;
+create)
+	name="$3"
+	while [ "$1" != -- ]; do shift; done
+	ln -s "$0.image.$2" "$0.$name"
+	echo "$name"
+	;;
 wait)
-	echo > "$GATE/started"
-	while read id status < "$GATE/gate"; do
+	gate="$0.$2"
+	echo > "$gate/started"
+	while read id status < "$gate/gate"; do
 		if [ "$id" = "$2" ] || [ "$id" = any ]; then
 			echo "$status"
 			exit 0
 		fi
 	done
 	;;
-stop) for id; do :; done; echo "$id 137" > "$GATE/gate" ;;
+stop) for id; do :; done; echo "$id 137" > "$0.$id/gate" ;;
 esac
 `
 
@@ -158,8 +168,10 @@ type workerHarness struct {
 	workerPeer peer.Peer
 	// workerKey is the Worker's private key, which signs as the Space owner.
 	workerKey crypto.PrivKey
-	// script is the Docker CLI the Jobs run.
+	// script is the Docker CLI the Worker runs.
 	script string
+	// host is the host access the Worker grants its Jobs.
+	host *forge_hostaccess.Policy
 	// milliCpu and memoryBytes are the capacity this fixture declares.
 	milliCpu    uint64
 	memoryBytes uint64
@@ -270,6 +282,9 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 		}
 	}
 
+	// Run the fixture's Docker CLI and grant Jobs no other host access.
+	host := &forge_hostaccess.Policy{DockerPath: script, DockerEnv: forge_hostaccess.FromEnv().GetDockerEnv()}
+
 	// Build the host sandbox registry and consent gate when sandbox execution is enabled.
 	backends := options.backends
 	if backends == nil {
@@ -282,8 +297,8 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 		sandboxConsent  *workerConsentGate
 	)
 	if options.enableSandbox {
-		sandboxConsent = &workerConsentGate{}
-		sandboxRegistry, err = newHostSandboxRegistry(ctx, tb.Engine, sandboxConsent)
+		sandboxConsent = &workerConsentGate{host: host}
+		sandboxRegistry, err = newHostSandboxRegistry(ctx, tb.Engine, sandboxConsent, host)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,6 +314,7 @@ func newWorkerHarnessWithOptions(t *testing.T, options workerHarnessOptions) *wo
 		workerPeer:      workerPeer,
 		workerKey:       workerKey,
 		script:          script,
+		host:            host,
 		milliCpu:        cmp.Or(options.milliCpu, 2000),
 		memoryBytes:     options.memoryBytes,
 		cards:           options.cards,
@@ -318,7 +334,7 @@ func (h *workerHarness) declaration() *s4wave_device.ForgeWorkerDeclaration {
 // newAdmission constructs the admission of one Worker execution lifetime.
 func (h *workerHarness) newAdmission(claimID string) *WorkerAdmission {
 	// Combine the sandbox stopper with Docker's stopper when sandboxes are enabled.
-	var stopper forge_runtime.RuntimeStopper = forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner())
+	var stopper forge_runtime.RuntimeStopper = forge_lib_docker.NewStopper(forge_lib_docker.NewExecDockerRunner(), h.host)
 	if h.sandboxRegistry != nil {
 		stopper = forge_lib_sandbox.NewStopper(h.sandboxRegistry, stopper)
 	}
@@ -338,6 +354,7 @@ func (h *workerHarness) startWorker(admission *WorkerAdmission, updates <-chan *
 	executeCtx, cancelExecute := context.WithCancel(h.ctx)
 	stream := &changingWorkerDeclarationStream{ctx: executeCtx, updates: updates, initialDeclaration: h.declaration()}
 	resource := &forgeWorkerResource{
+		host:      h.host,
 		objectKey: harnessWorkerKey, b: testbedResolverBus{Bus: h.tb.Bus}, le: h.le, peerID: h.workerPeerID, workerPeer: h.workerPeer, engineID: h.tb.EngineID,
 		admission:            admission,
 		sandboxRegistry:      h.sandboxRegistry,
@@ -358,13 +375,19 @@ func (h *workerHarness) startWorker(admission *WorkerAdmission, updates <-chan *
 // it on the Worker.
 func (h *workerHarness) submit(t *testing.T, jobKey string, gate *dockerGate) {
 	t.Helper()
+
+	// Link an image name to the gate directory for the fake Docker CLI.
+	hash := sha256.Sum256([]byte(gate.dir))
+	image := "gate-" + hex.EncodeToString(hash[:8])
+	if err := os.Symlink(gate.dir, h.script+".image."+image); err != nil && !os.IsExist(err) {
+		t.Fatal(err)
+	}
+
+	// Run the Job's container from that image.
 	h.submitDocker(t, jobKey, `
-      image: test-image
+      image: `+image+`
       milliCpu: 500
-      memoryBytes: 1048576
-      dockerPath: `+h.script+`
-      dockerEnv:
-        GATE: `+gate.dir)
+      memoryBytes: 1048576`)
 }
 
 // submitDocker creates a Job whose Task runs one container with the given
@@ -422,7 +445,7 @@ func TestForgeWorkerWithdrawalDrainsAndHoldsNewJobs(t *testing.T) {
 	// Run the Worker with a declaration the test can withdraw.
 	h := newWorkerHarness(t)
 	admission := h.newAdmission("claim-1")
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 	updates := make(chan *s4wave_device.ForgeWorkerDeclaration, 1)
 	stopWorker := h.startWorker(admission, updates)
 	defer func() {
@@ -482,7 +505,7 @@ func TestForgeWorkerRestartResumesRunningJob(t *testing.T) {
 	h := newWorkerHarness(t)
 	admission := &restartedAdmission{}
 	admission.current.Store(h.newAdmission("claim-1"))
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 	stopWorker := h.startWorker(admission.current.Load(), nil)
 	gate := newDockerGate(t)
 	h.submit(t, "job/restart", gate)
@@ -543,7 +566,7 @@ func TestForgeWorkerCardsOnDocker(t *testing.T) {
 	// Run the Worker, with its admission replaceable across a restart.
 	admission := &restartedAdmission{}
 	admission.current.Store(h.newAdmission("cards-1"))
-	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission))
+	h.tb.StaticResolver.AddFactory(forge_lib_docker.NewWorkerFactory(h.tb.Bus, admission, h.host))
 	stopWorker := h.startWorker(admission.current.Load(), nil)
 	cardJob := func(jobKey, seconds string) {
 		h.submitDocker(t, jobKey, `
@@ -552,11 +575,7 @@ func TestForgeWorkerCardsOnDocker(t *testing.T) {
       memoryBytes: 67108864
       networkMode: none
       cards: {count: 1}
-      command: [sh, -c, "test -w /dev/kfd && sleep `+seconds+`"]
-      dockerPath: `+dockerPath+`
-      dockerEnv:
-        PATH: `+os.Getenv("PATH")+`
-        HOME: `+os.Getenv("HOME"))
+      command: [sh, -c, "test -w /dev/kfd && sleep `+seconds+`"]`)
 	}
 
 	// Two one-card Jobs take turns on the card.

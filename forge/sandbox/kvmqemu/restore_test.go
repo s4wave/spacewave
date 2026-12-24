@@ -36,8 +36,8 @@ type runtimeStopper struct {
 }
 
 // StopRuntime stops rt's sandbox and reports whether its exit is confirmed.
-func (s *runtimeStopper) StopRuntime(ctx context.Context, id *forge_runtime.BackendRuntimeIdentity) (bool, error) {
-	receipt, err := s.rt.Stop(ctx, id.GetId())
+func (s *runtimeStopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservation) (bool, error) {
+	receipt, err := s.rt.Stop(ctx, res.GetRuntime().GetId())
 	return receipt.GetRuntimeStopped(), err
 }
 
@@ -380,8 +380,8 @@ func TestRestoreThreeReleased(t *testing.T) {
 	// takes the Worker over, and drains what the ledger recorded.
 	f.restoreAll(t, stopper.rt, ledger, claim, epoch)
 	stopper.rt = NewRuntimeWithConfig(f.config)
-	if err := ledger.StopWorkerReservations(t.Context(), restoreWorker, claim, epoch); err != nil {
-		t.Fatalf("StopWorkerReservations after a restart: %v", err)
+	if denied, err := ledger.StopWorkerReservations(t.Context(), restoreWorker, claim, epoch); denied != nil || err != nil {
+		t.Fatalf("StopWorkerReservations after a restart: %v, %v", denied, err)
 	}
 	f.checkReleased(t, "a daemon restart")
 }

@@ -2,6 +2,7 @@ package forge_runtime
 
 import (
 	"context"
+	stderrors "errors"
 	"sync"
 	"time"
 
@@ -15,14 +16,15 @@ import (
 // PlacementReservationPredicate indexes live standing grants by their Device.
 const PlacementReservationPredicate = "<forge/runtime/placement>"
 
-// RuntimeStopper stops one backend runtime by identity. The Forge runtime
+// RuntimeStopper stops the backend runtime of one reservation. The Forge runtime
 // backend owns the mechanics. Admission owns the fence and the ledger.
 // Implementations must be idempotent: stopping an already-gone runtime
 // returns true, nil.
 type RuntimeStopper interface {
-	// StopRuntime stops the identified runtime.
-	// Returns true when the runtime was stopped or was already gone.
-	StopRuntime(ctx context.Context, rt *BackendRuntimeIdentity) (bool, error)
+	// StopRuntime stops the runtime recorded in res, which is pending stop.
+	// Returns true when the runtime was stopped or was already gone, and
+	// ErrStopDenied for a runtime this Worker must not stop.
+	StopRuntime(ctx context.Context, res *Reservation) (bool, error)
 }
 
 // WorldRuntimeAdmission implements RuntimeAdmission over durable world objects.
@@ -448,56 +450,84 @@ func (a *WorldRuntimeAdmission) DrainWorker(
 	if _, err := a.BeginDrainCapacity(ctx, workerObjectKey, ref, epoch); err != nil {
 		return err
 	}
-	if err := a.StopWorkerReservations(ctx, workerObjectKey, ref, epoch); err != nil {
-		return err
+	if denied, err := a.StopWorkerReservations(ctx, workerObjectKey, ref, epoch); denied != nil || err != nil {
+		return stderrors.Join(denied, err)
 	}
 	return a.CompleteDrainCapacity(ctx, workerObjectKey, ref, epoch)
 }
 
 // StopWorkerReservations stops persisted runtimes from a previous Worker
-// execution and reconciles interrupted stops under the current claim.
+// execution and reconciles the Worker's interrupted stops under the current
+// claim. It tries every reservation before it returns.
+//
+// denied joins the stops that the stopper refused with ErrStopDenied. Those
+// reservations stay pending stop and keep their capacity debited, and the
+// Worker may admit work on the rest. err joins every other failure, including
+// a stop that did not confirm.
 func (a *WorldRuntimeAdmission) StopWorkerReservations(
 	ctx context.Context,
 	workerObjectKey string,
 	ref WorkerClaimRef,
 	epoch uint64,
-) error {
-	// Stop persisted reservations even when their original controller is gone.
+) (denied, err error) {
+	// Collect each reservation's failure by its kind.
 	keys, err := a.listReservationKeys(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var refused, failed []error
+	fail := func(key string, err error) {
+		err = errors.Wrapf(err, "reservation %s", key)
+		if errors.Is(err, ErrStopDenied) {
+			refused = append(refused, err)
+		} else {
+			failed = append(failed, err)
+		}
+	}
+
+	// Stop persisted reservations even when their original controller is gone.
 	for _, key := range keys {
+		// Leave the rest for the next attempt once the caller gives up.
+		if err := ctx.Err(); err != nil {
+			failed = append(failed, err)
+			break
+		}
+
+		// Skip other Workers' reservations and standing grants.
 		res, err := a.LookupReservation(ctx, key)
 		if err != nil {
-			return err
+			fail(key, err)
+			continue
 		}
 		if res.WorkerObjectKey != workerObjectKey || res.State.Terminal() || res.GetPlacement().SizeVT() != 0 {
 			continue
 		}
-		if res.State == ReservationState_RESERVATION_STATE_PENDING_STOP {
+
+		// Stop the runtime, then finish a stop that was interrupted or that did
+		// not confirm.
+		if res.State != ReservationState_RESERVATION_STATE_PENDING_STOP {
+			if _, err := a.StopAndRelease(ctx, ref, epoch, key, res.Generation); err != nil {
+				fail(key, err)
+				continue
+			}
+		}
+		if _, err := a.reconcilePendingStop(ctx, ref, key); err != nil {
+			fail(key, err)
 			continue
 		}
-		if _, err := a.StopAndRelease(ctx, ref, epoch, key, res.Generation); err != nil {
-			return err
-		}
-	}
-	if _, err := a.ReconcilePendingStops(ctx, ref); err != nil {
-		return err
-	}
 
-	// A stopper may report no error without confirming the stop. Keep the
-	// Worker draining until every reservation reaches a terminal receipt.
-	for _, key := range keys {
-		res, err := a.LookupReservation(ctx, key)
+		// A stopper may report no error without confirming the stop. Keep the
+		// Worker draining until every reservation reaches a terminal receipt.
+		res, err = a.LookupReservation(ctx, key)
 		if err != nil {
-			return err
+			fail(key, err)
+			continue
 		}
-		if res.WorkerObjectKey == workerObjectKey && !res.State.Terminal() && res.GetPlacement().SizeVT() == 0 {
-			return errors.Errorf("worker %s still holds reservation %s", workerObjectKey, key)
+		if !res.State.Terminal() {
+			fail(key, errors.Errorf("worker %s still holds the reservation", workerObjectKey))
 		}
 	}
-	return nil
+	return stderrors.Join(refused...), stderrors.Join(failed...)
 }
 
 // CompleteDrainCapacity deletes a fully drained capacity record exactly once.
@@ -959,7 +989,7 @@ func (a *WorldRuntimeAdmission) StopAndRelease(
 	// mechanics.
 	runtimeStopped := true
 	if !res.Runtime.IsZero() {
-		stopped, err := a.stopRuntimeChecked(ctx, res.Runtime)
+		stopped, err := a.stopRuntimeChecked(ctx, res)
 		if err != nil {
 			return nil, err
 		}
@@ -970,7 +1000,7 @@ func (a *WorldRuntimeAdmission) StopAndRelease(
 }
 
 // ExpireLeases fences every live reservation whose lease expired at or
-// before now. Each expiry is one transaction that bumps the generation,
+// before now, except one already pending stop. Each expiry is one transaction that bumps the generation,
 // enters the durable pending-stop state while retaining the debit, and
 // persists the explicitly partial receipt: RuntimeStopped=false because the
 // runtime outcome is unknown, CapacityReleased=false because the debit is
@@ -1056,45 +1086,34 @@ func (a *WorldRuntimeAdmission) claimLiveForWorker(ctx context.Context, workerOb
 
 // ReconcilePendingStops confirms stops for every pending-stop reservation by
 // running the idempotent stopper and finalizing the receipt. It completes the
-// work of a crashed StopAndRelease or an unreachable expired runtime.
+// work of a crashed StopAndRelease or an unreachable expired runtime. It tries
+// every reservation and returns the completed receipts with the joined errors
+// of the rest.
 func (a *WorldRuntimeAdmission) ReconcilePendingStops(ctx context.Context, ref WorkerClaimRef) ([]*CleanupReceipt, error) {
 	// List persisted reservations for pending-stop reconciliation.
 	keys, err := a.listReservationKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	// Collect the receipt or error of each pending stop under the claim.
 	var receipts []*CleanupReceipt
-
-	// Collect cleanup receipts from the current claim's pending stops.
+	var failed []error
 	for _, key := range keys {
-		// Resolve the Worker holding this reservation.
-		workerKey, err := a.resolveWorkerForReservation(ctx, key)
-		if errors.Is(err, ErrReservationNotFound) {
-			continue
+		// Leave the rest for the next attempt once the caller gives up.
+		if err := ctx.Err(); err != nil {
+			failed = append(failed, err)
+			break
 		}
-		if err != nil {
-			return receipts, err
-		}
-
-		// Skip Workers whose durable claim is no longer held by this instance.
-		live, err := a.claimLiveForWorker(ctx, workerKey, ref)
-		if err != nil {
-			return receipts, err
-		}
-		if !live {
-			continue
-		}
-
-		// Reconcile the pending runtime stop and retain any completed receipt.
 		receipt, err := a.reconcilePendingStop(ctx, ref, key)
-		if err != nil {
-			return receipts, err
+		if err != nil && !errors.Is(err, ErrReservationNotFound) {
+			failed = append(failed, errors.Wrapf(err, "reservation %s", key))
 		}
 		if receipt != nil {
 			receipts = append(receipts, receipt)
 		}
 	}
-	return receipts, nil
+	return receipts, stderrors.Join(failed...)
 }
 
 // expireOne expires one expired live reservation in one transaction.
@@ -1109,6 +1128,12 @@ func (a *WorldRuntimeAdmission) expireOne(ctx context.Context, ref WorkerClaimRe
 			return err
 		}
 		if !res.State.Live() || !res.LeaseExpired(now) {
+			return nil
+		}
+
+		// A pending stop already fences custody. Its generation tells the
+		// stopper which runtime to stop, so only ReconcilePendingStops acts on it.
+		if res.State == ReservationState_RESERVATION_STATE_PENDING_STOP {
 			return nil
 		}
 		capacity, err := LookupWorkerCapacity(ctx, ws, res.WorkerObjectKey)
@@ -1388,6 +1413,9 @@ func (a *WorldRuntimeAdmission) reconcilePendingStop(ctx context.Context, ref Wo
 	// Entry check before any stopper invocation: a deposed or stale instance
 	// must not stop runtimes it no longer owns.
 	capacity, err := a.LookupWorkerCapacityAdmission(ctx, res.WorkerObjectKey)
+	if errors.Is(err, ErrWorkerNotObserved) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1398,7 +1426,7 @@ func (a *WorldRuntimeAdmission) reconcilePendingStop(ctx context.Context, ref Wo
 	// Confirm the backend runtime stop before crediting capacity.
 	runtimeStopped := true
 	if !res.Runtime.IsZero() {
-		stopped, err := a.stopRuntimeChecked(ctx, res.Runtime)
+		stopped, err := a.stopRuntimeChecked(ctx, res)
 		if err != nil {
 			return nil, err
 		}
@@ -1454,13 +1482,13 @@ func (a *WorldRuntimeAdmission) LookupWorkerCapacityAdmission(ctx context.Contex
 }
 
 // stopRuntimeChecked invokes the configured stopper and wraps failures.
-func (a *WorldRuntimeAdmission) stopRuntimeChecked(ctx context.Context, rt *BackendRuntimeIdentity) (bool, error) {
+func (a *WorldRuntimeAdmission) stopRuntimeChecked(ctx context.Context, res *Reservation) (bool, error) {
 	if a.stopper == nil {
 		return false, errors.New("runtime stopper not configured")
 	}
-	stopped, err := a.stopper.StopRuntime(ctx, rt)
+	stopped, err := a.stopper.StopRuntime(ctx, res)
 	if err != nil {
-		return false, errors.Wrapf(err, "stop runtime %s", rt.Id)
+		return false, errors.Wrapf(err, "stop runtime %s", res.GetRuntime().GetId())
 	}
 	return stopped, nil
 }

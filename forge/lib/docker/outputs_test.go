@@ -19,6 +19,7 @@ import (
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -93,7 +94,7 @@ func newOutputsController(t *testing.T, write func(dir string) error) (*Controll
 		MemoryBytes: 1 << 20,
 		OutputDir:   "/out",
 		Outputs:     []string{"present", "absent"},
-	}, &recordingAdmission{name: "test-runtime"})
+	}, &recordingAdmission{name: "test-runtime"}, nil)
 	ctrl.runner = &outputsRunner{
 		recordingRunner: &recordingRunner{outputs: map[string][]byte{
 			"create": []byte("container-123\n"),
@@ -281,7 +282,7 @@ func TestDockerIntegrationStoresOutput(t *testing.T) {
 	ctrl.runner = runner
 	ctrl.conf.Image = image
 	ctrl.conf.MemoryBytes = 64 << 20
-	ctrl.conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
+	ctrl.host = forge_hostaccess.FromEnv()
 	ctrl.conf.Command = []string{"sh", "-c", "printf /srv/flag > /out/present"}
 
 	// Remove the stopped container after the run.
@@ -339,7 +340,7 @@ func TestDockerIntegrationMapsCards(t *testing.T) {
 	ctrl.conf.Image = image
 	ctrl.conf.MemoryBytes = 64 << 20
 	ctrl.conf.NetworkMode = "none"
-	ctrl.conf.DockerEnv = map[string]string{"PATH": os.Getenv("PATH")}
+	ctrl.host = forge_hostaccess.FromEnv()
 	ctrl.conf.Cards = &s4wave_device.GraphicsCardRequest{Count: uint32(len(cards))} //nolint:gosec // a host has few cards.
 	// An image with ROCm also counts the GPU agents rocminfo finds.
 	ctrl.conf.Command = []string{"sh", "-c", "test -r /dev/kfd && test -w /dev/kfd && ls /dev/dri > /out/present && " +
