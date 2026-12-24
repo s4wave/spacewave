@@ -422,7 +422,7 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 	if err != nil {
 		return err
 	}
-	base, snap := a.held[RootReplayBase], a.payloads.roots
+	base, snap, loads := a.held[RootReplayBase], a.payloads.roots, a.rootLoads
 	var reach []*block.BlockRef
 	for i, ref := range positions {
 		if _, ok := a.payloads.keys[posKeys[i]]; !ok {
@@ -453,6 +453,14 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 	}
 	defer release()
 	h := &a.payloads
+	if err := a.settleHeld(ctx, h, positions); err != nil {
+		return err
+	}
+	if a.rootLoads != loads {
+		// The plan read a set a dropped move never stored. Keep every root
+		// now, and let a later reset drop them.
+		drop = nil
+	}
 	var missing []*block.BlockRef
 	for i, ref := range positions {
 		if _, ok := h.keys[posKeys[i]]; !ok {

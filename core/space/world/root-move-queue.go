@@ -41,6 +41,10 @@ import (
 // freed after the turn's check refuses the landing and fails the admission
 // instead of being named.
 //
+// A holder that queues no move of its own, such as the replay of an operation
+// another device wrote, has no owner a drop could fail. settleHeld lands the
+// moves it relies on before it counts a root as held.
+//
 // Ownership: an admission relies on holds other admissions queued, a payload
 // another admission's move holds, or the pages of the pending candidate its
 // transaction built on, which that candidate's overflow stage holds. A drop
@@ -60,8 +64,8 @@ import (
 // Locks: rootMtx, then landMtx, then mtx. A lander holds landMtx across the
 // store's SetRoots and never needs rootMtx, so a turn that queues a move under
 // rootMtx waits on no landing. mtx is never held across a call into the store.
-// Each SetRoots runs under the landing bound, so landMtx is held for at most
-// one bound, and a landing in the turn waits at most two.
+// Each SetRoots runs under the landing bound. A landing makes one, and up to two
+// more for each compaction it lands (mergeableMoves).
 type rootMoveQueue struct {
 	// ordered is the adapter's orderedHolds, fixed at open. It sets the commit
 	// mode of every landing, whatever the lander's context asks.
@@ -229,6 +233,57 @@ func (q *rootMoveQueue) fresh() {
 	q.mtx.Unlock()
 }
 
+// holding returns the seq of the newest queued move of the root name whose
+// blocks reference any of refs, or zero when none does, and whether a dropped
+// move left the held view ahead of the store. A ref the held view holds is
+// durable when neither is reported.
+func (q *rootMoveQueue) holding(name string, refs []*block.BlockRef) (uint64, bool) {
+	// Look through the moves newest first, keying refs once a move of the name
+	// waits.
+	q.mtx.Lock()
+	defer q.mtx.Unlock()
+	named := func(root block.NamedRoot) bool { return root.Name == name }
+	var keys map[string]struct{}
+	for _, m := range slices.Backward(q.moves) {
+		if !slices.ContainsFunc(m.roots, named) {
+			continue
+		}
+		if keys == nil {
+			keys = make(map[string]struct{}, len(refs))
+			for _, ref := range refs {
+				keys[ref.MarshalString()] = struct{}{}
+			}
+		}
+		for _, e := range m.entries {
+			for _, ref := range e.Refs {
+				if _, ok := keys[ref.MarshalString()]; ok {
+					return m.seq, q.stale
+				}
+			}
+		}
+	}
+	return 0, q.stale
+}
+
+// landThrough lands the queued moves up to seq on store.
+func (q *rootMoveQueue) landThrough(ctx context.Context, store block.RootOps, seq uint64) error {
+	// Take the landing turn.
+	unlock, err := q.landMtx.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	// Land unless an earlier landing already did.
+	q.mtx.Lock()
+	done := q.done
+	q.mtx.Unlock()
+	if seq <= done {
+		return nil
+	}
+	return q.landLocked(ctx, store, seq)
+}
+
 // landAll lands every queued move on store.
 func (q *rootMoveQueue) landAll(ctx context.Context, store block.RootOps) error {
 	unlock, err := q.landMtx.Lock(ctx)
@@ -242,21 +297,13 @@ func (q *rootMoveQueue) landAll(ctx context.Context, store block.RootOps) error 
 // landFor lands owner's moves and those queued before them on store, and
 // returns the error that dropped one of owner's moves, if any.
 func (q *rootMoveQueue) landFor(ctx context.Context, store block.RootOps, owner *admissionMoves) error {
-	// Take the landing turn.
-	unlock, err := q.landMtx.Lock(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
-	// Land through owner's newest move unless an earlier landing did.
+	// Land through owner's newest move. A drop is reported below, to the
+	// owners it failed.
 	q.mtx.Lock()
-	seq, done := owner.seq, q.done
+	seq := owner.seq
 	q.mtx.Unlock()
-	if seq > done {
-		if err := q.landLocked(ctx, store, seq); err != nil && ctx.Err() != nil {
-			return err
-		}
+	if err := q.landThrough(ctx, store, seq); err != nil && ctx.Err() != nil {
+		return err
 	}
 
 	// Report a drop of any of owner's moves.
@@ -268,19 +315,20 @@ func (q *rootMoveQueue) landFor(ctx context.Context, store block.RootOps, owner 
 // landTurn lands owner's moves as landFor does, inside owner's turn, for
 // moves whose holder ends with the turn, such as the writer's stage. It runs
 // past ctx's cancellation, so the moves are landed or dropped when it
-// returns and none stays queued past its holder. The landing bound limits it
-// to the landing in progress and its own, and one past the bound drops.
+// returns and none stays queued past its holder. The landing bound limits each
+// SetRoots it waits for, and one past the bound drops.
 func (q *rootMoveQueue) landTurn(ctx context.Context, store block.RootOps, owner *admissionMoves) error {
 	return q.landFor(context.WithoutCancel(ctx), store, owner)
 }
 
-// landLocked lands the queued moves up to through, or all of them for zero,
-// in one SetRoots on store. The caller holds landMtx, so only it pops the
-// queue. A refused or failed SetRoots drops every queued move. The commit is
-// ordered when the adapter orders holds, behind the state writes of the
-// moves' admissions, and flushed otherwise, so each move is durable before
-// its admission's state write whichever lander lands it. A SetRoots past
-// landTimeout fails, and drops the queue as a failed one does.
+// landLocked lands the queued moves up to through, or all of them for zero, on
+// store. The caller holds landMtx, so only it pops the queue. It stores each run
+// of moves that mergeableMoves allows in one SetRoots. A refused or failed
+// SetRoots drops every move still queued. The commit is ordered when the adapter
+// orders holds, behind the state writes of the moves' admissions, and flushed
+// otherwise, so each move is durable before its admission's state write
+// whichever lander lands it. A SetRoots past landTimeout fails, and drops the
+// queue as a failed one does.
 func (q *rootMoveQueue) landLocked(ctx context.Context, store block.RootOps, through uint64) error {
 	// Take the prefix to land.
 	q.mtx.Lock()
@@ -291,32 +339,53 @@ func (q *rootMoveQueue) landLocked(ctx context.Context, store block.RootOps, thr
 			n = len(q.moves)
 		}
 	}
-	batch := slices.Clone(q.moves[:n])
+	moves := slices.Clone(q.moves[:n])
 	q.mtx.Unlock()
-	if len(batch) == 0 {
-		return nil
-	}
 
-	// Store them as one move from the first Previous of each name to its
-	// last Ref.
-	// A batch of markers stores nothing.
-	entries, roots, err := collapseRootMoves(batch)
-	if err == nil && (len(entries) != 0 || len(roots) != 0) {
-		err = q.setRoots(ctx, store, entries, roots)
-	}
+	// Land it run by run.
+	for len(moves) != 0 {
+		// Store a run as one move from the first Previous of each name to its
+		// last Ref. A run of markers stores nothing.
+		run := moves[:mergeableMoves(moves)]
+		moves = moves[len(run):]
+		entries, roots, err := collapseRootMoves(run)
+		if err == nil && (len(entries) != 0 || len(roots) != 0) {
+			err = q.setRoots(ctx, store, entries, roots)
+		}
 
-	// Pop them and release their stages, or drop the queue.
-	switch {
-	case err == nil:
+		// Pop it and release its stages, or drop the queue.
+		if err != nil {
+			if ctx.Err() == nil {
+				q.dropLocked(err)
+			}
+			return err
+		}
 		q.mtx.Lock()
-		q.moves = q.moves[n:]
-		q.done = batch[n-1].seq
+		q.moves = q.moves[len(run):]
+		q.done = run[len(run)-1].seq
 		q.mtx.Unlock()
-		releaseMoves(batch)
-	case ctx.Err() == nil:
-		q.dropLocked(err)
+		releaseMoves(run)
 	}
-	return err
+	return nil
+}
+
+// mergeableMoves returns how many of the first moves collapseRootMoves may
+// merge: up to the first that requires its blocks held where an earlier move of
+// the same name does not, or the reverse. One RequireHeld covers a merged move,
+// so merging such a pair would require held what only the other move stores. A
+// compaction of the payload set lists every root the set holds, and one whose
+// block the store lost would refuse the admissions merged with it.
+func mergeableMoves(moves []*queuedRootMove) int {
+	strict := make(map[string]bool)
+	for i, m := range moves {
+		for _, root := range m.roots {
+			if held, ok := strict[root.Name]; ok && held != root.RequireHeld {
+				return i
+			}
+			strict[root.Name] = root.RequireHeld
+		}
+	}
+	return len(moves)
 }
 
 // setRoots stores entries and roots on store in the queue's commit mode,
@@ -390,14 +459,13 @@ func releaseMoves(moves []*queuedRootMove) {
 	}
 }
 
-// collapseRootMoves merges moves into one: per name, in order of first
-// appearance, the first move's Previous and the last move's Ref, requiring its
-// blocks held when any move did, and the entries the merged roots reach, in
-// queue order. An entry a later move replaced, such as an earlier set block of
-// the same name, is left out, since storing it would put a block nothing
-// holds. A move whose Previous is not the Ref the move before it on the same
-// name set is refused with block.ErrRootMoved, since merging it would skip a
-// block.
+// collapseRootMoves merges moves that mergeableMoves allows into one: per name,
+// in order of first appearance, the first move's Previous and the last move's
+// Ref, and the entries the merged roots reach, in queue order. An entry a later
+// move replaced, such as an earlier set block of the same name, is left out,
+// since storing it would put a block nothing holds. A move whose Previous is
+// not the Ref the move before it on the same name set is refused with
+// block.ErrRootMoved, since merging it would skip a block.
 func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block.NamedRoot, error) {
 	// Merge the roots by name.
 	var roots []block.NamedRoot
@@ -418,7 +486,6 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 				return nil, nil, block.RootMoved(root.Name)
 			}
 			roots[i].Ref, roots[i].Lease = root.Ref, root.Lease
-			roots[i].RequireHeld = roots[i].RequireHeld || root.RequireHeld
 		}
 	}
 

@@ -27,6 +27,9 @@ type rootLedger struct {
 	rootMtx csync.Mutex
 	// held maps root names to refs under rootMtx.
 	held map[string]*block.BlockRef
+	// rootLoads counts the times reloadRootsLocked read held and the root sets
+	// again after a drop, under rootMtx.
+	rootLoads uint64
 	// payloads are the payload roots the replay payloads root holds.
 	payloads rootSet
 	// retained is the RootRetained root's state machine.
