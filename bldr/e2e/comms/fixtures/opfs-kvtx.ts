@@ -1,3 +1,4 @@
+import { arraysEqual } from './_arrays-equal.js'
 // opfs-kvtx.ts: OPFS kvtx.Store verification fixture.
 //
 // Pure-JS smoke test that exercises the kvtx wire layout against OPFS:
@@ -105,14 +106,6 @@ async function listAllKeys(root: FileSystemDirectoryHandle): Promise<string[]> {
     }
   }
   return keys.sort()
-}
-
-function arraysEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
 }
 
 async function run() {

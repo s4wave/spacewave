@@ -6,6 +6,8 @@ import { channelPacketStream } from '../../../web/bldr/channel-packet-stream.js'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
 import { Client as ResourceClient } from '../../../sdk/resource/client.js'
 import { ResourceServiceClient } from '../../../resource/resource_srpc.pb.js'
+import { holdWebDocumentLock } from './_goscript-worker.js'
+import { waitWorkerReady } from './wait-worker-ready.js'
 
 declare global {
   interface Window {
@@ -27,24 +29,6 @@ type WorkerMessage = { type: string } & Record<string, unknown>
 
 const workerId = 'plugin/goscript-resource-service-proof'
 const documentId = 'goscript-resource-service-proof-doc'
-
-// holdWebDocumentLock retains the document registration until fixture cleanup.
-async function holdWebDocumentLock(name: string): Promise<() => void> {
-  let releaseLock: (() => void) | undefined
-  const waitReleased = new Promise<void>((resolve) => {
-    releaseLock = resolve
-  })
-  const waitReady = new Promise<void>((resolve, reject) => {
-    navigator.locks
-      .request(name, async () => {
-        resolve()
-        await waitReleased
-      })
-      .catch(reject)
-  })
-  await waitReady
-  return () => releaseLock?.()
-}
 
 // encodeStartInfo uses the generated plugin startup codec for the worker bridge.
 function encodeStartInfo(): Uint8Array {
@@ -327,23 +311,6 @@ async function run() {
     worker?.terminate()
     log.textContent = 'DONE'
   }
-}
-
-// waitWorkerReady observes the runtime handshake within the fixture's startup deadline.
-function waitWorkerReady(port: MessagePort): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), 5000)
-    const handler = (ev: MessageEvent) => {
-      const data = ev.data
-      if (typeof data !== 'object' || !data?.ready) {
-        return
-      }
-      clearTimeout(timer)
-      port.removeEventListener('message', handler)
-      resolve(true)
-    }
-    port.addEventListener('message', handler)
-  })
 }
 
 run()

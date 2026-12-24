@@ -26,6 +26,7 @@ import type {
   FetchResponse,
 } from '../../../web/fetch/fetch.pb.js'
 import type { MessageStream } from 'starpc'
+import { holdWebDocumentLock } from './_goscript-worker.js'
 
 declare global {
   interface Window {
@@ -184,26 +185,6 @@ function recordEvent(eventLog: string[], line: string): void {
   eventLog.push(timedLine)
   appendPersistedEvent(timedLine)
   console.info(`__WEBDOCUMENT_UNIXFS_EVENT__ ${timedLine}`)
-}
-
-async function holdWebDocumentLock(name: string): Promise<() => void> {
-  const waitReleased = Promise.withResolvers<void>()
-  const waitReady = Promise.withResolvers<void>()
-  navigator.locks
-    .request(name, async () => {
-      waitReady.resolve()
-      await waitReleased.promise
-    })
-    .catch(waitReady.reject)
-  await waitReady.promise
-  let released = false
-  return () => {
-    if (released) {
-      return
-    }
-    released = true
-    waitReleased.resolve()
-  }
 }
 
 function closeWebDocument(
@@ -770,10 +751,12 @@ function installServiceWorkerRuntimePort(
     const stream = new ChannelStream('service-worker-host', ev.ports[0], {
       remoteOpen: true,
     })
-    server.rpcStreamHandler(channelPacketStream(stream)).catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err)
-      recordEvent(eventLog, `service-worker-host-error ${message}`)
-    })
+    server
+      .rpcStreamHandler(channelPacketStream(stream))
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err)
+        recordEvent(eventLog, `service-worker-host-error ${message}`)
+      })
   }
   port.start()
   port.postMessage({ connected: true })

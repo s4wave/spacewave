@@ -1,3 +1,4 @@
+import { arraysEqual } from './_arrays-equal.js'
 // opfs-perfile-lock.ts: Per-file WebLock + OPFS contention fixture.
 //
 // Validates the locking protocol used by hydra's OPFS volume stores:
@@ -26,14 +27,6 @@ function hexEncode(data: Uint8Array): string {
   return Array.from(data)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
-}
-
-function arraysEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
 }
 
 // acquireFileExclusive mimics the Go filelock.AcquireFile protocol:

@@ -5,6 +5,7 @@ import { timeoutPromise } from '../../../web/bldr/timeout.js'
 import { PLUGIN_STARTUP_FAILURE_SHUTDOWN_DELAY_MS } from '../../../web/runtime/plugin-worker.js'
 import { buildWebWorkerLockName } from '../../../web/runtime/runtime.js'
 import { WebRuntimeClientType } from '../../../web/runtime/runtime.pb.js'
+import { holdWebDocumentLock } from './_goscript-worker.js'
 
 declare global {
   interface Window {
@@ -31,23 +32,6 @@ const importFailureCloseTimeoutMs =
 function encodeStartInfo(): Uint8Array {
   const json = PluginStartInfo.toJsonString({})
   return new TextEncoder().encode(btoa(json))
-}
-
-async function holdWebDocumentLock(name: string): Promise<() => void> {
-  let releaseLock: (() => void) | undefined
-  const waitReleased = new Promise<void>((resolve) => {
-    releaseLock = resolve
-  })
-  const waitReady = new Promise<void>((resolve, reject) => {
-    navigator.locks
-      .request(name, async () => {
-        resolve()
-        await waitReleased
-      })
-      .catch(reject)
-  })
-  await waitReady
-  return () => releaseLock?.()
 }
 
 function waitForPortMessage<T>(
@@ -284,9 +268,8 @@ async function runImportFailureScenario(): Promise<{
     await timeoutPromise(50)
     return {
       ok: !ready,
-      detail:
-        ready ?
-          'worker published ready before import failure closed it'
+      detail: ready
+        ? 'worker published ready before import failure closed it'
         : 'worker closed after import failure',
       ready,
     }

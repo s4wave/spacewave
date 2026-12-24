@@ -4,6 +4,8 @@ import { ChannelStream, type PacketStream } from 'starpc'
 import { channelPacketStream } from '../../../web/bldr/channel-packet-stream.js'
 import { detectWorkerCommsConfig } from '../../../web/bldr/worker-comms-detect.js'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
+import { holdWebDocumentLock } from './_goscript-worker.js'
+import { waitWorkerReady } from './wait-worker-ready.js'
 
 declare global {
   interface Window {
@@ -23,23 +25,6 @@ type WorkerMessage = { type: string } & Record<string, unknown>
 
 const workerId = 'plugin/goscript-runtime-proof'
 const documentId = 'goscript-runtime-proof-doc'
-
-async function holdWebDocumentLock(name: string): Promise<() => void> {
-  let releaseLock: (() => void) | undefined
-  const waitReleased = new Promise<void>((resolve) => {
-    releaseLock = resolve
-  })
-  const waitReady = new Promise<void>((resolve, reject) => {
-    navigator.locks
-      .request(name, async () => {
-        resolve()
-        await waitReleased
-      })
-      .catch(reject)
-  })
-  await waitReady
-  return () => releaseLock?.()
-}
 
 function encodeStartInfo(): Uint8Array {
   const json = PluginStartInfo.toJsonString({
@@ -165,7 +150,9 @@ function installRuntimePort(
   port.postMessage({ connected: true })
 }
 
-async function handlePluginToHostStream(stream: PacketStream): Promise<boolean> {
+async function handlePluginToHostStream(
+  stream: PacketStream,
+): Promise<boolean> {
   const outbound = pushable<Uint8Array>({ objectMode: true })
   const sinkDone = stream.sink(outbound)
   for await (const packet of stream.source) {
@@ -180,7 +167,9 @@ async function handlePluginToHostStream(stream: PacketStream): Promise<boolean> 
   throw new Error('plugin-to-host stream closed before packet')
 }
 
-async function openHostToPluginStream(runtimePort: MessagePort): Promise<boolean> {
+async function openHostToPluginStream(
+  runtimePort: MessagePort,
+): Promise<boolean> {
   const channel = new MessageChannel()
   const stream = new ChannelStream('goscript-runtime-proof', channel.port1)
   runtimePort.postMessage({ openStream: true }, [channel.port2])
@@ -275,9 +264,8 @@ async function run() {
       errors.length === 0
     window.__results = {
       pass,
-      detail:
-        pass ?
-          'all tests passed'
+      detail: pass
+        ? 'all tests passed'
         : [
             ...errors,
             `workerReady=${workerReady}`,
@@ -307,22 +295,6 @@ async function run() {
     worker?.terminate()
     log.textContent = 'DONE'
   }
-}
-
-function waitWorkerReady(port: MessagePort): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), 5000)
-    const handler = (ev: MessageEvent) => {
-      const data = ev.data
-      if (typeof data !== 'object' || !data?.ready) {
-        return
-      }
-      clearTimeout(timer)
-      port.removeEventListener('message', handler)
-      resolve(true)
-    }
-    port.addEventListener('message', handler)
-  })
 }
 
 run()

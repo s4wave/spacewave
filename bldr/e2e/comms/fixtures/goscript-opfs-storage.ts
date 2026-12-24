@@ -53,9 +53,8 @@ async function run() {
       workerReady && write.done && read.done && cleanup && !failureReason
     window.__results = {
       pass,
-      detail:
-        pass ?
-          'all tests passed'
+      detail: pass
+        ? 'all tests passed'
         : [
             `workerReady=${workerReady}`,
             `write=${write.done}`,

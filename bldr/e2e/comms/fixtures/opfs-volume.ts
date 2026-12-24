@@ -1,3 +1,4 @@
+import { arraysEqual } from './_arrays-equal.js'
 // opfs-volume.ts: OPFS volume lifecycle integration fixture.
 //
 // Exercises the full volume lifecycle: create directory tree, write/read
@@ -27,14 +28,6 @@ function hexEncode(data: Uint8Array): string {
   return Array.from(data)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
-}
-
-function arraysEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
 }
 
 async function run() {
