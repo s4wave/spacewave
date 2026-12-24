@@ -90,17 +90,28 @@ func (c *packetConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 	return len(pkt.data), pkt.addr, nil
 }
 
-// HandlePacket intakes a packet, returning it from ReadFrom.
+// HandlePacket intakes a packet, returning it from ReadFrom. It waits while the
+// queue is full, and returns net.ErrClosed once this endpoint has closed, since
+// nothing reads the queue after that. A sender left waiting would keep its QUIC
+// connection open past the idle timeout: quic-go finishes the pending write
+// before it ends a connection.
 func (c *packetConn) HandlePacket(ctx context.Context, p []byte, addr net.Addr) (int, error) {
+	// Refuse packets for a closed endpoint even when the queue has room.
+	if c.ctx.Err() != nil {
+		return 0, net.ErrClosed
+	}
+
 	// Copy the payload before publishing it to readers.
 	data := make([]byte, len(p))
 	copy(data, p)
 	pkt := &incPacket{data: data, addr: addr}
 
-	// Publish the packet unless the caller has canceled.
+	// Publish the packet unless the caller cancels or this endpoint closes.
 	select {
 	case <-ctx.Done():
 		return 0, ctx.Err()
+	case <-c.ctx.Done():
+		return 0, net.ErrClosed
 	case c.packetCh <- pkt:
 		return len(data), nil
 	}

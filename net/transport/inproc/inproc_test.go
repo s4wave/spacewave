@@ -272,3 +272,51 @@ func TestPacketConnPendingDeadlines(t *testing.T) {
 		t.Fatal("Close did not end the pending read")
 	}
 }
+
+// TestPacketConnCloseEndsPendingWrite checks that closing the receiver ends a
+// write waiting on its full queue, and refuses each later write.
+func TestPacketConnCloseEndsPendingWrite(t *testing.T) {
+	// Route writes from one endpoint to the other.
+	ctx := t.Context()
+	addr := &net.UnixAddr{Name: "inproc-test", Net: "unixgram"}
+	recv := newPacketConn(ctx, addr, nil)
+	send := newPacketConn(ctx, addr, func(ctx context.Context, p []byte, addr net.Addr) (int, error) {
+		return recv.HandlePacket(ctx, p, addr)
+	})
+
+	// Fill the receive queue and start a write that waits for room.
+	for range cap(recv.packetCh) {
+		if _, err := send.WriteTo([]byte("x"), addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := send.WriteTo([]byte("x"), addr)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("write to a full queue returned: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// Close the receiver and require the waiting write to end.
+	if err := recv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("pending write returned %v, want net.ErrClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing the receiver did not end the pending write")
+	}
+
+	// Make room in the queue and require a later write to fail all the same.
+	<-recv.packetCh
+	if _, err := send.WriteTo([]byte("x"), addr); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("write to a closed receiver returned %v, want net.ErrClosed", err)
+	}
+}
