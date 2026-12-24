@@ -7,8 +7,8 @@
 \*
 \* The menu is derived from the draft's last word, never stored, so it
 \* cannot outlive its word. Enter picks the highlighted row while a menu is
-\* open; Cmd/Ctrl+Enter sends. PromptBar.mutants.json lists the refuted
-\* designs and the rule each breaks.
+\* open and otherwise sends; Shift+Enter starts a new line, which is typing.
+\* PromptBar.mutants.json lists the refuted designs and the rule each breaks.
 
 People == {"person"}
 Buttons == {"type", "pick", "dismiss", "send", "stop"}

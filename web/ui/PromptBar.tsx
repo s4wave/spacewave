@@ -56,8 +56,8 @@ function matches(word: Word, items: PromptItem[]): PromptItem[] {
  * PromptBar is a message field over a row of presses: the footer, such as
  * the session's model, then Stop while a reply runs and Send. An @ word
  * opens a menu of sources and a / word a menu of commands; arrows move the
- * highlight, Enter or Tab picks, and Escape closes the menu. Cmd/Ctrl+Enter
- * sends.
+ * highlight, Enter or Tab picks, and Escape closes the menu. Otherwise Enter
+ * sends and Shift+Enter starts a new line.
  *
  * The caller owns the draft, the send and the run, and says what each
  * press may do; the bar owns only its menu, which it derives from the
@@ -76,7 +76,7 @@ export function PromptBar({
   canStop = true,
   placeholder,
   label = 'Message',
-  sendHint = 'Send (Cmd/Ctrl+Enter)',
+  sendHint = 'Send (Enter)',
   stopHint = 'Stop the reply in progress',
   sources = [],
   commands = [],
@@ -106,13 +106,15 @@ export function PromptBar({
     usePromptMenu(draft, canType, sources, commands, onDraft)
   const combo = sources.length > 0 || commands.length > 0
 
-  // onKeyDown gives the open menu its keys, then sends on Cmd/Ctrl+Enter.
+  // onKeyDown gives the open menu its keys, then sends on Enter. Enter never
+  // adds a line: a draft that cannot be sent yet stays as written.
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // A key that confirms an IME candidate belongs to the composition.
-    if (e.nativeEvent.isComposing || onMenuKey(e)) return
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    // A key that confirms an IME candidate belongs to the composition. Safari
+    // ends the composition before that keydown and marks it with code 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || onMenuKey(e)) return
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
       e.preventDefault()
-      if (canSend) onSend()
+      if (canSend && !e.repeat) onSend()
     }
   }
 
@@ -160,10 +162,12 @@ export function PromptBar({
             }
             onChange={(e) => onDraft(e.target.value)}
             onKeyDown={onKeyDown}
-            className="text-foreground placeholder:text-foreground-alt/62 block [field-sizing:content] max-h-40 min-h-6 w-full resize-none bg-transparent pr-1.5 leading-5 outline-none"
+            className="text-foreground placeholder:text-foreground-alt/62 block [field-sizing:content] max-h-40 min-h-6 w-full resize-none bg-transparent pr-1.5 text-sm leading-5 outline-none"
           />
           <div className="flex min-h-7 min-w-0 items-center gap-1.5">
-            <div className="text-foreground-alt/62 min-w-0 flex-1 truncate text-xs">
+            {/* The row clips its overflow, so it reaches into the inset to
+                leave a press at its start room for its own padding. */}
+            <div className="text-foreground-alt/62 -ml-1.5 min-w-0 flex-1 truncate pl-1.5 text-xs">
               {footer}
             </div>
             <Presses
