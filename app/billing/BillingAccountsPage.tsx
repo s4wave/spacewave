@@ -1,52 +1,34 @@
 import { useBillingConsent } from '../provider/spacewave/useBillingConsent.js'
 /* eslint-disable react-doctor/no-giant-component */
-import { useCallback, useMemo, useState } from 'react'
-import { LuCheck, LuCreditCard, LuPlus, LuX } from 'react-icons/lu'
+import { useCallback, useState } from 'react'
+import { LuCreditCard, LuPlus } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
-import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import {
   CheckoutStatus,
   type ManagedBillingAccount,
-  type OrganizationInfo,
 } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@s4wave/web/ui/DropdownMenu.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
-import { DropdownTriggerButton } from '@s4wave/web/ui/DropdownTriggerButton.js'
 import { EmptyState } from '@s4wave/web/ui/EmptyState.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
-import { ORG_ROLE_OWNER } from '../org/org-constants.js'
 import { useCloudProviderConfig } from '../provider/spacewave/useSpacewaveAuth.js'
 import { getCheckoutResultBaseUrl } from '../provider/spacewave/checkout-url.js'
 import {
-  DetachAssignmentDialog,
-  type DetachAssignmentTarget,
-} from './DetachAssignmentDialog.js'
+  AssigneeBadges,
+  AssignMenu,
+  AssignmentFeedback,
+} from './AssignmentControls.js'
+import { useBillingAssignments } from './useBillingAssignments.js'
 import {
   lifecycleStateLabel,
   subscriptionStatusBadgeColor,
   statusLabel,
 } from './billing-utils.js'
-
-// AssignTarget is one option offered in the per-row "Assign to..." menu.
-interface AssignTarget {
-  ownerType: 'account' | 'organization'
-  ownerId: string
-  label: string
-}
 
 function formatBillingAccountDate(
   timestampMs: number | string | bigint,
@@ -60,22 +42,17 @@ export function BillingAccountsPage() {
   const { requestConsent, consentDialog } = useBillingConsent()
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
-  const orgList = SpacewaveOrgListContext.useContext()
   const navigate = useNavigate()
   const navigateSession = useSessionNavigate()
   const cloudProviderConfig = useCloudProviderConfig()
   const checkoutResultBaseUrl = getCheckoutResultBaseUrl(cloudProviderConfig)
-  const { accountId: callerAccountId } = useSessionInfo(session)
 
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [assigningBaId, setAssigningBaId] = useState<string | null>(null)
-  const [assignError, setAssignError] = useState<string | null>(null)
-  const [detachTarget, setDetachTarget] =
-    useState<DetachAssignmentTarget | null>(null)
-  const [detaching, setDetaching] = useState(false)
-  const [detachError, setDetachError] = useState<string | null>(null)
+  const assignments = useBillingAssignments(
+    useCallback(() => setReloadKey((k) => k + 1), []),
+  )
 
   const { data, loading, error } = usePromise(
     useCallback(
@@ -96,76 +73,6 @@ export function BillingAccountsPage() {
     },
     [navigateSession],
   )
-
-  const ownedOrgs: OrganizationInfo[] = useMemo(
-    () => orgList.organizations.filter((o) => o.role === ORG_ROLE_OWNER),
-    [orgList.organizations],
-  )
-
-  const assignTargets: AssignTarget[] = useMemo(() => {
-    const list: AssignTarget[] = []
-    if (callerAccountId) {
-      list.push({
-        ownerType: 'account',
-        ownerId: callerAccountId,
-        label: 'Personal account',
-      })
-    }
-    for (const o of ownedOrgs) {
-      if (!o.id) continue
-      list.push({
-        ownerType: 'organization',
-        ownerId: o.id,
-        label: o.displayName || o.id,
-      })
-    }
-    return list
-  }, [callerAccountId, ownedOrgs])
-
-  const handleAssign = useCallback(
-    async (baId: string, target: AssignTarget) => {
-      if (!session || assigningBaId) return
-      setAssigningBaId(baId)
-      setAssignError(null)
-      try {
-        await session.spacewave.assignBillingAccount(
-          baId,
-          target.ownerType,
-          target.ownerId,
-        )
-        setReloadKey((k) => k + 1)
-      } catch (e) {
-        setAssignError(e instanceof Error ? e.message : String(e))
-      } finally {
-        setAssigningBaId(null)
-      }
-    },
-    [session, assigningBaId],
-  )
-
-  const handleDetachConfirm = useCallback(async () => {
-    if (!session || !detachTarget || detaching) return
-    setDetaching(true)
-    setDetachError(null)
-    try {
-      await session.spacewave.detachBillingAccount(
-        detachTarget.ownerType,
-        detachTarget.ownerId,
-      )
-      setDetachTarget(null)
-      setReloadKey((k) => k + 1)
-    } catch (e) {
-      setDetachError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setDetaching(false)
-    }
-  }, [session, detachTarget, detaching])
-
-  const handleDetachCancel = useCallback(() => {
-    if (detaching) return
-    setDetachTarget(null)
-    setDetachError(null)
-  }, [detaching])
 
   const handleCreate = useCallback(async () => {
     if (!session || !checkoutResultBaseUrl || creating) return
@@ -237,11 +144,7 @@ export function BillingAccountsPage() {
             {createError}
           </div>
         )}
-        {assignError && (
-          <div className="border-destructive/20 bg-destructive/5 text-destructive mb-3 rounded-md border px-3 py-2 text-sm">
-            {assignError}
-          </div>
-        )}
+        <AssignmentFeedback assignments={assignments} />
         {loading && (
           <div className="mx-auto w-full max-w-sm">
             <LoadingCard
@@ -272,17 +175,11 @@ export function BillingAccountsPage() {
             variant="panel"
           />
         )}
-        {detachError && (
-          <div className="border-destructive/20 bg-destructive/5 text-destructive mb-3 rounded-md border px-3 py-2 text-sm">
-            {detachError}
-          </div>
-        )}
         {accounts.length > 0 && (
           <ul className="space-y-2">
             {accounts.map((ba) => {
               const baId = ba.id ?? ''
               const assignees = ba.assignees ?? []
-              const isBusy = assigningBaId === baId
               return (
                 <li
                   key={baId}
@@ -326,80 +223,18 @@ export function BillingAccountsPage() {
                           Unassigned
                         </span>
                       )}
-                      {assignees.map((a) => {
-                        const isPersonal =
-                          a.ownerType === 'account' &&
-                          a.ownerId === callerAccountId
-                        const label = isPersonal
-                          ? 'Personal'
-                          : a.displayName || a.ownerId || ''
-                        return (
-                          <span
-                            key={`${a.ownerType}:${a.ownerId}`}
-                            className="border-foreground/10 bg-foreground/5 text-foreground-alt flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-                          >
-                            <span>{label}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDetachTarget({
-                                  ownerType: a.ownerType as
-                                    | 'account'
-                                    | 'organization',
-                                  ownerId: a.ownerId ?? '',
-                                  label,
-                                })
-                              }
-                              aria-label={`Detach ${label}`}
-                              className="hover:text-destructive cursor-pointer transition-colors"
-                            >
-                              <LuX className="size-3" />
-                            </button>
-                          </span>
-                        )
-                      })}
+                      <AssigneeBadges
+                        assignees={assignees}
+                        assignments={assignments}
+                      />
                     </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        asChild
-                        disabled={
-                          !session || isBusy || assignTargets.length === 0
-                        }
-                      >
-                        <DropdownTriggerButton triggerStyle="ghost">
-                          {isBusy ? 'Assigning…' : 'Assign to…'}
-                        </DropdownTriggerButton>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuLabel>
-                          Assign this billing account to
-                        </DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        {assignTargets.map((t) => {
-                          const isSelected = assignees.some(
-                            (a) =>
-                              a.ownerType === t.ownerType &&
-                              a.ownerId === t.ownerId,
-                          )
-                          return (
-                            <DropdownMenuItem
-                              key={`${t.ownerType}:${t.ownerId}`}
-                              onSelect={() => void handleAssign(baId, t)}
-                            >
-                              <LuCheck
-                                className={cn(
-                                  'size-3',
-                                  isSelected
-                                    ? 'text-brand'
-                                    : 'text-transparent',
-                                )}
-                              />
-                              <span>{t.label}</span>
-                            </DropdownMenuItem>
-                          )
-                        })}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <AssignMenu
+                      billingAccountId={baId}
+                      assignees={assignees}
+                      assignments={assignments}
+                      align="end"
+                      triggerStyle="ghost"
+                    />
                   </div>
                 </li>
               )
@@ -407,12 +242,6 @@ export function BillingAccountsPage() {
           </ul>
         )}
       </div>
-      <DetachAssignmentDialog
-        target={detachTarget}
-        busy={detaching}
-        onCancel={handleDetachCancel}
-        onConfirm={() => void handleDetachConfirm()}
-      />
     </div>
   )
 }

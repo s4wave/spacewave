@@ -9,23 +9,17 @@ import {
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
 
-// DetachAssignmentTarget identifies the principal whose billing pointer is
-// being cleared.
-export interface DetachAssignmentTarget {
-  ownerType: 'account' | 'organization'
-  ownerId: string
-  label: string
-}
+import type { AssignmentTarget } from './useBillingAssignments.js'
 
 export interface DetachAssignmentDialogProps {
-  target: DetachAssignmentTarget | null
+  target: AssignmentTarget | null
   busy: boolean
   onCancel: () => void
   onConfirm: () => void
 }
 
-// DetachAssignmentDialog is the shared confirmation modal for clearing a
-// billing account assignment from a principal. The caller controls the modal.
+// DetachAssignmentDialog asks the person to confirm that an account or
+// organization loses its billing account.
 export function DetachAssignmentDialog({
   target,
   busy,
