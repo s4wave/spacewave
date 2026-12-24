@@ -49,6 +49,8 @@ struct s4fs_pending {
 	struct s4fs_resp resp;
 	struct completion done;
 	bool completed;
+	/* resubmit tells the waiter to send its request through the ring. */
+	bool resubmit;
 };
 
 struct s4fs_extent_entry {
@@ -444,6 +446,12 @@ static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct
 		kvfree(p);
 		return -EIO;
 	}
+	/* The ring may have started since the check above. Nothing reads queued then. */
+	if (chan->ring_enabled) {
+		spin_unlock_irqrestore(&chan->lock, flags);
+		kvfree(p);
+		return s4fs_submit_ring(chan, in, out);
+	}
 	p->req.id = ++chan->next_id;
 	p->req.gen = chan->gen;
 	list_add_tail(&p->list, &chan->queued);
@@ -460,6 +468,10 @@ static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct
 		return err;
 	}
 
+	if (p->resubmit) {
+		kvfree(p);
+		return s4fs_submit_ring(chan, in, out);
+	}
 	*out = p->resp;
 	err = p->resp.err ? -p->resp.err : 0;
 	kvfree(p);
@@ -658,7 +670,6 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 		struct s4fs_ring *ring;
 		struct s4fs_pending *p, *tmp;
 		__u64 out_sz = sz;
-		bool migrated = false;
 
 		mutex_lock(&chan->sq_mutex);
 		if (!chan->ring) {
@@ -675,25 +686,15 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 			chan->ring = ring;
 			chan->ring_size = sz;
 			WRITE_ONCE(chan->ring_enabled, true);
-			/* Migrate any requests queued before ring setup into SQ. */
+			/* Have each request queued before the ring enter it again. */
 			list_for_each_entry_safe(p, tmp, &chan->queued, list) {
-				u32 tail = READ_ONCE(ring->hdr.sq_tail);
-				u32 head = READ_ONCE(ring->hdr.sq_head);
-
-				if ((u32)(tail - head) >= S4FS_RING_SLOTS)
-					break;
-				memcpy(&ring->sq[tail & S4FS_RING_MASK], &p->req,
-				       s4fs_req_copy_bytes(&p->req));
-				ring->hdr.sq_submitted++;
-				smp_store_release(&ring->hdr.sq_tail, tail + 1);
-				list_move_tail(&p->list, &chan->inflight);
-				migrated = true;
+				list_del_init(&p->list);
+				p->resubmit = true;
+				complete(&p->done);
 			}
 			spin_unlock_irqrestore(&chan->lock, flags);
 		}
 		mutex_unlock(&chan->sq_mutex);
-		if (migrated)
-			wake_up_interruptible(&chan->poll_wq);
 		if (copy_to_user((void __user *)arg, &out_sz, sizeof(out_sz)))
 			return -EFAULT;
 		return 0;
