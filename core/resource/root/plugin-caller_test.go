@@ -489,11 +489,13 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_git.SRPCGitRepoResourceServiceServiceID: {
 		"ListRefs", "ResolveRef", "GetRepoInfo", "GetTreeResource",
 		"GetRepoFilesystemResource", "Log", "GetCommit", "GetDiffStat",
-		"GetDiffPatch",
+		"GetDiffPatch", "ListTreeChanges", "ReadBlobs", "CreateBranch",
+		"DeleteBranch",
 	},
 	s4wave_git.SRPCGitWorktreeResourceServiceServiceID: {
 		"GetWorktreeInfo", "GetRepoResource", "GetWorkdirResource", "WatchStatus",
-		"StageFiles", "UnstageFiles", "CommitFiles",
+		"StageFiles", "UnstageFiles", "CommitFiles", "ListIndexEntries",
+		"ListStagedChanges", "Checkout",
 	},
 	s4wave_layout.SRPCLayoutHostServiceID: {
 		"WatchLayoutModel", "NavigateTab", "ReplaceTab", "AddTab",
