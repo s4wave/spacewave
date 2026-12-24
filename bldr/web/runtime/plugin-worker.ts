@@ -1,5 +1,6 @@
 import { HandleStreamFunc } from 'starpc'
 
+import { isAbortError } from '../bldr/abort.js'
 import { WebDocumentTracker } from '../bldr/web-document-tracker.js'
 import { timeoutPromise } from '../bldr/timeout.js'
 import type { WorkerCommsDetectResult } from '../bldr/worker-comms-detect.js'
@@ -390,15 +391,6 @@ export class PluginWorker {
       })
     }
   }
-}
-
-function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    (err as { name?: string }).name === 'AbortError'
-  )
 }
 
 function stringifyError(err: unknown): string {

@@ -21,6 +21,16 @@ export interface CheckoutState {
   checkoutUrl: string
 }
 
+// idleCheckout is the state before the person starts a checkout.
+export const idleCheckout: CheckoutState = {
+  cloudExpanded: false,
+  loading: false,
+  showRetry: false,
+  polling: false,
+  error: null,
+  checkoutUrl: '',
+}
+
 export type CheckoutAction =
   | { type: 'start_checkout' }
   | { type: 'checkout_pending'; checkoutUrl?: string }
@@ -83,13 +93,6 @@ export function checkoutReducer(
             : 'Checkout was canceled. You can try again.',
       }
     case 'reset':
-      return {
-        cloudExpanded: false,
-        loading: false,
-        showRetry: false,
-        polling: false,
-        error: null,
-        checkoutUrl: '',
-      }
+      return idleCheckout
   }
 }

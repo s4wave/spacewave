@@ -22,3 +22,13 @@ export function createAbortController(
 
   return controller
 }
+
+// isAbortError reports whether err is the AbortError an aborted signal raises.
+export function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    err.name === 'AbortError'
+  )
+}

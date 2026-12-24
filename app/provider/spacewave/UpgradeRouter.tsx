@@ -7,19 +7,9 @@ import { Redirect } from '@s4wave/web/router/Redirect.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/spacewave-onboarding-context.js'
 import { CloudConfirmationPage } from './CloudConfirmationPage.js'
-import type { CheckoutState } from './checkout-reducer.js'
+import { idleCheckout } from './checkout-reducer.js'
 import { useCloudCheckout } from './useCloudCheckout.js'
 import { isAccountStatusLoaded } from './account-status.js'
-
-// idleCheckout is the state before the person starts a checkout.
-const idleCheckout: CheckoutState = {
-  cloudExpanded: false,
-  loading: false,
-  showRetry: false,
-  polling: false,
-  error: null,
-  checkoutUrl: '',
-}
 
 // UpgradeRouter is a thin router at /plan/upgrade that reads Onboarding Status
 // route state and routes to the appropriate page. If the user already has a

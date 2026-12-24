@@ -348,6 +348,7 @@ import "embed"
 //go:embed ui/credential/CredentialSetup.tsx
 //go:embed ui/credential/PasswordSignInProgress.component.tsx
 //go:embed ui/credential/PasswordSignInProgress.ts
+//go:embed ui/credential/PasswordStrength.tsx
 //go:embed ui/credential/auth-utils.ts
 //go:embed ui/credential/credential-proof-classes.ts
 //go:embed ui/credential/credential-setup.ts
@@ -375,6 +376,7 @@ import "embed"
 //go:embed ui/loading/LoadingScreen.tsx
 //go:embed ui/loading/LoadingWave.tsx
 //go:embed ui/loading/ProgressBar.tsx
+//go:embed ui/loading/RateFact.tsx
 //go:embed ui/loading/Spinner.tsx
 //go:embed ui/loading/index.ts
 //go:embed ui/loading/loading-screen-style.ts

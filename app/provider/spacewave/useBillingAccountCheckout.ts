@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 
-import type { CheckoutState } from './checkout-reducer.js'
+import { idleCheckout } from './checkout-reducer.js'
 import { getBrowserCheckoutResultBaseUrl } from './checkout-url.js'
 import { useBillingConsent } from './useBillingConsent.js'
 import { useCheckoutFlow } from './useCheckoutFlow.js'
@@ -11,15 +11,6 @@ import { useCloudProviderConfig } from './useSpacewaveAuth.js'
 
 export interface UseBillingAccountCheckoutOptions {
   onCompleted?: () => void
-}
-
-const idleCheckout: CheckoutState = {
-  cloudExpanded: false,
-  loading: false,
-  showRetry: false,
-  polling: false,
-  error: null,
-  checkoutUrl: '',
 }
 
 /**

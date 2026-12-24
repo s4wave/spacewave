@@ -1,13 +1,6 @@
 /* eslint-disable react-doctor/rerender-state-only-in-handlers */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  LuArrowLeft,
-  LuCamera,
-  LuCopy,
-  LuLink,
-  LuWifi,
-  LuX,
-} from 'react-icons/lu'
+import { LuCamera, LuCopy, LuLink, LuWifi, LuX } from 'react-icons/lu'
 
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
@@ -36,6 +29,7 @@ import { usePairingWatch } from '@s4wave/app/session/setup/usePairingWatch.js'
 import type { Root } from '@s4wave/sdk/root'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { Html5Qrcode } from 'html5-qrcode'
+import { LinkDeviceBackButton } from '@s4wave/app/session/setup/LinkDeviceBackButton.js'
 
 type PairStep = 'enter' | 'direct' | 'verify' | 'done'
 type DisposableResource = { [Symbol.dispose](): void }
@@ -99,28 +93,6 @@ function PairErrorNotice({ failure }: { failure: PairFailure }) {
         ) : null}
       </ViewerNotice>
     </div>
-  )
-}
-
-interface PairBackButtonProps {
-  onClick: () => void
-}
-
-/** PairBackButton renders the icon-only back control of the pairing steps. */
-function PairBackButton({ onClick }: PairBackButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label="Back"
-      onClick={onClick}
-      className={cn(
-        'rounded-md border transition-all duration-300',
-        'border-foreground/20 hover:border-foreground/40',
-        'flex size-10 shrink-0 items-center justify-center',
-      )}
-    >
-      <LuArrowLeft className="text-foreground-alt size-4" />
-    </button>
   )
 }
 
@@ -207,7 +179,7 @@ function PairCodeEnterStep({
       {error && <PairErrorNotice failure={{ lead: error }} />}
 
       <div className="flex gap-2">
-        <PairBackButton onClick={onBack} />
+        <LinkDeviceBackButton onClick={onBack} />
         <button
           type="button"
           onClick={onSubmit}
@@ -594,7 +566,7 @@ function PairDirectStep({
       {error && <PairErrorNotice failure={error} />}
 
       <div className="flex gap-2">
-        <PairBackButton onClick={onBack} />
+        <LinkDeviceBackButton onClick={onBack} />
         {!answerPayload && (
           <button
             type="button"

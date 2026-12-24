@@ -18,6 +18,7 @@ import {
 } from 'starpc'
 import { pipe } from 'it-pipe'
 
+import { isAbortError } from './abort.js'
 import { channelPacketStream, OwnedPacketStream } from './channel-packet-stream.js'
 
 import {
@@ -967,13 +968,4 @@ export class WebRuntime {
       webDocuments: [],
     })
   }
-}
-
-function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    (err as { name?: string }).name === 'AbortError'
-  )
 }

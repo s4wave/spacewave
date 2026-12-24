@@ -1,6 +1,7 @@
 import { HandleStreamFunc } from 'starpc'
 import { Message } from '@aptre/protobuf-es-lite'
 
+import { isAbortError } from './abort.js'
 import {
   buildWebDocumentLockName,
   ClientToWebDocument,
@@ -1253,15 +1254,6 @@ export class WebDocumentTracker {
       waiter.reject(err)
     }
   }
-}
-
-function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    (err as { name?: string }).name === 'AbortError'
-  )
 }
 
 function isExpectedWebDocumentCloseError(err: unknown): boolean {

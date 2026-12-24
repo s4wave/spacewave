@@ -2,6 +2,7 @@ import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { SessionSyncStatusGlyph } from '@s4wave/app/session/SessionSyncStatusButton.js'
 import { useSessionSyncStatus } from '@s4wave/app/session/session-sync-status-context.js'
+import { RateFact } from '@s4wave/web/ui/loading/RateFact.js'
 
 // SessionSyncStatusSummary renders a compact sync status card for SessionDetails.
 export function SessionSyncStatusSummary() {
@@ -39,18 +40,5 @@ export function SessionSyncStatusSummary() {
         </dl>
       </div>
     </InfoCard>
-  )
-}
-
-// RateFact is one transfer rate: a muted 12px label over its value, set in
-// tabular numerals so the rate does not jitter as it updates.
-function RateFact({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-foreground-alt text-xs">{label}</dt>
-      <dd className="text-foreground truncate text-xs font-medium tabular-nums">
-        {value}
-      </dd>
-    </div>
   )
 }

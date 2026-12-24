@@ -1,3 +1,4 @@
+import { isAbortError } from '../../bldr/abort.js'
 import {
   clearOpfsBridgePort,
   setOpfsBridgePort,
@@ -271,13 +272,4 @@ export class RuntimeOpfsBridge {
     this.pendingRequest = undefined
     pending.resolve(port)
   }
-}
-
-function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    (err as { name?: string }).name === 'AbortError'
-  )
 }
