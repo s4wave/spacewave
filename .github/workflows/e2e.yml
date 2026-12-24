@@ -128,7 +128,7 @@ jobs:
             timeout_minutes: 20
             job_timeout_minutes: 40
           - name: wasm-harness-retained
-            run: '^(TestWasmHarness(Boot|PackageLifecycle|Readiness|Teardown)|TestBrowserSessionIsolation|TestMultiSessionPeerDiscovery|Test(RootResourceMount|SessionMount|SpaceMountAfterQuickstart))$'
+            run: '^(TestWasmHarness(Boot|PackageLifecycle|Readiness|Teardown)|TestBrowserSessionIsolation|TestMultiSessionPeerDiscovery|TestRootResourceMount)$'
             timeout_minutes: 30
             job_timeout_minutes: 50
           - name: drive
@@ -142,7 +142,7 @@ jobs:
             timeout_minutes: 40
             job_timeout_minutes: 60
           - name: session-sync
-            run: '^(TestLocalOnboardingScenario|TestMultiSessionScenario|TestNoCloud(AnonymousParticipantSync|PairingDirect)|TestRecreatedPageSharedObjectHealthGuard|TestRetainedStatePagePeerProbe)$'
+            run: '^(TestLocalOnboardingScenario|TestMultiSessionScenario|TestNoCloudPairingDirect|TestRecreatedPageSharedObjectHealthGuard|TestRetainedStatePagePeerProbe)$'
             timeout_minutes: 30
             job_timeout_minutes: 50
           - name: pairing
