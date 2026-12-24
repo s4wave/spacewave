@@ -12,11 +12,8 @@ import (
 
 const chatQuickstartWaitMS = 240000
 
-// chatMessageInputSelector matches the composer textarea rendered by the Chat
-// viewer. The placeholder ends in a single ellipsis character, and a CSS
-// attribute selector compares exactly, so every query for this element shares
-// one owner to prevent the repeated string from drifting a second time.
-const chatMessageInputSelector = "textarea[placeholder=\"Type a message…\"]"
+// chatMessageInputSelector matches the composer textarea of a channel.
+const chatMessageInputSelector = "textarea[placeholder^=\"Message \"]"
 
 func TestGoScriptChatQuickstartMessagingParity(t *testing.T) {
 	// Skip the test unless the compiler is GoScript.

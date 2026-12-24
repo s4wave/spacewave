@@ -265,6 +265,7 @@ func seedGoScriptProjectedExportFixtures(t testing.TB, page playwright.Page) pro
 						totalSize: 15n,
 						stream: streamFromText('row7 dir alpha\n'),
 						mode: 0o644,
+						expect: { kind: 'missing' },
 					},
 					{ kind: 'directory', path: dirName + '/nested', mode: 0o755 },
 					{
@@ -273,6 +274,7 @@ func seedGoScriptProjectedExportFixtures(t testing.TB, page playwright.Page) pro
 						totalSize: 14n,
 						stream: streamFromText('row7 dir beta\n'),
 						mode: 0o644,
+						expect: { kind: 'missing' },
 					},
 				],
 				undefined,

@@ -18,50 +18,52 @@ const workerStackSamples = 5
 // workerStackWait bounds the wait for a worker to reach a pause.
 const workerStackWait = 3 * time.Second
 
-// logWorkerStacks logs what each shared worker of page's browser is running.
-// It pauses a worker several times: a worker stuck in a loop shows the same
-// functions each time, and one that runs nothing never pauses. Shared workers
-// hold the app's Go programs, so this tells a loop from a deadlock.
+// logWorkerStacks logs what each dedicated worker of page is running. It pauses
+// a worker several times: a worker stuck in a loop shows the same functions
+// each time, and one that runs nothing never pauses. The page's workers hold
+// the app's Go programs, so this tells a loop from a deadlock.
 func logWorkerStacks(t *testing.T, page playwright.Page) {
-	// List the browser's shared workers.
+	// Attach to the page's workers without flattening, so each one's messages
+	// arrive on the page's session. The reply follows the attach events.
 	t.Helper()
-	cdp, err := page.Context().Browser().NewBrowserCDPSession()
+	cdp, err := page.Context().NewCDPSession(page)
 	if err != nil {
 		t.Logf("worker stacks: open CDP session: %v", err)
 		return
 	}
 	defer func() { _ = cdp.Detach() }()
-	raw, err := cdp.Send("Target.getTargets", map[string]any{})
-	if err != nil {
-		t.Logf("worker stacks: list targets: %v", err)
+	workers := make(chan map[string]any, 64)
+	cdp.On("Target.attachedToTarget", func(params map[string]any) {
+		select {
+		case workers <- params:
+		default:
+		}
+	})
+	if _, err := cdp.Send("Target.setAutoAttach", map[string]any{
+		"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": false,
+	}); err != nil {
+		t.Logf("worker stacks: attach to workers: %v", err)
 		return
 	}
-	result, _ := raw.(map[string]any)
-	targets, _ := result["targetInfos"].([]any)
 
-	// Sample each one in turn, naming it by its context and script.
-	for _, entry := range targets {
-		target, _ := entry.(map[string]any)
-		if target["type"] != "shared_worker" {
-			continue
+	// Sample each one in turn, naming it by its script.
+	count := 0
+	for {
+		select {
+		case params := <-workers:
+			target, _ := params["targetInfo"].(map[string]any)
+			logWorkerStack(t, cdp, params["sessionId"], fmt.Sprintf("%v %v", target["type"], target["url"]))
+			count++
+		case <-time.After(workerStackWait):
+			t.Logf("worker stacks: sampled %d workers of %s", count, page.URL())
+			return
 		}
-		name := fmt.Sprintf("context %v %v", target["browserContextId"], target["url"])
-		logWorkerStack(t, cdp, target["targetId"], name)
 	}
 }
 
-// logWorkerStack attaches to one worker and logs its stack at each pause.
-func logWorkerStack(t *testing.T, cdp playwright.CDPSession, targetID any, name string) {
-	// Attach without flattening, so its messages arrive on the browser session.
+// logWorkerStack logs the stack of the attached worker at each pause.
+func logWorkerStack(t *testing.T, cdp playwright.CDPSession, sessionID any, name string) {
 	t.Helper()
-	raw, err := cdp.Send("Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": false})
-	if err != nil {
-		t.Logf("worker stacks: attach to %s: %v", name, err)
-		return
-	}
-	result, _ := raw.(map[string]any)
-	sessionID := result["sessionId"]
-	defer func() { _, _ = cdp.Send("Target.detachFromTarget", map[string]any{"sessionId": sessionID}) }()
 
 	// Deliver the stack of each pause.
 	paused := make(chan string, 1)

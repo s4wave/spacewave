@@ -35,7 +35,7 @@ import (
 
 // mountPluginBuildDevice joins a disposable native participant to the browser's
 // Space. Its own World engine signs worker operations and retains local blocks.
-func mountPluginBuildDevice(t *testing.T, ctx context.Context, author *s4wave_session.Session, spaceID string) (bus.Bus, *resolver_static.Resolver, world.Engine, peer.ID) {
+func mountPluginBuildDevice(t *testing.T, ctx context.Context, author *s4wave_session.Session, spaceID string) (bus.Bus, *resolver_static.Resolver, world.Engine, peer.Peer) {
 	// Report failures at the caller.
 	t.Helper()
 
@@ -202,7 +202,7 @@ func mountPluginBuildDevice(t *testing.T, ctx context.Context, author *s4wave_se
 	// Register the peer and start the build plugins.
 	t.Cleanup(releasePeer)
 	startBuildDevicePlugins(t, ctx, tb, paired.GetPeerId())
-	return tb.Bus, tb.StaticResolver, worldEngine, paired.GetPeerId()
+	return tb.Bus, tb.StaticResolver, worldEngine, localPeer
 }
 
 // startBuildDevicePlugins gives the native validator the same immutable app

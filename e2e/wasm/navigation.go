@@ -342,19 +342,16 @@ func WaitForEmptySpaceReady(t testing.TB, page playwright.Page) {
 	// Report failures at the caller.
 	t.Helper()
 
-	// Wait until one of the empty-space selectors is visible.
-	for _, selector := range []string{
-		"text=Empty Space",
-		"text=Create your first object",
-	} {
-		if err := page.Locator(selector).First().WaitFor(
-			playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)},
-		); err != nil {
-			body, bodyErr := page.Locator("body").InnerText()
-			if bodyErr != nil {
-				body = "failed to read body text: " + bodyErr.Error()
-			}
-			debug, debugErr := page.Evaluate(`async () => {
+	// Wait until the object browser reports the Space empty.
+	const selector = "text=This Space has no objects yet"
+	if err := page.Locator(selector).First().WaitFor(
+		playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)},
+	); err != nil {
+		body, bodyErr := page.Locator("body").InnerText()
+		if bodyErr != nil {
+			body = "failed to read body text: " + bodyErr.Error()
+		}
+		debug, debugErr := page.Evaluate(`async () => {
 				const timing = globalThis.__s4waveQuickstartTiming ?? globalThis.__s4wave_debug?.quickstartTiming ?? null
 				return JSON.stringify({
 					hash: window.location.hash,
@@ -376,18 +373,17 @@ func WaitForEmptySpaceReady(t testing.TB, page playwright.Page) {
 					bodyText: document.body.textContent?.slice(0, 2000) ?? '',
 				})
 			}`)
-			if debugErr != nil {
-				debug = "failed to collect page debug: " + debugErr.Error()
-			}
-			t.Fatalf(
-				"wait for empty Space selector %q: %v\nurl: %s\nbody: %s\ndebug: %v",
-				selector,
-				err,
-				page.URL(),
-				trimPageText(body),
-				debug,
-			)
+		if debugErr != nil {
+			debug = "failed to collect page debug: " + debugErr.Error()
 		}
+		t.Fatalf(
+			"wait for empty Space selector %q: %v\nurl: %s\nbody: %s\ndebug: %v",
+			selector,
+			err,
+			page.URL(),
+			trimPageText(body),
+			debug,
+		)
 	}
 
 	// Require the quickstart to have reached the new Space's route without error.

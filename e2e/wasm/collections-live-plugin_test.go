@@ -77,7 +77,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	}
 	defer release()
 	_, workerRef, err := worker_controller.StartControllerWithConfig(ctx, bus,
-		worker_controller.NewConfig(engineID, "workers/plugin-build", devicePeer, true))
+		worker_controller.NewConfig(engineID, "workers/plugin-build", devicePeer.GetPeerID(), true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	}
 	spaceHash := "#/u/" + strconv.FormatUint(uint64(scenario.sessionIndex), 10) + "/so/" + scenario.spaceID + "/-/"
 	NavigateHash(t, h, page, spaceHash+"projects/colors/-/view.tsx")
-	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Edit file", Exact: new(true)}))
+	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Edit", Exact: new(true)}))
 	editor := page.GetByRole("textbox", playwright.PageGetByRoleOptions{Name: "File contents", Exact: new(true)})
 	source, err := editor.InputValue()
 	if err != nil {
@@ -102,9 +102,9 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	if err := editor.Fill(strings.ReplaceAll(source, "Pick a color.", "Choose a color.")); err != nil {
 		t.Fatal(err)
 	}
-	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Save file", Exact: new(true)}))
-	if err := page.GetByText("File saved", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(); err != nil {
-		t.Fatal(err)
+	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Save", Exact: new(true)}))
+	if err := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Edit", Exact: new(true)}).WaitFor(); err != nil {
+		t.Fatalf("the file was not saved: %v", err)
 	}
 
 	// The builder reads the edited, accepted source through the selected Device.
@@ -130,14 +130,11 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 		NavigateHash(t, h, other, spaceHash)
 	}
 
-	install := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Install in this Space", Exact: new(true)})
-	if err := install.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(30000)}); err != nil {
+	// A build that succeeds installs the plugin.
+	installed := page.GetByText("space-colors installed. Its status appears in the installed list.", playwright.PageGetByTextOptions{Exact: new(true)})
+	if err := installed.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(60000)}); err != nil {
 		body, _ := page.Locator("body").InnerText()
 		t.Fatalf("build did not finish: %v\n%s", err, body)
-	}
-	click(install)
-	if err := page.GetByText("Plugin added. Its status appears in the installed list.", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(); err != nil {
-		t.Fatal(err)
 	}
 
 	// The installation pins the artifact before the plugin creates its typed object.
@@ -203,7 +200,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 
 // seedColorsProject registers the local worker and copies the shipped example
 // into an ordinary Space UnixFS object before the developer opens the build UI.
-func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, sender, devicePeer peer.ID) {
+func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, sender peer.ID, devicePeer peer.Peer) {
 	// Publish the example and its compiler configuration in one source transaction.
 	t.Helper()
 	tx, err := engine.NewTransaction(ctx, true)
@@ -244,11 +241,7 @@ func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, s
 	}
 
 	// Grant the disposable Session's worker access through the Device capability.
-	publicKey, err := devicePeer.ExtractPublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	keypair, err := identity.NewKeypair(publicKey, "", nil)
+	keypair, err := identity.NewKeypair(devicePeer.GetPubKey(), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +254,7 @@ func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, s
 
 	// Publish the device that offers the worker capability.
 	device := &s4wave_device.Device{
-		PeerId: devicePeer.String(), Label: "Local plugin builder",
+		PeerId: devicePeer.GetPeerID().String(), Label: "Local plugin builder",
 		SetupState: s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
 		Capabilities: []*s4wave_device.DeviceCapability{{
 			Id: "worker", Kind: s4wave_device.DeviceCapabilityKindForgeWorker,
@@ -310,7 +303,7 @@ func checkColorsLivePreview(t *testing.T, page playwright.Page, click func(playw
 	if err := sourcePane.GetByText("view.tsx", playwright.LocatorGetByTextOptions{Exact: new(true)}).Dblclick(); err != nil {
 		t.Fatal(err)
 	}
-	click(sourcePane.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Edit file", Exact: new(true)}))
+	click(sourcePane.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Edit", Exact: new(true)}))
 	editor := sourcePane.GetByRole("textbox", playwright.LocatorGetByRoleOptions{Name: "File contents"})
 	source, err := editor.InputValue()
 	if err != nil {
@@ -319,7 +312,7 @@ func checkColorsLivePreview(t *testing.T, page playwright.Page, click func(playw
 	if err := editor.Fill(strings.ReplaceAll(source, "Choose a color.", "Live colors.")); err != nil {
 		t.Fatal(err)
 	}
-	click(sourcePane.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Save file", Exact: new(true)}))
+	click(sourcePane.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Save", Exact: new(true)}))
 	if err := preview.GetByText("Live colors. Every vote is shared with this Space.", playwright.LocatorGetByTextOptions{Exact: new(true)}).WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
 		body, _ := page.Locator("body").InnerText()
 		t.Fatalf("preview did not apply the source edit: %v\n%s", err, body)

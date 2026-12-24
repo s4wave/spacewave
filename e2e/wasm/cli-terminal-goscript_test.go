@@ -79,19 +79,8 @@ func TestGoScriptCliTerminalCommands(t *testing.T) {
 	NavigateHash(t, h, page, "#/quickstart/local")
 	sessionIndex := waitForCliTerminalLocalSession(t, page, consoleLog)
 
-	// Open the CLI settings page.
-	NavigateHash(t, h, page, fmt.Sprintf("#/u/%s/settings/cli", sessionIndex))
-	openCLIButton := page.Locator("button:has-text('Open CLI terminal')").First()
-	if err := openCLIButton.WaitFor(playwright.LocatorWaitForOptions{
-		Timeout: playwright.Float(cliTerminalGoScriptWaitMS),
-	}); err != nil {
-		t.Fatalf("wait for Open CLI terminal button: %v\ndebug: %v", err, collectCliTerminalDebug(page, consoleLog))
-	}
-	if err := openCLIButton.Click(playwright.LocatorClickOptions{
-		Timeout: playwright.Float(cliTerminalGoScriptWaitMS),
-	}); err != nil {
-		t.Fatalf("click Open CLI terminal: %v\ndebug: %v", err, collectCliTerminalDebug(page, consoleLog))
-	}
+	// Open the terminal where the "Open CLI terminal" command does.
+	NavigateHash(t, h, page, fmt.Sprintf("#/u/%s/settings/cli/terminal", sessionIndex))
 
 	// Wait for the terminal route and its prompt.
 	waitForCliTerminalRoute(t, page, consoleLog)

@@ -309,7 +309,7 @@ func waitForSqlQueryResult(t testing.TB, page playwright.Page) {
 func selectKvKey(t testing.TB, page playwright.Page, key string) {
 	t.Helper()
 
-	selector := fmt.Sprintf("[role='option']:has-text('%s')", key)
+	selector := fmt.Sprintf("[role='row']:has-text('%s')", key)
 	if err := page.Locator(selector).First().Click(playwright.LocatorClickOptions{
 		Timeout: playwright.Float(objectTypeQuickstartWaitMS),
 	}); err != nil {

@@ -310,6 +310,7 @@ func AssertFSHandleOperations(t testing.TB, page playwright.Page) {
 						totalSize: 4n,
 						stream: streamFromText('leaf'),
 						mode: 0o644,
+						expect: { kind: 'missing' },
 					},
 					{ kind: 'directory', path: 'row2-tree/inner', mode: 0o755 },
 					{
@@ -318,6 +319,7 @@ func AssertFSHandleOperations(t testing.TB, page playwright.Page) {
 						totalSize: 6n,
 						stream: streamFromText('nested'),
 						mode: 0o644,
+						expect: { kind: 'missing' },
 					},
 				],
 				undefined,

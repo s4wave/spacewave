@@ -64,21 +64,30 @@ func TestGoScriptDriveAccountDeleteRemovesVolume(t *testing.T) {
 	}
 }
 
-// listBrowserVolumes returns the storage of every browser volume: its OPFS
-// directory under volumes/ and its IndexedDB database named volumes/<id>.
+// listBrowserVolumes returns the storage of every browser volume: each OPFS
+// directory under volumes/ that holds files, since a volume's name nests its
+// directory, and its IndexedDB database named volumes/<id>.
 func listBrowserVolumes(t testing.TB, page playwright.Page) []string {
 	// Inspect the origin's storage directly, independently of worker routing.
 	t.Helper()
 	result, err := page.Evaluate(`async () => {
 		const out = []
 		const root = await navigator.storage.getDirectory()
-		try {
-			const dir = await root.getDirectoryHandle('volumes')
+		const walk = async (dir, path) => {
+			let holdsFiles = false
 			for await (const [name, handle] of dir.entries()) {
 				if (handle.kind === 'directory') {
-					out.push('opfs:volumes/' + name)
+					await walk(handle, path + '/' + name)
+				} else {
+					holdsFiles = true
 				}
 			}
+			if (holdsFiles) {
+				out.push('opfs:' + path)
+			}
+		}
+		try {
+			await walk(await root.getDirectoryHandle('volumes'), 'volumes')
 		} catch (err) {
 			if (err?.name !== 'NotFoundError') {
 				throw err
