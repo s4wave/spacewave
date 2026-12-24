@@ -1,0 +1,32 @@
+[
+  {
+    "name": "the guard counts the Device's own Session",
+    "replace": [
+      [
+        "storage[d] \\cup (session[d] \\ {d})",
+        "storage[d] \\cup {IF s = d THEN \"session\" ELSE s: s \\in session[d]}"
+      ]
+    ],
+    "expect": "SoleOwnerRotates"
+  },
+  {
+    "name": "the guard leaves out the other Device",
+    "replace": [
+      [
+        "storage[d] \\cup (session[d] \\ {d})",
+        "{d}"
+      ]
+    ],
+    "expect": "OneKey"
+  },
+  {
+    "name": "a commit does not check the config it planned from",
+    "replace": [
+      [
+        "plan[d].head = Head(d) /\\ plan[d].epoch",
+        "plan[d].epoch"
+      ]
+    ],
+    "expect": "OneKey"
+  }
+]

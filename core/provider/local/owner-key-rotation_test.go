@@ -4,10 +4,13 @@ package provider_local_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // TestOwnerRotatesLocalSpaceKey checks that the owner of a local Space rotates
@@ -76,5 +79,95 @@ func TestOwnerRotatesLocalSpaceKey(t *testing.T) {
 	// The prior epoch stays with its grants.
 	if !after.GetKeyEpoch(prior).EqualVT(before.CurrentKeyEpoch()) {
 		t.Fatal("rotation changed the prior key epoch")
+	}
+}
+
+// TestOwnerRotatesHostedLocalSpaceKey checks that the owner of a shared local
+// Space removes a member and rotates the key, although hosting enrolled the
+// owner's own Session as a second owner, and that the rotation is refused once
+// another Device's identity owns the Space too.
+func TestOwnerRotatesHostedLocalSpaceKey(t *testing.T) {
+	// Start the owner account, a member account and another Device's account.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, owner, ownerSess, releaseOwner := setupProviderAndSession(ctx, t)
+	defer releaseOwner()
+	_, _, _, memberSess, releaseMember := setupProviderAndSession(ctx, t)
+	defer releaseMember()
+	_, _, _, otherSess, releaseOther := setupProviderAndSession(ctx, t)
+	defer releaseOther()
+
+	// Create and mount a Space, and share it with the member.
+	spaceRef, err := owner.CreateSharedObject(ctx, "rotate-hosted-space", &sobject.SharedObjectMeta{BodyType: "space"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceSO, relSpace, err := owner.MountSharedObject(ctx, spaceRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relSpace()
+	inviteHost := spaceSO.(sobject.InviteHost)
+	addReader(ctx, t, spaceSO, inviteHost, memberSess)
+
+	// Start the transport and the sync a mount starts for a shared Space.
+	if err := owner.EnsureConfiguredSessionTransport(ctx, ownerSess.GetPrivKey()); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.StopSessionTransport()
+	if err := owner.AutoStartP2PSyncIfNeeded(ctx, owner.GetSessionTransport()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait until hosting enrolled the owner's Session and dropped it from the
+	// trimming roster, its last config change.
+	host := inviteHost.GetSOHost()
+	session := ownerSess.GetPeerId().String()
+	states, relStates, err := host.GetSOStateCtr(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relStates()
+	if _, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
+		cfg := state.GetConfig()
+		return sobject.IsOwner(cfg.GetParticipantRole(session)) && slices.Contains(cfg.GetRosterDroppedPeerIds(), session), nil
+	}, nil); err != nil {
+		t.Fatalf("hosting did not enroll the owner's Session: %v", err)
+	}
+
+	// The owner removes the member and rotates. Its Session receives the new
+	// key and the member does not.
+	member := memberSess.GetPeerId().String()
+	if _, err := sobject.RemoveSOParticipant(ctx, host, member, inviteHost.GetPrivKey(), nil); err != nil {
+		t.Fatal(err)
+	}
+	rotator := spaceSO.(sobject.KeyEpochRotator)
+	epoch, err := rotator.RotateKeyEpoch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := epoch.FindGrant(session).OpenInnerData(ownerSess.GetPrivKey(), ownerSess.GetKemPrivKey(), spaceSO.GetSharedObjectID()); err != nil {
+		t.Fatalf("grant of the owner's Session: %v", err)
+	}
+	if epoch.FindGrant(member) != nil {
+		t.Fatal("the removed member received the new key")
+	}
+
+	// The transport stops. The mounted Session is still the account's own.
+	owner.StopSessionTransport()
+	if _, err := rotator.RotateKeyEpoch(ctx); err != nil {
+		t.Fatalf("rotation without a transport: %v", err)
+	}
+
+	// Another Device's Session joins as an owner, and the rotation is refused.
+	var bundle *peer.PeerKeyBundle
+	if key, ok := otherSess.GetPrivKey().(peer.BundlePrivKey); ok {
+		bundle = key.GetKeyBundle()
+	}
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, host, spaceSO.GetSharedObjectID(), inviteHost.GetPrivKey(), spaceSO.GetPeerID().String(), otherSess.GetPeerId().String(), otherSess.GetPrivKey().GetPublic(), bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rotator.RotateKeyEpoch(ctx); !errors.Is(err, sobject.ErrKeyRotationShared) {
+		t.Fatalf("rotation beside another Device: %v", err)
 	}
 }

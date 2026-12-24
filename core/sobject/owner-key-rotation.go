@@ -28,7 +28,9 @@ import (
 //   - History stays readable: earlier epochs and their grants are kept.
 //   - One epoch number carries one key: a local host commits the epoch only
 //     onto the state it planned from, and only when no other peer could also
-//     issue that epoch; the cloud server admits one epoch per number.
+//     issue that epoch; the cloud server admits one epoch per number. The
+//     hosting device's own Sessions are owners too, but no code signs a local
+//     epoch with a Session key, so they do not count (OwnerKeyRotation.tla).
 
 var (
 	// ErrNotOwner is returned when a peer that does not own the shared
@@ -165,7 +167,12 @@ func isConfigOwner(cfg *SharedObjectConfig, peerID string) bool {
 // RotateSOHostKeyEpoch rotates the key of a shared object this device hosts,
 // such as a local provider Space, as the owner privKey. It plans the epoch
 // outside the host lock and commits it only onto the state it planned from.
-func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.PrivKey) (*SOKeyEpoch, error) {
+//
+// ownSessions are the Sessions whose keys this device holds. Hosting enrolls
+// them as owners, but only the storage identity privKey issues epochs, so they
+// do not make the Space shared. The caller lists them from its own keys and
+// never from what a peer says of itself.
+func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.PrivKey, ownSessions ...peer.ID) (*SOKeyEpoch, error) {
 	// Read the held state and the key bundles its config lineage carries.
 	state, err := host.GetHostState(ctx)
 	if err != nil {
@@ -178,7 +185,8 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 	}
 
 	// Refuse a Space where another peer could issue the same epoch number,
-	// since two keys under one number would split its readers.
+	// since two keys under one number would split its readers. This device's
+	// own Sessions issue none.
 	self, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		return nil, err
@@ -186,8 +194,12 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 	if !isConfigOwner(cfg, self.String()) {
 		return nil, ErrNotOwner
 	}
+	own := map[string]struct{}{self.String(): {}}
+	for _, id := range ownSessions {
+		own[id.String()] = struct{}{}
+	}
 	for _, p := range cfg.GetParticipants() {
-		if p.GetPeerId() != self.String() && (IsOwner(p.GetRole()) || cfg.VotingWeight(p.GetPeerId()) != 0) {
+		if _, ok := own[p.GetPeerId()]; !ok && (IsOwner(p.GetRole()) || cfg.VotingWeight(p.GetPeerId()) != 0) {
 			return nil, errors.Wrapf(ErrKeyRotationShared, "peer %s", p.GetPeerId())
 		}
 	}

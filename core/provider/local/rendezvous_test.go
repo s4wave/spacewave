@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/pkg/errors"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/transport"
@@ -71,7 +72,7 @@ func TestRendezvousUpdatesOnMountRotationAndUnmount(t *testing.T) {
 	if _, err := sobject.RemoveSOParticipant(ctx, host.GetSOHost(), memberSess.GetPeerId().String(), host.GetPrivKey(), nil); err != nil {
 		t.Fatal(err)
 	}
-	rotateSpaceKeyEpoch(ctx, t, spaceSO, host)
+	rotateSpaceKeyEpoch(ctx, t, spaceSO)
 	epoch1Token := mustCurrentSOToken(ctx, t, spaceSO)
 	if epoch1Token == epoch0Token {
 		t.Fatal("SOKeyEpoch rotation did not produce a distinct rendezvous token")
@@ -121,7 +122,7 @@ func TestRendezvousWatchSeesEarlierRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	priorEpoch := state.CurrentKeyEpoch().GetEpoch()
-	rotateSpaceKeyEpoch(ctx, t, spaceSO, host)
+	rotateSpaceKeyEpoch(ctx, t, spaceSO)
 	token := mustCurrentSOToken(ctx, t, spaceSO)
 	registered := func(set *rendezvous.Set) bool {
 		_, ok := set.Match(token)
@@ -262,7 +263,7 @@ func TestRendezvousRevocationTeardown(t *testing.T) {
 	if _, err := sobject.RemoveSOParticipant(ctx, host.GetSOHost(), memberID.String(), host.GetPrivKey(), nil); err != nil {
 		t.Fatal(err)
 	}
-	rotateSpaceKeyEpoch(ctx, t, spaceSO, host)
+	rotateSpaceKeyEpoch(ctx, t, spaceSO)
 	newToken := mustCurrentSOToken(ctx, t, spaceSO)
 	waitRendezvousCondition(ctx, t, owner.GetRendezvousSet(), func(set *rendezvous.Set) bool {
 		_, oldMatched := set.Match(oldToken)
@@ -280,40 +281,19 @@ func TestRendezvousRevocationTeardown(t *testing.T) {
 	}
 }
 
-// rotateSpaceKeyEpoch rotates so's SOKeyEpoch to the next epoch and applies
-// it to the Space's SOHost. It seals through the key bundles in the config
-// lineage, since hosting may have enrolled the owner's Session, whose peer ID
-// does not embed its key. That Session is a second owner, so the Space's own
-// RotateKeyEpoch would refuse.
-func rotateSpaceKeyEpoch(ctx context.Context, t *testing.T, so sobject.SharedObject, host sobject.InviteHost) {
+// rotateSpaceKeyEpoch rotates the key of so as its owner. Hosting may enroll
+// the owner's Session meanwhile, which moves the config a rotation planned
+// from, so a raced rotation plans again.
+func rotateSpaceKeyEpoch(ctx context.Context, t *testing.T, so sobject.SharedObject) {
 	t.Helper()
-
-	// Read the held config and register the key bundles of its lineage.
-	state, err := host.GetSOHost().GetHostState(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lineage, err := host.GetSOHost().ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver := peer.NewMemoryKeyResolver()
-	if err := sobject.RegisterConfigChainBundles(resolver, lineage); err != nil {
-		t.Fatal(err)
-	}
-
-	// Seal the next epoch for every reader and merge it into the held state.
-	soID := so.GetSharedObjectID()
-	_, nextEpoch, err := sobject.PlanOwnerKeyRotation(
-		host.GetPrivKey(), resolver, soID, state.GetConfig(), state.CurrentKeyEpoch().GetEpoch(),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := host.GetSOHost().UpdateSOState(ctx, func(st *sobject.SOState) error {
-		return st.MergeKeyEpochs(soID, []*sobject.SOKeyEpoch{nextEpoch})
-	}); err != nil {
-		t.Fatal(err)
+	for {
+		_, err := so.(sobject.KeyEpochRotator).RotateKeyEpoch(ctx)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, sobject.ErrKeyRotationRaced) {
+			t.Fatal(err)
+		}
 	}
 }
 

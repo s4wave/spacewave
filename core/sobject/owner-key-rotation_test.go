@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/util/ccontainer"
@@ -191,6 +192,44 @@ func TestPlanOwnerKeyRotationKemAndFailClosed(t *testing.T) {
 	cfg.Participants = append(cfg.Participants, &SOParticipantConfig{PeerId: "not-a-peer-id", Role: SOParticipantRole_SOParticipantRole_READER})
 	if _, epoch, err := PlanOwnerKeyRotation(ownerPriv, resolver, mockSharedObjectID, cfg, 4); err == nil || epoch != nil {
 		t.Fatalf("plan with an unsealable reader: epoch=%v, err=%v", epoch, err)
+	}
+}
+
+// TestRotateSOHostKeyEpochOwnSession checks that an owner's own Session, which
+// hosting enrolls as a second owner, does not stop a rotation and receives the
+// new key, while the storage identity or the Session of another Device does.
+func TestRotateSOHostKeyEpochOwnSession(t *testing.T) {
+	// Host a Space owned by a storage identity and its Session.
+	owner := SOParticipantRole_SOParticipantRole_OWNER
+	peers := createMockPeers(t, 2)
+	privs := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers, owner, owner)
+	host, states := newRotationHost(t, state)
+	own := mustPeerID(t, privs[1])
+
+	// The rotation grants both the new key.
+	epoch, err := RotateSOHostKeyEpoch(t.Context(), host, privs[0], own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, priv := range privs {
+		grant := states.GetValue().GetKeyEpoch(epoch.GetEpoch()).FindGrant(mustPeerID(t, priv).String())
+		if _, _, err := grant.OpenInnerData(priv, nil, mockSharedObjectID); err != nil {
+			t.Fatalf("grant of %s: %v", mustPeerID(t, priv), err)
+		}
+	}
+
+	// A third owner is refused, and the refusal names it.
+	peers = createMockPeers(t, 3)
+	privs = mustPrivKeys(t, peers)
+	state, _ = newTestSOState(t, peers, owner, owner, owner)
+	host, states = newRotationHost(t, state)
+	_, err = RotateSOHostKeyEpoch(t.Context(), host, privs[0], mustPeerID(t, privs[1]))
+	if !errors.Is(err, ErrKeyRotationShared) || !strings.Contains(err.Error(), mustPeerID(t, privs[2]).String()) {
+		t.Fatalf("rotation beside another Device: %v", err)
+	}
+	if states.GetValue() != state {
+		t.Fatal("refused rotation wrote the state")
 	}
 }
 

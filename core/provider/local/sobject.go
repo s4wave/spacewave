@@ -1344,9 +1344,10 @@ func (s *SharedObject) GetPrivKey() crypto.PrivKey {
 }
 
 // RotateKeyEpoch issues and commits the key epoch after the held ones on the
-// owner's request. It implements sobject.KeyEpochRotator.
+// owner's request, signed by the storage identity. It implements
+// sobject.KeyEpochRotator.
 func (s *SharedObject) RotateKeyEpoch(ctx context.Context) (*sobject.SOKeyEpoch, error) {
-	return sobject.RotateSOHostKeyEpoch(ctx, s.soHost, s.localPriv)
+	return sobject.RotateSOHostKeyEpoch(ctx, s.soHost, s.localPriv, s.tkr.a.ownSessionPeers(ctx)...)
 }
 
 // GetProviderID returns the provider identifier for the invite message.

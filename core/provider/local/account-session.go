@@ -22,3 +22,27 @@ func (a *ProviderAccount) GetMountedSessionPeerID(ctx context.Context) peer.ID {
 	}
 	return ""
 }
+
+// ownSessionPeers returns the peer IDs of the Sessions whose keys this device
+// holds for the account: each mounted Session, and the one its transport runs
+// as. A Session that is not mounted is left out.
+func (a *ProviderAccount) ownSessionPeers(ctx context.Context) []peer.ID {
+	// Start with the Session the transport runs as.
+	var ids []peer.ID
+	if st := a.GetSessionTransport(); st != nil {
+		ids = append(ids, st.GetPeerID())
+	}
+
+	// Add each mounted Session. A tracker publishes a promise only once its
+	// Session is ready or failed, so none of these waits.
+	for _, entry := range a.sessions.GetKeysWithData() {
+		prom, _ := entry.Data.sessionProm.GetPromise()
+		if prom == nil {
+			continue
+		}
+		if sess, err := prom.Await(ctx); err == nil && sess != nil {
+			ids = append(ids, sess.GetPeerId())
+		}
+	}
+	return ids
+}
