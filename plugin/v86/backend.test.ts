@@ -87,7 +87,7 @@ vi.mock('@s4wave/sdk/viewer/registry/registry_srpc.pb.js', () => ({
   },
 }))
 
-vi.mock('./v86fs-bridge.js', () => ({
+vi.mock('../../db/unixfs/v86fs/v86fs-bridge.js', () => ({
   createV86fsSrpcAdapter: vi.fn((rpc: unknown, opts?: { service?: string }) => {
     const adapter = {
       onMount(

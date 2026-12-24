@@ -1,5 +1,8 @@
 import type { V86Config } from '@s4wave/sdk/vm/v86.pb.js'
-import type { V86fsAdapter, V86fsNotifier } from './v86fs-bridge.js'
+import type {
+  V86fsAdapter,
+  V86fsNotifier,
+} from '../../db/unixfs/v86fs/v86fs-bridge.js'
 import {
   ScreenRelay,
   v86ScreenChannelName,

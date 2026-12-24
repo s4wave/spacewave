@@ -21,7 +21,10 @@ import url from 'node:url'
 import fs from 'node:fs'
 import { StreamConn } from 'starpc'
 import { connectToPipe } from '@go/github.com/aperturerobotics/util/pipesock/pipesock.js'
-import { createV86fsSrpcAdapter } from './v86fs-bridge.js'
+import {
+  createV86fsSrpcAdapter,
+  type V86fsBridge,
+} from '../../../../db/unixfs/v86fs/v86fs-bridge.js'
 import {
   installLocalFetchPatch,
   loadHandle9p,
@@ -31,11 +34,6 @@ import {
 } from './serial-console.js'
 
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url))
-
-interface V86fsBridge {
-  adapter: unknown
-  close: () => void
-}
 
 // Support file:// URLs and local paths for assets and the rootfs.
 installLocalFetchPatch()
@@ -119,7 +117,16 @@ async function connectV86fsSrpc(socketPath: string): Promise<V86fsBridge> {
     socket.on('error', reject)
   })
 
-  return createV86fsSrpcAdapter(client)
+  // Drop the server's notifications. main mounts each filesystem itself, and
+  // the guest is the only writer, so its caches never go stale.
+  const bridge = createV86fsSrpcAdapter(client)
+  bridge.attachNotifier({
+    invalidate_inode_range() {},
+    invalidate_dir() {},
+    mount_notify() {},
+    umount_notify() {},
+  })
+  return bridge
 }
 
 async function main() {

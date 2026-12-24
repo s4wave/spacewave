@@ -7,18 +7,23 @@
  * matching tagged response arrives. Untagged server notifications wait for
  * a notifier (the guest device) and are then delivered in order.
  *
- * Adapted from forge/lib/v86/bun/v86fs-bridge.ts for the alpha plugin
- * SharedWorker context. The bridge uses BackendAPI SRPC (MessagePort to Go
- * WASM) instead of a unix socket.
+ * The v86 plugin uses the bridge in a browser worker, and the forge boot script
+ * uses it in Bun over a unix socket.
  */
 
 import { pushable } from 'it-pushable'
-import type { V86fsMessage as V86fsMessageType } from '@go/github.com/s4wave/spacewave/db/unixfs/v86fs/v86fs.pb.js'
-import { V86fsServiceClient } from '@go/github.com/s4wave/spacewave/db/unixfs/v86fs/v86fs_srpc.pb.js'
+import type { V86fsMessage as V86fsMessageType } from './v86fs.pb.js'
+import { V86fsServiceClient } from './v86fs_srpc.pb.js'
 import type { ProtoRpc } from 'starpc'
 
 // ReplyHandler receives the full V86fsMessage and extracts what it needs.
 type ReplyHandler = (msg: V86fsMessageType) => void
+
+// streamEndedReply answers a request that the server cannot, with EIO.
+const streamEndedReply: V86fsMessageType = {
+  tag: 0,
+  body: { case: 'errorReply', value: { status: 5 } },
+}
 
 // V86fsNotifier pushes host notifications into the guest. The v86
 // VirtioV86FS device implements it.
@@ -94,44 +99,59 @@ export interface V86fsAdapter {
   ): void
 }
 
+// V86fsRelayClient opens the message stream to a v86fs server.
+export type V86fsRelayClient = Pick<V86fsServiceClient, 'RelayV86fs'>
+
+// V86fsBridge connects a guest's v86fs device to a v86fs server.
+export interface V86fsBridge {
+  // adapter is the virtio_v86fs_adapter option of the V86 constructor.
+  adapter: V86fsAdapter & Record<string, unknown>
+  // attachNotifier delivers the notifications held so far, then each new one.
+  // The bridge holds them all until the first call.
+  attachNotifier(notifier: V86fsNotifier): void
+  // close ends the stream to the server.
+  close(): void
+  [Symbol.dispose](): void
+}
+
 /**
- * createV86fsSrpcAdapter creates a V86FSAdapter backed by a v86fs SRPC client.
+ * createV86fsSrpcAdapter creates a bridge to the v86fs server behind rpc.
  *
- * The adapter implements all v86fs callbacks by forwarding them as
- * tagged SRPC requests and dispatching replies back to the caller.
- *
- * @param rpc: SRPC ProtoRpc connection to the v86fs server
- * (typically api.client).
+ * @param rpc: SRPC ProtoRpc connection to the v86fs server.
  * @param serviceOpts: Optional service routing options
  * (e.g. { service: 'prefix/...' }).
- * @returns adapter compatible with V86 constructor's
- * virtio_v86fs_adapter option.
  */
 export function createV86fsSrpcAdapter(
   rpc: ProtoRpc,
   serviceOpts?: { service: string },
-): {
-  adapter: V86fsAdapter & Record<string, unknown>
-  attachNotifier: (notifier: V86fsNotifier) => void
-  close: () => void
-  [Symbol.dispose]: () => void
-} {
-  const client = new V86fsServiceClient(rpc, serviceOpts)
+): V86fsBridge {
+  return createV86fsBridge(new V86fsServiceClient(rpc, serviceOpts))
+}
+
+/**
+ * createV86fsBridge creates a bridge over client.
+ *
+ * The adapter forwards each callback as a tagged request and passes the tagged
+ * response to its reply. Once the stream ends, for any reason, every callback
+ * without a response gets EIO, and so does each later one. A guest whose
+ * request gets no reply would wait forever.
+ */
+export function createV86fsBridge(client: V86fsRelayClient): V86fsBridge {
   const outgoing = pushable<V86fsMessageType>({ objectMode: true })
   const pending = new Map<number, ReplyHandler>()
   let nextTag = 1
+  let ended = false
   let notifier: V86fsNotifier | undefined
   const heldNotifications: V86fsMessageType[] = []
 
   // Open the bidirectional SRPC stream.
   const responses = client.RelayV86fs(outgoing)
 
-  // Read responses in the background and dispatch by tag.
-  void (async () => {
+  // Dispatch each response by its tag. Notifications have no tag.
+  async function readResponses(): Promise<void> {
     for await (const msg of responses) {
       const tag = msg.tag ?? 0
       if (tag === 0) {
-        // Notifications (invalidate, mount, umount) have no tag.
         if (notifier) {
           deliverV86fsNotification(notifier, msg)
         } else {
@@ -145,21 +165,30 @@ export function createV86fsSrpcAdapter(
         handler(msg)
       }
     }
-  })().catch(() => {
-    // The stream closed. Reject all pending requests.
-    for (const [, handler] of pending) {
-      handler({ tag: 0, body: { case: 'errorReply', value: { status: 5 } } })
-    }
+  }
+
+  // Answer the callbacks that the ended stream leaves without a response.
+  function endPending(): void {
+    ended = true
+    const handlers = [...pending.values()]
     pending.clear()
-  })
+    for (const handler of handlers) {
+      handler(streamEndedReply)
+    }
+  }
+  void readResponses().then(endPending, endPending)
 
   function send(body: V86fsMessageType['body'], handler: ReplyHandler): void {
+    if (ended) {
+      handler(streamEndedReply)
+      return
+    }
     const tag = nextTag++
     pending.set(tag, handler)
     outgoing.push({ tag, body })
   }
 
-  const adapter: V86fsAdapter & Record<string, unknown> = {
+  const adapter: V86fsBridge['adapter'] = {
     onMount(
       name: string,
       reply: (status: number, root_inode_id: number, mode: number) => void,
@@ -557,7 +586,7 @@ export function createV86fsSrpcAdapter(
     },
   }
 
-  const bridge = {
+  return {
     adapter,
     attachNotifier(next: V86fsNotifier) {
       notifier = next
@@ -572,5 +601,4 @@ export function createV86fsSrpcAdapter(
       this.close()
     },
   }
-  return bridge
 }

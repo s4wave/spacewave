@@ -22,7 +22,11 @@ import {
   startBrowserV86Runtime,
   type BrowserV86Runtime,
 } from './browser-runner.js'
-import { createV86fsSrpcAdapter, type V86fsAdapter } from './v86fs-bridge.js'
+import {
+  createV86fsSrpcAdapter,
+  type V86fsAdapter,
+  type V86fsBridge,
+} from '../../db/unixfs/v86fs/v86fs-bridge.js'
 
 const V86_RUNTIME_V86FS_SERVICE_PREFIX = 'vm/v86-runtime/v86fs/'
 const V86_RUNTIME_STATUS_SERVICE_PREFIX = 'vm/v86-runtime/status/'
@@ -377,7 +381,7 @@ async function runV86Runtime(
   })
   let generation = 0n
   let runtime: BrowserV86Runtime | undefined
-  let v86fsBridge: ReturnType<typeof createV86fsSrpcAdapter> | undefined
+  let v86fsBridge: V86fsBridge | undefined
   const releaseV86fsBridge = () => {
     if (!v86fsBridge) return
     v86fsBridge[Symbol.dispose]()

@@ -56,7 +56,7 @@ func skipIfNoV86(t *testing.T) (v86Dir, v86fsDir string) {
 }
 
 // scriptDir returns the absolute path to this package directory.
-// boot.ts and v86fs-bridge.ts live here.
+// boot.ts lives here.
 func scriptDir(t *testing.T) string {
 	// Locate the package boot script and require it to exist.
 	t.Helper()
