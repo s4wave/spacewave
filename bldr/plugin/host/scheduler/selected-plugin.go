@@ -50,7 +50,18 @@ func (t *pluginInstance) newExecution(key executionReference) (keyed.Routine, *p
 	return func(ctx context.Context) error { return worker.execPlugin(ctx, key.args) }, worker
 }
 
+// provenRunTime is how long an admitted worker must run before its exit no
+// longer counts against its manifest. Tests shorten provenRunTime.
+var provenRunTime = time.Minute
+
+// errProvenPluginExited reports the exit of a worker that ran for at least
+// provenRunTime. Its manifest works, so the binding starts it again.
+var errProvenPluginExited = errors.New("admitted plugin exited")
+
 // execSelectedPlugin recovers a cold installation with its retained artifacts.
+// It falls back only from a manifest that fails to start or exits within
+// provenRunTime. One that ran longer is retried itself, so a crash never leaves
+// the binding on an older manifest than the selected one.
 // An admitted worker survives failed replacements without restarting or falling
 // back. Manifests that fail startup with a protocol mismatch are rejected for
 // this binding, and World selection repeats without them.
@@ -67,7 +78,7 @@ func (t *pluginInstance) execSelectedPlugin(ctx context.Context, args *executePl
 	}
 	var protocolErr *plugin_host.StartupProtocolError
 	for i, candidate := range candidates {
-		if i != 0 && (err == nil || ctx.Err() != nil || t.runningPluginCtr.GetValue() != nil) {
+		if i != 0 && (err == nil || errors.Is(err, errProvenPluginExited) || ctx.Err() != nil || t.runningPluginCtr.GetValue() != nil) {
 			break
 		}
 		err = t.execSelectedCandidate(ctx, candidate, i != 0)
@@ -435,7 +446,12 @@ func (t *pluginInstance) superviseExecution(ctx context.Context, worker *pluginI
 	if time.Since(admittedAt) >= execBackoffMaxInterval {
 		t.execBackoff.Reset()
 	}
-	return errors.New("admitted plugin exited")
+
+	// Tell a crash of a working manifest from one that cannot stay up.
+	if time.Since(admittedAt) >= provenRunTime {
+		return errProvenPluginExited
+	}
+	return errors.New("admitted plugin exited soon after it started")
 }
 
 // admitExecution switches the family alias and filesystem access to a worker.

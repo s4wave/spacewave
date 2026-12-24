@@ -2,6 +2,7 @@ package plugin_host_scheduler
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1317,4 +1318,106 @@ func TestSelectedPluginStartupTimeoutFallsBackToPredecessor(t *testing.T) {
 	// Stop the selection loop and ensure it exits cleanly.
 	stopAttempt()
 	<-done
+}
+
+// TestSelectedPluginExitKeepsManifest checks which manifest runs after the
+// selected one started and then exited: the older one when the exit came soon
+// after the start, and none in this attempt when the manifest had proven itself,
+// so that the retry starts the selected one again.
+func TestSelectedPluginExitKeepsManifest(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		proven   time.Duration
+		fallback bool
+	}{
+		{"exits soon after it started", time.Hour, true},
+		{"exits after it has proven itself", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Set how long a worker must run to prove its manifest.
+			prev := provenRunTime
+			provenRunTime = tc.proven
+			t.Cleanup(func() { provenRunTime = prev })
+
+			// Select rev 2 with rev 1 as its fallback.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			c := &Controller{le: logrus.NewEntry(logrus.New()), conf: &Config{}}
+			_, instance := c.newPluginInstance(pluginReference{pluginID: "glados-core"})
+			c.setPluginStatus("glados-core", "", plugin.PluginState_PluginState_REQUESTED)
+			newArgs := func(rev uint64, root string, fallbacks ...*executePluginArgs) *executePluginArgs {
+				return &executePluginArgs{
+					pluginHost: &testPluginHost{id: "native"},
+					rev:        rev,
+					fallbacks:  fallbacks,
+					manifestSnapshot: &manifest.ManifestSnapshot{
+						ManifestRef: newTestManifestRef("glados-core", "darwin/arm64", rev, root).GetManifestRef(),
+					},
+				}
+			}
+			rev2 := newArgs(2, "rev2", newArgs(1, "rev1"))
+
+			// Start each worker cleanly, and end rev 2 when told to.
+			crash := make(chan struct{})
+			instance.executions = keyed.NewKeyedRefCount(func(key executionReference) (keyed.Routine, *pluginInstance) {
+				_, worker := instance.newExecution(key)
+				return func(runCtx context.Context) error {
+					mux := srpc.NewMux()
+					worker.updateRpcClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+					worker.finishInitialCapabilityRegistration(true)
+					if key.args.rev == 2 {
+						select {
+						case <-crash:
+							worker.finishExecution(errors.New("connection write timeout"))
+							return nil
+						case <-runCtx.Done():
+						}
+					}
+					<-runCtx.Done()
+					worker.finishExecution(nil)
+					return runCtx.Err()
+				}, worker
+			})
+			instance.executions.SetContext(ctx, true)
+			defer instance.executions.ClearContext()
+			defer instance.clearExecution(nil)
+			awaitRev := func(rev uint64) {
+				t.Helper()
+				if _, err := c.pluginStatus.WaitValueWithValidator(ctx, func(snap *plugin.PluginStatusSnapshot) (bool, error) {
+					return slices.ContainsFunc(snap.GetExecutions(), func(st *plugin.PluginExecutionStatus) bool {
+						return st.GetRunningManifestRev() == rev && st.GetSwap().GetSettled() != nil
+					}), nil
+				}, nil); err != nil {
+					t.Fatalf("rev %d never ran: %v", rev, err)
+				}
+			}
+
+			// Run the selection until rev 2 is up, then crash it.
+			attemptCtx, stopAttempt := context.WithCancel(ctx)
+			defer stopAttempt()
+			done := make(chan error, 1)
+			go func() { done <- instance.execSelectedPlugin(attemptCtx, rev2) }()
+			awaitRev(2)
+			close(crash)
+
+			// Require the older manifest only when rev 2 had not proven itself.
+			if tc.fallback {
+				awaitRev(1)
+				stopAttempt()
+				<-done
+				return
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, errProvenPluginExited) {
+					t.Fatalf("attempt ended with %v, want %v", err, errProvenPluginExited)
+				}
+			case <-ctx.Done():
+				t.Fatal("the attempt kept running after the selected manifest exited")
+			}
+			if instance.runningPluginCtr.GetValue() != nil {
+				t.Fatal("another manifest runs after the selected one exited")
+			}
+		})
+	}
 }
