@@ -9,6 +9,7 @@ package s4wave_plugin
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -112,11 +113,22 @@ func IsPluginDisconnect(err error) bool {
 		return false
 	}
 
-	// Match the ways a stream reports that its peer ended. A write to it fails
-	// with "closed pipe".
+	// Match the ways a stream reports that its peer ended. A read reports the
+	// end as EOF, and a write to the plugin's socket as a broken or closed pipe.
 	msg := err.Error()
-	return strings.Contains(msg, "context canceled") ||
-		strings.Contains(msg, "stream reset") ||
-		strings.Contains(msg, "closed pipe") ||
-		strings.Contains(msg, "EOF")
+	return slices.ContainsFunc(pluginDisconnectCauses, func(cause string) bool {
+		return strings.Contains(msg, cause)
+	})
+}
+
+// pluginDisconnectCauses are the texts by which a stream or socket reports that
+// the plugin at its far end is gone.
+var pluginDisconnectCauses = []string{
+	"context canceled",
+	"stream reset",
+	"EOF",
+	"broken pipe",
+	"closed pipe",
+	"connection reset by peer",
+	"use of closed network connection",
 }

@@ -46,6 +46,16 @@ func TestIsTransientPluginResourceClientInitError(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "pre init write to an ended process",
+			err:  errors.New("receive resource client init: write unix /tmp/bldr-1/.pipe-a->: write: broken pipe"),
+			want: true,
+		},
+		{
+			name: "pre init reset by an ended process",
+			err:  errors.New("receive resource client init: read unix @->/tmp/bldr-1/.pipe-a: read: connection reset by peer"),
+			want: true,
+		},
+		{
 			name: "stream start context canceled",
 			err:  errors.New("start resource client stream: context canceled"),
 			want: false,
