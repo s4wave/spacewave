@@ -93,6 +93,13 @@ func WithKeyResolver(resolver *peer.MemoryKeyResolver) IdentityOption {
 	}
 }
 
+// peerCurves are the key exchanges peers offer and accept: the post-quantum
+// hybrid, and X25519 for a peer without it. Go's default set must not apply. It
+// changes between Go releases, and it includes the NIST curves, which GoScript
+// does not implement. From Go 1.27.5 a client with the default set generates a
+// P-384 key for every handshake, so a browser peer could not connect at all.
+var peerCurves = []tls.CurveID{tls.X25519MLKEM768, tls.X25519}
+
 // NewIdentity creates a new TLS identity from a bifrost private key.
 func NewIdentity(privKey crypto.PrivKey, opts ...IdentityOption) (*Identity, error) {
 	// Apply identity options before generating the certificate template.
@@ -124,6 +131,7 @@ func NewIdentity(privKey crypto.PrivKey, opts ...IdentityOption) (*Identity, err
 		keyResolver: config.KeyResolver,
 		config: tls.Config{
 			MinVersion:         tls.VersionTLS13,
+			CurvePreferences:   peerCurves,
 			InsecureSkipVerify: true, //nolint:gosec // Not insecure: we verify the cert chain ourselves.
 			ClientAuth:         tls.RequireAnyClientCert,
 			Certificates:       []tls.Certificate{*cert},

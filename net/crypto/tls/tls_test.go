@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"net"
+	"slices"
 	"testing"
 
 	"github.com/s4wave/spacewave/net/crypto"
@@ -28,6 +29,11 @@ func TestIdentityHandshakeWithEd25519CertificateKey(t *testing.T) {
 	// Connect the peer-specific TLS configurations through an in-memory stream.
 	clientConf, serverKeyCh := clientIdentity.ConfigForPeer(serverID)
 	serverConf, clientKeyCh := serverIdentity.ConfigForPeer(clientID)
+	var offered []tls.CurveID
+	serverConf.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		offered = slices.Clone(hello.SupportedCurves)
+		return nil, nil
+	}
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 	defer serverConn.Close()
@@ -61,6 +67,11 @@ func TestIdentityHandshakeWithEd25519CertificateKey(t *testing.T) {
 	}
 	if got := serverTLS.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
 		t.Fatalf("server negotiated CurveID = %v, want %v", got, tls.X25519MLKEM768)
+	}
+
+	// Require only key exchanges that a browser peer computes.
+	if !slices.Equal(offered, []tls.CurveID{tls.X25519MLKEM768, tls.X25519}) {
+		t.Fatalf("client offered %v", offered)
 	}
 }
 
