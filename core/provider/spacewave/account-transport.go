@@ -79,14 +79,11 @@ func (a *ProviderAccount) buildSessionTransport(sessionKey crypto.PrivKey, signa
 	// Authorize peers against the account, and mount its SharedObjects only
 	// through the account.
 	options := append([]transport.SessionTransportOption{}, a.p.transportOptions...)
+	options = append(options, a.spaceMemberOptions()...)
 	options = append(options,
 		transport.WithStartupRetry(),
 		transport.WithPeerAuthorizer(a.authorizeAccountSession),
 		transport.WithPeerAuthorizationWatch(a.watchAccountSessions),
-		transport.WithLinkAuthorizer(a.authorizeSpaceMember),
-		transport.WithSpaceAuthorizer(a.authorizeSpaceReader),
-		transport.WithSpaceWriterAuthorizer(a.authorizeSpaceWriter),
-		transport.WithSpaceMemberWatch(a.watchSpaceMembers),
 		transport.WithDEXRequestAuthorizer(a.authorizeDEXRequest),
 		transport.WithBridgeDirectiveFilter(func(di directive.Instance) (bool, error) {
 			_, isMount := di.GetDirective().(sobject.MountSharedObject)

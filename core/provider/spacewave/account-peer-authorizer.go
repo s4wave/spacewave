@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -62,27 +63,18 @@ func (a *ProviderAccount) watchAccountSessions(ctx context.Context, changed func
 	}
 }
 
-// authorizeSpaceMember admits to a listener's links a peer that a listed
-// Space lists as a participant who reads its state. The link carries no
-// account authority: each request on it is checked against its object.
-func (a *ProviderAccount) authorizeSpaceMember(ctx context.Context, remotePeer peer.ID) error {
-	return sobject.AuthorizeListedParticipant(ctx, a.soListCtr.GetValue(), a.MountSharedObject, remotePeer)
-}
-
-// authorizeSpaceReader admits to the streams of the listed Space spaceID a
-// peer its config lists as a participant who reads its state.
-func (a *ProviderAccount) authorizeSpaceReader(ctx context.Context, spaceID string, remotePeer peer.ID) error {
-	return sobject.AuthorizeListedReader(ctx, a.soListCtr.GetValue(), a.MountSharedObject, spaceID, remotePeer)
-}
-
-// authorizeSpaceWriter admits to write-privileged streams of the listed Space
-// spaceID a peer its config lists as a writer or owner.
-func (a *ProviderAccount) authorizeSpaceWriter(ctx context.Context, spaceID string, remotePeer peer.ID) error {
-	return sobject.AuthorizeListedWriter(ctx, a.soListCtr.GetValue(), a.MountSharedObject, spaceID, remotePeer)
-}
-
-// watchSpaceMembers calls changed after each change of the listed Spaces or
-// of their configs, since a change may add or remove a member.
-func (a *ProviderAccount) watchSpaceMembers(ctx context.Context, changed func()) error {
-	return sobject.WatchListedParticipants(ctx, ccontainer.ToWatchable(a.soListCtr), a.MountSharedObject, changed)
+// spaceMemberOptions admits the members of the account's listed Spaces to a
+// transport. A reader of any Space may hold a link, which carries no account
+// authority: each request on it is checked against its object. Each Space's
+// streams admit its own readers or writers. One transport owns the watch that
+// the answers come from.
+func (a *ProviderAccount) spaceMemberOptions() []transport.SessionTransportOption {
+	members := sobject.NewListedParticipants(ccontainer.ToWatchable(a.soListCtr), a.MountSharedObject)
+	return []transport.SessionTransportOption{
+		transport.WithLinkAuthorizer(members.AuthorizeParticipant),
+		transport.WithSpaceAuthorizer(members.AuthorizeReader),
+		transport.WithSpaceWriterAuthorizer(members.AuthorizeWriter),
+		transport.WithSpaceMemberWait(members.AwaitParticipant),
+		transport.WithSpaceMemberWatch(members.Watch),
+	}
 }

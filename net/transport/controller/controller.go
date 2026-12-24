@@ -79,7 +79,10 @@ type Controller struct {
 	lookupPeerID peer.ID
 	// verbose enables verbose logs.
 	verbose bool
-	// authorizePeer admits remote peers before their links mount.
+	// admitPeer admits remote peers before their links mount.
+	// nil admits all.
+	admitPeer PeerAuthorizer
+	// authorizePeer checks the peers of mounted links again.
 	// nil admits all.
 	authorizePeer PeerAuthorizer
 
@@ -135,7 +138,7 @@ func NewController(
 		linksByPeerID: make(map[peer.ID][]*registeredLink),
 	}
 	for _, opt := range opts {
-		c.authorizePeer = opt.authorizePeer
+		c.admitPeer, c.authorizePeer = opt.admitPeer, opt.authorizePeer
 	}
 	c.linkDialers = keyed.NewKeyedRefCount(c.buildLinkDialer)
 	return c
@@ -574,7 +577,7 @@ func (c *Controller) authorizeLinkPeer(ctx context.Context, remotePeer peer.ID) 
 	})
 
 	// Return the authorization decision with the revision it checked.
-	return epoch, c.authorizePeer(ctx, remotePeer)
+	return epoch, c.admitPeer(ctx, remotePeer)
 }
 
 // mountLink registers an admitted link, repeating authorization if its epoch changed.

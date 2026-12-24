@@ -37,7 +37,7 @@ type transportHandler struct {
 func (c *Controller) buildTransportHandler(ctx context.Context) *transportHandler {
 	// Preserve the direct-mount path when peer authorization is disabled.
 	var authorizePeer func(context.Context, peer.ID) (uint64, error)
-	if c.authorizePeer != nil {
+	if c.admitPeer != nil {
 		authorizePeer = c.authorizeLinkPeer
 	}
 

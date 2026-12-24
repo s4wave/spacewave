@@ -69,14 +69,11 @@ func (a *ProviderAccount) ensureSessionTransport(
 func (a *ProviderAccount) buildSessionTransport(sessionPriv crypto.PrivKey, signaling signalingEndpoint) (*transport.SessionTransport, error) {
 	// Authorize peers against the account's own state.
 	options := slices.Clone(a.t.p.transportOptions)
+	options = append(options, a.spaceMemberOptions()...)
 	options = append(options,
 		transport.WithStartupRetry(),
 		transport.WithPeerAuthorizer(a.authorizeAccountSession),
 		transport.WithPeerAuthorizationWatch(a.watchAccountSessions),
-		transport.WithLinkAuthorizer(a.authorizeSpaceMember),
-		transport.WithSpaceAuthorizer(a.authorizeSpaceReader),
-		transport.WithSpaceWriterAuthorizer(a.authorizeSpaceWriter),
-		transport.WithSpaceMemberWatch(a.watchSpaceMembers),
 		transport.WithDEXRequestAuthorizer(a.authorizeDEXRequest),
 		a.t.p.localNetwork,
 	)

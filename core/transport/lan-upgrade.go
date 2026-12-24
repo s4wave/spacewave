@@ -64,7 +64,7 @@ func (t *SessionTransport) startLANUpgrade(
 	udpCtrl, err := transport_udp.NewController(t.le, b, &transport_udp.Config{
 		TransportPeerId: t.peerID.String(),
 		ListenAddr:      listenAddr,
-	}, transport_controller.WithPeerAuthorizer(t.AuthorizeLink))
+	}, transport_controller.WithPeerAdmission(t.AdmitLink, t.AuthorizeLink))
 	if err != nil {
 		return nil, err
 	}
@@ -398,9 +398,9 @@ func (h *lanUpgradeStreamHandler) HandleMountedStream(ctx context.Context, ms li
 	stopClose := context.AfterFunc(exchCtx, func() { _ = strm.Close() })
 	defer stopClose()
 
-	// Gate candidate disclosure on AuthorizeLink so unauthorized peers learn nothing.
+	// Gate candidate disclosure on the link rule so unauthorized peers learn nothing.
 	remotePeer := ms.GetLink().GetRemotePeer()
-	if err := h.t.AuthorizeLink(exchCtx, remotePeer); err != nil {
+	if err := h.t.AdmitLink(exchCtx, remotePeer); err != nil {
 		return nil
 	}
 

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "a recheck waits for a Space that never mounts",
+    "replace": [
+      [
+        "/\\ report /\\ report' = FALSE",
+        "/\\ report /\\ Answer = \"reader\" /\\ report' = FALSE"
+      ]
+    ],
+    "expect": "RemovedLeaves"
+  },
+  {
+    "name": "a restart forgets what the watch read",
+    "replace": [
+      [
+        "/\\ UNCHANGED <<config, held, report, link,",
+        "/\\ held' = \"none\" /\\ report' = TRUE /\\ UNCHANGED <<config, link,"
+      ]
+    ],
+    "expect": "KeepsMembers"
+  },
+  {
+    "name": "a mount again does not report what it read",
+    "replace": [
+      [
+        "held' = config /\\ report' = TRUE",
+        "held' = config /\\ report' = (held = \"none\")"
+      ]
+    ],
+    "expect": "RemovedLeaves"
+  },
+  {
+    "name": "a failed mount keeps the last config",
+    "replace": [
+      [
+        "failed' = TRUE /\\ held' = \"none\"",
+        "failed' = TRUE /\\ held' = held"
+      ]
+    ],
+    "expect": "RemovedLeaves"
+  },
+  {
+    "name": "the config of a pending mount never expires",
+    "replace": [["~mounted /\\ ~failed /\\ held # \"none\" /\\ held' = \"none\"", "FALSE /\\ held' = \"none\""]],
+    "expect": "RemovedLeaves"
+  },
+  {
+    "name": "a Space that was never read admits the member",
+    "replace": [["IF mounted THEN config ELSE held", "IF mounted THEN config ELSE IF held = \"none\" THEN \"reader\" ELSE held"]],
+    "expect": "OnlyRead"
+  }
+]

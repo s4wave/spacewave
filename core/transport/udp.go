@@ -58,20 +58,22 @@ func (t *SessionTransport) StartUDP(ctx context.Context, conf UDPConfig) (net.Ad
 			dialers[id.String()] = &dialer.DialerOpts{Address: addr}
 		}
 	}
-	authorize := func(ctx context.Context, remotePeer peer.ID) error {
-		if _, ok := peers[remotePeer]; ok {
-			return nil
+	named := func(other transport_controller.PeerAuthorizer) transport_controller.PeerAuthorizer {
+		return func(ctx context.Context, remotePeer peer.ID) error {
+			if _, ok := peers[remotePeer]; ok {
+				return nil
+			}
+			if conf.NamedOnly {
+				return errors.Errorf("peer %s is not named on this udp transport", remotePeer)
+			}
+			return other(ctx, remotePeer)
 		}
-		if conf.NamedOnly {
-			return errors.Errorf("peer %s is not named on this udp transport", remotePeer)
-		}
-		return t.AuthorizeLink(ctx, remotePeer)
 	}
 	ctrl, err := transport_udp.NewController(t.le, b, &transport_udp.Config{
 		TransportPeerId: t.peerID.String(),
 		ListenAddr:      conf.ListenAddr,
 		Dialers:         dialers,
-	}, transport_controller.WithPeerAuthorizer(authorize))
+	}, transport_controller.WithPeerAdmission(named(t.AdmitLink), named(t.AuthorizeLink)))
 	if err != nil {
 		return nil, err
 	}

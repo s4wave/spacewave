@@ -78,6 +78,9 @@ type SessionTransport struct {
 	// watchSpaceMembers reports changes to the Space members authorizeLink,
 	// authorizeSpace, and authorizeSpaceWriter admit. Nil reports none.
 	watchSpaceMembers PeerAuthorizationWatch
+	// awaitSpaceMember waits until the Space rules can answer for a new link or
+	// stream. Nil makes no wait.
+	awaitSpaceMember SpaceMemberWait
 	// authorizeDEXRequest checks incoming block reads against the creator's authority.
 	authorizeDEXRequest dex_solicit.RequestAuthorizer
 	// streamsMtx guards streams.

@@ -26,6 +26,12 @@ type PeerAuthorizationWatch func(ctx context.Context, changed func()) error
 // with shared object ID spaceID lets read the Space's state.
 type SpaceAuthorizer func(ctx context.Context, spaceID string, remotePeer peer.ID) error
 
+// SpaceMemberWait waits until the Space authorizers can answer for remotePeer:
+// until the Space spaceID, or any Space when spaceID is empty, admits it as a
+// reader, or until the owner has read each of those Spaces or failed to. It
+// returns only ctx's error.
+type SpaceMemberWait func(ctx context.Context, spaceID string, remotePeer peer.ID) error
+
 // StreamRefuser reports a refusal to the remote peer in the protocol's own
 // framing. The stream closes after it returns.
 type StreamRefuser func(ctx context.Context, ms link.MountedStream, err error)
@@ -81,6 +87,30 @@ func WithSpaceMemberWatch(watch PeerAuthorizationWatch) SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.watchSpaceMembers = watch
 	}
+}
+
+// WithSpaceMemberWait supplies the wait that a new link or stream makes when its
+// peer is refused, so that a member who dials while the owner's Spaces still
+// mount is admitted once they are read. Reauthorize never waits: the Space
+// authorizers must answer at once, or one Space that never mounts would keep
+// every removed member's links open.
+func WithSpaceMemberWait(wait SpaceMemberWait) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.awaitSpaceMember = wait
+	}
+}
+
+// AdmitLink applies AuthorizeLink to a new link, and applies it again after the
+// owner has read its Spaces when it refuses the peer.
+func (t *SessionTransport) AdmitLink(ctx context.Context, remotePeer peer.ID) error {
+	err := t.AuthorizeLink(ctx, remotePeer)
+	if err == nil || t.authorizeLink == nil || t.awaitSpaceMember == nil {
+		return err
+	}
+	if err := t.awaitSpaceMember(ctx, "", remotePeer); err != nil {
+		return err
+	}
+	return t.AuthorizeLink(ctx, remotePeer)
 }
 
 // AuthorizeLink admits a remote peer to a listener's link when the peer
@@ -281,19 +311,29 @@ func (t *SessionTransport) AdmitSpaceWriterStream(ctx context.Context, ms link.M
 
 // admit tracks the stream of ms, then authorizes it for spaceID, or for the
 // account when spaceID is empty. Tracking first lets a Reauthorize meanwhile
-// check it.
+// check it. A wait for the owner to read the Space comes before the tracking,
+// since a Reauthorize would refuse the stream until then.
 func (t *SessionTransport) admit(ctx context.Context, ms link.MountedStream, spaceID string, writeAccess bool) (stream.Stream, error) {
-	strm := t.trackStream(ms, spaceID, writeAccess)
-	return strm, t.authorizeStream(ctx, strm.streamAdmission)
+	// Wait only for a peer that the Space's current answer refuses.
+	key := streamAdmission{remotePeer: ms.GetPeerID(), spaceID: spaceID, writeAccess: writeAccess}
+	if spaceID != "" && t.awaitSpaceMember != nil && t.authorizeStream(ctx, key) != nil {
+		if err := t.awaitSpaceMember(ctx, spaceID, key.remotePeer); err != nil {
+			return ms.GetStream(), err
+		}
+	}
+
+	// Track the stream, then authorize it.
+	strm := t.trackStream(ms, key)
+	return strm, t.authorizeStream(ctx, key)
 }
 
-// trackStream records ms, admitted for spaceID, until its stream closes.
-func (t *SessionTransport) trackStream(ms link.MountedStream, spaceID string, writeAccess bool) *admittedStream {
+// trackStream records ms, admitted under key, until its stream closes.
+func (t *SessionTransport) trackStream(ms link.MountedStream, key streamAdmission) *admittedStream {
 	// Wrap the stream so its Close leaves the tracked set.
 	strm := &admittedStream{
 		Stream:          ms.GetStream(),
 		t:               t,
-		streamAdmission: streamAdmission{remotePeer: ms.GetPeerID(), spaceID: spaceID, writeAccess: writeAccess},
+		streamAdmission: key,
 		protocolID:      ms.GetProtocolID(),
 	}
 

@@ -15,13 +15,23 @@ type PeerAuthorizer func(ctx context.Context, remotePeer peer.ID) error
 
 // Option configures peer admission for a transport controller.
 type Option struct {
-	// authorizePeer checks a remote peer before its link mounts.
+	// admitPeer checks a remote peer before its link mounts.
+	admitPeer PeerAuthorizer
+	// authorizePeer checks the peer of a mounted link again.
 	authorizePeer PeerAuthorizer
 }
 
 // WithPeerAuthorizer checks every link, inbound or dialed, before it mounts.
 func WithPeerAuthorizer(authorize PeerAuthorizer) Option {
-	return Option{authorizePeer: authorize}
+	return Option{admitPeer: authorize, authorizePeer: authorize}
+}
+
+// WithPeerAdmission checks every link with admit before it mounts, and mounted
+// links with authorize in Reauthorize. Only admit may wait for state it lacks:
+// Reauthorize checks one peer after another, so a wait would keep the links of
+// the peers behind it open.
+func WithPeerAdmission(admit, authorize PeerAuthorizer) Option {
+	return Option{admitPeer: admit, authorizePeer: authorize}
 }
 
 // Reauthorize applies the authorizer again to every mounted link and closes

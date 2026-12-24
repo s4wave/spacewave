@@ -67,7 +67,7 @@ func (t *SessionTransport) runWiFiAware(ctx context.Context, le *logrus.Entry, b
 		TransportPeerID: t.peerID,
 		Driver:          drv,
 		PacketOpts:      t.wifiAwarePacketOpts,
-	}, transport_controller.WithPeerAuthorizer(t.AuthorizeLink))
+	}, transport_controller.WithPeerAdmission(t.AdmitLink, t.AuthorizeLink))
 	if err != nil {
 		le.WithError(err).Warn("build wi-fi aware controller failed")
 		return
