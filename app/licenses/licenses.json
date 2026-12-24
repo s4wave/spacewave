@@ -972,7 +972,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.7-0.20261223105905-66ba05b2d5bd",
+      "version": "v0.52.7-0.20261224094815-525497c3d81d",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
@@ -1640,7 +1640,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.9",
+      "version": "v0.6.10-0.20261224175158-bb11f26541a9",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
