@@ -343,7 +343,7 @@ func WaitForEmptySpaceReady(t testing.TB, page playwright.Page) {
 	t.Helper()
 
 	// Wait until the object browser reports the Space empty.
-	const selector = "text=This Space has no objects yet"
+	const selector = "text=This Space has no objects yet >> visible=true"
 	if err := page.Locator(selector).First().WaitFor(
 		playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)},
 	); err != nil {

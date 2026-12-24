@@ -20,8 +20,12 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
+	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	cluster_controller "github.com/s4wave/spacewave/forge/cluster/controller"
 	execution_controller "github.com/s4wave/spacewave/forge/execution/controller"
 	forge_lib_kvtx "github.com/s4wave/spacewave/forge/lib/kvtx"
+	pass_controller "github.com/s4wave/spacewave/forge/pass/controller"
+	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	"github.com/s4wave/spacewave/identity"
@@ -66,6 +70,9 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	const engineID = "collections-browser-build"
 	bus, resolver := deviceBus, deviceResolver
 	resolver.AddFactory(worker_controller.NewFactory(bus))
+	resolver.AddFactory(cluster_controller.NewFactory(bus))
+	resolver.AddFactory(task_controller.NewFactory(bus))
+	resolver.AddFactory(pass_controller.NewFactory(bus))
 	resolver.AddFactory(execution_controller.NewFactory(bus))
 	resolver.AddFactory(forge_lib_kvtx.NewFactory(bus))
 	for _, factory := range space_exec.BridgeFactories(space_exec.NewDefaultRegistryWithBus(bus)) {
@@ -112,10 +119,8 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	click(spaceSettingsLens(page))
 	click(page.Locator("summary").Filter(playwright.LocatorFilterOptions{HasText: "Build a TypeScript plugin"}))
 	for label, value := range map[string]string{"Source folder": "projects/colors", "Build device": "devices/plugin-build"} {
-		values := []string{value}
-		if _, err := page.GetByLabel(label, playwright.PageGetByLabelOptions{Exact: new(true)}).SelectOption(playwright.SelectOptionValues{Values: &values}); err != nil {
-			t.Fatal(err)
-		}
+		click(page.GetByRole("combobox", playwright.PageGetByRoleOptions{Name: label, Exact: new(true)}))
+		click(page.GetByRole("option").Filter(playwright.LocatorFilterOptions{HasText: value}))
 	}
 	if err := page.GetByLabel("Plugin manifest ID", playwright.PageGetByLabelOptions{Exact: new(true)}).Fill("space-colors"); err != nil {
 		t.Fatal(err)
@@ -241,13 +246,33 @@ func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, s
 	}
 
 	// Grant the disposable Session's worker access through the Device capability.
-	keypair, err := identity.NewKeypair(devicePeer.GetPubKey(), "", nil)
+	// Its peer ID names the whole key bundle, so the keypair must carry it.
+	deviceKey, err := devicePeer.GetPrivKey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundled, ok := deviceKey.(peer.BundlePrivKey)
+	if !ok {
+		t.Fatalf("device key %T carries no key bundle", deviceKey)
+	}
+	keypair, err := identity.NewKeypairWithBundle(bundled.GetKeyBundle(), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Create the worker for the device key.
 	_, _, err = forge_worker.CreateWorker(ctx, tx, "workers/plugin-build", "plugin-builder", []*identity.Keypair{keypair}, sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Schedule the worker through a cluster that the device leads.
+	const clusterKey = "clusters/plugin-build"
+	_, _, err = forge_cluster.CreateCluster(ctx, tx, clusterKey, "plugin-build", devicePeer.GetPeerID(), sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = forge_cluster.AssignWorkerToCluster(ctx, tx, clusterKey, "workers/plugin-build", sender)
 	if err != nil {
 		t.Fatal(err)
 	}

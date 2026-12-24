@@ -209,6 +209,7 @@ func TestQuickstartDriveUploadBudgetProfiles(t *testing.T) {
 			Buffer:   []byte(strings.Repeat("budget preview line\n", 64*1024)),
 		}
 		UploadViaPicker(t, page, []playwright.InputFile{file})
+		waitForDriveEntry(t, page, file.Name)
 		verifyUploadedFile(t, scenario, page, file)
 		openDriveEntry(t, page, file.Name)
 		if err := visibleDriveBrowser(page).Locator("pre").First().WaitFor(); err != nil {
@@ -511,7 +512,7 @@ func exerciseDriveUploadOverwriteAndReadback(t testing.TB, scenario *DriveScenar
 		Buffer:   uploadPatternBytes(3 * 1024 * 1024),
 	}
 	UploadViaPicker(t, page, []playwright.InputFile{first})
-	waitForDriveUploadSummary(t, page, "1/1 uploaded")
+	waitForDriveEntrySize(t, page, first.Name, "2 MB")
 	verifyUploadedFile(t, scenario, page, first)
 	clearDriveUploadDone(t, page)
 	UploadViaPicker(t, page, []playwright.InputFile{second})
@@ -519,8 +520,21 @@ func exerciseDriveUploadOverwriteAndReadback(t testing.TB, scenario *DriveScenar
 	if err := replace.Click(); err != nil {
 		failWithPageBody(t, page, "answer Replace for "+second.Name, err)
 	}
-	waitForDriveUploadSummary(t, page, "1/1 uploaded")
+	waitForDriveEntrySize(t, page, second.Name, "3 MB")
 	verifyUploadedFile(t, scenario, page, second)
+}
+
+// waitForDriveEntrySize waits until the file list shows name with size. The
+// upload summary clears itself after a few seconds, so a wait can miss it.
+func waitForDriveEntrySize(t testing.TB, page playwright.Page, name, size string) {
+	t.Helper()
+
+	row := visibleDriveBrowser(page).Locator("[role='row']").Filter(playwright.LocatorFilterOptions{
+		HasText: name,
+	}).Filter(playwright.LocatorFilterOptions{HasText: size})
+	if err := row.First().WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)}); err != nil {
+		failWithPageBody(t, page, "wait for "+name+" at "+size, err)
+	}
 }
 
 func cancelDriveUploads(t testing.TB, page playwright.Page) bool {

@@ -139,24 +139,20 @@ async function seedDevice(args: ActionArgs, signal: AbortSignal) {
 
     const tx = await world.getEngine().newTransaction(true, signal)
     try {
-      const objState = await tx.createObject(objectKey, {}, signal)
-      try {
-        const cursor = await objState.accessWorldState(undefined, signal)
-        try {
-          await cursor.putBlock(
-            {
-              data,
-              markDirty: true,
-              blockType: 'github.com/s4wave/spacewave/sdk/device.Device',
-            },
-            signal,
-          )
-        } finally {
-          cursor.release()
-        }
-      } finally {
-        objState.release()
-      }
+      // Create the object at the written record. The stage holds the block
+      // until the object refers to it.
+      using stage = await tx.stageWorldState(signal)
+      using cursor = await stage.buildStorageCursor(signal)
+      const current = await cursor.getRef(signal)
+      const written = await cursor.putBlock(
+        { data, opts: { refsKnown: true } },
+        signal,
+      )
+      using _object = await tx.createObject(
+        objectKey,
+        { ...current.ref, rootRef: written.ref },
+        signal,
+      )
       await setObjectType(tx, objectKey, DeviceTypeID, signal)
       await tx.commit(signal)
     } finally {
