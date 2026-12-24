@@ -11,6 +11,7 @@ import {
   WebRuntimeClientType,
 } from '../runtime/runtime.pb.js'
 import { ClientToWebRuntime, WebRuntimeToClient } from '../runtime/runtime.js'
+import { OwnedPacketStream } from './channel-packet-stream.js'
 import { WebRuntimeClientChannelStreamOpts } from './web-runtime.js'
 import { markStartupBoundary } from './startup-marks.js'
 
@@ -153,66 +154,6 @@ export interface RerouteChannelOptions {
   runtimeLost?: boolean
 }
 
-class RuntimeClientPacketStream implements PacketStream {
-  public readonly source: PacketStream['source']
-  public readonly sink: PacketStream['sink']
-  private sourceClosed = false
-  private sinkClosed = false
-  private released = false
-
-  constructor(
-    private readonly inner: ChannelStream,
-    private readonly release: () => void,
-  ) {
-    this.source = this.wrapSource(inner.source)
-    this.sink = async (source) => {
-      try {
-        await inner.sink(source)
-      } finally {
-        this.sinkClosed = true
-        this.releaseIfBothDirectionsClosed()
-      }
-    }
-  }
-
-  public async close(): Promise<void> {
-    this.releaseOnce()
-    this.inner.close()
-  }
-
-  public abort(error: Error): void {
-    this.releaseOnce()
-    this.inner.close(error)
-  }
-
-  private async *wrapSource(
-    source: PacketStream['source'],
-  ): PacketStream['source'] {
-    try {
-      yield* source
-    } finally {
-      this.sourceClosed = true
-      this.releaseIfBothDirectionsClosed()
-    }
-  }
-
-  private releaseIfBothDirectionsClosed(): void {
-    // A clean duplex half-close is not a dead stream. Keep it generation-owned
-    // until both halves finish or close() tears down the still-live side.
-    if (this.sourceClosed && this.sinkClosed) {
-      this.releaseOnce()
-    }
-  }
-
-  private releaseOnce(): void {
-    if (this.released) {
-      return
-    }
-    this.released = true
-    this.release()
-  }
-}
-
 // WebRuntimeClient opens streams via a remote WebRuntime.
 export class WebRuntimeClient {
   // rpcClient is the rpc client to the web runtime via openStream.
@@ -224,7 +165,7 @@ export class WebRuntimeClient {
   private nextGenerationId = 1
   private generation: RuntimeClientGeneration
   private generationAbortController?: AbortController
-  private readonly activeStreams = new Set<RuntimeClientPacketStream>()
+  private readonly activeStreams = new Set<OwnedPacketStream>()
 
   constructor(
     public readonly webRuntimeId: string,
@@ -738,8 +679,8 @@ export class WebRuntimeClient {
   private trackRuntimeStream(
     channel: ChannelStream,
     generationId: number,
-  ): RuntimeClientPacketStream {
-    const stream = new RuntimeClientPacketStream(channel, () => {
+  ): OwnedPacketStream {
+    const stream = new OwnedPacketStream(channel, () => {
       this.activeStreams.delete(stream)
     })
     if (generationId === this.generation.id) {

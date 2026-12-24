@@ -17,35 +17,24 @@ export type { IFunctionComponentContainerProps } from './web-view-function.js'
 export { WebViewErrorBoundary } from './web-view-error-boundary.js'
 export type { IWebViewErrorBoundaryProps } from './web-view-error-boundary.js'
 export {
-  createWebViewHostClientEffect,
   useWebViewHostClient,
   useWebViewHostServiceClient,
-  createWebViewHostClientState,
   useAbortSignal,
   useAbortSignalEffect,
   useRetryWithAbort,
   useLatestRef,
   useMemoUint8Array,
-  useDetailCountHandler,
-  useItState,
-  useItUpdate,
   useMemoEqual,
-  useMemoEqualGetter,
   setIfChanged,
   useWatchStateRpc,
   useSetValueRpc,
   useGetValueRpc,
-  useOnChangeToValue,
-  useFocusOnValueChange,
   useDocumentVisibility,
 } from './hooks.js'
 export type {
   Destructor,
   WebViewHostClientEffect,
   WebViewHostServiceClientEffect,
-  GetSnapshotFunc,
-  GetStateFunc,
-  GetUpdateFunc,
 } from './hooks.js'
 export { useMergeRefs } from './merge-refs.js'
 export { BldrContext, useBldrContext } from './bldr-context.js'
@@ -67,4 +56,3 @@ export {
   useDebugInfo,
 } from './DebugInfo.js'
 export { BldrDebug } from './bldr-debug.js'
-export type { ValueCallback } from './callback.js'

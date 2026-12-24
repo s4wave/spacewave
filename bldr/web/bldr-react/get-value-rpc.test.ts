@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
-import { useGetValueRpc, useMemoEqualGetter } from './hooks.js'
+import { useGetValueRpc } from './hooks.js'
 
 it('ignores a superseded response that resolves after a newer one', async () => {
   const resolvers = new Map<string, (value: string) => void>()
@@ -25,20 +25,4 @@ it('ignores a superseded response that resolves after a newer one', async () => 
   expect(hook.result.current).toBe('new value')
 
   hook.unmount()
-})
-
-it('recomputes the derived value when a non-null input changes', () => {
-  const getter = vi.fn((value: { id: number }) => value.id * 10)
-  const checkEqual = (a: { id: number }, b: { id: number }) => a.id === b.id
-  const hook = renderHook(
-    ({ value }) => useMemoEqualGetter(value, getter, checkEqual),
-    { initialProps: { value: { id: 1 } } },
-  )
-  expect(hook.result.current).toBe(10)
-
-  hook.rerender({ value: { id: 1 } })
-  expect(hook.result.current).toBe(10)
-
-  hook.rerender({ value: { id: 2 } })
-  expect(hook.result.current).toBe(20)
 })

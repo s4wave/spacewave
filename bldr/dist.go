@@ -30,7 +30,7 @@ import (
 //
 // TODO: go.mod go.sum bun.lock tsconfig.json ?
 //
-//go:embed web/bldr-react/callback.ts web/bldr-react/index.ts
+//go:embed web/bldr-react/index.ts
 //go:embed web/bldr-react/merge-refs.ts web/bldr-react/react-component.ts
 //go:embed web/bldr-react/web-view-module-loader.ts web/bldr-react/*.tsx
 //go:embed web/bldr/abort.ts web/bldr/binary.ts web/bldr/boot-downloads.ts
