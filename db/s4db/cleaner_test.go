@@ -197,6 +197,57 @@ func TestCleanerVictimAge(t *testing.T) {
 	}
 }
 
+// TestCleanerPassesBlocked checks that the cleaner chooses no chunk of a long
+// value that has no free run below it, at the top of the file or by dead bytes,
+// and that it takes the chunk once a run appears or the value is deleted. A
+// blocked chunk it still chose would keep the scheduler's loop busy for good.
+func TestCleanerPassesBlocked(t *testing.T) {
+	// A two chunk value at the top, above chunks that are free by turns.
+	const first = uint64(firstChunk + 8)
+	table := func(live uint32) *manifest {
+		m := newManifest()
+		for c := uint64(firstChunk); c < first; c += 2 {
+			m.table.set(c, chunkEntry{kind: chunkValue, live: chunkSize, used: chunkSize, seq: 1})
+		}
+		for c := first; c < first+2; c++ {
+			m.table.set(c, chunkEntry{kind: chunkValue, live: live, used: chunkSize, seq: 7})
+		}
+		return m
+	}
+	c := &cleaner{}
+	for ch := first; ch < first+2; ch++ {
+		c.blockLong(ch, longBlock{seq: 7, first: first, chunks: 2})
+	}
+
+	// It is no victim at the top, even when dead bytes make a step due.
+	for _, live := range []uint32{chunkSize, 4096} {
+		m := table(live)
+		if live != chunkSize && !m.deadDue() {
+			t.Fatal("dead bytes are not over their bound")
+		}
+		if got, ok := c.victim(m, 100); ok {
+			t.Fatalf("victim %d chosen with %d live bytes and no run to hold it", got, live)
+		}
+	}
+
+	// A free run below it makes it one.
+	m := table(chunkSize)
+	m.table.set(firstChunk+2, chunkEntry{kind: chunkFree})
+	if got, ok := c.victim(m, 100); !ok || got != first+1 {
+		t.Fatalf("victim with a free run = %d, %v; want %d", got, ok, first+1)
+	}
+
+	// So does its deletion, for a blocked chunk and for a stuck one.
+	if got, ok := c.victim(table(0), 100); !ok || got != first+1 {
+		t.Fatalf("victim after deletion = %d, %v; want %d", got, ok, first+1)
+	}
+	c = &cleaner{}
+	c.remember(first+1, 7)
+	if got, ok := c.victim(table(0), 100); !ok || got != first+1 {
+		t.Fatalf("stuck victim after deletion = %d, %v; want %d", got, ok, first+1)
+	}
+}
+
 // TestCleanerDueIgnoresFree checks that free chunks alone do not make a
 // cost-benefit step due: moving a victim turns its dead bytes into a free
 // chunk, so free chunks over the bound would keep the cleaner moving live

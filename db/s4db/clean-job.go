@@ -43,15 +43,21 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 	// Find the entries the snapshot still points at.
 	snapSeq := st.seq
 	live, known, err := s.liveEntries(st, entries)
+
+	// A chunk with live bytes but no live entry may hold part of a value
+	// longer than a chunk, which moves whole.
+	var handled bool
+	if err == nil && len(live) == 0 && db.opts.MoveLongValues {
+		handled, err = s.moveLongValue(ctx, st, victim)
+	}
 	db.release(st, stripe)
-	if err != nil {
+	if err != nil || handled {
 		return true, err
 	}
 	if len(live) == 0 && e.live != 0 {
-		// The table says live bytes remain but no entry parses as live:
-		// the chunk holds part of a value larger than a chunk, is
-		// damaged, or is still being written. Pass over the chunk until
-		// a commit writes it again.
+		// The chunk holds part of a long value the cleaner does not move,
+		// is damaged, or is still being written. Pass over the chunk
+		// until a commit writes it again.
 		s.cleaner.remember(victim, e.seq)
 		return true, nil
 	}

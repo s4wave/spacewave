@@ -33,6 +33,11 @@ type Options struct {
 	// inode lock the writer's next write waits on. Set it to go back to the
 	// earlier writes.
 	WritePartialPages bool
+	// MoveLongValues lets the cleaner move a value longer than a chunk off
+	// the end of the file, so the file can shrink past it. Without it, such a
+	// value keeps every free chunk below it in the file until the value is
+	// deleted. A value over longMoveMax stays in place either way.
+	MoveLongValues bool
 	// OnRecovery, when set, is called once from a writable open that cut a
 	// torn log tail, after the cut is durable and before the open returns.
 	// It is never called for a clean log, a new file or a read-only open,

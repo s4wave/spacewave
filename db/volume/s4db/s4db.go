@@ -32,6 +32,11 @@ import (
 // pages.
 const partialPagesEnv = "SPACEWAVE_S4DB_PARTIAL_PAGES"
 
+// moveLongValuesEnv names the environment variable that, set to "0", opens the
+// database without s4db.Options.MoveLongValues, so the cleaner leaves values
+// longer than a chunk where they are.
+const moveLongValuesEnv = "SPACEWAVE_S4DB_MOVE_LONG_VALUES"
+
 // ControllerID identifies the s4db volume controller.
 const ControllerID = "hydra/volume/s4db"
 
@@ -102,6 +107,7 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 		ReadOnly:   readOnly,
 
 		WritePartialPages: os.Getenv(partialPagesEnv) == "1",
+		MoveLongValues:    os.Getenv(moveLongValuesEnv) != "0",
 	}
 
 	// Open it, converting a file the previous engine wrote in place first,

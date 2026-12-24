@@ -28,6 +28,10 @@ type cleaner struct {
 	// stuck holds the chunks a scan found damaged, with the seq each held
 	// then, so the cleaner passes over them until a commit writes them again.
 	stuck map[uint64]uint64
+	// long holds the long values a scan found with no free run below that can
+	// hold them, by the chunk scanned, so the cleaner passes over them until a
+	// run appears.
+	long map[uint64]longBlock
 	// missed is the victim key of the last table a step found no victim in.
 	// The cleaner is not due again until the key changes, so a due cleaner
 	// with nothing to take does not walk the table on every wake.
@@ -114,6 +118,7 @@ func (c *cleaner) due(m *manifest) (urgent, ok bool) {
 // and moving out of it or sealing it closes it, else an idle file could never
 // shrink below it.
 func (c *cleaner) topVictim(m *manifest) (uint64, bool) {
+	// Find the last chunk that is not already sealed for truncation.
 	t := m.table
 	end := t.end()
 	if end <= firstChunk || t.count(chunkFree) == 0 {
@@ -126,21 +131,36 @@ func (c *cleaner) topVictim(m *manifest) (uint64, bool) {
 			return 0, false
 		}
 	}
+
+	// Take it only when free chunks sit below it and the cleaner is not
+	// passing over it.
 	e := t.get(ch)
 	if e.kind != chunkValue || t.countFreeBelow(1, ch) == 0 {
 		return 0, false
 	}
-	if seq, stuck := c.stuck[ch]; stuck && seq == e.seq {
-		return 0, false
+	return ch, !c.passed(t, ch, e)
+}
+
+// passed reports whether the cleaner passes over chunk ch, whose entry in t is
+// e: a scan found it stuck and no commit wrote it since, or it holds part of a
+// long value that no free run below can hold. Once nothing in ch is live the
+// cleaner seals it without a scan, so it never passes over such a chunk.
+func (c *cleaner) passed(t *chunkTable, ch uint64, e chunkEntry) bool {
+	if e.live == 0 {
+		return false
 	}
-	return ch, true
+	if seq, stuck := c.stuck[ch]; stuck && seq == e.seq {
+		return true
+	}
+	b, long := c.long[ch]
+	return long && b.seq == e.seq && !t.hasFreeRunBelow(b.chunks, b.first)
 }
 
 // victim chooses the chunk to clean: the top value chunk when free chunks sit
 // below it, else, while dead bytes are over their bound, the closed value
 // chunk with the best cost-benefit over its dead fraction and age, never the
-// open chunks or a stuck chunk. seq is the state's last record, the clock a
-// value chunk's seq is dated by.
+// open chunks or a chunk it passes over. seq is the state's last record, the
+// clock a value chunk's seq is dated by.
 func (c *cleaner) victim(m *manifest, seq uint64) (uint64, bool) {
 	// The top of the file first.
 	if top, ok := c.topVictim(m); ok {
@@ -159,7 +179,7 @@ func (c *cleaner) victim(m *manifest, seq uint64) (uint64, bool) {
 		if e.kind != chunkValue || ch == m.hot || ch == m.cold || e.used == 0 {
 			continue
 		}
-		if seq, stuck := c.stuck[ch]; stuck && seq == e.seq {
+		if c.passed(m.table, ch, e) {
 			continue
 		}
 		u := float64(e.live) / float64(e.used)
@@ -207,6 +227,15 @@ func (c *cleaner) batch(live []tentry) (batch, rest []tentry) {
 		n++
 	}
 	return live[:n], live[n:]
+}
+
+// blockLong records that the long value covering chunk ch has no free run below
+// it that can hold it.
+func (c *cleaner) blockLong(ch uint64, b longBlock) {
+	if c.long == nil {
+		c.long = make(map[uint64]longBlock)
+	}
+	c.long[ch] = b
 }
 
 // remember marks a chunk stuck at its current seq.
