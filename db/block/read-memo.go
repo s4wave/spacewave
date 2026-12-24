@@ -79,7 +79,7 @@ func (m *readMemo) put(key readMemoKey, data *decodedBlockReadData) {
 	if data == nil {
 		return
 	}
-	cost := readMemoCost(data.block)
+	cost := decodedBlockHeapCost(data.block)
 	if cost <= 0 {
 		return
 	}
@@ -91,7 +91,7 @@ func (m *readMemo) put(key readMemoKey, data *decodedBlockReadData) {
 		if prev == data {
 			return
 		}
-		m.cost -= readMemoCost(prev.block)
+		m.cost -= decodedBlockHeapCost(prev.block)
 	}
 	if m.cost+cost > readMemoBudget {
 		delete(m.blocks, key)
@@ -111,9 +111,9 @@ func (m *readMemo) reset() {
 	m.mtx.Unlock()
 }
 
-// readMemoCost returns the decoded heap blk retains, its encoded size when it
-// reports no heap size, or zero when it reports neither.
-func readMemoCost(blk Block) int {
+// decodedBlockHeapCost returns the decoded heap blk retains, its encoded size
+// when it reports no heap size, or zero when it reports neither.
+func decodedBlockHeapCost(blk Block) int {
 	if sizer, ok := blk.(DecodedBlockHeapSizer); ok {
 		return sizer.DecodedHeapSize()
 	}
