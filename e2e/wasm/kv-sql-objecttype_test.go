@@ -145,7 +145,7 @@ func TestQuickstartSqlWorkbenchPinsPersistAfterReload(t *testing.T) {
 	waitForObjectTypeRoute(t, page, workbenchKey, []string{
 		"SQL Workbench",
 		"sql/db",
-		"Pinned Queries",
+		"Pinned queries",
 		"example",
 		"e2e-second",
 	})
@@ -155,7 +155,7 @@ func TestQuickstartSqlWorkbenchPinsPersistAfterReload(t *testing.T) {
 		waitForObjectTypeRoute(t, page, workbenchKey, []string{
 			"SQL Workbench",
 			"sql/db",
-			"Pinned Queries",
+			"Pinned queries",
 			"example",
 			"e2e-second",
 		})
@@ -269,7 +269,7 @@ func assertTargetDbInputValue(t testing.TB, page playwright.Page, want string) {
 	t.Helper()
 
 	// Read the input value within the quickstart deadline.
-	input := page.Locator("input[aria-label='Target database object key']").First()
+	input := page.Locator("input[aria-label='Database key']").First()
 	got, err := input.InputValue(playwright.LocatorInputValueOptions{
 		Timeout: playwright.Float(objectTypeQuickstartWaitMS),
 	})
@@ -286,16 +286,15 @@ func waitForSqlQueryResult(t testing.TB, page playwright.Page) {
 	t.Helper()
 
 	_, err := page.WaitForFunction(`() => {
-		const hash = window.location.hash
-		if (!hash.includes('/sql/query/example/results/')) {
-			return false
-		}
 		const text = document.querySelector('#bldr-root')?.textContent ?? document.body.textContent ?? ''
-		if (text.includes('Query execution failed') || text.includes('Run failed')) {
+		if (text.includes("The query didn't run")) {
 			throw new Error(text.replace(/\s+/g, ' ').slice(0, 1200))
 		}
+		if (!window.location.hash.includes('/sql/query/example/results/')) {
+			return false
+		}
 		return text.includes('Query Result') &&
-			text.includes('1 rows') &&
+			text.includes('1 row') &&
 			text.includes('ada')
 	}`, nil, playwright.PageWaitForFunctionOptions{
 		Timeout: playwright.Float(objectTypeQuickstartWaitMS),
