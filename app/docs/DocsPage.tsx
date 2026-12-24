@@ -90,7 +90,7 @@ export function DocsPage({ doc, prevDoc, nextDoc }: DocsPageProps) {
   return (
     <article>
       {/* Header bar: breadcrumb + utility actions */}
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="text-foreground-alt/60 flex min-w-0 flex-1 items-center gap-2 text-xs">
           <span className="hidden @2xl:inline">
             {siteLabels.get(doc.site) ?? doc.site}

@@ -47,9 +47,6 @@ export function LoadingScreen({
           {logo ?? <img src={spacewaveIcon} alt="" width={56} height={56} />}
         </div>
         <div className="swl-console">
-          <div className="swl-brand" aria-hidden="true">
-            Spacewave
-          </div>
           <div className="swl-head" aria-live="polite" aria-atomic="true">
             <h1 className="swl-title">{view.title}</h1>
           </div>

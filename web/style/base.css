@@ -105,7 +105,7 @@ body,
     border-color: var(--color-hairline);
   }
   a {
-    @apply text-brand font-bold no-underline;
+    @apply text-brand font-medium no-underline;
   }
   a:hover {
     @apply text-link-hover underline;

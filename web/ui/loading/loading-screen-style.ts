@@ -55,7 +55,6 @@ export const LOADING_SCREEN_CSS = `
   animation: swl-pulse 3s ease-in-out infinite;
 }
 .swl-console { display: flex; flex-direction: column; gap: 12px; width: 100%; }
-.swl-brand { font-size: 10px; font-weight: 500; letter-spacing: .24em; text-transform: uppercase; text-align: center; color: var(--app-brand); }
 .swl-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; text-align: center; text-wrap: pretty; }
 .swl-detail, .swl-error { margin: 0; font-size: 12px; line-height: 18px; text-align: center; overflow-wrap: anywhere; }
 .swl-detail { color: var(--color-foreground-alt, #c3b5c5); }

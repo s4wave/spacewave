@@ -92,10 +92,10 @@ export function DocsSidebar({ sections, currentDoc }: DocsSidebarProps) {
                           currentDoc?.url === page.url ? 'page' : undefined
                         }
                         className={cn(
-                          'min-h-11 w-full cursor-pointer @2xl:min-h-9 rounded-r-md border-l-2 px-2 py-1.5 text-left text-xs leading-4 transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand/30 focus-visible:outline-none',
+                          'min-h-11 w-full cursor-pointer @2xl:min-h-9 rounded-md px-2 py-1.5 text-left text-xs leading-4 transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand/30 focus-visible:outline-none',
                           currentDoc?.url === page.url
-                            ? 'border-brand bg-brand/8 text-brand'
-                            : 'text-foreground-alt/70 hover:bg-foreground/5 hover:text-foreground hover:border-foreground-alt/20 border-transparent',
+                            ? 'bg-brand/8 text-brand'
+                            : 'text-foreground-alt/70 hover:bg-foreground/5 hover:text-foreground',
                         )}
                       >
                         {page.title}

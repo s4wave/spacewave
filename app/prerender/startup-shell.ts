@@ -32,7 +32,6 @@ export function buildStartupShell(iconUrl: string): string {
             <img src="${escapedIcon}" alt="" width="56" height="56"/>
           </div>
           <div class="swl-console">
-            <div class="swl-brand" aria-hidden="true">Spacewave</div>
             <div class="swl-head" aria-live="polite" aria-atomic="true">
               <h2 class="swl-title swl-boot-title">Preparing Spacewave</h2>
               <h2 class="swl-title swl-boot-error-title">Unable to open Spacewave</h2>

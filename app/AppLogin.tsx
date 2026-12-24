@@ -155,7 +155,7 @@ export function AppLogin({
           <button
             type="button"
             onClick={() => navigate({ path: '/pair' })}
-            className="text-foreground-alt hover:text-brand flex items-center gap-1.5 text-xs transition-colors"
+            className="text-foreground-alt hover:text-brand flex min-h-6 items-center gap-1.5 text-xs transition-colors"
           >
             <LuLink className="size-3" />
             <span className="select-none">Link to existing device</span>
@@ -180,7 +180,7 @@ export function AppLogin({
                 .catch(() => {})
             }}
             disabled={!addRootAlias.canAdd}
-            className="text-foreground-alt hover:text-brand flex items-center gap-1.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50"
+            className="text-foreground-alt hover:text-brand flex min-h-6 items-center gap-1.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-50"
           >
             <LuFolderOpen className="size-3" />
             <span className="select-none">Open local state root</span>

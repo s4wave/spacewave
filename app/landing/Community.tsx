@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from 'react'
 import {
   LuArrowLeft,
   LuGithub,
-  LuHeart,
   LuShield,
   LuWifi,
   LuHardDrive,
@@ -170,15 +169,12 @@ export function Community() {
 
       {/* Hero */}
       <header className="mx-auto w-full max-w-3xl px-4 pt-14 pb-14 text-center @lg:px-8 @lg:pt-20 @lg:pb-16">
-        <div className="text-brand mb-6 flex items-center justify-center gap-2">
-          <LuHeart className="size-5" />
-        </div>
         <h1 className="text-foreground mb-6 text-4xl font-semibold tracking-tight @lg:text-5xl">
           Built in the open,
           <br />
-          <span className="text-brand">for&nbsp;everyone</span>
+          for&nbsp;everyone
         </h1>
-        <p className="text-foreground-alt mx-auto max-w-xl text-base leading-relaxed @lg:text-lg">
+        <p className="text-foreground-alt mx-auto max-w-xl text-base leading-relaxed text-balance @lg:text-lg">
           Spacewave is free and open-source software built by the community.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -210,7 +206,7 @@ export function Community() {
             <ExternalLink
               key={c.title}
               href={c.href}
-              className="border-foreground/8 hover:border-foreground/15 bg-background-card/50 group flex flex-col gap-3 rounded-lg border p-5 transition hover:-translate-y-0.5"
+              className="border-foreground/8 hover:border-foreground/15 bg-background-card/50 group flex flex-col gap-3 rounded-lg border p-5 font-normal transition hover:-translate-y-0.5 hover:no-underline"
             >
               <c.icon className="text-foreground-alt group-hover:text-brand size-5 transition-colors" />
               <h3 className="text-foreground text-sm font-semibold">

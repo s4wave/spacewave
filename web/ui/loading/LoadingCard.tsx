@@ -91,7 +91,7 @@ export function LoadingCard({ view, className }: LoadingCardProps) {
         >
           <LoadingCardIcon state={view.state} />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="flex min-h-8 min-w-0 flex-1 flex-col justify-center">
           <div className="text-foreground text-sm leading-5 font-medium break-words">
             {view.title}
           </div>

@@ -1,4 +1,5 @@
 import React, { useCallback, useSyncExternalStore } from 'react'
+import { LuChevronDown } from 'react-icons/lu'
 
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
@@ -126,7 +127,10 @@ export function GetStartedSection({
           <span className="text-foreground-alt/60 micro-ten tracking-wide uppercase select-none">
             Learn more
           </span>
-          <span className="text-foreground-alt/60 text-xs font-bold">▼</span>
+          <LuChevronDown
+            aria-hidden="true"
+            className="text-foreground-alt/60 size-3.5"
+          />
         </button>
       </div>
     </div>

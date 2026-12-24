@@ -506,11 +506,11 @@
     > .flexlayout__optimized_layout
     > .flexlayout__layout
     .flexlayout__tab_toolbar {
-    height: 20px;
+    height: 22px;
     align-items: center;
     padding: 0;
     margin-left: 4px;
-    gap: 1px;
+    gap: 2px;
   }
 
   /* The history buttons share the header row with the menu bar, so their
@@ -530,15 +530,15 @@
     .flexlayout__tab_toolbar_button {
     @apply text-shell-tab-text;
     background: transparent;
-    height: 16px;
-    width: 16px;
+    height: 20px;
+    width: 20px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-editor);
+    border-radius: 4px;
     display: flex;
     align-items: center;
     justify-content: center;
-    opacity: 0.6;
+    opacity: 0.8;
     transition:
       opacity 0.15s ease,
       background-color 0.15s ease;

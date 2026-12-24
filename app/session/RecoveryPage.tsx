@@ -1,7 +1,6 @@
 import { isDesktop } from '@aptre/bldr'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import {
-  LuArrowLeft,
   LuArrowRight,
   LuCircleCheck,
   LuKeyRound,
@@ -9,6 +8,7 @@ import {
   LuShieldCheck,
 } from 'react-icons/lu'
 
+import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
@@ -224,16 +224,7 @@ export function RecoveryPage() {
       ref={refCallback}
       onKeyDown={handleKeyDown}
       tabIndex={-1}
-      topLeft={
-        <button
-          type="button"
-          onClick={handleBack}
-          className="text-foreground-alt hover:text-brand flex items-center gap-2 text-sm transition-colors"
-        >
-          <LuArrowLeft className="size-4" />
-          <span className="select-none">Back to home</span>
-        </button>
-      }
+      topLeft={<BackButton onClick={handleBack}>Back to home</BackButton>}
       intro={
         <>
           <AnimatedLogo followMouse={false} />

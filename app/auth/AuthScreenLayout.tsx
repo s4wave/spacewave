@@ -57,7 +57,7 @@ export function AuthScreenLayout({
 
       <div
         className={cn(
-          'relative z-10 flex w-full max-w-5xl flex-col items-center gap-6',
+          'relative z-10 flex w-full max-w-5xl flex-col items-center gap-6 px-4',
           'auth-short:min-h-full auth-short:w-full auth-short:max-w-none auth-short:justify-center',
           'auth-very-short:justify-start auth-very-short:pt-16 auth-very-short:pb-8',
           shellClassName,

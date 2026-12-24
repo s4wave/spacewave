@@ -12,6 +12,9 @@ import {
   STORAGE_RATE_DISPLAY,
 } from '../provider/spacewave/pricing.js'
 
+// The first Cloud feature is the line that introduces the rest.
+const [cloudLead, ...cloudFeatures] = CLOUD_FEATURES
+
 const FAQ_ITEMS = [
   {
     question: 'Is the free tier really unlimited?',
@@ -179,7 +182,7 @@ export function Pricing() {
       <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-14 @lg:px-8 @lg:pb-16">
         <div className="grid gap-6 @lg:grid-cols-2">
           {/* Cloud tier */}
-          <div className="border-brand/30 bg-background-card/50 relative flex flex-col rounded-lg border-2 p-6 @lg:p-8">
+          <div className="border-brand/30 bg-background-card/50 relative flex flex-col rounded-lg border p-6 @lg:p-8">
             <div className="bg-brand absolute -top-3 right-4 rounded-full px-3 py-0.5 text-xs font-semibold text-black">
               Popular
             </div>
@@ -193,10 +196,10 @@ export function Pricing() {
               </span>
               <span className="text-foreground-alt text-sm">/ month</span>
             </div>
-            <p className="text-foreground-alt mb-6 text-sm leading-relaxed">
-              Always-on sync, backup, and collaboration.
+            <p className="text-foreground-alt mb-6 text-sm leading-relaxed @lg:min-h-12">
+              {cloudLead}
             </p>
-            <FeatureList features={CLOUD_FEATURES} />
+            <FeatureList features={cloudFeatures} />
             <div className="flex-1" />
             <button
               type="button"
@@ -217,7 +220,7 @@ export function Pricing() {
               <span className="text-foreground text-4xl font-bold">$0</span>
               <span className="text-foreground-alt text-sm">/ forever</span>
             </div>
-            <p className="text-foreground-alt mb-6 text-sm leading-relaxed">
+            <p className="text-foreground-alt mb-6 text-sm leading-relaxed @lg:min-h-12">
               The full app, running on your devices.
             </p>
             <FeatureList features={FREE_FEATURES} />

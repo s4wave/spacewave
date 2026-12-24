@@ -762,7 +762,7 @@ function ShellTabStripInner({
   // Custom icons for the close button
   const icons = useMemo(
     () => ({
-      close: <LuX className="size-2.5" />,
+      close: <LuX className="size-3" />,
     }),
     [],
   )
@@ -934,7 +934,7 @@ function ShellTabStripInner({
           onClick={handleNewTab}
           title="New tab"
         >
-          <LuPlus className="size-2.5" />
+          <LuPlus className="size-3" />
         </button>,
         <button
           key="popout-tab"
@@ -943,7 +943,7 @@ function ShellTabStripInner({
           onClick={handlePopoutTab}
           title="Open in new tab"
         >
-          <LuExternalLink className="size-2.5" />
+          <LuExternalLink className="size-3" />
         </button>,
       )
       if (!isPhoneShell && isTopRightTabSet(model, node)) {
