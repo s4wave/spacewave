@@ -18,10 +18,12 @@ const workerStackSamples = 5
 // workerStackWait bounds the wait for a worker to reach a pause.
 const workerStackWait = 3 * time.Second
 
-// logWorkerStacks logs what each dedicated worker of page is running. It pauses
-// a worker several times: a worker stuck in a loop shows the same functions
-// each time, and one that runs nothing never pauses. The page's workers hold
-// the app's Go programs, so this tells a loop from a deadlock.
+// logWorkerStacks logs what each dedicated worker of page is running. The
+// page's workers hold the app's Go programs. It asks a worker to pause several
+// times and gives it a script to run, so each sample tells one of three states:
+// functions of the app mean the worker is busy, only the script means it was
+// idle and still answers, and no pause means its thread is blocked in a call
+// that does not return.
 func logWorkerStacks(t *testing.T, page playwright.Page) {
 	// Attach to the page's workers without flattening, so each one's messages
 	// arrive on the page's session. The reply follows the attach events.
@@ -80,25 +82,23 @@ func logWorkerStack(t *testing.T, cdp playwright.CDPSession, sessionID any, name
 	cdp.On("Target.receivedMessageFromTarget", handler)
 	defer cdp.RemoveListener("Target.receivedMessageFromTarget", handler)
 
-	// Pause, log and resume until the samples are taken or the worker is idle.
-	send := func(id int, method string) {
-		_, _ = cdp.Send("Target.sendMessageToTarget", map[string]any{
-			"sessionId": sessionID,
-			"message":   fmt.Sprintf(`{"id":%d,"method":%q}`, id, method),
-		})
+	// Pause, log and resume until the samples are taken or the worker blocks.
+	send := func(message string) {
+		_, _ = cdp.Send("Target.sendMessageToTarget", map[string]any{"sessionId": sessionID, "message": message})
 	}
-	send(1, "Debugger.enable")
-	defer send(2, "Debugger.disable")
+	send(`{"id":1,"method":"Debugger.enable"}`)
+	defer send(`{"id":2,"method":"Debugger.disable"}`)
 	for i := range workerStackSamples {
-		send(10+2*i, "Debugger.pause")
+		send(fmt.Sprintf(`{"id":%d,"method":"Debugger.pause"}`, 10+3*i))
+		send(fmt.Sprintf(`{"id":%d,"method":"Runtime.evaluate","params":{"expression":"0//# sourceURL=stack-probe"}}`, 11+3*i))
 		select {
 		case stack := <-paused:
 			t.Logf("worker %s sample %d:%s", name, i, stack)
 		case <-time.After(workerStackWait):
-			t.Logf("worker %s sample %d: ran nothing for %s", name, i, workerStackWait)
+			t.Logf("worker %s sample %d: blocked, did not run the probe within %s", name, i, workerStackWait)
 			return
 		}
-		send(11+2*i, "Debugger.resume")
+		send(fmt.Sprintf(`{"id":%d,"method":"Debugger.resume"}`, 12+3*i))
 		time.Sleep(200 * time.Millisecond)
 	}
 }
