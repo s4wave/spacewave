@@ -15,15 +15,19 @@ import (
 // workerStackSamples is how many times logWorkerStacks pauses each worker.
 const workerStackSamples = 5
 
-// workerStackWait bounds the wait for a worker to reach a pause.
-const workerStackWait = 3 * time.Second
+// workerAttachWait bounds the wait for another worker to attach.
+const workerAttachWait = 3 * time.Second
+
+// workerStackWait bounds the wait for a worker to reach a pause. A busy worker
+// with a large script takes several seconds to load the debugger.
+const workerStackWait = 30 * time.Second
 
 // logWorkerStacks logs what each dedicated worker of page is running. The
 // page's workers hold the app's Go programs. It asks a worker to pause several
 // times and gives it a script to run, so each sample tells one of three states:
 // functions of the app mean the worker is busy, only the script means it was
-// idle and still answers, and no pause means its thread is blocked in a call
-// that does not return.
+// idle and still answers, and no pause within workerStackWait means its thread
+// is blocked in a call or too busy to reach the debugger.
 func logWorkerStacks(t *testing.T, page playwright.Page) {
 	// Attach to the page's workers without flattening, so each one's messages
 	// arrive on the page's session. The reply follows the attach events.
@@ -56,7 +60,7 @@ func logWorkerStacks(t *testing.T, page playwright.Page) {
 			target, _ := params["targetInfo"].(map[string]any)
 			logWorkerStack(t, cdp, params["sessionId"], fmt.Sprintf("%v %v", target["type"], target["url"]))
 			count++
-		case <-time.After(workerStackWait):
+		case <-time.After(workerAttachWait):
 			t.Logf("worker stacks: sampled %d workers of %s", count, page.URL())
 			return
 		}
@@ -82,7 +86,7 @@ func logWorkerStack(t *testing.T, cdp playwright.CDPSession, sessionID any, name
 	cdp.On("Target.receivedMessageFromTarget", handler)
 	defer cdp.RemoveListener("Target.receivedMessageFromTarget", handler)
 
-	// Pause, log and resume until the samples are taken or the worker blocks.
+	// Pause, log and resume until the samples are taken or a pause is missing.
 	send := func(message string) {
 		_, _ = cdp.Send("Target.sendMessageToTarget", map[string]any{"sessionId": sessionID, "message": message})
 	}
@@ -95,7 +99,7 @@ func logWorkerStack(t *testing.T, cdp playwright.CDPSession, sessionID any, name
 		case stack := <-paused:
 			t.Logf("worker %s sample %d:%s", name, i, stack)
 		case <-time.After(workerStackWait):
-			t.Logf("worker %s sample %d: blocked, did not run the probe within %s", name, i, workerStackWait)
+			t.Logf("worker %s sample %d: no pause within %s, blocked or too busy", name, i, workerStackWait)
 			return
 		}
 		send(fmt.Sprintf(`{"id":%d,"method":"Debugger.resume"}`, 12+3*i))
