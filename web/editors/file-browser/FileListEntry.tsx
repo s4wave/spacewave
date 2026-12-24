@@ -331,13 +331,13 @@ function FileEntryRow({
         <>
           <div
             role="cell"
-            className="text-foreground-alt/60 @table-22:block hidden w-35 min-w-25 shrink text-xs"
+            className="text-foreground-alt/60 @table-22:block @table-40:w-35 hidden w-25 shrink-0 text-xs whitespace-nowrap tabular-nums"
           >
             {details?.modTime ? format(details.modTime, 'MMM dd, yyyy') : '—'}
           </div>
           <div
             role="cell"
-            className="text-foreground-alt/60 @table-16:block hidden w-17.5 min-w-12.5 shrink text-right text-xs"
+            className="text-foreground-alt/60 @table-16:block hidden w-17.5 min-w-12.5 shrink text-right text-xs tabular-nums"
           >
             {entrySizeLabel(entry, details)}
           </div>

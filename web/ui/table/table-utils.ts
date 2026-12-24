@@ -24,6 +24,9 @@ export interface TableColumn<T> {
   // minWidth is the column's width in rem. It is not used for the first
   // column, which takes the rest of the row and keeps viewer-name.
   minWidth?: number
+  // grow lets the column take a share of the spare width with the first, for
+  // values that often outrun minWidth. It never changes the column's step.
+  grow?: boolean
   // priority orders the columns by when they appear as the table widens,
   // lowest first. Defaults to the column's place. Not used for the first
   // column.

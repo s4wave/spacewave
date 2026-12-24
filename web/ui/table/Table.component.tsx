@@ -224,6 +224,7 @@ function TableHeader<T>({
             className={cn(
               'w-(--table-column) shrink-0 cursor-pointer items-center gap-1 py-1 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0',
               showFrom[step],
+              column.grow && 'grow',
               column.end && 'flex-row-reverse',
               sorted && 'text-foreground',
             )}
@@ -272,6 +273,7 @@ function TableRowCells<T>({
             className={cn(
               'text-foreground-alt/70 w-(--table-column) shrink-0 items-center overflow-hidden',
               showFrom[step],
+              column.grow && 'grow',
               column.end && 'justify-end tabular-nums',
             )}
           >

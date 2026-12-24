@@ -23,12 +23,14 @@ const capabilityColumns: TableColumn<DeviceCapability>[] = [
     key: 'state',
     label: 'State',
     minWidth: 5.5,
+    grow: true,
     text: (capability) => formatCapabilityState(capability.state),
   },
   {
     key: 'detail',
     label: 'Detail',
     minWidth: 8,
+    grow: true,
     text: (capability) => capability.detail ?? '',
   },
 ]

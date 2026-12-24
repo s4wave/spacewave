@@ -249,7 +249,7 @@ export function FileList({
               <button
                 type="button"
                 className={cn(
-                  'hidden w-35 min-w-25 shrink cursor-pointer items-center gap-1 bg-transparent px-0 py-1 text-left text-xs @table-22:flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0',
+                  'hidden w-25 shrink-0 @table-40:w-35 whitespace-nowrap cursor-pointer items-center gap-1 bg-transparent px-0 py-1 text-left text-xs @table-22:flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0',
                   sortKey === 'date' && 'text-foreground',
                 )}
                 onClick={() => handleSort('date')}
