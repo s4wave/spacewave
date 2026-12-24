@@ -28,6 +28,10 @@ var legacyDelete = os.Getenv("SPACEWAVE_ACCOUNT_DELETE") == "legacy"
 // unlinkTimeout bounds each cloud unlink after an account's volume is gone.
 const unlinkTimeout = 30 * time.Second
 
+// deleteVolumeTimeout bounds how long a delete waits for the plugin host, which
+// itself waits at most 30 seconds for the volume to close.
+const deleteVolumeTimeout = time.Minute
+
 // clearKeysTimeout bounds the key wipe after an account's sessions are gone.
 const clearKeysTimeout = 30 * time.Second
 
@@ -46,7 +50,8 @@ const clearKeysTimeout = 30 * time.Second
 //  2. A fresh list must show every entry of the account DELETING.
 //  3. The session keys go, best effort, so a volume whose delete fails holds
 //     no session secrets.
-//  4. The volume goes.
+//  4. The volume goes. When the plugin host owns its file, step 5 comes first
+//     and closes the volume, and the host then deletes it.
 //  5. The account's tracker, if it has a reference, refuses for good.
 //  6. Each cloud session's link to one of the account's indexes goes.
 //  7. The entries go, last, so a stop anywhere before leaves a DELETING entry
@@ -105,7 +110,7 @@ func deleteProviderAccount(
 	}
 
 	// Delete the volume; on a failure the entries stay DELETING.
-	if err := vol.Delete(); err != nil {
+	if err := deleteOpenVolume(ctx, b, providerID, accountID, vol); err != nil {
 		return errors.Wrap(err, "delete volume")
 	}
 
@@ -288,6 +293,12 @@ func deleteProviderAccountLegacy(
 		le.WithError(err).Warn("failed to clear session keys")
 	}
 	volErr := vol.Delete()
+	if errors.Is(volErr, volume.ErrDeleteThroughStorage) {
+		// The legacy delete leaves a volume that the plugin host owns on disk,
+		// as it always has.
+		le.WithError(volErr).Warn("left the account's volume on disk")
+		volErr = nil
+	}
 
 	// Unlink the cloud side's linked-local keys, each within a deadline since
 	// ctx no longer ends.
@@ -504,6 +515,30 @@ func unlinkCloudSession(ctx context.Context, b bus.Bus, sessions []*session.Sess
 
 	// Delete the cloud session's linked-local key.
 	return swAcc.DeleteLinkedLocalSession(ctx, cloud[0].GetSessionRef().GetProviderResourceRef().GetId())
+}
+
+// deleteOpenVolume deletes the account's volume, which vol still has open, while
+// the account's entries are DELETING. On a native device the plugin host owns
+// the file, so the account's tracker refuses for good first, which closes vol,
+// and the volume then goes through its storage, as a resume deletes it.
+func deleteOpenVolume(ctx context.Context, b bus.Bus, providerID, accountID string, vol volume.Volume) error {
+	// Delete a volume whose store this process owns.
+	err := vol.Delete()
+	if !errors.Is(err, volume.ErrDeleteThroughStorage) {
+		return err
+	}
+
+	// Close the volume, then have its owner delete it, each within a deadline
+	// since ctx may never end.
+	ctx, cancel := context.WithTimeout(ctx, deleteVolumeTimeout)
+	defer cancel()
+	deleter, deleterRef, err := lookupVolumeDeleter(ctx, b, providerID)
+	if err != nil {
+		return err
+	}
+	defer deleterRef.Release()
+	deleter.RefuseDeletingAccount(accountID)
+	return deleter.DeleteAccountVolume(ctx, accountID)
 }
 
 // refuseDeletingAccount makes the account's tracker refuse for good through

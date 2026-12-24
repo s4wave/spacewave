@@ -102,6 +102,57 @@ func TestDeleteAccountKeepsKeysOfListedSession(t *testing.T) {
 	}
 }
 
+// hostOwnedVolume is an open volume whose file another process owns, as a
+// plugin's volume is on a native device.
+type hostOwnedVolume struct {
+	volume.Volume
+}
+
+// Delete deletes nothing.
+func (v *hostOwnedVolume) Delete() error {
+	return volume.ErrDeleteThroughStorage
+}
+
+// TestDeleteAccountThroughStorage deletes an account whose open volume cannot
+// delete itself, and checks that the delete removes the volume through its
+// storage and unlists the session.
+func TestDeleteAccountThroughStorage(t *testing.T) {
+	// Open the account of a local session.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	env := setupTestEnv(ctx, t)
+	srcRef, srcIdx := env.createSession(ctx, t)
+	srcAcc := env.accessAccount(ctx, t, srcRef)
+	provRef := srcRef.GetProviderResourceRef()
+	providerID, accountID := provRef.GetProviderId(), provRef.GetProviderAccountId()
+	volumeID := provider_local.StorageVolumeID(providerID, accountID)
+	if !env.storage.HasVolume(volumeID) {
+		t.Fatal("account volume missing after the first open")
+	}
+
+	// Delete the account while it is open.
+	err := resource_session.DeleteProviderAccount(
+		ctx, logrus.NewEntry(logrus.New()), env.tb.Bus, env.sessCtrl,
+		providerID, accountID, provider_local.SessionObjectStoreID(providerID, accountID),
+		&hostOwnedVolume{Volume: srcAcc.GetVolume()},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Neither the volume nor the session is left.
+	if env.storage.HasVolume(volumeID) {
+		t.Fatal("account volume present after the delete")
+	}
+	entry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry != nil {
+		t.Fatal("session listed after the delete")
+	}
+}
+
 // TestResumeAccountDelete stops an account delete once its session is
 // DELETING, and checks that nothing opens the account and that the resume
 // deletes the volume without opening it and unlists the session.

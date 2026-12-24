@@ -144,7 +144,7 @@ func (f *VolumeFactory) openVolume(ctx context.Context, conf *VolumeConfig) (vol
 			return nil
 		},
 		func() error {
-			return st.DeleteVolume(conf.GetStorageVolumeId())
+			return st.DeleteVolume(context.WithoutCancel(ctx), conf.GetStorageVolumeId())
 		},
 	)
 	if err != nil {

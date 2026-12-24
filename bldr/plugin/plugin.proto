@@ -217,6 +217,11 @@ service PluginHost {
   // ResolveWebEntry resolves a web module of the current plugin build to the
   // path a browser imports it from.
   rpc ResolveWebEntry(ResolveWebEntryRequest) returns (ResolveWebEntryResponse) {};
+
+  // DeleteStorageVolume deletes a volume of a host storage with everything in
+  // it, once no plugin has it open. A volume that does not exist is no error.
+  // Only a plugin the host itself starts may call it.
+  rpc DeleteStorageVolume(DeleteStorageVolumeRequest) returns (DeleteStorageVolumeResponse) {};
 }
 
 // Plugin is the service exposed by the plugin.
@@ -353,6 +358,19 @@ message ResolveWebEntryResponse {
   // ScriptPath is the module's frontend binding route when the build serves
   // one, or else its immutable asset path pinned to the running manifest.
   string script_path = 1;
+}
+
+// DeleteStorageVolumeRequest names the host storage volume to delete.
+message DeleteStorageVolumeRequest {
+  // StorageId selects the storage on the host bus.
+  // Defaults to "default" if unset.
+  string storage_id = 1;
+  // StorageVolumeId names the volume in the storage.
+  string storage_volume_id = 2;
+}
+
+// DeleteStorageVolumeResponse reports that the volume is gone.
+message DeleteStorageVolumeResponse {
 }
 
 // LoadPluginRequest is a request to load a plugin while the RPC is active.

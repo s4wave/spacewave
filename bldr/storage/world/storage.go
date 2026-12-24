@@ -126,13 +126,12 @@ func (s *Storage) ensureVolume(key string) (*volume_world.Backing, error) {
 
 // DeleteVolume removes the closed Volume and its unshared owned KV object.
 // Shared backing objects and the enclosing World's block storage remain alive.
-func (s *Storage) DeleteVolume(id string) error {
+func (s *Storage) DeleteVolume(ctx context.Context, id string) error {
 	// Resolve the volume's object key and open a write transaction.
 	key, err := s.VolumeKey(id)
 	if err != nil {
 		return err
 	}
-	ctx := s.ctx
 	tx, err := s.engine.NewTransaction(ctx, true)
 	if err != nil {
 		return err

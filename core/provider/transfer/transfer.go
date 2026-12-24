@@ -368,9 +368,11 @@ func (t *Transfer) cleanupSpace(ctx context.Context, idx int, entry *sobject.Sha
 		}
 	}
 
-	// Delete the Space from the source.
-	if err := t.cleanup.DeleteSharedObject(ctx, soID); err != nil {
-		le.WithError(err).Warn("failed to delete source SO")
+	// Delete the Space from the source. A failure stops the run before the
+	// account goes, and the next run deletes what is left.
+	err := t.cleanup.DeleteSharedObject(ctx, soID)
+	if err != nil && !errors.Is(err, sobject.ErrSharedObjectNotFound) {
+		return "", errors.Wrap(err, "delete the source's space")
 	}
 	return "", nil
 }

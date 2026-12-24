@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	controller_exec "github.com/aperturerobotics/controllerbus/controller/exec"
@@ -15,6 +17,7 @@ import (
 	bldr_frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	storage_volume "github.com/s4wave/spacewave/bldr/storage/volume"
 	"github.com/s4wave/spacewave/db/volume"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	"github.com/sirupsen/logrus"
@@ -413,6 +416,84 @@ func (s *PluginHostServer) ExecController(
 	s.le.Debugf("plugin %q is applying a configset", s.pluginID)
 	defer s.le.Debugf("plugin %q exited applying a configset", s.pluginID)
 	return req.Execute(strm.Context(), s.b, true, strm.Send)
+}
+
+// closeVolumeTimeout bounds how long DeleteStorageVolume waits for the volume to
+// close.
+const closeVolumeTimeout = 30 * time.Second
+
+// DeleteStorageVolume deletes a volume of a storage on the host bus.
+//
+// Invariants: only a plugin the host itself starts may delete a volume, as with
+// ExecController, which already lets it write any of them. The host deletes no
+// volume that a plugin has open: it waits until the volume leaves the bus, and
+// fails with the volume kept when that takes longer than closeVolumeTimeout.
+// The caller must let nothing open the volume again.
+func (s *PluginHostServer) DeleteStorageVolume(
+	ctx context.Context,
+	req *bldr_plugin.DeleteStorageVolumeRequest,
+) (*bldr_plugin.DeleteStorageVolumeResponse, error) {
+	// Refuse a plugin the host did not start, and a request without a volume.
+	if !s.callerIsHostPlugin() {
+		s.le.Warnf("refused volume delete from plugin %q: %v", s.pluginID, bldr_plugin.ErrNotHostPlugin)
+		return nil, bldr_plugin.ErrNotHostPlugin
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Wait until every plugin closed the volume.
+	ctx, cancel := context.WithTimeout(ctx, closeVolumeTimeout)
+	defer cancel()
+	storageID, volumeID := bldr_plugin.ResolveHostStorageID(req.GetStorageId()), req.GetStorageVolumeId()
+	if err := awaitVolumeClosed(ctx, s.b, bldr_plugin.HostStorageVolumeID(storageID, volumeID)); err != nil {
+		return nil, errors.Wrap(err, "wait for the volume to close")
+	}
+
+	// Delete its backing store.
+	err := storage_volume.DeleteVolume(ctx, s.b, &storage_volume.Config{
+		StorageId:       storageID,
+		StorageVolumeId: volumeID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.le.WithField("storage-volume-id", volumeID).Infof("plugin %q deleted a storage volume", s.pluginID)
+	return &bldr_plugin.DeleteStorageVolumeResponse{}, nil
+}
+
+// awaitVolumeClosed waits until no controller on b serves the volume volumeID.
+func awaitVolumeClosed(ctx context.Context, b bus.Bus, volumeID string) error {
+	for {
+		// Look for a controller that serves the volume.
+		closed := make(chan struct{})
+		vol, _, ref, err := bus.ExecWaitValue[volume.LookupVolumeValue](
+			ctx,
+			b,
+			volume.NewLookupVolume(volumeID, ""),
+			bus.ReturnIfIdle(true),
+			sync.OnceFunc(func() { close(closed) }),
+			nil,
+		)
+		if err != nil {
+			return err
+		}
+		if vol == nil {
+			if ref != nil {
+				ref.Release()
+			}
+			return nil
+		}
+
+		// Wait for that controller to end, then look again.
+		select {
+		case <-closed:
+			ref.Release()
+		case <-ctx.Done():
+			ref.Release()
+			return context.Cause(ctx)
+		}
+	}
 }
 
 // WatchPluginStatus streams the host scheduler's plugin status.

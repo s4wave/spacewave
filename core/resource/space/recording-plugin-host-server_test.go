@@ -87,5 +87,13 @@ func (h *recordingPluginHostServer) ResolveWebEntry(
 	return nil, errors.New("ResolveWebEntry is not used by this test")
 }
 
+// DeleteStorageVolume rejects the unused volume delete.
+func (h *recordingPluginHostServer) DeleteStorageVolume(
+	context.Context,
+	*bldr_plugin.DeleteStorageVolumeRequest,
+) (*bldr_plugin.DeleteStorageVolumeResponse, error) {
+	return nil, errors.New("DeleteStorageVolume is not used by this test")
+}
+
 // _ is a type assertion
 var _ bldr_plugin.SRPCPluginHostServer = (*recordingPluginHostServer)(nil)

@@ -816,6 +816,45 @@ export const ResolveWebEntryResponse: MessageType<ResolveWebEntryResponse> =
   )
 
 /**
+ * DeleteStorageVolumeRequest names the host storage volume to delete.
+ *
+ * @generated from message bldr.plugin.DeleteStorageVolumeRequest
+ */
+export interface DeleteStorageVolumeRequest {
+  /**
+   * StorageId selects the storage on the host bus.
+   * Defaults to "default" if unset.
+   */
+  storageId?: string
+  /**
+   * StorageVolumeId names the volume in the storage.
+   */
+  storageVolumeId?: string
+}
+
+export const DeleteStorageVolumeRequest: MessageType<DeleteStorageVolumeRequest> =
+  /* @__PURE__ */ createMessageType<DeleteStorageVolumeRequest>(
+    'bldr.plugin.DeleteStorageVolumeRequest',
+    () => [
+      [1, 'storage_id', 9],
+      [2, 'storage_volume_id', 9],
+    ],
+  )
+
+/**
+ * DeleteStorageVolumeResponse reports that the volume is gone.
+ *
+ * @generated from message bldr.plugin.DeleteStorageVolumeResponse
+ */
+export interface DeleteStorageVolumeResponse {}
+
+export const DeleteStorageVolumeResponse: MessageType<DeleteStorageVolumeResponse> =
+  /* @__PURE__ */ createMessageType<DeleteStorageVolumeResponse>(
+    'bldr.plugin.DeleteStorageVolumeResponse',
+    () => [],
+  )
+
+/**
  * LoadPluginRequest is a request to load a plugin while the RPC is active.
  *
  * @generated from message bldr.plugin.LoadPluginRequest

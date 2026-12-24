@@ -64,7 +64,10 @@ func ResumeAccountDelete(ctx context.Context, le *logrus.Entry, b bus.Bus, ref *
 		return err
 	}
 	deleter.RefuseDeletingAccount(accountID)
-	if err := deleter.DeleteAccountVolume(ctx, accountID); err != nil {
+	vctx, cancel := context.WithTimeout(ctx, deleteVolumeTimeout)
+	err = deleter.DeleteAccountVolume(vctx, accountID)
+	cancel()
+	if err != nil {
 		return errors.Wrap(err, "delete the account volume")
 	}
 	return finishAccountDelete(ctx, le, b, sessCtrl, providerID, accountID)

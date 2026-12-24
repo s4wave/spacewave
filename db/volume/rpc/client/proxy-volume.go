@@ -182,10 +182,10 @@ func (v *ProxyVolume) Close() error {
 	return nil
 }
 
-// Delete closes the volume and removes the backing store.
-// ProxyVolume does not own a backing store, so Delete is a no-op.
+// Delete deletes nothing and returns volume.ErrDeleteThroughStorage, because the
+// process that serves the volume owns its backing store.
 func (v *ProxyVolume) Delete() error {
-	return nil
+	return volume.ErrDeleteThroughStorage
 }
 
 // _ is a type assertion

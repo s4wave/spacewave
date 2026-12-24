@@ -164,7 +164,11 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 		},
 		ctx, ControllerID, keys, store, conf.GetStoreConfig(),
 		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(), conf.GetNoWriteKey(), stats, db.Close,
-		func() error { return os.Remove(path) },
+		func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), removeTimeout)
+			defer cancel()
+			return Remove(ctx, path)
+		},
 	)
 	if err != nil {
 		return nil, err

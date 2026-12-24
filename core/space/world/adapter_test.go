@@ -1368,7 +1368,7 @@ func (s *deviceStorage) BuildVolumeConfig(id string, base *volume_controller.Con
 }
 
 // DeleteVolume removes the database of the volume id.
-func (s *deviceStorage) DeleteVolume(id string) error {
+func (s *deviceStorage) DeleteVolume(ctx context.Context, id string) error {
 	return s.dev.Remove(context.Background(), []string{deviceVolumeFile(id)})
 }
 

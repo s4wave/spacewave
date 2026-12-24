@@ -97,7 +97,7 @@ func TestNamedVolumes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := first.DeleteVolume("account/a"); err != nil {
+	if err := first.DeleteVolume(t.Context(), "account/a"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func TestNamedVolumes(t *testing.T) {
 	if err := volumes[1].Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.DeleteVolume("account/b"); err != nil {
+	if err := first.DeleteVolume(t.Context(), "account/b"); err != nil {
 		t.Fatal(err)
 	}
 	if found, err := tb.WorldState.HasObject(ctx, otherKey+"/kv"); err != nil || found {

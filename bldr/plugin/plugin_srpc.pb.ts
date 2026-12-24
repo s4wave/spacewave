@@ -7,6 +7,8 @@ import {
   ActivatePluginResponse,
   CheckActivationRequest,
   CheckActivationResponse,
+  DeleteStorageVolumeRequest,
+  DeleteStorageVolumeResponse,
   GetPluginInfoRequest,
   GetPluginInfoResponse,
   LoadPluginRequest,
@@ -128,6 +130,19 @@ export const PluginHostDefinition = {
       O: ResolveWebEntryResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * DeleteStorageVolume deletes a volume of a host storage with everything in
+     * it, once no plugin has it open. A volume that does not exist is no error.
+     * Only a plugin the host itself starts may call it.
+     *
+     * @generated from rpc bldr.plugin.PluginHost.DeleteStorageVolume
+     */
+    DeleteStorageVolume: {
+      name: 'DeleteStorageVolume',
+      I: DeleteStorageVolumeRequest,
+      O: DeleteStorageVolumeResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -217,6 +232,18 @@ export interface PluginHost {
     request: ResolveWebEntryRequest,
     abortSignal?: AbortSignal,
   ): Promise<ResolveWebEntryResponse>
+
+  /**
+   * DeleteStorageVolume deletes a volume of a host storage with everything in
+   * it, once no plugin has it open. A volume that does not exist is no error.
+   * Only a plugin the host itself starts may call it.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.DeleteStorageVolume
+   */
+  DeleteStorageVolume(
+    request: DeleteStorageVolumeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteStorageVolumeResponse>
 }
 
 /**
@@ -312,6 +339,19 @@ export interface PluginHostHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ResolveWebEntryResponse>
+
+  /**
+   * DeleteStorageVolume deletes a volume of a host storage with everything in
+   * it, once no plugin has it open. A volume that does not exist is no error.
+   * Only a plugin the host itself starts may call it.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.DeleteStorageVolume
+   */
+  DeleteStorageVolume(
+    request: DeleteStorageVolumeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<DeleteStorageVolumeResponse>
 }
 
 export const PluginHostServiceName = PluginHostDefinition.typeName
@@ -329,6 +369,7 @@ export class PluginHostClient implements PluginHost {
     this.PluginFsRpc = this.PluginFsRpc.bind(this)
     this.WatchPluginStatus = this.WatchPluginStatus.bind(this)
     this.ResolveWebEntry = this.ResolveWebEntry.bind(this)
+    this.DeleteStorageVolume = this.DeleteStorageVolume.bind(this)
   }
   /**
    * GetPluginInfo returns the information for the current plugin.
@@ -468,6 +509,27 @@ export class PluginHostClient implements PluginHost {
       abortSignal || undefined,
     )
     return ResolveWebEntryResponse.fromBinary(result)
+  }
+
+  /**
+   * DeleteStorageVolume deletes a volume of a host storage with everything in
+   * it, once no plugin has it open. A volume that does not exist is no error.
+   * Only a plugin the host itself starts may call it.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.DeleteStorageVolume
+   */
+  async DeleteStorageVolume(
+    request: DeleteStorageVolumeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteStorageVolumeResponse> {
+    const requestMsg = DeleteStorageVolumeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      PluginHostDefinition.methods.DeleteStorageVolume.name,
+      DeleteStorageVolumeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return DeleteStorageVolumeResponse.fromBinary(result)
   }
 }
 /**

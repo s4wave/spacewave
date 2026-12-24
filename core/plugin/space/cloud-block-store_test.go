@@ -343,5 +343,9 @@ func (h *testPluginHost) ResolveWebEntry(context.Context, *bldr_plugin.ResolveWe
 	return nil, errors.New("ResolveWebEntry is not used by this test")
 }
 
+func (h *testPluginHost) DeleteStorageVolume(context.Context, *bldr_plugin.DeleteStorageVolumeRequest) (*bldr_plugin.DeleteStorageVolumeResponse, error) {
+	return nil, errors.New("DeleteStorageVolume is not used by this test")
+}
+
 // _ is a type assertion
 var _ bldr_plugin.SRPCPluginHostServer = (*testPluginHost)(nil)

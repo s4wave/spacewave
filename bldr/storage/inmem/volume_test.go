@@ -62,7 +62,7 @@ func TestVolumeRestart(t *testing.T) {
 	stop()
 
 	// Delete the volume and assert a fresh volume gets a new peer id.
-	if err := st.DeleteVolume("vol"); err != nil {
+	if err := st.DeleteVolume(t.Context(), "vol"); err != nil {
 		t.Fatal(err)
 	}
 	vol, stop = startTestVolume(ctx, t, b, st)

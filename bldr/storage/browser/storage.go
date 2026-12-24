@@ -3,6 +3,8 @@
 package browser_storage
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
@@ -45,7 +47,7 @@ func (s *Storage) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controlle
 }
 
 // DeleteVolume deletes the volume for the store ID.
-func (s *Storage) DeleteVolume(id string) error {
+func (s *Storage) DeleteVolume(ctx context.Context, id string) error {
 	return volume_browser.Delete(s.volumeName(id))
 }
 

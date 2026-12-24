@@ -51,7 +51,7 @@ func TestTrackerRestartKeepsDeletedVolumeGone(t *testing.T) {
 	}
 
 	// Delete the volume, as the account delete does, and restart the tracker.
-	if err := st.DeleteVolume(volumeID); err != nil {
+	if err := st.DeleteVolume(ctx, volumeID); err != nil {
 		t.Fatal(err)
 	}
 	tkrRef, tkr, _ := p.accountRc.AddKeyRef(accountID)

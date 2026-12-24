@@ -13,6 +13,10 @@ var (
 	// disk free to it is below its reserve. Reads, collection and deletes
 	// continue, and writes resume once collection frees space.
 	ErrReserve = errors.New("volume is below its disk reserve")
+	// ErrDeleteThroughStorage is returned by the Delete of a volume whose
+	// backing store another process owns. Nothing was deleted: close the
+	// volume and delete it through the storage that opened it.
+	ErrDeleteThroughStorage = errors.New("another process owns the volume, so delete it through its storage")
 	// ErrVolumeClosed is returned by a write to a Volume that closed.
 	ErrVolumeClosed = errors.New("volume is closed")
 	// ErrReadOnlyUpgrade is returned by a read-only open of a volume whose

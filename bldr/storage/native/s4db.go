@@ -3,14 +3,11 @@
 package storage_native
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
+	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
-	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/storage"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
@@ -44,12 +41,7 @@ func (s *S4db) AddFactories(b bus.Bus, sr *static.Resolver) {
 
 // VolumePath returns the file of the Volume id under rootDir.
 func VolumePath(rootDir, id string) (string, error) {
-	// Slashes in the id become underscores.
-	filename := strings.ReplaceAll(id, "/", "_") + VolumeExt
-	if cleanFilename := filepath.Clean(filename); cleanFilename != filename {
-		return "", errors.Errorf("invalid storage id: %s", filename)
-	}
-	return filepath.Join(rootDir, filename), nil
+	return volumeFile(rootDir, id, VolumeExt)
 }
 
 // BuildVolumeConfig creates the volume config for the store ID.
@@ -65,13 +57,14 @@ func (s *S4db) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controller.C
 	}, nil
 }
 
-// DeleteVolume removes the file of the Volume id.
-func (s *S4db) DeleteVolume(id string) error {
+// DeleteVolume removes the file of the Volume id, and the copies kept beside
+// it, once nothing has the file open.
+func (s *S4db) DeleteVolume(ctx context.Context, id string) error {
 	path, err := VolumePath(s.rootDir, id)
 	if err != nil {
 		return err
 	}
-	return os.Remove(path)
+	return volume_s4db.Remove(ctx, path)
 }
 
 func init() {
