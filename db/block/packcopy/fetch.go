@@ -17,7 +17,7 @@ const (
 	// in the order of their places. At 8 blocks a request it is about 2,000
 	// requests, so a paced copy commits every few minutes.
 	fetchRemoteBatch = 16384
-	// fetchTries is the number of sweeps that try a block whose read fails.
+	// fetchTries is the number of batches that try a block whose read fails.
 	fetchTries = 3
 	// fetchOutage is the fewest blocks whose reads must all fail for a batch
 	// to mean that the source is down, rather than that these blocks are bad.
@@ -64,8 +64,8 @@ type FetchResult struct {
 // proof: a copy that follows finds its blocks in the cache, and reads from the
 // source itself any block the pass dropped.
 //
-// The queue is swept in place order from start to end until it is empty. A
-// batch leaves the queue in one transaction, after the cache holds it, so a
+// Each batch reads the packs with the most queued blocks, until the queue is
+// empty. A batch leaves the queue in one transaction, after the cache holds it, so a
 // crash repeats at most one batch. An error, such as a spent budget, stops the
 // pass after the blocks already read are committed.
 func Fetch(ctx context.Context, opts *FetchOptions) (*FetchResult, error) {
@@ -83,7 +83,7 @@ func Fetch(ctx context.Context, opts *FetchOptions) (*FetchResult, error) {
 	}
 	f.result.Restarted = restarted
 
-	// Queue the roots, then sweep until nothing is left.
+	// Queue the roots, then read until nothing is left.
 	err = f.seed(ctx)
 	for err == nil {
 		var more bool
@@ -173,7 +173,7 @@ func (f *fetcher) seed(ctx context.Context) error {
 // queue is empty.
 func (f *fetcher) step(ctx context.Context) (bool, error) {
 	// Look up blocks locally first, so that every block to fetch is placed in
-	// the queue before the sweep moves on.
+	// the queue before a batch picks its packs.
 	limit := f.opts.localBatch
 	if limit == 0 {
 		limit = fetchLocalBatch
@@ -186,12 +186,12 @@ func (f *fetcher) step(ctx context.Context) (bool, error) {
 		return true, f.stepLocal(ctx, rows)
 	}
 
-	// Read the next blocks in place order.
+	// Read the next blocks, of the packs with the most queued.
 	limit = f.opts.remoteBatch
 	if limit == 0 {
 		limit = fetchRemoteBatch
 	}
-	if rows, err = f.queue.take(ctx, laneRemote, limit); err != nil {
+	if rows, err = f.queue.takeRemote(ctx, limit); err != nil {
 		return false, err
 	}
 	if len(rows) != 0 {
@@ -349,7 +349,7 @@ func (f *fetcher) stepRemote(ctx context.Context, rows []*fetchRow) error {
 	}
 
 	// Sort the rows. A stopped batch leaves its unread rows queued. A failed
-	// read stays queued for the next sweeps.
+	// read stays queued for a later batch.
 	change := &fetchChange{undecoded: read.undecoded, held: read.held, reached: read.reached}
 	type drop struct {
 		row    *fetchRow
@@ -381,8 +381,8 @@ func (f *fetcher) stepRemote(ctx context.Context, rows []*fetchRow) error {
 		change.finished = append(change.finished, row)
 	}
 
-	// Stop when the source is down, before the sweeps use up every block's
-	// tries.
+	// Stop when the source is down, before the batches use up every
+	// block's tries.
 	if failed >= fetchOutage && failed == len(rows) {
 		return errors.Errorf("all %d reads of a batch failed", failed)
 	}

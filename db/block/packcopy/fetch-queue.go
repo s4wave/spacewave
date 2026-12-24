@@ -2,8 +2,11 @@ package packcopy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
+	"maps"
+	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -112,6 +115,10 @@ type fetchQueue struct {
 	typer SavingTyper
 	// cursors are the last key taken from each lane, nil at its start.
 	cursors [laneCount][]byte
+	// packs counts the rows of the remote lane by pack. A row queued again
+	// under its key counts twice until takeRemote reads its pack, so a count
+	// can be high and never low.
+	packs map[string]int
 	// types are the types by number, less one.
 	types []any
 	// typeIDs numbers the types by their saved form.
@@ -125,9 +132,13 @@ type fetchQueue struct {
 func (q *fetchQueue) open(ctx context.Context, store kvtx.Store, typer SavingTyper) (bool, error) {
 	// Load the types.
 	q.store, q.typer = store, typer
+	q.packs = make(map[string]int)
 	loaded, err := q.loadTypes(ctx)
-	if err != nil || loaded {
+	if err != nil {
 		return false, err
+	}
+	if loaded {
+		return false, errors.Wrap(q.countPacks(ctx), "count the queued blocks of each pack")
 	}
 
 	// Start again.
@@ -135,6 +146,20 @@ func (q *fetchQueue) open(ctx context.Context, store kvtx.Store, typer SavingTyp
 		return false, errors.Wrap(err, "empty the queue")
 	}
 	return true, nil
+}
+
+// countPacks counts the saved rows of the remote lane by pack.
+func (q *fetchQueue) countPacks(ctx context.Context) error {
+	// Scan the keys in one snapshot.
+	tx, err := q.store.NewTransaction(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	return tx.ScanPrefixKeys(ctx, lanePrefixes[laneRemote], func(key []byte) error {
+		q.packs[string(remoteRowPack(key))]++
+		return nil
+	})
 }
 
 // fetchResetSlice is the number of rows one transaction of a reset deletes.
@@ -256,19 +281,9 @@ func (q *fetchQueue) take(ctx context.Context, lane fetchLane, limit int) ([]*fe
 	// Decode the rows.
 	var rows []*fetchRow
 	for ; valid && len(rows) < limit; valid = it.Next() {
-		value, err := it.Value()
+		row, err := q.decodeRow(it)
 		if err != nil {
 			return nil, err
-		}
-		msg := &FetchRow{}
-		if err := msg.UnmarshalVT(value); err != nil {
-			return nil, errors.Wrap(err, "decode a queued block")
-		}
-		row := &fetchRow{key: bytes.Clone(it.Key()), ref: msg.GetRef(), typeID: msg.GetType(), tries: msg.GetTries()}
-		if id := int(row.typeID); id > len(q.types) {
-			return nil, errors.Errorf("queued block has type %d of %d", id, len(q.types))
-		} else if id != 0 {
-			row.typ = q.types[id-1]
 		}
 		rows = append(rows, row)
 	}
@@ -281,6 +296,110 @@ func (q *fetchQueue) take(ctx context.Context, lane fetchLane, limit int) ([]*fe
 		q.cursors[lane] = rows[len(rows)-1].key
 	}
 	return rows, nil
+}
+
+// takeRemote returns the next rows of the remote lane, at most limit, without
+// removing them: those of the pack with the most rows, then of the next, each
+// in the order of their places. A pack with few rows waits while others have
+// more, so what the walk reaches later joins its rows and shares their
+// requests. It returns none only when the lane is empty.
+//
+// It sorts the packs with rows and opens one iterator for each pack it reads.
+func (q *fetchQueue) takeRemote(ctx context.Context, limit int) ([]*fetchRow, error) {
+	// Order the packs by their rows, and equal ones by id.
+	packs := slices.SortedFunc(maps.Keys(q.packs), func(a, b string) int {
+		return cmp.Or(cmp.Compare(q.packs[b], q.packs[a]), cmp.Compare(a, b))
+	})
+
+	// Read the packs in turn.
+	tx, err := q.store.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Discard()
+	var rows []*fetchRow
+	for _, pack := range packs {
+		if len(rows) >= limit {
+			break
+		}
+		if rows, err = q.takePack(ctx, tx, pack, rows, limit); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+// takePack appends the rows of pack to rows, up to limit in all, and corrects
+// the pack's count when it read every row.
+func (q *fetchQueue) takePack(ctx context.Context, tx kvtx.Tx, pack string, rows []*fetchRow, limit int) ([]*fetchRow, error) {
+	// Decode the rows.
+	it := tx.Iterate(ctx, remotePackPrefix(pack), true, false)
+	defer it.Close()
+	start := len(rows)
+	for it.Next() {
+		if len(rows) == limit {
+			return rows, nil
+		}
+		row, err := q.decodeRow(it)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	if err := it.Err(); err != nil {
+		return nil, err
+	}
+
+	// Correct the count.
+	if n := len(rows) - start; n != 0 {
+		q.packs[pack] = n
+	} else {
+		delete(q.packs, pack)
+	}
+	return rows, nil
+}
+
+// decodeRow decodes the row it is at.
+func (q *fetchQueue) decodeRow(it kvtx.Iterator) (*fetchRow, error) {
+	// Decode the value.
+	value, err := it.Value()
+	if err != nil {
+		return nil, err
+	}
+	msg := &FetchRow{}
+	if err := msg.UnmarshalVT(value); err != nil {
+		return nil, errors.Wrap(err, "decode a queued block")
+	}
+
+	// Look its type up by number.
+	row := &fetchRow{key: bytes.Clone(it.Key()), ref: msg.GetRef(), typeID: msg.GetType(), tries: msg.GetTries()}
+	if id := int(row.typeID); id > len(q.types) {
+		return nil, errors.Errorf("queued block has type %d of %d", id, len(q.types))
+	} else if id != 0 {
+		row.typ = q.types[id-1]
+	}
+	return row, nil
+}
+
+// countChange follows a committed change in the counts of the packs.
+func (q *fetchQueue) countChange(change *fetchChange) {
+	// Count the rows that joined the lane.
+	for _, place := range change.places {
+		q.packs[place.Pack]++
+	}
+
+	// Take off those that left it.
+	for _, rows := range [][]*fetchRow{change.finished, change.waiting} {
+		for _, row := range rows {
+			if row.key[0] != kindFetchRemote {
+				continue
+			}
+			pack := string(remoteRowPack(row.key))
+			if q.packs[pack]--; q.packs[pack] <= 0 {
+				delete(q.packs, pack)
+			}
+		}
+	}
 }
 
 // apply commits change in one transaction and returns how many blocks joined
@@ -391,7 +510,13 @@ func (q *fetchQueue) apply(ctx context.Context, change *fetchChange) (int, error
 		}
 		added++
 	}
-	return added, tx.Commit(ctx)
+
+	// Commit, then count what changed.
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	q.countChange(change)
+	return added, nil
 }
 
 // set writes row under key.
@@ -427,9 +552,20 @@ func (q *fetchQueue) typeID(ctx context.Context, tx kvtx.Tx, typ any) (uint32, e
 
 // remoteRowKey returns the key of a block at place in the remote lane.
 func remoteRowKey(ref *block.BlockRef, place block_store_s3.BlockPlace) []byte {
-	key := append([]byte{kindFetchRemote}, place.Pack...)
-	key = binary.BigEndian.AppendUint64(append(key, 0), uint64(place.Off)) //nolint:gosec // an offset is not negative.
+	key := binary.BigEndian.AppendUint64(remotePackPrefix(place.Pack), uint64(place.Off)) //nolint:gosec // an offset is not negative.
 	return append(key, packfile.BlockKey(ref.GetHash())...)
+}
+
+// remotePackPrefix returns the prefix of the keys of pack's rows in the remote
+// lane. A pack id holds no zero byte.
+func remotePackPrefix(pack string) []byte {
+	return append(append([]byte{kindFetchRemote}, pack...), 0)
+}
+
+// remoteRowPack returns the pack id in key, a key of the remote lane.
+func remoteRowPack(key []byte) []byte {
+	pack, _, _ := bytes.Cut(key[1:], []byte{0})
+	return pack
 }
 
 // eachStranded calls fn with each ref not followed whose target no run reached.

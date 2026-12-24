@@ -328,7 +328,7 @@ func (s *flakySource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (
 }
 
 // TestFetchRetriesFailedReads checks that a failed read is tried again on the
-// next sweeps, that a block whose reads all fail is dropped alone, and that a
+// next batches, that a block whose reads all fail is dropped alone, and that a
 // source that is down stops the pass with every block still queued.
 func TestFetchRetriesFailedReads(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
