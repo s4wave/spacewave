@@ -13,7 +13,6 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
-	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
 	db_testbed "github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
@@ -25,7 +24,7 @@ import (
 	s4wave_sql_query_world "github.com/s4wave/spacewave/sdk/sql/query/world"
 	s4wave_sql_workbench "github.com/s4wave/spacewave/sdk/sql/workbench"
 	s4wave_sql_workbench_world "github.com/s4wave/spacewave/sdk/sql/workbench/world"
-	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"
+	"github.com/s4wave/spacewave/sdk/sql/world/sqltest"
 	"github.com/sirupsen/logrus"
 )
 
@@ -165,7 +164,7 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 
 	// Create the database, query, and empty workbench objects.
 	dbKey := "sql/workbench-initialize-test/db"
-	createSqlDbObject(t, ctx, ws, dbKey)
+	sqltest.CreateDb(t, ctx, ws, dbKey)
 	queryKey := "sql/workbench-initialize-test/query"
 	createSqlQueryObject(t, ctx, ws, queryKey, &s4wave_sql_query.Query{TargetDbObjectKey: dbKey})
 	workbenchKey := "sql/workbench-initialize-test/workbench"
@@ -197,13 +196,13 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 	if len(workbench.GetPinnedQueryObjectKeys()) != 0 || len(workbench.GetOpenTabs()) != 0 || workbench.GetLayout().SizeVT() != 0 || workbench.GetDescription() != "" {
 		t.Fatalf("initialized default state is not empty: %#v", workbench)
 	}
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
 
 	// Pin the query and verify its workbench graph relationship.
 	if _, err := client.AddPin(ctx, &s4wave_sql_workbench.AddPinRequest{QueryObjectKey: queryKey}); err != nil {
 		t.Fatalf("AddPin: %v", err)
 	}
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
 
 	// Acquire the workbench object and record its root before duplicate initialization.
 	workbenchObject, err := world.MustGetObject(ctx, ws, workbenchKey)
@@ -248,8 +247,8 @@ func TestSqlWorkbenchInitializeCreatesFirstRootOnce(t *testing.T) {
 	if !rootAfterDuplicate.EqualsRef(rootBeforeDuplicate) {
 		t.Fatalf("duplicate Initialize changed root reference")
 	}
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
 
 	// Create an empty workbench and open its resource client for target validation.
 	invalidTargetKey := "sql/workbench-initialize-test/invalid-target"
@@ -310,7 +309,7 @@ func TestSqlWorkbenchPinsPersistAcrossEngineReopen(t *testing.T) {
 	workbenchKey := "sql/workbench-test/workbench"
 
 	// Create the SQL objects and workbench state to persist.
-	createSqlDbObject(t, ctx, ws, dbKey)
+	sqltest.CreateDb(t, ctx, ws, dbKey)
 	createSqlQueryObject(t, ctx, ws, queryKey, &s4wave_sql_query.Query{
 		SqlText:           "SELECT 1",
 		TargetDbObjectKey: dbKey,
@@ -381,10 +380,10 @@ func TestSqlWorkbenchPinsPersistAcrossEngineReopen(t *testing.T) {
 
 	// Verify the workbench state and graph relationships before reopening.
 	assertWorkbenchState(t, beforeReopen.GetWorkbench(), dbKey, queryKey, resultKey)
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchOpenTab.String(), queryKey)
-	assertGraphQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchOpenTab.String(), resultKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchAgainstDb.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchOpenTab.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, ws, workbenchKey, s4wave_sql.PredSqlWorkbenchOpenTab.String(), resultKey)
 
 	// Retain the World root and close the original engine.
 	persistedRoot := eng.GetRootRef().Clone()
@@ -413,7 +412,7 @@ func TestSqlWorkbenchPinsPersistAcrossEngineReopen(t *testing.T) {
 
 	// Verify the workbench state and pin relationship survive reopening.
 	assertWorkbenchState(t, afterReopen.GetWorkbench(), dbKey, queryKey, resultKey)
-	assertGraphQuad(t, ctx, reopenedWS, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, reopenedWS, workbenchKey, s4wave_sql.PredSqlWorkbenchPinnedQuery.String(), queryKey)
 }
 
 func openSqlWorkbenchTestEngine(
@@ -443,24 +442,6 @@ func openSqlWorkbenchTestEngine(
 	}
 
 	return eng
-}
-
-func createSqlDbObject(t *testing.T, ctx context.Context, ws world.WorldState, objectKey string) {
-	// Create an empty SQL database object in the World.
-	t.Helper()
-	createdObject, _, err := world.CreateWorldObject(ctx, ws, objectKey, func(bcs *block.Cursor) error {
-		bcs.SetBlock(sql_mysql.NewRootBlock(), true)
-		return nil
-	})
-	world.ReleaseObjectState(createdObject)
-	if err != nil {
-		t.Fatalf("CreateWorldObject(%s): %v", objectKey, err)
-	}
-
-	// Assign the SQL database type to the created object.
-	if err := world_types.SetObjectType(ctx, ws, objectKey, s4wave_sql_world.SqlDbTypeID); err != nil {
-		t.Fatalf("SetObjectType(%s): %v", objectKey, err)
-	}
 }
 
 func createSqlQueryObject(
@@ -630,26 +611,5 @@ func assertWorkbenchState(
 	layout := workbench.GetLayout()
 	if layout.GetMode() != "split" || layout.GetActiveTabId() != "query" {
 		t.Fatalf("layout = %#v, want split active query", layout)
-	}
-}
-
-func assertGraphQuad(
-	t *testing.T,
-	ctx context.Context,
-	ws world.WorldState,
-	subject string,
-	predicate string,
-	object string,
-) {
-	// Read the matching workbench graph relationship.
-	t.Helper()
-	quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(subject, predicate, object, ""), 0)
-	if err != nil {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s): %v", subject, predicate, object, err)
-	}
-
-	// Verify the graph contains exactly one matching relationship.
-	if len(quads) != 1 {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s) returned %d quads, want 1", subject, predicate, object, len(quads))
 	}
 }

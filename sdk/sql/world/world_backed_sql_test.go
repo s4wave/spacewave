@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"
+	"github.com/s4wave/spacewave/sdk/sql/world/sqltest"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
@@ -50,22 +51,22 @@ func TestSqlDbFactoryCommitsWorldBackedRootAndReplaysOp(t *testing.T) {
 
 	// Commit the alpha database through the SRPC SQL store.
 	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
-	commitSql(t, ctx, rootTx)
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE alpha")
+	sqltest.Commit(t, ctx, rootTx)
 
 	// Commit the people table and its first row.
-	writeTx := openSqlTx(t, ctx, store, true, "/alpha")
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/alpha")
 	for _, query := range []string{
 		"CREATE TABLE people (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL)",
 		"INSERT INTO people (id, name) VALUES (1, 'ada')",
 	} {
-		execSql(t, ctx, writeTx, query)
+		sqltest.Exec(t, ctx, writeTx, query)
 	}
-	commitSql(t, ctx, writeTx)
+	sqltest.Commit(t, ctx, writeTx)
 
 	// Read the committed people row and verify its value.
-	readTx := openSqlTx(t, ctx, store, false, "/alpha")
+	readTx := sqltest.OpenTx(t, ctx, store, false, "/alpha")
 	name := querySingleString(t, ctx, readTx, "SELECT name FROM people WHERE id = 1")
 	readTx.Discard()
 	if name != "ada" {
@@ -120,8 +121,8 @@ func TestWorldBackedSqlReportsCommitPersistedWhenWorldRootUpdateFails(t *testing
 	defer cleanup()
 
 	// Commit the database and require the persisted-commit error.
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE alpha")
 	commitSqlPersisted(t, ctx, rootTx)
 
 	// Block both readers and writers from observing an unpublished private root.
@@ -155,10 +156,10 @@ func TestWorldBackedSqlUpsertAndReplace(t *testing.T) {
 	defer cleanup()
 
 	// Create the database and a table with a primary and a unique key.
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE shop")
-	commitSql(t, ctx, rootTx)
-	writeTx := openSqlTx(t, ctx, store, true, "/shop")
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE shop")
+	sqltest.Commit(t, ctx, rootTx)
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/shop")
 	for _, query := range []string{
 		"CREATE TABLE items (id BIGINT NOT NULL PRIMARY KEY, sku VARCHAR(32) NOT NULL UNIQUE, qty BIGINT NOT NULL)",
 		"INSERT INTO items (id, sku, qty) VALUES (1, 'a', 1), (2, 'b', 2)",
@@ -172,12 +173,12 @@ func TestWorldBackedSqlUpsertAndReplace(t *testing.T) {
 		"REPLACE INTO items (id, sku, qty) VALUES (1, 'z', 6)",
 		"REPLACE INTO items (id, sku, qty) VALUES (4, 'b', 10)",
 	} {
-		execSql(t, ctx, writeTx, query)
+		sqltest.Exec(t, ctx, writeTx, query)
 	}
-	commitSql(t, ctx, writeTx)
+	sqltest.Commit(t, ctx, writeTx)
 
 	// Verify the committed rows after the upserts and replacements.
-	readTx := openSqlTx(t, ctx, store, false, "/shop")
+	readTx := sqltest.OpenTx(t, ctx, store, false, "/shop")
 	defer readTx.Discard()
 	rows := querySingleString(t, ctx, readTx, "SELECT GROUP_CONCAT(CONCAT(id, ':', sku, ':', qty) ORDER BY id) FROM items")
 	if want := "1:z:6,4:b:10"; rows != want {
@@ -242,42 +243,6 @@ func getObjectRoot(t *testing.T, ctx context.Context, ws world.WorldState, objec
 		t.Fatalf("GetRootRef(%s): %v", objectKey, err)
 	}
 	return root.Clone()
-}
-
-func openSqlTx(
-	t *testing.T,
-	ctx context.Context,
-	store hydra_sql.SqlStore,
-	write bool,
-	dsn string,
-) hydra_sql.SqlTransaction {
-	t.Helper()
-	tx, err := store.NewSqlTransaction(ctx, write, dsn)
-	if err != nil {
-		t.Fatalf("NewSqlTransaction(write=%v, dsn=%q): %v", write, dsn, err)
-	}
-	return tx
-}
-
-func execSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction, query string) {
-	t.Helper()
-	ops, err := tx.GetSqlOps(ctx)
-	if err != nil {
-		tx.Discard()
-		t.Fatalf("GetSqlOps: %v", err)
-	}
-	if _, err := ops.ExecContext(ctx, query, nil); err != nil {
-		tx.Discard()
-		t.Fatalf("%s: %v", query, err)
-	}
-}
-
-func commitSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction) {
-	t.Helper()
-	if err := tx.Commit(ctx); err != nil {
-		tx.Discard()
-		t.Fatalf("Commit: %v", err)
-	}
 }
 
 func commitSqlPersisted(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction) {

@@ -12,9 +12,6 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/coord"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
-	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
-	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
-	sql_rpc_client "github.com/s4wave/spacewave/db/sql/rpc/client"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_sql "github.com/s4wave/spacewave/sdk/sql"
@@ -22,7 +19,7 @@ import (
 	s4wave_sql_query_result "github.com/s4wave/spacewave/sdk/sql/query-result"
 	s4wave_sql_query_result_world "github.com/s4wave/spacewave/sdk/sql/query-result/world"
 	s4wave_sql_query_world "github.com/s4wave/spacewave/sdk/sql/query/world"
-	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"
+	"github.com/s4wave/spacewave/sdk/sql/world/sqltest"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
@@ -38,9 +35,9 @@ func TestSqlQueryInitializeCreatesFirstRootOnce(t *testing.T) {
 
 	// Create two database targets and open a client for an empty query object.
 	firstDBKey := "sql/query-initialize-test/db-first"
-	createSqlDbObject(t, ctx, tb.WorldState, firstDBKey)
+	sqltest.CreateDb(t, ctx, tb.WorldState, firstDBKey)
 	secondDBKey := "sql/query-initialize-test/db-second"
-	createSqlDbObject(t, ctx, tb.WorldState, secondDBKey)
+	sqltest.CreateDb(t, ctx, tb.WorldState, secondDBKey)
 	queryKey := "sql/query-initialize-test/query"
 	createEmptySqlQueryObject(t, ctx, tb.WorldState, queryKey)
 	client, cleanup := openSqlQueryClient(t, ctx, tb, queryKey)
@@ -64,7 +61,7 @@ func TestSqlQueryInitializeCreatesFirstRootOnce(t *testing.T) {
 	if len(query.GetParameters()) != 0 {
 		t.Fatalf("initialized parameters = %#v, want empty", query.GetParameters())
 	}
-	assertGraphQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), firstDBKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), firstDBKey)
 
 	// Reject a second initialization with replacement query metadata.
 	_, err = client.Initialize(ctx, &s4wave_sql_query.InitializeQueryRequest{
@@ -82,7 +79,7 @@ func TestSqlQueryInitializeCreatesFirstRootOnce(t *testing.T) {
 		t.Fatalf("GetQueryText after duplicate: %v", err)
 	}
 	assertQueryText(t, query, "SELECT 1", "mysql", firstDBKey)
-	assertGraphQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), firstDBKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), firstDBKey)
 	assertNoGraphQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), secondDBKey)
 }
 
@@ -215,7 +212,7 @@ func TestSqlQueryInitializeConcurrentWinnerRetriesStaleGeneration(t *testing.T) 
 	raceEngine := newQueryInitializeRaceEngine(tb.Engine)
 	ws := world.NewEngineWorldState(raceEngine, true)
 	dbKey := "sql/query-initialize-race/db"
-	createSqlDbObject(t, ctx, ws, dbKey)
+	sqltest.CreateDb(t, ctx, ws, dbKey)
 	queryKey := "sql/query-initialize-race/query"
 	createEmptySqlQueryObject(t, ctx, ws, queryKey)
 	resource := s4wave_sql_query_world.NewSqlQueryResource(ws, raceEngine, queryKey)
@@ -270,7 +267,7 @@ func TestSqlQueryInitializeConcurrentWinnerRetriesStaleGeneration(t *testing.T) 
 		query.GetTargetDbObjectKey() != winnerReq.GetTargetDbObjectKey() {
 		t.Fatalf("final query = %#v, want winner request %#v", query, winnerReq)
 	}
-	assertGraphQuad(t, ctx, ws, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, ws, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
 }
 
 type queryInitializeRaceEngine struct {
@@ -440,8 +437,11 @@ func TestSqlQueryRunCreatesLinkedQueryResult(t *testing.T) {
 
 	// Create and seed the target database with a people table.
 	dbKey := "sql/query-test/db"
-	createSqlDbObject(t, ctx, tb.WorldState, dbKey)
-	seedSqlDb(t, ctx, tb, dbKey)
+	sqltest.CreateDb(t, ctx, tb.WorldState, dbKey)
+	sqltest.SeedDb(t, ctx, tb, dbKey,
+		"CREATE TABLE people (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL)",
+		"INSERT INTO people (id, name) VALUES (1, 'ada')",
+	)
 
 	// Create the query object and open its resource client.
 	queryKey := "sql/query-test/query"
@@ -485,7 +485,7 @@ func TestSqlQueryRunCreatesLinkedQueryResult(t *testing.T) {
 	if !ok || param.IntValue != 1 {
 		t.Fatalf("parameter[0] = %#v, want int 1", params[0])
 	}
-	assertGraphQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, queryKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
 
 	// Run the query and verify its successful result object and type.
 	runResp, err := queryClient.Run(ctx, &s4wave_sql_query.RunQueryRequest{MaxRows: 16})
@@ -526,30 +526,12 @@ func TestSqlQueryRunCreatesLinkedQueryResult(t *testing.T) {
 	}
 
 	// Verify the result value and its graph links to the query and database.
-	value := singleResultValue(t, grid.GetRowBatches())
+	value := sqltest.SingleString(t, grid.GetRowBatches())
 	if value != "ada" {
 		t.Fatalf("result value = %q, want ada", value)
 	}
-	assertGraphQuad(t, ctx, tb.WorldState, resultKey, s4wave_sql.PredSqlQueryProducedBy.String(), queryKey)
-	assertGraphQuad(t, ctx, tb.WorldState, resultKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
-}
-
-func createSqlDbObject(t *testing.T, ctx context.Context, ws world.WorldState, objectKey string) {
-	// Create a SQL database object with an empty MySQL root.
-	t.Helper()
-	createdObject, _, err := world.CreateWorldObject(ctx, ws, objectKey, func(bcs *block.Cursor) error {
-		bcs.SetBlock(sql_mysql.NewRootBlock(), true)
-		return nil
-	})
-	world.ReleaseObjectState(createdObject)
-	if err != nil {
-		t.Fatalf("CreateWorldObject(%s): %v", objectKey, err)
-	}
-
-	// Register the database type on the created World object.
-	if err := world_types.SetObjectType(ctx, ws, objectKey, s4wave_sql_world.SqlDbTypeID); err != nil {
-		t.Fatalf("SetObjectType(%s): %v", objectKey, err)
-	}
+	sqltest.AssertQuad(t, ctx, tb.WorldState, resultKey, s4wave_sql.PredSqlQueryProducedBy.String(), queryKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, resultKey, s4wave_sql.PredSqlQueryAgainst.String(), dbKey)
 }
 
 func createEmptySqlQueryObject(t *testing.T, ctx context.Context, ws world.WorldState, objectKey string) {
@@ -583,39 +565,6 @@ func createSqlQueryObject(t *testing.T, ctx context.Context, ws world.WorldState
 	if err := world_types.SetObjectType(ctx, ws, objectKey, s4wave_sql_query.SqlQueryTypeID); err != nil {
 		t.Fatalf("SetObjectType(%s): %v", objectKey, err)
 	}
-}
-
-func seedSqlDb(t *testing.T, ctx context.Context, tb *testbed.Testbed, objectKey string) {
-	// Open the database factory for seeding through its SQL service.
-	t.Helper()
-	inv, cleanup, err := s4wave_sql_world.SqlDbFactory(
-		ctx,
-		logrus.NewEntry(logrus.New()),
-		tb.Bus,
-		tb.Engine,
-		tb.WorldState,
-		objectKey,
-	)
-	if err != nil {
-		t.Fatalf("SqlDbFactory: %v", err)
-	}
-	defer cleanup()
-
-	// Create the alpha database through the SQL RPC store.
-	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
-	commitSql(t, ctx, rootTx)
-
-	// Create the people table and commit its seeded row.
-	writeTx := openSqlTx(t, ctx, store, true, "/alpha")
-	for _, query := range []string{
-		"CREATE TABLE people (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL)",
-		"INSERT INTO people (id, name) VALUES (1, 'ada')",
-	} {
-		execSql(t, ctx, writeTx, query)
-	}
-	commitSql(t, ctx, writeTx)
 }
 
 func openSqlQueryClient(
@@ -664,91 +613,6 @@ func openSqlQueryResultClient(
 		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv))),
 	)
 	return client, cleanup
-}
-
-func openSqlTx(
-	t *testing.T,
-	ctx context.Context,
-	store hydra_sql.SqlStore,
-	write bool,
-	dsn string,
-) hydra_sql.SqlTransaction {
-	t.Helper()
-	tx, err := store.NewSqlTransaction(ctx, write, dsn)
-	if err != nil {
-		t.Fatalf("NewSqlTransaction(write=%v, dsn=%q): %v", write, dsn, err)
-	}
-	return tx
-}
-
-func execSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction, query string) {
-	t.Helper()
-	ops, err := tx.GetSqlOps(ctx)
-	if err != nil {
-		tx.Discard()
-		t.Fatalf("GetSqlOps: %v", err)
-	}
-	if _, err := ops.ExecContext(ctx, query, nil); err != nil {
-		tx.Discard()
-		t.Fatalf("%s: %v", query, err)
-	}
-}
-
-func commitSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction) {
-	t.Helper()
-	if err := tx.Commit(ctx); err != nil {
-		tx.Discard()
-		t.Fatalf("Commit: %v", err)
-	}
-}
-
-func singleResultValue(t *testing.T, batches []*hydra_sql.RowBatch) string {
-	// Require one result batch containing the expected single value.
-	t.Helper()
-	if len(batches) != 1 {
-		t.Fatalf("row batches = %d, want 1", len(batches))
-	}
-
-	// Require one row in the result batch.
-	rows := batches[0].GetRows()
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d, want 1", len(rows))
-	}
-
-	// Require one column value in the result row.
-	values := rows[0].GetValues()
-	if len(values) != 1 {
-		t.Fatalf("values = %d, want 1", len(values))
-	}
-
-	// Decode the result value from its supported string or blob representation.
-	switch value := values[0].GetValue().(type) {
-	case *hydra_sql.SqlValue_StrValue:
-		return value.StrValue
-	case *hydra_sql.SqlValue_BlobValue:
-		return string(value.BlobValue)
-	default:
-		t.Fatalf("value = %#v, want string/blob", values[0])
-	}
-	return ""
-}
-
-func assertGraphQuad(
-	t *testing.T,
-	ctx context.Context,
-	ws world.WorldState,
-	subject string,
-	predicate string,
-	object string,
-) {
-	t.Helper()
-	quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(subject, predicate, object, ""), 0)
-	if err != nil {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s): %v", subject, predicate, object, err)
-	}
-	if len(quads) != 1 {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s) returned %d quads, want 1", subject, predicate, object, len(quads))
-	}
 }
 
 func assertNoGraphQuad(

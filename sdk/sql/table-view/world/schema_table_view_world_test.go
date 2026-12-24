@@ -7,9 +7,6 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/block"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
-	sql_mysql "github.com/s4wave/spacewave/db/sql/mysql"
-	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
-	sql_rpc_client "github.com/s4wave/spacewave/db/sql/rpc/client"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_sql "github.com/s4wave/spacewave/sdk/sql"
@@ -17,10 +14,17 @@ import (
 	s4wave_sql_schema_world "github.com/s4wave/spacewave/sdk/sql/schema/world"
 	s4wave_sql_table_view "github.com/s4wave/spacewave/sdk/sql/table-view"
 	s4wave_sql_table_view_world "github.com/s4wave/spacewave/sdk/sql/table-view/world"
-	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"
+	"github.com/s4wave/spacewave/sdk/sql/world/sqltest"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
+
+// peopleTable creates the table people with two rows.
+var peopleTable = []string{
+	"CREATE TABLE people (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, age BIGINT NOT NULL)",
+	"INSERT INTO people (id, name, age) VALUES (1, 'ada', 36)",
+	"INSERT INTO people (id, name, age) VALUES (2, 'bob', 20)",
+}
 
 func TestSqlSchemaListTablesAndTableViewFetchRows(t *testing.T) {
 	// Start the World testbed for schema discovery and filtered row reads.
@@ -33,8 +37,8 @@ func TestSqlSchemaListTablesAndTableViewFetchRows(t *testing.T) {
 
 	// Create and seed the SQL database with the people table.
 	dbKey := "sql/schema-view-test/db"
-	createSqlDbObject(t, ctx, tb.WorldState, dbKey)
-	seedSqlDb(t, ctx, tb, dbKey)
+	sqltest.CreateDb(t, ctx, tb.WorldState, dbKey)
+	sqltest.SeedDb(t, ctx, tb, dbKey, peopleTable...)
 
 	// Create a schema object and open its resource client.
 	schemaKey := "sql/schema-view-test/schema"
@@ -56,7 +60,7 @@ func TestSqlSchemaListTablesAndTableViewFetchRows(t *testing.T) {
 	if !hasTable(tables.GetTables(), "people") {
 		t.Fatalf("tables = %#v, want people", tables.GetTables())
 	}
-	assertGraphQuad(t, ctx, tb.WorldState, schemaKey, s4wave_sql.PredSqlSchemaInDb.String(), dbKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, schemaKey, s4wave_sql.PredSqlSchemaInDb.String(), dbKey)
 
 	// Create a filtered table view and open its resource client.
 	viewKey := "sql/schema-view-test/table-view"
@@ -93,10 +97,10 @@ func TestSqlSchemaListTablesAndTableViewFetchRows(t *testing.T) {
 	if len(rows.GetColumns()) != 1 || rows.GetColumns()[0].GetName() != "name" {
 		t.Fatalf("columns = %#v, want one name column", rows.GetColumns())
 	}
-	if value := singleStringValue(t, rows.GetRowBatches()); value != "ada" {
+	if value := sqltest.SingleString(t, rows.GetRowBatches()); value != "ada" {
 		t.Fatalf("filtered value = %q, want ada", value)
 	}
-	assertGraphQuad(t, ctx, tb.WorldState, viewKey, s4wave_sql.PredSqlTableViewAgainstSchema.String(), schemaKey)
+	sqltest.AssertQuad(t, ctx, tb.WorldState, viewKey, s4wave_sql.PredSqlTableViewAgainstSchema.String(), schemaKey)
 }
 
 func TestSqlTableViewUpdateRowPersistsTypedValue(t *testing.T) {
@@ -110,8 +114,8 @@ func TestSqlTableViewUpdateRowPersistsTypedValue(t *testing.T) {
 
 	// Create and seed the SQL database with the people table.
 	dbKey := "sql/schema-view-update-test/db"
-	createSqlDbObject(t, ctx, tb.WorldState, dbKey)
-	seedSqlDb(t, ctx, tb, dbKey)
+	sqltest.CreateDb(t, ctx, tb.WorldState, dbKey)
+	sqltest.SeedDb(t, ctx, tb, dbKey, peopleTable...)
 
 	// Create the schema object targeting the seeded database.
 	schemaKey := "sql/schema-view-update-test/schema"
@@ -198,26 +202,8 @@ func TestSqlTableViewUpdateRowPersistsTypedValue(t *testing.T) {
 	if rows.GetRowCount() != 1 {
 		t.Fatalf("row count = %d, want 1", rows.GetRowCount())
 	}
-	if value := singleIntValue(t, rows.GetRowBatches()); value != 37 {
+	if value := sqltest.SingleInt(t, rows.GetRowBatches()); value != 37 {
 		t.Fatalf("updated age = %d, want 37", value)
-	}
-}
-
-func createSqlDbObject(t *testing.T, ctx context.Context, ws world.WorldState, objectKey string) {
-	// Create a SQL database object with an empty MySQL root.
-	t.Helper()
-	createdObject, _, err := world.CreateWorldObject(ctx, ws, objectKey, func(bcs *block.Cursor) error {
-		bcs.SetBlock(sql_mysql.NewRootBlock(), true)
-		return nil
-	})
-	world.ReleaseObjectState(createdObject)
-	if err != nil {
-		t.Fatalf("CreateWorldObject(%s): %v", objectKey, err)
-	}
-
-	// Register the created object as a SQL database.
-	if err := world_types.SetObjectType(ctx, ws, objectKey, s4wave_sql_world.SqlDbTypeID); err != nil {
-		t.Fatalf("SetObjectType(%s): %v", objectKey, err)
 	}
 }
 
@@ -277,40 +263,6 @@ func createSqlTableViewObject(
 	}
 }
 
-func seedSqlDb(t *testing.T, ctx context.Context, tb *testbed.Testbed, objectKey string) {
-	// Open the database resource used to seed the SQL fixture.
-	t.Helper()
-	inv, cleanup, err := s4wave_sql_world.SqlDbFactory(
-		ctx,
-		logrus.NewEntry(logrus.New()),
-		tb.Bus,
-		tb.Engine,
-		tb.WorldState,
-		objectKey,
-	)
-	if err != nil {
-		t.Fatalf("SqlDbFactory: %v", err)
-	}
-	defer cleanup()
-
-	// Create the alpha database through its SQL resource.
-	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
-	commitSql(t, ctx, rootTx)
-
-	// Populate the alpha database with the people table and its initial rows.
-	writeTx := openSqlTx(t, ctx, store, true, "/alpha")
-	for _, query := range []string{
-		"CREATE TABLE people (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL, age BIGINT NOT NULL)",
-		"INSERT INTO people (id, name, age) VALUES (1, 'ada', 36)",
-		"INSERT INTO people (id, name, age) VALUES (2, 'bob', 20)",
-	} {
-		execSql(t, ctx, writeTx, query)
-	}
-	commitSql(t, ctx, writeTx)
-}
-
 func openSqlSchemaClient(
 	t *testing.T,
 	ctx context.Context,
@@ -361,42 +313,6 @@ func openSqlTableViewClient(
 	return client, cleanup
 }
 
-func openSqlTx(
-	t *testing.T,
-	ctx context.Context,
-	store hydra_sql.SqlStore,
-	write bool,
-	dsn string,
-) hydra_sql.SqlTransaction {
-	t.Helper()
-	tx, err := store.NewSqlTransaction(ctx, write, dsn)
-	if err != nil {
-		t.Fatalf("NewSqlTransaction(write=%v, dsn=%q): %v", write, dsn, err)
-	}
-	return tx
-}
-
-func execSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction, query string) {
-	t.Helper()
-	ops, err := tx.GetSqlOps(ctx)
-	if err != nil {
-		tx.Discard()
-		t.Fatalf("GetSqlOps: %v", err)
-	}
-	if _, err := ops.ExecContext(ctx, query, nil); err != nil {
-		tx.Discard()
-		t.Fatalf("%s: %v", query, err)
-	}
-}
-
-func commitSql(t *testing.T, ctx context.Context, tx hydra_sql.SqlTransaction) {
-	t.Helper()
-	if err := tx.Commit(ctx); err != nil {
-		tx.Discard()
-		t.Fatalf("Commit: %v", err)
-	}
-}
-
 func hasTable(tables []*s4wave_sql_schema.TableInfo, tableName string) bool {
 	for _, table := range tables {
 		if table.GetName() == tableName {
@@ -404,82 +320,4 @@ func hasTable(tables []*s4wave_sql_schema.TableInfo, tableName string) bool {
 		}
 	}
 	return false
-}
-
-func singleStringValue(t *testing.T, batches []*hydra_sql.RowBatch) string {
-	// Require a single row batch for the string result.
-	t.Helper()
-	if len(batches) != 1 {
-		t.Fatalf("row batches = %d, want 1", len(batches))
-	}
-
-	// Require a single row in the string result batch.
-	rows := batches[0].GetRows()
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d, want 1", len(rows))
-	}
-
-	// Require a single column value in the string result row.
-	values := rows[0].GetValues()
-	if len(values) != 1 {
-		t.Fatalf("values = %d, want 1", len(values))
-	}
-
-	// Decode the string result from its supported SQL value types.
-	switch value := values[0].GetValue().(type) {
-	case *hydra_sql.SqlValue_StrValue:
-		return value.StrValue
-	case *hydra_sql.SqlValue_BlobValue:
-		return string(value.BlobValue)
-	default:
-		t.Fatalf("value = %#v, want string/blob", values[0])
-	}
-
-	return ""
-}
-
-func singleIntValue(t *testing.T, batches []*hydra_sql.RowBatch) int64 {
-	// Require a single row batch for the integer result.
-	t.Helper()
-	if len(batches) != 1 {
-		t.Fatalf("row batches = %d, want 1", len(batches))
-	}
-
-	// Require a single row in the integer result batch.
-	rows := batches[0].GetRows()
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d, want 1", len(rows))
-	}
-
-	// Require a single column value in the integer result row.
-	values := rows[0].GetValues()
-	if len(values) != 1 {
-		t.Fatalf("values = %d, want 1", len(values))
-	}
-
-	// Decode the integer result from its typed SQL value.
-	value, ok := values[0].GetValue().(*hydra_sql.SqlValue_IntValue)
-	if !ok {
-		t.Fatalf("value = %#v, want int", values[0])
-	}
-
-	return value.IntValue
-}
-
-func assertGraphQuad(
-	t *testing.T,
-	ctx context.Context,
-	ws world.WorldState,
-	subject string,
-	predicate string,
-	object string,
-) {
-	t.Helper()
-	quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(subject, predicate, object, ""), 0)
-	if err != nil {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s): %v", subject, predicate, object, err)
-	}
-	if len(quads) != 1 {
-		t.Fatalf("LookupGraphQuads(%s, %s, %s) returned %d quads, want 1", subject, predicate, object, len(quads))
-	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_sql_world "github.com/s4wave/spacewave/sdk/sql/world"
+	"github.com/s4wave/spacewave/sdk/sql/world/sqltest"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
@@ -57,20 +58,20 @@ func TestWorldBackedSqlFirstCommitFromEmptyRootLands(t *testing.T) {
 	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
 
 	// Commit the quickstart database into the initially empty SQL object.
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE quickstart")
-	commitSql(t, ctx, rootTx)
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE quickstart")
+	sqltest.Commit(t, ctx, rootTx)
 
 	// Commit the notes table and its first row.
-	writeTx := openSqlTx(t, ctx, store, true, "/quickstart")
-	execSql(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
-	execSql(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
-	commitSql(t, ctx, writeTx)
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/quickstart")
+	sqltest.Exec(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+	sqltest.Exec(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
+	sqltest.Commit(t, ctx, writeTx)
 
 	// Reopen the World SQL store and verify the first row persisted.
 	finalStore, closeFn := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeFn()
-	readTx := openSqlTx(t, ctx, finalStore, false, "/quickstart")
+	readTx := sqltest.OpenTx(t, ctx, finalStore, false, "/quickstart")
 	defer readTx.Discard()
 	if body := querySingleString(t, ctx, readTx, "SELECT body FROM notes WHERE id = 1"); body != "first" {
 		t.Fatalf("SELECT body = %q, want first", body)
@@ -118,20 +119,20 @@ func TestWorldBackedSqlFirstCommitFromEmptyObjectRefLands(t *testing.T) {
 	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
 
 	// Commit the quickstart database into the initially empty SQL object.
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE quickstart")
-	commitSql(t, ctx, rootTx)
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE quickstart")
+	sqltest.Commit(t, ctx, rootTx)
 
 	// Commit the notes table and its first row.
-	writeTx := openSqlTx(t, ctx, store, true, "/quickstart")
-	execSql(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
-	execSql(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
-	commitSql(t, ctx, writeTx)
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/quickstart")
+	sqltest.Exec(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+	sqltest.Exec(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
+	sqltest.Commit(t, ctx, writeTx)
 
 	// Reopen the World SQL store and verify the first row persisted.
 	finalStore, closeFn := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeFn()
-	readTx := openSqlTx(t, ctx, finalStore, false, "/quickstart")
+	readTx := sqltest.OpenTx(t, ctx, finalStore, false, "/quickstart")
 	defer readTx.Discard()
 	if body := querySingleString(t, ctx, readTx, "SELECT body FROM notes WHERE id = 1"); body != "first" {
 		t.Fatalf("SELECT body = %q, want first", body)
@@ -179,20 +180,20 @@ func TestWorldBackedSqlFirstCommitFromNilRootLands(t *testing.T) {
 	store := sql_rpc_client.NewStore(sql_rpc.NewSRPCSqlClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(inv)))))
 
 	// Commit the quickstart database into the initially empty SQL object.
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE quickstart")
-	commitSql(t, ctx, rootTx)
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE quickstart")
+	sqltest.Commit(t, ctx, rootTx)
 
 	// Commit the notes table and its first row.
-	writeTx := openSqlTx(t, ctx, store, true, "/quickstart")
-	execSql(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
-	execSql(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
-	commitSql(t, ctx, writeTx)
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/quickstart")
+	sqltest.Exec(t, ctx, writeTx, "CREATE TABLE notes (id BIGINT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+	sqltest.Exec(t, ctx, writeTx, "INSERT INTO notes (id, body) VALUES (1, 'first')")
+	sqltest.Commit(t, ctx, writeTx)
 
 	// Reopen the World SQL store and verify the first row persisted.
 	finalStore, closeFn := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeFn()
-	readTx := openSqlTx(t, ctx, finalStore, false, "/quickstart")
+	readTx := sqltest.OpenTx(t, ctx, finalStore, false, "/quickstart")
 	defer readTx.Discard()
 	if body := querySingleString(t, ctx, readTx, "SELECT body FROM notes WHERE id = 1"); body != "first" {
 		t.Fatalf("SELECT body = %q, want first", body)
@@ -336,7 +337,7 @@ func testConcurrentCommitsLand(t *testing.T, format sql_mysql.TableFormat) {
 	// Reopen the SQL World root and verify every committed row.
 	finalStore, cleanup := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer cleanup()
-	readTx := openSqlTx(t, ctx, finalStore, false, "/alpha")
+	readTx := sqltest.OpenTx(t, ctx, finalStore, false, "/alpha")
 	defer readTx.Discard()
 	for _, res := range successes {
 		name := querySingleString(t, ctx, readTx, "SELECT name FROM soak WHERE id = "+strconv.Itoa(res.id))
@@ -423,7 +424,7 @@ func TestWorldBackedSqlLoadTable(t *testing.T) {
 	second, closeSecond := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeSecond()
 	load := func(store hydra_sql.SqlStore, prefix string) error {
-		tx := openSqlTx(t, ctx, store, true, "/alpha")
+		tx := sqltest.OpenTx(t, ctx, store, true, "/alpha")
 		defer tx.Discard()
 		err := tx.(sql_mysql.TableLoader).LoadTable(ctx, "alpha", "soak", func(yield func(sql.Row, error) bool) {
 			for id := range int64(1000) {
@@ -447,7 +448,7 @@ func TestWorldBackedSqlLoadTable(t *testing.T) {
 	}
 	final, closeFinal := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeFinal()
-	tx := openSqlTx(t, ctx, final, false, "/alpha")
+	tx := sqltest.OpenTx(t, ctx, final, false, "/alpha")
 	defer tx.Discard()
 	if name := querySingleString(t, ctx, tx, "SELECT name FROM soak WHERE id = 999"); name != "first-999" {
 		t.Fatalf("name = %q, want first-999", name)
@@ -471,17 +472,17 @@ func TestWorldBackedSqlChangedRows(t *testing.T) {
 	writer, closeWriter := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeWriter()
 	write := func(statement string) {
-		tx := openSqlTx(t, ctx, writer, true, "/alpha")
+		tx := sqltest.OpenTx(t, ctx, writer, true, "/alpha")
 		defer tx.Discard()
-		execSql(t, ctx, tx, statement)
-		commitSql(t, ctx, tx)
+		sqltest.Exec(t, ctx, tx, statement)
+		sqltest.Commit(t, ctx, tx)
 	}
 	write("INSERT INTO soak VALUES (1, 'one')")
 
 	// Keep the root one reader saw, then commit from the writer.
 	before, closeBefore := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeBefore()
-	kept := openSqlTx(t, ctx, before, false, "/alpha")
+	kept := sqltest.OpenTx(t, ctx, before, false, "/alpha")
 	older := kept.(sql_mysql.ChangeReader).RootRef()
 	kept.Discard()
 	write("UPDATE soak SET name = 'changed' WHERE id = 1")
@@ -490,7 +491,7 @@ func TestWorldBackedSqlChangedRows(t *testing.T) {
 	// Read the changes from a store opened later.
 	after, closeAfter := openWorldBackedSql(t, ctx, tb.WorldState, objectKey)
 	defer closeAfter()
-	tx := openSqlTx(t, ctx, after, false, "/alpha")
+	tx := sqltest.OpenTx(t, ctx, after, false, "/alpha")
 	defer tx.Discard()
 	var changes []sql_mysql.RowChange
 	for change, err := range tx.(sql_mysql.ChangeReader).ChangedRows(ctx, older, "alpha", "soak") {
@@ -522,12 +523,12 @@ func seedConcurrentSqlTable(
 		t.Fatal(err)
 	}
 	defer store.Close()
-	rootTx := openSqlTx(t, ctx, store, true, "")
-	execSql(t, ctx, rootTx, "CREATE DATABASE alpha")
-	commitSql(t, ctx, rootTx)
+	rootTx := sqltest.OpenTx(t, ctx, store, true, "")
+	sqltest.Exec(t, ctx, rootTx, "CREATE DATABASE alpha")
+	sqltest.Commit(t, ctx, rootTx)
 
 	// Commit the soak table for the concurrent inserts.
-	writeTx := openSqlTx(t, ctx, store, true, "/alpha")
-	execSql(t, ctx, writeTx, "CREATE TABLE soak (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
-	commitSql(t, ctx, writeTx)
+	writeTx := sqltest.OpenTx(t, ctx, store, true, "/alpha")
+	sqltest.Exec(t, ctx, writeTx, "CREATE TABLE soak (id BIGINT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+	sqltest.Commit(t, ctx, writeTx)
 }
