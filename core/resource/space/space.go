@@ -234,18 +234,25 @@ func waitSpaceStateChange(
 		settingsDone <- world.WaitObjectChange(waitCtx, ws, seen)
 		cancel()
 	}()
-	_, _ = soStateCtr.WaitValueChange(waitCtx, soState, nil)
+	_, soErr := soStateCtr.WaitValueChange(waitCtx, soState, nil)
 	cancel()
-
-	// Report a failed settings wait, or the end of ctx.
 	err := <-settingsDone
-	if err != nil && !errors.Is(err, context.Canceled) {
-		return false, err
-	}
+
+	// Report the end of ctx, or a change of the settings object.
 	if cerr := ctx.Err(); cerr != nil {
 		return false, cerr
 	}
-	return err == nil, nil
+	if err == nil {
+		return true, nil
+	}
+
+	// A SharedObject state change canceled the settings wait. Any other error
+	// is the wait's own, including the cancellation a closed World returns,
+	// which would end every later wait at once.
+	if soErr == nil && errors.Is(err, context.Canceled) {
+		return false, nil
+	}
+	return false, err
 }
 
 // WatchSpaceSharingState watches the sharing snapshot for the space.
