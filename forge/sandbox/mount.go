@@ -2,6 +2,7 @@ package forge_sandbox
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -34,6 +35,14 @@ func validateMounts(mounts []*Mount) error {
 		}
 		if m.GetKind() != MountKind_MOUNT_KIND_TMPFS && strings.TrimSpace(m.GetSource()) == "" {
 			return errors.Errorf("sandbox: mount source is required for target %q", m.GetTarget())
+		}
+
+		// Refuse a second UnixFS mount of one target, since a backend finds a
+		// mount's cursor by its target.
+		if m.GetKind() == MountKind_MOUNT_KIND_UNIXFS && slices.ContainsFunc(mounts[:i], func(other *Mount) bool {
+			return other.GetKind() == MountKind_MOUNT_KIND_UNIXFS && path.Clean(other.GetTarget()) == path.Clean(m.GetTarget())
+		}) {
+			return errors.Errorf("sandbox: target %q is already mounted", m.GetTarget())
 		}
 	}
 	return nil

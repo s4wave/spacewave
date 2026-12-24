@@ -20,8 +20,9 @@ func newGroupAttr() *syscall.SysProcAttr {
 // awaitExit blocks until the child pid exits and leaves it unreaped, so its
 // process group ID cannot be reused yet.
 func awaitExit(pid int) {
+	var info unix.Siginfo
 	for {
-		if err := unix.Waitid(unix.P_PID, pid, nil, unix.WEXITED|unix.WNOWAIT, nil); err != unix.EINTR {
+		if err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil); err != unix.EINTR {
 			return
 		}
 	}

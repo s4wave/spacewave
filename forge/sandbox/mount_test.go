@@ -69,6 +69,12 @@ func TestCacheMountValidation(t *testing.T) {
 		{name: "cache on host bind", refused: "not a cache mount", mounts: []*forge_sandbox.Mount{edit(func(m *forge_sandbox.Mount) {
 			m.Kind, m.Source = forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, "/data"
 		})}},
+		{name: "two unixfs mounts", mounts: []*forge_sandbox.Mount{workdir, {
+			Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/work", Target: "/other",
+		}}},
+		{name: "same unixfs target", refused: "already mounted", mounts: []*forge_sandbox.Mount{workdir, {
+			Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/other", Target: "/work/",
+		}}},
 		{name: "unknown kind", refused: "unknown mount kind", mounts: []*forge_sandbox.Mount{{Kind: 99, Source: "/etc", Target: "/data"}}},
 	} {
 		// Validate a spec that is valid apart from its mounts.

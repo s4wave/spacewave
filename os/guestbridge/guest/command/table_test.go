@@ -177,6 +177,20 @@ func TestStdinOffsets(t *testing.T) {
 	}
 }
 
+// TestStdinLeavesRequestUnchanged checks that queued input never lands in the
+// memory of the start request.
+func TestStdinLeavesRequestUnchanged(t *testing.T) {
+	// Give the request's input spare capacity that belongs to its caller.
+	buf := []byte("abcd")
+	j := newJob(&sandbox_command.StartCommandRequest{CommandId: "a", Stdin: buf[:2], Interactive: true}, 1)
+	if _, err := j.writeStdin(t.Context(), 2, []byte("xy"), false); err != nil {
+		t.Fatal(err)
+	}
+	if string(buf) != "abcd" || string(j.stdin) != "abxy" {
+		t.Fatalf("caller's input %q, queued %q", buf, j.stdin)
+	}
+}
+
 // TestStdinBackpressure checks that input waits while a command does not read,
 // and that ending the call withdraws only that call's input.
 func TestStdinBackpressure(t *testing.T) {

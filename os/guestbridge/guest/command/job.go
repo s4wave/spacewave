@@ -70,7 +70,7 @@ func newJob(req *sandbox_command.StartCommandRequest, seq uint64) *job {
 	return &job{
 		req:         req,
 		seq:         seq,
-		stdin:       req.GetStdin(),
+		stdin:       slices.Clone(req.GetStdin()),
 		stdinBytes:  uint64(len(req.GetStdin())),
 		stdinClosed: !req.GetInteractive(),
 	}
