@@ -726,6 +726,17 @@ func TestLocalMergeLeavesSpaceCreatedOnTarget(t *testing.T) {
 	}
 }
 
+// errCleanupRefused is the error of failingCleanup.
+var errCleanupRefused = errors.New("space delete refused")
+
+// failingCleanup is a source that deletes no Space.
+type failingCleanup struct{}
+
+// DeleteSharedObject refuses the delete.
+func (failingCleanup) DeleteSharedObject(context.Context, string) error {
+	return errCleanupRefused
+}
+
 // TestLocalMergeCleanup verifies that Merge and Migrate keep the source when
 // they cannot move all of it, and that a Merge that moves every Space deletes
 // the source SOs. The account delete that follows is the session package's.
@@ -785,6 +796,19 @@ func TestLocalMergeCleanup(t *testing.T) {
 	})
 	if err := migrate.Execute(ctx); err == nil {
 		t.Fatal("expected Migrate to fail when the identity copy fails")
+	}
+	expectSourceSOs(3)
+
+	// A Merge that cannot delete a Space fails and keeps the source account.
+	refused := provider_transfer.NewTransfer(le, provider_transfer.TransferMode_TransferMode_MERGE, src, tgt, ownerKey(ctx, t, tgtAcc), 1, 2, &provider_transfer.TransferOptions{
+		Cleanup: failingCleanup{},
+		DeleteSource: func(context.Context) error {
+			t.Fatal("deleted the source account after a Space delete failed")
+			return nil
+		},
+	})
+	if err := refused.Execute(ctx); !errors.Is(err, errCleanupRefused) {
+		t.Fatalf("merge with a failing Space delete = %v, want %v", err, errCleanupRefused)
 	}
 	expectSourceSOs(3)
 

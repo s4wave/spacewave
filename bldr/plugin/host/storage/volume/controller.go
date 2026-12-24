@@ -2,8 +2,8 @@ package bldr_plugin_host_storage_volume
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -64,13 +64,8 @@ func NewFactory(b bus.Bus) controller.Factory {
 func (c *Controller) Execute(ctx context.Context) error {
 	// Start the storage volume on the plugin host.
 	storageVolumeID := c.GetConfig().GetStorageVolumeId()
-	hostStorageID := c.GetConfig().GetStorageId()
-	if hostStorageID == "" {
-		hostStorageID = "default"
-	}
-	hostName := base64.RawURLEncoding.EncodeToString([]byte(hostStorageID)) + "/" +
-		base64.RawURLEncoding.EncodeToString([]byte(storageVolumeID))
-	hostVolumeID := "sv-" + hostName
+	hostStorageID := bldr_plugin.ResolveHostStorageID(c.GetConfig().GetStorageId())
+	hostVolumeID := bldr_plugin.HostStorageVolumeID(hostStorageID, storageVolumeID)
 
 	// Clone the volume config for the host storage volume.
 	hostVolumeConf := c.GetConfig().GetVolumeConfig().CloneVT()
@@ -95,7 +90,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 
 	// Configure the volume rpc server for the host volume.
-	hostStorageVolumeServiceID := hostName + "/" + volume_rpc.SRPCAccessVolumesServiceID
+	hostStorageVolumeServiceID := strings.TrimPrefix(hostVolumeID, bldr_plugin.HostStorageVolumeIDPrefix) + "/" + volume_rpc.SRPCAccessVolumesServiceID
 	hostStorageVolumeRpcServerConf := &volume_rpc_server.Config{
 		ServiceId:        hostStorageVolumeServiceID,
 		VolumeIdList:     []string{hostVolumeID},

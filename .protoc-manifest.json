@@ -269,6 +269,24 @@
         }
       }
     },
+    "336ce980640bdda633808e40fad58dfeebf7019f95bcebd506394ce1bc5e59a3": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/bldr/plugin": {
+          "hash": "3bc2235f8dc8df201ca67be87389b1aa70766bb8b316ca7f418e1d24ea9efb35",
+          "generatedFiles": [
+            "bldr/plugin/plugin.pb.go",
+            "bldr/plugin/plugin.pb.ts",
+            "bldr/plugin/plugin_srpc.pb.go",
+            "bldr/plugin/plugin_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "bldr/plugin/plugin.proto"
+          ]
+        }
+      }
+    },
     "439fb970836e3281500299187294a26ad65318aadf1ec5167a3e7c9a34e094f8": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -886,7 +904,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/plugin": {
-          "hash": "57bb93e231df240b936ac8c749802a1edaf11c83946c9493352bd2ae66ee4bd6",
+          "hash": "3bc2235f8dc8df201ca67be87389b1aa70766bb8b316ca7f418e1d24ea9efb35",
           "generatedFiles": [
             "bldr/plugin/plugin.pb.go",
             "bldr/plugin/plugin.pb.ts",

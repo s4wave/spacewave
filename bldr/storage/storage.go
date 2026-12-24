@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
@@ -20,5 +22,5 @@ type Storage interface {
 	BuildVolumeConfig(id string, baseVolCtrlConf *volume_controller.Config) (config.Config, error)
 	// DeleteVolume removes the backing store for the given volume ID.
 	// The volume must be closed before calling this.
-	DeleteVolume(id string) error
+	DeleteVolume(ctx context.Context, id string) error
 }

@@ -77,7 +77,7 @@ func (s *InmemStorage) BuildVolumeConfig(id string, baseVolCtrlConf *volume_cont
 
 // DeleteVolume drops the data for the volume id.
 // The volume must be closed before calling this.
-func (s *InmemStorage) DeleteVolume(id string) error {
+func (s *InmemStorage) DeleteVolume(ctx context.Context, id string) error {
 	s.mtx.Lock()
 	delete(s.volumes, id)
 	s.mtx.Unlock()

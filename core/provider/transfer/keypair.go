@@ -87,7 +87,9 @@ func RekeyAutoUnlockSessions(
 	return TransferKeypair(ctx, source, target)
 }
 
-// rekeyAutoUnlockStore re-encrypts every auto-unlock /pk entry in objStore.
+// rekeyAutoUnlockStore re-encrypts every auto-unlock /pk entry in objStore. It
+// keeps an entry that newStorageKey already opens, so a transfer that failed
+// after an earlier call can run again.
 func rekeyAutoUnlockStore(
 	ctx context.Context,
 	objStore interface {
@@ -140,6 +142,10 @@ func rekeyAutoUnlockStore(
 			for _, e := range entries {
 				plain, err := session_lock.DecryptAutoUnlock(oldStorageKey, e.val)
 				if err != nil {
+					if done, doneErr := session_lock.DecryptAutoUnlock(newStorageKey, e.val); doneErr == nil {
+						scrub.Scrub(done)
+						continue
+					}
 					return errors.Wrap(err, "decrypt target auto-unlock key")
 				}
 				enc, err := session_lock.EncryptAutoUnlock(newStorageKey, plain)

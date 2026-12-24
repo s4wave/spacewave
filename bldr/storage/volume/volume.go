@@ -115,7 +115,7 @@ func DeleteVolume(ctx context.Context, b bus.Bus, conf *Config) error {
 	}
 
 	// Remove its backing store.
-	if err := st.DeleteVolume(conf.GetStorageVolumeId()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := st.DeleteVolume(ctx, conf.GetStorageVolumeId()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

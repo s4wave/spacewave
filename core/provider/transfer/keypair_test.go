@@ -106,9 +106,12 @@ func TestRekeyAutoUnlockSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Rekey the target's auto-unlock sessions and migrate the source keypair.
-	if err := provider_transfer.RekeyAutoUnlockSessions(ctx, tgtTb.Bus, objStoreID, srcTb.Volume, tgtTb.Volume); err != nil {
-		t.Fatal(err)
+	// Rekey the target's auto-unlock sessions and migrate the source keypair,
+	// twice as a transfer that failed later and ran again does.
+	for range 2 {
+		if err := provider_transfer.RekeyAutoUnlockSessions(ctx, tgtTb.Bus, objStoreID, srcTb.Volume, tgtTb.Volume); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Verify the stored session key decrypts under the source volume's storage key.
