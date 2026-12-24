@@ -328,7 +328,7 @@ export const lazy = () => import('./lazy.ts')
 		conf.ManifestMeta.Rev = selected.GetRev()
 
 		// Build offline using the existing dependency blocks and manifest interface.
-		target, err := NewRepositoryCompiler(t.Context(), le, tb.GetBus(), source, dependencies, config, 1<<20)
+		target, err := NewRepositoryCompiler(t.Context(), le, tb.GetBus(), source, dependencies, config, 1<<20, []byte("export const createPluginEntrypoint = (conf) => [\"carried-entrypoint\", conf];"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,10 +357,13 @@ export const lazy = () => import('./lazy.ts')
 			if err != nil {
 				return err
 			}
-			for _, want := range []string{"createPluginEntrypoint", "@aptre/bldr/plugin-entrypoint", "/assets/modules/0.mjs", "modules/1.mjs", "modules/1.css"} {
+			for _, want := range []string{"createPluginEntrypoint", "carried-entrypoint", "/assets/modules/0.mjs", "modules/1.mjs", "modules/1.css"} {
 				if !strings.Contains(string(code), want) {
 					return errors.Errorf("repository entrypoint is missing %s", want)
 				}
+			}
+			if strings.Contains(string(code), strconv.Quote(EntrypointSpecifier)) {
+				return errors.New("repository entrypoint imports a module the plugin host cannot resolve")
 			}
 
 			// Keep verified npm code bundled while shared React and SDK imports remain external.

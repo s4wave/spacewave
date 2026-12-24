@@ -98,7 +98,13 @@ type buildPluginHandler struct {
 // NewBuildPluginHandlerWithBus binds the build to the execution's World capability.
 // The bus supplies the assigned device's network transport for live authoring.
 func NewBuildPluginHandlerWithBus(ctx context.Context, b bus.Bus, le *logrus.Entry, ws world.WorldState, handle forge_target.ExecControllerHandle, inputs forge_target.InputMap, data []byte) (Handler, error) {
-	return NewBuildPluginHandlerWithRepositoryCompiler(ctx, b, le, ws, handle, inputs, data, esbuild.NewRepositoryCompiler)
+	return NewBuildPluginHandlerWithRepositoryCompiler(ctx, b, le, ws, handle, inputs, data, newRepositoryCompiler)
+}
+
+// newRepositoryCompiler constructs the repository target with the entrypoint
+// bundle this build carries.
+func newRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64) (builder.Controller, error) {
+	return esbuild.NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, carried.Modules()[esbuild.EntrypointSpecifier])
 }
 
 // NewBuildPluginHandlerWithRepositoryCompiler binds the handler with an on-demand

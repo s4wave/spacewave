@@ -24,7 +24,6 @@ import (
 	builder "github.com/s4wave/spacewave/bldr/manifest/builder"
 	"github.com/s4wave/spacewave/bldr/manifest/builder/resultworld"
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
-	"github.com/s4wave/spacewave/bldr/plugin/compiler/esbuild"
 	js "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	validate "github.com/s4wave/spacewave/bldr/project/validate"
 	"github.com/s4wave/spacewave/db/block"
@@ -160,7 +159,7 @@ manifest("acme-fixture", builder="bldr/plugin/compiler/js", description="Pinned 
 	loads := 0
 	load := func(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, deps kvtx.TxOps, plugin *js.Config, bound int64) (builder.Controller, error) {
 		loads++
-		return esbuild.NewRepositoryCompiler(ctx, le, b, source, deps, plugin, bound)
+		return newRepositoryCompiler(ctx, le, b, source, deps, plugin, bound)
 	}
 	config := []byte(`{"manifest_id":"acme-fixture","config_path":"bldr.star","platform_id":"js","milli_cpu":1000,"memory_bytes":1073741824}`)
 	inputs := forge_target.InputMap{
@@ -213,7 +212,10 @@ manifest("acme-fixture", builder="bldr/plugin/compiler/js", description="Pinned 
 			if err != nil {
 				return err
 			}
-			if !strings.Contains(string(entry), "createPluginEntrypoint") || !strings.Contains(string(module), "verified-block-only-value") {
+			if strings.Contains(string(entry), `"@aptre/bldr/plugin-entrypoint"`) {
+				return errors.New("the entrypoint imports a module the plugin host cannot resolve")
+			}
+			if !strings.Contains(string(entry), "/assets/modules/0.mjs") || !strings.Contains(string(module), "verified-block-only-value") {
 				return errors.New("handler did not publish the esbuild repository output")
 			}
 			return nil

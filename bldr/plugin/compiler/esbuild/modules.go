@@ -129,6 +129,15 @@ func NewModulesWithOptions(ctx context.Context, source fs.FS, dependencies kvtx.
 	}
 }
 
+// carry bundles data for each later import of specifier. Call it between
+// compiles, so that a project's own imports resolve without it.
+func (m *Modules) carry(specifier string, data []byte) {
+	if m.carried == nil {
+		m.carried = make(map[string][]byte, 1)
+	}
+	m.carried[specifier] = data
+}
+
 // Plugin supplies esbuild's reads and resolution without falling through to disk.
 func (m *Modules) Plugin() api.Plugin {
 	return api.Plugin{Name: "block-modules", Setup: func(build api.PluginBuild) {

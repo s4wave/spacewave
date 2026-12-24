@@ -36,6 +36,9 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// EntrypointSpecifier names the Bldr module that starts a repository's modules.
+const EntrypointSpecifier = "@aptre/bldr/plugin-entrypoint"
+
 // Compiler is a manifest build target backed by source and dependency blocks.
 // It borrows immutable source, config and verified dependency inputs from its
 // caller, which retains them until every BuildManifest call returns. Each call
@@ -53,6 +56,9 @@ type Compiler struct {
 	config *Config
 	// repository configures Bldr's shared plugin entrypoint when building modules.
 	repository *js.Config
+	// entrypoint is the self-contained bundle of EntrypointSpecifier that a
+	// repository build includes, because the plugin host resolves no bare import.
+	entrypoint []byte
 	// moduleOpts carries optional virtual source files and embedded carried SDK bundles.
 	moduleOpts *ModulesOptions
 }
@@ -70,7 +76,8 @@ func NewCompiler(le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependenc
 // NewRepositoryCompiler is the deferred compiler boundary for validated
 // projects. Each module becomes an asset. The host's Bldr entrypoint starts
 // backend modules and configures frontend views with the existing lifecycle.
-func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64) (builder.Controller, error) {
+// entrypoint is the self-contained bundle of EntrypointSpecifier.
+func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64, entrypoint []byte) (builder.Controller, error) {
 	// Preserve the module order so entrypoint configuration and output paths agree.
 	conf := &Config{
 		Entrypoint: "plugin.mjs", WebPkgs: plugin.GetWebPkgs(), MaxExpandedSize: maxExpandedSize,
@@ -91,7 +98,7 @@ func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, sou
 	if err := conf.Validate(); err != nil {
 		return nil, err
 	}
-	return &Compiler{le: le, bus: b, source: source, dependencies: dependencies, config: conf, repository: plugin.CloneVT()}, nil
+	return &Compiler{le: le, bus: b, source: source, dependencies: dependencies, config: conf, repository: plugin.CloneVT(), entrypoint: entrypoint}, nil
 }
 
 // NewSpaceAppCompiler constructs a compiler for a validated two-file Space app
@@ -99,7 +106,7 @@ func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, sou
 // from embedded memory with zero disk writes.
 func NewSpaceAppCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64, opts *ModulesOptions) (builder.Controller, error) {
 	// Reuse the repository module layout and attach the Space app module options.
-	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize)
+	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, opts.Carried[EntrypointSpecifier])
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +183,7 @@ func (c *Compiler) BuildManifest(ctx context.Context, args *builder.BuildManifes
 		if err != nil {
 			return nil, err
 		}
+		modules.carry(EntrypointSpecifier, c.entrypoint)
 		if err := c.compile(ctx, modules, nil, &api.StdinOptions{Contents: entrypoint, Loader: api.LoaderJS}, dist, minify, sourcemaps); err != nil {
 			return nil, err
 		}
@@ -343,7 +351,7 @@ func (c *Compiler) repositoryEntrypoint(assets billy.Filesystem) (string, error)
 	if err != nil {
 		return "", err
 	}
-	return `import {createPluginEntrypoint} from "@aptre/bldr/plugin-entrypoint"; export default createPluginEntrypoint(` + string(data) + ");", nil
+	return `import {createPluginEntrypoint} from "` + EntrypointSpecifier + `"; export default createPluginEntrypoint(` + string(data) + ");", nil
 }
 
 // HandleDirective resolves no directives. The build system invokes
