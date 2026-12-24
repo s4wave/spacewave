@@ -217,7 +217,7 @@ describe('GetStarted browser layout', () => {
     const community = page
       .getByRole('button', { name: 'the community' })
       .element()
-    const productValue = page.getByText(/local-first/).element()
+    const productValue = page.getByText(/stored on this device/).element()
     const landingSurface = document.querySelector(
       '[data-testid="landing-hierarchy-host"]',
     )?.firstElementChild

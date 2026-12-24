@@ -74,7 +74,7 @@ export function GetStartedSection({
           {/* Description Section */}
           <div className="text-foreground-alt text-center">
             <p className="text-xs">
-              local-first, end-to-end encrypted,{' '}
+              stored on this device, end-to-end encrypted,{' '}
               <span className="text-white">no account required</span>
             </p>
           </div>
