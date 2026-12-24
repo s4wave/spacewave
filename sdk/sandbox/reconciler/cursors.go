@@ -6,22 +6,27 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
+	git_world "github.com/s4wave/spacewave/db/git/world"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	git_repofs "github.com/s4wave/spacewave/sdk/git/repofs"
+	s4wave_git_world "github.com/s4wave/spacewave/sdk/git/world"
 )
 
-// sandboxCursors holds the Space UnixFS cursors one sandbox run reads: its
-// root and each MOUNT_KIND_UNIXFS mount. The reconciler owns them for the
-// lifetime of the run and releases them after the runtime stops.
+// sandboxCursors holds the Space cursors one sandbox run reads: its root and
+// each MOUNT_KIND_UNIXFS and MOUNT_KIND_GIT_DIR mount. The reconciler owns them
+// for the lifetime of the run and releases them after the runtime stops.
 type sandboxCursors struct {
 	// root is the SandboxRoot UnixFS object cursor, nil for other roots.
 	root unixfs.FSCursor
-	// mounts maps each UnixFS mount target to its cursor.
+	// mounts maps the target of each mount to its cursor.
 	mounts map[string]unixfs.FSCursor
 	// watched lists the cursor of each UnixFS mount with the object it follows.
 	watched []watchedMount
+	// git executes the Git RPCs of the writable Git mount, nil without one.
+	git *s4wave_git_world.WorktreeRPC
 }
 
 // watchedMount is one UnixFS mount's cursor, which follows its World object.
@@ -81,6 +86,14 @@ func (m *watchedMount) waitCurrent(ctx context.Context, ws world.WorldState) err
 	return m.cursor.WaitObjectRev(ctx, rev)
 }
 
+// addMount records the cursor mounted at target.
+func (c *sandboxCursors) addMount(target string, cursor unixfs.FSCursor) {
+	if c.mounts == nil {
+		c.mounts = make(map[string]unixfs.FSCursor)
+	}
+	c.mounts[target] = cursor
+}
+
 // release releases every cursor. Safe on nil.
 func (c *sandboxCursors) release() {
 	if c == nil {
@@ -101,10 +114,13 @@ func (c *sandboxCursors) apply(req *forge_sandbox.StartRequest) {
 	}
 	req.RootCursor = c.root
 	req.MountCursors = c.mounts
+	if c.git != nil {
+		req.GitRPC = c.git.Call
+	}
 }
 
-// resolveMounts opens what spec mounts: its Space UnixFS objects, which the
-// caller releases after the run, and its caches on this host.
+// resolveMounts opens what spec mounts: its Space objects, which the caller
+// releases after the run, and its caches on this host.
 func (r *Reconciler) resolveMounts(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*sandboxCursors, map[string]string, error) {
 	// Resolve the caches first, since they hold nothing to release.
 	cacheDirs, err := r.resolveCacheDirs(ctx, spec)
@@ -118,8 +134,8 @@ func (r *Reconciler) resolveMounts(ctx context.Context, spec *forge_sandbox.Sand
 	return cursors, cacheDirs, nil
 }
 
-// resolveCursors opens the Space UnixFS objects spec names as its root and as
-// UnixFS mounts. The root is read-only here: backends layer their own
+// resolveCursors opens the Space objects spec names as its root and as UnixFS
+// and Git mounts. The root is read-only here: backends layer their own
 // copy-on-write overlay over it. A writable mount writes through FSWriter as
 // World ops authored by the Worker peer. Every mount follows its object, so a
 // command can wait for a World revision. Opening a cursor is lazy, so this costs
@@ -136,12 +152,21 @@ func (r *Reconciler) resolveCursors(ctx context.Context, spec *forge_sandbox.San
 		out.root = unixfs_world.NewFSCursor(r.le, r.ws, key, fsType, nil, false)
 	}
 
-	// Resolve each UnixFS mount by its target.
+	// Resolve each UnixFS and Git mount by its target.
 	for _, m := range spec.GetMounts() {
+		key := m.GetSource()
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR {
+			if err := r.resolveGitMount(ctx, m, out); err != nil {
+				out.release()
+				return nil, errors.Wrapf(err, "sandbox mount %s", m.GetTarget())
+			}
+			continue
+		}
 		if m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
 			continue
 		}
-		key := m.GetSource()
+
+		// Open the UnixFS object, writable unless the mount is read-only.
 		fsType, err := r.lookupFsType(ctx, key)
 		if err != nil {
 			out.release()
@@ -153,13 +178,29 @@ func (r *Reconciler) resolveCursors(ctx context.Context, spec *forge_sandbox.San
 		} else {
 			cursor, _ = unixfs_world.NewFSCursorWithWriter(ctx, r.le, r.ws, key, fsType, r.peerID)
 		}
-		if out.mounts == nil {
-			out.mounts = make(map[string]unixfs.FSCursor)
-		}
-		out.mounts[m.GetTarget()] = cursor
+		out.addMount(m.GetTarget(), cursor)
 		out.watched = append(out.watched, watchedMount{key: key, cursor: cursor})
 	}
 	return out, nil
+}
+
+// resolveGitMount opens the .git directory of the git/worktree object that m
+// names and adds it to out, with the Git RPCs of the worktree unless m is
+// read-only. The cursor follows the worktree until it is released, even after
+// ctx ends.
+func (r *Reconciler) resolveGitMount(ctx context.Context, m *forge_sandbox.Mount, out *sandboxCursors) error {
+	// Refuse a missing object or another type now, not at the first read.
+	key := m.GetSource()
+	if _, err := git_world.WorktreeLookupRepoKey(ctx, r.ws, key); err != nil {
+		return err
+	}
+
+	// Serve the directory, and the RPCs that change what it shows.
+	out.addMount(m.GetTarget(), git_repofs.NewWorktreeFSCursor(context.WithoutCancel(ctx), r.ws, key))
+	if !m.GetReadOnly() {
+		out.git = s4wave_git_world.NewWorktreeRPC(r.le, r.b, r.engine, r.ws, key)
+	}
+	return nil
 }
 
 // lookupFsType returns the UnixFS type of the World object key, failing when

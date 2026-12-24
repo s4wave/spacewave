@@ -232,6 +232,9 @@ func BuildLaunchPlan(
 		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
 			return nil, errors.Wrapf(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount UnixFS keys (%s); use s4fs-ns", m.GetTarget())
 		}
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR {
+			return nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount Git worktrees; use s4fs-ns")
+		}
 		if m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND && m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN {
 			continue
 		}

@@ -1,6 +1,7 @@
 package forge_sandbox
 
 import (
+	"context"
 	"io"
 
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -24,12 +25,17 @@ type StartRequest struct {
 	// RootCursor optionally supplies a pre-resolved UnixFS or OCI root cursor
 	// for backends that stream roots lazily (such as s4fs-ns).
 	RootCursor unixfs.FSCursor
-	// MountCursors maps each MOUNT_KIND_UNIXFS mount's target to its resolved
-	// cursor. The caller owns the cursors and releases them after Stop.
+	// MountCursors maps the target of each MOUNT_KIND_UNIXFS and
+	// MOUNT_KIND_GIT_DIR mount to its resolved cursor. The caller owns the
+	// cursors and releases them after Stop.
 	MountCursors map[string]unixfs.FSCursor
 	// CacheDirs maps each MOUNT_KIND_CACHE mount's target to the host directory
 	// the Worker keeps for it. A backend refuses a cache mount without one.
 	CacheDirs map[string]string
+	// GitRPC executes the Git RPCs of the sandbox's writable
+	// MOUNT_KIND_GIT_DIR mount. The runtime serves it to the sandbox under
+	// SpaceID. Nil serves none.
+	GitRPC func(ctx context.Context, serviceID, methodID string, payload []byte) ([]byte, error)
 	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
 	// backends that support OverlayFSCursor.
 	UpperCursor unixfs.FSCursor

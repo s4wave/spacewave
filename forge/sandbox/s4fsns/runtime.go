@@ -244,17 +244,20 @@ func (r *Runtime) startInstance(
 	}
 
 	// Own a host directory for the GuestBridge socket outside the s4fs root and
-	// bind it at GuestBridgeRunDir, so the host dials a host inode. The workload
-	// writes to it, so its files get no special rights.
+	// bind it at GuestBridgeRunDir, so the host dials a host inode. The Git
+	// socket lives there too. The workload writes to it, so its files get no
+	// special rights.
 	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
 	var runDir string
-	if bridgeSocket == "" {
+	if bridgeSocket == "" || req.GitRPC != nil {
 		runDir = mountDir + ".run"
 		if err := os.Mkdir(runDir, 0o700); err != nil {
 			removeInstanceDirs(mountDir, "")
 			return nil, errors.Wrap(err, "create s4fs-ns run directory")
 		}
-		bridgeSocket = filepath.Join(runDir, GuestBridgeSocketName)
+		if bridgeSocket == "" {
+			bridgeSocket = filepath.Join(runDir, GuestBridgeSocketName)
+		}
 		containerSpec.Mounts = append(containerSpec.Mounts, os_container.MountSpec{
 			Source:      runDir,
 			Target:      GuestBridgeRunDir,
@@ -298,6 +301,14 @@ func (r *Runtime) startInstance(
 		done:                make(chan struct{}),
 		parentCheckpointKey: parentCheckpointKey,
 	}
+	if err := inst.serveGit(runCtx, req); err != nil {
+		cancel()
+		if overlay != nil && restoredOverlay == nil {
+			overlay.Release()
+		}
+		removeInstanceDirs(mountDir, runDir)
+		return nil, err
+	}
 	r.mtx.Lock()
 	r.instances[req.RuntimeID] = inst
 	r.mtx.Unlock()
@@ -340,6 +351,29 @@ func (r *Runtime) startInstance(
 			}
 		},
 	}, nil
+}
+
+// serveGit serves req.GitRPC on a socket in the run directory until ctx is
+// canceled. The socket is open to the host user that runs the container, which
+// is root inside it. It does nothing when the sandbox has no Git RPCs.
+func (i *instance) serveGit(ctx context.Context, req *forge_sandbox.StartRequest) error {
+	// Require the Space that the guest must name in each call.
+	if req.GitRPC == nil {
+		return nil
+	}
+	if strings.TrimSpace(req.SpaceID) == "" {
+		return errors.New("s4fs-ns: a writable git mount requires the space id")
+	}
+
+	// Listen before the workload starts, so its first command can connect.
+	addr := &guestbridge.Address{Kind: guestbridge.TransportUnix, SocketPath: filepath.Join(i.runDir, filepath.Base(guestbridge.GitSocketPath))}
+	ln, err := addr.Listen()
+	if err != nil {
+		return err
+	}
+	server := guestbridge_host.NewSpaceServer(guestbridge.NewSpaceScope(req.SpaceID, nil, req.GitRPC))
+	go func() { _ = server.ServeListener(ctx, ln) }()
+	return nil
 }
 
 // Stop cancels the running s4fs-ns container, waits for os/container's
@@ -782,16 +816,16 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 				Tmpfs:    true,
 			})
 			continue
-		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS:
+		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR:
 			cursor := req.MountCursors[m.GetTarget()]
 			if cursor == nil {
-				return nil, errors.Errorf("s4fs-ns: unixfs mount %s was not resolved", m.GetTarget())
+				return nil, errors.Errorf("s4fs-ns: %s mount %s was not resolved", m.GetKind().String(), m.GetTarget())
 			}
 			mounts = append(mounts, os_container.MountSpec{
 				Source:   m.GetSource(),
 				Target:   m.GetTarget(),
 				Mode:     boot.DataMountVolume,
-				ReadOnly: m.GetReadOnly(),
+				ReadOnly: m.GetReadOnly() || m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR,
 				Cursor:   cursor,
 			})
 		case forge_sandbox.MountKind_MOUNT_KIND_CACHE:

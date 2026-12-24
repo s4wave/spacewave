@@ -37,13 +37,44 @@ func validateMounts(mounts []*Mount) error {
 			return errors.Errorf("sandbox: mount source is required for target %q", m.GetTarget())
 		}
 
-		// Refuse a second UnixFS mount of one target, since a backend finds a
-		// mount's cursor by its target.
-		if m.GetKind() == MountKind_MOUNT_KIND_UNIXFS && slices.ContainsFunc(mounts[:i], func(other *Mount) bool {
-			return other.GetKind() == MountKind_MOUNT_KIND_UNIXFS && path.Clean(other.GetTarget()) == path.Clean(m.GetTarget())
+		// Refuse a second mount of one target with a cursor, since a backend
+		// finds a mount's cursor by its target.
+		if m.hasCursor() && slices.ContainsFunc(mounts[:i], func(other *Mount) bool {
+			return other.hasCursor() && path.Clean(other.GetTarget()) == path.Clean(m.GetTarget())
 		}) {
 			return errors.Errorf("sandbox: target %q is already mounted", m.GetTarget())
 		}
+	}
+	return validateGitMounts(mounts)
+}
+
+// hasCursor reports whether a backend reads the mount through a cursor of a
+// Space object.
+func (m *Mount) hasCursor() bool {
+	return m.GetKind() == MountKind_MOUNT_KIND_UNIXFS || m.GetKind() == MountKind_MOUNT_KIND_GIT_DIR
+}
+
+// validateGitMounts checks that each Git mount is a .git directory. The Git RPCs
+// of a sandbox serve one worktree, so at most one may be writable.
+func validateGitMounts(mounts []*Mount) error {
+	var writable string
+	for _, m := range mounts {
+		// Require the name that Git looks for.
+		if m.GetKind() != MountKind_MOUNT_KIND_GIT_DIR {
+			continue
+		}
+		if path.Base(m.GetTarget()) != ".git" {
+			return errors.Errorf("sandbox: git mount target must be named .git: %q", m.GetTarget())
+		}
+
+		// Allow one writable mount.
+		if m.GetReadOnly() {
+			continue
+		}
+		if writable != "" {
+			return errors.Errorf("sandbox: git mounts %q and %q are both writable; at most one may be", writable, m.GetTarget())
+		}
+		writable = m.GetTarget()
 	}
 	return nil
 }

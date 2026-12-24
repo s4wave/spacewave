@@ -472,6 +472,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	startReq := &forge_sandbox.StartRequest{
 		RuntimeID:  runtimeID,
 		Generation: gen,
+		SpaceID:    r.currentSpaceID(),
 		Spec:       sb.GetSpec(),
 		CacheDirs:  cacheDirs,
 	}
@@ -602,6 +603,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	startReq := &forge_sandbox.StartRequest{
 		RuntimeID:  runtimeID,
 		Generation: gen,
+		SpaceID:    r.currentSpaceID(),
 		Spec:       sb.GetSpec(),
 		CacheDirs:  cacheDirs,
 	}

@@ -32,6 +32,9 @@ const (
 	// CapabilityCommand advertises supervised commands, which outlive the calls
 	// and connections that use them.
 	CapabilityCommand = "command"
+	// GitSocketPath is the Unix socket inside a sandbox where the host serves
+	// the Git RPCs of the checkout mounted there.
+	GitSocketPath = "/run/spacewave/git.sock"
 )
 
 // TransportKind selects the underlying byte stream transport for GuestBridge.

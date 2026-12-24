@@ -47,6 +47,13 @@ func TestBwrapBuildArgs(t *testing.T) {
 		}
 	}
 
+	// Verify a Git worktree is refused instead of bound as a host path.
+	gitSpec := spec.CloneVT()
+	gitSpec.Mounts = []*forge_sandbox.Mount{{Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "/host", Target: "/work/.git"}}
+	if _, _, err := sandbox_bwrap.BuildArgs("bwrap", gitSpec, nil); !errors.Is(err, forge_sandbox.ErrCapabilitiesUnmet) {
+		t.Fatalf("BuildArgs with a Git mount returned %v, want ErrCapabilitiesUnmet", err)
+	}
+
 	// Verify NET_SPACE_ONLY binds the explicit Space Unix socket while keeping
 	// --unshare-net active.
 	spaceSpec := spec.CloneVT()

@@ -142,8 +142,9 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 				Destination: &entrypoint,
 			},
 			&cli.StringSliceFlag{
-				Name:  "mount",
-				Usage: "mount as KIND:SOURCE:TARGET[:ro] with KIND unixfs (Space object key), host (host path), or tmpfs (empty source); repeatable",
+				Name: "mount",
+				Usage: "mount as KIND:SOURCE:TARGET[:ro] with KIND unixfs (Space object key), " +
+					"git (git/worktree object key), host (host path), or tmpfs (empty source); repeatable",
 			},
 		},
 		Action: func(c *cli.Context) error {
@@ -333,12 +334,14 @@ func parseSandboxMount(raw string) (*forge_sandbox.Mount, error) {
 	switch parts[0] {
 	case "unixfs":
 		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_UNIXFS
+	case "git":
+		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR
 	case "host":
 		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND
 	case "tmpfs":
 		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_TMPFS
 	default:
-		return nil, errors.Errorf("mount %q: unknown kind %q, want unixfs, host, or tmpfs", raw, parts[0])
+		return nil, errors.Errorf("mount %q: unknown kind %q, want unixfs, git, host, or tmpfs", raw, parts[0])
 	}
 	return m, nil
 }

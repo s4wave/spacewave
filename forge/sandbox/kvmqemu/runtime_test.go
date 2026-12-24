@@ -123,6 +123,14 @@ func TestBuildLaunchPlanSpacewaveOSAndPlan9FS(t *testing.T) {
 		t.Fatalf("NET_SPACE_ONLY must not expose host netdev:\n%s", p9Joined)
 	}
 
+	// Verify a Git worktree is refused instead of left out.
+	gitReq := *p9Req
+	gitReq.Spec = p9Req.Spec.CloneVT()
+	gitReq.Spec.Mounts = []*forge_sandbox.Mount{{Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "repo/worktree", Target: "/work/.git"}}
+	if _, err := sandbox_kvmqemu.BuildLaunchPlan(&gitReq, dir, hostReady); !errors.Is(err, forge_sandbox.ErrCapabilitiesUnmet) {
+		t.Fatalf("BuildLaunchPlan with a Git mount returned %v, want ErrCapabilitiesUnmet", err)
+	}
+
 	// Verify fail-closed refusal when /dev/kvm is unavailable (zero silent downgrade).
 	noKVM := hostReady
 	noKVM.KVMAvailable = false

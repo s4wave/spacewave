@@ -139,6 +139,7 @@ func (s *Server) Ping(_ context.Context, req *guestbridge.PingRequest) (*guestbr
 		ProtocolVersion: guestbridge.ProtocolVersion,
 		Capabilities:    caps,
 		GuestPid:        clampInt32(os.Getpid()),
+		SpaceId:         s.spaceScope.AllowedSpaceID(),
 	}, nil
 }
 

@@ -261,6 +261,8 @@ function formatMountKind(kind: MountKind | undefined): string {
   switch (kind) {
     case MountKind.UNIXFS:
       return 'unixfs'
+    case MountKind.GIT_DIR:
+      return 'git'
     case MountKind.TMPFS:
       return 'tmpfs'
     case MountKind.CACHE:

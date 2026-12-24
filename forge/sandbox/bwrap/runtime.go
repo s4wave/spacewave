@@ -432,6 +432,8 @@ func BuildArgs(defaultBwrapPath string, spec *forge_sandbox.SandboxSpec, devices
 			args = append(args, "--tmpfs", m.GetTarget())
 		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS:
 			return "", nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "bwrap does not mount UnixFS keys directly; use s4fs-ns")
+		case forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR:
+			return "", nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "bwrap does not mount Git worktrees; use s4fs-ns")
 		default:
 			if m.GetReadOnly() {
 				args = append(args, "--ro-bind", m.GetSource(), m.GetTarget())

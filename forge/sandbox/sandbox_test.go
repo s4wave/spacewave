@@ -52,6 +52,43 @@ func (s *stubRuntime) Reconcile(_ context.Context, identity *forge_runtime.Backe
 	return &forge_sandbox.ReconcileResult{Running: false}, nil
 }
 
+// TestValidateGitMounts verifies that a Git mount is named .git and that only
+// one can be writable, because one socket serves its RPCs.
+func TestValidateGitMounts(t *testing.T) {
+	// Validate a spec with Git mounts at the targets.
+	validate := func(readOnly bool, targets ...string) error {
+		spec := &forge_sandbox.SandboxSpec{
+			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+			Entrypoint:     []string{"/bin/sh"},
+			MilliCpu:       250,
+			MemoryBytes:    64 << 20,
+		}
+		for _, target := range targets {
+			spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
+				Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "repo/worktree", Target: target, ReadOnly: readOnly,
+			})
+		}
+		return spec.Validate()
+	}
+
+	// Check each combination.
+	if err := validate(false, "/work/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(true, "/a/.git", "/b/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(false, "/a/.git", "/b/.git"); err == nil {
+		t.Fatal("accepted two writable Git mounts")
+	}
+	if err := validate(true, "/a/.git", "/a/.git/"); err == nil {
+		t.Fatal("accepted two Git mounts of one target")
+	}
+	if err := validate(false, "/work"); err == nil {
+		t.Fatal("accepted a Git mount that is not named .git")
+	}
+}
+
 // TestIsolationFloorNeverDowngrades verifies that requesting NATIVE_KVM on a
 // host offering only bwrap and s4fs-ns fails closed with ErrIsolationFloorUnmet.
 func TestIsolationFloorNeverDowngrades(t *testing.T) {
