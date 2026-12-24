@@ -52,10 +52,12 @@ import {
   addShellModelTab,
   buildContextualShellTab,
   buildPathTab,
+  canSplitShellModelTab,
   cloneShellTab,
   countShellModelTabs,
   findShellTab,
   getShellTabsetId,
+  splitShellModelTab,
 } from './shell-layout-tab-utils.js'
 import {
   ShellTabContextMenu,
@@ -63,6 +65,7 @@ import {
 } from './ShellTabContextMenu.js'
 import { ShellTabContent } from './ShellTabContent.js'
 import { reconcileModelWithTabs } from './shell-grid-reconcile.js'
+import { ShellTabCloseButton } from './ShellTabCloseButton.js'
 import { ShellTabLabel } from './ShellTabLabel.js'
 import {
   encodeGridLayout,
@@ -76,7 +79,7 @@ import {
   SHELL_GRID_BASE_MODEL,
 } from './shell-grid-utils.js'
 import { buildShellExternalDrag } from './shell-app-drag.js'
-import { openShellTabInNewTab } from './shell-popout.js'
+import { openShellTabInNewTab, popoutTabLabel } from './shell-popout.js'
 import { ShellHistoryButtons } from './ShellHistoryButtons.js'
 
 function isTabNode(node: { getType(): string } | undefined): node is TabNode {
@@ -612,9 +615,18 @@ function ShellTabStripInner({
       const tab = findShellTab(tabsRef.current, tabId)
       if (tab) {
         renderValues.content = <ShellTabLabel tab={tab} />
+        if (!isPhoneShell && tabsRef.current.length > 1) {
+          renderValues.buttons.push(
+            <ShellTabCloseButton
+              key="close"
+              tab={tab}
+              onClose={closeShellTab}
+            />,
+          )
+        }
       }
     },
-    [tabsRef],
+    [tabsRef, isPhoneShell, closeShellTab],
   )
 
   // renderTab renders content for each tab.
@@ -916,17 +928,21 @@ function ShellTabStripInner({
       const buttons = isPhoneShell
         ? renderValues.buttons
         : renderValues.stickyButtons
+      if (isPhoneShell) {
+        buttons.push(
+          <button
+            key="close-tab"
+            type="button"
+            className="flexlayout__tab_toolbar_button"
+            onClick={handleCloseTab}
+            title="Close tab"
+            disabled={tabs.length <= 1}
+          >
+            <LuX className="size-2.5" />
+          </button>,
+        )
+      }
       buttons.push(
-        <button
-          key="close-tab"
-          type="button"
-          className="flexlayout__tab_toolbar_button"
-          onClick={handleCloseTab}
-          title="Close tab"
-          disabled={tabs.length <= 1}
-        >
-          <LuX className="size-2.5" />
-        </button>,
         <button
           key="add-tab"
           type="button"
@@ -941,7 +957,7 @@ function ShellTabStripInner({
           type="button"
           className="flexlayout__tab_toolbar_button"
           onClick={handlePopoutTab}
-          title="Open in new tab"
+          title={popoutTabLabel}
         >
           <LuExternalLink className="size-3" />
         </button>,
@@ -1028,10 +1044,12 @@ function ShellTabStripInner({
           <ShellTabContextMenu
             state={contextMenu}
             canCloseTabs={countShellModelTabs(model) > 1}
+            canSplitTab={canSplitShellModelTab(model, contextMenu?.tabId)}
             onClose={() => setContextMenu(null)}
             onNewTab={handleNewTabAtTab}
             onRenameTab={startRenaming}
             onDuplicateTab={handleDuplicateTab}
+            onSplitTab={(tabId) => splitShellModelTab(model, tabId)}
             onPopoutTab={handlePopoutTabById}
             onCloseOtherTabs={handleCloseOtherTabs}
             onCloseTab={handleCloseTabById}

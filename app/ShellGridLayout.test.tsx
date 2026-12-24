@@ -178,6 +178,10 @@ vi.mock('@aptre/flex-layout', () => {
       return 'tabset'
     }
 
+    getChildren() {
+      return this.children
+    }
+
     getId() {
       return this.id
     }
@@ -357,7 +361,10 @@ vi.mock('@aptre/flex-layout', () => {
           {onExternalDrag ? 'yes' : 'no'}
         </div>
         {model.tabs.map((tab) => {
-          const renderValues: { content?: React.ReactNode } = {}
+          const renderValues: {
+            content?: React.ReactNode
+            buttons: React.ReactNode[]
+          } = { buttons: [] }
           onRenderTab?.(tab, renderValues)
           return (
             <React.Fragment key={tab.id}>

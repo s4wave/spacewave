@@ -1,5 +1,6 @@
 import {
   LuCircleX,
+  LuColumns2,
   LuCopy,
   LuExternalLink,
   LuPencil,
@@ -12,16 +13,20 @@ import {
   type FlexTabContextMenuState,
 } from '@s4wave/web/layout/FlexTabContextMenu.js'
 
+import { popoutTabLabel } from './shell-popout.js'
+
 export type ShellTabContextMenuState = FlexTabContextMenuState
 
 // ShellTabContextMenuProps configures the shell tab context menu binding.
 export interface ShellTabContextMenuProps {
   state: ShellTabContextMenuState | null
   canCloseTabs: boolean
+  canSplitTab: boolean
   onClose: () => void
   onNewTab: (tabId: string) => void
   onRenameTab: (tabId: string) => void
   onDuplicateTab: (tabId: string) => void
+  onSplitTab: (tabId: string) => void
   onPopoutTab: (tabId: string) => void
   onCloseOtherTabs: (tabId: string) => void
   onCloseTab: (tabId: string) => void
@@ -31,10 +36,12 @@ export interface ShellTabContextMenuProps {
 export function ShellTabContextMenu({
   state,
   canCloseTabs,
+  canSplitTab,
   onClose,
   onNewTab,
   onRenameTab,
   onDuplicateTab,
+  onSplitTab,
   onPopoutTab,
   onCloseOtherTabs,
   onCloseTab,
@@ -63,8 +70,15 @@ export function ShellTabContextMenu({
           onSelect: onDuplicateTab,
         },
         {
+          id: 'split-tab',
+          label: 'Split Right',
+          icon: <LuColumns2 className="size-4" />,
+          disabled: !canSplitTab,
+          onSelect: onSplitTab,
+        },
+        {
           id: 'popout-tab',
-          label: 'Open in New Tab',
+          label: popoutTabLabel,
           icon: <LuExternalLink className="size-4" />,
           onSelect: onPopoutTab,
         },

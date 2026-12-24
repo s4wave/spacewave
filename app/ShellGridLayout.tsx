@@ -16,11 +16,12 @@ import {
   BorderNode,
   Actions,
 } from '@aptre/flex-layout'
-import { LuExternalLink, LuPlus, LuX } from 'react-icons/lu'
+import { LuExternalLink, LuPlus } from 'react-icons/lu'
 
 import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 
 import { ShellGridPanel } from './ShellGridPanel.js'
+import { ShellTabCloseButton } from './ShellTabCloseButton.js'
 import { ShellTabLabel } from './ShellTabLabel.js'
 import { reconcileModelWithTabs } from './shell-grid-reconcile.js'
 import { type OpenShellTabOptions } from './ShellTabContext.js'
@@ -34,8 +35,10 @@ import {
   countShellModelTabs,
   findShellTab,
   getShellTabsetId,
+  canSplitShellModelTab,
+  splitShellModelTab,
 } from './shell-layout-tab-utils.js'
-import { openShellTabInNewTab } from './shell-popout.js'
+import { openShellTabInNewTab, popoutTabLabel } from './shell-popout.js'
 import {
   ShellTabContextMenu,
   type ShellTabContextMenuState,
@@ -328,9 +331,18 @@ function useShellGridController() {
       const tab = findShellTab(tabs, tabId)
       if (tab) {
         renderValues.content = <ShellTabLabel tab={tab} />
+        if (tabs.length > 1) {
+          renderValues.buttons.push(
+            <ShellTabCloseButton
+              key="close"
+              tab={tab}
+              onClose={closeShellTab}
+            />,
+          )
+        }
       }
     },
-    [tabs],
+    [tabs, closeShellTab],
   )
 
   // Render the tabset toolbar with add/close buttons
@@ -342,29 +354,13 @@ function useShellGridController() {
       const selectedNode = tabset.getSelectedNode()
       const selectedTabId = selectedNode?.getId()
 
-      // Count the total tabs in the model
-      let tabCount = 0
-      model?.visitNodes((n) => {
-        if (n.getType() === 'tab') tabCount++
-      })
-
       renderValues.stickyButtons.push(
-        <button
-          type="button"
-          key="close-tab"
-          className="flexlayout__tab_toolbar_button"
-          onClick={() => selectedTabId && handleCloseTab(selectedTabId)}
-          title="Close tab"
-          disabled={tabCount <= 1}
-        >
-          <LuX className="size-3" />
-        </button>,
         <button
           type="button"
           key="add-tab"
           className="flexlayout__tab_toolbar_button"
           onClick={handleAddTab}
-          title="Add tab"
+          title="New tab"
         >
           <LuPlus className="size-3" />
         </button>,
@@ -373,13 +369,13 @@ function useShellGridController() {
           key="popout-tab"
           className="flexlayout__tab_toolbar_button"
           onClick={() => selectedTabId && handlePopoutTab(selectedTabId)}
-          title="Open in new tab"
+          title={popoutTabLabel}
         >
           <LuExternalLink className="size-3" />
         </button>,
       )
     },
-    [model, handleAddTab, handleCloseTab, handlePopoutTab],
+    [handleAddTab, handlePopoutTab],
   )
 
   const [contextMenu, setContextMenu] =
@@ -497,11 +493,15 @@ export function ShellGridLayout() {
       />
       <ShellTabContextMenu
         state={contextMenu}
+        canSplitTab={
+          !!model && canSplitShellModelTab(model, contextMenu?.tabId)
+        }
         canCloseTabs={countShellModelTabs(model) > 1}
         onClose={() => setContextMenu(null)}
         onNewTab={handleAddTabAtTab}
         onRenameTab={startRenaming}
         onDuplicateTab={handleDuplicateTab}
+        onSplitTab={(tabId) => model && splitShellModelTab(model, tabId)}
         onPopoutTab={handlePopoutTab}
         onCloseOtherTabs={handleCloseOtherTabs}
         onCloseTab={handleCloseTab}

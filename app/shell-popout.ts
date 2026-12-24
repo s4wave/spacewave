@@ -1,3 +1,11 @@
+import { isDesktop } from '@aptre/bldr'
+
+// popoutTabLabel names the place openShellTabInNewTab opens, apart from the
+// shell's own tabs.
+export const popoutTabLabel = isDesktop
+  ? 'Open in New Window'
+  : 'Open in New Browser Tab'
+
 // buildShellPopoutUrl builds a structured hash URL retaining the stable
 // Shell Tab ID for explicit handoff.
 export function buildShellPopoutUrl(

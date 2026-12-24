@@ -189,7 +189,7 @@ describe('Shell tab lifecycle with FlexLayout', () => {
       expect(activePanel()!.getBoundingClientRect().width).toBe(844)
 
       // Closing the new tab selects the surviving Session without losing its route.
-      await page.getByTitle('Close tab', { exact: true }).click()
+      await page.getByTitle('Close tab', { exact: true }).last().click()
       await onDOMChange(
         () =>
           document.querySelectorAll('.flexlayout__tab_button').length === 1 &&

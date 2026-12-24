@@ -11,7 +11,7 @@ import {
 
 type ActionProp = Exclude<
   keyof ShellTabContextMenuProps,
-  'state' | 'canCloseTabs' | 'onClose'
+  'state' | 'canCloseTabs' | 'canSplitTab' | 'onClose'
 >
 
 // OpenMenu holds the menu state the way a layout does: open at tab-7, closed
@@ -37,11 +37,18 @@ function renderMenu(canCloseTabs: boolean) {
     onNewTab: vi.fn(),
     onRenameTab: vi.fn(),
     onDuplicateTab: vi.fn(),
+    onSplitTab: vi.fn(),
     onPopoutTab: vi.fn(),
     onCloseOtherTabs: vi.fn(),
     onCloseTab: vi.fn(),
   }
-  render(<OpenMenu canCloseTabs={canCloseTabs} {...actions} />)
+  render(
+    <OpenMenu
+      canCloseTabs={canCloseTabs}
+      canSplitTab={canCloseTabs}
+      {...actions}
+    />,
+  )
   return actions
 }
 
@@ -54,7 +61,8 @@ describe('ShellTabContextMenu', () => {
     ['New Tab', 'onNewTab'],
     ['Rename Tab', 'onRenameTab'],
     ['Duplicate Tab', 'onDuplicateTab'],
-    ['Open in New Tab', 'onPopoutTab'],
+    ['Split Right', 'onSplitTab'],
+    ['Open in New Browser Tab', 'onPopoutTab'],
     ['Close Other Tabs', 'onCloseOtherTabs'],
     ['Close Tab', 'onCloseTab'],
   ])('routes %s to %s for the clicked tab', async (label, prop) => {
@@ -71,7 +79,7 @@ describe('ShellTabContextMenu', () => {
   it('disables close actions when only one tab remains', () => {
     renderMenu(false)
 
-    for (const label of ['Close Other Tabs', 'Close Tab']) {
+    for (const label of ['Split Right', 'Close Other Tabs', 'Close Tab']) {
       expect(
         screen
           .getByRole('menuitem', { name: label })

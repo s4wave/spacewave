@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import {
-  Actions,
-  DockLocation,
-  Model,
-  type IJsonModel,
-} from '@aptre/flex-layout'
+import { Actions, Model, type IJsonModel } from '@aptre/flex-layout'
 
 import {
   addAndSelectShellModelTab,
   addShellModelTab,
+  canSplitShellModelTab,
   getShellTabsetId,
+  splitShellModelTab,
 } from './shell-layout-tab-utils.js'
 
 function getModelTabIds(model: Model): string[] {
@@ -128,9 +125,8 @@ describe('addShellModelTab', () => {
       },
     })
 
-    model.doAction(
-      Actions.moveNode('right-tab', 'shell-tabset', DockLocation.RIGHT, -1),
-    )
+    splitShellModelTab(model, 'right-tab')
+    expect(canSplitShellModelTab(model, 'right-tab')).toBe(false)
     const rightTabsetId = model.getNodeById('right-tab')?.getParent()?.getId()
     expect(rightTabsetId).toBeDefined()
 

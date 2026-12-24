@@ -62,6 +62,24 @@ export function addAndSelectShellModelTab(
   model.doAction(Actions.selectTab(tab.id))
 }
 
+// canSplitShellModelTab reports whether the tab shares its tabset, so that
+// moving it beside the others leaves both sides with a tab.
+export function canSplitShellModelTab(
+  model: Model,
+  tabId: string | undefined,
+): boolean {
+  const parent = tabId ? model.getNodeById(tabId)?.getParent() : undefined
+  return parent?.getType() === 'tabset' && parent.getChildren().length > 1
+}
+
+// splitShellModelTab moves the tab into a new pane at the right of its tabset,
+// as dragging it to the right edge does.
+export function splitShellModelTab(model: Model, tabId: string): void {
+  if (!canSplitShellModelTab(model, tabId)) return
+  const tabsetId = model.getNodeById(tabId)!.getParent()!.getId()
+  model.doAction(Actions.moveNode(tabId, tabsetId, DockLocation.RIGHT, -1))
+}
+
 // buildPathTab builds a tab for a specific shell path.
 export function buildPathTab(path: string): ShellTab {
   return {
