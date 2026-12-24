@@ -1,4 +1,4 @@
-import { LuDownload, LuLayoutGrid, LuTerminal } from 'react-icons/lu'
+import { LuDownload, LuLayoutGrid } from 'react-icons/lu'
 
 import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -54,7 +54,6 @@ export function LandingCli() {
 
   return (
     <UseCasePage
-      icon={<LuTerminal className="size-8" />}
       title="Your Spaces from the terminal."
       subtitle="The spacewave command runs the same runtime as the app. It starts its daemon on first use, so every command works from a shell, a script or a headless server."
       points={[

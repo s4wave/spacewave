@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { LuDatabase, LuLayoutGrid, LuPuzzle, LuTable } from 'react-icons/lu'
+import { LuDatabase, LuLayoutGrid, LuTable } from 'react-icons/lu'
 
 import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
@@ -21,7 +21,6 @@ export function LandingPlugins({
 
   return (
     <UseCasePage
-      icon={<LuPuzzle className="size-8" />}
       title="New kinds of objects, in your Space."
       subtitle="Plugins teach Spacewave new object types. The SQL Database below is a plugin: it loads when the Space needs it and runs on your device, not on a server."
       points={[

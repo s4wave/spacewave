@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import {
-  LuBookOpen,
   LuFileText,
   LuFolder,
   LuLayoutGrid,
@@ -23,7 +22,6 @@ export function LandingNotes({
 
   return (
     <UseCasePage
-      icon={<LuBookOpen className="size-8" />}
       title="Write it down. Keep it yours."
       subtitle="Spacewave Notes keeps a Markdown notebook in a private Space on your own devices. It works offline and syncs when your devices meet."
       points={[

@@ -17,7 +17,6 @@ export function LandingChat({
 
   return (
     <UseCasePage
-      icon={<LuMessageSquare className="size-8" />}
       title="Talk in a Space you own."
       subtitle="Spacewave Chat keeps channels inside a private Space. The history lives on your devices and the devices of the people you invite, not on a chat server."
       points={[

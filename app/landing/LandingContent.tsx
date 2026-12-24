@@ -1,5 +1,6 @@
-import React, { useCallback, useState, useMemo } from 'react'
+import React, { useMemo } from 'react'
 import { cn } from '@s4wave/web/style/utils.js'
+import { FaqList } from './FaqList.js'
 import { useScrollReveal } from './useScrollReveal.js'
 import {
   LuBookOpen,
@@ -211,82 +212,8 @@ const HeroFeature: React.FC<HeroFeatureProps> = ({ icon, text }) => {
   )
 }
 
-// FAQ Components
-interface FaqItemProps {
-  question: React.ReactNode
-  answer: React.ReactNode
-  isOpen: boolean
-  onToggle: () => void
-}
-
-const FaqItem: React.FC<FaqItemProps> = ({
-  question,
-  answer,
-  isOpen,
-  onToggle,
-}) => {
-  const handleFaqKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return
-    e.preventDefault()
-    onToggle()
-  }
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={cn(
-        'group shadow-landing-card hover:shadow-landing-card-raised cursor-pointer rounded-xl border p-5 transition',
-        isOpen
-          ? 'border-foreground/12 bg-background-card/60'
-          : 'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:-translate-y-0.5',
-      )}
-      onClick={onToggle}
-      onKeyDown={handleFaqKeyDown}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <h3
-          className={cn(
-            'font-heading text-sm leading-relaxed font-semibold transition-colors @lg:text-base',
-            isOpen
-              ? 'text-foreground'
-              : 'text-foreground group-hover:text-brand',
-          )}
-        >
-          {question}
-        </h3>
-        <div
-          className={cn(
-            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md transition',
-            isOpen
-              ? 'bg-brand/12 text-brand rotate-45'
-              : 'bg-foreground/6 text-foreground-alt group-hover:bg-brand/8 group-hover:text-brand',
-          )}
-        >
-          <LuPlus className="size-3" />
-        </div>
-      </div>
-      <div
-        className={cn(
-          'grid transition-all duration-300 ease-in-out',
-          isOpen
-            ? 'grid-rows-expand opacity-100'
-            : 'grid-rows-collapse opacity-0',
-        )}
-      >
-        <div className="overflow-hidden">
-          <p className="text-foreground-alt pt-3 text-sm leading-relaxed">
-            {answer}
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
+// FaqAccordion renders the questions people ask before trying Spacewave.
 const FaqAccordion: React.FC = () => {
-  const [openIndex, setOpenIndex] = useState<number>(0)
-
   const faqItems = useMemo(
     () => [
       {
@@ -334,26 +261,10 @@ const FaqAccordion: React.FC = () => {
     [],
   )
 
-  const handleToggle = useCallback((index: number) => {
-    setOpenIndex((prevIndex) => (prevIndex === index ? -1 : index))
-  }, [])
-
   return (
     <div className="mx-auto max-w-3xl">
-      <span className="text-foreground-alt tracking-brand-wide mb-8 block text-center text-xs font-medium uppercase">
-        Frequently asked questions
-      </span>
-      <div className="flex flex-col gap-3">
-        {faqItems.map((item, index) => (
-          <FaqItem
-            key={item.question}
-            question={item.question}
-            answer={item.answer}
-            isOpen={index === openIndex}
-            onToggle={() => handleToggle(index)}
-          />
-        ))}
-      </div>
+      <SectionHeading>Frequently asked questions</SectionHeading>
+      <FaqList items={faqItems} />
     </div>
   )
 }

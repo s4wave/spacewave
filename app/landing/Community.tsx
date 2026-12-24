@@ -1,7 +1,6 @@
 /* eslint-disable react-doctor/no-giant-component */
 import { useCallback, useMemo, useState } from 'react'
 import {
-  LuArrowLeft,
   LuGithub,
   LuShield,
   LuWifi,
@@ -21,14 +20,14 @@ import {
 import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { useInvokeCommand } from '@s4wave/web/command/index.js'
 import { toast } from '@s4wave/web/ui/toast.js'
-import { cn } from '@s4wave/web/style/utils.js'
 import { ExternalLink } from './ExternalLink.js'
 import {
   licenseEntries,
   groupByCategory,
   type AnnotatedLicenseEntry,
 } from '@s4wave/app/licenses/data.js'
-import { useLandingBackNavigation } from './useLandingBackNavigation.js'
+import { LegalPageLayout } from './LegalPageLayout.js'
+import { PageSectionHeading } from './PageSection.js'
 
 const PRINCIPLES = [
   {
@@ -99,7 +98,6 @@ function formatDependencyDetails(entry: AnnotatedLicenseEntry): string {
 }
 
 export function Community() {
-  const goBack = useLandingBackNavigation()
   const invokeCommand = useInvokeCommand()
   const licensesHref = useStaticHref('/licenses')
   const [showDev, setShowDev] = useState(false)
@@ -154,33 +152,14 @@ export function Community() {
   }, [invokeCommand])
 
   return (
-    <div className="bg-background-landing @container flex w-full flex-1 flex-col overflow-y-auto">
-      {/* Back button */}
-      <div className="px-4 pt-6 @lg:px-8">
-        <button
-          type="button"
-          onClick={goBack}
-          className="text-foreground-alt hover:text-foreground flex cursor-pointer items-center gap-2 text-sm transition-colors"
-        >
-          <LuArrowLeft className="size-4" />
-          Back
-        </button>
-      </div>
-
-      {/* Hero */}
-      <header className="mx-auto w-full max-w-3xl px-4 pt-14 pb-14 text-center @lg:px-8 @lg:pt-20 @lg:pb-16">
-        <h1 className="text-foreground mb-6 text-4xl font-semibold tracking-tight @lg:text-5xl">
-          Built in the open,
-          <br />
-          for&nbsp;everyone
-        </h1>
-        <p className="text-foreground-alt mx-auto max-w-xl text-base leading-relaxed text-balance @lg:text-lg">
-          Spacewave is free and open-source software built by the community.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+    <LegalPageLayout
+      title="Built in the open, for everyone"
+      subtitle="Spacewave is free and open-source software built by the community."
+      actions={
+        <div className="mx-auto flex max-w-xs flex-col justify-center gap-3 @md:max-w-none @md:flex-row">
           <ExternalLink
             href={GITHUB_REPO_URL}
-            className="border-foreground/20 hover:border-brand/40 hover:bg-brand/5 text-foreground inline-flex items-center gap-2.5 rounded-lg border px-6 py-3 text-sm font-medium transition"
+            className="border-brand/40 bg-brand/10 hover:border-brand/60 hover:bg-brand/15 text-foreground flex items-center justify-center gap-2.5 rounded-lg border px-6 py-3 text-sm font-medium transition hover:no-underline"
           >
             <LuGithub className="size-5" />
             View on GitHub
@@ -188,19 +167,17 @@ export function Community() {
           <button
             type="button"
             onClick={handleEmailSupport}
-            className="border-foreground/20 hover:border-brand/40 hover:bg-brand/5 text-foreground inline-flex cursor-pointer items-center gap-2.5 rounded-lg border px-6 py-3 text-sm font-medium transition"
+            className="border-foreground/15 bg-background/50 hover:border-brand/40 hover:bg-brand/8 text-foreground flex items-center justify-center gap-2.5 rounded-lg border px-6 py-3 text-sm font-medium transition"
           >
             <LuMessageSquare className="size-5" />
             Email Support
           </button>
         </div>
-      </header>
-
+      }
+    >
       {/* Contribute */}
-      <section className="mx-auto w-full max-w-4xl px-4 pb-14 @lg:px-8 @lg:pb-16">
-        <span className="text-foreground-alt tracking-brand-wide mb-8 block text-center text-xs font-semibold uppercase">
-          Get involved
-        </span>
+      <section className="mx-auto w-full max-w-4xl px-4 pt-4 pb-10 @lg:px-8 @lg:pb-12">
+        <PageSectionHeading>Get involved</PageSectionHeading>
         <div className="grid gap-4 @lg:grid-cols-3">
           {CONTRIBUTE_PATHS.map((c) => (
             <ExternalLink
@@ -209,13 +186,13 @@ export function Community() {
               className="border-foreground/8 hover:border-foreground/15 bg-background-card/50 group flex flex-col gap-3 rounded-lg border p-5 font-normal transition hover:-translate-y-0.5 hover:no-underline"
             >
               <c.icon className="text-foreground-alt group-hover:text-brand size-5 transition-colors" />
-              <h3 className="text-foreground text-sm font-semibold">
+              <h3 className="text-foreground text-base font-semibold">
                 {c.title}
               </h3>
               <p className="text-foreground-alt text-sm leading-relaxed">
                 {c.description}
               </p>
-              <span className="text-brand mt-auto flex items-center gap-1 text-sm font-medium">
+              <span className="text-brand mt-auto flex items-center gap-1 pt-2 text-sm font-medium">
                 {c.linkText}
                 <LuArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
               </span>
@@ -224,22 +201,17 @@ export function Community() {
         </div>
       </section>
 
-      {/* Divider */}
-      <div className="bg-foreground/7 mx-auto h-px w-full max-w-4xl" />
-
       {/* Principles */}
-      <section className="mx-auto w-full max-w-4xl px-4 py-14 @lg:px-8 @lg:py-16">
-        <span className="text-foreground-alt tracking-brand-wide mb-8 block text-center text-xs font-semibold uppercase">
-          What we believe
-        </span>
+      <section className="mx-auto w-full max-w-4xl px-4 py-10 @lg:px-8 @lg:py-12">
+        <PageSectionHeading>What we believe</PageSectionHeading>
         <div className="grid gap-x-8 gap-y-10 @lg:grid-cols-2">
           {PRINCIPLES.map((p) => (
-            <div key={p.title} className="group flex items-center gap-4">
-              <div className="bg-brand/8 group-hover:bg-brand/12 flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors">
+            <div key={p.title} className="flex items-start gap-4">
+              <div className="bg-brand/8 flex size-10 shrink-0 items-center justify-center rounded-lg">
                 <p.icon className="text-brand size-5" />
               </div>
-              <div>
-                <h3 className="text-foreground mb-1 text-sm font-semibold">
+              <div className="min-w-0">
+                <h3 className="text-foreground mb-1.5 text-base leading-snug font-semibold">
                   {p.title}
                 </h3>
                 <p className="text-foreground-alt text-sm leading-relaxed">
@@ -251,73 +223,57 @@ export function Community() {
         </div>
       </section>
 
-      {/* Divider */}
-      <div className="bg-foreground/7 mx-auto h-px w-full max-w-4xl" />
-
       {/* Built With Open Source */}
-      <section className="mx-auto w-full max-w-4xl px-4 py-14 @lg:px-8 @lg:py-16">
-        <span className="text-foreground-alt tracking-brand-wide mb-2 block text-center text-xs font-semibold uppercase">
+      <section className="mx-auto w-full max-w-4xl px-4 py-10 @lg:px-8 @lg:py-12">
+        <PageSectionHeading
+          lead={
+            <>
+              {ossStats.total} packages &middot; {ossStats.goCount} Go &middot;{' '}
+              {ossStats.jsCount} JS &middot; {ossStats.uniqueLicenses} license
+              types
+            </>
+          }
+        >
           Built with open source
-        </span>
-        <p className="text-foreground-alt/60 mb-4 text-center text-xs">
-          {ossStats.total} packages &middot; {ossStats.goCount} Go &middot;{' '}
-          {ossStats.jsCount} JS &middot; {ossStats.uniqueLicenses} license types
-        </p>
-        {devCount > 0 && (
-          <div className="mb-10 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setShowDev((v) => !v)}
-              className={cn(
-                'flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-all duration-150',
-                showDev
-                  ? 'border-brand/30 bg-brand/10 text-brand'
-                  : 'border-foreground/10 text-foreground-alt/60 hover:border-foreground/20',
-              )}
-            >
-              <span
-                className={cn(
-                  'size-3 rounded-sm border transition-colors',
-                  showDev ? 'border-brand bg-brand' : 'border-foreground/20',
-                )}
+        </PageSectionHeading>
+        <div className="mb-8 flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between">
+          <div className="relative w-full @md:max-w-sm">
+            <LuSearch className="text-foreground-alt/60 pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+            <input
+              aria-label="Filter packages"
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter packages…"
+              className="border-foreground/10 bg-background-card/50 text-foreground placeholder:text-foreground-alt/60 focus:border-brand/50 h-10 w-full rounded-lg border pr-3 pl-9 text-sm transition-colors outline-none"
+            />
+          </div>
+          {devCount > 0 && (
+            <label className="text-foreground-alt hover:text-foreground flex min-h-10 cursor-pointer items-center gap-2 text-sm transition-colors">
+              <input
+                type="checkbox"
+                checked={showDev}
+                onChange={(e) => setShowDev(e.target.checked)}
+                className="accent-brand size-4"
               />
               Show {devCount} dev{' '}
               {devCount === 1 ? 'dependency' : 'dependencies'}
-            </button>
-          </div>
-        )}
-        {!devCount && <div className="mb-6" />}
-        <div className="relative mx-auto mb-8 max-w-md">
-          <LuSearch className="text-foreground-alt/30 pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
-          <input
-            aria-label="Filter packages"
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter packages…"
-            className="border-foreground/10 bg-background-card/30 text-foreground placeholder:text-foreground-alt/60 focus:border-brand/50 w-full rounded-lg border py-2 pr-3 pl-9 text-xs transition-colors outline-none"
-          />
+            </label>
+          )}
         </div>
         {ossGroups.length === 0 ? (
-          <div className="text-foreground-alt/60 py-8 text-center text-xs">
+          <div className="text-foreground-alt/60 py-8 text-center text-sm">
             No packages match &ldquo;{search}&rdquo;
           </div>
         ) : (
-          <div className="space-y-8">
+          <div className="space-y-10">
             {ossGroups.map(({ category, entries }) => (
               <div key={category.id}>
-                <div className="mb-3 flex items-center gap-2">
-                  <h3
-                    className={cn(
-                      'text-xs font-medium select-none',
-                      category.id === 'internal'
-                        ? 'text-brand'
-                        : 'text-foreground',
-                    )}
-                  >
+                <div className="mb-3 flex items-baseline gap-2">
+                  <h3 className="text-foreground text-base font-semibold select-none">
                     {category.id === 'internal' ? 'Our Stack' : category.label}
                   </h3>
-                  <span className="text-foreground-alt/60 text-xs">
+                  <span className="text-foreground-alt/60 text-sm tabular-nums">
                     {entries.length}
                   </span>
                 </div>
@@ -334,70 +290,40 @@ export function Community() {
                       role="button"
                       tabIndex={0}
                       aria-label={`Copy dependency details for ${entry.name}`}
-                      className={cn(
-                        'flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3 transition-all duration-150',
-                        entry.internal
-                          ? 'border-brand/15 bg-brand/5 hover:border-brand/30'
-                          : 'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50',
-                      )}
+                      className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border p-4 transition-colors"
                     >
-                      <div className="flex items-center gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          {entry.repo ? (
-                            <ExternalLink
-                              href={entry.repo}
-                              onClick={(e) => e.stopPropagation()}
-                              className={cn(
-                                'truncate text-xs font-medium hover:underline',
-                                entry.internal
-                                  ? 'text-brand'
-                                  : 'text-foreground',
-                              )}
-                            >
-                              {entry.name}
-                            </ExternalLink>
-                          ) : (
-                            <span
-                              className={cn(
-                                'truncate text-xs font-medium',
-                                entry.internal
-                                  ? 'text-brand'
-                                  : 'text-foreground',
-                              )}
-                            >
-                              {entry.name}
-                            </span>
-                          )}
-                          <span
-                            title={entry.version}
-                            className="text-foreground-alt/60 micro-fine max-w-28 truncate"
+                      <div className="text-foreground truncate text-sm font-medium">
+                        {entry.repo ? (
+                          <ExternalLink
+                            href={entry.repo}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-foreground hover:text-brand"
                           >
-                            {entry.version}
-                          </span>
-                        </div>
-                        <div className="ml-auto flex shrink-0 gap-1">
-                          <span className="border-foreground/8 text-foreground-alt/60 micro-fine rounded-full border px-2 py-0.5 font-medium">
-                            {entry.spdx}
-                          </span>
-                          {(entry.source === 'go' ||
-                            entry.source === 'both') && (
-                            <span className="micro-fine rounded-full border border-cyan-500/15 px-2 py-0.5 font-medium text-cyan-400/70">
-                              Go
-                            </span>
-                          )}
-                          {(entry.source === 'js' ||
-                            entry.source === 'both') && (
-                            <span className="micro-fine rounded-full border border-yellow-500/15 px-2 py-0.5 font-medium text-yellow-400/70">
-                              JS
-                            </span>
-                          )}
-                        </div>
+                            {entry.name}
+                          </ExternalLink>
+                        ) : (
+                          entry.name
+                        )}
                       </div>
                       {entry.purpose && (
-                        <p className="text-foreground-alt/60 micro-text leading-relaxed">
+                        <p className="text-foreground-alt text-xs leading-relaxed">
                           {entry.purpose}
                         </p>
                       )}
+                      <div className="text-foreground-alt/60 mt-auto flex gap-1.5 pt-1 text-xs">
+                        <span className="shrink-0">
+                          {describeSource(entry)}
+                        </span>
+                        <span aria-hidden>&middot;</span>
+                        <span className="shrink-0">{entry.spdx}</span>
+                        <span aria-hidden>&middot;</span>
+                        <span
+                          title={entry.version}
+                          className="min-w-0 truncate"
+                        >
+                          {entry.version}
+                        </span>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -416,12 +342,9 @@ export function Community() {
         </p>
       </section>
 
-      {/* Divider */}
-      <div className="bg-foreground/7 mx-auto h-px w-full max-w-4xl" />
-
       {/* Open source acknowledgment */}
-      <section className="mx-auto w-full max-w-3xl px-4 py-10 text-center @lg:px-8 @lg:py-12">
-        <p className="text-foreground-alt mb-4 text-sm leading-relaxed">
+      <section className="mx-auto w-full max-w-3xl px-4 pt-6 pb-20 text-center @lg:px-8 @lg:pb-24">
+        <p className="text-foreground-alt mb-4 text-sm leading-relaxed text-balance">
           Spacewave is built with Go, TypeScript, React, WebAssembly, and
           WebRTC, running in web browsers, Linux, and other operating systems.
           We are grateful to everyone behind these projects.
@@ -434,13 +357,6 @@ export function Community() {
           Contribute to Spacewave
         </ExternalLink>
       </section>
-
-      {/* Footer */}
-      <footer className="pb-8 text-center">
-        <p className="text-foreground-alt/60 text-xs">
-          © 2018–2026 Aperture Robotics, LLC. and contributors
-        </p>
-      </footer>
-    </div>
+    </LegalPageLayout>
   )
 }

@@ -1,10 +1,5 @@
 import { useState, useMemo, useCallback } from 'react'
-import {
-  LuScale,
-  LuSearch,
-  LuChevronDown,
-  LuChevronRight,
-} from 'react-icons/lu'
+import { LuSearch, LuChevronDown, LuChevronRight } from 'react-icons/lu'
 import {
   licenseEntries,
   licenseBases,
@@ -22,7 +17,7 @@ function getLicenseEntryKey(entry: AnnotatedLicenseEntry): string {
 function SourceBadge({ source }: { source: string }) {
   const label = source === 'both' ? 'JS + Go' : source === 'js' ? 'JS' : 'Go'
   return (
-    <span className="bg-foreground/8 text-foreground-alt rounded px-1.5 py-0.5 text-xs font-medium uppercase">
+    <span className="bg-foreground/8 text-foreground-alt rounded px-1.5 py-0.5 text-xs font-medium">
       {label}
     </span>
   )
@@ -57,9 +52,8 @@ function LicenseGroup({
   return (
     <div className="border-foreground/8 bg-background-card/50 rounded-lg border">
       <div className="flex items-center gap-3 px-5 py-4">
-        <SpdxBadge spdx={spdx} />
-        <span className="text-foreground text-sm font-medium">{spdx}</span>
-        <span className="text-foreground-alt/60 text-xs">
+        <h2 className="text-foreground text-base font-semibold">{spdx}</h2>
+        <span className="text-foreground-alt/60 text-sm tabular-nums">
           {entries.length} {entries.length === 1 ? 'package' : 'packages'}
         </span>
         {baseText && (
@@ -97,16 +91,16 @@ function LicenseGroup({
           return (
             <div
               key={entryKey}
-              className="border-foreground/5 border-b px-5 py-3 last:border-b-0"
+              className="border-foreground/5 border-b px-5 py-2 last:border-b-0"
             >
               <div className="flex items-center gap-2">
-                {(hasCustomText || hasCopyright) && (
+                {hasCustomText || hasCopyright ? (
                   <button
                     type="button"
                     onClick={() => toggleEntry(entryKey)}
                     aria-expanded={isExpanded}
                     aria-label={buttonLabel}
-                    className="text-foreground-alt/60 hover:text-foreground-alt cursor-pointer transition-colors"
+                    className="text-foreground-alt/60 hover:text-foreground-alt -ml-1.5 flex size-6 shrink-0 items-center justify-center transition-colors"
                   >
                     {isExpanded ? (
                       <LuChevronDown className="size-3.5" />
@@ -114,27 +108,31 @@ function LicenseGroup({
                       <LuChevronRight className="size-3.5" />
                     )}
                   </button>
+                ) : (
+                  <span aria-hidden className="-ml-1.5 size-6 shrink-0" />
                 )}
-                <span className="text-foreground text-sm">
+                <span className="text-foreground min-w-0 text-sm break-words">
                   {entry.repo ? (
                     <ExternalLink
                       href={entry.repo}
-                      className="hover:text-brand transition-colors hover:underline"
+                      className="text-foreground hover:text-brand transition-colors hover:underline"
                     >
                       {entry.name}
                     </ExternalLink>
                   ) : (
                     entry.name
-                  )}
+                  )}{' '}
+                  <span className="text-foreground-alt/60 ml-1 text-xs">
+                    {entry.version}
+                  </span>
                 </span>
-                <span className="text-foreground-alt/60 text-xs">
-                  {entry.version}
+                <span className="ml-auto shrink-0">
+                  <SourceBadge source={entry.source} />
                 </span>
-                <SourceBadge source={entry.source} />
               </div>
 
               {isExpanded && (
-                <div className="mt-2 pl-6">
+                <div className="mt-1 pb-2 pl-6.5">
                   {hasCopyright && (
                     <p className="text-foreground-alt/70 mb-1 text-xs">
                       {entry.copyrightNotice}
@@ -189,15 +187,15 @@ const vmComponents = [
 // their source code.
 function VmImageNotice() {
   return (
-    <div className="border-foreground/8 bg-background-card/50 mt-10 rounded-lg border px-5 py-4">
-      <h2 className="text-foreground mb-2 text-sm font-medium">
+    <div className="border-foreground/8 bg-background-card/50 mt-10 rounded-lg border p-5">
+      <h2 className="text-foreground mb-2 text-base font-semibold">
         Virtual machine images
       </h2>
       <p className="text-foreground-alt/70 mb-3 text-xs leading-relaxed">
         Spacewave publishes images for its in-browser virtual machine. They
         contain these programs, each under its own license.
       </p>
-      <ul className="mb-3 space-y-2">
+      <ul className="mb-4 space-y-4">
         {vmComponents.map((c) => (
           <li key={c.name} className="text-xs">
             <ExternalLink
@@ -261,13 +259,12 @@ export function Licenses() {
 
   return (
     <LegalPageLayout
-      icon={<LuScale className="size-10" />}
       title="Open Source Licenses"
       subtitle="Spacewave is built with open source software. This page lists all third-party dependencies and their licenses."
     >
-      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-14 @lg:px-8 @lg:pb-16">
+      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-14 @lg:px-8 @lg:pb-24">
         <div className="mb-8 flex flex-col gap-4 @md:flex-row @md:items-center @md:justify-between">
-          <div className="text-foreground-alt/60 flex flex-wrap gap-3 text-xs">
+          <div className="text-foreground-alt flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
             <span>{stats.total} packages</span>
             <span>{stats.jsCount} JavaScript</span>
             <span>{stats.goCount} Go</span>
@@ -275,7 +272,7 @@ export function Licenses() {
           </div>
 
           <div className="relative">
-            <LuSearch className="text-foreground-alt/40 pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
+            <LuSearch className="text-foreground-alt/60 pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
             <input
               aria-label="Filter packages"
               type="text"

@@ -9,6 +9,9 @@ import type { DownloadEntry } from './manifest.js'
 interface PrimaryDownloadButtonProps {
   entry: DownloadEntry | null
   releaseLabel?: string
+  // align sets the press on the page's center line, or on its section's left
+  // edge.
+  align?: 'center' | 'start'
 }
 
 // PrimaryDownloadButton renders the main download press for the detected
@@ -18,24 +21,35 @@ interface PrimaryDownloadButtonProps {
 export function PrimaryDownloadButton({
   entry,
   releaseLabel,
+  align = 'center',
 }: PrimaryDownloadButtonProps) {
   if (!entry) {
     return (
-      <p className="text-foreground-alt max-w-prose text-center text-base select-none @lg:text-lg">
+      <p
+        className={cn(
+          'text-foreground-alt max-w-prose text-base select-none',
+          align === 'center' && 'text-center',
+        )}
+      >
         {noDetectedBuild}
       </p>
     )
   }
 
   return (
-    <div className="flex max-w-full flex-col items-center gap-2">
+    <div
+      className={cn(
+        'flex max-w-full flex-col gap-2',
+        align === 'center' ? 'items-center text-center' : 'items-start',
+      )}
+    >
       <ExternalLink
         href={entry.url}
         download
         className={cn(
           'border-brand/40 bg-brand/10 text-foreground hover:border-brand/60 hover:bg-brand/15',
           'inline-flex max-w-full cursor-pointer items-center gap-3 rounded-lg border px-6 py-3 text-base font-semibold select-none',
-          'transition-all duration-300 hover:-translate-y-0.5 hover:no-underline @lg:text-lg',
+          'transition-all duration-300 hover:-translate-y-0.5 hover:no-underline',
         )}
       >
         <LuDownload className="size-5 shrink-0" />
@@ -43,7 +57,7 @@ export function PrimaryDownloadButton({
           {primaryDownloadLabel(entry, releaseLabel)}
         </span>
       </ExternalLink>
-      <span className="text-foreground-alt max-w-full text-center font-mono text-xs break-all select-none">
+      <span className="text-foreground-alt max-w-full font-mono text-xs break-all select-none">
         {entry.filename}
       </span>
     </div>

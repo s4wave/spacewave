@@ -1,4 +1,4 @@
-import type { ComponentType, ReactElement, ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 import { LegalPageLayout } from '../LegalPageLayout.js'
 import { UseCaseCtaLink, UseCaseCtaRow } from '../UseCaseCtaRow.js'
@@ -18,7 +18,6 @@ export interface UseCaseAction {
 
 // UseCasePageProps configures a use-case landing page.
 export interface UseCasePageProps {
-  icon: ReactElement
   title: string
   subtitle: string
   children: ReactNode
@@ -32,7 +31,6 @@ export interface UseCasePageProps {
 // UseCasePage renders a use-case landing page: the job, the product doing it
 // (children, usually a UseCaseDemo), what that showed, and how to keep it.
 export function UseCasePage({
-  icon,
   title,
   subtitle,
   children,
@@ -43,7 +41,7 @@ export function UseCasePage({
   secondary,
 }: UseCasePageProps) {
   return (
-    <LegalPageLayout icon={icon} title={title} subtitle={subtitle}>
+    <LegalPageLayout title={title} subtitle={subtitle}>
       {children}
 
       <section className="relative z-10 mx-auto grid w-full max-w-6xl gap-8 px-4 pt-20 @lg:grid-cols-3 @lg:px-8">
@@ -60,10 +58,10 @@ export function UseCasePage({
       </section>
 
       <section className="relative z-10 mx-auto flex w-full max-w-2xl flex-col items-center gap-5 px-4 pt-20 pb-24 text-center @lg:px-8">
-        <h2 className="text-foreground text-2xl font-semibold tracking-tight">
+        <h2 className="text-foreground text-2xl leading-tight font-semibold tracking-tight text-balance @lg:text-3xl">
           {keepTitle}
         </h2>
-        <p className="text-foreground-alt text-sm leading-relaxed @lg:text-base">
+        <p className="text-foreground-alt text-sm leading-relaxed text-balance @lg:text-base">
           {keepBody}
         </p>
         <UseCaseCtaRow>

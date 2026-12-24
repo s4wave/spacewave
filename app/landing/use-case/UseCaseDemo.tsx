@@ -56,7 +56,10 @@ export function UseCaseDemo({
     >
       <div
         ref={frameRef}
-        className="border-foreground/10 bg-background flex h-136 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border shadow-2xl shadow-black/30 @lg:h-152"
+        className={cn(
+          'border-foreground/10 bg-background flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border shadow-2xl shadow-black/30 @5xl:flex-1 @5xl:shrink',
+          live ? 'h-136 @lg:h-152' : 'h-88 @lg:h-128',
+        )}
       >
         <div className="border-foreground/10 bg-background-landing/60 flex h-10 shrink-0 items-center gap-3 border-b px-3 text-xs">
           <span
@@ -127,8 +130,8 @@ export function UseCaseDemo({
         )}
       </div>
 
-      <aside className="flex flex-col gap-4 @5xl:w-68 @5xl:shrink-0 @5xl:pt-12">
-        <h2 className="text-foreground text-sm font-semibold tracking-wide uppercase">
+      <aside className="flex flex-col gap-4 @5xl:w-68 @5xl:shrink-0 @5xl:pt-2">
+        <h2 className="text-foreground text-lg leading-snug font-semibold">
           Try this
         </h2>
         <ol className="flex flex-col gap-3">

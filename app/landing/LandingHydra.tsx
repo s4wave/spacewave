@@ -80,7 +80,6 @@ export function LandingHydra() {
 
   return (
     <LegalPageLayout
-      icon={<LuDatabase className="size-8" />}
       title="A database that lives everywhere you do."
       subtitle="Hydra is an open-source, content-addressed, encrypted block store that syncs across devices over peer-to-peer connections."
     >

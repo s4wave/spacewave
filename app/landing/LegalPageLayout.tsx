@@ -4,9 +4,10 @@ import { useLandingBackNavigation } from './useLandingBackNavigation.js'
 
 // LegalPageLayoutProps defines the props for LegalPageLayout.
 interface LegalPageLayoutProps {
-  icon?: React.ReactElement
   title: string
   subtitle?: string
+  // actions are the page's leading presses, under its subtitle.
+  actions?: React.ReactNode
   children: React.ReactNode
   lastUpdated?: string
   draftBanner?: boolean
@@ -14,9 +15,9 @@ interface LegalPageLayoutProps {
 
 // LegalPageLayout renders the shared layout for legal and informational pages.
 export function LegalPageLayout({
-  icon,
   title,
   subtitle,
+  actions,
   children,
   lastUpdated,
   draftBanner,
@@ -36,20 +37,16 @@ export function LegalPageLayout({
         </button>
       </div>
 
-      <header className="relative z-10 mx-auto w-full max-w-4xl px-4 pt-14 pb-14 text-center @lg:px-8 @lg:pt-20 @lg:pb-16">
-        {icon && (
-          <div className="text-brand mb-6 flex items-center justify-center gap-2">
-            {icon}
-          </div>
-        )}
-        <h1 className="text-foreground mb-6 text-4xl font-semibold tracking-tight @lg:text-5xl">
+      <header className="relative z-10 mx-auto w-full max-w-4xl px-4 pt-12 pb-12 text-center @lg:px-8 @lg:pt-20 @lg:pb-16">
+        <h1 className="text-foreground mb-5 text-4xl leading-tight font-semibold tracking-tight text-balance @lg:text-5xl @lg:leading-tight">
           {title}
         </h1>
         {subtitle && (
-          <p className="text-foreground-alt mx-auto max-w-xl text-base leading-relaxed @lg:text-lg">
+          <p className="text-foreground-alt mx-auto max-w-xl text-base leading-relaxed text-balance @lg:text-lg">
             {subtitle}
           </p>
         )}
+        {actions && <div className="mt-8">{actions}</div>}
       </header>
 
       {(lastUpdated || draftBanner) && (

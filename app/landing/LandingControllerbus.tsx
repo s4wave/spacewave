@@ -88,7 +88,6 @@ export function LandingControllerbus() {
 
   return (
     <LegalPageLayout
-      icon={<LuCpu className="size-8" />}
       title="The kernel for your distributed system."
       subtitle="ControllerBus is an open-source framework for coordinating controllers with hot-reload, directive resolution, and deterministic lifecycle management."
     >

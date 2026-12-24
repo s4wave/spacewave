@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { LuDownload } from 'react-icons/lu'
 
 import { LegalPageLayout } from '@s4wave/app/landing/LegalPageLayout.js'
 import { detectPlatform } from '@s4wave/web/platform/detect-platform.js'
@@ -58,13 +57,12 @@ export function DownloadPage({ cliOnly = false }: { cliOnly?: boolean }) {
 
   return (
     <LegalPageLayout
-      icon={<LuDownload className="size-6" />}
       title={cliOnly ? 'Download Spacewave CLI' : 'Download Spacewave'}
       subtitle={downloadSubtitle(cliOnly)}
     >
-      <section className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center gap-14 px-4 pb-14 @lg:px-8 @lg:pb-16">
+      <section className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center gap-16 px-4 pb-20 @lg:px-8 @lg:pb-24">
         {!cliOnly && (
-          <section className="flex w-full flex-col items-center gap-10">
+          <section className="flex w-full flex-col items-center gap-12">
             <PrimaryDownloadButton entry={installerPrimary} />
 
             <div className="flex w-full flex-col gap-10">
@@ -78,6 +76,7 @@ export function DownloadPage({ cliOnly = false }: { cliOnly?: boolean }) {
           </section>
         )}
 
+        {!cliOnly && <div className="bg-foreground/7 h-px w-full" />}
         <CliSection primary={cliPrimary} groups={cliGroups} />
       </section>
     </LegalPageLayout>

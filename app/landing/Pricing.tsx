@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react'
-import { LuCheck, LuCloud, LuCloudOff, LuPlus } from 'react-icons/lu'
+import { useCallback } from 'react'
+import { LuCheck, LuCloud, LuCloudOff } from 'react-icons/lu'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { FaqList } from './FaqList.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
+import { PageSectionHeading } from './PageSection.js'
 import {
   FREE_FEATURES,
   CLOUD_FEATURES,
@@ -51,115 +53,33 @@ const FAQ_ITEMS = [
   },
 ] as const
 
-// FeatureList renders a list of features with check marks.
-function FeatureList({ features }: { features: string[] }) {
+// ASSURANCES are the short promises under the plans.
+const ASSURANCES = ['Cancel anytime', 'No hidden fees', 'Open-source']
+
+// FeatureList renders a list of features with check marks, in the brand color
+// for the highlighted plan.
+function FeatureList({
+  features,
+  highlighted,
+}: {
+  features: string[]
+  highlighted?: boolean
+}) {
   return (
     <ul className="flex flex-col gap-3">
       {features.map((feature) => (
-        <li key={feature} className="flex items-start gap-2">
-          <LuCheck className="text-brand mt-0.5 size-4 shrink-0" />
+        <li key={feature} className="flex items-start gap-2.5">
+          <LuCheck
+            aria-hidden
+            className={cn(
+              'mt-0.5 size-4 shrink-0',
+              highlighted ? 'text-brand' : 'text-foreground-alt/70',
+            )}
+          />
           <span className="text-foreground-alt text-sm">{feature}</span>
         </li>
       ))}
     </ul>
-  )
-}
-
-// FaqItem renders an expandable FAQ question and answer as a standalone card.
-function FaqItem({
-  question,
-  answer,
-  isOpen,
-  onToggle,
-}: {
-  question: string
-  answer: React.ReactNode
-  isOpen: boolean
-  onToggle: () => void
-}) {
-  const handleFaqKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return
-    e.preventDefault()
-    onToggle()
-  }
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={cn(
-        'group cursor-pointer rounded-lg border p-5 transition-all',
-        isOpen
-          ? 'border-foreground/12 bg-background-card/60'
-          : 'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:-translate-y-0.5',
-      )}
-      onClick={onToggle}
-      onKeyDown={handleFaqKeyDown}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <h3
-          className={cn(
-            'text-sm leading-relaxed font-semibold transition-colors @lg:text-base',
-            isOpen
-              ? 'text-foreground'
-              : 'text-foreground group-hover:text-brand',
-          )}
-        >
-          {question}
-        </h3>
-        <div
-          className={cn(
-            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md transition-all',
-            isOpen
-              ? 'bg-brand/12 text-brand rotate-45'
-              : 'bg-foreground/6 text-foreground-alt group-hover:bg-brand/8 group-hover:text-brand',
-          )}
-        >
-          <LuPlus className="size-3" />
-        </div>
-      </div>
-      <div
-        className={cn(
-          'grid transition-all duration-300 ease-in-out',
-          isOpen
-            ? 'grid-rows-expand opacity-100'
-            : 'grid-rows-collapse opacity-0',
-        )}
-      >
-        <div className="overflow-hidden">
-          <p className="text-foreground-alt pt-3 text-sm leading-relaxed">
-            {answer}
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// FaqSection renders the pricing FAQ as an accordion matching homepage style.
-function FaqSection() {
-  const [openIndex, setOpenIndex] = useState<number>(0)
-  const handleToggle = useCallback((index: number) => {
-    setOpenIndex((prev) => (prev === index ? -1 : index))
-  }, [])
-
-  return (
-    <section className="relative z-10 mx-auto w-full max-w-4xl px-4 py-14 @lg:px-8 @lg:py-16">
-      <span className="text-foreground-alt tracking-brand-wide mb-8 block text-center text-xs font-semibold uppercase">
-        Frequently asked questions
-      </span>
-      <div className="flex flex-col gap-3">
-        {FAQ_ITEMS.map((item, index) => (
-          <FaqItem
-            key={item.question}
-            question={item.question}
-            answer={item.answer}
-            isOpen={index === openIndex}
-            onToggle={() => handleToggle(index)}
-          />
-        ))}
-      </div>
-    </section>
   )
 }
 
@@ -190,16 +110,16 @@ export function Pricing() {
               <LuCloud className="text-brand size-5" />
               <h2 className="text-foreground text-xl font-semibold">Cloud</h2>
             </div>
-            <div className="mt-2 mb-2 flex items-baseline gap-1">
-              <span className="text-foreground text-4xl font-bold">
+            <div className="mt-1 mb-4 flex items-baseline gap-2">
+              <span className="text-foreground text-5xl leading-none font-semibold tracking-tight tabular-nums">
                 ${PLAN_PRICE_MONTHLY}
               </span>
               <span className="text-foreground-alt text-sm">/ month</span>
             </div>
-            <p className="text-foreground-alt mb-6 text-sm leading-relaxed @lg:min-h-12">
+            <p className="text-foreground-alt border-foreground/8 mb-6 border-b pb-6 text-sm leading-relaxed @lg:min-h-18">
               {cloudLead}
             </p>
-            <FeatureList features={cloudFeatures} />
+            <FeatureList features={cloudFeatures} highlighted />
             <div className="flex-1" />
             <button
               type="button"
@@ -216,11 +136,13 @@ export function Pricing() {
               <LuCloudOff className="text-foreground-alt size-5" />
               <h2 className="text-foreground text-xl font-semibold">Free</h2>
             </div>
-            <div className="mt-2 mb-2 flex items-baseline gap-1">
-              <span className="text-foreground text-4xl font-bold">$0</span>
+            <div className="mt-1 mb-4 flex items-baseline gap-2">
+              <span className="text-foreground text-5xl leading-none font-semibold tracking-tight tabular-nums">
+                $0
+              </span>
               <span className="text-foreground-alt text-sm">/ forever</span>
             </div>
-            <p className="text-foreground-alt mb-6 text-sm leading-relaxed @lg:min-h-12">
+            <p className="text-foreground-alt border-foreground/8 mb-6 border-b pb-6 text-sm leading-relaxed @lg:min-h-18">
               The full app, running on your devices.
             </p>
             <FeatureList features={FREE_FEATURES} />
@@ -234,24 +156,36 @@ export function Pricing() {
             </button>
           </div>
         </div>
+
+        <ul className="text-foreground-alt mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs">
+          {ASSURANCES.map((assurance) => (
+            <li key={assurance} className="flex items-center gap-1.5">
+              <LuCheck
+                aria-hidden
+                className="text-foreground-alt/70 size-3.5"
+              />
+              {assurance}
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* Overage table */}
-      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-14 @lg:px-8 @lg:pb-16">
-        <span className="text-foreground-alt tracking-brand-wide mb-6 block text-center text-xs font-semibold uppercase">
+      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 py-10 @lg:px-8 @lg:py-12">
+        <PageSectionHeading lead="Most users stay well within the included baseline.">
           Usage above baseline
-        </span>
+        </PageSectionHeading>
         <div className="border-foreground/8 bg-background-card/50 overflow-hidden rounded-lg border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-foreground/8 border-b">
-                <th className="text-foreground-alt px-6 py-3 text-left font-medium">
+                <th className="text-foreground-alt px-3 py-3.5 text-left font-medium whitespace-nowrap @lg:px-6">
                   Resource
                 </th>
-                <th className="text-foreground-alt px-6 py-3 text-right font-medium">
+                <th className="text-foreground-alt px-3 py-3.5 text-right font-medium whitespace-nowrap @lg:px-6">
                   Baseline
                 </th>
-                <th className="text-foreground-alt px-6 py-3 text-right font-medium">
+                <th className="text-foreground-alt px-3 py-3.5 text-right font-medium whitespace-nowrap @lg:px-6">
                   Overage rate
                 </th>
               </tr>
@@ -262,11 +196,13 @@ export function Pricing() {
                   key={item.resource}
                   className="border-foreground/5 border-b last:border-b-0"
                 >
-                  <td className="text-foreground px-6 py-3">{item.resource}</td>
-                  <td className="text-foreground-alt px-6 py-3 text-right font-mono text-xs">
+                  <td className="text-foreground px-3 py-3.5 whitespace-nowrap @lg:px-6">
+                    {item.resource}
+                  </td>
+                  <td className="text-foreground-alt px-3 py-3.5 text-right whitespace-nowrap tabular-nums @lg:px-6">
                     {item.baseline}
                   </td>
-                  <td className="text-foreground-alt px-6 py-3 text-right font-mono text-xs">
+                  <td className="text-foreground-alt px-3 py-3.5 text-right whitespace-nowrap tabular-nums @lg:px-6">
                     {item.rate}
                   </td>
                 </tr>
@@ -274,34 +210,13 @@ export function Pricing() {
             </tbody>
           </table>
         </div>
-        <p className="text-foreground-alt/60 mt-3 text-center text-xs">
-          Most users stay well within the included baseline. No hidden fees.
-        </p>
       </section>
-
-      {/* Trust signals */}
-      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-8 @lg:px-8">
-        <div className="text-foreground-alt flex flex-wrap items-center justify-center gap-6 text-xs">
-          <span className="flex items-center gap-1.5">
-            <LuCheck className="text-brand size-3.5" />
-            Cancel anytime
-          </span>
-          <span className="flex items-center gap-1.5">
-            <LuCheck className="text-brand size-3.5" />
-            No hidden fees
-          </span>
-          <span className="flex items-center gap-1.5">
-            <LuCheck className="text-brand size-3.5" />
-            Open-source
-          </span>
-        </div>
-      </section>
-
-      {/* Divider */}
-      <div className="bg-foreground/7 mx-auto h-px w-full max-w-4xl" />
 
       {/* FAQ */}
-      <FaqSection />
+      <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pt-10 pb-20 @lg:px-8 @lg:pt-12 @lg:pb-24">
+        <PageSectionHeading>Frequently asked questions</PageSectionHeading>
+        <FaqList items={FAQ_ITEMS} />
+      </section>
     </LegalPageLayout>
   )
 }

@@ -87,7 +87,6 @@ export function LandingBifrost() {
 
   return (
     <LegalPageLayout
-      icon={<LuNetwork className="size-8" />}
       title="Encrypted networking between any two devices on earth."
       subtitle="Bifrost is an open-source peer-to-peer network router. Transport-agnostic, NAT-traversing, and cryptographically authenticated."
     >

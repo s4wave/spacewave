@@ -24,7 +24,6 @@ export function LandingDevices({
 
   return (
     <UseCasePage
-      icon={<LuMonitor className="size-8" />}
       title="Your computers, in one Space."
       subtitle="Spacewave Devices lists the machines you work with in a private Space: Devices you link with the Spacewave CLI, and SSH hosts you connect to on demand."
       points={[

@@ -22,7 +22,6 @@ export function LandingDrive({
 
   return (
     <UseCasePage
-      icon={<LuHardDrive className="size-8" />}
       title="Your files, on your devices."
       subtitle="Spacewave Drive keeps a private file space in your browser, syncs it to the devices you link, and backs it up to the cloud only if you ask."
       points={[

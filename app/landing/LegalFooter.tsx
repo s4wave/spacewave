@@ -12,8 +12,8 @@ export function LegalFooter() {
   const blogHref = useStaticHref('/blog')
 
   return (
-    <footer className="relative z-10 mt-auto border-t border-white/10 px-4 py-6">
-      <div className="mx-auto flex max-w-4xl flex-col items-center gap-3 sm:flex-row">
+    <footer className="relative z-10 mt-auto border-t border-white/10 py-6">
+      <div className="mx-auto flex max-w-4xl flex-col items-center gap-3 px-4 sm:flex-row @lg:px-8">
         <p className="text-foreground-alt/60 text-xs">
           &copy; 2018&ndash;2026{' '}
           <ExternalLink

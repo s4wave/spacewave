@@ -1,13 +1,9 @@
-import { LuShield } from 'react-icons/lu'
 import { LegalPageLayout } from './LegalPageLayout.js'
 
 // DMCA renders the DMCA compliance page.
 export function DMCA() {
   return (
-    <LegalPageLayout
-      icon={<LuShield className="size-10" />}
-      title="DMCA Policy"
-    >
+    <LegalPageLayout title="DMCA Policy">
       <section className="relative z-10 mx-auto w-full max-w-4xl px-4 pb-16 @lg:px-8">
         <div className="space-y-10">
           {/* Designated Agent */}
