@@ -3,7 +3,6 @@ package provider_spacewave
 import (
 	"context"
 
-	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
@@ -15,8 +14,14 @@ func (a *ProviderAccount) GetAccountSettingsStore() *accountsettings.Store {
 	return a.accountSettingsStore
 }
 
+// accountSettingsCreateTries bounds how often a create starts over because
+// another device took back the ID the cloud had reserved.
+const accountSettingsCreateTries = 3
+
 // ensureAccountSettingsSharedObject ensures the account settings shared object
-// exists in the cloud for this account.
+// exists in the cloud for this account. The devices of an account share one
+// reserved ID, so several may create the object at once: the first to
+// initialize it wins and the others use it.
 func (a *ProviderAccount) ensureAccountSettingsSharedObject(
 	ctx context.Context,
 ) (*sobject.SharedObjectRef, error) {
@@ -25,6 +30,13 @@ func (a *ProviderAccount) ensureAccountSettingsSharedObject(
 		return ref, nil
 	}
 
+	// Create at most once at a time in this process.
+	release, err := a.accountSettingsCreate.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	// Get a ready cloud session client for the account.
 	cli, _, _, err := a.getReadySessionClient(ctx)
 	if err != nil {
@@ -32,46 +44,39 @@ func (a *ProviderAccount) ensureAccountSettingsSharedObject(
 	}
 
 	// Ensure the account settings binding exists in the cloud.
-	binding, err := cli.EnsureAccountSObjectBinding(
-		ctx,
-		account_settings.BindingPurpose,
-	)
+	binding, err := cli.EnsureAccountSObjectBinding(ctx, account_settings.BindingPurpose)
 	if err != nil {
 		return nil, err
 	}
+	for try := 1; ; try++ {
+		// Use the object once an earlier create finished it.
+		soID := binding.GetSoId()
+		if binding.GetState() == api.AccountSObjectBindingState_ACCOUNT_SOBJECT_BINDING_STATE_READY {
+			return a.buildSharedObjectRef(soID), nil
+		}
 
-	// Build the SharedObjectRef for the new binding.
-	ref := a.buildSharedObjectRef(binding.GetSoId())
-	if binding.GetState() == api.AccountSObjectBindingState_ACCOUNT_SOBJECT_BINDING_STATE_READY {
-		return ref, nil
-	}
+		// Create it, unless another creator already did, and finalize the
+		// binding.
+		_, err := a.CreateSharedObject(ctx, soID, account_settings.NewSharedObjectMeta(), "", "")
+		if err == nil || IsCloudErrorStatus(err, 409) {
+			_, err = cli.FinalizeAccountSObjectBinding(ctx, account_settings.BindingPurpose, soID)
+		}
+		if err == nil {
+			a.BumpLocalEpoch()
+			return a.buildSharedObjectRef(soID), nil
+		}
 
-	// Create the account settings SharedObject.
-	// Tolerate an existing object.
-	_, err = a.CreateSharedObject(
-		ctx,
-		binding.GetSoId(),
-		account_settings.NewSharedObjectMeta(),
-		"",
-		"",
-	)
-	if err != nil {
-		var ce *cloudError
-		if !errors.As(err, &ce) || ce.StatusCode != 409 {
+		// Another device whose create failed deletes the object, and the
+		// binding with it. Start over only when that changed the reserved ID.
+		if try == accountSettingsCreateTries || ctx.Err() != nil {
 			return nil, err
 		}
+		next, nextErr := cli.EnsureAccountSObjectBinding(ctx, account_settings.BindingPurpose)
+		if nextErr != nil || next.GetSoId() == soID {
+			return nil, err
+		}
+		binding = next
 	}
-
-	// Finalize the binding in the cloud and bump the local epoch.
-	if _, err := cli.FinalizeAccountSObjectBinding(
-		ctx,
-		account_settings.BindingPurpose,
-		binding.GetSoId(),
-	); err != nil {
-		return nil, err
-	}
-	a.BumpLocalEpoch()
-	return ref, nil
 }
 
 // GetAccountSettingsRef returns the bound cloud account settings SharedObjectRef.

@@ -104,7 +104,7 @@ func (a *ProviderAccount) runSessionPresentationReconcile(
 	}
 
 	// Mount the account settings; a terminal mount error ends this target.
-	so, relSO, err := a.mountAccountSettingsWhenUnlocked(ctx, state.accountSettingsSOID)
+	so, relSO, err := a.mountAccountSettingsWhenAdmitted(ctx, state.accountSettingsSOID)
 	if err != nil {
 		if isTerminalSharedObjectMountError(err) {
 			a.le.WithError(err).
@@ -123,30 +123,35 @@ func (a *ProviderAccount) runSessionPresentationReconcile(
 	return nil
 }
 
-// mountAccountSettingsWhenUnlocked mounts the account settings shared object.
+// mountAccountSettingsWhenAdmitted mounts the account settings shared object.
 // A session on a new device cannot open it until the account's entity key is
-// unlocked, which is a state to wait in rather than a failure to retry: it
-// waits for the entity key store to change, then mounts once more. The watch
-// is taken before each mount, so an unlock that lands between a refused mount
-// and the wait still wakes it.
-func (a *ProviderAccount) mountAccountSettingsWhenUnlocked(
+// unlocked or another Session enrolls it, which is a state to wait in rather
+// than a failure to retry: it waits until the object's tracker tries again,
+// then mounts once more.
+func (a *ProviderAccount) mountAccountSettingsWhenAdmitted(
 	ctx context.Context,
 	soID string,
 ) (sobject.SharedObject, func(), error) {
+	// Hold the tracker, so a refusal keeps its state between mounts.
 	ref := a.buildSharedObjectRef(soID)
+	health, relHealth, err := a.AccessSharedObjectHealth(ctx, ref, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer relHealth()
 	for {
-		var keysChanged <-chan struct{}
-		if store := a.GetEntityKeyStore(); store != nil {
-			_, keysChanged = store.WatchUnlockedCount()
-		}
+		// Mount, unless an entity credential is missing.
 		so, rel, err := a.MountSharedObject(ctx, ref, nil)
-		if keysChanged == nil || !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
+		if !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
 			return so, rel, err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, nil, context.Canceled
-		case <-keysChanged:
+
+		// The tracker closes the health before it reports a refusal, and opens
+		// it once the refusal is dropped.
+		if _, err := health.WaitValueWithValidator(ctx, func(h *sobject.SharedObjectHealth) (bool, error) {
+			return h.GetStatus() != sobject.SharedObjectHealthStatus_SHARED_OBJECT_HEALTH_STATUS_CLOSED, nil
+		}, nil); err != nil {
+			return nil, nil, err
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
@@ -345,5 +346,55 @@ func TestHandleAccountSONotifyAccessChangedSettlesCreatedEntry(t *testing.T) {
 	merged := acc.soCreated.merge(&sobject.SharedObjectList{}, acc.soListCtr.GetValue(), 0)
 	if n := len(merged.GetSharedObjects()); n != 0 {
 		t.Fatalf("expected the created entry to leave with the snapshot, got %d entries", n)
+	}
+}
+
+// TestMountRetriesOnceConfigMayAdmitSession checks that a mount refused for a
+// missing credential tries again when another Session may have enrolled this
+// one: on a config notify, also one that arrives during the refused attempt,
+// and on a new websocket connection, which may have missed the notify.
+func TestMountRetriesOnceConfigMayAdmitSession(t *testing.T) {
+	// Track an object whose mounts the test decides. No entity key unlocks.
+	acc := NewTestProviderAccount(t, "http://127.0.0.1:0")
+	ref, tkr, _ := acc.sobjects.AddKeyRef("so-1")
+	defer ref.Release()
+	attempts := make(chan chan error)
+	done := make(chan error, 1)
+	go func() {
+		done <- tkr.mountUntilRecovered(t.Context(), func() error {
+			result := make(chan error)
+			attempts <- result
+			return <-result
+		})
+	}()
+	refused := sobject.ErrSharedObjectRecoveryCredentialRequired
+	notify := func(change string) {
+		acc.handleAccountSONotify(t.Context(), "so-1", &api.SONotifyEventPayload{ChangeType: change})
+	}
+
+	// The refusal reaches the waiters, and a config notify starts over.
+	(<-attempts) <- refused
+	if _, err := tkr.sobjectProm.Await(t.Context()); !errors.Is(err, refused) {
+		t.Fatalf("waiter got %v; want the refusal", err)
+	}
+	notify("configChanged")
+	second := <-attempts
+
+	// A notify during the attempt starts another after its refusal.
+	notify("configChanged")
+	second <- refused
+	third := <-attempts
+
+	// So does a new connection, and the admitted mount ends the wait.
+	third <- refused
+	if _, err := tkr.healthCtr.WaitValueWithValidator(t.Context(), func(h *sobject.SharedObjectHealth) (bool, error) {
+		return h.GetStatus() == sobject.SharedObjectHealthStatus_SHARED_OBJECT_HEALTH_STATUS_CLOSED, nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	accountWSEvents{acc: acc, ctx: t.Context()}.connected()
+	(<-attempts) <- nil
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

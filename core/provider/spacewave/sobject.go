@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/aperturerobotics/util/promise"
@@ -172,6 +173,9 @@ type sobjectTracker struct {
 	peerHostCtr *ccontainer.CContainer[*sobjectPeerHost]
 	// cloudHostCtr holds the current run's cloud host, or nil between runs.
 	cloudHostCtr *ccontainer.CContainer[*cloudSOHost]
+	// configBcast broadcasts when the cloud may hold a config this Session has
+	// not seen: on a config notify, and on each new websocket connection.
+	configBcast broadcast.Broadcast
 }
 
 // sobjectPeerHost is one tracker run's verified peer exchange contract. The
@@ -251,22 +255,40 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		return err
 	}
 
-	// Retry mount attempts after entity key unlocks rather than crash-looping
-	// on keyed's timer when recovery requires an unlocked entity credential.
+	return t.mountUntilRecovered(ctx, func() error {
+		return t.executeSharedObjectMountAttempt(ctx, ctxCancel, le, sobjectRef)
+	})
+}
+
+// configMayHaveChanged wakes a mount that waits to be admitted to the object.
+func (t *sobjectTracker) configMayHaveChanged() {
+	t.configBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		broadcast()
+	})
+}
+
+// mountUntilRecovered runs attempt until it ends with anything other than a
+// missing entity credential. That error is a state to wait in: it reaches the
+// waiters, and the next attempt runs once an entity key unlocks or the config
+// may have changed, since another Session of the account can enroll this one.
+// Both watches are taken before each attempt, so a change during an attempt
+// starts another.
+func (t *sobjectTracker) mountUntilRecovered(ctx context.Context, attempt func() error) error {
 	for {
-		var keysChanged <-chan struct{}
-		if t.a != nil {
-			if store := t.a.GetEntityKeyStore(); store != nil {
-				_, keysChanged = store.WatchUnlockedCount()
-			}
+		// Watch for whatever can admit this Session, then try.
+		var configChanged, keysChanged <-chan struct{}
+		t.configBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			configChanged = getWaitCh()
+		})
+		if store := t.a.GetEntityKeyStore(); store != nil {
+			_, keysChanged = store.WatchUnlockedCount()
 		}
-		err := t.executeSharedObjectMountAttempt(ctx, ctxCancel, le, sobjectRef)
-		if keysChanged == nil || !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
+		err := attempt()
+		if !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
 			return err
 		}
 
-		// Surface the credential requirement to waiters while holding the
-		// tracker idle until an entity key unlock wakes a fresh attempt.
+		// Show the waiters what is missing until something changes.
 		t.setHealth(sobject.BuildSharedObjectHealthFromError(
 			sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
 			err,
@@ -276,7 +298,11 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		case <-ctx.Done():
 			return context.Canceled
 		case <-keysChanged:
+		case <-configChanged:
 		}
+
+		// Drop the refusal before the health says loading, so a waiter that
+		// sees it loading mounts the next attempt.
 		t.sobjectProm.SetPromise(nil)
 		t.setHealth(
 			sobject.NewSharedObjectLoadingHealth(
@@ -643,7 +669,8 @@ func (a *ProviderAccount) CreateSharedObject(
 
 	// Initialize the object with the same authorized Session that created it.
 	// A catalog entry without a genesis config admits no participant, not even
-	// its owner, so delete the entry when initialization fails.
+	// its owner, so delete the entry when initialization fails for a reason
+	// other than a conflict.
 	le := a.le.WithField("sobject-id", id)
 	username, err := a.getUsername(ctx)
 	if err == nil {
@@ -651,6 +678,11 @@ func (a *ProviderAccount) CreateSharedObject(
 		err = errors.Wrap(err, "init shared object state")
 	}
 	if err != nil {
+		// A conflict means another creator of the same ID initialized the
+		// object first, so it is not this create's to delete.
+		if IsCloudErrorStatus(err, 409) {
+			return nil, err
+		}
 		if derr := a.DeleteSharedObject(ctx, id); derr != nil {
 			le.WithError(derr).Warn("unable to delete uninitialized shared object")
 		}

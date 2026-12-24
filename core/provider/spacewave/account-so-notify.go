@@ -25,7 +25,8 @@ func deletedSOCacheKept() bool { return os.Getenv("SPACEWAVE_DELETED_SO_CACHE") 
 // delete drops the object once the cloud proves the deletion, metadata patches
 // the cached metadata, and an access change refetches the shared object list.
 // Other notifies refetch the list only when the object is unknown. A delete
-// makes one cloud call, so the caller runs it off any event loop.
+// makes one cloud call, so the caller runs it off any event loop. A config
+// change wakes a mount that waits to be admitted.
 func (a *ProviderAccount) handleAccountSONotify(
 	ctx context.Context,
 	soID string,
@@ -47,6 +48,13 @@ func (a *ProviderAccount) handleAccountSONotify(
 		le.Warn("delete notify for a shared object the cloud did not prove deleted: keeping it")
 		a.invalidateSharedObjectList()
 		return
+	}
+
+	// A new config may admit a Session whose mount waits for a credential.
+	if payload.GetChangeType() == "configChanged" {
+		if tkr, ok := a.sobjects.GetKey(soID); ok {
+			tkr.configMayHaveChanged()
+		}
 	}
 
 	// Patch cached metadata in place.

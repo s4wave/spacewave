@@ -326,6 +326,97 @@ func TestCreateSharedObjectDeletesUninitializedObject(t *testing.T) {
 	}
 }
 
+// TestCreateSharedObjectKeepsConflictingObject checks that a create whose
+// genesis config the cloud refuses with a conflict leaves the object to the
+// creator that initialized it.
+func TestCreateSharedObjectKeepsConflictingObject(t *testing.T) {
+	// Refuse the genesis config as another creator's object would.
+	const soID = "so-123"
+	var refused bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/sobject/" + soID + "/create":
+			w.WriteHeader(http.StatusOK)
+		case "/api/sobject/" + soID + "/recovery-entity-keypairs":
+			_, _ = w.Write(mustMarshalVT(t, &api.ListSORecoveryEntityKeypairsResponse{}))
+		case "/api/sobject/" + soID + "/config-state":
+			refused = true
+			w.WriteHeader(http.StatusConflict)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+
+	// The create fails with the conflict and deletes nothing.
+	acc := NewTestProviderAccount(t, srv.URL)
+	meta, err := space.NewSharedObjectMeta("Space")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acc.CreateSharedObject(t.Context(), soID, meta, "", ""); !IsCloudErrorStatus(err, 409) {
+		t.Fatalf("create = %v; want the conflict", err)
+	}
+	if !refused {
+		t.Fatal("the genesis config was never posted")
+	}
+}
+
+// TestEnsureAccountSettingsSharedObject_StartsOverOnNewID checks that a create
+// whose object another device deleted continues with the ID reserved next.
+func TestEnsureAccountSettingsSharedObject_StartsOverOnNewID(t *testing.T) {
+	// Reserve a second ID once the first object is gone.
+	var ensures int
+	binding := func(soID string) *api.AccountSObjectBinding {
+		return &api.AccountSObjectBinding{
+			Purpose: "account-settings",
+			SoId:    soID,
+			State:   api.AccountSObjectBindingState_ACCOUNT_SOBJECT_BINDING_STATE_RESERVED,
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/account/sobject-binding/ensure":
+			ensures++
+			id := "so-first"
+			if ensures > 1 {
+				id = "so-second"
+			}
+			_, _ = w.Write(mustMarshalVT(t, &api.EnsureAccountSObjectBindingResponse{Binding: binding(id)}))
+		case "/api/sobject/so-first/create", "/api/sobject/so-second/create":
+			w.WriteHeader(http.StatusConflict)
+		case "/api/account/sobject-binding/finalize":
+			req := &api.FinalizeAccountSObjectBindingRequest{}
+			body, err := io.ReadAll(r.Body)
+			if err == nil {
+				err = req.UnmarshalVT(body)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			if req.GetSoId() == "so-first" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(mustMarshalVT(t, &api.FinalizeAccountSObjectBindingResponse{Binding: binding(req.GetSoId())}))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	// The caller gets the object under the second ID.
+	acc := NewTestProviderAccount(t, srv.URL)
+	ref, err := acc.ensureAccountSettingsSharedObject(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ref.GetProviderResourceRef().GetId(); got != "so-second" || ensures != 2 {
+		t.Fatalf("settings object = %q after %d reservations", got, ensures)
+	}
+}
+
 // TestFetchSharedObjectListSettlesCreatedEntry keeps a created entry through a
 // snapshot that may predate its create, and drops it at the first snapshot
 // taken after the create that omits it, as when the account lost the Space

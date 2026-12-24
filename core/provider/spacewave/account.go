@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/aperturerobotics/util/refcount"
 	"github.com/aperturerobotics/util/routine"
@@ -65,6 +66,9 @@ type ProviderAccount struct {
 	vol volume.Volume
 	// accountSettingsStore shares one AccountSettings mount across callers.
 	accountSettingsStore *accountsettings.Store
+	// accountSettingsCreate admits one creation of the settings object at a
+	// time, so concurrent callers do not initialize the reserved ID twice.
+	accountSettingsCreate csync.Mutex
 	// storageManager handles storage backend CRUD, credentials, and placement.
 	storageManager *provider_storage.Manager
 	// entityCli is the entity client for registration flows.

@@ -107,6 +107,12 @@ func (e accountWSEvents) connected() {
 		acc.InvalidateSharedObjectMetadataCache()
 	}
 
+	// A config change published while no socket was subscribed may have
+	// admitted a Session whose mount waits for a credential.
+	for _, entry := range acc.sobjects.GetKeysWithData() {
+		entry.Data.configMayHaveChanged()
+	}
+
 	// Re-evaluate every mounted SO once per connection: the cold-start
 	// gate short-circuits warm SOs and the cache-aware classifier fetches
 	// only what is missing on the rest, so a long disconnect window cannot
