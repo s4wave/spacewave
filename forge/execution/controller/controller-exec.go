@@ -426,7 +426,13 @@ func (c *Controller) executeTargetController(
 	err := tgtBus.ExecuteController(ctx, ctrl)
 	durLe := c.le.WithField("exec-dur", time.Since(t1))
 	if err != nil {
-		if ctx.Err() == nil || !errors.Is(err, context.Canceled) {
+		switch {
+		case ctx.Err() != nil && errors.Is(err, context.Canceled):
+		case errors.Is(err, srpc.ErrClosedBeforeCompletion):
+			// The target gave up this invocation and asks for a rerun under the
+			// same claim, as when its plugin is replaced.
+			durLe.WithError(err).Info("exec controller interrupted")
+		default:
 			durLe.WithError(err).Warn("exec controller failed")
 		}
 		return err
