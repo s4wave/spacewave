@@ -288,6 +288,9 @@ func TestPairingSignedInDriveJourney(t *testing.T) {
 		if !t.Failed() {
 			return
 		}
+		if a.Page() != nil {
+			logWorkerStacks(t, a.Page())
+		}
 		for _, client := range []*TestSession{a, b} {
 			if client.Page() != nil {
 				body, err := client.Page().Locator("body").InnerText()
