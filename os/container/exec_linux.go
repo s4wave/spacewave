@@ -167,27 +167,26 @@ func runInPrivateNamespace(
 	}
 
 	// Attach each declared mount inside the mounted root: a UnixFS cursor over
-	// its own /dev/s4fs channel, or a host path as a bind mount.
+	// its own /dev/s4fs channel, or a host path as a bind mount. The root and
+	// earlier mounts hold content the workload chose, so each target resolves
+	// inside the root.
 	for _, m := range spec.Mounts {
-		target := filepath.Join(mountDir, filepath.Clean(m.Target))
 		if m.Cursor != nil {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return res, err
-			}
-			sm, err := mountS4fs(ctx, m.Cursor, target, m.ReadOnly)
+			mount, err := mountCursorTarget(ctx, m.Cursor, mountDir, m.Target, m.ReadOnly)
 			if err != nil {
 				return res, err
 			}
-			inner = append(inner, innerMount{target: target, unmount: sm.unmount})
+			inner = append(inner, mount)
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" {
 			continue
 		}
-		if err := bindMountTarget(m.Source, target, m.ReadOnly); err != nil {
+		mount, err := bindMountTarget(m.Source, mountDir, m.Target, m.ReadOnly)
+		if err != nil {
 			return res, err
 		}
-		inner = append(inner, innerMount{target: target, unmount: unmountFunc(target)})
+		inner = append(inner, mount)
 	}
 
 	// Build the container command with explicit working directory.
@@ -258,41 +257,58 @@ func runInPrivateNamespace(
 	return res, nil
 }
 
-// bindMountTarget prepares target as a file or directory matching source and
-// bind-mounts source onto target, applying read-only remount when requested.
-func bindMountTarget(source, target string, readOnly bool) error {
-	// Stat source to determine whether the target mountpoint is a directory or
-	// regular file/socket.
+// bindMountTarget prepares target inside root as a file or directory matching
+// source and bind-mounts source onto it, read-only when requested.
+func bindMountTarget(source, root, target string, readOnly bool) (innerMount, error) {
+	// Resolve the mountpoint, a directory or a regular file like source.
 	info, err := os.Stat(source)
 	if err != nil {
-		return err
+		return innerMount{}, err
 	}
-	if info.IsDir() {
-		if err := os.MkdirAll(target, 0o755); err != nil {
-			return err
-		}
-	} else {
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(target, os.O_CREATE|os.O_RDONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		_ = f.Close()
+	at, err := openRootTarget(root, target, info.IsDir())
+	if err != nil {
+		return innerMount{}, err
 	}
+	defer at.close()
 
-	// Bind-mount source onto target and optionally remount read-only.
-	if err := unix.Mount(source, target, "", unix.MS_BIND, ""); err != nil {
-		return err
+	// Bind-mount source and optionally remount the new mount read-only. A
+	// remount sets every flag, so repeat those the source's filesystem has.
+	if err := unix.Mount(source, at.fdPath(), "", unix.MS_BIND, ""); err != nil {
+		return innerMount{}, err
 	}
+	mount := innerMount{target: at.path, unmount: unmountFunc(at.path)}
 	if readOnly {
-		if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY, ""); err != nil {
-			_ = unix.Unmount(target, 0)
-			return err
+		var st unix.Statfs_t
+		err := unix.Statfs(at.path, &st)
+		if err == nil {
+			kept := uintptr(st.Flags) & (unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC) //nolint:gosec // masked to three flag bits
+			err = unix.Mount("", at.path, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|kept, "")
+		}
+		if err != nil {
+			_ = mount.unmount()
+			return innerMount{}, err
 		}
 	}
-	return nil
+	return mount, nil
+}
+
+// mountCursorTarget prepares target inside root as a directory and mounts cursor
+// on it over a dedicated /dev/s4fs channel.
+func mountCursorTarget(ctx context.Context, cursor unixfs.FSCursor, root, target string, readOnly bool) (innerMount, error) {
+	// Resolve the mountpoint inside the root.
+	at, err := openRootTarget(root, target, true)
+	if err != nil {
+		return innerMount{}, err
+	}
+	defer at.close()
+
+	// Mount on the resolved inode and unmount by its resolved path.
+	sm, err := mountS4fs(ctx, cursor, at.fdPath(), readOnly)
+	if err != nil {
+		return innerMount{}, err
+	}
+	sm.target = at.path
+	return innerMount{target: at.path, unmount: sm.unmount}, nil
 }
 
 // innerMount is one mount layered inside the container root and its teardown.
@@ -382,29 +398,30 @@ var minimalDevNodes = []string{"null", "zero", "full", "random", "urandom", "tty
 func mountMinimalDev(root string) ([]innerMount, error) {
 	// Mount a private devpts instance.
 	var mounts []innerMount
-	pts := filepath.Join(root, "dev", "pts")
-	if err := os.MkdirAll(pts, 0o755); err != nil {
+	pts, err := openRootTarget(root, "/dev/pts", true)
+	if err != nil {
 		return mounts, err
 	}
-	if err := unix.Mount("devpts", pts, "devpts", unix.MS_NOSUID|unix.MS_NOEXEC, "newinstance,ptmxmode=0666,mode=0620"); err != nil {
+	defer pts.close()
+	if err := unix.Mount("devpts", pts.fdPath(), "devpts", unix.MS_NOSUID|unix.MS_NOEXEC, "newinstance,ptmxmode=0666,mode=0620"); err != nil {
 		return mounts, errors.Join(errors.New("mount devpts"), err)
 	}
-	mounts = append(mounts, innerMount{target: pts, unmount: unmountFunc(pts)})
+	mounts = append(mounts, innerMount{target: pts.path, unmount: unmountFunc(pts.path)})
 
 	// Bind its ptmx over /dev/ptmx.
-	ptmx := filepath.Join(root, "dev", "ptmx")
-	if err := bindMountTarget(filepath.Join(pts, "ptmx"), ptmx, false); err != nil {
+	ptmx, err := bindMountTarget(filepath.Join(pts.path, "ptmx"), root, "/dev/ptmx", false)
+	if err != nil {
 		return mounts, err
 	}
-	mounts = append(mounts, innerMount{target: ptmx, unmount: unmountFunc(ptmx)})
+	mounts = append(mounts, ptmx)
 
 	// Bind the host device nodes.
 	for _, name := range minimalDevNodes {
-		target := filepath.Join(root, "dev", name)
-		if err := bindMountTarget(filepath.Join("/dev", name), target, false); err != nil {
+		node, err := bindMountTarget(filepath.Join("/dev", name), root, "/dev/"+name, false)
+		if err != nil {
 			return mounts, err
 		}
-		mounts = append(mounts, innerMount{target: target, unmount: unmountFunc(target)})
+		mounts = append(mounts, node)
 	}
 	return mounts, nil
 }
