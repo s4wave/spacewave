@@ -827,9 +827,12 @@ static struct miscdevice s4fs_misc = {
 	.fops  = &s4fs_dev_fops,
 };
 
-static int s4fs_read_folio(struct file *file, struct folio *folio)
+/*
+ * s4fs_fill_folio reads the locked folio's file contents, zeroes the rest of
+ * it and marks it up to date. The folio stays locked.
+ */
+static int s4fs_fill_folio(struct inode *inode, struct folio *folio)
 {
-	struct inode *inode = folio->mapping->host;
 	struct s4fs_req *req;
 	struct s4fs_resp *resp;
 	void *kaddr;
@@ -840,7 +843,6 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 	if (!req || !resp) {
 		kvfree(req);
 		kvfree(resp);
-		folio_unlock(folio);
 		return -ENOMEM;
 	}
 
@@ -868,7 +870,6 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 	if (err || !(resp->flags & S4FS_FLAG_CACHEABLE)) {
 		kvfree(req);
 		kvfree(resp);
-		folio_unlock(folio);
 		return err ? err : -EIO;
 	}
 
@@ -880,8 +881,15 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 	kvfree(resp);
 
 	folio_mark_uptodate(folio);
-	folio_unlock(folio);
 	return 0;
+}
+
+static int s4fs_read_folio(struct file *file, struct folio *folio)
+{
+	int err = s4fs_fill_folio(folio->mapping->host, folio);
+
+	folio_unlock(folio);
+	return err;
 }
 
 static void s4fs_readahead(struct readahead_control *rac)
@@ -1089,6 +1097,41 @@ static int s4fs_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 	return err;
 }
 
+/*
+ * s4fs_write_begin returns the locked folio a buffered write copies into. A
+ * write that covers only part of the folio reads the file's bytes around it
+ * first, because writeback sends the whole folio.
+ */
+static int s4fs_write_begin(const struct kiocb *iocb, struct address_space *mapping,
+			    loff_t pos, unsigned int len, struct folio **foliop,
+			    void **fsdata)
+{
+	struct inode *inode = mapping->host;
+	struct folio *folio;
+	int err;
+
+	folio = __filemap_get_folio(mapping, pos >> PAGE_SHIFT, FGP_WRITEBEGIN,
+				    mapping_gfp_mask(mapping));
+	if (IS_ERR(folio))
+		return PTR_ERR(folio);
+
+	if (!folio_test_uptodate(folio) && len < folio_size(folio)) {
+		if (folio_pos(folio) >= i_size_read(inode)) {
+			folio_zero_range(folio, 0, folio_size(folio));
+			folio_mark_uptodate(folio);
+		} else {
+			err = s4fs_fill_folio(inode, folio);
+			if (err) {
+				folio_unlock(folio);
+				folio_put(folio);
+				return err;
+			}
+		}
+	}
+	*foliop = folio;
+	return 0;
+}
+
 static int s4fs_write_end(const struct kiocb *iocb, struct address_space *mapping,
 			  loff_t pos, unsigned int len, unsigned int copied,
 			  struct folio *folio, void *fsdata)
@@ -1096,12 +1139,18 @@ static int s4fs_write_end(const struct kiocb *iocb, struct address_space *mappin
 	struct inode *inode = mapping->host;
 	loff_t last_pos = pos + copied;
 
-	if (copied < len && !folio_test_uptodate(folio)) {
-		size_t from = offset_in_folio(folio, pos);
-		folio_zero_segment(folio, from + copied, from + len);
-	}
-	if (!folio_test_uptodate(folio))
+	if (!folio_test_uptodate(folio)) {
+		/*
+		 * The write covers this folio, so write_begin read nothing. A
+		 * short copy leaves bytes nobody wrote: have the caller retry.
+		 */
+		if (copied < len) {
+			folio_unlock(folio);
+			folio_put(folio);
+			return 0;
+		}
 		folio_mark_uptodate(folio);
+	}
 	if (last_pos > inode->i_size)
 		i_size_write(inode, last_pos);
 	folio_mark_dirty(folio);
@@ -1114,7 +1163,7 @@ static const struct address_space_operations s4fs_aops = {
 	.read_folio  = s4fs_read_folio,
 	.readahead   = s4fs_readahead,
 	.writepages  = s4fs_writepages,
-	.write_begin = simple_write_begin,
+	.write_begin = s4fs_write_begin,
 	.write_end   = s4fs_write_end,
 	.dirty_folio = filemap_dirty_folio,
 };
