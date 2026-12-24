@@ -60,9 +60,21 @@ function pluginsSettled(state: SpaceContentsState | null): boolean {
   )
 }
 
+// pluginsAwaitingApproval lists the Space plugins that run nothing here until
+// this device's person allows a build.
+function pluginsAwaitingApproval(state: SpaceContentsState | null): string[] {
+  return (state?.plugins ?? [])
+    .filter(
+      (plugin) =>
+        !plugin.loaded && plugin.swap?.state?.case === 'awaitingApproval',
+    )
+    .map((plugin) => plugin.pluginId ?? '')
+}
+
 // MissingViewerCard explains why no viewer is mounted and offers the raw object
 // viewer when it is installed. While a Space plugin is still loading, the card
-// shows the loading state, since that plugin may register the viewer.
+// shows the loading state, since that plugin may register the viewer. When a
+// plugin waits for approval instead, the card names it.
 function MissingViewerCard({
   objectInfo,
   spaceContents,
@@ -98,6 +110,7 @@ function MissingViewerCard({
     )
   }
 
+  const awaiting = pluginsAwaitingApproval(contentsState.value)
   const objectKey = getObjectKey(objectInfo)
   const debugComponent = availableComponents?.find(
     (candidate) => candidate.componentID === debugViewerComponentID,
@@ -116,8 +129,9 @@ function MissingViewerCard({
             Can't open this object yet
           </h2>
           <p className="mt-1 text-xs leading-relaxed">
-            No installed viewer handles this object type. You can inspect its
-            object record when the raw viewer is available.
+            {awaiting.length > 0
+              ? `It may need a plugin you haven't allowed on this device: ${awaiting.join(', ')}. You can allow it in the Space settings, under Plugins.`
+              : 'No installed viewer handles this object type. You can inspect its object record when the raw viewer is available.'}
           </p>
         </div>
         <InfoCard title="About this object">

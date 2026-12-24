@@ -147,6 +147,7 @@ import "embed"
 //go:embed sdk/objecttype/registry/registry.pb.ts
 //go:embed sdk/objecttype/registry/registry_srpc.pb.ts
 //go:embed sdk/plugin/approval/approval.pb.ts
+//go:embed sdk/plugin/approval/manifest-root.ts
 //go:embed sdk/plugin/registration/generation.ts
 //go:embed sdk/plugin/registration/registration.pb.ts
 //go:embed sdk/plugin/registration/registration_srpc.pb.ts

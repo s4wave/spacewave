@@ -10,7 +10,12 @@ import { LuPlus, LuTrash2, LuX } from 'react-icons/lu'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
+import type { PluginApprovalState } from '@s4wave/sdk/plugin/approval/approval.pb.js'
 import { useBackgroundPlugins } from '@s4wave/app/session/useBackgroundPlugins.js'
+import {
+  usePluginApprovals,
+  type PluginApprovals,
+} from '@s4wave/app/session/usePluginApprovals.js'
 import {
   SpaceContentsContext,
   SpaceContext,
@@ -38,6 +43,8 @@ import {
   WatchSpaceContentsStateRequest,
 } from '@s4wave/sdk/space/space.pb.js'
 
+import { pendingApproval } from './plugin-approval.js'
+import { PluginApprovalPrompt } from './PluginApprovalPrompt.js'
 import { PluginOfferRow } from './PluginOfferRow.js'
 import { SpacePluginBuild } from './SpacePluginBuild.js'
 import { SpacePluginImport } from './SpacePluginImport.js'
@@ -294,6 +301,7 @@ interface InstalledPluginListProps {
   pending: string
   confirmingRemoveId: string
   background: Map<string, BackgroundChoice>
+  approvalOf: PluginApprovals['stateOf']
   askingBackgroundId: string
   onRequestRemove: (pluginId: string) => void
   onCancelRemove: () => void
@@ -301,16 +309,19 @@ interface InstalledPluginListProps {
   onAskBackground: (pluginId: string) => void
   onDismissBackground: () => void
   onAllowBackground: (pluginId: string) => void
+  onDecide: (pluginId: string, root: string, state: PluginApprovalState) => void
 }
 
 // InstalledPluginList renders the installed plugins as rows of the plugins
-// card: lifecycle state, the background choice, and the removal confirmation
-// in the row's place. It owns no mutation state.
+// card: lifecycle state, the approval a build waits for, the background
+// choice, and the removal confirmation in the row's place. It owns no mutation
+// state.
 function InstalledPluginList({
   plugins,
   pending,
   confirmingRemoveId,
   background,
+  approvalOf,
   askingBackgroundId,
   onRequestRemove,
   onCancelRemove,
@@ -318,6 +329,7 @@ function InstalledPluginList({
   onAskBackground,
   onDismissBackground,
   onAllowBackground,
+  onDecide,
 }: InstalledPluginListProps) {
   return (
     <>
@@ -325,6 +337,7 @@ function InstalledPluginList({
         const id = plugin.pluginId ?? ''
         const meta = knownSpacePlugin(id)
         const desc = plugin.description || meta.description
+        const approval = pendingApproval(plugin, approvalOf)
         const detail = plugin.detail ?? ''
         const confirming = confirmingRemoveId === id
         const isPending = pending === id
@@ -393,70 +406,89 @@ function InstalledPluginList({
         }
 
         return (
-          <div key={id} className={cn(PLUGIN_ROW, 'min-h-12 px-3.5 py-3')}>
-            <div className={PLUGIN_ROW_TEXT}>
-              <h3 className="text-foreground truncate text-xs font-medium">
-                {id}
-              </h3>
-              {desc && (
-                <p className="text-foreground-alt/60 mt-0.5 truncate text-xs">
-                  {desc}
-                </p>
-              )}
-              {detail && (
-                <p className="text-foreground-alt/60 truncate text-xs">
-                  {detail}
-                </p>
-              )}
+          <div key={id} className="px-3.5 py-3">
+            <div className={PLUGIN_ROW}>
+              <div className={PLUGIN_ROW_TEXT}>
+                <h3 className="text-foreground truncate text-xs font-medium">
+                  {id}
+                </h3>
+                {desc && (
+                  <p className="text-foreground-alt/60 mt-0.5 truncate text-xs">
+                    {desc}
+                  </p>
+                )}
+                {detail && (
+                  <p className="text-foreground-alt/60 truncate text-xs">
+                    {detail}
+                  </p>
+                )}
+              </div>
+              <div className={PLUGIN_ROW_CONTROLS}>
+                {choice === 'unconfirmed' && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onAskBackground(id)}
+                    disabled={!!pending}
+                  >
+                    Allow background
+                  </Button>
+                )}
+                {choice === 'running' && (
+                  <span className="bg-foreground/5 text-foreground rounded-full px-2 py-0.5 text-xs select-none">
+                    Background
+                  </span>
+                )}
+                {choice === 'suspended' && (
+                  <span className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none">
+                    Suspended
+                  </span>
+                )}
+                {plugin.account && (
+                  <span
+                    className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none"
+                    title="Installed on your account for every Space. Remove it from the account plugin list."
+                  >
+                    Account
+                  </span>
+                )}
+                {approval && !plugin.loaded ? (
+                  <PluginStatusChip
+                    tone={approval.refused ? 'waiting' : 'warning'}
+                  >
+                    {approval.refused ? 'Not allowed' : 'Needs approval'}
+                  </PluginStatusChip>
+                ) : (
+                  <PluginLifecycleBadge plugin={plugin} />
+                )}
+                {plugin.account ? (
+                  <RowEndSlot />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onRequestRemove(id)}
+                    disabled={!!pending}
+                    aria-label={`Remove ${id}`}
+                    className={cn(
+                      'text-foreground-alt/60 hover:text-destructive flex size-7 items-center justify-center rounded-md transition-colors',
+                      'focus-visible:outline-brand focus-visible:outline-2',
+                      !!pending && 'cursor-not-allowed opacity-50',
+                    )}
+                  >
+                    <LuTrash2 aria-hidden className="size-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className={PLUGIN_ROW_CONTROLS}>
-              {choice === 'unconfirmed' && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onAskBackground(id)}
-                  disabled={!!pending}
-                >
-                  Allow background
-                </Button>
-              )}
-              {choice === 'running' && (
-                <span className="bg-foreground/5 text-foreground rounded-full px-2 py-0.5 text-xs select-none">
-                  Background
-                </span>
-              )}
-              {choice === 'suspended' && (
-                <span className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none">
-                  Suspended
-                </span>
-              )}
-              {plugin.account && (
-                <span
-                  className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none"
-                  title="Installed on your account for every Space. Remove it from the account plugin list."
-                >
-                  Account
-                </span>
-              )}
-              <PluginLifecycleBadge plugin={plugin} />
-              {plugin.account ? (
-                <RowEndSlot />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onRequestRemove(id)}
-                  disabled={!!pending}
-                  aria-label={`Remove ${id}`}
-                  className={cn(
-                    'text-foreground-alt/60 hover:text-destructive flex size-7 items-center justify-center rounded-md transition-colors',
-                    'focus-visible:outline-brand focus-visible:outline-2',
-                    !!pending && 'cursor-not-allowed opacity-50',
-                  )}
-                >
-                  <LuTrash2 aria-hidden className="size-3.5" />
-                </button>
-              )}
-            </div>
+            {approval && (
+              <PluginApprovalPrompt
+                pluginId={id}
+                approval={approval}
+                deciding={isPending}
+                disabled={!!pending}
+                onDecide={(state) => onDecide(id, approval.root, state)}
+              />
+            )}
           </div>
         )
       })}
@@ -492,8 +524,8 @@ function PluginListStatus({
 // SpacePlugins is the Plugins section of the Space settings. The Add action
 // beside the title opens a card for adding by manifest ID, from the catalog
 // or from another Space. Under it one card lists the plugins the Space waits
-// on and the installed ones, each with its lifecycle state, its background
-// choice and a remove that confirms in the row's place. Building a plugin
+// on and the installed ones, each with its lifecycle state, the approval a
+// build waits for, its background choice and a remove that confirms in the row's place. Building a plugin
 // from source sits below.
 export function SpacePlugins() {
   const spaceResource = SpaceContext.useContext()
@@ -502,6 +534,7 @@ export function SpacePlugins() {
   const contents = useResourceValue(contentsResource)
   const { spaceId } = SpaceContainerContext.useContext()
   const backgroundPlugins = useBackgroundPlugins()
+  const approvals = usePluginApprovals()
 
   const contentsState = useWatchStateRpc(
     useCallback(
@@ -597,6 +630,23 @@ export function SpacePlugins() {
     [pending, backgroundPlugins, spaceId],
   )
 
+  const handleDecide = useCallback(
+    async (pluginId: string, root: string, state: PluginApprovalState) => {
+      if (pending) return
+      setPending(pluginId)
+      try {
+        await approvals.set(pluginId, root, state)
+      } catch (err) {
+        toast.error('Failed to save your decision', {
+          description: String(err),
+        })
+      } finally {
+        setPending('')
+      }
+    },
+    [pending, approvals],
+  )
+
   const trimmedDraft = draftId.trim()
   const draftValid = isValidSpacePluginId(trimmedDraft)
   const draftDuplicate = installedIds.has(trimmedDraft)
@@ -673,6 +723,7 @@ export function SpacePlugins() {
             pending={pending}
             confirmingRemoveId={confirmingRemoveId}
             background={background}
+            approvalOf={approvals.stateOf}
             askingBackgroundId={askingBackgroundId}
             onRequestRemove={setConfirmingRemoveId}
             onCancelRemove={() => setConfirmingRemoveId('')}
@@ -681,6 +732,9 @@ export function SpacePlugins() {
             onDismissBackground={() => setAskingBackgroundId('')}
             onAllowBackground={(pluginId) =>
               void handleAllowBackground(pluginId)
+            }
+            onDecide={(pluginId, root, state) =>
+              void handleDecide(pluginId, root, state)
             }
           />
         </SettingsCard>

@@ -9,6 +9,8 @@ import {
   SpacePluginLifecycleState,
   type SpaceContentsState,
 } from '@s4wave/sdk/space/space.pb.js'
+import { ObjectRef } from '@go/github.com/s4wave/spacewave/db/bucket/bucket.pb.js'
+import { base58Encode } from '@go/github.com/s4wave/spacewave/net/peer/base58.js'
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 
@@ -71,6 +73,10 @@ vi.mock('@s4wave/app/session/useBackgroundPlugins.js', () => ({
   useBackgroundPlugins: () => backgroundPlugins,
 }))
 
+vi.mock('@s4wave/app/session/usePluginApprovals.js', () => ({
+  usePluginApprovals: () => ({ stateOf: () => undefined, set: vi.fn() }),
+}))
+
 vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn() },
 }))
@@ -119,6 +125,36 @@ describe('SpacePlugins panel', () => {
 
     await render(<PanelFrame />)
     await expect.element(page.getByText('spacewave-notes')).toBeInTheDocument()
+  })
+
+  it('fits the approval prompt in the panel', async () => {
+    // The ref holds only a root hash, which is all the prompt reads.
+    const ref: ObjectRef = {
+      rootRef: { hash: { hashType: 3, hash: new Uint8Array(32).fill(7) } },
+    }
+    contentsState = {
+      plugins: [
+        {
+          pluginId: 'space-colors',
+          state: SpacePluginLifecycleState.SpacePluginLifecycleState_CONFIGURED,
+          swap: {
+            state: {
+              case: 'awaitingApproval',
+              value: {
+                candidateManifestRef: base58Encode(ObjectRef.toBinary(ref)),
+                candidateManifestRev: 12n,
+              },
+            },
+          },
+        },
+      ],
+    }
+
+    await render(<PanelFrame />)
+    const prompt = page.getByRole('group', { name: 'Approve space-colors' })
+    await expect.element(prompt).toBeVisible()
+    const box = prompt.element()
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
   })
 
   it('shows the empty state', async () => {

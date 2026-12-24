@@ -64,6 +64,10 @@ import {
 import { SessionLockMode, SessionRef } from '../../core/session/session.pb.js'
 import type { AccountOutcome } from '../../core/pairing/pairing.pb.js'
 import type { SOInviteMessage } from '../../core/sobject/sobject.pb.js'
+import type {
+  PluginApproval,
+  PluginApprovalState,
+} from '../plugin/approval/approval.pb.js'
 import type { Pricing } from '../../db/block/store/s3/s3.pb.js'
 import { SharedObject, SharedObjectHealthError } from '../sobject/sobject.js'
 import { SystemStatus } from '../status/status.js'
@@ -316,6 +320,42 @@ export class Session extends Resource {
       { spaceId, pluginId, enabled, suspended },
       abortSignal,
     )
+  }
+
+  // setPluginApproval records this device's decision about one plugin build,
+  // named by the hash of its manifest root.
+  public async setPluginApproval(
+    pluginId: string,
+    manifestRoot: string,
+    state: PluginApprovalState,
+    abortSignal?: AbortSignal,
+  ): Promise<void> {
+    await this.service.SetPluginApproval(
+      { pluginId, manifestRoot, state },
+      abortSignal,
+    )
+  }
+
+  // watchPluginApprovals yields every plugin decision on this device, by
+  // plugin ID and manifest root, and yields them all again after each change.
+  public async *watchPluginApprovals(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<ReadonlyMap<string, ReadonlyMap<string, PluginApproval>>> {
+    let decisions = new Map<string, Map<string, PluginApproval>>()
+    for await (const resp of this.service.WatchPluginApprovals(
+      {},
+      abortSignal,
+    )) {
+      // The first message replaces what came before. Later ones add to it.
+      decisions = resp.snapshot ? new Map() : new Map(decisions)
+      for (const approval of resp.approvals ?? []) {
+        const pluginId = approval.pluginId ?? ''
+        const builds = new Map(decisions.get(pluginId))
+        builds.set(approval.manifestRoot ?? '', approval)
+        decisions.set(pluginId, builds)
+      }
+      yield decisions
+    }
   }
 
   // lockSession locks a running session, scrubbing the privkey and

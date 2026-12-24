@@ -207,4 +207,28 @@ describe('ObjectViewerContent', () => {
     })
     expect(await screen.findByText("Can't open this object yet")).toBeDefined()
   })
+
+  it('names a Space plugin that waits for approval', async () => {
+    const contents = buildSpaceContents()
+    render(
+      <ObjectViewerContent
+        objectInfo={buildObjectInfo()}
+        worldState={buildWorldState()}
+        spaceContents={contents.resource}
+        typeID="gizmo/missing"
+      />,
+    )
+
+    contents.push({
+      ready: true,
+      plugins: [
+        {
+          pluginId: 'gizmo',
+          state: SpacePluginLifecycleState.SpacePluginLifecycleState_CONFIGURED,
+          swap: { state: { case: 'awaitingApproval', value: {} } },
+        },
+      ],
+    })
+    expect(await screen.findByText(/haven't allowed.*: gizmo\./)).toBeDefined()
+  })
 })

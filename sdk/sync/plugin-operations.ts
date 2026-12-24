@@ -1,8 +1,7 @@
 import type { BackendAPI } from '@aptre/bldr-sdk'
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { getResourceCall } from '@aptre/bldr-sdk/resource/server/context.js'
-import { Hash } from '../../net/hash/hash.pb.js'
-import { base58Encode } from '../../net/peer/base58.js'
+import { manifestRootOf } from '../plugin/approval/manifest-root.js'
 import {
   WorldOpRegistryResourceServiceClient,
   type WorldOpHandlerServiceHandler,
@@ -49,14 +48,11 @@ export function createAppPluginOperations<S extends Schema>(
   // Resolve this worker's exact executable once, including historical workers.
   const info = api.pluginHost.GetPluginInfo({}, signal)
   const revision = info.then((info): AppRevision => {
-    const hash = info.manifestRef?.manifestRef?.rootRef?.hash
-    if (!info.pluginId || !hash) {
+    const manifestRoot = manifestRootOf(info.manifestRef?.manifestRef)
+    if (!info.pluginId || !manifestRoot) {
       throw new Error('Plugin has no immutable manifest')
     }
-    return {
-      pluginId: info.pluginId,
-      manifestRoot: base58Encode(Hash.toBinary(hash)),
-    }
+    return { pluginId: info.pluginId, manifestRoot }
   })
   const handles = (id: string) =>
     ['create', 'mutate', 'upgrade'].some(

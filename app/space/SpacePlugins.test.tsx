@@ -12,6 +12,11 @@ import {
   type SpaceContentsState,
 } from '@s4wave/sdk/space/space.pb.js'
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
+import { PluginApprovalState } from '@s4wave/sdk/plugin/approval/approval.pb.js'
+import { manifestRootOf } from '@s4wave/sdk/plugin/approval/manifest-root.js'
+import { ObjectRef } from '@go/github.com/s4wave/spacewave/db/bucket/bucket.pb.js'
+import { HashType } from '@go/github.com/s4wave/spacewave/net/hash/hash.pb.js'
+import { base58Encode } from '@go/github.com/s4wave/spacewave/net/peer/base58.js'
 
 const mocks = vi.hoisted(() => ({
   useResourceValue: vi.fn(),
@@ -20,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   importSpacePlugin: vi.fn().mockResolvedValue(undefined),
   removeSpacePlugin: vi.fn().mockResolvedValue(undefined),
   setBackgroundPlugin: vi.fn().mockResolvedValue(undefined),
+  setPluginApproval: vi.fn().mockResolvedValue(undefined),
   toastError: vi.fn(),
 }))
 
@@ -30,6 +36,42 @@ let backgroundPlugins: {
   entries: BackgroundPlugin[]
   set: typeof mocks.setBackgroundPlugin
 } = { entries: [], set: vi.fn() }
+
+// decision is the saved decision about the waiting build. approvalsReady is
+// false while the decisions are still being read.
+let decision: PluginApprovalState | undefined
+let approvalsReady = true
+
+// waitingRef is a build that waits for approval.
+const waitingRef: ObjectRef = {
+  rootRef: {
+    hash: {
+      hashType: HashType.HashType_BLAKE3,
+      hash: new Uint8Array(32).fill(7),
+    },
+  },
+  bucketId: 'builds',
+}
+
+// waitingPlugin is a Space plugin whose newest build waits for approval.
+function waitingPlugin(loaded: boolean) {
+  return {
+    pluginId: 'space-colors',
+    loaded,
+    state: loaded
+      ? SpacePluginLifecycleState.SpacePluginLifecycleState_LOADED
+      : SpacePluginLifecycleState.SpacePluginLifecycleState_CONFIGURED,
+    swap: {
+      state: {
+        case: 'awaitingApproval' as const,
+        value: {
+          candidateManifestRef: base58Encode(ObjectRef.toBinary(waitingRef)),
+          candidateManifestRev: 3n,
+        },
+      },
+    },
+  }
+}
 
 const spaceResource = { kind: 'space' }
 const contentsResource = { kind: 'contents' }
@@ -80,6 +122,18 @@ vi.mock('@s4wave/app/session/useBackgroundPlugins.js', () => ({
   useBackgroundPlugins: () => backgroundPlugins,
 }))
 
+vi.mock('@s4wave/app/session/usePluginApprovals.js', () => ({
+  usePluginApprovals: () => ({
+    stateOf: approvalsReady
+      ? (pluginId: string, root: string) =>
+          pluginId === 'space-colors' && root === manifestRootOf(waitingRef)
+            ? decision
+            : undefined
+      : null,
+    set: mocks.setPluginApproval,
+  }),
+}))
+
 vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: mocks.toastError },
 }))
@@ -91,6 +145,8 @@ describe('SpacePlugins', () => {
     contentsState = null
     sourceContentsState = null
     spacesList = []
+    decision = undefined
+    approvalsReady = true
     backgroundPlugins = { entries: [], set: mocks.setBackgroundPlugin }
     mocks.useResourceValue.mockImplementation((res: unknown) => {
       if (res === spaceResource) return spaceMock
@@ -175,6 +231,64 @@ describe('SpacePlugins', () => {
       expect(screen.getByText(label)).toBeDefined()
     }
     expect(screen.getByText('fetch plugin manifest: copy failed')).toBeDefined()
+  })
+
+  it('asks before a build from outside the release runs', async () => {
+    contentsState = { plugins: [waitingPlugin(false)] }
+    render(<SpacePlugins />)
+
+    expect(screen.getByText('Needs approval')).toBeDefined()
+    expect(screen.queryByText('Configured')).toBeNull()
+    expect(screen.getByText(/Revision 3 .*full access/)).toBeDefined()
+
+    fireEvent.click(screen.getByLabelText('Allow space-colors'))
+    await waitFor(() =>
+      expect(mocks.setPluginApproval).toHaveBeenCalledWith(
+        'space-colors',
+        manifestRootOf(waitingRef),
+        PluginApprovalState.PluginApprovalState_ALLOWED,
+      ),
+    )
+  })
+
+  it('records a declined build and lets it be allowed later', async () => {
+    contentsState = { plugins: [waitingPlugin(false)] }
+    const { rerender } = render(<SpacePlugins />)
+    fireEvent.click(screen.getByLabelText('Decline space-colors'))
+    await waitFor(() =>
+      expect(mocks.setPluginApproval).toHaveBeenCalledWith(
+        'space-colors',
+        manifestRootOf(waitingRef),
+        PluginApprovalState.PluginApprovalState_DECLINED,
+      ),
+    )
+
+    decision = PluginApprovalState.PluginApprovalState_DECLINED
+    rerender(<SpacePlugins />)
+    expect(screen.getByText('Not allowed')).toBeDefined()
+    expect(screen.queryByLabelText('Decline space-colors')).toBeNull()
+    expect(screen.getByLabelText('Allow space-colors')).toBeDefined()
+  })
+
+  it('keeps a running plugin loaded while its new build waits', () => {
+    contentsState = { plugins: [waitingPlugin(true)] }
+    render(<SpacePlugins />)
+
+    expect(screen.getByText('Loaded')).toBeDefined()
+    expect(screen.getByLabelText('Allow space-colors')).toBeDefined()
+  })
+
+  it('does not ask before the decisions arrive or after an approval', () => {
+    approvalsReady = false
+    contentsState = { plugins: [waitingPlugin(false)] }
+    const { rerender } = render(<SpacePlugins />)
+    expect(screen.queryByLabelText('Allow space-colors')).toBeNull()
+
+    approvalsReady = true
+    decision = PluginApprovalState.PluginApprovalState_ALLOWED
+    rerender(<SpacePlugins />)
+    expect(screen.queryByLabelText('Allow space-colors')).toBeNull()
+    expect(screen.getByText('Configured')).toBeDefined()
   })
 
   it('names the wait until the plugin list arrives', () => {

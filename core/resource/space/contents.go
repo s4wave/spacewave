@@ -440,27 +440,30 @@ func (r *SpaceContentsResource) WatchState(
 		}
 		plugins := make([]*s4wave_space.SpacePluginStatus, 0, len(pluginIDs)+len(accountIDs))
 		for i, pid := range slices.Concat(pluginIDs, accountIDs) {
+			// Show the Space's own approval wait over the scheduler's swap,
+			// because the scheduler was not asked to load these builds.
 			_, loaded := loadedIDs[pid]
+			swap := schedulerExecutions[pid].GetSwap()
+			if install := unadmitted[pid]; install != nil {
+				if waiting := install.AwaitingApproval(platforms); waiting != nil {
+					swap = waiting
+				}
+			}
+
+			// Project the plugin's status and the builds it runs and selected.
 			status := buildSpacePluginStatus(
 				pid,
 				descriptions[pid],
 				loaded,
 				gen != nil,
 				schedulerStatuses[pid],
+				swap,
 			)
 			status.Account = i >= len(pluginIDs)
 			status.ManifestRef = schedulerManifests[pid].GetExecuteManifestRef()
 			status.ManifestRev = schedulerManifests[pid].GetExecuteManifestRev()
 			status.RunningManifestRef = schedulerExecutions[pid].GetRunningManifestRef()
 			status.RunningManifestRev = schedulerExecutions[pid].GetRunningManifestRev()
-			status.Swap = schedulerExecutions[pid].GetSwap()
-			if install := unadmitted[pid]; install != nil {
-				// Use the Space's status, because the scheduler was not asked
-				// to load these builds.
-				if swap := install.AwaitingApproval(platforms); swap != nil {
-					status.Swap = swap
-				}
-			}
 			if runtimeErr != nil {
 				status.State = s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_FAILED
 				status.Detail = runtimeErr.Error()
@@ -570,14 +573,17 @@ func schedulerRowsByPluginID[T interface {
 	return byID
 }
 
-// buildSpacePluginStatus projects the loaded state and scheduler status of one
-// configured plugin into its Space lifecycle status.
+// buildSpacePluginStatus projects the loaded state, scheduler status and swap
+// of one configured plugin into its Space lifecycle status. A plugin whose only
+// build waits for approval is CONFIGURED: nothing loads until the person
+// decides, so a reader waiting for LOADING plugins must not wait for it.
 func buildSpacePluginStatus(
 	pluginID string,
 	description string,
 	loaded bool,
 	controllerStarted bool,
 	schedulerStatus *bldr_plugin.PluginStatus,
+	swap *bldr_plugin.PluginSwap,
 ) *s4wave_space.SpacePluginStatus {
 	// Project the configured plugin through runtime, scheduler, and loaded states.
 	state := s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_CONFIGURED
@@ -588,6 +594,10 @@ func buildSpacePluginStatus(
 	}
 	if schedulerStatus != nil {
 		state, detail = projectSpacePluginLifecycle(schedulerStatus)
+	}
+	if state == s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_LOADING && swap.GetAwaitingApproval() != nil {
+		state = s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_CONFIGURED
+		detail = ""
 	}
 	if loaded || (schedulerStatus != nil && schedulerStatus.GetRunning()) {
 		loaded = true
@@ -600,6 +610,7 @@ func buildSpacePluginStatus(
 		Description: description,
 		State:       state,
 		Detail:      detail,
+		Swap:        swap,
 	}
 }
 

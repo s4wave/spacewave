@@ -150,6 +150,10 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	if len(settings.GetPluginInstallations()["space-colors"].GetManifestKeys()) != 1 {
 		t.Fatal("installation did not retain its exact manifest")
 	}
+
+	// The build is not part of the release, so it runs only once this device's
+	// person allows it.
+	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Allow space-colors", Exact: new(true)}))
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Create Color votes", Exact: new(true)}))
 	if err := page.WaitForURL("**/-/colors", playwright.PageWaitForURLOptions{Timeout: playwright.Float(15000)}); err != nil {
 		body, _ := page.Locator("body").InnerText()

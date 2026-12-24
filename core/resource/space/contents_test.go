@@ -205,6 +205,7 @@ func TestBuildSpacePluginStatusProjectsLifecycle(t *testing.T) {
 		loaded            bool
 		controllerStarted bool
 		schedulerStatus   *bldr_plugin.PluginStatus
+		swap              *bldr_plugin.PluginSwap
 		wantLoaded        bool
 		wantState         s4wave_space.SpacePluginLifecycleState
 		wantDetail        string
@@ -218,6 +219,19 @@ func TestBuildSpacePluginStatusProjectsLifecycle(t *testing.T) {
 			controllerStarted: true,
 			wantState:         s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_LOADING,
 			wantDetail:        "Plugin runtime requested",
+		},
+		{
+			name:              "awaiting approval",
+			controllerStarted: true,
+			swap:              &bldr_plugin.PluginSwap{State: &bldr_plugin.PluginSwap_AwaitingApproval{AwaitingApproval: &bldr_plugin.PluginSwapAwaitingApproval{}}},
+			wantState:         s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_CONFIGURED,
+		},
+		{
+			name:       "running while a new build awaits approval",
+			loaded:     true,
+			swap:       &bldr_plugin.PluginSwap{State: &bldr_plugin.PluginSwap_AwaitingApproval{AwaitingApproval: &bldr_plugin.PluginSwapAwaitingApproval{}}},
+			wantLoaded: true,
+			wantState:  s4wave_space.SpacePluginLifecycleState_SpacePluginLifecycleState_LOADED,
 		},
 		{
 			name:   "legacy loaded",
@@ -265,6 +279,7 @@ func TestBuildSpacePluginStatusProjectsLifecycle(t *testing.T) {
 				tt.loaded,
 				tt.controllerStarted,
 				tt.schedulerStatus,
+				tt.swap,
 			)
 
 			// Verify the projected plugin lifecycle and description match the case.
