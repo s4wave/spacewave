@@ -599,7 +599,9 @@ export interface S4fsNsBackendConfig {
    */
   unshareUser?: boolean
   /**
-   * CgroupPath optionally places the container process inside a cgroup v2 path.
+   * CgroupPath optionally selects the cgroup v2 directory in which the sandbox
+   * gets its own child cgroup. It must be below
+   * /sys/fs/cgroup/spacewave-sandbox and hold no processes.
    */
   cgroupPath?: string
   /**

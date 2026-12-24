@@ -769,7 +769,9 @@ type S4FsNsBackendConfig struct {
 	ReadOnlyRoot bool `protobuf:"varint,1,opt,name=read_only_root,json=readOnlyRoot,proto3" json:"readOnlyRoot,omitempty"`
 	// UnshareUser enables a private Linux user namespace when true.
 	UnshareUser bool `protobuf:"varint,2,opt,name=unshare_user,json=unshareUser,proto3" json:"unshareUser,omitempty"`
-	// CgroupPath optionally places the container process inside a cgroup v2 path.
+	// CgroupPath optionally selects the cgroup v2 directory in which the sandbox
+	// gets its own child cgroup. It must be below
+	// /sys/fs/cgroup/spacewave-sandbox and hold no processes.
 	CgroupPath string `protobuf:"bytes,3,opt,name=cgroup_path,json=cgroupPath,proto3" json:"cgroupPath,omitempty"`
 	// SpaceSocketPath is the host Unix socket bound when NETWORK_MODE_SPACE_ONLY
 	// is active.

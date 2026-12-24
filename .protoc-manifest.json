@@ -3750,7 +3750,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "0a8d00ad042228c6f07d3fc1064df43bfeece310b7e73d08977961cc50934fd8",
+          "hash": "f7577dcc7d98099719983581060e7411569d65f9ce61664d1627f9da3a64ebc2",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"
