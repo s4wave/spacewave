@@ -446,10 +446,10 @@ func TestMissingTreePageWaits(t *testing.T) {
 }
 
 // runMissingTreePage fills both World trees past the Space's page bound, so
-// the replay cursor save stores the head's pages, removes the pages pages
-// returns from the Space's store, and remounts, so the World reads them from
-// the store and not from the pages the adapter kept in memory, as after a
-// reload. It then replays the operation pages returns from another device,
+// the replay cursor save stores the head's pages, and remounts, so the World
+// reads them from the store and not from the pages the adapter kept in memory,
+// as after a reload. It then removes the pages pages returns from the Space's
+// store and replays the operation pages returns from another device,
 // checks that replay waits on the gap, and puts the pages back: replay must
 // then catch up with the operation's write, as applied reports. The
 // successful replay shows the wait was for those pages and that the wait ends
@@ -554,11 +554,16 @@ func runMissingTreePage(
 		saved[i] = stored
 	}
 
+	// Remount, as a reload does. The next engine serves only once the last one
+	// ended its background stores, so none of them puts an evicted page back.
+	phase("remount")
+	eng, engRef = f.remount(ctx, t, eng, engRef)
+	waitEngineAtHead(ctx, t, eng)
+
 	// Evict the pages from the Volume, which leaves holes as a writeback
 	// cache's eviction does while its backend is out of reach, so a read
-	// misses. The Space store's RmBlock only releases a hold. Then
-	// remount, as a reload does.
-	phase("evict and remount")
+	// misses. The Space store's RmBlock only releases a hold.
+	phase("evict")
 	for _, ref := range refs {
 		if err := f.volume.RmBlock(ctx, ref); err != nil {
 			t.Fatal(err)
@@ -567,7 +572,6 @@ func runMissingTreePage(
 			t.Fatalf("page still stored after removal: %v, %v", exists, err)
 		}
 	}
-	eng, engRef = f.remount(ctx, t, eng, engRef)
 
 	// The device's operation reads a page: replay waits on the gap.
 	phase("device write")
