@@ -1,0 +1,32 @@
+[
+  {
+    "name": "the reset names the payload of an admission whose blocks are not kept",
+    "replace": [["Adds == {}", "Adds == Of(pending)"]],
+    "expect": "NamedStored",
+    "config": "PayloadHold.cfg"
+  },
+  {
+    "name": "the move keeps only what the order references",
+    "replace": [["Keeps == Of(pending \\cup unknown)", "Keeps == {}"]],
+    "expect": "DurableWhole",
+    "config": "PayloadHold-Durable.cfg"
+  },
+  {
+    "name": "the move forgets a write that ended unknown",
+    "replace": [["Remembers(i) == {i}", "Remembers(i) == {}"]],
+    "expect": "DurableWhole",
+    "config": "PayloadHold-Durable.cfg"
+  },
+  {
+    "name": "the next adapter forgets the writes that ended unknown",
+    "replace": [["Survives == unknown \\cup {i \\in pending : st[i] \\in {\"held\", \"durable\"}}", "Survives == {}"]],
+    "expect": "DurableWhole",
+    "config": "PayloadHold-Durable.cfg"
+  },
+  {
+    "name": "the hold skips a payload another device's operation named",
+    "replace": [["Skips(p) == p \\in stored", "Skips(p) == TRUE"]],
+    "expect": "DurableWhole",
+    "config": "PayloadHold-Durable.cfg"
+  }
+]

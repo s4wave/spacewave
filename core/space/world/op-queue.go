@@ -7,6 +7,7 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // opQueue queues the admitted operations on the SharedObject one at a time,
@@ -128,7 +129,9 @@ func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (*sob
 	if err != nil {
 		return nil, err
 	}
-	adm.a.registerSent(adm)
+	if !adm.a.registerSent(adm) {
+		return nil, world.ErrEngineRetired
+	}
 	_, pos, err := so.QueueOperationWithReceipt(ctx, op, &adm.receipt)
 	adm.a.sentReturned(adm, err)
 	return pos, err

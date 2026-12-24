@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -108,6 +109,10 @@ type settleEntry struct {
 	receipt *sobject.SignedOperationReceipt
 	// pos is the operation's position in this device's chain once told.
 	pos *sobject.SOOperationPosition
+	// payloads are the operation's payload roots, which the replay payloads
+	// root keeps until the entry is dropped or resolved: storage may hold the
+	// operation before any order shows it.
+	payloads []*block.BlockRef
 	// so is the mount the write was sent on, or nil once resolved.
 	so sobject.SharedObject
 	// told reports that the write's adapter decided it unknown.
@@ -140,15 +145,35 @@ func newSettleSet() *settleSet {
 }
 
 // register adds the write about to be sent on so, whose position receipt
-// will hold, and returns its entry.
-func (s *settleSet) register(so sobject.SharedObject, receipt *sobject.SignedOperationReceipt) *settleEntry {
+// will hold and whose operation references payloads, and returns its entry.
+func (s *settleSet) register(so sobject.SharedObject, receipt *sobject.SignedOperationReceipt, payloads []*block.BlockRef) *settleEntry {
 	var ent *settleEntry
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		s.sent++
-		ent = &settleEntry{seq: s.sent, receipt: receipt, so: so}
+		ent = &settleEntry{seq: s.sent, receipt: receipt, payloads: payloads, so: so}
 		s.entries[ent.seq] = ent
 	})
 	return ent
+}
+
+// unresolvedPayloads returns the payloads of the unresolved entries, whichever
+// adapter sent them. A nil set has none.
+func (s *settleSet) unresolvedPayloads() []*block.BlockRef {
+	// A nil set tracks no write.
+	if s == nil {
+		return nil
+	}
+
+	// Gather them.
+	var out []*block.BlockRef
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		for _, ent := range s.entries {
+			if !ent.resolved {
+				out = append(out, ent.payloads...)
+			}
+		}
+	})
+	return out
 }
 
 // last returns the send order of the last entry registered.
@@ -250,15 +275,15 @@ func (s *settleSet) waitTold(ctx context.Context, so sobject.SharedObject, upto,
 	return out, rev, err
 }
 
-// resolve sets the answer of ent once, and drops the mount and receipt it
-// pins. A second call does nothing.
+// resolve sets the answer of ent once, and drops the mount, receipt and
+// payloads it pins. A second call does nothing.
 func (s *settleSet) resolve(ent *settleEntry, head world.Head, applied bool, err error) {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		if ent.resolved {
 			return
 		}
 		ent.head, ent.applied, ent.err = head, applied, err
-		ent.so, ent.receipt, ent.resolved = nil, nil, true
+		ent.so, ent.receipt, ent.payloads, ent.resolved = nil, nil, nil, true
 		broadcast()
 	})
 }
@@ -397,14 +422,17 @@ func (a *Adapter) adoptSettles(ctx context.Context) error {
 
 // registerSent registers adm's write in the settle set before the queue
 // passes it to QueueOperationWithReceipt, so the entry exists before storage
-// can hold the operation. An admission already decided, as at the run's end,
-// sends without one, as before the set.
-func (a *Adapter) registerSent(adm *spaceAdmission) {
+// can hold the operation. It returns false for an admission already decided,
+// as at the run's end, which must not be sent: with no entry, nothing would
+// keep its payloads held once storage holds the operation.
+func (a *Adapter) registerSent(adm *spaceAdmission) bool {
+	var registered bool
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if adm.state != admissionDecided {
-			adm.sent = a.settles.register(a.so, &adm.receipt)
+			adm.sent, registered = a.settles.register(a.so, &adm.receipt, adm.payloads), true
 		}
 	})
+	return registered
 }
 
 // sentReturned records on adm's settle entry that its QueueOperationWithReceipt

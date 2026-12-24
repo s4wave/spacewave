@@ -480,5 +480,7 @@ func NewObjectStoreSOStateFuncs(rctx context.Context, objStore object.ObjectStor
 		}, nil
 	}
 
+	// Let the host reload as this owner does, stopping its writes first.
+	syncFuncs.Reload = reload
 	return watchFn, lockFn, syncFuncs
 }

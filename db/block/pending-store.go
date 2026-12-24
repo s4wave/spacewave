@@ -542,6 +542,24 @@ func (s *PendingStore) Unflushed(ref *BlockRef) (UnflushedBlock, bool) {
 	return UnflushedBlock{Kind: e.Kind, Size: len(e.Data), Refs: e.Refs, HeldRefs: e.HeldRefs}, true
 }
 
+// Unstored reports whether ref's block is kept and no root move stored it since
+// it was kept, so only memory is known to have it whole. It also reports a
+// stored block that was forgotten and kept again. It costs one map lookup under
+// the read lock.
+func (s *PendingStore) Unstored(ref *BlockRef) bool {
+	// Skip the key for no block.
+	if ref.GetEmpty() {
+		return false
+	}
+
+	// Look the kept block up among the stored ones.
+	key := pendingKeyOf(ref)
+	s.mtx.RLock()
+	defer s.mtx.RUnlock()
+	_, stored := s.stored[key]
+	return s.kept[key] != nil && !stored
+}
+
 // GetBlock serves a kept block, or reads the inner store. A kept block's
 // decoded form may enter the shared pool: Sweep reports each block it forgets.
 func (s *PendingStore) GetBlock(ctx context.Context, ref *BlockRef) ([]byte, bool, error) {

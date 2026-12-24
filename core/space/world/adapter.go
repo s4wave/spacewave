@@ -244,6 +244,11 @@ func (a *Adapter) Execute(ctx context.Context) error {
 	// Serve the engine once the World is initialized.
 	g.Go(func() error { return a.serveEngines(ctx) })
 	err = g.Wait()
+
+	// End the writes serveEngines left undecided, as when it fails to serve
+	// after a World replacement. The queue has returned, so none is still being
+	// sent, which ending it here could drop from the settle set unread.
+	a.endAdmissions()
 	return err
 }
 

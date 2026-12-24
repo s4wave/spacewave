@@ -2,10 +2,10 @@ package provider_local
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	trace "github.com/s4wave/spacewave/db/traceutil"
@@ -42,10 +42,14 @@ type LocalSOHost struct {
 	// lifetime ends when the mount that runs Execute stops. A commit that
 	// started ends with it.
 	lifetime context.Context
+	// reload stops the mount's writes and restarts it without blocking, which
+	// ends lifetime.
+	reload func()
 }
 
 // NewLocalSOHost constructs a new LocalSOHost. lifetime is the context its
-// owner runs Execute under.
+// owner runs Execute under, and reload stops the writes of that owner's mount
+// and restarts it without blocking.
 func NewLocalSOHost(
 	lifetime context.Context,
 	le *logrus.Entry,
@@ -53,6 +57,7 @@ func NewLocalSOHost(
 	soHost *sobject.SOHost,
 	sharedObjectID string,
 	sfs *block_transform.StepFactorySet,
+	reload func(),
 ) (*LocalSOHost, error) {
 	peerID, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
@@ -68,6 +73,7 @@ func NewLocalSOHost(
 		stateSnapCtr:       ccontainer.NewCContainer[sobject.SharedObjectStateSnapshot](nil),
 		publishedConfigCtr: ccontainer.NewCContainer[*sobject.SharedObjectConfig](nil),
 		lifetime:           lifetime,
+		reload:             reload,
 	}, nil
 }
 
@@ -181,6 +187,32 @@ func (l *LocalSOHost) QueueOperation(ctx context.Context, op []byte) (string, *s
 	return l.QueueOperationWithReceipt(ctx, op, nil)
 }
 
+// waitQueued waits for a snapshot holding the local operation localID at pos,
+// or a checkpoint covering it. The state write already stored the operation, so
+// a wait that ends first, as at the end of the host's lifetime, returns
+// ErrStateWriteUnknown: the next mount shows the operation. That error stops the
+// mount's later writes, so a snapshot that does not read reloads the mount.
+func (l *LocalSOHost) waitQueued(ctx context.Context, localID string, pos *sobject.SOOperationPosition) error {
+	peerID := l.peerID.String()
+	_, err := l.stateSnapCtr.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+		if snap == nil {
+			return false, nil
+		}
+		set, err := snap.GetOperationSet(ctx)
+		if err != nil {
+			return false, err
+		}
+		return set.Find(peerID, localID) != nil || set.Covers(peerID, pos.GetNonce()), nil
+	}, nil)
+	if err != nil {
+		if ctx.Err() == nil {
+			l.reload()
+		}
+		return errors.Join(sobject.ErrStateWriteUnknown, err)
+	}
+	return nil
+}
+
 // QueueOperationWithReceipt exposes the signed position before the local
 // host commits it, then waits for the same snapshot as QueueOperation.
 func (l *LocalSOHost) QueueOperationWithReceipt(ctx context.Context, op []byte, receipt *sobject.SignedOperationReceipt) (string, *sobject.SOOperationPosition, error) {
@@ -197,18 +229,7 @@ func (l *LocalSOHost) QueueOperationWithReceipt(ctx context.Context, op []byte, 
 	// host's lifetime.
 	ctx, cancel := l.detach(ctx)
 	defer cancel()
-	peerID := l.peerID.String()
-	_, err = l.stateSnapCtr.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
-		if snap == nil {
-			return false, nil
-		}
-		set, err := snap.GetOperationSet(ctx)
-		if err != nil {
-			return false, err
-		}
-		return set.Find(peerID, localID) != nil || set.Covers(peerID, pos.GetNonce()), nil
-	}, nil)
-	if err != nil {
+	if err := l.waitQueued(ctx, localID, pos); err != nil {
 		return "", nil, err
 	}
 	return localID, pos, nil

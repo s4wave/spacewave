@@ -37,7 +37,8 @@ type PutBatchEntry struct {
 	// stores it. The writer stores every child it wrote itself before, or in
 	// the same batch as, the entry, since the collector may free what lies
 	// below a child held by peers. The first naming of a child decides its
-	// record, so no writer on the device may owe a block the entry declares.
+	// record, so no writer on the device may owe a block the entry declares: one
+	// that writes the same block later stores it before it relies on it.
 	// A store that keeps no liveness, or forwards the entry over RPC, drops
 	// it, which lands the child pending.
 	PeerHeld bool

@@ -30,11 +30,17 @@ import (
 //     is not known yet. So the     payloads root does not shrink while any
 //     operation is unresolved, and     Hold logs when one stays unresolved.
 //   3. The payloads root also holds the payloads of every position above the
-//     installed checkpoint and of every pending admission: Apply and the
-//     writers append them, and resetPayloads keeps them. It reads the pending
-//     admissions again under rootMtx at its move, since an admission between
-//     its plan and the move appends no root the set already holds, and keeps
-//     every held root they reference.
+//     installed checkpoint and of every pending admission from its hold on:
+//     Apply and the writers append them, and resetPayloads keeps them. It
+//     reads the pending admissions under rootMtx at its move, since an
+//     admission between its plan and the move appends no root the set already
+//     holds, and keeps every held root they reference. It never appends a
+//     pending admission's payload: an admission is pending before
+//     keepAdmitted keeps its blocks, so the set would name a payload no store
+//     holds (PayloadHold.tla). A write that ends with an unknown outcome is
+//     no longer pending, but its operation may be durable before any Hold sees
+//     it, even on the next adapter. So the payloads of every write the settle
+//     set has not resolved are kept too, whichever adapter sent it.
 //   4. Only resetPayloads drops a payload, and only one no operation of
 //     stateHold, no position and no pending admission references, once every
 //     operation of stateHold resolved and the World of its checkpoint is
@@ -70,9 +76,11 @@ import (
 //   8. The set's blocks declare the payloads the store lacks held by peers
 //     (rootSet.peerHeld), so such a payload leaves the collector's settle
 //     front unchanged and the Volume flips without it. A payload this device
-//     writes is stored and held before its admission appends it:
-//     holdAdmitted requires it held, and a Volume that frees refuses the move
-//     otherwise. So an absent payload is another device's, and the collector
+//     writes is stored before its operation is, even when the set names it
+//     already for another device's operation: the append of its admission
+//     stores one that only memory has, a stage stored any other, and
+//     holdAdmitted requires it held, or a Volume that frees refuses the move.
+//     So an absent payload is another device's, and the collector
 //     frees below it only blocks a replay fetches from the peers again. Hold
 //     names an order's payloads before the driver applies it, so a World
 //     block that later names the same payload finds it held by peers; one
@@ -88,12 +96,11 @@ import (
 // encoding no ref it encoded before. resetPayloads does its work outside
 // rootMtx: it encodes the positions' payloads and, on a drop, each held root
 // once, and builds the block of the roots it keeps. It takes rootMtx once
-// before the flush for one map lookup per position's payload and one
-// encoding per pending admission's payload, and its flush
+// before the flush for one map lookup per position's payload, and its flush
 // reads and pins only the payloads the set does not hold yet, usually none,
-// since Hold and the admissions append them first. Under rootMtx at the move
-// it encodes only the pending admissions' payloads, twice on a drop, and the
-// roots appended since it read the set, then makes one root move.
+// since Hold appends them first. Under rootMtx at the move it encodes, on a
+// drop, the pending admissions' payloads and the roots appended since it read
+// the set, then makes one root move.
 
 // payloadState is what the payload hold knows of the last order Hold saw.
 type payloadState struct {
@@ -397,17 +404,17 @@ func (a *Adapter) noteUnresolved(prev, next *payloadState, n int) {
 }
 
 // resetPayloads holds the payloads of the operations of the last order Hold
-// saw, of the positions above the checkpoint and of the pending admissions,
-// dropping the others once every operation of that order resolved and its
-// checkpoint World is held: the base root holds it, or kept reports that
-// Install just kept the positions up to the replay base and the replay base
-// is that World. Without a drop it appends what it does not hold yet. The
-// driver goroutine calls it.
+// saw and of the positions above the checkpoint, and keeps those the set holds
+// for the pending admissions, dropping the others once every operation of that
+// order resolved and its checkpoint World is held: the base root holds it, or
+// kept reports that Install just kept the positions up to the replay base and
+// the replay base is that World. Without a drop it appends the positions'
+// payloads it does not hold yet. A pending admission appends its own payloads
+// once its blocks are kept (invariant 3). The driver goroutine calls it.
 func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 	// Key the positions' payloads outside the lock.
 	positions := a.replay.payloads()
 	posKeys := newOpHold(positions, nil).keys
-	pending := a.pendingPayloads()
 
 	// Read the base, the held payloads and the payloads the set does not
 	// hold yet, which alone the flush needs.
@@ -422,7 +429,6 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 			reach = append(reach, ref)
 		}
 	}
-	reach = append(reach, slices.DeleteFunc(slices.Clone(pending), a.payloads.holds)...)
 	unlock()
 
 	// Plan the drop once the order resolved and its World is held.
@@ -453,11 +459,9 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 			missing = append(missing, ref)
 		}
 	}
-	missing = append(missing, slices.DeleteFunc(slices.Clone(pending), h.holds)...)
 
 	// Append them, or move onto the planned set with them and every held
-	// root a pending admission references, read again under the lock
-	// (invariant 3).
+	// root a pending admission references, read under the lock (invariant 3).
 	if drop == nil {
 		return a.appendRoots(ctx, h, missing, false)
 	}
@@ -465,11 +469,14 @@ func (a *Adapter) resetPayloads(ctx context.Context, kept bool) error {
 	return a.movePayloadDrop(ctx, drop, len(snap), slices.Concat(missing, admitted))
 }
 
-// pendingPayloads returns the payloads of the pending admissions. The driver
+// pendingPayloads returns the payloads of the pending admissions and of the
+// writes the settle set has not resolved. It reads both under one bcast hold,
+// since decide moves a write from the first to the second under it. The driver
 // goroutine calls it.
 func (a *Adapter) pendingPayloads() []*block.BlockRef {
 	var payloads []*block.BlockRef
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		payloads = a.settles.unresolvedPayloads()
 		for _, adm := range a.pending {
 			payloads = append(payloads, adm.payloads...)
 		}

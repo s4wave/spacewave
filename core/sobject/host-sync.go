@@ -33,6 +33,9 @@ var ErrPeerImportStarved = errors.New("peer import preparation starved by concur
 // SOHostSyncFuncs supplies provider persistence for authenticated peer import.
 // Configure these callbacks when constructing the host, before publishing it.
 type SOHostSyncFuncs struct {
+	// Reload stops this mount's writes and restarts it without blocking, so the
+	// next mount reads what storage holds. It is nil when the provider has none.
+	Reload func()
 	// CaptureDurability captures a conservative prefix for a state loaded on mount.
 	CaptureDurability func() kvtx.DurabilityPosition
 	// Capture retains an immutable accepted version without retaining the writer.

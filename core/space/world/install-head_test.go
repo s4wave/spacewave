@@ -1905,6 +1905,177 @@ func (f *admittedPayloads) check(ctx context.Context, t *testing.T, kept ...*blo
 	}
 }
 
+// TestResetPayloadsBeforeAdmissionKeeps checks that a payloads reset that runs
+// once an admission is pending and before its blocks are kept leaves the
+// admission's payload out of the set, so the admission's own hold stores it. A
+// reset that named it would make that hold skip the payload, and the queued
+// operation would reference a block no store holds.
+func TestResetPayloadsBeforeAdmissionKeeps(t *testing.T) {
+	for _, drops := range []bool{false, true} {
+		t.Run("drops="+strconv.FormatBool(drops), func(t *testing.T) {
+			// Admit a write whose payload no store holds yet.
+			ctx := t.Context()
+			f := newAdmittedPayloads(t)
+			data := []byte("payload of a write not kept yet")
+			payload, err := block.BuildBlockRef(data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			adm := f.a.newAdmission(world.Candidate{
+				Entries: []*block.PutBatchEntry{{Ref: payload, Data: data, RefsKnown: true}},
+			}, nil, []*block.BlockRef{payload}, nil)
+			f.a.admit(adm)
+
+			// Reset before the write keeps its blocks, appending or dropping.
+			if drops {
+				f.save(ctx, t)
+			} else if err := f.a.resetPayloads(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			if f.a.payloads.holds(payload) {
+				t.Fatal("the reset named a payload before its write kept it")
+			}
+
+			// The write's own hold stores the payload and names it, and it
+			// survives a collection.
+			if err := f.a.keepAdmitted(ctx, adm); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.a.moves.landAll(ctx, f.a.pages); err != nil {
+				t.Fatal(err)
+			}
+			f.collect()
+			if !f.a.payloads.holds(payload) {
+				t.Fatalf("payload set %v misses the write's payload", f.a.payloads.roots)
+			}
+			if found, err := f.a.so.GetBlockStore().GetBlockExists(ctx, payload); err != nil || !found {
+				t.Fatalf("the write's payload is held but not stored: %v, %v", found, err)
+			}
+
+			// A later reset keeps it while the write is pending.
+			f.save(ctx, t)
+			f.check(ctx, t, payload)
+		})
+	}
+}
+
+// TestResetPayloadsKeepsUnknownWrite checks that a payloads reset keeps the
+// payload of a sent write that ended with an unknown outcome, whose operation
+// may be durable before any order shows it. The next adapter over the same roots
+// keeps it too, until the settle set resolves the write. A refused write's
+// payload is dropped at once.
+func TestResetPayloadsKeepsUnknownWrite(t *testing.T) {
+	for _, unknown := range []bool{false, true} {
+		t.Run("unknown="+strconv.FormatBool(unknown), func(t *testing.T) {
+			// Send a write whose payload the set holds, then end it.
+			ctx := t.Context()
+			f := newAdmittedPayloads(t)
+			f.a.settles = newSettleSet()
+			f.admit(f.admitted)
+			adm := f.a.pending[0]
+			f.a.registerSent(adm)
+			adm.receipt.Publish(&sobject.SOOperationPosition{PeerId: "peer", Nonce: 1, OpHash: []byte("write")})
+			err := errors.New("refused")
+			if unknown {
+				err = durabilityUnknown(adm.receipt.OpHash(), err)
+			}
+			f.a.fail(adm, err)
+
+			// requireDropped requires the write's payload out of the set.
+			requireDropped := func(step string) {
+				t.Helper()
+				f.check(ctx, t)
+				if f.a.payloads.holds(f.admitted) {
+					t.Fatalf("%s: the reset kept the write's payload", step)
+				}
+			}
+			f.save(ctx, t)
+			if !unknown {
+				requireDropped("refused")
+				return
+			}
+			f.check(ctx, t, f.admitted)
+
+			// The next adapter's order lacks the write, and it keeps the payload.
+			old := f.a
+			f.a = &Adapter{
+				rootLedger:   rootLedger{moves: newRootMoveQueue(false), held: make(map[string]*block.BlockRef), checkpointWorlds: rootSet{name: RootCheckpoint}, imported: rootSet{name: RootImport}, cursorWorlds: rootSet{name: RootReplayCursor}, pendingWorlds: rootSet{name: RootPending}, payloads: rootSet{name: RootReplayPayloads}},
+				turnPipeline: turnPipeline{settles: old.settles},
+				le:           old.le,
+				so:           old.so,
+				opened:       openedNow(),
+				pages:        block.NewPendingStore(old.pages.StoreOps, 1<<20),
+				replay:       old.replay,
+			}
+			if err := f.a.loadRoots(ctx); err != nil {
+				t.Fatal(err)
+			}
+			unnamed := putPayloads(ctx, t, f.a.pages, "dropped by the next adapter ", 1)
+			if err := f.a.addPayloads(ctx, unnamed, false); err != nil {
+				t.Fatal(err)
+			}
+			f.save(ctx, t)
+			if f.a.payloads.holds(unnamed[0]) {
+				t.Fatal("the next adapter's reset dropped nothing")
+			}
+			f.check(ctx, t, f.admitted)
+
+			// Once the write settles as not stored, a reset drops it.
+			f.a.settles.resolve(adm.sent, world.Head{}, false, nil)
+			f.save(ctx, t)
+			requireDropped("settled")
+		})
+	}
+}
+
+// TestAddPayloadsStoresNamedPayload checks that a local write stores its
+// payload when another device's operation named the same payload before this
+// store had it, and that after a repeat the set read back names the payload
+// once.
+func TestAddPayloadsStoresNamedPayload(t *testing.T) {
+	// Name a payload the store lacks, as the hold of a peer's operation does.
+	ctx := t.Context()
+	f := newAdmittedPayloads(t)
+	data := []byte("payload two devices write")
+	payload, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.addPayloads(ctx, []*block.BlockRef{payload}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write the same payload here, twice.
+	write := func() {
+		t.Helper()
+		adm := f.a.newAdmission(world.Candidate{
+			Entries: []*block.PutBatchEntry{{Ref: payload, Data: data, RefsKnown: true}},
+		}, nil, []*block.BlockRef{payload}, nil)
+		f.a.admit(adm)
+		if err := f.a.keepAdmitted(ctx, adm); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.a.moves.landAll(ctx, f.a.pages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	write()
+
+	// The payload is stored and outlives a collection.
+	f.collect()
+	if found, err := f.a.so.GetBlockStore().GetBlockExists(ctx, payload); err != nil || !found {
+		t.Fatalf("the write's payload is named but not stored: %v, %v", found, err)
+	}
+	read := rootSet{name: RootReplayPayloads}
+	if err := f.a.readRootSet(ctx, &read); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.EqualFunc(read.roots, f.a.payloads.roots, refEqual) {
+		t.Fatalf("the stored set reads %v, want %v", read.roots, f.a.payloads.roots)
+	}
+}
+
 // TestResetPayloadsLockTime times cursor saves that drop payloads at the
 // state's operation bound, MaxOperations operations each referencing a
 // payload, and the longest a local writer waits for rootMtx meanwhile.

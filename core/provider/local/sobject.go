@@ -700,6 +700,7 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		soHost,
 		sharedObjectID,
 		t.a.t.p.sfs,
+		syncFuncs.Reload,
 	)
 	if err != nil {
 		return err

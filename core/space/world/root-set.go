@@ -114,11 +114,12 @@ func (h *rootSet) set(roots []*block.BlockRef, links int) {
 // store lacks as held by peers (block.PutBatchEntry.PeerHeld), so such a root
 // leaves the collector's settle front unchanged rather than holding its flip
 // until a put stores it. Only the replay payloads root declares it: a payload
-// this device writes is held before its admission appends it (holdAdmitted
-// requires it held, which a freeing Volume enforces), so a payload the store
-// lacks when the set names it is another device's, which no put here stores
-// and a replay fetches from the peers (payload-hold.go invariant 8). The
-// histories hold Worlds this device builds, which a later put may still store.
+// this device writes is stored by its stage or by the append that names it
+// (holdAdmitted requires it held, which a freeing Volume enforces), so a
+// payload the store lacks when the set names it is another device's, which a
+// replay fetches from the peers or a local write of the same payload stores
+// (payload-hold.go invariant 8). The histories hold Worlds this device builds,
+// which a later put may still store.
 func (h *rootSet) peerHeld() bool {
 	return h.name == RootReplayPayloads
 }
@@ -217,14 +218,19 @@ func (a *Adapter) setRootSets(ctx context.Context, hs []*rootSet, next [][]*bloc
 // block by compactRoots. The new block holds the earlier one from the move
 // that takes the root off it. A root of extra that h holds already, or that
 // extra repeats or leaves empty, is left out: by invariant 1 the stored chain
-// references it already, so leaving it out keeps the same roots held.
+// references it already, so leaving it out keeps the same roots held. With
+// requireHeld it appends a held root again while only memory has its block, as
+// when another device's operation named it first, so the move stores the block.
 // requireHeld refuses the move with block.ErrRootNotHeld when a stored root of
 // extra is not held now, as block.NamedRoot.RequireHeld describes; the roots h
-// holds already are never checked again, so a root whose block the store lost
-// does not refuse every later append. The caller holds rootMtx.
+// holds and extra does not name are never checked again, so a root whose block
+// the store lost does not refuse every later append. The caller holds rootMtx.
 func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.BlockRef, requireHeld bool) error {
-	// Add only the roots h does not hold yet.
-	extra = slices.DeleteFunc(dedupRefs(extra), h.holds)
+	// Add only the roots h does not hold yet, and those a local writer must
+	// still store.
+	extra = slices.DeleteFunc(dedupRefs(extra), func(root *block.BlockRef) bool {
+		return h.holds(root) && (!requireHeld || !a.pages.Unstored(root))
+	})
 	if len(extra) == 0 {
 		return nil
 	}
@@ -251,6 +257,7 @@ func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.Bl
 	if err := a.moveRootsLocked(ctx, []*block.PutBatchEntry{entry}, block.NamedRoot{Name: h.name, Ref: entry.Ref, RequireHeld: requireHeld}); err != nil {
 		return err
 	}
+	extra = slices.DeleteFunc(extra, h.holds)
 	h.roots, h.links = slices.Concat(h.roots, extra), h.links+1
 	if h.keys == nil {
 		h.keys = make(map[string]struct{}, len(extra))
@@ -297,12 +304,12 @@ func (a *Adapter) readRootSet(ctx context.Context, h *rootSet) error {
 		ref = msg.GetPrev()
 	}
 
-	// List the roots oldest first.
+	// List the roots oldest first. A later block may name one again.
 	var roots []*block.BlockRef
 	for _, blk := range slices.Backward(chain) {
 		roots = append(roots, blk...)
 	}
-	h.set(roots, len(chain))
+	h.set(dedupRefs(roots), len(chain))
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/s4wave/spacewave/core/sobject"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -21,7 +22,7 @@ func newTestLocalSOHost(t *testing.T, lifetime context.Context) *LocalSOHost {
 	// Build a host over a new owner's genesis.
 	t.Helper()
 	soHost, priv := newTestGenesisHost(t, store_kvtx_inmem.NewStore())
-	host, err := NewLocalSOHost(lifetime, logrus.NewEntry(logrus.New()), priv, soHost, testSharedObjectID, testStepFactorySet())
+	host, err := NewLocalSOHost(lifetime, logrus.NewEntry(logrus.New()), priv, soHost, testSharedObjectID, testStepFactorySet(), func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,5 +157,53 @@ func TestSOLinkPeersLinksWritersToEveryone(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Fatalf("%s links %v, want %v", tc.self, got, tc.want)
 		}
+	}
+}
+
+// unreadableSnapshot is a snapshot whose operation set does not read.
+type unreadableSnapshot struct {
+	sobject.SharedObjectStateSnapshot
+}
+
+// errUnreadable is the error of an unreadableSnapshot.
+var errUnreadable = errors.New("unreadable operation set")
+
+// GetOperationSet returns errUnreadable.
+func (unreadableSnapshot) GetOperationSet(context.Context) (*sobject.SOOperationSet, error) {
+	return nil, errUnreadable
+}
+
+// TestWaitQueuedReportsUnknown checks that the wait for a stored operation's
+// snapshot reports an unknown outcome when it ends without one, since the state
+// write already stored the operation. A host that ended needs no reload. A
+// snapshot that does not read reloads the mount, whose later writes the unknown
+// outcome stops.
+func TestWaitQueuedReportsUnknown(t *testing.T) {
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		snap    sobject.SharedObjectStateSnapshot
+		cause   error
+		reloads int
+	}{
+		{"host ended", ended, nil, context.Canceled, 0},
+		{"unreadable snapshot", t.Context(), unreadableSnapshot{}, errUnreadable, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reloads int
+			l := &LocalSOHost{
+				stateSnapCtr: ccontainer.NewCContainer(tc.snap),
+				reload:       func() { reloads++ },
+			}
+			err := l.waitQueued(tc.ctx, "op", &sobject.SOOperationPosition{Nonce: 1})
+			if !errors.Is(err, sobject.ErrStateWriteUnknown) || !errors.Is(err, tc.cause) {
+				t.Fatalf("wait for a stored operation = %v, want an unknown outcome caused by %v", err, tc.cause)
+			}
+			if reloads != tc.reloads {
+				t.Fatalf("the wait reloaded the mount %d times, want %d", reloads, tc.reloads)
+			}
+		})
 	}
 }
