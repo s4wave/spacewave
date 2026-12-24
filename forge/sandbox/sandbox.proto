@@ -79,13 +79,18 @@ enum AttachmentKind {
   // ATTACHMENT_KIND_COMMAND attaches a client of the sandbox's supervised
   // command service.
   ATTACHMENT_KIND_COMMAND = 3;
+  // ATTACHMENT_KIND_GUEST_BRIDGE attaches an RPC client for the services the
+  // guest serves, such as Exec, screen capture, and the browser's DevTools
+  // connection.
+  ATTACHMENT_KIND_GUEST_BRIDGE = 4;
 }
 
 // MountKind selects how a sandbox mount source is resolved.
 enum MountKind {
   // MOUNT_KIND_UNKNOWN defaults to MOUNT_KIND_HOST_BIND when source is set.
   MOUNT_KIND_UNKNOWN = 0;
-  // MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path.
+  // MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path. The s4fs-ns
+  // and kvm-qemu backends refuse a path outside the Device's local allowlist.
   MOUNT_KIND_HOST_BIND = 1;
   // MOUNT_KIND_UNIXFS mounts a Space UnixFS object key lazily.
   MOUNT_KIND_UNIXFS = 2;
@@ -193,7 +198,7 @@ message IgnoredDir {
 
 // Attachment requests a live terminal or display channel on a sandbox.
 message Attachment {
-  // Kind selects whether this attachment is a terminal or display channel.
+  // Kind selects whether this attachment is a terminal, display, or RPC channel.
   AttachmentKind kind = 1;
   // Name identifies the attachment within the sandbox.
   string name = 2;
@@ -245,7 +250,8 @@ message S4fsNsBackendConfig {
   // SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
   string space_socket_target = 5;
   // GuestBridgeSocket is an optional host Unix domain socket path used by
-  // SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+  // SandboxRuntime.Attach to reach the container's GuestBridge daemon. The Device
+  // refuses a path that its operator did not allow.
   string guest_bridge_socket = 6;
 }
 
@@ -257,9 +263,12 @@ message DockerBackendConfig {
   map<string, string> docker_env = 2;
 }
 
-// KvmQemuBackendConfig configures the QEMU KVM virtual machine backend.
+// KvmQemuBackendConfig configures the QEMU KVM virtual machine backend. The
+// Device that runs the sandbox refuses every host path here that its operator did
+// not allow.
 message KvmQemuBackendConfig {
-  // QemuPath overrides the QEMU executable path.
+  // QemuPath names the QEMU executable of the Device. The Device refuses any
+  // other; empty uses its own.
   string qemu_path = 1;
   // KernelPath selects an explicit kernel image when not booting Spacewave OS
   // or when supplying a pre-staged bzImage path.

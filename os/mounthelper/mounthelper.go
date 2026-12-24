@@ -1,20 +1,60 @@
 //go:build linux
 
-package boot
+// Package os_mounthelper mounts UnixFS FUSE trees in a guest that has no
+// fusermount3. The program that serves a mount runs itself as the helper.
+package os_mounthelper
 
 import (
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
-// RunMountHelper implements bazil's privileged system/data mount handshake.
-// RunMountHelper is neither a setuid helper nor a replacement for general
-// fusermount3.
-func RunMountHelper(args []string) error {
+// Name is the program name bazil runs to make a FUSE mount.
+const Name = "fusermount3"
+
+// Invoked reports whether this process was started as the mount helper.
+func Invoked() bool {
+	return filepath.Base(os.Args[0]) == Name
+}
+
+// EnsurePath adds this executable to the end of PATH as fusermount3 when the
+// system has none.
+func EnsurePath() error {
+	// Prefer an installed helper, which an unprivileged process needs.
+	if _, err := exec.LookPath(Name); err == nil {
+		return nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	// Link this executable under the helper's name in a private directory.
+	dir, err := os.MkdirTemp("", "spacewave-fusermount-")
+	if err != nil {
+		return err
+	}
+	if err := os.Symlink(executable, filepath.Join(dir, Name)); err != nil {
+		return errors.Join(err, os.RemoveAll(dir))
+	}
+
+	// Append it. An empty PATH takes no separator, since an empty entry means the
+	// current directory.
+	if path := os.Getenv("PATH"); path != "" {
+		dir = path + string(filepath.ListSeparator) + dir
+	}
+	return os.Setenv("PATH", dir)
+}
+
+// Run implements bazil's privileged system/data mount handshake. Run is neither
+// a setuid helper nor a replacement for general fusermount3.
+func Run(args []string) error {
 	// Accept the adapter's fixed filesystem identity and optional read-only flag.
 	if os.Geteuid() != 0 || len(args) != 4 || args[0] != "-o" || args[2] != "--" {
 		return errors.New("mount helper requires root and bazil mount arguments")

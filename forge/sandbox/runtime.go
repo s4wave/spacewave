@@ -71,6 +71,20 @@ type HostChecker interface {
 	CheckHost(ctx context.Context, spec *SandboxSpec) error
 }
 
+// OrphanReaper is implemented by backends whose sandbox processes can outlive the
+// daemon that started them.
+type OrphanReaper interface {
+	// ReapOrphans stops every sandbox whose daemon has died and returns their
+	// names. It leaves the sandboxes of a live daemon alone.
+	ReapOrphans(ctx context.Context) ([]string, error)
+}
+
+// AllStopper is implemented by backends that can stop everything they run.
+type AllStopper interface {
+	// StopAll stops every sandbox this process runs and confirms each exit.
+	StopAll(ctx context.Context) error
+}
+
 // SandboxRuntime is the 7-method pluggable execution boundary implemented by
 // each isolation backend (bwrap, s4fs-ns, docker, kvm-qemu, wasm-vm).
 type SandboxRuntime interface {

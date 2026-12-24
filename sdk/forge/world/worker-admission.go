@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/unixfs"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
 	forge_lib_docker "github.com/s4wave/spacewave/forge/lib/docker"
@@ -19,6 +20,8 @@ import (
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	sandbox_reconciler "github.com/s4wave/spacewave/sdk/sandbox/reconciler"
+	"github.com/sirupsen/logrus"
 )
 
 // ErrWorkerStopPending reports a durable pending stop whose owner claim must
@@ -574,6 +577,24 @@ func (w *WorkerAdmission) SandboxAdmission() forge_lib_sandbox.Admission {
 type workerSandboxAdmission struct {
 	// worker is the owning WorkerAdmission instance.
 	worker *WorkerAdmission
+}
+
+// ResolveCursors opens the Space UnixFS trees spec names, reading and writing them
+// as this Worker's peer.
+func (a *workerSandboxAdmission) ResolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (
+	root unixfs.FSCursor,
+	mounts map[string]unixfs.FSCursor,
+	release func(),
+	err error,
+) {
+	// Open the trees through the Worker's own World engine.
+	le := logrus.WithField("worker", a.worker.workerKey)
+	ws := world.NewEngineWorldState(a.worker.engine, true)
+	cursors, err := sandbox_reconciler.OpenSpecCursors(ctx, le, ws, a.worker.peerID, spec)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return cursors.Root, cursors.Mounts, cursors.Release, nil
 }
 
 // Reserve debits the sandbox spec's CPU, memory, and GPU card request under

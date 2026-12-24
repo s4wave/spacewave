@@ -35,7 +35,7 @@ func TestStopDuringDialLeaksNoClient(t *testing.T) {
 	for range 500 {
 		// Stop as soon as the dial connected, which is before it stores the client.
 		rt := NewRuntime(dir, nil, nil)
-		inst := &instance{runtimeID: "vm", runtimeDir: dir, bridgeAddr: addr, done: exited}
+		inst := &instance{runtimeID: "vm", runtimeDir: dir, bridgeAddr: addr, done: exited, stopSem: make(chan struct{}, 1)}
 		rt.instances["vm"] = inst
 		dialed := make(chan *guestbridge_host.Client, 1)
 		go func() {

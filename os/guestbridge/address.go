@@ -24,6 +24,8 @@ const (
 	CapabilityExec = "exec"
 	// CapabilityTerminal advertises interactive PTY terminal support.
 	CapabilityTerminal = "terminal"
+	// CapabilityMount advertises guest mounts of trees the host serves.
+	CapabilityMount = "mount"
 	// CapabilitySpaceRPC advertises single-Space scoped RPC forwarding support.
 	CapabilitySpaceRPC = "space-rpc"
 	// CapabilityUIInspect advertises headless UI inspection, CDP tunnel, and

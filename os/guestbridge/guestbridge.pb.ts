@@ -76,6 +76,50 @@ export const TerminalFrameKind_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * MountFrameKind identifies the payload carried by one Mount stream frame.
+ *
+ * @generated from enum os.guestbridge.MountFrameKind
+ */
+export enum MountFrameKind {
+  /**
+   * MOUNT_FRAME_KIND_UNKNOWN is unset and rejected by the bridge.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * MOUNT_FRAME_KIND_OPEN asks the guest to mount Open.Target.
+   */
+  OPEN = 1,
+
+  /**
+   * MOUNT_FRAME_KIND_READY confirms that the target is mounted and readable.
+   */
+  READY = 2,
+
+  /**
+   * MOUNT_FRAME_KIND_DATA carries bytes of the FSCursorService connection the
+   * guest opens back to the host.
+   */
+  DATA = 3,
+
+  /**
+   * MOUNT_FRAME_KIND_ERROR reports that the guest could not mount the target.
+   */
+  ERROR = 4,
+}
+
+export const MountFrameKind_Enum = /* @__PURE__ */ createEnumType(
+  'os.guestbridge.MountFrameKind',
+  [
+    [0, 'MOUNT_FRAME_KIND_UNKNOWN'],
+    [1, 'MOUNT_FRAME_KIND_OPEN'],
+    [2, 'MOUNT_FRAME_KIND_READY'],
+    [3, 'MOUNT_FRAME_KIND_DATA'],
+    [4, 'MOUNT_FRAME_KIND_ERROR'],
+  ],
+)
+
+/**
  * CDPFrameKind identifies the control or payload role of one TunnelCDP frame.
  *
  * @generated from enum os.guestbridge.CDPFrameKind
@@ -459,6 +503,73 @@ export const SpaceRPCResponse: MessageType<SpaceRPCResponse> =
     () => [
       [1, 'payload', 12],
       [2, 'error_message', 9],
+    ],
+  )
+
+/**
+ * MountOpen describes one mount the host asks the guest to make.
+ *
+ * @generated from message os.guestbridge.MountOpen
+ */
+export interface MountOpen {
+  /**
+   * Target is the absolute guest path to mount at. The guest creates it when it
+   * is missing.
+   */
+  target?: string
+  /**
+   * ReadOnly mounts the tree read-only. The host rejects writes as well.
+   */
+  readOnly?: boolean
+  /**
+   * Tmpfs mounts an empty in-memory filesystem and opens no connection back to
+   * the host. It stays mounted after the stream ends.
+   */
+  tmpfs?: boolean
+}
+
+export const MountOpen: MessageType<MountOpen> =
+  /* @__PURE__ */ createMessageType<MountOpen>(
+    'os.guestbridge.MountOpen',
+    () => [
+      [1, 'target', 9],
+      [2, 'read_only', 8],
+      [3, 'tmpfs', 8],
+    ],
+  )
+
+/**
+ * MountFrame carries one message on a Mount stream.
+ *
+ * @generated from message os.guestbridge.MountFrame
+ */
+export interface MountFrame {
+  /**
+   * Kind identifies which fields of this frame apply.
+   */
+  kind?: MountFrameKind
+  /**
+   * Open carries the mount parameters for OPEN frames.
+   */
+  open?: MountOpen
+  /**
+   * Data carries connection bytes for DATA frames.
+   */
+  data?: Uint8Array
+  /**
+   * ErrorMessage carries the failure description for ERROR frames.
+   */
+  errorMessage?: string
+}
+
+export const MountFrame: MessageType<MountFrame> =
+  /* @__PURE__ */ createMessageType<MountFrame>(
+    'os.guestbridge.MountFrame',
+    () => [
+      [1, 'kind', 14, 0, MountFrameKind_Enum],
+      [2, 'open', 11, 0, MountOpen.codec],
+      [3, 'data', 12],
+      [4, 'error_message', 9],
     ],
   )
 

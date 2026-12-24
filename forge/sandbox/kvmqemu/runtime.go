@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	guestbridge_host "github.com/s4wave/spacewave/os/guestbridge/host"
 )
@@ -70,19 +72,23 @@ type instance struct {
 	// gpuCardReserved records whether a GPU card was reserved for VAAPI encode.
 	gpuCardReserved bool
 	// dbusDaemon is the per-sandbox private dbus-daemon for -display dbus.
-	dbusDaemon *exec.Cmd
+	dbusDaemon *ownedChild
 	// dbusDisplaySocket is the private Unix socket for QEMU Display1 D-Bus.
 	dbusDisplaySocket string
 	// dbusRenderNode is the host DRM render node used by spacewave-vaapi-encoder.
 	dbusRenderNode string
 	// vaapiEncoderPath is the resolved spacewave-vaapi-encoder helper binary.
 	vaapiEncoderPath string
-	// cmd is non-nil for QEMU processes spawned by this Runtime process.
-	cmd *exec.Cmd
-	// adoptedPID is set when Reconcile adopts a surviving QEMU after restart.
-	adoptedPID int
-	// done closes once cmd.Wait returns (nil for adopted instances).
+	// qemu is the QEMU child of this process, nil for an adopted instance.
+	qemu *ownedChild
+	// adopted holds the QEMU processes of an instance another daemon started.
+	adopted []int
+	// done closes once QEMU has exited and been reaped (nil for adopted instances).
 	done chan struct{}
+	// mounts are the guest mounts this process serves, nil when the spec has none.
+	mounts *guestMounts
+	// stopSem holds one token while a Stop tears the instance down.
+	stopSem chan struct{}
 
 	// mtx guards exitCode, waitErr, bridgeClient, stopped, and
 	// parentCheckpointKey.
@@ -106,6 +112,9 @@ type Config struct {
 	BaseDir string
 	// Consent checks local DevicePolicy before starting a VM.
 	Consent forge_sandbox.PolicyConsent
+	// HostPaths is the Device's allowlist of host paths a VM may bind. Nil refuses
+	// every host path.
+	HostPaths *sandbox_mountpolicy.HostPaths
 	// ProbeHost probes KVM, QEMU, nested KVM, and desktop host lock state.
 	ProbeHost HostProbeFunc
 	// CheckpointStore enables live QMP RAM and O(1) overlay Snapshot/Restore.
@@ -119,15 +128,19 @@ type Runtime struct {
 	baseDir string
 	// consent checks local DevicePolicy before starting a VM.
 	consent forge_sandbox.PolicyConsent
+	// hostPaths is the Device's allowlist of host paths a VM may bind.
+	hostPaths *sandbox_mountpolicy.HostPaths
 	// probeHost probes KVM, QEMU, nested KVM, and desktop host lock state.
 	probeHost HostProbeFunc
 	// migSeq allocates short, collision-free Unix migration socket names.
 	migSeq atomic.Uint64
 
-	// mtx guards checkpointStore, instances, and crashLogs.
+	// mtx guards checkpointStore, starting, instances, and crashLogs.
 	mtx sync.Mutex
 	// checkpointStore holds optional Hydra/World handles for Snapshot/Restore.
 	checkpointStore *checkpoint.Store
+	// starting holds the runtime directories with a launch in progress.
+	starting map[string]struct{}
 	// instances maps runtime IDs to running or adopted VM instances.
 	instances map[string]*instance
 	// crashLogs retains serial log paths after Stop so crash logs remain
@@ -157,10 +170,12 @@ func NewRuntimeWithConfig(cfg Config) *Runtime {
 		probe = DetectHostCapabilities
 	}
 	return &Runtime{
-		baseDir:         baseDir,
+		baseDir:         filepath.Clean(baseDir),
 		consent:         cfg.Consent,
+		hostPaths:       cfg.HostPaths,
 		probeHost:       probe,
 		checkpointStore: cfg.CheckpointStore,
+		starting:        make(map[string]struct{}),
 		instances:       make(map[string]*instance),
 		crashLogs:       make(map[string]string),
 	}
@@ -183,7 +198,8 @@ func (r *Runtime) getCheckpointStore() *checkpoint.Store {
 }
 
 // Capabilities advertises the kvm-qemu backend, ISOLATION_FLOOR_NATIVE_KVM,
-// supported network modes, and snapshot/restore capability.
+// supported network modes, and snapshot/restore capability. It does not offer
+// NETWORK_MODE_ALLOWLIST, because QEMU's user network cannot filter by target.
 func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
 	hostCaps := r.probeHost()
 	store := r.getCheckpointStore()
@@ -204,19 +220,19 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 
 // CheckHost returns ErrBackendUnavailable when spec needs KVM and /dev/kvm is
 // not read-write for this process or QEMU is missing, and ErrPolicyDenied while
-// a desktop host lock is active. Selection then skips this host so a capable
+// a desktop host lock is active or when spec names another QEMU than the host's. Selection then skips this host so a capable
 // Worker in the Space claims the sandbox. Costs one host probe.
 func (r *Runtime) CheckHost(_ context.Context, spec *forge_sandbox.SandboxSpec) error {
-	// Refuse while locked, without QEMU, or without KVM when spec needs it.
+	// Refuse while locked, without the QEMU the spec asks for, or without KVM when
+	// the spec needs it.
 	hostCaps := r.probeHost()
 	if hostCaps.DesktopLocked {
 		return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "desktop host lock active: %s", hostCaps.DesktopLockReason)
 	}
-	cfg := spec.GetKvmQemu()
-	if strings.TrimSpace(cfg.GetQemuPath()) == "" && hostCaps.QemuPath == "" {
-		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "kvm-qemu requires %s", defaultQemuBinary)
+	if _, err := qemuBinary(spec, hostCaps); err != nil {
+		return err
 	}
-	accel := strings.TrimSpace(cfg.GetAccel())
+	accel := strings.TrimSpace(spec.GetKvmQemu().GetAccel())
 	if (accel == "" || accel == "kvm") && !hostCaps.KVMAvailable {
 		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "kvm-qemu requires accessible %s", defaultKVMDevicePath)
 	}
@@ -233,14 +249,15 @@ func (r *Runtime) Start(ctx context.Context, req *forge_sandbox.StartRequest) (*
 }
 
 // startInstance launches one kvm-qemu VM instance, optionally attaching a
-// restored CoW overlay branch and -incoming defer for live RAM migration.
+// restored CoW overlay branch and -incoming defer for live RAM migration. The
+// caller keeps ownership of restoredOverlay when the launch fails.
 func (r *Runtime) startInstance(
 	ctx context.Context,
 	req *forge_sandbox.StartRequest,
 	restoredOverlay *checkpoint.OverlayCheckpoint,
 	parentCheckpointKey string,
 	incomingDefer bool,
-) (*forge_sandbox.StartResult, *instance, error) {
+) (_ *forge_sandbox.StartResult, _ *instance, retErr error) {
 	// Validate capabilities, local DevicePolicy consent, and host KVM readiness.
 	if req == nil || req.Spec == nil {
 		return nil, nil, forge_sandbox.ErrSpecRequired
@@ -261,16 +278,47 @@ func (r *Runtime) startInstance(
 		}
 	}
 
-	// Build the deterministic launch plan and create the per-instance directory.
+	// Undo every step below when a later one fails.
+	var undo []func()
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		for _, fn := range slices.Backward(undo) {
+			fn()
+		}
+	}()
+
+	// Refuse a host path the Device does not allow before anything runs. QEMU gets
+	// only resolved paths.
+	mounts, err := openGuestMounts(req, r.hostPaths)
+	if err != nil {
+		return nil, nil, err
+	}
+	undo = append(undo, mounts.release)
 	hostCaps := r.probeHost()
+	launchReq, err := resolveHostPaths(req, r.hostPaths, hostCaps)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Take the runtime directory, which must hold no other live VM.
 	runtimeDir, err := ensureRuntimeDir(r.baseDir, req.RuntimeID)
 	if err != nil {
 		return nil, nil, err
 	}
-	plan, err := BuildLaunchPlan(req, runtimeDir, hostCaps)
+	table, releaseDir, err := r.claimRuntimeDir(ctx, req.RuntimeID, runtimeDir)
 	if err != nil {
 		return nil, nil, err
 	}
+	defer releaseDir()
+
+	// Build the launch plan and tag the VM with the daemon that owns it.
+	plan, err := buildLaunchPlan(launchReq, runtimeDir, hostCaps, vsockCIDsInUse(table))
+	if err != nil {
+		return nil, nil, err
+	}
+	plan.Args = append(plan.Args, "-name", ownerTag(req.RuntimeID))
 	if incomingDefer {
 		plan.Args = append(plan.Args, "-incoming", "defer")
 	}
@@ -279,13 +327,12 @@ func (r *Runtime) startInstance(
 	// and the caller did not supply a restored overlay or explicit upper cursor.
 	store := r.getCheckpointStore()
 	overlay := restoredOverlay
-	ownedOverlay := false
 	if overlay == nil && store != nil && store.BucketTemplate != nil && req.UpperCursor == nil {
 		overlay, err = checkpoint.NewOverlayCheckpoint(context.WithoutCancel(ctx), req.RootCursor, store.BucketTemplate)
 		if err != nil {
 			return nil, nil, err
 		}
-		ownedOverlay = true
+		undo = append(undo, overlay.Release)
 	}
 
 	// Start the db/unixfs/plan9fs Unix socket server when booting a stock kernel
@@ -301,34 +348,26 @@ func (r *Runtime) startInstance(
 		if rootCursor != nil {
 			p9, err = StartPlan9Bridge(ctx, plan.Plan9SocketPath, rootCursor, upperCursor)
 			if err != nil {
-				if ownedOverlay {
-					overlay.Release()
-				}
 				return nil, nil, err
 			}
+			undo = append(undo, func() { _ = p9.Close() })
 		}
 	}
 
 	// Start the per-sandbox private dbus-daemon before QEMU when zero-copy
 	// D-Bus DMA-BUF display capture is enabled.
-	var dbusCmd *exec.Cmd
+	var dbusDaemon *ownedChild
 	if plan.DBusDisplaySocket != "" {
-		dbusCmd, err = startPrivateDBusDaemon(plan.RuntimeDir, plan.DBusDisplaySocket)
+		dbusDaemon, err = startPrivateDBusDaemon(plan.RuntimeDir, plan.DBusDisplaySocket)
 		if err != nil {
-			_ = p9.Close()
-			if ownedOverlay {
-				overlay.Release()
-			}
 			return nil, nil, err
 		}
+		undo = append(undo, dbusDaemon.kill)
 	}
 
-	// Create the QEMU command with process-group isolation and serial ring capture.
-	serialLog := NewSerialLog(plan.SerialLogPath, defaultSerialRingBytes)
-	cmd := exec.Command(plan.QemuPath, plan.Args...) //nolint:gosec // QEMU path and argv validated by BuildLaunchPlan
-	configureProcessGroup(cmd)
-
 	// Tee QEMU stdout and stderr into the serial ring log and caller streams.
+	serialLog := NewSerialLog(plan.SerialLogPath, defaultSerialRingBytes)
+	cmd := exec.Command(plan.QemuPath, plan.Args...) //nolint:gosec // QEMU path and argv validated by buildLaunchPlan
 	stdoutWriters := []io.Writer{serialLog}
 	if req.Stdout != nil {
 		stdoutWriters = append(stdoutWriters, req.Stdout)
@@ -340,18 +379,13 @@ func (r *Runtime) startInstance(
 	cmd.Stdout = io.MultiWriter(stdoutWriters...)
 	cmd.Stderr = io.MultiWriter(stderrWriters...)
 
-	// Spawn QEMU in its own process group and close plan9fs and dbus-daemon on launch failure.
-	if err := cmd.Start(); err != nil {
-		stopDBusDaemon(dbusCmd)
-		_ = p9.Close()
-		if ownedOverlay {
-			overlay.Release()
-		}
+	// Start QEMU as a child that cannot outlive this daemon.
+	qemu, err := startOwnedChild(cmd)
+	if err != nil {
 		return nil, nil, errors.Wrap(err, "kvm-qemu: start qemu process")
 	}
 
-	// Persist the child PID immediately and register the live instance for
-	// Stop, Attach, Snapshot, and Reconcile.
+	// Register the live instance for Stop, Attach, Snapshot, and Reconcile.
 	_ = os.WriteFile(plan.PIDFilePath, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
 	stopTimeout := defaultStopTimeout
 	if secs := req.Spec.GetStopTimeoutSeconds(); secs > 0 {
@@ -372,12 +406,14 @@ func (r *Runtime) startInstance(
 		bridgeAddr:          plan.GuestBridgeAddr,
 		stopTimeout:         stopTimeout,
 		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
-		dbusDaemon:          dbusCmd,
+		dbusDaemon:          dbusDaemon,
 		dbusDisplaySocket:   plan.DBusDisplaySocket,
 		dbusRenderNode:      plan.DBusRenderNode,
 		vaapiEncoderPath:    plan.VAAPIEncoderPath,
-		cmd:                 cmd,
+		qemu:                qemu,
 		done:                make(chan struct{}),
+		mounts:              mounts,
+		stopSem:             make(chan struct{}, 1),
 		parentCheckpointKey: parentCheckpointKey,
 	}
 	r.mtx.Lock()
@@ -385,24 +421,38 @@ func (r *Runtime) startInstance(
 	r.crashLogs[req.RuntimeID] = plan.SerialLogPath
 	r.mtx.Unlock()
 
-	// Monitor QEMU exit in the background so Wait and Stop observe termination
-	// immediately and retain crash logs even after SIGKILL.
+	// Serve the guest mounts for as long as the VM runs. The caller need not wait
+	// for the guest to boot; Attach waits for the mounts instead.
+	mountCtx, cancelMounts := context.WithCancel(context.WithoutCancel(ctx))
+	mounts.start(mountCtx, inst)
+
+	// Record QEMU's exit and wake every waiter, retaining crash logs even after
+	// SIGKILL.
 	go func() {
-		// Wait for QEMU to terminate and extract its numeric exit code.
-		waitErr := cmd.Wait()
+		// Stop serving the mounts once QEMU has gone.
+		<-qemu.done
+		cancelMounts()
+
+		// Read the exit code, or keep an error that is not an exit status.
 		exitCode := 0
 		var recordedErr error
-		if waitErr != nil {
+		if qemu.waitErr != nil {
 			var exitErr *exec.ExitError
-			if errors.As(waitErr, &exitErr) {
+			if errors.As(qemu.waitErr, &exitErr) {
 				exitCode = exitErr.ExitCode()
 			} else {
 				exitCode = -1
-				recordedErr = waitErr
+				recordedErr = qemu.waitErr
 			}
 		}
 
-		// Record the terminal exit state and wake every waiter.
+		// Prefer the mount failure that got the VM killed.
+		if err := mounts.failure(); err != nil {
+			exitCode = -1
+			recordedErr = err
+		}
+
+		// Publish the result to every waiter.
 		inst.mtx.Lock()
 		inst.exitCode = exitCode
 		inst.waitErr = recordedErr
@@ -438,43 +488,117 @@ func (r *Runtime) startInstance(
 	}, inst, nil
 }
 
+// claimRuntimeDir reserves runtimeDir for one launch and returns the process
+// table it checked. It first stops an orphan of an earlier daemon that still runs
+// there, and fails while a VM with a live owner does. release ends the claim,
+// after which the registered instance protects the directory.
+func (r *Runtime) claimRuntimeDir(ctx context.Context, runtimeID, runtimeDir string) (table map[int]hostProcess, release func(), err error) {
+	// Refuse a second launch, and a launch over an instance that still runs.
+	r.mtx.Lock()
+	_, busy := r.starting[runtimeDir]
+	inst := r.instances[runtimeID]
+	if busy || (inst != nil && !inst.hasExited()) {
+		r.mtx.Unlock()
+		return nil, nil, errors.Errorf("kvm-qemu: runtime %q is already running", runtimeID)
+	}
+	r.starting[runtimeDir] = struct{}{}
+	r.mtx.Unlock()
+	release = func() {
+		r.mtx.Lock()
+		delete(r.starting, runtimeDir)
+		r.mtx.Unlock()
+	}
+
+	// Look for a QEMU that the table still ties to this directory.
+	table, err = readProcessTable()
+	if err != nil {
+		release()
+		return nil, nil, errors.Wrap(err, "kvm-qemu: read process table")
+	}
+	leftover := inst != nil
+	for _, p := range findQemu(table, filepath.Join(runtimeDir, "qemu.pid")) {
+		if !isOrphan(table, p) {
+			release()
+			return nil, nil, errors.Errorf("kvm-qemu: runtime directory %s is in use by process %d", runtimeDir, p.pid)
+		}
+		leftover = true
+	}
+
+	// Stop what an earlier run left, so the new VM gets its disk and sockets.
+	if leftover {
+		if _, err := r.Stop(ctx, runtimeID); err != nil {
+			release()
+			return nil, nil, errors.Wrap(err, "kvm-qemu: stop earlier runtime")
+		}
+	}
+	return table, release, nil
+}
+
 // Stop attempts graceful QMP system_powerdown and quit, escalates to SIGTERM
 // and SIGKILL on deadline, waits for confirmed process exit and socket/mount
 // cleanup, retains instance tracking on failure, and emits CleanupReceipt with
 // RuntimeStopped=true only after teardown completes.
 func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.CleanupReceipt, error) {
-	// Look up the tracked instance or recover a persisted runtime from baseDir.
+	// Look up the tracked instance or recover one that another daemon started.
 	r.mtx.Lock()
 	inst, ok := r.instances[runtimeID]
 	r.mtx.Unlock()
 	if !ok {
-		recovered, found := r.loadPersistedInstance(runtimeID, "")
-		if !found {
+		recovered, err := r.loadPersistedInstance(runtimeID, "")
+		if err != nil {
+			return &forge_runtime.CleanupReceipt{
+				RuntimeIdentity: runtimeID,
+				Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+			}, err
+		}
+		if recovered == nil {
 			return &forge_runtime.CleanupReceipt{
 				RuntimeIdentity: runtimeID,
 				RuntimeStopped:  true,
 				Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
 			}, nil
 		}
-		inst = recovered
-		r.mtx.Lock()
-		r.instances[runtimeID] = inst
-		r.mtx.Unlock()
+		inst = r.trackRecovered(recovered)
 	}
-
-	// Terminate the QEMU process via QMP first, escalating to SIGTERM/SIGKILL.
-	if err := r.stopInstanceProcess(ctx, inst); err != nil {
+	receipt := func(stopped bool) *forge_runtime.CleanupReceipt {
 		return &forge_runtime.CleanupReceipt{
 			ReservationObjectKey: inst.reservationKey,
 			ExecutionObjectKey:   inst.executionKey,
 			RuntimeIdentity:      runtimeID,
 			Generation:           inst.generation,
-			RuntimeStopped:       false,
+			RuntimeStopped:       stopped,
 			Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-		}, err
+		}
 	}
 
-	// Close GuestBridge and plan9fs mounts before tearing down overlays and sockets.
+	// Let one caller tear the instance down. A later one finds it gone. Take a free
+	// turn even when ctx has ended, because a canceled walk must still stop its VM.
+	select {
+	case inst.stopSem <- struct{}{}:
+	default:
+		select {
+		case inst.stopSem <- struct{}{}:
+		case <-ctx.Done():
+			return receipt(false), ctx.Err()
+		}
+	}
+	defer func() { <-inst.stopSem }()
+
+	// Report the instance stopped when the earlier caller removed it.
+	r.mtx.Lock()
+	current := r.instances[runtimeID]
+	r.mtx.Unlock()
+	if current != inst {
+		return receipt(true), nil
+	}
+
+	// Terminate the QEMU process via QMP first, escalating to SIGTERM/SIGKILL.
+	if err := r.stopInstanceProcess(ctx, inst); err != nil {
+		return receipt(false), err
+	}
+
+	// Close GuestBridge, the guest mounts, and plan9fs before tearing down
+	// overlays and sockets.
 	inst.mtx.Lock()
 	bc := inst.bridgeClient
 	inst.bridgeClient = nil
@@ -483,6 +607,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	if bc != nil {
 		_ = bc.Close()
 	}
+	inst.mounts.release()
 	if inst.plan9 != nil {
 		_ = inst.plan9.Close()
 	}
@@ -492,79 +617,82 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	if inst.overlay != nil {
 		inst.overlay.Release()
 	}
-	stopDBusDaemon(inst.dbusDaemon)
-	inst.dbusDaemon = nil
+	if inst.qemu == nil {
+		killRuntimeDBusDaemon(inst.runtimeDir)
+	}
+	inst.dbusDaemon.kill()
 	cleanupRuntimeSockets(inst.runtimeDir, inst.qmpSocket, inst.pidFile)
 
-	// Confirm the process is gone before clearing tracking and emitting receipt.
+	// Clear tracking now that the process is confirmed gone.
 	r.mtx.Lock()
 	delete(r.instances, runtimeID)
 	if inst.serialLog != nil && inst.serialLog.filePath != "" {
 		r.crashLogs[runtimeID] = inst.serialLog.filePath
 	}
 	r.mtx.Unlock()
-	return &forge_runtime.CleanupReceipt{
-		ReservationObjectKey: inst.reservationKey,
-		ExecutionObjectKey:   inst.executionKey,
-		RuntimeIdentity:      runtimeID,
-		Generation:           inst.generation,
-		RuntimeStopped:       true,
-		Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-	}, nil
+	return receipt(true), nil
+}
+
+// trackRecovered registers a recovered instance and returns the tracked one,
+// which is an earlier one when another caller recovered it first.
+func (r *Runtime) trackRecovered(inst *instance) *instance {
+	// Keep the instance another caller recovered first.
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	if tracked, ok := r.instances[inst.runtimeID]; ok {
+		return tracked
+	}
+
+	// Track this one and its crash log.
+	r.instances[inst.runtimeID] = inst
+	r.crashLogs[inst.runtimeID] = inst.serialLog.filePath
+	return inst
 }
 
 // stopInstanceProcess orchestrates QMP graceful shutdown -> SIGTERM -> SIGKILL
-// and waits for confirmed process exit.
+// and waits for confirmed process exit. A canceled ctx skips the graceful steps
+// and still force-kills and confirms.
 func (r *Runtime) stopInstanceProcess(ctx context.Context, inst *instance) error {
 	// Return immediately if the tracked process has already exited.
 	if inst.hasExited() {
 		return nil
 	}
 
-	// Step 1: Attempt graceful QMP system_powerdown and quit.
+	// Attempt a graceful QMP system_powerdown and quit.
 	grace := inst.stopTimeout
 	if grace <= 0 {
 		grace = defaultStopTimeout
 	}
-	qmpGrace := max(min(grace/2, 2*time.Second), 150*time.Millisecond)
+	stepGrace := max(min(grace/2, 2*time.Second), 150*time.Millisecond)
 	if inst.qmpSocket != "" {
-		qmpCtx, cancelQMP := context.WithTimeout(ctx, qmpGrace)
+		qmpCtx, cancelQMP := context.WithTimeout(ctx, stepGrace)
 		if client, err := DialQMP(qmpCtx, inst.qmpSocket); err == nil {
 			_ = client.SystemPowerdown(qmpCtx)
-			if !inst.waitExit(ctx, qmpGrace/2) {
+			if !inst.waitExit(ctx, stepGrace/2) {
 				_ = client.Quit(qmpCtx)
-				inst.waitExit(ctx, qmpGrace/2)
+				inst.waitExit(ctx, stepGrace/2)
 			}
 			_ = client.Close()
 		}
 		cancelQMP()
-		if inst.hasExited() {
-			return nil
-		}
 	}
 
-	// Step 2: Escalate to SIGTERM on the QEMU process group.
-	pid := inst.pid()
-	if pid > 0 {
-		_ = signalProcessGroup(pid, syscall.SIGTERM)
-		termGrace := max(min(grace/2, 2*time.Second), 150*time.Millisecond)
-		if inst.waitExit(ctx, termGrace) {
-			return nil
-		}
-
-		// Step 3: Force-kill with SIGKILL and wait for confirmed exit.
-		_ = signalProcessGroup(pid, syscall.SIGKILL)
-		if inst.waitExit(ctx, 2*time.Second) {
-			return nil
-		}
-	}
+	// Escalate to SIGTERM on the QEMU process group.
 	if inst.hasExited() {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	inst.signal(syscall.SIGTERM)
+	if inst.waitExit(ctx, stepGrace) {
+		return nil
 	}
-	return errors.Errorf("kvm-qemu: process %d did not exit after SIGKILL", pid)
+
+	// Force-kill, and confirm the exit even when ctx has ended: a killed process
+	// is gone within moments, and only a confirmed exit may release capacity.
+	inst.signal(syscall.SIGKILL)
+	if inst.waitExit(context.WithoutCancel(ctx), 2*time.Second) {
+		return nil
+	}
+	return errors.Errorf("kvm-qemu: runtime %s did not exit after SIGKILL", inst.runtimeID)
 }
 
 // Attach opens a live terminal, headless Wayland virtual display or supervised
@@ -585,6 +713,15 @@ func (r *Runtime) Attach(
 	r.mtx.Unlock()
 	if !ok {
 		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q not found", runtimeID)
+	}
+	if inst.hasExited() {
+		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q has exited", runtimeID)
+	}
+
+	// Wait until the guest has every mount its spec asked for, so no session sees
+	// a guest without its app build.
+	if err := inst.mounts.wait(ctx, inst); err != nil {
+		return nil, err
 	}
 
 	// Prefer host-side zero-copy QEMU D-Bus DMA-BUF -> VA-API display capture
@@ -640,6 +777,12 @@ func (r *Runtime) Attach(
 			NewDisplayInput:     displayAttach.NewInput,
 			ReleaseDisplayInput: displayAttach.ReleaseInput,
 			CloseAttachment:     displayAttach.Close,
+		}, nil
+	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE {
+		return &forge_sandbox.AttachSession{
+			Kind:        forge_sandbox.AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE,
+			GuestClient: client.RPCClient(),
 		}, nil
 	}
 	if attachment.GetKind() != forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL {
@@ -923,80 +1066,32 @@ func (r *Runtime) Reconcile(
 	}
 	runtimeID := identity.GetId()
 
-	// Check in-memory tracked instances first.
+	// Find the VM among the tracked instances or in the process table.
 	r.mtx.Lock()
 	inst, ok := r.instances[runtimeID]
 	r.mtx.Unlock()
-	if ok {
-		if !inst.hasExited() {
-			return &forge_sandbox.ReconcileResult{Running: true}, nil
+	if !ok {
+		recovered, err := r.loadPersistedInstance(runtimeID, stopEnvValue(identity.GetStopEnv(), envRuntimeDir))
+		if err != nil {
+			return nil, err
 		}
-		cleanupRuntimeSockets(inst.runtimeDir, inst.qmpSocket, inst.pidFile)
-		r.mtx.Lock()
-		delete(r.instances, runtimeID)
-		r.mtx.Unlock()
-		return &forge_sandbox.ReconcileResult{
-			Running: false,
-			Cleanup: &forge_runtime.CleanupReceipt{
-				RuntimeIdentity: runtimeID,
-				RuntimeStopped:  true,
-				Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-			},
-		}, nil
-	}
-
-	// Inspect persisted runtime directory and pidfile from BackendRuntimeIdentity.
-	runtimeDir := stopEnvValue(identity.GetStopEnv(), envRuntimeDir)
-	persisted, found := r.loadPersistedInstance(runtimeID, runtimeDir)
-	if !found {
-		return &forge_sandbox.ReconcileResult{
-			Running: false,
-			Cleanup: &forge_runtime.CleanupReceipt{
-				RuntimeIdentity: runtimeID,
-				RuntimeStopped:  true,
-				Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-			},
-		}, nil
-	}
-
-	// Probe process liveness via PID and optional QMP query-status.
-	alive := processAlive(persisted.adoptedPID)
-	if !alive && persisted.qmpSocket != "" {
-		qmpCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		if client, err := DialQMP(qmpCtx, persisted.qmpSocket); err == nil {
-			_, _, statusErr := client.QueryStatus(qmpCtx)
-			_ = client.Close()
-			if statusErr == nil {
-				alive = true
+		if recovered != nil {
+			if secs := identity.GetStopTimeoutSeconds(); secs > 0 {
+				recovered.stopTimeout = time.Duration(secs) * time.Second
 			}
+			inst = r.trackRecovered(recovered)
 		}
-		cancel()
 	}
-	if alive {
-		if secs := identity.GetStopTimeoutSeconds(); secs > 0 {
-			persisted.stopTimeout = time.Duration(secs) * time.Second
-		}
-		r.mtx.Lock()
-		r.instances[runtimeID] = persisted
-		r.crashLogs[runtimeID] = persisted.serialLog.filePath
-		r.mtx.Unlock()
+	if inst != nil && !inst.hasExited() {
 		return &forge_sandbox.ReconcileResult{Running: true}, nil
 	}
 
-	// The persisted QEMU process is dead; clean up stale sockets/pidfile while
-	// retaining serial.log and emit CleanupReceipt.
-	cleanupRuntimeSockets(persisted.runtimeDir, persisted.qmpSocket, persisted.pidFile)
-	r.mtx.Lock()
-	r.crashLogs[runtimeID] = persisted.serialLog.filePath
-	r.mtx.Unlock()
-	return &forge_sandbox.ReconcileResult{
-		Running: false,
-		Cleanup: &forge_runtime.CleanupReceipt{
-			RuntimeIdentity: runtimeID,
-			RuntimeStopped:  true,
-			Reason:          forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-		},
-	}, nil
+	// Release what the exited VM left behind, retaining serial.log.
+	receipt, err := r.Stop(ctx, runtimeID)
+	if err != nil {
+		return nil, err
+	}
+	return &forge_sandbox.ReconcileResult{Cleanup: receipt}, nil
 }
 
 // CrashLog returns the retained guest serial console log for runtimeID, even
@@ -1022,9 +1117,11 @@ func (r *Runtime) CrashLog(runtimeID string) ([]byte, error) {
 	return data, nil
 }
 
-// loadPersistedInstance reconstructs an adopted instance from disk when a
-// Worker restarts while a QEMU process is still running.
-func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance, bool) {
+// loadPersistedInstance reconstructs an instance that another daemon started from
+// the process table and its files on disk. It returns nil when neither has a
+// trace of it, and an error when the process table cannot be read, because the
+// VM could then still be running.
+func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance, error) {
 	// Resolve the per-instance runtime directory and persisted file paths.
 	if strings.TrimSpace(runtimeDir) == "" {
 		runtimeDir = filepath.Join(r.baseDir, sanitizeName(runtimeID))
@@ -1033,11 +1130,19 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 	qmpSocket := filepath.Join(runtimeDir, "qmp.sock")
 	serialPath := filepath.Join(runtimeDir, "serial.log")
 
-	// Require either a valid pidfile or an existing QMP socket to adopt.
-	pid, hasPID := readPIDFile(pidFile)
+	// Find the QEMU processes by argument vector, never by the recorded PID.
+	table, err := readProcessTable()
+	if err != nil {
+		return nil, errors.Wrap(err, "kvm-qemu: read process table")
+	}
+	var pids []int
+	for _, p := range findQemu(table, pidFile) {
+		pids = append(pids, p.pid)
+	}
+	_, pidErr := os.Stat(pidFile)
 	_, qmpErr := os.Stat(qmpSocket)
-	if !hasPID && qmpErr != nil {
-		return nil, false
+	if len(pids) == 0 && pidErr != nil && qmpErr != nil {
+		return nil, nil
 	}
 
 	// Detect a persisted private D-Bus display socket for adopted VMs.
@@ -1055,7 +1160,7 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 		dbusSock = ""
 	}
 
-	// Return an adopted instance handle referencing the persisted files.
+	// Return an adopted instance handle referencing the live processes.
 	return &instance{
 		runtimeID:         runtimeID,
 		runtimeDir:        runtimeDir,
@@ -1066,26 +1171,28 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 		dbusDisplaySocket: dbusSock,
 		dbusRenderNode:    dbusNode,
 		vaapiEncoderPath:  vaapiBin,
-		adoptedPID:        pid,
-	}, true
+		adopted:           pids,
+		stopSem:           make(chan struct{}, 1),
+	}, nil
 }
 
-// pid returns the live OS PID for a spawned or adopted QEMU process.
-func (i *instance) pid() int {
-	// Prefer the tracked child process PID, then adopted PID, then pidfile.
-	if i.cmd != nil && i.cmd.Process != nil {
-		return i.cmd.Process.Pid
+// signal delivers sig to every QEMU process group of the instance. It checks each
+// adopted PID against its command line first, because the host reuses PIDs.
+func (i *instance) signal(sig syscall.Signal) {
+	if i.qemu != nil {
+		if !i.hasExited() {
+			_ = signalProcessGroup(i.qemu.cmd.Process.Pid, sig)
+		}
+		return
 	}
-	if i.adoptedPID > 0 {
-		return i.adoptedPID
+	for _, pid := range i.adopted {
+		if hasPIDFile(processCommand(pid), i.pidFile) {
+			_ = signalProcessGroup(pid, sig)
+		}
 	}
-	if pid, ok := readPIDFile(i.pidFile); ok {
-		return pid
-	}
-	return 0
 }
 
-// hasExited reports whether the QEMU process has already terminated.
+// hasExited reports whether every QEMU process of the instance has terminated.
 func (i *instance) hasExited() bool {
 	if i.done != nil {
 		select {
@@ -1095,7 +1202,12 @@ func (i *instance) hasExited() bool {
 			return false
 		}
 	}
-	return !processAlive(i.pid())
+	for _, pid := range i.adopted {
+		if hasPIDFile(processCommand(pid), i.pidFile) {
+			return false
+		}
+	}
+	return true
 }
 
 // waitExit waits up to d (or until ctx cancels) for the QEMU process to exit.
@@ -1120,20 +1232,20 @@ func (i *instance) waitExit(ctx context.Context, d time.Duration) bool {
 		}
 	}
 
-	// Poll process liveness for an adopted QEMU PID after a Worker restart.
+	// Poll an adopted QEMU, which is not this process's child to wait for.
 	//gostyle:timer deadline
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			if !processAlive(i.pid()) {
+			if i.hasExited() {
 				return true
 			}
 		case <-timer.C:
-			return !processAlive(i.pid())
+			return i.hasExited()
 		case <-ctx.Done():
-			return !processAlive(i.pid())
+			return i.hasExited()
 		}
 	}
 }
@@ -1183,26 +1295,6 @@ func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Clien
 	return client, nil
 }
 
-// stopDBusDaemon terminates the per-sandbox private dbus-daemon process group.
-func stopDBusDaemon(cmd *exec.Cmd) {
-	// Send SIGTERM first and escalate to SIGKILL if dbus-daemon does not exit.
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(500 * time.Millisecond):
-		_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGKILL)
-		<-done
-	}
-}
-
 // cleanupRuntimeSockets removes transient sockets and pidfiles while retaining
 // serial.log for post-mortem crash inspection.
 func cleanupRuntimeSockets(runtimeDir, qmpSocket, pidFile string) {
@@ -1232,4 +1324,8 @@ func stopEnvValue(env []string, key string) string {
 }
 
 // _ is a type assertion.
-var _ forge_sandbox.SandboxRuntime = (*Runtime)(nil)
+var (
+	_ forge_sandbox.SandboxRuntime = (*Runtime)(nil)
+	_ forge_sandbox.OrphanReaper   = (*Runtime)(nil)
+	_ forge_sandbox.AllStopper     = (*Runtime)(nil)
+)

@@ -21,6 +21,8 @@ type Client struct {
 	rwc io.ReadWriteCloser
 	// mc is the single persistent starpc MuxedConn over rwc.
 	mc srpc.MuxedConn
+	// client opens RPC streams on mc.
+	client srpc.Client
 	// rpc is the generated GuestBridgeService starpc client.
 	rpc guestbridge.SRPCGuestBridgeServiceClient
 	// uiRPC is the generated GuestUIInspectionService starpc client sharing mc.
@@ -87,6 +89,7 @@ func NewClient(ctx context.Context, rwc io.ReadWriteCloser) (*Client, error) {
 	return &Client{
 		rwc:        rwc,
 		mc:         mc,
+		client:     srpcClient,
 		rpc:        guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
 		uiRPC:      guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
 		commandRPC: sandbox_command.NewSRPCCommandServiceClient(srpcClient),
@@ -94,9 +97,28 @@ func NewClient(ctx context.Context, rwc io.ReadWriteCloser) (*Client, error) {
 	}, nil
 }
 
+// NewClientWithRPC wraps an RPC client that already reaches a guest's services,
+// such as the client of a sandbox resource on another Device. The caller owns the
+// connection, so Close does nothing.
+func NewClientWithRPC(client srpc.Client) *Client {
+	return &Client{
+		client:     client,
+		rpc:        guestbridge.NewSRPCGuestBridgeServiceClient(client),
+		uiRPC:      guestbridge.NewSRPCGuestUIInspectionServiceClient(client),
+		commandRPC: sandbox_command.NewSRPCCommandServiceClient(client),
+	}
+}
+
+// RPCClient returns the client for every service the guest serves. It stops
+// working when c closes.
+func (c *Client) RPCClient() srpc.Client {
+	return c.client
+}
+
 // Closed reports whether the connection ended, after which every call fails and
-// the owner must dial a new Client.
-func (c *Client) Closed() bool { return c.mc.IsClosed() }
+// the owner must dial a new Client. It is always false for a client from
+// NewClientWithRPC.
+func (c *Client) Closed() bool { return c.mc != nil && c.mc.IsClosed() }
 
 // OpenCommands returns the guest's CommandService client, or nil when the guest
 // does not supervise commands. Costs one Ping. The client shares this

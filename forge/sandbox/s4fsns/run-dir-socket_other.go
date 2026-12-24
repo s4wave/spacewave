@@ -10,8 +10,8 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 )
 
-// dialRunDirSocket reports ErrBackendUnavailable: only a Linux host runs a
+// dialBridgeSocket reports ErrBackendUnavailable: only a Linux host runs a
 // workload that serves the socket.
-func dialRunDirSocket(context.Context, string) (net.Conn, error) {
+func dialBridgeSocket(context.Context, string) (net.Conn, error) {
 	return nil, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns requires Linux")
 }

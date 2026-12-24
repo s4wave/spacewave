@@ -706,6 +706,10 @@ func PruneAccessibilityTree(root *guestbridge.AccessibilityNode, maxNodes, maxDe
 	return cloneNode(root, 1), count, truncated
 }
 
+// maxCDPMessage bounds one DevTools message. An RPC message carries at most
+// 10,000,000 bytes, and a tunnel frame adds a few bytes to its payload.
+const maxCDPMessage = 9 << 20
+
 // DefaultDialCDP dials a guest-local loopback Chromium DevTools Protocol
 // WebSocket or HTTP endpoint, refusing non-loopback addresses.
 func DefaultDialCDP(ctx context.Context, targetURL string) (CDPConn, error) {
@@ -731,6 +735,10 @@ func DefaultDialCDP(ctx context.Context, targetURL string) (CDPConn, error) {
 		if err != nil {
 			return nil, errors.Wrap(err, "guestbridge: dial cdp websocket")
 		}
+
+		// Accept replies as large as a tunnel frame carries. The default limit of
+		// 32 KiB ends the connection at the first screenshot.
+		conn.SetReadLimit(maxCDPMessage)
 		return &wsCDPConn{conn: conn}, nil
 	case "http", "https":
 		return &httpCDPConn{targetURL: targetURL, client: &http.Client{Timeout: cdpDialTimeout}}, nil

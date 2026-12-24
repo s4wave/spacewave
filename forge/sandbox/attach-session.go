@@ -3,6 +3,7 @@ package forge_sandbox
 import (
 	"io"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
@@ -20,6 +21,11 @@ type AttachSession struct {
 	// fails once that connection ended, and a new Attach reaches the same
 	// commands over a new connection.
 	Commands sandbox_command.SRPCCommandServiceClient
+
+	// GuestClient calls the services the guest serves when Kind is
+	// ATTACHMENT_KIND_GUEST_BRIDGE. It shares the sandbox's connection, so the
+	// holder must not close anything.
+	GuestClient srpc.Client
 	// DisplaySession is the underlying virtual display session when Kind is
 	// ATTACHMENT_KIND_DISPLAY, suitable for core/display SessionRegistry lookup.
 	DisplaySession *display_virtual.Session

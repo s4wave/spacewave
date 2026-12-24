@@ -30,8 +30,8 @@ const (
 )
 
 // SpaceServer serves the Space RPCs of a sandbox on a socket the host shares
-// with it. The host runs this server, so Exec and AttachTerminal, which would
-// start commands on the host, stay unimplemented. It limits the connections,
+// with it. The host runs this server, so Exec, AttachTerminal and Mount, which
+// would act on the host, stay unimplemented. It limits the connections,
 // calls and memory that the sandbox can take up on the host.
 type SpaceServer struct {
 	// scope limits the Space RPCs that the sandbox may call.
@@ -165,6 +165,11 @@ func (s *SpaceServer) Exec(*guestbridge.ExecRequest, guestbridge.SRPCGuestBridge
 
 // AttachTerminal refuses to open a terminal on the host.
 func (s *SpaceServer) AttachTerminal(guestbridge.SRPCGuestBridgeService_AttachTerminalStream) error {
+	return srpc.ErrUnimplemented
+}
+
+// Mount refuses to mount a sandbox's tree on the host.
+func (s *SpaceServer) Mount(guestbridge.SRPCGuestBridgeService_MountStream) error {
 	return srpc.ErrUnimplemented
 }
 

@@ -195,6 +195,13 @@ func NewFSCursorService(rootCursor unixfs.FSCursor) *FSCursorService {
 	return newFSCursorService(rootCursor, false)
 }
 
+// NewReadOnlyFSCursorService constructs a FSCursorService that refuses every
+// operation that would change the tree. The lifetime rules of NewFSCursorService
+// apply.
+func NewReadOnlyFSCursorService(rootCursor unixfs.FSCursor) *FSCursorService {
+	return newFSCursorService(rootCursor, true)
+}
+
 // NewFSCursorServiceWithDirectory serves a directory with native notifications.
 // A nil publisher serves a read-only root.
 // hidden can exclude backend-private names from directory reads.

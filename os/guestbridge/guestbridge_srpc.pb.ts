@@ -13,6 +13,7 @@ import {
   InjectInputResponse,
   InputStreamControl,
   InputStreamEvent,
+  MountFrame,
   PingRequest,
   PingResponse,
   ReadAccessibilityTreeRequest,
@@ -90,6 +91,19 @@ export const GuestBridgeServiceDefinition = {
       O: SpaceRPCResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * Mount mounts a UnixFS tree the host serves at a guest path. The guest reads
+     * the tree through this stream, holds no credential for it, and unmounts it
+     * when the stream ends.
+     *
+     * @generated from rpc os.guestbridge.GuestBridgeService.Mount
+     */
+    Mount: {
+      name: 'Mount',
+      I: MountFrame,
+      O: MountFrame,
+      kind: MethodKind.BiDiStreaming,
+    },
   },
 } as const
 
@@ -140,6 +154,18 @@ export interface GuestBridgeService {
     request: SpaceRPCRequest,
     abortSignal?: AbortSignal,
   ): Promise<SpaceRPCResponse>
+
+  /**
+   * Mount mounts a UnixFS tree the host serves at a guest path. The guest reads
+   * the tree through this stream, holds no credential for it, and unmounts it
+   * when the stream ends.
+   *
+   * @generated from rpc os.guestbridge.GuestBridgeService.Mount
+   */
+  Mount(
+    request: MessageStream<MountFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<MountFrame>
 }
 
 /**
@@ -196,6 +222,19 @@ export interface GuestBridgeServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<SpaceRPCResponse>
+
+  /**
+   * Mount mounts a UnixFS tree the host serves at a guest path. The guest reads
+   * the tree through this stream, holds no credential for it, and unmounts it
+   * when the stream ends.
+   *
+   * @generated from rpc os.guestbridge.GuestBridgeService.Mount
+   */
+  Mount(
+    request: MessageStream<MountFrame>,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<MountFrame>
 }
 
 export const GuestBridgeServiceServiceName =
@@ -211,6 +250,7 @@ export class GuestBridgeServiceClient implements GuestBridgeService {
     this.Exec = this.Exec.bind(this)
     this.AttachTerminal = this.AttachTerminal.bind(this)
     this.ForwardSpaceRPC = this.ForwardSpaceRPC.bind(this)
+    this.Mount = this.Mount.bind(this)
   }
   /**
    * Ping checks bridge liveness and returns advertised capabilities.
@@ -288,6 +328,26 @@ export class GuestBridgeServiceClient implements GuestBridgeService {
       abortSignal || undefined,
     )
     return SpaceRPCResponse.fromBinary(result)
+  }
+
+  /**
+   * Mount mounts a UnixFS tree the host serves at a guest path. The guest reads
+   * the tree through this stream, holds no credential for it, and unmounts it
+   * when the stream ends.
+   *
+   * @generated from rpc os.guestbridge.GuestBridgeService.Mount
+   */
+  Mount(
+    request: MessageStream<MountFrame>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<MountFrame> {
+    const result = this.rpc.bidirectionalStreamingRequest(
+      this.service,
+      GuestBridgeServiceDefinition.methods.Mount.name,
+      buildEncodeMessageTransform(MountFrame)(request),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(MountFrame)(result)
   }
 }
 /**

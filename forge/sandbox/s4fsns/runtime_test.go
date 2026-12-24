@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
 
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 )
@@ -17,6 +19,23 @@ import (
 // TestS4fsNsBuildContainerSpec verifies Env, WorkDir, Mounts, NET_NONE,
 // NET_SPACE_ONLY, and CoW overlay defaults on s4fs-ns.
 func TestS4fsNsBuildContainerSpec(t *testing.T) {
+	// Allow the host directory that holds the bound input and Space socket.
+	hostDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputDir, socketPath := filepath.Join(hostDir, "in"), filepath.Join(hostDir, "space.sock")
+	if err := os.Mkdir(inputDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(socketPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(hostDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// Verify default NET_NONE and writable CoW overlay translation.
 	spec := &forge_sandbox.SandboxSpec{
 		Root: &forge_sandbox.SandboxRoot{
@@ -33,21 +52,19 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 		MilliCpu:       1000,
 		MemoryBytes:    256 << 20,
 		Mounts: []*forge_sandbox.Mount{
-			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: "/data/in", Target: "/input", ReadOnly: true},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: inputDir, Target: "/input", ReadOnly: true},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
 		},
 		Backend: &forge_sandbox.SandboxSpec_S4FsNs{
 			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{
 				UnshareUser:       true,
-				SpaceSocketPath:   "/run/host/space.sock",
+				SpaceSocketPath:   socketPath,
 				SpaceSocketTarget: "/run/spacewave/space.sock",
 			},
 		},
 	}
-	cspec, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{
-		RuntimeID: "s4fs-1",
-		Spec:      spec,
-	})
+	req := &forge_sandbox.StartRequest{RuntimeID: "s4fs-1", Spec: spec}
+	cspec, err := sandbox_s4fsns.BuildContainerSpec(req, hostPaths)
 	if err != nil {
 		t.Fatalf("BuildContainerSpec failed: %v", err)
 	}
@@ -69,10 +86,24 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 
 	// Refuse a cgroup outside the sandbox parent.
 	spec.GetS4FsNs().CgroupPath = "/sys/fs/cgroup/system.slice"
-	if _, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "box", Spec: spec}); err == nil {
+	if _, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "box", Spec: spec}, hostPaths); err == nil {
 		t.Fatal("accepted a cgroup outside the sandbox parent")
 	}
 	spec.GetS4FsNs().CgroupPath = ""
+
+	// Refuse the same request on a Device that allows no host path.
+	if _, err := sandbox_s4fsns.BuildContainerSpec(req, nil); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("BuildContainerSpec without an allowlist = %v, want ErrPolicyDenied", err)
+	}
+
+	// Refuse a Space socket outside the allowlist on its own.
+	onlyInput, err := sandbox_mountpolicy.NewHostPaths(inputDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sandbox_s4fsns.BuildContainerSpec(req, onlyInput); !errors.Is(err, forge_sandbox.ErrPolicyDenied) {
+		t.Fatalf("BuildContainerSpec with a denied socket = %v, want ErrPolicyDenied", err)
+	}
 
 	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.
 	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)

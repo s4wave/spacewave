@@ -44,6 +44,7 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 		MemoryBytes:    64 << 20,
 		Mounts: []*forge_sandbox.Mount{
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/docs", Target: "/data"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/scratch"},
 		},
 		Backend: &forge_sandbox.SandboxSpec_S4FsNs{S4FsNs: &forge_sandbox.S4FsNsBackendConfig{}},
 	}
@@ -57,22 +58,26 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// The UnixFS mount carries its cursor and the run directory is bound last.
+	// The UnixFS mount carries its cursor, the tmpfs is not dropped, and the run
+	// directory is bound last.
 	spec := <-specCh
-	if len(spec.Mounts) != 2 {
-		t.Fatalf("mounts = %+v, want the UnixFS mount and the run directory", spec.Mounts)
+	if len(spec.Mounts) != 3 {
+		t.Fatalf("mounts = %+v, want the UnixFS mount, the tmpfs and the run directory", spec.Mounts)
+	}
+	if spec.Mounts[1].Target != "/scratch" || !spec.Mounts[1].Tmpfs {
+		t.Fatalf("tmpfs mount = %+v, want a tmpfs at /scratch", spec.Mounts[1])
 	}
 	if spec.Mounts[0].Target != "/data" || spec.Mounts[0].Cursor != mountCursor {
 		t.Fatalf("unixfs mount = %+v, want /data with its cursor", spec.Mounts[0])
 	}
 
 	// The run directory is this run's own and private.
-	runDir := spec.Mounts[1].Source
-	if filepath.Dir(runDir) != base || !strings.HasPrefix(filepath.Base(runDir), id+"-") || spec.Mounts[1].Target != GuestBridgeRunDir || spec.Mounts[1].Cursor != nil {
-		t.Fatalf("run dir mount = %+v, want one of %s in %s at %s", spec.Mounts[1], id, base, GuestBridgeRunDir)
+	runDir := spec.Mounts[2].Source
+	if filepath.Dir(runDir) != base || !strings.HasPrefix(filepath.Base(runDir), id+"-") || spec.Mounts[2].Target != GuestBridgeRunDir || spec.Mounts[2].Cursor != nil {
+		t.Fatalf("run dir mount = %+v, want one of %s in %s at %s", spec.Mounts[2], id, base, GuestBridgeRunDir)
 	}
-	if info, err := os.Stat(runDir); err != nil || info.Mode().Perm() != 0o700 || !spec.Mounts[1].NoSuidNoDev {
-		t.Fatalf("run dir %v, %v, mount %+v, want a private directory without device files", info, err, spec.Mounts[1])
+	if info, err := os.Stat(runDir); err != nil || info.Mode().Perm() != 0o700 || !spec.Mounts[2].NoSuidNoDev {
+		t.Fatalf("run dir %v, %v, mount %+v, want a private directory without device files", info, err, spec.Mounts[2])
 	}
 	rt.mtx.Lock()
 	sock := rt.instances[id].bridgeSocket
@@ -91,7 +96,7 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 	}
 
 	// A UnixFS mount without a resolved cursor is refused.
-	if _, err := BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "s4fs-mounts-2", Spec: sandboxSpec}); err == nil {
+	if _, err := BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "s4fs-mounts-2", Spec: sandboxSpec}, nil); err == nil {
 		t.Fatal("BuildContainerSpec accepted an unresolved UnixFS mount")
 	}
 }

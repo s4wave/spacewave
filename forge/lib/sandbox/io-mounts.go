@@ -17,15 +17,22 @@ import (
 
 // prepareIOMounts materializes declared InputMounts into a temporary host directory,
 // allocates a writable temporary host directory for OutputDir when Outputs are declared,
-// and returns a cloned SandboxSpec with the corresponding bind mounts appended.
-func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.SandboxSpec, string, func(), error) {
+// and returns a cloned SandboxSpec with the corresponding bind mounts appended,
+// and the temporary directories those binds read and write.
+func (c *Controller) prepareIOMounts(ctx context.Context) (
+	spec *forge_sandbox.SandboxSpec,
+	outDir string,
+	stagedRoots []string,
+	release func(),
+	err error,
+) {
 	// Return the original spec unchanged when neither input mounts nor outputs are declared.
 	inputMounts := c.conf.GetInputMounts()
 	hasOutputs := len(c.conf.GetOutputs()) != 0 || len(c.conf.GetOutputTrees()) != 0
 	if len(inputMounts) == 0 && !hasOutputs {
-		return c.conf.GetSpec(), "", func() {}, nil
+		return c.conf.GetSpec(), "", nil, func() {}, nil
 	}
-	spec := c.conf.GetSpec().CloneVT()
+	spec = c.conf.GetSpec().CloneVT()
 	var cleanups []func()
 	cleanup := func() {
 		for _, cleanup := range slices.Backward(cleanups) {
@@ -37,13 +44,14 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.Sandbo
 	if len(inputMounts) > 0 {
 		inDir, err := os.MkdirTemp("", "forge-sandbox-in-*")
 		if err != nil {
-			return nil, "", func() {}, errors.Wrap(err, "create sandbox input mount directory")
+			return nil, "", nil, func() {}, errors.Wrap(err, "create sandbox input mount directory")
 		}
 		cleanups = append(cleanups, func() { _ = os.RemoveAll(inDir) })
+		stagedRoots = append(stagedRoots, inDir)
 		names := slices.Sorted(maps.Keys(inputMounts))
 		if err := forge_lib_util_inputfs.CheckoutAll(ctx, c.handle, c.inputVals, inDir, names); err != nil {
 			cleanup()
-			return nil, "", func() {}, errors.Wrap(err, "checkout sandbox input mounts")
+			return nil, "", nil, func() {}, errors.Wrap(err, "checkout sandbox input mounts")
 		}
 		for _, name := range names {
 			spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
@@ -56,15 +64,14 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.Sandbo
 	}
 
 	// Allocate a writable output staging directory when declared outputs are requested.
-	var outDir string
 	if hasOutputs {
-		var err error
 		outDir, err = os.MkdirTemp("", "forge-sandbox-out-*")
 		if err != nil {
 			cleanup()
-			return nil, "", func() {}, errors.Wrap(err, "create sandbox output directory")
+			return nil, "", nil, func() {}, errors.Wrap(err, "create sandbox output directory")
 		}
 		cleanups = append(cleanups, func() { _ = os.RemoveAll(outDir) })
+		stagedRoots = append(stagedRoots, outDir)
 		spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
 			Kind:     forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND,
 			Source:   outDir,
@@ -72,7 +79,7 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.Sandbo
 			ReadOnly: false,
 		})
 	}
-	return spec, outDir, cleanup, nil
+	return spec, outDir, stagedRoots, cleanup, nil
 }
 
 // publishDeclaredOutputs stores declared files and directory trees written under outDir plus a

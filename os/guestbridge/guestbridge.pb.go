@@ -82,6 +82,55 @@ func (x TerminalFrameKind) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// MountFrameKind identifies the payload carried by one Mount stream frame.
+type MountFrameKind int32
+
+const (
+	// MOUNT_FRAME_KIND_UNKNOWN is unset and rejected by the bridge.
+	MountFrameKind_MOUNT_FRAME_KIND_UNKNOWN MountFrameKind = 0
+	// MOUNT_FRAME_KIND_OPEN asks the guest to mount Open.Target.
+	MountFrameKind_MOUNT_FRAME_KIND_OPEN MountFrameKind = 1
+	// MOUNT_FRAME_KIND_READY confirms that the target is mounted and readable.
+	MountFrameKind_MOUNT_FRAME_KIND_READY MountFrameKind = 2
+	// MOUNT_FRAME_KIND_DATA carries bytes of the FSCursorService connection the
+	// guest opens back to the host.
+	MountFrameKind_MOUNT_FRAME_KIND_DATA MountFrameKind = 3
+	// MOUNT_FRAME_KIND_ERROR reports that the guest could not mount the target.
+	MountFrameKind_MOUNT_FRAME_KIND_ERROR MountFrameKind = 4
+)
+
+// Enum value maps for MountFrameKind.
+var (
+	MountFrameKind_name = map[int32]string{
+		0: "MOUNT_FRAME_KIND_UNKNOWN",
+		1: "MOUNT_FRAME_KIND_OPEN",
+		2: "MOUNT_FRAME_KIND_READY",
+		3: "MOUNT_FRAME_KIND_DATA",
+		4: "MOUNT_FRAME_KIND_ERROR",
+	}
+	MountFrameKind_value = map[string]int32{
+		"MOUNT_FRAME_KIND_UNKNOWN": 0,
+		"MOUNT_FRAME_KIND_OPEN":    1,
+		"MOUNT_FRAME_KIND_READY":   2,
+		"MOUNT_FRAME_KIND_DATA":    3,
+		"MOUNT_FRAME_KIND_ERROR":   4,
+	}
+)
+
+func (x MountFrameKind) Enum() *MountFrameKind {
+	p := new(MountFrameKind)
+	*p = x
+	return p
+}
+
+func (x MountFrameKind) String() string {
+	name, valid := MountFrameKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // CDPFrameKind identifies the control or payload role of one TunnelCDP frame.
 type CDPFrameKind int32
 
@@ -609,6 +658,93 @@ func (x *SpaceRPCResponse) GetPayload() []byte {
 }
 
 func (x *SpaceRPCResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+// MountOpen describes one mount the host asks the guest to make.
+type MountOpen struct {
+	unknownFields []byte
+	// Target is the absolute guest path to mount at. The guest creates it when it
+	// is missing.
+	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// ReadOnly mounts the tree read-only. The host rejects writes as well.
+	ReadOnly bool `protobuf:"varint,2,opt,name=read_only,json=readOnly,proto3" json:"readOnly,omitempty"`
+	// Tmpfs mounts an empty in-memory filesystem and opens no connection back to
+	// the host. It stays mounted after the stream ends.
+	Tmpfs bool `protobuf:"varint,3,opt,name=tmpfs,proto3" json:"tmpfs,omitempty"`
+}
+
+func (x *MountOpen) Reset() {
+	*x = MountOpen{}
+}
+
+func (*MountOpen) ProtoMessage() {}
+
+func (x *MountOpen) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *MountOpen) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *MountOpen) GetTmpfs() bool {
+	if x != nil {
+		return x.Tmpfs
+	}
+	return false
+}
+
+// MountFrame carries one message on a Mount stream.
+type MountFrame struct {
+	unknownFields []byte
+	// Kind identifies which fields of this frame apply.
+	Kind MountFrameKind `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Open carries the mount parameters for OPEN frames.
+	Open *MountOpen `protobuf:"bytes,2,opt,name=open,proto3" json:"open,omitempty"`
+	// Data carries connection bytes for DATA frames.
+	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// ErrorMessage carries the failure description for ERROR frames.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+}
+
+func (x *MountFrame) Reset() {
+	*x = MountFrame{}
+}
+
+func (*MountFrame) ProtoMessage() {}
+
+func (x *MountFrame) GetKind() MountFrameKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MountFrameKind_MOUNT_FRAME_KIND_UNKNOWN
+}
+
+func (x *MountFrame) GetOpen() *MountOpen {
+	if x != nil {
+		return x.Open
+	}
+	return nil
+}
+
+func (x *MountFrame) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *MountFrame) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
 	}
@@ -1894,6 +2030,43 @@ func (m *SpaceRPCResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *MountOpen) CloneVT() *MountOpen {
+	if m == nil {
+		return (*MountOpen)(nil)
+	}
+	r := new(MountOpen)
+	r.Target = m.Target
+	r.ReadOnly = m.ReadOnly
+	r.Tmpfs = m.Tmpfs
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *MountOpen) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *MountFrame) CloneVT() *MountFrame {
+	if m == nil {
+		return (*MountFrame)(nil)
+	}
+	r := new(MountFrame)
+	r.Kind = m.Kind
+	r.ErrorMessage = m.ErrorMessage
+	r.Open = protobuf_go_lite.CloneVTValue(m.Open)
+	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *MountFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *Rect) CloneVT() *Rect {
 	if m == nil {
 		return (*Rect)(nil)
@@ -2662,6 +2835,61 @@ func (this *SpaceRPCResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *MountOpen) EqualVT(that *MountOpen) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Target != that.Target {
+		return false
+	}
+	if this.ReadOnly != that.ReadOnly {
+		return false
+	}
+	if this.Tmpfs != that.Tmpfs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *MountOpen) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*MountOpen)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *MountFrame) EqualVT(that *MountFrame) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Open, that.Open) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *MountFrame) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*MountFrame)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *Rect) EqualVT(that *Rect) bool {
 	if this == that {
 		return true
@@ -3393,6 +3621,46 @@ func (x *TerminalFrameKind) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the TerminalFrameKind from JSON.
 func (x *TerminalFrameKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the MountFrameKind to JSON.
+func (x MountFrameKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), MountFrameKind_name)
+}
+
+// MarshalText marshals the MountFrameKind to text.
+func (x MountFrameKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), MountFrameKind_name)), nil
+}
+
+// MarshalJSON marshals the MountFrameKind to JSON.
+func (x MountFrameKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the MountFrameKind from JSON.
+func (x *MountFrameKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(MountFrameKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read MountFrameKind enum: %v", err)
+		return
+	}
+	*x = MountFrameKind(v)
+}
+
+// UnmarshalText unmarshals the MountFrameKind from text.
+func (x *MountFrameKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), MountFrameKind_value)
+	if err != nil {
+		return err
+	}
+	*x = MountFrameKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the MountFrameKind from JSON.
+func (x *MountFrameKind) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -4200,6 +4468,134 @@ func (x *SpaceRPCResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the SpaceRPCResponse from JSON.
 func (x *SpaceRPCResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the MountOpen message to JSON.
+func (x *MountOpen) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Target != "" || s.HasField("target") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("target")
+		s.WriteString(x.Target)
+	}
+	if x.ReadOnly || s.HasField("readOnly") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("readOnly")
+		s.WriteBool(x.ReadOnly)
+	}
+	if x.Tmpfs || s.HasField("tmpfs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("tmpfs")
+		s.WriteBool(x.Tmpfs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the MountOpen to JSON.
+func (x *MountOpen) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the MountOpen message from JSON.
+func (x *MountOpen) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "target":
+			s.AddField("target")
+			x.Target = s.ReadString()
+		case "read_only", "readOnly":
+			s.AddField("read_only")
+			x.ReadOnly = s.ReadBool()
+		case "tmpfs":
+			s.AddField("tmpfs")
+			x.Tmpfs = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the MountOpen from JSON.
+func (x *MountOpen) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the MountFrame message to JSON.
+func (x *MountFrame) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if x.Open != nil || s.HasField("open") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("open")
+		x.Open.MarshalProtoJSON(s.WithField("open"))
+	}
+	if len(x.Data) > 0 || s.HasField("data") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("data")
+		s.WriteBytes(x.Data)
+	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the MountFrame to JSON.
+func (x *MountFrame) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the MountFrame message from JSON.
+func (x *MountFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "open":
+			if s.ReadNil() {
+				x.Open = nil
+				return
+			}
+			x.Open = &MountOpen{}
+			x.Open.UnmarshalProtoJSON(s.WithField("open", true))
+		case "data":
+			s.AddField("data")
+			x.Data = s.ReadBytes()
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the MountFrame from JSON.
+func (x *MountFrame) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -6109,6 +6505,110 @@ func (m *SpaceRPCResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *MountOpen) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MountOpen) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *MountOpen) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Tmpfs {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Tmpfs)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.ReadOnly {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReadOnly)
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Target) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Target)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MountFrame) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MountFrame) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *MountFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Data) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Open != nil {
+		size, err := m.Open.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Rect) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -7445,6 +7945,36 @@ func (m *SpaceRPCResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *MountOpen) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Target)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ReadOnly)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Tmpfs)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *MountFrame) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	if m.Open != nil {
+		l = m.Open.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *Rect) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -7823,6 +8353,10 @@ func (x TerminalFrameKind) MarshalProtoText() string {
 	return x.String()
 }
 
+func (x MountFrameKind) MarshalProtoText() string {
+	return x.String()
+}
+
 func (x CDPFrameKind) MarshalProtoText() string {
 	return x.String()
 }
@@ -8148,6 +8682,60 @@ func (x *SpaceRPCResponse) MarshalProtoText() string {
 }
 
 func (x *SpaceRPCResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *MountOpen) MarshalProtoText() string {
+	if x == nil {
+		return "MountOpen {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "MountOpen")
+	if x.Target != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target")
+		protobuf_go_lite.TextWriteString(&sb, x.Target)
+	}
+	if x.ReadOnly != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "read_only")
+		protobuf_go_lite.TextWriteBool(&sb, x.ReadOnly)
+	}
+	if x.Tmpfs != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "tmpfs")
+		protobuf_go_lite.TextWriteBool(&sb, x.Tmpfs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *MountOpen) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *MountFrame) MarshalProtoText() string {
+	if x == nil {
+		return "MountFrame {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "MountFrame")
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, MountFrameKind(x.Kind))
+	}
+	if x.Open != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "open")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Open)
+	}
+	if len(x.Data) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *MountFrame) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -9505,6 +10093,166 @@ func (m *SpaceRPCResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *MountOpen) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MountOpen: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MountOpen: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Target", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Target = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadOnly", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReadOnly = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Tmpfs", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Tmpfs = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *MountFrame) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MountFrame: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MountFrame: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = MountFrameKind(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Open", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Open == nil {
+				m.Open = &MountOpen{}
+			}
+			if err := m.Open.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
+			}
+			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}

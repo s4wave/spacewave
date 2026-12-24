@@ -5,11 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/pkg/errors"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
@@ -22,6 +24,14 @@ const (
 	// MountTransportPlan9FS uses db/unixfs/plan9fs over virtio-9p for stock
 	// Linux kernels.
 	MountTransportPlan9FS MountTransport = "plan9fs"
+)
+
+// The guest CIDs this backend assigns are [minVsockCID, minVsockCID+vsockCIDCount).
+const (
+	// minVsockCID is the lowest assigned guest CID, above the reserved ones.
+	minVsockCID = 100
+	// vsockCIDCount is the number of guest CIDs to assign from.
+	vsockCIDCount = 64900
 )
 
 // LaunchPlan holds the deterministic QEMU binary, argv, socket paths, and
@@ -70,6 +80,83 @@ func BuildLaunchPlan(
 	runtimeDir string,
 	hostCaps HostCapabilities,
 ) (*LaunchPlan, error) {
+	return buildLaunchPlan(req, runtimeDir, hostCaps, nil)
+}
+
+// resolveHostPaths returns a copy of req whose host root and backend host paths
+// are the ones hostPaths, the Device's allowlist, resolved them to. It refuses a
+// path the Device does not allow, and an executable other than the host's QEMU.
+func resolveHostPaths(
+	req *forge_sandbox.StartRequest,
+	hostPaths *sandbox_mountpolicy.HostPaths,
+	hostCaps HostCapabilities,
+) (*forge_sandbox.StartRequest, error) {
+	// Refuse another executable, which would run on the host without a sandbox.
+	if _, err := qemuBinary(req.Spec, hostCaps); err != nil {
+		return nil, err
+	}
+
+	// List every host path of the spec. QEMU creates the GuestBridge socket.
+	type hostPath struct {
+		name    string
+		value   *string
+		resolve func(string, []string) (string, error)
+	}
+	out := *req
+	out.Spec = req.Spec.CloneVT()
+	var paths []hostPath
+	if root := out.Spec.GetRoot().GetHost(); root != nil {
+		paths = append(paths, hostPath{"root", &root.HostPath, hostPaths.Resolve})
+	}
+	if cfg := out.Spec.GetKvmQemu(); cfg != nil {
+		paths = append(paths,
+			hostPath{"kernel_path", &cfg.KernelPath, hostPaths.Resolve},
+			hostPath{"initramfs_path", &cfg.InitramfsPath, hostPaths.Resolve},
+			hostPath{"disk_path", &cfg.DiskPath, hostPaths.Resolve},
+			hostPath{"config_disk_path", &cfg.ConfigDiskPath, hostPaths.Resolve},
+			hostPath{"guest_bridge_socket", &cfg.GuestBridgeSocket, hostPaths.ResolveNew},
+		)
+	}
+
+	// Replace each with the path it resolves to, or refuse the whole request.
+	for _, p := range paths {
+		source := strings.TrimSpace(*p.value)
+		if source == "" {
+			continue
+		}
+		resolved, err := p.resolve(source, req.StagedRoots)
+		if err != nil {
+			return nil, errors.Wrapf(err, "kvm-qemu: %s", p.name)
+		}
+		*p.value = resolved
+	}
+	return &out, nil
+}
+
+// qemuBinary returns the QEMU executable this host runs. Any writer of a Space
+// can write a spec, so a spec may name that executable but never another one.
+func qemuBinary(spec *forge_sandbox.SandboxSpec, hostCaps HostCapabilities) (string, error) {
+	// Refuse any other executable the spec names.
+	requested := strings.TrimSpace(spec.GetKvmQemu().GetQemuPath())
+	if requested != "" && requested != hostCaps.QemuPath {
+		return "", errors.Wrapf(forge_sandbox.ErrPolicyDenied, "kvm-qemu: qemu_path %q is not this Device's QEMU", requested)
+	}
+
+	// Report a host without QEMU.
+	if hostCaps.QemuPath == "" {
+		return "", errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "kvm-qemu requires %s", defaultQemuBinary)
+	}
+	return hostCaps.QemuPath, nil
+}
+
+// buildLaunchPlan is BuildLaunchPlan with the vsock CIDs that other VMs on this
+// host hold.
+func buildLaunchPlan(
+	req *forge_sandbox.StartRequest,
+	runtimeDir string,
+	hostCaps HostCapabilities,
+	cidsInUse map[uint32]struct{},
+) (*LaunchPlan, error) {
 	// Validate the request, spec, and desktop host lock before building argv.
 	if req == nil || req.Spec == nil {
 		return nil, forge_sandbox.ErrSpecRequired
@@ -84,14 +171,11 @@ func BuildLaunchPlan(
 		return nil, errors.Wrapf(forge_sandbox.ErrPolicyDenied, "desktop host lock active: %s", hostCaps.DesktopLockReason)
 	}
 
-	// Resolve QEMU binary path from config, host probe, or default binary name.
+	// Take the QEMU executable from the host probe.
 	cfg := req.Spec.GetKvmQemu()
-	qemuPath := strings.TrimSpace(cfg.GetQemuPath())
-	if qemuPath == "" {
-		qemuPath = hostCaps.QemuPath
-	}
-	if qemuPath == "" {
-		qemuPath = defaultQemuBinary
+	qemuPath, err := qemuBinary(req.Spec, hostCaps)
+	if err != nil {
+		return nil, err
 	}
 
 	// Enforce KVM accelerator and nested KVM requirements without silent downgrade.
@@ -197,17 +281,17 @@ func BuildLaunchPlan(
 		args = append(args, "-initrd", initramfs)
 	}
 	if disk := strings.TrimSpace(cfg.GetDiskPath()); disk != "" {
-		args = append(args, "-drive", "file="+disk+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+escapeOption(disk)+",format=raw,if=virtio,cache=none")
 	}
 	if cfgDisk := strings.TrimSpace(cfg.GetConfigDiskPath()); cfgDisk != "" {
-		args = append(args, "-drive", "file="+cfgDisk+",format=raw,if=virtio,cache=none")
+		args = append(args, "-drive", "file="+escapeOption(cfgDisk)+",format=raw,if=virtio,cache=none")
 	}
 
 	// Wire s4fs-kmod virtio-serial or stock-kernel plan9fs (virtio-9p) mounts.
 	if mountTransport == MountTransportPlan9FS {
 		if hostRoot := strings.TrimSpace(req.Spec.GetRoot().GetHost().GetHostPath()); hostRoot != "" {
 			args = append(args,
-				"-fsdev", "local,id=s4fs_root,path="+hostRoot+",security_model=mapped-xattr",
+				"-fsdev", "local,id=s4fs_root,path="+escapeOption(hostRoot)+",security_model=mapped-xattr",
 				"-device", "virtio-9p-pci,fsdev=s4fs_root,mount_tag=s4fs_root",
 			)
 		} else {
@@ -226,30 +310,11 @@ func BuildLaunchPlan(
 		)
 	}
 
-	// Attach any host bind mounts via virtio-9p so guests never copy host trees.
-	for i, m := range req.Spec.GetMounts() {
-		// Refuse a folder this backend cannot serve instead of booting without it.
-		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
-			return nil, errors.Wrapf(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount UnixFS keys (%s); use s4fs-ns", m.GetTarget())
-		}
-		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR {
-			return nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount Git worktrees; use s4fs-ns")
-		}
-		if m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND && m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN {
-			continue
-		}
-		if strings.TrimSpace(m.GetSource()) == "" {
-			continue
-		}
-		id := "mount_" + strconv.Itoa(i)
-		fsdev := "local,id=" + id + ",path=" + m.GetSource() + ",security_model=mapped-xattr"
-		if m.GetReadOnly() {
-			fsdev += ",readonly=on"
-		}
-		args = append(args,
-			"-fsdev", fsdev,
-			"-device", "virtio-9p-pci,fsdev="+id+",mount_tag="+id,
-		)
+	// Refuse a mount the guest cannot make instead of booting without it.
+	if slices.ContainsFunc(req.Spec.GetMounts(), func(m *forge_sandbox.Mount) bool {
+		return m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR
+	}) {
+		return nil, errors.Wrap(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount Git worktrees; use s4fs-ns")
 	}
 
 	// Wire GuestBridge over persistent virtio-vsock (or private Unix socket).
@@ -260,13 +325,13 @@ func BuildLaunchPlan(
 			SocketPath: bridgeSock,
 		}
 		args = append(args,
-			"-chardev", "socket,id=guestbridge,path="+bridgeSock+",server=on,wait=off",
+			"-chardev", "socket,id=guestbridge,path="+escapeOption(bridgeSock)+",server=on,wait=off",
 			"-device", "virtserialport,chardev=guestbridge,name=org.spacewave.guestbridge",
 		)
 	} else {
 		cid := cfg.GetVsockCid()
 		if cid == 0 {
-			cid = deterministicVsockCID(req.RuntimeID)
+			cid = chooseVsockCID(req.RuntimeID, cidsInUse)
 		}
 		bridgeAddr = &guestbridge.Address{
 			Kind: guestbridge.TransportVsock,
@@ -475,14 +540,34 @@ func buildKernelCmdline(
 	return strings.Join(parts, " ")
 }
 
+// escapeOption quotes value for one field of a QEMU option list. A comma would
+// otherwise end the field and let a path set further options.
+func escapeOption(value string) string {
+	return strings.ReplaceAll(value, ",", ",,")
+}
+
+// chooseVsockCID returns the guest CID for runtimeID. It is stable for an ID, and
+// moves on from a CID another VM holds, which would keep this VM from starting.
+func chooseVsockCID(runtimeID string, inUse map[uint32]struct{}) uint32 {
+	cid := deterministicVsockCID(runtimeID)
+	for range vsockCIDCount {
+		if _, taken := inUse[cid]; !taken {
+			break
+		}
+		cid = minVsockCID + (cid-minVsockCID+1)%vsockCIDCount
+	}
+	return cid
+}
+
 // deterministicVsockCID maps runtimeID to a stable guest CID in [100, 65000].
 func deterministicVsockCID(runtimeID string) uint32 {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(runtimeID))
-	return 100 + (h.Sum32() % 64900)
+	return minVsockCID + (h.Sum32() % vsockCIDCount)
 }
 
-// sanitizeName converts runtimeID into a safe single path component.
+// sanitizeName converts runtimeID into a safe single path component. It never
+// returns a name that means the directory itself or its parent.
 func sanitizeName(runtimeID string) string {
 	// Replace any non-filename rune with an underscore.
 	var b strings.Builder
@@ -495,10 +580,14 @@ func sanitizeName(runtimeID string) string {
 			b.WriteByte('_')
 		}
 	}
-	if b.Len() == 0 {
+
+	// Replace the names that are not a directory of their own.
+	switch name := b.String(); name {
+	case "", ".", "..":
 		return "runtime"
+	default:
+		return name
 	}
-	return b.String()
 }
 
 // ensureRuntimeDir creates the per-instance runtime directory with owner-only

@@ -13,8 +13,10 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
+	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 )
@@ -38,7 +40,10 @@ type SandboxResource struct {
 }
 
 // NewSandboxResource constructs the SandboxResource for objectKey in the Space
-// spaceID. An empty spaceID serves terminals but refuses commands.
+// spaceID. An empty spaceID serves terminals but refuses commands and guest
+// calls. Its mux also serves the guest's own services, so a typed GuestBridge
+// client made from the resource's client reaches the guest on whichever Device
+// hosts it.
 func NewSandboxResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, spaceID, objectKey string) *SandboxResource {
 	r := &SandboxResource{
 		b:           b,
@@ -48,7 +53,10 @@ func NewSandboxResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, spa
 		objectKey:   objectKey,
 	}
 	r.mux = resource_server.NewResourceMux(func(mux srpc.Mux) error {
-		return SRPCRegisterSandboxResourceService(mux, r)
+		if err := SRPCRegisterSandboxResourceService(mux, r); err != nil {
+			return err
+		}
+		return r.registerGuestServices(mux)
 	})
 	return r
 }
@@ -156,6 +164,35 @@ func (r *SandboxResource) borrowHostRoute(ctx context.Context, invalidated func(
 		return nil, nil, errors.New("viewer session transport stopped")
 	}
 	return &hostRoute{bus: sessionBus, localPeer: st.GetPeerID(), devicePeer: devicePeer}, release, nil
+}
+
+// openHostClient borrows an RPC client of one of the hosting Device's relays for
+// this sandbox until release. protocolID names the relay for a Space and object
+// key. Each call on the client opens one Bifrost stream. A call to a Device that
+// is unreachable, or that just stopped the sandbox, waits until its context ends.
+// It calls invalidated when the viewer's Session transport stops.
+func (r *SandboxResource) openHostClient(
+	ctx context.Context,
+	protocolID func(spaceID, objectKey string) protocol.ID,
+	invalidated func(),
+) (srpc.Client, func(), error) {
+	// Refuse outside a Space, whose writers the Device admits.
+	if r.spaceID == "" {
+		return nil, nil, errors.New("sandbox calls require a Space")
+	}
+
+	// Address the Device that runs the sandbox now.
+	route, release, err := r.borrowHostRoute(ctx, invalidated)
+	if err != nil {
+		return nil, nil, err
+	}
+	return srpc.NewClient(stream_srpc.NewOpenStreamFunc(
+		route.bus,
+		protocolID(r.spaceID, r.objectKey),
+		route.localPeer,
+		route.devicePeer,
+		0,
+	)), release, nil
 }
 
 // resolveHostingDevicePeer looks up the Device peer currently hosting this

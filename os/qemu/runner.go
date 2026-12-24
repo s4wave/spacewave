@@ -13,6 +13,7 @@ import (
 	"github.com/pkg/errors"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 )
 
 // ConsoleOptions configures a Spacewave OS QEMU boot routed through
@@ -142,6 +143,53 @@ func BuildStartRequest(opts *ConsoleOptions) (*forge_sandbox.StartRequest, error
 	}, nil
 }
 
+// newConsoleRuntime makes the paths of opts absolute and returns a runtime that
+// allows exactly those paths and that QEMU executable. The operator of this host
+// chose them, unlike the paths in a spec from a Space.
+func newConsoleRuntime(opts *ConsoleOptions) (*sandbox_kvmqemu.Runtime, error) {
+	// Make each path absolute and allow it.
+	var allowed []string
+	for _, path := range []*string{&opts.KernelPath, &opts.InitramfsPath, &opts.DiskPath, &opts.ConfigDiskPath, &opts.GuestBridgeSocket} {
+		clean := strings.TrimSpace(*path)
+		if clean == "" {
+			continue
+		}
+		abs, err := filepath.Abs(clean)
+		if err != nil {
+			return nil, errors.Wrap(err, "os/qemu: resolve path")
+		}
+		*path = abs
+		allowed = append(allowed, abs)
+	}
+
+	// QEMU creates the GuestBridge socket, so allow its directory, which must exist.
+	if opts.GuestBridgeSocket != "" {
+		dir := filepath.Dir(opts.GuestBridgeSocket)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, errors.Wrap(err, "os/qemu: create guestbridge directory")
+		}
+		allowed = append(allowed, dir)
+	}
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(allowed...)
+	if err != nil {
+		return nil, err
+	}
+
+	// Run the operator's QEMU when they named one.
+	qemuPath := strings.TrimSpace(opts.QemuPath)
+	return sandbox_kvmqemu.NewRuntimeWithConfig(sandbox_kvmqemu.Config{
+		BaseDir:   opts.BaseDir,
+		HostPaths: hostPaths,
+		ProbeHost: func() sandbox_kvmqemu.HostCapabilities {
+			caps := sandbox_kvmqemu.DetectHostCapabilities()
+			if qemuPath != "" {
+				caps.QemuPath = qemuPath
+			}
+			return caps
+		},
+	}), nil
+}
+
 // RunConsole boots a Spacewave OS guest through forge/sandbox/kvmqemu, waits
 // for exit or cancellation, and guarantees QMP/SIGTERM/SIGKILL teardown via
 // Runtime.Stop before returning.
@@ -160,7 +208,11 @@ func RunConsole(ctx context.Context, opts *ConsoleOptions) (int, error) {
 		effective.GuestBridgeSocket = filepath.Join(base, rtID, "guestbridge.sock")
 	}
 
-	// Construct the unified StartRequest and kvm-qemu runtime.
+	// Construct the kvm-qemu runtime and unified StartRequest.
+	rt, err := newConsoleRuntime(&effective)
+	if err != nil {
+		return -1, err
+	}
 	req, err := BuildStartRequest(&effective)
 	if err != nil {
 		return -1, err
@@ -171,7 +223,6 @@ func RunConsole(ctx context.Context, opts *ConsoleOptions) (int, error) {
 	if req.Stderr == nil {
 		req.Stderr = os.Stderr
 	}
-	rt := sandbox_kvmqemu.NewRuntime(effective.BaseDir, nil, nil)
 
 	// Start the VM and ensure fenced Stop runs on return.
 	res, err := rt.Start(ctx, req)

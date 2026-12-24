@@ -9,12 +9,14 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
 	sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
@@ -48,6 +50,12 @@ func hostSandboxCacheRoot() string {
 	return filepath.Join(base, "sandbox-cache")
 }
 
+// envSandboxHostPaths names the environment variable in which the operator of this
+// Device lists the host paths a sandbox may bind, separated like PATH. Every
+// other host path in a SandboxSpec is refused, because any writer of the Space
+// can write a spec.
+const envSandboxHostPaths = "SPACEWAVE_SANDBOX_HOST_PATHS"
+
 // newHostSandboxRegistry registers native Linux host sandbox adapters with
 // local DevicePolicy consent and World checkpoint storage. Browser and WASI
 // builds exclude native OS container and boot dependencies.
@@ -63,15 +71,23 @@ func newHostSandboxRegistry(
 			WorldEngine: engine,
 		}
 	}
+
+	// Read the operator's allowlist of host paths. It is empty by default.
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(filepath.SplitList(os.Getenv(envSandboxHostPaths))...)
+	if err != nil {
+		return nil, errors.Wrap(err, envSandboxHostPaths)
+	}
 	return forge_sandbox.NewRegistry(
 		ctx,
 		sandbox_bwrap.NewRuntime("", consent),
 		sandbox_s4fsns.NewRuntimeWithConfig(sandbox_s4fsns.Config{
 			Consent:         consent,
+			HostPaths:       hostPaths,
 			CheckpointStore: cpStore,
 		}),
 		sandbox_kvmqemu.NewRuntimeWithConfig(sandbox_kvmqemu.Config{
 			Consent:         consent,
+			HostPaths:       hostPaths,
 			CheckpointStore: cpStore,
 		}),
 	)

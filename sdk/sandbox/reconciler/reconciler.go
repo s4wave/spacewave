@@ -66,11 +66,13 @@ type managedSandbox struct {
 	releaseTerminal func()
 	// releaseCommands stops serving command calls on stop.
 	releaseCommands func()
+	// releaseGuest unregisters the guest call handler and ends active calls.
+	releaseGuest func()
 	// stopWatch cancels the background Wait goroutine on intentional stop.
 	stopWatch context.CancelFunc
 	// cursors holds the Space UnixFS cursors the run reads, released after
 	// the runtime stops.
-	cursors *sandboxCursors
+	cursors *SpecCursors
 }
 
 // Reconciler watches spacewave/sandbox World objects for one linked Forge
@@ -479,7 +481,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	cursors.apply(startReq)
 	res, err := rt.Start(ctx, startReq)
 	if err != nil {
-		cursors.release()
+		cursors.Release()
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
@@ -613,7 +615,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		CheckpointKey: sb.GetActiveCheckpointKey(),
 	})
 	if err != nil {
-		cursors.release()
+		cursors.Release()
 		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
 			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
@@ -635,7 +637,7 @@ func (r *Reconciler) registerRunningInstance(
 	gen uint64,
 	checkpointKey string,
 	res *forge_sandbox.StartResult,
-	cursors *sandboxCursors,
+	cursors *SpecCursors,
 ) {
 	// Attach a virtual display when the SandboxSpec requests headless Wayland GUI.
 	var (
@@ -654,6 +656,7 @@ func (r *Reconciler) registerRunningInstance(
 			return cursors.waitWorldRevision(ctx, r.ws, rev)
 		},
 	)
+	releaseGuest := startSandboxGuestHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(rt, runtimeID))
 
 	// Track the running instance and publish RUNNING to the Space World.
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
@@ -670,6 +673,7 @@ func (r *Reconciler) registerRunningInstance(
 		closeAttach:     closeAttach,
 		releaseTerminal: releaseTerminal,
 		releaseCommands: releaseCommands,
+		releaseGuest:    releaseGuest,
 		stopWatch:       stopWatch,
 		cursors:         cursors,
 	}
@@ -948,6 +952,9 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	if inst.releaseCommands != nil {
 		inst.releaseCommands()
 	}
+	if inst.releaseGuest != nil {
+		inst.releaseGuest()
+	}
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()
 	}
@@ -989,6 +996,9 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	if inst.releaseCommands != nil {
 		inst.releaseCommands()
 	}
+	if inst.releaseGuest != nil {
+		inst.releaseGuest()
+	}
 
 	// Tear down any virtual display attachment.
 	if inst.releaseDisplay != nil {
@@ -999,7 +1009,7 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	}
 
 	// Release each of them once, then stop the runtime.
-	inst.stopWatch, inst.releaseTerminal, inst.releaseCommands = nil, nil, nil
+	inst.stopWatch, inst.releaseTerminal, inst.releaseCommands, inst.releaseGuest = nil, nil, nil, nil
 	inst.releaseDisplay, inst.closeAttach = nil, nil
 	return r.stopRuntime(ctx, inst)
 }
@@ -1016,7 +1026,7 @@ func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) bool
 			return false
 		}
 	}
-	inst.cursors.release()
+	inst.cursors.Release()
 	return true
 }
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/s4wave/spacewave/db/unixfs/plan9fs"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
@@ -147,55 +149,33 @@ func TestBuildLaunchPlanSpacewaveOSAndPlan9FS(t *testing.T) {
 	}
 }
 
-// TestBuildLaunchPlanRefusesUnsupported verifies a spec that asks for a UnixFS
-// mount or an egress allowlist fails instead of booting a guest without it.
-func TestBuildLaunchPlanRefusesUnsupported(t *testing.T) {
-	host := sandbox_kvmqemu.HostCapabilities{
+// TestBuildLaunchPlanRefusesAllowlist verifies a spec that asks for an egress
+// allowlist fails instead of booting a guest without it.
+func TestBuildLaunchPlanRefusesAllowlist(t *testing.T) {
+	_, err := sandbox_kvmqemu.BuildLaunchPlan(&forge_sandbox.StartRequest{
+		RuntimeID: "vm-refused",
+		SpaceID:   "space-1",
+		Spec: &forge_sandbox.SandboxSpec{
+			IsolationFloor:   forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+			NetworkMode:      forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST,
+			NetworkAllowlist: []string{"example.com:443"},
+			Entrypoint:       []string{"/init"},
+			MilliCpu:         1000,
+			MemoryBytes:      256 << 20,
+			Backend: &forge_sandbox.SandboxSpec_KvmQemu{
+				KvmQemu: &forge_sandbox.KvmQemuBackendConfig{
+					KernelPath:    "/boot/bzImage",
+					InitramfsPath: "/boot/rootfs.cpio.lz4",
+				},
+			},
+		},
+	}, t.TempDir(), sandbox_kvmqemu.HostCapabilities{
 		GOOS:         "linux",
 		KVMAvailable: true,
 		QemuPath:     "/usr/bin/qemu-system-x86_64",
-	}
-	for _, tc := range []struct {
-		name string
-		edit func(spec *forge_sandbox.SandboxSpec)
-		want error
-	}{
-		{"unixfs mount", func(spec *forge_sandbox.SandboxSpec) {
-			spec.Mounts = []*forge_sandbox.Mount{{
-				Kind:   forge_sandbox.MountKind_MOUNT_KIND_UNIXFS,
-				Source: "files/src",
-				Target: "/src",
-			}}
-		}, forge_sandbox.ErrCapabilitiesUnmet},
-		{"allowlist", func(spec *forge_sandbox.SandboxSpec) {
-			spec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
-			spec.NetworkAllowlist = []string{"example.com:443"}
-		}, forge_sandbox.ErrNetworkModeUnsupported},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := &forge_sandbox.SandboxSpec{
-				IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
-				NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
-				Entrypoint:     []string{"/init"},
-				MilliCpu:       1000,
-				MemoryBytes:    256 << 20,
-				Backend: &forge_sandbox.SandboxSpec_KvmQemu{
-					KvmQemu: &forge_sandbox.KvmQemuBackendConfig{
-						KernelPath:    "/boot/bzImage",
-						InitramfsPath: "/boot/rootfs.cpio.lz4",
-					},
-				},
-			}
-			tc.edit(spec)
-			_, err := sandbox_kvmqemu.BuildLaunchPlan(&forge_sandbox.StartRequest{
-				RuntimeID: "vm-refused",
-				SpaceID:   "space-1",
-				Spec:      spec,
-			}, t.TempDir(), host)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("BuildLaunchPlan error = %v, want %v", err, tc.want)
-			}
-		})
+	})
+	if !errors.Is(err, forge_sandbox.ErrNetworkModeUnsupported) {
+		t.Fatalf("BuildLaunchPlan error = %v, want ErrNetworkModeUnsupported", err)
 	}
 }
 
@@ -330,7 +310,13 @@ func TestRuntimeQMPLifecycleReconcileAndCrashLog(t *testing.T) {
 	}()
 
 	// 1. Graceful QMP Stop + GuestBridge Attach.
-	rt1 := sandbox_kvmqemu.NewRuntime(baseDir, gate, probe)
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(baseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt1 := sandbox_kvmqemu.NewRuntimeWithConfig(sandbox_kvmqemu.Config{
+		BaseDir: baseDir, Consent: gate, HostPaths: hostPaths, ProbeHost: probe,
+	})
 	spec := &forge_sandbox.SandboxSpec{
 		IsolationFloor:     forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
 		NetworkMode:        forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
@@ -526,6 +512,12 @@ func TestHelperQMPMock(t *testing.T) {
 	}
 	appendSerial("MOCK_QEMU_BOOTED")
 
+	// Ignore SIGTERM, and every QMP request to stop, when asked to be stubborn.
+	stubborn := os.Getenv("SPACEWAVE_MOCK_QEMU_STUBBORN") == "1"
+	if stubborn {
+		signal.Ignore(syscall.SIGTERM)
+	}
+
 	// Listen on qmp.sock and answer QMP commands until system_powerdown or quit.
 	_ = os.Remove(qmpPath)
 	ln, err := net.Listen("unix", qmpPath)
@@ -549,6 +541,10 @@ func TestHelperQMPMock(t *testing.T) {
 			case "query-status":
 				_, _ = conn.Write([]byte(`{"return":{"running":true,"status":"running"}}` + "\n"))
 			case "system_powerdown", "quit":
+				if stubborn {
+					_, _ = conn.Write([]byte(`{"return":{}}` + "\n"))
+					continue
+				}
 				appendSerial("QMP_POWERDOWN_RECEIVED")
 				_, _ = conn.Write([]byte(`{"return":{}}` + "\n"))
 				_ = conn.Close()

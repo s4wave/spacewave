@@ -206,6 +206,10 @@ const (
 	// ATTACHMENT_KIND_COMMAND attaches a client of the sandbox's supervised
 	// command service.
 	AttachmentKind_ATTACHMENT_KIND_COMMAND AttachmentKind = 3
+	// ATTACHMENT_KIND_GUEST_BRIDGE attaches an RPC client for the services the
+	// guest serves, such as Exec, screen capture, and the browser's DevTools
+	// connection.
+	AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE AttachmentKind = 4
 )
 
 // Enum value maps for AttachmentKind.
@@ -215,12 +219,14 @@ var (
 		1: "ATTACHMENT_KIND_TERMINAL",
 		2: "ATTACHMENT_KIND_DISPLAY",
 		3: "ATTACHMENT_KIND_COMMAND",
+		4: "ATTACHMENT_KIND_GUEST_BRIDGE",
 	}
 	AttachmentKind_value = map[string]int32{
-		"ATTACHMENT_KIND_UNKNOWN":  0,
-		"ATTACHMENT_KIND_TERMINAL": 1,
-		"ATTACHMENT_KIND_DISPLAY":  2,
-		"ATTACHMENT_KIND_COMMAND":  3,
+		"ATTACHMENT_KIND_UNKNOWN":      0,
+		"ATTACHMENT_KIND_TERMINAL":     1,
+		"ATTACHMENT_KIND_DISPLAY":      2,
+		"ATTACHMENT_KIND_COMMAND":      3,
+		"ATTACHMENT_KIND_GUEST_BRIDGE": 4,
 	}
 )
 
@@ -244,7 +250,8 @@ type MountKind int32
 const (
 	// MOUNT_KIND_UNKNOWN defaults to MOUNT_KIND_HOST_BIND when source is set.
 	MountKind_MOUNT_KIND_UNKNOWN MountKind = 0
-	// MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path.
+	// MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path. The s4fs-ns
+	// and kvm-qemu backends refuse a path outside the Device's local allowlist.
 	MountKind_MOUNT_KIND_HOST_BIND MountKind = 1
 	// MOUNT_KIND_UNIXFS mounts a Space UnixFS object key lazily.
 	MountKind_MOUNT_KIND_UNIXFS MountKind = 2
@@ -636,7 +643,7 @@ func (x *IgnoredDir) GetWorkdirObjectKey() string {
 // Attachment requests a live terminal or display channel on a sandbox.
 type Attachment struct {
 	unknownFields []byte
-	// Kind selects whether this attachment is a terminal or display channel.
+	// Kind selects whether this attachment is a terminal, display, or RPC channel.
 	Kind AttachmentKind `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// Name identifies the attachment within the sandbox.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
@@ -786,7 +793,8 @@ type S4FsNsBackendConfig struct {
 	// SpaceSocketTarget is the container mountpoint for SpaceSocketPath.
 	SpaceSocketTarget string `protobuf:"bytes,5,opt,name=space_socket_target,json=spaceSocketTarget,proto3" json:"spaceSocketTarget,omitempty"`
 	// GuestBridgeSocket is an optional host Unix domain socket path used by
-	// SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+	// SandboxRuntime.Attach to reach the container's GuestBridge daemon. The Device
+	// refuses a path that its operator did not allow.
 	GuestBridgeSocket string `protobuf:"bytes,6,opt,name=guest_bridge_socket,json=guestBridgeSocket,proto3" json:"guestBridgeSocket,omitempty"`
 }
 
@@ -867,10 +875,13 @@ func (x *DockerBackendConfig) GetDockerEnv() map[string]string {
 	return nil
 }
 
-// KvmQemuBackendConfig configures the QEMU KVM virtual machine backend.
+// KvmQemuBackendConfig configures the QEMU KVM virtual machine backend. The
+// Device that runs the sandbox refuses every host path here that its operator did
+// not allow.
 type KvmQemuBackendConfig struct {
 	unknownFields []byte
-	// QemuPath overrides the QEMU executable path.
+	// QemuPath names the QEMU executable of the Device. The Device refuses any
+	// other; empty uses its own.
 	QemuPath string `protobuf:"bytes,1,opt,name=qemu_path,json=qemuPath,proto3" json:"qemuPath,omitempty"`
 	// KernelPath selects an explicit kernel image when not booting Spacewave OS
 	// or when supplying a pre-staged bzImage path.

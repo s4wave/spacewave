@@ -145,6 +145,72 @@ func TestBindMountTargetSharesSource(t *testing.T) {
 	}
 }
 
+// TestTmpfsTargetStaysInRoot mounts a tmpfs at a linked target and checks its flags,
+// that it starts empty, and that a link to a host directory is refused. It needs
+// the right to mount, as above.
+func TestTmpfsTargetStaysInRoot(t *testing.T) {
+	// Enter a private mount namespace on a thread that ends with the test.
+	runtime.LockOSThread()
+	if err := enterPrivateMountNamespace(); err != nil {
+		runtime.UnlockOSThread()
+		t.Skipf("needs CAP_SYS_ADMIN: %v", err)
+	}
+
+	// Link one target inside the root and one to a host directory.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, host := filepath.Join(base, "root"), filepath.Join(base, "host")
+	for _, dir := range []string{filepath.Join(root, "real/scratch"), host} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, dest := range map[string]string{"work": "/real", "escape": host} {
+		if err := os.Symlink(dest, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "real/scratch/image"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mount it writable and read-only over a directory with content.
+	for _, readOnly := range []bool{false, true} {
+		mount, err := mountTmpfsTarget(root, "/work/scratch", 0, readOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(root, "real/scratch"); mount.target != want {
+			t.Errorf("mounted at %s, want %s", mount.target, want)
+		}
+		if entries, err := os.ReadDir(mount.target); err != nil || len(entries) != 0 {
+			t.Errorf("tmpfs holds %v, %v, want nothing", entries, err)
+		}
+		if err := os.WriteFile(filepath.Join(mount.target, "entry"), nil, 0o600); (err != nil) != readOnly {
+			t.Errorf("write with readOnly=%v = %v", readOnly, err)
+		}
+		var st unix.Statfs_t
+		const want = unix.ST_NOSUID | unix.ST_NODEV
+		if err := unix.Statfs(mount.target, &st); err != nil || st.Type != unix.TMPFS_MAGIC || st.Flags&want != want {
+			t.Errorf("mount type %#x flags %#x, %v, want a tmpfs with %#x", st.Type, st.Flags, err, want)
+		}
+		if err := mount.unmount(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Refuse a target that leaves the root.
+	if mount, err := mountTmpfsTarget(root, "/escape/scratch", 0, false); err == nil {
+		_ = mount.unmount()
+		t.Errorf("mounted a tmpfs at %s, outside the root", mount.target)
+	}
+	if entries, err := os.ReadDir(host); err != nil || len(entries) != 0 {
+		t.Errorf("host directory has %v, %v", entries, err)
+	}
+}
+
 // TestBindMountTargetIgnoresSwappedPath mounts read-only while the mountpoint's
 // parent and a link to a host directory keep trading places. The flags must
 // never land on the host mount behind the link. It needs the right to mount, as

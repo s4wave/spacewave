@@ -2,6 +2,7 @@ package forge_sandbox
 
 import (
 	"context"
+	stderrors "errors"
 	"maps"
 	"slices"
 
@@ -58,6 +59,33 @@ func (r *Registry) BackendIDs() []string {
 		return nil
 	}
 	return slices.Sorted(maps.Keys(r.backends))
+}
+
+// ReapOrphans has every backend stop the sandboxes whose daemon has died, and
+// returns their names. Call it before starting any sandbox on this host.
+func (r *Registry) ReapOrphans(ctx context.Context) ([]string, error) {
+	var reaped []string
+	var errs []error
+	for _, id := range r.BackendIDs() {
+		if reaper, ok := r.backends[id].(OrphanReaper); ok {
+			names, err := reaper.ReapOrphans(ctx)
+			reaped = append(reaped, names...)
+			errs = append(errs, err)
+		}
+	}
+	return reaped, stderrors.Join(errs...)
+}
+
+// StopAll has every backend stop the sandboxes this process still runs. Call it
+// when the Worker exits, after its own owners have stopped them.
+func (r *Registry) StopAll(ctx context.Context) error {
+	var errs []error
+	for _, id := range r.BackendIDs() {
+		if stopper, ok := r.backends[id].(AllStopper); ok {
+			errs = append(errs, stopper.StopAll(ctx))
+		}
+	}
+	return stderrors.Join(errs...)
 }
 
 // Select chooses a registered SandboxRuntime that meets spec's isolation floor,

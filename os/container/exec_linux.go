@@ -200,7 +200,7 @@ func runInPrivateNamespace(
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" {
-			continue
+			return res, errors.New("container: mount source is required for target " + m.Target)
 		}
 		mount, err := bindMountTarget(m.Source, mountDir, m.Target, bindAttrs(&m))
 		if err != nil {

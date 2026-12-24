@@ -83,6 +83,41 @@ func fakeSessionConfig(t *testing.T, mode string) *os_qemu.SessionConfig {
 	}
 }
 
+// TestRunConsoleAllowsOperatorPaths verifies that the console boots the QEMU and
+// images its operator names, by relative path too, and creates the directory of
+// the GuestBridge socket.
+func TestRunConsoleAllowsOperatorPaths(t *testing.T) {
+	// Name the images relative to a directory short enough for a Unix socket.
+	t.Setenv(fakeQemuEnv, fakeQemuExit)
+	t.Setenv("SPACEWAVE_DESKTOP_HOST_LOCK", "")
+	dir, err := os.MkdirTemp("", "osq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Chdir(dir)
+	for _, name := range []string{"kernel", "disk"} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Run the fake QEMU, which exits with its own code.
+	opts := &os_qemu.ConsoleOptions{
+		QemuPath:          os.Args[0],
+		KernelPath:        "kernel",
+		DiskPath:          "disk",
+		GuestBridgeSocket: filepath.Join("bridge", "gb.sock"),
+		Accel:             "tcg",
+		BaseDir:           filepath.Join(dir, "vms"),
+		Stdout:            io.Discard,
+		Stderr:            io.Discard,
+	}
+	if code, err := os_qemu.RunConsole(t.Context(), opts); err != nil || code != 3 {
+		t.Fatalf("RunConsole = %d, %v, want the fake QEMU's exit code 3", code, err)
+	}
+}
+
 // TestStartSessionReportsRunningAtOnce verifies that a session whose QEMU is
 // slow to start is inspectable and attachable once StartSession returns.
 func TestStartSessionReportsRunningAtOnce(t *testing.T) {

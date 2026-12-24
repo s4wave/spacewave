@@ -140,6 +140,45 @@ message SpaceRPCResponse {
   string error_message = 2;
 }
 
+// MountFrameKind identifies the payload carried by one Mount stream frame.
+enum MountFrameKind {
+  // MOUNT_FRAME_KIND_UNKNOWN is unset and rejected by the bridge.
+  MOUNT_FRAME_KIND_UNKNOWN = 0;
+  // MOUNT_FRAME_KIND_OPEN asks the guest to mount Open.Target.
+  MOUNT_FRAME_KIND_OPEN = 1;
+  // MOUNT_FRAME_KIND_READY confirms that the target is mounted and readable.
+  MOUNT_FRAME_KIND_READY = 2;
+  // MOUNT_FRAME_KIND_DATA carries bytes of the FSCursorService connection the
+  // guest opens back to the host.
+  MOUNT_FRAME_KIND_DATA = 3;
+  // MOUNT_FRAME_KIND_ERROR reports that the guest could not mount the target.
+  MOUNT_FRAME_KIND_ERROR = 4;
+}
+
+// MountOpen describes one mount the host asks the guest to make.
+message MountOpen {
+  // Target is the absolute guest path to mount at. The guest creates it when it
+  // is missing.
+  string target = 1;
+  // ReadOnly mounts the tree read-only. The host rejects writes as well.
+  bool read_only = 2;
+  // Tmpfs mounts an empty in-memory filesystem and opens no connection back to
+  // the host. It stays mounted after the stream ends.
+  bool tmpfs = 3;
+}
+
+// MountFrame carries one message on a Mount stream.
+message MountFrame {
+  // Kind identifies which fields of this frame apply.
+  MountFrameKind kind = 1;
+  // Open carries the mount parameters for OPEN frames.
+  MountOpen open = 2;
+  // Data carries connection bytes for DATA frames.
+  bytes data = 3;
+  // ErrorMessage carries the failure description for ERROR frames.
+  string error_message = 4;
+}
+
 // GuestBridgeService multiplexes console/exec and scoped Space RPC forwarding
 // over one persistent muxed virtio-vsock or private Unix socket connection
 // with zero SSH and zero host account keys in the guest.
@@ -155,6 +194,10 @@ service GuestBridgeService {
   // ForwardSpaceRPC forwards one capability-scoped Space RPC to the sandbox's
   // single designated Space, rejecting out-of-scope Space IDs.
   rpc ForwardSpaceRPC(SpaceRPCRequest) returns (SpaceRPCResponse);
+  // Mount mounts a UnixFS tree the host serves at a guest path. The guest reads
+  // the tree through this stream, holds no credential for it, and unmounts it
+  // when the stream ends.
+  rpc Mount(stream MountFrame) returns (stream MountFrame);
 }
 
 // Rect identifies a pixel rectangle inside a virtual display frame.

@@ -36,6 +36,10 @@ type StartRequest struct {
 	// MOUNT_KIND_GIT_DIR mount. The runtime serves it to the sandbox under
 	// SpaceID. Nil serves none.
 	GitRPC func(ctx context.Context, serviceID, methodID string, payload []byte) ([]byte, error)
+	// StagedRoots lists host directories the Worker itself created for this run,
+	// such as checked-out inputs. A host bind inside one needs no entry in the
+	// Device's host path allowlist. A SandboxSpec cannot set this.
+	StagedRoots []string
 	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
 	// backends that support OverlayFSCursor.
 	UpperCursor unixfs.FSCursor

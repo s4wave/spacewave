@@ -35,6 +35,14 @@ type Server struct {
 	ui *uiState
 	// commands supervises commands across every connection until Close.
 	commands *guest_command.Table
+
+	// mounter makes the mounts of Mount; nil when this platform cannot.
+	mounter Mounter
+
+	// mountMtx guards mounts.
+	mountMtx sync.Mutex
+	// mounts maps each target the host serves to its live mount.
+	mounts map[string]*activeMount
 }
 
 // NewServer constructs a guest-side GuestBridge server with optional single-Space
@@ -49,6 +57,8 @@ func NewServer(defaultShell []string, spaceScope *guestbridge.SpaceScope, extraC
 		spaceScope:        spaceScope,
 		extraCapabilities: slices.Clone(extraCapabilities),
 		commands:          guest_command.NewTable(),
+		mounter:           newMounter(),
+		mounts:            make(map[string]*activeMount),
 	}
 }
 
@@ -132,6 +142,9 @@ func (s *Server) Ping(_ context.Context, req *guestbridge.PingRequest) (*guestbr
 	}
 	if s.ui != nil {
 		caps = append(caps, guestbridge.CapabilityUIInspect)
+	}
+	if s.mounter != nil {
+		caps = append(caps, guestbridge.CapabilityMount)
 	}
 	caps = append(caps, s.extraCapabilities...)
 	return &guestbridge.PingResponse{

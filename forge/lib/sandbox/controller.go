@@ -146,11 +146,26 @@ func (c *Controller) executeWithRoot(
 	rootCursor unixfs.FSCursor,
 ) (retErr error) {
 	// Prepare optional InputMounts and OutputDir bind mounts before reserving capacity.
-	spec, outDir, cleanupIO, ioErr := c.prepareIOMounts(ctx)
+	spec, outDir, stagedRoots, cleanupIO, ioErr := c.prepareIOMounts(ctx)
 	if ioErr != nil {
 		return ioErr
 	}
 	defer cleanupIO()
+
+	// Open the Space trees the spec names. They stay open until the runtime has
+	// stopped, because this deferred release runs after the capacity release.
+	var mountCursors map[string]unixfs.FSCursor
+	if resolver, ok := c.admission.(CursorResolver); ok {
+		specRoot, mounts, releaseCursors, err := resolver.ResolveCursors(ctx, spec)
+		if err != nil {
+			return errors.Wrap(err, "open sandbox trees")
+		}
+		defer releaseCursors()
+		mountCursors = mounts
+		if rootCursor == nil {
+			rootCursor = specRoot
+		}
+	}
 
 	// Stream bounded stdout/stderr batches into Execution.LogEntries during execution
 	// so live Buildroot compiler output reaches watchers before the sandbox exits.
@@ -178,6 +193,8 @@ func (c *Controller) executeWithRoot(
 				SpaceID:              c.conf.GetSpaceId(),
 				Spec:                 spec,
 				RootCursor:           rootCursor,
+				MountCursors:         mountCursors,
+				StagedRoots:          stagedRoots,
 				Devices:              grant.Devices(),
 				Stdout:               streamer.Writer("info"),
 				Stderr:               streamer.Writer("warn"),
@@ -256,11 +273,14 @@ func (c *Controller) executeWithRoot(
 	if outErr := c.publishDeclaredOutputs(ctx, outDir, exitCode); outErr != nil {
 		return errors.Wrap(outErr, "publish sandbox outputs")
 	}
-	if exitCode != 0 {
+	if exitCode > 0 {
 		return errors.Errorf("sandbox exited with status %d", exitCode)
 	}
 	if waitErr != nil {
 		return waitErr
+	}
+	if exitCode != 0 {
+		return errors.Errorf("sandbox exited with status %d", exitCode)
 	}
 	return nil
 }

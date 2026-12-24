@@ -273,9 +273,10 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 	}
 
 	// Verify QMP cont is still sent via defer when QMP migrate fails mid-snapshot.
-	failMockQemu := writeCheckpointQMPMockScript(t, t.TempDir(), true)
+	// The host's own QEMU changes, since a spec cannot choose another one.
+	mockQemu = writeCheckpointQMPMockScript(t, t.TempDir(), true)
 	failSpec := spec.CloneVT()
-	failSpec.GetKvmQemu().QemuPath = failMockQemu
+	failSpec.GetKvmQemu().QemuPath = mockQemu
 	if _, err := rt.Start(ctx, &forge_sandbox.StartRequest{
 		RuntimeID:  "vm-snap-fail",
 		RootCursor: baseCursor,

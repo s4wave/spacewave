@@ -82,6 +82,15 @@ func TestSpaceServerWaitsForCalls(t *testing.T) {
 	}
 }
 
+// TestSpaceServerRefusesMount checks that a sandbox cannot mount a tree on the
+// host.
+func TestSpaceServerRefusesMount(t *testing.T) {
+	socket, _ := serveSpace(t, func(context.Context, string, string, []byte) ([]byte, error) { return nil, nil })
+	if err := dialSpace(t, socket).MountTmpfs(t.Context(), "/mnt/tree", false); err == nil {
+		t.Fatal("the host accepted a mount from a sandbox")
+	}
+}
+
 // TestSpaceServerLimitsCalls checks that a sandbox cannot run more than
 // maxSpaceCalls calls at once, and that finished calls make room.
 func TestSpaceServerLimitsCalls(t *testing.T) {

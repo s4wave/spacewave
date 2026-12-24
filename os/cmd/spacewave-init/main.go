@@ -22,6 +22,7 @@ import (
 	"github.com/s4wave/spacewave/os/boot"
 	os_container "github.com/s4wave/spacewave/os/container"
 	os_image "github.com/s4wave/spacewave/os/image"
+	os_mounthelper "github.com/s4wave/spacewave/os/mounthelper"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
@@ -29,8 +30,8 @@ import (
 // main selects bootstrap, adapter helper or separately executed workload mode.
 func main() {
 	// Dispatch the helper before changing namespaces or bootstrap mounts.
-	if filepath.Base(os.Args[0]) == "fusermount3" {
-		finish(boot.RunMountHelper(os.Args[1:]))
+	if os_mounthelper.Invoked() {
+		finish(os_mounthelper.Run(os.Args[1:]))
 		return
 	}
 

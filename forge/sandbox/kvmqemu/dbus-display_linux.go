@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -64,7 +63,7 @@ const (
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
 // strictly on socketPath (mode 0600 inside runtimeDir) with zero TCP ports.
-func startPrivateDBusDaemon(runtimeDir, socketPath string) (*exec.Cmd, error) {
+func startPrivateDBusDaemon(runtimeDir, socketPath string) (*ownedChild, error) {
 	// Write a minimal private session bus config scoped strictly to socketPath.
 	_ = os.Remove(socketPath)
 	confPath := filepath.Join(runtimeDir, "dbus.conf")
@@ -84,10 +83,9 @@ func startPrivateDBusDaemon(runtimeDir, socketPath string) (*exec.Cmd, error) {
 		return nil, errors.Wrap(err, "kvm-qemu: write private dbus.conf")
 	}
 
-	// Launch dbus-daemon in its own process group so Stop cleans it reliably.
-	cmd := exec.Command("dbus-daemon", "--config-file="+confPath, "--nofork") //nolint:gosec // confPath is inside private runtimeDir
-	configureProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	// Launch dbus-daemon as a child that cannot outlive this daemon.
+	child, err := startOwnedChild(exec.Command("dbus-daemon", "--config-file="+confPath, "--nofork")) //nolint:gosec // confPath is inside private runtimeDir
+	if err != nil {
 		return nil, errors.Wrap(err, "kvm-qemu: start private dbus-daemon")
 	}
 
@@ -96,13 +94,12 @@ func startPrivateDBusDaemon(runtimeDir, socketPath string) (*exec.Cmd, error) {
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(socketPath); err == nil {
 			_ = os.Chmod(socketPath, 0o600)
-			return cmd, nil
+			return child, nil
 		}
 		//gostyle:timer external
 		time.Sleep(10 * time.Millisecond)
 	}
-	_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGKILL)
-	_ = cmd.Wait()
+	child.kill()
 	return nil, errors.Errorf("kvm-qemu: private dbus socket %s did not appear", socketPath)
 }
 
@@ -115,7 +112,7 @@ type dbusDisplayBridge struct {
 	p2pConn      *dbus.Conn
 	audioP2PConn *dbus.Conn
 	consoleObj   dbus.BusObject
-	encCmd       *exec.Cmd
+	encoder      *ownedChild
 	encCtrlFD    int
 	encStdout    io.ReadCloser
 	session      *display_virtual.Session
@@ -172,7 +169,7 @@ func openDBusDisplayAttachment(
 
 	// Start the standalone VA-API encoder subprocess with an inherited seqpacket
 	// control socket for zero-copy SCM_RIGHTS DMA-BUF fd passing.
-	encCmd, parentCtrlFD, encStdout, err := startVAAPIEncoder(encoderPath, renderNode)
+	encoder, parentCtrlFD, encStdout, err := startVAAPIEncoder(encoderPath, renderNode)
 	if err != nil {
 		_ = busConn.Close()
 		return nil, err
@@ -185,7 +182,7 @@ func openDBusDisplayAttachment(
 		cancel:     cancel,
 		busConn:    busConn,
 		consoleObj: consoleObj,
-		encCmd:     encCmd,
+		encoder:    encoder,
 		encCtrlFD:  parentCtrlFD,
 		encStdout:  encStdout,
 		dirtyCh:    make(chan struct{}, 1),
@@ -297,7 +294,7 @@ func waitQemuConsoleReady(ctx context.Context, obj dbus.BusObject) error {
 
 // startVAAPIEncoder creates a Unix SEQPACKET control socketpair and starts
 // spacewave-vaapi-encoder with the child end inherited at fd 3.
-func startVAAPIEncoder(encoderPath, renderNode string) (*exec.Cmd, int, io.ReadCloser, error) {
+func startVAAPIEncoder(encoderPath, renderNode string) (*ownedChild, int, io.ReadCloser, error) {
 	// Allocate a seqpacket socketpair so SCM_RIGHTS fds arrive atomically.
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -310,19 +307,26 @@ func startVAAPIEncoder(encoderPath, renderNode string) (*exec.Cmd, int, io.ReadC
 	cmd := exec.Command(encoderPath, "--render-node", renderNode) //nolint:gosec // encoderPath validated by host detection
 	cmd.ExtraFiles = []*os.File{childFile}
 	cmd.Stderr = os.Stderr
-	stdout, err := cmd.StdoutPipe()
+
+	// Read its output from a pipe this process owns, because the child is reaped
+	// while the reader may still be draining it.
+	stdout, childStdout, err := os.Pipe()
 	if err != nil {
 		_ = unix.Close(parentFD)
 		_ = childFile.Close()
 		return nil, -1, nil, errors.Wrap(err, "kvm-qemu: vaapi encoder stdout pipe")
 	}
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout = childStdout
+	child, err := startOwnedChild(cmd)
+	_ = childStdout.Close()
+	if err != nil {
+		_ = stdout.Close()
 		_ = unix.Close(parentFD)
 		_ = childFile.Close()
 		return nil, -1, nil, errors.Wrap(err, "kvm-qemu: start spacewave-vaapi-encoder")
 	}
 	_ = childFile.Close()
-	return cmd, parentFD, stdout, nil
+	return child, parentFD, stdout, nil
 }
 
 // registerListener opens a socketpair, registers the server fd with QEMU's
@@ -768,10 +772,7 @@ func (b *dbusDisplayBridge) Close() error {
 
 		// Wait for worker goroutines and reap the VA-API encoder child process.
 		b.wg.Wait()
-		if b.encCmd != nil && b.encCmd.Process != nil {
-			_ = b.encCmd.Process.Kill()
-			_ = b.encCmd.Wait()
-		}
+		b.encoder.kill()
 	})
 	return nil
 }

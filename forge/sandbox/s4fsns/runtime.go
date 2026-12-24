@@ -23,6 +23,7 @@ import (
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	"github.com/s4wave/spacewave/os/boot"
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge"
@@ -100,6 +101,9 @@ type Config struct {
 	MountBaseDir string
 	// Consent checks local DevicePolicy before starting a sandbox.
 	Consent forge_sandbox.PolicyConsent
+	// HostPaths is the Device's allowlist of host paths a sandbox may bind. Nil
+	// refuses every host path.
+	HostPaths *sandbox_mountpolicy.HostPaths
 	// CheckpointStore enables O(1) CoW overlay Snapshot/Restore.
 	CheckpointStore *checkpoint.Store
 }
@@ -110,6 +114,8 @@ type Runtime struct {
 	mountBaseDir string
 	// consent checks local DevicePolicy before starting a sandbox.
 	consent forge_sandbox.PolicyConsent
+	// hostPaths is the Device's allowlist of host paths a sandbox may bind.
+	hostPaths *sandbox_mountpolicy.HostPaths
 	// execFn executes the container; defaults to runNamespace.
 	execFn execFunc
 	// hostCheck reports ErrBackendUnavailable when this process cannot run
@@ -142,6 +148,7 @@ func NewRuntimeWithConfig(cfg Config) *Runtime {
 	return &Runtime{
 		mountBaseDir:    mountBaseDir,
 		consent:         cfg.Consent,
+		hostPaths:       cfg.HostPaths,
 		execFn:          runNamespace,
 		hostCheck:       checkHost,
 		checkpointStore: cfg.CheckpointStore,
@@ -237,11 +244,20 @@ func (r *Runtime) startInstance(
 		return nil, err
 	}
 
-	// Build the os/container spec and create the per-instance mountpoint.
-	containerSpec, err := BuildContainerSpec(req)
+	// Build the os/container spec and check the bridge socket the spec names
+	// before creating anything. The workload may still have to create the socket.
+	containerSpec, err := BuildContainerSpec(req, r.hostPaths)
 	if err != nil {
 		return nil, err
 	}
+	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
+	if bridgeSocket != "" {
+		if bridgeSocket, err = r.hostPaths.ResolveNew(bridgeSocket, req.StagedRoots); err != nil {
+			return nil, errors.Wrap(err, "s4fs-ns: guest_bridge_socket")
+		}
+	}
+
+	// Create the per-instance mountpoint.
 	mountDir, err := newMountDir(r.mountBaseDir, req.RuntimeID)
 	if err != nil {
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
@@ -251,7 +267,6 @@ func (r *Runtime) startInstance(
 	// bind it at GuestBridgeRunDir, so the host dials a host inode. The Git
 	// socket lives there too. The workload writes to it, so its files get no
 	// special rights.
-	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
 	var runDir string
 	if bridgeSocket == "" || req.GitRPC != nil {
 		runDir = mountDir + ".run"
@@ -572,6 +587,12 @@ func (r *Runtime) Attach(
 			CloseAttachment:     displayAttach.Close,
 		}, nil
 	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE {
+		return &forge_sandbox.AttachSession{
+			Kind:        forge_sandbox.AttachmentKind_ATTACHMENT_KIND_GUEST_BRIDGE,
+			GuestClient: client.RPCClient(),
+		}, nil
+	}
 	if attachment.GetKind() != forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL {
 		return nil, errors.Wrapf(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns unsupported attachment kind %s", attachment.GetKind().String())
 	}
@@ -633,16 +654,23 @@ func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Clien
 	return client, nil
 }
 
-// dialBridge opens a new GuestBridge connection. The workload controls the run
-// directory, so a socket there is reached without following links.
+// dialBridge opens a new GuestBridge connection. A workload can write to the
+// socket's directory, so the socket is reached without following links.
 func (i *instance) dialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
-	// Dial the socket path the spec names, if any.
-	if i.runDir == "" {
-		return guestbridge_host.DialUnix(ctx, i.bridgeSocket)
+	// Follow the links that lead to the run directory, which the host created and
+	// the workload cannot replace. Start already did so for a socket the spec names,
+	// which a sandbox with a run directory can have too.
+	socket := i.bridgeSocket
+	if filepath.Dir(socket) == i.runDir {
+		dir, err := filepath.EvalSymlinks(i.runDir)
+		if err != nil {
+			return nil, err
+		}
+		socket = filepath.Join(dir, GuestBridgeSocketName)
 	}
 
-	// Dial the socket in the run directory.
-	conn, err := dialRunDirSocket(ctx, i.runDir)
+	// Dial the socket and start the client on it.
+	conn, err := dialBridgeSocket(ctx, socket)
 	if err != nil {
 		return nil, err
 	}
@@ -799,8 +827,10 @@ func (r *Runtime) Reconcile(_ context.Context, identity *forge_runtime.BackendRu
 
 // BuildContainerSpec translates a StartRequest into an os/container
 // ContainerSpec honoring Env, WorkDir, Mounts, network isolation, user
-// namespaces, CPU and memory limits, cgroup path, and read/write overlay mode.
-func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.ContainerSpec, error) {
+// namespaces, CPU and memory limits, cgroup path, and read/write overlay mode. It
+// fails when the request names a mount or socket that hostPaths and the mount
+// policy do not allow.
+func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_mountpolicy.HostPaths) (*os_container.ContainerSpec, error) {
 	// Validate the request and extract optional s4fs-ns backend settings.
 	if req == nil || req.Spec == nil {
 		return nil, forge_sandbox.ErrSpecRequired
@@ -842,65 +872,48 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 		env = append(env, k+"="+spec.GetEnv()[k])
 	}
 
-	// Translate mounts and enforce network isolation mode.
-	mounts := make([]os_container.MountSpec, 0, len(spec.GetMounts())+1)
-	for _, m := range spec.GetMounts() {
-		switch m.GetKind() {
-		case forge_sandbox.MountKind_MOUNT_KIND_TMPFS:
-			mounts = append(mounts, os_container.MountSpec{
-				Target:   m.GetTarget(),
-				ReadOnly: m.GetReadOnly(),
-				Tmpfs:    true,
-			})
-			continue
-		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR:
-			cursor := req.MountCursors[m.GetTarget()]
-			if cursor == nil {
-				return nil, errors.Errorf("s4fs-ns: %s mount %s was not resolved", m.GetKind().String(), m.GetTarget())
-			}
-			mounts = append(mounts, os_container.MountSpec{
-				Source:   m.GetSource(),
-				Target:   m.GetTarget(),
-				Mode:     boot.DataMountVolume,
-				ReadOnly: m.GetReadOnly() || m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR,
-				Cursor:   cursor,
-			})
-		case forge_sandbox.MountKind_MOUNT_KIND_CACHE:
-			dir := req.CacheDirs[m.GetTarget()]
-			if dir == "" {
-				return nil, errors.Errorf("s4fs-ns: cache mount %s was not resolved", m.GetTarget())
-			}
-			mounts = append(mounts, os_container.MountSpec{
-				Source:      dir,
-				Target:      m.GetTarget(),
-				Mode:        boot.DataMountDirect,
-				ReadOnly:    m.GetReadOnly(),
-				NoSuidNoDev: true,
-			})
-		default:
-			mounts = append(mounts, os_container.MountSpec{
-				Source:   m.GetSource(),
-				Target:   m.GetTarget(),
-				Mode:     boot.DataMountDirect,
-				ReadOnly: m.GetReadOnly(),
-			})
-		}
+	// Translate every mount the Device allows, or refuse the whole request. The
+	// workload may write to a host directory, so its files get no special rights.
+	allowed, err := sandbox_mountpolicy.Resolve(req, hostPaths)
+	if err != nil {
+		return nil, errors.Wrap(err, "s4fs-ns")
 	}
+	mounts := make([]os_container.MountSpec, 0, len(allowed)+1)
+	for _, m := range allowed {
+		out := os_container.MountSpec{Target: m.Target, ReadOnly: m.ReadOnly, Mode: boot.DataMountDirect}
+		switch m.Kind {
+		case forge_sandbox.MountKind_MOUNT_KIND_TMPFS:
+			out.Tmpfs = true
+		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR:
+			out.Mode = boot.DataMountVolume
+			out.Cursor = m.Cursor
+		default:
+			out.Source = m.HostPath
+			out.NoSuidNoDev = true
+		}
+		mounts = append(mounts, out)
+	}
+
+	// Enforce network isolation. A Space-only sandbox reaches one allowed socket.
 	switch spec.EffectiveNetworkMode() {
 	case forge_sandbox.NetworkMode_NETWORK_MODE_NONE:
 	case forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY:
 		if cfg == nil || strings.TrimSpace(cfg.GetSpaceSocketPath()) == "" {
 			return nil, errors.New("s4fs-ns: space_socket_path is required for NETWORK_MODE_SPACE_ONLY")
 		}
+		socketPath, err := hostPaths.Resolve(cfg.GetSpaceSocketPath(), req.StagedRoots)
+		if err != nil {
+			return nil, errors.Wrap(err, "s4fs-ns: space_socket_path")
+		}
 		target := cfg.GetSpaceSocketTarget()
 		if target == "" {
 			target = "/run/spacewave/space.sock"
 		}
 		mounts = append(mounts, os_container.MountSpec{
-			Source:   cfg.GetSpaceSocketPath(),
-			Target:   target,
-			Mode:     boot.DataMountDirect,
-			ReadOnly: false,
+			Source:      socketPath,
+			Target:      target,
+			Mode:        boot.DataMountDirect,
+			NoSuidNoDev: true,
 		})
 	default:
 		return nil, errors.Wrapf(forge_sandbox.ErrNetworkModeUnsupported, "s4fs-ns does not support %s", spec.EffectiveNetworkMode().String())

@@ -20,7 +20,14 @@ import (
 // closeTimeout bounds how long shutdown waits for killed commands to be reaped.
 const closeTimeout = 5 * time.Second
 
+// main runs the mount helper when bazil invokes this executable as fusermount3,
+// and the GuestBridge daemon otherwise.
 func main() {
+	// Dispatch the mount helper before parsing the daemon's flags.
+	if runMountHelper() {
+		return
+	}
+
 	// Declare CLI flags for transport listener and optional UI inspection backend.
 	var (
 		listenURI  string

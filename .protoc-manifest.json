@@ -3750,7 +3750,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "d02895a9ebf46d983fbeff701bbb2b15d680b24b17ddb209224ac511dcbe39f7",
+          "hash": "95748dfb8e33adffc355e9497bf1ef120f777f9b5c7e4b82e63147902a214a06",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"
@@ -4462,7 +4462,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/guestbridge": {
-          "hash": "d33ad43625b7f533d812e94d6ad2043fa4ffc8e92868696e735218885392b304",
+          "hash": "625456f807abf9583163fe54fe6b48b462120638b022d33ad651d808ad0fbbb0",
           "generatedFiles": [
             "os/guestbridge/guestbridge.pb.go",
             "os/guestbridge/guestbridge.pb.ts",

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
@@ -101,6 +103,11 @@ func TestStopRetainsInstanceOnCleanupFailure(t *testing.T) {
 // TestAttachOverGuestBridgeUnixSocket verifies s4fs-ns Attach dials the
 // container's private Unix domain socket GuestBridge and streams PTY I/O.
 func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
+	// Skip where the runtime cannot reach a workload's socket safely.
+	if runtime.GOOS != "linux" {
+		t.Skip("s4fs-ns requires Linux")
+	}
+
 	// Start an in-process GuestBridge server on a private Unix socket.
 	ctx := t.Context()
 	sockDir, err := os.MkdirTemp("/tmp", "sw-s4-*")
@@ -155,7 +162,11 @@ func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rt := NewRuntime(t.TempDir(), nil)
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(sockDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := NewRuntimeWithConfig(Config{MountBaseDir: t.TempDir(), HostPaths: hostPaths})
 	rt.hostCheck = nil
 	rt.execFn = func(
 		runCtx context.Context,
@@ -238,7 +249,7 @@ func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
 			MilliCpu:       500,
 			MemoryBytes:    128 << 20,
 		},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("BuildContainerSpec(GuiWayland): %v", err)
 	}

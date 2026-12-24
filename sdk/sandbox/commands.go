@@ -4,10 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
-	stream_srpc "github.com/s4wave/spacewave/net/stream/srpc"
 )
 
 // StartCommand starts a command in the sandbox and returns once it runs.
@@ -81,23 +79,10 @@ func callHostCommands[Req, Resp any](
 // unreachable, or that just stopped the sandbox, waits until ctx ends, so callers
 // set a deadline. It calls invalidated when the viewer's Session transport stops.
 func (r *SandboxResource) openHostCommands(ctx context.Context, invalidated func()) (sandbox_command.SRPCCommandServiceClient, func(), error) {
-	// Refuse outside a Space, whose writers the Device admits.
-	if r.spaceID == "" {
-		return nil, nil, errors.New("sandbox commands require a Space")
-	}
-
-	// Address the Device that runs the sandbox now.
-	route, release, err := r.borrowHostRoute(ctx, invalidated)
+	client, release, err := r.openHostClient(ctx, CommandProtocolID, invalidated)
 	if err != nil {
 		return nil, nil, err
 	}
-	client := srpc.NewClient(stream_srpc.NewOpenStreamFunc(
-		route.bus,
-		CommandProtocolID(r.spaceID, r.objectKey),
-		route.localPeer,
-		route.devicePeer,
-		0,
-	))
 	return sandbox_command.NewSRPCCommandServiceClient(client), release, nil
 }
 

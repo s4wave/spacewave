@@ -208,6 +208,13 @@ export enum AttachmentKind {
    * command service.
    */
   COMMAND = 3,
+
+  /**
+   * ATTACHMENT_KIND_GUEST_BRIDGE attaches an RPC client for the services the
+   * guest serves, such as Exec, screen capture, and the browser's DevTools
+   * connection.
+   */
+  GUEST_BRIDGE = 4,
 }
 
 export const AttachmentKind_Enum = /* @__PURE__ */ createEnumType(
@@ -217,6 +224,7 @@ export const AttachmentKind_Enum = /* @__PURE__ */ createEnumType(
     [1, 'ATTACHMENT_KIND_TERMINAL'],
     [2, 'ATTACHMENT_KIND_DISPLAY'],
     [3, 'ATTACHMENT_KIND_COMMAND'],
+    [4, 'ATTACHMENT_KIND_GUEST_BRIDGE'],
   ],
 )
 
@@ -232,7 +240,8 @@ export enum MountKind {
   UNKNOWN = 0,
 
   /**
-   * MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path.
+   * MOUNT_KIND_HOST_BIND bind-mounts a host directory or file path. The s4fs-ns
+   * and kvm-qemu backends refuse a path outside the Device's local allowlist.
    */
   HOST_BIND = 1,
 
@@ -496,7 +505,7 @@ export const IgnoredDir: MessageType<IgnoredDir> =
  */
 export interface Attachment {
   /**
-   * Kind selects whether this attachment is a terminal or display channel.
+   * Kind selects whether this attachment is a terminal, display, or RPC channel.
    */
   kind?: AttachmentKind
   /**
@@ -624,7 +633,8 @@ export interface S4fsNsBackendConfig {
   spaceSocketTarget?: string
   /**
    * GuestBridgeSocket is an optional host Unix domain socket path used by
-   * SandboxRuntime.Attach to reach the container's GuestBridge daemon.
+   * SandboxRuntime.Attach to reach the container's GuestBridge daemon. The Device
+   * refuses a path that its operator did not allow.
    */
   guestBridgeSocket?: string
 }
@@ -668,13 +678,16 @@ export const DockerBackendConfig: MessageType<DockerBackendConfig> =
   )
 
 /**
- * KvmQemuBackendConfig configures the QEMU KVM virtual machine backend.
+ * KvmQemuBackendConfig configures the QEMU KVM virtual machine backend. The
+ * Device that runs the sandbox refuses every host path here that its operator did
+ * not allow.
  *
  * @generated from message forge.sandbox.KvmQemuBackendConfig
  */
 export interface KvmQemuBackendConfig {
   /**
-   * QemuPath overrides the QEMU executable path.
+   * QemuPath names the QEMU executable of the Device. The Device refuses any
+   * other; empty uses its own.
    */
   qemuPath?: string
   /**

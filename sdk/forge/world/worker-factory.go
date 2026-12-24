@@ -301,6 +301,26 @@ func (r *forgeWorkerResource) Execute(
 		<-renewDone
 	}()
 
+	// Stop the sandboxes an earlier daemon left running before this Worker counts
+	// or starts any. They hold the disks and memory the ledger is about to credit.
+	// The ledger keeps the capacity of one that would not stop.
+	reaped, err := r.sandboxRegistry.ReapOrphans(ctx)
+	if err != nil {
+		le.WithError(err).Error("stop orphaned sandboxes")
+	}
+	if len(reaped) != 0 {
+		le.WithField("sandboxes", reaped).Warn("stopped sandboxes whose daemon had died")
+	}
+	defer func() {
+		// Every owner has stopped its sandboxes by now, so this stops only what an
+		// owner could not.
+		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), forge_runtime.DefaultOwnerLeaseDuration/3)
+		if err := r.sandboxRegistry.StopAll(stopCtx); err != nil {
+			le.WithError(err).Warn("stop remaining sandboxes on exit")
+		}
+		cancelStop()
+	}()
+
 	// Apply the initial declaration and retain cleanup custody on exit.
 	if err := r.admission.ApplyDeclaration(ctx, deviceKey, declaration); err != nil {
 		if !errors.Is(err, ErrWorkerStopPending) {
