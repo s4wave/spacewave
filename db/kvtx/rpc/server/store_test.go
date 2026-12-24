@@ -15,60 +15,6 @@ import (
 	"github.com/s4wave/spacewave/db/s4db"
 )
 
-func TestTxHandleCloseOpsWaitsForActiveStreams(t *testing.T) {
-	// Prepare a transaction handle with observable operations shutdown.
-	h := &txHandle{
-		active: make(map[uint64]func()),
-		idle:   make(chan struct{}),
-	}
-
-	// Acquire a transaction operations stream with a cancellation signal.
-	released := make(chan struct{})
-	_, release, err := h.acquire(func() {
-		close(released)
-	})
-	if err != nil {
-		t.Fatalf("acquire: %v", err)
-	}
-
-	// Start transaction operations shutdown while the stream remains active.
-	closed := make(chan struct{})
-	go func() {
-		h.closeOps()
-		close(closed)
-	}()
-
-	// Require transaction shutdown to cancel the active operations stream.
-	select {
-	case <-released:
-	case <-time.After(time.Second):
-		t.Fatal("closeOps did not release active stream")
-	}
-
-	// Require transaction shutdown to wait for the active stream release.
-	select {
-	case <-closed:
-		t.Fatal("closeOps returned before active stream released")
-	default:
-	}
-
-	// Allow transaction shutdown to finish by releasing its retained stream.
-	release()
-
-	// Require transaction shutdown to finish after the stream release.
-	select {
-	case <-closed:
-	case <-time.After(time.Second):
-		t.Fatal("closeOps did not return after active stream released")
-	}
-
-	// Require the closed transaction handle to reject further operations streams.
-	_, _, err = h.acquire(nil)
-	if !errors.Is(err, kvtx.ErrDiscarded) {
-		t.Fatalf("acquire after close error = %v, want %v", err, kvtx.ErrDiscarded)
-	}
-}
-
 // failingStore injects failures at transaction open, commit, and watch boundaries.
 type failingStore struct {
 	openErr   error

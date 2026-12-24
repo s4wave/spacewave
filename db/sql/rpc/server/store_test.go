@@ -3,7 +3,6 @@ package sql_rpc_server
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -14,60 +13,7 @@ import (
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
 	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
 	sql_rpc_client "github.com/s4wave/spacewave/db/sql/rpc/client"
-	"github.com/s4wave/spacewave/db/tx"
 )
-
-func TestTxHandleCloseOpsWaitsForActiveStreams(t *testing.T) {
-	// Prepare a transaction handle with active stream tracking.
-	h := &txHandle{
-		active: make(map[uint64]func()),
-		idle:   make(chan struct{}),
-	}
-
-	// Acquire an operations stream with a release notification.
-	released := make(chan struct{})
-	_, release, err := h.acquire(func() {
-		close(released)
-	})
-	if err != nil {
-		t.Fatalf("acquire: %v", err)
-	}
-
-	// Start transaction closure and signal when it finishes.
-	closed := make(chan struct{})
-	go func() {
-		h.closeOps()
-		close(closed)
-	}()
-
-	// Require transaction closure to request active stream release.
-	select {
-	case <-released:
-	case <-time.After(time.Second):
-		t.Fatal("closeOps did not release active stream")
-	}
-
-	// Require transaction closure to wait for stream cleanup.
-	select {
-	case <-closed:
-		t.Fatal("closeOps returned before active stream released")
-	default:
-	}
-
-	// Complete active stream cleanup and require transaction closure to finish.
-	release()
-	select {
-	case <-closed:
-	case <-time.After(time.Second):
-		t.Fatal("closeOps did not return after active stream released")
-	}
-
-	// Require closed transactions to reject new operations streams.
-	_, _, err = h.acquire(nil)
-	if !errors.Is(err, tx.ErrDiscarded) {
-		t.Fatalf("acquire after close error = %v, want %v", err, tx.ErrDiscarded)
-	}
-}
 
 func TestStoreClientConcurrentTransactions(t *testing.T) {
 	// Bound the concurrent transaction test lifetime.

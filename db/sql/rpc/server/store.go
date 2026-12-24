@@ -3,54 +3,29 @@ package sql_rpc_server
 import (
 	"context"
 	"errors"
-	"strconv"
-	"sync"
-	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	hydra_sql "github.com/s4wave/spacewave/db/sql"
 	sql_rpc "github.com/s4wave/spacewave/db/sql/rpc"
-	"github.com/s4wave/spacewave/db/tx"
+	tx_rpc_server "github.com/s4wave/spacewave/db/tx/rpc/server"
 )
 
 // Store wraps a SQL store in a RPC service.
 type Store struct {
 	// store is the underlying SQL store.
 	store hydra_sql.SqlStore
-	// idCounter is the transaction id counter.
-	idCounter atomic.Uint32
-	// rmtx guards txs.
-	rmtx sync.RWMutex
-	// txs is the list of ongoing transaction ops.
-	txs map[string]*txHandle
-}
-
-type txHandle struct {
-	// mux is the ops service mux for the transaction.
-	mux srpc.Mux
-
-	// mtx guards the fields below.
-	mtx sync.Mutex
-	// closing indicates commit/discard has started.
-	closing bool
-	// active tracks active ops streams by id.
-	active map[uint64]func()
-	// next is the next active stream id.
-	next uint64
-	// idle closes when closing is set and active is empty.
-	idle chan struct{}
+	// txs routes operation streams to the open transactions.
+	txs tx_rpc_server.Routes
 }
 
 // NewStore constructs a new Store.
 func NewStore(store hydra_sql.SqlStore) *Store {
-	return &Store{
-		store: store,
-		txs:   make(map[string]*txHandle),
-	}
+	return &Store{store: store}
 }
 
-func newTxHandle(ctx context.Context, sqlTx hydra_sql.SqlTransaction) (*txHandle, error) {
+// newOpsMux builds the mux that serves the operations of sqlTx.
+func newOpsMux(ctx context.Context, sqlTx hydra_sql.SqlTransaction) (srpc.Mux, error) {
 	// Obtain SQL operations and register their transaction RPC mux.
 	ops, err := sqlTx.GetSqlOps(ctx)
 	if err != nil {
@@ -60,79 +35,7 @@ func newTxHandle(ctx context.Context, sqlTx hydra_sql.SqlTransaction) (*txHandle
 	if err := sql_rpc.SRPCRegisterSqlOps(mux, NewOps(ops)); err != nil {
 		return nil, err
 	}
-	return &txHandle{
-		mux:    mux,
-		active: make(map[uint64]func()),
-		idle:   make(chan struct{}),
-	}, nil
-}
-
-func (h *txHandle) acquire(released func()) (srpc.Invoker, func(), error) {
-	// Lock the transaction handle while acquiring an operations stream.
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
-
-	// Reject new operations after transaction closure starts.
-	if h.closing {
-		return nil, nil, tx.ErrDiscarded
-	}
-
-	// Register the active operations stream and its release notification.
-	id := h.next
-	h.next++
-	h.active[id] = released
-
-	return h.mux, func() {
-		h.release(id)
-	}, nil
-}
-
-func (h *txHandle) release(id uint64) {
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
-
-	delete(h.active, id)
-	if h.closing && len(h.active) == 0 && h.idle != nil {
-		close(h.idle)
-		h.idle = nil
-	}
-}
-
-func (h *txHandle) closeOps() {
-	// Wait for an ongoing transaction closure before returning.
-	h.mtx.Lock()
-	if h.closing {
-		idle := h.idle
-		h.mtx.Unlock()
-		if idle != nil {
-			<-idle
-		}
-		return
-	}
-
-	// Mark the transaction closing and snapshot active stream release callbacks.
-	h.closing = true
-	releases := make([]func(), 0, len(h.active))
-	for _, release := range h.active {
-		if release != nil {
-			releases = append(releases, release)
-		}
-	}
-	idle := h.idle
-	if len(h.active) == 0 && h.idle != nil {
-		close(h.idle)
-		h.idle = nil
-		idle = nil
-	}
-	h.mtx.Unlock()
-
-	// Release active operations streams and wait for their completion.
-	for _, release := range releases {
-		release()
-	}
-	if idle != nil {
-		<-idle
-	}
+	return mux, nil
 }
 
 // SqlTransaction starts and manages a SQL transaction.
@@ -153,35 +56,18 @@ func (s *Store) SqlTransaction(strm sql_rpc.SRPCSql_SqlTransactionStream) error 
 	if err != nil {
 		errStr = err.Error()
 	} else {
-		// Assign the new SQL transaction its RPC routing ID.
-		txIDNumeric := s.idCounter.Add(1) - 1
-		txID = "tx/" + strconv.Itoa(int(txIDNumeric))
-
-		// Register SQL operations and discard the transaction if registration fails.
-		handle, hErr := newTxHandle(strm.Context(), sqlTx)
-		if hErr != nil {
+		// Route operation streams to the new transaction, or discard it.
+		mux, muxErr := newOpsMux(strm.Context(), sqlTx)
+		if muxErr != nil {
 			sqlTx.Discard()
-			return hErr
+			return muxErr
 		}
-
-		// Publish the transaction handle for operations streams.
-		s.rmtx.Lock()
-		s.txs[txID] = handle
-		s.rmtx.Unlock()
+		txID = s.txs.Add(mux)
 	}
 	defer func() {
 		// Remove the transaction route before closing operations and
 		// discarding the transaction.
-		var handle *txHandle
-		if txID != "" {
-			s.rmtx.Lock()
-			handle = s.txs[txID]
-			delete(s.txs, txID)
-			s.rmtx.Unlock()
-		}
-		if handle != nil {
-			handle.closeOps()
-		}
+		s.txs.Close(txID)
 		if sqlTx != nil {
 			sqlTx.Discard()
 		}
@@ -213,15 +99,7 @@ func (s *Store) SqlTransaction(strm sql_rpc.SRPCSql_SqlTransactionStream) error 
 	// Remove the transaction route and close its active operations streams.
 	var completeErrStr string
 	var commitErr error
-	if txID != "" {
-		s.rmtx.Lock()
-		handle := s.txs[txID]
-		delete(s.txs, txID)
-		s.rmtx.Unlock()
-		if handle != nil {
-			handle.closeOps()
-		}
-	}
+	s.txs.Close(txID)
 
 	// Commit or discard the SQL transaction and retain the completion error.
 	if doCommit {
@@ -251,14 +129,7 @@ func (s *Store) SqlTransactionRpc(strm sql_rpc.SRPCSql_SqlTransactionRpcStream) 
 
 // GetSqlOpsMux returns the SqlOpsServer mux for the given transaction id.
 func (s *Store) GetSqlOpsMux(ctx context.Context, txID string, released func()) (srpc.Invoker, func(), error) {
-	// Find the active transaction handle for the requested operations route.
-	s.rmtx.RLock()
-	handle, ok := s.txs[txID]
-	s.rmtx.RUnlock()
-	if !ok {
-		return nil, nil, tx.ErrDiscarded
-	}
-	return handle.acquire(released)
+	return s.txs.Acquire(txID, released)
 }
 
 // _ is a type assertion.

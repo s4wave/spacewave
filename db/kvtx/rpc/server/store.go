@@ -3,130 +3,34 @@ package kvtx_rpc_server
 import (
 	"context"
 	"errors"
-	"strconv"
-	"sync"
-	"sync/atomic"
 
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
+	tx_rpc_server "github.com/s4wave/spacewave/db/tx/rpc/server"
 )
 
 // Store wraps a kvtx store in a RPC service.
 type Store struct {
 	// store is the underlying kvtx store.
 	store kvtx.Store
-	// idCounter is the transaction id counter.
-	idCounter atomic.Uint32
-	// rmtx guards the fields below.
-	rmtx sync.RWMutex
-	// txs is the list of ongoing transaction ops.
-	txs map[string]*txHandle
-}
-
-type txHandle struct {
-	// mux is the ops service mux for the transaction.
-	mux srpc.Mux
-
-	// mtx guards the fields below.
-	mtx sync.Mutex
-	// closing indicates commit/discard has started.
-	closing bool
-	// active tracks active ops streams by id.
-	active map[uint64]func()
-	// next is the next active stream id.
-	next uint64
-	// idle closes when closing is set and active is empty.
-	idle chan struct{}
+	// txs routes operation streams to the open transactions.
+	txs tx_rpc_server.Routes
 }
 
 // NewStore constructs a new Store.
 func NewStore(store kvtx.Store) *Store {
-	return &Store{
-		store: store,
-		txs:   make(map[string]*txHandle),
-	}
+	return &Store{store: store}
 }
 
-func newTxHandle(tx kvtx.Tx) (*txHandle, error) {
+// newOpsMux builds the mux that serves the operations of tx.
+func newOpsMux(tx kvtx.Tx) (srpc.Mux, error) {
 	mux := srpc.NewMux()
 	if err := kvtx_rpc.SRPCRegisterKvtxOps(mux, NewOps(tx)); err != nil {
 		return nil, err
 	}
-	return &txHandle{
-		mux:    mux,
-		active: make(map[uint64]func()),
-		idle:   make(chan struct{}),
-	}, nil
-}
-
-func (h *txHandle) acquire(released func()) (srpc.Invoker, func(), error) {
-	// Hold the transaction handle lock while acquiring an operations stream.
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
-
-	// Reject operations streams after the transaction handle starts closing.
-	if h.closing {
-		return nil, nil, kvtx.ErrDiscarded
-	}
-
-	// Register the operations stream and return its transaction route.
-	id := h.next
-	h.next++
-	h.active[id] = released
-
-	return h.mux, func() {
-		h.release(id)
-	}, nil
-}
-
-func (h *txHandle) release(id uint64) {
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
-
-	delete(h.active, id)
-	if h.closing && len(h.active) == 0 && h.idle != nil {
-		close(h.idle)
-		h.idle = nil
-	}
-}
-
-func (h *txHandle) closeOps() {
-	// Join an existing transaction operations shutdown under the handle lock.
-	h.mtx.Lock()
-	if h.closing {
-		idle := h.idle
-		h.mtx.Unlock()
-		if idle != nil {
-			<-idle
-		}
-		return
-	}
-
-	// Mark the transaction handle closing and collect its active stream releases.
-	h.closing = true
-	releases := make([]func(), 0, len(h.active))
-	for _, release := range h.active {
-		if release != nil {
-			releases = append(releases, release)
-		}
-	}
-	idle := h.idle
-	if len(h.active) == 0 && h.idle != nil {
-		close(h.idle)
-		h.idle = nil
-		idle = nil
-	}
-	h.mtx.Unlock()
-
-	// Cancel the transaction operations streams and wait for their releases.
-	for _, release := range releases {
-		release()
-	}
-	if idle != nil {
-		<-idle
-	}
+	return mux, nil
 }
 
 // KvtxTransaction starts & manages a key-value transaction.
@@ -146,35 +50,18 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 		errStr = err.Error()
 		errCodes = srpc.ErrorCodesOf(err)
 	} else {
-		// Assign an RPC transaction identifier for the opened KV transaction.
-		txIDNumeric := s.idCounter.Add(1) - 1
-		txID = "tx/" + strconv.Itoa(int(txIDNumeric))
-
-		// Create the KV operations handle for the RPC transaction.
-		handle, hErr := newTxHandle(tx)
-		if hErr != nil {
+		// Route operation streams to the new transaction, or discard it.
+		mux, muxErr := newOpsMux(tx)
+		if muxErr != nil {
 			tx.Discard()
-			return hErr
+			return muxErr
 		}
-
-		// Publish the KV transaction route under the store registry lock.
-		s.rmtx.Lock()
-		s.txs[txID] = handle
-		s.rmtx.Unlock()
+		txID = s.txs.Add(mux)
 	}
 
 	// ensure tx is discarded and removed on return
 	defer func() {
-		var handle *txHandle
-		if txID != "" {
-			s.rmtx.Lock()
-			handle = s.txs[txID]
-			delete(s.txs, txID)
-			s.rmtx.Unlock()
-		}
-		if handle != nil {
-			handle.closeOps()
-		}
+		s.txs.Close(txID)
 		if tx != nil {
 			tx.Discard()
 		}
@@ -208,15 +95,7 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 	var commitErrStr string
 	var commitErr error
 	var commitErrCodes []srpc.ErrorCode
-	if txID != "" {
-		s.rmtx.Lock()
-		handle := s.txs[txID]
-		delete(s.txs, txID)
-		s.rmtx.Unlock()
-		if handle != nil {
-			handle.closeOps()
-		}
-	}
+	s.txs.Close(txID)
 
 	// Commit or discard the KV transaction and retain its completion error.
 	if doCommit {
@@ -301,14 +180,7 @@ func sendWatchResponse(strm kvtx_rpc.SRPCKvtx_WatchStream, req *kvtx_rpc.KvtxWat
 
 // GetKvtxOpsMux returns the KvtxOpsServer mux for the given transaction id.
 func (s *Store) GetKvtxOpsMux(ctx context.Context, txID string, released func()) (srpc.Invoker, func(), error) {
-	// Resolve the KV transaction handle from the store route registry.
-	s.rmtx.RLock()
-	handle, ok := s.txs[txID]
-	s.rmtx.RUnlock()
-	if !ok {
-		return nil, nil, kvtx.ErrDiscarded
-	}
-	return handle.acquire(released)
+	return s.txs.Acquire(txID, released)
 }
 
 // _ is a type assertion
