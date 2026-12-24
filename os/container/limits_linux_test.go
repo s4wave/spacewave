@@ -224,6 +224,57 @@ func TestMountTmpfs(t *testing.T) {
 	}
 }
 
+// TestWaitCgroupEmptyWakes verifies the wait ends soon after the last process
+// leaves, rather than at its timeout. Each round ends a process while the wait
+// starts, to meet the change at a different point. It needs permission to create
+// cgroups.
+func TestWaitCgroupEmptyWakes(t *testing.T) {
+	// Create a cgroup without limits.
+	if err := CheckCgroupLimits(); err != nil {
+		t.Skip(err)
+	}
+	parent := filepath.Join(cgroupRoot, "spacewave-sandbox-test-wait")
+	t.Cleanup(func() { _ = os.Remove(parent) })
+	cg, err := newContainerCgroup(parent, "box", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for round := range 100 {
+		// Kill a process at a slightly later moment in each round.
+		cmd := limitsHelper(cg, "burn")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		killed := make(chan error, 1)
+		go func() {
+			// Spin, since a timer cannot wait for so short a time.
+			for start := time.Now(); time.Since(start) < time.Duration(round)*2*time.Microsecond; {
+			}
+
+			// Kill the process and reap it.
+			err := cmd.Process.Kill()
+			_ = cmd.Wait()
+			killed <- err
+		}()
+
+		// Wait for the cgroup to empty.
+		start := time.Now()
+		if err := waitCgroupEmpty(cg.path, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Fatalf("round %d: waited %s for a process that was killed at once", round, took)
+		}
+		if err := <-killed; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cg.remove(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRunInNamespaceLimits runs whole containers over s4fs with limits and a
 // tmpfs, and verifies that one that exits, one that runs out of memory and one
 // that is cancelled each leave no mount and no cgroup. It needs /dev/s4fs and
@@ -258,11 +309,16 @@ func TestRunInNamespaceLimits(t *testing.T) {
 		{"wait", "signal: killed"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			// Serve an empty image root.
+			// Serve an image root whose /tmp is a symlink to its own /etc.
 			var image bytes.Buffer
 			tw := tar.NewWriter(&image)
-			if err := tw.WriteHeader(&tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
-				t.Fatal(err)
+			for _, hdr := range []*tar.Header{
+				{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755},
+				{Name: "tmp", Typeflag: tar.TypeSymlink, Linkname: "/etc", Mode: 0o777},
+			} {
+				if err := tw.WriteHeader(hdr); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := tw.Close(); err != nil {
 				t.Fatal(err)
@@ -314,7 +370,7 @@ func TestRunInNamespaceLimits(t *testing.T) {
 			if c := res.Cleanup; !c.RuntimeStopped || !c.UnmountedRoot || c.Error != "" {
 				t.Fatalf("cleanup = %+v", c)
 			}
-			path := filepath.Join(defaultCgroupParent, spec.Name+"."+strconv.Itoa(os.Getpid()))
+			path := filepath.Join(DefaultCgroupParent, spec.Name+"."+strconv.Itoa(os.Getpid()))
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("cgroup after the run: %v, want not exist", err)
 			}

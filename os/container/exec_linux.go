@@ -120,7 +120,7 @@ func runInPrivateNamespace(
 		}
 		defer func() {
 			if err := cg.remove(); err != nil {
-				res.Cleanup.addError("remove cgroup " + cg.path + ": " + err.Error())
+				res.Cleanup.RemoveCgroup = cg.remove
 			}
 		}()
 	}
@@ -389,7 +389,7 @@ type innerMount struct {
 
 // unmountFunc returns a teardown func that detaches target.
 func unmountFunc(target string) func() error {
-	return func() error { return unix.Unmount(target, 0) }
+	return func() error { return unix.Unmount(target, unix.UMOUNT_NOFOLLOW) }
 }
 
 // s4fsMount is one cursor served over a dedicated /dev/s4fs channel and
@@ -448,7 +448,7 @@ func mountS4fs(ctx context.Context, cursor unixfs.FSCursor, target string, readO
 // loop, and releases the server. It returns the unmount error, if any.
 func (m *s4fsMount) unmount() error {
 	// Detach first so no new kernel requests arrive, then stop serving.
-	err := unix.Unmount(m.target, 0)
+	err := unix.Unmount(m.target, unix.UMOUNT_NOFOLLOW)
 	m.cancel()
 	_ = m.dev.Close()
 	<-m.done

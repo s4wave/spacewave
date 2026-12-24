@@ -67,6 +67,13 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 		t.Fatalf("limits = %d, %d, want 1000, %d", cspec.MilliCPU, cspec.MemoryBytes, 256<<20)
 	}
 
+	// Refuse a cgroup outside the sandbox parent.
+	spec.GetS4FsNs().CgroupPath = "/sys/fs/cgroup/system.slice"
+	if _, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "box", Spec: spec}); err == nil {
+		t.Fatal("accepted a cgroup outside the sandbox parent")
+	}
+	spec.GetS4FsNs().CgroupPath = ""
+
 	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.
 	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
 	sandbox_s4fsns.SetHostCheck(rt, nil)

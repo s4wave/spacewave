@@ -385,12 +385,26 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		}, ctx.Err()
 	}
 
-	// Verify cleanup completed with no unmount error before removing the
-	// instance from r.instances.
+	// Read what the teardown left behind.
 	inst.mtx.Lock()
-	res := inst.result
+	var cleanupErr string
+	var removeCgroup func() error
+	if inst.result != nil {
+		cleanupErr = inst.result.Cleanup.Error
+		removeCgroup = inst.result.Cleanup.RemoveCgroup
+	}
 	inst.mtx.Unlock()
-	if res != nil && res.Cleanup.Error != "" {
+
+	// Try again to remove a cgroup the teardown could not. A removed cgroup
+	// stays removed, so a concurrent Stop may do the same.
+	if removeCgroup != nil {
+		if err := removeCgroup(); err != nil {
+			cleanupErr = strings.TrimPrefix(cleanupErr+"; remove cgroup: "+err.Error(), "; ")
+		}
+	}
+
+	// Verify cleanup completed before removing the instance from r.instances.
+	if cleanupErr != "" {
 		return &forge_runtime.CleanupReceipt{
 			ReservationObjectKey: inst.reservationKey,
 			ExecutionObjectKey:   inst.executionKey,
@@ -398,7 +412,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 			Generation:           inst.generation,
 			RuntimeStopped:       false,
 			Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-		}, errors.Errorf("s4fs-ns cleanup failed: %s", res.Cleanup.Error)
+		}, errors.Errorf("s4fs-ns cleanup failed: %s", cleanupErr)
 	}
 
 	// Release the CoW overlay, remove the mountpoint directory, clear tracking,
@@ -725,6 +739,9 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 		return nil, err
 	}
 	cfg := spec.GetS4FsNs()
+	if err := os_container.ValidateSandboxCgroupPath(cfg.GetCgroupPath()); err != nil {
+		return nil, err
+	}
 
 	// Resolve the image label from SandboxRoot for diagnostics and validation.
 	image := "unixfs://root"

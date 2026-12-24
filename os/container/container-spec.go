@@ -42,7 +42,7 @@ type ContainerSpec struct {
 	// MemoryBytes limits the memory the container's processes, page cache and
 	// tmpfs files use together, without swap. Zero sets no memory limit.
 	MemoryBytes uint64
-	// CgroupPath is the cgroup v2 directory the container's own cgroup is
+	// CgroupPath is a trusted cgroup v2 directory the container's own cgroup is
 	// created in. Empty selects a directory shared by every limited container.
 	// A container without limits enters CgroupPath itself.
 	CgroupPath string

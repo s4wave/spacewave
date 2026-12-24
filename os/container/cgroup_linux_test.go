@@ -3,6 +3,7 @@
 package os_container
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,7 +13,8 @@ import (
 
 // TestContainerCgroupLimits verifies a container's cgroup carries its CPU and
 // memory limits, that remove deletes it, and that the cgroup of a daemon that
-// died is swept. It needs permission to create cgroups.
+// died is swept while one no daemon named is kept. It needs permission to create
+// cgroups.
 func TestContainerCgroupLimits(t *testing.T) {
 	// Skip where this process cannot create cgroups.
 	if err := CheckCgroupLimits(); err != nil {
@@ -28,6 +30,15 @@ func TestContainerCgroupLimits(t *testing.T) {
 	}
 	if err := os.Mkdir(stale, 0o755); err != nil {
 		t.Fatal(err)
+	}
+
+	// Leave cgroups whose names hold that ID but no container name.
+	foreign := []string{filepath.Join(parent, "4194305"), filepath.Join(parent, ".4194305")}
+	for _, path := range foreign {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(path) })
 	}
 
 	// Create a limited cgroup and read the limits back.
@@ -50,12 +61,39 @@ func TestContainerCgroupLimits(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("stale cgroup: %v, want not exist", err)
 	}
+	for _, path := range foreign {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("cgroup no daemon named: %v, want it kept", err)
+		}
+	}
 
-	// Remove deletes the cgroup.
-	if err := cg.remove(); err != nil {
+	// Remove fails while the cgroup has a child, and works once it does not.
+	child := filepath.Join(cg.path, "child")
+	if err := os.Mkdir(child, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if err := cg.remove(); err == nil {
+		t.Fatal("removed a cgroup that has a child")
+	}
+	if err := os.Remove(child); err != nil {
+		t.Fatal(err)
+	}
+	if err := cg.remove(); err != nil {
+		t.Fatalf("second remove: %v", err)
 	}
 	if _, err := os.Stat(cg.path); !os.IsNotExist(err) {
 		t.Fatalf("cgroup after remove: %v, want not exist", err)
+	}
+	if err := cg.remove(); err != nil {
+		t.Fatalf("remove of a cgroup that is gone: %v", err)
+	}
+
+	// The kernel accepts the limits of the largest request.
+	cg, err = newContainerCgroup(parent, "huge", math.MaxUint64, math.MaxUint64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cg.remove(); err != nil {
+		t.Fatal(err)
 	}
 }

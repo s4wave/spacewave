@@ -5,7 +5,6 @@ package os_container
 import (
 	"bytes"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,17 +15,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	// cgroupRoot is the cgroup v2 mountpoint.
-	cgroupRoot = "/sys/fs/cgroup"
-	// defaultCgroupParent holds the cgroup of every container that names no
-	// parent. It sits beside the daemon's own cgroup because a cgroup that has
-	// processes cannot give its children memory limits.
-	defaultCgroupParent = cgroupRoot + "/spacewave-sandbox"
-	// cgroupDrainTimeout bounds how long remove waits for killed processes to
-	// leave a cgroup.
-	cgroupDrainTimeout = 10 * time.Second
-)
+// cgroupDrainTimeout bounds how long remove waits for killed processes to leave
+// a cgroup.
+const cgroupDrainTimeout = 10 * time.Second
 
 // containerCgroup is the cgroup v2 directory of one container.
 //
@@ -67,14 +58,14 @@ func CheckCgroupLimits() error {
 
 // newContainerCgroup creates the cgroup name under parent and writes its CPU
 // and memory limits. A zero limit leaves that resource unlimited. An empty
-// parent selects defaultCgroupParent.
+// parent selects DefaultCgroupParent.
 //
 // The directory name ends in this process's ID, so two daemons that run a
 // container of the same name never share or remove each other's cgroup.
 func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*containerCgroup, error) {
 	// Give the parent's children the two controllers.
 	if parent == "" {
-		parent = defaultCgroupParent
+		parent = DefaultCgroupParent
 	}
 	if err := delegateCgroupControllers(parent); err != nil {
 		return nil, err
@@ -123,7 +114,8 @@ func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*con
 // remove kills any process left in the cgroup, waits for it to exit, and
 // deletes the cgroup. The container's PID namespace has already ended, which
 // reaps every process it held, so the kill finds one only if something else
-// joined the cgroup.
+// joined the cgroup. The caller may call remove again after it fails, and a
+// cgroup that is already gone counts as removed.
 func (c *containerCgroup) remove() error {
 	// Kill what is left. The kernel delivers the kill after the write returns.
 	_ = c.dir.Close()
@@ -132,10 +124,14 @@ func (c *containerCgroup) remove() error {
 	}
 
 	// Delete the cgroup once it is empty, since the kernel refuses to before.
-	if err := waitCgroupEmpty(c.path, cgroupDrainTimeout); err != nil {
-		return err
+	err := waitCgroupEmpty(c.path, cgroupDrainTimeout)
+	if err == nil {
+		err = os.Remove(c.path)
 	}
-	return os.Remove(c.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // waitCgroupEmpty blocks until no process is left in the cgroup at path or in
@@ -149,12 +145,18 @@ func waitCgroupEmpty(path string, timeout time.Duration) error {
 	}
 	defer events.Close()
 
-	// Read the state, then wait for a change after that read.
+	// Read the state, then wait for a change after that read. Each pass reads
+	// with one system call, since the kernel compares the next change with the
+	// last read.
 	deadline := time.Now().Add(timeout)
+	fd := int(events.Fd())
 	buf := make([]byte, 256)
 	for {
-		n, err := events.ReadAt(buf, 0)
-		if err != nil && !errors.Is(err, io.EOF) {
+		n, err := unix.Pread(fd, buf, 0)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
 		if bytes.Contains(buf[:n], []byte("populated 0\n")) {
@@ -164,7 +166,7 @@ func waitCgroupEmpty(path string, timeout time.Duration) error {
 		if left <= 0 {
 			return errors.New("container: processes did not leave cgroup " + path)
 		}
-		fds := []unix.PollFd{{Fd: int32(events.Fd()), Events: unix.POLLPRI}} //nolint:gosec // a file descriptor fits int32
+		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLPRI}} //nolint:gosec // a file descriptor fits int32
 		if _, err := unix.Poll(fds, int(left.Milliseconds())+1); err != nil && !errors.Is(err, unix.EINTR) {
 			return err
 		}
@@ -205,9 +207,14 @@ func removeDeadCgroups(parent string) {
 		return
 	}
 	for _, ent := range entries {
-		// Read the creating process's ID from the name.
+		// Read the creating process's ID from a name newContainerCgroup made,
+		// which is the container's name, a dot and the ID.
 		name := ent.Name()
-		pid, err := strconv.Atoi(name[strings.LastIndexByte(name, '.')+1:])
+		dot := strings.LastIndexByte(name, '.')
+		if dot <= 0 {
+			continue
+		}
+		pid, err := strconv.Atoi(name[dot+1:])
 		if !ent.IsDir() || err != nil || pid <= 0 {
 			continue
 		}

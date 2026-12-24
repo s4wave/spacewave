@@ -11,8 +11,11 @@ type ExecCleanup struct {
 	// UnmountedRoot records that the root s4fs mountpoint was unmounted before
 	// closing the /dev/s4fs device file descriptor.
 	UnmountedRoot bool
-	// Error records the teardown errors, joined with semicolons, or is empty.
+	// Error records the unmount errors, joined with semicolons, or is empty.
 	Error string
+	// RemoveCgroup is set when the container's cgroup could not be removed. Each
+	// call tries again and returns nil once the cgroup is gone.
+	RemoveCgroup func() error
 }
 
 // addError records one teardown error.
