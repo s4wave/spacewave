@@ -172,48 +172,63 @@ func (q *fetchQueue) reset(ctx context.Context) error {
 	for _, kind := range []byte{
 		kindFetchSeen, kindFetchLocal, kindFetchRemote, kindFetchWaiting, kindFetchUndecoded, kindFetchHeld, kindFetchType,
 	} {
+		var last []byte
 		for {
-			n, err := q.deleteSlice(ctx, kind)
+			n, key, err := q.deleteSlice(ctx, kind, last)
 			if err != nil {
 				return err
 			}
 			if n < fetchResetSlice {
 				break
 			}
+			last = key
 		}
 	}
 	q.types, q.typeIDs = nil, make(map[string]uint32)
 	return nil
 }
 
-// deleteSlice deletes up to fetchResetSlice rows of kind and returns how many.
-func (q *fetchQueue) deleteSlice(ctx context.Context, kind byte) (int, error) {
+// deleteSlice deletes up to fetchResetSlice rows of kind after the key last,
+// nil for the first slice, and returns how many and the last key it deleted.
+// Starting there keeps a slice from passing the rows deleted before it, which
+// a store can hold until it compacts.
+func (q *fetchQueue) deleteSlice(ctx context.Context, kind byte, last []byte) (int, []byte, error) {
 	// Open the transaction.
 	tx, err := q.store.NewTransaction(ctx, true)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer tx.Discard()
 
 	// Collect the keys.
 	it := tx.Iterate(ctx, []byte{kind}, true, false)
 	defer it.Close()
+	start := []byte{kind}
+	if last != nil {
+		start = append(bytes.Clone(last), 0)
+	}
+	if err := it.Seek(start); err != nil {
+		return 0, nil, err
+	}
 	var keys [][]byte
-	for len(keys) < fetchResetSlice && it.Next() {
+	for ok := it.Valid(); ok && len(keys) < fetchResetSlice; ok = it.Next() {
 		keys = append(keys, bytes.Clone(it.Key()))
 	}
 	if err := it.Err(); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 
 	// Delete them once the iterator is closed.
 	it.Close()
 	for _, key := range keys {
 		if err := tx.Delete(ctx, key); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
-	return len(keys), tx.Commit(ctx)
+	if len(keys) != 0 {
+		last = keys[len(keys)-1]
+	}
+	return len(keys), last, tx.Commit(ctx)
 }
 
 // loadTypes reads the saved types, and reports whether every one loaded.

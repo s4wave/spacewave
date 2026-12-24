@@ -96,3 +96,53 @@ func TestFetchQueueTakesFullestPacks(t *testing.T) {
 		t.Fatalf("an empty lane counts %v", q.packs)
 	}
 }
+
+// TestFetchQueueResetEmptiesEveryKind resets a queue of more rows than one
+// slice deletes, and checks that no row is left and rows beside it stay.
+func TestFetchQueueResetEmptiesEveryKind(t *testing.T) {
+	// Fill one kind past a slice and every other with one row.
+	ctx := t.Context()
+	store := store_kvtx_inmem.NewStore()
+	tx, err := store.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	set := func(key string) {
+		t.Helper()
+		if err := tx.Set(ctx, []byte(key), []byte("row")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 2*fetchResetSlice + 1 {
+		set(fmt.Sprintf("%c%08d", kindFetchSeen, i))
+	}
+	for _, kind := range []byte{kindFetchLocal, kindFetchRemote, kindFetchWaiting, kindFetchUndecoded, kindFetchHeld, kindFetchType} {
+		set(string(kind) + "row")
+	}
+	set("zebra")
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reset it, and list what is left.
+	q := &fetchQueue{store: store}
+	if err := q.reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	read, err := store.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Discard()
+	var left []string
+	if err := read.ScanPrefixKeys(ctx, nil, func(key []byte) error {
+		left = append(left, string(key))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(left, []string{"zebra"}) {
+		t.Fatalf("a reset left %v", left)
+	}
+}
