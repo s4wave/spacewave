@@ -16,6 +16,7 @@ import { DISCORD_INVITE_URL, GITHUB_ISSUES_URL } from '@s4wave/app/github.js'
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import { useAddSpaceRootAlias } from '@s4wave/app/hooks/useAddSpaceRootAlias.js'
 import { useShellTabs } from '@s4wave/app/shell-tab-context.js'
+import { buildContextualShellTab } from '@s4wave/app/shell-layout-tab-utils.js'
 import { SelectAccountCommand } from '@s4wave/app/session/SelectAccountCommand.js'
 
 const noFocusContexts: readonly CommandFocusContext[] = []
@@ -24,8 +25,13 @@ const noFocusContexts: readonly CommandFocusContext[] = []
 // BuiltinCommands returns null (no UI).
 export function BuiltinCommands() {
   const { getAppPath, setAppPath } = useAppNavigation()
-  const { tabs, activeTabId, openPathInActiveTabset, resetShellTabs } =
-    useShellTabs()
+  const {
+    tabs,
+    activeTabId,
+    openPathInActiveTabset,
+    closeShellTab,
+    resetShellTabs,
+  } = useShellTabs()
   const resolveFocusContexts = useFocusContextResolver()
   // cheatSheet holds where the person was working when they asked for the
   // shortcut list, or null while it is closed.
@@ -60,6 +66,32 @@ export function BuiltinCommands() {
       session ? `/u/${session[1]}/settings/shortcuts` : '/shortcuts',
     )
   }, [tabs, activeTabId, handleOpenPathInTabset])
+
+  useCommand({
+    commandId: 'spacewave.shell.new-tab',
+    label: 'New Tab',
+    menuPath: 'File/New Tab',
+    menuGroup: 5,
+    menuOrder: 1,
+    handler: useCallback(() => {
+      const activePath = tabs.find((tab) => tab.id === activeTabId)?.path
+      openPathInActiveTabset(buildContextualShellTab(activePath).path, {
+        afterTabId: activeTabId || undefined,
+      })
+    }, [tabs, activeTabId, openPathInActiveTabset]),
+  })
+
+  useCommand({
+    commandId: 'spacewave.shell.close-tab',
+    label: 'Close Tab',
+    menuPath: 'File/Close Tab',
+    menuGroup: 5,
+    menuOrder: 2,
+    enabled: tabs.length > 1,
+    handler: useCallback(() => {
+      if (tabs.length > 1) closeShellTab(activeTabId)
+    }, [tabs.length, activeTabId, closeShellTab]),
+  })
 
   useCommand({
     commandId: 'spacewave.root.add',

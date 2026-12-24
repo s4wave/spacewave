@@ -194,14 +194,6 @@ function MenuItemRenderer({
   )
 }
 
-function EmptyMenuItem() {
-  return (
-    <MenubarItem disabled variant="dimmed">
-      No items
-    </MenubarItem>
-  )
-}
-
 /** ShellMenuBar renders command access beside the shell tabs, with a touch menu on phones. */
 export function ShellMenuBar() {
   const commands = useCommands()
@@ -264,24 +256,23 @@ export function ShellMenuBar() {
                 const items = node ? sortedGroupedChildren(node.children) : []
                 return (
                   <MenubarSub key={name}>
-                    <MenubarSubTrigger className="pointer-coarse:min-h-11">
+                    <MenubarSubTrigger
+                      disabled={!items.length}
+                      className="pointer-coarse:min-h-11"
+                    >
                       {name}
                     </MenubarSubTrigger>
                     <MenubarSubContent data-phone-menu>
-                      {items.length ? (
-                        items.map((item) =>
-                          isMenuSeparator(item) ? (
-                            <MenubarSeparator key={item.separatorKey} />
-                          ) : (
-                            <MenuItemRenderer
-                              key={item.commandId ?? item.label}
-                              node={item}
-                              onSelectCommand={handleSelectCommand}
-                            />
-                          ),
-                        )
-                      ) : (
-                        <EmptyMenuItem />
+                      {items.map((item) =>
+                        isMenuSeparator(item) ? (
+                          <MenubarSeparator key={item.separatorKey} />
+                        ) : (
+                          <MenuItemRenderer
+                            key={item.commandId ?? item.label}
+                            node={item}
+                            onSelectCommand={handleSelectCommand}
+                          />
+                        ),
                       )}
                     </MenubarSubContent>
                   </MenubarSub>
@@ -303,30 +294,25 @@ export function ShellMenuBar() {
             const items = node ? sortedGroupedChildren(node.children) : []
             return (
               <MenubarMenu key={name}>
-                <MenubarTrigger asChild>
+                <MenubarTrigger asChild disabled={!items.length}>
                   <button
                     type="button"
-                    className="rounded-menu-button text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover data-[state=open]:text-topbar-button-text-hi data-[state=open]:bg-pulldown-hover text-topbar-menu ui-text-shadow flex h-5 items-center justify-center px-1.75 whitespace-nowrap transition-colors"
+                    className="rounded-menu-button text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover data-[state=open]:text-topbar-button-text-hi data-[state=open]:bg-pulldown-hover text-topbar-menu ui-text-shadow flex h-5 items-center justify-center px-1.75 whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40"
                   >
                     {name}
                   </button>
                 </MenubarTrigger>
                 <MenubarContent align="start">
-                  {items.length ? (
-                    items.map((item) => {
-                      if (isMenuSeparator(item)) {
-                        return <MenubarSeparator key={item.separatorKey} />
-                      }
-                      return (
-                        <MenuItemRenderer
-                          key={item.commandId ?? item.label}
-                          node={item}
-                          onSelectCommand={handleSelectCommand}
-                        />
-                      )
-                    })
-                  ) : (
-                    <EmptyMenuItem />
+                  {items.map((item) =>
+                    isMenuSeparator(item) ? (
+                      <MenubarSeparator key={item.separatorKey} />
+                    ) : (
+                      <MenuItemRenderer
+                        key={item.commandId ?? item.label}
+                        node={item}
+                        onSelectCommand={handleSelectCommand}
+                      />
+                    ),
                   )}
                 </MenubarContent>
               </MenubarMenu>

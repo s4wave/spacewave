@@ -29,6 +29,7 @@ interface BuiltinCommandMocks {
   openPathInActiveTabset: (path: string, opts: ShellTabOpenOptions) => void
   appPath: string
   setAppPath: (path: string) => void
+  closeShellTab: (tabId: string) => void
   tabs: { id: string; path: string }[]
   cheatSheets: CheatSheetProps[]
 }
@@ -103,6 +104,7 @@ vi.mock('@s4wave/app/shell-tab-context.js', () => ({
     tabs: builtinCommandMocks.tabs,
     activeTabId: 'home',
     openPathInActiveTabset: builtinCommandMocks.openPathInActiveTabset,
+    closeShellTab: builtinCommandMocks.closeShellTab,
     resetShellTabs: builtinCommandMocks.resetShellTabs,
   }),
 }))
@@ -126,6 +128,7 @@ describe('BuiltinCommands', () => {
       addRootAlias: vi.fn(),
       resetShellTabs: vi.fn(),
       openPathInActiveTabset: vi.fn(),
+      closeShellTab: vi.fn(),
       appPath: '/',
       setAppPath: vi.fn(),
       tabs: [{ id: 'home', path: '/' }],
@@ -208,6 +211,39 @@ describe('BuiltinCommands', () => {
     )
     expect(builtinCommandMocks.setAppPath).not.toHaveBeenCalled()
   })
+  it('opens a new tab on the page of the session the person is in', () => {
+    builtinCommandMocks.tabs = [{ id: 'home', path: '/u/3/so/space/-/files' }]
+    render(<BuiltinCommands />)
+
+    const command = findCommand('spacewave.shell.new-tab')
+    expect(command).toMatchObject({ menuPath: 'File/New Tab' })
+    command?.handler({})
+
+    expect(builtinCommandMocks.openPathInActiveTabset).toHaveBeenCalledWith(
+      '/u/3',
+      { afterTabId: 'home' },
+    )
+  })
+
+  it('closes the active tab and never the last one', () => {
+    const view = render(<BuiltinCommands />)
+    expect(findCommand('spacewave.shell.close-tab')).toMatchObject({
+      menuPath: 'File/Close Tab',
+      enabled: false,
+    })
+    view.unmount()
+
+    builtinCommandMocks.commands = []
+    builtinCommandMocks.tabs = [
+      { id: 'home', path: '/' },
+      { id: 'docs', path: '/docs' },
+    ]
+    render(<BuiltinCommands />)
+    findCommand('spacewave.shell.close-tab')?.handler({})
+
+    expect(builtinCommandMocks.closeShellTab).toHaveBeenCalledWith('home')
+  })
+
   it('exposes a visible Shell reset command through the menu owner', () => {
     render(<BuiltinCommands />)
 
