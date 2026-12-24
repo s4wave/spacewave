@@ -14,7 +14,7 @@ import { LuArrowUpRight } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { Press } from '@s4wave/web/ui/Press.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import { Fold } from '@s4wave/web/ui/Fold.js'
 import { Shimmer } from '@s4wave/web/ui/Shimmer.js'
 
@@ -152,7 +152,7 @@ export function CredentialSetup({
         className,
       )}
     >
-      <div className="flex min-h-11 items-center gap-2.5 px-4 pt-3">
+      <div className="flex min-h-10 items-center gap-2.5 px-3 pt-3">
         {logo ? (
           <span
             aria-hidden
@@ -168,7 +168,7 @@ export function CredentialSetup({
           {connected ? connectedTitle : title}
         </h3>
         {connected && onReplace ? (
-          <Press label="Replace keys" showLabel="always" onClick={onReplace} />
+          <CardButton label="Replace keys" onClick={onReplace} />
         ) : !connected && link ? (
           <a
             href={link.href}
@@ -186,7 +186,7 @@ export function CredentialSetup({
         <div
           role="group"
           aria-label={title}
-          className="flex flex-col gap-3.5 p-4"
+          className="flex flex-col gap-3 p-3"
         >
           {fields.map((f) => {
             const fid = `${id}-${f.key}`
@@ -266,12 +266,11 @@ export function CredentialSetup({
               </span>
             ) : null}
             {onCancel && !busy ? (
-              <Press label="Cancel" showLabel="always" onClick={onCancel} />
+              <CardButton label="Cancel" onClick={onCancel} />
             ) : null}
-            <Press
+            <CardButton
               label={connect}
-              showLabel="always"
-              primary
+              rank="primary"
               aria-disabled={busy || undefined}
               onClick={submit}
               className={cn(busy && 'opacity-50')}
@@ -281,7 +280,7 @@ export function CredentialSetup({
       </Fold>
 
       <Fold open={connected}>
-        <dl className="m-0 flex flex-col gap-2 px-4 pt-2 pb-4 text-xs">
+        <dl className="m-0 flex flex-col gap-2 px-3 pt-2 pb-3 text-xs">
           {fields.map((f) => (
             <div
               key={f.key}

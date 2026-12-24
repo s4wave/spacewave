@@ -15,7 +15,7 @@ import { LuCheck, LuChevronDown, LuChevronUp } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { Press } from '@s4wave/web/ui/Press.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import { Shimmer } from '@s4wave/web/ui/Shimmer.js'
 
 import {
@@ -163,10 +163,9 @@ function Bar({
         }
       />
       {sends ? (
-        <Press
+        <CardButton
           label="Send"
-          showLabel="always"
-          primary
+          rank="primary"
           className="ml-auto"
           disabled={!canSend}
           onClick={onSend}
@@ -335,9 +334,7 @@ function Footer({
         <span className="min-w-0 truncate" title={ask.failure}>
           Not sent{ask.failure ? `: ${ask.failure}` : ''}
         </span>
-        {retry ? (
-          <Press label="Try again" showLabel="always" onClick={retry} />
-        ) : null}
+        {retry ? <CardButton label="Try again" onClick={retry} /> : null}
       </span>
     )
   }
@@ -381,9 +378,10 @@ function Counter({
 }) {
   return (
     <span className="text-foreground-alt flex shrink-0 items-center gap-0.5">
-      <Press
+      <CardButton
         label="Previous question"
-        showLabel="never"
+        rank="quiet"
+        iconOnly
         icon={<LuChevronUp className="size-3.5" />}
         disabled={at <= 0}
         onClick={() => onGo(at - 1)}
@@ -391,9 +389,10 @@ function Counter({
       <span className="inline-flex items-center text-xs font-medium tabular-nums">
         <RollingDigits value={`${at + 1} / ${count}`} />
       </span>
-      <Press
+      <CardButton
         label="Next question"
-        showLabel="never"
+        rank="quiet"
+        iconOnly
         icon={<LuChevronDown className="size-3.5" />}
         disabled={at >= count - 1}
         onClick={() => onGo(at + 1)}

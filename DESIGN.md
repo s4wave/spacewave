@@ -203,6 +203,12 @@ components:
     typography: '{typography.control-sm}'
     rounded: '{rounded.menu-button}'
     padding: 8px 8px
+  card-button:
+    backgroundColor: '{colors.background-card}'
+    textColor: '{colors.foreground}'
+    typography: '{typography.control-sm}'
+    rounded: '{rounded.editor}'
+    padding: 0px 12px
   primary-action:
     backgroundColor: '{colors.background-card}'
     textColor: '{colors.brand}'
@@ -991,6 +997,17 @@ description.
 - Text `text-xs`; icons `h-3.5 w-3.5` or `h-4 w-4`.
 - Wrap action buttons in tooltips when icon-only or when the action is not
   self-evident.
+
+### Card Button
+
+**`card-button`** is a card's action, `CardButton` in `web/ui`.
+
+- 28px tall with a 6px corner and a border at every rank, so ranks line up.
+- `primary` tints with the brand, at most one a card. `secondary`, the default,
+  looks like a button at rest. `quiet` is for icons and Undo.
+- The cards that use it, `ApprovalCard`, `ApprovalExpired` and
+  `CredentialSetup`, inset their content 12px.
+- A bar keeps the 24px `Press`.
 
 ### Primary Action
 

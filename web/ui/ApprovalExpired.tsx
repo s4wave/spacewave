@@ -9,7 +9,7 @@ import { LuCheck, LuClock, LuCornerDownLeft, LuX } from 'react-icons/lu'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { Press } from '@s4wave/web/ui/Press.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import { Shimmer } from '@s4wave/web/ui/Shimmer.js'
 
 /**
@@ -104,7 +104,7 @@ export function ApprovalExpired({
     return (
       <Folded approved={status === 'approved'} text={answered ?? title}>
         {onUndo ? (
-          <Press label="Undo" showLabel="always" onClick={onUndo} />
+          <CardButton label="Undo" rank="quiet" onClick={onUndo} />
         ) : null}
       </Folded>
     )
@@ -153,7 +153,7 @@ export function ApprovalExpired({
 
         <div
           aria-live="polite"
-          className="flex min-h-10 min-w-0 items-center justify-between gap-2 px-3 pb-2"
+          className="flex min-h-10 min-w-0 items-center justify-between gap-2 px-3 pb-3"
         >
           <div className="text-foreground-alt/72 min-w-0 truncate text-xs">
             {lapsed ? (
@@ -259,12 +259,11 @@ function Strip({
 // Ways are a lapsed ask's ways on, the first one primary.
 function Ways({ actions }: { actions?: ApprovalAction[] }) {
   return actions?.map((a, i) => (
-    <Press
+    <CardButton
       key={a.label}
       icon={a.icon}
       label={a.label}
-      showLabel="always"
-      primary={i === 0}
+      rank={i === 0 ? 'primary' : 'secondary'}
       onClick={a.onClick}
     />
   ))
@@ -283,19 +282,13 @@ function Answer({
   return (
     <>
       {onDecline ? (
-        <Press
-          label="Decline"
-          showLabel="always"
-          disabled={!open}
-          onClick={onDecline}
-        />
+        <CardButton label="Decline" disabled={!open} onClick={onDecline} />
       ) : null}
       {onApprove ? (
-        <Press
+        <CardButton
           icon={<LuCornerDownLeft aria-hidden className="size-3 opacity-60" />}
           label="Approve"
-          showLabel="always"
-          primary
+          rank="primary"
           disabled={!open}
           aria-keyshortcuts="Enter"
           onClick={onApprove}

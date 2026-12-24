@@ -71,7 +71,7 @@ export function TableFilters({
             {f.count !== undefined && (
               <span
                 className={cn(
-                  'rounded px-1 text-[11px] tabular-nums',
+                  'rounded px-1 text-xs tabular-nums',
                   on
                     ? 'bg-foreground/8 text-foreground-alt'
                     : 'text-foreground-alt/70',

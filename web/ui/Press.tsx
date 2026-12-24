@@ -1,5 +1,5 @@
-// Press is the dense 24px button of a bar or card: GLaDOS's viewer bars
-// introduced it, and the ported Beautiful UI cards draw their actions with it.
+// Press is the dense 24px button of a bar. GLaDOS's viewer bars introduced it.
+// A card's actions use CardButton.
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '@s4wave/web/style/utils.js'
