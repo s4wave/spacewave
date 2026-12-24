@@ -68,13 +68,14 @@ func newOverlayFSCursor(
 // CheckReleased checks if the fs cursor is currently released. A cursor whose
 // entry changed since it was resolved reports released, so the inode holding
 // it releases it and looks the entry up again. It does not release itself:
-// an operation in flight may still be using its layers.
+// an operation in flight may still be using its layers. No change replaces the
+// layers of the root, and no parent could look it up again.
 func (c *OverlayFSCursor) CheckReleased() bool {
 	// Check the flag, then the path changes since the layers were resolved.
 	if c == nil || c.released.Load() {
 		return true
 	}
-	if c.mark.Changed(&c.state.changes, c.path) {
+	if c.parent != nil && c.mark.Changed(&c.state.changes, c.path) {
 		return true
 	}
 	if c.lower != nil && c.lower.CheckReleased() {
