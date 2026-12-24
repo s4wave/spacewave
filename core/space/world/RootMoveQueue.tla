@@ -6,9 +6,14 @@
 \* time, as an upload's stage does. Each may have a candidate World (kind):
 \* none; kept in memory ("mem"), whose turn moves no root; spilled to its
 \* overflow stage ("ovf"), which holds the spilled page until the admission
-\* leaves the queue; or drained to its writer's stage before Admit ("staged"),
+\* leaves the queue; drained to its writer's stage before Admit ("staged"),
 \* which holds the page until the transaction's retirement right after the
-\* turn. A candidate's graph is its own page, p when it names p, and, for b
+\* turn; or built from a write that ran on a fork ("fork"), whose payload the
+\* fork drained to its own stage before the commit took the turn. Only that
+\* stage holds the payload. It outlives the turn, but a commit whose durability
+\* wait ends early releases it while the admission is still queued. The
+\* candidate reports the fork's drain as its own, so it is handled as a staged
+\* one. A candidate's graph is its own page, p when it names p, and, for b
 \* with share, the graph of a's candidate its pages reach.
 \*
 \* An admission's turn joins the queue, then takes rootMtx twice. Its payload
@@ -43,7 +48,9 @@
 \* admission's moves before its writer's stage ends, and StrictPayload makes
 \* the payload move require p held. QueueCommit makes the queue, not the
 \* lander's context, choose a landing's commit mode (F1), and UncancelledLand
-\* makes a landing in the turn end landed or dropped (F2).
+\* makes a landing in the turn end landed or dropped (F2). ForkStaged reports a
+\* fork's drain on the candidate, and ForkOutlivesTurn keeps the fork open until
+\* its commit's turn is over.
 
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -56,6 +63,8 @@ LandNow == TRUE
 StrictPayload == TRUE
 QueueCommit == TRUE
 UncancelledLand == TRUE
+ForkStaged == TRUE
+ForkOutlivesTurn == TRUE
 
 
 A == "a"
@@ -65,8 +74,10 @@ Pred == [x \in Admissions |-> IF x = B THEN A ELSE "none"]
 O == [x \in Admissions |-> "o" \o x]
 W == [x \in Admissions |-> "w" \o x]
 C == [x \in Admissions |-> "c" \o x]
+F == [x \in Admissions |-> "f" \o x]
 Blocks == {"p"} \cup {O[x] : x \in Admissions} \cup {W[x] : x \in Admissions}
-Kinds == {"none", "mem", "ovf", "staged"}
+          \cup {F[x] : x \in Admissions}
+Kinds == {"none", "mem", "ovf", "staged", "fork"}
 Turn == {"begun", "half", "pushed", "landing"}
 
 \* landed is a ghost: it marks an owner once all its moves landed unfailed.
@@ -77,12 +88,16 @@ vars == <<phase, kind, pay, share, base, reg, err, writer, ext, queue,
 
 Own(x) == CASE kind[x] = "ovf" -> {O[x]}
           [] kind[x] = "staged" -> {W[x]}
+          [] kind[x] = "fork" -> {F[x]}
           [] OTHER -> {}
 Pay(x) == IF pay[x] THEN {"p"} ELSE {}
 GraphA == Own(A) \cup Pay(A)
 Graph(x) == IF x = A THEN GraphA
             ELSE Own(B) \cup Pay(B) \cup (IF share /\ base[B] THEN GraphA ELSE {})
-HasCand(x) == kind[x] \in {"ovf", "staged"}
+\* Staged is Candidate.Staged. ForkPay is the payload only x's fork holds.
+Staged(x) == kind[x] = "staged" \/ (kind[x] = "fork" /\ ForkStaged)
+HasCand(x) == kind[x] = "ovf" \/ Staged(x)
+ForkPay(x) == IF kind[x] = "fork" THEN {F[x]} ELSE {}
 
 Queued == UNION {queue[i].blocks : i \in 1..Len(queue)}
 Owns(q, x) == \E i \in 1..Len(q) : q[i].owner = x
@@ -94,6 +109,7 @@ OvHeld(x) == /\ kind[x] = "ovf" /\ ~err[x]
 Held(b) == \/ b \in durable
            \/ b = "p" /\ ext
            \/ \E x \in Admissions : b = W[x] /\ kind[x] = "staged" /\ writer[x]
+           \/ \E x \in Admissions : b = F[x] /\ kind[x] = "fork" /\ writer[x]
            \/ \E x \in Admissions : b = O[x] /\ OvHeld(x)
            \/ \E x \in Admissions : C[x] \in durable /\ b \in Graph(x)
 
@@ -156,7 +172,7 @@ Push(x, m, next) ==
   THEN Fail(x) /\ UNCHANGED <<queue>>
   ELSE phase' = [phase EXCEPT ![x] = next] /\ queue' = queue \o m
 
-Direct(x) == kind[x] = "staged" /\ ~StagedThroughQueue
+Direct(x) == Staged(x) /\ ~StagedThroughQueue
 
 \* Begin takes the turn at the writer head: a's pending candidate while a is
 \* undecided.
@@ -171,8 +187,8 @@ Begin(x) == /\ phase[x] = "idle"
 \* the payload scope reads the view and pushes or borrows.
 PayloadScope(x) ==
   LET inherited == InheritBase /\ base[x] /\ err[Pred[x]]
-      need == pay[x] /\ "p" \notin durable \cup Queued
-      m == IF need THEN <<[owner |-> x, blocks |-> {"p"}, strict |-> StrictPayload]>>
+      need == (Pay(x) \cup ForkPay(x)) \ (durable \cup Queued)
+      m == IF need # {} THEN <<[owner |-> x, blocks |-> need, strict |-> StrictPayload]>>
            ELSE <<>>
   IN /\ phase[x] = "begun"
      /\ reg' = [reg EXCEPT ![x] = TRUE]
@@ -180,10 +196,10 @@ PayloadScope(x) ==
      /\ IF inherited
         THEN Fail(x) /\ err' = [err EXCEPT ![x] = TRUE]
              /\ UNCHANGED <<queue, durable, unflushed>>
-        ELSE IF need /\ ~Held("p")
+        ELSE IF \E b \in need : ~Held(b)
         THEN Fail(x) /\ UNCHANGED <<err, queue, durable, unflushed>>
         ELSE IF Direct(x)
-        THEN IF need THEN LandIn(x, {"p"}, StrictPayload, "half")
+        THEN IF need # {} THEN LandIn(x, need, StrictPayload, "half")
              ELSE /\ phase' = [phase EXCEPT ![x] = "half"]
                   /\ UNCHANGED <<err, queue, durable, unflushed>>
         ELSE Push(x, m, "half") /\ UNCHANGED <<err, durable, unflushed>>
@@ -208,7 +224,7 @@ Depend(x) ==
   /\ IF err[x]
      THEN Fail(x) /\ UNCHANGED <<queue>>
      ELSE /\ phase' = [phase EXCEPT ![x] =
-                         IF kind[x] = "staged" /\ StagedThroughQueue /\ LandNow
+                         IF Staged(x) /\ StagedThroughQueue /\ LandNow
                          THEN "landing" ELSE "queued"]
           /\ queue' = IF Markers /\ queue # <<>> /\ queue[Len(queue)].owner # x
                       THEN Append(queue, [owner |-> x, blocks |-> {}, strict |-> FALSE])
@@ -230,8 +246,11 @@ CancelLand(x) ==
   /\ UNCHANGED <<kind, pay, share, base, reg, err, writer, ext, queue, durable,
                  unflushed, freed>>
 
-\* drainRetirement ends the writer's stage once the turn is over.
-EndTurn(x) == /\ writer[x] /\ phase[x] \notin {"idle"} \cup Turn
+\* drainRetirement ends the writer's stage once the turn is over. A fork's
+\* releaseFork runs when its commit returns, which is later still.
+EndTurn(x) == /\ writer[x]
+              /\ \/ phase[x] \notin {"idle"} \cup Turn
+                 \/ ~ForkOutlivesTurn /\ kind[x] = "fork" /\ phase[x] # "idle"
               /\ writer' = [writer EXCEPT ![x] = FALSE]
               /\ UNCHANGED <<phase, kind, pay, share, base, reg, err, ext,
                              queue, durable, unflushed, freed>>
@@ -305,4 +324,10 @@ DurableGraphWhole == \A x \in Admissions : C[x] \in durable => Graph(x) \cap fre
 \* A drop never fails an owner whose moves all landed: it relies only on
 \* durable roots, so its state write proceeds.
 LandedKept == \A x \in Admissions : landed[x] => ~err[x]
+
+\* An admission no drop failed keeps its own blocks until its state is written,
+\* so none fails because the stage holding them ended first. An outside stage
+\* that holds p may end at any time, and the strict move then refuses the write.
+OwnBlocksKept == \A x \in Admissions :
+  phase[x] \in Turn \cup {"queued"} /\ ~err[x] => Own(x) \cap freed = {}
 ====

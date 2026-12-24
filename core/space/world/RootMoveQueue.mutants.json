@@ -71,7 +71,7 @@
         "LandNow == FALSE"
       ]
     ],
-    "expect": "DurableGraphWhole"
+    "expect": "OwnBlocksKept"
   },
   {
     "name": "LoosePayload: the payload move does not require its block held",
@@ -132,5 +132,25 @@
       ]
     ],
     "expect": "DurableGraphWhole"
+  },
+  {
+    "name": "ForkUnmarked: a candidate does not report the drain of the fork it came from, so its moves stay queued past the fork",
+    "replace": [
+      [
+        "ForkStaged == TRUE",
+        "ForkStaged == FALSE"
+      ]
+    ],
+    "expect": "OwnBlocksKept"
+  },
+  {
+    "name": "ForkEndsEarly: the fork's stage ends before its commit's moves land",
+    "replace": [
+      [
+        "ForkOutlivesTurn == TRUE",
+        "ForkOutlivesTurn == FALSE"
+      ]
+    ],
+    "expect": "OwnBlocksKept"
   }
 ]

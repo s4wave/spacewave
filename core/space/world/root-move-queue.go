@@ -31,9 +31,11 @@ import (
 // that root commits no later than the state write that queues the operation.
 // The writer's stage ends with the transaction's retirement, before the
 // durable step, so an admission whose candidate it holds pages of (Staged)
-// lands its queued moves before its turn ends. The overflow stage lasts until
-// the admission's newest move lands or is dropped. A sweep keeps the pages the
-// queued moves reach.
+// lands its queued moves before its turn ends. A payload that a fork drained
+// to its own stage counts as such a page: that stage ends when the fork's
+// commit returns, which a durability deadline can bring before the durable
+// step. The overflow stage lasts until the admission's newest move lands or is
+// dropped. A sweep keeps the pages the queued moves reach.
 // opQueue.execute lands an admission's moves before it writes the state, and
 // a queued move that requires its blocks held keeps RequireHeld, so a block
 // freed after the turn's check refuses the landing and fails the admission
@@ -52,8 +54,8 @@ import (
 // included, which land at once through landFor. So no landing stores a move
 // whose holds a drop released. depend ends the turn: it queues an empty marker
 // move behind the moves the owner's turn saw, so its durable step lands them
-// first. RootMoveQueue.tla models it as DurableStateHolds, DurableGraphWhole
-// and LandedKept.
+// first. RootMoveQueue.tla models it as DurableStateHolds, DurableGraphWhole,
+// LandedKept and OwnBlocksKept.
 //
 // Locks: rootMtx, then landMtx, then mtx. A lander holds landMtx across the
 // store's SetRoots and never needs rootMtx, so a turn that queues a move under
