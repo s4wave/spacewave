@@ -119,8 +119,10 @@ func refusal(ctx context.Context) error {
 
 // WatchListedParticipants calls changed after each change that may alter what
 // AuthorizeListedParticipant answers: a change of the list, or of a listed
-// object's config. It holds each listed object mounted until the list changes
-// or ctx ends, and returns when ctx ends.
+// object's config. It also calls changed each time it starts to watch a list,
+// since a config may have changed while the objects mounted. It holds each
+// listed object mounted until the list changes or ctx ends, and returns when
+// ctx ends.
 func WatchListedParticipants(ctx context.Context, lists ccontainer.Watchable[*SharedObjectList], mount MountListedObject, changed func()) error {
 	for {
 		// Watch the config of each object the current list contains.
@@ -132,11 +134,21 @@ func WatchListedParticipants(ctx context.Context, lists ccontainer.Watchable[*Sh
 			if err != nil || host == nil {
 				continue
 			}
+			states, releaseStates, err := host.GetSOStateCtr(watchCtx, nil)
+			if err != nil {
+				release()
+				continue
+			}
+			held := states.GetValue()
 			wg.Go(func() {
 				defer release()
-				watchHostConfig(watchCtx, host, changed)
+				defer releaseStates()
+				watchConfig(watchCtx, states, held, changed)
 			})
 		}
+
+		// Report whatever changed before the watches read their first states.
+		changed()
 
 		// Restart on a list change, which may drop an object's members.
 		_, err := lists.WaitValueChange(ctx, list, nil)
@@ -149,27 +161,18 @@ func WatchListedParticipants(ctx context.Context, lists ccontainer.Watchable[*Sh
 	}
 }
 
-// watchHostConfig calls changed after each change of host's config until ctx
-// ends. A state change that keeps the config, such as a new operation, is
-// not reported.
-func watchHostConfig(ctx context.Context, host *SOHost, changed func()) {
-	// Follow the host's state from the value it holds now.
-	states, release, err := host.GetSOStateCtr(ctx, nil)
-	if err != nil {
-		return
-	}
-	defer release()
-	state := states.GetValue()
-
-	// Report each change of the config.
+// watchConfig calls changed after each change of the config in states since
+// held, until ctx ends. A state change that keeps the config, such as a new
+// operation, is not reported.
+func watchConfig(ctx context.Context, states ccontainer.Watchable[*SOState], held *SOState, changed func()) {
 	for {
-		next, err := states.WaitValueChange(ctx, state, nil)
+		next, err := states.WaitValueChange(ctx, held, nil)
 		if err != nil {
 			return
 		}
-		if !next.GetConfig().EqualVT(state.GetConfig()) {
+		if !next.GetConfig().EqualVT(held.GetConfig()) {
 			changed()
 		}
-		state = next
+		held = next
 	}
 }
