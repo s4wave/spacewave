@@ -19,8 +19,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// DeferredRootMoveEnv selects, when set to "on" at open, admission root moves
-// that land in the admission's durable step instead of the committer's turn.
+// DeferredRootMoveEnv selects the Spaces whose admission root moves land in the
+// admission's durable step instead of the committer's turn. It is read when a
+// Space opens, as switchedOn describes.
 const DeferredRootMoveEnv = "SPACEWAVE_WORLD_DEFERRED_ROOT_MOVE"
 
 // Adapter implements the Space's replay body and World authority.
@@ -160,7 +161,7 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 			retained:         newRetainedHold(),
 		},
 		forkWrites:      !opts.transient && switchedOn(os.Getenv(ForkedWritesEnv), so.GetSharedObjectID()),
-		deferMoves:      !opts.transient && os.Getenv(DeferredRootMoveEnv) == "on",
+		deferMoves:      !opts.transient && switchedOn(os.Getenv(DeferredRootMoveEnv), so.GetSharedObjectID()),
 		fences:          make(map[string]*spaceFence),
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),

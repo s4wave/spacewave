@@ -270,9 +270,12 @@ func TestSetRootReplaysAboveStoredWorld(t *testing.T) {
 // holds, and the moves either land or are lost as in a crash.
 func TestSetRootNeverDurableUnheld(t *testing.T) {
 	t.Run("abandoned", testSetRootAbandoned)
-	t.Run("power cut", testSetRootPowerCut)
-	t.Run("deferred land", func(t *testing.T) { testSetRootDeferred(t, false) })
-	t.Run("deferred crash", func(t *testing.T) { testSetRootDeferred(t, true) })
+	t.Run("power cut", func(t *testing.T) { testSetRootPowerCut(t, false) })
+	t.Run("power cut forked deferred", func(t *testing.T) { testSetRootPowerCut(t, true) })
+	t.Run("deferred land", func(t *testing.T) { testSetRootDeferred(t, false, false) })
+	t.Run("deferred crash", func(t *testing.T) { testSetRootDeferred(t, true, false) })
+	t.Run("deferred land forked", func(t *testing.T) { testSetRootDeferred(t, false, true) })
+	t.Run("deferred crash forked", func(t *testing.T) { testSetRootDeferred(t, true, true) })
 	t.Run("deferred borrowed payload", func(t *testing.T) { testSetRootDeferredBorrowed(t, "off") })
 	t.Run("deferred borrowed payload expected", func(t *testing.T) { testSetRootDeferredBorrowed(t, "on") })
 }
@@ -282,11 +285,15 @@ func TestSetRootNeverDurableUnheld(t *testing.T) {
 // released, frees every block nothing holds, then lets the moves land, or
 // with crash drops them unstored and remounts. Every stored operation's roots
 // must be stored after another collection. A landed write must read back
-// whole, and a crashed one must leave no object.
-func testSetRootDeferred(t *testing.T, crash bool) {
+// whole, and a crashed one must leave no object. With forked the writes run
+// on forks.
+func testSetRootDeferred(t *testing.T, crash, forked bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	t.Setenv(space_world.DeferredRootMoveEnv, "on")
+	if forked {
+		ctx = forkWrites(ctx, t)
+	}
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, maxPending: 4096, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()
@@ -366,6 +373,17 @@ func testSetRootDeferred(t *testing.T, crash bool) {
 	if !queued.Load() {
 		t.Fatal("no admission queued a root move")
 	}
+	if held := forkOutcomes(f)[3]; forked && held != 0 {
+		t.Fatalf("%d writes held the slot, want every write on a fork", held)
+	}
+}
+
+// forkWrites turns forked writes on for the Spaces t opens, and returns ctx
+// marked as a remote client's that reruns its writes.
+func forkWrites(ctx context.Context, t *testing.T) context.Context {
+	t.Helper()
+	t.Setenv(space_world.ForkedWritesEnv, "on")
+	return world.WithReruns(world.WithWriterLease(ctx), true)
 }
 
 // collectDecoy stores a block only a released stage held, collects, and
@@ -654,10 +672,15 @@ func testSetRootAbandoned(t *testing.T) {
 // commit, so the write must report its outcome unknown rather than stored.
 // The cuts end at the first write that makes no call at its cut point. At least
 // one cut must lose a write after its hold, or the run did not test the
-// window the ordering closes.
-func testSetRootPowerCut(t *testing.T) {
+// window the ordering closes. With forked the writes run on forks and their
+// root moves land in the durable step.
+func testSetRootPowerCut(t *testing.T, forked bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
+	if forked {
+		t.Setenv(space_world.DeferredRootMoveEnv, "on")
+		ctx = forkWrites(ctx, t)
+	}
 	lookup := optypes.LookupWorldOp
 	dev := device.NewMemory()
 	f := newAdapterFixtureOn(t, fixtureOpts{dev: dev, frees: true, opTypes: &space_world.OpTypes{Lookup: lookup}})
