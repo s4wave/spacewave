@@ -242,7 +242,9 @@ func (h *IsoJsHost) ExecutePlugin(
 	// live is a stop cause and cancels the run.
 	var stop stopCause
 	var producers sync.WaitGroup
+	accepted := make(chan struct{})
 	producers.Go(func() {
+		defer close(accepted)
 		err := plugin_host.AcceptHostCalls(ctx, muxedConn, hostMux, &producers)
 		if ctx.Err() == nil {
 			stop.set(err)
@@ -291,7 +293,6 @@ func (h *IsoJsHost) ExecutePlugin(
 		"BLDR_SCRIPT_PATH":       scriptPath,
 		"BLDR_PLUGIN_START_INFO": pluginStartInfoB64,
 	}, stdout, stderr, outWrite)
-	defer rt.close()
 
 	// Pump incoming yamux bytes from stdinRead into rt.stdinCh.
 	producers.Go(func() {
@@ -305,8 +306,6 @@ func (h *IsoJsHost) ExecutePlugin(
 				case rt.stdinCh <- chunk:
 				case <-ctx.Done():
 					return
-				case <-rt.doneCh:
-					return
 				}
 			}
 			if readErr != nil {
@@ -316,31 +315,40 @@ func (h *IsoJsHost) ExecutePlugin(
 		}
 	})
 
-	// Interrupt IsoJS immediately if ctx cancels.
+	// Interrupt IsoJS immediately if ctx cancels, until the plugin has ended.
+	ended := make(chan struct{})
 	watcherDone := make(chan struct{})
 	go func() {
 		defer close(watcherDone)
 		select {
 		case <-ctx.Done():
 			sess.Interrupt()
-		case <-rt.doneCh:
+		case <-ended:
 		}
 	}()
 	defer func() {
-		rt.close()
+		close(ended)
 		<-watcherDone
 	}()
 
-	// Boot the plugin by importing the embedded ES module boot harness.
-	// A stream error latched first keeps its cause.
-	if _, err := sess.ImportModule(ctx, BootScriptPath); err != nil {
-		stop.set(runResult(ctx, "isojs boot", err, stderr))
+	// Latch the plugin's own outcome. The transport marks itself closed before
+	// it closes the pipes, so when a plugin fails on a closed transport, the
+	// transport's error came first: wait for the accept loop to latch it.
+	finish := func(stage string, err error) error {
+		if err != nil && muxedConn.IsClosed() {
+			<-accepted
+		}
+		stop.set(runResult(ctx, stage, err, stderr))
 		return stop.err
 	}
 
+	// Boot the plugin by importing the embedded ES module boot harness.
+	if _, err := sess.ImportModule(ctx, BootScriptPath); err != nil {
+		return finish("isojs boot", err)
+	}
+
 	// Run the event loop until exit, error, EOF, or context cancellation.
-	stop.set(runResult(ctx, "isojs event loop", rt.runEventLoop(ctx), stderr))
-	return stop.err
+	return finish("isojs event loop", rt.runEventLoop(ctx))
 }
 
 // buildPluginResolver creates a strictly scoped read-only ES module resolver
@@ -389,14 +397,6 @@ func buildPluginResolver(distFS, assetsFS, webPkgsFS fs.FS) engine.ModuleResolve
 	}
 }
 
-type timerEntry struct {
-	id       int64
-	fn       vm.Value
-	interval time.Duration
-	timer    *time.Timer
-	canceled bool
-}
-
 type pluginRuntime struct {
 	ctx      context.Context
 	sess     *engine.Session
@@ -409,18 +409,12 @@ type pluginRuntime struct {
 	stdinPending []byte
 	stdinHandler vm.Value
 
-	timerMu     sync.Mutex
-	nextTimerID int64
-	timers      map[int64]*timerEntry
-	timerFireCh chan int64
+	timers timerQueue
 
 	exitOnce sync.Once
 	exitCode int
 	exited   bool
 	exitCh   chan struct{}
-
-	closeOnce sync.Once
-	doneCh    chan struct{}
 }
 
 func newPluginRuntime(
@@ -430,17 +424,14 @@ func newPluginRuntime(
 	stdout, stderr, outWrite io.Writer,
 ) *pluginRuntime {
 	rt := &pluginRuntime{
-		ctx:         ctx,
-		sess:        sess,
-		env:         env,
-		stdout:      stdout,
-		stderr:      stderr,
-		outWrite:    outWrite,
-		stdinCh:     make(chan []byte, 64),
-		timers:      make(map[int64]*timerEntry),
-		timerFireCh: make(chan int64, 64),
-		exitCh:      make(chan struct{}),
-		doneCh:      make(chan struct{}),
+		ctx:      ctx,
+		sess:     sess,
+		env:      env,
+		stdout:   stdout,
+		stderr:   stderr,
+		outWrite: outWrite,
+		stdinCh:  make(chan []byte, 64),
+		exitCh:   make(chan struct{}),
 	}
 	sess.VM().AddRoots(rt.roots)
 	rt.installGlobals()
@@ -451,28 +442,9 @@ func (rt *pluginRuntime) roots(visit func(vm.Value)) {
 	if rt.stdinHandler.Kind != vm.KindUndef {
 		visit(rt.stdinHandler)
 	}
-	rt.timerMu.Lock()
-	for _, te := range rt.timers {
-		if !te.canceled && te.fn.Kind != vm.KindUndef {
-			visit(te.fn)
-		}
+	for _, timer := range rt.timers.pending {
+		visit(timer.fn)
 	}
-	rt.timerMu.Unlock()
-}
-
-func (rt *pluginRuntime) close() {
-	rt.closeOnce.Do(func() {
-		close(rt.doneCh)
-		rt.timerMu.Lock()
-		for id, te := range rt.timers {
-			te.canceled = true
-			if te.timer != nil {
-				te.timer.Stop()
-			}
-			delete(rt.timers, id)
-		}
-		rt.timerMu.Unlock()
-	})
 }
 
 func (rt *pluginRuntime) installGlobals() {
@@ -619,7 +591,7 @@ func (rt *pluginRuntime) installGlobals() {
 		return vm.Ok(vm.UndefValue())
 	}))
 
-	// Register Go-backed timer and interval natives.
+	// Register the timer and interval natives.
 	scheduleTimer := func(interval bool) vm.Value {
 		return rt.sess.RegisterNative("os.setTimer", func(_ *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
 			// Compute timer duration from optional millisecond argument.
@@ -635,42 +607,21 @@ func (rt *pluginRuntime) installGlobals() {
 				dur = time.Millisecond
 			}
 
-			// Allocate timer ID and prepare timer entry.
-			rt.timerMu.Lock()
-			rt.nextTimerID++
-			id := rt.nextTimerID
-			te := &timerEntry{id: id, fn: args[0]}
+			// Queue the timer for the event loop, which runs it when it is due.
+			timer := &pluginTimer{fn: args[0], due: time.Now().Add(dur)}
 			if interval {
-				te.interval = dur
+				timer.interval = dur
 			}
-
-			// Arm a Go timer delivering id to timerFireCh and record it in rt.timers.
-			te.timer = time.AfterFunc(dur, func() {
-				select {
-				case rt.timerFireCh <- id:
-				case <-rt.doneCh:
-				}
-			})
-			rt.timers[id] = te
-			rt.timerMu.Unlock()
+			id := rt.timers.add(timer)
 			return vm.Ok(vm.NumValue(float64(id)))
 		})
 	}
 	clearTimer := rt.sess.RegisterNative("os.clearTimer", func(_ *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
-		// Stop and delete the timer entry if still active.
+		// Drop the timer if it is still pending.
 		if len(args) < 1 || args[0].Kind != vm.KindNum {
 			return vm.Ok(vm.UndefValue())
 		}
-		id := int64(args[0].Num)
-		rt.timerMu.Lock()
-		if te, ok := rt.timers[id]; ok {
-			te.canceled = true
-			if te.timer != nil {
-				te.timer.Stop()
-			}
-			delete(rt.timers, id)
-		}
-		rt.timerMu.Unlock()
+		rt.timers.remove(int64(args[0].Num))
 		return vm.Ok(vm.UndefValue())
 	})
 	v.Define(osID, v.Atoms.Intern("setTimeout"), scheduleTimer(false))
@@ -755,6 +706,8 @@ func (rt *pluginRuntime) runEventLoop(ctx context.Context) error {
 	}
 
 	// Loop until plugin exit, context cancel, stdin EOF with no timers, or error.
+	wake := time.NewTimer(0)
+	defer wake.Stop()
 	for {
 		// Exit immediately if std.exit was called.
 		if rt.exited {
@@ -790,6 +743,13 @@ func (rt *pluginRuntime) runEventLoop(ctx context.Context) error {
 			stdinCh = rt.stdinCh
 		}
 
+		// Wake for the timer that is due first.
+		var timerCh <-chan time.Time
+		if next := rt.timers.first(); next != nil {
+			wake.Reset(time.Until(next.due))
+			timerCh = wake.C
+		}
+
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -801,28 +761,15 @@ func (rt *pluginRuntime) runEventLoop(ctx context.Context) error {
 		case chunk, ok := <-stdinCh:
 			if !ok {
 				stdinOpen = false
-				rt.timerMu.Lock()
-				hasTimers := len(rt.timers) > 0
-				rt.timerMu.Unlock()
-				if !hasTimers {
+				if rt.timers.first() == nil {
 					return nil
 				}
 				continue
 			}
 			rt.stdinPending = append(rt.stdinPending, chunk...)
-		case id := <-rt.timerFireCh:
-			rt.timerMu.Lock()
-			te, ok := rt.timers[id]
-			var fn vm.Value
-			if ok && !te.canceled {
-				fn = te.fn
-				if te.interval > 0 {
-					te.timer.Reset(te.interval)
-				} else {
-					delete(rt.timers, id)
-				}
-			}
-			rt.timerMu.Unlock()
+		case <-timerCh:
+			// Run one timer, so that stdin gets a turn between two of them.
+			fn := rt.timers.fire(time.Now())
 			if fn.Kind == vm.KindUndef {
 				continue
 			}

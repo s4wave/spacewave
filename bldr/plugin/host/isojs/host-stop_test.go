@@ -25,20 +25,17 @@ import (
 )
 
 // hostProducerPattern matches goroutines a plugin invocation starts: the host
-// itself, its timer callbacks, the RPC server and handlers, and the transport.
+// itself, the RPC server and handlers, and the transport.
 var hostProducerPattern = regexp.MustCompile(`bldr/plugin/host/isojs\.|starpc/srpc\.|starpc/mock\.|libp2p/go-yamux`)
 
-// transportTails match transport goroutines their owners do not join and that
-// cannot deliver once ExecutePlugin closed the transport: yamux's RTT ticker
-// waits for CloseChan, yamux's send loop exits after Session.Close closes
-// shutdownCh without joining it, yamux's recv loop makes a no-op close call
-// after Session.Close joined it, and RwcConn's rxPump returns its read error
-// into a packet channel nobody reads. They may run at the return but must exit.
+// transportTails match transport goroutines that their owners do not join and
+// that cannot deliver once ExecutePlugin closed the transport: the ones a yamux
+// session starts, which Session.Close stops without waiting for their return,
+// and RwcConn's rxPump, which returns its read error into a packet channel
+// nobody reads. They may run at the return but must exit.
 var transportTails = []string{
-	"go-yamux/v5.(*Session).startMeasureRTT",
-	"go-yamux/v5.(*Session).send(",
-	"go-yamux/v5.(*Session).close(",
-	"srpc.(*RwcConn).rxPump",
+	"created by github.com/libp2p/go-yamux/v5.newSession",
+	"created by github.com/aperturerobotics/starpc/srpc.NewRwcConn",
 }
 
 // isTransportTail reports whether stack is one of transportTails.
