@@ -277,11 +277,19 @@ func (t *bstoreTracker) runUpload(
 			return context.Cause(ctx)
 		}
 		if err != nil {
-			wb.SetError(err)
+			// A placement that changed during the open says nothing about
+			// the backend.
+			if ctx.Err() == nil {
+				wb.SetError(err)
+			}
 			return err
 		}
 		remote = opened
 		t.swapRemote(remote)
+
+		// Drop the failure of an earlier open. With nothing queued, no
+		// upload follows to clear it.
+		wb.SetError(nil)
 
 		// Read the store's packfile entries now, so the first read it serves
 		// after a start, often a commit holding the World writer, does not
