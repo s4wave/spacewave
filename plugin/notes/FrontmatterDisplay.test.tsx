@@ -53,6 +53,18 @@ describe('FrontmatterDisplay', () => {
     expect(link.closest('a')?.getAttribute('href')).toBe('https://example.com')
   })
 
+  it('does not link a URL with an unsafe scheme', () => {
+    for (const url of [
+      'file:///etc/passwd',
+      'smb://host/share',
+      'javascript:alert(1)',
+    ]) {
+      const { container } = render(<FrontmatterDisplay frontmatter={{ url }} />)
+      expect(container.querySelector('a')).toBeNull()
+      cleanup()
+    }
+  })
+
   it('deduplicates tags and topics', () => {
     render(
       <FrontmatterDisplay

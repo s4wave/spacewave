@@ -2,7 +2,7 @@ import '@s4wave/web/test/happy-dom.js'
 
 import React from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
   CommandFocusContext,
   CommandSurface,
@@ -20,10 +20,12 @@ interface CapturedCommandOptions {
   defaultBindings?: CommandBinding[]
   active?: boolean
   enabled?: boolean
+  handler: () => void
 }
 
 let mockCommands: CommandState[] = []
 const mockInvokeCommand = vi.fn()
+const mockDispatchCommand = vi.fn()
 const capturedCommands = new Map<string, CapturedCommandOptions>()
 
 vi.mock('../../../web/command/command-context.js', () => ({
@@ -41,7 +43,7 @@ vi.mock('@lexical/react/LexicalComposerContext', () => ({
   useLexicalComposerContext: () => [
     {
       update: (fn: () => void) => fn(),
-      dispatchCommand: vi.fn(),
+      dispatchCommand: mockDispatchCommand,
     },
   ],
 }))
@@ -139,7 +141,24 @@ describe('EditorCommandsPlugin', () => {
     cleanup()
     mockCommands = []
     mockInvokeCommand.mockClear()
+    mockDispatchCommand.mockClear()
     capturedCommands.clear()
+  })
+
+  it('asks for the URL before it inserts a link', () => {
+    render(<EditorCommandsPlugin />)
+    act(() => capturedCommands.get('notes.insert.link')?.handler())
+    expect(mockDispatchCommand).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'https://example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply link' }))
+    expect(mockDispatchCommand).toHaveBeenCalledWith(
+      'toggle-link',
+      'https://example.com',
+    )
+    expect(screen.queryByLabelText('URL')).toBeNull()
   })
 
   it('routes CmdOrCtrl+K to insert-link in Lexical focus and palette outside it', () => {

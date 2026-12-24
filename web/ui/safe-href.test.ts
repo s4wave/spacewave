@@ -40,13 +40,41 @@ describe('safeHref', () => {
     expect(safeHref('\x1f\tdata:text/html,x')).toBe('#')
   })
 
+  it('rejects dangerous schemes behind mixed whitespace and controls', () => {
+    expect(safeHref('\u00a0\x01javascript:alert(1)')).toBe('#')
+    expect(safeHref('\ufeff\x01file:///etc/passwd')).toBe('#')
+    expect(safeHref('\x01\u2003\x02\u00a0data:text/html,x')).toBe('#')
+    expect(safeHref('\u00a0\x01java\tscript:alert(1)\x01\u00a0')).toBe('#')
+  })
+
+  it('rejects a URL that names another host without a scheme', () => {
+    expect(safeHref('//evil.com/path')).toBe('#')
+    expect(safeHref('/\\evil.com')).toBe('#')
+    expect(safeHref('\\\\evil.com')).toBe('#')
+    expect(safeHref('\\/evil.com')).toBe('#')
+    expect(safeHref('\\evil')).toBe('#')
+    expect(safeHref('/\t/evil.com')).toBe('#')
+    expect(safeHref('\u00a0\x01//evil.com')).toBe('#')
+  })
+
+  it('rejects a URL the parser cannot read', () => {
+    expect(safeHref('https://')).toBe('#')
+    expect(safeHref('http://[')).toBe('#')
+  })
+
   it('returns the normalized URL for safe inputs', () => {
+    expect(safeHref('\u00a0\x01https://example.com\x01\u00a0')).toBe(
+      'https://example.com',
+    )
+    expect(safeHref('?tag=a#b')).toBe('?tag=a#b')
+    expect(safeHref('#section')).toBe('#section')
     expect(safeHref('ht\ttps://example.com')).toBe('https://example.com')
     expect(safeHref('\x01/blog/post')).toBe('/blog/post')
   })
 
   it('returns # for empty or undefined', () => {
     expect(safeHref(undefined)).toBe('#')
+    expect(safeHref(42)).toBe('#')
     expect(safeHref('')).toBe('#')
     expect(safeHref('   ')).toBe('#')
   })

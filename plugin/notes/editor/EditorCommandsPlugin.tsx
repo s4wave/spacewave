@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getSelection, $isRangeSelection } from 'lexical'
 import { $setBlocksType } from '@lexical/selection'
@@ -9,7 +9,6 @@ import {
   INSERT_ORDERED_LIST_COMMAND,
   INSERT_CHECK_LIST_COMMAND,
 } from '@lexical/list'
-import { TOGGLE_LINK_COMMAND } from '@lexical/link'
 import { INSERT_TABLE_COMMAND } from '@lexical/table'
 import { INSERT_HORIZONTAL_RULE_COMMAND } from '@lexical/react/LexicalHorizontalRuleNode'
 import {
@@ -20,11 +19,14 @@ import {
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
+import { LinkDialog } from './LinkDialog.js'
+
 // EditorCommandsPlugin bridges Lexical formatting operations to the
 // app command system. The plugin is active when a notebook tab is focused.
 export default function EditorCommandsPlugin() {
   const [editor] = useLexicalComposerContext()
   const isTabActive = useIsTabActive()
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
 
   // Headings H1-H4.
   useCommand({
@@ -183,9 +185,7 @@ export default function EditorCommandsPlugin() {
     menuGroup: 53,
     menuOrder: 1,
     active: isTabActive,
-    handler: useCallback(() => {
-      editor.dispatchCommand(TOGGLE_LINK_COMMAND, 'https://')
-    }, [editor]),
+    handler: useCallback(() => setLinkDialogOpen(true), []),
   })
 
   useCommand({
@@ -216,5 +216,5 @@ export default function EditorCommandsPlugin() {
     }, [editor]),
   })
 
-  return null
+  return <LinkDialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen} />
 }

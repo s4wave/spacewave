@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import type { Frontmatter } from './frontmatter.js'
 import { getFrontmatterTags, stripWikiLinks } from './frontmatter.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { safeHref } from '@s4wave/web/ui/safe-href.js'
 import { LuTag, LuUser, LuCalendar, LuExternalLink } from 'react-icons/lu'
 
 interface FrontmatterDisplayProps {
@@ -56,6 +57,7 @@ function FrontmatterByline({
   frontmatter: Frontmatter
 }) {
   const date = frontmatter.published ?? frontmatter.created
+  const source = safeHref(frontmatter.url)
 
   return (
     <>
@@ -73,9 +75,9 @@ function FrontmatterByline({
         </span>
       )}
 
-      {frontmatter.url && (
+      {source !== '#' && (
         <a
-          href={frontmatter.url}
+          href={source}
           target="_blank"
           rel="noopener noreferrer"
           className="text-brand flex items-center gap-1 text-xs hover:underline"

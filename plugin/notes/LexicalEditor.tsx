@@ -25,6 +25,7 @@ import type { Transformer } from '@lexical/markdown'
 import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
 
 import { FocusContextProvider } from '@s4wave/web/command/FocusContext.js'
+import { safeHref } from '@s4wave/web/ui/safe-href.js'
 
 import editorTheme from './editor/theme.js'
 import {
@@ -40,19 +41,9 @@ import SavePlugin from './editor/SavePlugin.js'
 import EditorCommandsPlugin from './editor/EditorCommandsPlugin.js'
 import type { NoteFileFormat } from './note-files.js'
 
-// validateLinkUrl rejects dangerous URL schemes (javascript:, data:, vbscript:).
+// validateLinkUrl reports whether the editor may link text to url.
 function validateLinkUrl(url: string): boolean {
-  const trimmed = url.trim()
-  if (trimmed.length === 0) return false
-  const lower = trimmed.toLowerCase()
-  if (
-    lower.startsWith('javascript:') ||
-    lower.startsWith('data:') ||
-    lower.startsWith('vbscript:')
-  ) {
-    return false
-  }
-  return true
+  return safeHref(url) !== '#'
 }
 
 const ALL_TRANSFORMERS: Transformer[] = [

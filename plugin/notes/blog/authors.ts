@@ -6,6 +6,8 @@ import {
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 
+import { safeHref } from '@s4wave/web/ui/safe-href.js'
+
 import { readFileText } from '../read-file.js'
 
 // AuthorInfo represents a single author's display data.
@@ -23,9 +25,14 @@ export interface AuthorInfo {
 // AuthorRegistry maps author slugs to their display data.
 export type AuthorRegistry = Record<string, AuthorInfo>
 
-// parseAuthorRegistry parses YAML content into an AuthorRegistry.
-// parseAuthorRegistry uses gray-matter to parse YAML by wrapping content in
-// frontmatter delimiters.
+// textField returns a YAML value when it is text. YAML can produce a value of
+// any type for a field that any writer of the Space can edit.
+function textField(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+// parseAuthorRegistry parses YAML content into an AuthorRegistry. It omits a
+// field that is not text, and an avatar whose URL safeHref does not allow.
 export function parseAuthorRegistry(yamlContent: string): AuthorRegistry {
   const parsed: unknown = parseYaml(yamlContent)
   if (!parsed || typeof parsed !== 'object') return {}
@@ -36,11 +43,12 @@ export function parseAuthorRegistry(yamlContent: string): AuthorRegistry {
   )) {
     if (!value || typeof value !== 'object') continue
     const entry = value as Record<string, unknown>
+    const avatar = safeHref(entry.avatar)
     registry[slug] = {
-      name: (entry.name as string) || slug,
-      avatar: entry.avatar as string | undefined,
-      url: entry.url as string | undefined,
-      bio: entry.bio as string | undefined,
+      name: textField(entry.name) ?? slug,
+      avatar: avatar === '#' ? undefined : avatar,
+      url: textField(entry.url),
+      bio: textField(entry.bio),
     }
   }
   return registry

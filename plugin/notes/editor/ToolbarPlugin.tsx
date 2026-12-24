@@ -45,7 +45,7 @@ import {
   LuChevronDown,
 } from 'react-icons/lu'
 
-import { TextInputDialog } from '../NoteDialogs.js'
+import { LinkDialog } from './LinkDialog.js'
 
 type BlockType =
   | 'paragraph'
@@ -220,15 +220,6 @@ function ToolbarPlugin() {
     }
   }, [editor, isLink])
 
-  const confirmLink = useCallback(
-    (url: string) => {
-      if (!/^https?:\/\//i.test(url)) return
-      editor.dispatchCommand(TOGGLE_LINK_COMMAND, url)
-      setLinkDialogOpen(false)
-    },
-    [editor],
-  )
-
   const blockTypeOptions = useMemo(
     () =>
       (Object.keys(BLOCK_TYPE_LABELS) as BlockType[]).filter(
@@ -369,16 +360,7 @@ function ToolbarPlugin() {
           <LuLink className="size-3.5" />
         </button>
       </div>
-      <TextInputDialog
-        open={linkDialogOpen}
-        title="Insert link"
-        label="URL"
-        placeholder="https://example.com"
-        confirmLabel="Apply link"
-        requireValue
-        onOpenChange={setLinkDialogOpen}
-        onConfirm={confirmLink}
-      />
+      <LinkDialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen} />
     </>
   )
 }

@@ -9,7 +9,7 @@ import {
 import { $isLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LuBold, LuItalic, LuCode, LuLink } from 'react-icons/lu'
-import { TextInputDialog } from '../NoteDialogs.js'
+import { LinkDialog } from './LinkDialog.js'
 
 // FloatingToolbarPlugin shows a floating toolbar when text is selected.
 function FloatingToolbarPlugin() {
@@ -118,15 +118,6 @@ function FloatingToolbarPlugin() {
     setLinkDialogOpen(true)
   }, [editor, isLink])
 
-  const confirmLink = useCallback(
-    (url: string) => {
-      if (!/^https?:\/\//i.test(url)) return
-      editor.dispatchCommand(TOGGLE_LINK_COMMAND, url)
-      setLinkDialogOpen(false)
-    },
-    [editor],
-  )
-
   if (!isVisible && !linkDialogOpen) return null
 
   const btnClass =
@@ -190,16 +181,7 @@ function FloatingToolbarPlugin() {
           </button>
         </div>
       )}
-      <TextInputDialog
-        open={linkDialogOpen}
-        title="Insert link"
-        label="URL"
-        placeholder="https://example.com"
-        confirmLabel="Apply link"
-        requireValue
-        onOpenChange={setLinkDialogOpen}
-        onConfirm={confirmLink}
-      />
+      <LinkDialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen} />
     </>
   )
 }

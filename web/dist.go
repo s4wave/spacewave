@@ -399,6 +399,7 @@ import "embed"
 //go:embed ui/path/index.ts
 //go:embed ui/phosphor-icons.tsx
 //go:embed ui/range-slider.tsx
+//go:embed ui/safe-href.ts
 //go:embed ui/search-list.ts
 //go:embed ui/separator.tsx
 //go:embed ui/sheet.tsx

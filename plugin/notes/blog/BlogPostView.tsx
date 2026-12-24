@@ -4,11 +4,24 @@ import Markdown from 'markdown-to-jsx'
 import { LuArrowLeft, LuArrowRight } from 'react-icons/lu'
 
 import { markdownCodeOptions } from '@s4wave/code/markdown.js'
+import { safeHref } from '@s4wave/web/ui/safe-href.js'
 
 import { TagChip } from './TagChip.js'
 import type { BlogPostData } from './types.js'
 import { resolveAuthor, type AuthorRegistry } from './authors.js'
 import './blog-prose.css'
+
+// postMarkdownOptions render a post that any writer of the Space can edit. A
+// link or image keeps its URL only when safeHref allows it, and raw HTML shows
+// as text.
+const postMarkdownOptions = {
+  ...markdownCodeOptions,
+  disableParsingRawHTML: true,
+  sanitizer: (value: string) => {
+    const href = safeHref(value)
+    return href === '#' ? null : href
+  },
+}
 
 // BlogPostViewProps defines the props for BlogPostView.
 interface BlogPostViewProps {
@@ -74,7 +87,7 @@ export function BlogPostView({
 
       {/* Post body */}
       <div className="blog-prose">
-        <Markdown options={markdownCodeOptions}>{post.body}</Markdown>
+        <Markdown options={postMarkdownOptions}>{post.body}</Markdown>
       </div>
 
       {/* Post navigation */}
@@ -152,10 +165,11 @@ function AuthorDisplay({ slug, registry }: AuthorDisplayProps) {
     </div>
   )
 
-  if (author.url) {
+  const profile = safeHref(author.url)
+  if (profile !== '#') {
     return (
       <a
-        href={author.url}
+        href={profile}
         target="_blank"
         rel="noopener noreferrer"
         className="transition-opacity hover:opacity-80"
