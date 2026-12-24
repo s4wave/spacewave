@@ -3,8 +3,8 @@
     "name": "an open lists only the first chunk of the replay extent",
     "replace": [
       [
-        "LET first == IF WholeExtent THEN",
-        "LET first == IF FALSE THEN"
+        "IF m = \"new\" THEN [i \\in 1..(p.last",
+        "IF FALSE THEN [i \\in 1..(p.last"
       ]
     ],
     "expect": "NoStray"
@@ -13,8 +13,8 @@
     "name": "the stray sweep takes the spare",
     "replace": [
       [
-        "(Range(rest) \\cup dropped \\cup {spare})",
-        "(Range(rest) \\cup dropped)"
+        "THEN Stray(s, Range(rest)) ELSE {}",
+        "THEN Stray([s EXCEPT !.spare = 0], Range(rest)) ELSE {}"
       ]
     ],
     "expect": "LiveLogKept"
@@ -23,20 +23,40 @@
     "name": "the stray sweep takes the replay extent",
     "replace": [
       [
-        "(Range(rest) \\cup dropped \\cup {spare})",
-        "(dropped \\cup {spare})"
+        "THEN Stray(s, Range(rest)) ELSE {}",
+        "THEN Stray(s, {}) ELSE {}"
       ]
     ],
     "expect": "LiveLogKept"
   },
   {
-    "name": "a pending chunk is freed before both superblocks follow it",
+    "name": "a pending chunk is freed before its superblock is durable",
     "replace": [
       [
-        "\\A s \\in supers : s.seq >= table[c].seq",
-        "\\E s \\in supers : s.seq >= table[c].seq"
+        "/\\ disk.seq >= cur.table[c].seq",
+        "/\\ TRUE"
       ]
     ],
     "expect": "SupersReadable"
+  },
+  {
+    "name": "a pending chunk is freed once its superblock is written, before the sync",
+    "replace": [
+      [
+        "disk.seq >= cur.table[c].seq",
+        "(disk.seq >= cur.table[c].seq \\/ (written /\\ job.seq >= cur.table[c].seq))"
+      ]
+    ],
+    "expect": "SupersReadable"
+  },
+  {
+    "name": "an open does not replay the flush that follows its superblock",
+    "replace": [
+      [
+        "!.st = [m \\in Modes |-> FlushRec(m, @[m], i, p, seq + 1)]]",
+        "!.seq = @]"
+      ]
+    ],
+    "expect": "Recovers"
   }
 ]

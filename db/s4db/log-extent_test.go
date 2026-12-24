@@ -169,10 +169,10 @@ func TestRetireStrayLogFrees(t *testing.T) {
 	reopenCheck(t, db, path, m)
 }
 
-// setKilled commits one value to a database whose storage may die. The dead
-// storage reports no failure to the writers that wait for a flush, so the wait
-// is bounded here.
-func setKilled(ctx context.Context, db *DB, key string, val []byte) error {
+// setKilled commits vals to a database whose storage may die. The dead storage
+// reports no failure to the writers that wait for a flush, so the wait is
+// bounded here.
+func setKilled(ctx context.Context, db *DB, vals model) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	tx, err := db.NewTransaction(ctx, true)
@@ -180,33 +180,67 @@ func setKilled(ctx context.Context, db *DB, key string, val []byte) error {
 		return err
 	}
 	defer tx.Discard()
-	if err := tx.Set(ctx, []byte(key), val); err != nil {
-		return err
+	for key, val := range vals {
+		if err := tx.Set(ctx, []byte(key), val); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
 
-// TestRetireStrayLogKilled kills the writer at each write it makes while it
-// frees stray log chunks, tearing that write at several points, and checks that
-// a reopen reads every value and frees the chunks.
+// waitFreed waits until none of chunks holds log bytes or waits for a release,
+// or the storage dies. It reports whether they are all free.
+func waitFreed(t *testing.T, db *DB, ks *killStorage, chunks []uint64) bool {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		st := db.cur.Load()
+		if !slices.ContainsFunc(chunks, func(c uint64) bool {
+			return st.chunk(c).kind == chunkLog || st.chunk(c).kind == chunkPending
+		}) {
+			return true
+		}
+		if ks.dead() {
+			return false
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stray chunks never freed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestRetireStrayLogKilled kills the writer at each write it makes while a flush
+// retires stray log chunks and its superblock lets them go, tearing that write
+// at several points. A reopen must read every acknowledged commit, and the
+// commit in flight whole or not at all, and must free the chunks.
 func TestRetireStrayLogKilled(t *testing.T) {
 	// Keep the bytes of a file that holds stray log chunks.
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.s4wave")
 	opts := Options{memtable: 128 << 10}
-	_, m := strandLogExtent(t, src, opts)
+	stray, m := strandLogExtent(t, src, opts)
 	opts.RetireStrayLog = true
 	file, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Kill at each write until a run finishes without reaching the kill. The
-	// commit in flight may or may not have reached the file.
+	// Commit batches of small keys, which stay in the memtable and overflow it.
+	const batches, batchKeys = 3, 2000
+	batch := func(i int) model {
+		vals := make(model, batchKeys)
+		for k := range batchKeys {
+			vals[fmt.Sprintf("kill/%d/%05d", i, k)] = bytes.Repeat([]byte{byte(i + 1)}, 32)
+		}
+		return vals
+	}
+
+	// Kill at each write until a run finishes without reaching the kill.
 	ctx := context.Background()
 	for at := 1; ; at++ {
 		reached := false
-		for _, cut := range []int{0, 1, 9, 500} {
+		for _, cut := range []int{0, 1, 9} {
 			path := filepath.Join(dir, fmt.Sprintf("kill-%d-%d.s4wave", at, cut))
 			if err := os.WriteFile(path, file, 0o600); err != nil {
 				t.Fatal(err)
@@ -215,37 +249,50 @@ func TestRetireStrayLogKilled(t *testing.T) {
 			if err != nil && !ks.dead() {
 				t.Fatalf("open: %v", err)
 			}
+
+			// Commit until the kill, then let a flush free the stray chunks.
 			acked := maps.Clone(m)
-			var inFlight string
+			var inFlight model
+			freed := false
 			if db != nil {
-				for i := 0; i < 8 && !ks.dead(); i++ {
-					inFlight = fmt.Sprintf("kill/%d", i)
-					val := bytes.Repeat([]byte{byte(i)}, 30<<10)
-					if err := setKilled(ctx, db, inFlight, val); err != nil {
+				for i := 0; i < batches && !ks.dead(); i++ {
+					inFlight = batch(i)
+					if err := setKilled(ctx, db, inFlight); err != nil {
 						break
 					}
-					acked[inFlight], inFlight = val, ""
+					maps.Copy(acked, inFlight)
+					inFlight = nil
 				}
+				freed = waitFreed(t, db, ks, stray)
 				_ = db.Close()
 			}
 			if !ks.dead() {
+				if !freed {
+					t.Fatal("the run without a kill freed no stray chunk, so the kills test nothing")
+				}
 				break
 			}
 			reached = true
 
-			// Reopen: every earlier value reads, and a flush leaves no stray.
+			// Reopen: every acknowledged value reads, and no part of a commit.
 			db = openTest(t, path, opts)
 			got := contents(t, db)
-			for k, v := range m {
+			for k, v := range acked {
 				if !bytes.Equal(got[k], v) {
 					t.Fatalf("kill at write %d cut %d: %q differs", at, cut, k)
 				}
 			}
-			for k := range got {
-				if _, ok := acked[k]; !ok && k != inFlight {
-					t.Fatalf("kill at write %d cut %d: unexpected %q", at, cut, k)
+			extra := len(got) - len(acked)
+			if extra != 0 && extra != len(inFlight) {
+				t.Fatalf("kill at write %d cut %d: %d of %d keys of the commit in flight", at, cut, extra, len(inFlight))
+			}
+			for k, v := range inFlight {
+				if extra != 0 && !bytes.Equal(got[k], v) {
+					t.Fatalf("kill at write %d cut %d: %q of the commit in flight differs", at, cut, k)
 				}
 			}
+
+			// A flush after the reopen leaves no stray chunk.
 			rollLog(t, db, got)
 			if stray := strayLog(db); len(stray) != 0 {
 				t.Fatalf("kill at write %d cut %d: stray log chunks %v", at, cut, stray)
