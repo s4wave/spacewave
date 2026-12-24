@@ -50,7 +50,13 @@
 \* lander's context, choose a landing's commit mode (F1), and UncancelledLand
 \* makes a landing in the turn end landed or dropped (F2). ForkStaged reports a
 \* fork's drain on the candidate, and ForkOutlivesTurn keeps the fork open until
-\* its commit's turn is over.
+\* its commit's turn is over. SettleReplay makes a replay's hold land the queued
+\* moves it relies on.
+\*
+\* Replay holds p for a durable operation another device wrote. It queues no
+\* move and has no owner a drop could fail, so it relies only on what is durable
+\* when it returns. A landing can also fail for a reason of the store's own, such
+\* as the landing bound, and then drops the queue the same way.
 
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -65,6 +71,7 @@ QueueCommit == TRUE
 UncancelledLand == TRUE
 ForkStaged == TRUE
 ForkOutlivesTurn == TRUE
+SettleReplay == TRUE
 
 
 A == "a"
@@ -81,10 +88,11 @@ Kinds == {"none", "mem", "ovf", "staged", "fork"}
 Turn == {"begun", "half", "pushed", "landing"}
 
 \* landed is a ghost: it marks an owner once all its moves landed unfailed.
+\* replayed is set once Replay held p before the collector freed it.
 VARIABLES phase, kind, pay, share, base, reg, err, writer, ext, queue,
-          durable, freed, landed, ord, unflushed
+          durable, freed, landed, ord, unflushed, replayed
 vars == <<phase, kind, pay, share, base, reg, err, writer, ext, queue,
-          durable, freed, landed, ord, unflushed>>
+          durable, freed, landed, ord, unflushed, replayed>>
 
 Own(x) == CASE kind[x] = "ovf" -> {O[x]}
           [] kind[x] = "staged" -> {W[x]}
@@ -136,6 +144,7 @@ Init == /\ phase = [x \in Admissions |-> "idle"]
         /\ landed = [x \in Admissions |-> FALSE]
         /\ ord \in BOOLEAN
         /\ unflushed = {}
+        /\ replayed = FALSE
 
 \* A drop empties the queue and fails every live owner in one step. Its
 \* stages end with it (OvHeld).
@@ -280,6 +289,24 @@ BgLand == /\ queue # <<>>
              THEN Drop /\ UNCHANGED <<durable, unflushed>>
              ELSE Store(Queued, BgOrdered) /\ queue' = <<>> /\ UNCHANGED <<err>>
 
+\* A landing the store fails, for whatever reason, drops the whole queue.
+LandFails == /\ queue # <<>> /\ Drop
+             /\ UNCHANGED <<phase, kind, pay, share, base, reg, writer, ext,
+                            freed, durable, unflushed>>
+
+\* addPayloads for an operation another device wrote. settleHeld lands the
+\* queue when a queued move holds p, or reads the view again when that drops it,
+\* and appendRoots then holds p unless a landed move does. The append requires
+\* nothing held, so it may hold a p the store already lost.
+Replay == /\ ~replayed /\ "p" \notin freed
+          /\ replayed' = TRUE
+          /\ UNCHANGED <<phase, kind, pay, share, base, reg, writer, ext, freed>>
+          /\ IF "p" \in durable \/ ("p" \in Queued /\ ~SettleReplay)
+             THEN UNCHANGED <<err, queue, durable, unflushed>>
+             ELSE IF \E i \in 1..Len(queue) : queue[i].strict /\ queue[i].blocks \cap freed # {}
+             THEN Drop /\ Store({"p"}, FALSE)
+             ELSE Store(Queued \cup {"p"}, ord) /\ queue' = <<>> /\ UNCHANGED err
+
 \* opQueue.execute: landQueued, then queueOperation, which a drop fails. With
 \* orderedHolds the state commits ordered behind the holds, so a crash that
 \* keeps it keeps them; otherwise the state is durable on its own.
@@ -307,10 +334,13 @@ Crash == /\ phase' = [x \in Admissions |-> IF phase[x] \in {"written", "failed"}
 Step == \/ \E x \in Admissions : \/ Begin(x) \/ PayloadScope(x) \/ CandScope(x)
                                  \/ Depend(x) \/ LandTurn(x) \/ EndTurn(x)
                                  \/ WriteState(x) \/ CancelLand(x)
-        \/ ReleaseExt \/ Land \/ BgLand \/ Crash
+        \/ ReleaseExt \/ Land \/ BgLand \/ LandFails
         \/ \E b \in Blocks : Collect(b)
 Landed(x) == phase[x] = "queued" /\ ~Owns(queue, x) /\ ~err[x]
-Next == /\ Step
+\* A crash ends the run, and the next one replays the operation again.
+Next == /\ \/ Step /\ UNCHANGED replayed
+           \/ Crash /\ replayed' = FALSE
+           \/ Replay
         /\ landed' = [x \in Admissions |-> landed[x] \/ Landed(x)]
         /\ ord' = ord
 Spec == Init /\ [][Next]_vars
@@ -320,6 +350,9 @@ DurableStateHolds == \A x \in Admissions : phase[x] = "written" => Graph(x) \cap
 
 \* A durable candidate root names only blocks the store still has.
 DurableGraphWhole == \A x \in Admissions : C[x] \in durable => Graph(x) \cap freed = {}
+
+\* A payload a replayed operation's hold covers is never freed.
+ReplayedHolds == replayed => "p" \notin freed
 
 \* A drop never fails an owner whose moves all landed: it relies only on
 \* durable roots, so its state write proceeds.

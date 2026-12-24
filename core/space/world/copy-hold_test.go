@@ -381,6 +381,9 @@ func TestAdmitRepeatRewritesTree(t *testing.T) {
 	if err := a.holdAdmitted(ctx, adm(), false); err != nil {
 		t.Fatalf("repeat: %v", err)
 	}
+	if err := a.moves.landAll(ctx, a.pages); err != nil {
+		t.Fatalf("land the repeat: %v", err)
+	}
 
 	// Collections past grace keep the tree.
 	for range 2 {
@@ -397,8 +400,21 @@ func TestAdmitRepeatRewritesTree(t *testing.T) {
 // adapter whose Volume frees, then admits more payloads than the set's chain
 // holds before it rewrites the set as one block. Each admit requires only its
 // own payload held, so the rewrite at the bound keeps the lost root and every
-// admit commits.
+// admit commits. With deferred root moves the admits queue before any lands, so
+// the rewrite waits between the moves of admits that require their payloads
+// held.
 func TestAdmitPassesLostPayloadAtBound(t *testing.T) {
+	for _, deferred := range []string{"off", "on"} {
+		t.Run("deferred="+deferred, func(t *testing.T) {
+			t.Setenv(DeferredRootMoveEnv, deferred)
+			testAdmitPassesLostPayloadAtBound(t)
+		})
+	}
+}
+
+// testAdmitPassesLostPayloadAtBound runs TestAdmitPassesLostPayloadAtBound
+// under the current switch.
+func testAdmitPassesLostPayloadAtBound(t *testing.T) {
 	ctx := t.Context()
 	a, _ := newVolumeAdapter(t, 1<<20, time.Hour)
 	lost, err := block.BuildBlockRef([]byte("lost payload"), nil)
@@ -421,6 +437,17 @@ func TestAdmitPassesLostPayloadAtBound(t *testing.T) {
 		if err := a.holdAdmitted(ctx, adm, false); err != nil {
 			t.Fatalf("admit %d with %d links: %v", i, a.payloads.links, err)
 		}
+	}
+
+	// Land what waits, which no lost root refuses, and read the set back.
+	if err := a.moves.landAll(ctx, a.pages); err != nil {
+		t.Fatalf("land the admits: %v", err)
+	}
+	if a.moves.isStale() {
+		t.Fatal("a landing dropped the admits' moves")
+	}
+	if got, err := a.pages.StoreOps.(block.RootOps).GetRoot(ctx, a.payloads.name); err != nil || !refEqual(got, a.held[a.payloads.name]) {
+		t.Fatalf("the store holds payload root %v, %v, want %v", got, err, a.held[a.payloads.name])
 	}
 	if !a.payloads.holds(lost) || a.payloads.links > maxRootLinks {
 		t.Fatalf("payload set holds the lost root %v with %d links, want held within %d", a.payloads.holds(lost), a.payloads.links, maxRootLinks)
@@ -729,6 +756,74 @@ func TestQueuedRootMoves(t *testing.T) {
 		}
 		requirePendingWhole(t, a)
 	})
+
+	// The replay of an operation another device wrote relies on a payload hold
+	// an admission queued. The operation is durable already, so its hold must
+	// survive whatever becomes of the queued move: landed by the replay, dropped
+	// by the replay's own landing, or dropped by another lander while the replay
+	// holds the root lock.
+	for _, tc := range []struct {
+		name string
+		drop func(t *testing.T, a *Adapter)
+	}{
+		{"replay over a queued hold", func(*testing.T, *Adapter) {}},
+		{"replay lands a refused move", func(t *testing.T, a *Adapter) {
+			// Queue a strict move of a block nothing holds behind the payload's.
+			gone, err := block.BuildBlockRef([]byte("block nothing holds"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, err := a.checkpointWorlds.entry(&HeldRoots{Roots: []*block.BlockRef{gone}}, []*block.BlockRef{gone})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.moves.mtx.Lock()
+			defer a.moves.mtx.Unlock()
+			last := a.moves.moves[len(a.moves.moves)-1]
+			last.entries = append(last.entries, entry)
+			last.roots = append(last.roots, block.NamedRoot{Name: a.checkpointWorlds.name, Ref: entry.Ref, RequireHeld: true})
+		}},
+		{"drop during the replay's hold", func(t *testing.T, a *Adapter) {
+			if err := a.moves.drop(t.Context(), errors.New("landing timed out")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Queue an admission's hold of the payload.
+			ctx := t.Context()
+			a, collect, p, release := newDropAdapter(t, "payload-a-replayed-operation-names")
+			adm := a.newAdmission(world.Candidate{}, nil, []*block.BlockRef{p}, nil)
+			if err := a.keepAdmitted(ctx, adm); err != nil {
+				t.Fatal(err)
+			}
+			if !a.moves.queued(&adm.moves) {
+				t.Fatal("the admission's hold did not queue")
+			}
+
+			// Hold it for the replayed operation while the queue is dropped.
+			unlock, err := a.lockRoots(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.drop(t, a)
+			err = a.appendRoots(ctx, &a.payloads, []*block.BlockRef{p}, false)
+			unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The hold is in the store, so the payload outlives its stage.
+			_ = a.moves.drop(ctx, errors.New("power lost"))
+			release()
+			for range 3 {
+				collect()
+			}
+			if _, found, err := a.pages.StoreOps.GetBlock(ctx, p); err != nil || !found {
+				t.Fatalf("the replayed operation's payload was freed: found %v: %v", found, err)
+			}
+		})
+	}
 
 	// An admission whose moves landed relies only on durable roots, so a
 	// later drop must leave it able to write its state.

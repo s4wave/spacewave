@@ -297,6 +297,7 @@ func testSetRootDeferred(t *testing.T, crash, forked bool) {
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, maxPending: 4096, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()
+	held := forkOutcomes(f)[3]
 	key, peerID := storeTestKeypair(ctx, t, eng)
 
 	// Let the quiet Space's first cursor save land, whose root moves land
@@ -373,7 +374,7 @@ func testSetRootDeferred(t *testing.T, crash, forked bool) {
 	if !queued.Load() {
 		t.Fatal("no admission queued a root move")
 	}
-	if held := forkOutcomes(f)[3]; forked && held != 0 {
+	if held = forkOutcomes(f)[3] - held; forked && held != 0 {
 		t.Fatalf("%d writes held the slot, want every write on a fork", held)
 	}
 }

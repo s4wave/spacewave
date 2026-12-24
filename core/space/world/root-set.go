@@ -224,8 +224,15 @@ func (a *Adapter) setRootSets(ctx context.Context, hs []*rootSet, next [][]*bloc
 // requireHeld refuses the move with block.ErrRootNotHeld when a stored root of
 // extra is not held now, as block.NamedRoot.RequireHeld describes; the roots h
 // holds and extra does not name are never checked again, so a root whose block
-// the store lost does not refuse every later append. The caller holds rootMtx.
+// the store lost does not refuse every later append. A caller that queues no
+// move first lands the queued moves that hold a root of extra, as settleHeld
+// describes. The caller holds rootMtx.
 func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.BlockRef, requireHeld bool) error {
+	// Land the queued moves that hold a root of extra.
+	if err := a.settleHeld(ctx, h, extra); err != nil {
+		return err
+	}
+
 	// Add only the roots h does not hold yet, and those a local writer must
 	// still store.
 	extra = slices.DeleteFunc(dedupRefs(extra), func(root *block.BlockRef) bool {

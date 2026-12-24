@@ -49,8 +49,39 @@ func (a *Adapter) reloadRootsLocked(ctx context.Context) error {
 	if err := a.readRootSets(ctx); err != nil {
 		return err
 	}
+	a.rootLoads++
 	a.moves.fresh()
 	return nil
+}
+
+// settleHeld makes h's holds of roots durable for a caller that queues no move
+// of its own, since a drop of a queued move would release the hold without
+// failing that caller. It lands the queued moves that hold any of roots, and
+// reads the held view again when a move was dropped, so roots h then holds are
+// held in the store. It does nothing for an admission, which a drop fails. The
+// caller holds rootMtx.
+func (a *Adapter) settleHeld(ctx context.Context, h *rootSet, roots []*block.BlockRef) error {
+	if !a.deferMoves || queuing(ctx) != nil {
+		return nil
+	}
+	for {
+		// Stop once no queued move holds them and the view is the store's.
+		seq, stale := a.moves.holding(h.name, roots)
+		if stale {
+			if err := a.reloadRootsLocked(ctx); err != nil {
+				return err
+			}
+			continue
+		}
+		if seq == 0 {
+			return nil
+		}
+
+		// Land them. A drop marks the view stale, which the next pass reads.
+		if err := a.moves.landThrough(ctx, a.pages, seq); err != nil && ctx.Err() != nil {
+			return err
+		}
+	}
 }
 
 // landQueued lands adm's queued root moves, and those queued before them,
@@ -149,7 +180,7 @@ func (a *Adapter) queueMove(ctx context.Context, owner *admissionMoves, entries 
 	var need []*block.BlockRef
 	for _, root := range moves {
 		if root.RequireHeld && !root.Ref.GetEmpty() {
-			need = append(need, a.storedBoundary(root.Ref, entries)...)
+			need = append(need, a.storedBoundary(root.Ref, root.Previous, entries)...)
 		}
 	}
 
@@ -176,8 +207,10 @@ func (a *Adapter) queueMove(ctx context.Context, owner *admissionMoves, entries 
 }
 
 // storedBoundary returns the blocks the tree under ref reaches outside entries
-// and the queued moves' entries, which a landing requires held.
-func (a *Adapter) storedBoundary(ref *block.BlockRef, entries []*block.PutBatchEntry) []*block.BlockRef {
+// and the queued moves' entries, which a landing requires held. The walk stops
+// at held, the block the name holds now: the move does not newly reach what is
+// under it, which may include a root whose block the store lost.
+func (a *Adapter) storedBoundary(ref, held *block.BlockRef, entries []*block.PutBatchEntry) []*block.BlockRef {
 	// Index the blocks the moves store.
 	stores := a.moves.entries()
 	for _, e := range entries {
@@ -192,7 +225,7 @@ func (a *Adapter) storedBoundary(ref *block.BlockRef, entries []*block.PutBatchE
 		next := walk[len(walk)-1]
 		walk = walk[:len(walk)-1]
 		key := next.MapKey()
-		if _, ok := seen[key]; ok || next.GetEmpty() {
+		if _, ok := seen[key]; ok || next.GetEmpty() || refEqual(next, held) {
 			continue
 		}
 		seen[key] = struct{}{}

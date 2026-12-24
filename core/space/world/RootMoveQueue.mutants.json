@@ -51,7 +51,7 @@
         "FailLive == FALSE"
       ]
     ],
-    "expect": "DurableGraphWhole"
+    "expect": "OwnBlocksKept"
   },
   {
     "name": "NoMarker: an owner's durable step does not wait for the moves its turn saw",
@@ -111,7 +111,7 @@
         "\\/ phase[x] = \"landing\" /\\ Owns(queue, x)"
       ]
     ],
-    "expect": "DurableStateHolds"
+    "expect": "OwnBlocksKept"
   },
   {
     "name": "OrderedBackground (F1): a background root move lands admission moves ordered whatever orderedHolds is",
@@ -152,5 +152,15 @@
       ]
     ],
     "expect": "OwnBlocksKept"
+  },
+  {
+    "name": "BorrowedReplay: a replayed operation counts a queued move's hold as its own",
+    "replace": [
+      [
+        "SettleReplay == TRUE",
+        "SettleReplay == FALSE"
+      ]
+    ],
+    "expect": "ReplayedHolds"
   }
 ]
