@@ -205,8 +205,15 @@ func buildSessionKernelCmdline(cfg *SessionConfig) (string, error) {
 	return strings.Join(appendParts, " "), nil
 }
 
+// startReadyTimeout bounds how long StartSession waits for QEMU to publish its
+// pidfile and control sockets.
+const startReadyTimeout = 30 * time.Second
+
 // StartSession prepares the runtime directory and disposable disk, launches
-// QEMU, and returns a ConsoleSession tracking the running VM.
+// QEMU, and returns a ConsoleSession tracking the running VM. It returns once
+// QEMU has written its pidfile and opened its console and QMP sockets, so
+// InspectSessionDir and AttachSerialSocket work at once. A QEMU that exits
+// before that is an error.
 func StartSession(ctx context.Context, cfg *SessionConfig) (*ConsoleSession, error) {
 	// Validate configuration and create the runtime directory and disk.
 	qemuPath, args, info, err := BuildSessionArgs(cfg)
@@ -222,7 +229,9 @@ func StartSession(ctx context.Context, cfg *SessionConfig) (*ConsoleSession, err
 		}
 	}
 
-	// Remove stale sockets and configure the QEMU process handle.
+	// Remove a stale pidfile and sockets, whose presence below means this QEMU
+	// is ready, and configure the process handle.
+	_ = os.Remove(info.PIDFile)
 	_ = os.Remove(info.ConsoleSocket)
 	_ = os.Remove(info.QMPSocket)
 	cmd := exec.CommandContext(ctx, qemuPath, args...)
@@ -250,7 +259,56 @@ func StartSession(ctx context.Context, cfg *SessionConfig) (*ConsoleSession, err
 		sess.waitErr = cmd.Wait()
 		close(sess.done)
 	}()
+
+	// Wait until the session directory describes this process.
+	if err := sess.waitReady(ctx); err != nil {
+		_ = cmd.Process.Kill()
+		<-sess.done
+		return nil, err
+	}
 	return sess, nil
+}
+
+// waitReady waits until QEMU has written its pidfile and opened its sockets.
+// It fails if QEMU exits first, ctx ends or startReadyTimeout passes.
+func (s *ConsoleSession) waitReady(ctx context.Context) error {
+	// Recheck the session files on a short tick, since QEMU writes them without
+	// notifying its parent.
+	deadline := time.NewTimer(startReadyTimeout) //gostyle:timer deadline
+	defer deadline.Stop()
+	tick := time.NewTicker(10 * time.Millisecond) //gostyle:timer backoff
+	defer tick.Stop()
+	for !s.ready() {
+		select {
+		case <-s.done:
+			if s.waitErr != nil {
+				return errors.Wrap(s.waitErr, "os/qemu: qemu exited during startup")
+			}
+			return errors.New("os/qemu: qemu exited during startup")
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errors.Errorf("os/qemu: qemu did not open its control sockets within %s", startReadyTimeout)
+		case <-tick.C:
+		}
+	}
+	return nil
+}
+
+// ready reports whether the pidfile names this process and both control
+// sockets exist.
+func (s *ConsoleSession) ready() bool {
+	// Require this process's pidfile, then each control socket.
+	info, err := InspectSessionDir(s.info.RuntimeDir)
+	if err != nil || info.PID != s.info.PID {
+		return false
+	}
+	for _, path := range []string{s.info.ConsoleSocket, s.info.QMPSocket} {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Info returns the session's static and runtime metadata.
