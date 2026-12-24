@@ -556,7 +556,9 @@ func (d *DevtoolBus) startCachedManifestFetchController(ctx context.Context) (fu
 		conf,
 	)
 	return d.b.AddController(ctx, ctrl, func(err error) {
-		d.GetLogger().WithError(err).Error("cached manifest fetch controller failed")
+		if err != nil {
+			d.GetLogger().WithError(err).Error("cached manifest fetch controller failed")
+		}
 	})
 }
 
