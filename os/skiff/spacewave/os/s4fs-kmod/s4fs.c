@@ -3,16 +3,20 @@
  * s4fs.c - High-performance multi-mount read/write page-cache-backed Linux
  * kernel filesystem for Spacewave OS.
  *
- * Implements the kernel side of db/unixfs/s4fs/S4FSProtocol.tla:
+ * Implements the kernel side of db/unixfs/s4fs/S4FSProtocol.tla and
+ * S4FSFreshness.tla:
  *   - Per-mount /dev/s4fs channel passed via mount option "-o fd=<N>", so /
  *     (read-only), /data (read/write), and any number of containers run
  *     concurrently with independent queues and zero shared global lock.
- *   - Concurrent multi-request queue per mount with epoll (.poll) support.
+ *   - Requests travel through a shared-memory ring per mount, with epoll
+ *     (.poll) support. A request copies its payload between the caller's pages
+ *     and the ring and allocates nothing.
  *   - Disconnect draining: closing /dev/s4fs immediately wakes every pending
  *     kernel waiter (read, writeback, or fsync) with -EIO.
- *   - Full VFS directory, file, and symlink ops (lookup, readdir, create,
- *     mkdir, unlink, rmdir, rename, readlink, setattr/truncate, read_folio,
- *     write_begin/write_end, writepages, fsync).
+ *   - Fresh reads: an open that starts after the server serves a change made
+ *     outside the mount sees it. While the tree stands still, opens need no
+ *     request.
+ *   - Full VFS directory, file, and symlink ops.
  */
 #include <crypto/hash.h>
 #include <linux/backing-dev.h>
@@ -28,12 +32,16 @@
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/namei.h>
 #include <linux/pagemap.h>
 #include <linux/poll.h>
+#include <linux/rcupdate.h>
 #include <linux/refcount.h>
+#include <linux/seqlock.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/uaccess.h>
+#include <linux/uio.h>
 #include <linux/version.h>
 #include <linux/vmalloc.h>
 #include <linux/wait.h>
@@ -41,16 +49,43 @@
 
 #include "s4fs_proto.h"
 
+#if BITS_PER_LONG != 64
+#error "s4fs keeps 64-bit versions in dentries and copies folios by address"
+#endif
+
 #define S4FS_MAGIC 0x53344653 /* "S4FS" */
 
-struct s4fs_pending {
+/* Folios one read or write request carries at most. */
+#define S4FS_MAX_BATCH 32
+
+/*
+ * s4fs_call is one request and its reply. It lives on the caller's stack: the
+ * server's reply finds it in chan->inflight, and s4fs_submit returns only once
+ * nothing else refers to it.
+ */
+struct s4fs_call {
+	/* The request. */
+	u32 op;
+	u32 size;	/* bytes wanted, or attributes to set; else the payload's */
+	u64 inode;
+	u64 offset;
+	u32 mode;
+	struct timespec64 mtime;
+	const struct qstr *name;
+	/* Payload the request sends, or memory its reply's data goes to. */
+	const struct kvec *vec;
+	unsigned int nvec;
+
+	/* The reply. */
+	struct s4fs_resp_hdr resp;
+	u32 len;	/* data bytes in vec */
+	u64 epoch;	/* the epoch before the request was sent */
+	int err;
+
+	/* Owned by s4fs_submit. */
 	struct list_head list;
-	struct s4fs_req req;
-	struct s4fs_resp resp;
 	struct completion done;
-	bool completed;
-	/* resubmit tells the waiter to send its request through the ring. */
-	bool resubmit;
+	u64 id;
 };
 
 struct s4fs_extent_entry {
@@ -60,15 +95,15 @@ struct s4fs_extent_entry {
 
 struct s4fs_channel {
 	refcount_t refcnt;
-	spinlock_t lock;
+	spinlock_t lock;	/* guards ready, next_id and inflight */
 	spinlock_t ext_lock;
-	struct mutex sq_mutex;
+	struct mutex sq_mutex;	/* orders submissions */
+	struct mutex cq_mutex;	/* orders completions */
 	bool ready;
-	bool ring_enabled;
 	fl_owner_t owner;
 	u64 gen;
 	u64 next_id;
-	struct s4fs_ring *ring;
+	struct s4fs_ring *ring;	/* set once, by S4FS_IOC_RING_SETUP */
 	size_t ring_size;
 	struct file *backing_file;
 	struct crypto_shash *sha256_tfm;
@@ -79,11 +114,38 @@ struct s4fs_channel {
 	atomic64_t direct_bio_hits;
 	atomic64_t direct_bio_bytes;
 	atomic64_t direct_bio_hash_errors;
-	struct list_head queued;
 	struct list_head inflight;
-	wait_queue_head_t poll_wq;
-	wait_queue_head_t ring_wq;
+	wait_queue_head_t poll_wq;	/* the server waiting for requests */
+	wait_queue_head_t ring_wq;	/* callers waiting for the ring or a slot */
 };
+
+/*
+ * s4fs_inode adds what the kernel knows about an entry's content. In
+ * S4FSFreshness.tla, version is cVer (or rTok for a directory), under is cTok
+ * and epoch is rEpoch.
+ */
+struct s4fs_inode {
+	/* Serializes applying replies. Taken before a file's inode lock. */
+	struct mutex refresh;
+	/* Guards the fields below. */
+	seqlock_t lock;
+	/* The content the cached pages and attributes belong to, 0 when unknown. */
+	u64 version;
+	/* The directory version the entry had version under, 0 when unknown. */
+	u64 under;
+	/* The latest epoch at which the entry was known to have version. */
+	u64 epoch;
+	/* The attributes belong to version. */
+	bool attrs;
+	/* A page of another version was cached since version was cleared. */
+	bool mixed;
+	struct inode vfs_inode;
+};
+
+static inline struct s4fs_inode *S4FS_I(const struct inode *inode)
+{
+	return container_of(inode, struct s4fs_inode, vfs_inode);
+}
 
 struct s4fs_fs_ctx {
 	int fd;
@@ -138,54 +200,25 @@ static void s4fs_chan_put(struct s4fs_channel *chan)
 	}
 }
 
-static size_t s4fs_req_copy_bytes(const struct s4fs_req *req)
-{
-	size_t hdr = offsetof(struct s4fs_req, data);
-
-	if ((req->op == S4FS_OP_WRITEPAGE || req->op == S4FS_OP_RENAME) &&
-	    req->size > 0) {
-		u32 n = req->size > S4FS_MAX_PAGE_DATA ? S4FS_MAX_PAGE_DATA : req->size;
-		return hdr + n;
-	}
-	return hdr;
-}
-
-static size_t s4fs_resp_copy_bytes(const struct s4fs_resp *resp)
-{
-	size_t hdr = offsetof(struct s4fs_resp, data);
-	u32 n = resp->data_len > S4FS_MAX_PAGE_DATA ? S4FS_MAX_PAGE_DATA : resp->data_len;
-
-	return hdr + n;
-}
-
 static void s4fs_chan_drain(struct s4fs_channel *chan)
 {
-	struct s4fs_pending *p, *tmp;
+	struct s4fs_call *call, *tmp;
 	unsigned long flags;
 
 	spin_lock_irqsave(&chan->lock, flags);
-	chan->ready = false;
+	WRITE_ONCE(chan->ready, false);
 	if (chan->ring)
 		WRITE_ONCE(chan->ring->hdr.flags,
 			   READ_ONCE(chan->ring->hdr.flags) | S4FS_RING_FLAG_CLOSED);
-	list_for_each_entry_safe(p, tmp, &chan->queued, list) {
-		list_del_init(&p->list);
-		p->resp.err = EIO;
-		p->resp.flags = 0;
-		p->completed = true;
-		complete(&p->done);
-	}
-	list_for_each_entry_safe(p, tmp, &chan->inflight, list) {
-		list_del_init(&p->list);
-		p->resp.err = EIO;
-		p->resp.flags = 0;
-		p->completed = true;
-		complete(&p->done);
+	list_for_each_entry_safe(call, tmp, &chan->inflight, list) {
+		list_del_init(&call->list);
+		call->err = -EIO;
+		complete(&call->done);
 	}
 	spin_unlock_irqrestore(&chan->lock, flags);
 	s4fs_extents_clear(chan, 0);
 	wake_up_interruptible_all(&chan->poll_wq);
-	wake_up_interruptible_all(&chan->ring_wq);
+	wake_up_all(&chan->ring_wq);
 }
 
 static int s4fs_bio_read_buf(struct file *backing, u64 disk_off, void *buf, u32 len)
@@ -340,43 +373,88 @@ static int s4fs_try_direct_read(struct s4fs_channel *chan, u64 ino, u64 file_off
 	return 0;
 }
 
-static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in,
-			    struct s4fs_resp *out)
+/* s4fs_sends reports whether an operation's vec is a payload it sends. */
+static bool s4fs_sends(u32 op)
 {
-	struct s4fs_pending *p;
+	return op == S4FS_OP_WRITEPAGE || op == S4FS_OP_RENAME || op == S4FS_OP_SYMLINK;
+}
+
+/* s4fs_ring_has_slot reports whether the ring runs and can take a request. */
+static bool s4fs_ring_has_slot(struct s4fs_channel *chan)
+{
+	struct s4fs_ring *ring = smp_load_acquire(&chan->ring);
+
+	return ring && READ_ONCE(ring->hdr.sq_tail) - smp_load_acquire(&ring->hdr.sq_head) <
+			       S4FS_RING_SLOTS;
+}
+
+/* s4fs_epoch returns the server's change epoch, 0 before the server started. */
+static u64 s4fs_epoch(struct super_block *sb)
+{
+	struct s4fs_channel *chan = sb->s_fs_info;
+	struct s4fs_ring *ring = smp_load_acquire(&chan->ring);
+
+	return ring ? smp_load_acquire(&ring->hdr.epoch) : 0;
+}
+
+/* s4fs_fill_slot writes call into the submission slot. */
+static void s4fs_fill_slot(struct s4fs_channel *chan, struct s4fs_req *slot,
+			   const struct s4fs_call *call)
+{
+	unsigned int i;
+	u32 off = 0;
+
+	slot->id = call->id;
+	slot->gen = chan->gen;
+	slot->inode = call->inode;
+	slot->offset = call->offset;
+	slot->op = call->op;
+	slot->mode = call->mode;
+	slot->mtime_ns = timespec64_to_ns(&call->mtime);
+	slot->name_len = call->name ? call->name->len : 0;
+	if (call->name)
+		memcpy(slot->name, call->name->name, call->name->len);
+	if (s4fs_sends(call->op)) {
+		for (i = 0; i < call->nvec; i++) {
+			u32 n = min_t(size_t, call->vec[i].iov_len, S4FS_MAX_PAGE_DATA - off);
+
+			memcpy(slot->data + off, call->vec[i].iov_base, n);
+			off += n;
+		}
+		slot->size = off;
+	} else {
+		slot->size = call->size;
+	}
+}
+
+/*
+ * s4fs_submit sends call to the server and waits for the reply. It returns the
+ * reply's error. A fatal signal ends the wait.
+ */
+static int s4fs_submit(struct super_block *sb, struct s4fs_call *call)
+{
+	struct s4fs_channel *chan = sb->s_fs_info;
 	struct s4fs_ring *ring;
 	unsigned long flags;
 	u32 tail;
 	int err;
 
-	p = kvzalloc(sizeof(*p), GFP_KERNEL);
-	if (!p)
-		return -ENOMEM;
-
-	init_completion(&p->done);
-
-	if (mutex_lock_killable(&chan->sq_mutex)) {
-		kvfree(p);
+	if (!chan)
+		return -EIO;
+	if (call->name && call->name->len >= S4FS_MAX_NAME)
+		return -ENAMETOOLONG;
+	init_completion(&call->done);
+	if (mutex_lock_killable(&chan->sq_mutex))
 		return -EINTR;
-	}
 
-	/* RING_SETUP publishes the ring under sq_mutex. */
-	ring = chan->ring;
-
-	/* Wait for a free SQ slot (bounded ring backpressure per S4FSProtocol.tla). */
-	err = wait_event_killable(chan->ring_wq, ({
-		bool ok;
-		u32 head = smp_load_acquire(&ring->hdr.sq_head);
-		u32 cur_tail = READ_ONCE(ring->hdr.sq_tail);
-
-		spin_lock_irqsave(&chan->lock, flags);
-		ok = !chan->ready || (u32)(cur_tail - head) < S4FS_RING_SLOTS;
-		spin_unlock_irqrestore(&chan->lock, flags);
-		ok;
-	}));
+	/*
+	 * Wait until the server started the ring and it has a free slot (bounded
+	 * ring backpressure per S4FSProtocol.tla).
+	 */
+	err = wait_event_killable(chan->ring_wq,
+				  !READ_ONCE(chan->ready) || s4fs_ring_has_slot(chan));
 	if (err) {
 		mutex_unlock(&chan->sq_mutex);
-		kvfree(p);
 		return err;
 	}
 
@@ -384,102 +462,78 @@ static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in
 	if (!chan->ready) {
 		spin_unlock_irqrestore(&chan->lock, flags);
 		mutex_unlock(&chan->sq_mutex);
-		kvfree(p);
 		return -EIO;
 	}
-	p->req.id = ++chan->next_id;
-	p->req.gen = chan->gen;
-	list_add_tail(&p->list, &chan->inflight);
+	call->id = ++chan->next_id;
+	list_add_tail(&call->list, &chan->inflight);
 	spin_unlock_irqrestore(&chan->lock, flags);
 
+	ring = chan->ring;
+	call->epoch = s4fs_epoch(sb);
 	tail = READ_ONCE(ring->hdr.sq_tail);
-	{
-		struct s4fs_req *slot = &ring->sq[tail & S4FS_RING_MASK];
-
-		memcpy(slot, in, s4fs_req_copy_bytes(in));
-		slot->id = p->req.id;
-		slot->gen = p->req.gen;
-	}
+	s4fs_fill_slot(chan, &ring->sq[tail & S4FS_RING_MASK], call);
 	ring->hdr.sq_submitted++;
 	atomic64_inc(&chan->ring_requests);
-	if (in->op == S4FS_OP_READPAGE)
+	if (call->op == S4FS_OP_READPAGE)
 		atomic64_inc(&chan->ring_readpages);
 	smp_store_release(&ring->hdr.sq_tail, tail + 1);
 	mutex_unlock(&chan->sq_mutex);
-
 	wake_up_interruptible(&chan->poll_wq);
 
-	err = wait_for_completion_killable(&p->done);
+	err = wait_for_completion_killable(&call->done);
 	if (err) {
-		spin_lock_irqsave(&chan->lock, flags);
-		list_del_init(&p->list);
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(p);
-		return err;
-	}
+		bool pending;
 
-	memcpy(out, &p->resp, s4fs_resp_copy_bytes(&p->resp));
-	err = p->resp.err ? -p->resp.err : 0;
-	kvfree(p);
-	return err;
+		spin_lock_irqsave(&chan->lock, flags);
+		pending = !list_empty(&call->list);
+		list_del_init(&call->list);
+		spin_unlock_irqrestore(&chan->lock, flags);
+		if (pending)
+			return err;
+		/* The reply is being copied into call. */
+		wait_for_completion(&call->done);
+	}
+	return call->err;
 }
 
-static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct s4fs_resp *out)
+/* s4fs_complete hands the reply in a completion slot to its caller. */
+static void s4fs_complete(struct s4fs_channel *chan, const struct s4fs_resp *slot)
 {
-	struct s4fs_channel *chan = sb->s_fs_info;
-	struct s4fs_pending *p;
+	struct s4fs_call *call = NULL, *c;
+	struct s4fs_resp_hdr resp;
 	unsigned long flags;
-	int err;
+	unsigned int i;
 
-	if (!chan)
-		return -EIO;
-	/* Pairs with the release in RING_SETUP. */
-	if (smp_load_acquire(&chan->ring_enabled))
-		return s4fs_submit_ring(chan, in, out);
-
-	p = kvzalloc(sizeof(*p), GFP_KERNEL);
-	if (!p)
-		return -ENOMEM;
-
-	p->req = *in;
-	init_completion(&p->done);
+	/* The server can write the slot, so check a private copy. */
+	memcpy(&resp, &slot->hdr, sizeof(resp));
+	resp.data_len = min_t(u32, resp.data_len, S4FS_MAX_PAGE_DATA);
 
 	spin_lock_irqsave(&chan->lock, flags);
-	if (!chan->ready) {
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(p);
-		return -EIO;
+	if (chan->ready && resp.gen == chan->gen) {
+		list_for_each_entry(c, &chan->inflight, list) {
+			if (c->id == resp.id) {
+				call = c;
+				list_del_init(&call->list);
+				break;
+			}
+		}
 	}
-	/* The ring may have started since the check above. Nothing reads queued then. */
-	if (chan->ring_enabled) {
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(p);
-		return s4fs_submit_ring(chan, in, out);
-	}
-	p->req.id = ++chan->next_id;
-	p->req.gen = chan->gen;
-	list_add_tail(&p->list, &chan->queued);
 	spin_unlock_irqrestore(&chan->lock, flags);
+	if (!call)
+		return;
 
-	wake_up_interruptible(&chan->poll_wq);
+	call->resp = resp;
+	call->len = 0;
+	if (!s4fs_sends(call->op)) {
+		for (i = 0; i < call->nvec && call->len < resp.data_len; i++) {
+			u32 n = min_t(size_t, call->vec[i].iov_len, resp.data_len - call->len);
 
-	err = wait_for_completion_killable(&p->done);
-	if (err) {
-		spin_lock_irqsave(&chan->lock, flags);
-		list_del_init(&p->list);
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(p);
-		return err;
+			memcpy(call->vec[i].iov_base, slot->data + call->len, n);
+			call->len += n;
+		}
 	}
-
-	if (p->resubmit) {
-		kvfree(p);
-		return s4fs_submit_ring(chan, in, out);
-	}
-	*out = p->resp;
-	err = p->resp.err ? -p->resp.err : 0;
-	kvfree(p);
-	return err;
+	call->err = resp.err > 0 && resp.err <= MAX_ERRNO ? -resp.err : 0;
+	complete(&call->done);
 }
 
 static int s4fs_dev_open(struct inode *inode, struct file *file)
@@ -494,8 +548,8 @@ static int s4fs_dev_open(struct inode *inode, struct file *file)
 	spin_lock_init(&chan->lock);
 	spin_lock_init(&chan->ext_lock);
 	mutex_init(&chan->sq_mutex);
+	mutex_init(&chan->cq_mutex);
 	INIT_LIST_HEAD(&chan->extents);
-	INIT_LIST_HEAD(&chan->queued);
 	INIT_LIST_HEAD(&chan->inflight);
 	init_waitqueue_head(&chan->poll_wq);
 	init_waitqueue_head(&chan->ring_wq);
@@ -531,133 +585,87 @@ static int s4fs_dev_release(struct inode *inode, struct file *file)
 static __poll_t s4fs_dev_poll(struct file *file, poll_table *wait)
 {
 	struct s4fs_channel *chan = file->private_data;
-	unsigned long flags;
-	__poll_t mask = 0;
+	struct s4fs_ring *ring;
 
 	if (!chan)
 		return EPOLLERR;
 
 	poll_wait(file, &chan->poll_wq, wait);
-	spin_lock_irqsave(&chan->lock, flags);
-	if (chan->ring_enabled && chan->ring) {
-		u32 head = smp_load_acquire(&chan->ring->hdr.sq_head);
-		u32 tail = READ_ONCE(chan->ring->hdr.sq_tail);
-
-		if (tail != head || !chan->ready)
-			mask |= EPOLLIN | EPOLLRDNORM;
-	} else if (!list_empty(&chan->queued) || !chan->ready) {
-		mask |= EPOLLIN | EPOLLRDNORM;
-	}
-	spin_unlock_irqrestore(&chan->lock, flags);
-	return mask;
-}
-
-static ssize_t s4fs_dev_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
-{
-	struct s4fs_channel *chan = file->private_data;
-	struct s4fs_pending *p;
-	struct s4fs_req *copy;
-	unsigned long flags;
-	int ret;
-
-	if (!chan)
-		return -EIO;
-	if (count < sizeof(*copy))
-		return -EINVAL;
-
-	if (file->f_flags & O_NONBLOCK) {
-		bool empty;
-
-		spin_lock_irqsave(&chan->lock, flags);
-		empty = list_empty(&chan->queued) && chan->ready;
-		spin_unlock_irqrestore(&chan->lock, flags);
-		if (empty)
-			return -EAGAIN;
-	}
-
-	ret = wait_event_interruptible(chan->poll_wq, ({
-		bool has_req;
-		spin_lock_irqsave(&chan->lock, flags);
-		has_req = !list_empty(&chan->queued) || !chan->ready;
-		spin_unlock_irqrestore(&chan->lock, flags);
-		has_req;
-	}));
-	if (ret)
-		return ret;
-
-	copy = kvmalloc(sizeof(*copy), GFP_KERNEL);
-	if (!copy)
-		return -ENOMEM;
-
-	spin_lock_irqsave(&chan->lock, flags);
-	if (!chan->ready || list_empty(&chan->queued)) {
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(copy);
-		return 0;
-	}
-	p = list_first_entry(&chan->queued, struct s4fs_pending, list);
-	list_move_tail(&p->list, &chan->inflight);
-	*copy = p->req;
-	spin_unlock_irqrestore(&chan->lock, flags);
-
-	if (copy_to_user(buf, copy, sizeof(*copy))) {
-		kvfree(copy);
-		return -EFAULT;
-	}
-	kvfree(copy);
-	return sizeof(*copy);
-}
-
-static ssize_t s4fs_dev_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
-{
-	struct s4fs_channel *chan = file->private_data;
-	struct s4fs_resp *resp;
-	struct s4fs_pending *p, *tmp;
-	unsigned long flags;
-	ssize_t ret = sizeof(*resp);
-
-	if (!chan)
-		return -EIO;
-	if (count < sizeof(*resp))
-		return -EINVAL;
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!resp)
-		return -ENOMEM;
-	if (copy_from_user(resp, buf, sizeof(*resp))) {
-		kvfree(resp);
-		return -EFAULT;
-	}
-
-	spin_lock_irqsave(&chan->lock, flags);
-	if (!chan->ready || resp->gen != chan->gen) {
-		spin_unlock_irqrestore(&chan->lock, flags);
-		kvfree(resp);
-		return -ESTALE;
-	}
-	list_for_each_entry_safe(p, tmp, &chan->inflight, list) {
-		if (p->req.id == resp->id) {
-			list_del_init(&p->list);
-			p->resp = *resp;
-			p->completed = true;
-			complete(&p->done);
-			break;
-		}
-	}
-	spin_unlock_irqrestore(&chan->lock, flags);
-	kvfree(resp);
-	return ret;
+	ring = smp_load_acquire(&chan->ring);
+	if (!READ_ONCE(chan->ready) ||
+	    (ring && smp_load_acquire(&ring->hdr.sq_tail) != READ_ONCE(ring->hdr.sq_head)))
+		return EPOLLIN | EPOLLRDNORM;
+	return 0;
 }
 
 static int s4fs_dev_mmap(struct file *file, struct vm_area_struct *vma)
 {
 	struct s4fs_channel *chan = file->private_data;
 	unsigned long len = vma->vm_end - vma->vm_start;
+	struct s4fs_ring *ring;
 
-	if (!chan || !smp_load_acquire(&chan->ring_enabled))
+	if (!chan)
 		return -EINVAL;
-	if (vma->vm_pgoff != 0 || len > chan->ring_size)
+	ring = smp_load_acquire(&chan->ring);
+	if (!ring || vma->vm_pgoff != 0 || len > chan->ring_size)
 		return -EINVAL;
-	return remap_vmalloc_range(vma, chan->ring, 0);
+	return remap_vmalloc_range(vma, ring, 0);
+}
+
+/* s4fs_ring_setup allocates the channel's ring, once, and returns its size. */
+static int s4fs_ring_setup(struct s4fs_channel *chan, void __user *arg)
+{
+	size_t sz = PAGE_ALIGN(sizeof(struct s4fs_ring));
+	__u64 out_sz = sz;
+	struct s4fs_ring *ring;
+	unsigned long flags;
+
+	ring = vmalloc_user(sz);
+	if (!ring)
+		return -ENOMEM;
+	ring->hdr.magic = S4FS_RING_MAGIC;
+	ring->hdr.version = S4FS_RING_VERSION;
+	ring->hdr.slots = S4FS_RING_SLOTS;
+	ring->hdr.gen = chan->gen;
+
+	/* Requests that arrived before the server wait for the ring. */
+	spin_lock_irqsave(&chan->lock, flags);
+	if (!chan->ring) {
+		chan->ring_size = sz;
+		smp_store_release(&chan->ring, ring);
+		ring = NULL;
+	}
+	spin_unlock_irqrestore(&chan->lock, flags);
+	vfree(ring);
+	wake_up_all(&chan->ring_wq);
+	return copy_to_user(arg, &out_sz, sizeof(out_sz)) ? -EFAULT : 0;
+}
+
+/* s4fs_ring_kick completes the requests the server answered. */
+static int s4fs_ring_kick(struct s4fs_channel *chan)
+{
+	struct s4fs_ring *ring = smp_load_acquire(&chan->ring);
+	u32 head, tail;
+
+	if (!ring)
+		return -EINVAL;
+	mutex_lock(&chan->cq_mutex);
+	head = READ_ONCE(ring->hdr.cq_head);
+	tail = smp_load_acquire(&ring->hdr.cq_tail);
+	if (tail - head > S4FS_RING_SLOTS) {
+		mutex_unlock(&chan->cq_mutex);
+		return -EINVAL;
+	}
+	for (; head != tail; head++) {
+		s4fs_complete(chan, &ring->cq[head & S4FS_RING_MASK]);
+		ring->hdr.cq_completed++;
+	}
+	smp_store_release(&ring->hdr.cq_head, head);
+	mutex_unlock(&chan->cq_mutex);
+
+	/* The server freed submission slots before it answered. */
+	wake_up_all(&chan->ring_wq);
+	return 0;
 }
 
 static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
@@ -669,76 +677,10 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 		return -EIO;
 
 	switch (cmd) {
-	case S4FS_IOC_RING_SETUP: {
-		size_t sz = PAGE_ALIGN(sizeof(struct s4fs_ring));
-		struct s4fs_ring *ring;
-		struct s4fs_pending *p, *tmp;
-		__u64 out_sz = sz;
-
-		mutex_lock(&chan->sq_mutex);
-		if (!chan->ring) {
-			ring = vmalloc_user(sz);
-			if (!ring) {
-				mutex_unlock(&chan->sq_mutex);
-				return -ENOMEM;
-			}
-			ring->hdr.magic = S4FS_RING_MAGIC;
-			ring->hdr.version = S4FS_RING_VERSION;
-			ring->hdr.slots = S4FS_RING_SLOTS;
-			ring->hdr.gen = chan->gen;
-			spin_lock_irqsave(&chan->lock, flags);
-			chan->ring = ring;
-			chan->ring_size = sz;
-			/* Publish the initialized ring to readers that hold no lock. */
-			smp_store_release(&chan->ring_enabled, true);
-			/* Have each request queued before the ring enter it again. */
-			list_for_each_entry_safe(p, tmp, &chan->queued, list) {
-				list_del_init(&p->list);
-				p->resubmit = true;
-				complete(&p->done);
-			}
-			spin_unlock_irqrestore(&chan->lock, flags);
-		}
-		mutex_unlock(&chan->sq_mutex);
-		if (copy_to_user((void __user *)arg, &out_sz, sizeof(out_sz)))
-			return -EFAULT;
-		return 0;
-	}
-	case S4FS_IOC_RING_KICK: {
-		struct s4fs_ring *ring;
-		u32 cq_head, cq_tail;
-
-		if (!smp_load_acquire(&chan->ring_enabled))
-			return -EINVAL;
-		ring = chan->ring;
-
-		cq_head = READ_ONCE(ring->hdr.cq_head);
-		cq_tail = smp_load_acquire(&ring->hdr.cq_tail);
-
-		while (cq_head != cq_tail) {
-			struct s4fs_resp *resp = &ring->cq[cq_head & S4FS_RING_MASK];
-			struct s4fs_pending *p, *tmp;
-
-			spin_lock_irqsave(&chan->lock, flags);
-			if (chan->ready && resp->gen == chan->gen) {
-				list_for_each_entry_safe(p, tmp, &chan->inflight, list) {
-					if (p->req.id == resp->id) {
-						list_del_init(&p->list);
-						memcpy(&p->resp, resp, s4fs_resp_copy_bytes(resp));
-						p->completed = true;
-						complete(&p->done);
-						break;
-					}
-				}
-			}
-			spin_unlock_irqrestore(&chan->lock, flags);
-			cq_head++;
-			ring->hdr.cq_completed++;
-		}
-		smp_store_release(&ring->hdr.cq_head, cq_head);
-		wake_up_interruptible_all(&chan->ring_wq);
-		return 0;
-	}
+	case S4FS_IOC_RING_SETUP:
+		return s4fs_ring_setup(chan, (void __user *)arg);
+	case S4FS_IOC_RING_KICK:
+		return s4fs_ring_kick(chan);
 	case S4FS_IOC_SET_BACKING_FD: {
 		__s32 fd;
 		struct file *f, *old;
@@ -815,8 +757,6 @@ static const struct file_operations s4fs_dev_fops = {
 	.flush          = s4fs_dev_flush,
 	.release        = s4fs_dev_release,
 	.poll           = s4fs_dev_poll,
-	.read           = s4fs_dev_read,
-	.write          = s4fs_dev_write,
 	.mmap           = s4fs_dev_mmap,
 	.unlocked_ioctl = s4fs_dev_ioctl,
 };
@@ -828,65 +768,301 @@ static struct miscdevice s4fs_misc = {
 };
 
 /*
- * s4fs_fill_folio reads the locked folio's file contents, zeroes the rest of
- * it and marks it up to date. The folio stays locked.
+ * Freshness. S4FSFreshness.tla models these functions: s4fs_dir_version and
+ * s4fs_entry_fresh are RootHit and EntryHit, s4fs_saw_dir is RootStore,
+ * s4fs_refresh is EntryStore, and s4fs_accept_pages is PageStore and PageRetry.
  */
-static int s4fs_fill_folio(struct inode *inode, struct folio *folio)
+
+/*
+ * s4fs_dir_version returns the directory's version if it was validated at
+ * epoch, or else 0. It is safe under RCU.
+ */
+static u64 s4fs_dir_version(const struct inode *dir, u64 epoch)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	void *kaddr;
-	int err;
+	struct s4fs_inode *si = S4FS_I(dir);
+	unsigned int seq;
+	u64 version;
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
+	do {
+		seq = read_seqbegin(&si->lock);
+		version = epoch && si->epoch == epoch ? si->version : 0;
+	} while (read_seqretry(&si->lock, seq));
+	return version;
+}
+
+/*
+ * s4fs_entry_fresh reports whether what the kernel holds for the entry, or that
+ * it holds none, is still what the server serves. It is safe under RCU.
+ */
+static bool s4fs_entry_fresh(const struct inode *dir, const struct dentry *dentry,
+			     const struct inode *inode)
+{
+	u64 epoch = s4fs_epoch(dir->i_sb);
+	u64 under = s4fs_dir_version(dir, epoch);
+	struct s4fs_inode *si;
+	unsigned int seq;
+	bool known, current_epoch;
+
+	if (!under)
+		return false;
+	if (!inode)
+		return (u64)READ_ONCE(dentry->d_fsdata) == under;
+
+	si = S4FS_I(inode);
+	do {
+		seq = read_seqbegin(&si->lock);
+		known = si->version && si->under == under;
+		current_epoch = si->epoch >= epoch;
+	} while (read_seqretry(&si->lock, seq));
+	if (!known || current_epoch)
+		return known;
+
+	/* Record it for the entries below this one and for getattr. */
+	write_seqlock(&si->lock);
+	known = si->version && si->under == under;
+	if (known && si->epoch < epoch)
+		si->epoch = epoch;
+	write_sequnlock(&si->lock);
+	return known;
+}
+
+/* s4fs_saw_dir records the version a reply gives its directory. */
+static void s4fs_saw_dir(struct inode *dir, const struct s4fs_call *call)
+{
+	struct s4fs_inode *si = S4FS_I(dir);
+	u64 version = call->resp.parent_version;
+
+	if (!version)
+		return;
+	write_seqlock(&si->lock);
+	if (call->epoch >= si->epoch) {
+		if (si->version != version) {
+			si->version = version;
+			si->under = 0;
+			si->attrs = false;
+		}
+		si->epoch = call->epoch;
 	}
+	write_sequnlock(&si->lock);
+}
 
-	req->inode = inode->i_ino;
-	req->offset = folio_pos(folio);
-	req->op = S4FS_OP_READPAGE;
-	req->size = min_t(u32, folio_size(folio), S4FS_MAX_PAGE_DATA);
+/* s4fs_set_attrs stores the attributes of a reply, without the size. */
+static void s4fs_set_attrs(struct inode *inode, const struct s4fs_resp_hdr *resp)
+{
+	struct timespec64 mtime = ns_to_timespec64(resp->mtime_ns);
 
-	{
-		u32 direct_len = 0;
-		int derr = s4fs_try_direct_read(inode->i_sb->s_fs_info,
-						req->inode, req->offset,
-						resp->data, req->size, &direct_len);
-		if (derr == 0) {
-			resp->flags = S4FS_FLAG_CACHEABLE;
-			resp->data_len = direct_len;
-			err = 0;
-		} else if (derr != -ENOENT) {
-			err = derr;
-			resp->flags = 0;
-		} else {
-			err = s4fs_submit(inode->i_sb, req, resp);
+	WRITE_ONCE(inode->i_mode, (inode->i_mode & ~0777) | (resp->mode & 0777));
+	inode_set_mtime_to_ts(inode, mtime);
+	inode_set_ctime_to_ts(inode, mtime);
+}
+
+/* s4fs_has_unsent_data reports whether the server lacks some cached bytes. */
+static bool s4fs_has_unsent_data(struct address_space *mapping)
+{
+	return mapping_tagged(mapping, PAGECACHE_TAG_DIRTY) ||
+	       mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
+}
+
+/*
+ * s4fs_refresh applies a reply that describes inode. When the content changed
+ * it drops the cached pages. under is the directory version the reply read the
+ * entry under, 0 when it read none.
+ */
+static void s4fs_refresh(struct inode *inode, const struct s4fs_call *call, u64 under)
+{
+	struct s4fs_channel *chan = inode->i_sb->s_fs_info;
+	struct s4fs_inode *si = S4FS_I(inode);
+	u64 version = call->resp.version;
+	bool regular = S_ISREG(inode->i_mode);
+	bool dirty = false, same;
+
+	mutex_lock(&si->refresh);
+
+	/* A reply never replaces a validation made at a later epoch. */
+	write_seqlock(&si->lock);
+	if (call->epoch < si->epoch) {
+		write_sequnlock(&si->lock);
+		goto out;
+	}
+	same = version && version == si->version;
+	if (same) {
+		if (under)
+			si->under = under;
+		si->epoch = call->epoch;
+		same = si->attrs;
+	} else {
+		si->version = 0;
+		si->under = 0;
+		si->mixed = false;
+	}
+	write_sequnlock(&si->lock);
+	if (same)
+		goto out;
+
+	/*
+	 * Drop the pages of the old content. This waits for page reads in flight,
+	 * which hold their folio locks. A page written meanwhile stays, so the
+	 * version stays unknown and the next open asks again.
+	 */
+	if (regular) {
+		inode_lock(inode);
+		if (READ_ONCE(si->version) != version || !version) {
+			if (atomic64_read(&chan->active_extents))
+				s4fs_extents_clear(chan, inode->i_ino);
+			dirty = invalidate_inode_pages2(inode->i_mapping) ||
+				s4fs_has_unsent_data(inode->i_mapping);
 		}
 	}
-	if (err || !(resp->flags & S4FS_FLAG_CACHEABLE)) {
-		kvfree(req);
-		kvfree(resp);
-		return err ? err : -EIO;
+	if (!dirty) {
+		s4fs_set_attrs(inode, &call->resp);
+		if (!regular || i_size_read(inode) != call->resp.size)
+			i_size_write(inode, call->resp.size);
+	}
+	write_seqlock(&si->lock);
+	if (!dirty && !si->mixed) {
+		si->version = version;
+		if (under)
+			si->under = under;
+		si->epoch = call->epoch;
+		si->attrs = true;
+	}
+	write_sequnlock(&si->lock);
+	if (regular)
+		inode_unlock(inode);
+out:
+	mutex_unlock(&si->refresh);
+}
+
+/*
+ * s4fs_accept_pages reports whether the pages a reply carries may be cached. The
+ * caller holds their folio locks and has not marked them up to date.
+ *
+ * Pages of another version than the kernel holds make the version unknown, so
+ * the next open asks again even if the old content returns. When the tree
+ * changed since the request, another caller may already hold a newer version,
+ * and the read has to ask again.
+ */
+static bool s4fs_accept_pages(struct inode *inode, const struct s4fs_call *call)
+{
+	struct s4fs_inode *si = S4FS_I(inode);
+	bool accept = true;
+
+	write_seqlock(&si->lock);
+	if (!call->resp.version || call->resp.version != si->version) {
+		accept = call->epoch == s4fs_epoch(inode->i_sb);
+		if (accept) {
+			si->version = 0;
+			si->under = 0;
+			si->mixed = true;
+		}
+	}
+	write_sequnlock(&si->lock);
+	return accept;
+}
+
+/*
+ * s4fs_flush_data sends a file's dirty pages, so the server's next reply covers
+ * them. A failure stays recorded for the writer's fsync or close.
+ */
+static void s4fs_flush_data(struct inode *inode)
+{
+	if (!S_ISREG(inode->i_mode) || !s4fs_has_unsent_data(inode->i_mapping))
+		return;
+	filemap_fdatawrite(inode->i_mapping);
+	filemap_fdatawait_keep_errors(inode->i_mapping);
+}
+
+/* s4fs_read_direct reads folios through a registered disk extent. */
+static int s4fs_read_direct(struct inode *inode, const struct kvec *vec, unsigned int nvec,
+			    loff_t pos, u32 total)
+{
+	struct s4fs_channel *chan = inode->i_sb->s_fs_info;
+	u32 len = 0, off = 0;
+	unsigned int i;
+	void *buf;
+	int err;
+
+	if (atomic64_read(&chan->active_extents) == 0)
+		return -ENOENT;
+	buf = kvmalloc(total, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+	err = s4fs_try_direct_read(chan, inode->i_ino, pos, buf, total, &len);
+
+	/* The server reads a range the extent covers only in part. */
+	if (!err && len < total && pos + len < i_size_read(inode))
+		err = -ENOENT;
+	if (!err) {
+		memset(buf + len, 0, total - len);
+		for (i = 0; i < nvec; i++) {
+			memcpy(vec[i].iov_base, buf + off, vec[i].iov_len);
+			off += vec[i].iov_len;
+		}
+	}
+	kvfree(buf);
+	return err;
+}
+
+/*
+ * s4fs_read_folios reads the file's bytes into consecutive locked folios and
+ * marks them up to date. It zeroes what lies past the end of the file. The
+ * folios stay locked.
+ */
+static int s4fs_read_folios(struct inode *inode, struct folio **folios, unsigned int nr)
+{
+	loff_t pos = folio_pos(folios[0]);
+	struct kvec vec[S4FS_MAX_BATCH];
+	struct s4fs_call call;
+	u32 total = 0, off = 0;
+	unsigned int i;
+	int err;
+
+	for (i = 0; i < nr; i++) {
+		vec[i].iov_base = folio_address(folios[i]);
+		vec[i].iov_len = folio_size(folios[i]);
+		total += vec[i].iov_len;
 	}
 
-	kaddr = kmap_local_folio(folio, 0);
-	memset(kaddr, 0, folio_size(folio));
-	memcpy(kaddr, resp->data, min_t(u32, resp->data_len, folio_size(folio)));
-	kunmap_local(kaddr);
-	kvfree(req);
-	kvfree(resp);
+	err = s4fs_read_direct(inode, vec, nr, pos, total);
+	if (err == -ENOENT) {
+		do {
+			if (fatal_signal_pending(current))
+				return -EINTR;
+			call = (struct s4fs_call){
+				.op = S4FS_OP_READPAGE,
+				.inode = inode->i_ino,
+				.offset = pos,
+				.size = total,
+				.vec = vec,
+				.nvec = nr,
+			};
+			err = s4fs_submit(inode->i_sb, &call);
+			if (err)
+				/* Another writer removed the open file. */
+				return err == -ENOENT ? -ESTALE : err;
+			if (!(call.resp.flags & S4FS_FLAG_CACHEABLE))
+				return -EIO;
+		} while (!s4fs_accept_pages(inode, &call));
 
-	folio_mark_uptodate(folio);
+		for (i = 0; i < nr; i++) {
+			u32 have = clamp_t(s64, (s64)call.len - off, 0, vec[i].iov_len);
+
+			memset(vec[i].iov_base + have, 0, vec[i].iov_len - have);
+			off += vec[i].iov_len;
+		}
+	}
+	if (err)
+		return err;
+	for (i = 0; i < nr; i++) {
+		flush_dcache_folio(folios[i]);
+		folio_mark_uptodate(folios[i]);
+	}
 	return 0;
 }
 
 static int s4fs_read_folio(struct file *file, struct folio *folio)
 {
-	int err = s4fs_fill_folio(folio->mapping->host, folio);
+	int err = s4fs_read_folios(folio->mapping->host, &folio, 1);
 
 	folio_unlock(folio);
 	return err;
@@ -894,207 +1070,108 @@ static int s4fs_read_folio(struct file *file, struct folio *folio)
 
 static void s4fs_readahead(struct readahead_control *rac)
 {
-	struct inode *inode = rac->mapping->host;
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	struct folio *folios[32];
-	unsigned int nr;
+	struct folio *folios[S4FS_MAX_BATCH], *folio;
+	unsigned int nr, i;
+	u32 total;
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return;
-	}
-
-	while ((nr = readahead_count(rac)) > 0) {
-		unsigned int batch = 0, i;
-		loff_t start_pos = 0;
-		u32 total = 0, off = 0;
-		int err;
-
-		while (batch < 32 && total < S4FS_MAX_PAGE_DATA) {
-			struct folio *f = readahead_folio(rac);
-
-			if (!f)
-				break;
-			if (batch == 0)
-				start_pos = folio_pos(f);
-			else if (folio_pos(f) != start_pos + total) {
-				folio_unlock(f);
-				break;
-			}
-			if (total + folio_size(f) > S4FS_MAX_PAGE_DATA) {
-				folio_unlock(f);
-				break;
-			}
-			folios[batch++] = f;
-			total += folio_size(f);
+	do {
+		nr = 0;
+		total = 0;
+		while (nr < S4FS_MAX_BATCH && total + PAGE_SIZE <= S4FS_MAX_PAGE_DATA &&
+		       (folio = readahead_folio(rac))) {
+			folios[nr++] = folio;
+			total += folio_size(folio);
 		}
-		if (!batch)
+		if (!nr)
 			break;
 
-		req->inode = inode->i_ino;
-		req->offset = start_pos;
-		req->op = S4FS_OP_READPAGE;
-		req->size = total;
-		{
-			u32 direct_len = 0;
-			int derr = s4fs_try_direct_read(inode->i_sb->s_fs_info,
-							req->inode, req->offset,
-							resp->data, req->size, &direct_len);
-			if (derr == 0) {
-				resp->flags = S4FS_FLAG_CACHEABLE;
-				resp->data_len = direct_len;
-				err = 0;
-			} else if (derr != -ENOENT) {
-				err = derr;
-				resp->flags = 0;
-			} else {
-				err = s4fs_submit(inode->i_sb, req, resp);
-			}
-		}
-		for (i = 0; i < batch; i++) {
-			struct folio *f = folios[i];
-			size_t flen = folio_size(f);
+		/* read_folio repeats a failed read and reports its error. */
+		s4fs_read_folios(rac->mapping->host, folios, nr);
+		for (i = 0; i < nr; i++)
+			folio_unlock(folios[i]);
+	} while (nr);
+}
 
-			if (!err && (resp->flags & S4FS_FLAG_CACHEABLE)) {
-				void *kaddr = kmap_local_folio(f, 0);
-				u32 copy_len = off < resp->data_len
-					? min_t(u32, resp->data_len - off, flen)
-					: 0;
+/* s4fs_write_batch sends consecutive folios under writeback and ends it. */
+static int s4fs_write_batch(struct address_space *mapping, struct folio **folios,
+			    unsigned int nr, loff_t isize)
+{
+	struct inode *inode = mapping->host;
+	struct kvec vec[S4FS_MAX_BATCH];
+	struct s4fs_call call = {
+		.op = S4FS_OP_WRITEPAGE,
+		.inode = inode->i_ino,
+		.mtime = inode_get_mtime(inode),
+		.vec = vec,
+		.nvec = nr,
+	};
+	unsigned int i;
+	int err;
 
-				memset(kaddr, 0, flen);
-				if (copy_len)
-					memcpy(kaddr, resp->data + off, copy_len);
-				kunmap_local(kaddr);
-				folio_mark_uptodate(f);
-			}
-			off += flen;
-			folio_unlock(f);
-		}
+	if (!nr)
+		return 0;
+	call.offset = folio_pos(folios[0]);
+	for (i = 0; i < nr; i++) {
+		vec[i].iov_base = folio_address(folios[i]);
+		vec[i].iov_len = min_t(loff_t, isize - folio_pos(folios[i]),
+				       folio_size(folios[i]));
 	}
-	kvfree(req);
-	kvfree(resp);
+	err = s4fs_submit(inode->i_sb, &call);
+	for (i = 0; i < nr; i++) {
+		if (err)
+			mapping_set_error(mapping, err);
+		folio_end_writeback(folios[i]);
+	}
+	return err;
 }
 
 static int s4fs_writepages(struct address_space *mapping, struct writeback_control *wbc)
 {
-	struct inode *inode = mapping->host;
-	struct folio_batch fbatch;
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	pgoff_t index = wbc->range_start >> PAGE_SHIFT;
-	pgoff_t end = wbc->range_end >> PAGE_SHIFT;
-	loff_t isize = i_size_read(inode);
-	int err = 0;
+	struct folio *batch[S4FS_MAX_BATCH], *folio = NULL;
+	loff_t isize = 0, end = 0;
+	unsigned int nr = 0;
+	int err = 0, send_err;
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
-	}
-
-	folio_batch_init(&fbatch);
-	while (index <= end) {
-		unsigned int nr, i = 0;
-
-		nr = filemap_get_folios_tag(mapping, &index, end, PAGECACHE_TAG_DIRTY, &fbatch);
-		if (!nr)
-			break;
-		while (i < nr && !err) {
-			struct folio *batch[32];
-			unsigned int bcnt = 0, j;
-			loff_t start_pos = 0;
-			u32 total = 0;
-
-			while (i < nr && bcnt < 32) {
-				struct folio *folio = fbatch.folios[i];
-				loff_t pos;
-				u32 flen;
-
-				folio_lock(folio);
-				if (!folio_clear_dirty_for_io(folio)) {
-					folio_unlock(folio);
-					i++;
-					continue;
-				}
-				pos = folio_pos(folio);
-				if (pos >= isize) {
-					folio_unlock(folio);
-					i++;
-					continue;
-				}
-				flen = min_t(u32, min_t(loff_t, isize - pos, folio_size(folio)), S4FS_MAX_PAGE_DATA);
-				if (bcnt > 0 && (pos != start_pos + total || total + flen > S4FS_MAX_PAGE_DATA)) {
-					folio_redirty_for_writepage(wbc, folio);
-					folio_unlock(folio);
-					break;
-				}
-				if (bcnt == 0)
-					start_pos = pos;
-				folio_start_writeback(folio);
-				{
-					void *kaddr = kmap_local_folio(folio, 0);
-
-					memcpy(req->data + total, kaddr, flen);
-					kunmap_local(kaddr);
-				}
-				total += flen;
-				batch[bcnt++] = folio;
-				i++;
-			}
-			if (bcnt > 0) {
-				req->inode = inode->i_ino;
-				req->offset = start_pos;
-				req->op = S4FS_OP_WRITEPAGE;
-				req->size = total;
-				err = s4fs_submit(inode->i_sb, req, resp);
-				for (j = 0; j < bcnt; j++) {
-					folio_end_writeback(batch[j]);
-					if (err)
-						mapping_set_error(mapping, err);
-					folio_unlock(batch[j]);
-				}
-			}
+	while ((folio = writeback_iter(mapping, wbc, folio, &err))) {
+		/* Send the batch before a folio that does not continue it. */
+		if (nr && (nr == S4FS_MAX_BATCH || folio_pos(folio) != end ||
+			   end + folio_size(folio) - folio_pos(batch[0]) > S4FS_MAX_PAGE_DATA)) {
+			send_err = s4fs_write_batch(mapping, batch, nr, isize);
+			if (send_err && !err)
+				err = send_err;
+			nr = 0;
 		}
-		folio_batch_release(&fbatch);
-		if (err)
-			break;
+
+		/* A truncate cut the folio off. */
+		if (!nr)
+			isize = i_size_read(mapping->host);
+		if (folio_pos(folio) >= isize) {
+			folio_unlock(folio);
+			continue;
+		}
+		folio_start_writeback(folio);
+		folio_unlock(folio);
+		batch[nr++] = folio;
+		end = folio_pos(folio) + folio_size(folio);
 	}
-	kvfree(req);
-	kvfree(resp);
-	return err;
+	send_err = s4fs_write_batch(mapping, batch, nr, isize);
+	return err ? err : send_err;
+}
+
+/* s4fs_simple_call sends an operation that needs no reply data. */
+static int s4fs_simple_call(struct super_block *sb, u64 ino, u32 op)
+{
+	struct s4fs_call call = { .op = op, .inode = ino };
+
+	return s4fs_submit(sb, &call);
 }
 
 static int s4fs_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 {
 	struct inode *inode = file_inode(file);
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	int err;
+	int err = file_write_and_wait_range(file, start, end);
 
-	err = file_write_and_wait_range(file, start, end);
-	if (err)
-		return err;
-
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
-	}
-
-	req->inode = inode->i_ino;
-	req->op = S4FS_OP_FSYNC;
-	err = s4fs_submit(inode->i_sb, req, resp);
-	kvfree(req);
-	kvfree(resp);
-	return err;
+	return err ? err : s4fs_simple_call(inode->i_sb, inode->i_ino, S4FS_OP_FSYNC);
 }
 
 /*
@@ -1120,7 +1197,7 @@ static int s4fs_write_begin(const struct kiocb *iocb, struct address_space *mapp
 			folio_zero_range(folio, 0, folio_size(folio));
 			folio_mark_uptodate(folio);
 		} else {
-			err = s4fs_fill_folio(inode, folio);
+			err = s4fs_read_folios(inode, &folio, 1);
 			if (err) {
 				folio_unlock(folio);
 				folio_put(folio);
@@ -1168,9 +1245,27 @@ static const struct address_space_operations s4fs_aops = {
 	.dirty_folio = filemap_dirty_folio,
 };
 
+/* s4fs_forget makes the next open or stat of inode ask the server. */
+static void s4fs_forget(struct inode *inode)
+{
+	struct s4fs_inode *si = S4FS_I(inode);
+
+	write_seqlock(&si->lock);
+	si->version = 0;
+	si->under = 0;
+	write_sequnlock(&si->lock);
+}
+
+/* s4fs_touch gives inode the current time after a local change. */
+static void s4fs_touch(struct inode *inode)
+{
+	inode_set_mtime_to_ts(inode, inode_set_ctime_current(inode));
+}
+
 static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *attr)
 {
 	struct inode *inode = d_inode(dentry);
+	struct s4fs_call call = { .inode = inode->i_ino };
 	int err;
 
 	err = setattr_prepare(idmap, dentry, attr);
@@ -1178,77 +1273,105 @@ static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 		return err;
 
 	if (attr->ia_valid & ATTR_SIZE) {
-		struct s4fs_req *req = kvzalloc(sizeof(*req), GFP_KERNEL);
-		struct s4fs_resp *resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-
-		if (!req || !resp) {
-			kfree(req);
-			kfree(resp);
-			return -ENOMEM;
+		/*
+		 * Cut the cached file first: writeback of a page past the new end
+		 * would extend the stored file again.
+		 */
+		truncate_setsize(inode, attr->ia_size);
+		call.op = S4FS_OP_TRUNCATE;
+		call.offset = attr->ia_size;
+		if (attr->ia_valid & ATTR_MTIME)
+			call.mtime = attr->ia_mtime;
+		err = s4fs_submit(inode->i_sb, &call);
+		if (err) {
+			s4fs_forget(inode);
+			return err;
 		}
-		req->inode = inode->i_ino;
-		req->op = S4FS_OP_TRUNCATE;
-		req->offset = attr->ia_size;
-		err = s4fs_submit(inode->i_sb, req, resp);
-		kvfree(req);
-		kvfree(resp);
+	} else if (attr->ia_valid & ATTR_MTIME) {
+		/* A later write of the data would store its own time. */
+		s4fs_flush_data(inode);
+		call.size |= S4FS_SETATTR_MTIME;
+		call.mtime = attr->ia_mtime;
+	}
+	if (attr->ia_valid & ATTR_MODE) {
+		call.size |= S4FS_SETATTR_MODE;
+		call.mode = attr->ia_mode & 07777;
+	}
+	if (call.size) {
+		call.op = S4FS_OP_SETATTR;
+		call.offset = 0;
+		err = s4fs_submit(inode->i_sb, &call);
 		if (err)
 			return err;
-		truncate_setsize(inode, attr->ia_size);
 	}
 	setattr_copy(idmap, inode, attr);
+	return 0;
+}
+
+static int s4fs_getattr(struct mnt_idmap *idmap, const struct path *path, struct kstat *stat,
+			u32 request_mask, unsigned int flags)
+{
+	struct inode *inode = d_inode(path->dentry);
+	struct s4fs_inode *si = S4FS_I(inode);
+
+	/*
+	 * Ask the server unless the attributes are current. A file open for
+	 * writing here has its size and time here.
+	 */
+	if (!(flags & AT_STATX_DONT_SYNC) &&
+	    !(s4fs_dir_version(inode, s4fs_epoch(inode->i_sb)) && READ_ONCE(si->attrs)) &&
+	    !(S_ISREG(inode->i_mode) && inode_is_open_for_write(inode))) {
+		struct s4fs_call call = { .op = S4FS_OP_GETATTR, .inode = inode->i_ino };
+		int err;
+
+		s4fs_flush_data(inode);
+		err = s4fs_submit(inode->i_sb, &call);
+		if (err && err != -ENOENT)
+			return err;
+
+		/* An open file removed outside the mount keeps its last attributes. */
+		if (!err)
+			s4fs_refresh(inode, &call, 0);
+	}
+	generic_fillattr(idmap, request_mask, inode, stat);
+	stat->blocks = DIV_ROUND_UP_ULL(stat->size, SECTOR_SIZE);
 	return 0;
 }
 
 static const char *s4fs_get_link(struct dentry *dentry, struct inode *inode,
 				 struct delayed_call *done)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
+	struct s4fs_call call = { .op = S4FS_OP_READLINK, .inode = inode->i_ino, .nvec = 1 };
+	struct kvec vec = { .iov_len = PATH_MAX - 1 };
 	char *link;
-	u32 len;
 	int err;
 
 	if (!dentry)
 		return ERR_PTR(-ECHILD);
-
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
+	link = kmalloc(PATH_MAX, GFP_KERNEL);
+	if (!link)
 		return ERR_PTR(-ENOMEM);
-	}
-
-	req->inode = inode->i_ino;
-	req->op = S4FS_OP_READLINK;
-	err = s4fs_submit(inode->i_sb, req, resp);
+	vec.iov_base = link;
+	call.vec = &vec;
+	err = s4fs_submit(inode->i_sb, &call);
 	if (err) {
-		kvfree(req);
-		kvfree(resp);
+		kfree(link);
 		return ERR_PTR(err);
 	}
-	len = min_t(u32, resp->data_len, S4FS_MAX_PAGE_DATA - 1);
-	link = kmalloc(len + 1, GFP_KERNEL);
-	if (!link) {
-		kvfree(req);
-		kvfree(resp);
-		return ERR_PTR(-ENOMEM);
-	}
-	memcpy(link, resp->data, len);
-	link[len] = '\0';
-	kvfree(req);
-	kvfree(resp);
+	link[call.len] = '\0';
 	set_delayed_call(done, kfree_link, link);
 	return link;
 }
 
 static const struct inode_operations s4fs_symlink_iops = {
 	.get_link = s4fs_get_link,
+	.setattr  = s4fs_setattr,
+	.getattr  = s4fs_getattr,
 };
 
 static const struct inode_operations s4fs_file_iops = {
 	.setattr = s4fs_setattr,
+	.getattr = s4fs_getattr,
 };
 
 static int s4fs_file_flush(struct file *file, fl_owner_t id)
@@ -1271,66 +1394,158 @@ static const struct file_operations s4fs_file_ops = {
 static const struct inode_operations s4fs_dir_iops;
 static const struct file_operations s4fs_dir_fops;
 
-static struct inode *s4fs_make_inode(struct super_block *sb, umode_t mode, u64 ino, u64 size)
+static bool s4fs_inode_is_new(struct inode *inode)
 {
-	struct inode *inode = new_inode(sb);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 19, 0)
+	return inode_state_read_once(inode) & I_NEW;
+#else
+	return READ_ONCE(inode->i_state) & I_NEW;
+#endif
+}
 
-	if (!inode)
-		return NULL;
-	inode->i_ino = ino;
+/* s4fs_init_inode sets up a new locked inode of mode and unlocks it. */
+static void s4fs_init_inode(struct inode *inode, umode_t mode)
+{
 	inode_init_owner(&nop_mnt_idmap, inode, NULL, mode);
-	i_size_write(inode, size);
 	inode->i_mapping->a_ops = &s4fs_aops;
 	if (S_ISDIR(mode)) {
 		inode->i_op = &s4fs_dir_iops;
 		inode->i_fop = &s4fs_dir_fops;
-		set_nlink(inode, 2);
+		/* One link means that the count of subdirectories is unknown. */
+		set_nlink(inode, 1);
 	} else if (S_ISLNK(mode)) {
 		inode->i_op = &s4fs_symlink_iops;
 	} else {
 		inode->i_op = &s4fs_file_iops;
 		inode->i_fop = &s4fs_file_ops;
 	}
+}
+
+/*
+ * s4fs_iget returns the inode a lookup or create reply describes. The server
+ * keeps an entry's number while it keeps its type, so the cached pages of an
+ * entry looked up again survive if its content did not change.
+ */
+static struct inode *s4fs_iget(struct inode *dir, const struct s4fs_call *call)
+{
+	const struct s4fs_resp_hdr *resp = &call->resp;
+	struct s4fs_inode *si;
+	struct inode *inode;
+
+	inode = iget_locked(dir->i_sb, resp->inode);
+	if (!inode)
+		return ERR_PTR(-ENOMEM);
+	if (!s4fs_inode_is_new(inode)) {
+		if ((inode->i_mode ^ resp->mode) & S_IFMT) {
+			iput(inode);
+			return ERR_PTR(-ESTALE);
+		}
+		s4fs_refresh(inode, call, resp->parent_version);
+		return inode;
+	}
+
+	s4fs_init_inode(inode, resp->mode);
+	s4fs_set_attrs(inode, resp);
+	inode_set_atime_to_ts(inode, inode_get_mtime(inode));
+	i_size_write(inode, resp->size);
+	si = S4FS_I(inode);
+	si->version = resp->version;
+	si->under = resp->parent_version;
+	si->epoch = call->epoch;
+	si->attrs = true;
+	unlock_new_inode(inode);
 	return inode;
 }
 
 static struct dentry *s4fs_lookup(struct inode *dir, struct dentry *dentry, unsigned int flags)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
+	struct s4fs_call call = {
+		.op = S4FS_OP_LOOKUP,
+		.inode = dir->i_ino,
+		.name = &dentry->d_name,
+	};
 	struct inode *inode = NULL;
 	int err;
 
-	if (dentry->d_name.len >= S4FS_MAX_NAME)
-		return ERR_PTR(-ENAMETOOLONG);
-
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return ERR_PTR(-ENOMEM);
-	}
-
-	req->inode = dir->i_ino;
-	req->op = S4FS_OP_LOOKUP;
-	req->name_len = dentry->d_name.len;
-	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
-
-	err = s4fs_submit(dir->i_sb, req, resp);
-	if (!err) {
-		inode = s4fs_make_inode(dir->i_sb, resp->mode, resp->inode, resp->size);
-		if (!inode)
-			err = -ENOMEM;
-	}
-	kvfree(req);
-	kvfree(resp);
-
-	if (err == -ENOENT)
-		return d_splice_alias(NULL, dentry);
-	if (err)
+	err = s4fs_submit(dir->i_sb, &call);
+	if (err && err != -ENOENT)
 		return ERR_PTR(err);
+	s4fs_saw_dir(dir, &call);
+	if (err)
+		WRITE_ONCE(dentry->d_fsdata, (void *)call.resp.parent_version);
+	else
+		inode = s4fs_iget(dir, &call);
 	return d_splice_alias(inode, dentry);
+}
+
+/*
+ * s4fs_d_revalidate checks a cached entry against the directory it is looked up
+ * in. Path walks have just checked that directory, except the first one.
+ */
+static int s4fs_d_revalidate(struct inode *dir, const struct qstr *name, struct dentry *dentry,
+			     unsigned int flags)
+{
+	struct inode *inode = d_inode_rcu(dentry);
+	struct s4fs_call call = {
+		.op = S4FS_OP_LOOKUP,
+		.inode = dir->i_ino,
+		.name = name,
+	};
+	int err;
+
+	if (s4fs_entry_fresh(dir, dentry, inode))
+		return 1;
+	if (flags & LOOKUP_RCU)
+		return -ECHILD;
+
+	if (inode)
+		s4fs_flush_data(inode);
+	err = s4fs_submit(dir->i_sb, &call);
+	if (err && err != -ENOENT)
+		return err;
+	s4fs_saw_dir(dir, &call);
+	if (err) {
+		if (inode)
+			return 0;
+		WRITE_ONCE(dentry->d_fsdata, (void *)call.resp.parent_version);
+		return 1;
+	}
+
+	/* Another entry took the name. */
+	if (!inode || inode->i_ino != call.resp.inode)
+		return 0;
+	s4fs_refresh(inode, &call, call.resp.parent_version);
+	return 1;
+}
+
+static const struct dentry_operations s4fs_dops = {
+	.d_revalidate = s4fs_d_revalidate,
+};
+
+/*
+ * s4fs_make sends call, which creates dentry in dir, and gives the dentry its
+ * inode.
+ */
+static int s4fs_make(struct inode *dir, struct dentry *dentry, struct s4fs_call *call)
+{
+	struct inode *inode;
+	int err;
+
+	call->inode = dir->i_ino;
+	call->name = &dentry->d_name;
+	call->mtime = current_time(dir);
+	err = s4fs_submit(dir->i_sb, call);
+	if (err)
+		return err;
+	s4fs_touch(dir);
+	s4fs_saw_dir(dir, call);
+	inode = s4fs_iget(dir, call);
+	if (IS_ERR(inode)) {
+		d_drop(dentry);
+		return PTR_ERR(inode);
+	}
+	d_instantiate(dentry, inode);
+	return 0;
 }
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
@@ -1341,197 +1556,269 @@ static int s4fs_create(struct mnt_idmap *idmap, struct inode *dir,
 		       struct dentry *dentry, umode_t mode, bool excl)
 #endif
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	struct inode *inode;
-	int err;
+	struct s4fs_call call = { .op = S4FS_OP_CREATE, .mode = mode & 07777 };
 
-	if (dentry->d_name.len >= S4FS_MAX_NAME)
-		return -ENAMETOOLONG;
-
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
-	}
-
-	req->inode = dir->i_ino;
-	req->op = S4FS_OP_CREATE;
-	req->mode = mode & 07777;
-	req->name_len = dentry->d_name.len;
-	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
-
-	err = s4fs_submit(dir->i_sb, req, resp);
-	if (!err) {
-		inode = s4fs_make_inode(dir->i_sb, S_IFREG | (mode & 07777), resp->inode, resp->size);
-		if (!inode)
-			err = -ENOMEM;
-		else
-			d_instantiate(dentry, inode);
-	}
-	kvfree(req);
-	kvfree(resp);
-	return err;
+	return s4fs_make(dir, dentry, &call);
 }
 
 static struct dentry *s4fs_mkdir(struct mnt_idmap *idmap, struct inode *dir,
 				 struct dentry *dentry, umode_t mode)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	struct inode *inode;
-	int err;
+	struct s4fs_call call = { .op = S4FS_OP_MKDIR, .mode = mode & 07777 };
 
-	if (dentry->d_name.len >= S4FS_MAX_NAME)
-		return ERR_PTR(-ENAMETOOLONG);
+	return ERR_PTR(s4fs_make(dir, dentry, &call));
+}
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return ERR_PTR(-ENOMEM);
-	}
+static int s4fs_symlink(struct mnt_idmap *idmap, struct inode *dir,
+			struct dentry *dentry, const char *target)
+{
+	struct kvec vec = { .iov_base = (void *)target, .iov_len = strlen(target) };
+	struct s4fs_call call = { .op = S4FS_OP_SYMLINK, .vec = &vec, .nvec = 1 };
 
-	req->inode = dir->i_ino;
-	req->op = S4FS_OP_MKDIR;
-	req->mode = mode & 07777;
-	req->name_len = dentry->d_name.len;
-	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
-
-	err = s4fs_submit(dir->i_sb, req, resp);
-	if (!err) {
-		inode = s4fs_make_inode(dir->i_sb, S_IFDIR | (mode & 07777), resp->inode, 0);
-		if (!inode)
-			err = -ENOMEM;
-		else
-			d_instantiate(dentry, inode);
-	}
-	kvfree(req);
-	kvfree(resp);
-	return err ? ERR_PTR(err) : NULL;
+	return s4fs_make(dir, dentry, &call);
 }
 
 static int s4fs_unlink(struct inode *dir, struct dentry *dentry)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
+	struct s4fs_call call = {
+		.op = S4FS_OP_UNLINK,
+		.inode = dir->i_ino,
+		.name = &dentry->d_name,
+		.mtime = current_time(dir),
+	};
 	int err;
 
-	if (dentry->d_name.len >= S4FS_MAX_NAME)
-		return -ENAMETOOLONG;
-
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
-	}
-
-	req->inode = dir->i_ino;
-	req->op = S4FS_OP_UNLINK;
-	req->name_len = dentry->d_name.len;
-	memcpy(req->name, dentry->d_name.name, dentry->d_name.len);
-
-	err = s4fs_submit(dir->i_sb, req, resp);
-	kvfree(req);
-	kvfree(resp);
-	return err;
+	/* The server refuses a directory that has entries. */
+	err = s4fs_submit(dir->i_sb, &call);
+	if (err)
+		return err;
+	s4fs_touch(dir);
+	clear_nlink(d_inode(dentry));
+	return 0;
 }
 
 static int s4fs_rename(struct mnt_idmap *idmap, struct inode *old_dir,
 		       struct dentry *old_dentry, struct inode *new_dir,
 		       struct dentry *new_dentry, unsigned int flags)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
+	struct kvec vec = {
+		.iov_base = (void *)new_dentry->d_name.name,
+		.iov_len = new_dentry->d_name.len,
+	};
+	struct s4fs_call call = {
+		.op = S4FS_OP_RENAME,
+		.inode = old_dir->i_ino,
+		.offset = new_dir->i_ino,
+		.name = &old_dentry->d_name,
+		.mtime = current_time(old_dir),
+		.vec = &vec,
+		.nvec = 1,
+	};
 	int err;
 
-	if (flags)
+	/* The caller checked that the new name is free for RENAME_NOREPLACE. */
+	if (flags & ~RENAME_NOREPLACE)
 		return -EINVAL;
-	if (old_dentry->d_name.len >= S4FS_MAX_NAME || new_dentry->d_name.len >= S4FS_MAX_NAME)
+	if (new_dentry->d_name.len >= S4FS_MAX_NAME)
 		return -ENAMETOOLONG;
+	err = s4fs_submit(old_dir->i_sb, &call);
+	if (err)
+		return err;
+	if (d_really_is_positive(new_dentry))
+		clear_nlink(d_inode(new_dentry));
+	s4fs_forget(d_inode(old_dentry));
+	s4fs_touch(old_dir);
+	s4fs_touch(new_dir);
+	return 0;
+}
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
+/* s4fs_listing is one READDIR reply an open directory keeps. */
+struct s4fs_listing {
+	struct s4fs_listing *next;
+	u32 len;
+	u8 data[] __counted_by(len);
+};
+
+/*
+ * s4fs_open_dir is the listing an open directory reads, from its first read
+ * until it is rewound or closed. Reading a kept listing by position skips and
+ * repeats nothing while the caller removes the entries it was given.
+ */
+struct s4fs_open_dir {
+	struct s4fs_listing *first;
+	/* The record at position pos: chunk and offset. */
+	struct s4fs_listing *at;
+	u32 off;
+	loff_t pos;
+};
+
+/* The position of the first entry after "." and "..". */
+#define S4FS_FIRST_POS 2
+
+static void s4fs_free_listing(struct s4fs_listing *l)
+{
+	while (l) {
+		struct s4fs_listing *next = l->next;
+
+		kvfree(l);
+		l = next;
 	}
+}
 
-	req->inode = old_dir->i_ino;
-	req->offset = new_dir->i_ino;
-	req->op = S4FS_OP_RENAME;
-	req->name_len = old_dentry->d_name.len;
-	memcpy(req->name, old_dentry->d_name.name, old_dentry->d_name.len);
-	req->size = new_dentry->d_name.len;
-	memcpy(req->data, new_dentry->d_name.name, new_dentry->d_name.len);
+/*
+ * s4fs_record_len returns the length of the record at off, 0 at the end of the
+ * listing or for a record cut off.
+ */
+static u32 s4fs_record_len(const u8 *data, u32 len, u32 off)
+{
+	if (off + 2 > len || off + 2 + data[off + 1] > len)
+		return 0;
+	return 2 + data[off + 1];
+}
 
-	err = s4fs_submit(old_dir->i_sb, req, resp);
-	kvfree(req);
-	kvfree(resp);
-	return err;
+/*
+ * s4fs_list reads all entries of a directory. A listing that takes several
+ * requests starts over when the directory changed between them.
+ */
+static struct s4fs_listing *s4fs_list(struct inode *dir)
+{
+	struct s4fs_listing *first, **last, *l;
+	struct kvec vec = { .iov_len = S4FS_MAX_PAGE_DATA };
+	struct s4fs_call call;
+	u64 version, skip;
+	u32 off, n;
+	int err = 0;
+
+	vec.iov_base = kvmalloc(vec.iov_len, GFP_KERNEL);
+	if (!vec.iov_base)
+		return ERR_PTR(-ENOMEM);
+again:
+	first = NULL;
+	last = &first;
+	skip = 0;
+	do {
+		if (fatal_signal_pending(current)) {
+			err = -EINTR;
+			break;
+		}
+		call = (struct s4fs_call){
+			.op = S4FS_OP_READDIR,
+			.inode = dir->i_ino,
+			.offset = skip,
+			.vec = &vec,
+			.nvec = 1,
+		};
+		err = s4fs_submit(dir->i_sb, &call);
+		if (err)
+			break;
+		if (!skip)
+			version = call.resp.version;
+		if (skip && (!version || call.resp.version != version)) {
+			s4fs_free_listing(first);
+			cond_resched();
+			goto again;
+		}
+		for (off = 0; (n = s4fs_record_len(vec.iov_base, call.len, off)); off += n)
+			skip++;
+		l = kvmalloc(struct_size(l, data, off), GFP_KERNEL);
+		if (!l) {
+			err = -ENOMEM;
+			break;
+		}
+		l->next = NULL;
+		l->len = off;
+		memcpy(l->data, vec.iov_base, off);
+		*last = l;
+		last = &l->next;
+	} while (off && (call.resp.flags & S4FS_FLAG_MORE));
+	kvfree(vec.iov_base);
+	if (err) {
+		s4fs_free_listing(first);
+		return ERR_PTR(err);
+	}
+	return first;
+}
+
+static int s4fs_open_directory(struct inode *inode, struct file *file)
+{
+	file->private_data = kzalloc(sizeof(struct s4fs_open_dir), GFP_KERNEL);
+	return file->private_data ? 0 : -ENOMEM;
+}
+
+static int s4fs_release_directory(struct inode *inode, struct file *file)
+{
+	struct s4fs_open_dir *od = file->private_data;
+
+	s4fs_free_listing(od->first);
+	kfree(od);
+	return 0;
 }
 
 static int s4fs_readdir(struct file *file, struct dir_context *ctx)
 {
-	struct inode *dir = file_inode(file);
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	u32 off = 0;
-	u64 idx = 0;
-	int err;
+	struct s4fs_open_dir *od = file->private_data;
+	u32 n;
 
+	/* Read the directory again after a rewind. */
+	if (ctx->pos < S4FS_FIRST_POS) {
+		s4fs_free_listing(od->first);
+		od->first = NULL;
+	}
 	if (!dir_emit_dots(file, ctx))
 		return 0;
+	if (!od->first) {
+		struct s4fs_listing *first = s4fs_list(file_inode(file));
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
+		if (IS_ERR(first))
+			return PTR_ERR(first);
+		od->first = first;
+		od->pos = LLONG_MAX;
 	}
 
-	req->inode = dir->i_ino;
-	req->op = S4FS_OP_READDIR;
-	err = s4fs_submit(dir->i_sb, req, resp);
-	if (!err) {
-		while (off + 2 < resp->data_len && off < S4FS_MAX_PAGE_DATA) {
-			u8 dtype = resp->data[off++];
-			u8 nlen = resp->data[off++];
+	/* Start over for a position before the last one read. */
+	if (ctx->pos < od->pos) {
+		od->at = od->first;
+		od->off = 0;
+		od->pos = S4FS_FIRST_POS;
+	}
+	while (od->at) {
+		const u8 *rec = od->at->data + od->off;
 
-			if (off + nlen > resp->data_len)
-				break;
-			if (idx + 2 >= ctx->pos) {
-				if (!dir_emit(ctx, (const char *)&resp->data[off], nlen,
-					      S4FS_ROOT_INO + idx + 1, dtype))
-					break;
-				ctx->pos = idx + 3;
-			}
-			off += nlen;
-			idx++;
+		n = s4fs_record_len(od->at->data, od->at->len, od->off);
+		if (!n) {
+			od->at = od->at->next;
+			od->off = 0;
+			continue;
 		}
+
+		/* A record without a name stands for one the kernel cannot hold. */
+		if (od->pos >= ctx->pos) {
+			if (rec[1] && !dir_emit(ctx, (const char *)rec + 2, rec[1],
+						S4FS_ROOT_INO + od->pos, rec[0]))
+				return 0;
+			ctx->pos = od->pos + 1;
+		}
+		od->off += n;
+		od->pos++;
 	}
-	kvfree(req);
-	kvfree(resp);
-	return err;
+	return 0;
 }
 
 static const struct inode_operations s4fs_dir_iops = {
-	.lookup = s4fs_lookup,
-	.create = s4fs_create,
-	.mkdir  = s4fs_mkdir,
-	.unlink = s4fs_unlink,
-	.rmdir  = s4fs_unlink,
-	.rename = s4fs_rename,
+	.lookup  = s4fs_lookup,
+	.create  = s4fs_create,
+	.mkdir   = s4fs_mkdir,
+	.symlink = s4fs_symlink,
+	.unlink  = s4fs_unlink,
+	.rmdir   = s4fs_unlink,
+	.rename  = s4fs_rename,
+	.setattr = s4fs_setattr,
+	.getattr = s4fs_getattr,
 };
 
 static const struct file_operations s4fs_dir_fops = {
+	.open           = s4fs_open_directory,
+	.release        = s4fs_release_directory,
 	.llseek         = generic_file_llseek,
 	.read           = generic_read_dir,
 	.iterate_shared = s4fs_readdir,
@@ -1540,31 +1827,48 @@ static const struct file_operations s4fs_dir_fops = {
 
 static int s4fs_sync_fs(struct super_block *sb, int wait)
 {
-	struct s4fs_req *req;
-	struct s4fs_resp *resp;
-	int err;
-
 	if (!wait || sb_rdonly(sb))
 		return 0;
+	/* An unmount has already dropped the root dentry. */
+	return s4fs_simple_call(sb, S4FS_ROOT_INO, S4FS_OP_FSYNC);
+}
 
-	req = kvzalloc(sizeof(*req), GFP_KERNEL);
-	resp = kvmalloc(sizeof(*resp), GFP_KERNEL);
-	if (!req || !resp) {
-		kvfree(req);
-		kvfree(resp);
-		return -ENOMEM;
-	}
-	req->inode = S4FS_ROOT_INO;
-	req->op = S4FS_OP_FSYNC;
-	err = s4fs_submit(sb, req, resp);
-	kvfree(req);
-	kvfree(resp);
-	return err;
+static struct kmem_cache *s4fs_inode_cache;
+
+static void s4fs_init_once(void *obj)
+{
+	struct s4fs_inode *si = obj;
+
+	mutex_init(&si->refresh);
+	seqlock_init(&si->lock);
+	inode_init_once(&si->vfs_inode);
+}
+
+static struct inode *s4fs_alloc_inode(struct super_block *sb)
+{
+	struct s4fs_inode *si = alloc_inode_sb(sb, s4fs_inode_cache, GFP_KERNEL);
+
+	if (!si)
+		return NULL;
+	si->version = 0;
+	si->under = 0;
+	si->epoch = 0;
+	si->attrs = false;
+	si->mixed = false;
+	return &si->vfs_inode;
+}
+
+/* s4fs_free_inode runs after an RCU grace period. */
+static void s4fs_free_inode(struct inode *inode)
+{
+	kmem_cache_free(s4fs_inode_cache, S4FS_I(inode));
 }
 
 static const struct super_operations s4fs_sops = {
-	.statfs  = simple_statfs,
-	.sync_fs = s4fs_sync_fs,
+	.alloc_inode = s4fs_alloc_inode,
+	.free_inode  = s4fs_free_inode,
+	.statfs      = simple_statfs,
+	.sync_fs     = s4fs_sync_fs,
 };
 
 static int s4fs_parse_param(struct fs_context *fc, struct fs_parameter *param)
@@ -1610,6 +1914,12 @@ static int s4fs_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_fs_info = chan;
 	sb->s_magic = S4FS_MAGIC;
 	sb->s_op = &s4fs_sops;
+	sb->s_maxbytes = MAX_LFS_FILESIZE;
+	sb->s_blocksize = PAGE_SIZE;
+	sb->s_blocksize_bits = PAGE_SHIFT;
+	sb->s_time_gran = 1;
+	sb->s_flags |= SB_NOATIME;
+	set_default_d_op(sb, &s4fs_dops);
 
 	if (super_setup_bdi(sb)) {
 		sb->s_fs_info = NULL;
@@ -1617,12 +1927,15 @@ static int s4fs_fill_super(struct super_block *sb, struct fs_context *fc)
 		return -ENOMEM;
 	}
 
-	root = s4fs_make_inode(sb, S_IFDIR | 0755, S4FS_ROOT_INO, 0);
+	/* The server may start after the mount, so the first use reads the root. */
+	root = iget_locked(sb, S4FS_ROOT_INO);
 	if (!root) {
 		sb->s_fs_info = NULL;
 		s4fs_chan_put(chan);
 		return -ENOMEM;
 	}
+	s4fs_init_inode(root, S_IFDIR | 0755);
+	unlock_new_inode(root);
 
 	sb->s_root = d_make_root(root);
 	if (!sb->s_root) {
@@ -1666,8 +1979,11 @@ static void s4fs_kill_sb(struct super_block *sb)
 	struct s4fs_channel *chan = sb->s_fs_info;
 
 	kill_anon_super(sb);
-	if (chan)
+	if (chan) {
+		/* Path walks under RCU read the epoch in the ring. */
+		synchronize_rcu();
 		s4fs_chan_put(chan);
+	}
 }
 
 static struct file_system_type s4fs_fs_type = {
@@ -1682,22 +1998,32 @@ static int __init s4fs_init(void)
 {
 	int err;
 
+	s4fs_inode_cache = kmem_cache_create("s4fs_inode", sizeof(struct s4fs_inode), 0,
+					     SLAB_RECLAIM_ACCOUNT | SLAB_ACCOUNT, s4fs_init_once);
+	if (!s4fs_inode_cache)
+		return -ENOMEM;
 	err = misc_register(&s4fs_misc);
 	if (err)
-		return err;
-
+		goto out_cache;
 	err = register_filesystem(&s4fs_fs_type);
-	if (err) {
-		misc_deregister(&s4fs_misc);
-		return err;
-	}
+	if (err)
+		goto out_misc;
 	return 0;
+
+out_misc:
+	misc_deregister(&s4fs_misc);
+out_cache:
+	kmem_cache_destroy(s4fs_inode_cache);
+	return err;
 }
 
 static void __exit s4fs_exit(void)
 {
 	unregister_filesystem(&s4fs_fs_type);
 	misc_deregister(&s4fs_misc);
+	/* Wait for the inodes RCU still has to free. */
+	rcu_barrier();
+	kmem_cache_destroy(s4fs_inode_cache);
 }
 
 module_init(s4fs_init);

@@ -4,10 +4,11 @@ package unixfs_s4fs
 
 import (
 	"context"
+	"errors"
 	"os"
 )
 
-// tryServeRing is unsupported outside Linux; callers fall back to char I/O.
-func tryServeRing(_ context.Context, _ *os.File, _ *Server) (bool, error) {
-	return false, nil
+// ServeOpenDevice is only supported on Linux.
+func ServeOpenDevice(context.Context, *os.File, *Server) error {
+	return errors.New("s4fs: linux only")
 }

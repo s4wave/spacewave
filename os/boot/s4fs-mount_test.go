@@ -4,27 +4,47 @@ package boot
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-git/go-billy/v6/osfs"
+	hydra_testbed "github.com/s4wave/spacewave/db/testbed"
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
+	unixfs_s4fs "github.com/s4wave/spacewave/db/unixfs/s4fs"
+	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
+	unixfs_world_testbed "github.com/s4wave/spacewave/db/unixfs/world/testbed"
+	"github.com/s4wave/spacewave/db/world"
+	"github.com/sirupsen/logrus"
+	"golang.org/x/sys/unix"
 )
 
-// TestS4FSPartialWriteKeepsFile verifies that a write covering part of a page
-// the kernel has not read keeps the rest of the file, both in the mount and in
-// the stored file. It needs root and the s4fs kernel module.
-func TestS4FSPartialWriteKeepsFile(t *testing.T) {
-	// Skip where this process cannot mount s4fs.
+// skipWithoutS4FS skips the test where this process cannot mount s4fs.
+func skipWithoutS4FS(t *testing.T) {
+	t.Helper()
 	if _, err := os.Stat("/dev/s4fs"); err != nil {
 		t.Skip(err)
 	}
 	if os.Geteuid() != 0 {
 		t.Skip("mounting s4fs requires root")
 	}
+}
 
+// TestS4FSPartialWriteKeepsFile verifies that a write covering part of a page
+// the kernel has not read keeps the rest of the file, both in the mount and in
+// the stored file. It needs root and the s4fs kernel module.
+func TestS4FSPartialWriteKeepsFile(t *testing.T) {
 	// Store files the kernel has never read.
+	skipWithoutS4FS(t)
 	stored, target := t.TempDir(), t.TempDir()
 	want := make([]byte, 3*os.Getpagesize()+100)
 	for i := range want {
@@ -89,5 +109,295 @@ func TestS4FSPartialWriteKeepsFile(t *testing.T) {
 				t.Fatalf("%s in %s: %d bytes, want %d; first difference at %d", w.name, dir, len(got), len(w.want), at)
 			}
 		}
+	}
+}
+
+// worldMount is a mounted World filesystem.
+type worldMount struct {
+	// target is the mountpoint.
+	target string
+	// mnt is the mount.
+	mnt *S4FSMount
+	// outside edits the filesystem from outside the mount.
+	outside *unixfs.FSHandle
+	// fence waits until the mount serves every edit committed before the call.
+	fence func() error
+}
+
+// mountWorld mounts a new World filesystem.
+func mountWorld(t *testing.T) *worldMount {
+	// Create the filesystem and the outside writer.
+	t.Helper()
+	skipWithoutS4FS(t)
+	ctx, le := t.Context(), logrus.NewEntry(logrus.New())
+	htb, err := hydra_testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(htb.Release)
+
+	// Open the outside writer.
+	outside, wtb, err := unixfs_world_testbed.BuildTestbed(htb, "work", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(outside.Release)
+
+	// Mount it through another cursor.
+	target := t.TempDir()
+	cur, _ := unixfs_world.NewFSCursorWithWriter(ctx, le, wtb.WorldState, "work", unixfs_world.FSType_FSType_FS_NODE, wtb.Volume.GetPeerID())
+	mnt, err := MountS4FS(ctx, "/dev/s4fs", target, cur, 4, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := mnt.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	// The cursor follows the World from its first use on.
+	if _, err := os.Stat(target); err != nil {
+		t.Fatal(err)
+	}
+	return &worldMount{target: target, mnt: mnt, outside: outside, fence: func() error {
+		// Read the committed revision.
+		obj, err := world.MustGetObject(ctx, wtb.WorldState, "work")
+		if err != nil {
+			return err
+		}
+		defer world.ReleaseObjectState(obj)
+
+		// Wait until the mount's cursor follows it.
+		_, rev, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return err
+		}
+		return cur.WaitObjectRev(ctx, rev)
+	}}
+}
+
+// ringRequests returns how many requests the kernel sent the server.
+func ringRequests(t *testing.T, mnt *S4FSMount) uint64 {
+	// Read the counters of the kernel module.
+	t.Helper()
+	stats, err := unixfs_s4fs.ReadKernelStats(mnt.Dev())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stats.RingRequests
+}
+
+// TestS4FSShowsOutsideEdits verifies that a mount shows edits, new files and
+// removed files of an outside writer, and that the kernel asks the server
+// nothing while the tree stands still. It needs root and the s4fs kernel
+// module.
+func TestS4FSShowsOutsideEdits(t *testing.T) {
+	// Open the mount and define the outside edits and the checks.
+	m, ctx := mountWorld(t), t.Context()
+	edited, created := filepath.Join(m.target, "edited"), filepath.Join(m.target, "created")
+	fence := func(err error) {
+		t.Helper()
+		if err := errors.Join(err, m.fence()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, text string) error {
+		return m.outside.MknodWithContent(ctx, name, unixfs.NewFSCursorNodeType_File(), int64(len(text)), strings.NewReader(text), 0o644, time.Now())
+	}
+	reads := func(name, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Fatalf("read %q, %v, want %q", got, err, want)
+		}
+	}
+
+	// A missing file fails with ErrNotExist.
+	missing := func(name string) {
+		t.Helper()
+		if _, err := os.Stat(name); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(name, err)
+		}
+	}
+
+	// An unchanged tree costs no requests.
+	fence(write("edited", "old"))
+	reads(edited, "old")
+	missing(created)
+	before := ringRequests(t, m.mnt)
+	for range 100 {
+		reads(edited, "old")
+		missing(created)
+	}
+	if sent := ringRequests(t, m.mnt) - before; sent != 0 {
+		t.Fatalf("%d requests for cached files", sent)
+	}
+
+	// The mount shows each kind of edit.
+	f, err := m.outside.Lookup(ctx, "edited")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Release()
+	fence(errors.Join(f.WriteAt(ctx, 0, []byte("newer"), time.Now()), f.Sync(ctx)))
+	reads(edited, "newer")
+	fence(write("created", "new"))
+	reads(created, "new")
+	fence(m.outside.Remove(ctx, []string{"created"}, time.Now()))
+	missing(created)
+}
+
+// TestS4FSNeverReadsOldContent verifies the guarantee of S4FSFreshness.tla on
+// the kernel module: while an outside writer replaces a file, every page read
+// through an open after a fence is at least as new as the fence. It needs root
+// and the s4fs kernel module.
+func TestS4FSNeverReadsOldContent(t *testing.T) {
+	// Store a file whose pages all name its revision.
+	m, ctx := mountWorld(t), t.Context()
+	page, pages := os.Getpagesize(), 40
+	content := func(rev uint64) []byte {
+		return bytes.Repeat(binary.LittleEndian.AppendUint64(nil, rev), page*pages/8)
+	}
+
+	// Open the file as the outside writer.
+	err := m.outside.Mknod(ctx, true, []string{"file"}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now())
+	if err := errors.Join(err, m.fence()); err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.outside.Lookup(ctx, "file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Release()
+
+	// Replace it while readers check each page against the fence they passed.
+	var served atomic.Uint64
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	var reads, fresh atomic.Uint64
+	for range 6 {
+		wg.Go(func() {
+			for !stop.Load() {
+				fence := served.Load()
+				got, err := os.ReadFile(filepath.Join(m.target, "file"))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for at := 0; at+page <= len(got); at += page {
+					rev := binary.LittleEndian.Uint64(got[at:])
+					if rev < fence {
+						t.Errorf("page %d has revision %d after a fence at %d", at/page, rev, fence)
+						return
+					}
+					if rev > fence {
+						fresh.Add(1)
+					}
+				}
+				reads.Add(1)
+			}
+		})
+	}
+	for rev := uint64(1); rev <= 150 && !t.Failed(); rev++ {
+		if err := errors.Join(f.WriteAt(ctx, 0, content(rev), time.Now()), f.Sync(ctx), m.fence()); err != nil {
+			t.Error(err)
+		}
+		served.Store(rev)
+	}
+	stop.Store(true)
+	wg.Wait()
+	t.Logf("%d reads, %d pages newer than the fence", reads.Load(), fresh.Load())
+}
+
+// TestS4FSStoresChanges verifies that changes made in the mount reach the
+// stored filesystem and survive dropped caches. It needs root and the s4fs
+// kernel module.
+func TestS4FSStoresChanges(t *testing.T) {
+	// Make each kind of change.
+	m := mountWorld(t)
+	at := func(name string) string { return filepath.Join(m.target, name) }
+	mtime := time.Unix(1700000000, 123456789)
+	dir := at("dir")
+	steps := []error{
+		os.Mkdir(dir, 0o750),
+		os.WriteFile(filepath.Join(dir, "file"), []byte("data"), 0o644),
+		os.Chmod(filepath.Join(dir, "file"), 0o741),
+		os.Chtimes(filepath.Join(dir, "file"), mtime, mtime),
+		os.Chmod(dir, 0o711),
+		os.Symlink("../else/./where", at("link")),
+	}
+	if err := errors.Join(steps...); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); !errors.Is(err, unix.ENOTEMPTY) {
+		t.Fatalf("rmdir of a directory with a file: %v", err)
+	}
+
+	// Compare the mount without its caches, then the store.
+	if err := os.WriteFile("/proc/sys/vm/drop_caches", []byte("3"), 0); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode() != 0o741 || !info.ModTime().Equal(mtime) || info.Size() != 4 {
+		t.Fatalf("file has mode %v, time %v, size %d", info.Mode(), info.ModTime(), info.Size())
+	}
+	if info, err = os.Stat(dir); err != nil || info.Mode() != fs.ModeDir|0o711 {
+		t.Fatalf("directory: %v, %v", info, err)
+	}
+	if link, err := os.Readlink(at("link")); err != nil || link != "../else/./where" {
+		t.Fatalf("link reads %q, %v", link, err)
+	}
+	h, _, err := m.outside.LookupPath(t.Context(), "dir/file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	buf := make([]byte, 8)
+	if n, _ := h.ReadAt(t.Context(), 0, buf); string(buf[:n]) != "data" {
+		t.Fatalf("stored file reads %q", buf[:n])
+	}
+}
+
+// TestS4FSRemovesLargeDirectory verifies that a listing larger than one reply is
+// complete and that removing every listed entry empties the directory. It needs
+// root and the s4fs kernel module.
+func TestS4FSRemovesLargeDirectory(t *testing.T) {
+	// Store more names than one reply holds.
+	m := mountWorld(t)
+	names := make([]string, 1500)
+	for i := range names {
+		names[i] = strconv.Itoa(10000+i) + strings.Repeat("n", 195)
+	}
+	err := m.outside.Mknod(t.Context(), true, names, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now())
+	if err := errors.Join(err, m.fence()); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(m.target); err != nil || len(entries) != len(names) {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+
+	// Remove the entries in the order the kernel lists them, a few at a time.
+	d, err := os.Open(m.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for {
+		part, err := d.Readdirnames(50)
+		for _, name := range part {
+			if err := os.Remove(filepath.Join(m.target, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	left, err := os.ReadDir(m.target)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("%d entries left, %v", len(left), err)
 	}
 }

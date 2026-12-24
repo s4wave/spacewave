@@ -343,6 +343,13 @@ func (f *FSCursorOps) Mknod(
 		return unixfs_errors.ErrReadOnly
 	}
 
+	// Refuse a name that exists.
+	if checkExist {
+		if err := f.checkNotExist(names); err != nil {
+			return err
+		}
+	}
+
 	// format change for the writer
 	paths, err := f.buildChildPaths(ctx, names)
 	if err != nil {
@@ -396,6 +403,21 @@ func (f *FSCursorOps) MknodWithContent(
 	return nil
 }
 
+// checkNotExist returns ErrExist if the directory has an entry with one of the
+// names. An entry another writer adds before the caller's change is not seen.
+func (f *FSCursorOps) checkNotExist(names []string) error {
+	for _, name := range names {
+		entry, err := f.fsTree.Lookup(name)
+		if err != nil {
+			return err
+		}
+		if entry != nil {
+			return unixfs_errors.ErrExist
+		}
+	}
+	return nil
+}
+
 // Symlink creates a symbolic link from a location to a path.
 func (f *FSCursorOps) Symlink(ctx context.Context, checkExist bool, name string, target []string, targetIsAbsolute bool, ts time.Time) error {
 	// Require a live directory cursor before creating a symbolic link.
@@ -407,6 +429,13 @@ func (f *FSCursorOps) Symlink(ctx context.Context, checkExist bool, name string,
 	writer := f.cursor.fs.writer
 	if writer == nil {
 		return unixfs_errors.ErrReadOnly
+	}
+
+	// Refuse a name that exists.
+	if checkExist {
+		if err := f.checkNotExist([]string{name}); err != nil {
+			return err
+		}
 	}
 
 	// call the writer to apply the change

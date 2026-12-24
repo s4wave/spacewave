@@ -31,6 +31,27 @@ const (
 	OpReadlink Op = 11
 	// OpRename moves a directory entry to a new parent and name.
 	OpRename Op = 12
+	// OpSymlink creates a symbolic link inside a directory inode.
+	OpSymlink Op = 13
+	// OpSetAttr stores permission bits or a modification time on an inode.
+	OpSetAttr Op = 14
+)
+
+// mutates reports whether the operation changes the tree.
+func (o Op) mutates() bool {
+	switch o {
+	case OpWritePage, OpCreate, OpMkdir, OpUnlink, OpTruncate, OpRename, OpSymlink, OpSetAttr:
+		return true
+	default:
+		return false
+	}
+}
+
+const (
+	// SetAttrMode marks Request.Mode as the permission bits OpSetAttr stores.
+	SetAttrMode uint32 = 0x1
+	// SetAttrMtime marks Request.Mtime as the modification time OpSetAttr stores.
+	SetAttrMtime uint32 = 0x2
 )
 
 // ErrCode identifies an s4fs wire status returned to the kernel module.

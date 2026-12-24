@@ -1,6 +1,9 @@
 package unixfs_s4fs
 
-import "io/fs"
+import (
+	"io/fs"
+	"time"
+)
 
 // Response is the reply for one s4fs Request.
 type Response struct {
@@ -19,7 +22,17 @@ type Response struct {
 	Mode fs.FileMode
 	// Size is the file byte length for OpLookup and OpGetAttr.
 	Size uint64
-	// Entries holds directory listings for OpReadDir.
+	// Mtime is the modification time for OpLookup and OpGetAttr.
+	Mtime time.Time
+	// Version names the content of the inode the reply describes. Equal versions
+	// mean equal content, and a directory's version covers its whole subtree.
+	// Zero means unknown and matches nothing.
+	Version uint64
+	// ParentVersion is the version of the directory an OpLookup read, from the
+	// same snapshot as the entry. A reply of ErrNOENT carries it too.
+	ParentVersion uint64
+	// Entries holds directory listings for OpReadDir, from Request.Offset on. The
+	// encoder sends as many as fit and tells the kernel when it left some out.
 	Entries []Dirent
 	// Data holds the verified page bytes for OpReadPage.
 	Data []byte

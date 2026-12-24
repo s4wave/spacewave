@@ -1,14 +1,11 @@
 package unixfs_s4fs
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
-	"io"
 	"io/fs"
 	"math"
-	"os"
-	"sync"
+	"time"
 )
 
 const (
@@ -16,15 +13,26 @@ const (
 	WireMaxName = 256
 	// WireMaxPageData matches S4FS_MAX_PAGE_DATA in s4fs_proto.h (128 KiB).
 	WireMaxPageData = 131072
+	// wireReqHeader is the offset of name in struct s4fs_req.
+	wireReqHeader = 56
+	// direntHeader is the size of a directory entry record without its name.
+	direntHeader = 2
+	// wireRespHeader is the offset of data in struct s4fs_resp.
+	wireRespHeader = 72
 	// WireReqSize is the exact byte size of struct s4fs_req.
-	WireReqSize = 48 + WireMaxName + WireMaxPageData
+	WireReqSize = wireReqHeader + WireMaxName + WireMaxPageData
 	// WireRespSize is the exact byte size of struct s4fs_resp.
-	WireRespSize = 48 + WireMaxPageData
+	WireRespSize = wireRespHeader + WireMaxPageData
 	// WireFlagCacheable matches S4FS_FLAG_CACHEABLE in s4fs_proto.h.
 	WireFlagCacheable uint32 = 0x1
+	// WireFlagMore matches S4FS_FLAG_MORE in s4fs_proto.h: the directory has
+	// entries after the ones in this reply.
+	WireFlagMore uint32 = 0x4
 )
 
-// DecodeWireRequest decodes a struct s4fs_req frame from buf.
+// DecodeWireRequest decodes a struct s4fs_req frame from buf. A frame with an
+// invalid field returns its ID and Gen without an operation, so the server can
+// still answer the waiting kernel caller.
 func DecodeWireRequest(buf []byte) (Request, error) {
 	// Validate buffer length before decoding fixed fields.
 	if len(buf) < WireReqSize {
@@ -32,33 +40,37 @@ func DecodeWireRequest(buf []byte) (Request, error) {
 	}
 	nameLen := min(int(binary.LittleEndian.Uint32(buf[40:44])), WireMaxName)
 	dataLen := min(int(binary.LittleEndian.Uint32(buf[36:40])), WireMaxPageData)
+	req := Request{
+		ID:  binary.LittleEndian.Uint64(buf[0:8]),
+		Gen: binary.LittleEndian.Uint64(buf[8:16]),
+	}
 	rawOp := binary.LittleEndian.Uint32(buf[32:36])
 	if rawOp > math.MaxUint8 {
-		return Request{}, errors.New("s4fs: invalid wire op")
+		return req, errors.New("s4fs: invalid wire op")
 	}
-	op := Op(rawOp)
 	rawOff := binary.LittleEndian.Uint64(buf[24:32])
 	if rawOff > math.MaxInt64 {
-		return Request{}, errors.New("s4fs: offset overflow")
+		return req, errors.New("s4fs: offset overflow")
 	}
 
-	// Copy payload bytes for write and rename requests to avoid extra allocations.
-	var data []byte
-	if (op == OpWritePage || op == OpRename) && dataLen > 0 {
-		data = make([]byte, dataLen)
-		copy(data, buf[304:304+dataLen])
+	// Read the operation's fields.
+	req.Op = Op(rawOp)
+	req.Inode = binary.LittleEndian.Uint64(buf[16:24])
+	req.Offset = int64(rawOff)
+	req.Size = binary.LittleEndian.Uint32(buf[36:40])
+	req.Mode = fs.FileMode(binary.LittleEndian.Uint32(buf[44:48])) & fs.ModePerm
+	if ns := int64(binary.LittleEndian.Uint64(buf[48:56])); ns != 0 { //nolint:gosec // the field is a signed time
+		req.Mtime = time.Unix(0, ns)
 	}
-	return Request{
-		ID:     binary.LittleEndian.Uint64(buf[0:8]),
-		Gen:    binary.LittleEndian.Uint64(buf[8:16]),
-		Inode:  binary.LittleEndian.Uint64(buf[16:24]),
-		Offset: int64(rawOff),
-		Op:     op,
-		Size:   binary.LittleEndian.Uint32(buf[36:40]),
-		Mode:   fs.FileMode(binary.LittleEndian.Uint32(buf[44:48])) & fs.ModePerm,
-		Name:   string(buf[48 : 48+nameLen]),
-		Data:   data,
-	}, nil
+	req.Name = string(buf[wireReqHeader : wireReqHeader+nameLen])
+
+	// Copy the payload, because the kernel reuses the frame.
+	if (req.Op == OpWritePage || req.Op == OpRename || req.Op == OpSymlink) && dataLen > 0 {
+		const at = wireReqHeader + WireMaxName
+		req.Data = make([]byte, dataLen)
+		copy(req.Data, buf[at:at+dataLen])
+	}
+	return req, nil
 }
 
 // EncodeWireResponse encodes resp into a struct s4fs_resp frame in dst.
@@ -67,95 +79,42 @@ func EncodeWireResponse(dst []byte, resp Response) error {
 	if len(dst) < WireRespSize {
 		return errors.New("s4fs: short wire response buffer")
 	}
-	clear(dst[:48])
+	clear(dst[:wireRespHeader])
 
-	// Write the response metadata header fields in little-endian layout.
+	// Write the caller's request and its result.
 	binary.LittleEndian.PutUint64(dst[0:8], resp.ID)
 	binary.LittleEndian.PutUint64(dst[8:16], resp.Gen)
 	errVal := max(int32(resp.Err), 0)
 	binary.LittleEndian.PutUint32(dst[16:20], uint32(errVal))
+	var flags uint32
 	if resp.Cacheable {
-		binary.LittleEndian.PutUint32(dst[20:24], WireFlagCacheable)
+		flags |= WireFlagCacheable
 	}
+
+	// Write the attributes and versions.
 	binary.LittleEndian.PutUint64(dst[24:32], resp.Inode)
 	binary.LittleEndian.PutUint32(dst[32:36], encodeLinuxMode(resp.Mode))
 	binary.LittleEndian.PutUint64(dst[40:48], resp.Size)
+	binary.LittleEndian.PutUint64(dst[48:56], resp.Version)
+	binary.LittleEndian.PutUint64(dst[56:64], resp.ParentVersion)
+	if !resp.Mtime.IsZero() {
+		binary.LittleEndian.PutUint64(dst[64:72], uint64(resp.Mtime.UnixNano())) //nolint:gosec // the field is a signed time
+	}
 
 	// Pack either directory entries or page data into the trailing payload.
+	var n int
+	payload := dst[wireRespHeader : wireRespHeader+WireMaxPageData]
 	if len(resp.Entries) > 0 {
-		n := packWireDirents(dst[48:48+WireMaxPageData], resp.Entries)
-		binary.LittleEndian.PutUint32(dst[36:40], uint32(max(n, 0))) //nolint:gosec // n <= WireMaxPageData
-		return nil
+		var more bool
+		n, more = packWireDirents(payload, resp.Entries)
+		if more {
+			flags |= WireFlagMore
+		}
+	} else {
+		n = copy(payload, resp.Data)
 	}
-	n := min(len(resp.Data), WireMaxPageData)
-	copy(dst[48:48+n], resp.Data[:n])
 	binary.LittleEndian.PutUint32(dst[36:40], uint32(n)) //nolint:gosec // n <= WireMaxPageData
-	return nil
-}
-
-// ServeDevice opens devPath (for example "/dev/s4fs") and serves concurrent
-// kernel requests until ctx is canceled.
-func ServeDevice(ctx context.Context, devPath string, srv *Server) error {
-	// Open the character device and delegate to ServeOpenDevice.
-	dev, err := os.OpenFile(devPath, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	return ServeOpenDevice(ctx, dev, srv)
-}
-
-// ServeOpenDevice serves concurrent kernel requests on an already-open /dev/s4fs
-// file until ctx is canceled. On Linux it negotiates the mmap shared-memory ring
-// buffer first, falling back to character read/write when unavailable. Closing
-// dev on cancel wakes every pending kernel caller with EIO per S4FSProtocol.tla.
-func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
-	// Prefer the zero-copy mmap shared-memory ring buffer when supported.
-	if handled, err := tryServeRing(ctx, dev, srv); handled {
-		return err
-	}
-
-	// Close dev when ctx cancels so blocked kernel readers wake with EIO.
-	stopClose := context.AfterFunc(ctx, func() {
-		_ = dev.Close()
-	})
-	defer func() {
-		stopClose()
-		_ = dev.Close()
-	}()
-
-	// Run concurrent workers reading requests and writing replies on dev.
-	var wg sync.WaitGroup
-	for range srv.workers {
-		wg.Go(func() {
-			reqBuf := make([]byte, WireReqSize)
-			respBuf := make([]byte, WireRespSize)
-			for ctx.Err() == nil {
-				n, rerr := dev.Read(reqBuf)
-				if rerr != nil {
-					if errors.Is(rerr, io.EOF) || ctx.Err() != nil {
-						return
-					}
-					return
-				}
-				if n < WireReqSize {
-					continue
-				}
-				req, derr := DecodeWireRequest(reqBuf)
-				if derr != nil {
-					continue
-				}
-				srv.SyncGeneration(req.Gen)
-				resp := srv.Handle(ctx, req)
-				if eerr := EncodeWireResponse(respBuf, resp); eerr != nil {
-					continue
-				}
-				if _, werr := dev.Write(respBuf); werr != nil {
-					return
-				}
-			}
-		})
-	}
-	wg.Wait()
+	binary.LittleEndian.PutUint32(dst[20:24], flags)
 	return nil
 }
 
@@ -172,16 +131,19 @@ func encodeLinuxMode(fm fs.FileMode) uint32 {
 	return 0o100000 | perm
 }
 
-// packWireDirents encodes Dirents as (dtype, len, name) records into dst.
-func packWireDirents(dst []byte, entries []Dirent) int {
+// packWireDirents encodes entries as (dtype, len, name) records into dst. It
+// returns the bytes written and whether entries were left out for want of room.
+// An entry whose name the kernel cannot hold is a record of length zero, so the
+// kernel's count of records still matches the entries.
+func packWireDirents(dst []byte, entries []Dirent) (int, bool) {
 	// Pack each entry that fits within WireMaxPageData.
 	off := 0
 	for _, ent := range entries {
-		if len(ent.Name) == 0 || len(ent.Name) > 255 {
-			continue
+		if len(ent.Name) > 255 {
+			ent.Name = ""
 		}
-		if off+2+len(ent.Name) > len(dst) {
-			break
+		if off+direntHeader+len(ent.Name) > len(dst) {
+			return off, true
 		}
 		dtype := byte(8) // DT_REG
 		if ent.IsDir {
@@ -191,8 +153,8 @@ func packWireDirents(dst []byte, entries []Dirent) int {
 		}
 		dst[off] = dtype
 		dst[off+1] = byte(len(ent.Name)) //nolint:gosec // len(ent.Name) <= 255 checked above
-		copy(dst[off+2:], ent.Name)
-		off += 2 + len(ent.Name)
+		copy(dst[off+direntHeader:], ent.Name)
+		off += direntHeader + len(ent.Name)
 	}
-	return off
+	return off, false
 }

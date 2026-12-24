@@ -455,7 +455,9 @@ func mountS4fs(ctx context.Context, cursor unixfs.FSCursor, target string, readO
 	m := &s4fsMount{target: target, dev: dev, srv: srv, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(m.done)
-		_ = unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv)
+		if err := unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv); err != nil {
+			println("s4fs: serve " + target + ": " + err.Error())
+		}
 	}()
 	return m, nil
 }

@@ -98,7 +98,9 @@ func MountS4FSHandle(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv)
+		if err := unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv); err != nil {
+			println("s4fs: serve " + mountPath + ": " + err.Error())
+		}
 	}()
 
 	return &S4FSMount{

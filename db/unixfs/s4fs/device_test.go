@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"io/fs"
 	"testing"
+	"time"
 )
 
 // TestWireRequestResponseRoundTrip verifies binary layout compatibility with
@@ -19,15 +20,17 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 	binary.LittleEndian.PutUint32(reqBuf[36:40], 5)
 	binary.LittleEndian.PutUint32(reqBuf[40:44], 4)
 	binary.LittleEndian.PutUint32(reqBuf[44:48], 0o640)
-	copy(reqBuf[48:], "test")
-	copy(reqBuf[304:], "hello")
+	binary.LittleEndian.PutUint64(reqBuf[48:56], 1700000000123456789)
+	copy(reqBuf[56:], "test")
+	copy(reqBuf[312:], "hello")
 
 	req, err := DecodeWireRequest(reqBuf)
 	if err != nil {
 		t.Fatalf("DecodeWireRequest: %v", err)
 	}
 	if req.ID != 42 || req.Gen != 3 || req.Inode != 7 || req.Offset != 4096 ||
-		req.Op != OpWritePage || req.Name != "test" || string(req.Data) != "hello" {
+		req.Op != OpWritePage || req.Name != "test" || string(req.Data) != "hello" ||
+		!req.Mtime.Equal(time.Unix(1700000000, 123456789)) {
 		t.Fatalf("unexpected decoded request: %+v", req)
 	}
 
@@ -41,7 +44,9 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 		Inode:     9,
 		Mode:      fs.ModeDir | 0o755,
 		Size:      128,
-		Data:      []byte("world"),
+		Mtime:     time.Unix(3, 4),
+		Version:   5, ParentVersion: 6,
+		Data: []byte("world"),
 	})
 	if err != nil {
 		t.Fatalf("EncodeWireResponse: %v", err)
@@ -52,7 +57,32 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(respBuf[32:36]); got != 0o040755 {
 		t.Fatalf("expected Linux S_IFDIR|0755 (040755), got %o", got)
 	}
-	if got := string(respBuf[48:53]); got != "world" {
+	for at, want := range map[int]uint64{48: 5, 56: 6, 64: 3_000_000_004} {
+		if got := binary.LittleEndian.Uint64(respBuf[at:]); got != want {
+			t.Fatalf("field at %d is %d, want %d", at, got, want)
+		}
+	}
+	if got := string(respBuf[72:77]); got != "world" {
 		t.Fatalf("expected payload world, got %q", got)
 	}
+
+	// A frame with an invalid field still names its caller.
+	binary.LittleEndian.PutUint64(reqBuf[24:32], 1<<63)
+	if req, err := DecodeWireRequest(reqBuf); err == nil || req.ID != 42 || req.Op != 0 {
+		t.Fatalf("invalid frame decoded to %+v, %v", req, err)
+	}
+}
+
+// readWireDirents returns the names in a readdir reply and whether the
+// directory has more.
+func readWireDirents(frame []byte) ([]string, bool) {
+	// Walk the (type, length, name) records.
+	var names []string
+	data := frame[wireRespHeader:][:binary.LittleEndian.Uint32(frame[36:40])]
+	for len(data) > 0 {
+		end := direntHeader + int(data[1])
+		names = append(names, string(data[direntHeader:end]))
+		data = data[end:]
+	}
+	return names, binary.LittleEndian.Uint32(frame[20:24])&WireFlagMore != 0
 }

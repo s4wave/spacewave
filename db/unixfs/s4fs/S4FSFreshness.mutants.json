@@ -1,0 +1,86 @@
+[
+  {
+    "name": "readers see the raised epoch and the old root during a swap",
+    "replace": [
+      [
+        "RootArm(p) ==\n  /\\ pc[p] = \"rootSent\"\n  /\\ ~swapping\n",
+        "RootArm(p) ==\n  /\\ pc[p] = \"rootSent\"\n"
+      ],
+      [
+        "RootRead(p) ==\n  /\\ pc[p] = \"rootArmed\"\n  /\\ ~swapping\n",
+        "RootRead(p) ==\n  /\\ pc[p] = \"rootArmed\"\n"
+      ]
+    ],
+    "expect": "ValidRootIsServed"
+  },
+  {
+    "name": "root reply is read without arming the change callback",
+    "replace": [
+      [
+        "  /\\ ~swapping\n  /\\ armed' = TRUE\n  /\\ pc' = [pc EXCEPT ![p] = \"rootArmed\"]\n  /\\ UNCHANGED <<world, hist, served, swapping, epoch, kernel, proc>>",
+        "  /\\ ~swapping\n  /\\ pc' = [pc EXCEPT ![p] = \"rootArmed\"]\n  /\\ UNCHANGED <<server, kernel, proc>>"
+      ]
+    ],
+    "expect": "ValidRootIsServed"
+  },
+  {
+    "name": "entry is recorded under the root token the kernel already held",
+    "replace": [
+      [
+        "  /\\ cTok' = pTok[p]\n",
+        "  /\\ cTok' = rTok\n"
+      ]
+    ],
+    "expect": "TokenCoversEntry"
+  },
+  {
+    "name": "changed entry keeps its cached page",
+    "replace": [
+      [
+        "  /\\ page' = IF pVer[p] # cVer THEN None ELSE page\n",
+        "  /\\ page' = page\n"
+      ]
+    ],
+    "expect": "Fresh"
+  },
+  {
+    "name": "page of another version leaves the entry known",
+    "replace": [
+      [
+        "  /\\ cVer' = IF pVer[p] = cVer THEN cVer ELSE None\n  /\\ cTok' = IF pVer[p] = cVer THEN cTok ELSE NoTok\n",
+        "  /\\ cVer' = cVer\n  /\\ cTok' = cTok\n"
+      ]
+    ],
+    "expect": "Fresh"
+  },
+  {
+    "name": "page read before a newer validation is cached after it",
+    "replace": [
+      [
+        "  /\\ (pVer[p] = cVer \\/ pEpoch[p] = epoch)\n",
+        ""
+      ]
+    ],
+    "expect": "Fresh"
+  },
+  {
+    "name": "page is read without arming the change callback",
+    "replace": [
+      [
+        "  /\\ ~swapping\n  /\\ armed' = TRUE\n  /\\ pc' = [pc EXCEPT ![p] = \"pageArmed\"]\n  /\\ UNCHANGED <<world, hist, served, swapping, epoch, kernel, proc>>",
+        "  /\\ ~swapping\n  /\\ pc' = [pc EXCEPT ![p] = \"pageArmed\"]\n  /\\ UNCHANGED <<server, kernel, proc>>"
+      ]
+    ],
+    "expect": "Fresh"
+  },
+  {
+    "name": "open trusts the held root without comparing the epoch",
+    "replace": [
+      [
+        "  /\\ pc[p] = \"root\"\n  /\\ rEpoch = epoch\n",
+        "  /\\ pc[p] = \"root\"\n  /\\ rEpoch # 0\n"
+      ]
+    ],
+    "expect": "Fresh"
+  }
+]

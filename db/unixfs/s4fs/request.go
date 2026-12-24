@@ -1,6 +1,9 @@
 package unixfs_s4fs
 
-import "io/fs"
+import (
+	"io/fs"
+	"time"
+)
 
 // Request is one concurrent request submitted by the s4fs kernel module.
 type Request struct {
@@ -12,14 +15,28 @@ type Request struct {
 	Op Op
 	// Inode identifies the target directory or file inode.
 	Inode uint64
-	// Name is the child basename for lookup, create, mkdir, or unlink.
+	// Name is the child basename for lookup, create, mkdir, symlink, or unlink.
 	Name string
-	// Offset is the byte offset for read/write or new size for truncate.
+	// Offset is the byte offset for read/write, the new size for truncate, the
+	// entries to skip for readdir, or the new parent inode for rename.
 	Offset int64
-	// Size is the requested byte length for OpReadPage.
+	// Size is the requested byte length for OpReadPage, or the SetAttr flags for
+	// OpSetAttr.
 	Size uint32
-	// Mode holds permission bits for OpCreate or OpMkdir.
+	// Mode holds permission bits for OpCreate, OpMkdir or OpSetAttr.
 	Mode fs.FileMode
-	// Data holds the write payload for OpWritePage.
+	// Mtime is the modification time a mutating operation stores, or zero for the
+	// server's current time.
+	Mtime time.Time
+	// Data holds the write payload for OpWritePage, the new name for OpRename, or
+	// the link target for OpSymlink.
 	Data []byte
+}
+
+// modTime returns the time the operation stores.
+func (r *Request) modTime() time.Time {
+	if r.Mtime.IsZero() {
+		return time.Now()
+	}
+	return r.Mtime
 }

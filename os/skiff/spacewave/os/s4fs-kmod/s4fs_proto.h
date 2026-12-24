@@ -16,7 +16,7 @@
 #define S4FS_RING_SLOTS       32
 #define S4FS_RING_MASK        (S4FS_RING_SLOTS - 1)
 #define S4FS_RING_MAGIC       0x53345247U /* "S4RG" */
-#define S4FS_RING_VERSION     1U
+#define S4FS_RING_VERSION     2U
 #define S4FS_RING_FLAG_CLOSED 0x1U
 
 #define S4FS_IOC_MAGIC              'S'
@@ -42,9 +42,17 @@
 #define S4FS_OP_TRUNCATE    10
 #define S4FS_OP_READLINK    11
 #define S4FS_OP_RENAME      12
+#define S4FS_OP_SYMLINK     13
+#define S4FS_OP_SETATTR     14
+
+/* Attributes S4FS_OP_SETATTR stores, in s4fs_req.size. */
+#define S4FS_SETATTR_MODE   0x1
+#define S4FS_SETATTR_MTIME  0x2
 
 #define S4FS_FLAG_CACHEABLE 0x1
 #define S4FS_FLAG_DURABLE   0x2
+/* The directory has entries after the ones in this S4FS_OP_READDIR reply. */
+#define S4FS_FLAG_MORE      0x4
 
 struct s4fs_req {
 	__u64 id;
@@ -55,11 +63,12 @@ struct s4fs_req {
 	__u32 size;
 	__u32 name_len;
 	__u32 mode;
+	__s64 mtime_ns; /* modification time to store, 0 for the server's clock */
 	char  name[S4FS_MAX_NAME];
 	__u8  data[S4FS_MAX_PAGE_DATA];
 };
 
-struct s4fs_resp {
+struct s4fs_resp_hdr {
 	__u64 id;
 	__u64 gen;
 	__s32 err;
@@ -68,7 +77,19 @@ struct s4fs_resp {
 	__u32 mode;
 	__u32 data_len;
 	__u64 size;
-	__u8  data[S4FS_MAX_PAGE_DATA];
+	/*
+	 * Names the content of inode, 0 when unknown. Equal versions mean equal
+	 * content, and a directory's version covers everything below it.
+	 */
+	__u64 version;
+	/* version of the directory a lookup read, also when the entry is absent */
+	__u64 parent_version;
+	__s64 mtime_ns;
+};
+
+struct s4fs_resp {
+	struct s4fs_resp_hdr hdr;
+	__u8 data[S4FS_MAX_PAGE_DATA];
 };
 
 struct s4fs_ring_hdr {
@@ -83,7 +104,12 @@ struct s4fs_ring_hdr {
 	__u32 cq_tail;
 	__u64 sq_submitted;
 	__u64 cq_completed;
-	__u64 reserved;
+	/*
+	 * Raised by the server before any reply reads a changed tree. What the
+	 * kernel validated at the current epoch still holds. S4FSFreshness.tla
+	 * models it.
+	 */
+	__u64 epoch;
 };
 
 struct s4fs_ring {

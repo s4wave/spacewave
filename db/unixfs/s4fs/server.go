@@ -5,24 +5,20 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 )
 
-// childKey identifies a child entry by parent inode and basename.
-type childKey struct {
-	parent uint64
-	name   string
-}
-
 // Server serves concurrent s4fs kernel requests over a unixfs.FSCursor root.
 // It enforces S4FSProtocol.tla's invariants: generation-checked requests,
-// concurrent worker queues, immutable page-cache hints only on ErrOK, and
-// disconnect draining that wakes every pending request with ErrIO.
+// concurrent worker queues, page-cache hints only on ErrOK, and disconnect
+// draining that wakes every pending request with ErrIO. Its replies carry the
+// versions S4FSFreshness.tla validates the kernel's caches with.
 type Server struct {
 	// root is the mounted root FSHandle (inode 1).
 	root *unixfs.FSHandle
@@ -32,14 +28,10 @@ type Server struct {
 	gen atomic.Uint64
 	// readOnly refuses mutating operations with ErrROFS when true (default false).
 	readOnly atomic.Bool
-	// mtx guards inodes and nextInode.
-	mtx sync.RWMutex
-	// inodes maps active inode IDs to their open FSHandles.
-	inodes map[uint64]*unixfs.FSHandle
-	// children maps (parentInode, name) to the active child inode ID.
-	children map[childKey]uint64
-	// nextInode allocates monotonic inode numbers starting at 2.
-	nextInode uint64
+	// changes counts changes of the tree.
+	changes *changes
+	// inodes maps inode numbers to paths and open handles.
+	inodes *inodeTable
 }
 
 // NewServer constructs an s4fs userspace server over root with workers
@@ -67,11 +59,10 @@ func NewServerFromHandle(handle *unixfs.FSHandle, workers int) (*Server, error) 
 		workers = 4
 	}
 	s := &Server{
-		root:      handle,
-		workers:   workers,
-		inodes:    map[uint64]*unixfs.FSHandle{RootInode: handle},
-		children:  map[childKey]uint64{},
-		nextInode: RootInode + 1,
+		root:    handle,
+		workers: workers,
+		changes: newChanges(handle),
+		inodes:  newInodeTable(handle, maxOpenHandles),
 	}
 	s.gen.Store(1)
 	return s, nil
@@ -109,19 +100,9 @@ func (s *Server) SyncGeneration(gen uint64) {
 	}
 }
 
-// Close releases all tracked child inode handles (leaving a borrowed root
-// handle owned by the caller when CloseWithRoot is not used).
+// Close releases the child handles. The caller keeps the root handle.
 func (s *Server) Close() {
-	// Release every tracked handle and clear the inode table.
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
-	for id, h := range s.inodes {
-		if id != RootInode {
-			h.Release()
-		}
-		delete(s.inodes, id)
-	}
-	clear(s.children)
+	s.inodes.close()
 }
 
 // Serve runs concurrent worker goroutines reading from reqs and writing to
@@ -155,12 +136,7 @@ func (s *Server) Serve(ctx context.Context, reqs <-chan Request, resps chan<- Re
 			if !ok {
 				return
 			}
-			resps <- Response{
-				ID:        req.ID,
-				Gen:       req.Gen,
-				Err:       ErrIO,
-				Cacheable: false,
-			}
+			resps <- Response{ID: req.ID, Gen: req.Gen, Err: ErrIO}
 		default:
 			return
 		}
@@ -169,23 +145,33 @@ func (s *Server) Serve(ctx context.Context, reqs <-chan Request, resps chan<- Re
 
 // Handle executes one s4fs Request against the mounted UnixFS tree.
 func (s *Server) Handle(ctx context.Context, req Request) Response {
-	// Reject requests from a stale session generation.
-	if req.Gen != s.gen.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrSTALE, Cacheable: false}
-	}
-	if ctx.Err() != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrIO, Cacheable: false}
-	}
-
-	// Resolve the target inode handle.
-	s.mtx.RLock()
-	h := s.inodes[req.Inode]
-	s.mtx.RUnlock()
-	if h == nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrNOENT, Cacheable: false}
+	// Refuse frames that did not decode, requests of a stale session generation
+	// or after a disconnect, and writes to a read-only mount.
+	switch {
+	case req.Op == 0:
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL}
+	case req.Gen != s.gen.Load():
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrSTALE}
+	case ctx.Err() != nil:
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrIO}
+	case s.readOnly.Load() && req.Op.mutates():
+		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS}
 	}
 
-	// Dispatch by operation; only verified ErrOK replies set Cacheable=true.
+	// Run the operation on the target inode. Only ErrOK replies are cacheable.
+	var resp Response
+	h, done, err := s.inodes.open(ctx, req.Inode)
+	if err == nil {
+		resp, err = s.handle(ctx, &req, h)
+		done()
+	}
+	resp.ID, resp.Gen, resp.Err = req.ID, req.Gen, mapError(err)
+	resp.Cacheable = err == nil
+	return resp
+}
+
+// handle runs the operation of req on h, the handle of req.Inode.
+func (s *Server) handle(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
 	switch req.Op {
 	case OpLookup:
 		return s.handleLookup(ctx, req, h)
@@ -196,327 +182,312 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	case OpReadPage:
 		return s.handleReadPage(ctx, req, h)
 	case OpWritePage:
-		return s.handleWritePage(ctx, req, h)
+		if req.Offset < 0 {
+			return Response{}, errInvalid
+		}
+		return Response{Size: uint64(len(req.Data))}, h.WriteAt(ctx, req.Offset, req.Data, req.modTime())
 	case OpFsync:
-		return s.handleFsync(ctx, req, h)
+		if s.readOnly.Load() {
+			return Response{}, nil
+		}
+		return Response{}, h.Sync(ctx)
 	case OpCreate:
-		return s.handleCreate(ctx, req, h)
+		return s.handleMknod(ctx, req, h, unixfs.NewFSCursorNodeType_File())
 	case OpMkdir:
-		return s.handleMkdir(ctx, req, h)
+		return s.handleMknod(ctx, req, h, unixfs.NewFSCursorNodeType_Dir())
 	case OpUnlink:
 		return s.handleUnlink(ctx, req, h)
 	case OpTruncate:
-		return s.handleTruncate(ctx, req, h)
+		if req.Offset < 0 {
+			return Response{}, errInvalid
+		}
+		return Response{Size: uint64(req.Offset)}, h.Truncate(ctx, uint64(req.Offset), req.modTime())
 	case OpReadlink:
-		return s.handleReadlink(ctx, req, h)
+		target, err := readlink(ctx, h)
+		return Response{Data: []byte(target)}, err
 	case OpRename:
 		return s.handleRename(ctx, req, h)
+	case OpSymlink:
+		return s.handleSymlink(ctx, req, h)
+	case OpSetAttr:
+		return s.handleSetAttr(ctx, req, h)
 	default:
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
+		return Response{}, errInvalid
 	}
 }
 
-// handleLookup resolves req.Name inside parent handle h and allocates an inode.
-func (s *Server) handleLookup(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Resolve the child handle and fetch its metadata.
-	child, err := h.Lookup(ctx, req.Name)
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+// handleLookup resolves req.Name inside directory h. The reply carries the
+// versions of the entry and of the directory from one revision of the tree, and
+// a missing entry's reply carries the directory's.
+func (s *Server) handleLookup(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Read the directory's version, the entry and its attributes.
+	var resp Response
+	var child *unixfs.FSHandle
+	stable, err := s.changes.snapshot(ctx, func(epoch uint64) error {
+		// Start over from the version of the directory.
+		resp = Response{}
+		if child != nil {
+			child.Release()
+			child = nil
+		}
+		var err error
+		if resp.ParentVersion, err = nodeVersion(ctx, h, epoch); err != nil {
+			return err
+		}
+		if child, err = h.Lookup(ctx, req.Name); err != nil {
+			child = nil
+			return err
+		}
+		return readAttrs(ctx, child, epoch, &resp)
+	})
+	if !stable {
+		resp.Version, resp.ParentVersion = 0, 0
 	}
-	info, err := child.GetFileInfo(ctx)
 	if err != nil {
-		child.Release()
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+		if child != nil {
+			child.Release()
+		}
+		return Response{ParentVersion: resp.ParentVersion}, err
 	}
 
-	// Register the child inode and return its cacheable metadata.
-	s.mtx.Lock()
-	id := s.nextInode
-	s.nextInode++
-	s.inodes[id] = child
-	s.children[childKey{parent: req.Inode, name: req.Name}] = id
-	s.mtx.Unlock()
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Inode:     id,
-		Mode:      info.Mode(),
-		Size:      clampSize(info.Size()),
-	}
+	// Give the entry its inode number.
+	id, done := s.inodes.register(childKey{parent: req.Inode, name: req.Name}, resp.Mode.Type(), child)
+	done()
+	resp.Inode = id
+	return resp, nil
 }
 
-// handleGetAttr returns the file mode and byte size for handle h.
-func (s *Server) handleGetAttr(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Read inode attributes from the underlying FSHandle.
-	info, err := h.GetFileInfo(ctx)
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+// handleGetAttr returns the attributes and version of h.
+func (s *Server) handleGetAttr(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	var resp Response
+	stable, err := s.changes.snapshot(ctx, func(epoch uint64) error {
+		resp = Response{Inode: req.Inode}
+		return readAttrs(ctx, h, epoch, &resp)
+	})
+	if !stable {
+		resp.Version = 0
 	}
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Inode:     req.Inode,
-		Mode:      info.Mode(),
-		Size:      clampSize(info.Size()),
-	}
+	return resp, err
 }
 
-// handleReadDir lists directory entries for handle h.
-func (s *Server) handleReadDir(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Collect directory entries from the handle.
-	var entries []Dirent
-	err := h.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-		entries = append(entries, Dirent{
-			Name:      ent.GetName(),
-			IsDir:     ent.GetIsDirectory(),
-			IsFile:    ent.GetIsFile(),
-			IsSymlink: ent.GetIsSymlink(),
+// handleReadDir lists the entries of directory h from entry req.Offset on, as
+// many as one reply can hold and one more.
+func (s *Server) handleReadDir(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Reject a negative position.
+	if req.Offset < 0 {
+		return Response{}, errInvalid
+	}
+
+	// Collect entries until they exceed the reply.
+	skip := uint64(req.Offset) //nolint:gosec // checked above
+	var resp Response
+	stable, err := s.changes.snapshot(ctx, func(epoch uint64) error {
+		// Read the version of the listing.
+		resp = Response{}
+		var err error
+		if resp.Version, err = nodeVersion(ctx, h, epoch); err != nil {
+			return err
+		}
+		size := 0
+		err = h.ReaddirAll(ctx, skip, func(ent unixfs.FSCursorDirent) error {
+			resp.Entries = append(resp.Entries, Dirent{
+				Name:      ent.GetName(),
+				IsDir:     ent.GetIsDirectory(),
+				IsFile:    ent.GetIsFile(),
+				IsSymlink: ent.GetIsSymlink(),
+			})
+			if size += direntHeader + len(ent.GetName()); size > WireMaxPageData {
+				return io.EOF
+			}
+			return nil
 		})
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	})
+	if !stable {
+		resp.Version = 0
+	}
+	return resp, err
+}
+
+// handleReadPage reads up to req.Size bytes at req.Offset from regular file h.
+func (s *Server) handleReadPage(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Reject a range the wire cannot carry.
+	if req.Offset < 0 || req.Size > WireMaxPageData {
+		return Response{}, errInvalid
+	}
+
+	// Read the bytes and the version they belong to.
+	var resp Response
+	buf := make([]byte, req.Size)
+	stable, err := s.changes.snapshot(ctx, func(epoch uint64) error {
+		// Read the version first, which commits buffered writes.
+		version, err := nodeVersion(ctx, h, epoch)
+		if err != nil {
+			return err
+		}
+		n, err := h.ReadAt(ctx, req.Offset, buf)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		resp = Response{Version: version, Data: buf[:n]}
 		return nil
 	})
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+	if !stable {
+		resp.Version = 0
 	}
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Entries:   entries,
-	}
+	return resp, err
 }
 
-// handleReadPage reads req.Size bytes at req.Offset from regular file h.
-func (s *Server) handleReadPage(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Reject negative offsets before reading.
-	if req.Offset < 0 {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
-	}
-	buf := make([]byte, req.Size)
-	n, err := h.ReadAt(ctx, req.Offset, buf)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Data:      buf[:n],
-	}
-}
-
-// handleWritePage flushes a dirty page payload at req.Offset to regular file h.
-func (s *Server) handleWritePage(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse writes on read-only mounts or negative offsets.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
-	}
-	if req.Offset < 0 {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
-	}
-	if err := h.WriteAt(ctx, req.Offset, req.Data, time.Now()); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Size:      uint64(len(req.Data)),
-	}
-}
-
-// handleFsync commits pending writes on handle h to durable storage.
-func (s *Server) handleFsync(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Flush and sync handle h; a read-only mount succeeds trivially.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true}
-	}
-	if err := h.Sync(ctx); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true}
-}
-
-// handleCreate creates a regular file inside directory h and returns its inode.
-func (s *Server) handleCreate(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse mutations on read-only mounts or empty names.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
-	}
-	if req.Name == "" {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
-	}
-	mode := req.Mode
-	if mode == 0 {
-		mode = 0o644
-	}
-	if err := h.Mknod(ctx, true, []string{req.Name}, unixfs.NewFSCursorNodeType_File(), mode, time.Now()); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
+// handleMknod creates req.Name inside directory h and returns its inode.
+func (s *Server) handleMknod(ctx context.Context, req *Request, h *unixfs.FSHandle, kind unixfs.FSCursorNodeType) (Response, error) {
+	if err := h.Mknod(ctx, true, []string{req.Name}, kind, req.Mode, req.modTime()); err != nil {
+		return Response{}, err
 	}
 	return s.handleLookup(ctx, req, h)
 }
 
-// handleMkdir creates a subdirectory inside directory h and returns its inode.
-func (s *Server) handleMkdir(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse mutations on read-only mounts or empty names.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
+// handleSymlink creates the link req.Name to the target req.Data inside
+// directory h and returns its inode.
+func (s *Server) handleSymlink(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Store the target's components as written. The store refuses empty ones,
+	// which name the same directory as the component before them.
+	target := string(req.Data)
+	parts := strings.FieldsFunc(target, func(r rune) bool { return r == unixfs.PathSeparator })
+	if len(parts) == 0 {
+		parts = []string{"."}
 	}
-	if req.Name == "" {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
+	isAbs := strings.HasPrefix(target, string(unixfs.PathSeparator))
+	if err := h.Symlink(ctx, true, req.Name, parts, isAbs, req.modTime()); err != nil {
+		return Response{}, err
 	}
-	mode := req.Mode
-	if mode == 0 {
-		mode = 0o755
-	}
-
-	// Create the subdirectory in the underlying UnixFS handle.
-	child, err := h.MkdirLookup(ctx, req.Name, mode, time.Now())
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-
-	// Register the new directory inode and return its attributes.
-	s.mtx.Lock()
-	id := s.nextInode
-	s.nextInode++
-	s.inodes[id] = child
-	s.children[childKey{parent: req.Inode, name: req.Name}] = id
-	s.mtx.Unlock()
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Inode:     id,
-		Mode:      fs.ModeDir | mode,
-	}
+	return s.handleLookup(ctx, req, h)
 }
 
-// handleUnlink removes a child entry from directory h.
-func (s *Server) handleUnlink(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse mutations on read-only mounts or empty names.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
+// handleUnlink removes the entry req.Name from directory h.
+func (s *Server) handleUnlink(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	if err := h.RemoveEntry(ctx, req.Name, req.modTime()); err != nil {
+		return Response{}, err
 	}
-	if req.Name == "" {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
-	}
-
-	// Remove the child entry and release any cached child handle.
-	if err := h.RemoveEntry(ctx, req.Name, time.Now()); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	s.mtx.Lock()
-	key := childKey{parent: req.Inode, name: req.Name}
-	if childID, ok := s.children[key]; ok {
-		delete(s.children, key)
-		if ch := s.inodes[childID]; ch != nil {
-			ch.Release()
-			delete(s.inodes, childID)
-		}
-	}
-	s.mtx.Unlock()
-	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true}
+	s.inodes.remove(childKey{parent: req.Inode, name: req.Name})
+	return Response{}, nil
 }
 
-// handleTruncate resizes regular file h to req.Offset bytes.
-func (s *Server) handleTruncate(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse mutations on read-only mounts or negative sizes.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
-	}
-	if req.Offset < 0 {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
-	}
-	if err := h.Truncate(ctx, uint64(req.Offset), time.Now()); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true, Size: uint64(req.Offset)}
-}
-
-// handleReadlink reads the symlink target path for handle h.
-func (s *Server) handleReadlink(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Read the target segments and reconstruct a POSIX path.
-	parts, isAbs, err := h.Readlink(ctx, "")
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	target := unixfs.JoinLinkTarget(parts, isAbs)
-	return Response{
-		ID:        req.ID,
-		Gen:       req.Gen,
-		Err:       ErrOK,
-		Cacheable: true,
-		Data:      []byte(target),
-	}
-}
-
-// handleRename moves req.Name from directory h to newParent (req.Offset) with
-// new name string(req.Data).
-func (s *Server) handleRename(ctx context.Context, req Request, h *unixfs.FSHandle) Response {
-	// Refuse mutations on read-only mounts or invalid names.
-	if s.readOnly.Load() {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS, Cacheable: false}
-	}
+// handleRename moves req.Name from directory h to the directory inode
+// req.Offset with the new name req.Data.
+func (s *Server) handleRename(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Open the destination directory.
 	newName := string(req.Data)
 	if req.Name == "" || newName == "" || req.Offset <= 0 {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
+		return Response{}, errInvalid
 	}
+	dest, done, err := s.inodes.open(ctx, uint64(req.Offset))
+	if err != nil {
+		return Response{}, err
+	}
+	defer done()
 
-	// Resolve the destination parent handle.
-	s.mtx.RLock()
-	newParent := s.inodes[uint64(req.Offset)]
-	s.mtx.RUnlock()
-	if newParent == nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: ErrNOENT, Cacheable: false}
+	// Move the entry and keep its inode number.
+	if err := h.RenameEntry(ctx, req.Name, dest, newName, req.modTime()); err != nil {
+		return Response{}, err
 	}
-
-	// Perform the rename and update tracked child mappings.
-	if err := h.RenameEntry(ctx, req.Name, newParent, newName, time.Now()); err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	s.mtx.Lock()
-	oldKey := childKey{parent: req.Inode, name: req.Name}
-	if childID, ok := s.children[oldKey]; ok {
-		delete(s.children, oldKey)
-		s.children[childKey{parent: uint64(req.Offset), name: newName}] = childID
-	}
-	s.mtx.Unlock()
-	return Response{ID: req.ID, Gen: req.Gen, Err: ErrOK, Cacheable: true}
+	s.inodes.rename(childKey{parent: req.Inode, name: req.Name}, childKey{parent: uint64(req.Offset), name: newName})
+	return Response{}, nil
 }
 
-// clampSize converts a non-negative file size to uint64, clamping negatives to 0.
-func clampSize(n int64) uint64 {
-	if n <= 0 {
-		return 0
+// handleSetAttr stores the attributes of h that req.Size marks.
+func (s *Server) handleSetAttr(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Store the modification time, or read the one to keep.
+	mtime := req.modTime()
+	if req.Size&SetAttrMtime != 0 {
+		if err := h.SetModTimestamp(ctx, mtime); err != nil {
+			return Response{}, err
+		}
+	} else {
+		info, err := h.GetFileInfo(ctx)
+		if err != nil {
+			return Response{}, err
+		}
+		mtime = info.ModTime()
 	}
-	return uint64(n)
+
+	// Store the permission bits, which also stores a modification time.
+	if req.Size&SetAttrMode == 0 {
+		return Response{}, nil
+	}
+	return Response{}, h.SetPermissions(ctx, req.Mode, mtime)
 }
 
-// mapError translates UnixFS errors into s4fs wire error codes.
+// readAttrs reads the attributes and version of h into resp.
+func readAttrs(ctx context.Context, h *unixfs.FSHandle, epoch uint64, resp *Response) error {
+	// Read the version first, which commits buffered writes.
+	var err error
+	if resp.Version, err = nodeVersion(ctx, h, epoch); err != nil {
+		return err
+	}
+	info, err := h.GetFileInfo(ctx)
+	if err != nil {
+		return err
+	}
+	resp.Mode, resp.Mtime = info.Mode(), info.ModTime()
+	resp.Size = uint64(max(info.Size(), 0))
+
+	// A link's size is the length of the target Readlink returns.
+	if resp.Mode&fs.ModeSymlink != 0 {
+		target, err := readlink(ctx, h)
+		if err != nil {
+			return err
+		}
+		resp.Size = uint64(len(target))
+	}
+	return nil
+}
+
+// readlink returns the target of the symbolic link h.
+func readlink(ctx context.Context, h *unixfs.FSHandle) (string, error) {
+	// Join the stored components.
+	parts, isAbs, err := h.Readlink(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	return unixfs.JoinLinkTarget(parts, isAbs), nil
+}
+
+// errInvalid reports a request with an unusable field.
+var errInvalid = errors.New("s4fs: invalid request")
+
+// errorCodes maps UnixFS errors to wire error codes, first match first.
+var errorCodes = []struct {
+	// err is the error errors.Is matches.
+	err error
+	// code is its wire code.
+	code ErrCode
+}{
+	{unixfs_errors.ErrExist, ErrEXIST},
+	{unixfs_errors.ErrNotExist, ErrNOENT},
+	{unixfs_errors.ErrNotDirectory, ErrNOTDIR},
+	{unixfs_errors.ErrNotEmpty, ErrNOTEMPTY},
+	{unixfs_errors.ErrReadOnly, ErrROFS},
+	{unixfs_errors.ErrReleased, ErrSTALE},
+	{unixfs_errors.ErrMoveToSelf, ErrINVAL},
+	{unixfs_errors.ErrNotSymlink, ErrINVAL},
+	{unixfs_errors.ErrEmptyPath, ErrINVAL},
+	{unixfs_block.ErrDirectoryNameInvalidUTF8, ErrINVAL},
+	{errInvalid, ErrINVAL},
+}
+
+// mapError returns the wire code of err, ErrOK for nil and ErrIO for an error
+// without its own code.
 func mapError(err error) ErrCode {
-	// Map known UnixFS sentinel errors to POSIX errnos.
-	if errors.Is(err, unixfs_errors.ErrExist) {
-		return ErrEXIST
+	if err == nil {
+		return ErrOK
 	}
-	if errors.Is(err, unixfs_errors.ErrNotExist) {
-		return ErrNOENT
-	}
-	if errors.Is(err, unixfs_errors.ErrNotDirectory) {
-		return ErrNOTDIR
-	}
-	if errors.Is(err, unixfs_errors.ErrNotEmpty) {
-		return ErrNOTEMPTY
-	}
-	if errors.Is(err, unixfs_errors.ErrReleased) {
-		return ErrSTALE
+	for _, known := range errorCodes {
+		if errors.Is(err, known.err) {
+			return known.code
+		}
 	}
 	return ErrIO
 }
