@@ -170,6 +170,7 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 // credential. Registered keys absent from the offered membership are replaced.
 // PIN-protected Sessions are left untouched and a fresh receiver is reserved.
 func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pairing.AccountOffer, entries []*session.SessionListEntry, storagePriv crypto.PrivKey) (*session.SessionRef, crypto.PrivKey, error) {
+	// Open the account's Session store and derive the key that seals it.
 	handle, _, release, err := volume.ExBuildObjectStoreAPI(ctx, a.p.b, false, SessionObjectStoreID(a.accountID), a.vol.GetID(), nil)
 	if err != nil {
 		return nil, nil, err
@@ -180,12 +181,15 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 	if err != nil {
 		return nil, nil, err
 	}
+
+	// Choose and persist the receiving Session in one transaction.
 	var ref *session.SessionRef
 	var key crypto.PrivKey
 	binding := []byte("pairing/session-ref")
 	err = kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
 		return store.NewTransaction(ctx, true)
 	}, func(ctx context.Context, tx kvtx.Tx) error {
+		// Consider the listed Sessions, then one an earlier attempt reserved.
 		candidates := make([]*session.SessionRef, 0, len(entries)+1)
 		for _, entry := range entries {
 			candidates = append(candidates, entry.GetSessionRef())
@@ -201,7 +205,10 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 			}
 			candidates = append(candidates, pending)
 		}
+
+		// Reuse the first Session of this account whose key can be read.
 		for _, candidate := range candidates {
+			// Skip other accounts, and a registered key the offer no longer lists.
 			provRef := candidate.GetProviderResourceRef()
 			if provRef.GetProviderId() != a.GetProviderID() || provRef.GetProviderAccountId() != a.accountID {
 				continue
@@ -214,6 +221,8 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 			if registered && !slices.Contains(offer.GetActiveSessionPeerIds(), string(marker)) {
 				continue
 			}
+
+			// Skip a Session whose key a PIN protects.
 			data, found, err := tx.Get(ctx, session_lock.MakeKey(id, session_lock.SuffixPK))
 			if err != nil {
 				return err
@@ -221,11 +230,13 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 			if !found {
 				continue
 			}
+
+			// Keep the key bundle, which a post-quantum peer ID covers.
 			plain, err := session_lock.DecryptAutoUnlock(storageKey, data)
 			if err != nil {
 				return err
 			}
-			key, err = keypem.ParsePrivKeyPem(plain)
+			key, err = keypem.ParseIdentityPrivKeyPem(plain)
 			scrub.Scrub(plain)
 			if err != nil {
 				return err
@@ -234,11 +245,14 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 			return nil
 		}
 
+		// Otherwise reserve a new Session under a fresh key.
 		key, _, err = crypto.GenerateEd25519Key(rand.Reader)
 		if err != nil {
 			return err
 		}
 		ref = &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{ProviderId: a.GetProviderID(), ProviderAccountId: a.accountID, Id: ulid.NewULID()}}
+
+		// Store the sealed key.
 		plain, err := keypem.MarshalPrivKeyPem(key)
 		if err != nil {
 			return err
@@ -251,6 +265,8 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 		if err := tx.Set(ctx, session_lock.MakeKey(ref.GetProviderResourceRef().GetId(), session_lock.SuffixPK), encrypted); err != nil {
 			return err
 		}
+
+		// Record the reservation, so a retry resumes it.
 		data, err = ref.MarshalVT()
 		if err != nil {
 			return err
