@@ -486,7 +486,7 @@ func holdBoundAssets(ctx context.Context, b bus.Bus) (*boundAssets, error) {
 		// mount each publish the root's files under one artifact ID, and a reader
 		// may open either copy, so the current load is held until the package
 		// listing below has read through it.
-		root, _, ref, err := bus.ExecWaitValue[string](ctx, b, bldr_plugin.NewLoadPluginAssets(pluginID), nil, nil, nil)
+		root, ref, err := loadInstalledAssets(ctx, b, pluginID, missingPluginGrace)
 		if err != nil {
 			release()
 			return nil, err
@@ -516,6 +516,69 @@ func holdBoundAssets(ctx context.Context, b bus.Bus) (*boundAssets, error) {
 		webPkgs:         webPkgs,
 		release:         release,
 	}, nil
+}
+
+// missingPluginGrace is how long the store may hold no build of a bundle before
+// a listener gives up. An import or fetch that is under way ends it.
+const missingPluginGrace = 10 * time.Second
+
+// loadInstalledAssets waits for the current assets root of pluginID. It fails
+// with the bundle's name and the install command once the host's scheduler has
+// reported no build of it for the whole grace period.
+func loadInstalledAssets(ctx context.Context, b bus.Bus, pluginID string, grace time.Duration) (string, directive.Reference, error) {
+	// Watch the scheduler's selection beside the load, which only waits.
+	loadCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var missing *time.Timer
+	go func() {
+		_ = bldr_plugin.WatchPluginSchedulers(loadCtx, b, func(_ []bldr_plugin.PluginScheduler, snapshots []*bldr_plugin.PluginStatusSnapshot) error {
+			// Start the grace period when the build goes missing, and stop it
+			// when one is selected.
+			switch reason, absent := missingBuild(snapshots, pluginID); {
+			case !absent && missing != nil:
+				missing.Stop()
+				missing = nil
+			case absent && missing == nil:
+				missing = time.AfterFunc(grace, func() {
+					cancel(errors.Errorf("%s is not installed on this device%s: install it with \"spacewave plugin import-manifest --db DIR --manifest-id %s\"", pluginID, reason, pluginID))
+				})
+			}
+			return nil
+		})
+		if missing != nil {
+			missing.Stop()
+		}
+	}()
+
+	// Report the missing build in place of the canceled load.
+	root, _, ref, err := bus.ExecWaitValue[string](loadCtx, b, bldr_plugin.NewLoadPluginAssets(pluginID), nil, nil, nil)
+	if err != nil {
+		if cause := context.Cause(loadCtx); cause != nil {
+			err = cause
+		}
+		return "", nil, err
+	}
+	return root, ref, nil
+}
+
+// missingBuild reports whether a host scheduler looked for pluginID and
+// selected no build, and why the builds it holds did not fit.
+func missingBuild(snapshots []*bldr_plugin.PluginStatusSnapshot, pluginID string) (reason string, absent bool) {
+	for _, snapshot := range snapshots {
+		for _, row := range snapshot.GetManifestRecovery() {
+			if row.GetPluginId() != pluginID || row.GetInstanceKey() != "" {
+				continue
+			}
+			if row.GetExecuteManifestRef() != "" || row.GetDownloadManifestRef() != "" {
+				return "", false
+			}
+			absent = true
+			if skipped := row.GetSkippedCandidateSummary(); skipped != "" {
+				reason = " in a build that fits it (" + skipped + ")"
+			}
+		}
+	}
+	return reason, absent
 }
 
 // ServeHTTP serves the boot shell and bootstrap exchange to anyone, and every
