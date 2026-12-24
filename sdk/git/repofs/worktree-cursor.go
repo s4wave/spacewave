@@ -2,6 +2,7 @@ package repofs
 
 import (
 	"context"
+	"slices"
 
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/format/index"
@@ -31,8 +32,8 @@ func OpenWorktreeFSCursor(ctx context.Context, ws world.WorldState, objectKey st
 	// Release everything acquired so far when a later step fails.
 	var rels []func()
 	release := func() {
-		for i := len(rels) - 1; i >= 0; i-- {
-			rels[i]()
+		for _, rel := range slices.Backward(rels) {
+			rel()
 		}
 	}
 	defer func() {

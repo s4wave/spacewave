@@ -1,6 +1,7 @@
 package git_cli
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -54,9 +55,9 @@ func (a *arguments) has(name string) bool {
 
 // last returns the last value given for the option name.
 func (a *arguments) last(name string) (string, bool) {
-	for i := len(a.options) - 1; i >= 0; i-- {
-		if a.options[i].name == name {
-			return a.options[i].value, true
+	for _, v := range slices.Backward(a.options) {
+		if v.name == name {
+			return v.value, true
 		}
 	}
 	return "", false
