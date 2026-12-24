@@ -320,6 +320,10 @@ jobs:
       - name: Setup aptre tools and vendor
         run: bun run prepare
 
+      - name: Run Bldr browser tests
+        timeout-minutes: 5
+        run: bun run bldr:test:js:browser
+
       - name: Run Playwright E2E suite
         timeout-minutes: ${{ matrix.suite.timeout_minutes }}
         run: bun run ${{ matrix.suite.script }}
