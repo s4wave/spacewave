@@ -60,9 +60,9 @@ func (a *daemonArgs) BuildFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:        "api-listen",
-			Usage:       "if set, will listen on address for API connections, ex :5110",
+			Usage:       "if set, will listen on address for API connections, use :5110 for every interface",
 			Destination: &a.APIListen,
-			Value:       ":5110",
+			Value:       "127.0.0.1:5110",
 		},
 		&cli.StringFlag{
 			Name:        "prof-listen",
