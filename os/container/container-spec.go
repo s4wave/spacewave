@@ -5,6 +5,8 @@ package os_container
 import (
 	"errors"
 	"strings"
+
+	"github.com/s4wave/spacewave/os/container/egress"
 )
 
 // ContainerSpec describes one s4fs-mounted container workload placed on a
@@ -33,6 +35,10 @@ type ContainerSpec struct {
 	// ShareHostNetwork disables CLONE_NEWNET when true. The default (false)
 	// isolates the container in an empty network namespace (NET_NONE).
 	ShareHostNetwork bool
+	// EgressAllowlist lists the public HTTPS hosts the container may reach, as
+	// "host" or "host:port". Its processes find a proxy to them in HTTPS_PROXY
+	// and have no other network. Empty allows none.
+	EgressAllowlist []string
 	// UnshareUser enables a private Linux user namespace mapping root to the
 	// caller's UID and GID.
 	UnshareUser bool
@@ -65,6 +71,16 @@ func (s *ContainerSpec) Validate() error {
 	// Require an absolute working directory when specified.
 	if s.WorkDir != "" && !strings.HasPrefix(s.WorkDir, "/") {
 		return errors.New("container: workdir must be absolute: " + s.WorkDir)
+	}
+
+	// Require an allowlist to name hosts and to be the container's only network.
+	if len(s.EgressAllowlist) != 0 {
+		if s.ShareHostNetwork {
+			return errors.New("container: an egress allowlist needs the container's own network")
+		}
+		if _, err := egress.ParseAllowlist(s.EgressAllowlist); err != nil {
+			return err
+		}
 	}
 
 	// Validate each mount target is an absolute path inside the container.

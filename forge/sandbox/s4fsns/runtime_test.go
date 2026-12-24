@@ -105,6 +105,18 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 		t.Fatalf("BuildContainerSpec with a denied socket = %v, want ErrPolicyDenied", err)
 	}
 
+	// Pass on an allowlist, which leaves the container its own network.
+	fillSpec := spec.CloneVT()
+	fillSpec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
+	fillSpec.NetworkAllowlist = []string{"proxy.golang.org"}
+	fill, err := sandbox_s4fsns.BuildContainerSpec(&forge_sandbox.StartRequest{RuntimeID: "fill", Spec: fillSpec}, hostPaths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fill.ShareHostNetwork || !slices.Equal(fill.EgressAllowlist, fillSpec.NetworkAllowlist) || len(cspec.EgressAllowlist) != 0 {
+		t.Fatalf("allowlists = %v, %v", fill.EgressAllowlist, cspec.EgressAllowlist)
+	}
+
 	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.
 	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
 	sandbox_s4fsns.SetHostCheck(rt, nil)

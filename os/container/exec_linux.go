@@ -17,6 +17,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_s4fs "github.com/s4wave/spacewave/db/unixfs/s4fs"
+	"github.com/s4wave/spacewave/os/container/egress"
 	"golang.org/x/sys/unix"
 )
 
@@ -220,17 +221,18 @@ func runInPrivateNamespace(
 	cmd.Dir = workDir
 
 	// Configure explicit environment and combined output capture.
-	cmd.Env = slices.Clone(spec.Env)
-	if cmd.Env == nil {
-		cmd.Env = []string{}
+	cmd.Env = []string{}
+	if len(spec.EgressAllowlist) != 0 {
+		cmd.Env = append(cmd.Env, egressEnv...)
 	}
+	cmd.Env = append(cmd.Env, spec.Env...)
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 
 	// Configure Linux namespace isolation: mount, PID, UTS, and by default
 	// network isolation (NET_NONE), plus optional user and cgroup namespaces.
 	cloneFlags := uintptr(unix.CLONE_NEWNS | unix.CLONE_NEWPID | unix.CLONE_NEWUTS)
-	if !spec.ShareHostNetwork {
+	if !spec.ShareHostNetwork && len(spec.EgressAllowlist) == 0 {
 		cloneFlags |= unix.CLONE_NEWNET
 	}
 	sysProc := &syscall.SysProcAttr{
@@ -266,6 +268,20 @@ func runInPrivateNamespace(
 		sysProc.CgroupFD = int(cgFile.Fd())
 	}
 	cmd.SysProcAttr = sysProc
+
+	// Give a container with an egress allowlist a network that holds only its
+	// proxy. The process inherits it from this thread.
+	if len(spec.EgressAllowlist) != 0 {
+		allow, err := egress.ParseAllowlist(spec.EgressAllowlist)
+		if err != nil {
+			return res, err
+		}
+		stopEgress, err := startEgress(ctx, egress.NewProxy(allow, nil))
+		if err != nil {
+			return res, err
+		}
+		defer stopEgress()
+	}
 
 	// Run the isolated container process and record its exit status and confirmed
 	// process termination.

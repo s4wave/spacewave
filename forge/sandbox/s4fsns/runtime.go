@@ -184,6 +184,7 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 		SupportedNetworkModes: []forge_sandbox.NetworkMode{
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
+			forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST,
 		},
 		AbiVersion:          abiVersion,
 		SupportsCacheMounts: true,
@@ -895,8 +896,11 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 	}
 
 	// Enforce network isolation. A Space-only sandbox reaches one allowed socket.
+	var egressAllowlist []string
 	switch spec.EffectiveNetworkMode() {
 	case forge_sandbox.NetworkMode_NETWORK_MODE_NONE:
+	case forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST:
+		egressAllowlist = slices.Clone(spec.GetNetworkAllowlist())
 	case forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY:
 		if cfg == nil || strings.TrimSpace(cfg.GetSpaceSocketPath()) == "" {
 			return nil, errors.New("s4fs-ns: space_socket_path is required for NETWORK_MODE_SPACE_ONLY")
@@ -931,6 +935,7 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 		Mounts:           mounts,
 		ReadOnlyRoot:     cfg.GetReadOnlyRoot(),
 		ShareHostNetwork: false,
+		EgressAllowlist:  egressAllowlist,
 		UnshareUser:      cfg.GetUnshareUser(),
 		MilliCPU:         spec.GetMilliCpu(),
 		MemoryBytes:      spec.GetMemoryBytes(),

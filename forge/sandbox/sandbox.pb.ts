@@ -806,8 +806,9 @@ export interface SandboxSpec {
    */
   networkMode?: NetworkMode
   /**
-   * NetworkAllowlist lists allowed egress targets when NetworkMode is
-   * NETWORK_MODE_ALLOWLIST.
+   * NetworkAllowlist lists the public hosts the sandbox may reach over TLS when
+   * NetworkMode is NETWORK_MODE_ALLOWLIST, each as "host" or "host:port". The
+   * port is 443 by default. Programs find the proxy to them in HTTPS_PROXY.
    */
   networkAllowlist?: string[]
   /**

@@ -1032,8 +1032,9 @@ type SandboxSpec struct {
 	Mounts []*Mount `protobuf:"bytes,4,rep,name=mounts,proto3" json:"mounts,omitempty"`
 	// NetworkMode selects network isolation; defaults to NETWORK_MODE_NONE.
 	NetworkMode NetworkMode `protobuf:"varint,5,opt,name=network_mode,json=networkMode,proto3" json:"networkMode,omitempty"`
-	// NetworkAllowlist lists allowed egress targets when NetworkMode is
-	// NETWORK_MODE_ALLOWLIST.
+	// NetworkAllowlist lists the public hosts the sandbox may reach over TLS when
+	// NetworkMode is NETWORK_MODE_ALLOWLIST, each as "host" or "host:port". The
+	// port is 443 by default. Programs find the proxy to them in HTTPS_PROXY.
 	NetworkAllowlist []string `protobuf:"bytes,6,rep,name=network_allowlist,json=networkAllowlist,proto3" json:"networkAllowlist,omitempty"`
 	// Entrypoint is the executable and initial arguments to run.
 	Entrypoint []string `protobuf:"bytes,7,rep,name=entrypoint,proto3" json:"entrypoint,omitempty"`
