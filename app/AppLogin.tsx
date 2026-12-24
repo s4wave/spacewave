@@ -126,7 +126,7 @@ export function AppLogin({
           </>
         }
       >
-        <div className="border-foreground/10 bg-background-get-started rounded-lg border p-6 text-center shadow-lg">
+        <div className="bg-background-get-started rounded-lg border p-6 text-center shadow-lg">
           <p className="text-sm font-medium">
             Opening {normalizedLaunchUsername}...
           </p>

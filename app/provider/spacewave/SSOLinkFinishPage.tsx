@@ -85,7 +85,7 @@ export function SSOLinkFinishPage() {
         </>
       }
     >
-      <div className="border-foreground/10 bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm">
+      <div className="bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm">
         <div className="flex flex-col items-center gap-3 text-center">
           {ok ? (
             <LuCheck className="text-brand size-8" />

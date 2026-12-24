@@ -239,15 +239,6 @@
     gap: 12px;
   }
 
-  .swl-brand {
-    color: var(--color-brand);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.24em;
-    text-align: center;
-    text-transform: uppercase;
-  }
-
   .swl-title {
     margin: 0;
     font-size: 16px;
@@ -1000,7 +991,6 @@
   .swl-main,
   .swl-emblem,
   .swl-console,
-  .swl-brand,
   .swl-head,
   .swl-title,
   .swl-error,

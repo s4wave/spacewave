@@ -42,7 +42,7 @@ export function DeletedAccountOverlay({
           <AnimatedLogo followMouse={false} />
         </div>
 
-        <div className="border-foreground/10 bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+        <div className="bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
           <div className="space-y-4 p-6">
             <div className="flex flex-col items-center gap-2">
               <div className="bg-destructive/10 flex size-12 items-center justify-center rounded-full">

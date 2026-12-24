@@ -79,7 +79,7 @@ function SetupCard({
   children,
 }: SetupCardProps) {
   return (
-    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <button
         type="button"
         onClick={onToggle}
@@ -111,9 +111,7 @@ function SetupCard({
         />
       </button>
       {expanded && (
-        <div className="border-foreground/10 space-y-3 border-t px-4 pt-3 pb-4">
-          {children}
-        </div>
+        <div className="space-y-3 border-t px-4 pt-3 pb-4">{children}</div>
       )}
     </div>
   )

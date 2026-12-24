@@ -120,7 +120,7 @@ export function ReAuthOverlay({
           </p>
         </div>
 
-        <div className="border-foreground/10 bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+        <div className="bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
           <div className="space-y-4 p-6">
             <CredentialProofInput
               password={cred.password}
@@ -159,7 +159,7 @@ export function ReAuthOverlay({
               Forgot password?
             </button>
 
-            <div className="border-foreground/10 border-t pt-4">
+            <div className="border-t pt-4">
               <button
                 type="button"
                 onClick={() => setLogoutOpen(true)}

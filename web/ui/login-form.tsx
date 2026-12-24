@@ -1361,7 +1361,7 @@ export function LoginForm({
       onKeyDown={handleKeyDown}
       {...props}
     >
-      <div className="border-foreground/10 bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+      <div className="bg-background-get-started relative overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
         <div className="space-y-3 p-6">
           <LoginFields
             username={username}

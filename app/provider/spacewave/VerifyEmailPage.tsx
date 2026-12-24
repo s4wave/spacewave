@@ -87,7 +87,7 @@ function AddEmailCard({
   }, [onAddEmail, newEmail])
 
   return (
-    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
@@ -112,7 +112,7 @@ function AddEmailCard({
         />
       </button>
       {expanded && (
-        <div className="border-foreground/10 space-y-3 border-t px-4 pt-3 pb-4">
+        <div className="space-y-3 border-t px-4 pt-3 pb-4">
           <input
             aria-label="New email address"
             ref={handleInputRef}
@@ -247,7 +247,7 @@ function SendCodeHint() {
 // advanced before the email-list cache has emitted the matching verified row.
 function VerifiedEmailCard() {
   return (
-    <div className="border-foreground/10 bg-background-get-started flex items-center gap-3 overflow-hidden rounded-lg border p-4 shadow-lg backdrop-blur-sm">
+    <div className="bg-background-get-started flex items-center gap-3 overflow-hidden rounded-lg border p-4 shadow-lg backdrop-blur-sm">
       <div className="bg-brand/20 flex size-8 shrink-0 items-center justify-center rounded-lg">
         <LuCheck className="text-brand size-4" />
       </div>
@@ -302,7 +302,7 @@ function EmailCodeEntry({
   }, [])
 
   return (
-    <div className="border-foreground/10 space-y-3 border-t px-4 pt-3 pb-4">
+    <div className="space-y-3 border-t px-4 pt-3 pb-4">
       <p className="text-foreground-alt text-xs leading-relaxed">
         We sent a 6-digit code to{' '}
         <strong className="text-foreground">{addr}</strong>. Check your inbox
@@ -386,7 +386,7 @@ function EmailCard({
   const primary = email.primary ?? false
 
   return (
-    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <div className="flex items-center gap-3 p-4">
         <div
           className={cn(
