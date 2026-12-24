@@ -181,8 +181,8 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 
 // CheckHost returns ErrBackendUnavailable when this process cannot run s4fs-ns
 // containers (no /dev/s4fs, no CAP_SYS_ADMIN, no cgroup v2 limits, or not
-// Linux), so backend
-// selection skips this host and a capable Worker claims the sandbox.
+// Linux), so backend selection skips this host and a capable Worker claims the
+// sandbox.
 func (r *Runtime) CheckHost(_ context.Context, _ *forge_sandbox.SandboxSpec) error {
 	if r.hostCheck == nil {
 		return nil

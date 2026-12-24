@@ -3,12 +3,15 @@
 package os_container
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -20,6 +23,9 @@ const (
 	// parent. It sits beside the daemon's own cgroup because a cgroup that has
 	// processes cannot give its children memory limits.
 	defaultCgroupParent = cgroupRoot + "/spacewave-sandbox"
+	// cgroupDrainTimeout bounds how long remove waits for killed processes to
+	// leave a cgroup.
+	cgroupDrainTimeout = 10 * time.Second
 )
 
 // containerCgroup is the cgroup v2 directory of one container.
@@ -42,13 +48,12 @@ func CheckCgroupLimits() error {
 	if err != nil {
 		return errors.Join(errors.New("container: cgroup v2 is not mounted"), err)
 	}
-	have := strings.Fields(string(raw))
+	have := make(map[string]struct{}, 8)
+	for name := range strings.FieldsSeq(string(raw)) {
+		have[name] = struct{}{}
+	}
 	for _, want := range []string{"cpu", "memory"} {
-		found := false
-		for _, name := range have {
-			found = found || name == want
-		}
-		if !found {
+		if _, ok := have[want]; !ok {
 			return errors.New("container: the " + want + " cgroup controller is not available")
 		}
 	}
@@ -115,15 +120,55 @@ func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*con
 	return cg, nil
 }
 
-// remove kills any process left in the cgroup and deletes it. The container's
-// PID namespace has already ended, which reaps every process it held, so the
-// kill finds one only if something else joined the cgroup.
+// remove kills any process left in the cgroup, waits for it to exit, and
+// deletes the cgroup. The container's PID namespace has already ended, which
+// reaps every process it held, so the kill finds one only if something else
+// joined the cgroup.
 func (c *containerCgroup) remove() error {
+	// Kill what is left. The kernel delivers the kill after the write returns.
 	_ = c.dir.Close()
 	if err := writeCgroupFile(filepath.Join(c.path, "cgroup.kill"), "1"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
+	// Delete the cgroup once it is empty, since the kernel refuses to before.
+	if err := waitCgroupEmpty(c.path, cgroupDrainTimeout); err != nil {
+		return err
+	}
 	return os.Remove(c.path)
+}
+
+// waitCgroupEmpty blocks until no process is left in the cgroup at path or in
+// its descendants, or fails after timeout. The kernel wakes it on each change of
+// cgroup.events.
+func waitCgroupEmpty(path string, timeout time.Duration) error {
+	// Open the file the kernel notifies.
+	events, err := os.Open(filepath.Join(path, "cgroup.events"))
+	if err != nil {
+		return err
+	}
+	defer events.Close()
+
+	// Read the state, then wait for a change after that read.
+	deadline := time.Now().Add(timeout)
+	buf := make([]byte, 256)
+	for {
+		n, err := events.ReadAt(buf, 0)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if bytes.Contains(buf[:n], []byte("populated 0\n")) {
+			return nil
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return errors.New("container: processes did not leave cgroup " + path)
+		}
+		fds := []unix.PollFd{{Fd: int32(events.Fd()), Events: unix.POLLPRI}} //nolint:gosec // a file descriptor fits int32
+		if _, err := unix.Poll(fds, int(left.Milliseconds())+1); err != nil && !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
 }
 
 // delegateCgroupControllers creates parent and gives the children of every
