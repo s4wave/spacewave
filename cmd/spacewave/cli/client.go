@@ -351,7 +351,6 @@ func (c *sdkClient) resolveSpaceID(ctx context.Context, sess *s4wave_session.Ses
 }
 
 // getSpaceByName finds a space by name and returns its shared object ID.
-// If name is empty, returns the first space found.
 func (c *sdkClient) getSpaceByName(ctx context.Context, sess *s4wave_session.Session, name string) (string, error) {
 	// Collect the spaces from the session's list snapshot.
 	spaces, err := s4wave_mount.ListSpaces(ctx, sess)
@@ -362,9 +361,9 @@ func (c *sdkClient) getSpaceByName(ctx context.Context, sess *s4wave_session.Ses
 		return "", errors.New("no spaces found")
 	}
 
-	// Select the first space when no name is given, else the matching name.
+	// Select the space with the matching name.
 	for _, sp := range spaces {
-		if name == "" || sp.GetSpaceMeta().GetName() == name {
+		if sp.GetSpaceMeta().GetName() == name {
 			return sp.GetEntry().GetRef().GetProviderResourceRef().GetId(), nil
 		}
 	}
@@ -753,7 +752,7 @@ func mountObjectChain(
 		var err error
 		obj, err = s4wave_mount.MountObject(c.Context, client.resClient, client.root, s4wave_mount.Target{
 			SessionIdx:       uri.sessionIdx,
-			Space:            uri.spaceID,
+			Space:            resolveDefaultSpaceWithRoot(uri.spaceID, client.rootSpace),
 			ObjectKey:        uri.objectKey,
 			ResolveObjectKey: resolveObjectKey,
 		})

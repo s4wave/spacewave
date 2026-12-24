@@ -1,0 +1,15 @@
+# The top-level --space selects the Space for fs, and fs never guesses one.
+env SPACEWAVE_CLI_AUTOSTART=true
+spacewave --state-path $WORK/state login local
+spacewave --state-path $WORK/state space create First
+spacewave --state-path $WORK/state space create Second
+spacewave --state-path $WORK/state --space Second space object create --type fs files
+write-file $WORK/source 64
+spacewave --state-path $WORK/state --space Second fs write --from $WORK/source files/-/note
+spacewave --state-path $WORK/state --space Second fs stat files/-/note
+! spacewave --state-path $WORK/state --space First fs stat files/-/note
+
+# Two Spaces and no choice is an error, not the first Space.
+! spacewave --state-path $WORK/state fs write --from $WORK/source files/-/other
+stderr "multiple spaces found"
+spacewave --state-path $WORK/state stop

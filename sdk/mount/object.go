@@ -54,14 +54,14 @@ func MountObject(ctx context.Context, res *resource_client.Client, root *s4wave_
 	obj.Session = sess
 	obj.rels = append(obj.rels, sess.Release)
 
-	// Resolve the Space, defaulting to the first one the Session lists.
+	// Resolve the Space. Without a selection only a sole Space will do, since a
+	// guess could write to the wrong one.
 	spaces, err := ListSpaces(ctx, sess)
 	if err != nil {
 		return fail(err)
 	}
-	if t.Space == "" && len(spaces) != 0 {
-		obj.SpaceID = spaceEntryID(spaces[0])
-	} else if obj.SpaceID, err = ResolveSpaceIDFromList(t.Space, spaces); err != nil {
+	obj.SpaceID, err = ResolveSpaceIDFromList(t.Space, spaces)
+	if err != nil {
 		return fail(err)
 	}
 

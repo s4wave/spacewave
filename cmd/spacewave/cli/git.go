@@ -80,8 +80,8 @@ type gitEngineMount struct {
 
 // mountGitEngine connects to the daemon and mounts the engine without
 // accessing a typed object. spaceID may be a Space ID or name. An empty
-// spaceID selects the first Space. Used by standalone commands like clone and
-// the remote helper.
+// spaceID selects the default Space, as resolveSpaceID describes. Used by
+// standalone commands like clone and the remote helper.
 func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (*gitEngineMount, func(), error) {
 	// Take the command context for the daemon connection.
 	ctx := c.Context
@@ -99,12 +99,8 @@ func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (
 		return nil, nil, errors.Wrap(err, "mount session")
 	}
 
-	// Resolve the Space by name or by ID.
-	if spaceID == "" {
-		spaceID, err = client.getSpaceByName(ctx, sess, "")
-	} else {
-		spaceID, err = client.resolveSpaceID(ctx, sess, spaceID)
-	}
+	// Resolve the Space by name or by ID, from the flags or the defaults.
+	spaceID, err = client.resolveSpaceID(ctx, sess, spaceID)
 	if err != nil {
 		sess.Release()
 		client.close()
