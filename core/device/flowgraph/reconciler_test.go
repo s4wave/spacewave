@@ -1232,8 +1232,8 @@ type countingEngine struct {
 
 	// bcast guards watching and wakes waitIdle after each change.
 	bcast broadcast.Broadcast
-	// watching is one more than the seqno a running WatchChanges watches
-	// after, or zero while none runs.
+	// watching is one more than the seqno the reconcile loop's running
+	// WatchChanges watches after, or zero while none runs.
 	watching uint64
 	// delivered lists the seqnos the change feed passed to the Reconciler.
 	delivered []uint64
@@ -1245,11 +1245,16 @@ func (e *countingEngine) NewTransaction(ctx context.Context, write bool) (world.
 	return e.Engine.NewTransaction(ctx, write)
 }
 
-// WatchChanges watches the World's change feed, showing the watch to waitIdle.
+// WatchChanges watches the World's change feed, showing the reconcile loop's
+// watch to waitIdle. The Reconciler also watches for deleted Devices. That
+// watch can start last from an older seqno, and a change of the Device object
+// alone does not concern it.
 func (e *countingEngine) WatchChanges(ctx context.Context, afterSeqno uint64, touches world.ChangeFilter, cb func(uint64, *world.ChangeSet) error) error {
-	// Show the watch to waitIdle until it returns.
-	e.setWatching(afterSeqno + 1)
-	defer e.setWatching(0)
+	// Show the reconcile loop's watch until it returns.
+	if touches.Accepts(&world.ChangeSet{Keys: []string{testSelfKey}}) {
+		e.setWatching(afterSeqno + 1)
+		defer e.setWatching(0)
+	}
 
 	// Record each change the filter lets through to the Reconciler.
 	return e.Engine.WatchChanges(ctx, afterSeqno, touches, func(seqno uint64, changes *world.ChangeSet) error {
