@@ -259,6 +259,12 @@ func (s *SharedObject) QueueOperationWithReceipt(ctx context.Context, op []byte,
 	return s.lsoHost.QueueOperationWithReceipt(ctx, op, receipt)
 }
 
+// QueueOperations signs and writes ops through the local host with one state
+// write.
+func (s *SharedObject) QueueOperations(ctx context.Context, ops []*sobject.GroupedOperation) {
+	s.lsoHost.QueueOperations(ctx, ops)
+}
+
 // sobjectTracker tracks a SharedObject in the ProviderAccount.
 type sobjectTracker struct {
 	// a is the provider account.
@@ -1429,6 +1435,7 @@ var (
 	_ sobject.SharedObject               = (*SharedObject)(nil)
 	_ sobject.SignedOperationQueuer      = (*SharedObject)(nil)
 	_ sobject.SettledOperationQueuer     = (*SharedObject)(nil)
+	_ sobject.GroupOperationQueuer       = (*SharedObject)(nil)
 	_ sobject.BlockWriteOrderer          = (*SharedObject)(nil)
 	_ sobject.InviteHost                 = (*SharedObject)(nil)
 	_ sobject.RosterHost                 = (*SharedObject)(nil)

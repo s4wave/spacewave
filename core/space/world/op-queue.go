@@ -16,6 +16,8 @@ import (
 type opQueue struct {
 	// so is the SharedObject.
 	so sobject.SharedObject
+	// groups is so when the queue writes waiting operations together, or nil.
+	groups sobject.GroupOperationQueuer
 
 	// bcast guards waiting and wakes the queue goroutine.
 	bcast broadcast.Broadcast
@@ -71,8 +73,12 @@ func (q *opQueue) remove(adm *spaceAdmission) bool {
 // execute passes each waiting admission's operation to QueueOperation until
 // ctx ends, then calls queued with the admission, the operation's position,
 // and the error. The driver decides the admission of an operation with data
-// once the driver applies the operation.
+// once the driver applies the operation. With groups set it writes them
+// together, as executeGroups describes.
 func (q *opQueue) execute(ctx context.Context, queued func(*spaceAdmission, *sobject.SOOperationPosition, error)) error {
+	if q.groups != nil {
+		return q.executeGroups(ctx, queued)
+	}
 	for {
 		// Take the oldest waiting admission, waiting for one.
 		var adm *spaceAdmission
@@ -135,4 +141,103 @@ func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (*sob
 	_, pos, err := so.QueueOperationWithReceipt(ctx, op, &adm.receipt)
 	adm.a.sentReturned(adm, err)
 	return pos, err
+}
+
+// maxOperationGroup bounds the operations of one state write, so one write's
+// size and its waiters' latency stay bounded.
+const maxOperationGroup = 64
+
+// executeGroups is execute writing every waiting admission, up to
+// maxOperationGroup, with one state write. A lone admission is written at once:
+// a group forms only from what arrives during the write before it.
+//
+// The group's root moves land first, so the state names only held blocks. An
+// admission whose moves were dropped, or whose operation cannot be signed,
+// fails without the others, and one built on it then fails with
+// errBaseUnsigned, as does one built on a write an earlier group failed. The
+// rest share the write's result. OperationGroup.tla models it.
+func (q *opQueue) executeGroups(ctx context.Context, queued func(*spaceAdmission, *sobject.SOOperationPosition, error)) error {
+	for {
+		// Take the oldest waiting admissions, waiting for one.
+		var group []*spaceAdmission
+		var stopped error
+		err := q.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+			n := min(len(q.waiting), maxOperationGroup)
+			group, stopped = slices.Clone(q.waiting[:n]), q.stopped
+			q.waiting = q.waiting[n:]
+			return n != 0, nil
+		})
+		if err != nil {
+			return context.Canceled
+		}
+
+		// End it unsent once the queue stopped.
+		if stopped != nil {
+			for _, adm := range group {
+				queued(adm, nil, stopped)
+			}
+			continue
+		}
+
+		// Land the group's root moves. The landing of the newest admission
+		// that queued one covers the rest, which then only report whether a
+		// drop failed them. An operation such as an acknowledgment queues none.
+		for _, adm := range slices.Backward(group) {
+			if adm.a.deferMoves && adm.a.moves.queued(&adm.moves) {
+				_ = adm.a.landQueued(ctx, adm)
+				break
+			}
+		}
+		sent := group[:0]
+		ops := make([]*sobject.GroupedOperation, 0, len(group))
+		for _, adm := range group {
+			err := adm.a.landQueued(ctx, adm)
+			if err == nil {
+				adm.grouped = adm.groupedOperation()
+				sent, ops = append(sent, adm), append(ops, adm.grouped)
+				continue
+			}
+			if ctx.Err() != nil {
+				return context.Canceled
+			}
+			queued(adm, nil, err)
+		}
+		if len(ops) == 0 {
+			continue
+		}
+
+		// Write the group, then report each result in admission order. Once
+		// ctx ended, only a stored operation has a result to report.
+		q.groups.QueueOperations(ctx, ops)
+		var canceled bool
+		for i, adm := range sent {
+			adm.a.sentReturned(adm, ops[i].Err)
+			if ops[i].Err != nil && ctx.Err() != nil {
+				canceled = true
+				continue
+			}
+			queued(adm, ops[i].Position, ops[i].Err)
+		}
+		if canceled {
+			return context.Canceled
+		}
+	}
+}
+
+// groupedOperation returns the operation s adds to a group, as queueOperation
+// queues it: with a receipt, unless it is an acknowledgment.
+func (s *spaceAdmission) groupedOperation() *sobject.GroupedOperation {
+	if s.op == nil {
+		return &sobject.GroupedOperation{Encode: func() ([]byte, error) { return nil, nil }}
+	}
+	return &sobject.GroupedOperation{
+		Receipt: &s.receipt,
+		Encode: func() ([]byte, error) {
+			op, err := s.a.expectWrite(s)
+			if err == nil && !s.a.registerSent(s) {
+				err = world.ErrEngineRetired
+			}
+			return op, err
+		},
+	}
 }

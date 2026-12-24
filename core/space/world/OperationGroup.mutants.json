@@ -1,0 +1,52 @@
+[
+  {
+    "name": "AddThenPublish: an operation joins the copy before its identity is published, so a refused one is stored",
+    "replace": [
+      [
+        "ReceiptFirst == TRUE",
+        "ReceiptFirst == FALSE"
+      ]
+    ],
+    "expect": "ReportsHold"
+  },
+  {
+    "name": "SkipBase: an operation is written although its base was not",
+    "replace": [
+      [
+        "NameBase == TRUE",
+        "NameBase == FALSE"
+      ]
+    ],
+    "expect": "StoredOnBase"
+  },
+  {
+    "name": "LastUnknown: only the newest operation of a group reports an unknown outcome",
+    "replace": [
+      [
+        "SharedUnknown == TRUE",
+        "SharedUnknown == FALSE"
+      ]
+    ],
+    "expect": "ReportsHold"
+  },
+  {
+    "name": "WriteDropped: an operation whose root moves were dropped is written with its group",
+    "replace": [
+      [
+        "LandFirst == TRUE",
+        "LandFirst == FALSE"
+      ]
+    ],
+    "expect": "StoredHeld"
+  },
+  {
+    "name": "SplitWrite: a crash can store part of a group",
+    "replace": [
+      [
+        "{disk, disk \\cup copy}",
+        "{disk \\cup c : c \\in SUBSET copy}"
+      ]
+    ],
+    "expect": "WholeGroup"
+  }
+]

@@ -65,8 +65,9 @@ func compareWriter(w *LastWrite, peerID string) int {
 }
 
 // errBaseUnsigned is the queue's failure of an operation built on a candidate
-// whose operation was never signed, so no order holds the write it expects.
-var errBaseUnsigned = errors.New("built on a write that was never signed")
+// whose operation was never signed, or whose group's write failed, so no order
+// is known to hold the write it expects.
+var errBaseUnsigned = errors.New("built on a write that was not stored")
 
 // expectWrite returns adm's operation with the ExpectedWrite of what its
 // candidate was built after: the signed hash of the admission it built on, or
@@ -74,8 +75,9 @@ var errBaseUnsigned = errors.New("built on a write that was never signed")
 // operation unchanged when this device's writes carry none, or when adm has no
 // candidate, as an operation such as SetRetainedRoot built on no World
 // expects no write and records none. It returns errBaseUnsigned when the
-// admission it built on was never signed. The queue goroutine calls it once,
-// after queueing every earlier admission, so a signed base has its receipt.
+// admission it built on was never signed, or failed in its group. The queue
+// goroutine calls it once, after queueing every earlier admission, so a signed
+// base has its receipt.
 func (a *Adapter) expectWrite(adm *spaceAdmission) ([]byte, error) {
 	// Take the write the candidate was built after.
 	if !a.expectWrites || adm.getCandidate() == nil {
@@ -83,7 +85,8 @@ func (a *Adapter) expectWrite(adm *spaceAdmission) ([]byte, error) {
 	}
 	hash := adm.afterHead
 	if adm.after != nil {
-		if hash = adm.after.receipt.OpHash(); len(hash) == 0 {
+		hash = adm.after.receipt.OpHash()
+		if grouped := adm.after.grouped; len(hash) == 0 || (grouped != nil && grouped.Err != nil) {
 			return nil, errBaseUnsigned
 		}
 	}
