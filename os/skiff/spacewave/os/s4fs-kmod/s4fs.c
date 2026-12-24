@@ -1677,25 +1677,24 @@ static u32 s4fs_record_len(const u8 *data, u32 len, u32 off)
 }
 
 /*
- * s4fs_list reads all entries of a directory. A listing that takes several
- * requests starts over when the directory changed between them.
+ * s4fs_list reads all entries of a directory in name order. Each request
+ * continues after the last name of the one before, so changes between requests
+ * neither repeat nor drop an entry that stays.
  */
 static struct s4fs_listing *s4fs_list(struct inode *dir)
 {
 	struct s4fs_listing *first, **last, *l;
 	struct kvec vec = { .iov_len = S4FS_MAX_PAGE_DATA };
 	struct s4fs_call call;
-	u64 version, skip;
-	u32 off, n;
+	struct qstr after = {};
+	u32 off, at, n;
 	int err = 0;
 
 	vec.iov_base = kvmalloc(vec.iov_len, GFP_KERNEL);
 	if (!vec.iov_base)
 		return ERR_PTR(-ENOMEM);
-again:
 	first = NULL;
 	last = &first;
-	skip = 0;
 	do {
 		if (fatal_signal_pending(current)) {
 			err = -EINTR;
@@ -1704,22 +1703,16 @@ again:
 		call = (struct s4fs_call){
 			.op = S4FS_OP_READDIR,
 			.inode = dir->i_ino,
-			.offset = skip,
+			.name = &after,
 			.vec = &vec,
 			.nvec = 1,
 		};
 		err = s4fs_submit(dir->i_sb, &call);
 		if (err)
 			break;
-		if (!skip)
-			version = call.resp.version;
-		if (skip && (!version || call.resp.version != version)) {
-			s4fs_free_listing(first);
-			cond_resched();
-			goto again;
-		}
+		at = 0;
 		for (off = 0; (n = s4fs_record_len(vec.iov_base, call.len, off)); off += n)
-			skip++;
+			at = off;
 		l = kvmalloc(struct_size(l, data, off), GFP_KERNEL);
 		if (!l) {
 			err = -ENOMEM;
@@ -1730,6 +1723,8 @@ again:
 		memcpy(l->data, vec.iov_base, off);
 		*last = l;
 		last = &l->next;
+		if (off)
+			after = (struct qstr)QSTR_INIT(l->data + at + 2, l->data[at + 1]);
 	} while (off && (call.resp.flags & S4FS_FLAG_MORE));
 	kvfree(vec.iov_base);
 	if (err) {
@@ -1791,10 +1786,9 @@ static int s4fs_readdir(struct file *file, struct dir_context *ctx)
 			continue;
 		}
 
-		/* A record without a name stands for one the kernel cannot hold. */
 		if (od->pos >= ctx->pos) {
-			if (rec[1] && !dir_emit(ctx, (const char *)rec + 2, rec[1],
-						S4FS_ROOT_INO + od->pos, rec[0]))
+			if (!dir_emit(ctx, (const char *)rec + 2, rec[1],
+				      S4FS_ROOT_INO + od->pos, rec[0]))
 				return 0;
 			ctx->pos = od->pos + 1;
 		}

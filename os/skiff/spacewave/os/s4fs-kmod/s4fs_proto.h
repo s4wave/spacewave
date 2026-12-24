@@ -61,7 +61,7 @@ struct s4fs_req {
 	__u64 offset;
 	__u32 op;
 	__u32 size;
-	__u32 name_len;
+	__u32 name_len; /* of name, which S4FS_OP_READDIR lists after */
 	__u32 mode;
 	__s64 mtime_ns; /* modification time to store, 0 for the server's clock */
 	char  name[S4FS_MAX_NAME];

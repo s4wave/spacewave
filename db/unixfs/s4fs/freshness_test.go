@@ -240,16 +240,22 @@ func TestReadDirPages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Read the parts through the wire encoding.
+	// Read the parts through the wire encoding, while entries before and after
+	// the last one read come and go.
 	var got []string
+	var after string
 	frame := make([]byte, WireRespSize)
 	for parts := 0; ; parts++ {
-		resp := m.call(ErrOK, Request{Op: OpReadDir, Inode: RootInode, Offset: int64(len(got))})
+		resp := m.call(ErrOK, Request{Op: OpReadDir, Inode: RootInode, Name: after})
 		if err := EncodeWireResponse(frame, resp); err != nil {
 			t.Fatal(err)
 		}
 		entries, more := readWireDirents(frame)
 		got = append(got, entries...)
+		after = got[len(got)-1]
+		m.edit(func(root *unixfs.FSHandle) error {
+			return root.Mknod(ctx, true, []string{"0" + strconv.Itoa(parts)}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now())
+		})
 		if !more {
 			if parts == 0 {
 				t.Fatal("one reply held the whole listing")
@@ -259,5 +265,35 @@ func TestReadDirPages(t *testing.T) {
 	}
 	if strings.Join(got, " ") != strings.Join(names, " ") {
 		t.Fatalf("listed %d of %d entries", len(got), len(names))
+	}
+}
+
+// TestLookupForgetsReplacedEntry verifies that a name keeps one inode record
+// when its entry changes type outside the mount.
+func TestLookupForgetsReplacedEntry(t *testing.T) {
+	// Replace the entry by one of the other type several times.
+	m, ctx := newWorldMount(t), t.Context()
+	kinds := []unixfs.FSCursorNodeType{unixfs.NewFSCursorNodeType_File(), unixfs.NewFSCursorNodeType_Dir()}
+	var last uint64
+	for i := range 6 {
+		if i != 0 {
+			m.edit(func(root *unixfs.FSHandle) error { return root.Remove(ctx, []string{"x"}, time.Now()) })
+		}
+		m.edit(func(root *unixfs.FSHandle) error {
+			return root.Mknod(ctx, true, []string{"x"}, kinds[i%2], 0o755, time.Now())
+		})
+
+		// The entry has a new number and the old one is gone.
+		x := m.lookup(RootInode, "x")
+		if x.Inode == last {
+			t.Fatalf("the replaced entry kept number %d", last)
+		}
+		if last != 0 {
+			m.call(ErrNOENT, Request{Op: OpGetAttr, Inode: last})
+		}
+		last = x.Inode
+	}
+	if n := len(m.srv.inodes.inodes); n != 1 {
+		t.Fatalf("%d records for one name", n)
 	}
 }

@@ -15,10 +15,11 @@ type Request struct {
 	Op Op
 	// Inode identifies the target directory or file inode.
 	Inode uint64
-	// Name is the child basename for lookup, create, mkdir, symlink, or unlink.
+	// Name is the child basename for lookup, create, mkdir, symlink, or unlink,
+	// or the name a readdir continues after, empty to start at the first.
 	Name string
-	// Offset is the byte offset for read/write, the new size for truncate, the
-	// entries to skip for readdir, or the new parent inode for rename.
+	// Offset is the byte offset for read/write, the new size for truncate, or the
+	// new parent inode for rename.
 	Offset int64
 	// Size is the requested byte length for OpReadPage, or the SetAttr flags for
 	// OpSetAttr.

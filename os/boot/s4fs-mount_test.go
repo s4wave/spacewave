@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -400,4 +401,58 @@ func TestS4FSRemovesLargeDirectory(t *testing.T) {
 	if err != nil || len(left) != 0 {
 		t.Fatalf("%d entries left, %v", len(left), err)
 	}
+}
+
+// TestS4FSListsWhileChanging verifies that listing a directory that takes
+// several requests ends while its entries keep changing, and has each entry
+// that stays exactly once. It needs root and the s4fs kernel module.
+func TestS4FSListsWhileChanging(t *testing.T) {
+	// Store more entries than one reply holds.
+	m, ctx := mountWorld(t), t.Context()
+	names := make([]string, 2000)
+	for i := range names {
+		names[i] = strconv.Itoa(10000+i) + strings.Repeat("n", 195)
+	}
+	file := unixfs.NewFSCursorNodeType_File()
+	if err := errors.Join(m.outside.Mknod(ctx, true, names, file, 0o644, time.Now()), m.fence()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add and remove other entries until the listings are done.
+	var stop atomic.Bool
+	var changes atomic.Uint64
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; !stop.Load(); i++ {
+			other := []string{strconv.Itoa(i%3*5000+7000) + "other"}
+			if err := errors.Join(m.outside.Mknod(ctx, true, other, file, 0o644, time.Now()), m.outside.Remove(ctx, other, time.Now())); err != nil {
+				t.Error(err)
+				return
+			}
+			changes.Add(2)
+		}
+	})
+	listings := 0
+	for ; changes.Load() < 200 && !t.Failed(); listings++ {
+		ents, err := os.ReadDir(m.target)
+		if err != nil {
+			t.Error(err)
+			break
+		}
+		var got []string
+		for _, ent := range ents {
+			if !strings.HasSuffix(ent.Name(), "other") {
+				got = append(got, ent.Name())
+			}
+		}
+		if !slices.Equal(got, names) {
+			t.Errorf("listed %d of %d entries", len(got), len(names))
+			break
+		}
+	}
+
+	// Stop the changes.
+	stop.Store(true)
+	wg.Wait()
+	t.Logf("%d changes during %d listings", changes.Load(), listings)
 }

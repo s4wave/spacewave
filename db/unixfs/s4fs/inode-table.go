@@ -111,11 +111,12 @@ func (t *inodeTable) open(ctx context.Context, id uint64) (*unixfs.FSHandle, fun
 // the returned function ends. An entry of another file type than the one the
 // number stood for gets a new number.
 func (t *inodeTable) register(key childKey, kind fs.FileMode, h *unixfs.FSHandle) (uint64, func()) {
-	// Find the entry's inode or give it a number.
+	// Find the entry's inode or give it a number, forgetting the replaced entry.
 	t.mtx.Lock()
+	var replaced *unixfs.FSHandle
 	ino := t.children[key]
 	if ino != nil && ino.kind != kind {
-		ino = nil
+		replaced, ino = t.removeLocked(key), nil
 	}
 	if ino == nil {
 		ino = &inode{id: t.next, key: key, kind: kind}
@@ -124,6 +125,9 @@ func (t *inodeTable) register(key childKey, kind fs.FileMode, h *unixfs.FSHandle
 		t.children[key] = ino
 	}
 	t.mtx.Unlock()
+	if replaced != nil {
+		replaced.Release()
+	}
 
 	// Give it the handle.
 	h = t.keep(ino, h)

@@ -133,15 +133,11 @@ func encodeLinuxMode(fm fs.FileMode) uint32 {
 
 // packWireDirents encodes entries as (dtype, len, name) records into dst. It
 // returns the bytes written and whether entries were left out for want of room.
-// An entry whose name the kernel cannot hold is a record of length zero, so the
-// kernel's count of records still matches the entries.
+// Every name must be shorter than WireMaxName.
 func packWireDirents(dst []byte, entries []Dirent) (int, bool) {
 	// Pack each entry that fits within WireMaxPageData.
 	off := 0
 	for _, ent := range entries {
-		if len(ent.Name) > 255 {
-			ent.Name = ""
-		}
 		if off+direntHeader+len(ent.Name) > len(dst) {
 			return off, true
 		}
@@ -152,7 +148,7 @@ func packWireDirents(dst []byte, entries []Dirent) (int, bool) {
 			dtype = 10 // DT_LNK
 		}
 		dst[off] = dtype
-		dst[off+1] = byte(len(ent.Name)) //nolint:gosec // len(ent.Name) <= 255 checked above
+		dst[off+1] = byte(len(ent.Name)) //nolint:gosec // names are shorter than WireMaxName
 		copy(dst[off+direntHeader:], ent.Name)
 		off += direntHeader + len(ent.Name)
 	}

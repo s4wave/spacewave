@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -270,16 +271,15 @@ func (s *Server) handleGetAttr(ctx context.Context, req *Request, h *unixfs.FSHa
 	return resp, err
 }
 
-// handleReadDir lists the entries of directory h from entry req.Offset on, as
-// many as one reply can hold and one more.
+// handleReadDir lists the entries of directory h whose names follow req.Name in
+// byte order. The reply holds as many as fit and one more. Each reply continues
+// after a name instead of a position, so a listing that takes several requests
+// has every entry that stayed in the directory once, whatever was added or
+// removed meanwhile, and ends at the last name.
+//
+// Each request reads the whole directory, because a cursor may list in any order.
 func (s *Server) handleReadDir(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
-	// Reject a negative position.
-	if req.Offset < 0 {
-		return Response{}, errInvalid
-	}
-
-	// Collect entries until they exceed the reply.
-	skip := uint64(req.Offset) //nolint:gosec // checked above
+	// Read the entries still to send.
 	var resp Response
 	stable, err := s.changes.snapshot(ctx, func(epoch uint64) error {
 		// Read the version of the listing.
@@ -288,26 +288,33 @@ func (s *Server) handleReadDir(ctx context.Context, req *Request, h *unixfs.FSHa
 		if resp.Version, err = nodeVersion(ctx, h, epoch); err != nil {
 			return err
 		}
-		size := 0
-		err = h.ReaddirAll(ctx, skip, func(ent unixfs.FSCursorDirent) error {
+		return h.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+			// Leave out entries already sent and names the kernel cannot hold.
+			name := ent.GetName()
+			if name <= req.Name || len(name) >= WireMaxName {
+				return nil
+			}
 			resp.Entries = append(resp.Entries, Dirent{
-				Name:      ent.GetName(),
+				Name:      name,
 				IsDir:     ent.GetIsDirectory(),
 				IsFile:    ent.GetIsFile(),
 				IsSymlink: ent.GetIsSymlink(),
 			})
-			if size += direntHeader + len(ent.GetName()); size > WireMaxPageData {
-				return io.EOF
-			}
 			return nil
 		})
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		return err
 	})
 	if !stable {
 		resp.Version = 0
+	}
+
+	// Keep the first names that exceed the reply.
+	slices.SortFunc(resp.Entries, func(a, b Dirent) int { return strings.Compare(a.Name, b.Name) })
+	size := 0
+	for i, ent := range resp.Entries {
+		if size += direntHeader + len(ent.Name); size > WireMaxPageData {
+			resp.Entries = resp.Entries[:i+1]
+			break
+		}
 	}
 	return resp, err
 }
