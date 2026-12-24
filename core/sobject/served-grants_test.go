@@ -1,6 +1,9 @@
 package sobject
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // TestSettleServedGrantsAfterRemoval removes a creator and a writer from a
 // shared object with two key epochs, then serves the state as the Cloud does:
@@ -147,6 +150,39 @@ func TestInviteSnapshotAfterGrantorRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := candidate.ValidateAuthority(mockSharedObjectID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRemovalGrantsReaderWithoutGrant removes a writer on a replica whose copy
+// of the current key epoch lacks another reader's grant.
+func TestRemovalGrantsReaderWithoutGrant(t *testing.T) {
+	// The owner holds the current epoch without the reader's grant.
+	ctx := t.Context()
+	peers := createMockPeers(t, 3)
+	keys := mustPrivKeys(t, peers)
+	initial, genesis := newTestSOState(t, peers,
+		SOParticipantRole_SOParticipantRole_OWNER,
+		SOParticipantRole_SOParticipantRole_READER,
+	)
+	readerID := peers[1].GetPeerID().String()
+	epoch := initial.CurrentKeyEpoch()
+	epoch.Grants = slices.DeleteFunc(epoch.Grants, func(grant *SOGrant) bool { return grant.GetPeerId() == readerID })
+	host, state := newLeaveTestHost(t, initial.GetConfig(), genesis)
+	*state = initial.CloneVT()
+
+	// Removing the writer gives the reader the key again, with authority.
+	if _, err := RemoveSOParticipants(ctx, host, []string{peers[2].GetPeerID().String()}, keys[0], nil); err != nil {
+		t.Fatal(err)
+	}
+	grant := (*state).CurrentKeyEpoch().FindGrant(readerID)
+	if grant == nil {
+		t.Fatal("the removal posts an epoch without the reader's grant")
+	}
+	if _, err := grant.DecryptInnerData(keys[1], mockSharedObjectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := (*state).ValidateAuthority(mockSharedObjectID); err != nil {
 		t.Fatal(err)
 	}
 }

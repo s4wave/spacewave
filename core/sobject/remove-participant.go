@@ -203,6 +203,8 @@ func pinRemovedAuthors(sharedObjectID string, state *SOState, next *SharedObject
 // the remaining owner of signer. It revokes every invite that targets a peer
 // in targets, since a live invite would readmit that peer. The targets'
 // operations stay in the set, and replay applies only those the removal pinned.
+// The result is posted as the only copy of the current epoch, so every remaining
+// reader without a grant to it receives one.
 func pruneRemovedParticipants(sharedObjectID string, state *SOState, targets map[string]struct{}, signer crypto.PrivKey) error {
 	return pruneRemovedParticipantsWithResolver(sharedObjectID, state, targets, signer, nil)
 }
@@ -229,6 +231,9 @@ func pruneRemovedParticipantsWithResolver(sharedObjectID string, state *SOState,
 		if err := rewrapRemovedGrants(sharedObjectID, epoch, targets, signer, signerID.String(), epoch.GetEpoch() == current, resolver); err != nil {
 			return errors.Wrapf(err, "key epoch %d", epoch.GetEpoch())
 		}
+	}
+	if err := grantMissingReaders(sharedObjectID, state, signer, signerID.String(), resolver); err != nil {
+		return errors.Wrapf(err, "key epoch %d", current)
 	}
 
 	// Co-sign the held checkpoint when no remaining owner signed it.
@@ -295,6 +300,40 @@ func rewrapRemovedGrants(
 		if epoch.Grants[i], err = encryptGrantForPeerID(signer, resolver, grant.GetPeerId(), sharedObjectID, inner); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// grantMissingReaders grants the current key epoch, as signer, to each reader of
+// the held config that has no grant to it. This replica may have dropped such a
+// grant because its signer lost authority (SOState.SettleServedGrants). It does
+// nothing when signer cannot read the epoch itself.
+func grantMissingReaders(sharedObjectID string, state *SOState, signer crypto.PrivKey, signerID string, resolver peer.KeyResolver) error {
+	// Read the epoch key only once a reader misses it.
+	epoch := state.CurrentKeyEpoch()
+	own := epoch.FindGrant(signerID)
+	if own == nil {
+		return nil
+	}
+	var inner *SOGrantInner
+	for _, participant := range state.GetConfig().GetParticipants() {
+		peerID := participant.GetPeerId()
+		if !CanReadState(participant.GetRole()) || epoch.FindGrant(peerID) != nil {
+			continue
+		}
+		if inner == nil {
+			var err error
+			if inner, err = own.DecryptInnerData(signer, sharedObjectID); err != nil {
+				return err
+			}
+		}
+
+		// Wrap it for the reader.
+		grant, err := encryptGrantForPeerID(signer, resolver, peerID, sharedObjectID, inner)
+		if err != nil {
+			return err
+		}
+		epoch.Grants = append(epoch.Grants, grant)
 	}
 	return nil
 }
