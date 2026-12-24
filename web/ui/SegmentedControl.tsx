@@ -85,7 +85,7 @@ export function SegmentedControl<V extends string | number>({
             className={cn(
               'focus-visible:ring-ring/50 h-7 min-w-0 truncate rounded px-1 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 disabled:cursor-default',
               selected
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'bg-foreground/12 text-foreground'
                 : 'text-foreground-alt hover:text-foreground disabled:hover:text-foreground-alt',
               disabled && !selected && 'opacity-45',
             )}

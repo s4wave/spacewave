@@ -62,7 +62,7 @@ export function ViewerNotice({
       >
         {icon ?? defaultNoticeIcon(tone)}
       </span>
-      <span className="max-w-prose min-w-0 flex-1 basis-48 leading-snug break-words">
+      <span className="max-w-prose min-w-0 flex-1 basis-64 leading-snug break-words">
         {children}
       </span>
       {actions ? (

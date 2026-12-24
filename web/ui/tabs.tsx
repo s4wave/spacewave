@@ -35,7 +35,7 @@ function TabsList({
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        'bg-muted text-muted-foreground inline-flex h-9 w-full items-center justify-start gap-1 rounded-lg p-1',
+        'bg-foreground/5 text-foreground-alt/70 inline-flex h-9 w-full items-center justify-start gap-1 rounded-lg p-1',
         variant === 'debug' &&
           'bg-foreground/5 h-auto min-w-max gap-1 rounded-lg p-1',
         variant === 'bar' && 'h-7 w-auto gap-0.5 bg-transparent p-0',
@@ -57,14 +57,13 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        'data-[state=active]:bg-background data-[state=active]:text-foreground inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow]',
+        'hover:text-foreground data-[state=active]:bg-foreground/12 data-[state=active]:text-foreground inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap transition-colors',
         'focus-visible:ring-ring/50 focus-visible:outline-ring focus-visible:ring-3 focus-visible:outline-1',
         'disabled:pointer-events-none disabled:opacity-50',
-        'data-[state=active]:shadow-sm',
         variant === 'debug' &&
           'data-[state=active]:border-brand/20 data-[state=active]:bg-brand/10 data-[state=active]:text-foreground border border-transparent px-3 py-2',
         variant === 'bar' &&
-          'text-foreground-alt hover:text-foreground data-[state=active]:bg-foreground/8 h-6 flex-none px-2 text-xs data-[state=active]:shadow-none',
+          'text-foreground-alt hover:text-foreground data-[state=active]:bg-foreground/8 h-6 flex-none px-2 text-xs',
         className,
       )}
       {...props}

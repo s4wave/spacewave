@@ -108,7 +108,7 @@ export function KeybindingsDebug() {
     <div className="bg-background @container flex h-full w-full flex-col overflow-hidden">
       <header className="border-foreground/8 flex h-9 shrink-0 items-center justify-between border-b px-4">
         <BackButton onClick={goBack}>Debug gallery</BackButton>
-        <span className="text-foreground-alt/40 micro-ten tracking-wider uppercase">
+        <span className="text-foreground-alt/60 hidden text-xs @lg:block">
           Local prototype · changes reset on reload
         </span>
       </header>

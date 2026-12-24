@@ -43,7 +43,8 @@ const commandInputVariants = cva('', {
   variants: {
     variant: {
       default: 'text-sm',
-      landing: 'placeholder:text-foreground/70 text-landing-prompt',
+      landing:
+        'text-ellipsis placeholder:text-foreground/70 text-landing-prompt',
       dashboard:
         'border-ui-outline placeholder:text-foreground-alt/60 h-11 border-b text-sm',
       folder: 'border-0 text-sm',
