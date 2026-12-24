@@ -11,6 +11,7 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing/object"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	target_json "github.com/s4wave/spacewave/forge/target/json"
 	"github.com/s4wave/spacewave/forge/testbed"
@@ -91,8 +92,9 @@ func TestGitClone(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 	ctx := tb.Context
-	tb.StaticResolver.AddFactory(NewFactory(tb.Bus))
 	repoRoot := createSourceRepo(t)
+	t.Setenv(forge_hostaccess.EnvReadPaths, repoRoot)
+	tb.StaticResolver.AddFactory(NewFactory(tb.Bus))
 
 	// Resolve the clone execution target from its repository URL.
 	tgt, err := target_json.ResolveYAML(ctx, tb.Bus, []byte(buildTestYAML(repoRoot)))

@@ -24,6 +24,7 @@ import (
 // If DisableCheckout is set, disables creating the worktree.
 // Returns the object ref to the Repo.
 // authMethod, progress, worktreeArgs, ts can be empty.
+// clientOpts configure the transports of the clone.
 func GitClone(
 	ctx context.Context,
 	ws world.WorldState,
@@ -34,6 +35,7 @@ func GitClone(
 	progress sideband.Progress,
 	worktreeArgs *GitCreateWorktreeOp,
 	ts *timestamppb.Timestamp,
+	clientOpts ...client.Option,
 ) (*bucket.ObjectRef, error) {
 	// Build clone options and defer checkout until the world operation completes.
 	cloneArgs := cloneOpts.BuildCloneOpts()
@@ -45,8 +47,10 @@ func GitClone(
 	// into Phase 2 and confuses the MergeReset diff logic.
 	cloneArgs.NoCheckout = true
 
-	// Pass progress output and optional SSH authentication to the clone client.
+	// Pass progress output, transport options and optional SSH authentication
+	// to the clone client.
 	cloneArgs.Progress = progress
+	cloneArgs.ClientOptions = append(cloneArgs.ClientOptions, clientOpts...)
 	if authMethod != nil {
 		cloneArgs.ClientOptions = append(cloneArgs.ClientOptions, client.WithSSHAuth(authMethod))
 	}

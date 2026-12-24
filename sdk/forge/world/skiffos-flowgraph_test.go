@@ -128,6 +128,7 @@ func TestSkiffOSUpdate(t *testing.T) {
 	// Start a Worker, and store the build's Repo at the first commit.
 	h := newWorkerHarness(t)
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
+	t.Setenv(forge_hostaccess.EnvReadPaths, up+string(filepath.ListSeparator)+br)
 	h.tb.StaticResolver.AddFactory(forge_lib_git_clone.NewFactory(h.tb.Bus))
 	h.tb.StaticResolver.AddFactory(forge_lib_skiffos_audit.NewFactory())
 	h.tb.StaticResolver.AddFactory(forge_lib_skiffos_update.NewFactory())

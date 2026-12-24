@@ -5,11 +5,10 @@ package space_exec
 import (
 	"context"
 
-	"github.com/go-git/go-git/v6/plumbing/client"
-	transport_ssh "github.com/go-git/go-git/v6/plumbing/transport/ssh"
 	"github.com/pkg/errors"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	"github.com/s4wave/spacewave/db/world"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_lib_git_clone "github.com/s4wave/spacewave/forge/lib/git/clone"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
@@ -35,19 +34,20 @@ type gitCloneHandler struct {
 	handle forge_target.ExecControllerHandle
 	// conf is the validated clone configuration.
 	conf *forge_lib_git_clone.Config
+	// host is the host access the Worker grants its jobs.
+	host *forge_hostaccess.Policy
 }
 
 // Execute clones the repository, or fetches its branch when the World holds it.
 func (h *gitCloneHandler) Execute(ctx context.Context) error {
-	// Resolve auth without bus access.
-	authMethod, err := resolveAuthWithoutBus(h.conf.GetAuthOpts())
-	if err != nil {
+	// Refuse credentials that need bus access.
+	if err := checkAuthWithoutBus(h.conf.GetAuthOpts()); err != nil {
 		return errors.Wrap(err, "resolve auth")
 	}
 
-	// Clone or fetch the repository in the Space World.
+	// Clone or fetch the repository in the Space World without credentials.
 	sender, ts := h.handle.GetPeerId(), h.handle.GetTimestamp()
-	repoRef, err := h.conf.CloneOrFetch(ctx, h.le, h.ws, sender, ts, authMethod, nil)
+	repoRef, err := h.conf.CloneOrFetch(ctx, h.le, h.host, h.ws, sender, ts, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -59,27 +59,20 @@ func (h *gitCloneHandler) Execute(ctx context.Context) error {
 	return h.handle.SetOutputs(ctx, outps, true)
 }
 
-// resolveAuthWithoutBus resolves auth from AuthOpts without bus access.
-// Supports username-only SSH auth for public repos. Peer-ID-based private key
-// auth requires the caller to provide a pre-resolved key and is not yet wired.
-func resolveAuthWithoutBus(a *git_block.AuthOpts) (client.SSHAuth, error) {
-	// Reject peer-ID auth and fall back to username-only or anonymous SSH auth.
-	if a == nil {
-		return nil, nil
-	}
+// checkAuthWithoutBus refuses credentials that this handler cannot resolve. A
+// peer's private key needs bus access. A username alone holds no key, so it
+// adds nothing to a clone without credentials.
+func checkAuthWithoutBus(a *git_block.AuthOpts) error {
 	if a.GetPeerId() != "" {
-		return nil, errors.New("peer-ID-based SSH auth not yet supported in space exec handlers")
+		return errors.New("peer-ID-based SSH auth not yet supported in space exec handlers")
 	}
-	username := a.GetUsername()
-	if username != "" {
-		return &transport_ssh.PublicKeys{User: username}, nil
-	}
-	return nil, nil
+	return nil
 }
 
 // NewGitCloneHandler constructs a git clone space handler.
 // Deserializes configData as the forge/lib/git/clone Config proto and executes
-// the clone using world state directly (no bus access).
+// the clone using world state directly (no bus access). A repository on the host
+// needs a grant in this process's environment.
 func NewGitCloneHandler(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -103,6 +96,7 @@ func NewGitCloneHandler(
 		ws:     ws,
 		handle: handle,
 		conf:   conf,
+		host:   forge_hostaccess.FromEnv(),
 	}, nil
 }
 

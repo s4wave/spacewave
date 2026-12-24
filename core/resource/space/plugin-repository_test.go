@@ -19,6 +19,7 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_lib_git_clone "github.com/s4wave/spacewave/forge/lib/git/clone"
 	forge_task "github.com/s4wave/spacewave/forge/task"
@@ -173,7 +174,7 @@ func TestValidatePluginRepository(t *testing.T) {
 			CreateWorkdir: true,
 		},
 	}
-	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
+	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, &forge_hostaccess.Policy{ReadPaths: []string{dir}}, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -289,7 +290,7 @@ func TestUpdatePluginRepository(t *testing.T) {
 			CreateWorkdir: true,
 		},
 	}
-	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
+	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, &forge_hostaccess.Policy{ReadPaths: []string{dir}}, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	body := &spaceResourceChatBody{engine: tb.Engine, engineID: tb.EngineID, bucketID: tb.EngineBucketID}
@@ -305,7 +306,7 @@ func TestUpdatePluginRepository(t *testing.T) {
 	update := maps.Clone(pluginRepositoryFiles)
 	update["bldr.star"] = strings.Replace(update["bldr.star"], "Color swatches", "Color swatches v2", 1)
 	secondCommit := commitFiles(update, "vite.config.ts")
-	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
+	if _, err := fetch.CloneOrFetch(ctx, tb.Logger, &forge_hostaccess.Policy{ReadPaths: []string{dir}}, tb.WorldState, peer, timestamp.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 

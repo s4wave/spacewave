@@ -19,6 +19,7 @@ import (
 // Fetches new objects from the remote into the existing world object repo and
 // returns the repo's root reference after the fetch.
 // authMethod and progress can be empty.
+// clientOpts configure the transports of the fetch.
 func GitFetch(
 	ctx context.Context,
 	ws world.WorldState,
@@ -26,9 +27,11 @@ func GitFetch(
 	fetchOpts *git_block.FetchOpts,
 	authMethod client.SSHAuth,
 	progress sideband.Progress,
+	clientOpts ...client.Option,
 ) (*bucket.ObjectRef, error) {
 	// Build the remote fetch options with authentication and progress reporting.
 	fetchArgs := fetchOpts.BuildFetchOpts()
+	fetchArgs.ClientOptions = append(fetchArgs.ClientOptions, clientOpts...)
 	if authMethod != nil {
 		fetchArgs.ClientOptions = append(fetchArgs.ClientOptions, client.WithSSHAuth(authMethod))
 	}

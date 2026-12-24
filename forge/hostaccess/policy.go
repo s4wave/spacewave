@@ -19,7 +19,8 @@ const (
 	// /usr/bin/podman. It defaults to docker.
 	EnvDockerPath = "SPACEWAVE_FORGE_DOCKER_PATH"
 	// EnvReadPaths lists the host paths a job may read, separated as in PATH.
-	// The path / also lets a bwrap job run on the host's root filesystem.
+	// The path / also lets a bwrap job run on the host's root filesystem. A job
+	// may clone a Git repository from the host only when its path is listed.
 	EnvReadPaths = "SPACEWAVE_FORGE_READ_PATHS"
 	// EnvWritePaths lists the host paths a job may read and write, separated as
 	// in PATH.
@@ -146,8 +147,7 @@ const maxLinks = 40
 func (p *Policy) checkNested(path string) error {
 	steps := linkSteps(path)
 	for _, dir := range slices.Concat(p.WritePaths, p.BuildDirs) {
-		dirSteps := linkSteps(dir)
-		target := dirSteps[len(dirSteps)-1]
+		target := linkEnd(dir)
 		for _, step := range steps {
 			if isBelow(step, dir) || isBelow(step, target) {
 				return errors.Wrapf(ErrDenied, "host path %q leads below %q, which jobs may write", path, dir)
@@ -214,6 +214,34 @@ func (p *Policy) CheckRead(path string) error {
 		return p.checkNested(path)
 	}
 	return errors.Wrapf(ErrDenied, "read host path %q (list it in %s)", path, EnvReadPaths)
+}
+
+// CheckReadRepository refuses a Git repository on the host that the Worker does
+// not let jobs read, matched as CheckRead matches a path. Opening a repository
+// follows its links and its alternates to other paths, so one that jobs may
+// write any part of is refused.
+func (p *Policy) CheckReadRepository(path string) error {
+	// Match the path as the operator lists it for reading.
+	if p == nil || !slices.Contains(p.ReadPaths, path) {
+		return errors.Wrapf(ErrDenied, "read host repository %q (list it in %s)", path, EnvReadPaths)
+	}
+
+	// Refuse a repository that is, or holds, a directory that jobs may write,
+	// as the operator spells both and where their links lead.
+	end := linkEnd(path)
+	for _, dir := range slices.Concat(p.WritePaths, p.BuildDirs) {
+		dirEnd := linkEnd(dir)
+		if dir == path || isBelow(dir, path) || dir == end || isBelow(dir, end) || dirEnd == end || isBelow(dirEnd, end) {
+			return errors.Wrapf(ErrDenied, "host repository %q holds %q, which jobs may write", path, dir)
+		}
+	}
+	return p.checkNested(path)
+}
+
+// linkEnd returns the place path leads to once its links are followed.
+func linkEnd(path string) string {
+	steps := linkSteps(path)
+	return steps[len(steps)-1]
 }
 
 // CheckWrite refuses a host path the Worker does not let jobs write, matched

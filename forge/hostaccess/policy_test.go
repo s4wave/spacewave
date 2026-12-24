@@ -173,3 +173,43 @@ func TestPolicyFollowsLinksInListedPaths(t *testing.T) {
 		t.Errorf("write by the listed link: %v", err)
 	}
 }
+
+// TestPolicyCheckReadRepository grants a listed repository, and refuses one
+// that jobs could redirect by writing any part of it.
+func TestPolicyCheckReadRepository(t *testing.T) {
+	// Lay out repositories beside a directory that jobs may write.
+	root := t.TempDir()
+	at := func(name string) string { return filepath.Join(root, name) }
+	for _, dir := range []string{"repo", "holder/out", "out/repo", "linker"} {
+		if err := os.MkdirAll(at(dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{
+		"link": at("out"),
+		// The writable path lies in the repository and leads out of it.
+		"linker/out": at("out"),
+		"to-linker":  at("linker"),
+	} {
+		if err := os.Symlink(target, at(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &Policy{
+		ReadPaths:  []string{at("repo"), at("holder"), at("out"), at("out/repo"), at("link"), at("linker"), at("to-linker")},
+		WritePaths: []string{at("out"), at("holder/out"), at("linker/out"), at("unlisted")},
+	}
+
+	// Only the repository that no job can write is granted.
+	for name, granted := range map[string]bool{
+		"repo": true, "holder": false, "out": false, "out/repo": false, "link": false, "linker": false, "to-linker": false, "unlisted": false, "missing": false,
+	} {
+		err := p.CheckReadRepository(at(name))
+		if (err == nil) != granted || err != nil && !errors.Is(err, ErrDenied) {
+			t.Errorf("%s: err = %v, want granted = %v", name, err, granted)
+		}
+	}
+	if err := (*Policy)(nil).CheckReadRepository(at("repo")); !errors.Is(err, ErrDenied) {
+		t.Errorf("nil policy: err = %v, want ErrDenied", err)
+	}
+}

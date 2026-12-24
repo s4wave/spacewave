@@ -87,31 +87,21 @@ func TestGitCloneInvalidConfig(t *testing.T) {
 	}
 }
 
-func TestResolveAuthWithoutBus(t *testing.T) {
-	// Nil auth opts returns nil.
-	auth, err := resolveAuthWithoutBus(nil)
-	if err != nil {
-		t.Fatalf("nil opts: %v", err)
-	}
-	if auth != nil {
-		t.Fatal("expected nil auth for nil opts")
-	}
-
-	// Peer-ID-based auth returns an error.
-	peerAuth := &git_block.AuthOpts{PeerId: "QmSomeTestPeerID"}
-	_, err = resolveAuthWithoutBus(peerAuth)
-	if err == nil {
-		t.Fatal("expected error for peer-ID auth")
-	}
-
-	// Username-only returns SSH PublicKeys with the user set.
-	userAuth := &git_block.AuthOpts{Username: "git"}
-	auth, err = resolveAuthWithoutBus(userAuth)
-	if err != nil {
-		t.Fatalf("username auth: %v", err)
-	}
-	if auth == nil {
-		t.Fatal("expected non-nil auth for username")
+// TestCheckAuthWithoutBus accepts credentials that hold no key and refuses a
+// peer's key.
+func TestCheckAuthWithoutBus(t *testing.T) {
+	for name, tc := range map[string]struct {
+		auth    *git_block.AuthOpts
+		refused bool
+	}{
+		"none":     {nil, false},
+		"empty":    {&git_block.AuthOpts{}, false},
+		"username": {&git_block.AuthOpts{Username: "git"}, false},
+		"peer":     {&git_block.AuthOpts{PeerId: "QmSomeTestPeerID"}, true},
+	} {
+		if err := checkAuthWithoutBus(tc.auth); (err != nil) != tc.refused {
+			t.Errorf("%s: err = %v, want refused = %v", name, err, tc.refused)
+		}
 	}
 }
 

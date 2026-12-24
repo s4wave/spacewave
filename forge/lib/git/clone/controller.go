@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	transport_ssh "github.com/go-git/go-git/v6/plumbing/transport/ssh"
 	"github.com/pkg/errors"
+	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/sirupsen/logrus"
@@ -37,22 +38,27 @@ type Controller struct {
 	bus bus.Bus
 	// conf is the configuration.
 	conf *Config
+	// host is the host access the Worker grants its jobs.
+	host *forge_hostaccess.Policy
 	// inputVals is the input values map.
 	inputVals forge_target.InputMap
 	// handle contains the controller handle.
 	handle forge_target.ExecControllerHandle
 }
 
-// NewController constructs a new git clone controller.
+// NewController constructs a new git clone controller. It clones a repository
+// from the host only when host grants reading it.
 func NewController(
 	le *logrus.Entry,
 	bus bus.Bus,
 	conf *Config,
+	host *forge_hostaccess.Policy,
 ) *Controller {
 	return &Controller{
 		le:   le,
 		bus:  bus,
 		conf: conf,
+		host: host,
 	}
 }
 
@@ -115,7 +121,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 
 	// Clone the repository, or fetch its branch when the World holds it.
-	repoRef, err := c.conf.CloneOrFetch(ctx, c.le, ws, sender, ts, authMethod, os.Stderr)
+	repoRef, err := c.conf.CloneOrFetch(ctx, c.le, c.host, ws, sender, ts, authMethod, os.Stderr)
 	if err != nil {
 		return err
 	}
