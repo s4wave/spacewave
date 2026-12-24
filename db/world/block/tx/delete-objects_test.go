@@ -132,6 +132,86 @@ func TestDeleteObjectsReplay(t *testing.T) {
 	}
 }
 
+// TestDeleteGraphObjectReplay verifies that a replica replaying a recorded
+// DeleteGraphObject reaches a byte-identical World.
+func TestDeleteGraphObjectReplay(t *testing.T) {
+	// Start a testbed with an empty root cursor.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ocs, err := tb.BuildEmptyCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ocs.Release()
+
+	// Commit a base World where obj/a has outgoing, incoming and self quads.
+	ws, err := world_block.BuildMockWorldState(ctx, le, true, ocs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"obj/a", "obj/b"} {
+		obj, err := world_block.BuildMockObject(ctx, ws, key)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range [][3]string{
+		{"obj/a", "ref", "obj/b"},
+		{"obj/b", "ref", "obj/a"},
+		{"obj/a", "ref", "obj/a"},
+		{"obj/b", "ref", "obj/b"},
+	} {
+		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(q[0], q[1], q[2], "")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ws.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	base := ws.GetRootRef()
+
+	// Delete the quads of obj/a through the recorder: three distinct quads.
+	leader, rec := openDeleteObjectsRecorder(t, ctx, le, ocs, base)
+	if err := rec.DeleteGraphObject(ctx, "obj/a"); err != nil {
+		t.Fatal(err)
+	}
+	batch := rec.GetTxBatch().Clone()
+	if l := len(batch.GetTxs()); l != 3 {
+		t.Fatalf("recorded %d txs, want 3", l)
+	}
+	leaderRoot, leaderWalk := commitDeleteObjectsWorld(t, ctx, leader)
+	if want := []string{`<obj/b> "ref" <obj/b>`}; !slices.Equal(leaderWalk.quads, want) {
+		t.Fatalf("leader quads = %v, want %v", leaderWalk.quads, want)
+	}
+
+	// Replay the batch on a replica opened at the base root.
+	replayTx, err := world_block_tx.NewTxBatch(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	located, err := replayTx.LocateTx()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ocs.SetRootRef(base)
+	replica, err := world_block.BuildMockWorldState(ctx, le, true, ocs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := located.ExecuteTx(ctx, tb.Volume.GetPeerID(), world_mock.LookupMockOp, replica); err != nil {
+		t.Fatal(err)
+	}
+	replicaRoot, replicaWalk := commitDeleteObjectsWorld(t, ctx, replica)
+	if !leaderRoot.EqualVT(replicaRoot) {
+		t.Fatalf("replica root %s differs from leader root %s: leader %+v, replica %+v", replicaRoot.MarshalString(), leaderRoot.MarshalString(), leaderWalk, replicaWalk)
+	}
+}
+
 // deleteObjectsReplayWalk is the object, quad and seqno view of a World.
 type deleteObjectsReplayWalk struct {
 	// objects are the object keys in key order.

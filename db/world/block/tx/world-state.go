@@ -612,16 +612,59 @@ func (w *WorldState) DeleteGraphQuad(ctx context.Context, q world.GraphQuad) err
 }
 
 // DeleteGraphObject deletes all quads with Subject or Object set to value.
-// May also remove objects with <predicate> or <value> set to the value.
+//
+// It records one TxDeleteGraphQuad per quad it deletes, in the order it deletes
+// them, so a replica that replays the batch deletes the same quads.
 func (w *WorldState) DeleteGraphObject(ctx context.Context, value string) error {
+	// Require a writable WorldState, and ignore an empty key.
+	if !w.write {
+		return tx.ErrNotWrite
+	}
+	if value == "" {
+		return nil
+	}
+
+	// Hold the WorldState lock from the lookup through the last deletion.
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 
+	// Reject graph deletion after the WorldState is discarded.
 	if w.discarded {
 		return tx.ErrDiscarded
 	}
 
-	return w.world.DeleteGraphObject(ctx, value)
+	// Collect the outgoing and incoming quads before deleting any.
+	node := world.KeyToGraphValue(value).String()
+	found, err := w.world.LookupGraphQuadsBatch(ctx, []world.GraphQuad{
+		world.NewGraphQuad(node, "", "", ""),
+		world.NewGraphQuad("", "", node, ""),
+	}, 0)
+	if err != nil {
+		return err
+	}
+
+	// Delete and record each quad. A quad from the node to itself is in both
+	// lists, so record it once.
+	seen := make(map[string]struct{})
+	for _, q := range slices.Concat(found...) {
+		t, err := NewTxDeleteGraphQuad(world.GraphQuadToQuad(q))
+		if err != nil {
+			return err
+		}
+		data, err := t.MarshalVT()
+		if err != nil {
+			return err
+		}
+		if _, ok := seen[string(data)]; ok {
+			continue
+		}
+		seen[string(data)] = struct{}{}
+		if err := w.world.DeleteGraphQuad(ctx, q); err != nil {
+			return err
+		}
+		w.txBatch.Txs = append(w.txBatch.Txs, t)
+	}
+	return nil
 }
 
 // GetTxBatch returns the transaction batch. Call it after Commit or Discard.
