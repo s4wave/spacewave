@@ -5,10 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"debug/elf"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"testing"
@@ -16,45 +13,8 @@ import (
 
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 )
-
-// makeELF constructs a minimal valid ELF64 binary with the requested machine and PT_INTERP.
-func makeELF(machine elf.Machine, interp string) []byte {
-	// Allocate ELF64 header, PT_INTERP header, and NUL-terminated interpreter string.
-	const ehdr = 64
-	const phdr = 56
-	ib := append([]byte(interp), 0)
-	buf := make([]byte, ehdr+phdr+len(ib))
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4] = byte(elf.ELFCLASS64)
-	buf[5] = byte(elf.ELFDATA2LSB)
-	buf[6] = byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-
-	// Wire ELF program header table offsets and counts.
-	binary.LittleEndian.PutUint64(buf[32:40], ehdr)
-	binary.LittleEndian.PutUint16(buf[52:54], ehdr)
-	binary.LittleEndian.PutUint16(buf[54:56], phdr)
-	binary.LittleEndian.PutUint16(buf[56:58], 1)
-
-	// Populate the PT_INTERP header and copy the dynamic linker string.
-	ph := buf[ehdr : ehdr+phdr]
-	binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-	binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-	binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
-	binary.LittleEndian.PutUint64(ph[32:40], uint64(len(ib)))
-	binary.LittleEndian.PutUint64(ph[40:48], uint64(len(ib)))
-	copy(buf[ehdr+phdr:], ib)
-	return buf
-}
-
-// sha256Hex returns the lowercase hex SHA-256 digest of b.
-func sha256Hex(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
-}
 
 // buildSignedDebianFixture builds a signed Debian snapshot with base-files,
 // libc6, dash, and a prebuilt linux-image package with optional s4fs support.
@@ -65,7 +25,7 @@ func buildSignedDebianFixture(t *testing.T, withS4FS bool) (*ResolveConfig, *Sta
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64Bin := makeELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Bin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	libcDeb, err := BuildDebArchive(
 		"Package: libc6\nVersion: 2.36-9+deb12u8\nArchitecture: amd64\nMaintainer: Debian <dev@debian.org>\nDescription: GNU C Library\n",
 		nil,
@@ -117,13 +77,13 @@ func buildSignedDebianFixture(t *testing.T, withS4FS bool) (*ResolveConfig, *Sta
 
 	// Build Packages index and sign Release into InRelease.
 	packagesRaw := []byte(
-		"Package: libc6\nVersion: 2.36-9+deb12u8\nArchitecture: amd64\nFilename: pool/main/g/glibc/libc6.deb\nSize: " + strconv.Itoa(len(libcDeb)) + "\nInstalled-Size: 100\nSHA256: " + sha256Hex(libcDeb) + "\nLicense: LGPL-2.1\n\n" +
-			"Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nPre-Depends: libc6 (>= 2.36)\nProvides: posix-shell\nFilename: pool/main/d/dash/dash.deb\nSize: " + strconv.Itoa(len(dashDeb)) + "\nInstalled-Size: 50\nSHA256: " + sha256Hex(dashDeb) + "\nLicense: BSD-3-Clause\n\n" +
-			"Package: linux-image-6.12.0-amd64\nVersion: 6.12.0-1\nArchitecture: amd64\nDepends: posix-shell\nFilename: pool/main/l/linux/linux-image-6.12.0-amd64.deb\nSize: " + strconv.Itoa(len(kernDeb)) + "\nInstalled-Size: 200\nSHA256: " + sha256Hex(kernDeb) + "\nLicense: GPL-2.0\n",
+		"Package: libc6\nVersion: 2.36-9+deb12u8\nArchitecture: amd64\nFilename: pool/main/g/glibc/libc6.deb\nSize: " + strconv.Itoa(len(libcDeb)) + "\nInstalled-Size: 100\nSHA256: " + sourcestest.SHA256Hex(libcDeb) + "\nLicense: LGPL-2.1\n\n" +
+			"Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nPre-Depends: libc6 (>= 2.36)\nProvides: posix-shell\nFilename: pool/main/d/dash/dash.deb\nSize: " + strconv.Itoa(len(dashDeb)) + "\nInstalled-Size: 50\nSHA256: " + sourcestest.SHA256Hex(dashDeb) + "\nLicense: BSD-3-Clause\n\n" +
+			"Package: linux-image-6.12.0-amd64\nVersion: 6.12.0-1\nArchitecture: amd64\nDepends: posix-shell\nFilename: pool/main/l/linux/linux-image-6.12.0-amd64.deb\nSize: " + strconv.Itoa(len(kernDeb)) + "\nInstalled-Size: 200\nSHA256: " + sourcestest.SHA256Hex(kernDeb) + "\nLicense: GPL-2.0\n",
 	)
 	releaseBody := []byte(
 		"Origin: Debian\nSuite: bookworm\nCodename: bookworm\nArchitectures: amd64 arm64\nComponents: main\nSHA256:\n " +
-			sha256Hex(packagesRaw) + " " + strconv.Itoa(len(packagesRaw)) + " main/binary-amd64/Packages\n",
+			sourcestest.SHA256Hex(packagesRaw) + " " + strconv.Itoa(len(packagesRaw)) + " main/binary-amd64/Packages\n",
 	)
 	inRelease := os_sources.SignEd25519Envelope(releaseBody, priv)
 
@@ -337,12 +297,12 @@ func TestDebianDependsCycleVersionedProvidesAndMetapackage(t *testing.T) {
 	// Compress a real-shaped Packages index containing a Depends cycle, versioned
 	// Provides, and a linux-image-amd64 metapackage.
 	plain := []byte(
-		"Package: gcc-12-base\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nFilename: pool/gcc-12-base.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("g")) + "\n\n" +
-			"Package: libc6\nVersion: 2.36-9+deb12u14\nArchitecture: amd64\nDepends: libgcc-s1\nFilename: pool/libc6.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("c")) + "\n\n" +
-			"Package: libgcc-s1\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nDepends: gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.35)\nProvides: libgcc1 (= 1:12.2.0-14+deb12u1)\nFilename: pool/libgcc-s1.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("s")) + "\n\n" +
-			"Package: app\nVersion: 1.0-1\nArchitecture: amd64\nPre-Depends: libc6 (>= 2.34)\nDepends: libgcc1 (>= 1:12.0)\nFilename: pool/app.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("a")) + "\n\n" +
-			"Package: linux-image-6.1.0-50-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nFilename: pool/k.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("k")) + "\n\n" +
-			"Package: linux-image-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nDepends: linux-image-6.1.0-50-amd64 (= 6.1.176-1)\nFilename: pool/km.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("m")) + "\n",
+		"Package: gcc-12-base\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nFilename: pool/gcc-12-base.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("g")) + "\n\n" +
+			"Package: libc6\nVersion: 2.36-9+deb12u14\nArchitecture: amd64\nDepends: libgcc-s1\nFilename: pool/libc6.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("c")) + "\n\n" +
+			"Package: libgcc-s1\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nDepends: gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.35)\nProvides: libgcc1 (= 1:12.2.0-14+deb12u1)\nFilename: pool/libgcc-s1.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("s")) + "\n\n" +
+			"Package: app\nVersion: 1.0-1\nArchitecture: amd64\nPre-Depends: libc6 (>= 2.34)\nDepends: libgcc1 (>= 1:12.0)\nFilename: pool/app.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("a")) + "\n\n" +
+			"Package: linux-image-6.1.0-50-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nFilename: pool/k.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("k")) + "\n\n" +
+			"Package: linux-image-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nDepends: linux-image-6.1.0-50-amd64 (= 6.1.176-1)\nFilename: pool/km.deb\nSize: 10\nSHA256: " + sourcestest.SHA256Hex([]byte("m")) + "\n",
 	)
 	var gzBuf bytes.Buffer
 	gw := gzip.NewWriter(&gzBuf)
@@ -373,7 +333,7 @@ func TestDebianDependsCycleVersionedProvidesAndMetapackage(t *testing.T) {
 	// Verify an unsatisfied versioned Provides constraint fails closed.
 	badProvEntries := append(entries, PackageEntry{
 		Package: "too-new", Version: "1.0-1", Architecture: "amd64",
-		Depends: "libgcc1 (>= 2:1.0)", Filename: "pool/n.deb", SHA256: sha256Hex([]byte("n")),
+		Depends: "libgcc1 (>= 2:1.0)", Filename: "pool/n.deb", SHA256: sourcestest.SHA256Hex([]byte("n")),
 	})
 	if _, _, err := resolvePackages(badProvEntries, []string{"too-new"}, "amd64"); !errors.Is(err, os_sources.ErrUnresolvedDependency) {
 		t.Fatalf("unsatisfied versioned Provides: got %v, want ErrUnresolvedDependency", err)
@@ -381,8 +341,8 @@ func TestDebianDependsCycleVersionedProvidesAndMetapackage(t *testing.T) {
 
 	// Verify Pre-Depends cycles still fail closed with ErrDependencyCycle.
 	preCycle := []PackageEntry{
-		{Package: "a", Version: "1.0", Architecture: "amd64", PreDepends: "b", Filename: "a.deb", SHA256: sha256Hex([]byte("a"))},
-		{Package: "b", Version: "1.0", Architecture: "amd64", PreDepends: "a", Filename: "b.deb", SHA256: sha256Hex([]byte("b"))},
+		{Package: "a", Version: "1.0", Architecture: "amd64", PreDepends: "b", Filename: "a.deb", SHA256: sourcestest.SHA256Hex([]byte("a"))},
+		{Package: "b", Version: "1.0", Architecture: "amd64", PreDepends: "a", Filename: "b.deb", SHA256: sourcestest.SHA256Hex([]byte("b"))},
 	}
 	if _, _, err := resolvePackages(preCycle, []string{"a"}, "amd64"); !errors.Is(err, os_sources.ErrDependencyCycle) {
 		t.Fatalf("Pre-Depends cycle: got %v, want ErrDependencyCycle", err)

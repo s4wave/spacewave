@@ -1,45 +1,14 @@
 package os_sources_skiffos
 
 import (
-	"archive/tar"
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"testing"
-	"time"
 
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_buildroot "github.com/s4wave/spacewave/os/sources/buildroot"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 )
-
-// shaHex returns the lowercase SHA-256 hex digest of b.
-func shaHex(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
-}
-
-// makeTar packs files into a deterministic tar archive.
-func makeTar(t *testing.T, files map[string][]byte) []byte {
-	// Write regular files deterministically.
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	ts := time.Unix(1700000000, 0).UTC()
-	for name, data := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), ModTime: ts}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
 
 // TestSkiffOSLayerCompositionProvenanceAndStage verifies ordered bottom-to-top
 // layer composition, shadowed override tracing, board layer enforcement, and
@@ -94,7 +63,7 @@ func TestSkiffOSLayerCompositionProvenanceAndStage(t *testing.T) {
 				ToolchainPin:      "x86_64-buildroot-linux-gnu",
 				KernelRelease:     "7.3.4-skiff",
 				ShowInfoJSON:      showInfo,
-				ShowInfoDigest:    shaHex(showInfo),
+				ShowInfoDigest:    sourcestest.SHA256Hex(showInfo),
 			},
 		},
 	})
@@ -117,11 +86,11 @@ func TestSkiffOSLayerCompositionProvenanceAndStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(tb.Release)
-	rootTar := makeTar(t, map[string][]byte{"workload": []byte("init")})
-	kernTar := makeTar(t, map[string][]byte{"boot/bzImage": []byte("bzImage")})
-	modTar := makeTar(t, map[string][]byte{"lib/modules/7.3.4-skiff/kernel/fs/s4fs.ko": []byte("mod")})
-	bootTar := makeTar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT spacewave\n")})
-	initrdTar := makeTar(t, map[string][]byte{"initramfs.cpio": []byte("cpio")})
+	rootTar := sourcestest.Tar(t, map[string][]byte{"workload": []byte("init")}, nil)
+	kernTar := sourcestest.Tar(t, map[string][]byte{"boot/bzImage": []byte("bzImage")}, nil)
+	modTar := sourcestest.Tar(t, map[string][]byte{"lib/modules/7.3.4-skiff/kernel/fs/s4fs.ko": []byte("mod")}, nil)
+	bootTar := sourcestest.Tar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT spacewave\n")}, nil)
+	initrdTar := sourcestest.Tar(t, map[string][]byte{"initramfs.cpio": []byte("cpio")}, nil)
 
 	// Run StagePlan and verify Spacewave OS AssembleHandoff succeeds.
 	outs, err := prov.StagePlan(ctx, plan, &os_sources.StageContext{
@@ -139,11 +108,11 @@ func TestSkiffOSLayerCompositionProvenanceAndStage(t *testing.T) {
 					os_sources.OutputRoleInitramfsInputs: initrdTar,
 				},
 				RoleArchiveDigests: map[os_sources.OutputRole]string{
-					os_sources.OutputRoleBaseRoot:        shaHex(rootTar),
-					os_sources.OutputRoleKernel:          shaHex(kernTar),
-					os_sources.OutputRoleModules:         shaHex(modTar),
-					os_sources.OutputRoleBootloader:      shaHex(bootTar),
-					os_sources.OutputRoleInitramfsInputs: shaHex(initrdTar),
+					os_sources.OutputRoleBaseRoot:        sourcestest.SHA256Hex(rootTar),
+					os_sources.OutputRoleKernel:          sourcestest.SHA256Hex(kernTar),
+					os_sources.OutputRoleModules:         sourcestest.SHA256Hex(modTar),
+					os_sources.OutputRoleBootloader:      sourcestest.SHA256Hex(bootTar),
+					os_sources.OutputRoleInitramfsInputs: sourcestest.SHA256Hex(initrdTar),
 				},
 			},
 		},
@@ -168,7 +137,7 @@ func TestSkiffOSLayerCompositionProvenanceAndStage(t *testing.T) {
 				BuildrootSnapshot: os_sources.RepoSnapshotPin{Name: "buildroot", Revision: "d5e940f5"},
 				ToolchainPin:      "x86_64-buildroot-linux-gnu",
 				ShowInfoJSON:      showInfo,
-				ShowInfoDigest:    shaHex(showInfo),
+				ShowInfoDigest:    sourcestest.SHA256Hex(showInfo),
 			},
 		},
 	}); !errors.Is(err, os_sources.ErrMissingRequiredOutput) {

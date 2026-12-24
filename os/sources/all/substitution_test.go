@@ -1,18 +1,12 @@
 package os_sources_all_test
 
 import (
-	"archive/tar"
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"debug/elf"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"testing"
-	"time"
 
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	os_sources "github.com/s4wave/spacewave/os/sources"
@@ -22,64 +16,8 @@ import (
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 	os_sources_gentoo "github.com/s4wave/spacewave/os/sources/gentoo"
 	os_sources_skiffos "github.com/s4wave/spacewave/os/sources/skiffos"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 )
-
-// shaHex returns the lowercase SHA-256 hex digest of b.
-func shaHex(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
-}
-
-// buildELF constructs a minimal valid ELF64 executable for machine and PT_INTERP.
-func buildELF(machine elf.Machine, interp string) []byte {
-	// Populate ELF64 header fields.
-	const ehdr = 64
-	const phdr = 56
-	ib := append([]byte(interp), 0)
-	buf := make([]byte, ehdr+phdr+len(ib))
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4], buf[5], buf[6] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-
-	// Set ELF program header table offsets and entry count.
-	binary.LittleEndian.PutUint64(buf[32:40], ehdr)
-	binary.LittleEndian.PutUint16(buf[52:54], ehdr)
-	binary.LittleEndian.PutUint16(buf[54:56], phdr)
-	binary.LittleEndian.PutUint16(buf[56:58], 1)
-
-	// Populate PT_INTERP header and copy interpreter string.
-	ph := buf[ehdr : ehdr+phdr]
-	binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-	binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-	binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
-	binary.LittleEndian.PutUint64(ph[32:40], uint64(len(ib)))
-	binary.LittleEndian.PutUint64(ph[40:48], uint64(len(ib)))
-	copy(buf[ehdr+phdr:], ib)
-	return buf
-}
-
-// packTar builds a deterministic uncompressed tar archive.
-func packTar(t *testing.T, files map[string][]byte) []byte {
-	// Write regular files with fixed mtime.
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	ts := time.Unix(1700000000, 0).UTC()
-	for name, data := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(data)), ModTime: ts}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
 
 // TestAllFiveProvidersQEMUSubstitutionMatrix exercises all five system source
 // providers on one fixed QEMU x86_64 Spacewave OS profile:
@@ -109,7 +47,7 @@ func TestAllFiveProvidersQEMUSubstitutionMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64Glibc := buildELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Glibc := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 
 	// 1. Stage SkiffOS full stack (board boot + source kernel/modules + base root).
 	skiffOuts := stageSkiffOSFixture(t, tb, reg, amd64Glibc)
@@ -215,7 +153,7 @@ func stageSkiffOSFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_source
 				ToolchainPin:      "x86_64-buildroot-linux-gnu",
 				KernelRelease:     "7.3.4-skiff",
 				ShowInfoJSON:      showInfo,
-				ShowInfoDigest:    shaHex(showInfo),
+				ShowInfoDigest:    sourcestest.SHA256Hex(showInfo),
 			},
 		},
 	})
@@ -224,11 +162,11 @@ func stageSkiffOSFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_source
 	}
 
 	// Stage SkiffOS archives into Space UnixFS.
-	rootTar := packTar(t, map[string][]byte{"workload": elfBin, "bin/busybox": elfBin})
-	kernTar := packTar(t, map[string][]byte{"boot/bzImage": []byte("SKIFF-BZIMAGE")})
-	modTar := packTar(t, map[string][]byte{"lib/modules/7.3.4-skiff/kernel/fs/s4fs.ko": []byte("s4fs")})
-	bootTar := packTar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT sw\n")})
-	initrdTar := packTar(t, map[string][]byte{"initramfs.cpio": []byte("initrd")})
+	rootTar := sourcestest.Tar(t, map[string][]byte{"workload": elfBin, "bin/busybox": elfBin}, nil)
+	kernTar := sourcestest.Tar(t, map[string][]byte{"boot/bzImage": []byte("SKIFF-BZIMAGE")}, nil)
+	modTar := sourcestest.Tar(t, map[string][]byte{"lib/modules/7.3.4-skiff/kernel/fs/s4fs.ko": []byte("s4fs")}, nil)
+	bootTar := sourcestest.Tar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT sw\n")}, nil)
+	initrdTar := sourcestest.Tar(t, map[string][]byte{"initramfs.cpio": []byte("initrd")}, nil)
 	outs, err := prov.StagePlan(ctx, plan, &os_sources.StageContext{
 		Engine: tb.Engine, WorldState: tb.WorldState, Profile: profile, Mode: os_sources.StageModeFixtureOnly,
 		Config: &os_sources_skiffos.StageConfig{
@@ -239,9 +177,9 @@ func stageSkiffOSFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_source
 					os_sources.OutputRoleInitramfsInputs: initrdTar,
 				},
 				RoleArchiveDigests: map[os_sources.OutputRole]string{
-					os_sources.OutputRoleBaseRoot: shaHex(rootTar), os_sources.OutputRoleKernel: shaHex(kernTar),
-					os_sources.OutputRoleModules: shaHex(modTar), os_sources.OutputRoleBootloader: shaHex(bootTar),
-					os_sources.OutputRoleInitramfsInputs: shaHex(initrdTar),
+					os_sources.OutputRoleBaseRoot: sourcestest.SHA256Hex(rootTar), os_sources.OutputRoleKernel: sourcestest.SHA256Hex(kernTar),
+					os_sources.OutputRoleModules: sourcestest.SHA256Hex(modTar), os_sources.OutputRoleBootloader: sourcestest.SHA256Hex(bootTar),
+					os_sources.OutputRoleInitramfsInputs: sourcestest.SHA256Hex(initrdTar),
 				},
 			},
 		},
@@ -277,8 +215,8 @@ func stageDebianFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_sources
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkgs := []byte("Package: linux-image-6.12.0-deb\nVersion: 6.12.0-1\nArchitecture: amd64\nFilename: pool/main/linux.deb\nSize: " + strconv.Itoa(len(deb)) + "\nSHA256: " + shaHex(deb) + "\nLicense: GPL-2.0\n")
-	rel := []byte("Suite: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " + shaHex(pkgs) + " " + strconv.Itoa(len(pkgs)) + " main/binary-amd64/Packages\n")
+	pkgs := []byte("Package: linux-image-6.12.0-deb\nVersion: 6.12.0-1\nArchitecture: amd64\nFilename: pool/main/linux.deb\nSize: " + strconv.Itoa(len(deb)) + "\nSHA256: " + sourcestest.SHA256Hex(deb) + "\nLicense: GPL-2.0\n")
+	rel := []byte("Suite: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " + sourcestest.SHA256Hex(pkgs) + " " + strconv.Itoa(len(pkgs)) + " main/binary-amd64/Packages\n")
 	profile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderDebian, os_sources.ProviderDebian)
 
 	// Resolve and stage Debian outputs into Space UnixFS.
@@ -329,7 +267,7 @@ func stageGentooFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_sources
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx := []byte("ARCH: amd64\n\nCPV: sys-kernel/gentoo-kernel-bin-6.12.0\nCHOST: x86_64-pc-linux-gnu\nPATH: kern.gpkg.tar\nSHA256: " + shaHex(gpkg) + "\nLICENSE: GPL-2\n")
+	idx := []byte("ARCH: amd64\n\nCPV: sys-kernel/gentoo-kernel-bin-6.12.0\nCHOST: x86_64-pc-linux-gnu\nPATH: kern.gpkg.tar\nSHA256: " + sourcestest.SHA256Hex(gpkg) + "\nLICENSE: GPL-2\n")
 	profile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderGentoo, os_sources.ProviderGentoo)
 
 	// Resolve and stage Gentoo outputs into Space UnixFS.
@@ -382,7 +320,7 @@ func stageArchFixture(t *testing.T, tb *forge_testbed.Testbed, reg *os_sources.R
 		t.Fatal(err)
 	}
 	db, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
-		"linux-6.12.1.arch1-1/desc": []byte("%NAME%\nlinux\n\n%VERSION%\n6.12.1.arch1-1\n\n%FILENAME%\nlinux.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(pkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
+		"linux-6.12.1.arch1-1/desc": []byte("%NAME%\nlinux\n\n%VERSION%\n6.12.1.arch1-1\n\n%FILENAME%\nlinux.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + sourcestest.SHA256Hex(pkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
 	})
 	if err != nil {
 		t.Fatal(err)

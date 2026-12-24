@@ -38,6 +38,7 @@ import (
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 	os_sources_gentoo "github.com/s4wave/spacewave/os/sources/gentoo"
 	os_sources_skiffos "github.com/s4wave/spacewave/os/sources/skiffos"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 )
 
 // realTestAdmissionAdapter wires WorldRuntimeAdmission into forge/lib/sandbox.
@@ -401,7 +402,7 @@ func TestRealForgeBwrapStagingAllDistrosLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64Bin := buildELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Bin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 
 	// 1. Build a real .deb and cross-check it with host dpkg-deb when available.
 	debBytes, err := os_sources_debian.BuildDebArchive(
@@ -424,8 +425,8 @@ func TestRealForgeBwrapStagingAllDistrosLinux(t *testing.T) {
 	}
 
 	// Resolve and stage Debian APT inside real Linux Forge bwrap.
-	pkgsRaw := []byte("Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nFilename: pool/dash.deb\nSize: " + strconv.Itoa(len(debBytes)) + "\nSHA256: " + shaHex(debBytes) + "\n")
-	relRaw := []byte("Suite: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " + shaHex(pkgsRaw) + " " + strconv.Itoa(len(pkgsRaw)) + " main/binary-amd64/Packages\n")
+	pkgsRaw := []byte("Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nFilename: pool/dash.deb\nSize: " + strconv.Itoa(len(debBytes)) + "\nSHA256: " + sourcestest.SHA256Hex(debBytes) + "\n")
+	relRaw := []byte("Suite: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " + sourcestest.SHA256Hex(pkgsRaw) + " " + strconv.Itoa(len(pkgsRaw)) + " main/binary-amd64/Packages\n")
 	debProfile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderDebian, os_sources.ProviderSkiffOS)
 	debProv := os_sources_debian.NewProvider()
 	debPlan, err := debProv.Resolve(ctx, &os_sources.ResolveRequest{
@@ -464,7 +465,7 @@ func TestRealForgeBwrapStagingAllDistrosLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gIdx := []byte("ARCH: amd64\n\nCPV: sys-apps/busybox-1.38.0-r1\nCHOST: x86_64-pc-linux-gnu\nPATH: busybox.gpkg.tar\nSHA256: " + shaHex(gpkgBytes) + "\nLICENSE: GPL-2\n")
+	gIdx := []byte("ARCH: amd64\n\nCPV: sys-apps/busybox-1.38.0-r1\nCHOST: x86_64-pc-linux-gnu\nPATH: busybox.gpkg.tar\nSHA256: " + sourcestest.SHA256Hex(gpkgBytes) + "\nLICENSE: GPL-2\n")
 	gProfile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderGentoo, os_sources.ProviderSkiffOS)
 	gProv := os_sources_gentoo.NewProvider()
 	gPlan, err := gProv.Resolve(ctx, &os_sources.ResolveRequest{
@@ -505,7 +506,7 @@ func TestRealForgeBwrapStagingAllDistrosLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	archDB, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
-		"bash-5.2.037-1/desc": []byte("%NAME%\nbash\n\n%VERSION%\n5.2.037-1\n\n%FILENAME%\nbash.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(archPkg) + "\n\n%LICENSE%\nGPL-3.0\n"),
+		"bash-5.2.037-1/desc": []byte("%NAME%\nbash\n\n%VERSION%\n5.2.037-1\n\n%FILENAME%\nbash.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + sourcestest.SHA256Hex(archPkg) + "\n\n%LICENSE%\nGPL-3.0\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -637,7 +638,7 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64Bin := buildELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Bin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 
 	// 1. Direct Buildroot + SkiffOS real Forge staging with initramfs_inputs and device_trees.
 	brRoles := []os_sources.OutputRole{
@@ -645,9 +646,9 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 		os_sources.OutputRoleDeviceTrees,
 		os_sources.OutputRoleInitramfsInputs,
 	}
-	bootTar := packTar(t, map[string][]byte{"boot/grub/grub.cfg": []byte("set default=0\n")})
-	dtbTar := packTar(t, map[string][]byte{"boot/dtbs/qemu-x64.dtb": []byte("DTB")})
-	initTar := packTar(t, map[string][]byte{"initramfs/init": amd64Bin})
+	bootTar := sourcestest.Tar(t, map[string][]byte{"boot/grub/grub.cfg": []byte("set default=0\n")}, nil)
+	dtbTar := sourcestest.Tar(t, map[string][]byte{"boot/dtbs/qemu-x64.dtb": []byte("DTB")}, nil)
+	initTar := sourcestest.Tar(t, map[string][]byte{"initramfs/init": amd64Bin}, nil)
 	brDef := []byte("BR2_x86_64=y\nBR2_TOOLCHAIN_USES_GLIBC=y\n")
 	brShow := []byte(`{"busybox":{"type":"target","version":"1.36.1","licenses":"GPL-2.0"}}`)
 
@@ -677,7 +678,7 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 				BuildrootSnapshot: os_sources.RepoSnapshotPin{Name: "buildroot", Revision: "2025.02"},
 				ToolchainPin:      "gcc-14.2-glibc-2.40",
 				ShowInfoJSON:      brShow,
-				ShowInfoDigest:    shaHex(brShow),
+				ShowInfoDigest:    sourcestest.SHA256Hex(brShow),
 				KernelRelease:     "6.12.9-arch1-1",
 			},
 		},
@@ -696,9 +697,9 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 					os_sources.OutputRoleInitramfsInputs: initTar,
 				},
 				RoleArchiveDigests: map[os_sources.OutputRole]string{
-					os_sources.OutputRoleBootloader:      shaHex(bootTar),
-					os_sources.OutputRoleDeviceTrees:     shaHex(dtbTar),
-					os_sources.OutputRoleInitramfsInputs: shaHex(initTar),
+					os_sources.OutputRoleBootloader:      sourcestest.SHA256Hex(bootTar),
+					os_sources.OutputRoleDeviceTrees:     sourcestest.SHA256Hex(dtbTar),
+					os_sources.OutputRoleInitramfsInputs: sourcestest.SHA256Hex(initTar),
 				},
 				ToolRoot: toolRoot,
 			},
@@ -720,8 +721,8 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 	}
 
 	// Resolve and stage Debian base_root inside real Forge Bubblewrap.
-	debPkgsRaw := []byte("Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nFilename: pool/dash.deb\nSize: " + strconv.Itoa(len(debBase)) + "\nSHA256: " + shaHex(debBase) + "\n")
-	debRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + shaHex(debPkgsRaw) + " " + strconv.Itoa(len(debPkgsRaw)) + " main/binary-amd64/Packages\n")
+	debPkgsRaw := []byte("Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nFilename: pool/dash.deb\nSize: " + strconv.Itoa(len(debBase)) + "\nSHA256: " + sourcestest.SHA256Hex(debBase) + "\n")
+	debRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + sourcestest.SHA256Hex(debPkgsRaw) + " " + strconv.Itoa(len(debPkgsRaw)) + " main/binary-amd64/Packages\n")
 	debProv := os_sources_debian.NewProvider()
 	debPlan, err := debProv.Resolve(ctx, &os_sources.ResolveRequest{
 		EntryLevel: os_sources.EntryLevelSpacewaveOS, Profile: brProfile,
@@ -765,7 +766,7 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	archKernelDB, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
-		"linux-6.12.9.arch1-1/desc": []byte("%NAME%\nlinux\n\n%VERSION%\n6.12.9.arch1-1\n\n%FILENAME%\nlinux.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(archKernelPkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
+		"linux-6.12.9.arch1-1/desc": []byte("%NAME%\nlinux\n\n%VERSION%\n6.12.9.arch1-1\n\n%FILENAME%\nlinux.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + sourcestest.SHA256Hex(archKernelPkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -838,8 +839,8 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	multiPkgsRaw := []byte(string(debPkgsRaw) + "\nPackage: linux-image-6.12.9\nVersion: 6.12.9-1\nArchitecture: amd64\nFilename: pool/linux.deb\nSize: " + strconv.Itoa(len(debKernel)) + "\nSHA256: " + shaHex(debKernel) + "\n")
-	multiRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + shaHex(multiPkgsRaw) + " " + strconv.Itoa(len(multiPkgsRaw)) + " main/binary-amd64/Packages\n")
+	multiPkgsRaw := []byte(string(debPkgsRaw) + "\nPackage: linux-image-6.12.9\nVersion: 6.12.9-1\nArchitecture: amd64\nFilename: pool/linux.deb\nSize: " + strconv.Itoa(len(debKernel)) + "\nSHA256: " + sourcestest.SHA256Hex(debKernel) + "\n")
+	multiRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + sourcestest.SHA256Hex(multiPkgsRaw) + " " + strconv.Itoa(len(multiPkgsRaw)) + " main/binary-amd64/Packages\n")
 	debMultiPlan, err := debProv.Resolve(ctx, &os_sources.ResolveRequest{
 		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
 		Profile:      brProfile,
@@ -897,7 +898,7 @@ func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	userspaceDB, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
-		"bash-5.2.037-1/desc": []byte("%NAME%\nbash\n\n%VERSION%\n5.2.037-1\n\n%FILENAME%\nbash.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(userspaceOnlyPkg) + "\n\n%LICENSE%\nGPL-3.0\n"),
+		"bash-5.2.037-1/desc": []byte("%NAME%\nbash\n\n%VERSION%\n5.2.037-1\n\n%FILENAME%\nbash.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + sourcestest.SHA256Hex(userspaceOnlyPkg) + "\n\n%LICENSE%\nGPL-3.0\n"),
 	})
 	if err != nil {
 		t.Fatal(err)

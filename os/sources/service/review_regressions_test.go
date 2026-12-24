@@ -40,6 +40,7 @@ import (
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/sirupsen/logrus"
 )
@@ -313,7 +314,7 @@ func TestReviewF1CrossSpaceReconnectBypassBlocked(t *testing.T) {
 	}
 
 	// Seed the SkiffOS board, Debian snapshot, keyring, and initial workspace on Space A.
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tbA.Engine, "sources/skiffos/f1", elfBin)
 	debPin := seedDebianBaseRootSnapshot(t, ctx, tbA.Engine, "sources/debian/f1-snap", priv, elfBin)
 	keyPin := seedUnixFSTree(t, ctx, tbA.Engine, "sources/debian/f1-key", map[string][]byte{"ed25519.pub": pub})
@@ -417,7 +418,7 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, parentSW.engine, "sources/skiffos/f3", elfBin)
 	debPin := seedDebianBaseRootSnapshot(t, ctx, parentSW.engine, "sources/debian/f3-snap", priv, elfBin)
 	keyPin := seedUnixFSTree(t, ctx, parentSW.engine, "sources/debian/f3-key", map[string][]byte{"ed25519.pub": pub})
@@ -597,10 +598,10 @@ func seedDebianKernelSnapshot(
 	}
 	pkgsRaw := []byte(
 		"Package: linux-image-6.12.9\nVersion: 6.12.9-1\nArchitecture: amd64\nFilename: pool/linux.deb\nSize: " +
-			strconv.Itoa(len(deb)) + "\nSHA256: " + shaHexTest(deb) + "\n",
+			strconv.Itoa(len(deb)) + "\nSHA256: " + sourcestest.SHA256Hex(deb) + "\n",
 	)
 	relRaw := []byte("Suite: bookworm-backports\nArchitectures: amd64\nComponents: main\nSHA256:\n " +
-		shaHexTest(pkgsRaw) + " " + strconv.Itoa(len(pkgsRaw)) + " main/binary-amd64/Packages\n")
+		sourcestest.SHA256Hex(pkgsRaw) + " " + strconv.Itoa(len(pkgsRaw)) + " main/binary-amd64/Packages\n")
 	inRel := os_sources.SignEd25519Envelope(relRaw, priv)
 
 	// Anchor the signed Debian kernel snapshot as an immutable UnixFS tree.
@@ -634,7 +635,7 @@ func TestReviewF4SameProviderDistinctBaseAndKernelSelections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, parentTB.Engine, "sources/skiffos/f4", elfBin)
 	basePin := seedDebianBaseRootSnapshot(t, ctx, parentTB.Engine, "sources/debian/f4-base", priv, elfBin)
 	kernPin := seedDebianKernelSnapshot(t, ctx, parentTB.Engine, "sources/debian/f4-kern", priv)
@@ -719,7 +720,7 @@ func TestReviewF5ProviderPinsDigestCoversNonPinFields(t *testing.T) {
 	}
 
 	// Build baseline workspace and record its initial PinsDigest.
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	debPin := seedDebianBaseRootSnapshot(t, ctx, tb.Engine, "sources/debian/f5-snap", priv, elfBin)
 	keyPin := seedUnixFSTree(t, ctx, tb.Engine, "sources/debian/f5-key", map[string][]byte{"ed25519.pub": pub})
 	baseWS := &os_workspace.SkiffOSWorkspace{
@@ -808,7 +809,7 @@ func TestReviewF6StaleRevisionApplyWrapsWorkspaceStale(t *testing.T) {
 	wsKey := "os/workspace/f6-stale"
 
 	// Save baseline workspace and construct the service.
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tb.Engine, "sources/skiffos/f6", elfBin)
 	saveInitialReviewWorkspace(t, ctx, tb.WorldState, wsKey, "sources/skiffos/f6", skiffPin, ts)
 	svc := os_sources_service.NewService(os_sources_service.Options{
@@ -1004,7 +1005,7 @@ func TestReviewF9FailClosedNilAuthorizerPreCreateValidationAndWatcherUnblock(t *
 
 	// Seed approved Device and initial workspace, then verify nil Authorizer fails closed.
 	seedApprovedBwrapDevice(t, ctx, tb.Engine, devKey, "forge/worker/f9-w", true, false)
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tb.Engine, "sources/skiffos/f9", elfBin)
 	saveInitialReviewWorkspace(t, ctx, tb.WorldState, wsKey, "sources/skiffos/f9", skiffPin, ts)
 	nilAuthSvc := os_sources_service.NewService(os_sources_service.Options{
@@ -1139,7 +1140,7 @@ func TestReviewB3DisposalReconnectPromoteParentIDGuardAndBoundedHandoffs(t *test
 
 	// Seed workspace and switch base_root to Debian with pinned Ed25519 keyring.
 	seedApprovedBwrapDevice(t, ctx, tb.Engine, devKey, "forge/worker/b3-w", true, false)
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -1344,7 +1345,7 @@ func TestB5SpaceResourceCloseReleasesMountedSourcesHandoff(t *testing.T) {
 	wsKey := "os/workspace/b5-sources"
 	devKey := "forge/device/b5-dev"
 	seedApprovedBwrapDeviceWithPeer(t, ctx, tb.Engine, devKey, "forge/worker/b5-w", tb.Volume.GetPeerID().String(), true, false)
-	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	elfBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tb.Engine, "sources/skiffos/b5", elfBin)
 	saveInitialReviewWorkspace(t, ctx, tb.WorldState, wsKey, "sources/skiffos/b5", skiffPin, ts)
 

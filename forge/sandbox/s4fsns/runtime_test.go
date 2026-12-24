@@ -1,8 +1,6 @@
 package sandbox_s4fsns_test
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -11,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 )
 
 // TestS4fsNsBuildContainerSpec verifies Env, WorkDir, Mounts, NET_NONE,
@@ -90,21 +88,9 @@ func TestS4fsNsRealDeviceIfPresent(t *testing.T) {
 	// Build a minimal tar root cursor and attempt a start/stop cycle.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	if err := tw.WriteHeader(&tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: time.Unix(1700000000, 0)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	raw := buf.Bytes()
-	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cur := sandboxtest.TarRoot(t, map[string]string{"etc/": ""})
 	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
-	_, err = rt.Start(ctx, &forge_sandbox.StartRequest{
+	_, err := rt.Start(ctx, &forge_sandbox.StartRequest{
 		RuntimeID:  "s4fs-real-1",
 		RootCursor: cur,
 		Spec: &forge_sandbox.SandboxSpec{

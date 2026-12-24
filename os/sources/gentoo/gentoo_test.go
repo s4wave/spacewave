@@ -6,10 +6,8 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/sha512"
 	"debug/elf"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strconv"
@@ -19,44 +17,9 @@ import (
 
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 	"golang.org/x/crypto/blake2b"
 )
-
-// makeELF constructs a minimal ELF64 binary with the requested arch and PT_INTERP.
-func makeELF(machine elf.Machine, interp string) []byte {
-	// Allocate ELF64 header, PT_INTERP header, and interpreter path.
-	const ehdr = 64
-	const phdr = 56
-	ib := append([]byte(interp), 0)
-	buf := make([]byte, ehdr+phdr+len(ib))
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4], buf[5], buf[6] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-
-	// Set ELF program header table offsets and entry count.
-	binary.LittleEndian.PutUint64(buf[32:40], ehdr)
-	binary.LittleEndian.PutUint16(buf[52:54], ehdr)
-	binary.LittleEndian.PutUint16(buf[54:56], phdr)
-	binary.LittleEndian.PutUint16(buf[56:58], 1)
-
-	// Populate PT_INTERP program header pointing at ib.
-	ph := buf[ehdr : ehdr+phdr]
-	binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-	binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-	binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
-	binary.LittleEndian.PutUint64(ph[32:40], uint64(len(ib)))
-	binary.LittleEndian.PutUint64(ph[40:48], uint64(len(ib)))
-	copy(buf[ehdr+phdr:], ib)
-	return buf
-}
-
-// shaHex returns the lowercase hex SHA-256 digest of b.
-func shaHex(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
-}
 
 // TestGentooPMSVersionAndUSEConditionalResolve verifies PMS version ordering,
 // signed Portage Packages index resolution, USE-conditional RDEPEND evaluation,
@@ -73,7 +36,7 @@ func TestGentooPMSVersionAndUSEConditionalResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	glibcBin := makeELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	glibcBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	glibcGPKG, err := BuildGPKGArchive(
 		"glibc-2.39-r1",
 		map[string][]byte{"CHOST": []byte("x86_64-pc-linux-gnu\n"), "LICENSE": []byte("LGPL-2.1+\n")},
@@ -109,9 +72,9 @@ func TestGentooPMSVersionAndUSEConditionalResolve(t *testing.T) {
 	// Build and sign Portage binhost Packages index with USE-conditional RDEPEND.
 	idxRaw := []byte(
 		"ARCH: amd64\nPROFILE: default/linux/amd64/23.0\nTIMESTAMP: 1700000000\n\n" +
-			"CPV: sys-libs/glibc-2.39-r1\nCHOST: x86_64-pc-linux-gnu\nSLOT: 2.2\nLICENSE: LGPL-2.1+\nPATH: sys-libs/glibc-2.39-r1.gpkg.tar\nSIZE: " + strconv.Itoa(len(glibcGPKG)) + "\nSHA256: " + shaHex(glibcGPKG) + "\n\n" +
-			"CPV: sys-apps/busybox-1.38.0-r1\nCHOST: x86_64-pc-linux-gnu\nSLOT: 0\nUSE: ipv6\nRDEPEND: !static? ( >=sys-libs/glibc-2.38:2.2 )\nLICENSE: GPL-2\nPATH: sys-apps/busybox-1.38.0-r1.gpkg.tar\nSIZE: " + strconv.Itoa(len(bbGPKG)) + "\nSHA256: " + shaHex(bbGPKG) + "\n\n" +
-			"CPV: sys-kernel/gentoo-kernel-bin-6.12.0\nCHOST: x86_64-pc-linux-gnu\nSLOT: 6.12.0\nRDEPEND: sys-apps/busybox\nLICENSE: GPL-2\nPATH: sys-kernel/gentoo-kernel-bin-6.12.0.gpkg.tar\nSIZE: " + strconv.Itoa(len(kernGPKG)) + "\nSHA256: " + shaHex(kernGPKG) + "\n",
+			"CPV: sys-libs/glibc-2.39-r1\nCHOST: x86_64-pc-linux-gnu\nSLOT: 2.2\nLICENSE: LGPL-2.1+\nPATH: sys-libs/glibc-2.39-r1.gpkg.tar\nSIZE: " + strconv.Itoa(len(glibcGPKG)) + "\nSHA256: " + sourcestest.SHA256Hex(glibcGPKG) + "\n\n" +
+			"CPV: sys-apps/busybox-1.38.0-r1\nCHOST: x86_64-pc-linux-gnu\nSLOT: 0\nUSE: ipv6\nRDEPEND: !static? ( >=sys-libs/glibc-2.38:2.2 )\nLICENSE: GPL-2\nPATH: sys-apps/busybox-1.38.0-r1.gpkg.tar\nSIZE: " + strconv.Itoa(len(bbGPKG)) + "\nSHA256: " + sourcestest.SHA256Hex(bbGPKG) + "\n\n" +
+			"CPV: sys-kernel/gentoo-kernel-bin-6.12.0\nCHOST: x86_64-pc-linux-gnu\nSLOT: 6.12.0\nRDEPEND: sys-apps/busybox\nLICENSE: GPL-2\nPATH: sys-kernel/gentoo-kernel-bin-6.12.0.gpkg.tar\nSIZE: " + strconv.Itoa(len(kernGPKG)) + "\nSHA256: " + sourcestest.SHA256Hex(kernGPKG) + "\n",
 	)
 	idxSig := ed25519.Sign(priv, idxRaw)
 	profile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderGentoo, os_sources.ProviderGentoo)
@@ -389,7 +352,7 @@ func TestGentooVerifyGPKGSignaturesPassAndFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	glibcBin := makeELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	glibcBin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	signedGPKG := buildSignedGPKGArchive(
 		t,
 		"glibc-2.41-r1",
@@ -428,7 +391,7 @@ func TestGentooVerifyGPKGSignaturesPassAndFailClosed(t *testing.T) {
 	// Resolve with VerifyGPKGSignatures=true and PackagesIndexSHA256 pin, then stage cleanly.
 	gpkgCfg := *unsignedCfg
 	gpkgCfg.VerifyGPKGSignatures = true
-	gpkgCfg.PackagesIndexSHA256 = shaHex(idxGz)
+	gpkgCfg.PackagesIndexSHA256 = sourcestest.SHA256Hex(idxGz)
 	plan, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
 		EntryLevel: os_sources.EntryLevelSpacewaveOS, Profile: profile,
 		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot}, Config: &gpkgCfg,

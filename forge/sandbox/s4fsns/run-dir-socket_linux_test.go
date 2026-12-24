@@ -13,6 +13,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
 	guestbridge_host "github.com/s4wave/spacewave/os/guestbridge/host"
@@ -42,7 +43,7 @@ func startIdle(t *testing.T, rt *Runtime, id string) *instance {
 	t.Helper()
 	if _, err := rt.Start(t.Context(), &forge_sandbox.StartRequest{
 		RuntimeID:  id,
-		RootCursor: newEmptyTarCursor(t),
+		RootCursor: sandboxtest.TarRoot(t, map[string]string{"etc/": ""}),
 		Spec: &forge_sandbox.SandboxSpec{
 			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
 			Entrypoint:     []string{"/init"},

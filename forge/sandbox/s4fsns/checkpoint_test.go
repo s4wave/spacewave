@@ -1,20 +1,17 @@
 package sandbox_s4fsns
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"testing"
 	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/unixfs"
-	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 	os_container "github.com/s4wave/spacewave/os/container"
 )
 
@@ -31,7 +28,7 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 		t.Fatalf("build bucket cursor: %v", err)
 	}
 	defer bucketTemplate.Release()
-	baseCursor := mustBuildTarRootCursor(t, map[string]string{
+	baseCursor := sandboxtest.TarRoot(t, map[string]string{
 		"base.txt": "immutable-s4fs-base",
 	})
 	defer baseCursor.Release()
@@ -104,8 +101,8 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 	t.Cleanup(func() { _, _ = rt.Stop(context.Background(), "s4fs-snap-src") })
 	srcCursor := <-startedCursors
 
-	mustWriteOverlayFile(t, ctx, srcCursor, "app.log", "s4fs-v1-log")
-	mustWriteOverlayFile(t, ctx, srcCursor, "base.txt", "s4fs-overridden-base")
+	sandboxtest.MustWriteFile(t, ctx, srcCursor, "app.log", "s4fs-v1-log")
+	sandboxtest.MustWriteFile(t, ctx, srcCursor, "base.txt", "s4fs-overridden-base")
 
 	snap, err := rt.Snapshot(ctx, "s4fs-snap-src")
 	if err != nil {
@@ -120,8 +117,8 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 
 	// Mutate the source container after Snapshot to verify post-freeze isolation.
 	srcInst := rt.mustLookupInstance(t, "s4fs-snap-src")
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "app.log", "mutated-after-freeze")
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "post-freeze.txt", "only-after-freeze")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "app.log", "mutated-after-freeze")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "post-freeze.txt", "only-after-freeze")
 
 	// Verify Restore fails closed with ErrAbiMismatch on mismatched ABI.
 	if _, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
@@ -175,17 +172,17 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 	t.Cleanup(func() { _, _ = rt.Stop(context.Background(), "s4fs-branch-1") })
 	branch1Cursor := <-startedCursors
 
-	if got := mustReadOverlayFile(t, ctx, branch1Cursor, "app.log"); got != "s4fs-v1-log" {
+	if got := sandboxtest.MustReadFile(t, ctx, branch1Cursor, "app.log"); got != "s4fs-v1-log" {
 		t.Fatalf("branch 1 app.log = %q, want %q", got, "s4fs-v1-log")
 	}
-	if got := mustReadOverlayFile(t, ctx, branch1Cursor, "base.txt"); got != "s4fs-overridden-base" {
+	if got := sandboxtest.MustReadFile(t, ctx, branch1Cursor, "base.txt"); got != "s4fs-overridden-base" {
 		t.Fatalf("branch 1 base.txt = %q, want %q", got, "s4fs-overridden-base")
 	}
-	if _, err := readOverlayFile(ctx, branch1Cursor, "post-freeze.txt"); err == nil {
+	if _, err := sandboxtest.ReadFile(ctx, branch1Cursor, "post-freeze.txt"); err == nil {
 		t.Fatal("branch 1 unexpectedly saw post-freeze.txt")
 	}
-	mustWriteOverlayFile(t, ctx, branch1Cursor, "app.log", "branch-1-mutated")
-	mustWriteOverlayFile(t, ctx, branch1Cursor, "branch1-only.txt", "exclusive")
+	sandboxtest.MustWriteFile(t, ctx, branch1Cursor, "app.log", "branch-1-mutated")
+	sandboxtest.MustWriteFile(t, ctx, branch1Cursor, "branch1-only.txt", "exclusive")
 
 	// Restore branch 2 via DiskOnlyColdBoot across the mismatched ABI checkpoint
 	// and confirm zero mutation of the immutable base checkpoint.
@@ -204,10 +201,10 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 	t.Cleanup(func() { _, _ = rt.Stop(context.Background(), "s4fs-branch-2") })
 	branch2Cursor := <-startedCursors
 
-	if got := mustReadOverlayFile(t, ctx, branch2Cursor, "app.log"); got != "s4fs-v1-log" {
+	if got := sandboxtest.MustReadFile(t, ctx, branch2Cursor, "app.log"); got != "s4fs-v1-log" {
 		t.Fatalf("branch 2 app.log = %q, want %q (base checkpoint mutated)", got, "s4fs-v1-log")
 	}
-	if _, err := readOverlayFile(ctx, branch2Cursor, "branch1-only.txt"); err == nil {
+	if _, err := sandboxtest.ReadFile(ctx, branch2Cursor, "branch1-only.txt"); err == nil {
 		t.Fatal("base checkpoint polluted by branch 1")
 	}
 }
@@ -222,123 +219,4 @@ func (r *Runtime) mustLookupInstance(t *testing.T, runtimeID string) *instance {
 		t.Fatalf("instance %q not found", runtimeID)
 	}
 	return inst
-}
-
-// mustBuildTarRootCursor builds an immutable tar-backed UnixFS cursor from files.
-func mustBuildTarRootCursor(t *testing.T, files map[string]string) unixfs.FSCursor {
-	// Write each file entry into an in-memory tar archive.
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	for name, body := range files {
-		hdr := &tar.Header{
-			Name:    name,
-			Mode:    0o644,
-			Size:    int64(len(body)),
-			ModTime: time.Unix(1700000000, 0),
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			t.Fatalf("tar header %s: %v", name, err)
-		}
-		if _, err := tw.Write([]byte(body)); err != nil {
-			t.Fatalf("tar write %s: %v", name, err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatalf("tar close: %v", err)
-	}
-
-	// Open the tar bytes as a read-only UnixFS cursor.
-	raw := buf.Bytes()
-	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatalf("NewTarFSCursor: %v", err)
-	}
-	return cur
-}
-
-// mustWriteOverlayFile creates or overwrites a top-level file through cursor.
-func mustWriteOverlayFile(t *testing.T, ctx context.Context, cursor unixfs.FSCursor, name, content string) {
-	// Resolve root ops and replace any existing file at name.
-	t.Helper()
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		t.Fatalf("resolveRootOps(%s): %v", name, err)
-	}
-	_ = ops.Remove(ctx, []string{name}, time.Unix(1700000000, 0))
-	ops, err = resolveRootOps(ctx, cursor)
-	if err != nil {
-		t.Fatalf("resolveRootOps after remove(%s): %v", name, err)
-	}
-	data := []byte(content)
-	if err := ops.MknodWithContent(
-		ctx,
-		name,
-		unixfs.NewFSCursorNodeType_File(),
-		int64(len(data)),
-		bytes.NewReader(data),
-		0o644,
-		time.Unix(1700000000, 0),
-	); err != nil {
-		t.Fatalf("MknodWithContent(%s): %v", name, err)
-	}
-}
-
-// readOverlayFile reads a top-level file through cursor.
-func readOverlayFile(ctx context.Context, cursor unixfs.FSCursor, name string) (string, error) {
-	// Look up the child node and stream its bytes via ReadAt.
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		return "", err
-	}
-	child, err := ops.Lookup(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	defer child.Release()
-	childOps, err := resolveRootOps(ctx, child)
-	if err != nil {
-		return "", err
-	}
-	var out bytes.Buffer
-	buf := make([]byte, 4096)
-	var offset int64
-	for {
-		n, readErr := childOps.ReadAt(ctx, offset, buf)
-		if n > 0 {
-			out.Write(buf[:n])
-			offset += n
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return "", readErr
-		}
-	}
-	return out.String(), nil
-}
-
-// mustReadOverlayFile fails t if readOverlayFile returns an error.
-func mustReadOverlayFile(t *testing.T, ctx context.Context, cursor unixfs.FSCursor, name string) string {
-	t.Helper()
-	got, err := readOverlayFile(ctx, cursor, name)
-	if err != nil {
-		t.Fatalf("readOverlayFile(%s): %v", name, err)
-	}
-	return got
-}
-
-// resolveRootOps follows proxy cursors until reaching concrete FSCursorOps.
-func resolveRootOps(ctx context.Context, cursor unixfs.FSCursor) (unixfs.FSCursorOps, error) {
-	for {
-		proxy, err := cursor.GetProxyCursor(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if proxy == nil {
-			return cursor.GetCursorOps(ctx)
-		}
-		cursor = proxy
-	}
 }

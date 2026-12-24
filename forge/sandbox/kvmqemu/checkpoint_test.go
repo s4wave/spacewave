@@ -1,9 +1,7 @@
 package sandbox_kvmqemu
 
 import (
-	"archive/tar"
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,11 +18,10 @@ import (
 
 	"github.com/aperturerobotics/fastjson"
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
-	"github.com/s4wave/spacewave/db/unixfs"
-	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 )
 
 const testMockRAMSize = 192 * 1024
@@ -42,7 +39,7 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 		t.Fatalf("build bucket cursor: %v", err)
 	}
 	defer bucketTemplate.Release()
-	baseCursor := mustBuildTarRootCursor(t, map[string]string{
+	baseCursor := sandboxtest.TarRoot(t, map[string]string{
 		"base.txt": "immutable-base-root",
 	})
 	defer baseCursor.Release()
@@ -124,8 +121,8 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 
 	// Write dirty files to the running VM's CoW overlay and take a live Snapshot.
 	srcInst := rt.mustLookupInstance(t, "vm-snap-src")
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "state.txt", "snap-v1-state")
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "base.txt", "overridden-in-v1")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "state.txt", "snap-v1-state")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "base.txt", "overridden-in-v1")
 
 	snap, err := rt.Snapshot(ctx, "vm-snap-src")
 	if err != nil {
@@ -153,8 +150,8 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 	wantRAMHash := extractMarkerValue(t, srcLog, "QMP_MIGRATE_SENT:")
 
 	// Mutate the source VM overlay after snapshot to verify post-freeze isolation.
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "state.txt", "mutated-after-snap")
-	mustWriteOverlayFile(t, ctx, srcInst.overlay.Cursor(), "after.txt", "post-snapshot-only")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "state.txt", "mutated-after-snap")
+	sandboxtest.MustWriteFile(t, ctx, srcInst.overlay.Cursor(), "after.txt", "post-snapshot-only")
 
 	// Verify Restore fails closed with ErrAbiMismatch on mismatched ExpectedAbiVersion
 	// and on a World checkpoint whose recorded ABI version differs.
@@ -230,17 +227,17 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 	// Confirm the restored VM sees snapshotted files and mutate its overlay to
 	// prove zero mutation of the immutable base checkpoint.
 	fullInst := rt.mustLookupInstance(t, "vm-restore-full")
-	if got := mustReadOverlayFile(t, ctx, fullInst.overlay.Cursor(), "state.txt"); got != "snap-v1-state" {
+	if got := sandboxtest.MustReadFile(t, ctx, fullInst.overlay.Cursor(), "state.txt"); got != "snap-v1-state" {
 		t.Fatalf("restored state.txt = %q, want %q", got, "snap-v1-state")
 	}
-	if got := mustReadOverlayFile(t, ctx, fullInst.overlay.Cursor(), "base.txt"); got != "overridden-in-v1" {
+	if got := sandboxtest.MustReadFile(t, ctx, fullInst.overlay.Cursor(), "base.txt"); got != "overridden-in-v1" {
 		t.Fatalf("restored base.txt = %q, want %q", got, "overridden-in-v1")
 	}
-	if _, err := readOverlayFile(ctx, fullInst.overlay.Cursor(), "after.txt"); err == nil {
+	if _, err := sandboxtest.ReadFile(ctx, fullInst.overlay.Cursor(), "after.txt"); err == nil {
 		t.Fatal("restored overlay unexpectedly saw post-snapshot after.txt")
 	}
-	mustWriteOverlayFile(t, ctx, fullInst.overlay.Cursor(), "state.txt", "mutated-in-restored-branch")
-	mustWriteOverlayFile(t, ctx, fullInst.overlay.Cursor(), "branch-only.txt", "branch-data")
+	sandboxtest.MustWriteFile(t, ctx, fullInst.overlay.Cursor(), "state.txt", "mutated-in-restored-branch")
+	sandboxtest.MustWriteFile(t, ctx, fullInst.overlay.Cursor(), "branch-only.txt", "branch-data")
 
 	// Restore in DiskOnlyColdBoot mode across the mismatched ABI checkpoint and
 	// verify cold boot (no -incoming defer, no RAM stream) and zero base mutation.
@@ -268,10 +265,10 @@ func TestKvmQemuCheckpointSnapshotAndRestore(t *testing.T) {
 		t.Fatalf("DiskOnlyColdBoot must not stream RAM or pass -incoming defer:\n%s", coldLog)
 	}
 	coldInst := rt.mustLookupInstance(t, "vm-restore-cold")
-	if got := mustReadOverlayFile(t, ctx, coldInst.overlay.Cursor(), "state.txt"); got != "snap-v1-state" {
+	if got := sandboxtest.MustReadFile(t, ctx, coldInst.overlay.Cursor(), "state.txt"); got != "snap-v1-state" {
 		t.Fatalf("cold-boot state.txt = %q, want %q (base checkpoint mutated)", got, "snap-v1-state")
 	}
-	if _, err := readOverlayFile(ctx, coldInst.overlay.Cursor(), "branch-only.txt"); err == nil {
+	if _, err := sandboxtest.ReadFile(ctx, coldInst.overlay.Cursor(), "branch-only.txt"); err == nil {
 		t.Fatal("base checkpoint polluted by sibling restored branch")
 	}
 
@@ -498,125 +495,6 @@ func (r *Runtime) mustLookupInstance(t *testing.T, runtimeID string) *instance {
 		t.Fatalf("instance %q not found", runtimeID)
 	}
 	return inst
-}
-
-// mustBuildTarRootCursor constructs an immutable tar-backed UnixFS cursor from files.
-func mustBuildTarRootCursor(t *testing.T, files map[string]string) unixfs.FSCursor {
-	// Write each file into an in-memory tar archive.
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	for name, body := range files {
-		hdr := &tar.Header{
-			Name:    name,
-			Mode:    0o644,
-			Size:    int64(len(body)),
-			ModTime: time.Unix(1700000000, 0),
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			t.Fatalf("tar header %s: %v", name, err)
-		}
-		if _, err := tw.Write([]byte(body)); err != nil {
-			t.Fatalf("tar write %s: %v", name, err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatalf("tar close: %v", err)
-	}
-
-	// Open the tar archive as an immutable UnixFS cursor.
-	raw := buf.Bytes()
-	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatalf("NewTarFSCursor: %v", err)
-	}
-	return cur
-}
-
-// mustWriteOverlayFile creates or overwrites a top-level file through cursor.
-func mustWriteOverlayFile(t *testing.T, ctx context.Context, cursor unixfs.FSCursor, name, content string) {
-	// Resolve root ops and replace any existing file at name.
-	t.Helper()
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		t.Fatalf("resolveRootOps(%s): %v", name, err)
-	}
-	_ = ops.Remove(ctx, []string{name}, time.Unix(1700000000, 0))
-	ops, err = resolveRootOps(ctx, cursor)
-	if err != nil {
-		t.Fatalf("resolveRootOps after remove(%s): %v", name, err)
-	}
-	data := []byte(content)
-	if err := ops.MknodWithContent(
-		ctx,
-		name,
-		unixfs.NewFSCursorNodeType_File(),
-		int64(len(data)),
-		bytes.NewReader(data),
-		0o644,
-		time.Unix(1700000000, 0),
-	); err != nil {
-		t.Fatalf("MknodWithContent(%s): %v", name, err)
-	}
-}
-
-// readOverlayFile reads a top-level file through cursor.
-func readOverlayFile(ctx context.Context, cursor unixfs.FSCursor, name string) (string, error) {
-	// Look up the child node and stream its bytes out of ReadAt.
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		return "", err
-	}
-	child, err := ops.Lookup(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	defer child.Release()
-	childOps, err := resolveRootOps(ctx, child)
-	if err != nil {
-		return "", err
-	}
-	var out bytes.Buffer
-	buf := make([]byte, 4096)
-	var offset int64
-	for {
-		n, readErr := childOps.ReadAt(ctx, offset, buf)
-		if n > 0 {
-			out.Write(buf[:n])
-			offset += n
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return "", readErr
-		}
-	}
-	return out.String(), nil
-}
-
-// mustReadOverlayFile fails t if readOverlayFile returns an error.
-func mustReadOverlayFile(t *testing.T, ctx context.Context, cursor unixfs.FSCursor, name string) string {
-	t.Helper()
-	got, err := readOverlayFile(ctx, cursor, name)
-	if err != nil {
-		t.Fatalf("readOverlayFile(%s): %v", name, err)
-	}
-	return got
-}
-
-// resolveRootOps follows proxy cursors until reaching concrete FSCursorOps.
-func resolveRootOps(ctx context.Context, cursor unixfs.FSCursor) (unixfs.FSCursorOps, error) {
-	for {
-		proxy, err := cursor.GetProxyCursor(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if proxy == nil {
-			return cursor.GetCursorOps(ctx)
-		}
-		cursor = proxy
-	}
 }
 
 // extractMarkerValue returns the first line suffix following prefix in text.

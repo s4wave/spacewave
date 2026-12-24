@@ -1,12 +1,10 @@
 package os_sources
 
 import (
-	"archive/tar"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"debug/elf"
-	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,79 +15,8 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	"github.com/s4wave/spacewave/net/util/labels"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 )
-
-// buildTestELF constructs a minimal valid 64-bit little-endian ELF executable
-// with an optional PT_INTERP program header for arch/ABI testing.
-func buildTestELF(machine elf.Machine, interp string) []byte {
-	// Reserve header, optional PT_INTERP program header, and interpreter string.
-	const ehdrSize = 64
-	const phdrSize = 56
-	interpBytes := []byte(interp)
-	if len(interpBytes) > 0 {
-		interpBytes = append(interpBytes, 0)
-	}
-	total := ehdrSize
-	phnum := uint16(0)
-	if len(interpBytes) > 0 {
-		phnum = 1
-		total += phdrSize + len(interpBytes)
-	}
-	buf := make([]byte, total)
-
-	// Write ELF64 little-endian header fields.
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4] = byte(elf.ELFCLASS64)
-	buf[5] = byte(elf.ELFDATA2LSB)
-	buf[6] = byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-	binary.LittleEndian.PutUint16(buf[52:54], ehdrSize)
-
-	// Populate PT_INTERP program header when an interpreter string is requested.
-	if phnum == 1 {
-		binary.LittleEndian.PutUint64(buf[32:40], ehdrSize)
-		binary.LittleEndian.PutUint16(buf[54:56], phdrSize)
-		binary.LittleEndian.PutUint16(buf[56:58], phnum)
-		ph := buf[ehdrSize : ehdrSize+phdrSize]
-		binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-		binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-		binary.LittleEndian.PutUint64(ph[8:16], ehdrSize+phdrSize)
-		binary.LittleEndian.PutUint64(ph[32:40], uint64(len(interpBytes)))
-		binary.LittleEndian.PutUint64(ph[40:48], uint64(len(interpBytes)))
-		copy(buf[ehdrSize+phdrSize:], interpBytes)
-	}
-	return buf
-}
-
-// buildTestTar creates a deterministic tar archive from files and symlinks.
-func buildTestTar(t *testing.T, files map[string][]byte, symlinks map[string]string) []byte {
-	// Write regular files and symlinks into a deterministic tar buffer.
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	ts := time.Unix(1700000000, 0).UTC()
-	for name, data := range files {
-		hdr := &tar.Header{Name: name, Mode: 0o755, Size: int64(len(data)), ModTime: ts}
-		if err := tw.WriteHeader(hdr); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, target := range symlinks {
-		hdr := &tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o777, ModTime: ts}
-		if err := tw.WriteHeader(hdr); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
 
 // TestValidateSandboxSpecForbidsHostRoot verifies fail-closed rejection of host
 // root mounts, host package DB exposure, non-offline network, and weak floors.
@@ -166,8 +93,8 @@ func TestELFInspectionAndImportUnixFS(t *testing.T) {
 	t.Cleanup(tb.Release)
 
 	// Import a valid amd64 glibc root tar with symlink, s4fs config, and module.
-	amd64Glibc := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
-	rawTar := buildTestTar(t, map[string][]byte{
+	amd64Glibc := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	rawTar := sourcestest.Tar(t, map[string][]byte{
 		"usr/bin/app":                          amd64Glibc,
 		"boot/config-6.12.0":                   []byte("CONFIG_S4FS=y\nCONFIG_VIRTIO_BLK=y\nCONFIG_EXT4_FS=y\n"),
 		"lib/modules/6.12.0/kernel/fs/s4fs.ko": []byte("module-placeholder"),
@@ -197,11 +124,11 @@ func TestELFInspectionAndImportUnixFS(t *testing.T) {
 	}
 
 	// Reject wrong architecture (arm64 binary in amd64 target) and wrong ABI (musl in glibc target).
-	arm64Tar := buildTestTar(t, map[string][]byte{"usr/bin/app": buildTestELF(elf.EM_AARCH64, "/lib/ld-linux-aarch64.so.1")}, nil)
+	arm64Tar := sourcestest.Tar(t, map[string][]byte{"usr/bin/app": sourcestest.ELF(elf.EM_AARCH64, "/lib/ld-linux-aarch64.so.1")}, nil)
 	if _, err := ImportTarToUnixFS(ctx, tb.Engine, "os-sources/test/arm64", bytes.NewReader(arm64Tar), TarImportOptions{ExpectedArch: ArchAMD64, ExpectedABI: ABIGlibc}); !errors.Is(err, ErrArchMismatch) {
 		t.Fatalf("wrong arch: got %v, want ErrArchMismatch", err)
 	}
-	muslTar := buildTestTar(t, map[string][]byte{"usr/bin/app": buildTestELF(elf.EM_X86_64, "/lib/ld-musl-x86_64.so.1")}, nil)
+	muslTar := sourcestest.Tar(t, map[string][]byte{"usr/bin/app": sourcestest.ELF(elf.EM_X86_64, "/lib/ld-musl-x86_64.so.1")}, nil)
 	if _, err := ImportTarToUnixFS(ctx, tb.Engine, "os-sources/test/musl", bytes.NewReader(muslTar), TarImportOptions{ExpectedArch: ArchAMD64, ExpectedABI: ABIGlibc}); !errors.Is(err, ErrABIMismatch) {
 		t.Fatalf("wrong ABI: got %v, want ErrABIMismatch", err)
 	}
@@ -486,7 +413,7 @@ func TestStreamingLimitsAndUniqueJobKeys(t *testing.T) {
 
 	// Verify streaming import and readback of a large non-ELF regular file.
 	payload := bytes.Repeat([]byte("stream-chunk-0123456789abcdef"), 2048)
-	rawTar := buildTestTar(t, map[string][]byte{"usr/share/data.bin": payload}, nil)
+	rawTar := sourcestest.Tar(t, map[string][]byte{"usr/share/data.bin": payload}, nil)
 	imported, err := ImportTarToUnixFS(ctx, tb.Engine, "os-sources/test/stream", bytes.NewReader(rawTar), TarImportOptions{
 		Limits: StageLimits{MaxFileBytes: int64(len(payload) + 1024), MaxTotalBytes: int64(len(payload) + 1024), MaxEntryCount: 10},
 	})
@@ -509,7 +436,7 @@ func TestStreamingLimitsAndUniqueJobKeys(t *testing.T) {
 	}); !errors.Is(err, ErrArtifactTooLarge) {
 		t.Fatalf("over-limit total: got %v, want ErrArtifactTooLarge", err)
 	}
-	twoFiles := buildTestTar(t, map[string][]byte{"a": []byte("1"), "b": []byte("2")}, nil)
+	twoFiles := sourcestest.Tar(t, map[string][]byte{"a": []byte("1"), "b": []byte("2")}, nil)
 	if _, err := ImportTarToUnixFS(ctx, tb.Engine, "os-sources/test/over-entries", bytes.NewReader(twoFiles), TarImportOptions{
 		Limits: StageLimits{MaxFileBytes: 1024, MaxTotalBytes: 1024, MaxEntryCount: 1},
 	}); !errors.Is(err, ErrArtifactTooLarge) {
@@ -580,7 +507,7 @@ func TestImportRoleTreesFromUnixFSDisjointAndFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tb.Release()
-	combinedTar := buildTestTar(t, map[string][]byte{
+	combinedTar := sourcestest.Tar(t, map[string][]byte{
 		"usr/bin/hello":                                    []byte("hello-bin"),
 		"usr/lib/modules/6.12.9-arch1-1/vmlinuz":           []byte("vmlinuz-img"),
 		"usr/lib/modules/6.12.9-arch1-1/config":            []byte("CONFIG_S4FS=y\n"),

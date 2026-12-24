@@ -18,12 +18,12 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
-	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 )
 
 var checkpointTestTime = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
@@ -55,8 +55,8 @@ func TestOverlayFreezeAndConcurrentBranches(t *testing.T) {
 		t.Fatalf("new overlay checkpoint: %v", err)
 	}
 	defer overlay.Release()
-	mustWriteOverlayFile(t, ctx, overlay.Cursor(), "app.log", "checkpoint-v1-log")
-	mustWriteOverlayFile(t, ctx, overlay.Cursor(), "base.txt", "modified-in-v1")
+	sandboxtest.MustWriteFile(t, ctx, overlay.Cursor(), "app.log", "checkpoint-v1-log")
+	sandboxtest.MustWriteFile(t, ctx, overlay.Cursor(), "base.txt", "modified-in-v1")
 
 	// Freeze the writable upper overlay in O(1) and commit the World object.
 	frozenRef, err := overlay.FreezeUpperOverlay(ctx)
@@ -95,8 +95,8 @@ func TestOverlayFreezeAndConcurrentBranches(t *testing.T) {
 
 	// Continue mutating the original overlay after freeze and confirm the
 	// frozen checkpoint reference is unaffected.
-	mustWriteOverlayFile(t, ctx, overlay.Cursor(), "post-freeze.txt", "only-after-freeze")
-	mustWriteOverlayFile(t, ctx, overlay.Cursor(), "app.log", "mutated-after-freeze")
+	sandboxtest.MustWriteFile(t, ctx, overlay.Cursor(), "post-freeze.txt", "only-after-freeze")
+	sandboxtest.MustWriteFile(t, ctx, overlay.Cursor(), "app.log", "mutated-after-freeze")
 	loadedCP, err := LoadCheckpoint(ctx, tb.Engine, cpKey)
 	if err != nil {
 		t.Fatalf("load checkpoint: %v", err)
@@ -122,15 +122,15 @@ func TestOverlayFreezeAndConcurrentBranches(t *testing.T) {
 			defer branch.Release()
 
 			// Check byte-identical inherited files before mutating this branch.
-			if got, readErr := readOverlayFile(ctx, branch.Cursor(), "app.log"); readErr != nil || got != "checkpoint-v1-log" {
+			if got, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), "app.log"); readErr != nil || got != "checkpoint-v1-log" {
 				branchErrs[idx] = fmt.Errorf("branch %d pre-write app.log=%q err=%v", idx, got, readErr)
 				return
 			}
-			if got, readErr := readOverlayFile(ctx, branch.Cursor(), "base.txt"); readErr != nil || got != "modified-in-v1" {
+			if got, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), "base.txt"); readErr != nil || got != "modified-in-v1" {
 				branchErrs[idx] = fmt.Errorf("branch %d pre-write base.txt=%q err=%v", idx, got, readErr)
 				return
 			}
-			if got, readErr := readOverlayFile(ctx, branch.Cursor(), "keep-alone.txt"); readErr != nil || got != "untouched-lower-file" {
+			if got, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), "keep-alone.txt"); readErr != nil || got != "untouched-lower-file" {
 				branchErrs[idx] = fmt.Errorf("branch %d lower keep-alone.txt=%q err=%v", idx, got, readErr)
 				return
 			}
@@ -139,25 +139,25 @@ func TestOverlayFreezeAndConcurrentBranches(t *testing.T) {
 			uniqueName := fmt.Sprintf("branch-%d.txt", idx)
 			uniqueVal := fmt.Sprintf("exclusive-payload-%d", idx)
 			overrideVal := fmt.Sprintf("branch-%d-app-log", idx)
-			if writeErr := writeOverlayFile(ctx, branch.Cursor(), uniqueName, uniqueVal); writeErr != nil {
+			if writeErr := sandboxtest.WriteFile(ctx, branch.Cursor(), uniqueName, uniqueVal); writeErr != nil {
 				branchErrs[idx] = fmt.Errorf("branch %d write %s: %w", idx, uniqueName, writeErr)
 				return
 			}
-			if writeErr := writeOverlayFile(ctx, branch.Cursor(), "app.log", overrideVal); writeErr != nil {
+			if writeErr := sandboxtest.WriteFile(ctx, branch.Cursor(), "app.log", overrideVal); writeErr != nil {
 				branchErrs[idx] = fmt.Errorf("branch %d override app.log: %w", idx, writeErr)
 				return
 			}
 
 			// Verify this branch observes only its own mutations.
-			if got, readErr := readOverlayFile(ctx, branch.Cursor(), uniqueName); readErr != nil || got != uniqueVal {
+			if got, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), uniqueName); readErr != nil || got != uniqueVal {
 				branchErrs[idx] = fmt.Errorf("branch %d read %s=%q err=%v", idx, uniqueName, got, readErr)
 				return
 			}
-			if got, readErr := readOverlayFile(ctx, branch.Cursor(), "app.log"); readErr != nil || got != overrideVal {
+			if got, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), "app.log"); readErr != nil || got != overrideVal {
 				branchErrs[idx] = fmt.Errorf("branch %d read app.log=%q err=%v", idx, got, readErr)
 				return
 			}
-			if _, readErr := readOverlayFile(ctx, branch.Cursor(), "post-freeze.txt"); readErr == nil {
+			if _, readErr := sandboxtest.ReadFile(ctx, branch.Cursor(), "post-freeze.txt"); readErr == nil {
 				branchErrs[idx] = fmt.Errorf("branch %d unexpectedly saw post-freeze.txt", idx)
 				return
 			}
@@ -177,14 +177,14 @@ func TestOverlayFreezeAndConcurrentBranches(t *testing.T) {
 		t.Fatalf("restore verification branch: %v", err)
 	}
 	defer verifyBranch.Release()
-	if got := mustReadOverlayFile(t, ctx, verifyBranch.Cursor(), "app.log"); got != "checkpoint-v1-log" {
+	if got := sandboxtest.MustReadFile(t, ctx, verifyBranch.Cursor(), "app.log"); got != "checkpoint-v1-log" {
 		t.Fatalf("base checkpoint app.log mutated: got %q want %q", got, "checkpoint-v1-log")
 	}
-	if got := mustReadOverlayFile(t, ctx, verifyBranch.Cursor(), "base.txt"); got != "modified-in-v1" {
+	if got := sandboxtest.MustReadFile(t, ctx, verifyBranch.Cursor(), "base.txt"); got != "modified-in-v1" {
 		t.Fatalf("base checkpoint base.txt mutated: got %q want %q", got, "modified-in-v1")
 	}
 	for i := range branchCount {
-		if _, err := readOverlayFile(ctx, verifyBranch.Cursor(), fmt.Sprintf("branch-%d.txt", i)); err == nil {
+		if _, err := sandboxtest.ReadFile(ctx, verifyBranch.Cursor(), fmt.Sprintf("branch-%d.txt", i)); err == nil {
 			t.Fatalf("base checkpoint polluted with branch-%d.txt", i)
 		}
 	}
@@ -411,7 +411,7 @@ func TestCaptureCrashCheckpoint(t *testing.T) {
 		t.Fatalf("new overlay: %v", err)
 	}
 	defer overlay.Release()
-	mustWriteOverlayFile(t, ctx, overlay.Cursor(), "panic.log", "fatal error: segfault at 0xdeadbeef")
+	sandboxtest.MustWriteFile(t, ctx, overlay.Cursor(), "panic.log", "fatal error: segfault at 0xdeadbeef")
 
 	parentKey := BuildObjectKey("cp-parent-0")
 	crashKey := BuildObjectKey("cp-crash-1")
@@ -468,7 +468,7 @@ func TestCaptureCrashCheckpoint(t *testing.T) {
 		t.Fatalf("restore crash overlay: %v", err)
 	}
 	defer restored.Release()
-	if got := mustReadOverlayFile(t, ctx, restored.Cursor(), "panic.log"); got != "fatal error: segfault at 0xdeadbeef" {
+	if got := sandboxtest.MustReadFile(t, ctx, restored.Cursor(), "panic.log"); got != "fatal error: segfault at 0xdeadbeef" {
 		t.Fatalf("crash dirty file mismatch: got %q", got)
 	}
 }
@@ -517,7 +517,7 @@ func BenchmarkCheckpointTwoSizes(b *testing.B) {
 			}
 			defer overlay.Release()
 			dirtyPayload := bytes.Repeat([]byte("overlay-dirty-page-data-01234567"), (tc.dirtyOverlayKB*1024)/32)
-			if err := writeOverlayFile(ctx, overlay.Cursor(), "dirty.bin", string(dirtyPayload)); err != nil {
+			if err := sandboxtest.WriteFile(ctx, overlay.Cursor(), "dirty.bin", string(dirtyPayload)); err != nil {
 				b.Fatal(err)
 			}
 
@@ -671,7 +671,7 @@ func mustBuildBaseFS(
 		t.Fatalf("create base writable fs: %v", err)
 	}
 	for name, body := range files {
-		if err := writeOverlayFile(ctx, writable, name, body); err != nil {
+		if err := sandboxtest.WriteFile(ctx, writable, name, body); err != nil {
 			writable.Release()
 			t.Fatalf("seed base file %s: %v", name, err)
 		}
@@ -681,95 +681,4 @@ func mustBuildBaseFS(
 	rootRef := writableCursor.GetRef().GetRootRef().Clone()
 	writable.Release()
 	return newReadOnlyFSAtRef(ctx, template, rootRef)
-}
-
-// writeOverlayFile creates or overwrites a top-level file through cursor.
-func writeOverlayFile(ctx context.Context, cursor unixfs.FSCursor, name, content string) error {
-	// Resolve proxy cursors so unixfs_block_fs.FS and OverlayFSCursor both work.
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		return err
-	}
-	// Remove an existing entry if present so MknodWithContent replaces it cleanly.
-	_ = ops.Remove(ctx, []string{name}, checkpointTestTime)
-	ops, err = resolveRootOps(ctx, cursor)
-	if err != nil {
-		return err
-	}
-	data := []byte(content)
-	return ops.MknodWithContent(
-		ctx,
-		name,
-		unixfs.NewFSCursorNodeType_File(),
-		int64(len(data)),
-		bytes.NewReader(data),
-		0o644,
-		checkpointTestTime,
-	)
-}
-
-// readOverlayFile reads a top-level file through cursor and returns its bytes.
-func readOverlayFile(ctx context.Context, cursor unixfs.FSCursor, name string) (string, error) {
-	ops, err := resolveRootOps(ctx, cursor)
-	if err != nil {
-		return "", err
-	}
-	child, err := ops.Lookup(ctx, name)
-	if err != nil {
-		return "", err
-	}
-	defer child.Release()
-	childOps, err := resolveRootOps(ctx, child)
-	if err != nil {
-		return "", err
-	}
-	var out bytes.Buffer
-	buf := make([]byte, 4096)
-	var offset int64
-	for {
-		n, readErr := childOps.ReadAt(ctx, offset, buf)
-		if n > 0 {
-			out.Write(buf[:n])
-			offset += n
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return "", readErr
-		}
-	}
-	return out.String(), nil
-}
-
-// resolveRootOps follows any proxy cursor before returning FSCursorOps.
-func resolveRootOps(ctx context.Context, cursor unixfs.FSCursor) (unixfs.FSCursorOps, error) {
-	for {
-		proxy, err := cursor.GetProxyCursor(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if proxy == nil {
-			return cursor.GetCursorOps(ctx)
-		}
-		cursor = proxy
-	}
-}
-
-// mustWriteOverlayFile fails t if writeOverlayFile returns an error.
-func mustWriteOverlayFile(t testing.TB, ctx context.Context, cursor unixfs.FSCursor, name, content string) {
-	t.Helper()
-	if err := writeOverlayFile(ctx, cursor, name, content); err != nil {
-		t.Fatalf("write %s: %v", name, err)
-	}
-}
-
-// mustReadOverlayFile fails t if readOverlayFile returns an error.
-func mustReadOverlayFile(t testing.TB, ctx context.Context, cursor unixfs.FSCursor, name string) string {
-	t.Helper()
-	got, err := readOverlayFile(ctx, cursor, name)
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	return got
 }

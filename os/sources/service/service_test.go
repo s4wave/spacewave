@@ -1,14 +1,10 @@
 package os_sources_service_test
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"debug/elf"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -32,6 +28,7 @@ import (
 	os_sources_arch "github.com/s4wave/spacewave/os/sources/arch"
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
@@ -62,7 +59,7 @@ func TestOSSourcesServiceEndToEndPreviewSwitchStagePromote(t *testing.T) {
 	// Seed approved bwrap Device, SkiffOS board snapshot, Debian root snapshot, and Arch kernel snapshot.
 	devKey := "device/qemu-bwrap"
 	seedApprovedBwrapDevice(t, ctx, parentTB.Engine, devKey, "forge/worker/qemu-bwrap", true, false)
-	amd64Glibc := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Glibc := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +312,7 @@ func TestOSSourcesServiceSecurityAndFailClosedGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(relWS)
-	amd64Glibc := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Glibc := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -568,11 +565,11 @@ func seedSkiffOSBoardSnapshot(
 		"defconfig":            []byte("BR2_x86_64=y\nBR2_TOOLCHAIN_USES_GLIBC=y\n"),
 		"linux.config":         []byte("CONFIG_S4FS=y\nCONFIG_VIRTIO_BLK=y\nCONFIG_EXT4_FS=y\n"),
 		"kernel.release":       []byte("7.3.9-skiff\n"),
-		"base_root.tar":        packTestTar(t, map[string][]byte{"bin/busybox": elfBin}, nil),
-		"kernel.tar":           packTestTar(t, map[string][]byte{"boot/bzImage": []byte("SKIFF-BZIMAGE")}, nil),
-		"modules.tar":          packTestTar(t, map[string][]byte{"lib/modules/7.3.9-skiff/kernel/fs/s4fs.ko": []byte("s4fs")}, nil),
-		"bootloader.tar":       packTestTar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT sw\n")}, nil),
-		"initramfs_inputs.tar": packTestTar(t, map[string][]byte{"initramfs.cpio": []byte("initrd")}, nil),
+		"base_root.tar":        sourcestest.Tar(t, map[string][]byte{"bin/busybox": elfBin}, nil),
+		"kernel.tar":           sourcestest.Tar(t, map[string][]byte{"boot/bzImage": []byte("SKIFF-BZIMAGE")}, nil),
+		"modules.tar":          sourcestest.Tar(t, map[string][]byte{"lib/modules/7.3.9-skiff/kernel/fs/s4fs.ko": []byte("s4fs")}, nil),
+		"bootloader.tar":       sourcestest.Tar(t, map[string][]byte{"boot/extlinux.conf": []byte("DEFAULT sw\n")}, nil),
+		"initramfs_inputs.tar": sourcestest.Tar(t, map[string][]byte{"initramfs.cpio": []byte("initrd")}, nil),
 	})
 }
 
@@ -597,9 +594,9 @@ func seedDebianBaseRootSnapshot(
 		t.Fatal(err)
 	}
 	pkgs := []byte("Package: busybox-deb\nVersion: 1.36.1-1\nArchitecture: amd64\nFilename: pool/main/busybox-deb.deb\nSize: " +
-		strconv.Itoa(len(deb)) + "\nSHA256: " + shaHexTest(deb) + "\nLicense: GPL-2.0\n")
+		strconv.Itoa(len(deb)) + "\nSHA256: " + sourcestest.SHA256Hex(deb) + "\nLicense: GPL-2.0\n")
 	rel := []byte("Suite: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " +
-		shaHexTest(pkgs) + " " + strconv.Itoa(len(pkgs)) + " main/binary-amd64/Packages\n")
+		sourcestest.SHA256Hex(pkgs) + " " + strconv.Itoa(len(pkgs)) + " main/binary-amd64/Packages\n")
 	return seedUnixFSTree(t, ctx, engine, objKey, map[string][]byte{
 		"InRelease":                  os_sources.SignEd25519Envelope(rel, priv),
 		"main/binary-amd64/Packages": pkgs,
@@ -640,7 +637,7 @@ func seedArchKernelSnapshot(
 	}
 	db, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
 		"linux-s4fs-6.12.9.arch1-1/desc": []byte("%NAME%\nlinux-s4fs\n\n%VERSION%\n6.12.9.arch1-1\n\n%FILENAME%\nlinux-s4fs.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" +
-			shaHexTest(pkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
+			sourcestest.SHA256Hex(pkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -691,60 +688,4 @@ func assertPromotedTreeHasFileAndSymlink(
 	if rerr != nil || isAbs || len(targetParts) == 0 {
 		t.Fatalf("unexpected promoted symlink target for %q: parts=%v abs=%v err=%v", symlinkPath, targetParts, isAbs, rerr)
 	}
-}
-
-// buildTestELF builds a minimal valid ELF64 executable with PT_INTERP.
-func buildTestELF(machine elf.Machine, interp string) []byte {
-	const ehdr = 64
-	const phdr = 56
-	ib := append([]byte(interp), 0)
-	buf := make([]byte, ehdr+phdr+len(ib))
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4], buf[5], buf[6] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-	binary.LittleEndian.PutUint64(buf[32:40], ehdr)
-	binary.LittleEndian.PutUint16(buf[52:54], ehdr)
-	binary.LittleEndian.PutUint16(buf[54:56], phdr)
-	binary.LittleEndian.PutUint16(buf[56:58], 1)
-	ph := buf[ehdr : ehdr+phdr]
-	binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-	binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-	binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
-	binary.LittleEndian.PutUint64(ph[32:40], uint64(len(ib)))
-	binary.LittleEndian.PutUint64(ph[40:48], uint64(len(ib)))
-	copy(buf[ehdr+phdr:], ib)
-	return buf
-}
-
-// packTestTar packs deterministic regular files and optional symlinks into a tar.
-func packTestTar(t *testing.T, files map[string][]byte, symlinks map[string]string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	ts := time.Unix(1_700_000_000, 0).UTC()
-	for name, data := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(data)), ModTime: ts}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, target := range symlinks {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o777, ModTime: ts}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
-// shaHexTest returns the lowercase SHA-256 hex digest of b.
-func shaHexTest(b []byte) string {
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:])
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/sirupsen/logrus"
 )
@@ -87,7 +88,7 @@ func TestRealLinuxForgeBwrapProviderHandoff(t *testing.T) {
 	// Seed approved bwrap Device, pinned SkiffOS board, signed Debian base_root, and signed Arch kernel.
 	devKey := "device/thumper-bwrap"
 	seedApprovedBwrapDevice(t, ctx, parentTB.Engine, devKey, "forge/worker/thumper-bwrap", true, false)
-	amd64Glibc := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Glibc := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

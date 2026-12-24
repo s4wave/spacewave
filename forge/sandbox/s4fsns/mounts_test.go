@@ -1,39 +1,17 @@
 package sandbox_s4fsns
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/s4wave/spacewave/db/unixfs"
-	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 	os_container "github.com/s4wave/spacewave/os/container"
 )
-
-// newEmptyTarCursor returns a cursor over a tar holding one directory.
-func newEmptyTarCursor(t *testing.T) unixfs.FSCursor {
-	t.Helper()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	if err := tw.WriteHeader(&tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: time.Unix(1700000000, 0)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	raw := buf.Bytes()
-	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cur
-}
 
 // TestS4fsNsRunDirAndUnixfsMounts verifies Start serves UnixFS mounts from
 // MountCursors, binds the runtime-owned run directory at GuestBridgeRunDir,
@@ -58,7 +36,7 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 			Cleanup: os_container.ExecCleanup{RuntimeStopped: true, UnmountedRoot: true},
 		}, nil
 	}
-	mountCursor := newEmptyTarCursor(t)
+	mountCursor := sandboxtest.TarRoot(t, map[string]string{"etc/": ""})
 	sandboxSpec := &forge_sandbox.SandboxSpec{
 		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
 		Entrypoint:     []string{"/usr/bin/spacewave-guestbridge"},
@@ -72,7 +50,7 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 	const id = "s4fs-mounts-1"
 	if _, err := rt.Start(ctx, &forge_sandbox.StartRequest{
 		RuntimeID:    id,
-		RootCursor:   newEmptyTarCursor(t),
+		RootCursor:   sandboxtest.TarRoot(t, map[string]string{"etc/": ""}),
 		MountCursors: map[string]unixfs.FSCursor{"/data": mountCursor},
 		Spec:         sandboxSpec,
 	}); err != nil {

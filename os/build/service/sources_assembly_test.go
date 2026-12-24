@@ -6,10 +6,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
-	"encoding/hex"
 	"io"
 	"io/fs"
 	"os"
@@ -31,6 +29,7 @@ import (
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
+	"github.com/s4wave/spacewave/os/sources/sourcestest"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -270,7 +269,7 @@ func buildTestDebianSnapshotFS(t *testing.T, validSig bool) (ed25519.PublicKey, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	amd64Bin := makeTestELF64(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+	amd64Bin := sourcestest.ELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	libcDeb, err := os_sources_debian.BuildDebArchive(
 		"Package: libc6\nVersion: 2.36-9+deb12u8\nArchitecture: amd64\nMaintainer: Debian <dev@debian.org>\nDescription: GNU C Library\n",
 		nil,
@@ -297,8 +296,8 @@ func buildTestDebianSnapshotFS(t *testing.T, validSig bool) (ed25519.PublicKey, 
 	}
 
 	// Build Packages index, Release metadata, and detached Ed25519 signature.
-	libcSum := sha256HexBytes(libcDeb)
-	dashSum := sha256HexBytes(dashDeb)
+	libcSum := sourcestest.SHA256Hex(libcDeb)
+	dashSum := sourcestest.SHA256Hex(dashDeb)
 	packagesRaw := []byte(
 		"Package: libc6\nVersion: 2.36-9+deb12u8\nArchitecture: amd64\n" +
 			"Filename: pool/main/g/glibc/libc6_2.36-9+deb12u8_amd64.deb\n" +
@@ -307,7 +306,7 @@ func buildTestDebianSnapshotFS(t *testing.T, validSig bool) (ed25519.PublicKey, 
 			"Filename: pool/main/d/dash/dash_0.5.12-2_amd64.deb\n" +
 			"Size: " + strconv.Itoa(len(dashDeb)) + "\nSHA256: " + dashSum + "\n",
 	)
-	pkgSum := sha256HexBytes(packagesRaw)
+	pkgSum := sourcestest.SHA256Hex(packagesRaw)
 	releaseRaw := []byte(
 		"Suite: bookworm\nCodename: bookworm\nArchitectures: amd64\nComponents: main\nSHA256:\n " +
 			pkgSum + " " + strconv.Itoa(len(packagesRaw)) + " main/binary-amd64/Packages\n",
@@ -429,42 +428,6 @@ func stageDebianDebsInSandbox(debsDir, outDir string) (int, string, error) {
 		return 1, "", err
 	}
 	return 0, "debian stage ok", nil
-}
-
-// makeTestELF64 constructs a minimal valid ELF64 executable with PT_INTERP.
-func makeTestELF64(machine elf.Machine, interp string) []byte {
-	// Populate the ELF64 header and PT_INTERP program header for arch/ABI detection.
-	const ehdr = 64
-	const phdr = 56
-	ib := append([]byte(interp), 0)
-	buf := make([]byte, ehdr+phdr+len(ib))
-	copy(buf[0:4], []byte{0x7f, 'E', 'L', 'F'})
-	buf[4] = byte(elf.ELFCLASS64)
-	buf[5] = byte(elf.ELFDATA2LSB)
-	buf[6] = byte(elf.EV_CURRENT)
-	binary.LittleEndian.PutUint16(buf[16:18], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(buf[18:20], uint16(machine))
-	binary.LittleEndian.PutUint32(buf[20:24], uint32(elf.EV_CURRENT))
-
-	// Wire program header offsets and copy the dynamic interpreter path.
-	binary.LittleEndian.PutUint64(buf[32:40], ehdr)
-	binary.LittleEndian.PutUint16(buf[52:54], ehdr)
-	binary.LittleEndian.PutUint16(buf[54:56], phdr)
-	binary.LittleEndian.PutUint16(buf[56:58], 1)
-	ph := buf[ehdr : ehdr+phdr]
-	binary.LittleEndian.PutUint32(ph[0:4], uint32(elf.PT_INTERP))
-	binary.LittleEndian.PutUint32(ph[4:8], uint32(elf.PF_R))
-	binary.LittleEndian.PutUint64(ph[8:16], ehdr+phdr)
-	binary.LittleEndian.PutUint64(ph[32:40], uint64(len(ib)))
-	binary.LittleEndian.PutUint64(ph[40:48], uint64(len(ib)))
-	copy(buf[ehdr+phdr:], ib)
-	return buf
-}
-
-// sha256HexBytes returns the lowercase hex SHA-256 digest of b.
-func sha256HexBytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 // withTestMapFSDirs adds explicit directory entries for every parent path in mfs.

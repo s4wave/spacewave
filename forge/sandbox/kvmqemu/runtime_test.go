@@ -1,9 +1,7 @@
 package sandbox_kvmqemu_test
 
 import (
-	"archive/tar"
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/binary"
 	"image"
@@ -23,9 +21,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/unixfs/plan9fs"
-	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
+	"github.com/s4wave/spacewave/forge/sandbox/sandboxtest"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
 )
@@ -170,19 +168,7 @@ func TestRuntimePolicyAndABIFence(t *testing.T) {
 func TestPlan9BridgeHandshake(t *testing.T) {
 	// Build a minimal tar UnixFS cursor and serve it over Plan9Bridge.
 	ctx := t.Context()
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	if err := tw.WriteHeader(&tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: time.Unix(1700000000, 0)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	raw := buf.Bytes()
-	cur, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cur := sandboxtest.TarRoot(t, map[string]string{"etc/": ""})
 	sockDir, err := os.MkdirTemp("/tmp", "sw-p9-*")
 	if err != nil {
 		t.Fatalf("MkdirTemp: %v", err)
