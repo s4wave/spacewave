@@ -46,6 +46,11 @@ func TestIsTransientPluginResourceClientInitError(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "pre init call ended by the plugin",
+			err:  errors.New("send resource client init: unexpected packet after rpc was completed"),
+			want: true,
+		},
+		{
 			name: "pre init write to an ended process",
 			err:  errors.New("receive resource client init: write unix /tmp/bldr-1/.pipe-a->: write: broken pipe"),
 			want: true,

@@ -114,7 +114,8 @@ func IsPluginDisconnect(err error) bool {
 	}
 
 	// Match the ways a stream reports that its peer ended. A read reports the
-	// end as EOF, and a write to the plugin's socket as a broken or closed pipe.
+	// end as EOF, a write to the plugin's socket as a broken or closed pipe, and
+	// a send after the plugin ended the call as ErrCompleted.
 	msg := err.Error()
 	return slices.ContainsFunc(pluginDisconnectCauses, func(cause string) bool {
 		return strings.Contains(msg, cause)
@@ -131,4 +132,5 @@ var pluginDisconnectCauses = []string{
 	"closed pipe",
 	"connection reset by peer",
 	"use of closed network connection",
+	srpc.ErrCompleted.Error(),
 }

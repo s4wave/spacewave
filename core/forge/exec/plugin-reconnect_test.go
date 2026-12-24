@@ -163,6 +163,7 @@ func TestPluginExecFailsWhenPluginKeepsEnding(t *testing.T) {
 	if loads := plugin.loads.Load(); loads != pluginConnectAttempts {
 		t.Fatalf("plugin loaded %d times, want %d", loads, pluginConnectAttempts)
 	}
+	// The plugin may end before the bridge sends or before it receives.
 	failError := ex.GetResult().GetFailError()
 	for _, want := range []string{"example-plugin", "5 attempts", "connect plugin execution resources: ", "resource client init: "} {
 		if !strings.Contains(failError, want) {
