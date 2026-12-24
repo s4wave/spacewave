@@ -57,7 +57,7 @@ func TestTreeInspectionSurvivesReplay(t *testing.T) {
 	replaying := replayingWorldState{tb.WorldState}
 	for name, inspect := range map[string]func(ws world.WorldState) (*os_build.TreeManifest, error){
 		"handoff role": func(ws world.WorldState) (*os_build.TreeManifest, error) {
-			return inspectHandoffRoleTree(ctx, ws, "role:base_root", root)
+			return os_build.InspectHandoffTree(ctx, ws, "role:base_root", root)
 		},
 		"output": func(ws world.WorldState) (*os_build.TreeManifest, error) {
 			return os_build.InspectUnixFSTree(ctx, ws, "output", root)

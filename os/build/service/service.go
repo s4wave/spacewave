@@ -634,7 +634,7 @@ func (s *Service) InspectArtifactTree(
 	// Stream and hash every file and symlink in the UnixFS output tree.
 	var manifest *os_build.TreeManifest
 	if strings.HasPrefix(treeName, handoffRoleArtifactPrefix) {
-		manifest, err = inspectHandoffRoleTree(ctx, childWS, treeName, ref)
+		manifest, err = os_build.InspectHandoffTree(ctx, childWS, treeName, ref)
 	} else {
 		manifest, err = os_build.InspectUnixFSTree(ctx, childWS, treeName, ref)
 	}

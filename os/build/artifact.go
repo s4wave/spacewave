@@ -67,6 +67,30 @@ func InspectUnixFSTree(
 	name string,
 	rootRef *block.BlockRef,
 ) (*TreeManifest, error) {
+	return inspectUnixFSTree(ctx, ws, name, rootRef, symlinkPolicyForArtifact(name))
+}
+
+// InspectHandoffTree inspects a system-source handoff tree as InspectUnixFSTree
+// does, but accepts every symlink and reports its target as stored, since a
+// distribution's root filesystem may hold links that promotion would refuse.
+func InspectHandoffTree(
+	ctx context.Context,
+	ws world.WorldState,
+	name string,
+	rootRef *block.BlockRef,
+) (*TreeManifest, error) {
+	return inspectUnixFSTree(ctx, ws, name, rootRef, symlinkPolicyAsStored)
+}
+
+// inspectUnixFSTree reads and hashes the tree at rootRef, applying policy to its
+// symlinks.
+func inspectUnixFSTree(
+	ctx context.Context,
+	ws world.WorldState,
+	name string,
+	rootRef *block.BlockRef,
+	policy symlinkPolicy,
+) (*TreeManifest, error) {
 	// Require a valid WorldState and non-empty root BlockRef.
 	if ws == nil {
 		return nil, errors.Wrap(ErrOutputUnreadable, "world state is nil")
@@ -76,7 +100,6 @@ func InspectUnixFSTree(
 	}
 
 	// Walk and hash every entry under rootRef inside a single storage read scope.
-	policy := symlinkPolicyForArtifact(name)
 	var entries []ArtifactEntry
 	var totalBytes int64
 	err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {

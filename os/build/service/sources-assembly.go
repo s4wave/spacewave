@@ -1,27 +1,18 @@
 package os_build_service
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
-	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
-	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
-	"github.com/s4wave/spacewave/db/unixfs"
-	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
-	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
-	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -496,7 +487,7 @@ func attachHandoffOutputsToSnapshot(
 			return errors.Wrapf(err, "resolve verified handoff UnixFS root ref for role %s", role)
 		}
 		artName := handoffRoleArtifactPrefix + string(role)
-		verifiedTree, verr := inspectHandoffRoleTree(ctx, childWS, artName, ref)
+		verifiedTree, verr := os_build.InspectHandoffTree(ctx, childWS, artName, ref)
 		if verr != nil {
 			return errors.Wrapf(verr, "verify handoff UnixFS tree for role %s", role)
 		}
@@ -564,145 +555,6 @@ func resolveVerifiedHandoffRootRef(
 	return block.UnmarshalBlockRefB58(st.UnixFSRootRef)
 }
 
-// inspectHandoffRoleTree walks a verified handoff role UnixFS tree at rootRef
-// inside childWS, reading symlinks via child.Readlink(ctx, "") so real rootfs
-// symlinks (for example bin/sh -> /usr/bin/dash) inspect cleanly.
-func inspectHandoffRoleTree(
-	ctx context.Context,
-	childWS world.WorldState,
-	name string,
-	rootRef *block.BlockRef,
-) (*os_build.TreeManifest, error) {
-	// Walk every directory, file, and symlink entry beneath rootRef.
-	var entries []os_build.ArtifactEntry
-	var totalBytes int64
-	err := childWS.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
-		// Start over on a replay.
-		entries, totalBytes = nil, 0
-
-		// Open a read-only UnixFS directory cursor at rootRef.
-		treeCs := cs.Clone()
-		treeCs.SetRootRef(rootRef)
-		treeFS := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, treeCs, nil)
-		defer treeFS.Release()
-		handle, herr := unixfs.NewFSHandle(treeFS)
-		if herr != nil {
-			return herr
-		}
-		defer handle.Release()
-		return walkHandoffUnixFSTree(ctx, handle, "", &entries, &totalBytes)
-	})
-	if err != nil {
-		return nil, errors.Wrapf(os_build.ErrOutputUnreadable, "read handoff role tree %q: %v", name, err)
-	}
-
-	// Sort entries deterministically and compute the canonical manifest digest.
-	slices.SortFunc(entries, func(a, b os_build.ArtifactEntry) int {
-		return cmp.Compare(a.Path, b.Path)
-	})
-	h := sha256.New()
-	for _, e := range entries {
-		_, _ = h.Write([]byte(
-			e.Path + "\x00" +
-				strconv.FormatInt(e.Size, 10) + "\x00" +
-				strconv.FormatUint(uint64(e.Mode), 8) + "\x00" +
-				e.SHA256 + "\x00" +
-				e.SymlinkTarget + "\x00",
-		))
-	}
-	return &os_build.TreeManifest{
-		Name:       name,
-		RootRef:    rootRef.MarshalString(),
-		EntryCount: len(entries),
-		TotalBytes: totalBytes,
-		Digest:     hex.EncodeToString(h.Sum(nil)),
-		Entries:    entries,
-	}, nil
-}
-
-// walkHandoffUnixFSTree recursively reads directories, symlinks, and files under dir.
-func walkHandoffUnixFSTree(
-	ctx context.Context,
-	dir *unixfs.FSHandle,
-	prefix string,
-	out *[]os_build.ArtifactEntry,
-	totalBytes *int64,
-) error {
-	// Read directory entries before recursing into children.
-	var dirents []unixfs.FSCursorDirent
-	if err := dir.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-		dirents = append(dirents, ent)
-		return nil
-	}); err != nil {
-		return err
-	}
-	for _, ent := range dirents {
-		name := ent.GetName()
-		rel := name
-		if prefix != "" {
-			rel = prefix + "/" + name
-		}
-		if ent.GetIsDirectory() {
-			child, err := dir.Lookup(ctx, name)
-			if err != nil {
-				return err
-			}
-			err = walkHandoffUnixFSTree(ctx, child, rel, out, totalBytes)
-			child.Release()
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		if ent.GetIsSymlink() {
-			child, err := dir.Lookup(ctx, name)
-			if err != nil {
-				return err
-			}
-			parts, isAbs, targetErr := child.Readlink(ctx, "")
-			child.Release()
-			if targetErr != nil {
-				return targetErr
-			}
-			target := strings.Join(parts, "/")
-			if isAbs {
-				target = "/" + target
-			}
-			*out = append(*out, os_build.ArtifactEntry{
-				Path:          rel,
-				Mode:          fs.ModeSymlink | 0o777,
-				SymlinkTarget: target,
-			})
-			continue
-		}
-		if ent.GetIsFile() {
-			f, err := unixfs_iofs.NewFS(ctx, dir).Open(name)
-			if err != nil {
-				return err
-			}
-			stat, statErr := f.Stat()
-			if statErr != nil {
-				_ = f.Close()
-				return statErr
-			}
-			h := sha256.New()
-			n, copyErr := io.Copy(h, f)
-			_ = f.Close()
-			if copyErr != nil {
-				return copyErr
-			}
-			*totalBytes += n
-			*out = append(*out, os_build.ArtifactEntry{
-				Path:   rel,
-				Size:   n,
-				Mode:   stat.Mode(),
-				SHA256: hex.EncodeToString(h.Sum(nil)),
-			})
-		}
-	}
-	return nil
-}
-
 // attachPersistedHandoffOutputs restores verified handoff role outputs from a
 // persisted BuildRunRecord onto rawSnap by re-verifying every persisted UnixFS
 // role tree inside childWS as authority, ensuring post-disposal and post-restart
@@ -740,7 +592,7 @@ func attachPersistedHandoffOutputs(
 		if err != nil {
 			return errors.Wrapf(err, "decode persisted handoff output %q", name)
 		}
-		verifiedTree, verr := inspectHandoffRoleTree(ctx, childWS, name, ref)
+		verifiedTree, verr := os_build.InspectHandoffTree(ctx, childWS, name, ref)
 		if verr != nil {
 			return errors.Wrapf(verr, "verify persisted handoff output %q", name)
 		}

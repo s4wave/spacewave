@@ -57,6 +57,10 @@ const (
 	// inside root_overlay/ so sandbox checkouts never create host-pointing
 	// absolute symlinks on disk (the caller replays selected overlays via hook).
 	symlinkPolicySkiffOSOverlayStripAbsolute
+	// symlinkPolicyAsStored accepts every readable target and reports it as
+	// stored. Inspection of system-source handoff trees uses it; promotion
+	// validates those trees with symlinkPolicyGuestRoot.
+	symlinkPolicyAsStored
 )
 
 // IsSkiffOSOverlayInputName reports whether inputName is a SkiffOS primary or
@@ -730,6 +734,8 @@ func validateSymlinkPartsWithPolicy(
 			return nil, false, false, err
 		}
 		return nodes, false, false, nil
+	case symlinkPolicyAsStored:
+		return parts, isAbs, false, nil
 	default:
 		nodes, err := validateSafeRelativeSymlinkParts(relPath, parts, isAbs)
 		if err != nil {
