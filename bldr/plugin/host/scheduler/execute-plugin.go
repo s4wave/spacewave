@@ -2,6 +2,7 @@ package plugin_host_scheduler
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"time"
 
@@ -254,8 +255,11 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 			// worker needs to spawn solely to call HandleWebPkgsViaPluginAssets.
 			// Supervise the registration controller with bounded backoff so a
 			// transient startup/reload error on the web plugin never leaves
-			// static web packages permanently unregistered.
-			if !args.serveAssets && manifest.GetEntrypoint() == "" {
+			// static web packages permanently unregistered. In a browser the
+			// web plugin looks packages up on the root scheduler's bus, where
+			// wpCtrl already serves them.
+			webPluginOnBus := runtime.GOOS == "js" && t.c.conf.GetInstanceKey() == ""
+			if !webPluginOnBus && !args.serveAssets && manifest.GetEntrypoint() == "" {
 				webAssetsConf := &web_plugin_handle_web_pkg_assets.Config{
 					WebPluginId:    "web",
 					HandlePluginId: pluginID,
