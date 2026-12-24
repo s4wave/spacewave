@@ -841,7 +841,7 @@ func (ss *session) handleUnlink(ctx context.Context, tag uint32, req *V86FsUnlin
 	if parent == nil {
 		return nil, unixfs_errors.ErrNotExist
 	}
-	err := parent.Remove(ctx, []string{req.GetName()}, time.Now())
+	err := parent.RemoveEntry(ctx, req.GetName(), time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -865,12 +865,7 @@ func (ss *session) handleRename(ctx context.Context, tag uint32, req *V86FsRenam
 	}
 
 	// Rename the source node into the new parent.
-	src, err := oldParent.Lookup(ctx, req.GetOldName())
-	if err != nil {
-		return nil, err
-	}
-	err = src.Rename(ctx, newParent, req.GetNewName(), time.Now())
-	src.Release()
+	err := oldParent.RenameEntry(ctx, req.GetOldName(), newParent, req.GetNewName(), time.Now())
 	if err != nil {
 		return nil, err
 	}

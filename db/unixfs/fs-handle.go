@@ -1064,7 +1064,60 @@ func (h *FSHandle) MknodWithContent(ctx context.Context, name string, nodeType F
 	})
 }
 
-// Remove removes entries from a directory.
+// RenameEntry moves the child name to destName in dest as rename(2) does: it
+// replaces a file or an empty directory there and returns ErrNotEmpty for a
+// directory with entries. Rename replaces any tree.
+//
+// An entry another writer adds between the check and the move is replaced with
+// the directory.
+func (h *FSHandle) RenameEntry(ctx context.Context, name string, dest *FSHandle, destName string, ts time.Time) error {
+	// Open the moved entry and check the one it replaces.
+	child, err := h.Lookup(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer child.Release()
+	if err := dest.checkEntryEmpty(ctx, destName); err != nil && !errors.Is(err, unixfs_errors.ErrNotExist) {
+		return err
+	}
+	return child.Rename(ctx, dest, destName, ts)
+}
+
+// RemoveEntry removes the child name as unlink(2) and rmdir(2) do: it returns
+// ErrNotExist when there is none and ErrNotEmpty for a directory with entries.
+// Remove deletes a whole tree and ignores missing names.
+//
+// An entry another writer adds between the check and the removal is removed with
+// the directory.
+func (h *FSHandle) RemoveEntry(ctx context.Context, name string, ts time.Time) error {
+	if err := h.checkEntryEmpty(ctx, name); err != nil {
+		return err
+	}
+	return h.Remove(ctx, []string{name}, ts)
+}
+
+// checkEntryEmpty returns ErrNotEmpty when the child name is a directory with
+// entries.
+func (h *FSHandle) checkEntryEmpty(ctx context.Context, name string) error {
+	// Open the child.
+	child, err := h.Lookup(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer child.Release()
+
+	// Fail at a directory's first entry.
+	nodeType, err := child.GetNodeType(ctx)
+	if err != nil || !nodeType.GetIsDirectory() {
+		return err
+	}
+	return child.ReaddirAll(ctx, 0, func(FSCursorDirent) error {
+		return unixfs_errors.ErrNotEmpty
+	})
+}
+
+// Remove removes entries from a directory. Removing a directory removes
+// everything below it.
 func (h *FSHandle) Remove(ctx context.Context, names []string, ts time.Time) error {
 	if len(names) == 0 {
 		return nil

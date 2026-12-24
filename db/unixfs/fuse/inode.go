@@ -306,22 +306,10 @@ func (i *Inode) Rename(ctx context.Context, req *fuse.RenameRequest, newDir fs.N
 		i.rfs.logFilesystemError(errors.New("rename called with unrecognized fs.Node type"))
 		return syscall.EINVAL
 	}
-	_ = toDir
-
-	// open a handle for the inode to move
-	mvNode, err := i.h.Lookup(ctx, req.OldName)
-	if err != nil {
-		i.rfs.logFilesystemError(err)
-		return UnixfsErrorToSyscall(err)
-	}
-
-	// Release the lookup handle when the rename finishes.
-	defer mvNode.Release()
 
 	// Rename the source entry and preserve its requested timestamp.
 	ts := time.Now()
-	tgtNode := toDir.h
-	if err := mvNode.Rename(ctx, tgtNode, req.NewName, ts); err != nil {
+	if err := i.h.RenameEntry(ctx, req.OldName, toDir.h, req.NewName, ts); err != nil {
 		i.rfs.logFilesystemError(err)
 		return UnixfsErrorToSyscall(err)
 	}
@@ -455,7 +443,7 @@ func (i *Inode) Open(
 // a directory (rmdir).
 func (i *Inode) Remove(ctx context.Context, req *fuse.RemoveRequest) error {
 	ts := time.Now()
-	err := i.h.Remove(ctx, []string{req.Name}, ts)
+	err := i.h.RemoveEntry(ctx, req.Name, ts)
 	if err != nil {
 		i.rfs.logFilesystemError(err)
 		err = UnixfsErrorToSyscall(err)

@@ -777,7 +777,7 @@ func (s *Server) handleUnlinkat(ctx context.Context, tag uint16, payload []byte)
 
 	// Remove the named directory entry.
 	now := time.Now()
-	if err := fid.handle.Remove(ctx, []string{name}, now); err != nil {
+	if err := fid.handle.RemoveEntry(ctx, name, now); err != nil {
 		return nil, err
 	}
 
@@ -808,16 +808,9 @@ func (s *Server) handleRenameat(ctx context.Context, tag uint16, payload []byte)
 		return nil, err
 	}
 
-	// Open the source entry for the rename.
-	src, err := oldDirFid.handle.Lookup(ctx, oldName)
-	if err != nil {
-		return nil, err
-	}
-	defer src.Release()
-
 	// Rename the source into the destination directory.
 	now := time.Now()
-	if err := src.Rename(ctx, newDirFid.handle, newName, now); err != nil {
+	if err := oldDirFid.handle.RenameEntry(ctx, oldName, newDirFid.handle, newName, now); err != nil {
 		return nil, err
 	}
 

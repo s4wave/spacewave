@@ -33,6 +33,8 @@ func UnixfsErrorToSyscall(err error) error {
 		return syscall.EINVAL
 	case errors.Is(err, unixfs_errors.ErrNotDirectory):
 		return syscall.ENOTDIR
+	case errors.Is(err, unixfs_errors.ErrNotEmpty):
+		return syscall.ENOTEMPTY
 	case errors.Is(err, unixfs_errors.ErrOutOfBounds):
 		return syscall.ERANGE
 	case errors.Is(err, unixfs_errors.ErrEmptyPath):

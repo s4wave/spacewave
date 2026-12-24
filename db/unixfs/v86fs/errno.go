@@ -32,13 +32,14 @@ const (
 
 // errno values (matching Linux errno.h).
 const (
-	enoent  = 2
-	eio     = 5
-	eexist  = 17
-	enotdir = 20
-	einval  = 22
-	erofs   = 30
-	enosys  = 38
+	enoent    = 2
+	eio       = 5
+	eexist    = 17
+	enotdir   = 20
+	einval    = 22
+	erofs     = 30
+	enosys    = 38
+	enotempty = 39
 )
 
 // errnoFromError maps a Go error to a v86fs errno value.
@@ -54,8 +55,13 @@ func errnoFromError(err error) uint32 {
 	if errors.Is(err, unixfs_errors.ErrExist) || errors.Is(err, fs.ErrExist) {
 		return eexist
 	}
+
+	// Map errors about the kind of entry and the mount.
 	if errors.Is(err, unixfs_errors.ErrNotDirectory) {
 		return enotdir
+	}
+	if errors.Is(err, unixfs_errors.ErrNotEmpty) {
+		return enotempty
 	}
 	if errors.Is(err, unixfs_errors.ErrReadOnly) {
 		return erofs

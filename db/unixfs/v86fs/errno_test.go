@@ -46,6 +46,11 @@ func TestErrnoFromError(t *testing.T) {
 			want: enotdir,
 		},
 		{
+			name: "unixfs not empty",
+			err:  unixfs_errors.ErrNotEmpty,
+			want: enotempty,
+		},
+		{
 			name: "unixfs read only",
 			err:  unixfs_errors.ErrReadOnly,
 			want: erofs,

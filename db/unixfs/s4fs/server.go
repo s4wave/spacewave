@@ -410,7 +410,7 @@ func (s *Server) handleUnlink(ctx context.Context, req Request, h *unixfs.FSHand
 	}
 
 	// Remove the child entry and release any cached child handle.
-	if err := h.Remove(ctx, []string{req.Name}, time.Now()); err != nil {
+	if err := h.RemoveEntry(ctx, req.Name, time.Now()); err != nil {
 		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
 	}
 	s.mtx.Lock()
@@ -470,21 +470,16 @@ func (s *Server) handleRename(ctx context.Context, req Request, h *unixfs.FSHand
 		return Response{ID: req.ID, Gen: req.Gen, Err: ErrINVAL, Cacheable: false}
 	}
 
-	// Resolve the destination parent handle and child being moved.
+	// Resolve the destination parent handle.
 	s.mtx.RLock()
 	newParent := s.inodes[uint64(req.Offset)]
 	s.mtx.RUnlock()
 	if newParent == nil {
 		return Response{ID: req.ID, Gen: req.Gen, Err: ErrNOENT, Cacheable: false}
 	}
-	child, err := h.Lookup(ctx, req.Name)
-	if err != nil {
-		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
-	}
-	defer child.Release()
 
 	// Perform the rename and update tracked child mappings.
-	if err := child.Rename(ctx, newParent, newName, time.Now()); err != nil {
+	if err := h.RenameEntry(ctx, req.Name, newParent, newName, time.Now()); err != nil {
 		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
 	}
 	s.mtx.Lock()
@@ -516,6 +511,9 @@ func mapError(err error) ErrCode {
 	}
 	if errors.Is(err, unixfs_errors.ErrNotDirectory) {
 		return ErrNOTDIR
+	}
+	if errors.Is(err, unixfs_errors.ErrNotEmpty) {
+		return ErrNOTEMPTY
 	}
 	if errors.Is(err, unixfs_errors.ErrReleased) {
 		return ErrSTALE

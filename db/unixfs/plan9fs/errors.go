@@ -50,6 +50,8 @@ func toErrno(err error) uint32 {
 		return EINVAL
 	case errors.Is(err, unixfs_errors.ErrNotDirectory):
 		return ENOTDIR
+	case errors.Is(err, unixfs_errors.ErrNotEmpty):
+		return ENOTEMPTY
 	case errors.Is(err, unixfs_errors.ErrOutOfBounds):
 		return ERANGE
 	case errors.Is(err, unixfs_errors.ErrEmptyPath):

@@ -51,6 +51,8 @@ const (
 	ErrINVAL ErrCode = 22
 	// ErrROFS indicates a mutating request was sent to a read-only mount.
 	ErrROFS ErrCode = 30
+	// ErrNOTEMPTY indicates a directory to remove or replace has entries.
+	ErrNOTEMPTY ErrCode = 39
 	// ErrSTALE indicates the inode or session generation is no longer valid.
 	ErrSTALE ErrCode = 116
 )

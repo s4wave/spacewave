@@ -34,6 +34,9 @@ var (
 	ErrReleased = errors.New("cursor or inode released")
 	// ErrNotDirectory is returned if mkdir on an inode that is not a directory.
 	ErrNotDirectory = errors.New("not a directory")
+	// ErrNotEmpty is returned if a mount removes or replaces a directory that has
+	// entries.
+	ErrNotEmpty = errors.New("directory not empty")
 	// ErrNotFile is returned if write or read on an inode that is not a file.
 	ErrNotFile = errors.New("not a file")
 	// ErrOutOfBounds indicates a directory index was out of bounds.
