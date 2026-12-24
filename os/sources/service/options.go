@@ -1,26 +1,14 @@
 package os_sources_service
 
 import (
-	"context"
 	"time"
 
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	"github.com/s4wave/spacewave/net/peer"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 	"github.com/sirupsen/logrus"
 )
-
-// Authorizer enforces SpaceResource caller binding and writer role checks on
-// every OSSourcesService RPC.
-type Authorizer interface {
-	// CheckCaller returns nil only for host-set callers or plugins bound to this Space.
-	CheckCaller(ctx context.Context) error
-	// CheckWriter returns nil only when this mounted Space holds writer or owner authority.
-	CheckWriter(ctx context.Context) error
-	// WriterPeerID returns the authenticated writer peer ID, or empty on read-only mounts.
-	WriterPeerID() peer.ID
-}
 
 // Options configures a Space-scoped OSSourcesService instance.
 type Options struct {
@@ -35,7 +23,7 @@ type Options struct {
 	// ParentWorldState reads pinned workspaces, Devices, and source trees from this Space.
 	ParentWorldState world.WorldState
 	// Authorizer enforces Space caller binding and writer authority.
-	Authorizer Authorizer
+	Authorizer os_space.Authorizer
 	// Provisioner creates and reopens isolated disposable child sub-Spaces.
 	Provisioner SubSpaceProvisioner
 	// Consent enforces local DevicePolicy approval for Bubblewrap execution.

@@ -671,7 +671,7 @@ func TestGitWorktreeImmutableWorkdirPinAndDriftRejection(t *testing.T) {
 		ExpectedWorkspaceRevision: 2,
 		Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:                 "device/builder-1",
-	}); err == nil || !strings.Contains(err.Error(), "pin mismatch") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrSourcePinMismatch.Error()) {
 		t.Fatalf("expected PlanBuild with stale workdir pin to fail with pin mismatch, got %v", err)
 	}
 
@@ -747,7 +747,7 @@ func TestSourcePinHardeningPackageTreesDuplicatesAndEnvDigest(t *testing.T) {
 		ExpectedWorkspaceRevision: 1,
 		Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:                 "device/builder-1",
-	}); err == nil || !strings.Contains(err.Error(), "unpinned") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrUnpinnedSource.Error()) {
 		t.Fatalf("expected unpinned package_trees to fail closed, got %v", err)
 	}
 
@@ -788,7 +788,7 @@ func TestSourcePinHardeningPackageTreesDuplicatesAndEnvDigest(t *testing.T) {
 		ExpectedWorkspaceRevision: 1,
 		Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:                 "device/builder-1",
-	}); err == nil || !strings.Contains(err.Error(), "unpinned") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrUnpinnedSource.Error()) {
 		t.Fatalf("expected duplicate source key with empty pin to fail unpinned, got %v", err)
 	}
 
@@ -809,7 +809,7 @@ func TestSourcePinHardeningPackageTreesDuplicatesAndEnvDigest(t *testing.T) {
 		ExpectedWorkspaceRevision: 1,
 		Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:                 "device/builder-1",
-	}); err == nil || !strings.Contains(err.Error(), "source pin mismatch") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrSourcePinMismatch.Error()) {
 		t.Fatalf("expected conflicting duplicate primary source pin to fail closed, got %v", err)
 	}
 
@@ -829,7 +829,7 @@ func TestSourcePinHardeningPackageTreesDuplicatesAndEnvDigest(t *testing.T) {
 		ExpectedWorkspaceRevision: 1,
 		Mode:                      os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:                 "device/builder-1",
-	}); err == nil || !strings.Contains(err.Error(), "pin mismatch") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrSourcePinMismatch.Error()) {
 		t.Fatalf("expected conflicting duplicate package_tree pin to fail closed, got %v", err)
 	}
 

@@ -9,9 +9,9 @@ import (
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	"github.com/s4wave/spacewave/net/peer"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // startupRecoveryTimeout bounds synchronous boot recovery before serving RPCs.
@@ -61,37 +61,6 @@ type SpaceRegistrarConfig struct {
 	DownloadFetcher DownloadFetcher
 }
 
-// spaceResourceAuthorizer enforces SpaceResource caller binding and writer
-// role checks on every OSBuildService RPC.
-type spaceResourceAuthorizer struct {
-	spaceRes *resource_space.SpaceResource
-}
-
-// CheckCaller enforces host-set or Space-bound plugin access.
-func (a *spaceResourceAuthorizer) CheckCaller(ctx context.Context) error {
-	return a.spaceRes.CheckSpaceCaller(ctx)
-}
-
-// CheckWriter enforces writable Space session and writer/owner role authority.
-func (a *spaceResourceAuthorizer) CheckWriter(ctx context.Context) error {
-	_, err := a.spaceRes.CheckSpaceWriter(ctx)
-	return err
-}
-
-// WriterPeerID returns the decoded session peer ID, or empty on read-only mounts.
-func (a *spaceResourceAuthorizer) WriterPeerID() peer.ID {
-	// Decode the mounted session peer ID when this Space is writable.
-	raw := a.spaceRes.GetSessionPeerID()
-	if raw == "" {
-		return ""
-	}
-	id, err := peer.IDB58Decode(raw)
-	if err != nil {
-		return ""
-	}
-	return id
-}
-
 // NewSpaceServiceRegistrar constructs a SpaceServiceRegistrar that registers
 // the authorized, pinned, Forge-Bubblewrap-isolated OSBuildService onto each
 // SpaceResource mux. It refuses registration when neither a sandbox
@@ -133,7 +102,7 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			ParentEngineID:            r.GetWorldEngineID(),
 			ParentEngine:              parentEngine,
 			ParentWorldState:          parentWS,
-			Authorizer:                &spaceResourceAuthorizer{spaceRes: r},
+			Authorizer:                os_space.NewAuthorizer(r),
 			Provisioner:               provisioner,
 			Consent:                   cfg.Consent,
 			SandboxRuntime:            cfg.Runtime,
@@ -177,6 +146,3 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 		return nil
 	}
 }
-
-// _ enforces Authorizer interface compliance at compile time.
-var _ Authorizer = (*spaceResourceAuthorizer)(nil)

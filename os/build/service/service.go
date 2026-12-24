@@ -15,37 +15,26 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
-	"github.com/s4wave/spacewave/net/peer"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/sirupsen/logrus"
 )
 
-// Authorizer enforces SpaceResource caller binding and writer role checks on
-// every OSBuildService RPC.
-type Authorizer interface {
-	// CheckCaller returns nil only for host-set callers or plugins bound to this Space.
-	CheckCaller(ctx context.Context) error
-	// CheckWriter returns nil only when this mounted Space holds writer or owner authority.
-	CheckWriter(ctx context.Context) error
-	// WriterPeerID returns the authenticated writer peer ID, or empty on read-only mounts.
-	WriterPeerID() peer.ID
-}
-
-// managedRun tracks one Space-scoped OS build run from PlanBuild through
-// terminal verification and optional promotion.
 // maxRetainedRuns caps completed run snapshots kept in Service.runs so repeated
 // PlanBuild calls cannot leak unbounded in-memory metadata.
 const maxRetainedRuns = 64
 
+// managedRun tracks one Space-scoped OS build run from PlanBuild through
+// terminal verification and optional promotion.
 type managedRun struct {
 	runID           string
 	plan            *os_build.Plan
 	planReq         *PlanBuildRequest
 	workspace       *os_workspace.SkiffOSWorkspace
-	device          *ApprovedDevice
+	device          *os_space.ApprovedDevice
 	clusterKey      string
 	runner          *os_build.Runner
 	graph           *os_build_showinfo.PackageGraph
@@ -72,7 +61,7 @@ type Service struct {
 	parentEngineID            string
 	parentEngine              world.Engine
 	parentWS                  world.WorldState
-	authorizer                Authorizer
+	authorizer                os_space.Authorizer
 	provisioner               SubSpaceProvisioner
 	consent                   forge_sandbox.PolicyConsent
 	showInfoEval              ShowInfoEvaluator
@@ -227,7 +216,7 @@ func (s *Service) planBuildAsWriter(ctx context.Context, req *PlanBuildRequest) 
 	}
 
 	// Validate the approved Space Device, Forge Worker bwrap backend, and local policy consent.
-	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
+	approvedDev, err := os_space.ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +392,7 @@ func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest
 	}
 
 	// Re-validate the approved Device and local sandbox consent before running.
-	if _, err := ValidateApprovedDevice(ctx, s.parentWS, run.device.DeviceKey, s.consent, s.parentSpaceID, s.hostPeerID()); err != nil {
+	if _, err := os_space.ValidateApprovedDevice(ctx, s.parentWS, run.device.DeviceKey, s.consent, s.parentSpaceID, s.hostPeerID()); err != nil {
 		s.persistRunFailure(run, err.Error())
 		s.publishDenied(run, err.Error(), "device_or_consent")
 		run.releaseRunSpace()
@@ -671,7 +660,7 @@ func (s *Service) PromoteArtifact(
 	if req == nil || strings.TrimSpace(req.GetRunId()) == "" {
 		return nil, errors.Wrap(ErrRunNotFound, "run_id is required")
 	}
-	targetKey, err := ValidateWorldObjectKey(req.GetTargetObjectKey())
+	targetKey, err := os_space.ValidateObjectKey(req.GetTargetObjectKey())
 	if err != nil {
 		return nil, err
 	}
@@ -710,7 +699,7 @@ func (s *Service) PromoteArtifact(
 	}
 	promoteSet := make(map[string]struct{}, len(rec.GetPromoteTargets()))
 	for _, tgt := range rec.GetPromoteTargets() {
-		if clean, verr := ValidateWorldObjectKey(tgt); verr == nil {
+		if clean, verr := os_space.ValidateObjectKey(tgt); verr == nil {
 			promoteSet[clean] = struct{}{}
 		}
 	}
@@ -780,7 +769,7 @@ func (s *Service) ListBuildRuns(ctx context.Context, req *ListBuildRunsRequest) 
 	}
 	var filterKey string
 	if raw := strings.TrimSpace(req.GetWorkspaceKey()); raw != "" {
-		cleanKey, err := ValidateWorldObjectKey(raw)
+		cleanKey, err := os_space.ValidateObjectKey(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -2029,7 +2018,7 @@ func validatePromoteTargets(raw []string) ([]string, map[string]struct{}, error)
 	out := make([]string, 0, len(raw))
 	set := make(map[string]struct{}, len(raw))
 	for _, item := range raw {
-		clean, err := ValidateWorldObjectKey(item)
+		clean, err := os_space.ValidateObjectKey(item)
 		if err != nil {
 			return nil, nil, err
 		}

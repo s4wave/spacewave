@@ -562,7 +562,7 @@ func TestB4CancelDuringAssemblyAndNonStaleStartErrorNoDeadlock(t *testing.T) {
 			RunId:                     planResp.GetSnapshot().GetRunId(),
 			PlanDigest:                planResp.GetSnapshot().GetPlanDigest(),
 			ExpectedWorkspaceRevision: 1,
-		}); err == nil || !strings.Contains(err.Error(), "unpinned") {
+		}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrUnpinnedSource.Error()) {
 			t.Fatalf("expected non-stale unpinned error from StartBuild, got %v", err)
 		}
 

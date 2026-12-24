@@ -9,6 +9,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // SpaceRegistrarConfig configures registration of the Space-scoped,
@@ -68,7 +69,7 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			ParentEngineID:    r.GetWorldEngineID(),
 			ParentEngine:      parentEngine,
 			ParentWorldState:  parentWS,
-			Authorizer:        &spaceResourceAuthorizer{spaceRes: r},
+			Authorizer:        os_space.NewAuthorizer(r),
 			Provisioner:       provisioner,
 			Consent:           cfg.Consent,
 			ToolRoot:          cfg.ToolRoot,

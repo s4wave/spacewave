@@ -12,6 +12,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/s4wave/spacewave/testbed"
 )
@@ -430,7 +431,7 @@ func TestSpaceResourceStreamCatalogLosslessAndUnaryOversize(t *testing.T) {
 		Logger:      tb.Logger,
 		WorldState:  tb.WorldState,
 		Engine:      os_kconfig.NewQEMUAuthoringFixture(),
-		Authorizer:  &spaceResourceAuthorizer{spaceRes: spaceRes},
+		Authorizer:  os_space.NewAuthorizer(spaceRes),
 		StagingRoot: filepath.Join(t.TempDir(), "stage2"),
 		ScratchRoot: filepath.Join(t.TempDir(), "scratch2"),
 	})

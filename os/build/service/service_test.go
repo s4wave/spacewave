@@ -369,7 +369,7 @@ func TestSecurityAndRefusalGuards(t *testing.T) {
 		WorkspaceKey: "os/workspace/badpin",
 		Mode:         os_build_service.BuildMode_BUILD_MODE_WHOLE,
 		DeviceKey:    "device/approved",
-	}); err == nil || !strings.Contains(err.Error(), "pin mismatch") {
+	}); err == nil || !strings.Contains(err.Error(), os_build_service.ErrSourcePinMismatch.Error()) {
 		t.Fatalf("expected source pin mismatch refusal, got %v", err)
 	}
 

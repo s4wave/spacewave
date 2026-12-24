@@ -30,6 +30,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
 	os_build "github.com/s4wave/spacewave/os/build"
+	os_space "github.com/s4wave/spacewave/os/space"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_forge_world "github.com/s4wave/spacewave/sdk/forge/world"
 	"github.com/sirupsen/logrus"
@@ -277,7 +278,7 @@ func StartLocalSandboxWorker(
 	childEngineID string,
 	childWS world.WorldState,
 	clusterKey string,
-	device *ApprovedDevice,
+	device *os_space.ApprovedDevice,
 	sender peer.ID,
 	runtime forge_sandbox.SandboxRuntime,
 	consent forge_sandbox.PolicyConsent,
@@ -419,7 +420,7 @@ func startChildWorkerAdmission(
 	childEngineID string,
 	workerPeerID peer.ID,
 	reg *forge_sandbox.Registry,
-	device *ApprovedDevice,
+	device *os_space.ApprovedDevice,
 ) (*s4wave_forge_world.WorkerAdmission, func(), error) {
 	// Construct the official WorkerAdmission bound to this child Worker peer and bwrap stopper.
 	milliCPU, memBytes := effectiveWorkerCapacity(device)
@@ -571,7 +572,7 @@ func formatRunSpaceName(runID string) string {
 // effectiveWorkerCapacity returns the bounded CPU and memory capacity for
 // device, substituting defaultWorkerMilliCPU and defaultWorkerMemoryBytes when
 // either field is zero.
-func effectiveWorkerCapacity(device *ApprovedDevice) (uint64, uint64) {
+func effectiveWorkerCapacity(device *os_space.ApprovedDevice) (uint64, uint64) {
 	// Fall back to production worker defaults whenever device leaves a bound zero.
 	milliCPU := uint64(defaultWorkerMilliCPU)
 	memBytes := uint64(defaultWorkerMemoryBytes)

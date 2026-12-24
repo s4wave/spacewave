@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/s4wave/spacewave/net/peer"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // CreateSourceSpaceRequest specifies the inputs required to provision an
@@ -18,7 +19,7 @@ type CreateSourceSpaceRequest struct {
 	// ClusterKey is the child Space Forge Cluster key.
 	ClusterKey string
 	// Device is the approved Space Device and Forge Worker metadata.
-	Device *ApprovedDevice
+	Device *os_space.ApprovedDevice
 	// Sender is the authenticated writer peer ID.
 	Sender peer.ID
 }

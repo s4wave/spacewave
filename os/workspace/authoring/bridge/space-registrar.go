@@ -3,7 +3,6 @@
 package os_workspace_authoring_bridge
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +13,9 @@ import (
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	"github.com/s4wave/spacewave/net/peer"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 	os_kconfig_sandbox "github.com/s4wave/spacewave/os/kconfig/sandbox"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -52,38 +51,6 @@ type SpaceRegistrarConfig struct {
 	// EngineFactory optionally constructs the per-Space os_kconfig.Engine in
 	// tests; production leaves this nil so os_kconfig_sandbox.Engine is always used.
 	EngineFactory func(spaceID string) os_kconfig.Engine
-}
-
-// spaceResourceAuthorizer enforces SpaceResource caller binding and writer
-// role checks on every WorkspaceAuthoringService RPC.
-type spaceResourceAuthorizer struct {
-	// spaceRes is the mounted SpaceResource owning this RPC mux.
-	spaceRes *resource_space.SpaceResource
-}
-
-// CheckCaller enforces host-set or Space-bound plugin access.
-func (a *spaceResourceAuthorizer) CheckCaller(ctx context.Context) error {
-	return a.spaceRes.CheckSpaceCaller(ctx)
-}
-
-// CheckWriter enforces writable Space session and writer/owner role authority.
-func (a *spaceResourceAuthorizer) CheckWriter(ctx context.Context) error {
-	_, err := a.spaceRes.CheckSpaceWriter(ctx)
-	return err
-}
-
-// WriterPeerID returns the decoded session peer ID, or empty on read-only mounts.
-func (a *spaceResourceAuthorizer) WriterPeerID() peer.ID {
-	// Decode the mounted session peer ID, returning empty on read-only or invalid values.
-	raw := a.spaceRes.GetSessionPeerID()
-	if raw == "" {
-		return ""
-	}
-	id, err := peer.IDB58Decode(raw)
-	if err != nil {
-		return ""
-	}
-	return id
 }
 
 // NewSpaceServiceRegistrar constructs a SpaceServiceRegistrar that registers
@@ -141,7 +108,7 @@ func NewSpaceServiceRegistrar(cfg SpaceRegistrarConfig) resource_space.SpaceServ
 			Logger:          r.GetLogger(),
 			WorldState:      ws,
 			Engine:          engine,
-			Authorizer:      &spaceResourceAuthorizer{spaceRes: r},
+			Authorizer:      os_space.NewAuthorizer(r),
 			SpaceID:         spaceID,
 			StagingRoot:     stagingRoot,
 			ScratchRoot:     scratchRoot,
@@ -206,6 +173,3 @@ func sanitizeSpaceSegment(spaceID string) string {
 	}
 	return b.String()
 }
-
-// _ is a type assertion.
-var _ Authorizer = (*spaceResourceAuthorizer)(nil)

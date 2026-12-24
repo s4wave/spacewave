@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/s4wave/spacewave/net/peer"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // CreateRunSpaceRequest describes the isolated disposable run sub-Space to
@@ -20,7 +21,7 @@ type CreateRunSpaceRequest struct {
 	// ClusterKey is the Forge Cluster object key inside the disposable sub-Space.
 	ClusterKey string
 	// Device holds the validated, approved Space Device and Forge Worker metadata.
-	Device *ApprovedDevice
+	Device *os_space.ApprovedDevice
 	// ReadInputs lists exact parent Space object keys granted for read-only copy.
 	ReadInputs map[string]struct{}
 	// PromoteTargets lists exact parent Space object keys pre-authorized for promotion.

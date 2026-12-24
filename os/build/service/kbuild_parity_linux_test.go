@@ -21,6 +21,7 @@ import (
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // TestRealBwrapShowInfoAndBoardInspectKbuildContractLinux verifies D5 and D6 in
@@ -80,7 +81,7 @@ func TestRealBwrapShowInfoAndBoardInspectKbuildContractLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := &ApprovedDevice{
+	dev := &os_space.ApprovedDevice{
 		DeviceKey:   "device/svc-kbuild",
 		WorkerKey:   workerKey,
 		MilliCPU:    4000,

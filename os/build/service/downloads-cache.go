@@ -24,6 +24,7 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -84,11 +85,11 @@ func ParseBuildrootHashContent(content []byte) map[string]string {
 		}
 		switch algo {
 		case "sha256":
-			if isValidHexLen(digest, 64) {
+			if os_workspace.IsLowerHex(digest, 64) {
 				out[filename] = digest
 			}
 		case "sha512":
-			if isValidHexLen(digest, 128) && out[filename] == "" {
+			if os_workspace.IsLowerHex(digest, 128) && out[filename] == "" {
 				out[filename] = digest
 			}
 		}
@@ -96,23 +97,9 @@ func ParseBuildrootHashContent(content []byte) map[string]string {
 	return out
 }
 
-// isValidHexLen reports whether s is a lowercase hexadecimal string of length n.
-func isValidHexLen(s string, n int) bool {
-	if len(s) != n {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 // isValidPinnedDigestHex reports whether s is a valid 64-hex SHA-256 or 128-hex SHA-512 digest.
 func isValidPinnedDigestHex(s string) bool {
-	return isValidHexLen(s, 64) || isValidHexLen(s, 128)
+	return os_workspace.IsLowerHex(s, 64) || os_workspace.IsLowerHex(s, 128)
 }
 
 // verifyPinnedArchiveDigest verifies raw against a 64-hex SHA-256 or 128-hex SHA-512 digest.
@@ -364,7 +351,7 @@ func resolveExistingDownloadsCacheKey(
 ) (string, error) {
 	// Honor an explicit downloads_cache_key first, else find the Space's shared cache object.
 	if trimmed := strings.TrimSpace(explicitKey); trimmed != "" {
-		return ValidateWorldObjectKey(trimmed)
+		return os_space.ValidateObjectKey(trimmed)
 	}
 	keys, err := world_types.ListObjectsWithType(ctx, parentWS, downloadsCacheTypeID)
 	if err != nil {

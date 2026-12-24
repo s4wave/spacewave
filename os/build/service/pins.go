@@ -33,6 +33,7 @@ import (
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_showinfo "github.com/s4wave/spacewave/os/build/showinfo"
 	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -102,7 +103,7 @@ func ResolvePinnedWorkspace(
 	if parentWS == nil || req == nil {
 		return nil, errors.Wrap(os_build.ErrInvalidSpec, "parent world state and plan request are required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +461,7 @@ func resolveWorkspaceSources(
 	seenPins := make(map[string]string)
 	addSource := func(name, rawKey, rawPin string) error {
 		// Validate the World key and verify pin consistency on duplicate references.
-		key, err := ValidateWorldObjectKey(rawKey)
+		key, err := os_space.ValidateObjectKey(rawKey)
 		if err != nil {
 			return err
 		}
@@ -504,7 +505,7 @@ func resolveWorkspaceSources(
 	switch EffectiveDownloadsMode(ws) {
 	case os_workspace.DownloadsMode_DOWNLOADS_MODE_FIXED_SNAPSHOT:
 		if dlKeyRaw != "" {
-			dlKey, err := ValidateWorldObjectKey(dlKeyRaw)
+			dlKey, err := os_space.ValidateObjectKey(dlKeyRaw)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -567,7 +568,7 @@ func resolveWorkspaceSources(
 			continue
 		}
 		keyPart, pinPart := splitOptionalPin(trimmed)
-		key, err := ValidateWorldObjectKey(keyPart)
+		key, err := os_space.ValidateObjectKey(keyPart)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -626,7 +627,7 @@ func verifyWorldSourcePin(
 	if pin == "" {
 		return ResolvedInput{}, errors.Wrapf(ErrUnpinnedSource, "source %q requires an immutable pin", key)
 	}
-	if !isCleanPinToken(pin) {
+	if !os_space.IsCleanPin(pin) {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "source %q has malformed pin %q", key, rawPin)
 	}
 
@@ -651,7 +652,7 @@ func verifyWorldSourcePin(
 	// Verify the pin according to the concrete Space World object type.
 	switch {
 	case objType == git_world.GitRepoTypeID:
-		normPin, err := verifyGitRepoCommitPin(ctx, parentWS, key, pin)
+		normPin, err := os_space.VerifyCommitPin(ctx, parentWS, key, pin)
 		if err != nil {
 			return ResolvedInput{}, err
 		}
@@ -662,7 +663,7 @@ func verifyWorldSourcePin(
 			return ResolvedInput{}, err
 		}
 		return ResolvedInput{Name: inputName, SourceKey: key, Kind: sourceKindGitWorktree, Pin: normPin, RootRef: workdirRoot, WorkdirRef: workdirRef}, nil
-	case isUnixFSObjectType(objType):
+	case os_space.IsUnixFSType(objType):
 		return verifyUnixFSSourcePin(inputName, key, pin, rootRef)
 	default:
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "source %q has unsupported type %q", key, objType)
@@ -677,12 +678,12 @@ func verifyUnixFSSourcePin(
 	rootRef *bucket.ObjectRef,
 ) (ResolvedInput, error) {
 	// Require rootRef to match a well-formed pin before admitting this UnixFS tree.
-	cleanPin, perr := validateBlockRefPin(pin)
+	cleanPin, perr := os_space.ValidateBlockRefPin(pin)
 	if perr != nil {
 		return ResolvedInput{}, errors.Wrapf(perr, "unixfs source %q", key)
 	}
 	ref := rootRef.GetRootRef()
-	canonical, matched := matchBlockRefPin(cleanPin, ref)
+	canonical, matched := os_space.MatchBlockRefPin(cleanPin, ref)
 	if !matched {
 		return ResolvedInput{}, errors.Wrapf(
 			ErrSourcePinMismatch,
@@ -705,7 +706,7 @@ func verifyPackageTreeObject(
 	pin string,
 ) (ResolvedInput, error) {
 	// Require an explicit well-formed immutable revision pin on every package_trees entry.
-	cleanPin, perr := validateBlockRefPin(pin)
+	cleanPin, perr := os_space.ValidateBlockRefPin(pin)
 	if perr != nil {
 		return ResolvedInput{}, errors.Wrapf(perr, "package tree %q", key)
 	}
@@ -715,7 +716,7 @@ func verifyPackageTreeObject(
 	if err != nil {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "lookup package tree type %q: %v", key, err)
 	}
-	if !isUnixFSObjectType(objType) {
+	if !os_space.IsUnixFSType(objType) {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "package tree %q has non-unixfs type %q", key, objType)
 	}
 
@@ -738,35 +739,11 @@ func verifyPackageTreeObject(
 	if ref == nil || ref.GetEmpty() {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "package tree %q has empty root ref", key)
 	}
-	matchedPin, matched := matchBlockRefPin(cleanPin, ref)
+	matchedPin, matched := os_space.MatchBlockRefPin(cleanPin, ref)
 	if !matched {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "package tree %q root %q != pin %q", key, ref.MarshalString(), cleanPin)
 	}
 	return ResolvedInput{Name: inputName, SourceKey: key, Kind: sourceKindUnixFS, Pin: matchedPin, RootRef: ref}, nil
-}
-
-// verifyGitRepoCommitPin confirms that a 40-char commit SHA exists inside the
-// Space World Git Repo stored at key.
-func verifyGitRepoCommitPin(ctx context.Context, parentWS world.WorldState, key, pin string) (string, error) {
-	// Require a valid 40-hex Git commit SHA before opening the repo.
-	normPin := strings.ToLower(strings.TrimSpace(pin))
-	if !isHexSHA40(normPin) {
-		return "", errors.Wrapf(ErrSourcePinMismatch, "git repo %q pin %q must be a 40-char commit SHA", key, pin)
-	}
-	_, _, err := git_world.AccessWorldObjectRepo(ctx, parentWS, key, false, nil, nil, nil, func(repo *git.Repository) error {
-		commit, cerr := repo.CommitObject(plumbing.NewHash(normPin))
-		if cerr != nil {
-			return errors.Wrapf(ErrSourcePinMismatch, "commit %s not found in repo %q: %v", normPin, key, cerr)
-		}
-		if commit.Hash.String() != normPin {
-			return errors.Wrapf(ErrSourcePinMismatch, "commit hash %s != %s", commit.Hash.String(), normPin)
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	return normPin, nil
 }
 
 // verifyGitWorktreePin verifies a Space Git Worktree strictly against its
@@ -779,7 +756,7 @@ func verifyGitWorktreePin(
 	pin string,
 ) (string, *unixfs_world.UnixfsRef, *block.BlockRef, error) {
 	// Resolve the Worktree's backing workdir UnixFS object reference and validate pin syntax.
-	cleanPin, perr := validateBlockRefPin(pin)
+	cleanPin, perr := os_space.ValidateBlockRefPin(pin)
 	if perr != nil {
 		return "", nil, nil, errors.Wrapf(perr, "worktree %q", key)
 	}
@@ -790,7 +767,7 @@ func verifyGitWorktreePin(
 	if workdirRef == nil || strings.TrimSpace(workdirRef.GetObjectKey()) == "" {
 		return "", nil, nil, errors.Wrapf(ErrSourcePinMismatch, "worktree %q has no checked-out workdir", key)
 	}
-	workdirKey, err := ValidateWorldObjectKey(workdirRef.GetObjectKey())
+	workdirKey, err := os_space.ValidateObjectKey(workdirRef.GetObjectKey())
 	if err != nil {
 		return "", nil, nil, errors.Wrapf(err, "worktree %q workdir key", key)
 	}
@@ -805,7 +782,7 @@ func verifyGitWorktreePin(
 	if typeErr != nil {
 		return "", nil, nil, errors.Wrapf(typeErr, "read workdir object type %q", workdirKey)
 	}
-	if !isUnixFSObjectType(workdirType) {
+	if !os_space.IsUnixFSType(workdirType) {
 		return "", nil, nil, errors.Wrapf(ErrSourcePinMismatch, "worktree %q workdir %q has non-unixfs type %q", key, workdirKey, workdirType)
 	}
 
@@ -828,7 +805,7 @@ func verifyGitWorktreePin(
 	if root == nil || root.GetEmpty() {
 		return "", nil, nil, errors.Wrapf(ErrSourcePinMismatch, "worktree %q workdir %q has empty root", key, workdirKey)
 	}
-	canonical, ok := matchBlockRefPin(cleanPin, root)
+	canonical, ok := os_space.MatchBlockRefPin(cleanPin, root)
 	if !ok {
 		return "", nil, nil, errors.Wrapf(
 			ErrSourcePinMismatch,
@@ -956,105 +933,12 @@ func writeFSIntoChildWorld(
 	return os_build.StoreFSAsWorldObject(ctx, childEngine, objKey, srcFS, ts)
 }
 
-// matchBlockRefPin checks whether pin matches ref's canonical string or hex digest.
-func matchBlockRefPin(pin string, ref *block.BlockRef) (string, bool) {
-	// Match canonical BlockRef string first, then raw hex hash digest.
-	trimmed := strings.TrimSpace(pin)
-	if trimmed == "" || ref == nil || ref.GetEmpty() {
-		return "", false
-	}
-	canonical := ref.MarshalString()
-	if trimmed == canonical {
-		return canonical, true
-	}
-	if digest := hex.EncodeToString(ref.GetHash().MarshalDigest()); digest != "" && strings.EqualFold(trimmed, digest) {
-		return canonical, true
-	}
-	return "", false
-}
-
 // splitOptionalPin separates "<key>@<pin>" into key and pin, or returns (raw, "").
 func splitOptionalPin(raw string) (string, string) {
 	if idx := strings.LastIndex(raw, "@"); idx >= 0 {
 		return strings.TrimSpace(raw[:idx]), strings.TrimSpace(raw[idx+1:])
 	}
 	return strings.TrimSpace(raw), ""
-}
-
-// isUnixFSObjectType reports whether objType names a content-addressed Space
-// World UnixFS tree type, rejecting live FSHostVolume objects.
-func isUnixFSObjectType(objType string) bool {
-	if objType == "" {
-		return false
-	}
-	fsType, err := unixfs_world.TypeIDToFSType(objType)
-	return err == nil && (fsType == unixfs_world.FSType_FSType_FS_NODE || fsType == unixfs_world.FSType_FSType_FS_OBJECT)
-}
-
-// isCleanPinToken reports whether s is a non-empty pin token free of
-// whitespace, control characters, path separators, and ref delimiters.
-func isCleanPinToken(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := range len(s) {
-		b := s[i]
-		if b <= 0x20 || b >= 0x7f || b == '/' || b == '\\' || b == '@' {
-			return false
-		}
-	}
-	return true
-}
-
-// isHexDigestPin reports whether s is an even-length hexadecimal hash digest
-// of at least 32 hex characters (128 bits).
-func isHexDigestPin(s string) bool {
-	if len(s) < 32 || len(s)%2 != 0 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
-			return false
-		}
-	}
-	return true
-}
-
-// validateBlockRefPin rejects empty, whitespace/control-contaminated, or
-// syntactically malformed UnixFS BlockRef/hex-digest pins before storage access.
-func validateBlockRefPin(raw string) (string, error) {
-	// Reject empty pins, whitespace, control characters, and path/ref delimiters.
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", errors.Wrap(ErrUnpinnedSource, "immutable UnixFS pin is required")
-	}
-	if !isCleanPinToken(trimmed) {
-		return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
-	}
-
-	// Accept either a valid non-empty base58 BlockRef or a hex hash digest.
-	if ref, err := block.UnmarshalBlockRefB58(trimmed); err == nil && ref != nil && ref.Validate(false) == nil {
-		return trimmed, nil
-	}
-	if isHexDigestPin(trimmed) {
-		return trimmed, nil
-	}
-	return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
-}
-
-// isHexSHA40 reports whether s is a 40-character hexadecimal Git commit SHA.
-func isHexSHA40(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // cleanRequiredOutputs deduplicates and trims required relative artifact paths.
@@ -1235,7 +1119,7 @@ func verifyDownloadsObject(
 	rawPin string,
 ) (ResolvedInput, error) {
 	// Require a non-empty, well-formed immutable pin before inspecting parentWS.
-	pin, perr := validateBlockRefPin(rawPin)
+	pin, perr := os_space.ValidateBlockRefPin(rawPin)
 	if perr != nil {
 		return ResolvedInput{}, errors.Wrapf(perr, "downloads source %q", key)
 	}
@@ -1253,7 +1137,7 @@ func verifyDownloadsObject(
 	if typeErr != nil {
 		return ResolvedInput{}, errors.Wrapf(typeErr, "read downloads source type %q", key)
 	}
-	if !isUnixFSObjectType(objType) {
+	if !os_space.IsUnixFSType(objType) {
 		return ResolvedInput{}, errors.Wrapf(ErrSourcePinMismatch, "downloads source %q has non-unixfs type %q", key, objType)
 	}
 
@@ -1268,7 +1152,7 @@ func verifyDownloadsObject(
 // deriveStepResources derives bounded step CPU, memory, and make -j job counts
 // from mode and dev's declared capacity without starving compiles at 512 MiB or
 // exceeding the Worker's admission envelope.
-func deriveStepResources(mode os_build.BuildMode, dev *ApprovedDevice) (uint64, uint64, int) {
+func deriveStepResources(mode os_build.BuildMode, dev *os_space.ApprovedDevice) (uint64, uint64, int) {
 	// Start from the approved Device's effective Worker capacity.
 	workerCPU, workerMem := effectiveWorkerCapacity(dev)
 	stepCPU := workerCPU
@@ -1288,7 +1172,7 @@ func deriveStepResources(mode os_build.BuildMode, dev *ApprovedDevice) (uint64, 
 
 // applyApprovedDeviceResources scales spec's CPU, memory, and make parallelism
 // to match dev's approved Worker capacity.
-func applyApprovedDeviceResources(spec *os_build.BuildSpec, dev *ApprovedDevice) {
+func applyApprovedDeviceResources(spec *os_build.BuildSpec, dev *os_space.ApprovedDevice) {
 	// Skip when spec is nil; otherwise apply mode-scoped capacity from dev.
 	if spec == nil {
 		return

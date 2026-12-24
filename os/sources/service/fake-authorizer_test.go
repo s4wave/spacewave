@@ -5,7 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/peer"
-	os_sources_service "github.com/s4wave/spacewave/os/sources/service"
+	os_space "github.com/s4wave/spacewave/os/space"
 )
 
 // fakeAuthorizer controls Space caller binding and writer authority in unit tests.
@@ -40,4 +40,4 @@ func (a *fakeAuthorizer) WriterPeerID() peer.ID {
 }
 
 // _ is a type assertion.
-var _ os_sources_service.Authorizer = (*fakeAuthorizer)(nil)
+var _ os_space.Authorizer = (*fakeAuthorizer)(nil)

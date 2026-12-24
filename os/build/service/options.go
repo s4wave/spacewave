@@ -8,6 +8,7 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 	"github.com/sirupsen/logrus"
 )
 
@@ -24,7 +25,7 @@ type Options struct {
 	// ParentWorldState reads saved workspaces, devices, and pinned sources from the parent Space.
 	ParentWorldState world.WorldState
 	// Authorizer enforces caller binding and writer authority (required; fails closed if nil).
-	Authorizer Authorizer
+	Authorizer os_space.Authorizer
 	// Provisioner creates and opens isolated disposable run sub-Spaces.
 	Provisioner SubSpaceProvisioner
 	// Consent enforces local DevicePolicy approval for Bubblewrap sandbox execution.

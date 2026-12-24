@@ -152,7 +152,7 @@ func (p *PinnedSpaceInput) Validate(required bool) error {
 	if err := ValidateRelativeSubpath(p.GetSubpath()); err != nil {
 		return err
 	}
-	if digest := strings.TrimSpace(p.GetExpectedSha256()); digest != "" && !isHexDigest64(digest) {
+	if digest := strings.TrimSpace(p.GetExpectedSha256()); digest != "" && !IsLowerHex(digest, 64) {
 		return errors.Wrapf(ErrInvalidObjectKey, "expected_sha256 %q must be 64 lowercase hex characters", digest)
 	}
 	return nil
@@ -474,18 +474,4 @@ func validateTargetProfileStrings(arch, abi, boot string) error {
 		}
 	}
 	return nil
-}
-
-// isHexDigest64 reports whether s is a 64-character lowercase hex SHA-256 digest.
-func isHexDigest64(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

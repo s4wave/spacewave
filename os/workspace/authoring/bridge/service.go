@@ -14,6 +14,7 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/s4wave/spacewave/net/peer"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	os_workspace_authoring "github.com/s4wave/spacewave/os/workspace/authoring"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -35,19 +36,6 @@ func pinnedKeyFromContext(ctx context.Context, wsKey string) pinnedSessionKey {
 		callerPeerID: strings.TrimSpace(objecttype.CallerFromContext(ctx).PeerID),
 		wsKey:        strings.TrimSpace(wsKey),
 	}
-}
-
-// Authorizer enforces Space-scoped caller binding and read/write authority on
-// every WorkspaceAuthoringService RPC.
-type Authorizer interface {
-	// CheckCaller verifies the caller is authorized to access this Space
-	// (host-set caller or plugin explicitly bound to this Space).
-	CheckCaller(ctx context.Context) error
-	// CheckWriter verifies the caller holds write authority in this Space.
-	CheckWriter(ctx context.Context) error
-	// WriterPeerID returns the session peer ID used to sign SaveWorkspaceOp
-	// commits, or empty when this mount is read-only.
-	WriterPeerID() peer.ID
 }
 
 // pinnedWorkspaceMeta records the verified Space World source pins associated
@@ -91,7 +79,7 @@ type Service struct {
 	// ws reads verified pinned sources and commits SaveWorkspaceOp in this Space.
 	ws world.WorldState
 	// auth enforces Space caller binding and writer authority.
-	auth Authorizer
+	auth os_space.Authorizer
 	// resolver checks out verified pinned Git Repo and UnixFS objects from ws.
 	resolver *WorldSourceResolver
 	// engine is the Forge-sandboxed os_kconfig.Engine passed to inner controllers.
@@ -164,7 +152,7 @@ func (s *Service) ImportProject(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
@@ -235,13 +223,13 @@ func (s *Service) PreviewLayers(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
 	for _, layer := range req.GetLayers() {
 		if key := strings.TrimSpace(layer.GetSourceObjectKey()); key != "" {
-			if _, kerr := ValidateWorldObjectKey(key); kerr != nil {
+			if _, kerr := os_space.ValidateObjectKey(key); kerr != nil {
 				return nil, errors.Wrapf(kerr, "layer %q source_object_key", layer.GetName())
 			}
 		}
@@ -275,7 +263,7 @@ func (s *Service) GetCatalog(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
@@ -315,7 +303,7 @@ func (s *Service) StreamCatalog(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return errors.Wrap(err, "invalid workspace_key")
 	}
@@ -345,7 +333,7 @@ func (s *Service) ResolveDraft(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
@@ -420,7 +408,7 @@ func (s *Service) SaveDraft(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
@@ -473,7 +461,7 @@ func (s *Service) WatchAuthoringState(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return errors.New("authoring bridge: workspace_key is required")
 	}
-	wsKey, err := ValidateWorldObjectKey(req.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(req.GetWorkspaceKey())
 	if err != nil {
 		return errors.Wrap(err, "invalid workspace_key")
 	}
@@ -890,11 +878,11 @@ func (s *Service) verifyDownloadsObject(
 	if s == nil || s.ws == nil {
 		return "", "", errors.New("authoring bridge: Space World state is required")
 	}
-	dlKey, err := ValidateWorldObjectKey(rawKey)
+	dlKey, err := os_space.ValidateObjectKey(rawKey)
 	if err != nil {
 		return "", "", errors.Wrap(err, "downloads_source_key")
 	}
-	pin, err := validateBlockRefPin(rawPin)
+	pin, err := os_space.ValidateBlockRefPin(rawPin)
 	if err != nil {
 		return "", "", errors.Wrapf(err, "downloads source %q", dlKey)
 	}
@@ -912,7 +900,7 @@ func (s *Service) verifyDownloadsObject(
 	if typeErr != nil {
 		return "", "", errors.Wrapf(typeErr, "read downloads source type %q", dlKey)
 	}
-	if !isUnixFSObjectType(objType) {
+	if !os_space.IsUnixFSType(objType) {
 		return "", "", errors.Wrapf(ErrSourcePinMismatch, "downloads source %q has non-unixfs type %q", dlKey, objType)
 	}
 
@@ -921,7 +909,7 @@ func (s *Service) verifyDownloadsObject(
 	if rootErr != nil {
 		return "", "", errors.Wrapf(rootErr, "read downloads source root ref %q", dlKey)
 	}
-	canonicalPin, matched := matchBlockRefPin(pin, rootRef.GetRootRef())
+	canonicalPin, matched := os_space.MatchBlockRefPin(pin, rootRef.GetRootRef())
 	if !matched {
 		return "", "", errors.Wrapf(
 			ErrSourcePinMismatch,
@@ -1098,17 +1086,17 @@ func validateWorkspaceSourceKeys(ws *os_workspace.SkiffOSWorkspace) error {
 		return nil
 	}
 	if key := strings.TrimSpace(ws.GetSkiffosSourceKey()); key != "" {
-		if _, err := ValidateWorldObjectKey(key); err != nil {
+		if _, err := os_space.ValidateObjectKey(key); err != nil {
 			return errors.Wrap(err, "skiffos_source_key")
 		}
 	}
 	if key := strings.TrimSpace(ws.GetBuildrootSourceKey()); key != "" {
-		if _, err := ValidateWorldObjectKey(key); err != nil {
+		if _, err := os_space.ValidateObjectKey(key); err != nil {
 			return errors.Wrap(err, "buildroot_source_key")
 		}
 	}
 	if key := strings.TrimSpace(ws.GetDownloadsSourceKey()); key != "" {
-		if _, err := ValidateWorldObjectKey(key); err != nil {
+		if _, err := os_space.ValidateObjectKey(key); err != nil {
 			return errors.Wrap(err, "downloads_source_key")
 		}
 	}
@@ -1116,7 +1104,7 @@ func validateWorkspaceSourceKeys(ws *os_workspace.SkiffOSWorkspace) error {
 	// Check every layer's optional source_object_key.
 	for _, layer := range ws.GetLayers() {
 		if key := strings.TrimSpace(layer.GetSourceObjectKey()); key != "" {
-			if _, err := ValidateWorldObjectKey(key); err != nil {
+			if _, err := os_space.ValidateObjectKey(key); err != nil {
 				return errors.Wrapf(err, "layer %q source_object_key", layer.GetName())
 			}
 		}

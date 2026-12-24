@@ -1,4 +1,4 @@
-package os_build_service
+package os_space
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 )
 
 // ApprovedDevice captures the verified Space Device and Forge Worker metadata
-// authorized to execute Bubblewrap-isolated OS build Tasks.
+// authorized to execute Bubblewrap-isolated OS Tasks.
 type ApprovedDevice struct {
 	// DeviceKey is the validated parent Space World object key for the Device.
 	DeviceKey string
@@ -27,40 +27,6 @@ type ApprovedDevice struct {
 	MilliCPU uint64
 	// MemoryBytes is the declared memory capacity in bytes.
 	MemoryBytes uint64
-}
-
-// ValidateWorldObjectKey checks that raw is a clean Space World object key and
-// never a host filesystem path, URI, home shortcut, Windows drive, or dot
-// traversal sequence.
-func ValidateWorldObjectKey(raw string) (string, error) {
-	// Reject empty keys, NUL bytes, backslashes, leading host prefixes, and URIs.
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", errors.Wrap(ErrHostPathDenied, "empty world object key")
-	}
-	if strings.ContainsRune(trimmed, '\x00') || strings.ContainsRune(trimmed, '\\') {
-		return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-	}
-	if strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "~") || strings.HasPrefix(trimmed, ".") {
-		return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-	}
-	if strings.Contains(trimmed, "://") || strings.HasPrefix(strings.ToLower(trimmed), "file:") {
-		return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-	}
-	if len(trimmed) >= 2 && isASCIIAlpha(trimmed[0]) && trimmed[1] == ':' {
-		return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-	}
-	if strings.HasSuffix(trimmed, "/") {
-		return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-	}
-
-	// Ensure every slash-separated path segment is non-empty and free of dot traversal.
-	for seg := range strings.SplitSeq(trimmed, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return "", errors.Wrapf(ErrHostPathDenied, "%q", trimmed)
-		}
-	}
-	return trimmed, nil
 }
 
 // ValidateApprovedDevice looks up deviceKey in parentWS, enforces Device setup
@@ -79,7 +45,7 @@ func ValidateApprovedDevice(
 	if parentWS == nil {
 		return nil, errors.Wrap(ErrDeviceNotApproved, "parent world state is required")
 	}
-	cleanKey, err := ValidateWorldObjectKey(deviceKey)
+	cleanKey, err := ValidateObjectKey(deviceKey)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +94,7 @@ func ValidateApprovedDevice(
 	if workerKey == "" {
 		return nil, errors.Wrapf(ErrDeviceNotApproved, "device %q forge-worker capability has no worker object key", cleanKey)
 	}
-	if _, err := ValidateWorldObjectKey(workerKey); err != nil {
+	if _, err := ValidateObjectKey(workerKey); err != nil {
 		return nil, errors.Wrapf(ErrDeviceNotApproved, "device %q invalid worker key: %v", cleanKey, err)
 	}
 
@@ -175,9 +141,4 @@ func selectApprovedBwrapWorker(dev *s4wave_device.Device) *s4wave_device.DeviceC
 		return cap
 	}
 	return nil
-}
-
-// isASCIIAlpha reports whether b is an ASCII letter.
-func isASCIIAlpha(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }

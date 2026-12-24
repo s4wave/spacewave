@@ -31,6 +31,7 @@ import (
 	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
 	"github.com/s4wave/spacewave/net/peer"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/s4wave/spacewave/testbed"
 )
@@ -574,7 +575,7 @@ func TestSpaceScopedBridgeDeniedPaths(t *testing.T) {
 		BindingKey: "space-engine-other",
 		HostSet:    false,
 	})
-	spaceAuth := &spaceResourceAuthorizer{spaceRes: plainSpace}
+	spaceAuth := os_space.NewAuthorizer(plainSpace)
 	guardedSvc := NewService(Options{
 		Logger:      tb.Logger,
 		WorldState:  tb.WorldState,

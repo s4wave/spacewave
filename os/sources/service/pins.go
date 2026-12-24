@@ -28,6 +28,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
 
@@ -183,7 +184,7 @@ func VerifyPinnedSpaceInput(
 	if parentWS == nil || in == nil {
 		return nil, errors.Wrap(ErrUnpinnedSource, "pinned Space input is required")
 	}
-	cleanKey, err := ValidateWorldObjectKey(in.GetObjectKey())
+	cleanKey, err := os_space.ValidateObjectKey(in.GetObjectKey())
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +219,7 @@ func VerifyPinnedSpaceInput(
 	expSHA := strings.ToLower(strings.TrimSpace(in.GetExpectedSha256()))
 	switch {
 	case objType == git_world.GitRepoTypeID:
-		normPin, err := verifyGitRepoCommitPin(ctx, parentWS, cleanKey, pin)
+		normPin, err := os_space.VerifyCommitPin(ctx, parentWS, cleanKey, pin)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +246,7 @@ func VerifyPinnedSpaceInput(
 			WorkdirObjectRef: workdirObjRef,
 			RepoObjectKey:    repoKey,
 		}, nil
-	case isUnixFSObjectType(objType):
+	case os_space.IsUnixFSType(objType):
 		canonical, ref, err := verifyUnixFSSourcePin(cleanKey, pin, rootRef)
 		if err != nil {
 			return nil, err
@@ -463,7 +464,7 @@ func verifyUnixFSSourcePin(
 	rootRef *bucket.ObjectRef,
 ) (string, *block.BlockRef, error) {
 	ref := rootRef.GetRootRef()
-	canonical, matched := matchBlockRefPin(pin, ref)
+	canonical, matched := os_space.MatchBlockRefPin(pin, ref)
 	if !matched {
 		return "", nil, errors.Wrapf(
 			ErrSourcePinMismatch,
@@ -474,31 +475,6 @@ func verifyUnixFSSourcePin(
 		)
 	}
 	return canonical, ref.CloneVT(), nil
-}
-
-// verifyGitRepoCommitPin confirms that a 40-char commit SHA exists inside repoKey.
-func verifyGitRepoCommitPin(ctx context.Context, parentWS world.WorldState, key, pin string) (string, error) {
-	// Enforce 40-char lowercase hex commit SHA syntax before opening repoKey.
-	normPin := strings.ToLower(strings.TrimSpace(pin))
-	if !isHexSHA40(normPin) {
-		return "", errors.Wrapf(ErrSourcePinMismatch, "git repo %q pin %q must be a 40-char commit SHA", key, pin)
-	}
-
-	// Verify commit normPin exists inside the Space Git repository.
-	_, _, err := git_world.AccessWorldObjectRepo(ctx, parentWS, key, false, nil, nil, nil, func(repo *git.Repository) error {
-		commit, cerr := repo.CommitObject(plumbing.NewHash(normPin))
-		if cerr != nil {
-			return errors.Wrapf(ErrSourcePinMismatch, "commit %s not found in repo %q: %v", normPin, key, cerr)
-		}
-		if commit.Hash.String() != normPin {
-			return errors.Wrapf(ErrSourcePinMismatch, "commit hash %s != %s", commit.Hash.String(), normPin)
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	return normPin, nil
 }
 
 // verifyGitWorktreePin verifies a Space Git Worktree's clean HEAD commit SHA
@@ -555,7 +531,7 @@ func verifyGitWorktreePin(
 
 	// Match immutable workdir root ref pins directly, or require a clean worktree for HEAD SHA pins.
 	trimmed := strings.TrimSpace(pin)
-	if canonical, ok := matchBlockRefPin(trimmed, rootClone); ok {
+	if canonical, ok := os_space.MatchBlockRefPin(trimmed, rootClone); ok {
 		return canonical, workdirRef, objClone, "", nil
 	}
 	if headHash != "" && strings.EqualFold(trimmed, headHash) {
@@ -630,40 +606,4 @@ func lookupWorktreeRepoKey(ctx context.Context, parentWS world.WorldState, workt
 		return "", errors.New("invalid git/repo quad target")
 	}
 	return repoKey, nil
-}
-
-// matchBlockRefPin checks whether pin matches ref's canonical string or hex hash digest.
-func matchBlockRefPin(pin string, ref *block.BlockRef) (string, bool) {
-	// Match canonical BlockRef string first, then raw hex digest.
-	trimmed := strings.TrimSpace(pin)
-	if trimmed == "" || ref == nil || ref.GetEmpty() {
-		return "", false
-	}
-	canonical := ref.MarshalString()
-	if trimmed == canonical {
-		return canonical, true
-	}
-	if digest := hex.EncodeToString(ref.GetHash().MarshalDigest()); digest != "" && strings.EqualFold(trimmed, digest) {
-		return canonical, true
-	}
-	return "", false
-}
-
-// isUnixFSObjectType reports whether objType is a Space World UnixFS tree type.
-func isUnixFSObjectType(objType string) bool {
-	return objType == unixfs_block.FSNodeTypeID || objType == unixfs_block.FSObjectTypeID
-}
-
-// isHexSHA40 reports whether s is a 40-character lowercase hex commit SHA.
-func isHexSHA40(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

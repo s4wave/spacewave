@@ -29,6 +29,7 @@ import (
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
+	os_space "github.com/s4wave/spacewave/os/space"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_forge_world "github.com/s4wave/spacewave/sdk/forge/world"
 	"github.com/sirupsen/logrus"
@@ -254,7 +255,7 @@ func StartLocalSandboxWorker(
 	childEngineID string,
 	childWS world.WorldState,
 	clusterKey string,
-	device *ApprovedDevice,
+	device *os_space.ApprovedDevice,
 	sender peer.ID,
 	runtime forge_sandbox.SandboxRuntime,
 	consent forge_sandbox.PolicyConsent,
@@ -372,7 +373,7 @@ func startChildWorkerAdmission(
 	childEngineID string,
 	workerPeerID peer.ID,
 	reg *forge_sandbox.Registry,
-	device *ApprovedDevice,
+	device *os_space.ApprovedDevice,
 ) (*s4wave_forge_world.WorkerAdmission, func(), error) {
 	// Construct the official WorkerAdmission bound to this child Worker peer and bwrap stopper.
 	milliCPU := device.MilliCPU

@@ -3,27 +3,25 @@
 // isolated disposable run sub-Spaces executing Forge Sandbox builds.
 package os_build_service
 
-import "github.com/pkg/errors"
+import (
+	"github.com/pkg/errors"
+	os_space "github.com/s4wave/spacewave/os/space"
+)
 
 var (
-	// ErrAccessDenied is returned when caller binding, sandbox consent, or Space
-	// policy refuses a build RPC.
-	ErrAccessDenied = errors.New("os/build/service: access denied")
+	// ErrAccessDenied is os_space.ErrAccessDenied.
+	ErrAccessDenied = os_space.ErrAccessDenied
 	// ErrWriteDenied is returned when a read-only Space mount attempts a mutating
 	// build RPC such as PlanBuild, StartBuild, CancelBuildRun, or PromoteArtifact.
 	ErrWriteDenied = errors.New("os/build/service: write permission required")
-	// ErrHostPathDenied is returned when any request or workspace source key
-	// contains host filesystem path syntax instead of a Space World object key.
-	ErrHostPathDenied = errors.New("os/build/service: host filesystem paths are not allowed")
-	// ErrUnpinnedSource is returned when a workspace or source input lacks an
-	// immutable commit SHA, digest, or BlockRef pin.
-	ErrUnpinnedSource = errors.New("os/build/service: unpinned build source")
-	// ErrSourcePinMismatch is returned when a Space World source object's commit
-	// or root reference does not match the saved workspace pin.
-	ErrSourcePinMismatch = errors.New("os/build/service: source pin mismatch")
-	// ErrDeviceNotApproved is returned when the requested Device is missing,
-	// revoked, non-selectable, blocked by policy, or lacks approved bwrap support.
-	ErrDeviceNotApproved = errors.New("os/build/service: build device is unknown or not approved")
+	// ErrHostPathDenied is os_space.ErrHostPathDenied.
+	ErrHostPathDenied = os_space.ErrHostPathDenied
+	// ErrUnpinnedSource is os_space.ErrUnpinnedSource.
+	ErrUnpinnedSource = os_space.ErrUnpinnedSource
+	// ErrSourcePinMismatch is os_space.ErrSourcePinMismatch.
+	ErrSourcePinMismatch = os_space.ErrSourcePinMismatch
+	// ErrDeviceNotApproved is os_space.ErrDeviceNotApproved.
+	ErrDeviceNotApproved = os_space.ErrDeviceNotApproved
 	// ErrPlanStale is returned when the saved workspace or its pinned inputs
 	// changed after the build Plan froze.
 	ErrPlanStale = errors.New("os/build/service: build plan is stale")

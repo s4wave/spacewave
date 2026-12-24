@@ -53,14 +53,6 @@ func seedHostVolumeObject(t *testing.T, ctx context.Context, tb *testbed.Testbed
 // live FSHostVolume objects and malformed pins are rejected at source import,
 // ResolveDraft, and SaveDraft.
 func TestBridgeRejectsHostVolumeAndMalformedPinsAtSourceSolveSave(t *testing.T) {
-	// Verify isUnixFSObjectType admits content-addressed UnixFS and rejects FSHostVolume.
-	if !isUnixFSObjectType(unixfs_block.FSNodeTypeID) || !isUnixFSObjectType(unixfs_block.FSObjectTypeID) {
-		t.Fatal("expected content-addressed FSNode and FSObject types to be accepted")
-	}
-	if isUnixFSObjectType(unixfs_block.FSHostVolumeTypeID) {
-		t.Fatal("expected live FSHostVolume type to be rejected")
-	}
-
 	// Boot an in-memory Space World with a valid FSNode source, valid FSNode downloads, and a live FSHostVolume.
 	ctx := t.Context()
 	tb, err := testbed.Default(ctx)

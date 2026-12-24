@@ -17,6 +17,7 @@ import (
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_all "github.com/s4wave/spacewave/os/sources/all"
+	os_space "github.com/s4wave/spacewave/os/space"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	"github.com/sirupsen/logrus"
 )
@@ -38,7 +39,7 @@ type Service struct {
 	// parentWS reads workspaces, Devices, and pinned source objects.
 	parentWS world.WorldState
 	// authorizer enforces Space caller binding and writer/owner authority.
-	authorizer Authorizer
+	authorizer os_space.Authorizer
 	// provisioner creates and reopens isolated disposable child sub-Spaces.
 	provisioner SubSpaceProvisioner
 	// consent enforces local DevicePolicy approval for Bubblewrap execution.
@@ -441,7 +442,7 @@ func (s *Service) StageAndAssembleHandoff(
 	}
 
 	// Verify approved Device consent and load the saved workspace with optional staleness check.
-	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
+	approvedDev, err := os_space.ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
 	if err != nil {
 		return nil, err
 	}
@@ -752,7 +753,7 @@ func (s *Service) PromoteHandoff(
 		roleByProto[r.GetRole()] = r
 	}
 	for _, rt := range req.GetRoleTargets() {
-		targetKey, kerr := ValidateWorldObjectKey(rt.GetTargetObjectKey())
+		targetKey, kerr := os_space.ValidateObjectKey(rt.GetTargetObjectKey())
 		if kerr != nil {
 			return nil, kerr
 		}
@@ -773,7 +774,7 @@ func (s *Service) PromoteHandoff(
 	}
 	var firstTargetKey string
 	for _, rt := range req.GetRoleTargets() {
-		targetKey, _ := ValidateWorldObjectKey(rt.GetTargetObjectKey())
+		targetKey, _ := os_space.ValidateObjectKey(rt.GetTargetObjectKey())
 		roleSummary := roleByProto[rt.GetRole()]
 		ref, perr := promoteRoleTreeToParent(
 			ctx,
@@ -888,7 +889,7 @@ func (s *Service) loadSavedWorkspace(
 	rawKey string,
 ) (string, *os_workspace.SkiffOSWorkspace, error) {
 	// Reject host paths and look up the saved os/workspace object in parentWS.
-	wsKey, err := ValidateWorldObjectKey(rawKey)
+	wsKey, err := os_space.ValidateObjectKey(rawKey)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1273,7 +1274,7 @@ func clonePreservedDrafts(drafts []*os_workspace.PreservedProviderDraft) []*os_w
 func validatePromoteTargetKeys(rawKeys []string) (map[string]struct{}, error) {
 	set := make(map[string]struct{}, len(rawKeys))
 	for _, raw := range rawKeys {
-		clean, err := ValidateWorldObjectKey(raw)
+		clean, err := os_space.ValidateObjectKey(raw)
 		if err != nil {
 			return nil, errors.Wrap(err, "promote_targets")
 		}

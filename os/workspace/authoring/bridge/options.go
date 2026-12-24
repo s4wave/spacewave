@@ -5,6 +5,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/world"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
+	os_space "github.com/s4wave/spacewave/os/space"
 	"github.com/sirupsen/logrus"
 )
 
@@ -17,7 +18,7 @@ type Options struct {
 	// Engine evaluates Kconfig domains inside Forge Sandbox isolation.
 	Engine os_kconfig.Engine
 	// Authorizer enforces Space-scoped caller and writer checks.
-	Authorizer Authorizer
+	Authorizer os_space.Authorizer
 	// SpaceID identifies the owning Space so default staging and scratch roots
 	// remain strictly isolated per Space.
 	SpaceID string

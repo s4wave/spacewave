@@ -2,7 +2,6 @@ package os_workspace_authoring_bridge
 
 import (
 	"context"
-	"encoding/hex"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	unixfs_git "github.com/s4wave/spacewave/db/git/unixfs"
 	git_world "github.com/s4wave/spacewave/db/git/world"
@@ -24,6 +22,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
+	os_space "github.com/s4wave/spacewave/os/space"
 	"github.com/sirupsen/logrus"
 )
 
@@ -71,7 +70,7 @@ func (r *WorldSourceResolver) ResolveAndStage(ctx context.Context, ref SourceRef
 	if strings.TrimSpace(r.stagingRoot) == "" {
 		return nil, errors.New("authoring bridge: staging root is required")
 	}
-	key, err := ValidateWorldObjectKey(ref.ObjectKey)
+	key, err := os_space.ValidateObjectKey(ref.ObjectKey)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +78,7 @@ func (r *WorldSourceResolver) ResolveAndStage(ctx context.Context, ref SourceRef
 	if pin == "" {
 		return nil, errors.Wrapf(ErrUnpinnedSource, "source %q", key)
 	}
-	if !isCleanPinToken(pin) {
+	if !os_space.IsCleanPin(pin) {
 		return nil, errors.Wrapf(ErrSourcePinMismatch, "malformed source pin %q for %q", pin, key)
 	}
 
@@ -107,7 +106,7 @@ func (r *WorldSourceResolver) ResolveAndStage(ctx context.Context, ref SourceRef
 		return r.resolveGitRepo(ctx, key, pin)
 	case objType == git_world.WorktreeTypeID:
 		return r.resolveGitWorktree(ctx, key, pin)
-	case isUnixFSObjectType(objType):
+	case os_space.IsUnixFSType(objType):
 		return r.resolveUnixFS(ctx, key, pin, objType, rootRef)
 	default:
 		return nil, errors.Wrapf(ErrUnsupportedSourceType, "object %q has type %q", key, objType)
@@ -119,7 +118,7 @@ func (r *WorldSourceResolver) ResolveAndStage(ctx context.Context, ref SourceRef
 func (r *WorldSourceResolver) resolveGitRepo(ctx context.Context, key, pin string) (*ResolvedSource, error) {
 	// Require a full lowercase hex commit SHA so mutable branch names are refused.
 	normPin := strings.ToLower(strings.TrimSpace(pin))
-	if !isHexCommitSHA(normPin) {
+	if !os_space.IsCommitSHA(normPin) {
 		return nil, errors.Wrapf(ErrUnpinnedSource, "git repo %q requires 40-char commit SHA, got %q", key, pin)
 	}
 
@@ -200,10 +199,10 @@ func (r *WorldSourceResolver) resolveGitWorktree(ctx context.Context, key, pin s
 	if workdirRef == nil || strings.TrimSpace(workdirRef.GetObjectKey()) == "" {
 		return nil, errors.Wrapf(ErrSourceNotFound, "worktree %q has no checked-out workdir", key)
 	}
-	if _, perr := validateBlockRefPin(pin); perr != nil {
+	if _, perr := os_space.ValidateBlockRefPin(pin); perr != nil {
 		return nil, errors.Wrapf(perr, "worktree %q", key)
 	}
-	workdirKey, err := ValidateWorldObjectKey(workdirRef.GetObjectKey())
+	workdirKey, err := os_space.ValidateObjectKey(workdirRef.GetObjectKey())
 	if err != nil {
 		return nil, errors.Wrapf(err, "worktree %q workdir key", key)
 	}
@@ -242,7 +241,7 @@ func (r *WorldSourceResolver) resolveGitWorktree(ctx context.Context, key, pin s
 	}
 
 	// Pin strictly against the immutable workdir UnixFS BlockRef, refusing HEAD commit SHAs.
-	canonicalPin, matched := matchBlockRefPin(pin, workdirRootRef.GetRootRef())
+	canonicalPin, matched := os_space.MatchBlockRefPin(pin, workdirRootRef.GetRootRef())
 	if !matched {
 		return nil, errors.Wrapf(
 			ErrSourcePinMismatch,
@@ -301,13 +300,13 @@ func (r *WorldSourceResolver) resolveUnixFS(
 	rootRef *bucket.ObjectRef,
 ) (*ResolvedSource, error) {
 	// Verify the Space UnixFS root BlockRef matches the requested pin.
-	if _, perr := validateBlockRefPin(pin); perr != nil {
+	if _, perr := os_space.ValidateBlockRefPin(pin); perr != nil {
 		return nil, errors.Wrapf(perr, "unixfs %q", key)
 	}
 	if rootRef == nil || rootRef.GetRootRef().GetEmpty() {
 		return nil, errors.Wrapf(ErrSourceNotFound, "unixfs object %q has empty root", key)
 	}
-	canonicalPin, matched := matchBlockRefPin(pin, rootRef.GetRootRef())
+	canonicalPin, matched := os_space.MatchBlockRefPin(pin, rootRef.GetRootRef())
 	if !matched {
 		return nil, errors.Wrapf(ErrSourcePinMismatch, "unixfs %q root %q does not match pin %q", key, rootRef.GetRootRef().MarshalString(), pin)
 	}
@@ -553,67 +552,4 @@ func isVerifiedStage(baseDir, srcDir, expectedPin string) bool {
 		return false
 	}
 	return strings.TrimSpace(string(raw)) == expectedPin
-}
-
-// matchBlockRefPin compares pin against ref's canonical string and raw hex hash.
-func matchBlockRefPin(pin string, ref *block.BlockRef) (string, bool) {
-	// Match against the canonical BlockRef string first, then the raw hex digest.
-	trimmed := strings.TrimSpace(pin)
-	if trimmed == "" || ref == nil || ref.GetEmpty() {
-		return "", false
-	}
-	canonical := ref.MarshalString()
-	if trimmed == canonical {
-		return canonical, true
-	}
-	if digest := hex.EncodeToString(ref.GetHash().MarshalDigest()); digest != "" && strings.EqualFold(trimmed, digest) {
-		return canonical, true
-	}
-	return "", false
-}
-
-// validateBlockRefPin rejects empty, whitespace/control-contaminated, or
-// syntactically malformed UnixFS BlockRef/hex-digest pins before storage access.
-func validateBlockRefPin(raw string) (string, error) {
-	// Reject empty pins, whitespace, control characters, and path/ref delimiters.
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", errors.Wrap(ErrUnpinnedSource, "immutable UnixFS pin is required")
-	}
-	if !isCleanPinToken(trimmed) {
-		return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
-	}
-
-	// Accept either a valid non-empty base58 BlockRef or a hex hash digest.
-	if ref, err := block.UnmarshalBlockRefB58(trimmed); err == nil && ref != nil && ref.Validate(false) == nil {
-		return trimmed, nil
-	}
-	if isHexDigestPin(trimmed) {
-		return trimmed, nil
-	}
-	return "", errors.Wrapf(ErrSourcePinMismatch, "malformed UnixFS pin %q", raw)
-}
-
-// isUnixFSObjectType reports whether objType names a content-addressed Space
-// World UnixFS tree type, rejecting live FSHostVolume objects.
-func isUnixFSObjectType(objType string) bool {
-	if objType == "" {
-		return false
-	}
-	fsType, err := unixfs_world.TypeIDToFSType(objType)
-	return err == nil && (fsType == unixfs_world.FSType_FSType_FS_NODE || fsType == unixfs_world.FSType_FSType_FS_OBJECT)
-}
-
-// isHexCommitSHA reports whether s is a 40-character lowercase hex Git SHA.
-func isHexCommitSHA(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

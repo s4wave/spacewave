@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	os_build "github.com/s4wave/spacewave/os/build"
+	os_space "github.com/s4wave/spacewave/os/space"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
@@ -116,7 +117,7 @@ func (s *Service) SubmitPlanBuild(
 
 	// Load the saved workspace and verify expected_workspace_revision if specified.
 	planReq := req.GetPlan().CloneVT()
-	wsKey, err := ValidateWorldObjectKey(planReq.GetWorkspaceKey())
+	wsKey, err := os_space.ValidateObjectKey(planReq.GetWorkspaceKey())
 	if err != nil {
 		return nil, err
 	}
