@@ -751,8 +751,18 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 	if initState, err := soHost.GetHostState(ctx); err == nil {
 		initEpoch, hasKey = t.a.applyRendezvousState(sharedObjectID, so, initState)
 	}
-	defer t.a.rendezvous.Remove(sharedObjectID, so)
-	go t.a.watchMountedRendezvous(ctx, sharedObjectID, so, initEpoch, hasKey)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		t.a.watchMountedRendezvous(watchCtx, sharedObjectID, so, initEpoch, hasKey)
+	}()
+	defer func() {
+		// Join the watch first, since it could register the scope again.
+		stopWatch()
+		<-watchDone
+		t.a.rendezvous.Remove(sharedObjectID, so)
+	}()
 
 	// Publish readiness only while the local persistence owner remains active.
 	run.publish(sobject.NewSharedObjectReadyHealth(

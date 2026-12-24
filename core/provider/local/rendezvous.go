@@ -129,27 +129,23 @@ func (a *ProviderAccount) watchMountedRendezvous(ctx context.Context, soID strin
 		return
 	}
 	defer release()
-	state := states.GetValue()
 
 	// Re-extract the rendezvous key only when the current key epoch or local
-	// grant presence changes, skipping ordinary op commits.
+	// grant presence changes, skipping ordinary op commits. Compare the first
+	// state too, since the key may have rotated since the caller read lastEpoch.
+	state := states.GetValue()
 	for {
-		next, err := states.WaitValueChange(ctx, state, nil)
+		current := state.CurrentKeyEpoch()
+		hasGrant := current.FindGrant(so.localPid.String()) != nil
+		if state != nil && (current.GetEpoch() != lastEpoch || hasGrant != hadKey) {
+			lastEpoch, hadKey = a.applyRendezvousState(soID, so, state)
+		}
+
+		// Wait for the next state.
+		state, err = states.WaitValueChange(ctx, state, nil)
 		if err != nil {
 			return
 		}
-		state = next
-		current := next.CurrentKeyEpoch()
-		nextEpoch := uint64(0)
-		hasGrant := false
-		if current != nil {
-			nextEpoch = current.GetEpoch()
-			hasGrant = current.FindGrant(so.localPid.String()) != nil
-		}
-		if nextEpoch == lastEpoch && hasGrant == hadKey {
-			continue
-		}
-		lastEpoch, hadKey = a.applyRendezvousState(soID, so, next)
 	}
 }
 

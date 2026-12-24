@@ -22,6 +22,17 @@ func (a *ProviderAccount) GetRendezvousSet() *rendezvous.Set {
 	return a.rendezvous.Set()
 }
 
+// DropRendezvous removes so's rendezvous token.
+func (a *ProviderAccount) DropRendezvous(so *SharedObject) {
+	a.rendezvous.Remove(so.GetSharedObjectID(), so)
+}
+
+// WatchRendezvous watches so as a mount does that registered the token of
+// lastEpoch, until ctx ends.
+func (a *ProviderAccount) WatchRendezvous(ctx context.Context, so *SharedObject, lastEpoch uint64) {
+	a.watchMountedRendezvous(ctx, so.GetSharedObjectID(), so, lastEpoch, true)
+}
+
 // RetainsP2PPeer reports whether a keeps a link to the peer remote across P2P
 // sync restarts.
 func (a *ProviderAccount) RetainsP2PPeer(remote string) bool {

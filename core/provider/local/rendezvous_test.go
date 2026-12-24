@@ -95,6 +95,59 @@ func TestRendezvousUpdatesOnMountRotationAndUnmount(t *testing.T) {
 	}, "unmounting Space did not remove its token from rendezvous set")
 }
 
+// TestRendezvousWatchSeesEarlierRotation verifies that a mount registers the
+// current token when the key rotated between its first read of the state and the
+// start of its watch.
+func TestRendezvousWatchSeesEarlierRotation(t *testing.T) {
+	// Create and mount a Space.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, owner, _, releaseOwner := setupProviderAndSession(ctx, t)
+	defer releaseOwner()
+	spaceRef, err := owner.CreateSharedObject(ctx, "rendezvous-rewatch-space", &sobject.SharedObjectMeta{BodyType: "space"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceSO, relSpace, err := owner.MountSharedObject(ctx, spaceRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relSpace()
+
+	// Rotate the key and wait for the mount's own watch to follow.
+	host := spaceSO.(sobject.InviteHost)
+	state, err := host.GetSOHost().GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorEpoch := state.CurrentKeyEpoch().GetEpoch()
+	rotateSpaceKeyEpoch(ctx, t, spaceSO, host)
+	token := mustCurrentSOToken(ctx, t, spaceSO)
+	registered := func(set *rendezvous.Set) bool {
+		_, ok := set.Match(token)
+		return ok
+	}
+	waitRendezvousCondition(ctx, t, owner.GetRendezvousSet(), registered, "mount did not follow the rotation")
+
+	// Drop the token and watch again from the epoch before the rotation. Stop
+	// the watch before the Space unmounts.
+	mounted := spaceSO.(*provider_local.SharedObject)
+	owner.DropRendezvous(mounted)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		owner.WatchRendezvous(watchCtx, mounted, priorEpoch)
+	}()
+	defer func() {
+		stopWatch()
+		<-watchDone
+	}()
+
+	// The rotated token must return without another commit.
+	waitRendezvousCondition(ctx, t, owner.GetRendezvousSet(), registered, "the watch missed the earlier rotation")
+}
+
 // TestRendezvousRevocationTeardown verifies that removing a Space member rotates
 // the Space's SOKeyEpoch token out of RendezvousSet and triggers
 // SessionTransport.Reauthorize to close the member's live PathLAN UDP link and
@@ -228,25 +281,37 @@ func TestRendezvousRevocationTeardown(t *testing.T) {
 }
 
 // rotateSpaceKeyEpoch rotates so's SOKeyEpoch to the next epoch and applies
-// it to the Space's SOHost.
+// it to the Space's SOHost. It seals through the key bundles in the config
+// lineage, since hosting may have enrolled the owner's Session, whose peer ID
+// does not embed its key. That Session is a second owner, so the Space's own
+// RotateKeyEpoch would refuse.
 func rotateSpaceKeyEpoch(ctx context.Context, t *testing.T, so sobject.SharedObject, host sobject.InviteHost) {
 	t.Helper()
+
+	// Read the held config and register the key bundles of its lineage.
 	state, err := host.GetSOHost().GetHostState(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, nextEpoch, err := sobject.RotateTransformKey(
-		host.GetPrivKey(),
-		so.GetSharedObjectID(),
-		state.GetConfig().GetParticipants(),
-		state.CurrentKeyEpoch().GetEpoch(),
-		state.GetConfig().GetConfigChainSeqno(),
+	lineage, err := host.GetSOHost().ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := peer.NewMemoryKeyResolver()
+	if err := sobject.RegisterConfigChainBundles(resolver, lineage); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seal the next epoch for every reader and merge it into the held state.
+	soID := so.GetSharedObjectID()
+	_, nextEpoch, err := sobject.PlanOwnerKeyRotation(
+		host.GetPrivKey(), resolver, soID, state.GetConfig(), state.CurrentKeyEpoch().GetEpoch(),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := host.GetSOHost().UpdateSOState(ctx, func(st *sobject.SOState) error {
-		return st.MergeKeyEpochs(so.GetSharedObjectID(), []*sobject.SOKeyEpoch{nextEpoch})
+		return st.MergeKeyEpochs(soID, []*sobject.SOKeyEpoch{nextEpoch})
 	}); err != nil {
 		t.Fatal(err)
 	}
