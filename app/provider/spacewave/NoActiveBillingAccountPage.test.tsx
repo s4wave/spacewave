@@ -1,6 +1,7 @@
 import { CLOUD_OFFER } from './pricing.js'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
 import { NoActiveBillingAccountPage } from './NoActiveBillingAccountPage.js'
 
@@ -246,6 +247,38 @@ describe('NoActiveBillingAccountPage', () => {
     await flushAsync()
 
     expect(mockNavigateSession).toHaveBeenCalledWith({ path: 'setup' })
+  })
+
+  it('reopens a blocked checkout and offers a new one after it is canceled', async () => {
+    mockCreateCheckoutSession.mockResolvedValue({
+      checkoutUrl: 'https://checkout.stripe.com/test',
+      status: CheckoutStatus.CheckoutStatus_PENDING,
+    })
+    vi.mocked(window.open).mockReturnValueOnce(null)
+
+    // The browser blocks the window, so the page offers a button at once.
+    const { rerender } = render(<NoActiveBillingAccountPage />)
+    fireEvent.click(screen.getByText('Activate'))
+    await flushAsync()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Subscribe for $8/month' }),
+    )
+    await flushAsync()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Continue with Stripe' }),
+    )
+    expect(window.open).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Continue with Stripe')).toBeNull()
+
+    streamingValue = { status: CheckoutStatus.CheckoutStatus_CANCELED }
+    rerender(<NoActiveBillingAccountPage />)
+    await flushAsync()
+
+    expect(
+      screen.getByText('Checkout was canceled. You can try again.'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/^Activating subscription/)).toBeNull()
+    expect(mockNavigateSession).not.toHaveBeenCalled()
   })
 
   it('assigns an already-active billing account instead of opening checkout', async () => {

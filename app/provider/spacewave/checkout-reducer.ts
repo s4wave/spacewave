@@ -27,6 +27,8 @@ export type CheckoutAction =
   | { type: 'checkout_error'; error: string }
   | { type: 'show_retry' }
   | { type: 'popup_blocked' }
+  | { type: 'checkout_reopened' }
+  | { type: 'checkout_completed' }
   | { type: 'checkout_ended'; status: CheckoutStatus }
   | { type: 'reset' }
 
@@ -56,6 +58,17 @@ export function checkoutReducer(
       return { ...state, showRetry: true }
     case 'popup_blocked':
       return { ...state, showRetry: true, loading: false }
+    case 'checkout_reopened':
+      return { ...state, showRetry: false }
+    case 'checkout_completed':
+      return {
+        ...state,
+        loading: false,
+        showRetry: false,
+        polling: false,
+        checkoutUrl: '',
+        error: null,
+      }
     case 'checkout_ended':
       return {
         ...state,
