@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	"github.com/tidwall/btree"
 )
@@ -18,6 +19,9 @@ type RemoteResourceClient struct {
 	bcast broadcast.Broadcast
 	// clientID identifies this immutable generation.
 	clientID uint32
+	// caller is the plugin that opened this generation, or nil when the host
+	// stamped no plugin on its stream. It never changes.
+	caller *bldr_plugin.PluginCaller
 	// rootResourceID identifies the root retained until disconnect.
 	rootResourceID uint32
 	// ctx ends when the generation retires.
@@ -39,6 +43,19 @@ type RemoteResourceClient struct {
 
 // Context returns the generation lifecycle context.
 func (c *RemoteResourceClient) Context() context.Context { return c.ctx }
+
+// admits reports whether caller may name this generation, its resources and its
+// attachments. The host, its pages and the plugins in the host set may name any
+// generation. Any other plugin may name only a generation that the same plugin
+// opened under the same binding key.
+func (c *RemoteResourceClient) admits(caller *bldr_plugin.PluginCaller) bool {
+	if caller == nil || caller.GetHostSet() {
+		return true
+	}
+	return c.caller != nil &&
+		c.caller.GetPluginId() == caller.GetPluginId() &&
+		c.caller.GetBindingKey() == caller.GetBindingKey()
+}
 
 // applyControl applies the next generation control and returns its sequence ID.
 func (c *RemoteResourceClient) applyControl(req *resource.ResourceClientRequest) (uint32, error) {

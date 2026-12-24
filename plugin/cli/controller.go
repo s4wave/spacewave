@@ -55,9 +55,9 @@ func NewFactory(b bus.Bus) controller.Factory {
 }
 
 // NewHostSetInvoker serves inv to the pages and to the plugins the host starts
-// itself, and refuses every other plugin with ErrNotHostPlugin. Resource IDs are
-// small numbers that any caller of a resource service may name, so another
-// plugin that reached this one could use a Session that a page lends.
+// itself, and refuses every other plugin with ErrNotHostPlugin. Pages lend their
+// Sessions to this plugin, so no other plugin has a reason to call it. The
+// Resource server separately limits each plugin to the resources it opened.
 func NewHostSetInvoker(inv srpc.Invoker) srpc.Invoker {
 	return srpc.InvokerFunc(func(serviceID, methodID string, strm srpc.Stream) (bool, error) {
 		if caller := bldr_plugin.PluginCallerFromContext(strm.Context()); caller != nil && !caller.GetHostSet() {

@@ -82,7 +82,8 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchDisplayName"):        {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AccessPeerTransport"):     {},
 
-	// SharedObject: operations on the caller's own mounted SharedObject handle.
+	// SharedObject: operations on a SharedObject handle the caller mounted, which
+	// the Resource server enforces.
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "WatchSharedObjectHealth"):        {},
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "WatchSharedObjectParticipation"): {},
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "OpenReadCheckpoint"):             {},
@@ -90,7 +91,8 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "GetSharedObjectTrim"):            {},
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "InspectSharedObjectOrder"):       {},
 
-	// Space: operations on the caller's own mounted Space handle.
+	// Space: operations on a Space handle the caller mounted, which the Resource
+	// server enforces.
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WatchSpaceState"):         {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WatchProcessBindings"):    {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WatchSpaceSharingState"):  {},
@@ -101,7 +103,8 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WatchQuorumHealth"):       {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "GetSneakernetPackStatus"): {},
 
-	// Space contents: binding and state watches on the caller's own Space.
+	// Space contents: binding and state watches on a handle the caller mounted,
+	// which the Resource server enforces.
 	webMethod(s4wave_space.SRPCSpaceContentsResourceServiceServiceID, "WatchState"):             {},
 	webMethod(s4wave_space.SRPCSpaceContentsResourceServiceServiceID, "SetProcessBinding"):      {},
 	webMethod(s4wave_space.SRPCSpaceContentsResourceServiceServiceID, "BindAttachedRpcService"): {},
@@ -143,6 +146,11 @@ var pluginCallerGatewayMethods = map[string]struct{}{
 // set, admitting pluginCallerSecretMethods and pluginCallerGatewayMethods only
 // when Device policy grants them to that plugin in the Space its binding
 // selects. A nil grant permits none.
+//
+// The filter decides which methods a plugin may call, not which handles. The
+// Resource server decides that: it lets a plugin outside the host set use only
+// the resources of a client generation that the same plugin opened under the
+// same binding key.
 //
 // A call with no PluginCaller passes. That path is safe only because a plugin's
 // calls reach core through the target's PluginRpc, where the host stamps them,
@@ -190,7 +198,9 @@ func (i *pluginCallerInvoker) InvokeMethod(serviceID, methodID string, strm srpc
 
 // admitted reports whether caller may invoke serviceID/methodID (key).
 func (i *pluginCallerInvoker) admitted(serviceID, key string, caller *bldr_plugin.PluginCaller) bool {
-	// Services outside the governance set are scoped by the handle that minted them.
+	// Admit every service outside the governance set, such as a World engine. The
+	// Resource server has already required that the same plugin, under the same
+	// binding key, opened the client generation holding the handle.
 	if _, governed := pluginCallerAllowListedServices[serviceID]; !governed {
 		return true
 	}

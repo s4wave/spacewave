@@ -9,6 +9,10 @@
 // lasts until the child is released or the client disconnects, and runs the
 // child's release function while that context is still live on an explicit
 // release.
+//
+// A resource ID or client handle ID is not a capability. The server records the
+// plugin that opened each generation, and answers a plugin outside the host set
+// that names another caller's ID as if the ID did not exist.
 package resource_server
 
 import (
@@ -19,6 +23,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	"github.com/tidwall/btree"
 )
@@ -102,6 +107,7 @@ func (s *ResourceServer) ResourceClient(strm resource.SRPCResourceService_Resour
 	}
 
 	// Register the immutable generation and its outbound wait channel.
+	caller := bldr_plugin.PluginCallerFromContext(ctx)
 	clientCtx, clientCancel := context.WithCancel(s.withOrigin(ctx))
 	var client *RemoteResourceClient
 	var waitCh <-chan struct{}
@@ -111,6 +117,7 @@ func (s *ResourceServer) ResourceClient(strm resource.SRPCResourceService_Resour
 		s.resourceIDCtr++
 		client = &RemoteResourceClient{
 			server: s, clientID: s.clientHandleIDCtr, ctx: clientCtx,
+			caller:            caller,
 			rootResourceID:    s.resourceIDCtr,
 			resources:         make(map[uint32]*trackedResource),
 			children:          make(map[uint32]*btree.Map[uint32, struct{}]),
@@ -195,6 +202,8 @@ func (s *ResourceServer) ResourceClient(strm resource.SRPCResourceService_Resour
 }
 
 // ResourceRpc routes one ResourceRpc stream to its generation-owned resource.
+// It answers a caller that the generation does not admit as if the ID did not
+// exist.
 func (s *ResourceServer) ResourceRpc(strm resource.SRPCResourceService_ResourceRpcStream) error {
 	return resource.HandleResourceRpc(strm, func(ctx context.Context, resourceID uint32) (srpc.Invoker, error) {
 		// Reject the zero resource ID before resolving the generation.
@@ -202,12 +211,12 @@ func (s *ResourceServer) ResourceRpc(strm resource.SRPCResourceService_ResourceR
 			return nil, resource.ErrInvalidResourceID
 		}
 
-		// Look up the generation before checking its retirement fence.
+		// Look up the generation, then check its caller and retirement fence.
 		var mux srpc.Invoker
 		var client *RemoteResourceClient
 		var owner *RemoteResourceClient
 		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { owner = s.routes[resourceID] })
-		if owner != nil {
+		if owner != nil && owner.admits(bldr_plugin.PluginCallerFromContext(ctx)) {
 			owner.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 				if owner.released {
 					return
@@ -222,7 +231,7 @@ func (s *ResourceServer) ResourceRpc(strm resource.SRPCResourceService_ResourceR
 			})
 		}
 
-		// Fail when no live generation owns the resource.
+		// Fail when no live generation that admits the caller owns the resource.
 		if mux == nil {
 			return nil, resource.ErrResourceOrClientReleased
 		}
@@ -236,6 +245,8 @@ func (s *ResourceServer) ResourceRpc(strm resource.SRPCResourceService_ResourceR
 // ResourceAttach allows a client to provide resources that server-side
 // RPC handlers can invoke via getAttachedRef(id). One stream = one yamux
 // session = N resources. Session-only Init/Ack, then Add/AddAck per resource.
+// It answers a caller that the generation does not admit as if the client
+// handle did not exist.
 func (s *ResourceServer) ResourceAttach(
 	strm resource.SRPCResourceService_ResourceAttachStream,
 ) error {
@@ -256,12 +267,12 @@ func (s *ResourceServer) ResourceAttach(
 		return strm.Send(resp)
 	}
 
-	// Find the owning client.
+	// Find the owning client and require that it admits the caller.
 	var client *RemoteResourceClient
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		client = s.clients[clientHandleID]
 	})
-	if client == nil {
+	if client == nil || !client.admits(bldr_plugin.PluginCallerFromContext(strm.Context())) {
 		_ = send(&resource.ResourceAttachResponse{
 			Body: &resource.ResourceAttachResponse_Ack{
 				Ack: &resource.ResourceAttachAck{Failure: resource.FailureFromError(resource.ErrClientReleased)},
