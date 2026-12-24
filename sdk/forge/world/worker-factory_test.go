@@ -428,19 +428,22 @@ type changingWorkerDeclarationStream struct {
 }
 
 // Recv returns the current declaration before waiting for an update.
-func (s *changingWorkerDeclarationStream) Recv() (*s4wave_device.ForgeWorkerDeclaration, string, error) {
+func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 	if !s.initial {
 		s.initial = true
 		if s.initialDeclaration != nil {
-			return s.initialDeclaration, "devices/self", nil
+			return &workerDeclaration{declaration: s.initialDeclaration, deviceKey: "devices/self"}, nil
 		}
-		return &s4wave_device.ForgeWorkerDeclaration{WorkerObjectKey: "worker/test"}, "devices/self", nil
+		return &workerDeclaration{
+			declaration: &s4wave_device.ForgeWorkerDeclaration{WorkerObjectKey: "worker/test"},
+			deviceKey:   "devices/self",
+		}, nil
 	}
 	select {
 	case <-s.ctx.Done():
-		return nil, "", s.ctx.Err()
+		return nil, s.ctx.Err()
 	case declaration := <-s.updates:
-		return declaration, "devices/self", nil
+		return &workerDeclaration{declaration: declaration, deviceKey: "devices/self"}, nil
 	}
 }
 
@@ -564,13 +567,13 @@ func openTestWorkerDeclarationWatch(context.Context, bus.Bus) (workerDeclaration
 }
 
 // Recv emits one empty declaration and then follows stream cancellation.
-func (s *testWorkerDeclarationStream) Recv() (*s4wave_device.ForgeWorkerDeclaration, string, error) {
+func (s *testWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 	if !s.initial {
 		s.initial = true
-		return nil, "", nil
+		return &workerDeclaration{}, nil
 	}
 	<-s.ctx.Done()
-	return nil, "", s.ctx.Err()
+	return nil, s.ctx.Err()
 }
 
 // Close cancels the test stream's pending receive.

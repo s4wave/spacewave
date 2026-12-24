@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 const (
@@ -229,8 +230,8 @@ func Validate(policy *DevicePolicy) error {
 		return errors.Errorf("duplicate device policy served space %q", value)
 	}
 
-	// Reject an approval listing an empty or repeated child model or Secret
-	// plugin.
+	// Reject an approval listing an empty or repeated child model, plugin or image
+	// signer, or a signer that is not a peer ID.
 	for _, approval := range policy.GetLaunchApproval() {
 		if value, ok := firstInvalid(approval.GetAllowedChildModels()); ok {
 			if value == "" {
@@ -249,6 +250,17 @@ func Validate(policy *DevicePolicy) error {
 				return errors.Errorf("launch approval for space %q has an empty session gateway plugin", approval.GetSpaceId())
 			}
 			return errors.Errorf("launch approval for space %q repeats session gateway plugin %q", approval.GetSpaceId(), value)
+		}
+		if value, ok := firstInvalid(approval.GetImageSignerIds()); ok {
+			if value == "" {
+				return errors.Errorf("launch approval for space %q has an empty image signer", approval.GetSpaceId())
+			}
+			return errors.Errorf("launch approval for space %q repeats image signer %q", approval.GetSpaceId(), value)
+		}
+		for _, signer := range approval.GetImageSignerIds() {
+			if _, err := peer.IDB58Decode(signer); err != nil {
+				return errors.Wrapf(err, "launch approval for space %q: image signer %q", approval.GetSpaceId(), signer)
+			}
 		}
 	}
 

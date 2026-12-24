@@ -21,7 +21,7 @@ func TestResolveGitMount(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		t.Cleanup(cursors.Release)
+		t.Cleanup(cursors.release)
 		req := &forge_sandbox.StartRequest{}
 		cursors.apply(req)
 		return req, nil

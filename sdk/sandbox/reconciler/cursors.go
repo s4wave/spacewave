@@ -11,20 +11,14 @@ import (
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	"github.com/s4wave/spacewave/net/peer"
 	git_repofs "github.com/s4wave/spacewave/sdk/git/repofs"
 	s4wave_git_world "github.com/s4wave/spacewave/sdk/git/world"
-	"github.com/sirupsen/logrus"
 )
 
-// SpecCursors holds the Space cursors one sandbox run reads: its root and each
-// MOUNT_KIND_UNIXFS and MOUNT_KIND_GIT_DIR mount. The caller that opened them owns
-// them for the lifetime of the run and releases them after the runtime stops.
-type SpecCursors struct {
-	// Root is the SandboxRoot UnixFS object cursor, nil for other roots.
-	Root unixfs.FSCursor
-	// Mounts maps the target of each mount to its cursor.
-	Mounts map[string]unixfs.FSCursor
+// sandboxCursors holds what one sandbox run reads. The reconciler owns it for the
+// lifetime of the run and releases it after the runtime stops.
+type sandboxCursors struct {
+	*forge_sandbox.ResolvedMounts
 	// watched lists the cursor of each UnixFS mount with the object it follows.
 	watched []watchedMount
 	// git executes the Git RPCs of the writable Git mount, nil without one.
@@ -42,7 +36,7 @@ type watchedMount struct {
 // waitWorldRevision waits until the World reached rev and every UnixFS mount
 // serves its object as of then or later. It returns at once for rev 0 and ends
 // with ctx. Costs one object read per UnixFS mount.
-func (c *SpecCursors) waitWorldRevision(ctx context.Context, ws world.WorldState, rev uint64) error {
+func (c *sandboxCursors) waitWorldRevision(ctx context.Context, ws world.WorldState, rev uint64) error {
 	// Wait for the World itself. A sandbox without UnixFS mounts still waits, so
 	// the revision means the same for every sandbox.
 	if rev == 0 {
@@ -88,59 +82,34 @@ func (m *watchedMount) waitCurrent(ctx context.Context, ws world.WorldState) err
 	return m.cursor.WaitObjectRev(ctx, rev)
 }
 
-// addMount records the cursor mounted at target.
-func (c *SpecCursors) addMount(target string, cursor unixfs.FSCursor) {
-	if c.Mounts == nil {
-		c.Mounts = make(map[string]unixfs.FSCursor)
-	}
-	c.Mounts[target] = cursor
-}
-
-// Release releases every cursor. Safe on nil.
-func (c *SpecCursors) Release() {
-	if c == nil {
-		return
-	}
-	if c.Root != nil {
-		c.Root.Release()
-	}
-	for _, m := range c.Mounts {
-		m.Release()
+// release releases every cursor. Safe on nil.
+func (c *sandboxCursors) release() {
+	if c != nil {
+		c.Release()
 	}
 }
 
-// apply sets the resolved cursors on req.
-func (c *SpecCursors) apply(req *forge_sandbox.StartRequest) {
-	if c == nil || req == nil {
-		return
+// addCursor records the cursor mounted at target.
+func (c *sandboxCursors) addCursor(target string, cursor unixfs.FSCursor) {
+	if c.Cursors == nil {
+		c.Cursors = make(map[string]unixfs.FSCursor)
 	}
-	req.RootCursor = c.Root
-	req.MountCursors = c.Mounts
+	c.Cursors[target] = cursor
+}
+
+// apply sets everything the run reads on req.
+func (c *sandboxCursors) apply(req *forge_sandbox.StartRequest) {
+	c.Apply(req)
 	if c.git != nil {
 		req.GitRPC = c.git.Call
 	}
 }
 
-// resolveMounts opens what spec mounts: its Space objects, which the caller
-// releases after the run, and its caches on this host.
-func (r *Reconciler) resolveMounts(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*SpecCursors, map[string]string, error) {
-	// Resolve the caches first, since they hold nothing to release.
-	cacheDirs, err := r.resolveCacheDirs(ctx, spec)
-	if err != nil {
-		return nil, nil, err
-	}
-	cursors, err := r.resolveCursors(ctx, spec)
-	if err != nil {
-		return nil, nil, err
-	}
-	return cursors, cacheDirs, nil
-}
-
-// resolveCursors opens the Space objects spec names as its root and as UnixFS
-// and Git mounts.
-func (r *Reconciler) resolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*SpecCursors, error) {
-	// Open the UnixFS objects.
-	out, err := OpenSpecCursors(ctx, r.le, r.ws, r.peerID, spec)
+// resolveCursors opens what one run of spec reads: what the Worker's MountResolver
+// opens, and each Git mount, whose RPCs only the reconciler serves.
+func (r *Reconciler) resolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*sandboxCursors, error) {
+	// Open the root, the UnixFS mounts and the caches.
+	out, err := r.mounts.resolve(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -151,36 +120,51 @@ func (r *Reconciler) resolveCursors(ctx context.Context, spec *forge_sandbox.San
 			continue
 		}
 		if err := r.resolveGitMount(ctx, m, out); err != nil {
-			out.Release()
+			out.release()
 			return nil, errors.Wrapf(err, "sandbox mount %s", m.GetTarget())
 		}
 	}
 	return out, nil
 }
 
-// OpenSpecCursors opens the Space UnixFS objects spec names as its root and as
-// UnixFS mounts. It leaves out Git mounts, whose RPCs only the reconciler serves,
-// so a backend refuses them. The root is read-only here: backends layer their own
-// copy-on-write overlay over it. A writable mount writes through FSWriter as
-// World ops authored by the Worker peer. Every mount follows its object, so a
-// command can wait for a World revision. Opening a cursor is lazy, so this costs
-// one object type lookup per object and no block reads.
-func OpenSpecCursors(
-	ctx context.Context,
-	le *logrus.Entry,
-	ws world.WorldState,
-	peerID peer.ID,
-	spec *forge_sandbox.SandboxSpec,
-) (*SpecCursors, error) {
-	out := &SpecCursors{}
+// ResolveMounts opens what spec reads from the Space and from this Worker's
+// caches. It leaves out Git mounts, so a backend refuses them.
+func (r *MountResolver) ResolveMounts(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*forge_sandbox.ResolvedMounts, error) {
+	cursors, err := r.resolve(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return cursors.ResolvedMounts, nil
+}
 
-	// Resolve the root when it is a Space UnixFS object.
+// resolve opens the root of spec when it is a Space UnixFS object or a signed
+// release, each UnixFS mount and each cache mount. The root is read-only here:
+// backends layer their own copy-on-write overlay over it. A writable mount writes
+// through FSWriter as World ops authored by the Worker peer. Every mount follows
+// its object, so a command can wait for a World revision. A UnixFS object costs
+// one type lookup and no block reads; openReleaseRoot states what a release costs.
+func (r *MountResolver) resolve(ctx context.Context, spec *forge_sandbox.SandboxSpec) (*sandboxCursors, error) {
+	// Resolve the caches first, since they hold nothing to release.
+	cacheDirs, err := r.resolveCacheDirs(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	out := &sandboxCursors{ResolvedMounts: &forge_sandbox.ResolvedMounts{CacheDirs: cacheDirs}}
+
+	// Resolve the root when the Space holds it.
 	if key := spec.GetRoot().GetUnixfs().GetObjectKey(); key != "" {
-		fsType, err := lookupFsType(ctx, ws, key)
+		fsType, err := r.lookupFsType(ctx, key)
 		if err != nil {
 			return nil, errors.Wrapf(err, "sandbox root %s", key)
 		}
-		out.Root = unixfs_world.NewFSCursor(le, ws, key, fsType, nil, false)
+		out.Root = unixfs_world.NewFSCursor(r.le, r.ws, key, fsType, nil, false)
+	}
+	if release := spec.GetRoot().GetOsRelease(); release != nil {
+		root, err := r.openReleaseRoot(ctx, release.GetReleaseObjectKey())
+		if err != nil {
+			return nil, errors.Wrapf(err, "sandbox root release %q", release.GetReleaseObjectKey())
+		}
+		out.Root = root
 	}
 
 	// Resolve each UnixFS mount by its target.
@@ -191,18 +175,18 @@ func OpenSpecCursors(
 
 		// Open the UnixFS object, writable unless the mount is read-only.
 		key := m.GetSource()
-		fsType, err := lookupFsType(ctx, ws, key)
+		fsType, err := r.lookupFsType(ctx, key)
 		if err != nil {
 			out.Release()
 			return nil, errors.Wrapf(err, "sandbox mount %s", m.GetTarget())
 		}
 		var cursor *unixfs_world.FSCursor
 		if m.GetReadOnly() {
-			cursor = unixfs_world.NewFSCursor(le, ws, key, fsType, nil, true)
+			cursor = unixfs_world.NewFSCursor(r.le, r.ws, key, fsType, nil, true)
 		} else {
-			cursor, _ = unixfs_world.NewFSCursorWithWriter(ctx, le, ws, key, fsType, peerID)
+			cursor, _ = unixfs_world.NewFSCursorWithWriter(ctx, r.le, r.ws, key, fsType, r.peerID)
 		}
-		out.addMount(m.GetTarget(), cursor)
+		out.addCursor(m.GetTarget(), cursor)
 		out.watched = append(out.watched, watchedMount{key: key, cursor: cursor})
 	}
 	return out, nil
@@ -212,7 +196,7 @@ func OpenSpecCursors(
 // names and adds it to out, with the Git RPCs of the worktree unless m is
 // read-only. The cursor follows the worktree until it is released, even after
 // ctx ends.
-func (r *Reconciler) resolveGitMount(ctx context.Context, m *forge_sandbox.Mount, out *SpecCursors) error {
+func (r *Reconciler) resolveGitMount(ctx context.Context, m *forge_sandbox.Mount, out *sandboxCursors) error {
 	// Refuse a missing object or another type now, not at the first read.
 	key := m.GetSource()
 	if _, err := git_world.WorktreeLookupRepoKey(ctx, r.ws, key); err != nil {
@@ -220,7 +204,7 @@ func (r *Reconciler) resolveGitMount(ctx context.Context, m *forge_sandbox.Mount
 	}
 
 	// Serve the directory, and the RPCs that change what it shows.
-	out.addMount(m.GetTarget(), git_repofs.NewWorktreeFSCursor(context.WithoutCancel(ctx), r.ws, key))
+	out.addCursor(m.GetTarget(), git_repofs.NewWorktreeFSCursor(context.WithoutCancel(ctx), r.ws, key))
 	if !m.GetReadOnly() {
 		out.git = s4wave_git_world.NewWorktreeRPC(r.le, r.b, r.engine, r.ws, key)
 	}
@@ -229,9 +213,9 @@ func (r *Reconciler) resolveGitMount(ctx context.Context, m *forge_sandbox.Mount
 
 // lookupFsType returns the UnixFS type of the World object key, failing when
 // the object is missing.
-func lookupFsType(ctx context.Context, ws world.WorldState, key string) (unixfs_world.FSType, error) {
+func (r *MountResolver) lookupFsType(ctx context.Context, key string) (unixfs_world.FSType, error) {
 	// Refuse a missing object, which LookupFsType reports as untyped.
-	obj, found, err := ws.GetObject(ctx, key)
+	obj, found, err := r.ws.GetObject(ctx, key)
 	world.ReleaseObjectState(obj)
 	if err != nil {
 		return 0, err
@@ -239,6 +223,6 @@ func lookupFsType(ctx context.Context, ws world.WorldState, key string) (unixfs_
 	if !found {
 		return 0, errors.Errorf("unixfs object %s not found", key)
 	}
-	fsType, _, err := unixfs_world.LookupFsType(ctx, ws, key)
+	fsType, _, err := unixfs_world.LookupFsType(ctx, r.ws, key)
 	return fsType, err
 }

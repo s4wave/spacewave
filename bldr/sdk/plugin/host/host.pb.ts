@@ -24,7 +24,8 @@ export const WatchForgeWorkerRequest: MessageType<WatchForgeWorkerRequest> =
   )
 
 /**
- * WatchForgeWorkerResponse carries one complete declaration revision and its Device identity.
+ * WatchForgeWorkerResponse carries one complete revision of the declaration, its
+ * Device's identity and the Device's own policy for the World's sandboxes.
  *
  * @generated from message bldr.plugin.host.WatchForgeWorkerResponse
  */
@@ -38,9 +39,15 @@ export interface WatchForgeWorkerResponse {
    */
   deviceObjectKey?: string
   /**
-   * Revision identifies the declaration change that produced this snapshot.
+   * Revision identifies the change that produced this snapshot.
    */
   revision?: bigint
+  /**
+   * ImageSignerIds are the peer IDs whose signed OS releases the Device's policy
+   * accepts as the root of this World's sandboxes. They come from the policy and
+   * not from the declaration, which the Space's writers can change.
+   */
+  imageSignerIds?: string[]
 }
 
 export const WatchForgeWorkerResponse: MessageType<WatchForgeWorkerResponse> =
@@ -50,6 +57,7 @@ export const WatchForgeWorkerResponse: MessageType<WatchForgeWorkerResponse> =
       [1, 'declaration', 12],
       [2, 'device_object_key', 9],
       [3, 'revision', 4],
+      [4, 'image_signer_ids', 9, 1],
     ],
   )
 

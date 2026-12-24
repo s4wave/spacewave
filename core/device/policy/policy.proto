@@ -87,6 +87,11 @@ message LaunchApproval {
   // Matrix gateway (glados-matrix). Every other plugin outside the host set is
   // pinned to its own Space and account.
   repeated string session_gateway_plugin_ids = 5;
+  // ImageSignerIds are the peer IDs whose signed Spacewave OS releases this
+  // Device runs as the root of this Space's sandboxes. With none, the Device
+  // runs no release root. A Space's writers can publish any release object, so
+  // the signer decides what may run.
+  repeated string image_signer_ids = 6;
 }
 
 // SpaceAddress names a mounted Space on this Device by provider, account, and

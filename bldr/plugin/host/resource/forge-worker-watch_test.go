@@ -2,6 +2,7 @@ package plugin_host_resource
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -13,15 +14,17 @@ import (
 type testForgeWorkerSource struct{ changes chan []byte }
 
 // WaitForgeWorker emits the initial revision and awaits the next one.
-func (s *testForgeWorkerSource) WaitForgeWorker(ctx context.Context, _ string, last uint64) ([]byte, string, uint64, error) {
+func (s *testForgeWorkerSource) WaitForgeWorker(ctx context.Context, _ string, last uint64) (*plugin_host.WatchForgeWorkerResponse, error) {
 	if last == 0 {
-		return []byte{1}, "devices/self", 1, nil
+		return &plugin_host.WatchForgeWorkerResponse{
+			Declaration: []byte{1}, DeviceObjectKey: "devices/self", Revision: 1, ImageSignerIds: []string{"signer"},
+		}, nil
 	}
 	select {
 	case <-ctx.Done():
-		return nil, "", 0, ctx.Err()
+		return nil, ctx.Err()
 	case next := <-s.changes:
-		return next, "devices/self", last + 1, nil
+		return &plugin_host.WatchForgeWorkerResponse{Declaration: next, DeviceObjectKey: "devices/self", Revision: last + 1}, nil
 	}
 }
 
@@ -66,14 +69,14 @@ func TestWatchForgeWorkerForwardsCurrentRevisionAndChanges(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- resource.WatchForgeWorker(&plugin_host.WatchForgeWorkerRequest{}, stream) }()
 	first := <-stream.sent
-	if first.GetRevision() != 1 || first.GetDeviceObjectKey() != "devices/self" {
+	if first.GetRevision() != 1 || first.GetDeviceObjectKey() != "devices/self" || !slices.Equal(first.GetImageSignerIds(), []string{"signer"}) {
 		t.Fatalf("initial declaration = %+v", first)
 	}
 
 	// Publish the next revision and verify stream delivery.
 	source.changes <- []byte{2}
 	second := <-stream.sent
-	if second.GetRevision() != 2 || second.GetDeclaration()[0] != 2 {
+	if second.GetRevision() != 2 || second.GetDeclaration()[0] != 2 || len(second.GetImageSignerIds()) != 0 {
 		t.Fatalf("changed declaration = %+v", second)
 	}
 

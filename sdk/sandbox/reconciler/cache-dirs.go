@@ -16,8 +16,8 @@ import (
 
 // SetCacheRoot sets the host directory that holds this Worker's cache mounts.
 // Without one the Worker refuses every sandbox with a cache mount. Call it
-// before Run.
-func (r *Reconciler) SetCacheRoot(dir string) {
+// before the first resolution.
+func (r *MountResolver) SetCacheRoot(dir string) {
 	r.cacheRoot = dir
 }
 
@@ -31,7 +31,7 @@ func (r *Reconciler) SetCacheRoot(dir string) {
 // validation limits to a plain file name. So a spec cannot name a directory
 // outside its own Space's caches. Sandboxes of one Space that name the same
 // cache share it. Costs one object read per cache mount.
-func (r *Reconciler) resolveCacheDirs(ctx context.Context, spec *forge_sandbox.SandboxSpec) (map[string]string, error) {
+func (r *MountResolver) resolveCacheDirs(ctx context.Context, spec *forge_sandbox.SandboxSpec) (map[string]string, error) {
 	var dirs map[string]string
 	for _, m := range spec.GetMounts() {
 		// Require a Space, which owns the cache, and a place to keep it.

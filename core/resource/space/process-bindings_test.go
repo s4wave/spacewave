@@ -34,7 +34,7 @@ func addBindingTestForgeWorkerHost(t *testing.T, ctx context.Context, tb *testbe
 	watch := device_flowgraph.NewForgeWorkerWatch()
 	watch.Set(tb.EngineID, "devices/self", &s4wave_device.ForgeWorkerDeclaration{
 		WorkerObjectKey: workerKey, MilliCpu: 1000, MemoryBytes: 1 << 30, Backends: []string{"docker"},
-	})
+	}, nil)
 	hostRoot := plugin_host_root.NewRoot()
 	hostRoot.SetForgeWorkerSource(watch)
 

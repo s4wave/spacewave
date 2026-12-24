@@ -72,7 +72,7 @@ type managedSandbox struct {
 	stopWatch context.CancelFunc
 	// cursors holds the Space UnixFS cursors the run reads, released after
 	// the runtime stops.
-	cursors *SpecCursors
+	cursors *sandboxCursors
 }
 
 // Reconciler watches spacewave/sandbox World objects for one linked Forge
@@ -102,16 +102,13 @@ type Reconciler struct {
 	displayAttachTimeout time.Duration
 	// displayAttachInterval is the backoff between GuestBridge dial attempts.
 	displayAttachInterval time.Duration
-	// cacheRoot is the host directory holding this Worker's cache mounts, or
-	// empty to refuse them. It is set before Run.
-	cacheRoot string
+	// mounts opens each sandbox's root and mounts.
+	mounts *MountResolver
 
-	// mtx guards deviceKey, spaceID, and active.
+	// mtx guards deviceKey, active, and failedGen.
 	mtx sync.Mutex
 	// deviceKey is the Device object key hosting this Worker.
 	deviceKey string
-	// spaceID is the Space shared object ID owning this Worker.
-	spaceID string
 	// active maps spacewave/sandbox object keys to live managed instances.
 	active map[string]*managedSandbox
 	// failedGen records the last RunGeneration that failed to start for each
@@ -133,8 +130,9 @@ func New(
 	registry *forge_sandbox.Registry,
 	consent forge_sandbox.PolicyConsent,
 ) *Reconciler {
+	le = le.WithField("component", "sandbox-reconciler")
 	return &Reconciler{
-		le:                    le.WithField("component", "sandbox-reconciler"),
+		le:                    le,
 		b:                     b,
 		engine:                engine,
 		ws:                    ws,
@@ -145,6 +143,7 @@ func New(
 		virtualSessions:       sharedVirtualDisplayRegistry.Load(),
 		displayAttachTimeout:  defaultAttachTimeout,
 		displayAttachInterval: defaultAttachInterval,
+		mounts:                NewMountResolver(le, ws, peerID),
 		deviceKey:             deviceKey,
 		active:                make(map[string]*managedSandbox),
 		failedGen:             make(map[string]uint64),
@@ -172,19 +171,20 @@ func (r *Reconciler) NotifyDeclarationChanged() {
 	}
 }
 
-// SetSpaceID sets the Space shared object ID used to admit Space readers to
-// published virtual displays.
+// Mounts returns the resolver that opens each sandbox's root and mounts.
+func (r *Reconciler) Mounts() *MountResolver {
+	return r.mounts
+}
+
+// SetSpaceID sets the Space shared object ID that owns the Worker's caches and
+// whose readers may see published virtual displays.
 func (r *Reconciler) SetSpaceID(spaceID string) {
-	r.mtx.Lock()
-	r.spaceID = spaceID
-	r.mtx.Unlock()
+	r.mounts.SetSpaceID(spaceID)
 }
 
 // currentSpaceID returns the bound Space shared object ID.
 func (r *Reconciler) currentSpaceID() string {
-	r.mtx.Lock()
-	defer r.mtx.Unlock()
-	return r.spaceID
+	return r.mounts.currentSpaceID()
 }
 
 // currentDeviceKey returns the current hosting Device object key.
@@ -453,16 +453,15 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	gen := sb.GetRunGeneration() + 1
 	backendID := caps.GetBackendId()
 	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
-	r.commitObservation(
-		ctx, objKey, gen,
-		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING,
-		backendID, "", "", "",
-	)
 
-	// Resolve the Space UnixFS root and mounts and this Worker's caches, then
-	// launch the runtime.
-	cursors, cacheDirs, err := r.resolveMounts(ctx, sb.GetSpec())
+	// Open the root, the UnixFS mounts and this Worker's caches before claiming
+	// the run, since another Worker may accept what this Device's policy refuses.
+	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
 	if err != nil {
+		if r.isUnsupportedHostBackend(sb, err) {
+			r.logRefusedMounts(objKey, sb.GetRunGeneration(), err)
+			return
+		}
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
@@ -471,17 +470,23 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		)
 		return
 	}
+	r.commitObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING,
+		backendID, "", "", "",
+	)
+
+	// Launch the runtime with what was opened.
 	startReq := &forge_sandbox.StartRequest{
 		RuntimeID:  runtimeID,
 		Generation: gen,
 		SpaceID:    r.currentSpaceID(),
 		Spec:       sb.GetSpec(),
-		CacheDirs:  cacheDirs,
 	}
 	cursors.apply(startReq)
 	res, err := rt.Start(ctx, startReq)
 	if err != nil {
-		cursors.Release()
+		cursors.release()
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
@@ -492,6 +497,20 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	}
 	r.clearFailedGeneration(objKey)
 	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
+}
+
+// logRefusedMounts warns once per run generation that this Device's policy keeps
+// it from starting objKey, which stays unclaimed.
+func (r *Reconciler) logRefusedMounts(objKey string, gen uint64, err error) {
+	// Remember the refusal, which a later pass over the same generation repeats.
+	r.mtx.Lock()
+	refusedAt, ok := r.failedGen[objKey]
+	r.failedGen[objKey] = gen
+	r.mtx.Unlock()
+	if ok && refusedAt == gen {
+		return
+	}
+	r.le.WithError(err).WithField("sandbox", objKey).Warn("leaving sandbox to another Worker")
 }
 
 // isFailedGeneration reports whether objKey already failed to start at gen
@@ -593,8 +612,12 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
 
 	// Open the root and UnixFS mount cursors this run reads, and its caches.
-	cursors, cacheDirs, err := r.resolveMounts(ctx, sb.GetSpec())
+	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
 	if err != nil {
+		if r.isUnsupportedHostBackend(sb, err) {
+			r.logRefusedMounts(objKey, sb.GetRunGeneration(), err)
+			return
+		}
 		r.commitObservation(
 			ctx, objKey, gen,
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
@@ -607,7 +630,6 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		Generation: gen,
 		SpaceID:    r.currentSpaceID(),
 		Spec:       sb.GetSpec(),
-		CacheDirs:  cacheDirs,
 	}
 	cursors.apply(startReq)
 	res, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
@@ -615,7 +637,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		CheckpointKey: sb.GetActiveCheckpointKey(),
 	})
 	if err != nil {
-		cursors.Release()
+		cursors.release()
 		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
 			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
@@ -637,7 +659,7 @@ func (r *Reconciler) registerRunningInstance(
 	gen uint64,
 	checkpointKey string,
 	res *forge_sandbox.StartResult,
-	cursors *SpecCursors,
+	cursors *sandboxCursors,
 ) {
 	// Attach a virtual display when the SandboxSpec requests headless Wayland GUI.
 	var (
@@ -1026,7 +1048,7 @@ func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) bool
 			return false
 		}
 	}
-	inst.cursors.Release()
+	inst.cursors.release()
 	return true
 }
 

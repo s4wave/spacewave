@@ -175,6 +175,13 @@ export interface LaunchApproval {
    * pinned to its own Space and account.
    */
   sessionGatewayPluginIds?: string[]
+  /**
+   * ImageSignerIds are the peer IDs whose signed Spacewave OS releases this
+   * Device runs as the root of this Space's sandboxes. With none, the Device
+   * runs no release root. A Space's writers can publish any release object, so
+   * the signer decides what may run.
+   */
+  imageSignerIds?: string[]
 }
 
 export const LaunchApproval: MessageType<LaunchApproval> =
@@ -186,6 +193,7 @@ export const LaunchApproval: MessageType<LaunchApproval> =
       [3, 'allowed_child_models', 9, 1],
       [4, 'secret_plugin_ids', 9, 1],
       [5, 'session_gateway_plugin_ids', 9, 1],
+      [6, 'image_signer_ids', 9, 1],
     ],
   )
 

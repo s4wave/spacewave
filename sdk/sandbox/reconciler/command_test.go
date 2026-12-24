@@ -277,7 +277,7 @@ func newCommandMesh(t *testing.T) *commandMesh {
 	}
 	m.reconciler = New(le, btb.Bus, tb.Engine, tb.WorldState, hostID, "forge/worker/1", commandDeviceKey, reg, nil)
 	m.reconciler.SetSpaceID(commandSpaceID)
-	m.reconciler.SetCacheRoot(m.cacheRoot)
+	m.reconciler.Mounts().SetCacheRoot(m.cacheRoot)
 	t.Cleanup(func() { m.reconciler.Close(context.Background()) })
 	return m
 }
@@ -591,7 +591,9 @@ func TestCacheMountsStayInCacheRoot(t *testing.T) {
 
 	// The same spec resolves to the same directories, and to others in another
 	// Space.
-	resolve := func() (map[string]string, error) { return m.reconciler.resolveCacheDirs(t.Context(), start.Spec) }
+	resolve := func() (map[string]string, error) {
+		return m.reconciler.Mounts().resolveCacheDirs(t.Context(), start.Spec)
+	}
 	again, err := resolve()
 	if err != nil || again["/cache/go"] != start.CacheDirs["/cache/go"] {
 		t.Fatalf("resolved again: %v, %v", again, err)
@@ -614,7 +616,7 @@ func TestCacheMountsStayInCacheRoot(t *testing.T) {
 		t.Error("resolved a cache outside a Space")
 	}
 	m.reconciler.SetSpaceID(commandSpaceID)
-	m.reconciler.SetCacheRoot("")
+	m.reconciler.Mounts().SetCacheRoot("")
 	if _, err := resolve(); err == nil {
 		t.Error("resolved a cache without a cache root")
 	}

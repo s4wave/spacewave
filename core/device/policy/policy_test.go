@@ -59,6 +59,9 @@ func TestNodeTypeAllowList(t *testing.T) {
 		"empty model":      {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{""}}}, "empty child model"},
 		"repeated model":   {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{"m", "m"}}}, "repeats child model"},
 		"empty gateway":    {[]*LaunchApproval{{SpaceId: "a", SessionGatewayPluginIds: []string{""}}}, "empty session gateway plugin"},
+		"empty signer":     {[]*LaunchApproval{{SpaceId: "a", ImageSignerIds: []string{""}}}, "empty image signer"},
+		"malformed signer": {[]*LaunchApproval{{SpaceId: "a", ImageSignerIds: []string{"not a peer"}}}, "image signer \"not a peer\""},
+		"repeated signer":  {[]*LaunchApproval{{SpaceId: "a", ImageSignerIds: []string{"x", "x"}}}, "repeats image signer"},
 		"repeated gateway": {[]*LaunchApproval{{SpaceId: "a", SessionGatewayPluginIds: []string{"glados-matrix", "glados-matrix"}}}, "repeats session gateway plugin"},
 	}
 	for name, tc := range approvals {

@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
 // workerDeclarationWatch reports the absent declaration of a browser runtime.
@@ -29,16 +28,16 @@ func openWorkerDeclarationWatch(ctx context.Context, _ bus.Bus, _ string) (*work
 }
 
 // Recv returns no declaration once, then waits until the watch closes.
-func (w *workerDeclarationWatch) Recv() (*s4wave_device.ForgeWorkerDeclaration, string, error) {
+func (w *workerDeclarationWatch) Recv() (*workerDeclaration, error) {
 	// Deliver the empty declaration that starts the Worker without capacity.
 	if !w.sent {
 		w.sent = true
-		return nil, "", nil
+		return &workerDeclaration{}, nil
 	}
 
 	// No later declaration exists. Wait for Close or cancellation.
 	<-w.ctx.Done()
-	return nil, "", w.ctx.Err()
+	return nil, w.ctx.Err()
 }
 
 // Close ends a pending wait.

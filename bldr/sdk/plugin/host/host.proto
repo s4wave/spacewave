@@ -30,14 +30,19 @@ message WatchForgeWorkerRequest {
   string engine_id = 1;
 }
 
-// WatchForgeWorkerResponse carries one complete declaration revision and its Device identity.
+// WatchForgeWorkerResponse carries one complete revision of the declaration, its
+// Device's identity and the Device's own policy for the World's sandboxes.
 message WatchForgeWorkerResponse {
   // Declaration is the binary s4wave.device.ForgeWorkerDeclaration message.
   bytes declaration = 1;
   // DeviceObjectKey identifies the enrolled Device that owns Worker capacity.
   string device_object_key = 2;
-  // Revision identifies the declaration change that produced this snapshot.
+  // Revision identifies the change that produced this snapshot.
   uint64 revision = 3;
+  // ImageSignerIds are the peer IDs whose signed OS releases the Device's policy
+  // accepts as the root of this World's sandboxes. They come from the policy and
+  // not from the declaration, which the Space's writers can change.
+  repeated string image_signer_ids = 4;
 }
 
 // CompleteInitialCapabilityRegistrationRequest marks initial registration complete.

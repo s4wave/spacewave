@@ -9,6 +9,7 @@ import (
 	"github.com/pkg/errors"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
+	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
 
@@ -54,26 +55,35 @@ func openWorkerDeclarationWatch(ctx context.Context, b bus.Bus, engineID string)
 	}}, nil
 }
 
-// Recv waits for the first or next declaration and its enrolled Device
-// identity. The declaration is nil while the Device declares no Worker.
-func (w *workerDeclarationWatch) Recv() (*s4wave_device.ForgeWorkerDeclaration, string, error) {
+// Recv waits for the first or next value of the watch.
+func (w *workerDeclarationWatch) Recv() (*workerDeclaration, error) {
 	// Wait for a revision other than the last one received.
-	data, deviceKey, revision, err := w.source.WaitForgeWorker(w.ctx, w.engineID, w.last)
+	value, err := w.source.WaitForgeWorker(w.ctx, w.engineID, w.last)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	w.last = revision
+	w.last = value.GetRevision()
+	out := &workerDeclaration{deviceKey: value.GetDeviceObjectKey()}
+
+	// Decode the approved signers. The policy admits only valid peer IDs.
+	for _, id := range value.GetImageSignerIds() {
+		signer, err := peer.IDB58Decode(id)
+		if err != nil {
+			return nil, errors.Wrapf(err, "decode image signer %q", id)
+		}
+		out.imageSigners = append(out.imageSigners, signer)
+	}
 
 	// Decode the declaration data, treating a declaration with no Worker as
 	// none.
 	declaration := &s4wave_device.ForgeWorkerDeclaration{}
-	if err := declaration.UnmarshalVT(data); err != nil {
-		return nil, "", errors.Wrap(err, "decode forge worker declaration")
+	if err := declaration.UnmarshalVT(value.GetDeclaration()); err != nil {
+		return nil, errors.Wrap(err, "decode forge worker declaration")
 	}
-	if declaration.GetWorkerObjectKey() == "" {
-		return nil, deviceKey, nil
+	if declaration.GetWorkerObjectKey() != "" {
+		out.declaration = declaration
 	}
-	return declaration, deviceKey, nil
+	return out, nil
 }
 
 // Close ends pending waits and releases the Root reference.

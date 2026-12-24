@@ -27,6 +27,8 @@ type devicePolicyLaunchArgs struct {
 	secretPlugins cli.StringSlice
 	// sessionGatewayPlugins are the plugins granted cross-account session gateway access.
 	sessionGatewayPlugins cli.StringSlice
+	// imageSigners are the peers whose signed OS releases may be sandbox roots.
+	imageSigners cli.StringSlice
 }
 
 // newDevicePolicyLaunchCommand builds the launch approval command group.
@@ -105,12 +107,17 @@ func (a *devicePolicyLaunchArgs) BuildApproveFlags() []cli.Flag {
 			Usage:       "let this plugin list and mount Sessions and Spaces across accounts when the Space loads it, such as glados-matrix",
 			Destination: &a.sessionGatewayPlugins,
 		},
+		&cli.StringSliceFlag{
+			Name:        "allow-image-signer",
+			Usage:       "run Spacewave OS releases this peer ID signed as the root of the Space's sandboxes",
+			Destination: &a.imageSigners,
+		},
 	)
 }
 
 // RunApprove replaces the Space's launch approval with the flags' profile.
 func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
-	// Normalize the granted child models and Secret plugins.
+	// Normalize the granted child models, plugins and image signers.
 	models, err := uniqueFlagValues(a.childModels.Value(), "child model selector")
 	if err != nil {
 		return err
@@ -120,6 +127,10 @@ func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
 		return err
 	}
 	sessionGatewayPlugins, err := uniqueFlagValues(a.sessionGatewayPlugins.Value(), "session gateway plugin ID")
+	if err != nil {
+		return err
+	}
+	imageSigners, err := uniqueFlagValues(a.imageSigners.Value(), "image signer peer ID")
 	if err != nil {
 		return err
 	}
@@ -139,6 +150,7 @@ func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
 			AllowedChildModels:      models,
 			SecretPluginIds:         secretPlugins,
 			SessionGatewayPluginIds: sessionGatewayPlugins,
+			ImageSignerIds:          imageSigners,
 		}
 		policy.LaunchApproval = slices.DeleteFunc(policy.LaunchApproval, func(entry *device_policy.LaunchApproval) bool {
 			return entry.GetSpaceId() == spaceID

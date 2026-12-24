@@ -245,11 +245,21 @@ type workerRuntime interface {
 	Close(context.Context) error
 }
 
+// workerDeclaration is one revision of what the Device tells its Worker.
+type workerDeclaration struct {
+	// declaration is the declared Worker, or nil while the Device declares none.
+	declaration *s4wave_device.ForgeWorkerDeclaration
+	// deviceKey is the object key of the enrolled Device.
+	deviceKey string
+	// imageSigners are the peers whose signed releases the Device's policy accepts
+	// as sandbox roots.
+	imageSigners []peer.ID
+}
+
 // workerDeclarationStream receives current and changed Forge Worker declarations.
 type workerDeclarationStream interface {
-	// Recv returns the next declaration and its Device key. The declaration is
-	// nil while the Device declares no Worker.
-	Recv() (*s4wave_device.ForgeWorkerDeclaration, string, error)
+	// Recv returns the first or next value.
+	Recv() (*workerDeclaration, error)
 	// Close ends the watch.
 	Close()
 }
@@ -279,7 +289,7 @@ func (r *forgeWorkerResource) Execute(
 	}()
 
 	// Read the initial declaration and enrolled Device before starting Worker work.
-	declaration, deviceKey, err := watch.Recv()
+	declared, err := watch.Recv()
 	if err != nil {
 		return errors.Wrap(err, "initial forge worker declaration")
 	}
@@ -338,7 +348,7 @@ func (r *forgeWorkerResource) Execute(
 	}()
 
 	// Apply the initial declaration and retain cleanup custody on exit.
-	if err := r.admission.ApplyDeclaration(ctx, deviceKey, declaration); err != nil {
+	if err := r.admission.ApplyDeclaration(ctx, declared.deviceKey, declared.declaration); err != nil {
 		if !logHeldStop(le, err) {
 			return errors.Wrap(err, "observe worker capacity")
 		}
@@ -423,11 +433,12 @@ func (r *forgeWorkerResource) Execute(
 
 	// Start the kept spacewave/sandbox reconciler beside WorkerController so
 	// SandboxViewer Boot, Snapshot, Restore, and Stop ops drive host runtimes.
-	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, deviceKey, r.sandboxRegistry, r.sandboxConsent)
+	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, declared.deviceKey, r.sandboxRegistry, r.sandboxConsent)
 	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
 		reconciler.SetSpaceID(ref.GetBlockStoreId())
 	}
-	reconciler.SetCacheRoot(hostSandboxCacheRoot())
+	reconciler.Mounts().SetCacheRoot(hostSandboxCacheRoot())
+	reconciler.Mounts().SetImageSigners(declared.imageSigners)
 	reconcileCtx, cancelReconcile := context.WithCancel(ctx)
 	reconcileDone := make(chan struct{})
 	go func() {
@@ -445,9 +456,8 @@ func (r *forgeWorkerResource) Execute(
 
 	// Read declaration updates on the stream while the owner lease deadline drives renewal.
 	type declarationUpdate struct {
-		declaration *s4wave_device.ForgeWorkerDeclaration
-		deviceKey   string
-		err         error
+		*workerDeclaration
+		err error
 	}
 	updates := make(chan declarationUpdate, 1)
 	done := make(chan struct{})
@@ -455,9 +465,9 @@ func (r *forgeWorkerResource) Execute(
 	go func() {
 		defer close(done)
 		for {
-			declaration, deviceKey, err := watch.Recv()
+			next, err := watch.Recv()
 			select {
-			case updates <- declarationUpdate{declaration: declaration, deviceKey: deviceKey, err: err}:
+			case updates <- declarationUpdate{workerDeclaration: next, err: err}:
 			case <-ctx.Done():
 				return
 			}
@@ -480,6 +490,7 @@ func (r *forgeWorkerResource) Execute(
 				return errors.Wrap(update.err, "watch forge worker declaration")
 			}
 			reconciler.SetDeviceKey(update.deviceKey)
+			reconciler.Mounts().SetImageSigners(update.imageSigners)
 			if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, update.declaration); err != nil {
 				if !logHeldStop(le, err) {
 					return err

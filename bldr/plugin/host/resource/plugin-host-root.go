@@ -245,16 +245,14 @@ func (r *PluginHostRoot) WatchForgeWorker(
 	// Stream every revision to the caller.
 	var last uint64
 	for {
-		declaration, deviceKey, revision, err := source.WaitForgeWorker(stream.Context(), req.GetEngineId(), last)
+		value, err := source.WaitForgeWorker(stream.Context(), req.GetEngineId(), last)
 		if err != nil {
 			return err
 		}
-		if err := stream.Send(&sdk_plugin_host.WatchForgeWorkerResponse{
-			Declaration: declaration, DeviceObjectKey: deviceKey, Revision: revision,
-		}); err != nil {
+		if err := stream.Send(value); err != nil {
 			return err
 		}
-		last = revision
+		last = value.GetRevision()
 	}
 }
 

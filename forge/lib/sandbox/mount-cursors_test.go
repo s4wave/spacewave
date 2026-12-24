@@ -28,11 +28,11 @@ type resolvingAdmission struct {
 
 // ResolveCursors opens the trees spec names, as the production Worker does.
 func (a *resolvingAdmission) ResolveCursors(ctx context.Context, spec *forge_sandbox.SandboxSpec) (unixfs.FSCursor, map[string]unixfs.FSCursor, func(), error) {
-	cursors, err := sandbox_reconciler.OpenSpecCursors(ctx, logrus.NewEntry(logrus.New()), a.ws, "", spec)
+	resolved, err := sandbox_reconciler.NewMountResolver(logrus.NewEntry(logrus.New()), a.ws, "").ResolveMounts(ctx, spec)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return cursors.Root, cursors.Mounts, cursors.Release, nil
+	return resolved.Root, resolved.Cursors, resolved.Release, nil
 }
 
 // TestControllerResolvesMountCursors checks that a Forge run hands its backend the

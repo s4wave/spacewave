@@ -615,11 +615,11 @@ func (a *workerSandboxAdmission) ResolveCursors(ctx context.Context, spec *forge
 	// Open the trees through the Worker's own World engine.
 	le := logrus.WithField("worker", a.worker.workerKey)
 	ws := world.NewEngineWorldState(a.worker.engine, true)
-	cursors, err := sandbox_reconciler.OpenSpecCursors(ctx, le, ws, a.worker.peerID, spec)
+	resolved, err := sandbox_reconciler.NewMountResolver(le, ws, a.worker.peerID).ResolveMounts(ctx, spec)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return cursors.Root, cursors.Mounts, cursors.Release, nil
+	return resolved.Root, resolved.Cursors, resolved.Release, nil
 }
 
 // Reserve debits the sandbox spec's CPU, memory, and GPU card request under

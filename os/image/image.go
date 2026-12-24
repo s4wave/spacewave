@@ -30,6 +30,10 @@ import (
 // Space owner's key makes.
 const ImageContext = "spacewave/os 2026-11-24 image authorization"
 
+// ErrSignerNotPinned is returned for an image that a peer the caller did not pin
+// signed correctly.
+var ErrSignerNotPinned = errors.New("signer is not pinned")
+
 // SignImage authorizes booting the image ref identifies: its exact root, read
 // through its transform.
 func SignImage(key crypto.PrivKey, ref *bucket.ObjectRef) (*peer.SignedMsg, error) {
@@ -88,7 +92,7 @@ func VerifyImage(signed *peer.SignedMsg, pinned []peer.ID) (*bucket.ObjectRef, p
 		return nil, "", errors.Wrap(err, "image authorization: invalid signature")
 	}
 	if !slices.Contains(pinned, signer) {
-		return nil, "", errors.Errorf("image authorization: signer %s is not pinned", signer.String())
+		return nil, "", errors.Wrapf(ErrSignerNotPinned, "image authorization: %s", signer.String())
 	}
 
 	// Decode the authorized image.

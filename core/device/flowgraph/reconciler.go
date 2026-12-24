@@ -136,7 +136,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	defer r.types.Release()
 	defer r.applier.Release()
 	defer r.setHeld(false)
-	defer r.forgeWorker.Set(r.engineID, r.deviceKey, nil)
+	defer r.forgeWorker.Set(r.engineID, r.deviceKey, nil, nil)
 
 	// Follow the Device Session's transport, which hosts the node controllers.
 	sessionPeerID, err := peer.IDB58Decode(r.peerID)
@@ -293,7 +293,8 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 		return err
 	}
 	r.setHeld(len(entries) != 0)
-	r.forgeWorker.Set(r.engineID, r.deviceKey, acceptedForgeWorker(reports))
+	signers := r.policy.Snapshot().LaunchApprovalFor(r.spaceID).GetImageSignerIds()
+	r.forgeWorker.Set(r.engineID, r.deviceKey, acceptedForgeWorker(reports), signers)
 
 	// Publish the observed node states before claiming eligible standing work.
 	if err := r.project(ctx, reports); err != nil {

@@ -519,8 +519,8 @@ func TestReconciler(t *testing.T) {
 	if detail := capabilities[capabilityID("fw-foreign")].GetDetail(); !strings.Contains(detail, "do not include Device peer "+strconv.Quote(selfPeer)) {
 		t.Fatalf("foreign Forge Worker detail %q does not state the peer rule", detail)
 	}
-	if data, _, _, err := forgeWorker.WaitForgeWorker(ctx, tb.EngineID, 0); err != nil || len(data) != 0 {
-		t.Fatalf("rejected Forge Worker reached the plugin: declaration %x, error %v", data, err)
+	if value, err := forgeWorker.WaitForgeWorker(ctx, tb.EngineID, 0); err != nil || len(value.GetDeclaration()) != 0 {
+		t.Fatalf("rejected Forge Worker reached the plugin: declaration %v, error %v", value, err)
 	}
 
 	// Place two Forge Workers for Workers in the Cluster and require the first
@@ -550,6 +550,37 @@ func TestReconciler(t *testing.T) {
 		t.Fatalf("Forge Worker capability kind = %q, want %q", kind, s4wave_device.DeviceCapabilityKindForgeWorker)
 	}
 	expectDeclaration(t, ctx, forgeWorker, tb.EngineID, forgeWorkerDeclaration("worker/a"))
+
+	// Approve an image signer for this Space and another for a different Space, and
+	// require the Worker to get only its own Space's.
+	changed, err := device_policy.ReadFile(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed.LaunchApproval = []*device_policy.LaunchApproval{
+		{SpaceId: testSpaceID, ImageSignerIds: []string{selfPeer}},
+		{SpaceId: "another-space", ImageSignerIds: []string{viewer.GetPeerID().String()}},
+	}
+	if err := device_policy.WriteFile(stateRoot, changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	var revision uint64
+	for {
+		value, err := forgeWorker.WaitForgeWorker(ctx, tb.EngineID, revision)
+		if err != nil {
+			t.Fatalf("approved image signer never reached the Worker: %v", err)
+		}
+		if signers := value.GetImageSignerIds(); len(signers) != 0 {
+			if !slices.Equal(signers, []string{selfPeer}) {
+				t.Fatalf("image signers %v, want %v", signers, []string{selfPeer})
+			}
+			break
+		}
+		revision = value.GetRevision()
+	}
 
 	// Remove the first node and require the second to take over.
 	commit(t, ctx, engine, func(tx world.Tx) error {
@@ -583,8 +614,8 @@ func TestReconciler(t *testing.T) {
 	if err := <-runErr; err != nil {
 		t.Fatal(err)
 	}
-	if data, _, _, err := forgeWorker.WaitForgeWorker(ctx, tb.EngineID, 0); err != nil || len(data) != 0 {
-		t.Fatalf("stopped Reconciler left declaration %x, error %v", data, err)
+	if value, err := forgeWorker.WaitForgeWorker(ctx, tb.EngineID, 0); err != nil || len(value.GetDeclaration()) != 0 {
+		t.Fatalf("stopped Reconciler left declaration %v, error %v", value, err)
 	}
 	if n := holds.Load(); n != 0 {
 		t.Fatalf("reconciler holds the daemon %d times after it stops, want 0", n)
@@ -1754,16 +1785,16 @@ func expectDeclaration(t *testing.T, ctx context.Context, watch *ForgeWorkerWatc
 	t.Helper()
 	var last uint64
 	for {
-		data, _, revision, err := watch.WaitForgeWorker(ctx, engineID, last)
+		value, err := watch.WaitForgeWorker(ctx, engineID, last)
 		if err != nil {
 			t.Fatalf("watch never declared %v: %v", want, err)
 		}
-		last = revision
+		last = value.GetRevision()
 		got := &s4wave_device.ForgeWorkerDeclaration{}
-		if err := got.UnmarshalVT(data); err != nil {
+		if err := got.UnmarshalVT(value.GetDeclaration()); err != nil {
 			t.Fatal(err)
 		}
-		if got.EqualVT(want) || (want == nil && len(data) == 0) {
+		if got.EqualVT(want) || (want == nil && len(value.GetDeclaration()) == 0) {
 			return
 		}
 	}
