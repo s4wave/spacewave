@@ -3,6 +3,7 @@ package os_build_service_test
 import (
 	"context"
 	"debug/elf"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -757,6 +758,7 @@ func newFreshSpaceClient(h *serviceHarness) os_build_service.SRPCOSBuildServiceC
 
 // mutateChildRunRecord opens childSpaceID's WorldEngine and applies mut to the
 // persisted BuildRunRecord for runID to simulate crash/restart states in tests.
+// mut may run more than once.
 func mutateChildRunRecord(
 	t *testing.T,
 	h *serviceHarness,
@@ -778,20 +780,30 @@ func mutateChildRunRecord(
 	}
 	defer rel()
 	key := "os/build/run/" + runID
-	if err := world.ExecTransaction(h.ctx, child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
-		_, _, aerr := world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
-			rec, uerr := block.UnmarshalBlock[os_build_service.BuildRunRecord](ctx, bcs)
-			if uerr != nil {
-				return uerr
-			}
-			updated := rec.CloneVT()
-			mut(updated)
-			bcs.ClearAllRefs()
-			bcs.SetBlock(updated, true)
-			return nil
+	write := func() error {
+		return world.ExecTransaction(h.ctx, child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+			_, _, aerr := world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
+				rec, uerr := block.UnmarshalBlock[os_build_service.BuildRunRecord](ctx, bcs)
+				if uerr != nil {
+					return uerr
+				}
+				updated := rec.CloneVT()
+				mut(updated)
+				bcs.ClearAllRefs()
+				bcs.SetBlock(updated, true)
+				return nil
+			})
+			return aerr
 		})
-		return aerr
-	}); err != nil {
+	}
+
+	// The release of an earlier handle may unmount the child under the commit,
+	// which leaves its outcome unknown. mut sets fixed values, so write again.
+	err = write()
+	for tries := 0; errors.Is(err, world.ErrDurabilityUnknown) && tries < 3; tries++ {
+		err = write()
+	}
+	if err != nil {
 		t.Fatalf("mutateChildRunRecord(%s): %v", runID, err)
 	}
 }
