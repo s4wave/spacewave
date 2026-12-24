@@ -181,7 +181,7 @@ import (
 //go:embed sdk/resource/server/context.ts sdk/resource/server/resource-offers.ts
 //go:embed sdk/resource/server/mux.ts sdk/resource/server/index.ts
 //go:embed sdk/state/*.ts
-//go:embed sdk/plugin/host/*.ts
+//go:embed sdk/plugin/plugin-caller.ts sdk/plugin/host/*.ts
 //go:embed sdk/hooks/*.tsx
 //go:embed sdk/hooks/index.ts sdk/hooks/useMappedResource.ts
 //go:embed sdk/hooks/useStreamingResource.ts

@@ -46,6 +46,7 @@ var bldrSdkImports = []string{
 	"plugin/host/host_srpc.pb.ts",
 	"plugin/host/index.ts",
 	"plugin/host/plugin-host-root.ts",
+	"plugin/plugin-caller.ts",
 	"resource/acquired-resources.ts",
 	"resource/client.ts",
 	"resource/held-views.ts",

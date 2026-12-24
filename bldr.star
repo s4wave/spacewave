@@ -587,7 +587,7 @@ js_plugin("spacewave-app", rev=226, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./app/render-bound-app.tsx"),
 ], extra_web_pkgs=CODE_WEB_PKGS)
 
-js_plugin("spacewave-notes", rev=2, modules=[
+js_plugin("spacewave-notes", rev=3, modules=[
     js_module("JS_MODULE_KIND_BACKEND", "./plugin/notes/backend.ts",
               entrypoint=True),
     js_module("JS_MODULE_KIND_FRONTEND", "./plugin/notes/NotebookViewer.tsx"),

@@ -1,22 +1,33 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
 import {
   createMux,
   Packet,
   Server,
   Client as SRPCClient,
   createHandler,
+  handleRpcStream,
+  openRpcStream,
   type ServerContext,
 } from 'starpc'
+import { protoBase64 } from '@aptre/protobuf-es-lite'
+import { PluginCaller } from '../../../plugin/plugin.pb.js'
+import {
+  pluginCallerFromContext,
+  servePluginRpc,
+} from '../../plugin/plugin-caller.js'
 import { Client as ResourceClient } from '../client.js'
 import { EchoerClient, EchoerDefinition } from 'starpc/echo'
-import { openResourceRpcStream } from '../rpc-stream.js'
+import { openResourceRpcStream, ResourceFailureError } from '../rpc-stream.js'
 import type { ResourceService } from '../resource_srpc.pb.js'
 import { RemoteResourceClient } from './tracked-client.js'
 import { ResourceServer } from './server.js'
 import { ResourceOffers } from './resource-offers.js'
 import { getResourceCall, withResourceCall } from './context.js'
 import { newResourceMux } from './mux.js'
-import { ResourceServiceDefinition } from '../resource_srpc.pb.js'
+import {
+  ResourceServiceClient,
+  ResourceServiceDefinition,
+} from '../resource_srpc.pb.js'
 import {
   ResourceClientResponse,
   ResourceClientRequest,
@@ -1781,3 +1792,217 @@ function promiseWithTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
     }),
   ])
 }
+
+describe('ResourceServer caller scope', () => {
+  const first: PluginCaller = { pluginId: 'first', bindingKey: 'space-a' }
+
+  // unusedId is a resource ID and client handle ID the server never assigns.
+  const unusedId = 1 << 30
+
+  // serviceAs connects to server as the plugin the host stamps, or as a page
+  // when caller is undefined.
+  const serviceAs = (server: ResourceServer, caller?: PluginCaller) => {
+    const mux = createMux()
+    server.register(mux)
+    const componentId = caller
+      ? protoBase64
+          .enc(PluginCaller.toBinary(caller))
+          .replaceAll('+', '-')
+          .replaceAll('/', '_')
+          .replace(/=+$/, '')
+      : 'page'
+    return new ResourceServiceClient(
+      new SRPCClient(() =>
+        openRpcStream(componentId, (request) =>
+          caller
+            ? servePluginRpc(request, mux.lookupMethod)
+            : handleRpcStream(
+                request[Symbol.asyncIterator](),
+                async () => new Server(mux.lookupMethod).rpcStreamHandler,
+              ),
+        ),
+      ),
+    )
+  }
+
+  // openFailure opens a route to a resource and returns the server's refusal.
+  const openFailure = async (service: ResourceService, resourceId: number) => {
+    try {
+      const route = await openResourceRpcStream(
+        resourceId,
+        service.ResourceRpc.bind(service),
+      )
+      route.finish(false)
+      return undefined
+    } catch (error) {
+      if (!(error instanceof ResourceFailureError)) throw error
+      return error.failure
+    }
+  }
+
+  // attachFailure opens an attach session and returns the server's refusal.
+  const attachFailure = async (
+    service: ResourceService,
+    clientHandleId: number,
+  ) => {
+    const stream = createControllableStream()
+    stream.push({ body: { case: 'init' as const, value: { clientHandleId } } })
+    const controller = new AbortController()
+    const answers = service
+      .ResourceAttach(stream.iterable, controller.signal)
+      [Symbol.asyncIterator]()
+    const { value } = await answers.next()
+    controller.abort()
+    stream.end()
+    if (value?.body?.case !== 'ack') throw new Error('expected a session ack')
+    return value.body.value.failure
+  }
+
+  // openFirst opens a root, a child and an attachment as the first plugin.
+  const openFirst = async () => {
+    // Serve a root whose Echo adds a child, and a child that names its caller.
+    const childMux = createMux()
+    childMux.register(
+      createHandler(EchoerDefinition, {
+        Echo: async (_request, _signal, context) => ({
+          body: pluginCallerFromContext(context)?.pluginId,
+        }),
+      }),
+    )
+    const rootMux = createMux()
+    rootMux.register(
+      createHandler(EchoerDefinition, {
+        Echo: async (_request, _signal, context) => {
+          const { resourceId } = getResourceCall(
+            context,
+          ).constructChildResource(() => ({ mux: childMux, result: null }))
+          return { body: String(resourceId) }
+        },
+      }),
+    )
+    const server = new ResourceServer(rootMux)
+
+    // Mount the child and lend the attachment on one generation.
+    const controller = new AbortController()
+    onTestFinished(() => controller.abort())
+    const client = new ResourceClient(
+      serviceAs(server, first),
+      controller.signal,
+    )
+    const root = await client.accessRootResource()
+    const added = await new EchoerClient(root.client).Echo({ body: 'child' })
+    const child = root.createRef(Number(added.body))
+    const attached = await client.attachResource('lent', childMux.lookupMethod)
+    return { server, root, child, attached }
+  }
+
+  it.each<[string, PluginCaller | undefined, boolean]>([
+    ['another plugin', { pluginId: 'second', bindingKey: 'space-a' }, false],
+    ['another binding', { pluginId: 'first', bindingKey: 'space-b' }, false],
+    ['no binding', { pluginId: 'first' }, false],
+    ['a page', undefined, true],
+    ['a host plugin', { pluginId: 'spacewave-app', hostSet: true }, true],
+    ['the same plugin and binding', first, true],
+  ])('answers %s by who opened the ID', async (_name, caller, admitted) => {
+    // Name the first plugin's root, child and client handle as the caller.
+    const { server, root, child } = await openFirst()
+    const service = serviceAs(server, caller)
+    const missing = await openFailure(service, unusedId)
+    const missingHandle = await attachFailure(service, unusedId)
+    expect(missing?.code).toBe(ResourceFailureCode.RESOURCE_OR_CLIENT_RELEASED)
+    expect(missingHandle?.code).toBe(ResourceFailureCode.CLIENT_RELEASED)
+    const [handleId] = (
+      server as unknown as { clients: Map<number, RemoteResourceClient> }
+    ).clients.keys()
+
+    // Admit every ID, or answer each as an unknown one.
+    expect(await openFailure(service, root.resourceId)).toEqual(
+      admitted ? undefined : missing,
+    )
+    expect(await openFailure(service, child.resourceId)).toEqual(
+      admitted ? undefined : missing,
+    )
+    expect(await attachFailure(service, handleId!)).toEqual(
+      admitted ? undefined : missingHandle,
+    )
+
+    // The first plugin keeps its child, whose handler sees the caller.
+    await expect(
+      new EchoerClient(child.client).Echo({ body: 'who' }),
+    ).resolves.toEqual({ body: 'first' })
+  })
+
+  it('answers an attachment ID as an unknown one', async () => {
+    const { server, attached } = await openFirst()
+    const service = serviceAs(server, {
+      pluginId: 'second',
+      bindingKey: 'space-a',
+    })
+    expect(await openFailure(service, attached.resourceId)).toEqual(
+      await openFailure(service, unusedId),
+    )
+  })
+
+  it("refuses a plugin that names a page's root", async () => {
+    const server = new ResourceServer(createMux())
+    const controller = new AbortController()
+    onTestFinished(() => controller.abort())
+    const page = serviceAs(server)
+    const root = await new ResourceClient(
+      page,
+      controller.signal,
+    ).accessRootResource()
+    expect(
+      await openFailure(serviceAs(server, first), root.resourceId),
+    ).toBeDefined()
+    expect(await openFailure(page, root.resourceId)).toBeUndefined()
+  })
+})
+
+describe('ResourceAttach detach', () => {
+  it('releases only the attachments its own session added', async () => {
+    // Attach a resource, then open a second session on the same client.
+    const server = new ResourceServer(createMux())
+    const owner = await setupAttachSession(server)
+    const attachedId = await sendAddAndGetResourceId(
+      owner.stream,
+      owner.attachIter,
+      'owned',
+    )
+    const released = vi.fn()
+    const resourceId = owner.client.addResource(createMux(), released)
+    const other = createControllableStream()
+    other.push({
+      body: {
+        case: 'init' as const,
+        value: { clientHandleId: owner.clientHandleId },
+      },
+    })
+    const otherIter = server
+      .ResourceAttach(other.iterable)
+      [Symbol.asyncIterator]()
+    await readNextControl(otherIter, 'ack')
+
+    // The second session is acknowledged and releases neither.
+    for (const id of [attachedId, resourceId]) {
+      other.push({
+        body: { case: 'detach' as const, value: { resourceId: id } },
+      })
+      const ack = await readNextControl(otherIter, 'detachAck')
+      expect(ack.body?.value).toEqual({ resourceId: id })
+    }
+    expect(owner.client.attachedResources.has(attachedId)).toBe(true)
+    expect(owner.client.resources.has(resourceId)).toBe(true)
+    expect(released).not.toHaveBeenCalled()
+
+    // The session that added the attachment releases it.
+    owner.stream.push({
+      body: { case: 'detach' as const, value: { resourceId: attachedId } },
+    })
+    await readNextControl(owner.attachIter, 'detachAck')
+    expect(owner.client.attachedResources.has(attachedId)).toBe(false)
+    other.end()
+    owner.stream.end()
+    owner.clientController.abort()
+  })
+})

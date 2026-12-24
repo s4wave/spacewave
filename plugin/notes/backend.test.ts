@@ -589,9 +589,14 @@ describe('notes backend registration', () => {
     expect(h.handleRpcStream).toHaveBeenCalledTimes(1)
     expect(h.handleRpcStreamCalls).toHaveLength(1)
     expect(h.handleRpcStreamCalls[0].iterator).toBe(iterator)
-    await expect(
-      h.handleRpcStreamCalls[0].getter('spacewave-core'),
-    ).resolves.toBe(h.serverInstances[0].rpcStreamHandler)
+
+    // The host names the caller in the component ID. Refuse any other ID.
+    const { getter } = h.handleRpcStreamCalls[0]
+    await expect(getter('spacewave-core')).rejects.toThrow('plugin caller')
+    const hostStamp = 'CgVub3RlcxIHc3BhY2UtYRgB'
+    const served = await getter(hostStamp)
+    expect(h.serverInstances).toHaveLength(2)
+    expect(served).toBe(h.serverInstances[1].rpcStreamHandler)
     expect(rpcResponse).toBeDefined()
 
     const streamHandler: unknown = h.handleStreamSet.mock.calls[0]?.[0]
@@ -599,7 +604,7 @@ describe('notes backend registration', () => {
     expect(streamHandler).toBeTypeOf('function')
     await (streamHandler as (channel: unknown) => Promise<void>)(channel)
 
-    expect(h.serverInstances[1].handlePacketStream).toHaveBeenCalledWith(
+    expect(h.serverInstances[0].handlePacketStream).toHaveBeenCalledWith(
       channel,
     )
 

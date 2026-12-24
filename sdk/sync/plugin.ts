@@ -1,11 +1,6 @@
-import {
-  Client as RPCClient,
-  createHandler,
-  createMux,
-  handleRpcStream,
-  Server,
-} from 'starpc'
+import { Client as RPCClient, createHandler, createMux, Server } from 'starpc'
 import type { BackendEntrypointFunc } from '@aptre/bldr-sdk'
+import { servePluginRpc } from '@aptre/bldr-sdk/plugin/plugin-caller.js'
 import {
   Client,
   type ClientResourceRef,
@@ -141,16 +136,12 @@ export function definePlugin<S extends Schema>(
     )
     const resourceMux = createMux()
     resourceServer.register(resourceMux)
-    const server = new Server(resourceMux.lookupMethod)
     const pluginMux = createMux()
     resourceServer.register(pluginMux)
     pluginMux.register(
       createHandler(PluginDefinition, {
         PluginRpc: (request) =>
-          handleRpcStream(
-            request[Symbol.asyncIterator](),
-            async () => server.rpcStreamHandler,
-          ),
+          servePluginRpc(request, resourceMux.lookupMethod),
       }),
     )
     // Only a completely initialized candidate may publish its registrations.

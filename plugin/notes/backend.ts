@@ -3,7 +3,7 @@ import {
   createHandler,
   Server,
   Client as SRPCClient,
-  handleRpcStream,
+  type LookupMethod,
   type MessageStream,
   type RpcStreamPacket,
   type ServerContext,
@@ -19,6 +19,7 @@ import {
   getResourceCall,
   newResourceMux,
 } from '@aptre/bldr-sdk/resource/server/index.js'
+import { servePluginRpc } from '@aptre/bldr-sdk/plugin/plugin-caller.js'
 import {
   ObjectTypeHandlerServiceDefinition,
   ObjectTypeRegistryResourceServiceClient,
@@ -108,15 +109,13 @@ type SavedViewOperations = ReturnType<
 >
 
 class NotesPlugin implements PluginHandler {
-  constructor(private readonly resourceServer: Server) {}
+  constructor(private readonly lookupMethod: LookupMethod) {}
 
   PluginRpc(
     request: MessageStream<RpcStreamPacket>,
     _abortSignal?: AbortSignal,
   ): MessageStream<RpcStreamPacket> {
-    return handleRpcStream(request[Symbol.asyncIterator](), () =>
-      Promise.resolve(this.resourceServer.rpcStreamHandler),
-    )
+    return servePluginRpc(request, this.lookupMethod)
   }
 }
 
@@ -575,8 +574,7 @@ export function startNotesBackend(
   const outerMux = createMux()
   resourceServer.register(outerMux)
 
-  const resourceRpcServer = new Server(outerMux.lookupMethod)
-  const plugin = new NotesPlugin(resourceRpcServer)
+  const plugin = new NotesPlugin(outerMux.lookupMethod)
   const pluginMux = createMux()
   resourceServer.register(pluginMux)
   pluginMux.register(createHandler(PluginDefinition, plugin))
@@ -603,7 +601,6 @@ export function startNotesBackend(
     rootMux,
     resourceServer,
     outerMux,
-    resourceRpcServer,
     plugin,
     pluginMux,
     pluginServer,

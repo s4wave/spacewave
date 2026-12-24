@@ -1,6 +1,7 @@
 import '../../dispose-symbol.js'
 
 import type { Mux, Client as SRPCClient } from 'starpc'
+import type { PluginCaller } from '../../../plugin/plugin.pb.js'
 import type { ClientResourceRef, ReleasedResourceClient } from '../client.js'
 import {
   ResourceFailureCode,
@@ -165,6 +166,9 @@ interface PendingWarning {
 }
 
 interface RemoteResourceClientOptions {
+  // caller is the plugin that opened the generation, or undefined when the
+  // host stamped no plugin on its stream.
+  caller?: PluginCaller
   now?: () => number
   onPendingWarning?: (warning: PendingWarning) => void
 }
@@ -186,6 +190,7 @@ class RemoteResourceClient {
   private children = new Map<number, Set<number>>()
   private warnedPending = new Set<number>()
   private warningTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly caller: PluginCaller | undefined
   private readonly now: () => number
   private readonly onPendingWarning: (warning: PendingWarning) => void
 
@@ -198,6 +203,7 @@ class RemoteResourceClient {
     this.nextResourceID = nextResourceID
     this.clientID = clientID
     this.controller = new AbortController()
+    this.caller = options.caller
     this.now = options.now ?? Date.now
     this.onPendingWarning =
       options.onPendingWarning ??
@@ -210,6 +216,22 @@ class RemoteResourceClient {
   get signal(): AbortSignal {
     return this.controller.signal
   }
+
+  /**
+   * admits reports whether caller may name this generation, its resources and
+   * its attachments. The host, its pages and the plugins in the host set may
+   * name any generation. Any other plugin may name only a generation that the
+   * same plugin opened under the same binding key.
+   */
+  admits(caller: PluginCaller | undefined): boolean {
+    if (!caller || caller.hostSet) return true
+    return (
+      this.caller !== undefined &&
+      (this.caller.pluginId ?? '') === (caller.pluginId ?? '') &&
+      (this.caller.bindingKey ?? '') === (caller.bindingKey ?? '')
+    )
+  }
+
   setRetainedRootResourceID(resourceID: number): void {
     this.retainedRootResourceID = resourceID
   }

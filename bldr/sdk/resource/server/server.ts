@@ -6,10 +6,15 @@ import {
   combineUint8ArrayListTransform,
   isAbortError,
 } from 'starpc'
-import type { Mux, LookupMethod, MessageStream } from 'starpc'
+import type { LookupMethod, MessageStream, Mux, ServerContext } from 'starpc'
 import { pushable } from 'it-pushable'
 import type { Pushable } from 'it-pushable'
 import { pipe } from 'it-pipe'
+import type { PluginCaller } from '../../../plugin/plugin.pb.js'
+import {
+  pluginCallerFromContext,
+  withPluginCaller,
+} from '../../plugin/plugin-caller.js'
 import type {
   ResourceRpcPacket,
   ResourceAttachRequest,
@@ -65,6 +70,10 @@ async function nextResourceClientControl(
 // SRPC. Clients connect via ResourceClient, receive a root
 // resource ID, and make RPCs to individual resources via
 // ResourceRpc.
+//
+// A resource ID or client handle ID is not a capability. The server records the
+// plugin that opened each client generation, and answers a plugin outside the
+// host set that names another caller's ID as if the ID did not exist.
 class ResourceServer implements ResourceServiceHandler {
   private rootResourceMux: Mux
   private clientHandleIDCtr = 0
@@ -91,6 +100,7 @@ class ResourceServer implements ResourceServiceHandler {
   ResourceClient(
     request: MessageStream<ResourceClientRequest>,
     abortSignal?: AbortSignal,
+    context?: ServerContext,
   ): MessageStream<ResourceClientResponse> {
     const outgoing = pushable<ResourceClientResponse>({ objectMode: true })
     const packetRx = request[Symbol.asyncIterator]()
@@ -104,6 +114,7 @@ class ResourceServer implements ResourceServiceHandler {
         () => this.nextResourceID(),
         clientID,
         abortSignal,
+        { caller: pluginCallerFromContext(context) },
       )
       this.clients.set(clientID, client)
       const rootResourceID = client.addResource(this.rootResourceMux)
@@ -166,13 +177,14 @@ class ResourceServer implements ResourceServiceHandler {
     void run().catch((error) => outgoing.end(error))
     return outgoing
   }
-  // findResource scans all clients for a resource by ID.
+  // findResource scans the clients that admit caller for a resource by ID.
   // Resource IDs are globally unique.
   private findResource(
     resourceID: number,
+    caller: PluginCaller | undefined,
   ): { mux: Mux; client: RemoteResourceClient } | undefined {
     for (const [, client] of this.clients) {
-      if (client.released) continue
+      if (client.released || !client.admits(caller)) continue
       const resource = client.resources.get(resourceID)
       if (resource) {
         return { mux: resource.mux, client }
@@ -183,11 +195,14 @@ class ResourceServer implements ResourceServiceHandler {
 
   // ResourceRpc implements the bidi-streaming RPC.
   // ResourceRpc routes sub-RPCs after one typed acknowledgement of the resource
-  // ID.
+  // ID. It answers a caller that the generation does not admit as if the ID did
+  // not exist, and carries an admitted caller to the resource's handlers.
   ResourceRpc(
     request: MessageStream<ResourceRpcPacket>,
     _abortSignal?: AbortSignal,
+    context?: ServerContext,
   ): MessageStream<ResourceRpcPacket> {
+    const caller = pluginCallerFromContext(context)
     return handleResourceRpcStream(
       request[Symbol.asyncIterator](),
       async (resourceID: number, onAbandon) => {
@@ -197,7 +212,7 @@ class ResourceServer implements ResourceServiceHandler {
             message: 'invalid resource id',
           })
         }
-        const found = this.findResource(resourceID)
+        const found = this.findResource(resourceID, caller)
         if (!found)
           throw new ResourceFailureError({
             code: ResourceFailureCode.RESOURCE_OR_CLIENT_RELEASED,
@@ -210,13 +225,16 @@ class ResourceServer implements ResourceServiceHandler {
           return async (dataSource, dataSink, callContext) => {
             const offers = new ResourceOffers(client)
             onAbandon(() => offers.abandon())
-            const resourceContext = withResourceCall(callContext, {
-              client,
-              parentResourceId: resourceID,
-              serviceId: serviceID,
-              methodId: methodID,
-              offers,
-            })
+            const resourceContext = withResourceCall(
+              caller ? withPluginCaller(callContext, caller) : callContext,
+              {
+                client,
+                parentResourceId: resourceID,
+                serviceId: serviceID,
+                methodId: methodID,
+                offers,
+              },
+            )
             const outputDone = Promise.withResolvers<void>()
             let sending = false
             try {
@@ -260,9 +278,12 @@ class ResourceServer implements ResourceServiceHandler {
   // server-side RPC handlers can invoke via getAttachedRef(id).
   // Init/Ack runs once per session only, then Add/AddAck per resource.
   // After Init/Ack, mux_data carries yamux frames for all resources.
+  // It answers a caller that the generation does not admit as if the client
+  // handle did not exist.
   ResourceAttach(
     request: MessageStream<ResourceAttachRequest>,
     abortSignal?: AbortSignal,
+    context?: ServerContext,
   ): MessageStream<ResourceAttachResponse> {
     let cleanup: (() => void) | undefined
     const outgoing = pushable<ResourceAttachResponse>({
@@ -272,9 +293,15 @@ class ResourceServer implements ResourceServiceHandler {
       },
     })
 
-    this.runResourceAttach(request, outgoing, abortSignal, (cleanupFn) => {
-      cleanup = cleanupFn
-    })
+    this.runResourceAttach(
+      request,
+      outgoing,
+      pluginCallerFromContext(context),
+      abortSignal,
+      (cleanupFn) => {
+        cleanup = cleanupFn
+      },
+    )
       .catch((err: Error) => {
         outgoing.end(err)
       })
@@ -292,6 +319,7 @@ class ResourceServer implements ResourceServiceHandler {
   private async runResourceAttach(
     request: MessageStream<ResourceAttachRequest>,
     outgoing: Pushable<ResourceAttachResponse>,
+    caller: PluginCaller | undefined,
     abortSignal: AbortSignal | undefined,
     setCleanup: (cleanup: () => void) => void,
   ): Promise<void> {
@@ -308,9 +336,9 @@ class ResourceServer implements ResourceServiceHandler {
     }
     const clientHandleId = initBody.value.clientHandleId ?? 0
 
-    // 2. Find the owning client.
+    // 2. Find the owning client and require that it admits the caller.
     const client = this.clients.get(clientHandleId)
-    if (!client || client.released) {
+    if (!client || client.released || !client.admits(caller)) {
       outgoing.push({
         body: {
           case: 'ack' as const,
@@ -393,12 +421,15 @@ class ResourceServer implements ResourceServiceHandler {
           },
         })
       } else if (body?.case === 'detach') {
+        // Release the attachment only when this session added it and still
+        // holds it. The release sends the DetachAck.
         const resourceId = body.value.resourceId ?? 0
-        const existing = client.attachedResources.has(resourceId)
-        client.releaseResource(resourceId, false)
         const idx = attachedIds.indexOf(resourceId)
         if (idx >= 0) attachedIds.splice(idx, 1)
-        if (!existing) {
+        if (idx >= 0 && client.attachedResources.has(resourceId)) {
+          client.releaseResource(resourceId, false)
+        } else {
+          // Acknowledge any other ID without releasing anything.
           outgoing.push({
             body: {
               case: 'detachAck' as const,
