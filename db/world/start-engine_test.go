@@ -5,10 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/core"
 	"github.com/aperturerobotics/controllerbus/directive"
+	boilerplate_controller "github.com/aperturerobotics/controllerbus/example/boilerplate/controller"
 	"github.com/aperturerobotics/util/ccontainer"
+	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 )
 
@@ -115,5 +118,130 @@ func TestBusEngineFollowsReplacedEngine(t *testing.T) {
 	}
 	if len(seen) != 2 || seen[1] != "second" {
 		t.Fatalf("accessed engines %v, want [first second]", seen)
+	}
+}
+
+// testEngineConfig configures the controllers of a testEngineFactory.
+type testEngineConfig struct {
+	*boilerplate_controller.Config
+}
+
+// GetEngineId returns the engine ID every test controller serves.
+func (c *testEngineConfig) GetEngineId() string { return "test-engine" }
+
+// EqualsConfig reports whether other is this config.
+func (c *testEngineConfig) EqualsConfig(other config.Config) bool { return other == config.Config(c) }
+
+// failingTestController serves an engine until its run fails.
+type failingTestController struct {
+	*replacingTestController
+	// fail ends the run with an error once it closes, unless it is nil.
+	fail <-chan struct{}
+}
+
+// Execute waits for the controller to be removed or to fail.
+func (c *failingTestController) Execute(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-c.fail:
+		return errors.New("test run failed")
+	}
+}
+
+// testEngineFactory constructs the controllers sent to it, in order.
+type testEngineFactory struct {
+	controller.Factory
+	// next holds the controllers to construct.
+	next chan controller.Controller
+}
+
+// Construct waits for the next controller.
+func (f *testEngineFactory) Construct(ctx context.Context, _ config.Config, _ controller.ConstructOpts) (controller.Controller, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case ctrl := <-f.next:
+		return ctrl, nil
+	}
+}
+
+// serveNamed returns a controller that serves one named engine.
+func serveNamed(name string, fail <-chan struct{}) *failingTestController {
+	var eng Engine = &namedEngine{name: name}
+	return &failingTestController{
+		replacingTestController: &replacingTestController{id: "test-engine", engines: ccontainer.NewCContainer(&eng)},
+		fail:                    fail,
+	}
+}
+
+// GetSeqno returns a fixed revision, which StartEngine reads.
+func (e *namedEngine) GetSeqno(context.Context) (uint64, error) { return 1, nil }
+
+// TestStartEngineUsesItsOwnController checks that StartEngine never uses the
+// engine an earlier controller still serves under the same ID, follows a
+// restart of its own controller, and finds its successor by ID once its
+// reference is released.
+func TestStartEngineUsesItsOwnController(t *testing.T) {
+	// Leave the controller of an earlier start on the bus.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	b, _, err := core.NewCoreBus(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseOld, err := b.AddController(ctx, serveNamed("old", nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseOld()
+
+	// Start an engine whose controller runs only after the lookup had time to
+	// find the old one.
+	factory := &testEngineFactory{Factory: boilerplate_controller.NewFactory(b), next: make(chan controller.Controller)}
+	fail := make(chan struct{})
+	restart := make(chan struct{})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		factory.next <- serveNamed("first", fail)
+		<-restart
+		factory.next <- serveNamed("second", nil)
+	}()
+	eng, ref, err := StartEngine(ctx, b, &testEngineConfig{Config: &boilerplate_controller.Config{ExampleField: "engine"}}, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ref.Release()
+
+	// Fail the first run while a caller uses its engine.
+	var seen []string
+	err = AccessEngine(ctx, eng, func(ctx context.Context, eng Engine) error {
+		name := eng.(*namedEngine).name
+		seen = append(seen, name)
+		if name != "first" {
+			return nil
+		}
+		close(fail)
+		<-ctx.Done()
+		close(restart)
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[0] != "first" || seen[1] != "second" {
+		t.Fatalf("accessed engines %v, want [first second]", seen)
+	}
+
+	// Release the controller. The engine moves on to the one that serves the ID.
+	ref.Release()
+	for name := ""; name != "old"; {
+		err = AccessEngine(ctx, eng, func(_ context.Context, eng Engine) error {
+			name = eng.(*namedEngine).name
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

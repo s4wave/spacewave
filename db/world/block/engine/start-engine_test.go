@@ -46,11 +46,20 @@ func (failedRun) HandleDirective(context.Context, directive.Instance) ([]directi
 	return nil, nil
 }
 
+// GetWorldEngine waits, since the run never serves an engine.
+func (failedRun) GetWorldEngine(ctx context.Context) (world.Engine, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 // Execute fails at once.
 func (failedRun) Execute(context.Context) error { return errors.New("first run failed") }
 
 // Close releases nothing.
 func (failedRun) Close() error { return nil }
+
+// _ is a type assertion
+var _ world.Controller = failedRun{}
 
 // TestStartEngineFollowsRestart checks that StartEngine returns the engine of
 // the run the loader starts after a run fails before serving one.

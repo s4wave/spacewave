@@ -2,6 +2,7 @@ package world
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
@@ -9,6 +10,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/util/ccontainer"
+	"github.com/pkg/errors"
 )
 
 // EngineConfig configures a controller that serves a World engine on the bus
@@ -19,15 +22,22 @@ type EngineConfig interface {
 	GetEngineId() string
 }
 
-// StartEngine loads the controller conf configures and returns an Engine that
-// resolves conf's engine ID on the bus. The Engine follows each engine the
-// controller serves, across the loader's restarts of a failed run and
-// replacements within one run, so a caller never holds a retired engine.
+// StartEngine loads the controller conf configures, which must implement
+// Controller, and returns an Engine that uses the engine it serves. The Engine
+// follows each engine the controller serves, across the loader's restarts of a
+// failed run and replacements within one run, so a caller never holds a retired
+// engine. While the reference is held, the Engine never uses another controller
+// with the same engine ID: the one of an earlier StartEngine stays on the bus
+// for a moment after its release, and a write to its engine would end with
+// ErrDurabilityUnknown.
+//
+// Release the reference to stop the controller. The Engine then looks its
+// successor up on the bus by engine ID, so a caller that waits for the outcome
+// of a commit learns it from the engine a remount starts.
 //
 // StartEngine waits for the first engine and returns the startup error the
 // controller reports for it. factory constructs the controller when set.
-// Otherwise the bus resolves the factory by config ID. ctx bounds the Engine's
-// lookups. Release the reference to stop the controller.
+// Otherwise the bus resolves the factory by config ID. ctx bounds the Engine.
 //
 // The returned Engine implements only Engine. Assert an optional interface of
 // the served engine, such as the Space engine's SetRetainedRoot, inside
@@ -47,21 +57,171 @@ func StartEngine(
 		return nil, nil, ErrEmptyEngineID
 	}
 
-	// Load the controller, then wait for its first engine.
+	// Load the controller and track the run the loader keeps.
 	var load directive.Directive = resolver.NewLoadControllerWithConfig(conf)
 	if factory != nil {
 		load = loader.NewExecController(factory, conf)
 	}
-	_, ref, err := b.AddDirective(ctx, load, nil)
+	runs := ccontainer.NewCContainer[*engineRun](nil)
+	_, ref, err := b.AddDirective(ctx, load, trackEngineRuns(runs))
 	if err != nil {
 		return nil, nil, err
 	}
-	eng := NewBusEngine(ctx, b, engineID)
+
+	// Wait for its first engine.
+	held, unhold := context.WithCancel(context.Background())
+	started := &startedEngineRef{ref: ref, unhold: unhold}
+	eng := NewRefCountEngine(ctx, true, newStartedEngineResolver(held, runs, NewBusEngineResolver(b, engineID)))
 	if _, err := eng.GetSeqno(ctx); err != nil {
-		ref.Release()
+		started.Release()
 		return nil, nil, err
 	}
-	return eng, ref, nil
+	return eng, started, nil
+}
+
+// startedEngineRef holds the controller of a StartEngine call.
+type startedEngineRef struct {
+	// ref holds the controller's directive.
+	ref directive.Reference
+	// unhold tells the Engine that ref is released.
+	unhold context.CancelFunc
+}
+
+// Release releases the controller and sends the Engine to its successor.
+func (r *startedEngineRef) Release() {
+	r.ref.Release()
+	r.unhold()
+}
+
+// engineRun is one run of the controller a StartEngine call loaded.
+type engineRun struct {
+	// id identifies the run among the directive's values.
+	id uint32
+	// ctrl is the running controller.
+	ctrl controller.Controller
+}
+
+// trackEngineRuns returns a handler that keeps the current run in runs, or nil
+// between runs.
+func trackEngineRuns(runs *ccontainer.CContainer[*engineRun]) directive.ReferenceHandler {
+	return bus.NewCallbackHandler(
+		func(av directive.AttachedValue) {
+			// Skip the value that reports a failed run.
+			val, _ := av.GetValue().(loader.ExecControllerValue)
+			if val != nil && val.GetController() != nil {
+				runs.SetValue(&engineRun{id: av.GetValueID(), ctrl: val.GetController()})
+			}
+		},
+		func(av directive.AttachedValue) {
+			runs.SwapValue(func(run *engineRun) *engineRun {
+				if run != nil && run.id == av.GetValueID() {
+					return nil
+				}
+				return run
+			})
+		},
+		func() { runs.SetValue(nil) },
+	)
+}
+
+// newStartedEngineResolver returns a resolver of the engine the current run of
+// runs serves until held ends, and of what successor resolves after that.
+func newStartedEngineResolver(held context.Context, runs *ccontainer.CContainer[*engineRun], successor EngineResolver) EngineResolver {
+	return func(ctx context.Context, released func()) (*Engine, func(), error) {
+		// Leave the runs once the controller is released.
+		if held.Err() != nil {
+			return successor(ctx, released)
+		}
+
+		// End the hold on a run's engine with held.
+		runsCtx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(held, cancel)
+		eng, release, err := acquireRunEngine(runsCtx, runs, released)
+		if err == nil {
+			return &eng, func() {
+				release()
+				stop()
+				cancel()
+			}, nil
+		}
+
+		// The controller may have been released during the wait.
+		stop()
+		cancel()
+		if held.Err() != nil {
+			return successor(ctx, released)
+		}
+		return nil, nil, err
+	}
+}
+
+// acquireRunEngine holds the engine the current run of runs serves. It reports
+// the engine released once ctx or the run ends, or the run replaces it.
+func acquireRunEngine(ctx context.Context, runs *ccontainer.CContainer[*engineRun], released func()) (Engine, func(), error) {
+	for {
+		run, err := runs.WaitValue(ctx, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		eng, release, err := run.acquire(ctx, runs, released)
+		if err == nil {
+			return eng, release, nil
+		}
+
+		// A run that ended before it served leaves the wait to the next one.
+		if ctx.Err() != nil || runs.GetValue() == run {
+			return nil, nil, err
+		}
+	}
+}
+
+// acquire waits for the engine the run serves and holds it until release is
+// called. It calls released once when the run ends or stops serving the engine,
+// unless release came first.
+func (r *engineRun) acquire(ctx context.Context, runs *ccontainer.CContainer[*engineRun], released func()) (Engine, func(), error) {
+	// Require a controller that serves an engine.
+	ctrl, ok := r.ctrl.(Controller)
+	if !ok {
+		return nil, nil, errors.Errorf("controller %s serves no world engine", r.ctrl.GetControllerInfo().GetId())
+	}
+
+	// End every wait below with the run.
+	runCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		_, _ = runs.WaitValueChange(runCtx, r, nil)
+		cancel()
+	}()
+
+	// Hold the engine, when the controller can replace it within a run.
+	var eng Engine
+	var err error
+	drop := func() {}
+	replacing, canReplace := ctrl.(ReplacingController)
+	if canReplace {
+		eng, drop, err = replacing.AcquireWorldEngine(runCtx)
+	} else {
+		eng, err = ctrl.GetWorldEngine(runCtx)
+	}
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+
+	// Report the end of the engine, or of the run that serves it.
+	var done atomic.Bool
+	go func() {
+		if !canReplace || replacing.WaitWorldEngineReplaced(runCtx, eng) != nil {
+			<-runCtx.Done()
+		}
+		if !done.Swap(true) {
+			released()
+		}
+	}()
+	return eng, func() {
+		done.Store(true)
+		cancel()
+		drop()
+	}, nil
 }
 
 // AccessEngine calls cb with the engine that serves eng. When eng resolves its
