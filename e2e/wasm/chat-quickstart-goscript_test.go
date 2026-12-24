@@ -106,6 +106,14 @@ func sendChatMessage(t testing.TB, page playwright.Page, message string) {
 	}); err != nil {
 		t.Fatalf("send Chat message: %v\ndebug: %v", err, collectChatQuickstartDebug(page))
 	}
+
+	// Wait for the composer to clear. The message shows once it commits, but
+	// only a cleared composer says that storage holds it.
+	if _, err := page.WaitForFunction(`(sel) => document.querySelector(sel)?.value === ''`, chatMessageInputSelector, playwright.PageWaitForFunctionOptions{
+		Timeout: playwright.Float(chatQuickstartWaitMS),
+	}); err != nil {
+		t.Fatalf("save Chat message: %v\ndebug: %v", err, collectChatQuickstartDebug(page))
+	}
 }
 
 func waitForChatMessage(t testing.TB, page playwright.Page, message string) {
