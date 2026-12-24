@@ -52,11 +52,19 @@ func (s *Stopper) checkIdentity(res *forge_runtime.Reservation) error {
 	}
 
 	// Compare the recorded daemon, by the variables the record holds. An older
-	// record holds fewer.
+	// record that holds any was launched with only those, so it went to the
+	// default daemon unless it names a host or a context.
 	recorded := make(map[string]string, len(rt.StopEnv))
 	for _, entry := range rt.StopEnv {
 		key, val, _ := strings.Cut(entry, "=")
 		recorded[key] = val
+	}
+	if len(recorded) != 0 {
+		for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT"} {
+			if _, ok := recorded[key]; !ok {
+				recorded[key] = ""
+			}
+		}
 	}
 	for _, key := range daemonEnvKeys {
 		val, ok := recorded[key]
@@ -98,7 +106,7 @@ func (s *Stopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservatio
 	// Require a Docker runtime that this Worker's CLI reaches.
 	rt := res.GetRuntime()
 	if rt.GetBackend() != "docker" {
-		return false, errors.Errorf("unsupported runtime backend %q", rt.GetBackend())
+		return false, errors.Wrapf(forge_runtime.ErrStopDenied, "unsupported runtime backend %q", rt.GetBackend())
 	}
 	if err := s.checkIdentity(res); err != nil {
 		return false, err

@@ -68,6 +68,7 @@ func TestStopperUsesWorkerDockerCLI(t *testing.T) {
 	runner.commands = nil
 	other := ContainerName(forge_runtime.BuildReservationObjectKey("exec/two"), 2)
 	for name, rt := range map[string]*forge_runtime.BackendRuntimeIdentity{
+		"backend":     {Backend: "other", Id: name, StopCommand: "docker-test", StopEnv: env},
 		"command":     {Backend: "docker", Id: name, StopCommand: "/tmp/docker", StopEnv: env},
 		"daemon":      {Backend: "docker", Id: name, StopCommand: "docker-test", StopEnv: []string{"DOCKER_HOST=tcp://elsewhere:2375"}},
 		"option":      {Backend: "docker", Id: "--all", StopCommand: "docker-test", StopEnv: env},
@@ -117,15 +118,17 @@ func TestStopperComparesWholeDaemonIdentity(t *testing.T) {
 		t.Fatalf("same daemon: stopped=%v err=%v", stopped, err)
 	}
 
-	// A change of any one variable refuses it, unless the record lacks that
-	// variable, as an older one does.
+	// A change of any one variable refuses it. A record that lacks the variable,
+	// as an older one does, is refused only for a host or a context.
 	for i, key := range daemonEnvKeys {
 		changed := maps.Clone(launch)
 		changed[key] = "/elsewhere"
 		if stopped, commands, err := stop(changed, record); !errors.Is(err, forge_runtime.ErrStopDenied) || stopped || len(commands) != 0 {
 			t.Errorf("changed %s: stopped=%v commands=%v err=%v, want ErrStopDenied", key, stopped, commands, err)
 		}
-		if stopped, _, err := stop(changed, slices.Delete(slices.Clone(record), i, i+1)); err != nil || !stopped {
+		wantStopped := key != "DOCKER_HOST" && key != "DOCKER_CONTEXT"
+		stopped, _, err := stop(changed, slices.Delete(slices.Clone(record), i, i+1))
+		if stopped != wantStopped || errors.Is(err, forge_runtime.ErrStopDenied) == wantStopped {
 			t.Errorf("older record without %s: stopped=%v err=%v", key, stopped, err)
 		}
 	}

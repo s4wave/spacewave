@@ -49,7 +49,7 @@ func (s *Stopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservatio
 	if s.fallback != nil {
 		return s.fallback.StopRuntime(ctx, res)
 	}
-	return false, errors.Errorf("unsupported sandbox runtime backend %q", rt.GetBackend())
+	return false, errors.Wrapf(forge_runtime.ErrStopDenied, "unsupported sandbox runtime backend %q", rt.GetBackend())
 }
 
 // _ is a type assertion
