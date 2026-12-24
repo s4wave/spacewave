@@ -134,5 +134,8 @@ export function useBillingAssignments(
 }
 
 function failureText(tried: string, err: unknown): string {
-  return pressFailureText(tried, err instanceof Error ? err.message : `${err}`)
+  return pressFailureText(
+    tried,
+    err instanceof Error ? err.message : String(err),
+  )
 }
