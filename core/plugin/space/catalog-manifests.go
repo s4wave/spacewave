@@ -224,7 +224,7 @@ func (r *catalogManifestResolver) resolveOneCatalogRef(
 	// Ensure a ManifestTypeID-indexed watcher is running when follow_latest is set.
 	if ref.GetFollowLatest() {
 		activeFollowEngines[catalogEngineID] = struct{}{}
-		r.ensureFollowWatcher(catalogEngineID, catalogEngine)
+		r.ensureFollowWatcher(ctx, catalogEngineID, catalogEngine)
 		return r.readFollowLatest(ctx, catalogEngine, pluginID)
 	}
 
@@ -233,16 +233,30 @@ func (r *catalogManifestResolver) resolveOneCatalogRef(
 }
 
 // ensureFollowWatcher starts one ManifestTypeID-indexed watcher on
-// catalogEngineID if one is not already running for this engine instance.
-func (r *catalogManifestResolver) ensureFollowWatcher(catalogEngineID string, catalogEngine world.Engine) {
-	// Reuse existing watcher when it already watches the same engine instance.
+// catalogEngineID if one is not already running for this engine instance. The
+// watch covers every commit after this call returns, so the caller reads the
+// manifests afterwards.
+func (r *catalogManifestResolver) ensureFollowWatcher(ctx context.Context, catalogEngineID string, catalogEngine world.Engine) {
+	// Reuse a watcher of the same engine instance until its watch ends.
 	if existing, ok := r.watchers[catalogEngineID]; ok {
 		if existing.engine == catalogEngine {
-			return
+			select {
+			case <-existing.done:
+			default:
+				return
+			}
 		}
 		existing.cancel()
 		<-existing.done
 		delete(r.watchers, catalogEngineID)
+	}
+
+	// Take the revision here and not in the goroutine, which could take it after
+	// the caller's read and miss a manifest published in between.
+	startSeq, err := catalogEngine.GetSeqno(ctx)
+	if err != nil {
+		warnOnErrorUnlessCanceled(ctx, r.le, err, "failed to watch catalog Space manifests")
+		return
 	}
 
 	// Subscribe strictly to bldr/manifest <type> quads via WatchInterestedChanges.
@@ -256,18 +270,15 @@ func (r *catalogManifestResolver) ensureFollowWatcher(catalogEngineID string, ca
 	go func() {
 		defer wCancel()
 		defer close(wDone)
-		r.runManifestTypeWatch(wCtx, catalogEngine)
+		r.runManifestTypeWatch(wCtx, catalogEngine, startSeq)
 	}()
 }
 
 // runManifestTypeWatch watches ONLY bldr/manifest <type> quads on catalogEngine
-// so ordinary non-manifest commits in the catalog Space never wake this loader.
-func (r *catalogManifestResolver) runManifestTypeWatch(ctx context.Context, catalogEngine world.Engine) {
-	// Capture the current seqno and build the ManifestTypeID named interest.
-	startSeq, err := catalogEngine.GetSeqno(ctx)
-	if err != nil {
-		return
-	}
+// after startSeq, so ordinary non-manifest commits in the catalog Space never
+// wake this loader.
+func (r *catalogManifestResolver) runManifestTypeWatch(ctx context.Context, catalogEngine world.Engine, startSeq uint64) {
+	// Build the ManifestTypeID named interest.
 	manifestTypePattern := world.NewGraphQuad(
 		"",
 		world_types.TypePred.String(),
