@@ -3,7 +3,9 @@ package sobject
 import (
 	"context"
 	"sync"
+	"time"
 
+	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/peer"
@@ -13,15 +15,21 @@ import (
 // reader.
 var ErrNotListedParticipant = errors.New("peer is not a participant of a listed shared object")
 
+// listedAnswerWait bounds how long AuthorizeListedParticipant waits for an
+// object to mount. A transport asks about its peers one at a time, so without a
+// bound one object that never mounts would keep every removed member's link.
+const listedAnswerWait = 10 * time.Second
+
 // MountListedObject mounts one listed object, as a provider account's
 // MountSharedObject does.
 type MountListedObject func(ctx context.Context, ref *SharedObjectRef, released func()) (SharedObject, func(), error)
 
 // mountListedHost mounts the object ref identifies and returns its host, or a
-// nil host when the object holds no state here.
-func mountListedHost(ctx context.Context, mount MountListedObject, ref *SharedObjectRef) (*SOHost, func(), error) {
+// nil host when the object holds no state here. It calls released, when set,
+// once the mount ends before its release.
+func mountListedHost(ctx context.Context, mount MountListedObject, ref *SharedObjectRef, released func()) (*SOHost, func(), error) {
 	// Mount the object and keep it only when it holds a host here.
-	so, release, err := mount(ctx, ref, nil)
+	so, release, err := mount(ctx, ref, released)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -36,14 +44,28 @@ func mountListedHost(ctx context.Context, mount MountListedObject, ref *SharedOb
 // AuthorizeListedParticipant admits remote when the current config of an object
 // in list admits remote with a role that reads state. It asks each object's
 // host rather than a copy of its participants. An object that fails to mount
-// admits nobody.
+// admits nobody, and neither does one that is still mounting after
+// listedAnswerWait. It asks every object at once, so an object that is slow to
+// mount delays a refusal but not an admission by another object.
 func AuthorizeListedParticipant(ctx context.Context, list *SharedObjectList, mount MountListedObject, remote peer.ID) error {
-	for _, entry := range list.GetSharedObjects() {
-		if err := authorizeReader(ctx, mount, entry.GetRef(), remote); err == nil || ctx.Err() != nil {
-			return err
+	// Ask every listed object.
+	entries := list.GetSharedObjects()
+	askCtx, cancel := context.WithTimeout(ctx, listedAnswerWait)
+	defer cancel()
+	answers := make(chan error, len(entries))
+	for _, entry := range entries {
+		go func() {
+			answers <- authorizeReader(askCtx, mount, entry.GetRef(), remote)
+		}()
+	}
+
+	// Admit on the first admission, and refuse once every object refuses.
+	for range entries {
+		if err := <-answers; err == nil {
+			return nil
 		}
 	}
-	return ErrNotListedParticipant
+	return refusal(ctx)
 }
 
 // AuthorizeListedReader admits remote when the listed object sharedObjectID
@@ -96,12 +118,19 @@ func authorizeRole(
 	allow func(SOParticipantRole) bool,
 ) error {
 	// Ask the object's host, not a copy of its participants.
-	host, release, err := mountListedHost(ctx, mount, ref)
+	host, release, err := mountListedHost(ctx, mount, ref, nil)
 	if err != nil || host == nil {
 		return refusal(ctx)
 	}
-	state, err := host.GetHostState(ctx)
-	release()
+	defer release()
+	states, releaseStates, err := host.GetSOStateCtr(ctx, nil)
+	if err != nil {
+		return refusal(ctx)
+	}
+	defer releaseStates()
+
+	// Read the role from the held state, which needs no copy.
+	state, err := states.WaitValue(ctx, nil)
 	if err != nil || !allow(state.GetConfig().GetParticipantRole(remote.String())) {
 		return refusal(ctx)
 	}
@@ -117,48 +146,122 @@ func refusal(ctx context.Context) error {
 	return ErrNotListedParticipant
 }
 
+// errNoListedHost reports a listed object that holds no state here.
+var errNoListedHost = errors.New("listed shared object holds no state here")
+
 // WatchListedParticipants calls changed after each change that may alter what
 // AuthorizeListedParticipant answers: a change of the list, or of a listed
-// object's config. It also calls changed each time it starts to watch a list,
-// since a config may have changed while the objects mounted. It holds each
-// listed object mounted until the list changes or ctx ends, and returns when
-// ctx ends.
+// object's config. It also calls changed when it starts and each time it has
+// mounted an object, since a config may have changed while nothing watched it.
+// Changes that arrive during a call to changed share the next call.
+//
+// It holds each object mounted while the list stays the same, and mounts it
+// again after its mount fails or ends and after a list change. An object that
+// is slow to mount delays only its own watch. It returns once ctx has ended and
+// every mount is released.
 func WatchListedParticipants(ctx context.Context, lists ccontainer.Watchable[*SharedObjectList], mount MountListedObject, changed func()) error {
+	// Collect the reports of every watch into one pending call.
+	pending := make(chan struct{}, 1)
+	report := func() {
+		select {
+		case pending <- struct{}{}:
+		default:
+		}
+	}
+	watchErr := make(chan error, 1)
+	go func() {
+		watchErr <- watchListedObjects(ctx, lists, mount, report)
+	}()
+
+	// Call changed from this goroutine only.
 	for {
-		// Watch the config of each object the current list contains.
+		select {
+		case err := <-watchErr:
+			return err
+		case <-pending:
+			changed()
+		}
+	}
+}
+
+// watchListedObjects watches every object of the current list at once and calls
+// report after each list, until ctx ends. It releases the mounts of one list
+// before it watches the next.
+func watchListedObjects(ctx context.Context, lists ccontainer.Watchable[*SharedObjectList], mount MountListedObject, report func()) error {
+	for {
+		// Watch each object of the current list.
 		list := lists.GetValue()
 		watchCtx, cancel := context.WithCancel(ctx)
-		var wg sync.WaitGroup
+		var watches sync.WaitGroup
 		for _, entry := range list.GetSharedObjects() {
-			host, release, err := mountListedHost(watchCtx, mount, entry.GetRef())
-			if err != nil || host == nil {
-				continue
-			}
-			states, releaseStates, err := host.GetSOStateCtr(watchCtx, nil)
-			if err != nil {
-				release()
-				continue
-			}
-			held := states.GetValue()
-			wg.Go(func() {
-				defer release()
-				defer releaseStates()
-				watchConfig(watchCtx, states, held, changed)
+			watches.Go(func() {
+				watchListedObject(watchCtx, mount, entry.GetRef(), report)
 			})
 		}
+		report()
 
-		// Report whatever changed before the watches read their first states.
-		changed()
-
-		// Restart on a list change, which may drop an object's members.
+		// Watch again after a list change, which may drop an object's members.
 		_, err := lists.WaitValueChange(ctx, list, nil)
 		cancel()
-		wg.Wait()
+		watches.Wait()
 		if err != nil {
 			return err
 		}
-		changed()
 	}
+}
+
+// watchListedObject follows the object ref names until ctx ends or the object
+// turns out to hold no state here. It mounts the object again after its mount
+// fails or ends, and waits longer after each failure in a row.
+func watchListedObject(ctx context.Context, mount MountListedObject, ref *SharedObjectRef, report func()) {
+	retry := (&backoff.Backoff{}).Construct()
+	for {
+		// Follow one mount. A mount that worked starts the waits over.
+		err := followListedObject(ctx, mount, ref, func() {
+			retry.Reset()
+			report()
+		})
+		if err == errNoListedHost {
+			return
+		}
+
+		// Wait before the next mount.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retry.NextBackOff()): //gostyle:timer backoff
+		}
+	}
+}
+
+// followListedObject mounts the object ref names and calls report once it reads
+// the object's config and after each config change. It returns nil when the
+// mount ends, and an error when the object does not mount.
+func followListedObject(ctx context.Context, mount MountListedObject, ref *SharedObjectRef, report func()) error {
+	// Mount the object, and stop following when the mount ends.
+	ctx, ended := context.WithCancel(ctx)
+	defer ended()
+	host, release, err := mountListedHost(ctx, mount, ref, ended)
+	if err != nil {
+		return err
+	}
+	if host == nil {
+		return errNoListedHost
+	}
+	defer release()
+
+	// Read the object's state, and stop following when the state ends.
+	states, releaseStates, err := host.GetSOStateCtr(ctx, ended)
+	if err != nil {
+		return err
+	}
+	defer releaseStates()
+
+	// Report whatever changed before this watch read its first config.
+	held := states.GetValue()
+	report()
+	watchConfig(ctx, states, held, report)
+	return nil
 }
 
 // watchConfig calls changed after each change of the config in states since
