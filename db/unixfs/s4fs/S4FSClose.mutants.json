@@ -1,0 +1,52 @@
+[
+  {
+    "name": "close returns once the server accepted the writes",
+    "replace": [
+      [
+        "![c] = IF written = stored THEN \"return\" ELSE \"flush\"]",
+        "![c] = \"return\"]"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "a flush is marked done before the server served it",
+    "replace": [
+      [
+        "  /\\ cap' = [cap EXCEPT ![c] = written]\n  /\\ UNCHANGED <<clock, writeback, stored, buf, store, settled, older, covers>>",
+        "  /\\ cap' = [cap EXCEPT ![c] = written]\n  /\\ stored' = written\n  /\\ UNCHANGED <<clock, writeback, buf, store, settled, older, covers>>"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "a reply marks writes accepted after the flush as stored",
+    "replace": [
+      [
+        "  /\\ stored' = cap[c]\n",
+        "  /\\ stored' = written\n"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "a folio ends writeback before its write is counted",
+    "replace": [
+      [
+        "  /\\ ~dirty\n  /\\ wb = \"none\"\n",
+        "  /\\ ~dirty\n  /\\ wb \\in {\"none\", \"accepted\"}\n"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "close does not wait for writeback",
+    "replace": [
+      [
+        "  /\\ ~dirty\n  /\\ wb = \"none\"\n",
+        "  /\\ ~dirty\n"
+      ]
+    ],
+    "expect": "Stored"
+  }
+]

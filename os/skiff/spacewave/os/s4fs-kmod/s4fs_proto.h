@@ -44,6 +44,8 @@
 #define S4FS_OP_RENAME      12
 #define S4FS_OP_SYMLINK     13
 #define S4FS_OP_SETATTR     14
+/* Stores the writes of one file the server still buffers. */
+#define S4FS_OP_FLUSH       15
 
 /* Attributes S4FS_OP_SETATTR stores, in s4fs_req.size. */
 #define S4FS_SETATTR_MODE   0x1

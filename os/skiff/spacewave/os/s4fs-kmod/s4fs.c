@@ -139,6 +139,10 @@ struct s4fs_inode {
 	bool attrs;
 	/* A page of another version was cached since version was cleared. */
 	bool mixed;
+	/* Counts the writes the server accepted. */
+	atomic64_t written;
+	/* The count of accepted writes known to be stored. */
+	u64 stored;
 	struct inode vfs_inode;
 };
 
@@ -1117,6 +1121,10 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 				       folio_size(folios[i]));
 	}
 	err = s4fs_submit(inode->i_sb, &call);
+
+	/* Count the write before a close waiting for the folios looks at it. */
+	if (!err)
+		atomic64_inc(&S4FS_I(inode)->written);
 	for (i = 0; i < nr; i++) {
 		if (err)
 			mapping_set_error(mapping, err);
@@ -1166,12 +1174,27 @@ static int s4fs_simple_call(struct super_block *sb, u64 ino, u32 op)
 	return s4fs_submit(sb, &call);
 }
 
+/*
+ * s4fs_store sends op, which stores the writes the server accepted for inode.
+ * Callers may overlap: each sends its own request, so none returns before the
+ * writes it waited for are stored.
+ */
+static int s4fs_store(struct inode *inode, u32 op)
+{
+	struct s4fs_inode *si = S4FS_I(inode);
+	u64 written = atomic64_read(&si->written);
+	int err = s4fs_simple_call(inode->i_sb, inode->i_ino, op);
+
+	if (!err)
+		WRITE_ONCE(si->stored, written);
+	return err;
+}
+
 static int s4fs_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 {
-	struct inode *inode = file_inode(file);
 	int err = file_write_and_wait_range(file, start, end);
 
-	return err ? err : s4fs_simple_call(inode->i_sb, inode->i_ino, S4FS_OP_FSYNC);
+	return err ? err : s4fs_store(file_inode(file), S4FS_OP_FSYNC);
 }
 
 /*
@@ -1374,11 +1397,23 @@ static const struct inode_operations s4fs_file_iops = {
 	.getattr = s4fs_getattr,
 };
 
+/*
+ * s4fs_file_flush stores a file's writes when a program closes it, so they are
+ * older than an outside edit made after the close. S4FSClose.tla models it. A
+ * removed file has nothing to store.
+ */
 static int s4fs_file_flush(struct file *file, fl_owner_t id)
 {
-	if (file->f_mode & FMODE_WRITE)
-		return filemap_write_and_wait(file->f_mapping);
-	return 0;
+	struct inode *inode = file_inode(file);
+	struct s4fs_inode *si = S4FS_I(inode);
+	int err;
+
+	if (!(file->f_mode & FMODE_WRITE) || !inode->i_nlink)
+		return 0;
+	err = filemap_write_and_wait(file->f_mapping);
+	if (err || atomic64_read(&si->written) == READ_ONCE(si->stored))
+		return err;
+	return s4fs_store(inode, S4FS_OP_FLUSH);
 }
 
 static const struct file_operations s4fs_file_ops = {
@@ -1849,6 +1884,8 @@ static struct inode *s4fs_alloc_inode(struct super_block *sb)
 	si->epoch = 0;
 	si->attrs = false;
 	si->mixed = false;
+	atomic64_set(&si->written, 0);
+	si->stored = 0;
 	return &si->vfs_inode;
 }
 

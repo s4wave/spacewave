@@ -403,6 +403,51 @@ func TestS4FSRemovesLargeDirectory(t *testing.T) {
 	}
 }
 
+// TestS4FSCloseStoresWrites verifies the guarantee of S4FSClose.tla on the
+// kernel module: a closed file's writes are stored, and an outside edit made
+// after the close stays. It needs root and the s4fs kernel module.
+func TestS4FSCloseStoresWrites(t *testing.T) {
+	// Write each file, close it and replace it from outside at once.
+	m, ctx := mountWorld(t), t.Context()
+	const files = 20
+	name := func(i int) string { return "file" + strconv.Itoa(i) }
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(m.target, name(i)), []byte("mount"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := m.outside.Lookup(ctx, name(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = errors.Join(f.WriteAt(ctx, 0, []byte("outer"), time.Now()), f.Sync(ctx))
+		f.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Storing everything the mount holds changes none of them.
+	unix.Sync()
+	if err := m.fence(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range files {
+		if got, err := os.ReadFile(filepath.Join(m.target, name(i))); err != nil || string(got) != "outer" {
+			t.Fatalf("%s holds %q: %v", name(i), got, err)
+		}
+	}
+
+	// A file removed while open has nothing left to store.
+	f, err := os.Create(filepath.Join(m.target, "gone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString("temporary")
+	if err := errors.Join(err, os.Remove(f.Name()), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestS4FSListsWhileChanging verifies that listing a directory that takes
 // several requests ends while its entries keep changing, and has each entry
 // that stays exactly once. It needs root and the s4fs kernel module.

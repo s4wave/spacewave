@@ -1,6 +1,8 @@
 package unixfs_s4fs
 
 import (
+	"errors"
+	"io"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -109,6 +111,25 @@ func (m *worldMount) write(root *unixfs.FSHandle, name, text string) error {
 		return err
 	}
 	return f.Sync(m.t.Context())
+}
+
+// read returns the stored content of the file name.
+func (m *worldMount) read(name string) string {
+	// Open the file from outside the mount.
+	m.t.Helper()
+	f, err := m.outside.Lookup(m.t.Context(), name)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer f.Release()
+
+	// Read all of it.
+	buf := make([]byte, 64)
+	n, err := f.ReadAt(m.t.Context(), 0, buf)
+	if err != nil && !errors.Is(err, io.EOF) {
+		m.t.Fatal(err)
+	}
+	return string(buf[:n])
 }
 
 // TestServerSeesOutsideEdits verifies the server's part of S4FSFreshness.tla:
@@ -266,6 +287,31 @@ func TestReadDirPages(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(names, " ") {
 		t.Fatalf("listed %d of %d entries", len(got), len(names))
 	}
+}
+
+// TestFlushOrdersWrites verifies that a flush stores a file's writes, so an
+// outside edit made after the program closed the file stays.
+func TestFlushOrdersWrites(t *testing.T) {
+	// Write through the mount and close the file.
+	m := newWorldMount(t)
+	f := m.call(ErrOK, Request{Op: OpCreate, Inode: RootInode, Name: "f", Mode: 0o644})
+	m.call(ErrOK, Request{Op: OpWritePage, Inode: f.Inode, Data: []byte("mount")})
+	m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
+	if got := m.read("f"); got != "mount" {
+		t.Fatalf("after the flush the file holds %q", got)
+	}
+
+	// Edit the file outside, then store everything the mount still buffers.
+	m.edit(func(root *unixfs.FSHandle) error { return m.write(root, "f", "outer") })
+	time.Sleep(1500 * time.Millisecond)
+	m.call(ErrOK, Request{Op: OpFsync, Inode: RootInode})
+	if got := m.read("f"); got != "outer" {
+		t.Fatalf("the outside edit became %q", got)
+	}
+
+	// A read-only mount has nothing to store.
+	m.srv.SetReadOnly(true)
+	m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
 }
 
 // TestLookupForgetsReplacedEntry verifies that a name keeps one inode record

@@ -192,6 +192,11 @@ func (s *Server) handle(ctx context.Context, req *Request, h *unixfs.FSHandle) (
 			return Response{}, nil
 		}
 		return Response{}, h.Sync(ctx)
+	case OpFlush:
+		if s.readOnly.Load() {
+			return Response{}, nil
+		}
+		return Response{}, flushWrites(ctx, h)
 	case OpCreate:
 		return s.handleMknod(ctx, req, h, unixfs.NewFSCursorNodeType_File())
 	case OpMkdir:
@@ -450,6 +455,11 @@ func readAttrs(ctx context.Context, h *unixfs.FSHandle, epoch uint64, resp *Resp
 		resp.Size = uint64(len(target))
 	}
 	return nil
+}
+
+// flushWrites commits the buffered writes of h's file and no others.
+func flushWrites(ctx context.Context, h *unixfs.FSHandle) error {
+	return h.AccessOps(ctx, func(unixfs.FSCursor, unixfs.FSCursorOps) error { return nil })
 }
 
 // readlink returns the target of the symbolic link h.

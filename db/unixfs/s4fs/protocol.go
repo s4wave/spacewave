@@ -35,6 +35,9 @@ const (
 	OpSymlink Op = 13
 	// OpSetAttr stores permission bits or a modification time on an inode.
 	OpSetAttr Op = 14
+	// OpFlush stores the writes of one regular file inode the server still
+	// buffers. The kernel sends it when a program closes a file it wrote.
+	OpFlush Op = 15
 )
 
 // mutates reports whether the operation changes the tree.
