@@ -228,6 +228,10 @@ func BuildLaunchPlan(
 
 	// Attach any host bind mounts via virtio-9p so guests never copy host trees.
 	for i, m := range req.Spec.GetMounts() {
+		// Refuse a folder this backend cannot serve instead of booting without it.
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
+			return nil, errors.Wrapf(forge_sandbox.ErrCapabilitiesUnmet, "kvm-qemu does not mount UnixFS keys (%s); use s4fs-ns", m.GetTarget())
+		}
 		if m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND && m.GetKind() != forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN {
 			continue
 		}
@@ -283,12 +287,6 @@ func BuildLaunchPlan(
 		// Zero host network interfaces: Space access flows strictly over
 		// GuestBridge ForwardSpaceRPC scoped to one designated Space.
 		args = append(args, "-nic", "none")
-	case forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST:
-		// Restricted user-mode netdev with outbound access gated by host policy.
-		args = append(args,
-			"-netdev", "user,id=net0,restrict=on",
-			"-device", "virtio-net-pci,netdev=net0",
-		)
 	case forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET:
 		// User-mode SLIRP NAT for explicit outbound internet access without inbound ports.
 		args = append(args,

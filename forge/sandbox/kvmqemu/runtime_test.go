@@ -139,6 +139,58 @@ func TestBuildLaunchPlanSpacewaveOSAndPlan9FS(t *testing.T) {
 	}
 }
 
+// TestBuildLaunchPlanRefusesUnsupported verifies a spec that asks for a UnixFS
+// mount or an egress allowlist fails instead of booting a guest without it.
+func TestBuildLaunchPlanRefusesUnsupported(t *testing.T) {
+	host := sandbox_kvmqemu.HostCapabilities{
+		GOOS:         "linux",
+		KVMAvailable: true,
+		QemuPath:     "/usr/bin/qemu-system-x86_64",
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(spec *forge_sandbox.SandboxSpec)
+		want error
+	}{
+		{"unixfs mount", func(spec *forge_sandbox.SandboxSpec) {
+			spec.Mounts = []*forge_sandbox.Mount{{
+				Kind:   forge_sandbox.MountKind_MOUNT_KIND_UNIXFS,
+				Source: "files/src",
+				Target: "/src",
+			}}
+		}, forge_sandbox.ErrCapabilitiesUnmet},
+		{"allowlist", func(spec *forge_sandbox.SandboxSpec) {
+			spec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
+			spec.NetworkAllowlist = []string{"example.com:443"}
+		}, forge_sandbox.ErrNetworkModeUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := &forge_sandbox.SandboxSpec{
+				IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+				NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+				Entrypoint:     []string{"/init"},
+				MilliCpu:       1000,
+				MemoryBytes:    256 << 20,
+				Backend: &forge_sandbox.SandboxSpec_KvmQemu{
+					KvmQemu: &forge_sandbox.KvmQemuBackendConfig{
+						KernelPath:    "/boot/bzImage",
+						InitramfsPath: "/boot/rootfs.cpio.lz4",
+					},
+				},
+			}
+			tc.edit(spec)
+			_, err := sandbox_kvmqemu.BuildLaunchPlan(&forge_sandbox.StartRequest{
+				RuntimeID: "vm-refused",
+				SpaceID:   "space-1",
+				Spec:      spec,
+			}, t.TempDir(), host)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("BuildLaunchPlan error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestRuntimePolicyAndABIFence verifies DevicePolicy denial and strict
 // checkpoint ABI mismatch rejection on Restore.
 func TestRuntimePolicyAndABIFence(t *testing.T) {
