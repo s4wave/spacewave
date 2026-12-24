@@ -344,7 +344,7 @@ static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in
 			    struct s4fs_resp *out)
 {
 	struct s4fs_pending *p;
-	struct s4fs_ring *ring = chan->ring;
+	struct s4fs_ring *ring;
 	unsigned long flags;
 	u32 tail;
 	int err;
@@ -359,6 +359,9 @@ static int s4fs_submit_ring(struct s4fs_channel *chan, const struct s4fs_req *in
 		kvfree(p);
 		return -EINTR;
 	}
+
+	/* RING_SETUP publishes the ring under sq_mutex. */
+	ring = chan->ring;
 
 	/* Wait for a free SQ slot (bounded ring backpressure per S4FSProtocol.tla). */
 	err = wait_event_killable(chan->ring_wq, ({
@@ -430,7 +433,8 @@ static int s4fs_submit(struct super_block *sb, const struct s4fs_req *in, struct
 
 	if (!chan)
 		return -EIO;
-	if (READ_ONCE(chan->ring_enabled))
+	/* Pairs with the release in RING_SETUP. */
+	if (smp_load_acquire(&chan->ring_enabled))
 		return s4fs_submit_ring(chan, in, out);
 
 	p = kvzalloc(sizeof(*p), GFP_KERNEL);
@@ -649,7 +653,7 @@ static int s4fs_dev_mmap(struct file *file, struct vm_area_struct *vma)
 	struct s4fs_channel *chan = file->private_data;
 	unsigned long len = vma->vm_end - vma->vm_start;
 
-	if (!chan || !chan->ring)
+	if (!chan || !smp_load_acquire(&chan->ring_enabled))
 		return -EINVAL;
 	if (vma->vm_pgoff != 0 || len > chan->ring_size)
 		return -EINVAL;
@@ -685,7 +689,8 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 			spin_lock_irqsave(&chan->lock, flags);
 			chan->ring = ring;
 			chan->ring_size = sz;
-			WRITE_ONCE(chan->ring_enabled, true);
+			/* Publish the initialized ring to readers that hold no lock. */
+			smp_store_release(&chan->ring_enabled, true);
 			/* Have each request queued before the ring enter it again. */
 			list_for_each_entry_safe(p, tmp, &chan->queued, list) {
 				list_del_init(&p->list);
@@ -700,11 +705,12 @@ static long s4fs_dev_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 		return 0;
 	}
 	case S4FS_IOC_RING_KICK: {
-		struct s4fs_ring *ring = chan->ring;
+		struct s4fs_ring *ring;
 		u32 cq_head, cq_tail;
 
-		if (!ring || !READ_ONCE(chan->ring_enabled))
+		if (!smp_load_acquire(&chan->ring_enabled))
 			return -EINVAL;
+		ring = chan->ring;
 
 		cq_head = READ_ONCE(ring->hdr.cq_head);
 		cq_tail = smp_load_acquire(&ring->hdr.cq_tail);
