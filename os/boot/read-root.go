@@ -15,6 +15,9 @@ import (
 	os_image "github.com/s4wave/spacewave/os/image"
 )
 
+// ImageFile is the file in an image store's directory that ReadImage opens.
+const ImageFile = "image.s4wave"
+
 const (
 	// imageBucket scopes the image store's blocks and durable roots.
 	imageBucket = "os-image"
@@ -30,7 +33,7 @@ const (
 // booting machine serves.
 func ReadImage(ctx context.Context, dir string) (_ *bucket.ObjectRef, retErr error) {
 	// Open the store read-only and read the built image.
-	db, err := s4db.Open(filepath.Join(dir, "image.s4wave"), s4db.Options{ReadOnly: true})
+	db, err := s4db.Open(filepath.Join(dir, ImageFile), s4db.Options{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

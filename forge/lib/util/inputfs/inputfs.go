@@ -97,6 +97,32 @@ func CheckoutAll(
 	})
 }
 
+// File returns the path of the regular file name in the tree that CheckoutAll
+// wrote to dir. It refuses a symbolic link at any element of name, since the
+// link's target may be a file of the Worker's host. The tree must have no other
+// writer, or the file could change after the check.
+func File(dir, name string) (string, error) {
+	// Refuse a name that leaves the tree.
+	if !filepath.IsLocal(name) {
+		return "", errors.Errorf("input file must be a path in the input: %q", name)
+	}
+
+	// Check each element from the tree's root down.
+	elems := strings.Split(filepath.Clean(name), string(filepath.Separator))
+	path := dir
+	for i, elem := range elems {
+		path = filepath.Join(path, elem)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return "", err
+		}
+		if last := i == len(elems)-1; last && !info.Mode().IsRegular() || !last && !info.IsDir() {
+			return "", errors.Errorf("input file %q: %q is %s", name, elem, info.Mode().Type())
+		}
+	}
+	return path, nil
+}
+
 // StoreDir writes the directory dir as a UnixFS tree into the Execution's
 // World stage and returns its root, the value an output carries and a later
 // input checks out. File contents stream through the blob builder. Symbolic

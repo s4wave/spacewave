@@ -74,4 +74,13 @@ func TestVerifyRehearsedRoot(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not the image's root") {
 		t.Fatalf("expected root mismatch error, got %v", err)
 	}
+
+	// Refuse a receipt that links to a file outside the input.
+	linkDir := t.TempDir()
+	if err := os.Symlink(filepath.Join(matchDir, "root"), filepath.Join(linkDir, "root")); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+	if err := verifyRehearsedRoot(linkDir, want); err == nil {
+		t.Fatal("accepted a receipt that links out of its input")
+	}
 }

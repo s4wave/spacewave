@@ -98,6 +98,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 
 	// Read the store's built image and verify the receipt when rehearsal ran.
+	if _, err := forge_lib_util_inputfs.File(filepath.Join(dir, InputImage), boot.ImageFile); err != nil {
+		return errors.Wrapf(err, "input %q", InputImage)
+	}
 	image, err := boot.ReadImage(ctx, filepath.Join(dir, InputImage))
 	if err != nil {
 		return errors.Wrapf(err, "input %q", InputImage)
@@ -160,7 +163,11 @@ func signInputs(inputVals forge_target.InputMap) (inputs []string, hasRehearsed 
 // returns an error unless it matches expected.
 func verifyRehearsedRoot(receipt string, expected *block.BlockRef) error {
 	// Read the root file rehearse.sh writes from the guest's authorization report.
-	data, err := os.ReadFile(filepath.Join(receipt, "root"))
+	path, err := forge_lib_util_inputfs.File(receipt, "root")
+	if err != nil {
+		return errors.Wrapf(err, "input %q", InputRehearsed)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return errors.Wrapf(err, "input %q", InputRehearsed)
 	}

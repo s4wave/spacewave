@@ -73,7 +73,11 @@ func (c *Controller) Execute(ctx context.Context) error {
 	if err := forge_lib_util_inputfs.CheckoutAll(ctx, c.handle, c.inputVals, dir, []string{InputAuthorization}); err != nil {
 		return err
 	}
-	signed, err := os_image.ReadAuthorization(filepath.Join(dir, InputAuthorization, os_image.AuthorizationFile))
+	path, err := forge_lib_util_inputfs.File(filepath.Join(dir, InputAuthorization), os_image.AuthorizationFile)
+	if err != nil {
+		return errors.Wrapf(err, "input %q", InputAuthorization)
+	}
+	signed, err := os_image.ReadAuthorization(path)
 	if err != nil {
 		return errors.Wrapf(err, "input %q", InputAuthorization)
 	}
