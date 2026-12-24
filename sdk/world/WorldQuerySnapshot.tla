@@ -28,17 +28,26 @@
 \*   "newer"  as "none", or when the client already holds a newer snapshot.
 \*   "reason" the call's own error names the release, so the client retires
 \*            the handle and reruns whatever order the notices arrive in.
+\* Paced chooses when the server sends the next snapshot:
+\*   FALSE    as soon as the head moves. A run that takes longer than the time
+\*            between commits is then always superseded, so under a steady
+\*            writer the query yields nothing until the commits pause.
+\*   TRUE     once the client released the snapshot it holds, which the client
+\*            does when its run ends (wait_for_release). No run is superseded,
+\*            so every run yields and the next one reads the latest head.
 \* The object always exists here, so every failure the client surfaces is
 \* spurious. Outside the model: a call's own failures, more than one call per
-\* query run, and the client disposing a snapshot it finished reading.
+\* query run, and a client that never finishes a run. The client's release also
+\* discards the snapshot at once in the code. Here a paced snapshot is discarded
+\* only when the server supersedes it, so NoLeak does not check that discard.
 EXTENDS Naturals, Sequences
-CONSTANTS MaxCommits, Fix
+CONSTANTS MaxCommits, Fix, Paced
 VARIABLES head, cur, published, relPending, net, buf, released, discarded,
           deferred, notices, known, phase, snap, reply, yielded,
-          usedAfterDiscard
+          usedAfterDiscard, freed
 vars == <<head, cur, published, relPending, net, buf, released, discarded,
           deferred, notices, known, phase, snap, reply, yielded,
-          usedAfterDiscard>>
+          usedAfterDiscard, freed>>
 
 None == MaxCommits + 1
 Snaps == 0..MaxCommits
@@ -55,27 +64,30 @@ TypeOK ==
   /\ snap \in Snaps \cup {None}
   /\ reply \in {"none", "ok", "err", "refused", "superseded"}
   /\ yielded \in Snaps \cup {None} /\ usedAfterDiscard \in BOOLEAN
+  /\ freed \subseteq published
 
 Init ==
   /\ head = 0 /\ cur = None /\ published = {} /\ relPending = None
   /\ net = <<>> /\ buf = <<>> /\ released = {} /\ discarded = {}
   /\ deferred = {} /\ notices = {} /\ known = {}
   /\ phase = "wait" /\ snap = None /\ reply = "none" /\ yielded = None
-  /\ usedAfterDiscard = FALSE
+  /\ usedAfterDiscard = FALSE /\ freed = {}
 
 \* The writer commits; its turn reads no snapshot state.
 Commit == head < MaxCommits /\ head' = head + 1
   /\ UNCHANGED <<cur, published, relPending, net, buf, released, discarded,
                  deferred, notices, known, phase, snap, reply, yielded,
-                 usedAfterDiscard>>
+                 usedAfterDiscard, freed>>
 
 \* WatchWorldState sends a snapshot of the head once it moved past the last
-\* one sent, then releases the superseded one in a later step.
-Publish == relPending = None /\ (cur = None \/ head > cur)
+\* one sent and, when paced, the client released that one. It releases the
+\* superseded one in a later step.
+Publish == relPending = None
+  /\ (cur = None \/ (head > cur /\ (Paced => cur \in freed)))
   /\ net' = Append(net, head) /\ published' = published \cup {head}
   /\ relPending' = cur /\ cur' = head
   /\ UNCHANGED <<head, buf, released, discarded, deferred, notices, known,
-                 phase, snap, reply, yielded, usedAfterDiscard>>
+                 phase, snap, reply, yielded, usedAfterDiscard, freed>>
 
 \* The release removes the snapshot's route, runs the lease, which discards
 \* the transaction unless a running call holds it, and queues the notice.
@@ -87,19 +99,19 @@ Release == relPending # None
         ELSE discarded' = discarded \cup {relPending} /\ UNCHANGED deferred)
   /\ notices' = notices \cup {relPending} /\ relPending' = None
   /\ UNCHANGED <<head, cur, published, net, buf, known, phase, snap, reply,
-                 yielded, usedAfterDiscard>>
+                 yielded, usedAfterDiscard, freed>>
 
 \* The watch stream delivers its next snapshot to the client's buffer.
 Deliver == net # <<>> /\ buf' = Append(buf, Head(net)) /\ net' = Tail(net)
   /\ UNCHANGED <<head, cur, published, relPending, released, discarded,
                  deferred, notices, known, phase, snap, reply, yielded,
-                 usedAfterDiscard>>
+                 usedAfterDiscard, freed>>
 
 \* A release notice arrives, in any order: the snapshot's releaseReason is set.
 Notice == \E n \in notices : notices' = notices \ {n} /\ known' = known \cup {n}
   /\ UNCHANGED <<head, cur, published, relPending, net, buf, released,
                  discarded, deferred, phase, snap, reply, yielded,
-                 usedAfterDiscard>>
+                 usedAfterDiscard, freed>>
 
 \* The reply of a call whose snapshot was discarded under it.
 Ended == IF Fix = "reason" THEN "superseded" ELSE "err"
@@ -108,7 +120,7 @@ Ended == IF Fix = "reason" THEN "superseded" ELSE "err"
 Take == phase = "wait" /\ buf # <<>> /\ snap' = Head(buf) /\ buf' = Tail(buf)
   /\ phase' = "route" /\ reply' = "none"
   /\ UNCHANGED <<head, cur, published, relPending, net, released, discarded,
-                 deferred, notices, known, yielded, usedAfterDiscard>>
+                 deferred, notices, known, yielded, usedAfterDiscard, freed>>
 
 \* The server acknowledges the route, or refuses it with a typed failure once
 \* the snapshot left the resource table.
@@ -118,7 +130,7 @@ Route == phase = "route"
         ELSE phase' = "routed" /\ UNCHANGED reply)
   /\ UNCHANGED <<head, cur, published, relPending, net, buf, released,
                  discarded, deferred, notices, known, snap, yielded,
-                 usedAfterDiscard>>
+                 usedAfterDiscard, freed>>
 
 \* The routed call starts, failing at once on a discarded snapshot: performOp
 \* checks the transaction before it touches the state.
@@ -128,7 +140,7 @@ Start == phase = "routed"
         ELSE phase' = "reading" /\ UNCHANGED reply
              /\ usedAfterDiscard' = (usedAfterDiscard \/ snap \in discarded))
   /\ UNCHANGED <<head, cur, published, relPending, net, buf, released,
-                 discarded, deferred, notices, known, snap, yielded>>
+                 discarded, deferred, notices, known, snap, yielded, freed>>
 
 \* The call returns: it fails if its snapshot was discarded meanwhile, and a
 \* deferred discard runs once the call lets go of the lease.
@@ -138,14 +150,15 @@ Finish == phase = "reading" /\ phase' = "reply"
         THEN discarded' = discarded \cup {snap} /\ deferred' = deferred \ {snap}
         ELSE UNCHANGED <<discarded, deferred>>)
   /\ UNCHANGED <<head, cur, published, relPending, net, buf, released,
-                 notices, known, snap, yielded, usedAfterDiscard>>
+                 notices, known, snap, yielded, usedAfterDiscard, freed>>
 
-\* runWorldQuery takes the reply: a value is yielded; a failure reruns on the
-\* next snapshot when it counts as superseded, and ends the watch otherwise.
+\* runWorldQuery takes the reply and releases the snapshot. A value is yielded.
+\* A failure reruns on the next snapshot when it counts as superseded, and ends
+\* the watch otherwise.
 Superseded == \/ reply \in {"refused", "superseded"}
               \/ snap \in known
               \/ Fix = "newer" /\ buf # <<>>
-Receive == phase = "reply"
+Receive == phase = "reply" /\ freed' = freed \cup {snap}
   /\ (IF reply = "ok"
         THEN phase' = "wait" /\ yielded' = snap
         ELSE phase' = (IF Superseded THEN "wait" ELSE "failed")
@@ -168,6 +181,9 @@ NoSpuriousFailure == phase # "failed"
 SettlesOnLatest == <>[](phase = "wait" /\ yielded = head)
 \* 3. The writer's commit never waits on a reader's snapshot.
 WriterNeverWaits == head < MaxCommits => ENABLED Commit
+\* 3b. No run is thrown away, so commits that never pause cannot starve the
+\* query. It holds only when the server paces the watch.
+EveryRunFinishes == reply \in {"none", "ok"}
 \* 4a. No call uses a discarded transaction.
 NoUseAfterDiscard == ~usedAfterDiscard
 \* 4b. Every superseded snapshot is eventually discarded.

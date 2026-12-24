@@ -472,7 +472,9 @@ func (r *EngineResource) loadWorldRootSnapshot(ctx context.Context) (*s4wave_wor
 // Change detection starts as the client reads through the snapshot. After a
 // change, the watch sends the replacement snapshot before releasing the
 // superseded one, so a client whose call fails because its snapshot was
-// released has the replacement on this stream. When the watch ends, it releases
+// released has the replacement on this stream. With wait_for_release, the watch
+// first waits for the client to release the snapshot, so a client that reads
+// slower than the World changes still finishes. When the watch ends, it releases
 // its current snapshot. Child resources the client adopted keep their snapshot
 // readable until released.
 func (r *EngineResource) WatchWorldState(
@@ -496,7 +498,8 @@ func (r *EngineResource) WatchWorldState(
 	for {
 		// Register a snapshot resource that records what the client reads.
 		reads := world.NewReadSet()
-		seqno, resourceID, err := r.addTrackedWorldState(ctx, resourceCtx, reads)
+		released, markReleased := context.WithCancel(ctx)
+		seqno, resourceID, err := r.addTrackedWorldState(ctx, resourceCtx, reads, markReleased)
 		if err != nil {
 			return err
 		}
@@ -525,26 +528,39 @@ func (r *EngineResource) WatchWorldState(
 		} else if len(changes.Keys) > 0 {
 			r.bodyCursor.InvalidateKeys(changes.Keys)
 		}
+
+		// Let the client finish reading the snapshot when it asked to. Its
+		// release, or the end of the stream, ends the wait.
+		if req.GetWaitForRelease() {
+			<-released.Done()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 	}
 }
 
 // addTrackedWorldState registers a WorldState resource over a new read
 // transaction that records its reads in reads, and returns the transaction's
 // seqno. The transaction is discarded once the resource and all of its
-// adopted descendants are released.
+// adopted descendants are released. onRelease runs once the resource itself is
+// released, or before an error returns.
 func (r *EngineResource) addTrackedWorldState(
 	ctx context.Context,
 	resourceCtx resource_server.ResourceClientContext,
 	reads *world.ReadSet,
+	onRelease func(),
 ) (uint64, uint32, error) {
 	// Begin the snapshot transaction and capture its sequence.
 	wtx, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
+		onRelease()
 		return 0, 0, err
 	}
 	seqno, err := wtx.GetSeqno(ctx)
 	if err != nil {
 		wtx.Discard()
+		onRelease()
 		return 0, 0, err
 	}
 
@@ -556,6 +572,7 @@ func (r *EngineResource) addTrackedWorldState(
 	release := func() {
 		trackedResource.Close()
 		txLease.releaseRef()
+		onRelease()
 	}
 	resourceID, err := resourceCtx.AddResource(txLease.wrapInvoker(trackedResource.GetMux()), release)
 	if err != nil {

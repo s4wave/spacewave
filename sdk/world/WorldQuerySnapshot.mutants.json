@@ -53,10 +53,16 @@
     "name": "the server publishes only the first snapshot",
     "replace": [
       [
-        "Publish == relPending = None /\\ (cur = None \\/ head > cur)",
-        "Publish == relPending = None /\\ cur = None"
+        "/\\ (cur = None \\/ (head > cur /\\ (Paced => cur \\in freed)))",
+        "/\\ cur = None"
       ]
     ],
     "expect": "SettlesOnLatest"
+  },
+  {
+    "name": "a paced server publishes before the client releases",
+    "config": "WorldQuerySnapshot-paced.cfg",
+    "replace": [["/\\ (Paced => cur \\in freed)", ""]],
+    "expect": "EveryRunFinishes"
   }
 ]

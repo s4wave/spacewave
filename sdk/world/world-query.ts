@@ -21,7 +21,9 @@ export interface WorldQuerySnapshot<T> {
  * that changes what the previous run read. Every run reads one read snapshot,
  * so its result is consistent, and the server records the snapshot's reads to
  * decide when to run again. The iterator retains its own Engine reference and
- * releases every snapshot before yielding.
+ * releases every snapshot before yielding. The server sends the next snapshot
+ * only after that release, so a run finishes however often the World changes,
+ * and the next run covers every change since.
  *
  * Watches of one owner with the same key share one run of the query. The key
  * must identify everything the query reads. Without a key, the watch runs
@@ -57,9 +59,10 @@ async function* runWorldQuery<T>(
     using engine = new Engine(owner.resourceRef.createRef(owner.id))
     for await (const world of engine.watchWorldState(read)) {
       // Pin the result to the snapshot's revision, then release the snapshot.
-      // The server releases a snapshot only after sending the next one, so a
-      // run that failed because its snapshot was released runs again on the
-      // replacement the stream holds. Any other failure ends the watch. A call
+      // A server older than wait_for_release releases a snapshot once it has
+      // sent the next one, so a run that failed because its snapshot was
+      // released runs again on the replacement the stream holds. Any other
+      // failure ends the watch. A call
       // the release overtook retires the snapshot as it fails, so the reason
       // is set before the failure reaches this catch (WorldQuerySnapshot.tla).
       let snapshot: WorldQuerySnapshot<T>

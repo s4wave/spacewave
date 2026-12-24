@@ -3054,12 +3054,22 @@ export const ExecuteWorldBatchResponse: MessageType<ExecuteWorldBatchResponse> =
  *
  * @generated from message s4wave.world.WatchWorldStateRequest
  */
-export interface WatchWorldStateRequest {}
+export interface WatchWorldStateRequest {
+  /**
+   * WaitForRelease makes the watch keep each snapshot until the client releases
+   * it, and send the next one only after that. A client that sets it must
+   * release each snapshot when it has finished reading, before it waits for the
+   * next. Its reads then always finish, however often the World changes, and
+   * the next snapshot covers every change since. When it is unset, the watch
+   * replaces a snapshot as soon as something the client read changes.
+   */
+  waitForRelease?: boolean
+}
 
 export const WatchWorldStateRequest: MessageType<WatchWorldStateRequest> =
   /* @__PURE__ */ createMessageType<WatchWorldStateRequest>(
     's4wave.world.WatchWorldStateRequest',
-    () => [],
+    () => [[1, 'wait_for_release', 8]],
   )
 
 /**
@@ -3070,7 +3080,8 @@ export const WatchWorldStateRequest: MessageType<WatchWorldStateRequest> =
 export interface WatchWorldStateResponse {
   /**
    * ResourceId is the ID of the tracked WorldState snapshot resource.
-   * Each change to a tracked access sends a new ID. The watch sends the new ID
+   * Each change to a tracked access sends a new ID, after the client's release
+   * when the request sets wait_for_release. The watch sends the new ID
    * before it releases the snapshot the ID supersedes, so a call that fails
    * because its snapshot was released finds the replacement on this stream.
    * A watch that ends instead releases its snapshot and closes the stream.

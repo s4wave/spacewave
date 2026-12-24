@@ -238,13 +238,16 @@ export class Engine extends Resource {
   // watchWorldState yields a read snapshot of the head, then a new one after
   // each commit that changes what was read through the latest snapshot. The
   // server records those reads, and a read made after the commit that changed
-  // it still ends the wait. Once the next snapshot is yielded, the server
-  // releases the previous one. The caller owns each snapshot and releases it
-  // once its reads are done.
+  // it still ends the wait. The caller owns each snapshot and must release it
+  // once its reads are done: the server sends the next one only then, so a
+  // caller that awaits the next snapshot while it holds this one waits forever.
   public async *watchWorldState(
     abortSignal?: AbortSignal,
   ): AsyncIterable<WorldStateResource> {
-    const stream = this.watchService.WatchWorldState({}, abortSignal)
+    const stream = this.watchService.WatchWorldState(
+      { waitForRelease: true },
+      abortSignal,
+    )
     for await (const response of stream) {
       yield this.resourceRef.createResource(
         response.resourceId ?? 0,

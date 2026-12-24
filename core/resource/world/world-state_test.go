@@ -1767,3 +1767,87 @@ func TestWatchWorldState(t *testing.T) {
 		t.Log("Successfully received unique resource IDs for each change")
 	})
 }
+
+// TestWatchWorldStateWaitsForRelease checks that a client reading slower than
+// the World changes keeps its snapshot until it releases it, and that the next
+// snapshot covers every change made meanwhile.
+func TestWatchWorldStateWaitsForRelease(t *testing.T) {
+	// Open a paced watch over a resource client.
+	ctx := t.Context()
+	tb, tbCleanup := setupWorldTestbed(ctx, t)
+	defer tbCleanup()
+	resClient, engine, cleanup := setupWorldResourceClient(ctx, t, tb)
+	defer cleanup()
+	rpc, err := engine.GetResourceRef().GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := s4wave_world.NewSRPCWatchWorldStateResourceServiceClient(rpc).WatchWorldState(ctx, &s4wave_world.WatchWorldStateRequest{WaitForRelease: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// openNext takes the next snapshot from the stream.
+	openNext := func() (*s4wave_world.WorldState, func()) {
+		t.Helper()
+		msg, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := resClient.CreateResourceReference(msg.GetResourceId())
+		ws, err := s4wave_world.NewWorldState(resClient, ref, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ws, ref.Release
+	}
+
+	// Read the counted keys on the first snapshot between commits that each
+	// change something it read.
+	const commits = 20
+	key := func(i int) string { return fmt.Sprintf("paced-%d", i) }
+	ws, release := openNext()
+	start, err := ws.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range commits {
+		// Read the key, then commit it on the live World.
+		held, found, err := ws.GetObject(ctx, key(i))
+		world.ReleaseObjectState(held)
+		if err != nil || found {
+			t.Fatalf("read %d on the held snapshot: found=%v err=%v", i, found, err)
+		}
+		tx, err := engine.NewTransaction(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj, err := tx.CreateObject(ctx, key(i), &bucket.ObjectRef{})
+		world.ReleaseObjectState(obj)
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		tx.Release()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The snapshot still reads as it did, at its own revision.
+		if seqno, err := ws.GetSeqno(ctx); err != nil || seqno != start {
+			t.Fatalf("held snapshot after commit %d: seqno=%d want %d err=%v", i, seqno, start, err)
+		}
+	}
+	release()
+
+	// One snapshot covers all the commits.
+	ws, release = openNext()
+	defer release()
+	obj, found, err := ws.GetObject(ctx, key(commits-1))
+	world.ReleaseObjectState(obj)
+	if err != nil || !found {
+		t.Fatalf("read the last commit: found=%v err=%v", found, err)
+	}
+	if seqno, err := ws.GetSeqno(ctx); err != nil || seqno < start+commits {
+		t.Fatalf("next snapshot: seqno=%d want at least %d err=%v", seqno, start+commits, err)
+	}
+}
