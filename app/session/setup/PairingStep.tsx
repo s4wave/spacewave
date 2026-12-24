@@ -142,7 +142,7 @@ function PairingCodeView({
   const instructions = PAIRING_CODE_INSTRUCTIONS
 
   return (
-    <div className="border-foreground/20 bg-background-get-started w-full rounded-lg border p-6 shadow-lg backdrop-blur-sm">
+    <div className="border-foreground/10 bg-background-get-started w-full rounded-lg border p-6 shadow-lg backdrop-blur-sm">
       <div className="text-center">
         <div className="mx-auto mb-2 flex size-10 items-center justify-center">
           <LuLink className="text-brand size-5" />

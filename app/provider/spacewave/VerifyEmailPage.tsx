@@ -87,7 +87,7 @@ function AddEmailCard({
   }, [onAddEmail, newEmail])
 
   return (
-    <div className="border-foreground/20 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
@@ -247,7 +247,7 @@ function SendCodeHint() {
 // advanced before the email-list cache has emitted the matching verified row.
 function VerifiedEmailCard() {
   return (
-    <div className="border-foreground/20 bg-background-get-started flex items-center gap-3 overflow-hidden rounded-lg border p-4 shadow-lg backdrop-blur-sm">
+    <div className="border-foreground/10 bg-background-get-started flex items-center gap-3 overflow-hidden rounded-lg border p-4 shadow-lg backdrop-blur-sm">
       <div className="bg-brand/20 flex size-8 shrink-0 items-center justify-center rounded-lg">
         <LuCheck className="text-brand size-4" />
       </div>
@@ -386,7 +386,7 @@ function EmailCard({
   const primary = email.primary ?? false
 
   return (
-    <div className="border-foreground/20 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <div className="flex items-center gap-3 p-4">
         <div
           className={cn(

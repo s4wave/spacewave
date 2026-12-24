@@ -96,6 +96,14 @@ body,
 
 /* Base styles */
 @layer base {
+  /* A border utility with no colour of its own draws the interactive hairline.
+     Without this it takes currentColor, a stark white on every dark surface. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-hairline);
+  }
   a {
     @apply text-brand font-bold no-underline;
   }

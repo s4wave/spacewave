@@ -26,7 +26,7 @@ export function AuthCard({
   return (
     <div
       className={cn(
-        'border-foreground/20 bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm',
+        'border-foreground/10 bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm',
         className,
       )}
     >

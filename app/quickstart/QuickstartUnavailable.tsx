@@ -30,7 +30,7 @@ export function QuickstartUnavailable({
 
   return (
     <div className="bg-background-landing flex min-h-screen w-full flex-1 items-center justify-center p-6">
-      <div className="bg-background/90 w-full max-w-md rounded-2xl border p-6 shadow-sm">
+      <div className="border-foreground/8 bg-background-get-started w-full max-w-md rounded-lg border p-6">
         <EmptyState title={title} description={description} variant="compact" />
         <div className="mt-6 flex justify-center gap-3">
           {onEnableExperimental && (

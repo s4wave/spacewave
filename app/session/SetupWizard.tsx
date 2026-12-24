@@ -196,7 +196,7 @@ function CollapsibleSetupCard({
   children: ReactNode
 }) {
   return (
-    <div className="border-foreground/20 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
+    <div className="border-foreground/10 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
       <button
         type="button"
         onClick={onToggle}

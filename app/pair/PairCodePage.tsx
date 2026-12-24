@@ -369,7 +369,7 @@ export function PairCodePage(props: PairCodePageProps) {
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 items-center justify-center p-4">
-      <div className="border-foreground/20 bg-background-get-started w-full max-w-sm min-w-0 rounded-lg border p-4 shadow-lg backdrop-blur-sm sm:p-6">
+      <div className="border-foreground/10 bg-background-get-started w-full max-w-sm min-w-0 rounded-lg border p-4 shadow-lg backdrop-blur-sm sm:p-6">
         <div className="p-0">
           {step === 'enter' && (
             <PairCodeEnterStep

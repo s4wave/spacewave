@@ -32,7 +32,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 import { AccountLifecycleState } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
 const cardClass = cn(
-  'border-foreground/20 bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm',
+  'border-foreground/10 bg-background-get-started rounded-lg border p-5 shadow-lg backdrop-blur-sm',
 )
 
 function formatMoney(
