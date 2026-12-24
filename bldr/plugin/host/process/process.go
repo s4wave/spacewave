@@ -302,12 +302,8 @@ func (h *ProcessHost) ExecutePlugin(
 				}
 				return
 			}
-			// disable keep alive (unix socket)
-			yamuxConf := srpc.NewYamuxConfig()
-			yamuxConf.EnableKeepAlive = false
-
 			// construct mplex
-			muxedConn, err := srpc.NewMuxedConn(conn, true, yamuxConf)
+			muxedConn, err := srpc.NewMuxedConn(conn, true, bldr_plugin.NewPipeYamuxConfig())
 			if err != nil {
 				le.WithError(err).Warn("error constructing muxed conn for plugin")
 				_ = conn.Close()

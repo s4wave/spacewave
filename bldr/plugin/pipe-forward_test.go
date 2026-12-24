@@ -3,13 +3,14 @@ package bldr_plugin
 import (
 	"bytes"
 	"context"
+	"net"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aperturerobotics/starpc/echo"
 	"github.com/aperturerobotics/starpc/srpc"
-	yamux "github.com/libp2p/go-yamux/v5"
 	bldr_pipesock "github.com/s4wave/spacewave/bldr/util/pipesock"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
@@ -45,7 +46,7 @@ func TestPipeForwardsLargeResponses(t *testing.T) {
 		}
 
 		// Serve host calls over the muxed connection until it ends.
-		muxed, err := srpc.NewMuxedConn(conn, true, pluginPipeYamuxConfig())
+		muxed, err := srpc.NewMuxedConn(conn, true, NewPipeYamuxConfig())
 		if err != nil {
 			hostErr <- err
 			return
@@ -59,7 +60,7 @@ func TestPipeForwardsLargeResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	muxed, err := srpc.NewMuxedConn(conn, false, pluginPipeYamuxConfig())
+	muxed, err := srpc.NewMuxedConn(conn, false, NewPipeYamuxConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,9 +109,52 @@ func TestPipeForwardsLargeResponses(t *testing.T) {
 	}
 }
 
-// pluginPipeYamuxConfig returns the yamux settings both plugin pipe ends use.
-func pluginPipeYamuxConfig() *yamux.Config {
-	conf := srpc.NewYamuxConfig()
-	conf.EnableKeepAlive = false
-	return conf
+// stallConn is a pipe end whose process stops reading until resume closes.
+type stallConn struct {
+	net.Conn
+	// resume lets reads continue.
+	resume <-chan struct{}
+}
+
+// Read waits for the process to resume.
+func (c *stallConn) Read(p []byte) (int, error) {
+	<-c.resume
+	return c.Conn.Read(p)
+}
+
+// TestPipeOutlivesStalledProcess checks that a plugin whose process does not
+// read for a minute keeps its link, and that the host's call then completes.
+func TestPipeOutlivesStalledProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Join the two pipe ends, with the plugin's reads stalled.
+		hostConn, pluginConn := net.Pipe()
+		resume := make(chan struct{})
+		host, err := srpc.NewMuxedConn(hostConn, true, NewPipeYamuxConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer host.Close()
+		plugin, err := srpc.NewMuxedConn(&stallConn{Conn: pluginConn, resume: resume}, false, NewPipeYamuxConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plugin.Close()
+
+		// Serve echo in the plugin.
+		mux := srpc.NewMux()
+		if err := echo.NewEchoServer(mux).Register(mux); err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = srpc.NewServer(mux).AcceptMuxedConn(t.Context(), plugin) }()
+
+		// Call it, and let the plugin read again a minute later.
+		time.AfterFunc(time.Minute, func() { close(resume) })
+		reply, err := echo.NewSRPCEchoerClient(srpc.NewClientWithMuxedConn(host)).Echo(t.Context(), &echo.EchoMsg{Body: "late"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reply.GetBody() != "late" {
+			t.Fatalf("echo = %q, want late", reply.GetBody())
+		}
+	})
 }

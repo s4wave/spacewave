@@ -131,12 +131,8 @@ func Run(
 		return err
 	}
 
-	// Configure yamux.
-	yamuxConf := srpc.NewYamuxConfig()
-	yamuxConf.EnableKeepAlive = false
-
 	// construct mplex
-	muxedConn, err := srpc.NewMuxedConn(conn, false, yamuxConf)
+	muxedConn, err := srpc.NewMuxedConn(conn, false, bldr_plugin.NewPipeYamuxConfig())
 	if err != nil {
 		return err
 	}
