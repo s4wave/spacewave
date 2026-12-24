@@ -369,6 +369,7 @@ func (r *SessionResource) addSharedObjectResource(
 		r.bindingRegistry,
 	)
 	soResource.SetAppPluginIDs(r.appPluginIDs)
+	soResource.SetSessionKeyBundle(session.GetSessionKeyBundle(r.session))
 	id, err := resourceCtx.AddResource(soResource.GetMux(), mountedSoRef.Release)
 	if err != nil {
 		mountedSoRef.Release()
@@ -485,6 +486,7 @@ func (r *SessionResource) mountSpaceResponse(
 		r.bindingRegistry,
 	)
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
+	spaceResource.SetSessionKeyBundle(session.GetSessionKeyBundle(r.session))
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
 	releaseSpaceResource := func() {
 		spaceResource.Close()

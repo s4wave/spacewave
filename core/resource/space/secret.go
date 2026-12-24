@@ -60,8 +60,7 @@ func (r *SpaceResource) CreateSecret(
 	if role != sobject.SOParticipantRole_SOParticipantRole_READER && role != sobject.SOParticipantRole_SOParticipantRole_WRITER {
 		return nil, errors.New("Secret participant role must be reader or writer")
 	}
-	var readerPeerID string
-	var readerPub crypto.PubKey
+	var reader secretPeer
 	if len(req.GetReaderPublicKeyPem()) != 0 {
 		pub, err := keypem.ParsePubKeyPem(req.GetReaderPublicKeyPem())
 		if err != nil {
@@ -70,12 +69,10 @@ func (r *SpaceResource) CreateSecret(
 		if pub == nil {
 			return nil, errors.New("reader public key PEM did not contain a public key")
 		}
-		peerID, err := peer.IDFromPublicKey(pub)
+		reader, err = r.secretPeerFromKey(ctx, pub)
 		if err != nil {
-			return nil, errors.Wrap(err, "derive reader peer id")
+			return nil, errors.Wrap(err, "resolve reader")
 		}
-		readerPeerID = peerID.String()
-		readerPub = pub
 	}
 
 	// Acquire the provider account that will store the Secret.
@@ -112,13 +109,14 @@ func (r *SpaceResource) CreateSecret(
 	if err != nil {
 		return nil, err
 	}
-	if readerPeerID != "" {
+	if reader.id != "" {
 		if _, _, err := s4wave_secret.AddSecretParticipant(
 			ctx,
 			r.b,
 			secret,
-			readerPeerID,
-			readerPub,
+			reader.id.String(),
+			reader.pub,
+			reader.bundle,
 			role,
 			"",
 		); err != nil {
@@ -223,7 +221,7 @@ func (r *SpaceResource) AddSecretParticipant(ctx context.Context, req *s4wave_sp
 	if err != nil {
 		return nil, errors.Wrap(err, "parse peer id")
 	}
-	pub, err := peer.ResolveSigningKey(nil, peerID)
+	target, err := r.secretPeerFromID(ctx, peerID)
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve peer public key")
 	}
@@ -255,11 +253,88 @@ func (r *SpaceResource) AddSecretParticipant(ctx context.Context, req *s4wave_sp
 	if err != nil {
 		return nil, err
 	}
-	outcome, held, err := s4wave_secret.AddSecretParticipant(ctx, r.b, bound, peerID.String(), pub, role, "")
+	outcome, held, err := s4wave_secret.AddSecretParticipant(ctx, r.b, bound, target.id.String(), target.pub, target.bundle, role, "")
 	if err != nil {
 		return nil, errors.Wrap(err, "grant peer")
 	}
 	return &s4wave_space.AddSecretParticipantResponse{Outcome: outcome, ParticipantRole: held}, nil
+}
+
+// secretPeer is a peer a Secret can be granted to.
+type secretPeer struct {
+	id  peer.ID
+	pub crypto.PubKey
+	// bundle is the key bundle id hashes, or nil when id embeds pub.
+	bundle *peer.PeerKeyBundle
+}
+
+// secretPeerFromID returns the peer named id. An ID that embeds no key must
+// belong to a member of the Space, whose config chain records its bundle.
+func (r *SpaceResource) secretPeerFromID(ctx context.Context, id peer.ID) (secretPeer, error) {
+	pub, err := id.ExtractPublicKey()
+	if err == nil {
+		return secretPeer{id: id, pub: pub}, nil
+	}
+	if !errors.Is(err, peer.ErrNoPublicKey) {
+		return secretPeer{}, err
+	}
+	return r.findSpaceMember(ctx, func(member peer.ID, _ crypto.PubKey) bool { return member == id })
+}
+
+// secretPeerFromKey returns the peer that signs with pub. A key that no peer
+// ID embeds must belong to a member of the Space, as in secretPeerFromID.
+func (r *SpaceResource) secretPeerFromKey(ctx context.Context, pub crypto.PubKey) (secretPeer, error) {
+	if pub.Type() == crypto.KeyType_MLDSA65 {
+		return r.findSpaceMember(ctx, func(_ peer.ID, member crypto.PubKey) bool { return member.Equals(pub) })
+	}
+	id, err := peer.IDFromPublicKey(pub)
+	if err != nil {
+		return secretPeer{}, errors.Wrap(err, "derive peer id")
+	}
+	return secretPeer{id: id, pub: pub}, nil
+}
+
+// findSpaceMember returns the mounted Session or the first other member of the
+// Space with a recorded key bundle that match accepts. The Session's own
+// bundle comes first because the account enrolls a Session into a new Space in
+// the background, and only while its transport runs.
+func (r *SpaceResource) findSpaceMember(ctx context.Context, match func(id peer.ID, pub crypto.PubKey) bool) (secretPeer, error) {
+	// Prefer the mounted Session's own bundle.
+	if own := r.sessionKeyBundle; own.SizeVT() != 0 {
+		pub, _, err := own.Verify()
+		if err != nil {
+			return secretPeer{}, errors.Wrap(err, "verify the session key bundle")
+		}
+		id, err := peer.BundleHashID(own)
+		if err != nil {
+			return secretPeer{}, err
+		}
+		if match(id, pub) {
+			return secretPeer{id: id, pub: pub, bundle: own}, nil
+		}
+	}
+
+	// Mount the Space's SharedObject, which holds the config chain.
+	so, ref, err := sobject.ExMountSharedObject(ctx, r.b, r.space.GetSharedObjectRef(), false, nil)
+	if err != nil {
+		return secretPeer{}, errors.Wrap(err, "mount Space")
+	}
+	defer ref.Release()
+	host, ok := so.(sobject.InviteHost)
+	if !ok {
+		return secretPeer{}, errors.New("the Space does not hold its members' keys")
+	}
+
+	// Read the member's bundle and signing key from the chain.
+	var pub crypto.PubKey
+	id, bundle, err := sobject.FindParticipantBundle(ctx, host.GetSOHost(), func(id peer.ID, member crypto.PubKey) bool {
+		pub = member
+		return match(id, member)
+	})
+	if err != nil {
+		return secretPeer{}, err
+	}
+	return secretPeer{id: id, pub: pub, bundle: bundle}, nil
 }
 
 // bindSecret returns secret with its nested ref in the account that holds the

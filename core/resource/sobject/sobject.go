@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_world "github.com/s4wave/spacewave/core/space/world"
+	"github.com/s4wave/spacewave/net/peer"
 	s4wave_sobject "github.com/s4wave/spacewave/sdk/sobject"
 	"github.com/sirupsen/logrus"
 )
@@ -27,7 +28,9 @@ type SharedObjectResource struct {
 	meta          *sobject.SharedObjectMeta
 	ref           *sobject.SharedObjectRef
 	sessionPeerID string
-	hostPluginID  string
+	// sessionKeyBundle is the bundle sessionPeerID hashes, or nil.
+	sessionKeyBundle *peer.PeerKeyBundle
+	hostPluginID     string
 	// appPluginIDs is the immutable application declaration supplied before publication.
 	appPluginIDs []string
 	// accountPlugins follows the account plugin list for this resource's life.
@@ -279,6 +282,12 @@ func waitSharedObjectHealth(
 // SetAppPluginIDs supplies application composition before the resource is published.
 func (r *SharedObjectResource) SetAppPluginIDs(ids []string) {
 	r.appPluginIDs = slices.Clone(ids)
+}
+
+// SetSessionKeyBundle supplies the key bundle the mounted Session's peer ID
+// hashes, or nil when it has none, before the resource is published.
+func (r *SharedObjectResource) SetSessionKeyBundle(bundle *peer.PeerKeyBundle) {
+	r.sessionKeyBundle = bundle
 }
 
 // _ is a type assertion

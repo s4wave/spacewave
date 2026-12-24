@@ -158,6 +158,7 @@ func (r *SessionResource) MountSpace(
 		r.bindingRegistry,
 	)
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
+	spaceResource.SetSessionKeyBundle(session.GetSessionKeyBundle(r.session))
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
 
 	// Release registered Space services and operation plugins, then the body before the SharedObject.

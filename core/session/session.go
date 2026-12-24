@@ -79,3 +79,12 @@ type PQIdentityHolder interface {
 	// or nil when using a legacy Ed25519 identity.
 	GetKeyBundle() *peer.PeerKeyBundle
 }
+
+// GetSessionKeyBundle returns the key bundle sess's peer ID hashes, or nil when
+// sess is locked or its peer ID embeds its key.
+func GetSessionKeyBundle(sess Session) *peer.PeerKeyBundle {
+	if holder, ok := sess.(PQIdentityHolder); ok {
+		return holder.GetKeyBundle()
+	}
+	return nil
+}

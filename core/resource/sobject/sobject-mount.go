@@ -115,6 +115,7 @@ func (r *SharedObjectResource) MountSharedObjectBody(
 		r.bindingRegistry,
 	)
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
+	spaceResource.SetSessionKeyBundle(r.sessionKeyBundle)
 
 	// Run the plugins the Space resource's replay waits for until the client
 	// releases the resource.

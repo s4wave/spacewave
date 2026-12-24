@@ -62,6 +62,7 @@ func newConnectorHarness(ctx context.Context, t *testing.T) *connectorHarness {
 		secret,
 		sessionPeerID.String(),
 		sessionPub,
+		nil,
 		sobject.SOParticipantRole_SOParticipantRole_READER,
 		"",
 	); err != nil {

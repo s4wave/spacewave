@@ -184,6 +184,7 @@ func TestSecretPayloadAccessUsesSharedObjectGrants(t *testing.T) {
 		secret,
 		grantedPeerID.String(),
 		grantedPub,
+		nil,
 		sobject.SOParticipantRole_SOParticipantRole_READER,
 		"",
 	); err != nil {
@@ -305,6 +306,7 @@ func TestSecretResourceReadPayloadRequiresSignedGrantedPeer(t *testing.T) {
 		secret,
 		grantedPeerID.String(),
 		grantedPub,
+		nil,
 		sobject.SOParticipantRole_SOParticipantRole_READER,
 		"",
 	); err != nil {

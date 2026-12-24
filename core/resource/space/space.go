@@ -43,7 +43,9 @@ type SpaceResource struct {
 	mux           srpc.Invoker
 	space         space.SpaceSharedObjectBody
 	sessionPeerID string
-	hostPluginID  string
+	// sessionKeyBundle is the bundle sessionPeerID hashes, or nil.
+	sessionKeyBundle *peer.PeerKeyBundle
+	hostPluginID     string
 	// appPluginIDs is the immutable application declaration supplied before publication.
 	appPluginIDs []string
 	// bindingRegistry is the Resource root's binding event source for this resource's life.
@@ -1086,6 +1088,12 @@ func loadOrganizationLabels(
 // SetAppPluginIDs supplies application composition before the resource is published.
 func (r *SpaceResource) SetAppPluginIDs(ids []string) {
 	r.appPluginIDs = slices.Clone(ids)
+}
+
+// SetSessionKeyBundle supplies the key bundle the mounted Session's peer ID
+// hashes, or nil when it has none, before the resource is published.
+func (r *SpaceResource) SetSessionKeyBundle(bundle *peer.PeerKeyBundle) {
+	r.sessionKeyBundle = bundle
 }
 
 // _ is a type assertion

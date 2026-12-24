@@ -325,7 +325,7 @@ func TestSpaceResourceWritesSecretWithoutChangingGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s4wave_secret.AddSecretParticipant(ctx, tb.Bus, created.GetSecret(), reader.String(), pub, sobject.SOParticipantRole_SOParticipantRole_READER, ""); err != nil {
+	if _, _, err = s4wave_secret.AddSecretParticipant(ctx, tb.Bus, created.GetSecret(), reader.String(), pub, nil, sobject.SOParticipantRole_SOParticipantRole_READER, ""); err != nil {
 		t.Fatal(err)
 	}
 	resource.sessionPeerID = reader.String()

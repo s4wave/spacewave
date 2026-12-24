@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -244,13 +245,16 @@ func ReadSSHCredentialPayload(ctx context.Context, b bus.Bus, secret *Secret, ex
 // AddSecretParticipant grants nested SharedObject access to a peer. A peer
 // that already participates at a lower role is raised to role, and one at role
 // or above is left unchanged. AddSecretParticipant returns the outcome and
-// the role the peer holds after the call.
+// the role the peer holds after the call. targetBundle is the key bundle that
+// targetPeerIDStr hashes, which a post-quantum peer needs because its signing
+// key cannot be encrypted to. It is nil for a peer ID that embeds its key.
 func AddSecretParticipant(
 	ctx context.Context,
 	b bus.Bus,
 	secret *Secret,
 	targetPeerIDStr string,
 	targetPub crypto.PubKey,
+	targetBundle *peer.PeerKeyBundle,
 	role sobject.SOParticipantRole,
 	entityID string,
 ) (sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
@@ -263,7 +267,7 @@ func AddSecretParticipant(
 
 	// Add the peer under the local key. A nested Secret records no username.
 	ih := so.(sobject.InviteHost)
-	_, outcome, held, err := sobject.AddSOParticipant(
+	_, outcome, held, err := sobject.AddSOParticipantWithBundle(
 		ctx,
 		ih.GetSOHost(),
 		so.GetSharedObjectID(),
@@ -271,6 +275,7 @@ func AddSecretParticipant(
 		so.GetPeerID().String(),
 		targetPeerIDStr,
 		targetPub,
+		targetBundle,
 		role,
 		entityID,
 		"",
