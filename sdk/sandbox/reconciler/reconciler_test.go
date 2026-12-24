@@ -437,6 +437,35 @@ func TestReconcilerLifecycle(t *testing.T) {
 			t.Fatalf("Device still publishes display capability %q after stop", disp.GetCapabilityId())
 		}
 	}
+
+	// Boot the sandbox again, delete its object while it runs, and verify that
+	// the next pass stops the runtime and withdraws the display capability.
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, "", false, now.Add(4*time.Second)))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(boot before delete): %v", err)
+	}
+	fakeRT.mtx.Lock()
+	stopsBeforeDelete := fakeRT.stops
+	fakeRT.mtx.Unlock()
+	if deleted, err := tb.WorldState.DeleteObject(ctx, objKey); err != nil || !deleted {
+		t.Fatalf("DeleteObject(%s): deleted=%v err=%v", objKey, deleted, err)
+	}
+	for range 2 {
+		if _, err := reconciler.ReconcilePass(ctx); err != nil {
+			t.Fatalf("ReconcilePass(delete): %v", err)
+		}
+	}
+	fakeRT.mtx.Lock()
+	stopsAfterDelete := fakeRT.stops
+	fakeRT.mtx.Unlock()
+	if stopsAfterDelete != stopsBeforeDelete+1 {
+		t.Fatalf("stops after delete = %d, want %d", stopsAfterDelete, stopsBeforeDelete+1)
+	}
+	for _, cap := range readDevice().GetCapabilities() {
+		if cap.GetId() == disp.GetCapabilityId() {
+			t.Fatalf("Device still publishes display capability %q after delete", disp.GetCapabilityId())
+		}
+	}
 }
 
 // denyAllConsent rejects every sandbox backend with ErrPolicyDenied.

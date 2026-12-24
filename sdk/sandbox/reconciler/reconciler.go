@@ -259,7 +259,8 @@ func (r *Reconciler) Close(ctx context.Context) {
 }
 
 // ReconcilePass reads every spacewave/sandbox object at the current World head
-// and drives any pending desired-state transition.
+// drives any pending desired-state transition, and stops each running sandbox
+// whose object was deleted.
 func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 	// Open a read transaction to snapshot all spacewave/sandbox objects.
 	tx, err := r.engine.NewTransaction(ctx, false)
@@ -283,7 +284,41 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 		}
 		r.reconcileSandbox(ctx, keys[i], sb)
 	}
+
+	// Stop each running sandbox whose object the World no longer holds.
+	r.stopDeleted(ctx, keys)
 	return seqno, nil
+}
+
+// stopDeleted tears down every active instance whose object key is not in keys,
+// the complete list of sandbox objects in the World. No observation follows,
+// since no object is left to record one on.
+func (r *Reconciler) stopDeleted(ctx context.Context, keys []string) {
+	// Stop tracking the deleted sandboxes, and forget their failed starts.
+	present := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		present[key] = struct{}{}
+	}
+	var deleted []*managedSandbox
+	r.mtx.Lock()
+	for key, inst := range r.active {
+		if _, ok := present[key]; !ok {
+			deleted = append(deleted, inst)
+			delete(r.active, key)
+		}
+	}
+	for key := range r.failedGen {
+		if _, ok := present[key]; !ok {
+			delete(r.failedGen, key)
+		}
+	}
+	r.mtx.Unlock()
+
+	// Tear the instances down outside the lock.
+	for _, inst := range deleted {
+		r.le.WithField("sandbox", inst.objectKey).Info("stopping sandbox whose object was deleted")
+		r.teardownInstance(ctx, inst)
+	}
 }
 
 // reconcileSandbox executes one desired-state transition for objKey when needed.
