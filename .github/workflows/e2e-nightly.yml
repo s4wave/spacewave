@@ -499,6 +499,18 @@ jobs:
             run: '^(TestQuickstartForge(Route|Trace)|TestForge(ScenarioSequence|WorkerExecution)|TestBlog(CoexistenceScenario|QuickstartSetupProbe|QuickstartRetainedStateRegistrationProbe))$'
             timeout_minutes: 20
             job_timeout_minutes: 40
+          - name: harness
+            run: '^Test(BrowserHelpersAndRawAccess|BrowserLaunchFromGo|BrowserRouteNavigation|BrowserWorkerQuicRwcFixture|DedicatedWorkerHostFallback|EndToEndLinkEstablishment|ResourceSetupHelpers|RetainedStatePageSessionReusesWarmContext|RetainedStateResourceSessionSupportsSequentialReuse|RetainedStateSessionReleaseCleansPerSessionState|SessionHarnessPeerInfo|SignalRelayCrossConnect)$'
+            timeout_minutes: 30
+            job_timeout_minutes: 50
+          - name: drive-ui
+            run: '^Test(GoScriptDriveAccountDeleteRemovesVolume|GoScriptDriveBrowserMoveDragDeleteUIParity|GoScriptObjectLayoutSeedModelParity|GoScriptProjectedExportDownloadBrowserParity|GoScriptQuickstartDriveDirectRouteMountGate|GoScriptQuickstartDrivePerformanceProof|GoScriptSharedObjectDirectRouteBodyMountGate|QuickstartDriveSplitTabNavigation)$'
+            timeout_minutes: 30
+            job_timeout_minutes: 50
+          - name: object-types
+            run: '^Test(GoScriptBlogDynamicQuickstartRetainedStateParity|GoScriptCanvasQuickstartScenario|GoScriptGitQuickstartLocalCreateReloadParity|GoScriptNotesDynamicQuickstartsParity|NotebookSavedViewsAcrossClients)$'
+            timeout_minutes: 30
+            job_timeout_minutes: 50
           - name: pairing-desktop
             run: '^TestPairingBrowserDesktopJourney$'
             electron: true
