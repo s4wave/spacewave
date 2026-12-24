@@ -96,9 +96,10 @@ func connectPluginResources(ctx context.Context, b bus.Bus, pluginID, instanceKe
 }
 
 // isTransientPluginResourceClientInitError reports whether the plugin went away
-// before it answered the Resource client open.
+// before it answered the Resource client open, which fails either the send or
+// the receive of the init message.
 func isTransientPluginResourceClientInitError(err error) bool {
-	return IsPluginDisconnect(err) && strings.Contains(err.Error(), "receive resource client init")
+	return IsPluginDisconnect(err) && strings.Contains(err.Error(), "resource client init")
 }
 
 // IsPluginDisconnect reports whether err reads as the connection to a plugin
@@ -111,9 +112,11 @@ func IsPluginDisconnect(err error) bool {
 		return false
 	}
 
-	// Match the ways a stream reports that its peer ended.
+	// Match the ways a stream reports that its peer ended. A write to it fails
+	// with "closed pipe".
 	msg := err.Error()
 	return strings.Contains(msg, "context canceled") ||
 		strings.Contains(msg, "stream reset") ||
+		strings.Contains(msg, "closed pipe") ||
 		strings.Contains(msg, "EOF")
 }

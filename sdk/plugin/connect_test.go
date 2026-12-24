@@ -41,6 +41,11 @@ func TestIsTransientPluginResourceClientInitError(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "pre init closed pipe",
+			err:  errors.New("send resource client init: io: read/write on closed pipe"),
+			want: true,
+		},
+		{
 			name: "stream start context canceled",
 			err:  errors.New("start resource client stream: context canceled"),
 			want: false,
