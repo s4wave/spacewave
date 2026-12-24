@@ -27,6 +27,7 @@ import (
 	os_container "github.com/s4wave/spacewave/os/container"
 	"github.com/s4wave/spacewave/os/guestbridge"
 	guestbridge_host "github.com/s4wave/spacewave/os/guestbridge/host"
+	s4wave_git "github.com/s4wave/spacewave/sdk/git"
 )
 
 // abiVersion identifies the checkpoint ABI version of the s4fs-ns adapter.
@@ -85,6 +86,9 @@ type instance struct {
 	bridgeClient *guestbridge_host.Client
 	// stopped means Stop closed bridgeClient, so no new one may be stored.
 	stopped bool
+	// gitDone closes when the Git socket is closed and its last call has ended.
+	// It is nil without Git RPCs and does not change after Start.
+	gitDone chan struct{}
 	// parentCheckpointKey tracks the most recent checkpoint key for lineage.
 	parentCheckpointKey string
 }
@@ -321,6 +325,8 @@ func (r *Runtime) startInstance(
 	}
 	go func() {
 		// Execute the container and capture its result before waking waiters.
+		// The Git socket closes with it, also when the workload exits by itself.
+		defer cancel()
 		res, runErr := execRunner(runCtx, containerSpec, rootCursor, upperCursor, mountDir)
 		inst.mtx.Lock()
 		inst.result = res
@@ -371,16 +377,49 @@ func (i *instance) serveGit(ctx context.Context, req *forge_sandbox.StartRequest
 	if err != nil {
 		return err
 	}
-	server := guestbridge_host.NewSpaceServer(guestbridge.NewSpaceScope(req.SpaceID, nil, req.GitRPC))
-	go func() { _ = server.ServeListener(ctx, ln) }()
+
+	// Offer only the Git services, whatever else the handler would execute.
+	scope := guestbridge.NewSpaceScope(req.SpaceID, []string{
+		s4wave_git.SRPCGitWorktreeResourceServiceServiceID,
+		s4wave_git.SRPCGitRepoResourceServiceServiceID,
+	}, req.GitRPC)
+	server := guestbridge_host.NewSpaceServer(scope)
+	done := make(chan struct{})
+	i.gitDone = done
+	go func() {
+		defer close(done)
+		_ = server.ServeListener(ctx, ln)
+	}()
 	return nil
 }
 
+// waitEnded waits until the container has ended and no Git call of it can change
+// the Space any more, or until ctx is canceled.
+func (i *instance) waitEnded(ctx context.Context) error {
+	// Wait for the container.
+	select {
+	case <-i.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	// Wait for the Git calls it started.
+	if i.gitDone == nil {
+		return nil
+	}
+	select {
+	case <-i.gitDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Stop cancels the running s4fs-ns container, waits for os/container's
-// unmount-before-close teardown to complete, removes the mountpoint directory,
-// and returns a CleanupReceipt confirming RuntimeStopped. The instance stays
-// tracked in r.instances until teardown succeeds cleanly so retries never
-// falsely report stopped.
+// unmount-before-close teardown and for the running Git calls to complete,
+// removes the mountpoint directory, and returns a CleanupReceipt confirming
+// RuntimeStopped. The instance stays tracked in r.instances until teardown
+// succeeds cleanly so retries never falsely report stopped.
 func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.CleanupReceipt, error) {
 	// Look up the instance without deleting it yet; stopping an already-cleaned
 	// runtime is idempotent.
@@ -406,9 +445,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		_ = bc.Close()
 	}
 	inst.cancel()
-	select {
-	case <-inst.done:
-	case <-ctx.Done():
+	if err := inst.waitEnded(ctx); err != nil {
 		return &forge_runtime.CleanupReceipt{
 			ReservationObjectKey: inst.reservationKey,
 			ExecutionObjectKey:   inst.executionKey,
@@ -416,7 +453,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 			Generation:           inst.generation,
 			RuntimeStopped:       false,
 			Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
-		}, ctx.Err()
+		}, err
 	}
 
 	// Read what the teardown left behind.
