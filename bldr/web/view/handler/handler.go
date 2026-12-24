@@ -96,13 +96,6 @@ func NewSetRenderMode(le *logrus.Entry, req *web_view.SetRenderModeRequest, opts
 	}
 }
 
-// SetRenderModeWithRefresh is an option to enable Clear on SetRenderMode.
-func SetRenderModeWithRefresh() func(m *web_view.SetRenderModeRequest) {
-	return func(r *web_view.SetRenderModeRequest) {
-		r.Refresh = true
-	}
-}
-
 // NewSetReactComponent builds a handler that sets a react component.
 //
 // le can be empty.

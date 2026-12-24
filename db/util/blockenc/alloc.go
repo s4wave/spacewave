@@ -14,21 +14,6 @@ func DefaultAllocFn() AllocFn {
 	}
 }
 
-// CheckAllocFn wraps an alloc function to check the result.
-// If the result is invalid, allocates a new buf in memory.
-func CheckAllocFn(allocFn AllocFn) AllocFn {
-	return func(n int) []byte {
-		v := allocFn(n)
-		if cap(v) < n {
-			return make([]byte, n)
-		}
-		if len(v) != n {
-			v = v[:n]
-		}
-		return v
-	}
-}
-
 // NewPoolAlloc constructs a new pool alloc fn.
 // call relBuf with the buffer when done.
 // don't read or write to the buffer after calling relBuf.

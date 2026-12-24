@@ -6,16 +6,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
-	forge_job "github.com/s4wave/spacewave/forge/job"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
 )
 
 const clusterGraphPathLimit uint32 = 1_000_000
-
-// LookupCluster looks up a cluster in the world.
-func LookupCluster(ctx context.Context, ws world.WorldState, objKey string) (*Cluster, world.ObjectState, error) {
-	return world.LookupObject[Cluster](ctx, ws, objKey)
-}
 
 // LookupClusterBody looks up a Cluster body in the world.
 func LookupClusterBody(ctx context.Context, ws world.WorldState, objKey string) (*Cluster, error) {
@@ -51,35 +44,6 @@ func ListClusterActiveJobs(ctx context.Context, w world.WorldState, clusterKey s
 		PredClusterToActiveJob.String(),
 		clusterGraphPathLimit,
 	)
-}
-
-// CollectClusterJobs collects all active Job linked to by the Cluster.
-// If any of the linked states are invalid, returns an error.
-func CollectClusterJobs(
-	ctx context.Context,
-	ws world.WorldState,
-	clusterKeys ...string,
-) ([]*forge_job.Job, []string, error) {
-
-	// List the job keys linked to the clusters.
-	kpObjectKeys, err := ListClusterJobs(ctx, ws, clusterKeys...)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Load and validate each linked job body.
-	states := make([]*forge_job.Job, len(kpObjectKeys))
-	for i, objKey := range kpObjectKeys {
-		states[i], err = forge_job.LookupJobBody(ctx, ws, objKey)
-		if err == nil {
-			err = states[i].Validate()
-		}
-		if err != nil {
-			return nil, nil, errors.Wrapf(err, "jobs[%s]", objKey)
-		}
-	}
-
-	return states, kpObjectKeys, nil
 }
 
 // CheckClusterHasJob checks if the cluster is linked to a job.
@@ -127,30 +91,4 @@ func ListWorkerClusters(ctx context.Context, w world.WorldState, workerKeys ...s
 		PredClusterToWorker.String(),
 		clusterGraphPathLimit,
 	)
-}
-
-// CollectClusterWorkers collects all Worker linked to by the Cluster.
-// If any of the linked states are invalid, returns an error.
-func CollectClusterWorkers(
-	ctx context.Context,
-	ws world.WorldState,
-	clusterKeys ...string,
-) ([]*forge_worker.Worker, []string, error) {
-
-	// List the worker keys linked to the clusters.
-	kpObjectKeys, err := ListClusterWorkers(ctx, ws, clusterKeys...)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Load each linked worker body.
-	states := make([]*forge_worker.Worker, len(kpObjectKeys))
-	for i, objKey := range kpObjectKeys {
-		states[i], err = world.LookupObjectBody[forge_worker.Worker](ctx, ws, objKey)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-
-	return states, kpObjectKeys, nil
 }

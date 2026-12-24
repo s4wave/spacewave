@@ -1,7 +1,6 @@
 package mysql
 
 import (
-	"context"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -12,28 +11,6 @@ import (
 // NewDatabaseRootBlock constructs a new db root block.
 func NewDatabaseRootBlock() block.Block {
 	return &DatabaseRoot{}
-}
-
-// LoadDatabaseRoot follows the database root cursor.
-// may return nil.
-func LoadDatabaseRoot(ctx context.Context, cursor *block.Cursor) (*DatabaseRoot, error) {
-	// Decode the DatabaseRoot block from the supplied cursor.
-	ni, err := cursor.Unmarshal(ctx, NewDatabaseRootBlock)
-	if err != nil {
-		return nil, err
-	}
-
-	// Require a present DatabaseRoot block before validating its contents.
-	niv, ok := ni.(*DatabaseRoot)
-	if !ok || niv == nil {
-		return nil, nil
-	}
-
-	// Validate the decoded DatabaseRoot block before returning it.
-	if err := niv.Validate(); err != nil {
-		return nil, err
-	}
-	return niv, nil
 }
 
 // IsNil returns if the object is nil.

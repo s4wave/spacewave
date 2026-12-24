@@ -19,11 +19,6 @@ func NewTxCreateObject(objKey string, rootRef *bucket.ObjectRef) (*Tx, error) {
 	}, nil
 }
 
-// NewTxCreateObjectTxn constructs a new CREATE_OBJECT transaction.
-func NewTxCreateObjectTxn() Transaction {
-	return &TxCreateObject{}
-}
-
 // IsNil returns if the object is nil.
 func (t *TxCreateObject) IsNil() bool {
 	return t == nil

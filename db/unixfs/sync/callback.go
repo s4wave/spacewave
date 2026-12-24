@@ -2,9 +2,7 @@ package unixfs_sync
 
 import (
 	"context"
-	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -83,24 +81,4 @@ func NewFilterFileList(pathList []string, isSorted bool) FilterCb {
 		}
 		return cntu, nil
 	}
-}
-
-// CleanPathListForFilter cleans the given list of paths for NewFilterFileList.
-//
-// Sorts and cleans the paths. Strips any leading '/'.
-func CleanPathListForFilter(pathList []string) []string {
-	// Normalize each filter path before sorting the list.
-	out := make([]string, len(pathList))
-	for i, srcPath := range pathList {
-		srcPath = path.Clean(srcPath)
-		if len(srcPath) != 0 && srcPath[0] == '/' {
-			srcPath = srcPath[1:]
-		}
-		out[i] = srcPath
-	}
-
-	// Sort and deduplicate the normalized filter paths.
-	sort.Strings(out)
-	out = slices.Compact(out)
-	return out
 }

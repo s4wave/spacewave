@@ -22,11 +22,6 @@ func NewTxCancel(objKey string, result *forge_value.Result) *Tx {
 	}
 }
 
-// NewTxCancelTxn constructs a cancellation transaction payload.
-func NewTxCancelTxn() Transaction {
-	return &TxCancel{}
-}
-
 // GetTxType returns the transaction type.
 func (t *TxCancel) GetTxType() TxType {
 	return TxType_TxType_CANCEL

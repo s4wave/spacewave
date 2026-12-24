@@ -977,24 +977,6 @@ func BuildSharedWorkerBundle(
 	return filename, err
 }
 
-// BuildOpfsWorkerBundle builds the OPFS protocol worker through the direct owner.
-func BuildOpfsWorkerBundle(
-	ctx context.Context,
-	le *logrus.Entry,
-	stateDir,
-	bldrDistRoot,
-	buildDir string,
-	minify,
-	sourcemaps,
-	devMode bool,
-) (string, error) {
-	filename, _, err := buildWorkerBundle(
-		ctx, le, stateDir, bldrDistRoot, buildDir,
-		opfsWorkerSpec(minify, sourcemaps, devMode),
-	)
-	return filename, err
-}
-
 // BuildRendererIndex builds the web renderer index.html. reactVersion is the
 // version of the React build the map binds. An empty reactVersion keeps the
 // shell on that React build.

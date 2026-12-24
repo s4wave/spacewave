@@ -190,26 +190,6 @@ func NewTestbed(ctx context.Context, le *logrus.Entry, opts ...Option) (tb *Test
 	}, nil
 }
 
-// RunTest executes a test.
-func RunTest(t *testing.T, cb func(t *testing.T, tb *Testbed)) {
-	// Prepare the test lifetime and debug logger.
-	ctx, ctxCancel := context.WithCancel(context.Background())
-	defer ctxCancel()
-	log := logrus.New()
-	log.SetLevel(logrus.DebugLevel)
-	le := logrus.NewEntry(log)
-
-	// Construct the testbed and retain its controller cleanup.
-	tb, err := NewTestbed(ctx, le)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
-	defer tb.Release()
-
-	// Run the test callback against the constructed testbed.
-	cb(t, tb)
-}
-
 // RunSubtest executes t.Run with a sub-test.
 //
 // Run runs f as a subtest of t called name. It runs f in a separate goroutine

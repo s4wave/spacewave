@@ -28,16 +28,6 @@ type Location struct {
 	ParentRefID uint32
 }
 
-// GetParentBlocks traverses the list and gets all parent blocks.
-// The tail block is the first in the list.
-func (l *Location) GetParentBlocks() []any {
-	res := make([]any, 0, l.Depth)
-	for x := l; x != nil; x = x.Parent {
-		res = append(res, x.Block)
-	}
-	return res
-}
-
 // Visitor is the callback for visiting a block graph.
 // Returning a non-nil error will end execution.
 // Returning ErrBreak will end execution returning a nil error.

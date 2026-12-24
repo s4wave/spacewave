@@ -26,11 +26,6 @@ func NewTxApplyObjectOp(operationTypeID string, op world.Operation, objKey strin
 	}, nil
 }
 
-// NewTxApplyObjectOpTxn constructs a new APPLY_OBJECT_OP transaction.
-func NewTxApplyObjectOpTxn() Transaction {
-	return &TxApplyObjectOp{}
-}
-
 // IsNil returns if the object is nil.
 func (t *TxApplyObjectOp) IsNil() bool {
 	return t == nil

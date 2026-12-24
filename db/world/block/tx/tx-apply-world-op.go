@@ -37,11 +37,6 @@ func NewTxApplyWorldOp(op world.Operation, opSender peer.ID) (*Tx, error) {
 	}, nil
 }
 
-// NewTxApplyWorldOpTxn constructs a new APPLY_WORLD_OP transaction.
-func NewTxApplyWorldOpTxn() Transaction {
-	return &TxApplyWorldOp{}
-}
-
 // IsNil returns if the object is nil.
 func (t *TxApplyWorldOp) IsNil() bool {
 	return t == nil

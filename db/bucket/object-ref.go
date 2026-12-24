@@ -58,13 +58,6 @@ func UnmarshalObjectRefJSON(data []byte) (*ObjectRef, error) {
 	return ref, nil
 }
 
-// MarshalObjectRefJSON marshals an ObjectRef to JSON.
-//
-// Returns "{}" if the ref is nil.
-func MarshalObjectRefJSON(ref *ObjectRef) ([]byte, error) {
-	return ref.MarshalJSON()
-}
-
 // IsNil returns if the object is nil.
 func (o *ObjectRef) IsNil() bool {
 	return o == nil

@@ -23,11 +23,6 @@ func NewTxCreateExecSpecs(objKey string) *Tx {
 	}
 }
 
-// NewTxCreateExecSpecsTxn constructs a new CREATE_EXEC_SPECS transaction.
-func NewTxCreateExecSpecsTxn() Transaction {
-	return &TxCreateExecSpecs{}
-}
-
 // GetTxType returns the transaction type.
 func (t *TxCreateExecSpecs) GetTxType() TxType {
 	return TxType_TxType_CREATE_EXEC_SPECS

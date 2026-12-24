@@ -665,24 +665,6 @@ func (h *cloudSOHost) noteInitialStateRejection(err error) {
 	})
 }
 
-// DecodeSOStateSnapshot decodes a full-snapshot SOStateMessage response.
-//
-// Returns an error if the response carries a delta instead of a snapshot.
-func DecodeSOStateSnapshot(data []byte) (*sobject.SOState, error) {
-	state, _, err := decodeSOStateSnapshot(data)
-	return state, err
-}
-
-// decodeSOStateSnapshot decodes a full-snapshot SOStateMessage response and
-// the config chain it embeds.
-func decodeSOStateSnapshot(data []byte) (*sobject.SOState, *sobject.SOConfigChainResponse, error) {
-	msg, err := decodeSOStateMessage(data)
-	if err != nil {
-		return nil, nil, err
-	}
-	return soStateSnapshot(msg)
-}
-
 // soStateSnapshot returns the snapshot of a decoded SOStateMessage and the
 // config chain it embeds, refusing a delta.
 func soStateSnapshot(msg *api.SOStateMessage) (*sobject.SOState, *sobject.SOConfigChainResponse, error) {
@@ -706,16 +688,6 @@ func (h *cloudSOHost) fetchSOState(ctx context.Context, since uint64, reason See
 		return nil, err
 	}
 	return msg, nil
-}
-
-// decodeSOStateMessage decodes an SOStateMessage that carries a snapshot or
-// a delta.
-func decodeSOStateMessage(data []byte) (*api.SOStateMessage, error) {
-	msg := &api.SOStateMessage{}
-	if err := msg.UnmarshalVT(data); err != nil {
-		return nil, errors.Wrap(err, "unmarshal SOStateMessage")
-	}
-	return msg, checkSOStateMessage(msg)
 }
 
 // checkSOStateMessage requires a state response to carry a snapshot or a

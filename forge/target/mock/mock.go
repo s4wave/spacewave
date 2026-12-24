@@ -43,11 +43,6 @@ exec:
         key: "test-1"
 `
 
-// ParseMockTarget parses the mock target yaml.
-func ParseMockTarget() (*target_json.Target, error) {
-	return target_json.UnmarshalYAML([]byte(TargetYAML))
-}
-
 // ResolveMockTarget resolves the mock target on a bus.
 func ResolveMockTarget(ctx context.Context, b bus.Bus) (*forge_target.Target, error) {
 	return target_json.ResolveYAML(ctx, b, []byte(TargetYAML))

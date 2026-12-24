@@ -19,11 +19,6 @@ func NewTxCancel() *Tx {
 	}
 }
 
-// NewTxCancelTxn constructs a cancellation transaction payload.
-func NewTxCancelTxn() Transaction {
-	return &TxCancel{}
-}
-
 // GetTxType returns the type of transaction this is.
 func (t *TxCancel) GetTxType() TxType {
 	return TxType_TxType_CANCEL

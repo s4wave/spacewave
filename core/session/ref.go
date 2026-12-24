@@ -1,16 +1,9 @@
 package session
 
 import (
-	"context"
-
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/sirupsen/logrus"
 )
-
-// UnmarshalSessionRef unmarshals a SessionRef from a block cursor.
-func UnmarshalSessionRef(ctx context.Context, bcs *block.Cursor) (*SessionRef, error) {
-	return block.UnmarshalBlock[SessionRef](ctx, bcs)
-}
 
 // Validate validates the shared object ref.
 func (i *SessionRef) Validate() error {

@@ -27,11 +27,6 @@ func NewTxRetry(objKey string, expectedPassNonce uint64, nextInputs *forge_targe
 	}
 }
 
-// NewTxRetryTxn constructs a new RETRY transaction.
-func NewTxRetryTxn() Transaction {
-	return &TxRetry{}
-}
-
 // GetTxType returns the transaction's type.
 func (t *TxRetry) GetTxType() TxType {
 	return TxType_TxType_RETRY

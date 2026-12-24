@@ -1,8 +1,6 @@
 package world_block
 
 import (
-	"context"
-
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -31,11 +29,6 @@ func NewNestedWorld(bucketID string, worldRef, payloadRef *bucket.ObjectRef) (*N
 // DecodedBlockCacheTypeKey returns the decoded-block cache type key.
 func (n *NestedWorld) DecodedBlockCacheTypeKey() string {
 	return "db/world/block.NestedWorld"
-}
-
-// UnmarshalNestedWorld unmarshals a nested World block from a cursor.
-func UnmarshalNestedWorld(ctx context.Context, cursor *block.Cursor) (*NestedWorld, error) {
-	return block.UnmarshalBlock[NestedWorld](ctx, cursor)
 }
 
 // ApplySubBlock replaces the nested World or app-specific payload reference.

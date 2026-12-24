@@ -197,11 +197,6 @@ func TinyGoArgs(opts TinyGoOptions) ([]string, error) {
 	return args, nil
 }
 
-// ResolveTinyGoPanicStrategy resolves the configured TinyGo panic strategy.
-func ResolveTinyGoPanicStrategy() (string, error) {
-	return resolveTinyGoPanicStrategy(os.Getenv(TinyGoPanicStrategyEnv))
-}
-
 // TinyGoDebugInfoEnabled reports whether TinyGo should retain debug info.
 func TinyGoDebugInfoEnabled() (bool, error) {
 	return tinyGoBoolEnabled(TinyGoDebugInfoEnv, os.Getenv(TinyGoDebugInfoEnv))

@@ -18,11 +18,6 @@ func NewTxRenameObject(oldKey, newKey string) (*Tx, error) {
 	}, nil
 }
 
-// NewTxRenameObjectTxn constructs a new RENAME_OBJECT transaction.
-func NewTxRenameObjectTxn() Transaction {
-	return &TxRenameObject{}
-}
-
 // IsNil checks if the object is nil.
 func (t *TxRenameObject) IsNil() bool {
 	return t == nil

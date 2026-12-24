@@ -45,17 +45,6 @@ func BuildTypeQuadValue(typeID string) quad.Value {
 	return world.KeyToGraphValue(BuildTypeObjectKey(typeID))
 }
 
-// BuildTypeQuad returns a type quad for a key and type.
-func BuildTypeQuad(objKey, typeID string) quad.Quad {
-	subjVal := world.KeyToGraphValue(objKey)
-	typeVal := BuildTypeQuadValue(typeID)
-	return quad.Quad{
-		Subject:   subjVal,
-		Predicate: TypePred,
-		Object:    typeVal,
-	}
-}
-
 // LimitNodesToTypes limits the matched nodes to the given types in the Path.
 func LimitNodesToTypes(path *cayley.Path, typeIDs ...string) *cayley.Path {
 	typeNodes := make([]quad.Value, len(typeIDs))

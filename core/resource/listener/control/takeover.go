@@ -27,12 +27,6 @@ func (e *SocketInUseError) Error() string {
 	return "daemon socket " + e.Path + " is already in use"
 }
 
-// IsSocketInUse reports whether err wraps a SocketInUseError.
-func IsSocketInUse(err error) bool {
-	var inUse *SocketInUseError
-	return errors.As(err, &inUse)
-}
-
 // TakeoverSocket ensures that the Unix socket at sockPath is free to be
 // bound by requesting a live daemon to yield it or removing a stale file.
 // handedOff reports that a live daemon acknowledged the request and released

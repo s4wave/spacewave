@@ -341,31 +341,6 @@ func ResolveBuildConfigPlatformIDsWithPlatforms(buildConfig *bldr_project.BuildC
 	return result, nil
 }
 
-// GetBuildConfigTargets returns the parsed Targets for a BuildConfig, if specified.
-// Returns nil if no targets are specified.
-func GetBuildConfigTargets(buildConfig *bldr_project.BuildConfig) ([]*bldr_platform.Target, error) {
-	// Return no parsed targets when the build configuration has none.
-	targetIDs := buildConfig.GetTargets()
-	if len(targetIDs) == 0 {
-		return nil, nil
-	}
-
-	// Parse every nonempty build target in configuration order.
-	targets := make([]*bldr_platform.Target, 0, len(targetIDs))
-	for _, targetID := range targetIDs {
-		targetID = strings.TrimSpace(targetID)
-		if targetID == "" {
-			continue
-		}
-		target, err := bldr_platform.ParseTarget(targetID)
-		if err != nil {
-			return nil, err
-		}
-		targets = append(targets, target)
-	}
-	return targets, nil
-}
-
 // MergePlatformIDs merges multiple platform ID lists, preserving order and deduplicating.
 func MergePlatformIDs(platformIDLists ...[]string) []string {
 	seen := make(map[string]struct{})

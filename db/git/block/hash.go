@@ -68,16 +68,6 @@ func FromHashSet(hashSet []*hash.Hash) ([]plumbing.Hash, error) {
 	return hashes, nil
 }
 
-// IsAllZeros checks if the buf is all zeros.
-func IsAllZeros(buf []byte) bool {
-	for _, b := range buf {
-		if b != 0 {
-			return false
-		}
-	}
-	return true
-}
-
 // ValidateHash checks a hash meant to be converted into a plumbing.Hash.
 func ValidateHash(h *hash.Hash) error {
 	if len(h.GetHash()) == 0 || h.GetHashType() == hash.HashType_HashType_UNKNOWN {

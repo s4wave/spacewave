@@ -20,11 +20,6 @@ func NewTxUpdateWithPassState(objKey string) *Tx {
 	}
 }
 
-// NewTxUpdateWithPassStateTxn constructs a new UPDATE_WITH_PASS_STATE transaction.
-func NewTxUpdateWithPassStateTxn() Transaction {
-	return &TxUpdateWithPassState{}
-}
-
 // GetTxType returns the transaction's type.
 func (t *TxUpdateWithPassState) GetTxType() TxType {
 	return TxType_TxType_UPDATE_WITH_PASS_STATE

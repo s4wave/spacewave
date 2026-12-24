@@ -25,11 +25,6 @@ func NewTxComplete(objKey string, result *forge_value.Result) *Tx {
 	}
 }
 
-// NewTxCompleteTxn constructs the COMPLETE transaction.
-func NewTxCompleteTxn() Transaction {
-	return &TxComplete{}
-}
-
 // GetTxType returns the transaction's type.
 func (t *TxComplete) GetTxType() TxType {
 	return TxType_TxType_COMPLETE

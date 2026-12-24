@@ -127,12 +127,6 @@ func (s *LocalOnboardingScenario) GetSessionIndex() uint32 { return s.sessionInd
 // GetSpaceID returns the created space identifier from the quickstart route.
 func (s *LocalOnboardingScenario) GetSpaceID() string { return s.spaceID }
 
-// WaitForSetupBanner waits for the local setup banner to render.
-func WaitForSetupBanner(t testing.TB, h *Harness, page playwright.Page) {
-	t.Helper()
-	h.waitForSetupBanner(t, page)
-}
-
 // waitForSetupBanner performs the harness navigation action on page.
 func (h *Harness) waitForSetupBanner(t testing.TB, page playwright.Page) {
 	t.Helper()
@@ -142,12 +136,6 @@ func (h *Harness) waitForSetupBanner(t testing.TB, page playwright.Page) {
 	}); err != nil {
 		failWithPageBody(t, page, "wait for setup banner", err)
 	}
-}
-
-// WaitForPlanPage waits for the plan selection page to render.
-func WaitForPlanPage(t testing.TB, h *Harness, page playwright.Page) {
-	t.Helper()
-	h.waitForPlanPage(t, page)
 }
 
 // waitForPlanPage performs the harness navigation action on page.
@@ -250,19 +238,6 @@ func WaitForLocalSetupComplete(t testing.TB, page playwright.Page) {
 	if err != nil {
 		failWithPageBody(t, page, "wait for local setup complete", err)
 	}
-}
-
-// WaitForSessionLockMode waits for the mounted session to report the expected
-// lock mode through the SDK lock-state stream.
-func WaitForSessionLockMode(
-	t testing.TB,
-	h *Harness,
-	session *TestSession,
-	sessionIndex uint32,
-	want session_core.SessionLockMode,
-) {
-	t.Helper()
-	session.waitForSessionLockMode(t, h, sessionIndex, want)
 }
 
 // waitForSessionLockMode observes the SDK lock-state stream for the named session.

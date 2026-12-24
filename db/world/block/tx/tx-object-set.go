@@ -20,11 +20,6 @@ func NewTxObjectSet(objKey string, rootRef, expectedRootRef *bucket.ObjectRef) (
 	}, nil
 }
 
-// NewTxObjectSetTxn constructs a new OBJECT_SET transaction.
-func NewTxObjectSetTxn() Transaction {
-	return &TxObjectSet{}
-}
-
 // IsNil returns if the object is nil.
 func (t *TxObjectSet) IsNil() bool {
 	return t == nil

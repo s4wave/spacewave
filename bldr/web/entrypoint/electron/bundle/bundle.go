@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/aperturerobotics/fastjson"
-	"github.com/aperturerobotics/util/fsutil"
 	"github.com/pkg/errors"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
 	"github.com/s4wave/spacewave/bldr/util/exec"
@@ -455,24 +454,6 @@ func readInstalledElectronVersion(pkgDir, electronDistPath string) (string, erro
 	default:
 		return distVersion, nil
 	}
-}
-
-// DownloadElectronRedist downloads the electron redistributable to the
-// destination dir.
-//
-// stateDir is the directory where bun will be downloaded if not found in PATH.
-// If npmPkg is empty, defaults to latest.
-func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir string, plat bldr_platform.Platform, buildDir, destDir string, npmPkg string) error {
-	// Ensure the redistributable is installed, then copy its runtime files.
-	electronDistPath, _, err := EnsureElectronRedist(ctx, le, stateDir, plat, buildDir, npmPkg)
-	if err != nil {
-		return err
-	}
-	if err := fsutil.CopyRecursive(destDir, electronDistPath, nil); err != nil {
-		return err
-	}
-	le.Debug("successfully downloaded electron")
-	return nil
 }
 
 // GetElectronBinName returns the name of the electron binary.

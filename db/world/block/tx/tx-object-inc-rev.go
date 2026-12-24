@@ -17,11 +17,6 @@ func NewTxObjectIncRev(objKey string) (*Tx, error) {
 	}, nil
 }
 
-// NewTxObjectIncRevTxn constructs a new OBJECT_INC_REV transaction.
-func NewTxObjectIncRevTxn() Transaction {
-	return &TxObjectIncRev{}
-}
-
 // IsNil checks if the object is nil.
 func (t *TxObjectIncRev) IsNil() bool {
 	return t == nil

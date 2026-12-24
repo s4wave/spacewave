@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -75,8 +74,3 @@ func BuildMockObject(ctx context.Context, ws world.WorldState, objKey string) (w
 
 // MockObject is the mock object block.
 type MockObject = block_mock.Example
-
-// UnmarshalMockObject unmarshals a block from a block cursor.
-func UnmarshalMockObject(ctx context.Context, bcs *block.Cursor) (*block_mock.Example, error) {
-	return block.UnmarshalBlock[block_mock.Example](ctx, bcs)
-}

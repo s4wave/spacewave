@@ -37,12 +37,6 @@ func (a *AssetArgs) BuildFlagSet() *flag.FlagSet {
 	return fs
 }
 
-// TrimAssetArgs trims the bldr:asset prefix from a string.
-// Returns if the string had the prefix.
-func TrimAssetArgs(value string) (string, bool) {
-	return TrimCommentArgs(AssetTag, value)
-}
-
 // ParseAssetComments parses the bldr:asset comments for a variable.
 //
 // If no bldr:asset prefix is found, returns nil, false, nil.

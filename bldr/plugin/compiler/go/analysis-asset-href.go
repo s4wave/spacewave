@@ -32,12 +32,6 @@ func (a *AssetHrefArgs) BuildFlagSet() *flag.FlagSet {
 	return fs
 }
 
-// TrimAssetHrefArgs trims the bldr:asset prefix from a string.
-// Returns if the string had the prefix.
-func TrimAssetHrefArgs(value string) (string, bool) {
-	return TrimCommentArgs(AssetHrefTag, value)
-}
-
 // ParseAssetHrefComments parses the bldr:asset:ref comments for a variable.
 //
 // If no bldr:asset:href prefix is found, returns nil, false, nil.

@@ -30,17 +30,6 @@ func GetObjectParent(ctx context.Context, ws world.WorldState, key string) (stri
 	return world.GraphValueToKey(gq[0].GetObj())
 }
 
-// BuildParentQuad returns a parent quad for a key -> parent object key.
-func BuildParentQuad(objKey, parentKey string) quad.Quad {
-	subjVal := world.KeyToGraphValue(objKey)
-	parentVal := world.KeyToGraphValue(parentKey)
-	return quad.Quad{
-		Subject:   subjVal,
-		Predicate: ParentPred,
-		Object:    parentVal,
-	}
-}
-
 // SetObjectParent sets the parent of a given object by writing a graph quad.
 // If reset is set, deletes any non-matching <parent> quad in the same transaction.
 // If parentKey is empty, clears the parent.

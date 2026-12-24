@@ -32,11 +32,6 @@ func NewTxStart(peerID peer.ID, leaseExpiresAt time.Time, claimIDs ...string) *T
 	}
 }
 
-// NewTxStartTxn constructs a new START transaction.
-func NewTxStartTxn() Transaction {
-	return &TxStart{}
-}
-
 // GetTxType returns the type of transaction this is.
 func (t *TxStart) GetTxType() TxType {
 	return TxType_TxType_START

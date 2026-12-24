@@ -121,12 +121,6 @@ func (c *Controller) BuildManifest(
 	return pluginCompilerCtrl.BuildManifest(ctx, args, host)
 }
 
-// GetElectronApplicable returns if electron should be bundled for this platform.
-func GetElectronApplicable(parsedPlatform bldr_platform.Platform) bool {
-	_, ok := parsedPlatform.(*bldr_platform.NativePlatform)
-	return ok
-}
-
 // GetSupportedPlatforms returns the base platform IDs this compiler supports.
 func (c *Controller) GetSupportedPlatforms() []string {
 	return []string{bldr_platform.PlatformID_DESKTOP, bldr_platform.PlatformID_WEB}

@@ -17,11 +17,6 @@ func FlagIsReadOnly(flag int) bool {
 	return flag == os.O_RDONLY
 }
 
-// FlagIsAppend reports whether the open flag requests append mode.
-func FlagIsAppend(flag int) bool {
-	return flag&os.O_APPEND != 0
-}
-
 // FlagIsTruncate reports whether the open flag requests truncation.
 func FlagIsTruncate(flag int) bool {
 	return flag&os.O_TRUNC != 0

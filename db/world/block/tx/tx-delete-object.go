@@ -17,11 +17,6 @@ func NewTxDeleteObject(objKey string) (*Tx, error) {
 	}, nil
 }
 
-// NewTxDeleteObjectTxn constructs a new DELETE_OBJECT transaction.
-func NewTxDeleteObjectTxn() Transaction {
-	return &TxDeleteObject{}
-}
-
 // IsNil checks if the object is nil.
 func (t *TxDeleteObject) IsNil() bool {
 	return t == nil

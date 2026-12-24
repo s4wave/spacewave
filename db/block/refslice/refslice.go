@@ -116,99 +116,9 @@ func (d *BlockRefSlice) BlockPreWriteHook() error {
 	return nil
 }
 
-// SearchBlockRefs searches a ref slice for a ref.
-// If not found returns the index where the ref should be inserted.
-func (d *BlockRefSlice) SearchBlockRefs(ref *block.BlockRef) (idx int, match bool) {
-	// Find the first sorted reference equal to or greater than the requested reference.
-	if d.refs == nil {
-		return -1, false
-	}
-	refs := *d.refs
-	didx := sort.Search(len(refs), func(idx int) bool {
-		// ref <= refs[idx]
-		return refs[idx].EqualsRef(ref) || ref.LessThan(refs[idx])
-	})
-	if didx >= len(refs) || didx < 0 {
-		return didx, false
-	}
-	return didx, refs[didx].EqualsRef(ref)
-}
-
 // SortBlockRefs sorts a ref slice.
 func (d *BlockRefSlice) SortBlockRefs() {
 	sort.Sort(d)
-}
-
-// GetBlockRefAtIndex returns a ref at an index.
-func (d *BlockRefSlice) GetBlockRefAtIndex(i int) *block.BlockRef {
-	if d.refs == nil {
-		return nil
-	}
-	refs := *d.refs
-	if i < 0 || i >= len(refs) {
-		return nil
-	}
-	return refs[i]
-}
-
-// SetBlockCursorAtIndex sets the reference to a cursor at the index.
-// The index must already exist, and bcs be set, or returns ErrOutOfBounds.
-func (d *BlockRefSlice) SetBlockCursorAtIndex(idx int, bcs *block.Cursor) error {
-	// Require an existing slice entry and block cursor before replacing its reference.
-	if d.refs == nil || d.bcs == nil {
-		return ErrOutOfBounds
-	}
-	refs := *d.refs
-	if idx < 0 || idx >= len(refs) {
-		return ErrOutOfBounds
-	}
-
-	// Update the slice entry and block graph with the supplied cursor.
-	if bcs == nil {
-		refs[idx] = nil
-		d.bcs.ClearRef(uint32(idx)) //nolint:gosec
-	} else {
-		refs[idx] = bcs.GetRef()
-		d.bcs.SetRef(uint32(idx), bcs) //nolint:gosec
-	}
-	return nil
-}
-
-// FollowBlockRefAsCursor follows a index to its node reference.
-// bcs must be set on the ref slice
-// may return ErrOutOfBounds.
-func (d *BlockRefSlice) FollowBlockRefAsCursor(idx int) (*block.Cursor, *block.BlockRef, error) {
-	// Require an existing slice entry and block cursor before following its reference.
-	if d.refs == nil || d.bcs == nil {
-		return nil, nil, ErrOutOfBounds
-	}
-	refs := *d.refs
-	if idx < 0 || idx >= len(refs) {
-		return nil, nil, ErrOutOfBounds
-	}
-
-	// Follow the selected reference through the slice block cursor.
-	ref := refs[idx]
-	subRef := d.bcs.FollowRef(uint32(idx), ref) //nolint:gosec
-	return subRef, ref, nil
-}
-
-// AppendBlockRef appends a entry to the ref slice.
-func (d *BlockRefSlice) AppendBlockRef(nent *block.BlockRef) *block.Cursor {
-	// Append the reference to the slice and require a cursor to update its block graph.
-	if d.refs == nil {
-		return nil
-	}
-	nextIdx := len(*d.refs)
-	*d.refs = append(*d.refs, nent)
-	if d.bcs == nil {
-		return nil
-	}
-
-	// Attach the appended reference at its new block cursor position.
-	subBlk := d.bcs.FollowRef(uint32(nextIdx), nent) //nolint:gosec
-	subBlk.SetRefAtCursor(nent, true)
-	return subBlk
 }
 
 // ApplyBlockRef applies a ref change with a field id.

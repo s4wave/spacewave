@@ -42,11 +42,6 @@ func NewTxSetOutputs(
 	}, nil
 }
 
-// NewTxSetOutputsTxn constructs a new SET_OUTPUTS transaction.
-func NewTxSetOutputsTxn() Transaction {
-	return &TxSetOutputs{}
-}
-
 // GetTxType returns the type of transaction this is.
 func (t *TxSetOutputs) GetTxType() TxType {
 	return TxType_TxType_SET_OUTPUTS

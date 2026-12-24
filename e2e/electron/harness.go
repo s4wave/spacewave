@@ -407,29 +407,6 @@ func (h *Harness) WaitForNoAppPages(ctx context.Context) error {
 	}
 }
 
-// WaitForAppPages waits until at least count renderer pages are visible.
-func (h *Harness) WaitForAppPages(
-	ctx context.Context,
-	count int,
-) ([]playwright.Page, error) {
-	//gostyle:timer external
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		pages := h.AppPages()
-		if len(pages) >= count {
-			return pages, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-h.done:
-			return nil, h.desktopRuntimeErr("desktop runtime exited before renderer pages appeared")
-		case <-ticker.C:
-		}
-	}
-}
-
 // WaitForAppPageCount waits until exactly count renderer pages are visible.
 func (h *Harness) WaitForAppPageCount(
 	ctx context.Context,

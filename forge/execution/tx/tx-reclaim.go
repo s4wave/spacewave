@@ -42,11 +42,6 @@ func NewTxReclaim(
 	}
 }
 
-// NewTxReclaimTxn constructs a new RECLAIM transaction.
-func NewTxReclaimTxn() Transaction {
-	return &TxReclaim{}
-}
-
 // GetTxType returns the type of transaction this is.
 func (t *TxReclaim) GetTxType() TxType {
 	return TxType_TxType_RECLAIM

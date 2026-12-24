@@ -2,7 +2,6 @@ package block
 
 import (
 	"bytes"
-	"context"
 
 	jsoniter "github.com/aperturerobotics/json-iterator-lite"
 	"github.com/aperturerobotics/protobuf-go-lite/json"
@@ -34,11 +33,6 @@ func NewBlockRef(hash *hash.Hash) *BlockRef {
 // NewBlockRefBlock constructs a new block reference block.
 func NewBlockRefBlock() Block {
 	return &BlockRef{}
-}
-
-// UnmarshalBlockRefBlock unmarshals a BlockRef from a block cursor.
-func UnmarshalBlockRefBlock(ctx context.Context, bcs *Cursor) (*BlockRef, error) {
-	return UnmarshalBlock[BlockRef](ctx, bcs)
 }
 
 // BuildBlockRef builds a block ref from put opts by hashing the data.
@@ -83,13 +77,6 @@ func UnmarshalBlockRefJSON(data []byte) (*BlockRef, error) {
 		return nil, err
 	}
 	return ref, nil
-}
-
-// MarshalBlockRefJSON marshals an BlockRef to JSON.
-//
-// Returns "null" if the ref is nil.
-func MarshalBlockRefJSON(ref *BlockRef) ([]byte, error) {
-	return ref.MarshalJSON()
 }
 
 // Clone clones the block ref.

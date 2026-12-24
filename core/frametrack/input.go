@@ -50,11 +50,6 @@ func (s *InputStream) Write(input *Input) error {
 	return s.session.SendMsg(input)
 }
 
-// ReadInput reads one display input event from an admitted control stream.
-func ReadInput(control io.ReadWriteCloser) (*Input, error) {
-	return NewInputStream(control).Read()
-}
-
 // WriteInput sends an event after the subscription on a display control stream.
 // The caller serializes writes to the control stream.
 func WriteInput(control io.ReadWriteCloser, input *Input) error {

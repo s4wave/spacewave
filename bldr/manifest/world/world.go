@@ -640,22 +640,6 @@ func ListManifestCandidates(ctx context.Context, w world.WorldState, startObjKey
 	return keys, err
 }
 
-// ListStartupManifestCandidatesWithID lists startup manifest candidates for a manifest ID.
-//
-// Exact-label edges are followed before legacy empty-label edges at each
-// recursion step. Empty-label edges remain eligible for retained worlds written
-// before manifest labels were persisted.
-func ListStartupManifestCandidatesWithID(ctx context.Context, w world.WorldState, manifestID string, startObjKeys ...string) ([]string, error) {
-	// An empty id falls back to the legacy full traversal.
-	if manifestID == "" {
-		return ListManifestCandidates(ctx, w, startObjKeys...)
-	}
-	return listManifestCandidatesByLabels(ctx, w, []string{
-		quad.IRI(manifestID).String(),
-		"",
-	}, startObjKeys...)
-}
-
 type startupManifestSelectionCandidate struct {
 	// objectKey is a selected or legacy manifest candidate.
 	objectKey string

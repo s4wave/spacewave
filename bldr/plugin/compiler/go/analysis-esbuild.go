@@ -29,12 +29,6 @@ type EsbuildDirective struct {
 	EsbuildVarType EsbuildVarType
 }
 
-// TrimEsbuildDirective trims the bldr:esbuild prefix from a string.
-// Returns if the string had the prefix.
-func TrimEsbuildDirective(value string) (string, bool) {
-	return TrimCommentArgs(EsbuildTag, value)
-}
-
 // EsbuildOutputPkgPath is the package path for EsbuildOutput type.
 const EsbuildOutputPkgPath = "github.com/s4wave/spacewave/bldr/web/bundler"
 

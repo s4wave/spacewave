@@ -47,86 +47,9 @@ type MountControllerConfig interface {
 	ApplyVolumeMountAttributes(attributes map[string]string) error
 }
 
-// ResolveMountControllerConfig resolves a configset.ControllerConfig to a MountControllerConfig.
-func ResolveMountControllerConfig(
-	ctx context.Context,
-	b bus.Bus,
-	ctrlConf *configset_proto.ControllerConfig,
-) (MountControllerConfig, error) {
-	// Select the default mount config when none was supplied.
-	if ctrlConf.GetId() == "" {
-		ctrlConf = DefaultMountControllerConfig.CloneVT()
-	}
-	cc, err := ctrlConf.Resolve(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	if cc == nil || cc.GetConfig() == nil {
-		return nil, errors.Errorf("unable to resolve config: %s", ctrlConf.GetId())
-	}
-	mountCtrlConf, ok := cc.GetConfig().(MountControllerConfig)
-	if !ok {
-		return nil, errors.Errorf("must implement MountControllerConfig: %s", ctrlConf.GetId())
-	}
-	return mountCtrlConf, nil
-}
-
 // DefaultMountControllerConfig is the default MountController to use.
 var DefaultMountControllerConfig = &configset_proto.ControllerConfig{
 	Id: "hydra/unixfs/mount/fuse",
-}
-
-// BuildMountControllerWithConfig resolves the configuration to a Controller.
-//
-// buildFSHandle is called just before executing the MountController and must not be nil.
-// If ctrlConf is empty, the function uses the default mount controller (FUSE).
-func BuildMountControllerWithConfig(
-	ctx context.Context,
-	b bus.Bus,
-	le *logrus.Entry,
-	ctrlConf *configset_proto.ControllerConfig,
-	mountAttributes map[string]string,
-	buildFSHandle func(ctx context.Context) (*unixfs.FSHandle, error),
-	mountPath string,
-) (MountController, MountControllerConfig, error) {
-	// resolve the controller config to the MountControllerConfig
-	mountCtrlConf, err := ResolveMountControllerConfig(ctx, b, ctrlConf)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Apply the mount path.
-	mountCtrlConf.SetMountPath(mountPath)
-
-	// Apply the mount attributes.
-	if len(mountAttributes) != 0 {
-		if err := mountCtrlConf.ApplyVolumeMountAttributes(mountAttributes); err != nil {
-			return nil, mountCtrlConf, err
-		}
-	}
-
-	// construct the MountController
-	mountCtrl, err := mountCtrlConf.BuildUnixFSMountController(b, le)
-	if err != nil {
-		_ = mountCtrl.Close()
-		return nil, mountCtrlConf, err
-	}
-
-	// build the FS Handle
-	fsHandle, err := buildFSHandle(ctx)
-	if err != nil {
-		_ = mountCtrl.Close()
-		return nil, mountCtrlConf, err
-	}
-
-	// init the controller
-	err = mountCtrl.InitUnixFSMountController(ctx, fsHandle)
-	if err != nil {
-		_ = mountCtrl.Close()
-		return nil, mountCtrlConf, err
-	}
-
-	return mountCtrl, mountCtrlConf, nil
 }
 
 // ApplyBoolVolumeAttribute applies a boolean volume attribute to a target.

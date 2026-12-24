@@ -1,8 +1,6 @@
 package byteslice
 
 import (
-	"context"
-
 	"github.com/s4wave/spacewave/db/block"
 )
 
@@ -25,32 +23,6 @@ func NewByteSlice(sl *[]byte) *ByteSlice {
 // NewByteSliceBlock constructs a new byte slice block.
 func NewByteSliceBlock() block.Block {
 	return &ByteSlice{}
-}
-
-// ByteSliceToRef converts a byte slice cursor into a block.BlockRef.
-// If the cursor or byte slice is empty & apply is set, sets a empty ref.
-// If apply is set, updates the block cursor to hold a BlockRef object.
-func ByteSliceToRef(ctx context.Context, bcs *block.Cursor, apply bool) (*block.BlockRef, error) {
-	nodRefi, _ := bcs.GetBlock()
-	if nodRefi == nil && !apply {
-		return &block.BlockRef{}, nil
-	}
-	if nr, ok := nodRefi.(*ByteSlice); ok && nr != nil {
-		br := &block.BlockRef{}
-		if len(nr.GetBytes()) != 0 {
-			if err := br.UnmarshalVT(nr.GetBytes()); err != nil {
-				return nil, err
-			}
-			if err := br.Validate(false); err != nil {
-				return nil, err
-			}
-		}
-		if apply {
-			bcs.SetBlock(br, false)
-		}
-	}
-
-	return block.UnmarshalBlockRefBlock(ctx, bcs)
 }
 
 // IsNil returns if the object is nil.

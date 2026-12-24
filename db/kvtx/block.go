@@ -27,18 +27,6 @@ type BlockTxOps interface {
 	BlockIterate(ctx context.Context, prefix []byte, sort, reverse bool) BlockIterator
 }
 
-// CastBlockTxOps casts a TxOps to a BlockTxOps or returns ErrBlockTxOpsUnimplemented.
-func CastBlockTxOps(ops TxOps) (BlockTxOps, error) {
-	if ops == nil {
-		return nil, nil
-	}
-	tops, ok := ops.(BlockTxOps)
-	if !ok {
-		return nil, ErrBlockTxOpsUnimplemented
-	}
-	return tops, nil
-}
-
 // BlockIterator is a kvtx iterator backed by a block graph.
 type BlockIterator interface {
 	// Iterator is the kvtx iterator interface.
@@ -58,16 +46,4 @@ type BlockTx interface {
 
 	// Tx contains the transaction confirm.
 	tx.Tx
-}
-
-// CastBlockTx casts a Tx to a BlockTx or returns ErrBlockTxOpsUnimplemented.
-func CastBlockTx(tx Tx) (BlockTx, error) {
-	if tx == nil {
-		return nil, nil
-	}
-	tops, ok := tx.(BlockTx)
-	if !ok {
-		return nil, ErrBlockTxOpsUnimplemented
-	}
-	return tops, nil
 }

@@ -9,16 +9,6 @@ import (
 	identity_world "github.com/s4wave/spacewave/identity/world"
 )
 
-// ListWorkers lists all of the worker keys in the world.
-func ListWorkers(ctx context.Context, ws world.WorldState) ([]string, error) {
-	var workerKeys []string
-	err := world_types.IterateObjectsWithType(ctx, ws, WorkerTypeID, func(objKey string) (bool, error) {
-		workerKeys = append(workerKeys, objKey)
-		return true, nil
-	})
-	return workerKeys, err
-}
-
 // LookupWorker looks up a worker in the world.
 func LookupWorker(ctx context.Context, ws world.WorldState, objKey string) (*Worker, world.ObjectState, error) {
 	return world.LookupObject[Worker](ctx, ws, objKey)

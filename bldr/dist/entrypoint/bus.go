@@ -626,11 +626,6 @@ func (d *DistBus) GetStorageID() string {
 	return d.storageID
 }
 
-// GetDistPlatformID returns the distribution platform id.
-func (d *DistBus) GetDistPlatformID() string {
-	return d.platformID
-}
-
 // GetStateRoot returns the root of the state tree.
 func (d *DistBus) GetStateRoot() string {
 	return d.stateRoot

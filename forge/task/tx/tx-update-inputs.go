@@ -24,11 +24,6 @@ func NewTxUpdateInputs(objKey string) *Tx {
 	}
 }
 
-// NewTxUpdateInputsTxn constructs a new UPDATE_INPUTS transaction.
-func NewTxUpdateInputsTxn() Transaction {
-	return &TxUpdateInputs{}
-}
-
 // GetTxType returns the transaction's type.
 func (t *TxUpdateInputs) GetTxType() TxType {
 	return TxType_TxType_UPDATE_INPUTS

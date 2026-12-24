@@ -16,24 +16,6 @@ type TargetMap struct {
 	underlying map[string]*Target
 }
 
-// UnmarshalTargetMapYAML unmarshals YAML to a TargetMap.
-func UnmarshalTargetMapYAML(data []byte) (*TargetMap, error) {
-	t := &TargetMap{}
-	if err := t.UnmarshalYAML(data); err != nil {
-		return nil, err
-	}
-	return t, nil
-}
-
-// ResolveTargetMapYAML parses the YAML target map and resolves it on a bus.
-func ResolveTargetMapYAML(ctx context.Context, b bus.Bus, data []byte) (map[string]*target.Target, error) {
-	tgtCtr, err := UnmarshalTargetMapYAML(data)
-	if err != nil {
-		return nil, err
-	}
-	return tgtCtr.ResolveProto(ctx, b)
-}
-
 // UnmarshalYAML unmarshals the yaml to the target container.
 func (c *TargetMap) UnmarshalYAML(data []byte) error {
 	jdata, err := yaml.YAMLToJSON(data)
@@ -50,19 +32,6 @@ func (c *TargetMap) MarshalYAML() ([]byte, error) {
 		return nil, err
 	}
 	return yaml.JSONToYAML(jdata)
-}
-
-// SetTargetMap sets the target to marshal, resolving the controller config.
-func (c *TargetMap) SetTargetMap(ctx context.Context, b bus.Bus, pb map[string]*target.Target) error {
-	c.underlying = make(map[string]*Target)
-	for k, v := range pb {
-		tgt := &Target{}
-		if err := tgt.SetTarget(ctx, b, v); err != nil {
-			return errors.Wrap(err, k)
-		}
-		c.underlying[k] = tgt
-	}
-	return nil
 }
 
 // ResolveProto constructs the protobuf representation from the JSON parse data.

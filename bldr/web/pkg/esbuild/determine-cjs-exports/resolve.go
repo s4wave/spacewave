@@ -20,12 +20,6 @@ func ResolveModule(baseDir, importPath string) (string, error) {
 	return new(moduleResolver).resolveModule(baseDir, importPath)
 }
 
-// ResolveModuleWithNodePaths resolves a module, trying extra node paths if needed.
-func ResolveModuleWithNodePaths(baseDir, importPath string, nodePaths []string) (string, error) {
-	resolved, _, err := ResolveModuleWithProvenance(baseDir, importPath, nodePaths)
-	return resolved, err
-}
-
 // ResolveModuleWithProvenance resolves a module and reports package manifests consulted during resolution.
 func ResolveModuleWithProvenance(baseDir, importPath string, nodePaths []string) (string, []string, error) {
 	// Resolve the module with fallback package directories while preserving the primary error.

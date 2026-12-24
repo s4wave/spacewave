@@ -448,11 +448,6 @@ func packageLoadFailureError(loadedPackages []*packages.Package, patterns []stri
 	)
 }
 
-// GetPackagePaths returns the resolved root package paths.
-func (a *Analysis) GetPackagePaths() []string {
-	return a.packagePaths
-}
-
 // ValidatePackagePaths checks that every mapped root was discovered.
 func (a *Analysis) ValidatePackagePaths() error {
 	for srcPkg, dstPkg := range a.packagePathMappings {
@@ -539,11 +534,6 @@ func (a *Analysis) GetFileSet() *token.FileSet {
 // GetFileToken returns the file corresponding to the syntax object.
 func (a *Analysis) GetFileToken(syn *ast.File) *token.File {
 	return a.fset.File(syn.Pos())
-}
-
-// GetBaseModFile returns the parsed ModFile from the working dir.
-func (a *Analysis) GetBaseModFile() *modfile.File {
-	return a.baseModFile
 }
 
 // GetImportedModules returns the list of modules imported in the packages.

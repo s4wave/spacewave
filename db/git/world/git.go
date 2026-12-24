@@ -235,21 +235,6 @@ func AccessWorktreeWithCursor(
 	return nil
 }
 
-// AccessWorktree is a utility for AccessWorldState to access a worktree.
-// Ref can be nil to indicate creating a new worktree.
-// The block transaction is written upon completion and the updated ObjectRef
-// is returned.
-func AccessWorktree(
-	ctx context.Context,
-	access world.AccessWorldStateFunc,
-	ref *bucket.ObjectRef,
-	cb func(bcs *block.Cursor, wt *Worktree) error,
-) (*bucket.ObjectRef, error) {
-	return world.AccessObject(ctx, access, ref, func(bcs *block.Cursor) error {
-		return AccessWorktreeWithCursor(ctx, bcs, cb)
-	})
-}
-
 // AccessWorldObjectWorktree tries to look up a Worktree in the world state.
 // If the object did not exist, bcs will be empty, the object will be created.
 // If updateWorld=true, and the result is different, will SetRootRef with change.

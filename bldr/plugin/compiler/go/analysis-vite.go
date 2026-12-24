@@ -42,12 +42,6 @@ type ViteDirective struct {
 	DisableProjectConfig bool
 }
 
-// TrimViteDirective trims the bldr:vite prefix from a string.
-// Returns if the string had the prefix.
-func TrimViteDirective(value string) (string, bool) {
-	return TrimCommentArgs(ViteTag, value)
-}
-
 // ViteDirectiveArgs contains the parsed arguments from a vite directive.
 type ViteDirectiveArgs struct {
 	// BundleID is the bundle identifier to use for vite.

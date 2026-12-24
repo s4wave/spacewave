@@ -26,11 +26,6 @@ func NewTxStart(objKey string, assignSelf bool) *Tx {
 	}
 }
 
-// NewTxStartTxn constructs a new START transaction.
-func NewTxStartTxn() Transaction {
-	return &TxStart{}
-}
-
 // GetTxType returns the transaction's type.
 func (t *TxStart) GetTxType() TxType {
 	return TxType_TxType_START

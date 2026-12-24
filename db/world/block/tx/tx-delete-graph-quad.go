@@ -19,11 +19,6 @@ func NewTxDeleteGraphQuad(quad *quad.Quad) (*Tx, error) {
 	}, nil
 }
 
-// NewTxDeleteGraphQuadTxn constructs a new CREATE_OBJECT transaction.
-func NewTxDeleteGraphQuadTxn() Transaction {
-	return &TxDeleteGraphQuad{}
-}
-
 // IsNil checks if the object is nil.
 func (t *TxDeleteGraphQuad) IsNil() bool {
 	return t == nil

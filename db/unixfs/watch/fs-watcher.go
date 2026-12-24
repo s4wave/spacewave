@@ -126,28 +126,6 @@ func (w *FSWatcher) SetPathPts(pathPts []string) bool {
 	return changed
 }
 
-// ClearPath clears the path and releases any path handles.
-// The callback will be canceled and not called again until SetPath is called.
-// Returns if there was previously a path set.
-func (w *FSWatcher) ClearPath() bool {
-	// Clear the FSWatcher path and release its handles under the state lock.
-	var changed bool
-	w.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		// Leave an FSWatcher without a path unchanged.
-		changed = w.pathPts != nil
-		if !changed {
-			return
-		}
-
-		// Release the cleared path and wake the FSWatcher execution loop.
-		w.pathPts = nil
-		w.releaseLocked()
-		broadcast()
-	})
-
-	return changed
-}
-
 // Execute executes the FSWatcher routine.
 // Returns on any fatal error (if accessFn returns an error).
 // Releases handles when returning.
