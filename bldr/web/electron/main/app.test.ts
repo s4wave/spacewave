@@ -926,6 +926,43 @@ describe("BldrElectronApp", () => {
     expect(browserWindows).toHaveLength(1);
   });
 
+  it.each([
+    ["https://example.com/docs", true],
+    ["http://localhost:8080/", true],
+    ["mailto:hi@example.com", true],
+    ["tel:+15551234567", true],
+    ["file:///tmp/report.html", false],
+    ["smb://example.com/share", false],
+    ["example-app://open", false],
+    ["not a url", false],
+  ])("opens %s outside the app: %s", async (url, opens) => {
+    const { shell } = await import("electron");
+    const openExternal = vi.mocked(shell.openExternal);
+    const { BldrElectronApp } = await import("./app.js");
+    const app = Reflect.construct(BldrElectronApp, [
+      mockElectronApp,
+      "runtime-1",
+      {},
+    ]);
+    await createWebDocument(app, "electron-init");
+    const win = browserWindows[0];
+
+    // A clicked link never replaces the app's page.
+    openExternal.mockClear();
+    const event = { preventDefault: vi.fn() };
+    win.webContents.emit("will-navigate", event, url);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(openExternal.mock.calls).toEqual(opens ? [[url]] : []);
+
+    // A window.open call never creates a window for an outside page.
+    openExternal.mockClear();
+    const handler = win.webContents.setWindowOpenHandler.mock.calls[0]?.[0];
+    if (!handler) throw new Error("window open handler not registered");
+    expect(handler({ url })).toEqual({ action: "deny" });
+    expect(openExternal.mock.calls).toEqual(opens ? [[url]] : []);
+    expect(browserWindows).toHaveLength(1);
+  });
+
   it("registers renderer ipc for explicit desktop quit", async () => {
     const [electron, { BldrElectronApp }] = await Promise.all([
       import("electron"),

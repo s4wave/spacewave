@@ -96,6 +96,14 @@ const e2eControlPortEnv = 'BLDR_ELECTRON_E2E_CONTROL_PORT'
 const desktopDaemonSocketEnv = 'SPACEWAVE_DESKTOP_DAEMON_SOCKET_PATH'
 const runtimeDownloadPathPattern =
   /^\/p\/[^/]+\/(?:export|export-batch|fs)(?:\/|$)/
+// externalLinkSchemes are the URL schemes a link may open outside the app: web
+// pages, email and phone calls.
+const externalLinkSchemes: ReadonlySet<string> = new Set([
+  'http:',
+  'https:',
+  'mailto:',
+  'tel:',
+])
 // windowTitleOverride uses BLDR_ELECTRON_WINDOW_TITLE to override the OS
 // window title for this instance so external tooling driving multiple
 // concurrent app windows can tell them apart. The override also pins the title
@@ -664,9 +672,7 @@ export class BldrElectronApp {
       }
       if (!this.isInternalUrl(targetUrl)) {
         event.preventDefault()
-        if (this.electronInit.externalLinks !== ExternalLinks.DENY) {
-          shell.openExternal(targetUrl)
-        }
+        this.openExternalLink(targetUrl)
         return
       }
 
@@ -694,9 +700,7 @@ export class BldrElectronApp {
       }
       // Handle external URLs
       if (!this.isInternalUrl(targetUrl)) {
-        if (this.electronInit.externalLinks !== ExternalLinks.DENY) {
-          shell.openExternal(targetUrl)
-        }
+        this.openExternalLink(targetUrl)
         return { action: 'deny' }
       }
 
@@ -872,6 +876,30 @@ export class BldrElectronApp {
       return route.slice(1)
     }
     return route
+  }
+
+  // openExternalLink opens url in the system's handler for its scheme. It
+  // ignores a url outside externalLinkSchemes, and every url when the app
+  // config denies external links.
+  private openExternalLink(url: string): void {
+    // Honor the app's setting before looking at the link.
+    if (this.electronInit.externalLinks === ExternalLinks.DENY) {
+      return
+    }
+
+    // Ignore a link that does not parse or names another scheme.
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      return
+    }
+    if (!externalLinkSchemes.has(parsed.protocol)) {
+      return
+    }
+
+    // Open the parsed form, so the system sees the URL that was checked.
+    void shell.openExternal(parsed.href)
   }
 
   // isInternalUrl checks if a URL is internal to the app.
