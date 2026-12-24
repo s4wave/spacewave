@@ -154,7 +154,9 @@ func TestPluginExecFailsWhenPluginKeepsEnding(t *testing.T) {
 	plugin := &pluginInstances{instances: []srpc.Invoker{endedPluginInvoker{}}}
 	ex, _ := runPluginInstances(t, plugin)
 
-	// The Execution failed once its attempts ran out.
+	// The Execution failed once its attempts ran out. The instance can end
+	// before or after the bridge sends its first message, so the error may name
+	// either step.
 	if ex.GetResult().IsSuccessful() {
 		t.Fatal("execution succeeded without a plugin")
 	}
@@ -162,7 +164,7 @@ func TestPluginExecFailsWhenPluginKeepsEnding(t *testing.T) {
 		t.Fatalf("plugin loaded %d times, want %d", loads, pluginConnectAttempts)
 	}
 	failError := ex.GetResult().GetFailError()
-	for _, want := range []string{"example-plugin", "5 attempts", "connect plugin execution resources: receive resource client init: EOF"} {
+	for _, want := range []string{"example-plugin", "5 attempts", "connect plugin execution resources: ", "resource client init: "} {
 		if !strings.Contains(failError, want) {
 			t.Fatalf("fail error %q does not contain %q", failError, want)
 		}
