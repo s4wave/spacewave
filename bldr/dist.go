@@ -115,6 +115,7 @@ import (
 //go:embed web/entrypoint/startuptrace/startup-trace_stub.go
 //go:embed web/fetch/fetch.pb.ts web/fetch/fetch.ts web/fetch/fetch_srpc.pb.ts
 //go:embed web/fetch/readablestream-to-it.ts
+//go:embed web/runtime/accepted-plugin-streams.ts
 //go:embed web/runtime/opfs-bridge-client.ts web/runtime/plugin-worker.ts
 //go:embed web/runtime/runtime.pb.ts web/runtime/runtime.ts
 //go:embed web/runtime/runtime_srpc.pb.ts

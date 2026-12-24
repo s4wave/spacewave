@@ -1,9 +1,7 @@
-import { pipe } from 'it-pipe'
 import { pushable } from 'it-pushable'
-import type { PacketStream } from 'starpc'
 import type { BackendAPI, BackendEntrypointLifecycle } from '@aptre/bldr-sdk'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
-import { messagePortPacketStream } from '../../entrypoint/browser/message-port-packet-stream.js'
+import { AcceptedPluginStreams } from '../accepted-plugin-streams.js'
 import { onGoScriptFatal } from './fatal.js'
 
 type GoPushableSink = {
@@ -39,12 +37,12 @@ const baseURL = import.meta?.url
 globalScope.BLDR_BASE_URL = baseURL
 
 class GoScriptPluginGeneration {
-  private readonly activeAcceptedStreams = new Set<PacketStream>()
+  private readonly accepted: AcceptedPluginStreams
   private readonly startup = Promise.withResolvers<void>()
   private readonly done = Promise.withResolvers<void>()
-  private terminalError?: Error
 
-  public constructor(private readonly api: BackendAPI) {
+  public constructor(api: BackendAPI) {
+    this.accepted = new AcceptedPluginStreams(api.handleStreamCtr)
     void this.startup.promise.catch(() => {})
     void this.done.promise.catch(() => {})
   }
@@ -79,82 +77,30 @@ class GoScriptPluginGeneration {
     }
   }
 
+  // markReady publishes startup. It does nothing once the process failed.
   public markReady() {
-    if (this.terminalError) {
-      return
-    }
     this.startup.resolve()
   }
 
+  // setAcceptStream serves the plugin's streams, which also marks it ready.
   public setAcceptStream(acceptStrm?: (localPort: MessagePort) => void) {
-    if (this.terminalError) {
-      this.installTerminalAcceptHandler(this.terminalError)
-      return
-    }
-    if (!acceptStrm) {
-      this.api.handleStreamCtr.set(undefined)
-      return
-    }
-
-    this.api.handleStreamCtr.set(async (channel: PacketStream) => {
-      if (this.terminalError) {
-        throw this.terminalError
-      }
-
-      const messageChannel = new MessageChannel()
-      let accepted = false
-      try {
-        acceptStrm(messageChannel.port1)
-        accepted = true
-      } finally {
-        if (!accepted) {
-          messageChannel.port1.close()
-          messageChannel.port2.close()
-        }
-      }
-
-      // The Go reader ends only on the null write EOF, so close through the
-      // shared stream, which sends it before releasing the port.
-      const stream = messagePortPacketStream(messageChannel.port2)
-      this.activeAcceptedStreams.add(stream)
-      try {
-        await pipe(channel, stream, channel)
-      } finally {
-        this.activeAcceptedStreams.delete(stream)
-        void stream.close()
-      }
-    })
-    this.markReady()
+    this.accepted.setAccept(acceptStrm)
+    if (acceptStrm) this.markReady()
   }
 
   private fail(err: unknown) {
-    if (this.terminalError) {
+    if (this.accepted.ended) {
       return
     }
 
     const terminalError = castToError(err, 'GoScript plugin process failed')
-    this.terminalError = terminalError
     this.startup.reject(terminalError)
     this.done.reject(terminalError)
     console.warn(
       'plugin-goscript: GoScript plugin process exited',
       terminalError,
     )
-    this.closeActiveAcceptedStreams()
-    this.installTerminalAcceptHandler(terminalError)
-  }
-
-  private closeActiveAcceptedStreams() {
-    for (const stream of this.activeAcceptedStreams) {
-      void stream.close()
-    }
-    this.activeAcceptedStreams.clear()
-  }
-
-  private installTerminalAcceptHandler(err: Error) {
-    this.api.handleStreamCtr.set(async () => {
-      throw err
-    })
+    this.accepted.end(terminalError)
   }
 }
 

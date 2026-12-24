@@ -1,6 +1,5 @@
-import { pipe } from 'it-pipe'
 import { pushable } from 'it-pushable'
-import { MessagePortDuplex, PacketStream, castToError } from 'starpc'
+import { PacketStream, castToError } from 'starpc'
 import {
   callTinyGoExport,
   GoWasmProcess,
@@ -12,6 +11,7 @@ import {
 } from '../../runtime/wasm/go-process.js'
 import { BackendAPI } from '@aptre/bldr-sdk'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
+import { AcceptedPluginStreams } from '../accepted-plugin-streams.js'
 
 interface Global {
   BLDR_BASE_URL: string
@@ -50,17 +50,16 @@ declare const BLDR_PLUGIN_ENTRYPOINT: string
 const pluginEntrypointPath = BLDR_PLUGIN_ENTRYPOINT
 
 class WasmPluginGeneration {
-  private readonly activeAcceptedStreams = new Set<
-    MessagePortDuplex<Uint8Array>
-  >()
-  private terminalError?: Error
+  private readonly accepted: AcceptedPluginStreams
   private tinyGoStreamBridge?: TinyGoPluginStreamBridge
 
   public constructor(
     private readonly api: BackendAPI,
     private readonly abortSignal?: AbortSignal,
     private readonly runtimeWasmEnv?: Record<string, string>,
-  ) {}
+  ) {
+    this.accepted = new AcceptedPluginStreams(api.handleStreamCtr)
+  }
 
   public start(startInfo: PluginStartInfo) {
     const pluginStartInfoJsonB64 = btoa(PluginStartInfo.toJsonString(startInfo))
@@ -99,68 +98,19 @@ class WasmPluginGeneration {
   }
 
   public setAcceptStream(acceptStrm?: (localPort: MessagePort) => void) {
-    if (this.terminalError) {
-      this.installTerminalAcceptHandler(this.terminalError)
-      return
-    }
-    if (!acceptStrm) {
-      this.api.handleStreamCtr.set(undefined)
-      return
-    }
-
-    this.api.handleStreamCtr.set(async (channel: PacketStream) => {
-      if (this.terminalError) {
-        throw this.terminalError
-      }
-
-      const messageChannel = new MessageChannel()
-      let accepted = false
-      try {
-        acceptStrm(messageChannel.port1)
-        accepted = true
-      } finally {
-        if (!accepted) {
-          messageChannel.port1.close()
-          messageChannel.port2.close()
-        }
-      }
-
-      const duplex = new MessagePortDuplex<Uint8Array>(messageChannel.port2)
-      this.activeAcceptedStreams.add(duplex)
-      try {
-        await pipe(channel, duplex, channel)
-      } finally {
-        this.activeAcceptedStreams.delete(duplex)
-        closeMessagePortDuplex(duplex)
-      }
-    })
+    this.accepted.setAccept(acceptStrm)
   }
 
   private fail(err: unknown) {
-    if (this.terminalError) {
+    if (this.accepted.ended) {
       return
     }
 
     const terminalError = castToError(err, 'Go WASM process failed')
-    this.terminalError = terminalError
     console.warn('plugin-wasm: Go WASM process exited', terminalError)
-    this.closeActiveAcceptedStreams()
+    this.accepted.end(terminalError)
     this.tinyGoStreamBridge?.closeAll()
-    this.installTerminalAcceptHandler(terminalError)
     globalScope.BLDR_PLUGIN_REPORT_RUNTIME_FAILURE?.(terminalError)
-  }
-
-  private closeActiveAcceptedStreams() {
-    for (const duplex of this.activeAcceptedStreams) {
-      closeMessagePortDuplex(duplex)
-    }
-    this.activeAcceptedStreams.clear()
-  }
-
-  private installTerminalAcceptHandler(err: Error) {
-    this.api.handleStreamCtr.set(async () => {
-      throw err
-    })
   }
 }
 
@@ -217,13 +167,13 @@ class TinyGoPluginStreamBridge {
     }
   }
 
+  // closeAll releases every stream once the plugin's run ended.
   public closeAll(): void {
     for (const streamID of Array.from(this.streams.keys())) {
       this.releaseStream(streamID)
     }
     this.clearStoredBytes()
     this.resolveAllDeliveries(false)
-    this.api.handleStreamCtr.set(undefined)
   }
 
   private openStream(opID: number): void {
@@ -639,14 +589,6 @@ export default async function main(
 
   // Start the Go plugin, passing the startInfo from the API
   generation.start(api.startInfo)
-}
-
-function closeMessagePortDuplex(duplex: MessagePortDuplex<Uint8Array>) {
-  try {
-    duplex.close()
-  } catch {
-    // ignored: the port may already be closed by the pipe.
-  }
 }
 
 function copyUint8Array(bytes: Uint8Array): Uint8Array<ArrayBuffer> {

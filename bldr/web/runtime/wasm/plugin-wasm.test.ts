@@ -823,7 +823,10 @@ function buildPacketStream(): PacketStream {
 function buildMessagePort(): MessagePort {
   return {
     postMessage: vi.fn(),
+    start: vi.fn(),
     close: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
   } as unknown as MessagePort
 }
 
