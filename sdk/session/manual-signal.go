@@ -334,13 +334,9 @@ func (m *ManualSignalTransport) WaitLink(
 	remoteAddr := peer.NewNetAddr(remotePeerID)
 	pconn := rwc.NewRwcPacketConn(dcRwc, localAddr, remoteAddr)
 
-	// Configure QUIC for the reliable WebRTC packet channel.
-	linkOpts := &transport_quic.Opts{
-		DisableDatagrams:        true,
-		DisableKeepAlive:        true,
-		DisablePathMtuDiscovery: true,
-		MaxIdleTimeoutDur:       "60s",
-	}
+	// Configure QUIC for the reliable WebRTC packet channel. The paired account
+	// keeps syncing over this link, so it must outlive a quiet minute.
+	linkOpts := transport_quic.DataChannelOpts(&transport_quic.Opts{DisableDatagrams: true})
 
 	// Establish the QUIC session using the negotiated offerer or answerer role.
 	var sess *quic.Conn

@@ -7,13 +7,17 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s4wave/spacewave/net/crypto"
 	p2ptls "github.com/s4wave/spacewave/net/crypto/tls"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/stream"
+	transport_quic "github.com/s4wave/spacewave/net/transport/common/quic"
 	"github.com/sirupsen/logrus"
 )
 
@@ -365,4 +369,82 @@ func TestManualSignalTransportWaitLinkClosesReadyRWCOnQuicFailure(t *testing.T) 
 		t.Fatal("expected quic session error")
 	}
 	requireManualSignalClosed(t, rwc.closed)
+}
+
+// TestManualSignalLinkOutlivesIdle checks that a pairing link carries a stream
+// after it sat unused for longer than its idle timeout.
+func TestManualSignalLinkOutlivesIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Give both ends an identity and one half of a ready data channel.
+		logger := logrus.New()
+		logger.SetOutput(io.Discard)
+		var ends [2]*ManualSignalTransport
+		var channel [2]net.Conn
+		channel[0], channel[1] = net.Pipe()
+		for i := range ends {
+			// Derive the peer from a new key.
+			priv, _, err := crypto.GenerateEd25519Key(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			localPeer, err := peer.IDFromPrivateKey(priv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity, err := p2ptls.NewIdentity(priv)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Build the end without a peer connection to close.
+			ends[i] = &ManualSignalTransport{identity: identity, localPeer: localPeer, offerer: i == 0, le: logrus.NewEntry(logger)}
+			ends[i].closeOnce.Do(func() {})
+			if !ends[i].state.setReady(channel[i]) {
+				t.Fatal("expected ready state to be accepted")
+			}
+		}
+
+		// Link the two ends.
+		type linked struct {
+			lnk *transport_quic.Link
+			err error
+		}
+		accepted := make(chan linked, 1)
+		go func() {
+			lnk, err := ends[0].WaitLink(t.Context(), t.Context(), ends[1].localPeer)
+			accepted <- linked{lnk, err}
+		}()
+		dialed, err := ends[1].WaitLink(t.Context(), t.Context(), ends[0].localPeer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener := <-accepted
+		if listener.err != nil {
+			t.Fatal(listener.err)
+		}
+
+		// Open a stream after five idle minutes.
+		time.Sleep(5 * time.Minute)
+		opened, err := dialed.OpenStream(stream.OpenOpts{})
+		if err != nil {
+			t.Fatalf("open a stream on an idle link: %v", err)
+		}
+		if _, err := opened.Write([]byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		remote, _, err := listener.lnk.AcceptStream()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, 5)
+		if _, err := io.ReadFull(remote, got); err != nil || string(got) != "hello" {
+			t.Fatalf("read %q, %v", got, err)
+		}
+
+		// Close both links so that no goroutine outlives the test.
+		_ = dialed.Close()
+		_ = listener.lnk.Close()
+		_ = channel[0].Close()
+		_ = channel[1].Close()
+	})
 }

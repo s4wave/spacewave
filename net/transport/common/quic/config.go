@@ -13,6 +13,30 @@ import (
 // minPacketSize is the smallest packet size QUIC allows.
 const minPacketSize = 1200
 
+// dataChannelIdleTimeout is the idle timeout of a link over a data channel.
+const dataChannelIdleTimeout = "60s"
+
+// DataChannelOpts returns a copy of opts for a link over a WebRTC data
+// channel. opts may be nil.
+//
+// A healthy link can sit idle longer than its timeout, between bursts or beside
+// a quiet resource stream, and the data channel sends no keepalive of its own.
+// Keepalive packets at half the timeout hold such a link open. The channel is
+// reliable and hides the path below it, so there is no path MTU to discover.
+func DataChannelOpts(opts *Opts) *Opts {
+	// Copy the caller's options.
+	opts = opts.CloneVT()
+	if opts == nil {
+		opts = &Opts{}
+	}
+
+	// Hold an idle link open.
+	opts.DisableKeepAlive = false
+	opts.MaxIdleTimeoutDur = dataChannelIdleTimeout
+	opts.DisablePathMtuDiscovery = true
+	return opts
+}
+
 // BuildQuicConfig constructs the quic config.
 func BuildQuicConfig(opts *Opts) *quic.Config {
 	// Resolve the configured idle timeout.

@@ -486,21 +486,7 @@ func (s *sessionTracker) executeLink(
 	s.le.WithField("quic-role", role).Info("webrtc quic phase: data channel ready")
 
 	// Configure QUIC for WebRTC data-channel transport.
-	linkOpts := s.w.conf.GetQuic().CloneVT()
-	if linkOpts == nil {
-		linkOpts = &transport_quic.Opts{}
-	}
-
-	// Keep QUIC keepalive enabled for WebRTC links. The link rides a datachannel
-	// and can sit idle (a quiet resource stream, a lull between bursts) longer
-	// than MaxIdleTimeout. Without keepalive PINGs quic-go reaps it with an idle
-	// timeout ("no recent network activity") and the link has to re-establish,
-	// stalling traffic that depended on it. Keepalive (MaxIdleTimeout/2) holds an
-	// otherwise-healthy idle link open. Unlike the websocket transport, the
-	// datachannel has no lower-layer keepalive of its own.
-	linkOpts.DisableKeepAlive = false
-	linkOpts.DisablePathMtuDiscovery = true
-	linkOpts.MaxIdleTimeoutDur = "60s"
+	linkOpts := transport_quic.DataChannelOpts(s.w.conf.GetQuic())
 
 	// Negotiate QUIC with the offerer listening and answerer dialing.
 	// The QUIC roles evenly split responsibilities between the peers.

@@ -22,7 +22,6 @@ import (
 	signaling "github.com/s4wave/spacewave/net/signaling/rpc"
 	"github.com/s4wave/spacewave/net/transport"
 	"github.com/s4wave/spacewave/net/transport/common/dialer"
-	transport_quic "github.com/s4wave/spacewave/net/transport/common/quic"
 	"github.com/sirupsen/logrus"
 )
 
@@ -96,8 +95,6 @@ type WebRTC struct {
 	laddr net.Addr
 	// handler is the transport handler.
 	handler transport.TransportHandler
-	// opts are extra options.
-	opts *transport_quic.Opts
 	// identity is the p2ptls identity.
 	identity *p2ptls.Identity
 	// webrtcConf is the webrtc configuration.
@@ -157,18 +154,6 @@ func NewWebRTC(
 		return nil, err
 	}
 
-	// Clone or initialize the QUIC options.
-	quicOpts := conf.GetQuic()
-	if quicOpts == nil {
-		quicOpts = &transport_quic.Opts{}
-	} else {
-		quicOpts = quicOpts.CloneVT()
-	}
-
-	// Configure QUIC for WebRTC data channels.
-	quicOpts.DisableKeepAlive = false
-	quicOpts.DisablePathMtuDiscovery = true
-
 	// Build the WebRTC API and configuration.
 	settingEngine := webrtc.SettingEngine{}
 	settingEngine.DetachDataChannels()
@@ -188,7 +173,6 @@ func NewWebRTC(
 		uuid:       NewTransportUUID("webrtc-signal-rpc", peerID),
 		laddr:      peer.NewNetAddr(peerID),
 		handler:    c,
-		opts:       quicOpts,
 		webrtcApi:  webrtcApi,
 		webrtcConf: webrtcConf,
 		identity:   identity,
