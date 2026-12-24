@@ -42,6 +42,8 @@ type fakeSandboxRuntime struct {
 	snapshotErr error
 	// restoreErr overrides Restore's returned error when non-nil.
 	restoreErr error
+	// stopFail fails the first N Stop calls to simulate a busy mount.
+	stopFail int
 	// attachFail fails the first N Attach calls to simulate GuestBridge boot lag.
 	attachFail int
 	// attaches counts Attach calls.
@@ -84,7 +86,14 @@ func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRe
 func (f *fakeSandboxRuntime) Stop(_ context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
 	f.mtx.Lock()
 	f.stops++
+	shouldFail := f.stopFail > 0
+	if shouldFail {
+		f.stopFail--
+	}
 	f.mtx.Unlock()
+	if shouldFail {
+		return &forge_runtime.CleanupReceipt{}, errors.New("unmount root: device or resource busy")
+	}
 	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
 }
 
@@ -588,4 +597,104 @@ func TestReconcilerResolvesUnixfsCursors(t *testing.T) {
 	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED {
 		t.Fatalf("observed = %s, want FAILED", sb.GetObservedState())
 	}
+}
+
+// TestReconcilerStopsDeletedSandbox verifies one pass stops a running sandbox
+// whose object was deleted, retries a stop that failed, and starts a new
+// object created under the key of a deleted one.
+func TestReconcilerStopsDeletedSandbox(t *testing.T) {
+	// Set up an in-memory World.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.StandardLogger())
+	btb, err := hydra_testbed.NewTestbed(ctx, le, hydra_testbed.WithVerbose(false))
+	if err != nil {
+		t.Fatalf("hydra testbed: %v", err)
+	}
+	t.Cleanup(btb.Release)
+	tb, err := world_testbed.NewTestbed(btb, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatalf("world testbed: %v", err)
+	}
+	t.Cleanup(tb.Release)
+
+	// Reconcile that World with a backend that counts its calls.
+	fakeRT := &fakeSandboxRuntime{}
+	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	t.Cleanup(func() { reconciler.Close(context.Background()) })
+
+	// create applies the ops that create and boot the sandbox at now.
+	const objKey = "sandbox/deleted-1"
+	create := func(now time.Time) {
+		t.Helper()
+		for _, op := range []world.Operation{
+			s4wave_sandbox.NewCreateSandboxOp(objKey, objKey, &forge_sandbox.SandboxSpec{
+				IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+				Entrypoint:     []string{"/init"},
+				MilliCpu:       1000,
+				MemoryBytes:    256 << 20,
+			}, "", now),
+			s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, "", false, now),
+		} {
+			if _, _, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil {
+				t.Fatalf("ApplyWorldOp(%s): %v", op.TypeID(), err)
+			}
+		}
+	}
+
+	// remove deletes the sandbox object.
+	remove := func() {
+		t.Helper()
+		if deleted, err := tb.WorldState.DeleteObject(ctx, objKey); err != nil || !deleted {
+			t.Fatalf("DeleteObject: deleted=%v err=%v", deleted, err)
+		}
+	}
+
+	// pass runs one reconcile pass and checks the calls made so far and
+	// whether an instance is still tracked.
+	pass := func(step string, wantStarts, wantStops int, wantActive bool) {
+		t.Helper()
+		if _, err := reconciler.ReconcilePass(ctx); err != nil {
+			t.Fatalf("%s: ReconcilePass: %v", step, err)
+		}
+		fakeRT.mtx.Lock()
+		starts, stops := fakeRT.starts, fakeRT.stops
+		fakeRT.mtx.Unlock()
+		reconciler.mtx.Lock()
+		_, active := reconciler.active[objKey]
+		reconciler.mtx.Unlock()
+		if starts != wantStarts || stops != wantStops || active != wantActive {
+			t.Fatalf("%s: starts=%d stops=%d active=%v, want %d, %d, %v",
+				step, starts, stops, active, wantStarts, wantStops, wantActive)
+		}
+	}
+
+	// A deleted object's instance stops in the next pass, and only once.
+	now := time.Now().UTC()
+	create(now)
+	pass("boot", 1, 0, true)
+	remove()
+	pass("delete", 1, 1, false)
+	pass("after delete", 1, 1, false)
+
+	// A stop that fails keeps the instance for the next pass.
+	create(now.Add(time.Second))
+	pass("boot again", 2, 1, true)
+	fakeRT.mtx.Lock()
+	fakeRT.stopFail = 1
+	fakeRT.mtx.Unlock()
+	remove()
+	pass("failed stop", 2, 2, true)
+	pass("retried stop", 2, 3, false)
+
+	// An object created under a deleted key before the pass replaces the old
+	// instance with its own.
+	create(now.Add(2 * time.Second))
+	pass("boot before replacement", 3, 3, true)
+	remove()
+	create(now.Add(3 * time.Second))
+	pass("replacement", 4, 4, true)
 }

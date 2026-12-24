@@ -43,6 +43,9 @@ func SetVirtualDisplayRegistry(reg *display_virtual.SessionRegistry) {
 type managedSandbox struct {
 	// objectKey is the spacewave/sandbox World object key.
 	objectKey string
+	// createdAt is the object's creation timestamp, which tells the object
+	// the run belongs to from a later one created under the same key.
+	createdAt *timestamp.Timestamp
 	// runtimeID is the backend runtime identifier passed to SandboxRuntime.
 	runtimeID string
 	// backendID is the resolved Forge sandbox backend identifier.
@@ -258,9 +261,9 @@ func (r *Reconciler) Close(ctx context.Context) {
 	}
 }
 
-// ReconcilePass reads every spacewave/sandbox object at the current World head
-// drives any pending desired-state transition, and stops each running sandbox
-// whose object was deleted.
+// ReconcilePass reads every spacewave/sandbox object at the current World head,
+// stops each running instance whose object was deleted, and drives any pending
+// desired-state transition.
 func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 	// Open a read transaction to snapshot all spacewave/sandbox objects.
 	tx, err := r.engine.NewTransaction(ctx, false)
@@ -277,6 +280,10 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 		return seqno, err
 	}
 
+	// Stop the instances of deleted objects first, which frees their capacity
+	// and lets a new object under the same key start in this pass.
+	r.stopDeleted(ctx, keys, sandboxes)
+
 	// Reconcile each sandbox whose desired state differs from observed state.
 	for i, sb := range sandboxes {
 		if sb == nil || i >= len(keys) {
@@ -284,40 +291,51 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 		}
 		r.reconcileSandbox(ctx, keys[i], sb)
 	}
-
-	// Stop each running sandbox whose object the World no longer holds.
-	r.stopDeleted(ctx, keys)
 	return seqno, nil
 }
 
-// stopDeleted tears down every active instance whose object key is not in keys,
-// the complete list of sandbox objects in the World. No observation follows,
-// since no object is left to record one on.
-func (r *Reconciler) stopDeleted(ctx context.Context, keys []string) {
-	// Stop tracking the deleted sandboxes, and forget their failed starts.
-	present := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		present[key] = struct{}{}
+// stopDeleted stops every active instance whose object is absent from keys, or
+// was replaced by an object created later under the same key. keys and
+// sandboxes are the complete list one successful World read returned. An
+// instance that does not stop stays active, so the next pass tries it again.
+// It costs one map entry per object and no World reads or writes.
+func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes []*s4wave_sandbox.Sandbox) {
+	// Index the objects that exist.
+	live := make(map[string]*s4wave_sandbox.Sandbox, len(keys))
+	for i, key := range keys {
+		var sb *s4wave_sandbox.Sandbox
+		if i < len(sandboxes) {
+			sb = sandboxes[i]
+		}
+		live[key] = sb
 	}
+
+	// Take the deleted instances out of active, so watchExit leaves them to
+	// this pass, and forget the start failures of deleted objects.
 	var deleted []*managedSandbox
 	r.mtx.Lock()
 	for key, inst := range r.active {
-		if _, ok := present[key]; !ok {
+		sb, ok := live[key]
+		if !ok || (sb != nil && !sb.GetCreatedAt().EqualVT(inst.createdAt)) {
 			deleted = append(deleted, inst)
 			delete(r.active, key)
 		}
 	}
 	for key := range r.failedGen {
-		if _, ok := present[key]; !ok {
+		if _, ok := live[key]; !ok {
 			delete(r.failedGen, key)
 		}
 	}
 	r.mtx.Unlock()
 
-	// Tear the instances down outside the lock.
+	// Stop them outside the lock and keep the ones that did not stop.
 	for _, inst := range deleted {
 		r.le.WithField("sandbox", inst.objectKey).Info("stopping sandbox whose object was deleted")
-		r.teardownInstance(ctx, inst)
+		if !r.teardownInstance(ctx, inst) {
+			r.mtx.Lock()
+			r.active[inst.objectKey] = inst
+			r.mtx.Unlock()
+		}
 	}
 }
 
@@ -578,6 +596,7 @@ func (r *Reconciler) registerRunningInstance(
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
 	inst := &managedSandbox{
 		objectKey:       objKey,
+		createdAt:       sb.GetCreatedAt(),
 		runtimeID:       runtimeID,
 		backendID:       backendID,
 		runtime:         rt,
@@ -891,11 +910,12 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 }
 
 // teardownInstance cancels exit watching, unregisters any display, and stops
-// the backend runtime.
-func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox) {
-	// Cancel exit watching and tear down any active virtual display attachment.
+// the backend runtime. It reports whether the runtime stopped. The caller owns
+// inst, and may call again to retry the stop.
+func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox) bool {
+	// Stop watching for the exit and serving streams.
 	if inst == nil {
-		return
+		return true
 	}
 	if inst.stopWatch != nil {
 		inst.stopWatch()
@@ -906,27 +926,35 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	if inst.releaseCommands != nil {
 		inst.releaseCommands()
 	}
+
+	// Tear down any virtual display attachment.
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()
 	}
 	if inst.closeAttach != nil {
 		_ = inst.closeAttach()
 	}
-	r.stopRuntime(ctx, inst)
+
+	// Release each of them once, then stop the runtime.
+	inst.stopWatch, inst.releaseTerminal, inst.releaseCommands = nil, nil, nil
+	inst.releaseDisplay, inst.closeAttach = nil, nil
+	return r.stopRuntime(ctx, inst)
 }
 
 // stopRuntime stops inst's runtime and releases its cursors once the runtime
 // confirms it stopped. A failed stop may leave mounts serving the cursors, so
-// they stay open rather than being released underneath a live mount.
-func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) {
+// they stay open rather than being released underneath a live mount. It reports
+// whether the runtime stopped.
+func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) bool {
 	if inst.runtime != nil {
 		receipt, err := inst.runtime.Stop(ctx, inst.runtimeID)
 		if err != nil || !receipt.GetRuntimeStopped() {
 			r.le.WithError(err).WithField("sandbox", inst.objectKey).Warn("sandbox runtime stop incomplete; keeping its cursors open")
-			return
+			return false
 		}
 	}
 	inst.cursors.release()
+	return true
 }
 
 // commitObservation applies RecordSandboxObservationOp for objKey.
