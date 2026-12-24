@@ -43,6 +43,10 @@ const defaultQEMUVirtioDiskBytes int64 = 4 << 30
 // defaultQEMUTimeout bounds a full TCG Linux + SkiffOS early-init + systemd boot check.
 const defaultQEMUTimeout = 240 * time.Second
 
+// qemuConsoleDrainTimeout bounds the wait for the rest of the console output
+// once QEMU exited, in case another process holds the console open.
+const qemuConsoleDrainTimeout = 5 * time.Second
+
 // defaultQEMUKernelSubstring matches the Linux kernel boot banner on ttyS0.
 const defaultQEMUKernelSubstring = "Linux version "
 
@@ -237,11 +241,9 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 	if err != nil {
 		return nil, errors.Wrap(err, "open qemu stdin pipe")
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, errors.Wrap(err, "open qemu stdout pipe")
-	}
-	cmd.Stderr = cmd.Stdout
+	stdout, consoleOut := io.Pipe()
+	cmd.Stdout, cmd.Stderr = consoleOut, consoleOut
+	cmd.WaitDelay = qemuConsoleDrainTimeout
 
 	// Start QEMU and initialize serial console tracking state.
 	start := time.Now()
@@ -302,13 +304,15 @@ func VerifyQEMUBoot(ctx context.Context, spec *QEMUBootSpec) (*QEMUBootResult, e
 		}
 	}()
 
-	// Wait for QEMU to exit cleanly (or context timeout) and flush the reader.
+	// Wait for QEMU to exit cleanly (or context timeout). Wait returns after the
+	// reader took all of the console output, so its last lines are never lost.
 	waitErr := cmd.Wait()
+	_ = consoleOut.Close()
+	<-readDone
 	if probeTimer != nil {
 		probeTimer.Stop()
 	}
 	_ = stdin.Close()
-	<-readDone
 	duration := time.Since(start)
 
 	// Snapshot the serial log and persist it when ConsoleLogPath is configured.
