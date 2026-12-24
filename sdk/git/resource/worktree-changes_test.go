@@ -4,8 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
+	git_world "github.com/s4wave/spacewave/db/git/world"
+	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	s4wave_git "github.com/s4wave/spacewave/sdk/git"
 	git_testbed "github.com/s4wave/spacewave/sdk/git/testbed"
 	s4wave_git_world "github.com/s4wave/spacewave/sdk/git/world"
@@ -138,11 +143,104 @@ func TestStageContent(t *testing.T) {
 	if err := stage(nil, "x", "x/y"); err == nil {
 		t.Fatal("staged one name as a file and as a directory")
 	}
+	if err := stage(nil, "x", "x"); err == nil || !strings.Contains(err.Error(), "duplicate path") {
+		t.Fatalf("staging one file twice returned %v", err)
+	}
+	if got := stagedPaths(t, worktree); got != "" {
+		t.Fatalf("the refused requests staged %q", got)
+	}
 	if err := stage([]string{"missing", "file"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := stagedPaths(t, worktree); got != "file" {
 		t.Fatalf("staged %q", got)
+	}
+}
+
+// TestStageLargeFile checks the size limit of a staged file.
+func TestStageLargeFile(t *testing.T) {
+	// Stage content of the largest size and refuse one more byte.
+	_, worktree, _ := newServices(t, map[string]string{"file": "file\n"})
+	for _, size := range []int{s4wave_git.MaxStageFileBytes, s4wave_git.MaxStageFileBytes + 1} {
+		_, err := worktree.StageFiles(t.Context(), &s4wave_git.StageFilesRequest{
+			Files: []*s4wave_git.StageFile{{Path: "large", Mode: 0o100644, Content: make([]byte, size)}},
+		})
+		if refused := err != nil; refused != (size > s4wave_git.MaxStageFileBytes) {
+			t.Fatalf("staging %d bytes returned %v", size, err)
+		}
+	}
+}
+
+// TestDeleteBranchInUse checks which branches DeleteBranch keeps.
+func TestDeleteBranchInUse(t *testing.T) {
+	// Add a worktree that has no HEAD of its own, so it is on the branch of the
+	// repository.
+	tb, worktree, repo := newServices(t, map[string]string{"file": "file\n"})
+	ctx, sharedKey := t.Context(), git_testbed.RepoKey+"/shared"
+	workdir := &unixfs_world.UnixfsRef{ObjectKey: sharedKey + "/workdir", FsType: unixfs_world.FSType_FSType_FS_NODE}
+	err := git_world.CreateWorldObjectWorktree(ctx, tb.Logger, tb.WS, sharedKey, git_testbed.RepoKey, workdir, true, nil, tb.Volume.GetPeerID(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, err := git_world.ReadWorktreeHead(ctx, tb.WS, sharedKey); err != nil || head != nil {
+		t.Fatalf("the worktree has its own HEAD: %v, %v", head, err)
+	}
+
+	// Move the other worktree away from that branch.
+	head := tb.Head.String()
+	_, err = worktree.Checkout(ctx, &s4wave_git.CheckoutRequest{
+		Target: &s4wave_git.CheckoutRequest_Branch{Branch: "next"}, CreateBranchAt: head, ExpectedHead: head,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the branches of both, and refuse a name that is not a branch.
+	for name, want := range map[string]string{
+		git_testbed.Branch: "checked out in worktree \"" + sharedKey + "\"",
+		"next":             "checked out in worktree \"" + git_testbed.WorktreeKey + "\"",
+		"":                 "invalid",
+		"../../HEAD":       "invalid",
+		"a..b":             "invalid",
+	} {
+		_, err := repo.DeleteBranch(ctx, &s4wave_git.DeleteBranchRequest{Name: name})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("deleting %q returned %v, want %q", name, err, want)
+		}
+	}
+}
+
+// TestCommitterTime checks that a committer without a time gets the time of the
+// author.
+func TestCommitterTime(t *testing.T) {
+	// Commit with and without a committer time.
+	tb, worktree, _ := newServices(t, map[string]string{"file": "file\n"})
+	const authored = 1700000300
+	for _, committed := range []int64{0, authored + 60} {
+		resp, err := worktree.CommitFiles(t.Context(), &s4wave_git.CommitFilesRequest{
+			Message: "empty", AuthorName: "Ada", AuthorEmail: "ada@example.com", AuthorTimestamp: authored, AllowEmpty: true,
+			Committer: &s4wave_git.CommitSignature{Name: "Bob", Email: "bob@example.com", Timestamp: committed},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Read the stored commit.
+		want := max(committed, authored)
+		_, _, err = git_world.AccessWorldObjectRepo(t.Context(), tb.WS, git_testbed.RepoKey, false, nil, nil, nil, func(repo *git.Repository) error {
+			// Compare the committer with the request.
+			commit, err := repo.CommitObject(plumbing.NewHash(resp.GetCommitHash()))
+			if err != nil {
+				return err
+			}
+			if commit.Committer.Name != "Bob" || commit.Committer.When.Unix() != want {
+				t.Errorf("committer = %v, want the time %d", commit.Committer, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -222,6 +222,9 @@ func updateIndex(idx *index.Index, set []*index.Entry, remove []string) error {
 		uses[name] = nameRemoved
 	}
 	for _, ent := range set {
+		if uses[ent.Name] == nameFile {
+			return errors.Errorf("duplicate path: %q", ent.Name)
+		}
 		uses[ent.Name] = nameFile
 	}
 	for _, ent := range set {

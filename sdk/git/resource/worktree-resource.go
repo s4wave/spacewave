@@ -427,7 +427,10 @@ func (r *GitWorktreeResource) CommitFiles(ctx context.Context, req *s4wave_git.C
 		return nil, errors.New("committer needs both a name and an email")
 	}
 	if committerName != "" {
-		committer = &object.Signature{Name: committerName, Email: committerEmail, When: timeAtOffset(sig.GetTimestamp(), sig.GetTzOffset())}
+		committer = &object.Signature{Name: committerName, Email: committerEmail, When: authorTime}
+		if sig.GetTimestamp() > 0 {
+			committer.When = timeAtOffset(sig.GetTimestamp(), sig.GetTzOffset())
+		}
 	}
 
 	// Commit the staged paths and collect the resulting commit metadata.

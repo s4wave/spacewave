@@ -35,7 +35,8 @@ func (r *GitWorktreeResource) ListIndexEntries(
 	// Collect one page of entries.
 	resp := &s4wave_git.ListIndexEntriesResponse{}
 	err := r.accessIndex(ctx, false, func(repo *git.Repository) error {
-		// Read the index in path order.
+		// Read the index in path order, dropping the result of an earlier run.
+		resp.Reset()
 		idx, err := repo.Storer.Index()
 		if err != nil {
 			return errors.Wrap(err, "index")
@@ -110,7 +111,8 @@ func (r *GitWorktreeResource) ListStagedChanges(
 	// Collect one page of changes.
 	resp := &s4wave_git.ListStagedChangesResponse{}
 	err := r.accessIndex(ctx, false, func(repo *git.Repository) error {
-		// Resolve the base commit.
+		// Resolve the base commit, dropping the result of an earlier run.
+		resp.Reset()
 		var base plumbing.Hash
 		var err error
 		if req.GetBaseRef() == "" {
@@ -187,12 +189,23 @@ func storeBlob(repo *git.Repository, content []byte) (plumbing.Hash, error) {
 	return repo.Storer.SetEncodedObject(obj)
 }
 
-// checkStageRequest rejects a request that names invalid files, before any
-// change is made.
+// checkStageRequest rejects a request that names invalid or too large files, or
+// one file twice, before any change is made.
 func checkStageRequest(req *s4wave_git.StageFilesRequest) error {
+	seen := make(map[string]struct{}, len(req.GetFiles()))
 	for _, file := range req.GetFiles() {
+		// Require a new path that can name a file.
 		if err := checkFilePath(file.GetPath()); err != nil {
 			return err
+		}
+		if _, ok := seen[file.GetPath()]; ok {
+			return errors.Errorf("duplicate path: %q", file.GetPath())
+		}
+		seen[file.GetPath()] = struct{}{}
+
+		// Require content that Git can store and one call can carry.
+		if size := len(file.GetContent()); size > s4wave_git.MaxStageFileBytes {
+			return errors.Errorf("stage %s: %d bytes exceed the limit of %d", file.GetPath(), size, s4wave_git.MaxStageFileBytes)
 		}
 		if _, err := checkFileMode(file.GetMode()); err != nil {
 			return errors.Wrap(err, "stage "+file.GetPath())

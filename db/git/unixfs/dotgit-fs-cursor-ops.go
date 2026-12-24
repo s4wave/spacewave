@@ -553,6 +553,9 @@ func (o *DotGitFSCursorOps) renderContent(tx hydra_git.Tx, key string) ([]byte, 
 	case "description":
 		return []byte(dotGitDefaultDescription), nil
 	case "index":
+		if worktree == nil {
+			return nil, unixfs_errors.ErrNotExist
+		}
 		return worktree.index, nil
 	case "objects/info/packs":
 		return dotGitObjectsInfoPacksContent(tx)

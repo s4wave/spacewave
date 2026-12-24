@@ -212,7 +212,8 @@ func stagedConflicts(staged, changes []*s4wave_git.FileChange) []string {
 }
 
 // checkBranchUnused returns an error when a worktree of the repository, other
-// than exceptKey, has the branch checked out.
+// than exceptKey, has the branch checked out. A worktree without a HEAD of its
+// own has the branch of the repository checked out.
 func checkBranchUnused(ctx context.Context, ws world.WorldState, repoKey, branch, exceptKey string) error {
 	// List the worktrees of the repository.
 	quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(repoKey, git_world.GitRepoWorktreePred, "", ""), 0)
@@ -230,11 +231,11 @@ func checkBranchUnused(ctx context.Context, ws world.WorldState, repoKey, branch
 		if key == exceptKey {
 			continue
 		}
-		head, err := git_world.ReadWorktreeHead(ctx, ws, key)
+		checkedOut, err := git_world.LookupWorktreeBranch(ctx, ws, key, repoKey)
 		if err != nil {
 			return errors.Wrap(err, "worktree "+key)
 		}
-		if head != nil && head.Type() == plumbing.SymbolicReference && head.Target() == name {
+		if checkedOut == name {
 			return errors.Errorf("branch %q is checked out in worktree %q", branch, key)
 		}
 	}

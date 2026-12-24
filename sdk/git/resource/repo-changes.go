@@ -34,7 +34,8 @@ func (r *GitRepoResource) ListTreeChanges(
 	// Collect one page of changes.
 	resp := &s4wave_git.ListTreeChangesResponse{}
 	err := r.accessRepo(ctx, false, func(repo *git.Repository) error {
-		// Resolve both revisions.
+		// Resolve both revisions, dropping the result of an earlier run.
+		resp.Reset()
 		var commits [2]plumbing.Hash
 		for i, ref := range []string{req.GetRefA(), req.GetRefB()} {
 			if ref == "" {
@@ -66,7 +67,9 @@ func (r *GitRepoResource) ReadBlobs(ctx context.Context, req *s4wave_git.ReadBlo
 	// Collect the blobs that fit in one response.
 	resp := &s4wave_git.ReadBlobsResponse{}
 	err := r.accessRepo(ctx, false, func(repo *git.Repository) error {
-		// Read blobs until the response is full.
+		// Read blobs until the response is full, dropping the result of an
+		// earlier run.
+		resp.Reset()
 		budget := int64(maxReadBlobBytes)
 		offset := req.GetOffset()
 		for i, hash := range req.GetHashes() {
@@ -146,6 +149,12 @@ func (r *GitRepoResource) CreateBranch(ctx context.Context, req *s4wave_git.Crea
 // DeleteBranch deletes a branch that no worktree has checked out. It writes the
 // repository object.
 func (r *GitRepoResource) DeleteBranch(ctx context.Context, req *s4wave_git.DeleteBranchRequest) (*s4wave_git.DeleteBranchResponse, error) {
+	// Require a branch name, so no other reference can be named.
+	name := plumbing.NewBranchReferenceName(req.GetName())
+	if err := name.Validate(); err != nil {
+		return nil, errors.Wrap(err, "branch "+req.GetName())
+	}
+
 	// Keep a branch that a worktree commits to.
 	if err := checkBranchUnused(ctx, r.ws, r.objKey, req.GetName(), ""); err != nil {
 		return nil, err
@@ -155,7 +164,6 @@ func (r *GitRepoResource) DeleteBranch(ctx context.Context, req *s4wave_git.Dele
 	resp := &s4wave_git.DeleteBranchResponse{}
 	err := r.accessRepo(ctx, true, func(repo *git.Repository) error {
 		// Find the commit it is at.
-		name := plumbing.NewBranchReferenceName(req.GetName())
 		ref, err := repo.Reference(name, true)
 		if err != nil {
 			return errors.Wrap(err, "branch "+req.GetName())

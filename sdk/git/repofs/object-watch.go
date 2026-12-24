@@ -31,6 +31,8 @@ type objectWatch struct {
 	// baseRev is the revision the next first callback starts watching from,
 	// or zero for the revision at its registration.
 	baseRev uint64
+	// closed means the watch has stopped and obj may be released.
+	closed bool
 }
 
 // newObjectWatch builds an idle watch of obj. The caller keeps ownership of
@@ -45,8 +47,14 @@ func newObjectWatch(ctx context.Context, obj world.ObjectState) *objectWatch {
 	return &objectWatch{ctx: watchCtx, cancel: cancel, obj: obj, routine: watchRoutine}
 }
 
-// close stops the watch.
+// close stops the watch. Later registrations do nothing.
 func (w *objectWatch) close() {
+	// Refuse new callbacks before the owner releases the object.
+	w.mtx.Lock()
+	w.closed = true
+	w.mtx.Unlock()
+
+	// Stop the watch.
 	w.routine.ClearContext()
 	w.cancel()
 }
@@ -63,14 +71,21 @@ func (w *objectWatch) setBaseRev(rev uint64) {
 
 // AddDotGitChangeCb registers a callback for changes to the object.
 // Callbacks run in registration order, invalidating parents before descendants.
+// A closed watch never calls cb.
 func (w *objectWatch) AddDotGitChangeCb(cb func()) func() {
 	// A nil callback needs no watcher registration.
 	if cb == nil {
 		return func() {}
 	}
 
-	// Retain the callback and detect the first active subscriber.
+	// The object of a closed watch may be released already.
 	w.mtx.Lock()
+	if w.closed {
+		w.mtx.Unlock()
+		return func() {}
+	}
+
+	// Retain the callback and detect the first active subscriber.
 	w.nextID++
 	id := w.nextID
 	if w.cbs == nil {

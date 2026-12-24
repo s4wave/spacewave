@@ -153,6 +153,24 @@ func TestEngineChangeCb(t *testing.T) {
 	}
 }
 
+// TestEngineChangeCbAfterClose checks that a closed engine registers nothing, so
+// it never reads an object that its owner has released.
+func TestEngineChangeCbAfterClose(t *testing.T) {
+	// Close the engine and release its object.
+	ctx := t.Context()
+	ws, objState, _ := newEngineTestState(t, ctx, "repo/change-cb-closed")
+	eng := NewEngine(ctx, ws, objState)
+	eng.Close()
+	world.ReleaseObjectState(objState)
+
+	// A registration neither calls back nor stays.
+	rel := eng.AddDotGitChangeCb(func() { t.Error("a closed engine called back") })
+	if len(eng.cbs) != 0 {
+		t.Fatalf("a closed engine holds %d callbacks", len(eng.cbs))
+	}
+	rel()
+}
+
 func TestOpenRepoFSCursorWriteCapability(t *testing.T) {
 	// Create a repository object for testing cursor write capabilities.
 	ctx := context.Background()

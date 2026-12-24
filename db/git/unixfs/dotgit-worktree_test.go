@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/format/index"
 	"github.com/go-git/go-git/v6/plumbing/hash"
 	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 )
@@ -96,6 +97,19 @@ func TestDotGitWorktreeProjection(t *testing.T) {
 	defer indexHandle.Release()
 	if err := indexHandle.WriteAt(ctx, 0, []byte("x"), time.Now()); err != unixfs_errors.ErrReadOnly {
 		t.Fatalf("index write = %v, want ErrReadOnly", err)
+	}
+}
+
+// TestDotGitIndexWithoutWorktree reads an index node of a projection that has no
+// worktree.
+func TestDotGitIndexWithoutWorktree(t *testing.T) {
+	// Nothing lists such a node, so build it here.
+	cursor := newTestDotGitCursor(t, memory.NewStorage())
+	defer cursor.Release()
+	ops := newDotGitFSCursorOps(cursor)
+	ops.node = newDotGitFileNode("index", []string{"index"}, nil)
+	if content, err := ops.content(t.Context()); !errors.Is(err, unixfs_errors.ErrNotExist) {
+		t.Fatalf("index = %q, %v, want %v", content, err, unixfs_errors.ErrNotExist)
 	}
 }
 
