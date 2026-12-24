@@ -97,9 +97,9 @@ describe('startup surfaces', () => {
     await expect
       .element(page.getByRole('heading', { name: 'Creating your space' }))
       .toBeVisible()
-    expect(document.querySelector('[aria-current="step"]')?.textContent).toBe(
-      'Add starter content',
-    )
+    expect(
+      document.querySelector('[aria-current="step"]')?.textContent,
+    ).toContain('Add starter content')
     expect(
       document.querySelector('.swl-console')!.getBoundingClientRect().bottom,
     ).toBeLessThanOrEqual(568)

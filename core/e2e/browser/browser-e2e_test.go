@@ -262,16 +262,17 @@ func TestBrowserE2EWithBldr(t *testing.T) {
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 
-			// Run the browser test file and report any Vitest failure.
+			// Run every file even after one fails, so one stale test does not
+			// hide the files after it.
 			t.Logf("running vitest browser test file: %s", testFile)
 			if err := cmd.Run(); err != nil {
-				t.Fatalf("vitest browser tests failed for %s: %v", testFile, err)
+				t.Errorf("vitest browser tests failed for %s: %v", testFile, err)
 			}
 		}
 	}
 
 	// Report completion of the browser test suite.
-	t.Log("browser E2E tests with bldr backend passed")
+	t.Log("browser E2E tests with bldr backend finished")
 }
 
 func browserE2ETestFiles(repoRoot string) ([]string, error) {
