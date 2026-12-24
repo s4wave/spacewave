@@ -61,6 +61,8 @@ type managedSandbox struct {
 	closeAttach func() error
 	// releaseTerminal unregisters the on-demand terminal stream handler on stop.
 	releaseTerminal func()
+	// releaseCommands stops serving command calls on stop.
+	releaseCommands func()
 	// stopWatch cancels the background Wait goroutine on intentional stop.
 	stopWatch context.CancelFunc
 	// cursors holds the Space UnixFS cursors the run reads, released after
@@ -95,6 +97,9 @@ type Reconciler struct {
 	displayAttachTimeout time.Duration
 	// displayAttachInterval is the backoff between GuestBridge dial attempts.
 	displayAttachInterval time.Duration
+	// cacheRoot is the host directory holding this Worker's cache mounts, or
+	// empty to refuse them. It is set before Run.
+	cacheRoot string
 
 	// mtx guards deviceKey, spaceID, and active.
 	mtx sync.Mutex
@@ -133,8 +138,8 @@ func New(
 		registry:              registry,
 		consent:               consent,
 		virtualSessions:       sharedVirtualDisplayRegistry.Load(),
-		displayAttachTimeout:  30 * time.Second,
-		displayAttachInterval: 250 * time.Millisecond,
+		displayAttachTimeout:  defaultAttachTimeout,
+		displayAttachInterval: defaultAttachInterval,
 		deviceKey:             deviceKey,
 		active:                make(map[string]*managedSandbox),
 		failedGen:             make(map[string]uint64),
@@ -338,8 +343,9 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		backendID, "", "", "",
 	)
 
-	// Resolve the Space UnixFS root and mounts, then launch the runtime.
-	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
+	// Resolve the Space UnixFS root and mounts and this Worker's caches, then
+	// launch the runtime.
+	cursors, cacheDirs, err := r.resolveMounts(ctx, sb.GetSpec())
 	if err != nil {
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
@@ -353,6 +359,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		RuntimeID:  runtimeID,
 		Generation: gen,
 		Spec:       sb.GetSpec(),
+		CacheDirs:  cacheDirs,
 	}
 	cursors.apply(startReq)
 	res, err := rt.Start(ctx, startReq)
@@ -468,8 +475,8 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	backendID := caps.GetBackendId()
 	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
 
-	// Open the root and UnixFS mount cursors this run reads.
-	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
+	// Open the root and UnixFS mount cursors this run reads, and its caches.
+	cursors, cacheDirs, err := r.resolveMounts(ctx, sb.GetSpec())
 	if err != nil {
 		r.commitObservation(
 			ctx, objKey, gen,
@@ -482,6 +489,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		RuntimeID:  runtimeID,
 		Generation: gen,
 		Spec:       sb.GetSpec(),
+		CacheDirs:  cacheDirs,
 	}
 	cursors.apply(startReq)
 	res, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
@@ -524,6 +532,12 @@ func (r *Reconciler) registerRunningInstance(
 		displayCapID, displayObjKey, releaseDisplay, closeAttach = r.attachDisplay(ctx, objKey, sb.GetName(), rt, runtimeID)
 	}
 	releaseTerminal := startSandboxTerminalHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, rt, runtimeID)
+	releaseCommands := startSandboxCommandHandler(
+		ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, r.newGuestAttacher(rt, runtimeID),
+		func(ctx context.Context, rev uint64) error {
+			return cursors.waitWorldRevision(ctx, r.ws, rev)
+		},
+	)
 
 	// Track the running instance and publish RUNNING to the Space World.
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
@@ -538,6 +552,7 @@ func (r *Reconciler) registerRunningInstance(
 		releaseDisplay:  releaseDisplay,
 		closeAttach:     closeAttach,
 		releaseTerminal: releaseTerminal,
+		releaseCommands: releaseCommands,
 		stopWatch:       stopWatch,
 		cursors:         cursors,
 	}
@@ -556,6 +571,16 @@ func (r *Reconciler) registerRunningInstance(
 	}
 }
 
+// newGuestAttacher returns the attacher for one running instance.
+func (r *Reconciler) newGuestAttacher(rt forge_sandbox.SandboxRuntime, runtimeID string) *guestAttacher {
+	return &guestAttacher{
+		rt:        rt,
+		runtimeID: runtimeID,
+		timeout:   r.displayAttachTimeout,
+		interval:  r.displayAttachInterval,
+	}
+}
+
 // attachDisplay opens ATTACHMENT_KIND_DISPLAY on rt, binds its DisplaySession
 // into SessionRegistry, starts the core/display controller, and ensures a
 // spacewave/display World object exists. It retries transient dial failures
@@ -568,43 +593,13 @@ func (r *Reconciler) attachDisplay(
 ) (string, string, func(), func() error) {
 	// Open the GuestBridge-backed display attachment, retrying across the
 	// guest boot window until GuestBridge binds its vsock listener.
-	timeout := r.displayAttachTimeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	interval := r.displayAttachInterval
-	if interval <= 0 {
-		interval = 250 * time.Millisecond
-	}
-	attachCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	// Retry ATTACHMENT_KIND_DISPLAY until GuestBridge answers or the budget expires.
-	var (
-		sess *forge_sandbox.AttachSession
-		err  error
-	)
-	for {
-		sess, err = rt.Attach(attachCtx, runtimeID, &forge_sandbox.Attachment{
-			Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
-			Name: objKey,
-		})
-		if err == nil {
-			break
-		}
-		if attachCtx.Err() != nil {
-			r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
-			return "", "", nil, nil
-		}
-		//gostyle:timer backoff
-		timer := time.NewTimer(interval)
-		select {
-		case <-attachCtx.Done():
-			timer.Stop()
-			r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
-			return "", "", nil, nil
-		case <-timer.C:
-		}
+	sess, err := r.newGuestAttacher(rt, runtimeID).attach(ctx, &forge_sandbox.Attachment{
+		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+		Name: objKey,
+	})
+	if err != nil {
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+		return "", "", nil, nil
 	}
 	if sess.DisplaySession == nil || r.virtualSessions == nil {
 		return "", "", nil, sess.CloseAttachment
@@ -829,9 +824,12 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	delete(r.active, inst.objectKey)
 	r.mtx.Unlock()
 
-	// Tear down any attached virtual display and terminal handler and record the exit state.
+	// Tear down any attached virtual display and stream handlers and record the exit state.
 	if inst.releaseTerminal != nil {
 		inst.releaseTerminal()
+	}
+	if inst.releaseCommands != nil {
+		inst.releaseCommands()
 	}
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()
@@ -869,6 +867,9 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	}
 	if inst.releaseTerminal != nil {
 		inst.releaseTerminal()
+	}
+	if inst.releaseCommands != nil {
+		inst.releaseCommands()
 	}
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()

@@ -5,10 +5,12 @@ package host
 import (
 	"context"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
@@ -23,6 +25,8 @@ type Client struct {
 	rpc guestbridge.SRPCGuestBridgeServiceClient
 	// uiRPC is the generated GuestUIInspectionService starpc client sharing mc.
 	uiRPC guestbridge.SRPCGuestUIInspectionServiceClient
+	// commandRPC is the generated CommandService starpc client sharing mc.
+	commandRPC sandbox_command.SRPCCommandServiceClient
 	// cancel stops the persistent MuxedConn context on Close.
 	cancel context.CancelFunc
 	// closeOnce ensures Close is idempotent.
@@ -81,12 +85,33 @@ func NewClient(ctx context.Context, rwc io.ReadWriteCloser) (*Client, error) {
 	}
 	srpcClient := srpc.NewClientWithMuxedConn(mc)
 	return &Client{
-		rwc:    rwc,
-		mc:     mc,
-		rpc:    guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
-		uiRPC:  guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
-		cancel: cancel,
+		rwc:        rwc,
+		mc:         mc,
+		rpc:        guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
+		uiRPC:      guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
+		commandRPC: sandbox_command.NewSRPCCommandServiceClient(srpcClient),
+		cancel:     cancel,
 	}, nil
+}
+
+// Closed reports whether the connection ended, after which every call fails and
+// the owner must dial a new Client.
+func (c *Client) Closed() bool { return c.mc.IsClosed() }
+
+// OpenCommands returns the guest's CommandService client, or nil when the guest
+// does not supervise commands. Costs one Ping. The client shares this
+// connection, and ends with it, while the commands keep running in the guest.
+func (c *Client) OpenCommands(ctx context.Context) (sandbox_command.SRPCCommandServiceClient, error) {
+	// Ask the guest, so a guest without the service is told apart from a
+	// failed call.
+	resp, err := c.Ping(ctx, "")
+	if err != nil {
+		return nil, errors.Wrap(err, "guestbridge: read capabilities")
+	}
+	if !slices.Contains(resp.GetCapabilities(), guestbridge.CapabilityCommand) {
+		return nil, nil
+	}
+	return c.commandRPC, nil
 }
 
 // Ping checks liveness and returns the guest bridge capabilities.

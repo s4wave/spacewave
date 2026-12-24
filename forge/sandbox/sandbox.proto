@@ -76,6 +76,9 @@ enum AttachmentKind {
   ATTACHMENT_KIND_TERMINAL = 1;
   // ATTACHMENT_KIND_DISPLAY attaches a virtual graphical display stream.
   ATTACHMENT_KIND_DISPLAY = 2;
+  // ATTACHMENT_KIND_COMMAND attaches a client of the sandbox's supervised
+  // command service.
+  ATTACHMENT_KIND_COMMAND = 3;
 }
 
 // MountKind selects how a sandbox mount source is resolved.
@@ -88,6 +91,9 @@ enum MountKind {
   MOUNT_KIND_UNIXFS = 2;
   // MOUNT_KIND_TMPFS mounts an ephemeral in-memory tmpfs directory.
   MOUNT_KIND_TMPFS = 3;
+  // MOUNT_KIND_CACHE mounts a directory the Worker keeps on its own disk. The
+  // Worker picks the host path from Mount.cache; a spec cannot name one.
+  MOUNT_KIND_CACHE = 4;
 }
 
 // SandboxRoot declares the root filesystem source for a sandbox.
@@ -133,12 +139,51 @@ message HostRoot {
 message Mount {
   // Kind selects how Source is interpreted.
   MountKind kind = 1;
-  // Source is the host path or Space UnixFS object key, unused for tmpfs.
+  // Source is the host path or Space UnixFS object key. It is unused for tmpfs
+  // and must be empty for a cache.
   string source = 2;
   // Target is the absolute mountpoint path inside the sandbox.
   string target = 3;
   // ReadOnly mounts the target read-only when true.
   bool read_only = 4;
+  // Cache names the directory when Kind is MOUNT_KIND_CACHE, and is unset for
+  // every other kind.
+  CacheMount cache = 5;
+}
+
+// CacheMount names one directory a Worker keeps on its own disk for the
+// sandboxes of one repository in one Space. Its contents are never stored in
+// the Space, and a Worker may start with it empty at any time.
+message CacheMount {
+  // RepoObjectKey is the World object key of the repository the cache belongs
+  // to. Sandboxes of other repositories and other Spaces never see it.
+  string repo_object_key = 1;
+  // Directory selects which of the repository's directories to mount.
+  oneof directory {
+    // Volume is shared by every sandbox of the repository on the Worker.
+    CacheVolume volume = 2;
+    // Ignored is private to one of the repository's Workdirs.
+    IgnoredDir ignored = 3;
+  }
+}
+
+// CacheVolume is a cache a tool can share between concurrent sandboxes, such as
+// a Go build cache.
+message CacheVolume {
+  // Name identifies the volume within the repository. It has 1 to 64 lowercase
+  // letters, digits, dots, dashes or underscores and starts with a letter or
+  // digit.
+  string name = 1;
+}
+
+// IgnoredDir covers one Git-ignored directory of a mounted Workdir, such as
+// node_modules, so that build output stays out of the Space. The mount's target
+// must lie inside the mount of WorkdirObjectKey and come after it in the spec;
+// its path below that mount selects the directory.
+message IgnoredDir {
+  // WorkdirObjectKey is the World object key of the UnixFS Workdir, which the
+  // spec must mount as MOUNT_KIND_UNIXFS.
+  string workdir_object_key = 1;
 }
 
 // Attachment requests a live terminal or display channel on a sandbox.
@@ -315,6 +360,9 @@ message BackendCapabilities {
   repeated NetworkMode supported_network_modes = 6;
   // AbiVersion identifies the checkpoint ABI compatibility version.
   string abi_version = 7;
+  // SupportsCacheMounts reports whether this backend mounts MOUNT_KIND_CACHE. A
+  // spec with a cache mount is refused by every other backend.
+  bool supports_cache_mounts = 8;
 }
 
 // SandboxStatus records the observed execution state, runtime custody, and

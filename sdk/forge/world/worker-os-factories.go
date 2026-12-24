@@ -4,9 +4,12 @@ package s4wave_forge_world
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	sandbox_bwrap "github.com/s4wave/spacewave/forge/sandbox/bwrap"
@@ -27,6 +30,22 @@ func osImageFactories(b bus.Bus) []controller.Factory {
 		os_image_sign.NewFactory(b),
 		os_release_publish.NewFactory(),
 	}
+}
+
+// hostSandboxCacheRoot returns the directory that holds this Worker's sandbox
+// cache mounts: in the plugin's state directory, else in the user's cache
+// directory. It returns an empty string when the host has neither.
+func hostSandboxCacheRoot() string {
+	// Prefer the state the plugin host keeps for this process.
+	base := bldr_plugin.StateDir()
+	if base == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		base = filepath.Join(dir, "spacewave")
+	}
+	return filepath.Join(base, "sandbox-cache")
 }
 
 // newHostSandboxRegistry registers native Linux host sandbox adapters with

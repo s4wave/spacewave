@@ -18,7 +18,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
 	"github.com/s4wave/spacewave/os/guestbridge"
+	guest_command "github.com/s4wave/spacewave/os/guestbridge/guest/command"
 )
 
 // Server serves GuestBridgeService inside a Linux KVM VM or namespace sandbox.
@@ -31,10 +33,12 @@ type Server struct {
 	extraCapabilities []string
 	// ui serves GuestUIInspectionService on the same persistent mux when set.
 	ui *uiState
+	// commands supervises commands across every connection until Close.
+	commands *guest_command.Table
 }
 
 // NewServer constructs a guest-side GuestBridge server with optional single-Space
-// RPC forwarding scope.
+// RPC forwarding scope. The caller must Close it to end its commands.
 func NewServer(defaultShell []string, spaceScope *guestbridge.SpaceScope, extraCapabilities ...string) *Server {
 	shell := slices.Clone(defaultShell)
 	if len(shell) == 0 {
@@ -44,7 +48,14 @@ func NewServer(defaultShell []string, spaceScope *guestbridge.SpaceScope, extraC
 		defaultShell:      shell,
 		spaceScope:        spaceScope,
 		extraCapabilities: slices.Clone(extraCapabilities),
+		commands:          guest_command.NewTable(),
 	}
+}
+
+// Close refuses new commands, kills every running one and waits until their
+// processes are reaped or ctx ends. Open connections stay open.
+func (s *Server) Close(ctx context.Context) error {
+	return s.commands.Close(ctx)
 }
 
 // SetUIBackend attaches a headless Wayland UI inspection and input backend
@@ -53,17 +64,20 @@ func (s *Server) SetUIBackend(backend *UIBackend) {
 	s.ui = newUIState(backend)
 }
 
-// ServeRWC serves GuestBridgeService and GuestUIInspectionService over one
-// persistent muxed ReadWriteCloser until ctx cancels or the peer closes the
-// stream.
+// ServeRWC serves GuestBridgeService, GuestUIInspectionService and
+// CommandService over one persistent muxed ReadWriteCloser until ctx cancels or
+// the peer closes the stream. Commands keep running after it returns.
 func (s *Server) ServeRWC(ctx context.Context, rwc io.ReadWriteCloser) error {
-	// Register GuestBridgeService and GuestUIInspectionService on one starpc mux.
+	// Register the services on one starpc mux.
 	mux := srpc.NewMux()
 	if err := guestbridge.SRPCRegisterGuestBridgeService(mux, s); err != nil {
 		return errors.Wrap(err, "guestbridge: register server")
 	}
 	if err := guestbridge.SRPCRegisterGuestUIInspectionService(mux, s); err != nil {
 		return errors.Wrap(err, "guestbridge: register ui inspection server")
+	}
+	if err := sandbox_command.SRPCRegisterCommandService(mux, s.commands); err != nil {
+		return errors.Wrap(err, "guestbridge: register command server")
 	}
 
 	// Open one persistent muxed connection and accept substreams until close.
@@ -111,6 +125,7 @@ func (s *Server) Ping(_ context.Context, req *guestbridge.PingRequest) (*guestbr
 	caps := []string{
 		guestbridge.CapabilityExec,
 		guestbridge.CapabilityTerminal,
+		guestbridge.CapabilityCommand,
 	}
 	if s.spaceScope != nil && s.spaceScope.AllowedSpaceID() != "" {
 		caps = append(caps, guestbridge.CapabilitySpaceRPC)

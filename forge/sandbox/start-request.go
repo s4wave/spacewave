@@ -27,6 +27,9 @@ type StartRequest struct {
 	// MountCursors maps each MOUNT_KIND_UNIXFS mount's target to its resolved
 	// cursor. The caller owns the cursors and releases them after Stop.
 	MountCursors map[string]unixfs.FSCursor
+	// CacheDirs maps each MOUNT_KIND_CACHE mount's target to the host directory
+	// the Worker keeps for it. A backend refuses a cache mount without one.
+	CacheDirs map[string]string
 	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
 	// backends that support OverlayFSCursor.
 	UpperCursor unixfs.FSCursor

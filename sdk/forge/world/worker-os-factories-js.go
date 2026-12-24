@@ -17,6 +17,9 @@ func osImageFactories(bus.Bus) []controller.Factory {
 	return nil
 }
 
+// hostSandboxCacheRoot returns no directory: these targets run no sandbox.
+func hostSandboxCacheRoot() string { return "" }
+
 // newHostSandboxRegistry returns an empty sandbox registry on browser and WASI
 // targets where native Linux bwrap and s4fs-ns adapters are unavailable.
 func newHostSandboxRegistry(

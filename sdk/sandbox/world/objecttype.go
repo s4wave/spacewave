@@ -17,7 +17,7 @@ import (
 var SandboxType = objecttype.NewObjectType(s4wave_sandbox.SandboxTypeID, sandboxObjectFactory)
 
 // sandboxObjectFactory exposes SandboxResourceService for spacewave/sandbox
-// objects so viewers can open on-demand terminal attachments.
+// objects so viewers can open terminals and run commands.
 func sandboxObjectFactory(
 	ctx context.Context,
 	_ *logrus.Entry,
@@ -29,6 +29,12 @@ func sandboxObjectFactory(
 	if ws == nil {
 		return nil, nil, objecttype.ErrWorldStateRequired
 	}
-	resource := s4wave_sandbox.NewSandboxResource(b, ws, objecttype.SessionPeerIDFromContext(ctx), objectKey)
+	resource := s4wave_sandbox.NewSandboxResource(
+		b,
+		ws,
+		objecttype.SessionPeerIDFromContext(ctx),
+		objecttype.SpaceIDFromContext(ctx),
+		objectKey,
+	)
 	return resource.GetMux(), func() {}, nil
 }

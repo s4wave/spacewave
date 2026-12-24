@@ -392,6 +392,7 @@ func (r *forgeWorkerResource) Execute(
 	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
 		reconciler.SetSpaceID(ref.GetBlockStoreId())
 	}
+	reconciler.SetCacheRoot(hostSandboxCacheRoot())
 	reconcileCtx, cancelReconcile := context.WithCancel(ctx)
 	reconcileDone := make(chan struct{})
 	go func() {

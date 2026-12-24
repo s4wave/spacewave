@@ -80,14 +80,8 @@ func (s *SandboxSpec) Validate() error {
 	if wd := s.GetWorkdir(); wd != "" && !strings.HasPrefix(wd, "/") {
 		return errors.Errorf("sandbox: workdir must be absolute: %q", wd)
 	}
-	for _, m := range s.GetMounts() {
-		if !strings.HasPrefix(m.GetTarget(), "/") {
-			return errors.Errorf("sandbox: mount target must be absolute: %q", m.GetTarget())
-		}
-		kind := m.GetKind()
-		if kind != MountKind_MOUNT_KIND_TMPFS && strings.TrimSpace(m.GetSource()) == "" {
-			return errors.Errorf("sandbox: mount source is required for target %q", m.GetTarget())
-		}
+	if err := validateMounts(s.GetMounts()); err != nil {
+		return err
 	}
 	mode := s.EffectiveNetworkMode()
 	if mode == NetworkMode_NETWORK_MODE_ALLOWLIST && len(s.GetNetworkAllowlist()) == 0 {
@@ -147,6 +141,11 @@ func ValidateBackendCapabilities(spec *SandboxSpec, caps *BackendCapabilities) e
 	}
 	if reqCaps.GetKvmNested() && !caps.GetSupportsKvmNested() {
 		return errors.Wrapf(ErrCapabilitiesUnmet, "backend %q does not support kvm_nested", caps.GetBackendId())
+	}
+	if !caps.GetSupportsCacheMounts() && slices.ContainsFunc(spec.GetMounts(), func(m *Mount) bool {
+		return m.GetKind() == MountKind_MOUNT_KIND_CACHE
+	}) {
+		return errors.Wrapf(ErrCapabilitiesUnmet, "backend %q does not support cache mounts", caps.GetBackendId())
 	}
 	return nil
 }

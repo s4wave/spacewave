@@ -19,8 +19,8 @@ import (
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
 )
 
-// SandboxResource exposes on-demand interactive attachments for one
-// spacewave/sandbox World object.
+// SandboxResource exposes on-demand interactive attachments and supervised
+// commands for one spacewave/sandbox World object.
 type SandboxResource struct {
 	// b resolves the local viewer Session's Bifrost transport bus.
 	b bus.Bus
@@ -28,18 +28,23 @@ type SandboxResource struct {
 	ws world.WorldState
 	// sessionPeer is the viewer's local Session peer ID.
 	sessionPeer peer.ID
+	// spaceID is the Space shared object ID owning the sandbox, or empty
+	// outside a Space.
+	spaceID string
 	// objectKey identifies this spacewave/sandbox World object.
 	objectKey string
 	// mux serves SandboxResourceService RPCs for this resource.
 	mux srpc.Mux
 }
 
-// NewSandboxResource constructs the SandboxResource for objectKey.
-func NewSandboxResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, objectKey string) *SandboxResource {
+// NewSandboxResource constructs the SandboxResource for objectKey in the Space
+// spaceID. An empty spaceID serves terminals but refuses commands.
+func NewSandboxResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, spaceID, objectKey string) *SandboxResource {
 	r := &SandboxResource{
 		b:           b,
 		ws:          ws,
 		sessionPeer: sessionPeer,
+		spaceID:     spaceID,
 		objectKey:   objectKey,
 	}
 	r.mux = resource_server.NewResourceMux(func(mux srpc.Mux) error {
@@ -56,35 +61,22 @@ func (r *SandboxResource) GetMux() srpc.Mux {
 // ConnectTerminal opens an on-demand interactive PTY stream to the Device
 // currently hosting this running sandbox and relays TerminalFrame packets.
 func (r *SandboxResource) ConnectTerminal(strm SRPCSandboxResourceService_ConnectTerminalStream) error {
-	// Resolve the hosting Device peer from the sandbox's current World state.
+	// Borrow the route to the Device running the sandbox now.
 	ctx, cancel := context.WithCancel(strm.Context())
 	defer cancel()
-	devicePeer, err := r.resolveHostingDevicePeer(ctx)
+	route, releaseRoute, err := r.borrowHostRoute(ctx, cancel)
 	if err != nil {
 		return err
 	}
-
-	// Borrow the viewer's Session transport bus for the local peer.
-	st, releaseSession, err := transport.ResolveSessionTransport(ctx, r.b, r.sessionPeer, cancel)
-	if err != nil {
-		return err
-	}
-	defer releaseSession()
-	if st == nil {
-		return errors.New("viewer session transport is unavailable")
-	}
-	sessionBus := st.GetChildBus()
-	if sessionBus == nil {
-		return errors.New("viewer session transport stopped")
-	}
+	defer releaseRoute()
 
 	// Open the sandbox terminal stream to the hosting Device and bind close to ctx.
 	ms, releaseLink, err := link.OpenStreamWithPeerEx(
 		ctx,
-		sessionBus,
+		route.bus,
 		TerminalProtocolID(r.objectKey),
-		st.GetPeerID(),
-		devicePeer,
+		route.localPeer,
+		route.devicePeer,
 		0,
 		stream.OpenOpts{},
 	)
@@ -127,6 +119,43 @@ func (r *SandboxResource) ConnectTerminal(strm SRPCSandboxResourceService_Connec
 		return nil
 	}
 	return firstErr
+}
+
+// hostRoute addresses the Device hosting the sandbox.
+type hostRoute struct {
+	// bus is the viewer's Session transport bus.
+	bus bus.Bus
+	// localPeer is the viewer's peer on that transport.
+	localPeer peer.ID
+	// devicePeer is the hosting Device's peer.
+	devicePeer peer.ID
+}
+
+// borrowHostRoute resolves the hosting Device from the sandbox's current World
+// state and borrows the viewer's Session transport until release. It calls
+// invalidated when that transport stops.
+func (r *SandboxResource) borrowHostRoute(ctx context.Context, invalidated func()) (*hostRoute, func(), error) {
+	// Resolve the hosting Device peer.
+	devicePeer, err := r.resolveHostingDevicePeer(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Borrow the viewer's Session transport bus for the local peer.
+	st, release, err := transport.ResolveSessionTransport(ctx, r.b, r.sessionPeer, invalidated)
+	if err != nil {
+		return nil, nil, err
+	}
+	if st == nil {
+		release()
+		return nil, nil, errors.New("viewer session transport is unavailable")
+	}
+	sessionBus := st.GetChildBus()
+	if sessionBus == nil {
+		release()
+		return nil, nil, errors.New("viewer session transport stopped")
+	}
+	return &hostRoute{bus: sessionBus, localPeer: st.GetPeerID(), devicePeer: devicePeer}, release, nil
 }
 
 // resolveHostingDevicePeer looks up the Device peer currently hosting this

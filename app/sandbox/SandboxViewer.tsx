@@ -263,6 +263,8 @@ function formatMountKind(kind: MountKind | undefined): string {
       return 'unixfs'
     case MountKind.TMPFS:
       return 'tmpfs'
+    case MountKind.CACHE:
+      return 'cache'
     default:
       return 'host-bind'
   }
@@ -303,7 +305,7 @@ function sandboxToMetadata(sandbox: Sandbox): SandboxFixtureMetadata {
     gpuCards: spec?.capabilities?.gpuCards?.count ?? 0,
     mounts: (spec?.mounts ?? []).map((m) => ({
       target: m.target ?? '',
-      source: m.source ?? '',
+      source: m.cache?.repoObjectKey || (m.source ?? ''),
       kind: formatMountKind(m.kind),
       readOnly: m.readOnly ?? false,
     })),

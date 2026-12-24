@@ -3,6 +3,7 @@ package s4wave.sandbox;
 
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
 import "github.com/s4wave/spacewave/db/block/block.proto";
+import "github.com/s4wave/spacewave/forge/sandbox/command/command.proto";
 import "github.com/s4wave/spacewave/forge/sandbox/sandbox.proto";
 import "github.com/s4wave/spacewave/sdk/terminal/terminal.proto";
 import "google/protobuf/timestamp.proto";
@@ -158,10 +159,26 @@ message RecordSandboxObservationOp {
   .google.protobuf.Timestamp timestamp = 12;
 }
 
-// SandboxResourceService serves live interactive attachments for a running
-// spacewave/sandbox object.
+// SandboxResourceService serves live interactive attachments and supervised
+// commands for a running spacewave/sandbox object. Each call reaches the
+// sandbox over the caller's Session, and the hosting Device admits only
+// Sessions that may write to the Space.
 service SandboxResourceService {
   // ConnectTerminal opens an interactive PTY stream on demand to the hosting
   // Device's running sandbox runtime.
   rpc ConnectTerminal(stream .s4wave.terminal.TerminalFrame) returns (stream .s4wave.terminal.TerminalFrame);
+  // StartCommand starts a command in the sandbox and returns once its process
+  // runs. The hosting Device first waits until the sandbox's UnixFS mounts
+  // reach min_world_revision.
+  rpc StartCommand(.forge.sandbox.command.StartCommandRequest) returns (.forge.sandbox.command.StartCommandResponse);
+  // AwaitCommand streams a command's output from an offset and ends with its
+  // exit. A caller that lost the stream calls again with the offset it reached.
+  rpc AwaitCommand(.forge.sandbox.command.AwaitCommandRequest) returns (stream .forge.sandbox.command.CommandEvent);
+  // WriteCommandStdin sends input to an interactive command. The hosting Device
+  // first waits until the sandbox's UnixFS mounts reach min_world_revision.
+  rpc WriteCommandStdin(.forge.sandbox.command.WriteCommandStdinRequest) returns (.forge.sandbox.command.WriteCommandStdinResponse);
+  // CancelCommand stops a command and every process in its group.
+  rpc CancelCommand(.forge.sandbox.command.CancelCommandRequest) returns (.forge.sandbox.command.CancelCommandResponse);
+  // ListCommands lists the sandbox's running and most recently ended commands.
+  rpc ListCommands(.forge.sandbox.command.ListCommandsRequest) returns (.forge.sandbox.command.ListCommandsResponse);
 }

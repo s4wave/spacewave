@@ -29,6 +29,9 @@ const (
 	// CapabilityUIInspect advertises headless UI inspection, CDP tunnel, and
 	// input injection support.
 	CapabilityUIInspect = "ui-inspect"
+	// CapabilityCommand advertises supervised commands, which outlive the calls
+	// and connections that use them.
+	CapabilityCommand = "command"
 )
 
 // TransportKind selects the underlying byte stream transport for GuestBridge.

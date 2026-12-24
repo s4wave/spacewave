@@ -564,9 +564,10 @@ func (r *Runtime) stopInstanceProcess(ctx context.Context, inst *instance) error
 	return errors.Errorf("kvm-qemu: process %d did not exit after SIGKILL", pid)
 }
 
-// Attach opens a live terminal or headless Wayland virtual display session over
-// the instance's single persistent muxed GuestBridge connection (virtio-vsock
-// or private Unix socket).
+// Attach opens a live terminal, headless Wayland virtual display or supervised
+// command session over the instance's single persistent muxed GuestBridge
+// connection (virtio-vsock or private Unix socket), dialing a new one after it
+// ends.
 func (r *Runtime) Attach(
 	ctx context.Context,
 	runtimeID string,
@@ -600,6 +601,21 @@ func (r *Runtime) Attach(
 	if err != nil {
 		return nil, err
 	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_COMMAND {
+		commands, err := client.OpenCommands(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if commands == nil {
+			return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu guest does not supervise commands")
+		}
+		return &forge_sandbox.AttachSession{
+			Kind:     forge_sandbox.AttachmentKind_ATTACHMENT_KIND_COMMAND,
+			Commands: commands,
+		}, nil
+	}
+
+	// Open the virtual display or streaming PTY session on the same mux.
 	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY {
 		displayAttach, err := client.OpenDisplayAttachment(
 			ctx,
@@ -1119,31 +1135,34 @@ func (i *instance) waitExit(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// getOrDialBridge returns the cached persistent muxed GuestBridge client or
-// dials it once.
+// getOrDialBridge returns the instance's live GuestBridge client, dialing one
+// when none was dialed yet or the last one's connection ended.
 func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
-	// Return the cached persistent GuestBridge client when already open.
+	// Reuse the live client.
 	i.mtx.Lock()
-	if i.bridgeClient != nil {
-		client := i.bridgeClient
-		i.mtx.Unlock()
+	client := i.bridgeClient
+	i.mtx.Unlock()
+	if client != nil && !client.Closed() {
 		return client, nil
 	}
-	i.mtx.Unlock()
 
-	// Dial GuestBridge outside the lock and store the winner if raced.
-	client, err := guestbridge_host.Dial(ctx, i.bridgeAddr)
+	// Dial outside the lock, then keep whichever live client was stored first.
+	dialed, err := guestbridge_host.Dial(ctx, i.bridgeAddr)
 	if err != nil {
 		return nil, err
 	}
 	i.mtx.Lock()
-	if i.bridgeClient == nil {
-		i.bridgeClient = client
+	unused := i.bridgeClient
+	if unused != nil && !unused.Closed() {
+		client, unused = unused, dialed
 	} else {
-		_ = client.Close()
-		client = i.bridgeClient
+		client = dialed
+		i.bridgeClient = dialed
 	}
 	i.mtx.Unlock()
+	if unused != nil {
+		_ = unused.Close()
+	}
 	return client, nil
 }
 

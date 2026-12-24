@@ -1,0 +1,178 @@
+syntax = "proto3";
+package forge.sandbox.command;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/forge/sandbox/command;sandbox_command";
+
+// StartCommandRequest starts one supervised command inside a running sandbox.
+// The command belongs to the sandbox, not to the call that started it: it runs
+// until it exits, is canceled or its sandbox stops.
+message StartCommandRequest {
+  // CommandId is the caller's name for the command, unique in the sandbox run.
+  // Repeating a start with the same CommandId and the same command returns the
+  // command already started, so a caller that lost the reply can send it again.
+  // Reusing it for a different command fails.
+  string command_id = 1;
+  // Argv is the executable and its arguments. Argv[0] is required.
+  repeated string argv = 2;
+  // Env sets variables on top of the sandbox's own environment.
+  map<string, string> env = 3;
+  // Workdir is the working directory inside the sandbox; empty uses the
+  // sandbox's own.
+  string workdir = 4;
+  // Stdin is written to the command's standard input first.
+  bytes stdin = 5;
+  // Interactive keeps standard input open after Stdin for WriteCommandStdin.
+  // Otherwise the command reads end of file after Stdin.
+  bool interactive = 6;
+  // MinWorldRevision is the World revision the sandbox's UnixFS mounts must
+  // have reached before the command starts; 0 starts it at once. The Device
+  // hosting the sandbox waits for it, until the call ends, and clears it before
+  // the request enters the sandbox.
+  uint64 min_world_revision = 7;
+}
+
+// StartCommandResponse describes the started command.
+message StartCommandResponse {
+  // Command is the command as it was when the call returned.
+  CommandInfo command = 1;
+}
+
+// AwaitCommandRequest follows one command's output to its exit.
+message AwaitCommandRequest {
+  // CommandId names the command.
+  string command_id = 1;
+  // OutputOffset is the count of output bytes the caller already has. The
+  // stream continues from there, and 0 replays from the start.
+  uint64 output_offset = 2;
+}
+
+// CommandEvent is one step of a command's output or its exit.
+message CommandEvent {
+  // Event selects the step.
+  oneof event {
+    // Output is the next range of output.
+    CommandOutput output = 1;
+    // Exited is the command's end. It follows all output and is the last event.
+    CommandExited exited = 2;
+  }
+}
+
+// CommandOutput is one contiguous range of a command's standard output and
+// standard error, in the order the command wrote them.
+message CommandOutput {
+  // Offset is the position of Data's first byte in the whole output.
+  uint64 offset = 1;
+  // Data is the output bytes. Adding its length to Offset gives the
+  // OutputOffset that continues after it.
+  bytes data = 2;
+  // DroppedBytes counts the bytes just before Offset that the sandbox no longer
+  // keeps because newer output replaced them.
+  uint64 dropped_bytes = 3;
+}
+
+// WriteCommandStdinRequest sends input to an interactive command.
+message WriteCommandStdinRequest {
+  // CommandId names the command.
+  string command_id = 1;
+  // Offset is the position of Data's first byte in the whole input, counting
+  // StartCommandRequest.Stdin. Bytes the command already accepted are skipped,
+  // so a caller that lost the reply can send the same request again. A gap
+  // fails.
+  uint64 offset = 2;
+  // Data is the input bytes.
+  bytes data = 3;
+  // Close ends the input after Data.
+  bool close = 4;
+  // MinWorldRevision is the World revision the sandbox's UnixFS mounts must
+  // have reached before the command receives Data; 0 sends it at once. The
+  // Device hosting the sandbox waits as it does for StartCommandRequest.
+  uint64 min_world_revision = 5;
+}
+
+// WriteCommandStdinResponse reports the accepted input.
+message WriteCommandStdinResponse {
+  // StdinBytes counts all input bytes accepted so far, which is the Offset of
+  // the next write.
+  uint64 stdin_bytes = 1;
+}
+
+// CancelCommandRequest stops one command.
+message CancelCommandRequest {
+  // CommandId names the command.
+  string command_id = 1;
+}
+
+// CancelCommandResponse describes the command after the stop signal was sent.
+message CancelCommandResponse {
+  // Command is the command as it was when the call returned. It can still be
+  // running; AwaitCommand reports its exit.
+  CommandInfo command = 1;
+}
+
+// ListCommandsRequest lists the commands of a sandbox.
+message ListCommandsRequest {}
+
+// ListCommandsResponse contains the commands of a sandbox.
+message ListCommandsResponse {
+  // Commands lists the running commands and the most recently ended ones,
+  // oldest start first.
+  repeated CommandInfo commands = 1;
+}
+
+// CommandInfo describes one command.
+message CommandInfo {
+  // CommandId is the name its caller gave the command.
+  string command_id = 1;
+  // Argv is the executable and its arguments.
+  repeated string argv = 2;
+  // StartedAt is when the process started.
+  .google.protobuf.Timestamp started_at = 3;
+  // OutputBytes counts all output written so far, kept or not.
+  uint64 output_bytes = 4;
+  // StdinBytes counts all input bytes accepted so far.
+  uint64 stdin_bytes = 5;
+  // Status is the command's state.
+  oneof status {
+    // Running means the command has not ended.
+    CommandRunning running = 6;
+    // Exited means the command ended.
+    CommandExited exited = 7;
+  }
+}
+
+// CommandRunning is the state of a command that has not ended.
+message CommandRunning {}
+
+// CommandExited is the state of a command that ended.
+message CommandExited {
+  // ExitCode is the status the process exited with, or 128 plus Signal when a
+  // signal ended it, as a shell reports it.
+  int32 exit_code = 1;
+  // Signal is the number of the signal that ended the process, or 0 when it
+  // exited by itself.
+  int32 signal = 2;
+  // Canceled means CancelCommand or the sandbox stopping asked it to end first.
+  bool canceled = 3;
+  // EndedAt is when the exit was recorded.
+  .google.protobuf.Timestamp ended_at = 4;
+}
+
+// CommandService runs supervised commands inside one sandbox. Commands outlive
+// the calls and connections that use them.
+service CommandService {
+  // StartCommand starts a command and returns once its process runs.
+  rpc StartCommand(StartCommandRequest) returns (StartCommandResponse);
+  // AwaitCommand streams a command's output from an offset and ends with its
+  // exit. Ending the stream leaves the command running.
+  rpc AwaitCommand(AwaitCommandRequest) returns (stream CommandEvent);
+  // WriteCommandStdin sends input to an interactive command and returns once
+  // the command's input buffer accepted it.
+  rpc WriteCommandStdin(WriteCommandStdinRequest) returns (WriteCommandStdinResponse);
+  // CancelCommand asks the command's process group to terminate, and kills it
+  // if it does not end shortly after. A command that ended is left as it is.
+  rpc CancelCommand(CancelCommandRequest) returns (CancelCommandResponse);
+  // ListCommands lists the commands of the sandbox.
+  rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
+}

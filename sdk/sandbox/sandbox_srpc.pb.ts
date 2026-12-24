@@ -5,6 +5,18 @@
 import { TerminalFrame } from '../terminal/terminal.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
+  AwaitCommandRequest,
+  CancelCommandRequest,
+  CancelCommandResponse,
+  CommandEvent,
+  ListCommandsRequest,
+  ListCommandsResponse,
+  StartCommandRequest,
+  StartCommandResponse,
+  WriteCommandStdinRequest,
+  WriteCommandStdinResponse,
+} from '../../forge/sandbox/command/command.pb.js'
+import {
   buildDecodeMessageTransform,
   buildEncodeMessageTransform,
   MessageStream,
@@ -13,8 +25,10 @@ import {
 } from 'starpc'
 
 /**
- * SandboxResourceService serves live interactive attachments for a running
- * spacewave/sandbox object.
+ * SandboxResourceService serves live interactive attachments and supervised
+ * commands for a running spacewave/sandbox object. Each call reaches the
+ * sandbox over the caller's Session, and the hosting Device admits only
+ * Sessions that may write to the Space.
  *
  * @generated from service s4wave.sandbox.SandboxResourceService
  */
@@ -33,12 +47,73 @@ export const SandboxResourceServiceDefinition = {
       O: TerminalFrame,
       kind: MethodKind.BiDiStreaming,
     },
+    /**
+     * StartCommand starts a command in the sandbox and returns once its process
+     * runs. The hosting Device first waits until the sandbox's UnixFS mounts
+     * reach min_world_revision.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.StartCommand
+     */
+    StartCommand: {
+      name: 'StartCommand',
+      I: StartCommandRequest,
+      O: StartCommandResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * AwaitCommand streams a command's output from an offset and ends with its
+     * exit. A caller that lost the stream calls again with the offset it reached.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.AwaitCommand
+     */
+    AwaitCommand: {
+      name: 'AwaitCommand',
+      I: AwaitCommandRequest,
+      O: CommandEvent,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * WriteCommandStdin sends input to an interactive command. The hosting Device
+     * first waits until the sandbox's UnixFS mounts reach min_world_revision.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.WriteCommandStdin
+     */
+    WriteCommandStdin: {
+      name: 'WriteCommandStdin',
+      I: WriteCommandStdinRequest,
+      O: WriteCommandStdinResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * CancelCommand stops a command and every process in its group.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.CancelCommand
+     */
+    CancelCommand: {
+      name: 'CancelCommand',
+      I: CancelCommandRequest,
+      O: CancelCommandResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ListCommands lists the sandbox's running and most recently ended commands.
+     *
+     * @generated from rpc s4wave.sandbox.SandboxResourceService.ListCommands
+     */
+    ListCommands: {
+      name: 'ListCommands',
+      I: ListCommandsRequest,
+      O: ListCommandsResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
 /**
- * SandboxResourceService serves live interactive attachments for a running
- * spacewave/sandbox object.
+ * SandboxResourceService serves live interactive attachments and supervised
+ * commands for a running spacewave/sandbox object. Each call reaches the
+ * sandbox over the caller's Session, and the hosting Device admits only
+ * Sessions that may write to the Space.
  *
  * @generated from service s4wave.sandbox.SandboxResourceService
  */
@@ -53,11 +128,67 @@ export interface SandboxResourceService {
     request: MessageStream<TerminalFrame>,
     abortSignal?: AbortSignal,
   ): MessageStream<TerminalFrame>
+
+  /**
+   * StartCommand starts a command in the sandbox and returns once its process
+   * runs. The hosting Device first waits until the sandbox's UnixFS mounts
+   * reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.StartCommand
+   */
+  StartCommand(
+    request: StartCommandRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartCommandResponse>
+
+  /**
+   * AwaitCommand streams a command's output from an offset and ends with its
+   * exit. A caller that lost the stream calls again with the offset it reached.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.AwaitCommand
+   */
+  AwaitCommand(
+    request: AwaitCommandRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CommandEvent>
+
+  /**
+   * WriteCommandStdin sends input to an interactive command. The hosting Device
+   * first waits until the sandbox's UnixFS mounts reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.WriteCommandStdin
+   */
+  WriteCommandStdin(
+    request: WriteCommandStdinRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<WriteCommandStdinResponse>
+
+  /**
+   * CancelCommand stops a command and every process in its group.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.CancelCommand
+   */
+  CancelCommand(
+    request: CancelCommandRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelCommandResponse>
+
+  /**
+   * ListCommands lists the sandbox's running and most recently ended commands.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.ListCommands
+   */
+  ListCommands(
+    request: ListCommandsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListCommandsResponse>
 }
 
 /**
- * SandboxResourceService serves live interactive attachments for a running
- * spacewave/sandbox object.
+ * SandboxResourceService serves live interactive attachments and supervised
+ * commands for a running spacewave/sandbox object. Each call reaches the
+ * sandbox over the caller's Session, and the hosting Device admits only
+ * Sessions that may write to the Space.
  *
  * @generated from service s4wave.sandbox.SandboxResourceService
  */
@@ -73,6 +204,65 @@ export interface SandboxResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<TerminalFrame>
+
+  /**
+   * StartCommand starts a command in the sandbox and returns once its process
+   * runs. The hosting Device first waits until the sandbox's UnixFS mounts
+   * reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.StartCommand
+   */
+  StartCommand(
+    request: StartCommandRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<StartCommandResponse>
+
+  /**
+   * AwaitCommand streams a command's output from an offset and ends with its
+   * exit. A caller that lost the stream calls again with the offset it reached.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.AwaitCommand
+   */
+  AwaitCommand(
+    request: AwaitCommandRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<CommandEvent>
+
+  /**
+   * WriteCommandStdin sends input to an interactive command. The hosting Device
+   * first waits until the sandbox's UnixFS mounts reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.WriteCommandStdin
+   */
+  WriteCommandStdin(
+    request: WriteCommandStdinRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<WriteCommandStdinResponse>
+
+  /**
+   * CancelCommand stops a command and every process in its group.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.CancelCommand
+   */
+  CancelCommand(
+    request: CancelCommandRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CancelCommandResponse>
+
+  /**
+   * ListCommands lists the sandbox's running and most recently ended commands.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.ListCommands
+   */
+  ListCommands(
+    request: ListCommandsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListCommandsResponse>
 }
 
 export const SandboxResourceServiceServiceName =
@@ -85,6 +275,11 @@ export class SandboxResourceServiceClient implements SandboxResourceService {
     this.service = opts?.service || SandboxResourceServiceServiceName
     this.rpc = rpc
     this.ConnectTerminal = this.ConnectTerminal.bind(this)
+    this.StartCommand = this.StartCommand.bind(this)
+    this.AwaitCommand = this.AwaitCommand.bind(this)
+    this.WriteCommandStdin = this.WriteCommandStdin.bind(this)
+    this.CancelCommand = this.CancelCommand.bind(this)
+    this.ListCommands = this.ListCommands.bind(this)
   }
   /**
    * ConnectTerminal opens an interactive PTY stream on demand to the hosting
@@ -103,5 +298,104 @@ export class SandboxResourceServiceClient implements SandboxResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(TerminalFrame)(result)
+  }
+
+  /**
+   * StartCommand starts a command in the sandbox and returns once its process
+   * runs. The hosting Device first waits until the sandbox's UnixFS mounts
+   * reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.StartCommand
+   */
+  async StartCommand(
+    request: StartCommandRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartCommandResponse> {
+    const requestMsg = StartCommandRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SandboxResourceServiceDefinition.methods.StartCommand.name,
+      StartCommandRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return StartCommandResponse.fromBinary(result)
+  }
+
+  /**
+   * AwaitCommand streams a command's output from an offset and ends with its
+   * exit. A caller that lost the stream calls again with the offset it reached.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.AwaitCommand
+   */
+  AwaitCommand(
+    request: AwaitCommandRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<CommandEvent> {
+    const requestMsg = AwaitCommandRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SandboxResourceServiceDefinition.methods.AwaitCommand.name,
+      AwaitCommandRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(CommandEvent)(result)
+  }
+
+  /**
+   * WriteCommandStdin sends input to an interactive command. The hosting Device
+   * first waits until the sandbox's UnixFS mounts reach min_world_revision.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.WriteCommandStdin
+   */
+  async WriteCommandStdin(
+    request: WriteCommandStdinRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<WriteCommandStdinResponse> {
+    const requestMsg = WriteCommandStdinRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SandboxResourceServiceDefinition.methods.WriteCommandStdin.name,
+      WriteCommandStdinRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return WriteCommandStdinResponse.fromBinary(result)
+  }
+
+  /**
+   * CancelCommand stops a command and every process in its group.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.CancelCommand
+   */
+  async CancelCommand(
+    request: CancelCommandRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelCommandResponse> {
+    const requestMsg = CancelCommandRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SandboxResourceServiceDefinition.methods.CancelCommand.name,
+      CancelCommandRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CancelCommandResponse.fromBinary(result)
+  }
+
+  /**
+   * ListCommands lists the sandbox's running and most recently ended commands.
+   *
+   * @generated from rpc s4wave.sandbox.SandboxResourceService.ListCommands
+   */
+  async ListCommands(
+    request: ListCommandsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListCommandsResponse> {
+    const requestMsg = ListCommandsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SandboxResourceServiceDefinition.methods.ListCommands.name,
+      ListCommandsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListCommandsResponse.fromBinary(result)
   }
 }

@@ -129,6 +129,9 @@ func (r *Runtime) Attach(
 	if attachment == nil || attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_UNKNOWN {
 		return nil, errors.New("wasm-vm: attachment kind is required")
 	}
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_COMMAND {
+		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "wasm-vm does not supervise commands")
+	}
 	r.mu.Lock()
 	entry, ok := r.active[runtimeID]
 	r.mu.Unlock()

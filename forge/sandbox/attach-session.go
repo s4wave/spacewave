@@ -5,15 +5,21 @@ import (
 
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
+	sandbox_command "github.com/s4wave/spacewave/forge/sandbox/command"
 )
 
-// AttachSession represents an active terminal or virtual display stream
-// attached to a running sandbox.
+// AttachSession represents an active terminal, virtual display or command
+// attachment to a running sandbox.
 type AttachSession struct {
 	// Kind is the attachment kind that was opened.
 	Kind AttachmentKind
 	// Stream is the bidirectional attachment stream for terminal attachments.
 	Stream io.ReadWriteCloser
+	// Commands serves the sandbox's supervised commands when Kind is
+	// ATTACHMENT_KIND_COMMAND. It shares the runtime's guest connection: a call
+	// fails once that connection ended, and a new Attach reaches the same
+	// commands over a new connection.
+	Commands sandbox_command.SRPCCommandServiceClient
 	// DisplaySession is the underlying virtual display session when Kind is
 	// ATTACHMENT_KIND_DISPLAY, suitable for core/display SessionRegistry lookup.
 	DisplaySession *display_virtual.Session

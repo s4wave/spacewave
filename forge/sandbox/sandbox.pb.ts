@@ -202,6 +202,12 @@ export enum AttachmentKind {
    * ATTACHMENT_KIND_DISPLAY attaches a virtual graphical display stream.
    */
   DISPLAY = 2,
+
+  /**
+   * ATTACHMENT_KIND_COMMAND attaches a client of the sandbox's supervised
+   * command service.
+   */
+  COMMAND = 3,
 }
 
 export const AttachmentKind_Enum = /* @__PURE__ */ createEnumType(
@@ -210,6 +216,7 @@ export const AttachmentKind_Enum = /* @__PURE__ */ createEnumType(
     [0, 'ATTACHMENT_KIND_UNKNOWN'],
     [1, 'ATTACHMENT_KIND_TERMINAL'],
     [2, 'ATTACHMENT_KIND_DISPLAY'],
+    [3, 'ATTACHMENT_KIND_COMMAND'],
   ],
 )
 
@@ -238,6 +245,12 @@ export enum MountKind {
    * MOUNT_KIND_TMPFS mounts an ephemeral in-memory tmpfs directory.
    */
   TMPFS = 3,
+
+  /**
+   * MOUNT_KIND_CACHE mounts a directory the Worker keeps on its own disk. The
+   * Worker picks the host path from Mount.cache; a spec cannot name one.
+   */
+  CACHE = 4,
 }
 
 export const MountKind_Enum = /* @__PURE__ */ createEnumType(
@@ -247,6 +260,7 @@ export const MountKind_Enum = /* @__PURE__ */ createEnumType(
     [1, 'MOUNT_KIND_HOST_BIND'],
     [2, 'MOUNT_KIND_UNIXFS'],
     [3, 'MOUNT_KIND_TMPFS'],
+    [4, 'MOUNT_KIND_CACHE'],
   ],
 )
 
@@ -361,7 +375,8 @@ export interface Mount {
    */
   kind?: MountKind
   /**
-   * Source is the host path or Space UnixFS object key, unused for tmpfs.
+   * Source is the host path or Space UnixFS object key. It is unused for tmpfs
+   * and must be empty for a cache.
    */
   source?: string
   /**
@@ -372,6 +387,11 @@ export interface Mount {
    * ReadOnly mounts the target read-only when true.
    */
   readOnly?: boolean
+  /**
+   * Cache names the directory when Kind is MOUNT_KIND_CACHE, and is unset for
+   * every other kind.
+   */
+  cache?: CacheMount
 }
 
 export const Mount: MessageType<Mount> =
@@ -380,7 +400,85 @@ export const Mount: MessageType<Mount> =
     [2, 'source', 9],
     [3, 'target', 9],
     [4, 'read_only', 8],
+    [5, 'cache', 11, 0, CacheMount.codec],
   ])
+
+/**
+ * CacheMount names one directory a Worker keeps on its own disk for the
+ * sandboxes of one repository in one Space. Its contents are never stored in
+ * the Space, and a Worker may start with it empty at any time.
+ *
+ * @generated from message forge.sandbox.CacheMount
+ */
+export interface CacheMount {
+  /**
+   * RepoObjectKey is the World object key of the repository the cache belongs
+   * to. Sandboxes of other repositories and other Spaces never see it.
+   */
+  repoObjectKey?: string
+  /**
+   * Directory selects which of the repository's directories to mount.
+   *
+   * @generated from oneof forge.sandbox.CacheMount.directory
+   */
+  directory?:
+    | { value?: undefined; case: undefined }
+    | { value: CacheVolume; case: 'volume' }
+    | { value: IgnoredDir; case: 'ignored' }
+}
+
+export const CacheMount: MessageType<CacheMount> =
+  /* @__PURE__ */ createMessageType<CacheMount>(
+    'forge.sandbox.CacheMount',
+    () => [
+      [1, 'repo_object_key', 9],
+      [2, 'volume', 11, 0, CacheVolume.codec, 'directory'],
+      [3, 'ignored', 11, 0, IgnoredDir.codec, 'directory'],
+    ],
+  )
+
+/**
+ * CacheVolume is a cache a tool can share between concurrent sandboxes, such as
+ * a Go build cache.
+ *
+ * @generated from message forge.sandbox.CacheVolume
+ */
+export interface CacheVolume {
+  /**
+   * Name identifies the volume within the repository. It has 1 to 64 lowercase
+   * letters, digits, dots, dashes or underscores and starts with a letter or
+   * digit.
+   */
+  name?: string
+}
+
+export const CacheVolume: MessageType<CacheVolume> =
+  /* @__PURE__ */ createMessageType<CacheVolume>(
+    'forge.sandbox.CacheVolume',
+    () => [[1, 'name', 9]],
+  )
+
+/**
+ * IgnoredDir covers one Git-ignored directory of a mounted Workdir, such as
+ * node_modules, so that build output stays out of the Space. The mount's target
+ * must lie inside the mount of WorkdirObjectKey and come after it in the spec;
+ * its path below that mount selects the directory.
+ *
+ * @generated from message forge.sandbox.IgnoredDir
+ */
+export interface IgnoredDir {
+  /**
+   * WorkdirObjectKey is the World object key of the UnixFS Workdir, which the
+   * spec must mount as MOUNT_KIND_UNIXFS.
+   */
+  workdirObjectKey?: string
+}
+
+export const IgnoredDir: MessageType<IgnoredDir> =
+  /* @__PURE__ */ createMessageType<IgnoredDir>(
+    'forge.sandbox.IgnoredDir',
+    () => [[1, 'workdir_object_key', 9]],
+  )
 
 /**
  * Attachment requests a live terminal or display channel on a sandbox.
@@ -802,6 +900,11 @@ export interface BackendCapabilities {
    * AbiVersion identifies the checkpoint ABI compatibility version.
    */
   abiVersion?: string
+  /**
+   * SupportsCacheMounts reports whether this backend mounts MOUNT_KIND_CACHE. A
+   * spec with a cache mount is refused by every other backend.
+   */
+  supportsCacheMounts?: boolean
 }
 
 export const BackendCapabilities: MessageType<BackendCapabilities> =
@@ -815,6 +918,7 @@ export const BackendCapabilities: MessageType<BackendCapabilities> =
       [5, 'supports_kvm_nested', 8],
       [6, 'supported_network_modes', 14, 3, NetworkMode_Enum],
       [7, 'abi_version', 9],
+      [8, 'supports_cache_mounts', 8],
     ],
   )
 

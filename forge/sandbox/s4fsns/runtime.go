@@ -172,7 +172,8 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
 		},
-		AbiVersion: abiVersion,
+		AbiVersion:          abiVersion,
+		SupportsCacheMounts: true,
 	}, nil
 }
 
@@ -414,9 +415,9 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	}, nil
 }
 
-// Attach opens a live interactive terminal or headless Wayland virtual display
-// session over the container's single persistent private Unix domain socket
-// GuestBridge connection.
+// Attach opens a live interactive terminal, headless Wayland virtual display or
+// supervised command session over the container's single persistent private Unix
+// domain socket GuestBridge connection, dialing a new one after it ends.
 func (r *Runtime) Attach(
 	ctx context.Context,
 	runtimeID string,
@@ -437,23 +438,24 @@ func (r *Runtime) Attach(
 	}
 
 	// Reuse or dial the instance's persistent muxed GuestBridge client.
-	inst.mtx.Lock()
-	client := inst.bridgeClient
-	inst.mtx.Unlock()
-	if client == nil {
-		dialed, err := guestbridge_host.DialUnix(ctx, inst.bridgeSocket)
+	client, err := inst.getOrDialBridge(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Hand out the guest's command service.
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_COMMAND {
+		commands, err := client.OpenCommands(ctx)
 		if err != nil {
 			return nil, err
 		}
-		inst.mtx.Lock()
-		if inst.bridgeClient == nil {
-			inst.bridgeClient = dialed
-			client = dialed
-		} else {
-			_ = dialed.Close()
-			client = inst.bridgeClient
+		if commands == nil {
+			return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "s4fs-ns guest does not supervise commands")
 		}
-		inst.mtx.Unlock()
+		return &forge_sandbox.AttachSession{
+			Kind:     forge_sandbox.AttachmentKind_ATTACHMENT_KIND_COMMAND,
+			Commands: commands,
+		}, nil
 	}
 
 	// Open the virtual display or streaming PTY session on the same GuestBridge mux.
@@ -494,6 +496,37 @@ func (r *Runtime) Attach(
 		Kind:   forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL,
 		Stream: termStream,
 	}, nil
+}
+
+// getOrDialBridge returns the instance's live GuestBridge client, dialing one
+// when none was dialed yet or the last one's connection ended.
+func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Client, error) {
+	// Reuse the live client.
+	i.mtx.Lock()
+	client := i.bridgeClient
+	i.mtx.Unlock()
+	if client != nil && !client.Closed() {
+		return client, nil
+	}
+
+	// Dial outside the lock, then keep whichever live client was stored first.
+	dialed, err := guestbridge_host.DialUnix(ctx, i.bridgeSocket)
+	if err != nil {
+		return nil, err
+	}
+	i.mtx.Lock()
+	unused := i.bridgeClient
+	if unused != nil && !unused.Closed() {
+		client, unused = unused, dialed
+	} else {
+		client = dialed
+		i.bridgeClient = dialed
+	}
+	i.mtx.Unlock()
+	if unused != nil {
+		_ = unused.Close()
+	}
+	return client, nil
 }
 
 // Snapshot freezes the running container's writable CoW overlay in O(1),
@@ -699,14 +732,25 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 				ReadOnly: m.GetReadOnly(),
 				Cursor:   cursor,
 			})
-			continue
+		case forge_sandbox.MountKind_MOUNT_KIND_CACHE:
+			dir := req.CacheDirs[m.GetTarget()]
+			if dir == "" {
+				return nil, errors.Errorf("s4fs-ns: cache mount %s was not resolved", m.GetTarget())
+			}
+			mounts = append(mounts, os_container.MountSpec{
+				Source:   dir,
+				Target:   m.GetTarget(),
+				Mode:     boot.DataMountDirect,
+				ReadOnly: m.GetReadOnly(),
+			})
+		default:
+			mounts = append(mounts, os_container.MountSpec{
+				Source:   m.GetSource(),
+				Target:   m.GetTarget(),
+				Mode:     boot.DataMountDirect,
+				ReadOnly: m.GetReadOnly(),
+			})
 		}
-		mounts = append(mounts, os_container.MountSpec{
-			Source:   m.GetSource(),
-			Target:   m.GetTarget(),
-			Mode:     boot.DataMountDirect,
-			ReadOnly: m.GetReadOnly(),
-		})
 	}
 	switch spec.EffectiveNetworkMode() {
 	case forge_sandbox.NetworkMode_NETWORK_MODE_NONE:

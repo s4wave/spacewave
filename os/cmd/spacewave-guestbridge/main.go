@@ -11,10 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/s4wave/spacewave/os/guestbridge"
 	"github.com/s4wave/spacewave/os/guestbridge/guest"
 )
+
+// closeTimeout bounds how long shutdown waits for killed commands to be reaped.
+const closeTimeout = 5 * time.Second
 
 func main() {
 	// Declare CLI flags for transport listener and optional UI inspection backend.
@@ -82,8 +86,17 @@ func main() {
 	if enableUI {
 		srv.SetUIBackend(guest.NewLiveUIBackend(uint32(uiWidth), uint32(uiHeight)))
 	}
-	if err := srv.ServeListener(ctx, ln); err != nil && ctx.Err() == nil {
-		_, _ = os.Stderr.WriteString("spacewave-guestbridge: serve error: " + err.Error() + "\n")
+	serveErr := srv.ServeListener(ctx, ln)
+
+	// Kill and reap the commands before exiting, which would orphan them.
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), closeTimeout)
+	closeErr := srv.Close(closeCtx)
+	cancelClose()
+	if closeErr != nil {
+		_, _ = os.Stderr.WriteString("spacewave-guestbridge: " + closeErr.Error() + "\n")
+	}
+	if serveErr != nil && ctx.Err() == nil {
+		_, _ = os.Stderr.WriteString("spacewave-guestbridge: serve error: " + serveErr.Error() + "\n")
 		os.Exit(1)
 	}
 }

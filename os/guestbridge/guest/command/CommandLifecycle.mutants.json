@@ -1,0 +1,92 @@
+[
+  {
+    "name": "start is relayed before the mounts serve the revision",
+    "replace": [
+      [
+        "  /\\ mount >= MinRev\n  /\\ call'",
+        "  /\\ world >= 0\n  /\\ call'"
+      ]
+    ],
+    "expect": "StartsAfterRevision"
+  },
+  {
+    "name": "retried start of a kept command runs it again",
+    "replace": [
+      [
+        "  /\\ state[c] = \"none\"\n  /\\ ~closed",
+        "  /\\ state[c] \\in {\"none\", \"ended\"}\n  /\\ ~closed"
+      ]
+    ],
+    "expect": "StartsOnce"
+  },
+  {
+    "name": "kill still signals after the leader was reaped",
+    "replace": [
+      [
+        "  /\\ state[c] \\in {\"starting\", \"running\"}\n  /\\ ~killed[c]",
+        "  /\\ state[c] \\in {\"starting\", \"running\", \"exiting\"}\n  /\\ ~killed[c]"
+      ]
+    ],
+    "expect": "SignalsOwnGroup"
+  },
+  {
+    "name": "start ignores the running limit",
+    "replace": [
+      [
+        "  /\\ Cardinality(Occupied) < MaxRunning\n",
+        ""
+      ]
+    ],
+    "expect": "SlotsBounded"
+  },
+  {
+    "name": "exit is recorded before the output is read",
+    "replace": [
+      [
+        "  /\\ leader[c] = \"reaped\"\n  /\\ log[c] = out[c]\n",
+        "  /\\ leader[c] = \"reaped\"\n"
+      ]
+    ],
+    "expect": "ExitIsLast"
+  },
+  {
+    "name": "leader's background process outlives it",
+    "replace": [
+      [
+        "  /\\ state' = [state EXCEPT ![c] = \"exiting\"]\n  /\\ child' = [child EXCEPT ![c] = FALSE]",
+        "  /\\ state' = [state EXCEPT ![c] = \"exiting\"]\n  /\\ child' = child"
+      ]
+    ],
+    "expect": "CloseLeavesNothing"
+  },
+  {
+    "name": "exit is published while the command holds its slot",
+    "replace": [
+      [
+        "  /\\ state[c] = \"ended\"\n  /\\ seen[c] = log[c]",
+        "  /\\ state[c] \\in {\"exiting\", \"ended\"}\n  /\\ leader[c] = \"reaped\"\n  /\\ seen[c] = out[c]"
+      ]
+    ],
+    "expect": "ExitIsLast"
+  },
+  {
+    "name": "close does not wait for a starting command",
+    "replace": [
+      [
+        "  /\\ Occupied = {}\n",
+        "  /\\ \\A c \\in Cmds : state[c] \\notin {\"running\", \"exiting\"}\n"
+      ]
+    ],
+    "expect": "CloseLeavesNothing"
+  },
+  {
+    "name": "start is accepted after close",
+    "replace": [
+      [
+        "  /\\ state[c] = \"none\"\n  /\\ ~closed\n",
+        "  /\\ state[c] = \"none\"\n"
+      ]
+    ],
+    "expect": "CloseLeavesNothing"
+  }
+]

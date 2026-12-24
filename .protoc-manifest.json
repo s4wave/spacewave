@@ -3750,7 +3750,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "04efa4d9e373cd4bb987aeb05000baabf600b80a6cdbecdd09c1cc922956ba57",
+          "hash": "0a8d00ad042228c6f07d3fc1064df43bfeece310b7e73d08977961cc50934fd8",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"
@@ -3769,6 +3769,18 @@
           ],
           "protoFiles": [
             "forge/sandbox/checkpoint/checkpoint.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/forge/sandbox/command": {
+          "hash": "9b62c55de668054e8ec3462650c47c00713a88e516125efd7ebf9b0d9e48b3db",
+          "generatedFiles": [
+            "forge/sandbox/command/command.pb.go",
+            "forge/sandbox/command/command.pb.ts",
+            "forge/sandbox/command/command_srpc.pb.go",
+            "forge/sandbox/command/command_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "forge/sandbox/command/command.proto"
           ]
         },
         "github.com/s4wave/spacewave/forge/target": {
@@ -5249,7 +5261,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sandbox": {
-          "hash": "f0f62dcdd8ba126bd9dd74b446b89feb8daeaec130ae900bd774ebe848109ccd",
+          "hash": "afcde02b6c1fd818d9626e471bdc708792dd50323f82de4b37df7d7b645a2b23",
           "generatedFiles": [
             "sdk/sandbox/sandbox.pb.go",
             "sdk/sandbox/sandbox.pb.ts",
