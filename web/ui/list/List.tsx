@@ -401,7 +401,7 @@ export function List<T>({
             ref={listContainerRef}
             tabIndex={focusedIndexVisible ? -1 : 0}
             role="rowgroup"
-            className="flex min-h-0 flex-1 flex-col overflow-hidden p-0.5 outline-none"
+            className="focus-visible:outline-brand flex min-h-0 flex-1 flex-col overflow-hidden p-0.5 outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-solid"
             onKeyDown={handleKeyDown}
           >
             {sortedItems.length === 0 ? (

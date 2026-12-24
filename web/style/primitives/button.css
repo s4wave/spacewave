@@ -40,10 +40,10 @@
     }
 
     &:focus-visible {
-      outline: none;
-      box-shadow:
-        0 0 0 1px var(--sw-color-ring, oklch(0.7 0.14 16.5)),
-        var(--btn-shadow);
+      /* An outline, since a shadow list that holds --btn-shadow's default of
+         none is invalid and draws nothing. */
+      outline: 2px solid var(--sw-color-ring, oklch(0.7 0.14 16.5));
+      outline-offset: 0;
     }
 
     &:disabled {

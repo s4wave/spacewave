@@ -117,6 +117,7 @@ export function ListRow<T>({
           ? 'bg-brand/10 text-foreground'
           : 'text-foreground/90 hover:bg-foreground/5',
         focused && !selected && 'ring-brand/25 ring-1 ring-inset',
+        'focus-visible:outline-brand focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-solid',
         dropTarget && 'bg-brand/10 ring-brand/40 ring-1 ring-inset',
         className,
       )}
