@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
@@ -66,21 +65,6 @@ const fakeWorkbench = {
   },
 }
 
-// useResourceMock runs the factory once against the fake handle.
-function useResourceMock<P, T>(
-  parent: { value: P | null },
-  factory: (parent: P, signal: AbortSignal) => Promise<T>,
-) {
-  const [value, setValue] = useState<T | null>(null)
-  const parentValue = parent.value
-  useEffect(() => {
-    if (parentValue == null) return
-    void factory(parentValue, new AbortController().signal).then(setValue)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentValue])
-  return { value, loading: value == null, error: null, retry: () => {} }
-}
-
 vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
   useAccessTypedHandle: (
     _world: never,
@@ -92,11 +76,6 @@ vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
     error: null,
     retry: () => {},
   }),
-}))
-
-vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
-  useResource: (parent: never, factory: never) =>
-    useResourceMock(parent, factory),
 }))
 
 vi.mock('@s4wave/web/object/object.js', () => ({

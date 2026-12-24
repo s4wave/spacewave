@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -27,35 +26,6 @@ class FakeWorkbench {
 
 let fakeWorkbench: FakeWorkbench
 
-function useResourceMock<P, T>(
-  parent: { value: P | null },
-  factory: (parent: P, signal: AbortSignal) => Promise<T>,
-) {
-  const [value, setValue] = useState<T | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [generation, setGeneration] = useState(0)
-  const parentValue = parent.value
-  useEffect(() => {
-    let cancelled = false
-    if (parentValue == null) return
-    void factory(parentValue, new AbortController().signal).then((result) => {
-      if (cancelled) return
-      setValue(result)
-      setLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentValue, generation])
-  return {
-    value,
-    loading,
-    error: null,
-    retry: () => setGeneration((g) => g + 1),
-  }
-}
-
 vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
   useAccessTypedHandle: () => ({
     value: fakeWorkbench,
@@ -63,11 +33,6 @@ vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
     error: null,
     retry: vi.fn(),
   }),
-}))
-
-vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
-  useResource: (parent: never, factory: never) =>
-    useResourceMock(parent, factory),
 }))
 
 vi.mock('@s4wave/web/object/object.js', () => ({
