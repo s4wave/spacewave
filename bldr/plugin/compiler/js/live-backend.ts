@@ -10,6 +10,7 @@ import {
   isBackendEntrypointFunc,
   isBackendEntrypointLifecycle,
   type BackendAPI,
+  type BackendEntrypointFunc,
 } from '@aptre/bldr-sdk'
 
 import { FrontendClient } from '../../../frontend/frontend_srpc.pb.js'
@@ -19,6 +20,11 @@ import { createAbortController } from '../../../web/bldr/abort.js'
 import { formatReloadEventLine } from '../../../web/bldr/reload-event.js'
 import { retryWithAbort } from '../../../web/bldr/retry.js'
 import type { BackendBinding } from './compiler.pb.js'
+
+// errorMessage returns the text to report for a thrown value.
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 /** BackendModuleRunnerFactory creates a ModuleRunner for one backend run. */
 export type BackendModuleRunnerFactory = (options: {
@@ -35,11 +41,17 @@ export type BackendModuleRunnerFactory = (options: {
 }
 
 interface ActiveRun {
-  id: number
   controller: AbortController
   done: Promise<void>
   runner: ReturnType<BackendModuleRunnerFactory>
   hasActivation: boolean
+}
+
+// RestartRequest is the edit that a restart answers.
+interface RestartRequest {
+  savedFile: string
+  cause: string
+  startedAt: number
 }
 
 interface ViteHotPayload {
@@ -122,34 +134,29 @@ function createPacketStreamPair(): [PacketStream, PacketStream] {
   return [clientSide, serverSide]
 }
 
+// newActivationClient returns a client of the Activation service that the run
+// behind streamCtr serves.
+function newActivationClient(streamCtr: HandleStreamCtr): ActivationClient {
+  return new ActivationClient(
+    new Client(async () => {
+      const [clientSide, serverSide] = createPacketStreamPair()
+      void streamCtr.handleStreamFunc(serverSide)
+      return clientSide
+    }),
+  )
+}
+
 async function probeActivation(
   streamCtr: HandleStreamCtr,
   signal: AbortSignal,
 ): Promise<boolean> {
   if (!streamCtr.value) return false
   try {
-    const client = new Client(async () => {
-      const [clientSide, serverSide] = createPacketStreamPair()
-      void streamCtr.handleStreamFunc(serverSide)
-      return clientSide
-    })
-    await new ActivationClient(client).Check({}, signal)
+    await newActivationClient(streamCtr).Check({}, signal)
     return true
   } catch {
     return false
   }
-}
-
-async function activateCandidate(
-  streamCtr: HandleStreamCtr,
-  signal: AbortSignal,
-): Promise<void> {
-  const client = new Client(async () => {
-    const [clientSide, serverSide] = createPacketStreamPair()
-    void streamCtr.handleStreamFunc(serverSide)
-    return clientSide
-  })
-  await new ActivationClient(client).Activate({}, signal)
 }
 
 function createDefaultRunner(options: {
@@ -183,6 +190,32 @@ function createDefaultRunner(options: {
       runner.hmrClient as ReturnType<BackendModuleRunnerFactory>['hmrClient'],
     onMessage: (payload: unknown) => {
       deliver?.(payload)
+    },
+  }
+}
+
+// candidateBackendAPI returns the API for a run that starts beside the active
+// one. The run serves its streams through streamCtr and learns that it is
+// prepared, so it waits for its activation.
+function candidateBackendAPI(
+  backendAPI: BackendAPI,
+  streamCtr: HandleStreamCtr,
+  runId: number,
+): BackendAPI {
+  const { pluginHost } = backendAPI
+  return {
+    ...backendAPI,
+    handleStreamCtr: streamCtr,
+    pluginHost: {
+      ...pluginHost,
+      GetPluginInfo: async (req, sig) => {
+        const info = await pluginHost.GetPluginInfo(req, sig)
+        return {
+          ...info,
+          prepared: true,
+          instanceKey: `${info.instanceKey || 'live'}:run-${runId}`,
+        }
+      },
     },
   }
 }
@@ -234,11 +267,7 @@ export async function startLiveBackendEntrypoint(
   let nextRunId = 0
   let activeRun: ActiveRun | null = null
   let restartInFlight: Promise<void> | null = null
-  let pendingRestart: {
-    savedFile: string
-    cause: string
-    startedAt: number
-  } | null = null
+  let pendingRestart: RestartRequest | null = null
 
   const reportReload = (event: ReloadEvent): void => {
     console.info(formatReloadEventLine(event))
@@ -254,6 +283,24 @@ export async function startLiveBackendEntrypoint(
       .catch(() => {})
   }
 
+  // Report how the restart that req asked for ended.
+  const reportRestart = (
+    rung: ReloadRung,
+    cause: string,
+    req: RestartRequest,
+  ): void => {
+    reportReload(
+      ReloadEvent.create({
+        rung,
+        cause,
+        savedFile: req.savedFile,
+        replaced: [pluginId],
+        durationMs: BigInt(Math.max(0, Date.now() - req.startedAt)),
+        sessionId: currentSessionId,
+      }),
+    )
+  }
+
   const invokeBackend = async (payload: unknown): Promise<unknown> => {
     const res = await frontendClient.Invoke(
       {
@@ -266,232 +313,102 @@ export async function startLiveBackendEntrypoint(
     return JSON.parse(res.payload || '{"result":null}')
   }
 
-  // Launch one backend run. Initial runs use backendAPI directly; restarts
-  // overlap for SDK plugins that support prepared activation so viewers stay
-  // mounted continuously, and stop-then-start for non-SDK backends.
-  const launchRun = async (
-    runId: number,
-    meta?: { savedFile: string; cause: string; startedAt: number },
-  ): Promise<void> => {
-    const runner = createRunner({ invoke: invokeBackend })
-    let mod: Record<string, unknown>
-    try {
-      mod = (await runner.import(moduleUrl)) as Record<string, unknown>
-    } catch (error) {
-      await runner.close().catch(() => {})
-      if (runId === 0) throw error
-      reportReload(
-        ReloadEvent.create({
-          rung: ReloadRung.ERROR,
-          cause: error instanceof Error ? error.message : String(error),
-          savedFile: meta?.savedFile || entrypoint,
-          replaced: [pluginId],
-          durationMs: BigInt(
-            Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-          ),
-          sessionId: currentSessionId,
-        }),
-      )
-      return
-    }
-
+  // Load the entrypoint function from the backend's current modules.
+  const loadEntrypoint = async (runner: ActiveRun['runner']) => {
+    const mod = await runner.import(moduleUrl)
     const modFunc = mod[importName]
     if (!isBackendEntrypointFunc(modFunc)) {
-      await runner.close().catch(() => {})
-      const err = new Error(
+      throw new Error(
         `Backend entrypoint function '${importName}' not found in live module: ${moduleUrl}`,
       )
-      if (runId === 0) throw err
-      reportReload(
-        ReloadEvent.create({
-          rung: ReloadRung.ERROR,
-          cause: err.message,
-          savedFile: meta?.savedFile || entrypoint,
-          replaced: [pluginId],
-          durationMs: BigInt(
-            Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-          ),
-          sessionId: currentSessionId,
-        }),
-      )
-      return
     }
+    return modFunc
+  }
 
-    const prevRun = activeRun
-    const runController = createAbortController()
-    const runSignal = AbortSignal.any([abortSignal, runController.signal])
+  // Call the entrypoint and wait for its startup. The returned promise settles
+  // when the run ends. A run that fails to start may reject it with nobody
+  // waiting, so mark it handled here.
+  const startEntrypoint = async (
+    modFunc: BackendEntrypointFunc,
+    api: BackendAPI,
+    signal: AbortSignal,
+  ): Promise<{ done: Promise<void> }> => {
+    const result = modFunc(api, signal)
+    const lifecycle = isBackendEntrypointLifecycle(result)
+    const done = Promise.resolve(lifecycle ? result.done : result)
+    done.catch(() => {})
+    if (lifecycle) await result.startup
+    return { done }
+  }
 
-    // Initial run: execute directly on backendAPI.
-    if (runId === 0 || !prevRun) {
-      const result = modFunc(backendAPI, runSignal)
-      const done = isBackendEntrypointLifecycle(result)
-        ? Promise.resolve(result.done)
-        : Promise.resolve(result)
-      if (isBackendEntrypointLifecycle(result)) {
-        await result.startup
-      }
-      const hasActivation = await probeActivation(
-        backendAPI.handleStreamCtr,
-        runSignal,
-      )
-      activeRun = {
-        id: runId,
-        controller: runController,
-        done,
-        runner,
-        hasActivation,
-      }
-      done.catch((error: unknown) => {
-        if (runSignal.aborted || isAbortError(error)) return
-        onFailure(error)
-      })
-      return
-    }
+  // Make run the active one, and report a failure that ends it later.
+  const serveRun = (run: ActiveRun): void => {
+    activeRun = run
+    run.done.catch((error: unknown) => {
+      const stopped = abortSignal.aborted || run.controller.signal.aborted
+      if (stopped || isAbortError(error)) return
+      onFailure(error)
+    })
+  }
 
-    // Restart with prepared overlapping activation for SDK viewer plugins.
-    if (prevRun.hasActivation) {
-      const candidateStreamCtr = new HandleStreamCtr()
-      const basePluginHost = backendAPI.pluginHost
-      const candidateAPI: BackendAPI = {
-        ...backendAPI,
-        handleStreamCtr: candidateStreamCtr,
-        pluginHost: {
-          ...basePluginHost,
-          GetPluginInfo: async (req, sig) => {
-            const info = await basePluginHost.GetPluginInfo(req, sig)
-            return {
-              ...info,
-              prepared: true,
-              instanceKey: `${info.instanceKey || 'live'}:run-${runId}`,
-            }
-          },
-        },
-      }
-      try {
-        const result = modFunc(candidateAPI, runSignal)
-        const done = isBackendEntrypointLifecycle(result)
-          ? Promise.resolve(result.done)
-          : Promise.resolve(result)
-        if (isBackendEntrypointLifecycle(result)) {
-          await result.startup
+  // Launch one backend run. The initial run has no req and throws its error. A
+  // restart reports its result instead. It overlaps the previous run for SDK
+  // plugins that support prepared activation, so viewers stay mounted, and
+  // stops the previous run first for other backends.
+  const launchRun = async (
+    runId: number,
+    req?: RestartRequest,
+  ): Promise<void> => {
+    const runner = createRunner({ invoke: invokeBackend })
+    const controller = createAbortController()
+    const signal = AbortSignal.any([abortSignal, controller.signal])
+
+    try {
+      const modFunc = await loadEntrypoint(runner)
+      const prevRun = activeRun
+      if (prevRun?.hasActivation) {
+        // Activate the candidate beside the previous run, then retire that one.
+        const streamCtr = new HandleStreamCtr()
+        const api = candidateBackendAPI(backendAPI, streamCtr, runId)
+        const { done } = await startEntrypoint(modFunc, api, signal)
+        await newActivationClient(streamCtr).Activate({}, signal)
+        if (streamCtr.value) {
+          backendAPI.handleStreamCtr.set(streamCtr.value)
         }
-        await activateCandidate(candidateStreamCtr, runSignal)
-        if (candidateStreamCtr.value) {
-          backendAPI.handleStreamCtr.set(candidateStreamCtr.value)
-        }
-        activeRun = {
-          id: runId,
-          controller: runController,
-          done,
-          runner,
-          hasActivation: true,
-        }
-        done.catch((error: unknown) => {
-          if (runSignal.aborted || isAbortError(error)) return
-          onFailure(error)
-        })
+        serveRun({ controller, done, runner, hasActivation: true })
         prevRun.controller.abort()
         await prevRun.runner.close().catch(() => {})
-        reportReload(
-          ReloadEvent.create({
-            rung: ReloadRung.B2,
-            cause: meta?.cause || `unaccepted update in ${entrypoint}`,
-            savedFile: meta?.savedFile || entrypoint,
-            replaced: [pluginId],
-            durationMs: BigInt(
-              Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-            ),
-            sessionId: currentSessionId,
-          }),
+      } else {
+        // Stop the previous run before the replacement starts.
+        if (prevRun) {
+          prevRun.controller.abort()
+          await prevRun.done.catch(() => {})
+          await prevRun.runner.close().catch(() => {})
+        }
+        const { done } = await startEntrypoint(modFunc, backendAPI, signal)
+        const hasActivation = await probeActivation(
+          backendAPI.handleStreamCtr,
+          signal,
         )
-      } catch (error) {
-        // Candidate failed before activation; keep the previous run serving.
-        runController.abort()
-        await runner.close().catch(() => {})
-        reportReload(
-          ReloadEvent.create({
-            rung: ReloadRung.ERROR,
-            cause: error instanceof Error ? error.message : String(error),
-            savedFile: meta?.savedFile || entrypoint,
-            replaced: [pluginId],
-            durationMs: BigInt(
-              Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-            ),
-            sessionId: currentSessionId,
-          }),
-        )
+        serveRun({ controller, done, runner, hasActivation })
       }
+    } catch (error) {
+      controller.abort()
+      await runner.close().catch(() => {})
+      if (!req) throw error
+      reportRestart(ReloadRung.ERROR, errorMessage(error), req)
       return
     }
-
-    // Non-SDK backend: stop the previous run before starting the replacement.
-    prevRun.controller.abort()
-    await prevRun.done.catch(() => {})
-    await prevRun.runner.close().catch(() => {})
-    try {
-      const result = modFunc(backendAPI, runSignal)
-      const done = isBackendEntrypointLifecycle(result)
-        ? Promise.resolve(result.done)
-        : Promise.resolve(result)
-      if (isBackendEntrypointLifecycle(result)) {
-        await result.startup
-      }
-      const hasActivation = await probeActivation(
-        backendAPI.handleStreamCtr,
-        runSignal,
-      )
-      activeRun = {
-        id: runId,
-        controller: runController,
-        done,
-        runner,
-        hasActivation,
-      }
-      done.catch((error: unknown) => {
-        if (runSignal.aborted || isAbortError(error)) return
-        onFailure(error)
-      })
-      reportReload(
-        ReloadEvent.create({
-          rung: ReloadRung.B2,
-          cause: meta?.cause || `unaccepted update in ${entrypoint}`,
-          savedFile: meta?.savedFile || entrypoint,
-          replaced: [pluginId],
-          durationMs: BigInt(
-            Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-          ),
-          sessionId: currentSessionId,
-        }),
-      )
-    } catch (error) {
-      runController.abort()
-      await runner.close().catch(() => {})
-      reportReload(
-        ReloadEvent.create({
-          rung: ReloadRung.ERROR,
-          cause: error instanceof Error ? error.message : String(error),
-          savedFile: meta?.savedFile || entrypoint,
-          replaced: [pluginId],
-          durationMs: BigInt(
-            Math.max(0, Date.now() - (meta?.startedAt ?? Date.now())),
-          ),
-          sessionId: currentSessionId,
-        }),
-      )
-    }
+    if (req) reportRestart(ReloadRung.B2, req.cause, req)
   }
 
   const scheduleRestart = (savedFile: string, cause: string): void => {
-    const req = { savedFile, cause, startedAt: Date.now() }
+    const req: RestartRequest = { savedFile, cause, startedAt: Date.now() }
     if (restartInFlight) {
       pendingRestart = req
       return
     }
-    const run = async (current: {
-      savedFile: string
-      cause: string
-      startedAt: number
-    }) => {
+    const run = async (current: RestartRequest) => {
       try {
         nextRunId++
         await launchRun(nextRunId, current)

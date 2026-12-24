@@ -1,6 +1,6 @@
 import { pushable } from 'it-pushable'
 import { createHandler, createMux, HandleStreamCtr, Server } from 'starpc'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { BackendAPI } from '@aptre/bldr-sdk'
 
 import {
@@ -80,6 +80,7 @@ describe('startLiveBackendEntrypoint', () => {
                 createHandler(ActivationDefinition, {
                   Check: async () => ({}),
                   Activate: async () => {
+                    if (myVersion === 4) throw new Error('cannot activate')
                     activated = true
                     timeline.push(`activate:${myVersion}`)
                     return {}
@@ -96,12 +97,13 @@ describe('startLiveBackendEntrypoint', () => {
                   `start:${myVersion}:prepared=${String(info.prepared)}:key=${info.instanceKey}`,
                 )
               })()
-              const done = new Promise<void>((resolve) => {
+              const done = new Promise<void>((resolve, reject) => {
                 signal.addEventListener(
                   'abort',
                   () => {
                     timeline.push(`abort:${myVersion}:activated=${String(activated)}`)
-                    resolve()
+                    if (activated) resolve()
+                    else reject(new Error('stopped before activation'))
                   },
                   { once: true },
                 )
@@ -157,6 +159,26 @@ describe('startLiveBackendEntrypoint', () => {
       'start:3:prepared=true:key=inst-1:run-2',
       'activate:3',
       'abort:1:activated=false',
+    ])
+
+    // Trigger an edit that starts but cannot activate: version 3 keeps serving.
+    version = 4
+    timeline.length = 0
+    fake.events.push(
+      Event.create({
+        sequence: 3n,
+        payload: JSON.stringify({
+          type: 'full-reload',
+          path: '/plugin/colors/backend.ts',
+        }),
+      }),
+    )
+    await vi.waitFor(() =>
+      expect(fake.reports.at(-1)?.rung).toBe(ReloadRung.ERROR),
+    )
+    expect(timeline).toEqual([
+      'start:4:prepared=true:key=inst-1:run-3',
+      'abort:4:activated=false',
     ])
 
     abort.abort()
