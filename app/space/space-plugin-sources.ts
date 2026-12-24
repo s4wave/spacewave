@@ -55,23 +55,3 @@ export function partitionPluginSources(
   systemFolders.sort(compareSourceKeys)
   return { folders, systemFolders }
 }
-
-/** filterSourceKeys narrows keys by case-insensitive substring match, capped for DOM speed. */
-export function filterSourceKeys(
-  keys: readonly string[],
-  query: string,
-  limit = 100,
-): { items: string[]; hiddenCount: number } {
-  const needle = query.trim().toLowerCase()
-  const matched =
-    needle === ''
-      ? keys
-      : keys.filter((key) => key.toLowerCase().includes(needle))
-  if (matched.length <= limit) {
-    return { items: [...matched], hiddenCount: 0 }
-  }
-  return {
-    items: matched.slice(0, limit),
-    hiddenCount: matched.length - limit,
-  }
-}

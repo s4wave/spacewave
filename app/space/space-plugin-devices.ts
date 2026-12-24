@@ -6,11 +6,9 @@ import {
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
-export interface BuildDeviceChoice {
-  /** World object key passed to buildSpacePlugin. */
-  key: string
-  /** Human-readable device label, falling back to key when unavailable. */
-  label: string
+import type { PluginChoice } from './plugin-choices.js'
+
+export interface BuildDeviceChoice extends PluginChoice {
   /** True when the device is ready with a selectable forge-worker capability, or state could not be read. */
   buildCapable: boolean
 }
@@ -82,28 +80,4 @@ export function partitionBuildDevices(
   ready.sort(compareDevices)
   other.sort(compareDevices)
   return { ready, other }
-}
-
-/** filterBuildDevices narrows devices by case-insensitive match on label or key. */
-export function filterBuildDevices(
-  devices: readonly BuildDeviceChoice[],
-  query: string,
-  limit = 100,
-): { items: BuildDeviceChoice[]; hiddenCount: number } {
-  const needle = query.trim().toLowerCase()
-  const matched =
-    needle === ''
-      ? devices
-      : devices.filter(
-          (device) =>
-            device.label.toLowerCase().includes(needle) ||
-            device.key.toLowerCase().includes(needle),
-        )
-  if (matched.length <= limit) {
-    return { items: [...matched], hiddenCount: 0 }
-  }
-  return {
-    items: matched.slice(0, limit),
-    hiddenCount: matched.length - limit,
-  }
 }
