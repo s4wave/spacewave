@@ -664,7 +664,7 @@ func loadDeviceIdentity(path string) (crypto.PrivKey, peer.ID, []byte, error) {
 		}
 		return nil, "", nil, errors.Wrap(err, "read device identity")
 	}
-	priv, err := keypem.ParsePrivKeyPem(data)
+	priv, err := keypem.ParseIdentityPrivKeyPem(data)
 	if err != nil {
 		return nil, "", nil, errors.Wrap(err, "parse device identity")
 	}

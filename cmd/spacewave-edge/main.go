@@ -336,9 +336,12 @@ func loadOrInitPolicy(statePath string, allowTypes []string) (*device_policy.Pol
 func loadOrCreateIdentity(path string) (crypto.PrivKey, peer.ID, []byte, error) {
 	// Reuse the existing key when present.
 	if pemData, err := os.ReadFile(path); err == nil {
-		priv, err := keypem.ParsePrivKeyPem(pemData)
+		priv, err := keypem.ParseIdentityPrivKeyPem(pemData)
 		if err != nil {
 			return nil, "", nil, errors.Wrap(err, "parse device identity")
+		}
+		if priv == nil {
+			return nil, "", nil, errors.New("device identity private key is empty")
 		}
 		pid, err := peer.IDFromPrivateKey(priv)
 		if err != nil {

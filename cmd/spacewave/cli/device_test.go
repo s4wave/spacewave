@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"net"
@@ -18,6 +19,7 @@ import (
 	core_provider "github.com/s4wave/spacewave/core/provider"
 	core_session "github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/keypem"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
@@ -320,6 +322,54 @@ func TestDeviceSetupOutputsSignedDeviceTicketAndReusesIdentity(t *testing.T) {
 	}
 	if second.PeerID != first.PeerID {
 		t.Fatalf("second peer id = %q, want %q", second.PeerID, first.PeerID)
+	}
+}
+
+// TestDeviceIdentityKeepsPostQuantumBundle loads a post-quantum identity file
+// and checks that the Device keeps the peer ID of its key bundle and that its
+// link ticket carries the bundle.
+func TestDeviceIdentityKeepsPostQuantumBundle(t *testing.T) {
+	// Write an identity whose peer ID hashes a key bundle.
+	sigPriv, kemPriv, bundle, want, err := peer.GeneratePQIdentity(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := keypem.MarshalIdentityPem(sigPriv, kemPriv, bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "identity.pem")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Load it and build the ticket.
+	priv, pid, _, err := loadDeviceIdentity(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pid != want {
+		t.Fatalf("device peer id = %s, want %s", pid, want)
+	}
+	encoded, _, err := buildDeviceSpaceLinkTicket(deviceSpaceLinkTicketArgs{
+		priv: priv, agentPeerID: pid, label: "build host", expiresIn: time.Minute, now: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The ticket's bundle must name the same peer.
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := &s4wave_provider_spacewave.SpaceLinkAuthTicket{}
+	if err := ticket.UnmarshalVT(raw); err != nil {
+		t.Fatal(err)
+	}
+	got, err := peer.IDFromBundle(ticket.GetAgentKeyBundle())
+	if err != nil || got != want {
+		t.Fatalf("ticket bundle peer id = %s (%v), want %s", got, err, want)
 	}
 }
 
