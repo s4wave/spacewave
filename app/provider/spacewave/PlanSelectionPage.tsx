@@ -1,5 +1,4 @@
-import type { BillingConsent } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
+import { useCallback } from 'react'
 import {
   LuCheck,
   LuCloud,
@@ -20,13 +19,10 @@ import {
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { ResourceClientError } from '@aptre/bldr-sdk/resource/client.js'
-import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import {
   SessionContext,
   useSessionIndex,
 } from '@s4wave/web/contexts/resource-contexts.js'
-import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import {
   CloudConfirmationPage,
   FaqAccordion,
@@ -34,18 +30,8 @@ import {
   PageFooter,
   PageWrapper,
 } from './CloudConfirmationPage.js'
-import { getCheckoutResultBaseUrl } from './checkout-url.js'
-import { useCloudProviderConfig } from './useSpacewaveAuth.js'
-import type { Session } from '@s4wave/sdk/session/session.js'
+import { useCloudCheckout } from './useCloudCheckout.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
-
-import {
-  checkoutEnded,
-  checkoutReducer,
-  type CheckoutState,
-} from './checkout-reducer.js'
-
-export type { CheckoutState } from './checkout-reducer.js'
 
 const CLOUD_FEATURES = [
   { icon: LuGlobe, text: 'Cloud sync and backup' },
@@ -130,23 +116,15 @@ export function PlanSelectionPage({
   checkoutResult?: 'success' | 'cancel'
   startCloud?: boolean
 }) {
-  const checkoutConsent = useRef<BillingConsent | undefined>(undefined)
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
   const navigate = useNavigate()
   const path = usePath()
   const sessionIdx = useSessionIndex()
   const metadata = useSessionMetadata(sessionIdx)
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const cloudProviderConfig = useCloudProviderConfig()
-  const checkoutResultBaseUrl = getCheckoutResultBaseUrl(cloudProviderConfig)
-
-  const initialState: CheckoutState = useMemo(
-    () => ({
-      cloudExpanded:
-        (startCloud ?? false) ||
-        checkoutResult === 'success' ||
-        checkoutResult === 'cancel',
+  const { state, start, markLoading, cancel } = useCloudCheckout(
+    {
+      cloudExpanded: !!startCloud || !!checkoutResult,
       loading: checkoutResult === 'success',
       showRetry: false,
       polling: checkoutResult === 'success',
@@ -155,109 +133,9 @@ export function PlanSelectionPage({
           ? 'Checkout was not completed. You can try again.'
           : null,
       checkoutUrl: '',
-    }),
-    // Only compute the initial state once on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  )
-  const [state, dispatch] = useReducer(checkoutReducer, initialState)
-
-  // Watch checkout status via streaming RPC when polling.
-  const checkoutStatusResource = useStreamingResource(
-    sessionResource,
-    useCallback(
-      (sess: NonNullable<Session>, signal: AbortSignal) => {
-        if (!state.polling) return (async function* () {})()
-        return sess.spacewave.watchCheckoutStatus(signal)
-      },
-      [state.polling],
-    ),
-    [state.polling],
-  )
-
-  // Navigate back to the session root when checkout completes, and offer a
-  // new checkout when it ended unpaid.
-  const checkoutStatus = checkoutStatusResource.value?.status
-  useEffect(() => {
-    if (checkoutStatus === CheckoutStatus.CheckoutStatus_COMPLETED) {
-      navigate({
-        path: path.replace(/\/plan(\/.*)?$/, ''),
-      })
-      return
-    }
-    if (state.polling && checkoutEnded(checkoutStatus)) {
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
-      dispatch({ type: 'checkout_ended', status: checkoutStatus })
-    }
-  }, [checkoutStatus, navigate, path, state.polling])
-
-  // Cloud path: create or resume checkout in a single atomic call.
-  const handleStartCloud = useCallback(
-    async (consent?: BillingConsent) => {
-      if (!session || !checkoutResultBaseUrl) return
-      consent ??= checkoutConsent.current
-      if (!consent) return
-      checkoutConsent.current = consent
-      dispatch({ type: 'start_checkout' })
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
-      try {
-        const sw = session.spacewave
-
-        const successUrl = checkoutResultBaseUrl + '/checkout/success'
-        const cancelUrl = checkoutResultBaseUrl + '/checkout/cancel'
-
-        const resp = await sw.createCheckoutSession({
-          successUrl,
-          cancelUrl,
-          consent,
-        })
-
-        if (resp.status === CheckoutStatus.CheckoutStatus_COMPLETED) {
-          navigate({
-            path: path.replace(/\/plan(\/.*)?$/, ''),
-          })
-          return
-        }
-
-        const url = resp.checkoutUrl ?? ''
-        if (url) {
-          const win = window.open(url, '_blank')
-          if (!win) {
-            // The popup was blocked, so show the button immediately so the user
-            // can open Stripe with a direct click (user gesture).
-            dispatch({ type: 'checkout_pending', checkoutUrl: url })
-            dispatch({ type: 'popup_blocked' })
-            return
-          }
-        }
-        dispatch({ type: 'checkout_pending', checkoutUrl: url })
-        retryTimerRef.current = setTimeout(
-          () => dispatch({ type: 'show_retry' }),
-          4000,
-        )
-      } catch (err) {
-        if (
-          err instanceof ResourceClientError &&
-          err.code === 'INVALID_RESOURCE'
-        ) {
-          // The session resource was released during the async call, so ignore
-          // the error.
-          return
-        }
-        const msg =
-          err instanceof Error ? err.message : 'Failed to create checkout'
-        dispatch({ type: 'checkout_error', error: msg })
-      }
     },
-    [checkoutResultBaseUrl, session, navigate, path],
+    '',
   )
-
-  // Clean up the retry timer.
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
-    }
-  }, [])
 
   // Free local path: navigate to the free local setup screen.
   // PlanSelectionPage renders at both /plan and /plan/upgrade, so derive the
@@ -281,29 +159,9 @@ export function PlanSelectionPage({
         error={state.error}
         root={!!session}
         checkoutUrl={state.checkoutUrl}
-        onBack={() => {
-          dispatch({ type: 'reset' })
-          if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
-          // Cancel pending checkout in the background. If the subscription
-          // activated during the race window, redirect to setup.
-          if (session) {
-            void (async () => {
-              try {
-                const sw = session.spacewave
-                const resp = await sw.cancelCheckoutSession()
-                if (resp.status === CheckoutStatus.CheckoutStatus_COMPLETED) {
-                  navigate({
-                    path: path.replace(/\/plan(\/.*)?$/, ''),
-                  })
-                }
-              } catch {
-                // Session resource may have been released during the async call.
-              }
-            })()
-          }
-        }}
-        onRetry={(consent) => void handleStartCloud(consent)}
-        onLoading={() => dispatch({ type: 'start_checkout' })}
+        onBack={cancel}
+        onRetry={(consent) => void start(consent)}
+        onLoading={markLoading}
       />
     )
   }

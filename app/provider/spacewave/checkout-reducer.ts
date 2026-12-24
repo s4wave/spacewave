@@ -22,13 +22,11 @@ export interface CheckoutState {
 }
 
 export type CheckoutAction =
-  | { type: 'expand' }
   | { type: 'start_checkout' }
   | { type: 'checkout_pending'; checkoutUrl?: string }
   | { type: 'checkout_error'; error: string }
   | { type: 'show_retry' }
   | { type: 'popup_blocked' }
-  | { type: 'cancel' }
   | { type: 'checkout_ended'; status: CheckoutStatus }
   | { type: 'reset' }
 
@@ -37,8 +35,6 @@ export function checkoutReducer(
   action: CheckoutAction,
 ): CheckoutState {
   switch (action.type) {
-    case 'expand':
-      return { ...state, cloudExpanded: true }
     case 'start_checkout':
       return {
         ...state,
@@ -60,15 +56,6 @@ export function checkoutReducer(
       return { ...state, showRetry: true }
     case 'popup_blocked':
       return { ...state, showRetry: true, loading: false }
-    case 'cancel':
-      return {
-        ...state,
-        cloudExpanded: true,
-        loading: false,
-        showRetry: false,
-        checkoutUrl: '',
-        error: 'Checkout was not completed. You can try again.',
-      }
     case 'checkout_ended':
       return {
         ...state,
