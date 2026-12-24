@@ -1,3 +1,5 @@
+//go:build !goscript
+
 package space_world_test
 
 import (
@@ -29,7 +31,9 @@ import (
 // sobject.MinCheckpointOperations writes plus once per started deadline. By
 // count only, sparse edits stay above the checkpoint until the count; with a
 // deadline, they are checkpointed within it. Reads beside the writes are
-// timed for the log, with the World page bytes stored per write.
+// timed for the log, with the World page bytes stored per write. Its three
+// trials wait out checkpoint deadlines and take almost two minutes under
+// GoScript, so it runs only under Go.
 func TestCheckpointCountOnly(t *testing.T) {
 	t.Run("count-only", func(t *testing.T) { runCheckpointTrial(t, checkpointMode{countOnly: true}) })
 	t.Run("count-with-deadline", func(t *testing.T) { runCheckpointTrial(t, checkpointMode{deadline: time.Second}) })
