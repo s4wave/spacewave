@@ -74,7 +74,7 @@ export function DocsSidebar({ sections, currentDoc }: DocsSidebarProps) {
 
         {categories.map((cat) => (
           <div key={cat.name} className="mb-4">
-            <h2 className="text-foreground-alt/50 tracking-brand-spaced mb-1.5 px-2 text-xs font-semibold uppercase">
+            <h2 className="text-foreground-alt/60 tracking-brand-spaced mb-1.5 px-2 text-xs font-semibold uppercase">
               {cat.name}
             </h2>
             {cat.sections.map((section) => (
@@ -112,7 +112,7 @@ export function DocsSidebar({ sections, currentDoc }: DocsSidebarProps) {
       <div className="mt-auto flex flex-col gap-1.5 border-t border-white/10 p-4">
         <ExternalLink
           href={githubUrl}
-          className="text-foreground-alt/50 hover:bg-foreground/5 hover:text-foreground-alt focus-visible:ring-brand/30 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs transition-colors focus-visible:ring-1 focus-visible:outline-none @2xl:min-h-9"
+          className="text-foreground-alt/60 hover:bg-foreground/5 hover:text-foreground-alt focus-visible:ring-brand/30 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs transition-colors focus-visible:ring-1 focus-visible:outline-none @2xl:min-h-9"
         >
           <LuExternalLink className="size-3" />
           View on GitHub
@@ -120,7 +120,7 @@ export function DocsSidebar({ sections, currentDoc }: DocsSidebarProps) {
         <button
           type="button"
           onClick={currentDoc ? goToIndex : goHome}
-          className="text-foreground-alt/50 hover:bg-foreground/5 hover:text-foreground-alt focus-visible:ring-brand/30 flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-xs transition-colors focus-visible:ring-1 focus-visible:outline-none @2xl:min-h-9"
+          className="text-foreground-alt/60 hover:bg-foreground/5 hover:text-foreground-alt focus-visible:ring-brand/30 flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-xs transition-colors focus-visible:ring-1 focus-visible:outline-none @2xl:min-h-9"
         >
           <LuArrowLeft className="size-3" />
           {currentDoc ? 'Back to Documentation' : 'Back to Home'}

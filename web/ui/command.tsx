@@ -45,7 +45,7 @@ const commandInputVariants = cva('', {
       default: 'text-sm',
       landing: 'placeholder:text-foreground/70 text-landing-prompt',
       dashboard:
-        'border-ui-outline placeholder:text-foreground-alt/50 h-11 border-b text-sm',
+        'border-ui-outline placeholder:text-foreground-alt/60 h-11 border-b text-sm',
       folder: 'border-0 text-sm',
     },
   },
@@ -68,7 +68,7 @@ const commandEmptyVariants = cva('', {
     variant: {
       default: '',
       dashboard: 'text-foreground-alt py-8 text-center text-sm',
-      folder: 'text-foreground-alt/40 px-3 py-2 text-left text-xs',
+      folder: 'text-foreground-alt/60 px-3 py-2 text-left text-xs',
     },
   },
 })
@@ -335,7 +335,7 @@ function CommandFooter({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="command-footer"
       className={cn(
-        'border-border/60 text-foreground-alt/50 flex items-center justify-center gap-4 border-t px-3 py-1.5 micro-ten',
+        'border-border/60 text-foreground-alt/60 flex items-center justify-center gap-4 border-t px-3 py-1.5 micro-ten',
         className,
       )}
       {...props}

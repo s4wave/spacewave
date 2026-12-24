@@ -237,7 +237,7 @@ export function CredentialSetup({
                   aria-describedby={`${fid}-note`}
                   placeholder={f.placeholder}
                   className={cn(
-                    'bg-background-primary text-foreground placeholder:text-foreground-alt/45 h-8 w-full rounded-md border px-2.5 font-mono text-xs transition-colors outline-none',
+                    'bg-background-primary text-foreground placeholder:text-foreground-alt/60 h-8 w-full rounded-md border px-2.5 font-mono text-xs transition-colors outline-none',
                     error
                       ? 'border-error'
                       : 'border-foreground/12 focus:border-brand',

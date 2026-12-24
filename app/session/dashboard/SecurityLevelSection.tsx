@@ -97,7 +97,7 @@ function SecurityLevelSectionContent({
     !loading && info && keypairCount <= 1 ? null : (
       <>
         {loading && (
-          <p className="text-foreground-alt/40 text-xs">
+          <p className="text-foreground-alt/60 text-xs">
             Loading security info…
           </p>
         )}
@@ -111,7 +111,7 @@ function SecurityLevelSectionContent({
                 {threshold + 1} of {keypairCount} required
               </span>
             </div>
-            <p className="text-foreground-alt/50 text-xs">
+            <p className="text-foreground-alt/60 text-xs">
               {level.description}
             </p>
 

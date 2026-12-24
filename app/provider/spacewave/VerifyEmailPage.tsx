@@ -432,7 +432,7 @@ function EmailCard({
               type="button"
               onClick={() => void onRemove(addr)}
               disabled={busy}
-              className="text-foreground-alt/50 hover:text-destructive rounded p-1.5 transition-colors disabled:opacity-50"
+              className="text-foreground-alt/60 hover:text-destructive rounded p-1.5 transition-colors disabled:opacity-50"
               title="Remove"
             >
               <LuTrash2 className="size-3.5" />

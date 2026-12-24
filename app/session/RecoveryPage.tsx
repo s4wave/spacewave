@@ -381,7 +381,7 @@ function RequestRecoveryForm({
             onChange={onEmailChange}
             placeholder="you@example.com"
             className={cn(
-              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
               'focus:border-brand/50',
             )}
           />
@@ -561,7 +561,7 @@ function PasswordForm({
             onChange={onPasswordChange}
             placeholder="Enter new password"
             className={cn(
-              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
               'focus:border-brand/50',
             )}
           />
@@ -581,7 +581,7 @@ function PasswordForm({
             onChange={onConfirmChange}
             placeholder="Confirm new password"
             className={cn(
-              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
               'focus:border-brand/50',
               confirm.length > 0 && !passwordsMatch && 'border-destructive/50',
             )}

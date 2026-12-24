@@ -262,7 +262,7 @@ function CodeWaiting({
         <div
           className={cn(
             'border-foreground/15 bg-foreground/5 flex h-12 w-full items-center justify-center rounded-md border font-mono text-xl font-bold tracking-widest',
-            expired && 'text-foreground-alt/40 line-through',
+            expired && 'text-foreground-alt/60 line-through',
           )}
           aria-label="Pairing code"
         >

@@ -272,7 +272,7 @@ function ToolbarPlugin() {
             onClick={() => setShowBlockMenu(!showBlockMenu)}
             title="Block type"
           >
-            <span className="text-foreground-alt/50 text-xs">
+            <span className="text-foreground-alt/60 text-xs">
               {BLOCK_TYPE_LABELS[blockType]}
             </span>
             <LuChevronDown className="size-3" />

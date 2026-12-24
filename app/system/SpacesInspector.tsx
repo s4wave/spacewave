@@ -44,7 +44,7 @@ export function SpacesInspector({
         description="Every session on this device. Each one keeps its own keys and Spaces."
       >
         {!sessions ? (
-          <p className="text-foreground-alt/50 text-xs">Reading sessions…</p>
+          <p className="text-foreground-alt/60 text-xs">Reading sessions…</p>
         ) : (
           <ul className="space-y-3">
             {sessions.map((session) => (
@@ -64,9 +64,9 @@ export function SpacesInspector({
         description="Spaces mounted by the current session."
       >
         {!spaces ? (
-          <p className="text-foreground-alt/50 text-xs">Reading Spaces…</p>
+          <p className="text-foreground-alt/60 text-xs">Reading Spaces…</p>
         ) : spaces.length === 0 ? (
-          <p className="text-foreground-alt/50 text-xs">
+          <p className="text-foreground-alt/60 text-xs">
             This session has no Spaces yet.
           </p>
         ) : (
@@ -90,7 +90,7 @@ export function SpacesInspector({
                       <span className="text-foreground block truncate font-medium">
                         {name}
                       </span>
-                      <span className="text-foreground-alt/50 block truncate font-mono">
+                      <span className="text-foreground-alt/60 block truncate font-mono">
                         {id || 'unknown'}
                       </span>
                     </span>
@@ -143,7 +143,7 @@ function SessionRow({
         <span className="text-foreground min-w-0 flex-1 truncate font-medium">
           {name}
         </span>
-        <span className="text-foreground-alt/50 font-mono">
+        <span className="text-foreground-alt/60 font-mono">
           /u/{sessionIndex}
         </span>
         {current && <span className="text-brand">Current</span>}

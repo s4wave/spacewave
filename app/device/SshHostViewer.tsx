@@ -194,7 +194,7 @@ export function SshHostViewer({
                     {status.detail}
                   </div>
                   {status.observedAt && (
-                    <div className="text-foreground-alt/50 mt-1 text-xs">
+                    <div className="text-foreground-alt/60 mt-1 text-xs">
                       Last checked {formatObservedAt(status.observedAt)}
                     </div>
                   )}

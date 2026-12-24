@@ -237,7 +237,7 @@ function AskBody({
           aria-label={ask.words || 'Your answer'}
           onChange={(e) => onText(e.target.value)}
           onKeyDown={onWordsKey}
-          className="border-foreground/12 bg-background-primary text-foreground placeholder:text-foreground-alt/50 focus-visible:outline-brand min-h-9 w-full min-w-0 rounded-md border px-2 text-sm focus-visible:outline-2 disabled:opacity-60"
+          className="border-foreground/12 bg-background-primary text-foreground placeholder:text-foreground-alt/60 focus-visible:outline-brand min-h-9 w-full min-w-0 rounded-md border px-2 text-sm focus-visible:outline-2 disabled:opacity-60"
         />
       ) : null}
     </div>

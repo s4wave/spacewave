@@ -127,7 +127,7 @@ function LicenseGroup({
                     entry.name
                   )}
                 </span>
-                <span className="text-foreground-alt/50 text-xs">
+                <span className="text-foreground-alt/60 text-xs">
                   {entry.version}
                 </span>
                 <SourceBadge source={entry.source} />
@@ -282,7 +282,7 @@ export function Licenses() {
               placeholder="Filter packages…"
               value={filter}
               onChange={onFilterChange}
-              className="border-foreground/10 bg-background-card/50 text-foreground placeholder:text-foreground-alt/40 w-full rounded-md border py-1.5 pr-3 pl-8 text-sm focus:ring-1 focus:ring-white/20 focus:outline-none @md:w-64"
+              className="border-foreground/10 bg-background-card/50 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border py-1.5 pr-3 pl-8 text-sm focus:ring-1 focus:ring-white/20 focus:outline-none @md:w-64"
             />
           </div>
         </div>
@@ -299,7 +299,7 @@ export function Licenses() {
         </div>
 
         {filtered.length === 0 && (
-          <p className="text-foreground-alt/50 py-12 text-center text-sm">
+          <p className="text-foreground-alt/60 py-12 text-center text-sm">
             No packages match &ldquo;{filter}&rdquo;
           </p>
         )}

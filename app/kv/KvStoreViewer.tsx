@@ -300,7 +300,7 @@ export function KvStoreViewer({
               mutationError={shownError}
             />
           ) : (
-            <div className="text-foreground-alt/40 viewer-inset flex h-full items-center justify-center text-center text-xs">
+            <div className="text-foreground-alt/60 viewer-inset flex h-full items-center justify-center text-center text-xs">
               Select a key to see its value.
             </div>
           )}

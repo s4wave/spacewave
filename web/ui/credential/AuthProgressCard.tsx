@@ -76,7 +76,7 @@ export function AuthProgressCard({
                     'flex items-center gap-2 text-xs transition-colors',
                     state === 'active' && 'text-foreground',
                     state === 'done' && 'text-foreground-alt',
-                    state === 'pending' && 'text-foreground-alt/50',
+                    state === 'pending' && 'text-foreground-alt/60',
                   )}
                 >
                   <div

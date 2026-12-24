@@ -442,7 +442,7 @@ function SSOUsernameField({
       {usernameError ? (
         <p className="text-destructive text-xs">{usernameError}</p>
       ) : (
-        <p className="text-foreground-alt/50 text-xs">
+        <p className="text-foreground-alt/60 text-xs">
           Lowercase letters, numbers, and hyphens
         </p>
       )}

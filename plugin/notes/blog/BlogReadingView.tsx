@@ -127,7 +127,7 @@ export function BlogReadingView({
               <button
                 type="button"
                 onClick={handleClearFilter}
-                className="text-foreground-alt/50 hover:text-foreground flex items-center gap-1 text-xs transition-colors"
+                className="text-foreground-alt/60 hover:text-foreground flex items-center gap-1 text-xs transition-colors"
               >
                 <LuX className="size-3" />
                 Clear
@@ -137,7 +137,7 @@ export function BlogReadingView({
         )}
 
         {publishedPosts.length === 0 ? (
-          <div className="text-foreground-alt/50 flex items-center justify-center py-20 text-sm">
+          <div className="text-foreground-alt/60 flex items-center justify-center py-20 text-sm">
             {tagFilter ? 'No posts match this tag' : 'No published posts yet'}
           </div>
         ) : (

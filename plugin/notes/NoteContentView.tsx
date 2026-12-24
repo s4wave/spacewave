@@ -84,7 +84,7 @@ function NoteReadError({ error, onRetry }: NoteReadErrorProps) {
       role="alert"
     >
       <span>Failed to load note</span>
-      <span className="text-foreground-alt/50 text-xs break-all">
+      <span className="text-foreground-alt/60 text-xs break-all">
         {error.message}
       </span>
       <button

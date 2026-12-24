@@ -105,7 +105,7 @@ export function CredentialProofInput({
               )}
             >
               <LuUpload className="text-foreground-alt size-3.5 shrink-0" />
-              <span className={cn(!pemFileName && 'text-foreground-alt/50')}>
+              <span className={cn(!pemFileName && 'text-foreground-alt/60')}>
                 {pemFileName ?? 'Choose .pem file'}
               </span>
             </button>

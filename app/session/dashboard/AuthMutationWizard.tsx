@@ -531,7 +531,7 @@ function StepIndicator({
                   ? 'text-brand'
                   : active
                     ? 'text-foreground'
-                    : 'text-foreground-alt/50',
+                    : 'text-foreground-alt/60',
               )}
             >
               {label}
@@ -786,7 +786,7 @@ function UnlockRow({
               if (e.key === 'Enter' && canUnlock) void handleUnlock()
             }}
             className={cn(
-              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-2.5 py-1.5 text-xs transition-colors outline-none',
+              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-2.5 py-1.5 text-xs transition-colors outline-none',
               'focus:border-brand/50',
             )}
           />
@@ -803,7 +803,7 @@ function UnlockRow({
             >
               <LuUpload className="text-foreground-alt size-3 shrink-0" />
               <span
-                className={cn(!cred.pemFileName && 'text-foreground-alt/50')}
+                className={cn(!cred.pemFileName && 'text-foreground-alt/60')}
               >
                 {cred.pemFileName ?? 'Choose .pem file'}
               </span>

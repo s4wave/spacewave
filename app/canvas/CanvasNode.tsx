@@ -387,7 +387,7 @@ function CanvasNodeContent({
 
   if (isCompact) {
     return (
-      <div className="text-foreground-alt/40 flex h-full items-center justify-center text-xs">
+      <div className="text-foreground-alt/60 flex h-full items-center justify-center text-xs">
         {node.type}
       </div>
     )

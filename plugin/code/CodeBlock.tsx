@@ -48,7 +48,7 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
           'opacity-0 group-hover/code:opacity-100',
           copied
             ? 'bg-brand/20 text-brand'
-            : 'bg-foreground/5 text-foreground-alt/40 hover:bg-foreground/10 hover:text-foreground-alt',
+            : 'bg-foreground/5 text-foreground-alt/60 hover:bg-foreground/10 hover:text-foreground-alt',
         )}
         title="Copy code"
       >

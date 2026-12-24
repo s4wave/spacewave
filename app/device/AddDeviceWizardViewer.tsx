@@ -1587,7 +1587,7 @@ function SpaceLinkApprovalPanel({
           onChange={(e) => onTicketChange(e.target.value)}
           placeholder="Paste the base64 ticket from spacewave device setup"
           disabled={busy}
-          className="border-foreground/10 bg-background/20 text-foreground placeholder:text-foreground-alt/40 focus-visible:border-brand/50 focus-visible:ring-brand/15 mt-2 min-h-24 w-full rounded-md border p-2 font-mono text-xs outline-none disabled:opacity-60"
+          className="border-foreground/10 bg-background/20 text-foreground placeholder:text-foreground-alt/60 focus-visible:border-brand/50 focus-visible:ring-brand/15 mt-2 min-h-24 w-full rounded-md border p-2 font-mono text-xs outline-none disabled:opacity-60"
         />
         {config.preview && (
           <div className="text-foreground-alt/60 mt-2 grid gap-1 text-xs">

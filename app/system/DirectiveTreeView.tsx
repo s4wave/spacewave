@@ -113,7 +113,7 @@ function TreeList({
   children: ReactNode
 }) {
   if (!count) {
-    return <p className="text-foreground-alt/50 px-4 py-3 text-xs">{empty}</p>
+    return <p className="text-foreground-alt/60 px-4 py-3 text-xs">{empty}</p>
   }
   return <ul className="divide-foreground/6 divide-y">{children}</ul>
 }
@@ -147,7 +147,7 @@ function OriginGroupRow({
         className="hover:bg-foreground/[0.03] focus-visible:bg-foreground/[0.04] flex w-full items-center gap-3 px-4 py-2 text-left text-xs outline-none"
       >
         <Chevron open={open} />
-        <span className="text-foreground-alt/50 shrink-0">{kind}</span>
+        <span className="text-foreground-alt/60 shrink-0">{kind}</span>
         <span className="text-foreground min-w-0 flex-1 truncate font-mono">
           {label}
         </span>
@@ -273,10 +273,10 @@ function DirectiveRowLabel({
         {args && <span className="text-foreground-alt/60"> {args}</span>}
       </span>
       {backLink && (
-        <span className="text-foreground-alt/50 shrink-0">back link</span>
+        <span className="text-foreground-alt/60 shrink-0">back link</span>
       )}
       {via && (
-        <span className="text-foreground-alt/50 hidden max-w-60 shrink-0 truncate font-mono @2xl:block">
+        <span className="text-foreground-alt/60 hidden max-w-60 shrink-0 truncate font-mono @2xl:block">
           via {via}
         </span>
       )}
@@ -289,7 +289,7 @@ function DirectiveRowLabel({
         </span>
       ))}
       {childCount > 0 && (
-        <span className="text-foreground-alt/50 w-8 shrink-0 text-right font-mono tabular-nums">
+        <span className="text-foreground-alt/60 w-8 shrink-0 text-right font-mono tabular-nums">
           {formatCount(childCount)}
         </span>
       )}

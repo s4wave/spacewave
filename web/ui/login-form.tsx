@@ -49,7 +49,7 @@ const dnsLabelRegex = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 const labelClassName = 'text-foreground-alt mb-1.5 block text-xs select-none'
 
 const inputClassName = cn(
-  'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50',
+  'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60',
   'w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none [@media(pointer:coarse)]:min-h-11',
   'focus:border-brand/50',
   'disabled:opacity-50',

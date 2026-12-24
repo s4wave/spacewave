@@ -98,7 +98,7 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
         <button
           type="button"
           onClick={goToHub}
-          className="text-foreground-alt/50 hover:text-foreground-alt mb-4 flex cursor-pointer items-center gap-1.5 text-xs transition-colors"
+          className="text-foreground-alt/60 hover:text-foreground-alt mb-4 flex cursor-pointer items-center gap-1.5 text-xs transition-colors"
         >
           <LuArrowLeft className="size-3" />
           All Documentation
@@ -177,7 +177,7 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
 
       {otherSites.length > 0 && (
         <div className="mt-10 border-t border-white/10 pt-6">
-          <h3 className="text-foreground-alt/50 mb-3 text-xs font-semibold tracking-widest uppercase">
+          <h3 className="text-foreground-alt/60 mb-3 text-xs font-semibold tracking-widest uppercase">
             Other Documentation
           </h3>
           <div className="flex flex-wrap gap-3">

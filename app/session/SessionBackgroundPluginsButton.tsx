@@ -160,7 +160,7 @@ function SessionBackgroundPluginsPopover({
           key={space.spaceId}
           className="border-foreground/8 space-y-1.5 border-t pt-2"
         >
-          <div className="text-foreground-alt/50 micro-text truncate font-medium tracking-widest uppercase">
+          <div className="text-foreground-alt/60 micro-text truncate font-medium tracking-widest uppercase">
             {space.name}
           </div>
           {space.plugins.map((entry) => {

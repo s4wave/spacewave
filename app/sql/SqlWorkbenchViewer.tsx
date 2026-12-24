@@ -332,7 +332,7 @@ function PinnedRow({ queryKey, onOpen, onUnpin }: PinnedRowProps) {
         aria-label={`Unpin ${name}`}
         title="Unpin"
         onClick={() => onUnpin(queryKey)}
-        className="text-foreground-alt/40 hover:text-foreground shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+        className="text-foreground-alt/60 hover:text-foreground shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <LuPinOff className="size-3.5" />
       </button>
@@ -385,7 +385,7 @@ function TabStrip({ tabs, activeTabId, onSelect, onClose }: TabStripProps) {
               type="button"
               aria-label={`Close ${tab.title || tab.objectKey || 'tab'}`}
               onClick={() => onClose(tab.tabId ?? '')}
-              className="text-foreground-alt/40 hover:text-foreground shrink-0"
+              className="text-foreground-alt/60 hover:text-foreground shrink-0"
             >
               <LuX className="size-3" />
             </button>

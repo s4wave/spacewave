@@ -218,7 +218,7 @@ function PinFields({
           onChange={(e) => onPinChange(e.target.value)}
           placeholder="Enter PIN"
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
+            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
             'focus:border-brand/50',
           )}
         />
@@ -237,7 +237,7 @@ function PinFields({
           onChange={(e) => onConfirmPinChange(e.target.value)}
           placeholder="Confirm PIN"
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
+            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
             'focus:border-brand/50',
             confirmPin.length > 0 &&
               pin !== confirmPin &&

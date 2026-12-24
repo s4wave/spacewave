@@ -67,7 +67,7 @@ export function KvKeyDetail({
         >
           {row.label}
         </span>
-        <span className="text-foreground-alt/50 shrink-0 text-xs whitespace-nowrap tabular-nums">
+        <span className="text-foreground-alt/60 shrink-0 text-xs whitespace-nowrap tabular-nums">
           {row.byteLength} B
         </span>
       </div>

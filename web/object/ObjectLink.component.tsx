@@ -135,7 +135,7 @@ function ObjectLinkPrimary({
           {missing ? displayLabel || 'Missing ref' : displayLabel}
         </span>
         {detail && !compact ? (
-          <span className="text-foreground-alt/50 block truncate text-xs leading-4">
+          <span className="text-foreground-alt/60 block truncate text-xs leading-4">
             {detail}
           </span>
         ) : null}

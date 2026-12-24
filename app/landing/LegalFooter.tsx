@@ -14,7 +14,7 @@ export function LegalFooter() {
   return (
     <footer className="relative z-10 mt-auto border-t border-white/10 px-4 py-6">
       <div className="mx-auto flex max-w-4xl flex-col items-center gap-3 sm:flex-row">
-        <p className="text-foreground-alt/50 text-xs">
+        <p className="text-foreground-alt/60 text-xs">
           &copy; 2018&ndash;2026{' '}
           <ExternalLink
             href="https://github.com/aperturerobotics"
@@ -27,43 +27,43 @@ export function LegalFooter() {
         <nav className="flex flex-wrap justify-center gap-x-4 gap-y-2 sm:ml-auto">
           <a
             href={tosHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Terms
           </a>
           <a
             href={privacyHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Privacy
           </a>
           <a
             href={dmcaHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             DMCA
           </a>
           <a
             href={pricingHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Pricing
           </a>
           <a
             href={downloadHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Download
           </a>
           <a
             href={licensesHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Licenses
           </a>
           <a
             href={blogHref}
-            className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground-alt text-xs transition-colors"
           >
             Blog
           </a>

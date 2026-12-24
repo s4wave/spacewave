@@ -284,7 +284,7 @@ function NativePackagesSection({
       description="Platform binaries unpacked for plugins on this device."
     >
       {nativePackages.length === 0 ? (
-        <p className="text-foreground-alt/50 text-xs">
+        <p className="text-foreground-alt/60 text-xs">
           No native packages on this device.
         </p>
       ) : (

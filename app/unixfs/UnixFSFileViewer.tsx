@@ -116,7 +116,7 @@ function BinaryFileViewer({ mimeType }: { mimeType: string }) {
               This file type can't be rendered inline. Download it to open in
               another app.
             </p>
-            <p className="text-foreground-alt/40 mt-1 font-mono text-xs">
+            <p className="text-foreground-alt/60 mt-1 font-mono text-xs">
               {mimeType}
             </p>
           </div>

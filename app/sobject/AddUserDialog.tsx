@@ -129,7 +129,7 @@ function getOrgMemberSecondaryLabel(member: OrgMemberInfo): string {
 
 /** inputClass styles the read-only and text inputs of the invite tabs. */
 const inputClass = cn(
-  'border-foreground/10 bg-background-card/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm font-mono outline-none transition-colors duration-150',
+  'border-foreground/10 bg-background-card/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm font-mono outline-none transition-colors duration-150',
   'focus:border-foreground/30',
 )
 
@@ -665,19 +665,19 @@ function OrgMembersTab({
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search org members…"
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border py-2 pr-3 pl-8 text-sm transition-colors outline-none',
+            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border py-2 pr-3 pl-8 text-sm transition-colors outline-none',
             'focus:border-foreground/40',
           )}
         />
       </div>
       <div className="max-h-48 space-y-0.5 overflow-y-auto">
         {loading && filtered.length === 0 && (
-          <p className="text-foreground-alt/50 py-2 text-center text-xs">
+          <p className="text-foreground-alt/60 py-2 text-center text-xs">
             Loading org members…
           </p>
         )}
         {!loading && filtered.length === 0 && (
-          <p className="text-foreground-alt/40 py-2 text-center text-xs">
+          <p className="text-foreground-alt/60 py-2 text-center text-xs">
             {search ? 'No matching members' : 'No org members'}
           </p>
         )}
@@ -705,11 +705,11 @@ function OrgMembersTab({
                   {primaryLabel}
                 </div>
                 {secondaryLabel && (
-                  <div className="text-foreground-alt/50 micro-ten truncate font-mono">
+                  <div className="text-foreground-alt/60 micro-ten truncate font-mono">
                     {secondaryLabel}
                   </div>
                 )}
-                <div className="text-foreground-alt/50 micro-ten">
+                <div className="text-foreground-alt/60 micro-ten">
                   {outcome ??
                     (member.roleId === 'org:owner' ? 'Owner' : 'Member')}
                 </div>

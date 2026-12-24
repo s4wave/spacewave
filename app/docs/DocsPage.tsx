@@ -42,7 +42,7 @@ const toolbarActionBase =
 
 // toolbarActionIdle is the resting color treatment shared by the header actions.
 const toolbarActionIdle =
-  'text-foreground-alt/40 hover:text-foreground-alt hover:bg-foreground/5'
+  'text-foreground-alt/60 hover:text-foreground-alt hover:bg-foreground/5'
 
 // DocsPage renders a single documentation page with markdown content.
 export function DocsPage({ doc, prevDoc, nextDoc }: DocsPageProps) {
@@ -91,7 +91,7 @@ export function DocsPage({ doc, prevDoc, nextDoc }: DocsPageProps) {
     <article>
       {/* Header bar: breadcrumb + utility actions */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="text-foreground-alt/50 flex min-w-0 flex-1 items-center gap-2 text-xs">
+        <div className="text-foreground-alt/60 flex min-w-0 flex-1 items-center gap-2 text-xs">
           <span className="hidden @2xl:inline">
             {siteLabels.get(doc.site) ?? doc.site}
           </span>
@@ -188,7 +188,7 @@ export function DocsPage({ doc, prevDoc, nextDoc }: DocsPageProps) {
               onClick={navigatePrev}
               className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition duration-200 @lg:p-5"
             >
-              <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+              <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                 <LuArrowLeft className="size-3 transition-transform duration-200 group-hover:-translate-x-0.5" />
                 Previous
               </span>
@@ -206,7 +206,7 @@ export function DocsPage({ doc, prevDoc, nextDoc }: DocsPageProps) {
               onClick={navigateNext}
               className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-end gap-1.5 rounded-xl border p-4 text-right transition duration-200 @lg:p-5"
             >
-              <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+              <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                 Next
                 <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
               </span>

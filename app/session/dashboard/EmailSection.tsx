@@ -112,10 +112,10 @@ export function EmailSection() {
   return (
     <SettingsSection title="Email">
       {loading && !emails && (
-        <p className="text-foreground-alt/40 text-xs">Loading emails…</p>
+        <p className="text-foreground-alt/60 text-xs">Loading emails…</p>
       )}
       {!loading && emails && emails.length === 0 && (
-        <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
+        <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
           <LuMail className="size-3.5 shrink-0" />
           <span>No email addresses yet</span>
         </div>
@@ -408,7 +408,7 @@ function EmailIdentity({
             </span>
           )}
         </div>
-        <div className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+        <div className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
           <span>{verified ? 'Verified' : 'Not yet verified'}</span>
           {source && (
             <>

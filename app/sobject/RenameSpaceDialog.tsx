@@ -92,7 +92,7 @@ export function RenameSpaceDialog({
   }, [canSubmit, onConfirm, trimmed, handleOpenChange])
 
   const inputClass = cn(
-    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 min-h-11 w-full rounded-md border px-3 py-2 text-sm outline-none transition-colors fine-pointer:min-h-0',
+    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 min-h-11 w-full rounded-md border px-3 py-2 text-sm outline-none transition-colors fine-pointer:min-h-0',
     'focus:border-brand/50',
   )
 

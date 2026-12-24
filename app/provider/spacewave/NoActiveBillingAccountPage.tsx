@@ -324,7 +324,7 @@ function BillingAccountRow({
           </span>
         </div>
         {account.lifecycleState && (
-          <div className="text-foreground-alt/50 micro-text select-none">
+          <div className="text-foreground-alt/60 micro-text select-none">
             {lifecycleStateLabel(account.lifecycleState)}
           </div>
         )}

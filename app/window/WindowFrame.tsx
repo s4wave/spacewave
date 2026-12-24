@@ -54,7 +54,7 @@ export function WindowFrame(props: IWindowFrameProps) {
         key="close"
         title="Close Window"
         onClick={props.onClose}
-        className="text-foreground-alt/50 hover:text-foreground text-xl focus:outline-none"
+        className="text-foreground-alt/60 hover:text-foreground text-xl focus:outline-none"
       >
         &times;
       </button>,

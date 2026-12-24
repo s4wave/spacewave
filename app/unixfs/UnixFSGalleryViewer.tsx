@@ -70,7 +70,7 @@ function GalleryTile({
             src={item.previewURL}
           />
         ) : (
-          <div className="text-foreground-alt/40 flex h-full w-full items-center justify-center">
+          <div className="text-foreground-alt/60 flex h-full w-full items-center justify-center">
             <LuImage aria-hidden className="size-8" />
           </div>
         )}

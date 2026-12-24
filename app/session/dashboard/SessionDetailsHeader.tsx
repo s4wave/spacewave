@@ -110,7 +110,7 @@ export function SessionDetailsHeaderActions({
 // on header hover, and always on a touch screen, which has no hover.
 export function PeerIdBadge({ peerId }: { peerId: string }): ReactNode {
   return (
-    <span className="border-foreground/8 bg-background-card/40 text-foreground-alt/45 ml-1 hidden max-w-36 min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-normal opacity-0 transition-opacity group-focus-within/header:opacity-100 group-hover/header:opacity-100 @4xl:flex [@media(pointer:coarse)]:opacity-100">
+    <span className="border-foreground/8 bg-background-card/40 text-foreground-alt/60 ml-1 hidden max-w-36 min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-normal opacity-0 transition-opacity group-focus-within/header:opacity-100 group-hover/header:opacity-100 @4xl:flex [@media(pointer:coarse)]:opacity-100">
       <MiddleEllipsis value={peerId} />
       <CopyButton
         text={peerId}

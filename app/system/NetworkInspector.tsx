@@ -55,7 +55,7 @@ export function NetworkInspector({
         description="Each link is one live connection between a local and a remote transport."
       >
         {peers.length === 0 ? (
-          <p className="text-foreground-alt/50 text-xs">
+          <p className="text-foreground-alt/60 text-xs">
             No peers are connected.
           </p>
         ) : (
@@ -77,7 +77,7 @@ export function NetworkInspector({
                     </span>
                   </div>
                   <table className="mt-1.5 w-full text-xs">
-                    <thead className="text-foreground-alt/50 text-left">
+                    <thead className="text-foreground-alt/60 text-left">
                       <tr>
                         <th className="py-1 pr-3 font-normal">Link</th>
                         <th className="py-1 pr-3 font-normal">Transport</th>

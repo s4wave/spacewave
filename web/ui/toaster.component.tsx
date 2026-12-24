@@ -18,7 +18,7 @@ function Toaster({ ...props }: ToasterProps) {
           title:
             'group-[.toast]:!text-xs group-[.toast]:!font-medium group-[.toast]:!leading-snug',
           description:
-            'group-[.toast]:!micro-text group-[.toast]:!leading-snug group-[.toast]:!text-foreground-alt/50',
+            'group-[.toast]:!micro-text group-[.toast]:!leading-snug group-[.toast]:!text-foreground-alt/60',
           content: 'group-[.toast]:!gap-0.5',
           icon: 'group-[.toast]:!h-3.5 group-[.toast]:!w-3.5 group-[.toast]:text-brand group-[.toast]:[&>svg]:!h-3.5 group-[.toast]:[&>svg]:!w-3.5',
           closeButton:

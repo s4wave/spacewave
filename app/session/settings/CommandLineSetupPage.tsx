@@ -846,7 +846,7 @@ function StatusDot({
           ? 'text-destructive'
           : tone === 'warning'
             ? 'text-warning'
-            : 'text-foreground-alt/40'
+            : 'text-foreground-alt/60'
   return (
     <LuCircle
       className={cn('h-2.5 w-2.5 shrink-0 fill-current', cls)}

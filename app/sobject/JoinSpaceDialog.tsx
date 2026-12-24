@@ -341,14 +341,14 @@ function JoinInviteField({
         aria-invalid={state.phase === 'error'}
         aria-describedby={`${inputId}-guidance${state.error ? ` ${inputId}-error` : ''}`}
         className={cn(
-          'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
+          'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
           'focus:border-brand/50 focus:ring-brand/20 focus:ring-2',
           'disabled:opacity-50',
         )}
       />
       <p
         id={`${inputId}-guidance`}
-        className="text-foreground-alt/50 mt-2 flex items-start gap-1.5 text-xs leading-relaxed"
+        className="text-foreground-alt/60 mt-2 flex items-start gap-1.5 text-xs leading-relaxed"
       >
         <LuShieldCheck className="mt-0.5 size-3.5 shrink-0" />
         The invite determines which Space you can access. It does not link
@@ -391,7 +391,7 @@ function JoinServerField({
           placeholder="100.64.0.1:4101"
           disabled={busy || state.phase === 'enrolled'}
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
+            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
             'focus:border-brand/50 focus:ring-brand/20 focus:ring-2',
             'disabled:opacity-50',
           )}

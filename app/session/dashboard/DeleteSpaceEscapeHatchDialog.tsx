@@ -575,7 +575,7 @@ interface SelectedSpaceSummaryProps {
 function SelectedSpaceSummary({ space, health }: SelectedSpaceSummaryProps) {
   return (
     <div className="border-foreground/8 bg-background-card/30 rounded-lg border px-3 py-2.5">
-      <div className="text-foreground-alt/50 micro-fine font-medium tracking-widest uppercase select-none">
+      <div className="text-foreground-alt/60 micro-fine font-medium tracking-widest uppercase select-none">
         Space
       </div>
       <div className="text-foreground mt-0.5 truncate text-sm font-medium">

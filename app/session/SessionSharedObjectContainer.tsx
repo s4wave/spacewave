@@ -664,7 +664,7 @@ function RemediationPanel({
         />
       ) : null}
       {selectedAction ? (
-        <p className="text-foreground-alt/55 micro-seven mt-2.5">
+        <p className="text-foreground-alt/60 micro-seven mt-2.5">
           {selectedAction === 'repair'
             ? 'Repair is selected for this broken shared object.'
             : 'Reinitialize is selected for this broken shared object.'}

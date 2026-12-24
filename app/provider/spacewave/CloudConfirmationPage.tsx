@@ -282,7 +282,7 @@ export function FeatureGrid({
 // PageFooter renders the bottom attribution and legal links.
 export function PageFooter() {
   return (
-    <p className="text-foreground-alt/40 pt-4 pb-2 text-center text-xs">
+    <p className="text-foreground-alt/60 pt-4 pb-2 text-center text-xs">
       <span className="block">
         Spacewave Cloud by{' '}
         <a

@@ -20,7 +20,7 @@ export function ResourceErrorsTab() {
 
   if (errorResources.length === 0) {
     return (
-      <div className="text-foreground-alt/50 flex flex-1 items-center justify-center gap-1.5 p-4 text-xs">
+      <div className="text-foreground-alt/60 flex flex-1 items-center justify-center gap-1.5 p-4 text-xs">
         <RiErrorWarningLine className="size-3.5 opacity-50" />
         <span>No errors</span>
       </div>

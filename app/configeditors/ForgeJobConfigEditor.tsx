@@ -152,7 +152,7 @@ export function ForgeJobConfigEditor({
                 <span className="text-foreground block truncate text-xs font-medium">
                   {cluster.name}
                 </span>
-                <span className="text-foreground-alt/50 block truncate text-xs">
+                <span className="text-foreground-alt/60 block truncate text-xs">
                   {cluster.key}
                 </span>
               </span>

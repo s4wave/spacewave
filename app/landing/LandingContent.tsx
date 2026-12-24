@@ -1131,7 +1131,7 @@ function ArchitectureStackDiagram() {
                     </div>
                     <div
                       className={cn(
-                        'landing-stack-delay border-brand/15 text-brand/60 flex items-center gap-1 rounded-full border px-2 py-0.5 micro-fine font-medium transition duration-500',
+                        'landing-stack-delay border-brand/15 text-brand/70 flex items-center gap-1 rounded-full border px-2 py-0.5 micro-fine font-medium transition duration-500',
                         visible ? 'opacity-100' : 'opacity-0',
                       )}
                       style={{
@@ -1157,7 +1157,7 @@ function ArchitectureStackDiagram() {
                   <span className="text-foreground-alt text-xs font-medium">
                     {layer.name}
                   </span>
-                  <span className="text-foreground-alt/50 micro-text">
+                  <span className="text-foreground-alt/60 micro-text">
                     {layer.desc}
                   </span>
                 </div>

@@ -175,7 +175,7 @@ export function SqlResultGrid({
             <tr className="border-foreground/8 border-b">
               <th
                 aria-label="Row number"
-                className="text-foreground-alt/40 w-10 px-2 py-1.5 text-right font-medium tabular-nums"
+                className="text-foreground-alt/60 w-10 px-2 py-1.5 text-right font-medium tabular-nums"
               >
                 #
               </th>
@@ -200,7 +200,7 @@ export function SqlResultGrid({
                 key={safePage * PAGE_SIZE + rowIndex}
                 className="border-foreground/5 hover:bg-foreground/5 border-b"
               >
-                <td className="text-foreground-alt/40 px-2 py-1 text-right tabular-nums">
+                <td className="text-foreground-alt/60 px-2 py-1 text-right tabular-nums">
                   {safePage * PAGE_SIZE + rowIndex + 1}
                 </td>
                 {data.columns.map((_column, colIndex) => {
@@ -211,7 +211,7 @@ export function SqlResultGrid({
                       key={colIndex}
                       className={cn(
                         'text-foreground max-w-md truncate px-3 py-1 font-mono',
-                        isNull && 'text-foreground-alt/40 italic',
+                        isNull && 'text-foreground-alt/60 italic',
                       )}
                       title={formatCell(value)}
                     >

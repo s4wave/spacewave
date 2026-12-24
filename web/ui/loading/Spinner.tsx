@@ -19,7 +19,7 @@ const spinnerVariants = cva('', {
       default: '',
       foreground: 'text-foreground',
       muted: 'text-foreground-alt',
-      subtle: 'text-foreground-alt/40',
+      subtle: 'text-foreground-alt/60',
       brand: 'text-brand',
       destructive: 'text-destructive',
       success: 'text-success',

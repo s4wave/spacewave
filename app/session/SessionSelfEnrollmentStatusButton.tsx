@@ -213,7 +213,7 @@ function FailedSpacesList({
 
   return (
     <div className="border-foreground/8 space-y-1.5 border-t pt-2">
-      <div className="text-foreground-alt/50 micro-text font-medium tracking-widest uppercase">
+      <div className="text-foreground-alt/60 micro-text font-medium tracking-widest uppercase">
         Failed spaces
       </div>
       {failures.slice(0, 3).map((failure) => (

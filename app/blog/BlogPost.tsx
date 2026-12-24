@@ -62,7 +62,7 @@ export function BlogPostPage({ post, prevPost, nextPost }: BlogPostPageProps) {
         {/* Post header */}
         <header className="mb-8">
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <time className="text-foreground-alt/50 text-xs tabular-nums">
+            <time className="text-foreground-alt/60 text-xs tabular-nums">
               {post.date}
             </time>
             <span className="text-foreground-alt/20 text-xs">/</span>
@@ -73,7 +73,7 @@ export function BlogPostPage({ post, prevPost, nextPost }: BlogPostPageProps) {
               href={`${GITHUB_REPO_URL}/blob/master/app/blog/posts/${post.date.slice(0, 4)}-${post.date.slice(5, 7)}-${post.date.slice(8, 10)}-${post.slug}.md`}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-foreground-alt/40 hover:text-foreground-alt ml-auto flex items-center gap-1.5 text-xs transition-colors"
+              className="text-foreground-alt/60 hover:text-foreground-alt ml-auto flex items-center gap-1.5 text-xs transition-colors"
               title="View source on GitHub"
             >
               <LuGithub className="size-3.5" />
@@ -118,7 +118,7 @@ export function BlogPostPage({ post, prevPost, nextPost }: BlogPostPageProps) {
                 onClick={navigatePrev}
                 className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-5 text-left transition duration-200"
               >
-                <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+                <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                   <LuArrowLeft className="size-3 transition-transform duration-200 group-hover:-translate-x-0.5" />
                   Previous
                 </span>
@@ -136,7 +136,7 @@ export function BlogPostPage({ post, prevPost, nextPost }: BlogPostPageProps) {
                 onClick={navigateNext}
                 className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-end gap-1.5 rounded-xl border p-5 text-right transition duration-200"
               >
-                <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+                <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                   Next
                   <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </span>

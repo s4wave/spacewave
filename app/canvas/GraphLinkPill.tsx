@@ -27,7 +27,7 @@ function GraphLinkBadges({ edge }: GraphLinkBadgesProps) {
   return (
     <>
       {edge.protected && (
-        <span className="border-foreground/8 bg-foreground/5 text-foreground-alt/50 rounded px-1 py-0.5">
+        <span className="border-foreground/8 bg-foreground/5 text-foreground-alt/60 rounded px-1 py-0.5">
           protected
         </span>
       )}
@@ -37,7 +37,7 @@ function GraphLinkBadges({ edge }: GraphLinkBadgesProps) {
         </span>
       )}
       {edge.hiddenCount > 0 && (
-        <span className="border-foreground/8 bg-foreground/5 text-foreground-alt/50 rounded px-1 py-0.5">
+        <span className="border-foreground/8 bg-foreground/5 text-foreground-alt/60 rounded px-1 py-0.5">
           hidden {edge.hiddenCount}
         </span>
       )}
@@ -71,13 +71,13 @@ export function GraphLinkPill({
             : edge.linkedObjectLabel
         }
       >
-        <span className="text-brand/60 font-medium">{edge.predicate}</span>
+        <span className="text-brand/70 font-medium">{edge.predicate}</span>
         <span className="text-foreground-alt/30">/</span>
         <span className="max-w-24 truncate font-medium">
           {edge.linkedObjectLabel}
         </span>
         {edge.linkedObjectTypeLabel && (
-          <span className="text-foreground-alt/50 max-w-20 truncate">
+          <span className="text-foreground-alt/60 max-w-20 truncate">
             {edge.linkedObjectTypeLabel}
           </span>
         )}

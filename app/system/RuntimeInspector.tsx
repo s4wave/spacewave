@@ -105,7 +105,7 @@ export function RuntimeInspector({
               )}
             >
               {tab.label}
-              <span className="text-foreground-alt/50 font-mono tabular-nums">
+              <span className="text-foreground-alt/60 font-mono tabular-nums">
                 {tab.count == null ? '…' : formatCount(tab.count)}
               </span>
             </button>
@@ -123,7 +123,7 @@ export function RuntimeInspector({
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             placeholder="Filter by id, name, or state"
-            className="text-foreground placeholder:text-foreground-alt/45 min-w-0 flex-1 bg-transparent text-xs outline-none"
+            className="text-foreground placeholder:text-foreground-alt/60 min-w-0 flex-1 bg-transparent text-xs outline-none"
           />
         </label>
       </div>
@@ -290,7 +290,7 @@ function ControllerRow({ group }: { group: ControllerGroup }) {
       <span className="text-foreground min-w-0 flex-1 truncate font-mono">
         {controller.id}
         {count > 1 && (
-          <span className="text-foreground-alt/50"> ×{formatCount(count)}</span>
+          <span className="text-foreground-alt/60"> ×{formatCount(count)}</span>
         )}
       </span>
       {controller.description && (
@@ -298,7 +298,7 @@ function ControllerRow({ group }: { group: ControllerGroup }) {
           {controller.description}
         </span>
       )}
-      <span className="text-foreground-alt/50 shrink-0 font-mono tabular-nums">
+      <span className="text-foreground-alt/60 shrink-0 font-mono tabular-nums">
         {controller.version}
       </span>
     </>
@@ -336,7 +336,7 @@ function StoreRow({ store, depth }: { store: StoreInfo; depth: number }) {
         style={{ '--tree-depth': depth }}
         className="directive-tree-indent flex items-center gap-3 py-1.5 pr-4 text-xs"
       >
-        <span className="text-foreground-alt/50 w-12 shrink-0 truncate">
+        <span className="text-foreground-alt/60 w-12 shrink-0 truncate">
           {store.label || 'store'}
         </span>
         <span className="text-foreground min-w-0 flex-1 truncate font-mono">
@@ -382,13 +382,13 @@ function Listing({
 }) {
   if (loading) {
     return (
-      <p className="text-foreground-alt/50 px-4 py-3 text-xs">
+      <p className="text-foreground-alt/60 px-4 py-3 text-xs">
         Reading the runtime…
       </p>
     )
   }
   if (!count) {
-    return <p className="text-foreground-alt/50 px-4 py-3 text-xs">{empty}</p>
+    return <p className="text-foreground-alt/60 px-4 py-3 text-xs">{empty}</p>
   }
   return <ul className="divide-foreground/6 divide-y">{children}</ul>
 }
@@ -478,7 +478,7 @@ function PluginRow({ plugin }: { plugin: PluginView }) {
         <span className="text-foreground min-w-0 flex-1 truncate font-mono">
           {plugin.id || 'unknown'}
           {plugin.instanceKey && (
-            <span className="text-foreground-alt/50">
+            <span className="text-foreground-alt/60">
               {' '}
               {plugin.instanceKey}
             </span>
@@ -716,7 +716,7 @@ function DirectiveToolbar({
         </label>
       )}
       {layout === 'tree' && (
-        <span className="text-foreground-alt/50 ml-auto">
+        <span className="text-foreground-alt/60 ml-auto">
           {unlinked
             ? `${formatCount(unlinked)} without an origin`
             : 'Every directive has an origin'}

@@ -11,7 +11,7 @@ function logLevelColor(level: string): string {
     case 'warn':
       return 'text-warning'
     case 'debug':
-      return 'text-foreground-alt/50'
+      return 'text-foreground-alt/60'
     default:
       return 'text-foreground'
   }

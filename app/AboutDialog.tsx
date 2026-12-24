@@ -43,7 +43,7 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
           <AppLogo className="mb-4 size-20" alt="Spacewave" />
           <h2 className="text-xl font-semibold tracking-tight">Spacewave</h2>
           {buildInfo.runtimeLabel && (
-            <p className="text-foreground-alt/40 mt-1 text-xs">
+            <p className="text-foreground-alt/60 mt-1 text-xs">
               {buildInfo.runtimeLabel}
             </p>
           )}
@@ -96,7 +96,7 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
               }
               className="bg-muted/30 border-border block cursor-pointer border-t px-6 py-3 text-center"
             >
-              <p className="text-foreground-alt/50 text-xs">
+              <p className="text-foreground-alt/60 text-xs">
                 Created by Christian Stewart
               </p>
             </button>

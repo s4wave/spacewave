@@ -154,7 +154,7 @@ export function BlogCta() {
                       placeholder="your@email.com"
                       required
                       disabled={formState === 'submitting'}
-                      className="border-foreground/10 bg-background-dark/60 text-foreground placeholder:text-foreground-alt/30 focus:border-brand/40 focus:ring-brand/20 min-w-0 flex-1 rounded-md border px-4 py-2.5 text-sm transition-colors outline-none focus:ring-1 disabled:opacity-50"
+                      className="border-foreground/10 bg-background-dark/60 text-foreground placeholder:text-foreground-alt/60 focus:border-brand/40 focus:ring-brand/20 min-w-0 flex-1 rounded-md border px-4 py-2.5 text-sm transition-colors outline-none focus:ring-1 disabled:opacity-50"
                     />
                     <button
                       type="submit"

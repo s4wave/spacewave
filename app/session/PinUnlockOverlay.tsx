@@ -140,7 +140,7 @@ export function PinUnlockOverlay({
                     placeholder="PIN"
                     disabled={unlocking}
                     className={cn(
-                      'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-center text-lg tracking-widest transition-colors outline-none',
+                      'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-center text-lg tracking-widest transition-colors outline-none',
                       'focus:border-brand/50',
                       error && 'border-destructive/50',
                       'disabled:opacity-50',

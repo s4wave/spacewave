@@ -263,7 +263,7 @@ export function Community() {
         <span className="text-foreground-alt tracking-brand-wide mb-2 block text-center text-xs font-semibold uppercase">
           Built with open source
         </span>
-        <p className="text-foreground-alt/50 mb-4 text-center text-xs">
+        <p className="text-foreground-alt/60 mb-4 text-center text-xs">
           {ossStats.total} packages &middot; {ossStats.goCount} Go &middot;{' '}
           {ossStats.jsCount} JS &middot; {ossStats.uniqueLicenses} license types
         </p>
@@ -276,7 +276,7 @@ export function Community() {
                 'flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-all duration-150',
                 showDev
                   ? 'border-brand/30 bg-brand/10 text-brand'
-                  : 'border-foreground/10 text-foreground-alt/50 hover:border-foreground/20',
+                  : 'border-foreground/10 text-foreground-alt/60 hover:border-foreground/20',
               )}
             >
               <span
@@ -299,11 +299,11 @@ export function Community() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter packages…"
-            className="border-foreground/10 bg-background-card/30 text-foreground placeholder:text-foreground-alt/30 focus:border-brand/50 w-full rounded-lg border py-2 pr-3 pl-9 text-xs transition-colors outline-none"
+            className="border-foreground/10 bg-background-card/30 text-foreground placeholder:text-foreground-alt/60 focus:border-brand/50 w-full rounded-lg border py-2 pr-3 pl-9 text-xs transition-colors outline-none"
           />
         </div>
         {ossGroups.length === 0 ? (
-          <div className="text-foreground-alt/40 py-8 text-center text-xs">
+          <div className="text-foreground-alt/60 py-8 text-center text-xs">
             No packages match &ldquo;{search}&rdquo;
           </div>
         ) : (
@@ -321,7 +321,7 @@ export function Community() {
                   >
                     {category.id === 'internal' ? 'Our Stack' : category.label}
                   </h3>
-                  <span className="text-foreground-alt/40 text-xs">
+                  <span className="text-foreground-alt/60 text-xs">
                     {entries.length}
                   </span>
                 </div>
@@ -374,31 +374,31 @@ export function Community() {
                           )}
                           <span
                             title={entry.version}
-                            className="text-foreground-alt/40 micro-fine max-w-28 truncate"
+                            className="text-foreground-alt/60 micro-fine max-w-28 truncate"
                           >
                             {entry.version}
                           </span>
                         </div>
                         <div className="ml-auto flex shrink-0 gap-1">
-                          <span className="border-foreground/8 text-foreground-alt/50 micro-fine rounded-full border px-2 py-0.5 font-medium">
+                          <span className="border-foreground/8 text-foreground-alt/60 micro-fine rounded-full border px-2 py-0.5 font-medium">
                             {entry.spdx}
                           </span>
                           {(entry.source === 'go' ||
                             entry.source === 'both') && (
-                            <span className="micro-fine rounded-full border border-cyan-500/15 px-2 py-0.5 font-medium text-cyan-400/60">
+                            <span className="micro-fine rounded-full border border-cyan-500/15 px-2 py-0.5 font-medium text-cyan-400/70">
                               Go
                             </span>
                           )}
                           {(entry.source === 'js' ||
                             entry.source === 'both') && (
-                            <span className="micro-fine rounded-full border border-yellow-500/15 px-2 py-0.5 font-medium text-yellow-400/60">
+                            <span className="micro-fine rounded-full border border-yellow-500/15 px-2 py-0.5 font-medium text-yellow-400/70">
                               JS
                             </span>
                           )}
                         </div>
                       </div>
                       {entry.purpose && (
-                        <p className="text-foreground-alt/50 micro-text leading-relaxed">
+                        <p className="text-foreground-alt/60 micro-text leading-relaxed">
                           {entry.purpose}
                         </p>
                       )}
@@ -409,11 +409,11 @@ export function Community() {
             ))}
           </div>
         )}
-        <p className="text-foreground-alt/40 mt-8 text-center text-xs">
+        <p className="text-foreground-alt/60 mt-8 text-center text-xs">
           Full license texts available at{' '}
           <a
             href={licensesHref}
-            className="text-brand/60 hover:text-brand underline transition-colors"
+            className="text-brand/70 hover:text-brand underline transition-colors"
           >
             /licenses
           </a>
@@ -441,7 +441,7 @@ export function Community() {
 
       {/* Footer */}
       <footer className="pb-8 text-center">
-        <p className="text-foreground-alt/50 text-xs">
+        <p className="text-foreground-alt/60 text-xs">
           © 2018–2026 Aperture Robotics, LLC. and contributors
         </p>
       </footer>

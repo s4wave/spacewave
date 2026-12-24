@@ -160,12 +160,12 @@ function AuthMethodsSectionContent({
         }
       >
         {authMethodsResource.loading && (
-          <p className="text-foreground-alt/40 text-xs">
+          <p className="text-foreground-alt/60 text-xs">
             Loading auth methods…
           </p>
         )}
         {!authMethodsResource.loading && authMethods.length === 0 && (
-          <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
+          <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
             <LuKey className="size-3.5 shrink-0" />
             <span>No auth methods found</span>
           </div>
@@ -284,9 +284,9 @@ function AuthMethodRow({
         <div className="min-w-0 flex-1">
           <p className="text-foreground text-sm font-medium">{label}</p>
           {secondary && (
-            <p className="text-foreground-alt/50 text-xs">{secondary}</p>
+            <p className="text-foreground-alt/60 text-xs">{secondary}</p>
           )}
-          <p className="text-foreground-alt/50 font-mono text-xs">
+          <p className="text-foreground-alt/60 font-mono text-xs">
             {truncatePeerId(peerId)}
           </p>
         </div>

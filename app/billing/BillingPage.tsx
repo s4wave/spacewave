@@ -176,7 +176,7 @@ function BillingTitle({
                 if (e.key === 'Escape') handleRenameCancel()
               }}
               className={cn(
-                'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 min-w-0 flex-1 rounded-md border px-2 py-1 text-sm transition-colors outline-none',
+                'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 min-w-0 flex-1 rounded-md border px-2 py-1 text-sm transition-colors outline-none',
                 'focus:border-brand/50',
               )}
               placeholder="Billing account name"
@@ -262,7 +262,7 @@ function BillingStatusRow({ billing }: { billing: BillingAccountInfo }) {
           {statusLabel(status)}
         </span>
         {intLabel && (
-          <span className="text-foreground-alt/50 text-xs">{intLabel}</span>
+          <span className="text-foreground-alt/60 text-xs">{intLabel}</span>
         )}
         {renewalText && (
           <span

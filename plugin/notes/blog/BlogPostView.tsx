@@ -54,7 +54,7 @@ export function BlogPostView({
       {/* Post header */}
       <header className="mb-8">
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <time className="text-foreground-alt/50 text-xs tabular-nums">
+          <time className="text-foreground-alt/60 text-xs tabular-nums">
             {post.date}
           </time>
           <span className="text-foreground-alt/20 text-xs">/</span>
@@ -86,7 +86,7 @@ export function BlogPostView({
               onClick={navigatePrev}
               className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-5 text-left transition duration-200"
             >
-              <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+              <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                 <LuArrowLeft className="size-3 transition-transform duration-200 group-hover:-translate-x-0.5" />
                 Previous
               </span>
@@ -104,7 +104,7 @@ export function BlogPostView({
               onClick={navigateNext}
               className="border-foreground/6 hover:border-foreground/12 hover:bg-background-card/30 group flex cursor-pointer flex-col items-end gap-1.5 rounded-xl border p-5 text-right transition duration-200"
             >
-              <span className="text-foreground-alt/50 flex items-center gap-1.5 text-xs">
+              <span className="text-foreground-alt/60 flex items-center gap-1.5 text-xs">
                 Next
                 <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
               </span>
@@ -146,7 +146,7 @@ function AuthorDisplay({ slug, registry }: AuthorDisplayProps) {
           {author.name}
         </span>
         {author.bio && (
-          <span className="text-foreground-alt/50 text-xs">{author.bio}</span>
+          <span className="text-foreground-alt/60 text-xs">{author.bio}</span>
         )}
       </div>
     </div>

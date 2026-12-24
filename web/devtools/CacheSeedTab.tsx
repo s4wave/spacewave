@@ -93,7 +93,7 @@ export function CacheSeedTab({ rootResource }: CacheSeedTabProps) {
 
   if (entries.length === 0) {
     return (
-      <div className="text-foreground-alt/50 flex flex-1 items-center justify-center p-4 text-xs">
+      <div className="text-foreground-alt/60 flex flex-1 items-center justify-center p-4 text-xs">
         Waiting for cache-seed entries…
       </div>
     )

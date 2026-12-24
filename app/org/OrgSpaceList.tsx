@@ -9,7 +9,7 @@ export function OrgSpaceList(props: { orgId: string; spaces: OrgSpaceInfo[] }) {
   return (
     <div className="space-y-1">
       {props.spaces.length === 0 && (
-        <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
+        <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
           <LuBox className="size-3.5 shrink-0" />
           <span>No spaces yet.</span>
         </div>

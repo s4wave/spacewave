@@ -95,7 +95,7 @@ export function ReleaseCard({
         {release.releaseUrl && (
           <ExternalLink
             href={release.releaseUrl}
-            className="text-foreground-alt/50 hover:text-foreground shrink-0 transition-colors"
+            className="text-foreground-alt/60 hover:text-foreground shrink-0 transition-colors"
             title="View release"
           >
             <LuGithub className="size-5" />

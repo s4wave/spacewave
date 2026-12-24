@@ -70,7 +70,7 @@ export function TransferResourceDialog(props: {
   ])
 
   const inputClass = cn(
-    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none appearance-none pr-8',
+    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none appearance-none pr-8',
     'focus:border-brand/50',
   )
 

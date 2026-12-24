@@ -98,7 +98,7 @@ export function SSOUnlockCard(props: SSOUnlockCardProps) {
             {pinError ? (
               <p className="text-destructive text-xs">{pinError}</p>
             ) : (
-              <p className="text-foreground-alt/50 text-xs">
+              <p className="text-foreground-alt/60 text-xs">
                 The PIN you set when this account was created.
               </p>
             )}

@@ -222,7 +222,7 @@ function DashboardNav() {
       {links.map((link, i) => (
         <span key={link.text} className="flex items-center">
           {i > 0 && (
-            <span className="text-foreground-alt/30 text-metadata px-1 [@media(pointer:coarse)]:hidden">
+            <span className="text-foreground-alt/60 text-metadata px-1 [@media(pointer:coarse)]:hidden">
               ·
             </span>
           )}
@@ -240,7 +240,7 @@ function NavLink({ text, onClick }: { text: string; onClick?: () => void }) {
     <button
       type="button"
       onClick={handleNavSelect}
-      className="text-foreground-alt/40 hover:text-foreground-alt [@media(pointer:coarse)]:text-foreground-alt/70 bg-transparent px-2 py-1 text-xs font-medium tracking-wide whitespace-nowrap uppercase transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      className="text-foreground-alt/60 hover:text-foreground-alt [@media(pointer:coarse)]:text-foreground-alt/70 bg-transparent px-2 py-1 text-xs font-medium tracking-wide whitespace-nowrap uppercase transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
     >
       {text}
     </button>
@@ -433,7 +433,7 @@ function InlineSecureAccountSection(props: {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   className={cn(
-                    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+                    'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
                     'focus:border-brand/50',
                   )}
                 />
@@ -521,7 +521,7 @@ function InlineSecureAccountSection(props: {
                       }
                       placeholder="Enter PIN"
                       className={cn(
-                        'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+                        'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
                         'focus:border-brand/50',
                       )}
                     />
@@ -545,7 +545,7 @@ function InlineSecureAccountSection(props: {
                       }
                       placeholder="Confirm PIN"
                       className={cn(
-                        'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+                        'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
                         'focus:border-brand/50',
                         lock.confirmPin.length > 0 &&
                           lock.pin !== lock.confirmPin &&
@@ -640,7 +640,7 @@ function CreateOrgSection() {
             placeholder="Organization name"
             aria-label="Organization name"
             className={cn(
-              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
+              'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
               'focus:border-brand/50',
             )}
           />
@@ -852,7 +852,7 @@ function DashboardSpaceGroups({
           variant="compact"
         >
           {spaces.length === 0 ? (
-            <div className="text-foreground-alt/40 px-2 py-3 text-center text-xs">
+            <div className="text-foreground-alt/60 px-2 py-3 text-center text-xs">
               No spaces yet
             </div>
           ) : (
@@ -1098,7 +1098,7 @@ function SectionHeading(props: {
     <>
       {props.label}
       {props.count !== undefined && props.count > 0 && (
-        <span className="text-foreground-alt/40 ml-1.5 font-normal">
+        <span className="text-foreground-alt/60 ml-1.5 font-normal">
           {props.count}
         </span>
       )}
@@ -1211,7 +1211,7 @@ function DashboardItem({
             {label}
           </div>
           {orgName && (
-            <span className="bg-foreground/8 text-foreground-alt/50 shrink-0 rounded px-1 py-0.5 text-xs leading-none font-medium">
+            <span className="bg-foreground/8 text-foreground-alt/60 shrink-0 rounded px-1 py-0.5 text-xs leading-none font-medium">
               {orgName}
             </span>
           )}
@@ -1226,7 +1226,7 @@ function DashboardItem({
             )}
             {identifier && (
               <span
-                className="text-foreground-alt/40 max-w-28 truncate font-mono text-xs"
+                className="text-foreground-alt/60 max-w-28 truncate font-mono text-xs"
                 title={identifier}
               >
                 {identifier}

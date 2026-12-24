@@ -285,7 +285,7 @@ function InvitesSection({
 }) {
   return (
     <div className={cn(bordered && 'border-foreground/6 mt-2 border-t pt-2')}>
-      <div className="text-foreground-alt/50 micro-text mb-1 font-medium tracking-wider uppercase">
+      <div className="text-foreground-alt/60 micro-text mb-1 font-medium tracking-wider uppercase">
         Invites
       </div>
       <div className="space-y-1">
@@ -320,7 +320,7 @@ function PendingRequestsSection({
 }) {
   return (
     <div className={cn(bordered && 'border-foreground/6 mt-2 border-t pt-2')}>
-      <div className="text-foreground-alt/50 micro-text mb-1 font-medium tracking-wider uppercase">
+      <div className="text-foreground-alt/60 micro-text mb-1 font-medium tracking-wider uppercase">
         Pending Requests
       </div>
       {entries.length > 0 ? (
@@ -337,7 +337,7 @@ function PendingRequestsSection({
         </div>
       ) : (
         <div
-          className="text-foreground-alt/40 px-1 py-0.5 text-xs"
+          className="text-foreground-alt/60 px-1 py-0.5 text-xs"
           data-testid="pending-request-empty"
         >
           No pending requests yet
@@ -445,7 +445,7 @@ export function SpaceMembersPanelView({
       )}
 
       {empty && (
-        <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
+        <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
           <LuUsers className="size-3.5 shrink-0" />
           <span>No users added yet</span>
         </div>
@@ -634,17 +634,17 @@ function InviteRow(props: {
       <span className="text-foreground-alt/60 min-w-0 flex-1 truncate font-mono text-xs">
         {truncatePeerId(inv.inviteId ?? '')}
       </span>
-      <span className="text-foreground-alt/40 text-xs">
+      <span className="text-foreground-alt/60 text-xs">
         {roleName(inv.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN)}
       </span>
-      <span className="text-foreground-alt/30 text-xs">{usageText}</span>
+      <span className="text-foreground-alt/60 text-xs">{usageText}</span>
       {props.canRevoke && (
         <button
           type="button"
           aria-label="Revoke invite"
           onClick={props.onRevoke}
           disabled={props.revoking}
-          className="text-foreground-alt/40 hover:text-destructive cursor-pointer transition-colors disabled:opacity-50"
+          className="text-foreground-alt/60 hover:text-destructive cursor-pointer transition-colors disabled:opacity-50"
         >
           {props.revoking ? (
             <Spinner size="sm" />
@@ -677,13 +677,13 @@ function PendingRequestRow(props: {
           {primaryLabel}
         </div>
         {secondaryLabel && (
-          <div className="text-foreground-alt/50 truncate font-mono text-xs">
+          <div className="text-foreground-alt/60 truncate font-mono text-xs">
             {secondaryLabel}
           </div>
         )}
       </div>
       {inviteLabel && (
-        <span className="text-foreground-alt/40 text-xs">{inviteLabel}</span>
+        <span className="text-foreground-alt/60 text-xs">{inviteLabel}</span>
       )}
       {props.processing ? (
         <Spinner size="sm" variant="subtle" />
@@ -693,7 +693,7 @@ function PendingRequestRow(props: {
             type="button"
             aria-label="Accept join request"
             onClick={props.onAccept}
-            className="text-foreground-alt/40 cursor-pointer transition-colors hover:text-green-500"
+            className="text-foreground-alt/60 cursor-pointer transition-colors hover:text-green-500"
           >
             <LuCheck aria-hidden className="size-3" />
           </button>
@@ -701,7 +701,7 @@ function PendingRequestRow(props: {
             type="button"
             aria-label="Reject join request"
             onClick={props.onReject}
-            className="text-foreground-alt/40 hover:text-destructive cursor-pointer transition-colors"
+            className="text-foreground-alt/60 hover:text-destructive cursor-pointer transition-colors"
           >
             <LuX aria-hidden className="size-3" />
           </button>

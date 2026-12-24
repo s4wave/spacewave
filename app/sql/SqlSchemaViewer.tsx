@@ -209,12 +209,12 @@ function TableRow({
       {countResource.loading && count == null ? (
         <span
           aria-label="Counting rows"
-          className="text-foreground-alt/40 micro-text shrink-0"
+          className="text-foreground-alt/60 micro-text shrink-0"
         >
           …
         </span>
       ) : count != null ? (
-        <span className="text-foreground-alt/50 shrink-0 text-xs whitespace-nowrap tabular-nums">
+        <span className="text-foreground-alt/60 shrink-0 text-xs whitespace-nowrap tabular-nums">
           {count === 1n ? '1 row' : `${count.toString()} rows`}
         </span>
       ) : null}
