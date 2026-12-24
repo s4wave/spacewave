@@ -52,9 +52,11 @@ func (t *TxApplyWorldOp) GetTxType() TxType {
 	return TxType_TxType_APPLY_WORLD_OP
 }
 
-// GetEmpty checks if the tx is empty.
+// GetEmpty checks if the tx names no operation. An operation whose message sets
+// no field has a type and an empty body. A commit applies it, so a replay must
+// too: a replay that refused it would also refuse every later write built on it.
 func (t *TxApplyWorldOp) GetEmpty() bool {
-	return t.GetOperationTypeId() == "" || len(t.GetOperationBody()) == 0
+	return t.GetOperationTypeId() == ""
 }
 
 // Validate cursorily checks the transaction.

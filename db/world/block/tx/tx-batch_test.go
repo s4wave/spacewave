@@ -8,6 +8,34 @@ import (
 	"github.com/s4wave/spacewave/net/hash"
 )
 
+// TestTxBatchAcceptsOpWithoutFields checks that a batch holding an operation
+// with a type and an empty body replays, and that one naming no type is
+// refused, as a commit does with each.
+func TestTxBatchAcceptsOpWithoutFields(t *testing.T) {
+	// batch marshals and reads back a batch, as a replay reads it.
+	batch := func(typeID string) *TxBatch {
+		t.Helper()
+		tx := &Tx{TxType: TxType_TxType_APPLY_WORLD_OP, TxApplyWorldOp: &TxApplyWorldOp{OperationTypeId: typeID}}
+		data, err := (&TxBatch{Txs: []*Tx{tx}}).MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := &TxBatch{}
+		if err := read.UnmarshalVT(data); err != nil {
+			t.Fatal(err)
+		}
+		return read
+	}
+
+	// Only the operation without a type is empty.
+	if op := batch("test/no-fields"); op.GetEmpty() || op.Validate() != nil {
+		t.Fatalf("an operation without fields is refused: %v", op.Validate())
+	}
+	if op := batch(""); !op.GetEmpty() || op.Validate() == nil {
+		t.Fatal("an operation without a type is accepted")
+	}
+}
+
 // TestTxBatchClearBucketID checks that a replicated batch references object
 // roots in the writer's bucket without its bucket ID, and keeps foreign
 // buckets.
