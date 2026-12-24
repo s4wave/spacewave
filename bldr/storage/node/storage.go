@@ -54,12 +54,12 @@ func (s *Storage) BuildVolumeConfig(id string, base *volume_controller.Config) (
 }
 
 // DeleteVolume deletes an already-closed volume through its owning bridge.
-func (s *Storage) DeleteVolume(id string) error {
+func (s *Storage) DeleteVolume(ctx context.Context, id string) error {
 	path, err := s.volumePath(id)
 	if err != nil {
 		return err
 	}
-	_, err = s.client.DeleteDb(context.Background(), &sqlite_bridge.DeleteDbRequest{Path: path})
+	_, err = s.client.DeleteDb(ctx, &sqlite_bridge.DeleteDbRequest{Path: path})
 	return err
 }
 
@@ -70,7 +70,8 @@ func (s *Storage) open(ctx context.Context, le *logrus.Entry, conf *volume_sqlit
 		return nil, err
 	}
 	return volume_sqlite.NewWithStore(ctx, le, conf, store, func() error {
-		_, err := s.client.DeleteDb(context.Background(), &sqlite_bridge.DeleteDbRequest{Path: conf.GetPath()})
+		// ctx ends with the controller, which a delete outlives.
+		_, err := s.client.DeleteDb(context.WithoutCancel(ctx), &sqlite_bridge.DeleteDbRequest{Path: conf.GetPath()})
 		return err
 	})
 }

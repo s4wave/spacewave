@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
@@ -39,6 +40,31 @@ func TestDeleteSharedObjectTriggersGCCleanup(t *testing.T) {
 	}
 	if got := acc.gcCleanupRunner.CompletedGeneration(); got != 1 {
 		t.Fatalf("expected completed generation 1, got %d", got)
+	}
+}
+
+// TestDeleteSharedObjectNotFound checks that only the cloud's own answer that it
+// lacks the object reads as a deleted one.
+func TestDeleteSharedObjectNotFound(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"code":"not_found","message":"Shared object not found"}`, true},
+		{"404 page not found", false},
+	} {
+		// Answer the delete with a 404.
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		defer srv.Close()
+
+		// Compare what the delete reports.
+		err := NewTestProviderAccount(t, srv.URL).DeleteSharedObject(t.Context(), "so-gone")
+		if err == nil || errors.Is(err, sobject.ErrSharedObjectNotFound) != tc.want {
+			t.Errorf("delete answered with %q = %v", tc.body, err)
+		}
 	}
 }
 

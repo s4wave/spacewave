@@ -17,7 +17,7 @@ func buildPluginStorages(
 	sr *static.Resolver,
 	hostStorageID string,
 ) []storage.Storage {
-	hostStorage := plugin_host_storage.NewPluginHostStorage(hostStorageID)
+	hostStorage := plugin_host_storage.NewPluginHostStorage(b, hostStorageID)
 	hostStorage.AddFactories(b, sr)
 	return []storage.Storage{hostStorage}
 }

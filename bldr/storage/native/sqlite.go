@@ -3,14 +3,12 @@
 package storage_native
 
 import (
+	"context"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
-	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/storage"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	volume_sqlite "github.com/s4wave/spacewave/db/volume/sqlite"
@@ -42,14 +40,12 @@ func (i *SqliteDB) AddFactories(b bus.Bus, sr *static.Resolver) {
 // BuildVolumeConfig creates the volume config for the store ID.
 // Returns nil if the storage cannot produce Volume.
 func (i *SqliteDB) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controller.Config) (config.Config, error) {
-	// replace any slashes with underscores
-	filename := strings.ReplaceAll(id, "/", "_") + SqliteDBExt
-	if cleanFilename := filepath.Clean(filename); cleanFilename != filename {
-		return nil, errors.Errorf("invalid storage id: %s", filename)
+	path, err := volumeFile(i.rootDir, id, SqliteDBExt)
+	if err != nil {
+		return nil, err
 	}
-
 	return &volume_sqlite.Config{
-		Path:         filepath.Join(i.rootDir, filename),
+		Path:         path,
 		Table:        "bldr",
 		Verbose:      i.verbose,
 		VolumeConfig: baseVolCtrlConf,
@@ -57,9 +53,12 @@ func (i *SqliteDB) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controll
 }
 
 // DeleteVolume removes the SQLite database file for the given volume ID.
-func (i *SqliteDB) DeleteVolume(id string) error {
-	filename := strings.ReplaceAll(id, "/", "_") + SqliteDBExt
-	return os.Remove(filepath.Join(i.rootDir, filename))
+func (i *SqliteDB) DeleteVolume(ctx context.Context, id string) error {
+	path, err := volumeFile(i.rootDir, id, SqliteDBExt)
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
 }
 
 func init() {

@@ -267,6 +267,13 @@ func IsLimitReached(err error) bool {
 	return ce.Code == "storage_limit" || ce.Code == "spending_limit"
 }
 
+// IsNotFound checks if an error says that the cloud does not have the resource.
+// A 404 without that code, as from a gateway, says nothing about it.
+func IsNotFound(err error) bool {
+	var ce *Error
+	return errors.As(err, &ce) && ce.StatusCode == http.StatusNotFound && ce.Code == "not_found"
+}
+
 // IsStatus returns true when err is a cloud error with the given HTTP status.
 func IsStatus(err error, statusCode int) bool {
 	var ce *Error

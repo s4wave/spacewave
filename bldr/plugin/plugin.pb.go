@@ -1150,6 +1150,47 @@ func (x *ResolveWebEntryResponse) GetScriptPath() string {
 	return ""
 }
 
+// DeleteStorageVolumeRequest names the host storage volume to delete.
+type DeleteStorageVolumeRequest struct {
+	unknownFields []byte
+	// StorageId selects the storage on the host bus.
+	// Defaults to "default" if unset.
+	StorageId string `protobuf:"bytes,1,opt,name=storage_id,json=storageId,proto3" json:"storageId,omitempty"`
+	// StorageVolumeId names the volume in the storage.
+	StorageVolumeId string `protobuf:"bytes,2,opt,name=storage_volume_id,json=storageVolumeId,proto3" json:"storageVolumeId,omitempty"`
+}
+
+func (x *DeleteStorageVolumeRequest) Reset() {
+	*x = DeleteStorageVolumeRequest{}
+}
+
+func (*DeleteStorageVolumeRequest) ProtoMessage() {}
+
+func (x *DeleteStorageVolumeRequest) GetStorageId() string {
+	if x != nil {
+		return x.StorageId
+	}
+	return ""
+}
+
+func (x *DeleteStorageVolumeRequest) GetStorageVolumeId() string {
+	if x != nil {
+		return x.StorageVolumeId
+	}
+	return ""
+}
+
+// DeleteStorageVolumeResponse reports that the volume is gone.
+type DeleteStorageVolumeResponse struct {
+	unknownFields []byte
+}
+
+func (x *DeleteStorageVolumeResponse) Reset() {
+	*x = DeleteStorageVolumeResponse{}
+}
+
+func (*DeleteStorageVolumeResponse) ProtoMessage() {}
+
 // LoadPluginRequest is a request to load a plugin while the RPC is active.
 type LoadPluginRequest struct {
 	unknownFields []byte
@@ -1935,6 +1976,38 @@ func (m *ResolveWebEntryResponse) CloneVT() *ResolveWebEntryResponse {
 }
 
 func (m *ResolveWebEntryResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeleteStorageVolumeRequest) CloneVT() *DeleteStorageVolumeRequest {
+	if m == nil {
+		return (*DeleteStorageVolumeRequest)(nil)
+	}
+	r := new(DeleteStorageVolumeRequest)
+	r.StorageId = m.StorageId
+	r.StorageVolumeId = m.StorageVolumeId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeleteStorageVolumeRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeleteStorageVolumeResponse) CloneVT() *DeleteStorageVolumeResponse {
+	if m == nil {
+		return (*DeleteStorageVolumeResponse)(nil)
+	}
+	r := new(DeleteStorageVolumeResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeleteStorageVolumeResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2800,6 +2873,46 @@ func (this *ResolveWebEntryResponse) EqualVT(that *ResolveWebEntryResponse) bool
 
 func (this *ResolveWebEntryResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ResolveWebEntryResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeleteStorageVolumeRequest) EqualVT(that *DeleteStorageVolumeRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.StorageId != that.StorageId {
+		return false
+	}
+	if this.StorageVolumeId != that.StorageVolumeId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeleteStorageVolumeRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeleteStorageVolumeRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeleteStorageVolumeResponse) EqualVT(that *DeleteStorageVolumeResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeleteStorageVolumeResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeleteStorageVolumeResponse)
 	if !ok {
 		return false
 	}
@@ -4669,6 +4782,86 @@ func (x *ResolveWebEntryResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the DeleteStorageVolumeRequest message to JSON.
+func (x *DeleteStorageVolumeRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.StorageId != "" || s.HasField("storageId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storageId")
+		s.WriteString(x.StorageId)
+	}
+	if x.StorageVolumeId != "" || s.HasField("storageVolumeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storageVolumeId")
+		s.WriteString(x.StorageVolumeId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeleteStorageVolumeRequest to JSON.
+func (x *DeleteStorageVolumeRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeleteStorageVolumeRequest message from JSON.
+func (x *DeleteStorageVolumeRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "storage_id", "storageId":
+			s.AddField("storage_id")
+			x.StorageId = s.ReadString()
+		case "storage_volume_id", "storageVolumeId":
+			s.AddField("storage_volume_id")
+			x.StorageVolumeId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeleteStorageVolumeRequest from JSON.
+func (x *DeleteStorageVolumeRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeleteStorageVolumeResponse message to JSON.
+func (x *DeleteStorageVolumeResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeleteStorageVolumeResponse to JSON.
+func (x *DeleteStorageVolumeResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeleteStorageVolumeResponse message from JSON.
+func (x *DeleteStorageVolumeResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the DeleteStorageVolumeResponse from JSON.
+func (x *DeleteStorageVolumeResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the LoadPluginRequest message to JSON.
 func (x *LoadPluginRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -6457,6 +6650,80 @@ func (m *ResolveWebEntryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	return len(dAtA) - i, nil
 }
 
+func (m *DeleteStorageVolumeRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeleteStorageVolumeRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeleteStorageVolumeRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.StorageVolumeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.StorageVolumeId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.StorageId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.StorageId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DeleteStorageVolumeResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeleteStorageVolumeResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeleteStorageVolumeResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *LoadPluginRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -7199,6 +7466,28 @@ func (m *ResolveWebEntryResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ScriptPath)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeleteStorageVolumeRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StorageId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StorageVolumeId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeleteStorageVolumeResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
 	n += len(m.unknownFields)
 	return n
 }
@@ -7984,6 +8273,40 @@ func (x *ResolveWebEntryResponse) MarshalProtoText() string {
 }
 
 func (x *ResolveWebEntryResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeleteStorageVolumeRequest) MarshalProtoText() string {
+	if x == nil {
+		return "DeleteStorageVolumeRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeleteStorageVolumeRequest")
+	if x.StorageId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "storage_id")
+		protobuf_go_lite.TextWriteString(&sb, x.StorageId)
+	}
+	if x.StorageVolumeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "storage_volume_id")
+		protobuf_go_lite.TextWriteString(&sb, x.StorageVolumeId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeleteStorageVolumeRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeleteStorageVolumeResponse) MarshalProtoText() string {
+	if x == nil {
+		return "DeleteStorageVolumeResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "DeleteStorageVolumeResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeleteStorageVolumeResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -10133,6 +10456,112 @@ func (m *ResolveWebEntryResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ScriptPath = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeleteStorageVolumeRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeleteStorageVolumeRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeleteStorageVolumeRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StorageId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.StorageId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StorageVolumeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.StorageVolumeId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeleteStorageVolumeResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeleteStorageVolumeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeleteStorageVolumeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

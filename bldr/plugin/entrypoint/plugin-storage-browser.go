@@ -22,7 +22,7 @@ func buildPluginStorages(
 	hostStorageID string,
 ) []storage.Storage {
 	if hostStorageID != "" {
-		hostStorage := plugin_host_storage.NewPluginHostStorage(hostStorageID)
+		hostStorage := plugin_host_storage.NewPluginHostStorage(b, hostStorageID)
 		hostStorage.AddFactories(b, sr)
 		return []storage.Storage{hostStorage}
 	}

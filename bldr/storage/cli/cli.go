@@ -3,9 +3,12 @@
 package storage_cli
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/storage"
 	hcli "github.com/s4wave/spacewave/db/cli"
 	hydra_cli_core "github.com/s4wave/spacewave/db/cli/core"
@@ -40,8 +43,8 @@ func (s *CliStorage) BuildVolumeConfig(id string, baseVolCtrlConf *volume_contro
 }
 
 // DeleteVolume is not supported for CLI storage.
-func (s *CliStorage) DeleteVolume(id string) error {
-	return nil
+func (s *CliStorage) DeleteVolume(ctx context.Context, id string) error {
+	return errors.New("cli storage cannot delete a volume")
 }
 
 // _ is a type assertion

@@ -15,6 +15,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -915,7 +916,8 @@ func CreateDisplayName(meta *sobject.SharedObjectMeta) string {
 	return name
 }
 
-// DeleteSharedObject deletes the shared object with the given ID.
+// DeleteSharedObject deletes the shared object with the given ID. It returns an
+// error that is sobject.ErrSharedObjectNotFound when the cloud no longer has it.
 func (a *ProviderAccount) DeleteSharedObject(ctx context.Context, id string) error {
 	// Delete the SharedObject in the cloud.
 	le := a.le.WithField("sobject-id", id)
@@ -924,6 +926,9 @@ func (a *ProviderAccount) DeleteSharedObject(ctx context.Context, id string) err
 		return err
 	}
 	data, err := cli.doDelete(ctx, path.Join("/api/sobject", id, "delete"), SeedReasonMutation)
+	if clouderror.IsNotFound(err) {
+		return errors.Wrap(sobject.ErrSharedObjectNotFound, err.Error())
+	}
 	if err != nil {
 		return errors.Wrap(err, "delete shared object")
 	}
