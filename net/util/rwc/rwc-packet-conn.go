@@ -3,6 +3,7 @@ package rwc
 import (
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -10,17 +11,24 @@ import (
 
 // RwcPacketConn wraps a ReadWriteCloser to implement net.PacketConn.
 //
-// Deadlines pass to the ReadWriteCloser when it has them, as a WebRTC data
-// channel does, and are no-ops otherwise. A deadline must reach the stream: a
-// closed data channel only half-closes, so a read blocked on it waits until
-// the remote peer resets the stream, and quic-go's Transport.Close wakes its
-// read loop with SetReadDeadline and waits for that loop to return. Without
-// the deadline a handshake that timed out over a failed path never returns.
+// Deadlines pass to the ReadWriteCloser when it has them, as a native WebRTC
+// data channel does. A deadline must reach the stream: a closed data channel
+// only half-closes, so a read blocked on it waits until the remote peer resets
+// the stream, and quic-go's Transport.Close wakes its read loop with
+// SetReadDeadline and waits for that loop to return. Without the deadline a
+// failed handshake never returns its error.
+//
+// A browser data channel has no deadlines, and only Close ends a read blocked
+// on it. An expired read deadline therefore closes a stream without deadlines.
 // The addresses are ignored when reading / writing.
 type RwcPacketConn struct {
 	rwc   io.ReadWriteCloser
 	laddr net.Addr
 	raddr net.Addr
+
+	// closeOnce closes rwc once, and closeErr holds the result.
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // NewRwcPacketConn creates a new RwcPacketConn with the provided ReadWriteCloser and local/remote addresses.
@@ -47,9 +55,10 @@ func (pc *RwcPacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 	return pc.rwc.Write(p)
 }
 
-// Close closes the connection.
+// Close closes the connection. Later calls return the first result.
 func (pc *RwcPacketConn) Close() error {
-	return pc.rwc.Close()
+	pc.closeOnce.Do(func() { pc.closeErr = pc.rwc.Close() })
+	return pc.closeErr
 }
 
 // LocalAddr returns the local network address.
@@ -66,10 +75,14 @@ func (pc *RwcPacketConn) SetDeadline(t time.Time) error {
 }
 
 // SetReadDeadline sets the deadline for future Read calls and any blocked one.
-// It is a no-op when the ReadWriteCloser has no read deadline.
+// When the ReadWriteCloser has no read deadline, a deadline that has passed
+// closes it, and any other deadline is a no-op.
 func (pc *RwcPacketConn) SetReadDeadline(t time.Time) error {
 	if d, ok := pc.rwc.(interface{ SetReadDeadline(time.Time) error }); ok {
 		return d.SetReadDeadline(t)
+	}
+	if !t.IsZero() && !t.After(time.Now()) {
+		return pc.Close()
 	}
 	return nil
 }

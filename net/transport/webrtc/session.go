@@ -506,7 +506,7 @@ func (s *sessionTracker) executeLink(
 	// reuses. Closing the data channel at the deadline unblocks both.
 	hsCtx, hsCancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer hsCancel()
-	stopClose := context.AfterFunc(hsCtx, func() { _ = dcRwc.Close() })
+	stopClose := context.AfterFunc(hsCtx, func() { _ = pc.Close() })
 
 	// Listen as the offerer or dial as the answerer.
 	var conn *quic.Conn
@@ -577,7 +577,7 @@ func (s *sessionTracker) executeLink(
 		// Report the cause before closing the data channel: the close ends
 		// the link routine, which must find the cause waiting.
 		errCh <- cause
-		_ = dcRwc.Close()
+		_ = pc.Close()
 	}
 
 	// Construct the link and report any construction failure.

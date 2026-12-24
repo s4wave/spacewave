@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,6 +153,57 @@ func TestRwcPacketConnReadDeadline(t *testing.T) {
 		t.Fatal("read did not return after its deadline")
 	}
 }
+
+// TestRwcPacketConnExpiredDeadlineCloses checks that an expired read deadline
+// ends a read blocked on a stream without deadlines, as a browser data channel
+// is, and that closing the conn afterwards does not close the stream again.
+func TestRwcPacketConnExpiredDeadlineCloses(t *testing.T) {
+	// Block a read on a pipe that offers only Read, Write and Close.
+	local, remote := net.Pipe()
+	defer remote.Close()
+	var closes atomic.Int32
+	pc := NewRwcPacketConn(struct {
+		io.Reader
+		io.Writer
+		io.Closer
+	}{local, local, closerFunc(func() error {
+		closes.Add(1)
+		return local.Close()
+	})}, nil, nil)
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, err := pc.ReadFrom(make([]byte, 16))
+		errCh <- err
+	}()
+
+	// Clearing the deadline leaves the stream open.
+	if err := pc.SetReadDeadline(time.Time{}); err != nil || closes.Load() != 0 {
+		t.Fatalf("cleared deadline: err=%v closes=%d", err, closes.Load())
+	}
+
+	// Expire the deadline as Transport.Close does.
+	if err := pc.SetReadDeadline(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("read returned no error after its stream closed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("read did not return after its deadline")
+	}
+
+	// Close the conn again.
+	if err := pc.Close(); err != nil || closes.Load() != 1 {
+		t.Fatalf("second close: err=%v closes=%d", err, closes.Load())
+	}
+}
+
+// closerFunc closes by calling itself.
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
 
 // TestReadDeadline checks deadline changes around a pending read.
 func TestReadDeadline(t *testing.T) {
