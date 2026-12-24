@@ -73,6 +73,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
+      # This job runs on every trigger and needs no installed packages.
+      - name: Check action pins and token permissions
+        run: |
+          bun scripts/check-workflows.ts
+          bun test ./scripts/check-workflows.test.ts
+
       # A pull request checks out the merge commit, whose first parent is the
       # base branch. A master push compares with the previous master head; a
       # force push that dropped it runs the full suite. A stack push compares

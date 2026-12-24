@@ -206,6 +206,7 @@
     "lint:go:net": "bun run go:aptre -- lint ${GO_LINT_PACKAGES:-./net/...}",
     "lint:js:alpha": "bun run lint:js && bun run lint:typeids && bun run lint:web-surface && bun run lint:dist-sources",
     "lint:typeids": "bun scripts/check-typeid-literals.ts",
+    "lint:workflows": "bun scripts/check-workflows.ts",
     "lint:web-surface": "bun scripts/check-web-export-surface.ts",
     "lint:dist-sources": "bun scripts/gen-dist-sources.ts --check",
     "lint:js:auth": "echo No JS sources in auth.",

@@ -74,6 +74,13 @@ if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq
 	check typeid-literals bun scripts/check-typeid-literals.ts
 fi
 
+# A workflow must pin each external action to a commit and list its token
+# permissions. The check reads .github in well under a second, so it runs on
+# every commit that changes a workflow or an action.
+if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq '^\.github/(workflows|actions)/'; then
+	check workflows bun scripts/check-workflows.ts
+fi
+
 # A schema change must carry the manifest hash bun run gen writes, or CI's
 # generated-bindings check fails; a targeted aptre generate leaves the default
 # run's hash stale. protocmanifest compares that run's recorded hashes with the
