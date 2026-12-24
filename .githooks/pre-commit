@@ -58,11 +58,12 @@ check() {
 	fi
 }
 
-# A source an embedded file imports must be embedded too. The check reads the
-# worktree, takes well under a second and needs no Go build, so it runs on every
-# commit that adds, changes or removes a source or a dist.go.
-if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq '\.(ts|tsx|css)$|(^|/)dist\.go$'; then
-	check dist-closure bun .githooks/check-dist-closure.ts
+# dist.go and web/dist.go embed the sources downstream apps import. The check
+# regenerates both lists from the worktree in well under a second, so it runs
+# on every commit that adds, changes or removes a source, an entrypoint or a
+# dist.go.
+if git diff --cached --name-only --diff-filter=ACMRD ${base:+"$base"} | grep -Eq '\.(ts|tsx|css)$|(^|/)dist\.go$|^bldr\.star$'; then
+	check dist-sources bun scripts/gen-dist-sources.ts --check
 fi
 
 # A type or operation ID must come from the generated *_typeid.pb.ts, not a

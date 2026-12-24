@@ -3,114 +3,416 @@ package app_web
 import "embed"
 
 // DistSources contains the source closure that downstream Bldr apps use to
-// resolve @s4wave/web during typechecking. The closure is wider than the
-// spacewave-web manifest entrypoint list because public entrypoints import
-// internal source directories and assets.
+// resolve @s4wave/web during typechecking: the public entrypoints bldr.star
+// declares, and all they import. bun run gen:dist-sources writes the list.
 //
-//go:embed command/CommandContext.component.tsx command/CommandContext.ts command/CommandPalette.component.tsx command/CommandPalette.ts
-//go:embed command/FocusContext.component.tsx command/FocusContext.ts
-//go:embed command/KeyDispatcher.component.tsx command/KeyDispatcher.ts command/KeybindingResolver.ts command/KeyboardManager.tsx
-//go:embed command/Shortcut.tsx command/ShortcutsCheatSheet.tsx command/ShortcutsEditor.tsx
-//go:embed command/WhichKeyPanel.tsx command/index.ts command/key-combo.ts command/keybinding-overrides.ts
-//go:embed command/keymap-edit.ts command/shortcuts-editor-state.ts command/sub-item-navigation.ts
-//go:embed command/useAccountKeybindingOverrides.ts command/useCommand.ts command/useKeybindingGraph.ts
-//go:embed command/useLocalKeybindingOverrides.ts command/useShortcutRecorder.ts command/useShortcutsEditor.ts
+//go:embed command/CommandContext.component.tsx
+//go:embed command/CommandContext.ts
+//go:embed command/CommandPalette.component.tsx
+//go:embed command/CommandPalette.ts
+//go:embed command/FocusContext.component.tsx
+//go:embed command/FocusContext.ts
+//go:embed command/KeyDispatcher.component.tsx
+//go:embed command/KeyDispatcher.ts
+//go:embed command/KeybindingResolver.ts
+//go:embed command/KeyboardManager.tsx
+//go:embed command/Shortcut.tsx
+//go:embed command/ShortcutsCheatSheet.tsx
+//go:embed command/ShortcutsEditor.tsx
+//go:embed command/WhichKeyPanel.tsx
+//go:embed command/command-context.ts
+//go:embed command/command-palette-utils.ts
+//go:embed command/focus-context.ts
+//go:embed command/index.ts
+//go:embed command/key-combo.ts
+//go:embed command/key-dispatcher-context.ts
+//go:embed command/keybinding-overrides.ts
+//go:embed command/keymap-edit.ts
+//go:embed command/shortcuts-editor-state.ts
+//go:embed command/sub-item-navigation.ts
+//go:embed command/useAccountKeybindingOverrides.ts
+//go:embed command/useCommand.ts
+//go:embed command/useKeybindingGraph.ts
+//go:embed command/useLocalKeybindingOverrides.ts
+//go:embed command/useShortcutRecorder.ts
+//go:embed command/useShortcutsEditor.ts
 //go:embed command/useSpaceKeybindingOverrides.ts
-//go:embed configtype/ConfigTypeRegistryContext.component.tsx configtype/ConfigTypeRegistryContext.ts configtype/configtype.ts configtype/useConfigEditor.tsx
-//go:embed contexts/SessionContext.tsx contexts/SessionIndexContext.tsx contexts/SpaceContainerContext.component.tsx contexts/SpaceContainerContext.ts
-//go:embed contexts/SpacewaveOnboardingContext.component.tsx contexts/SpacewaveOnboardingContext.ts contexts/SpacewaveOrgListContext.component.tsx
-//go:embed contexts/SpacewaveOrgListContext.ts
-//go:embed contexts/TabActiveContext.component.tsx contexts/TabActiveContext.ts contexts/contexts.ts contexts/index.ts
-//go:embed debug/DebugBridgeProvider.tsx debug/DebugDbBench.tsx debug/ForgeViewerDebug.tsx debug/HDRDebug.tsx
-//go:embed debug/LayoutColorsDebug.tsx debug/LayoutDebug.tsx debug/LoadingDebug.tsx debug/ObjectInspectorDebug.tsx
-//go:embed debug/SessionSettingsDebug.tsx debug/UnixFSBrowserDebug.tsx devtools/CacheSeedTab.tsx
-//go:embed devtools/ResourceDetailsPanel.tsx devtools/ResourceDevTools.tsx devtools/ResourceErrorsTab.tsx
-//go:embed devtools/ResourceTreeTab.tsx devtools/StateDetailsPanel.tsx devtools/StateDevTools.tsx
-//go:embed devtools/StateDevToolsContext.component.tsx devtools/StateDevToolsContext.ts devtools/StateTreeTab.tsx devtools/index.ts
-//go:embed devtools/useStateInspectorEntries.ts dnd/app-drag.ts dnd/download-url-drag.ts download.ts
-//go:embed editors/file-browser/FileList.component.tsx editors/file-browser/FileList.ts editors/file-browser/FileListEntry.tsx
-//go:embed editors/file-browser/FileListState.tsx editors/file-browser/PathBar.tsx
-//go:embed editors/file-browser/Toolbar.tsx editors/file-browser/types.ts forge/ForgeEntityLink.tsx
-//go:embed forge/ForgeEntityList.tsx forge/ForgeViewerShell.component.tsx forge/ForgeViewerShell.ts forge/StateBadge.tsx forge/predicates.ts
-//go:embed forge/useForgeBlockData.ts forge/useForgeLinkedEntities.ts frame/BreadcrumbInspectorShell.tsx frame/InspectorLensTabs.tsx frame/ViewerFrame.tsx frame/bar.tsx
-//go:embed frame/bottom-bar-context.tsx frame/bottom-bar-item.tsx frame/bottom-bar-level.tsx
-//go:embed frame/bottom-bar-root.tsx frame/bottom-icon-props.tsx frame/breadcrumb-separator.tsx frame/frame.tsx
-//go:embed hooks/useAccessTypedHandle.ts hooks/useContainerDensity.ts hooks/useDynamicRegistrations.ts
-//go:embed hooks/useEmailManagement.ts hooks/useMediaQuery.ts hooks/useMountAccount.ts
-//go:embed hooks/useObjectTypeMetadata.ts hooks/usePhoneShell.ts hooks/usePromise.tsx hooks/useRootResource.tsx hooks/useSessionInfo.ts
-//go:embed hooks/useTypedObjectState.ts hooks/useUnixFSHandle.tsx hooks/useViewerRegistry.component.tsx hooks/useViewerRegistry.ts
-//go:embed hooks/useClock.ts hooks/useOnlineStatus.ts hooks/useWatchTypedHandle.ts hooks/useWorldQuery.ts
-//go:embed images/AppLogo.tsx
-//go:embed images/spacewave-icon.png launcher/UpdateNotifier.tsx layout/BaseLayout.tsx
-//go:embed layout/BaseLayoutContext.component.tsx layout/BaseLayoutContext.ts layout/FlexTabContextMenu.tsx layout/FlexTabNameInput.tsx
-//go:embed layout/layout.ts object/ComponentSelector.tsx object/DebugObjectViewer.tsx
-//go:embed object/LayoutObjectViewer.tsx object/ObjectConfirmDialog.tsx object/ObjectLink.component.tsx object/ObjectLink.ts object/ObjectViewer.tsx
-//go:embed object/ObjectViewerContent.tsx object/ObjectViewerContext.component.tsx object/ObjectViewerContext.ts object/ObjectViewerDetails.tsx
-//go:embed object/ObjectViewerLoadingState.tsx object/ObjectViewerNotFoundState.tsx object/TabContent.tsx
-//go:embed object/TabContext.component.tsx object/TabContext.ts object/ViewerBar.tsx object/ViewerStatus.component.tsx object/ViewerStatus.ts
-//go:embed object/layout-object-app-drag.ts
-//go:embed object/SandboxedViewerFrame.tsx object/ViewerNotice.tsx object/ViewerSide.tsx object/viewer-sandbox-policy.ts
-//go:embed object/relations/ObjectRelations.component.tsx object/relations/ObjectRelations.ts object/relations/RelationGraph.tsx
-//go:embed object/relations/index.ts object/relations/relation-graph.ts object/relations/relations.ts
-//go:embed object/inspector/LensNote.tsx object/inspector/ObjectHistoryLens.tsx
-//go:embed object/inspector/ObjectStorageLens.tsx object/inspector/index.ts
-//go:embed object/object-viewer-space-actions.ts object/object.pb.ts object/object.ts object/useObjectViewer.tsx
-//go:embed object/useObjectViewerSetup.ts platform/detect-platform.ts router/HashRouter.tsx
-//go:embed router/HistoryRouter.component.tsx router/HistoryRouter.ts router/NavigatePath.tsx router/Redirect.tsx router/app-path.ts
-//go:embed router/hash.tsx router/router.component.tsx router/router.ts router/static-routes.ts sdk/app/SpacewaveRuntimeProviders.tsx
-//go:embed sdk/app/base-viewers.ts sdk/app/index.ts sdk/app/lifecycle.component.tsx sdk/app/lifecycle.ts sdk/app/viewer-catalog.ts
-//go:embed sdk/app/environment.tsx
-//go:embed space/index.ts space/space-settings.ts space/usePluginFrontend.ts space/object-tree.tsx space/space-object-navigation-actions.ts
-//go:embed state/StateAtomRegistry.component.tsx state/StateAtomRegistry.ts
-//go:embed state/global.ts state/index.ts state/interaction.ts state/persist.component.tsx state/persist.ts state/useBackendStateAtom.tsx
-//go:embed state/useStateAtomResource.tsx style/PluginStyleScope.tsx style/app.css style/base.css style/flexlayout/base.css
-//go:embed style/flexlayout/flexlayout.css style/primitives/badge.css style/primitives/button.css style/primitives/input.css
-//go:embed style/shadcn.css style/skins/shell-and-xterm.css
-//go:embed style/skins/startup-and-diff.css style/text-sizes.generated.ts style/theme/ThemeSelector.tsx
-//go:embed style/theme/bridge.ts style/theme/terminalTheme.ts style/theme/theme.ts style/tokens.css
-//go:embed style/utilities.css style/utils.ts style/variants.css title/DocumentTitleContext.component.tsx title/DocumentTitleContext.ts urls.ts
-//go:embed title/DocumentTitleFocusContext.ts transform/TransformConfigDisplay.component.tsx transform/TransformConfigDisplay.ts ui/BackButton.tsx
-//go:embed ui/CollapsibleSection.tsx ui/CopyButton.tsx ui/DashboardButton.tsx ui/FactList.component.tsx ui/FactList.ts
-//go:embed ui/MiddleEllipsis.component.tsx ui/MiddleEllipsis.ts
-//go:embed ui/table/Table.component.tsx ui/table/Table.ts
-//go:embed ui/table/StatusChip.tsx ui/table/TableFilters.tsx ui/table/TagList.tsx ui/table/tones.ts
-//go:embed ui/ApprovalCard.tsx ui/ApprovalExpired.tsx ui/CardButton.tsx ui/CodeBlock.tsx ui/Fold.tsx ui/Press.tsx ui/PromptBar.tsx
-//go:embed ui/SearchList.tsx ui/Shimmer.tsx ui/SidebarNav.tsx ui/TaskRows.tsx ui/credential/CredentialSetup.tsx ui/loading/LoadingWave.tsx
-//go:embed ui/approval-card.ts ui/code-listing.ts ui/search-list.ts ui/sidebar-nav.ts ui/credential/credential-setup.ts
-//go:embed ui/DropdownMenu.tsx ui/DropdownMenuGhostAnchor.tsx ui/DropdownTriggerButton.tsx ui/EmptyState.tsx
-//go:embed ui/menu-keys.ts
-//go:embed ui/ErrorState.tsx ui/ExperimentalBadge.tsx ui/FloatingWindow.component.tsx ui/FloatingWindow.ts ui/InfoCard.tsx ui/MenuButton.tsx
-//go:embed ui/MenuButtonGroup.tsx ui/Menubar.tsx ui/ObjectKeySelector.tsx ui/OutputPanel.tsx ui/PanelHeader.tsx
-//go:embed ui/PanelSizeGate.component.tsx ui/PanelSizeGate.ts ui/Popover.tsx ui/RadioOption.tsx ui/FigureStrip.tsx ui/SearchBox.tsx
-//go:embed ui/SegmentedControl.tsx ui/SettingsSection.tsx ui/StatsBar.tsx ui/StatusList.tsx ui/Window.tsx ui/badge.component.tsx ui/badge.ts ui/button-group.component.tsx
-//go:embed ui/button-group.ts ui/button.component.tsx ui/button.ts
-//go:embed ui/card.tsx ui/code-block.tsx ui/collapsible.tsx ui/command.tsx ui/credential/AuthProgressCard.tsx ui/credential/CredentialProofInput.component.tsx
-//go:embed ui/credential/CredentialProofInput.ts
-//go:embed ui/credential/auth-utils.ts ui/credential/useCredentialProof.ts ui/dialog.tsx ui/input.tsx
-//go:embed ui/credential/PasswordSignInProgress.component.tsx ui/credential/PasswordSignInProgress.ts ui/credential/sign-in-progress.ts
-//go:embed ui/credential/useElapsedSeconds.ts ui/credential/usePasswordSignInProgress.ts
-//go:embed ui/label.tsx ui/list/List.tsx ui/list/ListItem.tsx ui/list/ListRow.tsx ui/list/ListState.tsx
-//go:embed ui/list/focus.ts
-//go:embed ui/list/index.ts ui/loading/LoadingCard.tsx ui/loading/LoadingInline.tsx ui/loading/LoadingScreen.tsx
-//go:embed ui/loading/ProgressBar.tsx ui/loading/Spinner.tsx ui/loading/index.ts ui/loading/types.ts
-//go:embed ui/loading/loading-screen-style.ts
-//go:embed ui/loading/useReducedMotion.ts ui/login-form.tsx ui/phosphor-icons.tsx ui/path/PathInput.tsx ui/path/index.ts
-//go:embed ui/range-slider.tsx ui/separator.tsx ui/sheet.tsx ui/shine-border.tsx ui/tabs.tsx ui/toaster.component.tsx ui/toaster.ts
-//go:embed ui/tooltip.tsx ui/tree/Tree.tsx ui/tree/TreeNode.tsx ui/tree/TreeRow.tsx ui/tree/TreeState.tsx
-//go:embed ui/tree/index.ts ui/turnstile.component.tsx ui/turnstile.ts util/isEqual.ts
-//go:embed sync/index.ts sync/react.tsx sync/app-hooks.ts sync/useAppAttachment.ts sync/useObjectQuery.ts
-//go:embed react-css.d.ts
-//go:embed command/command-context.ts command/command-palette-utils.ts command/focus-context.ts command/key-dispatcher-context.ts
+//go:embed configtype/ConfigTypeRegistryContext.component.tsx
+//go:embed configtype/ConfigTypeRegistryContext.ts
 //go:embed configtype/config-type-registry-context.ts
-//go:embed contexts/resource-contexts.ts contexts/space-container-context.ts contexts/spacewave-onboarding-context.ts contexts/spacewave-org-list-context.ts
+//go:embed configtype/configtype.ts
+//go:embed configtype/useConfigEditor.tsx
+//go:embed contexts/SessionContext.tsx
+//go:embed contexts/SessionIndexContext.tsx
+//go:embed contexts/SpaceContainerContext.component.tsx
+//go:embed contexts/SpaceContainerContext.ts
+//go:embed contexts/SpacewaveOnboardingContext.component.tsx
+//go:embed contexts/SpacewaveOnboardingContext.ts
+//go:embed contexts/SpacewaveOrgListContext.component.tsx
+//go:embed contexts/SpacewaveOrgListContext.ts
+//go:embed contexts/TabActiveContext.component.tsx
+//go:embed contexts/TabActiveContext.ts
+//go:embed contexts/contexts.ts
+//go:embed contexts/index.ts
+//go:embed contexts/resource-contexts.ts
+//go:embed contexts/space-container-context.ts
+//go:embed contexts/spacewave-onboarding-context.ts
+//go:embed contexts/spacewave-org-list-context.ts
 //go:embed contexts/tab-active-context.ts
-//go:embed devtools/state-devtools-context.ts editors/file-browser/useFileListState.ts forge/forge-block-status.ts hooks/viewer-registry.ts layout/base-layout-context.ts
-//go:embed object/inspector/useObjectChangelogPage.ts object/inspector/useObjectStorage.ts object/object-link-utils.ts object/object-viewer-context.ts
-//go:embed object/relations/useObjectRelations.ts object/tab-context.ts object/viewer-float.ts object/viewer-status.ts
-//go:embed router/AppRouterScope.tsx router/app-router-context.ts router/history-router-context.ts router/router-context.ts sdk/app/lifecycle-labels.ts
-//go:embed state/atom.ts state/persist-store.ts state/state-atom-registry-context.ts state/state.ts
-//go:embed title/document-title-context.ts transform/format-bytes.ts
-//go:embed ui/badge-variants.ts ui/button-group-variants.ts ui/button-variants.ts ui/credential/credential-proof-classes.ts ui/credential/password-sign-in-notes.ts
-//go:embed ui/fact-list-classes.ts ui/floating-window-context.ts ui/launcher-classes.ts ui/middle-ellipsis.ts ui/panel-size.ts ui/table/table-utils.ts ui/toast.ts
+//go:embed debug/DebugBridgeProvider.tsx
+//go:embed debug/DebugDbBench.tsx
+//go:embed debug/FactListDebug.tsx
+//go:embed debug/FileListDebug.tsx
+//go:embed debug/ForgeViewerDebug.tsx
+//go:embed debug/HDRDebug.tsx
+//go:embed debug/LayoutColorsDebug.tsx
+//go:embed debug/LayoutDebug.tsx
+//go:embed debug/LoadingDebug.tsx
+//go:embed debug/ObjectInspectorDebug.tsx
+//go:embed debug/SessionSettingsDebug.tsx
+//go:embed debug/TableDebug.tsx
+//go:embed debug/UnixFSBrowserDebug.tsx
+//go:embed debug/ViewerBarSlotsDebug.tsx
+//go:embed debug/ViewerFloatDebug.tsx
+//go:embed debug/ViewerSideDebug.tsx
+//go:embed debug/ViewerStatusDebug.tsx
+//go:embed devtools/CacheSeedTab.tsx
+//go:embed devtools/ReactDevControls.tsx
+//go:embed devtools/ResourceDetailsPanel.tsx
+//go:embed devtools/ResourceDevTools.tsx
+//go:embed devtools/ResourceErrorsTab.tsx
+//go:embed devtools/ResourceTreeTab.tsx
+//go:embed devtools/StateDetailsPanel.tsx
+//go:embed devtools/StateDevTools.tsx
+//go:embed devtools/StateDevToolsContext.component.tsx
+//go:embed devtools/StateDevToolsContext.ts
+//go:embed devtools/StateTreeTab.tsx
+//go:embed devtools/index.ts
+//go:embed devtools/react-dev.ts
+//go:embed devtools/state-devtools-context.ts
+//go:embed devtools/useStateInspectorEntries.ts
+//go:embed dnd/app-drag.ts
+//go:embed dnd/download-url-drag.ts
+//go:embed download.ts
+//go:embed editors/file-browser/FileList.component.tsx
+//go:embed editors/file-browser/FileList.ts
+//go:embed editors/file-browser/FileListEntry.tsx
+//go:embed editors/file-browser/FileListState.tsx
+//go:embed editors/file-browser/PathBar.tsx
+//go:embed editors/file-browser/Toolbar.tsx
+//go:embed editors/file-browser/types.ts
+//go:embed editors/file-browser/useFileListState.ts
+//go:embed forge/ForgeEntityLink.tsx
+//go:embed forge/ForgeEntityList.tsx
+//go:embed forge/ForgeViewerShell.component.tsx
+//go:embed forge/ForgeViewerShell.ts
+//go:embed forge/StateBadge.tsx
+//go:embed forge/forge-block-status.ts
+//go:embed forge/predicates.ts
+//go:embed forge/useForgeBlockData.ts
+//go:embed forge/useForgeLinkedEntities.ts
+//go:embed frame/BreadcrumbInspectorShell.tsx
+//go:embed frame/InspectorLensTabs.tsx
+//go:embed frame/ViewerFrame.tsx
+//go:embed frame/bar.tsx
+//go:embed frame/bottom-bar-context.tsx
+//go:embed frame/bottom-bar-item.tsx
+//go:embed frame/bottom-bar-level.tsx
+//go:embed frame/bottom-bar-root.tsx
+//go:embed frame/bottom-icon-props.tsx
+//go:embed frame/breadcrumb-separator.tsx
+//go:embed frame/frame.tsx
+//go:embed hooks/useAccessTypedHandle.ts
+//go:embed hooks/useClock.ts
+//go:embed hooks/useContainerDensity.ts
+//go:embed hooks/useDynamicRegistrations.ts
+//go:embed hooks/useEmailManagement.ts
+//go:embed hooks/useEntitySet.ts
+//go:embed hooks/useMediaQuery.ts
+//go:embed hooks/useMountAccount.ts
+//go:embed hooks/useObjectMetadata.ts
+//go:embed hooks/useObjectTypeMetadata.ts
+//go:embed hooks/useOnlineStatus.ts
+//go:embed hooks/usePhoneShell.ts
+//go:embed hooks/usePromise.tsx
+//go:embed hooks/useRootResource.tsx
+//go:embed hooks/useSessionInfo.ts
+//go:embed hooks/useTypedObjectState.ts
+//go:embed hooks/useUnixFSHandle.tsx
+//go:embed hooks/useViewerRegistry.component.tsx
+//go:embed hooks/useViewerRegistry.ts
+//go:embed hooks/useWatchTypedHandle.ts
+//go:embed hooks/useWorldQuery.ts
+//go:embed hooks/viewer-registry.ts
+//go:embed images/AppLogo.tsx
+//go:embed images/spacewave-icon.png
+//go:embed launcher/UpdateNotifier.tsx
+//go:embed layout/BaseLayout.tsx
+//go:embed layout/BaseLayoutContext.component.tsx
+//go:embed layout/BaseLayoutContext.ts
+//go:embed layout/FlexTabContextMenu.tsx
+//go:embed layout/FlexTabNameInput.tsx
+//go:embed layout/base-layout-context.ts
+//go:embed layout/layout.ts
+//go:embed object/ComponentSelector.tsx
+//go:embed object/DebugObjectViewer.tsx
+//go:embed object/LayoutObjectViewer.tsx
+//go:embed object/ObjectConfirmDialog.tsx
+//go:embed object/ObjectLink.component.tsx
+//go:embed object/ObjectLink.ts
+//go:embed object/ObjectViewer.tsx
+//go:embed object/ObjectViewerContent.tsx
+//go:embed object/ObjectViewerContext.component.tsx
+//go:embed object/ObjectViewerContext.ts
+//go:embed object/ObjectViewerDetails.tsx
+//go:embed object/ObjectViewerLoadingState.tsx
+//go:embed object/ObjectViewerNotFoundState.tsx
+//go:embed object/SandboxedViewerFrame.tsx
+//go:embed object/TabContent.tsx
+//go:embed object/TabContext.component.tsx
+//go:embed object/TabContext.ts
+//go:embed object/ViewerBar.tsx
+//go:embed object/ViewerFloat.component.tsx
+//go:embed object/ViewerFloat.ts
+//go:embed object/ViewerNotice.tsx
+//go:embed object/ViewerSide.tsx
+//go:embed object/ViewerStatus.component.tsx
+//go:embed object/ViewerStatus.ts
+//go:embed object/inspector/LensNote.tsx
+//go:embed object/inspector/ObjectHistoryLens.tsx
+//go:embed object/inspector/ObjectStorageLens.tsx
+//go:embed object/inspector/index.ts
+//go:embed object/inspector/useObjectChangelogPage.ts
+//go:embed object/inspector/useObjectStorage.ts
+//go:embed object/layout-object-app-drag.ts
+//go:embed object/object-link-utils.ts
+//go:embed object/object-viewer-context.ts
+//go:embed object/object-viewer-space-actions.ts
+//go:embed object/object.pb.ts
+//go:embed object/object.ts
+//go:embed object/relations/ObjectRelations.component.tsx
+//go:embed object/relations/ObjectRelations.ts
+//go:embed object/relations/RelationGraph.tsx
+//go:embed object/relations/index.ts
+//go:embed object/relations/relation-graph.ts
+//go:embed object/relations/relations.ts
+//go:embed object/relations/useObjectRelations.ts
+//go:embed object/tab-context.ts
+//go:embed object/useObjectViewer.tsx
+//go:embed object/useObjectViewerSetup.ts
+//go:embed object/viewer-float.ts
+//go:embed object/viewer-sandbox-policy.ts
+//go:embed object/viewer-status.ts
+//go:embed platform/detect-platform.ts
+//go:embed react-css.d.ts
+//go:embed router/AppRouterScope.tsx
+//go:embed router/HashRouter.tsx
+//go:embed router/HistoryRouter.component.tsx
+//go:embed router/HistoryRouter.ts
+//go:embed router/NavigatePath.tsx
+//go:embed router/Redirect.tsx
+//go:embed router/app-path.ts
+//go:embed router/app-router-context.ts
+//go:embed router/hash.tsx
+//go:embed router/history-router-context.ts
+//go:embed router/router-context.ts
+//go:embed router/router.component.tsx
+//go:embed router/router.ts
+//go:embed router/static-routes.ts
+//go:embed sdk/app/SpacewaveRuntimeProviders.tsx
+//go:embed sdk/app/base-viewers.ts
+//go:embed sdk/app/environment.tsx
+//go:embed sdk/app/index.ts
+//go:embed sdk/app/lifecycle-labels.ts
+//go:embed sdk/app/lifecycle.component.tsx
+//go:embed sdk/app/lifecycle.ts
+//go:embed sdk/app/persistence.ts
+//go:embed sdk/app/viewer-catalog.ts
+//go:embed space/index.ts
+//go:embed space/object-tree.tsx
+//go:embed space/space-object-navigation-actions.ts
+//go:embed space/space-settings.ts
+//go:embed space/tree-levels.tsx
+//go:embed space/usePluginFrontend.ts
+//go:embed state/StateAtomRegistry.component.tsx
+//go:embed state/StateAtomRegistry.ts
+//go:embed state/atom.ts
+//go:embed state/global.ts
+//go:embed state/index.ts
+//go:embed state/interaction.ts
+//go:embed state/persist-store.ts
+//go:embed state/persist.component.tsx
+//go:embed state/persist.ts
+//go:embed state/state-atom-registry-context.ts
+//go:embed state/state.ts
+//go:embed state/useBackendStateAtom.tsx
+//go:embed state/useStateAtomResource.tsx
+//go:embed style/PluginStyleScope.tsx
+//go:embed style/app.css
+//go:embed style/base.css
+//go:embed style/flexlayout/base.css
+//go:embed style/flexlayout/flexlayout.css
+//go:embed style/primitives/badge.css
+//go:embed style/primitives/button.css
+//go:embed style/primitives/input.css
+//go:embed style/shadcn.css
+//go:embed style/skins/shell-and-xterm.css
+//go:embed style/skins/startup-and-diff.css
+//go:embed style/text-sizes.generated.ts
+//go:embed style/theme/ThemeSelector.tsx
+//go:embed style/theme/bridge.ts
+//go:embed style/theme/terminalTheme.ts
+//go:embed style/theme/theme.pb.ts
+//go:embed style/theme/theme.ts
+//go:embed style/tokens.css
+//go:embed style/utilities.css
+//go:embed style/utils.ts
+//go:embed style/variants.css
+//go:embed sync/app-hooks.ts
+//go:embed sync/index.ts
+//go:embed sync/react.tsx
+//go:embed sync/useAppAttachment.ts
+//go:embed sync/useObjectQuery.ts
+//go:embed title/DocumentTitleContext.component.tsx
+//go:embed title/DocumentTitleContext.ts
+//go:embed title/DocumentTitleFocusContext.ts
+//go:embed title/document-title-context.ts
+//go:embed transform/TransformConfigDisplay.component.tsx
+//go:embed transform/TransformConfigDisplay.ts
+//go:embed transform/format-bytes.ts
+//go:embed ui/ApprovalCard.tsx
+//go:embed ui/ApprovalExpired.tsx
+//go:embed ui/BackButton.tsx
+//go:embed ui/CardButton.tsx
+//go:embed ui/CodeBlock.tsx
+//go:embed ui/CollapsibleSection.tsx
+//go:embed ui/CopyButton.tsx
+//go:embed ui/DashboardButton.tsx
+//go:embed ui/DropdownMenu.tsx
+//go:embed ui/DropdownMenuGhostAnchor.tsx
+//go:embed ui/DropdownTriggerButton.tsx
+//go:embed ui/EmptyState.tsx
+//go:embed ui/ErrorState.tsx
+//go:embed ui/ExperimentalBadge.tsx
+//go:embed ui/FactList.component.tsx
+//go:embed ui/FactList.ts
+//go:embed ui/FigureStrip.tsx
+//go:embed ui/FloatingWindow.component.tsx
+//go:embed ui/FloatingWindow.ts
+//go:embed ui/Fold.tsx
+//go:embed ui/InfoCard.tsx
+//go:embed ui/MenuButton.tsx
+//go:embed ui/MenuButtonGroup.tsx
+//go:embed ui/Menubar.tsx
+//go:embed ui/MiddleEllipsis.component.tsx
+//go:embed ui/MiddleEllipsis.ts
+//go:embed ui/ObjectKeySelector.tsx
+//go:embed ui/OutputPanel.tsx
+//go:embed ui/Page.tsx
+//go:embed ui/PanelHeader.tsx
+//go:embed ui/PanelSizeGate.component.tsx
+//go:embed ui/PanelSizeGate.ts
+//go:embed ui/Popover.tsx
+//go:embed ui/Press.tsx
+//go:embed ui/PromptBar.tsx
+//go:embed ui/RadioOption.tsx
+//go:embed ui/SearchBox.tsx
+//go:embed ui/SearchList.tsx
+//go:embed ui/SegmentedControl.tsx
+//go:embed ui/SettingsSection.tsx
+//go:embed ui/Shimmer.tsx
+//go:embed ui/SidebarNav.tsx
+//go:embed ui/Stack.tsx
+//go:embed ui/StatsBar.tsx
+//go:embed ui/StatusList.tsx
+//go:embed ui/TaskRows.tsx
+//go:embed ui/Window.tsx
+//go:embed ui/approval-card.ts
+//go:embed ui/badge-variants.ts
+//go:embed ui/badge.component.tsx
+//go:embed ui/badge.ts
+//go:embed ui/button-group-variants.ts
+//go:embed ui/button-group.component.tsx
+//go:embed ui/button-group.ts
+//go:embed ui/button-variants.ts
+//go:embed ui/button.component.tsx
+//go:embed ui/button.ts
+//go:embed ui/card.tsx
+//go:embed ui/code-block.tsx
+//go:embed ui/code-listing.ts
+//go:embed ui/collapsible.tsx
+//go:embed ui/command.tsx
+//go:embed ui/credential/AuthProgressCard.tsx
+//go:embed ui/credential/CredentialProofInput.component.tsx
+//go:embed ui/credential/CredentialProofInput.ts
+//go:embed ui/credential/CredentialSetup.tsx
+//go:embed ui/credential/PasswordSignInProgress.component.tsx
+//go:embed ui/credential/PasswordSignInProgress.ts
+//go:embed ui/credential/auth-utils.ts
+//go:embed ui/credential/credential-proof-classes.ts
+//go:embed ui/credential/credential-setup.ts
+//go:embed ui/credential/password-sign-in-notes.ts
+//go:embed ui/credential/sign-in-progress.ts
+//go:embed ui/credential/useCredentialProof.ts
+//go:embed ui/credential/useElapsedSeconds.ts
+//go:embed ui/credential/usePasswordSignInProgress.ts
+//go:embed ui/dialog.tsx
+//go:embed ui/fact-list-classes.ts
+//go:embed ui/floating-window-context.ts
+//go:embed ui/input.tsx
+//go:embed ui/label.tsx
+//go:embed ui/launcher-classes.ts
+//go:embed ui/launcher.component.tsx
+//go:embed ui/launcher.ts
+//go:embed ui/list/List.tsx
+//go:embed ui/list/ListItem.tsx
+//go:embed ui/list/ListRow.tsx
+//go:embed ui/list/ListState.tsx
+//go:embed ui/list/focus.ts
+//go:embed ui/list/index.ts
+//go:embed ui/loading/LoadingCard.tsx
+//go:embed ui/loading/LoadingInline.tsx
+//go:embed ui/loading/LoadingScreen.tsx
+//go:embed ui/loading/LoadingWave.tsx
+//go:embed ui/loading/ProgressBar.tsx
+//go:embed ui/loading/Spinner.tsx
+//go:embed ui/loading/index.ts
+//go:embed ui/loading/loading-screen-style.ts
+//go:embed ui/loading/types.ts
+//go:embed ui/loading/useReducedMotion.ts
+//go:embed ui/login-form.tsx
+//go:embed ui/menu-keys.ts
+//go:embed ui/middle-ellipsis.ts
+//go:embed ui/panel-size.ts
+//go:embed ui/path/PathInput.tsx
+//go:embed ui/path/index.ts
+//go:embed ui/phosphor-icons.tsx
+//go:embed ui/range-slider.tsx
+//go:embed ui/search-list.ts
+//go:embed ui/separator.tsx
+//go:embed ui/sheet.tsx
+//go:embed ui/shine-border.tsx
+//go:embed ui/sidebar-nav.ts
+//go:embed ui/table/StatusChip.tsx
+//go:embed ui/table/Table.component.tsx
+//go:embed ui/table/Table.ts
+//go:embed ui/table/TableFilters.tsx
+//go:embed ui/table/TagList.tsx
+//go:embed ui/table/table-utils.ts
+//go:embed ui/table/tones.ts
+//go:embed ui/tabs.tsx
+//go:embed ui/toast.ts
+//go:embed ui/toaster.component.tsx
+//go:embed ui/toaster.ts
+//go:embed ui/tooltip.tsx
+//go:embed ui/tree/Tree.tsx
+//go:embed ui/tree/TreeNode.tsx
+//go:embed ui/tree/TreeRow.tsx
+//go:embed ui/tree/TreeState.tsx
+//go:embed ui/tree/index.ts
 //go:embed ui/turnstile-constants.ts
+//go:embed ui/turnstile.component.tsx
+//go:embed ui/turnstile.ts
+//go:embed urls.ts
+//go:embed util/isEqual.ts
 var DistSources embed.FS
