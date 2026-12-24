@@ -68,7 +68,6 @@ var notEnrolledInAnySlice = []string{
 	"TestGoScriptUnixFSLargeMultiFileDropCompletes",
 	"TestSpaceCollectionsPlugin",
 	"TestQuickstartDriveUploadBudgetProfiles",
-	"TestQuickstartDriveUploadOverwriteBudgetProfile",
 	"TestQuickstartKvEditPersistsAfterReload",
 	"TestQuickstartSqlRunCreatesLinkedQueryResult",
 	"TestQuickstartSqlWorkbenchPinsPersistAfterReload",

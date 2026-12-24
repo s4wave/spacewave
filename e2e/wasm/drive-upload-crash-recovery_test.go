@@ -251,40 +251,6 @@ func TestQuickstartDriveUploadBudgetProfiles(t *testing.T) {
 	}
 }
 
-func TestQuickstartDriveUploadOverwriteBudgetProfile(t *testing.T) {
-	// Open a clean session and capture its console.
-	sess := harness(t).NewCleanSession(t)
-	console, stopConsole := sess.WatchConsole()
-	defer stopConsole()
-
-	// Open Drive and wait for it.
-	scenario := CreateDriveScenario(t, harness(t), sess)
-	page := scenario.GetSession().Page()
-	WaitForDriveReady(t, harness(t), page)
-
-	// Capture the budget around the overwrite profile.
-	before, ok := captureTinyGoBudgetSnapshot(t, sess)
-	if !ok {
-		t.Fatal("TinyGo browser budget report unavailable before overwrite profile")
-	}
-	exerciseDriveUploadOverwriteAndReadback(t, scenario, page)
-	after, ok := captureTinyGoBudgetSnapshot(t, sess)
-	if !ok {
-		t.Fatal("TinyGo browser budget report unavailable after overwrite profile")
-	}
-	assertTinyGoBudgetSnapshot(t, "overwrite profile before", before)
-	assertTinyGoBudgetSnapshot(t, "overwrite profile after", after)
-
-	// Require no crash and no exited Go loop.
-	report := DrainCrashReport(console)
-	if report.HasCrash() {
-		t.Fatalf("unexpected browser/WASM crash report after overwrite profile: %+v", report)
-	}
-	if report.HasExitedGoLoop() {
-		t.Fatalf("unexpected exited-Go loop after overwrite profile: %+v", report)
-	}
-}
-
 func uploadAndVerifyDriveFixture(t testing.TB, scenario *DriveScenario, page playwright.Page, includeExternal bool) {
 	// Report failures at the caller.
 	t.Helper()
@@ -549,6 +515,10 @@ func exerciseDriveUploadOverwriteAndReadback(t testing.TB, scenario *DriveScenar
 	verifyUploadedFile(t, scenario, page, first)
 	clearDriveUploadDone(t, page)
 	UploadViaPicker(t, page, []playwright.InputFile{second})
+	replace := page.Locator("[role='dialog'] button:text-is('Replace')")
+	if err := replace.Click(); err != nil {
+		failWithPageBody(t, page, "answer Replace for "+second.Name, err)
+	}
 	waitForDriveUploadSummary(t, page, "1/1 uploaded")
 	verifyUploadedFile(t, scenario, page, second)
 }

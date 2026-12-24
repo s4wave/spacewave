@@ -128,7 +128,7 @@ func TestGoScriptDeviceViewerPresentationSmoke(t *testing.T) {
 		t.Fatalf("seed Device helper returned no object key: %#v", seededDevice)
 	}
 	waitForDeviceDashboardRow(t, page, deviceObjectKey)
-	if err := page.Locator("button:has-text('" + deviceObjectKey + "')").First().Click(
+	if err := page.Locator("button[data-object-key='" + deviceObjectKey + "']").First().Click(
 		playwright.LocatorClickOptions{Timeout: playwright.Float(deviceQuickstartWaitMS)},
 	); err != nil {
 		t.Fatalf("click Device viewer smoke row %q: %v\ndebug: %v", deviceObjectKey, err, collectDeviceQuickstartDebug(page))
@@ -200,8 +200,8 @@ func waitForDeviceQuickstartSurface(t testing.TB, page playwright.Page) deviceQu
 			return (
 				text.includes('Computers') &&
 				text.includes('Devices') &&
-				text.includes('Hosts') &&
-				text.includes('No computers match this filter') &&
+				text.includes('SSH Hosts') &&
+				text.includes('No computers added') &&
 				addDeviceButtonVisible()
 			)
 		}
@@ -209,7 +209,7 @@ func waitForDeviceQuickstartSurface(t testing.TB, page playwright.Page) deviceQu
 		function hasWizardSurface(text) {
 			return (
 				text.includes('Add Device') &&
-				text.includes('SpaceLink') &&
+				text.includes('Managed Device') &&
 				text.includes('SSH Host') &&
 				text.includes('Device name')
 			)
@@ -442,10 +442,10 @@ func waitForDeviceDashboardRow(t testing.TB, page playwright.Page, objectKey str
 		const hasAddDeviceButton = Array.from(document.querySelectorAll('button')).some((button) =>
 			(button.textContent ?? '').replace(/\s+/g, ' ').trim() === 'Add Device',
 		)
-		const hasDeviceRow = Array.from(document.querySelectorAll('button')).some((button) => {
-			const buttonText = (button.textContent ?? '').replace(/\s+/g, ' ').trim()
-			return buttonText.includes(objectKey) && buttonText.includes('Open')
-		})
+		const hasDeviceRow = Array.from(document.querySelectorAll('button[data-object-key]')).some((button) =>
+			button.getAttribute('data-object-key') === objectKey &&
+			(button.textContent ?? '').includes('E2E Build Host'),
+		)
 		return (
 			window.location.hash.endsWith('/-/computers') &&
 			text.includes('Computers') &&
@@ -470,12 +470,11 @@ func waitForDeviceViewer(t testing.TB, page playwright.Page, objectKey string) {
 		const text = document.querySelector('#bldr-root')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 		return (
 			window.location.hash.includes('/-/' + objectKey) &&
-			text.includes('Device') &&
-			text.includes('Name') &&
-			text.includes('Identity') &&
-			text.includes('Last Status') &&
-			text.includes('Capabilities') &&
-			text.includes('No capabilities declared')
+			text.includes('E2E Build Host') &&
+			text.includes('Connection') &&
+			text.includes('Last report') &&
+			text.includes('Peer ID') &&
+			text.includes('Capabilities')
 		)
 	}`, []any{objectKey}, playwright.PageWaitForFunctionOptions{
 		Timeout: playwright.Float(deviceQuickstartWaitMS),

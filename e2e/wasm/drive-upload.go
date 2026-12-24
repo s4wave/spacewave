@@ -37,9 +37,9 @@ func UploadViaDnd(t testing.TB, page playwright.Page, files []playwright.InputFi
 	t.Helper()
 
 	// Build the drop payload from the fixture files.
-	payload := make([]map[string]string, 0, len(files))
+	payload := make([]map[string]any, 0, len(files))
 	for _, file := range files {
-		payload = append(payload, map[string]string{
+		payload = append(payload, map[string]any{
 			"name":     file.Name,
 			"mimeType": file.MimeType,
 			"data":     base64.StdEncoding.EncodeToString(file.Buffer),

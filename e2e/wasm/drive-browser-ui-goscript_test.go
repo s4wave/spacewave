@@ -220,10 +220,12 @@ func uploadDriveFileThroughUI(t testing.TB, page playwright.Page, file playwrigh
 // waitForUnixFSFileText waits for want in the visible Drive browser's text
 // preview. A Shell tab restored behind the active one keeps its own hidden
 // preview, which may come first in the document.
+// waitForUnixFSFileText waits until any visible file browser shows want. A drop
+// on a layout opens the file in a second browser beside the first.
 func waitForUnixFSFileText(t testing.TB, page playwright.Page, label string, want string) {
 	t.Helper()
 
-	err := visibleDriveBrowser(page).Locator("pre").Filter(playwright.LocatorFilterOptions{
+	err := page.Locator("[data-testid='unixfs-browser']:visible pre").Filter(playwright.LocatorFilterOptions{
 		HasText: want,
 	}).First().WaitFor(playwright.LocatorWaitForOptions{
 		Timeout: playwright.Float(float64(driveBrowserUIWaitTimeout / time.Millisecond)),
