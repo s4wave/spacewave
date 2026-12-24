@@ -86,13 +86,16 @@ func (a *ProviderAccount) runAccountReplicaCopy(
 	// Copy the newest published graph in latest, then each newer one.
 	latest := ccontainer.NewCContainer[*replicaHead](nil)
 
-	// Copy the newest head again after each change of the keep-full-copy
-	// setting: a fresh value for the same head wakes the copier.
+	// Read the change counter before the copier starts, so no later change of
+	// the keep-full-copy setting goes unseen.
+	gen := a.linkedCopiesGen.GetValue()
+
+	// Copy the newest head again after each change of the setting: a fresh value
+	// for the same head wakes the copier.
 	setCtx, cancelSet := context.WithCancel(ctx)
 	setWatched := make(chan struct{})
 	go func() {
 		defer close(setWatched)
-		gen := a.linkedCopiesGen.GetValue()
 		for {
 			next, err := a.linkedCopiesGen.WaitValueChange(setCtx, gen, nil)
 			if err != nil {
@@ -111,6 +114,8 @@ func (a *ProviderAccount) runAccountReplicaCopy(
 		cancelSet()
 		<-setWatched
 	}()
+
+	// Run the copier, retrying after a failed copy.
 	copier := routine.NewRoutineContainerWithLogger(a.le.WithField("routine", "copy-world-head"), routine.WithRetry(providerBackoff))
 	copier.SetRoutine(func(ctx context.Context) error {
 		err := publishErr(ctx, a.copyAccountWorldHeads(ctx, so, state, local, latest, absent, exchange))

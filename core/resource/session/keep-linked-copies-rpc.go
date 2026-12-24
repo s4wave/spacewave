@@ -19,7 +19,7 @@ type linkedCopiesProvider interface {
 	// returns the setting's revision after the change.
 	SetKeepLinkedCopies(ctx context.Context, keep bool) (uint64, error)
 	// WatchKeepLinkedCopies calls emit with the setting and the revision it
-	// reflects, then on each change.
+	// reflects, then after each write.
 	WatchKeepLinkedCopies(ctx context.Context, emit func(keep bool, revision uint64) error) error
 }
 

@@ -33,16 +33,23 @@ func TestWatchKeepLinkedCopiesFollowsWrites(t *testing.T) {
 		})
 	}()
 
-	// Expect the watch's next value, at least at the given revision.
+	// Read the watch up to the given revision, which must hold want. An earlier
+	// revision may already show a write that had not yet counted.
 	next := func(want bool, atLeast uint64) {
 		t.Helper()
-		select {
-		case got := <-seen:
-			if got.keep != want || got.revision < atLeast {
-				t.Fatalf("watch emitted %+v, want keep=%v at revision >= %d", got, want, atLeast)
+		for {
+			select {
+			case got := <-seen:
+				if got.revision < atLeast {
+					continue
+				}
+				if got.keep != want {
+					t.Fatalf("watch emitted %+v, want keep=%v", got, want)
+				}
+				return
+			case <-ctx.Done():
+				t.Fatalf("watch did not reach revision %d", atLeast)
 			}
-		case <-ctx.Done():
-			t.Fatalf("watch emitted nothing, want %v", want)
 		}
 	}
 
@@ -71,13 +78,8 @@ func TestWatchKeepLinkedCopiesFollowsWrites(t *testing.T) {
 	}
 	next(false, off)
 
-	// Writing the same value wakes the copies but emits nothing new.
-	set(false)
-	on = set(true)
-	next(true, on)
-	if n := len(seen); n != 0 {
-		t.Fatalf("watch emitted %d extra values", n)
-	}
+	// Writing the same value reports its revision, which the writer waits for.
+	next(false, set(false))
 
 	// Cancelling the watch ends it.
 	wcancel()

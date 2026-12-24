@@ -79,27 +79,23 @@ func (a *ProviderAccount) SetKeepLinkedCopies(ctx context.Context, keep bool) (u
 }
 
 // WatchKeepLinkedCopies calls emit with this Device's keep-full-copy setting
-// and the revision it reflects, then again each time a session of the account
-// changes it. The setting is read after its revision, so it reflects every
-// change up to that revision.
+// and the revision it reflects, then again after each write by a session of the
+// account. It reports a write that leaves the value as it was, since the writer
+// waits for its revision. The setting is read after its revision, so it reflects
+// every change up to that revision.
 func (a *ProviderAccount) WatchKeepLinkedCopies(ctx context.Context, emit func(keep bool, revision uint64) error) error {
-	// Emit each changed setting, read after the change counter it follows.
 	gen := a.linkedCopiesGen.GetValue()
-	var prev *bool
 	for {
-		// Read the stored setting and emit it when it changed.
+		// Emit the setting, read after the change counter it follows.
 		keep, err := a.KeepLinkedCopies(ctx)
 		if err != nil {
 			return err
 		}
-		if prev == nil || *prev != keep {
-			if err := emit(keep, gen); err != nil {
-				return err
-			}
-			prev = &keep
+		if err := emit(keep, gen); err != nil {
+			return err
 		}
 
-		// Wait for the next change of the setting.
+		// Wait for the next write of the setting.
 		gen, err = a.linkedCopiesGen.WaitValueChange(ctx, gen, nil)
 		if err != nil {
 			return err
