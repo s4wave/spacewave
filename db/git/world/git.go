@@ -280,9 +280,40 @@ func AccessWorldObjectRepoWithWorktree(
 
 	// Wrap the UnixFS handle as the billy worktree filesystem.
 	wdBfs := unixfs_billy.NewBillyFilesystem(ctx, wdFsHandle, "", ts)
+	return accessWorldObjectRepoWithWorktreeFS(ctx, ws, repoObjKey, worktreeObjKey, wdBfs, updateWorld, func(repo *git.Repository) error {
+		if cb != nil {
+			return cb(repo, wdBfs)
+		}
+		return nil
+	})
+}
 
+// AccessWorldObjectRepoWithIndex accesses a repository with the HEAD and index
+// of a worktree. It opens no workdir, so cb must not read or write the files of
+// the worktree. cb runs again when another writer changes an object first.
+func AccessWorldObjectRepoWithIndex(
+	ctx context.Context,
+	ws world.WorldState,
+	repoObjKey, worktreeObjKey string,
+	updateWorld bool,
+	cb func(repo *git.Repository) error,
+) error {
+	return accessWorldObjectRepoWithWorktreeFS(ctx, ws, repoObjKey, worktreeObjKey, memfs.New(), updateWorld, cb)
+}
+
+// accessWorldObjectRepoWithWorktreeFS accesses a repository with the HEAD and
+// index of a worktree whose files are at workdir. It publishes the repository
+// before the worktree, so a published worktree never names a missing object.
+func accessWorldObjectRepoWithWorktreeFS(
+	ctx context.Context,
+	ws world.WorldState,
+	repoObjKey, worktreeObjKey string,
+	workdir billy.Filesystem,
+	updateWorld bool,
+	cb func(repo *git.Repository) error,
+) error {
 	// Access the worktree object and persist its updated block when writable.
-	_, _, err = AccessWorldObjectWorktree(ctx, ws, worktreeObjKey, updateWorld, wdBfs, func(bcs *block.Cursor, wt *Worktree) error {
+	_, _, err := AccessWorldObjectWorktree(ctx, ws, worktreeObjKey, updateWorld, workdir, func(bcs *block.Cursor, wt *Worktree) error {
 		// Mark the worktree block writable when world updates are requested.
 		if updateWorld {
 			bcs.SetBlock(wt, true)
@@ -295,12 +326,7 @@ func AccessWorldObjectRepoWithWorktree(
 		}
 
 		// Access the repository object and run the caller callback against both handles.
-		_, _, err = AccessWorldObjectRepo(ctx, ws, repoObjKey, updateWorld, wt, wdBfs, hrs, func(repo *git.Repository) error {
-			if cb != nil {
-				return cb(repo, wdBfs)
-			}
-			return nil
-		})
+		_, _, err = AccessWorldObjectRepo(ctx, ws, repoObjKey, updateWorld, wt, workdir, hrs, cb)
 		if updateWorld && err == nil {
 			bcs.SetBlock(wt, true)
 		}
@@ -465,6 +491,23 @@ func CreateWorldObjectWorktree(
 
 	// success
 	return nil
+}
+
+// WorktreeLookupRepoKey looks up the object key of the repository linked to the
+// worktree objKey. It returns world.ErrQuadNotFound when none is linked.
+func WorktreeLookupRepoKey(ctx context.Context, ws world.WorldState, objKey string) (string, error) {
+	// Read the repository graph edge.
+	gqs, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(objKey, GitRepoPred, "", ""), 1)
+	if len(gqs) == 0 && err == nil {
+		err = world.ErrQuadNotFound
+	}
+	if err != nil {
+		return "", errors.Wrap(err, "lookup worktree repo")
+	}
+
+	// Decode the object key the edge points to.
+	repoKey, err := world.GraphValueToKey(gqs[0].GetObj())
+	return repoKey, errors.Wrap(err, "parse repo object key")
 }
 
 // WorktreeLookupWorkdirRef looks up the unixfs ref to the workdir from graph quads.

@@ -3,6 +3,7 @@ package unixfs_git
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"io"
 	"io/fs"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/format/objfile"
 	go_git_storer "github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/pkg/errors"
+	hydra_git "github.com/s4wave/spacewave/db/git"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 )
@@ -226,8 +228,8 @@ func (o *DotGitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 	}
 
 	// Resolve a staged .git child before stored entries.
-	if child, ok := o.cursor.writeState.lookup(o.node.path, name); ok {
-		return newDotGitFSCursorFromNode(o.cursor.tx, child, o.cursor.writable, o.cursor.changeSource, o.cursor.writeState), nil
+	if child, ok := o.cursor.projection.writeState.lookup(o.node.path, name); ok {
+		return o.cursor.newChild(child), nil
 	}
 
 	// Resolve a loose Git object from the child name.
@@ -235,7 +237,7 @@ func (o *DotGitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 		if err != nil {
 			return nil, err
 		}
-		return newDotGitFSCursorFromNode(o.cursor.tx, child, o.cursor.writable, o.cursor.changeSource, o.cursor.writeState), nil
+		return o.cursor.newChild(child), nil
 	}
 
 	// Resolve a Git reference from the child name.
@@ -243,7 +245,7 @@ func (o *DotGitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 		if err != nil {
 			return nil, err
 		}
-		return newDotGitFSCursorFromNode(o.cursor.tx, child, o.cursor.writable, o.cursor.changeSource, o.cursor.writeState), nil
+		return o.cursor.newChild(child), nil
 	}
 
 	// Resolve the child from the materialized .git layout.
@@ -251,7 +253,7 @@ func (o *DotGitFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSC
 	if child == nil {
 		return nil, unixfs_errors.ErrNotExist
 	}
-	return newDotGitFSCursorFromNode(o.cursor.tx, child, o.cursor.writable, o.cursor.changeSource, o.cursor.writeState), nil
+	return o.cursor.newChild(child), nil
 }
 
 // ReaddirAll reads all directory entries.
@@ -269,7 +271,7 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 		if err != nil {
 			return err
 		}
-		ents = dotGitInfoToDirents(o.cursor.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
+		ents = dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
 		for i := int(skip); i < len(ents); i++ { //nolint:gosec
 			if err := cb(ents[i]); err != nil {
 				return err
@@ -283,7 +285,7 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 		if err != nil {
 			return err
 		}
-		ents = dotGitInfoToDirents(o.cursor.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
+		ents = dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, dotGitDirentsToInfo(ents)))
 		for i := int(skip); i < len(ents); i++ { //nolint:gosec
 			if err := cb(ents[i]); err != nil {
 				return err
@@ -303,7 +305,7 @@ func (o *DotGitFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func
 	}
 
 	// Deliver the overlaid .git entries after the requested skip.
-	ents := dotGitInfoToDirents(o.cursor.writeState.overlayDirents(o.node.path, infos))
+	ents := dotGitInfoToDirents(o.cursor.projection.writeState.overlayDirents(o.node.path, infos))
 	for i := int(skip); i < len(ents); i++ { //nolint:gosec
 		if err := cb(ents[i]); err != nil {
 			return err
@@ -331,18 +333,18 @@ func (o *DotGitFSCursorOps) Mknod(ctx context.Context, checkExist bool, names []
 			}
 		}
 		if nodeType.GetIsDirectory() && dotGitPathIsObjectTemp(path) {
-			o.cursor.writeState.setDir(path)
+			o.cursor.projection.writeState.setDir(path)
 			continue
 		}
 		if !nodeType.GetIsFile() {
 			return ErrDotGitWriteNotImplemented
 		}
 		if dotGitPathIsObjectTemp(path) {
-			o.cursor.writeState.set(path, nil)
+			o.cursor.projection.writeState.set(path, nil)
 			continue
 		}
 		if dotGitPathIsReferenceLock(path) {
-			o.cursor.writeState.set(path, nil)
+			o.cursor.projection.writeState.set(path, nil)
 			continue
 		}
 		if dotGitPathIsReference(path) {
@@ -407,7 +409,7 @@ func (o *DotGitFSCursorOps) MoveFrom(ctx context.Context, name string, srcCursor
 		if err := o.applyObjectContent(ctx, dstPath, content); err != nil {
 			return false, err
 		}
-		o.cursor.writeState.remove(srcOps.node.path)
+		o.cursor.projection.writeState.remove(srcOps.node.path)
 		return true, nil
 	}
 
@@ -429,7 +431,7 @@ func (o *DotGitFSCursorOps) MoveFrom(ctx context.Context, name string, srcCursor
 	if err := o.applyRefContent(ctx, dstPath, content); err != nil {
 		return false, err
 	}
-	o.cursor.writeState.remove(srcOps.node.path)
+	o.cursor.projection.writeState.remove(srcOps.node.path)
 	return true, nil
 }
 
@@ -444,19 +446,18 @@ func (o *DotGitFSCursorOps) Remove(ctx context.Context, names []string, ts time.
 	for _, name := range names {
 		path := append(slices.Clone(o.node.path), name)
 		if dotGitPathIsReferenceLock(path) {
-			o.cursor.writeState.remove(path)
+			o.cursor.projection.writeState.remove(path)
 			continue
 		}
 		if dotGitPathIsObjectTemp(path) {
-			o.cursor.writeState.remove(path)
+			o.cursor.projection.writeState.remove(path)
 			continue
 		}
 		if dotGitPathIsReference(path) {
 			refName := dotGitReferenceNameFromPath(path)
-			if err := o.cursor.tx.RemoveReference(refName); err != nil {
-				return err
-			}
-			if err := o.commitAndInvalidate(ctx); err != nil {
+			if err := o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+				return tx.RemoveReference(refName)
+			}); err != nil {
 				return err
 			}
 			continue
@@ -467,7 +468,15 @@ func (o *DotGitFSCursorOps) Remove(ctx context.Context, names []string, ts time.
 }
 
 // MknodWithContent rejects or stages file creation with content.
-func (o *DotGitFSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (o *DotGitFSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	// Require a writable .git directory and a regular file.
 	if err := o.checkWritable(); err != nil {
 		return err
@@ -491,11 +500,11 @@ func (o *DotGitFSCursorOps) MknodWithContent(ctx context.Context, name string, n
 	// Stage temporary .git content before publishing durable files.
 	path := append(slices.Clone(o.node.path), name)
 	if dotGitPathIsReferenceLock(path) {
-		o.cursor.writeState.set(path, data)
+		o.cursor.projection.writeState.set(path, data)
 		return nil
 	}
 	if dotGitPathIsObjectTemp(path) {
-		o.cursor.writeState.set(path, data)
+		o.cursor.projection.writeState.set(path, data)
 		return nil
 	}
 
@@ -512,26 +521,45 @@ func (o *DotGitFSCursorOps) MknodWithContent(ctx context.Context, name string, n
 	return ErrDotGitWriteNotImplemented
 }
 
+// content returns the complete content of the file node. The caller may modify
+// it only when the tree is writable.
 func (o *DotGitFSCursorOps) content(ctx context.Context) ([]byte, error) {
-	if content, ok := o.cursor.writeState.get(o.node.path); ok {
+	// Prefer a staged file over the stored one.
+	if content, ok := o.cursor.projection.writeState.get(o.node.path); ok {
 		return content, nil
 	}
+
+	// Render the stored file, unless a read-only tree still retains it.
+	key := strings.Join(o.node.path, "/")
+	return o.cursor.projection.render(key, func(tx hydra_git.Tx) ([]byte, error) {
+		return o.renderContent(tx, key)
+	})
+}
+
+// renderContent renders the stored file at the slash-separated path key.
+func (o *DotGitFSCursorOps) renderContent(tx hydra_git.Tx, key string) ([]byte, error) {
 	if o.node.hash != plumbing.ZeroHash {
-		return dotGitObjectContent(o.cursor.tx, o.node.hash)
+		return dotGitObjectContent(tx, o.node.hash)
 	}
-	switch {
-	case slices.Equal(o.node.path, []string{"HEAD"}):
-		return dotGitHeadContent(o.cursor.tx)
-	case slices.Equal(o.node.path, []string{"config"}):
-		return dotGitConfigContent(o.cursor.tx)
-	case slices.Equal(o.node.path, []string{"description"}):
+	worktree := o.cursor.projection.worktree
+	switch key {
+	case "HEAD":
+		if worktree != nil && worktree.head != nil {
+			return []byte(dotGitReferenceFileContent(worktree.head)), nil
+		}
+		return dotGitHeadContent(tx)
+	case "config":
+		return dotGitConfigContent(tx, worktree)
+	case "description":
 		return []byte(dotGitDefaultDescription), nil
-	case slices.Equal(o.node.path, []string{"objects", "info", "packs"}):
-		return dotGitObjectsInfoPacksContent(o.cursor.tx)
-	case slices.Equal(o.node.path, []string{"packed-refs"}):
-		return dotGitPackedRefsContent(o.cursor.tx)
-	case slices.Equal(o.node.path, []string{"shallow"}):
-		return dotGitShallowContent(o.cursor.tx)
+	case "index":
+		return worktree.index, nil
+	case "objects/info/packs":
+		return dotGitObjectsInfoPacksContent(tx)
+	case "packed-refs":
+		return dotGitPackedRefsContent(tx)
+	case "shallow":
+		return dotGitShallowContent(tx)
 	default:
 		return o.node.content, nil
 	}
@@ -548,7 +576,7 @@ func (o *DotGitFSCursorOps) checkWritable() error {
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}
-	if !o.cursor.writable {
+	if !o.cursor.projection.writable {
 		return unixfs_errors.ErrReadOnly
 	}
 	return nil
@@ -557,13 +585,13 @@ func (o *DotGitFSCursorOps) checkWritable() error {
 func (o *DotGitFSCursorOps) writeFullContent(ctx context.Context, content []byte) error {
 	// Stage Git reference locks until their final move.
 	if dotGitPathIsReferenceLock(o.node.path) {
-		o.cursor.writeState.set(o.node.path, content)
+		o.cursor.projection.writeState.set(o.node.path, content)
 		return nil
 	}
 
 	// Stage temporary Git objects until their final move.
 	if dotGitPathIsObjectTemp(o.node.path) {
-		o.cursor.writeState.set(o.node.path, content)
+		o.cursor.projection.writeState.set(o.node.path, content)
 		return nil
 	}
 
@@ -589,17 +617,15 @@ func (o *DotGitFSCursorOps) applyRefContent(ctx context.Context, path []string, 
 
 	// Remove an empty Git reference and commit the transaction.
 	if remove {
-		if err := o.cursor.tx.RemoveReference(dotGitReferenceNameFromPath(path)); err != nil {
-			return err
-		}
-		return o.commitAndInvalidate(ctx)
+		return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+			return tx.RemoveReference(dotGitReferenceNameFromPath(path))
+		})
 	}
 
-	// Write the parsed Git reference before committing it.
-	if err := o.cursor.tx.SetReference(ref); err != nil {
-		return err
-	}
-	return o.commitAndInvalidate(ctx)
+	// Write the parsed Git reference and commit it.
+	return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+		return tx.SetReference(ref)
+	})
 }
 
 func (o *DotGitFSCursorOps) applyMetadataContent(ctx context.Context, path []string, content []byte) error {
@@ -609,45 +635,41 @@ func (o *DotGitFSCursorOps) applyMetadataContent(ctx context.Context, path []str
 		if err != nil {
 			return err
 		}
-		if remove {
-			if err := o.cursor.tx.RemoveReference(plumbing.HEAD); err != nil {
-				return err
+		return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+			if remove {
+				return tx.RemoveReference(plumbing.HEAD)
 			}
-			return o.commitAndInvalidate(ctx)
-		}
-		if err := o.cursor.tx.SetReference(ref); err != nil {
-			return err
-		}
-		return o.commitAndInvalidate(ctx)
+			return tx.SetReference(ref)
+		})
 	case slices.Equal(path, []string{"config"}):
 		cfg, err := dotGitParseConfigContent(content)
 		if err != nil {
 			return err
 		}
-		if err := o.cursor.tx.SetConfig(cfg); err != nil {
-			return err
-		}
-		return o.commitAndInvalidate(ctx)
+		return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+			return tx.SetConfig(cfg)
+		})
 	case slices.Equal(path, []string{"shallow"}):
 		hashes, err := dotGitParseShallowContent(content)
 		if err != nil {
 			return err
 		}
-		if err := o.cursor.tx.SetShallow(hashes); err != nil {
-			return err
-		}
-		return o.commitAndInvalidate(ctx)
+		return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+			return tx.SetShallow(hashes)
+		})
 	case slices.Equal(path, []string{"packed-refs"}):
 		refs, err := dotGitParsePackedRefsContent(content)
 		if err != nil {
 			return err
 		}
-		for _, ref := range refs {
-			if err := o.cursor.tx.SetReference(ref); err != nil {
-				return err
+		return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+			for _, ref := range refs {
+				if err := tx.SetReference(ref); err != nil {
+					return err
+				}
 			}
-		}
-		return o.commitAndInvalidate(ctx)
+			return nil
+		})
 	default:
 		return ErrDotGitWriteNotImplemented
 	}
@@ -668,7 +690,7 @@ func (o *DotGitFSCursorOps) applyObjectContent(ctx context.Context, path []strin
 	}
 
 	// Prepare an encoded Git object and its content writer.
-	obj := o.cursor.tx.NewEncodedObject()
+	obj := &plumbing.MemoryObject{}
 	obj.SetType(typ)
 	obj.SetSize(size)
 	writer, err := obj.Writer()
@@ -692,17 +714,28 @@ func (o *DotGitFSCursorOps) applyObjectContent(ctx context.Context, path []strin
 		return errors.Errorf("object hash %s does not match path %s", hash.String(), expected.String())
 	}
 
-	// Store the verified Git object before committing it.
-	if _, err := o.cursor.tx.SetEncodedObject(obj); err != nil {
+	// Store the verified Git object and commit it.
+	return o.commitAndInvalidate(ctx, func(tx hydra_git.Tx) error {
+		_, err := tx.SetEncodedObject(obj)
 		return err
-	}
-	return o.commitAndInvalidate(ctx)
+	})
 }
 
-func (o *DotGitFSCursorOps) commitAndInvalidate(ctx context.Context) error {
-	if err := o.cursor.tx.Commit(ctx); err != nil {
+// commitAndInvalidate applies a change to the repository, commits it and
+// releases the cursor.
+func (o *DotGitFSCursorOps) commitAndInvalidate(ctx context.Context, apply func(tx hydra_git.Tx) error) error {
+	// Change and commit the repository as one use of the transaction.
+	err := o.cursor.projection.withTx(func(tx hydra_git.Tx) error {
+		if err := apply(tx); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	})
+	if err != nil {
 		return err
 	}
+
+	// Release outside the transaction, which the root cursor closes.
 	o.cursor.Release()
 	return nil
 }
@@ -710,16 +743,17 @@ func (o *DotGitFSCursorOps) commitAndInvalidate(ctx context.Context) error {
 func (o *DotGitFSCursorOps) lookupObject(name string) (*dotGitNode, bool, error) {
 	// Resolve a Git object prefix directory from stored object hashes.
 	if slices.Equal(o.node.path, []string{"objects"}) {
-		hashes, err := dotGitObjectHashes(o.cursor.tx)
+		if !dotGitIsLooseObjectPrefix(name) {
+			return nil, false, nil
+		}
+		hashes, err := o.objectHashes(name)
 		if err != nil {
 			return nil, true, err
 		}
-		for _, hash := range hashes {
-			if hash.String()[:2] == name {
-				return newDotGitDirNode(name, []string{"objects", name}), true, nil
-			}
+		if len(hashes) == 0 {
+			return nil, false, nil
 		}
-		return nil, false, nil
+		return newDotGitDirNode(name, []string{"objects", name}), true, nil
 	}
 
 	// Require a loose-object directory and a valid child hash.
@@ -733,7 +767,9 @@ func (o *DotGitFSCursorOps) lookupObject(name string) (*dotGitNode, bool, error)
 
 	// Verify that the loose Git object exists before exposing its cursor.
 	objHash := plumbing.NewHash(hash)
-	if err := o.cursor.tx.HasEncodedObject(objHash); err != nil {
+	if err := o.cursor.projection.withTx(func(tx hydra_git.Tx) error {
+		return tx.HasEncodedObject(objHash)
+	}); err != nil {
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
 			return nil, false, nil
 		}
@@ -744,21 +780,50 @@ func (o *DotGitFSCursorOps) lookupObject(name string) (*dotGitNode, bool, error)
 
 func (o *DotGitFSCursorOps) readObjectsDir() ([]unixfs.FSCursorDirent, bool, error) {
 	// Limit object enumeration to Git object directories.
-	if !slices.Equal(o.node.path, []string{"objects"}) && (len(o.node.path) != 2 || !slices.Equal(o.node.path[:1], []string{"objects"}) || !dotGitIsLooseObjectPrefix(o.node.path[1])) {
+	path := o.node.path
+	isPrefixDir := len(path) == 2 && path[0] == "objects" && dotGitIsLooseObjectPrefix(path[1])
+	if !isPrefixDir && !slices.Equal(path, []string{"objects"}) {
 		return nil, false, nil
 	}
 
-	// Collect stored Git object hashes for directory entries.
-	hashes, err := dotGitObjectHashes(o.cursor.tx)
+	// Collect the stored Git object hashes beneath this directory.
+	var prefix string
+	if isPrefixDir {
+		prefix = path[1]
+	}
+	hashes, err := o.objectHashes(prefix)
 	if err != nil {
 		return nil, true, err
 	}
 
 	// Select prefix directories or object suffix files for this Git path.
-	if slices.Equal(o.node.path, []string{"objects"}) {
+	if prefix == "" {
 		return dotGitObjectPrefixDirents(o.node.children, hashes), true, nil
 	}
-	return dotGitObjectSuffixDirents(o.node.path[1], hashes), true, nil
+	return dotGitObjectSuffixDirents(prefix, hashes), true, nil
+}
+
+// objectHashes returns the sorted hashes of the stored objects whose hash
+// starts with the hexadecimal prefix, or of every object for an empty prefix.
+func (o *DotGitFSCursorOps) objectHashes(prefix string) ([]plumbing.Hash, error) {
+	var hashes []plumbing.Hash
+	err := o.cursor.projection.withTx(func(tx hydra_git.Tx) error {
+		var err error
+		hashes, err = dotGitObjectHashes(tx, prefix)
+		return err
+	})
+	return hashes, err
+}
+
+// collectRefs returns the references of kind beneath prefix.
+func (o *DotGitFSCursorOps) collectRefs(kind string, prefix []string) ([]*plumbing.Reference, error) {
+	var refs []*plumbing.Reference
+	err := o.cursor.projection.withTx(func(tx hydra_git.Tx) error {
+		var err error
+		refs, err = dotGitCollectRefs(tx, kind, prefix)
+		return err
+	})
+	return refs, err
 }
 
 func (o *DotGitFSCursorOps) lookupRef(name string) (*dotGitNode, bool, error) {
@@ -783,7 +848,7 @@ func (o *DotGitFSCursorOps) lookupRefBelowKind(name string) (*dotGitNode, bool, 
 	// Collect Git references beneath the current kind and prefix.
 	kind := dotGitRefsPathKind(o.node.path)
 	prefix := o.node.path[2:]
-	refs, err := dotGitCollectRefs(o.cursor.tx, kind, prefix)
+	refs, err := o.collectRefs(kind, prefix)
 	if err != nil {
 		return nil, true, err
 	}
@@ -827,7 +892,7 @@ func (o *DotGitFSCursorOps) readRefKindDir() ([]unixfs.FSCursorDirent, error) {
 	// Collect Git references beneath the current directory prefix.
 	kind := dotGitRefsPathKind(o.node.path)
 	prefix := o.node.path[2:]
-	refs, err := dotGitCollectRefs(o.cursor.tx, kind, prefix)
+	refs, err := o.collectRefs(kind, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -870,7 +935,29 @@ func (o *DotGitFSCursorOps) readRefKindDir() ([]unixfs.FSCursorDirent, error) {
 	return ents, nil
 }
 
-func dotGitObjectHashes(storer go_git_storer.EncodedObjectStorer) ([]plumbing.Hash, error) {
+// dotGitHashPrefixStorer lists object hashes without reading the objects.
+type dotGitHashPrefixStorer interface {
+	// HashesWithPrefix returns the hashes that start with prefix.
+	HashesWithPrefix(prefix []byte) ([]plumbing.Hash, error)
+}
+
+// dotGitObjectHashes returns the sorted hashes that start with the hexadecimal
+// prefix, which holds whole bytes.
+func dotGitObjectHashes(storer go_git_storer.EncodedObjectStorer, prefix string) ([]plumbing.Hash, error) {
+	// Ask the store for the hashes when it can list them from its indexes.
+	if lister, ok := storer.(dotGitHashPrefixStorer); ok {
+		raw, err := hex.DecodeString(prefix)
+		if err != nil {
+			return nil, err
+		}
+		hashes, err := lister.HashesWithPrefix(raw)
+		if err != nil {
+			return nil, err
+		}
+		plumbing.HashesSort(hashes)
+		return hashes, nil
+	}
+
 	// Open the stored Git object iterator for hash collection.
 	iter, err := storer.IterEncodedObjects(plumbing.AnyObject)
 	if err != nil {
@@ -878,10 +965,12 @@ func dotGitObjectHashes(storer go_git_storer.EncodedObjectStorer) ([]plumbing.Ha
 	}
 	defer iter.Close()
 
-	// Collect the hash of every stored Git object.
+	// Collect the hash of every stored Git object beneath the prefix.
 	var hashes []plumbing.Hash
 	err = iter.ForEach(func(obj plumbing.EncodedObject) error {
-		hashes = append(hashes, obj.Hash())
+		if hash := obj.Hash(); strings.HasPrefix(hash.String(), prefix) {
+			hashes = append(hashes, hash)
+		}
 		return nil
 	})
 	if err != nil {
@@ -934,20 +1023,9 @@ func dotGitIsLooseObjectPrefix(prefix string) bool {
 }
 
 func dotGitObjectSuffixDirents(prefix string, hashes []plumbing.Hash) []unixfs.FSCursorDirent {
-	// Collect loose Git object suffixes beneath the requested prefix.
-	var names []string
+	ents := make([]unixfs.FSCursorDirent, 0, len(hashes))
 	for _, hash := range hashes {
-		hashStr := hash.String()
-		if strings.HasPrefix(hashStr, prefix) {
-			names = append(names, hashStr[2:])
-		}
-	}
-
-	// Sort loose Git object names and build file entries.
-	slices.Sort(names)
-	ents := make([]unixfs.FSCursorDirent, 0, len(names))
-	for _, name := range names {
-		ents = append(ents, &gitDirent{name: name, isFile: true})
+		ents = append(ents, &gitDirent{name: strings.TrimPrefix(hash.String(), prefix), isFile: true})
 	}
 	return ents
 }
@@ -1034,8 +1112,9 @@ func dotGitHeadContent(storer interface {
 
 func dotGitConfigContent(storer interface {
 	Config() (*config.Config, error)
-},
+}, worktree *DotGitWorktree,
 ) ([]byte, error) {
+	// Read the repository config, or use the defaults without a store.
 	cfg := config.NewConfig()
 	if storer != nil {
 		var err error
@@ -1043,6 +1122,11 @@ func dotGitConfigContent(storer interface {
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	// Describe a regular checkout when a worktree is projected.
+	if worktree != nil {
+		worktree.applyConfig(cfg)
 	}
 	return cfg.Marshal()
 }
@@ -1069,24 +1153,28 @@ func dotGitPackedRefsContent(refStorer interface {
 	defer iter.Close()
 
 	// Collect hash references beneath the Git refs namespace.
-	var lines []string
+	var refs []*plumbing.Reference
 	err = iter.ForEach(func(ref *plumbing.Reference) error {
 		if ref.Type() != plumbing.HashReference || !strings.HasPrefix(ref.Name().String(), "refs/") {
 			return nil
 		}
-		lines = append(lines, ref.Hash().String()+" "+ref.Name().String()+"\n")
+		refs = append(refs, ref)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	// Render sorted Git references with the packed-refs header.
-	slices.Sort(lines)
+	// Order the references by name, which the sorted header promises: Git
+	// searches such a file by bisection. The header omits the peeled traits, so
+	// Git reads an annotated tag to find the object it names.
+	slices.SortFunc(refs, func(a, b *plumbing.Reference) int {
+		return strings.Compare(a.Name().String(), b.Name().String())
+	})
 	var buf bytes.Buffer
-	buf.WriteString("# pack-refs with: peeled fully-peeled sorted \n")
-	for _, line := range lines {
-		buf.WriteString(line)
+	buf.WriteString("# pack-refs with: sorted \n")
+	for _, ref := range refs {
+		buf.WriteString(ref.Hash().String() + " " + ref.Name().String() + "\n")
 	}
 	return buf.Bytes(), nil
 }

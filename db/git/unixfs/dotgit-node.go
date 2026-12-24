@@ -1,6 +1,10 @@
 package unixfs_git
 
-import "github.com/go-git/go-git/v6/plumbing"
+import (
+	"slices"
+
+	"github.com/go-git/go-git/v6/plumbing"
+)
 
 type dotGitNodeKind uint8
 
@@ -61,6 +65,17 @@ func newDotGitObjectFileNode(hash plumbing.Hash) *dotGitNode {
 		kind: dotGitNodeKindFile,
 		hash: hash,
 	}
+}
+
+// addIndexNode adds the index file to a root node, in directory order.
+func (n *dotGitNode) addIndexNode() {
+	next := slices.IndexFunc(n.children, func(child *dotGitNode) bool { return child.name > "index" })
+	n.children = slices.Insert(n.children, next, newDotGitFileNode("index", []string{"index"}, nil))
+}
+
+// removeNode removes a child of a directory node.
+func (n *dotGitNode) removeNode(name string) {
+	n.children = slices.DeleteFunc(n.children, func(child *dotGitNode) bool { return child.name == name })
 }
 
 func (n *dotGitNode) child(name string) *dotGitNode {

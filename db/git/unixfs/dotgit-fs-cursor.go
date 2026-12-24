@@ -12,12 +12,13 @@ import (
 
 // DotGitFSCursor implements unixfs.FSCursor for a materialized .git directory.
 type DotGitFSCursor struct {
-	isReleased   atomic.Bool
-	tx           hydra_git.Tx
-	node         *dotGitNode
-	writable     bool
-	changeSource DotGitFSCursorChangeSource
-	writeState   *dotGitWriteState
+	isReleased atomic.Bool
+	// projection is shared by every cursor of the tree.
+	projection *dotGitProjection
+	// node is the file or directory the cursor is located at.
+	node *dotGitNode
+	// isRoot is set on the cursor that owns the projection.
+	isRoot bool
 
 	mtx             sync.Mutex
 	cbs             unixfs.FSCursorChangeCbSlice
@@ -31,6 +32,9 @@ func NewDotGitFSCursor(tx hydra_git.Tx, name string) *DotGitFSCursor {
 }
 
 // NewDotGitFSCursorWithOptions creates a new .git directory cursor.
+//
+// The cursor serializes its use of tx. Releasing it waits for the active use
+// before calling the release function, which may then discard tx.
 func NewDotGitFSCursorWithOptions(tx hydra_git.Tx, name string, opts ...DotGitFSCursorOption) *DotGitFSCursor {
 	// Create the .git root and apply its cursor options.
 	root := newDotGitRootNode()
@@ -40,9 +44,20 @@ func NewDotGitFSCursorWithOptions(tx hydra_git.Tx, name string, opts ...DotGitFS
 		opt(&conf)
 	}
 
-	// Respect the Git transaction read-only mode.
+	// Respect the Git transaction read-only mode. A worktree projection is
+	// read-only, and adds the worktree index to the layout.
 	if tx != nil && tx.GetReadOnly() {
 		conf.writable = false
+	}
+	if conf.worktree != nil {
+		conf.writable = false
+		root.addIndexNode()
+
+		// Git treats any shallow file as a shallow clone, even an empty one.
+		// A failed read keeps the file, which then reports the failure.
+		if hashes, err := tx.Shallow(); err == nil && len(hashes) == 0 {
+			root.removeNode("shallow")
+		}
 	}
 
 	// Limit the .git cursor release callback to one invocation.
@@ -57,48 +72,52 @@ func NewDotGitFSCursorWithOptions(tx hydra_git.Tx, name string, opts ...DotGitFS
 		}
 	}
 
-	// Construct the .git cursor with shared write state when writable.
-	c := &DotGitFSCursor{
+	// Share staged files between the cursors of a writable tree, and rendered
+	// content between those of a read-only tree.
+	projection := &dotGitProjection{
 		tx:           tx,
-		node:         root,
 		writable:     conf.writable,
 		changeSource: conf.changeSource,
-		releaseFn:    releaseFn,
+		worktree:     conf.worktree,
 	}
-	if c.writable {
-		c.writeState = newDotGitWriteState()
+	if conf.writable {
+		projection.writeState = newDotGitWriteState()
+	} else {
+		projection.cache = newDotGitContentCache()
 	}
+	c := &DotGitFSCursor{projection: projection, node: root, isRoot: true, releaseFn: releaseFn}
 
 	// Subscribe the .git cursor to repository changes.
 	c.attachChangeSource()
 	return c
 }
 
-func newDotGitFSCursorFromNode(
-	tx hydra_git.Tx,
-	node *dotGitNode,
-	writable bool,
-	changeSource DotGitFSCursorChangeSource,
-	writeState *dotGitWriteState,
-) *DotGitFSCursor {
-	c := &DotGitFSCursor{
-		tx:           tx,
-		node:         node,
-		writable:     writable,
-		changeSource: changeSource,
-		writeState:   writeState,
-	}
-	c.attachChangeSource()
-	return c
+// newChild creates a cursor at another node of the same tree.
+func (c *DotGitFSCursor) newChild(node *dotGitNode) *DotGitFSCursor {
+	child := &DotGitFSCursor{projection: c.projection, node: node}
+	child.attachChangeSource()
+	return child
 }
 
 func (c *DotGitFSCursor) attachChangeSource() {
-	if c == nil || c.changeSource == nil {
+	// Skip a tree that never changes.
+	changeSource := c.projection.changeSource
+	if changeSource == nil {
 		return
 	}
-	c.changeSourceRel = c.changeSource.AddDotGitChangeCb(func() {
-		c.Release()
-	})
+
+	// Keep the unsubscribe function, unless the change source already released
+	// the cursor while it registered.
+	rel := changeSource.AddDotGitChangeCb(c.Release)
+	c.mtx.Lock()
+	released := c.CheckReleased()
+	if !released {
+		c.changeSourceRel = rel
+	}
+	c.mtx.Unlock()
+	if released {
+		rel()
+	}
 }
 
 // CheckReleased checks if the cursor is released.
@@ -170,6 +189,9 @@ func (c *DotGitFSCursor) Release() {
 	c.mtx.Unlock()
 
 	// Release the .git change subscription and transaction resource.
+	if c.isRoot {
+		c.projection.close()
+	}
 	if changeSourceRel != nil {
 		changeSourceRel()
 	}

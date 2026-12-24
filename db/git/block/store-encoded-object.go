@@ -391,6 +391,72 @@ func (r *Store) HasEncodedObject(ph plumbing.Hash) error {
 	return plumbing.ErrObjectNotFound
 }
 
+// HashesWithPrefix returns the hashes of the stored objects that start with
+// prefix, in no particular order and each once. An empty prefix returns every
+// hash. It reads loose-object keys and pack indexes, never object data. go-git
+// uses it to resolve abbreviated hashes.
+func (r *Store) HashesWithPrefix(prefix []byte) ([]plumbing.Hash, error) {
+	// Collect each hash once: a loose object may also be packed.
+	seen := make(map[plumbing.Hash]struct{})
+	var hashes []plumbing.Hash
+	add := func(raw []byte) {
+		h, ok := plumbing.FromBytes(raw)
+		if !ok {
+			return
+		}
+		if _, ok := seen[h]; !ok {
+			seen[h] = struct{}{}
+			hashes = append(hashes, h)
+		}
+	}
+
+	// Include objects pending the bulk index commit.
+	for h := range r.objIndex {
+		if h.HasPrefix(prefix) {
+			add(h.Bytes())
+		}
+	}
+
+	// Scan the loose-object keys, which start with the object type.
+	for typ := EncodedObjectType(1); typ <= EncodedObjectType_EncodedObjectType_MAX; typ++ {
+		it := r.objTree.BlockIterate(r.ctx, append([]byte{byte(typ.ToObjectType())}, prefix...), false, false) //nolint:gosec
+		for it.Next() {
+			add(it.Key()[1:])
+		}
+		err := it.Err()
+		it.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Search the decoded pack indexes in memory.
+	if err := r.ensurePackIndexLoaded(); err != nil {
+		return nil, err
+	}
+	for _, entry := range r.packOrder {
+		it, err := entry.idx.EntriesWithPrefix(prefix)
+		if err != nil {
+			return nil, err
+		}
+		for {
+			ent, err := it.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				_ = it.Close()
+				return nil, err
+			}
+			add(ent.Hash.Bytes())
+		}
+		if err := it.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return hashes, nil
+}
+
 // EncodedObjectSize returns the plaintext size of the encoded object.
 func (r *Store) EncodedObjectSize(ph plumbing.Hash) (int64, error) {
 	encObj, err := r.EncodedObjectByHash(ph)

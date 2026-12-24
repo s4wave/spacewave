@@ -7,6 +7,8 @@ var ErrDotGitWriteNotImplemented = errors.New("dotgit write support is not imple
 
 // DotGitFSCursorChangeSource registers coarse invalidation callbacks for a repo.
 type DotGitFSCursorChangeSource interface {
+	// AddDotGitChangeCb calls cb after each change until the returned function
+	// is called. cb may run before AddDotGitChangeCb returns.
 	AddDotGitChangeCb(cb func()) func()
 }
 
@@ -14,6 +16,7 @@ type dotGitFSCursorOptions struct {
 	writable     bool
 	changeSource DotGitFSCursorChangeSource
 	releaseFn    func()
+	worktree     *DotGitWorktree
 }
 
 // DotGitFSCursorOption configures a .git filesystem cursor.
@@ -30,6 +33,16 @@ func WithDotGitWritable(writable bool) DotGitFSCursorOption {
 func WithDotGitChangeSource(changeSource DotGitFSCursorChangeSource) DotGitFSCursorOption {
 	return func(opts *dotGitFSCursorOptions) {
 		opts.changeSource = changeSource
+	}
+}
+
+// WithDotGitWorktree combines the repository with a checked-out worktree. The
+// projection serves the worktree HEAD and index and a non-bare config. It is
+// always read-only: a write to HEAD or the index belongs to the worktree, not
+// to the repository transaction.
+func WithDotGitWorktree(worktree *DotGitWorktree) DotGitFSCursorOption {
+	return func(opts *dotGitFSCursorOptions) {
+		opts.worktree = worktree
 	}
 }
 

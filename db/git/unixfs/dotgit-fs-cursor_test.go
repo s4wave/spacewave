@@ -474,7 +474,7 @@ func TestDotGitFSCursorGeneratedPlaceholders(t *testing.T) {
 	defer packedRefsHandle.Release()
 
 	// Verify packed Git references contain the stored branch.
-	expectedRefs := "# pack-refs with: peeled fully-peeled sorted \n" + ref.Hash().String() + " " + ref.Name().String() + "\n"
+	expectedRefs := "# pack-refs with: sorted \n" + ref.Hash().String() + " " + ref.Name().String() + "\n"
 	if content := readHandleContent(t, ctx, packedRefsHandle); string(content) != expectedRefs {
 		t.Fatalf("unexpected packed-refs content %q", string(content))
 	}
@@ -577,7 +577,7 @@ func TestDotGitFSCursorEmptyRepository(t *testing.T) {
 
 	// Verify empty packed Git references contain only the header.
 	defer packedRefsHandle.Release()
-	if content := readHandleContent(t, ctx, packedRefsHandle); string(content) != "# pack-refs with: peeled fully-peeled sorted \n" {
+	if content := readHandleContent(t, ctx, packedRefsHandle); string(content) != "# pack-refs with: sorted \n" {
 		t.Fatalf("unexpected empty repository packed-refs content %q", string(content))
 	}
 
