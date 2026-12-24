@@ -120,7 +120,7 @@ function LicenseGroup({
                       {entry.name}
                     </ExternalLink>
                   ) : (
-                    entry.name
+                    <span>{entry.name}</span>
                   )}{' '}
                   <span className="text-foreground-alt/60 ml-1 text-xs">
                     {entry.version}
@@ -279,7 +279,7 @@ export function Licenses() {
               placeholder="Filter packages…"
               value={filter}
               onChange={onFilterChange}
-              className="border-foreground/10 bg-background-card/50 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border py-1.5 pr-3 pl-8 text-sm focus:ring-1 focus:ring-white/20 focus:outline-none @md:w-64"
+              className="border-foreground/10 bg-background-card/50 text-foreground placeholder:text-foreground-alt/60 focus:ring-foreground/20 w-full rounded-md border py-1.5 pr-3 pl-8 text-sm focus:ring-1 focus:outline-none @md:w-64"
             />
           </div>
         </div>

@@ -1,6 +1,7 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { LuArrowRight, LuArrowLeft } from 'react-icons/lu'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
+import { cn } from '@s4wave/web/style/utils.js'
 import { siteDefs } from './sections.js'
 import type { DocSection } from './types.js'
 
@@ -66,6 +67,52 @@ const siteHomePaths: Record<
 // sectionPreviewPages is how many page titles a section card shows.
 const sectionPreviewPages = 3
 
+// DocCardProps defines the props for DocCard.
+interface DocCardProps {
+  // heading is the title's level under the headings around the card.
+  heading: 'h2' | 'h3'
+  title: string
+  // onOpen opens the card's page. A card without a page is dimmed and inert.
+  onOpen?: () => void
+  className?: string
+  children: ReactNode
+}
+
+// DocCard is one card of a site home. Its title holds the only press, which
+// stretches over the whole card, so the card can hold lists and paragraphs.
+function DocCard({
+  heading: Heading,
+  title,
+  onOpen,
+  className,
+  children,
+}: DocCardProps) {
+  return (
+    <div
+      className={cn(
+        'group relative flex flex-col items-start rounded-lg border p-5 transition-colors duration-200',
+        !onOpen && 'opacity-50',
+        className,
+      )}
+    >
+      <Heading className="text-foreground text-base leading-snug font-semibold">
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="focus-visible:after:ring-brand/50 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-1"
+          >
+            {title}
+          </button>
+        ) : (
+          title
+        )}
+      </Heading>
+      {children}
+    </div>
+  )
+}
+
 // SiteHomeProps defines the props for SiteHome.
 interface SiteHomeProps {
   siteId: string
@@ -121,15 +168,13 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
           </h2>
           <div className="grid gap-4 @lg:grid-cols-3">
             {startPaths.map((path) => (
-              <button
-                type="button"
+              <DocCard
                 key={path.url}
-                onClick={() => goToPage(path.url)}
-                className="border-foreground/8 bg-background-card/50 hover:border-foreground/15 group flex cursor-pointer flex-col items-start gap-2 rounded-lg border p-5 text-left transition-colors duration-200"
+                heading="h3"
+                title={path.title}
+                onOpen={() => goToPage(path.url)}
+                className="border-foreground/8 bg-background-card/50 hover:border-foreground/15 gap-2"
               >
-                <h3 className="text-foreground text-base leading-snug font-semibold">
-                  {path.title}
-                </h3>
                 <p className="text-foreground-alt/70 text-sm leading-relaxed">
                   {path.summary}
                 </p>
@@ -137,7 +182,7 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
                   Open
                   <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </span>
-              </button>
+              </DocCard>
             ))}
           </div>
         </section>
@@ -152,16 +197,13 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
         {sections.map((section) => {
           const firstPage = section.pages[0]
           return (
-            <button
-              type="button"
+            <DocCard
               key={section.id}
-              onClick={() => firstPage && goToPage(firstPage.url)}
-              disabled={!firstPage}
-              className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 group flex cursor-pointer flex-col items-start gap-3 rounded-lg border p-5 text-left transition-colors duration-200 disabled:cursor-default disabled:opacity-50"
+              heading={startPaths.length > 0 ? 'h3' : 'h2'}
+              title={section.label}
+              onOpen={firstPage && (() => goToPage(firstPage.url))}
+              className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 gap-3"
             >
-              <h3 className="text-foreground text-base leading-snug font-semibold">
-                {section.label}
-              </h3>
               <ul className="text-foreground-alt/70 flex flex-col gap-1.5 text-sm">
                 {section.pages.slice(0, sectionPreviewPages).map((page) => (
                   <li key={page.url}>{page.title}</li>
@@ -174,7 +216,7 @@ export function SiteHome({ siteId, sections }: SiteHomeProps) {
                   <LuArrowRight className="size-3 transition-transform duration-200 group-hover:translate-x-0.5" />
                 )}
               </span>
-            </button>
+            </DocCard>
           )
         })}
       </div>

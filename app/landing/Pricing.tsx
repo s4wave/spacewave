@@ -175,17 +175,17 @@ export function Pricing() {
         <PageSectionHeading lead="Most users stay well within the included baseline.">
           Usage above baseline
         </PageSectionHeading>
-        <div className="border-foreground/8 bg-background-card/50 overflow-hidden rounded-lg border">
-          <table className="w-full text-sm">
+        <div className="border-foreground/8 bg-background-card/50 overflow-x-auto rounded-lg border">
+          <table className="w-full text-xs @lg:text-sm">
             <thead>
               <tr className="border-foreground/8 border-b">
-                <th className="text-foreground-alt px-3 py-3.5 text-left font-medium whitespace-nowrap @lg:px-6">
+                <th className="text-foreground-alt px-2 py-3.5 text-left font-medium whitespace-nowrap @sm:px-3 @lg:px-6">
                   Resource
                 </th>
-                <th className="text-foreground-alt px-3 py-3.5 text-right font-medium whitespace-nowrap @lg:px-6">
+                <th className="text-foreground-alt px-2 py-3.5 text-right font-medium whitespace-nowrap @sm:px-3 @lg:px-6">
                   Baseline
                 </th>
-                <th className="text-foreground-alt px-3 py-3.5 text-right font-medium whitespace-nowrap @lg:px-6">
+                <th className="text-foreground-alt px-2 py-3.5 text-right font-medium whitespace-nowrap @sm:px-3 @lg:px-6">
                   Overage rate
                 </th>
               </tr>
@@ -196,13 +196,13 @@ export function Pricing() {
                   key={item.resource}
                   className="border-foreground/5 border-b last:border-b-0"
                 >
-                  <td className="text-foreground px-3 py-3.5 whitespace-nowrap @lg:px-6">
+                  <td className="text-foreground px-2 py-3.5 whitespace-nowrap @sm:px-3 @lg:px-6">
                     {item.resource}
                   </td>
-                  <td className="text-foreground-alt px-3 py-3.5 text-right whitespace-nowrap tabular-nums @lg:px-6">
+                  <td className="text-foreground-alt px-2 py-3.5 text-right whitespace-nowrap tabular-nums @sm:px-3 @lg:px-6">
                     {item.baseline}
                   </td>
-                  <td className="text-foreground-alt px-3 py-3.5 text-right whitespace-nowrap tabular-nums @lg:px-6">
+                  <td className="text-foreground-alt px-2 py-3.5 text-right whitespace-nowrap tabular-nums @sm:px-3 @lg:px-6">
                     {item.rate}
                   </td>
                 </tr>

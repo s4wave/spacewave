@@ -19,7 +19,7 @@ export function HeroCard({ post }: HeroCardProps) {
   }, [navigate, post.url])
 
   return (
-    <article className="border-foreground/8 bg-background-card/50 group relative cursor-pointer overflow-hidden rounded-xl border transition duration-300 hover:-translate-y-0.5 hover:border-white/12">
+    <article className="border-foreground/8 bg-background-card/50 group hover:border-foreground/12 relative cursor-pointer overflow-hidden rounded-xl border transition duration-300 hover:-translate-y-0.5">
       <div className="relative flex flex-col gap-6 p-6 @lg:flex-row @lg:items-start @lg:gap-10 @lg:p-8">
         {/* Content */}
         <div className="flex-1">

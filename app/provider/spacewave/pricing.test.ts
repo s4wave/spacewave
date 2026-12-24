@@ -9,7 +9,7 @@ describe('spacewave pricing copy', () => {
 
   it('frames the paid tier as added cloud services', () => {
     expect(CLOUD_FEATURES[0]).toBe(
-      'Adds cloud sync, storage, backup, and relay services:',
+      'Adds cloud sync, storage, backup, and relay services.',
     )
   })
 })

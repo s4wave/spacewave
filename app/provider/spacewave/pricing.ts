@@ -33,7 +33,7 @@ export const FREE_FEATURES = [
 ]
 
 export const CLOUD_FEATURES = [
-  'Adds cloud sync, storage, backup, and relay services:',
+  'Adds cloud sync, storage, backup, and relay services.',
   'Cloud sync and backup across all devices',
   'Shared Spaces with collaborators',
   `${STORAGE_BASELINE_GB} GiB cloud storage included`,
