@@ -131,6 +131,14 @@ func (c *command) deleteBranches(ctx context.Context, h *head, names []string, f
 			failed = true
 			continue
 		}
+
+		// Without a commit HEAD contains no branch. The call would read the
+		// empty commit as permission to delete an unmerged one.
+		if !force && h.commit == "" {
+			c.errorln("error: the branch '" + name + "' is not fully merged")
+			failed = true
+			continue
+		}
 		req := &s4wave_git.DeleteBranchRequest{Name: name}
 		if !force {
 			req.MergedInto = h.commit

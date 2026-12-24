@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	// maxStageBytes bounds the content one call stages. The RPC transport
-	// accepts messages of up to 10 MB.
-	maxStageBytes = 8 << 20
+	// maxStageBytes bounds the content one call stages. The worktree refuses a
+	// larger file.
+	maxStageBytes = s4wave_git.MaxStageFileBytes
 	// stageFileBytes is about what a file adds to a call besides its content.
 	stageFileBytes = 64
 )
@@ -225,7 +225,7 @@ func (c *command) stage(ctx context.Context, changes *stageChanges) error {
 
 // readStageFile reads a file to stage. It returns nil when there is none.
 func (c *command) readStageFile(root *os.Root, name string) (*s4wave_git.StageFile, error) {
-	// Refuse a file that no call can carry.
+	// Look at the file itself, not at the target of a symlink.
 	info, err := root.Lstat(name)
 	if isMissing(err) || err == nil && !isFile(info.Mode().Type()) {
 		return nil, nil
@@ -233,18 +233,20 @@ func (c *command) readStageFile(root *os.Root, name string) (*s4wave_git.StageFi
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > maxStageBytes {
-		return nil, refusef("%s: the file is larger than the %d MiB that one call can stage", name, maxStageBytes>>20)
-	}
 
 	// Without executable bits every file is a plain one.
 	mode := workMode(info.Mode())
 	if isRegular(mode) && !c.config.getBool("core.fileMode", true) {
 		mode = regularMode(0)
 	}
-	content, err := readContent(root, name, mode)
+
+	// Refuse a file that no call can carry.
+	content, err := readContentLimit(root, name, mode, maxStageBytes)
 	if err != nil {
 		return nil, errors.Wrap(err, "read "+name)
+	}
+	if len(content) > maxStageBytes {
+		return nil, refusef("%s: the file is larger than the %d MiB that one call can stage", name, maxStageBytes>>20)
 	}
 	return &s4wave_git.StageFile{Path: name, Mode: mode, Content: content}, nil
 }

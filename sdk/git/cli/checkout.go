@@ -211,7 +211,12 @@ func (c *command) moveHead(ctx context.Context, h *head, req *switchRequest) err
 	if !req.quiet {
 		c.printMoved(h, req, branch, target)
 	}
-	return c.runHook(ctx, "post-checkout", hookHash(h.commit), hookHash(target), "1")
+
+	// A failing hook cannot undo the checkout.
+	if err := c.runHook(ctx, "post-checkout", hookHash(h.commit), hookHash(target), "1"); err != nil {
+		c.errorln("warning: the post-checkout hook failed")
+	}
+	return nil
 }
 
 // hookHash returns the hash passed to a hook, which is zero without a commit.

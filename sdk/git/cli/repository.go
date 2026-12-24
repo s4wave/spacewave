@@ -271,10 +271,13 @@ func (co *checkout) readBlobs(ctx context.Context, hashes []string, fn func(i in
 // maxBlobsPerCall bounds the blobs requested at once.
 const maxBlobsPerCall = 4096
 
-// checkPath rejects a path that would leave the checkout or enter .git.
+// checkPath rejects a path that would leave the checkout or enter .git, which
+// git~1 also names on some file systems. The worktree refuses to stage the same
+// paths.
 func checkPath(name string) error {
 	for part := range strings.SplitSeq(name, "/") {
-		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
+		if part == "" || part == "." || part == ".." || strings.ContainsRune(part, 0) ||
+			strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1") {
 			return errors.Errorf("invalid path '%s'", name)
 		}
 	}

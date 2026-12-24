@@ -87,6 +87,23 @@ func readContent(root *os.Root, name string, mode uint32) ([]byte, error) {
 	return root.ReadFile(name)
 }
 
+// readContentLimit is readContent for content of at most limit bytes. It returns
+// limit+1 bytes of a larger file, also when the file grows while it is read.
+func readContentLimit(root *os.Root, name string, mode uint32, limit int64) ([]byte, error) {
+	// The system bounds the length of a symlink.
+	if filemode.FileMode(mode) == filemode.Symlink {
+		return readContent(root, name, mode)
+	}
+
+	// Read one byte past the limit, which tells that there is more.
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, limit+1))
+}
+
 // hashBlob returns the hash of a blob.
 func hashBlob(content []byte) string {
 	h := sha1.New() //nolint:gosec // Git names objects by their SHA-1 hash.

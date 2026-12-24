@@ -443,6 +443,41 @@ func TestBranchCheckout(t *testing.T) {
 	s.refuses(1, "did not match any file(s) known to git", "checkout", "feature")
 }
 
+// TestDeleteBranchOnUnbornBranch checks that branch -d keeps a branch when HEAD
+// has no commit that could contain it.
+func TestDeleteBranchOnUnbornBranch(t *testing.T) {
+	// Move HEAD of the worktree to a branch without commits.
+	s := newSandbox(t, demoFiles)
+	s.git("branch", "other")
+	err := git_world.AccessWorldObjectRepoWithIndex(t.Context(), s.WS, git_testbed.RepoKey, git_testbed.WorktreeKey, true, func(repo *git.Repository) error {
+		return repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, "refs/heads/unborn"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Only force deletes the branch.
+	s.refuses(1, "error: the branch 'other' is not fully merged", "branch", "-d", "other")
+	s.expect("  master\n  other\n", "branch")
+	s.git("branch", "-D", "other")
+	s.expect("  master\n", "branch")
+}
+
+// TestPostCheckoutHook checks that a failing hook does not fail the checkout it
+// follows.
+func TestPostCheckoutHook(t *testing.T) {
+	// Install a hook that fails.
+	s := newSandbox(t, demoFiles)
+	s.write(".githooks/post-checkout", "#!/bin/sh\nexit 3\n")
+	if err := os.Chmod(filepath.Join(s.dir, ".githooks/post-checkout"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// The command warns and has moved HEAD.
+	s.refuses(0, "warning: the post-checkout hook failed", "-c", "core.hooksPath=.githooks", "checkout", "-b", "next")
+	s.expect("next\n", "branch", "--show-current")
+}
+
 // TestLargeContent stages and checks out more than one message can hold.
 func TestLargeContent(t *testing.T) {
 	// Commit three files of 6 MB each.
