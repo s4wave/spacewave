@@ -324,7 +324,7 @@ func (s *SpacewaveProviderResource) MountLinkedDeviceSession(
 	}
 
 	// Parse the linked Session key and verify its peer identity.
-	privKey, err := keypem.ParsePrivKeyPem(req.GetSessionPemPrivateKey())
+	privKey, err := keypem.ParseIdentityPrivKeyPem(req.GetSessionPemPrivateKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "parse session private key")
 	}

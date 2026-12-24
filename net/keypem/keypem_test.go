@@ -47,6 +47,15 @@ func TestMarshalAndParseIdentityPemPQRoundTrip(t *testing.T) {
 		t.Fatalf("bundle peer ID = %s (err=%v), want %s", gotID, err, wantID)
 	}
 
+	// ParseIdentityPrivKeyPem returns the key whose peer ID is the identity's.
+	identity, err := ParseIdentityPrivKeyPem(pemDat)
+	if err != nil {
+		t.Fatalf("ParseIdentityPrivKeyPem: %v", err)
+	}
+	if got, err := peer.IDFromPrivateKey(identity); err != nil || got != wantID {
+		t.Fatalf("identity key peer ID = %s (err=%v), want %s", got, err, wantID)
+	}
+
 	// Legacy single-block Ed25519 PEM parses cleanly with nil KEM and bundle.
 	edPriv, _, err := crypto.GenerateEd25519Key(rand.Reader)
 	if err != nil {

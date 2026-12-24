@@ -223,6 +223,18 @@ func ParseIdentityPem(pemDat []byte) (crypto.PrivKey, crypto.KemPrivKey, *peer.P
 	return sigKey, kemKey, bundle, nil
 }
 
+// ParseIdentityPrivKeyPem decodes an identity PEM into the private key its peer
+// ID derives from: the signing key wrapped with its KEM key and PeerKeyBundle
+// when the PEM carries one, or the signing key alone. It returns nil when the
+// PEM holds no key.
+func ParseIdentityPrivKeyPem(pemDat []byte) (crypto.PrivKey, error) {
+	sigKey, kemKey, bundle, err := ParseIdentityPem(pemDat)
+	if err != nil || sigKey == nil {
+		return nil, err
+	}
+	return peer.WrapBundlePrivKey(sigKey, kemKey, bundle), nil
+}
+
 // validateIdentityBinding checks that bundle (when non-nil) verifies and binds
 // both sigKey's public key and kemKey's public key.
 func validateIdentityBinding(sigKey crypto.PrivKey, kemKey crypto.KemPrivKey, bundle *peer.PeerKeyBundle) error {

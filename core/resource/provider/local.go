@@ -182,9 +182,12 @@ func (s *LocalProviderResource) CompleteSpaceLinkEnrollment(
 	if len(req.GetSessionPemPrivateKey()) == 0 {
 		return nil, errors.New("session_pem_private_key is required")
 	}
-	sessionKey, err := keypem.ParsePrivKeyPem(req.GetSessionPemPrivateKey())
+	sessionKey, err := keypem.ParseIdentityPrivKeyPem(req.GetSessionPemPrivateKey())
 	if err != nil {
 		return nil, errors.Wrap(err, "parse session key")
+	}
+	if sessionKey == nil {
+		return nil, errors.New("session_pem_private_key must contain a private key")
 	}
 
 	// Verify that the Session key matches the requested peer and invitation.
