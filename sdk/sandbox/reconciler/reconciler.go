@@ -225,8 +225,14 @@ func (r *Reconciler) Run(ctx context.Context) {
 		}
 
 		// Block on the next World seqno advance, a Worker declaration update, or
-		// the retry of a failed pass.
-		if !r.waitForNextPass(ctx, lastSeqno+1, retryAfter) {
+		// the retry of a failed pass. A pass that could not read the seqno leaves
+		// lastSeqno behind the World, so waiting for the next one would return at
+		// once. Wait only for the retry or the declaration then.
+		nextSeqno := lastSeqno + 1
+		if err != nil && seqno == 0 {
+			nextSeqno = 0
+		}
+		if !r.waitForNextPass(ctx, nextSeqno, retryAfter) {
 			return
 		}
 	}
@@ -234,7 +240,8 @@ func (r *Reconciler) Run(ctx context.Context) {
 
 // waitForNextPass blocks until the World reaches nextSeqno, a declaration
 // update arrives on wakeCh, a nonzero retryAfter elapses, or ctx is cancelled.
-// It returns false when the reconciler must exit.
+// A zero nextSeqno leaves the World out of the wait. It returns false when the
+// reconciler must exit.
 func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retryAfter time.Duration) bool {
 	// Arm the retry of a failed pass; a nil channel never fires.
 	var retryCh <-chan time.Time
@@ -243,6 +250,16 @@ func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retr
 		timer := time.NewTimer(retryAfter)
 		defer timer.Stop()
 		retryCh = timer.C
+	}
+
+	// Wait without the World when its seqno is unknown.
+	if nextSeqno == 0 {
+		select {
+		case <-r.wakeCh:
+		case <-retryCh:
+		case <-ctx.Done():
+		}
+		return ctx.Err() == nil
 	}
 
 	// Cancel WaitSeqno early for a retry or a local Worker declaration update.
@@ -268,6 +285,8 @@ func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retr
 }
 
 // Close stops every active managed sandbox and tears down its virtual display.
+// The caller cancels Run and waits for it to return first, so that Close sees
+// the instances a cancelled pass could not stop.
 func (r *Reconciler) Close(ctx context.Context) {
 	// Snapshot and clear active instances under the mutex before stopping them.
 	if r == nil {
@@ -291,7 +310,7 @@ func (r *Reconciler) Close(ctx context.Context) {
 // stops each running instance whose object was deleted, and drives any pending
 // desired-state transition. A failed read stops nothing, since it does not show
 // that an object is gone. An error means the pass must run again even if the
-// World does not change.
+// World does not change. The returned seqno is 0 if the pass could not read it.
 func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 	// Open a read transaction to snapshot all spacewave/sandbox objects.
 	tx, err := r.engine.NewTransaction(ctx, false)
@@ -357,7 +376,8 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 	}
 	r.mtx.Unlock()
 
-	// Stop them outside the lock and keep the ones that did not stop.
+	// Stop them outside the lock and keep the ones that did not stop, also when
+	// ctx was cancelled, since Close stops only the instances in active.
 	var running []string
 	for _, inst := range deleted {
 		r.le.WithField("sandbox", inst.objectKey).Info("stopping sandbox whose object was deleted")

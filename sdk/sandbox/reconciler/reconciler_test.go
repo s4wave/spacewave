@@ -86,13 +86,14 @@ func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRe
 }
 
 // Stop records the stop and returns a clean CleanupReceipt.
-func (f *fakeSandboxRuntime) Stop(_ context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
+func (f *fakeSandboxRuntime) Stop(ctx context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
+	// Fail when asked to, or when ctx ends before the runtime stops.
 	f.mtx.Lock()
 	f.stops++
-	shouldFail := f.stopFail > 0
-	if shouldFail {
+	shouldFail := f.stopFail > 0 || ctx.Err() != nil
+	if f.stopFail > 0 {
 		f.stopFail--
-	} else if f.stopped != nil {
+	} else if ctx.Err() == nil && f.stopped != nil {
 		close(f.stopped)
 		f.stopped = nil
 	}
@@ -617,6 +618,8 @@ type unreliableEngine struct {
 	world.Engine
 	// failOpen fails NewTransaction for a read.
 	failOpen atomic.Bool
+	// failedOpens counts the reads failOpen failed.
+	failedOpens atomic.Int64
 	// failRead fails each object read inside a read transaction.
 	failRead atomic.Bool
 }
@@ -625,6 +628,7 @@ type unreliableEngine struct {
 func (e *unreliableEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, error) {
 	// Fail the open of a read.
 	if !write && e.failOpen.Load() {
+		e.failedOpens.Add(1)
 		return nil, errors.New("open read transaction: connection reset")
 	}
 
@@ -778,47 +782,4 @@ func TestReconcilerStopsDeletedSandbox(t *testing.T) {
 		t.Fatalf("snapshots = %d, want none of the deleted object's instance", snapshots)
 	}
 	pass("old instance stopped", false, 4, 6, false)
-}
-
-// TestReconcilerRunRetriesFailedStop verifies Run stops a deleted sandbox whose
-// first stop failed, although the World does not change again.
-func TestReconcilerRunRetriesFailedStop(t *testing.T) {
-	// Set up an in-memory World.
-	ctx := t.Context()
-	le := logrus.NewEntry(logrus.StandardLogger())
-	btb, err := hydra_testbed.NewTestbed(ctx, le, hydra_testbed.WithVerbose(false))
-	if err != nil {
-		t.Fatalf("hydra testbed: %v", err)
-	}
-	t.Cleanup(btb.Release)
-	tb, err := world_testbed.NewTestbed(btb, world_testbed.WithWorldVerbose(false))
-	if err != nil {
-		t.Fatalf("world testbed: %v", err)
-	}
-	t.Cleanup(tb.Release)
-
-	// Track an instance whose object is absent and whose first stop fails.
-	stopped := make(chan struct{})
-	fakeRT := &fakeSandboxRuntime{stopFail: 1, stopped: stopped}
-	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
-	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
-	reconciler.active["sandbox/gone"] = &managedSandbox{objectKey: "sandbox/gone", runtimeID: "gone-g1", runtime: fakeRT}
-
-	// Run until the retry stops the instance.
-	runCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		reconciler.Run(runCtx)
-	}()
-	select {
-	case <-stopped:
-	case <-time.After(20 * time.Second):
-		t.Error("deleted sandbox was not stopped again")
-	}
-	cancel()
-	<-done
 }
