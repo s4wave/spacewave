@@ -12,16 +12,53 @@ import (
 
 // SnapshotRepo reads the initial state of the repo into a RepoSnapshot.
 func SnapshotRepo(repo *git.Repository, snap *RepoSnapshot) error {
-	// Resolve repository HEAD or mark the snapshot as empty.
+	// Resolve repository HEAD or mark the snapshot as empty. Its worktrees may
+	// still have commits on other branches.
 	headRef, err := repo.Head()
-	if err != nil {
-		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			snap.IsEmpty = true
-			return nil
-		}
+	switch {
+	case errors.Is(err, plumbing.ErrReferenceNotFound):
+		snap.IsEmpty = true
+	case err != nil:
 		return errors.Wrap(err, "head")
+	default:
+		if err := snapshotHead(repo, headRef, snap); err != nil {
+			return err
+		}
 	}
 
+	// Collect repository branch and tag references for the snapshot.
+	refs, err := repo.References()
+	if err != nil {
+		return errors.Wrap(err, "references")
+	}
+	err = refs.ForEach(func(ref *plumbing.Reference) error {
+		// Classify each named reference as a branch or tag.
+		name := ref.Name()
+		if name == plumbing.HEAD {
+			return nil
+		}
+		hash := ref.Hash()
+		info := RefSnapshot{
+			Name:       name.Short(),
+			CommitHash: hash.String(),
+			IsHead:     headRef != nil && hash == headRef.Hash() && name == headRef.Name(),
+		}
+		if name.IsBranch() {
+			snap.Branches = append(snap.Branches, info)
+		} else if name.IsTag() {
+			snap.Tags = append(snap.Tags, info)
+		}
+		return nil
+	})
+	if err != nil {
+		return errors.Wrap(err, "iterate references")
+	}
+
+	return nil
+}
+
+// snapshotHead reads the commit HEAD is at into snap.
+func snapshotHead(repo *git.Repository, headRef *plumbing.Reference, snap *RepoSnapshot) error {
 	// Record the checked-out reference and commit hash.
 	snap.HeadRef = headRef.Name().Short()
 	snap.HeadCommitHash = headRef.Hash().String()
@@ -47,35 +84,6 @@ func SnapshotRepo(repo *git.Repository, snap *RepoSnapshot) error {
 		return errors.Wrap(err, "head tree")
 	}
 	snap.ReadmePath = findReadme(tree)
-
-	// Collect repository branch and tag references for the snapshot.
-	refs, err := repo.References()
-	if err != nil {
-		return errors.Wrap(err, "references")
-	}
-	err = refs.ForEach(func(ref *plumbing.Reference) error {
-		// Classify each named reference as a branch or tag.
-		name := ref.Name()
-		if name == plumbing.HEAD {
-			return nil
-		}
-		hash := ref.Hash()
-		info := RefSnapshot{
-			Name:       name.Short(),
-			CommitHash: hash.String(),
-			IsHead:     hash == headRef.Hash() && name == headRef.Name(),
-		}
-		if name.IsBranch() {
-			snap.Branches = append(snap.Branches, info)
-		} else if name.IsTag() {
-			snap.Tags = append(snap.Tags, info)
-		}
-		return nil
-	})
-	if err != nil {
-		return errors.Wrap(err, "iterate references")
-	}
-
 	return nil
 }
 

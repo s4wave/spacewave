@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aperturerobotics/starpc/srpc"
@@ -632,6 +633,12 @@ func resolveRefNameToCommitObject(repo *git.Repository, refName string) (*object
 	return commit, nil
 }
 
+// tzOffset returns the offset of a time from UTC in seconds.
+func tzOffset(ts time.Time) int32 {
+	_, offset := ts.Zone()
+	return int32(offset) //nolint:gosec // a zone offset is less than a day.
+}
+
 // commitToInfo converts a go-git commit to a CommitInfo proto message.
 func commitToInfo(c *object.Commit) *s4wave_git.CommitInfo {
 	info := &s4wave_git.CommitInfo{
@@ -640,6 +647,14 @@ func commitToInfo(c *object.Commit) *s4wave_git.CommitInfo {
 		AuthorName:      c.Author.Name,
 		AuthorEmail:     c.Author.Email,
 		AuthorTimestamp: c.Author.When.Unix(),
+		AuthorTzOffset:  tzOffset(c.Author.When),
+		Committer: &s4wave_git.CommitSignature{
+			Name:      c.Committer.Name,
+			Email:     c.Committer.Email,
+			Timestamp: c.Committer.When.Unix(),
+			TzOffset:  tzOffset(c.Committer.When),
+		},
+		TreeHash: c.TreeHash.String(),
 	}
 	for _, ph := range c.ParentHashes {
 		info.ParentHashes = append(info.ParentHashes, ph.String())

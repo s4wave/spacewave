@@ -4,6 +4,7 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { CommitSignature, FileChange } from './worktree.pb.js'
 
 /**
  * RefInfo contains information about a git reference.
@@ -62,6 +63,18 @@ export interface CommitInfo {
    * ParentHashes is the list of parent commit hashes.
    */
   parentHashes?: string[]
+  /**
+   * AuthorTzOffset is the author's offset from UTC in seconds.
+   */
+  authorTzOffset?: number
+  /**
+   * Committer identifies who created the commit.
+   */
+  committer?: CommitSignature
+  /**
+   * TreeHash is the hash of the root tree of the commit.
+   */
+  treeHash?: string
 }
 
 export const CommitInfo: MessageType<CommitInfo> =
@@ -72,6 +85,9 @@ export const CommitInfo: MessageType<CommitInfo> =
     [4, 'author_email', 9],
     [5, 'author_timestamp', 3],
     [6, 'parent_hashes', 9, 1],
+    [7, 'author_tz_offset', 5],
+    [8, 'committer', 11, 0, CommitSignature.codec],
+    [9, 'tree_hash', 9],
   ])
 
 /**
@@ -533,4 +549,214 @@ export const DiffFileStat: MessageType<DiffFileStat> =
       [2, 'additions', 13],
       [3, 'deletions', 13],
     ],
+  )
+
+/**
+ * ListTreeChangesRequest is the request for ListTreeChanges.
+ *
+ * @generated from message s4wave.git.ListTreeChangesRequest
+ */
+export interface ListTreeChangesRequest {
+  /**
+   * RefA is the revision to compare from. Empty is the empty tree.
+   */
+  refA?: string
+  /**
+   * RefB is the revision to compare to. Empty is the empty tree.
+   */
+  refB?: string
+  /**
+   * StartAfter resumes after the change with this path, which was the last one
+   * of the previous response.
+   */
+  startAfter?: string
+}
+
+export const ListTreeChangesRequest: MessageType<ListTreeChangesRequest> =
+  /* @__PURE__ */ createMessageType<ListTreeChangesRequest>(
+    's4wave.git.ListTreeChangesRequest',
+    () => [
+      [1, 'ref_a', 9],
+      [2, 'ref_b', 9],
+      [3, 'start_after', 9],
+    ],
+  )
+
+/**
+ * ListTreeChangesResponse is the response for ListTreeChanges.
+ *
+ * @generated from message s4wave.git.ListTreeChangesResponse
+ */
+export interface ListTreeChangesResponse {
+  /**
+   * Changes are the changes from RefA to RefB, sorted by path.
+   */
+  changes?: FileChange[]
+  /**
+   * HasMore is true when changes remain after the last one returned.
+   */
+  hasMore?: boolean
+}
+
+export const ListTreeChangesResponse: MessageType<ListTreeChangesResponse> =
+  /* @__PURE__ */ createMessageType<ListTreeChangesResponse>(
+    's4wave.git.ListTreeChangesResponse',
+    () => [
+      [1, 'changes', 11, 1, FileChange.codec],
+      [2, 'has_more', 8],
+    ],
+  )
+
+/**
+ * ReadBlobsRequest is the request for ReadBlobs.
+ *
+ * @generated from message s4wave.git.ReadBlobsRequest
+ */
+export interface ReadBlobsRequest {
+  /**
+   * Hashes are the hashes of the blobs to read.
+   */
+  hashes?: string[]
+  /**
+   * Offset is the byte to start reading the first blob at.
+   */
+  offset?: bigint
+}
+
+export const ReadBlobsRequest: MessageType<ReadBlobsRequest> =
+  /* @__PURE__ */ createMessageType<ReadBlobsRequest>(
+    's4wave.git.ReadBlobsRequest',
+    () => [
+      [1, 'hashes', 9, 1],
+      [2, 'offset', 4],
+    ],
+  )
+
+/**
+ * ReadBlobsResponse is the response for ReadBlobs.
+ *
+ * @generated from message s4wave.git.ReadBlobsResponse
+ */
+export interface ReadBlobsResponse {
+  /**
+   * Blobs are the requested blobs in order. The response holds a limited number
+   * of bytes, so it may end before the last requested blob and hold only part
+   * of its own last blob. The caller continues with another request.
+   */
+  blobs?: BlobData[]
+}
+
+export const ReadBlobsResponse: MessageType<ReadBlobsResponse> =
+  /* @__PURE__ */ createMessageType<ReadBlobsResponse>(
+    's4wave.git.ReadBlobsResponse',
+    () => [[1, 'blobs', 11, 1, BlobData.codec]],
+  )
+
+/**
+ * BlobData is the content of one blob, or part of it.
+ *
+ * @generated from message s4wave.git.BlobData
+ */
+export interface BlobData {
+  /**
+   * Size is the length of the whole blob in bytes.
+   */
+  size?: bigint
+  /**
+   * Data is the content that was read.
+   */
+  data?: Uint8Array
+}
+
+export const BlobData: MessageType<BlobData> =
+  /* @__PURE__ */ createMessageType<BlobData>('s4wave.git.BlobData', () => [
+    [1, 'size', 4],
+    [2, 'data', 12],
+  ])
+
+/**
+ * CreateBranchRequest is the request for CreateBranch.
+ *
+ * @generated from message s4wave.git.CreateBranchRequest
+ */
+export interface CreateBranchRequest {
+  /**
+   * Name is the short name of the branch.
+   */
+  name?: string
+  /**
+   * StartRef is the revision the branch starts at.
+   */
+  startRef?: string
+}
+
+export const CreateBranchRequest: MessageType<CreateBranchRequest> =
+  /* @__PURE__ */ createMessageType<CreateBranchRequest>(
+    's4wave.git.CreateBranchRequest',
+    () => [
+      [1, 'name', 9],
+      [2, 'start_ref', 9],
+    ],
+  )
+
+/**
+ * CreateBranchResponse is the response for CreateBranch.
+ *
+ * @generated from message s4wave.git.CreateBranchResponse
+ */
+export interface CreateBranchResponse {
+  /**
+   * CommitHash is the commit the branch is at.
+   */
+  commitHash?: string
+}
+
+export const CreateBranchResponse: MessageType<CreateBranchResponse> =
+  /* @__PURE__ */ createMessageType<CreateBranchResponse>(
+    's4wave.git.CreateBranchResponse',
+    () => [[1, 'commit_hash', 9]],
+  )
+
+/**
+ * DeleteBranchRequest is the request for DeleteBranch.
+ *
+ * @generated from message s4wave.git.DeleteBranchRequest
+ */
+export interface DeleteBranchRequest {
+  /**
+   * Name is the short name of the branch.
+   */
+  name?: string
+  /**
+   * MergedInto rejects the deletion unless this revision contains the commits of
+   * the branch. Empty deletes the branch regardless.
+   */
+  mergedInto?: string
+}
+
+export const DeleteBranchRequest: MessageType<DeleteBranchRequest> =
+  /* @__PURE__ */ createMessageType<DeleteBranchRequest>(
+    's4wave.git.DeleteBranchRequest',
+    () => [
+      [1, 'name', 9],
+      [2, 'merged_into', 9],
+    ],
+  )
+
+/**
+ * DeleteBranchResponse is the response for DeleteBranch.
+ *
+ * @generated from message s4wave.git.DeleteBranchResponse
+ */
+export interface DeleteBranchResponse {
+  /**
+   * CommitHash is the commit the branch was at.
+   */
+  commitHash?: string
+}
+
+export const DeleteBranchResponse: MessageType<DeleteBranchResponse> =
+  /* @__PURE__ */ createMessageType<DeleteBranchResponse>(
+    's4wave.git.DeleteBranchResponse',
+    () => [[1, 'commit_hash', 9]],
   )

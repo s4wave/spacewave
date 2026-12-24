@@ -3,6 +3,10 @@
 /* eslint-disable */
 
 import {
+  CreateBranchRequest,
+  CreateBranchResponse,
+  DeleteBranchRequest,
+  DeleteBranchResponse,
   GetCommitRequest,
   GetCommitResponse,
   GetDiffPatchRequest,
@@ -17,8 +21,12 @@ import {
   GetTreeResourceResponse,
   ListRefsRequest,
   ListRefsResponse,
+  ListTreeChangesRequest,
+  ListTreeChangesResponse,
   LogRequest,
   LogResponse,
+  ReadBlobsRequest,
+  ReadBlobsResponse,
   ResolveRefRequest,
   ResolveRefResponse,
 } from './repo.pb.js'
@@ -112,6 +120,50 @@ export const GitRepoResourceServiceDefinition = {
       O: GetDiffPatchResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * ListTreeChanges returns the files that differ between two commits.
+     *
+     * @generated from rpc s4wave.git.GitRepoResourceService.ListTreeChanges
+     */
+    ListTreeChanges: {
+      name: 'ListTreeChanges',
+      I: ListTreeChangesRequest,
+      O: ListTreeChangesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ReadBlobs returns the content of blobs.
+     *
+     * @generated from rpc s4wave.git.GitRepoResourceService.ReadBlobs
+     */
+    ReadBlobs: {
+      name: 'ReadBlobs',
+      I: ReadBlobsRequest,
+      O: ReadBlobsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * CreateBranch creates a branch.
+     *
+     * @generated from rpc s4wave.git.GitRepoResourceService.CreateBranch
+     */
+    CreateBranch: {
+      name: 'CreateBranch',
+      I: CreateBranchRequest,
+      O: CreateBranchResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * DeleteBranch deletes a branch that no worktree has checked out.
+     *
+     * @generated from rpc s4wave.git.GitRepoResourceService.DeleteBranch
+     */
+    DeleteBranch: {
+      name: 'DeleteBranch',
+      I: DeleteBranchRequest,
+      O: DeleteBranchResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -187,6 +239,46 @@ export interface GitRepoResourceService {
     request: GetDiffPatchRequest,
     abortSignal?: AbortSignal,
   ): Promise<GetDiffPatchResponse>
+
+  /**
+   * ListTreeChanges returns the files that differ between two commits.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ListTreeChanges
+   */
+  ListTreeChanges(
+    request: ListTreeChangesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListTreeChangesResponse>
+
+  /**
+   * ReadBlobs returns the content of blobs.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ReadBlobs
+   */
+  ReadBlobs(
+    request: ReadBlobsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadBlobsResponse>
+
+  /**
+   * CreateBranch creates a branch.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.CreateBranch
+   */
+  CreateBranch(
+    request: CreateBranchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CreateBranchResponse>
+
+  /**
+   * DeleteBranch deletes a branch that no worktree has checked out.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.DeleteBranch
+   */
+  DeleteBranch(
+    request: DeleteBranchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteBranchResponse>
 }
 
 /**
@@ -273,6 +365,50 @@ export interface GitRepoResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<GetDiffPatchResponse>
+
+  /**
+   * ListTreeChanges returns the files that differ between two commits.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ListTreeChanges
+   */
+  ListTreeChanges(
+    request: ListTreeChangesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListTreeChangesResponse>
+
+  /**
+   * ReadBlobs returns the content of blobs.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ReadBlobs
+   */
+  ReadBlobs(
+    request: ReadBlobsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ReadBlobsResponse>
+
+  /**
+   * CreateBranch creates a branch.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.CreateBranch
+   */
+  CreateBranch(
+    request: CreateBranchRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CreateBranchResponse>
+
+  /**
+   * DeleteBranch deletes a branch that no worktree has checked out.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.DeleteBranch
+   */
+  DeleteBranch(
+    request: DeleteBranchRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<DeleteBranchResponse>
 }
 
 export const GitRepoResourceServiceServiceName =
@@ -293,6 +429,10 @@ export class GitRepoResourceServiceClient implements GitRepoResourceService {
     this.GetCommit = this.GetCommit.bind(this)
     this.GetDiffStat = this.GetDiffStat.bind(this)
     this.GetDiffPatch = this.GetDiffPatch.bind(this)
+    this.ListTreeChanges = this.ListTreeChanges.bind(this)
+    this.ReadBlobs = this.ReadBlobs.bind(this)
+    this.CreateBranch = this.CreateBranch.bind(this)
+    this.DeleteBranch = this.DeleteBranch.bind(this)
   }
   /**
    * @generated from rpc s4wave.git.GitRepoResourceService.ListRefs
@@ -445,5 +585,81 @@ export class GitRepoResourceServiceClient implements GitRepoResourceService {
       abortSignal || undefined,
     )
     return GetDiffPatchResponse.fromBinary(result)
+  }
+
+  /**
+   * ListTreeChanges returns the files that differ between two commits.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ListTreeChanges
+   */
+  async ListTreeChanges(
+    request: ListTreeChangesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListTreeChangesResponse> {
+    const requestMsg = ListTreeChangesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitRepoResourceServiceDefinition.methods.ListTreeChanges.name,
+      ListTreeChangesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListTreeChangesResponse.fromBinary(result)
+  }
+
+  /**
+   * ReadBlobs returns the content of blobs.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.ReadBlobs
+   */
+  async ReadBlobs(
+    request: ReadBlobsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadBlobsResponse> {
+    const requestMsg = ReadBlobsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitRepoResourceServiceDefinition.methods.ReadBlobs.name,
+      ReadBlobsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ReadBlobsResponse.fromBinary(result)
+  }
+
+  /**
+   * CreateBranch creates a branch.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.CreateBranch
+   */
+  async CreateBranch(
+    request: CreateBranchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CreateBranchResponse> {
+    const requestMsg = CreateBranchRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitRepoResourceServiceDefinition.methods.CreateBranch.name,
+      CreateBranchRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CreateBranchResponse.fromBinary(result)
+  }
+
+  /**
+   * DeleteBranch deletes a branch that no worktree has checked out.
+   *
+   * @generated from rpc s4wave.git.GitRepoResourceService.DeleteBranch
+   */
+  async DeleteBranch(
+    request: DeleteBranchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteBranchResponse> {
+    const requestMsg = DeleteBranchRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitRepoResourceServiceDefinition.methods.DeleteBranch.name,
+      DeleteBranchRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return DeleteBranchResponse.fromBinary(result)
   }
 }

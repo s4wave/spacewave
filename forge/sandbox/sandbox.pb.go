@@ -253,6 +253,11 @@ const (
 	// MOUNT_KIND_CACHE mounts a directory the Worker keeps on its own disk. The
 	// Worker picks the host path from Mount.cache; a spec cannot name one.
 	MountKind_MOUNT_KIND_CACHE MountKind = 4
+	// MOUNT_KIND_GIT_DIR mounts the .git directory of a Space git/worktree object
+	// key. The directory itself is read-only. The sandbox changes the worktree
+	// through the Git RPCs the host serves next to it, unless the mount is
+	// read-only.
+	MountKind_MOUNT_KIND_GIT_DIR MountKind = 5
 )
 
 // Enum value maps for MountKind.
@@ -263,6 +268,7 @@ var (
 		2: "MOUNT_KIND_UNIXFS",
 		3: "MOUNT_KIND_TMPFS",
 		4: "MOUNT_KIND_CACHE",
+		5: "MOUNT_KIND_GIT_DIR",
 	}
 	MountKind_value = map[string]int32{
 		"MOUNT_KIND_UNKNOWN":   0,
@@ -270,6 +276,7 @@ var (
 		"MOUNT_KIND_UNIXFS":    2,
 		"MOUNT_KIND_TMPFS":     3,
 		"MOUNT_KIND_CACHE":     4,
+		"MOUNT_KIND_GIT_DIR":   5,
 	}
 )
 

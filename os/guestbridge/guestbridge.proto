@@ -45,6 +45,9 @@ message PingResponse {
   // GuestPid is the process ID of the running GuestBridge daemon inside the
   // sandbox.
   int32 guest_pid = 4;
+  // SpaceId is the Space that ForwardSpaceRPC reaches. Empty when the server
+  // does not advertise "space-rpc".
+  string space_id = 5;
 }
 
 // ExecRequest launches one command inside the sandbox guest without SSH.

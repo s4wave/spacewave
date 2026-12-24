@@ -1,6 +1,8 @@
 syntax = "proto3";
 package s4wave.git;
 
+import "github.com/s4wave/spacewave/sdk/git/worktree.proto";
+
 option go_package = "github.com/s4wave/spacewave/sdk/git;s4wave_git";
 
 service GitRepoResourceService {
@@ -22,6 +24,18 @@ service GitRepoResourceService {
   rpc GetDiffStat(GetDiffStatRequest) returns (GetDiffStatResponse);
 
   rpc GetDiffPatch(GetDiffPatchRequest) returns (GetDiffPatchResponse);
+
+  // ListTreeChanges returns the files that differ between two commits.
+  rpc ListTreeChanges(ListTreeChangesRequest) returns (ListTreeChangesResponse);
+
+  // ReadBlobs returns the content of blobs.
+  rpc ReadBlobs(ReadBlobsRequest) returns (ReadBlobsResponse);
+
+  // CreateBranch creates a branch.
+  rpc CreateBranch(CreateBranchRequest) returns (CreateBranchResponse);
+
+  // DeleteBranch deletes a branch that no worktree has checked out.
+  rpc DeleteBranch(DeleteBranchRequest) returns (DeleteBranchResponse);
 }
 
 // RefInfo contains information about a git reference.
@@ -48,6 +62,12 @@ message CommitInfo {
   int64 author_timestamp = 5;
   // ParentHashes is the list of parent commit hashes.
   repeated string parent_hashes = 6;
+  // AuthorTzOffset is the author's offset from UTC in seconds.
+  int32 author_tz_offset = 7;
+  // Committer identifies who created the commit.
+  CommitSignature committer = 8;
+  // TreeHash is the hash of the root tree of the commit.
+  string tree_hash = 9;
 }
 
 // ListRefsRequest is the request for ListRefs.
@@ -205,4 +225,76 @@ message DiffFileStat {
   uint32 additions = 2;
   // Deletions is the number of deleted lines.
   uint32 deletions = 3;
+}
+
+// ListTreeChangesRequest is the request for ListTreeChanges.
+message ListTreeChangesRequest {
+  // RefA is the revision to compare from. Empty is the empty tree.
+  string ref_a = 1;
+  // RefB is the revision to compare to. Empty is the empty tree.
+  string ref_b = 2;
+  // StartAfter resumes after the change with this path, which was the last one
+  // of the previous response.
+  string start_after = 3;
+}
+
+// ListTreeChangesResponse is the response for ListTreeChanges.
+message ListTreeChangesResponse {
+  // Changes are the changes from RefA to RefB, sorted by path.
+  repeated FileChange changes = 1;
+  // HasMore is true when changes remain after the last one returned.
+  bool has_more = 2;
+}
+
+// ReadBlobsRequest is the request for ReadBlobs.
+message ReadBlobsRequest {
+  // Hashes are the hashes of the blobs to read.
+  repeated string hashes = 1;
+  // Offset is the byte to start reading the first blob at.
+  uint64 offset = 2;
+}
+
+// ReadBlobsResponse is the response for ReadBlobs.
+message ReadBlobsResponse {
+  // Blobs are the requested blobs in order. The response holds a limited number
+  // of bytes, so it may end before the last requested blob and hold only part
+  // of its own last blob. The caller continues with another request.
+  repeated BlobData blobs = 1;
+}
+
+// BlobData is the content of one blob, or part of it.
+message BlobData {
+  // Size is the length of the whole blob in bytes.
+  uint64 size = 1;
+  // Data is the content that was read.
+  bytes data = 2;
+}
+
+// CreateBranchRequest is the request for CreateBranch.
+message CreateBranchRequest {
+  // Name is the short name of the branch.
+  string name = 1;
+  // StartRef is the revision the branch starts at.
+  string start_ref = 2;
+}
+
+// CreateBranchResponse is the response for CreateBranch.
+message CreateBranchResponse {
+  // CommitHash is the commit the branch is at.
+  string commit_hash = 1;
+}
+
+// DeleteBranchRequest is the request for DeleteBranch.
+message DeleteBranchRequest {
+  // Name is the short name of the branch.
+  string name = 1;
+  // MergedInto rejects the deletion unless this revision contains the commits of
+  // the branch. Empty deletes the branch regardless.
+  string merged_into = 2;
+}
+
+// DeleteBranchResponse is the response for DeleteBranch.
+message DeleteBranchResponse {
+  // CommitHash is the commit the branch was at.
+  string commit_hash = 1;
 }

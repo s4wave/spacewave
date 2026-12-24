@@ -37,20 +37,9 @@ func GitWorktreeFactory(
 	var snap resource_git.WorktreeSnapshot
 
 	// Resolve the repository linked from this worktree.
-	gqs, err := ws.LookupGraphQuads(
-		ctx,
-		world.NewGraphQuadWithKeys(objectKey, git_world.GitRepoPred, "", ""),
-		1,
-	)
+	repoObjKey, err := git_world.WorktreeLookupRepoKey(ctx, ws, objectKey)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "lookup repo predicate")
-	}
-	if len(gqs) == 0 {
-		return nil, nil, errors.New("no linked repo found for worktree")
-	}
-	repoObjKey, err := world.GraphValueToKey(gqs[0].GetObj())
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "parse repo object key")
+		return nil, nil, err
 	}
 	snap.RepoObjectKey = repoObjKey
 
@@ -63,6 +52,11 @@ func GitWorktreeFactory(
 		snap.CheckedOutRef = headRef.Name().Short()
 		snap.HeadCommitHash = headRef.Hash().String()
 	}
+	branch, err := git_world.LookupWorktreeBranch(ctx, ws, objectKey, repoObjKey)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "worktree branch")
+	}
+	snap.HeadRef = branch.String()
 
 	// Record whether the worktree has a linked working directory.
 	wdRef, err := git_world.WorktreeLookupWorkdirRef(ctx, ws, objectKey)

@@ -3,6 +3,8 @@
 /* eslint-disable */
 
 import {
+  CheckoutRequest,
+  CheckoutResponse,
   CommitFilesRequest,
   CommitFilesResponse,
   GetRepoResourceRequest,
@@ -11,6 +13,10 @@ import {
   GetWorkdirResourceResponse,
   GetWorktreeInfoRequest,
   GetWorktreeInfoResponse,
+  ListIndexEntriesRequest,
+  ListIndexEntriesResponse,
+  ListStagedChangesRequest,
+  ListStagedChangesResponse,
   StageFilesRequest,
   StageFilesResponse,
   UnstageFilesRequest,
@@ -95,6 +101,42 @@ export const GitWorktreeResourceServiceDefinition = {
       O: CommitFilesResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * ListIndexEntries returns entries of the Git index, so a client that holds
+     * the files can compare them with what is staged.
+     *
+     * @generated from rpc s4wave.git.GitWorktreeResourceService.ListIndexEntries
+     */
+    ListIndexEntries: {
+      name: 'ListIndexEntries',
+      I: ListIndexEntriesRequest,
+      O: ListIndexEntriesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ListStagedChanges compares a commit with the Git index.
+     *
+     * @generated from rpc s4wave.git.GitWorktreeResourceService.ListStagedChanges
+     */
+    ListStagedChanges: {
+      name: 'ListStagedChanges',
+      I: ListStagedChangesRequest,
+      O: ListStagedChangesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Checkout moves HEAD and the Git index of the worktree to another commit. It
+     * leaves the linked workdir alone: the caller holds the checked-out files and
+     * writes them itself.
+     *
+     * @generated from rpc s4wave.git.GitWorktreeResourceService.Checkout
+     */
+    Checkout: {
+      name: 'Checkout',
+      I: CheckoutRequest,
+      O: CheckoutResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -157,6 +199,39 @@ export interface GitWorktreeResourceService {
     request: CommitFilesRequest,
     abortSignal?: AbortSignal,
   ): Promise<CommitFilesResponse>
+
+  /**
+   * ListIndexEntries returns entries of the Git index, so a client that holds
+   * the files can compare them with what is staged.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListIndexEntries
+   */
+  ListIndexEntries(
+    request: ListIndexEntriesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListIndexEntriesResponse>
+
+  /**
+   * ListStagedChanges compares a commit with the Git index.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListStagedChanges
+   */
+  ListStagedChanges(
+    request: ListStagedChangesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListStagedChangesResponse>
+
+  /**
+   * Checkout moves HEAD and the Git index of the worktree to another commit. It
+   * leaves the linked workdir alone: the caller holds the checked-out files and
+   * writes them itself.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.Checkout
+   */
+  Checkout(
+    request: CheckoutRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckoutResponse>
 }
 
 /**
@@ -225,6 +300,42 @@ export interface GitWorktreeResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<CommitFilesResponse>
+
+  /**
+   * ListIndexEntries returns entries of the Git index, so a client that holds
+   * the files can compare them with what is staged.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListIndexEntries
+   */
+  ListIndexEntries(
+    request: ListIndexEntriesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListIndexEntriesResponse>
+
+  /**
+   * ListStagedChanges compares a commit with the Git index.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListStagedChanges
+   */
+  ListStagedChanges(
+    request: ListStagedChangesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListStagedChangesResponse>
+
+  /**
+   * Checkout moves HEAD and the Git index of the worktree to another commit. It
+   * leaves the linked workdir alone: the caller holds the checked-out files and
+   * writes them itself.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.Checkout
+   */
+  Checkout(
+    request: CheckoutRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CheckoutResponse>
 }
 
 export const GitWorktreeResourceServiceServiceName =
@@ -243,6 +354,9 @@ export class GitWorktreeResourceServiceClient implements GitWorktreeResourceServ
     this.StageFiles = this.StageFiles.bind(this)
     this.UnstageFiles = this.UnstageFiles.bind(this)
     this.CommitFiles = this.CommitFiles.bind(this)
+    this.ListIndexEntries = this.ListIndexEntries.bind(this)
+    this.ListStagedChanges = this.ListStagedChanges.bind(this)
+    this.Checkout = this.Checkout.bind(this)
   }
   /**
    * @generated from rpc s4wave.git.GitWorktreeResourceService.GetWorktreeInfo
@@ -361,5 +475,65 @@ export class GitWorktreeResourceServiceClient implements GitWorktreeResourceServ
       abortSignal || undefined,
     )
     return CommitFilesResponse.fromBinary(result)
+  }
+
+  /**
+   * ListIndexEntries returns entries of the Git index, so a client that holds
+   * the files can compare them with what is staged.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListIndexEntries
+   */
+  async ListIndexEntries(
+    request: ListIndexEntriesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListIndexEntriesResponse> {
+    const requestMsg = ListIndexEntriesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitWorktreeResourceServiceDefinition.methods.ListIndexEntries.name,
+      ListIndexEntriesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListIndexEntriesResponse.fromBinary(result)
+  }
+
+  /**
+   * ListStagedChanges compares a commit with the Git index.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.ListStagedChanges
+   */
+  async ListStagedChanges(
+    request: ListStagedChangesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListStagedChangesResponse> {
+    const requestMsg = ListStagedChangesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitWorktreeResourceServiceDefinition.methods.ListStagedChanges.name,
+      ListStagedChangesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListStagedChangesResponse.fromBinary(result)
+  }
+
+  /**
+   * Checkout moves HEAD and the Git index of the worktree to another commit. It
+   * leaves the linked workdir alone: the caller holds the checked-out files and
+   * writes them itself.
+   *
+   * @generated from rpc s4wave.git.GitWorktreeResourceService.Checkout
+   */
+  async Checkout(
+    request: CheckoutRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckoutResponse> {
+    const requestMsg = CheckoutRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      GitWorktreeResourceServiceDefinition.methods.Checkout.name,
+      CheckoutRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CheckoutResponse.fromBinary(result)
   }
 }

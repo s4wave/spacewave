@@ -203,6 +203,11 @@ export interface PingResponse {
    * sandbox.
    */
   guestPid?: number
+  /**
+   * SpaceId is the Space that ForwardSpaceRPC reaches. Empty when the server
+   * does not advertise "space-rpc".
+   */
+  spaceId?: string
 }
 
 export const PingResponse: MessageType<PingResponse> =
@@ -213,6 +218,7 @@ export const PingResponse: MessageType<PingResponse> =
       [2, 'protocol_version', 9],
       [3, 'capabilities', 9, 1],
       [4, 'guest_pid', 5],
+      [5, 'space_id', 9],
     ],
   )
 

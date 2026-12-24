@@ -251,6 +251,14 @@ export enum MountKind {
    * Worker picks the host path from Mount.cache; a spec cannot name one.
    */
   CACHE = 4,
+
+  /**
+   * MOUNT_KIND_GIT_DIR mounts the .git directory of a Space git/worktree object
+   * key. The directory itself is read-only. The sandbox changes the worktree
+   * through the Git RPCs the host serves next to it, unless the mount is
+   * read-only.
+   */
+  GIT_DIR = 5,
 }
 
 export const MountKind_Enum = /* @__PURE__ */ createEnumType(
@@ -261,6 +269,7 @@ export const MountKind_Enum = /* @__PURE__ */ createEnumType(
     [2, 'MOUNT_KIND_UNIXFS'],
     [3, 'MOUNT_KIND_TMPFS'],
     [4, 'MOUNT_KIND_CACHE'],
+    [5, 'MOUNT_KIND_GIT_DIR'],
   ],
 )
 

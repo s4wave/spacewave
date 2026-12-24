@@ -107,6 +107,12 @@ export interface GetWorktreeInfoResponse {
    * HasWorkdir is true if a workdir is linked.
    */
   hasWorkdir?: boolean
+  /**
+   * HeadRef is the full name of the checked-out branch, such as
+   * "refs/heads/main". It is set for a branch without commits and empty when
+   * HEAD is detached.
+   */
+  headRef?: string
 }
 
 export const GetWorktreeInfoResponse: MessageType<GetWorktreeInfoResponse> =
@@ -118,6 +124,7 @@ export const GetWorktreeInfoResponse: MessageType<GetWorktreeInfoResponse> =
       [3, 'checked_out_ref', 9],
       [4, 'head_commit_hash', 9],
       [5, 'has_workdir', 8],
+      [6, 'head_ref', 9],
     ],
   )
 
@@ -251,16 +258,58 @@ export const WatchStatusResponse: MessageType<WatchStatusResponse> =
  */
 export interface StageFilesRequest {
   /**
-   * Paths is the list of file paths to stage.
+   * Paths is the list of file paths to stage from the linked workdir.
    */
   paths?: string[]
+  /**
+   * Files are files to stage with content the caller supplies. The linked
+   * workdir is neither read nor changed. A file replaces a staged directory of
+   * the same name, and a staged file at one of its parent directories.
+   */
+  files?: StageFile[]
+  /**
+   * RemovedPaths are the exact paths of files to remove from the index. A path
+   * that is not staged is ignored.
+   */
+  removedPaths?: string[]
 }
 
 export const StageFilesRequest: MessageType<StageFilesRequest> =
   /* @__PURE__ */ createMessageType<StageFilesRequest>(
     's4wave.git.StageFilesRequest',
-    () => [[1, 'paths', 9, 1]],
+    () => [
+      [1, 'paths', 9, 1],
+      [2, 'files', 11, 1, StageFile.codec],
+      [3, 'removed_paths', 9, 1],
+    ],
   )
+
+/**
+ * StageFile is one file to stage.
+ *
+ * @generated from message s4wave.git.StageFile
+ */
+export interface StageFile {
+  /**
+   * Path is the slash-separated path relative to the worktree root.
+   */
+  path?: string
+  /**
+   * Mode is the Git file mode: 0100644, 0100755, or 0120000 for a symlink.
+   */
+  mode?: number
+  /**
+   * Content is the file content, or the target of a symlink.
+   */
+  content?: Uint8Array
+}
+
+export const StageFile: MessageType<StageFile> =
+  /* @__PURE__ */ createMessageType<StageFile>('s4wave.git.StageFile', () => [
+    [1, 'path', 9],
+    [2, 'mode', 13],
+    [3, 'content', 12],
+  ])
 
 /**
  * StageFilesResponse is the response for StageFiles.
@@ -333,6 +382,23 @@ export interface CommitFilesRequest {
    * AuthorTimestamp is the author timestamp as Unix seconds.
    */
   authorTimestamp?: bigint
+  /**
+   * AuthorTzOffset is the author's offset from UTC in seconds.
+   */
+  authorTzOffset?: number
+  /**
+   * Committer identifies who creates the commit. Unset uses the author.
+   */
+  committer?: CommitSignature
+  /**
+   * AllowEmpty accepts a commit that changes nothing.
+   */
+  allowEmpty?: boolean
+  /**
+   * ExpectedHead rejects the commit unless HEAD is at this commit. Empty
+   * accepts any HEAD.
+   */
+  expectedHead?: string
 }
 
 export const CommitFilesRequest: MessageType<CommitFilesRequest> =
@@ -344,6 +410,45 @@ export const CommitFilesRequest: MessageType<CommitFilesRequest> =
       [3, 'author_name', 9],
       [4, 'author_email', 9],
       [5, 'author_timestamp', 3],
+      [6, 'author_tz_offset', 5],
+      [7, 'committer', 11, 0, CommitSignature.codec],
+      [8, 'allow_empty', 8],
+      [9, 'expected_head', 9],
+    ],
+  )
+
+/**
+ * CommitSignature identifies a person at a point in time.
+ *
+ * @generated from message s4wave.git.CommitSignature
+ */
+export interface CommitSignature {
+  /**
+   * Name is the person's name.
+   */
+  name?: string
+  /**
+   * Email is the person's email address.
+   */
+  email?: string
+  /**
+   * Timestamp is the time as Unix seconds.
+   */
+  timestamp?: bigint
+  /**
+   * TzOffset is the person's offset from UTC in seconds.
+   */
+  tzOffset?: number
+}
+
+export const CommitSignature: MessageType<CommitSignature> =
+  /* @__PURE__ */ createMessageType<CommitSignature>(
+    's4wave.git.CommitSignature',
+    () => [
+      [1, 'name', 9],
+      [2, 'email', 9],
+      [3, 'timestamp', 3],
+      [4, 'tz_offset', 5],
     ],
   )
 
@@ -380,4 +485,258 @@ export const CommitFilesResponse: MessageType<CommitFilesResponse> =
       [3, 'branch_ref', 9],
       [4, 'affected_paths', 9, 1],
     ],
+  )
+
+/**
+ * IndexEntry is one file of the Git index.
+ *
+ * @generated from message s4wave.git.IndexEntry
+ */
+export interface IndexEntry {
+  /**
+   * Path is the slash-separated path relative to the worktree root.
+   */
+  path?: string
+  /**
+   * Hash is the hash of the staged blob, or of the commit of a submodule.
+   */
+  hash?: string
+  /**
+   * Mode is the Git file mode.
+   */
+  mode?: number
+  /**
+   * Stage is nonzero for one side of an unresolved merge conflict.
+   */
+  stage?: number
+}
+
+export const IndexEntry: MessageType<IndexEntry> =
+  /* @__PURE__ */ createMessageType<IndexEntry>('s4wave.git.IndexEntry', () => [
+    [1, 'path', 9],
+    [2, 'hash', 9],
+    [3, 'mode', 13],
+    [4, 'stage', 13],
+  ])
+
+/**
+ * ListIndexEntriesRequest is the request for ListIndexEntries.
+ *
+ * @generated from message s4wave.git.ListIndexEntriesRequest
+ */
+export interface ListIndexEntriesRequest {
+  /**
+   * Paths selects the entries at these paths and beneath them. Empty selects
+   * every entry unless ProbeDirs is set.
+   */
+  paths?: string[]
+  /**
+   * ProbeDirs are directories to report in TrackedDirs when the index holds a
+   * file beneath them.
+   */
+  probeDirs?: string[]
+  /**
+   * StartAfter resumes after the entry with this path, which was the last one
+   * of the previous response.
+   */
+  startAfter?: string
+}
+
+export const ListIndexEntriesRequest: MessageType<ListIndexEntriesRequest> =
+  /* @__PURE__ */ createMessageType<ListIndexEntriesRequest>(
+    's4wave.git.ListIndexEntriesRequest',
+    () => [
+      [1, 'paths', 9, 1],
+      [2, 'probe_dirs', 9, 1],
+      [3, 'start_after', 9],
+    ],
+  )
+
+/**
+ * ListIndexEntriesResponse is the response for ListIndexEntries.
+ *
+ * @generated from message s4wave.git.ListIndexEntriesResponse
+ */
+export interface ListIndexEntriesResponse {
+  /**
+   * Entries are the selected entries, sorted by path.
+   */
+  entries?: IndexEntry[]
+  /**
+   * TrackedDirs are the ProbeDirs that hold a file of the index.
+   */
+  trackedDirs?: string[]
+  /**
+   * HasMore is true when entries remain after the last one returned.
+   */
+  hasMore?: boolean
+}
+
+export const ListIndexEntriesResponse: MessageType<ListIndexEntriesResponse> =
+  /* @__PURE__ */ createMessageType<ListIndexEntriesResponse>(
+    's4wave.git.ListIndexEntriesResponse',
+    () => [
+      [1, 'entries', 11, 1, IndexEntry.codec],
+      [2, 'tracked_dirs', 9, 1],
+      [3, 'has_more', 8],
+    ],
+  )
+
+/**
+ * FileChange is one file that differs between two versions of a tree.
+ *
+ * @generated from message s4wave.git.FileChange
+ */
+export interface FileChange {
+  /**
+   * Path is the slash-separated path relative to the worktree root.
+   */
+  path?: string
+  /**
+   * OldHash is the previous blob hash. Empty for an added file.
+   */
+  oldHash?: string
+  /**
+   * OldMode is the previous Git file mode. Zero for an added file.
+   */
+  oldMode?: number
+  /**
+   * NewHash is the current blob hash. Empty for a deleted file.
+   */
+  newHash?: string
+  /**
+   * NewMode is the current Git file mode. Zero for a deleted file.
+   */
+  newMode?: number
+}
+
+export const FileChange: MessageType<FileChange> =
+  /* @__PURE__ */ createMessageType<FileChange>('s4wave.git.FileChange', () => [
+    [1, 'path', 9],
+    [2, 'old_hash', 9],
+    [3, 'old_mode', 13],
+    [4, 'new_hash', 9],
+    [5, 'new_mode', 13],
+  ])
+
+/**
+ * ListStagedChangesRequest is the request for ListStagedChanges.
+ *
+ * @generated from message s4wave.git.ListStagedChangesRequest
+ */
+export interface ListStagedChangesRequest {
+  /**
+   * BaseRef is the revision to compare the index with. Empty is HEAD, or the
+   * empty tree when HEAD has no commit.
+   */
+  baseRef?: string
+  /**
+   * StartAfter resumes after the change with this path, which was the last one
+   * of the previous response.
+   */
+  startAfter?: string
+}
+
+export const ListStagedChangesRequest: MessageType<ListStagedChangesRequest> =
+  /* @__PURE__ */ createMessageType<ListStagedChangesRequest>(
+    's4wave.git.ListStagedChangesRequest',
+    () => [
+      [1, 'base_ref', 9],
+      [2, 'start_after', 9],
+    ],
+  )
+
+/**
+ * ListStagedChangesResponse is the response for ListStagedChanges.
+ *
+ * @generated from message s4wave.git.ListStagedChangesResponse
+ */
+export interface ListStagedChangesResponse {
+  /**
+   * Changes are the changes from the base to the index, sorted by path.
+   */
+  changes?: FileChange[]
+  /**
+   * HasMore is true when changes remain after the last one returned.
+   */
+  hasMore?: boolean
+}
+
+export const ListStagedChangesResponse: MessageType<ListStagedChangesResponse> =
+  /* @__PURE__ */ createMessageType<ListStagedChangesResponse>(
+    's4wave.git.ListStagedChangesResponse',
+    () => [
+      [1, 'changes', 11, 1, FileChange.codec],
+      [2, 'has_more', 8],
+    ],
+  )
+
+/**
+ * CheckoutRequest is the request for Checkout.
+ *
+ * @generated from message s4wave.git.CheckoutRequest
+ */
+export interface CheckoutRequest {
+  /**
+   * CreateBranchAt creates Branch at this revision before checking it out. The
+   * checkout fails when the branch exists. While HEAD has no commit, "HEAD"
+   * creates a branch without commits. Empty checks out an existing branch.
+   */
+  createBranchAt?: string
+  /**
+   * ExpectedHead rejects the checkout unless HEAD is at this commit. Empty
+   * expects a HEAD without commits.
+   */
+  expectedHead?: string
+  /**
+   * Force resets the index to the target. Otherwise staged changes to files
+   * that are the same in both commits are kept, and any other staged change
+   * rejects the checkout.
+   */
+  force?: boolean
+  /**
+   * DryRun reports whether the checkout would be accepted, and changes nothing.
+   * A caller asks before it writes the files of the target.
+   */
+  dryRun?: boolean
+  /**
+   * Target selects what to check out.
+   *
+   * @generated from oneof s4wave.git.CheckoutRequest.target
+   */
+  target?:
+    | { value?: undefined; case: undefined }
+    | { value: string; case: 'branch' }
+    | { value: string; case: 'commit' }
+}
+
+export const CheckoutRequest: MessageType<CheckoutRequest> =
+  /* @__PURE__ */ createMessageType<CheckoutRequest>(
+    's4wave.git.CheckoutRequest',
+    () => [
+      [1, 'branch', 9, 0, 0, 'target'],
+      [2, 'commit', 9, 0, 0, 'target'],
+      [3, 'create_branch_at', 9],
+      [4, 'expected_head', 9],
+      [5, 'force', 8],
+      [6, 'dry_run', 8],
+    ],
+  )
+
+/**
+ * CheckoutResponse is the response for Checkout.
+ *
+ * @generated from message s4wave.git.CheckoutResponse
+ */
+export interface CheckoutResponse {
+  /**
+   * HeadCommitHash is the commit HEAD is at.
+   */
+  headCommitHash?: string
+}
+
+export const CheckoutResponse: MessageType<CheckoutResponse> =
+  /* @__PURE__ */ createMessageType<CheckoutResponse>(
+    's4wave.git.CheckoutResponse',
+    () => [[1, 'head_commit_hash', 9]],
   )

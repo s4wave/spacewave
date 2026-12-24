@@ -2,7 +2,6 @@ package resource_git
 
 import (
 	"context"
-	stderrors "errors"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +38,9 @@ type WorktreeSnapshot struct {
 	HeadCommitHash string
 	// HasWorkdir is true if a workdir is linked.
 	HasWorkdir bool
+	// HeadRef is the full name of the checked-out branch, which may have no
+	// commits, or empty when HEAD is detached.
+	HeadRef string
 }
 
 // GitWorktreeResource implements GitWorktreeResourceService for a git/worktree object.
@@ -72,6 +74,7 @@ func (r *GitWorktreeResource) GetWorktreeInfo(ctx context.Context, req *s4wave_g
 		CheckedOutRef:    r.snap.CheckedOutRef,
 		HeadCommitHash:   r.snap.HeadCommitHash,
 		HasWorkdir:       r.snap.HasWorkdir,
+		HeadRef:          r.snap.HeadRef,
 	}, nil
 }
 
@@ -271,11 +274,27 @@ func (r *GitWorktreeResource) statusSnapshot(ctx context.Context) (*s4wave_git.W
 	return resp, nil
 }
 
-// StageFiles stages files in the git index.
+// StageFiles stages files in the git index. It writes the repository object
+// with the new blobs and then the worktree object, each once.
 func (r *GitWorktreeResource) StageFiles(ctx context.Context, req *s4wave_git.StageFilesRequest) (*s4wave_git.StageFilesResponse, error) {
 	// Finish empty staging requests without opening the repository.
 	paths := req.GetPaths()
+	files, removed := req.GetFiles(), req.GetRemovedPaths()
+	if len(paths) == 0 && len(files) == 0 && len(removed) == 0 {
+		return &s4wave_git.StageFilesResponse{}, nil
+	}
+	if err := checkStageRequest(req); err != nil {
+		return nil, err
+	}
+
+	// Stage supplied content without opening the workdir.
 	if len(paths) == 0 {
+		err := r.accessIndex(ctx, true, func(repo *git.Repository) error {
+			return stageContent(repo, files, removed)
+		})
+		if err != nil {
+			return nil, err
+		}
 		return &s4wave_git.StageFilesResponse{}, nil
 	}
 
@@ -307,7 +326,7 @@ func (r *GitWorktreeResource) StageFiles(ctx context.Context, req *s4wave_git.St
 					return errors.Wrap(err, "stage "+p)
 				}
 			}
-			return nil
+			return stageContent(repo, files, removed)
 		},
 	)
 	if err != nil {
@@ -317,56 +336,63 @@ func (r *GitWorktreeResource) StageFiles(ctx context.Context, req *s4wave_git.St
 	return &s4wave_git.StageFilesResponse{}, nil
 }
 
-// UnstageFiles unstages files from the git index.
+// UnstageFiles returns index entries to their version in HEAD: those at the
+// paths and beneath them. It reads the index and the trees that differ from it,
+// and writes the worktree object.
 func (r *GitWorktreeResource) UnstageFiles(ctx context.Context, req *s4wave_git.UnstageFilesRequest) (*s4wave_git.UnstageFilesResponse, error) {
 	// Finish empty unstaging requests without opening the repository.
 	paths := req.GetPaths()
 	if len(paths) == 0 {
 		return &s4wave_git.UnstageFilesResponse{}, nil
 	}
-
-	// Require the linked repository before unstaging files.
-	repoObjKey := r.snap.RepoObjectKey
-	if repoObjKey == "" {
-		return nil, errNoLinkedRepo
+	selected := make(map[string]struct{}, len(paths))
+	for _, name := range paths {
+		selected[name] = struct{}{}
 	}
 
-	// Reset the requested index paths in a writable worktree transaction.
-	err := git_world.AccessWorldObjectRepoWithWorktree(
-		ctx,
-		nil,
-		r.ws,
-		repoObjKey, r.objKey,
-		time.Time{},
-		true,
-		"",
-		func(repo *git.Repository, workDir billy.Filesystem) error {
-			// Open the repository worktree for the index reset.
-			wt, err := repo.Worktree()
-			if err != nil {
-				return errors.Wrap(err, "worktree")
-			}
+	// Undo what is staged at those paths.
+	err := r.accessIndex(ctx, true, func(repo *git.Repository) error {
+		// Find what is staged.
+		head, err := headCommit(repo)
+		if err != nil {
+			return err
+		}
+		idx, err := repo.Storer.Index()
+		if err != nil {
+			return errors.Wrap(err, "index")
+		}
+		staged, err := diffCommitWithIndex(ctx, repo, head, idx)
+		if err != nil {
+			return err
+		}
 
-			// Resolve HEAD as the source for the index reset.
-			headRef, err := repo.Head()
-			if err != nil {
-				return errors.Wrap(err, "head")
+		// Reverse the selected changes.
+		var undo []*s4wave_git.FileChange
+		for _, fc := range staged {
+			_, ok := selected[fc.GetPath()]
+			for dir := range parentDirs(fc.GetPath()) {
+				if _, inDir := selected[dir]; inDir {
+					ok = true
+				}
 			}
-
-			return wt.Reset(&git.ResetOptions{
-				Commit: headRef.Hash(),
-				Files:  paths,
-			})
-		},
-	)
+			if ok {
+				undo = append(undo, &s4wave_git.FileChange{Path: fc.GetPath(), NewHash: fc.GetOldHash(), NewMode: fc.GetOldMode()})
+			}
+		}
+		if err := applyChanges(idx, undo); err != nil {
+			return err
+		}
+		return repo.Storer.SetIndex(idx)
+	})
 	if err != nil {
 		return nil, err
 	}
-
 	return &s4wave_git.UnstageFilesResponse{}, nil
 }
 
-// CommitFiles commits staged files in the git index.
+// CommitFiles commits staged files in the git index. It compares the index with
+// HEAD and never reads the workdir. It writes the repository object with the
+// commit and then the worktree object, each once.
 func (r *GitWorktreeResource) CommitFiles(ctx context.Context, req *s4wave_git.CommitFilesRequest) (*s4wave_git.CommitFilesResponse, error) {
 	// Require a nonempty message for the staged commit.
 	message := strings.TrimSpace(req.GetMessage())
@@ -389,77 +415,97 @@ func (r *GitWorktreeResource) CommitFiles(ctx context.Context, req *s4wave_git.C
 	// Choose the commit author time from the request or the current clock.
 	authorTime := time.Now()
 	if req.GetAuthorTimestamp() > 0 {
-		authorTime = time.Unix(req.GetAuthorTimestamp(), 0)
+		authorTime = timeAtOffset(req.GetAuthorTimestamp(), req.GetAuthorTzOffset())
 	}
+	author := &object.Signature{Name: authorName, Email: authorEmail, When: authorTime}
 
-	// Normalize the commit paths and require the linked repository.
-	paths := cleanPathList(req.GetPaths())
-	repoObjKey := r.snap.RepoObjectKey
-	if repoObjKey == "" {
-		return nil, errNoLinkedRepo
+	// Identify the committer, who is the author unless the request names one.
+	committer := author
+	sig := req.GetCommitter()
+	committerName, committerEmail := strings.TrimSpace(sig.GetName()), strings.TrimSpace(sig.GetEmail())
+	if (committerName == "") != (committerEmail == "") {
+		return nil, errors.New("committer needs both a name and an email")
+	}
+	if committerName != "" {
+		committer = &object.Signature{Name: committerName, Email: committerEmail, When: timeAtOffset(sig.GetTimestamp(), sig.GetTzOffset())}
 	}
 
 	// Commit the staged paths and collect the resulting commit metadata.
+	paths := cleanPathList(req.GetPaths())
 	resp := &s4wave_git.CommitFilesResponse{}
-	err := git_world.AccessWorldObjectRepoWithWorktree(
-		ctx,
-		nil,
-		r.ws,
-		repoObjKey, r.objKey,
-		time.Time{},
-		true,
-		"",
-		func(repo *git.Repository, workDir billy.Filesystem) error {
-			// Record the current HEAD as the commit base and branch.
+	err := r.accessIndex(ctx, true, func(repo *git.Repository) error {
+		// Record the current HEAD as the commit base and branch.
+		head, err := headCommit(repo)
+		if err != nil {
+			return err
+		}
+		resp.BaseCommitHash, resp.BranchRef = "", ""
+		if head != plumbing.ZeroHash {
 			headRef, err := repo.Head()
-			if err != nil && !stderrors.Is(err, plumbing.ErrReferenceNotFound) {
+			if err != nil {
 				return errors.Wrap(err, "head")
 			}
-			if headRef != nil {
-				resp.BaseCommitHash = headRef.Hash().String()
-				resp.BranchRef = headRef.Name().Short()
-			}
-
-			// Open the repository worktree for the staged commit.
-			wt, err := repo.Worktree()
-			if err != nil {
-				return errors.Wrap(err, "worktree")
-			}
-
-			// Read the worktree index before selecting staged paths.
-			status, err := wt.Status()
-			if err != nil {
-				return errors.Wrap(err, "status")
-			}
-
-			// Validate the requested paths against the complete staged index.
-			affected, err := stagedPathsForCommit(status, paths)
-			if err != nil {
+			resp.BaseCommitHash = head.String()
+			resp.BranchRef = headRef.Name().Short()
+		}
+		if expected := req.GetExpectedHead(); expected != "" {
+			if err := checkExpectedHead(head, expected); err != nil {
 				return err
 			}
+		}
 
-			// Create the commit with the requested message and author.
-			hash, err := wt.Commit(message, &git.CommitOptions{
-				Author: &object.Signature{
-					Name:  authorName,
-					Email: authorEmail,
-					When:  authorTime,
-				},
-			})
-			if err != nil {
-				return errors.Wrap(err, "commit")
+		// Read what is staged, and refuse to commit an unresolved conflict.
+		idx, err := repo.Storer.Index()
+		if err != nil {
+			return errors.Wrap(err, "index")
+		}
+		for _, ent := range idx.Entries {
+			if isUnmerged(ent) {
+				return errors.Errorf("path has an unresolved conflict: %s", ent.Name)
 			}
+		}
+		staged, err := diffCommitWithIndex(ctx, repo, head, idx)
+		if err != nil {
+			return err
+		}
 
-			// Record the new commit hash and affected paths.
-			resp.CommitHash = hash.String()
-			resp.AffectedPaths = affected
-			return nil
-		},
-	)
+		// Validate the requested paths against the complete staged index.
+		affected, err := stagedPathsForCommit(staged, paths)
+		if err != nil {
+			return err
+		}
+		if len(affected) == 0 && !req.GetAllowEmpty() {
+			return errors.New("no staged paths to commit")
+		}
+
+		// Create the commit with the requested message and identities.
+		wt, err := repo.Worktree()
+		if err != nil {
+			return errors.Wrap(err, "worktree")
+		}
+		hash, err := wt.Commit(message, &git.CommitOptions{
+			Author:            author,
+			Committer:         committer,
+			AllowEmptyCommits: req.GetAllowEmpty(),
+		})
+		if err != nil {
+			return errors.Wrap(err, "commit")
+		}
+
+		// Record the new commit hash and affected paths.
+		resp.CommitHash = hash.String()
+		resp.AffectedPaths = affected
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	return resp, nil
+}
+
+// timeAtOffset returns a time in the zone offset seconds east of UTC.
+func timeAtOffset(unix int64, offset int32) time.Time {
+	return time.Unix(unix, 0).In(time.FixedZone("", int(offset)))
 }
 
 // mapStatusCode maps a go-git StatusCode to a proto FileStatusCode.
@@ -492,64 +538,43 @@ func cleanPathList(paths []string) []string {
 		return nil
 	}
 
-	// Trim path names and keep each nonempty path once.
+	// Trim the path names and drop the empty ones.
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if p == "" || slices.Contains(out, p) {
-			continue
-		}
-		out = append(out, p)
-	}
-
-	// Order the normalized commit paths.
-	slices.Sort(out)
-	return out
-}
-
-func stagedPathsForCommit(status git.Status, requested []string) ([]string, error) {
-	// Validate explicitly requested paths against the staged index.
-	if len(requested) != 0 {
-		// Require each requested path to have a staged index change.
-		out := make([]string, 0, len(requested))
-		for _, p := range requested {
-			fileStatus, ok := status[p]
-			if !ok || !isIndexStaged(fileStatus.Staging) {
-				return nil, errors.Errorf("path is not staged: %s", p)
-			}
+		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
+	}
 
-		// Reject staged paths omitted from the explicit commit selection.
-		for path, fileStatus := range status {
-			if !isIndexStaged(fileStatus.Staging) || slices.Contains(requested, path) {
-				continue
-			}
-			return nil, errors.Errorf("unexpected staged path: %s", path)
-		}
+	// Order the paths and keep each one once.
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// stagedPathsForCommit returns the sorted paths of the staged changes. When
+// requested, a sorted list, is not empty, it must name exactly those paths.
+func stagedPathsForCommit(staged []*s4wave_git.FileChange, requested []string) ([]string, error) {
+	// Collect the staged paths, which are sorted.
+	out := make([]string, 0, len(staged))
+	for _, fc := range staged {
+		out = append(out, fc.GetPath())
+	}
+	if len(requested) == 0 {
 		return out, nil
 	}
 
-	// Collect all staged paths when the request has no explicit selection.
-	out := make([]string, 0, len(status))
-	for path, fileStatus := range status {
-		if isIndexStaged(fileStatus.Staging) {
-			out = append(out, path)
+	// Compare them with the explicit selection.
+	for _, p := range requested {
+		if _, ok := slices.BinarySearch(out, p); !ok {
+			return nil, errors.Errorf("path is not staged: %s", p)
 		}
 	}
-
-	// Require at least one staged path before creating a commit.
-	if len(out) == 0 {
-		return nil, errors.New("no staged paths to commit")
+	for _, p := range out {
+		if _, ok := slices.BinarySearch(requested, p); !ok {
+			return nil, errors.Errorf("unexpected staged path: %s", p)
+		}
 	}
-
-	// Order the staged paths in the commit response.
-	slices.Sort(out)
 	return out, nil
-}
-
-func isIndexStaged(sc git.StatusCode) bool {
-	return sc != git.Unmodified && sc != git.Untracked
 }
 
 var _ s4wave_git.SRPCGitWorktreeResourceServiceServer = (*GitWorktreeResource)(nil)
