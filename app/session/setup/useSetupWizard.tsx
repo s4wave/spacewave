@@ -12,7 +12,6 @@ import type { LocalSessionOnboardingContextValue } from '@s4wave/app/session/set
 export type SetupWizardState = ReturnType<typeof useSetupWizard>
 
 // useSetupWizard provides shared state and handlers for the setup wizard.
-// Both CloudSetupWizard and LocalSetupWizard use the hook.
 export function useSetupWizard(onboarding: LocalSessionOnboardingContextValue) {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
@@ -75,44 +74,42 @@ export function useSetupWizard(onboarding: LocalSessionOnboardingContextValue) {
     [accountResource, password, onboarding],
   )
 
-  const handleSkipPem = useCallback(() => {
-    onboarding.markBackupComplete()
-  }, [onboarding])
-
+  // handleFinishLock saves the lock mode and reports whether it did. A refusal
+  // sets the error and leaves the step open.
   const handleFinishLock = useCallback(async () => {
     if (lockMode === 'pin') {
       if (pin.length < 4) {
         setError('PIN must be at least 4 digits')
-        return
+        return false
       }
       if (pin !== confirmPin) {
         setError('PINs do not match')
-        return
+        return false
       }
+    }
+    if (!session) {
+      setError('Session not ready')
+      return false
     }
     setError(null)
     setSaving(true)
     try {
-      if (session) {
-        const mode =
-          lockMode === 'pin'
-            ? SessionLockMode.PIN_ENCRYPTED
-            : SessionLockMode.AUTO_UNLOCK
-        const pinBytes =
-          lockMode === 'pin' ? new TextEncoder().encode(pin) : undefined
-        await session.setLockMode(mode, pinBytes)
-      }
+      const mode =
+        lockMode === 'pin'
+          ? SessionLockMode.PIN_ENCRYPTED
+          : SessionLockMode.AUTO_UNLOCK
+      const pinBytes =
+        lockMode === 'pin' ? new TextEncoder().encode(pin) : undefined
+      await session.setLockMode(mode, pinBytes)
       onboarding.markLockComplete()
-      setSaving(false)
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to set lock mode')
+      return false
+    } finally {
       setSaving(false)
     }
   }, [session, lockMode, pin, confirmPin, onboarding])
-
-  const handleSkipLock = useCallback(() => {
-    onboarding.markLockComplete()
-  }, [onboarding])
 
   return {
     providerId,
@@ -132,8 +129,6 @@ export function useSetupWizard(onboarding: LocalSessionOnboardingContextValue) {
     saving,
     downloading,
     handleDownloadPem,
-    handleSkipPem,
     handleFinishLock,
-    handleSkipLock,
   }
 }

@@ -191,7 +191,7 @@ func CompleteLocalSetupLockStep(t testing.TB, page playwright.Page) {
 	// Report failures at the caller.
 	t.Helper()
 
-	// Set a launch PIN and wait for it to be enabled.
+	// Set a launch PIN and wait until it is saved.
 	if err := page.Locator("button:visible:has-text('Set a PIN lock')").First().Click(); err != nil {
 		failWithPageBody(t, page, "expand pin lock step", err)
 	}
@@ -207,11 +207,11 @@ func CompleteLocalSetupLockStep(t testing.TB, page playwright.Page) {
 	if err := page.Locator("button:visible:has-text('Set lock mode')").First().Click(); err != nil {
 		failWithPageBody(t, page, "set lock mode", err)
 	}
-	err := page.Locator("text=PIN lock enabled").First().WaitFor(
+	err := page.Locator("text=Unlock mode saved").First().WaitFor(
 		playwright.LocatorWaitForOptions{Timeout: playwright.Float(120000)},
 	)
 	if err != nil {
-		failWithPageBody(t, page, "wait for pin lock enabled", err)
+		failWithPageBody(t, page, "wait for the unlock mode", err)
 	}
 }
 
@@ -226,7 +226,7 @@ func WaitForLocalSetupComplete(t testing.TB, page playwright.Page) {
 			const text = document.body.textContent ?? ''
 			const complete =
 				text.includes('Backup key saved') &&
-				text.includes('PIN lock enabled') &&
+				text.includes('Unlock mode saved') &&
 				!text.includes('Finish setting up your account')
 			if (complete) return null
 			if (Date.now() > deadline) {
