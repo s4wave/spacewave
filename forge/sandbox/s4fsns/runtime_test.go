@@ -34,6 +34,7 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 		MemoryBytes:    256 << 20,
 		Mounts: []*forge_sandbox.Mount{
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: "/data/in", Target: "/input", ReadOnly: true},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
 		},
 		Backend: &forge_sandbox.SandboxSpec_S4FsNs{
 			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{
@@ -56,8 +57,14 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 	if cspec.WorkDir != "/workspace" || !slices.Equal(cspec.Env, []string{"A=1", "Z=9"}) {
 		t.Fatalf("unexpected workdir/env: workdir=%q env=%v", cspec.WorkDir, cspec.Env)
 	}
-	if len(cspec.Mounts) != 2 || cspec.Mounts[1].Target != "/run/spacewave/space.sock" {
+	if len(cspec.Mounts) != 3 || cspec.Mounts[2].Target != "/run/spacewave/space.sock" {
 		t.Fatalf("unexpected mounts: %+v", cspec.Mounts)
+	}
+	if tmp := cspec.Mounts[1]; !tmp.Tmpfs || tmp.Target != "/tmp" || tmp.ReadOnly {
+		t.Fatalf("tmpfs mount = %+v, want a writable tmpfs at /tmp", tmp)
+	}
+	if cspec.MilliCPU != 1000 || cspec.MemoryBytes != 256<<20 {
+		t.Fatalf("limits = %d, %d, want 1000, %d", cspec.MilliCPU, cspec.MemoryBytes, 256<<20)
 	}
 
 	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.

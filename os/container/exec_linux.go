@@ -109,6 +109,22 @@ func runInPrivateNamespace(
 		return res, err
 	}
 
+	// Create the container's cgroup with its limits, and delete it after the
+	// mounts are gone.
+	var cg *containerCgroup
+	if spec.MilliCPU != 0 || spec.MemoryBytes != 0 {
+		var err error
+		cg, err = newContainerCgroup(spec.CgroupPath, spec.Name, spec.MilliCPU, spec.MemoryBytes)
+		if err != nil {
+			return res, err
+		}
+		defer func() {
+			if err := cg.remove(); err != nil {
+				res.Cleanup.addError("remove cgroup " + cg.path + ": " + err.Error())
+			}
+		}()
+	}
+
 	// Attach a writable CoW OverlayFSCursor unless the spec requests a read-only
 	// root, avoiding any host temporary-directory copy of the base tree.
 	effectiveRoot := rootCursor
@@ -137,24 +153,20 @@ func runInPrivateNamespace(
 	var inner []innerMount
 	defer func() {
 		// Unmount the inner mounts in reverse order.
-		var cleanupErrs []string
 		for _, m := range slices.Backward(inner) {
 			if err := m.unmount(); err != nil {
-				cleanupErrs = append(cleanupErrs, "unmount "+m.target+": "+err.Error())
+				res.Cleanup.addError("unmount " + m.target + ": " + err.Error())
 			} else {
 				res.Cleanup.MountsUnmounted++
 			}
 		}
 		if err := root.unmount(); err != nil {
-			cleanupErrs = append(cleanupErrs, "unmount root "+mountDir+": "+err.Error())
+			res.Cleanup.addError("unmount root " + mountDir + ": " + err.Error())
 		} else {
 			res.Cleanup.UnmountedRoot = true
 		}
 		if ownedOverlay != nil {
 			ownedOverlay.Release()
-		}
-		if len(cleanupErrs) != 0 {
-			res.Cleanup.Error = strings.Join(cleanupErrs, "; ")
 		}
 	}()
 
@@ -166,11 +178,19 @@ func runInPrivateNamespace(
 		return res, err
 	}
 
-	// Attach each declared mount inside the mounted root: a UnixFS cursor over
-	// its own /dev/s4fs channel, or a host path as a bind mount. The root and
-	// earlier mounts hold content the workload chose, so each target resolves
-	// inside the root.
+	// Attach each declared mount inside the mounted root: a tmpfs, a UnixFS
+	// cursor over its own /dev/s4fs channel, or a host path as a bind mount. The
+	// root and earlier mounts hold content the workload chose, so each target
+	// resolves inside the root.
 	for _, m := range spec.Mounts {
+		if m.Tmpfs {
+			mount, err := mountTmpfsTarget(mountDir, m.Target, spec.MemoryBytes, m.ReadOnly)
+			if err != nil {
+				return res, err
+			}
+			inner = append(inner, mount)
+			continue
+		}
 		if m.Cursor != nil {
 			mount, err := mountCursorTarget(ctx, m.Cursor, mountDir, m.Target, m.ReadOnly)
 			if err != nil {
@@ -230,12 +250,17 @@ func runInPrivateNamespace(
 		}
 	}
 	var cgFile *os.File
-	if spec.CgroupPath != "" {
+	switch {
+	case cg != nil:
+		cgFile = cg.dir
+	case spec.CgroupPath != "":
 		cgFile, err = os.Open(spec.CgroupPath)
 		if err != nil {
 			return res, err
 		}
 		defer func() { _ = cgFile.Close() }()
+	}
+	if cgFile != nil {
 		sysProc.Cloneflags |= unix.CLONE_NEWCGROUP
 		sysProc.UseCgroupFD = true
 		sysProc.CgroupFD = int(cgFile.Fd())
@@ -326,6 +351,32 @@ func mountCursorTarget(ctx context.Context, cursor unixfs.FSCursor, root, target
 	}
 	sm.target = at.path
 	return innerMount{target: at.path, unmount: sm.unmount}, nil
+}
+
+// mountTmpfsTarget prepares target inside root as a directory and mounts an
+// empty tmpfs on it, writable by every user as /tmp is. A nonzero sizeBytes
+// bounds it; otherwise the kernel's default of half the host's memory applies.
+func mountTmpfsTarget(root, target string, sizeBytes uint64, readOnly bool) (innerMount, error) {
+	// Resolve the mountpoint inside the root.
+	at, err := openRootTarget(root, target, true)
+	if err != nil {
+		return innerMount{}, err
+	}
+	defer at.close()
+
+	// Mount it without device nodes or set-user-ID files.
+	opts := "mode=1777"
+	if sizeBytes != 0 {
+		opts += ",size=" + strconv.FormatUint(sizeBytes, 10)
+	}
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV)
+	if readOnly {
+		flags |= unix.MS_RDONLY
+	}
+	if err := unix.Mount("tmpfs", at.fdPath(), "tmpfs", flags, opts); err != nil {
+		return innerMount{}, &os.PathError{Op: "mount tmpfs", Path: target, Err: err}
+	}
+	return innerMount{target: at.path, unmount: unmountFunc(at.path)}, nil
 }
 
 // innerMount is one mount layered inside the container root and its teardown.

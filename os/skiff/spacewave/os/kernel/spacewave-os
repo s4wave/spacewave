@@ -2,6 +2,12 @@
 # ip=dhcp configures the network before init, which binds /proc/net/pnp as
 # the image's resolv.conf; the kernel never renews that lease.
 CONFIG_BLK_DEV_INITRD=y
+# Sandboxes enforce their CPU and memory limits with cgroup v2.
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_FAIR_GROUP_SCHED=y
+CONFIG_CFS_BANDWIDTH=y
+CONFIG_MEMCG=y
 CONFIG_EXT4_FS=y
 CONFIG_DEVTMPFS=y
 CONFIG_FUSE_FS=y

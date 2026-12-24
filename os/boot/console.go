@@ -397,6 +397,11 @@ func bindDaemon(system, data, rootPath string, kernelMounts *[]string) ([]string
 		return nil, errors.Join(errors.New("daemon state "+daemonStatePath), err)
 	}
 
+	// Give the daemon the controllers that limit its sandboxes.
+	if err := mountControlGroups(rootPath, kernelMounts); err != nil {
+		return nil, errors.Join(errors.New("cgroup v2 at /sys/fs/cgroup"), err)
+	}
+
 	// Lend the grant read-only. An enrolled Device keeps its own
 	// completion.
 	args := []string{"enter-daemon", rootPath}
@@ -410,6 +415,37 @@ func bindDaemon(system, data, rootPath string, kernelMounts *[]string) ([]string
 		return nil, errors.Join(errors.New("daemon grant "+daemonGrantPath), err)
 	}
 	return append(args, "grant"), nil
+}
+
+// mountControlGroups mounts sysfs and cgroup v2 over the image's /sys. An image
+// without that mountpoint or a kernel without cgroups still boots, and its
+// daemon then reports that it cannot limit sandboxes.
+func mountControlGroups(rootPath string, kernelMounts *[]string) error {
+	// Mount sysfs, which provides the cgroup mountpoint.
+	sys := filepath.Join(rootPath, "sys")
+	if _, err := os.Lstat(sys); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	const flags = unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC
+	if err := unix.Mount("sysfs", sys, "sysfs", flags, ""); err != nil {
+		return err
+	}
+	*kernelMounts = append(*kernelMounts, sys)
+
+	// Mount cgroup v2 where the kernel supports it.
+	path := filepath.Join(sys, "fs/cgroup")
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := unix.Mount("cgroup2", path, "cgroup2", flags, ""); err != nil {
+		return err
+	}
+	*kernelMounts = append(*kernelMounts, path)
+	return nil
 }
 
 // resolverCopy is the initramfs file that holds the DHCP lease bindResolver

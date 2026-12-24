@@ -130,8 +130,8 @@ func buildImage(ctx context.Context, root *unixfs.FSHandle, executable, busybox,
 }
 
 // ensureDaemonMountpoints creates missing /etc/resolv.conf, /var/lib/spacewave,
-// and /etc/spacewave/grant mountpoints so bindResolver and bindDaemon always
-// succeed on images built from minimal application archives.
+// /etc/spacewave/grant and /sys mountpoints so bindResolver and bindDaemon
+// always succeed on images built from minimal application archives.
 func ensureDaemonMountpoints(ctx context.Context, root *unixfs.FSHandle) error {
 	// Always ensure /etc/resolv.conf exists for bindResolver.
 	ts := time.Now()
@@ -139,10 +139,13 @@ func ensureDaemonMountpoints(ctx context.Context, root *unixfs.FSHandle) error {
 		return err
 	}
 
-	// Ensure /var/lib/spacewave and /etc/spacewave/grant exist when the daemon is bundled.
+	// Ensure the daemon's own mountpoints exist when it is bundled.
 	if h, _, err := root.LookupPath(ctx, "usr/bin/spacewave"); err == nil {
 		h.Release()
 		if err := root.MkdirAllPath(ctx, "var/lib/spacewave", 0o700, ts); err != nil {
+			return err
+		}
+		if err := root.MkdirAllPath(ctx, "sys", 0o755, ts); err != nil {
 			return err
 		}
 		if err := ensureEmptyImageFile(ctx, root, "etc/spacewave/grant", 0o600, ts); err != nil {

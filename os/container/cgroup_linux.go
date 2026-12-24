@@ -1,0 +1,187 @@
+//go:build linux
+
+package os_container
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	// cgroupRoot is the cgroup v2 mountpoint.
+	cgroupRoot = "/sys/fs/cgroup"
+	// defaultCgroupParent holds the cgroup of every container that names no
+	// parent. It sits beside the daemon's own cgroup because a cgroup that has
+	// processes cannot give its children memory limits.
+	defaultCgroupParent = cgroupRoot + "/spacewave-sandbox"
+)
+
+// containerCgroup is the cgroup v2 directory of one container.
+//
+// The container's processes enter it with CLONE_INTO_CGROUP, so no process of
+// the container ever runs outside its limits.
+type containerCgroup struct {
+	// path is the cgroup directory.
+	path string
+	// dir is the open directory the container's first process is cloned into.
+	dir *os.File
+}
+
+// CheckCgroupLimits reports an error unless this process can enforce CPU and
+// memory limits: the host mounts cgroup v2 with both controllers and lets this
+// process create cgroups. It costs one file read and one syscall.
+func CheckCgroupLimits() error {
+	// Require both controllers at the cgroup v2 root.
+	raw, err := os.ReadFile(filepath.Join(cgroupRoot, "cgroup.controllers"))
+	if err != nil {
+		return errors.Join(errors.New("container: cgroup v2 is not mounted"), err)
+	}
+	have := strings.Fields(string(raw))
+	for _, want := range []string{"cpu", "memory"} {
+		found := false
+		for _, name := range have {
+			found = found || name == want
+		}
+		if !found {
+			return errors.New("container: the " + want + " cgroup controller is not available")
+		}
+	}
+
+	// Require permission to create cgroups.
+	if err := unix.Faccessat(unix.AT_FDCWD, cgroupRoot, unix.W_OK, unix.AT_EACCESS); err != nil {
+		return errors.Join(errors.New("container: cannot create cgroups"), err)
+	}
+	return nil
+}
+
+// newContainerCgroup creates the cgroup name under parent and writes its CPU
+// and memory limits. A zero limit leaves that resource unlimited. An empty
+// parent selects defaultCgroupParent.
+//
+// The directory name ends in this process's ID, so two daemons that run a
+// container of the same name never share or remove each other's cgroup.
+func newContainerCgroup(parent, name string, milliCPU, memoryBytes uint64) (*containerCgroup, error) {
+	// Give the parent's children the two controllers.
+	if parent == "" {
+		parent = defaultCgroupParent
+	}
+	if err := delegateCgroupControllers(parent); err != nil {
+		return nil, err
+	}
+	removeDeadCgroups(parent)
+
+	// Create the container's cgroup.
+	cg := &containerCgroup{path: filepath.Join(parent, cgroupName(name)+"."+strconv.Itoa(os.Getpid()))}
+	if err := os.Mkdir(cg.path, 0o755); err != nil {
+		return nil, err
+	}
+
+	// Write the limits before any process enters it. Without swap, a container
+	// past its memory limit is reclaimed or killed instead of paging the host.
+	limits := make([][2]string, 0, 3)
+	if milliCPU != 0 {
+		limits = append(limits, [2]string{"cpu.max", cpuMax(milliCPU)})
+	}
+	if memoryBytes != 0 {
+		limits = append(limits,
+			[2]string{"memory.max", strconv.FormatUint(memoryBytes, 10)},
+			[2]string{"memory.swap.max", "0"})
+	}
+	for _, limit := range limits {
+		err := writeCgroupFile(filepath.Join(cg.path, limit[0]), limit[1])
+		if limit[0] == "memory.swap.max" && errors.Is(err, fs.ErrNotExist) {
+			// A kernel without swap accounting has no such file.
+			continue
+		}
+		if err != nil {
+			_ = os.Remove(cg.path)
+			return nil, errors.Join(errors.New("container: set "+limit[0]+" to "+limit[1]), err)
+		}
+	}
+
+	// Open the directory for CLONE_INTO_CGROUP.
+	dir, err := os.Open(cg.path)
+	if err != nil {
+		_ = os.Remove(cg.path)
+		return nil, err
+	}
+	cg.dir = dir
+	return cg, nil
+}
+
+// remove kills any process left in the cgroup and deletes it. The container's
+// PID namespace has already ended, which reaps every process it held, so the
+// kill finds one only if something else joined the cgroup.
+func (c *containerCgroup) remove() error {
+	_ = c.dir.Close()
+	if err := writeCgroupFile(filepath.Join(c.path, "cgroup.kill"), "1"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Remove(c.path)
+}
+
+// delegateCgroupControllers creates parent and gives the children of every
+// cgroup from the root down to it the cpu and memory controllers.
+func delegateCgroupControllers(parent string) error {
+	// Require a directory below the cgroup v2 mount.
+	rel, err := filepath.Rel(cgroupRoot, filepath.Clean(parent))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return errors.New("container: cgroup parent must be below " + cgroupRoot + ": " + parent)
+	}
+
+	// Create and enable each level from the root down.
+	dir := cgroupRoot
+	for _, part := range append([]string{""}, strings.Split(rel, "/")...) {
+		if part != "" {
+			dir = filepath.Join(dir, part)
+			if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+				return err
+			}
+		}
+		if err := writeCgroupFile(filepath.Join(dir, "cgroup.subtree_control"), "+cpu +memory"); err != nil {
+			return errors.Join(errors.New("container: enable cgroup controllers in "+dir), err)
+		}
+	}
+	return nil
+}
+
+// removeDeadCgroups deletes the cgroups under parent that daemons left when
+// they died. A daemon's containers die with it, so its cgroups are empty, and
+// the kernel refuses to delete one that is not.
+func removeDeadCgroups(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, ent := range entries {
+		// Read the creating process's ID from the name.
+		name := ent.Name()
+		pid, err := strconv.Atoi(name[strings.LastIndexByte(name, '.')+1:])
+		if !ent.IsDir() || err != nil || pid <= 0 {
+			continue
+		}
+
+		// Delete the cgroup once that process is gone.
+		if errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
+			_ = os.Remove(filepath.Join(parent, name))
+		}
+	}
+}
+
+// writeCgroupFile writes value to a cgroup control file. It never creates the
+// file, so a missing control reports fs.ErrNotExist.
+func writeCgroupFile(path, value string) error {
+	// Report a failed write or close.
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(value)
+	return errors.Join(err, f.Close())
+}

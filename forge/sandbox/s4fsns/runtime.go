@@ -180,7 +180,8 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 }
 
 // CheckHost returns ErrBackendUnavailable when this process cannot run s4fs-ns
-// containers (no /dev/s4fs, no CAP_SYS_ADMIN, or not Linux), so backend
+// containers (no /dev/s4fs, no CAP_SYS_ADMIN, no cgroup v2 limits, or not
+// Linux), so backend
 // selection skips this host and a capable Worker claims the sandbox.
 func (r *Runtime) CheckHost(_ context.Context, _ *forge_sandbox.SandboxSpec) error {
 	if r.hostCheck == nil {
@@ -713,7 +714,7 @@ func (r *Runtime) Reconcile(_ context.Context, identity *forge_runtime.BackendRu
 
 // BuildContainerSpec translates a StartRequest into an os/container
 // ContainerSpec honoring Env, WorkDir, Mounts, network isolation, user
-// namespaces, cgroup path, and read/write overlay mode.
+// namespaces, CPU and memory limits, cgroup path, and read/write overlay mode.
 func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.ContainerSpec, error) {
 	// Validate the request and extract optional s4fs-ns backend settings.
 	if req == nil || req.Spec == nil {
@@ -758,6 +759,11 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 	for _, m := range spec.GetMounts() {
 		switch m.GetKind() {
 		case forge_sandbox.MountKind_MOUNT_KIND_TMPFS:
+			mounts = append(mounts, os_container.MountSpec{
+				Target:   m.GetTarget(),
+				ReadOnly: m.GetReadOnly(),
+				Tmpfs:    true,
+			})
 			continue
 		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS:
 			cursor := req.MountCursors[m.GetTarget()]
@@ -825,6 +831,8 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 		ReadOnlyRoot:     cfg.GetReadOnlyRoot(),
 		ShareHostNetwork: false,
 		UnshareUser:      cfg.GetUnshareUser(),
+		MilliCPU:         spec.GetMilliCpu(),
+		MemoryBytes:      spec.GetMemoryBytes(),
 		CgroupPath:       cfg.GetCgroupPath(),
 	}
 	if spec.GetCapabilities().GetGuiWayland() {

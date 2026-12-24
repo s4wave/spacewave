@@ -28,8 +28,9 @@ func runNamespace(
 }
 
 // checkHost reports ErrBackendUnavailable unless this process can open
-// /dev/s4fs read-write and holds CAP_SYS_ADMIN, which unsharing the mount
-// namespace and mounting s4fs require. Costs two syscalls and no I/O.
+// /dev/s4fs read-write, holds CAP_SYS_ADMIN, which unsharing the mount
+// namespace and mounting s4fs require, and can enforce the sandbox's CPU and
+// memory limits. Costs three syscalls and one read of a cgroup control file.
 func checkHost() error {
 	// Require the s4fs module's device with effective-ID read-write access.
 	if err := unix.Faccessat(unix.AT_FDCWD, s4fsDevicePath, unix.R_OK|unix.W_OK, unix.AT_EACCESS); err != nil {
@@ -44,6 +45,11 @@ func checkHost() error {
 	}
 	if data[unix.CAP_SYS_ADMIN/32].Effective&(1<<(unix.CAP_SYS_ADMIN%32)) == 0 {
 		return errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns needs CAP_SYS_ADMIN")
+	}
+
+	// Require cgroup v2 limits, so no sandbox runs unbounded.
+	if err := os_container.CheckCgroupLimits(); err != nil {
+		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "s4fs-ns needs cgroup limits: %v", err)
 	}
 	return nil
 }

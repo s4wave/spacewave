@@ -36,8 +36,15 @@ type ContainerSpec struct {
 	// UnshareUser enables a private Linux user namespace mapping root to the
 	// caller's UID and GID.
 	UnshareUser bool
-	// CgroupPath optionally places the container inside a Linux cgroup v2
-	// directory with CLONE_NEWCGROUP.
+	// MilliCPU limits the container to this many thousandths of a core. Zero sets
+	// no CPU limit.
+	MilliCPU uint64
+	// MemoryBytes limits the memory the container's processes, page cache and
+	// tmpfs files use together, without swap. Zero sets no memory limit.
+	MemoryBytes uint64
+	// CgroupPath is the cgroup v2 directory the container's own cgroup is
+	// created in. Empty selects a directory shared by every limited container.
+	// A container without limits enters CgroupPath itself.
 	CgroupPath string
 }
 

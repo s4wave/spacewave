@@ -11,6 +11,14 @@ type ExecCleanup struct {
 	// UnmountedRoot records that the root s4fs mountpoint was unmounted before
 	// closing the /dev/s4fs device file descriptor.
 	UnmountedRoot bool
-	// Error records the first teardown error encountered, if any.
+	// Error records the teardown errors, joined with semicolons, or is empty.
 	Error string
+}
+
+// addError records one teardown error.
+func (c *ExecCleanup) addError(msg string) {
+	if c.Error != "" {
+		c.Error += "; "
+	}
+	c.Error += msg
 }
