@@ -12,7 +12,7 @@ type CacheStats struct {
 	SmallBytes int64
 	// Entries is the blocks held.
 	Entries int64
-	// Ghosts is the keys in the ghost set.
+	// Ghosts is the keys in the ghost sets.
 	Ghosts int64
 	// DataHits counts data block lookups the cache answered.
 	DataHits uint64
@@ -41,7 +41,8 @@ type CacheStats struct {
 	// Duplicates counts inserts of a block already held, each one a
 	// concurrent miss that read the block again.
 	Duplicates uint64
-	// Oversize counts blocks refused for exceeding a quarter of the budget.
+	// Oversize counts blocks refused for exceeding a quarter of an eviction
+	// shard's budget, and external values for exceeding the value limit.
 	Oversize uint64
 	// GhostAdmits counts data blocks admitted straight to main because their
 	// key was in the ghost set.
@@ -54,7 +55,8 @@ type CacheStats struct {
 	MainKeeps uint64
 	// MainDrops counts main items evicted.
 	MainDrops uint64
-	// RunDrops counts items dropped with their run by a merge or a close.
+	// RunDrops counts items dropped with their run by a merge or a close, or
+	// by a budget change that divides the cache anew.
 	RunDrops uint64
 	// EvictedBytes counts the bytes of every eviction and run drop.
 	EvictedBytes uint64
@@ -66,11 +68,12 @@ func SharedCacheStats() CacheStats {
 	return sharedCache().stats()
 }
 
-// stats returns a snapshot of c. The lookup counters are read without the
-// lock, so they may run a few lookups ahead of the rest.
+// stats returns a snapshot of c, summed over its shards. The lookup counters
+// are read without a lock and the eviction shards are locked one at a time, so
+// under load the parts may be a few operations apart.
 func (c *blockCache) stats() CacheStats {
-	// Sum the shard lookup counters and holdings.
-	var st CacheStats
+	// Sum the reader shards' lookup counters and holdings.
+	st := CacheStats{BudgetBytes: c.budget.Load()}
 	for i := range c.shards {
 		s := &c.shards[i]
 		st.DataMisses += s.reads[0][0].Load()
@@ -84,28 +87,37 @@ func (c *blockCache) stats() CacheStats {
 		s.mtx.RUnlock()
 	}
 
-	// Copy the holdings under the cache lock.
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	st.BudgetBytes = c.budget
-	st.Bytes = c.bytes
-	st.SmallBytes = c.smallBytes
-	st.Ghosts = int64(len(c.ghost))
-
-	// Copy the admission counts.
-	ev := c.events
-	st.DataInserts, st.MetaInserts = ev.inserts[0], ev.inserts[1]
-	st.DataInsertBytes, st.MetaInsertBytes = ev.insertBytes[0], ev.insertBytes[1]
-	st.Duplicates = ev.duplicates
-	st.Oversize = ev.oversize
-	st.GhostAdmits = ev.ghostAdmits
-
-	// Copy the eviction counts.
-	st.Promotions = ev.promotions
-	st.SmallDrops = ev.smallDrops
-	st.MainKeeps = ev.mainKeeps
-	st.MainDrops = ev.mainDrops
-	st.RunDrops = ev.runDrops
-	st.EvictedBytes = ev.evictedBytes
+	// Sum the eviction shards' holdings and events.
+	for i := range c.evict {
+		c.evict[i].addStats(&st)
+	}
 	return st
+}
+
+// addStats adds the shard's holdings and events to st.
+func (s *evictShard) addStats(st *CacheStats) {
+	// Add the holdings under the shard lock.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	st.Bytes += s.bytes
+	st.SmallBytes += s.smallBytes
+	st.Ghosts += int64(len(s.ghost))
+
+	// Add the admission counts.
+	ev := &s.events
+	st.DataInserts += ev.inserts[0]
+	st.MetaInserts += ev.inserts[1]
+	st.DataInsertBytes += ev.insertBytes[0]
+	st.MetaInsertBytes += ev.insertBytes[1]
+	st.Duplicates += ev.duplicates
+	st.Oversize += ev.oversize
+	st.GhostAdmits += ev.ghostAdmits
+
+	// Add the eviction counts.
+	st.Promotions += ev.promotions
+	st.SmallDrops += ev.smallDrops
+	st.MainKeeps += ev.mainKeeps
+	st.MainDrops += ev.mainDrops
+	st.RunDrops += ev.runDrops
+	st.EvictedBytes += ev.evictedBytes
 }

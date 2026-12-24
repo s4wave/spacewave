@@ -10,6 +10,22 @@ import (
 	"testing"
 )
 
+// heldItems returns the items of every eviction shard by key.
+func heldItems(c *blockCache) map[cacheKey]*cacheItem {
+	held := make(map[cacheKey]*cacheItem)
+	for i := range c.evict {
+		s := &c.evict[i]
+		s.mtx.Lock()
+		for _, run := range s.items {
+			for _, it := range run {
+				held[it.key] = it
+			}
+		}
+		s.mtx.Unlock()
+	}
+	return held
+}
+
 // TestBlockCacheReaders reads the cache from several goroutines while the
 // test inserts past the budget and drops runs. A read takes no lock, so it
 // must return the bytes stored under its key or nothing, and afterwards the
@@ -63,21 +79,19 @@ func TestBlockCacheReaders(t *testing.T) {
 	}
 
 	// The readers' map holds the items' blocks and no other.
+	held := heldItems(c)
 	var blocks, bytes int64
 	c.rangeBlocks(func(key cacheKey, blk *cacheBlock) {
-		it := c.items[key.runKey()][key.off]
+		it := held[key]
 		if it == nil || it.block != blk {
 			t.Errorf("readers see run %d offset %d, which the items do not hold", key.run, key.off)
 		}
 		blocks++
 		bytes += int64(len(blk.data))
 	})
-	var items int64
-	for _, run := range c.items {
-		items += int64(len(run))
-	}
-	if blocks != items || bytes != c.bytes || c.bytes > c.budget || blocks == 0 {
-		t.Fatalf("readers see %d blocks of %d bytes, the items hold %d of %d, budget %d", blocks, bytes, items, c.bytes, c.budget)
+	items, st := int64(len(held)), c.stats()
+	if blocks != items || bytes != st.Bytes || st.Bytes > st.BudgetBytes || blocks == 0 {
+		t.Fatalf("readers see %d blocks of %d bytes, the items hold %d of %d, budget %d", blocks, bytes, items, st.Bytes, st.BudgetBytes)
 	}
 }
 
@@ -122,13 +136,10 @@ func TestSharedCacheHandles(t *testing.T) {
 
 	// Both handles hold blocks in the one shared cache.
 	held := func(db *DB) int {
-		c := db.runs.cache
-		c.mtx.Lock()
-		defer c.mtx.Unlock()
 		n := 0
-		for k, run := range c.items {
+		for k := range heldItems(db.runs.cache) {
 			if k.db == db.runs.db {
-				n += len(run)
+				n++
 			}
 		}
 		return n
@@ -161,21 +172,22 @@ func TestBlockCacheSetBudget(t *testing.T) {
 	for i := range uint64(16) {
 		c.put(cacheKey{run: 1, off: i}, make([]byte, 4<<10))
 	}
-	if c.bytes != 64<<10 {
-		t.Fatalf("filled bytes = %d, want %d", c.bytes, 64<<10)
+	if got := c.stats().Bytes; got != 64<<10 {
+		t.Fatalf("filled bytes = %d, want %d", got, 64<<10)
 	}
 
 	// Lower the budget to 16 KiB and confirm held bytes and shards match it.
 	c.setBudget(16 << 10)
-	if c.bytes > 16<<10 {
-		t.Fatalf("bytes after shrink = %d, want <= %d", c.bytes, 16<<10)
+	held := c.stats().Bytes
+	if held > 16<<10 {
+		t.Fatalf("bytes after shrink = %d, want <= %d", held, 16<<10)
 	}
 	var shardBytes int64
 	c.rangeBlocks(func(_ cacheKey, blk *cacheBlock) {
 		shardBytes += int64(len(blk.data))
 	})
-	if shardBytes != c.bytes {
-		t.Fatalf("shard bytes = %d, cache bytes = %d", shardBytes, c.bytes)
+	if shardBytes != held {
+		t.Fatalf("shard bytes = %d, cache bytes = %d", shardBytes, held)
 	}
 }
 
@@ -230,10 +242,7 @@ func TestBlockCacheStatsCount(t *testing.T) {
 	if int64(st.DataInsertBytes+st.MetaInsertBytes-st.EvictedBytes) != st.Bytes || st.Bytes > st.BudgetBytes {
 		t.Fatalf("byte balance: %+v", st)
 	}
-	var entries int64
-	for _, run := range c.items {
-		entries += int64(len(run))
-	}
+	entries := int64(len(heldItems(c)))
 	if st.Entries != entries || st.Ghosts == 0 {
 		t.Fatalf("holdings: entries %d, items %d, %+v", st.Entries, entries, st)
 	}

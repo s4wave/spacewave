@@ -238,15 +238,14 @@ func TestExternalValueCacheInvalidationOnCleanAndClose(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	shared := sharedCache()
-	shared.mtx.Lock()
+
+	// Count what the shared cache still holds for the closed handle.
 	remaining := 0
-	for rk, m := range shared.items {
-		if rk.db == dbID {
-			remaining += len(m)
+	for k := range heldItems(sharedCache()) {
+		if k.db == dbID {
+			remaining++
 		}
 	}
-	shared.mtx.Unlock()
 	if remaining != 0 {
 		t.Fatalf("Close left %d cached entries in sharedCache", remaining)
 	}

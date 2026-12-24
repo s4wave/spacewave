@@ -52,8 +52,8 @@ func NewObjectBodyCursorWithPool(engine Engine, maxBytes int64, pool *ObjectBody
 	if maxBytes <= 0 {
 		maxBytes = defaultObjectBodyCursorMaxBytes
 	}
-	if pool != nil && maxBytes > pool.maxBytes {
-		maxBytes = pool.maxBytes
+	if pool != nil {
+		maxBytes = min(maxBytes, pool.maxBytes.Load())
 	}
 
 	// Construct the cursor and register it in pool when provided.
@@ -651,14 +651,14 @@ func (c *ObjectBodyCursor) recordVerified(body *ObjectBody) {
 		return
 	}
 
-	// Refuse entries larger than this cursor's cap, trimming pool headroom
+	// Refuse entries larger than this cursor's cap or the pool's, trimming pool headroom
 	// outside c.mtx when needed to keep lock ordering strictly pool -> cursor.
 	bodyBytes := int64(len(body.Body))
-	if bodyBytes > c.maxBytes {
+	if bodyBytes > c.maxBytes || (c.pool != nil && bodyBytes > c.pool.maxBytes.Load()) {
 		c.deleteEntry(body.ObjectKey)
 		return
 	}
-	if c.pool != nil && c.pool.held.Load()+bodyBytes > c.pool.maxBytes {
+	if c.pool != nil && c.pool.held.Load()+bodyBytes > c.pool.maxBytes.Load() {
 		c.pool.evictOthers(bodyBytes, c)
 	}
 
@@ -686,11 +686,11 @@ func (c *ObjectBodyCursor) recordVerified(body *ObjectBody) {
 	}
 
 	// Evict oldest retained entries until both per-cursor and pool caps hold.
-	for len(c.order) > 0 && (c.heldBytes > c.maxBytes || (c.pool != nil && c.pool.held.Load()+delta > c.pool.maxBytes)) {
+	for len(c.order) > 0 && (c.heldBytes > c.maxBytes || (c.pool != nil && c.pool.held.Load()+delta > c.pool.maxBytes.Load())) {
 		oldest := c.order[0]
 		c.order = c.order[1:]
 		if oldest == body.ObjectKey && len(c.entries) == 1 {
-			if c.pool != nil && c.pool.held.Load()+delta > c.pool.maxBytes {
+			if c.pool != nil && c.pool.held.Load()+delta > c.pool.maxBytes.Load() {
 				c.heldBytes -= bodyBytes
 				delta -= bodyBytes
 				delete(c.entries, oldest)

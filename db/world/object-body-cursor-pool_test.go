@@ -113,6 +113,35 @@ func TestObjectBodyCursorPoolAggregateBudgetAndConcurrency(t *testing.T) {
 		t.Fatal("expected pool evictions under 8 KiB aggregate cap")
 	}
 
+	// Lowering the ceiling trims the cursors to it, and a body over it is refused.
+	pool.SetMaxBytes(2 << 10)
+	if st := pool.Stats(); st.MaxAggregateBytes != 2<<10 || st.RetainedBytes > 2<<10 {
+		t.Fatalf("after lowering: retained=%d of %d", st.RetainedBytes, st.MaxAggregateBytes)
+	}
+	pool.SetMaxBytes(512)
+	tx, err := tb.Engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if _, _, _, err := cursors[0].ReadStatePage(ctx, tx, keys[:4], world.ObjectBodiesBatchByteBudget); err != nil {
+		t.Fatal(err)
+	}
+	if st := pool.Stats(); st.RetainedBytes != 0 {
+		t.Fatalf("a 512 byte pool retained %d bytes of 1 KiB bodies", st.RetainedBytes)
+	}
+
+	// Raising the ceiling lets the cursors retain past the old one.
+	pool.SetMaxBytes(64 << 10)
+	for i, cur := range cursors {
+		if _, _, _, err := cur.ReadStatePage(ctx, tx, keys[i*4:i*4+4], world.ObjectBodiesBatchByteBudget); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := pool.Stats(); st.RetainedBytes <= poolCap {
+		t.Fatalf("raised pool retains %d bytes, want over %d", st.RetainedBytes, poolCap)
+	}
+
 	// Closing every cursor must release all retained bytes and decrement active count.
 	for _, cur := range cursors {
 		cur.Close()

@@ -6,7 +6,8 @@ import (
 )
 
 // defaultObjectBodyCursorPoolMaxBytes bounds aggregate verified object body
-// bytes retained across all production ObjectBodyCursors in the process.
+// bytes retained across all production ObjectBodyCursors in a process that sets
+// no budget of its own, such as a browser worker.
 const defaultObjectBodyCursorPoolMaxBytes int64 = 8 << 20
 
 // ObjectBodyCursorStats reports process-wide live metrics for production
@@ -39,7 +40,7 @@ type ObjectBodyCursorStats struct {
 // plaintext between them. Lock ordering is always pool.mtx before cursor.mtx.
 type ObjectBodyCursorPool struct {
 	// maxBytes is the hard aggregate retained byte ceiling across cursors.
-	maxBytes int64
+	maxBytes atomic.Int64
 	// held tracks aggregate retained bytes across all registered cursors.
 	held atomic.Int64
 	// activeCursors tracks the number of currently registered live cursors.
@@ -73,7 +74,9 @@ func NewObjectBodyCursorPool(maxBytes int64) *ObjectBodyCursorPool {
 	if maxBytes <= 0 {
 		maxBytes = defaultObjectBodyCursorPoolMaxBytes
 	}
-	return &ObjectBodyCursorPool{maxBytes: maxBytes}
+	p := &ObjectBodyCursorPool{}
+	p.maxBytes.Store(maxBytes)
+	return p
 }
 
 // defaultObjectBodyCursorPool holds the process-wide pool used by production
@@ -86,6 +89,12 @@ var defaultObjectBodyCursorPool = sync.OnceValue(func() *ObjectBodyCursorPool {
 // retained bytes across all production ObjectBodyCursors.
 func DefaultObjectBodyCursorPool() *ObjectBodyCursorPool {
 	return defaultObjectBodyCursorPool()
+}
+
+// SetSharedObjectBodyCursorMaxBytes sets the aggregate retained byte ceiling of
+// the process-wide pool, evicting any excess. Non-positive ceilings are ignored.
+func SetSharedObjectBodyCursorMaxBytes(maxBytes int64) {
+	DefaultObjectBodyCursorPool().SetMaxBytes(maxBytes)
 }
 
 // SharedObjectBodyCursorStats returns a lock-free snapshot of the process-wide
@@ -101,7 +110,7 @@ func (p *ObjectBodyCursorPool) Stats() ObjectBodyCursorStats {
 		return ObjectBodyCursorStats{}
 	}
 	return ObjectBodyCursorStats{
-		MaxAggregateBytes:  p.maxBytes,
+		MaxAggregateBytes:  p.maxBytes.Load(),
 		RetainedBytes:      p.held.Load(),
 		ActiveCursors:      p.activeCursors.Load(),
 		Requests:           p.requests.Load(),
@@ -112,6 +121,23 @@ func (p *ObjectBodyCursorPool) Stats() ObjectBodyCursorStats {
 		Invalidations:      p.invalidations.Load(),
 		Resets:             p.resets.Load(),
 	}
+}
+
+// SetMaxBytes sets the pool's aggregate retained byte ceiling and evicts from
+// its cursors in turn down to it. A cursor keeps the cap of its own it was made
+// with. A body recorded during the call may exceed a lowered ceiling until the
+// next one is recorded. Non-positive ceilings are ignored.
+func (p *ObjectBodyCursorPool) SetMaxBytes(maxBytes int64) {
+	// Ignore a missing pool or ceiling.
+	if p == nil || maxBytes <= 0 {
+		return
+	}
+
+	// Publish the ceiling and trim every cursor to it.
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	p.maxBytes.Store(maxBytes)
+	p.trimLocked(0, nil)
 }
 
 // register adds c to the pool's live cursor list.
@@ -165,9 +191,15 @@ func (p *ObjectBodyCursorPool) evictOthers(need int64, self *ObjectBodyCursor) {
 	}
 	p.mtx.Lock()
 	defer p.mtx.Unlock()
+	p.trimLocked(need, self)
+}
 
-	// Evict round-robin from other live cursors while aggregate bytes exceed cap.
-	for p.held.Load()+need > p.maxBytes && len(p.cursors) > 0 {
+// trimLocked evicts oldest entries round-robin from live cursors other than self
+// until p.held + need fits within p.maxBytes or no such cursor holds bytes. The
+// caller must hold p.mtx and no cursor mutex.
+func (p *ObjectBodyCursorPool) trimLocked(need int64, self *ObjectBodyCursor) {
+	maxBytes := p.maxBytes.Load()
+	for p.held.Load()+need > maxBytes && len(p.cursors) > 0 {
 		progressed := false
 		for range len(p.cursors) {
 			if p.nextTrim >= len(p.cursors) {
@@ -180,7 +212,7 @@ func (p *ObjectBodyCursorPool) evictOthers(need int64, self *ObjectBodyCursor) {
 			}
 			if freed := target.evictOldest(); freed > 0 {
 				progressed = true
-				if p.held.Load()+need <= p.maxBytes {
+				if p.held.Load()+need <= maxBytes {
 					return
 				}
 			}

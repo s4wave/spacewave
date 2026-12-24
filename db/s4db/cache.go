@@ -22,7 +22,7 @@ const smallCachedValueBytes = 64 << 10
 const maxCachedValueBytes = 1 << 20
 
 // valueGhostMax bounds the number of large external value keys remembered for
-// second-touch admission.
+// second-touch admission by all eviction shards together.
 const valueGhostMax = 2048
 
 // valueEntryOverhead approximates the per-entry heap overhead (cacheBlock,
@@ -53,7 +53,9 @@ var sharedCache = sync.OnceValue(func() *blockCache {
 
 // SetSharedCacheBytes sets the byte budget of the process-wide shared block
 // cache used by handles opened with a zero CacheBytes option, evicting any
-// excess entries down to the new budget. Non-positive budgets are ignored.
+// excess entries down to the new budget, or every entry when the new budget
+// divides the cache into another number of eviction shards. Non-positive budgets
+// are ignored.
 func SetSharedCacheBytes(budget int64) {
 	if budget <= 0 {
 		return
@@ -172,7 +174,7 @@ func (q *ringQueue[T]) pop() T {
 const cacheShards = 64
 
 // cacheShard guards one stripe of the typed reader lookup map. Lock ordering
-// is always blockCache.mtx before cacheShard.mtx; get takes only RLock.
+// is always evictShard.mtx before cacheShard.mtx; get takes only RLock.
 type cacheShard struct {
 	// mtx guards blocks.
 	mtx sync.RWMutex
@@ -187,6 +189,26 @@ type cacheShard struct {
 	values [2]atomic.Uint64
 }
 
+// evictShards is the most eviction shards a cache divides its budget into. Must
+// be a power of two.
+const evictShards = 32
+
+// minEvictShardBytes is the smallest budget worth an eviction shard of its own.
+// A quarter of it holds an external value of maxCachedValueBytes with room for
+// a second, so dividing a cache never refuses a block the whole would hold.
+// Caches under evictShards times this use fewer shards.
+const minEvictShardBytes = 8 << 20
+
+// evictShardCount returns the power of two of eviction shards a cache of budget
+// bytes uses.
+func evictShardCount(budget int64) int {
+	n := evictShards
+	for n > 1 && budget/int64(n) < minEvictShardBytes {
+		n /= 2
+	}
+	return n
+}
+
 // blockCache holds run blocks, index partitions and filter partitions under
 // a byte budget with S3-FIFO replacement: new data blocks enter a small queue
 // and move to the main queue only when read again before they leave it, so one
@@ -195,13 +217,31 @@ type cacheShard struct {
 // enter main with maximum initial hits so data bursts do not evict hot run
 // metadata. Evicted small-queue keys are remembered in a ghost set so a block
 // read again soon after enters the main queue directly.
+//
+// Replacement runs in independent shards chosen by key hash, each with its own
+// lock, queues, ghost sets and equal part of the budget, so misses of different
+// blocks insert and evict in parallel.
 type blockCache struct {
 	// shards holds the sharded typed reader lookup maps. Together they hold
-	// exactly the blocks of items, updated under mtx.
+	// exactly the blocks of the evict shards' items, each updated under the
+	// mtx of the evict shard its key belongs to.
 	shards [cacheShards]cacheShard
+	// evict holds the eviction shards. Those above mask are empty.
+	evict [evictShards]evictShard
+	// mask is the number of eviction shards in use less one. It changes only
+	// with every evict shard locked, so holding any one of them keeps it.
+	mask atomic.Uint64
+	// budget is the byte limit of the whole cache, changed with mask.
+	budget atomic.Int64
+}
+
+// evictShard runs S3-FIFO replacement over the keys that hash to it.
+type evictShard struct {
+	// cache is the cache the shard belongs to, whose reader maps it updates.
+	cache *blockCache
 	// mtx guards the eviction state below.
 	mtx sync.Mutex
-	// budget is the byte limit, and bytes the bytes held.
+	// budget is the shard's part of the byte limit, and bytes the bytes held.
 	budget, bytes int64
 	// items maps each cached run, then each block offset, to its item, so
 	// dropping a run finds its items alone.
@@ -217,6 +257,9 @@ type blockCache struct {
 	values ringQueue[*cacheItem]
 	// valueBytes is the charged bytes held in values.
 	valueBytes int64
+	// ghostMax and valueGhostMax are the shard's parts of the cache's ghost
+	// set bounds.
+	ghostMax, valueGhostMax int
 	// ghost remembers keys evicted from small, bounded to ghostMax.
 	ghost map[cacheKey]struct{}
 	// ghostOrder holds ghost keys oldest first.
@@ -230,15 +273,16 @@ type blockCache struct {
 	events cacheEvents
 }
 
-// cacheEvents counts what the cache admitted and evicted since it was made.
-// Every field changes under blockCache.mtx.
+// cacheEvents counts what an eviction shard admitted and evicted since the
+// cache was made. Every field changes under evictShard.mtx.
 type cacheEvents struct {
 	// inserts and insertBytes count admitted blocks by class: data, meta.
 	inserts, insertBytes [2]uint64
 	// duplicates counts inserts of a block already held: concurrent misses
 	// of one block, each of which read it.
 	duplicates uint64
-	// oversize counts blocks refused for exceeding a quarter of the budget.
+	// oversize counts blocks refused for exceeding a quarter of the shard's
+	// budget, and external values for exceeding the value limit.
 	oversize uint64
 	// ghostAdmits counts data blocks admitted to main from the ghost set.
 	ghostAdmits uint64
@@ -277,21 +321,76 @@ func (c *blockCache) lookup(k cacheKey, meta bool) []byte {
 	return b
 }
 
-// ghostMax bounds the ghost set.
+// ghostMax bounds the ghost sets of all eviction shards together.
 const ghostMax = 4096
 
 // newBlockCache returns a cache of budget bytes.
 func newBlockCache(budget int64) *blockCache {
-	c := &blockCache{
-		budget:     budget,
-		items:      make(map[runKey]map[uint64]*cacheItem),
-		ghost:      make(map[cacheKey]struct{}),
-		valueGhost: make(map[cacheKey]struct{}),
-	}
+	return newBlockCacheShards(budget, evictShardCount(budget))
+}
+
+// newBlockCacheShards returns a cache of budget bytes divided into n eviction
+// shards, a power of two up to evictShards.
+func newBlockCacheShards(budget int64, n int) *blockCache {
+	// Make the reader maps and the empty eviction shards.
+	c := &blockCache{}
 	for i := range c.shards {
 		c.shards[i].blocks = make(map[cacheKey]*cacheBlock)
 	}
+	for i := range c.evict {
+		s := &c.evict[i]
+		s.cache = c
+		s.items = make(map[runKey]map[uint64]*cacheItem)
+		s.ghost = make(map[cacheKey]struct{})
+		s.valueGhost = make(map[cacheKey]struct{})
+	}
+
+	// Divide the budget among the shards in use.
+	c.divideLocked(budget, n)
 	return c
+}
+
+// divideLocked gives the first n eviction shards equal parts of budget and the
+// rest none. The caller must hold every evict shard's mtx or own c alone.
+func (c *blockCache) divideLocked(budget int64, n int) {
+	// Publish the whole budget and the shards in use.
+	c.budget.Store(budget)
+	c.mask.Store(uint64(n - 1)) // #nosec G115 -- n is between 1 and evictShards.
+
+	// Set each shard's part of the budget and of the ghost bounds.
+	for i := range c.evict {
+		s := &c.evict[i]
+		s.budget, s.ghostMax, s.valueGhostMax = 0, 0, 0
+		if i < n {
+			s.budget = budget / int64(n)
+			s.ghostMax = ghostMax / n
+			s.valueGhostMax = valueGhostMax / n
+		}
+	}
+}
+
+// evictHash mixes every bit of k, so blocks at regular offsets of one run
+// spread evenly over the eviction shards.
+func (k cacheKey) evictHash() uint64 {
+	h := (k.db<<40^k.run)*0x9e3779b97f4a7c15 ^ k.off*0xbf58476d1ce4e5b9
+	h = (h ^ h>>32) * 0x94d049bb133111eb
+	return h >> 32
+}
+
+// lockShard locks and returns the eviction shard of k. The caller must unlock
+// its mtx.
+func (c *blockCache) lockShard(k cacheKey) *evictShard {
+	h := k.evictHash()
+	for {
+		// Try again when setBudget divided the cache anew before the lock.
+		mask := c.mask.Load()
+		s := &c.evict[h&mask]
+		s.mtx.Lock()
+		if c.mask.Load() == mask {
+			return s
+		}
+		s.mtx.Unlock()
+	}
 }
 
 // shard returns the reader shard for k.
@@ -358,148 +457,204 @@ func (c *blockCache) putMeta(k cacheKey, data []byte) {
 	c.insert(k, data, 0, true)
 }
 
-// putValue caches a verified external value under k using a defensive copy so
-// caller mutations cannot corrupt cached bytes. Entries enter S3-FIFO's small
-// queue unless promoted from the ghost set, protecting hot run blocks and
-// metadata from one-shot scans.
-func (c *blockCache) putValue(k cacheKey, data []byte, crc uint32) {
-	if int64(len(data)) > maxCachedValueBytes {
-		return
-	}
-	c.insert(k, data, crc, false)
+// valueLimits returns the largest external value a cache of budget bytes admits
+// on first touch, and the largest it admits on second touch. They follow the
+// whole budget, so dividing the cache leaves them alone.
+func valueLimits(budget int64) (first, second int64) {
+	first = min(smallCachedValueBytes, budget/16)
+	return first, max(first, min(maxCachedValueBytes, budget/32))
 }
 
-// insert stores data under k in either the small queue (data blocks and cold
-// external values) or the main queue (metadata or ghost hits), evicting to
-// budget.
-func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
-	// Skip a block the cache already holds.
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	if _, ok := c.items[k.runKey()][k.off]; ok {
-		c.events.duplicates++
+// putValue caches a verified external value under k using a defensive copy so
+// caller mutations cannot corrupt cached bytes. The copy is made with no lock
+// held. Values enter the bounded values queue, a large one only on its second
+// touch, protecting run blocks and metadata from one-shot scans.
+func (c *blockCache) putValue(k cacheKey, data []byte, crc uint32) {
+	// Refuse a value over the size limit.
+	n := int64(len(data))
+	if n > maxCachedValueBytes {
+		return
+	}
+	first, second := valueLimits(c.budget.Load())
+	if n > second || second <= 0 {
+		s := c.lockShard(k)
+		s.events.oversize++
+		s.mtx.Unlock()
 		return
 	}
 
-	// Skip a block larger than its class may hold. External values up to
-	// smallCachedValueBytes (and budget/16) admit on first touch; larger
-	// external values up to min(maxCachedValueBytes, budget/32) require a
-	// second touch via valueGhost so one-shot large blobs never pollute values.
-	limit := c.budget / 4
-	isVal := k.run&valueChunkRunBit != 0
-	if isVal {
-		smallLimit := min(smallCachedValueBytes, c.budget/16)
-		largeLimit := min(maxCachedValueBytes, c.budget/32)
-		limit = max(smallLimit, largeLimit)
-		if int64(len(data)) > limit || limit <= 0 {
-			c.events.oversize++
+	// Leave a large value out until its second touch, before copying it.
+	if n > first {
+		s := c.lockShard(k)
+		admit := s.admitLargeValueLocked(k)
+		s.mtx.Unlock()
+		if !admit {
 			return
 		}
-		if int64(len(data)) > smallLimit {
-			if _, seen := c.valueGhost[k]; !seen {
-				c.rememberValueGhost(k)
-				return
-			}
-			delete(c.valueGhost, k)
-			c.events.ghostAdmits++
-		}
-	} else if int64(len(data)) > limit || limit <= 0 {
-		c.events.oversize++
-		return
+	}
+	c.insert(k, bytes.Clone(data), crc, false)
+}
+
+// admitLargeValueLocked reports whether the large external value under k was
+// touched before and is not yet held, remembering a first touch. The caller
+// must hold s.mtx.
+func (s *evictShard) admitLargeValueLocked(k cacheKey) bool {
+	// Skip a value the cache already holds.
+	if _, ok := s.items[k.runKey()][k.off]; ok {
+		s.events.duplicates++
+		return false
 	}
 
-	// Count the admission and clone external value bytes for caller ownership.
-	cls := classIndex(meta)
-	c.events.inserts[cls]++
-	c.events.insertBytes[cls] += uint64(len(data))
-	stored := data
-	if k.run&valueChunkRunBit != 0 {
-		stored = bytes.Clone(data)
+	// Remember a first touch, and take a second out of the ghost set.
+	if _, seen := s.valueGhost[k]; !seen {
+		s.rememberValueGhost(k)
+		return false
 	}
+	delete(s.valueGhost, k)
+	s.events.ghostAdmits++
+	return true
+}
 
-	// Register the block in items.
-	blk := &cacheBlock{data: stored, crc: crc}
+// insert stores data under k in the values queue (external values), the small
+// queue (data blocks) or the main queue (metadata or ghost hits), evicting to
+// budget. The cache keeps data, so the caller must not write to it again.
+func (c *blockCache) insert(k cacheKey, data []byte, crc uint32, meta bool) {
+	// Build the entry before taking the lock.
+	blk := &cacheBlock{data: data, crc: crc}
 	if meta {
 		blk.hits.Store(3)
 	}
 	it := &cacheItem{key: k, block: blk}
-	run := c.items[k.runKey()]
+	isVal := k.run&valueChunkRunBit != 0
+
+	// Skip a block the cache already holds.
+	s := c.lockShard(k)
+	defer s.mtx.Unlock()
+	if _, ok := s.items[k.runKey()][k.off]; ok {
+		s.events.duplicates++
+		return
+	}
+
+	// Skip a run block over a quarter of the shard. putValue has checked an
+	// external value against its own limit.
+	if limit := s.budget / 4; !isVal && (int64(len(data)) > limit || limit <= 0) {
+		s.events.oversize++
+		return
+	}
+
+	// Count the admission.
+	cls := classIndex(meta)
+	s.events.inserts[cls]++
+	s.events.insertBytes[cls] += uint64(len(data))
+
+	// Register the block in items.
+	run := s.items[k.runKey()]
 	if run == nil {
 		run = make(map[uint64]*cacheItem)
-		c.items[k.runKey()] = run
+		s.items[k.runKey()] = run
 	}
 	run[k.off] = it
 
 	// Publish the block to its reader shard.
-	s := c.shard(k)
-	s.mtx.Lock()
-	s.blocks[k] = blk
-	s.mtx.Unlock()
+	r := c.shard(k)
+	r.mtx.Lock()
+	r.blocks[k] = blk
+	r.mtx.Unlock()
 
 	// Place external values in their bounded queue, metadata or ghost hits
 	// into main, and cold data blocks into small.
-	charge := cacheEntryBytes(k, stored)
-	c.bytes += charge
-	if k.run&valueChunkRunBit != 0 {
-		c.values.push(it)
-		c.valueBytes += charge
-	} else if _, ok := c.ghost[k]; ok || meta {
+	charge := cacheEntryBytes(k, data)
+	s.bytes += charge
+	if isVal {
+		s.values.push(it)
+		s.valueBytes += charge
+	} else if _, ok := s.ghost[k]; ok || meta {
 		if ok && !meta {
-			c.events.ghostAdmits++
+			s.events.ghostAdmits++
 		}
-		delete(c.ghost, k)
-		c.main.push(it)
+		delete(s.ghost, k)
+		s.main.push(it)
 	} else {
 		it.small = true
-		c.small.push(it)
-		c.smallBytes += charge
+		s.small.push(it)
+		s.smallBytes += charge
 	}
 
 	// Evict until external values and total cache bytes fit within budget.
-	c.evictLocked()
+	s.evictLocked()
 }
 
 // budgetBytes returns the cache's current byte limit.
 func (c *blockCache) budgetBytes() int64 {
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	return c.budget
+	return c.budget.Load()
 }
 
-// setBudget updates the cache's byte limit and evicts entries above it.
+// setBudget updates the cache's byte limit and evicts entries above it. A
+// budget that calls for another number of eviction shards empties the cache,
+// since its keys then belong to other shards.
 func (c *blockCache) setBudget(budget int64) {
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	c.budget = budget
-	c.evictLocked()
+	// Lock every evict shard, in index order, so none sees half a change.
+	for i := range c.evict {
+		c.evict[i].mtx.Lock()
+		defer c.evict[i].mtx.Unlock()
+	}
+
+	// Empty the shards when their number changes.
+	n := evictShardCount(budget)
+	if uint64(n-1) != c.mask.Load() { // #nosec G115 -- n is between 1 and evictShards.
+		for i := range c.evict {
+			c.evict[i].resetLocked()
+		}
+	}
+
+	// Divide the new budget and evict what no longer fits.
+	c.divideLocked(budget, n)
+	for i := range c.evict {
+		c.evict[i].evictLocked()
+	}
+}
+
+// resetLocked drops every item and ghost key, counting the items as run drops.
+// The caller must hold s.mtx.
+func (s *evictShard) resetLocked() {
+	// Drop the items run by run.
+	for rk := range s.items {
+		s.dropRunLocked(rk)
+	}
+
+	// Forget the emptied queues and the ghost sets.
+	s.small, s.main, s.values = ringQueue[*cacheItem]{}, ringQueue[*cacheItem]{}, ringQueue[*cacheItem]{}
+	s.ghostOrder, s.valueGhostOrder = ringQueue[cacheKey]{}, ringQueue[cacheKey]{}
+	clear(s.ghost)
+	clear(s.valueGhost)
 }
 
 // evictLocked drops entries until external values stay within a quarter of
-// c.budget and total held bytes fit within c.budget. The caller must hold
-// c.mtx.
-func (c *blockCache) evictLocked() {
+// s.budget and total held bytes fit within s.budget. The caller must hold
+// s.mtx.
+func (s *evictShard) evictLocked() {
 	// Keep cached external values bounded to a quarter of the total budget.
-	valueLimit := c.budget / 4
-	for c.valueBytes > valueLimit && c.values.len() != 0 {
-		c.evictValue()
+	valueLimit := s.budget / 4
+	for s.valueBytes > valueLimit && s.values.len() != 0 {
+		s.evictValue()
 	}
 
-	// Evict across small, main, and values until total bytes fit c.budget.
-	for c.bytes > c.budget {
-		if c.smallBytes > c.budget/10 && c.small.len() != 0 {
-			c.evictSmall()
+	// Evict across small, main, and values until total bytes fit s.budget.
+	for s.bytes > s.budget {
+		if s.smallBytes > s.budget/10 && s.small.len() != 0 {
+			s.evictSmall()
 			continue
 		}
-		if c.main.len() != 0 {
-			c.evictMain()
+		if s.main.len() != 0 {
+			s.evictMain()
 			continue
 		}
-		if c.small.len() != 0 {
-			c.evictSmall()
+		if s.small.len() != 0 {
+			s.evictSmall()
 			continue
 		}
-		if c.values.len() != 0 {
-			c.evictValue()
+		if s.values.len() != 0 {
+			s.evictValue()
 			continue
 		}
 		break
@@ -508,9 +663,9 @@ func (c *blockCache) evictLocked() {
 
 // evictValue takes the oldest external value item, giving hit values a second
 // chance and dropping cold values immediately.
-func (c *blockCache) evictValue() {
+func (s *evictShard) evictValue() {
 	// Skip tombstoned entries dropped with their value chunk.
-	it := c.values.pop()
+	it := s.values.pop()
 	if it.block == nil {
 		return
 	}
@@ -518,146 +673,153 @@ func (c *blockCache) evictValue() {
 	// Retain hot values with remaining hits; drop cold values.
 	if it.block.hits.Load() > 0 {
 		it.block.hits.Add(^uint32(0))
-		c.values.push(it)
-		c.events.mainKeeps++
+		s.values.push(it)
+		s.events.mainKeeps++
 		return
 	}
-	c.valueBytes -= cacheEntryBytes(it.key, it.block.data)
-	c.events.smallDrops++
-	c.forget(it)
+	s.valueBytes -= cacheEntryBytes(it.key, it.block.data)
+	s.events.smallDrops++
+	s.forget(it)
 }
 
 // evictSmall takes the oldest small item: promoted to main when it was read,
 // else dropped and remembered in the ghost set.
-func (c *blockCache) evictSmall() {
+func (s *evictShard) evictSmall() {
 	// Take the oldest small item, passing over a dropped run's item.
-	it := c.small.pop()
+	it := s.small.pop()
 	if it.block == nil {
 		return
 	}
-	c.smallBytes -= cacheEntryBytes(it.key, it.block.data)
+	s.smallBytes -= cacheEntryBytes(it.key, it.block.data)
 
 	// Promote or drop.
 	if it.block.hits.Load() > 0 {
 		it.block.hits.Store(0)
 		it.small = false
-		c.main.push(it)
-		c.events.promotions++
+		s.main.push(it)
+		s.events.promotions++
 		return
 	}
-	c.events.smallDrops++
-	c.forget(it)
-	c.remember(it.key)
+	s.events.smallDrops++
+	s.forget(it)
+	s.remember(it.key)
 }
 
 // evictMain takes the oldest main item: reinserted with one fewer hit when
 // it was read, else dropped.
-func (c *blockCache) evictMain() {
+func (s *evictShard) evictMain() {
 	// Take the oldest main item, passing over a dropped run's item and
 	// reinserting one that was read.
-	it := c.main.pop()
+	it := s.main.pop()
 	switch {
 	case it.block == nil:
 		return
 	case it.block.hits.Load() > 0:
 		// Readers only raise the count, so it is still above zero here.
 		it.block.hits.Add(^uint32(0))
-		c.main.push(it)
-		c.events.mainKeeps++
+		s.main.push(it)
+		s.events.mainKeeps++
 		return
 	}
-	c.events.mainDrops++
-	c.forget(it)
+	s.events.mainDrops++
+	s.forget(it)
 }
 
 // forget removes it from the items, the reader shard and the byte count.
-func (c *blockCache) forget(it *cacheItem) {
+func (s *evictShard) forget(it *cacheItem) {
 	// Leave the run's items, and drop a run left empty.
-	run := c.items[it.key.runKey()]
+	run := s.items[it.key.runKey()]
 	delete(run, it.key.off)
 	if len(run) == 0 {
-		delete(c.items, it.key.runKey())
+		delete(s.items, it.key.runKey())
 	}
 
 	// Leave the reader shard and the count.
-	s := c.shard(it.key)
-	s.mtx.Lock()
-	delete(s.blocks, it.key)
-	s.mtx.Unlock()
-	c.bytes -= cacheEntryBytes(it.key, it.block.data)
-	c.events.evictedBytes += uint64(len(it.block.data))
+	r := s.cache.shard(it.key)
+	r.mtx.Lock()
+	delete(r.blocks, it.key)
+	r.mtx.Unlock()
+	s.bytes -= cacheEntryBytes(it.key, it.block.data)
+	s.events.evictedBytes += uint64(len(it.block.data))
 }
 
 // remember adds k to the ghost set, forgetting the oldest past ghostMax.
-func (c *blockCache) remember(k cacheKey) {
-	c.ghost[k] = struct{}{}
-	c.ghostOrder.push(k)
-	for c.ghostOrder.len() > ghostMax {
-		delete(c.ghost, c.ghostOrder.pop())
+func (s *evictShard) remember(k cacheKey) {
+	s.ghost[k] = struct{}{}
+	s.ghostOrder.push(k)
+	for s.ghostOrder.len() > s.ghostMax {
+		delete(s.ghost, s.ghostOrder.pop())
 	}
 }
 
 // rememberValueGhost records a large external value key for second-touch
 // admission, forgetting the oldest past valueGhostMax.
-func (c *blockCache) rememberValueGhost(k cacheKey) {
-	c.valueGhost[k] = struct{}{}
-	c.valueGhostOrder.push(k)
-	for c.valueGhostOrder.len() > valueGhostMax {
-		delete(c.valueGhost, c.valueGhostOrder.pop())
+func (s *evictShard) rememberValueGhost(k cacheKey) {
+	s.valueGhost[k] = struct{}{}
+	s.valueGhostOrder.push(k)
+	for s.valueGhostOrder.len() > s.valueGhostMax {
+		delete(s.valueGhost, s.valueGhostOrder.pop())
 	}
 }
 
-// drop forgets every block of run, touching only its items: each leaves its
-// queue when eviction reaches it.
+// drop forgets every block of run in every shard, touching only its items: each
+// leaves its queue when eviction reaches it.
 func (c *blockCache) drop(run runKey) {
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	c.dropRunLocked(run)
+	for i := range c.evict {
+		s := &c.evict[i]
+		s.mtx.Lock()
+		s.dropRunLocked(run)
+		s.mtx.Unlock()
+	}
 }
 
-// dropRunLocked removes every item of run while c.mtx is held.
-func (c *blockCache) dropRunLocked(run runKey) {
+// dropRunLocked removes the shard's items of run. The caller must hold s.mtx.
+func (s *evictShard) dropRunLocked(run runKey) {
 	isVal := run.run&valueChunkRunBit != 0
-	for _, it := range c.items[run] {
+	for _, it := range s.items[run] {
 		charge := cacheEntryBytes(it.key, it.block.data)
-		c.events.runDrops++
-		c.events.evictedBytes += uint64(len(it.block.data))
-		c.bytes -= charge
+		s.events.runDrops++
+		s.events.evictedBytes += uint64(len(it.block.data))
+		s.bytes -= charge
 		if isVal {
-			c.valueBytes -= charge
+			s.valueBytes -= charge
 		} else if it.small {
-			c.smallBytes -= charge
+			s.smallBytes -= charge
 		}
-		s := c.shard(it.key)
-		s.mtx.Lock()
-		delete(s.blocks, it.key)
-		s.mtx.Unlock()
+		r := s.cache.shard(it.key)
+		r.mtx.Lock()
+		delete(r.blocks, it.key)
+		r.mtx.Unlock()
 		it.block = nil
 	}
-	delete(c.items, run)
+	delete(s.items, run)
+}
+
+// dropRuns forgets every cached run that match selects, one shard at a time.
+func (c *blockCache) dropRuns(match func(runKey) bool) {
+	for i := range c.evict {
+		s := &c.evict[i]
+		s.mtx.Lock()
+		for rk := range s.items {
+			if match(rk) {
+				s.dropRunLocked(rk)
+			}
+		}
+		s.mtx.Unlock()
+	}
 }
 
 // dropDB forgets every run block and cached external value belonging to dbID.
 func (c *blockCache) dropDB(dbID uint64) {
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	for rk := range c.items {
-		if rk.db == dbID {
-			c.dropRunLocked(rk)
-		}
-	}
+	c.dropRuns(func(rk runKey) bool { return rk.db == dbID })
 }
 
 // dropValueChunksFrom forgets cached external values in chunks >= minChunk for
 // dbID after truncation.
 func (c *blockCache) dropValueChunksFrom(dbID, minChunk uint64) {
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	for rk := range c.items {
-		if rk.db == dbID && rk.run&valueChunkRunBit != 0 && (rk.run&^valueChunkRunBit) >= minChunk {
-			c.dropRunLocked(rk)
-		}
-	}
+	c.dropRuns(func(rk runKey) bool {
+		return rk.db == dbID && rk.run&valueChunkRunBit != 0 && (rk.run&^valueChunkRunBit) >= minChunk
+	})
 }
 
 // rangeBlocks visits every entry held by the reader shards (for tests).
