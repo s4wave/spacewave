@@ -48,7 +48,7 @@ func TestBuildCreateArgsPinsEnvMountsWorkdirImageCommand(t *testing.T) {
 		"--mount", "type=bind,source=/host/socket,target=/run/ghbot.sock",
 		"--mount", "type=bind,source=/host/work,target=/work/repo,readonly",
 		"--entrypoint", "ghbot-agent",
-		"ghbot:dev",
+		"--", "ghbot:dev",
 		"--quiet", "-h",
 	}
 	if !slices.Equal(got, want) {
@@ -86,6 +86,7 @@ func TestBuildDockerEnvIsExplicit(t *testing.T) {
 func TestExecuteRejectsMissingRequestBeforeCreate(t *testing.T) {
 	for name, conf := range map[string]*Config{
 		"missing request": {Image: "img"},
+		"dash image":      {Image: "--read-only", Command: []string{"img"}, MilliCpu: 1000, MemoryBytes: 1 << 20},
 		"card node in devices": {
 			Image: "img", MilliCpu: 1000, MemoryBytes: 1 << 20,
 			Devices: []string{"/dev/kfd:/dev/kfd:rw"},
@@ -162,7 +163,7 @@ func TestExecuteRunsCreateStartWait(t *testing.T) {
 				"--workdir", "/work/repo",
 				"--env", "GHBOT_SOCKET=/run/ghbot.sock",
 				"--mount", "type=bind,source=/host/socket,target=/run/ghbot.sock",
-				"ghbot:dev",
+				"--", "ghbot:dev",
 				"ghbot-agent", "-h",
 			},
 			env: []string{"DOCKER_HOST=unix:///var/run/docker.sock"},

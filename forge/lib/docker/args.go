@@ -69,12 +69,13 @@ func buildCreateArgs(conf *Config, runtimeName string, mounts []*Mount, user *Co
 		args = append(args, "--mount", buildMountArg(mount))
 	}
 
-	// Select the entrypoint, image and command after the runtime options.
+	// Select the entrypoint, then end the options so Docker reads the image and
+	// command as operands whatever they start with.
 	entrypoint := conf.GetEntrypoint()
 	if len(entrypoint) != 0 {
 		args = append(args, "--entrypoint", entrypoint[0])
 	}
-	args = append(args, conf.GetImage())
+	args = append(args, "--", conf.GetImage())
 	if len(entrypoint) > 1 {
 		args = append(args, entrypoint[1:]...)
 	}

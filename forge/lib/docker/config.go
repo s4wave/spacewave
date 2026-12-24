@@ -20,6 +20,9 @@ func (c *Config) Validate() error {
 	if c.GetImage() == "" {
 		return errors.New("image cannot be empty")
 	}
+	if strings.HasPrefix(c.GetImage(), "-") {
+		return errors.New("image cannot start with a dash")
+	}
 	if c.GetMilliCpu() == 0 || c.GetMemoryBytes() == 0 {
 		return errors.New("docker milli_cpu and memory_bytes requests must be set")
 	}
