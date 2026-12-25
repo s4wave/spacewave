@@ -841,10 +841,12 @@ static u64 s4fs_dir_version(const struct inode *dir, u64 epoch)
 
 /*
  * s4fs_entry_fresh reports whether what the kernel holds for the entry, or that
- * it holds none, is still what the server serves. It is safe under RCU.
+ * it holds none, is still what the server serves. It is safe under RCU, where it
+ * takes no lock: it then reports an entry it would have to record as not fresh,
+ * and the walk asks again with references held.
  */
 static bool s4fs_entry_fresh(const struct inode *dir, const struct dentry *dentry,
-			     const struct inode *inode)
+			     const struct inode *inode, unsigned int flags)
 {
 	u64 epoch = s4fs_epoch(dir->i_sb);
 	u64 under = s4fs_dir_version(dir, epoch);
@@ -865,6 +867,8 @@ static bool s4fs_entry_fresh(const struct inode *dir, const struct dentry *dentr
 	} while (read_seqretry(&si->lock, seq));
 	if (!known || current_epoch)
 		return known;
+	if (flags & LOOKUP_RCU)
+		return false;
 
 	/* Record it for the entries below this one and for getattr. */
 	write_seqlock(&si->lock);
@@ -1685,7 +1689,7 @@ static int s4fs_d_revalidate(struct inode *dir, const struct qstr *name, struct 
 	};
 	int err;
 
-	if (s4fs_entry_fresh(dir, dentry, inode))
+	if (s4fs_entry_fresh(dir, dentry, inode, flags))
 		return 1;
 	if (flags & LOOKUP_RCU)
 		return -ECHILD;
