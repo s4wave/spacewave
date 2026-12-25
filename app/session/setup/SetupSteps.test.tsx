@@ -48,7 +48,7 @@ function Steps() {
 
 function submitPin(pin: string, confirm: string) {
   fireEvent.click(screen.getByRole('button', { name: /Set a PIN lock/ }))
-  fireEvent.click(screen.getByText('Enter PIN on each app launch.'))
+  fireEvent.click(screen.getByText('PIN lock'))
   fireEvent.change(screen.getByLabelText('PIN'), { target: { value: pin } })
   fireEvent.change(screen.getByLabelText('Confirm PIN'), {
     target: { value: confirm },

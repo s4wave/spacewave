@@ -20,6 +20,16 @@ export interface PinUnlockOverlayProps {
   onReset: (sessionIdx: number, credential: EntityCredential) => Promise<void>
 }
 
+// unlockErrorMessage words a failed unlock. The lock cannot tell a wrong PIN
+// from a damaged key, and never limits how often a person tries.
+function unlockErrorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : ''
+  if (!message || /wrong pin/i.test(message)) {
+    return 'Wrong PIN. Try as often as you need.'
+  }
+  return message
+}
+
 // PinUnlockOverlay renders the PIN unlock gate for PIN-locked sessions.
 export function PinUnlockOverlay({
   metadata,
@@ -53,9 +63,7 @@ export function PinUnlockOverlay({
     try {
       await onUnlock(new TextEncoder().encode(pin))
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Wrong PIN. Please try again.',
-      )
+      setError(unlockErrorMessage(err))
       setUnlocking(false)
     }
   }, [pin, onUnlock])
@@ -98,7 +106,7 @@ export function PinUnlockOverlay({
       tabIndex={-1}
     >
       <BackButton floating onClick={() => navigate({ path: '/sessions' })}>
-        Sessions
+        Accounts
       </BackButton>
       <div className="relative z-10 flex w-full max-w-sm flex-col gap-6">
         <div className="flex flex-col items-center gap-2">
@@ -112,7 +120,7 @@ export function PinUnlockOverlay({
                 <LuLock className="text-brand size-6" />
               </div>
               <h2 className="text-foreground text-lg font-medium">
-                {metadata.displayName || 'Locked Session'}
+                {metadata.displayName || 'Locked account'}
               </h2>
               {metadata.providerDisplayName && (
                 <p className="text-foreground-alt text-xs">
@@ -136,7 +144,10 @@ export function PinUnlockOverlay({
                     data-testid="pin-unlock-input"
                     type="password"
                     value={pin}
-                    onChange={(e) => setPin(e.target.value)}
+                    onChange={(e) => {
+                      setPin(e.target.value)
+                      setError(null)
+                    }}
                     placeholder="PIN"
                     disabled={unlocking}
                     className={cn(
@@ -149,7 +160,10 @@ export function PinUnlockOverlay({
                 </div>
 
                 {error && (
-                  <p className="text-destructive text-center text-xs">
+                  <p
+                    role="alert"
+                    className="text-destructive text-center text-xs"
+                  >
                     {error}
                   </p>
                 )}
@@ -184,13 +198,12 @@ export function PinUnlockOverlay({
               <>
                 <div className="space-y-2">
                   <p className="text-foreground-alt text-xs leading-relaxed">
-                    This local session has no recovery password or backup key.
+                    This account has no recovery password or backup key.
                   </p>
                   <p className="text-foreground-alt text-xs leading-relaxed">
-                    Your PIN is the only unlock method. Try the PIN again, or
-                    return to Sessions and remove this local session to create a
-                    new one. Local-only data that only this session can access
-                    may not be recoverable.
+                    Your PIN is the only unlock method. You can try it as often
+                    as you need. Without it, you can't open data that is only on
+                    this device.
                   </p>
                 </div>
 

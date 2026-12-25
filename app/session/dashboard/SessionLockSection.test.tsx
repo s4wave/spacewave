@@ -71,27 +71,24 @@ describe('SessionLockSection', () => {
   it('renders auto-unlock option', () => {
     renderWithContext({ mode: SessionLockMode.AUTO_UNLOCK })
     expect(screen.getByText('Auto-unlock')).toBeDefined()
-    expect(screen.getByText('Key stored on disk. No PIN needed.')).toBeDefined()
+    expect(
+      screen.getByText('Anyone using this device can open this account.'),
+    ).toBeDefined()
   })
 
   it('renders PIN lock option', () => {
     renderWithContext({ mode: SessionLockMode.AUTO_UNLOCK })
     expect(screen.getByText('PIN lock')).toBeDefined()
     expect(
-      screen.getByText('Key encrypted with PIN. Enter PIN on each app launch.'),
+      screen.getByText('Asks for the PIN when the app starts and after Lock.'),
     ).toBeDefined()
   })
 
   it('shows auto-unlock as selected when mode is AUTO_UNLOCK', () => {
     renderWithContext({ mode: SessionLockMode.AUTO_UNLOCK })
-    // When auto-unlock is selected, the "Auto-unlock" option button has the
-    // brand border styling. The test verifies selection by checking the lock
-    // mode note text.
-    expect(
-      screen.getByText(
-        'Changing lock mode only requires your current session. No account re-auth needed.',
-      ),
-    ).toBeDefined()
+    // Only the PIN choice shows PIN fields and what forgetting the PIN costs.
+    expect(screen.queryByPlaceholderText('Enter PIN')).toBeNull()
+    expect(screen.queryByText(/If you forget the PIN/)).toBeNull()
   })
 
   it('shows "Change PIN" button when current mode is PIN', () => {
@@ -134,13 +131,10 @@ describe('SessionLockSection', () => {
     expect(screen.queryByText('Cancel')).toBeNull()
   })
 
-  it('renders lock mode info text', () => {
+  it('says what a forgotten PIN costs before the PIN is set', () => {
     renderWithContext({ mode: SessionLockMode.AUTO_UNLOCK })
-    expect(
-      screen.getByText(
-        'Changing lock mode only requires your current session. No account re-auth needed.',
-      ),
-    ).toBeDefined()
+    fireEvent.click(screen.getByText('PIN lock'))
+    expect(screen.getByText(/If you forget the PIN/)).toBeDefined()
   })
 
   it('renders PIN input as password type', () => {

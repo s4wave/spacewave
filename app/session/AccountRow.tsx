@@ -66,8 +66,8 @@ export function AccountRow(props: {
 }
 
 // AccountRowAction renders the naming action a viewing row offers: Name for
-// an unnamed local account, a pencil to rename a named one, and a lock that
-// says when a PIN account can be named.
+// an unnamed local account, a pencil to rename a named one, and a lock on a PIN
+// account, which can only be named once it is open.
 function AccountRowAction(props: {
   row: AccountRowState
   title: string
@@ -98,8 +98,8 @@ function AccountRowAction(props: {
       </Button>
     )
   }
-  if (row.kind === 'locked') {
-    const label = 'Locked with a PIN. Unlock the account to name it.'
+  if (row.kind === 'locked' || (row.kind === 'named' && row.pin)) {
+    const label = 'Opens with a PIN'
     return (
       <span
         role="img"

@@ -173,7 +173,7 @@ function BackupKeyCard({
       onToggle={onToggle}
       icon={<LuShieldCheck className="text-brand size-4" />}
       title="Download a backup key"
-      subtitle="Second way to recover your account"
+      subtitle="Opens your account. It holds no files."
       doneSubtitle="Backup key saved"
     >
       <p className="text-foreground-alt text-xs leading-relaxed">
@@ -292,17 +292,25 @@ function PinLockCard({ wiz, expanded, onToggle, onDone }: SetupCardProps) {
           onSelect={() => wiz.setLockMode('auto')}
           icon={<LuLockOpen className="size-4" />}
           label="Auto-unlock"
-          description="Key stored on disk. No PIN needed."
+          description="Anyone using this device can open this account."
         />
         <RadioOption
           selected={wiz.lockMode === 'pin'}
           onSelect={() => wiz.setLockMode('pin')}
           icon={<LuLock className="size-4" />}
           label="PIN lock"
-          description="Enter PIN on each app launch."
+          description="Asks for the PIN when the app starts and after Lock."
         />
       </div>
-      {wiz.lockMode === 'pin' && <PinFields wiz={wiz} />}
+      {wiz.lockMode === 'pin' && (
+        <>
+          <PinFields wiz={wiz} />
+          <p className="text-foreground-alt text-xs">
+            If you forget the PIN, only your account password or a backup key
+            can reset it.
+          </p>
+        </>
+      )}
       {wiz.error && <p className="text-destructive text-xs">{wiz.error}</p>}
       <button
         type="button"

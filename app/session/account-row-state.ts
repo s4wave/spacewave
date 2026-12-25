@@ -10,7 +10,7 @@ import type { DisplayNameEditState } from './display-name-editor.js'
 // AccountRow.tla models it. A row past viewing carries the name draft.
 export type AccountRowState =
   | { kind: 'loading' }
-  | { kind: 'named'; renamable: boolean }
+  | { kind: 'named'; renamable: boolean; pin: boolean }
   | { kind: 'unnamed' }
   | { kind: 'locked' }
   | Exclude<DisplayNameEditState, { kind: 'viewing' }>
@@ -24,6 +24,6 @@ export function accountRowState(
   if (!meta) return { kind: 'loading' }
   if (edit.kind !== 'viewing') return edit
   const pin = meta.lockMode === SessionLockMode.PIN_ENCRYPTED
-  if (accountName(meta)) return { kind: 'named', renamable: !pin }
+  if (accountName(meta)) return { kind: 'named', renamable: !pin, pin }
   return pin ? { kind: 'locked' } : { kind: 'unnamed' }
 }

@@ -47,7 +47,7 @@ describe('PinUnlockOverlay', () => {
     expect(screen.getByText('Test Session')).toBeDefined()
   })
 
-  it('renders "Locked Session" when displayName is empty', () => {
+  it('renders "Locked account" when displayName is empty', () => {
     render(
       <PinUnlockOverlay
         metadata={{ providerDisplayName: 'Provider' }}
@@ -55,7 +55,7 @@ describe('PinUnlockOverlay', () => {
         onReset={vi.fn()}
       />,
     )
-    expect(screen.getByText('Locked Session')).toBeDefined()
+    expect(screen.getByText('Locked account')).toBeDefined()
   })
 
   it('renders provider display name', () => {
@@ -155,15 +155,20 @@ describe('PinUnlockOverlay', () => {
     const input = screen.getByPlaceholderText('PIN')
     fireEvent.change(input, { target: { value: '9999' } })
 
-    onUnlock.mockRejectedValueOnce(new Error('Wrong PIN. Please try again.'))
+    onUnlock.mockRejectedValueOnce(new Error('wrong PIN or corrupted lock key'))
 
     const unlockButton = screen.getByText('Unlock').closest('button')
     act(() => {
       fireEvent.click(unlockButton!)
     })
     await waitFor(() => {
-      expect(screen.getByText('Wrong PIN. Please try again.')).toBeDefined()
+      expect(screen.getByRole('alert').textContent).toContain('Wrong PIN.')
     })
+    expect(screen.queryByText(/corrupted/)).toBeNull()
+
+    // Typing again clears the old error.
+    fireEvent.change(input, { target: { value: '1' } })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('shows "Unlocking..." text during unlock', () => {
@@ -239,7 +244,7 @@ describe('PinUnlockOverlay', () => {
     ).toBeNull()
     expect(screen.queryByPlaceholderText('Enter your password')).toBeNull()
     expect(screen.getByText('Back to PIN entry')).toBeDefined()
-    expect(screen.getByText('Sessions')).toBeDefined()
+    expect(screen.getByText('Accounts')).toBeDefined()
   })
 
   it('hides forgot PIN help text when "Back to PIN entry" is clicked', () => {
@@ -264,7 +269,7 @@ describe('PinUnlockOverlay', () => {
     ).toBeNull()
   })
 
-  it('renders "Sessions" back button', () => {
+  it('renders "Accounts" back button', () => {
     render(
       <PinUnlockOverlay
         metadata={baseMetadata}
@@ -272,7 +277,7 @@ describe('PinUnlockOverlay', () => {
         onReset={vi.fn()}
       />,
     )
-    expect(screen.getByText('Sessions')).toBeDefined()
+    expect(screen.getByText('Accounts')).toBeDefined()
   })
 
   it('renders password type input for PIN', () => {

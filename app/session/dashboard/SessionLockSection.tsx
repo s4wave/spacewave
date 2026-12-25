@@ -8,6 +8,7 @@ import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { SessionLockMode } from '@s4wave/core/session/session.pb.js'
 
 export interface SessionLockSectionProps {
@@ -59,6 +60,7 @@ export function SessionLockSection({ embedded }: SessionLockSectionProps) {
       setChangingPin(false)
       setPin('')
       setConfirmPin('')
+      toast.success(displayMode === 'pin' ? 'PIN saved' : 'PIN lock is off')
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to change lock mode',
@@ -94,24 +96,30 @@ export function SessionLockSection({ embedded }: SessionLockSectionProps) {
               onSelect={() => setSelectedMode('auto')}
               icon={<LuLockOpen className="size-4" />}
               label="Auto-unlock"
-              description="Key stored on disk. No PIN needed."
+              description="Anyone using this device can open this account."
             />
             <RadioOption
               selected={displayMode === 'pin'}
               onSelect={() => setSelectedMode('pin')}
               icon={<LuLock className="size-4" />}
               label="PIN lock"
-              description="Key encrypted with PIN. Enter PIN on each app launch."
+              description="Asks for the PIN when the app starts and after Lock."
             />
           </div>
 
           {needsPin && (
-            <PinFields
-              pin={pin}
-              confirmPin={confirmPin}
-              onPinChange={setPin}
-              onConfirmPinChange={setConfirmPin}
-            />
+            <>
+              <PinFields
+                pin={pin}
+                confirmPin={confirmPin}
+                onPinChange={setPin}
+                onConfirmPinChange={setConfirmPin}
+              />
+              <p className="text-foreground-alt text-xs">
+                If you forget the PIN, only your account password or a backup
+                key can reset it.
+              </p>
+            </>
           )}
 
           {currentMode === 'pin' && !hasChanges && (
@@ -152,11 +160,6 @@ export function SessionLockSection({ embedded }: SessionLockSectionProps) {
               </button>
             </div>
           )}
-
-          <p className="text-foreground-alt/60 text-xs">
-            Changing lock mode only requires your current session. No account
-            re-auth needed.
-          </p>
         </div>
       )}
     </>

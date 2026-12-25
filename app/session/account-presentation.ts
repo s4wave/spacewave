@@ -29,7 +29,7 @@ export function accountTitle(
 ): string {
   const name = accountName(metadata)
   if (name) return name
-  if (!metadata) return `Session ${sessionIndex}`
+  if (!metadata) return `Account ${sessionIndex}`
   return metadata.providerId === 'spacewave' ? 'Cloud account' : 'Local account'
 }
 

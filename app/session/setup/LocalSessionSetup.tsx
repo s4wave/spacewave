@@ -250,10 +250,13 @@ export function WarningCard({
           </div>
           <div>
             <h2 className="text-foreground text-sm font-medium">
-              Backup your data
+              Keep a second copy of your files
             </h2>
             <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-              Your browser may clear stored data if disk space is low.
+              {isDesktop
+                ? 'If this computer is lost, so are files kept only here.'
+                : 'Your browser may clear stored data if disk space is low.'}{' '}
+              To save a copy, open a Space and choose File, Export Space.
             </p>
           </div>
         </div>
