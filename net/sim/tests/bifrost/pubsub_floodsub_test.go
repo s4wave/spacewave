@@ -1,5 +1,3 @@
-//go:build bifrost_floodsub
-
 package bifrost
 
 import (

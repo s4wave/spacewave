@@ -40,19 +40,6 @@ Type messages in either terminal and press Enter. Messages are sent directly pee
 └─────────────┘                           └─────────────┘
 ```
 
-## Testing
-
-Run the end-to-end tests:
-
-```bash
-go test -tags test_examples .
-```
-
-Tests verify:
-- Multi-hop routing (A → B → C)
-- Broadcast to multiple peers
-- Message delivery guarantees
-
 ## Transport Options
 
 The same chat code works unchanged over:

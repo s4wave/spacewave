@@ -1,5 +1,3 @@
-//go:build !test_examples
-
 // mesh-chat demonstrates decentralized peer-to-peer messaging.
 package main
 
