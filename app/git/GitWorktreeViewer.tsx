@@ -4,7 +4,6 @@ import {
   useDeferredValue,
   useMemo,
   useState,
-  type ComponentProps,
   type ReactNode,
 } from 'react'
 
@@ -476,13 +475,10 @@ function sourceViewFor(source: BrowseSource): SourceView {
   return 'ready'
 }
 
-type FrameProps = Omit<ComponentProps<typeof GitViewerFrame>, 'children'>
-
 interface WorktreeSourceStatusProps {
   controller: GitWorktreeController
   source: BrowseSource
   view: SourceView
-  frameProps: FrameProps
 }
 
 /** WorktreeSourceStatus renders the file, loading, or error view of a source. */
@@ -490,61 +486,50 @@ function WorktreeSourceStatus({
   controller,
   source,
   view,
-  frameProps,
 }: WorktreeSourceStatusProps) {
   const { route, nav, pendingName, renderEntry, staleEntries } = controller
-  const { toolbarProps, refBarProps, facts } = frameProps
-  const bareFrameProps = { toolbarProps, refBarProps, facts }
   const stat = source.files.statResource.value
 
   if (view === 'file' && stat) {
     return (
-      <GitViewerFrame {...frameProps}>
-        <FileViewer
-          path={source.path}
-          stat={stat}
-          rootHandle={source.handle}
-          objectKey={`${controller.objectKey}/${route.mode === 'workdir' ? 'workdir' : 'files'}`}
-          inlineFileURL={source.inlineFileURL}
-          readOnly={route.mode === 'workdir' ? undefined : commitReadOnly}
-          line={route.line}
-        />
-      </GitViewerFrame>
+      <FileViewer
+        path={source.path}
+        stat={stat}
+        rootHandle={source.handle}
+        objectKey={`${controller.objectKey}/${route.mode === 'workdir' ? 'workdir' : 'files'}`}
+        inlineFileURL={source.inlineFileURL}
+        readOnly={route.mode === 'workdir' ? undefined : commitReadOnly}
+        line={route.line}
+      />
     )
   }
 
   if (view === 'loading') {
     const isWorkdir = route.mode === 'workdir'
-    return (
-      <GitViewerFrame {...bareFrameProps}>
-        {staleEntries.length > 0 ? (
-          <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-hidden">
-            <FileTree
-              entries={staleEntries}
-              onOpen={nav.handleOpen}
-              loadingId={pendingName}
-              renderEntry={isWorkdir ? renderEntry : undefined}
-              currentPath={isWorkdir ? source.path : undefined}
-            />
-          </div>
-        ) : (
-          <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
-            <div className="text-foreground-alt text-xs">Loading files…</div>
-          </div>
-        )}
-      </GitViewerFrame>
+    return staleEntries.length > 0 ? (
+      <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-hidden">
+        <FileTree
+          entries={staleEntries}
+          onOpen={nav.handleOpen}
+          loadingId={pendingName}
+          renderEntry={isWorkdir ? renderEntry : undefined}
+          currentPath={isWorkdir ? source.path : undefined}
+        />
+      </div>
+    ) : (
+      <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
+        <div className="text-foreground-alt text-xs">Loading files…</div>
+      </div>
     )
   }
 
   const failure = sourceFailure(route.mode === 'workdir', source)
   return (
-    <GitViewerFrame {...bareFrameProps}>
-      <GitViewerFailure
-        testId="git-files-error"
-        text={failure.text}
-        retry={failure.retry}
-      />
-    </GitViewerFrame>
+    <GitViewerFailure
+      testId="git-files-error"
+      text={failure.text}
+      retry={failure.retry}
+    />
   )
 }
 
@@ -669,50 +654,28 @@ function WorktreeRouteBody({
   }
 }
 
-// GitWorktreeReadyContent renders file, workdir, change, README, log, and
-// commit routes after the worktree handle is available.
-function GitWorktreeReadyContent({
+/** WorktreeReadyBody renders the current route, or why it has nothing yet. */
+function WorktreeReadyBody({
   controller,
 }: {
   controller: GitWorktreeController
 }) {
-  const {
-    availableModes,
-    effectiveRef,
-    facts,
-    nav,
-    objectKey,
-    readmePath,
-    refBarProps,
-    route,
-    toolbarProps,
-  } = controller
-  const isCommit = route.mode === 'commit'
-  const frameProps: FrameProps = {
-    toolbarProps,
-    refBarProps,
-    mode: isCommit ? undefined : route.mode,
-    onModeChange: isCommit ? undefined : nav.handleModeChange,
-    hasReadme: !!readmePath,
-    availableModes,
-    facts,
-  }
-
+  // A repository without a commit has no files, README or history.
+  const { effectiveRef, objectKey, route } = controller
   if (
     !effectiveRef &&
     (route.mode === 'files' || route.mode === 'readme' || route.mode === 'log')
   ) {
     return (
-      <GitViewerFrame {...frameProps}>
-        <GitViewerCenteredState
-          title="No commits yet"
-          subtitle={objectKey}
-          detail="This worktree's repository has no commits yet."
-        />
-      </GitViewerFrame>
+      <GitViewerCenteredState
+        title="No commits yet"
+        subtitle={objectKey}
+        detail="This worktree's repository has no commits yet."
+      />
     )
   }
 
+  // A path that is not a ready directory shows its file or status.
   const source = browseSourceFor(controller)
   const view = source ? sourceViewFor(source) : 'ready'
   if (source && view !== 'ready') {
@@ -721,16 +684,37 @@ function GitWorktreeReadyContent({
         controller={controller}
         source={source}
         view={view}
-        frameProps={frameProps}
       />
     )
   }
 
   return (
-    <GitViewerFrame {...frameProps}>
-      <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-auto">
-        <WorktreeRouteBody controller={controller} />
-      </div>
+    <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-auto">
+      <WorktreeRouteBody controller={controller} />
+    </div>
+  )
+}
+
+// GitWorktreeReadyContent renders file, workdir, change, README, log, and
+// commit routes after the worktree handle is available. One frame holds every
+// route, so the toolbar stays put while files load.
+function GitWorktreeReadyContent({
+  controller,
+}: {
+  controller: GitWorktreeController
+}) {
+  const isCommit = controller.route.mode === 'commit'
+  return (
+    <GitViewerFrame
+      toolbarProps={controller.toolbarProps}
+      refBarProps={controller.refBarProps}
+      mode={isCommit ? undefined : controller.route.mode}
+      onModeChange={isCommit ? undefined : controller.nav.handleModeChange}
+      hasReadme={!!controller.readmePath}
+      availableModes={controller.availableModes}
+      facts={controller.facts}
+    >
+      <WorktreeReadyBody controller={controller} />
     </GitViewerFrame>
   )
 }

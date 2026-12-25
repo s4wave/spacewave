@@ -1,10 +1,5 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
-import {
-  useDeferredValue,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react'
+import { useDeferredValue, useState, type ReactNode } from 'react'
 
 import {
   useResource,
@@ -241,8 +236,6 @@ function fileViewFor(c: GitRepoController): FileView {
   return 'ready'
 }
 
-type FrameProps = Omit<ComponentProps<typeof GitViewerFrame>, 'children'>
-
 interface GitRepoFileStatusProps {
   controller: GitRepoController
   view: FileView
@@ -250,76 +243,58 @@ interface GitRepoFileStatusProps {
 
 /** GitRepoFileStatus renders the file, loading, or error view of the path. */
 function GitRepoFileStatus({ controller, view }: GitRepoFileStatusProps) {
-  // Take the pieces each status frame draws.
+  // Take the pieces each status draws.
   const {
     displayPath,
-    facts,
     inlineFileURL,
     nav,
     pendingName,
-    readmePath,
-    refBarProps,
     rootHandleResource,
     route,
     staleEntries,
     statResource,
-    toolbarProps,
   } = controller
-  const bareFrameProps: FrameProps = { toolbarProps, refBarProps, facts }
 
-  // A file shows in the file viewer, framed with the repository's facts.
+  // A file shows in the file viewer.
   if (view === 'file' && statResource.value) {
     return (
-      <GitViewerFrame
-        {...bareFrameProps}
-        mode={route.mode}
-        onModeChange={nav.handleModeChange}
-        hasReadme={!!readmePath}
-      >
-        <FileViewer
-          path={displayPath}
-          stat={statResource.value}
-          rootHandle={rootHandleResource}
-          objectKey={controller.objectKey}
-          inlineFileURL={inlineFileURL}
-          readOnly={commitReadOnly}
-          line={route.line}
-        />
-      </GitViewerFrame>
+      <FileViewer
+        path={displayPath}
+        stat={statResource.value}
+        rootHandle={rootHandleResource}
+        objectKey={controller.objectKey}
+        inlineFileURL={inlineFileURL}
+        readOnly={commitReadOnly}
+        line={route.line}
+      />
     )
   }
 
   // While the path loads, show a centered loading state.
   if (view === 'loading') {
-    return (
-      <GitViewerFrame {...bareFrameProps}>
-        {staleEntries.length > 0 ? (
-          <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-hidden">
-            <FileTree
-              entries={staleEntries}
-              onOpen={nav.handleOpen}
-              loadingId={pendingName}
-            />
-          </div>
-        ) : (
-          <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
-            <div className="text-foreground-alt text-xs">Loading files…</div>
-          </div>
-        )}
-      </GitViewerFrame>
+    return staleEntries.length > 0 ? (
+      <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-hidden">
+        <FileTree
+          entries={staleEntries}
+          onOpen={nav.handleOpen}
+          loadingId={pendingName}
+        />
+      </div>
+    ) : (
+      <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
+        <div className="text-foreground-alt text-xs">Loading files…</div>
+      </div>
     )
   }
 
   // Otherwise report the first resource that failed above the empty body.
   const failed = fileResources(controller).find((resource) => resource.error)
   return (
-    <GitViewerFrame {...bareFrameProps}>
-      <GitViewerFailure
-        testId="git-files-error"
-        text={gitErrorText('files', failed?.error)}
-        retry={failed?.retry}
-      />
-    </GitViewerFrame>
+    <GitViewerFailure
+      testId="git-files-error"
+      text={gitErrorText('files', failed?.error)}
+      retry={failed?.retry}
+    />
   )
 }
 
@@ -416,31 +391,31 @@ function GitRepoContent({ controller }: { controller: GitRepoController }) {
     return <GitRepoLoadState controller={controller} />
   }
 
-  // A path that is not a ready directory shows its file or status view.
+  // The browsing views keep the facts in a side column. An open file, the log
+  // and a commit take the whole pane and open the facts from Details. One frame
+  // holds every view, so the toolbar and column stay put while files load.
   const view = fileViewFor(controller)
-  if (view !== 'ready') {
-    return <GitRepoFileStatus controller={controller} view={view} />
-  }
-
-  // The browsing views keep the facts in a side column. The log and a commit
-  // give the pane to their list and open the facts from Details.
   const isCommit = route.mode === 'commit'
+  const sided =
+    view !== 'file' && (route.mode === 'files' || route.mode === 'readme')
   return (
     <GitViewerFrame
       toolbarProps={{ ...toolbarProps, showPath: route.mode === 'files' }}
       refBarProps={refBarProps}
       facts={facts}
-      side={
-        route.mode === 'files' || route.mode === 'readme' ? side : undefined
-      }
+      side={sided ? side : undefined}
       onSideChange={setSide}
       mode={isCommit ? undefined : route.mode}
       onModeChange={isCommit ? undefined : nav.handleModeChange}
       hasReadme={!!readmePath}
     >
-      <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-auto">
-        <GitRepoRouteBody controller={controller} handle={handle} />
-      </div>
+      {view === 'ready' ? (
+        <div className="bg-file-back flex min-h-0 flex-1 flex-col overflow-auto">
+          <GitRepoRouteBody controller={controller} handle={handle} />
+        </div>
+      ) : (
+        <GitRepoFileStatus controller={controller} view={view} />
+      )}
     </GitViewerFrame>
   )
 }
