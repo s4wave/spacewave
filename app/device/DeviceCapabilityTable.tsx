@@ -148,19 +148,19 @@ function browseColumns(
 }
 
 // formatCapabilityState names a capability state in the owner's words: an
-// offered capability is not yet usable, Off is the Device's own setting,
-// Blocked by Space is this Space's access, and Failed carries its reason in
-// the Detail column.
+// offered capability is not yet usable, Off is the Device's own setting, Not
+// allowed here is this Space's access, and Failed carries its reason in the
+// Detail column.
 function formatCapabilityState(state?: DeviceCapabilityState): string {
   switch (state) {
     case DeviceCapabilityState.DECLARED:
-      return 'Offered'
+      return 'Not ready yet'
     case DeviceCapabilityState.DISABLED:
       return 'Off'
     case DeviceCapabilityState.GRANT_BLOCKED:
-      return 'Blocked by Space'
+      return 'Not allowed here'
     case DeviceCapabilityState.AVAILABLE:
-      return 'Available'
+      return 'Ready'
     case DeviceCapabilityState.ACTIVE:
       return 'In use'
     case DeviceCapabilityState.REJECTED:

@@ -435,7 +435,7 @@ function DeviceLifecycleBanner({
         }
       >
         Retire this Device? It can no longer reach this Space. Its history stays
-        readable.
+        readable. To use it here again, add it as a new Device.
       </ViewerNotice>
     )
   }
