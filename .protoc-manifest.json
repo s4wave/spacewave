@@ -4461,6 +4461,26 @@
             "os/build/service/service.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/devimage": {
+          "hash": "10f6dd9b34e4b1d5ee4974a7da1f3c58e25755b0ed7bce723a1e22679c8156e2",
+          "generatedFiles": [
+            "os/devimage/devimage.pb.go",
+            "os/devimage/devimage.pb.ts"
+          ],
+          "protoFiles": [
+            "os/devimage/devimage.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/os/devimage/build": {
+          "hash": "ce97d66e1689040c32e1e0ebc7bae2be08657bf19b75a5771c99e87877927424",
+          "generatedFiles": [
+            "os/devimage/build/config.pb.go",
+            "os/devimage/build/config.pb.ts"
+          ],
+          "protoFiles": [
+            "os/devimage/build/config.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/os/guestbridge": {
           "hash": "625456f807abf9583163fe54fe6b48b462120638b022d33ad651d808ad0fbbb0",
           "generatedFiles": [
@@ -4481,6 +4501,16 @@
           ],
           "protoFiles": [
             "os/image/build/config.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/os/image/name": {
+          "hash": "72105cef171a4240599689a55edc1e7bd4cf9ea4d343946a057891b329c13e95",
+          "generatedFiles": [
+            "os/image/name/config.pb.go",
+            "os/image/name/config.pb.ts"
+          ],
+          "protoFiles": [
+            "os/image/name/config.proto"
           ]
         },
         "github.com/s4wave/spacewave/os/image/sign": {

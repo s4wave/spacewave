@@ -1,0 +1,22 @@
+syntax = "proto3";
+package os.devimage.build;
+
+import "github.com/s4wave/spacewave/os/devimage/devimage.proto";
+
+// Config builds a Spacewave OS development image in the Space as a Forge Step.
+//
+// The Step downloads what Lock pins, unpacks it without running any of it, adds
+// the tools input and writes the tree into the Space under the Space World's own
+// block transform, where a Sandbox reads it. The os/image/name Step names the
+// tree for the sign Step to authorize.
+//
+// Inputs:
+//  - tools: a tree with the files spacewave-guestbridge and spacewave-git, both
+//    static executables, and the directory blood, a Blood toolchain.
+//
+// Outputs:
+//  - system: the image's UnixFS tree in the Space.
+message Config {
+  // Lock pins the image's downloads.
+  .os.devimage.Lock lock = 1;
+}

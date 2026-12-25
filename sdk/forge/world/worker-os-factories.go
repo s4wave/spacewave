@@ -19,17 +19,21 @@ import (
 	sandbox_kvmqemu "github.com/s4wave/spacewave/forge/sandbox/kvmqemu"
 	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
+	os_devimage_build "github.com/s4wave/spacewave/os/devimage/build"
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
+	os_image_name "github.com/s4wave/spacewave/os/image/name"
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
 	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 )
 
-// osImageFactories returns the Spacewave OS image build, sign and release
+// osImageFactories returns the Spacewave OS image build, name, sign and release
 // publish factories. They read and write native s4db volumes, so a worker
 // serves them only in a native build.
 func osImageFactories(b bus.Bus) []controller.Factory {
 	return []controller.Factory{
+		os_devimage_build.NewFactory(nil),
 		os_image_build.NewFactory(),
+		os_image_name.NewFactory(),
 		os_image_sign.NewFactory(b),
 		os_release_publish.NewFactory(),
 	}

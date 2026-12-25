@@ -37,7 +37,9 @@ import (
 	forge_skiffos "github.com/s4wave/spacewave/forge/lib/skiffos"
 	forge_skiffos_audit "github.com/s4wave/spacewave/forge/lib/skiffos/audit"
 	forge_skiffos_update "github.com/s4wave/spacewave/forge/lib/skiffos/update"
+	os_devimage_build "github.com/s4wave/spacewave/os/devimage/build"
 	os_image_build "github.com/s4wave/spacewave/os/image/build"
+	os_image_name "github.com/s4wave/spacewave/os/image/name"
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
 	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 	os_system_controller "github.com/s4wave/spacewave/os/system/controller"
@@ -97,7 +99,9 @@ func composeNative(composition *compose.Composition) {
 		func(_ bus.Bus) controller.Factory { return forge_skiffos.NewFactory() },
 		func(_ bus.Bus) controller.Factory { return forge_skiffos_audit.NewFactory() },
 		func(_ bus.Bus) controller.Factory { return forge_skiffos_update.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return os_devimage_build.NewFactory(nil) },
 		func(_ bus.Bus) controller.Factory { return os_image_build.NewFactory() },
+		func(_ bus.Bus) controller.Factory { return os_image_name.NewFactory() },
 		func(b bus.Bus) controller.Factory { return os_image_sign.NewFactory(b) },
 		func(_ bus.Bus) controller.Factory { return os_release_publish.NewFactory() },
 	)}
@@ -115,7 +119,9 @@ func composeNative(composition *compose.Composition) {
 			forge_skiffos.NewFactory(),
 			forge_skiffos_audit.NewFactory(),
 			forge_skiffos_update.NewFactory(),
+			os_devimage_build.NewFactory(nil),
 			os_image_build.NewFactory(),
+			os_image_name.NewFactory(),
 			os_image_sign.NewFactory(b),
 			os_release_publish.NewFactory(),
 		}

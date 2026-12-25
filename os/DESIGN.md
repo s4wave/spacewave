@@ -63,6 +63,15 @@ and manages builds, releases, and fleet updates through Spacewave Flowgraphs.
    `StatusScreen` (progress, network state, current revision, rollback reason,
    and QR/pairing recovery without pulling the SD card).
 
+## Development image
+
+`os/devimage` publishes a second kind of image through the same signing path: a root
+filesystem with compilers for `s4fs-ns` Sandboxes, without a boot set. Its Flowgraph
+builds the tree, stores it as a UnixFS object, names it as an image by reference
+(`os/image/name`), then signs and publishes it. A Device opens a release as a
+Sandbox root only when its policy approves the signer for that Space, and refuses the
+release otherwise. See [devimage/README.md](devimage/README.md).
+
 ## Formal models (TLA+)
 
 - `db/unixfs/s4fs/S4FSProtocol.tla` — concurrent read/write page-cache

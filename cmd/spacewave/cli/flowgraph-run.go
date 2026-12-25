@@ -326,6 +326,18 @@ func buildFlowgraphRunCommand() *cli.Command {
 	return group
 }
 
+// runPlacement restricts a run to workerKey as peerID, or as sender when peerID is
+// empty. Without a Worker it returns nil, which lets the Cluster choose one.
+func runPlacement(workerKey, peerID string, sender peer.ID) *forge_worker.Placement {
+	if workerKey == "" {
+		return nil
+	}
+	if peerID == "" {
+		peerID = sender.String()
+	}
+	return &forge_worker.Placement{WorkerObjectKey: workerKey, PeerId: peerID}
+}
+
 // apply changes the run in the granting session's World transaction.
 func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sender peer.ID, key string) error {
 	// Resume, clear paused branches, or cancel a run without changing placement.
@@ -348,17 +360,8 @@ func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sende
 		return flowgraph_run.CancelRun(ctx, tx, key)
 	}
 
-	// Resolve the optional Worker placement for a newly created run.
-	var placement *forge_worker.Placement
-	if a.worker != "" {
-		pid := a.workerPeer
-		if pid == "" {
-			pid = sender.String()
-		}
-		placement = &forge_worker.Placement{WorkerObjectKey: a.worker, PeerId: pid}
-	}
-
 	// Find the standing run idempotently, or create one ordinary run.
+	placement := runPlacement(a.worker, a.workerPeer, sender)
 	if a.standing {
 		_, err := flowgraph_run.StandingRun(ctx, tx, sender, a.key, a.cluster, placement)
 		return err

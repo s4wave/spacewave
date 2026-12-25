@@ -11,7 +11,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
-	forge_worker "github.com/s4wave/spacewave/forge/worker"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_sandbox_devcache "github.com/s4wave/spacewave/sdk/sandbox/devcache"
 )
@@ -82,14 +81,7 @@ func newSandboxFillCacheCommand(statePath *string, sessionIdx *uint, spaceID *st
 			// Store and start the run in one transaction as the session's peer.
 			args := &flowgraphArgs{statePath: *statePath, spaceID: *spaceID, sessionIdx: int(*sessionIdx)} //nolint:gosec // a small index
 			return args.commit(c, runKey, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
-				var placement *forge_worker.Placement
-				if worker != "" {
-					pid := workerPeer
-					if pid == "" {
-						pid = sender.String()
-					}
-					placement = &forge_worker.Placement{WorkerObjectKey: worker, PeerId: pid}
-				}
+				placement := runPlacement(worker, workerPeer, sender)
 				return s4wave_sandbox_devcache.StartFill(ctx, tx, sender, runKey, sandboxKey, args.spaceID, cluster, placement)
 			})
 		},

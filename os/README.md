@@ -14,8 +14,9 @@ state machine, `s4fs` kernel filesystem design, and TLA+ specifications.
 | `os/boot/` | `spacewave-init` runtime, revision switching, boot-set adapters, direct `/data` mount, status screen, and TLA+ boot specs (`PersistentBoot`, `DataVolume`, `GuestConsole`, `OSEnroll`, `OSRevision`) |
 | `os/cmd/spacewave-init/` | Static Linux PID 1 initramfs binary |
 | `os/container/` | Linux namespace container runner (`s4fs` over native UnixFS trees or direct OCI HTTP `Range` cursors, no Docker daemon required) |
+| `os/devimage/` | Development image for Sandboxes: its lock, build Step and publishing Flowgraph; see [os/devimage/README.md](devimage/README.md) |
 | `os/flash/` | Install card writer (signed image, `signers`, reusable bootstrap `grant`, optional Wi-Fi pre-fill; never writes a Device key) |
-| `os/image/` | Image authorization (`os/image/sign`, `os/image/build`) and reference package-tree merge/diff (`os/image/merge`) |
+| `os/image/` | Image authorization (`os/image/sign`, `os/image/build`, `os/image/name`) and reference package-tree merge/diff (`os/image/merge`) |
 | `os/release/` | `os/release` World object and publish controller |
 | `os/skiff/` | SkiffOS config package (`spacewave/os`), `s4fs` Linux kernel module (`s4fs-kmod/`), and `skiff-core` config importer (`os/skiff/import`) |
 | `os/system/` | `os/system` fleet controller, reboot policies (`AUTO_LATEST`, `MANUAL`, `MAINTENANCE_WINDOW`, `PINNED`), and `stager` RPC |

@@ -1,0 +1,46 @@
+syntax = "proto3";
+package os.devimage;
+
+// Lock pins every download of a Spacewave OS development image. An image built
+// twice from one Lock and the same tools holds the same files.
+message Lock {
+  // Arch is the Debian name of the image's architecture, such as "amd64".
+  string arch = 1;
+  // DebianSnapshot is the snapshot.debian.org timestamp the packages come from.
+  string debian_snapshot = 2;
+  // Artifacts lists the downloads in the order they unpack. The first creates the
+  // directory layout the rest rely on.
+  repeated Artifact artifacts = 3;
+}
+
+// Artifact is one download that supplies files of the image.
+message Artifact {
+  // Name is the package or toolchain name.
+  string name = 1;
+  // Version is its version.
+  string version = 2;
+  // Url is the https URL to download.
+  string url = 3;
+  // Sha256 is the lowercase hex SHA-256 of the download.
+  string sha256 = 4;
+  // Format selects how to unpack the download.
+  ArtifactFormat format = 5;
+  // Prefix is the directory in the archive whose contents go to Target. Entries
+  // outside it are left out. Empty takes the whole archive.
+  string prefix = 6;
+  // Target is the directory in the image, relative to its root. Empty is the
+  // root.
+  string target = 7;
+}
+
+// ArtifactFormat is an archive format.
+enum ArtifactFormat {
+  // ARTIFACT_FORMAT_UNKNOWN is unset.
+  ARTIFACT_FORMAT_UNKNOWN = 0;
+  // ARTIFACT_FORMAT_DEB is a Debian package. Its maintainer scripts do not run.
+  ARTIFACT_FORMAT_DEB = 1;
+  // ARTIFACT_FORMAT_TAR_GZ is a gzip compressed tar archive.
+  ARTIFACT_FORMAT_TAR_GZ = 2;
+  // ARTIFACT_FORMAT_ZIP is a zip archive.
+  ARTIFACT_FORMAT_ZIP = 3;
+}

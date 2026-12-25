@@ -202,6 +202,23 @@ func ExportImage(ctx context.Context, le *logrus.Entry, dir string, src block.St
 	return copied, publishBuiltImage(ctx, vol, built)
 }
 
+// NameImage creates an image store in the absent directory dir that records image
+// as its built image and holds none of the image's blocks. It serves a reader
+// that needs only the reference, such as the one that signs it.
+func NameImage(ctx context.Context, le *logrus.Entry, dir string, image *bucket.ObjectRef) (retErr error) {
+	// Build the naming block first, so a bad reference creates nothing.
+	built, err := imageBlock(image)
+	if err != nil {
+		return err
+	}
+	vol, err := createImageStore(ctx, le, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, vol.Close()) }()
+	return publishBuiltImage(ctx, vol, built)
+}
+
 // SeedRoot creates the image store in the absent directory dir and writes an
 // image into it under transform from the independent executable, a static
 // BusyBox and an optional application archive, then selects it as the built
