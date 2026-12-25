@@ -16,7 +16,7 @@ replace (
 	github.com/pion/datachannel => github.com/aperturerobotics/pion-datachannel v1.6.4-0.20261105123030-289a2b049b5f // main
 	github.com/pion/ice/v4 => github.com/aperturerobotics/pion-ice/v4 v4.0.0-20260923005200-d591ff5895c0
 	github.com/pion/webrtc/v4 => github.com/aperturerobotics/pion-webrtc/v4 v4.2.16-0.20260922235615-c5c6104de130
-	github.com/prometheus/prometheus => github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598 // master
+	github.com/prometheus/prometheus => github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261225062924-674570de8bce // master
 	github.com/sirupsen/logrus => github.com/aperturerobotics/logrus v1.10.2-0.20260922042813-73f013325281 // master
 	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261217005928-53f98cbd8f03 // wazevo-check-exit-countdown
 )
@@ -26,7 +26,7 @@ require (
 	filippo.io/age v1.3.2
 	filippo.io/edwards25519 v1.2.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/aperturerobotics/bbolt v0.0.0-20261216124838-d54c350402b8 // master
+	github.com/aperturerobotics/bbolt v0.0.0-20261225063208-90cf25ce6f0d // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
 	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8
 	github.com/aperturerobotics/cli v1.2.0 // latest
@@ -42,7 +42,7 @@ require (
 	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/aperturerobotics/isojs v0.0.0-20261224045029-b4ccabb6787d
+	github.com/aperturerobotics/isojs v0.0.0-20261225075630-ee919e20186d
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
 	github.com/aperturerobotics/starpc v0.52.7-0.20261224232413-09a6e735cdc2 // master
