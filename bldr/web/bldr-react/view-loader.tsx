@@ -99,22 +99,31 @@ class ReadyNotifier extends Component<{
  * createLiveViewComponent returns a React component that loads scriptPath
  * through the unified view loader and remounts only this view on F2 updates.
  */
-export function createLiveViewComponent<P extends object = Record<string, unknown>>(
-  scriptPath: string,
-): ComponentType<P> {
+export function createLiveViewComponent<
+  P extends object = Record<string, unknown>,
+>(scriptPath: string): ComponentType<P> {
   // Load and unwrap once per scriptPath while keeping live updates reactive.
   let cachedPromise:
     | Promise<ResolvedViewModule<{ default: ComponentType<P> }>>
     | undefined
 
+  // load starts the module load, or returns the one that runs or succeeded. A
+  // failed load is forgotten, so the view that an error boundary mounts to
+  // retry loads the module again.
+  function load() {
+    if (cachedPromise) return cachedPromise
+    const promise = loadWebViewScriptModule(scriptPath).then((mod) =>
+      resolveViewModule<{ default: ComponentType<P> }>(mod),
+    )
+    cachedPromise = promise
+    promise.catch(() => {
+      if (cachedPromise === promise) cachedPromise = undefined
+    })
+    return promise
+  }
+
   function LiveView(props: P) {
-    // Lazily start the module load on first render so failed loads can retry.
-    const promise = useMemo(() => {
-      cachedPromise ??= loadWebViewScriptModule(scriptPath).then((mod) =>
-        resolveViewModule<{ default: ComponentType<P> }>(mod),
-      )
-      return cachedPromise
-    }, [])
+    const promise = useMemo(() => load(), [])
 
     return (
       <Suspense fallback={null}>
