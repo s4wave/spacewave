@@ -127,6 +127,9 @@ func (l *localFSCursor) stopWatching() {
 type fsCursorClient struct {
 	// released indicates the client was released.
 	released bool
+	// wake holds a signal while txQueue or released changed since the client's
+	// stream last read them, so a change wakes only the clients it concerns.
+	wake chan struct{}
 	// txQueue is a queue of messages to transmit to the client.
 	txQueue []*unixfs_rpc.FSCursorChange
 	// pendingInvalidations records full invalidations already in txQueue.
@@ -135,6 +138,14 @@ type fsCursorClient struct {
 	// matching the client's entries in each localFSCursor.clients. A cursor
 	// that retires drops out of every client's count.
 	cursors map[uint64]int
+}
+
+// signal wakes the client's stream without blocking.
+func (c *fsCursorClient) signal() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
 }
 
 // addRef records one reference the client holds on a cursor.
@@ -160,19 +171,20 @@ func (c *fsCursorClient) dropRef(cursorHandleID uint64) bool {
 	return true
 }
 
-// enqueueChange queues a change unless it is covered by an unsent invalidation.
-func (c *fsCursorClient) enqueueChange(ch *unixfs_rpc.FSCursorChange) bool {
+// enqueueChange queues a change and wakes the client's stream, unless an unsent
+// invalidation covers the change.
+func (c *fsCursorClient) enqueueChange(ch *unixfs_rpc.FSCursorChange) {
 	// A client holding several references to a cursor is offered the same
 	// change once per reference, one after another under the service lock.
 	if n := len(c.txQueue); n != 0 && c.txQueue[n-1] == ch {
-		return false
+		return
 	}
 
 	// One full invalidation covers all directory changes before transmission.
 	if !ch.GetReleased() && ch.GetOffset() == 0 && ch.GetSize() == 0 {
 		id := ch.GetCursorHandleId()
 		if _, pending := c.pendingInvalidations[id]; pending {
-			return false
+			return
 		}
 		if c.pendingInvalidations == nil {
 			c.pendingInvalidations = make(map[uint64]struct{})
@@ -182,7 +194,7 @@ func (c *fsCursorClient) enqueueChange(ch *unixfs_rpc.FSCursorChange) bool {
 
 	// Wake the stream for a change it has not already queued.
 	c.txQueue = append(c.txQueue, ch)
-	return true
+	c.signal()
 }
 
 // NewFSCursorService constructs a FSCursorService from a FSCursor.
@@ -329,18 +341,10 @@ func (f *FSCursorService) releaseFSCursorLocked(
 // cursor.
 // expects mtx is locked by caller.
 func (f *FSCursorService) enqueueCursorChangeLocked(cursor *localFSCursor, ch *unixfs_rpc.FSCursorChange) {
-	// enqueue the change to all interested clients
-	var dirty bool
 	for _, clientID := range cursor.clients {
-		client, clientOk := f.clients[clientID]
-		if clientOk && client.enqueueChange(ch) {
-			dirty = true
+		if client, ok := f.clients[clientID]; ok {
+			client.enqueueChange(ch)
 		}
-	}
-
-	// broadcast that the change was made
-	if dirty {
-		f.broadcastLocked()
 	}
 }
 
@@ -1047,7 +1051,7 @@ func (f *FSCursorService) FSCursorClient(
 	f.mtx.Lock()
 	clientHandleID := f.handleIDCtr
 	f.handleIDCtr++
-	clientObj := &fsCursorClient{}
+	clientObj := &fsCursorClient{wake: make(chan struct{}, 1)}
 	if f.watch != nil {
 		root := f.lookupFSCursorLocked(1)
 		if root == nil {
@@ -1058,7 +1062,6 @@ func (f *FSCursorService) FSCursorClient(
 		clientObj.addRef(1)
 	}
 	f.clients[clientHandleID] = clientObj
-	eventWait := f.getWaitChLocked()
 	f.mtx.Unlock()
 
 	// Remove the client when returning.
@@ -1089,25 +1092,27 @@ func (f *FSCursorService) FSCursorClient(
 
 	// Drain cursor change events to the client until stream cancellation or release.
 	for {
+		// Wait for a change to this client.
 		select {
 		case <-ctx.Done():
 			return context.Canceled
-		case <-eventWait:
+		case <-clientObj.wake:
 		}
 
+		// Take the queued changes.
 		f.mtx.Lock()
-		eventWait = f.getWaitChLocked()
 		txQueue := clientObj.txQueue
 		clientObj.txQueue = nil
 		clear(clientObj.pendingInvalidations)
 		released := clientObj.released
 		f.mtx.Unlock()
 
+		// Stop once the service dropped the client.
 		if released {
-			// client was already dropped.
 			return unixfs_errors.ErrReleased
 		}
 
+		// Send the changes in order.
 		for _, event := range txQueue {
 			if err := strm.Send(&unixfs_rpc.FSCursorClientResponse{
 				Body: &unixfs_rpc.FSCursorClientResponse_CursorChange{
@@ -1605,6 +1610,7 @@ func (f *FSCursorService) Release(releaseRoot bool) {
 	f.mtx.Lock()
 	for _, client := range f.clients {
 		client.released, client.cursors, client.txQueue = true, nil, nil
+		client.signal()
 	}
 
 	// Clear client and operations records and release the selected cursor handles.
