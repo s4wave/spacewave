@@ -157,17 +157,8 @@ func (p *Provider) seedHandoffSession(
 	defer scrub.Scrub(privPEM)
 
 	// Encrypt the key with the storage key and write the auto-unlock record.
-	encPriv, err := session_lock.EncryptAutoUnlock(storageKey, privPEM)
-	if err != nil {
-		return errors.Wrap(err, "encrypt session private key")
-	}
-	if err := session_lock.WriteAutoUnlock(
-		ctx,
-		objStoreHandle.GetObjectStore(),
-		sessionID,
-		encPriv,
-	); err != nil {
-		return errors.Wrap(err, "write auto-unlock key")
+	if err := session_lock.StoreAutoUnlock(ctx, objStoreHandle.GetObjectStore(), sessionID, storageKey, privPEM); err != nil {
+		return err
 	}
 
 	// Record the Session's registered peer ID in the object store.

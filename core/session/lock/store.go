@@ -3,6 +3,7 @@ package session_lock
 import (
 	"context"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/object"
 )
@@ -107,6 +108,26 @@ func ReadPINLockFiles(ctx context.Context, objStore object.ObjectStore, sessionI
 		},
 	)
 	return
+}
+
+// StoreAutoUnlock encrypts the session key PEM with the storage key and persists
+// it in auto-unlock mode, replacing any PIN lock. The caller scrubs privPEM.
+func StoreAutoUnlock(ctx context.Context, objStore object.ObjectStore, sessionID string, storageKey [32]byte, privPEM []byte) error {
+	encPriv, err := EncryptAutoUnlock(storageKey, privPEM)
+	if err != nil {
+		return errors.Wrap(err, "encrypt session key")
+	}
+	return errors.Wrap(WriteAutoUnlock(ctx, objStore, sessionID, encPriv), "write auto-unlock key")
+}
+
+// StorePINLock encrypts the session key PEM with the PIN and persists it in PIN
+// mode, replacing the auto-unlock key. The caller scrubs privPEM and pin.
+func StorePINLock(ctx context.Context, objStore object.ObjectStore, sessionID string, privPEM, pin []byte) error {
+	encPriv, encSymKey, config, err := CreatePINLock(privPEM, pin)
+	if err != nil {
+		return errors.Wrap(err, "encrypt session key")
+	}
+	return errors.Wrap(WritePINLock(ctx, objStore, sessionID, encPriv, encSymKey, config), "write pin lock")
 }
 
 // WriteAutoUnlock writes the encrypted privkey for auto-unlock mode and deletes

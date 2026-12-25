@@ -415,19 +415,11 @@ func (s *Session) SetLockMode(ctx context.Context, mode session.SessionLockMode,
 	// Persist the selected auto-unlock or PIN-encrypted lock material.
 	switch mode {
 	case session.SessionLockMode_SESSION_LOCK_MODE_AUTO_UNLOCK:
-		encPriv, err := session_lock.EncryptAutoUnlock(s.storageKey, privPEM)
-		if err != nil {
-			return err
-		}
-		if err := session_lock.WriteAutoUnlock(ctx, s.objStore, s.tkr.id, encPriv); err != nil {
+		if err := session_lock.StoreAutoUnlock(ctx, s.objStore, s.tkr.id, s.storageKey, privPEM); err != nil {
 			return err
 		}
 	case session.SessionLockMode_SESSION_LOCK_MODE_PIN_ENCRYPTED:
-		encPriv, encSymKey, config, err := session_lock.CreatePINLock(privPEM, pin)
-		if err != nil {
-			return err
-		}
-		if err := session_lock.WritePINLock(ctx, s.objStore, s.tkr.id, encPriv, encSymKey, config); err != nil {
+		if err := session_lock.StorePINLock(ctx, s.objStore, s.tkr.id, privPEM, pin); err != nil {
 			return err
 		}
 	default:

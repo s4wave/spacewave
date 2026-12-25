@@ -1237,12 +1237,8 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(
 	defer scrub.Scrub(privPEM)
 
 	// Encrypt and persist the replacement Session key for automatic unlock.
-	encPriv, err := session_lock.EncryptAutoUnlock(storageKey, privPEM)
-	if err != nil {
-		return nil, errors.Wrap(err, "encrypt session key")
-	}
-	if err := session_lock.WriteAutoUnlock(ctx, objStore, sessionID, encPriv); err != nil {
-		return nil, errors.Wrap(err, "write session key")
+	if err := session_lock.StoreAutoUnlock(ctx, objStore, sessionID, storageKey, privPEM); err != nil {
+		return nil, err
 	}
 
 	// Clear the registration state so the session tracker re-registers.

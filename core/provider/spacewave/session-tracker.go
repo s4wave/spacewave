@@ -323,12 +323,8 @@ func (t *sessionTracker) loadSessionPrivateKey(
 	defer scrub.Scrub(privPEM)
 
 	// Persist the encrypted key before publishing the Session's signer.
-	encPriv, err := session_lock.EncryptAutoUnlock(storageKey, privPEM)
-	if err != nil {
+	if err := session_lock.StoreAutoUnlock(ctx, objStore, t.id, storageKey, privPEM); err != nil {
 		return nil, err
-	}
-	if err := session_lock.WriteAutoUnlock(ctx, objStore, t.id, encPriv); err != nil {
-		return nil, errors.Wrap(err, "write auto-unlock key")
 	}
 	return priv, nil
 }

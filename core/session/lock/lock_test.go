@@ -329,3 +329,48 @@ func TestLockConfigRoundTrip(t *testing.T) {
 		t.Fatalf("salt = %x, want %x", decoded.Salt, config.Salt)
 	}
 }
+
+// TestStoreReplacesOtherLock checks that storing a session key in one lock mode
+// removes the copy that the other mode had stored.
+func TestStoreReplacesOtherLock(t *testing.T) {
+	// Store the key for automatic unlock, then switch to a PIN.
+	ctx := t.Context()
+	store := store_kvtx_inmem.NewStore()
+	storageKey, plain, pin := [32]byte{1}, []byte("session key"), []byte("123456")
+	if err := StoreAutoUnlock(ctx, store, "session", storageKey, plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := StorePINLock(ctx, store, "session", plain, pin); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the PIN opens the key now.
+	if mode, err := ReadLockMode(ctx, store, "session"); err != nil || mode != SessionLockMode_PIN_ENCRYPTED {
+		t.Fatalf("mode = %v, %v, want the PIN mode", mode, err)
+	}
+	if _, found, err := ReadAutoUnlockKey(ctx, store, "session"); err != nil || found {
+		t.Fatalf("auto-unlock key found = %v, %v, want none", found, err)
+	}
+	encPriv, encSymKey, config, err := ReadPINLockFiles(ctx, store, "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := UnlockPIN(encPriv, encSymKey, config, pin); err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("unlock with the PIN = %q, %v", got, err)
+	}
+
+	// Switching back removes the PIN lock and restores automatic unlock.
+	if err := StoreAutoUnlock(ctx, store, "session", storageKey, plain); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := ReadLockMode(ctx, store, "session"); err != nil || mode != SessionLockMode_AUTO_UNLOCK {
+		t.Fatalf("mode = %v, %v, want automatic unlock", mode, err)
+	}
+	encPriv, _, err = ReadAutoUnlockKey(ctx, store, "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := DecryptAutoUnlock(storageKey, encPriv); err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("automatic unlock = %q, %v", got, err)
+	}
+}

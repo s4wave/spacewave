@@ -373,19 +373,11 @@ func (s *Session) SetLockMode(ctx context.Context, mode session.SessionLockMode,
 	// Write the private key in the requested lock mode.
 	switch mode {
 	case session.SessionLockMode_SESSION_LOCK_MODE_AUTO_UNLOCK:
-		encPriv, err := session_lock.EncryptAutoUnlock(s.storageKey, privPEM)
-		if err != nil {
-			return err
-		}
-		if err := session_lock.WriteAutoUnlock(ctx, s.objStore, s.tkr.id, encPriv); err != nil {
+		if err := session_lock.StoreAutoUnlock(ctx, s.objStore, s.tkr.id, s.storageKey, privPEM); err != nil {
 			return err
 		}
 	case session.SessionLockMode_SESSION_LOCK_MODE_PIN_ENCRYPTED:
-		encPriv, encSymKey, config, err := session_lock.CreatePINLock(privPEM, pin)
-		if err != nil {
-			return err
-		}
-		if err := session_lock.WritePINLock(ctx, s.objStore, s.tkr.id, encPriv, encSymKey, config); err != nil {
+		if err := session_lock.StorePINLock(ctx, s.objStore, s.tkr.id, privPEM, pin); err != nil {
 			return err
 		}
 	default:
@@ -694,11 +686,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 			}
 			defer scrub.Scrub(privPEM)
 
-			encPriv, err := session_lock.EncryptAutoUnlock(storageKey, privPEM)
-			if err != nil {
-				return err
-			}
-			if err := session_lock.WriteAutoUnlock(ctx, objStore, sessionID, encPriv); err != nil {
+			if err := session_lock.StoreAutoUnlock(ctx, objStore, sessionID, storageKey, privPEM); err != nil {
 				return err
 			}
 
@@ -993,15 +981,9 @@ func (a *ProviderAccount) ResetPINSession(ctx context.Context, ref *session.Sess
 		return errors.Wrap(err, "derive storage key")
 	}
 
-	// Encrypt the recovered key for auto-unlock.
-	encPriv, err := session_lock.EncryptAutoUnlock(storageKey, pemData)
-	if err != nil {
-		return errors.Wrap(err, "encrypt recovered key")
-	}
-
-	// Replace the PIN lock with the auto-unlock ciphertext.
-	if err := session_lock.WriteAutoUnlock(ctx, objStore, sessionID, encPriv); err != nil {
-		return errors.Wrap(err, "write auto-unlock key")
+	// Replace the PIN lock with the recovered key in auto-unlock mode.
+	if err := session_lock.StoreAutoUnlock(ctx, objStore, sessionID, storageKey, pemData); err != nil {
+		return errors.Wrap(err, "store recovered key")
 	}
 
 	// Restart the tracker to pick up the recovered key.
