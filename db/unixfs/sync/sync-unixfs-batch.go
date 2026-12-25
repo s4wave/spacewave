@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"path"
+	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/unixfs"
@@ -73,10 +74,7 @@ func walkBatchDir(
 			return nil
 		}
 		if filterCb != nil {
-			parts := make([]string, 0, len(parentPath)+1)
-			parts = append(parts, parentPath...)
-			parts = append(parts, name)
-			cntu, err := filterCb(ctx, path.Join(parts...), ent)
+			cntu, err := filterCb(ctx, path.Join(append(slices.Clone(parentPath), name)...), ent)
 			if err != nil || !cntu {
 				return err
 			}
@@ -110,10 +108,7 @@ func walkBatchDir(
 			if err := b.AddDir(ctx, parentPath, name, perms, mtime); err != nil {
 				return err
 			}
-			childPath := make([]string, 0, len(parentPath)+1)
-			childPath = append(childPath, parentPath...)
-			childPath = append(childPath, name)
-			return walkBatchDir(ctx, b, child, childPath, filterCb)
+			return walkBatchDir(ctx, b, child, append(slices.Clone(parentPath), name), filterCb)
 		case childNt.GetIsFile():
 			size, err := child.GetSize(ctx)
 			if err != nil {

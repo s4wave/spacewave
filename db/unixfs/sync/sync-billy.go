@@ -15,7 +15,6 @@ import (
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
-	"github.com/s4wave/spacewave/db/util/mbuffer"
 )
 
 // CopyBufferSize is the size of each file write, so an upload writes a file
@@ -93,42 +92,6 @@ func syncToBilly(
 	compareContents bool,
 	changeCb ChangeCb,
 ) error {
-	once := func(doDelete, doWrite bool) error {
-		return syncToBillyOnce(ctx, bfs, fsHandle, doDelete, doWrite, filterCb, compareContents, changeCb)
-	}
-	switch deleteMode {
-	case DeleteMode_DeleteMode_BEFORE:
-		if err := once(true, false); err != nil {
-			return err
-		}
-		return once(false, true)
-	case DeleteMode_DeleteMode_DURING:
-		return once(true, true)
-	case DeleteMode_DeleteMode_AFTER:
-		if err := once(false, true); err != nil {
-			return err
-		}
-		return once(true, false)
-	case DeleteMode_DeleteMode_ONLY:
-		return once(true, false)
-	case DeleteMode_DeleteMode_NONE:
-		return once(false, true)
-	default:
-		return errors.Errorf("unknown delete mode: %s", deleteMode.String())
-	}
-}
-
-// syncToBillyOnce implements a SyncToBilly step.
-func syncToBillyOnce(
-	ctx context.Context,
-	bfs BillyFS,
-	fsHandle *unixfs.FSHandle,
-	doDelete bool,
-	doWrite bool,
-	filterCb FilterCb,
-	compareContents bool,
-	changeCb ChangeCb,
-) error {
 	// Skip a released source or a missing destination.
 	if fsHandle.CheckReleased() {
 		return unixfs_errors.ErrReleased
@@ -138,342 +101,343 @@ func syncToBillyOnce(
 	}
 
 	// Stat destination symlinks themselves when the filesystem supports them.
-	bfsStat := bfs.Stat
-	bfsSymlink, bfsSymlinkOk := bfs.(billy.Symlink)
-	if bfsSymlinkOk {
-		bfsStat = bfsSymlink.Lstat
+	s := &billySync{bfs: bfs, stat: bfs.Stat, filterCb: filterCb, compareContents: compareContents, changeCb: changeCb}
+	if s.symlink, _ = bfs.(billy.Symlink); s.symlink != nil {
+		s.stat = s.symlink.Lstat
 	}
+	s.chtimes, _ = bfs.(modTimeSetter)
+	defer s.scrub()
 
-	// Carry source modification times to a destination that can set them.
-	bfsChtimes, bfsChtimesOk := bfs.(modTimeSetter)
-
-	// stackElem is a element in the fs location stack.
-	type stackElem struct {
-		// fsHandle is the filesystem handle.
-		fsHandle *unixfs.FSHandle
-		// srcPath is the path in the source fs.
-		srcPath string
-		// outPath is the path in the output fs.
-		outPath string
-	}
-
-	// Track the directories left to visit, releasing each handle the walk
-	// opened.
-	stack := make([]stackElem, 0, 10)
-	pushStack := func(fsHandle *unixfs.FSHandle, srcPath, outPath string) {
-		stack = append(stack, stackElem{
-			fsHandle: fsHandle,
-			srcPath:  srcPath,
-			outPath:  outPath,
-		})
-	}
-	releaseElem := func(elem stackElem) {
-		if elem.srcPath != "" {
-			elem.fsHandle.Release()
+	// Walk the source once per phase of the deletion policy.
+	switch deleteMode {
+	case DeleteMode_DeleteMode_BEFORE:
+		if err := s.walk(ctx, fsHandle, true, false); err != nil {
+			return err
 		}
+		return s.walk(ctx, fsHandle, false, true)
+	case DeleteMode_DeleteMode_DURING:
+		return s.walk(ctx, fsHandle, true, true)
+	case DeleteMode_DeleteMode_AFTER:
+		if err := s.walk(ctx, fsHandle, false, true); err != nil {
+			return err
+		}
+		return s.walk(ctx, fsHandle, true, false)
+	case DeleteMode_DeleteMode_ONLY:
+		return s.walk(ctx, fsHandle, true, false)
+	case DeleteMode_DeleteMode_NONE:
+		return s.walk(ctx, fsHandle, false, true)
+	default:
+		return errors.Errorf("unknown delete mode: %s", deleteMode.String())
 	}
+}
+
+// billySync is one sync of a UnixFS tree to a BillyFS.
+type billySync struct {
+	// bfs is the destination.
+	bfs BillyFS
+	// stat stats a destination path without following a symlink, when bfs
+	// supports symlinks.
+	stat func(name string) (fs.FileInfo, error)
+	// symlink is bfs when it supports symlinks, or nil.
+	symlink billy.Symlink
+	// chtimes is bfs when it can set modification times, or nil.
+	chtimes modTimeSetter
+	// filterCb selects the paths to sync, or is nil.
+	filterCb FilterCb
+	// compareContents compares files of equal size and modification time.
+	compareContents bool
+	// changeCb observes each destination file changed, or is nil.
+	changeCb ChangeCb
+	// copyBuf and compareBuf hold file contents, reused by every file.
+	copyBuf, compareBuf []byte
+}
+
+// syncEntry is a source entry to visit and the paths it syncs between.
+type syncEntry struct {
+	// handle is the source entry. The walk owns it, except the root's.
+	handle *unixfs.FSHandle
+	// srcPath is the path in the source, empty at the root.
+	srcPath string
+	// outPath is the path in the destination.
+	outPath string
+}
+
+// release releases a handle the walk opened.
+func (e syncEntry) release() {
+	if e.srcPath != "" {
+		e.handle.Release()
+	}
+}
+
+// scrub clears the file contents the sync held, once after its last file: each
+// file overwrites the last, and a buffer is far larger than most files.
+func (s *billySync) scrub() {
+	scrub.Scrub(s.copyBuf)
+	scrub.Scrub(s.compareBuf)
+}
+
+// walk visits the source tree at root, removing destination entries the source
+// lacks when doDelete is set and writing the source's when doWrite is.
+func (s *billySync) walk(ctx context.Context, root *unixfs.FSHandle, doDelete, doWrite bool) error {
+	// Track the entries left to visit, releasing them if the walk stops early.
+	stack := []syncEntry{{handle: root}}
 	defer func() {
-		for _, v := range slices.Backward(stack) {
-			v.fsHandle.Release()
+		for _, e := range slices.Backward(stack) {
+			e.release()
 		}
 	}()
 
-	// Start the walk at the source root with reusable copy buffers.
-	pushStack(fsHandle, "", "")
-	var cpyBuffer, writeBuffer mbuffer.MBuffer
-
-	// recursively traverse filesystem
+	// Visit each entry and then its children.
 	for len(stack) != 0 {
-		nelem := stack[len(stack)-1]
+		e := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-
-		handle := nelem.fsHandle
-		srcPath := nelem.srcPath
-		outPath := nelem.outPath
-		srcFileInfo, err := handle.GetFileInfo(ctx)
+		children, err := s.visit(ctx, e, doDelete, doWrite)
+		e.release()
+		stack = append(stack, children...)
 		if err != nil {
-			releaseElem(nelem)
-			return &fs.PathError{Op: "stat", Path: srcPath, Err: err}
+			return err
 		}
+	}
+	return nil
+}
 
-		// if !doWrite and the destination doesn't exist, skip this node.
-		if !doWrite {
-			_, err := bfsStat(outPath)
-			if err == unixfs_errors.ErrNotExist || os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				releaseElem(nelem)
-				return &fs.PathError{Op: "stat", Path: outPath, Err: err}
-			}
-		}
+// visit syncs one entry and returns the children left to visit, which the
+// caller releases even when visit fails.
+func (s *billySync) visit(ctx context.Context, e syncEntry, doDelete, doWrite bool) ([]syncEntry, error) {
+	info, err := e.handle.GetFileInfo(ctx)
+	if err != nil {
+		return nil, &fs.PathError{Op: "stat", Path: e.srcPath, Err: err}
+	}
 
-		// if the source is a directory
-		if srcFileInfo.IsDir() {
-			// call MkdirAll to create the destination in case it doesn't exist.
-			// if !doWrite, the check above established that
-			// outPath exists.
-			if doWrite {
-				if err := bfs.MkdirAll(outPath, srcFileInfo.Mode().Perm()); err != nil {
-					releaseElem(nelem)
-					return &fs.PathError{Op: "mkdir", Path: outPath, Err: err}
-				}
-			}
-
-			// iterate over source directory contents & enqueue
-			var childNames []string
-			err = handle.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-				name := ent.GetName()
-				if filterCb != nil {
-					filterPath := path.Join(srcPath, name)
-					cntu, err := filterCb(ctx, filterPath, ent)
-					if err != nil || !cntu {
-						return err
-					}
-				}
-				childNames = append(childNames, name)
-				return nil
-			})
-			if err != nil {
-				releaseElem(nelem)
-				return &fs.PathError{Op: "readdir", Path: outPath, Err: err}
-			}
-			slices.Sort(childNames)
-
-			// delete: remove any entries that shouldn't exist
-			if doDelete {
-				outEntries, err := bfs.ReadDir(outPath)
-				if err != nil {
-					releaseElem(nelem)
-					return err
-				}
-				for _, entry := range outEntries {
-					_, entryName := path.Split(entry.Name())
-					if _, exists := slices.BinarySearch(childNames, entryName); exists {
-						continue
-					}
-
-					// Filtered destination entries are outside the sync.
-					if filterCb != nil {
-						nodeType, err := unixfs.FileModeToNodeType(entry.Type())
-						if err != nil {
-							releaseElem(nelem)
-							return err
-						}
-						cntu, err := filterCb(ctx, path.Join(srcPath, entryName), nodeType)
-						if err != nil {
-							releaseElem(nelem)
-							return err
-						}
-						if !cntu {
-							continue
-						}
-					}
-
-					// List the files before removing them so each can be reported.
-					delPath := path.Join(outPath, entryName)
-					var removed []string
-					if changeCb != nil {
-						removed, err = listBillyFiles(bfs, delPath, entry)
-						if err != nil {
-							releaseElem(nelem)
-							return err
-						}
-					}
-					if err := billy_util.RemoveAll(bfs, delPath); err != nil {
-						releaseElem(nelem)
-						return err
-					}
-					for _, name := range removed {
-						changeCb(name, ChangeRemove)
-					}
-				}
-			}
-
-			// visit any child entries that should exist
-			for _, childName := range childNames {
-				childHandle, err := handle.Lookup(ctx, childName)
-				if err != nil {
-					releaseElem(nelem)
-					if err == unixfs_errors.ErrNotExist {
-						// skip files that disappeared from the source
-						continue
-					}
-					return &fs.PathError{Op: "lookup", Path: path.Join(srcPath, childName), Err: err}
-				}
-				pushStack(
-					childHandle,
-					path.Join(srcPath, childName),
-					path.Join(outPath, childName),
-				)
-			}
-
-			// continue to the next queued entry
-			releaseElem(nelem)
-			continue
-		}
-
-		// destination is not a directory, or the sync is not writing.
-		if !doWrite {
-			releaseElem(nelem)
-			continue
-		}
-
-		// check file type
-		srcFileMode := srcFileInfo.Mode()
-		srcFileIsSymlink := srcFileMode&fs.ModeSymlink != 0
-		srcFileIsRegular := !srcFileIsSymlink && srcFileMode.IsRegular()
-
-		// all non-regular files other than symlinks are ignored
-		if (!srcFileIsRegular && !srcFileIsSymlink) ||
-			// if the destination doesn't support symlinks,
-			// skip the symlink.
-			(srcFileIsSymlink && !bfsSymlinkOk) {
-			releaseElem(nelem)
-			continue
-		}
-
-		// if the source is a symlink: read the symlink
-		var srcFileSymlinkPath string
-		if srcFileIsSymlink {
-			linkPath, linkPathIsAbs, err := handle.Readlink(ctx, "")
-			if err != nil {
-				releaseElem(nelem)
-				return &fs.PathError{Op: "readlink", Path: srcPath, Err: err}
-			}
-			srcFileSymlinkPath = unixfs.JoinPath(linkPath, linkPathIsAbs)
-		}
-
-		// if createTruncateFile is set, the sync creates the file,
-		// truncating existing contents, and does a full copy from src
-		// to destination.
-		var createTruncateFile bool
-
-		// first: check if the sync can skip this file with heuristics.
-		// if the modification time is set on both source and destination,
-		// the modification time matches, and the file size matches,
-		// the sync can conclude the file is /most likely/ the same
-		// and skip it.
-		var outFileInfo fs.FileInfo
-		var outStatErr error
-
-		outFileInfo, outStatErr = bfsStat(outPath)
-
-		if outStatErr != nil {
-			// outStatErr == unixfs_errors.ErrNotExist || os.IsNotExist(outStatErr)
-			createTruncateFile = true
-		}
-		if !createTruncateFile {
-			// create/truncate the file if the file type is different.
-			createTruncateFile = outFileInfo.Mode().Type() != srcFileMode.Type()
-		}
-
-		var dstIdenticalToSrc bool
-		if !createTruncateFile && srcFileIsRegular {
-			// if dst file exists already, update its permissions if necessary.
-			srcPerms, outPerms := srcFileInfo.Mode().Perm(), outFileInfo.Mode().Perm()
-			if outPerms != srcPerms {
-				// TODO: Chmod does not exist on billy.Filesystem nor osfs!
-				// bfs.Chmod(outPath, srcPerms)
-
-				// try to fully truncate / overwrite the file
-				// instead.
-				createTruncateFile = true
-			}
-
-			// Skip if the size and modification time are identical
-			srcModTime, outModTime := srcFileInfo.ModTime(), outFileInfo.ModTime()
-			dstIdenticalToSrc = !compareContents && outFileInfo.Size() == srcFileInfo.Size() &&
-				!outModTime.IsZero() && outModTime.Equal(srcModTime)
-		}
-
-		if !createTruncateFile && srcFileIsSymlink {
-			outLink, err := bfsSymlink.Readlink(outPath)
-			if err != nil {
-				createTruncateFile = true
-			} else if outLink == srcFileSymlinkPath {
-				dstIdenticalToSrc = true
-			}
-		}
-
-		if dstIdenticalToSrc && !createTruncateFile {
-			// the files look identical by size and mod time.
-			// skip this file.
-			releaseElem(nelem)
-			continue
-		}
-
-		// create the symlink
-		if srcFileIsSymlink {
-			if outStatErr == nil || !os.IsNotExist(outStatErr) {
-				// delete the existing file first
-				if err := bfs.Remove(outPath); err != nil && !os.IsNotExist(err) {
-					releaseElem(nelem)
-					return &fs.PathError{Op: "remove", Path: outPath, Err: err}
-				}
-			}
-
-			// create the symlink
-			if err := bfsSymlink.Symlink(srcFileSymlinkPath, outPath); err != nil {
-				releaseElem(nelem)
-				// err is already a fs.PathError
-				return err
-			}
-			if changeCb != nil {
-				changeCb(outPath, writeKind(outStatErr))
-			}
-
-			// done with this entry
-			releaseElem(nelem)
-			continue
-		}
-
-		// if !createTruncFile and destination already exists
-		fileOpts := os.O_CREATE | os.O_TRUNC | os.O_WRONLY
-		if !createTruncateFile {
-			fileOpts = os.O_RDWR
-		}
-
-		of, err := bfs.OpenFile(outPath, fileOpts, srcFileInfo.Mode().Perm())
-		if err != nil {
-			releaseElem(nelem)
-			return &fs.PathError{Op: "openfile", Path: outPath, Err: err}
-		}
-
-		xferBuf := cpyBuffer.GetOrAllocate(CopyBufferSize)
-		changed := createTruncateFile
-		if createTruncateFile {
-			err = unixfs_billy.CopyToBillyFSFile(ctx, of, handle, xferBuf)
-		} else {
-			wbuffer := writeBuffer.GetOrAllocate(CopyBufferSize)
-			changed, err = unixfs_billy.SyncToBillyFSFile(ctx, of, handle, xferBuf, wbuffer)
-		}
-
-		if cerr := of.Close(); err == nil && cerr != nil {
-			err = cerr
-		}
-
-		releaseElem(nelem)
-		scrub.Scrub(xferBuf)
-		if err != nil {
-			return &fs.PathError{Op: "write", Path: outPath, Err: err}
-		}
-
-		// Record the source modification time after the content, so a file
-		// left partly written by an interrupted sync is never taken as identical.
-		// Skip unchanged content when comparing contents to keep watchers idle.
-		if bfsChtimesOk && (changed || !compareContents) {
-			srcModTime := srcFileInfo.ModTime()
-			if err := bfsChtimes.Chtimes(outPath, srcModTime, srcModTime); err != nil {
-				return &fs.PathError{Op: "chtimes", Path: outPath, Err: err}
-			}
-		}
-		if changed && changeCb != nil {
-			changeCb(outPath, writeKind(outStatErr))
+	// A walk that only deletes has nothing to do under a missing destination.
+	if !doWrite {
+		if _, err := s.stat(e.outPath); isNotExist(err) {
+			return nil, nil
+		} else if err != nil {
+			return nil, &fs.PathError{Op: "stat", Path: e.outPath, Err: err}
 		}
 	}
 
+	// Sync the entry by its type, ignoring those the destination cannot hold.
+	switch mode := info.Mode(); {
+	case info.IsDir():
+		return s.syncDir(ctx, e, mode.Perm(), doDelete, doWrite)
+	case !doWrite:
+		return nil, nil
+	case mode&fs.ModeSymlink != 0:
+		if s.symlink == nil {
+			return nil, nil
+		}
+		return nil, s.syncSymlink(ctx, e)
+	case mode.IsRegular():
+		return nil, s.syncFile(ctx, e, info)
+	default:
+		return nil, nil
+	}
+}
+
+// syncDir syncs a directory itself and returns its children to visit, which the
+// caller releases even when syncDir fails.
+func (s *billySync) syncDir(ctx context.Context, e syncEntry, perm fs.FileMode, doDelete, doWrite bool) ([]syncEntry, error) {
+	// Create the destination in case it does not exist. A walk that does not
+	// write has already found it.
+	if doWrite {
+		if err := s.bfs.MkdirAll(e.outPath, perm); err != nil {
+			return nil, &fs.PathError{Op: "mkdir", Path: e.outPath, Err: err}
+		}
+	}
+
+	// List the source entries the filter accepts, in name order.
+	var names []string
+	err := e.handle.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		name := ent.GetName()
+		cntu, err := s.accepts(ctx, e.srcPath, name, ent)
+		if err == nil && cntu {
+			names = append(names, name)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, &fs.PathError{Op: "readdir", Path: e.outPath, Err: err}
+	}
+	slices.Sort(names)
+
+	// Remove the destination entries the source lacks.
+	if doDelete {
+		if err := s.deleteExtra(ctx, e, names); err != nil {
+			return nil, err
+		}
+	}
+
+	// Open the children, skipping any that left the source since the listing.
+	children := make([]syncEntry, 0, len(names))
+	for _, name := range names {
+		child := syncEntry{srcPath: path.Join(e.srcPath, name), outPath: path.Join(e.outPath, name)}
+		child.handle, err = e.handle.Lookup(ctx, name)
+		if err == unixfs_errors.ErrNotExist {
+			continue
+		}
+		if err != nil {
+			return children, &fs.PathError{Op: "lookup", Path: child.srcPath, Err: err}
+		}
+		children = append(children, child)
+	}
+	return children, nil
+}
+
+// accepts reports whether the filter includes name in the source directory dir.
+func (s *billySync) accepts(ctx context.Context, dir, name string, nodeType unixfs.FSCursorNodeType) (bool, error) {
+	if s.filterCb == nil {
+		return true, nil
+	}
+	return s.filterCb(ctx, path.Join(dir, name), nodeType)
+}
+
+// deleteExtra removes the entries of the destination directory that are not in
+// names, which is sorted. Entries the filter rejects are outside the sync.
+func (s *billySync) deleteExtra(ctx context.Context, e syncEntry, names []string) error {
+	outEntries, err := s.bfs.ReadDir(e.outPath)
+	if err != nil {
+		return err
+	}
+	for _, entry := range outEntries {
+		// Keep an entry the source has or the filter rejects.
+		_, name := path.Split(entry.Name())
+		if _, exists := slices.BinarySearch(names, name); exists {
+			continue
+		}
+		if s.filterCb != nil {
+			nodeType, err := unixfs.FileModeToNodeType(entry.Type())
+			if err != nil {
+				return err
+			}
+			cntu, err := s.accepts(ctx, e.srcPath, name, nodeType)
+			if err != nil {
+				return err
+			}
+			if !cntu {
+				continue
+			}
+		}
+
+		// List the files before removing them so each can be reported.
+		delPath := path.Join(e.outPath, name)
+		var removed []string
+		if s.changeCb != nil {
+			if removed, err = listBillyFiles(s.bfs, delPath, entry); err != nil {
+				return err
+			}
+		}
+		if err := billy_util.RemoveAll(s.bfs, delPath); err != nil {
+			return err
+		}
+		for _, name := range removed {
+			s.changeCb(name, ChangeRemove)
+		}
+	}
 	return nil
+}
+
+// syncSymlink makes the destination a symlink with the source's target.
+func (s *billySync) syncSymlink(ctx context.Context, e syncEntry) error {
+	// Read the source target.
+	linkPath, linkPathIsAbs, err := e.handle.Readlink(ctx, "")
+	if err != nil {
+		return &fs.PathError{Op: "readlink", Path: e.srcPath, Err: err}
+	}
+	target := unixfs.JoinPath(linkPath, linkPathIsAbs)
+
+	// Keep a destination symlink that already has the target.
+	outInfo, statErr := s.stat(e.outPath)
+	if statErr == nil && outInfo.Mode().Type() == fs.ModeSymlink {
+		if outTarget, err := s.symlink.Readlink(e.outPath); err == nil && outTarget == target {
+			return nil
+		}
+	}
+
+	// Replace whatever the destination holds.
+	if !isNotExist(statErr) {
+		if err := s.bfs.Remove(e.outPath); err != nil && !isNotExist(err) {
+			return &fs.PathError{Op: "remove", Path: e.outPath, Err: err}
+		}
+	}
+
+	// The error is already a fs.PathError.
+	if err := s.symlink.Symlink(target, e.outPath); err != nil {
+		return err
+	}
+	if s.changeCb != nil {
+		s.changeCb(e.outPath, writeKind(statErr))
+	}
+	return nil
+}
+
+// syncFile makes the destination a regular file with the source's contents,
+// unless its size and modification time say it already is.
+func (s *billySync) syncFile(ctx context.Context, e syncEntry, info fs.FileInfo) error {
+	// Rewrite a missing file, one of another type, or one of other permissions,
+	// which a BillyFS cannot change in place.
+	outInfo, statErr := s.stat(e.outPath)
+	rewrite := statErr != nil || outInfo.Mode().Type() != 0 || outInfo.Mode().Perm() != info.Mode().Perm()
+
+	// Skip a file of the same size and modification time, which is most likely
+	// the same file.
+	modTime := info.ModTime()
+	if !rewrite && !s.compareContents && outInfo.Size() == info.Size() &&
+		!outInfo.ModTime().IsZero() && outInfo.ModTime().Equal(modTime) {
+		return nil
+	}
+
+	// Open the destination, emptied when the whole file is written.
+	flags := os.O_RDWR
+	if rewrite {
+		flags = os.O_CREATE | os.O_TRUNC | os.O_WRONLY
+	}
+	of, err := s.bfs.OpenFile(e.outPath, flags, info.Mode().Perm())
+	if err != nil {
+		return &fs.PathError{Op: "openfile", Path: e.outPath, Err: err}
+	}
+
+	// Write the whole file, or only the ranges that differ.
+	if s.copyBuf == nil {
+		s.copyBuf = make([]byte, CopyBufferSize)
+	}
+	changed := rewrite
+	if rewrite {
+		err = unixfs_billy.CopyToBillyFSFile(ctx, of, e.handle, s.copyBuf)
+	} else {
+		if s.compareBuf == nil {
+			s.compareBuf = make([]byte, CopyBufferSize)
+		}
+		changed, err = unixfs_billy.SyncToBillyFSFile(ctx, of, e.handle, s.copyBuf, s.compareBuf)
+	}
+
+	// Close the destination, keeping the first error.
+	if cerr := of.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return &fs.PathError{Op: "write", Path: e.outPath, Err: err}
+	}
+
+	// Record the source modification time after the content, so a file
+	// left partly written by an interrupted sync is never taken as identical.
+	// Skip unchanged content when comparing contents to keep watchers idle.
+	if s.chtimes != nil && (changed || !s.compareContents) {
+		if err := s.chtimes.Chtimes(e.outPath, modTime, modTime); err != nil {
+			return &fs.PathError{Op: "chtimes", Path: e.outPath, Err: err}
+		}
+	}
+	if changed && s.changeCb != nil {
+		s.changeCb(e.outPath, writeKind(statErr))
+	}
+	return nil
+}
+
+// isNotExist reports whether err says a destination path does not exist, as a
+// disk or a UnixFS destination says it.
+func isNotExist(err error) bool {
+	return err == unixfs_errors.ErrNotExist || os.IsNotExist(err)
 }
 
 // writeKind classifies a destination write by the prior destination stat.
