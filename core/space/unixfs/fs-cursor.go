@@ -72,25 +72,40 @@ func (f *FSCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, error) 
 		return nil, nil
 	}
 
-	// Serialize access to the cached object cursor.
-	f.mtx.Lock()
-	defer f.mtx.Unlock()
-
-	// Reuse the live object cursor after checking release under the lock.
-	if f.released.Load() {
-		return nil, unixfs_errors.ErrReleased
-	}
-	if f.proxyCursor != nil && !f.proxyCursor.CheckReleased() {
-		return f.proxyCursor, nil
+	// Reuse the live object cursor.
+	cursor, err := f.keepProxyCursor(nil)
+	if err != nil || cursor != nil {
+		return cursor, err
 	}
 
-	// Open and cache the object cursor for the mounted object.
-	cursor, err := openObjectCursor(ctx, f.le, f.ws, objectKey)
+	// Open the object cursor without the lock, since opening it reads the World.
+	opened, err := openObjectCursor(ctx, f.le, f.ws, objectKey)
 	if err != nil {
 		return nil, err
 	}
-	f.proxyCursor = cursor
-	return cursor, nil
+
+	// Keep it, unless another caller opened one first or the projection was
+	// released meanwhile.
+	cursor, err = f.keepProxyCursor(opened)
+	if cursor != opened {
+		opened.Release()
+	}
+	return cursor, err
+}
+
+// keepProxyCursor returns the live object cursor, keeping opened when there is
+// none. opened may be nil. The caller releases opened unless it is returned.
+func (f *FSCursor) keepProxyCursor(opened unixfs.FSCursor) (unixfs.FSCursor, error) {
+	// Check release under the lock, so Release sees every cursor kept.
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	if f.released.Load() {
+		return nil, unixfs_errors.ErrReleased
+	}
+	if f.proxyCursor == nil || f.proxyCursor.CheckReleased() {
+		f.proxyCursor = opened
+	}
+	return f.proxyCursor, nil
 }
 
 // AddChangeCb adds a change callback.
@@ -106,16 +121,18 @@ func (f *FSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, error)
 
 // Release releases the cursor and any mounted object cursor.
 func (f *FSCursor) Release() {
+	// Mark the cursor released once.
 	if f.released.Swap(true) {
 		return
 	}
 
+	// Take the object cursor, then release it without the lock.
 	f.mtx.Lock()
-	defer f.mtx.Unlock()
-
-	if f.proxyCursor != nil {
-		f.proxyCursor.Release()
-		f.proxyCursor = nil
+	cursor := f.proxyCursor
+	f.proxyCursor = nil
+	f.mtx.Unlock()
+	if cursor != nil {
+		cursor.Release()
 	}
 }
 
