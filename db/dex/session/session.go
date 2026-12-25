@@ -4,10 +4,10 @@
 package dex_session
 
 import (
-	"bytes"
 	"io"
 	"strconv"
 
+	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
@@ -23,6 +23,11 @@ const defaultChunkSize = 1024
 // IAVL nodes) are bounded by blob.DefChunkingMaxSize (768 KiB) and produce
 // values well under this ceiling.
 const defaultMaxBlockSize = block.MaxBlockSize
+
+// sendBatchBytes bounds the block data SendBlock encodes for one write. The
+// packet session copies a batch into one buffer, so this also bounds that
+// buffer.
+const sendBatchBytes = 256 << 10
 
 // DexSession wraps a stream/packet.Session for chunked block transfer.
 type DexSession struct {
@@ -101,30 +106,40 @@ func (d *DexSession) ReadMessage() (*BlockTransfer, error) {
 }
 
 // SendBlock sends a complete block as Init + chunked data messages.
-// The data is always chunked even if it fits in a single chunk.
+// The data is always chunked even if it fits in a single chunk, and empty data
+// is one empty chunk. It writes the messages in batches of sendBatchBytes, so
+// the number of writes depends on the block's size and not on the chunk size.
 func (d *DexSession) SendBlock(requestID uint64, ref *block.BlockRef, data []byte) error {
-	// Send the block initialization message.
-	if err := d.SendInit(requestID, ref, uint64(len(data))); err != nil {
-		return errors.Wrap(err, "send init")
+	// Allocate one batch of messages, which each write reuses.
+	chunks := max(1, (len(data)+d.chunkSize-1)/d.chunkSize)
+	batchLen := min(1+chunks, max(1, sendBatchBytes/d.chunkSize))
+	transfers := make([]BlockTransfer, batchLen)
+	msgs := make([]protobuf_go_lite.Message, batchLen)
+	for i := range transfers {
+		msgs[i] = &transfers[i]
 	}
 
-	// Send each data chunk and mark the final chunk.
-	for i := 0; i < len(data); i += d.chunkSize {
-		end := min(i+d.chunkSize, len(data))
-		complete := end >= len(data)
-		if err := d.SendChunk(requestID, data[i:end], complete); err != nil {
-			return errors.Wrap(err, "send chunk")
+	// Start the first batch with the block initialization message.
+	transfers[0] = BlockTransfer{RequestId: requestID, Ref: ref, TotalSize: uint64(len(data))}
+	n := 1
+
+	// Fill each batch with chunks, writing it when full or at the last chunk.
+	for i := range chunks {
+		if n == batchLen {
+			if err := d.sess.SendMsgs(msgs[:n]...); err != nil {
+				return errors.Wrap(err, "send chunks")
+			}
+			n = 0
 		}
-	}
-
-	// Send an explicit complete chunk for empty data.
-	if len(data) == 0 {
-		if err := d.SendChunk(requestID, nil, true); err != nil {
-			return errors.Wrap(err, "send chunk")
+		start := i * d.chunkSize
+		transfers[n] = BlockTransfer{
+			RequestId: requestID,
+			Data:      data[start:min(start+d.chunkSize, len(data))],
+			Complete:  i == chunks-1,
 		}
+		n++
 	}
-
-	return nil
+	return errors.Wrap(d.sess.SendMsgs(msgs[:n]...), "send chunks")
 }
 
 // ReceiveBlock reads a complete block from the stream (Init + chunks).
@@ -163,14 +178,13 @@ func (d *DexSession) ReceiveBlock(maxBlockSize uint64) (uint64, *block.BlockRef,
 	requestID := init.GetRequestId()
 	ref := init.GetRef()
 
-	// Accumulate chunks until the transfer is complete.
-	var buf bytes.Buffer
-
-	// Allocate the block buffer and consume the remaining transfer chunks.
-	buf.Grow(int(totalSize)) //nolint:gosec
+	// Allocate the block buffer and append chunks until the transfer is
+	// complete, decoding each into the same message and data buffer.
+	data := make([]byte, 0, int(totalSize)) //nolint:gosec
+	var msg BlockTransfer
 	for {
-		msg, rerr := d.ReadMessage()
-		if rerr != nil {
+		msg = BlockTransfer{Data: msg.Data[:0]}
+		if rerr := d.sess.RecvMsg(&msg); rerr != nil {
 			return requestID, ref, nil, errors.Wrap(rerr, "read chunk")
 		}
 		if msg.GetCancel() {
@@ -179,23 +193,18 @@ func (d *DexSession) ReceiveBlock(maxBlockSize uint64) (uint64, *block.BlockRef,
 		if msg.GetError() != "" {
 			return requestID, ref, nil, errors.New(msg.GetError())
 		}
-		chunk := msg.GetData()
-		if len(chunk) > 0 {
-			buf.Write(chunk)
-
-			if uint64(buf.Len()) > totalSize { //nolint:gosec
-				return requestID, ref, nil, errors.Errorf(
-					"accumulated data %s exceeds declared size %s",
-					strconv.FormatUint(uint64(buf.Len()), 10), //nolint:gosec
-					strconv.FormatUint(totalSize, 10),
-				)
-			}
+		if size := uint64(len(data) + len(msg.GetData())); size > totalSize {
+			return requestID, ref, nil, errors.Errorf(
+				"accumulated data %s exceeds declared size %s",
+				strconv.FormatUint(size, 10),
+				strconv.FormatUint(totalSize, 10),
+			)
 		}
+		data = append(data, msg.GetData()...)
 		if msg.GetComplete() {
 			break
 		}
 	}
-	data := buf.Bytes()
 
 	// Verify the assembled block hash before returning data.
 	if err := ref.VerifyData(data, true); err != nil {
