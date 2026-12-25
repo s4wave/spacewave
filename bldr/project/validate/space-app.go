@@ -97,7 +97,6 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 			{Id: "@s4wave/web", Exclude: true},
 			{Id: "@s4wave/ui", Exclude: true},
 			{Id: "spacewave/view", Exclude: true},
-			{Id: "sonner", Exclude: true},
 		},
 		Modules: []*bldr_plugin_compiler_js.JsModule{
 			{

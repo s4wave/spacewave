@@ -6,6 +6,12 @@ import "embed"
 // resolve @s4wave/web during typechecking: the public entrypoints bldr.star
 // declares, and all they import. bun run gen:dist-sources writes the list.
 //
+//go:embed app-view/context.ts
+//go:embed app-view/define-view.ts
+//go:embed app-view/frame.tsx
+//go:embed app-view/hooks.ts
+//go:embed app-view/index.ts
+//go:embed app-view/read-store.ts
 //go:embed command/CommandContext.component.tsx
 //go:embed command/CommandContext.ts
 //go:embed command/CommandPalette.component.tsx
@@ -144,6 +150,8 @@ import "embed"
 //go:embed hooks/useWatchTypedHandle.ts
 //go:embed hooks/useWorldQuery.ts
 //go:embed hooks/viewer-registry.ts
+//go:embed icons/Icon.tsx
+//go:embed icons/icon-names.ts
 //go:embed images/AppLogo.tsx
 //go:embed images/spacewave-icon.png
 //go:embed launcher/UpdateNotifier.tsx
@@ -361,6 +369,7 @@ import "embed"
 //go:embed ui/fact-list-classes.ts
 //go:embed ui/floating-window-context.ts
 //go:embed ui/input.tsx
+//go:embed ui/kit.ts
 //go:embed ui/label.tsx
 //go:embed ui/launcher-classes.ts
 //go:embed ui/launcher.component.tsx

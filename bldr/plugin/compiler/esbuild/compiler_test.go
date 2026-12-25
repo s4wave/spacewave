@@ -233,7 +233,7 @@ export const lazy = () => import('./lazy.ts')
 		if err != nil {
 			return err
 		}
-		for _, want := range []string{`from "react"`, `from "react-dom/client"`, `from "@aptre/bldr-sdk"`, `from "@aptre/bldr-sdk/hooks/useResource"`, `from "react/jsx-runtime"`, `from "@custom/shared"`, `bundled-spacewave`, `scoped-block-value`} {
+		for _, want := range []string{`from "react"`, `from "react-dom/client"`, `from "@aptre/bldr-sdk"`, `from "@aptre/bldr-sdk/hooks/useResource"`, `from "react/jsx-runtime"`, `from "bldr-web-pkg/@custom/shared/index.mjs"`, `bundled-spacewave`, `scoped-block-value`} {
 			if !strings.Contains(string(frontend), want) {
 				return errors.Errorf("frontend is missing %s", want)
 			}

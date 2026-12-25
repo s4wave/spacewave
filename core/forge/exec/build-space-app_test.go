@@ -182,8 +182,12 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			if !foundAppID {
 				return errors.New("compiled assets missing app id colors/votes")
 			}
-			if !strings.Contains(string(viewMod), "spacewave/view") || !strings.Contains(string(viewMod), "@s4wave/ui") {
-				return errors.New("view module did not keep host-shared imports external")
+			// Check that the view imports the kit and the view API by the names that
+			// the page's import map binds.
+			for _, want := range []string{`"bldr-web-pkg/@s4wave/web/app-view/index.mjs"`, `"bldr-web-pkg/@s4wave/web/ui/kit.mjs"`} {
+				if !strings.Contains(string(viewMod), want) {
+					return errors.Errorf("view module does not import %s", want)
+				}
 			}
 			if !strings.Contains(string(viewMod), "@scope ([data-sw-app-") || !strings.Contains(string(viewMod), "size-5") {
 				return errors.New("view module missing build-compiled scoped utility CSS")

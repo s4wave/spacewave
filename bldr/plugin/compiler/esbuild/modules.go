@@ -157,14 +157,14 @@ func (m *Modules) Plugin() api.Plugin {
 				}
 			}
 
-			// Leave the host's shared modules as bare imports for its import map.
+			// Import the host's shared modules by the names its import map binds.
 			id, _, _ := web_pkg.CheckStripWebPkgIdPrefix(args.Path)
 			isExternal := slices.Contains(m.external, args.Path) || slices.Contains(m.external, id)
 			if args.Kind != api.ResolveEntryPoint && isExternal {
 				if args.Kind == api.ResolveJSRequireCall {
 					return api.OnResolveResult{Path: args.Path, Namespace: "shared"}, nil
 				}
-				return api.OnResolveResult{Path: args.Path, External: true}, nil
+				return api.OnResolveResult{Path: hostImport(args.Path), External: true}, nil
 			}
 
 			// Resolve source files and npm imports in the block namespace.

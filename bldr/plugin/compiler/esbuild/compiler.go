@@ -356,7 +356,7 @@ func (c *Compiler) repositoryEntrypoint(assets billy.Filesystem) (string, error)
 		}
 		for _, pkg := range conf.GetWebPkgs() {
 			if pkg.GetExclude() {
-				packages[pkg.GetId()] = ""
+				packages[hostPackage(pkg.GetId())] = ""
 			}
 		}
 		entry := &js.FrontendEntrypoint{

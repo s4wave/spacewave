@@ -82,6 +82,7 @@ import "embed"
 //go:embed net/peer/base58.ts
 //go:embed net/peer/peer.pb.ts
 //go:embed net/rpc/errcode/errcode.pb.ts
+//go:embed packages/ui/src/index.ts
 //go:embed sdk/account/account.pb.ts
 //go:embed sdk/account/account.ts
 //go:embed sdk/account/account_srpc.pb.ts
