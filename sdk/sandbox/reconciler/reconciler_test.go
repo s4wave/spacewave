@@ -210,18 +210,21 @@ func TestReconcilerReportsStop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Each request takes one pass.
+	// Each request takes one pass, and a failed stop changes nothing.
 	for _, step := range []struct {
 		request, want s4wave_sandbox.SandboxLifecycleState
+		failStops     int
 	}{
-		{s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING},
-		{s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT},
+		{request: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, want: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING},
+		{request: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, want: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING, failStops: 1},
+		{request: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, want: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT},
 	} {
+		runtime.failStops(step.failStops)
 		if _, _, err := tb.WorldState.ApplyWorldOp(ctx, s4wave_sandbox.NewSetSandboxStateOp(key, step.request, "", false, time.Now()), ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := reconciler.ReconcilePass(ctx); err != nil {
-			t.Fatal(err)
+		if _, err := reconciler.ReconcilePass(ctx); (err != nil) != (step.failStops != 0) {
+			t.Fatalf("pass with %d failing stops: %v", step.failStops, err)
 		}
 		sandbox, err := world.LookupObjectBody[s4wave_sandbox.Sandbox](ctx, tb.WorldState, key)
 		if err != nil {
@@ -231,7 +234,7 @@ func TestReconcilerReportsStop(t *testing.T) {
 			t.Fatalf("after a request for %s the sandbox is %s", step.request, sandbox.GetObservedState())
 		}
 	}
-	if runtime.stops != 1 {
+	if runtime.stops != 2 {
 		t.Fatalf("%d stops", runtime.stops)
 	}
 }

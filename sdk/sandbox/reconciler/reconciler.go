@@ -338,7 +338,9 @@ func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
 		if sb == nil || i >= len(keys) {
 			continue
 		}
-		r.reconcileSandbox(ctx, keys[i], sb)
+		if err := r.reconcileSandbox(ctx, keys[i], sb); err != nil && stopErr == nil {
+			stopErr = err
+		}
 	}
 	return seqno, stopErr
 }
@@ -397,7 +399,8 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 }
 
 // reconcileSandbox executes one desired-state transition for objKey when needed.
-func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) {
+// It returns an error when a run did not stop, so another pass tries again.
+func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) error {
 	// Inspect desired vs observed state and active runtime tracking.
 	desired := sb.GetDesiredState()
 	observed := sb.GetObservedState()
@@ -408,7 +411,7 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 	// Leave the object alone while the instance of a deleted object with the same
 	// key still runs, so it cannot snapshot or adopt that instance's files.
 	if inst != nil && !inst.createdAt.EqualVT(sb.GetCreatedAt()) {
-		return
+		return nil
 	}
 
 	// Dispatch the requested lifecycle transition.
@@ -419,15 +422,16 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
 		if inst != nil || observed != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
-			r.stopSandbox(ctx, objKey, sb, inst)
+			return r.stopSandbox(ctx, objKey, sb, inst)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING:
 		if inst != nil {
 			r.snapshotSandbox(ctx, objKey, sb, inst)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
-		r.restoreSandbox(ctx, objKey, sb, inst)
+		return r.restoreSandbox(ctx, objKey, sb, inst)
 	}
+	return nil
 }
 
 // startSandbox starts a dormant sandbox, attaches its virtual display when GUI
@@ -584,28 +588,26 @@ func (r *Reconciler) isUnsupportedHostBackend(sb *s4wave_sandbox.Sandbox, err er
 }
 
 // restoreSandbox restores a sandbox from its active checkpoint, failing closed
-// to ABI_MISMATCH when the checkpoint backend ABI differs from this host.
-func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, existing *managedSandbox) {
+// to ABI_MISMATCH when the checkpoint backend ABI differs from this host. It
+// returns an error, and restores nothing, when the current run does not stop.
+func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, existing *managedSandbox) error {
 	// Stop any currently running instance before restoring from checkpoint.
-	if existing != nil {
-		r.mtx.Lock()
-		delete(r.active, objKey)
-		r.mtx.Unlock()
-		r.teardownInstance(ctx, existing)
+	if err := r.stopActive(ctx, objKey, existing); err != nil {
+		return err
 	}
 
 	// Select a matching backend and invoke Restore with strict ABI checking.
 	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
 	if err != nil {
 		if r.isUnsupportedHostBackend(sb, err) {
-			return
+			return nil
 		}
 		r.commitObservation(
 			ctx, objKey, sb.GetRunGeneration(),
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
 			"", "", "", err.Error(),
 		)
-		return
+		return nil
 	}
 	gen := sb.GetRunGeneration() + 1
 	backendID := caps.GetBackendId()
@@ -616,14 +618,14 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	if err != nil {
 		if r.isUnsupportedHostBackend(sb, err) {
 			r.logRefusedMounts(objKey, sb.GetRunGeneration(), err)
-			return
+			return nil
 		}
 		r.commitObservation(
 			ctx, objKey, gen,
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
 			backendID, sb.GetActiveCheckpointKey(), "", err.Error(),
 		)
-		return
+		return nil
 	}
 	startReq := &forge_sandbox.StartRequest{
 		RuntimeID:  runtimeID,
@@ -643,9 +645,10 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
 		}
 		r.commitObservation(ctx, objKey, gen, state, backendID, sb.GetActiveCheckpointKey(), "", err.Error())
-		return
+		return nil
 	}
 	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
+	return nil
 }
 
 // registerRunningInstance attaches any GUI virtual display, tracks the live
@@ -929,16 +932,38 @@ func (r *Reconciler) snapshotSandbox(ctx context.Context, objKey string, sb *s4w
 	)
 }
 
-// stopSandbox stops a running sandbox, releases its display, and commits DORMANT.
-func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) {
-	// Remove active tracking and tear down the sandbox instance.
+// stopActive stops the active instance inst of objKey, or does nothing for nil.
+// An instance that does not stop stays active and is an error, because the next
+// run would share its files with it.
+func (r *Reconciler) stopActive(ctx context.Context, objKey string, inst *managedSandbox) error {
+	// Take the instance out of active, so watchExit leaves it to this stop.
+	if inst == nil {
+		return nil
+	}
+	r.mtx.Lock()
+	delete(r.active, objKey)
+	r.mtx.Unlock()
+	if r.teardownInstance(ctx, inst) {
+		return nil
+	}
+
+	// Keep it for the next pass.
+	r.mtx.Lock()
+	r.active[objKey] = inst
+	r.mtx.Unlock()
+	return errors.Errorf("sandbox did not stop: %s", objKey)
+}
+
+// stopSandbox stops a running sandbox, releases its display, and commits DORMANT
+// once it stopped.
+func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) error {
+	// Tear down the sandbox instance.
 	backendID := sb.GetBackendId()
 	if inst != nil {
 		backendID = inst.backendID
-		r.mtx.Lock()
-		delete(r.active, objKey)
-		r.mtx.Unlock()
-		r.teardownInstance(ctx, inst)
+	}
+	if err := r.stopActive(ctx, objKey, inst); err != nil {
+		return err
 	}
 
 	// Answer the stop request, which has a newer generation than the instance it
@@ -948,6 +973,7 @@ func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_
 		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
 		backendID, sb.GetActiveCheckpointKey(), "", "",
 	)
+	return nil
 }
 
 // watchExit observes unexpected sandbox termination and commits FAILED.
