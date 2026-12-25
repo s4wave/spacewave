@@ -41,9 +41,9 @@ type FloodSub struct {
 	wakeCh chan struct{}
 	// publishCh is for publishing messages.
 	publishCh chan *publishChMsg
-	// seenMessages tracks recently seen message IDs until their expiry.
+	// seen tracks recently seen message IDs until their expiry.
 	// guarded by mtx
-	seenMessages map[string]time.Time
+	seen seenMessages
 
 	// peerChanges wakes subscription-readiness consumers under mtx.
 	peerChanges broadcast.Broadcast
@@ -65,7 +65,9 @@ type FloodSub struct {
 
 // publishChMsg is a message queued for publishing.
 type publishChMsg struct {
-	msg         *peer.SignedMsg
+	msg *peer.SignedMsg
+	// origin is the peer that signed msg.
+	origin      peer.ID
 	prevHopPeer peer.ID
 	channelID   string
 }
@@ -82,11 +84,11 @@ func NewFloodSub(
 		conf:    cc,
 		handler: handler,
 
-		wakeCh:       make(chan struct{}, 1),
-		peers:        make(map[pubsub.PeerLinkTuple]*streamHandler),
-		channels:     make(map[string]map[*subscription]struct{}),
-		publishCh:    make(chan *publishChMsg, 16),
-		seenMessages: make(map[string]time.Time),
+		wakeCh:    make(chan struct{}, 1),
+		peers:     make(map[pubsub.PeerLinkTuple]*streamHandler),
+		channels:  make(map[string]map[*subscription]struct{}),
+		publishCh: make(chan *publishChMsg, 16),
+		seen:      newSeenMessages(),
 
 		peerChannels: make(map[string]map[pubsub.PeerLinkTuple]struct{}),
 	}, nil
@@ -138,7 +140,10 @@ func (m *FloodSub) Execute(ctx context.Context) error {
 			m.reconcile(ctx, published, &sessions)
 		case <-expireCh:
 			expireCh = nil
-			if next := m.expireSeen(time.Now()); !next.IsZero() {
+			m.mtx.Lock()
+			next := m.seen.expire(time.Now())
+			m.mtx.Unlock()
+			if !next.IsZero() {
 				expire.Reset(time.Until(next))
 				expireCh = expire.C
 			}
@@ -215,24 +220,6 @@ func (m *FloodSub) reconcile(ctx context.Context, published map[string]struct{},
 	}
 }
 
-// expireSeen removes expired message IDs and returns the next known deadline.
-func (m *FloodSub) expireSeen(now time.Time) time.Time {
-	// Remove expired FloodSub message records while tracking the next deadline.
-	m.mtx.Lock()
-	defer m.mtx.Unlock()
-	var next time.Time
-	for id, deadline := range m.seenMessages {
-		if !deadline.After(now) {
-			delete(m.seenMessages, id)
-			continue
-		}
-		if next.IsZero() || deadline.Before(next) {
-			next = deadline
-		}
-	}
-	return next
-}
-
 // execPublish publishes a message.
 func (m *FloodSub) execPublish(prevHopPeerID peer.ID, pubMsg *publishChMsg) {
 	// Prepare the publication packet and identify its channel and origin.
@@ -242,13 +229,12 @@ func (m *FloodSub) execPublish(prevHopPeerID peer.ID, pubMsg *publishChMsg) {
 		},
 	}
 	chid := pubMsg.channelID
-	fromPeerID := pubMsg.msg.GetFromPeerId()
 
 	// Snapshot running channel peers other than the publication's previous hops.
 	var targets []*streamHandler
 	m.mtx.Lock()
 	for pid := range m.peerChannels[chid] {
-		if pid.PeerID.String() == fromPeerID || pid.PeerID == prevHopPeerID {
+		if pid.PeerID == pubMsg.origin || pid.PeerID == prevHopPeerID {
 			continue
 		}
 		// skip peers whose session has not started executing yet
@@ -381,7 +367,7 @@ func (m *FloodSub) Publish(
 	}
 
 	// Deliver the signed publication through FloodSub's normal message path.
-	m.handleValidMessage(ctx, pid, msg, inner)
+	m.handleValidMessage(ctx, pid, pid, msg.ComputeMessageID(), msg, inner)
 	return nil
 }
 
@@ -406,10 +392,20 @@ func (m *FloodSub) Close() {
 	m.mtx.Unlock()
 }
 
+// hasSeen reports whether a valid message with msgID was already handled.
+func (m *FloodSub) hasSeen(msgID string) bool {
+	m.mtx.Lock()
+	defer m.mtx.Unlock()
+	return m.seen.has(msgID, time.Now())
+}
+
 // handleValidMessage handles a valid message, repeating it to other peers and handlers.
+// origin is the peer that signed pkt and msgID is pkt's message ID.
 func (m *FloodSub) handleValidMessage(
 	ctx context.Context,
 	prevHopPeer peer.ID,
+	origin peer.ID,
+	msgID string,
 	pkt *peer.SignedMsg,
 	pktInner *pubmessage.PubMessageInner,
 ) {
@@ -417,25 +413,13 @@ func (m *FloodSub) handleValidMessage(
 	channelID := pktInner.GetChannel()
 
 	// Record the message ID and report whether it was already seen.
-	msgId := pkt.ComputeMessageID()
 	m.mtx.Lock()
-	now := time.Now()
-	deadline, seen := m.seenMessages[msgId]
-	seen = seen && deadline.After(now)
-	if !seen {
-		m.seenMessages[msgId] = now.Add(seenMessageTTL)
-	}
+	added := m.seen.add(msgID, time.Now())
 	m.mtx.Unlock()
-	if seen {
+	if !added {
 		return
 	}
-
-	// Decode the publication origin before constructing the handler message.
-	pid, err := peer.IDB58Decode(pkt.GetFromPeerId())
-	if err != nil {
-		return
-	}
-	msg := pubmessage.NewMessage(pid, pktInner)
+	msg := pubmessage.NewMessage(origin, pktInner)
 
 	// Snapshot the subscriptions, then deliver to each handler set.
 	// Handlers must not block, so they run on the calling goroutine.
@@ -457,6 +441,7 @@ func (m *FloodSub) handleValidMessage(
 	select {
 	case m.publishCh <- &publishChMsg{
 		msg:         pkt,
+		origin:      origin,
 		channelID:   channelID,
 		prevHopPeer: prevHopPeer,
 	}:

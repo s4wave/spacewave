@@ -146,8 +146,9 @@ func TestMessageExpiryAndCancellation(t *testing.T) {
 		go func() { done <- m.Execute(ctx) }()
 
 		// Deliver the same publication twice and let router work settle.
-		m.handleValidMessage(ctx, "", packet, inner)
-		m.handleValidMessage(ctx, "", packet, inner)
+		msgID := packet.ComputeMessageID()
+		m.handleValidMessage(ctx, "", sub.GetPeerId(), msgID, packet, inner)
+		m.handleValidMessage(ctx, "", sub.GetPeerId(), msgID, packet, inner)
 		synctest.Wait()
 
 		// Require the duplicate publication to produce only one delivery.
@@ -161,7 +162,7 @@ func TestMessageExpiryAndCancellation(t *testing.T) {
 
 		// Read the router's retained message records after expiry processing.
 		m.mtx.Lock()
-		retained := len(m.seenMessages)
+		retained := len(m.seen.deadlines)
 		m.mtx.Unlock()
 
 		// Require expired message records to be removed from FloodSub.
@@ -170,7 +171,7 @@ func TestMessageExpiryAndCancellation(t *testing.T) {
 		}
 
 		// Deliver the publication again after its deduplication record expires.
-		m.handleValidMessage(ctx, "", packet, inner)
+		m.handleValidMessage(ctx, "", sub.GetPeerId(), msgID, packet, inner)
 
 		// Require a second delivery after message expiry.
 		if deliveries != 2 {

@@ -155,7 +155,16 @@ func (s *streamHandler) processPacket(msg *Packet) {
 // handlePublish handles incoming published packets.
 func (s *streamHandler) handlePublish(pkts []*peer.SignedMsg) {
 	for _, pkt := range pkts {
-		pktInner, _, _, err := pubmessage.ExtractAndVerify(pkt)
+		// Drop a copy of a handled message before paying to verify it. Only
+		// valid messages are remembered, and handleValidMessage checks again
+		// as it remembers this one.
+		msgID := pkt.ComputeMessageID()
+		if s.m.hasSeen(msgID) {
+			continue
+		}
+
+		// Verify the message and its channel.
+		pktInner, _, origin, err := pubmessage.ExtractAndVerify(pkt)
 		if err != nil {
 			s.le.WithError(err).Warnf(
 				"invalid message from peer id: %q",
@@ -171,7 +180,7 @@ func (s *streamHandler) handlePublish(pkts []*peer.SignedMsg) {
 			s.le.Warnf("received message for non-subscribed channel %s", chid)
 			continue
 		}
-		s.m.handleValidMessage(s.ctx, s.peerID, pkt, pktInner)
+		s.m.handleValidMessage(s.ctx, s.peerID, origin, msgID, pkt, pktInner)
 	}
 }
 
