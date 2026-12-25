@@ -620,9 +620,16 @@ async function resolveInvite(
   }
 
   if (encoded !== undefined) {
-    if (!encoded) throw new Error('Invalid invite link')
-    const bytes = base58Decode(encoded)
-    return SOInviteMessage.fromBinary(bytes)
+    // A cut-off or mistyped link fails in the decoder, whose own words name
+    // bytes and field numbers.
+    try {
+      if (!encoded) throw new Error('empty invite')
+      return SOInviteMessage.fromBinary(base58Decode(encoded))
+    } catch {
+      throw new Error(
+        'This invite link is incomplete or damaged. Copy the whole link, or ask for a new one.',
+      )
+    }
   }
 
   if (!isCloud) {

@@ -151,6 +151,23 @@ describe('JoinSpaceDialog', () => {
     })
   })
 
+  it('says in plain words that a cut-off link is damaged', async () => {
+    render(
+      <JoinSpaceDialog
+        onAccepted={mockAccepted}
+        open={true}
+        onOpenChange={() => {}}
+        initialCode="https://spacewave.app/#/join/3mJr7AoUXx2Wqd"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Join Space' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'This invite link is incomplete or damaged.',
+    )
+    expect(mockJoinSpaceViaInvite).not.toHaveBeenCalled()
+  })
+
   it('invalidates an in-flight invite lookup when closed and reopened', async () => {
     let resolveLookup: ((value: { inviteMessage: object }) => void) | undefined
     mockLookupInviteCode.mockImplementationOnce(
