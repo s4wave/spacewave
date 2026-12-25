@@ -8,6 +8,8 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 import "google/protobuf/timestamp.proto";
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
 
+// Execution records the state and outputs of a Forge execution.
+//
 // World graph links:
 //  - <parent> -> usually a Pass which created the Execution
 message Execution {

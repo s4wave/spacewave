@@ -16,8 +16,8 @@ enum ThemePreset {
 // the person's active selection and monotonic revision for viewer sync.
 message ThemeSelection {
   ThemePreset preset = 1;
-  // accent is an optional bounded brand accent color override (CSS color).
+  // Accent is an optional bounded brand accent color override (CSS color).
   string accent = 2;
-  // revision advances monotonically so bridged viewers apply last-writer-wins.
+  // Revision advances monotonically so bridged viewers apply last-writer-wins.
   uint64 revision = 3;
 }

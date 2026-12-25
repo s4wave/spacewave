@@ -330,7 +330,7 @@ export interface AudioFrame {
    */
   channels?: number
   /**
-   * PcmS16le holds interleaved signed 16-bit little-endian PCM samples
+   * PcmS16Le holds interleaved signed 16-bit little-endian PCM samples
    * (sample_frames * channels * 2 bytes).
    */
   pcmS16le?: Uint8Array

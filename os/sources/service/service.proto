@@ -467,7 +467,7 @@ message InspectWorkspaceSourcesResponse {
   string target_abi = 11;
   // BootProtocol is the effective board boot protocol.
   string boot_protocol = 12;
-  // RequireS4fs reports whether the profile requires s4fs kernel support.
+  // RequireS4Fs reports whether the profile requires s4fs kernel support.
   bool require_s4fs = 13;
   // RequiredDrivers lists required early-storage and board drivers.
   repeated string required_drivers = 14;
@@ -563,9 +563,9 @@ message ApplyProviderSelectionRequest {
   string target_abi = 7;
   // BootProtocol optionally overrides the target boot protocol.
   string boot_protocol = 8;
-  // SetRequireS4fs applies RequireS4fs when true; otherwise preserves existing setting.
+  // SetRequireS4Fs applies RequireS4Fs when true; otherwise preserves existing setting.
   bool set_require_s4fs = 9;
-  // RequireS4fs sets whether s4fs kernel support is required when SetRequireS4fs is true.
+  // RequireS4Fs sets whether s4fs kernel support is required when SetRequireS4Fs is true.
   bool require_s4fs = 10;
   // RequiredDrivers replaces required drivers when non-empty.
   repeated string required_drivers = 11;

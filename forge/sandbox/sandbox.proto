@@ -348,7 +348,7 @@ message SandboxSpec {
   oneof backend {
     // Bwrap configures the bwrap process-confinement backend.
     BwrapBackendConfig bwrap = 16;
-    // S4fsNs configures the s4fs-ns Linux namespace backend.
+    // S4FsNs configures the s4fs-ns Linux namespace backend.
     S4fsNsBackendConfig s4fs_ns = 17;
     // Docker configures the docker container backend.
     DockerBackendConfig docker = 18;

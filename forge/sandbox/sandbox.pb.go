@@ -1229,7 +1229,7 @@ type SandboxSpec_Bwrap struct {
 }
 
 type SandboxSpec_S4FsNs struct {
-	// S4fsNs configures the s4fs-ns Linux namespace backend.
+	// S4FsNs configures the s4fs-ns Linux namespace backend.
 	S4FsNs *S4FsNsBackendConfig `protobuf:"bytes,17,opt,name=s4fs_ns,json=s4fsNs,proto3,oneof"`
 }
 

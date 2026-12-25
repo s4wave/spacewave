@@ -43,11 +43,11 @@ export enum EncodedObjectType {
   EncodedObjectType_COMMIT = 1,
   EncodedObjectType_TREE = 2,
   EncodedObjectType_BLOB = 3,
-  EncodedObjectType_TAG = 4,
 
   /**
    * 5 reserved for future expansion
    */
+  EncodedObjectType_TAG = 4,
   EncodedObjectType_OFS_DELTA = 6,
   EncodedObjectType_REF_DELTA = 7,
 }

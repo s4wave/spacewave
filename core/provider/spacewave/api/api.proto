@@ -1559,7 +1559,7 @@ message AccountStateResponse {
   repeated .session.EntityKeypair keypairs = 9;
   // EmailVerified is true if the account has at least one verified email.
   bool email_verified = 10;
-  // AccountSObjectBindings is the set of purpose-scoped account-owned shared
+  // AccountSobjectBindings is the set of purpose-scoped account-owned shared
   // object bindings reserved or ready in cloud state.
   repeated AccountSObjectBinding account_sobject_bindings = 11;
   // AuthMethods is the richer account auth-method projection for settings UI.

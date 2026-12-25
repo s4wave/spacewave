@@ -1253,7 +1253,7 @@ export interface InspectWorkspaceSourcesResponse {
    */
   bootProtocol?: string
   /**
-   * RequireS4fs reports whether the profile requires s4fs kernel support.
+   * RequireS4Fs reports whether the profile requires s4fs kernel support.
    */
   requireS4fs?: boolean
   /**
@@ -1500,11 +1500,11 @@ export interface ApplyProviderSelectionRequest {
    */
   bootProtocol?: string
   /**
-   * SetRequireS4fs applies RequireS4fs when true; otherwise preserves existing setting.
+   * SetRequireS4Fs applies RequireS4Fs when true; otherwise preserves existing setting.
    */
   setRequireS4fs?: boolean
   /**
-   * RequireS4fs sets whether s4fs kernel support is required when SetRequireS4fs is true.
+   * RequireS4Fs sets whether s4fs kernel support is required when SetRequireS4Fs is true.
    */
   requireS4fs?: boolean
   /**

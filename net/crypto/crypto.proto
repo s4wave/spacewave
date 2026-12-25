@@ -8,6 +8,7 @@ enum KeyType {
 	Ed25519 = 1;
 
   // reserved: 2, 3
+
   // MLDSA65 is NIST FIPS 204 ML-DSA-65 post-quantum digital signature key.
   MLDSA65 = 4;
 }

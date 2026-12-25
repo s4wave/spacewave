@@ -130,7 +130,7 @@ message AudioFrame {
   uint32 sample_rate = 1;
   // Channels is the interleaved channel count (1 for mono, 2 for stereo).
   uint32 channels = 2;
-  // PcmS16le holds interleaved signed 16-bit little-endian PCM samples
+  // PcmS16Le holds interleaved signed 16-bit little-endian PCM samples
   // (sample_frames * channels * 2 bytes).
   bytes pcm_s16le = 3;
 }

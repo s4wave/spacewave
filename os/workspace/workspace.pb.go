@@ -794,7 +794,7 @@ type SystemSourcesConfig struct {
 	TargetAbi string `protobuf:"bytes,5,opt,name=target_abi,json=targetAbi,proto3" json:"targetAbi,omitempty"`
 	// BootProtocol pins the board boot protocol ("bios_bzimage", "efi", "uboot", "rpi_firmware").
 	BootProtocol string `protobuf:"bytes,6,opt,name=boot_protocol,json=bootProtocol,proto3" json:"bootProtocol,omitempty"`
-	// RequireS4fs enforces that the selected kernel/modules supply s4fs.
+	// RequireS4Fs enforces that the selected kernel/modules supply s4fs.
 	RequireS4Fs bool `protobuf:"varint,7,opt,name=require_s4fs,json=requireS4fs,proto3" json:"requireS4fs,omitempty"`
 	// RequiredDrivers lists early-storage or board kernel drivers required before handoff succeeds.
 	RequiredDrivers []string `protobuf:"bytes,8,rep,name=required_drivers,json=requiredDrivers,proto3" json:"requiredDrivers,omitempty"`

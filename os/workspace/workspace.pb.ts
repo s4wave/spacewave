@@ -584,7 +584,7 @@ export interface SystemSourcesConfig {
    */
   bootProtocol?: string
   /**
-   * RequireS4fs enforces that the selected kernel/modules supply s4fs.
+   * RequireS4Fs enforces that the selected kernel/modules supply s4fs.
    */
   requireS4fs?: boolean
   /**

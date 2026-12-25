@@ -166,7 +166,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/crypto": {
-          "hash": "ea6be1259d08fef1eb50f1721a4b9d9242b621b589431191351c97c19bf17364",
+          "hash": "57116df66f320b6c853cb16898a067be58c1856218ad4b389ea4f50b93a639c8",
           "generatedFiles": [
             "net/crypto/crypto_pb2.py",
             "net/crypto/crypto_pb2.pyi"
@@ -1868,7 +1868,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "2c1747b992e229f0acde0372d085095230acc402458f3fbbf2686a3dbb873bee",
+          "hash": "9f55674acf815c5af23a65ab1208f1dce89d565a0406306460e51044e6b39f14",
           "generatedFiles": [
             "core/frametrack/frametrack.pb.go",
             "core/frametrack/frametrack.pb.ts"
@@ -1910,7 +1910,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/oshost": {
-          "hash": "b250643752e2bb8a066e3055288a21a4923a887da502a24efea61a73f2f7e1c4",
+          "hash": "5b26bd852214d6f91b04b637382cbf996d50d9ada6ce0b8d2f52b684e7d68aa5",
           "generatedFiles": [
             "core/oshost/os-host.pb.go",
             "core/oshost/os-host.pb.ts"
@@ -2019,7 +2019,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/spacewave/api": {
-          "hash": "fc76f09e18e9ec140929fa65d4bf78901319c87efa0645fa05be2ef2dc0454ae",
+          "hash": "d353d71c82b91d5f3655617b05cfebc7d2f532ea762c665be09d7b717ba35a35",
           "generatedFiles": [
             "core/provider/spacewave/api/api.pb.go",
             "core/provider/spacewave/api/api.pb.ts",
@@ -2366,7 +2366,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/terminal/remoteshell": {
-          "hash": "411f47de6c3caebbd40dc55cb7d27da432bdec355bbb951962bebc3180e18560",
+          "hash": "d409b428610bee960a831a254ca4967124251050e3901f592429e5802d440cae",
           "generatedFiles": [
             "core/terminal/remoteshell/remote-shell.pb.go",
             "core/terminal/remoteshell/remote-shell.pb.ts"
@@ -2924,7 +2924,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/git/block": {
-          "hash": "2881610f6d06370c2811b0ae983741a016f90e6d0cb98aa7479a388201e98cbc",
+          "hash": "b2eb37acdd82f200d43418c3c5d53eb714c6bb3b2caaad902977a54e29129856",
           "generatedFiles": [
             "db/git/block/git.pb.go",
             "db/git/block/git.pb.ts",
@@ -3222,7 +3222,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/unixfs/v86fs": {
-          "hash": "c21663b99a1c55ae1b8c3576853acf4609c48e9b217fbb1d54b32b109db77698",
+          "hash": "93d4a6783a05d22518347568cf9f5a882793bc664250e04f40d23fb2f07175f2",
           "generatedFiles": [
             "db/unixfs/v86fs/v86fs.pb.go",
             "db/unixfs/v86fs/v86fs.pb.ts",
@@ -3550,7 +3550,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/execution": {
-          "hash": "ede2e3c26b0609401816954215bb7af09dabafca13f059df6305fc80ab23a530",
+          "hash": "a0b1e38c1e3394172b0b9600a78608035319dec8feb804dec0e02f8d979f0a66",
           "generatedFiles": [
             "forge/execution/execution.pb.go",
             "forge/execution/execution.pb.ts",
@@ -3750,7 +3750,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox": {
-          "hash": "0423bfb2e50ee890c13600bd0e96b5441ceb2a5d8f2a7e702cd1d01df28f2ecc",
+          "hash": "b808d46930a151d01889388cf92591d98d0a7fa8c883ff458cc24a744d484b96",
           "generatedFiles": [
             "forge/sandbox/sandbox.pb.go",
             "forge/sandbox/sandbox.pb.ts"
@@ -3938,7 +3938,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/crypto": {
-          "hash": "ea6be1259d08fef1eb50f1721a4b9d9242b621b589431191351c97c19bf17364",
+          "hash": "57116df66f320b6c853cb16898a067be58c1856218ad4b389ea4f50b93a639c8",
           "generatedFiles": [
             "net/crypto/crypto.pb.go",
             "net/crypto/crypto.pb.ts"
@@ -4566,7 +4566,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/sources/service": {
-          "hash": "986a21db3405d58957ace4999046500a855b250d6dbed0335d08a01b4c67a7a2",
+          "hash": "4bc3269f7ae92ef39c717e9a718ced7e70c4e7187695512727166d94f269b0f2",
           "generatedFiles": [
             "os/sources/service/service.pb.go",
             "os/sources/service/service.pb.ts",
@@ -4602,7 +4602,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/workspace": {
-          "hash": "a75a7e4c59f45fab602b41c74648aa8d291073b8d9ca66248774c11b266155a1",
+          "hash": "b49d90cb526251ab928147511fe6e23907f2baf55d4a8905e299735fc2cf1e57",
           "generatedFiles": [
             "os/workspace/authoring.pb.go",
             "os/workspace/authoring.pb.ts",
@@ -5836,7 +5836,7 @@
           ]
         },
         "github.com/s4wave/spacewave/web/style/theme": {
-          "hash": "66b565372714c7312116126a8d97953e6e54e2b0f01c8e4317d41e31ca99f12c",
+          "hash": "9959f7cef20ec4e42d879d6a084d4292ec0a8e1c3ab3f061afeaa110e69d01e8",
           "generatedFiles": [
             "web/style/theme/theme.pb.go",
             "web/style/theme/theme.pb.ts"
@@ -6042,7 +6042,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/crypto": {
-          "hash": "ea6be1259d08fef1eb50f1721a4b9d9242b621b589431191351c97c19bf17364",
+          "hash": "57116df66f320b6c853cb16898a067be58c1856218ad4b389ea4f50b93a639c8",
           "generatedFiles": [
             "net/crypto/crypto_pb2.py",
             "net/crypto/crypto_pb2.pyi"

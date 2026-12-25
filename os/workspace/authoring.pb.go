@@ -1203,7 +1203,7 @@ type SaveDraftRequest struct {
 	DraftRevision uint64 `protobuf:"varint,2,opt,name=draft_revision,json=draftRevision,proto3" json:"draftRevision,omitempty"`
 	// ExpectedCommittedRevision must match the current World committed revision.
 	ExpectedCommittedRevision uint64 `protobuf:"varint,3,opt,name=expected_committed_revision,json=expectedCommittedRevision,proto3" json:"expectedCommittedRevision,omitempty"`
-	// ForceResolution skips conflict rejection only after explicit user merge choices
+	// AllowRebasedSave skips conflict rejection only after explicit user merge choices
 	// carry the latest head revision as ExpectedCommittedRevision.
 	AllowRebasedSave bool `protobuf:"varint,4,opt,name=allow_rebased_save,json=allowRebasedSave,proto3" json:"allowRebasedSave,omitempty"`
 }

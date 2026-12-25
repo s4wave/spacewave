@@ -13,7 +13,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
  */
 export interface Config {
   /**
-   * space_id is the shared object ID of the Space holding the placed
+   * SpaceId is the shared object ID of the Space holding the placed
    * remote-shell node. When set, writers and owners of that Space are admitted
    * in addition to active sessions of the local account.
    */

@@ -871,7 +871,7 @@ export interface SaveDraftRequest {
    */
   expectedCommittedRevision?: bigint
   /**
-   * ForceResolution skips conflict rejection only after explicit user merge choices
+   * AllowRebasedSave skips conflict rejection only after explicit user merge choices
    * carry the latest head revision as ExpectedCommittedRevision.
    */
   allowRebasedSave?: boolean

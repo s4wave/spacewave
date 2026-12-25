@@ -4267,7 +4267,7 @@ export interface AccountStateResponse {
    */
   emailVerified?: boolean
   /**
-   * AccountSObjectBindings is the set of purpose-scoped account-owned shared
+   * AccountSobjectBindings is the set of purpose-scoped account-owned shared
    * object bindings reserved or ready in cloud state.
    */
   accountSobjectBindings?: AccountSObjectBinding[]

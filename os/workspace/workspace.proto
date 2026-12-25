@@ -234,7 +234,7 @@ message SystemSourcesConfig {
   string target_abi = 5;
   // BootProtocol pins the board boot protocol ("bios_bzimage", "efi", "uboot", "rpi_firmware").
   string boot_protocol = 6;
-  // RequireS4fs enforces that the selected kernel/modules supply s4fs.
+  // RequireS4Fs enforces that the selected kernel/modules supply s4fs.
   bool require_s4fs = 7;
   // RequiredDrivers lists early-storage or board kernel drivers required before handoff succeeds.
   repeated string required_drivers = 8;

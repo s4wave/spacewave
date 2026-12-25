@@ -19,6 +19,8 @@ export interface V86fsMessage {
   /**
    * Body is the message payload.
    *
+   * Requests (client to server).
+   *
    * @generated from oneof unixfs.v86fs.V86fsMessage.body
    */
   body?:

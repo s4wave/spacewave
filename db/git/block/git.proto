@@ -115,6 +115,7 @@ enum EncodedObjectType {
   EncodedObjectType_BLOB    = 3;
   EncodedObjectType_TAG     = 4;
   // 5 reserved for future expansion
+
   EncodedObjectType_OFS_DELTA = 6;
   EncodedObjectType_REF_DELTA = 7;
 }

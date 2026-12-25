@@ -41,11 +41,11 @@ export const ThemePreset_Enum = /* @__PURE__ */ createEnumType(
 export interface ThemeSelection {
   preset?: ThemePreset
   /**
-   * accent is an optional bounded brand accent color override (CSS color).
+   * Accent is an optional bounded brand accent color override (CSS color).
    */
   accent?: string
   /**
-   * revision advances monotonically so bridged viewers apply last-writer-wins.
+   * Revision advances monotonically so bridged viewers apply last-writer-wins.
    */
   revision?: bigint
 }

@@ -321,7 +321,7 @@ message SaveDraftRequest {
   uint64 draft_revision = 2;
   // ExpectedCommittedRevision must match the current World committed revision.
   uint64 expected_committed_revision = 3;
-  // ForceResolution skips conflict rejection only after explicit user merge choices
+  // AllowRebasedSave skips conflict rejection only after explicit user merge choices
   // carry the latest head revision as ExpectedCommittedRevision.
   bool allow_rebased_save = 4;
 }

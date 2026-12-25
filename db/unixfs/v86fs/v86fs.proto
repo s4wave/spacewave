@@ -11,6 +11,7 @@ message V86fsMessage {
   // Body is the message payload.
   oneof body {
     // Requests (client to server).
+
     V86fsMountRequest mount_request = 2;
     V86fsLookupRequest lookup_request = 3;
     V86fsGetattrRequest getattr_request = 4;
@@ -30,6 +31,7 @@ message V86fsMessage {
     V86fsStatfsRequest statfs_request = 18;
 
     // Replies (server to client).
+
     V86fsMountReply mount_reply = 32;
     V86fsLookupReply lookup_reply = 33;
     V86fsGetattrReply getattr_reply = 34;
@@ -49,12 +51,14 @@ message V86fsMessage {
     V86fsStatfsReply statfs_reply = 48;
 
     // Notifications (server to client, no tag/reply).
+
     V86fsInvalidate invalidate = 64;
     V86fsInvalidateDir invalidate_dir = 65;
     V86fsMountNotify mount_notify = 66;
     V86fsUmountNotify umount_notify = 67;
 
     // Error reply (server to client, matches any request tag).
+
     V86fsErrorReply error_reply = 80;
   }
 }

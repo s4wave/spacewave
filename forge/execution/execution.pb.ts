@@ -58,6 +58,8 @@ export const State_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * Execution records the state and outputs of a Forge execution.
+ *
  * World graph links:
  *  - <parent> -> usually a Pass which created the Execution
  *

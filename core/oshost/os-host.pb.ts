@@ -14,7 +14,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
  */
 export interface Config {
   /**
-   * space_id is the shared object ID of the Space holding the placed os-host
+   * SpaceId is the shared object ID of the Space holding the placed os-host
    * node. Streams are admitted only for peers authorized to read space_id.
    */
   spaceId?: string
