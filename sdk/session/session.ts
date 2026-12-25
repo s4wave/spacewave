@@ -347,7 +347,7 @@ export class Session extends Resource {
       abortSignal,
     )) {
       // The first message replaces what came before. Later ones add to it.
-      decisions = resp.snapshot ? new Map() : new Map(decisions)
+      decisions = new Map(resp.snapshot ? [] : decisions)
       for (const approval of resp.approvals ?? []) {
         const pluginId = approval.pluginId ?? ''
         const builds = new Map(decisions.get(pluginId))
