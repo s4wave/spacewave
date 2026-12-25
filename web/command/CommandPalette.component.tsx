@@ -222,6 +222,9 @@ interface GroupedCommands {
   commands: CommandState[]
 }
 
+// paletteCommandId opens the palette, so the palette never lists it.
+const paletteCommandId = 'spacewave.view.palette'
+
 type PaletteMode = 'chord' | 'filter'
 
 interface ChordContinuation {
@@ -292,7 +295,8 @@ function groupCommands(commands: CommandState[]): GroupedCommands[] {
   for (const cmd of commands) {
     if (!cmd.active) continue
     const commandId = cmd.command?.commandId
-    if (!commandId || seen.has(commandId)) continue
+    if (!commandId || commandId === paletteCommandId) continue
+    if (seen.has(commandId)) continue
     seen.add(commandId)
     const menuPath = cmd.command?.menuPath
     const group = menuPath ? (menuPath.split('/')[0] ?? 'Other') : 'Other'
@@ -302,6 +306,16 @@ function groupCommands(commands: CommandState[]): GroupedCommands[] {
       groups.set(group, list)
     }
     list.push(cmd)
+  }
+
+  // List each group as its menu does, so the first command offered is the menu's
+  // first and not whichever one registered first.
+  for (const list of groups.values()) {
+    list.sort(
+      (a, b) =>
+        (a.command?.menuGroup ?? 0) - (b.command?.menuGroup ?? 0) ||
+        (a.command?.menuOrder ?? 0) - (b.command?.menuOrder ?? 0),
+    )
   }
 
   const result: GroupedCommands[] = []
@@ -397,11 +411,6 @@ function CommandChordItem({
       </kbd>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">{continuation.label}</span>
-        {continuation.commandId && (
-          <span className="text-foreground-alt/60 truncate font-mono text-xs">
-            {continuation.commandId}
-          </span>
-        )}
       </span>
       {continuation.conflict && (
         <CommandShortcut variant="warning">Conflict</CommandShortcut>
@@ -423,18 +432,17 @@ function countLabel(count: number, singular: string, plural: string): string {
 // palettePlaceholder describes what the palette input accepts. A command that
 // lists sub-items takes the input as its own search.
 function palettePlaceholder(
-  mode: PaletteMode,
   subItemCommand: ReturnType<typeof findActiveCommand>,
 ): string {
   if (subItemCommand) {
     return `Search ${subItemCommand.command?.label ?? ''}...`
   }
-  if (mode === 'chord') return 'Type a chord, /, or a command name...'
   return 'Type a command or search...'
 }
 
 // paletteResultSummary summarizes the visible results. A null subItemCount or
-// chordCount means the palette is not listing sub-items or chords.
+// chordCount means the palette is not listing sub-items or the next keys of a
+// key sequence.
 function paletteResultSummary({
   subItemCount,
   chordCount,
@@ -448,7 +456,9 @@ function paletteResultSummary({
 }): string {
   if (subItemCount !== null) return countLabel(subItemCount, 'item', 'items')
   if (chordCount !== null) {
-    return `${countLabel(chordCount, 'chord', 'chords')} · ${totalCommandCount} commands`
+    const total = countLabel(totalCommandCount, 'command', 'commands')
+    if (chordCount === 0) return total
+    return `${countLabel(chordCount, 'key', 'keys')} · ${total}`
   }
   return countLabel(visibleCommandCount, 'match', 'matches')
 }
@@ -550,7 +560,7 @@ function useCommandPaletteController() {
   }, [openMergedPalette, registerOpenCommand])
 
   useCommand({
-    commandId: 'spacewave.view.palette',
+    commandId: paletteCommandId,
     label: 'Command Palette',
     defaultBindings: [
       {
@@ -756,7 +766,7 @@ function useCommandPaletteController() {
   const activeSubItemCommand = subItemCommandId
     ? findActiveCommand(commands, subItemCommandId)
     : undefined
-  const placeholder = palettePlaceholder(paletteMode, activeSubItemCommand)
+  const placeholder = palettePlaceholder(activeSubItemCommand)
   const inputValue = subItemCommandId ? subQuery : query
   const inputChange = subItemCommandId ? setSubQuery : handlePaletteQueryChange
   const resultSummary = paletteResultSummary({
@@ -841,9 +851,14 @@ export function CommandPalette() {
           <span className="truncate">
             {subItemCommandId
               ? activeSubItemCommand?.command?.label
-              : paletteMode === 'chord'
-                ? `Key sequence · ${formatKeySteps(chordPath)}`
-                : 'Filtering'}
+              : paletteMode === 'filter'
+                ? 'Filtering'
+                : chordContinuations.length > 0 &&
+                  `After ${formatKeySteps(
+                    chordPath.map((step) =>
+                      step === 'Leader' ? bindingGraph.leaderCombo : step,
+                    ),
+                  )}`}
           </span>
         </div>
         <CommandList
@@ -889,12 +904,9 @@ export function CommandPalette() {
           ) : (
             <>
               <CommandEmpty>No commands found.</CommandEmpty>
-              <CommandGroup
-                variant="palette"
-                heading={`${paletteMode === 'chord' ? 'Chord' : 'Filter'} mode`}
-              >
-                {paletteMode === 'chord' &&
-                  chordContinuations.map((continuation) => (
+              {paletteMode === 'chord' && chordContinuations.length > 0 && (
+                <CommandGroup variant="palette" heading="Next key">
+                  {chordContinuations.map((continuation) => (
                     <CommandChordItem
                       key={`${continuation.key}:${
                         continuation.commandId ?? 'branch'
@@ -903,7 +915,8 @@ export function CommandPalette() {
                       onSelect={selectChordContinuation}
                     />
                   ))}
-              </CommandGroup>
+                </CommandGroup>
+              )}
               {filteredGrouped.map((g) => (
                 <CommandGroup key={g.group} variant="palette" heading={g.group}>
                   {g.commands.map((cmd) => {
@@ -933,13 +946,17 @@ export function CommandPalette() {
 function continuationsFromNode(
   node: KeybindingSequenceNode,
 ): ChordContinuation[] {
-  return [...node.children.entries()].map(([key, child]) => ({
-    key,
-    label: chordLabel(key, child),
-    commandId: child.bindings[0]?.commandId,
-    conflict: child.conflicts.length > 0,
-    node: child,
-  }))
+  return [...node.children.entries()].flatMap(([key, child]) => {
+    const commandId = child.bindings[0]?.commandId
+    if (commandId === paletteCommandId) return []
+    return {
+      key,
+      label: chordLabel(key, child),
+      commandId,
+      conflict: child.conflicts.length > 0,
+      node: child,
+    }
+  })
 }
 
 function chordLabel(key: string, node: KeybindingSequenceNode): string {

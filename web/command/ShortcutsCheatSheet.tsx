@@ -115,10 +115,10 @@ export function ShortcutsCheatSheet({
                       key={entry.commandId}
                       className="border-foreground/6 flex min-h-8 break-inside-avoid items-center justify-between gap-3 border-b py-1"
                     >
-                      <span className="min-w-0 truncate text-sm">
+                      <span className="max-w-3/5 shrink-0 text-sm">
                         {entry.label}
                       </span>
-                      <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="flex flex-wrap items-center justify-end gap-1.5">
                         {entry.bindings.map((binding) => (
                           <Shortcut
                             key={binding.bindingId}

@@ -307,9 +307,9 @@ describe('CommandPalette', () => {
     mockCommands = [
       {
         command: {
-          commandId: 'spacewave.view.palette',
-          label: 'Command Palette',
-          menuPath: 'View/Command Palette',
+          commandId: 'spacewave.view.search',
+          label: 'Search',
+          menuPath: 'View/Search',
           defaultBindings: [
             {
               id: 'palette',
@@ -344,7 +344,7 @@ describe('CommandPalette', () => {
     const view = render(<CommandPalette />)
     act(() => paletteHandler?.())
 
-    expect(view.getByText('Command Palette')).toBeTruthy()
+    expect(view.getByText('Search')).toBeTruthy()
     expect(
       view.getByText(textContentMatches('⌘K anywhere', 'Ctrl+K anywhere')),
     ).toBeTruthy()
@@ -589,7 +589,7 @@ describe('CommandPalette', () => {
       fireEvent.keyDown(input, { key: 'f' })
     })
 
-    expect(view.getByText('Chord mode')).toBeTruthy()
+    expect(view.getByText('Next key')).toBeTruthy()
     expect(view.getByLabelText('Command search')).toHaveProperty('value', '')
     expect(mockInvokeCommand).not.toHaveBeenCalled()
   })
@@ -623,7 +623,7 @@ describe('CommandPalette', () => {
       })
     })
 
-    expect(slashView.getByText('Filter mode')).toBeTruthy()
+    expect(slashView.getByText('Filtering')).toBeTruthy()
     expect(slashView.getByLabelText('Command search')).toHaveProperty(
       'value',
       '',
@@ -638,7 +638,7 @@ describe('CommandPalette', () => {
       })
     })
 
-    expect(printableView.getByText('Filter mode')).toBeTruthy()
+    expect(printableView.getByText('Filtering')).toBeTruthy()
     expect(printableView.getByLabelText('Command search')).toHaveProperty(
       'value',
       'z',
@@ -673,13 +673,13 @@ describe('CommandPalette', () => {
     act(() => {
       fireEvent.keyDown(input, { key: 'z' })
     })
-    expect(view.getByText('Filter mode')).toBeTruthy()
+    expect(view.getByText('Filtering')).toBeTruthy()
 
     act(() => {
       fireEvent.change(input, { target: { value: '' } })
     })
 
-    expect(view.getByText('Chord mode')).toBeTruthy()
+    expect(view.getByText('Next key')).toBeTruthy()
   })
 
   it('lets native select-all delete clear the whole filter query', () => {
@@ -694,7 +694,7 @@ describe('CommandPalette', () => {
       fireEvent.change(input, { target: { value: 'abc' } })
     })
     expect(input.value).toBe('abc')
-    expect(view.getByText('Filter mode')).toBeTruthy()
+    expect(view.getByText('Filtering')).toBeTruthy()
 
     // Select-all must not be intercepted by the palette, so the native input
     // performs the selection.
@@ -715,7 +715,7 @@ describe('CommandPalette', () => {
       fireEvent.change(input, { target: { value: '' } })
     })
     expect(input.value).toBe('')
-    expect(view.getByText('Chord mode')).toBeTruthy()
+    expect(view.queryByText('Filtering')).toBeNull()
   })
 
   it('waits for the next chord key before dispatching', () => {

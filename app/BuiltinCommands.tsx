@@ -107,7 +107,7 @@ export function BuiltinCommands() {
   useCommand({
     commandId: 'spacewave.shell.reset-tabs',
     label: 'Reset Shell Tabs',
-    description: 'Replace the shared Shell Tab inventory with a fresh Home tab',
+    description: 'Close every tab and open Home',
     menuPath: 'View/Reset Shell Tabs',
     menuGroup: 20,
     menuOrder: 4,
