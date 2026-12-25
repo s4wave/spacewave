@@ -144,11 +144,11 @@ function useGitRepoController({
     spaceCtx?.spaceId,
     objectKey,
   )
-  const repoInfo = repoInfoResource.value
+  const tipCommit = tipCommitResource.value
   const [side, setSide] = useState<ViewerSideState>('open')
   const facts: ReactNode =
-    repoInfo?.headCommitHash || cloneAddress ? (
-      <GitRepoFacts info={repoInfo} cloneAddress={cloneAddress} />
+    tipCommit || cloneAddress ? (
+      <GitRepoFacts commit={tipCommit} cloneAddress={cloneAddress} />
     ) : undefined
 
   // The ref bar shows the tip commit and links to its views.

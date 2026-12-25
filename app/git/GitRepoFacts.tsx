@@ -1,5 +1,5 @@
 import { RepoTypeID } from '@go/github.com/s4wave/spacewave/db/git/block/git_typeid.pb.js'
-import type { GetRepoInfoResponse } from '@s4wave/sdk/git/repo.pb.js'
+import type { CommitInfo } from '@s4wave/sdk/git/repo.pb.js'
 import type { GetWorktreeInfoResponse } from '@s4wave/sdk/git/worktree.pb.js'
 import { ObjectLink } from '@s4wave/web/object/ObjectLink.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -21,27 +21,27 @@ export function GitCloneFact({ address }: { address: string }) {
 
 // GitRepoFactsProps configures GitRepoFacts.
 interface GitRepoFactsProps {
-  // info is the repository's info, or null while the info loads.
-  info: GetRepoInfoResponse | null | undefined
+  // commit is the viewed branch's or commit page's commit, or null while it
+  // loads.
+  commit: CommitInfo | null | undefined
   // cloneAddress is the address from gitCloneAddress, or null.
   cloneAddress: string | null
 }
 
 /**
  * GitRepoFacts lists a repository's facts for its side column and Details:
- * Commit, the commit the default branch points to with its subject under
- * it, and Clone.
+ * Commit, the viewed commit with its subject under it, and Clone.
  */
-export function GitRepoFacts({ info, cloneAddress }: GitRepoFactsProps) {
-  // Take the subject from the last commit when HEAD resolves to that commit.
-  const head = info?.headCommitHash
-  const last = info?.lastCommit
-  const subject =
-    last?.hash === head ? last?.message?.split('\n', 1)[0] : undefined
-
+export function GitRepoFacts({ commit, cloneAddress }: GitRepoFactsProps) {
   return (
     <>
-      {head ? <FactRow label="Commit" value={head} sub={subject} /> : null}
+      {commit?.hash ? (
+        <FactRow
+          label="Commit"
+          value={commit.hash}
+          sub={commit.message?.split('\n', 1)[0]}
+        />
+      ) : null}
       {cloneAddress ? <GitCloneFact address={cloneAddress} /> : null}
     </>
   )

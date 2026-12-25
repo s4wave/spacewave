@@ -1,4 +1,4 @@
-import type { GetRepoInfoResponse } from '@s4wave/sdk/git/repo.pb.js'
+import type { CommitInfo } from '@s4wave/sdk/git/repo.pb.js'
 import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { GitCloneAction, GitRepoFacts } from '@s4wave/app/git/GitRepoFacts.js'
@@ -11,16 +11,10 @@ import {
 const address =
   'spacewave:///u/1/so/01kq8n3x7w2c9vd4h6tbe5yzrm/-/repos/spacewave'
 
-// head is the commit HEAD references, with a subject that fills a narrow
-// column.
-const head = '1f3067e4c9d2a8b7e6f5a4b3c2d1e0f9a8b7c6d5'
-const info: GetRepoInfoResponse = {
-  headRef: 'refs/heads/master',
-  headCommitHash: head,
-  lastCommit: {
-    hash: head,
-    message: 'web/object: show a viewer facts in a side column\n\nBody.',
-  },
+// commit is the viewed commit, with a subject that fills a narrow column.
+const commit: CommitInfo = {
+  hash: '1f3067e4c9d2a8b7e6f5a4b3c2d1e0f9a8b7c6d5',
+  message: 'web/object: show a viewer facts in a side column\n\nBody.',
 }
 
 // noop stands in for the toolbar's navigation.
@@ -64,7 +58,7 @@ export function GitSideDebug() {
   }
 
   // The other states frame a README body beside or under the facts.
-  const facts = <GitRepoFacts info={info} cloneAddress={address} />
+  const facts = <GitRepoFacts commit={commit} cloneAddress={address} />
   const log = state === 'log'
   return (
     <div className="bg-background-primary viewer-pane h-full w-full">
