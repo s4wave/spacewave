@@ -16,6 +16,7 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/csync"
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
@@ -571,13 +572,20 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 		}
 	}
 	records := []*sobject.SOOperation{held[0], delivered[0], held[1]}
-	offer, err := recordHashes(held)
-	if err != nil {
-		t.Fatal(err)
+	hashes := func(ops []*sobject.SOOperation) [][]byte {
+		out := make([][]byte, len(ops))
+		for i, op := range ops {
+			hash, err := sobject_stateindex.RecordHash(op)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[i] = hash[:]
+		}
+		return out
 	}
-	kept, runs, err := omitHeld(records, offer)
-	if err != nil || len(kept) != 1 || len(runs) != 2 {
-		t.Fatalf("omitHeld kept %d in %d runs: %v", len(kept), len(runs), err)
+	kept, runs := omitHeld(records, hashes(records), hashes(held))
+	if len(kept) != 1 || len(runs) != 2 {
+		t.Fatalf("omitHeld kept %d in %d runs", len(kept), len(runs))
 	}
 	runs[1].Offer = 0
 	swapped, err := restoreHeld(kept, runs, held)

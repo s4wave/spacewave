@@ -97,7 +97,8 @@ func BenchmarkIndexAfterWrite(b *testing.B) {
 
 // BenchmarkSnapshotCatchup measures both ends of one catch-up under
 // SyncProtocolID for a receiver one operation behind: the receiver offers the
-// records it holds, and the sender omits them from its snapshot.
+// records it holds, and the sender omits them from its snapshot. Each side has
+// indexed its state already, as for every stream after the first.
 func BenchmarkSnapshotCatchup(b *testing.B) {
 	for _, n := range []int{100, 1000, 10000} {
 		b.Run("ops="+strconv.Itoa(n), func(b *testing.B) {
@@ -107,12 +108,15 @@ func BenchmarkSnapshotCatchup(b *testing.B) {
 			host, _ := newMemHost("bench", next)
 			defer host.ClearContext()
 			s := NewSOSync(gateLogger(), nil, nil, "bench", local, nil, host, nopPeerObserver{})
+			receiver := NewSOSync(gateLogger(), nil, nil, "bench", local, nil, host, nopPeerObserver{})
 			b.ReportAllocs()
 			for b.Loop() {
 				request := &SOSyncHistoryRequest{Revision: 1, BaseHash: held.GetConfig().GetConfigChainHash()}
-				if err := offerHeld(held, request); err != nil {
+				index, err := receiver.stateIndex(held)
+				if err != nil {
 					b.Fatal(err)
 				}
+				offerHeld(index, request)
 				response, err := s.prepareResponse(b.Context(), next, request, true)
 				if err != nil {
 					b.Fatal(err)

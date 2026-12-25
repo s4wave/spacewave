@@ -93,8 +93,9 @@ type SOSync struct {
 	// digest memoizes the sync digest of the latest watched state for every
 	// stream under SyncProtocolID.
 	digest stateMemo[[]byte]
-	// index memoizes the index of the latest watched state for every stream
-	// under TransferProtocolID.
+	// index memoizes the index of the latest watched state for every stream:
+	// the pieces of TransferProtocolID and the record hashes SyncProtocolID
+	// offers and omits.
 	index stateMemo[*sobject_stateindex.Index]
 	// staging holds the pieces fetched under TransferProtocolID and not yet
 	// imported, shared by every stream so a transfer resumes after its stream

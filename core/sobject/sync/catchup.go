@@ -657,7 +657,7 @@ func (x *syncExchange) advertise(current *sobject.SOState) error {
 		return err
 	}
 	if x.transfer {
-		index, err := x.sync.index.get(current, x.sync.buildIndex)
+		index, err := x.sync.stateIndex(current)
 		if err != nil {
 			return err
 		}
@@ -682,7 +682,7 @@ func (x *syncExchange) stateHash(state *sobject.SOState) ([]byte, error) {
 	if !x.transfer {
 		return x.sync.digest.get(state, func(_ []byte, state *sobject.SOState) ([]byte, error) { return syncStateHash(state) })
 	}
-	index, err := x.sync.index.get(state, x.sync.buildIndex)
+	index, err := x.sync.stateIndex(state)
 	if err != nil {
 		return nil, err
 	}
@@ -750,9 +750,11 @@ func (x *syncExchange) receive(ctx context.Context, le *logrus.Entry, current *s
 		// request offers the records current holds, so the snapshot omits
 		// them.
 		base, request := x.historyRequest(ctx, current, head)
-		if err := offerHeld(current, request); err != nil {
+		index, err := x.sync.stateIndex(current)
+		if err != nil {
 			return err
 		}
+		offerHeld(index, request)
 		var held *sobject.SOState
 		if request.Held.SizeVT() != 0 {
 			held = current
@@ -881,7 +883,7 @@ func (x *syncExchange) startTransfer(ctx context.Context, current *sobject.SOSta
 	// Walk the advertised state against current's index, within the head's
 	// original deadline.
 	base, request := x.historyRequest(ctx, current, head)
-	held, err := x.sync.index.get(current, x.sync.buildIndex)
+	held, err := x.sync.stateIndex(current)
 	if err != nil {
 		return err
 	}
@@ -1075,11 +1077,15 @@ func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, re
 	// Invitations are local capabilities. Peers do not import them. The
 	// records the receiver holds stay behind, referenced by index.
 	response.snapshot = &SOSyncSnapshot{Revision: request.GetRevision(), BaseHash: bytes.Clone(request.GetBaseHash())}
-	state = state.Clone()
-	state.Invites = nil
-	omitted := *state
-	if err := omitRequestHeld(&omitted, request, response.snapshot); err != nil {
-		return nil, err
+	whole := *state
+	whole.Invites = nil
+	omitted := whole
+	if held := request.GetHeld(); held.SizeVT() != 0 {
+		index, err := s.stateIndex(state)
+		if err != nil {
+			return nil, err
+		}
+		response.snapshot.Restore = omitRequestHeld(&omitted, index, held)
 	}
 	response.snapshot.SoState, err = omitted.MarshalVT()
 	if err != nil {
@@ -1088,9 +1094,9 @@ func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, re
 
 	// Send the whole state when the runs that put the omitted records back
 	// take as many bytes as the records: a run is larger than a small record.
-	if response.snapshot.Restore.SizeVT() != 0 && len(response.snapshot.SoState)+response.snapshot.Restore.SizeVT() >= state.SizeVT() {
+	if response.snapshot.Restore.SizeVT() != 0 && len(response.snapshot.SoState)+response.snapshot.Restore.SizeVT() >= whole.SizeVT() {
 		response.snapshot.Restore = nil
-		response.snapshot.SoState, err = state.MarshalVT()
+		response.snapshot.SoState, err = whole.MarshalVT()
 		if err != nil {
 			return nil, err
 		}
@@ -1174,9 +1180,9 @@ func syncStateHash(state *sobject.SOState) ([]byte, error) {
 
 	// Strip local capabilities and hash the remaining state. The digest never
 	// travels with the state, so a state larger than one frame still has one.
-	state = state.Clone()
-	state.Invites = nil
-	data, err := state.MarshalVT()
+	shared := *state
+	shared.Invites = nil
+	data, err := shared.MarshalVT()
 	if err != nil {
 		return nil, err
 	}

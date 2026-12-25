@@ -131,6 +131,12 @@ func nextIndex(last *sobject_stateindex.Index, state *sobject.SOState) (*sobject
 	return last.Next(state)
 }
 
+// stateIndex returns the index of state, building it only when state differs
+// from the last state asked for.
+func (s *SOSync) stateIndex(state *sobject.SOState) (*sobject_stateindex.Index, error) {
+	return s.index.get(state, s.buildIndex)
+}
+
 // buildIndex indexes state from last, the index of the last state asked for,
 // or nil before the first.
 func (s *SOSync) buildIndex(last *sobject_stateindex.Index, state *sobject.SOState) (*sobject_stateindex.Index, error) {

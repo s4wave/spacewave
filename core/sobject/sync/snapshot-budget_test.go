@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/core/sobject"
+	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
 	"github.com/s4wave/spacewave/net/crypto"
 )
 
@@ -73,7 +74,7 @@ func TestSnapshotHeldRunsNeverInflateTheFrame(t *testing.T) {
 	const soID = "snapshot-held-runs"
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
 	state := authenticationState(t, soID, owner, reader)
-	held := &sobject.SOState{}
+	held := &sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainSeqno: 1}}
 	for i := range 110_000 {
 		epoch := &sobject.SOKeyEpoch{Epoch: uint64(i)}
 		state.KeyEpochs = append(state.KeyEpochs, epoch)
@@ -82,9 +83,11 @@ func TestSnapshotHeldRunsNeverInflateTheFrame(t *testing.T) {
 		}
 	}
 	request := &SOSyncHistoryRequest{Revision: 1, BaseHash: state.GetConfig().GetConfigChainHash()}
-	if err := offerHeld(held, request); err != nil {
+	index, err := sobject_stateindex.Build(soID, held)
+	if err != nil {
 		t.Fatal(err)
 	}
+	offerHeld(index, request)
 	if request.Held.SizeVT() == 0 {
 		t.Fatal("the receiver offered nothing")
 	}
