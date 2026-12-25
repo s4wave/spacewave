@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	// maxErrno is the kernel's MAX_ERRNO, the largest error a reply can carry.
+	maxErrno = 4095
 	// WireMaxName matches S4FS_MAX_NAME in s4fs_proto.h.
 	WireMaxName = 256
 	// WireMaxPageData matches S4FS_MAX_PAGE_DATA in s4fs_proto.h (128 KiB).
@@ -84,8 +86,11 @@ func EncodeWireResponse(dst []byte, resp Response) error {
 	// Write the caller's request and its result.
 	binary.LittleEndian.PutUint64(dst[0:8], resp.ID)
 	binary.LittleEndian.PutUint64(dst[8:16], resp.Gen)
-	errVal := max(int32(resp.Err), 0)
-	binary.LittleEndian.PutUint32(dst[16:20], uint32(errVal))
+	errVal := resp.Err
+	if errVal < 0 || errVal > maxErrno {
+		errVal = ErrIO
+	}
+	binary.LittleEndian.PutUint32(dst[16:20], uint32(errVal)) //nolint:gosec // checked above
 	var flags uint32
 	if resp.Cacheable {
 		flags |= WireFlagCacheable

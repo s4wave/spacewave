@@ -73,6 +73,23 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 	}
 }
 
+// TestWireResponseKeepsErrors verifies that no error leaves as the 0 of a success,
+// and that the kernel gets only codes it knows.
+func TestWireResponseKeepsErrors(t *testing.T) {
+	buf := make([]byte, WireRespSize)
+	for code, want := range map[ErrCode]ErrCode{
+		ErrOK: ErrOK, ErrSTALE: ErrSTALE, maxErrno: maxErrno,
+		maxErrno + 1: ErrIO, -1: ErrIO, -ErrNOENT: ErrIO, -1 << 31: ErrIO,
+	} {
+		if err := EncodeWireResponse(buf, Response{Err: code}); err != nil {
+			t.Fatal(err)
+		}
+		if got := ErrCode(binary.LittleEndian.Uint32(buf[16:20])); got != want { //nolint:gosec // reads back what was written
+			t.Errorf("code %d left as %d, want %d", code, got, want)
+		}
+	}
+}
+
 // readWireDirents returns the names in a readdir reply and whether the
 // directory has more.
 func readWireDirents(frame []byte) ([]string, bool) {

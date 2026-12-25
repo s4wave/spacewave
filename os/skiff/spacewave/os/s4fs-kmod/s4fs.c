@@ -575,7 +575,13 @@ static void s4fs_complete(struct s4fs_channel *chan, const struct s4fs_resp *slo
 			call->len += n;
 		}
 	}
-	call->err = resp.err > 0 && resp.err <= MAX_ERRNO ? -resp.err : 0;
+	/* An error the kernel cannot return is still one. */
+	if (!resp.err)
+		call->err = 0;
+	else if (resp.err > 0 && resp.err <= MAX_ERRNO)
+		call->err = -resp.err;
+	else
+		call->err = -EIO;
 	complete(&call->done);
 }
 
