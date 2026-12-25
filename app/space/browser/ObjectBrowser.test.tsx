@@ -345,9 +345,9 @@ describe('ObjectBrowser', () => {
   it('renames an object key from the actions menu', async () => {
     renderBrowser()
     await openRow(/expand file system/i, /files/i)
-    fireEvent.click(screen.getByRole('button', { name: /rename key/i }))
+    fireEvent.click(screen.getByRole('button', { name: /rename/i }))
 
-    fireEvent.change(screen.getByLabelText('New object key'), {
+    fireEvent.change(screen.getByLabelText('Folder and name'), {
       target: { value: 'files-main' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
@@ -370,8 +370,8 @@ describe('ObjectBrowser', () => {
       settings: { indexPath: 'repo-1/workdir', pluginIds: ['spacewave-app'] },
     })
     await openRow(/expand git repository/i, 'Repo 1')
-    fireEvent.click(screen.getByRole('button', { name: /rename key/i }))
-    fireEvent.change(screen.getByLabelText('New object key'), {
+    fireEvent.click(screen.getByRole('button', { name: /rename/i }))
+    fireEvent.change(screen.getByLabelText('Folder and name'), {
       target: { value: 'myrepo' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))

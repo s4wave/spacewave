@@ -1,6 +1,5 @@
 import { useId } from 'react'
 import {
-  LuArrowRight,
   LuCheck,
   LuCopy,
   LuExternalLink,
@@ -92,7 +91,6 @@ export function ObjectActionsMenu({
           ) : null}
           {state.step === 'rename' ? (
             <RenameForm
-              objectKey={state.objectKey}
               draft={state.draft}
               saving={state.saving}
               onEdit={(draft) => dispatch({ type: 'edit', draft })}
@@ -161,7 +159,7 @@ function ActionsList({
         onClick={() => dispatch({ type: 'ask', step: 'rename' })}
       >
         <LuPencil className="size-3.5" />
-        Rename key
+        Rename
       </DropdownMenuItem>
       {objectKey !== writes.indexPath ? (
         <DropdownMenuItem
@@ -195,14 +193,12 @@ function ActionsList({
 
 // RenameForm edits an object's key. Enter saves and Escape cancels.
 function RenameForm({
-  objectKey,
   draft,
   saving,
   onEdit,
   onCancel,
   onSave,
 }: {
-  objectKey: string
   draft: string
   saving: boolean
   onEdit: (draft: string) => void
@@ -218,23 +214,16 @@ function RenameForm({
             <LuPencil className="text-brand size-3" />
           </span>
           <div className="text-foreground text-xs font-medium tracking-tight select-none">
-            Rename key
+            Rename
           </div>
         </div>
         <div className="space-y-3 p-3.5">
-          <div className="text-foreground-alt flex items-center gap-2 text-xs">
-            <span className="border-foreground/6 bg-background/20 min-w-0 truncate rounded-md border px-2 py-1 font-mono">
-              {objectKey}
-            </span>
-            <LuArrowRight className="size-3 shrink-0" />
-            <span className="shrink-0">new key</span>
-          </div>
           <div className="space-y-2">
             <label
               htmlFor={inputId}
               className="text-foreground text-xs font-medium select-none"
             >
-              New object key
+              Folder and name
             </label>
             <Input
               ref={(node) => node?.focus()}
@@ -249,7 +238,7 @@ function RenameForm({
               variant="configMono"
             />
             <p className="text-foreground-alt text-xs">
-              Keys below it move with it.
+              Objects inside it move with it.
             </p>
           </div>
         </div>
