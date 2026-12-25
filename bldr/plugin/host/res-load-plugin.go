@@ -49,6 +49,13 @@ func (r *LoadPluginResolver) Resolve(ctx context.Context, handler directive.Reso
 	var current bldr_plugin.PluginLoadState
 	for {
 		next, err := stateCtr.WaitValueChange(ctx, current, nil)
+
+		// Stop reporting idle before withdrawing a published plugin, so a
+		// lookup that joins between the calls waits for the next state instead
+		// of finding an idle directive without the plugin.
+		if handler.CountValues(false) != 0 {
+			handler.MarkIdle(false)
+		}
 		_ = handler.ClearValues()
 		if err != nil {
 			return err
