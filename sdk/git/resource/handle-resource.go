@@ -467,7 +467,7 @@ func (r *GitRepoResource) GetDiffStat(ctx context.Context, req *s4wave_git.GetDi
 		nil, nil, nil,
 		func(repo *git.Repository) error {
 			// Compute the patch between the requested revisions.
-			patch, err := diffRefs(repo, refA, refB)
+			patch, err := diffRefs(ctx, repo, refA, refB)
 			if err != nil {
 				return err
 			}
@@ -513,7 +513,7 @@ func (r *GitRepoResource) GetDiffPatch(ctx context.Context, req *s4wave_git.GetD
 		nil, nil, nil,
 		func(repo *git.Repository) error {
 			// Compute the patch and bound its response size.
-			patch, err := diffRefs(repo, refA, refB)
+			patch, err := diffRefs(ctx, repo, refA, refB)
 			if err != nil {
 				return err
 			}
@@ -531,30 +531,54 @@ func (r *GitRepoResource) GetDiffPatch(ctx context.Context, req *s4wave_git.GetD
 	return resp, nil
 }
 
-func diffRefs(repo *git.Repository, refA, refB string) (*object.Patch, error) {
-	// Resolve the first revision as the source commit for the patch.
+// diffRefs returns the patch from refA to refB. Without refB, it returns what
+// the commit at refA changed: the patch from its first parent, or from an empty
+// tree when it has none.
+func diffRefs(ctx context.Context, repo *git.Repository, refA, refB string) (*object.Patch, error) {
+	// Resolve the first revision.
 	commitA, err := resolveRefToCommitObject(repo, refA)
 	if err != nil {
 		return nil, errors.Wrap(err, "resolve ref_a")
 	}
 
-	// Resolve the second revision or use the source commit parent.
-	var commitB *object.Commit
-	if refB != "" {
-		commitB, err = resolveRefToCommitObject(repo, refB)
+	// Order the two sides so the patch reads from the older to the newer.
+	var from, to *object.Commit
+	switch {
+	case refB != "":
+		from = commitA
+		to, err = resolveRefToCommitObject(repo, refB)
 		if err != nil {
 			return nil, errors.Wrap(err, "resolve ref_b")
 		}
-	}
-	if refB == "" && len(commitA.ParentHashes) > 0 {
-		commitB, err = repo.CommitObject(commitA.ParentHashes[0])
+	case len(commitA.ParentHashes) > 0:
+		from, err = repo.CommitObject(commitA.ParentHashes[0])
 		if err != nil {
 			return nil, errors.Wrap(err, "parent commit")
 		}
+		to = commitA
+	default:
+		to = commitA
 	}
 
-	// Compute the patch between the resolved commits.
-	patch, err := commitA.Patch(commitB)
+	// Load the trees, leaving the older one nil for a commit without a parent.
+	var fromTree *object.Tree
+	if from != nil {
+		fromTree, err = from.Tree()
+		if err != nil {
+			return nil, errors.Wrap(err, "from tree")
+		}
+	}
+	toTree, err := to.Tree()
+	if err != nil {
+		return nil, errors.Wrap(err, "to tree")
+	}
+
+	// Compute the patch between the trees.
+	changes, err := object.DiffTreeWithOptions(ctx, fromTree, toTree, object.DefaultDiffTreeOptions)
+	if err != nil {
+		return nil, errors.Wrap(err, "diff trees")
+	}
+	patch, err := changes.Patch()
 	if err != nil {
 		return nil, errors.Wrap(err, "compute patch")
 	}
