@@ -14,6 +14,7 @@ package keyedview
 
 import (
 	"encoding/binary"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -50,29 +51,19 @@ func Build[T Record](scope string, records map[string]T) (*View, error) {
 		}
 		view.digests[key] = xxhash.Sum64(data)
 	}
-	view.name()
+	view.name(slices.Sorted(maps.Keys(view.digests)))
 	return view, nil
 }
 
-// name sets the View's version from its scope, keys and digests.
-func (v *View) name() {
-	// Compute the view's version from its scope, keys and digests, in key
-	// order.
-	scope := v.scope
-	keys := slices.Sorted(func(yield func(string) bool) {
-		for key := range v.digests {
-			if !yield(key) {
-				return
-			}
-		}
-	})
-
+// name sets the View's version from its scope, keys and digests. keys lists
+// every key of the View in order.
+func (v *View) name(keys []string) {
 	// Hash length-delimited names so scope/key boundaries cannot alias.
 	sum := xxhash.New()
 	var digest [8]byte
-	binary.LittleEndian.PutUint64(digest[:], uint64(len(scope)))
+	binary.LittleEndian.PutUint64(digest[:], uint64(len(v.scope)))
 	_, _ = sum.Write(digest[:])
-	_, _ = sum.WriteString(scope)
+	_, _ = sum.WriteString(v.scope)
 	for _, key := range keys {
 		binary.LittleEndian.PutUint64(digest[:], uint64(len(key)))
 		_, _ = sum.Write(digest[:])

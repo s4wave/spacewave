@@ -1,6 +1,7 @@
 package keyedview
 
 import (
+	"errors"
 	"maps"
 	"strconv"
 	"testing"
@@ -100,4 +101,58 @@ func TestBuilderHashesChangedRecords(t *testing.T) {
 	if one.Version == two.Version {
 		t.Fatal("scope/key boundary alias reused a version")
 	}
+}
+
+// TestBuilderNamesChangedKeySets checks that a Builder names each view as a
+// full build does while keys come, go and are swapped at an equal count, after
+// a failed build, and once the view empties.
+func TestBuilderNamesChangedKeySets(t *testing.T) {
+	// Name a view of the listed keys through the Builder and a full build.
+	var builder Builder
+	var encodes int
+	held := make(map[string]Record)
+	check := func(keys ...string) {
+		t.Helper()
+		records := make(map[string]Record, len(keys))
+		for _, key := range keys {
+			if held[key] == nil {
+				held[key] = &countedRecord{data: key, encodes: &encodes}
+			}
+			records[key] = held[key]
+		}
+		got, err := builder.Build("scope", records)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := Build("scope", records)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Version != want.Version {
+			t.Fatalf("keys %v: version %s, want %s", keys, got.Version, want.Version)
+		}
+	}
+
+	// Add, repeat, swap, remove and add keys.
+	check("b", "d")
+	check("b", "d")
+	check("a", "d")
+	check("d")
+	check("c", "d", "a", "b")
+
+	// A failed build leaves the next one correct.
+	if _, err := builder.Build("scope", map[string]Record{"z": failingRecord{}, "a": held["a"]}); err == nil {
+		t.Fatal("a record that does not encode built a view")
+	}
+	check("a", "b", "c", "e")
+	check()
+	check("a")
+}
+
+// failingRecord is a record that does not encode.
+type failingRecord struct{}
+
+// MarshalVT fails.
+func (failingRecord) MarshalVT() ([]byte, error) {
+	return nil, errors.New("record does not encode")
 }
