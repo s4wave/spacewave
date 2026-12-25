@@ -223,29 +223,36 @@ func iterateQuadResults(ctx context.Context, h CayleyHandle, it iterator.Scanner
 // only costs memory.
 func NewReadOperationCayleyHandle(h CayleyHandle) CayleyHandle {
 	return &cachedCayleyHandle{
-		CayleyHandle:        h,
-		valueRefs:           make(map[string]graph.Ref),
-		valueRefFound:       make(map[string]bool),
-		names:               make(map[any]quad.Value),
-		nameFound:           make(map[any]bool),
-		quadIteratorSizes:   make(map[quadIteratorSizeKey]refs.Size),
-		quadIteratorErrors:  make(map[quadIteratorSizeKey]error),
-		quadDirections:      make(map[quadDirectionKey]graph.Ref),
-		quadDirectionErrors: make(map[quadDirectionKey]error),
+		CayleyHandle:      h,
+		valueRefs:         make(map[string]graph.Ref),
+		names:             make(map[any]quad.Value),
+		quadIteratorSizes: make(map[quadIteratorSizeKey]cachedLookup[refs.Size]),
+		quadDirections:    make(map[quadDirectionKey]cachedLookup[graph.Ref]),
 	}
 }
 
+// cachedCayleyHandle answers repeated lookups of one read operation from the
+// first answer. One read operation uses it at a time.
 type cachedCayleyHandle struct {
 	CayleyHandle
 
-	valueRefs           map[string]graph.Ref
-	valueRefFound       map[string]bool
-	names               map[any]quad.Value
-	nameFound           map[any]bool
-	quadIteratorSizes   map[quadIteratorSizeKey]refs.Size
-	quadIteratorErrors  map[quadIteratorSizeKey]error
-	quadDirections      map[quadDirectionKey]graph.Ref
-	quadDirectionErrors map[quadDirectionKey]error
+	// valueRefs maps a value's text to its ref, nil when the graph lacks it.
+	// A failed lookup is not kept.
+	valueRefs map[string]graph.Ref
+	// names maps a ref's key to its value. A failed lookup is not kept.
+	names map[any]quad.Value
+	// quadIteratorSizes keeps each size lookup, failed ones included.
+	quadIteratorSizes map[quadIteratorSizeKey]cachedLookup[refs.Size]
+	// quadDirections keeps each direction lookup, failed ones included.
+	quadDirections map[quadDirectionKey]cachedLookup[graph.Ref]
+}
+
+// cachedLookup is the kept outcome of a lookup.
+type cachedLookup[T any] struct {
+	// value is the lookup's result.
+	value T
+	// err is the lookup's error, or nil.
+	err error
 }
 
 type quadIteratorSizeKey struct {
@@ -264,8 +271,8 @@ func (h *cachedCayleyHandle) ValueOf(ctx context.Context, val quad.Value) (graph
 		return nil, err
 	}
 	key := graphValueCacheKey(val)
-	if h.valueRefFound[key] {
-		return h.valueRefs[key], nil
+	if ref, ok := h.valueRefs[key]; ok {
+		return ref, nil
 	}
 	ref, err := h.CayleyHandle.ValueOf(ctx, val)
 	if err != nil {
@@ -273,7 +280,6 @@ func (h *cachedCayleyHandle) ValueOf(ctx context.Context, val quad.Value) (graph
 	}
 
 	// Retain the resolved graph value reference for subsequent reads.
-	h.valueRefFound[key] = true
 	h.valueRefs[key] = ref
 	return ref, nil
 }
@@ -284,8 +290,8 @@ func (h *cachedCayleyHandle) NameOf(ctx context.Context, ref graph.Ref) (quad.Va
 		return nil, err
 	}
 	key := graphRefCacheKey(ref)
-	if h.nameFound[key] {
-		return h.names[key], nil
+	if val, ok := h.names[key]; ok {
+		return val, nil
 	}
 	val, err := h.CayleyHandle.NameOf(ctx, ref)
 	if err != nil {
@@ -293,7 +299,6 @@ func (h *cachedCayleyHandle) NameOf(ctx context.Context, ref graph.Ref) (quad.Va
 	}
 
 	// Retain the resolved graph name for subsequent reads.
-	h.nameFound[key] = true
 	h.names[key] = val
 	return val, nil
 }
@@ -305,11 +310,10 @@ func (h *cachedCayleyHandle) QuadIteratorSize(ctx context.Context, dir quad.Dire
 	}
 	key := quadIteratorSizeKey{dir: dir, ref: graphRefCacheKey(ref)}
 	if size, ok := h.quadIteratorSizes[key]; ok {
-		return size, h.quadIteratorErrors[key]
+		return size.value, size.err
 	}
 	size, err := h.CayleyHandle.QuadIteratorSize(ctx, dir, ref)
-	h.quadIteratorSizes[key] = size
-	h.quadIteratorErrors[key] = err
+	h.quadIteratorSizes[key] = cachedLookup[refs.Size]{value: size, err: err}
 	return size, err
 }
 
@@ -356,11 +360,10 @@ func (h *cachedCayleyHandle) QuadDirection(ctx context.Context, ref graph.Ref, d
 	}
 	key := quadDirectionKey{ref: graphRefCacheKey(ref), dir: dir}
 	if out, ok := h.quadDirections[key]; ok {
-		return out, h.quadDirectionErrors[key]
+		return out.value, out.err
 	}
 	out, err := h.CayleyHandle.QuadDirection(ctx, ref, dir)
-	h.quadDirections[key] = out
-	h.quadDirectionErrors[key] = err
+	h.quadDirections[key] = cachedLookup[graph.Ref]{value: out, err: err}
 	return out, err
 }
 

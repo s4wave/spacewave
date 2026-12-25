@@ -2,6 +2,7 @@ package world
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aperturerobotics/cayley/graph"
@@ -154,5 +155,71 @@ func TestQuadEqualIgnoresLabel(t *testing.T) {
 		if QuadEqual(q, other) {
 			t.Errorf("quads with another %s are equal", dir)
 		}
+	}
+}
+
+// missingCayleyStore answers every lookup with nothing, and fails its size and
+// direction lookups, counting each.
+type missingCayleyStore struct {
+	CayleyHandle
+
+	// calls counts the lookups that reached the store.
+	calls int
+	// err fails the size and direction lookups.
+	err error
+}
+
+// ValueOf reports that the graph lacks the value.
+func (s *missingCayleyStore) ValueOf(context.Context, quad.Value) (graph.Ref, error) {
+	s.calls++
+	return nil, nil
+}
+
+// NameOf reports that the ref has no name.
+func (s *missingCayleyStore) NameOf(context.Context, graph.Ref) (quad.Value, error) {
+	s.calls++
+	return nil, nil
+}
+
+// QuadIteratorSize fails.
+func (s *missingCayleyStore) QuadIteratorSize(context.Context, quad.Direction, graph.Ref) (refs.Size, error) {
+	s.calls++
+	return refs.Size{}, s.err
+}
+
+// QuadDirection fails.
+func (s *missingCayleyStore) QuadDirection(context.Context, graph.Ref, quad.Direction) (graph.Ref, error) {
+	s.calls++
+	return nil, s.err
+}
+
+// TestReadOperationCayleyHandleKeepsMisses checks that a missing value or name
+// and a failed size or direction are kept like any other answer.
+func TestReadOperationCayleyHandleKeepsMisses(t *testing.T) {
+	// Wrap a store that has nothing.
+	ctx := t.Context()
+	store := &missingCayleyStore{err: errors.New("lookup failed")}
+	handle := NewReadOperationCayleyHandle(store)
+	ref := testGraphRef("ref")
+
+	// Ask each question twice.
+	for range 2 {
+		if got, err := handle.ValueOf(ctx, quad.IRI("a")); got != nil || err != nil {
+			t.Fatalf("ValueOf = %v, %v, want nothing", got, err)
+		}
+		if got, err := handle.NameOf(ctx, ref); got != nil || err != nil {
+			t.Fatalf("NameOf = %v, %v, want nothing", got, err)
+		}
+		if _, err := handle.QuadIteratorSize(ctx, quad.Subject, ref); !errors.Is(err, store.err) {
+			t.Fatalf("QuadIteratorSize error = %v, want the store's", err)
+		}
+		if _, err := handle.QuadDirection(ctx, ref, quad.Subject); !errors.Is(err, store.err) {
+			t.Fatalf("QuadDirection error = %v, want the store's", err)
+		}
+	}
+
+	// Each question reached the store once.
+	if store.calls != 4 {
+		t.Fatalf("store answered %d lookups, want 4", store.calls)
 	}
 }
