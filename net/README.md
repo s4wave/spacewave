@@ -90,7 +90,7 @@ bifrost daemon \
   --write-config \
   --hold-open-links \
   --pubsub floodsub  \
-  --api-listen :5110 \
+  --api-listen 127.0.0.1:5110 \
   --udp-listen :5112
 ```
 
@@ -238,7 +238,7 @@ between a local port and a remote peer port, similar to SSH port forwarding:
   ./bifrost daemon \
             --udp-listen :5001 \
             --udp-peers "PEER-ID-HERE@127.0.0.1:5000" \
-            --api-listen ":5112"
+            --api-listen "127.0.0.1:5112"
 
   # tell it to listen on port 8082 and forward to the other peer.
   # try browsing to http://localhost:8082
