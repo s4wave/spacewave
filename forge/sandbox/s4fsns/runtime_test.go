@@ -150,6 +150,9 @@ func TestS4fsNsRealDeviceIfPresent(t *testing.T) {
 	if _, err := os.Stat("/dev/s4fs"); err != nil {
 		t.Skipf("/dev/s4fs not present on host (%v); CoW overlay protocol covered by os/container tests", err)
 	}
+	if os.Getuid() != 0 {
+		t.Skip("needs root")
+	}
 
 	// Build a minimal tar root cursor and attempt a start/stop cycle.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
