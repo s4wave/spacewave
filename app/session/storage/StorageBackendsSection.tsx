@@ -30,11 +30,11 @@ export function StorageBackendsSection() {
   return (
     <div data-testid="storage-backends">
       <SettingsSection
-        title="Your buckets"
+        title="Where new Spaces are stored"
         description={
           defaultName
-            ? `New Spaces store their data in ${defaultName}.`
-            : "New Spaces store their data in the account's own storage."
+            ? `New Spaces go to ${defaultName}. Existing Spaces stay where they are.`
+            : "New Spaces go to the account's own storage."
         }
         action={
           <DashboardButton
@@ -50,7 +50,8 @@ export function StorageBackendsSection() {
           {backends.length === 0 ? (
             <p className="text-foreground-alt/60 px-3.5 py-3 text-xs leading-relaxed">
               Add an S3-compatible bucket, such as Amazon S3, Cloudflare R2, or
-              Backblaze B2, to keep Space data in storage you own.
+              Backblaze B2, to keep new Spaces in storage you own. Existing
+              Spaces stay where they are.
             </p>
           ) : (
             backends.map((info) => (

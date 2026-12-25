@@ -356,6 +356,10 @@ function RequestRecoveryForm({
           Enter the verified email address on your account and we will send you
           a password reset link.
         </p>
+        <p className="text-foreground-alt text-center text-xs leading-relaxed">
+          Have a backup key? Go back to login and use it instead. Neither one
+          brings back files that were only on a lost device.
+        </p>
       </div>
       <div className="space-y-3">
         <div>
