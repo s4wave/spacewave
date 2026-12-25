@@ -10,6 +10,7 @@ import (
 	dex_session "github.com/s4wave/spacewave/db/dex/session"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/stream"
+	"github.com/sirupsen/logrus"
 )
 
 // WithLocalOnly is a shorthand for bucket_lookup.WithLocalOnly.
@@ -121,36 +122,38 @@ func (c *Controller) runIncomingStream(ctx context.Context, key sessionKey) erro
 			return err
 		}
 
-		// Receive the next block or finish when the peer ends its stream.
+		// Receive the next block, which ReceiveBlock checks against its ref, or
+		// finish when the peer ends its stream.
 		reqID, ref, data, err := sess.ReceiveBlock(c.cc.GetMaxBlockSizeOrDefault())
 		if err != nil {
 			le.WithError(err).Debug("incoming stream ended")
 			return nil
 		}
 
-		// Refuse bytes that do not match their ref.
-		if err := ref.VerifyData(data, true); err != nil {
-			le.WithError(err).Warn("received block does not match its ref")
-			continue
-		}
-
-		// Hand the block to the lookups waiting for it, removing the
-		// block from the want list. The block is not stored, as Resolve
-		// describes.
-		var wanted bool
-		c.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-			w := c.wants[ref.MarshalString()]
-			if w != nil && w.data == nil {
-				w.data, wanted = data, true
-				bcast()
-			}
-		})
-		if !wanted {
+		// Hand the block to the lookups waiting for it. The block is not
+		// stored, as Resolve describes.
+		if !c.deliver(ref, data) {
 			_ = sess.SendCancel(reqID)
 			continue
 		}
 		le.WithField("ref", ref.MarshalString()).Debug("received block from peer")
 	}
+}
+
+// deliver hands a received block to the lookups waiting for it and reports
+// whether any was. It wakes only those lookups and removes the block from the
+// want list, which the next announcement reflects. data is not nil, even for
+// an empty block.
+func (c *Controller) deliver(ref *block.BlockRef, data []byte) bool {
+	var wanted bool
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		w := c.wants[ref.MarshalString()]
+		if w != nil && w.data == nil {
+			w.data, wanted = data, true
+			close(w.received)
+		}
+	})
+	return wanted
 }
 
 // buildOutgoingRoutine constructs a routine for an outgoing stream session.
@@ -190,39 +193,48 @@ func (c *Controller) runOutgoingStream(ctx context.Context, key sessionKey) erro
 			return err
 		}
 
-		// Pop the next ref from the send queue.
-		var ref *block.BlockRef
-		c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			rp, ok := c.remotePeers[key.PeerID]
-			if !ok || len(rp.sendQueue) == 0 {
-				return
-			}
-			ref = rp.sendQueue[0]
-			rp.sendQueue = rp.sendQueue[1:]
-		})
+		// Take the next ref from the send queue.
+		ref, rp := c.nextSend(key.PeerID)
 		if ref == nil {
 			le.Debug("send queue empty, closing outgoing stream")
 			return nil
 		}
 
-		// Look up the block data.
-		lk, lkRel, lerr := c.getBucketLookup(ctx)
-		if lerr != nil || lk == nil {
-			le.WithError(lerr).Warn("failed to get bucket lookup for outgoing")
-			continue
-		}
-		data, ok, lerr := lk.LookupBlock(ctx, ref, WithLocalOnly())
-		lkRel()
-		if lerr != nil || !ok {
-			continue
-		}
-
-		// Send the block.
-		le.WithField("ref", ref.MarshalString()).Debug("sending block to peer")
-		if err := sess.SendBlock(c.nextRequestID(), ref, data); err != nil {
+		// Send it. A want the peer still announces after this, such as when
+		// the send failed, queues it again.
+		err := c.sendBlock(ctx, le, sess, ref)
+		c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			rp.sent(ref)
+		})
+		if err != nil {
 			return errors.Wrap(err, "send block")
 		}
 	}
+}
+
+// sendBlock reads a block from the local bucket and sends it. It sends nothing
+// when the bucket cannot supply the block.
+func (c *Controller) sendBlock(
+	ctx context.Context,
+	le *logrus.Entry,
+	sess *dex_session.DexSession,
+	ref *block.BlockRef,
+) error {
+	// Look up the block data.
+	lk, lkRel, err := c.getBucketLookup(ctx)
+	if err != nil || lk == nil {
+		le.WithError(err).Warn("failed to get bucket lookup for outgoing")
+		return nil
+	}
+	data, ok, err := lk.LookupBlock(ctx, ref, WithLocalOnly())
+	lkRel()
+	if err != nil || !ok {
+		return nil
+	}
+
+	// Send the block.
+	le.WithField("ref", ref.MarshalString()).Debug("sending block to peer")
+	return sess.SendBlock(c.nextRequestID(), ref, data)
 }
 
 // nextRequestID generates the next request ID.

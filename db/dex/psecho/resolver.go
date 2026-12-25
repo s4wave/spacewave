@@ -35,45 +35,30 @@ func (r *lookupResolver) Resolve(ctx context.Context, handler directive.Resolver
 	// Join the want for the block, adding it to the want list if new, and
 	// leave it on return. The last waiter removes it.
 	refStr := r.ref.MarshalString()
+	var w *want
 	r.c.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		w := r.c.wants[refStr]
+		w = r.c.wants[refStr]
 		if w == nil {
-			w = &want{ref: r.ref}
+			w = &want{ref: r.ref, received: make(chan struct{})}
 			r.c.wants[refStr] = w
+			bcast()
 		}
 		w.waiters++
-		bcast()
 	})
-	defer r.c.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
-		w := r.c.wants[refStr]
+	defer r.c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		w.waiters--
 		if w.waiters == 0 {
 			delete(r.c.wants, refStr)
-			bcast()
 		}
 	})
 
-	// Trigger immediate publish.
-	r.c.publishNow.Store(1)
-
 	// Wait for a peer to send the block.
-	for {
-		var ch <-chan struct{}
-		var data []byte
-		r.c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			ch = getWaitCh()
-			data = r.c.wants[refStr].data
-		})
-		if data != nil {
-			handler.AddValue(dex.NewLookupBlockFromNetworkValue(data, nil))
-			return nil
-		}
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ch:
-		}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.received:
+		handler.AddValue(dex.NewLookupBlockFromNetworkValue(w.data, nil))
+		return nil
 	}
 }
 

@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -51,6 +52,15 @@ const (
 	// not write back serves it and stores nothing.
 	RetainNone
 )
+
+// laterReads is how many blocks TestMultiNodeDEX reads in turn after the
+// first, more than a backend's concurrent streams to one peer.
+const laterReads = 12
+
+// laterData returns the contents of the i-th later block.
+func laterData(i int) []byte {
+	return []byte("later block " + strconv.Itoa(i))
+}
 
 // TestMultiNodeDEX tests a multi-node data exchange whose reading node keeps
 // what retain requires of the block it read.
@@ -246,6 +256,7 @@ func TestMultiNodeDEX(
 
 	// get bucket handle
 	var dataXferRef, untouchedRef *block.BlockRef
+	laterRefs := make([]*block.BlockRef, laterReads)
 	{
 		rootCursor, _, err := bucket_lookup.BuildEmptyCursor(
 			subCtx,
@@ -264,6 +275,13 @@ func TestMultiNodeDEX(
 		if err != nil {
 			rootCursor.Release()
 			t.Fatal(err.Error())
+		}
+		for i := range laterRefs {
+			laterRefs[i], _, err = rootCursor.PutBlock(ctx, laterData(i), &block.PutOpts{RefsKnown: true})
+			if err != nil {
+				rootCursor.Release()
+				t.Fatal(err.Error())
+			}
 		}
 		untouchedRef, _, err = rootCursor.PutBlock(ctx, dataUntouched, &block.PutOpts{RefsKnown: true})
 		rootCursor.Release()
@@ -303,6 +321,18 @@ func TestMultiNodeDEX(
 		}
 		if len(lkDat) != len(dataXfer) || !bytes.Equal(lkDat, dataXfer) {
 			t.Fatalf("data mismatch %v != %v (expected)", lkDat, dataXfer)
+		}
+
+		// Read more blocks one after another, as a long-lived exchange does.
+		for i, ref := range laterRefs {
+			_, bcs := rootCursor.BuildTransactionAtRef(nil, ref)
+			data, found, err := bcs.FetchLeaf(ctx)
+			if err != nil {
+				t.Fatalf("read of later block %d: %v", i, err)
+			}
+			if !found || !bytes.Equal(data, laterData(i)) {
+				t.Fatalf("read of later block %d returned %q, found %v", i, data, found)
+			}
 		}
 		rootCursor.Release()
 	}

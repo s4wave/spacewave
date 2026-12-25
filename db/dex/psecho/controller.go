@@ -2,7 +2,6 @@ package psecho
 
 import (
 	"context"
-	"sync/atomic"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -44,8 +43,10 @@ type want struct {
 	// waiters counts the lookups waiting for the block. The last to leave
 	// removes the want.
 	waiters int
+	// received is closed once data is set.
+	received chan struct{}
 	// data is the block once a peer sent it. The received block leaves the
-	// published want list.
+	// published want list. It never changes after received is closed.
 	data []byte
 }
 
@@ -66,6 +67,41 @@ type remotePeerState struct {
 	wantRefs  map[string]*block.BlockRef
 	lastTS    int64
 	sendQueue []*block.BlockRef
+	// sending holds the key of each ref in sendQueue or being sent, so a peer
+	// that announces a want again does not get the block twice.
+	sending map[string]struct{}
+}
+
+// enqueue queues the refs that are neither queued nor being sent and returns
+// how many it queued. The caller holds bcast.
+func (p *remotePeerState) enqueue(refs []*block.BlockRef) int {
+	// Queue each ref not already on its way.
+	before := len(p.sendQueue)
+	for _, ref := range refs {
+		key := ref.MarshalString()
+		if _, ok := p.sending[key]; ok {
+			continue
+		}
+		p.sending[key] = struct{}{}
+		p.sendQueue = append(p.sendQueue, ref)
+	}
+	return len(p.sendQueue) - before
+}
+
+// dequeue takes the oldest queued ref, or nil when none is queued. Call sent
+// when done with it. The caller holds bcast.
+func (p *remotePeerState) dequeue() *block.BlockRef {
+	if len(p.sendQueue) == 0 {
+		return nil
+	}
+	ref := p.sendQueue[0]
+	p.sendQueue = p.sendQueue[1:]
+	return ref
+}
+
+// sent lets a later want for ref queue it again. The caller holds bcast.
+func (p *remotePeerState) sent(ref *block.BlockRef) {
+	delete(p.sending, ref.MarshalString())
 }
 
 // Controller is the pub-sub DEX controller.
@@ -74,21 +110,24 @@ type Controller struct {
 	b  bus.Bus
 	cc *Config
 
+	// bcast wakes the publish loop when a want is added. Nothing else
+	// broadcasts, so a peer's want list never triggers publishing this one.
 	bcast broadcast.Broadcast
 	// wants and all fields below it are guarded by bcast.
 	wants       map[string]*want
 	remotePeers map[peer.ID]*remotePeerState
 	incoming    map[sessionKey]link.MountedStream
-	nextNonce   uint64
+	// outgoing counts the outgoing streams of each peer. A stream leaves the
+	// count in the step that finds its peer's queue empty, so a ref queued
+	// later always finds a stream that will take it or room to start one.
+	outgoing  map[peer.ID]uint32
+	nextNonce uint64
 
 	// peerID is set during Execute.
 	peerID peer.ID
 
 	incomingKeyed *keyed.Keyed[sessionKey, struct{}]
 	outgoingKeyed *keyed.Keyed[sessionKey, struct{}]
-
-	// publishNow is set to 1 to bypass debounce for immediate publish.
-	publishNow atomic.Int32
 }
 
 // NewController constructs a new pub-sub DEX controller.
@@ -100,15 +139,27 @@ func NewController(le *logrus.Entry, b bus.Bus, cc *Config) (*Controller, error)
 		wants:       make(map[string]*want),
 		remotePeers: make(map[peer.ID]*remotePeerState),
 		incoming:    make(map[sessionKey]link.MountedStream),
+		outgoing:    make(map[peer.ID]uint32),
 	}
+
+	// Forget each stream once it ends, except an outgoing one that failed,
+	// which keeps its place while it retries.
 	c.incomingKeyed = keyed.NewKeyed(
 		c.buildIncomingRoutine,
 		keyed.WithExitLogger[sessionKey, struct{}](le),
+		keyed.WithExitCb(func(key sessionKey, _ keyed.Routine, _ struct{}, _ error) {
+			c.incomingKeyed.RemoveKey(key)
+		}),
 	)
 	c.outgoingKeyed = keyed.NewKeyed(
 		c.buildOutgoingRoutine,
 		keyed.WithExitLogger[sessionKey, struct{}](le),
 		keyed.WithRetry[sessionKey, struct{}](cc.GetSyncBackoff()),
+		keyed.WithExitCb(func(key sessionKey, _ keyed.Routine, _ struct{}, err error) {
+			if err == nil {
+				c.outgoingKeyed.RemoveKey(key)
+			}
+		}),
 	)
 	return c, nil
 }
@@ -165,13 +216,21 @@ func (c *Controller) Execute(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// publishLoop runs the debounced wantlist publish loop.
+// publishLoop publishes the want list when a want is added, and again on each
+// debounce interval while it is not empty. Pub-sub messages can be lost, such
+// as before the subscription is established, so announcing again ensures
+// delivery.
 func (c *Controller) publishLoop(ctx context.Context, sub pubsub.Subscription) {
+	// Arm the timer only while a want is outstanding.
 	debounce := time.Duration(c.cc.GetPublishDebounceMsOrDefault()) * time.Millisecond
 	timer := time.NewTimer(debounce)
+	timer.Stop()
 	defer timer.Stop()
 
+	// Publish on each addition and interval until the controller stops.
 	for {
+		// Read the want list with the channel that reports the next addition,
+		// so a want added while publishing is published next.
 		var ch <-chan struct{}
 		var refs map[string]*block.BlockRef
 		c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
@@ -179,47 +238,22 @@ func (c *Controller) publishLoop(ctx context.Context, sub pubsub.Subscription) {
 			refs = c.wantListLocked()
 		})
 
-		// Wait for a publish trigger or debounce interval.
-		immediate := c.publishNow.Swap(0) != 0
-		if !immediate {
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
+		// Publish it, unless nothing is wanted.
+		var again <-chan time.Time
+		if len(refs) != 0 {
+			if err := c.publishWantList(sub, refs); err != nil {
+				c.le.WithError(err).Warn("publish wantlist failed")
 			}
 			timer.Reset(debounce)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ch:
-			case <-timer.C:
-			}
-
-			// Re-snapshot after waiting.
-			c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-				ch = getWaitCh()
-				refs = c.wantListLocked()
-			})
+			again = timer.C
 		}
 
-		// Wait for a directive when the want-list is empty.
-		if len(refs) == 0 {
-			// Empty wantlist: wait for a directive to add something.
-			select {
-			case <-ctx.Done():
-				return
-			case <-ch:
-			}
-			continue
-		}
-
-		// Always re-publish non-empty wantlists on each tick.
-		// Pub-sub messages can be lost (e.g. subscription not yet
-		// established), so periodic re-announce ensures delivery.
-		// Re-publish the non-empty want-list for peer delivery.
-		if err := c.publishWantList(sub, refs); err != nil {
-			c.le.WithError(err).Warn("publish wantlist failed")
+		// Wait for another want or the next announcement.
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+		case <-again:
 		}
 	}
 }
@@ -293,19 +327,17 @@ func (c *Controller) handleIncomingMessage(
 	ts := msg.GetTimestampUnixNano()
 
 	// Reconcile the remote peer want-list snapshot.
-	c.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Reconcile the remote peer state against the message snapshot.
 		rp, ok := c.remotePeers[from]
 		if msg.GetWantEmpty() {
-			if ok {
-				delete(c.remotePeers, from)
-				bcast()
-			}
+			delete(c.remotePeers, from)
 			return
 		}
 		if !ok {
 			rp = &remotePeerState{
 				wantRefs: make(map[string]*block.BlockRef),
+				sending:  make(map[string]struct{}),
 			}
 			c.remotePeers[from] = rp
 		}
@@ -327,9 +359,6 @@ func (c *Controller) handleIncomingMessage(
 		for _, ref := range msg.GetClearRefs() {
 			delete(rp.wantRefs, ref.MarshalString())
 		}
-
-		// Notify watchers of the want-list change.
-		bcast()
 	})
 
 	// Check the local bucket and queue blocks for the remote peer.
@@ -338,15 +367,17 @@ func (c *Controller) handleIncomingMessage(
 
 // checkAndQueueBlocks checks the local bucket for wanted blocks and queues them.
 func (c *Controller) checkAndQueueBlocks(ctx context.Context, pid peer.ID) {
-	// Snapshot the peer's wanted block refs under the lock.
+	// Snapshot the wanted refs that are not already on their way.
 	var wants []*block.BlockRef
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		rp, ok := c.remotePeers[pid]
 		if !ok {
 			return
 		}
-		for _, ref := range rp.wantRefs {
-			wants = append(wants, ref)
+		for key, ref := range rp.wantRefs {
+			if _, ok := rp.sending[key]; !ok {
+				wants = append(wants, ref)
+			}
 		}
 	})
 	if len(wants) == 0 {
@@ -370,44 +401,53 @@ func (c *Controller) checkAndQueueBlocks(ctx context.Context, pid peer.ID) {
 		return
 	}
 
-	// Queue the locally available blocks for the peer.
-	c.bcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
+	// Send the peer the blocks this node holds.
+	c.queueSends(pid, queued)
+}
+
+// queueSends queues refs for a peer and starts a stream for each ref it
+// queued, up to the peer's stream limit.
+func (c *Controller) queueSends(pid peer.ID, refs []*block.BlockRef) {
+	maxStreams := c.cc.GetMaxConcurrentStreamsOrDefault()
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// Skip a peer that no longer wants anything.
 		rp, ok := c.remotePeers[pid]
 		if !ok {
 			return
 		}
-		rp.sendQueue = append(rp.sendQueue, queued...)
-		bcast()
-	})
 
-	// Start outgoing streams to drain the queue.
-	c.startOutgoingStreams(pid)
+		// Start streams while the peer has room; running ones take the rest.
+		for range rp.enqueue(refs) {
+			if c.outgoing[pid] >= maxStreams {
+				return
+			}
+			c.outgoing[pid]++
+			c.nextNonce++
+			c.outgoingKeyed.SetKey(sessionKey{PeerID: pid, Nonce: c.nextNonce}, true)
+		}
+	})
 }
 
-// startOutgoingStreams starts outgoing stream routines for a peer if needed.
-func (c *Controller) startOutgoingStreams(pid peer.ID) {
-	maxStreams := c.cc.GetMaxConcurrentStreamsOrDefault()
-
-	// Count existing outgoing streams for this peer.
-	var count uint32
-	for _, key := range c.outgoingKeyed.GetKeys() {
-		if key.PeerID == pid {
-			count++
-		}
-	}
-
+// nextSend takes the next ref queued for a peer and the state to report it
+// sent to. With none queued it returns nil and ends the calling stream's place
+// in outgoing.
+func (c *Controller) nextSend(pid peer.ID) (ref *block.BlockRef, rp *remotePeerState) {
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		rp, ok := c.remotePeers[pid]
-		if !ok || len(rp.sendQueue) == 0 {
+		// Take the oldest queued ref.
+		if rp = c.remotePeers[pid]; rp != nil {
+			ref = rp.dequeue()
+		}
+		if ref != nil {
 			return
 		}
-		for count < maxStreams && len(rp.sendQueue) > 0 {
-			c.nextNonce++
-			key := sessionKey{PeerID: pid, Nonce: c.nextNonce}
-			c.outgoingKeyed.SetKey(key, true)
-			count++
+
+		// End the stream's place.
+		c.outgoing[pid]--
+		if c.outgoing[pid] == 0 {
+			delete(c.outgoing, pid)
 		}
 	})
+	return ref, rp
 }
 
 // GetControllerInfo returns information about the controller.
