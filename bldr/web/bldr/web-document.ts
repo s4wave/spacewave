@@ -133,10 +133,12 @@ function isFirefoxBrowserRuntime(): boolean {
 }
 
 // sharedWorkerOpfsBugHardDisable keeps the entrypoint runtime out of
-// SharedWorker mode while Chromium issue 528332884 is active. Remove this
-// single guard only after the fix is in stable Chrome and the
-// E2E_WASM_WORKER_MODE=shared runtime OPFS bridge probe is green. The fallback
-// does not remove the SharedWorker architecture or OPFS bridge.
+// SharedWorker mode. Chromium issue 528332884 denied OPFS to a SharedWorker of
+// a cross-origin isolated page from Chrome 149. The fix is in stable Chrome 159.
+// The guard stays until every journey passes with it off and
+// E2E_WASM_WORKER_MODE=shared, and the storage engine keeps its speed without
+// the sync file handles that only a dedicated Worker has. The fallback does not
+// remove the SharedWorker architecture or OPFS bridge.
 const sharedWorkerOpfsBugHardDisable = true
 
 // shouldForceDedicatedWorkers reports whether this browser document should
