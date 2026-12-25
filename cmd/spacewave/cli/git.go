@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	s4wave_git_core "github.com/s4wave/spacewave/core/git"
@@ -1110,6 +1111,27 @@ func buildGitWorktreeCommand() *cli.Command {
 	}
 }
 
+// checkoutOptsFromFlags reads what to check out from --branch and --commit. A
+// branch may be a short name, such as main. With neither flag, the checkout
+// takes the repository's HEAD.
+func checkoutOptsFromFlags(c *cli.Context) (*git_block.CheckoutOpts, error) {
+	opts := &git_block.CheckoutOpts{Branch: c.String("branch")}
+	if opts.Branch != "" && !strings.HasPrefix(opts.Branch, "refs/") {
+		opts.Branch = plumbing.NewBranchReferenceName(opts.Branch).String()
+	}
+	if commit := c.String("commit"); commit != "" {
+		hash, ok := plumbing.FromHex(commit)
+		if !ok {
+			return nil, errors.Errorf("--commit takes a full commit hash, not %q", commit)
+		}
+		var err error
+		if opts.Commit, err = git_block.NewHash(hash); err != nil {
+			return nil, err
+		}
+	}
+	return opts, nil
+}
+
 // buildGitWorktreeCreateCommand builds the git worktree create subcommand.
 func buildGitWorktreeCreateCommand() *cli.Command {
 	var gitURI, statePath, spaceID, outputFormat string
@@ -1164,8 +1186,9 @@ func buildGitWorktreeCreateCommand() *cli.Command {
 			disableCheckout := c.Bool("no-checkout")
 			var checkoutOpts *git_block.CheckoutOpts
 			if !disableCheckout {
-				checkoutOpts = &git_block.CheckoutOpts{
-					Branch: c.String("branch"),
+				checkoutOpts, err = checkoutOptsFromFlags(c)
+				if err != nil {
+					return err
 				}
 			}
 
@@ -1252,12 +1275,13 @@ func buildGitWorktreeCheckoutCommand() *cli.Command {
 			repoKey := gc.objectKey
 
 			// Build the checkout options from the command flags.
-			checkoutOpts := &git_block.CheckoutOpts{
-				Branch: c.String("branch"),
-				Create: c.Bool("create"),
-				Force:  c.Bool("force"),
-				Keep:   c.Bool("keep"),
+			checkoutOpts, err := checkoutOptsFromFlags(c)
+			if err != nil {
+				return err
 			}
+			checkoutOpts.Create = c.Bool("create")
+			checkoutOpts.Force = c.Bool("force")
+			checkoutOpts.Keep = c.Bool("keep")
 
 			// Apply the worktree checkout operation.
 			op := git_world.NewGitWorktreeCheckoutOp(wtKey, repoKey, checkoutOpts)
