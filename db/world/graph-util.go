@@ -12,10 +12,12 @@ import (
 	"github.com/aperturerobotics/cayley/quad"
 )
 
-// QuadEqual checks if two quads are equal.
+// QuadEqual checks if two quads have equal subjects, predicates and objects. It
+// ignores their labels.
 func QuadEqual(q1, q2 quad.Quad) bool {
-	// TODO faster check
-	return q1.String() == q2.String()
+	return quadValuesEqual(q1.Subject, q2.Subject) &&
+		quadValuesEqual(q1.Predicate, q2.Predicate) &&
+		quadValuesEqual(q1.Object, q2.Object)
 }
 
 // CheckQuadExists checks if the quad exists on the graph handle.
@@ -160,23 +162,24 @@ func collectQuadFilterBatchGroup(
 	it := h.QuadIterator(ctx, group.dir, group.ref).Iterate(ctx)
 	defer it.Close()
 
-	// Track which quad filters have reached their result limits.
+	// Track which of the group's filters have reached their result limits, at a
+	// cost of the group alone: a batch has about as many groups as filters.
 	var remaining int
-	filled := make([]bool, len(filters))
+	filled := make([]bool, len(group.filterIndexes))
 	if limit != 0 {
 		remaining = len(group.filterIndexes)
 	}
 
 	// Route each scanned quad to every matching filter still below its limit.
 	err := iterateQuadResults(ctx, h, it, func(q quad.Quad) error {
-		for _, filterIdx := range group.filterIndexes {
-			if filled[filterIdx] || !quadMatchesFilter(q, filters[filterIdx]) {
+		for i, filterIdx := range group.filterIndexes {
+			if filled[i] || !quadMatchesFilter(q, filters[filterIdx]) {
 				continue
 			}
 			results[filterIdx] = append(results[filterIdx], q)
 
 			if limit != 0 && uint32(len(results[filterIdx])) >= limit { //nolint:gosec
-				filled[filterIdx] = true
+				filled[i] = true
 				remaining--
 			}
 		}
@@ -457,10 +460,26 @@ func quadMatchesFilter(q, filter quad.Quad) bool {
 	return true
 }
 
+// quadValuesEqual checks if two values have the same text. Two IRIs, or two
+// strings, have it exactly when they are the same value, so the values nearly
+// every quad holds compare without building their text.
 func quadValuesEqual(v1, v2 quad.Value) bool {
+	// Compare a missing value, and two values of one common type, directly.
 	if v1 == nil || v2 == nil {
 		return v1 == v2
 	}
+	switch a := v1.(type) {
+	case quad.IRI:
+		if b, ok := v2.(quad.IRI); ok {
+			return a == b
+		}
+	case quad.String:
+		if b, ok := v2.(quad.String); ok {
+			return a == b
+		}
+	}
+
+	// Compare any other pair by its text.
 	return v1.String() == v2.String()
 }
 

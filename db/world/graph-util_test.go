@@ -107,3 +107,52 @@ type testGraphRef string
 func (r testGraphRef) Key() any {
 	return string(r)
 }
+
+// TestQuadValuesEqualMatchesText checks that two values compare equal exactly
+// when their text does, for every pair of a set covering each value type and
+// the characters a string's text escapes.
+func TestQuadValuesEqualMatchesText(t *testing.T) {
+	// List values whose texts differ, coincide or need escaping.
+	values := []quad.Value{
+		quad.IRI(""), quad.IRI("a"), quad.IRI("b"), quad.IRI("a>"), quad.IRI("\"a\""),
+		quad.String(""), quad.String("a"), quad.String("b"), quad.String("<a>"),
+		quad.String("a\n"), quad.String("a\\n"), quad.String("\""), quad.String("\\\""),
+		quad.BNode("a"), quad.Int(1), quad.Bool(true),
+		quad.TypedString{Value: "a", Type: "t"}, quad.LangString{Value: "a", Lang: "en"},
+	}
+
+	// Compare every pair with its texts.
+	for _, a := range values {
+		for _, b := range values {
+			if got, want := quadValuesEqual(a, b), a.String() == b.String(); got != want {
+				t.Errorf("%#v and %#v: equal = %v, want %v", a, b, got, want)
+			}
+		}
+	}
+
+	// A missing value equals only another missing value.
+	if !quadValuesEqual(nil, nil) || quadValuesEqual(nil, quad.IRI("")) || quadValuesEqual(quad.String(""), nil) {
+		t.Error("a missing value compared equal to a present one, or not to itself")
+	}
+}
+
+// TestQuadEqualIgnoresLabel checks that quads equal but for their labels are
+// equal, which CheckQuadExists relies on to find a labeled relationship.
+func TestQuadEqualIgnoresLabel(t *testing.T) {
+	// Compare a quad with a labeled copy.
+	q := quad.Quad{Subject: quad.IRI("s"), Predicate: quad.IRI("p"), Object: quad.IRI("o")}
+	labeled := q
+	labeled.Label = quad.IRI("l")
+	if !QuadEqual(q, labeled) {
+		t.Error("a label made equal relationships differ")
+	}
+
+	// Each other field tells quads apart.
+	for _, dir := range []quad.Direction{quad.Subject, quad.Predicate, quad.Object} {
+		other := q
+		other.Set(dir, quad.IRI("other"))
+		if QuadEqual(q, other) {
+			t.Errorf("quads with another %s are equal", dir)
+		}
+	}
+}
