@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -145,6 +146,85 @@ func TestProxyEndsOpenTunnels(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Error(err)
 	}
+}
+
+// pipeListener accepts the connections a test sends it.
+type pipeListener struct {
+	// conns carries each connection to Accept.
+	conns chan net.Conn
+	// closed ends Accept.
+	closed context.Context
+	// close closes the listener.
+	close context.CancelFunc
+}
+
+// Accept returns the next connection.
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed.Done():
+		return nil, net.ErrClosed
+	}
+}
+
+// Close ends Accept.
+func (l *pipeListener) Close() error {
+	l.close()
+	return nil
+}
+
+// Addr returns an address without meaning.
+func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// TestProxyBoundsConnections checks that the proxy leaves a client waiting while
+// maxConns others are open, accepts it once one of them closes, and still ends
+// with its context when it is full.
+func TestProxyBoundsConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Serve a listener that hands over one connection at a time.
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		closed, closeListener := context.WithCancel(context.Background())
+		lis := &pipeListener{conns: make(chan net.Conn), closed: closed, close: closeListener}
+		done := make(chan error, 1)
+		go func() { done <- NewProxy(nil, nil).Serve(ctx, lis) }()
+
+		// Fill the proxy with clients that send nothing.
+		clients := make([]net.Conn, maxConns)
+		for i := range clients {
+			client, server := net.Pipe()
+			defer client.Close() //nolint:errcheck
+			clients[i] = client
+			lis.conns <- server
+		}
+
+		// Offer one more, which must wait.
+		client, server := net.Pipe()
+		defer client.Close() //nolint:errcheck
+		synctest.Wait()
+		select {
+		case lis.conns <- server:
+			t.Fatal("the proxy accepted more than its limit")
+		default:
+		}
+
+		// Close one client to make room for it.
+		_ = clients[0].Close()
+		synctest.Wait()
+		select {
+		case lis.conns <- server:
+		default:
+			t.Fatal("the proxy accepted no client after another left")
+		}
+
+		// End the full proxy.
+		synctest.Wait()
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // TestDialPublicRefusesHostNetworks checks that no name or notation reaches the

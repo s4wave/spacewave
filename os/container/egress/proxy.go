@@ -23,6 +23,9 @@ const (
 	headerTimeout = 10 * time.Second
 	// maxHeaderBytes bounds the size of a client's request.
 	maxHeaderBytes = 16 << 10
+	// maxConns bounds the open connections of one proxy, which serves one
+	// container. Further clients wait in the listener's backlog.
+	maxConns = 256
 )
 
 // ErrAddressRefused is returned when an allowed name resolves to an address that
@@ -117,7 +120,8 @@ func isPublic(addr netip.Addr) bool {
 }
 
 // Serve answers requests from lis until ctx ends, then closes lis and every open
-// tunnel, and returns once they are closed.
+// tunnel, and returns once they are closed. It serves at most maxConns connections
+// at a time, so a container cannot use up the host's sockets and memory.
 func (p *Proxy) Serve(ctx context.Context, lis net.Listener) error {
 	// Close the listener when ctx ends, and end every connection on return.
 	ctx, cancel := context.WithCancel(ctx)
@@ -131,7 +135,14 @@ func (p *Proxy) Serve(ctx context.Context, lis net.Listener) error {
 	}()
 
 	// Serve each connection on its own goroutine.
+	slots := make(chan struct{}, maxConns)
 	for {
+		// Wait for room before accepting the next client.
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
 		client, err := lis.Accept()
 		if ctx.Err() != nil {
 			if err == nil {
@@ -142,7 +153,12 @@ func (p *Proxy) Serve(ctx context.Context, lis net.Listener) error {
 		if err != nil {
 			return err
 		}
-		conns.Go(func() { p.serveConn(ctx, client) })
+
+		// Give the room back when the connection ends.
+		conns.Go(func() {
+			defer func() { <-slots }()
+			p.serveConn(ctx, client)
+		})
 	}
 }
 
