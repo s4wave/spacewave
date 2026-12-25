@@ -746,6 +746,9 @@ function DashboardQuickstartGroups({
             iconTone="brand"
             label={primaryQuickstart.name}
             sublabel={primaryQuickstart.description}
+            keywords={
+              primaryQuickstart.keywords && [...primaryQuickstart.keywords]
+            }
             experimental={
               'experimental' in primaryQuickstart &&
               !!primaryQuickstart.experimental
@@ -764,6 +767,11 @@ function DashboardQuickstartGroups({
               iconTone="muted"
               label={blankSpaceQuickstart.name}
               sublabel={blankSpaceQuickstart.description}
+              keywords={
+                blankSpaceQuickstart.keywords && [
+                  ...blankSpaceQuickstart.keywords,
+                ]
+              }
               experimental={
                 'experimental' in blankSpaceQuickstart &&
                 !!blankSpaceQuickstart.experimental
@@ -783,6 +791,7 @@ function DashboardQuickstartGroups({
               iconTone="muted"
               label={option.name}
               sublabel={option.description}
+              keywords={option.keywords && [...option.keywords]}
               experimental={'experimental' in option && !!option.experimental}
               onSelect={() => onSelect(option)}
             />
@@ -880,6 +889,7 @@ function DashboardSpaceGroups({
               iconTone="muted"
               label={option.name}
               sublabel={option.description}
+              keywords={option.keywords && [...option.keywords]}
               experimental={'experimental' in option && !!option.experimental}
               onSelect={() => onQuickstartSelect(option)}
             />

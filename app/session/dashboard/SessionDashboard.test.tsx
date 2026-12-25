@@ -191,6 +191,34 @@ describe('SessionDashboard', () => {
     expect(linkDeviceItem?.getAttribute('class')).toContain('bg-transparent')
   })
 
+  it('finds every guided start by its keywords', async () => {
+    mockUseVisibleQuickstartOptions.mockReturnValue(
+      [
+        ['drive', 'Create a Drive', 'photos'],
+        ['space', 'Create an Empty Space', 'scratch'],
+        ['canvas', 'Create a Canvas', 'whiteboard'],
+      ].map(([id, name, keyword]) => ({
+        id,
+        name,
+        description: name,
+        category: 'storage',
+        icon: QuickstartIcon,
+        keywords: [keyword],
+      })),
+    )
+    render(<SessionDashboard spaces={[]} onQuickstartClick={vi.fn()} />)
+    const input = screen.getByRole('combobox')
+    for (const [keyword, name] of [
+      ['photos', 'Create a Drive'],
+      ['scratch', 'Create an Empty Space'],
+      ['whiteboard', 'Create a Canvas'],
+    ]) {
+      await userEvent.clear(input)
+      await userEvent.type(input, keyword)
+      expect(screen.getAllByText(name).length).toBeGreaterThan(0)
+    }
+  })
+
   it('keeps returning sessions join-first before spaces and create actions', () => {
     render(
       <SessionDashboard

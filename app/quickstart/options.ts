@@ -24,6 +24,9 @@ export interface QuickstartOption {
   id: string
   name: string
   description: string
+  // keywords are other words a person may search for, such as what they want to
+  // keep in it.
+  keywords?: readonly string[]
   seoDescription?: string
   category: string
   icon: React.ComponentType<{ className?: string }>
@@ -70,6 +73,7 @@ export const QUICKSTART_OPTIONS = [
     id: 'drive',
     name: 'Create a Drive',
     description: 'Private files and folders',
+    keywords: ['photos', 'pictures', 'documents', 'music', 'videos', 'storage'],
     seoDescription:
       'Create a Spacewave Drive workspace with folders, uploads, downloads, offline file browsing, and private sync through your own devices.',
     category: 'storage',

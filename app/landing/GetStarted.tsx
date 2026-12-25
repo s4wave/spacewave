@@ -52,7 +52,12 @@ const GetStartedItem = ({ item }: { item: QuickstartOption }) => {
   }, [item, navigate])
 
   return (
-    <CommandItem key={item.id} variant="landing" onSelect={handleClick}>
+    <CommandItem
+      key={item.id}
+      variant="landing"
+      keywords={item.keywords && [...item.keywords]}
+      onSelect={handleClick}
+    >
       <LauncherTile icon={item.icon} />
       <div>
         <div className="text-sm font-medium">{item.name}</div>
