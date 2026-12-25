@@ -1,8 +1,12 @@
 import * as React from 'react'
+import { useComposedRefs } from '@radix-ui/react-compose-refs'
 import * as SheetPrimitive from '@radix-ui/react-dialog'
 import { LuX as XIcon } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
+
+import { RememberOpener } from './RememberOpener.js'
+import { returnFocus } from './return-focus.js'
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -50,6 +54,8 @@ function SheetContent({
   showCloseButton = true,
   side = 'right',
   variant,
+  onCloseAutoFocus,
+  ref,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   portalContainer?: HTMLElement | null
@@ -58,6 +64,8 @@ function SheetContent({
   side?: 'top' | 'right' | 'bottom' | 'left'
   variant?: 'default' | 'docs' | 'docsPlain'
 }) {
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const composedRef = useComposedRefs(ref, contentRef)
   return (
     <SheetPortal container={portalContainer}>
       <SheetOverlay
@@ -80,7 +88,13 @@ function SheetContent({
           className,
         )}
         {...props}
+        ref={composedRef}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          returnFocus(event)
+        }}
       >
+        <RememberOpener content={contentRef} />
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-3 right-3 flex size-6 items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">

@@ -1,9 +1,13 @@
 import * as React from 'react'
+import { useComposedRefs } from '@radix-ui/react-compose-refs'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { LuX } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
+
+import { RememberOpener } from './RememberOpener.js'
+import { returnFocus } from './return-focus.js'
 
 function Dialog({
   ...props
@@ -50,12 +54,16 @@ function DialogContent({
   children,
   showCloseButton = true,
   variant,
+  onCloseAutoFocus,
+  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   variant?: 'default' | 'compact' | 'editor' | 'panel'
 }) {
   const environment = useAppEnvironment()
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const composedRef = useComposedRefs(ref, contentRef)
   // duration-200 times the enter and exit animation. transition-none keeps it
   // from also transitioning every property that changes on the content. The
   // close button is a 24px target whose icon sits where a 16px button at
@@ -76,7 +84,13 @@ function DialogContent({
           className,
         )}
         {...props}
+        ref={composedRef}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          returnFocus(event)
+        }}
       >
+        <RememberOpener content={contentRef} />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

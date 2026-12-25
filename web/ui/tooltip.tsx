@@ -3,6 +3,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
+import { isReturningFocus } from './return-focus.js'
+
 function TooltipProvider({
   delayDuration = 0,
   ...props
@@ -27,9 +29,20 @@ function Tooltip({
 }
 
 function TooltipTrigger({
+  onFocus,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      {...props}
+      onFocus={(event) => {
+        onFocus?.(event)
+        // Radix opens the tooltip unless the event is prevented.
+        if (isReturningFocus()) event.preventDefault()
+      }}
+    />
+  )
 }
 
 function TooltipContent({

@@ -325,6 +325,7 @@ import "embed"
 //go:embed ui/Press.tsx
 //go:embed ui/PromptBar.tsx
 //go:embed ui/RadioOption.tsx
+//go:embed ui/RememberOpener.tsx
 //go:embed ui/SearchBox.tsx
 //go:embed ui/SearchList.tsx
 //go:embed ui/SegmentedControl.tsx
@@ -399,6 +400,7 @@ import "embed"
 //go:embed ui/path/index.ts
 //go:embed ui/phosphor-icons.tsx
 //go:embed ui/range-slider.tsx
+//go:embed ui/return-focus.ts
 //go:embed ui/safe-href.ts
 //go:embed ui/search-list.ts
 //go:embed ui/separator.tsx
