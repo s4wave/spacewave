@@ -84,12 +84,12 @@ func (r *ChunkIndex) ApplySubBlock(id uint32, next block.SubBlock) error {
 // GetChunkSet returns the chunk set sub-block.
 func (r *ChunkIndex) GetChunkSet(bcs *block.Cursor) *sbset.SubBlockSet {
 	if r == nil {
-		return NewChunkSet(nil, nil)
+		return nil
 	}
 	if bcs != nil {
 		bcs = bcs.FollowSubBlock(1)
 	}
-	return NewChunkSet(&r.Chunks, bcs)
+	return sbset.NewSubBlockSet(&r.Chunks, bcs)
 }
 
 // GetSubBlocks returns all constructed sub-blocks by ID.

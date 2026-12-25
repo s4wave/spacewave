@@ -3,6 +3,7 @@ package forge_target
 import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 )
 
@@ -121,10 +122,10 @@ func (v *ValueSet) ApplySubBlock(id uint32, next block.SubBlock) error {
 func (v *ValueSet) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
 	if inp := v.GetInputs(); inp != nil {
-		m[1] = forge_value.NewValueSubBlockSet(&v.Inputs, nil)
+		m[1] = sbset.NewNamedSubBlockSet(&v.Inputs, nil)
 	}
 	if out := v.GetOutputs(); out != nil {
-		m[2] = forge_value.NewValueSubBlockSet(&v.Outputs, nil)
+		m[2] = sbset.NewNamedSubBlockSet(&v.Outputs, nil)
 	}
 	return m
 }
@@ -135,11 +136,11 @@ func (v *ValueSet) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			return forge_value.NewValueSubBlockSet(&v.Inputs, nil)
+			return sbset.NewNamedSubBlockSet(&v.Inputs, nil)
 		}
 	case 2:
 		return func(create bool) block.SubBlock {
-			return forge_value.NewValueSubBlockSet(&v.Outputs, nil)
+			return sbset.NewNamedSubBlockSet(&v.Outputs, nil)
 		}
 	}
 	return nil

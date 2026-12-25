@@ -24,7 +24,7 @@ func (r *TableRow) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (r *TableRow) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	m[1] = newTableRowColumnSetContainer(r, nil)
+	m[1] = sbset.NewSubBlockSet(&r.Columns, nil)
 	return m
 }
 
@@ -34,7 +34,7 @@ func (r *TableRow) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			return newTableRowColumnSetContainer(r, nil)
+			return sbset.NewSubBlockSet(&r.Columns, nil)
 		}
 	}
 	return nil
@@ -73,7 +73,7 @@ func (r *TableRow) fetchSqlColumns(ctx context.Context, bcs *block.Cursor, proje
 		var colcs *block.Cursor
 		if col.readsThroughCursor() {
 			if colSet == nil {
-				colSet = newTableRowColumnSetContainer(r, bcs)
+				colSet = sbset.NewSubBlockSet(&r.Columns, bcs.FollowSubBlock(1))
 			}
 			_, colcs = colSet.Get(i)
 		}

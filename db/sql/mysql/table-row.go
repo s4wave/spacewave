@@ -7,6 +7,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // BuildTableRow constructs a TableRow by marshaling cols with msgpack blobs.
@@ -32,7 +33,7 @@ func BuildTableRow(
 	}
 	bcs.ClearAllRefs()
 	bcs.SetBlock(tr, true)
-	colSet := newTableRowColumnSetContainer(tr, bcs)
+	colSet := sbset.NewSubBlockSet(&tr.Columns, bcs.FollowSubBlock(1))
 
 	// Encode every SQL row value into its column sub-block.
 	for i, col := range row {

@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // NewTableRootBlock constructs an empty table root block.
@@ -202,9 +203,9 @@ func (r *TableRoot) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (r *TableRoot) GetSubBlocks() map[uint32]block.SubBlock {
 	return map[uint32]block.SubBlock{
-		2: newTableRootPartitionSetContainer(r, nil),
+		2: sbset.NewSubBlockSet(&r.TablePartitions, nil),
 		4: r.GetAutoIncrVal(),
-		8: newTableIndexSet(r),
+		8: sbset.NewSubBlockSet(&r.Indexes, nil),
 	}
 }
 
@@ -214,11 +215,11 @@ func (r *TableRoot) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 8:
 		return func(create bool) block.SubBlock {
-			return newTableIndexSet(r)
+			return sbset.NewSubBlockSet(&r.Indexes, nil)
 		}
 	case 2:
 		return func(create bool) block.SubBlock {
-			return newTableRootPartitionSetContainer(r, nil)
+			return sbset.NewSubBlockSet(&r.TablePartitions, nil)
 		}
 	case 4:
 		return func(create bool) block.SubBlock {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -65,13 +66,13 @@ func (t *Target) Validate() error {
 	}
 
 	// Require unique names for the Target inputs.
-	inputSet := newSubBlockSetContainer(&t.Inputs, nil)
+	inputSet := sbset.NewNamedSubBlockSet(&t.Inputs, nil)
 	if err := inputSet.ValidateUnique(true); err != nil {
 		return errors.Wrap(err, "inputs")
 	}
 
 	// Require unique names for the Target outputs.
-	outputSet := newSubBlockSetContainer(&t.Outputs, nil)
+	outputSet := sbset.NewNamedSubBlockSet(&t.Outputs, nil)
 	if err := outputSet.ValidateUnique(true); err != nil {
 		return errors.Wrap(err, "outputs")
 	}
@@ -106,11 +107,11 @@ func (t *Target) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(bool) block.SubBlock {
-			return newSubBlockSetContainer(&t.Inputs, nil)
+			return sbset.NewNamedSubBlockSet(&t.Inputs, nil)
 		}
 	case 2:
 		return func(bool) block.SubBlock {
-			return newSubBlockSetContainer(&t.Outputs, nil)
+			return sbset.NewNamedSubBlockSet(&t.Outputs, nil)
 		}
 	case 3:
 		return func(create bool) block.SubBlock {

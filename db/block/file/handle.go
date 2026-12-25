@@ -55,7 +55,7 @@ func NewHandle(
 	rdr := &Handle{
 		bcs:      bcs,
 		root:     root,
-		rangeSet: NewRangeSet(&root.Ranges, bcs.FollowSubBlock(4)),
+		rangeSet: sbset.NewSubBlockSet(&root.Ranges, bcs.FollowSubBlock(4)),
 	}
 	rdr.ctx, rdr.ctxCancel = context.WithCancel(ctx)
 	return rdr

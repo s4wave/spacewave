@@ -4,6 +4,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/format/index"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // NewTree builds a new tree block from a git tree.
@@ -76,7 +77,7 @@ func (i *Tree) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (i *Tree) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	m[1] = NewTreeEntrySet(&i.Entries, nil)
+	m[1] = sbset.NewSubBlockSet(&i.Entries, nil)
 	return m
 }
 
@@ -86,7 +87,7 @@ func (i *Tree) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			return NewTreeEntrySet(&i.Entries, nil)
+			return sbset.NewSubBlockSet(&i.Entries, nil)
 		}
 	}
 	return nil

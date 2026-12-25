@@ -4,6 +4,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/format/index"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // NewResolveUndo constructs a new resolve undo block from the git block.
@@ -66,7 +67,7 @@ func (i *ResolveUndo) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (i *ResolveUndo) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	m[1] = NewResolveUndoEntrySet(&i.Entries, nil)
+	m[1] = sbset.NewSubBlockSet(&i.Entries, nil)
 	return m
 }
 
@@ -76,7 +77,7 @@ func (i *ResolveUndo) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			return NewResolveUndoEntrySet(&i.Entries, nil)
+			return sbset.NewSubBlockSet(&i.Entries, nil)
 		}
 	}
 	return nil

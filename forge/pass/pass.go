@@ -28,6 +28,7 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -298,7 +299,7 @@ func (e *Pass) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
 	m[4] = e.GetValueSet()
 	m[5] = e.GetResult()
-	m[8] = newExecStateSubBlockSet(&e.ExecStates, nil)
+	m[8] = sbset.NewNamedSubBlockSet(&e.ExecStates, nil)
 	return m
 }
 
@@ -311,7 +312,9 @@ func (e *Pass) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	case 5:
 		return forge_value.NewResultSubBlockCtor(&e.Result)
 	case 8:
-		return newExecStateSubBlockSetCtor(&e.ExecStates)
+		return func(create bool) block.SubBlock {
+			return sbset.NewNamedSubBlockSet(&e.ExecStates, nil)
+		}
 	}
 	return nil
 }

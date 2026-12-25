@@ -4,6 +4,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // NewConfig constructs a new config with a set of underlying steps.
@@ -58,7 +59,7 @@ func (c *Config) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (c *Config) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	m[1] = NewStepConfigSetSubBlockCtor(&c.Steps)(false)
+	m[1] = sbset.NewSubBlockSet(&c.Steps, nil)
 	return m
 }
 
@@ -67,7 +68,9 @@ func (c *Config) GetSubBlocks() map[uint32]block.SubBlock {
 func (c *Config) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
-		return NewStepConfigSetSubBlockCtor(&c.Steps)
+		return func(create bool) block.SubBlock {
+			return sbset.NewSubBlockSet(&c.Steps, nil)
+		}
 	}
 	return nil
 }

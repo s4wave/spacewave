@@ -72,7 +72,7 @@ func (r *DatabaseRoot) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (r *DatabaseRoot) GetSubBlocks() map[uint32]block.SubBlock {
 	return map[uint32]block.SubBlock{
-		1: newDbRootTableSetContainer(r, nil),
+		1: namedsbset.NewNamedSubBlockSet(&r.Tables, nil),
 	}
 }
 
@@ -82,7 +82,7 @@ func (r *DatabaseRoot) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
 		return func(create bool) block.SubBlock {
-			return newDbRootTableSetContainer(r, nil)
+			return namedsbset.NewNamedSubBlockSet(&r.Tables, nil)
 		}
 	}
 	return nil
@@ -95,18 +95,18 @@ func (r *DatabaseRoot) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 func (r *DatabaseRoot) GetRootTableSet(bcs *block.Cursor) *namedsbset.NamedSubBlockSet {
 	// Build a set without a cursor when there is none to follow.
 	if bcs == nil {
-		return newDbRootTableSetContainer(r, nil)
+		return namedsbset.NewNamedSubBlockSet(&r.Tables, nil)
 	}
 	bcs = bcs.FollowSubBlock(1)
 	if bcs.GetTransaction().IsReadOnly() {
-		return newDbRootTableSetContainer(r, bcs)
+		return namedsbset.NewNamedSubBlockSet(&r.Tables, bcs)
 	}
 
 	// Keep one set at the cursor of a write transaction.
 	b, _ := bcs.GetBlock()
 	nrs, ok := b.(*namedsbset.NamedSubBlockSet)
 	if !ok || nrs.GetCursor() == nil {
-		nrs = newDbRootTableSetContainer(r, bcs)
+		nrs = namedsbset.NewNamedSubBlockSet(&r.Tables, bcs)
 		bcs.SetBlock(nrs, true)
 	}
 	return nrs

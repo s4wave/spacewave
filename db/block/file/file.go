@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // UnmarshalFile unmarshals the File block.
@@ -106,7 +107,7 @@ func (f *File) GetSubBlocks() map[uint32]block.SubBlock {
 	}
 	m := make(map[uint32]block.SubBlock)
 	m[2] = f.GetRootBlob()
-	m[4] = NewRangeSet(&f.Ranges, nil)
+	m[4] = sbset.NewSubBlockSet(&f.Ranges, nil)
 	return m
 }
 
@@ -125,7 +126,7 @@ func (f *File) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 		}
 	case 4:
 		return func(create bool) block.SubBlock {
-			return NewRangeSet(&f.Ranges, nil)
+			return sbset.NewSubBlockSet(&f.Ranges, nil)
 		}
 	}
 	return nil

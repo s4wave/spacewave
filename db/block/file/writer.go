@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
@@ -223,9 +224,9 @@ func (w *Writer) WriteFrom(index uint64, dataLen int64, dataRdr io.Reader) error
 		return err
 	}
 
-	// Sort and compact ranges, then grow the file size when necessary.
+	// Place and compact ranges, then grow the file size when necessary.
 	size := bblob.GetTotalSize()
-	w.sortRanges()
+	w.placeLastRange()
 	w.compactOccludedRanges()
 	w.clearReadState()
 
@@ -268,8 +269,8 @@ func (w *Writer) WriteBlob(index, size uint64, ref *block.BlockRef) error {
 	_, rcs := w.rangeSet.Get(rlen)
 	rcs.ClearRef(4)
 
-	// Order the file ranges and remove ranges hidden by newer writes.
-	w.sortRanges() // TODO: faster sorted insert
+	// Place the range in order and remove ranges hidden by newer writes.
+	w.placeLastRange()
 	w.compactOccludedRanges()
 
 	// Extend the file size to include the referenced blob.
@@ -473,9 +474,7 @@ func (w *Writer) moveRootBlobToRange() error {
 	w.bcs.ClearRef(2)
 	w.root.RootBlob = nil
 
-	// Order and compact file ranges and discard the former read state.
-	w.sortRanges()
-	w.compactOccludedRanges()
+	// Discard the former read state.
 	w.clearReadState()
 	return nil
 }
@@ -557,35 +556,41 @@ func (w *Writer) moveRangeToRootBlob() error {
 	return nil
 }
 
-func (w *Writer) compactOccludedRanges() {
+// placeLastRange moves the range just appended to its place in range order.
+func (w *Writer) placeLastRange() {
 	ranges := w.root.GetRanges()
-	if len(ranges) <= 1 {
-		return
-	}
-
-	for i := range slices.Backward(ranges) {
-		if rangeCoveredByHigherNonce(ranges, i) {
-			w.deleteRange(i)
-			ranges = w.root.GetRanges()
-		}
-	}
+	last := len(ranges) - 1
+	w.rangeSet.Move(last, sort.Search(last, func(i int) bool {
+		return ranges[last].LessThanRange(ranges[i])
+	}))
 }
 
-func (w *Writer) deleteRange(idx int) {
-	// Shift following file ranges over the deleted range.
-	ranges := w.root.GetRanges()
-	lastIdx := len(ranges) - 1
-	for i := idx; i < lastIdx; i++ {
-		w.rangeSet.Swap(i, i+1)
+// compactOccludedRanges removes each range that newer ranges fully cover.
+//
+// Only overlapping ranges can cover each other, and ranges are ordered by
+// start, so it compares ranges within each run that overlaps. A file whose
+// ranges do not overlap costs one pass over them.
+func (w *Writer) compactOccludedRanges() {
+	for first := 0; first < len(w.root.GetRanges()); {
+		// Find the run of ranges from first that each overlap an earlier one.
+		// Ranges with the same start join the run even when the earlier is empty.
+		ranges := w.root.GetRanges()
+		runStart, runEnd := ranges[first].GetStart(), ranges[first].GetStart()+ranges[first].GetLength()
+		end := first + 1
+		for ; end < len(ranges) && (ranges[end].GetStart() < runEnd || ranges[end].GetStart() == runStart); end++ {
+			runStart = ranges[end].GetStart()
+			runEnd = max(runEnd, runStart+ranges[end].GetLength())
+		}
+
+		// Remove the covered ranges of the run, last to first.
+		for i := end - 1; i >= first && end-first > 1; i-- {
+			if rangeCoveredByHigherNonce(w.root.GetRanges()[first:end], i-first) {
+				w.rangeSet.Remove(i)
+				end--
+			}
+		}
+		first = end
 	}
-
-	// Remove the final range slot after shifting the remaining ranges.
-	w.root.Ranges[lastIdx] = nil
-	w.root.Ranges = w.root.Ranges[:lastIdx]
-
-	// Clear the deleted range reference and mark the file block dirty.
-	w.rangeSet.DetachRange(lastIdx, lastIdx+1)
-	w.bcs.MarkDirty()
 }
 
 // rangeCoveredByHigherNonce returns true if the range at idx is fully

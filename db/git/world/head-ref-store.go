@@ -4,6 +4,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 )
 
@@ -81,7 +82,7 @@ func (h *HeadRefStore) GetReference(ref plumbing.ReferenceName) (*plumbing.Refer
 func (h *HeadRefStore) GetSubmoduleStore(bcs *block.Cursor, name string) (*HeadRefStore, *block.Cursor, error) {
 	// Find or create the submodule's HEAD reference store.
 	subStoreBcs := bcs.FollowSubBlock(3)
-	hrsSet := NewHeadRefStoreSet(&h.Submodules, subStoreBcs)
+	hrsSet := sbset.NewNamedSubBlockSet(&h.Submodules, subStoreBcs)
 	var nsbHrs *HeadRefStore
 	nsb, nsbCs, nsbFound := hrsSet.LookupByName(name)
 	if nsbFound {
@@ -107,8 +108,8 @@ func (h *HeadRefStore) GetSubmoduleStore(bcs *block.Cursor, name string) (*HeadR
 // should not return an error if not found.
 func (h *HeadRefStore) ClearSubmoduleStore(bcs *block.Cursor, name string) error {
 	subStoreBcs := bcs.FollowSubBlock(3)
-	hrsSet := NewHeadRefStoreSet(&h.Submodules, subStoreBcs)
-	_, _, _ = hrsSet.DeleteByName(name)
+	hrsSet := sbset.NewNamedSubBlockSet(&h.Submodules, subStoreBcs)
+	_ = hrsSet.RemoveByName(name)
 	return nil
 }
 

@@ -6,34 +6,22 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 )
 
-// SubBlockContainer is a sub-block set container.
-type SubBlockContainer interface {
-	// Get returns the value at the index.
-	//
-	// Return nil if out of bounds, etc.
-	Get(i int) block.SubBlock
-	// Len returns the number of elements.
-	Len() int
-	// Set sets the value at the index.
-	Set(i int, r block.SubBlock)
-	// Truncate reduces the length to the given len.
-	//
-	// If nlen >= len, does nothing.
-	Truncate(nlen int)
-}
-
-// SubBlockSet contains a ordered set of sub-blocks.
+// SubBlockSet is an ordered set of sub-blocks over a block's repeated field.
 type SubBlockSet struct {
 	alias block.AliasIdentityToken
-	sl    SubBlockContainer
-	bcs   *block.Cursor
+	// sl holds the elements.
+	sl elements
+	// bcs is located at the set, or nil.
+	bcs *block.Cursor
 }
 
-// NewSubBlockSet constructs a new SubBlockSet from a slice pointer.
-//
-// also contains an optional block cursor.
-func NewSubBlockSet(sl SubBlockContainer, bcs *block.Cursor) *SubBlockSet {
-	return &SubBlockSet{sl: sl, bcs: bcs}
+// NewSubBlockSet constructs a set over the field v, or returns nil when v is
+// nil. bcs is located at the set's sub-block, or nil when the set is only read.
+func NewSubBlockSet[T block.SubBlock](v *[]T, bcs *block.Cursor) *SubBlockSet {
+	if v == nil {
+		return nil
+	}
+	return &SubBlockSet{sl: slice[T]{v: v}, bcs: bcs}
 }
 
 // DetachRange detaches traversed references for indices in [first, end),
@@ -59,125 +47,90 @@ func (r *SubBlockSet) BlockAliasIdentity() *block.AliasIdentityToken {
 	return &r.alias
 }
 
-// Get gets the sub-block at the index.
+// Get gets the sub-block at the index and its cursor.
 //
 // returns nil if out of bounds.
 func (r *SubBlockSet) Get(idx int) (block.SubBlock, *block.Cursor) {
-	// Resolve the sub-block index and its optional graph cursor.
-	if r.sl == nil {
+	if idx >= r.Len() {
 		return nil, nil
 	}
-	ln := r.sl.Len()
-	if idx >= ln {
-		return nil, nil
-	}
-	var nbcs *block.Cursor
-	if r.bcs != nil {
-		nbcs = r.bcs.FollowSubBlock(uint32(idx)) //nolint:gosec
-	}
-	return r.sl.Get(idx), nbcs
+	return r.sl.get(idx), r.follow(idx)
+}
+
+// follow returns the cursor of the element at idx, or nil without a set cursor.
+func (r *SubBlockSet) follow(idx int) *block.Cursor {
+	return r.bcs.FollowSubBlock(uint32(idx)) //nolint:gosec // an index into a list in memory
 }
 
 // GetSubBlock gets the sub-block at the index without following its cursor.
 //
 // returns nil if out of bounds.
 func (r *SubBlockSet) GetSubBlock(idx int) block.SubBlock {
-	if r.sl == nil || idx < 0 || idx >= r.sl.Len() {
-		return nil
-	}
-	return r.sl.Get(idx)
+	return r.sl.get(idx)
+}
+
+// GetCursor returns the cursor located at the set, if set.
+func (r *SubBlockSet) GetCursor() *block.Cursor {
+	return r.bcs
 }
 
 // Len is the number of elements in the collection.
 func (r *SubBlockSet) Len() int {
-	if r.sl == nil {
-		return 0
-	}
-	return r.sl.Len()
+	return r.sl.length()
 }
 
-// Swap swaps the elements with indexes i and j.
-func (r *SubBlockSet) Swap(i, j int) {
-	// Resolve the sub-block entries before swapping their positions.
-	if r.sl == nil {
-		return
-	}
-	ls := r.sl.Len()
-	if i >= ls || j >= ls {
-		return
-	}
-	iv := r.sl.Get(i)
-	if iv == nil {
-		return
-	}
-	jv := r.sl.Get(j)
-	if jv == nil {
-		return
-	}
+// Move takes the element at from out and inserts it at to, shifting those
+// between. Cursors to the elements follow them.
+func (r *SubBlockSet) Move(from, to int) {
+	r.bcs.MoveRef(uint32(from), uint32(to)) //nolint:gosec // indexes into a list in memory
+	r.sl.move(from, to)
+}
 
-	// swap block cursor graph references
-	if bcs := r.bcs; bcs != nil {
-		ii := uint32(i) //nolint:gosec
-		ir := bcs.FollowSubBlock(ii)
-		jj := uint32(j) //nolint:gosec
-		jr := bcs.FollowSubBlock(jj)
-		_ = ir.SetAsSubBlock(jj, bcs)
-		_ = jr.SetAsSubBlock(ii, bcs)
-	}
-
-	// swap positions in the slice
-	r.sl.Set(i, jv)
-	r.sl.Set(j, iv)
+// Remove drops the element at idx, shifting later elements down. Cursors to
+// the other elements follow them, and one to the removed element is detached.
+func (r *SubBlockSet) Remove(idx int) {
+	r.bcs.ClearRef(uint32(idx))                   //nolint:gosec // an index into a list in memory
+	r.bcs.MoveRef(uint32(idx), uint32(r.Len()-1)) //nolint:gosec // indexes into a list in memory
+	r.sl.remove(idx)
+	r.bcs.MarkDirty()
 }
 
 // ApplySubBlock applies a sub-block change with a field id.
 func (r *SubBlockSet) ApplySubBlock(id uint32, next block.SubBlock) error {
-	// Validate the sub-block reference and update its container entry.
-	if r.sl == nil {
-		return errors.New("sub-block container is nil")
-	}
-	l := r.sl.Len()
-	if int(id) >= l {
+	if int(id) >= r.Len() {
 		return errors.New("sub-block reference out of range")
 	}
-	r.sl.Set(int(id), next)
+	if !r.sl.set(int(id), next) {
+		return block.ErrUnexpectedType
+	}
 	return nil
 }
 
 // GetSubBlocks returns all constructed sub-blocks by ID.
 // May return nil, and values may also be nil.
 func (r *SubBlockSet) GetSubBlocks() map[uint32]block.SubBlock {
-	// Collect the sub-block entries by their graph reference IDs.
-	if r.sl == nil {
-		return nil
+	return block.CollectSubBlocks(r)
+}
+
+// RangeSubBlocks calls fn with each element by its index.
+func (r *SubBlockSet) RangeSubBlocks(fn func(id uint32, subBlock block.SubBlock)) {
+	for i := range r.Len() {
+		fn(uint32(i), r.sl.get(i)) //nolint:gosec
 	}
-	ln := r.sl.Len()
-	m := make(map[uint32]block.SubBlock, ln)
-	for i := range ln {
-		m[uint32(i)] = r.sl.Get(i) //nolint:gosec
-	}
-	return m
 }
 
 // GetSubBlockCtor returns a function which creates or returns the existing
 // sub-block at reference id. Can return nil to indicate invalid reference id.
 func (r *SubBlockSet) GetSubBlockCtor(id uint32) block.SubBlockCtor {
-	if r.sl == nil {
-		return nil
-	}
-	idx := int(id)
+	// An index out of bounds has no sub-block, even when create is set.
 	return func(create bool) block.SubBlock {
-		ln := r.sl.Len()
-		if idx >= ln {
-			// oob, even if create is set, in this case.
-			return nil
-		}
-		return r.sl.Get(idx)
+		return r.sl.get(int(id))
 	}
 }
 
 // _ is a type assertion
 var (
-	_ block.SubBlock           = (*SubBlockSet)(nil)
-	_ block.BlockWithSubBlocks = (*SubBlockSet)(nil)
+	_ block.SubBlock               = (*SubBlockSet)(nil)
+	_ block.BlockWithSubBlocks     = (*SubBlockSet)(nil)
+	_ block.BlockWithSubBlockRange = (*SubBlockSet)(nil)
 )

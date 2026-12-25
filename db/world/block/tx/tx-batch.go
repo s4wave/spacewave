@@ -173,7 +173,7 @@ func (t *TxBatch) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 //
 // bcs can be nil
 func (t *TxBatch) FollowTxSet(bcs *block.Cursor) *sbset.SubBlockSet {
-	return newTxSetContainer(&t.Txs, bcs)
+	return sbset.NewSubBlockSet(&t.Txs, bcs)
 }
 
 // _ is a type assertion

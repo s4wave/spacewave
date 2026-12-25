@@ -5,6 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -127,7 +128,7 @@ func (w *WorldChangeLL) AppendWorldChange(ch *WorldChange, bcs *block.Cursor) *b
 	if bcs != nil {
 		bcs = bcs.FollowSubBlock(4)
 	}
-	subBlock := NewWorldChangeSet(&w.Changes, bcs)
+	subBlock := sbset.NewSubBlockSet(&w.Changes, bcs)
 	nidx := len(w.Changes)
 	w.Changes = append(w.Changes, ch)
 	_, nbcs := subBlock.Get(nidx)
@@ -173,7 +174,7 @@ func (w *WorldChangeLL) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (w *WorldChangeLL) GetSubBlocks() map[uint32]block.SubBlock {
 	m := make(map[uint32]block.SubBlock)
-	m[4] = NewWorldChangeSet(&w.Changes, nil)
+	m[4] = sbset.NewSubBlockSet(&w.Changes, nil)
 	return m
 }
 
@@ -183,7 +184,7 @@ func (w *WorldChangeLL) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 4:
 		return func(create bool) block.SubBlock {
-			return NewWorldChangeSet(&w.Changes, nil)
+			return sbset.NewSubBlockSet(&w.Changes, nil)
 		}
 	}
 	return nil

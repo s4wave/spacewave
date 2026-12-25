@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/block/byteslice"
+	"github.com/s4wave/spacewave/db/block/sbset"
 	"github.com/s4wave/spacewave/db/block/traverse"
 	bucket_mock "github.com/s4wave/spacewave/db/bucket/mock"
 )
@@ -32,7 +33,7 @@ func TestBasicReader(t *testing.T) {
 	bcs.SetBlock(rootFile, true)
 
 	// Build the blob referenced by the file range.
-	rangeSet := NewRangeSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
+	rangeSet := sbset.NewSubBlockSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
 	_, r1cs := rangeSet.Get(0)
 	r1cs = r1cs.FollowRef(4, nil)
 	_, err := blob.BuildBlob(
@@ -127,7 +128,7 @@ func TestRangeBlobGenericTraversal(t *testing.T) {
 	bcs.SetBlock(rootFile, true)
 
 	// Build and publish the blob referenced by the file range.
-	rangeSet := NewRangeSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
+	rangeSet := sbset.NewSubBlockSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
 	_, r1cs := rangeSet.Get(0)
 	r1cs = r1cs.FollowRef(4, nil)
 	_, err := blob.BuildBlob(ctx, int64(len(testBuf)), bytes.NewReader(testBuf), r1cs, nil)
@@ -197,7 +198,7 @@ func TestRangeSparseGenericTraversal(t *testing.T) {
 		}},
 	}
 	bcs.SetBlock(rootFile, true)
-	rangeSet := NewRangeSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
+	rangeSet := sbset.NewSubBlockSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
 	rangeSet.Get(0)
 	fi := rootFile
 
@@ -272,7 +273,7 @@ func TestMultiRangeReader(t *testing.T) {
 
 	// Connect the range fixture to a blob builder.
 	bcs.SetBlock(rootFile, true)
-	rangeSet := NewRangeSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
+	rangeSet := sbset.NewSubBlockSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
 	buildRangeData := func(idx int, data []byte) {
 		_, rncs := rangeSet.Get(idx)
 		rncs = rncs.FollowRef(4, nil)
@@ -352,7 +353,7 @@ func TestOverlappingRangeReadResumesAfterHigherNonceSpan(t *testing.T) {
 
 	// Connect the overlapping range fixture to a blob builder.
 	bcs.SetBlock(rootFile, true)
-	rangeSet := NewRangeSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
+	rangeSet := sbset.NewSubBlockSet(&rootFile.Ranges, bcs.FollowSubBlock(4))
 	buildRangeData := func(idx int, data []byte) {
 		_, rncs := rangeSet.Get(idx)
 		rncs = rncs.FollowRef(4, nil)

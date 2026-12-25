@@ -3,6 +3,7 @@ package git_block
 import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // IsNil returns if the object is nil.
@@ -58,7 +59,7 @@ func (i *Index) ApplySubBlock(id uint32, next block.SubBlock) error {
 func (i *Index) GetSubBlocks() map[uint32]block.SubBlock {
 	// Collect the index entries and extension blocks by their field IDs.
 	m := make(map[uint32]block.SubBlock)
-	m[2] = NewIndexEntrySet(&i.Entries, nil)
+	m[2] = sbset.NewSubBlockSet(&i.Entries, nil)
 	m[3] = i.GetCache()
 	m[4] = i.GetResolveUndo()
 	m[5] = i.GetEndOfIndexEntry()
@@ -71,7 +72,7 @@ func (i *Index) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 2:
 		return func(create bool) block.SubBlock {
-			return NewIndexEntrySet(&i.Entries, nil)
+			return sbset.NewSubBlockSet(&i.Entries, nil)
 		}
 	case 3:
 		return func(create bool) block.SubBlock {

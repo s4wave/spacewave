@@ -5,6 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/sbset"
 )
 
 // NewManifestBundleBlock constructs a new ManifestBundle block.
@@ -51,7 +52,7 @@ func (m *ManifestBundle) ApplySubBlock(id uint32, next block.SubBlock) error {
 // May return nil, and values may also be nil.
 func (m *ManifestBundle) GetSubBlocks() map[uint32]block.SubBlock {
 	v := make(map[uint32]block.SubBlock)
-	v[1] = newManifestRefSet(&m.ManifestRefs, nil)
+	v[1] = sbset.NewSubBlockSet(&m.ManifestRefs, nil)
 	return v
 }
 
@@ -60,7 +61,9 @@ func (m *ManifestBundle) GetSubBlocks() map[uint32]block.SubBlock {
 func (m *ManifestBundle) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	switch id {
 	case 1:
-		return newManifestRefSetSubBlockCtor(&m.ManifestRefs)
+		return func(create bool) block.SubBlock {
+			return sbset.NewSubBlockSet(&m.ManifestRefs, nil)
+		}
 	}
 	return nil
 }
