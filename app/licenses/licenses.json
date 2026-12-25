@@ -805,7 +805,7 @@
     },
     {
       "name": "github.com/aperturerobotics/bbolt",
-      "version": "v0.0.0-20261216124838-d54c350402b8",
+      "version": "v0.0.0-20261225063208-90cf25ce6f0d",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/etcd-io/bbolt",
@@ -948,7 +948,7 @@
     },
     {
       "name": "github.com/aperturerobotics/isojs",
-      "version": "v0.0.0-20261224045029-b4ccabb6787d",
+      "version": "v0.0.0-20261225075630-ee919e20186d",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/isojs",
