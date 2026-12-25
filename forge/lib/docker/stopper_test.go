@@ -1,6 +1,7 @@
 package forge_lib_docker
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
@@ -156,5 +159,57 @@ func TestSameCommandResolvesPath(t *testing.T) {
 		if got := sameCommand(command, "docker-test"); got != want {
 			t.Errorf("sameCommand(%q) = %v, want %v", command, got, want)
 		}
+	}
+}
+
+// TestStopperRemovesSlowContainerInTime removes a container that ignores the
+// stop signal before the caller's deadline, whatever timeout its job chose.
+func TestStopperRemovesSlowContainerInTime(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// saved is the timeout that the job chose, in seconds.
+		saved uint32
+		// deadline is the time the caller allows, or zero for no deadline.
+		deadline time.Duration
+		// grace is the time that docker stop is given, in seconds.
+		grace string
+	}{
+		{name: "renewal", saved: 3600, deadline: 20 * time.Second, grace: "15"},
+		{name: "renewal without a saved timeout", deadline: 20 * time.Second, grace: "10"},
+		{name: "little time left", saved: 45, deadline: 4 * time.Second, grace: "1"},
+		{name: "startup", saved: 3600, grace: "60"},
+		{name: "startup with a short timeout", saved: 45, grace: "45"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Allow the caller's time.
+				ctx := t.Context()
+				if tt.deadline != 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tt.deadline)
+					defer cancel()
+				}
+
+				// Stop a container that never exits by itself.
+				runner := &recordingRunner{stopHangs: true}
+				name := ContainerName(forge_runtime.BuildReservationObjectKey("exec/one"), 1)
+				stopped, err := NewStopper(runner, &forge_hostaccess.Policy{}).StopRuntime(ctx, &forge_runtime.Reservation{
+					ExecutionObjectKey: "exec/one", Generation: 1,
+					State:   forge_runtime.ReservationState_RESERVATION_STATE_PENDING_STOP,
+					Runtime: &forge_runtime.BackendRuntimeIdentity{Backend: "docker", Id: name, StopTimeoutSeconds: tt.saved},
+				})
+				if err != nil || !stopped {
+					t.Fatalf("stopped=%v err=%v", stopped, err)
+				}
+
+				// The removal ran with time left to record it.
+				if err := ctx.Err(); err != nil {
+					t.Fatalf("the caller's time ran out: %v", err)
+				}
+				if len(runner.commands) != 2 || !slices.Equal(runner.commands[0].args, []string{"stop", "--time", tt.grace, name}) || runner.commands[1].args[0] != "rm" {
+					t.Fatalf("commands = %+v, want a stop within %s s and a removal", runner.commands, tt.grace)
+				}
+			})
+		})
 	}
 }

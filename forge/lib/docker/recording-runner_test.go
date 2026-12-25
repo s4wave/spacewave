@@ -28,6 +28,8 @@ type recordingRunner struct {
 	commands []recordedCommand
 	// waitStarted closes when the runner reaches container wait.
 	waitStarted chan struct{}
+	// stopHangs keeps docker stop running until its context ends.
+	stopHangs bool
 	// waitCancel cancels execution after reaching the wait gate.
 	waitCancel func()
 }
@@ -66,6 +68,12 @@ func (r *recordingRunner) Run(ctx context.Context, name string, args []string, e
 		r.waitCancel()
 		<-ctx.Done()
 		return nil, context.Canceled
+	}
+
+	// Keep a stop running until the caller gives up on it.
+	if args[0] == "stop" && r.stopHangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 
 	// Return the configured Docker command result.

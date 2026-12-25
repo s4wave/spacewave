@@ -7,10 +7,26 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 	forge_hostaccess "github.com/s4wave/spacewave/forge/hostaccess"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+)
+
+const (
+	// defaultStopGrace is the time docker stop gives a container without a
+	// saved timeout before it kills it.
+	defaultStopGrace = 10 * time.Second
+	// maxStopGrace caps the saved timeout. The job chooses it, and the Worker
+	// takes no new work until its earlier runtimes have stopped.
+	maxStopGrace = time.Minute
+	// stopReserve is the part of the caller's deadline kept for the forced
+	// removal and for the caller to record the stop.
+	stopReserve = 5 * time.Second
+	// stopOverrun is the time past the grace period that docker stop gets to
+	// kill the container and return.
+	stopOverrun = 2 * time.Second
 )
 
 // Stopper stops Docker runtimes with the Worker's own Docker CLI.
@@ -95,7 +111,22 @@ func commandPath(command string) string {
 	return found
 }
 
-// StopRuntime stops the reservation's Docker container within its saved timeout
+// stopGrace returns how long the container of rt may take to exit. That is its
+// saved timeout up to maxStopGrace, cut short when ctx ends sooner, and at
+// least a second. A caller with a deadline thus always reaches the forced
+// removal, however long the container ignores the signal.
+func stopGrace(ctx context.Context, rt *forge_runtime.BackendRuntimeIdentity) time.Duration {
+	grace := defaultStopGrace
+	if secs := rt.GetStopTimeoutSeconds(); secs != 0 {
+		grace = min(time.Duration(secs)*time.Second, maxStopGrace)
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		grace = min(grace, time.Until(deadline)-stopReserve)
+	}
+	return max(grace.Truncate(time.Second), time.Second)
+}
+
+// StopRuntime stops the reservation's Docker container within its grace period
 // and removes it, confirming once the container is gone. Every Docker runtime
 // ends here: its reservation's release after the Execution has read the exit
 // status and logs, a cancel or drain, and the next Worker's reconcile after a
@@ -112,15 +143,13 @@ func (s *Stopper) StopRuntime(ctx context.Context, res *forge_runtime.Reservatio
 		return false, err
 	}
 
-	// Stop the container within its saved timeout, then remove it, which also
+	// Stop the container within its grace period, then remove it, which also
 	// ends one the stop could not.
 	command, env := s.host.GetDockerPath(), BuildDockerEnv(&Config{DockerEnv: s.host.GetDockerEnv()})
-	args := []string{"stop"}
-	if rt.StopTimeoutSeconds != 0 {
-		args = append(args, "--time", strconv.FormatUint(uint64(rt.StopTimeoutSeconds), 10))
-	}
-	args = append(args, rt.Id)
-	_, stopErr := s.runner.Run(ctx, command, args, env)
+	grace := stopGrace(ctx, rt)
+	stopCtx, cancel := context.WithTimeout(ctx, grace+stopOverrun)
+	_, stopErr := s.runner.Run(stopCtx, command, []string{"stop", "--time", strconv.Itoa(int(grace / time.Second)), rt.Id}, env)
+	cancel()
 	_, rmErr := s.runner.Run(ctx, command, []string{"rm", "--force", rt.Id}, env)
 	if rmErr == nil {
 		return true, nil
