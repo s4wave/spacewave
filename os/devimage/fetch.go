@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/os/container/egress"
@@ -17,6 +18,12 @@ const (
 	maxDownloadBytes = 1 << 30
 	// downloadAttempts is how often one download is tried before the build fails.
 	downloadAttempts = 3
+	// maxRedirects bounds the redirects of one download.
+	maxRedirects = 10
+	// handshakeTimeout bounds how long a server may take to set up TLS.
+	handshakeTimeout = 10 * time.Second
+	// headerTimeout bounds how long a server may take to start its answer.
+	headerTimeout = 30 * time.Second
 )
 
 // FetchFunc opens the download at url. The caller closes it.
@@ -26,12 +33,20 @@ type FetchFunc func(ctx context.Context, url string) (io.ReadCloser, error)
 // fetcher connects only to public addresses, never to the host or its private
 // networks.
 func NewFetcher() FetchFunc {
-	client := &http.Client{Transport: &http.Transport{
-		DialContext:       egress.DialPublic,
-		ForceAttemptHTTP2: true,
-	}}
+	return newFetcher(&http.Transport{
+		DialContext:           egress.DialPublic,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   handshakeTimeout,
+		ResponseHeaderTimeout: headerTimeout,
+	})
+}
+
+// newFetcher returns a FetchFunc that requests downloads through transport and
+// follows redirects only to other https URLs.
+func newFetcher(transport *http.Transport) FetchFunc {
+	client := &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 	return func(ctx context.Context, url string) (io.ReadCloser, error) {
-		// Request the download, and accept only a complete answer.
+		// Request the download.
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return nil, err
@@ -40,12 +55,26 @@ func NewFetcher() FetchFunc {
 		if err != nil {
 			return nil, err
 		}
+
+		// Accept only a complete answer.
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
 			return nil, errors.Errorf("GET %s: %s", url, resp.Status)
 		}
 		return resp.Body, nil
 	}
+}
+
+// checkRedirect refuses a redirect to a URL that is not https, which a lock could
+// not name either, and a chain of too many.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return errors.Errorf("redirect to %s, which is not an https URL", req.URL.Redacted())
+	}
+	if len(via) >= maxRedirects {
+		return errors.Errorf("more than %d redirects", maxRedirects)
+	}
+	return nil
 }
 
 // download writes the artifact to file, which it empties first, and checks its
