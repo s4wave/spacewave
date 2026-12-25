@@ -106,14 +106,18 @@ func (m *managedSandbox) withLostWrites(message string) string {
 	return message + "lost writes: " + m.lostWrites
 }
 
-// takeExit returns how inst ended by itself, once, or nil.
-func (r *Reconciler) takeExit(inst *managedSandbox) *sandboxExit {
+// takeExit gives the caller the exit of inst to report. It returns nil when inst
+// did not end by itself, and also when another caller took the exit, which taken
+// then says. Only one of watchExit and a pass may answer for a run.
+func (r *Reconciler) takeExit(inst *managedSandbox) (exit *sandboxExit, taken bool) {
 	// Leave none for the next caller.
 	r.mtx.Lock()
 	defer r.mtx.Unlock()
-	exit := inst.exit
-	inst.exit = nil
-	return exit
+	if inst.exitTaken || inst.exit == nil {
+		return nil, inst.exitTaken
+	}
+	inst.exitTaken = true
+	return inst.exit, false
 }
 
 // watchExit waits until inst ends by itself, stops its runtime and reports how it
@@ -148,13 +152,14 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 		r.wake()
 		return
 	}
-	if exit := r.takeExit(inst); exit != nil {
+	if exit, _ := r.takeExit(inst); exit != nil {
 		r.commitObservation(stopCtx, inst.objectKey, gen, exit.state, inst.backendID, "", "", inst.withLostWrites(exit.message))
 	}
 }
 
 // finishRun completes the end of inst, which a failed stop or an exit began. It
-// reports whether sb asks for a new run. If not, it reports how inst ended.
+// reports whether sb asks for a new run. If not, it reports how inst ended, unless
+// watchExit already does.
 func (r *Reconciler) finishRun(ctx context.Context, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) (bool, error) {
 	// Stop it.
 	if err := r.stopInstance(ctx, inst); err != nil {
@@ -162,7 +167,7 @@ func (r *Reconciler) finishRun(ctx context.Context, sb *s4wave_sandbox.Sandbox, 
 	}
 
 	// Leave the answer to the new run.
-	exit := r.takeExit(inst)
+	exit, taken := r.takeExit(inst)
 	switch sb.GetDesiredState() {
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING,
 		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
@@ -171,7 +176,10 @@ func (r *Reconciler) finishRun(ctx context.Context, sb *s4wave_sandbox.Sandbox, 
 		}
 	}
 
-	// Report the end.
+	// Report the end once. A run without an exit was stopped.
+	if taken {
+		return false, nil
+	}
 	if exit == nil {
 		exit = &sandboxExit{state: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT}
 	}

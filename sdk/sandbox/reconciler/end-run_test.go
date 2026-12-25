@@ -223,6 +223,63 @@ func TestExitCleanupRetried(t *testing.T) {
 	}
 }
 
+// instance returns the live run of r.
+func (h *endRunTest) instance(r *Reconciler) *managedSandbox {
+	// Look it up as a pass does.
+	h.Helper()
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	inst := r.active[endRunKey]
+	if inst == nil {
+		h.Fatal("no live run")
+	}
+	return inst
+}
+
+// TestExitReportedOnce has a pass finish a run that watchExit already reported as
+// failed. The pass found the run before the report, and must not call it stopped.
+func TestExitReportedOnce(t *testing.T) {
+	// Have a pass look at the live run.
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{exit: make(chan int)}
+	r := h.device("a", rt)
+	h.request(stateBooting)
+	seen := h.pass(r, false, stateRunning)
+	inst := h.instance(r)
+
+	// Report the exit before the pass goes on.
+	rt.exit <- 1
+	want := h.waitObserved(stateFailed)
+	if replaced, err := r.finishRun(t.Context(), seen, inst); err != nil || replaced {
+		t.Fatalf("finish = %v, %v", replaced, err)
+	}
+	if got := h.read(); !got.EqualVT(want) {
+		t.Fatalf("sandbox is %s %q, want %s %q", got.GetObservedState(), got.GetErrorMessage(), want.GetObservedState(), want.GetErrorMessage())
+	}
+}
+
+// TestExitDuringPass has watchExit and a pass finish the same failed run at once.
+// Either may report it, and both must leave it failed.
+func TestExitDuringPass(t *testing.T) {
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{exit: make(chan int), stopping: make(chan struct{})}
+	r := h.device("a", rt)
+	for range 25 {
+		// Run it.
+		h.request(stateBooting)
+		seen := h.pass(r, false, stateRunning)
+		inst := h.instance(r)
+
+		// Join the watcher once it has the exit and stops the runtime.
+		rt.exit <- 1
+		<-rt.stopping
+		if replaced, err := r.finishRun(t.Context(), seen, inst); err != nil || replaced {
+			t.Fatalf("finish = %v, %v", replaced, err)
+		}
+		if got := h.waitObserved(stateFailed).GetErrorMessage(); !strings.Contains(got, "non-zero") {
+			t.Fatalf("message = %q", got)
+		}
+	}
+}
+
 // TestOtherDeviceLeavesRunAlone has a second Device see each request for a
 // sandbox that the first one runs.
 func TestOtherDeviceLeavesRunAlone(t *testing.T) {

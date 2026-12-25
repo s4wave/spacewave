@@ -82,9 +82,12 @@ type managedSandbox struct {
 	// until its runtime stopped, but no request may use it. Guarded by
 	// Reconciler.mtx.
 	ending bool
-	// exit says how a run ended by itself until that is reported. Guarded by
-	// Reconciler.mtx.
+	// exit says how a run ended by itself. It stays nil for a run that was
+	// stopped. Guarded by Reconciler.mtx.
 	exit *sandboxExit
+	// exitTaken means a caller of takeExit reports exit. Guarded by
+	// Reconciler.mtx.
+	exitTaken bool
 	// stopMtx is held while the runtime stops.
 	stopMtx csync.Mutex
 	// stopped means the runtime stopped and the cursors are released. Guarded by

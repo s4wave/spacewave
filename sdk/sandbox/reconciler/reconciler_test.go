@@ -57,6 +57,8 @@ type fakeSandboxRuntime struct {
 	exit chan int
 	// lostWrites is what each successful Stop reports as lost.
 	lostWrites string
+	// stopping receives a value as each Stop begins, when non-nil.
+	stopping chan struct{}
 }
 
 // Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
@@ -95,6 +97,11 @@ func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRe
 
 // Stop records the stop and returns a clean CleanupReceipt.
 func (f *fakeSandboxRuntime) Stop(ctx context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
+	// Tell the test.
+	if f.stopping != nil {
+		f.stopping <- struct{}{}
+	}
+
 	// Fail when asked to, or when ctx ends before the runtime stops.
 	f.mtx.Lock()
 	f.stops++
