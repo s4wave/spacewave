@@ -163,13 +163,18 @@ func TestDialPublicRefusesHostNetworks(t *testing.T) {
 		t.Errorf("dial loopback = %v", err)
 	}
 
-	// Classify the special ranges and two public addresses.
+	// Classify the special ranges and some public addresses.
 	for addr, want := range map[string]bool{
 		"10.1.2.3": false, "172.16.0.1": false, "192.168.1.1": false, "169.254.169.254": false,
 		"100.64.0.1": false, "0.0.0.0": false, "0.1.2.3": false, "224.0.0.1": false, "255.255.255.255": false,
 		"::1": false, "::": false, "fe80::1": false, "fd00::1": false, "::ffff:127.0.0.1": false,
 		"::ffff:10.0.0.1": false, "64:ff9b::a00:1": false, "2002:a00:1::": false,
-		"142.250.1.1": true, "2606:4700::1": true,
+		"192.0.0.1": false, "192.0.2.1": false, "192.88.99.1": false, "198.18.0.1": false,
+		"198.51.100.1": false, "203.0.113.1": false, "::10.0.0.1": false, "::ffff:0:10.0.0.1": false,
+		"64:ff9b:1::1": false, "100::1": false, "100:0:0:1::1": false, "2001::1": false,
+		"2001:2::1": false, "2001:20::1": false, "2001:db8::1": false, "3fff::1": false, "5f00::1": false,
+		"fec0::1": false, "64:ff9b::a00:1%eth0": false,
+		"142.250.1.1": true, "192.0.1.1": true, "2606:4700::1": true, "2001:200::1": true, "2001:4860:4860::8888": true,
 	} {
 		if got := isPublic(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("isPublic(%s) = %v", addr, got)

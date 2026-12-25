@@ -70,24 +70,39 @@ func DialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	return dialer.DialContext(ctx, network, address)
 }
 
-// refusedPrefixes are the ranges netip does not classify that reach a private
-// network or translate to one: this network, carrier-grade NAT, IETF protocol
-// assignments, benchmarking, reserved, NAT64 and 6to4.
+// refusedPrefixes are the ranges netip does not classify that are not public or
+// that carry an IPv4 address, which could be a private one. They are the special
+// ranges of RFC 6890 and the later entries of its IANA registries.
 var refusedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("0.0.0.0/8"),       // this network
+	netip.MustParsePrefix("100.64.0.0/10"),   // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // documentation
+	netip.MustParsePrefix("192.88.99.0/24"),  // 6to4 relays
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
+	netip.MustParsePrefix("198.51.100.0/24"), // documentation
+	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved
+
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // local NAT64
+	netip.MustParsePrefix("100::/64"),        // discard
+	netip.MustParsePrefix("100:0:0:1::/64"),  // dummy
+	netip.MustParsePrefix("2001::/23"),       // IETF protocol assignments, with Teredo and ORCHID
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("2002::/16"),       // 6to4
+	netip.MustParsePrefix("3fff::/20"),       // documentation
+	netip.MustParsePrefix("5f00::/16"),       // segment routing
+	netip.MustParsePrefix("fec0::/10"),       // site-local
 }
 
 // isPublic reports whether addr is a public unicast address.
 func isPublic(addr netip.Addr) bool {
-	// Classify an IPv4 address the same way in both notations.
-	addr = addr.Unmap()
+	// Classify an IPv4 address the same way in both notations, and an address with
+	// a zone as one without, since no prefix contains an address with a zone.
+	addr = addr.Unmap().WithZone("")
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return false
 	}
