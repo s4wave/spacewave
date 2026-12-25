@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_mountpolicy "github.com/s4wave/spacewave/forge/sandbox/mountpolicy"
 	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
@@ -57,8 +58,12 @@ func TestHostSandboxHelper(t *testing.T) {
 func TestDeletedSandboxStopsOnHost(t *testing.T) {
 	// Skip where this process cannot run s4fs-ns.
 	ctx := t.Context()
-	mounts := t.TempDir()
-	rt := sandbox_s4fsns.NewRuntime(mounts, nil)
+	mounts, host := t.TempDir(), t.TempDir()
+	hostPaths, err := sandbox_mountpolicy.NewHostPaths(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := sandbox_s4fsns.NewRuntimeWithConfig(sandbox_s4fsns.Config{MountBaseDir: mounts, HostPaths: hostPaths})
 	if err := rt.CheckHost(ctx, nil); err != nil {
 		t.Skip(err)
 	}
@@ -83,7 +88,6 @@ func TestDeletedSandboxStopsOnHost(t *testing.T) {
 	}
 
 	// Share this test binary and a socket with the sandbox.
-	host := t.TempDir()
 	self, err := os.ReadFile(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
