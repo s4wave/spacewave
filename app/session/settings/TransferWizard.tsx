@@ -22,6 +22,11 @@ import {
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
+import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
+import {
+  accountDescription,
+  accountTitle,
+} from '@s4wave/app/session/account-presentation.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
 import { TransferMode } from '@s4wave/core/provider/transfer/transfer.pb.js'
 import { TransferPhase } from '@s4wave/core/provider/transfer/transfer.pb.js'
@@ -200,19 +205,29 @@ function useSpaceSelection(spaces: SpaceSoListEntry[]) {
 }
 
 // useTransferDraft holds the source, target, and mode the user is choosing. The
-// source defaults to the current session.
+// current account defaults to the target, which "Bring another account's Spaces
+// into this one" promises, and the mode to the one that deletes nothing.
+// Choosing an account for one side that the other side holds swaps the two.
 function useTransferDraft(recovery: TransferRecovery | null) {
   const currentIdx = useSessionIndex()
   const [sourceIdx, setSourceIdx] = useState<number | null>(
-    recovery?.sourceIdx ?? currentIdx ?? null,
+    recovery?.sourceIdx ?? null,
   )
   const [targetIdx, setTargetIdx] = useState<number | null>(
-    recovery?.targetIdx ?? null,
+    recovery?.targetIdx ?? currentIdx ?? null,
   )
   const [mode, setMode] = useState<TransferMode>(
-    recovery?.mode ?? TransferMode.TransferMode_MERGE,
+    recovery?.mode ?? TransferMode.TransferMode_MIRROR,
   )
-  return { sourceIdx, setSourceIdx, targetIdx, setTargetIdx, mode, setMode }
+  const chooseSource = (idx: number) => {
+    if (idx === targetIdx) setTargetIdx(sourceIdx)
+    setSourceIdx(idx)
+  }
+  const chooseTarget = (idx: number) => {
+    if (idx === sourceIdx) setSourceIdx(targetIdx)
+    setTargetIdx(idx)
+  }
+  return { sourceIdx, chooseSource, targetIdx, chooseTarget, mode, setMode }
 }
 
 // useTransferInventory fetches the spaces of the source session while the
@@ -268,6 +283,8 @@ function TransferWizardSteps({
     sourceIdx,
   )
   const { selectedSpaces, toggleSpace } = useSpaceSelection(spaces)
+  const sourceName = useAccountTitle(sourceIdx)
+  const targetName = useAccountTitle(targetIdx)
 
   const handleStartTransfer = async () => {
     if (!session || sourceIdx == null || targetIdx == null) return
@@ -311,8 +328,8 @@ function TransferWizardSteps({
   return (
     <SettingsPage
       icon={<LuMoveRight />}
-      title="Transfer sessions"
-      description={stepDescription(shownStep)}
+      title="Transfer Spaces"
+      description={stepDescription(shownStep, mode, sourceName, targetName)}
       onBack={shownStep === 'select' ? handleBack : () => setStep('select')}
       backDisabled={shownStep === 'progress' || shownStep === 'complete'}
     >
@@ -327,6 +344,7 @@ function TransferWizardSteps({
               selectedSpaces={selectedSpaces}
               onToggleSpace={toggleSpace}
               transferState={transferState}
+              targetName={targetName}
               error={shownError}
             />
           </div>
@@ -340,6 +358,8 @@ function TransferWizardSteps({
                 sourceIdx !== targetIdx
               }
               hasSelection={selectedSpaces.size > 0}
+              mode={mode}
+              targetName={targetName}
               onNext={() => setStep('inventory')}
               onStart={() => void handleStartTransfer()}
               onCancel={() => void handleCancel()}
@@ -391,6 +411,7 @@ function WizardBody({
   selectedSpaces,
   onToggleSpace,
   transferState,
+  targetName,
   error,
 }: {
   step: WizardStep
@@ -400,6 +421,7 @@ function WizardBody({
   selectedSpaces: ReadonlySet<string>
   onToggleSpace: (id: string) => void
   transferState: TransferState
+  targetName: string
   error: string | null
 }) {
   const sessions = useSessionList().value?.sessions
@@ -407,7 +429,6 @@ function WizardBody({
     () =>
       (sessions ?? []).map((s) => ({
         index: s.sessionIndex ?? 0,
-        label: `Session ${s.sessionIndex ?? 0}`,
         providerId: s.sessionRef?.providerResourceRef?.providerId ?? '',
       })),
     [sessions],
@@ -421,8 +442,8 @@ function WizardBody({
           sourceIdx={draft.sourceIdx}
           targetIdx={draft.targetIdx}
           mode={draft.mode}
-          onSourceChange={draft.setSourceIdx}
-          onTargetChange={draft.setTargetIdx}
+          onSourceChange={draft.chooseSource}
+          onTargetChange={draft.chooseTarget}
           onModeChange={draft.setMode}
         />
       )
@@ -432,27 +453,53 @@ function WizardBody({
           spaces={spaces}
           loading={inventoryLoading}
           selectedSpaces={selectedSpaces}
-          onToggle={onToggleSpace}
+          // Merge and Migrate delete the source, so they move every Space.
+          onToggle={
+            draft.mode === TransferMode.TransferMode_MIRROR
+              ? onToggleSpace
+              : null
+          }
         />
       )
     case 'progress':
-      return <ProgressStep transferState={transferState} error={error} />
+      return (
+        <ProgressStep
+          transferState={transferState}
+          spaces={spaces}
+          error={error}
+        />
+      )
     case 'complete':
       return (
         <CompleteStep
           spaceCount={transferState?.spaces?.length ?? spaces.length}
+          copied={draft.mode === TransferMode.TransferMode_MIRROR}
+          targetName={targetName}
         />
       )
   }
 }
 
-// stepDescription returns the subtitle for a wizard step.
-function stepDescription(step: WizardStep): string {
+// useAccountTitle returns the name of the account at a session index.
+function useAccountTitle(sessionIdx: number | null): string {
+  return accountTitle(useSessionMetadata(sessionIdx), sessionIdx ?? 0)
+}
+
+// stepDescription returns the subtitle for a wizard step. Before the transfer
+// starts it says which account loses what.
+function stepDescription(
+  step: WizardStep,
+  mode: TransferMode,
+  sourceName: string,
+  targetName: string,
+): string {
   switch (step) {
     case 'select':
-      return 'Move Spaces from one session to another.'
+      return "Bring one account's Spaces into another."
     case 'inventory':
-      return 'Choose the Spaces to move.'
+      return mode === TransferMode.TransferMode_MIRROR
+        ? `Copy from ${sourceName} into ${targetName}. ${sourceName} keeps its Spaces.`
+        : `Move every Space from ${sourceName} into ${targetName}, then delete ${sourceName}.`
     case 'progress':
       return 'Transfer in progress…'
     case 'complete':
@@ -465,6 +512,8 @@ function WizardAction({
   step,
   canProceed,
   hasSelection,
+  mode,
+  targetName,
   onNext,
   onStart,
   onCancel,
@@ -473,6 +522,8 @@ function WizardAction({
   step: WizardStep
   canProceed: boolean
   hasSelection: boolean
+  mode: TransferMode
+  targetName: string
   onNext: () => void
   onStart: () => void
   onCancel: () => void
@@ -499,7 +550,9 @@ function WizardAction({
           onClick={onStart}
           disabled={!hasSelection}
         >
-          Start transfer
+          {mode === TransferMode.TransferMode_MIRROR
+            ? 'Copy Spaces'
+            : 'Move Spaces'}
         </DashboardButton>
       )
     case 'progress':
@@ -519,10 +572,31 @@ function WizardAction({
           icon={<LuCheck className="size-3.5" />}
           onClick={onComplete}
         >
-          Go to session
+          Open {targetName}
         </DashboardButton>
       )
   }
+}
+
+// AccountOption renders one account by the name the account list shows.
+function AccountOption({
+  index,
+  selected,
+  onSelect,
+}: {
+  index: number
+  selected: boolean
+  onSelect: () => void
+}) {
+  const metadata = useSessionMetadata(index)
+  return (
+    <RadioOption
+      selected={selected}
+      onSelect={onSelect}
+      label={accountTitle(metadata, index)}
+      description={accountDescription(metadata)}
+    />
+  )
 }
 
 // SelectStep renders the source/target session picker and mode selector.
@@ -535,7 +609,7 @@ function SelectStep({
   onTargetChange,
   onModeChange,
 }: {
-  sessionOptions: { index: number; label: string; providerId: string }[]
+  sessionOptions: { index: number; providerId: string }[]
   sourceIdx: number | null
   targetIdx: number | null
   mode: TransferMode
@@ -547,18 +621,15 @@ function SelectStep({
     <>
       <div>
         <span className="text-foreground mb-2 block text-xs font-medium">
-          Source session (merge from)
+          From
         </span>
         <div className="space-y-1.5">
           {sessionOptions.map((s) => (
-            <RadioOption
+            <AccountOption
               key={`src-${s.index}`}
+              index={s.index}
               selected={sourceIdx === s.index}
               onSelect={() => onSourceChange(s.index)}
-              label={s.label}
-              description={
-                s.providerId === 'local' ? 'Local storage' : 'Spacewave Cloud'
-              }
             />
           ))}
         </div>
@@ -566,32 +637,23 @@ function SelectStep({
 
       <div>
         <span className="text-foreground mb-2 block text-xs font-medium">
-          Target session (merge into)
+          Into
         </span>
         <div className="space-y-1.5">
-          {sessionOptions.flatMap((s) =>
-            s.index !== sourceIdx
-              ? [
-                  <RadioOption
-                    key={`tgt-${s.index}`}
-                    selected={targetIdx === s.index}
-                    onSelect={() => onTargetChange(s.index)}
-                    label={s.label}
-                    description={
-                      s.providerId === 'local'
-                        ? 'Local storage'
-                        : 'Spacewave Cloud'
-                    }
-                  />,
-                ]
-              : [],
-          )}
+          {sessionOptions.map((s) => (
+            <AccountOption
+              key={`tgt-${s.index}`}
+              index={s.index}
+              selected={targetIdx === s.index}
+              onSelect={() => onTargetChange(s.index)}
+            />
+          ))}
         </div>
       </div>
 
       <div>
         <span className="text-foreground mb-2 block text-xs font-medium">
-          Transfer mode
+          How
         </span>
         <div className="space-y-1.5">
           <RadioOption
@@ -599,21 +661,21 @@ function SelectStep({
             onSelect={() => onModeChange(TransferMode.TransferMode_MERGE)}
             icon={<LuMerge className="size-4" />}
             label="Merge"
-            description="Move all spaces to the target and delete the source session"
+            description="Move every Space, then delete the account they came from."
           />
           <RadioOption
             selected={mode === TransferMode.TransferMode_MIGRATE}
             onSelect={() => onModeChange(TransferMode.TransferMode_MIGRATE)}
             icon={<LuMoveRight className="size-4" />}
             label="Migrate"
-            description="Move all spaces to a different provider and transfer the keypair"
+            description="Merge between this device and Cloud, and keep the account's key."
           />
           <RadioOption
             selected={mode === TransferMode.TransferMode_MIRROR}
             onSelect={() => onModeChange(TransferMode.TransferMode_MIRROR)}
             icon={<LuCopy className="size-4" />}
-            label="Mirror"
-            description="Copy all spaces to the target without deleting the source"
+            label="Copy"
+            description="Copy Spaces and keep both accounts."
           />
         </div>
       </div>
@@ -621,7 +683,8 @@ function SelectStep({
   )
 }
 
-// InventoryStep shows the spaces that will be transferred with selection checkboxes.
+// InventoryStep lists the spaces that will be transferred. With onToggle each
+// has a checkbox; without it every space goes.
 function InventoryStep({
   spaces,
   loading,
@@ -631,7 +694,7 @@ function InventoryStep({
   spaces: SpaceSoListEntry[]
   loading: boolean
   selectedSpaces: ReadonlySet<string>
-  onToggle: (id: string) => void
+  onToggle: ((id: string) => void) | null
 }) {
   if (loading) {
     return (
@@ -644,8 +707,23 @@ function InventoryStep({
   if (spaces.length === 0) {
     return (
       <p className="text-foreground-alt py-4 text-center text-xs">
-        No spaces found on the source session.
+        This account has no Spaces to transfer.
       </p>
+    )
+  }
+
+  if (!onToggle) {
+    return (
+      <ul className="space-y-1.5" aria-label="Spaces that will move">
+        {spaces.map((sp) => (
+          <li
+            key={sp.entry?.ref?.providerResourceRef?.id ?? ''}
+            className="border-foreground/8 text-foreground rounded-md border px-3 py-2 text-xs"
+          >
+            {spaceName(sp)}
+          </li>
+        ))}
+      </ul>
     )
   }
 
@@ -654,13 +732,11 @@ function InventoryStep({
   return (
     <div>
       <p className="text-foreground-alt mb-3 text-xs">
-        {selectedCount} of {spaces.length} space
-        {spaces.length !== 1 ? 's' : ''} selected for transfer:
+        {selectedCount} of {spaces.length} selected
       </p>
       <div className="space-y-1.5">
         {spaces.map((sp) => {
           const id = sp.entry?.ref?.providerResourceRef?.id ?? ''
-          const name = sp.spaceMeta?.name || id || 'Unnamed'
           const checked = selectedSpaces.has(id)
           return (
             <button
@@ -679,12 +755,21 @@ function InventoryStep({
                   <LuSquare className="text-foreground-alt size-4" />
                 )}
               </div>
-              <p className="text-foreground text-xs">{name}</p>
+              <p className="text-foreground text-xs">{spaceName(sp)}</p>
             </button>
           )
         })}
       </div>
     </div>
+  )
+}
+
+// spaceName returns a Space's name, or its ID when it has none.
+function spaceName(space: SpaceSoListEntry): string {
+  return (
+    space.spaceMeta?.name ||
+    space.entry?.ref?.providerResourceRef?.id ||
+    'Unnamed'
   )
 }
 
@@ -715,8 +800,11 @@ function phaseLabel(phase: TransferPhase): string {
 // ProgressStep shows the transfer progress with per-space details.
 function ProgressStep({
   transferState,
+  spaces,
   error,
 }: {
+  // spaces names the transferred Spaces.
+  spaces: SpaceSoListEntry[]
   transferState:
     | {
         phase?: TransferPhase
@@ -735,6 +823,12 @@ function ProgressStep({
 }) {
   const phase = transferState?.phase ?? TransferPhase.TransferPhase_IDLE
   const spaceStates = transferState?.spaces ?? []
+  const names = new Map(
+    spaces.map((sp) => [
+      sp.entry?.ref?.providerResourceRef?.id ?? '',
+      spaceName(sp),
+    ]),
+  )
   // The transfer moves Spaces in order, so the current one is the first
   // that has neither moved nor been left where it is.
   const current = spaceStates.findIndex(
@@ -787,7 +881,9 @@ function ProgressStep({
                 className="border-foreground/10 rounded-md border p-2.5"
               >
                 <div className="flex items-center justify-between">
-                  <p className="text-foreground text-xs">{sp.sharedObjectId}</p>
+                  <p className="text-foreground text-xs">
+                    {names.get(sp.sharedObjectId ?? '') ?? sp.sharedObjectId}
+                  </p>
                   <p className="text-foreground-alt text-xs">
                     {phaseLabel(spPhase)}
                   </p>
@@ -809,7 +905,16 @@ function ProgressStep({
 }
 
 // CompleteStep shows the transfer completion message.
-function CompleteStep({ spaceCount }: { spaceCount: number }) {
+function CompleteStep({
+  spaceCount,
+  copied,
+  targetName,
+}: {
+  spaceCount: number
+  // copied is true when the source kept its Spaces.
+  copied: boolean
+  targetName: string
+}) {
   return (
     <div className="flex flex-col items-center py-6">
       <div className="bg-brand/10 mb-3 flex size-7 items-center justify-center rounded-md">
@@ -817,7 +922,8 @@ function CompleteStep({ spaceCount }: { spaceCount: number }) {
       </div>
       <p className="text-foreground text-xs font-medium">Transfer complete</p>
       <p className="text-foreground-alt mt-1 text-xs">
-        {spaceCount} {spaceCount !== 1 ? 'Spaces' : 'Space'} moved.
+        {spaceCount} {spaceCount !== 1 ? 'Spaces' : 'Space'}{' '}
+        {copied ? 'copied' : 'moved'} into {targetName}.
       </p>
     </div>
   )
