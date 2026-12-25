@@ -656,8 +656,12 @@ export class BldrElectronApp {
       this.attachWebDocumentWindowLifecycle(webDocumentId, nwindow)
     }
 
-    // Handle navigation to external URLs (clicked links)
-    nwindow.webContents.on('will-navigate', (event, targetUrl) => {
+    // guardNavigation decides where the window may go. It cancels the event
+    // unless the page stays in the app.
+    const guardNavigation = (
+      event: { preventDefault: () => void },
+      targetUrl: string,
+    ) => {
       // A same-URL navigation is a page reload and must proceed. The page
       // closes its runtime client in beforeunload before this event fires, so
       // cancelling a reload here leaves a live page with no connection.
@@ -688,6 +692,18 @@ export class BldrElectronApp {
       } catch {
         // Block navigation to an invalid URL.
         event.preventDefault()
+      }
+    }
+
+    // Handle navigation to external URLs (clicked links)
+    nwindow.webContents.on('will-navigate', guardNavigation)
+
+    // A server can redirect a navigation that will-navigate allowed. Electron
+    // also reports the redirects of embedded frames here. Those stay in their
+    // frame, so they proceed.
+    nwindow.webContents.on('will-redirect', (event) => {
+      if (event.isMainFrame) {
+        guardNavigation(event, event.url)
       }
     })
 

@@ -963,6 +963,63 @@ describe("BldrElectronApp", () => {
     expect(browserWindows).toHaveLength(1);
   });
 
+  it("guards the main frame's redirects like its navigations", async () => {
+    const [electron, { BldrElectronApp }] = await Promise.all([
+      import("electron"),
+      import("./app.js"),
+    ]);
+    const app = Reflect.construct(BldrElectronApp, [
+      mockElectronApp,
+      "runtime-1",
+      {},
+    ]);
+    await createWebDocument(app, "electron-init");
+    const win = browserWindows[0];
+    const openExternal = vi.mocked(electron.shell.openExternal);
+
+    const redirect = (url: string, isMainFrame = true) => {
+      const event = { url, isMainFrame, preventDefault: vi.fn() };
+      win.webContents.emit("will-redirect", event, url, false, isMainFrame);
+      return event.preventDefault.mock.calls.length > 0;
+    };
+
+    // A redirect out of the app is canceled. Only an allowed scheme opens.
+    expect(redirect("https://example.com/")).toBe(true);
+    expect(openExternal.mock.calls).toEqual([["https://example.com/"]]);
+    openExternal.mockClear();
+    expect(redirect("file:///etc/passwd")).toBe(true);
+    expect(redirect("smb://host/share")).toBe(true);
+    expect(openExternal).not.toHaveBeenCalled();
+
+    // The app's own page and an embedded frame's redirect proceed.
+    expect(redirect("app://index.html/index.html#/settings")).toBe(false);
+    expect(redirect("https://example.com/embed", false)).toBe(false);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("opens no link when the app denies external links", async () => {
+    const [electron, { BldrElectronApp }] = await Promise.all([
+      import("electron"),
+      import("./app.js"),
+    ]);
+    const { ExternalLinks } = await import(
+      "../../plugin/electron/electron.pb.js"
+    );
+    const app = Reflect.construct(BldrElectronApp, [
+      mockElectronApp,
+      "runtime-1",
+      { externalLinks: ExternalLinks.DENY },
+    ]);
+    await createWebDocument(app, "electron-init");
+
+    const event = { preventDefault: vi.fn() };
+    const win = browserWindows[0];
+    win.webContents.emit("will-navigate", event, "https://example.com/");
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(electron.shell.openExternal).not.toHaveBeenCalled();
+  });
+
   it("registers renderer ipc for explicit desktop quit", async () => {
     const [electron, { BldrElectronApp }] = await Promise.all([
       import("electron"),
