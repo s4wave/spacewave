@@ -196,6 +196,9 @@ func summarizeCursor(cursor *ReplayCursor) *OrderCursor {
 		Outcomes: uint32(len(cursor.GetOutcomes())), //nolint:gosec // a cursor in memory.
 	}
 	for _, outcome := range cursor.GetOutcomes() {
+		if outcome.GetReason() != "" {
+			out.Refused++
+		}
 		if outcome.GetReason() == reasonUnknownOperationType {
 			out.UnknownOperationType++
 		}

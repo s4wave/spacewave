@@ -125,7 +125,7 @@ func (s *SOSync) authenticate(ctx context.Context, sess *stream_packet.Session, 
 // effort: the stream ends with the refusal either way.
 func (s *SOSync) sendConfigSuffix(ctx context.Context, sess *stream_packet.Session, remoteID peer.ID) {
 	// Pin a committed config prefix before disclosing its retained lineage.
-	pinned, position, err := s.soHost.GetSyncSnapshot(ctx)
+	pinned, position, err := s.soHost.GetSyncSnapshot(ctx, false)
 	if err != nil || position.Wait(ctx) != nil {
 		return
 	}

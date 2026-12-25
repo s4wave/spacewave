@@ -543,4 +543,6 @@ message OrderCursor {
   // UnknownOperationType counts its outcomes refused as "unknown operation
   // type", the refusal older builds gave a body they did not declare.
   uint32 unknown_operation_type = 3;
+  // Refused counts its outcomes that record a refusal, for any reason.
+  uint32 refused = 4;
 }

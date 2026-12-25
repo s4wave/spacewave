@@ -39,9 +39,11 @@ const CheckpointDeadline = 2 * time.Second
 // at which the checkpointer drops the roster members that lag behind it. It is
 // a retention policy, not a transfer limit: a lagging member holds the
 // operations above the checkpoint, and every replay applies them, so past
-// this size the checkpointer stops waiting for it. It is SnapshotOpsBytes, the
-// most operations a snapshot carries, so a lagging member never holds more
-// operations than a peer receives.
+// this size the checkpointer stops waiting for it. It is SnapshotOpsBytes, far
+// below TransferOpsBytes, so the acknowledgment it waits for always reaches it
+// over sobject_sync.TransferProtocolID. A peer that syncs in one frame gets no
+// new operation once the ones both hold fill the frame. The frame counts
+// signatures and Size does not, so that can happen below this size.
 const RosterDropBytes = SnapshotOpsBytes
 
 // Size returns the encoded size in bytes of the operations the set holds above

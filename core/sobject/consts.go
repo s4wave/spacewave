@@ -23,10 +23,11 @@ const (
 	// and the peer snapshot merge, which takes each author's longest nonce
 	// prefix within the caps and does not count the replica's own
 	// operations. A peer's sync snapshot carries at most MaxPeerPendingBytes
-	// of each author and SnapshotOpsBytes in all (PeerSnapshot). A local write (AddAcceptedOperation) is never
-	// refused for it, since a refused write is lost; the Cloud's refusal of a
-	// published batch keeps the batch pending until a checkpoint frees room
-	// (PendingByteCap.tla).
+	// of each author, and SnapshotOpsBytes in all (PeerSnapshot), or
+	// TransferOpsBytes when it is transferred in pieces (TransferSnapshot). A
+	// local write (AddAcceptedOperation) is never refused for it, since a
+	// refused write is lost; the Cloud's refusal of a published batch keeps the
+	// batch pending until a checkpoint frees room (PendingByteCap.tla).
 	MaxPendingBytes = 16 << 20
 
 	// MaxPeerPendingBytes bounds the encoded bytes of pending operations above

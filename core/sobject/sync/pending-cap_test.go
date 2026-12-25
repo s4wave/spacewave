@@ -45,7 +45,7 @@ func TestSyncCarriesOfflineWriterPrefix(t *testing.T) {
 	if n := len(held.GetOps()); n != writes {
 		t.Fatalf("writer holds %d operations, want %d", n, writes)
 	}
-	advertised, _, err := local.soHost.GetSyncSnapshot(ctx)
+	advertised, _, err := local.soHost.GetSyncSnapshot(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +94,59 @@ func TestSyncCarriesOfflineWriterPrefix(t *testing.T) {
 	for i, nonce := range nonces {
 		if nonce != uint64(i+1) {
 			t.Fatalf("receiver holds nonce %d at position %d, want a prefix from 1", nonce, i)
+		}
+	}
+}
+
+// TestTransferCarriesNewOperationsPastFrameBudget checks that two devices that
+// share more operations than a sync frame carries still exchange new ones over
+// TransferProtocolID: an edit one way, and the acknowledgment the checkpointer
+// waits for the other way. An operation both hold costs a transfer nothing.
+func TestTransferCarriesNewOperationsPastFrameBudget(t *testing.T) {
+	// Owner and writer share 2 MiB of operations above the checkpoint.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	const soID = "transfer-past-frame-budget"
+	owner, writer := mustKeyPair(t), mustKeyPair(t)
+	shared := authenticationStateWithWriters(t, soID, owner, mustKeyPair(t), writer)
+	for _, author := range []crypto.PrivKey{owner, writer, owner, writer} {
+		writeOfflineOps(t, soID, shared, author, 1, 512<<10)
+	}
+
+	// While apart, the owner edits and the writer acknowledges.
+	peers := []*SOSync{newAuthenticationPeer(t, soID, owner, shared), newAuthenticationPeer(t, soID, writer, shared)}
+	for i, write := range []struct {
+		key  crypto.PrivKey
+		size int
+	}{{owner, 1000}, {writer, 0}} {
+		if err := peers[i].soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
+			writeOfflineOps(t, soID, state, write.key, 1, write.size)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Sync until each holds both new operations.
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+	go func() {
+		_ = peers[0].runStream(ctx, gateLogger(), left, TransferProtocolID, "transport-a", "transport-b")
+	}()
+	go func() {
+		_ = peers[1].runStream(ctx, gateLogger(), right, TransferProtocolID, "transport-b", "transport-a")
+	}()
+	for i, p := range peers {
+		states, release, err := p.soHost.GetSOStateCtr(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if _, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
+			return len(state.GetOps()) == len(shared.GetOps())+2, nil
+		}, nil); err != nil {
+			t.Fatalf("device %d never got the other's new operation: %v", i, err)
 		}
 	}
 }

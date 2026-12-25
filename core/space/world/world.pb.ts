@@ -1259,6 +1259,10 @@ export interface OrderCursor {
    * type", the refusal older builds gave a body they did not declare.
    */
   unknownOperationType?: number
+  /**
+   * Refused counts its outcomes that record a refusal, for any reason.
+   */
+  refused?: number
 }
 
 export const OrderCursor: MessageType<OrderCursor> =
@@ -1268,5 +1272,6 @@ export const OrderCursor: MessageType<OrderCursor> =
       [1, 'height', 4],
       [2, 'outcomes', 13],
       [3, 'unknown_operation_type', 13],
+      [4, 'refused', 13],
     ],
   )

@@ -1756,6 +1756,8 @@ type OrderCursor struct {
 	// UnknownOperationType counts its outcomes refused as "unknown operation
 	// type", the refusal older builds gave a body they did not declare.
 	UnknownOperationType uint32 `protobuf:"varint,3,opt,name=unknown_operation_type,json=unknownOperationType,proto3" json:"unknownOperationType,omitempty"`
+	// Refused counts its outcomes that record a refusal, for any reason.
+	Refused uint32 `protobuf:"varint,4,opt,name=refused,proto3" json:"refused,omitempty"`
 }
 
 func (x *OrderCursor) Reset() {
@@ -1781,6 +1783,13 @@ func (x *OrderCursor) GetOutcomes() uint32 {
 func (x *OrderCursor) GetUnknownOperationType() uint32 {
 	if x != nil {
 		return x.UnknownOperationType
+	}
+	return 0
+}
+
+func (x *OrderCursor) GetRefused() uint32 {
+	if x != nil {
+		return x.Refused
 	}
 	return 0
 }
@@ -2663,6 +2672,7 @@ func (m *OrderCursor) CloneVT() *OrderCursor {
 	r.Height = m.Height
 	r.Outcomes = m.Outcomes
 	r.UnknownOperationType = m.UnknownOperationType
+	r.Refused = m.Refused
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3878,6 +3888,9 @@ func (this *OrderCursor) EqualVT(that *OrderCursor) bool {
 		return false
 	}
 	if this.UnknownOperationType != that.UnknownOperationType {
+		return false
+	}
+	if this.Refused != that.Refused {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -6626,6 +6639,11 @@ func (x *OrderCursor) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("unknownOperationType")
 		s.WriteUint32(x.UnknownOperationType)
 	}
+	if x.Refused != 0 || s.HasField("refused") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("refused")
+		s.WriteUint32(x.Refused)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -6652,6 +6670,9 @@ func (x *OrderCursor) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "unknown_operation_type", "unknownOperationType":
 			s.AddField("unknown_operation_type")
 			x.UnknownOperationType = s.ReadUint32()
+		case "refused":
+			s.AddField("refused")
+			x.Refused = s.ReadUint32()
 		}
 	})
 }
@@ -8922,6 +8943,11 @@ func (m *OrderCursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Refused != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Refused))
+		i--
+		dAtA[i] = 0x20
+	}
 	if m.UnknownOperationType != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UnknownOperationType))
 		i--
@@ -9750,6 +9776,7 @@ func (m *OrderCursor) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Outcomes)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.UnknownOperationType)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Refused)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10892,6 +10919,10 @@ func (x *OrderCursor) MarshalProtoText() string {
 	if x.UnknownOperationType != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unknown_operation_type")
 		protobuf_go_lite.TextWriteUint(&sb, x.UnknownOperationType)
+	}
+	if x.Refused != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refused")
+		protobuf_go_lite.TextWriteUint(&sb, x.Refused)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -13895,6 +13926,15 @@ func (m *OrderCursor) UnmarshalVT(dAtA []byte) error {
 			}
 			m.UnknownOperationType = 0
 			m.UnknownOperationType, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Refused", wireType)
+			}
+			m.Refused = 0
+			m.Refused, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

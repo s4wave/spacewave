@@ -175,12 +175,13 @@ func printOrderInspection(w io.Writer, spaceID string, s *space_world.OrderInspe
 		[2]string{"Unreadable", strconv.FormatUint(uint64(s.GetUnreadable()), 10)},
 		[2]string{"Empty", strconv.FormatUint(uint64(s.GetEmpty()), 10)},
 		[2]string{"Invalid", strconv.FormatUint(uint64(s.GetInvalid()), 10)},
-		[2]string{"Refused", strconv.FormatUint(uint64(s.GetRefused()), 10)},
+		[2]string{"Refused unread", strconv.FormatUint(uint64(s.GetRefused()), 10)},
 		[2]string{"Acknowledgments", strconv.FormatUint(uint64(s.GetAcknowledgments()), 10)},
 	)
 	if cur := s.GetCursor(); cur.SizeVT() != 0 {
 		pairs = append(pairs,
 			[2]string{"Saved cursor", fmt.Sprintf("height %d, %d outcomes", cur.GetHeight(), cur.GetOutcomes())},
+			[2]string{"Saved refused", strconv.FormatUint(uint64(cur.GetRefused()), 10)},
 			[2]string{"Saved unknown type", strconv.FormatUint(uint64(cur.GetUnknownOperationType()), 10)},
 		)
 	} else {

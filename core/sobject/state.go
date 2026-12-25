@@ -482,8 +482,20 @@ func (t *pendingTally) overAuthorCap() map[string]uint64 {
 // call reads every record's size once; only over a budget does it parse and
 // hash every operation, order them parent first and copy the state.
 func (s *SOState) PeerSnapshot() (*SOState, error) {
+	return s.peerSnapshot(SnapshotOpsBytes)
+}
+
+// TransferSnapshot is PeerSnapshot for a transfer, which fetches a state in
+// pieces: the operations keep within TransferOpsBytes in all instead of
+// SnapshotOpsBytes. Every other part keeps its snapshot budget.
+func (s *SOState) TransferSnapshot() (*SOState, error) {
+	return s.peerSnapshot(TransferOpsBytes)
+}
+
+// peerSnapshot is PeerSnapshot with a budget of room bytes for the operations.
+func (s *SOState) peerSnapshot(room int) (*SOState, error) {
 	// Trim each list to its budget.
-	ops, err := s.snapshotOps()
+	ops, err := s.snapshotOps(room)
 	if err != nil {
 		return nil, err
 	}
@@ -509,8 +521,8 @@ func (s *SOState) PeerSnapshot() (*SOState, error) {
 
 // snapshotOps returns the operations of s a peer snapshot carries, in hash
 // order: all of them when no author is above MaxPeerPendingBytes and their
-// encoding fits SnapshotOpsBytes.
-func (s *SOState) snapshotOps() ([]*SOOperation, error) {
+// encoding fits room bytes.
+func (s *SOState) snapshotOps(room int) ([]*SOOperation, error) {
 	// Find the authors above the per author cap. budget holds each such
 	// author's bytes left within the cap, and tracks only those authors.
 	tally, err := newPendingTally(s.GetOps(), "")
@@ -518,7 +530,6 @@ func (s *SOState) snapshotOps() ([]*SOOperation, error) {
 		return nil, err
 	}
 	budget := tally.overAuthorCap()
-	room := SnapshotOpsBytes
 	framed := 0
 	for _, op := range s.GetOps() {
 		framed += framedSize(op.SizeVT())

@@ -419,6 +419,8 @@ type syncExchange struct {
 	durability kvtx.DurabilityPosition
 	// lastAdvertised suppresses repeated advertisement of an unchanged checkpoint.
 	lastAdvertised *sobject.SOState
+	// full reports whether the last snapshot taken left out held operations.
+	full bool
 	// revision identifies the current local advertisement without reuse.
 	revision uint64
 	// remoteRevision rejects repeated or reordered remote advertisements.
@@ -452,6 +454,27 @@ type syncExchange struct {
 	terminal error
 }
 
+// logFull warns when the snapshot sent starts to leave out operations of held,
+// the state this side held just before it took the snapshot, and notes when a
+// snapshot carries them all again. It skips a pair with different checkpoints,
+// whose operation counts do not compare.
+func (x *syncExchange) logFull(le *logrus.Entry, held, sent *sobject.SOState) {
+	// Report only a change.
+	full := len(sent.GetOps()) < len(held.GetOps())
+	if full == x.full || !bytes.Equal(held.GetCheckpoint().GetInner(), sent.GetCheckpoint().GetInner()) {
+		return
+	}
+	x.full = full
+
+	// Name how many operations the peer does and does not get.
+	le = le.WithField("held-operations", len(held.GetOps())).WithField("sent-operations", len(sent.GetOps()))
+	if full {
+		le.Warn("sync snapshot is full; the peer gets the other operations after a checkpoint")
+		return
+	}
+	le.Info("sync snapshot carries every operation again")
+}
+
 // advance reads current authority, prepares output and handles one selected
 // channel event. Only synchronize calls advance in production. Its worker
 // channels retain the existing ownership. Authority without content admits,
@@ -476,11 +499,12 @@ func (x *syncExchange) advance(
 	if held.HasContent() {
 		advertise = current
 		if x.advertised == nil && x.outgoing == nil && x.inFlight == nil && x.control == nil && x.response == nil && current != x.lastAdvertised {
-			state, position, err := x.sync.soHost.GetSyncSnapshot(ctx)
+			state, position, err := x.sync.soHost.GetSyncSnapshot(ctx, x.transfer)
 			if err != nil {
 				return err
 			}
 			advertise, x.durability = state, position
+			x.logFull(le, current, state)
 		}
 	}
 	if err := x.prepareSend(advertise); err != nil {

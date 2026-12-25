@@ -63,6 +63,13 @@ import (
 // part of each that fits its budget, and the sender keeps the rest and offers
 // it once a checkpoint covers it or the decision moves on. A snapshot that
 // still exceeds the frame fails with ErrStateTooLarge.
+//
+// A transfer (sobject_sync.TransferProtocolID) fetches only the records the
+// receiver lacks, in pieces, so no frame bounds its state. TransferSnapshot
+// gives its operations TransferOpsBytes instead of SnapshotOpsBytes. Under the
+// smaller budget, operations that both peers already hold would fill the
+// snapshot and keep every new one out of it, an acknowledgment included. No
+// checkpoint could then make room, and neither peer would hear from the other.
 const (
 	// MaxSyncStateSize is the frame a peer can receive: the encoded size of
 	// one sync snapshot message, state included. Every other limit of this
@@ -126,6 +133,12 @@ const (
 		MaxKeyEpochsBytes - MaxCheckpointBytes - SnapshotControlBytes -
 		SnapshotSequenceBytes - SnapshotReserveBytes
 
+	// TransferOpsBytes is the budget of the operations held above the
+	// checkpoint in a transferred state. It is the most a receiver admits from
+	// its peers, so a larger state would only offer operations it refuses. The
+	// state still fits MaxStateBytes with every other part at its limit.
+	TransferOpsBytes = MaxPendingBytes
+
 	// SnapshotLimitsBytes is the sum of every part at its limit, the framing
 	// and the reserve. It never exceeds MaxSyncStateSize.
 	SnapshotLimitsBytes = SnapshotFramingBytes + MaxConfigBytes + MaxKeyEpochsBytes +
@@ -151,6 +164,7 @@ const carriedReserve = 64 * 1024
 // of stable operations never starts later than the snapshot holds them.
 const (
 	_ = uint(MaxSyncStateSize - SnapshotLimitsBytes)
+	_ = uint(MaxStateBytes - (SnapshotLimitsBytes - SnapshotOpsBytes + TransferOpsBytes))
 	_ = uint(MaxStateDataBytes)
 	_ = uint(SnapshotOpsBytes - CheckpointBytes)
 	_ = uint(SnapshotReserveBytes - 1)

@@ -943,8 +943,8 @@ func TestInspectOrderReportsUndecodableOps(t *testing.T) {
 	if summary.GetUnreadable() != 4 || summary.GetInvalid() != 1 || summary.GetRefused() == 0 || applyTx == 0 {
 		t.Fatalf("summary = %v, want four unreadable, one invalid, the removed refusal and the create", summary)
 	}
-	if summary.GetCursor().GetUnknownOperationType() != 1 {
-		t.Fatalf("saved cursor summary = %v, want one unknown operation type", summary.GetCursor())
+	if summary.GetCursor().GetRefused() != 1 || summary.GetCursor().GetUnknownOperationType() != 1 {
+		t.Fatalf("saved cursor summary = %v, want one refusal, of an unknown operation type", summary.GetCursor())
 	}
 
 	// The inspection left the saved cursor as it was.
