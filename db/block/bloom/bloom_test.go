@@ -124,3 +124,29 @@ func TestFromInconsistent(t *testing.T) {
 		t.Fatal("ToBloomFilter returned an inconsistent filter")
 	}
 }
+
+// TestBloomMarshalUnwrittenWords checks that a filter of any size encodes and
+// decodes. Keys leave some words of its bit set unwritten, and the zero of such
+// a word has to be a 64-bit integer under GoScript too.
+func TestBloomMarshalUnwrittenWords(t *testing.T) {
+	for n := range 600 {
+		// Fill a filter with one key per expected entry.
+		bf := NewFilter(uint(n), 0.008)
+		for i := range n {
+			bf.Add([]byte("key-" + strconv.Itoa(i)))
+		}
+
+		// Encode it, and decode the same bits.
+		data, err := NewBloom(bf).MarshalVT()
+		if err != nil {
+			t.Fatalf("marshal a filter of %d keys: %v", n, err)
+		}
+		var decoded BloomFilter
+		if err := decoded.UnmarshalVT(data); err != nil {
+			t.Fatalf("unmarshal a filter of %d keys: %v", n, err)
+		}
+		if !decoded.EqualVT(NewBloom(bf)) {
+			t.Fatalf("a filter of %d keys changed when it was decoded", n)
+		}
+	}
+}
