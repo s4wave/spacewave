@@ -69,7 +69,7 @@ func BenchmarkEngineReadTxParallel(b *testing.B) {
 
 // writeBenchObjects writes n objects with example bodies in one transaction
 // and returns their keys.
-func writeBenchObjects(ctx context.Context, b *testing.B, eng *world_block.Engine, n int) []string {
+func writeBenchObjects(ctx context.Context, b testing.TB, eng *world_block.Engine, n int) []string {
 	// Open the write transaction.
 	wtx, err := eng.NewTransaction(ctx, true)
 	if err != nil {

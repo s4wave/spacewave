@@ -48,7 +48,8 @@ type volumeFixture struct {
 	engine *Engine
 }
 
-// newVolumeFixture opens the fixture.
+// newVolumeFixture opens the fixture. Its engines read cold, so a test can
+// withhold a block an earlier transaction read.
 func newVolumeFixture(t testing.TB, opts ...EngineOption) *volumeFixture {
 	// Open a quiet testbed on an s4db Volume that frees at once.
 	t.Helper()
@@ -77,6 +78,7 @@ func newVolumeFixture(t testing.TB, opts ...EngineOption) *volumeFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.base.Release)
+	SetColdDecodes(t, f.base)
 	f.store = f.base.GetRawBucket()
 	f.coordinator = &losingCoordinator{Coordinator: tb.Volume}
 	f.engine = f.openEngine(t, f.authority(), opts...)

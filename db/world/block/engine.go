@@ -316,6 +316,13 @@ func NewEngine(
 		}
 	}
 
+	// Share decoded blocks between the engine's transactions when the root's
+	// owner brought no scope. Without one, each read transaction would decode
+	// the tree again and push its copies through the process-wide pool.
+	if root.GetDecodedBlockCache() == nil {
+		root.SetDecodedBlockCache(block.NewDecodedBlockCache())
+	}
+
 	// Keep the base cursor and published read head as separate authorities.
 	e := &Engine{
 		le:            le,

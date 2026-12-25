@@ -30,15 +30,12 @@ func OpenSnapshot(ctx context.Context, le *logrus.Entry, store block.StoreOps, r
 		return nil, errors.New("snapshot requires an inline transform configuration")
 	}
 
-	// Reuse the normal transform and World readers on the supplied immutable root,
-	// with a decoded block cache so repeated tree descents do not re-read or
-	// re-decode upper pages.
+	// Reuse the normal transform and World readers on the supplied immutable root.
 	factories := transform_all.BuildFactorySet()
 	transformer, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: le}, factories, ref)
 	if err != nil {
 		return nil, err
 	}
 	cursor := bucket_lookup.NewCursor(ctx, nil, le, factories, store, transformer, ref.Clone(), &bucket.BucketOpArgs{BucketId: ref.GetBucketId()}, ref.GetTransformConf())
-	cursor.SetDecodedBlockCache(block.NewDecodedBlockCache())
 	return NewEngine(ctx, le, cursor, nil, nil, false)
 }

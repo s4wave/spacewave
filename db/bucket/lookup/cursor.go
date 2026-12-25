@@ -900,6 +900,12 @@ func (c *Cursor) SetDecodedBlockCache(cache *block.DecodedBlockCache) {
 	c.decodedBlocks = cache
 }
 
+// GetDecodedBlockCache returns the decoded-block cache the cursor borrows, or
+// nil.
+func (c *Cursor) GetDecodedBlockCache() *block.DecodedBlockCache {
+	return c.decodedBlocks
+}
+
 // GetStepFactorySet returns the step factory set for the cursor.
 func (c *Cursor) GetStepFactorySet() (sfs *block_transform.StepFactorySet) {
 	return c.sfs

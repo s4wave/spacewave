@@ -441,7 +441,9 @@ func seededWorld(ctx context.Context, tb testing.TB) (*testbed.Testbed, *bucket.
 	return worldSeed.testbed, worldSeed.rootRef
 }
 
-// openSeededEngine opens a World Engine on a seeded root of tbed.
+// openSeededEngine opens a World Engine on a seeded root of tbed. Its
+// transactions share no decoded blocks, so the block reads of a call count what
+// the call needs and not what an earlier one left decoded.
 func openSeededEngine(
 	ctx context.Context,
 	tb testing.TB,
@@ -455,6 +457,7 @@ func openSeededEngine(
 		tb.Fatal(err.Error())
 	}
 	ocs.SetRootRef(rootRef.GetRootRef())
+	world_block.SetColdDecodes(tb, ocs)
 
 	// Open the Engine on the cursor.
 	le := logrus.NewEntry(logrus.New())
