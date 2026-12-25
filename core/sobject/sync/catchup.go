@@ -680,7 +680,7 @@ func (x *syncExchange) advertise(current *sobject.SOState) error {
 func (x *syncExchange) stateHash(state *sobject.SOState) ([]byte, error) {
 	// Name the state by its digest under SyncProtocolID, else by its index.
 	if !x.transfer {
-		return x.sync.digest.get(state, syncStateHash)
+		return x.sync.digest.get(state, func(_ []byte, state *sobject.SOState) ([]byte, error) { return syncStateHash(state) })
 	}
 	index, err := x.sync.index.get(state, x.sync.buildIndex)
 	if err != nil {

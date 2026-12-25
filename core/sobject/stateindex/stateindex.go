@@ -114,24 +114,24 @@ var lists = [...]List{ListKeyEpochs, ListOps, ListSequence, ListControlMessages}
 
 // records returns the records of list in state.
 func (l List) records(state *sobject.SOState) []Record {
-	var out []Record
 	switch l {
 	case ListKeyEpochs:
-		for _, r := range state.GetKeyEpochs() {
-			out = append(out, r)
-		}
+		return asRecords(state.GetKeyEpochs())
 	case ListOps:
-		for _, r := range state.GetOps() {
-			out = append(out, r)
-		}
+		return asRecords(state.GetOps())
 	case ListSequence:
-		for _, r := range state.GetSequence() {
-			out = append(out, r)
-		}
+		return asRecords(state.GetSequence())
 	case ListControlMessages:
-		for _, r := range state.GetControlMessages() {
-			out = append(out, r)
-		}
+		return asRecords(state.GetControlMessages())
+	}
+	return nil
+}
+
+// asRecords returns list as Records.
+func asRecords[T Record](list []T) []Record {
+	out := make([]Record, len(list))
+	for i, r := range list {
+		out[i] = r
 	}
 	return out
 }

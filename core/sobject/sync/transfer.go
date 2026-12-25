@@ -89,9 +89,10 @@ type stateMemo[T any] struct {
 	value T
 }
 
-// get returns compute(state), computing it only when state differs from the
-// last state.
-func (m *stateMemo[T]) get(state *sobject.SOState, compute func(*sobject.SOState) (T, error)) (T, error) {
+// get returns compute's value for state, computing it only when state differs
+// from the last state. compute also takes the last state's value, or the zero
+// value before the first, to reuse what the two states share.
+func (m *stateMemo[T]) get(state *sobject.SOState, compute func(last T, state *sobject.SOState) (T, error)) (T, error) {
 	// Reuse the value of the same state.
 	m.mtx.Lock()
 	defer m.mtx.Unlock()
@@ -100,7 +101,7 @@ func (m *stateMemo[T]) get(state *sobject.SOState, compute func(*sobject.SOState
 	}
 
 	// Compute the value of the new state and remember it.
-	value, err := compute(state)
+	value, err := compute(m.value, state)
 	if err != nil {
 		var zero T
 		return zero, err
@@ -113,7 +114,7 @@ func (m *stateMemo[T]) get(state *sobject.SOState, compute func(*sobject.SOState
 // TransferProtocolID for state, a state of the shared object soID: the hash of
 // its index descriptor. StateHash is the digest for SyncProtocolID.
 func DescriptorHash(soID string, state *sobject.SOState) ([]byte, error) {
-	index, err := buildIndex(soID, state)
+	index, err := nextIndex(sobject_stateindex.Empty(soID), state)
 	if err != nil {
 		return nil, err
 	}
@@ -121,18 +122,22 @@ func DescriptorHash(soID string, state *sobject.SOState) ([]byte, error) {
 	return root[:], nil
 }
 
-// buildIndex indexes state, a state of soID, for TransferProtocolID. Like the
+// nextIndex indexes state, a later state of the object last indexes. Like the
 // sync digest, it requires a resolvable config history.
-func buildIndex(soID string, state *sobject.SOState) (*sobject_stateindex.Index, error) {
+func nextIndex(last *sobject_stateindex.Index, state *sobject.SOState) (*sobject_stateindex.Index, error) {
 	if len(state.GetConfig().GetConfigChainHash()) == 0 {
 		return nil, sobject.ErrConfigHistoryUnavailable
 	}
-	return sobject_stateindex.Build(soID, state)
+	return last.Next(state)
 }
 
-// buildIndex indexes state for TransferProtocolID.
-func (s *SOSync) buildIndex(state *sobject.SOState) (*sobject_stateindex.Index, error) {
-	return buildIndex(s.soID, state)
+// buildIndex indexes state from last, the index of the last state asked for,
+// or nil before the first.
+func (s *SOSync) buildIndex(last *sobject_stateindex.Index, state *sobject.SOState) (*sobject_stateindex.Index, error) {
+	if last == nil {
+		last = sobject_stateindex.Empty(s.soID)
+	}
+	return nextIndex(last, state)
 }
 
 // pieceFetch fetches the pieces of one advertised state that the receiver

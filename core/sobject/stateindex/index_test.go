@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"maps"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // testObjectID is the shared object every test state belongs to.
@@ -161,7 +164,7 @@ func TestWalkRoundTrip(t *testing.T) {
 // setTree replaces list's tree in x with one over entries, as a hostile sender
 // could.
 func setTree(t *testing.T, x *Index, list List, entries []*Entry) {
-	root, err := x.buildTree(entries)
+	root, err := x.buildTree(Empty(x.sharedObjectID), entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +310,126 @@ func TestWalkFetchesOnlyDifference(t *testing.T) {
 	}
 	if got, err = w.Assemble(); err != nil || !got.EqualVT(held) {
 		t.Fatalf("assembled held state differs: %v", err)
+	}
+}
+
+// TestNextMatchesBuild walks an object through random writes, checkpoints that
+// drop records, signature changes and trims, and checks after each that Next
+// names and holds exactly what Build does, whichever earlier state it starts
+// from.
+func TestNextMatchesBuild(t *testing.T) {
+	// Start from a multi-level state and its index.
+	rng := rand.New(rand.NewPCG(1, 2))
+	state := testState(t, 3000)
+	x := mustBuild(t, state)
+	first := x
+	added := len(state.Ops)
+	byHash := func(a, b *sobject.SOOperation) int { return bytes.Compare(a.Hash(), b.Hash()) }
+	for step := range 120 {
+		// Change a clone the way a host does, sharing the other records.
+		state = state.Clone()
+		switch rng.IntN(6) {
+		case 0, 1:
+			for range 1 + rng.IntN(4) {
+				state.Ops = append(state.Ops, testOp(added))
+				added++
+			}
+			slices.SortFunc(state.Ops, byHash)
+		case 2:
+			drop := rng.IntN(4)
+			state.Ops = slices.DeleteFunc(state.Ops, func(*sobject.SOOperation) bool { return rng.IntN(8) < drop })
+			state.Sequence = state.Sequence[min(len(state.Sequence), rng.IntN(3)):]
+			state.Checkpoint = &sobject.SOCheckpoint{Inner: []byte{'k', byte(step)}}
+		case 3:
+			if n := len(state.Ops); n != 0 {
+				i := rng.IntN(n)
+				state.Ops[i] = &sobject.SOOperation{Inner: state.Ops[i].GetInner(), Signature: &peer.Signature{SigData: []byte{byte(step)}}}
+			}
+		case 4:
+			state.Ops = state.Ops[:len(state.Ops)-min(len(state.Ops), rng.IntN(80))]
+			state.KeyEpochs = append(state.KeyEpochs, &sobject.SOKeyEpoch{Epoch: uint64(3 + step)})
+		case 5:
+			for range 200 {
+				state.Ops = append(state.Ops, testOp(added))
+				added++
+			}
+			slices.SortFunc(state.Ops, byHash)
+		}
+
+		// Compare the next index with one built from nothing.
+		want := mustBuild(t, state)
+		next, err := x.Next(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkSameIndex(t, step, next, want)
+
+		// An index several states back gives the same result.
+		if next, err = first.Next(state); err != nil {
+			t.Fatal(err)
+		}
+		checkSameIndex(t, step, next, want)
+		x = next
+	}
+}
+
+// checkSameIndex checks that two indexes hold the same pieces under the same
+// hashes, and that got's nodes own their entries.
+func checkSameIndex(t *testing.T, step int, got, want *Index) {
+	// Compare the names, then every piece.
+	t.Helper()
+	if got.Root() != want.Root() {
+		t.Fatalf("step %d: root differs", step)
+	}
+	if !maps.EqualFunc(got.encoded, want.encoded, bytes.Equal) {
+		t.Fatalf("step %d: encoded nodes differ", step)
+	}
+	if !maps.EqualFunc(got.nodes, want.nodes, (*Node).EqualVT) {
+		t.Fatalf("step %d: nodes differ", step)
+	}
+	if !maps.EqualFunc(got.records, want.records, func(a, b Record) bool { return a == b }) {
+		t.Fatalf("step %d: records differ", step)
+	}
+	for _, list := range lists {
+		if !slices.EqualFunc(got.RecordHashes(list), want.RecordHashes(list), bytes.Equal) {
+			t.Fatalf("step %d: record hashes of list %d differ", step, list)
+		}
+	}
+
+	// A node that kept its level's array would retain it across states.
+	for _, n := range got.nodes {
+		if cap(n.Entries) > 2*MaxNodeEntries {
+			t.Fatalf("step %d: node of %d entries retains %d", step, len(n.Entries), cap(n.Entries))
+		}
+	}
+}
+
+// TestNextEncodesOnlyDifference checks that indexing one new operation builds
+// only the nodes above it, at two state sizes.
+func TestNextEncodesOnlyDifference(t *testing.T) {
+	// Count the nodes a one operation change builds at two sizes.
+	for _, n := range []int{8192, 65536} {
+		held := testState(t, n)
+		x := mustBuild(t, held)
+		next := held.Clone()
+		next.Ops = append(next.Ops, testOp(n))
+		slices.SortFunc(next.Ops, func(a, b *sobject.SOOperation) int { return bytes.Compare(a.Hash(), b.Hash()) })
+		y, err := x.Next(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Only the nodes above the change are new. The lists copied with
+		// each state rebuild their one small node.
+		built := 0
+		for h, node := range y.nodes {
+			if x.nodes[h] != node {
+				built++
+			}
+		}
+		if built > 2+2*MaxLevel {
+			t.Fatalf("%d operations: built %d nodes for one new operation", n, built)
+		}
 	}
 }
 
