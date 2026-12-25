@@ -45,7 +45,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 
 import type { FrameSource } from '../frame/play-frames.js'
-import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
+import { useCloseOwnTab } from '../shell-tab-context.js'
 import {
   TerminalPane,
   type TerminalPaneConnector,
@@ -640,13 +640,8 @@ export function SandboxViewer({
     dispatch({ type: 'dismiss_changed_elsewhere' })
   }, [])
 
-  // A deleted sandbox offers Close when the viewer is in a shell tab.
-  const tabId = useTabId()
-  const closeShellTab = useShellTabsIfPresent()?.closeShellTab
-  const handleClose = useMemo(
-    () => (tabId && closeShellTab ? () => closeShellTab(tabId) : undefined),
-    [tabId, closeShellTab],
-  )
+  // A deleted sandbox offers Close when another tab is open.
+  const handleClose = useCloseOwnTab()
 
   // Until the sandbox arrives, keep the bar over what is read or why the read
   // failed.

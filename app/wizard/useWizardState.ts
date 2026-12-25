@@ -16,7 +16,7 @@ import type { WizardState } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import type { PeerKeyBundle } from '@s4wave/net/peer/peer.pb.js'
 import type { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
 
-import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
+import { useCloseOwnTab } from '../shell-tab-context.js'
 import { cancelWizard, WizardGoneError } from './wizard-finish.js'
 
 // WizardCancelState is the Cancel control's state, from WizardCancel.tla.
@@ -62,7 +62,7 @@ export interface UseWizardStateResult {
   // that points to the wizard moves to indexPath, or is cleared when indexPath
   // is omitted. Once the delete commits, handleCancel leaves the view as a
   // Finish does: handleCancel closes the shell tab, or opens the Space root
-  // when there is no tab, and the unmount releases the wizard resource and
+  // when there is no other tab, and the unmount releases the wizard resource and
   // stops its work. handleCancel never rejects: a wizard another writer removed
   // first ends in cancel's gone state, and any other failure in its failed
   // state.
@@ -99,8 +99,7 @@ export function useWizardState(
   const objectKey = getObjectKey(objectInfo)
   const { spaceState, spaceWorld, navigateToObjects, navigateToRoot } =
     SpaceContainerContext.useContext()
-  const tabId = useTabId()
-  const shellTabs = useShellTabsIfPresent()
+  const closeOwnTab = useCloseOwnTab()
 
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
@@ -181,7 +180,6 @@ export function useWizardState(
 
   const spaceSettings = spaceState.settings
   const [cancel, setCancel] = useState<WizardCancelState>({ status: 'idle' })
-  const closeShellTab = shellTabs?.closeShellTab
   const handleCancel = useCallback(
     async (indexPath = '') => {
       setCancel({ status: 'cancelling' })
@@ -198,21 +196,20 @@ export function useWizardState(
         return
       }
       setCancel({ status: 'cancelled' })
-      if (tabId && closeShellTab) {
-        closeShellTab(tabId)
+      if (closeOwnTab) {
+        closeOwnTab()
         return
       }
       navigateToRoot()
     },
     [
       beforeCancel,
-      closeShellTab,
+      closeOwnTab,
       configData,
       navigateToRoot,
       objectKey,
       sessionPeerId,
       spaceWorld,
-      tabId,
     ],
   )
 

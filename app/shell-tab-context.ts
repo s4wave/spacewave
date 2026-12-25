@@ -1,5 +1,5 @@
 import type React from 'react'
-import { createContext, use } from 'react'
+import { createContext, use, useMemo } from 'react'
 
 import { useIsStaticMode } from '@s4wave/app/prerender/static-context.js'
 import { useTabId as useTabContextTabId } from '@s4wave/web/object/tab-context.js'
@@ -94,4 +94,18 @@ export function useShellTabs(): ShellTabsContextValue {
 // ShellTabsProvider, for code that also runs without a tab strip.
 export function useShellTabsIfPresent(): ShellTabsContextValue | null {
   return use(ShellTabsContext)
+}
+
+// useCloseOwnTab returns a press that closes the tab the caller renders in. It
+// returns undefined outside a tab, and in the only tab, where closing would
+// drop the person at the account list.
+export function useCloseOwnTab(): (() => void) | undefined {
+  const tabId = useTabId()
+  const shellTabs = useShellTabsIfPresent()
+  const closeShellTab = shellTabs?.closeShellTab
+  const canClose = !!tabId && (shellTabs?.tabs.length ?? 0) > 1
+  return useMemo(
+    () => (canClose && closeShellTab ? () => closeShellTab(tabId) : undefined),
+    [canClose, closeShellTab, tabId],
+  )
 }

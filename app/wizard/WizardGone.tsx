@@ -4,7 +4,7 @@ import { lookupWizardEnding } from '@s4wave/sdk/world/wizard/wizard-ending.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
-import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
+import { useCloseOwnTab } from '../shell-tab-context.js'
 
 import { wizardEnding, wizardEndingView } from './wizard-ending.js'
 
@@ -23,11 +23,7 @@ export function WizardGone({ wizardKey }: { wizardKey: string }) {
   )
   const ending = wizardEnding(endingResource)
 
-  const tabId = useTabId()
-  const closeShellTab = useShellTabsIfPresent()?.closeShellTab
-  const closeTab = useCallback(() => {
-    if (tabId) closeShellTab?.(tabId)
-  }, [tabId, closeShellTab])
+  const closeOwnTab = useCloseOwnTab()
   const open = useCallback(
     (key: string) => navigateToObjects([key]),
     [navigateToObjects],
@@ -38,7 +34,7 @@ export function WizardGone({ wizardKey }: { wizardKey: string }) {
         <LoadingCard
           view={{
             ...wizardEndingView(ending, { open, openSpace: navigateToRoot }),
-            onCancel: tabId && closeShellTab ? closeTab : undefined,
+            onCancel: closeOwnTab,
             cancelLabel: 'Close tab',
           }}
         />

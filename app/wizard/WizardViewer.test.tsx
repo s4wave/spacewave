@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   closeShellTab: vi.fn(),
+  navigateToRoot: vi.fn(),
+  onlyTab: false,
 }))
 
 let currentState = {
@@ -83,7 +85,8 @@ vi.mock('@s4wave/web/sync/useObjectQuery.js', () => ({
 vi.mock('../shell-tab-context.js', () => ({
   useTabId: () => 'tab-1',
   useShellTabs: () => ({ closeShellTab: mocks.closeShellTab }),
-  useShellTabsIfPresent: () => ({ closeShellTab: mocks.closeShellTab }),
+  useCloseOwnTab: () =>
+    mocks.onlyTab ? undefined : () => mocks.closeShellTab('tab-1'),
 }))
 
 vi.mock('../space/useObjectWizards.js', () => ({
@@ -143,7 +146,7 @@ describe('WizardViewer', () => {
             retry: vi.fn(),
           }}
           spaceWorld={mocks.t.world}
-          navigateToRoot={vi.fn()}
+          navigateToRoot={mocks.navigateToRoot}
           navigateToObjects={mocks.navigateToObjects}
           openObjectInNewTab={vi.fn()}
           navigateToSubPath={vi.fn()}
@@ -171,6 +174,7 @@ describe('WizardViewer', () => {
   }
 
   beforeEach(() => {
+    mocks.onlyTab = false
     ending = undefined
     currentState = {
       step: 0,
@@ -350,6 +354,17 @@ describe('WizardViewer', () => {
     await waitFor(() =>
       expect(mocks.t.state.creates).toEqual(['space/world/init-canvas']),
     )
+  })
+
+  it('opens the Space after a cancel in the only tab', async () => {
+    mocks.onlyTab = true
+    const user = userEvent.setup()
+    renderViewer()
+
+    await user.click(screen.getByRole('button', { name: /delete wizard/i }))
+
+    await waitFor(() => expect(mocks.navigateToRoot).toHaveBeenCalled())
+    expect(mocks.closeShellTab).not.toHaveBeenCalled()
   })
 
   it('cancels by deleting the wizard object, then closes its tab', async () => {
