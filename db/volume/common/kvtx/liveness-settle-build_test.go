@@ -1288,6 +1288,115 @@ func testLivenessSettleBuild(t *testing.T,
 		requireStored(t, v, tr, true, "U", "C", "K")
 	})
 
+	t.Run("front proof rests between walks for absent blocks", func(t *testing.T) {
+		// U's bytes name C, which the Volume lacks, so C holds the front.
+		tr := testTree{}
+		tr.add(t, "A")
+		tr.add(t, "K")
+		tr.add(t, "U", "K")
+		v, clk, store := oldStore(t, tr, "A", []string{"A", "K", "U"})
+		verify(t, v, tr, "A")
+		c, e := tr.add(t, "C"), tr.add(t, "E")
+		if err := rootOnto(t, v, tr, "U"); err != nil {
+			t.Fatal(err)
+		}
+
+		// The prover proves every stored block. U's proof names the absent
+		// blocks in lacks.
+		lacks := []*block.BlockRef{c}
+		u := tr["U"].Ref
+		t.Cleanup(v.AddFrontProver(func(context.Context) (block_gc.ProveFunc, error) {
+			return func(_ context.Context, ref *block.BlockRef, _ []byte, _ []*block.BlockRef, _ bool) ([]*block.BlockRef, bool, error) {
+				if ref.EqualsRef(u) {
+					return lacks, true, nil
+				}
+				return nil, true, nil
+			}, nil
+		}))
+
+		// The walk takes an hour and finds nothing.
+		opened := 0
+		t.Cleanup(v.AddFrontWalker(func(context.Context) (block_gc.FrontWalkFunc, error) {
+			opened++
+			return func(context.Context, *block_gc.ListRebuild, time.Duration) (block_gc.FrontProof, error) {
+				clk.Add(time.Hour)
+				return block_gc.FrontProof{Read: 1}, nil
+			}, nil
+		}))
+
+		// settle runs proofs until the front goes idle, and returns the
+		// absent blocks the last whole pass named.
+		settle := func() (named []*block.BlockRef) {
+			t.Helper()
+			for range 20 {
+				proof := proveFront(t, v)
+				if proof.Missing != nil {
+					named = proof.Missing.Sample
+				}
+				if proof.Next == nil && proof.Proved == 0 {
+					return named
+				}
+			}
+			t.Fatal("front proof never went idle")
+			return nil
+		}
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		collectAll(t, v)
+		if named := settle(); opened != 1 || len(named) != 1 || !named[0].EqualsRef(c) {
+			t.Fatalf("first proofs opened %d walks and named %v, want one walk and C", opened, named)
+		}
+
+		// A live write pushes a stored block, which the byte proof takes off
+		// without a walk for C.
+		x, _, err := v.PutBlock(t.Context(), []byte("live-x"), &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := v.SetBucketRoots(t.Context(), "live", nil, []block.NamedRoot{{Name: "x", Ref: x}}); err != nil {
+			t.Fatal(err)
+		}
+		settle()
+		if opened != 1 || has(t, store, front, x) || !has(t, store, front, c) {
+			t.Fatalf("a live write opened %d walks, want one, X proven and C kept", opened)
+		}
+
+		// The walk rests eight times its hour, checking C's bytes meanwhile.
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		if named := settle(); opened != 1 || len(named) != 1 {
+			t.Fatalf("recheck opened %d walks and named %v, want one walk and C", opened, named)
+		}
+		clk.Add(frontAbsentWalkRest * time.Hour)
+		settle()
+		if opened != 2 {
+			t.Fatalf("after the rest opened %d walks, want two", opened)
+		}
+
+		// Another absent block waits only the recheck interval.
+		lacks = []*block.BlockRef{e}
+		y, _, err := v.PutBlock(t.Context(), []byte("live-y"), &block.PutOpts{RefsKnown: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u = y
+		if err := v.SetBucketRoots(t.Context(), "live", nil, []block.NamedRoot{{Name: "y", Ref: y}}); err != nil {
+			t.Fatal(err)
+		}
+		if named := settle(); opened != 2 || len(named) != 2 {
+			t.Fatalf("second absent block opened %d walks and named %v, want two walks and both", opened, named)
+		}
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		settle()
+		if opened != 3 {
+			t.Fatalf("after the recheck interval opened %d walks, want three", opened)
+		}
+
+		// C and E still hold the flip.
+		clk.Add(block_gc.DefaultGrace + time.Second)
+		if res := collectAll(t, v); res.Flipped || !has(t, store, front, c) || !has(t, store, front, e) {
+			t.Fatalf("collect with C and E owed = %+v, want no flip", res)
+		}
+	})
+
 	t.Run("front scan resumes across passes", func(t *testing.T) {
 		// A front larger than one pass reads takes several passes to scan,
 		// each resuming where the last stopped. A root u holds the old U,
