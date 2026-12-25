@@ -447,8 +447,13 @@ func (f *FSCursor) waitWatchers() {
 	}
 }
 
-// watchWorldChanges waits for changes to the world object in a goroutine.
-// started by GetProxyCursor.
+// watchWorldChanges applies changes of the World object to nfs, which was
+// opened at currRef, until nfs or the cursor is released.
+//
+// A change to more than the root block, such as a new transform, needs other
+// storage than nfs has. The watcher then releases nfs and opens the object
+// again, which starts the watcher that replaces it. The cursor is released when
+// the watch ends any other way, so WaitObjectRev never waits without a watcher.
 func (f *FSCursor) watchWorldChanges(nfs *unixfs_block_fs.FS, currRef *bucket.ObjectRef) {
 	// Prepare a revision notifier for World change waiters.
 	markLatestRev := func(rev uint64) {
@@ -462,6 +467,8 @@ func (f *FSCursor) watchWorldChanges(nfs *unixfs_block_fs.FS, currRef *bucket.Ob
 	}
 
 	// handleWorldChange is called when the fs object changes in the world.
+	// It sets reopen when the object needs a new filesystem.
+	var reopen bool
 	handleWorldChange := func(
 		ctx context.Context,
 		le *logrus.Entry,
@@ -479,10 +486,10 @@ func (f *FSCursor) watchWorldChanges(nfs *unixfs_block_fs.FS, currRef *bucket.Ob
 		// if no change, keep the current fs.
 		case rootRef.GetRootRef().EqualsRef(currRef.GetRootRef()):
 			waitForChanges = true
-		// if anything is different other than the root ref, release nfs.
-		// releasing nfs results in GetProxyCursor being called for the
-		// next op.
+		// if anything is different other than the root ref, release nfs and
+		// open the object again.
 		case !rootRef.EqualsRefIgnoreRootRef(currRef):
+			reopen = true
 			nfs.Release()
 		// otherwise, apply the change to the current cursor.
 		default:
@@ -508,6 +515,17 @@ func (f *FSCursor) watchWorldChanges(nfs *unixfs_block_fs.FS, currRef *bucket.Ob
 
 	// release root fs when loop exits
 	nfs.Release()
+
+	// Open the object's new storage and leave the watch to its watcher.
+	if reopen {
+		_, err := f.GetProxyCursor(f.ctx)
+		if err == nil {
+			return
+		}
+		if f.ctx.Err() == nil && err != unixfs_errors.ErrNotExist && err != unixfs_errors.ErrReleased {
+			f.le.WithError(err).Warn("error reopening changed world object")
+		}
+	}
 
 	// release this cursor when loop exits
 	// releasing this cursor signals to WaitObjectRev that watchWorldChanges
