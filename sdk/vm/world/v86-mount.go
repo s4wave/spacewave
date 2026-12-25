@@ -26,14 +26,29 @@ type v86MountResolver struct {
 	b         bus.Bus
 	ws        world.WorldState
 	objectKey string
+	// cdnBaseURL is the origin the CDN Spaces are served from.
+	cdnBaseURL string
 
 	// ctx scopes the CDN Worlds and is canceled by release.
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mtx       sync.Mutex
-	cdnWorlds map[string]world.WorldState
-	releases  []func()
+	// mtx guards cdnMounts.
+	mtx sync.Mutex
+	// cdnMounts holds the mount of each CDN Space by its Space ID. A mount
+	// that failed is removed, so the next use tries again.
+	cdnMounts map[string]*v86CdnMount
+}
+
+// v86CdnMount is the mount of one CDN Space, shared by every caller that asks
+// for the Space.
+type v86CdnMount struct {
+	// done closes when the mount succeeded or failed.
+	done chan struct{}
+	// world is the mounted World, set before done closes unless err is set.
+	world *cdn_sharedobject.MountedWorld
+	// err is why the mount failed, set before done closes.
+	err error
 }
 
 // newV86MountResolver constructs a resolver whose CDN Worlds outlive ctx's
@@ -47,13 +62,14 @@ func newV86MountResolver(
 ) *v86MountResolver {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &v86MountResolver{
-		le:        le,
-		b:         b,
-		ws:        ws,
-		objectKey: objectKey,
-		ctx:       ctx,
-		cancel:    cancel,
-		cdnWorlds: make(map[string]world.WorldState),
+		le:         le,
+		b:          b,
+		ws:         ws,
+		objectKey:  objectKey,
+		cdnBaseURL: cdn.BaseURL(),
+		ctx:        ctx,
+		cancel:     cancel,
+		cdnMounts:  make(map[string]*v86CdnMount),
 	}
 }
 
@@ -135,7 +151,7 @@ func (r *v86MountResolver) openImageAsset(ctx context.Context, imageKey string, 
 	}
 
 	// Resolve the asset edge on the published image in its CDN World.
-	cdnWS, err := r.mountCdnWorld(src.GetSpaceId())
+	cdnWS, err := r.mountCdnWorld(ctx, src.GetSpaceId())
 	if err != nil {
 		return nil, err
 	}
@@ -153,45 +169,69 @@ func (r *v86MountResolver) openImageAsset(ctx context.Context, imageKey string, 
 }
 
 // mountCdnWorld returns the World of the CDN Space spaceID, mounting it on
-// first use.
-func (r *v86MountResolver) mountCdnWorld(spaceID string) (world.WorldState, error) {
-	// Serialize mounts so each CDN Space is mounted once.
+// first use. Callers share one mount, which a caller that leaves does not stop.
+func (r *v86MountResolver) mountCdnWorld(ctx context.Context, spaceID string) (world.WorldState, error) {
+	// Join the mount of the Space, or start one unless released.
 	r.mtx.Lock()
-	defer r.mtx.Unlock()
-
-	// Reuse a mounted World and refuse new mounts after release.
-	if ws, ok := r.cdnWorlds[spaceID]; ok {
-		return ws, nil
+	mount := r.cdnMounts[spaceID]
+	if mount == nil {
+		if err := r.ctx.Err(); err != nil {
+			r.mtx.Unlock()
+			return nil, err
+		}
+		mount = &v86CdnMount{done: make(chan struct{})}
+		r.cdnMounts[spaceID] = mount
+		go r.runCdnMount(spaceID, mount)
 	}
-	if err := r.ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	// Mount the CDN World and hold it until release.
-	mounted, err := cdn_sharedobject.MountWorld(r.ctx, r.le, r.b, cdn.BaseURL(), spaceID)
-	if err != nil {
-		return nil, errors.Wrapf(err, "mount cdn space %s", spaceID)
-	}
-	r.cdnWorlds[spaceID] = mounted
-	r.releases = append(r.releases, mounted.Release)
-	return mounted, nil
-}
-
-// release closes every mounted CDN World.
-func (r *v86MountResolver) release() {
-	// Stop new mounts and cancel reads in flight.
-	r.cancel()
-
-	// Take the mounted Worlds out of the resolver.
-	r.mtx.Lock()
-	releases := r.releases
-	r.releases = nil
-	clear(r.cdnWorlds)
 	r.mtx.Unlock()
 
-	// Close each World and its CDN transport.
-	for _, rel := range releases {
-		rel()
+	// Wait for the mount no longer than the caller does.
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-mount.done:
+	}
+	if mount.err != nil {
+		return nil, mount.err
+	}
+	return mount.world, nil
+}
+
+// runCdnMount mounts the World of spaceID and reports the result on mount.
+func (r *v86MountResolver) runCdnMount(spaceID string, mount *v86CdnMount) {
+	// Report the result once the mount is kept or forgotten.
+	defer close(mount.done)
+	mounted, err := cdn_sharedobject.MountWorld(r.ctx, r.le, r.b, r.cdnBaseURL, spaceID)
+	if err == nil {
+		mount.world = mounted
+		return
+	}
+
+	// Forget a failed mount, unless release took it already.
+	mount.err = errors.Wrapf(err, "mount cdn space %s", spaceID)
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	if r.cdnMounts[spaceID] == mount {
+		delete(r.cdnMounts, spaceID)
+	}
+}
+
+// release closes every mounted CDN World, after it cancels the mounts and reads
+// in progress.
+func (r *v86MountResolver) release() {
+	// Refuse new mounts and take the current ones out of the resolver.
+	r.mtx.Lock()
+	r.cancel()
+	mounts := r.cdnMounts
+	r.cdnMounts = make(map[string]*v86CdnMount)
+	r.mtx.Unlock()
+
+	// Close each World and its CDN transport once its mount ends.
+	for _, mount := range mounts {
+		<-mount.done
+		if mount.world != nil {
+			mount.world.Release()
+		}
 	}
 }
 

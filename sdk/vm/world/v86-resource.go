@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
@@ -43,8 +44,12 @@ type v86Resource struct {
 	v86fsServer *unixfs_v86fs.Server
 	mounts      *v86MountResolver
 
-	homeMountMtx     sync.Mutex
-	homeMountRefs    uint
+	// homeMountMtx guards the home mount. Its holder may write the World, so
+	// each waiter leaves with its own context.
+	homeMountMtx csync.Mutex
+	// homeMountRefs counts the Execute streams that hold the home mount.
+	homeMountRefs uint
+	// homeMountCleanup unregisters the home mount.
 	homeMountCleanup func()
 }
 
@@ -76,8 +81,11 @@ func (r *v86Resource) runtimeInstanceKey() string {
 // Execute stream using the runtime releases it.
 func (r *v86Resource) acquireHomeMount(ctx context.Context) (func(), error) {
 	// Hold the home mount lock while acquiring a runtime reference.
-	r.homeMountMtx.Lock()
-	defer r.homeMountMtx.Unlock()
+	unlock, err := r.homeMountMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	// Register the home mount for the first runtime reference.
 	if r.homeMountRefs == 0 {
@@ -94,8 +102,12 @@ func (r *v86Resource) acquireHomeMount(ctx context.Context) (func(), error) {
 	return func() {
 		once.Do(func() {
 			// Hold the home mount lock while releasing the runtime reference.
-			r.homeMountMtx.Lock()
-			defer r.homeMountMtx.Unlock()
+			// A lock on a background context cannot fail.
+			unlock, err := r.homeMountMtx.Lock(context.Background())
+			if err != nil {
+				return
+			}
+			defer unlock()
 
 			// Remove the home mount when its final runtime reference is released.
 			r.homeMountRefs--
