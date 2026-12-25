@@ -299,11 +299,23 @@ func (c *Controller) reportSettled() {
 	}
 	var reports []report
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// Read each link's settlement once for every solicitation.
+		settlements := make(map[*linkState]linkSettlement, len(c.links))
+		for _, ls := range c.links {
+			settlements[ls] = c.linkSettlementLocked(ls)
+		}
+
+		// Settle each solicitation against the links it may be offered on.
+		reports = make([]report, 0, len(c.solicitations))
 		for ss := range c.solicitations {
-			reports = append(reports, report{
-				handler: ss.handler,
-				settled: c.solicitationSettledLocked(ss),
-			})
+			settled := true
+			for ls, settlement := range settlements {
+				if ss.offeredOn(ls.ml) && !settlement.settled(ss) {
+					settled = false
+					break
+				}
+			}
+			reports = append(reports, report{handler: ss.handler, settled: settled})
 		}
 	})
 
@@ -370,53 +382,69 @@ func (c *Controller) handleSolicitProtocol(
 	})), nil
 }
 
-// solicitationSettledLocked reports whether ss has settled on every link it
-// may be offered on. Caller must hold bcast lock.
-func (c *Controller) solicitationSettledLocked(ss *solicitState) bool {
-	for _, ls := range c.links {
-		if ss.offeredOn(ls.ml) && !c.linkSettledLocked(ls, ss) {
-			return false
-		}
-	}
-	return true
+// linkSettlement reports which solicitations need no further work on one link.
+type linkSettlement struct {
+	// offers maps the incarnation of each offer the link's acknowledged local
+	// exchange carries to whether every stream matched to it was delivered or
+	// refused.
+	offers map[string]bool
+	// unlisted is whether a solicitation absent from offers has settled.
+	unlisted bool
 }
 
-// linkSettledLocked reports whether ss needs no further work on ls: both
-// peers acknowledged an exchange that carries its offer, and every stream that
-// exchange matched was delivered or refused. A link with no running control
-// stream since one ended has nothing left to negotiate. Caller must hold bcast
-// lock.
-func (c *Controller) linkSettledLocked(ls *linkState, ss *solicitState) bool {
+// settled reports whether ss needs no further work on the link.
+func (s linkSettlement) settled(ss *solicitState) bool {
+	if settled, ok := s.offers[string(ss.incarnation)]; ok {
+		return settled
+	}
+	return s.unlisted
+}
+
+// linkSettlementLocked reads which solicitations settled on ls. An offer
+// settles once both peers acknowledged an exchange that carries it and every
+// stream that exchange matched was delivered or refused. A link with no
+// running control stream since one ended has nothing left to negotiate.
+//
+// It walks the link's offers and matches once, so a report over every
+// solicitation costs offers plus solicitations per link. Caller must hold
+// bcast lock.
+func (c *Controller) linkSettlementLocked(ls *linkState) linkSettlement {
 	// Settle a link that is not negotiating.
 	if ls.controlStreams == 0 {
-		return ls.controlEnded
+		return linkSettlement{unlisted: ls.controlEnded}
 	}
 
-	// Wait for both peers to observe the exchange carrying this offer.
+	// Wait for both peers to observe the exchange carrying the offers.
 	local, remote := ls.localExchange, ls.remoteExchange
 	if local == nil || remote == nil || !exchangesAcknowledged(local, remote) {
-		return false
-	}
-	idx := slices.IndexFunc(local.offers, func(offer solicitationOffer) bool {
-		return bytes.Equal(offer.incarnation, ss.incarnation)
-	})
-	if idx < 0 {
-		// An offer beyond the hash limit is never sent.
-		return len(local.offers) >= int(c.maxHashes)
+		return linkSettlement{}
 	}
 
-	// Wait for every stream matched to this offer.
-	hash := local.offers[idx].hash
+	// Settle each offer sent, and those beyond the hash limit, which are never
+	// sent.
+	settlement := linkSettlement{
+		offers:   make(map[string]bool, len(local.offers)),
+		unlisted: len(local.offers) >= int(c.maxHashes),
+	}
+	for _, offer := range local.offers {
+		settlement.offers[string(offer.incarnation)] = true
+	}
+
+	// Wait for every stream matched to an offer. A legacy match names only the
+	// hash, so it holds back each offer with that hash.
 	for _, match := range findSolicitationMatches(local, remote) {
-		if !bytes.Equal(match.hash, hash) ||
-			(match.incarnated && !bytes.Equal(match.localIncarnation, ss.incarnation)) {
+		if ls.matched[encodeSolicitationMatch(ls, match)] {
 			continue
 		}
-		if !ls.matched[encodeSolicitationMatch(ls, match)] {
-			return false
+		if match.incarnated {
+			settlement.offers[string(match.localIncarnation)] = false
+			continue
+		}
+		for _, offer := range offersWithHash(local.offers, match.hash) {
+			settlement.offers[string(offer.incarnation)] = false
 		}
 	}
-	return true
+	return settlement
 }
 
 // offeredOn reports whether the peer and transport constraints of ss admit ml.
@@ -893,22 +921,19 @@ func (c *Controller) matchSolicitationsLocked(
 	}
 	var matches []*solicitState
 	for ss := range c.solicitations {
-		if !ss.offeredOn(ls.ml) {
+		// Rule out other incarnations before hashing the protocol.
+		if match.incarnated && !bytes.Equal(ss.incarnation, match.localIncarnation) {
 			continue
 		}
-
+		if !ss.offeredOn(ls.ml) || ss.ctx.Err() != nil {
+			continue
+		}
 		h := link_solicit.ComputeProtocolHash(
 			ls.sessionID,
 			ss.dir.SolicitProtocolID(),
 			ss.dir.SolicitProtocolContext(),
 		)
 		if !bytes.Equal(h, match.hash) {
-			continue
-		}
-		if match.incarnated && !bytes.Equal(ss.incarnation, match.localIncarnation) {
-			continue
-		}
-		if ss.ctx.Err() != nil {
 			continue
 		}
 		matches = append(matches, ss)
@@ -947,13 +972,7 @@ func remoteExchangeContainsMatch(ls *linkState, match solicitationMatch) bool {
 	if ls.remoteExchange == nil || !ls.remoteExchange.supportsOfferIncarnations {
 		return false
 	}
-	for _, offer := range ls.remoteExchange.offers {
-		if bytes.Equal(offer.hash, match.hash) &&
-			bytes.Equal(offer.incarnation, match.remoteIncarnation) {
-			return true
-		}
-	}
-	return false
+	return containsOffer(ls.remoteExchange.offers, match.hash, match.remoteIncarnation)
 }
 
 // openSolicitedStream opens a stream bound to one bilateral offer pair.
@@ -1539,22 +1558,42 @@ func exchangesAcknowledged(local, remote *solicitationExchange) bool {
 }
 
 // findOfferPairs returns every matching stable hash bound to both incarnations.
+// remote must be sorted as cloneSolicitationOffers sorts it. The matches share
+// the offers' bytes, which nothing modifies once an exchange is built.
 func findOfferPairs(local, remote []solicitationOffer) []solicitationMatch {
 	var matches []solicitationMatch
 	for _, localOffer := range local {
-		for _, remoteOffer := range remote {
-			if !bytes.Equal(localOffer.hash, remoteOffer.hash) {
-				continue
-			}
+		for _, remoteOffer := range offersWithHash(remote, localOffer.hash) {
 			matches = append(matches, solicitationMatch{
-				hash:              slices.Clone(localOffer.hash),
-				localIncarnation:  slices.Clone(localOffer.incarnation),
-				remoteIncarnation: slices.Clone(remoteOffer.incarnation),
+				hash:              localOffer.hash,
+				localIncarnation:  localOffer.incarnation,
+				remoteIncarnation: remoteOffer.incarnation,
 				incarnated:        true,
 			})
 		}
 	}
 	return matches
+}
+
+// offersWithHash returns the run of offers whose stable hash is hash. offers
+// must be sorted as cloneSolicitationOffers sorts it, which every exchange is.
+func offersWithHash(offers []solicitationOffer, hash []byte) []solicitationOffer {
+	start, _ := slices.BinarySearchFunc(offers, hash, func(offer solicitationOffer, hash []byte) int {
+		return bytes.Compare(offer.hash, hash)
+	})
+	end := start
+	for end < len(offers) && bytes.Equal(offers[end].hash, hash) {
+		end++
+	}
+	return offers[start:end]
+}
+
+// containsOffer reports whether offers, sorted as offersWithHash requires,
+// holds the offer with hash and incarnation.
+func containsOffer(offers []solicitationOffer, hash, incarnation []byte) bool {
+	return slices.ContainsFunc(offersWithHash(offers, hash), func(offer solicitationOffer) bool {
+		return bytes.Equal(offer.incarnation, incarnation)
+	})
 }
 
 // GetControllerInfo returns information about the controller.

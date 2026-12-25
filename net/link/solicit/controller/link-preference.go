@@ -1,8 +1,6 @@
 package link_solicit_controller
 
 import (
-	"bytes"
-
 	"github.com/s4wave/spacewave/net/link"
 )
 
@@ -20,27 +18,11 @@ func readyLinkLocked(ls *linkState) bool {
 // Controller.bcast.
 func linkCarriesMatch(ls *linkState, match solicitationMatch) bool {
 	// Only a ready link can open the pair it carries.
-	if !readyLinkLocked(ls) {
+	if !match.incarnated || !readyLinkLocked(ls) {
 		return false
 	}
-
-	// Find the local offer incarnation paired against the remote's.
-	if !match.incarnated {
-		return false
-	}
-	for _, local := range ls.localExchange.offers {
-		if !bytes.Equal(local.hash, match.hash) ||
-			!bytes.Equal(local.incarnation, match.localIncarnation) {
-			continue
-		}
-		for _, remote := range ls.remoteExchange.offers {
-			if bytes.Equal(remote.hash, match.hash) &&
-				bytes.Equal(remote.incarnation, match.remoteIncarnation) {
-				return true
-			}
-		}
-	}
-	return false
+	return containsOffer(ls.localExchange.offers, match.hash, match.localIncarnation) &&
+		containsOffer(ls.remoteExchange.offers, match.hash, match.remoteIncarnation)
 }
 
 // betterMatchLinkLocked returns a live link to ls's remote peer with a
