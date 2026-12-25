@@ -538,12 +538,13 @@ func (r *FSHandleResource) ReadStream(
 		return errors.Errorf("negative read offset: %d", offset)
 	}
 
-	// Borrow one file handle for the complete read stream.
-	handle, releaseHandle, err := r.borrowHandle(ctx)
+	// Open the file, then stream it without the read barrier. The client sets
+	// the pace of the stream, and may stop reading it.
+	readFrame, closeFile, err := r.openFrames(ctx, offset)
 	if err != nil {
 		return err
 	}
-	defer releaseHandle()
+	defer closeFile()
 
 	// A length <= 0 reads to the end of the file. Send encodes each frame
 	// before returning, so one buffer serves every frame.
@@ -551,26 +552,24 @@ func (r *FSHandleResource) ReadStream(
 	bounded := length > 0
 	buf := make([]byte, fsHandleMaxReadSize)
 	for first := true; first || !bounded || length > 0; first = false {
+		// Read the next frame of the requested range.
 		frame := buf
 		if bounded && length < int64(len(frame)) {
 			frame = frame[:length]
 		}
-		var n int64
-		var version []byte
-		var readErr error
-		if first {
-			n, version, readErr = readAtVersion(ctx, handle, offset, frame)
-		} else {
-			n, readErr = handle.ReadAt(ctx, offset, frame)
-		}
+		n, version, readErr := readFrame(frame)
 		if readErr != nil && readErr != io.EOF {
 			return readErr
 		}
+
+		// Send the frame, and the version with the first one.
 		if n > 0 || first {
+			if !first {
+				version = nil
+			}
 			if err := strm.Send(&s4wave_unixfs.HandleReadStreamResponse{Data: frame[:n], Version: version}); err != nil {
 				return err
 			}
-			offset += n
 			length -= n
 		}
 		if readErr == io.EOF || n == 0 {
@@ -578,6 +577,97 @@ func (r *FSHandleResource) ReadStream(
 		}
 	}
 	return nil
+}
+
+// readFrameFunc fills frame with the next bytes of a file. It returns the
+// number of bytes, the file's opaque version if known, and io.EOF at the end.
+type readFrameFunc func(frame []byte) (n int64, version []byte, err error)
+
+// openFrames opens the file at offset for a sequence of frames. It holds the
+// read barrier to open the file, not between frames. Every frame comes from the
+// content the file held at the call when the filesystem can supply a snapshot.
+// Otherwise each frame takes the read barrier and reads the file as it is then.
+// The caller invokes the returned release function after the last frame.
+func (r *FSHandleResource) openFrames(ctx context.Context, offset int64) (readFrameFunc, func(), error) {
+	// Borrow the handle to open the file.
+	handle, releaseHandle, err := r.borrowHandle(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer releaseHandle()
+
+	// Open a snapshot and take the version from the same node.
+	var snapshot io.ReadSeekCloser
+	var version []byte
+	err = handle.AccessOps(ctx, func(_ unixfs.FSCursor, ops unixfs.FSCursorOps) error {
+		// Refuse a handle that is not a file, as ReadAt does.
+		if !ops.GetIsFile() {
+			return unixfs_errors.ErrNotFile
+		}
+
+		// Leave snapshot nil when the filesystem has none to give.
+		snapshotter, ok := ops.(unixfs.FileSnapshotter)
+		if !ok {
+			return nil
+		}
+		var err error
+		if version, err = nodeVersion(ops); err != nil {
+			return err
+		}
+		snapshot, err = snapshotter.OpenFileSnapshot(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Read each frame through the barrier without a snapshot.
+	if snapshot == nil {
+		return func(frame []byte) (int64, []byte, error) {
+			// Borrow the handle for this frame alone.
+			handle, releaseHandle, err := r.borrowHandle(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			defer releaseHandle()
+
+			// Read the frame and move past it.
+			n, version, err := readAtVersion(ctx, handle, offset, frame)
+			offset += n
+			return n, version, err
+		}, func() {}, nil
+	}
+
+	// Position the snapshot. An offset past the end reads as an empty file.
+	pos, err := snapshot.Seek(offset, io.SeekStart)
+	if err != nil {
+		_ = snapshot.Close()
+		return nil, nil, err
+	}
+	pastEnd := pos < offset
+	return func(frame []byte) (int64, []byte, error) {
+		// Report the end of the file to an offset past it.
+		if pastEnd {
+			return 0, version, io.EOF
+		}
+
+		// Read a full frame, or up to the end of the file.
+		n, err := io.ReadFull(snapshot, frame)
+		if err == io.ErrUnexpectedEOF {
+			err = io.EOF
+		}
+		return int64(n), version, err
+	}, func() { _ = snapshot.Close() }, nil
+}
+
+// nodeVersion returns the opaque version of the node ops reads, or nil when the
+// filesystem does not expose one.
+func nodeVersion(ops unixfs.FSCursorOps) ([]byte, error) {
+	refer, ok := ops.(nodeRefer)
+	if !ok || refer.GetNodeRef().GetEmpty() {
+		return nil, nil
+	}
+	return refer.GetNodeRef().MarshalKey()
 }
 
 // readAtVersion reads a range and its opaque version in one cursor access.
@@ -597,16 +687,12 @@ func readAtVersion(ctx context.Context, handle *unixfs.FSHandle, offset int64, d
 		}
 
 		// Take the Space version from the node this access reads.
-		version = nil
-		if refer, ok := ops.(nodeRefer); ok && !refer.GetNodeRef().GetEmpty() {
-			var merr error
-			if version, merr = refer.GetNodeRef().MarshalKey(); merr != nil {
-				return merr
-			}
+		var rerr error
+		if version, rerr = nodeVersion(ops); rerr != nil {
+			return rerr
 		}
 
 		// Read the data from the same node.
-		var rerr error
 		n, rerr = ops.ReadAt(ctx, offset, data)
 		return rerr
 	})
@@ -719,34 +805,56 @@ func (r *FSHandleResource) GetNodeType(ctx context.Context, req *s4wave_unixfs.H
 
 // Readdir reads directory entries (streaming for large directories).
 func (r *FSHandleResource) Readdir(req *s4wave_unixfs.HandleReaddirRequest, strm s4wave_unixfs.SRPCFSHandleResourceService_ReaddirStream) error {
-	// Borrow one directory handle for the requested listing offset.
+	// List the directory, then stream it without the read barrier. The client
+	// sets the pace of the stream, and may stop reading it.
 	ctx := strm.Context()
-	skip := req.GetSkip()
-	handle, releaseHandle, err := r.borrowHandle(ctx)
+	entries, err := r.listEntries(ctx, req.GetSkip())
 	if err != nil {
 		return err
 	}
-	defer releaseHandle()
 
 	// Stream directory entries with the info each child's node carries. An
 	// entry whose node cannot be read goes without its info.
-	err = handle.ReaddirAll(ctx, skip, func(ent unixfs.FSCursorDirent) error {
-		entry, listedInfo := dirEntryFromCursor(ent)
-		if !listedInfo {
-			_ = readEntryInfo(ctx, handle, entry)
+	for _, listed := range entries {
+		// Read the info under a barrier held for this entry alone.
+		if !listed.listedInfo {
+			handle, releaseHandle, err := r.borrowHandle(ctx)
+			if err != nil {
+				return err
+			}
+			_ = readEntryInfo(ctx, handle, listed.DirEntry)
+			releaseHandle()
 		}
-		return strm.Send(&s4wave_unixfs.HandleReaddirResponse{
-			Entry: entry,
-		})
-	})
-	if err != nil {
-		return err
+
+		// Send the entry with the barrier released.
+		if err := strm.Send(&s4wave_unixfs.HandleReaddirResponse{Entry: listed.DirEntry}); err != nil {
+			return err
+		}
 	}
 
 	// Send the final message indicating completion
 	return strm.Send(&s4wave_unixfs.HandleReaddirResponse{
 		Done: true,
 	})
+}
+
+// listEntries lists the directory under one hold of the read barrier.
+func (r *FSHandleResource) listEntries(ctx context.Context, skip uint64) ([]watchDirent, error) {
+	// Borrow the directory handle for the listing.
+	handle, releaseHandle, err := r.borrowHandle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseHandle()
+
+	// Copy each entry out of the directory node.
+	var entries []watchDirent
+	err = handle.ReaddirAll(ctx, skip, func(ent unixfs.FSCursorDirent) error {
+		entry, listedInfo := dirEntryFromCursor(ent)
+		entries = append(entries, watchDirent{DirEntry: entry, listedInfo: listedInfo})
+		return nil
+	})
+	return entries, err
 }
 
 // Mknod creates a new file or directory.
