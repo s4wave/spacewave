@@ -604,6 +604,127 @@ func TestS4FSStoresAppendsDuringWriteback(t *testing.T) {
 	}
 }
 
+// mountStored mounts a new directory, which it returns, at target.
+func mountStored(t *testing.T) (stored, target string, mnt *S4FSMount) {
+	// Unmount it with the test.
+	t.Helper()
+	skipWithoutS4FS(t)
+	stored, target = t.TempDir(), t.TempDir()
+	mnt, err := MountS4FS(t.Context(), "/dev/s4fs", target, unixfs_billy.NewBillyFSCursor(osfs.New(stored), ""), 4, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mnt.Close() })
+	return stored, target, mnt
+}
+
+// TestS4FSRefusedTruncateKeepsFile has the server refuse to resize a file with
+// unsent writes. The mount must keep its size and bytes, and store them later. It
+// needs root and the s4fs kernel module.
+func TestS4FSRefusedTruncateKeepsFile(t *testing.T) {
+	// Store a file and change it without sending the change.
+	stored, target, mnt := mountStored(t)
+	want := bytes.Repeat([]byte("spacewave "), 2000)
+	if err := os.WriteFile(filepath.Join(target, "file"), want, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(target, "file"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	copy(want[len(want)-5:], "dirty")
+	if _, err := f.WriteAt([]byte("dirty"), int64(len(want)-5)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail to cut it and to extend it.
+	mnt.srv.SetReadOnly(true)
+	for _, size := range []int64{0, 100, int64(len(want)) + 10000} {
+		if err := f.Truncate(size); !errors.Is(err, unix.EROFS) {
+			t.Fatalf("truncate to %d: %v", size, err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() != int64(len(want)) {
+			t.Fatalf("a refused truncate to %d left %d bytes, want %d", size, info.Size(), len(want))
+		}
+		got := make([]byte, len(want))
+		if _, err := f.ReadAt(got, 0); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("a refused truncate to %d changed the bytes: %v", size, err)
+		}
+	}
+	mnt.srv.SetReadOnly(false)
+
+	// Store the change, then resize it for real.
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{len(want), 100, 9000} {
+		if err := f.Truncate(int64(size)); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want[:min(size, len(want))], make([]byte, max(0, size-len(want)))...)
+		for _, dir := range []string{target, stored} {
+			if got, err := os.ReadFile(filepath.Join(dir, "file")); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("%d bytes in %s after a truncate to %d: %v", len(got), dir, size, err)
+			}
+		}
+	}
+}
+
+// TestS4FSTruncateDuringWriteback cuts a file while others send its pages. None may
+// extend the stored file again. It needs root and the s4fs kernel module.
+func TestS4FSTruncateDuringWriteback(t *testing.T) {
+	// Send the pages all the time.
+	stored, target, _ := mountStored(t)
+	f, err := os.OpenFile(filepath.Join(target, "file"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer stop.Store(true)
+	for range 3 {
+		wg.Go(func() {
+			for !stop.Load() {
+				if err := unix.SyncFileRange(int(f.Fd()), 0, 0, unix.SYNC_FILE_RANGE_WRITE); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+
+	// Write pages and cut them off again.
+	page := bytes.Repeat([]byte{'x'}, 40*os.Getpagesize())
+	for i := range 2000 {
+		size := 100 + i%5000
+		if _, err := f.WriteAt(page, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Truncate(int64(size)); err != nil {
+			t.Fatal(err)
+		}
+		if i%10 == 0 {
+			if err := f.Sync(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := os.Stat(filepath.Join(stored, "file"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Size() != int64(size) {
+			t.Fatalf("round %d stored %d bytes, want %d", i, got.Size(), size)
+		}
+	}
+}
+
 // open opens the file name for the outside writer, which follows the World and
 // can see a new file a little later than the mount does.
 func (m *worldMount) open(t *testing.T, name string) *unixfs.FSHandle {

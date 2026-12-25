@@ -37,6 +37,7 @@
 #include <linux/poll.h>
 #include <linux/rcupdate.h>
 #include <linux/refcount.h>
+#include <linux/rwsem.h>
 #include <linux/seqlock.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
@@ -129,6 +130,12 @@ struct s4fs_channel {
 struct s4fs_inode {
 	/* Serializes applying replies. Taken before a file's inode lock. */
 	struct mutex refresh;
+	/*
+	 * Held shared while dirty pages are sent, and exclusively while a truncate
+	 * cuts the stored file and then the cached one. Taken after the inode lock
+	 * and before any folio lock.
+	 */
+	struct rw_semaphore cut;
 	/* Guards the fields below. */
 	seqlock_t lock;
 	/* The content the cached pages and attributes belong to, 0 when unknown. */
@@ -1231,7 +1238,8 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 	return err;
 }
 
-static int s4fs_writepages(struct address_space *mapping, struct writeback_control *wbc)
+/* s4fs_send_dirty sends the dirty folios wbc asks for. The caller holds cut. */
+static int s4fs_send_dirty(struct address_space *mapping, struct writeback_control *wbc)
 {
 	struct folio *batch[S4FS_MAX_BATCH], *folio = NULL;
 	struct kvec vec[S4FS_MAX_BATCH];
@@ -1269,6 +1277,25 @@ static int s4fs_writepages(struct address_space *mapping, struct writeback_contr
 	}
 	send_err = s4fs_write_batch(mapping, batch, vec, nr);
 	return err ? err : send_err;
+}
+
+static int s4fs_writepages(struct address_space *mapping, struct writeback_control *wbc)
+{
+	struct s4fs_channel *chan = mapping->host->i_sb->s_fs_info;
+	struct s4fs_inode *si = S4FS_I(mapping->host);
+	int err;
+
+	/*
+	 * A truncate holds cut until the server answers it, so a killed server must
+	 * not wait here. Its pages stay dirty.
+	 */
+	if (current->files != chan->owner)
+		down_read(&si->cut);
+	else if (down_read_killable(&si->cut))
+		return -EINTR;
+	err = s4fs_send_dirty(mapping, wbc);
+	up_read(&si->cut);
+	return err;
 }
 
 /* s4fs_simple_call sends an operation that needs no reply data. */
@@ -1390,6 +1417,7 @@ static void s4fs_touch(struct inode *inode)
 static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *attr)
 {
 	struct inode *inode = d_inode(dentry);
+	struct s4fs_inode *si = S4FS_I(inode);
 	struct s4fs_call call = { .inode = inode->i_ino };
 	int err;
 
@@ -1399,16 +1427,21 @@ static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 
 	if (attr->ia_valid & ATTR_SIZE) {
 		/*
-		 * Cut the cached file first: writeback of a page past the new end
-		 * would extend the stored file again.
+		 * Cut the stored file first, so a truncate the server refuses keeps
+		 * the cached bytes and size. Send no page until the cached file is
+		 * cut too: one past the new end would extend the stored file again.
 		 */
-		truncate_setsize(inode, attr->ia_size);
+		if (down_write_killable(&si->cut))
+			return -EINTR;
 		call.op = S4FS_OP_TRUNCATE;
 		call.offset = attr->ia_size;
 		if (attr->ia_valid & ATTR_MTIME)
 			call.mtime = attr->ia_mtime;
 		err = s4fs_submit(inode->i_sb, &call);
 		s4fs_changed(inode);
+		if (!err)
+			truncate_setsize(inode, attr->ia_size);
+		up_write(&si->cut);
 		if (err)
 			return err;
 	} else if (attr->ia_valid & ATTR_MTIME) {
@@ -1987,6 +2020,7 @@ static void s4fs_init_once(void *obj)
 	struct s4fs_inode *si = obj;
 
 	mutex_init(&si->refresh);
+	init_rwsem(&si->cut);
 	seqlock_init(&si->lock);
 	inode_init_once(&si->vfs_inode);
 }
