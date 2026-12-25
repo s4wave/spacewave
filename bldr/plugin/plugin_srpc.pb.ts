@@ -15,6 +15,8 @@ import {
   PrepareUpdateResponse,
   ResolveWebEntryRequest,
   ResolveWebEntryResponse,
+  RestartPluginRequest,
+  RestartPluginResponse,
   WatchPluginStatusRequest,
   WatchPluginStatusResponse,
 } from './plugin.pb.js'
@@ -117,6 +119,19 @@ export const PluginHostDefinition = {
       kind: MethodKind.ServerStreaming,
     },
     /**
+     * RestartPlugin ends the running execution of a plugin that was loaded for an
+     * instance, so the scheduler starts it again at once. Only a plugin the host
+     * starts itself may call it, and never to restart such a plugin.
+     *
+     * @generated from rpc bldr.plugin.PluginHost.RestartPlugin
+     */
+    RestartPlugin: {
+      name: 'RestartPlugin',
+      I: RestartPluginRequest,
+      O: RestartPluginResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * ResolveWebEntry resolves a web module of the current plugin build to the
      * path a browser imports it from.
      *
@@ -206,6 +221,18 @@ export interface PluginHost {
     request: WatchPluginStatusRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchPluginStatusResponse>
+
+  /**
+   * RestartPlugin ends the running execution of a plugin that was loaded for an
+   * instance, so the scheduler starts it again at once. Only a plugin the host
+   * starts itself may call it, and never to restart such a plugin.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.RestartPlugin
+   */
+  RestartPlugin(
+    request: RestartPluginRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RestartPluginResponse>
 
   /**
    * ResolveWebEntry resolves a web module of the current plugin build to the
@@ -302,6 +329,19 @@ export interface PluginHostHandler {
   ): MessageStream<WatchPluginStatusResponse>
 
   /**
+   * RestartPlugin ends the running execution of a plugin that was loaded for an
+   * instance, so the scheduler starts it again at once. Only a plugin the host
+   * starts itself may call it, and never to restart such a plugin.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.RestartPlugin
+   */
+  RestartPlugin(
+    request: RestartPluginRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RestartPluginResponse>
+
+  /**
    * ResolveWebEntry resolves a web module of the current plugin build to the
    * path a browser imports it from.
    *
@@ -328,6 +368,7 @@ export class PluginHostClient implements PluginHost {
     this.PluginRpc = this.PluginRpc.bind(this)
     this.PluginFsRpc = this.PluginFsRpc.bind(this)
     this.WatchPluginStatus = this.WatchPluginStatus.bind(this)
+    this.RestartPlugin = this.RestartPlugin.bind(this)
     this.ResolveWebEntry = this.ResolveWebEntry.bind(this)
   }
   /**
@@ -448,6 +489,27 @@ export class PluginHostClient implements PluginHost {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchPluginStatusResponse)(result)
+  }
+
+  /**
+   * RestartPlugin ends the running execution of a plugin that was loaded for an
+   * instance, so the scheduler starts it again at once. Only a plugin the host
+   * starts itself may call it, and never to restart such a plugin.
+   *
+   * @generated from rpc bldr.plugin.PluginHost.RestartPlugin
+   */
+  async RestartPlugin(
+    request: RestartPluginRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RestartPluginResponse> {
+    const requestMsg = RestartPluginRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      PluginHostDefinition.methods.RestartPlugin.name,
+      RestartPluginRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RestartPluginResponse.fromBinary(result)
   }
 
   /**

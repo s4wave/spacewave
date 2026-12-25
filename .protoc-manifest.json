@@ -886,7 +886,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/plugin": {
-          "hash": "4d2eeaa8f54d63b9ca6427bb9069de41a03cf18d31d2ad10c41ecf480c000b35",
+          "hash": "57bb93e231df240b936ac8c749802a1edaf11c83946c9493352bd2ae66ee4bd6",
           "generatedFiles": [
             "bldr/plugin/plugin.pb.go",
             "bldr/plugin/plugin.pb.ts",

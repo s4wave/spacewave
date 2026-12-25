@@ -214,6 +214,11 @@ service PluginHost {
   // Sends the current snapshot, then each change.
   rpc WatchPluginStatus(WatchPluginStatusRequest) returns (stream WatchPluginStatusResponse);
 
+  // RestartPlugin ends the running execution of a plugin that was loaded for an
+  // instance, so the scheduler starts it again at once. Only a plugin the host
+  // starts itself may call it, and never to restart such a plugin.
+  rpc RestartPlugin(RestartPluginRequest) returns (RestartPluginResponse) {};
+
   // ResolveWebEntry resolves a web module of the current plugin build to the
   // path a browser imports it from.
   rpc ResolveWebEntry(ResolveWebEntryRequest) returns (ResolveWebEntryResponse) {};
@@ -307,6 +312,22 @@ message WatchPluginStatusResponse {
   string instance_key = 1;
   // Status is the scheduler's current plugin status snapshot.
   PluginStatusSnapshot status = 2;
+}
+
+// RestartPluginRequest selects a running plugin of an instance to restart.
+message RestartPluginRequest {
+  // PluginId is the plugin identifier.
+  string plugin_id = 1;
+  // InstanceKey is the instance the plugin was loaded for, such as a Space.
+  // Required.
+  string instance_key = 2;
+}
+
+// RestartPluginResponse is the response to RestartPlugin.
+message RestartPluginResponse {
+  // Loaded is false when no load holds the plugin at the instance, so there was
+  // nothing to restart.
+  bool loaded = 1;
 }
 
 // GetPluginInfoRequest is a request to return the information for the current plugin.

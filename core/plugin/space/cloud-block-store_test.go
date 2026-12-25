@@ -339,6 +339,11 @@ func (h *testPluginHost) WatchPluginStatus(*bldr_plugin.WatchPluginStatusRequest
 	return errors.New("WatchPluginStatus is not used by this test")
 }
 
+// RestartPlugin rejects the unused restart path.
+func (h *testPluginHost) RestartPlugin(context.Context, *bldr_plugin.RestartPluginRequest) (*bldr_plugin.RestartPluginResponse, error) {
+	return nil, errors.New("RestartPlugin is not used by this test")
+}
+
 func (h *testPluginHost) ResolveWebEntry(context.Context, *bldr_plugin.ResolveWebEntryRequest) (*bldr_plugin.ResolveWebEntryResponse, error) {
 	return nil, errors.New("ResolveWebEntry is not used by this test")
 }

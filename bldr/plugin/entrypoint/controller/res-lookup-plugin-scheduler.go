@@ -9,8 +9,10 @@ import (
 )
 
 // hostPluginScheduler is the host scheduler that runs this plugin, as seen
-// through the PluginHost WatchPluginStatus stream.
+// through the PluginHost service.
 type hostPluginScheduler struct {
+	// srv is the plugin host service.
+	srv bldr_plugin.SRPCPluginHostClient
 	// instanceKey is the host scheduler's instance key.
 	instanceKey string
 	// statusCtr holds the latest snapshot received from the host.
@@ -41,6 +43,15 @@ func (s *hostPluginScheduler) WaitPluginStatusChange(
 	previous *bldr_plugin.PluginStatusSnapshot,
 ) (*bldr_plugin.PluginStatusSnapshot, error) {
 	return s.statusCtr.WaitValueChange(ctx, previous, nil)
+}
+
+// RestartPlugin asks the host to restart the plugin loaded for instanceKey.
+func (s *hostPluginScheduler) RestartPlugin(ctx context.Context, pluginID, instanceKey string) (bool, error) {
+	resp, err := s.srv.RestartPlugin(ctx, &bldr_plugin.RestartPluginRequest{
+		PluginId:    pluginID,
+		InstanceKey: instanceKey,
+	})
+	return resp.GetLoaded(), err
 }
 
 // lookupPluginSchedulerResolver resolves LookupPluginScheduler with the host
@@ -82,6 +93,7 @@ func (r *lookupPluginSchedulerResolver) Resolve(ctx context.Context, handler dir
 
 		// Publish the first snapshot as a new host plugin scheduler.
 		scheduler = &hostPluginScheduler{
+			srv:         r.c.srv,
 			instanceKey: msg.GetInstanceKey(),
 			statusCtr:   ccontainer.NewCContainer(status),
 		}

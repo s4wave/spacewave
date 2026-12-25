@@ -201,6 +201,11 @@ func (s *daemonRootScheduler) WaitPluginStatusChange(
 	return ccontainer.NewCContainer[*bldr_plugin.PluginStatusSnapshot](nil).WaitValueChange(ctx, previous, nil)
 }
 
+// RestartPlugin holds no plugin.
+func (s *daemonRootScheduler) RestartPlugin(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (s *daemonRootScheduler) GetHostPluginIds() []string {
 	return nil
 }

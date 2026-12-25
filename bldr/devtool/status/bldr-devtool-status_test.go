@@ -435,6 +435,11 @@ func (s *fakePluginScheduler) WaitPluginStatusChange(
 	return s.status.WaitValueChange(ctx, previous, nil)
 }
 
+// RestartPlugin holds no plugin.
+func (s *fakePluginScheduler) RestartPlugin(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func TestPluginStatusRowMapsSchedulerStates(t *testing.T) {
 	tests := []struct {
 		name  string

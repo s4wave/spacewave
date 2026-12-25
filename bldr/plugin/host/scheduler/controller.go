@@ -553,13 +553,13 @@ func (c *Controller) AddPluginReference(pluginID, instanceKey string) (bldr_plug
 // RestartPlugin ends the running execution of the plugin's binding under
 // instanceKey, so the scheduler starts the binding's selected manifest at once.
 // Pinned executions are not restarted. Returns false when no reference holds
-// the binding.
-func (c *Controller) RestartPlugin(pluginID, instanceKey string) bool {
+// the binding. The restart does not wait for the new execution.
+func (c *Controller) RestartPlugin(_ context.Context, pluginID, instanceKey string) (bool, error) {
 	plg, ok := c.pluginInstances.GetKey(pluginReference{pluginID: pluginID, instanceKey: instanceKey})
 	if ok {
 		plg.restart()
 	}
-	return ok
+	return ok, nil
 }
 
 // AddPinnedPluginReference retains an exact manifest in a separate host worker.

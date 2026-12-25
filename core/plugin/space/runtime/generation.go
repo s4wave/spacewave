@@ -33,6 +33,9 @@ import (
 type Generation struct {
 	// bus is the isolated child bus.
 	bus bus.Bus
+	// loadBus is the bus that receives the Space's plugin loads: the parent bus
+	// when the Space runs inside a plugin, and bus otherwise.
+	loadBus bus.Bus
 	// scheduler schedules the Space plugins on bus.
 	scheduler *plugin_host_scheduler.Controller
 	// space runs the Space plugins and process bindings on bus.
@@ -178,9 +181,28 @@ func (g *Generation) ObserveHosts() ([]plugin_host.PluginHost, func(context.Cont
 	return g.scheduler.GetHostState()
 }
 
-// RestartPlugin ends the selected plugin execution so its scheduler starts it again.
-func (g *Generation) RestartPlugin(pluginID, instanceKey string) bool {
-	return g.scheduler.RestartPlugin(pluginID, instanceKey)
+// RestartPlugin ends the execution of one of the Space's plugins, so the
+// scheduler that runs it starts it again. When the Space runs inside a plugin,
+// that scheduler is the parent's. It returns false when no load of the Space
+// holds the plugin.
+func (g *Generation) RestartPlugin(ctx context.Context, pluginID, instanceKey string) (bool, error) {
+	// Find the schedulers on the bus that receives the Space's loads.
+	schedulers, _, ref, err := bus.ExecCollectValues[bldr_plugin.LookupPluginSchedulerValue](
+		ctx, g.loadBus, bldr_plugin.NewLookupPluginScheduler(), false, nil,
+	)
+	if err != nil {
+		return false, err
+	}
+	defer ref.Release()
+
+	// Restart the plugin on the one that holds this Space's load.
+	for _, scheduler := range schedulers {
+		loaded, err := scheduler.RestartPlugin(ctx, pluginID, instanceKey)
+		if loaded || err != nil {
+			return loaded, err
+		}
+	}
+	return false, nil
 }
 
 // start builds the child bus, bridges the parent infrastructure into it, and
@@ -202,6 +224,10 @@ func (g *Generation) start(
 		return err
 	}
 	g.bus = child
+	g.loadBus = child
+	if conf.GetHostPluginId() != "" {
+		g.loadBus = parent
+	}
 
 	// plugin/space fetches manifests from the parent and, when the Space
 	// selects a host plugin, loads its plugins through the parent. App
@@ -298,11 +324,7 @@ func (g *Generation) start(
 	g.space = space
 
 	// Follow the plugins' status on the bus that receives their loads.
-	loadBus := child
-	if conf.GetHostPluginId() != "" {
-		loadBus = parent
-	}
-	go g.followPluginStatus(ctx, le, loadBus, conf.GetSpaceId())
+	go g.followPluginStatus(ctx, le, g.loadBus, conf.GetSpaceId())
 	return nil
 }
 

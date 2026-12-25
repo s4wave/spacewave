@@ -702,6 +702,51 @@ export const WatchPluginStatusResponse: MessageType<WatchPluginStatusResponse> =
   )
 
 /**
+ * RestartPluginRequest selects a running plugin of an instance to restart.
+ *
+ * @generated from message bldr.plugin.RestartPluginRequest
+ */
+export interface RestartPluginRequest {
+  /**
+   * PluginId is the plugin identifier.
+   */
+  pluginId?: string
+  /**
+   * InstanceKey is the instance the plugin was loaded for, such as a Space.
+   * Required.
+   */
+  instanceKey?: string
+}
+
+export const RestartPluginRequest: MessageType<RestartPluginRequest> =
+  /* @__PURE__ */ createMessageType<RestartPluginRequest>(
+    'bldr.plugin.RestartPluginRequest',
+    () => [
+      [1, 'plugin_id', 9],
+      [2, 'instance_key', 9],
+    ],
+  )
+
+/**
+ * RestartPluginResponse is the response to RestartPlugin.
+ *
+ * @generated from message bldr.plugin.RestartPluginResponse
+ */
+export interface RestartPluginResponse {
+  /**
+   * Loaded is false when no load holds the plugin at the instance, so there was
+   * nothing to restart.
+   */
+  loaded?: boolean
+}
+
+export const RestartPluginResponse: MessageType<RestartPluginResponse> =
+  /* @__PURE__ */ createMessageType<RestartPluginResponse>(
+    'bldr.plugin.RestartPluginResponse',
+    () => [[1, 'loaded', 8]],
+  )
+
+/**
  * GetPluginInfoRequest is a request to return the information for the current plugin.
  *
  * @generated from message bldr.plugin.GetPluginInfoRequest

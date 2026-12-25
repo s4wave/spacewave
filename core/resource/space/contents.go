@@ -915,7 +915,11 @@ func (r *SpaceContentsResource) RestartPlugin(
 	if gen == nil {
 		return nil, errors.New("space plugin runtime is not running")
 	}
-	if !gen.RestartPlugin(pluginID, r.spaceID) {
+	loaded, err := gen.RestartPlugin(ctx, pluginID, r.spaceID)
+	if err != nil {
+		return nil, err
+	}
+	if !loaded {
 		return nil, errors.Errorf("plugin %s is not loaded in this space", pluginID)
 	}
 	r.le.Infof("restarted plugin %s", pluginID)

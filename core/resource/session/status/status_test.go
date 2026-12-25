@@ -449,6 +449,11 @@ func (s *testPluginScheduler) WaitPluginStatusChange(
 	return s.statusCtr.WaitValueChange(ctx, previous, nil)
 }
 
+// RestartPlugin holds no plugin.
+func (s *testPluginScheduler) RestartPlugin(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (s *testPluginScheduler) HandleDirective(
 	_ context.Context,
 	inst directive.Instance,

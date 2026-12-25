@@ -539,6 +539,11 @@ func (r *loadRecorder) WaitPluginStatusChange(
 	return r.status.WaitValueChange(ctx, previous, nil)
 }
 
+// RestartPlugin holds no plugin.
+func (r *loadRecorder) RestartPlugin(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 // wait waits until exactly the plugins in want have a live load.
 func (r *loadRecorder) wait(ctx context.Context, t *testing.T, want []string) {
 	t.Helper()

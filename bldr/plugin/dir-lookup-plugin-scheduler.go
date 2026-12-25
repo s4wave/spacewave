@@ -7,7 +7,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 )
 
-// PluginScheduler is the status view of a plugin host scheduler.
+// PluginScheduler is a plugin host scheduler as other components see it: its
+// status and a way to restart a plugin.
 type PluginScheduler interface {
 	// GetInstanceKey returns the instance key the scheduler was configured
 	// with. Space runtimes use the Space engine ID. The root host uses "".
@@ -19,6 +20,10 @@ type PluginScheduler interface {
 	// WaitPluginStatusChange waits until status differs from previous according
 	// to the scheduler's snapshot comparison.
 	WaitPluginStatusChange(ctx context.Context, previous *PluginStatusSnapshot) (*PluginStatusSnapshot, error)
+	// RestartPlugin ends the running execution of the plugin loaded for
+	// instanceKey, so the scheduler starts it again at once. It returns false
+	// when no load on this scheduler holds the plugin at that instance.
+	RestartPlugin(ctx context.Context, pluginID, instanceKey string) (bool, error)
 }
 
 // HostPluginScheduler is a PluginScheduler that runs host plugins: the plugins

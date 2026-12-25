@@ -158,6 +158,19 @@ func TestSpaceRuntimeRoutesPluginHostLoadToParentEntrypoint(t *testing.T) {
 		return state.GetPlugins()[0].GetManifestRev() == 5
 	})
 
+	// A restart reaches the parent's scheduler for this Space, and a plugin that
+	// the parent does not hold is reported as not loaded.
+	if _, err := resource.RestartPlugin(ctx, &s4wave_space.RestartSpacePluginRequest{PluginId: spaceRuntimeManifestID}); err != nil {
+		t.Fatal(err)
+	}
+	if req := <-host.restarts; req.GetPluginId() != spaceRuntimeManifestID || req.GetInstanceKey() != "space-test" {
+		t.Fatalf("RestartPlugin request = %#v", req)
+	}
+	if _, err := resource.RestartPlugin(ctx, &s4wave_space.RestartSpacePluginRequest{PluginId: "other-plugin"}); err == nil {
+		t.Fatal("restarted a plugin the Space did not load")
+	}
+	<-host.restarts
+
 	// An unused host joins while the parent load remains active.
 	addSpaceRuntimePluginHost(t, tb.Bus, "unused/platform")
 	waitSpaceRuntimeHost(t, ctx, gen.GetScheduler(), "unused/platform")

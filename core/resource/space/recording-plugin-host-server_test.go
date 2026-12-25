@@ -18,6 +18,8 @@ type recordingPluginHostServer struct {
 	released chan struct{}
 	// status receives each status snapshot WatchPluginStatus sends.
 	status chan *bldr_plugin.PluginStatusSnapshot
+	// restarts receives each RestartPlugin request.
+	restarts chan *bldr_plugin.RestartPluginRequest
 	// once closes released.
 	once sync.Once
 }
@@ -28,6 +30,7 @@ func newRecordingPluginHostServer() *recordingPluginHostServer {
 		requests: make(chan *bldr_plugin.LoadPluginRequest, 1),
 		released: make(chan struct{}),
 		status:   make(chan *bldr_plugin.PluginStatusSnapshot, 1),
+		restarts: make(chan *bldr_plugin.RestartPluginRequest, 1),
 	}
 }
 
@@ -89,6 +92,15 @@ func (h *recordingPluginHostServer) WatchPluginStatus(
 			}
 		}
 	}
+}
+
+// RestartPlugin records the request and finds only the runtime tests' plugin.
+func (h *recordingPluginHostServer) RestartPlugin(
+	_ context.Context,
+	req *bldr_plugin.RestartPluginRequest,
+) (*bldr_plugin.RestartPluginResponse, error) {
+	h.restarts <- req.CloneVT()
+	return &bldr_plugin.RestartPluginResponse{Loaded: req.GetPluginId() == spaceRuntimeManifestID}, nil
 }
 
 // ResolveWebEntry rejects the unused web entry path.

@@ -437,5 +437,44 @@ func (s *PluginHostServer) WatchPluginStatus(
 	)
 }
 
+// RestartPlugin restarts a plugin that was loaded for an instance.
+//
+// Invariant: only a plugin the host itself starts may end another plugin's
+// execution, because such a plugin runs the Spaces that load the others. The
+// caller is this server's plugin, never an ID from the request. No plugin may
+// restart a host plugin, which every Space on the host shares.
+func (s *PluginHostServer) RestartPlugin(
+	ctx context.Context,
+	req *bldr_plugin.RestartPluginRequest,
+) (*bldr_plugin.RestartPluginResponse, error) {
+	// Refuse a plugin the host did not start.
+	if !s.callerIsHostPlugin() {
+		return nil, bldr_plugin.ErrNotHostPlugin
+	}
+
+	// Require an instance's plugin.
+	pluginID, instanceKey := req.GetPluginId(), req.GetInstanceKey()
+	if err := bldr_plugin.ValidatePluginID(pluginID, false); err != nil {
+		return nil, err
+	}
+	if instanceKey == "" {
+		return nil, errors.New("instance_key is required")
+	}
+	if slices.Contains(s.hostExportPluginIDs, pluginID) {
+		return nil, errors.Errorf("plugin %s may not restart host plugin %s", s.pluginID, pluginID)
+	}
+	if s.scheduler == nil {
+		return nil, errors.New("plugin host has no scheduler")
+	}
+
+	// Restart the execution on the scheduler that runs the caller.
+	loaded, err := s.scheduler.RestartPlugin(ctx, pluginID, instanceKey)
+	if err != nil {
+		return nil, err
+	}
+	s.le.Debugf("plugin %q restarted plugin %q at instance %q: loaded=%v", s.pluginID, pluginID, instanceKey, loaded)
+	return &bldr_plugin.RestartPluginResponse{Loaded: loaded}, nil
+}
+
 // _ is a type assertion
 var _ bldr_plugin.SRPCPluginHostServer = (*PluginHostServer)(nil)

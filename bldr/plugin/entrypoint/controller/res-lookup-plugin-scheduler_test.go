@@ -2,6 +2,7 @@ package plugin_entrypoint_controller
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 
 // testHostScheduler is a host scheduler with a settable status snapshot.
 type testHostScheduler struct {
+	// restarted holds "plugin@instance" for each restart.
+	restarted []string
 	statusCtr *ccontainer.CContainer[*bldr_plugin.PluginStatusSnapshot]
 }
 
@@ -43,6 +46,12 @@ func (s *testHostScheduler) WaitPluginStatusChange(
 	previous *bldr_plugin.PluginStatusSnapshot,
 ) (*bldr_plugin.PluginStatusSnapshot, error) {
 	return s.statusCtr.WaitValueChange(ctx, previous, nil)
+}
+
+// RestartPlugin records the restart and reports the plugin as loaded.
+func (s *testHostScheduler) RestartPlugin(_ context.Context, pluginID, instanceKey string) (bool, error) {
+	s.restarted = append(s.restarted, pluginID+"@"+instanceKey)
+	return true, nil
 }
 
 // TestLookupPluginSchedulerStreamsHostStatus checks that a plugin sees its
@@ -112,5 +121,69 @@ func TestLookupPluginSchedulerStreamsHostStatus(t *testing.T) {
 	if plugin := got.GetPlugins()[0]; plugin.GetPluginId() != "spacewave-notes" ||
 		plugin.GetState() != bldr_plugin.PluginState_PluginState_RUNNING {
 		t.Fatalf("plugin status = %v, want running spacewave-notes", plugin)
+	}
+}
+
+// TestLookupPluginSchedulerRestartsPlugin checks that a plugin the host starts
+// itself can restart a plugin loaded for a Space, and that the host refuses
+// every other caller and target.
+func TestLookupPluginSchedulerRestartsPlugin(t *testing.T) {
+	// Bound the test and serve a host scheduler to callers of each kind.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	scheduler := &testHostScheduler{statusCtr: ccontainer.NewCContainer(&bldr_plugin.PluginStatusSnapshot{})}
+	lookup := func(callerID string) bldr_plugin.PluginScheduler {
+		// Serve the caller's plugin host.
+		mux := srpc.NewMux()
+		if err := bldr_plugin.SRPCRegisterPluginHost(mux, plugin_host.NewPluginHostServer(
+			ctx, inmem.NewBus(cdc.NewController(ctx, le)), le, plugin_host.PluginHostServerConfig{
+				PluginID:            callerID,
+				Scheduler:           scheduler,
+				HostExportPluginIDs: []string{"spacewave-core", "web"},
+			},
+		)); err != nil {
+			t.Fatal(err)
+		}
+		hostClient := bldr_plugin.NewSRPCPluginHostClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+
+		// Look the host's scheduler up from the caller's bus.
+		b := inmem.NewBus(cdc.NewController(ctx, le))
+		rel, err := b.AddController(ctx, NewController(b, le, &bldr_plugin.PluginMeta{PluginId: callerID}, hostClient), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(rel)
+		vals, _, ref, err := bus.ExecCollectValues[bldr_plugin.LookupPluginSchedulerValue](
+			ctx, b, bldr_plugin.NewLookupPluginScheduler(), true, nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(ref.Release)
+		return vals[0]
+	}
+
+	// Refuse a Space's plugin, even for its own instance.
+	if _, err := lookup("notes").RestartPlugin(ctx, "notes", "space"); err == nil {
+		t.Fatal("a plugin the host did not start restarted a plugin")
+	}
+
+	// Refuse a host plugin as the target, and a target without an instance.
+	core := lookup("spacewave-core")
+	if _, err := core.RestartPlugin(ctx, "web", "space"); err == nil {
+		t.Fatal("restarted a host plugin")
+	}
+	if _, err := core.RestartPlugin(ctx, "notes", ""); err == nil {
+		t.Fatal("restarted a plugin without an instance")
+	}
+
+	// Restart a Space's plugin from the plugin that runs the Space.
+	loaded, err := core.RestartPlugin(ctx, "notes", "space")
+	if err != nil || !loaded {
+		t.Fatalf("restart = %v, %v", loaded, err)
+	}
+	if want := []string{"notes@space"}; !slices.Equal(scheduler.restarted, want) {
+		t.Fatalf("restarted %v, want %v", scheduler.restarted, want)
 	}
 }
