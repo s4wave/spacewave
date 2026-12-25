@@ -5,6 +5,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -30,8 +31,9 @@ type WorldBackedStore struct {
 
 	// mtx guards tx.
 	mtx sync.Mutex
-	// writeMtx serializes write transactions.
-	writeMtx sync.Mutex
+	// writeMtx serializes write transactions. A client holds it for the life of
+	// its write transaction, so every wait for it ends with the waiter's context.
+	writeMtx csync.Mutex
 	// tx is the open write transaction, if any.
 	tx *worldBackedTx
 }
@@ -207,10 +209,13 @@ func (s *WorldBackedStore) scanWatchPrefix(
 	limits kvtx.WatchLimits,
 ) ([]kvtx.WatchEntry, *bucket.ObjectRef, error) {
 	// Refresh the block root and open a read transaction between writes.
-	s.writeMtx.Lock()
+	release, err := s.writeMtx.Lock(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	root, tx, err := func() (*bucket.ObjectRef, kvtx.Tx, error) {
 		// Hold the writers out while the root and transaction are read.
-		defer s.writeMtx.Unlock()
+		defer release()
 		root, err := s.refreshInnerRoot(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -279,29 +284,32 @@ func kvWatchEntriesEqual(a, b []kvtx.WatchEntry) bool {
 
 // NewTransaction returns a KVTX transaction.
 func (s *WorldBackedStore) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, error) {
-	// Serialize writers and retain the block root their mutations start from.
-	if write {
-		s.writeMtx.Lock()
-	}
-	var baseRoot *bucket.ObjectRef
-	if write {
-		baseRoot = s.inner.GetRootRef()
+	// Open a reader without waiting for the writer.
+	if !write {
+		return s.inner.NewTransaction(ctx, false)
 	}
 
+	// Wait for the current writer and retain the block root the mutations start
+	// from.
+	release, err := s.writeMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	baseRoot := s.inner.GetRootRef()
+
 	// Open the block transaction and release the writer lock on failure.
-	tx, err := s.inner.NewTransaction(ctx, write)
-	if err != nil || !write {
-		if write {
-			s.writeMtx.Unlock()
-		}
-		return tx, err
+	tx, err := s.inner.NewTransaction(ctx, true)
+	if err != nil {
+		release()
+		return nil, err
 	}
 
 	// Register the World transaction to capture the next committed block root.
 	wtx := &worldBackedTx{
-		store:    s,
-		inner:    tx,
-		baseRoot: baseRoot,
+		store:        s,
+		inner:        tx,
+		baseRoot:     baseRoot,
+		writeRelease: release,
 	}
 	s.mtx.Lock()
 	s.tx = wtx
@@ -356,6 +364,8 @@ type worldBackedTx struct {
 	committedRoot *bucket.ObjectRef
 	mutations     []*KvMutation
 	releaseOnce   sync.Once
+	// writeRelease admits the next writer.
+	writeRelease func()
 }
 
 // Commit commits KVTX data, then advances the world object root outside KVTX locks.
@@ -399,7 +409,7 @@ func (t *worldBackedTx) Discard() {
 func (t *worldBackedTx) releaseWrite() {
 	t.releaseOnce.Do(func() {
 		t.store.clearActiveTx(t)
-		t.store.writeMtx.Unlock()
+		t.writeRelease()
 	})
 }
 
