@@ -108,16 +108,16 @@ func (c *Cache) changesSince(at uint64) (*world.ChangeSet, uint64, bool) {
 	}
 
 	// Merge the retained changes after at.
-	var changes *world.ChangeSet
+	merged := world.NewChangeMerger(changeMergeLimit, world.UnknownMergeLimit)
 	for _, step := range c.history {
 		if step.through > at {
-			changes = world.MergeChangeSets(changes, step.changes, changeMergeLimit, world.UnknownMergeLimit)
+			merged.Add(step.changes)
 		}
 	}
-	if changes == nil {
+	if merged.Empty() {
 		return &world.ChangeSet{}, through, true
 	}
-	return changes, through, !changes.Unknown
+	return merged.Changes(), through, !merged.Unknown()
 }
 
 // patchTypedKeys returns keys with each object the changes record checked

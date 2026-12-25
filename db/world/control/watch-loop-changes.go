@@ -47,16 +47,16 @@ func (s *watchLoopSince) changesThrough(ctx context.Context, ws world.WorldState
 	// stop at the first unknown one.
 	watchCtx, cancel := context.WithTimeout(ctx, changesWaitTimeout)
 	defer cancel()
-	var merged *world.ChangeSet
+	merged := world.NewChangeMerger(changesMergeLimit, world.UnknownMergeLimit)
 	err := world.WatchChanges(watchCtx, ws, s.seqno, func(at uint64, next *world.ChangeSet) error {
-		merged = world.MergeChangeSets(merged, next, changesMergeLimit, world.UnknownMergeLimit)
-		if merged.Unknown || at >= seqno {
+		merged.Add(next)
+		if merged.Unknown() || at >= seqno {
 			return errChangesReached
 		}
 		return nil
 	})
-	if !errors.Is(err, errChangesReached) || merged == nil || merged.Unknown {
+	if !errors.Is(err, errChangesReached) || merged.Empty() || merged.Unknown() {
 		return nil
 	}
-	return merged
+	return merged.Changes()
 }

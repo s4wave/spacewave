@@ -536,9 +536,10 @@ var errChangesThrough = errors.New("changes reached the revision")
 func (c *Cache) changesThrough(ctx context.Context, from, to uint64) (uint64, *world.ChangeSet, error) {
 	// Merge each revision's changes until the watch passes to.
 	var through uint64
-	var changes *world.ChangeSet
+	changes := world.NewChangeMerger(changeMergeLimit, world.UnknownMergeLimit)
 	err := world.WatchChanges(ctx, c.engine, from, func(seqno uint64, next *world.ChangeSet) error {
-		through, changes = seqno, world.MergeChangeSets(changes, next, changeMergeLimit, world.UnknownMergeLimit)
+		through = seqno
+		changes.Add(next)
 		if seqno >= to {
 			return errChangesThrough
 		}
@@ -547,7 +548,7 @@ func (c *Cache) changesThrough(ctx context.Context, from, to uint64) (uint64, *w
 	if !errors.Is(err, errChangesThrough) {
 		return 0, nil, err
 	}
-	return through, changes, nil
+	return through, changes.Changes(), nil
 }
 
 // Forget removes the named value, which no reader will ask for again.

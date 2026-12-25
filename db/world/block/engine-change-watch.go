@@ -623,11 +623,11 @@ func (w *engineChangeWatch) spansSinceLocked(after uint64, afterRef *bucket.Obje
 
 // mergeSpans merges the ChangeSets of consecutive spans.
 func mergeSpans(spans []changeSpan) *world.ChangeSet {
-	var changes *world.ChangeSet
+	merged := world.NewChangeMerger(changeDiffLimit, world.UnknownWatcherLag)
 	for _, span := range spans {
-		changes = world.MergeChangeSets(changes, span.changes, changeDiffLimit, world.UnknownWatcherLag)
+		merged.Add(span.changes)
 	}
-	return changes
+	return merged.Changes()
 }
 
 // stopChangeWatchLocked detaches w so the next watcher starts a fresh watch,

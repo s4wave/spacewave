@@ -43,12 +43,12 @@ func resolveWatchSpan(plan watchSpanPlan) *world.ChangeSet {
 	}
 
 	// A union preserves intermediate changes even when endpoint trees agree.
-	var changes *world.ChangeSet
+	merged := world.NewChangeMerger(changeDiffLimit, world.UnknownWatcherLag)
 	for _, summary := range plan.recorded {
-		changes = world.MergeChangeSets(changes, summary.materialize(), changeDiffLimit, world.UnknownWatcherLag)
-		if changes.Unknown {
-			return changes
+		merged.Add(summary.materialize())
+		if merged.Unknown() {
+			break
 		}
 	}
-	return changes
+	return merged.Changes()
 }

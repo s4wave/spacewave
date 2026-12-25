@@ -56,8 +56,18 @@ type changeSubscriber struct {
 	idle bool
 	// seqno is the seqno of the newest head merged into changes.
 	seqno uint64
-	// changes merges the changes not yet reported, or is nil.
-	changes *world.ChangeSet
+	// changes merges the changes not yet reported.
+	changes world.ChangeMerger
+}
+
+// newChangeSubscriber returns a subscriber that merged no changes.
+func newChangeSubscriber() *changeSubscriber {
+	return &changeSubscriber{wake: make(chan struct{}, 1), changes: newPendingChanges()}
+}
+
+// newPendingChanges returns the empty union of a subscriber's untaken changes.
+func newPendingChanges() world.ChangeMerger {
+	return world.NewChangeMerger(changeDiffLimit, world.UnknownWatcherLag)
 }
 
 // slotSubscriber is a changeSubscriber a WatchSlot keeps between the calls of
@@ -205,7 +215,7 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 		if kept != nil {
 			sub = kept.sub
 		} else {
-			sub = &changeSubscriber{wake: make(chan struct{}, 1)}
+			sub = newChangeSubscriber()
 			w.addSubLocked(sub)
 		}
 	}
@@ -226,7 +236,7 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 	// this call reports only what its catch-up and the watch hand it.
 	if kept != nil {
 		sub.mtx.Lock()
-		sub.idle, sub.seqno, sub.changes = false, 0, nil
+		sub.idle, sub.seqno, sub.changes = false, 0, newPendingChanges()
 		sub.mtx.Unlock()
 		select {
 		case <-sub.wake:
@@ -247,7 +257,7 @@ func (e *Engine) subscribeChanges(ctx context.Context, interest *world.ChangeInt
 	}
 	return w, sub, func(covered uint64) {
 		sub.mtx.Lock()
-		sub.idle, sub.changes = true, nil
+		sub.idle, sub.changes = true, newPendingChanges()
 		sub.mtx.Unlock()
 		slot.Put(&slotSubscriber{w: w, sub: sub}, covered)
 	}, nil
@@ -370,7 +380,7 @@ func (s *changeSubscriber) add(seqno uint64, changes *world.ChangeSet) {
 		return
 	}
 	s.seqno = max(s.seqno, seqno)
-	s.changes = world.MergeChangeSets(s.changes, changes, changeDiffLimit, world.UnknownWatcherLag)
+	s.changes.Add(changes)
 	s.mtx.Unlock()
 	s.signal()
 }
@@ -385,7 +395,7 @@ func (s *changeSubscriber) coveredThrough(w *engineChangeWatch, afterSeqno uint6
 	handed := w.handedSeqno()
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
-	if s.changes != nil {
+	if !s.changes.Empty() {
 		return afterSeqno
 	}
 	return max(afterSeqno, handed)
@@ -395,10 +405,12 @@ func (s *changeSubscriber) coveredThrough(w *engineChangeWatch, afterSeqno uint6
 func (s *changeSubscriber) take() (uint64, *world.ChangeSet) {
 	// Hand off the pending changes and leave none.
 	s.mtx.Lock()
-	defer s.mtx.Unlock()
-	changes := s.changes
-	s.changes = nil
-	return s.seqno, changes
+	seqno, pending := s.seqno, s.changes
+	s.changes = newPendingChanges()
+	s.mtx.Unlock()
+
+	// Build their union unlocked, so the change watch never waits for the sort.
+	return seqno, pending.Changes()
 }
 
 // changeWatchErr returns why change subscribers must stop, or nil.
