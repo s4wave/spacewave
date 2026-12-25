@@ -248,7 +248,14 @@ func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.Bl
 			return err
 		}
 	}
+	return a.linkRoots(ctx, h, extra, requireHeld)
+}
 
+// linkRoots moves h's named root onto a new block that lists extra, which is not
+// empty, and links the block the name holds now as its Prev. It always writes a
+// block, so a flushed ctx also flushes every root move before it. The caller
+// holds rootMtx and keeps the chain within maxRootLinks.
+func (a *Adapter) linkRoots(ctx context.Context, h *rootSet, extra []*block.BlockRef, requireHeld bool) error {
 	// Record the new roots and the block they extend.
 	prev := a.held[h.name]
 	refs := slices.Clone(extra)

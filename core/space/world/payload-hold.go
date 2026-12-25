@@ -178,7 +178,8 @@ func (a *Adapter) Hold(ctx context.Context, ev *sobject.OrderEvent) error {
 		prev = &payloadState{keys: make(map[string]int)}
 		saved = a.replay.savedPayloads()
 	}
-	var extra []*block.BlockRef
+	self := a.so.GetPeerID().String()
+	var extra, foreign []*block.BlockRef
 	var added []string
 	unresolved := 0
 	for _, h := range ev.Order {
@@ -196,6 +197,9 @@ func (a *Adapter) Hold(ctx context.Context, ev *sobject.OrderEvent) error {
 			return context.Cause(ctx)
 		}
 		extra = append(extra, op.refs...)
+		if ev.Set.Get(h).GetPeerId() != self {
+			foreign = append(foreign, op.refs...)
+		}
 		if err != nil || !known {
 			unresolved++
 			continue
@@ -210,9 +214,13 @@ func (a *Adapter) Hold(ctx context.Context, ev *sobject.OrderEvent) error {
 	// devices, so no repeat here could store their trees, and a refusal
 	// would stop replay on this replica alone, which replay never does.
 	// It is one of the non-strict holds invariant 2 of block_gc's
-	// requireTree describes.
+	// requireTree describes. A payload of another device's operation that a
+	// local admission held already needs that hold flushed.
 	if len(extra) != 0 {
 		if err := a.addPayloads(ctx, extra, false); err != nil {
+			return err
+		}
+		if err := a.flushPayloads(ctx, foreign); err != nil {
 			return err
 		}
 	}
