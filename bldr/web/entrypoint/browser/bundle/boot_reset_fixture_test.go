@@ -677,6 +677,10 @@ async function runCase(testCase) {
   const progress = new ElementFixture()
   const progressLabel = new ElementFixture()
   const status = new ElementFixture()
+  const errorText = new ElementFixture()
+  const errorActions = new ElementFixture()
+  const retryButton = new ElementFixture()
+  const backButton = new ElementFixture()
   const localStorage = new StorageFixture({
     'spacewave-browser-app-state-version': '1000001',
   })
@@ -726,6 +730,10 @@ async function runCase(testCase) {
   globalThis.window = {
     location,
     history: {
+      length: 2,
+      back() {
+        events.push('history:back')
+      },
       state: null,
       replaceState(state, title, next) {
         events.push('history:replaceState:' + next)
@@ -755,6 +763,10 @@ async function runCase(testCase) {
       if (selector === '[data-sw-boot-status]') return status
       if (selector === '[data-sw-boot-progress]') return progress
       if (selector === '[data-sw-boot-progress-label]') return progressLabel
+      if (selector === '[data-sw-boot-error]') return errorText
+      if (selector === '[data-sw-boot-error-actions]') return errorActions
+      if (selector === '[data-sw-boot-retry]') return retryButton
+      if (selector === '[data-sw-boot-back]') return backButton
       return null
     },
     getElementById(id) {
@@ -841,6 +853,18 @@ async function runCase(testCase) {
     } else {
       assert(importIndex > entrypointFetchIndex, testCase.name + ' did not import the canonical entrypoint URL after progress stream: ' + events.join(','))
     }
+
+    if (testCase.streamError) {
+      assert(errorText.textContent === testCase.streamError, testCase.name + ' did not show why the download failed: ' + errorText.textContent)
+      assert(errorText.style.display === '', testCase.name + ' kept the error text hidden')
+      assert(errorActions.style.display === 'flex', testCase.name + ' kept the retry action hidden')
+      retryButton.onclick()
+      assert(events.includes('reload'), testCase.name + ' retry did not reload the page')
+    } else {
+      assert(errorActions.style.display === 'none', testCase.name + ' offered a retry without a failure')
+    }
+    backButton.onclick()
+    assert(events.includes('history:back'), testCase.name + ' back did not leave the page')
 
     const progressEvents = events.filter((event) => event.startsWith('status:entrypoint:'))
     assert(!events.some((event) => event.startsWith('status:app:')), testCase.name + ' emitted removed app-phase progress: ' + events.join(','))

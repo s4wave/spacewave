@@ -459,6 +459,7 @@ function setBootStatus(phase,detail,state,progress){
   const progressLabel=document.querySelector('[data-sw-boot-progress-label]');
   if(canMutateBootStatusTarget(progressLabel))progressLabel.textContent=pct+'%';
   updateStaticPhaseRail(display.id,status.state);
+  updateStaticErrorState(status);
   markStartupBoundary('boot-status.'+phase,{source:'boot',phase:phase,state:status.state,progress:status.progress});
   window.dispatchEvent(new CustomEvent(bootStatusEvent,{detail:status}));
 }
@@ -480,6 +481,32 @@ function updateStaticPhaseRail(currentID,bootState){
     const label=target.querySelector('[data-sw-boot-phase-label]');
     if(label)label.style.color=phaseState==='error'?'var(--color-destructive,#ef4444)':phaseState==='current'?'var(--color-foreground,#fafafa)':phaseState==='complete'?'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 70%,transparent)':'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 40%,transparent)';
   }
+}
+function retryBoot(){
+  markStartupBoundary('boot-status.retry',{source:'boot'});
+  window.location.reload();
+}
+function leaveBoot(){
+  markStartupBoundary('boot-status.back',{source:'boot'});
+  if(window.history.length>1){window.history.back();return}
+  storageRemove(g.localStorage,'spacewave-has-session');
+  window.location.assign('/');
+}
+function updateStaticErrorState(status){
+  // The entrypoint wires the same controls once it runs. The boot script does
+  // it first, because a failed entrypoint download never gets that far.
+  const failed=status.state==='error';
+  const errorTarget=document.querySelector('[data-sw-boot-error]');
+  if(canMutateBootStatusTarget(errorTarget)){
+    errorTarget.textContent=failed?status.detail:'';
+    errorTarget.style.display=failed?'':'none';
+  }
+  const actionsTarget=document.querySelector('[data-sw-boot-error-actions]');
+  if(canMutateBootStatusTarget(actionsTarget))actionsTarget.style.display=failed?'flex':'none';
+  const retryTarget=document.querySelector('[data-sw-boot-retry]');
+  if(canMutateBootStatusTarget(retryTarget))retryTarget.onclick=retryBoot;
+  const backTarget=document.querySelector('[data-sw-boot-back]');
+  if(canMutateBootStatusTarget(backTarget))backTarget.onclick=leaveBoot;
 }
 function canMutateBootStatusTarget(target){
   if(!target)return false;
