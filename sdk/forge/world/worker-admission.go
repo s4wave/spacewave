@@ -81,11 +81,13 @@ func (w *WorkerAdmission) ApplyDeclaration(ctx context.Context, deviceKey string
 	w.setActive(false)
 	w.mtx.Unlock()
 
-	// Serialize the declaration transition with Docker launches and claim changes.
+	// Serialize the declaration transition with Docker launches and claim
+	// changes. A renewal that held launchMtx may have reopened admission.
 	w.launchMtx.Lock()
 	defer w.launchMtx.Unlock()
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
+	w.setActive(false)
 
 	// Resolve the enrolled Device identity required by the Worker claim.
 	if deviceKey == "" {
@@ -207,6 +209,17 @@ func (w *WorkerAdmission) stopReservations(ctx context.Context) (denied, err err
 	return denied, nil
 }
 
+// stopAndRelease stops the runtime of one reservation and credits its capacity
+// once. A stop can last as long as the runtime's stop timeout, so mtx covers
+// only the read of the claim. Claim renewal and other work go on meanwhile, and
+// the claim epoch and the reservation generation fence the credit.
+func (w *WorkerAdmission) stopAndRelease(ctx context.Context, key string, generation uint64) (*forge_runtime.CleanupReceipt, error) {
+	w.mtx.Lock()
+	ref, epoch := w.ref, w.epoch
+	w.mtx.Unlock()
+	return w.admission.StopAndRelease(ctx, ref, epoch, key, generation)
+}
+
 // pendingStopError returns ErrWorkerStopPending with cause as its reason, if
 // there is one.
 func pendingStopError(cause error) error {
@@ -273,9 +286,9 @@ func (w *WorkerAdmission) Renew(ctx context.Context) error {
 	}
 
 	// Stop remaining reservations before restoring the declared Worker capacity.
-	denied, err := w.admission.StopWorkerReservations(stopCtx, w.workerKey, w.ref, w.epoch)
+	denied, err := w.stopReservations(stopCtx)
 	if err != nil {
-		return pendingStopError(stderrors.Join(denied, err))
+		return err
 	}
 
 	// Observe the retained declaration and reopen active admission.
@@ -299,11 +312,13 @@ func (w *WorkerAdmission) Close(ctx context.Context) error {
 	w.setActive(false)
 	w.mtx.Unlock()
 
-	// Wait for Docker launches before inspecting the remaining Worker claim.
+	// Wait for Docker launches before inspecting the remaining Worker claim. A
+	// renewal that held launchMtx may have reopened admission.
 	w.launchMtx.Lock()
 	defer w.launchMtx.Unlock()
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
+	w.setActive(false)
 	if w.ref.DeviceObjectKey == "" {
 		return nil
 	}
@@ -552,11 +567,7 @@ func (r *workerDockerReservation) Launch(ctx context.Context, createAndStart fun
 
 // Release stops the named runtime and credits its reservation once.
 func (r *workerDockerReservation) Release(ctx context.Context) error {
-	// Stop and credit the reservation under the Worker claim lock.
-	w := r.worker
-	w.mtx.Lock()
-	defer w.mtx.Unlock()
-	_, err := w.admission.StopAndRelease(ctx, w.ref, w.epoch, r.key, r.generation)
+	_, err := r.worker.stopAndRelease(ctx, r.key, r.generation)
 	return err
 }
 
@@ -774,10 +785,7 @@ func (r *workerSandboxReservation) Launch(
 // Release stops the runtime through Forge's RuntimeStopper, confirming
 // CleanupReceipt.RuntimeStopped before crediting capacity back once.
 func (r *workerSandboxReservation) Release(ctx context.Context) (*forge_runtime.CleanupReceipt, error) {
-	w := r.worker
-	w.mtx.Lock()
-	defer w.mtx.Unlock()
-	return w.admission.StopAndRelease(ctx, w.ref, w.epoch, r.key, r.generation)
+	return r.worker.stopAndRelease(ctx, r.key, r.generation)
 }
 
 // _ is a type assertion.

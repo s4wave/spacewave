@@ -690,6 +690,146 @@ func TestWorkerAdmissionBlockedLaunchRenewsAndDrains(t *testing.T) {
 	}
 }
 
+// startStalledRenewal leaves the Worker draining behind an unconfirmed stop, and
+// starts a renewal that retries the stop, which stalls until stopper.release
+// closes. The returned channel receives the renewal's result.
+func startStalledRenewal(t *testing.T, ctx context.Context, admission *WorkerAdmission, stopper *admissionStopper, key string) <-chan error {
+	// Leave the stop unconfirmed for the declaration and its retry.
+	t.Helper()
+	startStalledStop(t, ctx, admission, stopper, key)
+	entered, release := stopper.entered, stopper.release
+	stopper.entered, stopper.unconfirmedStops = nil, 2
+	declaration := &s4wave_device.ForgeWorkerDeclaration{
+		WorkerObjectKey: "worker/a", MilliCpu: 2000, MemoryBytes: 2 << 30, Backends: []string{"native"},
+	}
+	if err := admission.ApplyDeclaration(ctx, "devices/self", declaration); !errors.Is(err, ErrWorkerStopPending) {
+		t.Fatalf("unconfirmed stop = %v, want pending", err)
+	}
+
+	// Stall the stop the renewal retries.
+	stopper.entered, stopper.release, stopper.unconfirmedStops = entered, release, 0
+	renewed := make(chan error, 1)
+	go func() { renewed <- admission.Renew(ctx) }()
+	return renewed
+}
+
+// startStalledStop launches a runtime whose stop stalls until stopper.release
+// closes, and returns its reservation.
+func startStalledStop(t *testing.T, ctx context.Context, admission *WorkerAdmission, stopper *admissionStopper, key string) forge_lib_docker.Reservation {
+	t.Helper()
+	grant, err := reserveDocker(t, admission, ctx, key, &forge_lib_docker.Config{Image: "img", MilliCpu: 500, MemoryBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := grant.Launch(ctx, func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	stopper.entered = make(chan struct{})
+	stopper.release = make(chan struct{})
+	return grant
+}
+
+// renewDuringStop requires a renewal to finish while a runtime stop is stalled,
+// then lets the stop finish.
+func renewDuringStop(t *testing.T, ctx context.Context, admission *WorkerAdmission, stopper *admissionStopper) {
+	t.Helper()
+	<-stopper.entered
+	defer close(stopper.release)
+	renewed := make(chan error, 1)
+	go func() { renewed <- admission.Renew(ctx) }()
+	select {
+	case err := <-renewed:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a runtime stop blocked claim renewal")
+	}
+}
+
+// TestWorkerAdmissionReleaseRenewsDuringStop proves the Worker keeps its claim
+// while a released runtime takes long to stop.
+func TestWorkerAdmissionReleaseRenewsDuringStop(t *testing.T) {
+	// Release a runtime whose stop stalls, and renew the claim meanwhile.
+	admission, stopper, _ := newWorkerAdmissionTestbed(t)
+	ctx := t.Context()
+	grant := startStalledStop(t, ctx, admission, stopper, "exec/slow-stop")
+	released := make(chan error, 1)
+	go func() { released <- grant.Release(ctx) }()
+	renewDuringStop(t, ctx, admission, stopper)
+
+	// The confirmed stop credits the capacity.
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+	capacity, err := admission.admission.LookupWorkerCapacityAdmission(ctx, "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.MilliCpuReserved != 0 || capacity.MemoryBytesReserved != 0 {
+		t.Fatalf("reservation debit retained: %+v", capacity)
+	}
+}
+
+// TestWorkerAdmissionDrainRenewsDuringStop proves a renewal that finishes a
+// pending drain does not block the next renewal while a runtime stops.
+func TestWorkerAdmissionDrainRenewsDuringStop(t *testing.T) {
+	// Stall a renewal that finishes a drain, and renew again meanwhile.
+	admission, stopper, _ := newWorkerAdmissionTestbed(t)
+	ctx := t.Context()
+	finishing := startStalledRenewal(t, ctx, admission, stopper, "exec/slow-drain")
+	renewDuringStop(t, ctx, admission, stopper)
+
+	// The confirmed stop reopens the declared capacity.
+	if err := <-finishing; err != nil {
+		t.Fatal(err)
+	}
+	capacity, err := admission.admission.LookupWorkerCapacityAdmission(ctx, "worker/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.OwnerState != forge_runtime.CapacityOwnerState_CAPACITY_OWNER_STATE_ACTIVE || capacity.MilliCpuReserved != 0 {
+		t.Fatalf("confirmed stop did not reopen the Worker: %+v", capacity)
+	}
+}
+
+// TestWorkerAdmissionStaysFencedAfterRenewal proves a renewal that was stopping
+// a runtime does not leave admission open behind a drain that waited for it.
+func TestWorkerAdmissionStaysFencedAfterRenewal(t *testing.T) {
+	for name, drain := range map[string]func(*WorkerAdmission, context.Context) error{
+		"close": (*WorkerAdmission).Close,
+		"undeclare": func(w *WorkerAdmission, ctx context.Context) error {
+			return w.ApplyDeclaration(ctx, "devices/self", nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Start the drain while a renewal stops a runtime, and give it time
+			// to queue behind the renewal.
+			admission, stopper, _ := newWorkerAdmissionTestbed(t)
+			ctx := t.Context()
+			renewed := startStalledRenewal(t, ctx, admission, stopper, "exec/fenced")
+			<-stopper.entered
+			drained := make(chan error, 1)
+			go func() { drained <- drain(admission, ctx) }()
+			time.Sleep(200 * time.Millisecond)
+			close(stopper.release)
+
+			// The renewal reopens the Worker before the drain closes it.
+			if err := <-renewed; err != nil {
+				t.Fatal(err)
+			}
+			if err := <-drained; err != nil {
+				t.Fatal(err)
+			}
+			admission.mtx.Lock()
+			defer admission.mtx.Unlock()
+			if admission.active {
+				t.Fatal("a drained Worker still admits work")
+			}
+		})
+	}
+}
+
 // TestWorkerAdmissionLaunchFailureStopsNamedRuntime proves create or start
 // failure leaves the preactivated Docker name under cleanup custody.
 func TestWorkerAdmissionLaunchFailureStopsNamedRuntime(t *testing.T) {
