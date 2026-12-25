@@ -295,6 +295,7 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
     }
     documentWithEvents.on('runtimeconnected', onRuntimeConnected)
     documentWithEvents.on('runtimeinvalidated', onRuntimeInvalidated)
+    // oxlint-disable-next-line react/set-state-in-effect -- the document's event may have fired before the listener was added
     readRuntimePresentation()
     return () => {
       documentWithEvents.removeListener?.(
@@ -312,6 +313,7 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
     if (!runtimePresentation || runtimePresentation.neutralFrame) {
       return
     }
+    // oxlint-disable-next-line react/set-state-in-effect -- an effect that ran proves the neutral frame rendered
     setRuntimePresentation((previous) =>
       previous?.generation === runtimePresentation.generation
         ? { ...previous, neutralFrame: true }
@@ -532,6 +534,7 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
     let nextReg: WebViewRegistration | null = null
     if (bldrWebDocument) {
       nextReg = bldrWebDocument.registerWebView(bldrWebView)
+      // oxlint-disable-next-line react/set-state-in-effect -- registration with the document yields the state
       setWebViewState((prev) => ({
         ...prev,
         ready: true,
@@ -625,6 +628,7 @@ export const WebView: React.FC<IWebViewProps> = (props) => {
         : {}),
     })
     if (runtimePresentation) {
+      // oxlint-disable-next-line react/set-state-in-effect -- an effect that ran proves the revealed frame rendered
       setRuntimePresentation((previous) =>
         previous?.generation === runtimePresentation.generation
           ? { ...previous, revealed: true }

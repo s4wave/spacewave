@@ -204,7 +204,7 @@
     "lint:go:identity": "bun run go:aptre -- lint ${GO_LINT_PACKAGES:-./identity/...}",
     "lint:os": "bun run go:aptre -- lint ${GO_LINT_PACKAGES:-./os/...} && bun run check:os:python",
     "lint:go:net": "bun run go:aptre -- lint ${GO_LINT_PACKAGES:-./net/...}",
-    "lint:js:alpha": "oxlint ./app ./web ./core ./sdk ./plugin ./cmd ./scripts && bun run lint:typeids && bun run lint:web-surface && bun run lint:dist-sources",
+    "lint:js:alpha": "bun run lint:js && bun run lint:typeids && bun run lint:web-surface && bun run lint:dist-sources",
     "lint:typeids": "bun scripts/check-typeid-literals.ts",
     "lint:web-surface": "bun scripts/check-web-export-surface.ts",
     "lint:dist-sources": "bun scripts/gen-dist-sources.ts --check",
