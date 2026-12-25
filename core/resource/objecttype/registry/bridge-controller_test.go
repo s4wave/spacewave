@@ -202,9 +202,12 @@ func TestBridgeResolverReconnectsPluginChildAfterResourceClientClose(t *testing.
 
 	// Replace the plugin client and release the first resource client.
 	pluginLoader.SetClient(secondPluginClient)
-	bridgeInvoker.session.mtx.Lock()
+	unlock, err := bridgeInvoker.session.mtx.Lock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	firstResourceClient := bridgeInvoker.session.resources
-	bridgeInvoker.session.mtx.Unlock()
+	unlock()
 	firstResourceClient.Release()
 
 	// Send a second child ping and verify the replacement plugin handles it.

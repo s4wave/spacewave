@@ -2,12 +2,13 @@ package resource_objecttype_registry
 
 import (
 	"context"
-	"sync"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
@@ -196,7 +197,7 @@ func (r *registrationFactory) objectType() objecttype.ObjectType {
 // ctx.
 func (r *registrationFactory) openResources(ctx context.Context) (handlerResources, func(), func() bool, error) {
 	if r.reg.attached != nil {
-		return openAttachedResources(r.reg.attached)
+		return openAttachedResources(r.reg.attached.ctx, r.reg.attached)
 	}
 	return openPluginResources(ctx, r.b, r.reg.registration.GetPluginId(), r.instanceKey)
 }
@@ -283,11 +284,11 @@ func isUnimplemented(err error) bool {
 }
 
 // openAttachedResources opens a Resource client generation on a
-// caller-attached handler. The generation lives until released or until the
-// caller generation that supplied the handler ends.
-func openAttachedResources(handler *attachedObjectTypeHandler) (handlerResources, func(), func() bool, error) {
+// caller-attached handler. The generation lives until released or until ctx
+// ends, which must end with the caller generation that supplied the handler.
+func openAttachedResources(ctx context.Context, handler *attachedObjectTypeHandler) (handlerResources, func(), func() bool, error) {
 	client, err := resource_client.NewClient(
-		handler.ctx,
+		ctx,
 		resource.NewSRPCResourceServiceClient(handler.client),
 	)
 	if err != nil {
@@ -367,24 +368,31 @@ type pluginResourceSession struct {
 	// caller is the authenticated identity retained through bridge reconnection.
 	caller objecttype.Caller
 
-	// openResources opens the ResourceClient generation. The alive callback
-	// reports whether the generation is still usable. A nil callback means
-	// always.
+	// openResources opens the ResourceClient generation, which ends with ctx.
+	// The alive callback reports whether the generation is still usable. A nil
+	// callback means always.
 	openResources func(ctx context.Context) (handlerResources, func(), func() bool, error)
-	// detachCtx outlives one request and is used to detach the engine.
+	// detachCtx outlives one request and bounds each generation.
 	detachCtx context.Context
 
-	// mtx guards the nested Resource client generation.
-	mtx sync.Mutex
+	// mtx guards the nested Resource client generation. Its holder may wait for
+	// the plugin to load, so each waiter leaves with its own context.
+	mtx csync.Mutex
+	// closed refuses new generations. close sets it before it cancels
+	// connecting.
+	closed atomic.Bool
+	// connecting cancels the connect attempt in progress, if any. The attempt
+	// sets it before it checks closed.
+	connecting atomic.Pointer[context.CancelFunc]
 
+	// endGeneration ends the context of the nested client generation under mtx.
+	endGeneration context.CancelFunc
 	// resources is the nested Resource client retained under mtx.
 	resources handlerResources
 	// releaseResources releases the nested Resource client generation under mtx.
 	releaseResources func()
 	// alive reports whether the nested client generation remains usable under mtx.
 	alive func() bool
-	// engineResourceID identifies the engine attached to the nested client under mtx.
-	engineResourceID uint32
 	// engineResource owns typed handles created by the nested engine mount under mtx.
 	engineResource *resource_world.EngineResource
 	// rootRef retains the handler root Resource under mtx.
@@ -395,11 +403,50 @@ type pluginResourceSession struct {
 	childClient srpc.Client
 }
 
-// connectLocked opens a fresh session, replacing any current one.
+// connectLocked opens a fresh session, replacing any current one. The attempt
+// ends with ctx or close. A session that opened outlives ctx and ends with
+// detachCtx, a reset or close, after which connectLocked returns
+// ErrResourceOrClientReleased.
 func (s *pluginResourceSession) connectLocked(ctx context.Context) error {
-	// Open the nested Resource client generation for the registered handler.
+	// Let close cancel this attempt, then refuse a closed session.
 	s.resetLocked()
-	client, releaseResources, alive, err := s.openResources(ctx)
+	attemptCtx, attemptCancel := context.WithCancel(ctx)
+	defer attemptCancel()
+	s.connecting.Store(&attemptCancel)
+	defer s.connecting.Store(nil)
+	if s.closed.Load() {
+		return resource.ErrResourceOrClientReleased
+	}
+
+	// End the new generation with the attempt until the attempt succeeds.
+	var genCtx context.Context
+	genCtx, s.endGeneration = context.WithCancel(s.detachCtx)
+	keepGeneration := context.AfterFunc(attemptCtx, s.endGeneration)
+	err := s.openLocked(attemptCtx, genCtx)
+	if !keepGeneration() && err == nil {
+		err = context.Canceled
+	}
+	if err == nil {
+		return nil
+	}
+
+	// Drop the partial generation and report why the attempt ended.
+	s.resetLocked()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case s.closed.Load():
+		return resource.ErrResourceOrClientReleased
+	default:
+		return err
+	}
+}
+
+// openLocked opens the generation that genCtx bounds and invokes the handler
+// on it under ctx. The caller resets the session on an error.
+func (s *pluginResourceSession) openLocked(ctx, genCtx context.Context) error {
+	// Open the nested Resource client generation for the registered handler.
+	client, releaseResources, alive, err := s.openResources(genCtx)
 	if err != nil {
 		return err
 	}
@@ -409,12 +456,12 @@ func (s *pluginResourceSession) connectLocked(ctx context.Context) error {
 
 	// Lend the selected engine with its trusted registry scope, writing as the
 	// handler's plugin.
+	var engineResourceID uint32
 	if s.engine != nil {
 		var callerPeer peer.ID
 		if s.caller.PeerID != "" {
 			callerPeer, err = peer.IDB58Decode(s.caller.PeerID)
 			if err != nil {
-				s.resetLocked()
 				return err
 			}
 		}
@@ -427,9 +474,8 @@ func (s *pluginResourceSession) connectLocked(ctx context.Context) error {
 			s.engine,
 			&sdk_world.EngineInfo{EngineId: s.engineID},
 		)
-		s.engineResourceID, err = client.AttachResource(ctx, "world-engine", s.engineResource.GetMux())
+		engineResourceID, err = client.AttachResource(ctx, "world-engine", s.engineResource.GetMux())
 		if err != nil {
-			s.resetLocked()
 			return err
 		}
 	}
@@ -438,7 +484,6 @@ func (s *pluginResourceSession) connectLocked(ctx context.Context) error {
 	s.rootRef = client.AccessRootResource()
 	rootClient, err := s.rootRef.GetClient()
 	if err != nil {
-		s.resetLocked()
 		return err
 	}
 
@@ -447,40 +492,30 @@ func (s *pluginResourceSession) connectLocked(ctx context.Context) error {
 	resp, err := handlerSvc.InvokeObjectType(ctx, &s4wave_objecttype_registry.InvokeObjectTypeRequest{
 		TypeId:                   s.reg.GetTypeId(),
 		ObjectKey:                s.objectKey,
-		AttachedEngineResourceId: s.engineResourceID,
+		AttachedEngineResourceId: engineResourceID,
 	})
 	if err != nil {
-		s.resetLocked()
 		return err
 	}
 
 	// Adopt the typed child returned by the registered handler.
 	s.childRef = client.CreateResourceReference(resp.GetResourceId())
 	s.childClient, err = s.childRef.GetClient()
-	if err != nil {
-		s.resetLocked()
-		return err
-	}
-	return nil
+	return err
 }
 
-// resetLocked releases the child, root, engine attachment, and client
-// generation.
+// resetLocked releases the child, root, client generation and engine. It waits
+// for no answer from the handler, so a stalled handler cannot hold mtx.
 func (s *pluginResourceSession) resetLocked() {
-	// Release references and the engine attachment from the nested client generation.
+	// Release the references, then the client generation. The end of the
+	// generation withdraws the engine attachment on both sides.
 	if s.childRef != nil {
 		s.childRef.Release()
 	}
 	if s.rootRef != nil {
 		s.rootRef.Release()
 	}
-	if s.engineResource != nil {
-		s.engineResource.Close()
-	}
 	if s.resources != nil {
-		if s.engineResourceID != 0 {
-			_ = s.resources.DetachResource(s.detachCtx, s.engineResourceID)
-		}
 		if s.releaseResources != nil {
 			s.releaseResources()
 		} else {
@@ -488,11 +523,21 @@ func (s *pluginResourceSession) resetLocked() {
 		}
 	}
 
+	// End the context of the generation.
+	if s.endGeneration != nil {
+		s.endGeneration()
+		s.endGeneration = nil
+	}
+
+	// Close the engine once the handler can no longer call it.
+	if s.engineResource != nil {
+		s.engineResource.Close()
+	}
+
 	// Clear the session so no later invocation uses a released generation.
 	s.resources = nil
 	s.releaseResources = nil
 	s.alive = nil
-	s.engineResourceID = 0
 	s.engineResource = nil
 	s.rootRef = nil
 	s.childRef = nil
@@ -501,23 +546,41 @@ func (s *pluginResourceSession) resetLocked() {
 
 // connect replaces the current session with a fresh one.
 func (s *pluginResourceSession) connect(ctx context.Context) error {
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
+	unlock, err := s.mtx.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.connectLocked(ctx)
 }
 
-// close releases the current session.
+// close cancels a connect attempt in progress, releases the current session
+// and refuses later ones.
 func (s *pluginResourceSession) close() {
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
+	// Mark the session closed, then cancel an attempt that began before.
+	s.closed.Store(true)
+	if cancel := s.connecting.Load(); cancel != nil {
+		(*cancel)()
+	}
+
+	// Release the session. A lock on a background context cannot fail.
+	unlock, err := s.mtx.Lock(context.Background())
+	if err != nil {
+		return
+	}
+	defer unlock()
 	s.resetLocked()
 }
 
-// peekChildClient returns the connected child client without reconnecting.
-func (s *pluginResourceSession) peekChildClient() srpc.Client {
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
-	return s.childClient
+// peekChildClient returns the connected child client without reconnecting. The
+// client is nil when there is none.
+func (s *pluginResourceSession) peekChildClient(ctx context.Context) (srpc.Client, error) {
+	unlock, err := s.mtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return s.childClient, nil
 }
 
 // currentClient returns a live child client, reconnecting when the session
@@ -525,8 +588,11 @@ func (s *pluginResourceSession) peekChildClient() srpc.Client {
 func (s *pluginResourceSession) currentClient(ctx context.Context) (srpc.Client, error) {
 	// Check the retained child before forwarding. Done closes after release
 	// drains.
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
+	unlock, err := s.mtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if s.childRef != nil && (s.alive == nil || s.alive()) {
 		if client, err := s.childRef.GetClient(); err == nil {
 			return client, nil
@@ -569,8 +635,8 @@ func newAttachedObjectTypeInvoker(
 		engineID:  engineID,
 		caller:    caller,
 		detachCtx: handler.ctx,
-		openResources: func(_ context.Context) (handlerResources, func(), func() bool, error) {
-			return openAttachedResources(handler)
+		openResources: func(ctx context.Context) (handlerResources, func(), func() bool, error) {
+			return openAttachedResources(ctx, handler)
 		},
 	}
 	return i
@@ -578,7 +644,10 @@ func newAttachedObjectTypeInvoker(
 
 // InvokeMethod invokes a method on the attached handler child resource.
 func (i *attachedObjectTypeInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
-	childClient := i.session.peekChildClient()
+	childClient, err := i.session.peekChildClient(strm.Context())
+	if err != nil {
+		return false, err
+	}
 	if childClient == nil {
 		return false, resource.ErrResourceOrClientReleased
 	}
@@ -625,8 +694,8 @@ func newPluginObjectTypeInvoker(
 		engineID:  engineID,
 		caller:    caller,
 		detachCtx: resourceClientCtx,
-		openResources: func(_ context.Context) (handlerResources, func(), func() bool, error) {
-			return openPluginResources(resourceClientCtx, b, reg.GetPluginId(), instanceKey)
+		openResources: func(ctx context.Context) (handlerResources, func(), func() bool, error) {
+			return openPluginResources(ctx, b, reg.GetPluginId(), instanceKey)
 		},
 	}
 	return i

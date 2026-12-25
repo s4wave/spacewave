@@ -16,8 +16,6 @@ type handlerResources interface {
 	CreateResourceReference(resourceID uint32) resource_client.ResourceRef
 	// AttachResource lends the session's World engine to the handler.
 	AttachResource(ctx context.Context, label string, mux srpc.Invoker) (uint32, error)
-	// DetachResource withdraws the session's World engine.
-	DetachResource(ctx context.Context, resourceID uint32) error
-	// Release ends the retained resource generation.
+	// Release ends the retained resource generation and withdraws the engine.
 	Release()
 }
