@@ -196,7 +196,7 @@ func TestPickBloatMerge(t *testing.T) {
 		{id: 2, level: 5, chunks: []uint64{3}, count: 100_000, smallest: []byte("a"), largest: []byte("m")},
 	}
 	m.indexLevels()
-	if _, ok := pickMerge(m); ok {
+	if _, ok := pickMerge(m, false); ok {
 		t.Fatal("pickMerge should not trigger bloat compaction at 2.0x live keys")
 	}
 
@@ -210,7 +210,7 @@ func TestPickBloatMerge(t *testing.T) {
 		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
 	}
 	m.indexLevels()
-	pick, ok := pickMerge(m)
+	pick, ok := pickMerge(m, false)
 	if !ok {
 		t.Fatal("expected bloat merge pick")
 	}
@@ -225,7 +225,7 @@ func TestPickBloatMerge(t *testing.T) {
 		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 80_000, smallest: []byte("a"), largest: []byte("f")},
 	}
 	m.indexLevels()
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok {
 		t.Fatal("expected bloat merge pick into L3")
 	}
@@ -238,7 +238,7 @@ func TestPickBloatMerge(t *testing.T) {
 		{id: 4, level: 5, chunks: []uint64{6, 7}, count: 200_000, smallest: []byte("a"), largest: []byte("f")},
 	}
 	m.indexLevels()
-	if _, ok := pickMerge(m); ok {
+	if _, ok := pickMerge(m, false); ok {
 		t.Fatal("pickMerge must terminate when all runs are already at maxLevel")
 	}
 }
@@ -253,7 +253,7 @@ func waitSettled(t *testing.T, db *DB) Stats {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, due := pickMerge(db.cur.Load().m)
+		_, due := pickMerge(db.cur.Load().m, db.opts.FoldLevel0)
 		if !due && s.Chunks.Reserved == 0 {
 			return s
 		}
