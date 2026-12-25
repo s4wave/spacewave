@@ -1525,6 +1525,14 @@ func (s *SharedObject) loadLatestConfigState(ctx context.Context) (*sobject.SOSt
 	return state, currentCfg, epochs, nil
 }
 
+// PullLatestState brings the held state and config up to what the cloud holds.
+// A mount is ready from its local cache and pulls in the background, so a caller
+// that must know who has access now calls this before it reads the host state.
+func (s *SharedObject) PullLatestState(ctx context.Context) error {
+	_, _, _, err := s.loadLatestConfigState(ctx)
+	return err
+}
+
 // applyInviteMutation writes the config change that updateFn makes to the
 // invite list, retrying when another writer advances the config.
 func (s *SharedObject) applyInviteMutation(
