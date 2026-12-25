@@ -169,7 +169,7 @@ func TestQuickstartShellTabsComposedBrowserProof(t *testing.T) {
 	selectShellTabByText(t, pageB, "Shared Docs")
 	retainedURL := ""
 	popup, err := ctx.ExpectPage(func() error {
-		return pageB.Locator("button[title='Open in new tab']").First().Click()
+		return pageB.Locator("button[title='Open in New Browser Tab']").First().Click()
 	})
 	if err != nil {
 		t.Fatalf("open retained-ID Shell popout: %v", err)
