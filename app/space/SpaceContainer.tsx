@@ -78,6 +78,7 @@ import { SpaceQuorumBanner } from './SpaceQuorumBanner.js'
 import { SpaceTabContextProvider } from './SpaceTabContext.js'
 import { buildObjectRoutePath } from './space-tab-requests.js'
 import { SpaceMounting } from './mounting/SpaceMounting.js'
+import { useTabContext } from '@s4wave/web/object/tab-context.js'
 import { spaceRouteCanRenderBody } from './spaceMountStage.js'
 import { SpaceCommands } from './SpaceCommands.js'
 import { CreateObjectButton } from './CreateObjectButton.js'
@@ -311,6 +312,10 @@ function useSpaceContainerController() {
     },
     { active: isTabActive, priority: 10 },
   )
+  const nameTab = useTabContext()?.nameTab
+  useEffect(() => {
+    if (!objectKey && titleSpaceName) nameTab?.('', titleSpaceName)
+  }, [nameTab, objectKey, titleSpaceName])
   const canRename = canRenameSpace(providerId, canManageSharing)
   const canDeleteObjects = canDeleteSpaceObject(
     providerId,

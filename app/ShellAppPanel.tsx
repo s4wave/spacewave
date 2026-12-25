@@ -20,7 +20,7 @@ import { AppRoutes } from './routes/AppRoutes.js'
 import { ShellTabStateProvider } from './ShellTabContext.js'
 import { useShellTabs, useTabId } from './shell-tab-context.js'
 import { buildPathTab } from './shell-layout-tab-utils.js'
-import { getTabObjectKey } from './shell-tab.js'
+import { getTabObjectKey, isTabSpacePath } from './shell-tab.js'
 
 // ShellAppPanelProps are the props for ShellAppPanel.
 export interface ShellAppPanelProps {
@@ -135,9 +135,9 @@ function ShellAppPanelInner({
   // path, so the shown object's viewer sets the tab name again.
   const nameTab = useCallback(
     (objectKey: string, name: string) => {
-      if (tabId && getTabObjectKey(path) === objectKey) {
-        updateTabAutoName(tabId, name)
-      }
+      if (!tabId || getTabObjectKey(path) !== objectKey) return
+      if (!objectKey && !isTabSpacePath(path)) return
+      updateTabAutoName(tabId, name)
     },
     [tabId, path, updateTabAutoName],
   )

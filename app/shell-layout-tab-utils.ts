@@ -94,7 +94,7 @@ export function buildContextualShellTab(path: string | undefined): ShellTab {
   const sessionPath = path ? getSessionPathFromPath(path) : null
   return {
     id: generateTabId(),
-    name: sessionPath ? 'Session' : DEFAULT_HOME_TAB.name,
+    name: sessionPath ? getTabNameFromPath(sessionPath) : DEFAULT_HOME_TAB.name,
     path: sessionPath ?? DEFAULT_HOME_TAB.path,
   }
 }

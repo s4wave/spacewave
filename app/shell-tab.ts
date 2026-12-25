@@ -102,7 +102,7 @@ export function getTabNameFromPath(path: string): string {
     if (parts.length >= 4 && parts[2] === 'settings') {
       return 'Settings'
     }
-    return 'Session'
+    return parts.length === 2 || !parts[2] ? 'Spaces' : 'Session'
   }
 
   return 'Tab'
@@ -114,6 +114,12 @@ export function getTabNameFromPath(path: string): string {
 export function getTabObjectKey(path: string): string {
   const match = /^\/?u\/[^/]+\/so\/[^/]+\/-\/(.+)$/.exec(path)
   return match ? parseObjectUri(match[1]).objectKey : ''
+}
+
+// isTabSpacePath reports whether a tab path shows a Space itself, and none of
+// its objects.
+export function isTabSpacePath(path: string): boolean {
+  return /^\/?u\/[^/]+\/so\/[^/]+(\/-)?\/?$/.test(path)
 }
 
 // generateTabId generates a unique tab ID.

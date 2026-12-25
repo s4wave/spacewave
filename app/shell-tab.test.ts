@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest'
 
-import { getTabNameFromPath, getTabObjectKey } from './shell-tab.js'
+import {
+  getTabNameFromPath,
+  getTabObjectKey,
+  isTabSpacePath,
+} from './shell-tab.js'
+
+describe('isTabSpacePath', () => {
+  it('accepts a Space and none of its objects or other pages', () => {
+    expect(isTabSpacePath('/u/1/so/space')).toBe(true)
+    expect(isTabSpacePath('/u/1/so/space/-/files')).toBe(false)
+    expect(isTabSpacePath('/u/1/settings')).toBe(false)
+    expect(isTabSpacePath('/')).toBe(false)
+  })
+})
 
 describe('getTabNameFromPath', () => {
+  it('names the page that lists the Spaces', () => {
+    expect(getTabNameFromPath('/u/1')).toBe('Spaces')
+    expect(getTabNameFromPath('/u/1/join')).toBe('Session')
+  })
+
   it('labels docs routes as Docs', () => {
     expect(getTabNameFromPath('/docs')).toBe('Docs')
     expect(getTabNameFromPath('/docs/developer/install')).toBe('Docs')

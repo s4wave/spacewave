@@ -27,7 +27,7 @@ export interface TabContextValue {
   isObjectLayout?: boolean
   // nameTab names the tab after the stored name of the object objectKey. The
   // host ignores an object the tab does not show and keeps a name the user
-  // gave the tab.
+  // gave the tab. An empty objectKey names a tab that shows the Space itself.
   nameTab?: (objectKey: string, name: string) => void
 }
 
