@@ -56,9 +56,7 @@ var notEnrolledInAnySlice = []string{
 	"TestQuickstartDriveUploadTrace",
 	"TestQuickstartV86BootSmoke",
 	"TestWasmHarnessTraceConfig",
-	// These fell behind the app and need repair before a slice can run them.
-	"TestGoScriptChatQuickstartMessagingParity",
-	"TestSpaceCollectionsPlugin",
+	// This fell behind the app and needs repair before a slice can run it.
 	"TestSharedWorkerOpfsReturnGate",
 	// This persistent-context regression targets macOS WebKit. Linux WebKit
 	// connects its runtime but does not expose the app debug root this test uses.

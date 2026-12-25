@@ -511,6 +511,10 @@ jobs:
             run: '^Test(GoScriptBlogDynamicQuickstartRetainedStateParity|GoScriptCanvasQuickstartScenario|GoScriptDeviceQuickstartOpensDurableComputersDashboard|GoScriptDeviceViewerPresentationSmoke|GoScriptGitQuickstartLocalCreateReloadParity|GoScriptNotesDynamicQuickstartsParity|NotebookSavedViewsAcrossClients|QuickstartKvEditPersistsAfterReload|QuickstartSqlRunCreatesLinkedQueryResult|QuickstartSqlWorkbenchPinsPersistAfterReload)$'
             timeout_minutes: 45
             job_timeout_minutes: 65
+          - name: space-apps
+            run: '^(TestSpaceCollectionsPlugin|TestGoScriptChatQuickstartMessagingParity)$'
+            timeout_minutes: 30
+            job_timeout_minutes: 50
           - name: pairing-desktop
             run: '^TestPairingBrowserDesktopJourney$'
             electron: true
