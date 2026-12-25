@@ -57,13 +57,18 @@ func canvasZIndex(value int) (int32, error) {
 // If uri.objectKey is empty, auto-discovers the canvas by finding exactly one
 // canvas-type object in the space.
 func mountCanvasContext(c *cli.Context, statePath string, uri fsURI) (*canvasContext, func(), error) {
-	mount, err := mountObjectChain(c, statePath, uri, discoverCanvasObject)
+	// Search for the canvas only when the caller names none.
+	var discover func(context.Context, *sdk_engine.SDKEngine) (string, error)
+	if uri.objectKey == "" {
+		discover = discoverCanvasObject
+	}
+	mount, err := mountObjectChain(c, statePath, uri, discover)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	// Serve the canvas from the mounted object until the caller releases it.
 	canvasSvc := s4wave_canvas.NewSRPCCanvasResourceServiceClient(mount.TypedClient)
-
 	return &canvasContext{
 		canvasSvc: canvasSvc,
 		engine:    mount.Engine,
