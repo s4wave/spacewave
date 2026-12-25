@@ -74,10 +74,12 @@ spacewave sandbox fill-cache sandbox/work --cluster forge/cluster
 `--ignore` keeps a directory on the Worker instead of in the Space: Bun installs
 packages into `node_modules`, and Blood into `.blood`.
 
-The fill runs in the same image with the same mounts. Its only network access is an
-HTTPS proxy that connects to the package registries and refuses every other host.
-In a Cluster with several Workers, pass `--worker` to fill the caches of the
-Worker that will run the Sandbox.
+The fill runs in the same image with the same root, Workdir and caches, but it
+cannot change the Workdir. A tool that installs into the Workdir needs its
+directory ignored: a fill that runs Bun fails without `--ignore node_modules`.
+Its only network access is an HTTPS proxy that connects to the package
+registries and refuses every other host. In a Cluster with several Workers, pass
+`--worker` to fill the caches of the Worker that will run the Sandbox.
 
 ## Test
 

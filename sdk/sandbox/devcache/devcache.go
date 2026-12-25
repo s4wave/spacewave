@@ -118,11 +118,21 @@ var FillHosts = []string{
 // The s4fs-ns backend mounts no /proc, and only a process in the sandbox can. Go
 // and other tools do not start without one.
 //
+// Its arguments are the mounts of the Space, which it makes read-only before it
+// runs a tool, so that a tool can write only to the caches and the ignored
+// directories. The Worker cannot mount them read-only itself, because it first
+// creates the mountpoints of the ignored directories inside them. This stops
+// mistakes, not hostile code: a dependency that undoes it can do no more than it
+// can in the session, which mounts the Workdir writable.
+//
 // It writes the name of each filled tool to $FILL_OUTPUT.
 const fillScript = `
 if [ ! -e /proc/self ]; then
 	mount -t proc -o nosuid,nodev,noexec proc /proc
 fi
+for dir in "$@"; do
+	mount -o remount,bind,ro "$dir"
+done
 filled=""
 warm() {
 	"$@" || echo "cache fill: '$*' failed; offline sandboxes will build the rest themselves" >&2
@@ -136,7 +146,10 @@ if [ -f Cargo.lock ]; then
 	filled="$filled cargo"
 fi
 if [ -f bun.lock ] || [ -f bun.lockb ]; then
-	bun install --frozen-lockfile
+	bun install --frozen-lockfile || {
+		[ -w node_modules ] || echo "cache fill: the Workdir is read-only; keep node_modules out of it with sandbox create --ignore node_modules" >&2
+		exit 1
+	}
 	filled="$filled bun"
 fi
 if [ -f package.lock ]; then
@@ -173,10 +186,24 @@ func isFillMount(kind forge_sandbox.MountKind) bool {
 	}
 }
 
+// writableTrees returns the targets of the Space's trees that mounts lets a
+// sandbox change.
+func writableTrees(mounts []*forge_sandbox.Mount) []string {
+	var targets []string
+	for _, m := range mounts {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS && !m.GetReadOnly() {
+			targets = append(targets, m.GetTarget())
+		}
+	}
+	return targets
+}
+
 // FillSpec returns the spec of the sandbox that fills the caches of session, the
 // spec of a repository's development sandbox. It keeps the session's root, Workdir
 // and caches, so the fill writes exactly the directories the session reads. It
-// reaches only FillHosts.
+// reads the Workdir but does not change it, so a repository whose tools install
+// into the Workdir must ignore that directory, as AddMounts describes. It reaches
+// only FillHosts.
 //
 // Dependencies may run code while they install, so the fill leaves out everything
 // of the session that has no part in it: host directories, the Git
@@ -209,7 +236,7 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 	spec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
 	spec.NetworkAllowlist = slices.Clone(FillHosts)
 	spec.Entrypoint = []string{"/bin/sh", "-ec"}
-	spec.Args = []string{fillScript}
+	spec.Args = append([]string{fillScript, "cache-fill"}, writableTrees(spec.GetMounts())...)
 	if spec.Env == nil {
 		spec.Env = make(map[string]string)
 	}
