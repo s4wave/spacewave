@@ -39,6 +39,25 @@ describe('gitPath', () => {
       commitHash: 'abc',
     })
   })
+
+  it('keeps a branch name with slashes apart from the folder', () => {
+    const ref = 'origin/fix/soup'
+    expect(parseViewerRoute(gitPath.tree(ref, '/breads/rye.md'))).toMatchObject(
+      { mode: 'files', ref, subpath: '/breads/rye.md' },
+    )
+    expect(parseViewerRoute(gitPath.tree(ref))).toMatchObject({
+      ref,
+      subpath: '/',
+    })
+    expect(parseViewerRoute(gitPath.commits(ref))).toMatchObject({
+      mode: 'log',
+      ref,
+    })
+    expect(parseViewerRoute(gitPath.readme(ref))).toMatchObject({
+      mode: 'readme',
+      ref,
+    })
+  })
 })
 
 describe('useGitNavigate', () => {

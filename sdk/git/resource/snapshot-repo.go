@@ -26,7 +26,9 @@ func SnapshotRepo(repo *git.Repository, snap *RepoSnapshot) error {
 		}
 	}
 
-	// Collect repository branch and tag references for the snapshot.
+	// Collect repository branch and tag references for the snapshot. A clone
+	// holds one local branch and its remote's others only as remote refs.
+	var remotes []RefSnapshot
 	refs, err := repo.References()
 	if err != nil {
 		return errors.Wrap(err, "references")
@@ -43,15 +45,31 @@ func SnapshotRepo(repo *git.Repository, snap *RepoSnapshot) error {
 			CommitHash: hash.String(),
 			IsHead:     headRef != nil && hash == headRef.Hash() && name == headRef.Name(),
 		}
-		if name.IsBranch() {
+		switch {
+		case name.IsBranch():
 			snap.Branches = append(snap.Branches, info)
-		} else if name.IsTag() {
+		case name.IsTag():
 			snap.Tags = append(snap.Tags, info)
+		case name.IsRemote() && ref.Type() == plumbing.HashReference:
+			remotes = append(remotes, info)
 		}
 		return nil
 	})
 	if err != nil {
 		return errors.Wrap(err, "iterate references")
+	}
+
+	// Append each remote branch unless a local branch of the same name is at
+	// the same commit.
+	local := make(map[string]string, len(snap.Branches))
+	for _, branch := range snap.Branches {
+		local[branch.Name] = branch.CommitHash
+	}
+	for _, remote := range remotes {
+		_, branch, _ := strings.Cut(remote.Name, "/")
+		if local[branch] != remote.CommitHash {
+			snap.Branches = append(snap.Branches, remote)
+		}
 	}
 
 	return nil

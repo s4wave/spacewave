@@ -92,7 +92,8 @@ func (r *GitRepoResource) GetMux() srpc.Mux {
 	return r.mux
 }
 
-// ListRefs lists all branches and tags in the repository.
+// ListRefs lists the branches and tags in the repository, and the remote
+// branches that no local branch matches, named like origin/holiday.
 func (r *GitRepoResource) ListRefs(ctx context.Context, req *s4wave_git.ListRefsRequest) (*s4wave_git.ListRefsResponse, error) {
 	resp := &s4wave_git.ListRefsResponse{
 		HeadRef: r.snap.HeadRef,

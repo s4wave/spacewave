@@ -26,6 +26,19 @@ export interface RouteInfo {
 // lineSuffix matches a file route's #L<n> line anchor.
 const lineSuffix = /#L([1-9][0-9]*)$/
 
+// refSegment spells a ref as one path segment, so a branch such as
+// origin/holiday does not read as the branch origin and the folder holiday. A
+// colon stands in for each slash: Git allows no colon in a ref name, and the
+// router decodes percent escapes before this viewer reads the path.
+function refSegment(ref: string): string {
+  return ref.replaceAll('/', ':')
+}
+
+// segmentRef reads back the ref refSegment spelled.
+function segmentRef(segment: string): string {
+  return segment.replaceAll(':', '/')
+}
+
 // parseViewerRoute parses a GitHub-style viewer path into route components.
 export function parseViewerRoute(viewerPath: string): RouteInfo {
   const segments = viewerPath.replace(/^\//, '').split('/').filter(Boolean)
@@ -39,17 +52,27 @@ export function parseViewerRoute(viewerPath: string): RouteInfo {
     const sub = anchor ? joined.slice(0, anchor.index) : joined
     return {
       mode: 'files',
-      ref: segments[1],
+      ref: segmentRef(segments[1]),
       subpath: sub ? '/' + sub : '/',
       commitHash: null,
       ...(anchor && { line: Number(anchor[1]) }),
     }
   }
   if (action === 'readme' && segments.length >= 2) {
-    return { mode: 'readme', ref: segments[1], subpath: '/', commitHash: null }
+    return {
+      mode: 'readme',
+      ref: segmentRef(segments[1]),
+      subpath: '/',
+      commitHash: null,
+    }
   }
   if (action === 'commits' && segments.length >= 2) {
-    return { mode: 'log', ref: segments[1], subpath: '/', commitHash: null }
+    return {
+      mode: 'log',
+      ref: segmentRef(segments[1]),
+      subpath: '/',
+      commitHash: null,
+    }
   }
   if (action === 'commit' && segments.length >= 2) {
     return {
@@ -82,13 +105,14 @@ export const gitPath = {
   // subpath.
   tree(ref: string, subpath?: string): string {
     const clean = trimSlash(subpath)
-    return clean ? '/tree/' + ref + '/' + clean : '/tree/' + ref
+    const root = '/tree/' + refSegment(ref)
+    return clean ? root + '/' + clean : root
   },
   readme(ref: string): string {
-    return '/readme/' + ref
+    return '/readme/' + refSegment(ref)
   },
   commits(ref: string): string {
-    return '/commits/' + ref
+    return '/commits/' + refSegment(ref)
   },
   commit(hash: string): string {
     return '/commit/' + hash
