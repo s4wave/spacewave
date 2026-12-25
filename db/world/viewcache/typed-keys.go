@@ -2,6 +2,7 @@ package viewcache
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -151,23 +152,52 @@ func patchTypedKeys(ctx context.Context, tx world.WorldState, typeID string, key
 		return keys, nil
 	}
 
-	// Check each one's type edge in tx and rebuild the sorted keys.
-	next := slices.Clone(keys)
-	for key := range check {
-		edge := world.NewGraphQuadWithKeys(key, filter.GetPredicate(), world_types.BuildTypeObjectKey(typeID), "")
-		found, err := tx.LookupGraphQuads(ctx, edge, 1)
-		if err != nil {
-			return nil, err
-		}
-		pos, listed := slices.BinarySearch(next, key)
-		switch {
-		case len(found) != 0 && !listed:
-			next = slices.Insert(next, pos, key)
-		case len(found) == 0 && listed:
-			next = slices.Delete(next, pos, pos+1)
-		}
+	// Check each one's type edge in tx.
+	checked, typed, err := lookupKeys(ctx, tx, check, func(key string) world.GraphQuad {
+		return world.NewGraphQuadWithKeys(key, filter.GetPredicate(), world_types.BuildTypeObjectKey(typeID), "")
+	})
+	if err != nil {
+		return nil, err
 	}
-	return next, nil
+
+	// Merge the checked keys into the listing, both in order.
+	next := make([]string, 0, len(keys)+len(checked))
+	rest := keys
+	for i, key := range checked {
+		pos, listed := slices.BinarySearch(rest, key)
+		next = append(next, rest[:pos]...)
+		if typed[i] {
+			next = append(next, key)
+		}
+		if listed {
+			pos++
+		}
+		rest = rest[pos:]
+	}
+	return append(next, rest...), nil
+}
+
+// lookupKeys returns the keys of check in order, each with whether an edge
+// matches its lookup, which filter returns. It looks them all up in one graph
+// read.
+func lookupKeys(ctx context.Context, ws world.WorldStateGraph, check map[string]struct{}, filter func(key string) world.GraphQuad) ([]string, []bool, error) {
+	// Look up one edge of each key.
+	keys := slices.Sorted(maps.Keys(check))
+	filters := make([]world.GraphQuad, len(keys))
+	for i, key := range keys {
+		filters[i] = filter(key)
+	}
+	edges, err := ws.LookupGraphQuadsBatch(ctx, filters, 1)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Report which keys have one.
+	found := make([]bool, len(keys))
+	for i := range found {
+		found[i] = len(edges[i]) != 0
+	}
+	return keys, found, nil
 }
 
 // objectsWithType lists typed object keys through one indexed quad pattern.

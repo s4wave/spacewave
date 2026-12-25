@@ -287,19 +287,21 @@ func (k *KeyIndex) pass(ctx context.Context) error {
 		return nil
 	}
 
-	// Check each one in a snapshot at or past through, and publish a copy.
+	// Check each one in a snapshot at or past through.
 	tx, err := k.c.engine.NewTransaction(ctx, false)
 	if err != nil {
 		return err
 	}
 	defer tx.Discard()
+	checked, held, err := lookupKeys(ctx, tx, check, k.edges)
+	if err != nil {
+		return err
+	}
+
+	// Publish a copy with the checked keys added or removed.
 	keys := maps.Clone(set.keys)
-	for key := range check {
-		found, err := tx.LookupGraphQuads(ctx, k.edges(key), 1)
-		if err != nil {
-			return err
-		}
-		if len(found) != 0 {
+	for i, key := range checked {
+		if held[i] {
 			keys[key] = struct{}{}
 		} else {
 			delete(keys, key)
