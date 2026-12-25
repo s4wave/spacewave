@@ -53,8 +53,8 @@
     "name": "the new count is published before the error is recorded",
     "replace": [
       [
-        "  /\\ errseq' = IF got[f] # known THEN errseq + 1 ELSE errseq\n  /\\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>",
-        "  /\\ known' = Max(known, got[f])\n  /\\ got' = [got EXCEPT ![f] = IF got[f] # known THEN 1 ELSE 0]\n  /\\ UNCHANGED <<clock, writeback, stored, errseq, server, history, wrote, seen, cap>>"
+        "  /\\ errseq' = IF got[f] > known THEN errseq + 1 ELSE errseq\n  /\\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>",
+        "  /\\ known' = Max(known, got[f])\n  /\\ got' = [got EXCEPT ![f] = IF got[f] > known THEN 1 ELSE 0]\n  /\\ UNCHANGED <<clock, writeback, stored, errseq, server, history, wrote, seen, cap>>"
       ],
       [
         "  /\\ known' = Max(known, got[f])\n  /\\ stored' = cap[f]\n  /\\ UNCHANGED <<clock, writeback, errseq, server, history, wrote, seen, cap, got>>",
@@ -72,5 +72,25 @@
       ]
     ],
     "expect": "Stored"
+  },
+  {
+    "name": "a write lost because its path is gone is not counted",
+    "replace": [
+      [
+        "  /\\ buf' = 0\n  /\\ lost' = lost + 1\n  /\\ UNCHANGED <<clock, writeback, stored, known, errseq, store, history, files>>",
+        "  /\\ buf' = 0\n  /\\ UNCHANGED <<clock, writeback, stored, known, errseq, lost, store, history, files>>"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "a killed close records an error",
+    "replace": [
+      [
+        "  /\\ pc' = [pc EXCEPT ![f] = \"closed\"]\n  /\\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, cap, got>>\n\n\\* The bounded",
+        "  /\\ pc' = [pc EXCEPT ![f] = \"closed\"]\n  /\\ errseq' = errseq + 1\n  /\\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>\n\n\\* The bounded"
+      ]
+    ],
+    "expect": "Honest"
   }
 ]

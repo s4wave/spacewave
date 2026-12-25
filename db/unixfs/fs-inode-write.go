@@ -32,9 +32,11 @@ type fsInodeWrites struct {
 	limit int64
 	// timer commits buf after the writer pauses.
 	timer *time.Timer
-	// err is the first unreported flush error, returned by the next operation.
+	// err is the first unreported flush error, returned by the next operation. It
+	// stays nil while lost is set.
 	err error
 	// lost is told of each extent dropped because it could not be stored, or nil.
+	// It takes over reporting the failures of flushes no operation asked for.
 	lost func(error)
 }
 
@@ -144,7 +146,7 @@ func (i *fsInode) flushLocked(ctx context.Context, keepErr bool) error {
 
 	// Keep an unreported failure pending before clearing the extent's entry.
 	w.buf = nil
-	if keepErr && err != nil && w.err == nil {
+	if keepErr && err != nil && w.err == nil && w.lost == nil {
 		w.err = err
 	}
 	i.tree().mark(i, w.err != nil)

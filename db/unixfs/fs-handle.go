@@ -338,8 +338,9 @@ func (h *FSHandle) Sync(ctx context.Context) error {
 // OnWriteLost sets fn as the function told of every buffered write to the file
 // at h that could not be stored. An operation through any handle, the idle timer
 // or a Release can commit such a write, and only one of them returns its error,
-// so a caller that owes the writer a result needs this. fn replaces the function
-// set before. It runs while the file's writes wait and must not use the file.
+// so a caller that owes the writer a result needs this. A later operation no
+// longer returns the failure of a commit nobody waited for. fn replaces the
+// function set before. It runs while the file's writes wait and must not use the file.
 func (h *FSHandle) OnWriteLost(ctx context.Context, fn func(error)) error {
 	// Set it between two writes.
 	w := &h.i().w

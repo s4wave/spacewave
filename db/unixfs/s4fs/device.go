@@ -18,7 +18,7 @@ const (
 	// direntHeader is the size of a directory entry record without its name.
 	direntHeader = 2
 	// wireRespHeader is the offset of data in struct s4fs_resp.
-	wireRespHeader = 72
+	wireRespHeader = 80
 	// WireReqSize is the exact byte size of struct s4fs_req.
 	WireReqSize = wireReqHeader + WireMaxName + WireMaxPageData
 	// WireRespSize is the exact byte size of struct s4fs_resp.
@@ -100,6 +100,7 @@ func EncodeWireResponse(dst []byte, resp Response) error {
 	if !resp.Mtime.IsZero() {
 		binary.LittleEndian.PutUint64(dst[64:72], uint64(resp.Mtime.UnixNano())) //nolint:gosec // the field is a signed time
 	}
+	binary.LittleEndian.PutUint64(dst[72:80], resp.Lost)
 
 	// Pack either directory entries or page data into the trailing payload.
 	var n int

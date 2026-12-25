@@ -33,8 +33,9 @@ type Server struct {
 	changes *changes
 	// inodes maps inode numbers to paths and open handles.
 	inodes *inodeTable
-	// moves is held by a rename and shared by writes. A rename gives the files it
-	// moves new inodes, and a write buffered on an old one would be lost.
+	// moves is held by a rename and shared by every other request. A rename gives
+	// the files it moves new nodes. A write buffered on an old node would be lost,
+	// and an open handle of a replaced file would lead to the new one.
 	moves sync.RWMutex
 }
 
@@ -162,23 +163,43 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return Response{ID: req.ID, Gen: req.Gen, Err: ErrROFS}
 	}
 
-	// Run the operation on the target inode. Only ErrOK replies are cacheable.
+	// Run the operation. Only ErrOK replies are cacheable.
 	var resp Response
-	h, done, err := s.inodes.open(ctx, req.Inode)
-	if err == nil {
-		resp, err = s.handle(ctx, &req, h)
-		done()
-	}
-	if req.Op == OpFlush && errors.Is(err, unixfs_errors.ErrNotExist) {
-		// Someone removed the file, which leaves nothing to store.
-		err = nil
+	var err error
+	if req.Op == OpRename {
+		resp, err = s.handleRename(ctx, &req)
+	} else {
+		resp, err = s.handleShared(ctx, &req)
 	}
 	resp.ID, resp.Gen, resp.Err = req.ID, req.Gen, mapError(err)
 	resp.Cacheable = err == nil
 	return resp
 }
 
-// handle runs the operation of req on h, the handle of req.Inode.
+// handleShared runs any operation but a rename on the inode req.Inode. It holds
+// off renames from before it opens the inode's handle. A handle names a path, so
+// one that outlives a rename could be the handle of another file.
+func (s *Server) handleShared(ctx context.Context, req *Request) (Response, error) {
+	// Open the inode and run the operation.
+	s.moves.RLock()
+	defer s.moves.RUnlock()
+	var resp Response
+	h, done, err := s.inodes.open(ctx, req.Inode)
+	if err == nil {
+		resp, err = s.handle(ctx, req, h)
+		done()
+	}
+
+	// A file someone removed has nothing to store. The count still tells which
+	// writes were lost, since a file moved outside the mount looks the same.
+	if (req.Op == OpFlush || req.Op == OpFsync) && errors.Is(err, unixfs_errors.ErrNotExist) {
+		return Response{Lost: s.inodes.lostWrites(req.Inode)}, nil
+	}
+	return resp, err
+}
+
+// handle runs the operation of req on h, the handle of req.Inode. The caller
+// shares moves.
 func (s *Server) handle(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
 	switch req.Op {
 	case OpLookup:
@@ -207,8 +228,6 @@ func (s *Server) handle(ctx context.Context, req *Request, h *unixfs.FSHandle) (
 	case OpReadlink:
 		target, err := readlink(ctx, h)
 		return Response{Data: []byte(target)}, err
-	case OpRename:
-		return s.handleRename(ctx, req, h)
 	case OpSymlink:
 		return s.handleSymlink(ctx, req, h)
 	case OpSetAttr:
@@ -255,7 +274,7 @@ func (s *Server) handleLookup(ctx context.Context, req *Request, h *unixfs.FSHan
 	// Give the entry its inode number.
 	id, done := s.inodes.register(childKey{parent: req.Inode, name: req.Name}, resp.Mode.Type(), child)
 	done()
-	resp.Inode = id
+	resp.Inode, resp.Lost = id, s.inodes.lostWrites(id)
 	return resp, nil
 }
 
@@ -351,19 +370,15 @@ func (s *Server) handleReadPage(ctx context.Context, req *Request, h *unixfs.FSH
 
 // handleWritePage buffers or stores the bytes of req in file h.
 func (s *Server) handleWritePage(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
-	// Hold off a rename until the write belongs to the file's inode.
+	// Count the write if it is accepted now and cannot be stored later.
 	if req.Offset < 0 {
 		return Response{}, errInvalid
 	}
-	s.moves.RLock()
-	defer s.moves.RUnlock()
-
-	// Count the write if it is accepted now and cannot be stored later.
 	if err := h.OnWriteLost(ctx, func(err error) { s.inodes.writeLost(req.Inode, err) }); err != nil {
 		return Response{}, err
 	}
 	err := h.WriteAt(ctx, req.Offset, req.Data, req.modTime())
-	return Response{Size: s.inodes.lostWrites(req.Inode)}, err
+	return Response{Lost: s.inodes.lostWrites(req.Inode)}, err
 }
 
 // handleStore stores the writes buffered for file h, or for the whole tree with
@@ -392,7 +407,7 @@ func (s *Server) handleStore(ctx context.Context, req *Request, h *unixfs.FSHand
 	if req.Inode == RootInode {
 		return Response{}, s.inodes.takeLost()
 	}
-	return Response{Size: s.inodes.lostWrites(req.Inode)}, nil
+	return Response{Lost: s.inodes.lostWrites(req.Inode)}, nil
 }
 
 // handleMknod creates req.Name inside directory h and returns its inode.
@@ -422,6 +437,13 @@ func (s *Server) handleSymlink(ctx context.Context, req *Request, h *unixfs.FSHa
 
 // handleUnlink removes the entry req.Name from directory h.
 func (s *Server) handleUnlink(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Store the buffered writes first. writeLost counts a failure, which is no
+	// error of the removal.
+	if err := h.Sync(ctx); err != nil && ctx.Err() != nil {
+		return Response{}, err
+	}
+
+	// Remove the entry and forget its inode.
 	if err := h.RemoveEntry(ctx, req.Name, req.modTime()); err != nil {
 		return Response{}, err
 	}
@@ -429,27 +451,37 @@ func (s *Server) handleUnlink(ctx context.Context, req *Request, h *unixfs.FSHan
 	return Response{}, nil
 }
 
-// handleRename moves req.Name from directory h to the directory inode
-// req.Offset with the new name req.Data.
-func (s *Server) handleRename(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
-	// Open the destination directory.
+// handleRename moves req.Name from the directory inode req.Inode to the directory
+// inode req.Offset with the new name req.Data.
+func (s *Server) handleRename(ctx context.Context, req *Request) (Response, error) {
+	// Store most buffered writes while other requests still run.
 	newName := string(req.Data)
 	if req.Name == "" || newName == "" || req.Offset <= 0 {
 		return Response{}, errInvalid
 	}
+	if err := s.inodes.root.Sync(ctx); err != nil && ctx.Err() != nil {
+		return Response{}, err
+	}
+
+	// Store what they buffered meanwhile once none runs. writeLost counts a
+	// failure, which is no error of the rename.
+	s.moves.Lock()
+	defer s.moves.Unlock()
+	if err := s.inodes.root.Sync(ctx); err != nil && ctx.Err() != nil {
+		return Response{}, err
+	}
+
+	// Open both directories.
+	h, release, err := s.inodes.open(ctx, req.Inode)
+	if err != nil {
+		return Response{}, err
+	}
+	defer release()
 	dest, done, err := s.inodes.open(ctx, uint64(req.Offset))
 	if err != nil {
 		return Response{}, err
 	}
 	defer done()
-
-	// Store every buffered write while no new one arrives. writeLost counts a
-	// failure, which is not an error of the rename.
-	s.moves.Lock()
-	defer s.moves.Unlock()
-	if err := h.Sync(ctx); err != nil && ctx.Err() != nil {
-		return Response{}, err
-	}
 
 	// Move the entry and keep its inode number.
 	if err := h.RenameEntry(ctx, req.Name, dest, newName, req.modTime()); err != nil {

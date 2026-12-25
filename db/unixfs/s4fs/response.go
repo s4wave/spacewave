@@ -20,10 +20,12 @@ type Response struct {
 	Inode uint64
 	// Mode is the file permission/type mode for OpLookup and OpGetAttr.
 	Mode fs.FileMode
-	// Size is the file byte length for OpLookup and OpGetAttr. For OpWritePage,
-	// OpFsync and OpFlush it is how many accepted writes of the inode the server
-	// could not store.
+	// Size is the file byte length for OpLookup and OpGetAttr.
 	Size uint64
+	// Lost is how many accepted writes of the inode the server could not store. It
+	// is set for OpLookup, OpCreate, OpWritePage, OpFsync and OpFlush. The kernel
+	// compares later counts with the one it learned the inode with.
+	Lost uint64
 	// Mtime is the modification time for OpLookup and OpGetAttr.
 	Mtime time.Time
 	// Version names the content of the inode the reply describes. Equal versions

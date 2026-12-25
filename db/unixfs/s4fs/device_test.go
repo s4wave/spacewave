@@ -45,7 +45,7 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 		Mode:      fs.ModeDir | 0o755,
 		Size:      128,
 		Mtime:     time.Unix(3, 4),
-		Version:   5, ParentVersion: 6,
+		Version:   5, ParentVersion: 6, Lost: 7,
 		Data: []byte("world"),
 	})
 	if err != nil {
@@ -57,12 +57,12 @@ func TestWireRequestResponseRoundTrip(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(respBuf[32:36]); got != 0o040755 {
 		t.Fatalf("expected Linux S_IFDIR|0755 (040755), got %o", got)
 	}
-	for at, want := range map[int]uint64{48: 5, 56: 6, 64: 3_000_000_004} {
+	for at, want := range map[int]uint64{48: 5, 56: 6, 64: 3_000_000_004, 72: 7} {
 		if got := binary.LittleEndian.Uint64(respBuf[at:]); got != want {
 			t.Fatalf("field at %d is %d, want %d", at, got, want)
 		}
 	}
-	if got := string(respBuf[72:77]); got != "world" {
+	if got := string(respBuf[80:85]); got != "world" {
 		t.Fatalf("expected payload world, got %q", got)
 	}
 

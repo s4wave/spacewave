@@ -3,7 +3,6 @@ package unixfs_s4fs
 import (
 	"container/list"
 	"context"
-	"errors"
 	"io/fs"
 	"sync"
 
@@ -198,14 +197,15 @@ func (t *inodeTable) done(ino *inode, h *unixfs.FSHandle) {
 	}
 }
 
-// writeLost counts a write the server accepted for inode id and could not store.
-// A removed file has no write to lose.
+// writeLost counts a write the server accepted for inode id and could not store,
+// also when its path is gone: a file moved outside the mount still exists without
+// the write. A file the mount removed has no write to lose.
 func (t *inodeTable) writeLost(id uint64, err error) {
 	// Count it for the file, and keep the first error for a sync of the tree.
 	t.mtx.Lock()
 	defer t.mtx.Unlock()
 	ino := t.inodes[id]
-	if ino == nil || errors.Is(err, unixfs_errors.ErrNotExist) {
+	if ino == nil {
 		return
 	}
 	ino.lost++

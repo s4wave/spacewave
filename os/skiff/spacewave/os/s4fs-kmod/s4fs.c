@@ -121,9 +121,6 @@ struct s4fs_channel {
 	wait_queue_head_t ring_wq;	/* callers waiting for the ring or a slot */
 };
 
-/* s4fs_inode.lost before the server told its count. */
-#define S4FS_LOST_UNKNOWN (-1LL)
-
 /*
  * s4fs_inode adds what the kernel knows about an entry's content. In
  * S4FSFreshness.tla, version is cVer (or rTok for a directory), under is cTok
@@ -150,7 +147,7 @@ struct s4fs_inode {
 	u64 stored;
 	/*
 	 * The server's count of accepted writes it could not store, as every open
-	 * file of the inode was told, or S4FS_LOST_UNKNOWN before a reply told it.
+	 * file of the inode was told. It starts from the reply that made the inode.
 	 */
 	atomic64_t lost;
 	/* The number in chan->changes of the last write or setattr here. */
@@ -485,7 +482,7 @@ static int s4fs_submit(struct super_block *sb, struct s4fs_call *call)
 	 */
 	if (killable)
 		err = wait_event_killable(chan->ring_wq, !READ_ONCE(chan->ready) ||
-							 s4fs_ring_has_slot(chan));
+							 s4fs_ring_has_slot(chan)) ? -EINTR : 0;
 	else
 		wait_event(chan->ring_wq,
 			   !READ_ONCE(chan->ready) || s4fs_ring_has_slot(chan));
@@ -517,7 +514,7 @@ static int s4fs_submit(struct super_block *sb, struct s4fs_call *call)
 	wake_up_interruptible(&chan->poll_wq);
 
 	if (killable)
-		err = wait_for_completion_killable(&call->done);
+		err = wait_for_completion_killable(&call->done) ? -EINTR : 0;
 	else
 		wait_for_completion(&call->done);
 	if (err) {
@@ -902,9 +899,22 @@ static bool s4fs_has_unsent_data(struct address_space *mapping)
 	       mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
 }
 
+/* s4fs_forget makes the next open or stat of inode ask the server. */
+static void s4fs_forget(struct inode *inode)
+{
+	struct s4fs_inode *si = S4FS_I(inode);
+
+	write_seqlock(&si->lock);
+	si->version = 0;
+	si->under = 0;
+	write_sequnlock(&si->lock);
+}
+
 /*
  * s4fs_changed numbers a change of inode the server has answered. A reply to an
- * earlier request may describe the file from before the change.
+ * earlier request may describe the file from before the change. The version no
+ * longer names what the kernel holds, so it must not match when someone restores
+ * the earlier content.
  */
 static void s4fs_changed(struct inode *inode)
 {
@@ -915,6 +925,7 @@ static void s4fs_changed(struct inode *inode)
 
 	while (old < now && !atomic64_try_cmpxchg(&si->changed, &old, now))
 		;
+	s4fs_forget(inode);
 }
 
 /*
@@ -988,8 +999,9 @@ static void s4fs_refresh(struct inode *inode, const struct s4fs_call *call, u64 
 		if (!regular || i_size_read(inode) != call->resp.size)
 			i_size_write(inode, call->resp.size);
 	}
+	/* A change numbered after the check above forgets the version, or is seen here. */
 	write_seqlock(&si->lock);
-	if (!dirty && !si->mixed) {
+	if (!dirty && !si->mixed && atomic64_read(&si->changed) <= call->changes) {
 		si->version = version;
 		if (under)
 			si->under = under;
@@ -1164,15 +1176,16 @@ static void s4fs_readahead(struct readahead_control *rac)
 
 /*
  * s4fs_note_lost takes the server's count of the inode's lost writes from a
- * reply. A count that changed is an error for every open file, which its next
- * fsync or close returns. S4FSClose.tla models it.
+ * reply. A higher count is an error for every open file, which its next fsync or
+ * close returns. Replies can arrive out of order, so a lower one says nothing.
+ * S4FSClose.tla models it.
  */
 static void s4fs_note_lost(struct inode *inode, s64 lost)
 {
 	struct s4fs_inode *si = S4FS_I(inode);
-	s64 old = atomic64_cmpxchg(&si->lost, S4FS_LOST_UNKNOWN, lost);
+	s64 old = atomic64_read(&si->lost);
 
-	if (old == S4FS_LOST_UNKNOWN || old == lost)
+	if (old >= lost)
 		return;
 
 	/* Record the error first: whoever sees the new count relies on it. */
@@ -1209,7 +1222,7 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 	 * after an error: the server may have accepted a write it did not answer.
 	 */
 	if (!err)
-		s4fs_note_lost(inode, call.resp.size);
+		s4fs_note_lost(inode, call.resp.lost);
 	atomic64_inc(&S4FS_I(inode)->written);
 	s4fs_changed(inode);
 	for (i = 0; i < nr; i++) {
@@ -1281,7 +1294,7 @@ static int s4fs_store(struct inode *inode, u32 op)
 	int err = s4fs_submit(inode->i_sb, &call);
 
 	if (!err) {
-		s4fs_note_lost(inode, call.resp.size);
+		s4fs_note_lost(inode, call.resp.lost);
 		WRITE_ONCE(si->stored, written);
 	} else if (err != -EINTR) {
 		mapping_set_error(inode->i_mapping, err);
@@ -1373,17 +1386,6 @@ static const struct address_space_operations s4fs_aops = {
 	.migrate_folio = filemap_migrate_folio,
 };
 
-/* s4fs_forget makes the next open or stat of inode ask the server. */
-static void s4fs_forget(struct inode *inode)
-{
-	struct s4fs_inode *si = S4FS_I(inode);
-
-	write_seqlock(&si->lock);
-	si->version = 0;
-	si->under = 0;
-	write_sequnlock(&si->lock);
-}
-
 /* s4fs_touch gives inode the current time after a local change. */
 static void s4fs_touch(struct inode *inode)
 {
@@ -1412,10 +1414,8 @@ static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 			call.mtime = attr->ia_mtime;
 		err = s4fs_submit(inode->i_sb, &call);
 		s4fs_changed(inode);
-		if (err) {
-			s4fs_forget(inode);
+		if (err)
 			return err;
-		}
 	} else if (attr->ia_valid & ATTR_MTIME) {
 		/* A later write of the data would store its own time. */
 		s4fs_flush_data(inode);
@@ -1610,6 +1610,7 @@ static struct inode *s4fs_iget(struct inode *dir, const struct s4fs_call *call)
 	si->under = resp->parent_version;
 	si->epoch = call->epoch;
 	si->attrs = true;
+	atomic64_set(&si->lost, resp->lost);
 	unlock_new_inode(inode);
 	return inode;
 }
@@ -2008,7 +2009,7 @@ static struct inode *s4fs_alloc_inode(struct super_block *sb)
 	si->mixed = false;
 	atomic64_set(&si->written, 0);
 	si->stored = 0;
-	atomic64_set(&si->lost, S4FS_LOST_UNKNOWN);
+	atomic64_set(&si->lost, 0);
 	atomic64_set(&si->changed, 0);
 	return &si->vfs_inode;
 }

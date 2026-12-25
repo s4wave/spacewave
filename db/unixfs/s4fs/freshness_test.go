@@ -327,7 +327,7 @@ func TestLostWriteIsCounted(t *testing.T) {
 	refuse := func(context.Context, uint64) error { return errors.New("refused") }
 	lost := func(want uint64, op Op) {
 		t.Helper()
-		if got := m.call(ErrOK, Request{Op: op, Inode: f.Inode, Data: []byte("text")}).Size; got != want {
+		if got := m.call(ErrOK, Request{Op: op, Inode: f.Inode, Data: []byte("text")}).Lost; got != want {
 			t.Fatalf("operation %d reports %d lost writes, want %d", op, got, want)
 		}
 	}
@@ -352,9 +352,67 @@ func TestLostWriteIsCounted(t *testing.T) {
 	m.call(ErrIO, Request{Op: OpFsync, Inode: RootInode})
 	m.call(ErrOK, Request{Op: OpFsync, Inode: RootInode})
 
-	// Nothing is lost when someone removed the file.
-	m.edit(func(root *unixfs.FSHandle) error { return root.Remove(t.Context(), []string{"f"}, time.Now()) })
-	m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
+	// Learning the file again starts from the current count.
+	if got := m.lookup(RootInode, "f").Lost; got != 2 {
+		t.Fatalf("a lookup reports %d lost writes, want 2", got)
+	}
+
+	// A write is lost when someone moves the file before the server stores it.
+	m.srv.inodes.limit = maxOpenHandles
+	lost(2, OpWritePage)
+	if err := m.outside.RenameEntry(t.Context(), "f", m.outside, "g", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	lost(3, OpFlush)
+
+	// Storing a file that is gone loses nothing more.
+	lost(3, OpFlush)
+	lost(3, OpFsync)
+}
+
+// TestReplacedFileKeepsNewContent verifies that a write to a file which a rename
+// replaces never reaches the file that took its name.
+func TestReplacedFileKeepsNewContent(t *testing.T) {
+	// Replace the file several times.
+	m := newWorldMount(t)
+	m.call(ErrOK, Request{Op: OpCreate, Inode: RootInode, Name: "a", Mode: 0o644})
+	send := func(req Request) {
+		req.ID, req.Gen = 2, m.srv.Generation()
+		m.srv.Handle(t.Context(), req)
+	}
+	for range 10 {
+		// Store a new file beside the old one.
+		old := m.lookup(RootInode, "a")
+		fresh := m.call(ErrOK, Request{Op: OpCreate, Inode: RootInode, Name: "c", Mode: 0o644})
+		m.call(ErrOK, Request{Op: OpWritePage, Inode: fresh.Inode, Data: []byte("new")})
+
+		// Hold up the rename until it waits for the other requests.
+		var wg sync.WaitGroup
+		m.srv.moves.RLock()
+		wg.Go(func() {
+			send(Request{Op: OpRename, Inode: RootInode, Name: "c", Offset: int64(RootInode), Data: []byte("a")})
+		})
+		for m.srv.moves.TryRLock() {
+			m.srv.moves.RUnlock()
+			time.Sleep(time.Millisecond)
+		}
+
+		// Write to the old file, which then waits for the rename.
+		wg.Go(func() {
+			send(Request{Op: OpWritePage, Inode: old.Inode, Data: []byte("old")})
+		})
+		time.Sleep(5 * time.Millisecond)
+		m.srv.moves.RUnlock()
+		wg.Wait()
+
+		// The name holds the new file's bytes. Read them through the mount, since
+		// the outside view may not show the last commit yet.
+		m.call(ErrOK, Request{Op: OpFsync, Inode: RootInode})
+		page := m.call(ErrOK, Request{Op: OpReadPage, Inode: m.lookup(RootInode, "a").Inode, Size: 8})
+		if got := string(page.Data); got != "new" {
+			t.Fatalf("the new file holds %q", got)
+		}
+	}
 }
 
 // TestRenameKeepsWrites verifies that a write the server accepted while it

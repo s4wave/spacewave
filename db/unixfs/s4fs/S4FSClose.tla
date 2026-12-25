@@ -10,18 +10,19 @@
 \* close sends a flush only when they differ.
 \*
 \* The server drops a buffered write it cannot store and counts the loss. Its
-\* replies carry the count. When the count changes, the kernel records an error
-\* that each open file returns once.
+\* replies carry the count, also the one that told the kernel of the file. When
+\* the count grows, the kernel records an error that each open file returns once.
+\* A program killed in a close leaves without a result, and its flush still runs.
 \*
 \* Every write and outside edit gets the next stamp, so stamps order them.
 \*
 \* Guarantee: when a close returns success, every write made through that open
 \* file is stored, or something newer is, and none of them replaces an outside
-\* edit made after the close.
+\* edit made after the close. No open file gets an error unless a write was lost.
 \*
 \* The model leaves out writes through a mapping, which the last release of the
-\* file stores, renames, which the server runs while no write is in progress,
-\* and the server's own process being killed, which ends the mount.
+\* file stores, renames, which the server runs while no other request does, and the
+\* server's own process being killed, which ends the mount.
 EXTENDS Naturals
 
 CONSTANTS Files, MaxStamp, MaxLost
@@ -139,7 +140,7 @@ Refuse ==
 NoteWrite ==
   /\ wb = "accepted"
   /\ wb' = "noted"
-  /\ errseq' = IF wbLost # known THEN errseq + 1 ELSE errseq
+  /\ errseq' = IF wbLost > known THEN errseq + 1 ELSE errseq
   /\ UNCHANGED <<clock, page, dirty, sending, wbLost, written, stored, known, server, history, files>>
 
 CountWrite ==
@@ -198,7 +199,7 @@ FlushServed(f) ==
 FlushNote(f) ==
   /\ pc[f] = "flushed"
   /\ pc' = [pc EXCEPT ![f] = "noted"]
-  /\ errseq' = IF got[f] # known THEN errseq + 1 ELSE errseq
+  /\ errseq' = IF got[f] > known THEN errseq + 1 ELSE errseq
   /\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>
 
 FlushReply(f) ==
@@ -215,6 +216,12 @@ CloseReturn(f) ==
   /\ seen' = [seen EXCEPT ![f] = errseq]
   /\ settled' = IF errseq = seen[f] THEN Max(settled, wrote[f]) ELSE settled
   /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, older, wrote, cap, got>>
+
+\* A fatal signal ends the wait of a close.
+CloseKilled(f) ==
+  /\ pc[f] \in {"wait", "flush", "flushed"}
+  /\ pc' = [pc EXCEPT ![f] = "closed"]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, cap, got>>
 
 \* The bounded run ended with nothing left to do.
 Finished ==
@@ -246,6 +253,7 @@ Next ==
        \/ FlushNote(f)
        \/ FlushReply(f)
        \/ CloseReturn(f)
+       \/ CloseKilled(f)
 
 Spec == Init /\ [][Next]_vars
 
@@ -265,5 +273,8 @@ Stored == store >= settled
 
 \* No write from before a successful close replaces a later outside edit.
 EditKept == older = 0 \/ store > older
+
+\* An error stands for a lost write.
+Honest == errseq > 0 => lost > 0
 
 ====
