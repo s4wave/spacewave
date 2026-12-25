@@ -201,6 +201,10 @@ type Engine struct {
 	// forks are the open writes that run outside the writer slot. Guarded by
 	// bcast.
 	forks map[*EngineTx]struct{}
+	// decodedBlocks is the decoded-block scope NewEngine opened because the
+	// root cursor had none, which Close ends, or nil when the root's owner
+	// brought its own.
+	decodedBlocks *block.DecodedBlockCache
 }
 
 // engineOptions are the optional Engine integrations an EngineOption sets.
@@ -316,8 +320,10 @@ func NewEngine(
 	// Share decoded blocks between the engine's transactions when the root's
 	// owner brought no scope. Without one, each read transaction would decode
 	// the tree again and push its copies through the process-wide pool.
+	var decodedBlocks *block.DecodedBlockCache
 	if root.GetDecodedBlockCache() == nil {
-		root.SetDecodedBlockCache(block.NewDecodedBlockCache())
+		decodedBlocks = block.NewDecodedBlockCache()
+		root.SetDecodedBlockCache(decodedBlocks)
 	}
 
 	// Keep the base cursor and published read head as separate authorities.
@@ -331,6 +337,7 @@ func NewEngine(
 		snapshotTxs:   make(map[*EngineTx]struct{}),
 		forks:         make(map[*EngineTx]struct{}),
 		live:          make(map[*publishedHead]struct{}),
+		decodedBlocks: decodedBlocks,
 		engineOptions: options,
 	}
 	e.headSignal.Store(&headSignal{changed: make(chan struct{})})
@@ -1599,7 +1606,8 @@ func (e *Engine) Close() error {
 		}
 	}
 
-	// Reject new read snapshots and detach the registered ones.
+	// Reject new read snapshots, detach the registered ones and wake a WaitIdle
+	// that counted them.
 	snap := e.snapBcast.Lock()
 	e.snapClosed = true
 	for tx := range e.snapshotTxs {
@@ -1608,6 +1616,7 @@ func (e *Engine) Close() error {
 			retirements = append(retirements, txRetirement)
 		}
 	}
+	snap.Broadcast()
 	snap.Unlock()
 	locked.Broadcast()
 	locked.Unlock()
@@ -1679,8 +1688,8 @@ func (e *Engine) Close() error {
 		}
 	}
 
-	// Release the deferred holds and the block-store authority only after
-	// every dependent user exits.
+	// Release the deferred holds, the block-store authority and the Engine's
+	// own decoded-block scope only after every dependent user exits.
 	baseRoot, releaseStage, unpinBase := e.baseRoot, e.releaseStage, e.unpinBase
 	e.releaseStage, e.unpinBase = nil, nil
 	locked.Unlock()
@@ -1693,6 +1702,7 @@ func (e *Engine) Close() error {
 	if baseRoot != nil {
 		baseRoot.Release()
 	}
+	e.decodedBlocks.Close()
 
 	// Publish final Close completion for concurrent callers.
 	locked = e.bcast.Lock()

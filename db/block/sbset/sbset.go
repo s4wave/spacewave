@@ -2,6 +2,7 @@ package sbset
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -80,19 +81,36 @@ func (r *SubBlockSet) Len() int {
 }
 
 // Move takes the element at from out and inserts it at to, shifting those
-// between. Cursors to the elements follow them.
+// between. Cursors to the elements follow them. It panics if either index is
+// out of bounds.
 func (r *SubBlockSet) Move(from, to int) {
+	r.checkIndex(from)
+	r.checkIndex(to)
 	r.bcs.MoveRef(uint32(from), uint32(to)) //nolint:gosec // indexes into a list in memory
 	r.sl.move(from, to)
 }
 
 // Remove drops the element at idx, shifting later elements down. Cursors to
 // the other elements follow them, and one to the removed element is detached.
+// It panics if idx is out of bounds.
 func (r *SubBlockSet) Remove(idx int) {
+	// Detach the element's cursor and shift the later ones down over it.
+	r.checkIndex(idx)
 	r.bcs.ClearRef(uint32(idx))                   //nolint:gosec // an index into a list in memory
 	r.bcs.MoveRef(uint32(idx), uint32(r.Len()-1)) //nolint:gosec // indexes into a list in memory
+
+	// Drop the element from the list.
 	r.sl.remove(idx)
 	r.bcs.MarkDirty()
+}
+
+// checkIndex panics unless idx is the index of an element. Move and Remove call
+// it before they convert an index to a cursor reference ID, where a negative
+// one would wrap around to a huge ID.
+func (r *SubBlockSet) checkIndex(idx int) {
+	if n := r.Len(); idx < 0 || idx >= n {
+		panic(fmt.Sprintf("sbset: index %d out of range with length %d", idx, n))
+	}
 }
 
 // ApplySubBlock applies a sub-block change with a field id.
