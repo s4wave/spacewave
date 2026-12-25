@@ -1,0 +1,247 @@
+//go:build !tinygo && !js && !wasip1
+
+package s4wave_sandbox_reconciler
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/s4wave/spacewave/db/world"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/net/peer"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
+	"github.com/sirupsen/logrus"
+)
+
+// States the tests below request and expect.
+const (
+	stateBooting      = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING
+	stateRunning      = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING
+	stateDormant      = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT
+	stateFailed       = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
+	stateSnapshotting = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING
+	stateRestoring    = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING
+)
+
+// endRunKey is the sandbox of an endRunTest.
+const endRunKey = "sandbox/end"
+
+// endRunTest is a World with one sandbox and the Devices that may run it.
+type endRunTest struct {
+	*testing.T
+	tb *world_testbed.Testbed
+}
+
+// newEndRunTest creates the World and the sandbox.
+func newEndRunTest(t *testing.T) *endRunTest {
+	// Require the least that a fake backend offers.
+	h := &endRunTest{T: t, tb: world_testbed.MustDefault(t, t.Context())}
+	h.apply(s4wave_sandbox.NewCreateSandboxOp(endRunKey, "end", &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/init"},
+		MilliCpu:       1000,
+		MemoryBytes:    256 << 20,
+	}, "", time.Now()))
+	return h
+}
+
+// apply changes the World.
+func (h *endRunTest) apply(op world.Operation) {
+	h.Helper()
+	if _, _, err := h.tb.WorldState.ApplyWorldOp(h.Context(), op, ""); err != nil {
+		h.Fatal(err)
+	}
+}
+
+// request asks for state.
+func (h *endRunTest) request(state s4wave_sandbox.SandboxLifecycleState) {
+	h.Helper()
+	h.apply(s4wave_sandbox.NewSetSandboxStateOp(endRunKey, state, "", false, time.Now()))
+}
+
+// device returns the reconciler of a Device that runs sandboxes with rt.
+func (h *endRunTest) device(name string, rt *fakeSandboxRuntime) *Reconciler {
+	// Close it with the test.
+	h.Helper()
+	registry, err := forge_sandbox.NewRegistry(h.Context(), rt)
+	if err != nil {
+		h.Fatal(err)
+	}
+	r := New(logrus.NewEntry(logrus.New()), nil, h.tb.Engine, h.tb.WorldState, peer.ID("worker-peer"), "forge/worker/"+name, "device/"+name, registry, nil)
+	h.Cleanup(func() { r.Close(context.Background()) })
+	return r
+}
+
+// pass runs one pass of r, checks whether it failed, and requires the sandbox to
+// be observed in want after it.
+func (h *endRunTest) pass(r *Reconciler, wantErr bool, want s4wave_sandbox.SandboxLifecycleState) *s4wave_sandbox.Sandbox {
+	// Run it.
+	h.Helper()
+	if _, err := r.ReconcilePass(h.Context()); (err != nil) != wantErr {
+		h.Fatalf("pass: %v, want error %v", err, wantErr)
+	}
+
+	// Read the result.
+	sandbox := h.read()
+	if sandbox.GetObservedState() != want {
+		h.Fatalf("sandbox is %s, want %s", sandbox.GetObservedState(), want)
+	}
+	return sandbox
+}
+
+// read returns the sandbox.
+func (h *endRunTest) read() *s4wave_sandbox.Sandbox {
+	// Look it up in the live World.
+	h.Helper()
+	sandbox, err := world.LookupObjectBody[s4wave_sandbox.Sandbox](h.Context(), h.tb.WorldState, endRunKey)
+	if err != nil {
+		h.Fatal(err)
+	}
+	return sandbox
+}
+
+// counts requires rt to have been started, restored and stopped so often.
+func (h *endRunTest) counts(rt *fakeSandboxRuntime, starts, restores, stops int) {
+	// Compare every counter at once.
+	h.Helper()
+	rt.mtx.Lock()
+	defer rt.mtx.Unlock()
+	if rt.starts != starts || rt.restores != restores || rt.stops != stops {
+		h.Fatalf("starts=%d restores=%d stops=%d, want %d, %d, %d", rt.starts, rt.restores, rt.stops, starts, restores, stops)
+	}
+}
+
+// TestRequestAfterFailedStop asks for something else after a stop failed. The
+// stop must finish first, since the runtime is half gone.
+func TestRequestAfterFailedStop(t *testing.T) {
+	for _, tc := range []struct {
+		request, want    s4wave_sandbox.SandboxLifecycleState
+		starts, restores int
+	}{
+		{stateBooting, stateRunning, 2, 0},
+		{stateRestoring, stateRunning, 1, 1},
+		{stateSnapshotting, stateDormant, 1, 0},
+	} {
+		t.Run(tc.request.String(), func(t *testing.T) {
+			// Fail the stop.
+			h, rt := newEndRunTest(t), &fakeSandboxRuntime{}
+			r := h.device("a", rt)
+			h.request(stateBooting)
+			h.pass(r, false, stateRunning)
+			h.request(stateDormant)
+			rt.failStops(2)
+			if got := h.pass(r, true, stateRunning).GetErrorMessage(); got != stopIncomplete {
+				t.Fatalf("message = %q", got)
+			}
+
+			// Refuse the next request until the stop is done.
+			h.request(tc.request)
+			h.pass(r, true, stateRunning)
+			h.counts(rt, 1, 0, 2)
+			h.pass(r, false, tc.want)
+			h.counts(rt, tc.starts, tc.restores, 3)
+			if rt.snapshots != 0 {
+				t.Fatal("snapshot of a stopped run")
+			}
+		})
+	}
+}
+
+// TestRequestToRunAgain asks to run a sandbox that runs. The live run must
+// answer, once per request, and an exit must still be reported.
+func TestRequestToRunAgain(t *testing.T) {
+	// Ask twice.
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{exit: make(chan int)}
+	r := h.device("a", rt)
+	h.request(stateBooting)
+	first := h.pass(r, false, stateRunning).GetRunGeneration()
+	h.request(stateBooting)
+	requested := h.read().GetRunGeneration()
+	second := h.pass(r, false, stateRunning).GetRunGeneration()
+	if requested <= first || second <= requested {
+		t.Fatalf("generations = %d, %d, %d, want each larger", first, requested, second)
+	}
+	if third := h.pass(r, false, stateRunning).GetRunGeneration(); third != second {
+		t.Fatalf("a pass without a request changed the generation from %d to %d", second, third)
+	}
+
+	// A quick stop and start is answered too.
+	h.request(stateDormant)
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 1, 0, 0)
+
+	// End the run.
+	rt.exit <- 1
+	h.waitObserved(stateFailed)
+	h.counts(rt, 1, 0, 1)
+}
+
+// waitObserved waits until the sandbox is observed in want.
+func (h *endRunTest) waitObserved(want s4wave_sandbox.SandboxLifecycleState) *s4wave_sandbox.Sandbox {
+	// Follow the World.
+	h.Helper()
+	ctx, cancel := context.WithTimeout(h.Context(), 20*time.Second)
+	defer cancel()
+	for {
+		seqno, err := h.tb.WorldState.GetSeqno(ctx)
+		if err != nil {
+			h.Fatal(err)
+		}
+		sandbox := h.read()
+		if sandbox.GetObservedState() == want {
+			return sandbox
+		}
+		if _, err := h.tb.WorldState.WaitSeqno(ctx, seqno+1); err != nil {
+			h.Fatalf("sandbox stays %s, want %s", sandbox.GetObservedState(), want)
+		}
+	}
+}
+
+// TestExitCleanupRetried ends a run whose cleanup fails at first. The reconciler
+// must try again, although the World does not change, and report the exit and the
+// lost writes only then.
+func TestExitCleanupRetried(t *testing.T) {
+	// Run the sandbox and keep it from starting again.
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{exit: make(chan int), lostWrites: "/work: input/output error"}
+	r := h.device("a", rt)
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+
+	// Fail the cleanup in the watcher and in the first pass.
+	rt.failStops(2)
+	stop := startRun(t, r)
+	defer stop()
+	rt.exit <- 1
+	got := h.waitObserved(stateFailed).GetErrorMessage()
+	if !strings.Contains(got, "non-zero") || !strings.Contains(got, rt.lostWrites) {
+		t.Fatalf("message = %q", got)
+	}
+}
+
+// TestOtherDeviceLeavesRunAlone has a second Device see each request for a
+// sandbox that the first one runs.
+func TestOtherDeviceLeavesRunAlone(t *testing.T) {
+	// Run it on the first Device.
+	h, rt, otherRT := newEndRunTest(t), &fakeSandboxRuntime{}, &fakeSandboxRuntime{}
+	r, other := h.device("a", rt), h.device("b", otherRT)
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+	h.pass(other, false, stateRunning)
+
+	// Only the first one can say that it stopped.
+	h.request(stateDormant)
+	h.pass(other, false, stateRunning)
+	h.pass(r, false, stateDormant)
+	h.counts(rt, 1, 0, 1)
+	h.counts(otherRT, 0, 0, 0)
+
+	// Then the other one can run it.
+	h.request(stateBooting)
+	h.pass(other, false, stateRunning)
+	h.counts(otherRT, 1, 0, 0)
+}

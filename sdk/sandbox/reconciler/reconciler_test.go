@@ -53,6 +53,10 @@ type fakeSandboxRuntime struct {
 	attaches int
 	// lastStart is the most recent StartRequest.
 	lastStart *forge_sandbox.StartRequest
+	// exit ends the run that receives from it with the sent status, when non-nil.
+	exit chan int
+	// lostWrites is what each successful Stop reports as lost.
+	lostWrites string
 }
 
 // Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
@@ -79,8 +83,12 @@ func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRe
 			Id:      req.RuntimeID,
 		},
 		Wait: func(ctx context.Context) (int, string, error) {
-			<-ctx.Done()
-			return 0, "", ctx.Err()
+			select {
+			case code := <-f.exit:
+				return code, "", nil
+			case <-ctx.Done():
+				return 0, "", ctx.Err()
+			}
 		},
 	}, nil
 }
@@ -101,7 +109,7 @@ func (f *fakeSandboxRuntime) Stop(ctx context.Context, _ string) (*forge_runtime
 	if shouldFail {
 		return &forge_runtime.CleanupReceipt{}, errors.New("unmount root: device or resource busy")
 	}
-	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
+	return &forge_runtime.CleanupReceipt{RuntimeStopped: true, LostWrites: f.lostWrites}, nil
 }
 
 // failStops makes the next n Stop calls fail.

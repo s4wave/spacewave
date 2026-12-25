@@ -7,6 +7,7 @@ package s4wave_sandbox_reconciler
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/db/block"
@@ -52,7 +54,9 @@ type managedSandbox struct {
 	backendID string
 	// runtime is the owning SandboxRuntime adapter.
 	runtime forge_sandbox.SandboxRuntime
-	// generation is the fenced run_generation committed for this run.
+	// generation is the run_generation this run was last reported at. A later
+	// request to run a sandbox that runs raises it. Only a reconcile pass writes
+	// it, under Reconciler.mtx.
 	generation uint64
 	// displayCapID is the capability ID registered in SessionRegistry when GUI is active.
 	displayCapID string
@@ -73,6 +77,21 @@ type managedSandbox struct {
 	// cursors holds the Space UnixFS cursors the run reads, released after
 	// the runtime stops.
 	cursors *sandboxCursors
+
+	// ending means the run ended or a stop of it began. The instance stays active
+	// until its runtime stopped, but no request may use it. Guarded by
+	// Reconciler.mtx.
+	ending bool
+	// exit says how a run ended by itself until that is reported. Guarded by
+	// Reconciler.mtx.
+	exit *sandboxExit
+	// stopMtx is held while the runtime stops.
+	stopMtx csync.Mutex
+	// stopped means the runtime stopped and the cursors are released. Guarded by
+	// stopMtx.
+	stopped bool
+	// lostWrites says which writes the run could not store. Guarded by stopMtx.
+	lostWrites string
 }
 
 // Reconciler watches spacewave/sandbox World objects for one linked Forge
@@ -105,7 +124,8 @@ type Reconciler struct {
 	// mounts opens each sandbox's root and mounts.
 	mounts *MountResolver
 
-	// mtx guards deviceKey, active, and failedGen.
+	// mtx guards the fields below up to wakeCh, and the fields of the active
+	// instances that say so.
 	mtx sync.Mutex
 	// deviceKey is the Device object key hosting this Worker.
 	deviceKey string
@@ -114,7 +134,8 @@ type Reconciler struct {
 	// failedGen records the last RunGeneration that failed to start for each
 	// sandbox so unrelated World updates do not tight-loop retries.
 	failedGen map[string]uint64
-	// wakeCh wakes Run when the local Worker declaration changes.
+	// wakeCh wakes Run when the local Worker declaration changes or a run that
+	// ended needs another try to clean up.
 	wakeCh chan struct{}
 }
 
@@ -165,6 +186,11 @@ func (r *Reconciler) NotifyDeclarationChanged() {
 	r.mtx.Lock()
 	clear(r.failedGen)
 	r.mtx.Unlock()
+	r.wake()
+}
+
+// wake has Run start another pass.
+func (r *Reconciler) wake() {
 	select {
 	case r.wakeCh <- struct{}{}:
 	default:
@@ -290,21 +316,19 @@ func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retr
 // The caller cancels Run and waits for it to return first, so that Close sees
 // the instances a cancelled pass could not stop.
 func (r *Reconciler) Close(ctx context.Context) {
-	// Snapshot and clear active instances under the mutex before stopping them.
+	// List the active instances under the mutex.
 	if r == nil {
 		return
 	}
 	r.mtx.Lock()
-	instances := make([]*managedSandbox, 0, len(r.active))
-	for key, inst := range r.active {
-		instances = append(instances, inst)
-		delete(r.active, key)
-	}
+	instances := slices.Collect(maps.Values(r.active))
 	r.mtx.Unlock()
 
-	// Tear down every previously active sandbox instance outside the lock.
+	// Stop each of them outside the lock.
 	for _, inst := range instances {
-		r.teardownInstance(ctx, inst)
+		if err := r.stopInstance(ctx, inst); err != nil {
+			r.le.WithError(err).Warn("sandbox left running")
+		}
 	}
 }
 
@@ -362,15 +386,14 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 		live[key] = sb
 	}
 
-	// Take the deleted instances out of active, so watchExit leaves them to
-	// this pass, and forget the start failures of deleted objects.
+	// Find the instances of deleted objects, and forget the start failures of
+	// those objects.
 	var deleted []*managedSandbox
 	r.mtx.Lock()
 	for key, inst := range r.active {
 		sb, ok := live[key]
 		if !ok || (sb != nil && !sb.GetCreatedAt().EqualVT(inst.createdAt)) {
 			deleted = append(deleted, inst)
-			delete(r.active, key)
 		}
 	}
 	for key := range r.failedGen {
@@ -380,15 +403,12 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 	}
 	r.mtx.Unlock()
 
-	// Stop them outside the lock and keep the ones that did not stop, also when
-	// ctx was cancelled, since Close stops only the instances in active.
+	// Stop them outside the lock.
 	var running []string
 	for _, inst := range deleted {
 		r.le.WithField("sandbox", inst.objectKey).Info("stopping sandbox whose object was deleted")
-		if !r.teardownInstance(ctx, inst) {
-			r.mtx.Lock()
-			r.active[inst.objectKey] = inst
-			r.mtx.Unlock()
+		if err := r.stopInstance(ctx, inst); err != nil {
+			r.le.WithError(err).Warn("stop of deleted sandbox incomplete")
 			running = append(running, inst.objectKey)
 		}
 	}
@@ -406,6 +426,7 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 	observed := sb.GetObservedState()
 	r.mtx.Lock()
 	inst := r.active[objKey]
+	ending := inst != nil && inst.ending
 	r.mtx.Unlock()
 
 	// Leave the object alone while the instance of a deleted object with the same
@@ -414,10 +435,22 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 		return nil
 	}
 
+	// Finish the end of a run before anything else uses its files. A stop request
+	// does the same below and reports it.
+	if ending && desired != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
+		if replaced, err := r.finishRun(ctx, sb, inst); err != nil || !replaced {
+			return err
+		}
+		inst = nil
+	}
+
 	// Dispatch the requested lifecycle transition.
 	switch desired {
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING:
-		if inst == nil && !r.isHostedByOtherDevice(sb, observed) && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
+		if inst != nil {
+			return r.keepRunning(ctx, sb, inst)
+		}
+		if !r.isHostedByOtherDevice(sb, observed) && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
 			r.startSandbox(ctx, objKey, sb)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
@@ -549,8 +582,8 @@ func (r *Reconciler) clearFailedGeneration(objKey string) {
 	r.mtx.Unlock()
 }
 
-// isHostedByOtherDevice reports whether sb is already observed RUNNING on a
-// different Device so other Workers in the Space do not boot a duplicate.
+// isHostedByOtherDevice reports whether a different Device boots or runs sb, so
+// other Workers in the Space neither boot a duplicate nor report it stopped.
 func (r *Reconciler) isHostedByOtherDevice(
 	sb *s4wave_sandbox.Sandbox,
 	observed s4wave_sandbox.SandboxLifecycleState,
@@ -558,8 +591,9 @@ func (r *Reconciler) isHostedByOtherDevice(
 	// Only defer when another Device is explicitly recorded as hosting the live run.
 	owner := sb.GetDeviceKey()
 	self := r.currentDeviceKey()
-	return observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING &&
-		owner != "" && self != "" && owner != self
+	live := observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING ||
+		observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING
+	return live && owner != "" && self != "" && owner != self
 }
 
 // isUnsupportedHostBackend reports whether err indicates this host cannot run
@@ -592,7 +626,7 @@ func (r *Reconciler) isUnsupportedHostBackend(sb *s4wave_sandbox.Sandbox, err er
 // returns an error, and restores nothing, when the current run does not stop.
 func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, existing *managedSandbox) error {
 	// Stop any currently running instance before restoring from checkpoint.
-	if err := r.stopActive(ctx, objKey, existing); err != nil {
+	if err := r.stopInstance(ctx, existing); err != nil {
 		return err
 	}
 
@@ -932,154 +966,8 @@ func (r *Reconciler) snapshotSandbox(ctx context.Context, objKey string, sb *s4w
 	)
 }
 
-// stopActive stops the active instance inst of objKey, or does nothing for nil.
-// An instance that does not stop stays active and is an error, because the next
-// run would share its files with it.
-func (r *Reconciler) stopActive(ctx context.Context, objKey string, inst *managedSandbox) error {
-	// Take the instance out of active, so watchExit leaves it to this stop.
-	if inst == nil {
-		return nil
-	}
-	r.mtx.Lock()
-	delete(r.active, objKey)
-	r.mtx.Unlock()
-	if r.teardownInstance(ctx, inst) {
-		return nil
-	}
-
-	// Keep it for the next pass.
-	r.mtx.Lock()
-	r.active[objKey] = inst
-	r.mtx.Unlock()
-	return errors.Errorf("sandbox did not stop: %s", objKey)
-}
-
-// stopSandbox stops a running sandbox, releases its display, and commits DORMANT
-// once it stopped.
-func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) error {
-	// Tear down the sandbox instance.
-	backendID := sb.GetBackendId()
-	if inst != nil {
-		backendID = inst.backendID
-	}
-	if err := r.stopActive(ctx, objKey, inst); err != nil {
-		return err
-	}
-
-	// Answer the stop request, which has a newer generation than the instance it
-	// stopped. The World drops a report of an older generation.
-	r.commitObservation(
-		ctx, objKey, sb.GetRunGeneration(),
-		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
-		backendID, sb.GetActiveCheckpointKey(), "", "",
-	)
-	return nil
-}
-
-// watchExit observes unexpected sandbox termination and commits FAILED.
-func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait func(context.Context) (int, string, error)) {
-	// Wait for process exit or intentional stop cancellation.
-	code, _, err := wait(ctx)
-	if ctx.Err() != nil {
-		return
-	}
-
-	// Remove the exited instance if it is still the active run for this object.
-	r.mtx.Lock()
-	current := r.active[inst.objectKey]
-	if current != inst {
-		r.mtx.Unlock()
-		return
-	}
-	delete(r.active, inst.objectKey)
-	r.mtx.Unlock()
-
-	// Tear down any attached virtual display and stream handlers and record the exit state.
-	if inst.releaseTerminal != nil {
-		inst.releaseTerminal()
-	}
-	if inst.releaseCommands != nil {
-		inst.releaseCommands()
-	}
-	if inst.releaseGuest != nil {
-		inst.releaseGuest()
-	}
-	if inst.releaseDisplay != nil {
-		inst.releaseDisplay()
-	}
-	if inst.closeAttach != nil {
-		_ = inst.closeAttach()
-	}
-
-	// Let the runtime clean up the exited instance before releasing the cursors
-	// it read.
-	stopCtx := context.WithoutCancel(ctx)
-	r.stopRuntime(stopCtx, inst)
-	msg := ""
-	if err != nil {
-		msg = err.Error()
-	} else if code != 0 {
-		msg = "sandbox exited with non-zero status"
-	}
-	state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT
-	if msg != "" {
-		state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
-	}
-	r.commitObservation(stopCtx, inst.objectKey, inst.generation, state, inst.backendID, "", "", msg)
-}
-
-// teardownInstance cancels exit watching, unregisters any display, and stops
-// the backend runtime. It reports whether the runtime stopped. The caller owns
-// inst, and may call again to retry the stop.
-func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox) bool {
-	// Stop watching for the exit and serving streams.
-	if inst == nil {
-		return true
-	}
-	if inst.stopWatch != nil {
-		inst.stopWatch()
-	}
-	if inst.releaseTerminal != nil {
-		inst.releaseTerminal()
-	}
-	if inst.releaseCommands != nil {
-		inst.releaseCommands()
-	}
-	if inst.releaseGuest != nil {
-		inst.releaseGuest()
-	}
-
-	// Tear down any virtual display attachment.
-	if inst.releaseDisplay != nil {
-		inst.releaseDisplay()
-	}
-	if inst.closeAttach != nil {
-		_ = inst.closeAttach()
-	}
-
-	// Release each of them once, then stop the runtime.
-	inst.stopWatch, inst.releaseTerminal, inst.releaseCommands, inst.releaseGuest = nil, nil, nil, nil
-	inst.releaseDisplay, inst.closeAttach = nil, nil
-	return r.stopRuntime(ctx, inst)
-}
-
-// stopRuntime stops inst's runtime and releases its cursors once the runtime
-// confirms it stopped. A failed stop may leave mounts serving the cursors, so
-// they stay open rather than being released underneath a live mount. It reports
-// whether the runtime stopped.
-func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) bool {
-	if inst.runtime != nil {
-		receipt, err := inst.runtime.Stop(ctx, inst.runtimeID)
-		if err != nil || !receipt.GetRuntimeStopped() {
-			r.le.WithError(err).WithField("sandbox", inst.objectKey).Warn("sandbox runtime stop incomplete; keeping its cursors open")
-			return false
-		}
-	}
-	inst.cursors.release()
-	return true
-}
-
-// commitObservation applies RecordSandboxObservationOp for objKey.
+// commitObservation applies RecordSandboxObservationOp for objKey and logs a
+// failure.
 func (r *Reconciler) commitObservation(
 	ctx context.Context,
 	objKey string,
@@ -1087,6 +975,20 @@ func (r *Reconciler) commitObservation(
 	observed s4wave_sandbox.SandboxLifecycleState,
 	backendID, checkpointKey, displayObjKey, errMsg string,
 ) {
+	err := r.recordObservation(ctx, objKey, gen, observed, backendID, checkpointKey, displayObjKey, errMsg)
+	if err != nil && ctx.Err() == nil {
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("commit sandbox observation failed")
+	}
+}
+
+// recordObservation applies RecordSandboxObservationOp for objKey.
+func (r *Reconciler) recordObservation(
+	ctx context.Context,
+	objKey string,
+	gen uint64,
+	observed s4wave_sandbox.SandboxLifecycleState,
+	backendID, checkpointKey, displayObjKey, errMsg string,
+) error {
 	// Populate the observation op and commit it to the Space World.
 	op := s4wave_sandbox.NewRecordSandboxObservationOp(objKey, gen, observed, time.Now().UTC())
 	op.BackendId = backendID
@@ -1094,9 +996,8 @@ func (r *Reconciler) commitObservation(
 	op.ActiveCheckpointKey = checkpointKey
 	op.DisplayObjectKey = displayObjKey
 	op.ErrorMessage = errMsg
-	if _, _, err := world.NewEngineWorldState(r.engine, true).ApplyWorldOp(ctx, op, r.peerID); err != nil && ctx.Err() == nil {
-		r.le.WithError(err).WithField("sandbox", objKey).Warn("commit sandbox observation failed")
-	}
+	_, _, err := world.NewEngineWorldState(r.engine, true).ApplyWorldOp(ctx, op, r.peerID)
+	return err
 }
 
 // sanitizeSandboxRuntimeID builds a deterministic, filename-safe runtime ID for
