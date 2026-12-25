@@ -11,6 +11,7 @@ import (
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/session"
 	session_lock "github.com/s4wave/spacewave/core/session/lock"
+	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/kvtx/hashmap"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/envelope"
@@ -124,6 +125,28 @@ func assertNoUnlock(t *testing.T, env *envelope.Envelope, priv bifrost_crypto.Pr
 	}
 }
 
+// readTestEnvelope reads the recovery envelope of Session "sess-1".
+func readTestEnvelope(t *testing.T, store kvtx.Store) *envelope.Envelope {
+	// Read the stored bytes.
+	t.Helper()
+	tx, err := store.NewTransaction(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	data, _, err := tx.Get(t.Context(), session_lock.MakeKey("sess-1", session_lock.SuffixEnvelope))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Decode the envelope.
+	env := &envelope.Envelope{}
+	if err := env.UnmarshalVT(data); err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
 // TestRewrapSessionEnvelopeEveryTime checks that each change of the account's
 // sign-in keys reseals a mounted Session for the new key, and that a canceled
 // rewrap does not report success.
@@ -157,21 +180,37 @@ func TestRewrapSessionEnvelopeEveryTime(t *testing.T) {
 		if err := acc.RewrapSessionEnvelope(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		tx, err := store.NewTransaction(t.Context(), false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _, err := tx.Get(t.Context(), session_lock.MakeKey("sess-1", session_lock.SuffixEnvelope))
-		tx.Discard()
-		if err != nil {
-			t.Fatal(err)
-		}
-		env := &envelope.Envelope{}
-		if err := env.UnmarshalVT(data); err != nil {
-			t.Fatal(err)
-		}
-		assertUnlock(t, env, entity, sessPEM, "new sign-in key")
+		assertUnlock(t, readTestEnvelope(t, store), entity, sessPEM, "new sign-in key")
 	}
+
+	// Lock the Session while it is resealed. The envelope must keep a usable
+	// key, and later rewraps must leave it alone.
+	entity, entityID := generateTestKeypair(t)
+	acc.accountBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		acc.state.info = &api.AccountStateResponse{Keypairs: []*session.EntityKeypair{{PeerId: entityID.String()}}}
+	})
+	if err := acc.RewrapSessionEnvelope(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := tkr.sessionProm.Await(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := make(chan struct{})
+	go func() {
+		defer close(locked)
+		sess.revokeCredential()
+	}()
+	for range 20 {
+		if err := acc.RewrapSessionEnvelope(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-locked
+	if err := acc.RewrapSessionEnvelope(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertUnlock(t, readTestEnvelope(t, store), entity, sessPEM, "sign-in key after a lock")
 
 	// Refuse to report a canceled rewrap as done.
 	ctx, cancel := context.WithCancel(t.Context())

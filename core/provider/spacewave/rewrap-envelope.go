@@ -29,7 +29,12 @@ const envelopeContext = "spacewave session envelope v1"
 // Skipped silently when the session is locked (privkey not in memory) or
 // when no entity keypairs are available.
 func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context) error {
-	// Find an active, unlocked session.
+	// Refuse a canceled rewrap, also when there is nothing to skip.
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+
+	// Visit the Session trackers that already have a mounted Session.
 	entries := a.sessions.GetKeysWithData()
 	for _, entry := range entries {
 		tkr := entry.Data
@@ -49,11 +54,7 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context) error {
 			continue
 		}
 
-		// Session must be unlocked.
-		if sess.sessionPriv == nil {
-			continue
-		}
-
+		// Replace the unlocked Session's envelope with the current keypairs.
 		if err := a.rewrapForSession(ctx, sess, tkr.id); err != nil {
 			return err
 		}
@@ -61,12 +62,31 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context) error {
 	return nil
 }
 
-// rewrapForSession builds and writes a Shamir envelope for a single session.
+// marshalIdentity returns the PEM of the Session's private key, or nil when the
+// Session is locked or closing. It reads the key under the lock that revokeCredential
+// clears it under. The caller scrubs it.
+func (s *Session) marshalIdentity() (privPEM []byte, err error) {
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if s.sessionPriv != nil {
+			privPEM, err = keypem.MarshalPrivKeyPem(s.sessionPriv)
+		}
+	})
+	if errors.Is(err, ErrSigningUnavailable) {
+		return nil, nil
+	}
+	return privPEM, err
+}
+
+// rewrapForSession builds and writes a Shamir envelope for a single session. It
+// leaves the envelope of a locked session alone.
 func (a *ProviderAccount) rewrapForSession(ctx context.Context, sess *Session, sessionID string) error {
 	// Marshal session private key to PEM (the payload to protect).
-	privPEM, err := keypem.MarshalPrivKeyPem(sess.sessionPriv)
+	privPEM, err := sess.marshalIdentity()
 	if err != nil {
 		return errors.Wrap(err, "marshal session privkey PEM")
+	}
+	if privPEM == nil {
+		return nil
 	}
 	defer scrub.Scrub(privPEM)
 

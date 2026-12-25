@@ -43,6 +43,18 @@ func TestRewrapSessionEnvelopeEveryTime(t *testing.T) {
 		}
 	}
 
+	// Wait for a lock in progress, which wipes the keys in place.
+	release, err := sess.lockTransition.Lock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancelWait := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancelWait()
+	if err := account.RewrapSessionEnvelope(waitCtx, nil); err == nil {
+		t.Fatal("read the keys of a Session while it was locking")
+	}
+	release()
+
 	// Refuse to report a canceled rewrap as done.
 	canceled, cancelNow := context.WithCancel(ctx)
 	cancelNow()

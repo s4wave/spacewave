@@ -64,6 +64,11 @@ const envelopeContext = "local session envelope v1"
 // Skipped silently when the session is locked (privkey not in memory) or
 // when no entity keypairs are available.
 func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context, keypairs []*session.EntityKeypair) error {
+	// Refuse a canceled rewrap, also when there is nothing to skip.
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+
 	// Visit the Session trackers that already have a mounted Session.
 	entries := a.sessions.GetKeysWithData()
 	for _, entry := range entries {
@@ -84,11 +89,6 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context, keypairs []
 			continue
 		}
 
-		// Leave locked Sessions' existing envelopes alone.
-		if sess.sessionPriv == nil {
-			continue
-		}
-
 		// Replace the unlocked Session's envelope with the current keypairs.
 		if err := sess.rewrapEnvelope(ctx, tkr.id, keypairs); err != nil {
 			return err
@@ -97,12 +97,34 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context, keypairs []
 	return nil
 }
 
-// rewrapEnvelope builds and writes the Session's Shamir envelope.
+// marshalIdentity returns the PEM of the Session's private identity, or nil when
+// the Session is locked. It holds lockTransition, under which LockSession wipes
+// the keys in place, so it never returns a wiped key. The caller scrubs it.
+func (s *Session) marshalIdentity(ctx context.Context) ([]byte, error) {
+	// Exclude a lock in progress.
+	release, err := s.lockTransition.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	// Copy the keys of an unlocked Session.
+	if s.sessionPriv == nil {
+		return nil, nil
+	}
+	return keypem.MarshalIdentityPem(s.sessionPriv, s.sessionKemPriv, s.sessionBundle)
+}
+
+// rewrapEnvelope builds and writes the Session's Shamir envelope. It leaves the
+// envelope of a locked Session alone.
 func (s *Session) rewrapEnvelope(ctx context.Context, sessionID string, keypairs []*session.EntityKeypair) error {
 	// Scrub the serialized Session identity when the rewrap returns.
-	privPEM, err := keypem.MarshalIdentityPem(s.sessionPriv, s.sessionKemPriv, s.sessionBundle)
+	privPEM, err := s.marshalIdentity(ctx)
 	if err != nil {
 		return errors.Wrap(err, "marshal session privkey PEM")
+	}
+	if privPEM == nil {
+		return nil
 	}
 	defer scrub.Scrub(privPEM)
 

@@ -139,6 +139,9 @@ func (a *ProviderAccount) accountFetcher(ctx context.Context) error {
 				le.Debug("keypairs changed, rewrapping session envelope")
 				if err := a.RewrapSessionEnvelope(ctx); err != nil {
 					le.WithError(err).Warn("failed to rewrap session envelope after keypair change")
+
+					// Rewrap again at the next fetch.
+					prevKeypairs = nil
 				}
 			}
 		}
