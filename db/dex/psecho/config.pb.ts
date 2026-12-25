@@ -2,7 +2,6 @@
 // @generated from file github.com/s4wave/spacewave/db/dex/psecho/config.proto (package psecho, syntax proto3)
 /* eslint-disable */
 
-import { Backoff } from '@go/github.com/aperturerobotics/util/backoff/backoff.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
@@ -48,10 +47,6 @@ export interface Config {
    * Default: 1024 (1KB).
    */
   chunkSize?: number
-  /**
-   * SyncBackoff configures retry backoff for failed peer streams.
-   */
-  syncBackoff?: Backoff
 }
 
 export const Config: MessageType<Config> =
@@ -64,5 +59,4 @@ export const Config: MessageType<Config> =
     [6, 'publish_debounce_ms', 13],
     [7, 'max_block_size', 4],
     [8, 'chunk_size', 13],
-    [9, 'sync_backoff', 11, 0, Backoff.codec],
   ])

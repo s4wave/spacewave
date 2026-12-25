@@ -2885,7 +2885,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/dex/psecho": {
-          "hash": "a15e74babc5eec73614591766b5a2a7a94b3d955cdbf8338cb52aa227210cd90",
+          "hash": "64e7faf7a1fe38a1c6ed6b115351ee058da37aad7445bbb6d339ea2e14d77b7e",
           "generatedFiles": [
             "db/dex/psecho/config.pb.go",
             "db/dex/psecho/config.pb.ts",

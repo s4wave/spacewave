@@ -112,12 +112,13 @@ func TestReannouncedWantSentOnce(t *testing.T) {
 	for range 20 {
 		c.queueSends(pid, refs)
 	}
-	if len(rp.sendQueue) != 2 || c.outgoing[pid] != 2 {
-		t.Fatalf("queued %d refs on %d streams, want 2 on 2", len(rp.sendQueue), c.outgoing[pid])
+	if len(rp.sendQueue) != 2 || len(c.outgoing[pid]) != 2 {
+		t.Fatalf("queued %d refs on %d streams, want 2 on 2", len(rp.sendQueue), len(c.outgoing[pid]))
 	}
 
 	// A ref being sent is not queued again until the send ends.
-	first, state := c.nextSend(pid)
+	streams := []sessionKey{{PeerID: pid, Nonce: 1}, {PeerID: pid, Nonce: 2}}
+	first, state := c.nextSend(streams[0])
 	if first != refs[0] || state != rp {
 		t.Fatalf("took %v, want the first ref", first)
 	}
@@ -132,13 +133,13 @@ func TestReannouncedWantSentOnce(t *testing.T) {
 	}
 
 	// Each stream returns its place when it finds the queue empty.
-	for range 2 {
-		if ref, _ := c.nextSend(pid); ref == nil {
+	for _, key := range streams {
+		if ref, _ := c.nextSend(key); ref == nil {
 			t.Fatal("queued ref was not taken")
 		}
 	}
-	for range 2 {
-		if ref, _ := c.nextSend(pid); ref != nil {
+	for _, key := range streams {
+		if ref, _ := c.nextSend(key); ref != nil {
 			t.Fatal("empty queue returned a ref")
 		}
 	}

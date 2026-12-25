@@ -142,14 +142,13 @@ func (c *Controller) runIncomingStream(ctx context.Context, key sessionKey) erro
 
 // deliver hands a received block to the lookups waiting for it and reports
 // whether any was. It wakes only those lookups and removes the block from the
-// want list, which the next announcement reflects. data is not nil, even for
-// an empty block.
+// want list, which the next announcement reflects.
 func (c *Controller) deliver(ref *block.BlockRef, data []byte) bool {
 	var wanted bool
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		w := c.wants[ref.MarshalString()]
-		if w != nil && w.data == nil {
-			w.data, wanted = data, true
+		if w != nil && !w.done {
+			w.data, w.done, wanted = data, true, true
 			close(w.received)
 		}
 	})
@@ -194,7 +193,7 @@ func (c *Controller) runOutgoingStream(ctx context.Context, key sessionKey) erro
 		}
 
 		// Take the next ref from the send queue.
-		ref, rp := c.nextSend(key.PeerID)
+		ref, rp := c.nextSend(key)
 		if ref == nil {
 			le.Debug("send queue empty, closing outgoing stream")
 			return nil

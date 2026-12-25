@@ -43,10 +43,11 @@ type want struct {
 	// waiters counts the lookups waiting for the block. The last to leave
 	// removes the want.
 	waiters int
-	// received is closed once data is set.
+	// received is closed once done is set.
 	received chan struct{}
-	// data is the block once a peer sent it. The received block leaves the
-	// published want list. It never changes after received is closed.
+	// done is set with data once a peer sent the block, which takes the want
+	// off the published list. Neither changes after that.
+	done bool
 	data []byte
 }
 
@@ -55,7 +56,7 @@ type want struct {
 func (c *Controller) wantListLocked() map[string]*block.BlockRef {
 	refs := make(map[string]*block.BlockRef, len(c.wants))
 	for refStr, w := range c.wants {
-		if w.data == nil {
+		if !w.done {
 			refs[refStr] = w.ref
 		}
 	}
@@ -91,12 +92,29 @@ func (p *remotePeerState) enqueue(refs []*block.BlockRef) int {
 // dequeue takes the oldest queued ref, or nil when none is queued. Call sent
 // when done with it. The caller holds bcast.
 func (p *remotePeerState) dequeue() *block.BlockRef {
+	// Report an empty queue.
 	if len(p.sendQueue) == 0 {
 		return nil
 	}
+
+	// Take the ref out of the backing array, and drop the array once drained,
+	// so neither retains a ref already sent.
 	ref := p.sendQueue[0]
+	p.sendQueue[0] = nil
 	p.sendQueue = p.sendQueue[1:]
+	if len(p.sendQueue) == 0 {
+		p.sendQueue = nil
+	}
 	return ref
+}
+
+// dropQueue forgets the queued refs so a later want queues them again. Refs
+// being sent stay marked. The caller holds bcast.
+func (p *remotePeerState) dropQueue() {
+	for _, ref := range p.sendQueue {
+		delete(p.sending, ref.MarshalString())
+	}
+	p.sendQueue = nil
 }
 
 // sent lets a later want for ref queue it again. The caller holds bcast.
@@ -117,10 +135,11 @@ type Controller struct {
 	wants       map[string]*want
 	remotePeers map[peer.ID]*remotePeerState
 	incoming    map[sessionKey]link.MountedStream
-	// outgoing counts the outgoing streams of each peer. A stream leaves the
-	// count in the step that finds its peer's queue empty, so a ref queued
-	// later always finds a stream that will take it or room to start one.
-	outgoing  map[peer.ID]uint32
+	// outgoing holds the nonces of each peer's outgoing streams. A stream
+	// leaves it in the step that finds its peer's queue empty, or when it exits
+	// early. The last to leave takes the queue with it, so a queued ref always
+	// has a stream that will take it.
+	outgoing  map[peer.ID]map[uint64]struct{}
 	nextNonce uint64
 
 	// peerID is set during Execute.
@@ -139,11 +158,12 @@ func NewController(le *logrus.Entry, b bus.Bus, cc *Config) (*Controller, error)
 		wants:       make(map[string]*want),
 		remotePeers: make(map[peer.ID]*remotePeerState),
 		incoming:    make(map[sessionKey]link.MountedStream),
-		outgoing:    make(map[peer.ID]uint32),
+		outgoing:    make(map[peer.ID]map[uint64]struct{}),
 	}
 
-	// Forget each stream once it ends, except an outgoing one that failed,
-	// which keeps its place while it retries.
+	// Forget each stream once it ends, whether or not it failed. A failed
+	// outgoing stream is not retried: the peer announces what it still wants,
+	// and that starts a new one.
 	c.incomingKeyed = keyed.NewKeyed(
 		c.buildIncomingRoutine,
 		keyed.WithExitLogger[sessionKey, struct{}](le),
@@ -154,11 +174,11 @@ func NewController(le *logrus.Entry, b bus.Bus, cc *Config) (*Controller, error)
 	c.outgoingKeyed = keyed.NewKeyed(
 		c.buildOutgoingRoutine,
 		keyed.WithExitLogger[sessionKey, struct{}](le),
-		keyed.WithRetry[sessionKey, struct{}](cc.GetSyncBackoff()),
-		keyed.WithExitCb(func(key sessionKey, _ keyed.Routine, _ struct{}, err error) {
-			if err == nil {
-				c.outgoingKeyed.RemoveKey(key)
-			}
+		keyed.WithExitCb(func(key sessionKey, _ keyed.Routine, _ struct{}, _ error) {
+			c.outgoingKeyed.RemoveKey(key)
+			c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+				c.releaseOutgoingLocked(key)
+			})
 		}),
 	)
 	return c, nil
@@ -408,7 +428,9 @@ func (c *Controller) checkAndQueueBlocks(ctx context.Context, pid peer.ID) {
 // queueSends queues refs for a peer and starts a stream for each ref it
 // queued, up to the peer's stream limit.
 func (c *Controller) queueSends(pid peer.ID, refs []*block.BlockRef) {
-	maxStreams := c.cc.GetMaxConcurrentStreamsOrDefault()
+	// Queue the refs and reserve a place for each stream to start.
+	maxStreams := int(c.cc.GetMaxConcurrentStreamsOrDefault())
+	var starts []sessionKey
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Skip a peer that no longer wants anything.
 		rp, ok := c.remotePeers[pid]
@@ -416,38 +438,65 @@ func (c *Controller) queueSends(pid peer.ID, refs []*block.BlockRef) {
 			return
 		}
 
-		// Start streams while the peer has room; running ones take the rest.
+		// Reserve places while the peer has room; running streams take the rest.
 		for range rp.enqueue(refs) {
-			if c.outgoing[pid] >= maxStreams {
+			streams := c.outgoing[pid]
+			if len(streams) >= maxStreams {
 				return
 			}
-			c.outgoing[pid]++
+			if streams == nil {
+				streams = make(map[uint64]struct{}, 1)
+				c.outgoing[pid] = streams
+			}
 			c.nextNonce++
-			c.outgoingKeyed.SetKey(sessionKey{PeerID: pid, Nonce: c.nextNonce}, true)
+			streams[c.nextNonce] = struct{}{}
+			starts = append(starts, sessionKey{PeerID: pid, Nonce: c.nextNonce})
 		}
 	})
+
+	// Start the streams without holding bcast.
+	for _, key := range starts {
+		c.outgoingKeyed.SetKey(key, true)
+	}
 }
 
-// nextSend takes the next ref queued for a peer and the state to report it
-// sent to. With none queued it returns nil and ends the calling stream's place
-// in outgoing.
-func (c *Controller) nextSend(pid peer.ID) (ref *block.BlockRef, rp *remotePeerState) {
+// nextSend takes the next ref queued for the stream's peer and the state to
+// report it sent to. With none queued it returns nil and ends the stream's
+// place in outgoing.
+func (c *Controller) nextSend(key sessionKey) (ref *block.BlockRef, rp *remotePeerState) {
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Take the oldest queued ref.
-		if rp = c.remotePeers[pid]; rp != nil {
+		if rp = c.remotePeers[key.PeerID]; rp != nil {
 			ref = rp.dequeue()
 		}
-		if ref != nil {
-			return
-		}
-
-		// End the stream's place.
-		c.outgoing[pid]--
-		if c.outgoing[pid] == 0 {
-			delete(c.outgoing, pid)
+		if ref == nil {
+			c.releaseOutgoingLocked(key)
 		}
 	})
 	return ref, rp
+}
+
+// releaseOutgoingLocked ends a stream's place in outgoing, once however often
+// it is called. When the peer's last stream leaves refs queued, it drops them
+// so the peer's next announcement queues them on new streams. The caller holds
+// bcast.
+func (c *Controller) releaseOutgoingLocked(key sessionKey) {
+	// Skip a stream that already left.
+	streams := c.outgoing[key.PeerID]
+	if _, ok := streams[key.Nonce]; !ok {
+		return
+	}
+
+	// Leave the queue to the peer's other streams, if any.
+	delete(streams, key.Nonce)
+	if len(streams) != 0 {
+		return
+	}
+
+	// Drop the queue that no stream is left to take.
+	delete(c.outgoing, key.PeerID)
+	if rp := c.remotePeers[key.PeerID]; rp != nil {
+		rp.dropQueue()
+	}
 }
 
 // GetControllerInfo returns information about the controller.

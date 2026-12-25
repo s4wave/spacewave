@@ -1,10 +1,13 @@
 syntax = "proto3";
 package psecho;
 
-import "github.com/aperturerobotics/util/backoff/backoff.proto";
-
 // Config configures the pub-sub DEX controller.
 message Config {
+  // 9 was the retry backoff of failed peer streams. A peer's next
+  // announcement replaces that retry.
+  reserved 9;
+  reserved "sync_backoff";
+
   // BucketId is the bucket to exchange blocks for.
   string bucket_id = 1;
   // PubsubChannelId is the pub-sub channel for want-list gossip.
@@ -25,6 +28,4 @@ message Config {
   // ChunkSize is the chunk size in bytes for block transfer.
   // Default: 1024 (1KB).
   uint32 chunk_size = 8;
-  // SyncBackoff configures retry backoff for failed peer streams.
-  .backoff.Backoff sync_backoff = 9;
 }
