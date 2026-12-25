@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -69,15 +70,16 @@ func (m *manifest) overlapping(level uint8, lo, hi []byte) []runMeta {
 // into an ever larger level 1 that never moved down. A run holding the file's
 // top chunk goes first when free chunks sit below it, so the end can fall.
 // Level 0 runs overlap and are read newest first, so one of them never moves
-// down alone: a level 0 run at the top takes the whole level with it.
-func pickMerge(m *manifest) (mergePick, bool) {
+// down alone: a level 0 run at the top takes the whole level with it. With fold
+// set, a level 0 too small to be worth rewriting level 1 merges within itself.
+func pickMerge(m *manifest, fold bool) (mergePick, bool) {
 	// Prefer the run at the top of a file when free space below it can hold
 	// the merged outputs, manifest, and log headroom without extending the
 	// file.
 	sizes := m.levelBytes()
 	if top, ok := m.topRun(); ok {
 		topChunk := m.table.end() - 1
-		if pick, fits := m.pickTopRun(top, topChunk, sizes); fits {
+		if pick, fits := m.pickTopRun(top, topChunk, sizes, fold); fits {
 			return pick, true
 		}
 	}
@@ -97,7 +99,11 @@ func pickMerge(m *manifest) (mergePick, bool) {
 	}
 	switch {
 	case bestLevel == 0:
-		return m.pickLevel0(len(sizes)), true
+		pick := m.pickLevel0(len(sizes))
+		if fold && m.foldsLevel0(pick) {
+			return m.pickFold(), true
+		}
+		return pick, true
 	case bestLevel < 0:
 		return m.pickBloatMerge(sizes)
 	}
@@ -240,18 +246,57 @@ func (m *manifest) pickLevel0(levels int) mergePick {
 	return mergePick{inputs: inputs, level: 1, bottom: m.bottomForRange(1, inputs, levels)}
 }
 
+// foldsLevel0 reports whether level 0 should merge within itself instead of by
+// down, the merge of the whole level into level 1. It should while level 0
+// holds less than one full run, which bounds what a fold writes to one run, and
+// less than the level 1 runs down would rewrite. A flush writes a few chunks and
+// level 1 may hold hundreds, so merging down after every few flushes would
+// write each flushed byte tens of times.
+func (m *manifest) foldsLevel0(down mergePick) bool {
+	var upper, lower int64
+	for _, r := range down.inputs {
+		if r.level == 0 {
+			upper += int64(len(r.chunks)) * chunkSize
+		} else {
+			lower += int64(len(r.chunks)) * chunkSize
+		}
+	}
+	return upper < runTarget && upper < lower
+}
+
+// pickFold returns the merge of the newest level 0 runs into one level 0 run.
+// It takes at least two, then each older run no more than twice the size of
+// those before it, so a byte is rewritten about once per doubling of its run.
+// The output is newer than the runs it leaves, since its id comes from the
+// merge's own record and level 0 reads by id, newest first. It keeps its
+// tombstones, which hide keys in those runs and below. Level 0 must hold at
+// least two runs.
+func (m *manifest) pickFold() mergePick {
+	runs := m.level(0)
+	n, newer := 1, len(runs[0].chunks)
+	for n < len(runs) && (n == 1 || len(runs[n].chunks) <= 2*newer) {
+		newer += len(runs[n].chunks)
+		n++
+	}
+	return mergePick{inputs: runs[:n:n]}
+}
+
 // pickTopRun builds a tail-evacuation merge for top at topChunk when enough
 // free space and log headroom exist strictly below topChunk. Runs at level >= 1
 // are key-disjoint, so relocating top alone at its own level preserves lookup
 // order, avoids pulling in overlapping runs below it, and still drops
 // tombstones when nothing below overlaps it. Level 0 runs overlap and merge
-// whole into level 1. Only the manifest requires contiguous free chunks; run
+// whole, into level 1 or, when fold is set and level 0 is small, into one level
+// 0 run. Only the manifest requires contiguous free chunks; run
 // chunks may scatter across any free chunks strictly below topChunk.
-func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64) (mergePick, bool) {
+func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64, fold bool) (mergePick, bool) {
 	// Build the merge inputs and target level.
 	var pick mergePick
 	if top.level == 0 {
 		pick = m.pickLevel0(len(sizes))
+		if fold && m.foldsLevel0(pick) {
+			pick = mergePick{inputs: slices.Clip(m.level(0))}
+		}
 	} else {
 		inputs := []runMeta{top}
 		pick = mergePick{
@@ -303,7 +348,7 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 	db := s.db
 	st, stripe := db.acquire()
 	defer db.release(st, stripe)
-	pick, ok := pickMerge(st.m)
+	pick, ok := pickMerge(st.m, db.opts.FoldLevel0)
 	if !ok {
 		return nil
 	}

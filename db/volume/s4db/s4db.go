@@ -37,6 +37,11 @@ const partialPagesEnv = "SPACEWAVE_S4DB_PARTIAL_PAGES"
 // longer than a chunk where they are.
 const moveLongValuesEnv = "SPACEWAVE_S4DB_MOVE_LONG_VALUES"
 
+// foldLevel0Env names the environment variable that, set to "1", opens the
+// database with s4db.Options.FoldLevel0, so merges write less. It stays off
+// until it has run on a live Volume.
+const foldLevel0Env = "SPACEWAVE_S4DB_FOLD_LEVEL0"
+
 // ControllerID identifies the s4db volume controller.
 const ControllerID = "hydra/volume/s4db"
 
@@ -108,6 +113,7 @@ func NewVolume(ctx context.Context, le *logrus.Entry, conf *Config) (_ *Volume, 
 
 		WritePartialPages: os.Getenv(partialPagesEnv) == "1",
 		MoveLongValues:    os.Getenv(moveLongValuesEnv) != "0",
+		FoldLevel0:        os.Getenv(foldLevel0Env) == "1",
 	}
 
 	// Open it, converting a file the previous engine wrote in place first,

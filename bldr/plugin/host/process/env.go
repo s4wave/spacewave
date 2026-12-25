@@ -10,8 +10,13 @@ const (
 	// PluginGOMAXPROCSEnv overrides GOMAXPROCS passed to native plugin children when set.
 	PluginGOMAXPROCSEnv = "SPACEWAVE_PLUGIN_GOMAXPROCS"
 
-	defaultPluginGOGC       = "50"
-	defaultPluginGOMEMLIMIT = "768MiB"
+	// defaultPluginGOGC sizes a plugin's heap in normal use.
+	defaultPluginGOGC = "50"
+	// defaultPluginGOMEMLIMIT backs up GOGC when a plugin's heap grows without
+	// bound. Go collects continuously once live memory nears the limit, so it
+	// must exceed the 1.4 GiB heap GOGC allows a 930 MiB live set, the largest
+	// a code index build has reached.
+	defaultPluginGOMEMLIMIT = "1536MiB"
 )
 
 // pluginProcessEnv builds a native plugin child environment from base plus extra.

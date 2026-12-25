@@ -234,7 +234,7 @@ func TestPickTopRunFragmentedNoLivelock(t *testing.T) {
 	m.table.set(16, chunkEntry{kind: chunkFree})
 	m.runs = []runMeta{{id: 16, level: 2, chunks: []uint64{30}, smallest: []byte("a"), largest: []byte("z")}}
 	m.table.set(30, chunkEntry{kind: chunkRun, owner: 16})
-	if _, ok := pickMerge(m); ok {
+	if _, ok := pickMerge(m, false); ok {
 		t.Fatal("pickMerge must not choose a fragmented tail run that would extend the file")
 	}
 
@@ -244,7 +244,7 @@ func TestPickTopRunFragmentedNoLivelock(t *testing.T) {
 	for c := uint64(10); c < 20; c++ {
 		m.table.set(c, chunkEntry{kind: chunkFree})
 	}
-	pick, ok := pickMerge(m)
+	pick, ok := pickMerge(m, false)
 	if !ok {
 		t.Fatal("pickMerge should choose the tail run once contiguous free space fits below it")
 	}
@@ -263,7 +263,7 @@ func TestPickTopRunFragmentedNoLivelock(t *testing.T) {
 		{id: 32, level: 0, chunks: []uint64{2}, smallest: []byte("a"), largest: []byte("z")},
 		{id: 16, level: math.MaxUint8, chunks: []uint64{30}, smallest: []byte("a"), largest: []byte("z")},
 	}
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || pick.level != math.MaxUint8 || len(pick.inputs) != 1 || pick.inputs[0].id != 16 {
 		t.Fatalf("MaxUint8 topRun pick = %+v (ok=%v), want single input id=16 at level 255", pick, ok)
 	}
@@ -307,7 +307,7 @@ func TestPickTopRunScatteredAndSingleLevel(t *testing.T) {
 	// pickMerge must choose only the level-1 tail run at level 1 (not merging
 	// the overlapping level-2 run) and plan scattered run + contiguous manifest
 	// chunks strictly below chunk 49.
-	pick, ok := pickMerge(m)
+	pick, ok := pickMerge(m, false)
 	if !ok {
 		t.Fatal("pickMerge failed on fragmented free space that fits scattered run + contiguous manifest")
 	}
