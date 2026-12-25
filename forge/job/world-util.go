@@ -2,6 +2,8 @@ package forge_job
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
@@ -56,6 +58,7 @@ func EnsureJobHasTask(ctx context.Context, w world.WorldState, jobKey, taskKey s
 
 // CreateJobWithTasks creates a pending Job object in the world.
 //
+// The tasks are created in name order.
 // TasksPeer sets the peer ID to set on the tasks. Can be empty.
 // Placement selects the Worker and authenticated Device peer for every Task.
 func CreateJobWithTasks(
@@ -100,9 +103,12 @@ func CreateJobWithTasks(
 		return objState, rootRef, err
 	}
 
-	// create the tasks & targets & links
-	for taskName, taskTgt := range tasks {
+	// Create the tasks, targets and links in name order. The order decides the
+	// World's root, and an operation that creates a Job must store the same root
+	// each time it is replayed.
+	for _, taskName := range slices.Sorted(maps.Keys(tasks)) {
 		// Create each named Task with its target and Job placement.
+		taskTgt := tasks[taskName]
 		if err := forge_task.ValidateName(taskName); err != nil {
 			world.ReleaseObjectState(objState)
 			return nil, nil, world.NewOpRefusedError(errors.Wrapf(err, "tasks[%s]", taskName))
