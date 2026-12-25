@@ -24,9 +24,9 @@ var procHidden = []string{
 // mountProc mounts the processes of the PID namespace pids at /proc of this
 // thread's root, creating the directory when it is missing. The container's root
 // user is the host's, so the host's controls are read-only and its state is
-// hidden. It needs Linux 6.17, the first that mounts
-// the processes of another namespace.
-func mountProc(pids int) error {
+// hidden, its files behind null, a detached mount of the host's null device. It
+// needs Linux 6.17, the first that mounts the processes of another namespace.
+func mountProc(pids, null int) error {
 	// Make the mount.
 	fs, err := unix.Fsopen("proc", unix.FSOPEN_CLOEXEC)
 	if err != nil {
@@ -54,11 +54,12 @@ func mountProc(pids int) error {
 	if err := unix.MoveMount(mount, "", at.fd, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH); err != nil {
 		return &os.PathError{Op: "attach mount", Path: "/proc", Err: err}
 	}
-	return protectProc()
+	return protectProc(null)
 }
 
-// protectProc makes the host's controls read-only and hides its state.
-func protectProc() error {
+// protectProc makes the host's controls read-only and hides its state, with the
+// detached mount null over each file.
+func protectProc(null int) error {
 	// Mount each control onto itself without write access.
 	const flags = unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC
 	for _, name := range procReadOnly {
@@ -74,7 +75,9 @@ func protectProc() error {
 		}
 	}
 
-	// Cover the rest with an empty directory or file.
+	// Cover the rest with an empty directory or file. The first file takes null
+	// itself, and the others bind that one.
+	covered := ""
 	for _, name := range procHidden {
 		info, err := os.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
@@ -82,8 +85,11 @@ func protectProc() error {
 		}
 		if err == nil && info.IsDir() {
 			err = unix.Mount("tmpfs", name, "tmpfs", unix.MS_RDONLY|flags, "size=0")
+		} else if err == nil && covered == "" {
+			err = unix.MoveMount(null, "", unix.AT_FDCWD, name, unix.MOVE_MOUNT_F_EMPTY_PATH)
+			covered = name
 		} else if err == nil {
-			err = unix.Mount("/dev/null", name, "", unix.MS_BIND, "")
+			err = unix.Mount(covered, name, "", unix.MS_BIND, "")
 		}
 		if err != nil {
 			return &os.PathError{Op: "hide", Path: name, Err: err}

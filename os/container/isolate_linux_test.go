@@ -388,9 +388,51 @@ func runHelperMode(t *testing.T, mode string) {
 		err = moveMounts()
 	case "cache":
 		err = changeCache()
+	case "null":
+		err = checkHiddenFiles()
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// checkHiddenFiles requires the host's null device over each hidden file of /proc.
+func checkHiddenFiles() error {
+	// Look at every one this kernel has.
+	hidden := 0
+	for _, name := range procHidden {
+		var st unix.Stat_t
+		err := unix.Lstat(name, &st)
+		if errors.Is(err, unix.ENOENT) || err == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFCHR || st.Rdev != unix.Mkdev(1, 3) {
+			return errors.New(name + " is not behind the null device")
+		}
+		hidden++
+	}
+	if hidden < 2 {
+		return errors.New("the kernel has too few files to hide")
+	}
+	return nil
+}
+
+// TestHiddenFilesIgnoreMountedDev mounts a directory with a file null over /dev.
+// The files of /proc that show the host must still be behind the host's null
+// device. It needs root and /dev/s4fs.
+func TestHiddenFilesIgnoreMountedDev(t *testing.T) {
+	// Give the container a /dev of the workload's.
+	needContainers(t)
+	dev := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dev, "null"), []byte("workload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := runHelper(t, &ContainerSpec{Name: "null", Mounts: []MountSpec{{Source: dev, Target: "/dev"}}}, "null")
+	if res.ExitCode != 0 {
+		t.Fatalf("exit %d: %s", res.ExitCode, res.Output)
 	}
 }
 

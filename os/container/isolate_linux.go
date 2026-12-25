@@ -129,6 +129,14 @@ func finishRoot(pid int) (err error) {
 	}
 	root, mounts, pids, hostRoot, hostMounts := fds[0], fds[1], fds[2], fds[3], fds[4]
 
+	// Take the host's null device, since the workload can choose what is at
+	// /dev/null in the container.
+	null, err := unix.OpenTree(unix.AT_FDCWD, "/dev/null", unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC)
+	if err != nil {
+		return &os.PathError{Op: "clone mount", Path: "/dev/null", Err: err}
+	}
+	defer func() { _ = unix.Close(null) }()
+
 	// Work in the container's mount namespace, and return to the thread's own.
 	if err := unix.Setns(mounts, unix.CLONE_NEWNS); err != nil {
 		return os.NewSyscallError("enter the container's mount namespace", err)
@@ -146,7 +154,7 @@ func finishRoot(pid int) (err error) {
 	if err := pivotRoot(root); err != nil {
 		return err
 	}
-	return mountProc(pids)
+	return mountProc(pids, null)
 }
 
 // pivotRoot makes the mounts at and below the open directory root the only ones of
