@@ -284,8 +284,19 @@ function StandaloneViewerRoot({ children }: { children: ReactNode }) {
 }
 
 // ObjectViewer shows an object with the selected viewer component and registers
-// the viewer in the bottom bar.
+// the viewer in the bottom bar. A standalone viewer brings its own bar.
 export function ObjectViewer(props: ObjectViewerProps) {
+  const level = <ObjectViewerLevel {...props} />
+  return props.standalone ? (
+    <StandaloneViewerRoot>{level}</StandaloneViewerRoot>
+  ) : (
+    level
+  )
+}
+
+// ObjectViewerLevel holds the viewer's state. It renders inside the bar that
+// shows the viewer, so its Details close in that bar.
+function ObjectViewerLevel(props: ObjectViewerProps) {
   const { objectInfo, standalone, bottomBarId, stateNamespace } = props
   const barId = bottomBarId ?? 'objectViewer'
   const barLabel = getObjectKey(objectInfo) ?? 'Object'
@@ -329,7 +340,7 @@ export function ObjectViewer(props: ObjectViewerProps) {
     inner
   )
 
-  const level = (
+  return (
     <ViewerBottomBarLevel
       viewer={viewer}
       barId={barId}
@@ -342,11 +353,5 @@ export function ObjectViewer(props: ObjectViewerProps) {
         namespacedInner
       )}
     </ViewerBottomBarLevel>
-  )
-
-  return standalone ? (
-    <StandaloneViewerRoot>{level}</StandaloneViewerRoot>
-  ) : (
-    level
   )
 }
