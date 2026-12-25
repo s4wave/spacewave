@@ -18,7 +18,7 @@ import (
 )
 
 // TestDecompressDebMemberXz checks that the xz members Debian packages use decode,
-// and that a truncated one fails.
+// whether or not the name says so, and that a truncated one fails.
 func TestDecompressDebMemberXz(t *testing.T) {
 	// Compress a member.
 	want := bytes.Repeat([]byte("spacewave "), 1000)
@@ -35,9 +35,11 @@ func TestDecompressDebMemberXz(t *testing.T) {
 	}
 
 	// Read it back, whole and cut short.
-	got, err := decompressDebMember("data.tar.xz", packed.Bytes())
-	if err != nil || !bytes.Equal(got, want) {
-		t.Errorf("got %d bytes and %v, want %d bytes", len(got), err, len(want))
+	for _, name := range []string{"data.tar.xz", "data.tar"} {
+		got, err := decompressDebMember(name, packed.Bytes())
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s: got %d bytes and %v, want %d bytes", name, len(got), err, len(want))
+		}
 	}
 	if _, err := decompressDebMember("data.tar.xz", packed.Bytes()[:packed.Len()/2]); err == nil {
 		t.Error("accepted a truncated member")

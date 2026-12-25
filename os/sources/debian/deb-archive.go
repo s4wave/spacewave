@@ -229,7 +229,7 @@ func decompressDebMember(name string, raw []byte) ([]byte, error) {
 		defer zr.Close()
 		return os_sources.ReadBounded(zr, os_sources.DefaultMaxFileBytes, name)
 	}
-	if strings.HasSuffix(name, ".xz") {
+	if strings.HasSuffix(name, ".xz") || bytes.HasPrefix(raw, []byte("\xfd7zXZ\x00")) {
 		xr, err := xz.NewReader(bytes.NewReader(raw))
 		if err != nil {
 			return nil, errors.Wrapf(err, "decompress %s", name)
