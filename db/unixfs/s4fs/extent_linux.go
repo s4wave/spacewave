@@ -5,8 +5,6 @@ package unixfs_s4fs
 import (
 	"os"
 	"unsafe"
-
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -48,42 +46,31 @@ type KernelStats struct {
 // for in-kernel direct-bio reads with zero userspace round trips.
 func SetBackingFD(dev, backingFile *os.File) error {
 	// Pass the backing file descriptor to s4fs.ko via S4FS_IOC_SET_BACKING_FD.
-	fd := int32(backingFile.Fd())                                                                            //nolint:gosec // Linux fd fits in int32
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocSetBackingFD, uintptr(unsafe.Pointer(&fd))) //nolint:gosec // fixed ioctl pointer
-	if errno != 0 {
-		return errno
-	}
-	return nil
+	return withDeviceFD(backingFile, func(backing int) error {
+		fd := int32(backing)                                              //nolint:gosec // Linux fd fits in int32
+		return deviceIoctl(dev, s4fsIocSetBackingFD, unsafe.Pointer(&fd)) //nolint:gosec // fixed ioctl pointer
+	})
 }
 
 // RegisterExtent installs a pinned local-block extent map into s4fs.ko.
 func RegisterExtent(dev *os.File, ext ExtentMapping) error {
 	// Issue S4FS_IOC_SET_EXTENT with the caller's pinned extent descriptor.
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocSetExtent, uintptr(unsafe.Pointer(&ext))) //nolint:gosec // fixed ioctl pointer
-	if errno != 0 {
-		return errno
-	}
-	return nil
+	return deviceIoctl(dev, s4fsIocSetExtent, unsafe.Pointer(&ext)) //nolint:gosec // fixed ioctl pointer
 }
 
 // InvalidateExtents drops active kernel extent maps for targetIno (0 = all)
 // before userspace releases a chunk pin for s4db compaction.
 func InvalidateExtents(dev *os.File, targetIno uint64) error {
 	// Issue S4FS_IOC_INVALIDATE_EXTENTS to fence compaction.
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocInvalidateExtents, uintptr(unsafe.Pointer(&targetIno))) //nolint:gosec // fixed ioctl pointer
-	if errno != 0 {
-		return errno
-	}
-	return nil
+	return deviceIoctl(dev, s4fsIocInvalidateExtents, unsafe.Pointer(&targetIno)) //nolint:gosec // fixed ioctl pointer
 }
 
 // ReadKernelStats queries s4fs.ko counters for ring vs direct-bio reads.
 func ReadKernelStats(dev *os.File) (KernelStats, error) {
 	// Issue S4FS_IOC_STATS into a zeroed KernelStats struct.
 	var st KernelStats
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocStats, uintptr(unsafe.Pointer(&st))) //nolint:gosec // fixed ioctl pointer
-	if errno != 0 {
-		return KernelStats{}, errno
+	if err := deviceIoctl(dev, s4fsIocStats, unsafe.Pointer(&st)); err != nil { //nolint:gosec // fixed ioctl pointer
+		return KernelStats{}, err
 	}
 	return st, nil
 }

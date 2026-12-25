@@ -46,9 +46,8 @@ func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
 		_ = dev.Close()
 	}()
 	var ringBytes uint64
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocRingSetup, uintptr(unsafe.Pointer(&ringBytes))) //nolint:gosec // fixed ioctl pointer
-	if errno != 0 {
-		return errno
+	if err := deviceIoctl(dev, s4fsIocRingSetup, unsafe.Pointer(&ringBytes)); err != nil { //nolint:gosec // fixed ioctl pointer
+		return err
 	}
 	minBytes := uint64(ringCQOffset + ringSlots*WireRespSize)
 	if ringBytes < minBytes || ringBytes > 64<<20 {
@@ -56,8 +55,11 @@ func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
 	}
 
 	// Map the shared ring into userspace and verify header magic and layout.
-	ringMem, err := unix.Mmap(int(dev.Fd()), 0, int(ringBytes), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED) //nolint:gosec // bounded above
-	if err != nil {
+	var ringMem []byte
+	if err := withDeviceFD(dev, func(fd int) (err error) {
+		ringMem, err = unix.Mmap(fd, 0, int(ringBytes), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED) //nolint:gosec // bounded above
+		return err
+	}); err != nil {
 		return err
 	}
 	defer func() {
@@ -88,27 +90,72 @@ func ServeOpenDevice(ctx context.Context, dev *os.File, srv *Server) error {
 	defer func() {
 		_ = unix.Close(evfd)
 	}()
-	if err := addEpollFD(epfd, int(dev.Fd())); err != nil {
+	if err := withDeviceFD(dev, func(fd int) error { return addEpollFD(epfd, fd) }); err != nil {
 		return err
 	}
 	if err := addEpollFD(epfd, evfd); err != nil {
 		return err
 	}
 
-	// Wake epoll when ctx cancels. Closing dev here wakes the kernel callers
-	// even while a request is still running.
-	stopWake := context.AfterFunc(ctx, func() {
-		var one [8]byte
-		one[0] = 1
-		_, _ = unix.Write(evfd, one[:])
-		_ = dev.Close()
-	})
-	defer stopWake()
+	// Wake epoll when ctx cancels, and end that before evfd closes.
+	defer wakeOnCancel(ctx, evfd, dev)()
 
 	// Run the batched submission/completion loop until disconnect or cancel.
 	println("SPACEWAVE_OS_S4FS_RING slots=32")
 	runRingLoop(ctx, epfd, dev, ringMem, srv)
 	return nil
+}
+
+// withDeviceFD calls f with dev's descriptor. A concurrent Close takes effect once
+// f returns, so the number cannot name another file meanwhile. After a Close it
+// returns os.ErrClosed without calling f. f must not block.
+func withDeviceFD(dev *os.File, f func(fd int) error) error {
+	// Hold the descriptor open while f runs. This fails only for a closed file,
+	// with an error that is not os.ErrClosed.
+	conn, err := dev.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var opErr error
+	if err := conn.Control(func(fd uintptr) { opErr = f(int(fd)) }); err != nil { //nolint:gosec // Linux fd fits in int
+		return os.ErrClosed
+	}
+	return opErr
+}
+
+// deviceIoctl issues the s4fs ioctl req on dev with arg, which may be nil.
+func deviceIoctl(dev *os.File, req uintptr, arg unsafe.Pointer) error {
+	// Report a zero errno as success.
+	return withDeviceFD(dev, func(fd int) error {
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), req, uintptr(arg)) //nolint:gosec // descriptor of an open file
+		if errno != 0 {
+			return errno
+		}
+		return nil
+	})
+}
+
+// wakeOnCancel signals the eventfd evfd and closes dev once ctx is canceled.
+// Closing dev wakes the kernel callers even while a request is still running. The
+// returned function ends this. After it returns, nothing here uses evfd.
+func wakeOnCancel(ctx context.Context, evfd int, dev *os.File) (stop func()) {
+	// Signal and close once.
+	woken := make(chan struct{})
+	stopWake := context.AfterFunc(ctx, func() {
+		// End the wait of epoll, then the kernel's.
+		defer close(woken)
+		var one [8]byte
+		one[0] = 1
+		_, _ = unix.Write(evfd, one[:])
+		_ = dev.Close()
+	})
+
+	// Wait for a wake that began.
+	return func() {
+		if !stopWake() {
+			<-woken
+		}
+	}
 }
 
 // addEpollFD registers fd for EPOLLIN on epfd.
@@ -173,8 +220,7 @@ func runRingLoop(ctx context.Context, epfd int, dev *os.File, ringMem []byte, sr
 		}
 		if written > 0 {
 			atomic.StoreUint32(cqTailPtr, cqTail+written)
-			_, _, errno := unix.Syscall(unix.SYS_IOCTL, dev.Fd(), s4fsIocRingKick, 0)
-			if errno != 0 {
+			if err := deviceIoctl(dev, s4fsIocRingKick, nil); err != nil {
 				return
 			}
 		}

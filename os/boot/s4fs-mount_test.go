@@ -725,6 +725,50 @@ func TestS4FSTruncateDuringWriteback(t *testing.T) {
 	}
 }
 
+// TestS4FSDisconnectWhileServing disconnects mounts whose requests are running. The
+// race detector checks the use of the device and of its descriptor. It needs root
+// and the s4fs kernel module.
+func TestS4FSDisconnectWhileServing(t *testing.T) {
+	skipWithoutS4FS(t)
+	for range 50 {
+		// Keep the server and the device busy.
+		stored, target := t.TempDir(), t.TempDir()
+		mnt, err := MountS4FS(t.Context(), "/dev/s4fs", target, unixfs_billy.NewBillyFSCursor(osfs.New(stored), ""), 4, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var served atomic.Uint64
+		var wg sync.WaitGroup
+		for i := range 4 {
+			wg.Go(func() {
+				for name := filepath.Join(target, strconv.Itoa(i)); os.WriteFile(name, []byte("x"), 0o644) == nil; {
+					served.Add(1)
+				}
+			})
+		}
+		wg.Go(func() {
+			for {
+				if _, err := unixfs_s4fs.ReadKernelStats(mnt.Dev()); err != nil {
+					if !errors.Is(err, os.ErrClosed) {
+						t.Error(err)
+					}
+					return
+				}
+			}
+		})
+
+		// End it in the middle of that.
+		for served.Load() < 20 {
+			time.Sleep(time.Millisecond)
+		}
+		mnt.Disconnect()
+		wg.Wait()
+		if err := mnt.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // open opens the file name for the outside writer, which follows the World and
 // can see a new file a little later than the mount does.
 func (m *worldMount) open(t *testing.T, name string) *unixfs.FSHandle {
