@@ -81,6 +81,7 @@ if [ "${1:-}" = env ] && [ "${2:-}" = GOMOD ]; then
 fi
 if [ "${1:-}" = list ]; then
 	shift
+	[ -z "${HOOKTEST_LIST_STDERR:-}" ] || printf '%s\n' "$HOOKTEST_LIST_STDERR" >&2
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 		-e) shift ;;
@@ -262,6 +263,25 @@ test_space_in_go_name_package_dirs() {
 		log_has 'go list ./net/my pkg' &&
 		! grep -Fq 'go fix' "$test_dir/hook.log"
 	note_result $? "$label"
+	cleanup
+}
+
+test_go_list_download_lines_pass() {
+	label='go list: module download lines pass and another message fails'
+	new_repo
+	mkdir -p "$test_dir/repo/net"
+	printf 'package net\n' >"$test_dir/repo/net/a.go"
+	seed_commit
+	printf 'package net\nvar X = 1\n' >"$test_dir/repo/net/a.go"
+	git -C "$test_dir/repo" add net/a.go
+	export HOOKTEST_LIST_STDERR='go: updates to go.mod needed'
+	try_commit fail &&
+		out_says 'pre-commit: go list failed' &&
+		export HOOKTEST_LIST_STDERR='go: downloading example.com/mod v1.0.0' &&
+		try_commit ok
+	rc=$?
+	unset HOOKTEST_LIST_STDERR
+	note_result $rc "$label"
 	cleanup
 }
 
@@ -556,6 +576,7 @@ for t in \
 	test_rename_clean_commits_and_formats_destination \
 	test_spaces_and_quotes_in_names \
 	test_space_in_go_name_package_dirs \
+	test_go_list_download_lines_pass \
 	test_go_pkg_dirs_unique_and_rooted \
 	test_deleted_file_not_candidate \
 	test_go_paragraphs_gate \

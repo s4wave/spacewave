@@ -254,7 +254,9 @@ GO_PKG_DIRS
 				printf '%s: %s\n' "$pkg_abs" "$pkg_err" >>"$list_err"
 			fi
 		done <"$list_out"
-		if grep -v 'build constraints exclude all Go files' "$list_err" | grep -q .; then
+		# The first listing after a dependency update also reports each module it
+		# downloads there.
+		if grep -v -e 'build constraints exclude all Go files' -e '^go: downloading ' "$list_err" | grep -q .; then
 			cat "$list_err" >&2
 			printf 'pre-commit: go list failed\n' >&2
 			failed=1
