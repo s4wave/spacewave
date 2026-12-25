@@ -167,8 +167,9 @@ export function AddStorageDialog({
         <DialogHeader>
           <DialogTitle>Add storage</DialogTitle>
           <DialogDescription>
-            Keep your Spaces&apos; data in an S3-compatible bucket you own. The
-            keys follow your account to its other devices.
+            Keep new Spaces in an S3-compatible bucket you own. Existing Spaces
+            stay where they are. The keys follow your account to its other
+            devices.
           </DialogDescription>
         </DialogHeader>
 
