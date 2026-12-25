@@ -7,12 +7,15 @@ import (
 	"errors"
 	"testing"
 
+	s4wave_git "github.com/s4wave/spacewave/core/git"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/block"
+	git_block "github.com/s4wave/spacewave/db/git/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/s4wave/spacewave/net/peer"
+	wizard "github.com/s4wave/spacewave/sdk/world/wizard"
 )
 
 // errPublishStep is the failure injected into one step of a clone publish.
@@ -184,6 +187,68 @@ func TestPublishGitCloneCommitsTogether(t *testing.T) {
 					repoFound, wizardFound, got.GetIndexPath(), wantRepo, wantWizard, wantIndex)
 			}
 		})
+	}
+}
+
+// stalledCloneEngine stalls each clone before it reaches the network.
+type stalledCloneEngine struct {
+	world.Engine
+}
+
+// StageWorldState waits until the clone is canceled.
+func (e *stalledCloneEngine) StageWorldState(ctx context.Context) (world.WorldStage, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// TestStartGitCloneRepeat checks that a repeat of the running clone request
+// returns its progress, and that a different request is refused meanwhile.
+func TestStartGitCloneRepeat(t *testing.T) {
+	// Create a wizard whose clones do not finish.
+	const wizardKey = "wizard/git/repeat"
+	ctx := t.Context()
+	tb := world_testbed.MustDefault(t, ctx, world_testbed.WithWorldVerbose(false))
+	obj, err := tb.WorldState.CreateObject(ctx, wizardKey, nil)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := NewWizardResource(nil, &stalledCloneEngine{Engine: tb.Engine}, wizardKey, nil)
+	defer resource.Close()
+
+	// Build one valid clone request.
+	sender, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf, err := (&s4wave_git.CreateGitRepoWizardOp{
+		ObjectKey: "git/repeat", Name: "repeat", Clone: true,
+		CloneOpts: &git_block.CloneOpts{Url: "https://git.invalid/repeat.git"},
+	}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &wizard.StartGitCloneRequest{
+		ObjectKey: "git/repeat", Name: "repeat", ConfigData: conf, OpSender: sender.GetPeerID().String(),
+	}
+
+	// Send the request twice. Both report the one running clone.
+	for i := range 2 {
+		resp, err := resource.StartGitClone(ctx, req.CloneVT())
+		if err != nil {
+			t.Fatalf("request %d: %v", i+1, err)
+		}
+		progress := resp.GetProgress()
+		if progress.GetState() != wizard.GitCloneProgressState_GIT_CLONE_PROGRESS_STATE_RUNNING || progress.GetObjectKey() != "git/repeat" {
+			t.Fatalf("request %d reported %v", i+1, progress)
+		}
+	}
+
+	// Refuse another repository while the clone runs.
+	other := req.CloneVT()
+	other.ObjectKey = "git/other"
+	if _, err := resource.StartGitClone(ctx, other); err == nil {
+		t.Fatal("a second repository was accepted while a clone runs")
 	}
 }
 

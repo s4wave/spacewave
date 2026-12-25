@@ -29,8 +29,10 @@ type WizardResource struct {
 	stateWatchErr error
 	stateClosed   bool
 	cloneProgress *wizard.GitCloneProgress
-	bcast         broadcast.Broadcast
-	mux           srpc.Mux
+	// cloneRequest is the request cloneProgress reports, guarded by bcast.
+	cloneRequest *wizard.StartGitCloneRequest
+	bcast        broadcast.Broadcast
+	mux          srpc.Mux
 }
 
 var wizardStateWatchBackoff = &backoff.Backoff{
@@ -260,7 +262,9 @@ func (r *WizardResource) UpdateWizardState(ctx context.Context, req *wizard.Upda
 	return &wizard.UpdateWizardStateResponse{State: updated.CloneVT()}, nil
 }
 
-// StartGitClone starts the Git repository clone workflow for this wizard.
+// StartGitClone starts the Git repository clone workflow for this wizard. A
+// repeat of the request that is running returns its progress. Another request
+// is refused until the running clone ends.
 func (r *WizardResource) StartGitClone(ctx context.Context, req *wizard.StartGitCloneRequest) (*wizard.StartGitCloneResponse, error) {
 	// Require a repository destination and clone configuration.
 	if req.GetObjectKey() == "" {
@@ -282,13 +286,18 @@ func (r *WizardResource) StartGitClone(ctx context.Context, req *wizard.StartGit
 	var progress *wizard.GitCloneProgress
 	var cloneReq *wizard.StartGitCloneRequest
 	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		// Preserve the progress of a clone already running.
+		// Preserve the progress of a clone already running, and report it to a
+		// repeat of the same request.
 		if r.cloneProgress.GetState() == wizard.GitCloneProgressState_GIT_CLONE_PROGRESS_STATE_RUNNING {
+			if req.EqualVT(r.cloneRequest) {
+				progress = r.cloneProgress.CloneVT()
+			}
 			return
 		}
 
 		// Retain the clone request and notify progress watchers.
 		cloneReq = req.CloneVT()
+		r.cloneRequest = cloneReq
 		r.cloneProgress = &wizard.GitCloneProgress{
 			State:     wizard.GitCloneProgressState_GIT_CLONE_PROGRESS_STATE_RUNNING,
 			Message:   "Starting clone...",
@@ -298,7 +307,10 @@ func (r *WizardResource) StartGitClone(ctx context.Context, req *wizard.StartGit
 		broadcast()
 	})
 	if cloneReq == nil {
-		return nil, errors.New("git clone already running")
+		if progress != nil {
+			return &wizard.StartGitCloneResponse{Progress: progress}, nil
+		}
+		return nil, errors.New("another git clone is running")
 	}
 
 	// Run the reserved clone within the wizard lifecycle.
