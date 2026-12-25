@@ -1,12 +1,23 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { NodeType } from '@s4wave/sdk/canvas/canvas.pb.js'
+
+import type {
+  CanvasCallbacks,
+  CanvasNodeData,
+  CanvasStateData,
+  EphemeralEdge,
+} from '../types.js'
 import { readOnlyMessage } from './canvas-view-state.js'
 import { isCanvasInsertableObject } from './object-picker.js'
 
 // CanvasProto is the slice of the canvas watch's message the viewer reads.
 interface CanvasProto {
-  nodes: Record<string, { x: number; y: number }>
+  nodes: Record<
+    string,
+    { x: number; y: number; type?: NodeType; objectKey?: string }
+  >
 }
 
 // Handle is the slice of the canvas handle the viewer calls.
@@ -24,8 +35,9 @@ interface HandleResource {
 }
 
 interface CanvasProps {
-  state: { nodes: Map<string, { x: number; y: number }> }
-  callbacks: { onNodesChange?: (nodes: Map<string, unknown>) => void }
+  state: Pick<CanvasStateData, 'nodes'>
+  ephemeralEdges?: EphemeralEdge[]
+  callbacks: CanvasCallbacks
   readOnly?: boolean
 }
 
@@ -80,7 +92,7 @@ function handleState(
   return { value, loading: false, error, retry }
 }
 
-function viewer() {
+function viewer(world: unknown = null) {
   return (
     <CanvasViewer
       objectInfo={
@@ -91,7 +103,7 @@ function viewer() {
           },
         } as never
       }
-      worldState={{ value: null, loading: false, error: null } as never}
+      worldState={{ value: world, loading: false, error: null } as never}
     />
   )
 }
@@ -123,7 +135,7 @@ describe('CanvasViewer', () => {
     const added = { ...moved, id: 'b', x: 50, y: 60 }
     act(() => {
       h.canvas!.callbacks.onNodesChange!(
-        new Map<string, unknown>([
+        new Map<string, CanvasNodeData>([
           ['a', moved],
           ['b', added],
         ]),
@@ -169,6 +181,39 @@ describe('CanvasViewer', () => {
     expect(reopened.update).not.toHaveBeenCalled()
     expect(h.canvas!.readOnly).toBe(false)
     expect(screen.queryByText(readOnlyMessage)).toBeNull()
+  })
+
+  it('hides and shows a link without asking the World again', async () => {
+    // Select an object that has one link.
+    const handle = openHandle()
+    handle.watchState = async function* (signal) {
+      const node = { type: NodeType.WORLD_OBJECT, objectKey: 'book' }
+      yield { nodes: { a: { x: 1, y: 2, ...node } } }
+      await new Promise((resolve) =>
+        signal.addEventListener('abort', resolve, { once: true }),
+      )
+    }
+    const link = { subject: '<book>', predicate: '<parent>', obj: '<shelf>' }
+    const world = {
+      listGraphEdgeBuckets: vi.fn(() =>
+        Promise.resolve({ buckets: [{ outgoing: [link] }] }),
+      ),
+      getObjectMetadataBatch: vi.fn(() => Promise.resolve([])),
+    }
+    h.handleResource = handleState(handle)
+    render(viewer(world))
+    await screen.findByTestId('canvas')
+    act(() => h.canvas!.callbacks.onNodeSelect!(new Set(['a'])))
+    await vi.waitFor(() => expect(h.canvas!.ephemeralEdges).toHaveLength(1))
+
+    // Hide it and show it. The save never answers, so only the queue changed.
+    const asked = world.listGraphEdgeBuckets.mock.calls.length
+    const edge = h.canvas!.ephemeralEdges![0]
+    act(() => h.canvas!.callbacks.onHideGraphLink!(edge))
+    expect(h.canvas!.ephemeralEdges).toBeUndefined()
+    act(() => h.canvas!.callbacks.onShowGraphLinks!([edge]))
+    expect(h.canvas!.ephemeralEdges).toHaveLength(1)
+    expect(world.listGraphEdgeBuckets.mock.calls.length).toBe(asked)
   })
 
   it('draws a failed save over the stage, leaving the stage unchanged', async () => {

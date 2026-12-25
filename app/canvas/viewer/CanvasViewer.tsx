@@ -43,6 +43,7 @@ import {
   buildGraphLinkViewModel,
   withLinkedObjectTypes,
   getSelectedGraphNodes,
+  type GraphLookupResult,
 } from '../graphLinkViewModel.js'
 import { CanvasObjectNode } from './CanvasObjectNode.js'
 import { CanvasView } from './CanvasView.js'
@@ -56,6 +57,15 @@ import { getUnixFSImageSubItems } from '../unixfs-image-sub-items.js'
 import { FSNodeTypeID } from '@go/github.com/s4wave/spacewave/db/unixfs/block/fstree_typeid.pb.js'
 
 const graphLinkLookupLimit = 100
+
+// GraphLinkLookup is what the World knows of the selected nodes' links: the
+// links, and the type of each linked object by key.
+interface GraphLinkLookup {
+  results: GraphLookupResult[]
+  types: Map<string, string>
+}
+
+const emptyLookup: GraphLinkLookup = { results: [], types: new Map() }
 
 // canvasWatchOptions reopens the state watch after a failure and keeps the
 // last canvas while the watch backs off.
@@ -358,14 +368,15 @@ export function CanvasViewer({
     setGraphLinkActionError(sendFailedMessage),
   )
 
-  // Query ephemeral edges for selected world_object nodes.
-  const [ephemeralEdges, setEphemeralEdges] = useState<EphemeralEdge[]>([])
+  // Query the links of the selected world_object nodes. The lookup keeps the
+  // hidden ones, so hiding or showing a link takes effect at once.
+  const [graphLinks, setGraphLinks] = useState(emptyLookup)
   useAbortSignalEffect(
     (signal) => {
       const world = worldState.value
       if (!world || !canvasStateData || selectedNodeIds.size === 0) {
         startTransition(() => {
-          setEphemeralEdges([])
+          setGraphLinks(emptyLookup)
         })
         return
       }
@@ -376,7 +387,7 @@ export function CanvasViewer({
         )
         if (selectedNodes.length === 0) {
           startTransition(() => {
-            setEphemeralEdges([])
+            setGraphLinks(emptyLookup)
           })
           return
         }
@@ -389,7 +400,7 @@ export function CanvasViewer({
         )
         if (signal.aborted) return
         const buckets = bucketResponse.buckets ?? []
-        const perNodeResults = selectedNodes.map((selected, index) => {
+        const results = selectedNodes.map((selected, index) => {
           const bucket = buckets[index]
           return {
             selected,
@@ -400,13 +411,12 @@ export function CanvasViewer({
           }
         })
 
-        const edges = buildGraphLinkViewModel(
-          perNodeResults,
-          nodesByObjectKey,
-          { hiddenGraphLinks: effectiveState.hiddenGraphLinks },
-        )
         const linkedKeys = [
-          ...new Set(edges.map((edge) => edge.linkedObjectKey)),
+          ...new Set(
+            buildGraphLinkViewModel(results, new Map()).map(
+              (edge) => edge.linkedObjectKey,
+            ),
+          ),
         ]
         const metadata = linkedKeys.length
           ? await world.getObjectMetadataBatch(linkedKeys, signal)
@@ -420,7 +430,7 @@ export function CanvasViewer({
             ),
           )
           startTransition(() => {
-            setEphemeralEdges(withLinkedObjectTypes(edges, types))
+            setGraphLinks({ results, types })
           })
         }
       })().catch((err: unknown) => {
@@ -428,14 +438,17 @@ export function CanvasViewer({
         throw err
       })
     },
-    [
-      worldState.value,
-      canvasStateData,
-      effectiveState.hiddenGraphLinks,
-      selectedNodeIds,
-      nodesByObjectKey,
-      graphLinkRefreshTick,
-    ],
+    [worldState.value, canvasStateData, selectedNodeIds, graphLinkRefreshTick],
+  )
+  const ephemeralEdges = useMemo(
+    () =>
+      withLinkedObjectTypes(
+        buildGraphLinkViewModel(graphLinks.results, nodesByObjectKey, {
+          hiddenGraphLinks: effectiveState.hiddenGraphLinks,
+        }),
+        graphLinks.types,
+      ),
+    [graphLinks, nodesByObjectKey, effectiveState.hiddenGraphLinks],
   )
 
   const handlePinObject = useCallback(
