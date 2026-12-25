@@ -19,7 +19,8 @@ const ObjectBodiesBatchByteBudget = 8 << 20
 type ObjectBody struct {
 	// ObjectKey is the requested object key.
 	ObjectKey string
-	// Body is the transformed root block data when the object exists.
+	// Body is the transformed root block data when the object exists. Readers
+	// share these bytes, so nobody may change them.
 	Body []byte
 	// Rev is the object revision observed with Body.
 	Rev uint64
@@ -39,14 +40,6 @@ type ObjectBody struct {
 	// block.NotFoundError; a batch reports it per entry, so one lost block
 	// does not hide the others.
 	MissingRoot *block.BlockRef
-	// Unchanged reports that the object still exists at the caller's verified
-	// (Rev, ModSeqno) on a read-only snapshot, so the root block body fetch
-	// was skipped and Body is empty. Full reads leave Unchanged false.
-	Unchanged bool
-
-	// rootHash hashes the object's root ref, bucket ID, and transform config
-	// for ObjectBodyCursor verification across snapshots.
-	rootHash uint64
 
 	// keep stores the body's block once its decoder knows the block's refs,
 	// set when the store served the block without them; see
@@ -98,7 +91,7 @@ func LookupObjectBodiesDecoded(ctx context.Context, ws WorldState, keys []string
 	err := ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
 		var err error
 		bodies, _, err = getObjectBodiesBatchPageIndexed(ctx, keys, math.MaxInt, width, func(ctx context.Context, i int) (*ObjectBody, error) {
-			return readObjectBodyFrom(ctx, ws, root, keys[i], ObjectBodyVersion{}, 0, ctor)
+			return readObjectBodyFrom(ctx, ws, root, keys[i], ctor)
 		})
 		return err
 	})
@@ -106,43 +99,6 @@ func LookupObjectBodiesDecoded(ctx context.Context, ws WorldState, keys []string
 		return nil, err
 	}
 	return bodies, nil
-}
-
-// ConditionalObjectBodyBatcher is an optional interface implemented by
-// WorldStates that can skip root block body fetches for read-only objects
-// whose current authorized (Rev, ModSeqno) matches the caller's verified
-// version. Implementations must always perform full reads on write states,
-// when ModSeqno stamping is disabled, or when known is empty or zero at an
-// index.
-type ConditionalObjectBodyBatcher interface {
-	// GetObjectBodiesBatchPageConditional reads one page of object bodies,
-	// skipping root block fetches where known[i] is non-zero and matches the
-	// authorized object's current (Rev, ModSeqno) on a read-only snapshot.
-	GetObjectBodiesBatchPageConditional(
-		ctx context.Context,
-		keys []string,
-		known []ObjectBodyVersion,
-		byteBudget int,
-	) (bodies []*ObjectBody, consumed uint32, seqno uint64, err error)
-}
-
-// GetObjectBodiesBatchPageConditional reads one page of object bodies from ws,
-// using ConditionalObjectBodyBatcher when ws supports it and known is
-// non-empty, and otherwise falling back to a full GetObjectBodiesBatchPage.
-func GetObjectBodiesBatchPageConditional(
-	ctx context.Context,
-	ws WorldState,
-	keys []string,
-	known []ObjectBodyVersion,
-	byteBudget int,
-) ([]*ObjectBody, uint32, uint64, error) {
-	if len(known) == 0 || !ws.GetReadOnly() {
-		return ws.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
-	}
-	if batcher, ok := ws.(ConditionalObjectBodyBatcher); ok {
-		return batcher.GetObjectBodiesBatchPageConditional(ctx, keys, known, byteBudget)
-	}
-	return ws.GetObjectBodiesBatchPage(ctx, keys, byteBudget)
 }
 
 // RootErr returns block.NotFoundError naming the missing root block, or nil
@@ -246,23 +202,7 @@ func LookupObjectBodiesPage(
 	byteBudget int,
 	width int,
 ) ([]*ObjectBody, uint32, uint64, error) {
-	return LookupObjectBodiesPageConditional(ctx, ws, keys, nil, byteBudget, width)
-}
-
-// LookupObjectBodiesPageConditional is LookupObjectBodiesPage with optional
-// per-key verified versions. On a read-only snapshot, an object whose current
-// authorized (Rev, ModSeqno) matches a non-zero known[i] (with ModSeqno <=
-// page seqno) skips its root block fetch and sets Unchanged. Write states or
-// empty/zero known entries always perform full body reads.
-func LookupObjectBodiesPageConditional(
-	ctx context.Context,
-	ws WorldState,
-	keys []string,
-	known []ObjectBodyVersion,
-	byteBudget int,
-	width int,
-) ([]*ObjectBody, uint32, uint64, error) {
-	// Read the snapshot seqno and check whether conditional skipping applies.
+	// Read the snapshot seqno.
 	if len(keys) == 0 {
 		return nil, 0, 0, nil
 	}
@@ -270,7 +210,6 @@ func LookupObjectBodiesPageConditional(
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	allowSkip := ws.GetReadOnly() && len(known) > 0 && seqno > 0
 
 	// Read each body through one World storage cursor until the page is full.
 	var bodies []*ObjectBody
@@ -278,11 +217,7 @@ func LookupObjectBodiesPageConditional(
 	err = ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
 		var err error
 		bodies, consumed, err = getObjectBodiesBatchPageIndexed(ctx, keys, byteBudget, width, func(ctx context.Context, i int) (*ObjectBody, error) {
-			var kv ObjectBodyVersion
-			if allowSkip && i < len(known) {
-				kv = known[i]
-			}
-			return readObjectBodyFrom(ctx, ws, root, keys[i], kv, seqno, nil)
+			return readObjectBodyFrom(ctx, ws, root, keys[i], nil)
 		})
 		return err
 	})
@@ -377,9 +312,6 @@ func objectBodyEncodedSize(body *ObjectBody) int {
 		refSize := body.MissingRoot.SizeVT()
 		bodySize += 1 + protoVarintSize(uint64(refSize)) + refSize //nolint:gosec // an encoded size is non-negative
 	}
-	if body.Unchanged {
-		bodySize += 2
-	}
 	return 1 + protoVarintSize(uint64(bodySize)) + bodySize
 }
 
@@ -390,69 +322,4 @@ func protoVarintSize(value uint64) int {
 		size++
 	}
 	return size
-}
-
-// ObjectBodyResult contains a typed body or a missing marker for one object
-// key.
-type ObjectBodyResult[T block.Block] struct {
-	// ObjectKey is the requested object key.
-	ObjectKey string
-	// Body is the decoded object body when the object exists.
-	Body T
-	// Exists reports whether the object key exists.
-	Exists bool
-	// MissingRoot is the object's root block ref when the object exists but
-	// storage no longer holds that block. Body is then nil.
-	MissingRoot *block.BlockRef
-}
-
-// LookupObjectBodies looks up and unmarshals object bodies for the given keys.
-// Results preserve the requested key order and include a zero Body with
-// Exists=false for missing objects, and a nil Body with MissingRoot set for
-// an object whose root block is lost.
-func LookupObjectBodies[T any, PT block.Ptr[T]](
-	ctx context.Context,
-	ws WorldState,
-	objKeys []string,
-) ([]*ObjectBodyResult[PT], error) {
-	// Decode the bodies in process when the state can, so the decoded-block
-	// cache answers repeats. Otherwise fetch serialized bodies in key order.
-	ctor := func() block.Block { return PT(new(T)) }
-	bodies, decoded, err := DecodeObjectBodies(ctx, ws, objKeys, ctor)
-	if err == nil && !decoded {
-		bodies, err = GetObjectBodiesBatch(ctx, ws, objKeys)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	// Decode existing object bodies while retaining missing markers.
-	results := make([]*ObjectBodyResult[PT], len(bodies))
-	for i, body := range bodies {
-		result := &ObjectBodyResult[PT]{
-			ObjectKey:   body.ObjectKey,
-			Exists:      body.Exists,
-			MissingRoot: body.MissingRoot,
-		}
-		if body.decoded != nil {
-			out, ok := body.decoded.(PT)
-			if !ok {
-				return nil, block.ErrUnexpectedType
-			}
-			result.Body = out
-			results[i] = result
-			continue
-		}
-		if body.Exists && body.MissingRoot == nil {
-			result.Body = PT(new(T))
-		}
-		if body.Exists && body.Body != nil {
-			if err := result.Body.UnmarshalVT(body.Body); err != nil {
-				return nil, err
-			}
-			body.keepDecoded(ctx, result.Body)
-		}
-		results[i] = result
-	}
-	return results, nil
 }

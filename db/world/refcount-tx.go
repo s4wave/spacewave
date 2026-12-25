@@ -53,17 +53,6 @@ func (r *RefCountTx) GetObjectRootRefsBatch(ctx context.Context, keys []string) 
 	return GetObjectRootRefsBatch(ctx, r.tx, keys)
 }
 
-// GetObjectBodiesBatchPageConditional forwards conditional object body reads
-// through the wrapped transaction.
-func (r *RefCountTx) GetObjectBodiesBatchPageConditional(
-	ctx context.Context,
-	keys []string,
-	known []ObjectBodyVersion,
-	byteBudget int,
-) ([]*ObjectBody, uint32, uint64, error) {
-	return GetObjectBodiesBatchPageConditional(ctx, r.tx, keys, known, byteBudget)
-}
-
 // DecodeObjectBodies decodes object bodies through the wrapped transaction.
 func (r *RefCountTx) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*ObjectBody, bool, error) {
 	return DecodeObjectBodies(ctx, r.tx, keys, ctor)
@@ -71,8 +60,7 @@ func (r *RefCountTx) DecodeObjectBodies(ctx context.Context, keys []string, ctor
 
 // _ is a type assertion
 var (
-	_ Tx                           = (*RefCountTx)(nil)
-	_ ObjectRootRefBatcher         = (*RefCountTx)(nil)
-	_ ConditionalObjectBodyBatcher = (*RefCountTx)(nil)
-	_ ObjectBodyDecoder            = (*RefCountTx)(nil)
+	_ Tx                   = (*RefCountTx)(nil)
+	_ ObjectRootRefBatcher = (*RefCountTx)(nil)
+	_ ObjectBodyDecoder    = (*RefCountTx)(nil)
 )

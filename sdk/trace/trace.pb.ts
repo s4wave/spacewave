@@ -230,10 +230,6 @@ export interface GetCacheStatsResponse {
    */
   decodedCache?: DecodedBlockCacheStats
   /**
-   * ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
-   */
-  objectBodyCursor?: ObjectBodyCursorStats
-  /**
    * Stage2Collector reports process-wide Stage 2 collector progress, backlog,
    * and background storage read and snapshot-cache metrics.
    */
@@ -247,7 +243,6 @@ export const GetCacheStatsResponse: MessageType<GetCacheStatsResponse> =
       [1, 'block_cache', 11, 0, S4dbCacheStats.codec],
       [2, 'block_reads', 11, 0, S4dbReadStats.codec],
       [3, 'decoded_cache', 11, 0, DecodedBlockCacheStats.codec],
-      [4, 'object_body_cursor', 11, 0, ObjectBodyCursorStats.codec],
       [5, 'stage2_collector', 11, 0, Stage2CollectorStats.codec],
     ],
   )
@@ -496,72 +491,6 @@ export const DecodedBlockCacheStats: MessageType<DecodedBlockCacheStats> =
       [10, 'evictions', 4],
       [11, 'cost_added', 3],
       [12, 'cost_evicted', 3],
-    ],
-  )
-
-/**
- * ObjectBodyCursorStats is a snapshot of process-wide subscriber-private
- * ObjectBodyCursor activity and aggregate retained memory.
- *
- * @generated from message s4wave.trace.ObjectBodyCursorStats
- */
-export interface ObjectBodyCursorStats {
-  /**
-   * MaxAggregateBytes is the aggregate retained byte ceiling across cursors.
-   */
-  maxAggregateBytes?: bigint
-  /**
-   * RetainedBytes is the aggregate body bytes currently held across cursors.
-   */
-  retainedBytes?: bigint
-  /**
-   * ActiveCursors is the number of live registered cursors.
-   */
-  activeCursors?: bigint
-  /**
-   * Requests counts conditional ReadStatePage and ReadState calls.
-   */
-  requests?: bigint
-  /**
-   * UnchangedSkips counts body fetches skipped via verified revision match.
-   */
-  unchangedSkips?: bigint
-  /**
-   * UnchangedSkipBytes counts retained body bytes served without re-fetching.
-   */
-  unchangedSkipBytes?: bigint
-  /**
-   * FullFetches counts body entries fetched from the World store.
-   */
-  fullFetches?: bigint
-  /**
-   * Evictions counts entries evicted to stay within per-cursor or pool caps.
-   */
-  evictions?: bigint
-  /**
-   * Invalidations counts entries dropped by change-stream invalidation.
-   */
-  invalidations?: bigint
-  /**
-   * Resets counts full cursor resets (gaps, disconnects, revocation, close).
-   */
-  resets?: bigint
-}
-
-export const ObjectBodyCursorStats: MessageType<ObjectBodyCursorStats> =
-  /* @__PURE__ */ createMessageType<ObjectBodyCursorStats>(
-    's4wave.trace.ObjectBodyCursorStats',
-    () => [
-      [1, 'max_aggregate_bytes', 3],
-      [2, 'retained_bytes', 3],
-      [3, 'active_cursors', 3],
-      [4, 'requests', 4],
-      [5, 'unchanged_skips', 4],
-      [6, 'unchanged_skip_bytes', 4],
-      [7, 'full_fetches', 4],
-      [8, 'evictions', 4],
-      [9, 'invalidations', 4],
-      [10, 'resets', 4],
     ],
   )
 

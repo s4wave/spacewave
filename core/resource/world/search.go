@@ -21,7 +21,6 @@ func searchObjectsWithType(
 	ctx context.Context,
 	traits *typeTraitCache,
 	ws world.WorldState,
-	bodyCursor *world.ObjectBodyCursor,
 	req *s4wave_world.SearchObjectsWithTypeRequest,
 	send func(*s4wave_world.SearchObjectsWithTypeResponse) error,
 ) error {
@@ -50,7 +49,7 @@ func searchObjectsWithType(
 		if err != nil {
 			return err
 		}
-		ds, err := objectDeclarations(ctx, ws, bodyCursor, tr, keys)
+		ds, err := objectDeclarations(ctx, ws, tr, keys)
 		if err != nil {
 			return err
 		}

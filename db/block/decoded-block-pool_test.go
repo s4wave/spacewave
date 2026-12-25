@@ -55,6 +55,19 @@ func TestDecodedBlockPoolBudget(t *testing.T) {
 	checkDecodedBlockPool(t, pool)
 }
 
+// TestDecodedBlockPoolHoldsLargeEntry checks that the shared pool still holds a
+// large object body once serve lowers its budget to that of a small host.
+func TestDecodedBlockPoolHoldsLargeEntry(t *testing.T) {
+	pool := newDecodedBlockPoolShards(DefaultDecodedBlockCacheOptions().MaxCost)
+	pool.setMaxCost(60 << 20)
+	if !pool.put("body", "", decodedBlockCacheEntry{}, 3<<20) {
+		t.Fatal("refused a 3 MiB entry in a 60 MiB pool")
+	}
+	if _, ok := pool.get("body"); !ok {
+		t.Fatal("a stored entry is missing")
+	}
+}
+
 // TestDecodedBlockPoolScanResistance checks that a scan of entries read once
 // does not evict entries read before it.
 func TestDecodedBlockPoolScanResistance(t *testing.T) {

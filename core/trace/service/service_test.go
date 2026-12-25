@@ -532,9 +532,6 @@ func TestTraceServiceGetCacheStats(t *testing.T) {
 	if got := resp.GetDecodedCache().GetMaxCost(); got != 5<<20 {
 		t.Fatalf("decoded cache budget = %d", got)
 	}
-	if got := resp.GetObjectBodyCursor().GetMaxAggregateBytes(); got <= 0 {
-		t.Fatalf("object body cursor max aggregate bytes = %d", got)
-	}
 	if got := resp.GetStage2Collector().GetActivePasses(); got < 0 {
 		t.Fatalf("stage 2 collector active passes = %d", got)
 	}
