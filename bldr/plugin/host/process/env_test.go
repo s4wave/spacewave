@@ -17,8 +17,8 @@ func TestPluginProcessEnvOverridesHostLimits(t *testing.T) {
 	if !slices.Contains(got, "GOGC=50") {
 		t.Fatalf("expected default GOGC=50, got %v", got)
 	}
-	if !slices.Contains(got, "GOMEMLIMIT=768MiB") {
-		t.Fatalf("expected default GOMEMLIMIT=768MiB, got %v", got)
+	if !slices.Contains(got, "GOMEMLIMIT=1536MiB") {
+		t.Fatalf("expected default GOMEMLIMIT=1536MiB, got %v", got)
 	}
 	if slices.Contains(got, "GOMEMLIMIT=4GiB") || slices.Contains(got, "GOGC=100") {
 		t.Fatalf("host GOGC/GOMEMLIMIT leaked into plugin env: %v", got)
