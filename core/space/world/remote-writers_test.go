@@ -411,19 +411,23 @@ func TestForkedWritesSerializable(t *testing.T) {
 	var conflicts atomic.Int64
 	for w := range writers {
 		wg.Go(func() {
-			// Let half the writers hold the slot after repeated refusals.
-			exec := world.ExecTransactionOnce
-			if w%2 == 1 {
-				exec = world.ExecTransaction
-			}
 			rng := rand.New(rand.NewPCG(1, uint64(w))) //nolint:gosec
 			for range moves {
 				from := rng.IntN(records)
 				to := (from + 1 + rng.IntN(records-1)) % records
 				for {
-					err := exec(world.WithReruns(world.WithWriterLease(t.Context()), true), eng, true, func(ctx context.Context, ws world.WorldState) error {
+					// Let half the writers hold the slot after repeated refusals.
+					// GoScript does not wait for a call through a variable here.
+					ctx := world.WithReruns(world.WithWriterLease(t.Context()), true)
+					move := func(ctx context.Context, ws world.WorldState) error {
 						return moveUnit(ctx, ws, writerKey(from), writerKey(to))
-					})
+					}
+					var err error
+					if w%2 == 1 {
+						err = world.ExecTransaction(ctx, eng, true, move)
+					} else {
+						err = world.ExecTransactionOnce(ctx, eng, true, move)
+					}
 					if err == nil {
 						break
 					}
