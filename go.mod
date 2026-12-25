@@ -45,8 +45,8 @@ require (
 	github.com/aperturerobotics/isojs v0.0.0-20261224045029-b4ccabb6787d
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
-	github.com/aperturerobotics/starpc v0.52.7-0.20261224094815-525497c3d81d // master
-	github.com/aperturerobotics/util v1.34.10-0.20261223094200-630c2e1ac999 // master
+	github.com/aperturerobotics/starpc v0.52.7-0.20261224232413-09a6e735cdc2 // master
+	github.com/aperturerobotics/util v1.34.10-0.20261225020620-70e9dd8b1a5f // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/cockroachdb/apd/v3 v3.2.3
@@ -92,7 +92,7 @@ require (
 	github.com/prometheus/prometheus v0.315.1
 	github.com/quic-go/quic-go v0.64.1
 	github.com/restic/chunker v0.5.0
-	github.com/s4wave/goscript v0.6.10-0.20261224175158-bb11f26541a9
+	github.com/s4wave/goscript v0.6.10-0.20261225014525-1d8f9d7442d5
 	github.com/sasha-s/go-deadlock v0.3.9
 	github.com/satori/go.uuid v1.2.0
 	github.com/sergi/go-diff v1.4.0
