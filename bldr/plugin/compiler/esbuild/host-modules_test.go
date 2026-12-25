@@ -18,7 +18,7 @@ func TestHostImport(t *testing.T) {
 		"react":                             "react",
 		"react/jsx-runtime":                 "react/jsx-runtime",
 		"@aptre/bldr-sdk/hooks/useResource": "@aptre/bldr-sdk/hooks/useResource",
-		"@s4wave/ui":                        "bldr-web-pkg/@s4wave/web/ui/kit.mjs",
+		"@s4wave/ui":                        "bldr-web-pkg/@s4wave/web/app-view/kit.mjs",
 		"spacewave/view":                    "bldr-web-pkg/@s4wave/web/app-view/index.mjs",
 		"@s4wave/web/ui/button.js":          "bldr-web-pkg/@s4wave/web/ui/button.mjs",
 		"@s4wave/web/object/object.pb.js":   "bldr-web-pkg/@s4wave/web/object/object.pb.mjs",

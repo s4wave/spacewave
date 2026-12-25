@@ -11,6 +11,7 @@ import "embed"
 //go:embed app-view/frame.tsx
 //go:embed app-view/hooks.ts
 //go:embed app-view/index.ts
+//go:embed app-view/kit.ts
 //go:embed app-view/read-store.ts
 //go:embed command/CommandContext.component.tsx
 //go:embed command/CommandContext.ts
@@ -369,7 +370,6 @@ import "embed"
 //go:embed ui/fact-list-classes.ts
 //go:embed ui/floating-window-context.ts
 //go:embed ui/input.tsx
-//go:embed ui/kit.ts
 //go:embed ui/label.tsx
 //go:embed ui/launcher-classes.ts
 //go:embed ui/launcher.component.tsx

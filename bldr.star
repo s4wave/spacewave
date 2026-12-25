@@ -523,7 +523,7 @@ manifest("spacewave-web",
         ],
         "webPkgs": [
             web_pkg("@s4wave/web", entrypoints=[
-                "./app-view/index", "./command", "./configtype", "./contexts", "./debug", "./devtools",
+                "./app-view/index", "./app-view/kit", "./command", "./configtype", "./contexts", "./debug", "./devtools",
                 "./dnd", "./download", "./editors/file-browser", "./forge", "./frame",
                 "./hooks", "./images", "./launcher", "./layout", "./object",
                 "./object/relations", "./platform", "./router", "./sdk/app", "./space", "./state",

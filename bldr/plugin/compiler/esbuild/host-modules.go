@@ -13,7 +13,7 @@ import (
 // of the shared @s4wave/web package that implement them. The names are the
 // contract with app authors. The modules may move.
 var hostModules = map[string]string{
-	"@s4wave/ui":     "@s4wave/web/ui/kit.js",
+	"@s4wave/ui":     "@s4wave/web/app-view/kit.js",
 	"spacewave/view": "@s4wave/web/app-view/index.js",
 }
 

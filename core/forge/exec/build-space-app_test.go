@@ -184,7 +184,7 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			}
 			// Check that the view imports the kit and the view API by the names that
 			// the page's import map binds.
-			for _, want := range []string{`"bldr-web-pkg/@s4wave/web/app-view/index.mjs"`, `"bldr-web-pkg/@s4wave/web/ui/kit.mjs"`} {
+			for _, want := range []string{`"bldr-web-pkg/@s4wave/web/app-view/index.mjs"`, `"bldr-web-pkg/@s4wave/web/app-view/kit.mjs"`} {
 				if !strings.Contains(string(viewMod), want) {
 					return errors.Errorf("view module does not import %s", want)
 				}
