@@ -20,21 +20,13 @@ import {
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
-  useStateAtom,
-  useStateNamespace,
-} from '@s4wave/web/state/persist-store.js'
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@s4wave/web/ui/tooltip.js'
 
 import { getBodyTypeName } from './body-type.js'
-import {
-  DETAILS_LENS_KEY,
-  DETAILS_NAMESPACE,
-  type SharedObjectLens,
-} from './details-lens.js'
+import { useSharedObjectLens, type SharedObjectLens } from './details-lens.js'
 import { SpaceMembersPanel } from './SpaceMembersPanel.js'
 
 export interface SharedObjectDetailsProps {
@@ -133,10 +125,7 @@ export function SharedObjectDetails({
   const compact = density === 'compact'
   const sharedObject = useResourceValue(SharedObjectContext.useContext())
   const meta = sharedObject?.meta
-  const ns = useStateNamespace(DETAILS_NAMESPACE)
-  const [storedLens, setLens] = useStateAtom<SharedObjectLens>(
-    ns,
-    DETAILS_LENS_KEY,
+  const [storedLens, setLens] = useSharedObjectLens(
     defaultLensFor(!!objectsSection),
   )
   // A stored lens falls back when this object does not have it.

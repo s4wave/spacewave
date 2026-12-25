@@ -63,7 +63,6 @@ import {
 } from '@s4wave/app/sobject/details-lens.js'
 import { RenameSpaceDialog } from '@s4wave/app/sobject/RenameSpaceDialog.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
@@ -90,7 +89,8 @@ import {
 import { createSpaceObjectNavigationActions } from '@s4wave/web/space/space-object-navigation-actions.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
-import { downloadURL } from '@s4wave/web/download.js'
+
+import { exportSpace } from './export-space.js'
 import { canDeleteSpaceObject, canRenameSpace } from './permissions.js'
 import { SpaceCreatesContext, useSpaceCreates } from './useSpaceCreates.js'
 import {
@@ -449,11 +449,8 @@ function useSpaceContainerController() {
     [sessionIndex, sharedObjectId],
   )
   const handleExportClick = useCallback(() => {
-    void downloadURL(buildExportUrl()).catch((err: unknown) => {
-      console.error('failed to export space', err)
-      toast.error('Export failed', { description: String(err) })
-    })
-  }, [buildExportUrl])
+    void exportSpace(spaceName, buildExportUrl())
+  }, [buildExportUrl, spaceName])
   const handleDeleteConfirm = useCallback(async () => {
     if (!session) return
     const nextPath = `/u/${sessionIndex}`
@@ -656,6 +653,7 @@ export function SpaceContainer() {
                     <SpaceCommands
                       canRename={canRename}
                       canShare={canManageSharing}
+                      onExportSpace={handleExportClick}
                       onRenameSpace={handleRenameStart}
                       onShareSpace={handleSharingClick}
                     />

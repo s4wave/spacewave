@@ -53,7 +53,8 @@ const h = vi.hoisted(() => ({
     ): Promise<ApplyWorldOpResult> =>
       Promise.resolve({ seqno: 1n, sysErr: false }),
   ),
-  downloadURL: vi.fn((_url: string): Promise<void> => Promise.resolve()),
+  openLens: vi.fn((_lens: string, _anchor?: string) => undefined),
+  exportSpace: vi.fn(() => undefined),
   navigateToObjects: vi.fn((_objectKeys: string[]) => undefined),
   openCommand: vi.fn((_commandId: string) => undefined),
   navigate: vi.fn((_opts: unknown) => undefined),
@@ -69,8 +70,8 @@ const h = vi.hoisted(() => ({
   ),
 }))
 
-vi.mock('@s4wave/web/download.js', () => ({
-  downloadURL: h.downloadURL,
+vi.mock('@s4wave/app/sobject/details-lens.js', () => ({
+  useOpenSharedObjectLens: () => h.openLens,
 }))
 
 vi.mock('@s4wave/web/ui/toast.js', () => ({
@@ -156,6 +157,7 @@ function SpaceHarness({
             <SpaceCommands
               canRename={true}
               canShare={canShare}
+              onExportSpace={h.exportSpace}
               onRenameSpace={vi.fn()}
               onShareSpace={onShareSpace}
             />
@@ -294,18 +296,8 @@ describe('SpaceCommands', () => {
     return shareSpaceCommand
   }
 
-  function getExportSpaceCommand() {
-    const exportSpaceCommand = [...registeredCommands]
-      .reverse()
-      .find((cmd) => cmd.commandId === 'spacewave.file.export')
-    if (!exportSpaceCommand) {
-      throw new Error('expected export-space command to be registered')
-    }
-    if (typeof exportSpaceCommand.handler !== 'function') {
-      throw new Error('expected export-space command handler')
-    }
-    return exportSpaceCommand
-  }
+  const runCommand = (commandId: string) =>
+    registeredCommands.findLast((c) => c.commandId === commandId)?.handler?.({})
 
   function getCreateObjectCommandHandlers() {
     const createObjectCommand = [...registeredCommands]
@@ -352,19 +344,18 @@ describe('SpaceCommands', () => {
     expect(onShareSpace).not.toHaveBeenCalled()
   })
 
-  it('does not expose rejected export payloads in the error toast', async () => {
-    h.downloadURL.mockRejectedValueOnce(
-      '[{"id":"unixfs-demo","type":"world_object","objectKey":"files","viewPath":"/Screenshot 2026-05-12 at 9.28.36 PM.png"}]',
-    )
+  it('exports the Space and opens its details from the palette', () => {
     renderCommands()
-
-    getExportSpaceCommand().handler?.({})
-
-    await waitFor(() => {
-      expect(h.toast.error).toHaveBeenCalledWith('Export failed', {
-        description: 'Space export could not be prepared.',
-      })
-    })
+    runCommand('spacewave.file.export')
+    expect(h.exportSpace).toHaveBeenCalledOnce()
+    runCommand('spacewave.space.members')
+    runCommand('spacewave.space.settings')
+    runCommand('spacewave.space.plugins')
+    expect(h.openLens.mock.calls).toEqual([
+      ['members'],
+      ['settings'],
+      ['settings', 'plugins'],
+    ])
   })
 
   it('re-acquires object wizards when the create-object palette opens after route transition', async () => {
@@ -593,7 +584,8 @@ describe('SpaceCommands', () => {
       expect(objects).toHaveLength(1)
       expect(objects[0].objectKey).not.toBe('')
       expect(h.navigateToObjects).toHaveBeenCalledWith([objects[0].objectKey])
-      if (success) expect(h.toast.success).toHaveBeenCalledWith(success)
+      if (success)
+        expect(h.toast.success).toHaveBeenCalledWith(success, expect.anything())
       else expect(h.toast.success).not.toHaveBeenCalled()
     },
   )
@@ -671,7 +663,6 @@ describe('SpaceCommands', () => {
     expect(h.navigateToObjects).toHaveBeenCalledTimes(1)
     expect(h.toast.success).toHaveBeenCalledTimes(1)
     expect(h.toast.error).not.toHaveBeenCalled()
-    expect(h.toast.loading).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -822,8 +813,10 @@ describe('SpaceCommands', () => {
     expect(nextApply).toHaveBeenCalledTimes(1)
     const [opId, opData] = h.applyWorldOp.mock.calls[0]
     expect(nextApply.mock.calls[0]).toEqual([opId, opData, ''])
-    expect(h.toast.dismiss).toHaveBeenCalledWith(options.id)
-    expect(h.toast.success).toHaveBeenCalledWith('Created Layout')
+    expect(h.toast.success).toHaveBeenCalledWith(
+      'Created Layout',
+      expect.objectContaining({ id: options.id }),
+    )
   })
 
   it('holds a Try again pressed while the world loads until it returns', async () => {
@@ -838,9 +831,9 @@ describe('SpaceCommands', () => {
     // with the wait for the world.
     failedCreateToast()[1].action?.onClick()
     await waitFor(() => {
-      expect(h.toast.loading).toHaveBeenCalledTimes(2)
+      expect(h.toast.loading).toHaveBeenCalledTimes(3)
     })
-    expect(h.toast.loading.mock.calls[1][1]).toMatchObject({
+    expect(h.toast.loading.mock.calls[2][1]).toMatchObject({
       id: failedCreateToast()[1].id,
       description: 'Waiting for the Space to reconnect.',
       action: { label: 'Cancel' },
@@ -877,7 +870,10 @@ describe('SpaceCommands', () => {
     })
     expect(h.applyWorldOp).toHaveBeenCalledTimes(1)
     expect(nextApply).not.toHaveBeenCalled()
-    expect(h.toast.success).toHaveBeenCalledWith('Created Layout')
+    expect(h.toast.success).toHaveBeenCalledWith(
+      'Created Layout',
+      expect.anything(),
+    )
   })
 
   it('dismisses and silences a create when the Space switches', async () => {
@@ -889,7 +885,7 @@ describe('SpaceCommands', () => {
     })
     failedCreateToast()[1].action?.onClick()
     await waitFor(() => {
-      expect(h.toast.loading).toHaveBeenCalledTimes(2)
+      expect(h.toast.loading).toHaveBeenCalledTimes(3)
     })
 
     view.switchSpace('space-2')

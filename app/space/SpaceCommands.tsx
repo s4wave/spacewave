@@ -10,8 +10,7 @@ import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
 import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { pluginPathPrefix } from '@s4wave/app/urls.js'
-import { downloadURL } from '@s4wave/web/download.js'
+import { useOpenSharedObjectLens } from '@s4wave/app/sobject/details-lens.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
@@ -31,6 +30,7 @@ import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_type
 interface SpaceCommandsProps {
   canRename: boolean
   canShare: boolean
+  onExportSpace: () => void
   onRenameSpace: () => void
   onShareSpace: () => void
 }
@@ -86,6 +86,7 @@ async function planCreate(
 export function SpaceCommands({
   canRename,
   canShare,
+  onExportSpace,
   onRenameSpace,
   onShareSpace,
 }: SpaceCommandsProps) {
@@ -128,17 +129,7 @@ export function SpaceCommands({
     navigateSession({ path: '' })
   }, [navigateSession])
 
-  const handleExportSpace = useCallback(() => {
-    if (sessionIndex == null || !sharedObjectId) return
-    void downloadURL(
-      `${pluginPathPrefix}/export/u/${sessionIndex}/so/${encodeURIComponent(sharedObjectId)}`,
-    ).catch((err: unknown) => {
-      console.error('failed to export space', err)
-      toast.error('Export failed', {
-        description: 'Space export could not be prepared.',
-      })
-    })
-  }, [sessionIndex, sharedObjectId])
+  const openLens = useOpenSharedObjectLens()
 
   const handleShareSpace = useCallback(() => {
     if (!canShare || !sharedObjectId) return
@@ -190,7 +181,40 @@ export function SpaceCommands({
     menuOrder: 3,
     active: isTabActive,
     enabled: !!sharedObjectId && sessionIndex != null,
-    handler: handleExportSpace,
+    handler: onExportSpace,
+  })
+
+  useCommand({
+    commandId: 'spacewave.space.members',
+    label: 'Space Members',
+    description: 'See who can open this space',
+    menuPath: 'View/Space Members',
+    menuGroup: 40,
+    menuOrder: 1,
+    active: isTabActive,
+    handler: () => openLens('members'),
+  })
+
+  useCommand({
+    commandId: 'spacewave.space.settings',
+    label: 'Space Settings',
+    description: 'Name, sync, storage and export for this space',
+    menuPath: 'View/Space Settings',
+    menuGroup: 40,
+    menuOrder: 2,
+    active: isTabActive,
+    handler: () => openLens('settings'),
+  })
+
+  useCommand({
+    commandId: 'spacewave.space.plugins',
+    label: 'Space Plugins',
+    description: 'See and add plugins for this space',
+    menuPath: 'View/Space Plugins',
+    menuGroup: 40,
+    menuOrder: 3,
+    active: isTabActive,
+    handler: () => openLens('settings', 'plugins'),
   })
 
   const createObjectSubItems: SubItemsCallback = useCallback(

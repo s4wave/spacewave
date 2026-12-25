@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react'
 import { LuDownload, LuTrash2 } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { useSettingsAnchor } from '@s4wave/app/sobject/details-lens.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -48,7 +50,7 @@ export function SpaceSettings({
       <SpaceRecoverySection />
       <SpaceBackfillSection />
       <SpaceDataSection />
-      <SpacePlugins />
+      <PluginsSection />
       <SpaceDetailsSection orgId={orgId} />
       {(onExport || onDelete) && (
         <SettingsSection title="Export and delete">
@@ -88,6 +90,36 @@ export function SpaceSettings({
           </SettingsCard>
         </SettingsSection>
       )}
+    </div>
+  )
+}
+
+// scrollToTopOf scrolls the settings list to an element. scrollIntoView would
+// also scroll the clipped frames around the list, which have no scrollbar to
+// undo it and push the Inspector's header out of view.
+function scrollToTopOf(element: HTMLElement) {
+  let list = element.parentElement
+  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) {
+    list = list.parentElement
+  }
+  if (!list) return
+  list.scrollTop +=
+    element.getBoundingClientRect().top - list.getBoundingClientRect().top
+}
+
+// PluginsSection is the Plugins section, which scrolls itself into view when
+// the Inspector was opened at it.
+function PluginsSection() {
+  const [anchor, setAnchor] = useSettingsAnchor()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (anchor !== 'plugins') return
+    if (ref.current) scrollToTopOf(ref.current)
+    setAnchor('')
+  }, [anchor, setAnchor])
+  return (
+    <div ref={ref}>
+      <SpacePlugins />
     </div>
   )
 }

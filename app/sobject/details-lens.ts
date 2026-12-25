@@ -14,6 +14,10 @@ import {
 // its objects, its members, or its settings.
 export type SharedObjectLens = 'objects' | 'members' | 'settings'
 
+// SettingsAnchor names a settings section the Inspector can open at, or
+// nothing to open at the top.
+export type SettingsAnchor = '' | 'plugins'
+
 // DETAILS_NAMESPACE and DETAILS_LENS_KEY address the Inspector's chosen lens
 // within the Space's state.
 export const DETAILS_NAMESPACE = ['details']
@@ -22,6 +26,35 @@ export const DETAILS_LENS_KEY = 'lens'
 // SPACE_DETAILS_MENU is the bottom bar level whose menu is the Space's
 // Inspector.
 export const SPACE_DETAILS_MENU = 'sharedObject'
+
+// useSharedObjectLens is the lens the Inspector of the surrounding Space shows.
+export function useSharedObjectLens(initial: SharedObjectLens) {
+  const ns = useStateNamespace(DETAILS_NAMESPACE)
+  return useStateAtom<SharedObjectLens>(ns, DETAILS_LENS_KEY, initial)
+}
+
+// useSettingsAnchor is the settings section to scroll to. The section clears
+// it once it has scrolled.
+export function useSettingsAnchor() {
+  const ns = useStateNamespace(DETAILS_NAMESPACE)
+  return useStateAtom<SettingsAnchor>(ns, 'anchor', '')
+}
+
+// useOpenSharedObjectLens opens the Inspector of the surrounding Space on a
+// lens, and on one section of the settings lens when the caller names it.
+export function useOpenSharedObjectLens() {
+  const setOpenMenu = useBottomBarSetOpenMenu()
+  const [, setLens] = useSharedObjectLens('objects')
+  const [, setAnchor] = useSettingsAnchor()
+  return useCallback(
+    (lens: SharedObjectLens, anchor: SettingsAnchor = '') => {
+      setLens(lens)
+      setAnchor(anchor)
+      setOpenMenu?.(SPACE_DETAILS_MENU)
+    },
+    [setAnchor, setLens, setOpenMenu],
+  )
+}
 
 // spaceStateNamespace is where a tab keeps its state of one Space.
 export function spaceStateNamespace(spaceId: string): string[] {

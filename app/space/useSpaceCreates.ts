@@ -157,8 +157,6 @@ function showCreateToast(
   const dismiss = { label: 'Dismiss', onClick: onDismiss }
   switch (state.status) {
     case 'running':
-      // The first run shows nothing until it fails or finishes.
-      if (state.failure === undefined) return
       toast.loading(`Creating ${job.name}`, {
         id: job.toastId,
         description: undefined,
@@ -199,10 +197,23 @@ function showCreateToast(
       })
       return
     case 'done':
-    case 'closed':
-      toast.dismiss(job.toastId)
+      // A wizard's own page shows that it opened.
+      if (job.plan?.persistent) {
+        toast.dismiss(job.toastId)
+        return
+      }
+      toast.success(`Created ${job.name}`, {
+        id: job.toastId,
+        description: undefined,
+        duration: undefined,
+        action: undefined,
+        cancel: undefined,
+        onDismiss: undefined,
+      })
       return
     case 'joined':
+    case 'closed':
+      toast.dismiss(job.toastId)
       return
   }
 }
@@ -361,7 +372,6 @@ export function useSpaceCreates(
         const finish = (plan: CreatePlan) => {
           if (job.state.status !== 'running') return
           dispatch({ type: 'done' })
-          if (!plan.persistent) toast.success(`Created ${plan.name}`)
           navigate.current([plan.objectKey])
         }
         const releaseKey = () => {
@@ -393,6 +403,7 @@ export function useSpaceCreates(
           })
         }
         space.jobs.add(dispatch)
+        showCreateToast(job, dispatch)
         start()
       },
     }),
