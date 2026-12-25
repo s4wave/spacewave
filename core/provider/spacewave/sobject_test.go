@@ -337,6 +337,8 @@ func TestCreateSharedObjectKeepsConflictingObject(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/sobject/" + soID + "/create":
 			w.WriteHeader(http.StatusOK)
+		case "/api/account/state":
+			_, _ = w.Write(mustMarshalVT(t, &api.AccountStateResponse{}))
 		case "/api/sobject/" + soID + "/recovery-entity-keypairs":
 			_, _ = w.Write(mustMarshalVT(t, &api.ListSORecoveryEntityKeypairsResponse{}))
 		case "/api/sobject/" + soID + "/config-state":
