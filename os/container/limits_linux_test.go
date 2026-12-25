@@ -376,10 +376,15 @@ func (o *stuckOps) WriteAt(ctx context.Context, _ int64, _ []byte, _ time.Time) 
 // such a write, so only disconnecting the mount ends the container. It needs
 // /dev/s4fs and takes as long as that limit.
 func TestStopWithStuckServer(t *testing.T) {
-	// Serve a tree whose first write asks for the stop.
+	// Skip where this process cannot run a container.
 	if _, err := os.Stat("/dev/s4fs"); err != nil {
 		t.Skip(err)
 	}
+	if os.Getuid() != 0 {
+		t.Skip("needs root")
+	}
+
+	// Serve a tree whose first write asks for the stop.
 	work, _, err := NewWritableRootCursor(newImageRoot(t), nil)
 	if err != nil {
 		t.Fatal(err)
