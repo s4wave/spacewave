@@ -332,10 +332,11 @@ func TestLostWriteIsCounted(t *testing.T) {
 		}
 	}
 
-	// Another program's stat meets the failure. Every later flush reports it.
+	// Another program's stat meets the failure and succeeds. Every later flush
+	// reports it.
 	lost(0, OpWritePage)
 	m.writer.SetConfirmFunc(refuse)
-	m.srv.Handle(t.Context(), Request{ID: 1, Gen: m.srv.Generation(), Op: OpGetAttr, Inode: f.Inode})
+	m.call(ErrOK, Request{Op: OpGetAttr, Inode: f.Inode})
 	m.writer.SetConfirmFunc(nil)
 	lost(1, OpFlush)
 	lost(1, OpFlush)
