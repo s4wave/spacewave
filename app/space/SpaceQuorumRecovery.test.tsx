@@ -205,12 +205,9 @@ describe('SpaceQuorumRecovery journey', () => {
       }),
     )
     expect(screen.queryByTestId('space-quorum-banner')).toBeNull()
-    expect(screen.getByText('Recovery is set up')).toBeDefined()
-    expect(
-      screen.getByText(
-        'If a device is lost for good, any 2 of your 3 recovery shares bring back control.',
-      ),
-    ).toBeDefined()
+    // Nothing hands out the shares, so a healthy Space claims no recovery.
+    expect(screen.getByText('Recovery is not set up')).toBeDefined()
+    expect(screen.queryByText('Start recovery')).toBeNull()
   })
 
   it('names the failed recovery before the error', async () => {

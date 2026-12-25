@@ -147,12 +147,12 @@ function recoveryFailureText(message: string): string {
 }
 
 // recoverySummary says in the owner's words whether the Space can approve
-// changes and whether recovery shares can bring back control.
+// changes and what losing a device costs. Creating a Space makes recovery
+// shares but gives them to nobody, so an envelope alone does not mean that
+// anyone can recover.
 function recoverySummary(
   degraded: boolean,
   hasEnvelope: boolean,
-  sharesNeeded: number,
-  totalShares: number,
 ): RecoverySummary {
   if (degraded) {
     return {
@@ -162,15 +162,9 @@ function recoverySummary(
         : 'You can keep editing. Changes wait until enough members are back.',
     }
   }
-  if (hasEnvelope) {
-    return {
-      title: 'Recovery is set up',
-      text: `If a device is lost for good, any ${sharesNeeded} of your ${totalShares} recovery shares bring back control.`,
-    }
-  }
   return {
     title: 'Recovery is not set up',
-    text: 'This Space has no recovery shares.',
+    text: "Nobody holds recovery shares for this Space, so losing its only device loses control of it. Export a copy to keep what's in it.",
   }
 }
 
@@ -237,17 +231,10 @@ export function SpaceRecoverySection() {
 
   const degraded = !!quorumHealthState.degraded
   const hasEnvelope = !!quorumHealthState.hasRecoveryEnvelope
-  const sharesNeeded = quorumHealthState.sharesNeeded || 2
-  const totalShares = quorumHealthState.totalShares || 3
   const unreachable = quorumHealthState.unreachableVoterPeerIds ?? []
   const dialogOpen = wizard.phase !== 'closed' && wizard.phase !== 'recovered'
 
-  const summary = recoverySummary(
-    degraded,
-    hasEnvelope,
-    sharesNeeded,
-    totalShares,
-  )
+  const summary = recoverySummary(degraded, hasEnvelope)
 
   return (
     <SettingsSection title="Recovery">
@@ -265,14 +252,14 @@ export function SpaceRecoverySection() {
               {summary.text}
             </p>
           </div>
-          {hasEnvelope && (
+          {degraded && hasEnvelope && (
             <DashboardButton
-              variant={degraded ? 'primary' : 'default'}
+              variant="primary"
               icon={<LuKeyRound aria-hidden className="size-3.5" />}
               onClick={openWizard}
               className="ml-auto shrink-0"
             >
-              {degraded ? 'Recover Space' : 'Start recovery'}
+              Recover Space
             </DashboardButton>
           )}
         </div>
