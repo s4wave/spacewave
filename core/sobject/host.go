@@ -36,6 +36,10 @@ type SOHost struct {
 	keyring *SOGrantKeyring
 	// soRc contains the shared object refcount instance.
 	soRc *refcount.RefCount[ccontainer.Watchable[*SOState]]
+	// peerSnapshot memoizes the last captured state's PeerSnapshot.
+	peerSnapshot peerSnapshotMemo
+	// transferSnapshot memoizes the last captured state's TransferSnapshot.
+	transferSnapshot peerSnapshotMemo
 }
 
 // NewSOHost constructs a new shared object host.

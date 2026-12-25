@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -186,7 +187,9 @@ func (s *SOHost) prepareCapturedPeer(
 // position captured by its commit, trimmed to what a peer takes
 // (SOState.PeerSnapshot), or, for a transfer, to what a transfer carries
 // (SOState.TransferSnapshot). A mounted provider retains only its current pair;
-// the sync exchange owns the pinned pair until acknowledgment.
+// the sync exchange owns the pinned pair until acknowledgment. Calls with the
+// same transfer return the same state by pointer while the provider captures
+// the same state.
 func (s *SOHost) GetSyncSnapshot(ctx context.Context, transfer bool) (*SOState, kvtx.DurabilityPosition, error) {
 	// Capture the accepted state with its durability position.
 	var state *SOState
@@ -208,13 +211,47 @@ func (s *SOHost) GetSyncSnapshot(ctx context.Context, transfer bool) (*SOState, 
 	}
 
 	// Trim each author's pending operations to what a peer takes.
-	trim := state.PeerSnapshot
+	memo, trim := &s.peerSnapshot, (*SOState).PeerSnapshot
 	if transfer {
-		trim = state.TransferSnapshot
+		memo, trim = &s.transferSnapshot, (*SOState).TransferSnapshot
 	}
-	state, err := trim()
+	state, err := memo.get(state, trim)
 	if err != nil {
 		return nil, kvtx.DurabilityPosition{}, err
 	}
 	return state, position, nil
+}
+
+// peerSnapshotMemo holds one trim, PeerSnapshot or TransferSnapshot, of the last
+// state it was asked for. The two trims differ, so each has its own memo.
+// Accepted states are immutable, so the pointer identifies the state. Every
+// stream of an unchanged object gets one snapshot by pointer, by which the
+// streams share its digest and index and skip advertising it again.
+type peerSnapshotMemo struct {
+	// mtx guards state and snapshot, and holds concurrent callers for one
+	// trim.
+	mtx sync.Mutex
+	// state is the last state trimmed.
+	state *SOState
+	// snapshot is the trimmed state.
+	snapshot *SOState
+}
+
+// get returns trim(state), trimming state only when it differs from the last
+// state. Every call on one memo passes the same trim.
+func (m *peerSnapshotMemo) get(state *SOState, trim func(*SOState) (*SOState, error)) (*SOState, error) {
+	// Reuse the snapshot of the same state.
+	m.mtx.Lock()
+	defer m.mtx.Unlock()
+	if state != nil && state == m.state {
+		return m.snapshot, nil
+	}
+
+	// Trim the new state and remember it.
+	snapshot, err := trim(state)
+	if err != nil {
+		return nil, err
+	}
+	m.state, m.snapshot = state, snapshot
+	return snapshot, nil
 }
