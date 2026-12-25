@@ -10,8 +10,15 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 )
 
+// ErrDeviceNotLinked is returned when a peer is neither a Session nor a paired
+// Device of the account.
+var ErrDeviceNotLinked = errors.New("peer is not a session or paired device of this account")
+
 // UnlinkDevice removes a paired device from the account settings SO and
-// revokes its SO participant access on all shared objects.
+// revokes its SO participant access on all shared objects, with any invite it
+// has not redeemed. That includes the storage peer that writes for it, unless
+// the storage peer also writes for another session. It forgets the Device last,
+// so a call that failed partway can be repeated.
 func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID) error {
 	// Hold the replica auth lock until unlinking finishes.
 	release, err := a.replicaAuth.Lock(ctx)
@@ -35,11 +42,9 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 
 	// Refuse a peer that is neither a Session nor a paired Device of the account.
 	member := settings.FindAccountSession(remotePeerIDStr)
-	paired := slices.ContainsFunc(settings.GetPairedDevices(), func(device *account_settings.PairedDevice) bool {
-		return device.GetPeerId() == remotePeerIDStr
-	})
-	if member == nil && !paired {
-		return errors.Errorf("peer %s is not a session or paired device of this account", remotePeerIDStr)
+	paired := findPairedDevice(settings, remotePeerIDStr)
+	if member == nil && paired == nil {
+		return errors.Wrap(ErrDeviceNotLinked, remotePeerIDStr)
 	}
 
 	// Revoke the session member and release its replica peer.
@@ -87,9 +92,23 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 	}
 	a.releaseAccountReplicaPeer(remotePeerID)
 
-	// Revoke the peer on every shared object and remove the paired device.
-	soList := a.soListCtr.GetValue()
-	for _, entry := range soList.GetSharedObjects() {
+	// Revoke the peer on every shared object, then forget the paired device in
+	// the account settings, which come last.
+	entries := slices.Clone(a.soListCtr.GetValue().GetSharedObjects())
+	slices.SortStableFunc(entries, func(x, y *sobject.SharedObjectListEntry) int {
+		isSettings := func(e *sobject.SharedObjectListEntry) int {
+			if e.GetRef().GetProviderResourceRef().GetId() == accountSettingsID {
+				return 1
+			}
+			return 0
+		}
+		return isSettings(x) - isSettings(y)
+	})
+	var recorded map[string][]string
+	if member == nil {
+		recorded = recordedStoragePeers(settings)
+	}
+	for _, entry := range entries {
 		ref := entry.GetRef()
 		soID := ref.GetProviderResourceRef().GetId()
 
@@ -98,11 +117,9 @@ func (a *ProviderAccount) UnlinkDevice(ctx context.Context, remotePeerID peer.ID
 			return errors.Wrap(err, "mount object for unlink: "+soID)
 		}
 
-		for _, identity := range identities {
-			if err := a.removeSOParticipant(ctx, so, identity); err != nil {
-				relSO()
-				return errors.Wrap(err, "revoke object access: "+soID)
-			}
+		if err := a.revokeSOPeers(ctx, so, remotePeerIDStr, identities, recorded); err != nil {
+			relSO()
+			return errors.Wrap(err, "revoke object access: "+soID)
 		}
 
 		if soID == accountSettingsID {
@@ -172,12 +189,18 @@ func (a *ProviderAccount) queueRemovePairedDevice(
 	return nil
 }
 
-// removeSOParticipant removes a peer's participant config and grant from
-// an already-mounted shared object.
-func (a *ProviderAccount) removeSOParticipant(
+// revokeSOPeers revokes the live invites that target sessionPeerID and removes
+// identities from an already-mounted shared object in one config change. When
+// recorded is set, it maps each session to its recorded storage peers, and
+// revokeSOPeers also removes the storage peers that write for sessionPeerID,
+// unless they write for another participating session too. The caller holds
+// replicaAuth.
+func (a *ProviderAccount) revokeSOPeers(
 	ctx context.Context,
 	so sobject.SharedObject,
-	remotePeerIDStr string,
+	sessionPeerID string,
+	identities []string,
+	recorded map[string][]string,
 ) error {
 	// Require the mounted object to be a local shared object.
 	localSO, ok := so.(*SharedObject)
@@ -195,7 +218,34 @@ func (a *ProviderAccount) removeSOParticipant(
 		return errors.Wrap(err, "get volume private key")
 	}
 
-	// Remove the peer's participant config and grant from the shared object.
-	_, err = sobject.RemoveSOParticipant(ctx, localSO.soHost, remotePeerIDStr, volPriv, nil)
+	// Revoke unredeemed invites first, so the peer cannot join after its removal.
+	state, err := localSO.soHost.GetHostState(ctx)
+	if err != nil {
+		return err
+	}
+	for _, invite := range state.GetInvites() {
+		if invite.GetTargetPeerId() != sessionPeerID || invite.GetRevoked() {
+			continue
+		}
+		if err := localSO.RevokeInvite(ctx, volPriv, invite.GetInviteId()); err != nil {
+			return errors.Wrap(err, "revoke invite")
+		}
+	}
+
+	// Remove the peers' participant configs and grants, reading the bindings
+	// after the invites closed so a redemption that won the race is included.
+	if recorded != nil {
+		if state, err = localSO.soHost.GetHostState(ctx); err != nil {
+			return err
+		}
+		peers, err := localSO.soHost.ReadDevicePeers(ctx, state, sessionPeerID, recorded)
+		if err != nil {
+			return err
+		}
+		if len(peers.Siblings) == 0 {
+			identities = append(slices.Clone(identities), peers.Storage...)
+		}
+	}
+	_, err = sobject.RemoveSOParticipants(ctx, localSO.soHost, identities, volPriv, nil)
 	return err
 }

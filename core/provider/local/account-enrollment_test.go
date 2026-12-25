@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -614,6 +615,16 @@ func TestAccountPairingExchange(t *testing.T) {
 			if _, err := client.FetchObject(ctx, request); err != nil {
 				t.Fatalf("active account Session could not fetch its checkpoint: %v", err)
 			}
+
+			// Retiring refuses a signed-in Session and leaves its access.
+			if _, err := source.RevokeSpaceDevice(ctx, spaceRef.GetProviderResourceRef().GetId(), paired.GetPeerId()); err == nil || !strings.Contains(err.Error(), "signed-in session") {
+				t.Fatalf("RevokeSpaceDevice(signed-in Session) = %v, want a refusal", err)
+			}
+			if _, err := client.FetchObject(ctx, request); err != nil {
+				t.Fatalf("a refused retire cut the Session off: %v", err)
+			}
+
+			// Unlink the Session.
 			if err := source.UnlinkDevice(ctx, paired.GetPeerId()); err != nil {
 				t.Fatal(err)
 			}

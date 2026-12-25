@@ -253,6 +253,10 @@ func (a *ProviderAccount) revokeAccountReplicaAccess(ctx context.Context, settin
 	if member.GetRevokedByStoragePeerId() != writer.GetPeerID().String() {
 		return nil
 	}
+	writerPriv, err := writer.GetPrivKey(ctx)
+	if err != nil {
+		return err
+	}
 
 	// Serialize revocation with other membership mutations.
 	release, err := a.replicaAuth.Lock(ctx)
@@ -281,30 +285,9 @@ func (a *ProviderAccount) revokeAccountReplicaAccess(ctx context.Context, settin
 			return err
 		}
 
-		// Remove each matching participant from the object's config.
-		err = func() error {
-			// Load the host state under the released-on-exit closure.
-			defer releaseSO()
-			host := so.(*SharedObject)
-			state, err := host.soHost.GetHostState(ctx)
-			if err != nil {
-				return err
-			}
-
-			// Remove each revoked identity present in the config.
-			for _, identity := range identities {
-				// Remove the participant when the identity matches.
-				for _, participant := range state.GetConfig().GetParticipants() {
-					if participant.GetPeerId() == identity {
-						if err := a.removeSOParticipant(ctx, so, identity); err != nil {
-							return err
-						}
-						break
-					}
-				}
-			}
-			return nil
-		}()
+		// Remove the identities that participate in one config change.
+		_, err = sobject.RemoveSOParticipants(ctx, so.(*SharedObject).soHost, identities, writerPriv, nil)
+		releaseSO()
 		if err != nil {
 			return err
 		}

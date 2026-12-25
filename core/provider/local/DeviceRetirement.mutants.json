@@ -1,0 +1,42 @@
+[
+  {
+    "name": "a redemption in flight does not reread its invite",
+    "replace": [
+      [
+        " /\\ invite[s] = \"live\"\n /\\ members'",
+        " /\\ members'"
+      ]
+    ],
+    "expect": "RetiredIsGone"
+  },
+  {
+    "name": "retiring does not wait for an admission in flight",
+    "replace": [
+      [
+        " /\\ lock = \"free\"\n /\\ lock' = \"retire\"",
+        " /\\ lock' = \"retire\""
+      ]
+    ],
+    "expect": "RetiredIsGone"
+  },
+  {
+    "name": "the storage peer is not recorded before it is added",
+    "replace": [
+      [
+        "recorded' = recorded \\cup {s}",
+        "recorded' = recorded"
+      ]
+    ],
+    "expect": "AccessIsRecorded"
+  },
+  {
+    "name": "retiring removes only the approved session",
+    "replace": [
+      [
+        "({Session} \\cup recorded)",
+        "{Session}"
+      ]
+    ],
+    "expect": "RetiredIsGone"
+  }
+]
