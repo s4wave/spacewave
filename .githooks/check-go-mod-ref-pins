@@ -112,6 +112,13 @@ function emit(kind, old, module, version, ref) {
 }
 ' "$go_mod_file" >"$pins"
 
+# Ask GitHub, not the public module proxy, about our own modules. The proxy
+# keeps every tag it has ever seen, so for a fork it can answer latest with an
+# old upstream tag that the fork no longer has.
+noproxy=$(go env GONOPROXY </dev/null 2>/dev/null || true)
+GONOPROXY="github.com/aperturerobotics,github.com/s4wave${noproxy:+,$noproxy}"
+export GONOPROXY
+
 while IFS='	' read -r kind old module version ref; do
 	[ -n "$module" ] || continue
 	# go list gets no stdin, so a wrapper that forwards it, such as ssh to a build
@@ -153,7 +160,7 @@ done <"$outdated"
 
 printf "\nUpdate them before committing:\n" >&2
 if [ -n "$go_get_args" ]; then
-	printf "  go get%s\n" "$go_get_args" >&2
+	printf "  GONOPROXY=github.com/aperturerobotics,github.com/s4wave go get%s\n" "$go_get_args" >&2
 fi
 if [ -n "$replace_args" ]; then
 	printf "  go mod edit%s\n" "$replace_args" >&2
