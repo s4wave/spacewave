@@ -19,10 +19,8 @@ import {
   DeviceLiveness,
   DeviceSetupState,
   DeviceUpdateState,
-  RetireDeviceOp,
   type Device,
 } from '@s4wave/sdk/device/device.pb.js'
-import { RetireDeviceOpTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import {
   CreateTerminalOp,
   TerminalTargetKind,
@@ -36,7 +34,9 @@ const h = vi.hoisted(() => ({
   accessCheckoutRoot: vi.fn(),
   applyWorldOp: vi.fn().mockResolvedValue({ seqno: 1n, sysErr: false }),
   deleteObject: vi.fn().mockResolvedValue({ deleted: true }),
-  revokeSession: vi.fn().mockResolvedValue(undefined),
+  retireDevice: vi.fn().mockResolvedValue({}),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   navigateToObjects: vi.fn(),
   objects: [{ objectKey: 'terminal/build-host-terminal-1' }],
 }))
@@ -113,7 +113,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
-      value: {},
+      value: { retireDevice: h.retireDevice },
       loading: false,
       error: null,
       retry: vi.fn(),
@@ -121,28 +121,17 @@ vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
-  useSessionInfo: () => ({
-    providerId: 'local',
-    accountId: 'local-account',
-    isCloud: false,
-  }),
-}))
-
-vi.mock('@s4wave/web/hooks/useMountAccount.js', () => ({
-  useMountAccount: () => ({
-    value: {
-      revokeSession: h.revokeSession,
-    },
-    loading: false,
-    error: null,
-    retry: vi.fn(),
-  }),
+vi.mock('@s4wave/web/ui/toast.js', () => ({
+  toast: {
+    success: h.toastSuccess,
+    error: h.toastError,
+  },
 }))
 
 vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
+      spaceId: 'space-1',
       spaceWorld: {
         ...keysWorld(() => h.objects.map((obj) => obj.objectKey)),
         applyWorldOp: h.applyWorldOp,
@@ -534,7 +523,7 @@ describe('DeviceViewer', () => {
     expect(screen.queryByRole('button', { name: /open terminal/i })).toBeNull()
   })
 
-  it('retires a Device via revokeSession and RetireDeviceOp', async () => {
+  it('retires a Device through its Session', async () => {
     currentState = {
       peerId: '12D3KooWDevice',
       label: 'Build Host',
@@ -550,23 +539,34 @@ describe('DeviceViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm retire/i }))
 
     await waitFor(() =>
-      expect(h.revokeSession).toHaveBeenCalledWith({
-        sessionPeerId: '12D3KooWDevice',
-      }),
+      expect(h.toastSuccess).toHaveBeenCalledWith('Device retired'),
     )
+    expect(h.retireDevice).toHaveBeenCalledWith({
+      resourceId: 'space-1',
+      deviceObjectKey: 'devices/build-host',
+    })
+  })
+
+  it('says why a Device could not be retired and keeps asking', async () => {
+    currentState = {
+      peerId: '12D3KooWDevice',
+      label: 'Build Host',
+      setupState: DeviceSetupState.DEVICE_SESSION_READY,
+      capabilities: [],
+    }
+    h.retireDevice.mockRejectedValueOnce(new Error('revoke Device access'))
+    renderDevice()
+
+    fireEvent.click(screen.getByRole('button', { name: /^retire$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm retire/i }))
+
     await waitFor(() =>
-      expect(h.applyWorldOp).toHaveBeenCalledWith(
-        RetireDeviceOpTypeID,
-        expect.any(Uint8Array),
-        '',
+      expect(h.toastError).toHaveBeenCalledWith(
+        'Could not retire the Device: revoke Device access',
       ),
     )
-    const opData: unknown = h.applyWorldOp.mock.calls[0]?.[1]
-    if (!(opData instanceof Uint8Array)) {
-      throw new Error('expected retire op bytes')
-    }
-    const op = RetireDeviceOp.fromBinary(opData)
-    expect(op.objectKey).toBe('devices/build-host')
+    expect(h.toastSuccess).not.toHaveBeenCalled()
+    expect(screen.getByTestId('device-retire-confirm')).toBeTruthy()
   })
 
   it('hides capability actions on a retired Device and removes it on confirmation', async () => {

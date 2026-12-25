@@ -55,8 +55,11 @@ func TestDeviceRetireAndPurge(t *testing.T) {
 
 	// Retire marks the Device revoked, clears capabilities, and keeps the object.
 	now := time.Unix(1_700_000_000, 0)
-	if err := retireDeviceInWorld(ctx, tb.Engine, key, now); err != nil {
-		t.Fatalf("retireDeviceInWorld() error = %v", err)
+	if err := world.ExecTransaction(ctx, tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		_, err := s4wave_device.NewRetireDeviceOp(key, now).ApplyWorldOp(ctx, nil, ws, "")
+		return err
+	}); err != nil {
+		t.Fatalf("retire Device: %v", err)
 	}
 	var retired *s4wave_device.Device
 	if err := world.ExecTransaction(ctx, tb.Engine, false, func(ctx context.Context, ws world.WorldState) error {

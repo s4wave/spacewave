@@ -1,7 +1,5 @@
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
-import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
@@ -36,10 +34,8 @@ import {
   type DeviceLinkPathClass,
   DeviceSetupState,
   DeviceUpdateState,
-  RetireDeviceOp,
 } from '@s4wave/sdk/device/device.pb.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
-import type { Account } from '@s4wave/sdk/account/account.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
@@ -54,10 +50,7 @@ import {
   isOpenableTerminalCapability,
 } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
-import {
-  DeviceTypeID,
-  RetireDeviceOpTypeID,
-} from '@s4wave/sdk/device/device_typeid.pb.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 export function DeviceViewer({
   objectInfo,
@@ -65,14 +58,11 @@ export function DeviceViewer({
 }: ObjectViewerComponentProps) {
   // Open the Device through the current Space's typed resource grant.
   const deviceObjectKey = getObjectKey(objectInfo)
-  const { navigateToObjects, spaceWorld } = SpaceContainerContext.useContext()
+  const { navigateToObjects, spaceId, spaceWorld } =
+    SpaceContainerContext.useContext()
   const session = useResourceValue(SessionContext.useContext()) as
     | Session
     | undefined
-  const { providerId, accountId, isCloud } = useSessionInfo(session)
-  const localAccount = useResourceValue(
-    useMountAccount(providerId, accountId, !isCloud),
-  )
   const handle = useAccessTypedHandle(
     worldState,
     deviceObjectKey,
@@ -106,10 +96,10 @@ export function DeviceViewer({
     purging,
     handlePurge,
   } = useDeviceLifecycle({
+    session,
+    spaceId,
     spaceWorld,
-    localAccount,
     deviceObjectKey,
-    peerId: state?.peerId,
     isRevoked,
   })
 
@@ -323,23 +313,18 @@ function buildDeviceViewerActions({
 }
 
 function useDeviceLifecycle({
+  session,
+  spaceId,
   spaceWorld,
-  localAccount,
   deviceObjectKey,
-  peerId,
   isRevoked,
 }: {
+  session: Session | null | undefined
+  spaceId: string
   spaceWorld: {
-    applyWorldOp: (
-      opId: string,
-      opData: Uint8Array,
-      msg: string,
-    ) => Promise<unknown>
     deleteObject: (key: string) => Promise<unknown>
   }
-  localAccount: Account | null | undefined
   deviceObjectKey: string
-  peerId: string | undefined
   isRevoked: boolean
 }) {
   const [confirmRetire, setConfirmRetire] = useState(false)
@@ -348,30 +333,18 @@ function useDeviceLifecycle({
   const [purging, setPurging] = useState(false)
 
   const handleRetire = useCallback(async () => {
-    if (retiring || isRevoked) return
+    if (retiring || isRevoked || !session) return
     setRetiring(true)
     try {
-      if (peerId && localAccount) {
-        await localAccount
-          .revokeSession({ sessionPeerId: peerId })
-          .catch(() => {})
-      }
-      await spaceWorld.applyWorldOp(
-        RetireDeviceOpTypeID,
-        RetireDeviceOp.toBinary({
-          objectKey: deviceObjectKey,
-          timestamp: new Date(),
-        }),
-        '',
-      )
+      await session.retireDevice({ resourceId: spaceId, deviceObjectKey })
       toast.success('Device retired')
       setConfirmRetire(false)
-    } catch {
-      toast.error('Could not retire the Device. Try again.')
+    } catch (err) {
+      toast.error(failureMessage('Could not retire the Device', err))
     } finally {
       setRetiring(false)
     }
-  }, [deviceObjectKey, isRevoked, localAccount, peerId, retiring, spaceWorld])
+  }, [deviceObjectKey, isRevoked, retiring, session, spaceId])
 
   const handlePurge = useCallback(async () => {
     if (purging || !isRevoked) return
@@ -461,8 +434,8 @@ function DeviceLifecycleBanner({
           />
         }
       >
-        Retire this Device? It is signed out and can no longer reach this Space.
-        Its history stays readable.
+        Retire this Device? It can no longer reach this Space. Its history stays
+        readable.
       </ViewerNotice>
     )
   }
