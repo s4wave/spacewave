@@ -3,6 +3,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { Routes, Route } from '@s4wave/web/router/router.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 import { ShortcutsEditor } from '@s4wave/web/command/ShortcutsEditor.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 
 import { AppQuickstart } from '../AppQuickstart.js'
 
@@ -54,10 +55,22 @@ const LazyDebugRoutes = lazy(async () => {
 })
 
 // LazyRoute suspends a deferred route group until its module is available.
+function PageLoading() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading page"
+      className="flex h-full w-full flex-1 items-center justify-center"
+    >
+      <Spinner size="lg" variant="muted" />
+    </div>
+  )
+}
+
 function LazyRoute(props: { component: ComponentType }) {
   const Component = props.component
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PageLoading />}>
       <Component />
     </Suspense>
   )
