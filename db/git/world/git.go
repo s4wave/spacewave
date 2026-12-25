@@ -2,7 +2,6 @@ package git_world
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/go-git/go-billy/v6"
@@ -16,6 +15,7 @@ import (
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
+	unixfs_scratch "github.com/s4wave/spacewave/db/unixfs/scratch"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_parent "github.com/s4wave/spacewave/db/world/parent"
@@ -372,12 +372,12 @@ func CreateWorldObjectWorktree(
 	// Allocate the worktree block that will hold checkout metadata.
 	wtree := &Worktree{}
 
-	// Configure checkout staging and cleanup for the optional checkout path.
+	// Arrange cleanup of the scratch checkout.
 	disableCheckout := checkoutOpts == nil
-	var checkoutDir string
+	var scratch *unixfs_scratch.FS
 	defer func() {
-		if checkoutDir != "" {
-			_ = os.RemoveAll(checkoutDir)
+		if scratch != nil {
+			scratch.Release()
 		}
 	}()
 
@@ -391,7 +391,7 @@ func CreateWorldObjectWorktree(
 			if err != nil {
 				return err
 			}
-			checkoutDir, err = materializeRepoToTempWorkdir(
+			scratch, err = checkoutToScratch(
 				ctx,
 				ws,
 				repoObjKey,
@@ -399,24 +399,16 @@ func CreateWorldObjectWorktree(
 				wtree,
 				hrs,
 				nil,
-				func(repo *git.Repository, _ billy.Filesystem) error {
+				ts,
+				func(repo *git.Repository) error {
 					// Check out the requested repository branch or commit.
 					if le != nil {
 						le.Infof("checkout: branch=%s hash=%s", checkoutOpts.Branch, checkoutOpts.Hash)
 					}
-					if err := checkoutRepoWorktree(repo, checkoutOpts); err != nil {
-						return errors.Wrapf(err, "checkout branch %s", checkoutOpts.Branch)
-					}
 
-					// Persist the checked-out repository index in the worktree.
-					idx, err := repo.Storer.Index()
-					if err != nil {
-						return err
-					}
-					if err := wtree.SetIndex(idx); err != nil {
-						return err
-					}
-					return nil
+					// Go-git stores the new index in the worktree itself.
+					err := checkoutRepoWorktree(repo, checkoutOpts)
+					return errors.Wrapf(err, "checkout branch %s", checkoutOpts.Branch)
 				},
 			)
 			if err != nil {
@@ -428,15 +420,15 @@ func CreateWorldObjectWorktree(
 	if err != nil {
 		return err
 	}
-	if checkoutDir != "" {
+	if scratch != nil {
 		// Synchronize materialized checkout files into the UnixFS workdir.
-		if err := syncFSToUnixfsRefBatch(
+		if err := syncScratchToUnixfsRefBatch(
 			ctx,
 			ws,
 			workdirRef,
 			sender,
 			ts,
-			os.DirFS(checkoutDir),
+			scratch,
 		); err != nil {
 			return err
 		}

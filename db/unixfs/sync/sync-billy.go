@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
+	unixfs_scratch "github.com/s4wave/spacewave/db/unixfs/scratch"
 )
 
 // CopyBufferSize is the size of each file write, so an upload writes a file
@@ -66,6 +67,13 @@ func SyncToBilly(
 	filterCb FilterCb,
 ) error {
 	return syncToBilly(ctx, bfs, fsHandle, deleteMode, filterCb, false, nil)
+}
+
+// SyncToScratch adds the contents of the UnixFS to a scratch filesystem. It
+// keeps every byte of a link's target, where SyncToBilly cleans it, because
+// nothing can follow a link in a scratch filesystem.
+func SyncToScratch(ctx context.Context, scratch *unixfs_scratch.FS, fsHandle *unixfs.FSHandle) error {
+	return syncToBilly(ctx, scratch, fsHandle, DeleteMode_DeleteMode_NONE, nil, false, nil)
 }
 
 // SyncToBillyContents compares regular-file bytes even when size and mtime match.
@@ -346,6 +354,9 @@ func (s *billySync) syncSymlink(ctx context.Context, e syncEntry) error {
 		return &fs.PathError{Op: "readlink", Path: e.srcPath, Err: err}
 	}
 	target := unixfs.JoinPath(linkPath, linkPathIsAbs)
+	if _, ok := s.bfs.(*unixfs_scratch.FS); ok {
+		target = unixfs.JoinLinkTarget(linkPath, linkPathIsAbs)
+	}
 
 	// Keep a destination symlink that already has the target.
 	outInfo, statErr := s.stat(e.outPath)

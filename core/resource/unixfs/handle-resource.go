@@ -1179,7 +1179,7 @@ func (r *FSHandleResource) Readlink(ctx context.Context, req *s4wave_unixfs.Hand
 		return nil, err
 	}
 	return &s4wave_unixfs.HandleReadlinkResponse{
-		Target: unixfs.JoinPath(parts, isAbsolute),
+		Target: unixfs.JoinLinkTarget(parts, isAbsolute),
 	}, nil
 }
 

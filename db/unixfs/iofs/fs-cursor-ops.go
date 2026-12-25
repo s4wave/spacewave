@@ -34,7 +34,13 @@ type FSCursorOps struct {
 func newFSCursorOps(fsCursor *FSCursor, ifs fs.FS) (*FSCursorOps, error) {
 	// Load the metadata at the FSCursor path.
 	fpath := fsCursor.buildPathString()
-	fileInfo, err := fs.Stat(ifs, fpath)
+	var fileInfo fs.FileInfo
+	var err error
+	if fsCursor.links != nil {
+		fileInfo, err = fsCursor.links.Lstat(fpath)
+	} else {
+		fileInfo, err = fs.Stat(ifs, fpath)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -265,13 +271,31 @@ func (f *FSCursorOps) Symlink(ctx context.Context, checkExist bool, name string,
 // If name is empty, reads the link at the cursor position.
 // Returns ErrNotSymlink if not a symbolic link.
 func (f *FSCursorOps) Readlink(ctx context.Context, name string) ([]string, bool, error) {
-	if !f.GetIsSymlink() {
-		return nil, false, unixfs_errors.ErrNotSymlink
+	// Require a live cursor before reading a link.
+	if f.CheckReleased() {
+		return nil, false, unixfs_errors.ErrReleased
 	}
 
-	// Readlink is not supported by fs.FS.
-	// https://github.com/golang/go/issues/49580
-	return nil, false, errors.New("io/fs: does not support symbolic links")
+	// Read the named child's link at its own cursor.
+	if name != "" {
+		child, err := f.Lookup(ctx, name)
+		if err != nil {
+			return nil, false, err
+		}
+		defer child.Release()
+		return child.(*FSCursor).fsCursorOps.Readlink(ctx, "")
+	}
+
+	// Split the target without cleaning it, so the link keeps its bytes.
+	if f.cursor.links == nil || !f.GetIsSymlink() {
+		return nil, false, unixfs_errors.ErrNotSymlink
+	}
+	target, err := f.cursor.links.ReadLink(f.path)
+	if err != nil {
+		return nil, false, err
+	}
+	parts, isAbsolute := unixfs.SplitLinkTarget(target)
+	return parts, isAbsolute, nil
 }
 
 // CopyTo optimizes copying a dirent inode to another inode.

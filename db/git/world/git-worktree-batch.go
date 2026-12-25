@@ -2,28 +2,30 @@ package git_world
 
 import (
 	"context"
-	"io/fs"
 	"os"
 	"time"
 
-	"github.com/go-git/go-billy/v6"
-	"github.com/go-git/go-billy/v6/osfs"
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/pkg/errors"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
+	unixfs_scratch "github.com/s4wave/spacewave/db/unixfs/scratch"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
-// materializeRepoToTempWorkdir seeds a temporary worktree from the current
-// UnixFS workdir (if provided), runs the git callback against that temp
-// filesystem, and returns the temp dir path for later batch import.
-func materializeRepoToTempWorkdir(
+// checkoutToScratch seeds a scratch filesystem from the current UnixFS workdir,
+// if there is one, and runs the Git callback on it. It returns the scratch
+// filesystem for the import, which the caller releases.
+//
+// Every device that replays the operation stores what the callback leaves there
+// and in the index, so writes take the operation's time ts.
+func checkoutToScratch(
 	ctx context.Context,
 	ws world.WorldState,
 	repoObjKey string,
@@ -31,62 +33,51 @@ func materializeRepoToTempWorkdir(
 	indexStore storer.IndexStorer,
 	refStore git_block.ReferenceStore,
 	seedHandle *unixfs.FSHandle,
-	cb func(repo *git.Repository, workDir billy.Filesystem) error,
-) (string, error) {
-	// Seed a disposable filesystem from the existing World workdir.
-	tempDir, err := os.MkdirTemp("", "hydra-git-worktree-*")
+	ts time.Time,
+	cb func(repo *git.Repository) error,
+) (_ *unixfs_scratch.FS, err error) {
+	// Seed the scratch filesystem from the existing World workdir.
+	scratch, err := unixfs_scratch.New(ts)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	tempBfs := osfs.New(tempDir)
+	defer func() {
+		if err != nil {
+			scratch.Release()
+		}
+	}()
 	if seedHandle != nil {
-		if err := unixfs_sync.SyncToBilly(
-			ctx,
-			tempBfs,
-			seedHandle,
-			unixfs_sync.DeleteMode_DeleteMode_NONE,
-			nil,
-		); err != nil {
-			os.RemoveAll(tempDir)
-			return "", err
+		if err := unixfs_sync.SyncToScratch(ctx, scratch, seedHandle); err != nil {
+			return nil, err
 		}
 	}
 
-	// Apply the Git operation against the temporary files and World stores.
-	_, _, err = AccessWorldObjectRepo(
+	// Apply the Git operation against the scratch files and World stores.
+	if _, _, err := AccessWorldObjectRepo(
 		ctx,
 		ws,
 		repoObjKey,
 		updateWorld,
 		indexStore,
-		tempBfs,
+		scratch,
 		refStore,
-		func(repo *git.Repository) error {
-			if cb == nil {
-				return nil
-			}
-			return cb(repo, tempBfs)
-		},
-	)
-	if err != nil {
-		os.RemoveAll(tempDir)
-		return "", err
+		cb,
+	); err != nil {
+		return nil, err
 	}
-
-	// Transfer the temporary directory to the caller for batch import.
-	return tempDir, nil
+	return scratch, nil
 }
 
-// syncFSToUnixfsRefBatch resets the target UnixFS object, then imports srcFs
-// through the batch writer so the resulting workdir tree is written in one
-// logical commit.
-func syncFSToUnixfsRefBatch(
+// syncScratchToUnixfsRefBatch resets the target UnixFS object, then imports the
+// scratch filesystem through the batch writer so the resulting workdir tree is
+// written in one logical commit.
+func syncScratchToUnixfsRefBatch(
 	ctx context.Context,
 	ws world.WorldState,
 	workdirRef *unixfs_world.UnixfsRef,
 	sender peer.ID,
 	ts time.Time,
-	srcFs fs.FS,
+	scratch *unixfs_scratch.FS,
 ) error {
 	// Reset the root workdir before importing its replacement tree.
 	if len(workdirRef.GetPath().GetNodes()) != 0 {
@@ -107,7 +98,7 @@ func syncFSToUnixfsRefBatch(
 	}
 
 	// Retain a source handle until the batch writer finishes importing.
-	srcCursor, err := unixfs_iofs.NewFSCursor(srcFs)
+	srcCursor, err := unixfs_iofs.NewLinkFSCursor(scratch.ReadLinkFS())
 	if err != nil {
 		return err
 	}
@@ -131,7 +122,30 @@ func syncFSToUnixfsRefBatch(
 
 // checkoutRepoWorktree uses go-git's checkout contract to update HEAD and the
 // worktree together. A sentinel prevents pruning the temporary worktree root.
+// Options that name no branch or commit check out the repository's HEAD, or
+// master if HEAD names a branch without commits.
 func checkoutRepoWorktree(repo *git.Repository, opts *git.CheckoutOptions) (err error) {
+	// Name HEAD's branch, since go-git takes empty options to mean master.
+	if opts.Branch == "" && opts.Hash.IsZero() {
+		head, err := repo.Storer.Reference(plumbing.HEAD)
+		if err != nil {
+			return err
+		}
+		atHead := *opts
+		if head.Type() == plumbing.SymbolicReference {
+			_, err = repo.Storer.Reference(head.Target())
+			atHead.Branch = head.Target()
+		} else {
+			atHead.Hash = head.Hash()
+		}
+		if err != nil && !errors.Is(err, plumbing.ErrReferenceNotFound) {
+			return err
+		}
+		if err == nil {
+			opts = &atHead
+		}
+	}
+
 	// Open the worktree before reserving a file in its filesystem.
 	wt, err := repo.Worktree()
 	if err != nil {

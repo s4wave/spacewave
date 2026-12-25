@@ -1,7 +1,9 @@
 package git_world
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/go-git/go-git/v6/plumbing/format/index"
 	"github.com/go-git/go-git/v6/plumbing/storer"
@@ -103,8 +105,17 @@ func (r *Worktree) Index() (*index.Index, error) {
 	return r.GetGitIndex().ToGitIndex()
 }
 
-// SetIndex sets the index field.
+// SetIndex sets the index field. It sorts the entries of i as Git does, because
+// go-git leaves them in the order of a map and replay must store the same index.
 func (r *Worktree) SetIndex(i *index.Index) error {
+	// Sort the entries by name and merge stage.
+	if i != nil {
+		slices.SortFunc(i.Entries, func(a, b *index.Entry) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Stage, b.Stage))
+		})
+	}
+
+	// Convert the index to its stored block.
 	ind, err := git_block.NewIndex(i)
 	if err != nil {
 		return err

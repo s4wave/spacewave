@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -230,8 +231,7 @@ func (r *SpaceResource) UpdatePluginRepository(
 	if err != nil {
 		return nil, err
 	}
-	op := git_world.NewGitWorktreeCheckoutOp(worktreeKey, repoKey, &git_block.CheckoutOpts{Commit: commit, Force: true})
-	op.Timestamp = timestamppb.Now()
+	op := git_world.NewGitWorktreeCheckoutOp(worktreeKey, repoKey, &git_block.CheckoutOpts{Commit: commit, Force: true}, time.Now())
 	if _, _, err := tx.ApplyWorldOp(ctx, op, sender); err != nil {
 		return nil, err
 	}

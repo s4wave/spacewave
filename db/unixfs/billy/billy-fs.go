@@ -406,7 +406,7 @@ func (f *BillyFS) Readlink(link string) (string, error) {
 	if err != nil {
 		return "", &os.PathError{Op: "readlink-read", Path: link, Err: unixfs_errors.ToFs(err)}
 	}
-	return unixfs.JoinPath(lnkd, lnkdAbsolute), nil
+	return unixfs.JoinLinkTarget(lnkd, lnkdAbsolute), nil
 }
 
 // Chroot returns a new filesystem from the same type where the new root is

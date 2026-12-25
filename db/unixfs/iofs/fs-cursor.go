@@ -16,6 +16,8 @@ type FSCursor struct {
 	isReleased atomic.Bool
 	// fs is the filesystem.
 	fs fs.FS
+	// links reads the symbolic links of fs. It is nil when links are followed.
+	links fs.ReadLinkFS
 	// depth is the inode depth relative to root of fs
 	// note: not always accurate, used as an estimate.
 	depth uint
@@ -29,9 +31,17 @@ type FSCursor struct {
 	path []string
 }
 
-// NewFSCursor constructs a new FSCursor at the root of the fs.
+// NewFSCursor constructs a new FSCursor at the root of the fs. It follows
+// symbolic links, which may lead out of a directory of the host.
 func NewFSCursor(ifs fs.FS) (*FSCursor, error) {
-	return newFSCursor(ifs, nil, "", nil)
+	return newFSCursor(ifs, nil, nil, "", nil)
+}
+
+// NewLinkFSCursor constructs a new FSCursor at the root of the fs that reports
+// symbolic links as links and never follows one. Use it for a tree whose links
+// someone else chose.
+func NewLinkFSCursor(ifs fs.ReadLinkFS) (*FSCursor, error) {
+	return newFSCursor(ifs, ifs, nil, "", nil)
 }
 
 // newFSCursor constructs a new FSCursor with details.
@@ -42,6 +52,7 @@ func NewFSCursor(ifs fs.FS) (*FSCursor, error) {
 // returns nil if the parent was already released.
 func newFSCursor(
 	ifs fs.FS,
+	links fs.ReadLinkFS,
 	parent *FSCursor,
 	name string,
 	path []string,
@@ -55,6 +66,7 @@ func newFSCursor(
 	// Construct the cursor with its filesystem position.
 	c := &FSCursor{
 		fs:     ifs,
+		links:  links,
 		depth:  depth,
 		parent: parent,
 		name:   name,
@@ -117,7 +129,7 @@ func (f *FSCursor) buildChildCursor(name string) (unixfs.FSCursor, error) {
 	childPath[len(childPath)-1] = name
 
 	// Construct the child cursor at the extended path.
-	cursor, err := newFSCursor(f.fs, f, name, childPath)
+	cursor, err := newFSCursor(f.fs, f.links, f, name, childPath)
 	if err != nil {
 		return nil, err
 	}

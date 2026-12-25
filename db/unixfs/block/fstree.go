@@ -74,7 +74,7 @@ func (f *FSTree) FileSize() uint64 {
 func (f *FSTree) Size() uint64 {
 	if f.node.GetNodeType().GetIsSymlink() {
 		tp := f.node.GetSymlink().GetTargetPath()
-		return uint64(len(unixfs.JoinPath(tp.GetNodes(), tp.GetAbsolute())))
+		return uint64(len(unixfs.JoinLinkTarget(tp.GetNodes(), tp.GetAbsolute())))
 	}
 	return f.FileSize()
 }

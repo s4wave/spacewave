@@ -304,3 +304,207 @@ func TestGitWorktreeBatchCheckout(t *testing.T) {
 		[]string{"dir/two.txt"},
 	)
 }
+
+// TestGitCreateWorktreeReplays checks that one create operation stores the same
+// workdir and index each time it runs. Replay runs it again after a restart,
+// and refuses every later write when the roots differ.
+func TestGitCreateWorktreeReplays(t *testing.T) {
+	checkWorktreeReplays(t, func(int) {})
+}
+
+// checkWorktreeReplays runs one create and one checkout twice, calling before
+// with the number of each run, and fails t when the runs store different roots.
+func checkWorktreeReplays(t *testing.T, before func(run int)) {
+	t.Helper()
+	ctx, _, ws, cleanup, sender := newGitWorldState(t)
+	defer cleanup()
+
+	// Clone a repository whose branch is not master.
+	repoDir, _, _ := createSourceRepo(t)
+	src, err := git.PlainOpen(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := src.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := plumbing.NewBranchReferenceName("trunk")
+	if err := src.Storer.SetReference(plumbing.NewHashReference(branch, head.Hash())); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, branch)); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Storer.RemoveReference(head.Name()); err != nil {
+		t.Fatal(err)
+	}
+	repoKey := "repo/replay"
+	opTs := unixfs_block.FillPlaceholderTimestamp(nil)
+	cloneOpts := &git_block.CloneOpts{Url: repoDir, DisableCheckout: true}
+	if _, err := GitClone(ctx, ws, repoKey, sender, cloneOpts, nil, nil, nil, opTs); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run the same create and checkout twice, far enough apart for new file times.
+	roots := make([][2]string, 2)
+	for i := range roots {
+		before(i)
+		key := []string{"first", "second"}[i]
+		workdirRef := &unixfs_world.UnixfsRef{ObjectKey: key + "/workdir", FsType: unixfs_world.FSType_FSType_FS_NODE}
+		create := NewGitCreateWorktreeOp(key, repoKey, workdirRef, true, &git_block.CheckoutOpts{}, false, opTs.AsTime())
+		if _, _, err := ws.ApplyWorldOp(ctx, create, sender); err != nil {
+			t.Fatal(err)
+		}
+		checkout := NewGitWorktreeCheckoutOp(key, repoKey, &git_block.CheckoutOpts{Force: true}, opTs.AsTime())
+		if _, _, err := ws.ApplyWorldOp(ctx, checkout, sender); err != nil {
+			t.Fatal(err)
+		}
+		for j, objKey := range []string{key, key + "/workdir"} {
+			obj, err := world.MustGetObject(ctx, ws, objKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, _, err := obj.GetRootRef(ctx)
+			world.ReleaseObjectState(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			roots[i][j] = ref.GetRootRef().MarshalString()
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if roots[0] != roots[1] {
+		t.Fatalf("the same operations stored different roots: %v and %v", roots[0], roots[1])
+	}
+}
+
+// TestGitCheckoutStoresGitMetadata checks that a checkout stores links as links,
+// executable files as executable, and a file Git does not track as it was. One
+// link leads to a file of this machine, whose content must not be stored.
+func TestGitCheckoutStoresGitMetadata(t *testing.T) {
+	ctx, le, ws, cleanup, sender := newGitWorldState(t)
+	defer cleanup()
+
+	// Commit a script, a link out of the repository and a link to nothing.
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("secret of this machine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repoDir, firstHash, _ := createSourceRepo(t)
+	src, err := git.PlainOpen(repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcTree, err := src.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec
+		t.Fatal(err)
+	}
+	links := map[string]string{"link": secret, "dir/missing": "../nothing", "odd": "./dir//../dir/"}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(repoDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"run.sh", "link", "dir/missing", "odd"} {
+		if _, err := srcTree.Add(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sig := &object.Signature{Name: "Test", Email: "test@example.com", When: time.Now()}
+	linksHash, err := srcTree.Commit("links", &git.CommitOptions{Author: sig, Committer: sig})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Clone it, and create a worktree of the commit.
+	const repoKey, worktreeKey = "repo/meta", "repo/meta/worktree"
+	opTs := unixfs_block.FillPlaceholderTimestamp(nil)
+	workdirRef := &unixfs_world.UnixfsRef{ObjectKey: "repo/meta/workdir", FsType: unixfs_world.FSType_FSType_FS_NODE}
+	create := NewGitCreateWorktreeOp(worktreeKey, repoKey, workdirRef, true, &git_block.CheckoutOpts{}, false, opTs.AsTime())
+	if _, err := GitClone(ctx, ws, repoKey, sender, &git_block.CloneOpts{Url: repoDir}, nil, nil, create, opTs); err != nil {
+		t.Fatal(err)
+	}
+
+	// Access the stored workdir, and check the entries Git tracks in it.
+	access := func(write bool, cb func(workDir billy.Filesystem) error) {
+		t.Helper()
+		err := AccessWorldObjectRepoWithWorktree(ctx, le, ws, repoKey, worktreeKey, opTs.AsTime(), write, sender,
+			func(_ *git.Repository, workDir billy.Filesystem) error { return cb(workDir) })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkStored := func() {
+		t.Helper()
+		assertWorktreeState(t, ctx, le, ws, repoKey, worktreeKey, opTs.AsTime(), sender, map[string]string{"dir/two.txt": "two\n"}, nil)
+		access(false, func(workDir billy.Filesystem) error {
+			for name, target := range links {
+				got, err := workDir.Readlink(name)
+				if err != nil {
+					return errors.Wrap(err, name)
+				}
+				if got != target {
+					return errors.Errorf("link %s leads to %q, want %q", name, got, target)
+				}
+			}
+			for name, want := range map[string]os.FileMode{"run.sh": 0o755, "dir/two.txt": 0o644} {
+				info, err := workDir.Lstat(name)
+				if err != nil {
+					return err
+				}
+				if info.Mode() != want {
+					return errors.Errorf("%s has mode %v, want %v", name, info.Mode(), want)
+				}
+			}
+			return nil
+		})
+	}
+	checkStored()
+
+	// Add a private file that Git does not track.
+	access(true, func(workDir billy.Filesystem) error {
+		return util.WriteFile(workDir, "private.txt", []byte("mine"), 0o600)
+	})
+
+	// Check out a commit without the links and back, with each way to treat local
+	// changes. There are none, so none of them may refuse. The last two leave the
+	// files alone.
+	for _, opts := range []struct {
+		hash        plumbing.Hash
+		force, keep bool
+	}{
+		{hash: firstHash, force: true},
+		{hash: linksHash, force: true},
+		{hash: firstHash},
+		{hash: linksHash},
+		{hash: firstHash, keep: true},
+		{hash: linksHash, keep: true},
+	} {
+		commit, err := git_block.NewHash(opts.hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op := NewGitWorktreeCheckoutOp(worktreeKey, repoKey, &git_block.CheckoutOpts{Commit: commit, Force: opts.force, Keep: opts.keep}, opTs.AsTime().Add(time.Hour))
+		if _, _, err := ws.ApplyWorldOp(ctx, op, sender); err != nil {
+			t.Fatalf("check out %+v: %v", opts, err)
+		}
+	}
+	access(false, func(workDir billy.Filesystem) error {
+		info, err := workDir.Lstat("private.txt")
+		if err != nil {
+			return err
+		}
+		if info.Mode() != 0o600 || !info.ModTime().Equal(opTs.AsTime()) {
+			return errors.Errorf("an untracked file became %v of %v", info.Mode(), info.ModTime())
+		}
+		return nil
+	})
+
+	// The links and the script came back as they were.
+	access(true, func(workDir billy.Filesystem) error { return workDir.Remove("private.txt") })
+	checkStored()
+}

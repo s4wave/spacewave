@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"path"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -449,10 +448,7 @@ func (s *Server) handleReadlink(ctx context.Context, req Request, h *unixfs.FSHa
 	if err != nil {
 		return Response{ID: req.ID, Gen: req.Gen, Err: mapError(err), Cacheable: false}
 	}
-	target := path.Join(parts...)
-	if isAbs {
-		target = "/" + target
-	}
+	target := unixfs.JoinLinkTarget(parts, isAbs)
 	return Response{
 		ID:        req.ID,
 		Gen:       req.Gen,

@@ -928,7 +928,7 @@ func (ss *session) handleReadlink(ctx context.Context, tag uint32, req *V86FsRea
 	if err != nil {
 		return nil, err
 	}
-	target := unixfs.JoinPath(parts, isAbs)
+	target := unixfs.JoinLinkTarget(parts, isAbs)
 	return &V86FsMessage{
 		Tag: tag,
 		Body: &V86FsMessage_ReadlinkReply{

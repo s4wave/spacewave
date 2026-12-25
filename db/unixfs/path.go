@@ -1,6 +1,7 @@
 package unixfs
 
 import (
+	"cmp"
 	"io/fs"
 	"path"
 	"strings"
@@ -46,6 +47,41 @@ func JoinPath(pathc []string, isAbsolute bool) string {
 		}
 	}
 	return cleanPath
+}
+
+// SplitLinkTarget splits the target of a symbolic link into components without
+// cleaning it, so JoinLinkTarget returns the same bytes. A stored target may not
+// have an empty component, so a component keeps the repeated slashes beside it.
+// The target "/" alone becomes "/.".
+func SplitLinkTarget(target string) (parts []string, isAbsolute bool) {
+	// Set leading slashes aside for the first component.
+	rest, isAbsolute := strings.CutPrefix(target, "/")
+	if rest == "" {
+		return []string{"."}, isAbsolute
+	}
+	first := strings.TrimLeft(rest, "/")
+	leading := rest[:len(rest)-len(first)]
+
+	// Give every other empty component to the one before it.
+	for part := range strings.SplitSeq(first, "/") {
+		if part == "" && len(parts) != 0 {
+			parts[len(parts)-1] += "/"
+			continue
+		}
+		parts = append(parts, part)
+	}
+	parts[0] = leading + parts[0]
+	return parts, isAbsolute
+}
+
+// JoinLinkTarget returns the target of a symbolic link with the components that
+// SplitLinkTarget or SplitPath returned.
+func JoinLinkTarget(parts []string, isAbsolute bool) string {
+	target := strings.Join(parts, "/")
+	if isAbsolute {
+		return "/" + target
+	}
+	return cmp.Or(target, ".")
 }
 
 // JoinPathPts joins multiple path parts slices.

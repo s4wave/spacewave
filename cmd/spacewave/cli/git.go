@@ -1284,7 +1284,7 @@ func buildGitWorktreeCheckoutCommand() *cli.Command {
 			checkoutOpts.Keep = c.Bool("keep")
 
 			// Apply the worktree checkout operation.
-			op := git_world.NewGitWorktreeCheckoutOp(wtKey, repoKey, checkoutOpts)
+			op := git_world.NewGitWorktreeCheckoutOp(wtKey, repoKey, checkoutOpts, time.Now())
 			if err := applyWorldOp(c, gc.engine, op); err != nil {
 				return err
 			}

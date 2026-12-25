@@ -261,7 +261,7 @@ func (i *Inode) Readlink(ctx context.Context, req *fuse.ReadlinkRequest) (string
 	}
 
 	// Join the target into one path.
-	return unixfs.JoinPath(linkPath, linkAbsolute), nil
+	return unixfs.JoinLinkTarget(linkPath, linkAbsolute), nil
 }
 
 // Create creates a new directory entry in the receiver, which must be a
