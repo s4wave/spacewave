@@ -1,7 +1,10 @@
 import { useMemo, useCallback } from 'react'
 
-import { GraphLinkPill } from './GraphLinkPill.js'
-import { stubRowHeight } from './graphLinkViewModel.js'
+import { GraphLinkPill, HiddenGraphLinksButton } from './GraphLinkPill.js'
+import {
+  stubRowHeight,
+  type HiddenGraphLinkGroup,
+} from './graphLinkViewModel.js'
 import type {
   CanvasEdgeData,
   CanvasNodeData,
@@ -13,9 +16,11 @@ import type {
 interface CanvasEdgeLayerProps {
   edges: CanvasEdgeData[]
   ephemeralEdges?: EphemeralEdge[]
+  // hiddenGroups are the hidden links of the selected nodes.
+  hiddenGroups?: HiddenGraphLinkGroup[]
   nodes: Map<string, CanvasNodeData>
   callbacks: CanvasCallbacks
-  // readOnly offers focus only: no pin, hide or delete.
+  // readOnly offers focus only: no pin, hide, show or delete.
   readOnly?: boolean
 }
 
@@ -48,6 +53,7 @@ function manualEdgePathID(edgeID: string, index: number): string {
 export function CanvasEdgeLayer({
   edges,
   ephemeralEdges,
+  hiddenGroups,
   nodes,
   callbacks,
   readOnly = false,
@@ -266,6 +272,23 @@ export function CanvasEdgeLayer({
           </foreignObject>
         </g>
       ))}
+
+      {!readOnly &&
+        hiddenGroups?.map((group) => (
+          <foreignObject
+            key={group.nodeId}
+            x={group.x - 12}
+            y={group.y - 13}
+            width={260}
+            height={26}
+            className="pointer-events-auto"
+          >
+            <HiddenGraphLinksButton
+              count={group.links.length}
+              onShow={() => callbacks.onShowGraphLinks?.(group.links)}
+            />
+          </foreignObject>
+        ))}
     </svg>
   )
 }

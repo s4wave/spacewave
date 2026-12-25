@@ -1,4 +1,10 @@
-import { LuEyeOff, LuLocateFixed, LuPlus, LuTrash2 } from 'react-icons/lu'
+import {
+  LuEye,
+  LuEyeOff,
+  LuLocateFixed,
+  LuPlus,
+  LuTrash2,
+} from 'react-icons/lu'
 
 import { predicateLabel } from '@s4wave/web/object/relations/relations.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -19,7 +25,7 @@ interface GraphLinkBadgesProps {
   edge: EphemeralEdge
 }
 
-/** GraphLinkBadges flags a link as protected, capped, or partly hidden. */
+/** GraphLinkBadges flags a link as protected or capped. */
 function GraphLinkBadges({ edge }: GraphLinkBadgesProps) {
   const capped =
     (edge.direction === 'out' && edge.outgoingTruncated) ||
@@ -35,11 +41,6 @@ function GraphLinkBadges({ edge }: GraphLinkBadgesProps) {
       {capped && (
         <span className="border-warning/20 bg-warning/10 text-warning rounded px-1 py-0.5">
           capped
-        </span>
-      )}
-      {edge.hiddenCount > 0 && (
-        <span className="border-foreground/8 bg-foreground/5 text-foreground-alt/60 rounded px-1 py-0.5">
-          hidden {edge.hiddenCount}
         </span>
       )}
     </>
@@ -58,7 +59,7 @@ export function GraphLinkPill({
   const remove = edge.userRemovable && onDelete
   const label = predicateLabel(edge.predicate)
   return (
-    <div className="flex h-6.5 max-w-64 items-center">
+    <div data-canvas-link className="flex h-6.5 max-w-64 items-center">
       <button
         type="button"
         className={cn(
@@ -119,5 +120,28 @@ export function GraphLinkPill({
         </button>
       )}
     </div>
+  )
+}
+
+interface HiddenGraphLinksButtonProps {
+  count: number
+  onShow: () => void
+}
+
+// HiddenGraphLinksButton shows a selected node's hidden links again.
+export function HiddenGraphLinksButton({
+  count,
+  onShow,
+}: HiddenGraphLinksButtonProps) {
+  return (
+    <button
+      type="button"
+      data-canvas-link
+      className="bg-background-card/50 text-foreground-alt border-foreground/10 hover:border-foreground/20 hover:text-foreground micro-text flex h-6.5 items-center gap-1 rounded-md border px-1.5 py-0.5 shadow-lg backdrop-blur-sm transition-colors"
+      onClick={onShow}
+    >
+      <LuEye className="size-3" />
+      Show {count} hidden
+    </button>
   )
 }

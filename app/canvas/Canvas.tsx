@@ -33,6 +33,10 @@ import {
 import { useCanvasCommands } from './useCanvasCommands.js'
 import { CanvasNode } from './CanvasNode.js'
 import { CanvasEdgeLayer } from './CanvasEdgeLayer.js'
+import {
+  getSelectedGraphNodes,
+  groupHiddenGraphLinks,
+} from './graphLinkViewModel.js'
 import { CanvasDrawingLayer } from './CanvasDrawingLayer.js'
 import { CanvasTextNode } from './CanvasTextNode.js'
 import { CanvasToolbar } from './CanvasToolbar.js'
@@ -539,6 +543,10 @@ function useCanvasContextMenu({
   return { menuProps, closeContextMenu, handleBackgroundContextMenu }
 }
 
+// canvasItemSelector matches what a press on the canvas can land on besides its
+// background: a node, or the label of a link.
+const canvasItemSelector = '[data-canvas-node], [data-canvas-link]'
+
 interface UseBackgroundInputParams {
   tool: CanvasTool
   selection: UseCanvasSelectionResult
@@ -558,7 +566,7 @@ function useBackgroundInput({
   const handleBackgroundClick = useCallback(
     (e: React.MouseEvent) => {
       const target = e.target as HTMLElement
-      if (target.closest('[data-canvas-node]')) return
+      if (target.closest(canvasItemSelector)) return
 
       if (tool === 'text') {
         const pt = clientToCanvas(e.clientX, e.clientY)
@@ -613,7 +621,7 @@ function useObjectDrag({
     (e: React.PointerEvent) => {
       if (tool !== 'object') return
       const target = e.target as HTMLElement
-      if (target.closest('[data-canvas-node]')) return
+      if (target.closest(canvasItemSelector)) return
       const pt = clientToCanvas(e.clientX, e.clientY)
       if (!pt) return
       dragStartRef.current = pt
@@ -984,6 +992,20 @@ export function Canvas({
     [closeContextMenu, handleObjectPointerDown],
   )
 
+  const hiddenGroups = useMemo(
+    () =>
+      groupHiddenGraphLinks(
+        getSelectedGraphNodes(selection.selectedNodeIds, effectiveNodes),
+        state.hiddenGraphLinks,
+        ephemeralEdges ?? [],
+      ),
+    [
+      selection.selectedNodeIds,
+      effectiveNodes,
+      state.hiddenGraphLinks,
+      ephemeralEdges,
+    ],
+  )
   const nodeEntries = useMemo(
     () => Array.from(effectiveNodes),
     [effectiveNodes],
@@ -1048,6 +1070,7 @@ export function Canvas({
           <CanvasEdgeLayer
             edges={state.edges}
             ephemeralEdges={ephemeralEdges}
+            hiddenGroups={hiddenGroups}
             nodes={effectiveNodes}
             callbacks={callbacks}
             readOnly={readOnly}

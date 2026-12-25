@@ -62,7 +62,6 @@ export interface EphemeralEdge {
   sourceGroupOffset: number
   outgoingTruncated: boolean
   incomingTruncated: boolean
-  hiddenCount: number
   direction: 'out' | 'in'
   linkedObjectKey: string
   linkedObjectLabel: string
@@ -167,6 +166,8 @@ export interface CanvasCallbacks {
   ) => void
   onFocusObject?: (objectKey: string, nodeId: string) => void
   onHideGraphLink?: (link: EphemeralEdge) => void
+  // onShowGraphLinks shows hidden links again.
+  onShowGraphLinks?: (links: HiddenGraphLinkData[]) => void
   onDeleteGraphLink?: (link: EphemeralEdge) => void
   // renderNodeContent is called for each visible node to render custom content.
   // This callback is how the ObjectType viewer injects ObjectViewers.

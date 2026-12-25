@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { CanvasEdgeLayer } from './CanvasEdgeLayer.js'
@@ -47,7 +47,6 @@ function makeEphemeralEdge(
     sourceGroupOffset: 0,
     outgoingTruncated: false,
     incomingTruncated: false,
-    hiddenCount: 0,
     direction: 'out',
     linkedObjectKey: 'obj-key',
     linkedObjectLabel: 'obj-key',
@@ -314,7 +313,6 @@ describe('CanvasEdgeLayer', () => {
       stubX: 400,
       stubY: 200,
       outgoingTruncated: true,
-      hiddenCount: 2,
     })
     render(
       <CanvasEdgeLayer
@@ -327,7 +325,6 @@ describe('CanvasEdgeLayer', () => {
 
     const pill = document.querySelector('button[title*="Load"]')
     expect(pill?.textContent).toContain('capped')
-    expect(pill?.textContent).toContain('hidden 2')
   })
 
   it('isolates graph-link pill pointer events from canvas drag gestures', () => {
@@ -403,6 +400,25 @@ describe('CanvasEdgeLayer', () => {
     )
     const textEl = document.querySelector('text')
     expect(textEl).toBeFalsy()
+  })
+
+  it('shows the hidden links of a selected node again', async () => {
+    const links = [
+      { subject: '<objects/a>', predicate: '<parent>', object: '<objects/b>' },
+      { subject: '<objects/c>', predicate: '<parent>', object: '<objects/a>' },
+    ]
+    const onShowGraphLinks = vi.fn()
+    render(
+      <CanvasEdgeLayer
+        edges={[]}
+        hiddenGroups={[{ nodeId: 'a', links, x: 160, y: 50 }]}
+        nodes={new Map([['a', makeNode({ id: 'a' })]])}
+        callbacks={makeCallbacks({ onShowGraphLinks })}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 2 hidden' }))
+    expect(onShowGraphLinks).toHaveBeenCalledWith(links)
   })
 
   it('offers no pin, hide or delete on a read-only canvas', () => {

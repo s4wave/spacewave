@@ -100,7 +100,6 @@ export function buildGraphLinkViewModel(
     ) => {
       const quads = [...outgoing, ...incoming]
       let sourceGroupOffset = 0
-      let hiddenCount = 0
       const visible: EphemeralEdge[] = []
 
       for (const q of quads) {
@@ -117,12 +116,8 @@ export function buildGraphLinkViewModel(
           object,
           label: label || undefined,
         }
-        if (hidden.has(graphLinkIdentityKey(identity))) {
-          hiddenCount += 1
-          continue
-        }
         const identityKey = graphLinkIdentityKey(identity)
-        if (emitted.has(identityKey)) continue
+        if (hidden.has(identityKey) || emitted.has(identityKey)) continue
 
         const policyResult = policy.classify(identity)
         if (!policyResult.viewable) continue
@@ -153,7 +148,6 @@ export function buildGraphLinkViewModel(
           sourceGroupOffset,
           outgoingTruncated: outgoingTruncated ?? false,
           incomingTruncated: incomingTruncated ?? false,
-          hiddenCount: 0,
           direction,
           linkedObjectKey,
           linkedObjectLabel: linkedObjectKey,
@@ -177,12 +171,50 @@ export function buildGraphLinkViewModel(
         edge.stubY =
           y + height / 2 + (row - (stubs.length - 1) / 2) * stubRowHeight
       })
-      for (const edge of visible) {
-        edges.push({ ...edge, hiddenCount })
-      }
+      edges.push(...visible)
     },
   )
   return edges
+}
+
+// HiddenGraphLinkGroup is a selected node's hidden links, and the canvas point
+// beside the node where the control that shows them again starts.
+export interface HiddenGraphLinkGroup {
+  nodeId: string
+  links: HiddenGraphLinkData[]
+  x: number
+  y: number
+}
+
+// groupHiddenGraphLinks finds the hidden links of each selected node and places
+// each group under the node's stacked stub labels, or beside the node's middle
+// when it has none.
+export function groupHiddenGraphLinks(
+  selected: SelectedGraphNode[],
+  hiddenGraphLinks: HiddenGraphLinkData[],
+  edges: EphemeralEdge[],
+): HiddenGraphLinkGroup[] {
+  return selected.flatMap(({ nodeId, node, iri }) => {
+    const links = hiddenGraphLinks.filter(
+      (link) => link.subject === iri || link.object === iri,
+    )
+    if (links.length === 0) return []
+    const stubRows = edges.flatMap((edge) =>
+      edge.sourceNodeId === nodeId && edge.stubY !== undefined
+        ? [edge.stubY]
+        : [],
+    )
+    return [
+      {
+        nodeId,
+        links,
+        x: node.x + node.width + stubGap,
+        y: stubRows.length
+          ? Math.max(...stubRows) + stubRowHeight
+          : node.y + node.height / 2,
+      },
+    ]
+  })
 }
 
 // withLinkedObjectTypes labels each edge with its linked object's type from

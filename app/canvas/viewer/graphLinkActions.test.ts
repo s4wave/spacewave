@@ -17,7 +17,6 @@ function makeEdge(overrides: Partial<EphemeralEdge> = {}): EphemeralEdge {
     sourceGroupOffset: 0,
     outgoingTruncated: false,
     incomingTruncated: false,
-    hiddenCount: 0,
     direction: 'out',
     linkedObjectKey: 'objects/b',
     linkedObjectLabel: 'Object B',

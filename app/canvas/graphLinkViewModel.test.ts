@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildGraphLinkViewModel,
+  groupHiddenGraphLinks,
   withLinkedObjectTypes,
   getSelectedGraphNodes,
   stubRowHeight,
@@ -75,7 +76,6 @@ describe('graphLinkViewModel', () => {
       sourceGroupOffset: 0,
       outgoingTruncated: false,
       incomingTruncated: false,
-      hiddenCount: 0,
       direction: 'out',
       linkedObjectKey: 'objects/b',
       linkedObjectLabel: 'objects/b',
@@ -144,7 +144,6 @@ describe('graphLinkViewModel', () => {
         sourceGroupOffset: 0,
         outgoingTruncated: false,
         incomingTruncated: false,
-        hiddenCount: 0,
         direction: 'in',
         linkedObjectKey: 'objects/a',
         linkedObjectLabel: 'objects/a',
@@ -209,7 +208,6 @@ describe('graphLinkViewModel', () => {
       sourceGroupOffset: 0,
       outgoingTruncated: false,
       incomingTruncated: false,
-      hiddenCount: 1,
       linkedObjectLabel: 'objects/c',
       hideable: true,
       userRemovable: false,
@@ -344,7 +342,50 @@ describe('graphLinkViewModel', () => {
     expect(links[0]).toMatchObject({
       outgoingTruncated: true,
       incomingTruncated: false,
-      hiddenCount: 0,
     })
+  })
+
+  it('groups the hidden links of a selected node under its labels', () => {
+    const selected = {
+      nodeId: 'a',
+      node: makeNode({ id: 'a', objectKey: 'objects/a' }),
+      iri: '<objects/a>',
+    }
+    const parent = {
+      subject: '<objects/a>',
+      predicate: '<parent>',
+      object: '<objects/b>',
+    }
+    const other = {
+      subject: '<objects/c>',
+      predicate: '<parent>',
+      object: '<objects/d>',
+    }
+    const links = buildGraphLinkViewModel(
+      [
+        {
+          selected,
+          outgoing: [
+            {
+              subject: '<objects/a>',
+              predicate: '<relatedTo>',
+              obj: '<objects/c>',
+            },
+          ],
+          incoming: [],
+        },
+      ],
+      new Map(),
+    )
+
+    // The group sits one row under the only label, and takes that label's
+    // place once every link is hidden.
+    const row = links[0].stubY ?? 0
+    const under = groupHiddenGraphLinks([selected], [parent, other], links)
+    expect(under).toEqual([
+      { nodeId: 'a', links: [parent], x: links[0].stubX, y: row + 34 },
+    ])
+    const alone = groupHiddenGraphLinks([selected], [parent, other], [])
+    expect(alone[0].y).toBe(row)
   })
 })

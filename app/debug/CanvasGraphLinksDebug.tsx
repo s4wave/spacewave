@@ -299,7 +299,6 @@ function fixtureToEphemeralEdge(fixture: GraphLinkFixture): EphemeralEdge {
     sourceGroupOffset: 0,
     outgoingTruncated: fixture.truncated ?? false,
     incomingTruncated: false,
-    hiddenCount: fixture.hidden ? 1 : 0,
     direction: fixture.direction,
     linkedObjectKey: targetKey,
     linkedObjectLabel: fixture.targetLabel,

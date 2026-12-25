@@ -352,6 +352,7 @@ export function CanvasViewer({
     enqueueNodesRemove,
     enqueueEdgesAdd,
     enqueueHiddenGraphLinksAdd,
+    enqueueHiddenGraphLinksRemove,
     pending,
   } = useCanvasMutationQueue(canvasStateData, live ? sendMutation : null, () =>
     setGraphLinkActionError(sendFailedMessage),
@@ -502,6 +503,14 @@ export function CanvasViewer({
     [enqueueHiddenGraphLinksAdd],
   )
 
+  const handleShowGraphLinks = useCallback(
+    (links: HiddenGraphLinkData[]) => {
+      setGraphLinkActionError(null)
+      enqueueHiddenGraphLinksRemove(links)
+    },
+    [enqueueHiddenGraphLinksRemove],
+  )
+
   const handleDeleteGraphLink = useCallback(
     (link: EphemeralEdge) => {
       setGraphLinkActionError(null)
@@ -596,6 +605,7 @@ export function CanvasViewer({
       onPinObject: handlePinObject,
       onFocusObject: handleFocusObject,
       onHideGraphLink: handleHideGraphLink,
+      onShowGraphLinks: handleShowGraphLinks,
       onDeleteGraphLink: handleDeleteGraphLink,
       renderNodeContent,
     }),
@@ -607,6 +617,7 @@ export function CanvasViewer({
       handlePinObject,
       handleFocusObject,
       handleHideGraphLink,
+      handleShowGraphLinks,
       handleDeleteGraphLink,
       renderNodeContent,
     ],
