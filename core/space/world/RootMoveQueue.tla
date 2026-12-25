@@ -51,7 +51,14 @@
 \* makes a landing in the turn end landed or dropped (F2). ForkStaged reports a
 \* fork's drain on the candidate, and ForkOutlivesTurn keeps the fork open until
 \* its commit's turn is over. SettleReplay makes a replay's hold land the queued
-\* moves it relies on.
+\* moves it relies on, and FlushReplay makes it flush a hold that has only
+\* committed ordered.
+\*
+\* Outside the model, and covered by tests of the code instead: a landing that
+\* stores moves with different checks in several SetRoots, and a compaction that
+\* lists a block the store lost (TestAdmitPassesLostPayloadAtBound); and a trim
+\* that releases an imported root because a queued move holds it, while a drop
+\* takes that hold (TestQueuedRootMoves).
 \*
 \* Replay holds p for a durable operation another device wrote. It queues no
 \* move and has no owner a drop could fail, so it relies only on what is durable
@@ -72,6 +79,7 @@ UncancelledLand == TRUE
 ForkStaged == TRUE
 ForkOutlivesTurn == TRUE
 SettleReplay == TRUE
+FlushReplay == TRUE
 
 
 A == "a"
@@ -297,15 +305,18 @@ LandFails == /\ queue # <<>> /\ Drop
 \* addPayloads for an operation another device wrote. settleHeld lands the
 \* queue when a queued move holds p, or reads the view again when that drops it,
 \* and appendRoots then holds p unless a landed move does. The append requires
-\* nothing held, so it may hold a p the store already lost.
+\* nothing held, so it may hold a p the store already lost. flushPayloads then
+\* commits flushed when p's hold is only ordered.
 Replay == /\ ~replayed /\ "p" \notin freed
           /\ replayed' = TRUE
           /\ UNCHANGED <<phase, kind, pay, share, base, reg, writer, ext, freed>>
-          /\ IF "p" \in durable \/ ("p" \in Queued /\ ~SettleReplay)
+          /\ IF \/ "p" \in durable /\ (FlushReplay => "p" \notin unflushed)
+                \/ "p" \in Queued /\ ~SettleReplay
              THEN UNCHANGED <<err, queue, durable, unflushed>>
              ELSE IF \E i \in 1..Len(queue) : queue[i].strict /\ queue[i].blocks \cap freed # {}
              THEN Drop /\ Store({"p"}, FALSE)
-             ELSE Store(Queued \cup {"p"}, ord) /\ queue' = <<>> /\ UNCHANGED err
+             ELSE /\ Store(Queued \cup {"p"}, ~FlushReplay /\ ord)
+                  /\ queue' = <<>> /\ UNCHANGED err
 
 \* opQueue.execute: landQueued, then queueOperation, which a drop fails. With
 \* orderedHolds the state commits ordered behind the holds, so a crash that
@@ -353,6 +364,9 @@ DurableGraphWhole == \A x \in Admissions : C[x] \in durable => Graph(x) \cap fre
 
 \* A payload a replayed operation's hold covers is never freed.
 ReplayedHolds == replayed => "p" \notin freed
+
+\* A power loss after the replay keeps that hold, as it keeps the operation.
+ReplayedDurable == replayed => "p" \in durable \ unflushed
 
 \* A drop never fails an owner whose moves all landed: it relies only on
 \* durable roots, so its state write proceeds.

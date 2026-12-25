@@ -30,6 +30,10 @@ type rootLedger struct {
 	// rootLoads counts the times reloadRootsLocked read held and the root sets
 	// again after a drop, under rootMtx.
 	rootLoads uint64
+	// holdsUnflushed is set while a power loss may undo a root move, because
+	// no flushed one followed it: an ordered or queued move, or one an earlier
+	// run of the Space left. rootMtx guards it.
+	holdsUnflushed bool
 	// payloads are the payload roots the replay payloads root holds.
 	payloads rootSet
 	// retained is the RootRetained root's state machine.
@@ -456,7 +460,9 @@ func (a *Adapter) loadRoots(ctx context.Context) error {
 	}
 	defer release()
 
-	// Read each root, and the payloads and Worlds their blocks reference.
+	// Read each root, and the payloads and Worlds their blocks reference. An
+	// earlier run in this process may have left its last moves unflushed.
+	a.holdsUnflushed = true
 	if err := a.readHeldRoots(ctx, heldRootNames); err != nil {
 		return err
 	}
@@ -599,6 +605,39 @@ func (a *Adapter) addPayloads(ctx context.Context, extra []*block.BlockRef, requ
 	}
 	defer release()
 	return a.appendRoots(ctx, &a.payloads, extra, requireHeld)
+}
+
+// flushPayloads makes the holds of payloads durable, which the payload set holds
+// already. With orderedHolds a hold may still be only ordered: durable no later
+// than the state write of the admission that made it. An operation another
+// device wrote can have been durable before that hold, so a power loss could
+// keep the operation and lose the hold. An operation this device wrote follows
+// its own hold, and needs no flush. It commits only while an earlier root move
+// is unflushed, by listing payloads again in a new block of the set.
+func (a *Adapter) flushPayloads(ctx context.Context, payloads []*block.BlockRef) error {
+	// Without orderedHolds every hold is durable once it lands.
+	if !a.orderedHolds || len(payloads) == 0 {
+		return nil
+	}
+	release, err := a.lockRoots(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Land the queued moves that hold them, then commit one flushed move.
+	h := &a.payloads
+	if err := a.settleHeld(ctx, h, payloads); err != nil {
+		return err
+	}
+	if !a.holdsUnflushed {
+		return nil
+	}
+	ctx = kvtx.WithDurableCommitContext(ctx)
+	if h.links >= maxRootLinks {
+		return a.compactRoots(ctx, h)
+	}
+	return a.linkRoots(ctx, h, dedupRefs(payloads), false)
 }
 
 // sweep drops the kept pages no live World reaches: the replay base's, the

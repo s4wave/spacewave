@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/core/bstore"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -22,6 +23,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // TestCopyHoldsWhatItSkips walks the fence and backfill copy through a Volume
@@ -821,6 +823,135 @@ func TestQueuedRootMoves(t *testing.T) {
 			}
 			if _, found, err := a.pages.StoreOps.GetBlock(ctx, p); err != nil || !found {
 				t.Fatalf("the replayed operation's payload was freed: found %v: %v", found, err)
+			}
+		})
+	}
+
+	// A trim releases an imported payload because an admission's queued move
+	// holds it. A drop between that decision and the trim's move takes that
+	// hold, so the trim must not release the payload.
+	t.Run("trim beside a drop", func(t *testing.T) {
+		// Import the payload, then queue an admission's hold of it.
+		ctx := t.Context()
+		a, _, p, _ := newDropAdapter(t, "payload-an-import-holds")
+		unlock, err := a.lockRoots(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = a.addRoot(ctx, &a.imported, p)
+		unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		adm := a.newAdmission(world.Candidate{}, nil, []*block.BlockRef{p}, nil)
+		if err := a.keepAdmitted(ctx, adm); err != nil {
+			t.Fatal(err)
+		}
+
+		// Drop the queue once the trim saw the payload held.
+		unlock, err = a.lockRootMtx(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !a.payloads.holds(p) {
+			t.Fatal("the queued move does not hold the payload")
+		}
+		if err := a.moves.drop(ctx, errors.New("landing timed out")); err != nil {
+			t.Fatal(err)
+		}
+		err = a.setRootSets(ctx, []*rootSet{&a.imported}, [][]*block.BlockRef{nil}, nil)
+		unlock()
+		if !errors.Is(err, errHeldStale) {
+			t.Fatalf("the trim's move returned %v; want %v", err, errHeldStale)
+		}
+
+		// The next holder of the lock finds it held by the import alone.
+		unlock, err = a.lockRootMtx(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		if !a.imported.holds(p) || a.payloads.holds(p) {
+			t.Fatalf("held by the import: %v, by the payloads: %v; want the import alone", a.imported.holds(p), a.payloads.holds(p))
+		}
+	})
+
+	// An admission's hold may commit ordered behind its own state write. A
+	// replayed operation of another device that names the same payload can be
+	// durable before that, so Hold must flush the hold. An operation this
+	// device wrote follows its own hold and must cost no flush.
+	for _, tc := range []struct {
+		name    string
+		foreign bool
+		defers  bool
+		flushes int
+	}{
+		{"flush for another device's operation", true, false, 1},
+		{"flush a queued hold for another device's operation", true, true, 1},
+		{"no flush for an operation of this device", false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Admit a payload, whose hold commits only ordered.
+			ctx := t.Context()
+			a, _, p, _ := newDropAdapter(t, "payload-two-operations-name")
+			a.deferMoves, a.orderedHolds, a.moves = tc.defers, true, newRootMoveQueue(true)
+			var ordered, flushed int
+			hookRoots(a, func(ctx context.Context, _ []block.NamedRoot) error {
+				if kvtx.IsOrderedCommitContext(ctx) {
+					ordered++
+				} else {
+					flushed++
+				}
+				return nil
+			})
+			adm := a.newAdmission(world.Candidate{}, nil, []*block.BlockRef{p}, nil)
+			if err := a.keepAdmitted(ctx, adm); err != nil {
+				t.Fatal(err)
+			}
+
+			// Replay an operation that names it, whose payloads the saved cursor
+			// records.
+			author, err := peer.NewPeer(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			self := peer.ID("this device")
+			if !tc.foreign {
+				self = author.GetPeerID()
+			}
+			a.so = &advancedSpace{SharedObject: a.so, peerID: self}
+			priv, err := author.GetPrivKey(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			op, err := sobject.BuildSOOperation("space", priv, []byte("op"), &sobject.SOOperationLink{Nonce: 1, ConfigHash: bytes.Repeat([]byte{3}, 32)}, sobject.NewSOOperationLocalID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			set := sobject.NewSOOperationSet("space", nil)
+			if _, err := set.Add(op); err != nil {
+				t.Fatal(err)
+			}
+			a.replay = &spaceReplay{a: a}
+			a.replay.restored = []spacePosition{{op: &sobject.OrderedOperation{Hash: op.Hash()}, payloads: []*block.BlockRef{p}, handlers: newPayloadHandlers(nil)}}
+			ev := &sobject.OrderEvent{Checkpoint: &sobject.SOCheckpointInner{}, Set: set, Order: [][]byte{op.Hash()}}
+			if err := a.Hold(ctx, ev); err != nil {
+				t.Fatal(err)
+			}
+			if flushed != tc.flushes {
+				t.Fatalf("the replay made %d flushed root moves; want %d", flushed, tc.flushes)
+			}
+
+			// A later replay finds nothing left to flush.
+			a.stateHold = nil
+			if err := a.Hold(ctx, ev); err != nil {
+				t.Fatal(err)
+			}
+			if flushed != tc.flushes {
+				t.Fatalf("a second replay flushed again: %d root moves", flushed)
+			}
+			if tc.foreign && ordered == 0 {
+				t.Fatal("the admission's hold did not commit ordered")
 			}
 		})
 	}

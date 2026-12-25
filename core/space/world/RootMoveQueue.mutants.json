@@ -161,6 +161,16 @@
         "SettleReplay == FALSE"
       ]
     ],
-    "expect": "ReplayedHolds"
+    "expect": "ReplayedDurable"
+  },
+  {
+    "name": "UnflushedReplay: a replayed operation relies on a hold that only committed ordered",
+    "replace": [
+      [
+        "FlushReplay == TRUE",
+        "FlushReplay == FALSE"
+      ]
+    ],
+    "expect": "ReplayedDurable"
   }
 ]

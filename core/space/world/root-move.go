@@ -7,6 +7,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
 )
 
 // landHook, when set, runs before each admission's queued root moves land,
@@ -127,7 +128,15 @@ func (a *Adapter) moveRootsLocked(ctx context.Context, entries []*block.PutBatch
 	return a.moveRootsOn(ctx, a.pages, entries, roots...)
 }
 
-// moveRootsOn swaps changed held roots under the caller's rootMtx hold.
+// errHeldStale refuses a root move planned from a held view that a dropped
+// queued move left ahead of the store. The next lockRootMtx reads the view
+// again.
+var errHeldStale = errors.New("a dropped root move left the held roots ahead of the store")
+
+// moveRootsOn swaps changed held roots under the caller's rootMtx hold. It
+// returns errHeldStale when a landing that ran beside the caller dropped the
+// queued moves, since the caller may have released a root because one of them
+// held it.
 func (a *Adapter) moveRootsOn(ctx context.Context, store block.RootOps, entries []*block.PutBatchEntry, roots ...block.NamedRoot) error {
 	// A transient replay holds nothing.
 	if a.opts.transient {
@@ -155,17 +164,26 @@ func (a *Adapter) moveRootsOn(ctx context.Context, store block.RootOps, entries 
 			return err
 		}
 		a.noteHeld(moves)
+		a.holdsUnflushed = true
 		return nil
 	}
 	if a.deferMoves {
 		if err := a.moves.landAll(ctx, a.pages); err != nil {
 			return err
 		}
+
+		// rootMtx keeps the queue empty from here, so no later drop can come.
+		if a.moves.isStale() {
+			return errHeldStale
+		}
 	}
 	if err := store.SetRoots(ctx, entries, moves); err != nil {
 		return err
 	}
 	a.noteHeld(moves)
+
+	// A flushed commit makes every commit before it durable.
+	a.holdsUnflushed = kvtx.IsOrderedCommitContext(ctx)
 	return nil
 }
 
