@@ -272,6 +272,58 @@ func TestInstallationRootStaysOutOfCatalog(t *testing.T) {
 	}
 }
 
+// TestPinnedLoadRunsInstallationBuild checks that a load of an exact root runs
+// the build that the binding's installation lists, only while that build is
+// admitted, and that no other binding's load can run it.
+func TestPinnedLoadRunsInstallationBuild(t *testing.T) {
+	// Install R for peer P under the Space's key. The host catalog stays empty.
+	h := newInstallationHarness(t)
+	h.c.pluginInstances = keyed.NewKeyedRefCount(func(key pluginReference) (keyed.Routine, *pluginInstance) {
+		return nil, h.binding(t, key)
+	})
+	root := h.manifest(t, 1)
+	rootKey := manifestRootKey(root.GetManifestRef())
+	_, releaseInstallation := h.c.AddSelectedPluginReference("colors", "space", "peer-p", root)
+	defer releaseInstallation()
+
+	// pin loads an exact root and runs a pass over the empty host catalog.
+	pin := func(instanceKey, manifestRoot string) (*pluginInstance, func()) {
+		ref, release := h.c.AddPinnedPluginReference("colors", instanceKey, manifestRoot)
+		load := ref.(*pluginInstance)
+		h.selectCatalog(t, load)
+		h.run(t, load)
+		return load, release
+	}
+	failed := func(load *pluginInstance) bool {
+		return load.pluginLoadStateCtr.GetValue().GetInitialCapabilityRegistrationState() == plugin.InitialCapabilityRegistrationFailed
+	}
+
+	// Before R is admitted, its load starts nothing and settles.
+	load, release := pin("space", rootKey)
+	h.noStart(t, "unapproved build")
+	if !failed(load) {
+		t.Fatal("the load of an unapproved build did not settle")
+	}
+
+	// Once R is admitted, the waiting load starts it.
+	h.trusted.Add(bldr_manifest_trust.Root{PluginID: "colors", ManifestRoot: rootKey})
+	if got := h.nextStart(t); got != rootKey {
+		t.Fatalf("started root %s, want %s", got, rootKey)
+	}
+	release()
+
+	// Another binding, and a root the installation does not list, find no build.
+	other := manifestRootKey(h.manifest(t, 2).GetManifestRef())
+	for _, tc := range []struct{ instanceKey, root string }{{"", rootKey}, {"other-space", rootKey}, {"space", other}} {
+		load, release := pin(tc.instanceKey, tc.root)
+		if load.executePluginRoutine.GetState() != nil || !failed(load) {
+			t.Fatalf("load of %s at %q selected a build", tc.root, tc.instanceKey)
+		}
+		release()
+	}
+	h.noStart(t, "foreign load")
+}
+
 // TestReleasedInstallationStopsWaiting checks that releasing an installation
 // while its root awaits approval ends the wait, that a later approval starts
 // nothing, and that the binding returns to its catalog demand.

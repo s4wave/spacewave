@@ -15,6 +15,20 @@ type installedManifests struct {
 	peerID string
 }
 
+// build returns the installation's artifact with manifestRoot, or nil. A nil
+// installation has none.
+func (m *installedManifests) build(manifestRoot string) *manifest.ManifestRef {
+	if m == nil {
+		return nil
+	}
+	for _, ref := range m.refs {
+		if manifestRootKey(ref.GetManifestRef()) == manifestRoot {
+			return ref
+		}
+	}
+	return nil
+}
+
 // addManifestSelection retains the caller's installation choice. Replacing a
 // LoadPlugin demand adds the new selection before releasing the old demand.
 func (t *pluginInstance) addManifestSelection(peerID string, refs ...*manifest.ManifestRef) func() {

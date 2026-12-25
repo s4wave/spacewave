@@ -212,7 +212,8 @@ func (t *pluginInstance) processManifestWorldStateCore(
 		return true, missing, nil
 	}
 	if len(manifests) == 0 {
-		if t.manifestRoot != "" {
+		// A pinned load of an installation's build does not need the World.
+		if t.manifestRoot != "" && t.selectedManifest.Load() == nil {
 			t.failPinnedSelection(hosts, platformIDs, candidateEligibility)
 		}
 		t.storeManifestSelectionInputFingerprint(hosts, worldSeqno, platformKey, hadUnmounted, selectionFingerprint)

@@ -563,12 +563,32 @@ func (c *Controller) RestartPlugin(pluginID, instanceKey string) bool {
 }
 
 // AddPinnedPluginReference retains an exact manifest in a separate host worker.
+//
+// The host's World holds only builds that may run without asking, so it lacks
+// the builds that an installation brought. When the installation of the binding
+// at instanceKey lists manifestRoot, the worker runs that build, once the
+// peer whose approvals decide the installation admits it. Any other root comes
+// from the host's World.
 func (c *Controller) AddPinnedPluginReference(pluginID, instanceKey, manifestRoot string) (bldr_plugin.RunningPluginRef, func()) {
+	// Retain the pinned worker.
 	ref, plg, _ := c.pluginInstances.AddKeyRef(pluginReference{
 		pluginID: pluginID, instanceKey: instanceKey, manifestRoot: manifestRoot,
 	})
+	release := ref.Release
+
+	// Select the installation's build before the worker starts.
+	if binding, ok := c.pluginInstances.GetKey(pluginReference{pluginID: pluginID, instanceKey: instanceKey}); ok {
+		installed := binding.selectedManifest.Load()
+		if build := installed.build(manifestRoot); build != nil {
+			releaseSelection := plg.addManifestSelection(installed.peerID, build)
+			release = sync.OnceFunc(func() {
+				releaseSelection()
+				ref.Release()
+			})
+		}
+	}
 	plg.start.SetValue(true)
-	return plg, ref.Release
+	return plg, release
 }
 
 // AddSelectedPluginReference retains a desired artifact without replacing the
