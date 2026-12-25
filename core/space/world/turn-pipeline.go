@@ -429,7 +429,6 @@ func (a *Adapter) decide(adms []*spaceAdmission, decision world.Decision, reason
 				adm.candidate.ConfirmDurable(head)
 			}
 			adm.state, adm.decision, adm.reason, adm.err, adm.head = admissionDecided, decision, reason, err, head
-			a.pending = slices.DeleteFunc(a.pending, func(o *spaceAdmission) bool { return o == adm })
 			if decision == world.Accepted && !adm.abandoned && !adm.candidate.Root.GetEmpty() {
 				if a.accepted == nil {
 					a.accepted = make(map[*spaceAdmission]struct{})
@@ -438,6 +437,13 @@ func (a *Adapter) decide(adms []*spaceAdmission, decision world.Decision, reason
 			}
 			a.settleDecidedLocked(adm)
 			done = append(done, adm)
+		}
+
+		// Drop them from pending in one pass, however many a head install
+		// decides, since writers and readers wait for this lock. Only decide
+		// makes an admission decided, so pending held no other decided one.
+		if len(done) != 0 {
+			a.pending = slices.DeleteFunc(a.pending, func(o *spaceAdmission) bool { return o.state == admissionDecided })
 		}
 		a.writer = a.writerHeadLocked()
 	})
