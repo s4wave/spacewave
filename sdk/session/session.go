@@ -335,12 +335,6 @@ func (s *Session) ConfirmSASMatch(ctx context.Context, confirmed bool) error {
 	return err
 }
 
-// ConfirmPairing finalizes a verified pairing and persists the remote peer.
-func (s *Session) ConfirmPairing(ctx context.Context, remotePeerID string, displayName string) error {
-	_, err := s.ConfirmPairingWithResult(ctx, remotePeerID, displayName)
-	return err
-}
-
 // ConfirmPairingWithResult finalizes pairing and returns the registered Session.
 func (s *Session) ConfirmPairingWithResult(ctx context.Context, remotePeerID, displayName string) (*ConfirmPairingResponse, error) {
 	return s.service.ConfirmPairing(ctx, &ConfirmPairingRequest{
@@ -404,4 +398,9 @@ func (s *Session) ApproveSpaceLink(
 	req *ApproveSpaceLinkRequest,
 ) (*ApproveSpaceLinkResponse, error) {
 	return s.service.ApproveSpaceLink(ctx, req)
+}
+
+// RetireDevice removes a Device from a Space and marks its record retired.
+func (s *Session) RetireDevice(ctx context.Context, req *RetireDeviceRequest) (*RetireDeviceResponse, error) {
+	return s.service.RetireDevice(ctx, req)
 }

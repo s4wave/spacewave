@@ -134,6 +134,13 @@ service SessionResourceService {
   // ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
   // Space and returns the completion payload for either local or cloud sessions.
   rpc ApproveSpaceLink(ApproveSpaceLinkRequest) returns (ApproveSpaceLinkResponse);
+  // RetireDevice removes a Device this account approved from one Space and from
+  // that Space's Secrets the account holds, then marks its Device record there
+  // retired. The Device keeps its access to other Spaces. The call returns an
+  // error, and leaves the record unmarked, while any peer of the Device can
+  // still reach the Space, or while the Device is a signed-in Session of the
+  // account. A call that failed partway can be repeated.
+  rpc RetireDevice(RetireDeviceRequest) returns (RetireDeviceResponse);
   // StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
   // beacon and hands the resulting PathLocal link to the Session's pairing
   // engine. Clients observe progress reactively through WatchPairingStatus.
@@ -1566,6 +1573,17 @@ message ApproveSpaceLinkResponse {
   // CompletionMode is the SpaceLink completion mode from the ticket.
   .s4wave.provider.spacewave.SpaceLinkCompletionMode completion_mode = 4;
 }
+
+// RetireDeviceRequest selects the Device to retire.
+message RetireDeviceRequest {
+  // ResourceId is the shared object ID of the Space holding the Device record.
+  string resource_id = 1;
+  // DeviceObjectKey is the World key of the Device record.
+  string device_object_key = 2;
+}
+
+// RetireDeviceResponse is returned once the Device is retired.
+message RetireDeviceResponse {}
 
 // NearbyTransportUnavailableReason classifies why Wi-Fi Aware nearby transport
 // is unavailable on this host.

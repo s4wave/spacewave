@@ -73,6 +73,8 @@ import {
   RenameSpaceResponse,
   ResolveSpaceJoinRequestRequest,
   ResolveSpaceJoinRequestResponse,
+  RetireDeviceRequest,
+  RetireDeviceResponse,
   RevokeSpaceInviteRequest,
   RevokeSpaceInviteResponse,
   RotateSpaceKeyRequest,
@@ -832,6 +834,22 @@ export const SessionResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * RetireDevice removes a Device this account approved from one Space and from
+     * that Space's Secrets the account holds, then marks its Device record there
+     * retired. The Device keeps its access to other Spaces. The call returns an
+     * error, and leaves the record unmarked, while any peer of the Device can
+     * still reach the Space, or while the Device is a signed-in Session of the
+     * account. A call that failed partway can be repeated.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.RetireDevice
+     */
+    RetireDevice: {
+      name: 'RetireDevice',
+      I: RetireDeviceRequest,
+      O: RetireDeviceResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
      * beacon and hands the resulting PathLocal link to the Session's pairing
      * engine. Clients observe progress reactively through WatchPairingStatus.
@@ -1469,6 +1487,21 @@ export interface SessionResourceService {
     request: ApproveSpaceLinkRequest,
     abortSignal?: AbortSignal,
   ): Promise<ApproveSpaceLinkResponse>
+
+  /**
+   * RetireDevice removes a Device this account approved from one Space and from
+   * that Space's Secrets the account holds, then marks its Device record there
+   * retired. The Device keeps its access to other Spaces. The call returns an
+   * error, and leaves the record unmarked, while any peer of the Device can
+   * still reach the Space, or while the Device is a signed-in Session of the
+   * account. A call that failed partway can be repeated.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RetireDevice
+   */
+  RetireDevice(
+    request: RetireDeviceRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RetireDeviceResponse>
 
   /**
    * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
@@ -2172,6 +2205,22 @@ export interface SessionResourceServiceHandler {
   ): Promise<ApproveSpaceLinkResponse>
 
   /**
+   * RetireDevice removes a Device this account approved from one Space and from
+   * that Space's Secrets the account holds, then marks its Device record there
+   * retired. The Device keeps its access to other Spaces. The call returns an
+   * error, and leaves the record unmarked, while any peer of the Device can
+   * still reach the Space, or while the Device is a signed-in Session of the
+   * account. A call that failed partway can be repeated.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RetireDevice
+   */
+  RetireDevice(
+    request: RetireDeviceRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RetireDeviceResponse>
+
+  /**
    * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
    * beacon and hands the resulting PathLocal link to the Session's pairing
    * engine. Clients observe progress reactively through WatchPairingStatus.
@@ -2272,6 +2321,7 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.WatchDisplayName = this.WatchDisplayName.bind(this)
     this.PreviewSpaceLink = this.PreviewSpaceLink.bind(this)
     this.ApproveSpaceLink = this.ApproveSpaceLink.bind(this)
+    this.RetireDevice = this.RetireDevice.bind(this)
     this.StartNearbyPairing = this.StartNearbyPairing.bind(this)
     this.CancelNearbyPairing = this.CancelNearbyPairing.bind(this)
   }
@@ -3474,6 +3524,30 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return ApproveSpaceLinkResponse.fromBinary(result)
+  }
+
+  /**
+   * RetireDevice removes a Device this account approved from one Space and from
+   * that Space's Secrets the account holds, then marks its Device record there
+   * retired. The Device keeps its access to other Spaces. The call returns an
+   * error, and leaves the record unmarked, while any peer of the Device can
+   * still reach the Space, or while the Device is a signed-in Session of the
+   * account. A call that failed partway can be repeated.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RetireDevice
+   */
+  async RetireDevice(
+    request: RetireDeviceRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RetireDeviceResponse> {
+    const requestMsg = RetireDeviceRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.RetireDevice.name,
+      RetireDeviceRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RetireDeviceResponse.fromBinary(result)
   }
 
   /**

@@ -4241,6 +4241,44 @@ export const ApproveSpaceLinkResponse: MessageType<ApproveSpaceLinkResponse> =
   )
 
 /**
+ * RetireDeviceRequest selects the Device to retire.
+ *
+ * @generated from message s4wave.session.RetireDeviceRequest
+ */
+export interface RetireDeviceRequest {
+  /**
+   * ResourceId is the shared object ID of the Space holding the Device record.
+   */
+  resourceId?: string
+  /**
+   * DeviceObjectKey is the World key of the Device record.
+   */
+  deviceObjectKey?: string
+}
+
+export const RetireDeviceRequest: MessageType<RetireDeviceRequest> =
+  /* @__PURE__ */ createMessageType<RetireDeviceRequest>(
+    's4wave.session.RetireDeviceRequest',
+    () => [
+      [1, 'resource_id', 9],
+      [2, 'device_object_key', 9],
+    ],
+  )
+
+/**
+ * RetireDeviceResponse is returned once the Device is retired.
+ *
+ * @generated from message s4wave.session.RetireDeviceResponse
+ */
+export interface RetireDeviceResponse {}
+
+export const RetireDeviceResponse: MessageType<RetireDeviceResponse> =
+  /* @__PURE__ */ createMessageType<RetireDeviceResponse>(
+    's4wave.session.RetireDeviceResponse',
+    () => [],
+  )
+
+/**
  * NearbyTransportCapability describes whether this host can use Wi-Fi Aware
  * for direct nearby pairing and local links.
  *

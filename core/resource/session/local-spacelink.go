@@ -76,7 +76,7 @@ func (r *SessionResource) approveLocalSpaceLink(
 	// that originated the Space can enroll Devices. A joined copy initializes
 	// its own storage signer as OWNER, so participant role alone cannot
 	// distinguish the workstation authority from an enrolled Device.
-	so, err := r.mountLocalSpace(ctx, localAcc, resourceID)
+	so, err := mountLocalSpace(ctx, localAcc, resourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +96,9 @@ func (r *SessionResource) approveLocalSpaceLink(
 		return nil, errors.Wrap(err, "derive approver peer id")
 	}
 	if err := so.requireOriginOwner(ctx, approverPeerID.String()); err != nil {
+		return nil, err
+	}
+	if err := requireDeviceNotRetired(ctx, r, resourceID, verified.agentPeerID); err != nil {
 		return nil, err
 	}
 
@@ -198,7 +201,7 @@ func (m *mountedLocalSpace) requireOriginOwner(ctx context.Context, approverPeer
 // mountLocalSpace mounts a local Space shared object by ID on the account.
 // The Space must already belong to the account's shared object list. The
 // approval never creates or adopts a Space the account does not hold.
-func (r *SessionResource) mountLocalSpace(
+func mountLocalSpace(
 	ctx context.Context,
 	localAcc *provider_local.ProviderAccount,
 	resourceID string,
