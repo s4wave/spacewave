@@ -13,6 +13,8 @@ import {
   AddStorageBackendResponse,
   ApproveSpaceLinkRequest,
   ApproveSpaceLinkResponse,
+  RetireDeviceRequest,
+  RetireDeviceResponse,
   CheckStorageBackendRequest,
   CheckStorageBackendResponse,
   CompletePairingRequest,
@@ -706,5 +708,13 @@ export class Session extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<ApproveSpaceLinkResponse> {
     return await this.service.ApproveSpaceLink(request, abortSignal)
+  }
+
+  // retireDevice removes a Device from a Space and marks its record retired.
+  public async retireDevice(
+    request: RetireDeviceRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RetireDeviceResponse> {
+    return await this.service.RetireDevice(request, abortSignal)
   }
 }

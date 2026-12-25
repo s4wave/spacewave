@@ -483,6 +483,13 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
         ),
         MethodDescriptor(
+            "RetireDevice",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
             "StartNearbyPairing",
             _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
             _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse,
@@ -1907,6 +1914,25 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def retire_device(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse:
+        call = await self._client.open_call(
+            self._service, "RetireDevice", request.SerializeToString(deterministic=True)
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
     async def start_nearby_pairing(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
@@ -2299,6 +2325,10 @@ class SessionResourceServiceServer(Protocol):
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
     ): ...
+    async def retire_device(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse: ...
     async def start_nearby_pairing(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
@@ -3101,6 +3131,19 @@ def register_session_resource_service(
         await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "ApproveSpaceLink", approve_space_link_handler)
+
+    async def retire_device_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest()
+        )
+        request.ParseFromString(first)
+        response = await implementation.retire_device(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "RetireDevice", retire_device_handler)
 
     async def start_nearby_pairing_handler(call: Call) -> None:
         first = await call.receive()

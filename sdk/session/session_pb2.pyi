@@ -1401,6 +1401,18 @@ class ApproveSpaceLinkResponse(_message.Message):
     completion_mode: _spacewave_pb2.SpaceLinkCompletionMode
     def __init__(self, cloud_completion: _Optional[_Union[_spacewave_pb2.SpaceLinkCallback, _Mapping]] = ..., local_completion: _Optional[_Union[LocalSpaceLinkCompletion, _Mapping]] = ..., device_object_key: _Optional[str] = ..., completion_mode: _Optional[_Union[_spacewave_pb2.SpaceLinkCompletionMode, str]] = ...) -> None: ...
 
+class RetireDeviceRequest(_message.Message):
+    __slots__ = ("resource_id", "device_object_key")
+    RESOURCE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEVICE_OBJECT_KEY_FIELD_NUMBER: _ClassVar[int]
+    resource_id: str
+    device_object_key: str
+    def __init__(self, resource_id: _Optional[str] = ..., device_object_key: _Optional[str] = ...) -> None: ...
+
+class RetireDeviceResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class NearbyTransportCapability(_message.Message):
     __slots__ = ("available", "unavailable_reason", "unavailable_message")
     AVAILABLE_FIELD_NUMBER: _ClassVar[int]

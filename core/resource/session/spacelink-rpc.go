@@ -2,6 +2,7 @@ package resource_session
 
 import (
 	"context"
+	"time"
 
 	"github.com/pkg/errors"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
@@ -37,6 +38,16 @@ func (r *SessionResource) ApproveSpaceLink(
 
 	// Approve through the Spacewave Cloud provider when backed by a cloud account.
 	if r.swRes != nil {
+		// Refuse a retired Device before the ticket is spent.
+		verified, err := verifySpaceLinkTicketData(req.GetTicket(), time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if err := requireDeviceNotRetired(ctx, r, req.GetResourceId(), verified.agentPeerID); err != nil {
+			return nil, err
+		}
+
+		// Register the Device and grant its access.
 		resp, err := r.swRes.approveSpaceLink(ctx, &s4wave_provider_spacewave.ApproveSpaceLinkRequest{
 			Ticket:     req.GetTicket(),
 			ResourceId: []byte(req.GetResourceId()),

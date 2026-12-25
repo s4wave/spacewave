@@ -362,6 +362,10 @@ class SessionResourceServiceClient:
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
     ): ...
+    async def retire_device(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse: ...
     async def start_nearby_pairing(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
@@ -720,6 +724,10 @@ class SessionResourceServiceServer(Protocol):
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
     ): ...
+    async def retire_device(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RetireDeviceResponse: ...
     async def start_nearby_pairing(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
