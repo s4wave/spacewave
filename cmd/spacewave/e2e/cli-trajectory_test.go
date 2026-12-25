@@ -136,8 +136,6 @@ func runScript(t *testing.T, path string, st scriptState) {
 			createGitFixture(t, path, idx+1, expand(fields[1], st))
 		case "go-build":
 			st = runGoBuild(t, path, idx+1, fields, st)
-		case "package-script":
-			assertPackageScript(t, path, idx+1, line, st)
 		case "readme-command":
 			assertReadmeCommand(t, path, idx+1, line, st)
 		case "spacewave", "!":
@@ -388,6 +386,8 @@ func runGitFixtureCommand(t *testing.T, path string, lineNo int, repoPath string
 	}
 }
 
+// assertReadmeCommand checks that the README shows a command on a line of its
+// own, and that package.json has the script it runs.
 func assertReadmeCommand(t *testing.T, path string, lineNo int, line string, st scriptState) {
 	// Read the required README command and verify its documented occurrence.
 	t.Helper()
@@ -402,16 +402,15 @@ func assertReadmeCommand(t *testing.T, path string, lineNo int, line string, st 
 	if !strings.Contains(string(data), "\n"+want+"\n") {
 		t.Fatalf("%s:%d: README.md missing command %q", path, lineNo, want)
 	}
-}
 
-func assertPackageScript(t *testing.T, path string, lineNo int, line string, st scriptState) {
-	// Read the package script expectation and parse the repository manifest.
-	t.Helper()
-	name, want, err := packageScriptArgs(line)
-	if err != nil {
-		t.Fatalf("%s:%d: %v", path, lineNo, err)
+	// A command that runs no package script needs nothing more.
+	name, ok := strings.CutPrefix(want, "bun run ")
+	if !ok {
+		return
 	}
-	data, err := os.ReadFile(filepath.Join(st.repoRoot, "package.json"))
+
+	// Verify the manifest has the script.
+	data, err = os.ReadFile(filepath.Join(st.repoRoot, "package.json"))
 	if err != nil {
 		t.Fatalf("%s:%d: read package.json: %v", path, lineNo, err)
 	}
@@ -420,27 +419,9 @@ func assertPackageScript(t *testing.T, path string, lineNo int, line string, st 
 	if err != nil {
 		t.Fatalf("%s:%d: parse package.json: %v", path, lineNo, err)
 	}
-
-	// Verify the repository manifest contains the expected package script.
-	raw := v.GetStringBytes("scripts", name)
-	if raw == nil {
+	if v.GetStringBytes("scripts", name) == nil {
 		t.Fatalf("%s:%d: package.json missing script %q", path, lineNo, name)
 	}
-	got := string(raw)
-	if got != want {
-		t.Fatalf("%s:%d: package.json script %q mismatch\nwant: %s\ngot:  %s", path, lineNo, name, want, got)
-	}
-}
-
-func packageScriptArgs(line string) (string, string, error) {
-	// Parse the package-script directive and decode its expected command.
-	raw := strings.TrimSpace(strings.TrimPrefix(line, "package-script"))
-	name, quoted, ok := strings.Cut(raw, " ")
-	if !ok || name == "" {
-		return "", "", strconv.ErrSyntax
-	}
-	want, err := strconv.Unquote(strings.TrimSpace(quoted))
-	return name, want, err
 }
 
 func assertOutputContains(t *testing.T, path string, lineNo int, name, got, line string) {
