@@ -270,9 +270,7 @@ func (f *FSTree) Mknod(
 	}
 
 	// Attach the new entry to the sorted directory slice.
-	dslice := NewDirentSlice(&f.node.DirectoryEntry, f.bcs)
-	dcs := dslice.AppendDirent(dirent)
-	dslice.SortDirents()
+	dcs := NewDirentSlice(&f.node.DirectoryEntry, f.bcs).InsertDirent(dirent)
 
 	// Load the initial inode when the entry references an existing block.
 	var dnode *FSNode
@@ -313,7 +311,7 @@ func (f *FSTree) Symlink(
 	dslice := NewDirentSlice(&f.node.DirectoryEntry, f.bcs)
 	dirent, direntIdx := dslice.LookupDirent(name)
 
-	// Replace the existing entry or append a new symbolic link entry.
+	// Replace the existing entry or insert a new symbolic link entry.
 	var dcs *block.Cursor
 	if dirent != nil {
 		if checkExist {
@@ -328,13 +326,11 @@ func (f *FSTree) Symlink(
 		// Mark the replaced entry as a symbolic link.
 		dirent.NodeType = NodeType_NodeType_SYMLINK
 	} else {
-		// Append a new symbolic link entry in sorted order.
-		dirent = &Dirent{
+		// Insert a new symbolic link entry in sorted order.
+		dcs = dslice.InsertDirent(&Dirent{
 			Name:     name,
 			NodeType: NodeType_NodeType_SYMLINK,
-		}
-		dcs = dslice.AppendDirent(dirent)
-		dslice.SortDirents()
+		})
 	}
 
 	// Construct the symbolic link inode with its target path.
@@ -494,14 +490,13 @@ func (f *FSTree) Mkdir(permissions fs.FileMode, ts *timestamppb.Timestamp, dirs 
 			NodeType: NodeType_NodeType_DIRECTORY,
 		}
 
-		dcs := dslice.AppendDirent(dirent)
+		dcs := dslice.InsertDirent(dirent)
 		dnode := NewFSNode(dirent.GetNodeType(), permissions, ts)
 		dnodeCs := dcs.FollowRef(2, nil)
 		dnodeCs.SetBlock(dnode, true)
 
 		outputCursors[dirs[i]] = newTxFSTree(f.ctx, dnodeCs, dnode)
 	}
-	dslice.SortDirents()
 
 	// update mod timestamp for parent node
 	if ts != nil {
@@ -522,21 +517,12 @@ func (f *FSTree) Remove(
 	if f.node.GetNodeType() != NodeType_NodeType_DIRECTORY {
 		return false, unixfs_errors.ErrNotDirectory
 	}
-	dslice := NewDirentSlice(&f.node.DirectoryEntry, f.bcs)
-	var namesSorted []string
-	if len(names) <= 1 || slices.IsSorted(names) {
-		namesSorted = names
-	} else {
-		namesSorted = make([]string, len(names))
-		copy(namesSorted, names)
-		slices.Sort(namesSorted)
-	}
-	any, err := dslice.RemoveDirents(namesSorted)
+	any := NewDirentSlice(&f.node.DirectoryEntry, f.bcs).RemoveDirents(names)
 	if any && ts != nil {
 		// update timestamp
 		f.node.ModTime = ts
 	}
-	return any, err
+	return any, nil
 }
 
 // FollowDirent follows a dirent with a parent cursor.
@@ -552,7 +538,7 @@ func (f *FSTree) SetDirent(name string, nodeType NodeType, bcs *block.Cursor) er
 		return err
 	}
 
-	// Replace or append the directory entry with the supplied inode reference.
+	// Replace or insert the directory entry with the supplied inode reference.
 	ds := NewDirentSlice(&f.node.DirectoryEntry, f.bcs)
 	dirent, idx := ds.LookupDirent(name)
 	var direntCs *block.Cursor
@@ -561,12 +547,11 @@ func (f *FSTree) SetDirent(name string, nodeType NodeType, bcs *block.Cursor) er
 		dirent.NodeType = nodeType
 		direntCs = ds.bcs.FollowSubBlock(uint32(idx)) //nolint:gosec
 	} else {
-		direntCs = ds.AppendDirent(&Dirent{
+		direntCs = ds.InsertDirent(&Dirent{
 			Name:     name,
 			NodeType: nodeType,
 			NodeRef:  bcs.GetRef().Clone(),
 		})
-		ds.SortDirents()
 	}
 
 	// Attach the inode cursor and mark the directory entry dirty.

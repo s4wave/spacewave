@@ -12,13 +12,10 @@ import (
 // TestMultiDirentSameTxLookup guards the same-transaction dirent lookup that the
 // upload path (MknodWithContent -> WriteBlob -> LookupFSTreePath) relies on.
 //
-// Each insert sorts the directory via sort.Sort, which calls DirentSlice.Swap.
-// On the bcs path Swap reorders the in-memory slice only as a side effect of
-// SetAsSubBlock -> ApplySubBlock. Under GoScript that Swap is async, so sort.Sort
-// must await Swap. A dropped promise leaves the slice unsorted and the
-// same-transaction binary search misses a present entry, surfacing as
-// unixfs ErrNotExist. Inserting names in descending order forces multiple swaps
-// per insert, so the test covers the case requiring multiple async swaps.
+// Each insert places its entry in name order and moves the cursors of the
+// entries after it. An entry left out of order makes the same-transaction
+// binary search miss it, surfacing as unixfs ErrNotExist. Inserting names in
+// descending order moves every earlier entry on each insert.
 func TestMultiDirentSameTxLookup(t *testing.T) {
 	// Prepare logging for same-transaction directory lookup.
 	ctx := context.Background()

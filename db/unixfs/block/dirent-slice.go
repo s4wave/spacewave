@@ -2,7 +2,9 @@ package unixfs_block
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -45,39 +47,6 @@ func (d *DirentSlice) Len() int {
 	return len(*d.dirents)
 }
 
-// Less reports whether the element with
-// index i should sort before the element with index j.
-// does not do bounds checks.
-func (d *DirentSlice) Less(i, j int) bool {
-	if d.dirents == nil {
-		return false
-	}
-	dirents := *d.dirents
-	return dirents[i].GetName() < dirents[j].GetName()
-}
-
-// Swap swaps the elements with indexes i and j.
-// If bcs is set on dirent slice, also swaps reference ids.
-func (d *DirentSlice) Swap(i, j int) {
-	if d.dirents == nil {
-		return
-	}
-	dirents := *d.dirents
-
-	if d.bcs != nil {
-		// swap via setting sub-block
-		iref := d.bcs.FollowSubBlock(uint32(i))  //nolint:gosec
-		jref := d.bcs.FollowSubBlock(uint32(j))  //nolint:gosec
-		_ = iref.SetAsSubBlock(uint32(j), d.bcs) //nolint:gosec
-		_ = jref.SetAsSubBlock(uint32(i), d.bcs) //nolint:gosec
-	} else {
-		// swap slice positions directly
-		p := dirents[i]
-		dirents[i] = dirents[j]
-		dirents[j] = p
-	}
-}
-
 // ApplySubBlock applies a sub-block change with a field id.
 func (d *DirentSlice) ApplySubBlock(id uint32, next block.SubBlock) error {
 	// Accept only directory entries and grow the slice for the requested index.
@@ -99,21 +68,16 @@ func (d *DirentSlice) ApplySubBlock(id uint32, next block.SubBlock) error {
 // GetSubBlocks returns all constructed sub-blocks by ID.
 // May return nil, and values may also be nil.
 func (d *DirentSlice) GetSubBlocks() map[uint32]block.SubBlock {
-	// Return no constructed sub-blocks for an empty directory slice.
-	direntSlice := *d.dirents
-	if len(direntSlice) == 0 {
-		return nil
-	}
+	return block.CollectSubBlocks(d)
+}
 
-	// Collect the constructed directory entries by their sub-block indexes.
-	m := make(map[uint32]block.SubBlock)
-	for idx, dirent := range direntSlice {
-		if dirent == nil {
-			continue
+// RangeSubBlocks calls fn with each entry by its index.
+func (d *DirentSlice) RangeSubBlocks(fn func(id uint32, subBlock block.SubBlock)) {
+	for idx, dirent := range *d.dirents {
+		if dirent != nil {
+			fn(uint32(idx), dirent) //nolint:gosec
 		}
-		m[uint32(idx)] = dirent //nolint:gosec
 	}
-	return m
 }
 
 // GetSubBlockCtor returns a function which creates or returns the existing
@@ -138,13 +102,13 @@ func (d *DirentSlice) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 	}
 }
 
-// BlockPreWriteHook is called when writing the block.
+// BlockPreWriteHook sorts the entries as the block is written. A directory
+// changed through its cursors is already sorted, so this moves only entries of
+// a node built in place.
 func (d *DirentSlice) BlockPreWriteHook() error {
-	// Sort directory entries without cursor-driven swaps holding the block lock.
-	b := d.bcs
-	d.bcs = nil // avoid deadlock swapping on cursor
-	d.SortDirents()
-	d.bcs = b
+	slices.SortFunc(*d.dirents, func(a, b *Dirent) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
 	return nil
 }
 
@@ -163,11 +127,6 @@ func (d *DirentSlice) SearchDirents(name string) (idx int, match bool) {
 		return didx, false
 	}
 	return didx, dirents[didx].GetName() == name
-}
-
-// SortDirents sorts a dirent slice.
-func (d *DirentSlice) SortDirents() {
-	sort.Sort(d)
 }
 
 // GetDirentAtIndex returns a dirent at an index.
@@ -239,136 +198,55 @@ func (d *DirentSlice) FollowDirent(ctx context.Context, didx int) (*FSTree, *Dir
 	return newTxFSTree(ctx, bcs, dnode), dirent, nil
 }
 
-// RemoveDirents removes one or more directory entries.
-// both names and dirent slice must be sorted.
+// RemoveDirents removes the named entries, keeping the rest in name order.
 // returns if any were removed.
-func (d *DirentSlice) RemoveDirents(names []string) (bool, error) {
-	// Leave an empty directory slice or removal list unchanged.
-	if d.dirents == nil || len(names) == 0 {
-		return false, nil
-	}
-
-	// XXX: optimize by using sort.Search instead of iterating
-	dirents := *d.dirents
-
-	// create copy of original dirents slice (update in-place)
-	direntsBefore := make([]*Dirent, len(dirents))
-	copy(direntsBefore, dirents)
-
-	// create mappings for removed indexes
-	swapIdxs := make([]int, 0, len(names))
-
-	// nextName is the next name to remove.
-	// taking advantage of the fact that "names" is sorted.
-	nextName := names[0]
-	direntCount := len(direntsBefore)
+func (d *DirentSlice) RemoveDirents(names []string) bool {
+	// Drop each entry, moving the cursors of the later ones along with them.
 	var any bool
-DirentLoop:
-	for di := 0; di < direntCount && len(dirents) != 0; di++ {
-		dirent := direntsBefore[di]
-		direntName := dirent.GetName()
-
-		// if the dirent name > the target name, shift the target name forward.
-		for direntName > nextName {
-			names = names[1:]
-			if len(names) == 0 {
-				break DirentLoop
-			}
-			nextName = names[0]
-		}
-
-		if direntName != nextName {
-			// skip this element
+	for _, name := range names {
+		idx, match := d.SearchDirents(name)
+		if !match {
 			continue
 		}
-
-		// match: remove this dirent
 		any = true
-		names = names[1:]
-
-		// if this is the last dirent, delete it and return
-		if len(dirents) == 1 {
-			d.bcs.ClearAllRefs()
-			dirents = nil
-			*d.dirents = nil
-			break
-		}
-
-		// determine the index in target slice to remove
-		removeIdx := di
-		nremoved := len(swapIdxs)
-		currNlen := direntCount - nremoved // N - nremoved == len(dirents)
-		if di >= currNlen {
-			swapIdx := direntCount - di - 1
-			removeIdx = swapIdxs[swapIdx]
-		}
-
-		// add the old position to swap_idxs
-		swapIdxs = append(swapIdxs, removeIdx)
-
-		// swap the last position of target slice to removeIdx
-		var oldSubBlockCs *block.Cursor
-		oldLastIdx := uint32(currNlen - 1) //nolint:gosec
-		if d.bcs != nil {
-			oldSubBlockCs = d.bcs.FollowSubBlock(oldLastIdx)
-			d.bcs.ClearRef(oldLastIdx)
-		}
-		dirents[removeIdx] = dirents[oldLastIdx]
-		dirents[oldLastIdx] = nil
-		dirents = dirents[:len(dirents)-1]
-		*d.dirents = dirents
-		if d.bcs != nil && uint32(removeIdx) != oldLastIdx { //nolint:gosec
-			// note: ignoring error here
-			_ = oldSubBlockCs.SetAsSubBlock(uint32(removeIdx), d.bcs) //nolint:gosec
-		}
-		if len(names) == 0 {
-			break
-		}
-		nextName = names[0]
+		d.bcs.ClearRef(uint32(idx))                   //nolint:gosec
+		d.bcs.MoveRef(uint32(idx), uint32(d.Len()-1)) //nolint:gosec
+		*d.dirents = slices.Delete(*d.dirents, idx, idx+1)
 	}
 
-	// Mark the changed directory and restore the entry sort order.
+	// Mark the changed directory dirty.
 	if any {
 		d.bcs.MarkDirty()
-		if len(dirents) != 0 {
-			d.SortDirents()
-		}
 	}
-
-	return any, nil
+	return any
 }
 
-// AppendDirent appends a entry to the dirent slice.
-// Ensure the entry does not exist BEFORE calling AppendDirent.
-// After appending all directories, be sure to call SortDirents.
-func (d *DirentSlice) AppendDirent(nent *Dirent) *block.Cursor {
-	// Require a directory slice before appending an entry.
+// InsertDirent inserts an entry in name order and returns its cursor, or nil
+// without a slice cursor. The cursors of later entries move along with them.
+// Ensure the entry does not exist BEFORE calling InsertDirent.
+func (d *DirentSlice) InsertDirent(nent *Dirent) *block.Cursor {
+	// Require a directory slice before inserting an entry.
 	if d.dirents == nil {
 		return nil
 	}
 
-	// Append the entry after clearing any reference at its new index.
-	nextIdx := len(*d.dirents)
-	if d.bcs != nil {
-		d.bcs.ClearRef(uint32(nextIdx)) //nolint:gosec
-	}
-	*d.dirents = append(*d.dirents, nent)
-	if d.bcs == nil {
-		return nil
-	}
+	// Insert the entry, freeing its index for a cursor of its own.
+	idx, _ := d.SearchDirents(nent.GetName())
+	last := uint32(d.Len()) //nolint:gosec
+	d.bcs.ClearRef(last)
+	d.bcs.MoveRef(last, uint32(idx)) //nolint:gosec
+	*d.dirents = slices.Insert(*d.dirents, idx, nent)
 
-	// Mark the block as dirty after appending to the slice.
-	subBlk := d.bcs.FollowSubBlock(uint32(nextIdx)) //nolint:gosec
+	// Mark the block as dirty after changing the slice.
+	subBlk := d.bcs.FollowSubBlock(uint32(idx)) //nolint:gosec
 	subBlk.MarkDirty()
-
-	// subBlk.SetBlock(nent, true)
 	return subBlk
 }
 
 // _ is a type assertion
 var (
-	_ sort.Interface              = (*DirentSlice)(nil)
-	_ block.SubBlock              = (*DirentSlice)(nil)
-	_ block.BlockWithSubBlocks    = (*DirentSlice)(nil)
-	_ block.BlockWithPreWriteHook = (*DirentSlice)(nil)
+	_ block.SubBlock               = (*DirentSlice)(nil)
+	_ block.BlockWithSubBlocks     = (*DirentSlice)(nil)
+	_ block.BlockWithSubBlockRange = (*DirentSlice)(nil)
+	_ block.BlockWithPreWriteHook  = (*DirentSlice)(nil)
 )
