@@ -268,6 +268,54 @@ func TestHubFastPathSkipsInactiveFollowViews(t *testing.T) {
 	}
 }
 
+// TestFollowViewRebuildsOnRead checks that a following view read after a burst
+// of events holds the newest retained ones, that a view that does not follow
+// keeps the state it opened with, and that a released view keeps its last state.
+func TestFollowViewRebuildsOnRead(t *testing.T) {
+	// Open a following tail view beside a fixed one.
+	hub := NewHub(WithRetainedEventLimit(3))
+	fixed := hub.OpenView(nil, nil)
+	defer fixed.Release()
+	follow := hub.OpenView(
+		&StructuredLogFilter{PluginIds: []string{"runner"}},
+		&StructuredLogRange{Follow: true, Tail: true, Limit: 2},
+	)
+
+	// Overflow the retained history several times without reading.
+	event := &StructuredLogEvent{PluginId: "runner"}
+	for range 20 {
+		if _, err := hub.Emit(event); err != nil {
+			t.Fatalf("Emit: %v", err)
+		}
+	}
+	if event.GetSequence() != 0 {
+		t.Fatal("Emit changed the caller's event")
+	}
+
+	// Read the newest events within the limit.
+	if got := eventSequences(follow.Snapshot().GetEvents()); !equalSequences(got, []uint64{19, 20}) {
+		t.Fatalf("followed sequences = %v, want [19 20]", got)
+	}
+	if got := eventSequences(hub.Snapshot(nil, nil).GetEvents()); !equalSequences(got, []uint64{18, 19, 20}) {
+		t.Fatalf("retained sequences = %v, want [18 19 20]", got)
+	}
+	if got := len(fixed.Snapshot().GetEvents()); got != 0 {
+		t.Fatalf("fixed view gained %d events", got)
+	}
+
+	// Release after one more event and require it in the last state.
+	if _, err := hub.Emit(event); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	follow.Release()
+	if _, err := hub.Emit(event); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	if got := eventSequences(follow.Snapshot().GetEvents()); !equalSequences(got, []uint64{20, 21}) {
+		t.Fatalf("released view sequences = %v, want [20 21]", got)
+	}
+}
+
 func TestViewUpdatesCoalesceAndCloseOnRelease(t *testing.T) {
 	// Open a log view and capture its update channel.
 	hub := NewHub()

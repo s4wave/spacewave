@@ -76,48 +76,51 @@ func (h *Hub) Emit(event *StructuredLogEvent) (*EmitStructuredLogResponse, error
 	locked := h.bcast.Lock()
 	defer locked.Unlock()
 
-	// Assign the sequence number and timestamp to the event.
+	// Assign the sequence number and timestamp of the event.
 	h.nextSequence++
-	assigned := event.CloneVT()
-	assigned.Sequence = h.nextSequence
-	assigned.Timestamp = timestamppb.New(h.now())
+	resp := &EmitStructuredLogResponse{Sequence: h.nextSequence, Timestamp: timestamppb.New(h.now())}
 
-	// Retain the event while views are open and retention is enabled.
-	if h.retainedEventLimit != 0 && len(h.views) != 0 {
-		h.retained = append(h.retained, assigned)
-		if uint32(len(h.retained)) > h.retainedEventLimit { //nolint:gosec // retained is bounded by the uint32 event limit before this comparison.
-			copy(h.retained, h.retained[1:])
-			h.retained[len(h.retained)-1] = nil
-			h.retained = h.retained[:len(h.retained)-1]
-		}
-	}
-
-	// Update every following view that matches the event.
-	if h.followViewCount != 0 {
-		for view := range h.views {
-			if !view.rangeSnapshot.GetFollow() {
-				continue
-			}
-			if !matchesFilter(assigned, view.filter) {
-				continue
-			}
-			if h.retainedEventLimit == 0 {
-				if view.appendFollowEventLocked(assigned) {
-					view.notifyLocked()
-				}
-				continue
-			}
-			view.state = h.buildStateLocked(view.filter, view.rangeSnapshot)
-			view.notifyLocked()
-		}
+	// Copy the event only for an open view to read.
+	if len(h.views) != 0 {
+		assigned := event.CloneVT()
+		assigned.Sequence, assigned.Timestamp = resp.Sequence, resp.Timestamp.CloneVT()
+		h.publishLocked(assigned)
 	}
 
 	// Publish the change and return the assigned metadata.
 	locked.Broadcast()
-	return &EmitStructuredLogResponse{
-		Sequence:  assigned.Sequence,
-		Timestamp: assigned.Timestamp.CloneVT(),
-	}, nil
+	return resp, nil
+}
+
+// publishLocked retains event, which the hub owns, and marks every following
+// view it matches as changed. Caller must hold the Hub lock.
+func (h *Hub) publishLocked(event *StructuredLogEvent) {
+	// Retain the event, dropping the oldest past the limit.
+	if h.retainedEventLimit != 0 {
+		h.retained = append(h.retained, event)
+		if uint32(len(h.retained)) > h.retainedEventLimit { //nolint:gosec // retained is bounded by the uint32 event limit before this comparison.
+			h.retained[0] = nil
+			h.retained = h.retained[1:]
+		}
+	}
+
+	// Mark every following view that matches the event. A view rebuilds its
+	// state from the retained events when read, so a burst of events costs it
+	// one rebuild. Without retention the view collects the events itself.
+	if h.followViewCount == 0 {
+		return
+	}
+	for view := range h.views {
+		if !view.rangeSnapshot.GetFollow() || !matchesFilter(event, view.filter) {
+			continue
+		}
+		if h.retainedEventLimit != 0 {
+			view.stale = true
+		} else if !view.appendFollowEventLocked(event) {
+			continue
+		}
+		view.notifyLocked()
+	}
 }
 
 // Snapshot returns the current retained state for a filter and range.
@@ -142,7 +145,7 @@ func (h *Hub) OpenView(filter *StructuredLogFilter, rng *StructuredLogRange) *Vi
 		rangeSnapshot: rng.CloneVT(),
 		updates:       newViewUpdateSignal(),
 	}
-	view.state = h.buildStateLocked(view.filter, view.rangeSnapshot)
+	view.rebuildLocked()
 
 	// Register the view and track following views.
 	h.views[view] = struct{}{}
@@ -205,8 +208,10 @@ type View struct {
 	filter        *StructuredLogFilter
 	rangeSnapshot *StructuredLogRange
 	state         *StructuredLogState
-	updates       *viewUpdateSignal
-	released      bool
+	// stale reports that retained events changed what state should hold.
+	stale    bool
+	updates  *viewUpdateSignal
+	released bool
 }
 
 // Updates returns a channel signaled when the view state changes.
@@ -216,10 +221,22 @@ func (v *View) Updates() <-chan struct{} {
 
 // Snapshot returns the view's current state.
 func (v *View) Snapshot() *StructuredLogState {
+	// Take the hub lock for the read.
 	locked := v.hub.bcast.Lock()
 	defer locked.Unlock()
 
+	// Rebuild the state when an event changed it since the last read.
+	if v.stale {
+		v.rebuildLocked()
+	}
 	return v.state.CloneVT()
+}
+
+// rebuildLocked builds the view's state from the retained events. Caller must
+// hold the Hub lock.
+func (v *View) rebuildLocked() {
+	v.state = v.hub.buildStateLocked(v.filter, v.rangeSnapshot)
+	v.stale = false
 }
 
 // Set updates the view filter and range and returns the new state.
@@ -244,7 +261,7 @@ func (v *View) Set(filter *StructuredLogFilter, rng *StructuredLogRange) *Struct
 	}
 
 	// Rebuild the state and notify followers.
-	v.state = v.hub.buildStateLocked(v.filter, v.rangeSnapshot)
+	v.rebuildLocked()
 	v.notifyLocked()
 	locked.Broadcast()
 	return v.state.CloneVT()
@@ -266,6 +283,11 @@ func (v *View) Release() {
 	delete(v.hub.views, v)
 	if v.rangeSnapshot.GetFollow() {
 		v.hub.followViewCount--
+	}
+
+	// Keep the released view's last state, since no later event reaches it.
+	if v.stale {
+		v.rebuildLocked()
 	}
 
 	// Drop the retained events when the last view closes.
