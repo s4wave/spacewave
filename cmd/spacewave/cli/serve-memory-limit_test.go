@@ -9,7 +9,6 @@ import (
 	"github.com/s4wave/spacewave/bldr/util/hostmem"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/s4db"
-	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -49,27 +48,27 @@ func TestServeMemoryBudgets(t *testing.T) {
 func TestServeLimitCacheBudgets(t *testing.T) {
 	const giB, miB int64 = 1 << 30, 1 << 20
 	for _, tc := range []struct {
-		name                            string
-		total, limit                    int64
-		wantS4DB, wantDecoded, wantPool int64
+		name                             string
+		total, limit                     int64
+		wantS4DB, wantDecoded, wantTotal int64
 	}{
-		{"18GiB host, 4GiB limit", 18 * giB, 4 * giB, 512 * miB, 256 * miB, 64 * miB},
-		{"18GiB host, 3GiB limit", 18 * giB, 3 * giB, 384 * miB, 192 * miB, 48 * miB},
-		{"64GiB host, 1GiB limit", 64 * giB, giB, 128 * miB, 64 * miB, 16 * miB},
-		{"64GiB host, 256MiB limit", 64 * giB, 256 * miB, 64 * miB, 48 * miB, 12 * miB},
-		{"8GiB host, 8GiB limit", 8 * giB, 8 * giB, 256 * miB, 128 * miB, 32 * miB},
-		{"256GiB host, 64GiB limit", 256 * giB, 64 * giB, 512 * miB, 256 * miB, 64 * miB},
+		{"18GiB host, 4GiB limit", 18 * giB, 4 * giB, 512 * miB, 256 * miB, 320 * miB},
+		{"18GiB host, 3GiB limit", 18 * giB, 3 * giB, 384 * miB, 192 * miB, 240 * miB},
+		{"64GiB host, 1GiB limit", 64 * giB, giB, 128 * miB, 64 * miB, 80 * miB},
+		{"64GiB host, 256MiB limit", 64 * giB, 256 * miB, 64 * miB, 48 * miB, 60 * miB},
+		{"8GiB host, 8GiB limit", 8 * giB, 8 * giB, 256 * miB, 128 * miB, 160 * miB},
+		{"256GiB host, 64GiB limit", 256 * giB, 64 * giB, 512 * miB, 256 * miB, 320 * miB},
 	} {
 		// Derive the budgets and compare them.
 		s4dbCache, decodedCache := serveLimitCacheBudgets(uint64(tc.total), tc.limit)
-		pool := serveCursorPoolBudget(decodedCache)
-		if s4dbCache != tc.wantS4DB || decodedCache != tc.wantDecoded || pool != tc.wantPool {
+		withBodies := withObjectBodies(decodedCache)
+		if s4dbCache != tc.wantS4DB || decodedCache != tc.wantDecoded || withBodies != tc.wantTotal {
 			t.Errorf("%s: got (%d, %d, %d), want (%d, %d, %d)", tc.name,
-				s4dbCache, decodedCache, pool, tc.wantS4DB, tc.wantDecoded, tc.wantPool)
+				s4dbCache, decodedCache, withBodies, tc.wantS4DB, tc.wantDecoded, tc.wantTotal)
 		}
 
 		// Bound their sum by the limit.
-		if sum := s4dbCache + decodedCache + pool; tc.limit >= giB && sum > tc.limit*21/100 {
+		if sum := s4dbCache + withBodies; tc.limit >= giB && sum > tc.limit*21/100 {
 			t.Errorf("%s: caches take %d of a %d limit", tc.name, sum, tc.limit)
 		}
 	}
@@ -82,12 +81,10 @@ func TestSetServeMemoryLimit(t *testing.T) {
 	// Restore the process-wide limit and budgets after the test.
 	prevLimit := debug.SetMemoryLimit(-1)
 	prevS4DB := s4db.SharedCacheBytes()
-	prevPool := world.SharedObjectBodyCursorStats().MaxAggregateBytes
 	t.Cleanup(func() {
 		debug.SetMemoryLimit(prevLimit)
 		s4db.SetSharedCacheBytes(prevS4DB)
 		block.SetSharedDecodedBlockCacheMaxCost(block.DefaultDecodedBlockCacheMaxCost)
-		world.SetSharedObjectBodyCursorMaxBytes(prevPool)
 	})
 
 	// Stand in for the runtime reading GOMEMLIMIT at startup. The explicit s4db
@@ -111,7 +108,7 @@ func TestSetServeMemoryLimit(t *testing.T) {
 	if got := s4db.SharedCacheBytes(); got != 100000000 {
 		t.Errorf("s4db cache = %d, want the explicit budget", got)
 	}
-	if got := world.SharedObjectBodyCursorStats().MaxAggregateBytes; got != serveCursorPoolBudget(wantDecoded) {
-		t.Errorf("cursor pool = %d, want %d", got, serveCursorPoolBudget(wantDecoded))
+	if got := block.SharedDecodedBlockCacheSnapshot().MaxCost; got != withObjectBodies(wantDecoded) {
+		t.Errorf("decoded cache = %d, want %d", got, withObjectBodies(wantDecoded))
 	}
 }

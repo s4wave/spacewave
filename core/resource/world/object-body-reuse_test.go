@@ -8,14 +8,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
-	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	resource_world "github.com/s4wave/spacewave/core/resource/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
-	world_types "github.com/s4wave/spacewave/db/world/types"
-	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"
 )
@@ -209,100 +205,5 @@ func TestObjectBodyReuseTrackerSeparatesSubscribersAndNeverLogsSecrets(t *testin
 		if strings.Contains(combined, forbidden) {
 			t.Fatalf("sensitive material %q leaked into logs or reuse snapshot", forbidden)
 		}
-	}
-}
-
-// TestScopedObjectBodyCursorEnforcesAuthorizationAndScopeChanges verifies that
-// Mechanism A (conditional skip and WatchChanges cursor) enforces WorldReadScope,
-// refuses out-of-scope keys even when other keys are cached, refuses keys whose
-// type moves out of scope, and stops immediately on lease revocation.
-func TestScopedObjectBodyCursorEnforcesAuthorizationAndScopeChanges(t *testing.T) {
-	// Seed allowed and disallowed objects on an in-memory World engine.
-	ctx := t.Context()
-	tb, err := world_testbed.Default(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tb.Release()
-	engine := tb.Engine
-
-	seedTypedObject(ctx, t, engine, "goals/public/g1", "type/goal", []byte("goal-body-1"))
-	seedTypedObject(ctx, t, engine, "goals/public/g2", "type/goal", []byte("goal-body-2"))
-	seedTypedObject(ctx, t, engine, "secrets/private/s1", "type/secret", []byte("secret-body-1"))
-
-	// Create a read-scoped engine permitting only type/goal under goals/public/.
-	leaseCtx, cancelLease := context.WithCancelCause(ctx)
-	defer cancelLease(nil)
-	scopes := []*device_policy.WorldReadScope{
-		{TypeId: "type/goal", KeyPrefix: "goals/public/"},
-	}
-	scopedEngine := resource_world.NewReadScopedEngine(leaseCtx, engine, scopes)
-
-	// Warm ObjectBodyCursor on allowed keys via ReadState.
-	cursor := world.NewObjectBodyCursor(scopedEngine, 1<<20)
-	tx1, err := scopedEngine.NewTransaction(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bodies, err := cursor.ReadState(ctx, tx1, []string{"goals/public/g1", "goals/public/g2"})
-	tx1.Discard()
-	if err != nil || len(bodies) != 2 || string(bodies[0].Body) != "goal-body-1" || string(bodies[1].Body) != "goal-body-2" {
-		t.Fatalf("initial scoped ReadState = (%v, %v)", bodies, err)
-	}
-
-	// Requesting a disallowed key alongside cached allowed keys MUST fail with unbridged.
-	tx2, err := scopedEngine.NewTransaction(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = cursor.ReadState(ctx, tx2, []string{"goals/public/g1", "secrets/private/s1"})
-	tx2.Discard()
-	if code := s4wave_space_bridge.ErrorCode(err); code != s4wave_space_bridge.ErrCodeUnbridged {
-		t.Fatalf("mixed out-of-scope ReadState err = %v (code %q), want %q", err, code, s4wave_space_bridge.ErrCodeUnbridged)
-	}
-
-	// Moving goals/public/g2 to a disallowed type MUST cause ReadState to fail with unbridged.
-	if err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		return world_types.SetObjectType(ctx, ws, "goals/public/g2", "type/secret")
-	}); err != nil {
-		t.Fatal(err)
-	}
-	tx3, err := scopedEngine.NewTransaction(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = cursor.ReadState(ctx, tx3, []string{"goals/public/g1", "goals/public/g2"})
-	tx3.Discard()
-	if code := s4wave_space_bridge.ErrorCode(err); code != s4wave_space_bridge.ErrCodeUnbridged {
-		t.Fatalf("demoted-type ReadState err = %v (code %q), want %q", err, code, s4wave_space_bridge.ErrCodeUnbridged)
-	}
-
-	// Watch on allowed key g1 must immediately exit with revoked when leaseCtx cancels.
-	watchDone := make(chan error, 1)
-	firstSeen := make(chan struct{})
-	watchCursor := world.NewObjectBodyCursor(scopedEngine, 1<<20)
-	go func() {
-		once := false
-		watchDone <- watchCursor.Watch(ctx, []string{"goals/public/g1"}, func(_ uint64, got []*world.ObjectBody) error {
-			if !once {
-				once = true
-				close(firstSeen)
-			}
-			return nil
-		})
-	}()
-	select {
-	case <-firstSeen:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for initial Watch callback")
-	}
-	cancelLease(s4wave_space_bridge.NewError(s4wave_space_bridge.ErrCodeRevoked, "lease revoked"))
-	select {
-	case err := <-watchDone:
-		if code := s4wave_space_bridge.ErrorCode(err); code != s4wave_space_bridge.ErrCodeRevoked {
-			t.Fatalf("Watch after lease revoke err = %v (code %q), want %q", err, code, s4wave_space_bridge.ErrCodeRevoked)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for Watch to stop after lease revoke")
 	}
 }

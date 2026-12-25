@@ -802,45 +802,19 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 		return nil, nil
 	}
 
-	// Identify the block cache entry using its concrete decoded type. A
-	// shareable block comes from the cache without a clone.
-	// The key names the conf the ref's block is encoded with, so a block of
-	// an earlier conf never answers a read under another one.
+	// Reuse the block from the cache. A shareable block needs no clone.
 	ctx = c.decodedBlockCacheContext(ctx)
 	xfrm, err := c.refTransformer(c.pos.ref)
 	if err != nil {
 		return nil, err
 	}
-	cacheKey, cacheable := decodedBlockCacheKeyFor(c.pos.ref, b, xfrm)
-	if !cacheable {
-		ContextReadCounter(ctx).recordUncacheable()
-	}
 	share := c.t.sharesDecodedBlock(b)
-
-	// Refresh the block cache and reuse a cached decoded block.
-	if cacheable {
-		// Refresh the store state before looking up its decoded block.
-		store := c.readStore(ctx)
-		if freshener, ok := store.(DecodedBlockCacheFreshener); ok {
-			if err := freshener.EnsureDecodedBlockCacheFresh(withoutReadOperationStore(ctx)); err != nil {
-				return nil, err
-			}
-		}
-
-		// Load the decoded block after refreshing its store state.
-		cached, ok, err := decodedBlockCacheFromContext(ctx).lookupRead(ctx, c.pos.ref, cacheKey, share)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return c.setUnmarshaledBlock(cached, share)
-		}
+	cacheKey, storeToken, cached, err := c.lookupDecoded(ctx, b, xfrm, share)
+	if err != nil {
+		return nil, err
 	}
-
-	// Capture the cache store state before fetching the block.
-	storeToken := decodedBlockCacheStoreToken{}
-	if cacheable {
-		storeToken = decodedBlockCacheStoreTokenFromContext(ctx, cacheKey.ref)
+	if cached != nil {
+		return c.setUnmarshaledBlock(cached, share)
 	}
 
 	// returns nil, false, nil if reference was empty.
@@ -889,9 +863,7 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 		// durable store served enter the pool shared across transactions.
 		// Any other bytes may never be published, so they stay in this read
 		// operation's front cache.
-		switch {
-		case !cacheable:
-		default:
+		if cacheKey != (decodedBlockCacheKey{}) {
 			if err := storeDecodedBlock(ctx, cacheKey, storeToken, b, stored, share, mark); err != nil {
 				return nil, err
 			}
@@ -899,6 +871,39 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 	}
 
 	return c.setUnmarshaledBlock(b, share)
+}
+
+// lookupDecoded looks up the cursor's block in the decoded-block cache of ctx,
+// under the type of blk and xfrm, the ref's own transformer, so a block of an
+// earlier conf never answers a read under another one. It returns the block or
+// nil, with the key and token that store a later fetch of it. The key is zero
+// when the cache cannot hold the block. The token is taken before the caller
+// fetches, so an invalidation meanwhile refuses the store.
+func (c *Cursor) lookupDecoded(ctx context.Context, blk Block, xfrm Transformer, share bool) (decodedBlockCacheKey, decodedBlockCacheStoreToken, Block, error) {
+	// Identify the cache entry.
+	var token decodedBlockCacheStoreToken
+	key, cacheable := decodedBlockCacheKeyFor(c.pos.ref, blk, xfrm)
+	if !cacheable {
+		ContextReadCounter(ctx).recordUncacheable()
+		return decodedBlockCacheKey{}, token, nil, nil
+	}
+
+	// Refresh the store state before looking up its decoded block.
+	if freshener, ok := c.readStore(ctx).(DecodedBlockCacheFreshener); ok {
+		if err := freshener.EnsureDecodedBlockCacheFresh(withoutReadOperationStore(ctx)); err != nil {
+			return decodedBlockCacheKey{}, token, nil, err
+		}
+	}
+
+	// Return the current entry, or the token to store one under.
+	cached, ok, err := decodedBlockCacheFromContext(ctx).lookupRead(ctx, c.pos.ref, key, share)
+	if err != nil {
+		return decodedBlockCacheKey{}, token, nil, err
+	}
+	if ok {
+		return key, token, cached, nil
+	}
+	return key, decodedBlockCacheStoreTokenFromContext(ctx, key.ref), nil, nil
 }
 
 // readStore returns the read-scoped store from the context, falling back

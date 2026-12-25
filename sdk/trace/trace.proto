@@ -78,6 +78,9 @@ message GetCacheStatsRequest {}
 // their budgets and holdings now, and their counters since the process
 // started. Rates come from the difference of two snapshots.
 message GetCacheStatsResponse {
+  reserved 4;
+  reserved "object_body_cursor";
+
   // BlockCache is the shared s4db block cache of run data blocks and their
   // filter and index partitions.
   S4dbCacheStats block_cache = 1;
@@ -85,8 +88,6 @@ message GetCacheStatsResponse {
   S4dbReadStats block_reads = 2;
   // DecodedCache is the shared pool of decoded blocks.
   DecodedBlockCacheStats decoded_cache = 3;
-  // ObjectBodyCursor reports process-wide production ObjectBodyCursor metrics.
-  ObjectBodyCursorStats object_body_cursor = 4;
   // Stage2Collector reports process-wide Stage 2 collector progress, backlog,
   // and background storage read and snapshot-cache metrics.
   Stage2CollectorStats stage2_collector = 5;
@@ -184,31 +185,6 @@ message DecodedBlockCacheStats {
   int64 cost_added = 11;
   // CostEvicted is the sum of costs evicted.
   int64 cost_evicted = 12;
-}
-
-// ObjectBodyCursorStats is a snapshot of process-wide subscriber-private
-// ObjectBodyCursor activity and aggregate retained memory.
-message ObjectBodyCursorStats {
-  // MaxAggregateBytes is the aggregate retained byte ceiling across cursors.
-  int64 max_aggregate_bytes = 1;
-  // RetainedBytes is the aggregate body bytes currently held across cursors.
-  int64 retained_bytes = 2;
-  // ActiveCursors is the number of live registered cursors.
-  int64 active_cursors = 3;
-  // Requests counts conditional ReadStatePage and ReadState calls.
-  uint64 requests = 4;
-  // UnchangedSkips counts body fetches skipped via verified revision match.
-  uint64 unchanged_skips = 5;
-  // UnchangedSkipBytes counts retained body bytes served without re-fetching.
-  uint64 unchanged_skip_bytes = 6;
-  // FullFetches counts body entries fetched from the World store.
-  uint64 full_fetches = 7;
-  // Evictions counts entries evicted to stay within per-cursor or pool caps.
-  uint64 evictions = 8;
-  // Invalidations counts entries dropped by change-stream invalidation.
-  uint64 invalidations = 9;
-  // Resets counts full cursor resets (gaps, disconnects, revocation, close).
-  uint64 resets = 10;
 }
 
 // Stage2CollectorStats is a snapshot of process-wide Stage 2 collector

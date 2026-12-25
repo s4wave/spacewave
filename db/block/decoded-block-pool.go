@@ -7,8 +7,11 @@ import (
 )
 
 const (
-	// decodedBlockPoolMaxShards bounds the shards of a pool.
-	decodedBlockPoolMaxShards = 64
+	// decodedBlockPoolMaxShards bounds the shards of a pool. A shard refuses an
+	// entry larger than its budget, and serve lowers the shared pool's budget
+	// after it is built, to 60 MiB on a small host. Sixteen shards still hold
+	// an object body of 3.75 MiB there.
+	decodedBlockPoolMaxShards = 16
 	// decodedBlockShardMinCost is the smallest budget a shard gets when the
 	// pool is created, so a small pool keeps room for large blocks.
 	decodedBlockShardMinCost = 4 << 20
