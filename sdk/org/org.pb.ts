@@ -45,8 +45,8 @@ export const OrgInviteType_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
- * OrgState is the state of an Organization SharedObject.
- * Stored as the organization's world block.
+ * OrgState is the body of an organization object in a World. An organization of
+ * a cloud account has no OrgState: the cloud holds its state.
  *
  * @generated from message s4wave.org.OrgState
  */
@@ -460,32 +460,6 @@ export const DeleteOrganizationOp: MessageType<DeleteOrganizationOp> =
     's4wave.org.DeleteOrganizationOp',
     () => [[1, 'org_object_key', 9]],
   )
-
-/**
- * OrgSOOp wraps org operations for the lightweight SO state processor.
- * This is the operation format queued to org SharedObjects.
- *
- * @generated from message s4wave.org.OrgSOOp
- */
-export interface OrgSOOp {
-  /**
-   * Body is the operation to apply.
-   *
-   * @generated from oneof s4wave.org.OrgSOOp.body
-   */
-  body?:
-    | { value?: undefined; case: undefined }
-    | { value: InitOrganizationOp; case: 'initOrg' }
-    | { value: UpdateOrgOp; case: 'updateOrg' }
-    | { value: DeleteOrganizationOp; case: 'deleteOrg' }
-}
-
-export const OrgSOOp: MessageType<OrgSOOp> =
-  /* @__PURE__ */ createMessageType<OrgSOOp>('s4wave.org.OrgSOOp', () => [
-    [1, 'init_org', 11, 0, InitOrganizationOp.codec, 'body'],
-    [2, 'update_org', 11, 0, UpdateOrgOp.codec, 'body'],
-    [3, 'delete_org', 11, 0, DeleteOrganizationOp.codec, 'body'],
-  ])
 
 /**
  * WatchOrgStateRequest is a request to watch organization state.

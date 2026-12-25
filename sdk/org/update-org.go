@@ -60,7 +60,7 @@ func (o *UpdateOrgOp) ApplyWorldOp(
 
 	// Apply the requested change to the organization body.
 	if err := applyUpdateOrg(state, o); err != nil {
-		return !IsOrgOpRefusedError(err), refuseWorldOp(err)
+		return !world.IsOpRefusedError(err), err
 	}
 
 	// Save the updated organization body in the World object.
@@ -80,7 +80,7 @@ func generateInvite(op *CreateOrgInviteOp) (*OrgInvite, error) {
 	// Require an invitation type before generating its token.
 	inviteType := op.GetType()
 	if inviteType == OrgInviteType_ORG_INVITE_TYPE_UNKNOWN {
-		return nil, newOrgOpRefusedError(errors.New("invite type is required"))
+		return nil, world.NewOpRefusedError(errors.New("invite type is required"))
 	}
 
 	// Generate a random token with the length required by the invitation type.
@@ -121,16 +121,16 @@ func applyJoinViaInvite(state *OrgState, join *JoinOrgViaInviteOp) error {
 	token := join.GetToken()
 	accountID := join.GetAccountId()
 	if token == "" {
-		return newOrgOpRefusedError(errors.New("invite token is required"))
+		return world.NewOpRefusedError(errors.New("invite token is required"))
 	}
 	if accountID == "" {
-		return newOrgOpRefusedError(errors.New("account_id is required"))
+		return world.NewOpRefusedError(errors.New("account_id is required"))
 	}
 
 	// Check if the account is already a member.
 	for _, m := range state.Members {
 		if m.GetAccountId() == accountID {
-			return newOrgOpRefusedError(errors.New("already a member"))
+			return world.NewOpRefusedError(errors.New("already a member"))
 		}
 	}
 
@@ -143,20 +143,20 @@ func applyJoinViaInvite(state *OrgState, join *JoinOrgViaInviteOp) error {
 		}
 	}
 	if invite == nil {
-		return newOrgOpRefusedError(errors.New("invalid invite token"))
+		return world.NewOpRefusedError(errors.New("invalid invite token"))
 	}
 
 	// Check expiry.
 	if invite.GetExpiresAt() != nil {
 		expiresAt := invite.GetExpiresAt().AsTime()
 		if !expiresAt.IsZero() && time.Now().After(expiresAt) {
-			return newOrgOpRefusedError(errors.New("invite has expired"))
+			return world.NewOpRefusedError(errors.New("invite has expired"))
 		}
 	}
 
 	// Check max uses.
 	if invite.GetMaxUses() > 0 && invite.GetUses() >= invite.GetMaxUses() {
-		return newOrgOpRefusedError(errors.New("invite has reached maximum uses"))
+		return world.NewOpRefusedError(errors.New("invite has reached maximum uses"))
 	}
 
 	// Increment uses.

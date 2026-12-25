@@ -6,8 +6,8 @@ import "github.com/aperturerobotics/common/typeid/typeid.proto";
 
 option go_package = "github.com/s4wave/spacewave/sdk/org;s4wave_org";
 
-// OrgState is the state of an Organization SharedObject.
-// Stored as the organization's world block.
+// OrgState is the body of an organization object in a World. An organization of
+// a cloud account has no OrgState: the cloud holds its state.
 message OrgState {
   option (typeid.id) = "spacewave/organization";
 
@@ -183,20 +183,6 @@ message DeleteOrganizationOp {
 
   // OrgObjectKey is the key for the organization object.
   string org_object_key = 1;
-}
-
-// OrgSOOp wraps org operations for the lightweight SO state processor.
-// This is the operation format queued to org SharedObjects.
-message OrgSOOp {
-  // Body is the operation to apply.
-  oneof body {
-    // InitOrg initializes the organization state.
-    InitOrganizationOp init_org = 1;
-    // UpdateOrg applies a mutation to the organization state.
-    UpdateOrgOp update_org = 2;
-    // DeleteOrg marks the organization as deleted.
-    DeleteOrganizationOp delete_org = 3;
-  }
 }
 
 service OrgResourceService {

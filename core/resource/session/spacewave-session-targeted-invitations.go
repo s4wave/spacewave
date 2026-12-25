@@ -10,7 +10,6 @@ import (
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
-	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -355,7 +354,7 @@ func (r *SpacewaveSessionResource) CreateOrganizationTargetedInvitationByUsernam
 }
 
 // AcceptOrganizationTargetedInvitation accepts a pending organization targeted
-// invitation and mirrors the membership into local org state.
+// invitation and refreshes the caller's organizations.
 func (r *SpacewaveSessionResource) AcceptOrganizationTargetedInvitation(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.AcceptOrganizationTargetedInvitationRequest,
@@ -386,23 +385,11 @@ func (r *SpacewaveSessionResource) AcceptOrganizationTargetedInvitation(
 		return nil, errors.New("targeted organization invite response missing organization")
 	}
 
-	// Mirror the membership into local organization state.
+	// Show the organization to the joiner at once.
 	if err := r.swAcc.RefreshSharedObjectList(ctx); err != nil {
 		r.le.WithError(err).Warn("failed to refresh SO list after targeted org join")
 	}
 	r.refreshOrganizationCaches(ctx, org.GetId(), true)
-	r.queueOrgUpdateOp(ctx, org.GetId(), &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_AddMember{
-			AddMember: &s4wave_org.AddOrgMember{
-				Member: &s4wave_org.OrgMemberInfo{
-					AccountId:   r.swAcc.GetAccountID(),
-					DisplayRole: s4wave_org.OrgRoleMember,
-					JoinedAt:    timestamppb.Now(),
-				},
-			},
-		},
-	})
 
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.AcceptOrganizationTargetedInvitationResponse{

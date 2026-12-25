@@ -5166,7 +5166,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/org": {
-          "hash": "aa5d09b212f4fa3b0d92fb93525ae1f4ae9b2f2d6c17c3877efac5a9372d1325",
+          "hash": "a66311d635e6a8b844e7827fcad393718d16a094d551ca05464ffce9a92d4b76",
           "generatedFiles": [
             "sdk/org/org.pb.go",
             "sdk/org/org.pb.ts",

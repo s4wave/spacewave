@@ -5,16 +5,14 @@ import (
 	"net/http"
 
 	"github.com/pkg/errors"
-	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
 	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 )
 
 // bootstrapOrgSharedObjects creates org SOs for owner-visible orgs in the
-// cloud org list that do not yet have a local SharedObject. Non-owner member
-// accounts intentionally skip bootstrap because the local org SO mirror is not
-// authoritative for them yet and attempting to seed it can mount an org SO the
-// session peer is not allowed to validate.
+// cloud org list that do not yet have a local SharedObject. The account of
+// a member who is not an owner creates none: the cloud lets only those who manage
+// an organization create its objects.
 //
 // Detection consults the cloud-side organizations.root_state_so_id back-
 // reference (returned via GetOrgResponse.RootStateSoId): the org has a root SO
@@ -42,7 +40,7 @@ func (a *ProviderAccount) bootstrapOrgSharedObjects(ctx context.Context) {
 		existingSOs[entry.GetRef().GetProviderResourceRef().GetId()] = true
 	}
 
-	// Create missing org SOs with full cloud state. The cloud-side
+	// Create missing org SOs. The cloud-side
 	// organizations.root_state_so_id back-reference is the source of truth
 	// for whether the org has a seeded root SO; the local SO list is only
 	// used to skip when that root is already mirrored locally.
@@ -56,16 +54,17 @@ func (a *ProviderAccount) bootstrapOrgSharedObjects(ctx context.Context) {
 		if rootSO != "" && existingSOs[rootSO] {
 			continue
 		}
-		a.createOrgSOForBootstrap(ctx, orgID, info)
+		a.createOrgSOForBootstrap(ctx, orgID, info.GetDisplayName())
 	}
 }
 
-// createOrgSOForBootstrap creates the SharedObject of an organization and seeds
-// it with the creator, members and Spaces of info, which the cloud returned.
-func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID string, info *api.GetOrgResponse) {
+// createOrgSOForBootstrap creates the SharedObject that marks an organization in
+// the list of shared objects. It holds no operations: the cloud is the authority
+// for the name, members, Spaces and invites of an organization.
+func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID, displayName string) {
 	// Create the org SO, which another device may have created first.
 	le := a.le.WithField("org-id", orgID)
-	_, err := a.CreateSharedObject(ctx, orgID, s4wave_org.NewOrgSharedObjectMeta(info.GetDisplayName()), sobject.OwnerTypeOrganization, orgID)
+	_, err := a.CreateSharedObject(ctx, orgID, s4wave_org.NewOrgSharedObjectMeta(displayName), sobject.OwnerTypeOrganization, orgID)
 	if err != nil {
 		var ce *cloudError
 		if errors.As(err, &ce) && ce.StatusCode == http.StatusConflict {
@@ -73,11 +72,5 @@ func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID str
 			return
 		}
 		le.WithError(err).Debug("bootstrap: failed to create org SO")
-		return
-	}
-
-	// Queue the operations that seed it.
-	if err := a.populateOrganizationSharedObject(ctx, orgID, info); err != nil {
-		le.WithError(err).Warn("bootstrap: failed to seed org SO")
 	}
 }

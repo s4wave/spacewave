@@ -2,16 +2,10 @@ package resource_session
 
 import (
 	"context"
-	"time"
 
-	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
-	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
-	"github.com/s4wave/spacewave/core/provider/spacewave/organizations"
 	"github.com/s4wave/spacewave/core/resource/session/rootstate"
-	"github.com/s4wave/spacewave/core/sobject"
-	s4wave_org "github.com/s4wave/spacewave/sdk/org"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -70,43 +64,6 @@ func (r *SpacewaveSessionResource) CreateOrganization(
 			Role:        info.GetRole(),
 		},
 	}, nil
-}
-
-// queueOrgUpdateOp mounts the org SO and queues an UpdateOrgOp.
-// Failures are logged as warnings since the cloud mutation already succeeded.
-func (r *SpacewaveSessionResource) queueOrgUpdateOp(ctx context.Context, orgID string, op *s4wave_org.UpdateOrgOp) {
-	// Prepare organization-specific logging before checking local authority.
-	le := r.le.WithField("org-id", orgID)
-	if !organizations.IsOwnerRole(r.orgs.Get(orgID).GetRole()) {
-		le.Debug("skipping local org update op: org SO is not owner-authoritative")
-		return
-	}
-	if !r.swAcc.HasCachedSharedObject(orgID) {
-		le.Debug("skipping local org update op: org SO not cached")
-		return
-	}
-	ref := sobject.NewSharedObjectRef(
-		r.swAcc.GetProviderID(),
-		r.swAcc.GetAccountID(),
-		orgID,
-		provider_spacewave.SobjectBlockStoreID(orgID),
-	)
-	so, relSO, err := r.swAcc.MountSharedObject(ctx, ref, nil)
-	if err != nil {
-		le.WithError(err).Debug("failed to mount org SO for update op")
-		return
-	}
-	defer relSO()
-
-	// Encode the operation before queuing it on the organization SharedObject.
-	opData, err := s4wave_org.MarshalUpdateOrgSOOp(op)
-	if err != nil {
-		le.WithError(err).Warn("failed to marshal update org op")
-		return
-	}
-	if _, _, err := so.QueueOperation(ctx, opData); err != nil {
-		le.WithError(err).Debug("failed to queue update org op")
-	}
 }
 
 // refreshOrganizationCaches invalidates cached org detail and optionally
@@ -261,6 +218,11 @@ func (r *SpacewaveSessionResource) CreateOrgInvite(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.CreateOrgInviteRequest,
 ) (*s4wave_provider_spacewave.CreateOrgInviteResponse, error) {
+	// Refuse a negative limit before the Cloud creates anything.
+	if req.GetMaxUses() < 0 {
+		return nil, errors.Errorf("invite max uses must not be negative: %d", req.GetMaxUses())
+	}
+
 	// Create the Cloud invitation and decode its returned record.
 	cli, err := r.swAcc.GetSessionClient()
 	if err != nil {
@@ -274,36 +236,9 @@ func (r *SpacewaveSessionResource) CreateOrgInvite(
 	if err := inv.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "unmarshal invite")
 	}
-	if req.GetMaxUses() < 0 {
-		return nil, errors.Errorf("invite max uses must not be negative: %d", req.GetMaxUses())
-	}
 
-	// Mirror the invite to the local org SO.
-	var inviteType s4wave_org.OrgInviteType
-	switch req.GetType() {
-	case "code":
-		inviteType = s4wave_org.OrgInviteType_ORG_INVITE_TYPE_CODE
-	case "email":
-		inviteType = s4wave_org.OrgInviteType_ORG_INVITE_TYPE_EMAIL
-	default:
-		inviteType = s4wave_org.OrgInviteType_ORG_INVITE_TYPE_LINK
-	}
-	createInviteOp := &s4wave_org.CreateOrgInviteOp{
-		Type:      inviteType,
-		MaxUses:   uint32(req.GetMaxUses()), //nolint:gosec // MaxUses is a non-negative int32 and therefore fits uint32.
-		Config:    req.GetEmail(),
-		Timestamp: timestamppb.Now(),
-	}
-	if req.GetExpiresAt() > 0 {
-		createInviteOp.ExpiresAt = timestamppb.New(time.UnixMilli(req.GetExpiresAt()))
-	}
+	// Show the invite in every view of the organization.
 	r.refreshOrganizationCaches(ctx, req.GetOrgId(), false)
-	r.queueOrgUpdateOp(ctx, req.GetOrgId(), &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_CreateInvite{
-			CreateInvite: createInviteOp,
-		},
-	})
 
 	// Map the Cloud invite record into the Session resource response.
 	resp := &s4wave_provider_spacewave.CreateOrgInviteResponse{
@@ -344,18 +279,6 @@ func (r *SpacewaveSessionResource) JoinOrganization(
 	}
 	r.refreshOrganizationCaches(ctx, info.GetId(), true)
 
-	// Mirror the join to the local org SO.
-	r.queueOrgUpdateOp(ctx, info.GetId(), &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_JoinViaInvite{
-			JoinViaInvite: &s4wave_org.JoinOrgViaInviteOp{
-				Token:     req.GetToken(),
-				AccountId: r.swAcc.GetAccountID(),
-				Timestamp: timestamppb.Now(),
-			},
-		},
-	})
-
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.JoinOrganizationResponse{
 		Organization: &s4wave_provider_spacewave.OrganizationInfo{
@@ -391,16 +314,6 @@ func (r *SpacewaveSessionResource) RevokeOrgInvite(
 	}
 	r.refreshOrganizationCaches(ctx, orgID, false)
 
-	// Mirror the successful invite revocation into the local organization SharedObject.
-	r.queueOrgUpdateOp(ctx, orgID, &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_RevokeInvite{
-			RevokeInvite: &s4wave_org.RevokeOrgInviteOp{
-				InviteId: inviteID,
-			},
-		},
-	})
-
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.RevokeOrgInviteResponse{}, nil
 }
@@ -425,16 +338,6 @@ func (r *SpacewaveSessionResource) LeaveOrganization(
 		return nil, err
 	}
 	r.refreshOrganizationCaches(ctx, orgID, true)
-
-	// Mirror the successful membership departure into the local organization SharedObject.
-	r.queueOrgUpdateOp(ctx, orgID, &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_RemoveMember{
-			RemoveMember: &s4wave_org.RemoveOrgMember{
-				AccountId: r.swAcc.GetAccountID(),
-			},
-		},
-	})
 
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.LeaveOrganizationResponse{}, nil
@@ -465,16 +368,6 @@ func (r *SpacewaveSessionResource) RemoveOrgMember(
 	}
 	r.refreshOrganizationCaches(ctx, orgID, true)
 
-	// Mirror the successful member removal into the local organization SharedObject.
-	r.queueOrgUpdateOp(ctx, orgID, &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_RemoveMember{
-			RemoveMember: &s4wave_org.RemoveOrgMember{
-				AccountId: memberID,
-			},
-		},
-	})
-
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.RemoveOrgMemberResponse{}, nil
 }
@@ -503,16 +396,6 @@ func (r *SpacewaveSessionResource) UpdateOrganization(
 		return nil, err
 	}
 	r.refreshOrganizationCaches(ctx, orgID, true)
-
-	// Mirror the successful display-name change into the local organization SharedObject.
-	r.queueOrgUpdateOp(ctx, orgID, &s4wave_org.UpdateOrgOp{
-		OrgObjectKey: s4wave_org.OrgObjectKey,
-		Body: &s4wave_org.UpdateOrgOp_UpdateDisplayName{
-			UpdateDisplayName: &s4wave_org.UpdateOrgDisplayName{
-				DisplayName: displayName,
-			},
-		},
-	})
 
 	// Return the cloud result in the resource response.
 	return &s4wave_provider_spacewave.UpdateOrganizationResponse{}, nil

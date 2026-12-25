@@ -300,62 +300,6 @@ func TestRepairStandaloneEmptyClearsVerifiedCacheBeforeReseed(t *testing.T) {
 	}
 }
 
-// TestRepairOrganizationRootEmptyClearsVerifiedCacheBeforeReseed checks that repairing an empty organization root clears its verified cache and reseeds it.
-func TestRepairOrganizationRootEmptyClearsVerifiedCacheBeforeReseed(t *testing.T) {
-	// Serve an empty organization root, recording each reseed.
-	const orgID = "org-empty"
-	var acc *ProviderAccount
-	var postedConfig bool
-	var postedCheckpoint bool
-	var postedEpoch bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/account/state":
-			_, _ = w.Write(mustMarshalVT(t, &api.AccountStateResponse{EntityId: "alice"}))
-		case "/api/sobject/" + orgID + "/state":
-			writeEmptyOwnerState(t, w, acc)
-		case "/api/sobject/" + orgID + "/config-chain":
-			_, _ = w.Write(mustMarshalVT(t, &sobject.SOConfigChainResponse{}))
-		case "/api/sobject/" + orgID + "/recovery-entity-keypairs":
-			_, _ = w.Write(mustMarshalVT(t, &api.ListSORecoveryEntityKeypairsResponse{}))
-		case "/api/sobject/" + orgID + "/config-state":
-			postedConfig = true
-			postedEpoch = configStateIncludesKeyEpoch(t, r)
-			w.WriteHeader(http.StatusOK)
-		case "/api/sobject/" + orgID + "/checkpoint":
-			drainTestRequestBody(t, r)
-			postedCheckpoint = true
-			w.WriteHeader(http.StatusOK)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	// Repair the root. Reading its organization afterward fails.
-	acc = newSharedObjectRepairCacheTestAccount(t, srv.URL, orgID)
-	err := acc.repairOrganizationRootSharedObject(
-		context.Background(),
-		acc.sessionClient,
-		orgID,
-	)
-	if err == nil {
-		t.Fatal("expected organization info fetch to fail after reseed")
-	}
-
-	// The cache is cleared and the config, key epoch and checkpoint are reseeded.
-	assertVerifiedCacheCleared(t, acc, orgID)
-	if !postedConfig {
-		t.Fatal("expected config-state reseed")
-	}
-	if !postedCheckpoint {
-		t.Fatal("expected checkpoint reseed")
-	}
-	if !postedEpoch {
-		t.Fatal("expected key epoch reseed")
-	}
-}
-
 // newSharedObjectRepairCacheTestAccount returns a test account holding a stale verified cache for sharedObjectID.
 func newSharedObjectRepairCacheTestAccount(
 	t *testing.T,
