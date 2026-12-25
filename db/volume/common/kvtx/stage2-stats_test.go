@@ -38,7 +38,7 @@ func TestStage2StatsGaugesAndCounters(t *testing.T) {
 			}, nil
 		}},
 	}
-	if err := f.openWalkPass(context.Background(), openers); err != nil {
+	if err := f.openWalkPass(context.Background(), openers, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +73,7 @@ func TestStage2StatsGaugesAndCounters(t *testing.T) {
 			}, nil
 		}},
 	}
-	if err := f.openWalkPass(context.Background(), errOpeners); err != nil {
+	if err := f.openWalkPass(context.Background(), errOpeners, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vol.runStage2Slice(context.Background(), nil); !errors.Is(err, boom) {

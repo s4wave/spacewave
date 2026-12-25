@@ -50,6 +50,11 @@ type FrontProof struct {
 	// Absent counts the front blocks the Volume does not store, which a
 	// walk from the roots verifies through the read chain instead.
 	Absent uint64
+	// AbsentRefs names the absent blocks this call met. Add leaves it alone.
+	AbsentRefs []*block.BlockRef
+	// Missing totals the absent blocks of a whole pass over the front, on the
+	// call that ends the pass, and is nil on every other call.
+	Missing *FrontMissing
 	// Proved counts the blocks whose lists prove handed to the rebuild.
 	Proved uint64
 	// Unproved counts the blocks prove could not prove, which stay on the
@@ -224,6 +229,7 @@ func (r *ListRebuild) ProveFront(
 	for i, o := range outcomes {
 		if o.absent {
 			res.Absent++
+			res.AbsentRefs = append(res.AbsentRefs, refs[i])
 			continue
 		}
 		res.Read++

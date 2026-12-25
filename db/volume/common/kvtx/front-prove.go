@@ -31,6 +31,19 @@ var frontWalkContinue = []byte{1}
 // front entries.
 const frontProveIdleRecheck = block_gc.DefaultGrace
 
+// frontAbsentWalkRest is how many times its own length a finished Stage 2 walk
+// rests before another may look for the same absent blocks. Such a walk reads
+// every Space again, and finds something new only if a peer now serves a block
+// that none served before, so it takes at most a ninth of the time.
+const frontAbsentWalkRest = 8
+
+// frontAbsentTracked bounds the absent blocks a pass remembers. Past it, every
+// absent block counts as one the last walk did not look for.
+const frontAbsentTracked = 1 << 16
+
+// frontAbsentSample bounds the absent blocks a pass names.
+const frontAbsentSample = 8
+
 // frontProvers holds the provers and fallback walkers of the Volume's settle
 // front, where the next proof resumes, and its idle/exhausted state. Each
 // registered opener builds a block_gc.ProveFunc for Stage 1 byte-proving, and
@@ -100,6 +113,14 @@ type frontProvers struct {
 	passUnproved uint64
 	// passFrontSeen accumulates Stage 1 front entries observed across the pass.
 	passFrontSeen uint64
+	// passMissing totals the entries of passFrontSeen whose blocks the Volume
+	// does not store.
+	passMissing block_gc.FrontMissing
+	// passAbsent holds the key of each, up to frontAbsentTracked.
+	passAbsent map[string]struct{}
+	// passNewAbsent is set once the pass met an absent block that the latest
+	// walk did not look for.
+	passNewAbsent bool
 	// walkProved accumulates Stage 2 proved blocks across the walk in progress.
 	walkProved uint64
 	// stage2Epoch starts at the pass epoch and advances only for the
@@ -109,6 +130,11 @@ type frontProvers struct {
 	stage2Done      bool
 	stage2ProverRev uint64
 	stage2At        time.Time
+	// stage2Start is when the latest walk opened, on the Volume's clock.
+	stage2Start time.Time
+	// stage2Absent is passAbsent of the Stage 1 pass that opened that walk:
+	// the absent blocks it looked for.
+	stage2Absent map[string]struct{}
 	// exhausted records that the last complete pass proved zero blocks while
 	// neither epoch nor proverRev changed.
 	exhausted bool
@@ -266,13 +292,14 @@ func (v *Volume) AddFrontWalker(open func(ctx context.Context) (block_gc.FrontWa
 	}
 }
 
-// openWalkPass opens all registered Stage 2 walkers into f.walkPass.
-func (f *frontProvers) openWalkPass(ctx context.Context, walkOpeners []*frontWalkOpener) error {
+// openWalkPass opens all registered Stage 2 walkers into f.walkPass at now.
+func (f *frontProvers) openWalkPass(ctx context.Context, walkOpeners []*frontWalkOpener, now time.Time) error {
 	// Open every registered Stage 2 walker, clearing partial state on error.
 	f.walkPass = f.walkPass[:0]
 	f.walkProved = 0
 	f.stage2Done = false
 	f.stage2Epoch = f.passEpoch
+	f.stage2Start, f.stage2Absent = now, f.passAbsent
 	for _, reg := range walkOpeners {
 		walk, err := reg.open(ctx)
 		if err != nil {
@@ -314,12 +341,58 @@ func (f *frontProvers) noteWalkPushes(pushes uint64) {
 	f.stage2Epoch += pushes
 }
 
-// stage2Due bounds the delay for changes without a front notification,
-// such as a peer making missing bytes available. This only schedules work.
-// Unverified entries stay on the front and continue to block settlement.
+// noteAbsent adds the absent blocks of one slice to the pass.
+func (f *frontProvers) noteAbsent(refs []*block.BlockRef) {
+	for _, ref := range refs {
+		// Count the block and name the first few.
+		f.passMissing.Count++
+		if len(f.passMissing.Sample) < frontAbsentSample {
+			f.passMissing.Sample = append(f.passMissing.Sample, ref)
+		}
+
+		// Remember it for the next walk, and tell whether the last one
+		// looked for it.
+		key := ref.MapKey()
+		if _, walked := f.stage2Absent[key]; !walked {
+			f.passNewAbsent = true
+		}
+		if len(f.passAbsent) < frontAbsentTracked {
+			if f.passAbsent == nil {
+				f.passAbsent = make(map[string]struct{})
+			}
+			f.passAbsent[key] = struct{}{}
+		}
+	}
+}
+
+// onlyAbsent reports whether the Stage 1 pass found entries and the Volume
+// stores the block of none it left on the front.
+func (f *frontProvers) onlyAbsent() bool {
+	return f.passMissing.Count != 0 && f.passUnproved == 0
+}
+
+// stage2Wait is the least time from the end of one walk to the start of the
+// next while the provers stand. It bounds the delay for changes without a
+// front notification, such as a peer making missing bytes available. A walk
+// that would look only for absent blocks the last one looked for also rests
+// frontAbsentWalkRest times that walk's length.
+func (f *frontProvers) stage2Wait() time.Duration {
+	if !f.onlyAbsent() || f.passNewAbsent {
+		return frontProveIdleRecheck
+	}
+	return max(frontProveIdleRecheck, frontAbsentWalkRest*f.stage2At.Sub(f.stage2Start))
+}
+
+// stage2Due reports whether a walk may open now. A front push opens one early
+// only when the front holds a stored block Stage 1 could not prove, because
+// live writes push entries many times a minute and a walk seldom helps an
+// absent one. This only schedules work: every unverified entry, an absent one
+// included, stays on the front and continues to block settlement.
 func (f *frontProvers) stage2Due(now time.Time) bool {
-	return !f.stage2Done || f.stage2Epoch != f.passEpoch ||
-		f.stage2ProverRev != f.passProverRev || now.Sub(f.stage2At) >= frontProveIdleRecheck
+	if !f.stage2Done || f.stage2ProverRev != f.passProverRev || now.Sub(f.stage2At) >= f.stage2Wait() {
+		return true
+	}
+	return f.stage2Epoch != f.passEpoch && !f.onlyAbsent()
 }
 
 // markExhausted transitions f into idle if neither the front epoch nor the
@@ -332,7 +405,9 @@ func (f *frontProvers) markExhausted(now time.Time) {
 		f.exhaustedAt = now
 		// A later byte check must not extend a sleeping walk's deadline.
 		if !f.stage2Due(now) {
-			f.exhaustedAt = f.stage2At
+			if due := f.stage2At.Add(f.stage2Wait() - frontProveIdleRecheck); due.Before(now) {
+				f.exhaustedAt = due
+			}
 		}
 	}
 }
@@ -344,6 +419,7 @@ func (f *frontProvers) resetPass(epoch, proverRev uint64) {
 	f.passEpoch, f.passProverRev = epoch, proverRev
 	f.stage1Epoch, f.stage1ProverRev = epoch, proverRev
 	f.passProved, f.passUnproved, f.passFrontSeen = 0, 0, 0
+	f.passMissing, f.passAbsent, f.passNewAbsent = block_gc.FrontMissing{}, nil, false
 	f.walkProved = 0
 	f.exhausted = false
 }
@@ -478,7 +554,7 @@ func (f *frontProvers) startPass(ctx context.Context, rebuild *block_gc.ListRebu
 	if err != nil || !hasFront {
 		return err
 	}
-	return f.openWalkPass(ctx, walkOpeners)
+	return f.openWalkPass(ctx, walkOpeners, now)
 }
 
 // runStage2Slice advances one bounded slice of the active Stage 2 walker pass.
@@ -618,17 +694,20 @@ func (v *Volume) runStage1Slice(ctx context.Context, rebuild *block_gc.ListRebui
 	f.passProved += res.Proved
 	f.passUnproved += res.Unproved
 	f.passFrontSeen += res.Read + res.Absent
+	f.noteAbsent(res.AbsentRefs)
 	if f.next != nil {
 		return res, nil
 	}
 	f.pass = nil
+	missing := f.passMissing
+	res.Missing = &missing
 
 	// Recheck the residual front cheaply even after a productive walk.
 	now := v.now()
 	_, walkOpeners := f.snapshotOpeners()
 	wantStage2 := len(walkOpeners) != 0 && f.passFrontSeen != 0 && (f.passProved == 0 || f.passUnproved > f.passProved)
 	if wantStage2 && f.stage2Due(now) {
-		if err := f.openWalkPass(ctx, walkOpeners); err != nil {
+		if err := f.openWalkPass(ctx, walkOpeners, now); err != nil {
 			return res, err
 		}
 		if len(f.walkPass) != 0 {

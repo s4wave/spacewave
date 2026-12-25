@@ -1,10 +1,12 @@
 package volume_collect
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sirupsen/logrus"
 
+	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 )
 
@@ -197,6 +199,48 @@ func (h *holdReport) log(le *logrus.Entry, now time.Time) {
 	le.WithField("held-by", h.hold.String()).
 		WithField("held-for", now.Sub(h.since).Round(time.Second).String()).
 		Info("gc flip held")
+}
+
+// absentReport names the front entries whose blocks the Volume does not store.
+// Such an entry holds the flip until its block arrives or its holder lets go,
+// so nothing is freed meanwhile, and only its name leads to the writer.
+type absentReport struct {
+	// sample is what the last report named.
+	sample []*block.BlockRef
+	// logged is when that was.
+	logged time.Time
+}
+
+// note takes what a whole pass over the front that ended at now found missing,
+// or nil when no pass ended, and reports whether it is due in the log: when the
+// named blocks changed, and once an interval while they stay.
+func (a *absentReport) note(missing *block_gc.FrontMissing, now time.Time) bool {
+	// Wait for a pass to end, and forget the blocks once a pass finds none.
+	if missing == nil {
+		return false
+	}
+	if missing.Count == 0 {
+		*a = absentReport{}
+		return false
+	}
+
+	// Skip blocks the last report named, until an interval passed.
+	if slices.EqualFunc(a.sample, missing.Sample, block_gc.SameRef) && now.Sub(a.logged) < gcHoldReportInterval {
+		return false
+	}
+	a.sample, a.logged = missing.Sample, now
+	return true
+}
+
+// log writes the blocks the last note took.
+func (a *absentReport) log(le *logrus.Entry, missing *block_gc.FrontMissing) {
+	names := make([]string, len(missing.Sample))
+	for i, ref := range missing.Sample {
+		names[i] = ref.MarshalString()
+	}
+	le.WithField("absent", missing.Count).
+		WithField("blocks", names).
+		Warn("gc front holds blocks this volume does not store")
 }
 
 // gcStallReportInterval is how long the collector works without a flip, a
