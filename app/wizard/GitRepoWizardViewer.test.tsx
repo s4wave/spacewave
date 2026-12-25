@@ -235,7 +235,7 @@ describe('GitRepoWizardViewer', () => {
       },
     ]
     expect(req.name).toBe('cli')
-    expect(req.objectKey).toBe('cli-1')
+    expect(req.objectKey).toBe('cli')
     expect(req.opSender).toBe('12D3KooWGitPeer')
     const op = CreateGitRepoWizardOp.fromBinary(req.configData)
     expect(op.clone).toBe(true)
@@ -315,13 +315,13 @@ describe('GitRepoWizardViewer', () => {
 
     // The repo, the index move and the wizard delete committed together.
     await waitFor(() =>
-      expect(h.navigateToObjects).toHaveBeenCalledWith(['cli-1']),
+      expect(h.navigateToObjects).toHaveBeenCalledWith(['cli']),
     )
     expect(h.t.state).toEqual({
-      objects: new Set(['cli-1']),
-      indexPath: 'cli-1',
+      objects: new Set(['cli']),
+      indexPath: 'cli',
       creates: ['spacewave/git/repo/create'],
-      endings: new Map([['wizard/git/repo/test', 'cli-1']]),
+      endings: new Map([['wizard/git/repo/test', 'cli']]),
     })
   })
 
@@ -352,13 +352,13 @@ describe('GitRepoWizardViewer', () => {
     await user.click(screen.getByRole('button', { name: /create/i }))
 
     await waitFor(() =>
-      expect(h.navigateToObjects).toHaveBeenCalledWith(['cli-1']),
+      expect(h.navigateToObjects).toHaveBeenCalledWith(['cli']),
     )
     expect(h.t.state).toEqual({
-      objects: new Set(['cli-1']),
+      objects: new Set(['cli']),
       indexPath: 'canvas/main',
       creates: ['spacewave/git/repo/create'],
-      endings: new Map([['wizard/git/repo/test', 'cli-1']]),
+      endings: new Map([['wizard/git/repo/test', 'cli']]),
     })
   })
 

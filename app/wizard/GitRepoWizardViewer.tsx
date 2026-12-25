@@ -13,7 +13,7 @@ import {
   type GitCloneProgress,
 } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 
-import { buildObjectKey } from '../space/create-op-builders.js'
+import { buildRequestedObjectKey } from '../space/create-op-builders.js'
 import { useWizardState } from './useWizardState.js'
 import {
   useWizardFinish,
@@ -110,7 +110,7 @@ function useGitRepoFinalize(
     setStarting(true)
     try {
       await ws.persistDraftState()
-      const repoKey = await buildObjectKey(
+      const repoKey = await buildRequestedObjectKey(
         ws.spaceWorld,
         'git/repo/',
         ws.localName,
@@ -137,7 +137,7 @@ function useGitRepoFinalize(
         if (!ws.localName.trim())
           throw new WizardInputError('Name the repository')
         await ws.persistDraftState()
-        const repoKey = await buildObjectKey(
+        const repoKey = await buildRequestedObjectKey(
           ws.spaceWorld,
           'git/repo/',
           ws.localName,

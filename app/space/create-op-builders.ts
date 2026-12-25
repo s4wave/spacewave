@@ -207,8 +207,9 @@ export async function buildObjectKey(
   return firstFreeKey(taken, (n) => `${base}-${n}`, 1)
 }
 
-// buildForgeObjectKey preserves a requested Forge key unless it collides.
-export async function buildForgeObjectKey(
+// buildRequestedObjectKey returns the key a person asked for by name, numbered
+// only when it is taken.
+export async function buildRequestedObjectKey(
   world: IWorldState,
   prefix: string,
   name: string,

@@ -11,7 +11,7 @@ import { CreateDashboardOpTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
 
 import {
   buildCreateOpData,
-  buildForgeObjectKey,
+  buildRequestedObjectKey,
   buildObjectKey,
   buildWizardObjectKey,
 } from './create-op-builders.js'
@@ -46,19 +46,23 @@ describe('buildObjectKey', () => {
   })
 })
 
-describe('buildForgeObjectKey', () => {
+describe('buildRequestedObjectKey', () => {
   it('uses the normalized requested key when it is free', async () => {
     expect(
-      await buildForgeObjectKey(keysWorld([]), 'forge/cluster/', 'cluster-1'),
+      await buildRequestedObjectKey(
+        keysWorld([]),
+        'forge/cluster/',
+        'cluster-1',
+      ),
     ).toBe('cluster-1')
     expect(
-      await buildForgeObjectKey(keysWorld([]), 'forge/job/', 'Build Job'),
+      await buildRequestedObjectKey(keysWorld([]), 'forge/job/', 'Build Job'),
     ).toBe('build-job')
   })
 
   it('numbers only a colliding bare key and tolerates historical numbered keys', async () => {
     expect(
-      await buildForgeObjectKey(
+      await buildRequestedObjectKey(
         keysWorld(['cluster', 'cluster-1', 'cluster-2']),
         'forge/cluster/',
         'cluster',
@@ -68,7 +72,7 @@ describe('buildForgeObjectKey', () => {
 
   it('does not confuse hierarchical graph keys with the bare create key', async () => {
     expect(
-      await buildForgeObjectKey(
+      await buildRequestedObjectKey(
         keysWorld(['forge/task/compile']),
         'forge/task/',
         'compile',

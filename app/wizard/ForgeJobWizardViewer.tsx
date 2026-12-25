@@ -4,7 +4,7 @@ import { LuBriefcase } from 'react-icons/lu'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
-import { buildForgeObjectKey } from '../space/create-op-builders.js'
+import { buildRequestedObjectKey } from '../space/create-op-builders.js'
 
 import { useWizardState } from './useWizardState.js'
 import { useWizardFinish, WizardInputError } from './wizard-finish.js'
@@ -49,7 +49,7 @@ export function ForgeJobWizardViewer(props: ObjectViewerComponentProps) {
         if (validTasks.length === 0)
           throw new WizardInputError('Add a named task')
         await ws.persistDraftState()
-        const jobKey = await buildForgeObjectKey(
+        const jobKey = await buildRequestedObjectKey(
           ws.spaceWorld,
           'forge/job/',
           ws.localName,

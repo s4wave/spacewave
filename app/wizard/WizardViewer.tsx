@@ -5,7 +5,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 import { useConfigEditor } from '@s4wave/web/configtype/useConfigEditor.js'
 import {
   buildCreateOpData,
-  buildForgeObjectKey,
+  buildRequestedObjectKey,
   buildObjectKey,
 } from '../space/create-op-builders.js'
 import { useExperimentalFeaturesEnabled } from '../experimental-features.js'
@@ -70,7 +70,7 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
         await ws.persistDraftState()
         const key = await (
           state.targetTypeId?.startsWith('forge/')
-            ? buildForgeObjectKey
+            ? buildRequestedObjectKey
             : buildObjectKey
         )(ws.spaceWorld, state.targetKeyPrefix ?? '', name)
         const opData = buildCreateOpData(

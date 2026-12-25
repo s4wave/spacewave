@@ -4,7 +4,7 @@ import { LuListTodo } from 'react-icons/lu'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
-import { buildForgeObjectKey } from '../space/create-op-builders.js'
+import { buildRequestedObjectKey } from '../space/create-op-builders.js'
 
 import { useWizardState } from './useWizardState.js'
 import { useWizardFinish, WizardInputError } from './wizard-finish.js'
@@ -51,7 +51,7 @@ export function ForgeTaskWizardViewer(props: ObjectViewerComponentProps) {
           throw new WizardInputError('Choose a job and name the task')
         }
         await ws.persistDraftState()
-        const taskKey = await buildForgeObjectKey(
+        const taskKey = await buildRequestedObjectKey(
           ws.spaceWorld,
           'forge/task/',
           ws.localName,
