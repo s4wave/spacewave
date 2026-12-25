@@ -361,6 +361,26 @@ func TestBuildParticipantInfoUsesPresentationLabels(t *testing.T) {
 	}
 }
 
+func TestBuildParticipantInfoJoinsSessionPeer(t *testing.T) {
+	// List the viewer's storage and Session peers and one stranger, all owners.
+	var participants []*sobject.SOParticipantConfig
+	for _, id := range []string{"peer-session", "peer-stranger", "peer-storage"} {
+		participants = append(participants, &sobject.SOParticipantConfig{PeerId: id, Role: sobject.SOParticipantRole_SOParticipantRole_OWNER})
+	}
+	state := &sobject.SOState{Config: &sobject.SharedObjectConfig{Participants: participants}}
+	info := BuildParticipantInfo(state, "peer-storage", &ParticipantPresentation{SelfPeerID: "peer-session"})
+
+	// Only the stranger keeps a row of its own.
+	if len(info) != 2 {
+		t.Fatalf("got %d rows, want 2", len(info))
+	}
+	for _, row := range info {
+		if want := !slices.Contains(row.PeerIDs, "peer-stranger"); row.IsSelf != want || len(row.PeerIDs) == 2 != want {
+			t.Fatalf("unexpected row: %+v", row)
+		}
+	}
+}
+
 func TestBuildParticipantInfoFallsBackToAccountAndPeer(t *testing.T) {
 	// Project participants with account and peer identities but no labels.
 	info := BuildParticipantInfo(

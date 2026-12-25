@@ -311,7 +311,10 @@ func (r *SpaceResource) WatchSpaceSharingState(
 		invites = swAcc.Mailbox()
 		mailboxEntries = loadSharingMailbox(ctx, r.le, invites, soID)
 	}
+
+	// Label the participants, the viewer's own peers among them.
 	presentationState := loadSharingParticipantPresentationState(ctx, r.le, swAcc, soID)
+	presentationState.SelfPeerID = r.sessionPeerID
 
 	// Fold the first snapshot of every source into one state.
 	state := sharingstate.NewState(soState, departing, mailboxEntries, presentationState)

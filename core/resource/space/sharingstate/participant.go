@@ -44,7 +44,7 @@ func ViewerRole(state *sobject.SOState, peerID string) sobject.SOParticipantRole
 
 // BuildParticipantInfo groups participant rows by account or peer identity. A
 // participant's account is its proven entity, else the account it claimed
-// when it joined.
+// when it joined. The viewer's storage and Session peers share one row.
 func BuildParticipantInfo(
 	soState *sobject.SOState,
 	selfPeerID string,
@@ -74,8 +74,12 @@ func BuildParticipantInfo(
 			accountID = participant.GetAccountClaim().GetAccountId()
 			key = "claim:" + accountID
 		}
+		self := peerID == selfPeerID || (presentation != nil && peerID == presentation.SelfPeerID)
 		if accountID == "" {
 			key = "peer:" + peerID
+			if self {
+				key = "peer:" + selfPeerID
+			}
 		}
 
 		row := rows[key]
@@ -101,7 +105,7 @@ func BuildParticipantInfo(
 			row.Role = participant.GetRole()
 		}
 		row.PeerIDs = append(row.PeerIDs, peerID)
-		if peerID == selfPeerID {
+		if self {
 			row.IsSelf = true
 		}
 	}
