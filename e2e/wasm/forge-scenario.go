@@ -61,7 +61,8 @@ func WaitForForgeViewer(t testing.TB, page playwright.Page) {
 		Timeout: playwright.Float(120000),
 	})
 	if err != nil {
-		t.Fatalf("wait for forge viewer: %v", err)
+		body, _ := page.Locator("body").InnerText()
+		t.Fatalf("wait for forge viewer at %s: %v; page shows %q", page.URL(), err, trimPageText(body))
 	}
 }
 

@@ -65,7 +65,7 @@ func TestElectronDoesNotClaimRendererCommandKeys(t *testing.T) {
 		ctx,
 		page,
 		"Control+Space",
-		`section[aria-label="Key sequence continuations"]`,
+		`section[aria-label="Next keys"]`,
 	); err != nil {
 		t.Fatalf("which-key panel did not open on the leader key: %v", err)
 	}
