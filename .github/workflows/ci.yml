@@ -180,6 +180,9 @@ jobs:
         if: ${{ matrix.name == 'bldr' || matrix.name == 'os' }}
         run: pipx install uv==0.12.3
 
+      - uses: ./.github/actions/setup-bwrap
+        if: ${{ matrix.name == 'forge' || matrix.name == 'os' }}
+
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
@@ -245,6 +248,9 @@ jobs:
           cache: true
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - uses: ./.github/actions/setup-bwrap
+        if: ${{ matrix.name == 'test-go' }}
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts

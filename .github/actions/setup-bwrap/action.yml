@@ -1,0 +1,14 @@
+name: Set up bubblewrap
+description: Installs bubblewrap for the sandbox tests, which skip without it.
+runs:
+  using: composite
+  steps:
+    - name: Install bubblewrap
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q bubblewrap
+        # Ubuntu's AppArmor policy keeps an unprivileged process from creating
+        # the user namespace that bubblewrap runs in.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        bwrap --ro-bind / / --unshare-all true
