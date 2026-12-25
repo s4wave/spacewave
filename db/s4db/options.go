@@ -38,7 +38,12 @@ type Options struct {
 	// value keeps every free chunk below it in the file until the value is
 	// deleted. A value over longMoveMax stays in place either way.
 	MoveLongValues bool
-	// OnRecovery, when set, is called once from a writable open that cut a
+	// FoldLevel0 lets the merger combine the newest level 0 runs into one
+	// level 0 run while they are small beside the level 1 runs they overlap.
+	// Without it, every merge of level 0 rewrites those level 1 runs, however
+	// little level 0 holds. Either way the file has the same format.
+	FoldLevel0 bool
+	// OnRecovery is called, when set, once from a writable open that cut a
 	// torn log tail, after the cut is durable and before the open returns.
 	// It is never called for a clean log, a new file or a read-only open,
 	// and does not change what recovery cuts or replays. It must not call

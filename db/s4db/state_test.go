@@ -90,7 +90,7 @@ func TestPick(t *testing.T) {
 	}
 	m.table.set(9, chunkEntry{kind: chunkRun, owner: 16})
 	m.table.set(11, chunkEntry{kind: chunkRun, owner: 32})
-	pick, ok := pickMerge(m)
+	pick, ok := pickMerge(m, false)
 	if !ok || len(pick.inputs) != 2 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want both level 0 runs into level 1", pick, ok)
 	}
@@ -98,7 +98,7 @@ func TestPick(t *testing.T) {
 	// The top run at the bottom level (level 1 with no deeper runs) rewrites in
 	// place at level 1 instead of growing a new level.
 	m.runs[1].level = 1
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 32 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want run 32 rewritten in place at level 1", pick, ok)
 	}
@@ -110,14 +110,14 @@ func TestPick(t *testing.T) {
 		m.runs = append(m.runs, runMeta{id: uint64(16 * (i + 1)), level: 0, smallest: []byte("a"), largest: []byte("z")}) // #nosec G115 -- a small count.
 	}
 	m.runs = append(m.runs, runMeta{id: 1000, level: 1, chunks: make([]uint64, 3*runTarget*levelRatio/chunkSize), smallest: []byte("a"), largest: []byte("z")})
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || len(pick.inputs) != 1 || pick.inputs[0].id != 1000 || pick.level != 2 {
 		t.Fatalf("pick %+v ok %v, want the level 1 run into level 2", pick, ok)
 	}
 	for i := range 8 {
 		m.runs = append([]runMeta{{id: uint64(200 + 16*i), level: 0, smallest: []byte("a"), largest: []byte("z")}}, m.runs...) // #nosec G115 -- a small count.
 	}
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || len(pick.inputs) != 15 || pick.level != 1 {
 		t.Fatalf("pick %+v ok %v, want level 0 and level 1 into level 1", pick, ok)
 	}
@@ -130,12 +130,12 @@ func TestPick(t *testing.T) {
 		m.runs = append(m.runs, runMeta{id: uint64(16 * (i + 1)), level: 0, smallest: []byte("a"), largest: []byte("c")}) // #nosec G115 -- a small count.
 	}
 	m.runs = append(m.runs, runMeta{id: 500, level: 2, smallest: []byte("m"), largest: []byte("z")})
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || pick.level != 1 || !pick.bottom {
 		t.Fatalf("non-overlapping deeper run: pick %+v ok %v, want bottom=true", pick, ok)
 	}
 	m.runs = append(m.runs, runMeta{id: 600, level: 3, smallest: []byte("b"), largest: []byte("d")})
-	pick, ok = pickMerge(m)
+	pick, ok = pickMerge(m, false)
 	if !ok || pick.level != 1 || pick.bottom {
 		t.Fatalf("overlapping level 3 run: pick %+v ok %v, want bottom=false", pick, ok)
 	}
@@ -145,7 +145,7 @@ func TestPick(t *testing.T) {
 	for lvl := uint8(12); lvl <= 17; lvl++ {
 		m.runs = append(m.runs, runMeta{id: 700 + uint64(lvl), level: lvl, chunks: []uint64{1}, smallest: []byte("a"), largest: []byte("z")})
 	}
-	if pick, ok = pickMerge(m); ok {
+	if pick, ok = pickMerge(m, false); ok {
 		t.Fatalf("deep level target overflow picked merge %+v, want none", pick)
 	}
 }

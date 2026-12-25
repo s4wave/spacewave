@@ -138,7 +138,7 @@ func (s *scheduler) run() {
 		// at once when level 0 passed its stall. The gate goes first,
 		// since the pick compares runs.
 		if s.fg.wait() <= 0 || st.stalled() {
-			if _, ok := pickMerge(st.m); ok && s.mergeStep(s.ctx) == nil {
+			if _, ok := pickMerge(st.m, s.db.opts.FoldLevel0); ok && s.mergeStep(s.ctx) == nil {
 				quietAt = time.Now()
 				continue
 			}

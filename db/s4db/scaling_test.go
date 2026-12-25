@@ -328,7 +328,7 @@ func TestScaling(t *testing.T) {
 		if _, ok := c.due(m); ok {
 			sink++
 		}
-		if _, ok := pickMerge(m); ok {
+		if _, ok := pickMerge(m, false); ok {
 			sink++
 		}
 		if (&state{m: m}).hasPending() {
