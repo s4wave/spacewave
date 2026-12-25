@@ -118,6 +118,15 @@ export function cloneShellTab(tab: ShellTab): ShellTab {
   }
 }
 
+// getShellPaneSizes returns the number of tabs in each pane, such as "2,1".
+export function getShellPaneSizes(model: Model): string {
+  const sizes: number[] = []
+  model.visitNodes((node) => {
+    if (node.getType() === 'tabset') sizes.push(node.getChildren().length)
+  })
+  return sizes.join(',')
+}
+
 // countShellModelTabs returns the number of tab nodes in a layout model.
 export function countShellModelTabs(model: Model | null): number {
   if (!model) return 0

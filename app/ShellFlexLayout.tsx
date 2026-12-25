@@ -45,6 +45,7 @@ import {
   ShellTabsProvider,
   type OpenShellTabOptions,
 } from './ShellTabContext.js'
+import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { useShellTabs } from './shell-tab-context.js'
 import type { ShellDocumentEntry } from './ShellDocumentEntry.js'
 import {
@@ -53,6 +54,7 @@ import {
   buildContextualShellTab,
   buildPathTab,
   canSplitShellModelTab,
+  getShellPaneSizes,
   cloneShellTab,
   countShellModelTabs,
   findShellTab,
@@ -385,6 +387,9 @@ function ShellTabStripInner({
     return { model: m, gridPath: null, structure: null }
   })
   const [model, setModel] = useState<Model>(initial.model)
+  // FlexLayout changes its model in place. paneSizes holds how many tabs each
+  // pane has, so that what a tab can do is drawn again when a tab moves.
+  const [, setPaneSizes] = useState('')
 
   const gridPathRef = useRef<string | null>(initial.gridPath)
   const gridStructureRef = useRef<string | null>(initial.structure)
@@ -661,6 +666,7 @@ function ShellTabStripInner({
       }
 
       setModel(newModel)
+      setPaneSizes(getShellPaneSizes(newModel))
 
       // Save to sessionStorage.
       saveModelToStorage(newModel.toJson(), environment.documentStorage)
@@ -1010,6 +1016,21 @@ function ShellTabStripInner({
     if (topLeftStrip) observer.observe(topLeftStrip)
     return () => observer.disconnect()
   }, [model])
+
+  useCommand({
+    commandId: 'spacewave.shell.split-right',
+    label: 'Split Right',
+    description: 'Show this tab beside the others',
+    searchAliases: ['side by side', 'pane'],
+    menuPath: 'View/Split Right',
+    menuGroup: 20,
+    menuOrder: 1,
+    enabled: canSplitShellModelTab(model, activeTabId),
+    handler: useCallback(
+      () => splitShellModelTab(model, activeTabId),
+      [model, activeTabId],
+    ),
+  })
 
   // Provide TabContext for command components in the shell overlay.
   const overlayTabContext = useMemo<TabContextValue>(
