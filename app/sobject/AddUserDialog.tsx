@@ -35,6 +35,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
+import { SegmentedControl } from '@s4wave/web/ui/SegmentedControl.js'
 import {
   Tabs,
   TabsContent,
@@ -57,7 +58,23 @@ export interface AddUserDialogProps {
   orgMembersLoading?: boolean
 }
 
+// InviteRole is what an invited person may do in the Space.
+type InviteRole = 'reader' | 'writer'
+
+// inviteRoles are the choices of the dialog's access control.
+const inviteRoles = [
+  { value: 'reader', label: 'Can view' },
+  { value: 'writer', label: 'Can edit' },
+] as const
+
+// participantRoles maps each invite role to the role its acceptance grants.
+const participantRoles: Record<InviteRole, SOParticipantRole> = {
+  reader: SOParticipantRole.SOParticipantRole_READER,
+  writer: SOParticipantRole.SOParticipantRole_WRITER,
+}
+
 interface InviteState {
+  role: InviteRole
   inviteResp: CreateSpaceInviteResponse | null
   creating: boolean
   error: string | undefined
@@ -68,6 +85,7 @@ interface InviteState {
 
 type InviteAction =
   | { type: 'reset' }
+  | { type: 'role'; role: InviteRole }
   | { type: 'creating' }
   | { type: 'created'; resp: CreateSpaceInviteResponse }
   | { type: 'error'; message: string }
@@ -78,6 +96,7 @@ type InviteAction =
   | { type: 'usernameSent' }
 
 const initialState: InviteState = {
+  role: 'writer',
   inviteResp: null,
   creating: false,
   error: undefined,
@@ -90,6 +109,10 @@ function reducer(state: InviteState, action: InviteAction): InviteState {
   switch (action.type) {
     case 'reset':
       return initialState
+    case 'role':
+      // An invite grants the role it was created with, so a new role starts
+      // over and the shown invite never disagrees with the choice.
+      return { ...initialState, role: action.role, username: state.username }
     case 'creating':
       return { ...state, creating: true, error: undefined }
     case 'created':
@@ -170,6 +193,11 @@ function useInviteFlow(
 
   const reset = useCallback(() => dispatch({ type: 'reset' }), [])
 
+  const setRole = useCallback(
+    (role: InviteRole) => dispatch({ type: 'role', role }),
+    [],
+  )
+
   const setUsername = useCallback(
     (value: string) => dispatch({ type: 'username', value }),
     [],
@@ -181,7 +209,7 @@ function useInviteFlow(
     try {
       const resp = await session.createSpaceInvite({
         spaceId,
-        role: SOParticipantRole.SOParticipantRole_WRITER,
+        role: participantRoles[state.role],
       })
       dispatch({ type: 'created', resp })
     } catch (err) {
@@ -190,7 +218,7 @@ function useInviteFlow(
         message: err instanceof Error ? err.message : 'Failed to create invite',
       })
     }
-  }, [session, spaceId])
+  }, [session, spaceId, state.role])
 
   const sendUsernameInvite = useCallback(async () => {
     const username = state.username.trim()
@@ -200,7 +228,7 @@ function useInviteFlow(
       await session.spacewave.createSpaceTargetedInvitationByUsername(
         username,
         spaceId,
-        'writer',
+        state.role,
       )
       dispatch({ type: 'usernameSent' })
     } catch (err) {
@@ -210,7 +238,7 @@ function useInviteFlow(
           err instanceof Error ? err.message : 'Failed to send username invite',
       })
     }
-  }, [isCloudProvider, session, spaceId, state.username])
+  }, [isCloudProvider, session, spaceId, state.role, state.username])
 
   const inviteLink = useMemo(() => {
     if (!state.inviteResp?.inviteMessage) return ''
@@ -247,6 +275,7 @@ function useInviteFlow(
     shortCode: state.inviteResp?.shortCode ?? '',
     inviteLink,
     reset,
+    setRole,
     setUsername,
     createInvite,
     sendUsernameInvite,
@@ -276,7 +305,7 @@ function useOrgMemberSource(
 /** defaultTabFor picks the invite tab shown when the dialog opens. */
 function defaultTabFor(hasOrgTab: boolean, isCloudProvider: boolean): string {
   if (hasOrgTab) return 'members'
-  return isCloudProvider ? 'username' : 'code'
+  return isCloudProvider ? 'username' : 'link'
 }
 
 /** InviteCopyButton copies the invite text and flashes a copied state. */
@@ -342,8 +371,7 @@ function InviteCodeTab({ flow }: { flow: InviteFlow }) {
   if (flow.inviteResp) {
     return (
       <p className="text-foreground-alt text-xs">
-        Short codes are only available for cloud sessions. Use the Link tab
-        instead.
+        Could not register a short code. Use the Link tab instead.
       </p>
     )
   }
@@ -405,33 +433,26 @@ function InviteUsernameTab({ flow }: { flow: InviteFlow }) {
 }
 
 /** InviteLinkTab renders the shareable invite link and its copy action. */
-function InviteLinkTab({ flow }: { flow: InviteFlow }) {
+function InviteLinkTab({
+  flow,
+  spaceName,
+}: {
+  flow: InviteFlow
+  spaceName: string
+}) {
   const inviteLinkId = useId()
 
   return (
     <>
-      <div className="border-foreground/8 bg-background-card/20 rounded-lg border p-3">
-        <div className="text-foreground text-sm font-medium">
-          Share a Space invite
-        </div>
-        <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
-          Create one link for this Space, then send it through a trusted
-          channel. The recipient uses Join Space to accept it.
-        </p>
-      </div>
       {flow.inviteResp?.inviteMessage ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor={inviteLinkId}
-              className="text-foreground-alt text-xs select-none"
-            >
-              Invite link
-            </label>
-            <span className="bg-success/10 text-success rounded-full px-2 py-0.5 text-xs font-medium">
-              Ready to share
-            </span>
-          </div>
+          <label
+            htmlFor={inviteLinkId}
+            className="text-foreground-alt block text-xs select-none"
+          >
+            Anyone with this link can {flow.role === 'reader' ? 'view' : 'edit'}{' '}
+            {spaceName} until you remove the link in Members
+          </label>
           <input
             id={inviteLinkId}
             value={flow.inviteLink}
@@ -452,7 +473,7 @@ function InviteLinkTab({ flow }: { flow: InviteFlow }) {
           disabled={flow.creating || !flow.hasSession}
           className={actionButtonClass}
         >
-          {flow.creating ? 'Creating secure link…' : 'Create Invite Link'}
+          {flow.creating ? 'Creating…' : 'Create Invite Link'}
         </button>
       )}
     </>
@@ -481,10 +502,12 @@ function AddUserTabList({
           Username
         </TabsTrigger>
       )}
-      <TabsTrigger value="code">
-        <LuQrCode className="size-3.5" />
-        Code
-      </TabsTrigger>
+      {isCloudProvider && (
+        <TabsTrigger value="code">
+          <LuQrCode className="size-3.5" />
+          Code
+        </TabsTrigger>
+      )}
       <TabsTrigger value="link">
         <LuLink className="size-3.5" />
         Link
@@ -497,6 +520,7 @@ function AddUserTabList({
 export function AddUserDialog({
   open,
   onOpenChange,
+  spaceName,
   spaceId,
   isCloudProvider = false,
   orgId,
@@ -523,17 +547,25 @@ export function AddUserDialog({
         <DialogHeader>
           <DialogTitle>Add User</DialogTitle>
           <DialogDescription>
-            {isCloudProvider
-              ? 'Add an existing org member, send a username invite, or create a shareable code or link.'
-              : 'Add an existing org member, or create a shareable code or link.'}
+            Choose what they can do in {spaceName}, then invite them.
           </DialogDescription>
         </DialogHeader>
 
+        <SegmentedControl<InviteRole>
+          label="Access"
+          options={inviteRoles}
+          value={flow.role}
+          onChange={flow.setRole}
+          disabled={flow.creating}
+        />
+
         <Tabs defaultValue={defaultTab} key={defaultTab}>
-          <AddUserTabList
-            hasOrgTab={orgSource.hasOrgTab}
-            isCloudProvider={isCloudProvider}
-          />
+          {(orgSource.hasOrgTab || isCloudProvider) && (
+            <AddUserTabList
+              hasOrgTab={orgSource.hasOrgTab}
+              isCloudProvider={isCloudProvider}
+            />
+          )}
 
           {orgSource.hasOrgTab && (
             <TabsContent value="members" variant="formTight">
@@ -543,22 +575,24 @@ export function AddUserDialog({
                 members={orgSource.members}
                 loading={orgSource.loading}
                 isCloudProvider={isCloudProvider}
+                role={flow.role}
               />
             </TabsContent>
           )}
 
-          <TabsContent value="code" variant="formTight">
-            <InviteCodeTab flow={flow} />
-          </TabsContent>
-
           {isCloudProvider && (
-            <TabsContent value="username" variant="formTight">
-              <InviteUsernameTab flow={flow} />
-            </TabsContent>
+            <>
+              <TabsContent value="code" variant="formTight">
+                <InviteCodeTab flow={flow} />
+              </TabsContent>
+              <TabsContent value="username" variant="formTight">
+                <InviteUsernameTab flow={flow} />
+              </TabsContent>
+            </>
           )}
 
           <TabsContent value="link" variant="form">
-            <InviteLinkTab flow={flow} />
+            <InviteLinkTab flow={flow} spaceName={spaceName} />
           </TabsContent>
         </Tabs>
 
@@ -581,6 +615,8 @@ interface OrgMembersTabProps {
   members: OrgMemberInfo[]
   loading?: boolean
   isCloudProvider: boolean
+  // role is the access a chosen member gets.
+  role: InviteRole
 }
 
 // OrgMembersTab renders the org member picker with search and enrollment.
@@ -590,6 +626,7 @@ function OrgMembersTab({
   members,
   loading,
   isCloudProvider,
+  role,
 }: OrgMembersTabProps) {
   const [search, setSearch] = useState('')
   const [enrolling, setEnrolling] = useState<string | null>(null)
@@ -616,12 +653,12 @@ function OrgMembersTab({
         const resp = await session.spacewave.enrollSpaceMember(
           spaceId,
           accountId,
-          SOParticipantRole.SOParticipantRole_WRITER,
+          participantRoles[role],
         )
         const results = resp.results ?? []
         if (results.length === 0) {
           throw new Error(
-            `${accountId} has no active sessions. Use the Code or Link tab to invite them instead.`,
+            `${accountId} has no active sessions. Use the Link tab to invite them instead.`,
           )
         }
         const failed = results.find((r) => r.error)
@@ -638,7 +675,7 @@ function OrgMembersTab({
           err instanceof Error ? err.message : 'Failed to enroll member'
         if (msg.includes('no participant peers') || msg.includes('no active')) {
           setEnrollError(
-            `${accountId} has no active sessions. Use the Code or Link tab to invite them instead.`,
+            `${accountId} has no active sessions. Use the Link tab to invite them instead.`,
           )
         } else {
           setEnrollError(msg)
@@ -647,7 +684,7 @@ function OrgMembersTab({
         setEnrolling(null)
       }
     },
-    [session, spaceId, enrolling],
+    [session, spaceId, enrolling, role],
   )
 
   return (
@@ -655,7 +692,7 @@ function OrgMembersTab({
       <p className="text-foreground-alt/60 text-xs">
         {isCloudProvider
           ? 'Choose someone already in this organization. Use Username, Code, or Link to share with anyone else.'
-          : 'Choose someone already in this organization. Use Code or Link to share with anyone else.'}
+          : 'Choose someone already in this organization. Use Link to share with anyone else.'}
       </p>
       <div className="relative">
         <LuSearch className="text-foreground-alt/50 absolute top-2.5 left-2.5 size-3.5" />

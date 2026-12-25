@@ -137,11 +137,6 @@ describe('AddUserDialog', () => {
 
     expect(
       screen.getByText(
-        'Add an existing org member, send a username invite, or create a shareable code or link.',
-      ),
-    ).toBeDefined()
-    expect(
-      screen.getByText(
         'Choose someone already in this organization. Use Username, Code, or Link to share with anyone else.',
       ),
     ).toBeDefined()
@@ -209,6 +204,30 @@ describe('AddUserDialog', () => {
     expect(
       mockSession.spacewave.createSpaceTargetedInvitationByUsername,
     ).toHaveBeenCalledWith('casey', 'space-1', 'writer')
+  })
+
+  it('invites with the chosen access and drops an invite of another', async () => {
+    // Create a link that can only view.
+    const createSpaceInvite = vi.fn().mockResolvedValue({ inviteMessage: {} })
+    mockSession.createSpaceInvite = createSpaceInvite
+    renderDialog({ isCloudProvider: false })
+    fireEvent.click(screen.getByRole('radio', { name: 'Can view' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    expect(
+      await screen.findByLabelText(
+        'Anyone with this link can view Launch Space until you remove the link in Members',
+      ),
+    ).toBeDefined()
+    expect(createSpaceInvite).toHaveBeenCalledWith({
+      spaceId: 'space-1',
+      role: SOParticipantRole.SOParticipantRole_READER,
+    })
+
+    // Choosing edit takes the view link away.
+    fireEvent.click(screen.getByRole('radio', { name: 'Can edit' }))
+    expect(
+      screen.getByRole('button', { name: 'Create Invite Link' }),
+    ).toBeDefined()
   })
 
   it('reports clipboard rejection without showing copied success', async () => {
@@ -279,23 +298,18 @@ describe('AddUserDialog', () => {
     await Promise.resolve()
   })
 
-  it('hides username invites for local provider sessions', () => {
+  it('hides username and code invites for local provider sessions', () => {
     renderDialog({ isCloudProvider: false })
 
     expect(screen.getByText('Org Members')).toBeDefined()
-    expect(screen.getByText('Code')).toBeDefined()
     expect(screen.getByText('Link')).toBeDefined()
+    expect(screen.queryByText('Code')).toBeNull()
     expect(screen.queryByText('Username')).toBeNull()
     expect(screen.queryByText('Spacewave username')).toBeNull()
     expect(screen.queryByText('Send Invite')).toBeNull()
     expect(
       screen.getByText(
-        'Add an existing org member, or create a shareable code or link.',
-      ),
-    ).toBeDefined()
-    expect(
-      screen.getByText(
-        'Choose someone already in this organization. Use Code or Link to share with anyone else.',
+        'Choose someone already in this organization. Use Link to share with anyone else.',
       ),
     ).toBeDefined()
   })
