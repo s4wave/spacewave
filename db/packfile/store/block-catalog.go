@@ -3,10 +3,8 @@ package store
 import (
 	"bytes"
 	"context"
-	"math"
 	"time"
 
-	"github.com/aperturerobotics/go-kvfile"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/packfile"
@@ -30,7 +28,6 @@ func (e *PackReader) ensureIndexLoaded(ctx context.Context) error {
 	var loaded, closed, started bool
 	var waitCh chan struct{}
 	var cache IndexCache
-	var parsed bool
 	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Reject index loading after the pack reader closes.
 		if e.closed {
@@ -54,7 +51,6 @@ func (e *PackReader) ensureIndexLoaded(ctx context.Context) error {
 		e.indexLoadCh = make(chan struct{})
 		waitCh = e.indexLoadCh
 		cache = e.indexCache
-		parsed = e.budget.parsedIndex.Load()
 		e.workCount++
 		started = true
 	})
@@ -65,7 +61,7 @@ func (e *PackReader) ensureIndexLoaded(ctx context.Context) error {
 		return nil
 	}
 	if started {
-		e.startIndexLoad(indexLoadContext(e.ctx, ctx), cache, parsed)
+		e.startIndexLoad(indexLoadContext(e.ctx, ctx), cache)
 	}
 
 	// Wait for the load to finish, the caller to cancel, or the reader to close.
@@ -99,8 +95,7 @@ func indexLoadContext(lifetime, demand context.Context) context.Context {
 
 // startIndexLoad loads and publishes the pack index under the PackReader
 // lifetime, in the read class of ctx, a context derived from that lifetime.
-// parsed selects the parsed index layout over the in-place one.
-func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache, parsed bool) {
+func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache) {
 	startOwnerWork(func() {
 		// Hold the reader open until this job finishes.
 		defer e.finishOwnerWork()
@@ -114,7 +109,7 @@ func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache, parse
 			if cacheErr != nil {
 				e.recordIndexCacheReadError()
 			} else if ok {
-				index, cacheErr = e.buildIndex(cached, parsed, false)
+				index, cacheErr = e.buildIndex(cached, false)
 				if cacheErr != nil {
 					e.recordIndexCacheReadError()
 				}
@@ -129,7 +124,7 @@ func (e *PackReader) startIndexLoad(ctx context.Context, cache IndexCache, parse
 		// Load the remote index tail when cached entries are unavailable.
 		if index == nil {
 			before := e.snapshotFetchedBytes()
-			tail, index, err = e.readIndex(ctx, parsed)
+			tail, index, err = e.readIndex(ctx)
 			e.recordRemoteIndexLoad(e.snapshotFetchedBytes() - before)
 		}
 
@@ -328,7 +323,7 @@ func (e *PackReader) recordRemoteIndexLoad(bytes int64) {
 
 // readIndex reads the raw kvfile index tail from the transport and returns it
 // with the index built over it.
-func (e *PackReader) readIndex(ctx context.Context, parsed bool) ([]byte, blockIndex, error) {
+func (e *PackReader) readIndex(ctx context.Context) ([]byte, blockIndex, error) {
 	// Reject a negative pack size before reading its index tail.
 	if e.size < 0 {
 		return nil, nil, errors.Errorf("negative pack size %d", e.size)
@@ -341,7 +336,7 @@ func (e *PackReader) readIndex(ctx context.Context, parsed bool) ([]byte, blockI
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "read kvfile index tail")
 	}
-	index, err := e.buildIndex(tail, parsed, true)
+	index, err := e.buildIndex(tail, true)
 	return tail, index, err
 }
 
@@ -387,17 +382,10 @@ func (e *PackReader) fetchIndexTail(ctx context.Context, off int64, length int) 
 // buildIndex validates the tail against the manifest size and block count and
 // builds the index over it. The in-place index keeps the tail, so a tail the
 // caller still shares, such as a subslice of a larger read, is copied first.
-func (e *PackReader) buildIndex(tail []byte, parsed bool, shared bool) (blockIndex, error) {
+func (e *PackReader) buildIndex(tail []byte, shared bool) (blockIndex, error) {
 	// Reject a negative pack size before parsing index bytes.
 	if e.size < 0 {
 		return nil, errors.Errorf("negative pack size %d", e.size)
-	}
-	if parsed {
-		entries, err := e.parseIndexTail(tail)
-		if err != nil {
-			return nil, err
-		}
-		return newParsedIndex(entries), nil
 	}
 	if shared {
 		tail = bytes.Clone(tail)
@@ -407,69 +395,6 @@ func (e *PackReader) buildIndex(tail []byte, parsed bool, shared bool) (blockInd
 		return nil, err
 	}
 	return index, nil
-}
-
-// parseIndexTail validates the tail against the manifest size and block count
-// and returns its entries in key order. It builds the parsed index layout,
-// kept beside the in-place layout until the latter has run in production.
-func (e *PackReader) parseIndexTail(tail []byte) ([]*kvfile.IndexEntry, error) {
-	// Reject a negative pack size before parsing cached index bytes.
-	if e.size < 0 {
-		return nil, errors.Errorf("negative pack size %d", e.size)
-	}
-
-	// Build the index reader and require the manifest entry count.
-	reader, err := kvfile.BuildReaderWithIndexTail(tail, uint64(e.size))
-	if err != nil {
-		return nil, errors.Wrap(err, "build kvfile reader from index tail")
-	}
-	if reader.Size() != e.blockCount {
-		return nil, errors.Errorf("index entry count %d != manifest block count %d", reader.Size(), e.blockCount)
-	}
-
-	// Ensure the index entry count fits the in-memory slice length.
-	count := reader.Size()
-	if count > uint64(math.MaxInt) {
-		return nil, errors.Errorf("index entry count %d overflows int", count)
-	}
-
-	// Copy index entries out of the validated tail reader.
-	entries := make([]*kvfile.IndexEntry, 0, count)
-	err = reader.ScanPrefixEntries(nil, func(ie *kvfile.IndexEntry, _ int) error {
-		entries = append(entries, ie.CloneVT())
-		return nil
-	})
-	if err != nil {
-		return nil, errors.Wrap(err, "scan index entries")
-	}
-
-	// Validate block keys and payload extents against the index-tail boundary.
-	tailStart := uint64(e.size) - uint64(len(tail))
-	if err := validateIndexEntries(entries, tailStart, e.blockCount); err != nil {
-		return nil, err
-	}
-	return entries, nil
-}
-
-// validateIndexEntries checks key order, block references, and payload extents.
-func validateIndexEntries(entries []*kvfile.IndexEntry, tailStart uint64, blockCount uint64) error {
-	// Require one index entry for each block declared in the manifest.
-	if uint64(len(entries)) != blockCount {
-		return errors.Errorf("index entry count %d != manifest block count %d", len(entries), blockCount)
-	}
-
-	// Validate every index key and block payload extent.
-	chk := newIndexChecker(tailStart, blockCount)
-	for i, entry := range entries {
-		// Require an index record.
-		if entry == nil {
-			return errors.Errorf("nil index entry at %d", i)
-		}
-		if err := chk.check(i, entry.GetKey(), entry.GetOffset(), entry.GetSize()); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // setIndexLocked publishes the index, or clears it when index is nil, and

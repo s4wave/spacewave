@@ -28,7 +28,7 @@ const maxTailEntryBytes = 2048
 //
 // byOff holds the entry numbers in payload offset order, the one structure the
 // tail does not hold. It is the permutation slices.SortFunc by offset gives
-// the entries in key order, so ties order as the parsed index orders them.
+// the entries in key order. The order of entries at one offset is unspecified.
 type tailIndex struct {
 	// tail is the raw index tail. The index owns it and never writes it.
 	tail []byte
@@ -46,14 +46,13 @@ type tailIndex struct {
 // manifest block count and builds the in-place index over it. tail must be
 // the exact tail, owned by the caller and kept by the index.
 //
-// A tail is valid exactly when the parsed index accepts it: go-kvfile accepts
-// the layout, every entry reads and decodes, the count is blockCount, and
-// validateIndexEntries accepts the entries. Each entry is decoded by both the
-// in-place decoder and kvfile's own decoder, so a lookup returns what the
-// parsed index holds for the key by construction. Any disagreement rejects
-// the tail.
+// A tail is valid when go-kvfile accepts the layout, every entry reads and
+// decodes, the count is blockCount, and indexChecker accepts the entries. Each
+// entry is decoded by both the in-place decoder and kvfile's own decoder, so a
+// lookup returns what kvfile reads for the key. Any disagreement rejects the
+// tail.
 func newTailIndex(tail []byte, size uint64, blockCount uint64) (*tailIndex, error) {
-	// Let go-kvfile validate the layout, as the parsed index does.
+	// Let go-kvfile validate the layout.
 	reader, err := kvfile.BuildReaderWithIndexTail(tail, size)
 	if err != nil {
 		return nil, errors.Wrap(err, "build kvfile reader from index tail")
@@ -116,7 +115,7 @@ func newTailIndex(tail []byte, size uint64, blockCount uint64) (*tailIndex, erro
 		order[i] = located{off: off, idx: uint32(i)} //nolint:gosec // count is at most MaxUint32.
 	}
 
-	// Order the entries by payload offset with the parsed index's comparison.
+	// Order the entries by payload offset.
 	slices.SortFunc(order, func(a, b located) int {
 		return cmpUint64(a.off, b.off)
 	})
@@ -200,7 +199,7 @@ func (t *tailIndex) entry(i int) ([]byte, uint64, uint64) {
 // extent returns the byte interval of entry i.
 func (t *tailIndex) extent(i int) blockExtent {
 	_, off, size := t.entry(i)
-	o := int64(off)                                  //nolint:gosec // validateIndexEntries bounds offsets by the int64 pack size.
+	o := int64(off)                                  //nolint:gosec // indexChecker bounds offsets by the int64 pack size.
 	return blockExtent{off: o, end: o + int64(size)} //nolint:gosec // validated entries have non-overflowing extents within the int64 pack size.
 }
 
@@ -384,7 +383,4 @@ func (c *indexChecker) check(i int, key []byte, off, size uint64) error {
 }
 
 // _ is a type assertion
-var (
-	_ blockIndex = (*tailIndex)(nil)
-	_ blockIndex = (*parsedIndex)(nil)
-)
+var _ blockIndex = (*tailIndex)(nil)

@@ -657,8 +657,10 @@ func TestHTTPRangeReaderFullResponseFallbackStats(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Read the first range from a server ignoring Range.
+	// Read the first range from a server ignoring Range. Exact reads keep the
+	// counts below apart from the window, which grows with a fetch's speed.
 	rd := NewHTTPRangeReader(srv.Client(), srv.URL, srv.URL, int64(len(data)), 4, nil, nil)
+	rd.SetExactReads()
 	buf := make([]byte, 4)
 	reader := rd.ReaderAt(context.Background())
 	n, err := reader.ReadAt(buf, 0)
@@ -680,14 +682,14 @@ func TestHTTPRangeReaderFullResponseFallbackStats(t *testing.T) {
 
 	// Verify statistics distinguish full-response fallback from range traffic.
 	stats := rd.SnapshotStats()
-	if stats.RangeRequestCount != 2 || stats.RangeResponseBytes != int64(len(data)) {
+	if stats.RangeRequestCount != 2 || stats.RangeResponseBytes != 8 {
 		t.Fatalf("unexpected range response stats: %+v", stats)
 	}
 	if stats.FullResponseFallbackCount != 1 {
 		t.Fatalf("FullResponseFallbackCount = %d, want 1", stats.FullResponseFallbackCount)
 	}
-	if stats.FullResponseFallbackBytes != 4 || stats.LastFullResponseFallback != 4 {
-		t.Fatalf("fallback bytes total=%d last=%d, want 4/4", stats.FullResponseFallbackBytes, stats.LastFullResponseFallback)
+	if stats.FullResponseFallbackBytes != 8 || stats.LastFullResponseFallback != 8 {
+		t.Fatalf("fallback bytes total=%d last=%d, want 8/8", stats.FullResponseFallbackBytes, stats.LastFullResponseFallback)
 	}
 }
 

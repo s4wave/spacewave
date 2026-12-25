@@ -302,18 +302,8 @@ func TestTailIndexMatchesParsedIndexOnPackDir(t *testing.T) {
 }
 
 // TestPackfileStoreLookupStats counts candidate, opened and negative packs and
-// index loads, then drops and reloads indexes under an index byte cap, with the
-// in-place and the parsed index layouts.
+// index loads, then drops and reloads indexes under an index byte cap.
 func TestPackfileStoreLookupStats(t *testing.T) {
-	for _, parsed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "in-place", true: "parsed"}[parsed], func(t *testing.T) {
-			testPackfileStoreLookupStats(t, parsed)
-		})
-	}
-}
-
-// testPackfileStoreLookupStats checks lookup, index-cache, and eviction accounting for either index layout.
-func testPackfileStoreLookupStats(t *testing.T, parsed bool) {
 	// Build target and negative packs sharing the target bloom filter.
 	ctx := t.Context()
 	targetBytes, targetBloom := buildTestPackOrdered(t, []struct{ Name, Data string }{{"a", "alpha"}})
@@ -326,7 +316,7 @@ func testPackfileStoreLookupStats(t *testing.T, parsed bool) {
 		data := packs[packID]
 		return NewPackReader(packID, size, &bytesTransport{data: data}), nil
 	}
-	store := NewPackfileStore(opener, newMemIndexCache(), &Config{ParsedIndex: &parsed, IndexByteLimit: 1})
+	store := NewPackfileStore(opener, newMemIndexCache(), &Config{IndexByteLimit: 1})
 
 	// Publish the negative candidate ahead of the target pack.
 	store.UpdateManifest([]*packfile.PackfileEntry{

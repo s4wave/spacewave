@@ -32,9 +32,6 @@ type residentBudget struct {
 	indexLimit atomic.Int64
 	// indexUsed is the index bytes charged by every reader.
 	indexUsed atomic.Int64
-	// parsedIndex makes readers load parsed indexes instead of searching the
-	// raw index tail in place. It applies to indexes loaded after it changes.
-	parsedIndex atomic.Bool
 	// shared, when set, is the process-wide read-cache budget this budget
 	// draws on. It decides what to evict, so limit and indexLimit no longer
 	// apply and reclaim defers to it.
@@ -58,15 +55,10 @@ type residentBudget struct {
 
 // newResidentBudget builds the store's resident-memory policy before any read.
 func newResidentBudget(conf Config) *residentBudget {
-	// Resolve local limits and the process default for index layout.
+	// Resolve the local limits.
 	b := &residentBudget{}
 	b.limit.Store(cmp.Or(conf.RangeCacheMaxBytes, defaultResidentBudget))
 	b.indexLimit.Store(cmp.Or(conf.IndexByteLimit, defaultIndexBudget))
-	parsed := parsedIndexDefault
-	if conf.ParsedIndex != nil {
-		parsed = *conf.ParsedIndex
-	}
-	b.parsedIndex.Store(parsed)
 
 	// Register encoded bytes with the shared cache when it owns eviction.
 	if shared := conf.ReadCacheBudget; shared != nil {
