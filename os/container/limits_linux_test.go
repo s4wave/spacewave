@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 	"golang.org/x/sys/unix"
 )
@@ -56,6 +57,9 @@ func TestLimitsHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = io.Copy(io.Discard, conn)
+	case "write":
+		// Write a file whose server never answers.
+		_ = os.WriteFile("/work/a.txt", []byte("x"), 0o600)
 	case "hold":
 		// Hold memory the kernel must free as this process dies, report
 		// readiness, then block until the test closes stdin or kills it.
@@ -275,6 +279,141 @@ func TestWaitCgroupEmptyWakes(t *testing.T) {
 	}
 }
 
+// shareHelper returns a directory that holds this test binary as helper.
+func shareHelper(t *testing.T) string {
+	// Copy the binary.
+	t.Helper()
+	host := t.TempDir()
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(host, "helper"), self, 0o700); err != nil { //nolint:gosec // an executable
+		t.Fatal(err)
+	}
+	return host
+}
+
+// newImageRoot returns an image root whose /tmp is a symlink to its own /etc.
+func newImageRoot(t *testing.T) unixfs.FSCursor {
+	// Write the image.
+	t.Helper()
+	var image bytes.Buffer
+	tw := tar.NewWriter(&image)
+	for _, hdr := range []*tar.Header{
+		{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "tmp", Typeflag: tar.TypeSymlink, Linkname: "/etc", Mode: 0o777},
+	} {
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Serve it.
+	root, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(image.Bytes()), int64(image.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// stuckCursor serves a tree whose writes never finish.
+type stuckCursor struct {
+	unixfs.FSCursor
+	// writing is called by each write.
+	writing func()
+}
+
+// GetProxyCursor returns the wrapped proxy.
+func (c *stuckCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, error) {
+	proxy, err := c.FSCursor.GetProxyCursor(ctx)
+	if proxy == nil || err != nil {
+		return nil, err
+	}
+	return &stuckCursor{FSCursor: proxy, writing: c.writing}, nil
+}
+
+// GetCursorOps returns the wrapped operations.
+func (c *stuckCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, error) {
+	ops, err := c.FSCursor.GetCursorOps(ctx)
+	if ops == nil || err != nil {
+		return nil, err
+	}
+	return &stuckOps{FSCursorOps: ops, writing: c.writing}, nil
+}
+
+// stuckOps are the operations of a stuckCursor.
+type stuckOps struct {
+	unixfs.FSCursorOps
+	// writing is called by each write.
+	writing func()
+}
+
+// Lookup returns the wrapped child.
+func (o *stuckOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor, error) {
+	child, err := o.FSCursorOps.Lookup(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return &stuckCursor{FSCursor: child, writing: o.writing}, nil
+}
+
+// GetOptimalWriteSize has every write reach WriteAt.
+func (o *stuckOps) GetOptimalWriteSize(context.Context) (int64, error) { return 0, nil }
+
+// WriteAt waits until the server gives up.
+func (o *stuckOps) WriteAt(ctx context.Context, _ int64, _ []byte, _ time.Time) error {
+	o.writing()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// TestStopWithStuckServer stops a container while a program waits for a write
+// that the server of its mount never answers. A killed program keeps waiting for
+// such a write, so only disconnecting the mount ends the container. It needs
+// /dev/s4fs and takes as long as that limit.
+func TestStopWithStuckServer(t *testing.T) {
+	// Serve a tree whose first write asks for the stop.
+	if _, err := os.Stat("/dev/s4fs"); err != nil {
+		t.Skip(err)
+	}
+	work, _, err := NewWritableRootCursor(newImageRoot(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer work.Release()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	// Write to it.
+	spec := &ContainerSpec{
+		Name:       "stuck",
+		Image:      "test://empty",
+		Entrypoint: []string{"/host/helper", "-test.run=^TestLimitsHelper$"},
+		Env:        []string{limitsHelperEnv + "=write"},
+		Mounts: []MountSpec{
+			{Source: shareHelper(t), Target: "/host"},
+			{Cursor: &stuckCursor{FSCursor: work, writing: stop}, Target: "/work"},
+		},
+	}
+	start := time.Now()
+	res, err := RunInNamespaceWithOptions(ctx, spec, newImageRoot(t), nil, filepath.Join(t.TempDir(), "root"))
+	if ctx.Err() == nil {
+		t.Fatalf("the program ended before its write: %v, output: %s", err, res.Output)
+	}
+
+	// Require the program and the mounts to be gone.
+	if c := res.Cleanup; !c.RuntimeStopped || !c.UnmountedRoot || c.Error != "" {
+		t.Fatalf("cleanup = %+v", c)
+	}
+	if took := time.Since(start); took > stopStall+20*time.Second {
+		t.Fatalf("the stop took %s", took)
+	}
+}
+
 // TestRunInNamespaceLimits runs whole containers over s4fs with limits and a
 // tmpfs, and verifies that one that exits, one that runs out of memory and one
 // that is cancelled each leave no mount and no cgroup. It needs /dev/s4fs and
@@ -289,15 +428,7 @@ func TestRunInNamespaceLimits(t *testing.T) {
 	}
 
 	// Share this test binary with the containers.
-	host := t.TempDir()
-	self, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(host, "helper"), self, 0o700); err != nil { //nolint:gosec // an executable
-		t.Fatal(err)
-	}
-
+	host := shareHelper(t)
 	for _, tc := range []struct {
 		// mode is the TestLimitsHelper workload.
 		mode string
@@ -309,25 +440,6 @@ func TestRunInNamespaceLimits(t *testing.T) {
 		{"wait", "signal: killed"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			// Serve an image root whose /tmp is a symlink to its own /etc.
-			var image bytes.Buffer
-			tw := tar.NewWriter(&image)
-			for _, hdr := range []*tar.Header{
-				{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755},
-				{Name: "tmp", Typeflag: tar.TypeSymlink, Linkname: "/etc", Mode: 0o777},
-			} {
-				if err := tw.WriteHeader(hdr); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := tw.Close(); err != nil {
-				t.Fatal(err)
-			}
-			root, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(image.Bytes()), int64(image.Len()))
-			if err != nil {
-				t.Fatal(err)
-			}
-
 			// Cancel the run once the waiting workload is up.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
@@ -357,7 +469,7 @@ func TestRunInNamespaceLimits(t *testing.T) {
 				MilliCPU:    1000,
 				MemoryBytes: 128 << 20,
 			}
-			res, err := RunInNamespaceWithOptions(ctx, spec, root, nil, filepath.Join(t.TempDir(), "root"))
+			res, err := RunInNamespaceWithOptions(ctx, spec, newImageRoot(t), nil, filepath.Join(t.TempDir(), "root"))
 			got := ""
 			if err != nil {
 				got = err.Error()

@@ -39,8 +39,3 @@ func cpuMax(milliCPU uint64) string {
 	quota := min(milliCPU, cgroupMaxCPUQuotaUsec/usecPerMilliCPU) * usecPerMilliCPU
 	return strconv.FormatUint(max(quota, cgroupMinCPUQuotaUsec), 10) + " " + strconv.Itoa(cgroupCPUPeriodUsec)
 }
-
-// cgroupName maps a container name to one path element.
-func cgroupName(name string) string {
-	return strings.NewReplacer("/", "_", "\x00", "_").Replace(name)
-}

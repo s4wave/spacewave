@@ -139,8 +139,12 @@ func runInPrivateNamespace(
 		ownedOverlay = overlayRoot
 	}
 
-	// Mount the root over its own /dev/s4fs channel.
-	root, err := mountS4fs(ctx, effectiveRoot, mountDir, spec.ReadOnlyRoot)
+	// Mount the root over its own /dev/s4fs channel. A server that stops
+	// answering must not keep a stopped container alive.
+	guard := &stopGuard{limit: stopStall}
+	defer guard.release()
+	defer context.AfterFunc(ctx, guard.arm)()
+	root, err := mountS4fs(ctx, guard, effectiveRoot, mountDir, spec.ReadOnlyRoot)
 	if err != nil {
 		if ownedOverlay != nil {
 			ownedOverlay.Release()
@@ -153,6 +157,9 @@ func runInPrivateNamespace(
 	// so kernel waiters drain cleanly.
 	var inner []innerMount
 	defer func() {
+		// Bound the wait for the servers from here on.
+		guard.arm()
+
 		// Unmount the inner mounts in reverse order.
 		for _, m := range slices.Backward(inner) {
 			if err := m.unmount(); err != nil {
@@ -193,7 +200,7 @@ func runInPrivateNamespace(
 			continue
 		}
 		if m.Cursor != nil {
-			mount, err := mountCursorTarget(ctx, m.Cursor, mountDir, m.Target, m.ReadOnly)
+			mount, err := mountCursorTarget(ctx, guard, m.Cursor, mountDir, m.Target, m.ReadOnly)
 			if err != nil {
 				return res, err
 			}
@@ -298,6 +305,14 @@ func runInPrivateNamespace(
 	return res, nil
 }
 
+// addError records one teardown error.
+func (c *ExecCleanup) addError(msg string) {
+	if c.Error != "" {
+		c.Error += "; "
+	}
+	c.Error += msg
+}
+
 // bindAttrs returns the MOUNT_ATTR flags m asks for.
 func bindAttrs(m *MountSpec) uint64 {
 	// Translate each option of a bind mount.
@@ -351,8 +366,8 @@ func bindMountTarget(source, root, target string, attrs uint64) (innerMount, err
 }
 
 // mountCursorTarget prepares target inside root as a directory and mounts cursor
-// on it over a dedicated /dev/s4fs channel.
-func mountCursorTarget(ctx context.Context, cursor unixfs.FSCursor, root, target string, readOnly bool) (innerMount, error) {
+// on it over a dedicated /dev/s4fs channel, which guard watches.
+func mountCursorTarget(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, root, target string, readOnly bool) (innerMount, error) {
 	// Resolve the mountpoint inside the root.
 	at, err := openRootTarget(root, target, true)
 	if err != nil {
@@ -361,7 +376,7 @@ func mountCursorTarget(ctx context.Context, cursor unixfs.FSCursor, root, target
 	defer at.close()
 
 	// Mount on the resolved inode and unmount by its resolved path.
-	sm, err := mountS4fs(ctx, cursor, at.fdPath(), readOnly)
+	sm, err := mountS4fs(ctx, guard, cursor, at.fdPath(), readOnly)
 	if err != nil {
 		return innerMount{}, err
 	}
@@ -424,14 +439,16 @@ type s4fsMount struct {
 }
 
 // mountS4fs opens a non-blocking /dev/s4fs channel, mounts it at target, and
-// serves cursor on it until unmount. The cursor stays owned by the caller.
-func mountS4fs(ctx context.Context, cursor unixfs.FSCursor, target string, readOnly bool) (*s4fsMount, error) {
+// serves cursor on it until unmount or until guard disconnects it. The cursor
+// stays owned by the caller.
+func mountS4fs(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, target string, readOnly bool) (*s4fsMount, error) {
 	// Start the userspace server with the requested read/write mode.
 	srv, err := unixfs_s4fs.NewServer(cursor, 4)
 	if err != nil {
 		return nil, err
 	}
 	srv.SetReadOnly(readOnly)
+	srv.OnFinished(guard.progress)
 	dev, err := os.OpenFile("/dev/s4fs", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
 		srv.Close()
@@ -453,6 +470,7 @@ func mountS4fs(ctx context.Context, cursor unixfs.FSCursor, target string, readO
 	// Serve the channel until unmount cancels it.
 	srvCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m := &s4fsMount{target: target, dev: dev, srv: srv, cancel: cancel, done: make(chan struct{})}
+	guard.add(m.disconnect)
 	go func() {
 		defer close(m.done)
 		if err := unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv); err != nil {
@@ -462,13 +480,19 @@ func mountS4fs(ctx context.Context, cursor unixfs.FSCursor, target string, readO
 	return m, nil
 }
 
+// disconnect stops serving the mount. Requests that still wait, and any later
+// one, fail.
+func (m *s4fsMount) disconnect() {
+	m.cancel()
+	_ = m.dev.Close()
+}
+
 // unmount detaches the mount before closing its channel, drains the serve
 // loop, and releases the server. It returns the unmount error, if any.
 func (m *s4fsMount) unmount() error {
 	// Detach first so no new kernel requests arrive, then stop serving.
 	err := unix.Unmount(m.target, unix.UMOUNT_NOFOLLOW)
-	m.cancel()
-	_ = m.dev.Close()
+	m.disconnect()
 	<-m.done
 	m.srv.Close()
 	return err

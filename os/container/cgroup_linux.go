@@ -175,6 +175,11 @@ func waitCgroupEmpty(path string, timeout time.Duration) error {
 	}
 }
 
+// cgroupName maps a container name to one path element.
+func cgroupName(name string) string {
+	return strings.NewReplacer("/", "_", "\x00", "_").Replace(name)
+}
+
 // delegateCgroupControllers creates parent and gives the children of every
 // cgroup from the root down to it the cpu and memory controllers.
 func delegateCgroupControllers(parent string) error {

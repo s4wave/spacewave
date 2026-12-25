@@ -37,6 +37,8 @@ type Server struct {
 	// the files it moves new nodes. A write buffered on an old node would be lost,
 	// and an open handle of a replaced file would lead to the new one.
 	moves sync.RWMutex
+	// finished is told of every request that ends, or nil.
+	finished func()
 }
 
 // NewServer constructs an s4fs userspace server over root with workers
@@ -88,6 +90,12 @@ func (s *Server) BumpGeneration() uint64 {
 // read-only (true, for frozen system roots).
 func (s *Server) SetReadOnly(ro bool) {
 	s.readOnly.Store(ro)
+}
+
+// OnFinished sets fn as the function told of every request that ends. Set it
+// before serving. Requests run at the same time, and so may fn.
+func (s *Server) OnFinished(fn func()) {
+	s.finished = fn
 }
 
 // SyncGeneration advances the server generation to gen when gen is newer,
@@ -164,6 +172,9 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	}
 
 	// Run the operation. Only ErrOK replies are cacheable.
+	if s.finished != nil {
+		defer s.finished()
+	}
 	var resp Response
 	var err error
 	if req.Op == OpRename {

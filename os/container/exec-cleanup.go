@@ -17,11 +17,3 @@ type ExecCleanup struct {
 	// call tries again and returns nil once the cgroup is gone.
 	RemoveCgroup func() error
 }
-
-// addError records one teardown error.
-func (c *ExecCleanup) addError(msg string) {
-	if c.Error != "" {
-		c.Error += "; "
-	}
-	c.Error += msg
-}
