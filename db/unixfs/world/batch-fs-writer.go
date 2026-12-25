@@ -2,6 +2,7 @@ package unixfs_world
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"io/fs"
@@ -99,6 +100,8 @@ type BatchFSWriter struct {
 	// pending maps a joined parent-path key to accumulated entries under
 	// that parent. The key encoding is produced by joinPathKey.
 	pending map[string]*pendingDir
+	// pendingEntries counts the entries in pending.
+	pendingEntries int
 	// expects are the files Commit checks before it merges anything.
 	expects []fileExpect
 	// wants are the full paths of the files Versions reports, in WantVersion
@@ -268,8 +271,7 @@ func (b *BatchFSWriter) queueFile(
 	replace bool,
 ) {
 	// Queue the file metadata under its parent.
-	pd := b.pendingDirFor(parentPath)
-	pd.entries = append(pd.entries, pendingEntry{
+	b.addPending(parentPath, pendingEntry{
 		name:        name,
 		nodeType:    nodeType,
 		permissions: permissions.Perm(),
@@ -280,7 +282,7 @@ func (b *BatchFSWriter) queueFile(
 	})
 
 	// Record the pending directory and entry counts after accepting the file.
-	pendingDirs, pendingEntries := b.pendingMetricCounts()
+	pendingDirs, pendingEntries := len(b.pending), b.pendingEntries
 	b.recordBatchFSWriterMetric(ctx, BatchFSWriterMetric{
 		Stage:          "ingest-file-complete",
 		Bytes:          dataLen,
@@ -441,8 +443,7 @@ func (b *BatchFSWriter) AddDir(
 
 	// Record the dir as a child entry under its parent so the parent merge
 	// sees it at Commit time.
-	parentPd := b.pendingDirFor(parentPath)
-	parentPd.entries = append(parentPd.entries, pendingEntry{
+	b.addPending(parentPath, pendingEntry{
 		name:        name,
 		nodeType:    unixfs_block.NodeType_NodeType_DIRECTORY,
 		permissions: permissions.Perm(),
@@ -453,10 +454,7 @@ func (b *BatchFSWriter) AddDir(
 	// subsequent child entry lands under an explicitly declared dir,
 	// guarding against intermediate parents that never had an explicit
 	// AddDir.
-	childPath := make([]string, 0, len(parentPath)+1)
-	childPath = append(childPath, parentPath...)
-	childPath = append(childPath, name)
-	b.pendingDirFor(childPath)
+	b.pendingDirFor(append(slices.Clone(parentPath), name))
 	return nil
 }
 
@@ -474,8 +472,7 @@ func (b *BatchFSWriter) Remove(parentPath []string, name string) error {
 	}
 
 	// Queue the removal under its parent directory.
-	pd := b.pendingDirFor(parentPath)
-	pd.entries = append(pd.entries, pendingEntry{name: name, remove: true})
+	b.addPending(parentPath, pendingEntry{name: name, remove: true})
 	return nil
 }
 
@@ -498,8 +495,7 @@ func (b *BatchFSWriter) AddSymlink(
 
 	// Queue the symlink target and metadata under its parent directory.
 	sym := unixfs_block.NewFSSymlink(unixfs_block.NewFSPath(target, targetIsAbsolute))
-	pd := b.pendingDirFor(parentPath)
-	pd.entries = append(pd.entries, pendingEntry{
+	b.addPending(parentPath, pendingEntry{
 		name:     name,
 		nodeType: unixfs_block.NodeType_NodeType_SYMLINK,
 		// Symlink perms are not carried in the op (see FsSymlinkOp).
@@ -544,7 +540,7 @@ func (b *BatchFSWriter) Commit(ctx context.Context) error {
 	}
 
 	// Record the pending directory and entry counts before committing the tree.
-	pendingDirs, pendingEntries := b.pendingMetricCounts()
+	pendingDirs, pendingEntries := len(b.pending), b.pendingEntries
 	b.recordBatchFSWriterMetric(ctx, BatchFSWriterMetric{
 		Stage:          "commit-start",
 		PendingDirs:    pendingDirs,
@@ -642,19 +638,11 @@ func (b *BatchFSWriter) sortedPendingDirs() []*pendingDir {
 	for _, pd := range b.pending {
 		dirs = append(dirs, pd)
 	}
-	slices.SortStableFunc(dirs, func(a, b *pendingDir) int {
-		if len(a.parentPath) != len(b.parentPath) {
-			return len(a.parentPath) - len(b.parentPath)
-		}
-		for k := range a.parentPath {
-			if a.parentPath[k] < b.parentPath[k] {
-				return -1
-			}
-			if a.parentPath[k] > b.parentPath[k] {
-				return 1
-			}
-		}
-		return 0
+	slices.SortFunc(dirs, func(a, b *pendingDir) int {
+		return cmp.Or(
+			cmp.Compare(len(a.parentPath), len(b.parentPath)),
+			slices.Compare(a.parentPath, b.parentPath),
+		)
 	})
 	return dirs
 }
@@ -663,45 +651,55 @@ func (b *BatchFSWriter) sortedPendingDirs() []*pendingDir {
 // pd.parentPath. Does not recurse. Each pending child whose own accumulated
 // entries live in another pendingDir is handled in a separate mergePendingDir
 // invocation.
+//
+// Directories merge in ascending depth, so while pd merges resolvedDirs holds
+// no directory below pd's children. An entry that replaces a child therefore
+// forgets that one directory, at a cost independent of how many are resolved.
 func (b *BatchFSWriter) mergePendingDir(
 	ctx context.Context,
 	root *unixfs_block.FSTree,
 	resolvedDirs map[string]*unixfs_block.FSTree,
 	pd *pendingDir,
 ) error {
-	dir := root
-	if len(pd.parentPath) != 0 {
-		key := joinPathKey(pd.parentPath)
-		dir = resolvedDirs[key]
-		if dir == nil {
-			var err error
-			dir, _, err = unixfs_block.LookupFSTreePath(root, pd.parentPath)
-			if err != nil {
-				return errors.Wrapf(
-					err,
-					"batch writer parent path %q not present in fs and not declared via AddDir",
-					strings.Join(pd.parentPath, "/"),
-				)
-			}
-			resolvedDirs[key] = dir
+	// Resolve the directory, which an earlier merge may have created.
+	key := joinPathKey(pd.parentPath)
+	dir := resolvedDirs[key]
+	if dir == nil {
+		var err error
+		dir, _, err = unixfs_block.LookupFSTreePath(root, pd.parentPath)
+		if err != nil {
+			return errors.Wrapf(
+				err,
+				"batch writer parent path %q not present in fs and not declared via AddDir",
+				strings.Join(pd.parentPath, "/"),
+			)
 		}
+		resolvedDirs[key] = dir
 	}
 
+	// Apply the entries in the order the batch recorded them.
+	prefix := key
+	if len(pd.parentPath) != 0 {
+		prefix += "\x00"
+	}
 	for i := range pd.entries {
+		// Forget the directory an entry other than a directory replaces.
 		e := &pd.entries[i]
+		childKey := prefix + e.name
+		if e.remove || e.nodeType != unixfs_block.NodeType_NodeType_DIRECTORY {
+			delete(resolvedDirs, childKey)
+		}
+
+		// Pass nil ts to Remove so the parent keeps its ModTime, as a replaced
+		// file does.
 		if e.remove {
-			// Remove the entry and forget the directories resolved under it.
-			// Pass nil ts so the parent keeps its ModTime, as a replaced file
-			// does.
-			childPath := make([]string, 0, len(pd.parentPath)+1)
-			childPath = append(childPath, pd.parentPath...)
-			childPath = append(childPath, e.name)
-			deleteResolvedDirSubtree(resolvedDirs, childPath)
 			if _, err := dir.Remove([]string{e.name}, nil); err != nil {
 				return err
 			}
 			continue
 		}
+
+		// Merge the entry over whatever the directory holds under its name.
 		switch e.nodeType {
 		case unixfs_block.NodeType_NodeType_DIRECTORY:
 			// Mkdir is idempotent: an existing dir with the same name
@@ -710,53 +708,14 @@ func (b *BatchFSWriter) mergePendingDir(
 			if err != nil {
 				return err
 			}
-			if child := children[e.name]; child != nil {
-				childPath := make([]string, 0, len(pd.parentPath)+1)
-				childPath = append(childPath, pd.parentPath...)
-				childPath = append(childPath, e.name)
-				resolvedDirs[joinPathKey(childPath)] = child
-			}
+			resolvedDirs[childKey] = children[e.name]
 		case unixfs_block.NodeType_NodeType_FILE:
-			existing, err := dir.Lookup(e.name)
-			if err != nil {
-				return err
-			}
-			childPath := make([]string, 0, len(pd.parentPath)+1)
-			childPath = append(childPath, pd.parentPath...)
-			childPath = append(childPath, e.name)
-			if existing != nil && existing.GetNodeType() == unixfs_block.NodeType_NodeType_FILE && !e.replace {
-				// syncExistingFile rewrites content while preserving the
-				// inode. A successful overwrite must not end the merge:
-				// entries recorded after it in the same batch still apply.
-				if err := b.syncExistingFile(ctx, root, childPath, e); err != nil {
-					return err
-				}
-				continue
-			}
-			if existing != nil {
-				// Pass nil ts so Remove does not bump the parent
-				// directory's ModTime. The per-op path leaves the parent
-				// untouched on a file-content overwrite (billy OpenFile +
-				// Write path), and the batch commit must produce a root ref
-				// byte-identical to that per-op path.
-				deleteResolvedDirSubtree(resolvedDirs, childPath)
-				if _, err := dir.Remove([]string{e.name}, nil); err != nil {
-					return err
-				}
-			}
-			if _, err := dir.Mknod(e.name, e.nodeType, nil, e.permissions, e.ts); err != nil {
-				return err
-			}
-			if err := writeEntryContents(ctx, root, childPath, e, true); err != nil {
+			if err := mergeFile(ctx, dir, e); err != nil {
 				return err
 			}
 		case unixfs_block.NodeType_NodeType_SYMLINK:
 			// Symlink(checkExist=false) already replaces an existing
 			// dirent in-place, preserving sort order.
-			childPath := make([]string, 0, len(pd.parentPath)+1)
-			childPath = append(childPath, pd.parentPath...)
-			childPath = append(childPath, e.name)
-			deleteResolvedDirSubtree(resolvedDirs, childPath)
 			if _, err := dir.Symlink(false, e.name, e.symlink, e.ts); err != nil {
 				return err
 			}
@@ -767,13 +726,35 @@ func (b *BatchFSWriter) mergePendingDir(
 	return nil
 }
 
-func deleteResolvedDirSubtree(resolvedDirs map[string]*unixfs_block.FSTree, path []string) {
-	key := joinPathKey(path)
-	for resolvedPath := range resolvedDirs {
-		if resolvedPath == key || strings.HasPrefix(resolvedPath, key+"\x00") {
-			delete(resolvedDirs, resolvedPath)
+// mergeFile merges the FILE entry e into dir. An existing file keeps its inode
+// unless e replaces it, and an entry of another type is always replaced.
+func mergeFile(ctx context.Context, dir *unixfs_block.FSTree, e *pendingEntry) error {
+	// Rewrite the content of an existing file.
+	existing, err := dir.Lookup(e.name)
+	if err != nil {
+		return err
+	}
+	if existing.GetNodeType() == unixfs_block.NodeType_NodeType_FILE && !e.replace {
+		return syncExistingFile(ctx, dir, e)
+	}
+
+	// Remove the entry the file replaces. Pass nil ts so Remove does not bump
+	// the parent directory's ModTime. The per-op path leaves the parent
+	// untouched on a file-content overwrite (billy OpenFile + Write path), and
+	// the batch commit must produce a root ref byte-identical to that per-op
+	// path.
+	if existing != nil {
+		if _, err := dir.Remove([]string{e.name}, nil); err != nil {
+			return err
 		}
 	}
+
+	// Create the file with its contents.
+	node, err := dir.Mknod(e.name, e.nodeType, nil, e.permissions, e.ts)
+	if err != nil {
+		return err
+	}
+	return writeEntryContents(ctx, node, e, true)
 }
 
 // syncExistingFile replays the existing-file overwrite semantics used by the
@@ -781,14 +762,9 @@ func deleteResolvedDirSubtree(resolvedDirs map[string]*unixfs_block.FSTree, path
 // only mismatching chunks. The overwrite preserves the inode and its
 // history-sensitive file layout instead of recreating a fresh one-shot file
 // node.
-func (b *BatchFSWriter) syncExistingFile(
-	ctx context.Context,
-	root *unixfs_block.FSTree,
-	path []string,
-	e *pendingEntry,
-) error {
+func syncExistingFile(ctx context.Context, dir *unixfs_block.FSTree, e *pendingEntry) error {
 	// Resolve the destination file before opening the incoming blob.
-	node, _, err := unixfs_block.LookupFSTreePath(root, path)
+	node, _, err := dir.LookupFollowDirent(e.name)
 	if err != nil {
 		return err
 	}
@@ -810,18 +786,14 @@ func (b *BatchFSWriter) syncExistingFile(
 	}
 
 	// Match the existing file length to the incoming blob before comparing content.
-	if err := unixfs_block.TruncateFile(ctx, root, path, srcSize, e.ts); err != nil {
+	if err := node.TruncateFile(ctx, srcSize, e.ts); err != nil {
 		return err
 	}
 	if srcSize == 0 {
 		return nil
 	}
 
-	// Re-resolve the file after truncation and short-circuit identical blobs.
-	node, _, err = unixfs_block.LookupFSTreePath(root, path)
-	if err != nil {
-		return err
-	}
+	// Keep a file that already holds the incoming blob.
 	if !e.blobRef.GetEmpty() && node.FileMatchesBlob(e.blobRef) {
 		return nil
 	}
@@ -874,7 +846,7 @@ func (b *BatchFSWriter) syncExistingFile(
 		if !bytes.Equal(readChunk[:len(compareChunk)], compareChunk) {
 			_ = fh.Close()
 			closed = true
-			return writeEntryContents(ctx, root, path, e, false)
+			return writeEntryContents(ctx, node, e, false)
 		}
 
 		// Advance the comparison until the incoming blob reaches EOF.
@@ -887,15 +859,15 @@ func (b *BatchFSWriter) syncExistingFile(
 }
 
 // writeEntryContents writes the contents of the FILE entry e at the start of
-// the file at path: its held bytes, or its blob as a range of the file.
+// the file node: its held bytes, or its blob as a range of the file.
 // forceUseBlob keeps the blob as its own range instead of merging it with the
 // range before it.
-func writeEntryContents(ctx context.Context, root *unixfs_block.FSTree, path []string, e *pendingEntry, forceUseBlob bool) error {
+func writeEntryContents(ctx context.Context, node *unixfs_block.FSTree, e *pendingEntry, forceUseBlob bool) error {
 	switch {
 	case e.data != nil:
-		return unixfs_block.WriteAt(ctx, root, nil, path, 0, int64(len(e.data)), bytes.NewReader(e.data), e.ts)
+		return node.WriteAt(ctx, nil, 0, int64(len(e.data)), bytes.NewReader(e.data), e.ts)
 	case !e.blobRef.GetEmpty():
-		return unixfs_block.WriteBlob(ctx, root, path, 0, e.blobRef, false, forceUseBlob, e.ts)
+		return node.WriteBlob(ctx, 0, e.blobRef, false, forceUseBlob, e.ts)
 	}
 	return nil
 }
@@ -907,7 +879,7 @@ func writeEntryContents(ctx context.Context, root *unixfs_block.FSTree, path []s
 // are released with the writer's stage for block-store GC to reclaim.
 func (b *BatchFSWriter) Release() {
 	// Discard the pending entries and storage, then record the released batch.
-	pendingDirs, pendingEntries := b.pendingMetricCounts()
+	pendingDirs, pendingEntries := len(b.pending), b.pendingEntries
 	b.released = true
 	b.pending = nil
 	b.releaseStorage()
@@ -959,11 +931,15 @@ func (b *BatchFSWriter) pendingDirFor(parentPath []string) *pendingDir {
 	return pd
 }
 
+// addPending queues e under parentPath.
+func (b *BatchFSWriter) addPending(parentPath []string, e pendingEntry) {
+	pd := b.pendingDirFor(parentPath)
+	pd.entries = append(pd.entries, e)
+	b.pendingEntries++
+}
+
 // joinPathKey produces a stable map key from a path slice. The 0x00 byte is
 // forbidden in FS path components, so it is safe as a separator.
 func joinPathKey(path []string) string {
-	if len(path) == 0 {
-		return ""
-	}
 	return strings.Join(path, "\x00")
 }

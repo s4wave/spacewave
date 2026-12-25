@@ -56,11 +56,3 @@ func (b *BatchFSWriter) recordBatchFSWriterMetric(ctx context.Context, metric Ba
 		recorder.RecordBatchFSWriterMetric(metric)
 	}
 }
-
-func (b *BatchFSWriter) pendingMetricCounts() (int, int) {
-	entries := 0
-	for _, pd := range b.pending {
-		entries += len(pd.entries)
-	}
-	return len(b.pending), entries
-}
