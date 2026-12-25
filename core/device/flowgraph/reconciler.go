@@ -397,7 +397,7 @@ func (r *Reconciler) setHeld(held bool) {
 // project writes the state of each reported node and daemon-authored fill
 // readiness into the Device object, replacing Flowgraph node capabilities while
 // preserving every other capability and status field. It opens a write
-// transaction only when the Device differs.
+// transaction only when the Device differs, and none for a retired Device.
 func (r *Reconciler) project(ctx context.Context, reports []*nodeReport) error {
 	// Compare against the current Device first, since most wakes change nothing.
 	policy := r.policy.Snapshot()
@@ -405,6 +405,13 @@ func (r *Reconciler) project(ctx context.Context, reports []*nodeReport) error {
 	if err != nil {
 		return err
 	}
+
+	// Leave a retired Device's record alone.
+	if current.GetSetupState() == s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_REVOKED {
+		return nil
+	}
+
+	// Stop when the record already says all of it.
 	wantCaps := r.nextCapabilities(current, reports)
 	wantReadiness := r.nextFillReadiness(policy, current, activeDepth)
 	if slices.EqualFunc(wantCaps, current.GetCapabilities(), (*s4wave_device.DeviceCapability).EqualVT) &&

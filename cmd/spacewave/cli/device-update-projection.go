@@ -271,6 +271,11 @@ func projectDeviceUpdate(
 		return errors.New("device object peer_id does not match setup state")
 	}
 
+	// A retired Device's record is history, so it takes no update.
+	if existing.GetSetupState() == s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_REVOKED {
+		return nil
+	}
+
 	// Project the update onto the Device.
 	next, changed, err := projectUpdateOntoDevice(existing, update, now)
 	if err != nil || !changed {

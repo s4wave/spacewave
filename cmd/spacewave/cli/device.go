@@ -1185,12 +1185,16 @@ func (c *sdkClient) upsertLinkedDeviceObject(
 	return upsertLinkedDeviceObjectInWorld(ctx, engine, record.deviceObject(time.Now()), onBlocked)
 }
 
+// errDeviceRetired means the Space's owner retired this Device. The record
+// stays retired until the owner removes it.
+var errDeviceRetired = errors.New("the Space's owner retired this Device: the owner must remove its record with device retire --purge before it can enroll again")
+
 // upsertLinkedDeviceObjectInWorld replays the Device projection from a fresh
 // World snapshot when another writer advances the SharedObject root. When
 // onBlocked is set, every other failed write is reported and retried once the
 // World advances past the revision it was attempted against, such as after a
 // block the replay waits for arrives. Without onBlocked, the function returns
-// the error.
+// the error. It never rewrites a retired record, and returns errDeviceRetired.
 func upsertLinkedDeviceObjectInWorld(
 	ctx context.Context,
 	engine world.Engine,
@@ -1219,6 +1223,9 @@ func upsertLinkedDeviceObjectInWorld(
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if errors.Is(err, errDeviceRetired) {
+			return "", err
 		}
 		if world.IsSuperseded(err) {
 			stale++
@@ -1268,6 +1275,9 @@ func upsertLinkedDeviceObjectAttempt(
 		}
 		if existing != nil && existing.GetPeerId() != "" && existing.GetPeerId() != device.GetPeerId() {
 			return errors.New("existing device object peer_id does not match setup state")
+		}
+		if existing.GetSetupState() == s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_REVOKED {
+			return errDeviceRetired
 		}
 		mergeDeviceObjectState(next, existing)
 		_, _, err = world.AccessObjectState(ctx, existingState, true, func(bcs *block.Cursor) error {

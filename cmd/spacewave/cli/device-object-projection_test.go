@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/coord"
 	"github.com/s4wave/spacewave/db/world"
@@ -75,6 +76,48 @@ func TestDeviceObjectProjectionReappliesStaleWrite(t *testing.T) {
 		t.Fatalf("object key = %q, want %q", key, want)
 	}
 	requireCommittedDevice(t, ctx, tb.Engine, key, record)
+}
+
+// TestDeviceObjectProjectionKeepsRetiredRecord proves that a returning Device
+// does not replace the record its owner retired, even when it would wait for
+// the World to accept other refused writes.
+func TestDeviceObjectProjectionKeepsRetiredRecord(t *testing.T) {
+	// Project a Device and retire its record.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tb := world_testbed.MustDefault(t, ctx)
+	record := &deviceSetupRecord{
+		PeerID:     testDevicePeerID,
+		Label:      "forge",
+		SetupState: deviceSetupStateSessionReady,
+	}
+	key, err := upsertLinkedDeviceObjectInWorld(ctx, tb.Engine, record.deviceObject(time.Now()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := world.ExecTransaction(ctx, tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		_, err := s4wave_device.NewRetireDeviceOp(key, time.Now()).ApplyWorldOp(ctx, nil, ws, "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Project it again as a restarted daemon does.
+	_, err = upsertLinkedDeviceObjectInWorld(ctx, tb.Engine, record.deviceObject(time.Now()), func(error) {})
+	if !errors.Is(err, errDeviceRetired) {
+		t.Fatalf("project retired Device = %v, want errDeviceRetired", err)
+	}
+	var device *s4wave_device.Device
+	if err := world.ExecTransaction(ctx, tb.Engine, false, func(ctx context.Context, ws world.WorldState) error {
+		var err error
+		device, err = world.LookupObjectBody[s4wave_device.Device](ctx, ws, key)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := device.GetSetupState(); got != s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_REVOKED {
+		t.Fatalf("setup state = %v, want REVOKED", got)
+	}
 }
 
 // blockedDeviceEngine refuses writes while blocked, as a World whose replay

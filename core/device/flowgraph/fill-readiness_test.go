@@ -13,6 +13,7 @@ import (
 	"github.com/s4wave/spacewave/db/block/quad"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 )
@@ -202,5 +203,34 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	}
 	if seqAfterDisabled, err := tb.Engine.GetSeqno(ctx); err != nil || seqAfterDisabled != seqDisabled {
 		t.Fatalf("subsequent wake on disabled Device wrote seq %d -> %d (err=%v)", seqDisabled, seqAfterDisabled, err)
+	}
+
+	// Retire the Device while its policy enables fill.
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		Revision:   3,
+		FillPolicy: &device_policy.DeviceFillPolicy{FillEnabled: true, MaxFillQueueDepth: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if err := world.ExecTransaction(ctx, tb.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Type the record, which retiring requires.
+		if err := world_types.SetObjectType(ctx, ws, testSelfKey, s4wave_device.DeviceTypeID); err != nil {
+			return err
+		}
+		_, err := s4wave_device.NewRetireDeviceOp(testSelfKey, now).ApplyWorldOp(ctx, nil, ws, "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Its record then stays as the retirement left it.
+	if err := reconciler.project(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if retired := readDevice(); !retired.GetLastStatus().GetFillReadiness().IsEmpty() {
+		t.Fatalf("projected fill readiness onto a retired Device: %+v", retired.GetLastStatus())
 	}
 }
