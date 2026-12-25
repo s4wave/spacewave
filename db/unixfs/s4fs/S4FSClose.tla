@@ -9,16 +9,19 @@
 \* counts the writes the server accepted and the count known to be stored, and a
 \* close sends a flush only when they differ.
 \*
-\* The server drops a buffered write it cannot store and counts the loss. Its
-\* replies carry the count, also the one that told the kernel of the file. When
-\* the count grows, the kernel records an error that each open file returns once.
+\* The server drops a buffered write it cannot store and counts the loss. It
+\* answers a write that it could neither buffer nor store with an error. All its
+\* replies carry the count, also the one that told the kernel of the file. For an
+\* error, or when the count grows, the kernel records one error, which each open
+\* file returns once.
 \* A program killed in a close leaves without a result, and its flush still runs.
 \*
 \* Every write and outside edit gets the next stamp, so stamps order them.
 \*
 \* Guarantee: when a close returns success, every write made through that open
 \* file is stored, or something newer is, and none of them replaces an outside
-\* edit made after the close. No open file gets an error unless a write was lost.
+\* edit made after the close. The kernel records at most one error for each lost
+\* write.
 \*
 \* The model leaves out writes through a mapping, which the last release of the
 \* file stores, renames, which the server runs while no other request does, and the
@@ -34,12 +37,14 @@ VARIABLES
   sending,  \* stamp of the write under writeback
   wb,       \* step of the writeback
   wbLost,   \* the count of losses in the writeback's reply
+  wbErr,    \* the writeback's reply is an error
   written,  \* writes the server accepted, as the kernel counts them
   stored,   \* the count known to be stored
   known,    \* the count of losses every open file was told of
   errseq,   \* errors the kernel recorded for the file
   buf,      \* stamp the server buffers, 0 when none
   lost,     \* the server's count of losses
+  failed,   \* writes the server answered with an error
   store,    \* stamp of the stored content
   settled,  \* newest write a successful close covers
   older,    \* settled when the last outside edit was made
@@ -49,11 +54,11 @@ VARIABLES
   cap,      \* [Files -> written when the flush was sent]
   got       \* [Files -> the count of losses in the flush's reply]
 
-vars == <<clock, page, dirty, sending, wb, wbLost, written, stored, known,
-          errseq, buf, lost, store, settled, older, pc, wrote, seen, cap, got>>
+vars == <<clock, page, dirty, sending, wb, wbLost, wbErr, written, stored, known,
+          errseq, buf, lost, failed, store, settled, older, pc, wrote, seen, cap, got>>
 
-writeback == <<page, dirty, sending, wb, wbLost, written>>
-server == <<buf, lost, store>>
+writeback == <<page, dirty, sending, wb, wbLost, wbErr, written>>
+server == <<buf, lost, failed, store>>
 history == <<settled, older>>
 files == <<pc, wrote, seen, cap, got>>
 
@@ -66,12 +71,14 @@ Init ==
   /\ sending = 0
   /\ wb = "none"
   /\ wbLost = 0
+  /\ wbErr = FALSE
   /\ written = 0
   /\ stored = 0
   /\ known = 0
   /\ errseq = 0
   /\ buf = 0
   /\ lost = 0
+  /\ failed = 0
   /\ store = 0
   /\ settled = 0
   /\ older = 0
@@ -96,7 +103,7 @@ Write(f) ==
   /\ page' = clock + 1
   /\ dirty' = TRUE
   /\ wrote' = [wrote EXCEPT ![f] = clock + 1]
-  /\ UNCHANGED <<sending, wb, wbLost, written, stored, known, errseq, server, history, pc, seen, cap, got>>
+  /\ UNCHANGED <<sending, wb, wbLost, wbErr, written, stored, known, errseq, server, history, pc, seen, cap, got>>
 
 \* Someone edits the file outside the mount.
 Edit ==
@@ -104,7 +111,7 @@ Edit ==
   /\ clock' = clock + 1
   /\ store' = clock + 1
   /\ older' = settled
-  /\ UNCHANGED <<writeback, stored, known, errseq, buf, lost, settled, files>>
+  /\ UNCHANGED <<writeback, stored, known, errseq, buf, lost, failed, settled, files>>
 
 \* Writeback, started by a close or by the kernel itself.
 Send ==
@@ -113,61 +120,75 @@ Send ==
   /\ dirty' = FALSE
   /\ sending' = page
   /\ wb' = "sent"
-  /\ UNCHANGED <<clock, page, wbLost, written, stored, known, errseq, server, history, files>>
+  /\ UNCHANGED <<clock, page, wbLost, wbErr, written, stored, known, errseq, server, history, files>>
 
-\* The server stores what it buffers before it accepts a write over it. When
-\* that fails, the reply is an error and the new write is not accepted.
+\* The server stores what it buffers before it accepts a write over it.
 Accept ==
   /\ wb = "sent"
   /\ wb' = "accepted"
   /\ buf' = sending
   /\ store' = IF buf # 0 THEN buf ELSE store
   /\ wbLost' = lost
-  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, errseq, lost, history, files>>
+  /\ wbErr' = FALSE
+  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, errseq, lost, failed, history, files>>
 
-Refuse ==
+\* When the server cannot store the old write, it still accepts the new one.
+AcceptOverLoss ==
   /\ wb = "sent"
   /\ buf # 0
-  /\ lost < MaxLost
+  /\ lost + failed < MaxLost
   /\ wb' = "accepted"
-  /\ buf' = 0
+  /\ buf' = sending
   /\ lost' = lost + 1
-  /\ wbLost' = known
-  /\ errseq' = errseq + 1
-  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, store, history, files>>
+  /\ wbLost' = lost + 1
+  /\ wbErr' = FALSE
+  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, errseq, failed, store, history, files>>
 
-\* The kernel takes the count from the reply and counts the write.
+\* A write too large to buffer goes to the store, which can fail. Commit or Lose
+\* came first.
+Refuse ==
+  /\ wb = "sent"
+  /\ buf = 0
+  /\ lost + failed < MaxLost
+  /\ wb' = "accepted"
+  /\ failed' = failed + 1
+  /\ wbLost' = lost
+  /\ wbErr' = TRUE
+  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, errseq, buf, lost, store, history, files>>
+
+\* The kernel records an error and the count from the reply in one step, and then
+\* counts the write.
 NoteWrite ==
   /\ wb = "accepted"
   /\ wb' = "noted"
-  /\ errseq' = IF wbLost > known THEN errseq + 1 ELSE errseq
-  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, written, stored, known, server, history, files>>
+  /\ errseq' = IF wbErr \/ wbLost > known THEN errseq + 1 ELSE errseq
+  /\ known' = Max(known, wbLost)
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, wbErr, written, stored, server, history, files>>
 
 CountWrite ==
   /\ wb = "noted"
   /\ wb' = "counted"
-  /\ known' = Max(known, wbLost)
   /\ written' = written + 1
-  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, stored, errseq, server, history, files>>
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, wbErr, stored, known, errseq, server, history, files>>
 
 EndWriteback ==
   /\ wb = "counted"
   /\ wb' = "none"
-  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, written, stored, known, errseq, server, history, files>>
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, wbErr, written, stored, known, errseq, server, history, files>>
 
 \* The server's idle timer, a closed handle or another program's request.
 Commit ==
   /\ buf # 0
   /\ store' = buf
   /\ buf' = 0
-  /\ UNCHANGED <<clock, writeback, stored, known, errseq, lost, history, files>>
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, lost, failed, history, files>>
 
 Lose ==
   /\ buf # 0
-  /\ lost < MaxLost
+  /\ lost + failed < MaxLost
   /\ buf' = 0
   /\ lost' = lost + 1
-  /\ UNCHANGED <<clock, writeback, stored, known, errseq, store, history, files>>
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, failed, store, history, files>>
 
 CloseBegin(f) ==
   /\ pc[f] = "open"
@@ -200,14 +221,14 @@ FlushNote(f) ==
   /\ pc[f] = "flushed"
   /\ pc' = [pc EXCEPT ![f] = "noted"]
   /\ errseq' = IF got[f] > known THEN errseq + 1 ELSE errseq
-  /\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>
+  /\ known' = Max(known, got[f])
+  /\ UNCHANGED <<clock, writeback, stored, server, history, wrote, seen, cap, got>>
 
 FlushReply(f) ==
   /\ pc[f] = "noted"
   /\ pc' = [pc EXCEPT ![f] = "return"]
-  /\ known' = Max(known, got[f])
   /\ stored' = cap[f]
-  /\ UNCHANGED <<clock, writeback, errseq, server, history, wrote, seen, cap, got>>
+  /\ UNCHANGED <<clock, writeback, known, errseq, server, history, wrote, seen, cap, got>>
 
 \* The close fails when an error was recorded since the file was opened.
 CloseReturn(f) ==
@@ -237,6 +258,7 @@ Next ==
   \/ Edit
   \/ Send
   \/ Accept
+  \/ AcceptOverLoss
   \/ Refuse
   \/ NoteWrite
   \/ CountWrite
@@ -274,7 +296,7 @@ Stored == store >= settled
 \* No write from before a successful close replaces a later outside edit.
 EditKept == older = 0 \/ store > older
 
-\* An error stands for a lost write.
-Honest == errseq > 0 => lost > 0
+\* Each error stands for a lost write of its own.
+Honest == errseq <= lost + failed
 
 ====

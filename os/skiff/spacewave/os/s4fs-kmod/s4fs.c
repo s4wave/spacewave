@@ -149,7 +149,7 @@ struct s4fs_inode {
 	 * The server's count of accepted writes it could not store, as every open
 	 * file of the inode was told. It starts from the reply that made the inode.
 	 */
-	atomic64_t lost;
+	s64 lost;
 	/* The number in chan->changes of the last write or setattr here. */
 	atomic64_t changed;
 	struct inode vfs_inode;
@@ -1175,23 +1175,25 @@ static void s4fs_readahead(struct readahead_control *rac)
 }
 
 /*
- * s4fs_note_lost takes the server's count of the inode's lost writes from a
- * reply. A higher count is an error for every open file, which its next fsync or
- * close returns. Replies can arrive out of order, so a lower one says nothing.
- * S4FSClose.tla models it.
+ * s4fs_note_reply records what a write or store lost: err, the request's own
+ * result, and the server's count of the inode's lost writes from its reply. Any
+ * loss is an error for every open file, which its next fsync or close returns.
+ * The error and the count change together, so no loss is an error twice. Replies
+ * can arrive out of order, so a lower count says nothing. S4FSClose.tla models it.
  */
-static void s4fs_note_lost(struct inode *inode, s64 lost)
+static void s4fs_note_reply(struct inode *inode, s64 lost, int err)
 {
 	struct s4fs_inode *si = S4FS_I(inode);
-	s64 old = atomic64_read(&si->lost);
 
-	if (old >= lost)
-		return;
-
-	/* Record the error first: whoever sees the new count relies on it. */
-	mapping_set_error(inode->i_mapping, -EIO);
-	while (old < lost && !atomic64_try_cmpxchg(&si->lost, &old, lost))
-		;
+	write_seqlock(&si->lock);
+	if (lost > si->lost) {
+		si->lost = lost;
+		if (!err)
+			err = -EIO;
+	}
+	if (err)
+		mapping_set_error(inode->i_mapping, err);
+	write_sequnlock(&si->lock);
 }
 
 /*
@@ -1221,15 +1223,11 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 	 * Count the write before a close waiting for the folios looks at it, also
 	 * after an error: the server may have accepted a write it did not answer.
 	 */
-	if (!err)
-		s4fs_note_lost(inode, call.resp.lost);
+	s4fs_note_reply(inode, call.resp.lost, err);
 	atomic64_inc(&S4FS_I(inode)->written);
 	s4fs_changed(inode);
-	for (i = 0; i < nr; i++) {
-		if (err)
-			mapping_set_error(mapping, err);
+	for (i = 0; i < nr; i++)
 		folio_end_writeback(folios[i]);
-	}
 	return err;
 }
 
@@ -1293,12 +1291,9 @@ static int s4fs_store(struct inode *inode, u32 op)
 	u64 written = atomic64_read(&si->written);
 	int err = s4fs_submit(inode->i_sb, &call);
 
-	if (!err) {
-		s4fs_note_lost(inode, call.resp.lost);
+	s4fs_note_reply(inode, call.resp.lost, err == -EINTR ? 0 : err);
+	if (!err)
 		WRITE_ONCE(si->stored, written);
-	} else if (err != -EINTR) {
-		mapping_set_error(inode->i_mapping, err);
-	}
 	return err;
 }
 
@@ -1610,7 +1605,7 @@ static struct inode *s4fs_iget(struct inode *dir, const struct s4fs_call *call)
 	si->under = resp->parent_version;
 	si->epoch = call->epoch;
 	si->attrs = true;
-	atomic64_set(&si->lost, resp->lost);
+	si->lost = resp->lost;
 	unlock_new_inode(inode);
 	return inode;
 }
@@ -2009,7 +2004,7 @@ static struct inode *s4fs_alloc_inode(struct super_block *sb)
 	si->mixed = false;
 	atomic64_set(&si->written, 0);
 	si->stored = 0;
-	atomic64_set(&si->lost, 0);
+	si->lost = 0;
 	atomic64_set(&si->changed, 0);
 	return &si->vfs_inode;
 }
