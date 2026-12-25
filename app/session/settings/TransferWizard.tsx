@@ -657,6 +657,13 @@ function SelectStep({
         </span>
         <div className="space-y-1.5">
           <RadioOption
+            selected={mode === TransferMode.TransferMode_MIRROR}
+            onSelect={() => onModeChange(TransferMode.TransferMode_MIRROR)}
+            icon={<LuCopy className="size-4" />}
+            label="Copy"
+            description="Copy Spaces and keep both accounts."
+          />
+          <RadioOption
             selected={mode === TransferMode.TransferMode_MERGE}
             onSelect={() => onModeChange(TransferMode.TransferMode_MERGE)}
             icon={<LuMerge className="size-4" />}
@@ -669,13 +676,6 @@ function SelectStep({
             icon={<LuMoveRight className="size-4" />}
             label="Migrate"
             description="Merge between this device and Cloud, and keep the account's key."
-          />
-          <RadioOption
-            selected={mode === TransferMode.TransferMode_MIRROR}
-            onSelect={() => onModeChange(TransferMode.TransferMode_MIRROR)}
-            icon={<LuCopy className="size-4" />}
-            label="Copy"
-            description="Copy Spaces and keep both accounts."
           />
         </div>
       </div>

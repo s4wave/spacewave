@@ -473,11 +473,17 @@ describe('SessionDetails', () => {
 
     it('calls onChangeAccountClick when Change Account button is clicked', () => {
       const onChangeAccountClick = vi.fn()
+      const onCloseClick = vi.fn()
       renderWithContext(
-        <SessionDetails onChangeAccountClick={onChangeAccountClick} />,
+        <SessionDetails
+          onCloseClick={onCloseClick}
+          onChangeAccountClick={onChangeAccountClick}
+        />,
       )
       fireEvent.click(screen.getByRole('button', { name: 'Change Account' }))
       expect(onChangeAccountClick).toHaveBeenCalledTimes(1)
+      // The next account opens on its Spaces, not on this panel.
+      expect(onCloseClick).toHaveBeenCalledTimes(1)
     })
 
     it('confirms before logging out from the header action', () => {

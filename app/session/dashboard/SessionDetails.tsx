@@ -150,7 +150,8 @@ function useSessionLogout({
 }
 
 // useSessionLock locks a PIN-protected session, or returns to the session
-// list when the session has no PIN lock.
+// list when the session has no PIN lock. lock calls onLeave before it opens the
+// list, so the account chosen next does not open on its settings.
 function useSessionLock(
   session: Session | null | undefined,
   sessionIdx: number | null,
@@ -159,8 +160,9 @@ function useSessionLock(
   const navigate = useNavigate()
   const [locking, setLocking] = useState(false)
 
-  const lock = async () => {
+  const lock = async (onLeave: () => void) => {
     if (!isPinMode) {
+      onLeave()
       navigate({ path: '/sessions' })
       return
     }
@@ -171,6 +173,7 @@ function useSessionLock(
     } catch {
       // Session transport may close during lock, but the lock still takes effect.
     }
+    onLeave()
     navigate({ path: '/sessions', replace: true })
   }
 
@@ -246,6 +249,7 @@ export function SessionDetails({
 
   const handleLocalDataDeleted = () => {
     toast.success('Account deleted')
+    handleCloseDetails()
     navigate({ path: '/sessions', replace: true })
   }
 
@@ -290,10 +294,10 @@ export function SessionDetails({
                   showLogout={!isLocal}
                   loggingOut={logout.loggingOut}
                   onChangeAccount={() => {
-                    setDetailsPath('/')
+                    handleCloseDetails()
                     onChangeAccountClick?.()
                   }}
-                  onLock={() => void lock()}
+                  onLock={() => void lock(handleCloseDetails)}
                   onLogout={() => logout.setLogoutOpen(true)}
                 />
               ),

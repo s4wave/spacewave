@@ -246,7 +246,7 @@ function isLocalSession(row: AccountSession): boolean {
 // describeSessionStatus summarizes when a session was last seen, paired, or
 // created.
 function describeSessionStatus(row: AccountSession): string {
-  if (row.currentSession) return 'Current session'
+  if (row.currentSession) return 'In use now'
   if (row.lastSeenAt) return `Last seen ${row.lastSeenAt.toLocaleDateString()}`
   if (isLocalSession(row)) {
     return row.createdAt
