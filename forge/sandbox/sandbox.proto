@@ -156,7 +156,9 @@ message Mount {
   string source = 2;
   // Target is the absolute mountpoint path inside the sandbox.
   string target = 3;
-  // ReadOnly mounts the target read-only when true.
+  // ReadOnly mounts the target read-only when true. The s4fs-ns backend lets the
+  // sandbox write to a read-only cache, because tools fail without that, but
+  // drops the changes when it ends. No other sandbox sees them.
   bool read_only = 4;
   // Cache names the directory when Kind is MOUNT_KIND_CACHE, and is unset for
   // every other kind.
@@ -240,7 +242,9 @@ message S4fsNsBackendConfig {
   // ReadOnlyRoot mounts the root filesystem read-only instead of attaching a
   // writable copy-on-write OverlayFSCursor.
   bool read_only_root = 1;
-  // UnshareUser enables a private Linux user namespace when true.
+  // UnshareUser asks for a private Linux user namespace. The backend refuses it,
+  // because root would then control the sandbox's mounts and could reach the host
+  // through them.
   bool unshare_user = 2;
   // CgroupPath optionally selects the cgroup v2 directory in which the sandbox
   // gets its own child cgroup. It must be below

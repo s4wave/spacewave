@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -18,7 +17,8 @@ import (
 type rootTarget struct {
 	// fd is an O_PATH file of the mountpoint, open until close.
 	fd int
-	// path is the mountpoint's host path without symbolic links.
+	// path is the mountpoint's requested path below the root's path. It can lead
+	// elsewhere, so it is only for messages.
 	path string
 }
 
@@ -50,13 +50,7 @@ func openRootTarget(root, target string, dir bool) (*rootTarget, error) {
 		parentFD = fd
 	}
 
-	// Name the mountpoint by its resolved host path for the later unmount.
-	out := &rootTarget{fd: parentFD}
-	if out.path, err = os.Readlink(out.fdPath()); err != nil {
-		out.close()
-		return nil, err
-	}
-	return out, nil
+	return &rootTarget{fd: parentFD, path: filepath.Join(root, target)}, nil
 }
 
 // openRootComponent opens the path names inside rootFD, creating its last name
@@ -90,11 +84,6 @@ func openRootComponent(rootFD, parentFD int, names []string, dir bool) (int, err
 		return -1, err
 	}
 	return unix.Openat2(rootFD, resolved, how)
-}
-
-// fdPath names the mountpoint for a mount call.
-func (t *rootTarget) fdPath() string {
-	return "/proc/thread-self/fd/" + strconv.Itoa(t.fd)
 }
 
 // close releases the open file. The mount made on it stays.

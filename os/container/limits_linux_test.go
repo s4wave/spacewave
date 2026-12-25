@@ -29,7 +29,9 @@ const limitsHelperEnv = "SPACEWAVE_LIMITS_HELPER"
 // TestLimitsHelper is the workload the tests in this file run in a child
 // process. It does nothing in the test process itself.
 func TestLimitsHelper(t *testing.T) {
-	switch os.Getenv(limitsHelperEnv) {
+	switch mode := os.Getenv(limitsHelperEnv); mode {
+	default:
+		runHelperMode(t, mode)
 	case "burn":
 		// Use one core until the CPU quota has been spent several times.
 		for start := time.Now(); time.Since(start) < time.Second; {
@@ -325,6 +327,8 @@ type stuckCursor struct {
 	unixfs.FSCursor
 	// writing is called by each write.
 	writing func()
+	// optimal is the size of a write worth buffering for.
+	optimal int64
 }
 
 // GetProxyCursor returns the wrapped proxy.
@@ -333,7 +337,7 @@ func (c *stuckCursor) GetProxyCursor(ctx context.Context) (unixfs.FSCursor, erro
 	if proxy == nil || err != nil {
 		return nil, err
 	}
-	return &stuckCursor{FSCursor: proxy, writing: c.writing}, nil
+	return &stuckCursor{FSCursor: proxy, writing: c.writing, optimal: c.optimal}, nil
 }
 
 // GetCursorOps returns the wrapped operations.
@@ -342,14 +346,14 @@ func (c *stuckCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, err
 	if ops == nil || err != nil {
 		return nil, err
 	}
-	return &stuckOps{FSCursorOps: ops, writing: c.writing}, nil
+	return &stuckOps{FSCursorOps: ops, cursor: c}, nil
 }
 
 // stuckOps are the operations of a stuckCursor.
 type stuckOps struct {
 	unixfs.FSCursorOps
-	// writing is called by each write.
-	writing func()
+	// cursor is the one these belong to.
+	cursor *stuckCursor
 }
 
 // Lookup returns the wrapped child.
@@ -358,64 +362,68 @@ func (o *stuckOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor, er
 	if err != nil {
 		return nil, err
 	}
-	return &stuckCursor{FSCursor: child, writing: o.writing}, nil
+	return &stuckCursor{FSCursor: child, writing: o.cursor.writing, optimal: o.cursor.optimal}, nil
 }
 
-// GetOptimalWriteSize has every write reach WriteAt.
-func (o *stuckOps) GetOptimalWriteSize(context.Context) (int64, error) { return 0, nil }
+// GetOptimalWriteSize returns the size the test chose. With zero, every write
+// reaches WriteAt at once.
+func (o *stuckOps) GetOptimalWriteSize(context.Context) (int64, error) { return o.cursor.optimal, nil }
 
 // WriteAt waits until the server gives up.
 func (o *stuckOps) WriteAt(ctx context.Context, _ int64, _ []byte, _ time.Time) error {
-	o.writing()
+	o.cursor.writing()
 	<-ctx.Done()
 	return ctx.Err()
 }
 
-// TestStopWithStuckServer stops a container while a program waits for a write
-// that the server of its mount never answers. A killed program keeps waiting for
-// such a write, so only disconnecting the mount ends the container. It needs
-// /dev/s4fs and takes as long as that limit.
+// TestStopWithStuckServer stops a container whose program wrote to a mount that
+// never stores anything. A killed program keeps waiting for such a write, and so
+// does the unmount for bytes the server still holds, so only disconnecting the
+// mount ends the container. It needs root and /dev/s4fs.
 func TestStopWithStuckServer(t *testing.T) {
-	// Skip where this process cannot run a container.
-	if _, err := os.Stat("/dev/s4fs"); err != nil {
-		t.Skip(err)
-	}
-	if os.Getuid() != 0 {
-		t.Skip("needs root")
-	}
+	needContainers(t)
+	stall := stopStall
+	stopStall = 3 * time.Second
+	defer func() { stopStall = stall }()
+	for _, tc := range []struct {
+		name    string
+		optimal int64
+	}{{"write waits", 0}, {"write is buffered", 1 << 20}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Serve a tree whose first write asks for the stop.
+			work, _, err := NewWritableRootCursor(newImageRoot(t), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer work.Release()
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
 
-	// Serve a tree whose first write asks for the stop.
-	work, _, err := NewWritableRootCursor(newImageRoot(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer work.Release()
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
+			// Write to it.
+			spec := &ContainerSpec{
+				Name:       "stuck",
+				Image:      "test://empty",
+				Entrypoint: []string{"/host/helper", "-test.run=^TestLimitsHelper$"},
+				Env:        []string{limitsHelperEnv + "=write"},
+				Mounts: []MountSpec{
+					{Source: shareHelper(t), Target: "/host"},
+					{Cursor: &stuckCursor{FSCursor: work, writing: stop, optimal: tc.optimal}, Target: "/work"},
+				},
+			}
+			start := time.Now()
+			res, err := RunInNamespaceWithOptions(ctx, spec, newImageRoot(t), nil, filepath.Join(t.TempDir(), "root"))
+			if ctx.Err() == nil {
+				t.Fatalf("nothing was written: %v, output: %s", err, res.Output)
+			}
 
-	// Write to it.
-	spec := &ContainerSpec{
-		Name:       "stuck",
-		Image:      "test://empty",
-		Entrypoint: []string{"/host/helper", "-test.run=^TestLimitsHelper$"},
-		Env:        []string{limitsHelperEnv + "=write"},
-		Mounts: []MountSpec{
-			{Source: shareHelper(t), Target: "/host"},
-			{Cursor: &stuckCursor{FSCursor: work, writing: stop}, Target: "/work"},
-		},
-	}
-	start := time.Now()
-	res, err := RunInNamespaceWithOptions(ctx, spec, newImageRoot(t), nil, filepath.Join(t.TempDir(), "root"))
-	if ctx.Err() == nil {
-		t.Fatalf("the program ended before its write: %v, output: %s", err, res.Output)
-	}
-
-	// Require the program and the mounts to be gone.
-	if c := res.Cleanup; !c.RuntimeStopped || !c.UnmountedRoot || c.Error != "" {
-		t.Fatalf("cleanup = %+v", c)
-	}
-	if took := time.Since(start); took > stopStall+20*time.Second {
-		t.Fatalf("the stop took %s", took)
+			// Require the program and the mounts to be gone, and the loss told.
+			if c := res.Cleanup; !c.RuntimeStopped || !c.UnmountedRoot || c.Error != "" || !strings.Contains(c.LostWrites, "/work") {
+				t.Fatalf("cleanup = %+v", c)
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Fatalf("the stop took %s", took)
+			}
+		})
 	}
 }
 

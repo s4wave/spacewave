@@ -283,9 +283,9 @@ func (t *inodeTable) rename(from, to childKey) {
 	}
 }
 
-// close forgets every inode and releases the open handles. No request may be
-// running.
-func (t *inodeTable) close() {
+// close releases the open handles with release and forgets every inode. No
+// request may be running.
+func (t *inodeTable) close(release func(*unixfs.FSHandle)) {
 	// Take every open handle.
 	t.mtx.Lock()
 	var drop []*unixfs.FSHandle
@@ -294,13 +294,15 @@ func (t *inodeTable) close() {
 			drop = append(drop, ino.handle)
 		}
 	}
+	t.mtx.Unlock()
+
+	// Release them, which commits their writes. writeLost still finds the inodes.
+	for _, h := range drop {
+		release(h)
+	}
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
 	clear(t.inodes)
 	clear(t.children)
 	t.idle.Init()
-	t.mtx.Unlock()
-
-	// Release them, which commits their writes.
-	for _, h := range drop {
-		h.Release()
-	}
 }

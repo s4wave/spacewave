@@ -404,7 +404,9 @@ export interface Mount {
    */
   target?: string
   /**
-   * ReadOnly mounts the target read-only when true.
+   * ReadOnly mounts the target read-only when true. The s4fs-ns backend lets the
+   * sandbox write to a read-only cache, because tools fail without that, but
+   * drops the changes when it ends. No other sandbox sees them.
    */
   readOnly?: boolean
   /**
@@ -615,7 +617,9 @@ export interface S4fsNsBackendConfig {
    */
   readOnlyRoot?: boolean
   /**
-   * UnshareUser enables a private Linux user namespace when true.
+   * UnshareUser asks for a private Linux user namespace. The backend refuses it,
+   * because root would then control the sandbox's mounts and could reach the host
+   * through them.
    */
   unshareUser?: boolean
   /**

@@ -335,12 +335,25 @@ func (h *FSHandle) Sync(ctx context.Context) error {
 	return h.i().syncTree(ctx)
 }
 
+// SetFlushContext ends the commits of buffered writes that no operation asked
+// for, on the idle timer or a Release, when ctx ends. It applies to the whole tree
+// holding the handle. Writes still buffered then are lost and reported as any
+// other failed commit. Without it, a store that never answers holds up a Release
+// forever.
+func (h *FSHandle) SetFlushContext(ctx context.Context) {
+	// Set it on the tree.
+	t := h.i().tree()
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	t.ctx = ctx
+}
+
 // OnWriteLost sets fn as the function told of every buffered write to the file
 // at h that could not be stored. An operation through any handle, the idle timer
-// or a Release can commit such a write, and only one of them returns its error,
-// so a caller that owes the writer a result needs this. A later operation no
-// longer returns the failure of a commit nobody waited for. fn replaces the
-// function set before. It runs while the file's writes wait and must not use the file.
+// or a Release can commit such a write, so a caller that owes the writer a result
+// needs this. No operation returns such a failure any more. fn replaces the
+// function set before. It runs while the file's writes wait and must not use the
+// file.
 func (h *FSHandle) OnWriteLost(ctx context.Context, fn func(error)) error {
 	// Set it between two writes.
 	w := &h.i().w

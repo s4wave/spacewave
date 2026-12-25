@@ -19,6 +19,10 @@ type MountSpec struct {
 	// NoSuidNoDev makes the kernel ignore set-user-ID bits and device files in a
 	// bind mount. Set it when the workload can write to Source.
 	NoSuidNoDev bool
+	// CopyOnWrite keeps the container's changes to the directory Source out of it.
+	// They go to a directory of their own in the container's ScratchDir. ReadOnly
+	// must be unset.
+	CopyOnWrite bool
 	// Tmpfs mounts an empty tmpfs at Target, when set, instead of Source. Its files
 	// count against the container's memory limit and vanish when it exits.
 	Tmpfs bool

@@ -36,7 +36,7 @@ type fsInodeWrites struct {
 	// stays nil while lost is set.
 	err error
 	// lost is told of each extent dropped because it could not be stored, or nil.
-	// It takes over reporting the failures of flushes no operation asked for.
+	// It takes over reporting them, so no operation returns such a failure.
 	lost func(error)
 }
 
@@ -50,6 +50,8 @@ type fsTreeWrites struct {
 	mtx sync.Mutex
 	// dirty is the set of inodes with buffered writes or unreported failures.
 	dirty map[*fsInode]struct{}
+	// ctx ends the flushes no operation asked for, or is nil when nothing does.
+	ctx context.Context
 }
 
 // writeAt buffers a write to the file at i, committing the buffer first when
@@ -118,8 +120,10 @@ func (i *fsInode) writeAt(ctx context.Context, offset int64, data []byte, ts tim
 }
 
 // flushLocked commits the buffered extent. The extent is kept when ctx ends
-// first, and dropped after any other result. If keepErr is set, the caller
-// cannot report a failure, so retain the first one for the next operation.
+// first, and dropped after any other result. A failure told to w.lost is not
+// returned: the caller may be the operation of someone who lost nothing. If
+// keepErr is set, the caller cannot report a failure, so retain the first one for
+// the next operation.
 // caller must hold w.mtx and must NOT hold rmtx.
 func (i *fsInode) flushLocked(ctx context.Context, keepErr bool) error {
 	// Cancel the idle commit, which this flush replaces.
@@ -139,14 +143,23 @@ func (i *fsInode) flushLocked(ctx context.Context, keepErr bool) error {
 		return err
 	}
 
-	// Report the lost extent, whoever's operation caused this flush.
+	return i.dropLocked(err, keepErr)
+}
+
+// dropLocked forgets the buffered extent after its commit ended with err, and
+// reports the failure as flushLocked says.
+// caller must hold w.mtx.
+func (i *fsInode) dropLocked(err error, keepErr bool) error {
+	// Tell the writer of the lost extent, whoever's operation caused this.
+	w := &i.w
+	w.buf = nil
 	if err != nil && w.lost != nil {
 		w.lost(err)
+		err = nil
 	}
 
 	// Keep an unreported failure pending before clearing the extent's entry.
-	w.buf = nil
-	if keepErr && err != nil && w.err == nil && w.lost == nil {
+	if keepErr && err != nil && w.err == nil {
 		w.err = err
 	}
 	i.tree().mark(i, w.err != nil)
@@ -154,7 +167,8 @@ func (i *fsInode) flushLocked(ctx context.Context, keepErr bool) error {
 }
 
 // flushUnreported commits on the idle timer or Release, keeping any error for
-// the next operation because these callers cannot report it.
+// the next operation because these callers cannot report it. When the tree's
+// flush context ends, the extent is lost.
 func (i *fsInode) flushUnreported() {
 	// Serialize the flush with operations that can report its failure.
 	w := &i.w
@@ -163,7 +177,12 @@ func (i *fsInode) flushUnreported() {
 		return
 	}
 	defer release()
-	_ = i.flushLocked(context.Background(), true)
+
+	// Commit the extent, or give it up when nothing will store it any more.
+	ctx := i.tree().flushContext()
+	if err := i.flushLocked(ctx, true); err != nil && ctx.Err() != nil {
+		_ = i.dropLocked(err, true)
+	}
 }
 
 // sync commits the buffered writes at i and returns any unreported flush error.
@@ -231,6 +250,17 @@ func (i *fsInode) syncTree(ctx context.Context) error {
 // tree returns the write tracking of the tree holding i, kept on the root.
 func (i *fsInode) tree() *fsTreeWrites {
 	return &i.root().treeWrites
+}
+
+// flushContext returns the context of flushes that no operation asked for.
+func (t *fsTreeWrites) flushContext() context.Context {
+	// Read the context under its lock.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	if t.ctx == nil {
+		return context.Background()
+	}
+	return t.ctx
 }
 
 // mark adds or removes an inode from the pending set.

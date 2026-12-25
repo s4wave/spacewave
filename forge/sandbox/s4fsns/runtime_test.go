@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,18 +58,26 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 		},
 		Backend: &forge_sandbox.SandboxSpec_S4FsNs{
 			S4FsNs: &forge_sandbox.S4FsNsBackendConfig{
-				UnshareUser:       true,
 				SpaceSocketPath:   socketPath,
 				SpaceSocketTarget: "/run/spacewave/space.sock",
 			},
 		},
 	}
 	req := &forge_sandbox.StartRequest{RuntimeID: "s4fs-1", Spec: spec}
+
+	// Refuse to run without the user namespace a spec asks for.
+	spec.GetS4FsNs().UnshareUser = true
+	if _, err := sandbox_s4fsns.BuildContainerSpec(req, hostPaths); err == nil || !strings.Contains(err.Error(), "unshare_user") {
+		t.Fatalf("BuildContainerSpec with unshare_user: %v", err)
+	}
+	spec.GetS4FsNs().UnshareUser = false
+
+	// Translate the rest.
 	cspec, err := sandbox_s4fsns.BuildContainerSpec(req, hostPaths)
 	if err != nil {
 		t.Fatalf("BuildContainerSpec failed: %v", err)
 	}
-	if cspec.ShareHostNetwork || cspec.ReadOnlyRoot || !cspec.UnshareUser {
+	if cspec.ShareHostNetwork || cspec.ReadOnlyRoot {
 		t.Fatalf("unexpected isolation flags: %+v", cspec)
 	}
 	if cspec.WorkDir != "/workspace" || !slices.Equal(cspec.Env, []string{"A=1", "Z=9"}) {

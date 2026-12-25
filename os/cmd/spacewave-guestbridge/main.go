@@ -77,11 +77,6 @@ func main() {
 		os.Exit(2)
 	}
 
-	// Give commands a /proc. Those that do not need one still run without it.
-	if err := mountProc(); err != nil {
-		_, _ = os.Stderr.WriteString("spacewave-guestbridge: " + err.Error() + "\n")
-	}
-
 	// Open the listener and serve persistent muxed connections until signaled.
 	ln, err := addr.Listen()
 	if err != nil {

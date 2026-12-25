@@ -143,7 +143,7 @@ func TestHostMountsHaveNoSuidNoDev(t *testing.T) {
 	// Mount one of each.
 	spec, err := BuildContainerSpec(&forge_sandbox.StartRequest{
 		RuntimeID: "run",
-		CacheDirs: map[string]string{"/cache": "/var/cache/one"},
+		CacheDirs: map[string]string{"/cache": "/var/cache/one", "/shared": "/var/cache/two"},
 		Spec: &forge_sandbox.SandboxSpec{
 			IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
 			NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
@@ -158,6 +158,10 @@ func TestHostMountsHaveNoSuidNoDev(t *testing.T) {
 					RepoObjectKey: "repo/app",
 					Directory:     &forge_sandbox.CacheMount_Volume{Volume: &forge_sandbox.CacheVolume{Name: "go-build"}},
 				}},
+				{Kind: forge_sandbox.MountKind_MOUNT_KIND_CACHE, Target: "/shared", ReadOnly: true, Cache: &forge_sandbox.CacheMount{
+					RepoObjectKey: "repo/app",
+					Directory:     &forge_sandbox.CacheMount_Volume{Volume: &forge_sandbox.CacheVolume{Name: "go-mod"}},
+				}},
 				{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: data, Target: "/data"},
 			},
 		},
@@ -165,8 +169,13 @@ func TestHostMountsHaveNoSuidNoDev(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(spec.Mounts) != 3 {
-		t.Fatalf("mounts = %+v, want three", spec.Mounts)
+	if len(spec.Mounts) != 4 {
+		t.Fatalf("mounts = %+v, want four", spec.Mounts)
+	}
+
+	// Keep changes to the read-only cache out of it, and special files out of all.
+	if spec.Mounts[0].CopyOnWrite || !spec.Mounts[1].CopyOnWrite || spec.Mounts[1].ReadOnly {
+		t.Errorf("cache mounts = %+v", spec.Mounts[:2])
 	}
 	for _, m := range spec.Mounts {
 		if !m.NoSuidNoDev {

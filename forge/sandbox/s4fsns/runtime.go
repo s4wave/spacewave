@@ -264,6 +264,15 @@ func (r *Runtime) startInstance(
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
 	}
 
+	// Keep changes to a read-only cache beside it.
+	if slices.ContainsFunc(containerSpec.Mounts, func(m os_container.MountSpec) bool { return m.CopyOnWrite }) {
+		containerSpec.ScratchDir = mountDir + scratchSuffix
+		if err := os.Mkdir(containerSpec.ScratchDir, 0o700); err != nil {
+			removeInstanceDirs(mountDir, "")
+			return nil, errors.Wrap(err, "create s4fs-ns scratch directory")
+		}
+	}
+
 	// Own a host directory for the GuestBridge socket outside the s4fs root and
 	// bind it at GuestBridgeRunDir, so the host dials a host inode. The Git
 	// socket lives there too. The workload writes to it, so its files get no
@@ -474,10 +483,11 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 
 	// Read what the teardown left behind.
 	inst.mtx.Lock()
-	var cleanupErr string
+	var cleanupErr, lostWrites string
 	var removeCgroup func() error
 	if inst.result != nil {
 		cleanupErr = inst.result.Cleanup.Error
+		lostWrites = inst.result.Cleanup.LostWrites
 		removeCgroup = inst.result.Cleanup.RemoveCgroup
 	}
 	inst.mtx.Unlock()
@@ -518,6 +528,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		Generation:           inst.generation,
 		RuntimeStopped:       true,
 		Reason:               forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+		LostWrites:           lostWrites,
 	}, nil
 }
 
@@ -844,6 +855,9 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 	if err := os_container.ValidateSandboxCgroupPath(cfg.GetCgroupPath()); err != nil {
 		return nil, err
 	}
+	if cfg.GetUnshareUser() {
+		return nil, errors.New("s4fs-ns: unshare_user is not supported, since root could then reach the host through the sandbox's mounts")
+	}
 
 	// Resolve the image label from SandboxRoot for diagnostics and validation.
 	image := "unixfs://root"
@@ -892,6 +906,10 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 			out.Source = m.HostPath
 			out.NoSuidNoDev = true
 		}
+		if m.Kind == forge_sandbox.MountKind_MOUNT_KIND_CACHE && m.ReadOnly {
+			// Tools such as Go fail when they cannot write to their cache.
+			out.ReadOnly, out.CopyOnWrite = false, true
+		}
 		mounts = append(mounts, out)
 	}
 
@@ -936,7 +954,6 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest, hostPaths *sandbox_moun
 		ReadOnlyRoot:     cfg.GetReadOnlyRoot(),
 		ShareHostNetwork: false,
 		EgressAllowlist:  egressAllowlist,
-		UnshareUser:      cfg.GetUnshareUser(),
 		MilliCPU:         spec.GetMilliCpu(),
 		MemoryBytes:      spec.GetMemoryBytes(),
 		CgroupPath:       cfg.GetCgroupPath(),
@@ -961,10 +978,14 @@ func newMountDir(base, runtimeID string) (string, error) {
 	return os.MkdirTemp(base, sanitizeName(runtimeID)+"-*")
 }
 
-// removeInstanceDirs removes a run's mountpoint, which must be unmounted, and its
-// run directory when runDir is set.
+// scratchSuffix names a run's scratch directory after its mountpoint.
+const scratchSuffix = ".scratch"
+
+// removeInstanceDirs removes a run's mountpoint, which must be unmounted, its
+// scratch directory, and its run directory when runDir is set.
 func removeInstanceDirs(mountDir, runDir string) {
 	_ = os.Remove(mountDir)
+	_ = os.RemoveAll(mountDir + scratchSuffix)
 	if runDir != "" {
 		_ = os.RemoveAll(runDir)
 	}

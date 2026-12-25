@@ -104,6 +104,9 @@ message CleanupReceipt {
   bool capacity_released = 6;
   // Reason records why the reservation released.
   CleanupReason reason = 7;
+  // LostWrites says which writes of the runtime its storage never took, for a
+  // user to read. It is empty when none is known.
+  string lost_writes = 8;
 }
 
 // WorkerCapacity is the observed and reserved capacity for one Forge Worker.

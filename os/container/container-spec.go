@@ -27,6 +27,9 @@ type ContainerSpec struct {
 	WorkDir string
 	// Mounts lists runtime storage and bind mounts attached to the container.
 	Mounts []MountSpec
+	// ScratchDir is an existing host directory on a disk for the changes to
+	// CopyOnWrite mounts. The caller deletes it after the container exits.
+	ScratchDir string
 	// Privileged enables full device/capability access when required.
 	Privileged bool
 	// ReadOnlyRoot mounts the root filesystem read-only instead of attaching a
@@ -39,9 +42,6 @@ type ContainerSpec struct {
 	// "host" or "host:port". Its processes find a proxy to them in HTTPS_PROXY
 	// and have no other network. Empty allows none.
 	EgressAllowlist []string
-	// UnshareUser enables a private Linux user namespace mapping root to the
-	// caller's UID and GID.
-	UnshareUser bool
 	// MilliCPU limits the container to this many thousandths of a core. Zero sets
 	// no CPU limit.
 	MilliCPU uint64
@@ -87,6 +87,9 @@ func (s *ContainerSpec) Validate() error {
 	for _, m := range s.Mounts {
 		if !strings.HasPrefix(m.Target, "/") {
 			return errors.New("container: mount target must be absolute: " + m.Target)
+		}
+		if m.CopyOnWrite && (m.ReadOnly || m.Source == "" || s.ScratchDir == "") {
+			return errors.New("container: a copy-on-write mount needs a source and a scratch directory and cannot be read-only: " + m.Target)
 		}
 	}
 	return nil

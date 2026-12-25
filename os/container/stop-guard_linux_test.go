@@ -3,53 +3,81 @@
 package os_container
 
 import (
+	"errors"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
-// TestStopGuard verifies that the guard disconnects the mounts only when a
-// container that should end finishes no request for the limit.
+// fakeServer is a file server whose progress the test sets.
+type fakeServer struct {
+	// waiting and ended are the counts Progress returns.
+	waiting, ended atomic.Int64
+	// disconnects counts the calls of disconnect.
+	disconnects atomic.Int64
+}
+
+// Progress returns the counts.
+func (s *fakeServer) Progress() (waiting, ended int64) { return s.waiting.Load(), s.ended.Load() }
+
+// disconnect ends the waiting requests.
+func (s *fakeServer) disconnect() {
+	s.disconnects.Add(1)
+	s.ended.Add(s.waiting.Swap(0))
+}
+
+// TestStopGuard verifies that the guard disconnects a mount only when the
+// container should end and requests of that mount wait without any ending.
 func TestStopGuard(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Leave a running container alone, however idle it is.
-		var disconnects atomic.Int32
+		// Watch a stuck server, a slow one and an idle one.
+		var stuck, slow, idle fakeServer
+		stuck.waiting.Store(1)
+		slow.waiting.Store(1)
 		guard := &stopGuard{limit: stopStall}
-		guard.add(func() { disconnects.Add(1) })
-		guard.progress()
-		time.Sleep(2 * stopStall)
+		defer guard.release()
+		stuckMount := guard.add(&stuck, stuck.disconnect)
+		slowMount := guard.add(&slow, slow.disconnect)
+		idleMount := guard.add(&idle, idle.disconnect)
+
+		// Leave a running container alone.
+		time.Sleep(3 * stopStall)
 		synctest.Wait()
-		if disconnects.Load() != 0 {
+		if stuck.disconnects.Load() != 0 {
 			t.Fatal("the guard disconnected a running container")
 		}
 
-		// Leave a stop alone while its requests finish.
+		// Disconnect only the stuck server, once.
 		guard.arm()
-		for range 5 {
-			time.Sleep(stopStall - time.Second)
-			guard.progress()
+		for range 6 {
+			time.Sleep(stopStall / 2)
+			slow.ended.Add(1)
+			synctest.Wait()
 		}
-		synctest.Wait()
-		if disconnects.Load() != 0 {
-			t.Fatal("the guard disconnected a stop that made progress")
+		if stuck.disconnects.Load() != 1 || !errors.Is(guard.disconnected(stuckMount), errDisconnected) {
+			t.Fatalf("%d disconnects of the stuck server", stuck.disconnects.Load())
+		}
+		if slow.disconnects.Load()+idle.disconnects.Load() != 0 || guard.disconnected(slowMount) != nil || guard.disconnected(idleMount) != nil {
+			t.Fatal("the guard disconnected a server that answers")
 		}
 
-		// Disconnect once none finishes.
-		time.Sleep(stopStall + time.Second)
+		// Give a request that starts late the whole limit.
+		time.Sleep(stopStall / 2)
+		idle.waiting.Store(1)
+		time.Sleep(stopStall)
 		synctest.Wait()
-		if disconnects.Load() != 1 {
-			t.Fatalf("%d disconnects of a stuck stop", disconnects.Load())
+		if idle.disconnects.Load() != 0 {
+			t.Fatal("the guard did not wait for a new request")
 		}
 
 		// Do nothing after the mounts are gone.
 		guard.release()
-		guard.progress()
 		guard.arm()
-		time.Sleep(2 * stopStall)
+		time.Sleep(3 * stopStall)
 		synctest.Wait()
-		if disconnects.Load() != 1 {
-			t.Fatal("the guard disconnected mounts that are gone")
+		if idle.disconnects.Load() != 0 {
+			t.Fatal("the guard disconnected a mount that is gone")
 		}
 	})
 }

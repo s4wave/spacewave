@@ -68,9 +68,10 @@ func TestRootTargetStaysInRoot(t *testing.T) {
 			t.Errorf("%s: %v", test.target, err)
 			continue
 		}
+		got, err := os.Readlink((&heldMount{fd: at.fd}).path())
 		at.close()
-		if want := filepath.Join(root, test.want); at.path != want {
-			t.Errorf("%s resolved to %s, want %s", test.target, at.path, want)
+		if want := filepath.Join(root, test.want); err != nil || got != want {
+			t.Errorf("%s resolved to %s, %v, want %s", test.target, got, err, want)
 		}
 	}
 
@@ -136,7 +137,7 @@ func TestBindMountTargetSharesSource(t *testing.T) {
 		}
 		const all = unix.ST_RDONLY | unix.ST_NOSUID | unix.ST_NODEV | unix.ST_NOEXEC | unix.ST_NOATIME | unix.ST_NODIRATIME | unix.ST_RELATIME
 		var st unix.Statfs_t
-		if err := unix.Statfs(mount.target, &st); err != nil || st.Flags&all != want {
+		if err := unix.Statfs(mount.path(), &st); err != nil || st.Flags&all != want {
 			t.Errorf("mount flags with %+v = %#x, %v, want %#x", spec, st.Flags, err, want)
 		}
 		if err := mount.unmount(); err != nil {
@@ -182,18 +183,19 @@ func TestTmpfsTargetStaysInRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := filepath.Join(root, "real/scratch"); mount.target != want {
-			t.Errorf("mounted at %s, want %s", mount.target, want)
+		at, err := os.Readlink(mount.path())
+		if want := filepath.Join(root, "real/scratch"); err != nil || at != want {
+			t.Errorf("mounted at %s, %v, want %s", at, err, want)
 		}
-		if entries, err := os.ReadDir(mount.target); err != nil || len(entries) != 0 {
+		if entries, err := os.ReadDir(at); err != nil || len(entries) != 0 {
 			t.Errorf("tmpfs holds %v, %v, want nothing", entries, err)
 		}
-		if err := os.WriteFile(filepath.Join(mount.target, "entry"), nil, 0o600); (err != nil) != readOnly {
+		if err := os.WriteFile(filepath.Join(at, "entry"), nil, 0o600); (err != nil) != readOnly {
 			t.Errorf("write with readOnly=%v = %v", readOnly, err)
 		}
 		var st unix.Statfs_t
 		const want = unix.ST_NOSUID | unix.ST_NODEV
-		if err := unix.Statfs(mount.target, &st); err != nil || st.Type != unix.TMPFS_MAGIC || st.Flags&want != want {
+		if err := unix.Statfs(at, &st); err != nil || st.Type != unix.TMPFS_MAGIC || st.Flags&want != want {
 			t.Errorf("mount type %#x flags %#x, %v, want a tmpfs with %#x", st.Type, st.Flags, err, want)
 		}
 		if err := mount.unmount(); err != nil {

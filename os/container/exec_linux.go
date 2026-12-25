@@ -39,7 +39,7 @@ func RunInNamespace(
 // RunInNamespaceWithOptions mounts rootCursor (wrapped in a writable CoW
 // OverlayFSCursor over upperCursor unless spec.ReadOnlyRoot is true) over
 // /dev/s4fs at mountDir, applies spec.Mounts, spec.Env, and spec.WorkDir,
-// configures mount/PID/UTS/net/user/cgroup namespaces, and enforces strict
+// configures mount/PID/UTS/net/cgroup namespaces, and enforces strict
 // unmount-before-close cleanup.
 //
 // Every mount lives in a private mount namespace owned by one locked OS
@@ -144,7 +144,9 @@ func runInPrivateNamespace(
 	guard := &stopGuard{limit: stopStall}
 	defer guard.release()
 	defer context.AfterFunc(ctx, guard.arm)()
-	root, err := mountS4fs(ctx, guard, effectiveRoot, mountDir, spec.ReadOnlyRoot)
+	root, err := mountS4fs(ctx, guard, effectiveRoot, spec.ReadOnlyRoot, func(fd int) (*heldMount, error) {
+		return attachMountDir(fd, mountDir)
+	})
 	if err != nil {
 		if ownedOverlay != nil {
 			ownedOverlay.Release()
@@ -153,8 +155,8 @@ func runInPrivateNamespace(
 	}
 
 	// Schedule ordered teardown on every exit path: unmount the inner mounts in
-	// reverse order, then the root, and only then close each /dev/s4fs channel
-	// so kernel waiters drain cleanly.
+	// reverse order, then the root. Each closes its /dev/s4fs channel last, so
+	// kernel waiters drain cleanly.
 	var inner []innerMount
 	defer func() {
 		// Bound the wait for the servers from here on.
@@ -162,17 +164,21 @@ func runInPrivateNamespace(
 
 		// Unmount the inner mounts in reverse order.
 		for _, m := range slices.Backward(inner) {
-			if err := m.unmount(); err != nil {
+			lost, err := m.close()
+			if err != nil {
 				res.Cleanup.addError("unmount " + m.target + ": " + err.Error())
 			} else {
 				res.Cleanup.MountsUnmounted++
 			}
+			res.Cleanup.addLost(m.target, lost)
 		}
-		if err := root.unmount(); err != nil {
+		lost, err := root.close()
+		if err != nil {
 			res.Cleanup.addError("unmount root " + mountDir + ": " + err.Error())
 		} else {
 			res.Cleanup.UnmountedRoot = true
 		}
+		res.Cleanup.addLost(root.target, lost)
 		if ownedOverlay != nil {
 			ownedOverlay.Release()
 		}
@@ -181,7 +187,9 @@ func runInPrivateNamespace(
 	// Give the container a minimal /dev with a private devpts instance so
 	// interactive shells can open a PTY without seeing host terminals.
 	devMounts, err := mountMinimalDev(mountDir)
-	inner = append(inner, devMounts...)
+	for _, m := range devMounts {
+		inner = append(inner, plainMount(m))
+	}
 	if err != nil {
 		return res, err
 	}
@@ -190,21 +198,32 @@ func runInPrivateNamespace(
 	// cursor over its own /dev/s4fs channel, or a host path as a bind mount. The
 	// root and earlier mounts hold content the workload chose, so each target
 	// resolves inside the root.
-	for _, m := range spec.Mounts {
+	for i, m := range spec.Mounts {
+		if m.CopyOnWrite {
+			scratch := filepath.Join(spec.ScratchDir, strconv.Itoa(i))
+			mount, err := mountCopyOnWriteTarget(m.Source, scratch, mountDir, m.Target)
+			if err != nil {
+				return res, err
+			}
+			inner = append(inner, plainMount(mount))
+			continue
+		}
 		if m.Tmpfs {
 			mount, err := mountTmpfsTarget(mountDir, m.Target, spec.MemoryBytes, m.ReadOnly)
 			if err != nil {
 				return res, err
 			}
-			inner = append(inner, mount)
+			inner = append(inner, plainMount(mount))
 			continue
 		}
 		if m.Cursor != nil {
-			mount, err := mountCursorTarget(ctx, guard, m.Cursor, mountDir, m.Target, m.ReadOnly)
+			mount, err := mountS4fs(ctx, guard, m.Cursor, m.ReadOnly, func(fd int) (*heldMount, error) {
+				return attachTarget(fd, mountDir, m.Target, true)
+			})
 			if err != nil {
 				return res, err
 			}
-			inner = append(inner, mount)
+			inner = append(inner, innerMount{target: mount.target, close: mount.close})
 			continue
 		}
 		if strings.TrimSpace(m.Source) == "" {
@@ -214,7 +233,7 @@ func runInPrivateNamespace(
 		if err != nil {
 			return res, err
 		}
-		inner = append(inner, mount)
+		inner = append(inner, plainMount(mount))
 	}
 
 	// Build the container command with explicit working directory.
@@ -237,7 +256,7 @@ func runInPrivateNamespace(
 	cmd.Stderr = &out
 
 	// Configure Linux namespace isolation: mount, PID, UTS, and by default
-	// network isolation (NET_NONE), plus optional user and cgroup namespaces.
+	// network isolation (NET_NONE), plus an optional cgroup namespace.
 	cloneFlags := uintptr(unix.CLONE_NEWNS | unix.CLONE_NEWPID | unix.CLONE_NEWUTS)
 	if !spec.ShareHostNetwork && len(spec.EgressAllowlist) == 0 {
 		cloneFlags |= unix.CLONE_NEWNET
@@ -248,15 +267,6 @@ func runInPrivateNamespace(
 		// Kill the container when the locked thread that owns its mount
 		// namespace exits, including when the daemon dies.
 		Pdeathsig: syscall.SIGKILL,
-	}
-	if spec.UnshareUser {
-		sysProc.Cloneflags |= unix.CLONE_NEWUSER
-		sysProc.UidMappings = []syscall.SysProcIDMap{
-			{ContainerID: 0, HostID: os.Getuid(), Size: 1},
-		}
-		sysProc.GidMappings = []syscall.SysProcIDMap{
-			{ContainerID: 0, HostID: os.Getgid(), Size: 1},
-		}
 	}
 	var cgFile *os.File
 	switch {
@@ -292,7 +302,10 @@ func runInPrivateNamespace(
 
 	// Run the isolated container process and record its exit status and confirmed
 	// process termination.
-	runErr := cmd.Run()
+	runErr := startIsolated(cmd, spec.Privileged)
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
 	res.Output = out.String()
 	res.Cleanup.RuntimeStopped = true
 	if runErr != nil {
@@ -303,6 +316,46 @@ func runInPrivateNamespace(
 	}
 	res.ExitCode = 0
 	return res, nil
+}
+
+// innerMount is one mount layered inside the container root and its teardown.
+type innerMount struct {
+	// target is the path the mount was attached at.
+	target string
+	// close detaches the mount and releases anything serving it. It returns the
+	// first error of a lost write and the unmount error, if any.
+	close func() (lost, err error)
+}
+
+// plainMount returns the teardown of a mount that nothing here serves.
+func plainMount(m *heldMount) innerMount {
+	return innerMount{target: m.target, close: func() (lost, err error) { return nil, m.unmount() }}
+}
+
+// attachMountDir attaches the detached mount fd to the host directory dir and
+// owns fd.
+func attachMountDir(fd int, dir string) (*heldMount, error) {
+	// Open the directory, which the workload cannot reach yet.
+	at, err := unix.Open(dir, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		_ = unix.Close(fd)
+		return nil, &os.PathError{Op: "open", Path: dir, Err: err}
+	}
+	target := &rootTarget{fd: at, path: dir}
+	defer target.close()
+	return attachMount(fd, target)
+}
+
+// addLost records that writes to the mount at target were lost, unless err is
+// nil.
+func (c *ExecCleanup) addLost(target string, err error) {
+	if err == nil {
+		return
+	}
+	if c.LostWrites != "" {
+		c.LostWrites += "; "
+	}
+	c.LostWrites += target + ": " + err.Error()
 }
 
 // addError records one teardown error.
@@ -334,103 +387,93 @@ func bindAttrs(m *MountSpec) uint64 {
 // opened mountpoint. No step after the lookup names a path, so a workload that
 // swaps directories meanwhile can neither redirect the flags to another mount
 // nor use this one without them. It needs Linux 5.12.
-func bindMountTarget(source, root, target string, attrs uint64) (innerMount, error) {
+func bindMountTarget(source, root, target string, attrs uint64) (*heldMount, error) {
 	// Clone source's mount without attaching it, and set its flags.
 	tree, err := unix.OpenTree(unix.AT_FDCWD, source, unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC)
 	if err != nil {
-		return innerMount{}, &os.PathError{Op: "clone mount", Path: source, Err: err}
+		return nil, &os.PathError{Op: "clone mount", Path: source, Err: err}
 	}
-	defer func() { _ = unix.Close(tree) }()
-	if attrs != 0 {
-		if err := unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Attr_set: attrs}); err != nil {
-			return innerMount{}, &os.PathError{Op: "set mount flags", Path: source, Err: err}
-		}
-	}
-
-	// Resolve the mountpoint, a directory or a regular file like source.
 	var st unix.Stat_t
-	if err := unix.Fstat(tree, &st); err != nil {
-		return innerMount{}, &os.PathError{Op: "stat", Path: source, Err: err}
+	if attrs != 0 {
+		err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Attr_set: attrs})
 	}
-	at, err := openRootTarget(root, target, st.Mode&unix.S_IFMT == unix.S_IFDIR)
+	if err == nil {
+		err = unix.Fstat(tree, &st)
+	}
 	if err != nil {
-		return innerMount{}, err
+		_ = unix.Close(tree)
+		return nil, &os.PathError{Op: "set mount flags", Path: source, Err: err}
 	}
-	defer at.close()
 
-	// Attach the finished mount to the opened mountpoint.
-	if err := unix.MoveMount(tree, "", at.fd, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH); err != nil {
-		return innerMount{}, &os.PathError{Op: "attach mount", Path: target, Err: err}
-	}
-	return innerMount{target: at.path, unmount: unmountFunc(at.path)}, nil
+	// Attach it to a directory or a regular file like source.
+	return attachTarget(tree, root, target, st.Mode&unix.S_IFMT == unix.S_IFDIR)
 }
 
-// mountCursorTarget prepares target inside root as a directory and mounts cursor
-// on it over a dedicated /dev/s4fs channel, which guard watches.
-func mountCursorTarget(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, root, target string, readOnly bool) (innerMount, error) {
+// attachTarget prepares target inside root, a directory when dir is set and a
+// file otherwise, and attaches the detached mount fd to it. It owns fd.
+func attachTarget(fd int, root, target string, dir bool) (*heldMount, error) {
 	// Resolve the mountpoint inside the root.
-	at, err := openRootTarget(root, target, true)
+	at, err := openRootTarget(root, target, dir)
 	if err != nil {
-		return innerMount{}, err
+		_ = unix.Close(fd)
+		return nil, err
 	}
 	defer at.close()
-
-	// Mount on the resolved inode and unmount by its resolved path.
-	sm, err := mountS4fs(ctx, guard, cursor, at.fdPath(), readOnly)
-	if err != nil {
-		return innerMount{}, err
-	}
-	sm.target = at.path
-	return innerMount{target: at.path, unmount: sm.unmount}, nil
+	return attachMount(fd, at)
 }
 
 // mountTmpfsTarget prepares target inside root as a directory and mounts an
 // empty tmpfs on it, writable by every user as /tmp is. A nonzero sizeBytes
 // bounds it; otherwise the kernel's default of half the host's memory applies.
-func mountTmpfsTarget(root, target string, sizeBytes uint64, readOnly bool) (innerMount, error) {
-	// Resolve the mountpoint inside the root.
-	at, err := openRootTarget(root, target, true)
-	if err != nil {
-		return innerMount{}, err
-	}
-	defer at.close()
-
-	// Mount it without device nodes or set-user-ID files.
-	opts := "mode=1777"
+func mountTmpfsTarget(root, target string, sizeBytes uint64, readOnly bool) (*heldMount, error) {
+	// Make it without device nodes or set-user-ID files.
+	options := [][2]string{{"mode", "1777"}}
 	if sizeBytes != 0 {
-		opts += ",size=" + strconv.FormatUint(sizeBytes, 10)
+		options = append(options, [2]string{"size", strconv.FormatUint(sizeBytes, 10)})
 	}
-	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV)
+	attrs := unix.MOUNT_ATTR_NOSUID | unix.MOUNT_ATTR_NODEV
 	if readOnly {
-		flags |= unix.MS_RDONLY
+		attrs |= unix.MOUNT_ATTR_RDONLY
 	}
-	if err := unix.Mount("tmpfs", at.fdPath(), "tmpfs", flags, opts); err != nil {
-		return innerMount{}, &os.PathError{Op: "mount tmpfs", Path: target, Err: err}
+	fd, err := newMount("tmpfs", attrs, options...)
+	if err != nil {
+		return nil, err
 	}
-	return innerMount{target: at.path, unmount: unmountFunc(at.path)}, nil
+	return attachTarget(fd, root, target, true)
 }
 
-// innerMount is one mount layered inside the container root and its teardown.
-type innerMount struct {
-	// target is the host-side path of the mountpoint.
-	target string
-	// unmount detaches the mount and releases anything serving it.
-	unmount func() error
-}
+// mountCopyOnWriteTarget prepares target inside root as a directory and mounts a
+// view of the host directory source on it. Changes go to scratch, which it
+// creates, and source keeps its content. Others may change source meanwhile: the
+// view then shows the old or the new state of a file. It needs Linux 6.7.
+func mountCopyOnWriteTarget(source, scratch, root, target string) (*heldMount, error) {
+	// Make the directories an overlay keeps its changes in.
+	upper, work := filepath.Join(scratch, "upper"), filepath.Join(scratch, "work")
+	for _, dir := range []string{scratch, upper, work} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
 
-// unmountFunc returns a teardown func that detaches target.
-func unmountFunc(target string) func() error {
-	return func() error { return unix.Unmount(target, unix.UMOUNT_NOFOLLOW) }
+	// Skip syncing them, since nobody reads them after the container.
+	fd, err := newMount("overlay", unix.MOUNT_ATTR_NOSUID|unix.MOUNT_ATTR_NODEV,
+		[2]string{"lowerdir+", source}, [2]string{"upperdir", upper}, [2]string{"workdir", work}, [2]string{"volatile"})
+	if err != nil {
+		return nil, err
+	}
+	return attachTarget(fd, root, target, true)
 }
 
 // s4fsMount is one cursor served over a dedicated /dev/s4fs channel and
-// mounted at target.
+// mounted in the container.
 type s4fsMount struct {
-	// target is the mountpoint path.
-	target string
+	*heldMount
+	// guard may disconnect the mount, which it knows as guarded.
+	guard   *stopGuard
+	guarded *guardedMount
 	// dev is the /dev/s4fs channel bound to the mount.
 	dev *os.File
-	// srv answers kernel requests from cursor.
+	// srv answers kernel requests from the cursor.
 	srv *unixfs_s4fs.Server
 	// cancel stops the serve loop.
 	cancel context.CancelFunc
@@ -438,17 +481,16 @@ type s4fsMount struct {
 	done chan struct{}
 }
 
-// mountS4fs opens a non-blocking /dev/s4fs channel, mounts it at target, and
-// serves cursor on it until unmount or until guard disconnects it. The cursor
-// stays owned by the caller.
-func mountS4fs(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, target string, readOnly bool) (*s4fsMount, error) {
+// mountS4fs opens a non-blocking /dev/s4fs channel, mounts it with attach, which
+// owns the detached mount it gets, and serves cursor on it until unmount or until
+// guard disconnects it. The cursor stays owned by the caller.
+func mountS4fs(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, readOnly bool, attach func(fd int) (*heldMount, error)) (*s4fsMount, error) {
 	// Start the userspace server with the requested read/write mode.
 	srv, err := unixfs_s4fs.NewServer(cursor, 4)
 	if err != nil {
 		return nil, err
 	}
 	srv.SetReadOnly(readOnly)
-	srv.OnFinished(guard.progress)
 	dev, err := os.OpenFile("/dev/s4fs", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
 		srv.Close()
@@ -456,12 +498,16 @@ func mountS4fs(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, ta
 	}
 
 	// Mount s4fs bound to the channel's file descriptor.
-	opts := "fd=" + strconv.FormatUint(uint64(dev.Fd()), 10)
-	var flags uintptr
+	attrs := 0
 	if readOnly {
-		flags = unix.MS_RDONLY
+		attrs = unix.MOUNT_ATTR_RDONLY
 	}
-	if err := unix.Mount("s4fs", target, "s4fs", flags, opts); err != nil {
+	var held *heldMount
+	fd, err := newMount("s4fs", attrs, [2]string{"fd", strconv.FormatUint(uint64(dev.Fd()), 10)})
+	if err == nil {
+		held, err = attach(fd)
+	}
+	if err != nil {
 		_ = dev.Close()
 		srv.Close()
 		return nil, err
@@ -469,12 +515,15 @@ func mountS4fs(ctx context.Context, guard *stopGuard, cursor unixfs.FSCursor, ta
 
 	// Serve the channel until unmount cancels it.
 	srvCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	m := &s4fsMount{target: target, dev: dev, srv: srv, cancel: cancel, done: make(chan struct{})}
-	guard.add(m.disconnect)
+	m := &s4fsMount{heldMount: held, guard: guard, dev: dev, srv: srv, cancel: cancel, done: make(chan struct{})}
+	m.guarded = guard.add(srv, func() {
+		m.disconnect()
+		srv.Abort()
+	})
 	go func() {
 		defer close(m.done)
 		if err := unixfs_s4fs.ServeOpenDevice(srvCtx, dev, srv); err != nil {
-			println("s4fs: serve " + target + ": " + err.Error())
+			println("s4fs: serve " + held.target + ": " + err.Error())
 		}
 	}()
 	return m, nil
@@ -487,15 +536,19 @@ func (m *s4fsMount) disconnect() {
 	_ = m.dev.Close()
 }
 
-// unmount detaches the mount before closing its channel, drains the serve
-// loop, and releases the server. It returns the unmount error, if any.
-func (m *s4fsMount) unmount() error {
-	// Detach first so no new kernel requests arrive, then stop serving.
-	err := unix.Unmount(m.target, unix.UMOUNT_NOFOLLOW)
+// close stores what was written, detaches the mount before closing its channel,
+// drains the serve loop, and releases the server. It returns the first error of a
+// write that was lost and the unmount error, if any.
+func (m *s4fsMount) close() (lost, err error) {
+	// Store first, while every request still has an answer.
+	lost = m.sync()
+	err = m.unmount()
 	m.disconnect()
 	<-m.done
+
+	// Collect what the server could not store.
 	m.srv.Close()
-	return err
+	return errors.Join(m.guard.disconnected(m.guarded), lost, m.srv.LostWrites()), err
 }
 
 // minimalDevNodes lists the host character devices bound into every
@@ -505,21 +558,21 @@ var minimalDevNodes = []string{"null", "zero", "full", "random", "urandom", "tty
 // mountMinimalDev mounts a private devpts instance at root/dev/pts, binds its
 // ptmx to root/dev/ptmx, and binds the minimalDevNodes from the host. It
 // returns every mount made so far, even on error, for ordered teardown.
-func mountMinimalDev(root string) ([]innerMount, error) {
+func mountMinimalDev(root string) ([]*heldMount, error) {
 	// Mount a private devpts instance.
-	var mounts []innerMount
-	pts, err := openRootTarget(root, "/dev/pts", true)
+	var mounts []*heldMount
+	fd, err := newMount("devpts", unix.MOUNT_ATTR_NOSUID|unix.MOUNT_ATTR_NOEXEC, [2]string{"newinstance"}, [2]string{"ptmxmode", "0666"}, [2]string{"mode", "0620"})
 	if err != nil {
 		return mounts, err
 	}
-	defer pts.close()
-	if err := unix.Mount("devpts", pts.fdPath(), "devpts", unix.MS_NOSUID|unix.MS_NOEXEC, "newinstance,ptmxmode=0666,mode=0620"); err != nil {
-		return mounts, errors.Join(errors.New("mount devpts"), err)
+	pts, err := attachTarget(fd, root, "/dev/pts", true)
+	if err != nil {
+		return mounts, err
 	}
-	mounts = append(mounts, innerMount{target: pts.path, unmount: unmountFunc(pts.path)})
+	mounts = append(mounts, pts)
 
 	// Bind its ptmx over /dev/ptmx.
-	ptmx, err := bindMountTarget(filepath.Join(pts.path, "ptmx"), root, "/dev/ptmx", 0)
+	ptmx, err := bindMountTarget(pts.path()+"/ptmx", root, "/dev/ptmx", 0)
 	if err != nil {
 		return mounts, err
 	}
@@ -527,7 +580,7 @@ func mountMinimalDev(root string) ([]innerMount, error) {
 
 	// Bind the host device nodes, which must keep working as devices.
 	for _, name := range minimalDevNodes {
-		node, err := bindMountTarget(filepath.Join("/dev", name), root, "/dev/"+name, 0)
+		node, err := bindMountTarget("/dev/"+name, root, "/dev/"+name, 0)
 		if err != nil {
 			return mounts, err
 		}

@@ -37,8 +37,13 @@ type Server struct {
 	// the files it moves new nodes. A write buffered on an old node would be lost,
 	// and an open handle of a replaced file would lead to the new one.
 	moves sync.RWMutex
-	// finished is told of every request that ends, or nil.
-	finished func()
+	// waiting counts the requests, and the handles Close releases, that have not
+	// ended.
+	waiting atomic.Int64
+	// ended counts those that have.
+	ended atomic.Int64
+	// abort ends the commits of buffered writes that no request asked for.
+	abort context.CancelFunc
 }
 
 // NewServer constructs an s4fs userspace server over root with workers
@@ -65,11 +70,14 @@ func NewServerFromHandle(handle *unixfs.FSHandle, workers int) (*Server, error) 
 	if workers < 1 {
 		workers = 4
 	}
+	ctx, abort := context.WithCancel(context.Background())
+	handle.SetFlushContext(ctx)
 	s := &Server{
 		root:    handle,
 		workers: workers,
 		changes: newChanges(handle),
 		inodes:  newInodeTable(handle, maxOpenHandles),
+		abort:   abort,
 	}
 	s.gen.Store(1)
 	return s, nil
@@ -92,10 +100,25 @@ func (s *Server) SetReadOnly(ro bool) {
 	s.readOnly.Store(ro)
 }
 
-// OnFinished sets fn as the function told of every request that ends. Set it
-// before serving. Requests run at the same time, and so may fn.
-func (s *Server) OnFinished(fn func()) {
-	s.finished = fn
+// Progress returns how many requests wait for the tree now and how many have
+// ended. Close counts each handle it releases as a request. A server is stuck
+// while some wait and none ends.
+func (s *Server) Progress() (waiting, ended int64) {
+	return s.waiting.Load(), s.ended.Load()
+}
+
+// Abort gives up the buffered writes that no request is storing. A Close that
+// waits for a store that never answers returns, and later ones do not wait. The
+// caller ends the requests themselves through the context it gave Serve.
+func (s *Server) Abort() {
+	s.abort()
+}
+
+// LostWrites returns the first error of a write the server accepted and could not
+// store since the last sync of the whole tree or call, or nil. After Close it
+// covers every write.
+func (s *Server) LostWrites() error {
+	return s.inodes.takeLost()
 }
 
 // SyncGeneration advances the server generation to gen when gen is newer,
@@ -113,9 +136,23 @@ func (s *Server) SyncGeneration(gen uint64) {
 	}
 }
 
-// Close releases the child handles. The caller keeps the root handle.
+// Close releases the child handles, which stores their buffered writes. The
+// caller keeps the root handle.
 func (s *Server) Close() {
-	s.inodes.close()
+	s.inodes.close(func(h *unixfs.FSHandle) {
+		defer s.begin()()
+		h.Release()
+	})
+}
+
+// begin counts a request until the returned function runs.
+func (s *Server) begin() (end func()) {
+	// Count it as waiting, and later as ended.
+	s.waiting.Add(1)
+	return func() {
+		s.ended.Add(1)
+		s.waiting.Add(-1)
+	}
 }
 
 // Serve runs concurrent worker goroutines reading from reqs and writing to
@@ -172,9 +209,7 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	}
 
 	// Run the operation. Only ErrOK replies are cacheable.
-	if s.finished != nil {
-		defer s.finished()
-	}
+	defer s.begin()()
 	var resp Response
 	var err error
 	if req.Op == OpRename {
@@ -403,7 +438,8 @@ func (s *Server) handleStore(ctx context.Context, req *Request, h *unixfs.FSHand
 		return Response{}, nil
 	}
 
-	// Commit the writes. They stay buffered only when ctx ends first.
+	// Commit the writes. They stay buffered only when ctx ends first. Any other
+	// error comes after the commit and says nothing about them.
 	var err error
 	if req.Op == OpFlush {
 		err = h.AccessOps(ctx, func(unixfs.FSCursor, unixfs.FSCursorOps) error { return nil })
@@ -448,12 +484,6 @@ func (s *Server) handleSymlink(ctx context.Context, req *Request, h *unixfs.FSHa
 
 // handleUnlink removes the entry req.Name from directory h.
 func (s *Server) handleUnlink(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
-	// Store the buffered writes first. writeLost counts a failure, which is no
-	// error of the removal.
-	if err := h.Sync(ctx); err != nil && ctx.Err() != nil {
-		return Response{}, err
-	}
-
 	// Remove the entry and forget its inode.
 	if err := h.RemoveEntry(ctx, req.Name, req.modTime()); err != nil {
 		return Response{}, err
@@ -470,15 +500,14 @@ func (s *Server) handleRename(ctx context.Context, req *Request) (Response, erro
 	if req.Name == "" || newName == "" || req.Offset <= 0 {
 		return Response{}, errInvalid
 	}
-	if err := s.inodes.root.Sync(ctx); err != nil && ctx.Err() != nil {
+	if err := s.inodes.root.Sync(ctx); err != nil {
 		return Response{}, err
 	}
 
-	// Store what they buffered meanwhile once none runs. writeLost counts a
-	// failure, which is no error of the rename.
+	// Store what they buffered meanwhile once none runs.
 	s.moves.Lock()
 	defer s.moves.Unlock()
-	if err := s.inodes.root.Sync(ctx); err != nil && ctx.Err() != nil {
+	if err := s.inodes.root.Sync(ctx); err != nil {
 		return Response{}, err
 	}
 

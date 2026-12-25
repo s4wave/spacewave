@@ -253,6 +253,11 @@ export interface CleanupReceipt {
    * Reason records why the reservation released.
    */
   reason?: CleanupReason
+  /**
+   * LostWrites says which writes of the runtime its storage never took, for a
+   * user to read. It is empty when none is known.
+   */
+  lostWrites?: string
 }
 
 export const CleanupReceipt: MessageType<CleanupReceipt> =
@@ -266,6 +271,7 @@ export const CleanupReceipt: MessageType<CleanupReceipt> =
       [5, 'runtime_stopped', 8],
       [6, 'capacity_released', 8],
       [7, 'reason', 14, 0, CleanupReason_Enum],
+      [8, 'lost_writes', 9],
     ],
   )
 

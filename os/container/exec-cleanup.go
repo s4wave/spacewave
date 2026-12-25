@@ -13,6 +13,9 @@ type ExecCleanup struct {
 	UnmountedRoot bool
 	// Error records the unmount errors, joined with semicolons, or is empty.
 	Error string
+	// LostWrites names the mounts that lost writes and why, joined with semicolons,
+	// or is empty. The container is gone all the same.
+	LostWrites string
 	// RemoveCgroup is set when the container's cgroup could not be removed. Each
 	// call tries again and returns nil once the cgroup is gone.
 	RemoveCgroup func() error

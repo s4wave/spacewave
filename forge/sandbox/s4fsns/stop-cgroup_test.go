@@ -16,7 +16,7 @@ import (
 
 // TestStopRetriesCgroupRemoval verifies a Stop that could not remove the
 // sandbox's cgroup keeps the instance, and that the next Stop tries the removal
-// again and confirms the stop once it succeeds.
+// again and confirms the stop once it succeeds, with the writes the run lost.
 func TestStopRetriesCgroupRemoval(t *testing.T) {
 	// Build a minimal root.
 	var buf bytes.Buffer
@@ -42,6 +42,7 @@ func TestStopRetriesCgroupRemoval(t *testing.T) {
 		return &os_container.ExecResult{Cleanup: os_container.ExecCleanup{
 			RuntimeStopped: true,
 			UnmountedRoot:  true,
+			LostWrites:     "/work: input/output error",
 			RemoveCgroup: func() error {
 				removals++
 				if removals == 1 {
@@ -73,10 +74,10 @@ func TestStopRetriesCgroupRemoval(t *testing.T) {
 		t.Fatalf("first Stop = (%+v, %v), want a cgroup removal error", receipt, err)
 	}
 
-	// Confirm it once the removal succeeds.
+	// Confirm it once the removal succeeds, and tell what was lost.
 	receipt, err = rt.Stop(t.Context(), id)
-	if err != nil || !receipt.GetRuntimeStopped() {
-		t.Fatalf("second Stop = (%+v, %v), want stopped", receipt, err)
+	if err != nil || !receipt.GetRuntimeStopped() || receipt.GetLostWrites() != "/work: input/output error" {
+		t.Fatalf("second Stop = (%+v, %v), want stopped with lost writes", receipt, err)
 	}
 	rt.mtx.Lock()
 	_, tracked := rt.instances[id]

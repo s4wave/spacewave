@@ -479,7 +479,9 @@ type Mount struct {
 	Source string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
 	// Target is the absolute mountpoint path inside the sandbox.
 	Target string `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
-	// ReadOnly mounts the target read-only when true.
+	// ReadOnly mounts the target read-only when true. The s4fs-ns backend lets the
+	// sandbox write to a read-only cache, because tools fail without that, but
+	// drops the changes when it ends. No other sandbox sees them.
 	ReadOnly bool `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"readOnly,omitempty"`
 	// Cache names the directory when Kind is MOUNT_KIND_CACHE, and is unset for
 	// every other kind.
@@ -783,7 +785,9 @@ type S4FsNsBackendConfig struct {
 	// ReadOnlyRoot mounts the root filesystem read-only instead of attaching a
 	// writable copy-on-write OverlayFSCursor.
 	ReadOnlyRoot bool `protobuf:"varint,1,opt,name=read_only_root,json=readOnlyRoot,proto3" json:"readOnlyRoot,omitempty"`
-	// UnshareUser enables a private Linux user namespace when true.
+	// UnshareUser asks for a private Linux user namespace. The backend refuses it,
+	// because root would then control the sandbox's mounts and could reach the host
+	// through them.
 	UnshareUser bool `protobuf:"varint,2,opt,name=unshare_user,json=unshareUser,proto3" json:"unshareUser,omitempty"`
 	// CgroupPath optionally selects the cgroup v2 directory in which the sandbox
 	// gets its own child cgroup. It must be below
