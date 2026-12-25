@@ -3,9 +3,13 @@ package resource_session_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/ulid"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_transfer "github.com/s4wave/spacewave/core/provider/transfer"
@@ -192,7 +196,7 @@ func TestCancelTransfer(t *testing.T) {
 
 	// Cancel immediately.
 	_, err = resource.CancelTransfer(ctx, &s4wave_session.CancelTransferRequest{})
-	if err != nil && err.Error() != "no transfer in progress" {
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -216,6 +220,99 @@ func TestCancelTransfer(t *testing.T) {
 	// A canceled run released its fence on the source, which it kept.
 	if phase == provider_transfer.TransferPhase_TransferPhase_FAILED {
 		env.createSpaceOnAccount(ctx, t, srcAcc, "AfterCancel")
+	}
+}
+
+// providerWait reports the first access to an account that nothing serves.
+type providerWait struct {
+	providerID string
+	// waiting closes at the first access to an account of providerID.
+	waiting chan struct{}
+	once    sync.Once
+}
+
+// GetControllerInfo returns information about the controller.
+func (c *providerWait) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("test/provider-wait", controller.MustParseVersion("0.0.1"), "reports an account access")
+}
+
+// Execute does nothing.
+func (c *providerWait) Execute(ctx context.Context) error {
+	return nil
+}
+
+// HandleDirective reports an account access of providerID and resolves nothing.
+func (c *providerWait) HandleDirective(ctx context.Context, inst directive.Instance) ([]directive.Resolver, error) {
+	if dir, ok := inst.GetDirective().(provider.AccessProviderAccount); ok && dir.AccessProviderID() == c.providerID {
+		c.once.Do(func() { close(c.waiting) })
+	}
+	return nil, nil
+}
+
+// Close does nothing.
+func (c *providerWait) Close() error {
+	return nil
+}
+
+// TestCancelTransferDuringStart cancels a Merge whose start waits for the source
+// provider, and checks that the Merge never runs and that a later transfer can.
+func TestCancelTransferDuringStart(t *testing.T) {
+	// List a source session whose provider never loads.
+	ctx := context.Background()
+	env := setupTestEnv(ctx, t)
+	wait := &providerWait{providerID: "spacewave", waiting: make(chan struct{})}
+	release, err := env.tb.Bus.AddController(ctx, wait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	absent, err := env.sessCtrl.RegisterSession(ctx, &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{
+		Id: "cloud-session", ProviderId: "spacewave", ProviderAccountId: "cloud-account",
+	}}, &session.SessionMetadata{ProviderId: "spacewave"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a Merge, which waits for that provider.
+	tgtRef, tgtIdx := env.createSession(ctx, t)
+	_ = env.accessAccount(ctx, t, tgtRef)
+	resource := env.buildSessionResource(ctx, t, tgtRef)
+	startCtx, startCancel := context.WithCancel(ctx)
+	defer startCancel()
+	started := make(chan error, 1)
+	go func() {
+		_, err := resource.StartTransfer(startCtx, &s4wave_session.StartTransferRequest{
+			SourceSessionIndex: absent.GetSessionIndex(),
+			TargetSessionIndex: tgtIdx,
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+		})
+		started <- err
+	}()
+	<-wait.waiting
+
+	// Cancel it. The start ends and leaves no transfer.
+	if _, err := resource.CancelTransfer(ctx, &s4wave_session.CancelTransferRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-started; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled start returned %v", err)
+	}
+	if resource.GetActiveTransfer() != nil {
+		t.Fatal("a canceled start published a transfer")
+	}
+
+	// The manager is free for another transfer.
+	srcRef, srcIdx := env.createSession(ctx, t)
+	srcAcc := env.accessAccount(ctx, t, srcRef)
+	env.createSpaceOnAccount(ctx, t, srcAcc, "AfterCancel")
+	state := runTransfer(ctx, t, resource, srcIdx, tgtIdx, provider_transfer.TransferMode_TransferMode_MIRROR)
+	if state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_COMPLETE {
+		t.Fatalf("expected COMPLETE, got %s: %s", state.GetPhase(), state.GetErrorMessage())
+	}
+
+	// A cancel that arrives after the transfer ended succeeds.
+	if _, err := resource.CancelTransfer(ctx, &s4wave_session.CancelTransferRequest{}); err != nil {
+		t.Fatalf("cancel after the transfer ended: %v", err)
 	}
 }
 

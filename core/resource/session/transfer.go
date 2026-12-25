@@ -26,10 +26,23 @@ type transferManager struct {
 	mtx      sync.Mutex
 	transfer *provider_transfer.Transfer
 	rc       *routine.RoutineContainer
-	running  bool
+	// running is set from the claim of a StartTransfer until its run stops.
+	running bool
+	// start is the StartTransfer that claimed the manager and has not
+	// published its run, or nil.
+	start *transferStart
 	// finish releases rc's source fence and clears running once rc's routine
 	// has exited. Idempotent.
 	finish func()
+}
+
+// transferStart is a StartTransfer that is preparing its run.
+type transferStart struct {
+	// cancel ends the start. A start canceled under the manager lock never
+	// publishes its run.
+	cancel context.CancelFunc
+	// done closes when a start that published nothing gave the claim back.
+	done chan struct{}
 }
 
 // stopTransfer stops the transfer routine rc and runs finish once the
@@ -128,7 +141,8 @@ func (r *SessionResource) GetTransferInventory(
 	return &s4wave_session.GetTransferInventoryResponse{Spaces: spaces}, nil
 }
 
-// StartTransfer starts a transfer operation between two sessions.
+// StartTransfer starts a transfer operation between two sessions. CancelTransfer
+// ends it with context.Canceled before the transfer runs.
 func (r *SessionResource) StartTransfer(
 	ctx context.Context,
 	req *s4wave_session.StartTransferRequest,
@@ -147,26 +161,34 @@ func (r *SessionResource) StartTransfer(
 		return nil, errors.New("source and target sessions must be different")
 	}
 
+	// Let CancelTransfer end the preparation without ending the call.
+	callCtx := ctx
+	ctx, startCancel := context.WithCancel(ctx)
+	defer startCancel()
+	start := &transferStart{cancel: startCancel, done: make(chan struct{})}
+
 	// Claim the transfer slot, so a concurrent start is refused. The previous
 	// routine is dropped from the manager, so its late finish cannot clear
-	// the claim. A start that returns before its routine runs gives the slot
-	// back.
+	// the claim.
 	r.transferMgr.mtx.Lock()
 	if r.transferMgr.running {
 		r.transferMgr.mtx.Unlock()
 		return nil, errors.New("a transfer is already in progress")
 	}
 	r.transferMgr.running = true
+	r.transferMgr.start = start
 	r.transferMgr.rc, r.transferMgr.finish = nil, nil
 	r.transferMgr.mtx.Unlock()
+
+	// Give the slot back if the start returns before its routine runs.
 	started := false
 	defer func() {
 		if !started {
 			r.transferMgr.mtx.Lock()
-			if r.transferMgr.rc == nil {
-				r.transferMgr.running = false
-			}
+			r.transferMgr.running = false
+			r.transferMgr.start = nil
 			r.transferMgr.mtx.Unlock()
+			close(start.done)
 		}
 	}()
 
@@ -310,7 +332,10 @@ func (r *SessionResource) StartTransfer(
 	// finish releases the fence and marks the transfer stopped once the
 	// routine has exited.
 	var rc *routine.RoutineContainer
+	finished := make(chan struct{})
 	finish := sync.OnceFunc(func() {
+		// Release the fence and free the slot if this run still holds it.
+		defer close(finished)
 		releaseFence()
 		r.transferMgr.mtx.Lock()
 		if r.transferMgr.rc == rc {
@@ -318,6 +343,8 @@ func (r *SessionResource) StartTransfer(
 		}
 		r.transferMgr.mtx.Unlock()
 	})
+
+	// Build the routine that executes the transfer.
 	rc = routine.NewRoutineContainerWithLogger(
 		le.WithField("routine", "transfer"),
 		routine.WithExitCb(func(_ error) { finish() }),
@@ -327,16 +354,20 @@ func (r *SessionResource) StartTransfer(
 		return xfer.Execute(ctx)
 	})
 
-	// Publish the running transfer.
+	// Publish the running transfer, unless CancelTransfer ended this start.
 	r.transferMgr.mtx.Lock()
+	if err := ctx.Err(); err != nil {
+		r.transferMgr.mtx.Unlock()
+		return nil, err
+	}
 	r.transferMgr.transfer = xfer
 	r.transferMgr.rc = rc
 	r.transferMgr.finish = finish
-	r.transferMgr.running = true
+	r.transferMgr.start = nil
 	r.transferMgr.mtx.Unlock()
 
 	// Start the routine, which now owns the fence, and wait for it to leave
-	// IDLE.
+	// IDLE. A cancel can stop the routine before it does.
 	started = true
 	rc.SetContext(r.ctx, false)
 	for {
@@ -345,9 +376,13 @@ func (r *SessionResource) StartTransfer(
 			break
 		}
 		select {
-		case <-ctx.Done():
+		case <-callCtx.Done():
 			stopTransfer(rc, finish)
-			return nil, ctx.Err()
+			return nil, callCtx.Err()
+		case <-finished:
+			if xfer.GetState().GetPhase() == provider_transfer.TransferPhase_TransferPhase_IDLE {
+				return nil, context.Canceled
+			}
 		case <-ch:
 		}
 	}
@@ -403,26 +438,36 @@ func (r *SessionResource) WatchTransferProgress(
 	}
 }
 
-// CancelTransfer stops an in-progress transfer.
+// CancelTransfer stops the transfer that is starting or running, and returns
+// once it has stopped. It succeeds when there is none, such as one that ended
+// before the call arrived.
 func (r *SessionResource) CancelTransfer(
 	ctx context.Context,
 	req *s4wave_session.CancelTransferRequest,
 ) (*s4wave_session.CancelTransferResponse, error) {
-	// Read the running transfer routine under the manager lock.
+	// End a transfer that is starting under the manager lock, so it cannot
+	// publish its run afterward. Otherwise read the running routine.
 	r.transferMgr.mtx.Lock()
 	rc, finish := r.transferMgr.rc, r.transferMgr.finish
-	running := r.transferMgr.running
+	start, running := r.transferMgr.start, r.transferMgr.running
+	if start != nil {
+		start.cancel()
+	}
 	r.transferMgr.mtx.Unlock()
-
-	// Report that no transfer is running.
-	if rc == nil || !running {
-		return nil, errors.New("no transfer in progress")
+	if !running {
+		return &s4wave_session.CancelTransferResponse{}, nil
 	}
 
 	// Stop the routine, then release its fence and clear it if it is still
 	// current, even when the caller stops waiting.
+	var stopped <-chan struct{}
+	if start != nil {
+		stopped = start.done
+	} else {
+		stopped = stopTransfer(rc, finish)
+	}
 	select {
-	case <-stopTransfer(rc, finish):
+	case <-stopped:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
