@@ -15,6 +15,7 @@ import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
+import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import {
   SessionContext,
   useSessionIndex,
@@ -286,9 +287,17 @@ function TransferWizardSteps({
   const sourceName = useAccountTitle(sourceIdx)
   const targetName = useAccountTitle(targetIdx)
 
+  // Merge and Migrate delete the source, and its name with it, so keep the name
+  // for the last step.
+  const [deletedName, setDeletedName] = useState<string | null>(null)
+  const setOpenMenu = useBottomBarSetOpenMenu()
+
   const handleStartTransfer = async () => {
     if (!session || sourceIdx == null || targetIdx == null) return
     setError(null)
+    setDeletedName(
+      mode === TransferMode.TransferMode_MIRROR ? null : sourceName,
+    )
     try {
       await session.startTransfer({
         sourceSessionIndex: sourceIdx,
@@ -313,8 +322,10 @@ function TransferWizardSteps({
     handleBack()
   }
 
-  // Navigate to the target session when the transfer completes.
+  // Show the target's Spaces when the transfer completes. The wizard opens from
+  // the account panel, which would otherwise cover them.
   const handleComplete = () => {
+    setOpenMenu?.('')
     if (targetIdx != null) {
       navigate({ path: `/u/${targetIdx}/` })
     } else {
@@ -345,6 +356,7 @@ function TransferWizardSteps({
               onToggleSpace={toggleSpace}
               transferState={transferState}
               targetName={targetName}
+              deletedName={deletedName}
               error={shownError}
             />
           </div>
@@ -412,6 +424,7 @@ function WizardBody({
   onToggleSpace,
   transferState,
   targetName,
+  deletedName,
   error,
 }: {
   step: WizardStep
@@ -422,6 +435,7 @@ function WizardBody({
   onToggleSpace: (id: string) => void
   transferState: TransferState
   targetName: string
+  deletedName: string | null
   error: string | null
 }) {
   const sessions = useSessionList().value?.sessions
@@ -475,6 +489,7 @@ function WizardBody({
           spaceCount={transferState?.spaces?.length ?? spaces.length}
           copied={draft.mode === TransferMode.TransferMode_MIRROR}
           targetName={targetName}
+          deletedName={deletedName}
         />
       )
   }
@@ -909,11 +924,14 @@ function CompleteStep({
   spaceCount,
   copied,
   targetName,
+  deletedName,
 }: {
   spaceCount: number
   // copied is true when the source kept its Spaces.
   copied: boolean
   targetName: string
+  // deletedName is the source account the transfer deleted, if any.
+  deletedName: string | null
 }) {
   return (
     <div className="flex flex-col items-center py-6">
@@ -924,6 +942,7 @@ function CompleteStep({
       <p className="text-foreground-alt mt-1 text-xs">
         {spaceCount} {spaceCount !== 1 ? 'Spaces' : 'Space'}{' '}
         {copied ? 'copied' : 'moved'} into {targetName}.
+        {deletedName && ` ${deletedName} is deleted.`}
       </p>
     </div>
   )
