@@ -4,10 +4,12 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/aperturerobotics/util/csync"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_state "github.com/s4wave/spacewave/bldr/resource/state"
@@ -37,14 +39,19 @@ type CoreRootServer struct {
 	stateAtomMgr *resource_state.StateAtomManager
 	// spaceRootAliasBcast broadcasts configured root registry changes.
 	spaceRootAliasBcast broadcast.Broadcast
-	// stateAtomStoreIndexMtx guards stateAtomStoreIndex setup.
-	stateAtomStoreIndexMtx sync.Mutex
+	// stateAtomStoreIndexMtx guards stateAtomStoreIndex setup. Its holder may
+	// wait for the object store, so each waiter leaves with its own context.
+	stateAtomStoreIndexMtx csync.Mutex
 	// stateAtomStoreIndex tracks known root state atom store ids.
 	stateAtomStoreIndex *session.StateAtomStoreIndex
 	// releaseStateAtomStoreIndex releases the root object store handle.
 	releaseStateAtomStoreIndex func()
-	// stateAtomStoreClosed rejects lazy store acquisition after shutdown.
-	stateAtomStoreClosed bool
+	// stateAtomStoreClosed rejects lazy store acquisition after shutdown. Close
+	// sets it before it cancels stateAtomStoreAcquire.
+	stateAtomStoreClosed atomic.Bool
+	// stateAtomStoreAcquire cancels the acquisition in progress, if any. The
+	// acquisition sets it before it checks stateAtomStoreClosed.
+	stateAtomStoreAcquire atomic.Pointer[context.CancelFunc]
 	// stateAtomStoreIndexBuilder overrides the external acquisition in
 	// CoreRootServer tests.
 	stateAtomStoreIndexBuilder func(context.Context) (*session.StateAtomStoreIndex, func(), error)

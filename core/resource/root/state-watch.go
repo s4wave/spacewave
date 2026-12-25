@@ -3,6 +3,7 @@ package resource_root
 import (
 	"context"
 
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/core/session"
@@ -10,14 +11,29 @@ import (
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 
+// errServerClosed is returned for state atom use after Close.
+var errServerClosed = errors.New("root resource server is closed")
+
+// getStateAtomStoreIndex returns the state atom index, opening its object store
+// on first use. The wait for the store, and for another caller that is opening
+// the store, ends with ctx. Close ends it with errServerClosed.
 func (s *CoreRootServer) getStateAtomStoreIndex(
 	ctx context.Context,
 ) (*session.StateAtomStoreIndex, error) {
-	// Serialize lazy index creation and reject closed servers.
-	s.stateAtomStoreIndexMtx.Lock()
-	defer s.stateAtomStoreIndexMtx.Unlock()
-	if s.stateAtomStoreClosed {
-		return nil, errors.New("root resource server is closed")
+	// Serialize lazy index creation.
+	unlock, err := s.stateAtomStoreIndexMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	// Let Close cancel this acquisition, then reject closed servers.
+	acquireCtx, acquireCancel := context.WithCancel(ctx)
+	defer acquireCancel()
+	s.stateAtomStoreAcquire.Store(&acquireCancel)
+	defer s.stateAtomStoreAcquire.Store(nil)
+	if s.stateAtomStoreClosed.Load() {
+		return nil, errServerClosed
 	}
 
 	// Reuse the existing state-atom index when available.
@@ -29,30 +45,33 @@ func (s *CoreRootServer) getStateAtomStoreIndex(
 	var (
 		stateAtomStoreIndex *session.StateAtomStoreIndex
 		release             func()
-		err                 error
 	)
 
 	// Build the index through the test hook or plugin object store.
 	if builder := s.stateAtomStoreIndexBuilder; builder != nil {
-		stateAtomStoreIndex, release, err = builder(ctx)
+		stateAtomStoreIndex, release, err = builder(acquireCtx)
 	} else {
-		objStoreHandle, _, diRef, buildErr := volume.ExBuildObjectStoreAPI(
-			ctx,
+		var objStoreHandle volume.BuildObjectStoreAPIValue
+		var diRef directive.Reference
+		objStoreHandle, _, diRef, err = volume.ExBuildObjectStoreAPI(
+			acquireCtx,
 			s.b,
 			false,
 			StateAtomObjectStoreID,
 			bldr_plugin.PluginVolumeID,
 			nil,
 		)
-		if buildErr != nil {
-			return nil, buildErr
+		if err == nil {
+			stateAtomStoreIndex = session.NewStateAtomStoreIndex(objStoreHandle.GetObjectStore())
+			release = diRef.Release
 		}
-		stateAtomStoreIndex = session.NewStateAtomStoreIndex(objStoreHandle.GetObjectStore())
-		release = diRef.Release
 	}
 
-	// Publish the initialized index and release callback.
+	// Report an acquisition that Close canceled as a closed server.
 	if err != nil {
+		if s.stateAtomStoreClosed.Load() && ctx.Err() == nil {
+			return nil, errServerClosed
+		}
 		return nil, err
 	}
 
@@ -62,14 +81,24 @@ func (s *CoreRootServer) getStateAtomStoreIndex(
 	return s.stateAtomStoreIndex, nil
 }
 
+// closeStateAtomStoreIndex refuses new acquisitions, cancels the one in
+// progress, waits for it to return and releases the index.
 func (s *CoreRootServer) closeStateAtomStoreIndex() {
-	// Detach the state-atom index while marking the root closed.
-	s.stateAtomStoreIndexMtx.Lock()
-	s.stateAtomStoreClosed = true
+	// Mark the root closed, then cancel an acquisition that began before.
+	s.stateAtomStoreClosed.Store(true)
+	if cancel := s.stateAtomStoreAcquire.Load(); cancel != nil {
+		(*cancel)()
+	}
+
+	// Detach the state-atom index. A lock on a background context cannot fail.
+	unlock, err := s.stateAtomStoreIndexMtx.Lock(context.Background())
+	if err != nil {
+		return
+	}
 	release := s.releaseStateAtomStoreIndex
 	s.stateAtomStoreIndex = nil
 	s.releaseStateAtomStoreIndex = nil
-	s.stateAtomStoreIndexMtx.Unlock()
+	unlock()
 
 	// Release the detached object-store index after unlocking.
 	if release != nil {

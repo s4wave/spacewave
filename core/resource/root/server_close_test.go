@@ -114,6 +114,64 @@ func TestRootServerCloseWaitsForConcurrentStateAtomUse(t *testing.T) {
 	}
 }
 
+// TestRootServerStateAtomWaitsEnd checks that a caller that waits for the state
+// atom store leaves with its own context, and that Close cancels the caller
+// that is opening the store.
+func TestRootServerStateAtomWaitsEnd(t *testing.T) {
+	// Open a store that never resolves.
+	server := newCloseTestServer(t)
+	started := make(chan struct{}, 2)
+	abandon := make(chan struct{})
+	defer close(abandon)
+	server.stateAtomStoreIndexBuilder = func(ctx context.Context) (*session.StateAtomStoreIndex, func(), error) {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-abandon:
+			return nil, nil, errors.New("abandoned by the test")
+		}
+	}
+	opening := make(chan error, 1)
+	go func() {
+		_, err := server.getStateAtomStoreIndex(context.Background())
+		opening <- err
+	}()
+	<-started
+
+	// A second caller leaves when its call ends.
+	callCtx, callCancel := context.WithCancel(context.Background())
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := server.getStateAtomStoreIndex(callCtx)
+		waiting <- err
+	}()
+	callCancel()
+	select {
+	case err := <-waiting:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled caller returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a canceled caller still waits for the store")
+	}
+
+	// Close cancels the caller that is opening the store.
+	closed := make(chan struct{})
+	go func() {
+		server.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("close still waits for the store")
+	}
+	if err := <-opening; !errors.Is(err, errServerClosed) {
+		t.Fatalf("caller during close returned %v", err)
+	}
+}
+
 func newCloseTestServer(t *testing.T) *CoreRootServer {
 	t.Helper()
 	le := logrus.New().WithField("test", t.Name())
