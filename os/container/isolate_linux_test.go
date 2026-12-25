@@ -3,7 +3,9 @@
 package os_container
 
 import (
+	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/unixfs"
 	"golang.org/x/sys/unix"
@@ -110,6 +113,15 @@ func checkIsolation() error {
 	return nil
 }
 
+// checkEgress reaches the container's egress proxy, then tries to reach the host.
+func checkEgress() error {
+	conn, err := net.Dial("tcp", egressAddr)
+	if err != nil {
+		return err
+	}
+	return errors.Join(conn.Close(), checkIsolation())
+}
+
 // checkKeptCapabilities requires a process whose /proc status is status to pass on
 // no more than keptCapabilities.
 func checkKeptCapabilities(status string) error {
@@ -194,6 +206,99 @@ func TestContainerIsolation(t *testing.T) {
 	}
 }
 
+// TestEgressContainerIsolation runs the same program in a container with an egress
+// proxy, which starts on a thread that already left the host's network. It needs
+// root and /dev/s4fs.
+func TestEgressContainerIsolation(t *testing.T) {
+	needContainers(t)
+	spec := &ContainerSpec{Name: "egress", EgressAllowlist: []string{"registry.example"}}
+	if res := runHelper(t, spec, "egress"); res.ExitCode != 0 {
+		t.Fatalf("exit %d: %s", res.ExitCode, res.Output)
+	}
+}
+
+// TestContainerMountsHoldNoHost enters the mount namespace of a running container
+// and looks for a file of the host. The container's own processes cannot see one
+// even where only their root directory keeps them from it. It needs root and
+// /dev/s4fs.
+func TestContainerMountsHoldNoHost(t *testing.T) {
+	// Have the container report when it runs.
+	needContainers(t)
+	host := shareHelper(t)
+	ready, err := net.Listen("unix", filepath.Join(host, "ready.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ready.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	// Look for the test binary from its mount namespace, then end it.
+	found := make(chan error, 1)
+	go func() {
+		// End the container in any case.
+		defer cancel()
+		conn, err := ready.Accept()
+		if err == nil {
+			err = statInMountsOf(conn.(*net.UnixConn), self)
+		}
+		found <- err
+	}()
+	res, err := RunInNamespaceWithOptions(ctx, &ContainerSpec{
+		Name: "mounts", Image: "test://empty", Env: []string{limitsHelperEnv + "=wait"},
+		Entrypoint: []string{"/host/helper", "-test.run=^TestLimitsHelper$"},
+		Mounts:     []MountSpec{{Source: host, Target: "/host"}},
+	}, newImageRoot(t), nil, filepath.Join(t.TempDir(), "root"))
+	_ = ready.Close()
+	if missing := <-found; !errors.Is(missing, os.ErrNotExist) {
+		t.Fatalf("stat of a host file = %v, run: %v: %s", missing, err, res.Output)
+	}
+}
+
+// statInMountsOf looks up path in the mount namespace of the process that opened
+// conn, from the root of that namespace.
+func statInMountsOf(conn *net.UnixConn, path string) error {
+	// Find the process.
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var peer *unix.Ucred
+	var peerErr error
+	if err := raw.Control(func(fd uintptr) {
+		peer, peerErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil || peerErr != nil {
+		return errors.Join(err, peerErr)
+	}
+	mounts, err := os.Open("/proc/" + strconv.Itoa(int(peer.Pid)) + "/ns/mnt")
+	if err != nil {
+		return errors.New("open the mount namespace: " + err.Error())
+	}
+	defer mounts.Close()
+
+	// Look on a thread that ends with its goroutine.
+	done := make(chan error)
+	go func() {
+		// Leave the root directory the test's threads share, then enter.
+		runtime.LockOSThread()
+		if err := unix.Unshare(unix.CLONE_FS); err != nil {
+			done <- err
+			return
+		}
+		if err := unix.Setns(int(mounts.Fd()), unix.CLONE_NEWNS); err != nil {
+			done <- err
+			return
+		}
+		var st unix.Stat_t
+		done <- unix.Stat(path, &st)
+	}()
+	return <-done
+}
+
 // TestStopAfterMountMoved has the program move the directory its mounts are in.
 // Every mount must still end with the container.
 func TestStopAfterMountMoved(t *testing.T) {
@@ -275,6 +380,8 @@ func runHelperMode(t *testing.T, mode string) {
 	switch mode {
 	case "isolation":
 		err = checkIsolation()
+	case "egress":
+		err = checkEgress()
 	case "nested":
 		err = checkNested()
 	case "move":
