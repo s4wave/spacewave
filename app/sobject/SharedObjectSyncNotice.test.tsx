@@ -1,13 +1,17 @@
 import { render, cleanup } from '@testing-library/react'
+import type { MouseEvent } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { SharedObjectHealthStatus } from '@s4wave/core/sobject/sobject.pb.js'
+import {
+  SharedObjectHealthStatus,
+  type SOReplayState,
+} from '@s4wave/core/sobject/sobject.pb.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SharedObjectSyncNotice } from './SharedObjectSyncNotice.js'
 
 vi.mock('@s4wave/web/ui/toast.js', () => ({
-  toast: { warning: vi.fn(), dismiss: vi.fn() },
+  toast: { warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }))
 
 afterEach(() => {
@@ -103,6 +107,66 @@ describe('SharedObjectSyncNotice', () => {
     expect(toast.warning).not.toHaveBeenCalled()
     expect(toast.dismiss).toHaveBeenCalledTimes(1)
     expect(vi.mocked(toast.dismiss).mock.calls[0]?.[0]).toMatch(/:0102$/)
+  })
+
+  it('leads to the settings only while a plugin waits for approval', () => {
+    const onReviewPlugins = vi.fn()
+    const approvalWait: SOReplayState = {
+      state: {
+        case: 'waiting',
+        value: {
+          state: { case: 'approval', value: { pluginIds: ['space-colors'] } },
+        },
+      },
+    }
+    const { rerender } = render(
+      <SharedObjectSyncNotice
+        health={{ replay: approvalWait }}
+        onReviewPlugins={onReviewPlugins}
+      />,
+    )
+    expect(toast.info).toHaveBeenLastCalledWith(
+      'This Space needs a plugin approved',
+      expect.objectContaining({
+        description: expect.stringContaining('needs space-colors'),
+        action: expect.objectContaining({ label: 'Review' }),
+      }),
+    )
+    const action = vi.mocked(toast.info).mock.lastCall?.[1]?.action
+    if (!action || typeof action !== 'object' || !('onClick' in action)) {
+      throw new Error('the notice offers no action')
+    }
+    action.onClick({} as MouseEvent<HTMLButtonElement>)
+    expect(onReviewPlugins).toHaveBeenCalledOnce()
+
+    // A new callback leaves the notice alone, so one the person closed stays
+    // closed.
+    vi.mocked(toast.info).mockClear()
+    rerender(
+      <SharedObjectSyncNotice
+        health={{ replay: approvalWait }}
+        onReviewPlugins={vi.fn()}
+      />,
+    )
+    expect(toast.info).not.toHaveBeenCalled()
+
+    rerender(
+      <SharedObjectSyncNotice
+        health={{
+          replay: {
+            state: {
+              case: 'waiting',
+              value: { state: { case: 'gap', value: {} } },
+            },
+          },
+        }}
+        onReviewPlugins={onReviewPlugins}
+      />,
+    )
+    expect(toast.info).toHaveBeenLastCalledWith(
+      'This Space is waiting for data it lacks',
+      expect.objectContaining({ action: undefined }),
+    )
   })
 
   it('shows a wrong checkpoint until it leaves the health', () => {

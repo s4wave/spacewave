@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 
 import type {
   SharedObjectHealth,
@@ -12,8 +12,11 @@ import { toast } from '@s4wave/web/ui/toast.js'
 // content. SharedObjectSyncNotice.tla specifies the replay notice.
 export function SharedObjectSyncNotice({
   health,
+  onReviewPlugins,
 }: {
   health?: SharedObjectHealth
+  // onReviewPlugins opens the settings where the person approves a plugin.
+  onReviewPlugins?: () => void
 }) {
   const id = useId()
   const recovery = (health?.syncRecoveryPeerIds?.length ?? 0) > 0
@@ -24,6 +27,10 @@ export function SharedObjectSyncNotice({
   const openingShown = useOpeningShown(opening)
   const { title: waitTitle, description: waitDescription } =
     describeReplay(health?.replay, openingShown) ?? {}
+  const needsApproval =
+    health?.replay?.state?.case === 'waiting' &&
+    health.replay.state.value.state?.case === 'approval'
+  const review = useEffectEvent(() => onReviewPlugins?.())
 
   useEffect(() => {
     if (!recovery && !denied) return
@@ -63,11 +70,14 @@ export function SharedObjectSyncNotice({
       description: waitDescription,
       duration: Infinity,
       closeButton: true,
+      action: needsApproval
+        ? { label: 'Review', onClick: () => review() }
+        : undefined,
     })
     return () => {
       toast.dismiss(waitID)
     }
-  }, [id, waitDescription, waitTitle])
+  }, [id, needsApproval, waitDescription, waitTitle])
 
   return (health?.rejectedEdits ?? []).map((edit) => {
     const hash = opHashKey(edit.opHash)
@@ -158,8 +168,8 @@ function describeReplay(
     const plugins = wait.state.value.pluginIds ?? []
     const named = plugins.length > 0 ? plugins.join(', ') : 'a plugin'
     return {
-      title: 'This Space is waiting for a plugin approval',
-      description: `A change in this Space needs ${named}, which is not approved on this device. ${later}`,
+      title: 'This Space needs a plugin approved',
+      description: `A change here needs ${named}. Until you allow it, this Space is read only and edits are not saved.`,
     }
   }
   if (wait.state?.case === 'gap') {

@@ -89,6 +89,10 @@ vi.mock('@s4wave/app/sobject/SharedObjectBodyContainer.js', () => ({
   SharedObjectBodyContainer: () => <div data-testid="shared-object-body" />,
 }))
 
+vi.mock('@s4wave/app/sobject/details-lens.js', () => ({
+  useOpenSpaceSettings: () => vi.fn(),
+}))
+
 vi.mock('@s4wave/app/space/mounting/field.js', () => ({
   startSpaceMountingField: () => ({
     exit: () => Promise.resolve(),

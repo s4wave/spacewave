@@ -65,6 +65,7 @@ import {
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { SharedObjectBodyContainer } from '@s4wave/app/sobject/SharedObjectBodyContainer.js'
 import { SharedObjectSyncNotice } from '@s4wave/app/sobject/SharedObjectSyncNotice.js'
+import { useOpenSpaceSettings } from '@s4wave/app/sobject/details-lens.js'
 import { SpaceReplayContext } from '@s4wave/app/sobject/space-replay.js'
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
@@ -1065,6 +1066,7 @@ function SharedObjectDebugInfo({
 // SharedObjectRouteState renders the state the route is in: the mounted shared
 // object, a step-up prompt, a DMCA block, a health card, or the mounting screen.
 function SharedObjectRouteState({
+  sharedObjectId,
   mounted,
   needsSelfEnrollmentStepUp,
   onStepUp,
@@ -1080,6 +1082,7 @@ function SharedObjectRouteState({
   mutationPending,
   mutationError,
 }: {
+  sharedObjectId: string
   mounted: boolean
   needsSelfEnrollmentStepUp: boolean
   onStepUp: () => void
@@ -1098,11 +1101,15 @@ function SharedObjectRouteState({
   const dmcaHref = useStaticHref('/dmca')
   const replay = healthResp?.health?.replay
   const spaceReplay = useMemo(() => ({ replay }), [replay])
+  const openSpaceSettings = useOpenSpaceSettings(sharedObjectId)
 
   if (mounted) {
     return (
       <>
-        <SharedObjectSyncNotice health={healthResp?.health} />
+        <SharedObjectSyncNotice
+          health={healthResp?.health}
+          onReviewPlugins={openSpaceSettings}
+        />
         <SpaceReplayContext.Provider value={spaceReplay}>
           <SharedObjectBodyContainer />
         </SpaceReplayContext.Provider>
@@ -1312,6 +1319,7 @@ export function SessionSharedObjectContainer() {
             />
             <SpaceMountingHost>
               <SharedObjectRouteState
+                sharedObjectId={sharedObjectId}
                 mounted={
                   !!sharedObjectResource.value &&
                   !!sharedObjectBodyResource.value

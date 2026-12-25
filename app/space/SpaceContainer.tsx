@@ -57,6 +57,10 @@ import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
 import { bottomBarIconProps } from '@s4wave/web/frame/bottom-icon-props.js'
 import { AddUserDialog } from '@s4wave/app/sobject/AddUserDialog.js'
 import { DeleteSpaceDialog } from '@s4wave/app/sobject/DeleteSpaceDialog.js'
+import {
+  SPACE_DETAILS_MENU,
+  spaceStateNamespace,
+} from '@s4wave/app/sobject/details-lens.js'
 import { RenameSpaceDialog } from '@s4wave/app/sobject/RenameSpaceDialog.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import { toast } from '@s4wave/web/ui/toast.js'
@@ -245,7 +249,7 @@ function useSpaceContainerController() {
   // spaceNamespace is the namespace for space-specific state within the tab's
   // state atom.
   const spaceNamespace = useMemo(
-    () => (sharedObjectId ? ['space', sharedObjectId] : []),
+    () => spaceStateNamespace(sharedObjectId),
     [sharedObjectId],
   )
 
@@ -283,7 +287,7 @@ function useSpaceContainerController() {
   }, [setOpenMenu])
 
   const handleOpenRecovery = useCallback(() => {
-    setOpenMenu?.('sharedObject')
+    setOpenMenu?.(SPACE_DETAILS_MENU)
   }, [setOpenMenu])
 
   const spaceName = useMemo(() => {
@@ -572,7 +576,7 @@ export function SpaceContainer() {
   // body.
   const renderLevel = (overlay: ReactNode, children: ReactNode) => (
     <BottomBarLevel
-      id="sharedObject"
+      id={SPACE_DETAILS_MENU}
       button={sharedObjectButton}
       overlay={overlay}
       menuLabel={spaceName}

@@ -30,6 +30,11 @@ import {
 } from '@s4wave/web/ui/tooltip.js'
 
 import { getBodyTypeName } from './body-type.js'
+import {
+  DETAILS_LENS_KEY,
+  DETAILS_NAMESPACE,
+  type SharedObjectLens,
+} from './details-lens.js'
 import { SpaceMembersPanel } from './SpaceMembersPanel.js'
 
 export interface SharedObjectDetailsProps {
@@ -47,10 +52,6 @@ export interface SharedObjectDetailsProps {
   // settings sections. Without it the Inspector has no Settings lens.
   settingsSection?: ReactNode
 }
-
-// SharedObjectLens is one of the Inspector's views of the shared object:
-// its objects, its members, or its settings.
-type SharedObjectLens = 'objects' | 'members' | 'settings'
 
 // defaultLensFor picks the lens shown before the person chooses one.
 function defaultLensFor(hasObjects: boolean): SharedObjectLens {
@@ -132,10 +133,10 @@ export function SharedObjectDetails({
   const compact = density === 'compact'
   const sharedObject = useResourceValue(SharedObjectContext.useContext())
   const meta = sharedObject?.meta
-  const ns = useStateNamespace(['details'])
+  const ns = useStateNamespace(DETAILS_NAMESPACE)
   const [storedLens, setLens] = useStateAtom<SharedObjectLens>(
     ns,
-    'lens',
+    DETAILS_LENS_KEY,
     defaultLensFor(!!objectsSection),
   )
   // A stored lens falls back when this object does not have it.

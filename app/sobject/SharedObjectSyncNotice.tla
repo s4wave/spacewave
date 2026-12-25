@@ -10,11 +10,10 @@
 \* Space holds. Handler is replay stopped at a change whose type no handler on
 \* this device resolves yet, such as one from a plugin this device has not
 \* started; nothing needs the person. Approval names the plugin the device
-\* waits for the person to approve; the approval itself is made where plugin
-\* approvals are made, so the notice offers no press. Gap is replay stopped at
-\* a change whose data this device lacks; retry is replay stopped at a change
-\* that failed on this device, until its retry deadline. CaughtUp shows
-\* nothing.
+\* waits for the person to approve, and its Review opens the Space's settings,
+\* where the person approves plugins. Gap is replay stopped at a change whose
+\* data this device lacks; retry is replay stopped at a change that failed on
+\* this device, until its retry deadline. CaughtUp shows nothing.
 \*
 \* A wait can begin after caught up, at a change another device ordered
 \* later, and the Space is read only again until replay passes it. A restart
@@ -36,15 +35,16 @@ Phases == {"opening", "caughtUp"} \cup Waits
 
 Saves == {"none", "held", "saved", "refused"}
 
-\* The editor's press; the notice itself offers none.
-Buttons == {"Save"}
+\* The editor's Save and the notice's Review.
+Buttons == {"Save", "Review"}
 
 VARIABLES
   phase, \* where replay stands
   save, \* the last save pressed: none yet, held in the gate, or decided
   open, \* whether the editor is open
-  sent \* whether a save was ever pressed
-vars == <<phase, save, open, sent>>
+  sent, \* whether a save was ever pressed
+  settings \* whether the Space's settings are open
+vars == <<phase, save, open, sent, settings>>
 
 \* Whether a write lands now.
 Writable == phase = "caughtUp"
@@ -53,9 +53,16 @@ Writable == phase = "caughtUp"
 \* and no save of this editor is in flight.
 SaveOffered == open /\ phase \in {"opening", "caughtUp"} /\ save # "held"
 
-Shown(p) == IF SaveOffered THEN {"Save"} ELSE {}
+\* Whether the notice offers Review.
+ReviewOffered == phase = "approval"
 
-Allowed(p, b) == b = "Save" /\ SaveOffered
+Shown(p) ==
+  (IF SaveOffered THEN {"Save"} ELSE {})
+    \cup (IF ReviewOffered THEN {"Review"} ELSE {})
+
+Allowed(p, b) ==
+  \/ b = "Save" /\ SaveOffered
+  \/ b = "Review" /\ ReviewOffered
 
 \* What the notice tells the person.
 Hint(p) ==
@@ -71,6 +78,7 @@ Init ==
   /\ save = "none"
   /\ open = TRUE
   /\ sent = FALSE
+  /\ settings = FALSE
 
 \* The person presses Save: it lands at once when caught up, and waits in the
 \* gate while the Space opens.
@@ -78,49 +86,60 @@ Press ==
   /\ SaveOffered
   /\ save' = IF phase = "caughtUp" THEN "saved" ELSE "held"
   /\ sent' = TRUE
-  /\ UNCHANGED <<phase, open>>
+  /\ UNCHANGED <<phase, open, settings>>
 \* The person closes the editor; a save it sent goes on.
 Close ==
   /\ open
   /\ open' = FALSE
-  /\ UNCHANGED <<phase, save, sent>>
+  /\ UNCHANGED <<phase, save, sent, settings>>
 \* Replay's first step reaches the end of the order: the gate admits a held
 \* save.
 Open ==
   /\ phase = "opening"
   /\ phase' = "caughtUp"
   /\ save' = IF save = "held" THEN "saved" ELSE save
-  /\ UNCHANGED <<open, sent>>
+  /\ UNCHANGED <<open, sent, settings>>
 \* Replay stops at a change it cannot apply yet, while opening or at a change
 \* ordered after it caught up: the gate refuses a held save.
 Stall ==
   /\ phase \in {"opening", "caughtUp"}
   /\ phase' \in {"handler", "gap", "retry"}
   /\ save' = IF save = "held" THEN "refused" ELSE save
-  /\ UNCHANGED <<open, sent>>
+  /\ UNCHANGED <<open, sent, settings>>
 \* The plugin that could handle it is not approved on this device.
 NeedApproval ==
   /\ phase = "handler"
   /\ phase' = "approval"
-  /\ UNCHANGED <<save, open, sent>>
-\* The person approves the plugin elsewhere; it starts.
+  /\ UNCHANGED <<save, open, sent, settings>>
+\* The person presses Review, which opens the settings.
+Review ==
+  /\ ReviewOffered
+  /\ settings' = TRUE
+  /\ UNCHANGED <<phase, save, open, sent>>
+\* The person closes the settings.
+Leave ==
+  /\ settings
+  /\ settings' = FALSE
+  /\ UNCHANGED <<phase, save, open, sent>>
+\* The person approves the plugin, in the settings or from the command line;
+\* it starts.
 Approve ==
   /\ phase = "approval"
   /\ phase' = "handler"
-  /\ UNCHANGED <<save, open, sent>>
+  /\ UNCHANGED <<save, open, sent, settings>>
 \* The handler registers, the data arrives, the retry succeeds, or a
 \* checkpoint covers the change: replay passes it and reaches the end of the
 \* order, and the Space takes edits again.
 Pass ==
   /\ phase \in Waits
   /\ phase' = "caughtUp"
-  /\ UNCHANGED <<save, open, sent>>
+  /\ UNCHANGED <<save, open, sent, settings>>
 \* The app restarts: replay opens again, with the editor open again.
 Restart ==
   /\ phase # "opening"
   /\ phase' = "opening"
   /\ open' = TRUE
-  /\ UNCHANGED <<save, sent>>
+  /\ UNCHANGED <<save, sent, settings>>
 
 Next ==
   \/ Press
@@ -128,6 +147,8 @@ Next ==
   \/ Open
   \/ Stall
   \/ NeedApproval
+  \/ Review
+  \/ Leave
   \/ Approve
   \/ Pass
   \/ Restart
@@ -151,4 +172,5 @@ TypeOK ==
   /\ save \in Saves
   /\ open \in BOOLEAN
   /\ sent \in BOOLEAN
+  /\ settings \in BOOLEAN
 ====

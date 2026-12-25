@@ -1,7 +1,8 @@
 [
   {
-    "name": "the approval wait says nothing",
+    "name": "the approval wait says and offers nothing",
     "replace": [
+      ["ReviewOffered == phase = \"approval\"", "ReviewOffered == FALSE"],
       [
         "    [] phase = \"approval\" -> \"Names the plugin waiting for approval, and is read only until then\"",
         "    [] phase = \"approval\" -> \"\""
@@ -33,8 +34,8 @@
     "name": "closing the editor drops its save",
     "replace": [
       [
-        "  /\\ UNCHANGED <<phase, save, sent>>",
-        "  /\\ save' = \"none\"\n  /\\ UNCHANGED <<phase, sent>>"
+        "  /\\ UNCHANGED <<phase, save, sent, settings>>",
+        "  /\\ save' = \"none\"\n  /\\ UNCHANGED <<phase, sent, settings>>"
       ]
     ],
     "expect": "PressedSaveKept"
