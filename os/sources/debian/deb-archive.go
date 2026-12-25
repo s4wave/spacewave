@@ -14,6 +14,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/pkg/errors"
 	os_sources "github.com/s4wave/spacewave/os/sources"
+	"github.com/ulikunitz/xz"
 )
 
 // arMagic is the standard Unix ar archive header used by Debian .deb packages.
@@ -209,7 +210,7 @@ func extractDebData(members map[string][]byte, out *DebArchive) error {
 	return errors.Wrap(os_sources.ErrInvalidPin, ".deb missing data.tar member")
 }
 
-// decompressDebMember decompresses plain, gzip, or zstd .deb tar members.
+// decompressDebMember decompresses plain, gzip, xz, or zstd .deb tar members.
 func decompressDebMember(name string, raw []byte) ([]byte, error) {
 	// Dispatch decompression by member extension or magic bytes.
 	if strings.HasSuffix(name, ".gz") || (len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b) {
@@ -229,7 +230,11 @@ func decompressDebMember(name string, raw []byte) ([]byte, error) {
 		return os_sources.ReadBounded(zr, os_sources.DefaultMaxFileBytes, name)
 	}
 	if strings.HasSuffix(name, ".xz") {
-		return nil, errors.Wrapf(os_sources.ErrSandboxFailed, "%s uses xz compression; stage through Linux Forge Sandbox with dpkg-deb/xz", name)
+		xr, err := xz.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, errors.Wrapf(err, "decompress %s", name)
+		}
+		return os_sources.ReadBounded(xr, os_sources.DefaultMaxFileBytes, name)
 	}
 	return raw, nil
 }

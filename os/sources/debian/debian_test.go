@@ -14,7 +14,35 @@ import (
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	"github.com/s4wave/spacewave/os/sources/sourcestest"
+	"github.com/ulikunitz/xz"
 )
+
+// TestDecompressDebMemberXz checks that the xz members Debian packages use decode,
+// and that a truncated one fails.
+func TestDecompressDebMemberXz(t *testing.T) {
+	// Compress a member.
+	want := bytes.Repeat([]byte("spacewave "), 1000)
+	var packed bytes.Buffer
+	w, err := xz.NewWriter(&packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read it back, whole and cut short.
+	got, err := decompressDebMember("data.tar.xz", packed.Bytes())
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("got %d bytes and %v, want %d bytes", len(got), err, len(want))
+	}
+	if _, err := decompressDebMember("data.tar.xz", packed.Bytes()[:packed.Len()/2]); err == nil {
+		t.Error("accepted a truncated member")
+	}
+}
 
 // buildSignedDebianFixture builds a signed Debian snapshot with base-files,
 // libc6, dash, and a prebuilt linux-image package with optional s4fs support.

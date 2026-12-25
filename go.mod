@@ -101,6 +101,7 @@ require (
 	github.com/spf13/cast v1.10.0
 	github.com/tetratelabs/wazero v1.12.1-0.20261019203559-ef2dd2f85376
 	github.com/tidwall/btree v1.8.2
+	github.com/ulikunitz/xz v0.5.18
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	github.com/whilp/git-urls v1.0.0
 	github.com/zeebo/blake3 v0.2.4
