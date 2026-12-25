@@ -4,15 +4,14 @@ package spacewave_cli
 
 import (
 	"context"
-	"time"
+	"os"
 
 	"github.com/aperturerobotics/cli"
-	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
 // deviceRetireArgs selects the Space and Device to retire or purge.
@@ -63,53 +62,39 @@ func (a *deviceRetireArgs) Run(c *cli.Context) error {
 	if c.NArg() != 1 {
 		return errors.New("device retire requires <device-object-key>")
 	}
-	uri := fsURI{sessionIdx: sessionIndex32(a.sessionIdx), spaceID: a.spaceID, objectKey: c.Args().First()}
+	key := c.Args().First()
+	if !a.purge {
+		return a.retire(c, key)
+	}
+
+	// Delete the record of an already-retired Device from the Space World.
+	uri := fsURI{sessionIdx: sessionIndex32(a.sessionIdx), spaceID: a.spaceID, objectKey: key}
 	mount, err := mountObjectChain(c, a.statePath, uri, nil)
 	if err != nil {
 		return err
 	}
 	defer mount.release()
-
-	// Apply either secondary Purge or default Retire in the Space World.
-	if a.purge {
-		return purgeRevokedDeviceInWorld(c.Context, mount.Engine, mount.ObjectKey)
-	}
-	return retireDeviceInWorld(c.Context, mount.Engine, mount.ObjectKey, time.Now())
+	return purgeRevokedDeviceInWorld(c.Context, mount.Engine, mount.ObjectKey)
 }
 
-// retireDeviceInWorld marks a Device as revoked while preserving its World
-// object for terminal, checkout-root, and Evidence history.
-func retireDeviceInWorld(ctx context.Context, engine world.Engine, key string, now time.Time) error {
-	return world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Verify the target is a Device object and read its current body.
-		if err := world_types.CheckObjectType(ctx, ws, key, s4wave_device.DeviceTypeID); err != nil {
-			return err
-		}
-		device, err := world.LookupObjectBody[s4wave_device.Device](ctx, ws, key)
+// retire asks the Session to remove the Device's access and mark it retired.
+func (a *deviceRetireArgs) retire(c *cli.Context, key string) error {
+	ctx := c.Context
+	return withDaemonSession(ctx, c, a.statePath, a.sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
+		// Resolve the Space and retire the Device in it.
+		spaceID, err := client.resolveSpaceID(ctx, sess, a.spaceID)
 		if err != nil {
 			return err
 		}
-
-		// Record revocation, clear advertised capabilities, and retain the object.
-		ts := timestamppb.New(now)
-		updated := device.CloneVT()
-		updated.SetupState = s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_REVOKED
-		if updated.RevokedAt == nil {
-			updated.RevokedAt = ts.CloneVT()
+		if _, err := sess.RetireDevice(ctx, &s4wave_session.RetireDeviceRequest{
+			ResourceId:      spaceID,
+			DeviceObjectKey: key,
+		}); err != nil {
+			return errors.Wrap(err, "retire Device")
 		}
-		updated.Capabilities = nil
-		updated.LastStatus = &s4wave_device.DeviceStatus{
-			Liveness:   s4wave_device.DeviceLiveness_DEVICE_LIVENESS_OFFLINE,
-			Message:    "device retired",
-			ObservedAt: ts.CloneVT(),
-		}
-		updated.UpdatedAt = ts
 
-		// Commit the updated Device block back to the Space World.
-		_, _, err = world.AccessWorldObject(ctx, ws, key, true, func(bcs *block.Cursor) error {
-			bcs.SetBlock(updated, true)
-			return nil
-		})
+		// Report the retired Device.
+		_, err = os.Stdout.WriteString("device retired (" + key + ")\n")
 		return err
 	})
 }
