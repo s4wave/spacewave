@@ -20,7 +20,8 @@ var ErrGraphPatternNamesNoField = errors.New("graph pattern names no field")
 // change.
 func NewNamedInterest(keys []string, patterns []GraphQuad) (*ChangeInterest, error) {
 	// Index the patterns by the field the change feed indexes them by.
-	byTerm := make(map[quadTerm][]graphPattern, len(patterns))
+	var set patternSet
+	filed := make(map[quadTerm]struct{}, len(patterns))
 	terms := make([]quadTerm, 0, len(patterns))
 	for _, filter := range patterns {
 		p := newGraphPattern(filter)
@@ -28,11 +29,13 @@ func NewNamedInterest(keys []string, patterns []GraphQuad) (*ChangeInterest, err
 		if !ok {
 			return nil, ErrGraphPatternNamesNoField
 		}
-		if _, seen := byTerm[term]; !seen {
+		if _, seen := filed[term]; !seen {
+			filed[term] = struct{}{}
 			terms = append(terms, term)
 		}
-		byTerm[term] = append(byTerm[term], p)
+		set.add(p)
 	}
+	set.index()
 
 	// Record each key once.
 	keySet := make(map[string]struct{}, len(keys))
@@ -45,44 +48,32 @@ func NewNamedInterest(keys []string, patterns []GraphQuad) (*ChangeInterest, err
 	}
 
 	// Accept an unknown change, a changed key, or a changed quad matching a
-	// pattern filed under one of its fields.
-	sel := &namedSelect{keys: keySet, byTerm: byTerm}
+	// pattern.
+	sel := &namedSelect{keys: keySet, patterns: set}
 	return &ChangeInterest{filter: sel.accepts, keys: named, terms: terms, named: sel}, nil
 }
 
 // namedSelect matches the changes a named interest selects: a changed key it
-// names, and a changed quad matching a pattern filed under one of the quad's
-// fields.
+// names, and a changed quad matching one of its patterns. It is immutable, so
+// concurrent changes may be matched against it.
 type namedSelect struct {
 	// keys are the named object keys.
 	keys map[string]struct{}
-	// byTerm files each pattern under the field the change feed indexes it by.
-	byTerm map[quadTerm][]graphPattern
+	// patterns are the graph patterns, indexed.
+	patterns patternSet
 }
 
 // accepts reports whether changes is unknown or holds a selected entry.
 func (n *namedSelect) accepts(changes *ChangeSet) bool {
 	return changes.Unknown ||
 		slices.ContainsFunc(changes.Keys, n.key) ||
-		slices.ContainsFunc(changes.Quads, n.quad)
+		n.patterns.matchesAny(changes.Quads)
 }
 
 // key reports whether the interest names key.
 func (n *namedSelect) key(key string) bool {
 	_, ok := n.keys[key]
 	return ok
-}
-
-// quad reports whether q matches a pattern of the interest.
-func (n *namedSelect) quad(q GraphQuad) bool {
-	for _, term := range quadTerms(q) {
-		for _, p := range n.byTerm[term] {
-			if p.matches(q) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // Select returns the part of changes the interest selects. A feed merges
@@ -99,7 +90,7 @@ func (c *ChangeInterest) Select(changes *ChangeSet) *ChangeSet {
 
 	// Share changes when the interest selects every entry.
 	otherKey := func(k string) bool { return !c.named.key(k) }
-	otherQuad := func(q GraphQuad) bool { return !c.named.quad(q) }
+	otherQuad := func(q GraphQuad) bool { return !c.named.patterns.matches(q) }
 	if !slices.ContainsFunc(changes.Keys, otherKey) && !slices.ContainsFunc(changes.Quads, otherQuad) {
 		return changes
 	}

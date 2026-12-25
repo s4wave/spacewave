@@ -24,8 +24,9 @@ type ReadSet struct {
 	keys map[string]struct{}
 	// prefixes are the object key prefixes iterated.
 	prefixes []string
-	// patterns are the graph quad lookup filters.
-	patterns []graphPattern
+	// patterns are the graph quad lookup filters. Touched indexes them at the
+	// first change large enough to pay for it.
+	patterns patternSet
 	// endpoints are the object keys that patterns select as subject or
 	// object.
 	endpoints map[string]struct{}
@@ -94,7 +95,7 @@ func (r *ReadSet) ApproxBytes() int64 {
 	for _, prefix := range r.prefixes {
 		n += readSetSlotBytes + int64(len(prefix))
 	}
-	for _, p := range r.patterns {
+	for _, p := range r.patterns.list {
 		n += 4*readSetSlotBytes + int64(len(p.subject)+len(p.predicate)+len(p.obj)+len(p.label))
 	}
 	return n
@@ -172,18 +173,16 @@ func (r *ReadSet) touchedLocked(changes *ChangeSet) bool {
 		return true
 	}
 
-	// A changed quad matches a graph read.
-	for _, q := range changes.Quads {
-		if r.graph {
-			return true
-		}
-		for _, p := range r.patterns {
-			if p.matches(q) {
-				return true
-			}
-		}
+	// A changed quad matches a graph read. A change of many quads files the
+	// patterns first, so the test costs the patterns plus the quads rather than
+	// their product.
+	if r.graph {
+		return len(changes.Quads) != 0
 	}
-	return false
+	if len(changes.Quads) > patternsScanned {
+		r.patterns.index()
+	}
+	return r.patterns.matchesAny(changes.Quads)
 }
 
 // WaitChange waits for the first change of w after afterSeqno that touches the
@@ -306,8 +305,8 @@ func (r *ReadSet) nameReads(interest *ChangeInterest) []*ReadSet {
 	interest.keys = slices.Grow(interest.keys, len(r.keys)+len(r.endpoints))
 	interest.keys = slices.AppendSeq(interest.keys, maps.Keys(r.keys))
 	interest.keys = slices.AppendSeq(interest.keys, maps.Keys(r.endpoints))
-	interest.terms = slices.Grow(interest.terms, len(r.patterns))
-	for _, p := range r.patterns {
+	interest.terms = slices.Grow(interest.terms, len(r.patterns.list))
+	for _, p := range r.patterns.list {
 		term, ok := p.term()
 		if !ok {
 			interest.all = true
@@ -362,7 +361,7 @@ func (r *ReadSet) addPatterns(filters ...GraphQuad) {
 	for _, q := range filters {
 		// Keep the filter for changed quads.
 		p := newGraphPattern(q)
-		r.patterns = append(r.patterns, p)
+		r.patterns.add(p)
 
 		// Index the object keys the filter selects for changed objects.
 		for _, value := range []string{p.subject, p.obj} {
