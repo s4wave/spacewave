@@ -60,6 +60,9 @@ var links = [][2]string{
 // downloads and unpacks each artifact of lock, installs the tools and does the
 // setup Debian leaves to maintainer scripts. It runs none of the files it
 // installs. scratch holds one download at a time.
+//
+// It refuses a tools tree with a link where it expects a file or directory. tools
+// must implement fs.ReadLinkFS to report links, as os.Root.FS does.
 func Assemble(ctx context.Context, le *logrus.Entry, lock *Lock, fetch FetchFunc, tools fs.FS, dir, scratch string) error {
 	// Confine every write to the directory.
 	if err := lock.Validate(); err != nil {
@@ -101,7 +104,8 @@ func Assemble(ctx context.Context, le *logrus.Entry, lock *Lock, fetch FetchFunc
 }
 
 // installTools copies the tools tree into the image and puts the Git wrapper in
-// Git's place.
+// Git's place. It copies only regular files and follows no link, since a link
+// could name a file that is not part of the tree.
 func (u *unpacker) installTools(tools fs.FS) error {
 	// Move the real Git aside.
 	if err := u.mkdir(path.Dir(realGit), 0o755); err != nil {
@@ -116,14 +120,24 @@ func (u *unpacker) installTools(tools fs.FS) error {
 		ToolGit:         gitPath,
 		ToolGuestBridge: "usr/bin/spacewave-guestbridge",
 	} {
-		if err := u.copyFile(tools, name, dest, 0o755); err != nil {
+		if err := u.copyTool(tools, name, dest, 0o755); err != nil {
 			return err
 		}
 	}
 
-	// Install the Blood toolchain, which finds its library beside its executable.
-	err := fs.WalkDir(tools, ToolBlood, func(name string, entry fs.DirEntry, err error) error {
-		// Create each directory, and accept only plain files.
+	// Require a real directory of the Blood toolchain, since WalkDir follows a
+	// link at its root.
+	info, err := fs.Lstat(tools, ToolBlood)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.Errorf("%s is not a directory", ToolBlood)
+	}
+
+	// Install the toolchain, which finds its library beside its executable.
+	err = fs.WalkDir(tools, ToolBlood, func(name string, entry fs.DirEntry, err error) error {
+		// Create each directory.
 		if err != nil {
 			return err
 		}
@@ -131,24 +145,37 @@ func (u *unpacker) installTools(tools fs.FS) error {
 		if entry.IsDir() {
 			return u.mkdir(dest, 0o755)
 		}
-		if !entry.Type().IsRegular() {
-			return errors.Errorf("%s is not a regular file", name)
-		}
 
 		// Copy the file, executable only if it is the compiler.
 		mode := fs.FileMode(0o644)
 		if name == path.Join(ToolBlood, "blood") {
 			mode = 0o755
 		}
-		return u.copyFile(tools, name, dest, mode)
+		return u.copyTool(tools, name, dest, mode)
 	})
 	if err != nil {
 		return err
 	}
+
+	// Put the compiler on the search path.
 	if _, err := u.root.Stat(path.Join(bloodDir, "blood")); err != nil {
 		return errors.Wrap(err, "blood executable")
 	}
 	return u.symlink("/"+bloodDir+"/blood", "usr/local/bin/blood")
+}
+
+// copyTool writes the regular file name of tools as dest with mode, and refuses a
+// link or any other kind of file.
+func (u *unpacker) copyTool(tools fs.FS, name, dest string, mode fs.FileMode) error {
+	// Look at the entry itself, not at what a link leads to.
+	info, err := fs.Lstat(tools, name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.Errorf("%s is not a regular file", name)
+	}
+	return u.copyFile(tools, name, dest, mode)
 }
 
 // copyFile writes the file name of src as dest with mode.

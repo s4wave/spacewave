@@ -2,6 +2,7 @@ package os_devimage_test
 
 import (
 	"archive/tar"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,5 +133,79 @@ func TestAssembleRefuses(t *testing.T) {
 				t.Error("the archive wrote outside the image")
 			}
 		})
+	}
+}
+
+// TestAssembleRefusesToolLinks checks that a link anywhere in the tools tree
+// fails the build and that no content of its target reaches the image.
+func TestAssembleRefusesToolLinks(t *testing.T) {
+	// Keep a secret on the host, outside the tools tree.
+	const secret = "host secret"
+	outside := t.TempDir()
+	for _, name := range []string{"secret", "blood"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(secret), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		link   string
+		target string
+	}{
+		"git":               {link: os_devimage.ToolGit, target: filepath.Join(outside, "secret")},
+		"guest bridge":      {link: os_devimage.ToolGuestBridge, target: filepath.Join(outside, "secret")},
+		"blood directory":   {link: os_devimage.ToolBlood, target: outside},
+		"blood executable":  {link: os_devimage.ToolBlood + "/blood", target: filepath.Join(outside, "secret")},
+		"library file":      {link: os_devimage.ToolBlood + "/std-store/core", target: filepath.Join(outside, "secret")},
+		"library directory": {link: os_devimage.ToolBlood + "/std-store", target: outside},
+		"inside the tree":   {link: os_devimage.ToolGit, target: os_devimage.ToolGuestBridge},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Replace one entry of a tools directory with the link.
+			dir := filepath.Join(t.TempDir(), "tools")
+			if err := os.CopyFS(dir, devimagetest.Tools()); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(dir, tc.link)
+			if err := os.RemoveAll(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(tc.target, link); err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close() //nolint:errcheck
+
+			// Refuse it both confined to the directory and not.
+			for kind, tools := range map[string]fs.FS{"root": root.FS(), "directory": os.DirFS(dir)} {
+				f, image := devimagetest.New(t, "1"), t.TempDir()
+				err := os_devimage.Assemble(t.Context(), logrus.NewEntry(logrus.New()), f.Lock, f.Fetch, tools, image, t.TempDir())
+				if err == nil || !strings.Contains(err.Error(), "is not a ") {
+					t.Errorf("%s: error = %v, want a refused link", kind, err)
+				}
+				requireNoSecret(t, image, secret)
+			}
+		})
+	}
+}
+
+// requireNoSecret checks that no file below dir holds secret.
+func requireNoSecret(t *testing.T, dir, secret string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		// Read each regular file.
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		data, err := os.ReadFile(name)
+		if strings.Contains(string(data), secret) {
+			t.Errorf("%s holds the host's file", name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
 	}
 }

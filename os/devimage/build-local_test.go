@@ -20,9 +20,14 @@ func TestAssembleImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	toolsRoot, err := os.OpenRoot(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer toolsRoot.Close() //nolint:errcheck
 	log := logrus.New()
 	log.SetLevel(logrus.DebugLevel)
-	if err := Assemble(context.Background(), logrus.NewEntry(log), lock, NewFetcher(), os.DirFS(tools), out, t.TempDir()); err != nil {
+	if err := Assemble(context.Background(), logrus.NewEntry(log), lock, NewFetcher(), toolsRoot.FS(), out, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -86,11 +86,18 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 
-	// Assemble the image and write it into the Space.
-	tools := os.DirFS(filepath.Join(dir, InputTools))
-	if err := os_devimage.Assemble(ctx, c.le, c.conf.GetLock(), c.fetch, tools, root, dir); err != nil {
+	// Assemble the image. A link in the tools, which come from the Space, must not
+	// lead to a file of the host.
+	tools, err := os.OpenRoot(filepath.Join(dir, InputTools))
+	if err != nil {
+		return err
+	}
+	defer tools.Close() //nolint:errcheck
+	if err := os_devimage.Assemble(ctx, c.le, c.conf.GetLock(), c.fetch, tools.FS(), root, dir); err != nil {
 		return errors.Wrap(err, "assemble image")
 	}
+
+	// Write it into the Space.
 	var tree *block.BlockRef
 	err = c.handle.AccessStorage(ctx, nil, func(cs *bucket_lookup.Cursor) error {
 		var err error
