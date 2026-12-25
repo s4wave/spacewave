@@ -136,6 +136,10 @@ vi.mock('@aptre/flex-layout', () => {
       return this.id
     }
 
+    getChildren() {
+      return this.children
+    }
+
     getSelectedNode() {
       const tabId = this.selectedTabId ?? this.children[0]?.id ?? null
       return this.children.find((child) => child.id === tabId) ?? null

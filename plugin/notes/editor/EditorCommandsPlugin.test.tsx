@@ -28,7 +28,8 @@ const mockInvokeCommand = vi.fn()
 const mockDispatchCommand = vi.fn()
 const capturedCommands = new Map<string, CapturedCommandOptions>()
 
-vi.mock('../../../web/command/command-context.js', () => ({
+vi.mock('../../../web/command/command-context.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useCommands: () => mockCommands,
   useInvokeCommand: () => mockInvokeCommand,
 }))
