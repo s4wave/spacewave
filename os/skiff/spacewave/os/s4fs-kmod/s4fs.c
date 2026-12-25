@@ -1370,6 +1370,7 @@ static const struct address_space_operations s4fs_aops = {
 	.write_begin = s4fs_write_begin,
 	.write_end   = s4fs_write_end,
 	.dirty_folio = filemap_dirty_folio,
+	.migrate_folio = filemap_migrate_folio,
 };
 
 /* s4fs_forget makes the next open or stat of inode ask the server. */
