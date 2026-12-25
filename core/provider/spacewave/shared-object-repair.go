@@ -272,6 +272,9 @@ func (a *ProviderAccount) clearSharedObjectRecoveryLocalState(
 	return a.InvalidateVerifiedChain(ctx, sharedObjectID)
 }
 
+// populateOrganizationSharedObject queues the operations that initialize the
+// SharedObject of an organization with the creator, members and Spaces of info.
+// It stops at the first operation it cannot queue.
 func (a *ProviderAccount) populateOrganizationSharedObject(
 	ctx context.Context,
 	orgID string,

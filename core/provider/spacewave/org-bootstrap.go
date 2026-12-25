@@ -3,9 +3,7 @@ package provider_spacewave
 import (
 	"context"
 	"net/http"
-	"time"
 
-	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -62,32 +60,12 @@ func (a *ProviderAccount) bootstrapOrgSharedObjects(ctx context.Context) {
 	}
 }
 
-// createOrgSOForBootstrap fetches full org state from the cloud (when the
-// caller did not already pass it) and creates a local org SO seeded with the
-// real members, spaces, and creator.
+// createOrgSOForBootstrap creates the SharedObject of an organization and seeds
+// it with the creator, members and Spaces of info, which the cloud returned.
 func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID string, info *api.GetOrgResponse) {
-	// Fetch the org state unless the caller passed it.
-	le := a.le.WithField("org-id", orgID)
-	if info == nil {
-		var err error
-		info, err = a.orgs.Fetch(ctx, orgID)
-		if err != nil {
-			le.WithError(err).Debug("bootstrap: failed to fetch org info")
-			return
-		}
-	}
-
-	// Determine the creator (org:owner member) for InitOrganizationOp.
-	creatorID := a.accountID
-	for _, m := range info.GetMembers() {
-		if m.GetRoleId() == "org:owner" {
-			creatorID = m.GetSubjectId()
-			break
-		}
-	}
-
 	// Create the org SO, which another device may have created first.
-	ref, err := a.CreateSharedObject(ctx, orgID, s4wave_org.NewOrgSharedObjectMeta(info.GetDisplayName()), sobject.OwnerTypeOrganization, orgID)
+	le := a.le.WithField("org-id", orgID)
+	_, err := a.CreateSharedObject(ctx, orgID, s4wave_org.NewOrgSharedObjectMeta(info.GetDisplayName()), sobject.OwnerTypeOrganization, orgID)
 	if err != nil {
 		var ce *cloudError
 		if errors.As(err, &ce) && ce.StatusCode == http.StatusConflict {
@@ -98,83 +76,8 @@ func (a *ProviderAccount) createOrgSOForBootstrap(ctx context.Context, orgID str
 		return
 	}
 
-	// Mount it to queue its first operations.
-	so, relSO, err := a.MountSharedObject(ctx, ref, nil)
-	if err != nil {
-		le.WithError(err).Debug("bootstrap: failed to mount org SO")
-		return
-	}
-	defer relSO()
-
-	// Queue InitOrganizationOp with the real creator.
-	initOp := &s4wave_org.InitOrganizationOp{
-		OrgObjectKey:     s4wave_org.OrgObjectKey,
-		DisplayName:      info.GetDisplayName(),
-		CreatorAccountId: creatorID,
-		Timestamp:        timestamppb.Now(),
-	}
-	opData, err := s4wave_org.MarshalInitOrgSOOp(initOp)
-	if err != nil {
-		le.WithError(err).Warn("bootstrap: failed to marshal init org op")
-		return
-	}
-	if _, _, err := so.QueueOperation(ctx, opData); err != nil {
-		le.WithError(err).Debug("bootstrap: failed to queue init org op")
-		return
-	}
-
-	// Seed additional members (InitOrganizationOp already adds the creator).
-	for _, m := range info.GetMembers() {
-		if m.GetSubjectId() == creatorID {
-			continue
-		}
-		role := s4wave_org.OrgRoleMember
-		if m.GetRoleId() == "org:owner" {
-			role = s4wave_org.OrgRoleOwner
-		}
-		joinedAt := timestamppb.Now()
-		if m.GetCreatedAt() > 0 {
-			joinedAt = timestamppb.New(time.UnixMilli(m.GetCreatedAt()))
-		}
-		addOp := &s4wave_org.UpdateOrgOp{
-			OrgObjectKey: s4wave_org.OrgObjectKey,
-			Body: &s4wave_org.UpdateOrgOp_AddMember{
-				AddMember: &s4wave_org.AddOrgMember{
-					Member: &s4wave_org.OrgMemberInfo{
-						AccountId:   m.GetSubjectId(),
-						DisplayRole: role,
-						JoinedAt:    joinedAt,
-					},
-				},
-			},
-		}
-		addData, err := s4wave_org.MarshalUpdateOrgSOOp(addOp)
-		if err != nil {
-			le.WithError(err).Warn("bootstrap: failed to marshal add member op")
-			continue
-		}
-		if _, _, err := so.QueueOperation(ctx, addData); err != nil {
-			le.WithError(err).Debug("bootstrap: failed to queue add member op")
-		}
-	}
-
-	// Seed child SO references (spaces).
-	for _, space := range info.GetSpaces() {
-		childOp := &s4wave_org.UpdateOrgOp{
-			OrgObjectKey: s4wave_org.OrgObjectKey,
-			Body: &s4wave_org.UpdateOrgOp_AddChildSo{
-				AddChildSo: &s4wave_org.AddOrgChildSo{
-					SharedObjectId: space.GetId(),
-				},
-			},
-		}
-		childData, err := s4wave_org.MarshalUpdateOrgSOOp(childOp)
-		if err != nil {
-			le.WithError(err).Warn("bootstrap: failed to marshal add child SO op")
-			continue
-		}
-		if _, _, err := so.QueueOperation(ctx, childData); err != nil {
-			le.WithError(err).Debug("bootstrap: failed to queue add child SO op")
-		}
+	// Queue the operations that seed it.
+	if err := a.populateOrganizationSharedObject(ctx, orgID, info); err != nil {
+		le.WithError(err).Warn("bootstrap: failed to seed org SO")
 	}
 }
