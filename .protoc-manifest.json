@@ -1650,7 +1650,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "3949747bafa6fd8e017d57154e4d57fde927181ec16e8c72cc0b34e570b50b0a",
+          "hash": "400c10bebf1fd883de94eef53ab0023a5f241a26d0f895725153425d3cb614e7",
           "generatedFiles": [
             "core/account/settings/settings.pb.go",
             "core/account/settings/settings.pb.ts"
@@ -5942,7 +5942,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "3949747bafa6fd8e017d57154e4d57fde927181ec16e8c72cc0b34e570b50b0a",
+          "hash": "400c10bebf1fd883de94eef53ab0023a5f241a26d0f895725153425d3cb614e7",
           "generatedFiles": [
             "core/account/settings/settings_pb2.py",
             "core/account/settings/settings_pb2.pyi"

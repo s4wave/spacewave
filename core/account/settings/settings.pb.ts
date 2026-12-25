@@ -652,6 +652,12 @@ export interface PairedDevice {
    * PairedAt is the unix timestamp (seconds) when the device was paired.
    */
   pairedAt?: bigint
+  /**
+   * StoragePeerIds lists every storage peer that joined a Space for this device
+   * under an invite the account approved. Revoking the device removes them.
+   * Devices that joined before the field was added have none recorded.
+   */
+  storagePeerIds?: string[]
 }
 
 export const PairedDevice: MessageType<PairedDevice> =
@@ -661,6 +667,7 @@ export const PairedDevice: MessageType<PairedDevice> =
       [1, 'peer_id', 9],
       [2, 'display_name', 9],
       [3, 'paired_at', 3],
+      [4, 'storage_peer_ids', 9, 1],
     ],
   )
 

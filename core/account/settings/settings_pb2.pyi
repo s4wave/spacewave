@@ -202,14 +202,16 @@ class AccountCatalogEntry(_message.Message):
     def __init__(self, entry: _Optional[_Union[_sobject_pb2.SharedObjectListEntry, _Mapping]] = ..., deleted: _Optional[bool] = ..., deleted_generations: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class PairedDevice(_message.Message):
-    __slots__ = ("peer_id", "display_name", "paired_at")
+    __slots__ = ("peer_id", "display_name", "paired_at", "storage_peer_ids")
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
     PAIRED_AT_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_PEER_IDS_FIELD_NUMBER: _ClassVar[int]
     peer_id: str
     display_name: str
     paired_at: int
-    def __init__(self, peer_id: _Optional[str] = ..., display_name: _Optional[str] = ..., paired_at: _Optional[int] = ...) -> None: ...
+    storage_peer_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, peer_id: _Optional[str] = ..., display_name: _Optional[str] = ..., paired_at: _Optional[int] = ..., storage_peer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SessionPresentation(_message.Message):
     __slots__ = ("peer_id", "label", "device_type", "client_name", "os", "location")

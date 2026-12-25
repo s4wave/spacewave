@@ -307,6 +307,10 @@ message PairedDevice {
   string display_name = 2;
   // PairedAt is the unix timestamp (seconds) when the device was paired.
   int64 paired_at = 3;
+  // StoragePeerIds lists every storage peer that joined a Space for this device
+  // under an invite the account approved. Revoking the device removes them.
+  // Devices that joined before the field was added have none recorded.
+  repeated string storage_peer_ids = 4;
 }
 
 // SessionPresentation stores private presentation metadata for a session row.

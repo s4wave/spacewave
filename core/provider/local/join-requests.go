@@ -262,11 +262,66 @@ func (a *ProviderAccount) enrollInvitee(
 	}
 
 	// Add the invitee under the owner key.
+	grant, outcome, held, err := a.addInvitee(ctx, result, inviteePeerID, inviteePubKey, inviteeBundle, claim)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+
+	// Keep the invitee connected once enrolled, whether or not the invite
+	// targeted it: the invitee's own dial does not hold the link open. The
+	// storage peer enrolls here too and waits in signaling until it dials.
+	a.clearP2PPendingEnrollPeer(inviteePeerID)
+	if err := a.RetainP2PPeer(ctx, inviteePeerID); err != nil {
+		return nil, 0, 0, errors.Wrap(err, "retain enrolled peer")
+	}
+	return grant, outcome, held, nil
+}
+
+// addInvitee adds an invitee to the Space of result under the owner key. A
+// targeted invite may enroll an approved Device, whose storage peer it records
+// in the account settings before the peer gains access.
+//
+// Invariant: revoking a Device revokes its invites first and holds replicaAuth
+// throughout, so a redemption in flight is either complete when the revoke
+// reads the participants, or refused here. DeviceRetirement.tla checks this.
+func (a *ProviderAccount) addInvitee(
+	ctx context.Context,
+	result *sobject_invite.InviteLookupResult,
+	inviteePeerID peer.ID,
+	inviteePubKey crypto.PubKey,
+	inviteeBundle *peer.PeerKeyBundle,
+	claim *sobject.SOAccountClaim,
+) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
+	// Order a targeted redemption with the revoke of its Device.
+	if target := result.Invite.GetTargetPeerId(); target != "" {
+		// Refuse an invite revoked since the caller validated it.
+		release, err := a.replicaAuth.Lock(ctx)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		defer release()
+		state, err := result.Host.GetHostState(ctx)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		if sobject.FindInvite(state, result.Invite.GetInviteId()).GetRevoked() {
+			return nil, 0, 0, errors.New("invite was revoked")
+		}
+
+		// Record the peer that joins for the target.
+		if inviteePeerID.String() != target {
+			if err := a.recordDeviceStoragePeer(ctx, target, inviteePeerID.String()); err != nil {
+				return nil, 0, 0, errors.Wrap(err, "record Device storage peer")
+			}
+		}
+	}
+
+	// Add the invitee.
 	ownerPeerID, err := peer.IDFromPrivateKey(result.OwnerPrivKey)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	grant, outcome, held, err := sobject.AddSOParticipantWithBundle(
+	return sobject.AddSOParticipantWithBundle(
 		ctx,
 		result.Host,
 		result.SharedObjectID,
@@ -280,18 +335,6 @@ func (a *ProviderAccount) enrollInvitee(
 		"",
 		claim,
 	)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-
-	// Keep the invitee connected once enrolled, whether or not the invite
-	// targeted it: the invitee's own dial does not hold the link open. The
-	// storage peer enrolls here too and waits in signaling until it dials.
-	a.clearP2PPendingEnrollPeer(inviteePeerID)
-	if err := a.RetainP2PPeer(ctx, inviteePeerID); err != nil {
-		return nil, 0, 0, errors.Wrap(err, "retain enrolled peer")
-	}
-	return grant, outcome, held, nil
 }
 
 // _ is a type assertion.
