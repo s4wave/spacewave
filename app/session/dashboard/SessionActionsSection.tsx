@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { LuArrowRight, LuCloud, LuMerge, LuTrash2 } from 'react-icons/lu'
 
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { useInvokeCommand } from '@s4wave/web/command/index.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -66,7 +65,6 @@ export function SessionActionsSection({
   onLocalDataDeleted,
 }: SessionActionsSectionProps) {
   const navigateSession = useSessionNavigate()
-  const invokeCommand = useInvokeCommand()
   const [deleteAcctOpen, setDeleteAcctOpen] = useState(false)
   const [deleteSpaceOpen, setDeleteSpaceOpen] = useState(false)
   const accountSpaces = useSpaceChoices(
@@ -113,19 +111,8 @@ export function SessionActionsSection({
       <SettingsSection title="Tools">
         <SettingsCard>
           <SettingsRow
-            title="Keyboard shortcuts"
-            description="See and change the keys that run each command."
-            action={
-              <OpenButton
-                onClick={() =>
-                  invokeCommand('spacewave.preferences.keyboard-shortcuts')
-                }
-              />
-            }
-          />
-          <SettingsRow
             title="Command line"
-            description="Connect the spacewave CLI to this session."
+            description="Run spacewave commands in your computer's terminal."
             action={
               <OpenButton
                 onClick={() => navigateSession({ path: 'settings/cli' })}

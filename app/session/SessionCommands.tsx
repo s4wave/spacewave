@@ -78,7 +78,7 @@ export function SessionCommands() {
   useCommand({
     commandId: 'spacewave.session.settings',
     label: 'Account Settings',
-    description: 'Open the account settings panel',
+    description: 'Rename, lock, transfer or delete this account',
     active: isTabActive,
     handler: useCallback(() => {
       setOpenMenu?.('account')
@@ -101,7 +101,7 @@ export function SessionCommands() {
   useCommand({
     commandId: 'spacewave.session.cli-setup',
     label: 'Command Line Setup',
-    description: 'Connect the spacewave CLI to this session',
+    description: "Run spacewave commands in your computer's terminal",
     active: isTabActive,
     handler: useCallback(() => {
       navigateSession({ path: 'settings/cli' })
