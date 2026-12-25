@@ -1,11 +1,13 @@
 package unixfs_s4fs
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +26,8 @@ type worldMount struct {
 	srv *Server
 	// outside writes through its own cursor.
 	outside *unixfs.FSHandle
+	// writer commits the server's writes.
+	writer *unixfs_world.FSWriter
 }
 
 // newWorldMount serves a new World filesystem.
@@ -43,7 +47,7 @@ func newWorldMount(t *testing.T) *worldMount {
 	t.Cleanup(outside.Release)
 
 	// Serve it through another cursor.
-	cur, _ := unixfs_world.NewFSCursorWithWriter(ctx, le, wtb.WorldState, "work", unixfs_world.FSType_FSType_FS_NODE, wtb.Volume.GetPeerID())
+	cur, writer := unixfs_world.NewFSCursorWithWriter(ctx, le, wtb.WorldState, "work", unixfs_world.FSType_FSType_FS_NODE, wtb.Volume.GetPeerID())
 	root, err := unixfs.NewFSHandle(cur)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +58,7 @@ func newWorldMount(t *testing.T) *worldMount {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	return &worldMount{t: t, srv: srv, outside: outside}
+	return &worldMount{t: t, srv: srv, outside: outside, writer: writer}
 }
 
 // call runs req and fails the test unless the server answers it with want.
@@ -261,8 +265,8 @@ func TestReadDirPages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Read the parts through the wire encoding, while entries before and after
-	// the last one read come and go.
+	// Read the parts through the wire encoding, while someone adds an entry
+	// before the last one read, which moves the position of the rest.
 	var got []string
 	var after string
 	frame := make([]byte, WireRespSize)
@@ -312,6 +316,71 @@ func TestFlushOrdersWrites(t *testing.T) {
 	// A read-only mount has nothing to store.
 	m.srv.SetReadOnly(true)
 	m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
+}
+
+// TestLostWriteIsCounted verifies that the server counts a write it accepted and
+// could not store, whichever operation met the failure.
+func TestLostWriteIsCounted(t *testing.T) {
+	// Refuse the commit of a buffered write.
+	m := newWorldMount(t)
+	f := m.call(ErrOK, Request{Op: OpCreate, Inode: RootInode, Name: "f", Mode: 0o644})
+	refuse := func(context.Context, uint64) error { return errors.New("refused") }
+	lost := func(want uint64, op Op) {
+		t.Helper()
+		if got := m.call(ErrOK, Request{Op: op, Inode: f.Inode, Data: []byte("text")}).Size; got != want {
+			t.Fatalf("operation %d reports %d lost writes, want %d", op, got, want)
+		}
+	}
+
+	// Another program's stat meets the failure. Every later flush reports it.
+	lost(0, OpWritePage)
+	m.writer.SetConfirmFunc(refuse)
+	m.srv.Handle(t.Context(), Request{ID: 1, Gen: m.srv.Generation(), Op: OpGetAttr, Inode: f.Inode})
+	m.writer.SetConfirmFunc(nil)
+	lost(1, OpFlush)
+	lost(1, OpFlush)
+	lost(1, OpFsync)
+
+	// The server meets it when it closes the file's unused handle.
+	m.srv.inodes.limit = 0
+	m.writer.SetConfirmFunc(refuse)
+	lost(1, OpWritePage)
+	m.writer.SetConfirmFunc(nil)
+	lost(2, OpFlush)
+
+	// A sync of the tree returns the first error once.
+	m.call(ErrIO, Request{Op: OpFsync, Inode: RootInode})
+	m.call(ErrOK, Request{Op: OpFsync, Inode: RootInode})
+
+	// Nothing is lost when someone removed the file.
+	m.edit(func(root *unixfs.FSHandle) error { return root.Remove(t.Context(), []string{"f"}, time.Now()) })
+	m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
+}
+
+// TestRenameKeepsWrites verifies that a write the server accepted while it
+// renames the file is stored.
+func TestRenameKeepsWrites(t *testing.T) {
+	// Write each number while the file moves.
+	m := newWorldMount(t)
+	names := []string{"a", "b"}
+	f := m.call(ErrOK, Request{Op: OpCreate, Inode: RootInode, Name: names[0], Mode: 0o644})
+	for i := range 60 {
+		text := strconv.Itoa(1000 + i)
+		var wg sync.WaitGroup
+		var resp Response
+		wg.Go(func() {
+			resp = m.srv.Handle(t.Context(), Request{ID: 2, Gen: m.srv.Generation(), Op: OpWritePage, Inode: f.Inode, Data: []byte(text)})
+		})
+		m.call(ErrOK, Request{Op: OpRename, Inode: RootInode, Name: names[i%2], Offset: int64(RootInode), Data: []byte(names[(i+1)%2])})
+		wg.Wait()
+
+		// The file has it after a flush.
+		m.call(ErrOK, Request{Op: OpFlush, Inode: f.Inode})
+		page := m.call(ErrOK, Request{Op: OpReadPage, Inode: f.Inode, Size: 64})
+		if resp.Err != ErrOK || string(page.Data) != text {
+			t.Fatalf("write %s: error %d, the file holds %q", text, resp.Err, page.Data)
+		}
+	}
 }
 
 // TestLookupForgetsReplacedEntry verifies that a name keeps one inode record

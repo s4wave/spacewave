@@ -3,18 +3,8 @@
     "name": "close returns once the server accepted the writes",
     "replace": [
       [
-        "![c] = IF written = stored THEN \"return\" ELSE \"flush\"]",
-        "![c] = \"return\"]"
-      ]
-    ],
-    "expect": "Stored"
-  },
-  {
-    "name": "a flush is marked done before the server served it",
-    "replace": [
-      [
-        "  /\\ cap' = [cap EXCEPT ![c] = written]\n  /\\ UNCHANGED <<clock, writeback, stored, buf, store, settled, older, covers>>",
-        "  /\\ cap' = [cap EXCEPT ![c] = written]\n  /\\ stored' = written\n  /\\ UNCHANGED <<clock, writeback, buf, store, settled, older, covers>>"
+        "![f] = IF written = stored THEN \"return\" ELSE \"flush\"]",
+        "![f] = \"return\"]"
       ]
     ],
     "expect": "Stored"
@@ -23,7 +13,7 @@
     "name": "a reply marks writes accepted after the flush as stored",
     "replace": [
       [
-        "  /\\ stored' = cap[c]\n",
+        "  /\\ stored' = cap[f]\n",
         "  /\\ stored' = written\n"
       ]
     ],
@@ -33,8 +23,8 @@
     "name": "a folio ends writeback before its write is counted",
     "replace": [
       [
-        "  /\\ ~dirty\n  /\\ wb = \"none\"\n",
-        "  /\\ ~dirty\n  /\\ wb \\in {\"none\", \"accepted\"}\n"
+        "  /\\ pc[f] = \"wait\"\n  /\\ wb = \"none\"\n",
+        "  /\\ pc[f] = \"wait\"\n  /\\ wb \\in {\"none\", \"noted\"}\n"
       ]
     ],
     "expect": "Stored"
@@ -43,8 +33,42 @@
     "name": "close does not wait for writeback",
     "replace": [
       [
-        "  /\\ ~dirty\n  /\\ wb = \"none\"\n",
-        "  /\\ ~dirty\n"
+        "  /\\ pc[f] = \"wait\"\n  /\\ wb = \"none\"\n",
+        "  /\\ pc[f] = \"wait\"\n"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "a flush reply does not carry the losses",
+    "replace": [
+      [
+        "  /\\ got' = [got EXCEPT ![f] = lost]\n",
+        "  /\\ got' = [got EXCEPT ![f] = known]\n"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "the new count is published before the error is recorded",
+    "replace": [
+      [
+        "  /\\ errseq' = IF got[f] # known THEN errseq + 1 ELSE errseq\n  /\\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>",
+        "  /\\ known' = Max(known, got[f])\n  /\\ got' = [got EXCEPT ![f] = IF got[f] # known THEN 1 ELSE 0]\n  /\\ UNCHANGED <<clock, writeback, stored, errseq, server, history, wrote, seen, cap>>"
+      ],
+      [
+        "  /\\ known' = Max(known, got[f])\n  /\\ stored' = cap[f]\n  /\\ UNCHANGED <<clock, writeback, errseq, server, history, wrote, seen, cap, got>>",
+        "  /\\ errseq' = errseq + got[f]\n  /\\ stored' = cap[f]\n  /\\ UNCHANGED <<clock, writeback, known, server, history, wrote, seen, cap, got>>"
+      ]
+    ],
+    "expect": "Stored"
+  },
+  {
+    "name": "one close takes the error for every open file",
+    "replace": [
+      [
+        "  /\\ seen' = [seen EXCEPT ![f] = errseq]\n  /\\ settled'",
+        "  /\\ seen' = [g \\in Files |-> errseq]\n  /\\ settled'"
       ]
     ],
     "expect": "Stored"

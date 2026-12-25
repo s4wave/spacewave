@@ -4,8 +4,10 @@ package boot
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -415,11 +417,8 @@ func TestS4FSCloseStoresWrites(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(m.target, name(i)), []byte("mount"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		f, err := m.outside.Lookup(ctx, name(i))
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = errors.Join(f.WriteAt(ctx, 0, []byte("outer"), time.Now()), f.Sync(ctx))
+		f := m.open(t, name(i))
+		err := errors.Join(f.WriteAt(ctx, 0, []byte("outer"), time.Now()), f.Sync(ctx))
 		f.Release()
 		if err != nil {
 			t.Fatal(err)
@@ -463,13 +462,14 @@ func TestS4FSListsWhileChanging(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Add and remove other entries until the listings are done.
+	// Add and remove entries before, between and after the others, until the
+	// listings are done.
 	var stop atomic.Bool
 	var changes atomic.Uint64
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := 0; !stop.Load(); i++ {
-			other := []string{strconv.Itoa(i%3*5000+7000) + "other"}
+			other := []string{[]string{"0", "10500", "11999z"}[i%3] + "other"}
 			if err := errors.Join(m.outside.Mknod(ctx, true, other, file, 0o644, time.Now()), m.outside.Remove(ctx, other, time.Now())); err != nil {
 				t.Error(err)
 				return
@@ -500,4 +500,139 @@ func TestS4FSListsWhileChanging(t *testing.T) {
 	stop.Store(true)
 	wg.Wait()
 	t.Logf("%d changes during %d listings", changes.Load(), listings)
+}
+
+// TestS4FSStoresMappedWrites verifies that writes through a mapping are stored
+// when it is unmapped, although the file was closed before them. It needs root
+// and the s4fs kernel module.
+func TestS4FSStoresMappedWrites(t *testing.T) {
+	// Map a file and close it.
+	m, ctx := mountWorld(t), t.Context()
+	name := filepath.Join(m.target, "mapped")
+	if err := os.WriteFile(name, []byte("before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := unix.Mmap(int(f.Fd()), 0, 6, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write through the mapping and unmap it. Then edit the file outside.
+	copy(data, "mapped")
+	if err := unix.Munmap(data); err != nil {
+		t.Fatal(err)
+	}
+	outside := m.open(t, "mapped")
+	defer outside.Release()
+	if err := errors.Join(outside.WriteAt(ctx, 0, []byte("edited"), time.Now()), outside.Sync(ctx)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The edit stays.
+	unix.Sync()
+	if err := m.fence(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "edited" {
+		t.Fatalf("the file holds %q: %v", got, err)
+	}
+}
+
+// TestS4FSStoresAppendsDuringWriteback verifies that appends reach the store
+// while other closes write the same file back. It needs root and the s4fs kernel
+// module.
+func TestS4FSStoresAppendsDuringWriteback(t *testing.T) {
+	// Append lines while others open and close the file.
+	m, ctx := mountWorld(t), t.Context()
+	name := filepath.Join(m.target, "log")
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stop atomic.Bool
+	var closes atomic.Uint64
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			for !stop.Load() {
+				other, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
+				if err := errors.Join(err, other.Close()); err != nil {
+					t.Error(err)
+					return
+				}
+				closes.Add(1)
+			}
+		})
+	}
+
+	// Each line names its number, so a lost one shows. Keep going until enough
+	// closes met an append.
+	var want bytes.Buffer
+	for i := 0; i < 20000 || closes.Load() < 200 && !t.Failed(); i++ {
+		line := strconv.Itoa(1000000+i) + strings.Repeat("x", 92) + "\n"
+		want.WriteString(line)
+		if _, err := f.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The stored file has every byte once the outside handle caught up.
+	outside := m.open(t, "log")
+	defer outside.Release()
+	got, n := make([]byte, want.Len()+1), 0
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !bytes.Equal(got[:n], want.Bytes()); {
+		if n, err = readFull(ctx, outside, got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%d closes during the appends", closes.Load())
+	if !bytes.Equal(got[:n], want.Bytes()) {
+		at := 0
+		for at < min(n, want.Len()) && got[at] == want.Bytes()[at] {
+			at++
+		}
+		t.Fatalf("stored %d of %d bytes, first difference at %d", n, want.Len(), at)
+	}
+}
+
+// open opens the file name for the outside writer, which follows the World and
+// can see a new file a little later than the mount does.
+func (m *worldMount) open(t *testing.T, name string) *unixfs.FSHandle {
+	// Look it up until it appears.
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		f, err := m.outside.Lookup(t.Context(), name)
+		if err == nil {
+			return f
+		}
+		if time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// readFull reads f from its start until buf is full or the file ends.
+func readFull(ctx context.Context, f *unixfs.FSHandle, buf []byte) (int, error) {
+	// Read part by part.
+	read := 0
+	for read < len(buf) {
+		n, err := f.ReadAt(ctx, int64(read), buf[read:])
+		read += int(n)
+		if errors.Is(err, io.EOF) || err == nil && n == 0 {
+			break
+		}
+		if err != nil {
+			return read, err
+		}
+	}
+	return read, nil
 }

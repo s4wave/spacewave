@@ -3,6 +3,7 @@ package unixfs_s4fs
 import (
 	"container/list"
 	"context"
+	"errors"
 	"io/fs"
 	"sync"
 
@@ -31,6 +32,9 @@ type inode struct {
 	kind fs.FileMode
 	// handle is the entry's open handle, or nil until a request needs it.
 	handle *unixfs.FSHandle
+	// lost counts the writes the server accepted and could not store. The kernel
+	// tells every open file when it changes.
+	lost uint64
 	// users counts the requests using handle.
 	users int
 	// idle is the inode's position in inodeTable.idle while handle is open and
@@ -57,6 +61,8 @@ type inodeTable struct {
 	idle list.List
 	// next is the next inode number.
 	next uint64
+	// lost is the first error of a lost write since the last sync of the tree.
+	lost error
 }
 
 // newInodeTable returns a table for the tree at root.
@@ -164,8 +170,8 @@ func (t *inodeTable) useLocked(ino *inode) {
 }
 
 // done ends a use of ino's handle h and closes the handles idle longest when
-// more than limit are open. Closing a handle commits its buffered writes; a
-// failure stays pending for the next Sync of the tree.
+// more than limit are open. Closing a handle commits its buffered writes, and
+// writeLost counts a failure.
 func (t *inodeTable) done(ino *inode, h *unixfs.FSHandle) {
 	// Queue the handle once no request uses it.
 	t.mtx.Lock()
@@ -190,6 +196,43 @@ func (t *inodeTable) done(ino *inode, h *unixfs.FSHandle) {
 	for _, h := range drop {
 		h.Release()
 	}
+}
+
+// writeLost counts a write the server accepted for inode id and could not store.
+// A removed file has no write to lose.
+func (t *inodeTable) writeLost(id uint64, err error) {
+	// Count it for the file, and keep the first error for a sync of the tree.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	ino := t.inodes[id]
+	if ino == nil || errors.Is(err, unixfs_errors.ErrNotExist) {
+		return
+	}
+	ino.lost++
+	if t.lost == nil {
+		t.lost = err
+	}
+}
+
+// lostWrites returns how many accepted writes of inode id were lost.
+func (t *inodeTable) lostWrites(id uint64) uint64 {
+	// A removed file has lost nothing.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	if ino := t.inodes[id]; ino != nil {
+		return ino.lost
+	}
+	return 0
+}
+
+// takeLost returns the first error of a lost write since the last call.
+func (t *inodeTable) takeLost() error {
+	// Start over with the next loss.
+	t.mtx.Lock()
+	defer t.mtx.Unlock()
+	err := t.lost
+	t.lost = nil
+	return err
 }
 
 // remove forgets the entry at key.
@@ -243,15 +286,21 @@ func (t *inodeTable) rename(from, to childKey) {
 // close forgets every inode and releases the open handles. No request may be
 // running.
 func (t *inodeTable) close() {
-	// Release every open handle.
+	// Take every open handle.
 	t.mtx.Lock()
-	defer t.mtx.Unlock()
+	var drop []*unixfs.FSHandle
 	for _, ino := range t.inodes {
 		if ino.handle != nil {
-			ino.handle.Release()
+			drop = append(drop, ino.handle)
 		}
 	}
 	clear(t.inodes)
 	clear(t.children)
 	t.idle.Init()
+	t.mtx.Unlock()
+
+	// Release them, which commits their writes.
+	for _, h := range drop {
+		h.Release()
+	}
 }

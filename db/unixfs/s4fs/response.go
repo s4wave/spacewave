@@ -20,7 +20,9 @@ type Response struct {
 	Inode uint64
 	// Mode is the file permission/type mode for OpLookup and OpGetAttr.
 	Mode fs.FileMode
-	// Size is the file byte length for OpLookup and OpGetAttr.
+	// Size is the file byte length for OpLookup and OpGetAttr. For OpWritePage,
+	// OpFsync and OpFlush it is how many accepted writes of the inode the server
+	// could not store.
 	Size uint64
 	// Mtime is the modification time for OpLookup and OpGetAttr.
 	Mtime time.Time
@@ -31,7 +33,7 @@ type Response struct {
 	// ParentVersion is the version of the directory an OpLookup read, from the
 	// same snapshot as the entry. A reply of ErrNOENT carries it too.
 	ParentVersion uint64
-	// Entries holds directory listings for OpReadDir, from Request.Offset on. The
+	// Entries holds directory listings for OpReadDir, after Request.Name. The
 	// encoder sends as many as fit and tells the kernel when it left some out.
 	Entries []Dirent
 	// Data holds the verified page bytes for OpReadPage.

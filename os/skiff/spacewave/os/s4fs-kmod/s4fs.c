@@ -80,6 +80,7 @@ struct s4fs_call {
 	struct s4fs_resp_hdr resp;
 	u32 len;	/* data bytes in vec */
 	u64 epoch;	/* the epoch before the request was sent */
+	u64 changes;	/* chan->changes before the request was sent */
 	int err;
 
 	/* Owned by s4fs_submit. */
@@ -114,10 +115,14 @@ struct s4fs_channel {
 	atomic64_t direct_bio_hits;
 	atomic64_t direct_bio_bytes;
 	atomic64_t direct_bio_hash_errors;
+	atomic64_t changes;	/* numbers the changes made in this mount */
 	struct list_head inflight;
 	wait_queue_head_t poll_wq;	/* the server waiting for requests */
 	wait_queue_head_t ring_wq;	/* callers waiting for the ring or a slot */
 };
+
+/* s4fs_inode.lost before the server told its count. */
+#define S4FS_LOST_UNKNOWN (-1LL)
 
 /*
  * s4fs_inode adds what the kernel knows about an entry's content. In
@@ -143,6 +148,13 @@ struct s4fs_inode {
 	atomic64_t written;
 	/* The count of accepted writes known to be stored. */
 	u64 stored;
+	/*
+	 * The server's count of accepted writes it could not store, as every open
+	 * file of the inode was told, or S4FS_LOST_UNKNOWN before a reply told it.
+	 */
+	atomic64_t lost;
+	/* The number in chan->changes of the last write or setattr here. */
+	atomic64_t changed;
 	struct inode vfs_inode;
 };
 
@@ -432,31 +444,51 @@ static void s4fs_fill_slot(struct s4fs_channel *chan, struct s4fs_req *slot,
 }
 
 /*
+ * s4fs_killable reports whether a fatal signal may end the wait for call. The
+ * pages of a write can belong to another process, which a killed one must not
+ * cost its data. The server's own process always stops waiting, because it
+ * would wait for itself.
+ */
+static bool s4fs_killable(struct s4fs_channel *chan, const struct s4fs_call *call)
+{
+	return call->op != S4FS_OP_WRITEPAGE || current->files == chan->owner;
+}
+
+/*
  * s4fs_submit sends call to the server and waits for the reply. It returns the
- * reply's error. A fatal signal ends the wait.
+ * reply's error, or -EINTR when a fatal signal ended a wait it may end.
  */
 static int s4fs_submit(struct super_block *sb, struct s4fs_call *call)
 {
 	struct s4fs_channel *chan = sb->s_fs_info;
 	struct s4fs_ring *ring;
 	unsigned long flags;
+	bool killable;
+	int err = 0;
 	u32 tail;
-	int err;
 
 	if (!chan)
 		return -EIO;
 	if (call->name && call->name->len >= S4FS_MAX_NAME)
 		return -ENAMETOOLONG;
 	init_completion(&call->done);
-	if (mutex_lock_killable(&chan->sq_mutex))
+	call->changes = atomic64_read(&chan->changes);
+	killable = s4fs_killable(chan, call);
+	if (!killable)
+		mutex_lock(&chan->sq_mutex);
+	else if (mutex_lock_killable(&chan->sq_mutex))
 		return -EINTR;
 
 	/*
 	 * Wait until the server started the ring and it has a free slot (bounded
 	 * ring backpressure per S4FSProtocol.tla).
 	 */
-	err = wait_event_killable(chan->ring_wq,
-				  !READ_ONCE(chan->ready) || s4fs_ring_has_slot(chan));
+	if (killable)
+		err = wait_event_killable(chan->ring_wq, !READ_ONCE(chan->ready) ||
+							 s4fs_ring_has_slot(chan));
+	else
+		wait_event(chan->ring_wq,
+			   !READ_ONCE(chan->ready) || s4fs_ring_has_slot(chan));
 	if (err) {
 		mutex_unlock(&chan->sq_mutex);
 		return err;
@@ -484,7 +516,10 @@ static int s4fs_submit(struct super_block *sb, struct s4fs_call *call)
 	mutex_unlock(&chan->sq_mutex);
 	wake_up_interruptible(&chan->poll_wq);
 
-	err = wait_for_completion_killable(&call->done);
+	if (killable)
+		err = wait_for_completion_killable(&call->done);
+	else
+		wait_for_completion(&call->done);
 	if (err) {
 		bool pending;
 
@@ -868,6 +903,37 @@ static bool s4fs_has_unsent_data(struct address_space *mapping)
 }
 
 /*
+ * s4fs_changed numbers a change of inode the server has answered. A reply to an
+ * earlier request may describe the file from before the change.
+ */
+static void s4fs_changed(struct inode *inode)
+{
+	struct s4fs_channel *chan = inode->i_sb->s_fs_info;
+	struct s4fs_inode *si = S4FS_I(inode);
+	s64 now = atomic64_inc_return(&chan->changes);
+	s64 old = atomic64_read(&si->changed);
+
+	while (old < now && !atomic64_try_cmpxchg(&si->changed, &old, now))
+		;
+}
+
+/*
+ * s4fs_newer_here reports whether the file has bytes or a size that the reply to
+ * call may lack. The caller holds the inode lock, so no program changes the file
+ * meanwhile. Applying such a reply would move the end of the file back, and the
+ * next append would overwrite what is there.
+ */
+static bool s4fs_newer_here(struct inode *inode, const struct s4fs_call *call)
+{
+	if (s4fs_has_unsent_data(inode->i_mapping))
+		return true;
+
+	/* Writeback numbers a change before it clears the folio's tag. */
+	smp_rmb();
+	return atomic64_read(&S4FS_I(inode)->changed) > call->changes;
+}
+
+/*
  * s4fs_refresh applies a reply that describes inode. When the content changed
  * it drops the cached pages. under is the directory version the reply read the
  * entry under, 0 when it read none.
@@ -914,7 +980,7 @@ static void s4fs_refresh(struct inode *inode, const struct s4fs_call *call, u64 
 			if (atomic64_read(&chan->active_extents))
 				s4fs_extents_clear(chan, inode->i_ino);
 			dirty = invalidate_inode_pages2(inode->i_mapping) ||
-				s4fs_has_unsent_data(inode->i_mapping);
+				s4fs_newer_here(inode, call);
 		}
 	}
 	if (!dirty) {
@@ -1096,12 +1162,33 @@ static void s4fs_readahead(struct readahead_control *rac)
 	} while (nr);
 }
 
-/* s4fs_write_batch sends consecutive folios under writeback and ends it. */
+/*
+ * s4fs_note_lost takes the server's count of the inode's lost writes from a
+ * reply. A count that changed is an error for every open file, which its next
+ * fsync or close returns. S4FSClose.tla models it.
+ */
+static void s4fs_note_lost(struct inode *inode, s64 lost)
+{
+	struct s4fs_inode *si = S4FS_I(inode);
+	s64 old = atomic64_cmpxchg(&si->lost, S4FS_LOST_UNKNOWN, lost);
+
+	if (old == S4FS_LOST_UNKNOWN || old == lost)
+		return;
+
+	/* Record the error first: whoever sees the new count relies on it. */
+	mapping_set_error(inode->i_mapping, -EIO);
+	while (old < lost && !atomic64_try_cmpxchg(&si->lost, &old, lost))
+		;
+}
+
+/*
+ * s4fs_write_batch sends consecutive folios under writeback and ends it. vec
+ * holds the bytes of each folio.
+ */
 static int s4fs_write_batch(struct address_space *mapping, struct folio **folios,
-			    unsigned int nr, loff_t isize)
+			    const struct kvec *vec, unsigned int nr)
 {
 	struct inode *inode = mapping->host;
-	struct kvec vec[S4FS_MAX_BATCH];
 	struct s4fs_call call = {
 		.op = S4FS_OP_WRITEPAGE,
 		.inode = inode->i_ino,
@@ -1115,16 +1202,16 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 	if (!nr)
 		return 0;
 	call.offset = folio_pos(folios[0]);
-	for (i = 0; i < nr; i++) {
-		vec[i].iov_base = folio_address(folios[i]);
-		vec[i].iov_len = min_t(loff_t, isize - folio_pos(folios[i]),
-				       folio_size(folios[i]));
-	}
 	err = s4fs_submit(inode->i_sb, &call);
 
-	/* Count the write before a close waiting for the folios looks at it. */
+	/*
+	 * Count the write before a close waiting for the folios looks at it, also
+	 * after an error: the server may have accepted a write it did not answer.
+	 */
 	if (!err)
-		atomic64_inc(&S4FS_I(inode)->written);
+		s4fs_note_lost(inode, call.resp.size);
+	atomic64_inc(&S4FS_I(inode)->written);
+	s4fs_changed(inode);
 	for (i = 0; i < nr; i++) {
 		if (err)
 			mapping_set_error(mapping, err);
@@ -1136,33 +1223,40 @@ static int s4fs_write_batch(struct address_space *mapping, struct folio **folios
 static int s4fs_writepages(struct address_space *mapping, struct writeback_control *wbc)
 {
 	struct folio *batch[S4FS_MAX_BATCH], *folio = NULL;
-	loff_t isize = 0, end = 0;
+	struct kvec vec[S4FS_MAX_BATCH];
 	unsigned int nr = 0;
+	loff_t isize, end = 0;
 	int err = 0, send_err;
 
 	while ((folio = writeback_iter(mapping, wbc, folio, &err))) {
 		/* Send the batch before a folio that does not continue it. */
 		if (nr && (nr == S4FS_MAX_BATCH || folio_pos(folio) != end ||
 			   end + folio_size(folio) - folio_pos(batch[0]) > S4FS_MAX_PAGE_DATA)) {
-			send_err = s4fs_write_batch(mapping, batch, nr, isize);
+			send_err = s4fs_write_batch(mapping, batch, vec, nr);
 			if (send_err && !err)
 				err = send_err;
 			nr = 0;
 		}
 
-		/* A truncate cut the folio off. */
-		if (!nr)
-			isize = i_size_read(mapping->host);
+		/*
+		 * Read the size again for each folio. A write extends the file
+		 * while it holds the lock of the folio it dirties, so a size read
+		 * before this lock can miss bytes whose dirty bit is now clear.
+		 */
+		isize = i_size_read(mapping->host);
 		if (folio_pos(folio) >= isize) {
+			/* A truncate cut the folio off. */
 			folio_unlock(folio);
 			continue;
 		}
+		vec[nr].iov_base = folio_address(folio);
+		vec[nr].iov_len = min_t(loff_t, isize - folio_pos(folio), folio_size(folio));
+		end = folio_pos(folio) + vec[nr].iov_len;
 		folio_start_writeback(folio);
 		folio_unlock(folio);
 		batch[nr++] = folio;
-		end = folio_pos(folio) + folio_size(folio);
 	}
-	send_err = s4fs_write_batch(mapping, batch, nr, isize);
+	send_err = s4fs_write_batch(mapping, batch, vec, nr);
 	return err ? err : send_err;
 }
 
@@ -1177,24 +1271,34 @@ static int s4fs_simple_call(struct super_block *sb, u64 ino, u32 op)
 /*
  * s4fs_store sends op, which stores the writes the server accepted for inode.
  * Callers may overlap: each sends its own request, so none returns before the
- * writes it waited for are stored.
+ * writes it waited for are stored. A failure is an error for every open file.
  */
 static int s4fs_store(struct inode *inode, u32 op)
 {
 	struct s4fs_inode *si = S4FS_I(inode);
+	struct s4fs_call call = { .op = op, .inode = inode->i_ino };
 	u64 written = atomic64_read(&si->written);
-	int err = s4fs_simple_call(inode->i_sb, inode->i_ino, op);
+	int err = s4fs_submit(inode->i_sb, &call);
 
-	if (!err)
+	if (!err) {
+		s4fs_note_lost(inode, call.resp.size);
 		WRITE_ONCE(si->stored, written);
+	} else if (err != -EINTR) {
+		mapping_set_error(inode->i_mapping, err);
+	}
 	return err;
 }
 
 static int s4fs_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 {
 	int err = file_write_and_wait_range(file, start, end);
+	int store_err;
 
-	return err ? err : s4fs_store(file_inode(file), S4FS_OP_FSYNC);
+	if (err)
+		return err;
+	store_err = s4fs_store(file_inode(file), S4FS_OP_FSYNC);
+	err = file_check_and_advance_wb_err(file);
+	return err ? err : store_err;
 }
 
 /*
@@ -1306,6 +1410,7 @@ static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 		if (attr->ia_valid & ATTR_MTIME)
 			call.mtime = attr->ia_mtime;
 		err = s4fs_submit(inode->i_sb, &call);
+		s4fs_changed(inode);
 		if (err) {
 			s4fs_forget(inode);
 			return err;
@@ -1324,6 +1429,7 @@ static int s4fs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 		call.op = S4FS_OP_SETATTR;
 		call.offset = 0;
 		err = s4fs_submit(inode->i_sb, &call);
+		s4fs_changed(inode);
 		if (err)
 			return err;
 	}
@@ -1399,21 +1505,35 @@ static const struct inode_operations s4fs_file_iops = {
 
 /*
  * s4fs_file_flush stores a file's writes when a program closes it, so they are
- * older than an outside edit made after the close. S4FSClose.tla models it. A
- * removed file has nothing to store.
+ * older than an outside edit made after the close. S4FSClose.tla models it. It
+ * returns an error once for each open file that may have lost a write. A removed
+ * file has nothing to store.
  */
 static int s4fs_file_flush(struct file *file, fl_owner_t id)
 {
 	struct inode *inode = file_inode(file);
 	struct s4fs_inode *si = S4FS_I(inode);
-	int err;
+	int err, store_err = 0;
 
 	if (!(file->f_mode & FMODE_WRITE) || !inode->i_nlink)
 		return 0;
-	err = filemap_write_and_wait(file->f_mapping);
-	if (err || atomic64_read(&si->written) == READ_ONCE(si->stored))
-		return err;
-	return s4fs_store(inode, S4FS_OP_FLUSH);
+	filemap_fdatawrite(file->f_mapping);
+	filemap_fdatawait_keep_errors(file->f_mapping);
+	if (atomic64_read(&si->written) != READ_ONCE(si->stored))
+		store_err = s4fs_store(inode, S4FS_OP_FLUSH);
+	err = file_check_and_advance_wb_err(file);
+	return err ? err : store_err;
+}
+
+/*
+ * s4fs_file_release stores what was written after the last close: through a
+ * mapping, which keeps the file until it is unmapped, or by a write another
+ * thread was still in. Nobody is left to take an error.
+ */
+static int s4fs_file_release(struct inode *inode, struct file *file)
+{
+	s4fs_file_flush(file, NULL);
+	return 0;
 }
 
 static const struct file_operations s4fs_file_ops = {
@@ -1422,6 +1542,7 @@ static const struct file_operations s4fs_file_ops = {
 	.write_iter  = generic_file_write_iter,
 	.mmap        = generic_file_mmap,
 	.flush       = s4fs_file_flush,
+	.release     = s4fs_file_release,
 	.fsync       = s4fs_fsync,
 	.splice_read = filemap_splice_read,
 };
@@ -1886,6 +2007,8 @@ static struct inode *s4fs_alloc_inode(struct super_block *sb)
 	si->mixed = false;
 	atomic64_set(&si->written, 0);
 	si->stored = 0;
+	atomic64_set(&si->lost, S4FS_LOST_UNKNOWN);
+	atomic64_set(&si->changed, 0);
 	return &si->vfs_inode;
 }
 

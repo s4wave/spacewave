@@ -33,6 +33,9 @@ type Server struct {
 	changes *changes
 	// inodes maps inode numbers to paths and open handles.
 	inodes *inodeTable
+	// moves is held by a rename and shared by writes. A rename gives the files it
+	// moves new inodes, and a write buffered on an old one would be lost.
+	moves sync.RWMutex
 }
 
 // NewServer constructs an s4fs userspace server over root with workers
@@ -166,6 +169,10 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		resp, err = s.handle(ctx, &req, h)
 		done()
 	}
+	if req.Op == OpFlush && errors.Is(err, unixfs_errors.ErrNotExist) {
+		// Someone removed the file, which leaves nothing to store.
+		err = nil
+	}
 	resp.ID, resp.Gen, resp.Err = req.ID, req.Gen, mapError(err)
 	resp.Cacheable = err == nil
 	return resp
@@ -183,20 +190,9 @@ func (s *Server) handle(ctx context.Context, req *Request, h *unixfs.FSHandle) (
 	case OpReadPage:
 		return s.handleReadPage(ctx, req, h)
 	case OpWritePage:
-		if req.Offset < 0 {
-			return Response{}, errInvalid
-		}
-		return Response{Size: uint64(len(req.Data))}, h.WriteAt(ctx, req.Offset, req.Data, req.modTime())
-	case OpFsync:
-		if s.readOnly.Load() {
-			return Response{}, nil
-		}
-		return Response{}, h.Sync(ctx)
-	case OpFlush:
-		if s.readOnly.Load() {
-			return Response{}, nil
-		}
-		return Response{}, flushWrites(ctx, h)
+		return s.handleWritePage(ctx, req, h)
+	case OpFsync, OpFlush:
+		return s.handleStore(ctx, req, h)
 	case OpCreate:
 		return s.handleMknod(ctx, req, h, unixfs.NewFSCursorNodeType_File())
 	case OpMkdir:
@@ -353,6 +349,52 @@ func (s *Server) handleReadPage(ctx context.Context, req *Request, h *unixfs.FSH
 	return resp, err
 }
 
+// handleWritePage buffers or stores the bytes of req in file h.
+func (s *Server) handleWritePage(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// Hold off a rename until the write belongs to the file's inode.
+	if req.Offset < 0 {
+		return Response{}, errInvalid
+	}
+	s.moves.RLock()
+	defer s.moves.RUnlock()
+
+	// Count the write if it is accepted now and cannot be stored later.
+	if err := h.OnWriteLost(ctx, func(err error) { s.inodes.writeLost(req.Inode, err) }); err != nil {
+		return Response{}, err
+	}
+	err := h.WriteAt(ctx, req.Offset, req.Data, req.modTime())
+	return Response{Size: s.inodes.lostWrites(req.Inode)}, err
+}
+
+// handleStore stores the writes buffered for file h, or for the whole tree with
+// OpFsync. A write that could not be stored is not an error of this request,
+// because another request may have met the failure. The reply for a file has its
+// count of lost writes instead, and the reply for the root the first error since
+// the last one.
+func (s *Server) handleStore(ctx context.Context, req *Request, h *unixfs.FSHandle) (Response, error) {
+	// A read-only mount buffers nothing.
+	if s.readOnly.Load() {
+		return Response{}, nil
+	}
+
+	// Commit the writes. They stay buffered only when ctx ends first.
+	var err error
+	if req.Op == OpFlush {
+		err = h.AccessOps(ctx, func(unixfs.FSCursor, unixfs.FSCursorOps) error { return nil })
+	} else {
+		err = h.Sync(ctx)
+	}
+	if err != nil && ctx.Err() != nil {
+		return Response{}, err
+	}
+
+	// Report what was lost.
+	if req.Inode == RootInode {
+		return Response{}, s.inodes.takeLost()
+	}
+	return Response{Size: s.inodes.lostWrites(req.Inode)}, nil
+}
+
 // handleMknod creates req.Name inside directory h and returns its inode.
 func (s *Server) handleMknod(ctx context.Context, req *Request, h *unixfs.FSHandle, kind unixfs.FSCursorNodeType) (Response, error) {
 	if err := h.Mknod(ctx, true, []string{req.Name}, kind, req.Mode, req.modTime()); err != nil {
@@ -400,6 +442,14 @@ func (s *Server) handleRename(ctx context.Context, req *Request, h *unixfs.FSHan
 		return Response{}, err
 	}
 	defer done()
+
+	// Store every buffered write while no new one arrives. writeLost counts a
+	// failure, which is not an error of the rename.
+	s.moves.Lock()
+	defer s.moves.Unlock()
+	if err := h.Sync(ctx); err != nil && ctx.Err() != nil {
+		return Response{}, err
+	}
 
 	// Move the entry and keep its inode number.
 	if err := h.RenameEntry(ctx, req.Name, dest, newName, req.modTime()); err != nil {
@@ -455,11 +505,6 @@ func readAttrs(ctx context.Context, h *unixfs.FSHandle, epoch uint64, resp *Resp
 		resp.Size = uint64(len(target))
 	}
 	return nil
-}
-
-// flushWrites commits the buffered writes of h's file and no others.
-func flushWrites(ctx context.Context, h *unixfs.FSHandle) error {
-	return h.AccessOps(ctx, func(unixfs.FSCursor, unixfs.FSCursorOps) error { return nil })
 }
 
 // readlink returns the target of the symbolic link h.

@@ -135,7 +135,7 @@ func TestS4FSServerReadWriteAndFsync(t *testing.T) {
 
 	// Write a page, fsync it, and read it back.
 	writeResp := srv.Handle(ctx, Request{ID: 3, Gen: gen, Op: OpWritePage, Inode: createResp.Inode, Offset: 0, Data: []byte("hello-rw-s4fs")})
-	if writeResp.Err != ErrOK || writeResp.Size != 13 {
+	if writeResp.Err != ErrOK || writeResp.Size != 0 {
 		t.Fatalf("writepage failed: %+v", writeResp)
 	}
 	syncResp := srv.Handle(ctx, Request{ID: 4, Gen: gen, Op: OpFsync, Inode: createResp.Inode})

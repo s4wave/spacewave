@@ -1,7 +1,7 @@
 ---- MODULE S4FSClose ----
 \* What a close of a written file guarantees when the served tree is also
-\* edited from outside the mount. S4FSFreshness covers the other direction:
-\* when the mount sees outside edits.
+\* edited from outside the mount and a store can fail. S4FSFreshness covers the
+\* other direction: when the mount sees outside edits.
 \*
 \* The model is one page of one file. A write reaches the store in three moves:
 \* the kernel holds it in a dirty page, writeback sends it to the server, and
@@ -9,13 +9,22 @@
 \* counts the writes the server accepted and the count known to be stored, and a
 \* close sends a flush only when they differ.
 \*
+\* The server drops a buffered write it cannot store and counts the loss. Its
+\* replies carry the count. When the count changes, the kernel records an error
+\* that each open file returns once.
+\*
 \* Every write and outside edit gets the next stamp, so stamps order them.
 \*
-\* Guarantee: a write is stored when a close that began after it returns, and it
-\* never replaces an outside edit made after that.
+\* Guarantee: when a close returns success, every write made through that open
+\* file is stored, or something newer is, and none of them replaces an outside
+\* edit made after the close.
+\*
+\* The model leaves out writes through a mapping, which the last release of the
+\* file stores, renames, which the server runs while no write is in progress,
+\* and the server's own process being killed, which ends the mount.
 EXTENDS Naturals
 
-CONSTANTS Closers, MaxStamp
+CONSTANTS Files, MaxStamp, MaxLost
 
 VARIABLES
   clock,    \* newest stamp given to a write or an edit
@@ -23,21 +32,31 @@ VARIABLES
   dirty,    \* the page has a write not sent yet
   sending,  \* stamp of the write under writeback
   wb,       \* step of the writeback
+  wbLost,   \* the count of losses in the writeback's reply
   written,  \* writes the server accepted, as the kernel counts them
   stored,   \* the count known to be stored
+  known,    \* the count of losses every open file was told of
+  errseq,   \* errors the kernel recorded for the file
   buf,      \* stamp the server buffers, 0 when none
+  lost,     \* the server's count of losses
   store,    \* stamp of the stored content
-  settled,  \* newest write a returned close covers
+  settled,  \* newest write a successful close covers
   older,    \* settled when the last outside edit was made
-  pc,       \* [Closers -> step]
-  covers,   \* [Closers -> newest write when the close began]
-  cap       \* [Closers -> written when the flush was sent]
+  pc,       \* [Files -> step]
+  wrote,    \* [Files -> newest write through the open file, 0 when none]
+  seen,     \* [Files -> errseq the open file returned or was opened at]
+  cap,      \* [Files -> written when the flush was sent]
+  got       \* [Files -> the count of losses in the flush's reply]
 
-vars == <<clock, page, dirty, sending, wb, written, stored, buf, store,
-          settled, older, pc, covers, cap>>
+vars == <<clock, page, dirty, sending, wb, wbLost, written, stored, known,
+          errseq, buf, lost, store, settled, older, pc, wrote, seen, cap, got>>
 
-writeback == <<page, dirty, sending, wb, written>>
-closers == <<pc, covers, cap>>
+writeback == <<page, dirty, sending, wb, wbLost, written>>
+server == <<buf, lost, store>>
+history == <<settled, older>>
+files == <<pc, wrote, seen, cap, got>>
+
+Max(a, b) == IF a > b THEN a ELSE b
 
 Init ==
   /\ clock = 0
@@ -45,23 +64,38 @@ Init ==
   /\ dirty = FALSE
   /\ sending = 0
   /\ wb = "none"
+  /\ wbLost = 0
   /\ written = 0
   /\ stored = 0
+  /\ known = 0
+  /\ errseq = 0
   /\ buf = 0
+  /\ lost = 0
   /\ store = 0
   /\ settled = 0
   /\ older = 0
-  /\ pc = [c \in Closers |-> "idle"]
-  /\ covers = [c \in Closers |-> 0]
-  /\ cap = [c \in Closers |-> 0]
+  /\ pc = [f \in Files |-> "closed"]
+  /\ wrote = [f \in Files |-> 0]
+  /\ seen = [f \in Files |-> 0]
+  /\ cap = [f \in Files |-> 0]
+  /\ got = [f \in Files |-> 0]
 
-\* A program writes the page.
-Write ==
+Open(f) ==
+  /\ pc[f] = "closed"
+  /\ clock < MaxStamp
+  /\ pc' = [pc EXCEPT ![f] = "open"]
+  /\ wrote' = [wrote EXCEPT ![f] = 0]
+  /\ seen' = [seen EXCEPT ![f] = errseq]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, cap, got>>
+
+Write(f) ==
+  /\ pc[f] = "open"
   /\ clock < MaxStamp
   /\ clock' = clock + 1
   /\ page' = clock + 1
   /\ dirty' = TRUE
-  /\ UNCHANGED <<sending, wb, written, stored, buf, store, settled, older, closers>>
+  /\ wrote' = [wrote EXCEPT ![f] = clock + 1]
+  /\ UNCHANGED <<sending, wb, wbLost, written, stored, known, errseq, server, history, pc, seen, cap, got>>
 
 \* Someone edits the file outside the mount.
 Edit ==
@@ -69,7 +103,7 @@ Edit ==
   /\ clock' = clock + 1
   /\ store' = clock + 1
   /\ older' = settled
-  /\ UNCHANGED <<writeback, stored, buf, settled, closers>>
+  /\ UNCHANGED <<writeback, stored, known, errseq, buf, lost, settled, files>>
 
 \* Writeback, started by a close or by the kernel itself.
 Send ==
@@ -78,116 +112,158 @@ Send ==
   /\ dirty' = FALSE
   /\ sending' = page
   /\ wb' = "sent"
-  /\ UNCHANGED <<clock, page, written, stored, buf, store, settled, older, closers>>
+  /\ UNCHANGED <<clock, page, wbLost, written, stored, known, errseq, server, history, files>>
 
-\* The server stores what it buffers before it accepts a write over it.
+\* The server stores what it buffers before it accepts a write over it. When
+\* that fails, the reply is an error and the new write is not accepted.
 Accept ==
   /\ wb = "sent"
   /\ wb' = "accepted"
   /\ buf' = sending
   /\ store' = IF buf # 0 THEN buf ELSE store
-  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, settled, older, closers>>
+  /\ wbLost' = lost
+  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, errseq, lost, history, files>>
 
-Count ==
+Refuse ==
+  /\ wb = "sent"
+  /\ buf # 0
+  /\ lost < MaxLost
+  /\ wb' = "accepted"
+  /\ buf' = 0
+  /\ lost' = lost + 1
+  /\ wbLost' = known
+  /\ errseq' = errseq + 1
+  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, known, store, history, files>>
+
+\* The kernel takes the count from the reply and counts the write.
+NoteWrite ==
   /\ wb = "accepted"
+  /\ wb' = "noted"
+  /\ errseq' = IF wbLost # known THEN errseq + 1 ELSE errseq
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, written, stored, known, server, history, files>>
+
+CountWrite ==
+  /\ wb = "noted"
   /\ wb' = "counted"
+  /\ known' = Max(known, wbLost)
   /\ written' = written + 1
-  /\ UNCHANGED <<clock, page, dirty, sending, stored, buf, store, settled, older, closers>>
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, stored, errseq, server, history, files>>
 
 EndWriteback ==
   /\ wb = "counted"
   /\ wb' = "none"
-  /\ UNCHANGED <<clock, page, dirty, sending, written, stored, buf, store, settled, older, closers>>
+  /\ UNCHANGED <<clock, page, dirty, sending, wbLost, written, stored, known, errseq, server, history, files>>
 
-\* The server's idle timer.
-IdleFlush ==
+\* The server's idle timer, a closed handle or another program's request.
+Commit ==
   /\ buf # 0
   /\ store' = buf
   /\ buf' = 0
-  /\ UNCHANGED <<clock, writeback, stored, settled, older, closers>>
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, lost, history, files>>
 
-CloseBegin(c) ==
-  /\ pc[c] = "idle"
-  /\ page > settled
-  /\ pc' = [pc EXCEPT ![c] = "wait"]
-  /\ covers' = [covers EXCEPT ![c] = page]
-  /\ UNCHANGED <<clock, writeback, stored, buf, store, settled, older, cap>>
+Lose ==
+  /\ buf # 0
+  /\ lost < MaxLost
+  /\ buf' = 0
+  /\ lost' = lost + 1
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, store, history, files>>
+
+CloseBegin(f) ==
+  /\ pc[f] = "open"
+  /\ pc' = [pc EXCEPT ![f] = "wait"]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, cap, got>>
 
 \* The page has no write left to send and none under writeback.
-CloseWaited(c) ==
-  /\ pc[c] = "wait"
-  /\ ~dirty
+CloseWaited(f) ==
+  /\ pc[f] = "wait"
   /\ wb = "none"
-  /\ pc' = [pc EXCEPT ![c] = "check"]
-  /\ UNCHANGED <<clock, writeback, stored, buf, store, settled, older, covers, cap>>
+  /\ ~dirty
+  /\ pc' = [pc EXCEPT ![f] = "check"]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, cap, got>>
 
-CloseCheck(c) ==
-  /\ pc[c] = "check"
-  /\ pc' = [pc EXCEPT ![c] = IF written = stored THEN "return" ELSE "flush"]
-  /\ cap' = [cap EXCEPT ![c] = written]
-  /\ UNCHANGED <<clock, writeback, stored, buf, store, settled, older, covers>>
+CloseCheck(f) ==
+  /\ pc[f] = "check"
+  /\ pc' = [pc EXCEPT ![f] = IF written = stored THEN "return" ELSE "flush"]
+  /\ cap' = [cap EXCEPT ![f] = written]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, got>>
 
-FlushServed(c) ==
-  /\ pc[c] = "flush"
-  /\ store' = IF buf # 0 THEN buf ELSE store
-  /\ buf' = 0
-  /\ pc' = [pc EXCEPT ![c] = "flushed"]
-  /\ UNCHANGED <<clock, writeback, stored, settled, older, covers, cap>>
+\* Commit or Lose may come first, and then nothing is buffered.
+FlushServed(f) ==
+  /\ pc[f] = "flush"
+  /\ buf = 0
+  /\ pc' = [pc EXCEPT ![f] = "flushed"]
+  /\ got' = [got EXCEPT ![f] = lost]
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, history, wrote, seen, cap>>
 
-FlushReply(c) ==
-  /\ pc[c] = "flushed"
-  /\ stored' = cap[c]
-  /\ pc' = [pc EXCEPT ![c] = "return"]
-  /\ UNCHANGED <<clock, writeback, buf, store, settled, older, covers, cap>>
+FlushNote(f) ==
+  /\ pc[f] = "flushed"
+  /\ pc' = [pc EXCEPT ![f] = "noted"]
+  /\ errseq' = IF got[f] # known THEN errseq + 1 ELSE errseq
+  /\ UNCHANGED <<clock, writeback, stored, known, server, history, wrote, seen, cap, got>>
 
-CloseReturn(c) ==
-  /\ pc[c] = "return"
-  /\ pc' = [pc EXCEPT ![c] = "idle"]
-  /\ settled' = IF covers[c] > settled THEN covers[c] ELSE settled
-  /\ UNCHANGED <<clock, writeback, stored, buf, store, older, covers, cap>>
+FlushReply(f) ==
+  /\ pc[f] = "noted"
+  /\ pc' = [pc EXCEPT ![f] = "return"]
+  /\ known' = Max(known, got[f])
+  /\ stored' = cap[f]
+  /\ UNCHANGED <<clock, writeback, errseq, server, history, wrote, seen, cap, got>>
 
-\* The bounded run ended with nothing left to store.
+\* The close fails when an error was recorded since the file was opened.
+CloseReturn(f) ==
+  /\ pc[f] = "return"
+  /\ pc' = [pc EXCEPT ![f] = "closed"]
+  /\ seen' = [seen EXCEPT ![f] = errseq]
+  /\ settled' = IF errseq = seen[f] THEN Max(settled, wrote[f]) ELSE settled
+  /\ UNCHANGED <<clock, writeback, stored, known, errseq, server, older, wrote, cap, got>>
+
+\* The bounded run ended with nothing left to do.
 Finished ==
   /\ clock = MaxStamp
   /\ wb = "none"
-  /\ ~dirty
   /\ buf = 0
-  /\ \A c \in Closers : pc[c] = "idle"
+  /\ ~dirty
+  /\ \A f \in Files : pc[f] = "closed"
   /\ UNCHANGED vars
 
 Next ==
   \/ Finished
-  \/ Write
   \/ Edit
   \/ Send
   \/ Accept
-  \/ Count
+  \/ Refuse
+  \/ NoteWrite
+  \/ CountWrite
   \/ EndWriteback
-  \/ IdleFlush
-  \/ \E c \in Closers :
-       \/ CloseBegin(c)
-       \/ CloseWaited(c)
-       \/ CloseCheck(c)
-       \/ FlushServed(c)
-       \/ FlushReply(c)
-       \/ CloseReturn(c)
+  \/ Commit
+  \/ Lose
+  \/ \E f \in Files :
+       \/ Open(f)
+       \/ Write(f)
+       \/ CloseBegin(f)
+       \/ CloseWaited(f)
+       \/ CloseCheck(f)
+       \/ FlushServed(f)
+       \/ FlushNote(f)
+       \/ FlushReply(f)
+       \/ CloseReturn(f)
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ clock \in 0..MaxStamp
-  /\ page \in 0..MaxStamp
   /\ buf \in 0..MaxStamp
   /\ store \in 0..MaxStamp
   /\ settled \in 0..MaxStamp
-  /\ wb \in {"none", "sent", "accepted", "counted"}
+  /\ lost \in 0..MaxLost
+  /\ known <= lost
   /\ stored <= written
-  /\ \A c \in Closers : pc[c] \in {"idle", "wait", "check", "flush", "flushed", "return"}
+  /\ wb \in {"none", "sent", "accepted", "noted", "counted"}
+  /\ \A f \in Files : pc[f] \in {"closed", "open", "wait", "check", "flush", "flushed", "noted", "return"}
 
-\* A returned close left its writes, or something newer, in the store.
+\* A successful close left its writes, or something newer, in the store.
 Stored == store >= settled
 
-\* No write from before a returned close replaces a later outside edit.
+\* No write from before a successful close replaces a later outside edit.
 EditKept == older = 0 \/ store > older
 
 ====

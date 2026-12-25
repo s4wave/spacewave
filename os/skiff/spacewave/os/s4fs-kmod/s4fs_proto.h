@@ -78,6 +78,10 @@ struct s4fs_resp_hdr {
 	__u64 inode;
 	__u32 mode;
 	__u32 data_len;
+	/*
+	 * The file's length. In a reply to S4FS_OP_WRITEPAGE, _FSYNC or _FLUSH, how
+	 * many times the server could not store writes it had accepted for inode.
+	 */
 	__u64 size;
 	/*
 	 * Names the content of inode, 0 when unknown. Equal versions mean equal

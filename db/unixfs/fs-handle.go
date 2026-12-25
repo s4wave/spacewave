@@ -335,6 +335,23 @@ func (h *FSHandle) Sync(ctx context.Context) error {
 	return h.i().syncTree(ctx)
 }
 
+// OnWriteLost sets fn as the function told of every buffered write to the file
+// at h that could not be stored. An operation through any handle, the idle timer
+// or a Release can commit such a write, and only one of them returns its error,
+// so a caller that owes the writer a result needs this. fn replaces the function
+// set before. It runs while the file's writes wait and must not use the file.
+func (h *FSHandle) OnWriteLost(ctx context.Context, fn func(error)) error {
+	// Set it between two writes.
+	w := &h.i().w
+	release, err := w.mtx.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	w.lost = fn
+	return nil
+}
+
 // Truncate shrinks or extends a file to the specified size.
 // The extended part will be a sparse range (hole) reading as zeros.
 func (h *FSHandle) Truncate(ctx context.Context, nsize uint64, ts time.Time) error {
