@@ -46,6 +46,10 @@ vi.mock('@s4wave/app/prerender/static-context.js', () => ({
   useStaticHref: (path: string) => path,
 }))
 
+vi.mock('@s4wave/app/terminal/use-has-cli-terminal.js', () => ({
+  useHasCliTerminal: () => true,
+}))
+
 vi.mock('@s4wave/app/shell-tab-context.js', () => ({
   useShellTabs: () => ({
     activeTabId: commandLinePageMocks.activeTabId,

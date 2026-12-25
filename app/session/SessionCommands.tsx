@@ -13,6 +13,7 @@ import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import { useShellTabs } from '@s4wave/app/shell-tab-context.js'
+import { useHasCliTerminal } from '@s4wave/app/terminal/use-has-cli-terminal.js'
 import {
   WatchResourcesListRequest,
   WatchResourcesListResponse,
@@ -107,11 +108,12 @@ export function SessionCommands() {
     }, [navigateSession]),
   })
 
+  const hasTerminal = useHasCliTerminal()
   useCommand({
     commandId: 'spacewave.session.open-cli-terminal',
     label: 'Open CLI terminal',
     description: 'Open the in-app browser CLI terminal',
-    active: isTabActive,
+    active: isTabActive && hasTerminal,
     handler: useCallback(() => {
       const terminalPath =
         sessionIdx != null

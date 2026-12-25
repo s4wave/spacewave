@@ -61,6 +61,8 @@ import {
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
 
+import { useHasCliTerminal } from '@s4wave/app/terminal/use-has-cli-terminal.js'
+
 import { SettingsPage } from './SettingsPage.js'
 
 // CommandLineSetupPage launches the session CLI and offers desktop installation.
@@ -71,6 +73,7 @@ export function CommandLineSetupPage() {
   const desktopRootResource = useDesktopRuntimeRootResource()
   const { activeTabId, openPathInActiveTabset } = useShellTabs()
   const cliInstall = useDesktopCLIInstallState(desktopRootResource)
+  const hasTerminal = useHasCliTerminal()
 
   const handleBack = useCallback(() => {
     navigate({ path: '../../' })
@@ -114,7 +117,7 @@ export function CommandLineSetupPage() {
       title="Command Line"
       onBack={handleBack}
     >
-      <InAppTerminalLauncher onOpen={handleOpenTerminal} />
+      {hasTerminal && <InAppTerminalLauncher onOpen={handleOpenTerminal} />}
       <InstallGuidanceSection />
       {isDesktop && (
         <div className="space-y-3">

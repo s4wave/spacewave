@@ -28,10 +28,15 @@ const h = vi.hoisted(() => ({
     vi.fn<(path: string, opts: ShellTabOpenOptions) => void>(),
   sessionResource: { value: {} },
   resourcesList: { spacesList: [] },
+  hasCliTerminal: true,
 }))
 
 vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: () => h.resourcesList,
+}))
+
+vi.mock('@s4wave/app/terminal/use-has-cli-terminal.js', () => ({
+  useHasCliTerminal: () => h.hasCliTerminal,
 }))
 
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
@@ -85,6 +90,7 @@ describe('SessionCommands', () => {
     h.openPathInActiveTabset.mockReset()
     h.sessionResource = { value: {} }
     h.resourcesList = { spacesList: [] }
+    h.hasCliTerminal = true
   })
 
   afterEach(() => cleanup())
@@ -122,5 +128,15 @@ describe('SessionCommands', () => {
       },
     )
     expect(h.openPathInNewTab).not.toHaveBeenCalled()
+  })
+
+  it('does not offer the CLI terminal in a page without its own runtime', () => {
+    h.hasCliTerminal = false
+    render(<SessionCommands />)
+    expect(
+      h.registeredCommands.find(
+        (item) => item.commandId === 'spacewave.session.open-cli-terminal',
+      ),
+    ).toMatchObject({ active: false })
   })
 })

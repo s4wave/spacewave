@@ -14,7 +14,7 @@ export function safeTerminalFailureDetail(rawError?: string): string {
     normalized.includes('runtime context') ||
     normalized.includes('runtime-unavailable')
   ) {
-    return "Spacewave isn't ready in this window yet. Try again in a moment."
+    return "This window can't run the built-in terminal. Use the spacewave command in your computer's terminal, or open Spacewave in the desktop app."
   }
   if (
     normalized.includes('ssh: unable to authenticate') ||
