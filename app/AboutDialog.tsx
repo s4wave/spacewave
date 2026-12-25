@@ -28,6 +28,13 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
         showCloseButton={false}
         variant="compact"
         className="overflow-hidden sm:max-w-sm"
+        onOpenAutoFocus={(event) => {
+          // The default skips links and lands on the footer, whose tooltip would
+          // open by itself.
+          event.preventDefault()
+          if (event.currentTarget instanceof HTMLElement)
+            event.currentTarget.querySelector('a')?.focus()
+        }}
       >
         <DialogTitle className="sr-only">About Spacewave</DialogTitle>
         <DialogDescription className="sr-only">
@@ -35,7 +42,7 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
           device management, and community plugins.
         </DialogDescription>
         <p className="text-foreground-alt/60 absolute top-5 right-6 text-right text-xs">
-          {buildInfo.version}
+          Version {buildInfo.version}
         </p>
 
         {/* Header with logo */}
