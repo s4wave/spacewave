@@ -7,6 +7,7 @@ import {
   type Client as ResourceClient,
 } from '@aptre/bldr-sdk/resource/client.js'
 import type { Root } from '@s4wave/sdk/root'
+import { useParentStateNamespace } from '@s4wave/web/state/state.js'
 import type { LookupMethod } from 'starpc'
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
 import {
@@ -48,6 +49,7 @@ export function CommandProvider({
   const resources = useResourcesContext()
   const resourceClient = resources?.client ?? null
   const openCommandRef = useRef<OpenCommandHandler | null>(null)
+  const deviceState = useParentStateNamespace()
 
   const watchFn = useCallback(
     (
@@ -173,6 +175,7 @@ export function CommandProvider({
       attachResource,
       getSubItems,
       registerOpenCommand,
+      deviceState,
     }),
     [
       commands,
@@ -183,6 +186,7 @@ export function CommandProvider({
       attachResource,
       getSubItems,
       registerOpenCommand,
+      deviceState,
     ],
   )
 

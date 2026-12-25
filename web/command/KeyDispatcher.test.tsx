@@ -47,6 +47,7 @@ const mockInvokeCommand = vi.fn()
 vi.mock('./command-context.js', () => ({
   useCommands: () => mockCommands,
   useInvokeCommand: () => mockInvokeCommand,
+  useCommandContext: () => ({ deviceState: null }),
 }))
 
 function commandState(

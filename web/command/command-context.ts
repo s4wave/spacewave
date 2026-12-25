@@ -2,6 +2,7 @@ import { createContext, use } from 'react'
 import type { LookupMethod } from 'starpc'
 import type { CommandRegistryResourceService } from '@s4wave/sdk/command/registry/registry_srpc.pb.js'
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
+import type { StateNamespace } from '@s4wave/web/state/state.js'
 
 // SubItem is an item in a command's sub-item list.
 export interface SubItem {
@@ -52,6 +53,9 @@ export interface CommandContextValue {
   // registerOpenCommand registers the palette's open handler.
   // Called by CommandPalette on mount. Returns a cleanup function.
   registerOpenCommand: (handler: OpenCommandHandler) => () => void
+  // deviceState is the state every window and tab on this device shares. A tab
+  // has its own state, so a shortcut stored there would run nowhere else.
+  deviceState: StateNamespace | null
 }
 
 // CommandContext holds the active command registry context value.
@@ -68,6 +72,7 @@ const emptyCommandContext: CommandContextValue = {
   attachResource: () => Promise.resolve({ resourceId: 0, cleanup: () => {} }),
   getSubItems: () => Promise.resolve([]),
   registerOpenCommand: () => () => {},
+  deviceState: null,
 }
 
 // useCommandContext returns the command context value, or a no-op

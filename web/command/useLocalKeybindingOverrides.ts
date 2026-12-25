@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from 'react'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 
+import { useCommandContext } from './command-context.js'
+
 import {
   addCommandBindingOverride,
   clearCommandBindingIdOverride,
@@ -60,12 +62,27 @@ function emptyLocalStoredKeybindings(): LocalStoredKeybindings {
   }
 }
 
+// useLocalKeybindingOverrides reads and edits this device's keymap. The keymap
+// lives in the state the CommandProvider was mounted in, so the editor in one
+// tab and the dispatcher outside every tab share it.
 export function useLocalKeybindingOverrides(
   surface: CommandSurface,
 ): LocalKeybindingOverridesValue {
   if (surface !== CommandSurface.WEB && surface !== CommandSurface.TUI)
     throw new Error('local keybindings require WEB or TUI surface')
-  const namespace = useStateNamespace([...localKeybindingStoreNamespace])
+  const { deviceState } = useCommandContext()
+  const namespace = useStateNamespace(
+    [...localKeybindingStoreNamespace],
+    deviceState
+      ? {
+          ...deviceState,
+          namespace: [
+            ...deviceState.namespace,
+            ...localKeybindingStoreNamespace,
+          ],
+        }
+      : undefined,
+  )
   const [rawOverrideSet, setRawOverrideSet] = useStateAtom(
     namespace,
     localKeybindingStoreKey,

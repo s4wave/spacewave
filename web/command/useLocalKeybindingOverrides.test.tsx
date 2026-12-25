@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
@@ -9,6 +10,8 @@ import {
 
 import { StateNamespaceProvider, type Atom } from '@s4wave/web/state/index.js'
 import { atom } from '@s4wave/web/state/state.js'
+import { useParentStateNamespace } from '@s4wave/web/state/state.js'
+import { CommandContext, useCommandContext } from './command-context.js'
 import { useLocalKeybindingOverrides } from './useLocalKeybindingOverrides.js'
 import { localKeybindingStoreId } from './keybinding-overrides.js'
 
@@ -132,6 +135,16 @@ function renderWithStore(rootAtom: Atom<Record<string, unknown>>) {
   )
 }
 
+function DeviceCommands({ children }: { children: ReactNode }) {
+  const context = useCommandContext()
+  const deviceState = useParentStateNamespace()
+  return (
+    <CommandContext.Provider value={{ ...context, deviceState }}>
+      {children}
+    </CommandContext.Provider>
+  )
+}
+
 function click(element: Element): void {
   act(() => {
     fireEvent.click(element)
@@ -139,6 +152,28 @@ function click(element: Element): void {
 }
 
 describe('useLocalKeybindingOverrides', () => {
+  it('shares a shortcut set in one tab with the rest of the device', () => {
+    const view = render(
+      <StateNamespaceProvider rootAtom={atom<Record<string, unknown>>({})}>
+        <DeviceCommands>
+          <OverridesProbe name="reader" />
+          <StateNamespaceProvider
+            rootAtom={atom<Record<string, unknown>>({})}
+            inheritStateAtomAccessor={false}
+          >
+            <OverridesProbe name="writer" />
+          </StateNamespaceProvider>
+        </DeviceCommands>
+      </StateNamespaceProvider>,
+    )
+
+    click(view.getByText('writer add'))
+
+    expect(view.getByTestId('reader-commands').textContent).toBe(
+      'spacewave.palette',
+    )
+  })
+
   afterEach(() => {
     cleanup()
   })
