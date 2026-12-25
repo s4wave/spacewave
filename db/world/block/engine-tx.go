@@ -26,14 +26,14 @@ type EngineTx struct {
 	engine *Engine
 
 	// readTx is read without a lock. A read snapshot replaces it under
-	// Engine.snapMu.
+	// Engine.snapBcast.
 	readTx atomic.Pointer[Tx]
 	// readRoot is the World root a read snapshot opened at, which a storage
 	// refresh reopens and the read-root roster retains.
 	readRoot *bucket.ObjectRef
 	// readHead holds the head a read snapshot opened at, so its object
 	// reads follow refs without the Engine lock. Swapped out under
-	// Engine.snapMu when the snapshot detaches or reopens its storage.
+	// Engine.snapBcast when the snapshot detaches or reopens its storage.
 	readHead atomic.Pointer[heldHead]
 	// writeTx is the mutable transaction, nil for a read snapshot.
 	writeTx *Tx
@@ -699,7 +699,7 @@ func (e *EngineTx) endedErr() error {
 
 // detachSnapshotLocked removes this read snapshot from Engine.snapshotTxs
 // and returns its state and held head for release. It returns nothing when
-// another path already detached it. The caller must hold Engine.snapMu.
+// another path already detached it. The caller must hold Engine.snapBcast.
 func (e *EngineTx) detachSnapshotLocked() engineRetirement {
 	// Mark the snapshot discarded, then detach it exactly once.
 	e.rel.Store(true)

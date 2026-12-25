@@ -21,11 +21,11 @@ func (e *Engine) ReadRoots() []*block.BlockRef {
 	}
 
 	// Gather each open snapshot's root.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	for tx := range e.snapshotTxs {
 		roots = append(roots, tx.readRoot.GetRootRef())
 	}
-	e.snapMu.Unlock()
+	snap.Unlock()
 	locked.Unlock()
 
 	// Gather every head a holder still holds.

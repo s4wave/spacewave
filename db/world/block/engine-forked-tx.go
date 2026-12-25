@@ -120,18 +120,18 @@ func (e *Engine) newForkedTx(ctx context.Context) (*forkedTx, error) {
 // and ends a registered fork, unless its commit is under way.
 func (e *Engine) openFork(ctx context.Context) (*EngineTx, error) {
 	// Count the open so Close joins it, unless the Engine has closed.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	if e.snapClosed {
-		e.snapMu.Unlock()
+		snap.Unlock()
 		return nil, e.closedErr()
 	}
 	e.opening++
-	e.snapMu.Unlock()
+	snap.Unlock()
 	defer func() {
-		e.snapMu.Lock()
+		snap := e.snapBcast.Lock()
 		e.opening--
-		e.signalSnapLocked()
-		e.snapMu.Unlock()
+		snap.Broadcast()
+		snap.Unlock()
 	}()
 
 	// Hold the published head.

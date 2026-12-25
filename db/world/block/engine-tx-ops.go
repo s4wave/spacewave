@@ -374,11 +374,11 @@ func (e *EngineTx) refreshReadSnapshot(ctx context.Context, previous *Tx) error 
 		return err
 	}
 
-	// Swap the reader under snapMu, the lock a concurrent Discard uses to
+	// Swap the reader under snapBcast, the lock a concurrent Discard uses to
 	// detach the reader, unless that Discard already ran.
-	e.engine.snapMu.Lock()
+	snap := e.engine.snapBcast.Lock()
 	if _, ok := e.engine.snapshotTxs[e]; !ok || e.readTx.Load() != previous {
-		e.engine.snapMu.Unlock()
+		snap.Unlock()
 		locked.Unlock()
 		state.Discard()
 		return nil
@@ -389,7 +389,7 @@ func (e *EngineTx) refreshReadSnapshot(ctx context.Context, previous *Tx) error 
 	// reads go through the Engine.
 	retirement := e.engine.beginRetirementLocked(engineRetirement{readTx: previous, readHead: e.readHead.Swap(nil)})
 	e.readTx.Store(NewTx(state))
-	e.engine.snapMu.Unlock()
+	snap.Unlock()
 	locked.Unlock()
 	e.engine.drainRetirement(ctx, retirement)
 	return nil

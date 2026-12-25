@@ -109,23 +109,20 @@ type Engine struct {
 	// followSkipCompare, when set by a test, makes followHead install reported
 	// heads without a summary, as when their comparison fails.
 	followSkipCompare atomic.Bool
-	// snapMu guards read snapshot registration. It is never held across I/O,
-	// and bcast may be taken before it but never while holding it.
-	snapMu sync.Mutex
-	// snapIdle wakes Close when opening or snapRetiring reaches zero.
-	snapIdle *sync.Cond
-	// snapChanged is closed and replaced when a read open ends or a snapshot
-	// finishes releasing, for WaitIdle. Guarded by snapMu.
-	snapChanged chan struct{}
-	// snapClosed rejects new read snapshots once Close starts. Guarded by snapMu.
+	// snapBcast guards read snapshot registration, and wakes Close and WaitIdle
+	// when a read open ends or a snapshot finishes releasing. It is never held
+	// across I/O, and bcast may be taken before it but never while holding it.
+	snapBcast broadcast.Broadcast
+	// snapClosed rejects new read snapshots once Close starts. Guarded by
+	// snapBcast.
 	snapClosed bool
 	// snapshotTxs tracks immutable read snapshots owned by caller-held EngineTx
-	// values. Guarded by snapMu.
+	// values. Guarded by snapBcast.
 	snapshotTxs map[*EngineTx]struct{}
-	// opening counts read transaction opens building state. Guarded by snapMu.
+	// opening counts read transaction opens building state. Guarded by snapBcast.
 	opening int
 	// snapRetiring counts discarded read snapshots still releasing their
-	// state. Guarded by snapMu.
+	// state. Guarded by snapBcast.
 	snapRetiring int
 	// retiring counts detached resource sets that have not finished draining.
 	retiring int
@@ -333,12 +330,10 @@ func NewEngine(
 		verbose:       verbose,
 		snapshotTxs:   make(map[*EngineTx]struct{}),
 		forks:         make(map[*EngineTx]struct{}),
-		snapChanged:   make(chan struct{}),
 		live:          make(map[*publishedHead]struct{}),
 		engineOptions: options,
 	}
 	e.headSignal.Store(&headSignal{changed: make(chan struct{})})
-	e.snapIdle = sync.NewCond(&e.snapMu)
 	e.closing, e.stopClosing = context.WithCancelCause(context.Background())
 
 	// Without an Authority, deferred durability keeps commits in one
@@ -681,18 +676,18 @@ func (e *Engine) followHead(head world.Head) {
 // as installRootRefLocked does for a retirement.
 func (e *Engine) decodeRoot(ctx context.Context, ref *bucket.ObjectRef, store block.StoreOps) (*World, error) {
 	// Count the decode so Close joins it, unless the Engine has closed.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	if e.snapClosed {
-		e.snapMu.Unlock()
+		snap.Unlock()
 		return nil, ErrEngineClosed
 	}
 	e.opening++
-	e.snapMu.Unlock()
+	snap.Unlock()
 	defer func() {
-		e.snapMu.Lock()
+		snap := e.snapBcast.Lock()
 		e.opening--
-		e.signalSnapLocked()
-		e.snapMu.Unlock()
+		snap.Broadcast()
+		snap.Unlock()
 	}()
 
 	// Follow the ref and decode its root.
@@ -927,14 +922,6 @@ func (e *Engine) drainRetirement(ctx context.Context, retirement engineRetiremen
 	locked.Unlock()
 }
 
-// signalSnapLocked wakes Close and WaitIdle after a read open ends or a
-// snapshot finishes releasing. The caller must hold snapMu.
-func (e *Engine) signalSnapLocked() {
-	e.snapIdle.Broadcast()
-	close(e.snapChanged)
-	e.snapChanged = make(chan struct{})
-}
-
 // WaitIdle returns once no transaction is open on the engine: no read
 // snapshot opening or held, no write transaction, and no commit or release
 // under way. It does not stop new transactions, so a caller that retires the
@@ -943,10 +930,10 @@ func (e *Engine) signalSnapLocked() {
 func (e *Engine) WaitIdle(ctx context.Context) error {
 	for {
 		// Read the snapshot count and the wait for its next change.
-		e.snapMu.Lock()
+		snap := e.snapBcast.Lock()
 		snaps := len(e.snapshotTxs) + e.opening + e.snapRetiring
-		snapWait := e.snapChanged
-		e.snapMu.Unlock()
+		snapWait := snap.WaitCh()
+		snap.Unlock()
 
 		// Read the writer state and the wait for its next change.
 		locked := e.bcast.Lock()
@@ -1146,74 +1133,87 @@ func (e *Engine) beginTurn(ctx context.Context) (world.Turn, error) {
 // in flight through opening.
 func (e *Engine) openReadTx(ctx context.Context) (*EngineTx, error) {
 	// Count the open so Close joins it, unless the Engine has closed.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	if e.snapClosed {
-		e.snapMu.Unlock()
+		snap.Unlock()
 		return nil, e.closedErr()
 	}
 	e.opening++
-	e.snapMu.Unlock()
+	snap.Unlock()
 
 	// Hold the published head for the snapshot's object reads and for its
 	// state, and build the state from it.
 	var engTx *EngineTx
-	var world *WorldState
 	err := e.closedErr()
-	head := e.acquireHead()
-	var root *bucket_lookup.Cursor
-	if head != nil {
-		root = head.cloneRoot()
-		world, err = e.newWorldState(ctx, true, root, e.writeBlockStore, worldStateHolds{release: head.hold()}, head.rootBlock)
-	}
-
-	// Register the snapshot for Engine.Close unless it closed meanwhile.
-	e.snapMu.Lock()
-	if err == nil && !e.snapClosed {
-		engTx = newEngineTx(e, nil)
-		engTx.readTx.Store(NewTx(world))
-		engTx.readRoot = head.cloneRef()
-		engTx.readHead.Store(newHeldHead(root, func() {
+	if head := e.acquireHead(); head != nil {
+		root := head.cloneRoot()
+		held := newHeldHead(root, func() {
 			root.Release()
 			head.release()
-		}))
-		e.snapshotTxs[engTx] = struct{}{}
-		e.opening--
-		e.signalSnapLocked()
-	}
-	e.snapMu.Unlock()
-	if engTx != nil {
-		return engTx, nil
+		})
+		var state *WorldState
+		state, err = e.newWorldState(ctx, true, root, e.writeBlockStore, worldStateHolds{release: head.hold()}, head.rootBlock)
+		if err != nil {
+			held.release()
+		} else {
+			engTx = newEngineTx(e, nil)
+			engTx.readTx.Store(NewTx(state))
+			engTx.readRoot = head.cloneRef()
+			engTx.readHead.Store(held)
+		}
 	}
 
-	// Release what the failed open held before Close stops waiting for it,
-	// since Close then releases the stores this uses.
-	defer func() {
-		e.snapMu.Lock()
+	// End a failed open, or register its snapshot.
+	if engTx == nil {
+		snap = e.snapBcast.Lock()
 		e.opening--
-		e.signalSnapLocked()
-		e.snapMu.Unlock()
-	}()
-	if world != nil {
-		world.Discard()
+		snap.Broadcast()
+		snap.Unlock()
+		return nil, err
 	}
-	if head != nil {
-		root.Release()
-		head.release()
+	if err := e.registerSnapshot(engTx); err != nil {
+		return nil, err
 	}
-	if err == nil {
-		err = e.closedErr()
-	}
-	return nil, err
+	return engTx, nil
 }
 
-// discardSnapshot detaches a read snapshot under snapMu and releases its
+// registerSnapshot ends the read open that built tx, registering tx for Close.
+// When the Engine closed meanwhile, it releases tx and returns why. The open
+// stays counted in opening until that release finishes, so Close and WaitIdle
+// wait for it: Close then releases the stores the release uses.
+func (e *Engine) registerSnapshot(tx *EngineTx) error {
+	// Release a snapshot that Close did not see, without holding snapBcast.
+	// Once set, snapClosed stays set.
+	snap := e.snapBcast.Lock()
+	closed := e.snapClosed
+	if closed {
+		snap.Unlock()
+		tx.readTx.Load().Discard()
+		tx.readHead.Load().release()
+		snap = e.snapBcast.Lock()
+	}
+
+	// Register an open snapshot, end the open and wake Close and WaitIdle.
+	if !closed {
+		e.snapshotTxs[tx] = struct{}{}
+	}
+	e.opening--
+	snap.Broadcast()
+	snap.Unlock()
+	if closed {
+		return e.closedErr()
+	}
+	return nil
+}
+
+// discardSnapshot detaches a read snapshot under snapBcast and releases its
 // state after unlocking, without the Engine lock.
 func (e *Engine) discardSnapshot(tx *EngineTx) {
 	// Detach the snapshot and count its release so Close joins it.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	retirement := tx.detachSnapshotLocked()
 	e.snapRetiring++
-	e.snapMu.Unlock()
+	snap.Unlock()
 
 	// Release the state before the head that backs it.
 	if retirement.readTx != nil {
@@ -1224,10 +1224,10 @@ func (e *Engine) discardSnapshot(tx *EngineTx) {
 	}
 
 	// Publish completion for Close.
-	e.snapMu.Lock()
+	snap = e.snapBcast.Lock()
 	e.snapRetiring--
-	e.signalSnapLocked()
-	e.snapMu.Unlock()
+	snap.Broadcast()
+	snap.Unlock()
 }
 
 // ForkBlockTransaction forks the transaction at the current state. The caller
@@ -1600,7 +1600,7 @@ func (e *Engine) Close() error {
 	}
 
 	// Reject new read snapshots and detach the registered ones.
-	e.snapMu.Lock()
+	snap := e.snapBcast.Lock()
 	e.snapClosed = true
 	for tx := range e.snapshotTxs {
 		txRetirement := e.beginRetirementLocked(tx.detachSnapshotLocked())
@@ -1608,7 +1608,7 @@ func (e *Engine) Close() error {
 			retirements = append(retirements, txRetirement)
 		}
 	}
-	e.snapMu.Unlock()
+	snap.Unlock()
 	locked.Broadcast()
 	locked.Unlock()
 
@@ -1640,11 +1640,14 @@ func (e *Engine) Close() error {
 
 	// Join the opens in flight before taking bcast, which a fork still opening
 	// takes to find the Engine closed. No open starts after snapClosed.
-	e.snapMu.Lock()
+	snap = e.snapBcast.Lock()
 	for e.opening != 0 {
-		e.snapIdle.Wait()
+		wait := snap.WaitCh()
+		snap.Unlock()
+		<-wait
+		snap = e.snapBcast.Lock()
 	}
-	e.snapMu.Unlock()
+	snap.Unlock()
 
 	// Join detached work, in-flight commit publication and change watches
 	// before baseRoot release.
@@ -1657,11 +1660,14 @@ func (e *Engine) Close() error {
 	}
 
 	// Join snapshot releases, which run without bcast.
-	e.snapMu.Lock()
+	snap = e.snapBcast.Lock()
 	for e.snapRetiring != 0 {
-		e.snapIdle.Wait()
+		wait := snap.WaitCh()
+		snap.Unlock()
+		<-wait
+		snap = e.snapBcast.Lock()
 	}
-	e.snapMu.Unlock()
+	snap.Unlock()
 
 	// Store the kept trees of the stages writers opened on the Authority's
 	// PendingStore, which a successor Engine does not see. An engine that
