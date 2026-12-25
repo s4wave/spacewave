@@ -150,7 +150,8 @@ func waitForNotebookReady(t testing.TB, page playwright.Page, noteTitle string) 
 	if noteTitle == "" {
 		return
 	}
-	if err := page.Locator("text=" + noteTitle).First().WaitFor(wait); err != nil {
+	row := page.Locator("[data-testid='notes-note-row']:has-text('" + noteTitle + "')").First()
+	if err := row.WaitFor(wait); err != nil {
 		t.Fatalf("wait for notebook note %q: %v\ndebug: %v", noteTitle, err, collectNotebookDebug(page))
 	}
 }
