@@ -42,28 +42,26 @@ func (p *serverPeerTracker) endListen(nonce uint64) bool {
 	return true
 }
 
-// nextListenChanges selects one wanted peer and one cleared peer relative to
-// the sent membership.
+// nextListenChanges returns every wanted peer and every cleared peer relative
+// to the sent membership, so one read of the membership serves them all.
 // The returned wait channel observes subsequent changes to this snapshot.
-func (p *serverPeerTracker) nextListenChanges(nonce uint64, sent map[string]struct{}) (want, clear string, wait <-chan struct{}, err error) {
+func (p *serverPeerTracker) nextListenChanges(nonce uint64, sent map[string]struct{}) (want, cleared []string, wait <-chan struct{}, err error) {
 	// Reject a listener superseded by another stream.
 	if p.listenNonce != nonce {
-		return "", "", nil, signaling.ErrUserpedListen
+		return nil, nil, nil, signaling.ErrUserpedListen
 	}
 
-	// Select the next desired peer the listener has not announced.
+	// Select the desired peers the listener has not announced.
 	for peerID := range p.wantPeers {
 		if _, ok := sent[peerID]; !ok {
-			want = peerID
-			break
+			want = append(want, peerID)
 		}
 	}
 
-	// Select the next announced peer whose session request ended.
+	// Select the announced peers whose session request ended.
 	for peerID := range sent {
 		if _, ok := p.wantPeers[peerID]; !ok {
-			clear = peerID
-			break
+			cleared = append(cleared, peerID)
 		}
 	}
 
@@ -71,7 +69,7 @@ func (p *serverPeerTracker) nextListenChanges(nonce uint64, sent map[string]stru
 	if p.wait == nil {
 		p.wait = make(chan struct{})
 	}
-	return want, clear, p.wait, nil
+	return want, cleared, p.wait, nil
 }
 
 // addWant registers a session request and wakes the listener when it is new.

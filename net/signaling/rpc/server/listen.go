@@ -44,32 +44,30 @@ func (s *Server) Listen(req *signaling.ListenRequest, strm signaling.SRPCSignali
 		s.mtx.Unlock()
 
 		// Notify the peer about removed session requests.
-		if txNotWant != "" {
+		for _, peerID := range txNotWant {
 			if err := strm.Send(&signaling.ListenResponse{
-				Body: &signaling.ListenResponse_ClearPeer{ClearPeer: txNotWant},
+				Body: &signaling.ListenResponse_ClearPeer{ClearPeer: peerID},
 			}); err != nil {
 				return err
 			}
-			delete(sentWant, txNotWant)
+			delete(sentWant, peerID)
 		}
 
 		// Notify the peer about new session requests.
-		if txWant != "" {
+		for _, peerID := range txWant {
 			if err := strm.Send(&signaling.ListenResponse{
-				Body: &signaling.ListenResponse_SetPeer{SetPeer: txWant},
+				Body: &signaling.ListenResponse_SetPeer{SetPeer: peerID},
 			}); err != nil {
 				return err
 			}
-			sentWant[txWant] = struct{}{}
+			sentWant[peerID] = struct{}{}
 		}
 
-		// Wait for a state change or stream cancellation.
-		if txNotWant == "" && txWant == "" {
-			select {
-			case <-ctx.Done():
-				return context.Canceled
-			case <-waitCh:
-			}
+		// Wait for a change since the snapshot or stream cancellation.
+		select {
+		case <-ctx.Done():
+			return context.Canceled
+		case <-waitCh:
 		}
 	}
 }
