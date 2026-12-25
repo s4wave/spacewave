@@ -14,11 +14,14 @@ import {
 import { LogoutConfirmDialog } from '../LogoutConfirmDialog.js'
 import { DeleteAccountDialog } from './DeleteAccountDialog.js'
 import { DeleteSpaceEscapeHatchDialog } from './DeleteSpaceEscapeHatchDialog.js'
+import { useSpaceChoices } from './space-choices.js'
 
 export interface SessionActionsSectionProps {
   session: Session | null | undefined
   sessionIdx: number | null
   isLocal: boolean
+  // accountName is the account's title, shown where a tool or deletion names it.
+  accountName: string
   showTransfer: boolean
   loggingOut: boolean
   // logoutOpen shows the logout confirmation the header's Logout opens.
@@ -52,6 +55,7 @@ export function SessionActionsSection({
   session,
   sessionIdx,
   isLocal,
+  accountName,
   showTransfer,
   loggingOut,
   logoutOpen,
@@ -65,6 +69,10 @@ export function SessionActionsSection({
   const invokeCommand = useInvokeCommand()
   const [deleteAcctOpen, setDeleteAcctOpen] = useState(false)
   const [deleteSpaceOpen, setDeleteSpaceOpen] = useState(false)
+  const accountSpaces = useSpaceChoices(
+    deleteAcctOpen && isLocal,
+    session ?? null,
+  )
 
   const deleteLocalData = async () => {
     if (!session || sessionIdx == null) {
@@ -86,7 +94,7 @@ export function SessionActionsSection({
           <SettingsCard>
             <SettingsRow
               title="Upgrade to Cloud"
-              description="Sync across devices with Spacewave Cloud."
+              description="Back up your Spaces and sync while your other devices are off."
               action={
                 <DashboardButton
                   variant="primary"
@@ -135,8 +143,8 @@ export function SessionActionsSection({
           />
           {showTransfer && (
             <SettingsRow
-              title="Transfer sessions"
-              description="Merge spaces from another session into this one."
+              title="Transfer Spaces"
+              description="Bring another account's Spaces into this one."
               action={
                 <DashboardButton
                   icon={<LuMerge aria-hidden className="size-3.5" />}
@@ -169,10 +177,10 @@ export function SessionActionsSection({
             }
           />
           <SettingsRow
-            title={isLocal ? 'Delete local data' : 'Delete account'}
+            title="Delete account"
             description={
               isLocal
-                ? 'Remove this account and all local data.'
+                ? `Delete ${accountName} and its Spaces from this device.`
                 : 'Delete this account and all its data.'
             }
             action={
@@ -193,6 +201,12 @@ export function SessionActionsSection({
         open={deleteAcctOpen}
         onOpenChange={setDeleteAcctOpen}
         isCloud={!isLocal}
+        accountName={accountName}
+        spaceNames={
+          accountSpaces.loading
+            ? null
+            : accountSpaces.choices.map((space) => space.name)
+        }
         onConfirm={isLocal ? deleteLocalData : async () => {}}
         onDone={isLocal ? onLocalDataDeleted : openCloudDeleteFlow}
       />

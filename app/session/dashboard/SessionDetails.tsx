@@ -61,6 +61,7 @@ import {
   SessionDetailsHeaderActions,
 } from './SessionDetailsHeader.js'
 import { SessionsSection } from './SessionsSection.js'
+import { accountTitle } from '../account-presentation.js'
 import { SessionSyncStatusSummary } from './SessionSyncStatusSummary.js'
 import { StorageHealthSection } from '../storage/StorageHealthSection.js'
 
@@ -244,7 +245,7 @@ export function SessionDetails({
   }
 
   const handleLocalDataDeleted = () => {
-    toast.success('Local data deleted')
+    toast.success('Account deleted')
     navigate({ path: '/sessions', replace: true })
   }
 
@@ -314,6 +315,10 @@ export function SessionDetails({
                   session={session}
                   sessionIdx={sessionIdx}
                   isLocal={isLocal}
+                  accountName={
+                    currentDisplayName ||
+                    accountTitle(metadata, sessionIdx ?? 0)
+                  }
                   showTransfer={showTransfer}
                   loggingOut={logout.loggingOut}
                   logoutOpen={logout.logoutOpen}

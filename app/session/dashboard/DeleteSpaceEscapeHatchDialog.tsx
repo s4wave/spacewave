@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   LuBoxes,
   LuCircleAlert,
@@ -10,8 +10,6 @@ import { useWatchStateRpc } from '@aptre/bldr-react'
 
 import type { Session } from '@s4wave/sdk/session/session.js'
 import {
-  WatchResourcesListRequest,
-  WatchResourcesListResponse,
   WatchSharedObjectHealthRequest,
   WatchSharedObjectHealthResponse,
 } from '@s4wave/sdk/session/session.pb.js'
@@ -30,6 +28,7 @@ import {
 import { cn } from '@s4wave/web/style/utils.js'
 import { MiddleEllipsis } from '@s4wave/web/ui/MiddleEllipsis.js'
 
+import { useSpaceChoices, type SpaceChoice } from './space-choices.js'
 import { TypedConfirmField } from './TypedConfirmField.js'
 
 export interface DeleteSpaceEscapeHatchDialogProps {
@@ -39,46 +38,6 @@ export interface DeleteSpaceEscapeHatchDialogProps {
 }
 
 type Step = 'select' | 'warning' | 'final'
-
-interface SpaceChoice {
-  id: string
-  name: string
-  // hasName is true when the space advertises a user-visible display name.
-  hasName: boolean
-}
-
-// useSpaceChoices watches the session's spaces while the dialog is open.
-// loading is true until the first list arrives.
-function useSpaceChoices(open: boolean, session: Session | null) {
-  const resourcesList = useWatchStateRpc(
-    useCallback(
-      (req: WatchResourcesListRequest, signal: AbortSignal) =>
-        open && session ? session.watchResourcesList(req, signal) : null,
-      [open, session],
-    ),
-    {},
-    WatchResourcesListRequest.equals,
-    WatchResourcesListResponse.equals,
-  )
-
-  const choices = useMemo<SpaceChoice[]>(() => {
-    const entries = resourcesList?.spacesList ?? []
-    return entries.flatMap((entry): SpaceChoice[] => {
-      const id = entry.entry?.ref?.providerResourceRef?.id ?? ''
-      if (!id) return []
-      const name = entry.spaceMeta?.name?.trim() ?? ''
-      return [
-        {
-          id,
-          name: name || id,
-          hasName: name.length > 0,
-        },
-      ]
-    })
-  }, [resourcesList])
-
-  return { choices, loading: !resourcesList }
-}
 
 // useSelectedSpaceHealth watches the health of the chosen space. It only
 // watches once the user has picked a space, so the hook avoids fanning out

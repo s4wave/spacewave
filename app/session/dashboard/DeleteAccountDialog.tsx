@@ -16,6 +16,11 @@ export interface DeleteAccountDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   isCloud: boolean
+  // accountName is the name of the account the dialog deletes.
+  accountName: string
+  // spaceNames lists the Spaces deleted with a local account, or null while
+  // the list loads.
+  spaceNames: string[] | null
   // onConfirm performs the delete. A rejection moves the dialog to the failed
   // state, where the person can retry.
   onConfirm: () => Promise<void>
@@ -104,6 +109,8 @@ export function DeleteAccountDialog({
   open,
   onOpenChange,
   isCloud,
+  accountName,
+  spaceNames,
   onConfirm,
   onDone,
 }: DeleteAccountDialogProps) {
@@ -145,19 +152,23 @@ export function DeleteAccountDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isCloud ? 'Delete Account' : 'Delete Local Data'}
+            {isCloud ? 'Delete Account' : `Delete ${accountName}?`}
           </DialogTitle>
           {state.phase === 'confirming' && state.step === 'warning' && (
             <DialogDescription>
               {isCloud
                 ? 'Deleting your cloud account requires extra verification. You will confirm by email code or from account.spacewave.app, billing will finalize immediately, and a 24-hour undo window will begin.'
-                : 'This will permanently delete your local account and all its data.'}
+                : 'This deletes the account and its Spaces from this device. Your other accounts stay.'}
             </DialogDescription>
           )}
         </DialogHeader>
+        {!isCloud &&
+          state.phase === 'confirming' &&
+          state.step === 'warning' && <DeletedSpaces names={spaceNames} />}
         <DeleteDialogBody
           state={state}
           isCloud={isCloud}
+          accountName={accountName}
           dispatch={dispatch}
           onCancel={cancel}
           onDelete={() => void runDelete()}
@@ -167,9 +178,37 @@ export function DeleteAccountDialog({
   )
 }
 
+// DeletedSpaces lists the Spaces a local account's delete removes.
+function DeletedSpaces({ names }: { names: string[] | null }) {
+  if (!names) {
+    return <p className="text-foreground-alt text-xs">Listing its Spaces…</p>
+  }
+  if (names.length === 0) {
+    return <p className="text-foreground-alt text-xs">It has no Spaces.</p>
+  }
+  return (
+    <ul
+      aria-label="Spaces that will be deleted"
+      className="border-foreground/10 divide-foreground/6 max-h-40 divide-y overflow-y-auto rounded-md border"
+    >
+      {names.map((name, index) => (
+        <li
+          // Two Spaces can share a name, and the list never reorders in place.
+          // oxlint-disable-next-line react-doctor/no-array-index-as-key
+          key={index}
+          className="text-foreground truncate px-3 py-2 text-xs"
+        >
+          {name}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 interface DeleteDialogBodyProps {
   state: DeleteState
   isCloud: boolean
+  accountName: string
   dispatch: (event: DeleteEvent) => void
   onCancel: () => void
   onDelete: () => void
@@ -179,6 +218,7 @@ interface DeleteDialogBodyProps {
 function DeleteDialogBody({
   state,
   isCloud,
+  accountName,
   dispatch,
   onCancel,
   onDelete,
@@ -199,7 +239,7 @@ function DeleteDialogBody({
           onClick={() => dispatch({ type: 'review' })}
           className={destructiveButton}
         >
-          Review deletion
+          Continue
         </button>
       </DialogFooter>
     )
@@ -210,6 +250,7 @@ function DeleteDialogBody({
   return (
     <FinalStep
       isCloud={isCloud}
+      accountName={accountName}
       busy={state.phase !== 'confirming'}
       onBack={() => dispatch({ type: 'back' })}
       onDelete={onDelete}
@@ -268,22 +309,24 @@ function TypeConfirmStep({
 // FinalStep starts the delete, and shows it running until the caller leaves.
 function FinalStep({
   isCloud,
+  accountName,
   busy,
   onBack,
   onDelete,
 }: {
   isCloud: boolean
+  accountName: string
   busy: boolean
   onBack: () => void
   onDelete: () => void
 }) {
-  const label = isCloud ? 'Continue to Delete Flow' : 'Delete Everything'
+  const label = isCloud ? 'Continue to Delete Flow' : `Delete ${accountName}`
   return (
     <>
       <p className="text-destructive text-sm">
         {isCloud
           ? 'Continue to the delete confirmation screen to send the email code and finalize the 24-hour delete countdown.'
-          : 'This action cannot be undone. All local data will be permanently deleted.'}
+          : 'You cannot undo this.'}
       </p>
       <DialogFooter>
         <button

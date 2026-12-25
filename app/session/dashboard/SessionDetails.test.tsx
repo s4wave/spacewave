@@ -327,13 +327,13 @@ describe('SessionDetails', () => {
 
   // confirmLocalDelete walks the local data delete dialog to its last step.
   function confirmLocalDelete() {
-    fireEvent.click(deleteRow('Delete local data'))
-    fireEvent.click(screen.getByText('Review deletion'))
+    fireEvent.click(deleteRow('Delete account'))
+    fireEvent.click(screen.getByText('Continue'))
     fireEvent.change(screen.getByPlaceholderText('DELETE'), {
       target: { value: 'DELETE' },
     })
     fireEvent.click(screen.getByText('Confirm'))
-    fireEvent.click(screen.getByText('Delete Everything'))
+    fireEvent.click(screen.getByRole('button', { name: /^Delete (?!…)/ }))
   }
 
   function renderWithContext(
@@ -448,10 +448,10 @@ describe('SessionDetails', () => {
       expect(onCloseClick).toHaveBeenCalledTimes(1)
     })
 
-    it('renders Transfer sessions inside the Tools section', () => {
+    it('renders Transfer Spaces inside the Tools section', () => {
       renderWithContext(<SessionDetails />)
       const tools = screen.getByRole('region', { name: 'Tools' })
-      expect(within(tools).getByText('Transfer sessions')).toBeDefined()
+      expect(within(tools).getByText('Transfer Spaces')).toBeDefined()
     })
   })
 
@@ -538,7 +538,7 @@ describe('SessionDetails', () => {
         }),
       )
       expect(deleteAccount).toHaveBeenCalledWith(1)
-      expect(mockToastSuccess).toHaveBeenCalledWith('Local data deleted')
+      expect(mockToastSuccess).toHaveBeenCalledWith('Account deleted')
     })
 
     it('stays and offers a retry when deleting local data fails', async () => {
