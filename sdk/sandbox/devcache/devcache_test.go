@@ -28,6 +28,7 @@ func newSession(t *testing.T) *forge_sandbox.SandboxSpec {
 		Mounts: []*forge_sandbox.Mount{
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: "/home/dev/.ssh", Target: "/root/.ssh"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN, Source: "/home/dev/.aws", Target: "/root/.aws"},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "git/work", Target: "/work/.git"},
 		},
 		Attachments: []*forge_sandbox.Attachment{{Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL, Name: "shell"}},
@@ -55,9 +56,9 @@ func TestFillSpec(t *testing.T) {
 		t.Error("the session's spec changed")
 	}
 
-	// Keep every mount but the host directory and the Git directory, in order.
+	// Keep every mount but the host directories and the Git directory, in order.
 	want := slices.DeleteFunc(slices.Clone(session.GetMounts()), func(m *forge_sandbox.Mount) bool {
-		return m.GetTarget() == "/root/.ssh" || m.GetTarget() == "/work/.git"
+		return slices.Contains([]string{"/root/.ssh", "/root/.aws", "/work/.git"}, m.GetTarget())
 	})
 	if !slices.EqualFunc(fill.GetMounts(), want, (*forge_sandbox.Mount).EqualVT) {
 		t.Errorf("fill mounts = %v", fill.GetMounts())
@@ -78,6 +79,28 @@ func TestFillSpec(t *testing.T) {
 	// Reach the registries and nothing else.
 	if fill.GetNetworkMode() != forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST || !slices.Equal(fill.GetNetworkAllowlist(), FillHosts) {
 		t.Errorf("fill network = %s %v", fill.GetNetworkMode(), fill.GetNetworkAllowlist())
+	}
+}
+
+// TestIsFillMount checks that a fill keeps only the kinds it needs, whatever
+// kinds the schema gains.
+func TestIsFillMount(t *testing.T) {
+	// Name the kinds that carry no host path and no credentials.
+	keep := []forge_sandbox.MountKind{
+		forge_sandbox.MountKind_MOUNT_KIND_UNIXFS,
+		forge_sandbox.MountKind_MOUNT_KIND_CACHE,
+		forge_sandbox.MountKind_MOUNT_KIND_TMPFS,
+	}
+
+	// Check every known kind and one that no schema has.
+	kinds := []forge_sandbox.MountKind{1000}
+	for kind := range forge_sandbox.MountKind_name {
+		kinds = append(kinds, forge_sandbox.MountKind(kind))
+	}
+	for _, kind := range kinds {
+		if got := isFillMount(kind); got != slices.Contains(keep, kind) {
+			t.Errorf("isFillMount(%s) = %v", kind.String(), got)
+		}
 	}
 }
 

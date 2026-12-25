@@ -158,6 +158,21 @@ echo "cache fill:${filled:- nothing to fill}"
 echo "${filled# }" > "$FILL_OUTPUT"
 `
 
+// isFillMount reports whether a fill keeps the mounts of kind. It lists the kinds
+// to keep, so that a fill with network access never sees a kind it does not know.
+// MOUNT_KIND_UNKNOWN is not among them, since a backend binds its source from the
+// host.
+func isFillMount(kind forge_sandbox.MountKind) bool {
+	switch kind {
+	case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS,
+		forge_sandbox.MountKind_MOUNT_KIND_CACHE,
+		forge_sandbox.MountKind_MOUNT_KIND_TMPFS:
+		return true
+	default:
+		return false
+	}
+}
+
 // FillSpec returns the spec of the sandbox that fills the caches of session, the
 // spec of a repository's development sandbox. It keeps the session's root, Workdir
 // and caches, so the fill writes exactly the directories the session reads. It
@@ -181,11 +196,10 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 		return nil, errors.New("the sandbox has no working directory to read lock files in")
 	}
 
-	// Keep the root, the World and cache mounts, and the resources.
+	// Keep the root, the mounts a fill needs, and the resources.
 	spec := session.CloneVT()
 	spec.Mounts = slices.DeleteFunc(spec.Mounts, func(m *forge_sandbox.Mount) bool {
-		return m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND ||
-			m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR
+		return !isFillMount(m.GetKind())
 	})
 	spec.Attachments = nil
 	spec.Capabilities = nil
