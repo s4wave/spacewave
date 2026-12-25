@@ -224,23 +224,16 @@ func verifyParticipantProof(transcript *SOSyncAuthTranscript, proof *peer.Signat
 }
 
 // authorizeParticipants evaluates both endpoint roles under the latest held authority.
+// Each call encodes each endpoint's peer ID once and scans the participants
+// twice. A stream makes about four calls per frame.
 func (s *SOSync) authorizeParticipants(state *sobject.SOState, remoteID peer.ID) error {
 	// Require both endpoints to hold a readable role.
-	cfg := state.GetConfig()
-	var localReadable, remoteReadable bool
-	for _, participant := range cfg.GetParticipants() {
-		if !sobject.CanReadState(participant.GetRole()) {
-			continue
-		}
-		localReadable = localReadable || participant.GetPeerId() == s.localObjectPeerID.String()
-		remoteReadable = remoteReadable || participant.GetPeerId() == remoteID.String()
-	}
-	if !localReadable || !remoteReadable {
+	if !s.localReadable(state) || !isReadableParticipantID(state, remoteID.String()) {
 		return ErrAccessDenied
 	}
 
 	// Require a resolvable configuration history for catch-up.
-	if len(cfg.GetConfigChainHash()) == 0 {
+	if len(state.GetConfig().GetConfigChainHash()) == 0 {
 		return sobject.ErrConfigHistoryUnavailable
 	}
 	return nil
