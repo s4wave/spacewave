@@ -102,7 +102,7 @@ func validateCacheMount(m *Mount, earlier []*Mount) error {
 	}
 	switch dir := m.GetCache().GetDirectory().(type) {
 	case *CacheMount_Volume:
-		return validateCacheVolumeName(dir.Volume.GetName())
+		return dir.Volume.Validate()
 	case *CacheMount_Ignored:
 		_, err := ignoredDirPath(target, dir.Ignored.GetWorkdirObjectKey(), earlier)
 		return err
@@ -111,12 +111,16 @@ func validateCacheMount(m *Mount, earlier []*Mount) error {
 	}
 }
 
-// validateCacheVolumeName requires a short lowercase name that starts with a
-// letter or digit, so it can never be a path or a hidden file.
-func validateCacheVolumeName(name string) error {
+// Validate requires a short lowercase name that starts with a letter or digit, so
+// it can never be a path or a hidden file.
+func (v *CacheVolume) Validate() error {
+	// Bound the length.
+	name := v.GetName()
 	if name == "" || len(name) > maxCacheVolumeName {
 		return errors.Errorf("volume name must have 1 to %d characters", maxCacheVolumeName)
 	}
+
+	// Check each character.
 	for i, c := range []byte(name) {
 		alphanumeric := c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
 		if !alphanumeric && (i == 0 || c != '.' && c != '_' && c != '-') {

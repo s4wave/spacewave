@@ -604,6 +604,19 @@ func TestCacheMountsStayInCacheRoot(t *testing.T) {
 		t.Fatalf("resolved in another Space: %v, %v", other, err)
 	}
 
+	// Refuse a volume name that is a path, and create nothing for it.
+	volume := start.Spec.GetMounts()[1].GetCache().GetVolume()
+	for _, name := range []string{"", "..", "x/../../../../escape", "/escape", "Go"} {
+		volume.Name = name
+		if dirs, err := resolve(); err == nil {
+			t.Errorf("volume %q resolved to %v", name, dirs)
+		}
+	}
+	if found, err := filepath.Glob(filepath.Join(filepath.Dir(m.cacheRoot), "escape*")); err != nil || len(found) != 0 {
+		t.Errorf("created %v outside the cache root, %v", found, err)
+	}
+	volume.Name = "go-build"
+
 	// Refuse an unknown repository, no Space and no cache root.
 	repo := start.Spec.GetMounts()[1].GetCache()
 	repo.RepoObjectKey = "../../etc"

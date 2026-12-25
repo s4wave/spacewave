@@ -27,8 +27,8 @@ func (r *MountResolver) SetCacheRoot(dir string) {
 //	<root>/<Space>/<repository>/volume-<name>
 //	<root>/<Space>/<repository>/ignored-<workdir and path>
 //
-// where everything a spec chooses is hashed, except the volume name, which spec
-// validation limits to a plain file name. So a spec cannot name a directory
+// where everything a spec chooses is hashed, except the volume name, which must be
+// a plain file name. So a spec cannot name a directory
 // outside its own Space's caches. Sandboxes of one Space that name the same
 // cache share it. Costs one object read per cache mount.
 func (r *MountResolver) resolveCacheDirs(ctx context.Context, spec *forge_sandbox.SandboxSpec) (map[string]string, error) {
@@ -73,8 +73,12 @@ func (r *MountResolver) resolveCacheDirs(ctx context.Context, spec *forge_sandbo
 
 // cacheDirName returns the directory name of m's cache inside its repository's.
 func cacheDirName(spec *forge_sandbox.SandboxSpec, m *forge_sandbox.Mount) (string, error) {
-	// Name a volume by its validated name.
+	// Name a volume by its name. Check it here too, where it becomes a path, since
+	// a spec from the World need not have passed validation.
 	if volume := m.GetCache().GetVolume(); volume != nil {
+		if err := volume.Validate(); err != nil {
+			return "", err
+		}
 		return "volume-" + volume.GetName(), nil
 	}
 
