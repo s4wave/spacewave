@@ -6,11 +6,11 @@ import (
 	"io/fs"
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/db/block"
@@ -55,14 +55,15 @@ type FSHandleResource struct {
 	// (per-op writes and batch tree uploads) and the reloadHandle swap take this
 	// one lock across their full read-merge-publish, so whichever runs second
 	// merges onto the other's committed root. Shared across child resources so
-	// an edit on a child and an upload on its parent serialize together.
-	writeMtx *sync.Mutex
+	// an edit on a child and an upload on its parent serialize together. No
+	// holder waits for the client, and a waiter leaves when its call ends.
+	writeMtx *csync.Mutex
 	// handleMtx fences read RPCs across batch root publication. Readers
 	// hold RLock for the complete handle operation. UploadTree holds Lock
 	// from before Commit until the cursor shows what storage holds. Shared
 	// across child resources because one commit moves every handle in the
 	// resource tree.
-	handleMtx *sync.RWMutex
+	handleMtx *csync.RWMutex
 	// cursor is the World cursor every handle in the resource tree reads
 	// through. The cursor follows the World object by its watch. A writer
 	// that publishes outside the cursor waits for the cursor to reach the
@@ -108,8 +109,8 @@ func newFSHandleResource(
 	le *logrus.Entry,
 	handle *unixfs.FSHandle,
 	bcast *broadcast.Broadcast,
-	writeMtx *sync.Mutex,
-	handleMtx *sync.RWMutex,
+	writeMtx *csync.Mutex,
+	handleMtx *csync.RWMutex,
 	cursor *unixfs_world.FSCursor,
 	ws world.WorldState,
 	objKey string,
@@ -122,10 +123,10 @@ func newFSHandleResource(
 		bcast = &broadcast.Broadcast{}
 	}
 	if writeMtx == nil {
-		writeMtx = &sync.Mutex{}
+		writeMtx = &csync.Mutex{}
 	}
 	if handleMtx == nil {
-		handleMtx = &sync.RWMutex{}
+		handleMtx = &csync.RWMutex{}
 	}
 
 	// Bind the filesystem handle and World path to the resource service.
@@ -234,16 +235,21 @@ func (r *FSHandleResource) joinHandlePath(relPath string) []string {
 // every other writer (per-op writes and batch tree uploads) and against the
 // reloadHandle swap for this world object. It holds writeMtx across the whole
 // mutation so the read-merge-publish in world.AccessObjectState cannot
-// interleave with another writer and lose an update. fn mutates the world.
-func (r *FSHandleResource) mutate(fn func() error) error {
+// interleave with another writer and lose an update. fn mutates the world and
+// must not wait for the client. A call that ends while it waits for writeMtx
+// returns context.Canceled without running fn.
+func (r *FSHandleResource) mutate(ctx context.Context, fn func() error) error {
 	// Enforce the access requested for this detached handle.
 	if r.readOnly {
 		return unixfs_errors.ErrReadOnly
 	}
 
 	// Hold the resource tree write barrier across the filesystem mutation.
-	r.writeMtx.Lock()
-	defer r.writeMtx.Unlock()
+	release, err := r.writeMtx.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := fn(); err != nil {
 		return err
 	}
@@ -260,15 +266,21 @@ func (r *FSHandleResource) mutate(fn func() error) error {
 func (r *FSHandleResource) borrowHandle(
 	ctx context.Context,
 ) (*unixfs.FSHandle, func(), error) {
-	r.handleMtx.RLock()
+	// Wait for the barrier no longer than the call lasts.
+	releaseBarrier, err := r.handleMtx.Lock(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Clone the handle and pair its release with the barrier's.
 	handle, err := r.handle.Clone(ctx)
 	if err != nil {
-		r.handleMtx.RUnlock()
+		releaseBarrier()
 		return nil, nil, err
 	}
 	return handle, func() {
 		handle.Release()
-		r.handleMtx.RUnlock()
+		releaseBarrier()
 	}, nil
 }
 
@@ -704,7 +716,7 @@ func (r *FSHandleResource) WriteAt(ctx context.Context, req *s4wave_unixfs.Handl
 	offset := req.GetOffset()
 	data := req.GetData()
 
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.WriteAt(ctx, offset, data, time.Now())
 	}); err != nil {
 		return nil, err
@@ -718,7 +730,7 @@ func (r *FSHandleResource) WriteAt(ctx context.Context, req *s4wave_unixfs.Handl
 // Sync commits buffered writes in the filesystem tree and returns the first
 // write that failed to commit.
 func (r *FSHandleResource) Sync(ctx context.Context, req *s4wave_unixfs.HandleSyncRequest) (*s4wave_unixfs.HandleSyncResponse, error) {
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.Sync(ctx)
 	}); err != nil {
 		return nil, err
@@ -730,7 +742,7 @@ func (r *FSHandleResource) Sync(ctx context.Context, req *s4wave_unixfs.HandleSy
 func (r *FSHandleResource) Truncate(ctx context.Context, req *s4wave_unixfs.HandleTruncateRequest) (*s4wave_unixfs.HandleTruncateResponse, error) {
 	size := req.GetSize()
 
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.Truncate(ctx, size, time.Now())
 	}); err != nil {
 		return nil, err
@@ -882,7 +894,7 @@ func (r *FSHandleResource) Mknod(ctx context.Context, req *s4wave_unixfs.HandleM
 	}
 
 	// Create the requested nodes under the resource tree write barrier.
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.Mknod(ctx, checkExist, names, fsNodeType, fs.FileMode(mode), time.Now())
 	}); err != nil {
 		return nil, err
@@ -895,7 +907,7 @@ func (r *FSHandleResource) Mknod(ctx context.Context, req *s4wave_unixfs.HandleM
 func (r *FSHandleResource) Remove(ctx context.Context, req *s4wave_unixfs.HandleRemoveRequest) (*s4wave_unixfs.HandleRemoveResponse, error) {
 	names := req.GetNames()
 
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.Remove(ctx, names, time.Now())
 	}); err != nil {
 		return nil, err
@@ -916,7 +928,7 @@ func (r *FSHandleResource) MkdirAll(ctx context.Context, req *s4wave_unixfs.Hand
 	}
 
 	// Create the directory path under the resource tree write barrier.
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		return r.handle.MkdirAll(ctx, pathParts, fs.FileMode(mode), time.Now())
 	}); err != nil {
 		return nil, err
@@ -940,7 +952,7 @@ func (r *FSHandleResource) Rename(ctx context.Context, req *s4wave_unixfs.Handle
 	}
 
 	// Move the entry under the resource tree write barrier.
-	if err := r.mutate(func() error {
+	if err := r.mutate(ctx, func() error {
 		// Open the source entry handle for the move.
 		sourceHandle, err := r.handle.Lookup(ctx, sourceName)
 		if err != nil {
@@ -990,6 +1002,17 @@ func (r *FSHandleResource) UploadFile(strm s4wave_unixfs.SRPCFSHandleResourceSer
 		return nil, errors.New("total_size must be positive")
 	}
 
+	// Refuse the upload before reading content that cannot be written.
+	nodeType := unixfs.NewFSCursorNodeType_File()
+	if mode == 0 {
+		mode = uint32(unixfs.DefaultPermissions(nodeType))
+	}
+	ingest, publish, release, err := r.openFileUpload(ctx, name, nodeType, totalSize, fs.FileMode(mode))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	// Connect the upload stream to filesystem ingestion through a pipe.
 	pr, pw := io.Pipe()
 
@@ -998,24 +1021,8 @@ func (r *FSHandleResource) UploadFile(strm s4wave_unixfs.SRPCFSHandleResourceSer
 	var uploadErr error
 	done := make(chan struct{})
 	go func() {
-		// Choose the file permissions and signal completion when ingestion ends.
 		defer close(done)
-		nodeType := unixfs.NewFSCursorNodeType_File()
-		if mode == 0 {
-			mode = uint32(unixfs.DefaultPermissions(nodeType))
-		}
-
-		// Ingest and publish the uploaded file under the resource tree write barrier.
-		// MknodWithContent fuses blob ingest and the root commit, so writeMtx
-		// is held across the streamed read. The legacy single-file path trades
-		// upload-time write parallelism for the same lost-update safety the
-		// batch UploadTree path already has.
-		uploadErr = r.mutate(func() error {
-			return r.handle.MknodWithContent(
-				ctx, name, nodeType, totalSize, pr,
-				fs.FileMode(mode), time.Now(),
-			)
-		})
+		uploadErr = ingest(pr)
 		pr.CloseWithError(uploadErr)
 	}()
 
@@ -1055,16 +1062,106 @@ func (r *FSHandleResource) UploadFile(strm s4wave_unixfs.SRPCFSHandleResourceSer
 		}
 	}
 
-	// Finish the ingestion pipe and report the filesystem commit result.
+	// Refuse a short upload through the pipe, before ingestion can end cleanly.
+	// A detached filesystem publishes the file as part of the ingestion.
+	if bytesWritten != totalSize {
+		return nil, abort(errors.Errorf("upload ended after %d bytes, expected %d", bytesWritten, totalSize))
+	}
+
+	// Finish the ingestion, then publish the complete file.
 	pw.Close()
 	<-done
 	if uploadErr != nil {
 		return nil, uploadErr
 	}
+	if err := publish(); err != nil {
+		return nil, err
+	}
 
 	return &s4wave_unixfs.HandleUploadFileResponse{
 		BytesWritten: bytesWritten,
 	}, nil
+}
+
+// openFileUpload starts one new file in the directory of this handle. ingest
+// reads the content at the pace of the client and holds no barrier. publish
+// makes the file visible and runs after ingest succeeds. release drops an upload
+// that was not published, and runs after ingest returns. The upload fails with
+// ErrExist when the name is taken.
+func (r *FSHandleResource) openFileUpload(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	size int64,
+	mode fs.FileMode,
+) (ingest func(rdr io.Reader) error, publish func() error, release func(), err error) {
+	// Enforce the access requested for this handle.
+	if r.readOnly || (r.ws != nil && r.ws.GetReadOnly()) {
+		return nil, nil, nil, unixfs_errors.ErrReadOnly
+	}
+	ts := time.Now()
+
+	// A detached filesystem publishes the file when its content ends, and has no
+	// World root for the barriers to protect.
+	if r.ws == nil || r.objKey == "" {
+		handle, err := r.handle.Clone(ctx)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return func(rdr io.Reader) error {
+				return handle.MknodWithContent(ctx, name, nodeType, size, rdr, mode, ts)
+			}, func() error {
+				r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) { broadcast() })
+				return nil
+			}, handle.Release, nil
+	}
+
+	// Refuse a parent that is not a directory before reading the content.
+	if err := r.requireDirectory(ctx); err != nil {
+		return nil, nil, nil, err
+	}
+
+	// A World filesystem stages the content, then publishes one new entry.
+	batch := unixfs_world.NewBatchFSWriter(r.ws, r.objKey, r.fsType, "")
+	return func(rdr io.Reader) error {
+			if err := batch.ExpectMissing(r.path, name); err != nil {
+				return err
+			}
+			return batch.AddFile(ctx, r.path, name, nodeType, size, rdr, mode, ts)
+		}, func() error {
+			// Publish onto the current root under both barriers.
+			releaseTree, err := r.lockTree(ctx)
+			if err != nil {
+				return err
+			}
+			defer releaseTree()
+			err = r.publishBatchLocked(ctx, batch, false)
+
+			// Report a taken name as a per file create does.
+			var conflict *unixfs_world.FileConflictError
+			if errors.As(err, &conflict) {
+				return unixfs_errors.ErrExist
+			}
+			return err
+		}, batch.Release, nil
+}
+
+// requireDirectory returns ErrNotDirectory unless this handle is a directory.
+func (r *FSHandleResource) requireDirectory(ctx context.Context) error {
+	// Read the type of the node under the read barrier.
+	handle, releaseHandle, err := r.borrowHandle(ctx)
+	if err != nil {
+		return err
+	}
+	defer releaseHandle()
+	nt, err := handle.GetNodeType(ctx)
+	if err != nil {
+		return err
+	}
+	if !nt.GetIsDirectory() {
+		return unixfs_errors.ErrNotDirectory
+	}
+	return nil
 }
 
 // Readlink reads the target of a symbolic link at this handle.
@@ -1374,9 +1471,12 @@ func (r *FSHandleResource) watchChanges(
 
 		// Read while the resource tree read barrier is held, and retry a read
 		// that the cursor's release interrupted.
-		r.handleMtx.RLock()
-		err := read(watchHandle)
-		r.handleMtx.RUnlock()
+		releaseBarrier, err := r.handleMtx.Lock(ctx, false)
+		if err != nil {
+			return err
+		}
+		err = read(watchHandle)
+		releaseBarrier()
 		if errors.Is(err, unixfs_errors.ErrReleased) && fsCursor != nil && fsCursor.CheckReleased() {
 			continue
 		}
@@ -1406,8 +1506,11 @@ func (r *FSHandleResource) newWatchHandle(ctx context.Context) (*unixfs.FSHandle
 	}
 
 	// Clone a detached handle under the resource tree read barrier.
-	r.handleMtx.RLock()
-	defer r.handleMtx.RUnlock()
+	releaseBarrier, err := r.handleMtx.Lock(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer releaseBarrier()
 	handle, err := r.handle.Clone(ctx)
 	return handle, nil, err
 }

@@ -1862,7 +1862,7 @@ func TestFSHandleResourceUploadTreeMissingRefusesExisting(t *testing.T) {
 	}
 
 	// Another writer changes the file's mode.
-	if err := rootRes.mutate(func() error {
+	if err := rootRes.mutate(ctx, func() error {
 		file, _, err := rootRes.handle.LookupPath(ctx, "src/file.txt")
 		if err != nil {
 			return err

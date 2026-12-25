@@ -50,17 +50,8 @@ func (r *FSHandleResource) UploadTree(
 	}
 
 	// Require a directory handle.
-	handle, releaseHandle, err := r.borrowHandle(ctx)
-	if err != nil {
+	if err := r.requireDirectory(ctx); err != nil {
 		return nil, err
-	}
-	nt, err := handle.GetNodeType(ctx)
-	releaseHandle()
-	if err != nil {
-		return nil, err
-	}
-	if !nt.GetIsDirectory() {
-		return nil, errors.New("tree upload requires a directory handle")
 	}
 
 	// Start the batch and record an abort when it does not commit.
@@ -97,48 +88,18 @@ func (r *FSHandleResource) UploadTree(
 	// re-reads the current root and merges onto it, and publishes only onto the
 	// revision it read, so a change committed first through this or another
 	// resource is preserved instead of lost.
-	r.writeMtx.Lock()
-	defer r.writeMtx.Unlock()
-	r.handleMtx.Lock()
-	defer r.handleMtx.Unlock()
-
-	// Commit buffered file writes first, so no buffered write lands on the
-	// root between the read and the publish below. WriteAt holds writeMtx,
-	// so no writer buffers more writes.
-	if err := r.handle.Sync(ctx); err != nil {
+	releaseTree, err := r.lockTree(ctx)
+	if err != nil {
 		return nil, err
 	}
-
-	// Commit the batch onto the current root.
-	recordUploadMetric(ctx, UploadMetric{Stage: "commit-start"})
-	commitCtx := ctx
-	if state.ordered {
-		commitCtx = world.WithOrderedCommit(ctx)
-	}
-	commitErr := state.b.Commit(commitCtx)
-	if commitErr == nil {
-		recordUploadMetric(ctx, UploadMetric{Stage: "commit-complete"})
-	}
-
-	// Move every handle in the resource tree to the root storage holds,
-	// whether the commit published it, refused onto another writer's, or
-	// failed, so a read after any answer sees what storage holds.
-	recordUploadMetric(ctx, UploadMetric{Stage: "reload-start"})
-	if err := r.awaitStorageLocked(ctx); err != nil {
-		return nil, err
-	}
-	recordUploadMetric(ctx, UploadMetric{Stage: "reload-complete"})
-	if commitErr != nil {
+	defer releaseTree()
+	if err := r.publishBatchLocked(ctx, state.b, state.ordered); err != nil {
 		var conflict *unixfs_world.FileConflictError
-		if errors.As(commitErr, &conflict) {
+		if errors.As(err, &conflict) {
 			return r.uploadTreeConflict(conflict)
 		}
-		return nil, commitErr
+		return nil, err
 	}
-
-	// Notify watchers of the new root.
-	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) { broadcast() })
-	recordUploadMetric(ctx, UploadMetric{Stage: "broadcast"})
 	committed = true
 
 	// Report the versions the commit gave the files that asked for them. An
@@ -160,6 +121,67 @@ func (r *FSHandleResource) UploadTree(
 	return &s4wave_unixfs.HandleUploadTreeResponse{
 		Result: &s4wave_unixfs.HandleUploadTreeResponse_Written{Written: &state.resp},
 	}, nil
+}
+
+// lockTree takes the write and read barriers of the resource tree, in that
+// order. It returns context.Canceled if the call ends first.
+func (r *FSHandleResource) lockTree(ctx context.Context) (func(), error) {
+	// Take the write barrier first, as every holder of both does.
+	releaseWrite, err := r.writeMtx.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Wait for the reads in progress to finish.
+	releaseHandles, err := r.handleMtx.Lock(ctx, true)
+	if err != nil {
+		releaseWrite()
+		return nil, err
+	}
+	return func() {
+		releaseHandles()
+		releaseWrite()
+	}, nil
+}
+
+// publishBatchLocked commits b onto the current root, moves every handle in the
+// resource tree to the root storage holds and notifies watchers. The caller
+// holds the barriers lockTree takes.
+func (r *FSHandleResource) publishBatchLocked(ctx context.Context, b *unixfs_world.BatchFSWriter, ordered bool) error {
+	// Commit buffered file writes first, so no buffered write lands on the
+	// root between the read and the publish below. WriteAt holds writeMtx,
+	// so no writer buffers more writes.
+	if err := r.handle.Sync(ctx); err != nil {
+		return err
+	}
+
+	// Commit the batch onto the current root.
+	recordUploadMetric(ctx, UploadMetric{Stage: "commit-start"})
+	commitCtx := ctx
+	if ordered {
+		commitCtx = world.WithOrderedCommit(ctx)
+	}
+	commitErr := b.Commit(commitCtx)
+	if commitErr == nil {
+		recordUploadMetric(ctx, UploadMetric{Stage: "commit-complete"})
+	}
+
+	// Move every handle in the resource tree to the root storage holds,
+	// whether the commit published it, refused onto another writer's, or
+	// failed, so a read after any answer sees what storage holds.
+	recordUploadMetric(ctx, UploadMetric{Stage: "reload-start"})
+	if err := r.awaitStorageLocked(ctx); err != nil {
+		return err
+	}
+	recordUploadMetric(ctx, UploadMetric{Stage: "reload-complete"})
+	if commitErr != nil {
+		return commitErr
+	}
+
+	// Notify watchers of the new root.
+	r.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) { broadcast() })
+	recordUploadMetric(ctx, UploadMetric{Stage: "broadcast"})
+	return nil
 }
 
 // uploadTreeConflict answers an UploadTree whose commit found a file other than
