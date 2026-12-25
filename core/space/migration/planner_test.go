@@ -58,6 +58,11 @@ func TestPlannerDeterminismClosureAndTypedMappings(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Accept the preview while neither World changed.
+	if err := planner.VerifyFresh(ctx, input, first); err != nil {
+		t.Fatalf("fresh preview refused: %v", err)
+	}
+
 	// Verify closure totals and identity mappings.
 	if first.Digest != second.Digest {
 		t.Fatalf("digest changed between identical plans: %s != %s", first.Digest, second.Digest)
@@ -260,7 +265,7 @@ func TestPlannerRemapsDescendantClosureKeys(t *testing.T) {
 	}
 }
 
-func setObject(t *testing.T, ctx context.Context, ws world.WorldState, key, typeID string) {
+func setObject(t testing.TB, ctx context.Context, ws world.WorldState, key, typeID string) {
 	// Create the test World object with the payload of its ObjectType.
 	t.Helper()
 	createdObject, _, err := world.CreateWorldObject(ctx, ws, key, func(bcs *block.Cursor) error {

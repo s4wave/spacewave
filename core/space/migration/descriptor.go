@@ -3,6 +3,7 @@ package space_migration
 import (
 	"context"
 
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -43,6 +44,8 @@ type ObjectDescriptor struct {
 	World world.WorldState
 	// BlockStoreID is the source block-store identity from the object root.
 	BlockStoreID string
+	// root is the object's root, whose blocks the planner measures.
+	root *bucket.ObjectRef
 	// GraphReferences are graph IRIs attached to this object by the read-only scan.
 	GraphReferences       []string
 	Dependencies          []string

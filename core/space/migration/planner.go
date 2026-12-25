@@ -74,7 +74,7 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 	}
 
 	// Scan both Worlds into object descriptors.
-	source, err := scanWorld(ctx, input.Source)
+	objects, err := scanWorld(ctx, input.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 	}
 
 	// Resolve the block-store identities used by each World.
-	sourceBlockStoreID, err := owningBlockStoreID(ctx, input.Source, source, "source")
+	sourceBlockStoreID, err := owningBlockStoreID(ctx, input.Source, objects, "source")
 	if err != nil {
 		return nil, err
 	}
@@ -93,12 +93,8 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 		return nil, err
 	}
 
-	// Index source objects and initialize closure diagnostics.
-	objects := make(map[string]*ObjectDescriptor, len(source))
-	for _, object := range source {
-		objects[object.ObjectKey] = object
-	}
-	selected := selectClosure(input.SelectedObjectKeys, source)
+	// Initialize the closure and its diagnostics.
+	selected := selectClosure(input.SelectedObjectKeys, objects)
 	blockers := make([]*MigrationBlocker, 0)
 	conflicts := make([]*MigrationConflict, 0)
 	closure := make(map[string]struct{}, len(selected))
@@ -121,6 +117,9 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 			continue
 		}
 		closure[key] = struct{}{}
+		if err := describeObject(ctx, object, objects); err != nil {
+			return nil, err
+		}
 		handler := p.registry.Lookup(object.ObjectType)
 		if handler == nil || handler.Classification() == ClassificationUnclassified {
 			detail := "ObjectType has no migration classification"
@@ -178,12 +177,23 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 		}
 	}
 
-	// Sort the closure and initialize identity mappings.
+	// Sort the closure.
 	closureKeys := make([]string, 0, len(closure))
 	for key := range closure {
 		closureKeys = append(closureKeys, key)
 	}
 	slices.Sort(closureKeys)
+
+	// Read the types of the destination objects the closure collides with.
+	for _, key := range closureKeys {
+		if object := destination[key]; object != nil {
+			if object.ObjectType, err = world_types.GetObjectType(ctx, object.World, key); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// Initialize the identity mappings.
 	mapping := NewIdentityMap()
 	mapping.SpaceIDs[input.SourceSpaceID] = input.DestinationSpaceID
 	mapping.BlockStoreIDs[sourceBlockStoreID] = destinationBlockStoreID
@@ -296,21 +306,14 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 		}
 	}
 
-	// Expand renamed parent keys to their dependent child keys.
+	// Expand renamed parent keys to their dependent child keys. A parent key
+	// sorts before its children, so its own expansion is already mapped.
 	for _, key := range closureKeys {
 		if mapping.ObjectKeys[key] != key {
 			continue
 		}
-		var bestSource, bestDestination string
-		for _, parent := range closureKeys {
-			destinationKey := mapping.ObjectKeys[parent]
-			if destinationKey == parent || !strings.HasPrefix(key, parent+"/") || len(parent) <= len(bestSource) {
-				continue
-			}
-			bestSource, bestDestination = parent, destinationKey
-		}
-		if bestSource != "" {
-			mapping.ObjectKeys[key] = bestDestination + key[len(bestSource):]
+		if parent, renamed := renamedParent(mapping.ObjectKeys, key); parent != "" {
+			mapping.ObjectKeys[key] = renamed + key[len(parent):]
 		}
 	}
 
@@ -428,7 +431,7 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 		IdentityMappings:    identityMappings,
 		Conflicts:           conflicts,
 		Blockers:            blockers,
-		Progress:            &MigrationProgress{ObjectsSeen: uint64(len(source)), ObjectsPlanned: uint64(len(closureKeys)), LogicalBytes: logicalBytes},
+		Progress:            &MigrationProgress{ObjectsSeen: uint64(len(objects)), ObjectsPlanned: uint64(len(closureKeys)), LogicalBytes: logicalBytes},
 		Result:              result,
 		DestinationCapacity: input.DestinationCapacity,
 		CapacityKnown:       input.CapacityKnown,
@@ -473,7 +476,16 @@ func (p *Planner) VerifyFresh(ctx context.Context, input *PlannerInput, preview 
 		return errors.Wrap(ErrStalePlan, "preview capacity preflight does not match the current request")
 	}
 
-	// Scan the current source and destination World objects.
+	// Verify the preview revisions and content digest remain unchanged, which
+	// decides a stale preview without reading either World's objects.
+	if sourceRevision != preview.SourceRevision || destinationRevision != preview.DestinationRevision {
+		return errors.Wrapf(ErrStalePlan, "source revision %d/%d destination revision %d/%d", sourceRevision, preview.SourceRevision, destinationRevision, preview.DestinationRevision)
+	}
+	if preview.Digest != digestPreview(preview) {
+		return errors.Wrap(ErrStalePlan, "preview digest does not match its contents")
+	}
+
+	// List the current source and destination World objects.
 	sourceObjects, err := scanWorld(ctx, input.Source)
 	if err != nil {
 		return err
@@ -504,17 +516,12 @@ func (p *Planner) VerifyFresh(ctx context.Context, input *PlannerInput, preview 
 	if !foundStoreMapping {
 		return errors.Wrap(ErrStalePlan, "block-store identities do not match the preview")
 	}
-
-	// Verify the preview revisions and content digest remain unchanged.
-	if sourceRevision != preview.SourceRevision || destinationRevision != preview.DestinationRevision {
-		return errors.Wrapf(ErrStalePlan, "source revision %d/%d destination revision %d/%d", sourceRevision, preview.SourceRevision, destinationRevision, preview.DestinationRevision)
-	}
-	if preview.Digest != digestPreview(preview) {
-		return errors.Wrap(ErrStalePlan, "preview digest does not match its contents")
-	}
 	return nil
 }
 
+// scanWorld lists the objects of ws by key, leaving out the type objects. It
+// reads each object's record alone. describeObject reads the rest of the
+// objects a plan holds.
 func scanWorld(ctx context.Context, ws world.WorldState) (map[string]*ObjectDescriptor, error) {
 	// Open the World object iterator and collect object descriptors.
 	objects := make(map[string]*ObjectDescriptor)
@@ -524,10 +531,6 @@ func scanWorld(ctx context.Context, ws world.WorldState) (map[string]*ObjectDesc
 		key := iterator.Key()
 		if strings.HasPrefix(key, world_types.TypesPrefix) {
 			continue
-		}
-		typeID, err := world_types.GetObjectType(ctx, ws, key)
-		if err != nil {
-			return nil, err
 		}
 		objectState, found, err := ws.GetObject(ctx, key)
 		if err != nil {
@@ -542,52 +545,64 @@ func scanWorld(ctx context.Context, ws world.WorldState) (map[string]*ObjectDesc
 		if err != nil {
 			return nil, err
 		}
-		rootDigest := ""
-		blockStoreID := ""
+		object := &ObjectDescriptor{ObjectKey: key, Revision: revision, World: ws, root: root}
 		if root != nil {
-			rootDigest = root.MarshalString()
-			blockStoreID = root.GetBucketId()
+			object.RootDigest = root.MarshalString()
+			object.BlockStoreID = root.GetBucketId()
 		}
-		logicalBytes, logicalBytesKnown := logicalSizeForRef(ctx, ws, root)
-		objects[key] = &ObjectDescriptor{
-			ObjectKey: key, ObjectType: typeID, Revision: revision,
-			RootDigest: rootDigest, LogicalBytes: logicalBytes,
-			LogicalBytesKnown: logicalBytesKnown, World: ws, BlockStoreID: blockStoreID,
-		}
+		objects[key] = object
 	}
 
 	// Require the World object scan to finish without iterator errors.
 	if err := iterator.Err(); err != nil {
 		return nil, err
 	}
-
-	// Index known World object keys for graph dependency lookup.
-	known := make(map[string]struct{}, len(objects))
-	for key := range objects {
-		known[key] = struct{}{}
-	}
-
-	// Collect graph references and dependencies for every World object.
-	for key, object := range objects {
-		quads, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(key, "", "", ""), 0)
-		if err != nil {
-			return nil, errors.Wrapf(err, "scan graph for %s", key)
-		}
-		for _, quad := range quads {
-			if quad == nil {
-				continue
-			}
-			values := []string{quad.GetSubject(), quad.GetPredicate(), quad.GetObj(), quad.GetLabel()}
-			object.GraphReferences = append(object.GraphReferences, values...)
-			for _, value := range []string{quad.GetSubject(), quad.GetObj(), quad.GetLabel()} {
-				objKey := strings.Trim(value, "<>")
-				if _, exists := known[objKey]; exists {
-					object.Dependencies = append(object.Dependencies, objKey)
-				}
-			}
-		}
-	}
 	return objects, nil
+}
+
+// describeObject reads the type, logical size and graph references of object,
+// one of the scanned objects, and adds the scanned objects its graph references
+// reach to its dependencies. It walks every block of the object.
+func describeObject(ctx context.Context, object *ObjectDescriptor, objects map[string]*ObjectDescriptor) error {
+	// Read the type and measure the object's blocks.
+	typeID, err := world_types.GetObjectType(ctx, object.World, object.ObjectKey)
+	if err != nil {
+		return err
+	}
+	object.ObjectType = typeID
+	object.LogicalBytes, object.LogicalBytesKnown = logicalSizeForRef(ctx, object.World, object.root)
+
+	// Collect the graph references and the dependencies they reference.
+	quads, err := object.World.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(object.ObjectKey, "", "", ""), 0)
+	if err != nil {
+		return errors.Wrapf(err, "scan graph for %s", object.ObjectKey)
+	}
+	for _, quad := range quads {
+		if quad == nil {
+			continue
+		}
+		object.GraphReferences = append(object.GraphReferences, quad.GetSubject(), quad.GetPredicate(), quad.GetObj(), quad.GetLabel())
+		for _, value := range []string{quad.GetSubject(), quad.GetObj(), quad.GetLabel()} {
+			objKey := strings.Trim(value, "<>")
+			if _, exists := objects[objKey]; exists {
+				object.Dependencies = append(object.Dependencies, objKey)
+			}
+		}
+	}
+	return nil
+}
+
+// renamedParent returns the nearest parent key of key that objectKeys maps to
+// another key, and that key, or two empty strings. It costs one lookup per key
+// segment.
+func renamedParent(objectKeys map[string]string, key string) (source, destination string) {
+	for end := strings.LastIndexByte(key, '/'); end > 0; end = strings.LastIndexByte(key[:end], '/') {
+		parent := key[:end]
+		if mapped, ok := objectKeys[parent]; ok && mapped != parent {
+			return parent, mapped
+		}
+	}
+	return "", ""
 }
 
 func logicalSizeForRef(ctx context.Context, ws world.WorldState, root *bucket.ObjectRef) (uint64, bool) {
