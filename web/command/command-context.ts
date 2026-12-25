@@ -58,6 +58,18 @@ export interface CommandContextValue {
   deviceState: StateNamespace | null
 }
 
+// readCommandStates returns the registry's commands with every flag present. The
+// wire leaves out a flag that is false, and a missing flag must not read as true.
+export function readCommandStates(
+  commands: readonly CommandState[] | undefined,
+): CommandState[] {
+  return (commands ?? []).map((state) => ({
+    ...state,
+    active: state.active ?? false,
+    enabled: state.enabled ?? false,
+  }))
+}
+
 // CommandContext holds the active command registry context value.
 export const CommandContext = createContext<CommandContextValue | null>(null)
 

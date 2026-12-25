@@ -22,6 +22,7 @@ import {
 
 import {
   CommandContext,
+  readCommandStates,
   type CommandContextValue,
   type OpenCommandHandler,
   type SubItem,
@@ -161,7 +162,7 @@ export function CommandProvider({
   )
 
   const commands = useMemo<CommandState[]>(
-    () => watchState?.commands ?? [],
+    () => readCommandStates(watchState?.commands),
     [watchState],
   )
 
