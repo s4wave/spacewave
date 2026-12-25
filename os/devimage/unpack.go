@@ -15,9 +15,15 @@ import (
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 )
 
-// maxImageBytes bounds the unpacked size of the image, so that a small archive
-// cannot fill the Worker's disk.
-const maxImageBytes = 8 << 30
+const (
+	// maxImageBytes bounds the unpacked size of the image, so that a small archive
+	// cannot fill the Worker's disk. It also bounds the bytes the archives
+	// decompress to, with the entries the image leaves out.
+	maxImageBytes = 8 << 30
+	// maxImageEntries bounds the archive entries and the directories they imply, so
+	// that empty files cannot use up the Worker's inodes.
+	maxImageEntries = 1 << 19
+)
 
 // installerManifest is a file each Rust component archive carries for its own
 // installer. The image leaves it out.
@@ -30,6 +36,46 @@ type unpacker struct {
 	root *os.Root
 	// remaining is how many more bytes the image may hold.
 	remaining int64
+	// unread is how many more bytes the tar archives may decompress to.
+	unread int64
+	// entries is how many more archive entries and directories the image may have.
+	entries int
+}
+
+// newUnpacker returns an unpacker into the empty directory root.
+func newUnpacker(root *os.Root) *unpacker {
+	return &unpacker{root: root, remaining: maxImageBytes, unread: maxImageBytes, entries: maxImageEntries}
+}
+
+// takeEntries counts n more entries against the image's limit.
+func (u *unpacker) takeEntries(n int) error {
+	if n > u.entries {
+		return errors.New("the image has too many entries")
+	}
+	u.entries -= n
+	return nil
+}
+
+// boundedReader reads src and fails once all readers of left have read that many
+// bytes. It fails rather than ending early, which could pass for a whole archive.
+type boundedReader struct {
+	// src is the decompressed stream.
+	src io.Reader
+	// left is how many more bytes may be read, shared by the archives of an image.
+	left *int64
+}
+
+// Read reads from src within the limit.
+func (r *boundedReader) Read(p []byte) (int, error) {
+	// Refuse to go past the limit.
+	if *r.left <= 0 {
+		return 0, errors.New("the archives decompress to too many bytes")
+	}
+
+	// Count what is read.
+	n, err := r.src.Read(p[:min(int64(len(p)), *r.left)])
+	*r.left -= int64(n)
+	return n, err
 }
 
 // unpack writes the verified download in file, of size bytes, into the root.
@@ -62,9 +108,9 @@ func (u *unpacker) unpack(a *Artifact, file io.ReaderAt, size int64) error {
 
 // unpackTar writes each entry of the tar archive src below a's prefix.
 func (u *unpacker) unpackTar(a *Artifact, src io.Reader) error {
-	archive := tar.NewReader(src)
+	archive := tar.NewReader(&boundedReader{src: src, left: &u.unread})
 	for {
-		// Place the entry.
+		// Read the next entry, and count it even if the image leaves it out.
 		hdr, err := archive.Next()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -72,6 +118,11 @@ func (u *unpacker) unpackTar(a *Artifact, src io.Reader) error {
 		if err != nil {
 			return err
 		}
+		if err := u.takeEntries(1); err != nil {
+			return err
+		}
+
+		// Place it.
 		if hdr.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
@@ -106,13 +157,16 @@ func (u *unpacker) unpackTar(a *Artifact, src io.Reader) error {
 
 // unpackZip writes each entry of the zip archive src below a's prefix.
 func (u *unpacker) unpackZip(a *Artifact, src io.ReaderAt, size int64) error {
-	// Open the directory of the archive.
+	// Open the directory of the archive and count its entries.
 	archive, err := zip.NewReader(src, size)
 	if err != nil {
 		return err
 	}
+	if err := u.takeEntries(len(archive.File)); err != nil {
+		return err
+	}
 	for _, entry := range archive.File {
-		// Place the entry, and write only directories and regular files.
+		// Place the entry, and create a directory.
 		dest, ok := a.place(entry.Name)
 		if !ok {
 			continue
@@ -124,6 +178,8 @@ func (u *unpacker) unpackZip(a *Artifact, src io.ReaderAt, size int64) error {
 			}
 			continue
 		}
+
+		// Write a regular file, and refuse any other kind.
 		if !mode.IsRegular() {
 			return errors.Errorf("%s: unsupported entry mode %s", dest, mode)
 		}
@@ -161,10 +217,17 @@ func (a *Artifact) place(name string) (string, bool) {
 }
 
 // mkdir creates the directory name and its parents. It keeps an existing
-// directory, or a link to one, such as /lib.
+// directory, or a link to one, such as /lib. A new one counts every directory of
+// its path, since one entry could name thousands.
 func (u *unpacker) mkdir(name string, mode fs.FileMode) error {
+	// Keep what exists.
 	if info, err := u.root.Stat(name); err == nil && info.IsDir() {
 		return nil
+	}
+
+	// Create the directory within the image's limit.
+	if err := u.takeEntries(strings.Count(name, "/") + 1); err != nil {
+		return err
 	}
 	if err := u.root.MkdirAll(name, 0o755); err != nil {
 		return err

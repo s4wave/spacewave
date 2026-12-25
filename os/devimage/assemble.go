@@ -33,6 +33,9 @@ const (
 	bloodDir = "opt/blood"
 	// certificateDir is where Debian keeps each trusted certificate.
 	certificateDir = "usr/share/ca-certificates"
+	// maxCertificateBytes bounds the certificate bundle, which is built in memory.
+	// Debian's is about 200 KB.
+	maxCertificateBytes = 16 << 20
 )
 
 // osRelease identifies the image to programs that read os-release.
@@ -73,7 +76,7 @@ func Assemble(ctx context.Context, le *logrus.Entry, lock *Lock, fetch FetchFunc
 		return err
 	}
 	defer root.Close() //nolint:errcheck
-	image := &unpacker{root: root, remaining: maxImageBytes}
+	image := newUnpacker(root)
 
 	// Unpack the downloads in order.
 	file, err := os.CreateTemp(scratch, "devimage-*")
@@ -240,7 +243,7 @@ func (u *unpacker) bundleCertificates() error {
 	var bundle bytes.Buffer
 	image := u.root.FS()
 	err := fs.WalkDir(image, certificateDir, func(name string, entry fs.DirEntry, err error) error {
-		// Append each certificate file.
+		// Open each certificate file.
 		if err != nil || entry.IsDir() || path.Ext(name) != ".crt" {
 			return err
 		}
@@ -249,8 +252,15 @@ func (u *unpacker) bundleCertificates() error {
 			return err
 		}
 		defer file.Close() //nolint:errcheck
-		_, err = io.Copy(&bundle, file)
-		return err
+
+		// Append it, reading at most one byte past the limit.
+		if _, err := io.Copy(&bundle, io.LimitReader(file, int64(maxCertificateBytes+1-bundle.Len()))); err != nil {
+			return err
+		}
+		if bundle.Len() > maxCertificateBytes {
+			return errors.Errorf("the trusted certificates are larger than %d bytes", maxCertificateBytes)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
