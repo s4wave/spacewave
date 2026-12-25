@@ -95,6 +95,29 @@ func LookupOrStoreKeypair(
 	return kp, kpKey, nil
 }
 
+// EnsureBundledKeypairExists stores the keypair of peerID from its key bundle,
+// unless the World already has one. It refuses a bundle of another peer.
+func EnsureBundledKeypairExists(
+	ctx context.Context,
+	ws world.WorldState,
+	sender peer.ID,
+	peerID peer.ID,
+	bundle *peer.PeerKeyBundle,
+) error {
+	// Verify the bundle and require that it names the peer.
+	kp, err := identity.NewKeypairWithBundle(bundle, "", nil)
+	if err != nil {
+		return world.NewOpRefusedError(err)
+	}
+	if kp.GetPeerId() != peerID.String() {
+		return world.NewOpRefusedError(errors.Errorf("key bundle belongs to %s, not %s", kp.GetPeerId(), peerID.String()))
+	}
+
+	// Store the keypair, keeping one that the World already has.
+	_, _, err = StoreKeypair(ctx, ws, sender, kp, false)
+	return err
+}
+
 // EnsureKeypairsExist ensures keypairs are written to storage and returns
 // their object keys. A duplicate in the list is refused.
 func EnsureKeypairsExist(

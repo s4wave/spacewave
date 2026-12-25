@@ -5,6 +5,7 @@
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
+import { PeerKeyBundle } from '../../../net/peer/peer.pb.js'
 
 /**
  * ForgeDashboard is a unified control panel linking to Forge entities in a
@@ -126,6 +127,12 @@ export interface InitForgeQuickstartOp {
    * SessionPeerId is used to link the worker to the session's keypair.
    */
   sessionPeerId?: string
+  /**
+   * SessionKeyBundle is the self-signed bundle that a hash-based
+   * session_peer_id is derived from. A peer ID that embeds its public key
+   * leaves it empty.
+   */
+  sessionKeyBundle?: PeerKeyBundle
 }
 
 export const InitForgeQuickstartOp: MessageType<InitForgeQuickstartOp> =
@@ -139,5 +146,6 @@ export const InitForgeQuickstartOp: MessageType<InitForgeQuickstartOp> =
       [5, 'timestamp', 11, 0, Timestamp.codec],
       [6, 'worker_key', 9],
       [7, 'session_peer_id', 9],
+      [8, 'session_key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )

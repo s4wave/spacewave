@@ -80,6 +80,7 @@ func (o *InitForgeQuickstartOp) ApplyWorldOp(
 
 	// Create the cluster with the session peer ID as the cluster identity.
 	clusterCreateOp := forge_cluster.NewClusterCreateOp(clusterKey, o.GetClusterName(), sessionPeerID)
+	clusterCreateOp.KeyBundle = o.GetSessionKeyBundle()
 	if _, _, err := ws.ApplyWorldOp(ctx, clusterCreateOp, sessionPeerID); err != nil {
 		return false, err
 	}

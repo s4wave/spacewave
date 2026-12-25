@@ -14,6 +14,7 @@ import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import { CreateTimelineOp } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { CreateTimelineOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
+import type { PeerKeyBundle } from '@s4wave/net/peer/peer.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
   CanvasInitOpTypeID,
@@ -29,6 +30,7 @@ type BuildCreateOpFn = (
   objectKey: string,
   name: string,
   configData?: Uint8Array,
+  sessionKeyBundle?: PeerKeyBundle,
 ) => Uint8Array
 
 // createOpBuilders encodes the built-in create operations, whose messages
@@ -86,11 +88,14 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
   ],
   [
     'forge/cluster/create',
-    (objectKey, name) =>
+    // The sender, which is the session, runs the new Cluster. A peer ID that
+    // hashes the session's keys needs the bundle to name them.
+    (objectKey, name, _configData, sessionKeyBundle) =>
       ClusterCreateOp.toBinary({
         clusterKey: objectKey,
         name,
         peerId: '',
+        keyBundle: sessionKeyBundle,
       }),
   ],
   [
@@ -168,15 +173,17 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
 
 // buildCreateOpData encodes the createOpId operation that creates objectKey
 // named name. A built-in operation uses its own message; any other receives
-// CreateObjectOpArgs carrying the wizard's configData.
+// CreateObjectOpArgs carrying the wizard's configData. sessionKeyBundle is the
+// bundle that the sending session reports, if it has one.
 export function buildCreateOpData(
   createOpId: string,
   objectKey: string,
   name: string,
   configData?: Uint8Array,
+  sessionKeyBundle?: PeerKeyBundle,
 ): Uint8Array {
   const build = createOpBuilders.get(createOpId)
-  if (build) return build(objectKey, name, configData)
+  if (build) return build(objectKey, name, configData, sessionKeyBundle)
   return CreateObjectOpArgs.toBinary({
     objectKey,
     name,

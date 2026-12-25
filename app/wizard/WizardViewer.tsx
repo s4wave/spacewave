@@ -78,6 +78,7 @@ export function WizardViewer(props: ObjectViewerComponentProps) {
           key,
           name,
           state.configData,
+          ws.sessionKeyBundle,
         )
         return {
           creates: [{ kind: 'op', opId: createOpId, opData }],

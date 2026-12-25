@@ -4,6 +4,7 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { PeerKeyBundle } from '@go/github.com/s4wave/spacewave/net/peer/peer.pb.js'
 
 /**
  * Cluster associates a set of Worker with a list of Jobs.
@@ -59,9 +60,16 @@ export interface ClusterCreateOp {
   /**
    * PeerId is the identifier of the peer controlling the Cluster.
    * This peer runs the high-level cluster scheduler.
-   * Cannot be empty.
+   * Empty selects the sender of the operation.
    */
   peerId?: string
+  /**
+   * KeyBundle is the self-signed bundle that a hash-based peer_id is derived
+   * from. The operation stores the peer's keypair from it. Without it, that
+   * keypair must already be in the World. A peer ID that embeds its public key
+   * leaves it empty.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const ClusterCreateOp: MessageType<ClusterCreateOp> =
@@ -71,6 +79,7 @@ export const ClusterCreateOp: MessageType<ClusterCreateOp> =
       [1, 'cluster_key', 9],
       [2, 'name', 9],
       [3, 'peer_id', 9],
+      [4, 'key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

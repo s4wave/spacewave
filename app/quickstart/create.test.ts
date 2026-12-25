@@ -1830,19 +1830,24 @@ to try first.
       await populateSpace('forge', {
         spaceWorld: world,
         session: {
-          getSessionInfo: vi
-            .fn()
-            .mockResolvedValue({ peerId: '12D3KooWForgePeer' }),
+          getSessionInfo: vi.fn().mockResolvedValue({
+            peerId: '12D3KooWForgePeer',
+            cryptoInfo: { keyBundle: { bundleSignature: new Uint8Array([7]) } },
+          }),
         },
       } as never)
       expect(getSettingsIndexPath(applyWorldOp)).toBe('forge')
       const forgeCall = applyWorldOp.mock.calls.find(
         (call) => call[0] === InitForgeQuickstartOpTypeID,
       )
-      expect(
-        InitForgeQuickstartOp.fromBinary(forgeCall?.[1] as Uint8Array)
-          .layoutKey,
-      ).toBe('forge')
+      const forgeOp = InitForgeQuickstartOp.fromBinary(
+        forgeCall?.[1] as Uint8Array,
+      )
+      expect(forgeOp.layoutKey).toBe('forge')
+      expect(forgeOp.sessionPeerId).toBe('12D3KooWForgePeer')
+      expect(forgeOp.sessionKeyBundle?.bundleSignature).toEqual(
+        new Uint8Array([7]),
+      )
     }
   })
 

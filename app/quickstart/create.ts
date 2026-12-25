@@ -1716,6 +1716,7 @@ async function initForgeQuickstart(
       clusterName: 'default',
       workerKey: 'session-worker',
       sessionPeerId,
+      sessionKeyBundle: sessionInfo.cryptoInfo?.keyBundle,
       timestamp: new Date(),
     }
     const opData = InitForgeQuickstartOp.toBinary(op)

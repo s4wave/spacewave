@@ -1820,7 +1820,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/forge/dashboard": {
-          "hash": "646f3a490560f57c674fb566eed3056da0f631e960886014b926bdef6dad96fe",
+          "hash": "a27fd73e5f4db4ae8b95e98446751710f0f401832485c7923b0753de6dd86636",
           "generatedFiles": [
             "core/forge/dashboard/dashboard.pb.go",
             "core/forge/dashboard/dashboard.pb.ts",
@@ -3494,7 +3494,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/cluster": {
-          "hash": "e629e731e257d6121e8ab19948724b05645fa6a4add27c31ffd34491471c09b7",
+          "hash": "17f999a7ae45368d7881f2c90b5a536ba55410679ccbfad7c8b66bc4421472db",
           "generatedFiles": [
             "forge/cluster/cluster.pb.go",
             "forge/cluster/cluster.pb.ts",

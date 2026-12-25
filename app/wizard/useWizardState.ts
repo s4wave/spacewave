@@ -13,6 +13,7 @@ import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useConfigEditor } from '@s4wave/web/configtype/useConfigEditor.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 import type { WizardState } from '@s4wave/sdk/world/wizard/wizard.pb.js'
+import type { PeerKeyBundle } from '@s4wave/net/peer/peer.pb.js'
 import type { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
 
 import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
@@ -41,6 +42,8 @@ export interface UseWizardStateResult {
   wizardGone: boolean
   localName: string
   sessionPeerId: string
+  // sessionKeyBundle holds the keys that a hash-based sessionPeerId names.
+  sessionKeyBundle: PeerKeyBundle | undefined
   spaceWorld: ReturnType<typeof SpaceContainerContext.useContext>['spaceWorld']
   spaceSettings: SpaceSettings | undefined
   navigateToObjects: ReturnType<
@@ -101,7 +104,8 @@ export function useWizardState(
 
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
-  const { peerId: sessionPeerId } = useSessionInfo(session)
+  const { peerId: sessionPeerId, sessionInfo } = useSessionInfo(session)
+  const sessionKeyBundle = sessionInfo?.cryptoInfo?.keyBundle
 
   const wizardResource = useAccessTypedHandle(
     worldState,
@@ -230,6 +234,7 @@ export function useWizardState(
     wizardGone,
     localName,
     sessionPeerId,
+    sessionKeyBundle,
     spaceWorld,
     spaceSettings,
     navigateToObjects,

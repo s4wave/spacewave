@@ -3,6 +3,7 @@ package s4wave.forge.dashboard;
 
 import "google/protobuf/timestamp.proto";
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/net/peer/peer.proto";
 
 option go_package = "github.com/s4wave/spacewave/core/forge/dashboard;forge_dashboard";
 
@@ -62,4 +63,8 @@ message InitForgeQuickstartOp {
   // SessionPeerId is the peer ID of the creating session.
   // SessionPeerId is used to link the worker to the session's keypair.
   string session_peer_id = 7;
+  // SessionKeyBundle is the self-signed bundle that a hash-based
+  // session_peer_id is derived from. A peer ID that embeds its public key
+  // leaves it empty.
+  .peer.PeerKeyBundle session_key_bundle = 8;
 }

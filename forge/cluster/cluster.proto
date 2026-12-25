@@ -2,6 +2,7 @@ syntax = "proto3";
 package forge.cluster;
 
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/net/peer/peer.proto";
 
 // Cluster associates a set of Worker with a list of Jobs.
 // The name is used for API calls and command-line / UI tools.
@@ -38,8 +39,13 @@ message ClusterCreateOp {
   string name = 2;
   // PeerId is the identifier of the peer controlling the Cluster.
   // This peer runs the high-level cluster scheduler.
-  // Cannot be empty.
+  // Empty selects the sender of the operation.
   string peer_id = 3;
+  // KeyBundle is the self-signed bundle that a hash-based peer_id is derived
+  // from. The operation stores the peer's keypair from it. Without it, that
+  // keypair must already be in the World. A peer ID that embeds its public key
+  // leaves it empty.
+  .peer.PeerKeyBundle key_bundle = 4;
 }
 
 // ClusterAssignPeerOp sets the peer_id for the Cluster controller.

@@ -100,6 +100,11 @@ func (o *ClusterCreateOp) ApplyWorldOp(
 	if err != nil {
 		return false, err
 	}
+	if bundle := o.GetKeyBundle(); bundle.SizeVT() != 0 {
+		if err := identity_world.EnsureBundledKeypairExists(ctx, worldHandle, sender, peerID, bundle); err != nil {
+			return false, err
+		}
+	}
 	_, _, err = identity_world.LinkObjectToKeypair(ctx, worldHandle, sender, clusterKey, peerID, "", nil)
 	if err != nil {
 		return false, err

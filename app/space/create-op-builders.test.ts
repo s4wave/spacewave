@@ -4,6 +4,7 @@ import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
 import { CreateTimelineOp } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { CreateTimelineOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
+import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/cluster.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { CreateDashboardOp } from '@s4wave/sdk/prom/prom.pb.js'
 import { CreateDashboardOpTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
@@ -86,6 +87,19 @@ describe('buildCreateOpData', () => {
     const op = CreateComputersDashboardOp.fromBinary(data)
     expect(op.objectKey).toBe('computers/home')
     expect(op.name).toBe('Home')
+  })
+
+  it('gives a new Cluster the keys of the session that creates it', () => {
+    const data = buildCreateOpData(
+      'forge/cluster/create',
+      'forge/cluster/main',
+      'main',
+      undefined,
+      { bundleSignature: new Uint8Array([7]) },
+    )
+    const op = ClusterCreateOp.fromBinary(data)
+    expect(op.clusterKey).toBe('forge/cluster/main')
+    expect(op.keyBundle?.bundleSignature).toEqual(new Uint8Array([7]))
   })
 
   it('sends a plugin create op the shared args its message decodes', () => {
