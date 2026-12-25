@@ -1,6 +1,7 @@
 import { useMemo, useCallback } from 'react'
 
 import { GraphLinkPill } from './GraphLinkPill.js'
+import { stubRowHeight } from './graphLinkViewModel.js'
 import type {
   CanvasEdgeData,
   CanvasNodeData,
@@ -91,6 +92,9 @@ export function CanvasEdgeLayer({
       actionY: number
       hasTarget: boolean
     }> = []
+    // rows counts the labels already placed between each pair of nodes, so
+    // several links between the same two stack rather than cover each other.
+    const rows = new Map<string, number>()
 
     for (const edge of ephemeralEdges) {
       const sourceNode = nodes.get(edge.sourceNodeId)
@@ -102,13 +106,16 @@ export function CanvasEdgeLayer({
         const s = getNodeCenter(sourceNode)
         const t = getNodeCenter(targetNode)
         const path = bezierPath(s.cx, s.cy, t.cx, t.cy)
+        const pair = [edge.sourceNodeId, edge.targetNodeId].sort().join(' ')
+        const row = rows.get(pair) ?? 0
+        rows.set(pair, row + 1)
         result.push({
           path,
           linkedObjectLabel: edge.linkedObjectLabel,
           edge,
           key: edge.renderKey,
           actionX: (s.cx + t.cx) / 2,
-          actionY: (s.cy + t.cy) / 2,
+          actionY: (s.cy + t.cy) / 2 + row * stubRowHeight,
           hasTarget: true,
         })
         continue

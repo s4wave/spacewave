@@ -508,7 +508,7 @@ function CanvasNodeContentFrame({
         '--canvas-content-touch-action': isContentFocused ? 'auto' : 'none',
       }}
       className={cn(
-        'canvas-content-transform h-full w-full overflow-hidden',
+        'canvas-content-transform overflow-hidden',
         isContentFocused && 'cursor-default select-auto',
       )}
     >

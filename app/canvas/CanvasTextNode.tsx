@@ -88,7 +88,7 @@ export function CanvasTextNode({
         ref={textareaRef}
         aria-label="Node text"
         className={cn(
-          'h-full w-full resize-none border-none bg-transparent p-2 text-sm outline-none',
+          'border-brand bg-background text-foreground caret-brand h-full w-full resize-none rounded-lg border p-2 text-sm outline-none',
           'font-display',
           className,
         )}

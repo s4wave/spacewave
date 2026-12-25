@@ -208,7 +208,9 @@ function usePendingText(
       const node: CanvasNodeData = {
         id,
         x: pendingText.x - w / 2,
-        y: pendingText.y - h / 2,
+        // The editor's top edge stays put, so the text does not move when it
+        // becomes a node.
+        y: pendingText.y - MIN_TEXT_NODE_HEIGHT / 2,
         width: w,
         height: h,
         zIndex: 0,
@@ -670,6 +672,7 @@ function CanvasPendingText({
     <div
       role="presentation"
       ref={innerRef}
+      data-canvas-pending-text=""
       style={{
         '--canvas-pending-left': `${pendingText.x - DEFAULT_TEXT_NODE_WIDTH / 2}px`,
         '--canvas-pending-top': `${pendingText.y - MIN_TEXT_NODE_HEIGHT / 2}px`,
@@ -1032,9 +1035,11 @@ export function Canvas({
             below the transform layer so canvas nodes receive pointer events
             directly without viewport gesture interference. */}
         <div ref={gestureLayerRef} className="absolute inset-0 touch-none" />
+        {/* The layer fills the viewport: browsers paint nothing of an SVG with
+            no height, so an unsized layer hides every link. */}
         <div
           ref={transformLayerRef}
-          className="canvas-transform pointer-events-none"
+          className="canvas-transform pointer-events-none absolute inset-0"
           style={{
             '--canvas-transform': `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
             '--canvas-transform-origin': '0 0',

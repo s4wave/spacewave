@@ -4,6 +4,7 @@ import {
   buildGraphLinkViewModel,
   withLinkedObjectTypes,
   getSelectedGraphNodes,
+  stubRowHeight,
   type GraphLookupResult,
 } from './graphLinkViewModel.js'
 import type { CanvasNodeData } from './types.js'
@@ -82,7 +83,7 @@ describe('graphLinkViewModel', () => {
       userRemovable: true,
       protected: false,
       ownerManaged: false,
-      stubX: 260,
+      stubX: 170,
       stubY: 60,
     })
     expect(links[0].renderKey).toBe(
@@ -264,7 +265,11 @@ describe('graphLinkViewModel', () => {
 
     expect(links.map((link) => link.sourceGroupIndex)).toEqual([0, 1, 1])
     expect(links.map((link) => link.sourceGroupOffset)).toEqual([0, 0, 1])
-    expect(links.map((link) => link.stubX)).toEqual([250, 750, 810])
+    expect(links.map((link) => link.stubX)).toEqual([160, 660, 660])
+    // Two labels beside one node sit on separate rows, centered on it.
+    const [, first, second] = links.map((link) => link.stubY ?? 0)
+    expect(second - first).toBe(stubRowHeight)
+    expect((first + second) / 2).toBe(140)
   })
 
   it('deduplicates the same graph quad across selected sources', () => {

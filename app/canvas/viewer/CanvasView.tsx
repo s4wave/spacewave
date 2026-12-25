@@ -23,14 +23,14 @@ const noticesClass =
 
 // CanvasView draws the canvas viewer's state: the status in place of the
 // stage, or the stage with its notices floating over it and a hint over an
-// empty canvas.
+// empty canvas. The hint hides while the first text is being typed.
 export function CanvasView({ view, onDismiss, children }: CanvasViewProps) {
   if (view.body === 'status') return <ViewerStatus {...view.status} />
   const notices = view.notice || view.action || view.readOnly
   return (
-    <ViewerStage media="still">
+    <ViewerStage media="still" className="group/canvas-stage">
       {view.empty && (
-        <p className="text-foreground-alt pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4 text-center text-xs">
+        <p className="text-foreground-alt pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4 text-center text-xs group-has-[[data-canvas-pending-text]]/canvas-stage:hidden">
           Empty canvas. Pick a tool on the left to add an object.
         </p>
       )}

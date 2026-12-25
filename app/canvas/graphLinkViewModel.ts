@@ -12,6 +12,11 @@ import type {
   HiddenGraphLinkData,
 } from './types.js'
 
+// stubGap is how far past its node a stub's label starts, and stubRowHeight is
+// the distance between the labels stacked there, both in canvas pixels.
+const stubGap = 60
+export const stubRowHeight = 34
+
 export interface SelectedGraphNode {
   nodeId: string
   node: CanvasNodeData
@@ -127,7 +132,6 @@ export function buildGraphLinkViewModel(
         const linkedIri = direction === 'out' ? object : subject
         const linkedObjectKey = iriToKey(linkedIri)
         const targetNodeId = nodesByObjectKey.get(linkedObjectKey)
-        const stubOffset = sourceGroupOffset * 60 + 150
 
         visible.push({
           renderKey: graphLinkRenderKey(
@@ -158,15 +162,21 @@ export function buildGraphLinkViewModel(
           protected: policyResult.protected,
           ownerManaged: policyResult.ownerManaged,
           targetNodeId,
-          stubX: targetNodeId
-            ? undefined
-            : selected.node.x + selected.node.width + stubOffset,
-          stubY: targetNodeId
-            ? undefined
-            : selected.node.y + selected.node.height / 2,
+          stubX: undefined,
+          stubY: undefined,
         })
         sourceGroupOffset += 1
       }
+
+      // Stack the labels of objects that are not on the canvas beside the
+      // node, centered on it, so none covers another.
+      const { x, y, width, height } = selected.node
+      const stubs = visible.filter((edge) => !edge.targetNodeId)
+      stubs.forEach((edge, row) => {
+        edge.stubX = x + width + stubGap
+        edge.stubY =
+          y + height / 2 + (row - (stubs.length - 1) / 2) * stubRowHeight
+      })
       for (const edge of visible) {
         edges.push({ ...edge, hiddenCount })
       }

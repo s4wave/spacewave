@@ -210,9 +210,9 @@ function* bucketEnds(bucket: GraphEdgeBucket | undefined) {
 
 // predicateLabel names a predicate in words: the last segment of its IRI,
 // such as "pursues" for <glados/pursues>, with dashes and underscores as
-// spaces.
+// spaces. The World stores a bare predicate in quotes, which it drops.
 export function predicateLabel(predicate: string): string {
-  const bare = isIRI(predicate) ? predicate.slice(1, -1) : predicate
+  const bare = predicate.replace(/^[<"]|[>"]$/g, '')
   const segment = bare.split('/').filter(Boolean).at(-1) ?? bare
   return segment.replace(/[-_]+/g, ' ').trim() || 'related'
 }

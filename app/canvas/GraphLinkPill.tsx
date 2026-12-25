@@ -1,5 +1,6 @@
 import { LuEyeOff, LuLocateFixed, LuPlus, LuTrash2 } from 'react-icons/lu'
 
+import { predicateLabel } from '@s4wave/web/object/relations/relations.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import type { EphemeralEdge } from './types.js'
@@ -55,6 +56,7 @@ export function GraphLinkPill({
 }: GraphLinkPillProps) {
   const hide = edge.hideable && onHide
   const remove = edge.userRemovable && onDelete
+  const label = predicateLabel(edge.predicate)
   return (
     <div className="flex h-6.5 max-w-64 items-center">
       <button
@@ -71,7 +73,7 @@ export function GraphLinkPill({
             : edge.linkedObjectLabel
         }
       >
-        <span className="text-brand/70 font-medium">{edge.predicate}</span>
+        <span className="text-brand/70 font-medium">{label}</span>
         <span className="text-foreground-alt/30">/</span>
         <span className="max-w-24 truncate font-medium">
           {edge.linkedObjectLabel}
@@ -101,7 +103,7 @@ export function GraphLinkPill({
             remove ? 'border-r-0' : 'rounded-r-md',
           )}
           onClick={onHide}
-          title={`Hide ${edge.predicate} link`}
+          title={`Hide ${label} link`}
         >
           <LuEyeOff className="size-3" />
         </button>
@@ -111,7 +113,7 @@ export function GraphLinkPill({
           type="button"
           className="bg-background-card/50 text-destructive border-foreground/10 hover:border-destructive/20 hover:bg-destructive/10 flex h-6.5 items-center rounded-r-md border px-1 py-0.5 shadow-lg backdrop-blur-sm transition-colors"
           onClick={onDelete}
-          title={`Delete ${edge.predicate} link`}
+          title={`Delete ${label} link`}
         >
           <LuTrash2 className="size-3" />
         </button>
