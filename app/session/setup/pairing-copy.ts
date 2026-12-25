@@ -2,7 +2,7 @@
 // Spacewave in a browser or the desktop app.
 export const PAIRING_CODE_INSTRUCTIONS = {
   heading: 'Enter this code on your other device',
-  hint: 'Open Spacewave on your other device and enter it under Link My Device.',
+  hint: 'Open Spacewave on your other device and choose Enter a device pairing code, or Link a device if it already has an account.',
 }
 
 // PAIRING_SERVICE_UNREACHABLE is the human error state for a pairing attempt

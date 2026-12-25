@@ -83,7 +83,7 @@ const quickstartOptions = [
   {
     id: 'pair',
     name: 'Enter a device pairing code',
-    description: 'Link to an existing device via pairing code',
+    description: 'Use an account from another device',
     category: 'account',
     icon: QuickstartIcon,
     path: '/pair',

@@ -21,6 +21,7 @@ import {
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { AuthConfirmDialog, type AuthCredential } from './AuthConfirmDialog.js'
 import { buildEntityCredential } from './auth-credential.js'
@@ -48,7 +49,11 @@ function useSessionActions(account: Resource<Account>) {
       return
     }
     const label = row.label || peerId
-    if (!window.confirm(`Are you sure you want to unlink ${label}?`)) {
+    if (
+      !window.confirm(
+        `Unlink ${label}? It stops syncing with this account. Files already on it stay there.`,
+      )
+    ) {
       return
     }
 
@@ -56,9 +61,10 @@ function useSessionActions(account: Resource<Account>) {
     try {
       if (!mountedAccount) return
       await mountedAccount.revokeSession({ sessionPeerId: peerId })
-    } catch {
-      // Watched snapshot convergence is authoritative. Errors can be surfaced
-      // later.
+    } catch (err) {
+      toast.error(`Could not unlink ${label}`, {
+        description: err instanceof Error ? err.message : undefined,
+      })
     } finally {
       setPendingPeerId(null)
     }
@@ -119,22 +125,20 @@ export function SessionsSection({
   }
 
   return (
-    <SettingsSection title="Sessions">
+    <SettingsSection title="Devices">
       <div className="space-y-2">
         {sessionsResource.loading && (
-          <p className="text-foreground-alt text-xs">Loading sessions…</p>
+          <p className="text-foreground-alt text-xs">Loading devices…</p>
         )}
         {!sessionsResource.loading && rows.length === 0 && (
           <div className="flex items-center justify-between py-1">
-            <p className="text-foreground-alt text-xs">
-              {isLocal ? 'No linked sessions yet.' : 'No other sessions found.'}
-            </p>
+            <p className="text-foreground-alt text-xs">No other devices yet.</p>
             <button
               type="button"
               onClick={handleLinkDeviceClick}
               className="text-brand hover:text-brand/80 text-xs font-medium transition-colors"
             >
-              Link My Device
+              Link a device
             </button>
           </div>
         )}
@@ -179,10 +183,10 @@ function LinkDeviceCard({ onClick }: { onClick: () => void }) {
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-foreground text-xs font-medium select-none">
-            Link Another Device
+            Link a device
           </span>
           <span className="text-foreground-alt text-xs select-none">
-            Connect another device to sync your data peer-to-peer.
+            Use this account on another device.
           </span>
         </div>
       </button>
@@ -270,8 +274,8 @@ function SessionRow({ row, pending, onAction }: SessionRowProps) {
     .join(' · ')
   const status = describeSessionStatus(row)
 
-  const actionLabel = isLocalRow ? 'Unlink session' : 'Log out session'
-  const label = row.label || row.peerId || 'Session'
+  const actionLabel = isLocalRow ? 'Unlink' : 'Log out'
+  const label = row.label || row.peerId || 'Device'
 
   return (
     <div className="flex items-center justify-between gap-2">
@@ -318,13 +322,14 @@ function SessionRow({ row, pending, onAction }: SessionRowProps) {
             'text-foreground-alt hover:text-destructive flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors',
             pending && 'cursor-not-allowed opacity-50',
           )}
-          title={actionLabel}
+          aria-label={`${actionLabel} ${label}`}
         >
           {isLocalRow ? (
             <LuUnlink className="size-3" />
           ) : (
             <LuLogOut className="size-3" />
           )}
+          {actionLabel}
         </button>
       )}
     </div>

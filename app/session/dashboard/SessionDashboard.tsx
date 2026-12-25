@@ -492,7 +492,7 @@ function InlineSecureAccountSection(props: {
                   }
                   icon={<LuLockOpen className="size-4" />}
                   label="Auto-unlock"
-                  description="Key stored on disk. No PIN needed on launch."
+                  description="Anyone using this device can open this account."
                 />
                 <RadioOption
                   selected={lock.mode === 'pin'}
@@ -501,7 +501,7 @@ function InlineSecureAccountSection(props: {
                   }
                   icon={<LuLock className="size-4" />}
                   label="PIN lock"
-                  description="Key encrypted with PIN. Enter PIN on each app launch."
+                  description="Asks for the PIN when the app starts and after Lock."
                 />
               </div>
               {lock.mode === 'pin' && (
@@ -712,7 +712,7 @@ function DashboardJoinGroup() {
           icon={LuLink}
           iconTone="muted"
           label="Link a device"
-          sublabel="Link to an existing device via pairing code"
+          sublabel="Use this account on another device"
           onSelect={handleLinkDevice}
         />
       </CommandGroup>

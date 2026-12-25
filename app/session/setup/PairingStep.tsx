@@ -147,7 +147,7 @@ function PairingCodeView({
         <div className="mx-auto mb-2 flex size-10 items-center justify-center">
           <LuLink className="text-brand size-5" />
         </div>
-        <h2 className="text-foreground text-sm font-medium">Link My Device</h2>
+        <h2 className="text-foreground text-sm font-medium">Link a device</h2>
         <p className="text-foreground-alt mt-1 text-xs">
           {instructions.heading}
         </p>

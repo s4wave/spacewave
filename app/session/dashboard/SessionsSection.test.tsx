@@ -135,16 +135,16 @@ describe('SessionsSection', () => {
   it('renders the section heading', () => {
     mockUseStreamingResource.mockReturnValue(sessionsResult({ sessions: [] }))
     render(<SessionsSection account={mockAccountResource} isLocal={false} />)
-    expect(screen.getByText('Sessions')).toBeDefined()
+    expect(screen.getByText('Devices')).toBeDefined()
   })
 
   it('renders the empty local state with link action', () => {
     mockUseStreamingResource.mockReturnValue(sessionsResult({ sessions: [] }))
     render(<SessionsSection account={mockAccountResource} isLocal />)
 
-    expect(screen.getByText('No linked sessions yet.')).toBeDefined()
+    expect(screen.getByText('No other devices yet.')).toBeDefined()
 
-    fireEvent.click(screen.getByText('Link My Device'))
+    fireEvent.click(screen.getByText('Link a device'))
     expect(mockNavigate).toHaveBeenCalledWith({
       path: 'setup/link-device',
     })
@@ -154,7 +154,7 @@ describe('SessionsSection', () => {
     mockUseStreamingResource.mockReturnValue(sessionsResult({ sessions: [] }))
     render(<SessionsSection account={mockAccountResource} isLocal={false} />)
 
-    expect(screen.getByText('No other sessions found.')).toBeDefined()
+    expect(screen.getByText('No other devices yet.')).toBeDefined()
     expect(screen.queryByText('Loading sessions...')).toBeNull()
   })
 
@@ -205,7 +205,7 @@ describe('SessionsSection', () => {
     expect(screen.queryByText('Linked device')).toBeNull()
   })
 
-  it('renders Link Another Device as a carded icon row for local sessions', () => {
+  it('renders Link a device as a carded icon row for local sessions', () => {
     mockUseStreamingResource.mockReturnValue(
       sessionsResult({
         sessions: [
@@ -221,11 +221,9 @@ describe('SessionsSection', () => {
     render(<SessionsSection account={mockAccountResource} isLocal />)
 
     const linkAction = screen.getByRole('button', {
-      name: /Link Another Device/,
+      name: /Link a device/,
     })
-    const description = screen.getByText(
-      'Connect another device to sync your data peer-to-peer.',
-    )
+    const description = screen.getByText('Use this account on another device.')
 
     expect(description.closest('button')).toBe(linkAction)
     expect(linkAction.className).toContain('border')
@@ -269,7 +267,7 @@ describe('SessionsSection', () => {
     )
     render(<SessionsSection account={mockAccountResource} isLocal />)
 
-    fireEvent.click(screen.getByTitle('Unlink session'))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink Laptop' }))
     await waitFor(() => {
       expect(mockAccountValue.revokeSession).toHaveBeenCalledWith({
         sessionPeerId: 'peer-1',
@@ -291,7 +289,7 @@ describe('SessionsSection', () => {
     )
     render(<SessionsSection account={mockAccountResource} isLocal={false} />)
 
-    fireEvent.click(screen.getByTitle('Log out session'))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out Safari' }))
     fireEvent.click(screen.getByText('Confirm Session Revoke'))
     await waitFor(() => {
       expect(mockAccountValue.revokeSession).toHaveBeenCalledWith({
@@ -317,7 +315,7 @@ describe('SessionsSection', () => {
     )
     render(<SessionsSection account={mockAccountResource} isLocal={false} />)
 
-    expect(screen.queryByTitle('Log out session')).toBeNull()
-    expect(screen.queryByTitle('Unlink session')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Log out/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Unlink/ })).toBeNull()
   })
 })

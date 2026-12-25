@@ -64,6 +64,10 @@ export function DisplayNameCard({
                 </DashboardButton>
               </div>
             )}
+            <p className="text-foreground-alt mt-1.5 text-xs">
+              Shown on your devices. People you share a Space with don&apos;t
+              see it.
+            </p>
           </div>
         </div>
       </InfoCard>

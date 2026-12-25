@@ -14,12 +14,13 @@ connection only if they match.
 
 ## Link with a code
 
-1. On the client that has the account, choose **Link My Device** from setup or
+1. On the client that has the account, choose **Link a device** from Home or
    settings.
 2. Choose **Generate code for another device**.
 3. Open Spacewave in the other browser or in the desktop app. From Home, choose
-   **Link My Device** and enter the 8-character code. You can also open the
-   pairing link instead.
+   **Enter a device pairing code** and enter the 8-character code. If that
+   client already has an account, choose **Link a device** first. You can also
+   open the pairing link instead.
 4. Compare the emoji on both clients and confirm that they match.
 
 If the emoji differ, reject the connection and start again. Codes expire. The
@@ -73,9 +74,16 @@ offline, copying resumes when it reconnects.
 Once the transfer finishes, you can open the files on the new device even
 when the original device is offline.
 
-From then on, changes and new Spaces sync through the account. Removing a
-session stops its future access and syncing. It does not erase data that the
-client already has.
+From then on, changes and new Spaces sync through the account.
+
+## Remove a device
+
+1. Choose your account name at the bottom left, then **Security**.
+2. Under **Devices**, choose **Unlink** next to the device. For a Cloud
+   account, choose **Log out**.
+
+The device stops syncing and loses future access. It keeps the files it
+already has.
 
 You can link two browsers without installing anything. The desktop download
 page has builds for macOS, Windows, and Linux, with instructions for each.

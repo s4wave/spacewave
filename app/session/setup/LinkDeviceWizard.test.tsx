@@ -234,10 +234,10 @@ describe('LinkDeviceWizard', () => {
     expect(codeButton.textContent).toContain('ABCD 1234')
     expect(screen.queryByTitle('Copy to clipboard')).toBeNull()
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Link My Device' }),
+      screen.getByRole('heading', { level: 2, name: 'Link a device' }),
     ).toBeDefined()
     expect(
-      screen.queryByRole('heading', { level: 1, name: 'Link My Device' }),
+      screen.queryByRole('heading', { level: 1, name: 'Link a device' }),
     ).toBeNull()
     let card: HTMLElement | null = codeButton
     while (

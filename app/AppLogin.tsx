@@ -158,7 +158,7 @@ export function AppLogin({
             className="text-foreground-alt hover:text-brand flex min-h-6 items-center gap-1.5 text-xs transition-colors"
           >
             <LuLink className="size-3" />
-            <span className="select-none">Link to existing device</span>
+            <span className="select-none">Enter a device pairing code</span>
           </button>
         </div>
       }

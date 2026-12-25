@@ -140,7 +140,7 @@ export function LinkDeviceWizard({ exitPath }: LinkDeviceWizardProps) {
   )
 
   return (
-    <SetupPageLayout title="Link My Device" showHeader={step === 'choose'}>
+    <SetupPageLayout title="Link a device" showHeader={step === 'choose'}>
       <div>
         {unsupportedMessage ? (
           <UnsupportedLinkStep
