@@ -72,6 +72,10 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 // ServeHTTP handles file download requests.
 // /fs/u/{idx}/so/{soId}/...
 func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Any writer of the Space can author the file, so keep every response,
+	// including an error, from running as a page of the app.
+	space_http_header.SetUntrustedContentHeaders(w)
+
 	// Bind the download request to the controller and its trace context.
 	le := c.GetLogger()
 	b := c.GetBus()
@@ -122,12 +126,9 @@ func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveFile serves the file at projectedPath in hfs, as an attachment unless
-// the request asks for it inline.
+// the request asks for it inline. ServeHTTP has already set the headers that
+// isolate the file.
 func serveFile(w http.ResponseWriter, r *http.Request, hfs http.FileSystem, projectedPath string) {
-	// Any writer of the Space can author the file, so keep it from running as a
-	// page of the app.
-	space_http_header.SetUntrustedContentHeaders(w)
-
 	// Set Content-Disposition unless inline mode is requested.
 	if r.URL.Query().Get("inline") == "" {
 		fileName := projectedPath
