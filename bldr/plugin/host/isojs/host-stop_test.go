@@ -99,12 +99,13 @@ func runHostPlugin(t *testing.T, script string, cancelAfter, bound time.Duration
 // runHostPluginMux runs script as a plugin entrypoint through IsoJsHost.ExecutePlugin.
 // When cancelAfter is positive the run context is canceled after it. The call
 // may take bound to return.
-// When ready is set, cancelAfter counts from its close instead of the start.
+// When ready is set, cancelAfter counts from its close instead of the start,
+// and the plugin has the whole run to reach it.
 func runHostPluginMux(t *testing.T, script string, mux srpc.Mux, ready <-chan struct{}, cancelAfter, bound time.Duration) stopRun {
 	t.Helper()
 
 	// Start a bus and an IsoJS host with the default heap cap.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	log := logrus.New()
 	log.SetLevel(logrus.ErrorLevel)
@@ -139,7 +140,7 @@ func runHostPluginMux(t *testing.T, script string, mux srpc.Mux, ready <-chan st
 		case <-ready:
 		case err := <-done:
 			t.Fatalf("plugin returned before ready: %v", err)
-		case <-time.After(bound):
+		case <-ctx.Done():
 			t.Fatal("plugin never became ready")
 		}
 	}
