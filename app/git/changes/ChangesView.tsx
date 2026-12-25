@@ -5,6 +5,8 @@ import type { GitWorktreeHandle } from '@s4wave/sdk/git/worktree.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
 import { gitErrorText } from '../git-copy.js'
+import { CommitForm } from './CommitForm.js'
+import type { FileChangeSources } from './FileChange.js'
 import { StatusSection } from './StatusSection.js'
 
 // ChangesViewProps are props for the ChangesView component.
@@ -12,16 +14,21 @@ export interface ChangesViewProps {
   entries: StatusEntry[]
   handle: GitWorktreeHandle
   onFileClick?: (path: string) => void
-  onRefresh?: () => void
+  // sources hold each file before and after its change.
+  sources: FileChangeSources
+  // onCommitted runs after a commit is recorded.
+  onCommitted?: () => void
 }
 
-// ChangesView renders a magit-style view of staged, unstaged, and new files.
+// ChangesView renders a magit-style view of staged, unstaged, and new files
+// under a form that commits them.
 // A stage or unstage that fails says so in a toast with the error's words.
 export function ChangesView({
   entries,
   handle,
   onFileClick,
-  onRefresh,
+  sources,
+  onCommitted,
 }: ChangesViewProps) {
   const staged = useMemo(
     () =>
@@ -55,24 +62,29 @@ export function ChangesView({
     [entries],
   )
 
+  const unstagedPaths = useMemo(
+    () => [
+      ...new Set([...unstaged, ...untracked].map((e) => e.filePath ?? '')),
+    ],
+    [unstaged, untracked],
+  )
+
   const handleStage = useCallback(
     (paths: string[]) => {
-      handle.stageFiles(paths).then(
-        () => onRefresh?.(),
-        (err: unknown) => toast.error(gitErrorText('stage', err)),
-      )
+      handle
+        .stageFiles(paths)
+        .catch((err: unknown) => toast.error(gitErrorText('stage', err)))
     },
-    [handle, onRefresh],
+    [handle],
   )
 
   const handleUnstage = useCallback(
     (paths: string[]) => {
-      handle.unstageFiles(paths).then(
-        () => onRefresh?.(),
-        (err: unknown) => toast.error(gitErrorText('unstage', err)),
-      )
+      handle
+        .unstageFiles(paths)
+        .catch((err: unknown) => toast.error(gitErrorText('unstage', err)))
     },
-    [handle, onRefresh],
+    [handle],
   )
 
   if (entries.length === 0) {
@@ -87,6 +99,12 @@ export function ChangesView({
 
   return (
     <div className="overflow-auto">
+      <CommitForm
+        handle={handle}
+        stagedCount={staged.length}
+        unstagedPaths={unstagedPaths}
+        onCommitted={onCommitted}
+      />
       <StatusSection
         title="Staged for commit"
         entries={staged}
@@ -94,6 +112,7 @@ export function ChangesView({
         actionLabel="Unstage"
         onAction={handleUnstage}
         onFileClick={onFileClick}
+        sources={sources}
       />
       <StatusSection
         title="Not staged"
@@ -102,6 +121,7 @@ export function ChangesView({
         actionLabel="Stage"
         onAction={handleStage}
         onFileClick={onFileClick}
+        sources={sources}
       />
       <StatusSection
         title="New files"
@@ -110,6 +130,7 @@ export function ChangesView({
         actionLabel="Stage"
         onAction={handleStage}
         onFileClick={onFileClick}
+        sources={sources}
       />
     </div>
   )

@@ -7,6 +7,7 @@ import {
   type StatusEntry,
 } from '@s4wave/sdk/git/worktree.pb.js'
 
+import { FileChange, type FileChangeSources } from './FileChange.js'
 import {
   statusCodeToColor,
   statusCodeToLabel,
@@ -21,11 +22,13 @@ export interface StatusSectionProps {
   actionLabel: string
   onAction: (paths: string[]) => void
   onFileClick?: (path: string) => void
+  // sources hold the file before and after its change.
+  sources: FileChangeSources
 }
 
 // StatusSection renders a collapsible section of file status entries under a
 // shared section heading with its count. Each file's letter reads as a word on
-// hover, and its action shows on touch, where there is no hover.
+// hover, and its name opens what changed in it.
 export function StatusSection({
   title,
   entries,
@@ -33,8 +36,10 @@ export function StatusSection({
   actionLabel,
   onAction,
   onFileClick,
+  sources,
 }: StatusSectionProps) {
   const [collapsed, setCollapsed] = useState(false)
+  const [openPath, setOpenPath] = useState<string | null>(null)
 
   const toggle = useCallback(() => {
     setCollapsed((v) => !v)
@@ -71,38 +76,62 @@ export function StatusSection({
                 ? (entry.stagingStatus ?? FileStatusCode.UNMODIFIED)
                 : (entry.worktreeStatus ?? FileStatusCode.UNMODIFIED)
             const label = statusCodeToLabel(code)
+            const open = openPath === path
 
             return (
-              <div
-                key={path}
-                className="group flex min-w-0 items-center gap-2 px-3 py-0.5 hover:bg-white/[0.03]"
-              >
-                <span
-                  title={label}
-                  aria-label={label}
-                  className={cn(
-                    'w-4 shrink-0 text-center font-mono text-xs font-medium',
-                    statusCodeToColor(code),
-                  )}
-                >
-                  {statusCodeToLetter(code)}
-                </span>
-                <button
-                  type="button"
-                  title={path}
-                  className="text-foreground min-w-0 flex-1 truncate py-1 text-left text-xs"
-                  onClick={() => onFileClick?.(path)}
-                >
-                  {path}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`${actionLabel} ${path}`}
-                  className="text-brand hover:text-brand/80 shrink-0 py-1 text-xs opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                  onClick={() => onAction([path])}
-                >
-                  {actionLabel}
-                </button>
+              <div key={path}>
+                <div className="flex min-w-0 items-center gap-2 px-3 py-0.5 hover:bg-white/[0.03]">
+                  <span
+                    title={label}
+                    aria-label={label}
+                    className={cn(
+                      'w-4 shrink-0 text-center font-mono text-xs font-medium',
+                      statusCodeToColor(code),
+                    )}
+                  >
+                    {statusCodeToLetter(code)}
+                  </span>
+                  <button
+                    type="button"
+                    title={path}
+                    aria-expanded={open}
+                    className="text-foreground flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs"
+                    onClick={() => setOpenPath(open ? null : path)}
+                  >
+                    {open ? (
+                      <LuChevronDown
+                        aria-hidden
+                        className="text-foreground-alt size-3.5 shrink-0"
+                      />
+                    ) : (
+                      <LuChevronRight
+                        aria-hidden
+                        className="text-foreground-alt size-3.5 shrink-0"
+                      />
+                    )}
+                    <span className="min-w-0 truncate">{path}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${actionLabel} ${path}`}
+                    className="text-brand hover:text-brand/80 shrink-0 py-1 text-xs"
+                    onClick={() => onAction([path])}
+                  >
+                    {actionLabel}
+                  </button>
+                </div>
+                {open && (
+                  <FileChange
+                    {...sources}
+                    path={path}
+                    code={code}
+                    onOpen={
+                      onFileClick && code !== FileStatusCode.DELETED
+                        ? () => onFileClick(path)
+                        : undefined
+                    }
+                  />
+                )}
               </div>
             )
           })}

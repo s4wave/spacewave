@@ -559,6 +559,7 @@ function WorktreeBrowsePanel({
     handleChangesFileClick,
     nav,
     renderEntry,
+    repoHandleResource,
     route,
     statusEntries,
     workdirFiles,
@@ -585,6 +586,13 @@ function WorktreeBrowsePanel({
             entries={statusEntries}
             handle={worktreeResource.value}
             onFileClick={handleChangesFileClick}
+            sources={{
+              committed: controller.filesSource.handle,
+              workdir: controller.workdirSource.handle,
+            }}
+            // The repository handle reads one revision, so the commit bar, the
+            // committed files and the history need a new one.
+            onCommitted={repoHandleResource.retry}
           />
         )
       )

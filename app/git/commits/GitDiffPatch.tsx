@@ -1,13 +1,27 @@
 import { useCallback, useMemo, useState } from 'react'
 import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
 
-import { PatchDiff, type PatchDiffProps } from '@pierre/diffs/react'
+import {
+  MultiFileDiff,
+  PatchDiff,
+  type PatchDiffProps,
+} from '@pierre/diffs/react'
 
 import type { DiffFileStat } from '@s4wave/sdk/git/repo.pb.js'
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import { gitErrorText } from '../git-copy.js'
+
+// diffOptions draw every Git diff the same way: one column, no file header.
+const diffOptions: NonNullable<PatchDiffProps<undefined>['options']> = {
+  diffStyle: 'unified',
+  diffIndicators: 'classic',
+  hunkSeparators: 'line-info-basic',
+  overflow: 'wrap',
+  themeType: 'dark',
+  disableFileHeader: true,
+}
 
 // GitDiffPatchProps are props for the GitDiffPatch component.
 export interface GitDiffPatchProps {
@@ -17,18 +31,6 @@ export interface GitDiffPatchProps {
 
 // GitDiffPatch renders a unified git patch with Spacewave styling.
 export function GitDiffPatch({ patch, className }: GitDiffPatchProps) {
-  const options = useMemo<NonNullable<PatchDiffProps<undefined>['options']>>(
-    () => ({
-      diffStyle: 'unified',
-      diffIndicators: 'classic',
-      hunkSeparators: 'line-info-basic',
-      overflow: 'wrap',
-      themeType: 'dark',
-      disableFileHeader: true,
-    }),
-    [],
-  )
-
   if (!patch) return null
 
   return (
@@ -37,9 +39,38 @@ export function GitDiffPatch({ patch, className }: GitDiffPatchProps) {
         patch={patch}
         disableWorkerPool
         className="git-diff-patch"
-        options={options}
+        options={diffOptions}
       />
     </div>
+  )
+}
+
+// GitFileDiffProps are props for the GitFileDiff component.
+export interface GitFileDiffProps {
+  path: string
+  before: string
+  after: string
+}
+
+// GitFileDiff compares two texts of one file, drawn as GitDiffPatch draws a
+// patch.
+export function GitFileDiff({ path, before, after }: GitFileDiffProps) {
+  const oldFile = useMemo(
+    () => ({ name: path, contents: before }),
+    [path, before],
+  )
+  const newFile = useMemo(
+    () => ({ name: path, contents: after }),
+    [path, after],
+  )
+  return (
+    <MultiFileDiff
+      oldFile={oldFile}
+      newFile={newFile}
+      disableWorkerPool
+      className="git-diff-patch"
+      options={diffOptions}
+    />
   )
 }
 

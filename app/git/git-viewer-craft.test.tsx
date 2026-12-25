@@ -21,6 +21,10 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// noSources are the trees of a worktree whose files no test opens.
+const noFiles = { value: null, loading: false, error: null, retry: () => {} }
+const noSources = { committed: noFiles, workdir: noFiles }
+
 describe('GitViewerFailure', () => {
   it('draws a failure as an alert notice with Retry', () => {
     // Render a failed read with a retry.
@@ -168,6 +172,7 @@ describe('StatusSection', () => {
           { filePath: 'src/main.go', worktreeStatus: FileStatusCode.MODIFIED },
         ]}
         statusField="worktree"
+        sources={noSources}
         actionLabel="Stage"
         onAction={vi.fn()}
       />,
@@ -189,7 +194,9 @@ describe('ChangesView', () => {
   it('words the sections and empty state plainly', () => {
     // An empty worktree says there is nothing to commit.
     const handle = { stageFiles: vi.fn(), unstageFiles: vi.fn() }
-    const view = render(<ChangesView entries={[]} handle={handle as never} />)
+    const view = render(
+      <ChangesView entries={[]} handle={handle as never} sources={noSources} />,
+    )
     expect(screen.getByText('No changes since the last commit.')).toBeTruthy()
     view.unmount()
 
@@ -202,6 +209,7 @@ describe('ChangesView', () => {
           { filePath: 'c.txt', worktreeStatus: FileStatusCode.UNTRACKED },
         ]}
         handle={handle as never}
+        sources={noSources}
       />,
     )
     expect(screen.getByText('Staged for commit')).toBeTruthy()
@@ -222,6 +230,7 @@ describe('ChangesView', () => {
           { filePath: 'b.txt', worktreeStatus: FileStatusCode.MODIFIED },
         ]}
         handle={handle as never}
+        sources={noSources}
       />,
     )
 

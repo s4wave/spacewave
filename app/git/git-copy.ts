@@ -11,6 +11,8 @@ export type GitRead =
   | 'older'
   | 'stage'
   | 'unstage'
+  | 'save'
+  | 'change'
 
 // gitReadLeads name what did not happen before the error's own words.
 const gitReadLeads: Record<GitRead, string> = {
@@ -25,6 +27,8 @@ const gitReadLeads: Record<GitRead, string> = {
   older: "Couldn't load older commits",
   stage: "Couldn't stage the file",
   unstage: "Couldn't unstage the file",
+  save: "Couldn't commit these files",
+  change: "Couldn't compare this file",
 }
 
 // gitErrorText words a failure for the owner: what did not happen, then the

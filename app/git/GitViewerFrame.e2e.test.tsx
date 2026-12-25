@@ -90,6 +90,20 @@ describe('Git viewer at 360px', () => {
             statusField="staging"
             actionLabel="Unstage"
             onAction={vi.fn()}
+            sources={{
+              committed: {
+                value: null,
+                loading: false,
+                error: null,
+                retry: () => {},
+              },
+              workdir: {
+                value: null,
+                loading: false,
+                error: null,
+                retry: () => {},
+              },
+            }}
           />
         </GitViewerFrame>
       </div>,
