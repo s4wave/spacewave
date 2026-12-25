@@ -1097,7 +1097,8 @@ func (h *FSHandle) MknodWithContent(ctx context.Context, name string, nodeType F
 
 // RenameEntry moves the child name to destName in dest as rename(2) does: it
 // replaces a file or an empty directory there and returns ErrNotEmpty for a
-// directory with entries. Rename replaces any tree.
+// directory with entries. Renaming an entry to itself changes nothing. Rename
+// replaces any tree.
 //
 // An entry another writer adds between the check and the move is replaced with
 // the directory.
@@ -1108,6 +1109,9 @@ func (h *FSHandle) RenameEntry(ctx context.Context, name string, dest *FSHandle,
 		return err
 	}
 	defer child.Release()
+	if h.i() == dest.i() && name == destName {
+		return nil
+	}
 	if err := dest.checkEntryEmpty(ctx, destName); err != nil && !errors.Is(err, unixfs_errors.ErrNotExist) {
 		return err
 	}

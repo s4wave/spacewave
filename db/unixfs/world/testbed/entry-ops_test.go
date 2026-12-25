@@ -52,6 +52,22 @@ func TestEntryOpsKeepNonEmptyDirectory(t *testing.T) {
 	if err := root.RemoveEntry(ctx, "missing", now); !errors.Is(err, unixfs_errors.ErrNotExist) {
 		t.Fatalf("remove missing: %v", err)
 	}
+
+	// Renaming it to itself changes nothing, through any handle of its parent. A
+	// missing entry still has no name to keep.
+	same, err := root.Clone(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(same.Release)
+	for _, dest := range []*unixfs.FSHandle{root, same} {
+		if err := root.RenameEntry(ctx, "full", dest, "full", now); err != nil {
+			t.Fatalf("rename full to itself: %v", err)
+		}
+		if err := root.RenameEntry(ctx, "missing", dest, "missing", now); !errors.Is(err, unixfs_errors.ErrNotExist) {
+			t.Fatalf("rename missing to itself: %v", err)
+		}
+	}
 	file, err := full.Lookup(ctx, "file")
 	if err != nil {
 		t.Fatal(err)
