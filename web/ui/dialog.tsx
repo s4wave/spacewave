@@ -147,7 +147,8 @@ function DialogTitle({
   variant,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Title> & {
-  variant?: 'default' | 'withIcon' | 'editor'
+  // wrapping is a title that carries a person's own text, such as a file name.
+  variant?: 'default' | 'withIcon' | 'editor' | 'wrapping'
 }) {
   return (
     <DialogPrimitive.Title
@@ -155,6 +156,7 @@ function DialogTitle({
       className={cn(
         'text-lg leading-none font-semibold',
         variant === 'withIcon' && 'flex items-center gap-2',
+        variant === 'wrapping' && 'leading-snug break-words',
         variant === 'editor' &&
           'flex items-center gap-2 text-base font-semibold tracking-tight',
         className,
@@ -169,7 +171,7 @@ function DialogDescription({
   variant,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description> & {
-  variant?: 'default' | 'editor' | 'relaxed'
+  variant?: 'default' | 'editor' | 'relaxed' | 'error'
 }) {
   return (
     <DialogPrimitive.Description
@@ -178,6 +180,7 @@ function DialogDescription({
         'text-muted-foreground text-sm',
         variant === 'editor' && 'text-foreground-alt/70 text-xs',
         variant === 'relaxed' && 'leading-relaxed',
+        variant === 'error' && 'text-destructive',
         className,
       )}
       {...props}
