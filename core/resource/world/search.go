@@ -34,11 +34,14 @@ func searchObjectsWithType(
 		pageSize = searchPageSize
 	}
 	pageSize = min(pageSize, world_types.ObjectTypePageLimit)
+
+	// Load the type traits and normalize the query once.
 	tr, err := traits.get(ctx, typeID)
 	if err != nil {
 		return err
 	}
 	query := strings.ToLower(req.GetQuery())
+	queryASCII := isASCII(query)
 
 	// Walk the type index one step at a time, sending each full page.
 	page := &s4wave_world.SearchObjectsWithTypeResponse{}
@@ -61,7 +64,7 @@ func searchObjectsWithType(
 				d = ds[i]
 			}
 			title := d.GetTitle()
-			if !strings.Contains(strings.ToLower(key), query) && !strings.Contains(strings.ToLower(title), query) {
+			if query != "" && !containsLowerFold(key, query, queryASCII) && !containsLowerFold(title, query, queryASCII) {
 				continue
 			}
 			page.ObjectKeys = append(page.ObjectKeys, key)
@@ -91,4 +94,54 @@ func searchObjectsWithType(
 		return nil
 	}
 	return send(page)
+}
+
+// isASCII reports whether s contains only single-byte ASCII characters.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower returns the lowercase ASCII byte for b.
+func asciiLower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+// containsLowerFold reports whether s contains lowerQuery (already lowercased),
+// using a zero-allocation ASCII scan when both inputs are ASCII.
+func containsLowerFold(s, lowerQuery string, queryASCII bool) bool {
+	// Handle empty, oversize, and non-ASCII queries before the ASCII scan.
+	if lowerQuery == "" {
+		return true
+	}
+	if len(lowerQuery) > len(s) {
+		return false
+	}
+	if !queryASCII || !isASCII(s) {
+		return strings.Contains(strings.ToLower(s), lowerQuery)
+	}
+
+	// Scan s in place with ASCII case folding so matching allocates nothing.
+	first := lowerQuery[0]
+	limit := len(s) - len(lowerQuery)
+	for i := 0; i <= limit; i++ {
+		if asciiLower(s[i]) != first {
+			continue
+		}
+		j := 1
+		for j < len(lowerQuery) && asciiLower(s[i+j]) == lowerQuery[j] {
+			j++
+		}
+		if j == len(lowerQuery) {
+			return true
+		}
+	}
+	return false
 }

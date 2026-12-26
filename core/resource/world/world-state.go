@@ -631,19 +631,14 @@ func (r *WorldStateResource) LookupGraphQuads(ctx context.Context, req *s4wave_w
 // LookupGraphQuadsBatch searches for graph quads using bounded indexed filters.
 func (r *WorldStateResource) LookupGraphQuadsBatch(
 	ctx context.Context, req *s4wave_world.LookupGraphQuadsBatchRequest) (*s4wave_world.LookupGraphQuadsBatchResponse, error) {
-	// Account for indexed graph reads through the mounted World.
-	started := time.Now()
-	record := WorldStateOperationRecord{
+	// Account for indexed graph reads only when an operation observer is set.
+	ctx, op := r.startOperation(ctx, WorldStateOperationRecord{
 		Name:        "LookupGraphQuadsBatch",
 		FilterCount: len(req.GetFilters()),
 		Limit:       int(req.GetLimitPerFilter()),
-	}
+	})
 	var retErr error
-	ctx, readCounter := block.WithReadCounter(ctx)
-	defer func() {
-		recordBlockReadSnapshot(&record, readCounter)
-		r.observeOperation(record, started, retErr)
-	}()
+	defer func() { op.finish(retErr) }()
 
 	// Validate each filter and execute the graph batch (0 means unlimited,
 	// matching in-process WorldState.LookupGraphQuadsBatch).
@@ -664,12 +659,12 @@ func (r *WorldStateResource) LookupGraphQuadsBatch(
 	// Encode graph results and record the returned quad counts.
 	results := make([]*s4wave_world.LookupGraphQuadsBatchResult, len(quads))
 	for i, resultQuads := range quads {
-		record.ResultQuadCount += len(resultQuads)
+		op.record.ResultQuadCount += len(resultQuads)
 		results[i] = &s4wave_world.LookupGraphQuadsBatchResult{
 			Quads: graphQuadsToProto(resultQuads),
 		}
 	}
-	record.ResultSetCount = len(results)
+	op.record.ResultSetCount = len(results)
 
 	return &s4wave_world.LookupGraphQuadsBatchResponse{Results: results}, nil
 }
@@ -677,19 +672,14 @@ func (r *WorldStateResource) LookupGraphQuadsBatch(
 // ListGraphEdgeBuckets lists grouped inbound/outbound graph edge buckets.
 func (r *WorldStateResource) ListGraphEdgeBuckets(
 	ctx context.Context, req *s4wave_world.ListGraphEdgeBucketsRequest) (*s4wave_world.ListGraphEdgeBucketsResponse, error) {
-	// Account for grouped graph reads through the mounted World.
-	started := time.Now()
-	record := WorldStateOperationRecord{
+	// Account for grouped graph reads only when an operation observer is set.
+	ctx, op := r.startOperation(ctx, WorldStateOperationRecord{
 		Name:          "ListGraphEdgeBuckets",
 		StartKeyCount: len(req.GetOriginObjectKeys()),
 		Limit:         int(req.GetLimitPerOrigin()),
-	}
+	})
 	var retErr error
-	ctx, readCounter := block.WithReadCounter(ctx)
-	defer func() {
-		recordBlockReadSnapshot(&record, readCounter)
-		r.observeOperation(record, started, retErr)
-	}()
+	defer func() { op.finish(retErr) }()
 
 	// Validate the requested graph edge direction.
 	direction, err := graphEdgeBucketDirectionFromProto(req.GetDirection())
@@ -715,7 +705,7 @@ func (r *WorldStateResource) ListGraphEdgeBuckets(
 	// Encode graph buckets and record the returned edge counts.
 	out := make([]*s4wave_world.GraphEdgeBucket, len(buckets))
 	for i, bucket := range buckets {
-		record.ResultQuadCount += len(bucket.Outgoing) + len(bucket.Incoming)
+		op.record.ResultQuadCount += len(bucket.Outgoing) + len(bucket.Incoming)
 		out[i] = &s4wave_world.GraphEdgeBucket{
 			OriginObjectKey:   bucket.OriginObjectKey,
 			Outgoing:          graphQuadsToProto(bucket.Outgoing),
@@ -725,7 +715,7 @@ func (r *WorldStateResource) ListGraphEdgeBuckets(
 			CreationOrder:     bucket.CreationOrder,
 		}
 	}
-	record.ResultSetCount = len(out)
+	op.record.ResultSetCount = len(out)
 
 	return &s4wave_world.ListGraphEdgeBucketsResponse{Buckets: out}, nil
 }
@@ -780,19 +770,13 @@ func (r *WorldStateResource) WatchTypeCounts(req *s4wave_world.WatchTypeCountsRe
 // GetObjectRootRefsBatch returns root references for object keys.
 func (r *WorldStateResource) GetObjectRootRefsBatch(
 	ctx context.Context, req *s4wave_world.GetObjectRootRefsBatchRequest) (*s4wave_world.GetObjectRootRefsBatchResponse, error) {
-	// Account for object root reads through the mounted World.
-	started := time.Now()
-	record := WorldStateOperationRecord{
-		Name:              "GetObjectRootRefsBatch",
-		StartKeyCount:     len(req.GetObjectKeys()),
-		ResultObjectCount: 0,
-	}
+	// Account for object root reads only when an operation observer is set.
+	ctx, op := r.startOperation(ctx, WorldStateOperationRecord{
+		Name:          "GetObjectRootRefsBatch",
+		StartKeyCount: len(req.GetObjectKeys()),
+	})
 	var retErr error
-	ctx, readCounter := block.WithReadCounter(ctx)
-	defer func() {
-		recordBlockReadSnapshot(&record, readCounter)
-		r.observeOperation(record, started, retErr)
-	}()
+	defer func() { op.finish(retErr) }()
 
 	// Read the requested object root references in one batch.
 	refs, err := world.GetObjectRootRefsBatch(ctx, r.ws, req.GetObjectKeys())
@@ -801,19 +785,21 @@ func (r *WorldStateResource) GetObjectRootRefsBatch(
 		return nil, err
 	}
 
-	// Encode root references and count objects present in the result.
+	// Encode root references in one contiguous backing slice.
 	out := make([]*s4wave_world.ObjectRootRef, len(refs))
+	backing := make([]s4wave_world.ObjectRootRef, len(refs))
 	for i, ref := range refs {
 		if ref.Exists {
-			record.ResultObjectCount++
+			op.record.ResultObjectCount++
 		}
-		out[i] = &s4wave_world.ObjectRootRef{
+		backing[i] = s4wave_world.ObjectRootRef{
 			ObjectKey: ref.ObjectKey,
 			RootRef:   ref.RootRef,
 			Rev:       ref.Rev,
 			ModSeqno:  ref.ModSeqno,
 			Exists:    ref.Exists,
 		}
+		out[i] = &backing[i]
 	}
 
 	return &s4wave_world.GetObjectRootRefsBatchResponse{RootRefs: out}, nil
@@ -882,12 +868,14 @@ func setObjectMetadataDeclarations(ctx context.Context, traits *typeTraitCache, 
 // objectMetadataToProto encodes object metadata for the Resource client.
 func objectMetadataToProto(metadata []*world_types.ObjectMetadata) []*s4wave_world.ObjectMetadata {
 	out := make([]*s4wave_world.ObjectMetadata, len(metadata))
+	backing := make([]s4wave_world.ObjectMetadata, len(metadata))
 	for i, md := range metadata {
-		out[i] = &s4wave_world.ObjectMetadata{
+		backing[i] = s4wave_world.ObjectMetadata{
 			ObjectKey:       md.ObjectKey,
 			TypeId:          md.TypeID,
 			ParentObjectKey: md.ParentObjectKey,
 		}
+		out[i] = &backing[i]
 	}
 	return out
 }
@@ -901,18 +889,13 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 	req *s4wave_world.GetObjectBodiesBatchRequest,
 	strm s4wave_world.SRPCWorldStateResourceService_GetObjectBodiesBatchStream,
 ) error {
-	// Account for object body reads throughout the streaming request.
-	started := time.Now()
-	record := WorldStateOperationRecord{
+	// Account for object body reads only when an operation observer is set.
+	ctx, op := r.startOperation(strm.Context(), WorldStateOperationRecord{
 		Name:          "GetObjectBodiesBatch",
 		StartKeyCount: len(req.GetObjectKeys()),
-	}
+	})
 	var retErr error
-	ctx, readCounter := block.WithReadCounter(strm.Context())
-	defer func() {
-		recordBlockReadSnapshot(&record, readCounter)
-		r.observeOperation(record, started, retErr)
-	}()
+	defer func() { op.finish(retErr) }()
 
 	// Render JSON under the mount's registry scope, as typed access does.
 	if r.engineIDBound {
@@ -932,9 +915,11 @@ func (r *WorldStateResource) GetObjectBodiesBatch(
 		bodyBudget,
 		onePage,
 		func(resp *s4wave_world.GetObjectBodiesBatchResponse) error {
-			for _, body := range resp.GetBodies() {
-				if body.GetExists() {
-					record.ResultObjectCount++
+			if op.active() {
+				for _, body := range resp.GetBodies() {
+					if body.GetExists() {
+						op.record.ResultObjectCount++
+					}
 				}
 			}
 			r.reuseTracker.RecordPage(r.subscriberID, r.reuseScopeHash, r.spaceID, resp)
@@ -1089,21 +1074,16 @@ func streamObjectBodyPages(
 
 // QueryGraphPath creates a resource for a bounded graph path query.
 func (r *WorldStateResource) QueryGraphPath(ctx context.Context, req *s4wave_world.QueryGraphPathRequest) (*s4wave_world.QueryGraphPathResponse, error) {
-	// Account for the graph path query and its returned Resource.
-	started := time.Now()
-	record := WorldStateOperationRecord{
+	// Account for the graph path query only when an operation observer is set.
+	ctx, op := r.startOperation(ctx, WorldStateOperationRecord{
 		Name:          "QueryGraphPath",
 		StartKeyCount: len(req.GetStartKeys()),
 		StepCount:     len(req.GetSteps()),
 		Limit:         int(req.GetResultLimit()),
 		PageSize:      int(req.GetPageSize()),
-	}
+	})
 	var retErr error
-	ctx, readCounter := block.WithReadCounter(ctx)
-	defer func() {
-		recordBlockReadSnapshot(&record, readCounter)
-		r.observeOperation(record, started, retErr)
-	}()
+	defer func() { op.finish(retErr) }()
 
 	// Require the Resource client that will own the graph path result.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
@@ -1125,8 +1105,8 @@ func (r *WorldStateResource) QueryGraphPath(ctx context.Context, req *s4wave_wor
 		retErr = err
 		return nil, retErr
 	}
-	record.ResultObjectCount = len(result.ObjectKeys)
-	record.ResultQuadCount = len(result.Quads)
+	op.record.ResultObjectCount = len(result.ObjectKeys)
+	op.record.ResultQuadCount = len(result.Quads)
 
 	// Transfer graph result cleanup to the Resource client.
 	queryResource := NewGraphPathQueryResource(r.le, r.b, result, req.GetPageSize())
@@ -1138,7 +1118,7 @@ func (r *WorldStateResource) QueryGraphPath(ctx context.Context, req *s4wave_wor
 		retErr = err
 		return nil, retErr
 	}
-	record.ResourceCreated = true
+	op.record.ResourceCreated = true
 
 	return &s4wave_world.QueryGraphPathResponse{ResourceId: id}, nil
 }
@@ -1305,21 +1285,48 @@ func validateBatchGraphFilter(f *quad.Quad) error {
 	return nil
 }
 
-// observeOperation reports block reads and completion to the mount observer.
-func (r *WorldStateResource) observeOperation(record WorldStateOperationRecord, started time.Time, err error) {
-	if r.operationObserver == nil {
-		return
-	}
-	record.Duration = time.Since(started)
-	if err != nil {
-		record.Error = err.Error()
-	}
-	r.operationObserver(record)
+// worldOpSpan tracks optional operation accounting for one RPC without
+// allocating a read counter or reading the clock when no observer is attached.
+type worldOpSpan struct {
+	observer    WorldStateOperationObserver
+	started     time.Time
+	readCounter *block.ReadCounter
+	record      WorldStateOperationRecord
 }
 
-// recordBlockReadSnapshot copies the counter's snapshot into the record.
-func recordBlockReadSnapshot(record *WorldStateOperationRecord, counter *block.ReadCounter) {
-	record.ReadCounterSnapshot = counter.Snapshot()
+// startOperation attaches a block read counter and starts the clock only when
+// r has an operationObserver configured.
+func (r *WorldStateResource) startOperation(ctx context.Context, record WorldStateOperationRecord) (context.Context, worldOpSpan) {
+	// Skip clock reads and context wrapping when no observer is configured.
+	if r.operationObserver == nil {
+		return ctx, worldOpSpan{}
+	}
+	ctx, readCounter := block.WithReadCounter(ctx)
+	return ctx, worldOpSpan{
+		observer:    r.operationObserver,
+		started:     time.Now(),
+		readCounter: readCounter,
+		record:      record,
+	}
+}
+
+// active reports whether operation accounting is enabled for this span.
+func (s *worldOpSpan) active() bool {
+	return s.observer != nil
+}
+
+// finish emits the recorded operation accounting entry when active.
+func (s *worldOpSpan) finish(err error) {
+	// Emit the completed operation record when accounting is active.
+	if s.observer == nil {
+		return
+	}
+	s.record.ReadCounterSnapshot = s.readCounter.Snapshot()
+	s.record.Duration = time.Since(s.started)
+	if err != nil {
+		s.record.Error = err.Error()
+	}
+	s.observer(s.record)
 }
 
 // graphPathQueryFromProto validates traversal directions while decoding the query.

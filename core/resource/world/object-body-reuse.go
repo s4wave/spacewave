@@ -239,7 +239,11 @@ func (t *ObjectBodyReuseTracker) RecordPage(
 		hasBody  bool
 	}
 	bodies := resp.GetBodies()
-	obs := make([]bodyObs, 0, len(bodies))
+	var obsBuf [32]bodyObs
+	obs := obsBuf[:0]
+	if len(bodies) > len(obsBuf) {
+		obs = make([]bodyObs, 0, len(bodies))
+	}
 	for _, body := range bodies {
 		if !body.GetExists() || body.GetWithheldSize() != 0 || !body.GetMissingRoot().GetEmpty() {
 			continue
@@ -310,24 +314,24 @@ func (t *ObjectBodyReuseTracker) hashScope(spaceID, engineID string, readOnlySco
 	binary.LittleEndian.PutUint64(buf[:], t.seed^0x517cc1b727220a95)
 	_, _ = d.Write(buf[:])
 	_, _ = d.WriteString(spaceID)
-	_, _ = d.Write([]byte{0})
+	_, _ = d.WriteString("\x00")
 	_, _ = d.WriteString(engineID)
 
 	// Fold the read-only flag into the digest.
-	_, _ = d.Write([]byte{0})
+	_, _ = d.WriteString("\x00")
 	if readOnlyScope {
-		_, _ = d.Write([]byte{1})
+		_, _ = d.WriteString("\x01")
 	} else {
-		_, _ = d.Write([]byte{0})
+		_, _ = d.WriteString("\x00")
 	}
 
 	// Fold compiled cross-space read-scope allow-list entries when present.
 	if scope != nil {
 		for _, typeID := range scope.allowedTypes {
-			_, _ = d.Write([]byte{2})
+			_, _ = d.WriteString("\x02")
 			_, _ = d.WriteString(typeID)
 			for _, prefix := range scope.byType[typeID] {
-				_, _ = d.Write([]byte{3})
+				_, _ = d.WriteString("\x03")
 				_, _ = d.WriteString(prefix)
 			}
 		}
@@ -348,7 +352,7 @@ func (t *ObjectBodyReuseTracker) hashObjectRev(spaceID, objectKey string, rev, m
 
 	// Mix in the Space ID and object key and return the 64-bit hash.
 	_, _ = d.WriteString(spaceID)
-	_, _ = d.Write([]byte{0})
+	_, _ = d.WriteString("\x00")
 	_, _ = d.WriteString(objectKey)
 	return d.Sum64()
 }
