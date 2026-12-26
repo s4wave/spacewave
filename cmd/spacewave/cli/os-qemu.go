@@ -5,12 +5,14 @@ package spacewave_cli
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -267,7 +269,7 @@ func runOSQemuExport(
 ) error {
 	// Route through the remote OS Host Device when --device is provided, matching os flash.
 	if strings.TrimSpace(common.deviceQuery) != "" {
-		return runOSQemuExportViaDevice(c, common, runID, childSpaceID, artifactName, outDir, files)
+		return runOSQemuExportViaDevice(c, common, runID, childSpaceID, stepName, artifactName, outDir, files)
 	}
 	if strings.TrimSpace(childSpaceID) == "" {
 		return errors.New("--child-space is required for local export (or pass --device to export from a remote OS Host)")
@@ -337,7 +339,7 @@ func runOSQemuExport(
 func runOSQemuExportViaDevice(
 	c *cli.Context,
 	common *osCommonArgs,
-	runID, childSpaceID, artifactName, outDir string,
+	runID, childSpaceID, stepName, artifactName, outDir string,
 	files []string,
 ) error {
 	// Connect to the selected OS Host Device and load verified artifact entries.
@@ -347,28 +349,78 @@ func runOSQemuExportViaDevice(
 		return err
 	}
 	defer host.release()
-	snap, items, err := loadVerifiedFlashArtifacts(ctx, host, runID, childSpaceID, artifactName)
+	return exportRunArtifactsFromHost(ctx, host, runID, childSpaceID, stepName, artifactName, outDir, files, os.Stdout)
+}
+
+// exportRunArtifactsFromHost inspects a verified remote artifact tree and
+// streams each requested file into outDir through rooted atomic writes.
+func exportRunArtifactsFromHost(
+	ctx context.Context,
+	host *osHostConnection,
+	runID, childSpaceID, stepName, artifactName, outDir string,
+	files []string,
+	out io.Writer,
+) error {
+	// Load verified artifact metadata for the requested run, step, and tree.
+	snap, items, err := loadVerifiedRunArtifacts(ctx, host, runID, childSpaceID, stepName, artifactName)
 	if err != nil {
 		return err
 	}
 
-	// Stream each requested verified file to outDir with SHA-256 verification.
+	// Stream each requested verified file to outDir with SHA-256 and size verification.
 	openReader := func(item osFlashArtifactSummary) io.Reader {
 		return &runFileChunkReader{
 			ctx:          ctx,
 			host:         host,
 			runID:        snap.GetRunId(),
 			childSpaceID: snap.GetChildSpaceId(),
+			stepName:     stepName,
 			artifactTree: artifactName,
 			filePath:     item.Path,
 			totalSize:    item.SizeBytes,
 		}
 	}
-	return exportVerifiedRunFiles(outDir, files, items, openReader, os.Stdout)
+	return exportVerifiedRunFiles(outDir, files, items, openReader, out)
+}
+
+// sanitizeExportRelPath validates that raw is a clean relative artifact path
+// that cannot traverse above outDir.
+func sanitizeExportRelPath(raw string) (string, error) {
+	// Reject empty, absolute, backslash, or parent-traversing paths.
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.ContainsRune(trimmed, '\\') || strings.HasPrefix(trimmed, "/") || filepath.IsAbs(trimmed) || filepath.VolumeName(trimmed) != "" {
+		return "", errors.Errorf("invalid export artifact path %q", raw)
+	}
+	for seg := range strings.SplitSeq(trimmed, "/") {
+		if seg == ".." {
+			return "", errors.Errorf("export artifact path %q traverses outside destination", raw)
+		}
+	}
+	clean := path.Clean(trimmed)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+		return "", errors.Errorf("invalid export artifact path %q", raw)
+	}
+	return clean, nil
+}
+
+// validateExpectedSHA256 verifies that digest is a non-empty 64-char hex SHA-256.
+func validateExpectedSHA256(digest string) (string, error) {
+	clean := strings.TrimSpace(digest)
+	if len(clean) != sha256.Size*2 {
+		return "", errors.Errorf("missing or invalid expected SHA-256 digest %q", digest)
+	}
+	if _, err := hex.DecodeString(clean); err != nil {
+		return "", errors.Wrapf(err, "invalid expected SHA-256 digest %q", digest)
+	}
+	return clean, nil
 }
 
 // exportVerifiedRunFiles writes each requested verified artifact from items into
-// outDir using openReader, checking every file's SHA-256 digest before keeping it.
+// outDir using openReader, checking every file's SHA-256 digest and exact byte
+// count in a staged sibling temp file before atomically renaming into place.
 func exportVerifiedRunFiles(
 	outDir string,
 	files []string,
@@ -376,14 +428,22 @@ func exportVerifiedRunFiles(
 	openReader func(item osFlashArtifactSummary) io.Reader,
 	out io.Writer,
 ) error {
-	// Create the destination directory before streaming any files.
+	// Open outDir as an os.Root so destination paths and symlinks cannot escape it.
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return errors.Wrap(err, "create export directory")
 	}
+	root, err := os.OpenRoot(outDir)
+	if err != nil {
+		return errors.Wrap(err, "open export directory root")
+	}
+	defer func() { _ = root.Close() }()
 
-	// Stream each requested file to disk and verify its manifest SHA-256 digest.
+	// Stream each requested file into a temporary sibling file, verify it, and rename.
 	for _, name := range files {
-		clean := strings.TrimPrefix(strings.TrimSpace(name), "./")
+		clean, perr := sanitizeExportRelPath(name)
+		if perr != nil {
+			return perr
+		}
 		if clean == "" {
 			continue
 		}
@@ -391,42 +451,84 @@ func exportVerifiedRunFiles(
 		if !ok {
 			return errors.Errorf("artifact %q not found in verified outputs", clean)
 		}
-		dstPath := filepath.Join(outDir, clean)
-		if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
-			return errors.Wrapf(err, "create parent dir for %s", clean)
+		wantSHA, derr := validateExpectedSHA256(item.SHA256)
+		if derr != nil {
+			return errors.Wrapf(derr, "export %s", clean)
 		}
-		size, shaHex, err := writeVerifiedExportFile(openReader(item), dstPath)
+		size, shaHex, err := writeVerifiedExportFile(root, openReader(item), clean, item.SizeBytes, wantSHA)
 		if err != nil {
 			return errors.Wrapf(err, "export %s", clean)
-		}
-		if item.SHA256 != "" && !strings.EqualFold(item.SHA256, shaHex) {
-			_ = os.Remove(dstPath)
-			return errors.Errorf("SHA-256 mismatch for %s: got %s, want %s", clean, shaHex, item.SHA256)
 		}
 		_, _ = fmt.Fprintf(out, "exported %s (%d bytes, sha256=%s)\n", clean, size, shaHex)
 	}
 	return nil
 }
 
-// writeVerifiedExportFile copies src into dstPath and returns byte count and hex SHA-256.
-func writeVerifiedExportFile(src io.Reader, dstPath string) (int64, string, error) {
-	// Create the destination file and stream through a SHA-256 TeeReader.
-	f, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+// writeVerifiedExportFile streams src into a temporary sibling inside root,
+// checks exact byte count and SHA-256, and atomically renames it to dstRel.
+// Any existing file at dstRel is preserved on failure.
+func writeVerifiedExportFile(
+	root *os.Root,
+	src io.Reader,
+	dstRel string,
+	expectedSize int64,
+	expectedSHA256 string,
+) (int64, string, error) {
+	// Ensure parent subdirectories exist within root without escaping it.
+	parentRel := path.Dir(dstRel)
+	if parentRel != "." && parentRel != "" {
+		if err := root.MkdirAll(parentRel, 0o755); err != nil {
+			return 0, "", errors.Wrapf(err, "create parent dir for %s", dstRel)
+		}
+	}
+
+	// Refuse writing through an existing destination symlink inside root.
+	if info, serr := root.Lstat(dstRel); serr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return 0, "", errors.Errorf("destination %q is a symlink", dstRel)
+	}
+
+	// Stage the stream into a unique sibling temporary file inside root.
+	var randBuf [8]byte
+	_, _ = rand.Read(randBuf[:])
+	tmpName := "." + path.Base(dstRel) + "." + hex.EncodeToString(randBuf[:]) + ".tmp"
+	tmpRel := tmpName
+	if parentRel != "." && parentRel != "" {
+		tmpRel = path.Join(parentRel, tmpName)
+	}
+	f, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, "", err
 	}
+
+	// Stream payload into the temporary file while computing its SHA-256 digest.
+	cleanup := func() { _ = root.Remove(tmpRel) }
 	h := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(f, h), src)
 	closeErr := f.Close()
 	if copyErr != nil {
-		_ = os.Remove(dstPath)
+		cleanup()
 		return 0, "", copyErr
 	}
 	if closeErr != nil {
-		_ = os.Remove(dstPath)
+		cleanup()
 		return 0, "", closeErr
 	}
-	return n, hex.EncodeToString(h.Sum(nil)), nil
+
+	// Verify exact byte count and SHA-256 before moving the staged file into place.
+	shaHex := hex.EncodeToString(h.Sum(nil))
+	if expectedSize >= 0 && n != expectedSize {
+		cleanup()
+		return 0, "", errors.Errorf("size mismatch for %s: got %d bytes, want %d", dstRel, n, expectedSize)
+	}
+	if !strings.EqualFold(expectedSHA256, shaHex) {
+		cleanup()
+		return 0, "", errors.Errorf("SHA-256 mismatch for %s: got %s, want %s", dstRel, shaHex, expectedSHA256)
+	}
+	if err := root.Rename(tmpRel, dstRel); err != nil {
+		cleanup()
+		return 0, "", err
+	}
+	return n, shaHex, nil
 }
 
 // resolveForgeTaskOutputRef finds the output BlockRef for (runID, stepName, artifactName).

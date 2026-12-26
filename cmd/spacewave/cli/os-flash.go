@@ -401,6 +401,16 @@ func loadVerifiedFlashArtifacts(
 	host *osHostConnection,
 	runID, childSpaceID, artifactTree string,
 ) (*os_build_service.BuildRunSnapshot, []osFlashArtifactSummary, error) {
+	return loadVerifiedRunArtifacts(ctx, host, runID, childSpaceID, "", artifactTree)
+}
+
+// loadVerifiedRunArtifacts fetches the run snapshot and verified artifact entries
+// for an optional stepName and artifactTree, rejecting unverified responses.
+func loadVerifiedRunArtifacts(
+	ctx context.Context,
+	host *osHostConnection,
+	runID, childSpaceID, stepName, artifactTree string,
+) (*os_build_service.BuildRunSnapshot, []osFlashArtifactSummary, error) {
 	// Fetch the current build run snapshot via WatchBuildRun.
 	snap, err := host.fetchRunSnapshot(ctx, &os_build_service.WatchBuildRunRequest{
 		RunId:        runID,
@@ -417,10 +427,14 @@ func loadVerifiedFlashArtifacts(
 	treeResp, err := host.inspectArtifactTree(ctx, &os_build_service.InspectArtifactTreeRequest{
 		RunId:        snap.GetRunId(),
 		ChildSpaceId: snap.GetChildSpaceId(),
+		StepName:     strings.TrimSpace(stepName),
 		ArtifactName: strings.TrimSpace(artifactTree),
 	})
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "inspect verified artifact tree")
+	}
+	if !treeResp.GetVerified() {
+		return nil, nil, errors.New("artifact tree is not verified")
 	}
 	entries := treeResp.GetManifest().GetEntries()
 	items := make([]osFlashArtifactSummary, 0, len(entries))
@@ -541,6 +555,7 @@ type runFileChunkReader struct {
 	fetchFn        func(context.Context, *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error)
 	runID          string
 	childSpaceID   string
+	stepName       string
 	artifactTree   string
 	filePath       string
 	totalSize      int64
@@ -689,6 +704,7 @@ func (r *runFileChunkReader) fillPrefetch() {
 		req := &os_build_service.ReadRunFileRequest{
 			RunId:        r.runID,
 			ChildSpaceId: r.childSpaceID,
+			StepName:     strings.TrimSpace(r.stepName),
 			ArtifactName: strings.TrimSpace(r.artifactTree),
 			Path:         r.filePath,
 			Offset:       uint64(max(off, 0)),
