@@ -7,10 +7,9 @@ const TptAddrDelimiter = '|'
 
 // ParseTptAddr parses a transport address string.
 func ParseTptAddr(tptAddr string) (transportID, addr string, err error) {
-	var found bool
-	transportID, addr, found = strings.Cut(tptAddr, string([]rune{TptAddrDelimiter}))
-	if !found || len(transportID) == 0 || len(addr) == 0 {
+	idx := strings.IndexByte(tptAddr, TptAddrDelimiter)
+	if idx <= 0 || idx >= len(tptAddr)-1 {
 		return "", "", ErrInvalidTptAddr
 	}
-	return
+	return tptAddr[:idx], tptAddr[idx+1:], nil
 }
