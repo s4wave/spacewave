@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -32,12 +31,7 @@ func NewFileServerExt(hfs http.FileSystem) http.Handler {
 		// If the content is brotli encoded (ends with .br) and
 		// Accept-Encoding excludes br, decompress the content here.
 		if hasSuffix(".br") {
-			acceptsBr := slices.ContainsFunc(
-				strings.Split(req.Header.Get("accept-encoding"), ","),
-				func(val string) bool {
-					return strings.ToLower(strings.TrimSpace(val)) == "br"
-				},
-			)
+			acceptsBr := acceptsEncoding(req.Header.Get("accept-encoding"), "br")
 			if !acceptsBr {
 				f, err := hfs.Open(path.Clean(req.URL.Path))
 				if err != nil {
@@ -101,4 +95,19 @@ func ToHTTPError(err error) (msg string, httpStatus int) {
 	}
 	// Default:
 	return "500 Internal Server Error", http.StatusInternalServerError
+}
+
+// acceptsEncoding reports whether an HTTP Accept-Encoding header lists encoding.
+func acceptsEncoding(header, encoding string) bool {
+	for header != "" {
+		token, rest, found := strings.Cut(header, ",")
+		if strings.EqualFold(strings.TrimSpace(token), encoding) {
+			return true
+		}
+		if !found {
+			break
+		}
+		header = rest
+	}
+	return false
 }
