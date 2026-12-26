@@ -388,3 +388,53 @@ func TestLoadSkiffOSProjectRejectsEscapingSymlinks(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadSkiffOSProjectRejectsPrimaryConfigsSymlinkEscape verifies that a
+// primary configs/ symlink pointing outside sourceRoot is rejected.
+func TestLoadSkiffOSProjectRejectsPrimaryConfigsSymlinkEscape(t *testing.T) {
+	// Create an external directory with a valid layer and symlink sourceRoot/configs to it.
+	external := t.TempDir()
+	extDesc := filepath.Join(external, "virt", "qemu", "metadata", "description")
+	if err := os.MkdirAll(filepath.Dir(extDesc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(extDesc, []byte("escaped\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(external, filepath.Join(root, "configs")); err != nil {
+		t.Fatal(err)
+	}
+
+	// LoadSkiffOSProject must reject the escaping primary configs/ symlink.
+	if _, err := LoadSkiffOSProject(root, nil); err == nil || !strings.Contains(err.Error(), "outside root") {
+		t.Fatalf("LoadSkiffOSProject(escaping configs symlink) = %v, want outside root error", err)
+	}
+}
+
+// TestLoadSkiffOSProjectHandlesContainedDirectorySymlinkCycle verifies that a
+// contained directory symlink pointing back to an ancestor terminates cleanly.
+func TestLoadSkiffOSProjectHandlesContainedDirectorySymlinkCycle(t *testing.T) {
+	// Create a nested layer alongside a contained symlink cycling back to its parent.
+	root := t.TempDir()
+	orinDesc := filepath.Join(root, "configs", "nvidia", "jetson", "orin", "metadata", "description")
+	if err := os.MkdirAll(filepath.Dir(orinDesc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orinDesc, []byte("Jetson Orin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loopLink := filepath.Join(root, "configs", "nvidia", "jetson", "loop")
+	if err := os.Symlink("..", loopLink); err != nil {
+		t.Fatal(err)
+	}
+
+	// Loading must complete cleanly and still discover the real nested layer.
+	proj, err := LoadSkiffOSProject(root, nil)
+	if err != nil {
+		t.Fatalf("LoadSkiffOSProject(symlink cycle): %v", err)
+	}
+	if _, ok := proj.Layers["nvidia/jetson/orin"]; !ok {
+		t.Fatalf("expected nvidia/jetson/orin layer, got %v", proj.Layers)
+	}
+}

@@ -87,9 +87,15 @@ func LoadSkiffOSProject(sourceRoot string, extraRoots []string) (*SkiffOSProject
 		}
 	}
 
-	// Scan the primary configs/ directory when present.
+	// Scan the primary configs/ directory when present and contained within sourceRoot.
+	realSourceRoot, rootErr := resolveContainRoot(absRoot)
+	if rootErr != nil {
+		return nil, rootErr
+	}
 	configsDir := filepath.Join(absRoot, "configs")
-	if configsInfo, statErr := os.Stat(configsDir); statErr == nil && configsInfo.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realSourceRoot, configsDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		if scanErr := scanConfigRoot(absRoot, configsDir, proj.Layers); scanErr != nil {
 			return nil, scanErr
 		}
@@ -585,7 +591,8 @@ func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) e
 		if !cat.IsDir() {
 			continue
 		}
-		if err := scanConfigSubtree(sourceRoot, realRoot, catDir, cat.Name(), 1, out); err != nil {
+		ancestors := map[string]struct{}{realRoot: {}}
+		if err := scanConfigSubtree(sourceRoot, realRoot, catDir, cat.Name(), 1, ancestors, out); err != nil {
 			return err
 		}
 	}
@@ -601,12 +608,21 @@ func scanConfigSubtree(
 	dir string,
 	relPrefix string,
 	depth int,
+	ancestors map[string]struct{},
 	out map[string]*SkiffLayer,
 ) error {
-	// Verify dir stays within realRoot before reading its entries.
-	if _, err := ensurePathWithinRoot(realRoot, dir); err != nil {
+	// Verify dir stays within realRoot and stop if a symlink cycles back to an ancestor.
+	realDir, err := ensurePathWithinRoot(realRoot, dir)
+	if err != nil {
 		return err
 	}
+	if _, seen := ancestors[realDir]; seen {
+		return nil
+	}
+	ancestors[realDir] = struct{}{}
+	defer delete(ancestors, realDir)
+
+	// Inspect child entries to separate layer content markers from nested layers.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return errors.Wrapf(err, "read config category %q", dir)
@@ -659,7 +675,7 @@ func scanConfigSubtree(
 	for _, sub := range subDirs {
 		subDir := filepath.Join(dir, sub.Name())
 		subName := relPrefix + "/" + sub.Name()
-		if err := scanConfigSubtree(sourceRoot, realRoot, subDir, subName, depth+1, out); err != nil {
+		if err := scanConfigSubtree(sourceRoot, realRoot, subDir, subName, depth+1, ancestors, out); err != nil {
 			return err
 		}
 	}
