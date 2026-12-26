@@ -1,0 +1,7 @@
+[
+  {
+    "name": "A code decoded after the dialog is gone reaches the step",
+    "replace": [["  /\\ taken' = taken\n", "  /\\ taken' = taken + 1\n"]],
+    "expect": "OneCodeOrNone"
+  }
+]

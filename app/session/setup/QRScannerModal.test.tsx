@@ -13,14 +13,14 @@ vi.mock('html5-qrcode', () => ({
 
 import { QRScannerModal } from './QRScannerModal.js'
 
-function renderScanner() {
+function renderScanner(onDecoded: (decoded: string) => boolean = () => true) {
   return render(
     <QRScannerModal
       title="Scan QR code"
       hint="Point your camera at the code."
       containerId="scanner"
       qrboxSize={200}
-      onDecoded={() => true}
+      onDecoded={onDecoded}
       onClose={vi.fn()}
     />,
   )
@@ -52,5 +52,29 @@ describe('QRScannerModal', () => {
 
     opened.resolve(null)
     await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+
+  it('ignores a code the camera reads after the dialog closed', () => {
+    start.mockResolvedValue(null)
+    const onDecoded = vi.fn(() => true)
+    const { unmount } = renderScanner(onDecoded)
+    const decode = start.mock.calls[0][2] as (decoded: string) => void
+    unmount()
+
+    decode('late-offer')
+    expect(onDecoded).not.toHaveBeenCalled()
+  })
+
+  it('hands over one accepted code, after any it refused', () => {
+    start.mockResolvedValue(null)
+    const onDecoded = vi.fn((decoded: string) => decoded === 'offer')
+    renderScanner(onDecoded)
+    const decode = start.mock.calls[0][2] as (decoded: string) => void
+
+    decode('a menu')
+    decode('offer')
+    decode('offer')
+    expect(onDecoded.mock.calls).toEqual([['a menu'], ['offer']])
+    expect(stop).toHaveBeenCalledOnce()
   })
 })

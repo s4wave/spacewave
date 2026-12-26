@@ -1,8 +1,9 @@
 // The QR scanner dialog of a linking step, as drawn.
 
 type Scanner = {
-  camera: 'starting' | 'running' | 'failed'
+  camera: 'starting' | 'running' | 'stopped' | 'failed'
   dialog: 'open' | 'closed' | 'read'
+  taken: number
 }
 
 export const title = 'Scan a QR code'
@@ -15,6 +16,7 @@ export const state = (v: Scanner) => {
   return 'Empty square, asking for the camera'
 }
 
+// What the camera does once the dialog is gone shows nothing.
 export const step = (action: string) => {
   if (action === 'Start') return 'the browser allows the camera'
   if (action === 'Fail') return 'the camera is refused or missing'

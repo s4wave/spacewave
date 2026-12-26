@@ -16,7 +16,8 @@ export interface QRScannerModalProps {
   containerId: string
   qrboxSize: number
   // onDecoded receives each decoded QR string and returns true once the
-  // callback accepts the payload. Returning true stops the scanner.
+  // callback accepts the payload. Returning true stops the scanner. It hears
+  // nothing after that, or once the dialog closed.
   onDecoded: (decoded: string) => boolean
   onClose: () => void
 }
@@ -78,6 +79,8 @@ function QRCamera({
   useEffect(() => {
     if (!containerRef.current) return
 
+    // active ends when the step takes a code or the dialog closes. The camera
+    // stops later, and can still decode until it does.
     let active = true
     const scanner = new Html5Qrcode(containerRef.current.id)
     // stop throws, rather than rejects, while the camera is not running.
@@ -93,7 +96,9 @@ function QRCamera({
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: qrboxSize, height: qrboxSize } },
         (decoded) => {
-          if (handleDecoded(decoded)) stop()
+          if (!active || !handleDecoded(decoded)) return
+          active = false
+          stop()
         },
         () => {},
       )
