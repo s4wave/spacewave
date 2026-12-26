@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/net/hash"
 )
@@ -305,6 +306,41 @@ func TestEvictRetryUnderConcurrentWrites(t *testing.T) {
 		checkLocal(t, s, ref, false)
 		if got, found, err := held.GetBlock(ctx, ref); err != nil || !found || !bytes.Equal(got, data(i)) {
 			t.Fatalf("evicted block %d is not in the remote: %q, %v, %v", i, got, found, err)
+		}
+	}
+}
+
+// TestEvictIndexRepairOnlyReadsRepairedQueue checks that the walk each open
+// runs over a queue that is already indexed writes nothing.
+func TestEvictIndexRepairOnlyReadsRepairedQueue(t *testing.T) {
+	// Index more than one slice of entries.
+	setRefusedRetry(t)
+	SetEvictQueueIndex(true)
+	t.Cleanup(func() { SetEvictQueueIndex(false) })
+	ctx := t.Context()
+	s := newIndexTestStore(t, newTestEnv(t))
+	const total = evictRetryCommitBlocks + 3
+	batch := make([]fill, 0, total)
+	for i := range total {
+		data := fmt.Appendf(nil, "already-indexed-%03d", i)
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch = append(batch, fill{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}})
+	}
+	if err := s.writeFills(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+
+	// Walk the queue again while any changed entry or pointer fails the commit.
+	s.markers = &evictCommitStore{Store: s.markers, err: errors.New("the repair wrote"), index: true}
+	var from []byte
+	for done := false; !done; {
+		var err error
+		from, done, err = s.repairEvictIndexSlice(block.WithBackground(ctx), from, 1)
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

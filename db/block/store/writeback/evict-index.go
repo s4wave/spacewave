@@ -354,13 +354,17 @@ func repairEvictEntry(ctx context.Context, tx kvtx.Tx, entry evictEntry) (int64,
 	}
 
 	// Prefer the existing live pointer. Its entry may have moved beyond the
-	// fenced range. An interrupted walk can revisit that canonical entry.
+	// fenced range. An interrupted walk, and the walk of every later open, can
+	// revisit that canonical entry, and must not write it again.
 	key := evictIndexKey(entry.hash)
 	pointer, exists, err := tx.Get(ctx, key)
 	if err != nil {
 		return 0, err
 	}
-	if exists && !bytes.Equal(pointer, entry.key) {
+	if exists && bytes.Equal(pointer, entry.key) {
+		return 0, nil
+	}
+	if exists {
 		live, err := tx.Exists(ctx, pointer)
 		if err != nil {
 			return 0, err

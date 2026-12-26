@@ -22,6 +22,8 @@ type evictCommitStore struct {
 	err error
 	// allow permits this many queue-changing commits before the failure.
 	allow int
+	// index counts a write of an index pointer as a queue change too.
+	index bool
 }
 
 // NewTransaction wraps the real transaction without changing its reads or writes.
@@ -50,7 +52,8 @@ func (t *evictCommitTx) Delete(ctx context.Context, key []byte) error {
 
 // Set records insertion as well as movement of an eviction queue entry.
 func (t *evictCommitTx) Set(ctx context.Context, key, value []byte) error {
-	t.changed = t.changed || bytes.HasPrefix(key, []byte(evictPrefix))
+	t.changed = t.changed || bytes.HasPrefix(key, []byte(evictPrefix)) ||
+		t.store.index && bytes.HasPrefix(key, []byte(evictIndexPrefix))
 	return t.Tx.Set(ctx, key, value)
 }
 
