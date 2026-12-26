@@ -1,6 +1,7 @@
 package block
 
 import (
+	"math"
 	"testing"
 )
 
@@ -163,5 +164,66 @@ func TestRefHandleTableSparseHighID(t *testing.T) {
 	tbl.delete(65535)
 	if tbl.count != 0 || tbl.get(65535) != nil {
 		t.Fatalf("after delete: count=%d get=%v", tbl.count, tbl.get(65535))
+	}
+}
+
+// TestRefHandleTableHighUint32 verifies unsigned bounds checks for IDs >= 1<<31
+// so 32-bit builds cannot convert them to negative slice indices.
+func TestRefHandleTableHighUint32(t *testing.T) {
+	var tbl refHandleTable
+	h1 := &refHandle{id: 1 << 31}
+	h2 := &refHandle{id: math.MaxUint32}
+	tbl.set(1<<31, h1)
+	tbl.set(math.MaxUint32, h2)
+
+	if len(tbl.dense) != 0 {
+		t.Fatalf("dense grew for high uint32 IDs: len=%d", len(tbl.dense))
+	}
+	if got := tbl.get(1 << 31); got != h1 {
+		t.Fatalf("get(1<<31) = %v, want %v", got, h1)
+	}
+	if got := tbl.get(math.MaxUint32); got != h2 {
+		t.Fatalf("get(MaxUint32) = %v, want %v", got, h2)
+	}
+	if tbl.count != 2 {
+		t.Fatalf("count = %d, want 2", tbl.count)
+	}
+
+	tbl.delete(1 << 31)
+	tbl.delete(math.MaxUint32)
+	if tbl.count != 0 || tbl.get(1<<31) != nil || tbl.get(math.MaxUint32) != nil {
+		t.Fatalf("after delete: count=%d", tbl.count)
+	}
+}
+
+// TestRefHandleTableSparseToDenseMigration ensures growing dense over an
+// existing sparse ID migrates it cleanly without duplicating count or entries.
+func TestRefHandleTableSparseToDenseMigration(t *testing.T) {
+	var tbl refHandleTable
+	target := &refHandle{id: 40}
+	far := &refHandle{id: 50000}
+	tbl.set(40, target)
+	tbl.set(50000, far)
+	if _, ok := tbl.sparse[40]; !ok {
+		t.Fatal("expected id 40 to start in sparse map")
+	}
+
+	// Fill 0..39 so dense grows past 40 and migrates id 40 into dense.
+	for i := uint32(0); i < 40; i++ {
+		tbl.set(i, &refHandle{id: i})
+	}
+	tbl.set(41, &refHandle{id: 41})
+
+	if _, ok := tbl.sparse[40]; ok {
+		t.Fatal("id 40 remained in sparse map after dense grew past it")
+	}
+	if got := tbl.get(40); got != target {
+		t.Fatalf("get(40) = %v, want %v", got, target)
+	}
+	if got := tbl.get(50000); got != far {
+		t.Fatalf("get(50000) = %v, want %v", got, far)
+	}
+	if tbl.count != 43 {
+		t.Fatalf("count = %d, want 43", tbl.count)
 	}
 }

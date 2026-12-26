@@ -139,6 +139,7 @@ func (t *refHandleTable) canGrowDense(id uint32) bool {
 // growDense extends t.dense to at least need slots and migrates any sparse
 // entries that now fall inside the dense range.
 func (t *refHandleTable) growDense(need int) {
+	oldLen := len(t.dense)
 	if need <= cap(t.dense) {
 		t.dense = t.dense[:need]
 	} else {
@@ -148,11 +149,12 @@ func (t *refHandleTable) growDense(need int) {
 		copy(next, t.dense)
 		t.dense = next
 	}
+	// Migrate only the newly covered [oldLen, len(t.dense)) IDs in O(newLen-oldLen).
 	if len(t.sparse) > 0 {
-		denseLen := uint32(len(t.dense)) //nolint:gosec
-		for sid, srh := range t.sparse {
-			if sid < denseLen {
-				t.dense[sid] = srh
+		for i := oldLen; i < len(t.dense); i++ {
+			sid := uint32(i) //nolint:gosec
+			if srh, ok := t.sparse[sid]; ok {
+				t.dense[i] = srh
 				delete(t.sparse, sid)
 			}
 		}
@@ -160,7 +162,7 @@ func (t *refHandleTable) growDense(need int) {
 }
 
 func (t *refHandleTable) get(id uint32) *refHandle {
-	if int(id) < len(t.dense) {
+	if uint64(id) < uint64(len(t.dense)) {
 		return t.dense[id]
 	}
 	if t.sparse != nil {
@@ -176,16 +178,17 @@ func (t *refHandleTable) set(id uint32, rh *refHandle) {
 		return
 	}
 
-	// Store dense or occupancy-qualified IDs in the dense slice.
-	i := int(id)
-	if i < len(t.dense) {
-		if t.dense[i] == nil {
+	// Store dense or occupancy-qualified IDs in the dense slice, comparing as
+	// unsigned before converting to int so high uint32 IDs stay safe on 32-bit.
+	if uint64(id) < uint64(len(t.dense)) {
+		if t.dense[id] == nil {
 			t.count++
 		}
-		t.dense[i] = rh
+		t.dense[id] = rh
 		return
 	}
 	if t.canGrowDense(id) {
+		i := int(id)
 		t.growDense(i + 1)
 		if t.dense[i] == nil {
 			t.count++
@@ -205,7 +208,7 @@ func (t *refHandleTable) set(id uint32, rh *refHandle) {
 }
 
 func (t *refHandleTable) delete(id uint32) {
-	if int(id) < len(t.dense) {
+	if uint64(id) < uint64(len(t.dense)) {
 		if t.dense[id] != nil {
 			t.dense[id] = nil
 			t.count--
@@ -248,7 +251,7 @@ func (t *refHandleTable) move(from, to uint32) {
 	// Shift dense ranges in place with a single slice copy when both endpoints
 	// stay within the dense occupancy bound.
 	lo, hi := min(from, to), max(from, to)
-	if int(lo) < len(t.dense) && (int(hi) < len(t.dense) || t.canGrowDense(hi)) {
+	if uint64(lo) < uint64(len(t.dense)) && (uint64(hi) < uint64(len(t.dense)) || t.canGrowDense(hi)) {
 		if int(hi) >= len(t.dense) {
 			t.growDense(int(hi) + 1)
 		}
