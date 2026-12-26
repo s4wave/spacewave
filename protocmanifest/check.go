@@ -90,19 +90,16 @@ func defaultRunKey(moduleDir string) (string, string, error) {
 // mismatchedPackages returns package keys whose recorded hash or proto list
 // differs from the tracked files, and run entries whose sources are gone.
 func mismatchedPackages(moduleDir, modulePath string, run *protogen_cache.RunCache, files []string) ([]string, error) {
-	// Group tracked schemas by directory in discovery order.
-	byDir := make(map[string][]string)
-	seen := make(map[string]struct{}, len(files))
+	// Group tracked schemas by package key in discovery order.
+	byPkg := make(map[string][]string, len(run.Packages))
 	for _, file := range files {
-		dir := filepath.Dir(file)
-		byDir[dir] = append(byDir[dir], file)
-		seen[protogen_cache.GetPackageKey(modulePath, file)] = struct{}{}
+		pkg := protogen_cache.GetPackageKey(modulePath, file)
+		byPkg[pkg] = append(byPkg[pkg], file)
 	}
 
 	// Ask the generator whether each discovered package still matches.
-	stale := make([]string, 0)
-	for _, group := range byDir {
-		pkg := protogen_cache.GetPackageKey(modulePath, group[0])
+	var stale []string
+	for pkg, group := range byPkg {
 		needs, err := run.NeedsRegeneration(pkg, group, moduleDir, run.ProtocFlagsHash, run.ToolVersions, false)
 		if err != nil {
 			return nil, errors.Wrap(err, "hash "+pkg)
@@ -114,7 +111,7 @@ func mismatchedPackages(moduleDir, modulePath string, run *protogen_cache.RunCac
 
 	// A deleted schema stays recorded until generate runs.
 	for pkg, info := range run.Packages {
-		if _, ok := seen[pkg]; ok {
+		if _, ok := byPkg[pkg]; ok {
 			continue
 		}
 		if protoFilesExist(info, moduleDir) {
