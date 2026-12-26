@@ -119,7 +119,7 @@ func TestPackedStoreTombstoneForgetsLogCopy(t *testing.T) {
 
 	// The Log forgets the tombstoned value only after the remote has its bytes.
 	uploadTestPack(t, log, ref, data)
-	if log.Has(key) {
+	if logHas(t, log, key) {
 		t.Fatal("the Log keeps a tombstoned block after upload")
 	}
 	if _, found, err := off.GetBlock(ctx, ref); err != nil || found {

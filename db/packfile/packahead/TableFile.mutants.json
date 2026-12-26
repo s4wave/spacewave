@@ -1,0 +1,46 @@
+[
+  {
+    "name": "Open leaves the end of a file it adopts, so a crash hands it over again",
+    "replace": [
+      [
+        "ELSE FALSE\n",
+        "ELSE CanAdopt\n"
+      ]
+    ],
+    "expect": "AckedFound",
+    "config": "TableFile.cfg"
+  },
+  {
+    "name": "Open adopts a file of another boot",
+    "replace": [
+      [
+        "ended /\\ sameBoot",
+        "ended"
+      ]
+    ],
+    "expect": "EntryIsHeld",
+    "config": "TableFile.cfg"
+  },
+  {
+    "name": "Open adopts a file whose packs changed since",
+    "replace": [
+      [
+        " /\\ keptPacks = Finals\n",
+        "\n"
+      ]
+    ],
+    "expect": "AckedFound",
+    "config": "TableFile.cfg"
+  },
+  {
+    "name": "Close keeps the entries of a pack not finalized",
+    "replace": [
+      [
+        "IF table[k] # 0 /\\ disk[table[k]] = \"open\"",
+        "IF FALSE"
+      ]
+    ],
+    "expect": "Opens",
+    "config": "TableFile.cfg"
+  }
+]

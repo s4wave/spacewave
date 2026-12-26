@@ -139,6 +139,14 @@ type Log struct {
 	poisoned int
 	// table locates every value a local pack holds and no Remove forgot.
 	table locationTable
+	// tableFile is the table when it has a file for Close to leave, or nil.
+	tableFile *packtable.Table
+	// tableClosed is set once Close took the table from its readers, which then
+	// get ErrClosed.
+	tableClosed bool
+	// tableErr is why Close left no table, or will leave none because the table
+	// has no file. Only Open and Close set it.
+	tableErr error
 	// opened describes how Open built the Log.
 	opened OpenStats
 	// syncs counts the fdatasyncs writers have run.
@@ -166,8 +174,9 @@ type Log struct {
 
 // Open opens the Log in dir, creating dir if needed. It requires exclusive
 // ownership of dir until Close and returns immediately if dir is locked.
-// Open recovers the verified batches from unfinalized packs, loads the table
-// from finalized packs, and opens a new pack. ctx bounds the opening and the
+// Open recovers the verified batches from unfinalized packs, takes the table an
+// earlier Log closed or loads one from the finalized packs, and opens a new
+// pack. ctx bounds the opening and the
 // Log's background work, which also ends at Close.
 func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 	// Reject a pack bound past what a location can address.
@@ -193,12 +202,14 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 	ok := false
 	defer func() {
 		if !ok {
+			if l.tableFile != nil {
+				_ = l.tableFile.Discard()
+			}
 			l.closeFiles()
 		}
 	}()
 
-	// List the packs in name order, so a later pack has a higher slot and its
-	// location of a key replaces an earlier one's, whichever loads first.
+	// List the packs in name order.
 	block.PrepareBlockRemovalTracking()
 	listed, err := os.ReadDir(dir)
 	if err != nil {
@@ -207,25 +218,21 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 	var names []packName
 	for _, ent := range listed {
 		if seq, ext, id, valid := parseName(ent.Name()); valid {
-			slot := uint32(len(names)) //nolint:gosec // bounded by the files of a directory.
-			names = append(names, packName{seq: seq, path: filepath.Join(dir, ent.Name()), ext: ext, id: id, slot: slot})
+			names = append(names, packName{seq: seq, path: filepath.Join(dir, ent.Name()), ext: ext, id: id})
 			l.nextSeq = max(l.nextSeq, seq+1)
 		}
 	}
-	l.packSlots = make([]*pack, len(names))
-	l.table = newLocationTable(len(names))
 
-	// Load the finalized packs in parallel, then track them.
-	started := time.Now()
-	finals, err := loadPacks(names, l.table)
+	// Take the table the last Log left or fill one, then track the packs.
+	finals, err := l.openTable(names)
 	if err != nil {
 		return nil, err
 	}
-	l.opened.Packs, l.opened.Load = len(names), time.Since(started)
-	if err := l.adoptPacks(names, finals); err != nil {
+	started := time.Now()
+	if err := l.trackPacks(names, finals); err != nil {
 		return nil, err
 	}
-	l.opened.Entries, l.opened.Recover = l.table.Len(), time.Since(started)-l.opened.Load
+	l.opened.Entries, l.opened.Recover = l.table.Len(), time.Since(started)
 
 	// Open the first pack.
 	p, err := l.createPack(l.nextSeq)
@@ -321,9 +328,9 @@ func (l *Log) recoverPack(name packName) error {
 	return nil
 }
 
-// adoptPacks tracks the loaded packs of names in order, and recovers the
+// trackPacks tracks the loaded packs of names in order, and recovers the
 // unfinalized ones between them. It runs before the Log is shared.
-func (l *Log) adoptPacks(names []packName, finals []*pack) error {
+func (l *Log) trackPacks(names []packName, finals []*pack) error {
 	// Close every loaded pack that a failure leaves untracked.
 	defer func() {
 		for _, p := range finals {
@@ -994,6 +1001,7 @@ func (l *Log) getOnce(key []byte) (out []byte, found, durable, gone bool, err er
 
 	// Find the value and borrow its pack. HoldLock would allocate on every call.
 	locked := l.bcast.Lock()
+	closed := l.tableClosed
 	loc, found = l.table.Get(t)
 	if found {
 		// Set the value's read bit on the first hit.
@@ -1009,6 +1017,9 @@ func (l *Log) getOnce(key []byte) (out []byte, found, durable, gone bool, err er
 		}
 	}
 	locked.Unlock()
+	if closed {
+		return nil, false, false, false, ErrClosed
+	}
 	if !found {
 		return nil, false, false, false, nil
 	}
@@ -1067,25 +1078,31 @@ func (l *Log) MarkRead(keys [][]byte) int {
 	return marked
 }
 
-// Has reports whether a local pack holds the value under key.
-func (l *Log) Has(key []byte) bool {
+// Has reports whether a local pack holds the value under key. It returns
+// ErrClosed once Close left the table to the next Open.
+func (l *Log) Has(key []byte) (bool, error) {
 	// A short key cannot identify a location.
 	if len(key) < block.BlockDigestTailLen {
-		return false
+		return false, nil
 	}
 
 	// Look the key up. HoldLock would allocate on every call.
 	locked := l.bcast.Lock()
 	_, found := l.table.Get(tailOf(key))
+	closed := l.tableClosed
 	locked.Unlock()
-	return found
+	if closed {
+		return false, ErrClosed
+	}
+	return found, nil
 }
 
 // HasDurable reports whether a local pack holds the value under key durably:
 // its pack is finalized, or a sync covered its batch. A writer may skip
 // storing a value only when HasDurable reports true, since Has also reports
 // a value whose batch is written and not yet synced, which a crash or a
-// failed sync loses.
+// failed sync loses. It reports false once Close left the table to the next
+// Open, and the write that follows then returns ErrClosed.
 func (l *Log) HasDurable(key []byte) bool {
 	// A short key cannot identify a location.
 	if len(key) < block.BlockDigestTailLen {
@@ -1575,7 +1592,14 @@ func (l *Log) Close() {
 		}
 		<-waitCh
 	}
+	l.closeTable()
 	l.closeFiles()
+}
+
+// TableError returns why Close left no table in Options.TableFile, or nil when it
+// left one or the environment turned the file off. Call it after Close.
+func (l *Log) TableError() error {
+	return l.tableErr
 }
 
 // closeFiles closes the registry and releases directory ownership, after all

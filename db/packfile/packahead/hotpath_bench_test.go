@@ -57,8 +57,8 @@ func BenchmarkLookup(b *testing.B) {
 	b.Run("Has", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := range b.N {
-			if !l.Has(blocks[i%len(blocks)].Key) {
-				b.Fatal("value missing")
+			if found, err := l.Has(blocks[i%len(blocks)].Key); err != nil || !found {
+				b.Fatalf("found %v, err %v", found, err)
 			}
 		}
 	})

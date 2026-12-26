@@ -181,7 +181,7 @@ func TestPackAhead(t *testing.T) {
 	// A removed block stays held while its pack is not uploaded, and once it
 	// is, it is forgotten until the next open.
 	l.Remove(all[0].Key)
-	if !l.Has(all[0].Key) {
+	if !logHas(t, l, all[0].Key) {
 		t.Fatal("removed block forgotten before its pack uploaded")
 	}
 	var uploaded int
@@ -192,7 +192,7 @@ func TestPackAhead(t *testing.T) {
 	var forgotten int
 	for _, b := range all {
 		l.Remove(b.Key)
-		if !l.Has(b.Key) {
+		if !logHas(t, l, b.Key) {
 			forgotten++
 		}
 	}
@@ -269,7 +269,7 @@ func TestPackAheadWriteFailure(t *testing.T) {
 	if err := l.Append(ctx, []Block{a}); err == nil || !strings.Contains(err.Error(), "no space") {
 		t.Fatalf("append to a full device: %v", err)
 	}
-	if l.Has(a.Key) {
+	if logHas(t, l, a.Key) {
 		t.Fatal("failed block is readable")
 	}
 
@@ -295,4 +295,14 @@ func TestPackAheadWriteFailure(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, openName(1))); !os.IsNotExist(err) {
 		t.Fatalf("failed pack file: %v", err)
 	}
+}
+
+// logHas reports whether l holds a value under key.
+func logHas(t testing.TB, l *Log, key []byte) bool {
+	t.Helper()
+	held, err := l.Has(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
 }

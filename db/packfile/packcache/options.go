@@ -13,6 +13,12 @@ type Options struct {
 	LimitBytes int64
 	// Log configures the Log the cache keeps.
 	Log packahead.Options
+	// Opened is called with how the Log opened, before the cache serves from it.
+	// Nil reports nothing.
+	Opened func(stats packahead.OpenStats)
+	// Closed is called once the Log closed, with why it left no table in
+	// Log.TableFile, or nil. Nil reports nothing.
+	Closed func(tableErr error)
 	// Recent names keys read before this start, such as a list saved at the
 	// last shutdown, by calling mark with bounded slices of them. The cache
 	// calls it once, after the Log loads and before its first eviction, and

@@ -92,6 +92,9 @@ func (c *Cache) run(ctx context.Context, dir string) {
 		c.settle(stateFailed, err)
 		return
 	}
+	if c.opts.Opened != nil {
+		c.opts.Opened(l.GetOpenStats())
+	}
 	c.log.Store(l)
 	c.settle(stateReady, nil)
 
@@ -104,6 +107,9 @@ func (c *Cache) run(ctx context.Context, dir string) {
 	err = c.evict(ctx, l)
 	c.log.Store(nil)
 	l.Close()
+	if c.opts.Closed != nil {
+		c.opts.Closed(l.TableError())
+	}
 	if err != nil && ctx.Err() == nil {
 		c.settle(stateFailed, err)
 	}
@@ -204,10 +210,14 @@ func (c *Cache) MarkRead(keys [][]byte) {
 }
 
 // Has reports whether the cache holds a value under key, false before the
-// load.
+// load and after Close.
 func (c *Cache) Has(key []byte) bool {
 	l := c.log.Load()
-	return l != nil && l.Has(key)
+	if l == nil {
+		return false
+	}
+	held, err := l.Has(key)
+	return held && err == nil
 }
 
 // Remove forgets the copy under key, such as one that failed its hash check.

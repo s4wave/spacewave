@@ -117,8 +117,8 @@ func TestRewriteFallsBack(t *testing.T) {
 				t.Fatalf("durable %v, want %v", durable, tc.durable)
 			}
 			l.MarkUploaded(1)
-			if found := l.Has(value.Key); found != tc.uploaded {
-				t.Fatalf("found %v after the upload, want %v", found, tc.uploaded)
+			if found, err := l.Has(value.Key); err != nil || found != tc.uploaded {
+				t.Fatalf("found %v after the upload, want %v, err %v", found, tc.uploaded, err)
 			}
 
 			// The Log still stores the value durably.

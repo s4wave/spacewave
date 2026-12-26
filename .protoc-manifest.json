@@ -3073,6 +3073,16 @@
             "db/packfile/order/order.proto"
           ]
         },
+        "github.com/s4wave/spacewave/db/packfile/packahead/packtable": {
+          "hash": "9f21b2e330fc34937f81171cd9b35ca8939042a72885202503bb70096b7c9afc",
+          "generatedFiles": [
+            "db/packfile/packahead/packtable/packtable.pb.go",
+            "db/packfile/packahead/packtable/packtable.pb.ts"
+          ],
+          "protoFiles": [
+            "db/packfile/packahead/packtable/packtable.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/db/sql": {
           "hash": "5dfc3bff089d321889dcf086620908261e69757c47d2d2681e76d4dd1f7be721",
           "generatedFiles": [

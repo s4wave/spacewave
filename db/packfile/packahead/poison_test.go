@@ -126,7 +126,7 @@ func TestPackAheadWriteBatchFailedPack(t *testing.T) {
 	if werr == nil {
 		t.Fatal("batch written to a failed pack")
 	}
-	if l.Has(a.Key) {
+	if logHas(t, l, a.Key) {
 		t.Fatal("batch of a failed pack located")
 	}
 }
@@ -640,7 +640,7 @@ func checkRecoveryKeepsAcknowledgedBatches(t *testing.T, damage, recovery string
 	// Startup before a live repair stops at the first unknown boundary.
 	want := map[string][]byte{string(prefix.Key): prefix.Value}
 	if damage == "header" && recovery == "startup" {
-		if l.Has(good.Key) {
+		if logHas(t, l, good.Key) {
 			t.Fatal("startup indexed a batch beyond an unreadable record")
 		}
 	} else {
@@ -653,7 +653,7 @@ func checkRecoveryKeepsAcknowledgedBatches(t *testing.T, damage, recovery string
 	// A finalized pack reader sees exactly the batches recovery kept.
 	infos := waitFinalized(t, l, 1)
 	checkPack(t, infos[0], want, Options{})
-	if l.Has(bad.Key) {
+	if logHas(t, l, bad.Key) {
 		t.Fatal("bad batch still has a location")
 	}
 }

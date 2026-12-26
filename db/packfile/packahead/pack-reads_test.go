@@ -72,7 +72,7 @@ func reopenLoadsEveryPack(t *testing.T) {
 	if _, err := l.EvictCarry(ctx, 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	if l.Has(blocks[0].Key) || !l.Has(blocks[4].Key) {
+	if logHas(t, l, blocks[0].Key) || !logHas(t, l, blocks[4].Key) {
 		t.Error("evicting the first pack forgot the wrong values")
 	}
 	if got := l.GetStats().Entries; got != len(blocks)-4 {

@@ -61,7 +61,7 @@ func TestPackedBatchFillUploads(t *testing.T) {
 	if env.isMarked(t, ref) {
 		t.Fatal("the batched block has an upload marker under divert")
 	}
-	if !log.Has(packfile.BlockKey(ref.GetHash())) {
+	if !logHas(t, log, packfile.BlockKey(ref.GetHash())) {
 		t.Fatal("the batched block is not in the Log")
 	}
 

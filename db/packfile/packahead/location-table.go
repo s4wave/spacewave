@@ -7,8 +7,15 @@ import (
 )
 
 // TableEnv selects the table that locates a Log's values when set before Open.
-// "map" keeps them in a Go map, as before packtable.Table replaced it.
+// "fill" fills a new table at every Open and keeps none in Options.TableFile.
+// "map" does so with a Go map, as before packtable.Table replaced it.
 const TableEnv = "SPACEWAVE_PACKAHEAD_TABLE"
+
+// tableFill and tableMap are the values of TableEnv.
+const (
+	tableFill = "fill"
+	tableMap  = "map"
+)
 
 // locationTable locates a Log's values. The Log's lock guards it, except that
 // Open calls load from several goroutines at once and nothing else meanwhile.
@@ -32,7 +39,7 @@ const minPackEntries = 16
 
 // newLocationTable returns an empty table for the values of packs packs.
 func newLocationTable(packs int) locationTable {
-	if os.Getenv(TableEnv) == "map" {
+	if os.Getenv(TableEnv) == tableMap {
 		return &mapTable{locations: make(map[packtable.Key]mapLocation)}
 	}
 	return packtable.New(packs * minPackEntries)

@@ -33,6 +33,13 @@ type Options struct {
 	// FreeBytes returns the disk space free on the file system holding the
 	// Log's directory. Nil measures it with statfs.
 	FreeBytes func(dir string) (uint64, error)
+	// TableFile is where Close leaves the location table for the next Open, which
+	// then reads no pack's index. Close fills it with about 24 bytes for each value
+	// and room to grow, so it belongs on a file system in memory, such as a
+	// directory of /dev/shm that both processes see. Only the Log in this
+	// directory may use the path. An Open whose table does not match fills a new
+	// one from the packs. Empty, or a platform other than Linux, keeps none.
+	TableFile string
 	// SyncData makes the bytes written to a pack file durable: the sync
 	// writers share, and the syncs of a finalized index and a recovered
 	// pack's repairs. Nil uses fdatasync, F_FULLFSYNC on darwin. A test

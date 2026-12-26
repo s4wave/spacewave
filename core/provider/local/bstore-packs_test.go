@@ -125,7 +125,7 @@ func TestPackaheadPlacedStore(t *testing.T) {
 	deadline := time.After(10 * time.Second)
 	for {
 		status, changed := p.packStatus()
-		if status.LocalBytes == 0 && status.Pending == 0 && !log.Has(packfile.BlockKey(garbageRef.GetHash())) {
+		if status.LocalBytes == 0 && status.Pending == 0 && !logHas(t, log, packfile.BlockKey(garbageRef.GetHash())) {
 			break
 		}
 		select {
@@ -280,4 +280,14 @@ func TestMountedStoreDivertsToPacks(t *testing.T) {
 	bs = mount(true)
 	requireRead(bs, packedRef, packed)
 	requireRead(bs, plainRef, plain)
+}
+
+// logHas reports whether l holds a value under key.
+func logHas(t testing.TB, l *packahead.Log, key []byte) bool {
+	t.Helper()
+	held, err := l.Has(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
 }

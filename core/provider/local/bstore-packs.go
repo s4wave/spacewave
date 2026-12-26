@@ -41,6 +41,10 @@ type PackaheadConfig struct {
 	// would leave less fails with packahead.ErrReserve and stores nothing, so
 	// the logs never take the space the Volume needs. Zero keeps none.
 	ReserveBytes int64
+	// TableDir is a directory in memory where each store's log leaves its
+	// location table for the next process, so a restart reads no pack's index.
+	// See packahead.Options.TableFile. Empty keeps none.
+	TableDir string
 }
 
 // packaheads maps the storage volume ID of an account to the
@@ -72,6 +76,14 @@ type storePacks struct {
 	drain *packahead.Drain
 }
 
+// close closes the log, and reports when it left no table for the next process.
+func (p *storePacks) close(le *logrus.Entry) {
+	p.log.Close()
+	if err := p.log.TableError(); err != nil {
+		le.WithError(err).Warn("packahead left no table, so the next start reads every pack's index")
+	}
+}
+
 // openPacks opens the store's packahead log over local, its bucket on the
 // Volume, when its account registered a PackaheadConfig or the provider has a
 // pack directory, or returns nil.
@@ -93,7 +105,11 @@ func (t *bstoreTracker) openPacks(ctx context.Context, le *logrus.Entry, local b
 	if linger <= 0 {
 		linger = packLinger
 	}
-	log, err := packahead.Open(ctx, dir, packahead.Options{Linger: linger, ReserveBytes: conf.ReserveBytes})
+	opts := packahead.Options{Linger: linger, ReserveBytes: conf.ReserveBytes}
+	if conf.TableDir != "" {
+		opts.TableFile = filepath.Join(conf.TableDir, url.PathEscape(t.id))
+	}
+	log, err := packahead.Open(ctx, dir, opts)
 	if err != nil {
 		return nil, errors.Wrap(err, "open packahead")
 	}
@@ -101,12 +117,7 @@ func (t *bstoreTracker) openPacks(ctx context.Context, le *logrus.Entry, local b
 	// Divert a listed store, and upload the packs paced as the queued writes
 	// are.
 	divert := slices.Contains(conf.DivertStoreIDs, t.id)
-	opened := log.GetOpenStats()
-	le.WithField("divert", divert).WithField("pack-dir", dir).
-		WithField("packs", opened.Packs).WithField("entries", opened.Entries).
-		WithField("load", opened.Load.Round(time.Millisecond).String()).
-		WithField("recover", opened.Recover.Round(time.Millisecond).String()).
-		Info("opened packahead")
+	log.GetOpenStats().Log(le.WithField("divert", divert).WithField("pack-dir", dir), "opened packahead")
 	return &storePacks{
 		log:    log,
 		packed: block_store_writeback.NewPackedStore(log, local, divert),

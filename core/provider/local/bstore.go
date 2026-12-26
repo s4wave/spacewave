@@ -362,7 +362,7 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	}
 	var wb *block_store_writeback.Store
 	if packs != nil {
-		defer packs.log.Close()
+		defer packs.close(le)
 		local = packs.packed
 		wb, err = block_store_writeback.NewStoreWithPacks(ctx, packs.packed, t.a.vol, markers.GetObjectStore(), markersID, backend != nil)
 	} else {
