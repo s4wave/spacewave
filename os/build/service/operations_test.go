@@ -7,7 +7,9 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
+	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 )
@@ -712,6 +714,69 @@ func TestSecondWritableMountAndForeignHostNeverClobberActiveWork(t *testing.T) {
 	if firstSnap.GetPhase() != os_build_service.RunPhase_RUN_PHASE_RUNNING {
 		t.Fatalf("sibling WatchBuildRun phase=%s, want RUN_PHASE_RUNNING", firstSnap.GetPhase())
 	}
+
+	// Watch from a service whose first read of the run ends the build here. The
+	// state it reads is from before the end, so the run is not lost.
+	racing := os_build_service.NewService(os_build_service.Options{
+		ParentSpaceID:    h.parentID,
+		ParentEngine:     h.parentEngine,
+		ParentWorldState: h.parentWS,
+		Authorizer:       foreignHostAuthorizer{peerID: h.tb.Volume.GetPeerID()},
+		Provisioner: endingProvisioner{
+			SubSpaceProvisioner: os_build_service.NewSpacewaveSubSpaceProvisioner(h.tb.Logger, h.tb.Bus, h.parentSpace.GetWorldEngineID(), h.runtime, h.consent),
+			end:                 func() { os_build_service.EndActiveRun(h.parentID, plannedOp.GetRunId()) },
+		},
+	})
+	defer racing.Close()
+	mux := srpc.NewMux()
+	if err := os_build_service.SRPCRegisterOSBuildService(mux, racing); err != nil {
+		t.Fatal(err)
+	}
+	racingClient := os_build_service.NewSRPCOSBuildServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+	racingStrm, err := racingClient.WatchBuildRun(wCtx, &os_build_service.WatchBuildRunRequest{
+		RunId:        plannedOp.GetRunId(),
+		ChildSpaceId: plannedOp.GetChildSpaceId(),
+	})
+	if err != nil {
+		t.Fatalf("racing WatchBuildRun: %v", err)
+	}
+	racingSnap, err := racingStrm.Recv()
+	if err != nil {
+		t.Fatalf("racing WatchBuildRun Recv: %v", err)
+	}
+	if racingSnap.GetPhase() != os_build_service.RunPhase_RUN_PHASE_RUNNING {
+		t.Fatalf("racing WatchBuildRun phase=%s, want RUN_PHASE_RUNNING", racingSnap.GetPhase())
+	}
+}
+
+// endingProvisioner opens child Spaces whose World calls end when a watcher
+// starts to read a run's state.
+type endingProvisioner struct {
+	os_build_service.SubSpaceProvisioner
+	end func()
+}
+
+// OpenRunSpace opens the child Space and wraps its World.
+func (p endingProvisioner) OpenRunSpace(ctx context.Context, childSpaceID string) (*os_build.ChildSpace, func(), error) {
+	child, release, err := p.SubSpaceProvisioner.OpenRunSpace(ctx, childSpaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	wrapped := *child
+	wrapped.WorldState = endingWorld{WorldState: child.WorldState, end: p.end}
+	return &wrapped, release, nil
+}
+
+// endingWorld calls end before it returns its sequence number.
+type endingWorld struct {
+	world.WorldState
+	end func()
+}
+
+// GetSeqno ends the build and returns the sequence number.
+func (w endingWorld) GetSeqno(ctx context.Context) (uint64, error) {
+	w.end()
+	return w.WorldState.GetSeqno(ctx)
 }
 
 // TestDurableDiscoveryReconcilesOrphanedAndCanceledRuns proves that ListBuildRuns

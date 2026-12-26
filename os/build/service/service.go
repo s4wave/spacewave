@@ -1263,6 +1263,10 @@ func (s *Service) watchReconnectedRun(
 	sawRunning := false
 	devicePeerCache := make(map[string]string)
 	for {
+		// Ask whether this process works on the run before reading its state. A
+		// run commits its result before it ends, so a run that has ended by now
+		// shows its result below.
+		runActive := defaultHostRecoveryGate.isRunActive(s.parentSpaceID, req.GetRunId())
 		seqno, err := child.WorldState.GetSeqno(ctx)
 		if err != nil {
 			return err
@@ -1339,7 +1343,7 @@ func (s *Service) watchReconnectedRun(
 		// in this process actively owns the run.
 		if (rawSnap.Phase == os_build.PhaseRunning || rawSnap.Phase == os_build.PhaseVerifying) &&
 			s.isDeviceOwnedByHost(ctx, latestRec.GetDeviceKey(), devicePeerCache) &&
-			!defaultHostRecoveryGate.isRunActive(s.parentSpaceID, req.GetRunId()) {
+			!runActive {
 			rawSnap.Phase = os_build.PhaseWorkerLost
 			rawSnap.OutputsVerified = false
 			if strings.TrimSpace(rawSnap.FailureReason) == "" {
