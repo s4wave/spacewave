@@ -682,19 +682,23 @@ func (l *Log) dropLocationLocked(t packtable.Key, loc packtable.Location) {
 }
 
 // syncedCopyLocked returns the copy of t to fall back on once its current
-// location loc is replaced: loc itself, or the copy loc displaced when a failed
-// pack never synced loc. It reports false when there is neither. The caller
-// holds bcast.
+// location loc is replaced: loc itself when its pack synced it and no sync of
+// that pack failed, or else the copy loc displaced. A synced copy in a poisoned
+// pack is never durable to a writer, so it serves only when loc displaced none.
+// It reports false when there is no synced copy. The caller holds bcast.
 func (l *Log) syncedCopyLocked(t packtable.Key, loc packtable.Location) (packtable.Location, bool) {
 	// Prefer the current copy, which is the newer one.
 	p := l.packOf(loc)
-	if p.state == packFinal || loc.End() <= p.synced {
+	synced := p.state == packFinal || loc.End() <= p.synced
+	if synced && !p.poisoned {
 		return loc, true
 	}
 
-	// Pass on what an unsynced copy displaced.
-	prev, ok := p.displaced[t]
-	return prev, ok
+	// Pass on what an unsynced or poisoned copy displaced.
+	if prev, ok := p.displaced[t]; ok {
+		return prev, true
+	}
+	return loc, synced
 }
 
 // withdrawLocked drops t's location loc, whose bytes its pack lost, and falls
@@ -783,14 +787,17 @@ func (l *Log) writeBatch(p *pack, batch []Block, replace *pack) (int64, error) {
 				}
 
 				// Keep a synced copy to fall back on until this pack is
-				// final. A carry is about to free the pack it moves from.
-				if prev, ok := l.syncedCopyLocked(t, loc); ok && !carried {
+				// final. A carry is about to free the pack it moves from. A
+				// batch can hold a key twice, so loc may be in this pack:
+				// record the copy after the drop, which clears its record.
+				prev, keep := l.syncedCopyLocked(t, loc)
+				l.dropLocationLocked(t, loc)
+				if keep && !carried {
 					if p.displaced == nil {
 						p.displaced = make(map[packtable.Key]packtable.Location)
 					}
 					p.displaced[t] = prev
 				}
-				l.dropLocationLocked(t, loc)
 			}
 			l.table.Put(t, p.at(e.off, e.size))
 			if removed {

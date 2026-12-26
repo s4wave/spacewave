@@ -23,6 +23,8 @@ func TestRewriteFallsBack(t *testing.T) {
 		copies bool
 		// damage corrupts the first copy before recovery reads it.
 		damage bool
+		// repeat puts the value twice in the batch that stores it again.
+		repeat bool
 		// during runs once the first pack is final and before the sync fails.
 		during func(ctx context.Context, l *Log, key []byte) error
 		// found and durable are how the value reads after the sync failed.
@@ -31,6 +33,7 @@ func TestRewriteFallsBack(t *testing.T) {
 		uploaded bool
 	}{
 		{name: "kept", found: true, durable: true, uploaded: true},
+		{name: "repeated in one batch", repeat: true, found: true, durable: true, uploaded: true},
 		{name: "damaged", damage: true},
 		{name: "evicted", during: func(ctx context.Context, l *Log, _ []byte) error {
 			return l.Evict(ctx, 1)
@@ -95,8 +98,12 @@ func TestRewriteFallsBack(t *testing.T) {
 			}
 
 			// Store the value again. The append fails with the sync.
+			rewrite := []Block{value}
+			if tc.repeat {
+				rewrite = append(rewrite, value)
+			}
 			armed.Store(true)
-			if err := l.Append(ctx, []Block{value}); !errors.Is(err, syscall.EIO) {
+			if err := l.Append(ctx, rewrite); !errors.Is(err, syscall.EIO) {
 				t.Fatalf("append on a failed sync returned %v", err)
 			}
 			armed.Store(false)
@@ -122,5 +129,61 @@ func TestRewriteFallsBack(t *testing.T) {
 				t.Fatal("value stored again is not durable")
 			}
 		})
+	}
+}
+
+// TestRewritePrefersFinalCopy stores a value in three packs. The first recovers
+// from a failed write and is finalized, the second syncs the value and is then
+// poisoned, and the third never syncs it. The Log falls back past the poisoned
+// pack to the final one, whose copy is durable.
+func TestRewritePrefersFinalCopy(t *testing.T) {
+	// Fail every sync outside the first pack once armed.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var armed atomic.Bool
+	l, err := Open(ctx, t.TempDir(), Options{SyncData: func(f *os.File) error {
+		if armed.Load() && filepath.Base(f.Name()) != openName(1) {
+			return syscall.EIO
+		}
+		return f.Sync()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	// Acknowledge the value in the first pack, fail a write there, and
+	// acknowledge the value again in the second.
+	value := testBlock(t, 1, 3000)
+	if err := l.Append(ctx, []Block{value}); err != nil {
+		t.Fatal(err)
+	}
+	if err := FailAppendWrite(t, l, []Block{testBlock(t, 2, 64)}); !errors.Is(err, syscall.EBADF) {
+		t.Fatalf("failed write returned %v", err)
+	}
+	if err := l.Append(ctx, []Block{value}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+		return l.packs[1].state == packFinal, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Poison the second pack with a later batch, then the third with the value.
+	armed.Store(true)
+	for _, b := range []Block{testBlock(t, 3, 64), value} {
+		if err := l.Append(ctx, []Block{b}); !errors.Is(err, syscall.EIO) {
+			t.Fatalf("append on a failed sync returned %v", err)
+		}
+	}
+	if st := l.GetStats(); st.Poisoned != 2 {
+		t.Fatalf("%d poisoned packs, want 2", st.Poisoned)
+	}
+
+	// The durable copy in the first pack serves the value.
+	got, found, durable, err := l.GetDurable(value.Key)
+	if err != nil || !found || !durable || !bytes.Equal(got, value.Value) {
+		t.Fatalf("found %v, durable %v, err %v", found, durable, err)
 	}
 }
