@@ -260,7 +260,7 @@ func runSnapshotToProto(
 		WorkerKey:      workerKey,
 		ClusterKey:     clusterKey,
 		PromoteTargets: slices.Clone(promoteTargets),
-		UpdatedAt:      timestamp.New(updatedAt),
+		UpdatedAt:      timestamp.New(deriveSnapshotUpdatedAt(plan, snap, updatedAt)),
 	}
 	if plan != nil {
 		out.RunId = plan.RunID
@@ -284,6 +284,45 @@ func runSnapshotToProto(
 	// Attach the typed oneof outcome matching Phase.
 	attachOutcome(out, plan, snap, promotedTargets)
 	return out
+}
+
+// deriveSnapshotUpdatedAt returns the latest durable event timestamp on snap
+// (max of run and task start, finish, and last-log timestamps), falling back to
+// plan.CreatedAt and finally to fallback when no durable timestamp is present.
+func deriveSnapshotUpdatedAt(
+	plan *os_build.Plan,
+	snap *os_build.RunSnapshot,
+	fallback time.Time,
+) time.Time {
+	// Collect the latest durable run or task timestamp recorded on snap.
+	var latest time.Time
+	consider := func(t time.Time) {
+		if !t.IsZero() && t.After(latest) {
+			latest = t
+		}
+	}
+	if snap != nil {
+		consider(snap.UpdatedAt)
+		consider(snap.FinishedAt)
+		consider(snap.StartedAt)
+		for _, ts := range snap.Tasks {
+			if ts == nil {
+				continue
+			}
+			consider(ts.StartedAt)
+			consider(ts.FinishedAt)
+			consider(ts.LastLogAt)
+		}
+	}
+
+	// Fall back to plan creation time, then caller fallback, when snap has none.
+	if latest.IsZero() && plan != nil && !plan.CreatedAt.IsZero() {
+		latest = plan.CreatedAt
+	}
+	if latest.IsZero() {
+		latest = fallback
+	}
+	return latest
 }
 
 // applyRunSnapshotFields overlays observed run state fields from snap onto out.

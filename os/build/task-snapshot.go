@@ -1,6 +1,10 @@
 package os_build
 
-import "github.com/s4wave/spacewave/db/block"
+import (
+	"time"
+
+	"github.com/s4wave/spacewave/db/block"
+)
 
 // TaskSnapshot captures the observed World ledger state of one Forge Task in a run.
 type TaskSnapshot struct {
@@ -32,4 +36,10 @@ type TaskSnapshot struct {
 	OutputRefs map[string]*block.BlockRef
 	// InputRefs maps resolved Forge Task input name to its BlockRef in the child Space.
 	InputRefs map[string]*block.BlockRef
+	// StartedAt is the durable Forge Task creation or earliest execution timestamp.
+	StartedAt time.Time
+	// FinishedAt is the durable completion timestamp when Complete is true.
+	FinishedAt time.Time
+	// LastLogAt is the latest durable execution log entry timestamp.
+	LastLogAt time.Time
 }

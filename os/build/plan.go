@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller/configset"
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
@@ -95,6 +96,8 @@ type Plan struct {
 	Order []string
 	// Steps maps step name to its StepPlan.
 	Steps map[string]*StepPlan
+	// CreatedAt records when this build plan was created, used as a durable fallback timestamp.
+	CreatedAt time.Time
 	// Targets maps step name to the Forge Target passed to CreateJobWithTasks.
 	Targets map[string]*forge_target.Target
 }

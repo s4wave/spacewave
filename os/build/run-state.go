@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -86,6 +87,12 @@ type RunSnapshot struct {
 	Tasks map[string]*TaskSnapshot
 	// Artifacts maps output tree name to its verified TreeManifest when verified.
 	Artifacts map[string]*TreeManifest
+	// StartedAt is the durable Forge Job creation timestamp.
+	StartedAt time.Time
+	// FinishedAt is the latest durable task completion timestamp once terminal.
+	FinishedAt time.Time
+	// UpdatedAt is the latest durable event timestamp observed on this run.
+	UpdatedAt time.Time
 }
 
 // InspectRun reconstructs the complete RunSnapshot of plan from the child Space
@@ -113,12 +120,19 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 	if err != nil {
 		return nil, errors.Wrapf(err, "lookup forge job %q", plan.JobKey)
 	}
+	if ts := job.GetTimestamp(); ts != nil {
+		if started := ts.AsTime(); !started.IsZero() {
+			snap.StartedAt = started
+			snap.UpdatedAt = latestTime(snap.UpdatedAt, started)
+		}
+	}
 
 	// Inspect every Task declared in the Plan along with cache links, passes, logs, and outputs.
 	allTasksComplete := true
 	anyCanceled := false
 	var firstFailErr string
 	var firstFailLogTail string
+	var latestTaskFinish time.Time
 	for _, name := range plan.Order {
 		step := plan.Steps[name]
 		tsSnap, err := inspectTask(ctx, ws, step)
@@ -126,6 +140,8 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 			return nil, err
 		}
 		snap.Tasks[name] = tsSnap
+		snap.UpdatedAt = latestTime(snap.UpdatedAt, tsSnap.StartedAt, tsSnap.LastLogAt, tsSnap.FinishedAt)
+		latestTaskFinish = latestTime(latestTaskFinish, tsSnap.FinishedAt)
 		if !tsSnap.Complete {
 			allTasksComplete = false
 		}
@@ -151,6 +167,7 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 		if snap.FailureReason == "" {
 			snap.FailureReason = job.GetResult().GetFailError()
 		}
+		snap.FinishedAt = latestTaskFinish
 		return snap, nil
 	}
 	if jobFail := job.GetResult().GetFailError(); jobFail != "" || firstFailErr != "" {
@@ -161,6 +178,7 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 		snap.Phase = classifyFailurePhase(reason)
 		snap.FailureReason = reason
 		snap.FailureLogTail = firstFailLogTail
+		snap.FinishedAt = latestTaskFinish
 		return snap, nil
 	}
 	if !job.IsComplete() || !allTasksComplete {
@@ -233,6 +251,7 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 		}
 	}
 	snap.OutputsVerified = true
+	snap.FinishedAt = latestTaskFinish
 	snap.Phase = PhaseSucceeded
 	return snap, nil
 }
@@ -259,6 +278,12 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 	// pkg.log, assemble.log) while keeping partial output_trees strictly private.
 	slices.Sort(passKeys)
 	var logs []string
+	var startedAt, lastLogAt, latestExecAt time.Time
+	if ts := task.GetTimestamp(); ts != nil {
+		if created := ts.AsTime(); !created.IsZero() {
+			startedAt = created
+		}
+	}
 	treeSet := make(map[string]struct{}, len(step.OutputTrees))
 	for _, treeName := range step.OutputTrees {
 		treeSet[treeName] = struct{}{}
@@ -276,8 +301,19 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 			if err != nil || execBody == nil {
 				continue
 			}
+			if ts := execBody.GetTimestamp(); ts != nil {
+				if execAt := ts.AsTime(); !execAt.IsZero() {
+					if startedAt.IsZero() || execAt.Before(startedAt) {
+						startedAt = execAt
+					}
+					latestExecAt = latestTime(latestExecAt, execAt)
+				}
+			}
 			for _, entry := range execBody.GetLogEntries() {
 				logs = append(logs, entry.GetLevel()+": "+entry.GetMessage())
+				if ts := entry.GetTimestamp(); ts != nil {
+					lastLogAt = latestTime(lastLogAt, ts.AsTime())
+				}
 			}
 			for _, v := range execBody.GetValueSet().GetOutputs() {
 				if _, isTree := treeSet[v.GetName()]; isTree {
@@ -313,6 +349,10 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 	// present, falling back to Execution log entries.
 	logTail := readTaskLogTail(ctx, ws, step.OutputFiles, outRefs, logs)
 	res := task.GetResult()
+	var finishedAt time.Time
+	if task.IsComplete() {
+		finishedAt = latestTime(lastLogAt, latestExecAt, startedAt)
+	}
 	return &TaskSnapshot{
 		Name:           step.Name,
 		TaskKey:        step.TaskKey,
@@ -327,6 +367,9 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 		LogTail:        logTail,
 		OutputRefs:     outRefs,
 		InputRefs:      inRefs,
+		StartedAt:      startedAt,
+		FinishedAt:     finishedAt,
+		LastLogAt:      lastLogAt,
 	}, nil
 }
 
@@ -394,4 +437,15 @@ func boundLogTail(s string, maxBytes int) string {
 // artifactKey scopes an output tree manifest by step and output tree name.
 func artifactKey(stepName, treeName string) string {
 	return stepName + "/" + treeName
+}
+
+// latestTime returns the maximum non-zero timestamp in values, or the zero time.
+func latestTime(values ...time.Time) time.Time {
+	var latest time.Time
+	for _, v := range values {
+		if !v.IsZero() && v.After(latest) {
+			latest = v
+		}
+	}
+	return latest
 }

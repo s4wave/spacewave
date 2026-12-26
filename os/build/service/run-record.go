@@ -130,8 +130,13 @@ func planFromRunRecord(rec *BuildRunRecord) *os_build.Plan {
 	if len(reqImages) == 0 && len(reqOutputs) > 0 {
 		reqImages = deriveImageRequirements(reqOutputs)
 	}
+	var createdAt time.Time
+	if ts := rec.GetCreatedAt(); ts != nil {
+		createdAt = ts.AsTime()
+	}
 	return &os_build.Plan{
 		RunID:             rec.GetRunId(),
+		CreatedAt:         createdAt,
 		JobKey:            rec.GetJobKey(),
 		Mode:              mode,
 		WorkspaceKey:      rec.GetWorkspaceKey(),

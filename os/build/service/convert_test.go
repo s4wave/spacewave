@@ -116,3 +116,72 @@ func TestBoundSnapshotTaskLogsSplitsNewlinesAndKeepsWholeTrailingLines(t *testin
 		t.Fatalf("oversized line len=%d suffix=%q, want len=%d with ...", len(trunc[1]), trunc[1][len(trunc[1])-3:], maxSnapshotTaskLogLineBytes)
 	}
 }
+
+// TestRunSnapshotToProtoDerivesDurableUpdatedAt verifies that runSnapshotToProto
+// derives UpdatedAt from durable run/task timestamps (falling back to run start
+// and plan creation time) instead of read-time time.Now().
+func TestRunSnapshotToProtoDerivesDurableUpdatedAt(t *testing.T) {
+	// Build a plan and snapshot carrying durable job and task event timestamps.
+	planCreated := time.Date(2026, 12, 26, 1, 0, 0, 0, time.UTC)
+	runStarted := planCreated.Add(5 * time.Second)
+	taskStarted := planCreated.Add(10 * time.Second)
+	taskLastLog := planCreated.Add(42 * time.Second)
+	taskFinished := planCreated.Add(30 * time.Second)
+	readNowA := planCreated.Add(2 * time.Hour)
+	readNowB := planCreated.Add(5 * time.Hour)
+	plan := &os_build.Plan{
+		RunID:     "run-durable-ts",
+		CreatedAt: planCreated,
+		Order:     []string{"compile"},
+	}
+	snap := &os_build.RunSnapshot{
+		RunID:     "run-durable-ts",
+		Phase:     os_build.PhaseRunning,
+		StartedAt: runStarted,
+		Tasks: map[string]*os_build.TaskSnapshot{
+			"compile": {
+				Name:       "compile",
+				StartedAt:  taskStarted,
+				FinishedAt: taskFinished,
+				LastLogAt:  taskLastLog,
+			},
+		},
+	}
+
+	// Verify repeated projections with different read-time clocks return the
+	// exact same latest durable task timestamp (taskLastLog).
+	protoA := runSnapshotToProto(plan, snap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowA)
+	protoB := runSnapshotToProto(plan, snap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowB)
+	if got := protoA.GetUpdatedAt().AsTime(); !got.Equal(taskLastLog) {
+		t.Fatalf("UpdatedAt=%v, want durable taskLastLog=%v", got, taskLastLog)
+	}
+	if got := protoB.GetUpdatedAt().AsTime(); !got.Equal(taskLastLog) {
+		t.Fatalf("repeated projection UpdatedAt=%v, want stable %v", got, taskLastLog)
+	}
+
+	// Verify fallback to snap.StartedAt when tasks carry no durable timestamps.
+	noTaskTsSnap := &os_build.RunSnapshot{
+		RunID:     "run-durable-ts",
+		Phase:     os_build.PhaseRunning,
+		StartedAt: runStarted,
+		Tasks: map[string]*os_build.TaskSnapshot{
+			"compile": {Name: "compile"},
+		},
+	}
+	protoStart := runSnapshotToProto(plan, noTaskTsSnap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowA)
+	if got := protoStart.GetUpdatedAt().AsTime(); !got.Equal(runStarted) {
+		t.Fatalf("UpdatedAt without task timestamps=%v, want snap.StartedAt=%v", got, runStarted)
+	}
+
+	// Verify fallback to plan.CreatedAt when snap has no timestamps, and finally
+	// to the caller fallback when neither snap nor plan has a durable timestamp.
+	emptySnap := &os_build.RunSnapshot{RunID: "run-durable-ts", Phase: os_build.PhasePlanned}
+	protoPlan := runSnapshotToProto(plan, emptySnap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowA)
+	if got := protoPlan.GetUpdatedAt().AsTime(); !got.Equal(planCreated) {
+		t.Fatalf("UpdatedAt without snap timestamps=%v, want plan.CreatedAt=%v", got, planCreated)
+	}
+	protoFallback := runSnapshotToProto(&os_build.Plan{RunID: "run-durable-ts"}, emptySnap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowB)
+	if got := protoFallback.GetUpdatedAt().AsTime(); !got.Equal(readNowB) {
+		t.Fatalf("UpdatedAt without any durable timestamp=%v, want fallback=%v", got, readNowB)
+	}
+}
