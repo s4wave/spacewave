@@ -46,6 +46,7 @@ type managedRun struct {
 	started         bool
 	cancelRequested bool
 	cancelReason    string
+	canceledAt      time.Time
 	latest          *BuildRunSnapshot
 	rawSnap         *os_build.RunSnapshot
 	handoffManifest *os_sources.HandoffManifest
@@ -1155,6 +1156,10 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 				)
 				run.publish(lostProto, lostRaw)
 				s.persistRunFailure(run, os_build.ErrWorkerLost.Error(), lostAt)
+			} else if canceled, _ := run.checkCancelRequested(); canceled {
+				// CancelBuildRun stopped this watch and still needs the mounted Space
+				// to drain the Forge Job and record the cancellation. It releases it.
+				return
 			}
 			run.releaseRunSpace()
 			return
@@ -1811,6 +1816,20 @@ func (r *managedRun) getRunSpace() *IsolatedRunSpace {
 	return rs
 }
 
+// settleCanceledAt returns the run's cancellation time, which the first caller
+// sets to now. The monitor and CancelBuildRun can both finalize one cancel, and
+// each must record and publish the same time.
+func (r *managedRun) settleCanceledAt(now time.Time) time.Time {
+	var at time.Time
+	r.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		if r.canceledAt.IsZero() {
+			r.canceledAt = now
+		}
+		at = r.canceledAt
+	})
+	return at
+}
+
 // releaseRunSpace idempotently stops child workers and releases the mounted
 // child Space while preserving all stored child Space outputs (P1-1).
 func (r *managedRun) releaseRunSpace() {
@@ -1996,7 +2015,7 @@ func (s *Service) finalizeActiveCancel(
 	if drainedSnap != nil {
 		tasks = drainedSnap.Tasks
 	}
-	canceledAt := s.nowFn()
+	canceledAt := run.settleCanceledAt(s.nowFn())
 	canceledRaw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,
 		JobKey:            run.plan.JobKey,
