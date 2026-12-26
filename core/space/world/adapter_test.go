@@ -89,6 +89,9 @@ type fixtureOpts struct {
 	maxPending uint64
 	// opTypes resolves the operation types, or nil for the mock operations.
 	opTypes *space_world.OpTypes
+	// heldFormat has the account's Volume record blocks held by peers, as
+	// the Mac's Volume does.
+	heldFormat bool
 	// dev keeps every Volume of the storage in an s4db database on a device
 	// that can lose power, so the test can cut power and boot again
 	// (powerCut). Its Volumes free at once, so set frees with it.
@@ -215,7 +218,7 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	var tbOpts []testbed.Option
-	storeConf := &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns"}
+	storeConf := &store_kvtx.Config{CollectorFrees: true, CollectorGraceDur: "1ns", StampHeldFormat: f.opts.heldFormat}
 	switch {
 	case f.opts.dev != nil:
 		f.bootDev = newBootDevice(f.opts.dev)
