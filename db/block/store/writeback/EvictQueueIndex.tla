@@ -8,6 +8,7 @@
 \* Scenario isolates runtime restart/flip, staged activation and obsolete
 \* eviction snapshots; each retains marker/clear/fill and the legacy trace.
 \* Index requires retry: index-on/retry-off selects the complete legacy policy.
+\* Retry without the index queues no entry for a marked hash, whose clear does.
 EXTENDS Integers, FiniteSets
 CONSTANTS IndexOn, RetryOn, Scenario
 Hashes == {1, 2, 3}
@@ -22,6 +23,7 @@ Indexed == IndexOn /\ retryActive /\ enabled
 Remove(h) == entries \ {<<pointer[h],h>>}
 Put(h) == IF Indexed THEN
              IF h \in marked THEN Remove(h) ELSE Remove(h) \cup {<<epoch,h>>}
+          ELSE IF retryActive /\ h \in marked THEN entries
           ELSE entries \cup {<<epoch,h>>}
 Repaired == complete /\ Indexed
 Init == /\ accounted = 0 /\ entries = {} /\ pointer = [h \in Hashes |-> -1]

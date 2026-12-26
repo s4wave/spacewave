@@ -81,7 +81,8 @@ var evictRefusedRetry atomic.Bool
 
 // SetEvictRefusedRetry selects refusal retention for passes started afterward.
 // When on, a refused entry moves to the new epoch for a later pass to recheck,
-// and a fill reserves its queue entry before exposing the local value.
+// or leaves the queue until its upload while a marker covers the block, and a
+// fill reserves its queue entry before exposing the local value.
 // Turning it off restores refusal dropping and the earlier fill ordering
 // without enabling eviction. Each pass and fill samples it once.
 func SetEvictRefusedRetry(on bool) {
@@ -105,9 +106,9 @@ type EvictResult struct {
 	Requeued int
 	// Refused counts decisions to keep a block because a marker awaits
 	// upload or the remote does not report holding it, even if a later
-	// write fails. These entries move to the new epoch when refusal retry
-	// is enabled. Indexed marked values instead retain their marker's clear
-	// reservation.
+	// write fails. When refusal retry is enabled, these entries move to the
+	// new epoch, or leave the queue while a marker covers the block, whose
+	// clear queues it again.
 	Refused int
 }
 
@@ -187,14 +188,29 @@ func scanEvictable(ctx context.Context, tx kvtx.Tx, from []byte, cb func(evictEn
 }
 
 // queueEvict queues a block at epoch and returns its signed byte delta. Indexed
-// moves replace one canonical entry. A marker instead covers the value. Legacy
-// mode deduplicates only the exact epoch/hash key.
+// moves replace one canonical entry. Without the index it deduplicates only the
+// exact epoch/hash key.
+//
+// Invariant: with refusal retry on, a marked block gets no entry. The block
+// counts as pending while its marker stands, and an entry would count it as
+// evictable too, so a pass would drop other blocks below the low mark. The
+// marker brings it back: the transaction that clears a marker deletes it and
+// then queues the block here, whether the block uploaded or was dropped. The
+// marker is read in tx, so a clear that commits first makes tx run again.
 func queueEvict(ctx context.Context, tx kvtx.Tx, epoch uint64, h *hash.Hash, size int64) (int64, error) {
-	// Select one policy inside the transaction. Legacy writes invalidate
-	// pointers.
-	indexed := evictQueueIndex.Load() && evictRefusedRetry.Load()
-	if indexed {
+	// Select one policy inside the transaction. Writes without the index
+	// invalidate pointers.
+	retryRefused := evictRefusedRetry.Load()
+	if retryRefused && evictQueueIndex.Load() {
 		return queueIndexedEvict(ctx, tx, epoch, h, size)
+	}
+
+	// Leave a marked block to its marker.
+	if retryRefused {
+		marked, err := tx.Exists(ctx, markedKey(h))
+		if err != nil || marked {
+			return 0, err
+		}
 	}
 
 	// Invalidate a pointer an earlier indexed run left, so enabling the index
@@ -309,8 +325,8 @@ func readEpoch(ctx context.Context, tx kvtx.Tx) (uint64, error) {
 // Eviction drops a local value only when no upload marker was observed and the
 // remote confirms holding it. Refusal retry never bypasses those checks. With
 // refusal retry enabled, an entry leaves the queue only after its local value
-// is dropped, already absent, or covered by a marker whose clear reserves
-// replacement coverage. Other refused or caller-kept entries move atomically to
+// is dropped, already absent, or covered by a marker whose clear queues the
+// block again, as queueEvict describes. Other refused or caller-kept entries move atomically to
 // the new epoch. A failed queue commit leaves the old entry. An entry moved to
 // the pass epoch is not visited again in that pass.
 //

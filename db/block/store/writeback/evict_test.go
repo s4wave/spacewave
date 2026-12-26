@@ -332,7 +332,9 @@ func TestEvictRefusedRetry(t *testing.T) {
 				}
 
 				// A refusal keeps the exact local bytes and marker state. A
-				// retained entry stays counted without claiming a caller keep.
+				// retained entry stays counted without claiming a caller keep. A
+				// marked block counts as pending alone, and its marker holds its
+				// place until the upload.
 				result, err := s.Evict(ctx, remote, 1<<30, nil, nil)
 				if err != nil {
 					t.Fatal(err)
@@ -346,8 +348,9 @@ func TestEvictRefusedRetry(t *testing.T) {
 				if got := env.isMarked(t, ref); got != marked {
 					t.Fatalf("marked = %v, want %v", got, marked)
 				}
+				retained := retry && !marked
 				var wantBytes int64
-				if retry {
+				if retained {
 					wantBytes = int64(len(data))
 				}
 				if status, _ := s.GetStatus(); status.EvictableBytes != wantBytes {
@@ -363,7 +366,7 @@ func TestEvictRefusedRetry(t *testing.T) {
 					t.Fatal(err)
 				}
 				wantRefused := 0
-				if retry {
+				if retained {
 					wantRefused = 1
 				}
 				if result.Refused != wantRefused || result.Evicted != 0 {

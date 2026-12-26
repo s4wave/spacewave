@@ -3,11 +3,21 @@
     "name": "A refusal loses its queue entry",
     "replace": [
       [
-        "IF RetryRefused THEN epoch ELSE -1",
+        "IF RetryRefused /\\ current \\notin marked\n                                                       THEN epoch ELSE -1",
         "-1"
       ]
     ],
     "expect": "RefusedRetained"
+  },
+  {
+    "name": "A dropped clear removes the marker without queueing its block",
+    "replace": [
+      [
+        "![3] = IF RetryRefused THEN epoch ELSE @]",
+        "![3] = @]"
+      ]
+    ],
+    "expect": "NoStrandedValue"
   },
   {
     "name": "A retry trusts its queue entry instead of the remote",
@@ -61,7 +71,7 @@
     "name": "A dropped fill keeps its reserved entry",
     "replace": [
       [
-        "               /\\ queue' = [queue EXCEPT ![3] = -1]\n",
+        "               /\\ queue' = [queue EXCEPT ![3] = IF @ = epoch THEN -1 ELSE @]\n",
         "               /\\ UNCHANGED queue\n"
       ]
     ],

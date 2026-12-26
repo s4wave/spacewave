@@ -13,8 +13,11 @@
 \* values share their Volume's ordered commit/recovery contract, not atomicity
 \* across the two transactions or durability of an ordered commit by itself.
 \* Block 3 starts absent with an upload that already observed it absent. A
-\* cache fill restores it; dropped clear removes only the marker, even if the
-\* fill restored the value meanwhile. Its preexisting entry may be absent or
+\* cache fill restores it. With retry on, dropped clear queues the block in the
+\* transaction that removes its marker, even if the fill restored the value
+\* meanwhile; with retry off it removes only the marker. With retry on no
+\* transaction queues a block whose marker stands: a refusal of a marked block
+\* deletes its entry, and the marker's clear is its way back. Its preexisting entry may be absent or
 \* at epoch zero. ClearDropped can interleave with the fill and pass. Normal
 \* upload clear queues at the current epoch. Block 1 models a peer fill whose
 \* placement lacks the remote copy. The caller always keeps block 4.
@@ -35,7 +38,8 @@
 \* takes fillMtx before evictMtx and releases it after the epoch advance;
 \* disable still takes only the latter. A map with
 \* one entry per hash abstracts coverage, not cross-epoch multiplicity or byte
-\* accounting; duplicate epochs and the marked-byte overlap remain unresolved.
+\* accounting. Marking a block that has an entry leaves the entry until a pass
+\* visits it; only the index removes it at once.
 EXTENDS Integers, FiniteSets
 CONSTANT RetryRefused
 Blocks == {1, 2, 3, 4}
@@ -56,7 +60,8 @@ FillStart == /\ fillPhase = "waiting"
              /\ UNCHANGED <<queue, local, remote, marked, epoch, phase, current,
                             seen, refused, restarted, fillOutcome>>
 FillReserve == /\ fillPhase = "reserve"
-               /\ queue' = [queue EXCEPT ![3] = epoch] /\ fillPhase' = "write"
+               /\ queue' = [queue EXCEPT ![3] = IF 3 \in marked THEN @ ELSE epoch]
+               /\ fillPhase' = "write"
                /\ UNCHANGED <<local, remote, marked, epoch, phase, current,
                               seen, refused, restarted, fillOutcome>>
 \* The Volume stores the fill, or drops it and stores nothing.
@@ -68,9 +73,9 @@ FillWrite == /\ fillPhase = "write"
                    /\ UNCHANGED local
              /\ UNCHANGED <<queue, remote, marked, epoch, phase, current,
                             seen, refused, restarted>>
-\* The step removes a dropped fill's reserved entry.
+\* The step removes a dropped fill's entry at the epoch it reserved under.
 FillUnqueue == /\ fillPhase = "unqueue"
-               /\ queue' = [queue EXCEPT ![3] = -1]
+               /\ queue' = [queue EXCEPT ![3] = IF @ = epoch THEN -1 ELSE @]
                /\ fillPhase' = "done" /\ fillOutcome' = "unqueued"
                /\ UNCHANGED <<local, remote, marked, epoch, phase, current,
                               seen, refused, restarted>>
@@ -103,7 +108,8 @@ Check == /\ phase = "check" /\ current \notin seen
                         restarted, fillPhase, fillOutcome>>
 Refuse == /\ phase = "refuse"
           /\ queue' = [queue EXCEPT ![current] = IF @ >= epoch THEN @
-                                                  ELSE IF RetryRefused THEN epoch ELSE -1]
+                                                  ELSE IF RetryRefused /\ current \notin marked
+                                                       THEN epoch ELSE -1]
           /\ refused' = refused \cup {current} /\ phase' = "scan"
           /\ UNCHANGED <<local, remote, marked, epoch, current, seen, restarted, fillPhase, fillOutcome>>
 Keep == /\ phase = "keep"
@@ -133,8 +139,10 @@ ClearCause == /\ phase = "idle" /\ epoch = 1 /\ (remote # Blocks \/ marked # {})
               /\ UNCHANGED <<local, epoch, phase, current, seen, refused, restarted, fillPhase, fillOutcome>>
 \* This clear used an absent read captured before the fill, not current local.
 ClearDropped == /\ 3 \in marked /\ marked' = marked \ {3}
-                /\ UNCHANGED <<queue, local, remote, epoch, phase, current, seen,
-                               refused, restarted, fillPhase, fillOutcome>>
+                /\ queue' = [queue EXCEPT ![3] = IF RetryRefused THEN epoch ELSE @]
+                /\ fillOutcome' = IF fillOutcome = "unqueued" THEN "requeued" ELSE fillOutcome
+                /\ UNCHANGED <<local, remote, epoch, phase, current, seen,
+                               refused, restarted, fillPhase>>
 Done == /\ phase = "idle" /\ epoch = 2 /\ fillPhase = "done" /\ UNCHANGED vars
 Next == Start \/ Select \/ Check \/ Refuse \/ Keep \/ Drop \/ Cleanup \/ Finish
         \/ Restart \/ ClearCause \/ ClearDropped \/ FillStart \/ FillReserve
@@ -146,11 +154,12 @@ Spec == Init /\ [][Next]_vars
         /\ WF_vars(FillQueue) /\ WF_vars(FillUnqueue)
 NoMissingCopyDropped == Blocks \ remote \subseteq local
 CallerKept == 4 \in local /\ queue[4] >= 0
-RefusedRetained == \A b \in refused \cap local : queue[b] >= 0
+RefusedRetained == \A b \in (refused \cap local) \ marked : queue[b] >= 0
 NoStrandedValue == \A b \in local \ marked : queue[b] >= 0
 \* Once the passes end, a dropped fill whose removal ran leaves no entry: a
 \* reservation the last pass could not see is gone, and an older one that
-\* pass deleted.
+\* pass deleted. A clear after the removal queues a surplus entry for the
+\* absent value, which a later pass deletes.
 DropUnqueued ==
   (phase = "idle" /\ epoch = 2 /\ fillPhase = "done" /\ fillOutcome = "unqueued")
     => queue[3] < 0
