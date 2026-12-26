@@ -6,6 +6,7 @@ const startTransfer = vi.hoisted(() => vi.fn())
 const session = vi.hoisted(() => ({ getTransferStatus, startTransfer }))
 
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
+  RootContext: { useContext: () => ({ value: null }) },
   SessionContext: { useContext: () => null },
   useSessionIndex: () => 1,
 }))
