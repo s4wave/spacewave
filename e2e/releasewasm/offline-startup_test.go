@@ -125,7 +125,7 @@ func TestGoScriptOfflineStartup(t *testing.T) {
 	if err := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Create", Exact: new(true)}).Click(); err != nil {
 		t.Fatal(err)
 	}
-	if err := page.GetByText("This repository has no commits yet.", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(browserWaitMS)}); err != nil {
+	if err := page.GetByText("No commits yet", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(browserWaitMS)}); err != nil {
 		dumpPageState(t, page)
 		t.Fatalf("create and open a Git repository on first use offline: %v", err)
 	}
