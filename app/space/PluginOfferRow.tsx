@@ -10,6 +10,8 @@ interface PluginOfferRowProps {
   // revision is the stored build revision, empty when the catalog has none.
   revision: string
   icon: ComponentType<{ className?: string }>
+  // permissionSummary describes what the plugin can access, shown beside +.
+  permissionSummary?: string
   // adding is true while this plugin's add is in flight.
   adding: boolean
   disabled: boolean
@@ -24,6 +26,7 @@ export function PluginOfferRow({
   description,
   revision,
   icon: Icon,
+  permissionSummary = 'Space access',
   adding,
   disabled,
   onAdd,
@@ -62,10 +65,10 @@ export function PluginOfferRow({
           {description}
         </span>
       </span>
-      <LuPlus
-        aria-hidden
-        className="text-foreground-alt/60 size-3.5 shrink-0"
-      />
+      <span className="text-foreground-alt/70 text-metadata flex shrink-0 items-center gap-1.5">
+        <span>{permissionSummary}</span>
+        <LuPlus aria-hidden className="size-3.5 shrink-0" />
+      </span>
     </button>
   )
 }

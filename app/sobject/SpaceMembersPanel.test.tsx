@@ -181,13 +181,13 @@ describe('SpaceMembersPanel', () => {
     const text = (testId: string) =>
       rows.map((r) => r.querySelector(`[data-testid=${testId}]`)?.textContent)
     expect(text('space-member-label')).toEqual([
-      '12D3KooWBBBBBBBBswAPozWD (you)',
+      'This device (You)',
       '12D3KooWAAAAAAAAwLmetuDw',
       '01m94pz34eqysb4tq6a5k8n3xf',
       'bob',
     ])
     expect(text('space-member-detail')).toEqual([
-      'Device without an account',
+      '12D3KooW...swAPozWD',
       'Device without an account',
       'Unnamed account, 2 devices',
       '1 device',

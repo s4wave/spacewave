@@ -210,6 +210,8 @@ function useInviteFlow(
       const resp = await session.createSpaceInvite({
         spaceId,
         role: participantRoles[state.role],
+        maxUses: 1,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       })
       dispatch({ type: 'created', resp })
     } catch (err) {
@@ -451,7 +453,7 @@ function InviteLinkTab({
             className="text-foreground-alt block text-xs select-none"
           >
             Anyone with this link can {flow.role === 'reader' ? 'view' : 'edit'}{' '}
-            {spaceName} until you remove the link in Members
+            {spaceName} once within 24 hours (or remove it earlier in Members)
           </label>
           <input
             id={inviteLinkId}

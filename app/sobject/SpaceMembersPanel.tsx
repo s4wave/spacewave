@@ -102,6 +102,8 @@ interface MemberLabel {
   name: string
   id?: string
   detail: string
+  // includesSelf is true when name already indicates the current viewer.
+  includesSelf?: boolean
 }
 
 function deviceCountText(count: number): string {
@@ -129,6 +131,13 @@ function getMemberLabel(member: SpaceParticipantInfo): MemberLabel {
       name: truncatePeerId(member.accountId),
       id: member.accountId,
       detail: `Unnamed account, ${devices}`,
+    }
+  }
+  if (member.isSelf) {
+    return {
+      name: 'This device (You)',
+      detail: peerIds[0] ? truncatePeerId(peerIds[0]) : 'Local device',
+      includesSelf: true,
     }
   }
   return {
@@ -541,7 +550,7 @@ function MemberRow(props: {
           ) : (
             <span className="truncate font-medium">{label.name}</span>
           )}
-          {props.isSelf && (
+          {props.isSelf && !label.includesSelf && (
             <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
               {' '}
               (you)

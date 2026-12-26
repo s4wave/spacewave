@@ -7,6 +7,17 @@ import type { PluginRepositoryInventory } from './plugin-repositories.js'
 
 const mocks = vi.hoisted(() => ({
   navigateSession: vi.fn(),
+  ensureDeveloperSpace: vi.fn(),
+  spacesList: [
+    {
+      entry: { ref: { providerResourceRef: { id: 'developer' } } },
+      spaceMeta: { name: 'Developer' },
+    },
+  ] as Array<{
+    entry?: { ref?: { providerResourceRef?: { id?: string } } }
+    spaceMeta?: { name?: string }
+  }> | null,
+  spaceValue: true,
   space: {
     fetchPluginRepository: vi.fn(),
     validatePluginRepository: vi.fn(),
@@ -24,10 +35,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResource: () => ({
-    value: { space: mocks.space, sharedObjectId: 'developer' },
+    value: mocks.spaceValue
+      ? { space: mocks.space, sharedObjectId: 'developer' }
+      : null,
     loading: false,
     error: null,
   }),
+}))
+
+vi.mock('@s4wave/app/system/useSystemStatus.js', () => ({
+  useWatchSpacesList: () => mocks.spacesList,
 }))
 
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
@@ -47,7 +64,11 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
 }))
 
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
-  SessionContext: { useContext: () => ({ value: null }) },
+  SessionContext: {
+    useContext: () => ({
+      value: { ensureDeveloperSpace: mocks.ensureDeveloperSpace },
+    }),
+  },
   useSessionNavigate: () => mocks.navigateSession,
 }))
 
@@ -65,6 +86,17 @@ const newer = 'bbbbbbb2222222222222222222222222222222222'
 describe('PluginRepositoriesPage', () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks.space)) mock.mockReset()
+    mocks.ensureDeveloperSpace.mockReset()
+    mocks.ensureDeveloperSpace.mockResolvedValue({
+      sharedObjectId: 'developer',
+    })
+    mocks.spacesList = [
+      {
+        entry: { ref: { providerResourceRef: { id: 'developer' } } },
+        spaceMeta: { name: 'Developer' },
+      },
+    ]
+    mocks.spaceValue = true
     mocks.space.fetchPluginRepository.mockResolvedValue({
       taskKey: 'fetch/task',
     })
@@ -263,5 +295,17 @@ describe('PluginRepositoriesPage', () => {
       milliCpu: 1000n,
       memoryBytes: 2n << 30n,
     })
+  })
+
+  it('does not create a Developer Space on mount and creates only on explicit click', () => {
+    mocks.spacesList = []
+    mocks.spaceValue = false
+    mocks.inventory = undefined
+    render(<PluginRepositoriesPage />)
+
+    expect(mocks.ensureDeveloperSpace).not.toHaveBeenCalled()
+    const btn = screen.getByRole('button', { name: 'Create Developer Space' })
+    fireEvent.click(btn)
+    expect(mocks.ensureDeveloperSpace).toHaveBeenCalledTimes(1)
   })
 })

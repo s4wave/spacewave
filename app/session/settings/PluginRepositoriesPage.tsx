@@ -22,6 +22,7 @@ import {
   SessionContext,
   useSessionNavigate,
 } from '@s4wave/web/contexts/resource-contexts.js'
+import { useWatchSpacesList } from '@s4wave/app/system/useSystemStatus.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -65,11 +66,39 @@ const BUILD_MEMORY_BYTES = 2n << 30n
  * that commit out and opens its review.
  */
 export function PluginRepositoriesPage() {
-  // Read the developer Space's Devices and repositories on each revision.
-  // Past its reconnect backoff the watch fails and keeps its last read,
-  // drawn under the error line. Only a live read claims no Devices.
   const navigate = useNavigate()
-  const { spaceResource, worldResource } = useDeveloperSpace()
+  const devSpace = useDeveloperSpace()
+  return (
+    <SettingsPage
+      icon={<LuPuzzle />}
+      title="Plugins"
+      description="Add app plugins from public GitHub repositories. Review each one before it builds on your Device."
+      onBack={() => navigate({ path: '../../' })}
+    >
+      {devSpace.needsSetup ? (
+        <DeveloperSpaceSetup
+          creating={devSpace.creating}
+          error={devSpace.createError}
+          onCreate={devSpace.createSpace}
+        />
+      ) : (
+        <PluginRepositoriesContent
+          spaceResource={devSpace.spaceResource}
+          worldResource={devSpace.worldResource}
+        />
+      )}
+    </SettingsPage>
+  )
+}
+
+/** PluginRepositoriesContent renders the mounted Developer Space inventory. */
+function PluginRepositoriesContent({
+  spaceResource,
+  worldResource,
+}: Pick<
+  ReturnType<typeof useDeveloperSpace>,
+  'spaceResource' | 'worldResource'
+>) {
   const space = spaceResource.value?.space
   const sharedObjectId = spaceResource.value?.sharedObjectId ?? ''
   const inventory = useWorldQuery(worldResource, readPluginRepositories, [])
@@ -99,12 +128,7 @@ export function PluginRepositoriesPage() {
   const loading = !inventoryContent && !failed.error
 
   return (
-    <SettingsPage
-      icon={<LuPuzzle />}
-      title="Plugins"
-      description="Add app plugins from public GitHub repositories. Review each one before it builds on your Device."
-      onBack={() => navigate({ path: '../../' })}
-    >
+    <>
       {failed.error && (
         <LoadFailure message={failed.error.message} onRetry={failed.retry} />
       )}
@@ -119,29 +143,18 @@ export function PluginRepositoriesPage() {
         onDevice={setDeviceKey}
         onAdd={(repository) => void jobs.fetchRepository('add', repository)}
       />
-      {repositories.length > 0 && (
-        <SettingsSection title="Repositories">
-          <SettingsCard>
-            <ul className="divide-foreground/6 divide-y">
-              {repositories.map((repo) => (
-                <PluginRepositoryRow
-                  key={repo.name}
-                  repository={repo}
-                  disabled={!canFetch || review.pending}
-                  onCheck={() => void jobs.fetchRepository('check', repo.name)}
-                  onReview={() => void review.open(repo.name)}
-                  onUpdate={() =>
-                    void review.open(repo.name, {
-                      from: repo.pinnedCommit,
-                      to: repo.fetchedCommit,
-                    })
-                  }
-                />
-              ))}
-            </ul>
-          </SettingsCard>
-        </SettingsSection>
-      )}
+      <RepositoriesSection
+        repositories={repositories}
+        disabled={!canFetch || review.pending}
+        onCheck={(name) => void jobs.fetchRepository('check', name)}
+        onReview={(name) => void review.open(name)}
+        onUpdate={(repo) =>
+          void review.open(repo.name, {
+            from: repo.pinnedCommit,
+            to: repo.fetchedCommit,
+          })
+        }
+      />
       <ReviewSheet
         review={review}
         repositories={repositories}
@@ -149,7 +162,7 @@ export function PluginRepositoriesPage() {
         busy={!canFetch}
         onBuild={(reviewed) => void jobs.buildRepository(reviewed)}
       />
-    </SettingsPage>
+    </>
   )
 }
 
@@ -211,6 +224,77 @@ function AddFromGitHub({
               {message}
             </p>
           )}
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+/** RepositoriesSection lists repositories tracked in the Developer Space. */
+function RepositoriesSection({
+  repositories,
+  disabled,
+  onCheck,
+  onReview,
+  onUpdate,
+}: {
+  repositories: PluginRepository[]
+  disabled: boolean
+  onCheck: (name: string) => void
+  onReview: (name: string) => void
+  onUpdate: (repo: PluginRepository) => void
+}) {
+  if (repositories.length === 0) return null
+  return (
+    <SettingsSection title="Repositories">
+      <SettingsCard>
+        <ul className="divide-foreground/6 divide-y">
+          {repositories.map((repo) => (
+            <PluginRepositoryRow
+              key={repo.name}
+              repository={repo}
+              disabled={disabled}
+              onCheck={() => onCheck(repo.name)}
+              onReview={() => onReview(repo.name)}
+              onUpdate={() => onUpdate(repo)}
+            />
+          ))}
+        </ul>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+/** DeveloperSpaceSetup asks the user before creating their Developer Space. */
+function DeveloperSpaceSetup({
+  creating,
+  error,
+  onCreate,
+}: {
+  creating: boolean
+  error: string
+  onCreate: () => Promise<void>
+}) {
+  return (
+    <SettingsSection title="Developer Space">
+      <SettingsCard>
+        <div className="space-y-3 px-3.5 py-3">
+          <p className="text-foreground-alt text-xs leading-relaxed">
+            Adding plugins from GitHub stores repositories and builds in a
+            Developer Space on your account.
+          </p>
+          {error && (
+            <p role="alert" className="text-destructive text-xs">
+              {error}
+            </p>
+          )}
+          <DashboardButton
+            icon={null}
+            disabled={creating}
+            onClick={() => void onCreate()}
+          >
+            {creating ? 'Creating Developer Space…' : 'Create Developer Space'}
+          </DashboardButton>
         </div>
       </SettingsCard>
     </SettingsSection>
@@ -318,23 +402,54 @@ function useAddDevice(
   return { opening, error, open }
 }
 
-/** useDeveloperSpace mounts the account's developer Space and its World. */
+const DEVELOPER_SPACE_NAME = 'Developer'
+
+/**
+ * useDeveloperSpace looks up the account's existing developer Space read-only
+ * on mount, and creates one only when createSpace is explicitly invoked.
+ */
 function useDeveloperSpace() {
   const sessionResource = SessionContext.useContext()
+  const spacesList = useWatchSpacesList()
+  const [createdId, setCreatedId] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
+
+  const existingId =
+    createdId ||
+    spacesList?.find((entry) => entry.spaceMeta?.name === DEVELOPER_SPACE_NAME)
+      ?.entry?.ref?.providerResourceRef?.id ||
+    ''
+
+  const createSpace = useCallback(async () => {
+    const session = sessionResource.value
+    if (!session || creating) return
+    setCreating(true)
+    setCreateError('')
+    try {
+      const { sharedObjectId } = await session.ensureDeveloperSpace()
+      if (sharedObjectId) setCreatedId(sharedObjectId)
+    } catch (err) {
+      setCreateError(
+        err instanceof Error ? err.message : 'Could not create Developer Space',
+      )
+    } finally {
+      setCreating(false)
+    }
+  }, [sessionResource.value, creating])
+
   const spaceResource = useResource(
     sessionResource,
     async (session, signal, cleanup) => {
-      // Find or create the developer Space, then mount its body.
-      if (!session) return null
-      const { sharedObjectId } = await session.ensureDeveloperSpace(signal)
+      if (!session || !existingId) return null
       const so = cleanup(
-        await session.mountSharedObject({ sharedObjectId }, signal),
+        await session.mountSharedObject({ sharedObjectId: existingId }, signal),
       )
       const body = cleanup(await so.mountSharedObjectBody({}, signal))
       const space = cleanup(new Space(body.resourceRef.createRef(body.id)))
-      return { space, sharedObjectId: sharedObjectId ?? '' }
+      return { space, sharedObjectId: existingId }
     },
-    [],
+    [existingId],
   )
   const worldResource = useResource(
     spaceResource,
@@ -344,7 +459,15 @@ function useDeveloperSpace() {
         : null,
     [],
   )
-  return { spaceResource, worldResource }
+  const needsSetup = spacesList !== null && !existingId && !spaceResource.value
+  return {
+    spaceResource,
+    worldResource,
+    needsSetup,
+    creating,
+    createError,
+    createSpace,
+  }
 }
 
 /**

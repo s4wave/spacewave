@@ -215,12 +215,14 @@ describe('AddUserDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
     expect(
       await screen.findByLabelText(
-        'Anyone with this link can view Launch Space until you remove the link in Members',
+        'Anyone with this link can view Launch Space once within 24 hours (or remove it earlier in Members)',
       ),
     ).toBeDefined()
     expect(createSpaceInvite).toHaveBeenCalledWith({
       spaceId: 'space-1',
       role: SOParticipantRole.SOParticipantRole_READER,
+      maxUses: 1,
+      expiresAt: expect.any(Date),
     })
 
     // Choosing edit takes the view link away.
