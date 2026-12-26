@@ -31,6 +31,9 @@ type changes struct {
 	// armed is the root cursor that calls back, or nil when the next request has
 	// to register.
 	armed unixfs.FSCursor
+	// closed stops arming and tells any armed callback to unregister on the next
+	// change of the borrowed root cursor.
+	closed bool
 }
 
 // newChanges returns the change count of the tree at root.
@@ -41,11 +44,11 @@ func newChanges(root *unixfs.FSHandle) *changes {
 // arm registers the change callback on the served root unless it is already
 // registered, and returns the epoch.
 func (c *changes) arm(ctx context.Context) (uint64, error) {
-	// Return at once while the callback is registered.
+	// Return at once while the callback is registered or the server is closed.
 	c.mtx.Lock()
-	epoch, armed := atomic.LoadUint64(c.word), c.armed != nil
+	epoch, armed, closed := atomic.LoadUint64(c.word), c.armed != nil, c.closed
 	c.mtx.Unlock()
-	if armed {
+	if armed || closed {
 		return epoch, nil
 	}
 
@@ -54,9 +57,16 @@ func (c *changes) arm(ctx context.Context) (uint64, error) {
 		// The callback runs at once when the cursor was released meanwhile.
 		released := false
 		cursor.AddChangeCb(func(ch *unixfs.FSCursorChange) bool {
-			// Raise the epoch while the cursor still holds back readers.
+			// Drop the subscription once closed; otherwise raise the epoch while the
+			// cursor still holds back readers.
 			c.mtx.Lock()
 			defer c.mtx.Unlock()
+			if c.closed {
+				if c.armed == cursor {
+					c.armed = nil
+				}
+				return false
+			}
 			atomic.AddUint64(c.word, 1)
 			if ch != nil && !ch.Released {
 				return true
@@ -68,9 +78,13 @@ func (c *changes) arm(ctx context.Context) (uint64, error) {
 			return false
 		})
 
-		// Count it as registered unless it already ran.
+		// Count it as registered unless it already ran or the server closed.
 		c.mtx.Lock()
 		defer c.mtx.Unlock()
+		if c.closed {
+			epoch = atomic.LoadUint64(c.word)
+			return nil
+		}
 		if released {
 			return unixfs_errors.ErrReleased
 		}
@@ -78,6 +92,15 @@ func (c *changes) arm(ctx context.Context) (uint64, error) {
 		return nil
 	})
 	return epoch, err
+}
+
+// close stops arming new callbacks and lets any armed callback unregister on
+// the next change of the borrowed root cursor.
+func (c *changes) close() {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	c.closed = true
+	c.armed = nil
 }
 
 // current returns the epoch.

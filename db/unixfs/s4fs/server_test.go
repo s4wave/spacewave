@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-git/go-billy/v6/osfs"
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 )
@@ -173,5 +174,82 @@ func TestS4FSServerReadWriteAndFsync(t *testing.T) {
 	lookupResp := srv.Handle(ctx, Request{ID: 10, Gen: gen, Op: OpLookup, Inode: mkdirResp.Inode, Name: "log.txt"})
 	if lookupResp.Err != ErrNOENT {
 		t.Fatalf("expected ErrNOENT after unlink, got %+v", lookupResp)
+	}
+}
+
+// TestServerRenameDirToSelfKeepsInodeAndChildren verifies that renaming a
+// non-empty directory to itself through OpRename keeps its inode number and
+// descendant entries intact.
+func TestServerRenameDirToSelfKeepsInodeAndChildren(t *testing.T) {
+	ctx := t.Context()
+	srv, err := NewServer(unixfs_billy.NewBillyFSCursor(osfs.New(t.TempDir()), ""), 2)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	gen := srv.Generation()
+
+	// Create a non-empty directory and verify its child file.
+	dirResp := srv.Handle(ctx, Request{ID: 1, Gen: gen, Op: OpMkdir, Inode: RootInode, Name: "full", Mode: 0o755})
+	if dirResp.Err != ErrOK || dirResp.Inode <= RootInode {
+		t.Fatalf("mkdir failed: %+v", dirResp)
+	}
+	fileResp := srv.Handle(ctx, Request{ID: 2, Gen: gen, Op: OpCreate, Inode: dirResp.Inode, Name: "keep.txt", Mode: 0o644})
+	if fileResp.Err != ErrOK || fileResp.Inode <= dirResp.Inode {
+		t.Fatalf("create failed: %+v", fileResp)
+	}
+	writeResp := srv.Handle(ctx, Request{ID: 3, Gen: gen, Op: OpWritePage, Inode: fileResp.Inode, Offset: 0, Data: []byte("kept")})
+	if writeResp.Err != ErrOK {
+		t.Fatalf("write failed: %+v", writeResp)
+	}
+
+	// Rename the non-empty directory to itself and verify its inode and child survive.
+	renameResp := srv.Handle(ctx, Request{ID: 4, Gen: gen, Op: OpRename, Inode: RootInode, Name: "full", Offset: int64(RootInode), Data: []byte("full")})
+	if renameResp.Err != ErrOK {
+		t.Fatalf("rename dir to itself failed: %+v", renameResp)
+	}
+	statResp := srv.Handle(ctx, Request{ID: 5, Gen: gen, Op: OpGetAttr, Inode: dirResp.Inode})
+	if statResp.Err != ErrOK {
+		t.Fatalf("getattr after self-rename failed: %+v", statResp)
+	}
+	lookupResp := srv.Handle(ctx, Request{ID: 6, Gen: gen, Op: OpLookup, Inode: dirResp.Inode, Name: "keep.txt"})
+	if lookupResp.Err != ErrOK || lookupResp.Inode != fileResp.Inode {
+		t.Fatalf("child lookup after self-rename = %+v, want inode %d", lookupResp, fileResp.Inode)
+	}
+	readResp := srv.Handle(ctx, Request{ID: 7, Gen: gen, Op: OpReadPage, Inode: fileResp.Inode, Offset: 0, Size: 16})
+	if readResp.Err != ErrOK || string(readResp.Data) != "kept" {
+		t.Fatalf("child read after self-rename = %+v", readResp)
+	}
+}
+
+// TestServerCloseDisarmsRootChangeCallback verifies that closing a Server
+// disarms the change callback registered on a borrowed root FSHandle so later
+// tree mutations do not advance the closed server epoch.
+func TestServerCloseDisarmsRootChangeCallback(t *testing.T) {
+	ctx := t.Context()
+	root, err := unixfs.NewFSHandle(unixfs_billy.NewBillyFSCursor(osfs.New(t.TempDir()), ""))
+	if err != nil {
+		t.Fatalf("NewFSHandle: %v", err)
+	}
+	defer root.Release()
+
+	// Arm the change callback via a lookup, then close the server.
+	srv, err := NewServerFromHandle(root, 2)
+	if err != nil {
+		t.Fatalf("NewServerFromHandle: %v", err)
+	}
+	_ = srv.Handle(ctx, Request{ID: 1, Gen: srv.Generation(), Op: OpLookup, Inode: RootInode, Name: "missing"})
+	before := srv.changes.current()
+	srv.Close()
+
+	// Mutate the borrowed root twice; the closed server epoch must stay unchanged.
+	if err := root.Mknod(ctx, true, []string{"after-1"}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now()); err != nil {
+		t.Fatalf("Mknod after-1: %v", err)
+	}
+	if err := root.Mknod(ctx, true, []string{"after-2"}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now()); err != nil {
+		t.Fatalf("Mknod after-2: %v", err)
+	}
+	if after := srv.changes.current(); after != before {
+		t.Fatalf("closed server epoch changed from %d to %d", before, after)
 	}
 }

@@ -269,6 +269,11 @@ func (t *inodeTable) removeLocked(key childKey) *unixfs.FSHandle {
 // rename moves the entry at from to to, replacing any entry there. The entry
 // and everything below it keep their numbers.
 func (t *inodeTable) rename(from, to childKey) {
+	// Renaming an entry to itself keeps its inode and handle intact.
+	if from == to {
+		return
+	}
+
 	// Forget the replaced entry and move the renamed one.
 	t.mtx.Lock()
 	replaced := t.removeLocked(to)

@@ -139,6 +139,7 @@ func (s *Server) SyncGeneration(gen uint64) {
 // Close releases the child handles, which stores their buffered writes. The
 // caller keeps the root handle.
 func (s *Server) Close() {
+	s.changes.close()
 	s.inodes.close(func(h *unixfs.FSHandle) {
 		defer s.begin()()
 		h.Release()
