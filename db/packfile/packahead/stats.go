@@ -30,7 +30,7 @@ func (l *Log) GetStats() Stats {
 		s.LocalBytes = l.localBytes + l.open.written
 
 		// Read the Log's counters.
-		s.Entries, s.Syncs, s.SyncFailures, s.MaintainError = len(l.table), l.syncs, l.syncFailures, l.maintErr
+		s.Entries, s.Syncs, s.SyncFailures, s.MaintainError = l.table.Len(), l.syncs, l.syncFailures, l.maintErr
 	})
 	return s
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/packfile"
+	"github.com/s4wave/spacewave/db/packfile/packahead/packtable"
 )
 
 // Evict unlinks finalized pack seq and forgets its values, so reads of them
@@ -81,7 +82,7 @@ func (l *Log) EvictTo(ctx context.Context, seq uint64, handoff Handoff) (EvictRe
 func (l *Log) handOff(ctx context.Context, p *pack, index []*kvfile.IndexEntry, handoff Handoff) EvictResult {
 	// Choose every value the pack still locates.
 	var res EvictResult
-	values := l.locatedValues(p, index, func(location) bool { return true })
+	values := l.locatedValues(p, index, func(packtable.Location) bool { return true })
 
 	// Read them in order and hand them off one batch at a time. Each batch is
 	// a fresh slice, since handoff may keep it.
@@ -105,12 +106,12 @@ func (l *Log) handOff(ctx context.Context, p *pack, index []*kvfile.IndexEntry, 
 
 	// Read each value, flushing a batch once it reaches carryBatchBytes.
 	for _, v := range values {
-		value := make([]byte, v.loc.size())
-		if err := readAtFull(p.f, value, int64(v.loc.off)); err != nil {
+		value := make([]byte, v.loc.Size)
+		if err := readAtFull(p.f, value, int64(v.loc.Offset)); err != nil {
 			res.HandoffErr = errors.Wrapf(err, "read pack %s", seqText(p.seq))
 			return res
 		}
-		batch = append(batch, EvictedValue{Block: Block{Key: v.key, Value: value}, Read: v.loc.read()})
+		batch = append(batch, EvictedValue{Block: Block{Key: v.key, Value: value}, Read: v.loc.Read})
 		if batchBytes += len(value); batchBytes >= carryBatchBytes {
 			if err := flush(); err != nil {
 				res.HandoffErr = err
@@ -129,21 +130,21 @@ type locatedValue struct {
 	// key is the value's pack index key.
 	key []byte
 	// loc is the value's location in the pack.
-	loc location
+	loc packtable.Location
 }
 
 // locatedValues returns the values of index that claimed pack p still
 // locates, that GC has not removed and that keep accepts, in offset order.
 // It holds the lock for one batch of index entries at a time, and calls keep
 // under it, in index order.
-func (l *Log) locatedValues(p *pack, index []*kvfile.IndexEntry, keep func(location) bool) []locatedValue {
+func (l *Log) locatedValues(p *pack, index []*kvfile.IndexEntry, keep func(packtable.Location) bool) []locatedValue {
 	// Select one batch of index entries per lock hold.
 	var values []locatedValue
 	for batch := range slices.Chunk(index, locationBatchSize) {
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			for _, e := range batch {
 				t := tailOf(e.GetKey())
-				loc, ok := l.table[t]
+				loc, ok := l.table.Get(t)
 				if ok && l.packOf(loc) == p && p.removed[t] == nil && keep(loc) {
 					values = append(values, locatedValue{key: e.GetKey(), loc: loc})
 				}
@@ -152,7 +153,7 @@ func (l *Log) locatedValues(p *pack, index []*kvfile.IndexEntry, keep func(locat
 	}
 
 	// Order them by offset, for sequential reads of the pack.
-	slices.SortFunc(values, func(a, b locatedValue) int { return cmp.Compare(a.loc.off, b.loc.off) })
+	slices.SortFunc(values, func(a, b locatedValue) int { return cmp.Compare(a.loc.Offset, b.loc.Offset) })
 	return values
 }
 
@@ -177,11 +178,11 @@ func (l *Log) EvictCarry(ctx context.Context, seq uint64, carryBytes int64) (int
 
 	// Choose the read values the pack still locates and GC has not removed,
 	// in offset order, within the carry budget.
-	carry := l.locatedValues(p, index, func(loc location) bool {
-		if !loc.read() || int64(loc.size()) > carryBytes {
+	carry := l.locatedValues(p, index, func(loc packtable.Location) bool {
+		if !loc.Read || int64(loc.Size) > carryBytes {
 			return false
 		}
-		carryBytes -= int64(loc.size())
+		carryBytes -= int64(loc.Size)
 		return true
 	})
 
@@ -197,8 +198,8 @@ func (l *Log) EvictCarry(ctx context.Context, seq uint64, carryBytes int64) (int
 		return err
 	}
 	for _, c := range carry {
-		value := make([]byte, c.loc.size())
-		if err := readAtFull(p.f, value, int64(c.loc.off)); err != nil {
+		value := make([]byte, c.loc.Size)
+		if err := readAtFull(p.f, value, int64(c.loc.Offset)); err != nil {
 			return 0, errors.Wrapf(err, "read pack %s", seqText(seq))
 		}
 		batch = append(batch, Block{Key: c.key, Value: value})
@@ -291,8 +292,8 @@ func (l *Log) unlink(p *pack, index []*kvfile.IndexEntry) error {
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			for _, e := range batch {
 				tail := tailOf(e.GetKey())
-				if loc, ok := l.table[tail]; ok && l.packOf(loc) == p {
-					delete(l.table, tail)
+				if loc, ok := l.table.Get(tail); ok && l.packOf(loc) == p {
+					l.table.Delete(tail)
 				}
 			}
 		})
@@ -359,16 +360,16 @@ func (l *Log) MarkUploaded(seq uint64) {
 // deferredRemoval is a location to forget once the pack has a remote copy.
 type deferredRemoval struct {
 	// tail identifies the location in the log's table.
-	tail keyTail
+	tail packtable.Key
 	// stripe is the decoded read fence for that location.
 	stripe block.BlockRemovalStripe
 }
 
 // deferRemoval queues the location under tail once. The caller holds bcast.
-func (p *pack) deferRemoval(tail keyTail, stripe block.BlockRemovalStripe) {
+func (p *pack) deferRemoval(tail packtable.Key, stripe block.BlockRemovalStripe) {
 	// Index the queue so a later put can revive the location in fixed work.
 	if p.removed == nil {
-		p.removed = make(map[keyTail]*list.Element)
+		p.removed = make(map[packtable.Key]*list.Element)
 	}
 	if p.removed[tail] == nil {
 		p.removed[tail] = p.removals.PushBack(deferredRemoval{tail: tail, stripe: stripe})
@@ -376,7 +377,7 @@ func (p *pack) deferRemoval(tail keyTail, stripe block.BlockRemovalStripe) {
 }
 
 // revive cancels a deferred removal. The caller holds bcast.
-func (p *pack) revive(tail keyTail) {
+func (p *pack) revive(tail packtable.Key) {
 	// Remove the same record from its index and queue.
 	if e := p.removed[tail]; e != nil {
 		delete(p.removed, tail)
@@ -396,8 +397,8 @@ func (l *Log) dropRemovedLocked(p *pack) {
 	var removals block.BlockRemovalBatch
 	for range min(locationBatchSize, p.removals.Len()) {
 		e := p.removals.Front().Value.(deferredRemoval)
-		if loc, ok := l.table[e.tail]; ok && l.packOf(loc) == p {
-			delete(l.table, e.tail)
+		if loc, ok := l.table.Get(e.tail); ok && l.packOf(loc) == p {
+			l.table.Delete(e.tail)
 			removals.Add(e.stripe)
 		}
 		p.revive(e.tail)

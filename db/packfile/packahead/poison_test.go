@@ -15,6 +15,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/packfile"
+	"github.com/s4wave/spacewave/db/packfile/packahead/packtable"
 )
 
 // failingSync is a SyncData that fails the sync numbered fail, counting from
@@ -584,13 +585,13 @@ func checkRecoveryKeepsAcknowledgedBatches(t *testing.T, damage, recovery string
 	}
 
 	// Damage the middle batch on disk. The other batches remain intact.
-	var loc location
+	var loc packtable.Location
 	var locPack *pack
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		loc = l.table[tailOf(bad.Key)]
+		loc, _ = l.table.Get(tailOf(bad.Key))
 		locPack = l.packOf(loc)
 	})
-	at, replacement := int64(loc.off), ^bad.Value[0]
+	at, replacement := int64(loc.Offset), ^bad.Value[0]
 	if damage == "header" {
 		at, replacement = int64(recordLen([]Block{prefix})+len(prefix.Value)), 0
 	}

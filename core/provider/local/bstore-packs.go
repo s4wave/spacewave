@@ -101,7 +101,12 @@ func (t *bstoreTracker) openPacks(ctx context.Context, le *logrus.Entry, local b
 	// Divert a listed store, and upload the packs paced as the queued writes
 	// are.
 	divert := slices.Contains(conf.DivertStoreIDs, t.id)
-	le.WithField("divert", divert).WithField("pack-dir", dir).Info("opened packahead")
+	opened := log.GetOpenStats()
+	le.WithField("divert", divert).WithField("pack-dir", dir).
+		WithField("packs", opened.Packs).WithField("entries", opened.Entries).
+		WithField("load", opened.Load.Round(time.Millisecond).String()).
+		WithField("recover", opened.Recover.Round(time.Millisecond).String()).
+		Info("opened packahead")
 	return &storePacks{
 		log:    log,
 		packed: block_store_writeback.NewPackedStore(log, local, divert),
