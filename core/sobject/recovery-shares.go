@@ -58,6 +58,9 @@ func ConfirmSORecoveryShares(
 	if !res.GetSuccess() {
 		return false, nil
 	}
+	if err := checkRecoveryCodes(sharedObjectID, env, codes, res); err != nil {
+		return false, err
+	}
 
 	// Stop when the config already holds the envelope.
 	state, err := host.GetHostState(ctx)
@@ -121,8 +124,37 @@ func checkNewRecoveryEnvelope(env *SOQuorumRecoveryEnvelope) error {
 	}
 	if sealed.GetEnvelopeId() != env.GetEnvelopeId() ||
 		sealed.GetThreshold() != env.GetThreshold() ||
-		len(sealed.GetKeypairs()) != int(env.GetTotalShares()) {
+		len(sealed.GetKeypairs()) != int(env.GetTotalShares()) ||
+		len(sealed.GetGrants()) != int(env.GetTotalShares()) {
 		return errors.New("recovery envelope fields differ from the sealed envelope")
+	}
+	return nil
+}
+
+// checkRecoveryCodes checks that codes, which opened env with the result res,
+// each hold one share, so that nobody opens env with fewer codes than its
+// threshold says. The shares of a code that is not in codes stay sealed, and go
+// unchecked.
+func checkRecoveryCodes(
+	sharedObjectID string,
+	env *SOQuorumRecoveryEnvelope,
+	codes []string,
+	res *envelope.EnvelopeUnlockResult,
+) error {
+	// Require as many grants as the threshold needs shares.
+	if len(res.GetUnlockedGrantIndexes()) < int(env.GetThreshold()+1) {
+		return errors.New("recovery envelope opens with fewer grants than its threshold")
+	}
+
+	// Open the envelope with each code alone.
+	for _, code := range codes {
+		_, alone, err := UnlockSOQuorumRecoveryEnvelope(sharedObjectID, env, []string{code})
+		if err != nil {
+			return err
+		}
+		if alone.GetSharesAvailable() > 1 {
+			return errors.New("one recovery code holds more than one share")
+		}
 	}
 	return nil
 }

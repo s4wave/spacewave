@@ -3,14 +3,19 @@ package sobject
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pkg/errors"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/envelope"
+	"github.com/s4wave/spacewave/net/keypem"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -194,6 +199,102 @@ func TestRecoverySharesHandout(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestConfirmRefusesCodeWithTwoShares checks that ConfirmSORecoveryShares
+// refuses an envelope that one code opens while its fields ask for two.
+func TestConfirmRefusesCodeWithTwoShares(t *testing.T) {
+	// Host a Space with no envelope.
+	ctx := t.Context()
+	owner := mustPrivKeys(t, createMockPeers(t, 1))[0]
+	state, genesis, err := BuildGenesisSOState(nil, testStepFactorySet(), mockSharedObjectID, owner, []byte("initial"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGroupHost(ctx, state)
+	g.changes = []*SOConfigChange{genesis}
+
+	// Seal the material with each layout of shares and keys.
+	grant := func(shares uint32, keys ...uint32) *envelope.EnvelopeGrantConfig {
+		return &envelope.EnvelopeGrantConfig{ShareCount: shares, KeypairIndexes: keys}
+	}
+	for name, tc := range map[string]struct {
+		grants []*envelope.EnvelopeGrantConfig
+		typed  int
+		want   string
+	}{
+		"two grants for three codes":       {[]*envelope.EnvelopeGrantConfig{grant(1, 0), grant(1, 1, 2)}, 2, "fields differ"},
+		"two shares in the only grant":     {[]*envelope.EnvelopeGrantConfig{grant(2, 0), grant(1, 1), grant(1, 2)}, 1, "fewer grants"},
+		"two shares in one of two grants":  {[]*envelope.EnvelopeGrantConfig{grant(2, 0), grant(1, 1), grant(1, 2)}, 2, "more than one share"},
+		"one code opens two grants":        {[]*envelope.EnvelopeGrantConfig{grant(1, 0), grant(1, 0, 1), grant(1, 2)}, 1, "more than one share"},
+		"one share for each code is valid": {[]*envelope.EnvelopeGrantConfig{grant(1, 0), grant(1, 1), grant(1, 2)}, 2, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The valid layout shows that nothing else is wrong with the others.
+			env, codes := sealRecoveryLayout(t, tc.grants)
+			accepted, err := ConfirmSORecoveryShares(ctx, g.host, env, codes[:tc.typed], owner)
+			if tc.want == "" {
+				if err != nil || !accepted {
+					t.Fatalf("accepted %v, %v", accepted, err)
+				}
+				return
+			}
+			if err == nil || accepted || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("accepted %v, %v, want %q", accepted, err, tc.want)
+			}
+			if g.ctr.GetValue().GetConfig().GetQuorumRecovery().GetEnvelopeId() == env.GetEnvelopeId() {
+				t.Fatal("the Space uses the refused envelope")
+			}
+		})
+	}
+}
+
+// sealRecoveryLayout seals recovery material for three codes with the shares
+// laid out as grants, behind fields that claim the default sharing.
+func sealRecoveryLayout(t *testing.T, grants []*envelope.EnvelopeGrantConfig) (*SOQuorumRecoveryEnvelope, []string) {
+	// Make the recovery key.
+	t.Helper()
+	recovery := mustPrivKeys(t, createMockPeers(t, 1))[0]
+	recoveryID, err := peer.IDFromPrivateKey(recovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryPem, err := keypem.MarshalPrivKeyPem(recovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	material, err := (&SOQuorumRecoveryMaterial{SharedObjectId: mockSharedObjectID, RecoveryPrivKeyPem: recoveryPem}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the codes.
+	var pubs []crypto.PubKey
+	var codes []string
+	for _, key := range mustPrivKeys(t, createMockPeers(t, 3)) {
+		raw, err := crypto.MarshalPrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pubs = append(pubs, key.GetPublic())
+		codes = append(codes, quorumRecoverySharePrefix+base64.RawURLEncoding.EncodeToString(raw))
+	}
+
+	// Seal the material.
+	sealed, err := envelope.BuildEnvelope(rand.Reader, soQuorumRecoveryEnvelopeContext, material, pubs, &envelope.EnvelopeConfig{
+		Threshold: DefaultQuorumRecoveryThreshold, GrantConfigs: grants,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := sealed.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &SOQuorumRecoveryEnvelope{
+		RecoveryPeerId: recoveryID.String(), EnvelopeId: sealed.GetEnvelopeId(), EnvelopeData: data,
+		Threshold: DefaultQuorumRecoveryThreshold, TotalShares: DefaultQuorumRecoveryTotalShares,
+	}, codes
 }
 
 // TestRecoverySharesAwaitGroup checks that under group control confirmed shares
