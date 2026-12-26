@@ -4,6 +4,7 @@ package web_pkg
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -301,7 +302,8 @@ func normalizeResolvedExport(resolved string) (string, bool) {
 }
 
 // resolveSubpathEntrypoints resolves a subpath specifier (like ".", "./object")
-// to one or more file paths relative to pkgRoot.
+// to one or more file paths relative to pkgRoot. The paths become import
+// specifiers and URLs, so they use forward slashes on every platform.
 //
 // Resolution order:
 //  1. Direct file match (with extensions): "./foo" -> "foo.ts"
@@ -349,7 +351,7 @@ func resolveSubpathEntrypoints(pkgRoot, subpath string) ([]string, error) {
 	// Include the directory index first so package-barrel imports keep their
 	// stable root while direct subpath imports from the same directory are served.
 	for _, idx := range indexFiles {
-		candidate := filepath.Join(dir, idx)
+		candidate := path.Join(dir, idx)
 		if fileExists(filepath.Join(pkgRoot, candidate)) {
 			addFile(candidate)
 			break
@@ -371,7 +373,7 @@ func resolveSubpathEntrypoints(pkgRoot, subpath string) ([]string, error) {
 			if !isBundleableEntrypointFile(entry.Name()) {
 				continue
 			}
-			addFile(filepath.Join(dir, entry.Name()))
+			addFile(path.Join(dir, entry.Name()))
 		}
 	}
 
