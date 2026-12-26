@@ -207,6 +207,41 @@ func (o *ObjectRef) SwitchTransformConf(conf *transform.Config) (*ObjectRef, err
 	return out, nil
 }
 
+// WithEarlierTransformConf returns a copy of the head ref o that also reads
+// blocks encoded with conf, listed under the next unused id, and still writes
+// under its own conf. It returns o itself when o already lists conf. It reads
+// and writes no block.
+func (o *ObjectRef) WithEarlierTransformConf(conf *transform.Config) (*ObjectRef, error) {
+	// A conf block cannot stand beside earlier confs of this ref.
+	if !o.GetTransformConfRef().GetEmpty() {
+		return nil, errors.New("add earlier transform conf: ref names its conf by block")
+	}
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+	if o.ListsTransformConf(conf) {
+		return o, nil
+	}
+
+	// Name the current conf, then list conf one above every id in use.
+	out := o.Clone()
+	out.TransformConfId = max(out.GetTransformConfId(), 1)
+	id := out.GetTransformConfId() + 1
+	if n := len(out.EarlierTransformConfs); n != 0 {
+		id = max(id, out.EarlierTransformConfs[n-1].GetId()+1)
+	}
+	out.EarlierTransformConfs = append(out.EarlierTransformConfs, &transform.EarlierConfig{Id: id, Conf: conf.Clone()})
+	return out, nil
+}
+
+// ListsTransformConf reports whether conf is the ref's inline transform conf or
+// one of its earlier ones.
+func (o *ObjectRef) ListsTransformConf(conf *transform.Config) bool {
+	return o.GetTransformConf().EqualVT(conf) || slices.ContainsFunc(o.GetEarlierTransformConfs(), func(ec *transform.EarlierConfig) bool {
+		return ec.GetConf().EqualVT(conf)
+	})
+}
+
 // RemapRefTransformIDs sets the transform id of each ref of o that reads
 // under the confs of the block holding o, when the ref's id is from, to the
 // id to. The conf block ref always does. The root ref does unless o names its

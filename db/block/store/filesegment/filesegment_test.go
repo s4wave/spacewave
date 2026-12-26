@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/config"
+	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
@@ -19,6 +21,7 @@ import (
 	block_store_testing "github.com/s4wave/spacewave/db/block/store/test"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
+	"github.com/s4wave/spacewave/db/bucket"
 	kvtx_kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/db/util/blockenc"
@@ -400,5 +403,73 @@ func BenchmarkLink(b *testing.B) {
 		if _, err := LinkFile(ctx, newIndex(), path, nil, xfrm, 0, nil); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// TestLinkedFileReadsAfterTransformSwitch checks that a file linked before its
+// Space switched its transform still reads through the store, that the switch
+// drops none of its ranges, and that bytes changed under an unchanged stat are
+// still a miss.
+func TestLinkedFileReadsAfterTransformSwitch(t *testing.T) {
+	// Link a file under the first transform.
+	ctx := t.Context()
+	conf := func(seed byte) *block_transform.Config {
+		c, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{BlockEnc: blockenc.DefaultBlockEnc, Key: bytes.Repeat([]byte{seed}, 32)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	sfs := block_transform.NewStepFactorySet()
+	sfs.AddStepFactory(transform_blockenc.NewStepFactory())
+	head := &bucket.ObjectRef{TransformConf: conf(1)}
+	before, err := block_transform.NewTransformerForHead(controller.ConstructOpts{}, sfs, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "linked.bin")
+	writeRandom(t, path, 2<<20, 9)
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := newIndex()
+	fss := newStore(idx, before)
+	b, err := LinkFile(ctx, idx, path, nil, before, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch twice, then read every chunk.
+	for _, seed := range []byte{2, 3} {
+		if head, err = head.SwitchTransformConf(conf(seed)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := block_transform.NewTransformerForHead(controller.ConstructOpts{}, sfs, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fss.SetTransformer(after)
+	for i, chunk := range b.GetChunkIndex().GetChunks() {
+		data, found, err := fss.GetBlock(ctx, chunk.GetDataRef())
+		if err != nil || !found || chunk.GetDataRef().VerifyData(data, false) != nil {
+			t.Fatalf("chunk %d after the switch: found %v, %v", i, found, err)
+		}
+	}
+	if n := fss.HashMisses.Load(); n != 0 {
+		t.Fatalf("%d hash misses after the switch", n)
+	}
+
+	// Change the bytes under the same stat.
+	writeRandom(t, path, 2<<20, 10)
+	if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := fss.GetBlock(ctx, b.GetChunkIndex().GetChunks()[0].GetDataRef()); err != nil || found {
+		t.Fatalf("changed bytes read as the block: found %v, %v", found, err)
+	}
+	if n := fss.HashMisses.Load(); n != 1 {
+		t.Fatalf("%d hash misses for changed bytes, want 1", n)
 	}
 }

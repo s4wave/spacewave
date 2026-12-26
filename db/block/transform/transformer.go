@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -334,7 +335,45 @@ func (t *Transformer) DecodeBlock(data []byte) ([]byte, error) {
 
 // DecodeBlockWithAlloc decodes the block in reverse step order, supplying
 // alloc to any step that supports caller-provided output buffers.
+//
+// A transformer of a head with earlier confs tries the head's other confs,
+// newest first, when its own does not decode the block. A ref can name a block
+// of another conf without a mark: its writer built the block and the ref under
+// the conf its head had then, and the head switched before the ref landed. Only
+// confs that authenticate take part, so a block never decodes under a conf that
+// did not encode it. A block of this conf costs nothing more; one of another
+// conf costs one refused authentication per conf tried.
 func (t *Transformer) DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error) {
+	out, err := t.decodeSteps(data, alloc)
+	if err == nil || t.set == nil || !t.Authenticates() {
+		return out, err
+	}
+	if out, ok := t.set.decodeOther(t.id, data, alloc); ok {
+		return out, nil
+	}
+	return nil, err
+}
+
+// decodeOther decodes data under the newest conf other than id that
+// authenticates it, and reports whether one did.
+func (s *transformerSet) decodeOther(id uint32, data []byte, alloc func(int) []byte) ([]byte, bool) {
+	for _, other := range slices.Backward(slices.Sorted(maps.Keys(s.members))) {
+		if other == id {
+			continue
+		}
+		xfrm, err := s.member(other, s.members[other])
+		if err != nil || !xfrm.Authenticates() {
+			continue
+		}
+		if out, err := xfrm.decodeSteps(data, alloc); err == nil {
+			return out, true
+		}
+	}
+	return nil, false
+}
+
+// decodeSteps decodes the block with this transformer's own conf alone.
+func (t *Transformer) decodeSteps(data []byte, alloc func(int) []byte) ([]byte, error) {
 	// Leave untransformed data untouched when no decode steps exist.
 	if len(t.steps) == 0 {
 		return data, nil

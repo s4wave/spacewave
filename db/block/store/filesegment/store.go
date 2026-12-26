@@ -282,7 +282,10 @@ func (s *Store) dropStale(ctx context.Context, path string) {
 }
 
 // regenerate reads seg, encodes it with xfrm, and checks it against ref. A
-// range whose bytes changed under an unchanged stat drops its path.
+// range that does not match may have been linked before the Space switched its
+// transform, so it is encoded with each other conf of the Space too. A range
+// that matches none, whose bytes changed under an unchanged stat, drops its
+// path.
 func (s *Store) regenerate(ctx context.Context, xfrm *transformer, ref *block.BlockRef, seg *Segment) ([]byte, bool, error) {
 	// A missing file is a miss.
 	f, err := os.Open(seg.GetPath())
@@ -313,24 +316,35 @@ func (s *Store) regenerate(ctx context.Context, xfrm *transformer, ref *block.Bl
 		s.bufs.Put(bp)
 		return nil, false, err
 	}
-	enc, err := xfrm.EncodeBlock(buf)
+	confs, err := block.HeadTransformers(xfrm.Transformer)
 	if err != nil {
 		s.bufs.Put(bp)
 		return nil, false, err
 	}
-	if len(enc) == 0 || &enc[0] != &buf[0] {
-		s.bufs.Put(bp)
+	for _, conf := range confs {
+		// Encode the range under this conf.
+		enc, err := conf.EncodeBlock(buf)
+		if err != nil {
+			s.bufs.Put(bp)
+			return nil, false, err
+		}
+		if ref.VerifyData(enc, false) != nil {
+			continue
+		}
+
+		// Return the block, keeping the buffer when the encode returned it.
+		if len(enc) == 0 || &enc[0] != &buf[0] {
+			s.bufs.Put(bp)
+		}
+		s.Hits.Add(1)
+		return enc, true, nil
 	}
 
-	// Verify the bytes. A mismatch means the bytes changed under an
-	// unchanged stat.
-	if ref.VerifyData(enc, false) != nil {
-		s.HashMisses.Add(1)
-		s.dropStale(ctx, seg.GetPath())
-		return nil, false, nil
-	}
-	s.Hits.Add(1)
-	return enc, true, nil
+	// No conf gives the block: the bytes changed under an unchanged stat.
+	s.bufs.Put(bp)
+	s.HashMisses.Add(1)
+	s.dropStale(ctx, seg.GetPath())
+	return nil, false, nil
 }
 
 // getBuf returns a pooled buffer of length n.
