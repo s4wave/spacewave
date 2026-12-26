@@ -1,6 +1,7 @@
 package http_range_http
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"strconv"
@@ -15,6 +16,10 @@ import (
 type HttpClient interface {
 	Do(req *http.Request) (*http.Response, error)
 }
+
+// maxBodyPrealloc bounds the memory allocated on a server's word for the
+// length of its answer.
+const maxBodyPrealloc = 4 << 20
 
 // ErrNoContentLength is returned when a response carries no content length.
 var ErrNoContentLength = errors.New("no content length returned")
@@ -129,17 +134,12 @@ func (r *HTTPRangeReader) SliceReadAt(offset, length int64) (dataOffset int64, d
 		// For both OK and Partial Content, read the body.
 		// Note: OK means the server does not support Range and returned the
 		// entire content.
-		var bodyBytes []byte
-		var err error
+		limit := length
 		if resp.StatusCode == http.StatusOK {
-			// If the entire file is returned, do not limit the read.
-			limitedReader := io.LimitReader(resp.Body, offset+length)
-			bodyBytes, err = io.ReadAll(limitedReader)
-		} else {
-			// For partial content, limit the read to the requested length.
-			limitedReader := io.LimitReader(resp.Body, length)
-			bodyBytes, err = io.ReadAll(limitedReader)
+			// If the entire file is returned, read up to the end of the range.
+			limit = offset + length
 		}
+		bodyBytes, err := readBody(resp.Body, limit, resp.ContentLength)
 		if err != nil {
 			return 0, nil, errors.Wrap(err, "failed to read response body")
 		}
@@ -315,6 +315,16 @@ func (r *HTTPRangeReader) Size() (uint64, error) {
 	// Cache the discovered remote file size for subsequent range requests.
 	r.knownSize.Store(&size)
 	return size, nil
+}
+
+// readBody reads up to limit bytes of body. It sizes its buffer from size, the
+// length the server announced or a negative number, but allocates at most
+// maxBodyPrealloc before the bytes arrive.
+func readBody(body io.Reader, limit, size int64) ([]byte, error) {
+	prealloc := max(min(limit, size, maxBodyPrealloc), 0)
+	buf := bytes.NewBuffer(make([]byte, 0, prealloc+bytes.MinRead))
+	_, err := buf.ReadFrom(io.LimitReader(body, limit))
+	return buf.Bytes(), err
 }
 
 func fmtRange(from, length int64) string {
