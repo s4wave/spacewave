@@ -10,10 +10,16 @@ import (
 	"time"
 
 	playwright "github.com/mxschmitt/playwright-go"
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/e2e/electron/pagereport"
 	s4wave_layout "github.com/s4wave/spacewave/sdk/layout"
 )
 
 const shellUIWaitTimeout = 120_000
+
+// pageReportTimeout bounds the page report of a failed shell wait, so that a
+// hung renderer cannot hold up the failure it explains.
+const pageReportTimeout = 5 * time.Second
 
 // TIER: nightly
 func TestShellTabSelectionPersistsInWindowSession(t *testing.T) {
@@ -146,11 +152,16 @@ func TestHelpDocumentationSelectsDocsShellTab(t *testing.T) {
 	}
 }
 
+// waitForShellPage waits until a renderer page shows the shell tabs. It watches
+// every page it checks, so the log says why a page never got there, and its
+// timeout error describes what each open page shows instead.
 func waitForShellPage(ctx context.Context, h *Harness) (playwright.Page, error) {
+	// Check the open pages until one shows the shell or the wait ends.
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		for _, page := range h.AppPages() {
+			h.watchPage(page)
 			hasShell, err := pageHasShellTabs(page)
 			if err == nil && hasShell {
 				return page, nil
@@ -158,7 +169,11 @@ func waitForShellPage(ctx context.Context, h *Harness) (playwright.Page, error) 
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, errors.Wrapf(
+				ctx.Err(),
+				"wait for a page with shell tabs:\n%s",
+				pagereport.Describe(h.AppPages(), pageReportTimeout),
+			)
 		case <-h.done:
 			return nil, h.desktopRuntimeErr("desktop runtime exited before shell page appeared")
 		case <-ticker.C:
