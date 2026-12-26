@@ -15,15 +15,22 @@ import (
 )
 
 const (
+	// serveGCPercent is the daemon's default GOGC. It bounds the heap in normal
+	// use to one and a half times its live size.
+	serveGCPercent = 50
+
 	// serveMemoryShare is the divisor of physical memory that sets the daemon's
-	// default soft memory limit.
-	serveMemoryShare = 10
+	// default soft memory limit. The limit backs up serveGCPercent when the live
+	// heap grows without bound. It must stay well above the live heap of a large
+	// Volume, near 1 GiB with bursts past 2 GiB, since the runtime collects
+	// continuously once the live heap nears it.
+	serveMemoryShare = 4
 	// minServeMemoryLimit is the smallest default soft memory limit in bytes.
 	minServeMemoryLimit = 1 << 30
 
 	// serveS4DBCacheShare is the divisor of physical memory that sets the
 	// shared s4db block cache budget, clamped to [minServeS4DBCacheBytes, maxServeS4DBCacheBytes].
-	serveS4DBCacheShare = 128
+	serveS4DBCacheShare = 64
 	// minServeS4DBCacheBytes is the smallest shared s4db cache budget serve picks.
 	minServeS4DBCacheBytes int64 = 64 << 20
 	// maxServeS4DBCacheBytes caps the shared s4db cache budget on large hosts.
@@ -32,7 +39,7 @@ const (
 	// serveDecodedCacheShare is the divisor of physical memory that sets the
 	// shared decoded-block cache and read-cache budget, clamped to
 	// [minServeDecodedCacheBytes, maxServeDecodedCacheBytes].
-	serveDecodedCacheShare = 192
+	serveDecodedCacheShare = 128
 	// minServeDecodedCacheBytes is the smallest decoded-block cache budget serve picks.
 	minServeDecodedCacheBytes int64 = 48 << 20
 	// maxServeDecodedCacheBytes caps the decoded-block cache budget on large hosts.
@@ -63,9 +70,9 @@ const (
 
 // serveMemoryBudgets derives the daemon's shared s4db block cache budget,
 // shared decoded-block cache budget, and soft Go memory limit from host
-// physical memory. Large hosts (>= 64 GiB) keep the full 512 MiB / 256 MiB
-// cache ceilings, while 16-18 GiB laptops avoid dedicating gigabytes to caches
-// and a 4 GiB soft-limit floor.
+// physical memory. Hosts of 32 GiB and more get the full 512 MiB / 256 MiB
+// cache ceilings, a 16 GiB laptop gets half of each, and a host of 4 GiB or
+// less gets the floors.
 func serveMemoryBudgets(total uint64) (s4dbCache, decodedCache, memLimit int64) {
 	// Derive bounded shared cache budgets from physical memory.
 	s4dbShare := int64(total / serveS4DBCacheShare)       // #nosec G115 -- a fraction of physical RAM fits in int64.
@@ -117,13 +124,18 @@ func serveBudgetFromEnv(le *logrus.Entry, name string, derived int64) int64 {
 	return budget
 }
 
-// setServeMemoryLimit sizes the daemon's shared read caches and soft Go memory
-// limit. Without a limit the collector lets the heap grow to twice its live
+// setServeMemoryLimit sizes the daemon's shared read caches, GC percent and soft
+// Go memory limit. At Go's default percent the heap grows to twice its live
 // size; without host-scaled caches an 18 GB laptop fills 768 MiB of caches on
-// startup. An operator's GOMEMLIMIT stays in force and sizes the caches, and
-// SPACEWAVE_S4DB_CACHE_BYTES and SPACEWAVE_DECODED_CACHE_BYTES set theirs
-// outright.
+// startup. An operator's GOGC and GOMEMLIMIT stay in force. That GOMEMLIMIT also
+// sizes the caches, unless SPACEWAVE_S4DB_CACHE_BYTES and
+// SPACEWAVE_DECODED_CACHE_BYTES set them outright.
 func setServeMemoryLimit(le *logrus.Entry) {
+	// Bound the heap's growth unless the operator set GOGC.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(serveGCPercent)
+	}
+
 	// Read physical memory to derive proportional cache and heap budgets.
 	total, err := hostmem.Total()
 	if err != nil {

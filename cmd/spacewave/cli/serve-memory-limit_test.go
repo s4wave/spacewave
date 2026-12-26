@@ -16,7 +16,7 @@ import (
 // memory limit scale proportionally on laptops and keep full ceilings on large
 // servers.
 func TestServeMemoryBudgets(t *testing.T) {
-	// Check small, 18 GiB Mac, 32 GiB, and 64 GiB hosts.
+	// Check two small hosts, an 18 GiB Mac, and 32 GiB and 64 GiB hosts.
 	const giB uint64 = 1 << 30
 	const miB int64 = 1 << 20
 	cases := []struct {
@@ -26,10 +26,11 @@ func TestServeMemoryBudgets(t *testing.T) {
 		wantDecoded int64
 		wantLimit   int64
 	}{
-		{name: "8GiB", total: 8 * giB, wantS4DB: 64 * miB, wantDecoded: 48 * miB, wantLimit: 1 << 30},
-		{name: "18GiB", total: 18 * giB, wantS4DB: 144 * miB, wantDecoded: 96 * miB, wantLimit: int64(18 * giB / 10)},
-		{name: "32GiB", total: 32 * giB, wantS4DB: 256 * miB, wantDecoded: int64(32 * giB / 192), wantLimit: int64(32 * giB / 10)},
-		{name: "64GiB", total: 64 * giB, wantS4DB: 512 * miB, wantDecoded: 256 * miB, wantLimit: int64(64 * giB / 10)},
+		{name: "4GiB", total: 4 * giB, wantS4DB: 64 * miB, wantDecoded: 48 * miB, wantLimit: 1 << 30},
+		{name: "8GiB", total: 8 * giB, wantS4DB: 128 * miB, wantDecoded: 64 * miB, wantLimit: 2 << 30},
+		{name: "18GiB", total: 18 * giB, wantS4DB: 288 * miB, wantDecoded: 144 * miB, wantLimit: int64(18 * giB / 4)},
+		{name: "32GiB", total: 32 * giB, wantS4DB: 512 * miB, wantDecoded: 256 * miB, wantLimit: int64(32 * giB / 4)},
+		{name: "64GiB", total: 64 * giB, wantS4DB: 512 * miB, wantDecoded: 256 * miB, wantLimit: int64(64 * giB / 4)},
 	}
 	for _, tc := range cases {
 		s4dbCache, decodedCache, memLimit := serveMemoryBudgets(tc.total)
@@ -76,13 +77,16 @@ func TestServeLimitCacheBudgets(t *testing.T) {
 
 // TestSetServeMemoryLimit applies the budgets to the process's caches under an
 // operator's memory limit and explicit budgets, and checks that the limit stays
-// as the operator set it and that a malformed budget is ignored.
+// as the operator set it, that a malformed budget is ignored, and that only an
+// operator's GOGC replaces the default percent.
 func TestSetServeMemoryLimit(t *testing.T) {
 	// Restore the process-wide limit and budgets after the test.
 	prevLimit := debug.SetMemoryLimit(-1)
+	prevPercent := debug.SetGCPercent(100)
 	prevS4DB := s4db.SharedCacheBytes()
 	t.Cleanup(func() {
 		debug.SetMemoryLimit(prevLimit)
+		debug.SetGCPercent(prevPercent)
 		s4db.SetSharedCacheBytes(prevS4DB)
 		block.SetSharedDecodedBlockCacheMaxCost(block.DefaultDecodedBlockCacheMaxCost)
 	})
@@ -91,6 +95,7 @@ func TestSetServeMemoryLimit(t *testing.T) {
 	// budget wins, and the decoded one is malformed, so the limit sizes it.
 	const limit = 1 << 30
 	t.Setenv("GOMEMLIMIT", "1GiB")
+	t.Setenv("GOGC", "")
 	t.Setenv(serveS4DBCacheBytesEnv, "100000000")
 	t.Setenv(serveDecodedCacheBytesEnv, "lots")
 	debug.SetMemoryLimit(limit)
@@ -110,5 +115,15 @@ func TestSetServeMemoryLimit(t *testing.T) {
 	}
 	if got := block.SharedDecodedBlockCacheSnapshot().MaxCost; got != withObjectBodies(wantDecoded) {
 		t.Errorf("decoded cache = %d, want %d", got, withObjectBodies(wantDecoded))
+	}
+
+	// Check the default percent, then that an operator's stays.
+	if got := debug.SetGCPercent(80); got != serveGCPercent {
+		t.Errorf("GC percent = %d, want the default %d", got, serveGCPercent)
+	}
+	t.Setenv("GOGC", "80")
+	setServeMemoryLimit(logrus.NewEntry(logrus.New()))
+	if got := debug.SetGCPercent(100); got != 80 {
+		t.Errorf("GC percent = %d, want the operator's 80", got)
 	}
 }
