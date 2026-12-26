@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	os_build "github.com/s4wave/spacewave/os/build"
 )
@@ -183,5 +184,29 @@ func TestRunSnapshotToProtoDerivesDurableUpdatedAt(t *testing.T) {
 	protoFallback := runSnapshotToProto(&os_build.Plan{RunID: "run-durable-ts"}, emptySnap, "dev/1", "worker/1", "cluster/1", nil, nil, readNowB)
 	if got := protoFallback.GetUpdatedAt().AsTime(); !got.Equal(readNowB) {
 		t.Fatalf("UpdatedAt without any durable timestamp=%v, want fallback=%v", got, readNowB)
+	}
+}
+
+// TestBoundSnapshotTaskLogsTruncatesOnRuneBoundary verifies that cutting an
+// oversized line of multibyte text never splits a rune.
+func TestBoundSnapshotTaskLogsTruncatesOnRuneBoundary(t *testing.T) {
+	// Shift each rune width across the limit so every split position occurs.
+	for _, r := range []string{"\u00e9", "\u20ac", "\U0001f600"} {
+		for pad := range len(r) {
+			line := strings.Repeat("x", pad) + strings.Repeat(r, maxSnapshotTaskLogLineBytes)
+			got := boundSnapshotTaskLogs([]string{line})
+			if len(got) != 1 {
+				t.Fatalf("rune %q pad %d: got %d lines, want 1", r, pad, len(got))
+			}
+
+			// Require valid text that drops less than one rune below the limit.
+			kept, marked := strings.CutSuffix(got[0], "...")
+			if !marked || !utf8.ValidString(got[0]) || !strings.HasPrefix(line, kept) {
+				t.Fatalf("rune %q pad %d: truncated line = %q", r, pad, got[0])
+			}
+			if n := len(got[0]); n > maxSnapshotTaskLogLineBytes || n <= maxSnapshotTaskLogLineBytes-len(r) {
+				t.Fatalf("rune %q pad %d: truncated to %d bytes", r, pad, n)
+			}
+		}
 	}
 }

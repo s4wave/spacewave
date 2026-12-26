@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
@@ -449,7 +450,8 @@ const (
 // boundSnapshotTaskLogs splits log entries on newlines and returns the bounded
 // chronological tail of whole lines within maxSnapshotTaskLogLines and
 // maxSnapshotTaskLogBytes. Only a single line that exceeds
-// maxSnapshotTaskLogLineBytes on its own is truncated with "...".
+// maxSnapshotTaskLogLineBytes on its own is truncated, on a rune boundary, with
+// "...".
 func boundSnapshotTaskLogs(logs []string) []string {
 	// Return nil immediately when the task has no recorded logs.
 	if len(logs) == 0 {
@@ -465,7 +467,12 @@ func boundSnapshotTaskLogs(logs []string) []string {
 		for j := len(parts) - 1; j >= 0 && len(tail) < maxSnapshotTaskLogLines; j-- {
 			line := strings.TrimSuffix(parts[j], "\r")
 			if len(line) > maxSnapshotTaskLogLineBytes {
-				line = line[:maxSnapshotTaskLogLineBytes-3] + "..."
+				// Cut before the rune that crosses the limit so the text stays valid UTF-8.
+				end := maxSnapshotTaskLogLineBytes - len("...")
+				for end > 0 && !utf8.RuneStart(line[end]) {
+					end--
+				}
+				line = line[:end] + "..."
 			}
 			if len(tail) > 0 && totalBytes+len(line) > maxSnapshotTaskLogBytes {
 				slices.Reverse(tail)
