@@ -502,7 +502,7 @@ func (f *fallbackFills) recordFailedFill() {
 // reader's, which ends with the read.
 func (f *fallbackFills) start(ref *block.BlockRef, stored *block.StoredBlock, fill func(context.Context, *block.BlockRef, *block.StoredBlock) error) {
 	// Key the fill by its block.
-	job := &fallbackFill{key: ref.MarshalString(), ref: ref, stored: stored, fill: fill}
+	job := &fallbackFill{key: ref.MapKey(), ref: ref, stored: stored, fill: fill}
 
 	// Upgrade a queued fill to asserted refs, or skip the block.
 	f.mtx.Lock()

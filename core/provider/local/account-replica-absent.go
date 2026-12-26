@@ -50,14 +50,16 @@ func (k *knownAbsent) generation() uint64 {
 // has reports whether ref is known absent.
 func (k *knownAbsent) has(ref *block.BlockRef) bool {
 	var found bool
+	key := ref.MapKey()
 	k.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		_, found = k.refs[ref.MarshalString()]
+		_, found = k.refs[key]
 	})
 	return found
 }
 
 // add records ref as absent if no reset happened since gen.
 func (k *knownAbsent) add(gen uint64, ref *block.BlockRef) {
+	key := ref.MapKey()
 	k.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if k.gen != gen {
 			return
@@ -65,20 +67,23 @@ func (k *knownAbsent) add(gen uint64, ref *block.BlockRef) {
 		if k.refs == nil {
 			k.refs = make(map[string]struct{})
 		}
-		k.refs[ref.MarshalString()] = struct{}{}
+		k.refs[key] = struct{}{}
 	})
 }
 
 // replace makes refs the whole set if no reset happened since gen, dropping the
 // refs a newer head no longer reaches.
 func (k *knownAbsent) replace(gen uint64, refs []*block.BlockRef) {
+	// Index the refs before taking the lock that every read shares.
+	next := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		next[ref.MapKey()] = struct{}{}
+	}
+
+	// Install them, unless a reset made them stale.
 	k.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if k.gen != gen {
-			return
-		}
-		k.refs = make(map[string]struct{}, len(refs))
-		for _, ref := range refs {
-			k.refs[ref.MarshalString()] = struct{}{}
+		if k.gen == gen {
+			k.refs = next
 		}
 	})
 }
@@ -180,7 +185,7 @@ func (s *stalledRefs) note(ref *block.BlockRef, err error) {
 	if s.refs == nil {
 		s.refs = make(map[string]struct{})
 	}
-	s.refs[ref.MarshalString()] = struct{}{}
+	s.refs[ref.MapKey()] = struct{}{}
 	s.mtx.Unlock()
 }
 
@@ -197,7 +202,7 @@ func (s *stalledRefs) split(holes []*block.BlockRef) ([]*block.BlockRef, int) {
 	// Drop the stalled refs from the known-absent list.
 	absent := make([]*block.BlockRef, 0, len(holes))
 	for _, ref := range holes {
-		if _, ok := s.refs[ref.MarshalString()]; !ok {
+		if _, ok := s.refs[ref.MapKey()]; !ok {
 			absent = append(absent, ref)
 		}
 	}

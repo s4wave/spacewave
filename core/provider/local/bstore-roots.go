@@ -33,7 +33,7 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 	// Index the blocks the change stores itself.
 	batch := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
-		batch[e.Ref.MarshalString()] = struct{}{}
+		batch[e.Ref.MapKey()] = struct{}{}
 	}
 
 	// Bring each other root block the local store lacks.
@@ -41,7 +41,8 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 		if root.Ref.GetEmpty() {
 			continue
 		}
-		if _, ok := batch[root.Ref.MarshalString()]; ok {
+		key := root.Ref.MapKey()
+		if _, ok := batch[key]; ok {
 			continue
 		}
 		entry, err := b.localRootEntry(ctx, root.Ref)
@@ -50,7 +51,7 @@ func (b *BlockStore) SetRoots(ctx context.Context, entries []*block.PutBatchEntr
 		}
 		if entry != nil {
 			entries = append(entries, entry)
-			batch[root.Ref.MarshalString()] = struct{}{}
+			batch[key] = struct{}{}
 		}
 	}
 

@@ -241,7 +241,7 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 	// not checked twice.
 	seen := make(map[string]struct{}, len(refs))
 	for _, ref := range refs {
-		seen[ref.MarshalString()] = struct{}{}
+		seen[ref.MapKey()] = struct{}{}
 	}
 
 	// Report fetch progress.
@@ -262,7 +262,7 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 	queued := make(map[string]struct{})
 	queue := func(children []*block.BlockRef) {
 		for _, child := range children {
-			key := child.MarshalString()
+			key := child.MapKey()
 			if _, ok := seen[key]; !ok {
 				seen[key], queued[key] = struct{}{}, struct{}{}
 				refs = append(refs, child)
@@ -321,7 +321,7 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 
 				// Refuse a child a parent's list names that no source holds, which
 				// leaves the graph incomplete in the destination.
-				if _, isQueued := queued[ref.MarshalString()]; stored == nil && isQueued {
+				if _, isQueued := queued[ref.MapKey()]; stored == nil && isQueued {
 					return errors.Wrapf(block.ErrNotFound, "block %s is referenced by a stored block and no source holds it", ref.MarshalString())
 				}
 
