@@ -293,18 +293,20 @@ func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
 // PushRawImage encodes img as a standalone JPEG keyframe and publishes it into
 // the virtual display source without touching World state.
 func (s *VirtualDisplaySource) PushRawImage(img image.Image, capturedAt time.Time) error {
-	// Encode the image into a standalone JPEG frame outside the source lock.
+	// Encode the image into a pre-sized standalone JPEG frame outside the lock,
+	// then transfer ownership directly without copying the encoded bytes again.
+	bounds := img.Bounds()
 	var buf bytes.Buffer
+	buf.Grow(max(4096, bounds.Dx()*bounds.Dy()/4))
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
 		return err
 	}
-	bounds := img.Bounds()
 	format := &frametrack.PictureFormat{
 		Codec:  frametrack.Codec_CODEC_JPEG,
 		Width:  clampUint32(bounds.Dx()),
 		Height: clampUint32(bounds.Dy()),
 	}
-	s.PushEncodedFrame(format, buf.Bytes(), true, capturedAt)
+	s.PushOwnedEncodedFrameTimed(format, buf.Bytes(), true, capturedAt, 0, 0)
 	return nil
 }
 
