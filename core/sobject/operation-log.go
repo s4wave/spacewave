@@ -222,6 +222,8 @@ type SOOperationSet struct {
 	sharedObjectID string
 	ops            map[string]*SOOperationInner
 	byAuthorSeq    map[soAuthorSeq][]string
+	// keySlab backs single-operation byAuthorSeq slices without per-op allocations.
+	keySlab []string
 	// authors holds the last covered operation of each author.
 	authors map[string]*SOOperationPosition
 	// sequence is the resolved sequence above the checkpoint.
@@ -253,12 +255,20 @@ type SOEquivocation struct {
 // NewSOOperationSet returns an empty operation set for one shared object above
 // checkpoint, which may be nil before the first checkpoint.
 func NewSOOperationSet(sharedObjectID string, checkpoint *SOCheckpointInner) *SOOperationSet {
+	return newSOOperationSetCap(sharedObjectID, checkpoint, 0)
+}
+
+// newSOOperationSetCap returns an empty operation set pre-sized for capacity operations.
+func newSOOperationSetCap(sharedObjectID string, checkpoint *SOCheckpointInner, capacity int) *SOOperationSet {
 	// Index the authors the checkpoint covers.
 	s := &SOOperationSet{
 		sharedObjectID: sharedObjectID,
-		ops:            make(map[string]*SOOperationInner),
-		byAuthorSeq:    make(map[soAuthorSeq][]string),
+		ops:            make(map[string]*SOOperationInner, capacity),
+		byAuthorSeq:    make(map[soAuthorSeq][]string, capacity),
 		authors:        make(map[string]*SOOperationPosition, len(checkpoint.GetAuthors())),
+	}
+	if capacity > 0 {
+		s.keySlab = make([]string, 0, capacity)
 	}
 	for _, author := range checkpoint.GetAuthors() {
 		s.authors[author.GetPeerId()] = author
@@ -325,7 +335,13 @@ func (s *SOOperationSet) insert(key string, inner *SOOperationInner) bool {
 	s.placed = nil
 	s.ops[key] = inner
 	pos := soAuthorSeq{author: inner.GetPeerId(), nonce: inner.GetNonce()}
-	s.byAuthorSeq[pos] = append(s.byAuthorSeq[pos], key)
+	if cur := s.byAuthorSeq[pos]; len(cur) == 0 && len(s.keySlab) < cap(s.keySlab) {
+		i := len(s.keySlab)
+		s.keySlab = append(s.keySlab, key)
+		s.byAuthorSeq[pos] = s.keySlab[i : i+1 : i+1]
+	} else {
+		s.byAuthorSeq[pos] = append(cur, key)
+	}
 	return true
 }
 

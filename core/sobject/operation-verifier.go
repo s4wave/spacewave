@@ -62,25 +62,40 @@ func (v *SOOperationVerifier) OperationSet(state *SOState) (*SOOperationSet, err
 		return nil, err
 	}
 
-	// Add every held operation, verifying the ones not yet verified.
+	// Add every held operation, reusing cached verifier maps when the
+	// immutable operation pointers match the last built set.
 	v.mtx.Lock()
 	defer v.mtx.Unlock()
-	set := NewSOOperationSet(v.sharedObjectID, checkpoint)
-	verified := make(map[string]verifiedOperation, len(state.GetOps()))
-	hashes := make(map[*SOOperation]string, len(state.GetOps()))
-	for i, op := range state.GetOps() {
-		key, inner, err := v.verifyLocked(op)
-		if err != nil {
-			return nil, errors.Wrapf(err, "ops[%d]", i)
+	ops := state.GetOps()
+	set := newSOOperationSetCap(v.sharedObjectID, checkpoint, len(ops))
+	if len(ops) == len(v.hashes) && v.insertCachedLocked(set, ops) {
+		// Every operation matched the cached set; keep v.verified and v.hashes.
+	} else {
+		verified := make(map[string]verifiedOperation, len(ops))
+		hashes := make(map[*SOOperation]string, len(ops))
+		for i, op := range ops {
+			key, inner, err := v.verifyLocked(op)
+			if err != nil {
+				return nil, errors.Wrapf(err, "ops[%d]", i)
+			}
+			verified[key] = verifiedOperation{op: op, inner: inner}
+			hashes[op] = key
+			set.insert(key, inner)
 		}
-		verified[key] = verifiedOperation{op: op, inner: inner}
-		hashes[op] = key
-		set.insert(key, inner)
+		v.verified = verified
+		v.hashes = hashes
 	}
 
 	// Resolve the sequence, verifying the positions not yet verified, and
-	// keep the operations and positions of this set for the next set.
+	// keep the positions of this set for the next set.
 	records := state.GetSequence()
+	if len(records) == 0 {
+		set.setSequence(state.GetConfig().GetSequencer(), nil, nil)
+		if len(v.sequences) > 0 {
+			v.sequences = nil
+		}
+		return set, nil
+	}
 	sequences := make(map[string]verifiedSequence, len(records))
 	set.setSequence(state.GetConfig().GetSequencer(), records, func(record *SOSequence) (string, *SOSequenceInner, string, error) {
 		key, inner, signer, err := v.verifySequenceLocked(record)
@@ -89,8 +104,6 @@ func (v *SOOperationVerifier) OperationSet(state *SOState) (*SOOperationSet, err
 		}
 		return key, inner, signer, err
 	})
-	v.verified = verified
-	v.hashes = hashes
 	v.sequences = sequences
 	return set, nil
 }
@@ -174,4 +187,35 @@ func (v *SOOperationVerifier) verifySequenceLocked(record *SOSequence) (string, 
 	}
 	inner, signer, err := record.Verify(v.sharedObjectID)
 	return key, inner, signer, err
+}
+
+// insertCachedLocked inserts every op into set when all ops are already
+// present in v.hashes with unchanged pointers. Returns false on the first miss
+// after clearing any partial insertions from set. The caller holds mtx.
+func (v *SOOperationVerifier) insertCachedLocked(set *SOOperationSet, ops []*SOOperation) bool {
+	// Check every pointer against the cached map before committing to the fast path.
+	for _, op := range ops {
+		key, ok := v.hashes[op]
+		if !ok {
+			clear(set.ops)
+			clear(set.byAuthorSeq)
+			set.keySlab = set.keySlab[:0]
+			return false
+		}
+		prev, ok := v.verified[key]
+		if !ok || prev.op != op {
+			clear(set.ops)
+			clear(set.byAuthorSeq)
+			set.keySlab = set.keySlab[:0]
+			return false
+		}
+		set.insert(key, prev.inner)
+	}
+	if len(set.ops) != len(v.hashes) {
+		clear(set.ops)
+		clear(set.byAuthorSeq)
+		set.keySlab = set.keySlab[:0]
+		return false
+	}
+	return true
 }
