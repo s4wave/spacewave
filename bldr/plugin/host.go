@@ -155,19 +155,18 @@ func ParseHTTPPathPluginID(httpPath string) (pluginID string, suffix string, err
 	return pluginID, suffix, ValidatePluginID(pluginID, false)
 }
 
+// pluginRouteHTTPPath adds a plugin route prefix and plugin ID to the given path.
+func pluginRouteHTTPPath(prefix, pluginID, httpPath string) string {
+	// Separate the plugin ID from a path that lacks its leading slash.
+	if strings.HasPrefix(httpPath, "/") {
+		return prefix + pluginID + httpPath
+	}
+	return prefix + pluginID + "/" + httpPath
+}
+
 // PluginDistHTTPPath adds the plugin distribution file prefix to the given path.
 func PluginDistHTTPPath(pluginID, httpPath string) string {
-	// Build the distribution route prefix for the requested plugin.
-	var sb strings.Builder
-	_, _ = sb.WriteString(PluginDistHttpPrefix)
-	_, _ = sb.WriteString(pluginID)
-	if !strings.HasPrefix(httpPath, "/") {
-		_, _ = sb.WriteString("/")
-	}
-
-	// Append the distribution file path beneath the plugin route.
-	_, _ = sb.WriteString(httpPath)
-	return sb.String()
+	return pluginRouteHTTPPath(PluginDistHttpPrefix, pluginID, httpPath)
 }
 
 // PluginWebAssetsDir is the assets directory of a plugin's web build, and
@@ -181,15 +180,5 @@ const (
 
 // PluginAssetHTTPPath adds the plugin asset file prefix to the given path.
 func PluginAssetHTTPPath(pluginID string, httpPath string) string {
-	// Build the asset route prefix for the requested plugin.
-	var sb strings.Builder
-	_, _ = sb.WriteString(PluginAssetsHttpPrefix)
-	_, _ = sb.WriteString(pluginID)
-	if !strings.HasPrefix(httpPath, "/") {
-		_, _ = sb.WriteString("/")
-	}
-
-	// Append the asset file path beneath the plugin route.
-	_, _ = sb.WriteString(httpPath)
-	return sb.String()
+	return pluginRouteHTTPPath(PluginAssetsHttpPrefix, pluginID, httpPath)
 }
