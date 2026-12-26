@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +25,8 @@ import (
 // It holds names, types, permissions, times and link targets itself, and gives
 // only the contents of files to the device. The device's umask, clock, case
 // rules and support for links or executable files therefore change nothing. A
-// written file takes the fixed time that New got. One difference is left: on
-// Windows a backslash separates names, because callers there build paths with it.
+// written file takes the fixed time that New got. Paths are always split on
+// forward slashes, so a backslash is an ordinary character on every device.
 //
 // A symbolic link leads nowhere: it can be listed, read and removed, but nothing
 // opens or passes through it, except below a Chroot. A link that someone else
@@ -70,12 +69,19 @@ func New(now time.Time) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newWithDataStore(now, data, releaseData), nil
+}
+
+func newWithDataStore(now time.Time, data billy.Filesystem, releaseData func()) *FS {
+	if releaseData == nil {
+		releaseData = func() {}
+	}
 	return &FS{
 		now:         now,
 		data:        data,
 		releaseData: releaseData,
 		root:        &node{mode: fs.ModeDir | 0o755, modTime: now, entries: make(map[string]*node)},
-	}, nil
+	}
 }
 
 // Release removes the contents of all files.
@@ -83,9 +89,9 @@ func (f *FS) Release() {
 	f.releaseData()
 }
 
-// split returns the components of a path below the root.
+// split returns the POSIX components of a path below the root.
 func split(name string) []string {
-	name = path.Clean("/" + filepath.ToSlash(name))
+	name = path.Clean("/" + name)
 	if name == "/" {
 		return nil
 	}
@@ -133,7 +139,7 @@ func (f *FS) info(name string, n *node) (fs.FileInfo, error) {
 	case 0:
 		data, err := f.data.Stat(n.data)
 		if err != nil {
-			return nil, err
+			return nil, wrapStorageError(err)
 		}
 		info.size = data.Size()
 	case fs.ModeSymlink:
@@ -184,7 +190,7 @@ func (f *FS) OpenFile(name string, flag int, perm fs.FileMode) (billy.File, erro
 	// Open its contents, which this device may always read and write.
 	data, err := f.data.OpenFile(n.data, flag&^os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, pathError("open", name, err)
+		return nil, pathError("open", name, wrapStorageError(err))
 	}
 	if flag&os.O_TRUNC != 0 {
 		n.modTime = f.now
@@ -210,7 +216,7 @@ func (f *FS) Lstat(name string) (fs.FileInfo, error) {
 	if n == nil {
 		return nil, pathError("lstat", name, fs.ErrNotExist)
 	}
-	return f.info(path.Base(filepath.ToSlash(name)), n)
+	return f.info(path.Base(name), n)
 }
 
 // Rename moves an entry and replaces a file or link at the new path.

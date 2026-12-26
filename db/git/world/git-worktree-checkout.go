@@ -126,7 +126,7 @@ func (o *GitWorktreeCheckoutOp) ApplyWorldOp(
 		},
 	)
 	if err != nil {
-		return false, err
+		return unixfs_scratch.IsStorageError(err), err
 	}
 
 	// Synchronize the checked-out files into the UnixFS workdir.
@@ -138,7 +138,7 @@ func (o *GitWorktreeCheckoutOp) ApplyWorldOp(
 		ts,
 		scratch,
 	); err != nil {
-		return false, err
+		return unixfs_scratch.IsStorageError(err), err
 	}
 	return false, nil
 }

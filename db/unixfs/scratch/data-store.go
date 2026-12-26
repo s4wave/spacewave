@@ -14,7 +14,7 @@ import (
 func newDataStore() (billy.Filesystem, func(), error) {
 	dir, err := os.MkdirTemp("", "spacewave-scratch-*")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapStorageError(err)
 	}
 	return osfs.New(dir), func() { _ = os.RemoveAll(dir) }, nil
 }

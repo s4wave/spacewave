@@ -146,6 +146,11 @@ func checkoutRepoWorktree(repo *git.Repository, opts *git.CheckoutOptions) (err 
 		}
 	}
 
+	// Reject platform-dependent or unsafe paths before go-git writes any file.
+	if err := validateCheckoutTree(repo, opts); err != nil {
+		return err
+	}
+
 	// Open the worktree before reserving a file in its filesystem.
 	wt, err := repo.Worktree()
 	if err != nil {

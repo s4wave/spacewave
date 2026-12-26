@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
+	unixfs_scratch "github.com/s4wave/spacewave/db/unixfs/scratch"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
@@ -110,7 +111,7 @@ func (o *GitCreateWorktreeOp) ApplyWorldOp(
 		ts,
 	)
 	if err != nil {
-		return false, err
+		return unixfs_scratch.IsStorageError(err), err
 	}
 
 	// Report successful worktree creation.

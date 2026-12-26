@@ -1,9 +1,10 @@
 package unixfs_scratch
 
 import (
+	"errors"
+	"io"
 	"io/fs"
 	"path"
-	"path/filepath"
 	"time"
 
 	"github.com/go-git/go-billy/v6"
@@ -30,25 +31,50 @@ func (f *file) Name() string {
 func (f *file) Stat() (fs.FileInfo, error) {
 	f.fs.mtx.Lock()
 	defer f.fs.mtx.Unlock()
-	return f.fs.info(path.Base(filepath.ToSlash(f.name)), f.node)
+	return f.fs.info(path.Base(f.name), f.node)
+}
+
+// Read reads from the backing file and wraps local I/O errors.
+func (f *file) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, wrapStorageError(err)
+	}
+	return n, err
+}
+
+// ReadAt reads at offset off from the backing file and wraps local I/O errors.
+func (f *file) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.File.ReadAt(p, off)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, wrapStorageError(err)
+	}
+	return n, err
 }
 
 // Write writes at the current offset.
 func (f *file) Write(p []byte) (int, error) {
 	f.touch()
-	return f.File.Write(p)
+	n, err := f.File.Write(p)
+	return n, wrapStorageError(err)
 }
 
 // WriteAt writes at the offset off.
 func (f *file) WriteAt(p []byte, off int64) (int, error) {
 	f.touch()
-	return f.File.WriteAt(p, off)
+	n, err := f.File.WriteAt(p, off)
+	return n, wrapStorageError(err)
 }
 
 // Truncate changes the size of the file.
 func (f *file) Truncate(size int64) error {
 	f.touch()
-	return f.File.Truncate(size)
+	return wrapStorageError(f.File.Truncate(size))
+}
+
+// Close closes the backing file and wraps local I/O errors.
+func (f *file) Close() error {
+	return wrapStorageError(f.File.Close())
 }
 
 // touch gives the file the time of a write.

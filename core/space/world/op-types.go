@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	unixfs_scratch "github.com/s4wave/spacewave/db/unixfs/scratch"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/db/world/refwalk"
 	s4wave_worldop_registry "github.com/s4wave/spacewave/sdk/worldop/registry"
@@ -242,6 +243,8 @@ func isReplayGap(err error) bool {
 	var missing *world.PluginExecutableMissingError
 	return block.IsNotAvailable(err) ||
 		errors.Is(err, block.ErrStageReleased) ||
+		unixfs_scratch.IsStorageError(err) ||
+		isNoSpaceError(err) ||
 		errors.As(err, &unresolved) ||
 		errors.As(err, &unavailable) ||
 		errors.As(err, &missing) ||
