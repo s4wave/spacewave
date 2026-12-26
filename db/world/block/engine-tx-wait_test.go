@@ -99,3 +99,47 @@ func TestEngineTxWaitSeqnoKeepsReadSnapshot(t *testing.T) {
 		t.Fatalf("immutable wait = (%d, %v), want cancellation", seqno, err)
 	}
 }
+
+// TestEngineTxReadEndsWithItsContext proves a read the caches could answer
+// still ends once its caller has left, and that the transaction stays usable.
+func TestEngineTxReadEndsWithItsContext(t *testing.T) {
+	// Commit one object and read it once, so every block it needs is cached.
+	ctx := t.Context()
+	engine := newRetirementTestEngine(t, ctx, nil)
+	writer, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(writer.Discard)
+	obj, err := writer.CreateObject(ctx, "read/cached", nil)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reader.Discard)
+	read := func(ctx context.Context) (bool, error) {
+		obj, found, err := reader.GetObject(ctx, "read/cached")
+		world.ReleaseObjectState(obj)
+		return found, err
+	}
+	if found, err := read(ctx); err != nil || !found {
+		t.Fatalf("cached read found %v, %v", found, err)
+	}
+
+	// The same read ends for a caller that has left, and only for that caller.
+	left, leave := context.WithCancel(ctx)
+	leave()
+	if _, err := read(left); !errors.Is(err, context.Canceled) {
+		t.Fatalf("read after its context ended = %v, want %v", err, context.Canceled)
+	}
+	if found, err := read(ctx); err != nil || !found {
+		t.Fatalf("read by another caller found %v, %v", found, err)
+	}
+}
