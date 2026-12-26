@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -59,6 +60,17 @@ func TestLimitsHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = io.Copy(io.Discard, conn)
+	case "readonly":
+		// Write below the read-only tree but not to it, or undo that.
+		if err := os.WriteFile("/work/cache/a.txt", []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("/work/a.txt", []byte("x"), 0o600); !errors.Is(err, unix.EROFS) {
+			t.Fatalf("write to a read-only tree = %v", err)
+		}
+		if err := unix.Mount("", "/work", "", unix.MS_BIND|unix.MS_REMOUNT, ""); !errors.Is(err, unix.EPERM) {
+			t.Fatalf("remount of a read-only tree = %v", err)
+		}
 	case "write":
 		// Write a file whose server never answers.
 		_ = os.WriteFile("/work/a.txt", []byte("x"), 0o600)

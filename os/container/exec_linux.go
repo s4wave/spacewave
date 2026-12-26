@@ -217,7 +217,14 @@ func runInPrivateNamespace(
 			continue
 		}
 		if m.Cursor != nil {
-			mount, err := mountS4fs(ctx, guard, m.Cursor, m.ReadOnly, func(fd int) (*heldMount, error) {
+			tree := m.Cursor
+			if m.ReadOnly {
+				var err error
+				if tree, err = readOnlyTree(&m, spec.Mounts[i+1:]); err != nil {
+					return res, err
+				}
+			}
+			mount, err := mountS4fs(ctx, guard, tree, m.ReadOnly, func(fd int) (*heldMount, error) {
 				return attachTarget(fd, mountDir, m.Target, true)
 			})
 			if err != nil {

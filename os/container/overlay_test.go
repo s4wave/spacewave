@@ -3,9 +3,12 @@ package os_container
 import (
 	"archive/tar"
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_s4fs "github.com/s4wave/spacewave/db/unixfs/s4fs"
 	unixfs_tar "github.com/s4wave/spacewave/db/unixfs/tar"
 )
@@ -127,6 +130,75 @@ func TestWritableOverlayFSCursorOverS4FS(t *testing.T) {
 	}
 	if _, err := lowerOps.Lookup(ctx, "overlay.txt"); err == nil {
 		t.Fatal("overlay.txt leaked into immutable lower cursor")
+	}
+}
+
+// TestReadOnlyTree checks that a read-only mount has a mountpoint for each mount
+// below it, keeps its own files and does not change its source.
+func TestReadOnlyTree(t *testing.T) {
+	// Serve a tree with one file in a directory.
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	if err := tw.WriteHeader(&tar.Header{Name: "web/index.ts", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lower, err := unixfs_tar.NewTarFSCursor(bytes.NewReader(archive.Bytes()), int64(archive.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Mount a directory, a tmpfs and a file below it, and others beside it.
+	socket := filepath.Join(t.TempDir(), "socket")
+	if err := os.WriteFile(socket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mount := &MountSpec{Target: "/work", Cursor: lower, ReadOnly: true}
+	tree, err := readOnlyTree(mount, []MountSpec{
+		{Target: "/work/web/node_modules", Source: t.TempDir()},
+		{Target: "/work/tmp", Tmpfs: true},
+		{Target: "/work/run/socket", Source: socket},
+		{Target: "/workshop", Tmpfs: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Find each mountpoint with its type, beside the tree's own file.
+	root, err := unixfs.NewFSHandle(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Release()
+	for name, dir := range map[string]bool{
+		"web/node_modules": true, "tmp": true, "run/socket": false, "web/index.ts": false,
+	} {
+		node, _, err := root.LookupPath(t.Context(), name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		kind, err := node.GetNodeType(t.Context())
+		node.Release()
+		if err != nil || kind.GetIsDirectory() != dir {
+			t.Errorf("%s: directory = %v, %v", name, kind.GetIsDirectory(), err)
+		}
+	}
+
+	// Leave the source as it was, and serve it directly without mounts below it.
+	ops, err := lower.GetCursorOps(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ops.Lookup(t.Context(), "tmp"); err == nil {
+		t.Error("a mountpoint reached the source")
+	}
+	if tree, err := readOnlyTree(mount, []MountSpec{{Target: "/workshop", Tmpfs: true}}); err != nil || tree != lower {
+		t.Errorf("tree without mounts below it = %v, %v", tree, err)
 	}
 }
 

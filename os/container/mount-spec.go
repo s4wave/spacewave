@@ -14,7 +14,8 @@ type MountSpec struct {
 	// Mode selects whether runtime storage is a Space/UnixFS Volume or direct
 	// local ext4/xfs directory.
 	Mode boot.DataMountMode
-	// ReadOnly mounts the target read-only when true.
+	// ReadOnly mounts the target read-only when true. Later mounts can still go
+	// below the target of a Cursor, which does not change.
 	ReadOnly bool
 	// NoSuidNoDev makes the kernel ignore set-user-ID bits and device files in a
 	// bind mount. Set it when the workload can write to Source.

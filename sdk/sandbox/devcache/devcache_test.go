@@ -64,20 +64,22 @@ func TestFillSpec(t *testing.T) {
 		t.Error("the session's spec changed")
 	}
 
-	// Keep only the Workdir, cache and tmpfs mounts, in order.
+	// Keep only the Workdir, cache and tmpfs mounts, in order. The Workdir is
+	// read-only, though the session can write to it.
 	want := slices.DeleteFunc(slices.Clone(session.GetMounts()), func(m *forge_sandbox.Mount) bool {
 		return slices.Contains([]string{"/root/.ssh", "/root/.aws", "/work/.git", "/notes"}, m.GetTarget())
 	})
+	for i, m := range want {
+		if m.GetTarget() == "/work" {
+			want[i] = m.CloneVT()
+			want[i].ReadOnly = true
+		}
+	}
 	if !slices.EqualFunc(fill.GetMounts(), want, (*forge_sandbox.Mount).EqualVT) {
 		t.Errorf("fill mounts = %v", fill.GetMounts())
 	}
 	if !fill.GetRoot().EqualVT(session.GetRoot()) || fill.GetWorkdir() != "/work" || len(fill.GetAttachments()) != 0 {
 		t.Errorf("fill = %v", fill)
-	}
-
-	// Pass the writable Workdir to the script, which makes it read-only.
-	if args := fill.GetArgs(); !slices.Equal(args, []string{fillEntrypoint, "cache-fill", fillScript, "cache-fill", "/work"}) {
-		t.Errorf("fill arguments = %q", args[1:])
 	}
 
 	// Point each tool at a mounted volume in both.
@@ -159,8 +161,8 @@ func TestFillNode(t *testing.T) {
 }
 
 // TestFillScript runs the script over a Workdir with stand-ins for the tools. A
-// failed download must fail the fill and a failed build must not. The mounts of the
-// Space become read-only first.
+// failed download must fail the fill and a failed build must not. The script must
+// not mount anything, which a sandbox has no right to.
 func TestFillScript(t *testing.T) {
 	// Skip where the script has no shell.
 	sh, err := exec.LookPath("sh")
@@ -169,7 +171,6 @@ func TestFillScript(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		files  []string
-		trees  []string
 		fail   string
 		want   string
 		calls  string
@@ -181,8 +182,6 @@ func TestFillScript(t *testing.T) {
 			calls: "go mod download|cargo fetch --locked|bun install --frozen-lockfile|blood pkg fetch|go build -o /dev/null ./...|cargo build --offline --locked --workspace|blood check",
 		},
 		"nothing":         {want: ""},
-		"trees":           {files: []string{"go.mod"}, trees: []string{"/work", "/other dir"}, want: "go", calls: "mount -o remount,bind,ro /work|mount -o remount,bind,ro /other dir|go mod download|go build -o /dev/null ./..."},
-		"failed remount":  {files: []string{"go.mod"}, trees: []string{"/work"}, fail: "mount", failed: true, calls: "mount -o remount,bind,ro /work"},
 		"no blood lock":   {files: []string{"package.blood"}, want: "blood", calls: "blood check"},
 		"failed build":    {files: []string{"go.mod"}, fail: "go build", want: "go", calls: "go mod download|go build -o /dev/null ./..."},
 		"failed download": {files: []string{"go.mod", "bun.lock"}, fail: "go mod", failed: true, calls: "go mod download"},
@@ -206,7 +205,7 @@ func TestFillScript(t *testing.T) {
 			if fail == "" {
 				fail = "none"
 			}
-			cmd := exec.Command(sh, append([]string{"-ec", fillScript, "cache-fill"}, tc.trees...)...) //nolint:gosec // the script under test
+			cmd := exec.Command(sh, "-ec", fillScript, "cache-fill") //nolint:gosec // the script under test
 			cmd.Dir = work
 			cmd.Env = []string{"PATH=" + bin, "CALLS=" + calls, "FAIL=" + fail, "FILL_OUTPUT=" + output}
 			out, err := cmd.CombinedOutput()
@@ -230,51 +229,8 @@ func TestFillScript(t *testing.T) {
 	}
 }
 
-// TestFillKeepsWorkdir runs the script in a mount namespace with real mounts, and
-// checks that a tool can write to an ignored directory but not to the Workdir
-// around it.
-func TestFillKeepsWorkdir(t *testing.T) {
-	// Skip where this user cannot create mounts of its own.
-	if err := exec.Command("unshare", "-rm", "mount", "-t", "tmpfs", "tmpfs", t.TempDir()).Run(); err != nil {
-		t.Skipf("requires user and mount namespaces: %v", err)
-	}
-
-	// Stand in for Go with a tool that tries to change the Workdir.
-	bin, work, ignored := t.TempDir(), t.TempDir(), t.TempDir()
-	const stub = "#!/bin/sh\necho changed > go.mod\necho stray > stray\necho installed > node_modules/package\n"
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(stub), 0o755); err != nil { //nolint:gosec // a test executable
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(work, "go.mod"), []byte("module app\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(work, "node_modules"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	// Mount the Workdir and the ignored directory in it, then fill.
-	const setup = "mount --bind \"$1\" \"$1\"; mount --bind \"$2\" \"$1/node_modules\"; cd \"$1\"; exec sh -ec \"$3\" cache-fill \"$1\""
-	output := filepath.Join(bin, "filled")
-	cmd := exec.Command("unshare", "-rm", "sh", "-ec", setup, "setup", work, ignored, fillScript) //nolint:gosec // the script under test
-	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "FILL_OUTPUT=" + output}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("fill = %v\n%s", err, out)
-	}
-
-	// Find the write to the ignored directory and none in the Workdir.
-	if data, err := os.ReadFile(filepath.Join(ignored, "package")); err != nil || string(data) != "installed\n" {
-		t.Errorf("ignored directory holds %q, %v", data, err)
-	}
-	if data, err := os.ReadFile(filepath.Join(work, "go.mod")); err != nil || string(data) != "module app\n" {
-		t.Errorf("go.mod = %q, %v", data, err)
-	}
-	if _, err := os.Lstat(filepath.Join(work, "stray")); err == nil {
-		t.Error("the fill wrote a file to the Workdir")
-	}
-}
-
 // TestFillTimeout checks that the cache-fill entrypoint stops a hanging tool
-// when FILL_TIMEOUT_SECONDS elapses, after it made the Workdir read-only.
+// when FILL_TIMEOUT_SECONDS elapses.
 func TestFillTimeout(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -288,11 +244,7 @@ func TestFillTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin, work := t.TempDir(), t.TempDir()
-	calls := filepath.Join(bin, "calls")
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!"+sh+"\nsleep 30\n"), 0o755); err != nil { //nolint:gosec // test stub
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "mount"), []byte("#!"+sh+"\necho \"$*\" >> \"$CALLS\"\n"), 0o755); err != nil { //nolint:gosec // test stub
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(work, "go.mod"), nil, 0o600); err != nil {
@@ -305,14 +257,10 @@ func TestFillTimeout(t *testing.T) {
 		"PATH=" + bin + ":" + os.Getenv("PATH"),
 		"FILL_OUTPUT=" + filepath.Join(bin, "filled"),
 		"FILL_TIMEOUT_SECONDS=1",
-		"CALLS=" + calls,
 	}
 	err = cmd.Run()
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 124 {
 		t.Fatalf("hanging fill = %v, want the exit status of timeout", err)
-	}
-	if got, _ := os.ReadFile(calls); !strings.Contains(string(got), "remount,bind,ro /work") {
-		t.Errorf("mount calls = %q, want the Workdir read-only", got)
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("fill timeout took %s, want ~1s", elapsed)

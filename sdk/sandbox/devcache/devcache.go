@@ -134,24 +134,12 @@ var FillHosts = []string{
 // recover from it. A failed build does not, because the Workdir may hold unfinished
 // work: the fill reports it and keeps what did compile.
 //
-// The s4fs-ns backend mounts no /proc, and only a process in the sandbox can. Go
-// and other tools do not start without one.
-//
-// Its arguments are the mounts of the Space, which it makes read-only before it
-// runs a tool, so that a tool can write only to the caches and the ignored
-// directories. The Worker cannot mount them read-only itself, because it first
-// creates the mountpoints of the ignored directories inside them. This stops
-// mistakes, not hostile code: a dependency that undoes it can do no more than it
-// can in the session, which mounts the Workdir writable.
+// The Worker mounts the Workdir read-only, so a tool can write only to the caches
+// and the ignored directories. The script mounts nothing itself, since a sandbox
+// has no right to.
 //
 // It writes the name of each filled tool to $FILL_OUTPUT.
 const fillScript = `
-if [ ! -e /proc/self ]; then
-	mount -t proc -o nosuid,nodev,noexec proc /proc
-fi
-for dir in "$@"; do
-	mount -o remount,bind,ro "$dir"
-done
 filled=""
 warm() {
 	"$@" || echo "cache fill: '$*' failed; offline sandboxes will build the rest themselves" >&2
@@ -205,18 +193,6 @@ func isFillMount(kind forge_sandbox.MountKind) bool {
 	}
 }
 
-// writableTrees returns the targets of the Space's trees that mounts lets a
-// sandbox change.
-func writableTrees(mounts []*forge_sandbox.Mount) []string {
-	var targets []string
-	for _, m := range mounts {
-		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS && !m.GetReadOnly() {
-			targets = append(targets, m.GetTarget())
-		}
-	}
-	return targets
-}
-
 // FillSpec returns the spec of the sandbox that fills the caches of session, the
 // spec of a repository's development sandbox. It keeps the session's root, Workdir
 // and caches, so the fill writes exactly the directories the session reads. It
@@ -245,7 +221,7 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 
 	// Keep only the root, the Workdir, the cache and tmpfs mounts, and the
 	// resources. A fill runs the install scripts of dependencies, which must not
-	// read or change the other trees of the Space.
+	// change the Workdir, or read or change the other trees of the Space.
 	workdir := path.Clean(session.GetWorkdir())
 	spec := session.CloneVT()
 	spec.Mounts = slices.DeleteFunc(spec.Mounts, func(m *forge_sandbox.Mount) bool {
@@ -254,6 +230,11 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 		}
 		return !isFillMount(m.GetKind())
 	})
+	for _, m := range spec.Mounts {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
+			m.ReadOnly = true
+		}
+	}
 	spec.Attachments = nil
 	spec.Capabilities = nil
 	spec.CheckpointBase = ""
@@ -284,7 +265,7 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 	spec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
 	spec.NetworkAllowlist = slices.Clone(FillHosts)
 	spec.Entrypoint = []string{"/bin/sh", "-ec"}
-	spec.Args = append([]string{fillEntrypoint, "cache-fill", fillScript, "cache-fill"}, writableTrees(spec.GetMounts())...)
+	spec.Args = []string{fillEntrypoint, "cache-fill", fillScript, "cache-fill"}
 	if spec.StopTimeoutSeconds == 0 {
 		spec.StopTimeoutSeconds = defaultFillStopTimeoutSeconds
 	}

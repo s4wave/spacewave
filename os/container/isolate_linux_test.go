@@ -340,6 +340,27 @@ func TestStopAfterMountMoved(t *testing.T) {
 	}
 }
 
+// TestReadOnlyMountHoldsMount mounts a host directory below a read-only tree that
+// lacks the mountpoint. The program can write to the one and not to the other. It
+// needs root and /dev/s4fs.
+func TestReadOnlyMountHoldsMount(t *testing.T) {
+	// Run the program over both.
+	needContainers(t)
+	shared := t.TempDir()
+	res := runHelper(t, &ContainerSpec{Name: "readonly", Mounts: []MountSpec{
+		{Target: "/work", Cursor: newImageRoot(t), ReadOnly: true},
+		{Target: "/work/cache", Source: shared},
+	}}, "readonly")
+	if res.ExitCode != 0 {
+		t.Fatalf("exit %d: %s", res.ExitCode, res.Output)
+	}
+
+	// Read the written file from outside.
+	if got, err := os.ReadFile(filepath.Join(shared, "a.txt")); err != nil || string(got) != "x" {
+		t.Fatalf("shared file = %q, %v", got, err)
+	}
+}
+
 // needContainers skips the test where this process cannot run a container.
 func needContainers(t *testing.T) {
 	t.Helper()
