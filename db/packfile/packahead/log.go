@@ -973,13 +973,13 @@ func (l *Log) getOnce(key []byte) (out []byte, found, durable, gone bool, err er
 	var loc packtable.Location
 	var locPack *pack
 	var buf []byte
-	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		// Find the value and set its read bit on the first hit.
-		t := tailOf(key)
-		loc, found = l.table.Get(t)
-		if !found {
-			return
-		}
+	t := tailOf(key)
+
+	// Find the value and borrow its pack. HoldLock would allocate on every call.
+	locked := l.bcast.Lock()
+	loc, found = l.table.Get(t)
+	if found {
+		// Set the value's read bit on the first hit.
 		if !loc.Read {
 			loc.Read = true
 			l.table.Put(t, loc)
@@ -990,7 +990,8 @@ func (l *Log) getOnce(key []byte) (out []byte, found, durable, gone bool, err er
 			buf = locPack.buf[loc.Offset:loc.End()]
 			locPack.bufReaders.Add(1)
 		}
-	})
+	}
+	locked.Unlock()
 	if !found {
 		return nil, false, false, false, nil
 	}
@@ -1051,13 +1052,15 @@ func (l *Log) MarkRead(keys [][]byte) int {
 
 // Has reports whether a local pack holds the value under key.
 func (l *Log) Has(key []byte) bool {
+	// A short key cannot identify a location.
 	if len(key) < block.BlockDigestTailLen {
 		return false
 	}
-	var found bool
-	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		_, found = l.table.Get(tailOf(key))
-	})
+
+	// Look the key up. HoldLock would allocate on every call.
+	locked := l.bcast.Lock()
+	_, found := l.table.Get(tailOf(key))
+	locked.Unlock()
 	return found
 }
 
@@ -1067,21 +1070,21 @@ func (l *Log) Has(key []byte) bool {
 // a value whose batch is written and not yet synced, which a crash or a
 // failed sync loses.
 func (l *Log) HasDurable(key []byte) bool {
+	// A short key cannot identify a location.
 	if len(key) < block.BlockDigestTailLen {
 		return false
 	}
+
+	// Find a synced copy that no removal waits on, in a pack no sync failed.
+	// HoldLock would allocate on every call.
+	t := tailOf(key)
 	var durable bool
-	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		t := tailOf(key)
-		loc, ok := l.table.Get(t)
-		if ok {
-			p := l.packOf(loc)
-			if !p.poisoned {
-				_, removed := p.removed[t]
-				durable = !removed && p.holdsSynced(loc)
-			}
-		}
-	})
+	locked := l.bcast.Lock()
+	if loc, ok := l.table.Get(t); ok {
+		p := l.packOf(loc)
+		durable = !p.poisoned && p.removed[t] == nil && p.holdsSynced(loc)
+	}
+	locked.Unlock()
 	return durable
 }
 
