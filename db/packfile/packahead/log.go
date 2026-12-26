@@ -452,7 +452,8 @@ func (l *Log) AppendUnsynced(ctx context.Context, blocks []Block) error {
 // write checks blocks and writes them under writeMtx, returning the syncs
 // they wait for and the failure version sampled before the write. A held
 // key located in pack replace is written again and relocated, as a carry
-// needs. Every other held key is skipped.
+// needs. Every other held key is skipped. With replace set, a key that Remove
+// has dropped since the carry chose it is not written back.
 func (l *Log) write(ctx context.Context, blocks []Block, replace *pack) ([]syncWait, uint64, error) {
 	// Check every key and size before writing any block.
 	for _, b := range blocks {
@@ -576,7 +577,7 @@ func (l *Log) writeBlocks(ctx context.Context, blocks []Block, replace *pack) ([
 
 		// Write the batch and locate its values.
 		if len(plan.batch) != 0 {
-			end, err := l.writeBatch(p, plan.batch)
+			end, err := l.writeBatch(p, plan.batch, replace)
 			if err != nil {
 				return nil, err
 			}
@@ -615,6 +616,11 @@ func (l *Log) planBatchLocked(p *pack, blocks []Block, replace *pack, addWait fu
 	for plan.consumed < len(blocks) {
 		b := blocks[plan.consumed]
 		t := tailOf(b.Key)
+		if replace != nil && !l.locatedInLocked(t, replace) {
+			// Remove dropped the key after the carry chose it.
+			plan.consumed++
+			continue
+		}
 		if loc, lp := l.holdsLocked(t); lp != nil && lp != replace {
 			lp.revive(t)
 			if lp.state != packFinal {
@@ -659,6 +665,13 @@ func (l *Log) holdsLocked(t packtable.Key) (packtable.Location, *pack) {
 	return loc, p
 }
 
+// locatedInLocked reports whether the table locates t in pack p. The caller
+// holds bcast.
+func (l *Log) locatedInLocked(t packtable.Key, p *pack) bool {
+	loc, ok := l.table.Get(t)
+	return ok && l.packOf(loc) == p
+}
+
 // dropLocationLocked forgets the table's current location for t. The caller
 // holds bcast and fences decoded reads before releasing it.
 func (l *Log) dropLocationLocked(t packtable.Key, loc packtable.Location) {
@@ -667,8 +680,10 @@ func (l *Log) dropLocationLocked(t packtable.Key, loc packtable.Location) {
 }
 
 // writeBatch encodes batch at the end of open pack p, writes it, and locates
-// its values, returning the pack's new end. The caller holds writeMtx.
-func (l *Log) writeBatch(p *pack, batch []Block) (int64, error) {
+// its values, returning the pack's new end. A key that Remove dropped from
+// pack replace during the write gets a deferred removal, as Remove gives a key
+// of an open pack. The caller holds writeMtx.
+func (l *Log) writeBatch(p *pack, batch []Block, replace *pack) (int64, error) {
 	// Encode the record and values into the pack's buffer.
 	start := p.written
 	end := start + int64(recordLen(batch)+dataLen(batch))
@@ -706,11 +721,15 @@ func (l *Log) writeBatch(p *pack, batch []Block) (int64, error) {
 		for _, e := range entries {
 			p.keyBytes += int64(len(e.key))
 			t := tailOf(e.key)
+			removed := replace != nil && !l.locatedInLocked(t, replace)
 			if loc, ok := l.table.Get(t); ok {
 				block.InvalidateRemovedBlockStripe(e.stripe)
 				l.dropLocationLocked(t, loc)
 			}
 			l.table.Put(t, p.at(e.off, e.size))
+			if removed {
+				p.deferRemoval(t, e.stripe)
+			}
 		}
 	})
 	if werr != nil {
@@ -867,13 +886,26 @@ func (l *Log) Get(key []byte) ([]byte, bool, error) {
 // so a cache keeps only a durable one. A hit sets the value's read bit, which
 // EvictCarry keeps a value by.
 func (l *Log) GetDurable(key []byte) ([]byte, bool, bool, error) {
+	// An eviction may carry the value to another pack and close the old one
+	// between the lookup and the read, so look the key up again after each. An
+	// evicted pack locates nothing, so a repeated lookup never returns to it.
+	for {
+		out, found, durable, gone, err := l.getOnce(key)
+		if !gone {
+			return out, found, durable, err
+		}
+	}
+}
+
+// getOnce looks key up once, as GetDurable does. It reports gone when the pack
+// was evicted before its file was read.
+func (l *Log) getOnce(key []byte) (out []byte, found, durable, gone bool, err error) {
 	// Locate the value, copying it out of a pack buffer.
 	if len(key) < block.BlockDigestTailLen {
-		return nil, false, false, ErrKeyTooShort
+		return nil, false, false, false, ErrKeyTooShort
 	}
 	var loc packtable.Location
 	var locPack *pack
-	var found, durable bool
 	var buf []byte
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Find the value and set its read bit on the first hit.
@@ -894,56 +926,60 @@ func (l *Log) GetDurable(key []byte) ([]byte, bool, bool, error) {
 		}
 	})
 	if !found {
-		return nil, false, false, nil
+		return nil, false, false, false, nil
 	}
 
 	// I4: clone the value without holding bcast. A pack with a borrowed
 	// buffer leaves that buffer out of the reuse pool at finalization.
 	if buf != nil {
-		out := slices.Clone(buf)
+		out = slices.Clone(buf)
 		locPack.bufReaders.Add(-1)
-		return out, true, durable, nil
+		return out, true, durable, false, nil
 	}
 
-	// Read it from the pack file. A pack evicted since the lookup no longer
-	// holds the value, which the remote holds instead.
-	out := make([]byte, loc.Size)
+	// Read it from the pack file, unless the pack was evicted since the lookup.
+	out = make([]byte, loc.Size)
 	if err := readAtFull(locPack.f, out, int64(loc.Offset)); err != nil {
-		var gone bool
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			gone = locPack.state == packGone
 		})
 		if gone {
-			return nil, false, false, nil
+			return nil, false, false, true, nil
 		}
-		return nil, false, false, errors.Wrapf(err, "read pack %s", seqText(locPack.seq))
+		return nil, false, false, false, errors.Wrapf(err, "read pack %s", seqText(locPack.seq))
 	}
-	return out, true, durable, nil
+	return out, true, durable, false, nil
 }
+
+// markReadKeys is the most keys MarkRead looks up in one hold of the Log's
+// lock, which every read and write of the Log needs.
+const markReadKeys = 256
 
 // MarkRead sets the read bit that EvictCarry uses to carry a value forward.
 // It restores that bit after a restart for keys the caller knows were read,
 // such as keys in a saved list. It returns the number of keys marked and
-// leaves missing keys and deferred removals alone. Callers pass bounded
-// slices because MarkRead holds the Log's lock for the whole slice.
+// leaves missing keys and deferred removals alone. It releases the Log's lock
+// after every markReadKeys keys.
 func (l *Log) MarkRead(keys [][]byte) int {
 	// Restore the read bits of values the table still locates.
 	var marked int
-	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		for _, key := range keys {
-			if len(key) < block.BlockDigestTailLen {
-				continue
+	for chunk := range slices.Chunk(keys, markReadKeys) {
+		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			for _, key := range chunk {
+				if len(key) < block.BlockDigestTailLen {
+					continue
+				}
+				t := tailOf(key)
+				loc, ok := l.table.Get(t)
+				if !ok || l.packOf(loc).removed[t] != nil {
+					continue
+				}
+				loc.Read = true
+				l.table.Put(t, loc)
+				marked++
 			}
-			t := tailOf(key)
-			loc, ok := l.table.Get(t)
-			if !ok || l.packOf(loc).removed[t] != nil {
-				continue
-			}
-			loc.Read = true
-			l.table.Put(t, loc)
-			marked++
-		}
-	})
+		})
+	}
 	return marked
 }
 
@@ -1405,9 +1441,11 @@ func (l *Log) Close() {
 		broadcast()
 	})
 	l.cancel()
+
+	// Wait for evictions before taking writeMtx, which a carry needs to end.
 	for {
 		l.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			done, waitCh = l.maintDone, getWaitCh()
+			done, waitCh = l.maintDone && l.evictions == 0, getWaitCh()
 		})
 		if done {
 			break
@@ -1415,7 +1453,7 @@ func (l *Log) Close() {
 		<-waitCh
 	}
 
-	// Wait for active writers, syncs and evictions to release the files.
+	// Wait for active writers and syncs to release the files.
 	// Once closed is set, no new operation can claim a file for writing.
 	release, err := l.writeMtx.Lock(context.Background())
 	if err == nil {
@@ -1423,7 +1461,7 @@ func (l *Log) Close() {
 	}
 	for {
 		l.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			done, waitCh = l.leaders == 0 && l.evictions == 0, getWaitCh()
+			done, waitCh = l.leaders == 0, getWaitCh()
 		})
 		if done {
 			break

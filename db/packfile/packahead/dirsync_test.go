@@ -168,7 +168,7 @@ func TestPackAheadDirSyncRetryDroppedPack(t *testing.T) {
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		p = l.open
 	})
-	if _, err := l.writeBatch(p, []Block{a}); err != nil {
+	if _, err := l.writeBatch(p, []Block{a}, nil); err != nil {
 		release()
 		t.Fatal(err)
 	}

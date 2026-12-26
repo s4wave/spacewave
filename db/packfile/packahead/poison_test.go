@@ -121,7 +121,7 @@ func TestPackAheadWriteBatchFailedPack(t *testing.T) {
 		p.poisoned = true
 		l.failLocked(p, syscall.EIO)
 	})
-	_, werr := l.writeBatch(p, []Block{a})
+	_, werr := l.writeBatch(p, []Block{a}, nil)
 	release()
 	if werr == nil {
 		t.Fatal("batch written to a failed pack")
@@ -193,7 +193,7 @@ func TestPackAheadFinalizeSyncPoisons(t *testing.T) {
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		p = l.open
 	})
-	if _, err := l.writeBatch(p, []Block{b}); err != nil {
+	if _, err := l.writeBatch(p, []Block{b}, nil); err != nil {
 		release()
 		t.Fatal(err)
 	}
