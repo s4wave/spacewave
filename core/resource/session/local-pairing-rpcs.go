@@ -61,6 +61,38 @@ func (r *SessionResource) replaceLocalPairingTransport(tpt *s4wave_session.Manua
 	lps.offerCurrent = offerCurrent
 }
 
+// closeLocalPairing stops waiting for a direct link and closes a pairing
+// transport that has not become one.
+func (r *SessionResource) closeLocalPairing() {
+	// Leave a Session that never paired locally alone.
+	r.localPairingMu.Lock()
+	lps := r.localPairing
+	r.localPairingMu.Unlock()
+	if lps == nil {
+		return
+	}
+
+	// Stop the waiter first, so it cannot hand over a link from now on.
+	lps.mu.Lock()
+	defer lps.mu.Unlock()
+	_, _ = lps.waitLink.SetRoutine(nil)
+	if lps.transport != nil {
+		_ = lps.transport.Close()
+		lps.transport = nil
+	}
+}
+
+// takeLocalPairingTransport removes tpt from the pairing state when it is
+// still the pending transport, so nothing else closes it.
+func (r *SessionResource) takeLocalPairingTransport(tpt *s4wave_session.ManualSignalTransport) {
+	lps := r.getOrInitLocalPairing()
+	lps.mu.Lock()
+	defer lps.mu.Unlock()
+	if lps.transport == tpt {
+		lps.transport = nil
+	}
+}
+
 // startLocalPairingLinkWaiter starts or replaces the direct-link wait routine.
 func (r *SessionResource) startLocalPairingLinkWaiter(remotePeerID peer.ID) error {
 	// Open the pairing engine and take its context.
@@ -262,7 +294,10 @@ const localPairingLinkTimeout = 60 * time.Second
 
 // waitLocalPairingLink waits for the WebRTC link to be established and
 // feeds it into the pairing state machine for SAS verification. On failure
-// or timeout, updates the pairing status so the UI can show an error.
+// or timeout, closes tpt and updates the pairing status so the UI can show an
+// error. An established link belongs to the pairing engine: it lives as long as
+// the engine does, also after the Session resource closes, and it closes tpt
+// when it ends.
 func (r *SessionResource) waitLocalPairingLink(
 	parentCtx context.Context,
 	tpt *s4wave_session.ManualSignalTransport,
@@ -275,8 +310,15 @@ func (r *SessionResource) waitLocalPairingLink(
 	defer cancel()
 
 	// Wait for the link, and mark the pairing failed on timeout.
-	lnk, err := tpt.WaitLink(ctx, parentCtx, remotePeerID)
+	lnk, err := tpt.WaitLink(ctx, engine.Context(), remotePeerID)
+	r.takeLocalPairingTransport(tpt)
+	if err == nil && parentCtx.Err() != nil {
+		// Another offer or a close ended this wait as the link came up.
+		_ = lnk.Close()
+		return
+	}
 	if err != nil {
+		_ = tpt.Close()
 		if parentCtx.Err() != nil {
 			return
 		}

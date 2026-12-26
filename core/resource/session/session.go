@@ -200,6 +200,7 @@ func (r *SessionResource) Close() {
 	if release != nil {
 		release()
 	}
+	r.closeLocalPairing()
 	r.ctxCancel()
 }
 

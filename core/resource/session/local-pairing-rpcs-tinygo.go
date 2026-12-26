@@ -11,6 +11,9 @@ import (
 
 type localPairingState struct{}
 
+// closeLocalPairing does nothing, because this build never pairs locally.
+func (r *SessionResource) closeLocalPairing() {}
+
 // CreateLocalPairingOffer reports that direct WebRTC local pairing is disabled.
 func (r *SessionResource) CreateLocalPairingOffer(ctx context.Context, _ *s4wave_session.CreateLocalPairingOfferRequest) (*s4wave_session.CreateLocalPairingOfferResponse, error) {
 	if err := ctx.Err(); err != nil {
