@@ -55,6 +55,8 @@ type rootLedger struct {
 	storingNext uint64
 	// stopped refuses new background stores after Execute ends.
 	stopped bool
+	// fetching is set while fetchRefused copies blocks.
+	fetching atomic.Bool
 	// trimMtx runs the background trims one at a time.
 	trimMtx csync.Mutex
 	// trimSeq orders gathered plans so an older trim cannot move the base back.
@@ -357,9 +359,13 @@ func (a *Adapter) holdAdmitted(ctx context.Context, adm *spaceAdmission, stored 
 		ctx = withQueuing(ctx, &adm.moves)
 	}
 
-	// Protect payloads before queueing their operation.
+	// Protect payloads before queueing their operation. A refusal fetches the
+	// blocks this device lacks, for the writer's next try.
 	if len(adm.payloads) != 0 {
 		if err := a.addPayloads(ctx, adm.payloads, true); err != nil {
+			if errors.Is(err, block.ErrRootNotHeld) {
+				a.fetchRefused(adm.payloads)
+			}
 			return err
 		}
 	}
