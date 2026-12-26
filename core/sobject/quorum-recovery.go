@@ -27,21 +27,24 @@ const (
 	DefaultQuorumRecoveryThreshold uint32 = 1
 
 	// DefaultQuorumRecoveryTotalShares is the default number of Shamir shares
-	// generated for a new Space recovery envelope.
+	// generated for a Space recovery envelope.
 	DefaultQuorumRecoveryTotalShares uint32 = 3
 )
 
 // QuorumHealthSnapshot summarizes live quorum reachability and recovery
 // envelope metadata for a SharedObject.
 type QuorumHealthSnapshot struct {
-	Control                 SOControl
-	QuorumUp                bool
-	Degraded                bool
-	LocalWritesEnabled      bool
-	TotalWeight             uint64
-	QuorumWeight            uint64
-	ReachableWeight         uint64
-	HasRecoveryEnvelope     bool
+	Control             SOControl
+	QuorumUp            bool
+	Degraded            bool
+	LocalWritesEnabled  bool
+	TotalWeight         uint64
+	QuorumWeight        uint64
+	ReachableWeight     uint64
+	HasRecoveryEnvelope bool
+	// SharesHandedOut reports that an owner proved they hold the envelope's
+	// shares. Without it nobody may be able to use the envelope.
+	SharesHandedOut         bool
 	RecoveryEnvelopeID      string
 	SharesNeeded            uint32
 	TotalShares             uint32
@@ -67,6 +70,12 @@ type QuorumRecoveryHost interface {
 		removePeerIDs []string,
 		targetControl SOControl,
 	) (*QuorumRecoveryResult, error)
+	// CreateRecoveryShares makes shares for the local peer to save, as
+	// CreateSORecoveryShares does.
+	CreateRecoveryShares(ctx context.Context) (*SOQuorumRecoveryEnvelope, []string, error)
+	// ConfirmRecoveryShares puts env in use once shares prove the local peer
+	// saved them, as ConfirmSORecoveryShares does.
+	ConfirmRecoveryShares(ctx context.Context, env *SOQuorumRecoveryEnvelope, shares []string) (bool, error)
 }
 
 // BuildSOQuorumRecoveryEnvelope generates a fresh recovery authority keypair,
@@ -262,6 +271,7 @@ func EvaluateQuorumHealth(
 	}
 	if rec := cfg.GetQuorumRecovery(); rec.GetRecoveryPeerId() != "" {
 		snap.HasRecoveryEnvelope = true
+		snap.SharesHandedOut = rec.GetSharesHandedOut()
 		snap.RecoveryEnvelopeID = rec.GetEnvelopeId()
 		snap.SharesNeeded = rec.GetThreshold() + 1
 		snap.TotalShares = rec.GetTotalShares()

@@ -165,6 +165,53 @@ func (r *SpaceResource) ExecuteQuorumRecovery(
 	}, nil
 }
 
+// CreateRecoveryShares makes new recovery shares for the owner to save, storing
+// nothing.
+func (r *SpaceResource) CreateRecoveryShares(
+	ctx context.Context,
+	req *s4wave_space.CreateRecoverySharesRequest,
+) (*s4wave_space.CreateRecoverySharesResponse, error) {
+	// Require a SharedObject host that supports recovery.
+	host, ok := r.space.GetSharedObject().(sobject.QuorumRecoveryHost)
+	if !ok {
+		return nil, errors.New("this Space does not support recovery shares")
+	}
+
+	// Make the shares.
+	env, shares, err := host.CreateRecoveryShares(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &s4wave_space.CreateRecoverySharesResponse{
+		Envelope:     env,
+		Shares:       shares,
+		SharesNeeded: env.GetThreshold() + 1,
+	}, nil
+}
+
+// ConfirmRecoveryShares puts the envelope in use once the shares prove that the
+// owner saved them, or agrees to it under group control.
+func (r *SpaceResource) ConfirmRecoveryShares(
+	ctx context.Context,
+	req *s4wave_space.ConfirmRecoverySharesRequest,
+) (*s4wave_space.ConfirmRecoverySharesResponse, error) {
+	// Require a SharedObject host that supports recovery.
+	host, ok := r.space.GetSharedObject().(sobject.QuorumRecoveryHost)
+	if !ok {
+		return nil, errors.New("this Space does not support recovery shares")
+	}
+
+	// Confirm the shares, or agree to them under group control.
+	accepted, err := host.ConfirmRecoveryShares(ctx, req.GetEnvelope(), req.GetShares())
+	if errors.Is(err, sobject.ErrAwaitingGroup) {
+		return &s4wave_space.ConfirmRecoverySharesResponse{Accepted: true, AwaitingGroup: true}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s4wave_space.ConfirmRecoverySharesResponse{Accepted: accepted}, nil
+}
+
 // quorumHealthToProto converts a sobject.QuorumHealthSnapshot to its RPC message.
 func quorumHealthToProto(snap *sobject.QuorumHealthSnapshot) *s4wave_space.QuorumHealthState {
 	control := s4wave_space.SpaceControl_SpaceControl_OWNER
@@ -184,5 +231,6 @@ func quorumHealthToProto(snap *sobject.QuorumHealthSnapshot) *s4wave_space.Quoru
 		SharesNeeded:            snap.SharesNeeded,
 		TotalShares:             snap.TotalShares,
 		UnreachableVoterPeerIds: snap.UnreachableVoterPeerIDs,
+		RecoverySharesHandedOut: snap.SharesHandedOut,
 	}
 }

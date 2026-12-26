@@ -117,6 +117,14 @@ service SpaceResourceService {
   // using the supplied threshold share codes and restores control/roster authority.
   rpc ExecuteQuorumRecovery(ExecuteQuorumRecoveryRequest) returns (ExecuteQuorumRecoveryResponse) {}
 
+  // CreateRecoveryShares makes new recovery shares for the owner to save. It
+  // stores nothing: the shares work once ConfirmRecoveryShares succeeds.
+  rpc CreateRecoveryShares(CreateRecoverySharesRequest) returns (CreateRecoverySharesResponse) {}
+
+  // ConfirmRecoveryShares checks shares the owner saved and puts their envelope
+  // in the Space, replacing any older one, whose shares stop working.
+  rpc ConfirmRecoveryShares(ConfirmRecoverySharesRequest) returns (ConfirmRecoverySharesResponse) {}
+
   // ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
   // archive for this Space without buffering the whole Space in memory.
   rpc ExportSneakernetPack(ExportSneakernetPackRequest) returns (stream ExportSneakernetPackResponse) {}
@@ -373,6 +381,8 @@ message SpaceGroupChange {
   uint64 weight = 7;
   // ViewerAgreed is true when the viewer agrees.
   bool viewer_agreed = 8;
+  // ReplacesRecovery is true when the change replaces the recovery envelope.
+  bool replaces_recovery = 9;
 }
 
 // SpaceSequencer is who orders a Space's edits.
@@ -850,6 +860,40 @@ message QuorumHealthState {
   uint32 total_shares = 11;
   // UnreachableVoterPeerIds lists voting peers that are not currently connected.
   repeated string unreachable_voter_peer_ids = 12;
+  // RecoverySharesHandedOut is true once an owner proved they hold the bound
+  // envelope's shares. An envelope without it has shares nobody was shown.
+  bool recovery_shares_handed_out = 13;
+}
+
+// CreateRecoverySharesRequest is the request for CreateRecoveryShares.
+message CreateRecoverySharesRequest {}
+
+// CreateRecoverySharesResponse holds new shares that no Space uses yet.
+message CreateRecoverySharesResponse {
+  // Envelope is what ConfirmRecoveryShares stores.
+  .sobject.SOQuorumRecoveryEnvelope envelope = 1;
+  // Shares are the share codes. Never persisted or logged.
+  repeated string shares = 2;
+  // SharesNeeded is how many shares take back control.
+  uint32 shares_needed = 3;
+}
+
+// ConfirmRecoverySharesRequest proves that the owner saved the shares.
+message ConfirmRecoverySharesRequest {
+  // Envelope is the envelope CreateRecoveryShares returned.
+  .sobject.SOQuorumRecoveryEnvelope envelope = 1;
+  // Shares are share codes read back from the owner's copy, at least
+  // shares_needed of them. Never persisted or logged.
+  repeated string shares = 2;
+}
+
+// ConfirmRecoverySharesResponse reports whether the shares are in use.
+message ConfirmRecoverySharesResponse {
+  // Accepted is false when the shares do not unlock the envelope, and then
+  // nothing changed.
+  bool accepted = 1;
+  // AwaitingGroup is true when the shares work only once the group agrees.
+  bool awaiting_group = 2;
 }
 
 // ExecuteQuorumRecoveryRequest supplies Shamir recovery shares to restore

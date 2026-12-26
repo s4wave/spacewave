@@ -39,6 +39,8 @@ type SharingState struct {
 	ViewerWeight uint64
 	// TotalWeight is the voting weight of every voter under group control.
 	TotalWeight uint64
+	// Recovery is the held recovery envelope, or nil.
+	Recovery *sobject.SOQuorumRecoveryEnvelope
 	// Agreements are the changes voters agree to that the group has not
 	// decided, by most voting weight.
 	Agreements []*sobject.ControlAgreement
@@ -57,6 +59,7 @@ func (s *SharingState) Equal(that *SharingState) bool {
 		s.Control == that.Control &&
 		s.ViewerWeight == that.ViewerWeight &&
 		s.TotalWeight == that.TotalWeight &&
+		s.Recovery.EqualVT(that.Recovery) &&
 		slices.EqualFunc(s.Agreements, that.Agreements, equalAgreement) &&
 		bytes.Equal(s.ConfigChainHash, that.ConfigChainHash) &&
 		s.ConfigChainSeqno == that.ConfigChainSeqno &&

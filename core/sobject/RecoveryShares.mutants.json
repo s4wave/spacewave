@@ -1,0 +1,52 @@
+[
+  {
+    "name": "genesis-claims-handout",
+    "replace": [
+      [
+        "Legacy == [env |-> 3, handed |-> FALSE]",
+        "Legacy == [env |-> 3, handed |-> TRUE]"
+      ]
+    ],
+    "expect": "HandedOutIsSaved"
+  },
+  {
+    "name": "confirm-without-codes",
+    "replace": [
+      [
+        "              /\\ o \\in saved\n",
+        ""
+      ]
+    ],
+    "expect": "HandedOutIsSaved"
+  },
+  {
+    "name": "create-commits-envelope",
+    "replace": [
+      [
+        "             /\\ dialog' = [dialog EXCEPT ![o] = \"shown\"]\n             /\\ UNCHANGED <<base, saved, held, merged>>",
+        "             /\\ dialog' = [dialog EXCEPT ![o] = \"shown\"]\n             /\\ held' = [held EXCEPT ![o] = [env |-> o, handed |-> FALSE]]\n             /\\ UNCHANGED <<base, saved, merged>>"
+      ]
+    ],
+    "expect": "UnconfirmedChangesNothing"
+  },
+  {
+    "name": "merge-drops-envelope",
+    "replace": [
+      [
+        "IF next # base THEN next ELSE target",
+        "target"
+      ]
+    ],
+    "expect": "MergeKeepsShares"
+  },
+  {
+    "name": "merge-splits-flag",
+    "replace": [
+      [
+        "IF next # base THEN next ELSE target",
+        "[env |-> target.env, handed |-> target.handed \\/ next.handed]"
+      ]
+    ],
+    "expect": "HandedOutIsSaved"
+  }
+]

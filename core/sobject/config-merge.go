@@ -358,6 +358,12 @@ func applyConfigDelta(target, parent, next *SharedObjectConfig) *SharedObjectCon
 	if !parent.GetSealedCheckpoint().EqualVT(next.GetSealedCheckpoint()) {
 		out.SealedCheckpoint = next.GetSealedCheckpoint().CloneVT()
 	}
+
+	// Take a replaced recovery envelope whole. Its shares open no other, so
+	// dropping it would leave the owner with shares that do nothing.
+	if !parent.GetQuorumRecovery().EqualVT(next.GetQuorumRecovery()) {
+		out.QuorumRecovery = next.GetQuorumRecovery().CloneVT()
+	}
 	return out
 }
 

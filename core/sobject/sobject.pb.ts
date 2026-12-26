@@ -409,8 +409,8 @@ export enum SOConfigChangeType {
   SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER = 10,
 
   /**
-   * SO_CONFIG_CHANGE_TYPE_SET_CONTROL chooses owner or group control, or
-   * changes voting weights.
+   * SO_CONFIG_CHANGE_TYPE_SET_CONTROL chooses owner or group control, changes
+   * voting weights, or replaces quorum_recovery, whose shares take control.
    */
   SO_CONFIG_CHANGE_TYPE_SET_CONTROL = 11,
 
@@ -1283,6 +1283,7 @@ export interface SharedObjectConfig {
   /**
    * QuorumRecovery holds the Shamir-split recovery envelope whose threshold
    * shares unlock recovery_peer_id to restore control when group quorum is lost.
+   * Unset until an owner confirms holding the shares.
    */
   quorumRecovery?: SOQuorumRecoveryEnvelope
 }
@@ -2425,6 +2426,13 @@ export interface SOQuorumRecoveryEnvelope {
    * EnvelopeData is the marshaled net/envelope.Envelope protobuf.
    */
   envelopeData?: Uint8Array
+  /**
+   * SharesHandedOut is true once an owner proved they hold enough shares to
+   * unlock this envelope. Builds before this field made an envelope for every
+   * new Space and showed its shares to nobody, so unset means nobody may hold
+   * them.
+   */
+  sharesHandedOut?: boolean
 }
 
 export const SOQuorumRecoveryEnvelope: MessageType<SOQuorumRecoveryEnvelope> =
@@ -2436,6 +2444,7 @@ export const SOQuorumRecoveryEnvelope: MessageType<SOQuorumRecoveryEnvelope> =
       [3, 'threshold', 13],
       [4, 'total_shares', 13],
       [5, 'envelope_data', 12],
+      [6, 'shares_handed_out', 8],
     ],
   )
 

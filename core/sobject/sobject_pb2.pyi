@@ -756,18 +756,20 @@ class SOEntityRecoveryMaterial(_message.Message):
     def __init__(self, entity_id: _Optional[str] = ..., role: _Optional[_Union[SOParticipantRole, str]] = ..., grant_inner: _Optional[_Union[SOGrantInner, _Mapping]] = ...) -> None: ...
 
 class SOQuorumRecoveryEnvelope(_message.Message):
-    __slots__ = ("recovery_peer_id", "envelope_id", "threshold", "total_shares", "envelope_data")
+    __slots__ = ("recovery_peer_id", "envelope_id", "threshold", "total_shares", "envelope_data", "shares_handed_out")
     RECOVERY_PEER_ID_FIELD_NUMBER: _ClassVar[int]
     ENVELOPE_ID_FIELD_NUMBER: _ClassVar[int]
     THRESHOLD_FIELD_NUMBER: _ClassVar[int]
     TOTAL_SHARES_FIELD_NUMBER: _ClassVar[int]
     ENVELOPE_DATA_FIELD_NUMBER: _ClassVar[int]
+    SHARES_HANDED_OUT_FIELD_NUMBER: _ClassVar[int]
     recovery_peer_id: str
     envelope_id: str
     threshold: int
     total_shares: int
     envelope_data: bytes
-    def __init__(self, recovery_peer_id: _Optional[str] = ..., envelope_id: _Optional[str] = ..., threshold: _Optional[int] = ..., total_shares: _Optional[int] = ..., envelope_data: _Optional[bytes] = ...) -> None: ...
+    shares_handed_out: bool
+    def __init__(self, recovery_peer_id: _Optional[str] = ..., envelope_id: _Optional[str] = ..., threshold: _Optional[int] = ..., total_shares: _Optional[int] = ..., envelope_data: _Optional[bytes] = ..., shares_handed_out: _Optional[bool] = ...) -> None: ...
 
 class SOQuorumRecoveryMaterial(_message.Message):
     __slots__ = ("shared_object_id", "recovery_priv_key_pem")

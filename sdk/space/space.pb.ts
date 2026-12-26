@@ -20,6 +20,7 @@ import {
   SOParticipantAddOutcome_Enum,
   SOParticipantConfig,
   SOParticipantRole_Enum,
+  SOQuorumRecoveryEnvelope,
   SOSneakernetPackManifest,
 } from '../../core/sobject/sobject.pb.js'
 import { MailboxEntryInfo } from '../provider/spacewave/spacewave.pb.js'
@@ -704,6 +705,10 @@ export interface SpaceGroupChange {
    * ViewerAgreed is true when the viewer agrees.
    */
   viewerAgreed?: boolean
+  /**
+   * ReplacesRecovery is true when the change replaces the recovery envelope.
+   */
+  replacesRecovery?: boolean
 }
 
 export const SpaceGroupChange: MessageType<SpaceGroupChange> =
@@ -718,6 +723,7 @@ export const SpaceGroupChange: MessageType<SpaceGroupChange> =
       [6, 'sequencer', 14, 0, SpaceSequencer_Enum],
       [7, 'weight', 4],
       [8, 'viewer_agreed', 8],
+      [9, 'replaces_recovery', 8],
     ],
   )
 
@@ -1987,6 +1993,11 @@ export interface QuorumHealthState {
    * UnreachableVoterPeerIds lists voting peers that are not currently connected.
    */
   unreachableVoterPeerIds?: string[]
+  /**
+   * RecoverySharesHandedOut is true once an owner proved they hold the bound
+   * envelope's shares. An envelope without it has shares nobody was shown.
+   */
+  recoverySharesHandedOut?: boolean
 }
 
 export const QuorumHealthState: MessageType<QuorumHealthState> =
@@ -2005,6 +2016,102 @@ export const QuorumHealthState: MessageType<QuorumHealthState> =
       [10, 'shares_needed', 13],
       [11, 'total_shares', 13],
       [12, 'unreachable_voter_peer_ids', 9, 1],
+      [13, 'recovery_shares_handed_out', 8],
+    ],
+  )
+
+/**
+ * CreateRecoverySharesRequest is the request for CreateRecoveryShares.
+ *
+ * @generated from message s4wave.space.CreateRecoverySharesRequest
+ */
+export interface CreateRecoverySharesRequest {}
+
+export const CreateRecoverySharesRequest: MessageType<CreateRecoverySharesRequest> =
+  /* @__PURE__ */ createMessageType<CreateRecoverySharesRequest>(
+    's4wave.space.CreateRecoverySharesRequest',
+    () => [],
+  )
+
+/**
+ * CreateRecoverySharesResponse holds new shares that no Space uses yet.
+ *
+ * @generated from message s4wave.space.CreateRecoverySharesResponse
+ */
+export interface CreateRecoverySharesResponse {
+  /**
+   * Envelope is what ConfirmRecoveryShares stores.
+   */
+  envelope?: SOQuorumRecoveryEnvelope
+  /**
+   * Shares are the share codes. Never persisted or logged.
+   */
+  shares?: string[]
+  /**
+   * SharesNeeded is how many shares take back control.
+   */
+  sharesNeeded?: number
+}
+
+export const CreateRecoverySharesResponse: MessageType<CreateRecoverySharesResponse> =
+  /* @__PURE__ */ createMessageType<CreateRecoverySharesResponse>(
+    's4wave.space.CreateRecoverySharesResponse',
+    () => [
+      [1, 'envelope', 11, 0, SOQuorumRecoveryEnvelope.codec],
+      [2, 'shares', 9, 1],
+      [3, 'shares_needed', 13],
+    ],
+  )
+
+/**
+ * ConfirmRecoverySharesRequest proves that the owner saved the shares.
+ *
+ * @generated from message s4wave.space.ConfirmRecoverySharesRequest
+ */
+export interface ConfirmRecoverySharesRequest {
+  /**
+   * Envelope is the envelope CreateRecoveryShares returned.
+   */
+  envelope?: SOQuorumRecoveryEnvelope
+  /**
+   * Shares are share codes read back from the owner's copy, at least
+   * shares_needed of them. Never persisted or logged.
+   */
+  shares?: string[]
+}
+
+export const ConfirmRecoverySharesRequest: MessageType<ConfirmRecoverySharesRequest> =
+  /* @__PURE__ */ createMessageType<ConfirmRecoverySharesRequest>(
+    's4wave.space.ConfirmRecoverySharesRequest',
+    () => [
+      [1, 'envelope', 11, 0, SOQuorumRecoveryEnvelope.codec],
+      [2, 'shares', 9, 1],
+    ],
+  )
+
+/**
+ * ConfirmRecoverySharesResponse reports whether the shares are in use.
+ *
+ * @generated from message s4wave.space.ConfirmRecoverySharesResponse
+ */
+export interface ConfirmRecoverySharesResponse {
+  /**
+   * Accepted is false when the shares do not unlock the envelope, and then
+   * nothing changed.
+   */
+  accepted?: boolean
+  /**
+   * AwaitingGroup is true when the shares work only once the group agrees.
+   */
+  awaitingGroup?: boolean
+}
+
+export const ConfirmRecoverySharesResponse: MessageType<ConfirmRecoverySharesResponse> =
+  /* @__PURE__ */ createMessageType<ConfirmRecoverySharesResponse>(
+    's4wave.space.ConfirmRecoverySharesResponse',
+    () => [
+      [1, 'accepted', 8],
+      [2, 'awaiting_group', 8],
     ],
   )
 

@@ -17,6 +17,9 @@ import {
 import {
   BuildSpacePluginRequest,
   BuildSpacePluginResponse,
+  ConfirmRecoverySharesRequest,
+  ConfirmRecoverySharesResponse,
+  CreateRecoverySharesResponse,
   CreateSecretRequest,
   CreateSecretResponse,
   DeleteSecretRequest,
@@ -300,6 +303,23 @@ export class Space extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<ExecuteQuorumRecoveryResponse> {
     return await this.service.ExecuteQuorumRecovery(request, abortSignal)
+  }
+
+  // createRecoveryShares makes new recovery shares for the owner to save. They
+  // work once confirmRecoveryShares accepts them.
+  public async createRecoveryShares(
+    abortSignal?: AbortSignal,
+  ): Promise<CreateRecoverySharesResponse> {
+    return await this.service.CreateRecoveryShares({}, abortSignal)
+  }
+
+  // confirmRecoveryShares puts new recovery shares in use once shares read back
+  // from the owner's copy open their envelope.
+  public async confirmRecoveryShares(
+    request: ConfirmRecoverySharesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ConfirmRecoverySharesResponse> {
+    return await this.service.ConfirmRecoveryShares(request, abortSignal)
   }
 
   // accessWorldState accesses the Engine as a WorldState-like interface.

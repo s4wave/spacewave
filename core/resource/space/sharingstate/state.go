@@ -240,6 +240,7 @@ func (s *State) RunWatchLoop(
 				Control:          cfg.GetControl(),
 				ViewerWeight:     cfg.VotingWeight(peerID),
 				TotalWeight:      cfg.TotalVotingWeight(),
+				Recovery:         cfg.GetQuorumRecovery(),
 				Agreements:       agreements,
 			}
 			waitCh = getWaitCh()

@@ -492,6 +492,7 @@ message SharedObjectConfig {
 
   // QuorumRecovery holds the Shamir-split recovery envelope whose threshold
   // shares unlock recovery_peer_id to restore control when group quorum is lost.
+  // Unset until an owner confirms holding the shares.
   SOQuorumRecoveryEnvelope quorum_recovery = 18;
 }
 
@@ -620,8 +621,8 @@ enum SOConfigChangeType {
   // SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER chooses between Merge and One order,
   // or moves One order to another sequencer.
   SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER = 10;
-  // SO_CONFIG_CHANGE_TYPE_SET_CONTROL chooses owner or group control, or
-  // changes voting weights.
+  // SO_CONFIG_CHANGE_TYPE_SET_CONTROL chooses owner or group control, changes
+  // voting weights, or replaces quorum_recovery, whose shares take control.
   SO_CONFIG_CHANGE_TYPE_SET_CONTROL = 11;
   // SO_CONFIG_CHANGE_TYPE_MERGE absorbs a concurrent branch of owner records
   // into the chain after its parent. See SOConfigMerge.
@@ -1100,6 +1101,11 @@ message SOQuorumRecoveryEnvelope {
   uint32 total_shares = 4;
   // EnvelopeData is the marshaled net/envelope.Envelope protobuf.
   bytes envelope_data = 5;
+  // SharesHandedOut is true once an owner proved they hold enough shares to
+  // unlock this envelope. Builds before this field made an envelope for every
+  // new Space and showed its shares to nobody, so unset means nobody may hold
+  // them.
+  bool shares_handed_out = 6;
 }
 
 // SOQuorumRecoveryMaterial is the decrypted payload sealed inside

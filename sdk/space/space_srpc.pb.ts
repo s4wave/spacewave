@@ -15,6 +15,10 @@ import {
   BindAttachedRpcServiceResponse,
   BuildSpacePluginRequest,
   BuildSpacePluginResponse,
+  ConfirmRecoverySharesRequest,
+  ConfirmRecoverySharesResponse,
+  CreateRecoverySharesRequest,
+  CreateRecoverySharesResponse,
   CreateSecretRequest,
   CreateSecretResponse,
   DeleteSecretRequest,
@@ -414,6 +418,30 @@ export const SpaceResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * CreateRecoveryShares makes new recovery shares for the owner to save. It
+     * stores nothing: the shares work once ConfirmRecoveryShares succeeds.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.CreateRecoveryShares
+     */
+    CreateRecoveryShares: {
+      name: 'CreateRecoveryShares',
+      I: CreateRecoverySharesRequest,
+      O: CreateRecoverySharesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ConfirmRecoveryShares checks shares the owner saved and puts their envelope
+     * in the Space, replacing any older one, whose shares stop working.
+     *
+     * @generated from rpc s4wave.space.SpaceResourceService.ConfirmRecoveryShares
+     */
+    ConfirmRecoveryShares: {
+      name: 'ConfirmRecoveryShares',
+      I: ConfirmRecoverySharesRequest,
+      O: ConfirmRecoverySharesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
      * archive for this Space without buffering the whole Space in memory.
      *
@@ -777,6 +805,28 @@ export interface SpaceResourceService {
     request: ExecuteQuorumRecoveryRequest,
     abortSignal?: AbortSignal,
   ): Promise<ExecuteQuorumRecoveryResponse>
+
+  /**
+   * CreateRecoveryShares makes new recovery shares for the owner to save. It
+   * stores nothing: the shares work once ConfirmRecoveryShares succeeds.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.CreateRecoveryShares
+   */
+  CreateRecoveryShares(
+    request: CreateRecoverySharesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CreateRecoverySharesResponse>
+
+  /**
+   * ConfirmRecoveryShares checks shares the owner saved and puts their envelope
+   * in the Space, replacing any older one, whose shares stop working.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ConfirmRecoveryShares
+   */
+  ConfirmRecoveryShares(
+    request: ConfirmRecoverySharesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ConfirmRecoverySharesResponse>
 
   /**
    * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
@@ -1165,6 +1215,30 @@ export interface SpaceResourceServiceHandler {
   ): Promise<ExecuteQuorumRecoveryResponse>
 
   /**
+   * CreateRecoveryShares makes new recovery shares for the owner to save. It
+   * stores nothing: the shares work once ConfirmRecoveryShares succeeds.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.CreateRecoveryShares
+   */
+  CreateRecoveryShares(
+    request: CreateRecoverySharesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CreateRecoverySharesResponse>
+
+  /**
+   * ConfirmRecoveryShares checks shares the owner saved and puts their envelope
+   * in the Space, replacing any older one, whose shares stop working.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ConfirmRecoveryShares
+   */
+  ConfirmRecoveryShares(
+    request: ConfirmRecoverySharesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ConfirmRecoverySharesResponse>
+
+  /**
    * ExportSneakernetPack streams an encrypted, self-contained sneakernet pack
    * archive for this Space without buffering the whole Space in memory.
    *
@@ -1266,6 +1340,8 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
     this.ApproveSpaceChange = this.ApproveSpaceChange.bind(this)
     this.WatchQuorumHealth = this.WatchQuorumHealth.bind(this)
     this.ExecuteQuorumRecovery = this.ExecuteQuorumRecovery.bind(this)
+    this.CreateRecoveryShares = this.CreateRecoveryShares.bind(this)
+    this.ConfirmRecoveryShares = this.ConfirmRecoveryShares.bind(this)
     this.ExportSneakernetPack = this.ExportSneakernetPack.bind(this)
     this.ImportSneakernetPack = this.ImportSneakernetPack.bind(this)
     this.GetSneakernetPackStatus = this.GetSneakernetPackStatus.bind(this)
@@ -1815,6 +1891,46 @@ export class SpaceResourceServiceClient implements SpaceResourceService {
       abortSignal || undefined,
     )
     return ExecuteQuorumRecoveryResponse.fromBinary(result)
+  }
+
+  /**
+   * CreateRecoveryShares makes new recovery shares for the owner to save. It
+   * stores nothing: the shares work once ConfirmRecoveryShares succeeds.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.CreateRecoveryShares
+   */
+  async CreateRecoveryShares(
+    request: CreateRecoverySharesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CreateRecoverySharesResponse> {
+    const requestMsg = CreateRecoverySharesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpaceResourceServiceDefinition.methods.CreateRecoveryShares.name,
+      CreateRecoverySharesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CreateRecoverySharesResponse.fromBinary(result)
+  }
+
+  /**
+   * ConfirmRecoveryShares checks shares the owner saved and puts their envelope
+   * in the Space, replacing any older one, whose shares stop working.
+   *
+   * @generated from rpc s4wave.space.SpaceResourceService.ConfirmRecoveryShares
+   */
+  async ConfirmRecoveryShares(
+    request: ConfirmRecoverySharesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ConfirmRecoverySharesResponse> {
+    const requestMsg = ConfirmRecoverySharesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SpaceResourceServiceDefinition.methods.ConfirmRecoveryShares.name,
+      ConfirmRecoverySharesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ConfirmRecoverySharesResponse.fromBinary(result)
   }
 
   /**

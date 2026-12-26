@@ -1443,6 +1443,17 @@ func (s *SharedObject) ExecuteQuorumRecovery(
 	return sobject.RecoverSOQuorum(ctx, s.soHost, shares, removePeerIDs, targetControl)
 }
 
+// CreateRecoveryShares makes recovery shares for the local peer to save.
+func (s *SharedObject) CreateRecoveryShares(ctx context.Context) (*sobject.SOQuorumRecoveryEnvelope, []string, error) {
+	return sobject.CreateSORecoveryShares(ctx, s.soHost, s.localPriv)
+}
+
+// ConfirmRecoveryShares puts env in use once shares prove the local peer saved
+// them, signed or agreed to by the local peer.
+func (s *SharedObject) ConfirmRecoveryShares(ctx context.Context, env *sobject.SOQuorumRecoveryEnvelope, shares []string) (bool, error) {
+	return sobject.ConfirmSORecoveryShares(ctx, s.soHost, env, shares, s.localPriv)
+}
+
 // SequenceOperations places the unplaced operations while the local peer is
 // the sequencer, so this device orders the Space as its main device.
 func (s *SharedObject) SequenceOperations(ctx context.Context) error {

@@ -1820,6 +1820,24 @@ func (s *SharedObject) ExecuteQuorumRecovery(
 	return res, err
 }
 
+// CreateRecoveryShares makes recovery shares for the local peer to save.
+func (s *SharedObject) CreateRecoveryShares(ctx context.Context) (*sobject.SOQuorumRecoveryEnvelope, []string, error) {
+	return sobject.CreateSORecoveryShares(ctx, s.GetSOHost(), s.privKey)
+}
+
+// ConfirmRecoveryShares puts env in use once shares prove the local peer saved
+// them, signed or agreed to by the local peer against the latest cloud
+// configuration.
+func (s *SharedObject) ConfirmRecoveryShares(ctx context.Context, env *sobject.SOQuorumRecoveryEnvelope, shares []string) (bool, error) {
+	var accepted bool
+	err := s.retryConfigConflicts(ctx, func() error {
+		var cerr error
+		accepted, cerr = sobject.ConfirmSORecoveryShares(ctx, s.GetSOHost(), env, shares, s.privKey)
+		return cerr
+	})
+	return accepted, err
+}
+
 // GetProviderSequencer returns the peer ID Spacewave Cloud signs the shared
 // object's order with.
 func (s *SharedObject) GetProviderSequencer(ctx context.Context) (string, error) {
