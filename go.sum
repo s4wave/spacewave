@@ -60,8 +60,8 @@ github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c h
 github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c/go.mod h1:9KnSGuqxSXbdB/Oi0I6vvfPLkclfJwMGAQaDDGVgGow=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2 h1:BdhepEr6T5w6KrvDCJXWRXIkt66Ld1dHxGV4RTdovR8=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2/go.mod h1:rermUVAqgbyHwou/ivIKCOfSep66zSswQrRzTZ8GSBI=
-github.com/aperturerobotics/isojs v0.0.0-20261226092937-3467eac387b7 h1:Q09GiClm+bKuD2heJkVZJ6ljNNf1lpDpfeIi9MrxMVc=
-github.com/aperturerobotics/isojs v0.0.0-20261226092937-3467eac387b7/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
+github.com/aperturerobotics/isojs v0.0.0-20261226094726-7c2f5223f314 h1:6yK8yatEr/4sdb63tyZj/NnbzVjCDrzWSBPR8GnTtyY=
+github.com/aperturerobotics/isojs v0.0.0-20261226094726-7c2f5223f314/go.mod h1:zqQB3JSHAkfYjIOcwckR1ytYMCVZ0slAMPc8gkTlWwQ=
 github.com/aperturerobotics/json-iterator-lite v1.1.0 h1:ZLLqHhHTKYlmCAP873ras2e/yVU/THtwC+ji3tXLMMg=
 github.com/aperturerobotics/json-iterator-lite v1.1.0/go.mod h1:SvGGBv3OVxUyqO0ZxA/nvs6z3cg7NIbZ64TnbV2OISo=
 github.com/aperturerobotics/jsonpath v0.1.1-0.20260922211658-605a6e457746 h1:waXip7d6NNFUiUVYMw4OWHtfApfz6J6EODfiJaM1dCM=
