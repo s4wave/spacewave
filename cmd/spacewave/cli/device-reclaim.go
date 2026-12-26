@@ -4,12 +4,13 @@ package spacewave_cli
 
 import (
 	"context"
-	"fmt"
-	"strings"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/fastjson"
+	"github.com/pkg/errors"
 	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 )
 
@@ -60,109 +61,163 @@ func newDeviceReleaseCommand() *cli.Command {
 	}
 }
 
-// runDeviceReclaim persists the per-user hold atomically and stops verified
-// Spacewave-owned process groups without requiring a running daemon.
+// runDeviceReclaim persists the per-user hold atomically and stops the recorded
+// process groups whose daemon is gone. It needs no running daemon. A running
+// daemon follows the hold and stops its own work.
 func runDeviceReclaim(c *cli.Context, reason string, grace time.Duration, outputFormat string) error {
 	// Save the per-user hold before signaling any tracked process group.
-	holdPath := device_reclaim.DefaultHoldPath()
-	hold, err := device_reclaim.Reclaim(holdPath, reason)
+	hold, err := device_reclaim.Reclaim(device_reclaim.DefaultHoldPath(), reason)
 	if err != nil {
 		return err
 	}
 
-	// Stop tracked process groups verified by BootID and leader StartTimeTicks.
+	// Stop the process groups that no daemon can stop anymore.
 	ctx := context.Background()
 	if c != nil && c.Context != nil {
 		ctx = c.Context
 	}
 	store := device_reclaim.NewProcessStore(device_reclaim.DefaultProcessStoreDir())
-	report, err := device_reclaim.ReapTrackedProcesses(ctx, store, grace)
-	if err != nil {
+	report, reapErr := device_reclaim.ReapTrackedProcesses(ctx, store, grace)
+
+	// Show the saved hold also when a stop failed.
+	if err := writeHostReclaimOutput(newHostReclaimStatus(hold, report), outputFormat); err != nil {
 		return err
 	}
-	return writeHostReclaimOutput(hold, report, outputFormat)
+	return errors.Wrap(reapErr, "computer is held, but stopping recorded processes failed")
 }
 
 // runDeviceRelease clears the per-user hold file without requiring a daemon.
 func runDeviceRelease(_ *cli.Context, expectedHoldID, outputFormat string) error {
-	holdPath := device_reclaim.DefaultHoldPath()
-	hold, err := device_reclaim.Release(holdPath, expectedHoldID)
+	hold, err := device_reclaim.Release(device_reclaim.DefaultHoldPath(), expectedHoldID)
 	if err != nil {
 		return err
 	}
-	return writeHostReclaimOutput(hold, device_reclaim.ReclaimReport{}, outputFormat)
+	return writeHostReclaimOutput(newHostReclaimStatus(hold, device_reclaim.ReclaimReport{}), outputFormat)
 }
 
-// hostReclaimSummaryState returns a concise human-readable host reclaim state.
-func hostReclaimSummaryState(hold device_reclaim.HoldState, report device_reclaim.ReclaimReport) string {
+// Host reclaim states, as JSON output names them.
+const (
+	// hostReclaimAvailable means that no hold is saved.
+	hostReclaimAvailable = "available"
+	// hostReclaimHeld means that a hold is saved. It does not say that the
+	// computer is free: no daemon confirms its stop yet, and Spacewave does not
+	// record every process it starts.
+	hostReclaimHeld = "held"
+	// hostReclaimDamaged means that the hold file is unreadable and counts as held.
+	hostReclaimDamaged = "damaged"
+)
+
+// hostReclaimStatus is what the CLI knows about the hold on this computer.
+type hostReclaimStatus struct {
+	// Hold is the saved hold.
+	Hold device_reclaim.HoldState
+	// State is one of the host reclaim states.
+	State string
+	// Summary is State in words.
+	Summary string
+	// Stopped is how many recorded process groups have exited.
+	Stopped int
+	// Remaining names each recorded process group that may still run.
+	Remaining []string
+}
+
+// readHostReclaimStatus reads the hold and the process records of this user.
+func readHostReclaimStatus() hostReclaimStatus {
+	// Look for remaining processes only while the computer is held.
+	hold := device_reclaim.ReadHold(device_reclaim.DefaultHoldPath())
+	if !hold.Held {
+		return newHostReclaimStatus(hold, device_reclaim.ReclaimReport{})
+	}
+	store := device_reclaim.NewProcessStore(device_reclaim.DefaultProcessStoreDir())
+	report, err := device_reclaim.InspectTrackedProcesses(store)
+	status := newHostReclaimStatus(hold, report)
+	if err != nil {
+		status.Remaining = append(status.Remaining, "unknown processes: "+err.Error())
+	}
+	return status
+}
+
+// newHostReclaimStatus describes hold and what report found.
+func newHostReclaimStatus(hold device_reclaim.HoldState, report device_reclaim.ReclaimReport) hostReclaimStatus {
+	// Describe the hold.
+	status := hostReclaimStatus{Hold: hold, Stopped: len(report.Stopped)}
 	switch {
 	case hold.Damaged:
-		return "held (damaged hold file)"
-	case !hold.Held:
-		return "available"
-	case !report.Free():
-		return "stopping"
+		status.State, status.Summary = hostReclaimDamaged, "Held (damaged hold file)"
+	case hold.Held:
+		status.State, status.Summary = hostReclaimHeld, "Held (cannot confirm all processes stopped)"
 	default:
-		return "free"
+		status.State, status.Summary = hostReclaimAvailable, "Available"
+	}
+
+	// Name every recorded group that may still run, and why it does.
+	for _, group := range []struct {
+		// records are the groups.
+		records []device_reclaim.ProcessRecord
+		// why says what keeps them.
+		why string
+	}{
+		{report.DaemonOwned, "its daemon must stop it"},
+		{report.StillRunning, "still running"},
+		{report.OrphanedGroups, "its first process exited; not signaled"},
+	} {
+		for _, rec := range group.records {
+			status.Remaining = append(status.Remaining, rec.JobKey+" (process group "+strconv.Itoa(rec.PGID)+"): "+group.why)
+		}
+	}
+	for _, rec := range report.Unaccounted {
+		status.Remaining = append(status.Remaining, "unknown process in "+rec.Name+": "+rec.Reason)
+	}
+	return status
+}
+
+// writeHostReclaimOutput renders the status in text or JSON.
+func writeHostReclaimOutput(status hostReclaimStatus, outputFormat string) error {
+	hold := status.Hold
+	switch outputFormat {
+	case "json", "yaml":
+		// Report the hold.
+		var a fastjson.Arena
+		obj := a.NewObject()
+		obj.Set("state", a.NewString(status.State))
+		obj.Set("summary", a.NewString(status.Summary))
+		setDeviceJSONString(&a, obj, "holdId", hold.HoldID)
+		setDeviceJSONString(&a, obj, "reason", hold.Reason)
+		setDeviceJSONString(&a, obj, "updatedAt", hold.UpdatedAt)
+		setDeviceJSONString(&a, obj, "damageError", hold.DamageError)
+
+		// Report the recorded process groups.
+		obj.Set("stoppedCount", a.NewNumberInt(status.Stopped))
+		setDeviceJSONStrings(&a, obj, "remaining", status.Remaining)
+		return formatOutput(obj.MarshalTo(nil), outputFormat)
+	default:
+		// List the hold, then each group that remains.
+		fields := [][2]string{{"Host Reclaim", status.Summary}}
+		for _, field := range [][2]string{{"Hold ID", hold.HoldID}, {"Reason", hold.Reason}, {"Damage", hold.DamageError}} {
+			if field[1] != "" {
+				fields = append(fields, field)
+			}
+		}
+		if status.Stopped != 0 {
+			fields = append(fields, [2]string{"Stopped Groups", strconv.Itoa(status.Stopped)})
+		}
+		for _, remaining := range status.Remaining {
+			fields = append(fields, [2]string{"Remaining", remaining})
+		}
+		writeFields(os.Stdout, fields)
+		return nil
 	}
 }
 
-// writeHostReclaimOutput renders the hold and process reap report in text or JSON.
-func writeHostReclaimOutput(hold device_reclaim.HoldState, report device_reclaim.ReclaimReport, outputFormat string) error {
-	state := hostReclaimSummaryState(hold, report)
-	switch outputFormat {
-	case "json", "yaml":
-		var a fastjson.Arena
-		obj := a.NewObject()
-		obj.Set("state", a.NewString(state))
-		if hold.Held {
-			obj.Set("held", a.NewTrue())
-		} else {
-			obj.Set("held", a.NewFalse())
-		}
-		if hold.HoldID != "" {
-			obj.Set("holdId", a.NewString(hold.HoldID))
-		}
-		if hold.Reason != "" {
-			obj.Set("reason", a.NewString(hold.Reason))
-		}
-		if hold.UpdatedAt != "" {
-			obj.Set("updatedAt", a.NewString(hold.UpdatedAt))
-		}
-		if hold.Damaged {
-			obj.Set("damaged", a.NewTrue())
-			obj.Set("damageError", a.NewString(hold.DamageError))
-		}
-		obj.Set("stoppedCount", a.NewNumberInt(len(report.Stopped)))
-		obj.Set("droppedStaleCount", a.NewNumberInt(len(report.DroppedStale)))
-		obj.Set("orphanedGroupCount", a.NewNumberInt(len(report.OrphanedGroups)))
-		obj.Set("stillRunningCount", a.NewNumberInt(len(report.StillRunning)))
-		return formatOutput(obj.MarshalTo(nil), outputFormat)
-	default:
-		fields := [][2]string{
-			{"Host Reclaim", strings.ToUpper(state[:1]) + state[1:]},
-		}
-		if hold.HoldID != "" {
-			fields = append(fields, [2]string{"Hold ID", hold.HoldID})
-		}
-		if hold.Reason != "" {
-			fields = append(fields, [2]string{"Reason", hold.Reason})
-		}
-		if hold.Damaged {
-			fields = append(fields, [2]string{"Damage", hold.DamageError})
-		}
-		if len(report.Stopped) > 0 {
-			fields = append(fields, [2]string{"Stopped Groups", fmt.Sprintf("%d", len(report.Stopped))})
-		}
-		if len(report.OrphanedGroups) > 0 {
-			fields = append(fields, [2]string{"Orphaned Groups", fmt.Sprintf("%d (leader exited; not signaled)", len(report.OrphanedGroups))})
-		}
-		if len(report.StillRunning) > 0 {
-			fields = append(fields, [2]string{"Still Running", fmt.Sprintf("%d", len(report.StillRunning))})
-		}
-		for _, field := range fields {
-			fmt.Printf("%-18s %s\n", field[0]+":", field[1])
-		}
-		return nil
+// setDeviceJSONStrings sets key to values unless there are none.
+func setDeviceJSONStrings(a *fastjson.Arena, obj *fastjson.Value, key string, values []string) {
+	// Omit an empty list.
+	if len(values) == 0 {
+		return
 	}
+	list := a.NewArray()
+	for i, value := range values {
+		list.SetArrayItem(i, a.NewString(value))
+	}
+	obj.Set(key, list)
 }

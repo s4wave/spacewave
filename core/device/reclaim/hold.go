@@ -101,15 +101,10 @@ func ReadHold(path string) HoldState {
 	return state
 }
 
-// WriteHold atomically writes state to path using temp-file + fsync + rename +
-// parent-dir sync so a crash at any point leaves either the old or new hold.
+// WriteHold atomically writes state to path, so a crash at any point leaves
+// either the old or the new hold. It returns nil only once the new hold is
+// durable. Reclaim and Release also exclude other writers.
 func WriteHold(path string, state HoldState) error {
-	// Ensure the parent directory exists with owner-only permissions.
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return errors.Wrap(err, "create host reclaim directory")
-	}
-
 	// Encode the hold JSON deterministically without reflection.
 	var a fastjson.Arena
 	obj := a.NewObject()
@@ -127,53 +122,21 @@ func WriteHold(path string, state HoldState) error {
 	if state.UpdatedAt != "" {
 		obj.Set("updated_at", a.NewString(state.UpdatedAt))
 	}
-	encoded := append(obj.MarshalTo(nil), '\n')
 
-	// Create a sibling temporary file with owner-only permissions.
-	tmp, err := os.CreateTemp(dir, ".host-reclaim-*.tmp")
-	if err != nil {
-		return errors.Wrap(err, "create temporary hold file")
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return errors.Wrap(err, "chmod temporary hold file")
-	}
-
-	// Flush, close, and atomically rename the temporary hold file into place.
-	if _, err := tmp.Write(encoded); err != nil {
-		_ = tmp.Close()
-		return errors.Wrap(err, "write temporary hold file")
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return errors.Wrap(err, "sync temporary hold file")
-	}
-	if err := tmp.Close(); err != nil {
-		return errors.Wrap(err, "close temporary hold file")
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return errors.Wrap(err, "rename hold file into place")
-	}
-	cleanup = false
-
-	// Sync the parent directory so the rename survives power loss.
-	if df, err := os.Open(dir); err == nil {
-		_ = df.Sync()
-		_ = df.Close()
-	}
-	return nil
+	// Replace the file.
+	return errors.Wrap(writeFileAtomic(path, append(obj.MarshalTo(nil), '\n')), "write host reclaim hold")
 }
 
 // Reclaim persists a new hold with a fresh unique HoldID so every reclaim
 // action has its own identity across rapid reclaim/release/reclaim cycles.
 func Reclaim(path, reason string) (HoldState, error) {
+	// Exclude a Release that has read the hold this one replaces.
+	unlock, err := lockHold(path)
+	if err != nil {
+		return HoldState{}, err
+	}
+	defer unlock()
+
 	// Mint a fresh HoldID and write the new hold atomically.
 	id, err := newHoldID()
 	if err != nil {
@@ -195,12 +158,21 @@ func Reclaim(path, reason string) (HoldState, error) {
 // Release refuses with ErrHoldChanged if the current hold carries a different
 // HoldID so a stale request cannot undo a newer reclaim.
 func Release(path, expectedHoldID string) (HoldState, error) {
+	// Keep a newer Reclaim out between the check and the write.
+	unlock, err := lockHold(path)
+	if err != nil {
+		return HoldState{}, err
+	}
+	defer unlock()
+
 	// Fence against a newer reclaim when the caller named the hold it saw.
 	current := ReadHold(path)
 	expected := strings.TrimSpace(expectedHoldID)
 	if expected != "" && current.HoldID != expected {
 		return HoldState{}, errors.Wrapf(ErrHoldChanged, "expected %q, found %q", expected, current.HoldID)
 	}
+
+	// Write the released state under the identity of the hold it ends.
 	state := HoldState{
 		Held:      false,
 		HoldID:    current.HoldID,

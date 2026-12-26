@@ -4,21 +4,26 @@ package device_reclaim
 
 import (
 	"context"
-	"errors"
 	"syscall"
 	"time"
+
+	"github.com/pkg/errors"
 )
 
-// defaultReclaimGrace is the grace window between SIGTERM and SIGKILL.
-const defaultReclaimGrace = 5 * time.Second
+const (
+	// defaultReclaimGrace is the grace window between SIGTERM and SIGKILL.
+	defaultReclaimGrace = 5 * time.Second
+	// killWait is how long a group may take to disappear after SIGKILL.
+	killWait = time.Second
+)
 
-// SignalOwnedProcessGroup verifies BootID and leader StartTimeTicks adjacent to
-// signaling so Spacewave never signals a reused PID, a process from a previous
-// boot, or an orphaned group whose leader has already exited.
-func SignalOwnedProcessGroup(ctx context.Context, rec ProcessRecord, grace time.Duration) (SignalOutcome, error) {
-	// Require a matching current boot ID before inspecting or signaling any PID.
-	if rec.PID <= 0 || rec.PGID <= 0 || rec.BootID == "" || rec.StartTimeTicks <= 0 {
-		return OutcomeReusedPID, nil
+// InspectOwnedProcessGroup reports what became of the group rec names without
+// signaling it. OutcomeStillRunning without an error means the live leader is
+// the recorded process and leads its own group.
+func InspectOwnedProcessGroup(rec ProcessRecord) (SignalOutcome, error) {
+	// Require a complete record of this boot before reading any process.
+	if err := rec.Validate(); err != nil {
+		return OutcomeStillRunning, err
 	}
 	bootID, err := CurrentBootID()
 	if err != nil {
@@ -28,125 +33,93 @@ func SignalOwnedProcessGroup(ctx context.Context, rec ProcessRecord, grace time.
 		return OutcomeReusedPID, nil
 	}
 
-	// Verify the process group leader's live start time right before SIGTERM.
-	outcome, alive, err := verifyOwnedLeader(rec)
-	if err != nil || !alive {
-		return outcome, err
+	// Require the leader to be the process that was recorded.
+	liveStart, err := ProcessStartTime(rec.PID)
+	if errors.Is(err, syscall.ESRCH) {
+		return exitedLeaderOutcome(rec.PGID), nil
 	}
-	if err := syscall.Kill(-rec.PGID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return OutcomeStillRunning, err
-	}
-
-	// Wait up to grace for the process group to exit cleanly.
-	if grace <= 0 {
-		grace = defaultReclaimGrace
-	}
-	deadline := time.Now().Add(grace)
-	for {
-		if !processGroupAlive(rec.PGID) {
-			return OutcomeStopped, nil
-		}
-		if time.Now().After(deadline) {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return OutcomeStillRunning, ctx.Err()
-		//gostyle:timer external
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
-
-	// Re-verify BootID and leader StartTimeTicks immediately before SIGKILL.
-	bootNow, err := CurrentBootID()
 	if err != nil {
 		return OutcomeStillRunning, err
 	}
-	if bootNow != rec.BootID {
+	if liveStart != rec.StartTimeTicks {
 		return OutcomeReusedPID, nil
 	}
-	outcome, alive, err = verifyOwnedLeader(rec)
-	if err != nil || !alive {
-		return outcome, err
-	}
-	if err := syscall.Kill(-rec.PGID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return OutcomeStillRunning, err
-	}
 
-	// Confirm the process group exited after SIGKILL.
-	killDeadline := time.Now().Add(time.Second)
-	for time.Now().Before(killDeadline) {
-		if !processGroupAlive(rec.PGID) {
-			return OutcomeStopped, nil
+	// Require it to lead the group that a signal would reach.
+	pgid, err := syscall.Getpgid(rec.PID)
+	if errors.Is(err, syscall.ESRCH) {
+		return exitedLeaderOutcome(rec.PGID), nil
+	}
+	if err != nil {
+		return OutcomeStillRunning, errors.Wrap(err, "read process group")
+	}
+	if pgid != rec.PID {
+		return OutcomeStillRunning, errors.Errorf("process %d moved to group %d", rec.PID, pgid)
+	}
+	return OutcomeStillRunning, nil
+}
+
+// SignalOwnedProcessGroup stops the group rec names with SIGTERM, then SIGKILL
+// after grace. It inspects the group right before each signal, so it never
+// signals a reused PID, a process from another boot, a group rec's process does
+// not lead, or a group whose leader has exited.
+func SignalOwnedProcessGroup(ctx context.Context, rec ProcessRecord, grace time.Duration) (SignalOutcome, error) {
+	// Ask the group to exit, then end it when it does not.
+	if grace <= 0 {
+		grace = defaultReclaimGrace
+	}
+	for _, step := range []struct {
+		// sig is the signal to send.
+		sig syscall.Signal
+		// wait is how long the group may take to exit after it.
+		wait time.Duration
+	}{{syscall.SIGTERM, grace}, {syscall.SIGKILL, killWait}} {
+		outcome, err := InspectOwnedProcessGroup(rec)
+		if err != nil || outcome != OutcomeStillRunning {
+			return outcome, err
 		}
-		select {
-		case <-ctx.Done():
-			return OutcomeStillRunning, ctx.Err()
-		//gostyle:timer external
-		case <-time.After(20 * time.Millisecond):
+		if err := syscall.Kill(-rec.PGID, step.sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return OutcomeStillRunning, errors.Wrap(err, "signal process group")
+		}
+		exited, err := waitGroupExit(ctx, rec.PGID, step.wait)
+		if err != nil {
+			return OutcomeStillRunning, err
+		}
+		if exited {
+			return OutcomeStopped, nil
 		}
 	}
 	return OutcomeStillRunning, nil
 }
 
-// verifyOwnedLeader checks whether rec.PID is still alive with the exact
-// recorded StartTimeTicks. If the leader is gone but its PGID still has live
-// members, it returns OutcomeOrphanedGroup without signaling.
-func verifyOwnedLeader(rec ProcessRecord) (SignalOutcome, bool, error) {
-	// Compare live leader start time against rec, classifying exited leaders safely.
-	liveStart, err := ProcessStartTime(rec.PID)
-	if errors.Is(err, syscall.ESRCH) {
-		if processGroupAlive(rec.PGID) {
-			return OutcomeOrphanedGroup, false, nil
+// waitGroupExit reports whether every process in pgid exited within wait. The
+// caller is not the parent, so no event tells it of an exit.
+func waitGroupExit(ctx context.Context, pgid int, wait time.Duration) (bool, error) {
+	deadline := time.Now().Add(wait)
+	for processGroupAlive(pgid) {
+		if time.Now().After(deadline) {
+			return false, nil
 		}
-		return OutcomeAlreadyExited, false, nil
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		//gostyle:timer external
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
-	if err != nil {
-		return OutcomeStillRunning, false, err
-	}
-	if liveStart != rec.StartTimeTicks {
-		return OutcomeReusedPID, false, nil
-	}
-	return 0, true, nil
+	return true, nil
 }
 
-// processGroupAlive reports whether any process in pgid still exists.
+// exitedLeaderOutcome tells an exited group from one that outlived its leader.
+func exitedLeaderOutcome(pgid int) SignalOutcome {
+	if processGroupAlive(pgid) {
+		return OutcomeOrphanedGroup
+	}
+	return OutcomeAlreadyExited
+}
+
+// processGroupAlive reports whether any process in pgid still exists. It treats
+// a group it may not signal as alive.
 func processGroupAlive(pgid int) bool {
-	if pgid <= 0 {
-		return false
-	}
-	err := syscall.Kill(-pgid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-// ReapTrackedProcesses stops every verified owned process group in store and
-// returns a ReclaimReport describing what stopped, what was dropped as stale,
-// and what remains running or orphaned.
-func ReapTrackedProcesses(ctx context.Context, store *ProcessStore, grace time.Duration) (ReclaimReport, error) {
-	// List all persisted process group records in the store.
-	records, err := store.List()
-	if err != nil {
-		return ReclaimReport{}, err
-	}
-	var report ReclaimReport
-	for _, rec := range records {
-		outcome, sigErr := SignalOwnedProcessGroup(ctx, rec, grace)
-		if sigErr != nil && ctx.Err() != nil {
-			report.StillRunning = append(report.StillRunning, rec)
-			return report, ctx.Err()
-		}
-		switch outcome {
-		case OutcomeStopped, OutcomeAlreadyExited:
-			_ = store.Remove(rec.Owner, rec.PID)
-			report.Stopped = append(report.Stopped, rec)
-		case OutcomeReusedPID:
-			_ = store.Remove(rec.Owner, rec.PID)
-			report.DroppedStale = append(report.DroppedStale, rec)
-		case OutcomeOrphanedGroup:
-			report.OrphanedGroups = append(report.OrphanedGroups, rec)
-		default:
-			report.StillRunning = append(report.StillRunning, rec)
-		}
-	}
-	return report, nil
+	return !errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH)
 }

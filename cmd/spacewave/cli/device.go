@@ -23,7 +23,6 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
-	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	core_session "github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
@@ -154,8 +153,13 @@ type deviceStatusOutput struct {
 	// SessionState is whether the session list holds the session the setup
 	// opened, empty before the setup opens one.
 	SessionState string `json:"sessionState,omitempty"`
-	// HostReclaimState is the derived local host reclaim state (available, free, stopping, or damaged).
+	// HostReclaimState is the local host reclaim state: available, held or damaged.
 	HostReclaimState string `json:"hostReclaimState,omitempty"`
+	// HostReclaimSummary is HostReclaimState in words.
+	HostReclaimSummary string `json:"hostReclaimSummary,omitempty"`
+	// HostReclaimRemaining names each recorded process group that may still run
+	// while the computer is held.
+	HostReclaimRemaining []string `json:"hostReclaimRemaining,omitempty"`
 	// HostReclaimHoldID is the active local host reclaim hold identifier, when held.
 	HostReclaimHoldID string `json:"hostReclaimHoldId,omitempty"`
 	// SessionIndex is the index the session list holds the session at now.
@@ -540,10 +544,13 @@ func runDeviceStatus(c *cli.Context, statePath, outputFormat string) error {
 		return err
 	}
 	out := newDeviceStatusOutput(record, resolvedStatePath, sockPath)
-	hold := device_reclaim.ReadHold(device_reclaim.DefaultHoldPath())
-	out.HostReclaimState = hostReclaimSummaryState(hold, device_reclaim.ReclaimReport{})
-	if hold.Held {
-		out.HostReclaimHoldID = hold.HoldID
+
+	// Read the hold on this computer and what may still run under it.
+	reclaim := readHostReclaimStatus()
+	out.HostReclaimState, out.HostReclaimSummary = reclaim.State, reclaim.Summary
+	out.HostReclaimRemaining = reclaim.Remaining
+	if reclaim.Hold.Held {
+		out.HostReclaimHoldID = reclaim.Hold.HoldID
 	}
 
 	// Report whether the session list still holds the session setup opened.
@@ -1566,7 +1573,9 @@ func marshalDeviceStatusOutput(out deviceStatusOutput) []byte {
 
 	// Record the local host reclaim state when present.
 	setDeviceJSONString(&arena, obj, "hostReclaimState", out.HostReclaimState)
+	setDeviceJSONString(&arena, obj, "hostReclaimSummary", out.HostReclaimSummary)
 	setDeviceJSONString(&arena, obj, "hostReclaimHoldId", out.HostReclaimHoldID)
+	setDeviceJSONStrings(&arena, obj, "hostReclaimRemaining", out.HostReclaimRemaining)
 
 	// Record the requested role and the completion.
 	setDeviceJSONString(&arena, obj, "requestedRole", out.RequestedRole)
@@ -1690,8 +1699,11 @@ func writeDeviceStatusOutput(out deviceStatusOutput, outputFormat string) error 
 			{"State Path", out.StatePath},
 			{"Socket", out.Socket},
 		}
-		if out.HostReclaimState != "" {
-			fields = append(fields, [2]string{"Host Reclaim", formatDeviceStatusLabel(out.HostReclaimState)})
+		if out.HostReclaimSummary != "" {
+			fields = append(fields, [2]string{"Host Reclaim", out.HostReclaimSummary})
+		}
+		for _, remaining := range out.HostReclaimRemaining {
+			fields = append(fields, [2]string{"Remaining", remaining})
 		}
 		if out.HostReclaimHoldID != "" {
 			fields = append(fields, [2]string{"Reclaim Hold ID", out.HostReclaimHoldID})

@@ -3,7 +3,10 @@
 package spacewave_cli
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,5 +44,33 @@ func TestDeviceReclaimAndReleaseCLI(t *testing.T) {
 	}
 	if got := device_reclaim.ReadHold(holdPath); got.Held {
 		t.Fatalf("after release = %+v, want Held=false", got)
+	}
+}
+
+// TestHostReclaimStatusNeverClaimsFree verifies that a held computer never
+// reads as free, and that the status names a record that proves nothing.
+func TestHostReclaimStatusNeverClaimsFree(t *testing.T) {
+	// Hold the computer without any process record.
+	holdPath := filepath.Join(t.TempDir(), "host-reclaim.json")
+	t.Setenv(device_reclaim.EnvHoldPath, holdPath)
+	if _, err := device_reclaim.Reclaim(holdPath, ""); err != nil {
+		t.Fatal(err)
+	}
+	status := readHostReclaimStatus()
+	if status.State != hostReclaimHeld || status.Summary != "Held (cannot confirm all processes stopped)" || len(status.Remaining) != 0 {
+		t.Fatalf("status without records = %+v", status)
+	}
+
+	// Leave a truncated record, as a full disk does.
+	dir := device_reclaim.DefaultProcessStoreDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "forge-7.json"), []byte(`{"pid":7`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	named := func(remaining string) bool { return strings.Contains(remaining, "forge-7.json") }
+	if status := readHostReclaimStatus(); !slices.ContainsFunc(status.Remaining, named) {
+		t.Fatalf("status hides the corrupt record: %+v", status)
 	}
 }
