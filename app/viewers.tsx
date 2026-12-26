@@ -40,7 +40,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
   {
     componentID: 'spacewave.unixfs.viewer',
     typeID: 'unixfs/fs-node',
-    name: 'UnixFS Viewer',
+    name: 'Files',
     category: 'Files',
     // The listing outranks the gallery, which would win the componentID tie.
     defaultForType: true,

@@ -318,4 +318,23 @@ describe('ShellMenuBar', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
+
+  it('focuses the first menu trigger when F10 is pressed', () => {
+    mockUseCommands.mockReturnValue([
+      {
+        command: {
+          commandId: 'spacewave.file.new',
+          label: 'New',
+          menuPath: 'File/New',
+        },
+        active: true,
+        enabled: true,
+      },
+    ])
+    const view = render(<ShellMenuBar />)
+    const fileTrigger = view.getByRole('button', { name: 'File' })
+    expect(document.activeElement).not.toBe(fileTrigger)
+    fireEvent.keyDown(window, { key: 'F10' })
+    expect(document.activeElement).toBe(fileTrigger)
+  })
 })

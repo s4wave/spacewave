@@ -238,8 +238,8 @@
   --color-console-selection: oklch(0.3485 0 0);
 
   /* Error States */
-  --color-error: oklch(0.7703 0.1356 20.68);
-  --color-error-text: oklch(0.8385 0.0891 19.11);
+  --color-error: oklch(0.67 0.2 27);
+  --color-error-text: oklch(0.74 0.18 27);
   --color-error-bg: oklch(0.7703 0.1356 20.68 / 0.1);
   --color-error-border: oklch(0.7703 0.1356 20.68 / 0.2);
   --color-destructive: color-mix(
@@ -449,8 +449,8 @@
       /* Status colors — more vivid on wide gamut */
       --color-success: oklch(0.8771 0.28 153.23);
       --color-warning: oklch(0.8405 0.14 55.41);
-      --color-error: oklch(0.7104 0.17 18.72);
-      --color-error-text: oklch(0.7978 0.14 17.8);
+      --color-error: oklch(0.66 0.21 27);
+      --color-error-text: oklch(0.74 0.19 27);
       --color-console-output: oklch(0.8321 0.22 148.25);
       --color-console-info: oklch(0.7726 0.12 211.53);
       --color-console-error: oklch(0.7104 0.17 18.72);
@@ -487,7 +487,7 @@
       /* Boost status color lightness for HDR luminance */
       --color-success: oklch(0.92 0.28 153.23);
       --color-warning: oklch(0.88 0.14 55.41);
-      --color-error: oklch(0.78 0.17 18.72);
+      --color-error: oklch(0.72 0.21 27);
       --color-console-output: oklch(0.9 0.22 148.25);
       --color-console-info: oklch(0.84 0.12 211.53);
 

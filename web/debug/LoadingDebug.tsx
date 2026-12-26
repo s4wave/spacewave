@@ -165,13 +165,11 @@ export function LoadingDebug() {
             <Spinner size={size} variant="brand" />
           </Fixture>
         ))}
-        {(['muted', 'foreground', 'success', 'destructive'] as const).map(
-          (variant) => (
-            <Fixture key={variant} label={variant} className="w-24">
-              <Spinner variant={variant} />
-            </Fixture>
-          ),
-        )}
+        {(['muted', 'foreground', 'destructive'] as const).map((variant) => (
+          <Fixture key={variant} label={variant} className="w-24">
+            <Spinner variant={variant} />
+          </Fixture>
+        ))}
       </Group>
     </main>
   )

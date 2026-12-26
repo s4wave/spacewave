@@ -21,12 +21,12 @@ export function QuickstartUnavailable({
   const experimental = !!onEnableExperimental
   const title = experimental
     ? 'This quickstart is experimental'
-    : 'Quickstart not available'
+    : 'Page not available'
   const description = experimental
     ? `"${quickstartName ?? quickstartId}" is an experimental quickstart. Turn on experimental features in this browser to open it.`
     : quickstartId
-      ? `The "${quickstartId}" quickstart is not part of the current public Spacewave catalog. Choose an available quickstart from the home page.`
-      : 'This quickstart route is not part of the current public Spacewave catalog. Choose an available quickstart from the home page.'
+      ? `The link "${quickstartId}" is not available. Return to the home page to pick where to start.`
+      : 'This link is not available. Return to the home page to pick where to start.'
 
   return (
     <div className="bg-background-landing flex min-h-screen w-full flex-1 items-center justify-center p-6">

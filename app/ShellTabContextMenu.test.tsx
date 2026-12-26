@@ -86,5 +86,10 @@ describe('ShellTabContextMenu', () => {
           .getAttribute('aria-disabled'),
       ).toBe('true')
     }
+    expect(
+      screen
+        .getByRole('menuitem', { name: 'Split Right' })
+        .getAttribute('title'),
+    ).toBe('Open a second tab to split right')
   })
 })

@@ -22,6 +22,7 @@ export interface FlexTabContextMenuItem {
   label: string
   icon?: ReactNode
   disabled?: boolean
+  title?: string
   variant?: 'destructive'
   onSelect: (tabId: string) => void
 }
@@ -91,6 +92,7 @@ export function FlexTabContextMenu({
                 chosenRef.current = () => item.onSelect(tabId)
               }}
               disabled={item.disabled}
+              title={item.title}
               variant={item.variant}
             >
               {item.icon}

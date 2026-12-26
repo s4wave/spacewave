@@ -51,11 +51,11 @@ describe('AppQuickstart', () => {
     render(<AppQuickstart />)
 
     expect(
-      screen.getByRole('heading', { name: 'Quickstart not available' }),
+      screen.getByRole('heading', { name: 'Page not available' }),
     ).toBeTruthy()
     expect(
       screen.getByText(
-        'The "cdn" quickstart is not part of the current public Spacewave catalog. Choose an available quickstart from the home page.',
+        'The link "cdn" is not available. Return to the home page to pick where to start.',
       ),
     ).toBeTruthy()
     const backButton = screen.getByRole('button', { name: 'Back to home' })

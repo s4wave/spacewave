@@ -10,7 +10,7 @@ describe('getObjectViewersForType', () => {
     const viewers = getObjectViewersForType('unixfs/fs-node')
 
     expect(viewers.slice(0, 2).map((viewer) => viewer.name)).toEqual([
-      'UnixFS Viewer',
+      'Files',
       'UnixFS Gallery',
     ])
   })

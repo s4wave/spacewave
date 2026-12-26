@@ -74,6 +74,7 @@ export function ShellTabContextMenu({
           label: 'Split Right',
           icon: <LuColumns2 className="size-4" />,
           disabled: !canSplitTab,
+          title: canSplitTab ? undefined : 'Open a second tab to split right',
           onSelect: onSplitTab,
         },
         {

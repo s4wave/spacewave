@@ -1,5 +1,5 @@
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
-import { useMemo, useCallback } from 'react'
+import { useMemo, useCallback, useRef, useEffect } from 'react'
 import { LuMenu } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
@@ -220,12 +220,48 @@ export function ShellMenuBar() {
     [invokeCommand, openCommand],
   )
 
+  const menuBarRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'F10' ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return
+      }
+      const root = menuBarRef.current
+      if (!root) return
+      const desktopTrigger = root.querySelector<HTMLElement>(
+        '.shell-menu-collapsible [data-slot="menubar-trigger"]:not([disabled]), .shell-menu-collapsible button:not([disabled])',
+      )
+      const fallbackTrigger = root.querySelector<HTMLElement>(
+        '[data-slot="menubar-trigger"]:not([disabled])',
+      )
+      const target =
+        desktopTrigger && desktopTrigger.offsetParent !== null
+          ? desktopTrigger
+          : (desktopTrigger ?? fallbackTrigger)
+      if (!target) return
+      event.preventDefault()
+      target.focus()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
   const handleLogoClick = useCallback(() => {
     openCommand('spacewave.view.palette')
   }, [openCommand])
 
   return (
-    <div className="shell-menu-bar flex h-full shrink-0 items-center gap-px pr-1 pl-1.5">
+    <div
+      ref={menuBarRef}
+      className="shell-menu-bar flex h-full shrink-0 items-center gap-px pr-1 pl-1.5"
+    >
       <button
         type="button"
         aria-label="Open command palette"
