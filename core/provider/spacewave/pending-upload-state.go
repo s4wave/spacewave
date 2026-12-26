@@ -285,7 +285,9 @@ func markPendingUploads(ctx context.Context, tx kvtx.Tx, marks []block_store_wri
 		return nil, err
 	}
 	for _, mark := range marks {
-		key := []byte("dirty/" + mark.Hash.MarshalString())
+		// Skip a block that is already queued.
+		id := mark.Hash.MarshalString()
+		key := []byte("dirty/" + id)
 		found, err := tx.Exists(ctx, key)
 		if err != nil {
 			return nil, err
@@ -296,7 +298,7 @@ func markPendingUploads(ctx context.Context, tx kvtx.Tx, marks []block_store_wri
 
 		// Assign an immutable position so a flush can capture a finite cutoff.
 		state.LastSequence++
-		entry := &PendingUploadBlock{Sequence: state.GetLastSequence(), SizeBytes: mark.Size, Hash: mark.Hash.MarshalString()}
+		entry := &PendingUploadBlock{Sequence: state.GetLastSequence(), SizeBytes: mark.Size, Hash: id}
 		data, err := entry.MarshalVT()
 		if err != nil {
 			return nil, err

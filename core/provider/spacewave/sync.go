@@ -939,9 +939,9 @@ func (s *syncController) orderDirtyBlocks(ctx context.Context, blocks []dirtyCan
 	refs := make([]*block.BlockRef, 0, len(blocks))
 	byKey := make(map[string]dirtyCandidate, len(blocks))
 	for _, b := range blocks {
-		key := b.hash.MarshalString()
-		byKey[key] = b
-		refs = append(refs, block.NewBlockRef(b.hash))
+		ref := block.NewBlockRef(b.hash)
+		byKey[ref.MapKey()] = b
+		refs = append(refs, ref)
 	}
 
 	// Order their refs for locality and map them back to candidates.
@@ -951,7 +951,7 @@ func (s *syncController) orderDirtyBlocks(ctx context.Context, blocks []dirtyCan
 	}
 	ordered := make([]dirtyCandidate, 0, len(orderedRefs))
 	for _, ref := range orderedRefs {
-		b, ok := byKey[ref.GetHash().MarshalString()]
+		b, ok := byKey[ref.MapKey()]
 		if ok {
 			ordered = append(ordered, b)
 		}
@@ -1353,6 +1353,12 @@ func (s *syncController) setHold(blocks map[string]struct{}, partial bool) {
 // itself when no mark is in it, and a new map otherwise, since the map is
 // replaced, never changed.
 func withoutMarks(known map[string]struct{}, marks []block_store_writeback.Mark) map[string]struct{} {
+	// Encode no hash while nothing is held, which is the usual case.
+	if len(known) == 0 {
+		return known
+	}
+
+	// Copy the set at the first mark it holds, then drop each one.
 	var out map[string]struct{}
 	for _, m := range marks {
 		key := m.Hash.MarshalString()

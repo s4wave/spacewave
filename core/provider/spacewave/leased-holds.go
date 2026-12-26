@@ -83,7 +83,7 @@ func (h *leasedHolds) addStage(stage block.StoreOps, release func()) func() {
 // record and returns its error.
 func (h *leasedHolds) pin(ref *block.BlockRef, take func() (func(), error)) (func(), error) {
 	// Count the pin before it takes effect.
-	key := ref.MarshalString()
+	key := ref.MapKey()
 	h.mtx.Lock()
 	pin := h.pins[key]
 	if pin == nil {
