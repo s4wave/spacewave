@@ -209,7 +209,7 @@ func TestRefHandleTableSparseToDenseMigration(t *testing.T) {
 	}
 
 	// Fill 0..39 so dense grows past 40 and migrates id 40 into dense.
-	for i := uint32(0); i < 40; i++ {
+	for i := range uint32(40) {
 		tbl.set(i, &refHandle{id: i})
 	}
 	tbl.set(41, &refHandle{id: 41})

@@ -3,6 +3,7 @@ package sobject_sync
 import (
 	"bytes"
 	"crypto/sha256"
+	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -105,8 +106,8 @@ func omitHeld[T any](records []T, hashes, offer [][]byte) ([]T, []*SOSyncHeldRun
 		for i := prefix; i < midEnd; i++ {
 			target := hashes[i]
 			found := -1
-			for j := len(offer) - 1; j >= 0; j-- {
-				if len(offer[j]) == sha256.Size && bytes.Equal(offer[j], target) {
+			for j, o := range slices.Backward(offer) {
+				if len(o) == sha256.Size && bytes.Equal(o, target) {
 					found = j
 					break
 				}

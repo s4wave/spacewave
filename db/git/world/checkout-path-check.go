@@ -179,8 +179,8 @@ func unsafeCheckoutPathReason(p string) string {
 		return "contains windows drive prefix"
 	}
 
-	parts := strings.Split(p, "/")
-	for _, part := range parts {
+	parts := strings.SplitSeq(p, "/")
+	for part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return "invalid path component"
 		}

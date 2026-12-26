@@ -2,6 +2,7 @@ package git_world
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,14 +102,14 @@ func storeCommitWithTreeEntry(t *testing.T, repo *git.Repository, filePath, mode
 	parts := strings.Split(filePath, "/")
 	curHash := blobHash
 	curMode := mode
-	for i := len(parts) - 1; i >= 0; i-- {
+	for _, part := range slices.Backward(parts) {
 		enc := st.NewEncodedObject()
 		enc.SetType(plumbing.TreeObject)
 		w, err := enc.Writer()
 		if err != nil {
 			t.Fatal(err)
 		}
-		entry := append([]byte(curMode+" "+parts[i]+"\x00"), curHash.Bytes()...)
+		entry := append([]byte(curMode+" "+part+"\x00"), curHash.Bytes()...)
 		if _, err := w.Write(entry); err != nil {
 			t.Fatal(err)
 		}

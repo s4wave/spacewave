@@ -37,12 +37,10 @@ func TestBrowseCacheClosedRejectsConcurrentStore(t *testing.T) {
 			rel()
 		}(i)
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		<-start
 		s.closeBrowseCache()
-	}()
+	})
 	close(start)
 	wg.Wait()
 
