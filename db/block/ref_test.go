@@ -117,3 +117,43 @@ func TestBlockRefKey(t *testing.T) {
 		t.Fatalf("short hash RefKey collided")
 	}
 }
+
+// TestRefKeyNestedHashUnknownFields ensures unknown protobuf fields on the
+// nested Hash prevent RefKey from collapsing distinct canonical references.
+func TestRefKeyNestedHashUnknownFields(t *testing.T) {
+	digest := make([]byte, 32)
+	for i := range digest {
+		digest[i] = byte(i + 1)
+	}
+	baseHash := &hash.Hash{HashType: hash.HashType_HashType_SHA256, Hash: digest}
+	raw, err := baseHash.MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal base hash: %v", err)
+	}
+
+	var h1, h2 hash.Hash
+	// Append distinct unknown varint field #99 (tag 0x98 0x06) to each nested Hash.
+	if err := h1.UnmarshalVT(append(append([]byte(nil), raw...), 0x98, 0x06, 0x01)); err != nil {
+		t.Fatalf("unmarshal h1: %v", err)
+	}
+	if err := h2.UnmarshalVT(append(append([]byte(nil), raw...), 0x98, 0x06, 0x02)); err != nil {
+		t.Fatalf("unmarshal h2: %v", err)
+	}
+
+	plain := &BlockRef{Hash: baseHash}
+	r1 := &BlockRef{Hash: &h1}
+	r2 := &BlockRef{Hash: &h2}
+
+	if r1.Key() == r2.Key() {
+		t.Fatal("distinct nested Hash unknown fields collapsed to the same RefKey")
+	}
+	if r1.Key() == plain.Key() || r2.Key() == plain.Key() {
+		t.Fatal("nested Hash unknown fields collapsed to plain RefKey")
+	}
+	if r1.Key().hasDigest || r2.Key().hasDigest {
+		t.Fatal("nested Hash unknown fields took fast digest path")
+	}
+	if !plain.Key().hasDigest {
+		t.Fatal("plain 32-byte Hash should take fast digest path")
+	}
+}

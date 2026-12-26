@@ -123,8 +123,44 @@ func (t *refHandleTable) len() int {
 	return t.count
 }
 
+const denseMinCap = 32
+
+// canGrowDense reports whether growing t.dense to hold id stays occupancy-aware
+// (always allowing IDs within denseMinCap or existing capacity, and capping
+// sparse jumps at twice the live count plus denseMinCap).
+func (t *refHandleTable) canGrowDense(id uint32) bool {
+	if id >= denseRefCap {
+		return false
+	}
+	limit := max(cap(t.dense)-1, t.count*2+denseMinCap)
+	return int(id) <= limit
+}
+
+// growDense extends t.dense to at least need slots and migrates any sparse
+// entries that now fall inside the dense range.
+func (t *refHandleTable) growDense(need int) {
+	if need <= cap(t.dense) {
+		t.dense = t.dense[:need]
+	} else {
+		newCap := max(need, len(t.dense)*2, 4)
+		newCap = min(newCap, denseRefCap)
+		next := make([]*refHandle, need, newCap)
+		copy(next, t.dense)
+		t.dense = next
+	}
+	if len(t.sparse) > 0 {
+		denseLen := uint32(len(t.dense)) //nolint:gosec
+		for sid, srh := range t.sparse {
+			if sid < denseLen {
+				t.dense[sid] = srh
+				delete(t.sparse, sid)
+			}
+		}
+	}
+}
+
 func (t *refHandleTable) get(id uint32) *refHandle {
-	if id < denseRefCap && int(id) < len(t.dense) {
+	if int(id) < len(t.dense) {
 		return t.dense[id]
 	}
 	if t.sparse != nil {
@@ -140,21 +176,17 @@ func (t *refHandleTable) set(id uint32, rh *refHandle) {
 		return
 	}
 
-	// Store small IDs in the dense slice, growing amortised.
-	if id < denseRefCap {
-		i := int(id)
-		if i >= len(t.dense) {
-			need := i + 1
-			if need <= cap(t.dense) {
-				t.dense = t.dense[:need]
-			} else {
-				newCap := max(need, len(t.dense)*2, 4)
-				newCap = min(newCap, denseRefCap)
-				next := make([]*refHandle, need, newCap)
-				copy(next, t.dense)
-				t.dense = next
-			}
+	// Store dense or occupancy-qualified IDs in the dense slice.
+	i := int(id)
+	if i < len(t.dense) {
+		if t.dense[i] == nil {
+			t.count++
 		}
+		t.dense[i] = rh
+		return
+	}
+	if t.canGrowDense(id) {
+		t.growDense(i + 1)
 		if t.dense[i] == nil {
 			t.count++
 		}
@@ -162,7 +194,7 @@ func (t *refHandleTable) set(id uint32, rh *refHandle) {
 		return
 	}
 
-	// Store large IDs in the sparse overflow map.
+	// Store sparse high IDs in the overflow map without inflating t.dense.
 	if t.sparse == nil {
 		t.sparse = make(map[uint32]*refHandle)
 	}
@@ -173,7 +205,7 @@ func (t *refHandleTable) set(id uint32, rh *refHandle) {
 }
 
 func (t *refHandleTable) delete(id uint32) {
-	if id < denseRefCap && int(id) < len(t.dense) {
+	if int(id) < len(t.dense) {
 		if t.dense[id] != nil {
 			t.dense[id] = nil
 			t.count--
@@ -213,23 +245,12 @@ func (t *refHandleTable) move(from, to uint32) {
 		return
 	}
 
-	// Shift dense ranges in place with a single slice copy.
-	if from < denseRefCap && to < denseRefCap {
-		lo, hi := min(from, to), max(from, to)
-		if int(lo) >= len(t.dense) {
-			return
-		}
+	// Shift dense ranges in place with a single slice copy when both endpoints
+	// stay within the dense occupancy bound.
+	lo, hi := min(from, to), max(from, to)
+	if int(lo) < len(t.dense) && (int(hi) < len(t.dense) || t.canGrowDense(hi)) {
 		if int(hi) >= len(t.dense) {
-			need := int(hi) + 1
-			if need <= cap(t.dense) {
-				t.dense = t.dense[:need]
-			} else {
-				newCap := max(need, len(t.dense)*2, 4)
-				newCap = min(newCap, denseRefCap)
-				next := make([]*refHandle, need, newCap)
-				copy(next, t.dense)
-				t.dense = next
-			}
+			t.growDense(int(hi) + 1)
 		}
 		moved := t.dense[from]
 		if to < from {

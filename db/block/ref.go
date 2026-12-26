@@ -4,6 +4,7 @@ import (
 	"bytes"
 
 	jsoniter "github.com/aperturerobotics/json-iterator-lite"
+	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	"github.com/aperturerobotics/protobuf-go-lite/json"
 	b58 "github.com/mr-tron/base58/base58"
 	"github.com/pkg/errors"
@@ -200,14 +201,16 @@ func (b *BlockRef) Key() RefKey {
 		return RefKey{}
 	}
 
-	// Pack standard 32-byte hashes directly into the value struct.
+	// Pack standard 32-byte hashes directly into the value struct when neither
+	// the reference nor the nested Hash carries unknown protobuf fields.
 	if len(b.unknownFields) == 0 {
-		h := b.GetHash().GetHash()
-		if len(h) == 32 {
+		h := b.GetHash()
+		digest := h.GetHash()
+		if len(digest) == 32 && h.SizeVT() == protobuf_go_lite.SizeVarintNonZero(1, h.GetHashType())+protobuf_go_lite.SizeBytesNonEmpty(1, digest) {
 			var k RefKey
 			k.hasDigest = true
-			k.hashType = int32(b.GetHash().GetHashType())
-			copy(k.digest[:], h)
+			k.hashType = int32(h.GetHashType())
+			copy(k.digest[:], digest)
 			return k
 		}
 	}

@@ -92,3 +92,76 @@ func TestRefHandleTableMove(t *testing.T) {
 		t.Fatalf("cross-boundary move forward failed: len=%d", boundary.len())
 	}
 }
+
+// TestSharedHandleReparenting preserves unrelated incoming references when a
+// source switches between shared targets.
+func TestSharedHandleReparenting(t *testing.T) {
+	// Give one target many parents with small outgoing reference sets.
+	_, root := NewTransaction(nil, nil, nil, nil)
+	target := root.FollowRef(1, nil)
+	parents := make([]*Cursor, 16)
+	for i := range parents {
+		parents[i] = root.FollowRef(uint32(i+2), nil)
+		parents[i].SetRef(1, target)
+	}
+	if got := len(target.Parents()); got != len(parents)+1 {
+		t.Fatalf("shared target has %d parents, want %d", got, len(parents)+1)
+	}
+
+	// Move one source while retaining the other incoming relationships.
+	other := root.FollowRef(100, nil)
+	parents[0].SetRef(1, other)
+	if got := len(target.Parents()); got != len(parents) {
+		t.Fatalf("old target has %d parents after reparenting, want %d", got, len(parents))
+	}
+	if got := len(other.Parents()); got != 2 {
+		t.Fatalf("new target has %d parents, want 2", got)
+	}
+	for _, parent := range target.Parents() {
+		if parent.pos == parents[0].pos {
+			t.Fatal("old target retained the moved parent")
+		}
+	}
+
+	// Repeating the assignment must not duplicate the incoming edge.
+	parents[0].SetRef(1, other)
+	if got := len(other.Parents()); got != 2 {
+		t.Fatalf("repeated assignment left %d parents, want 2", got)
+	}
+}
+
+// TestRefHandleTableSparseHighID ensures a single high field ID stays in the
+// sparse map instead of allocating a 65536-slot dense slice.
+func TestRefHandleTableSparseHighID(t *testing.T) {
+	var tbl refHandleTable
+	rh := &refHandle{id: 65535}
+	tbl.set(65535, rh)
+	if len(tbl.dense) != 0 || cap(tbl.dense) != 0 {
+		t.Fatalf("dense slice grew for single high ID: len=%d cap=%d", len(tbl.dense), cap(tbl.dense))
+	}
+	if got := tbl.get(65535); got != rh {
+		t.Fatalf("get(65535) = %v, want %v", got, rh)
+	}
+	if tbl.count != 1 {
+		t.Fatalf("count = %d, want 1", tbl.count)
+	}
+
+	// Visiting must yield only the single sparse entry.
+	seen := 0
+	tbl.forEach(func(id uint32, got *refHandle) bool {
+		if id != 65535 || got != rh {
+			t.Fatalf("forEach yielded (%d, %v), want (65535, %v)", id, got, rh)
+		}
+		seen++
+		return true
+	})
+	if seen != 1 {
+		t.Fatalf("forEach visited %d entries, want 1", seen)
+	}
+
+	// Deleting clears the sparse entry cleanly.
+	tbl.delete(65535)
+	if tbl.count != 0 || tbl.get(65535) != nil {
+		t.Fatalf("after delete: count=%d get=%v", tbl.count, tbl.get(65535))
+	}
+}
