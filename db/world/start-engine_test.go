@@ -2,6 +2,7 @@ package world
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,4 +245,53 @@ func TestStartEngineUsesItsOwnController(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// stoppingTestController serves an engine and takes a moment to end its run.
+type stoppingTestController struct {
+	*replacingTestController
+	// ended is set once the run's cleanup finished.
+	ended atomic.Bool
+}
+
+// Execute cleans up after the controller is removed.
+func (c *stoppingTestController) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	time.Sleep(50 * time.Millisecond)
+	c.ended.Store(true)
+	return nil
+}
+
+// TestEngineReferenceStopJoinsRun checks that Stop returns only after the
+// controller's run finished its cleanup, while the bus still runs, and that the
+// loader starts no other run.
+func TestEngineReferenceStopJoinsRun(t *testing.T) {
+	// Start an engine whose controller cleans up as it ends.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	b, _, err := core.NewCoreBus(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl := &stoppingTestController{replacingTestController: serveNamed("only", nil).replacingTestController}
+	factory := &testEngineFactory{Factory: boilerplate_controller.NewFactory(b), next: make(chan controller.Controller, 2)}
+	factory.next <- ctrl
+	_, ref, err := StartEngine(ctx, b, &testEngineConfig{Config: &boilerplate_controller.Config{ExampleField: "engine"}}, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stop it with another controller ready to construct.
+	factory.next <- serveNamed("restarted", nil)
+	ref.Stop()
+	if !ctrl.ended.Load() {
+		t.Fatal("Stop returned before the run ended")
+	}
+	if ctx.Err() != nil || len(factory.next) != 1 {
+		t.Fatal("the loader started another run after Stop")
+	}
+
+	// A second release does nothing.
+	ref.Stop()
+	ref.Release()
 }

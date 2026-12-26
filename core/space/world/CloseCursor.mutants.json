@@ -1,0 +1,33 @@
+[
+  {
+    "name": "the close does not join a running save, which saved an earlier position",
+    "replace": [
+      ["/\\ phase = \"joining\" /\\ bg = None", "/\\ phase = \"joining\""],
+      [
+        "IF ~Covered THEN Saving(applied) ELSE None",
+        "IF bg = None /\\ ~Covered THEN Saving(applied) ELSE bg"
+      ]
+    ],
+    "expect": "CloseCovered",
+    "config": "CloseCursor.cfg"
+  },
+  {
+    "name": "a close during adoption replaces a further record",
+    "replace": [
+      ["Covered == applied <= restored", "Covered == applied = record"]
+    ],
+    "expect": "CloseCovered",
+    "config": "CloseCursor.cfg"
+  },
+  {
+    "name": "the record is written before its World and adopted unchecked",
+    "replace": [
+      ["  /\\ StoreWorld\n", "  /\\ FirstStep\n"],
+      ["  /\\ WriteRecord\n", "  /\\ StoreWorld\n"],
+      ["  /\\ FirstStep\n", "  /\\ WriteRecord\n"],
+      ["IF record \\notin worlds", "IF FALSE"]
+    ],
+    "expect": "RestoredExists",
+    "config": "CloseCursor.cfg"
+  }
+]

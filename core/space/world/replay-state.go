@@ -17,6 +17,7 @@ func newReplayOpening() *sobject.SOReplayState {
 // handler lasts only while the state waits for one: on any other state it ends.
 // The driver calls ObserveReplay on its goroutine, which owns the handler wait.
 func (a *Adapter) ObserveReplay(state *sobject.SOReplayState) {
+	// Record the state and wake its watchers.
 	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		if a.replayState.EqualVT(state) {
 			return
@@ -24,10 +25,15 @@ func (a *Adapter) ObserveReplay(state *sobject.SOReplayState) {
 		a.replayState = state
 		broadcast()
 	})
+
+	// End a handler wait the state left, and report the first catch up.
 	switch state.GetWaiting().GetState().(type) {
 	case *sobject.SOReplayWait_Handler, *sobject.SOReplayWait_Approval:
 	default:
 		a.endHandlerWait()
+	}
+	if state.GetCaughtUp() != nil {
+		a.replay.noteCaughtUp()
 	}
 }
 

@@ -54,11 +54,13 @@ type pluginOpSpace struct {
 // that starts it again on request once start closes. With approve set the
 // loader reports the plugin awaiting approval until approve closes. A write
 // of the operation on a build missing on this device fails first and leaves
-// no record in the order.
+// no record in the order. No run saves its position as it closes, so a remount
+// replays the operation, as a start after a crash does.
 func newPluginOpSpace(ctx context.Context, t *testing.T, approve chan struct{}) *pluginOpSpace {
 	// Resolve the mock World operation only through the plugin, which the
 	// World lists.
 	t.Helper()
+	t.Setenv(space_world.ClosingCursorEnv, "off")
 	f := newAdapterFixtureOn(t, fixtureOpts{opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	s := &pluginOpSpace{f: f, marks: &replayMarks{}, start: make(chan struct{}), loads: make(chan []string, 1)}
 

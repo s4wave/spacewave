@@ -33,7 +33,9 @@ type EngineConfig interface {
 //
 // Release the reference to stop the controller. The Engine then looks its
 // successor up on the bus by engine ID, so a caller that waits for the outcome
-// of a commit learns it from the engine a remount starts.
+// of a commit learns it from the engine a remount starts. A process that is
+// about to close the storage the engine runs on calls the reference's Stop
+// first.
 //
 // StartEngine waits for the first engine and returns the startup error the
 // controller reports for it. factory constructs the controller when set.
@@ -47,7 +49,7 @@ func StartEngine(
 	b bus.Bus,
 	conf EngineConfig,
 	factory controller.Factory,
-) (*BusEngine, directive.Reference, error) {
+) (*BusEngine, *EngineReference, error) {
 	// Require a valid config that declares its engine ID.
 	if err := conf.Validate(); err != nil {
 		return nil, nil, err
@@ -70,7 +72,7 @@ func StartEngine(
 
 	// Wait for its first engine.
 	held, unhold := context.WithCancel(context.Background())
-	started := &startedEngineRef{ref: ref, unhold: unhold}
+	started := &EngineReference{bus: b, ref: ref, runs: runs, unhold: unhold}
 	eng := NewRefCountEngine(ctx, true, newStartedEngineResolver(held, runs, NewBusEngineResolver(b, engineID)))
 	if _, err := eng.GetSeqno(ctx); err != nil {
 		started.Release()
@@ -79,18 +81,43 @@ func StartEngine(
 	return eng, started, nil
 }
 
-// startedEngineRef holds the controller of a StartEngine call.
-type startedEngineRef struct {
+// EngineReference holds the controller of a StartEngine call.
+type EngineReference struct {
+	// bus runs the controller.
+	bus bus.Bus
 	// ref holds the controller's directive.
 	ref directive.Reference
+	// runs holds the controller's current run, or nil between runs.
+	runs *ccontainer.CContainer[*engineRun]
 	// unhold tells the Engine that ref is released.
 	unhold context.CancelFunc
 }
 
-// Release releases the controller and sends the Engine to its successor.
-func (r *startedEngineRef) Release() {
+// Release releases the controller and sends the Engine to its successor. The
+// controller stops after Release returns, once no other reference holds it.
+func (r *EngineReference) Release() {
 	r.ref.Release()
 	r.unhold()
+}
+
+// Stop ends the controller's current run, waits until it returned, and releases
+// the reference. The engine's own shutdown, such as a Space World's save of its
+// last position, finishes while the storage it runs on is still open. Canceling
+// a bus ends the engine and its storage together, so a process that closes its
+// bus calls Stop first. Every other holder of the same controller loses it too.
+//
+// Stop waits for each read in progress on the engine, so end the readers'
+// contexts before it, or a long scan holds it up.
+//
+// A run the loader starts again meanwhile, after one that failed, may outlive
+// Stop. It then ends with the bus, as after a crash.
+func (r *EngineReference) Stop() {
+	// Remove the running controller before the release, which would end the run
+	// in the background, where nothing here could wait for it.
+	if run := r.runs.GetValue(); run != nil {
+		r.bus.RemoveController(run.ctrl)
+	}
+	r.Release()
 }
 
 // engineRun is one run of the controller a StartEngine call loaded.
@@ -237,3 +264,6 @@ func AccessEngine(ctx context.Context, eng Engine, cb func(ctx context.Context, 
 		return AccessEngine(ctx, *val, cb)
 	})
 }
+
+// _ is a type assertion
+var _ directive.Reference = (*EngineReference)(nil)
