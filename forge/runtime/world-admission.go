@@ -493,13 +493,13 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 			break
 		}
 
-		// Skip other Workers' reservations and standing grants.
-		res, err := a.LookupReservation(ctx, key)
+		// Skip missing, unreadable, or other Workers' reservations and standing grants.
+		res, owned, err := a.lookupReservationForWorker(ctx, key, workerObjectKey)
 		if err != nil {
 			fail(key, err)
 			continue
 		}
-		if res.WorkerObjectKey != workerObjectKey || res.State.Terminal() || res.GetPlacement().SizeVT() != 0 {
+		if !owned || res.State.Terminal() || res.GetPlacement().SizeVT() != 0 {
 			continue
 		}
 
@@ -519,6 +519,9 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 		// A stopper may report no error without confirming the stop. Keep the
 		// Worker draining until every reservation reaches a terminal receipt.
 		res, err = a.LookupReservation(ctx, key)
+		if errors.Is(err, ErrReservationNotFound) {
+			continue
+		}
 		if err != nil {
 			fail(key, err)
 			continue
@@ -558,14 +561,11 @@ func (a *WorldRuntimeAdmission) CompleteDrainCapacity(
 			return err
 		}
 		for _, resKey := range resKeys {
-			res, err := LookupReservation(ctx, ws, resKey)
-			if errors.Is(err, ErrReservationNotFound) {
-				continue
-			}
+			res, owned, err := lookupReservationForWorker(ctx, ws, resKey, workerObjectKey)
 			if err != nil {
 				return err
 			}
-			if res.WorkerObjectKey == workerObjectKey && !res.State.Terminal() {
+			if owned && !res.State.Terminal() {
 				return errors.Errorf("worker %s still holds active reservation %s",
 					workerObjectKey, resKey)
 			}
@@ -946,6 +946,20 @@ func (a *WorldRuntimeAdmission) RenewWorkerReservations(ctx context.Context, wor
 		}
 	}
 	return nil
+}
+
+func (a *WorldRuntimeAdmission) lookupReservationForWorker(
+	ctx context.Context,
+	reservationObjectKey, workerObjectKey string,
+) (*Reservation, bool, error) {
+	var out *Reservation
+	var owned bool
+	err := a.withTx(ctx, false, func(ctx context.Context, ws world.WorldState) error {
+		var err error
+		out, owned, err = lookupReservationForWorker(ctx, ws, reservationObjectKey, workerObjectKey)
+		return err
+	})
+	return out, owned, err
 }
 
 // LookupReservation implements RuntimeAdmission.

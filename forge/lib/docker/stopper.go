@@ -84,8 +84,18 @@ func (s *Stopper) checkIdentity(res *forge_runtime.Reservation) error {
 	}
 	for _, key := range daemonEnvKeys {
 		val, ok := recorded[key]
-		if own := s.host.GetDockerEnv()[key]; ok && val != own {
-			return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %s uses %s=%q, not this Worker's %q", rt.Id, key, val, own)
+		if !ok {
+			continue
+		}
+		own := s.host.GetDockerEnv()[key]
+		if strings.HasPrefix(val, daemonEnvDigestPrefix) {
+			if val != daemonEnvDigest(key, own) {
+				return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %s uses a different %s than this Worker", rt.Id, key)
+			}
+			continue
+		}
+		if val != own {
+			return errors.Wrapf(forge_runtime.ErrStopDenied, "runtime %s uses a different %s than this Worker", rt.Id, key)
 		}
 	}
 	return nil

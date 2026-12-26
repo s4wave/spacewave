@@ -95,9 +95,20 @@ func TestStopperComparesWholeDaemonIdentity(t *testing.T) {
 	// Record a container launched with some variables set and some unset.
 	launch := map[string]string{"HOME": "/home/worker", "DOCKER_CONFIG": "/etc/worker", "PATH": "/bin"}
 	record := BuildDaemonEnv(&Config{DockerEnv: launch})
-	want := []string{"DOCKER_HOST=", "DOCKER_CONTEXT=", "DOCKER_CONFIG=/etc/worker", "HOME=/home/worker", "XDG_RUNTIME_DIR="}
+	want := []string{
+		"DOCKER_HOST=" + daemonEnvDigest("DOCKER_HOST", ""),
+		"DOCKER_CONTEXT=" + daemonEnvDigest("DOCKER_CONTEXT", ""),
+		"DOCKER_CONFIG=" + daemonEnvDigest("DOCKER_CONFIG", "/etc/worker"),
+		"HOME=" + daemonEnvDigest("HOME", "/home/worker"),
+		"XDG_RUNTIME_DIR=" + daemonEnvDigest("XDG_RUNTIME_DIR", ""),
+	}
 	if !reflect.DeepEqual(record, want) {
 		t.Fatalf("record = %q, want %q", record, want)
+	}
+	for _, entry := range record {
+		if strings.Contains(entry, "/home/worker") || strings.Contains(entry, "/etc/worker") {
+			t.Fatalf("BuildDaemonEnv leaked raw host value in %q", entry)
+		}
 	}
 
 	// stop asks a Worker with env to stop the container recorded as stopEnv.

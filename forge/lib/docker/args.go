@@ -1,6 +1,8 @@
 package forge_lib_docker
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,9 +24,19 @@ func BuildDockerEnv(conf *Config) []string {
 // Podman's store and rootless sockets.
 var daemonEnvKeys = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "HOME", "XDG_RUNTIME_DIR"}
 
-// BuildDaemonEnv renders the variables that choose the daemon as KEY=value
-// entries, for a runtime's record to name its daemon. An unset variable has an
-// empty value, which tells it apart from one that an older record left out.
+const daemonEnvDigestPrefix = "sha256:"
+
+// daemonEnvDigest hashes a daemon-selecting environment variable so shared
+// Space reservations compare daemon identity without exposing raw host paths
+// or socket addresses.
+func daemonEnvDigest(key, val string) string {
+	sum := sha256.Sum256([]byte(key + "=" + val))
+	return daemonEnvDigestPrefix + hex.EncodeToString(sum[:])
+}
+
+// BuildDaemonEnv renders digests of the variables that choose the daemon as
+// KEY=sha256:<hex> entries, for a runtime's record to name its daemon without
+// storing raw host paths in the shared Space.
 //
 // The entries don't name the context that docker context use selects in the
 // configuration directory. An operator who switches it, or edits the context's
@@ -33,7 +45,7 @@ var daemonEnvKeys = []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "
 func BuildDaemonEnv(conf *Config) []string {
 	env := make([]string, 0, len(daemonEnvKeys))
 	for _, key := range daemonEnvKeys {
-		env = append(env, key+"="+conf.GetDockerEnv()[key])
+		env = append(env, key+"="+daemonEnvDigest(key, conf.GetDockerEnv()[key]))
 	}
 	return env
 }

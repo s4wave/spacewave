@@ -113,8 +113,8 @@ func TestPolicyRefusesPathsBelowWritableOnes(t *testing.T) {
 	if err := p.CheckRead("/srv/out2/read"); !errors.Is(err, ErrDenied) {
 		t.Errorf("read below a writable root: err = %v, want ErrDenied", err)
 	}
-	if err := p.CheckWrite("/"); err != nil {
-		t.Errorf("write root: %v", err)
+	if err := p.CheckWrite("/"); !errors.Is(err, ErrDenied) {
+		t.Errorf("write root: err = %v, want ErrDenied", err)
 	}
 }
 

@@ -134,5 +134,30 @@ func LookupReservation(ctx context.Context, ws world.WorldState, objKey string) 
 	return res, nil
 }
 
+// lookupReservationForWorker loads a reservation only if it belongs to
+// workerObjectKey. Missing reservations, reservations owned by another Worker
+// (even if invalid), and unreadable reservations that cannot be attributed to
+// workerObjectKey return (nil, false, nil) so one Worker is not blocked by
+// another Worker's corrupt or vanished record.
+func lookupReservationForWorker(ctx context.Context, ws world.WorldState, objKey, workerObjectKey string) (*Reservation, bool, error) {
+	res, err := lookupRecord(ctx, ws, objKey, unmarshalLegacyReservation)
+	if errors.Is(err, world.ErrObjectNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		if ctx.Err() != nil || block.IsNotAvailable(err) {
+			return nil, false, err
+		}
+		return nil, false, nil
+	}
+	if res.WorkerObjectKey != workerObjectKey {
+		return nil, false, nil
+	}
+	if err := res.Validate(); err != nil {
+		return nil, true, errors.Wrapf(err, "invalid reservation %s", objKey)
+	}
+	return res, true, nil
+}
+
 // _ is a type assertion
 var _ block.Block = (*Reservation)(nil)

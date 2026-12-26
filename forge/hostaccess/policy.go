@@ -77,7 +77,7 @@ func FromEnv() *Policy {
 		DockerPath: strings.TrimSpace(os.Getenv(EnvDockerPath)),
 		DockerEnv:  make(map[string]string, len(dockerEnvKeys)),
 		ReadPaths:  pathsFromEnv(EnvReadPaths),
-		WritePaths: pathsFromEnv(EnvWritePaths),
+		WritePaths: filterSafeWritePaths(pathsFromEnv(EnvWritePaths)),
 		Devices:    pathsFromEnv(EnvDevices),
 		BuildDirs:  pathsFromEnv(EnvBuildDirs),
 	}
@@ -244,9 +244,44 @@ func linkEnd(path string) string {
 	return steps[len(steps)-1]
 }
 
+// filterSafeWritePaths drops any write path that is os.TempDir() or an
+// ancestor of it, because Workers create job input and output directories under
+// os.TempDir().
+func filterSafeWritePaths(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if isTempDirOrAncestor(p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// isTempDirOrAncestor reports whether path equals os.TempDir() or is an
+// ancestor of it (following symlinks on both).
+func isTempDirOrAncestor(path string) bool {
+	tmp := filepath.Clean(os.TempDir())
+	if !filepath.IsAbs(tmp) {
+		return false
+	}
+	tmpEnd := linkEnd(tmp)
+	cleaned := filepath.Clean(path)
+	candidates := []string{cleaned, linkEnd(cleaned)}
+	for _, cand := range candidates {
+		if cand == tmp || isBelow(tmp, cand) || cand == tmpEnd || isBelow(tmpEnd, cand) {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckWrite refuses a host path the Worker does not let jobs write, matched
 // as CheckRead matches it.
 func (p *Policy) CheckWrite(path string) error {
+	if isTempDirOrAncestor(path) {
+		return errors.Wrapf(ErrDenied, "write host path %q contains temp dir %q", path, os.TempDir())
+	}
 	if p != nil && slices.Contains(p.WritePaths, path) {
 		return p.checkNested(path)
 	}
