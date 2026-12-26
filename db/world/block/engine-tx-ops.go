@@ -323,6 +323,7 @@ func (e *EngineTx) performScan(ctx context.Context, cb func(ctx context.Context,
 // performOp preserves the read revision across storage retries and invalidates
 // coordinated writes whose backing snapshot is stale.
 func (e *EngineTx) performOp(ctx context.Context, cb func(tx *Tx) error) error {
+	// Run a write transaction's operation once, on the transaction it holds.
 	if e.writeTx != nil {
 		// Pause the writer lease while the server runs this operation so the
 		// lease measures only the client's idle time between round trips.
@@ -345,6 +346,12 @@ func (e *EngineTx) performOp(ctx context.Context, cb func(tx *Tx) error) error {
 			// engine's retirement, which the caller runs again, or a discard.
 			return e.endedErr()
 		}
+		return err
+	}
+
+	// End a reader whose caller has left. A read that the caches answer waits
+	// for nothing that would, so a loop over objects would run to its end.
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
