@@ -76,7 +76,7 @@ const maxRootLinks = 16
 
 // holds reports whether the set holds root. The caller holds rootMtx.
 func (h *rootSet) holds(root *block.BlockRef) bool {
-	_, ok := h.keys[root.MarshalString()]
+	_, ok := h.keys[root.MapKey()]
 	return ok
 }
 
@@ -90,7 +90,7 @@ func (h *rootSet) touch(root *block.BlockRef) {
 		h.addedAt = make(map[string]uint64, len(h.roots))
 	}
 	h.addSeq++
-	h.addedAt[root.MarshalString()] = h.addSeq
+	h.addedAt[root.MapKey()] = h.addSeq
 }
 
 // set records roots, held through a chain of links blocks, as the roots h
@@ -101,7 +101,7 @@ func (h *rootSet) set(roots []*block.BlockRef, links int) {
 	h.keys = make(map[string]struct{}, len(roots))
 	nextAdded := make(map[string]uint64, len(roots))
 	for _, root := range roots {
-		key := root.MarshalString()
+		key := root.MapKey()
 		h.keys[key] = struct{}{}
 		if seq, ok := h.addedAt[key]; ok {
 			nextAdded[key] = seq
@@ -263,7 +263,7 @@ func (a *Adapter) appendRoots(ctx context.Context, h *rootSet, extra []*block.Bl
 		h.keys = make(map[string]struct{}, len(extra))
 	}
 	for _, root := range extra {
-		h.keys[root.MarshalString()] = struct{}{}
+		h.keys[root.MapKey()] = struct{}{}
 	}
 	return nil
 }

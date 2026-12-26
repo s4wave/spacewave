@@ -189,7 +189,7 @@ func (q *rootMoveQueue) entries() map[string]*block.PutBatchEntry {
 	out := make(map[string]*block.PutBatchEntry)
 	for _, m := range q.moves {
 		for _, e := range m.entries {
-			out[e.Ref.MarshalString()] = e
+			out[e.Ref.MapKey()] = e
 		}
 	}
 	return out
@@ -403,7 +403,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 	byRef := make(map[string]*block.PutBatchEntry)
 	for _, m := range moves {
 		for _, e := range m.entries {
-			byRef[e.Ref.MarshalString()] = e
+			byRef[e.Ref.MapKey()] = e
 		}
 		for _, root := range m.roots {
 			i, ok := at[root.Name]
@@ -432,7 +432,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MarshalString()
+		key := ref.MapKey()
 		e := byRef[key]
 		if _, ok := reached[key]; ok || e == nil {
 			continue
@@ -443,7 +443,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 	var entries []*block.PutBatchEntry
 	for _, m := range moves {
 		for _, e := range m.entries {
-			key := e.Ref.MarshalString()
+			key := e.Ref.MapKey()
 			if _, ok := reached[key]; ok {
 				entries = append(entries, e)
 				delete(reached, key)

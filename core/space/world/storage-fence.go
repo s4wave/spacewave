@@ -469,7 +469,7 @@ func dedupRefs(refs []*block.BlockRef) []*block.BlockRef {
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MarshalString()
+		key := ref.MapKey()
 		if _, ok := seen[key]; ok {
 			continue
 		}

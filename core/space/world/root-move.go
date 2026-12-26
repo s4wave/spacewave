@@ -181,7 +181,7 @@ func (a *Adapter) storedBoundary(ref *block.BlockRef, entries []*block.PutBatchE
 	// Index the blocks the moves store.
 	stores := a.moves.entries()
 	for _, e := range entries {
-		stores[e.Ref.MarshalString()] = e
+		stores[e.Ref.MapKey()] = e
 	}
 
 	// Walk the stored tree down to the blocks they do not store.
@@ -191,7 +191,7 @@ func (a *Adapter) storedBoundary(ref *block.BlockRef, entries []*block.PutBatchE
 	for len(walk) != 0 {
 		next := walk[len(walk)-1]
 		walk = walk[:len(walk)-1]
-		key := next.MarshalString()
+		key := next.MapKey()
 		if _, ok := seen[key]; ok || next.GetEmpty() {
 			continue
 		}

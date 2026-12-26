@@ -161,10 +161,10 @@ func appendImport(ctx context.Context, store block.StoreOps, roots []*block.Bloc
 		}
 		inBlock := make(map[string]struct{}, len(msg.GetRoots()))
 		for _, r := range msg.GetRoots() {
-			inBlock[r.MarshalString()] = struct{}{}
+			inBlock[r.MapKey()] = struct{}{}
 		}
 		roots = slices.DeleteFunc(roots, func(r *block.BlockRef) bool {
-			_, ok := inBlock[r.MarshalString()]
+			_, ok := inBlock[r.MapKey()]
 			return ok
 		})
 		ref = msg.GetPrev()

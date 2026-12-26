@@ -155,7 +155,7 @@ func missingRoots(waits []retainedWait) []*RetainedRoot {
 // rootKey identifies a retained root by its name and ref, as EqualVT compares
 // them.
 func rootKey(root *RetainedRoot) string {
-	return root.GetName() + "\x00" + root.GetRootRef().MarshalString()
+	return root.GetName() + "\x00" + root.GetRootRef().MapKey()
 }
 
 // rootKeys indexes roots by rootKey.
@@ -180,7 +180,7 @@ func waitIndex(waits []retainedWait) map[string]retainedWait {
 func refKeys(refs []*block.BlockRef) map[string]struct{} {
 	keys := make(map[string]struct{}, len(refs))
 	for _, ref := range refs {
-		keys[ref.MarshalString()] = struct{}{}
+		keys[ref.MapKey()] = struct{}{}
 	}
 	return keys
 }
@@ -315,7 +315,7 @@ func (a *Adapter) holdRetained(ctx context.Context, roots []*RetainedRoot) error
 	waiting = waitIndex(a.retained.waits)
 	var next []retainedWait
 	for _, root := range roots {
-		if _, ok := unserved[root.GetRootRef().MarshalString()]; ok {
+		if _, ok := unserved[root.GetRootRef().MapKey()]; ok {
 			next = append(next, retainedWait{root: root, state: rootMissing})
 			continue
 		}
@@ -348,12 +348,12 @@ func (a *Adapter) pinRetained(ctx context.Context, retained []*block.BlockRef) (
 	h := &a.retained
 	listed := make(map[string]struct{}, len(h.roots))
 	for _, root := range h.roots {
-		listed[root.GetRootRef().MarshalString()] = struct{}{}
+		listed[root.GetRootRef().MapKey()] = struct{}{}
 	}
 	h.mtx.Lock()
 	waiting := make(map[string]struct{}, len(h.waits))
 	for _, w := range h.waits {
-		waiting[w.root.GetRootRef().MarshalString()] = struct{}{}
+		waiting[w.root.GetRootRef().MapKey()] = struct{}{}
 	}
 	h.mtx.Unlock()
 
@@ -365,7 +365,7 @@ func (a *Adapter) pinRetained(ctx context.Context, retained []*block.BlockRef) (
 		}
 	}
 	for _, ref := range retained {
-		key := ref.MarshalString()
+		key := ref.MapKey()
 		if _, ok := listed[key]; !ok {
 			release()
 			return func() {}, true, nil
@@ -428,7 +428,7 @@ func (a *Adapter) retryRetained(ctx context.Context) (bool, error) {
 	var next, served []retainedWait
 	for _, w := range a.retained.waits {
 		_, wasTried := triedKeys[rootKey(w.root)]
-		_, isUnserved := unserved[w.root.GetRootRef().MarshalString()]
+		_, isUnserved := unserved[w.root.GetRootRef().MapKey()]
 		switch {
 		case !wasTried:
 			next = append(next, w)

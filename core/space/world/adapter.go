@@ -516,7 +516,7 @@ func (p *trimPlan) releases(setIdx int, h *rootSet, root *block.BlockRef) bool {
 	}
 
 	// Keep any root added or re-added to this history set after gatherTrim.
-	key := root.MarshalString()
+	key := root.MapKey()
 	gatheredSeq, ok := p.held[setIdx][key]
 	if !ok || h.addedAt[key] != gatheredSeq {
 		return false

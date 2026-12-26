@@ -129,7 +129,7 @@ func (a *Adapter) gatherTrim(ctx context.Context) (*trimPlan, error) {
 	for i, h := range []*rootSet{&a.cursorWorlds, &a.pendingWorlds, &a.checkpointWorlds} {
 		p.held[i] = make(map[string]uint64, len(h.roots))
 		for _, root := range h.roots {
-			key := root.MarshalString()
+			key := root.MapKey()
 			p.held[i][key] = h.addedAt[key]
 		}
 	}
@@ -145,7 +145,7 @@ func (a *Adapter) gatherTrim(ctx context.Context) (*trimPlan, error) {
 	p.candidates = slices.DeleteFunc(dedupRefs(l.candidates), isBase)
 	p.live = make(map[string]struct{}, len(p.memory)+len(p.candidates)+len(l.stored))
 	for _, root := range slices.Concat(p.memory, p.candidates, l.stored) {
-		p.live[root.MarshalString()] = struct{}{}
+		p.live[root.MapKey()] = struct{}{}
 	}
 	return p, nil
 }

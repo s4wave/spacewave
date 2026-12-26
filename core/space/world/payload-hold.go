@@ -139,7 +139,7 @@ type opHold struct {
 func newOpHold(refs []*block.BlockRef, handlers *PayloadHandlers) opHold {
 	keys := make([]string, len(refs))
 	for i, ref := range refs {
-		keys[i] = ref.MarshalString()
+		keys[i] = ref.MapKey()
 	}
 	return opHold{refs: refs, keys: keys, handlers: handlers}
 }
@@ -509,7 +509,7 @@ func planPayloadDrop(h *rootSet, held []*block.BlockRef, keys map[string]int, po
 	// Keep the held roots either key set contains.
 	d := &payloadDrop{keys: make(map[string]struct{}, len(keys)+len(pos))}
 	for _, ref := range held {
-		k := ref.MarshalString()
+		k := ref.MapKey()
 		_, atPos := pos[k]
 		if keys[k] == 0 && !atPos {
 			continue
@@ -543,7 +543,7 @@ func (a *Adapter) movePayloadDrop(ctx context.Context, d *payloadDrop, n int, mi
 	extra := dedupRefs(slices.Concat(h.roots[n:], missing))
 	keys := d.keys
 	extra = slices.DeleteFunc(extra, func(ref *block.BlockRef) bool {
-		k := ref.MarshalString()
+		k := ref.MapKey()
 		if _, ok := keys[k]; ok {
 			return true
 		}
