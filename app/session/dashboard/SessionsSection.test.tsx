@@ -119,11 +119,6 @@ describe('SessionsSection', () => {
     mockNavigate.mockClear()
     mockAccountValue.revokeSession.mockClear()
     mockAuthConfirmDialog.mockClear()
-    Object.defineProperty(window, 'confirm', {
-      value: vi.fn(() => true),
-      writable: true,
-      configurable: true,
-    })
     mockUseStreamingResource.mockReturnValue(sessionsResult(null, true))
   })
 
@@ -198,42 +193,26 @@ describe('SessionsSection', () => {
     ).toBeDefined()
     expect(
       screen.getByText(
-        `Created ${createdAt.toLocaleDateString()} · desktop · Spacewave Desktop · Linux · Berlin, DE`,
+        `Signed in ${createdAt.toLocaleDateString()} · desktop · Spacewave Desktop · Linux · Berlin, DE`,
       ),
     ).toBeDefined()
     expect(screen.queryByText('Cloud session')).toBeNull()
     expect(screen.queryByText('Linked device')).toBeNull()
   })
 
-  it('renders Link a device as a carded icon row for local sessions', () => {
-    mockUseStreamingResource.mockReturnValue(
-      sessionsResult({
-        sessions: [
-          {
-            peerId: 'peer-current',
-            currentSession: true,
-            kind: AccountSessionKind.AccountSessionKind_ACCOUNT_SESSION_KIND_LOCAL_SESSION,
-            label: 'This device',
-          },
-        ],
-      }),
-    )
+  it('says the devices did not load and retries', () => {
+    const retry = vi.fn()
+    mockUseStreamingResource.mockReturnValue({
+      ...sessionsResult(null),
+      error: new Error('stream closed'),
+      retry,
+    })
     render(<SessionsSection account={mockAccountResource} isLocal />)
 
-    const linkAction = screen.getByRole('button', {
-      name: /Link a device/,
-    })
-    const description = screen.getByText('Use this account on another device.')
-
-    expect(description.closest('button')).toBe(linkAction)
-    expect(linkAction.className).toContain('border')
-    expect(linkAction.className).toContain('rounded')
-    expect(linkAction.querySelector('svg')).not.toBeNull()
-
-    fireEvent.click(linkAction)
-    expect(mockNavigate).toHaveBeenCalledWith({
-      path: 'setup/link-device',
-    })
+    expect(screen.getByRole('alert').textContent).toContain('stream closed')
+    expect(screen.queryByText('No other devices yet.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledOnce()
   })
 
   it('does not mount cloud auth confirmation for local sessions', () => {
@@ -253,7 +232,7 @@ describe('SessionsSection', () => {
     expect(mockAuthConfirmDialog).not.toHaveBeenCalled()
   })
 
-  it('unlinks a local non-current session with confirmation', async () => {
+  it('unlinks a linked device only after its row asks', async () => {
     mockUseStreamingResource.mockReturnValue(
       sessionsResult({
         sessions: [
@@ -267,7 +246,14 @@ describe('SessionsSection', () => {
     )
     render(<SessionsSection account={mockAccountResource} isLocal />)
 
+    // Cancel closes the question and unlinks nothing.
     fireEvent.click(screen.getByRole('button', { name: 'Unlink Laptop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink Laptop' }))
+    expect(mockAccountValue.revokeSession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
     await waitFor(() => {
       expect(mockAccountValue.revokeSession).toHaveBeenCalledWith({
         sessionPeerId: 'peer-1',

@@ -1,11 +1,5 @@
 import { useCallback, useState } from 'react'
-import {
-  LuCloud,
-  LuLink,
-  LuLogOut,
-  LuSmartphone,
-  LuUnlink,
-} from 'react-icons/lu'
+import { LuLink, LuLogOut, LuRefreshCw, LuUnlink } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import {
@@ -19,11 +13,17 @@ import {
   type AccountSession,
 } from '@s4wave/sdk/account/account.pb.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
-import { cn } from '@s4wave/web/style/utils.js'
-import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
 import { AuthConfirmDialog, type AuthCredential } from './AuthConfirmDialog.js'
+import { RowQuestion } from './RowQuestion.js'
 import { buildEntityCredential } from './auth-credential.js'
 
 export interface SessionsSectionProps {
@@ -39,34 +39,30 @@ export interface SessionsSectionProps {
 function useSessionActions(account: Resource<Account>) {
   const mountedAccount = useResourceValue(account)
   const [pendingPeerId, setPendingPeerId] = useState<string | null>(null)
+  const [unlinkPeerId, setUnlinkPeerId] = useState<string | null>(null)
   const [revokeRow, setRevokeRow] = useState<AccountSession | null>(null)
 
-  const handleRowAction = async (row: AccountSession) => {
-    const peerId = row.peerId ?? ''
-    if (!peerId || row.currentSession) return
-    if (!isLocalSession(row)) {
-      setRevokeRow(row)
-      return
-    }
-    const label = row.label || peerId
-    if (
-      !window.confirm(
-        `Unlink ${label}? It stops syncing with this account. Files already on it stay there.`,
-      )
-    ) {
-      return
-    }
+  // A linked device unlinks from its row, which asks first. A cloud session
+  // needs a step-up.
+  const handleRowAction = (row: AccountSession) => {
+    if (!row.peerId || row.currentSession) return
+    if (isLocalSession(row)) setUnlinkPeerId(row.peerId)
+    else setRevokeRow(row)
+  }
 
+  const handleUnlink = async (row: AccountSession) => {
+    const peerId = row.peerId ?? ''
+    if (!mountedAccount || !peerId) return
     setPendingPeerId(peerId)
     try {
-      if (!mountedAccount) return
       await mountedAccount.revokeSession({ sessionPeerId: peerId })
     } catch (err) {
-      toast.error(`Could not unlink ${label}`, {
+      toast.error(`Could not unlink ${row.label || peerId}`, {
         description: err instanceof Error ? err.message : undefined,
       })
     } finally {
       setPendingPeerId(null)
+      setUnlinkPeerId(null)
     }
   }
 
@@ -90,7 +86,10 @@ function useSessionActions(account: Resource<Account>) {
     pendingPeerId,
     revokeRow,
     clearRevokeRow: () => setRevokeRow(null),
+    unlinkPeerId,
+    clearUnlink: () => setUnlinkPeerId(null),
     handleRowAction,
+    handleUnlink,
     handleConfirmRevoke,
   }
 }
@@ -124,38 +123,61 @@ export function SessionsSection({
     navigateSession({ path: 'setup/link-device' })
   }
 
+  // The device in use leads the list, so the rest read as the others.
+  const ordered = [
+    ...rows.filter((row) => row.currentSession),
+    ...rows.filter((row) => !row.currentSession),
+  ]
+
   return (
-    <SettingsSection title="Devices">
-      <div className="space-y-2">
-        {sessionsResource.loading && (
-          <p className="text-foreground-alt text-xs">Loading devices…</p>
+    <SettingsSection
+      title="Devices"
+      action={
+        <DashboardButton
+          icon={<LuLink aria-hidden className="size-3.5" />}
+          onClick={handleLinkDeviceClick}
+        >
+          Link a device
+        </DashboardButton>
+      }
+    >
+      <SettingsCard>
+        {sessionsResource.error ? (
+          <SettingsBlock>
+            <div role="alert" className="flex items-center gap-3">
+              <p className="text-destructive min-w-0 flex-1 text-xs break-words">
+                Could not load your devices: {sessionsResource.error.message}
+              </p>
+              <DashboardButton
+                icon={<LuRefreshCw aria-hidden className="size-3.5" />}
+                onClick={sessionsResource.retry}
+              >
+                Retry
+              </DashboardButton>
+            </div>
+          </SettingsBlock>
+        ) : rows.length === 0 ? (
+          <SettingsBlock>
+            <p className="text-foreground-alt/70 text-xs">
+              {sessionsResource.loading
+                ? 'Loading devices…'
+                : 'No other devices yet.'}
+            </p>
+          </SettingsBlock>
+        ) : (
+          ordered.map((row) => (
+            <SessionRow
+              key={row.peerId}
+              row={row}
+              pending={actions.pendingPeerId === (row.peerId ?? '')}
+              asking={actions.unlinkPeerId === row.peerId}
+              onAction={actions.handleRowAction}
+              onUnlink={actions.handleUnlink}
+              onCancel={actions.clearUnlink}
+            />
+          ))
         )}
-        {!sessionsResource.loading && rows.length === 0 && (
-          <div className="flex items-center justify-between py-1">
-            <p className="text-foreground-alt text-xs">No other devices yet.</p>
-            <button
-              type="button"
-              onClick={handleLinkDeviceClick}
-              className="text-brand hover:text-brand/80 text-xs font-medium transition-colors"
-            >
-              Link a device
-            </button>
-          </div>
-        )}
-        {!sessionsResource.loading && rows.length > 0 && (
-          <div className="space-y-2">
-            {rows.map((row) => (
-              <SessionRow
-                key={row.peerId}
-                row={row}
-                pending={actions.pendingPeerId === (row.peerId ?? '')}
-                onAction={actions.handleRowAction}
-              />
-            ))}
-            <LinkDeviceCard onClick={handleLinkDeviceClick} />
-          </div>
-        )}
-      </div>
+      </SettingsCard>
       {!isLocal && (
         <RevokeSessionDialog
           account={account}
@@ -166,31 +188,6 @@ export function SessionsSection({
         />
       )}
     </SettingsSection>
-  )
-}
-
-// LinkDeviceCard renders the action that links another device.
-function LinkDeviceCard({ onClick }: { onClick: () => void }) {
-  return (
-    <div className="border-foreground/10 border-t pt-2">
-      <button
-        type="button"
-        onClick={onClick}
-        className="border-foreground/10 bg-foreground/5 hover:border-brand/30 hover:bg-brand/5 group flex w-full cursor-pointer items-center gap-3 rounded-md border p-2 text-left transition-colors"
-      >
-        <div className="bg-foreground/10 group-hover:bg-brand/10 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors">
-          <LuLink className="text-foreground-alt group-hover:text-brand size-3.5 transition-colors" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-foreground text-xs font-medium select-none">
-            Link a device
-          </span>
-          <span className="text-foreground-alt text-xs select-none">
-            Use this account on another device.
-          </span>
-        </div>
-      </button>
-    </div>
   )
 }
 
@@ -209,7 +206,7 @@ function RevokeSessionDialog({
   onClose: () => void
   onConfirm: (credential: AuthCredential) => Promise<void>
 }) {
-  const description = `Sign out ${row?.label || row?.peerId || 'this session'} from Spacewave Cloud.`
+  const description = 'It has to sign in again to use this account.'
 
   return (
     <AuthConfirmDialog
@@ -217,12 +214,12 @@ function RevokeSessionDialog({
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
-      title="Sign Out Session"
+      title={`Log out ${row?.label || 'this device'}?`}
       description={description}
-      confirmLabel="Sign Out"
+      confirmLabel="Log out"
       intent={{
         kind: AccountEscalationIntentKind.AccountEscalationIntentKind_ACCOUNT_ESCALATION_INTENT_KIND_REVOKE_SESSION,
-        title: 'Sign Out Session',
+        title: 'Log out device',
         description,
         targetLabel: row?.label,
         targetPeerId: row?.peerId,
@@ -246,92 +243,106 @@ function isLocalSession(row: AccountSession): boolean {
 // describeSessionStatus summarizes when a session was last seen, paired, or
 // created.
 function describeSessionStatus(row: AccountSession): string {
-  if (row.currentSession) return 'In use now'
+  if (row.currentSession) {
+    return row.label === 'This device' ? 'In use now' : 'This device'
+  }
   if (row.lastSeenAt) return `Last seen ${row.lastSeenAt.toLocaleDateString()}`
   if (isLocalSession(row)) {
     return row.createdAt
-      ? `Paired ${row.createdAt.toLocaleDateString()}`
+      ? `Linked ${row.createdAt.toLocaleDateString()}`
       : 'Linked device'
   }
   return row.createdAt
-    ? `Created ${row.createdAt.toLocaleDateString()}`
-    : 'Cloud session'
+    ? `Signed in ${row.createdAt.toLocaleDateString()}`
+    : 'Signed in'
 }
 
 interface SessionRowProps {
   row: AccountSession
   pending: boolean
-  onAction: (row: AccountSession) => Promise<void>
+  // asking shows the question before a linked device is unlinked.
+  asking: boolean
+  onAction: (row: AccountSession) => void
+  onUnlink: (row: AccountSession) => Promise<void>
+  onCancel: () => void
 }
 
-function SessionRow({ row, pending, onAction }: SessionRowProps) {
+// SessionRow is one device: its name, when and where it was used, and the
+// press that takes it off the account. The device in use has none.
+function SessionRow({
+  row,
+  pending,
+  asking,
+  onAction,
+  onUnlink,
+  onCancel,
+}: SessionRowProps) {
   const isLocalRow = isLocalSession(row)
-  // The local provider stamps deviceType "linked", which the Linked badge
-  // already conveys. Cloud sessions carry a real platform ("web", "desktop").
+  // The local provider stamps deviceType "linked", which says no more than the
+  // list does. Cloud sessions carry a real platform ("web", "desktop").
   const platform = row.deviceType === 'linked' ? '' : row.deviceType
+  const label = row.label || row.peerId || 'Device'
+  const status = describeSessionStatus(row)
   const details = [platform, row.clientName, row.os, row.location]
     .filter(Boolean)
     .join(' · ')
-  const status = describeSessionStatus(row)
-
   const actionLabel = isLocalRow ? 'Unlink' : 'Log out'
-  const label = row.label || row.peerId || 'Device'
 
   return (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <div className="relative shrink-0">
-          {isLocalRow ? (
-            <LuSmartphone className="text-foreground-alt size-3.5" />
-          ) : (
-            <LuCloud className="text-foreground-alt size-3.5" />
-          )}
-          {row.currentSession && (
-            <span className="bg-success absolute -top-0.5 -right-0.5 size-1.5 rounded-full" />
-          )}
-        </div>
+    <SettingsBlock>
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="text-foreground truncate text-xs font-medium">
-              {label}
-            </p>
-            {/* The local session's default label is already "This device".
-                Skip the badge there so the row shows one label, not two. */}
-            {row.currentSession && label !== 'This device' && (
-              <span className="border-success/20 bg-success/10 text-success rounded-full border px-1.5 py-0.5 text-xs font-medium">
-                This device
-              </span>
+          <h3
+            className="text-foreground truncate text-xs font-medium select-none"
+            title={label}
+          >
+            {label}
+          </h3>
+          <p className="text-foreground-alt/70 mt-0.5 text-xs leading-relaxed text-pretty break-words">
+            {row.currentSession ? (
+              <>
+                <span className="text-success">{status}</span>
+                {details && ` · ${details}`}
+              </>
+            ) : (
+              [status, details].filter(Boolean).join(' · ')
             )}
-            {!row.currentSession && isLocalRow && (
-              <span className="border-foreground/10 bg-foreground/5 text-foreground-alt rounded-full border px-1.5 py-0.5 text-xs font-medium">
-                Linked
-              </span>
-            )}
-          </div>
-          <p className="text-foreground-alt text-xs">
-            {details ? `${status} · ${details}` : status}
           </p>
         </div>
+        {!row.currentSession && (
+          <DashboardButton
+            icon={
+              asking ? undefined : isLocalRow ? (
+                <LuUnlink aria-hidden className="size-3.5" />
+              ) : (
+                <LuLogOut aria-hidden className="size-3.5" />
+              )
+            }
+            onClick={() => (asking ? onCancel() : onAction(row))}
+            disabled={pending}
+            className="w-24 justify-center"
+            aria-expanded={isLocalRow ? asking : undefined}
+            aria-label={asking ? 'Cancel' : `${actionLabel} ${label}`}
+          >
+            {asking ? 'Cancel' : actionLabel}
+          </DashboardButton>
+        )}
       </div>
-      {!row.currentSession && (
-        <button
-          type="button"
-          onClick={() => void onAction(row)}
-          disabled={pending}
-          className={cn(
-            'text-foreground-alt hover:text-destructive flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors',
-            pending && 'cursor-not-allowed opacity-50',
-          )}
-          aria-label={`${actionLabel} ${label}`}
+      {asking && (
+        <RowQuestion
+          action={
+            <CardButton
+              rank="destructive"
+              label={pending ? 'Unlinking…' : 'Unlink'}
+              onClick={() => void onUnlink(row)}
+              disabled={pending}
+              className="w-24"
+            />
+          }
         >
-          {isLocalRow ? (
-            <LuUnlink className="size-3" />
-          ) : (
-            <LuLogOut className="size-3" />
-          )}
-          {actionLabel}
-        </button>
+          It stops syncing with this account and keeps the files it has.
+        </RowQuestion>
       )}
-    </div>
+    </SettingsBlock>
   )
 }
