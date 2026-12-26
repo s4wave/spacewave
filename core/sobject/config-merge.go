@@ -2,11 +2,13 @@ package sobject
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // BuildSOConfigMerge builds and signs a MERGE record on head that absorbs
@@ -135,6 +137,165 @@ func signedByOwners(entry *SOConfigChange, cfg *SharedObjectConfig) bool {
 		}
 	}
 	return true
+}
+
+// buildPeerMerge builds and signs the MERGE record that absorbs ours, the
+// records after fork up to held, into target, the head theirs leads to from
+// fork. In a local Space it leaves the checkpoints with the peer the newest
+// handover gave them to. The merge record alone cannot tell that peer: a branch
+// can hold a handover that target absorbed before and a later one reversed
+// (CheckpointerMerge.tla). The owner that merges holds both chains. When the
+// rule of mergeConfigBranch would name another checkpointer, it signs roster
+// changes at the end of its branch that lead the rule to the right one, so
+// every replica verifies the merge as before. It returns nil when localKey may
+// not sign them, which leaves the merge to another owner.
+func (s *SOHost) buildPeerMerge(
+	ctx context.Context,
+	held, target *SharedObjectConfig,
+	fork *SOConfigChange,
+	ours, theirs []*SOConfigChange,
+	localKey crypto.PrivKey,
+) (*SOConfigChange, error) {
+	// Without a handover on one branch only, the merge rule decides.
+	merge, err := BuildSOConfigMerge(s.sharedObjectID, target, fork, ours, localKey)
+	if err != nil || s.syncFuncs.LocalAuthority == nil || held.IsGroupControl() || held.Checkpointer() == target.Checkpointer() {
+		return merge, err
+	}
+	holder, err := s.newestCheckpointer(ctx, held, target, fork, ours, theirs)
+	if err != nil || holder == "" || merge.GetConfig().Checkpointer() == holder || !isConfigOwner(merge.GetConfig(), holder) {
+		return merge, err
+	}
+	localPeer, err := peer.IDFromPrivateKey(localKey)
+	if err != nil {
+		return nil, err
+	}
+	if !isConfigOwner(held, localPeer.String()) {
+		return nil, nil
+	}
+
+	// The rule follows a branch from the checkpointer of target on. Name that
+	// peer on the branch, then the holder.
+	branch := slices.Clone(ours)
+	for _, id := range slices.Compact([]string{target.Checkpointer(), holder}) {
+		if !isConfigOwner(held, id) {
+			return nil, nil
+		}
+		next := held.CloneVT()
+		pinCheckpointer(next, id)
+		entry := newSOConfigChange(s.sharedObjectID, held, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER)
+		if err := signSOConfigChange(entry, localKey); err != nil {
+			return nil, err
+		}
+		if held, err = VerifyConfigChange(s.sharedObjectID, held, entry); err != nil {
+			return nil, err
+		}
+		branch = append(branch, entry)
+	}
+
+	// Never sign a merge that still names another checkpointer.
+	merge, err = BuildSOConfigMerge(s.sharedObjectID, target, fork, branch, localKey)
+	if err != nil || merge.GetConfig().Checkpointer() != holder {
+		return nil, err
+	}
+	return merge, nil
+}
+
+// newestCheckpointer returns the checkpointer of held or target, whichever the
+// newest handover named. Each handover is signed by the peer the one before it
+// named, so of two chains only one can hold a handover the other lacks. It
+// returns an empty string when both do, as when an owner removed the
+// checkpointer on one of them.
+func (s *SOHost) newestCheckpointer(
+	ctx context.Context,
+	held, target *SharedObjectConfig,
+	fork *SOConfigChange,
+	ours, theirs []*SOConfigChange,
+) (string, error) {
+	// Read the records both chains share. A merge on either chain can absorb a
+	// record that one of them absorbed before.
+	forkHash, err := HashSOConfigChange(fork)
+	if err != nil {
+		return "", err
+	}
+	shared, err := s.ReadConfigLineage(ctx, forkHash)
+	if err != nil {
+		return "", err
+	}
+
+	// Look for a handover on each branch that the other chain does not hold.
+	oursNew, err := hasNewHandover(fork, ours, shared, theirs)
+	if err != nil {
+		return "", err
+	}
+	theirsNew, err := hasNewHandover(fork, theirs, shared, ours)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !oursNew:
+		return target.Checkpointer(), nil
+	case !theirsNew:
+		return held.Checkpointer(), nil
+	default:
+		return "", nil
+	}
+}
+
+// hasNewHandover reports whether branch, the records after fork, or a branch it
+// absorbed holds a handover of the checkpoints that known does not hold.
+func hasNewHandover(fork *SOConfigChange, branch []*SOConfigChange, known ...[]*SOConfigChange) (bool, error) {
+	// Index the known records and those they absorbed.
+	seen := make(map[string]struct{})
+	for _, records := range known {
+		for _, change := range slices.Concat(records, AbsorbedConfigChanges(records)) {
+			hash, err := HashSOConfigChange(change)
+			if err != nil {
+				return false, err
+			}
+			seen[string(hash)] = struct{}{}
+		}
+	}
+
+	// Look each handover of the branch up.
+	for _, change := range configHandovers(fork, branch) {
+		hash, err := HashSOConfigChange(change)
+		if err != nil {
+			return false, err
+		}
+		if _, ok := seen[string(hash)]; !ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// configHandovers returns the records of branch, which follows fork, that moved
+// the checkpoints with consent: those the checkpointer signed and those that
+// removed it, including the ones merges in branch absorbed. A move without
+// consent is one buildPeerMerge signed to end a branch, not a handover.
+func configHandovers(fork *SOConfigChange, branch []*SOConfigChange) []*SOConfigChange {
+	// A merge only carries the moves of the branch it absorbed.
+	var out []*SOConfigChange
+	parent := fork.GetConfig()
+	for _, change := range branch {
+		next, from := change.GetConfig(), parent.Checkpointer()
+		if merge := change.GetMerge(); change.GetChangeType() == SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE {
+			out = append(out, configHandovers(merge.GetFork(), merge.GetBranch())...)
+		} else if next.Checkpointer() != from && (signedByPeer(change, from) || !isConfigOwner(next, from)) {
+			out = append(out, change)
+		}
+		parent = next
+	}
+	return out
+}
+
+// signedByPeer reports whether peerID signed entry. The caller has verified the
+// signatures.
+func signedByPeer(entry *SOConfigChange, peerID string) bool {
+	return slices.ContainsFunc(entry.GetSignatures(), func(sig *peer.Signature) bool {
+		_, id, err := sig.Signer()
+		return err == nil && id.String() == peerID
+	})
 }
 
 // applyConfigDelta returns target with each field that next changed from

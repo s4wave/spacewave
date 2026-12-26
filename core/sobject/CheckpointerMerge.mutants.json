@@ -7,7 +7,8 @@
         "drop |-> m.drop"
       ]
     ],
-    "expect": "OneLine"
+    "expect": "Newest",
+    "config": "CheckpointerMerge.cfg"
   },
   {
     "name": "a merge ignores a handover the absorbed branch made",
@@ -17,7 +18,8 @@
         "THEN with ELSE with"
       ]
     ],
-    "expect": "OneLine"
+    "expect": "Newest",
+    "config": "CheckpointerMerge.cfg"
   },
   {
     "name": "an owner raises a writer over the checkpointer",
@@ -27,6 +29,84 @@
         "Cfg(d).drop"
       ]
     ],
-    "expect": "OneLine"
+    "expect": "Newest",
+    "config": "CheckpointerMerge.cfg"
+  },
+  {
+    "name": "a merge absorbs a handover again after the checkpoints went back",
+    "replace": [
+      [
+        "br == IF plain.with = holder THEN branch ELSE fixed",
+        "br == branch"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-absorbed.cfg"
+  },
+  {
+    "name": "a branch that names another Device always holds the newest handover",
+    "replace": [
+      [
+        "THEN theirs ELSE ours\n",
+        "THEN ours ELSE ours\n"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-return.cfg"
+  },
+  {
+    "name": "the winning chain always holds the newest handover",
+    "replace": [
+      [
+        "THEN theirs ELSE ours\n",
+        "THEN theirs ELSE theirs\n"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-return.cfg"
+  },
+  {
+    "name": "a merge looks for a handover only in its own records",
+    "replace": [
+      [
+        "\\cup UNION {Handovers(s[i].from, s[i].br): i \\in {j \\in 1..Len(s): s[j].k = \"merge\"}}",
+        ""
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-return.cfg"
+  },
+  {
+    "name": "the winning chain forgets the handovers its merges absorbed",
+    "replace": [
+      [
+        "\\subseteq Known(b)",
+        "\\subseteq {Id(b[i]): i \\in 1..Len(b)}"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-absorbed.cfg"
+  },
+  {
+    "name": "a move without consent counts as a handover",
+    "replace": [
+      [
+        " /\\ s[j].by = before(j)}",
+        "}"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-absorbed.cfg"
+  },
+  {
+    "name": "a branch names only the holder",
+    "replace": [
+      [
+        "<<keep(1, theirs), keep(2, ours)>>",
+        "<<keep(2, ours)>>"
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-return.cfg"
   }
 ]

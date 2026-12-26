@@ -247,3 +247,39 @@ func TestConfigMergeCarriesCheckpointerMove(t *testing.T) {
 
 // second returns the config of a merge.
 func second(_ *SOConfigChange, cfg *SharedObjectConfig) *SharedObjectConfig { return cfg }
+
+// TestConfigHandovers checks that only a move of the checkpoints that the
+// checkpointer signed, or its removal, counts as a handover, also inside a
+// branch that a merge absorbed.
+func TestConfigHandovers(t *testing.T) {
+	// Owner 0 checkpoints. Owner 1 is next.
+	c := newMergeChain(t)
+	dropped := c.root.CloneVT()
+	dropped.RosterDroppedPeerIds = c.ids[:1]
+	removed := c.root.CloneVT()
+	removed.Participants = removed.Participants[1:]
+	signed := c.sign(c.root, dropped, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER, 0)
+	taken := c.sign(c.root, dropped, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER, 1)
+	removal := c.sign(c.root, removed, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, 1)
+	reader, head := c.addReader(c.root, 2, "reader")
+	merge, _ := c.merge(head, c.genesis, []*SOConfigChange{signed}, 2)
+
+	// Match the handovers of each branch.
+	for _, tc := range []struct {
+		name         string
+		branch, want []*SOConfigChange
+	}{
+		{"signed by the checkpointer", []*SOConfigChange{signed}, []*SOConfigChange{signed}},
+		{"signed by another owner", []*SOConfigChange{taken}, nil},
+		{"removal of the checkpointer", []*SOConfigChange{removal}, []*SOConfigChange{removal}},
+		{"no move", []*SOConfigChange{reader}, nil},
+		{"absorbed", []*SOConfigChange{reader, merge}, []*SOConfigChange{signed}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := configHandovers(c.genesis, tc.branch)
+			if !slices.EqualFunc(got, tc.want, (*SOConfigChange).EqualVT) {
+				t.Fatalf("found %d handovers; want %d", len(got), len(tc.want))
+			}
+		})
+	}
+}

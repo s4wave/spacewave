@@ -209,3 +209,163 @@ func TestSOConfigHistoryRetainsHostChanges(t *testing.T) {
 
 // _ is a type assertion
 var _ kvtx.Store = (*configHistoryFaultStore)(nil)
+
+// TestSOConfigHistoryMergesOldHandover checks the retained history of a merge
+// that absorbs a checkpoint handover for the second time, after the owner it
+// named gave the checkpoints back. The merge leaves them with the checkpointer,
+// and a host opened again serves a history from either branch that verifies.
+func TestSOConfigHistoryMergesOldHandover(t *testing.T) {
+	// Owner W is listed first but off the roster, so owner C checkpoints.
+	ctx := t.Context()
+	genesisState, genesis, first := seedTestGenesisState(t, store_inmem.NewStore())
+	const w, c, o = 0, 1, 2
+	keys, ids := []crypto.PrivKey{first, nil, nil}, make([]peer.ID, 3)
+	config := genesisState.GetConfig().CloneVT()
+	for i := range keys {
+		// Add each new owner to the config.
+		var err error
+		if i != w {
+			if keys[i], _, err = crypto.GenerateKeyPair(crypto.KeyType_Ed25519, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ids[i], err = peer.IDFromPrivateKey(keys[i]); err != nil {
+			t.Fatal(err)
+		}
+		if i != w {
+			config.Participants = append(config.Participants, &sobject.SOParticipantConfig{
+				PeerId: ids[i].String(), Role: sobject.SOParticipantRole_SOParticipantRole_OWNER,
+			})
+		}
+	}
+	config.RosterDroppedPeerIds = []string{ids[w].String()}
+	base, err := sobject.BuildSOConfigChange(testSharedObjectID, genesisState.GetConfig(), config, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT, first, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := genesisState.CloneVT()
+	if state.Config, err = sobject.VerifyConfigChange(testSharedObjectID, state.GetConfig(), base); err != nil {
+		t.Fatal(err)
+	}
+	fork := state.GetConfig().GetConfigChainHash()
+
+	// Give each owner a store that holds this state and its history.
+	open := func(store kvtx.Store, i int) *sobject.SOHost {
+		watch, lock, syncFuncs := NewObjectStoreSOStateFuncs(ctx, store, ids[i], &SOStateRuns{Reload: func() {}}, stateLayout)
+		syncFuncs.LocalAuthority = &sobject.SOLocalAuthority{PrivKey: keys[i], Lifetime: ctx}
+		host := sobject.NewSOHost(ctx, watch, lock, testSharedObjectID, syncFuncs)
+		t.Cleanup(host.ClearContext)
+		return host
+	}
+	var stores [3]kvtx.Store
+	var hosts [3]*sobject.SOHost
+	for i := range hosts {
+		stores[i] = store_inmem.NewStore()
+		if err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
+			return stores[i].NewTransaction(ctx, true)
+		}, func(ctx context.Context, tx kvtx.Tx) error {
+			if err := WriteSOConfigHistory(ctx, tx, testSharedObjectID, genesis.GetConfig(), state.GetConfig(), []*sobject.SOConfigChange{genesis, base}); err != nil {
+				return err
+			}
+			return ReplaceSOState(ctx, tx, testSharedObjectID, state)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		hosts[i] = open(stores[i], i)
+	}
+
+	// held reads a host's state. touch signs a change of no field.
+	held := func(i int) *sobject.SOState {
+		t.Helper()
+		state, err := hosts[i].GetHostState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	touch := func(i int) {
+		t.Helper()
+		current := held(i).GetConfig()
+		change, err := sobject.BuildSOConfigChange(testSharedObjectID, current, current, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE, keys[i], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hosts[i].ApplyConfigChange(ctx, change, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// roster moves the checkpoints. adopt and merge take in another host's state.
+	roster := func(i int, dropped ...string) {
+		t.Helper()
+		if _, err := sobject.SetSORoster(ctx, hosts[i], dropped, keys[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adopt := func(to, from int) {
+		t.Helper()
+		next := held(from)
+		suffix, err := hosts[from].ReadConfigHistory(ctx, held(to).GetConfig().GetConfigChainHash(), next.GetConfig().GetConfigChainHash())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hosts[to].ImportPeerSnapshot(ctx, next, suffix, ids[to], nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merge := func(to, from int) {
+		t.Helper()
+		next := held(from)
+		branch, err := hosts[from].ReadConfigHistory(ctx, fork, next.GetConfig().GetConfigChainHash())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hosts[to].MergePeerBranch(ctx, next, fork, branch, keys[to], nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// C hands the checkpoints to W, and O changes a setting on the handover. C
+	// merges the handover onto W's longer chain, and W gives them back.
+	roster(c)
+	adopt(o, c)
+	touch(o)
+	stale := held(o).GetConfig()
+	touch(w)
+	touch(w)
+	merge(c, w)
+	adopt(w, c)
+	roster(w, ids[w].String())
+	adopt(c, w)
+
+	// O merges its branch, which holds the handover, and is opened again.
+	merge(o, c)
+	hosts[o] = open(stores[o], o)
+	merged := held(o).GetConfig()
+	if merged.Checkpointer() != ids[c].String() {
+		t.Fatalf("%s checkpoints after the merge; want C", merged.Checkpointer())
+	}
+	record, err := hosts[o].ReadConfigEntry(ctx, merged.GetConfigChainHash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.GetChangeType() != sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE {
+		t.Fatalf("head of O is a %v; want its merge", record.GetChangeType())
+	}
+
+	// The history verifies from either branch, and the others adopt it.
+	for _, from := range []*sobject.SharedObjectConfig{stale, held(c).GetConfig()} {
+		suffix, err := hosts[o].ReadConfigHistory(ctx, from.GetConfigChainHash(), merged.GetConfigChainHash())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sobject.VerifyConfigChainSuffix(testSharedObjectID, from, merged, suffix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adopt(c, o)
+	adopt(w, o)
+	if !sobject.EqualSOConfigs(held(c).GetConfig(), merged) || !sobject.EqualSOConfigs(held(w).GetConfig(), merged) {
+		t.Fatal("the owners hold different configs")
+	}
+}

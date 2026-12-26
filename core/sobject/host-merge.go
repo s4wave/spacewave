@@ -126,8 +126,8 @@ func (s *SOHost) MergePeerBranch(
 		}
 
 		// Absorb the held branch in a merge on the peer's head and commit both.
-		merge, err := BuildSOConfigMerge(s.sharedObjectID, target, fork, ours, localKey)
-		if err != nil {
+		merge, err := s.buildPeerMerge(ctx, held, target, fork, ours, theirs, localKey)
+		if err != nil || merge == nil {
 			return err
 		}
 		merged := candidate.Clone()
