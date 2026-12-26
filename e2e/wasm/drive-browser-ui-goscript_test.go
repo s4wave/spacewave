@@ -390,7 +390,7 @@ func deleteDriveEntryViaContextMenu(t testing.TB, page playwright.Page, name str
 	// Delete the entry from its context menu.
 	openDriveEntryContextMenu(t, page, name)
 	clickDropdownMenuItem(t, page, "Delete")
-	dialog := page.Locator("[role='dialog']:has-text('Delete item')").First()
+	dialog := page.Locator("[role='dialog']:has-text('Delete')").First()
 	if err := dialog.WaitFor(); err != nil {
 		t.Fatalf("wait for delete dialog %s: %v", name, err)
 	}

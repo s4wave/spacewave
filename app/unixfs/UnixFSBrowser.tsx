@@ -709,9 +709,7 @@ function UnixFSBrowserContent(props: ResolvedBrowserProps) {
   }
 
   if (!rootHandle.value) {
-    return (
-      <UnixFSBrowserUnavailableState kind="not-found" unixfsId={unixfsId} />
-    )
+    return <UnixFSBrowserUnavailableState kind="not-found" />
   }
 
   if (browserBody) {

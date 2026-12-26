@@ -3,6 +3,7 @@ import { LuCheck, LuFolder } from 'react-icons/lu'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import {
   Command,
   CommandEmpty,
@@ -11,21 +12,17 @@ import {
   CommandItem,
   CommandList,
 } from '@s4wave/web/ui/command.js'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@s4wave/web/ui/dialog.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import { FileDialog } from './FileDialog.js'
 import {
   describeUnixFSMoveValidation,
   listUnixFSDirectories,
+  type UnixFSDirectoryOption,
   type UnixFSMoveItem,
   validateUnixFSMove,
 } from './move.js'
+import { shortName } from './short-name.js'
 
 export interface UnixFSMoveDialogProps {
   rootHandle: FSHandle
@@ -37,16 +34,9 @@ export interface UnixFSMoveDialogProps {
 
 function getMoveDialogTitle(moveItems: UnixFSMoveItem[]): string {
   if (moveItems.length === 1) {
-    return `Move ${moveItems[0].name}`
+    return `Move ${shortName(moveItems[0].name)}`
   }
   return `Move ${moveItems.length} items`
-}
-
-function getMoveDialogDescription(moveItems: UnixFSMoveItem[]): string {
-  if (moveItems.length === 1) {
-    return 'Choose the destination folder for this item.'
-  }
-  return 'Choose the destination folder for the selected items.'
 }
 
 // UnixFSMoveDialog renders the destination picker for same-UnixFS move actions.
@@ -117,110 +107,139 @@ export function UnixFSMoveDialog({
   const errorMessage = validationMessage ?? submitError
 
   return (
-    <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{getMoveDialogTitle(moveItems)}</DialogTitle>
-          <DialogDescription>
-            {getMoveDialogDescription(moveItems)}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
-          <Command label="Search folders" variant="folder">
-            <CommandInput placeholder="Search folders…" />
-            <CommandList className="max-h-72">
-              {dirs.loading && (
-                <div className="px-3 py-2">
-                  <LoadingInline
-                    label="Loading folders"
-                    tone="muted"
-                    size="sm"
-                  />
-                </div>
-              )}
-              {dirs.error && (
-                <div className="text-destructive px-3 py-2 text-xs">
-                  Failed to load folders: {dirs.error.message}
-                </div>
-              )}
-              {!dirs.loading && !dirs.error && (
-                <>
-                  <CommandEmpty variant="folder">
-                    No folders found.
-                  </CommandEmpty>
-                  <CommandGroup>
-                    {(dirs.data ?? []).map((dir) => {
-                      const isSelected = selectedPath === dir.path
-                      return (
-                        <CommandItem
-                          key={dir.path}
-                          value={`${dir.path} ${dir.name}`}
-                          onSelect={() => {
-                            setSelectedPath(dir.path)
-                            setSubmitError(null)
-                          }}
-                          variant="compact"
-                        >
-                          <div
-                            className="docs-tree-indent flex min-w-0 flex-1 items-center gap-2"
-                            style={{
-                              '--docs-tree-padding-left': `${dir.depth * 12}px`,
-                            }}
-                          >
-                            <LuFolder className="text-file-folder-icon size-3.5 shrink-0" />
-                            <span className="truncate">{dir.name}</span>
-                          </div>
-                          {isSelected && (
-                            <LuCheck className="text-brand size-3.5 shrink-0" />
-                          )}
-                        </CommandItem>
-                      )
-                    })}
-                  </CommandGroup>
-                </>
-              )}
-            </CommandList>
-          </Command>
-        </div>
-
-        {selectedPath && (
-          <div className="text-foreground-alt/60 flex items-center gap-1.5 text-xs select-none">
-            <span>Moving to</span>
-            <code className="text-foreground bg-foreground/5 text-metadata truncate rounded px-1.5 py-0.5 font-mono">
-              {selectedPath}
-            </code>
-          </div>
-        )}
-
-        {errorMessage && (
-          <p className="text-destructive text-xs">{errorMessage}</p>
-        )}
-
-        <DialogFooter>
-          <button
-            type="button"
-            className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
-            onClick={() => handleOpenChange(false)}
+    <FileDialog
+      title={getMoveDialogTitle(moveItems)}
+      description={{
+        className: 'sr-only',
+        children: 'Choose the folder to move to.',
+      }}
+      onClose={() => handleOpenChange(false)}
+      status={
+        <p
+          role="status"
+          title={errorMessage ? undefined : (selectedPath ?? undefined)}
+          className={cn(
+            'min-w-0 flex-1 text-xs',
+            errorMessage
+              ? 'text-destructive'
+              : 'text-foreground-alt truncate font-mono',
+          )}
+        >
+          {errorMessage ?? selectedPath}
+        </p>
+      }
+      actions={
+        <>
+          <CardButton
+            rank="quiet"
+            label="Cancel"
             disabled={submitting}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={cn(
-              'rounded-md border px-4 py-2 text-sm transition-all',
-              'border-brand/30 bg-brand/10 text-brand',
-              'hover:border-brand/40 hover:bg-brand/20',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-            )}
-            onClick={() => void handleConfirm()}
+            onClick={() => handleOpenChange(false)}
+          />
+          <CardButton
+            rank="primary"
+            label="Move"
+            aria-busy={submitting || undefined}
+            icon={submitting ? <Spinner size="sm" /> : undefined}
             disabled={confirmDisabled}
-          >
-            {submitting ? 'Moving…' : 'Move'}
-          </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            onClick={() => void handleConfirm()}
+          />
+        </>
+      }
+    >
+      <FolderPicker
+        dirs={dirs}
+        selectedPath={selectedPath}
+        onSelect={(path) => {
+          setSelectedPath(path)
+          setSubmitError(null)
+        }}
+      />
+    </FileDialog>
+  )
+}
+
+// FolderPicker searches and lists the folders as an indented tree, with a
+// check on the chosen one.
+function FolderPicker({
+  dirs,
+  selectedPath,
+  onSelect,
+}: {
+  dirs: {
+    data: UnixFSDirectoryOption[] | null | undefined
+    loading: boolean
+    error: Error | null | undefined
+  }
+  selectedPath: string | null
+  onSelect: (path: string) => void
+}) {
+  return (
+    <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
+      <Command label="Search folders" variant="folder">
+        <CommandInput placeholder="Search folders…" />
+        <CommandList className="max-h-72">
+          {dirs.loading && (
+            <div className="px-3 py-2">
+              <LoadingInline label="Loading folders" tone="muted" size="sm" />
+            </div>
+          )}
+          {dirs.error && (
+            <p role="alert" className="text-destructive px-3 py-2 text-xs">
+              Couldn’t read the folders: {dirs.error.message}
+            </p>
+          )}
+          {!dirs.loading && !dirs.error && (
+            <>
+              <CommandEmpty variant="folder">No matching folders</CommandEmpty>
+              <CommandGroup>
+                {(dirs.data ?? []).map((dir) => (
+                  <FolderRow
+                    key={dir.path}
+                    dir={dir}
+                    chosen={selectedPath === dir.path}
+                    onSelect={onSelect}
+                  />
+                ))}
+              </CommandGroup>
+            </>
+          )}
+        </CommandList>
+      </Command>
+    </div>
+  )
+}
+
+function FolderRow({
+  dir,
+  chosen,
+  onSelect,
+}: {
+  dir: UnixFSDirectoryOption
+  chosen: boolean
+  onSelect: (path: string) => void
+}) {
+  return (
+    <CommandItem
+      value={`${dir.path} ${dir.name}`}
+      onSelect={() => onSelect(dir.path)}
+      variant="compact"
+    >
+      <div
+        className="docs-tree-indent flex min-w-0 flex-1 items-center gap-2"
+        style={{ '--docs-tree-padding-left': `${dir.depth * 12}px` }}
+      >
+        <LuFolder className="text-file-folder-icon size-4 shrink-0" />
+        <span
+          className={cn('min-w-0 flex-1 truncate', chosen && 'font-medium')}
+        >
+          {dir.name}
+        </span>
+      </div>
+      <LuCheck
+        aria-hidden
+        className={cn('text-brand size-3.5 shrink-0', !chosen && 'invisible')}
+      />
+    </CommandItem>
   )
 }

@@ -51,18 +51,14 @@ describe('UnixFSMoveDialog', () => {
     await screen.findByText('archive')
 
     fireEvent.click(screen.getByText('docs'))
-    expect(
-      screen.getByText('The selected items are already in that folder.'),
-    ).toBeTruthy()
+    expect(screen.getByText('Already in that folder.')).toBeTruthy()
     expect(
       screen.getByRole('button', { name: 'Move' }).hasAttribute('disabled'),
     ).toBe(true)
 
     fireEvent.click(screen.getByText('archive'))
     await waitFor(() => {
-      expect(
-        screen.queryByText('The selected items are already in that folder.'),
-      ).toBeNull()
+      expect(screen.queryByText('Already in that folder.')).toBeNull()
     })
 
     act(() => {

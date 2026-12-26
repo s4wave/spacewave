@@ -9,6 +9,7 @@ import type {
 } from '@s4wave/web/editors/file-browser/types.js'
 import type { AppDragEnvelope } from '@s4wave/web/dnd/app-drag.js'
 import type { DownloadDragTarget } from '@s4wave/web/dnd/download-url-drag.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import type { ListItem, ListStateHandle } from '@s4wave/web/ui/list'
 
 import type { UnixFSBrowserDirectoryHeaderProps } from './UnixFSBrowser.js'
@@ -23,42 +24,35 @@ function UnixFSEmptyFolderState({
   onUploadFiles,
 }: UnixFSEmptyFolderStateProps) {
   return (
-    <div className="flex flex-col items-center gap-3 text-center">
-      {onUploadFiles && (
-        <div className="border-foreground/10 bg-background/70 text-foreground-alt flex size-10 items-center justify-center rounded-md border">
-          <LuUpload aria-hidden className="size-5" />
+    <div className="flex flex-col items-center gap-4 text-center">
+      <div className="space-y-1">
+        <h3 className="text-foreground text-sm font-medium">
+          This folder is empty
+        </h3>
+        {onUploadFiles && (
+          <p className="text-foreground-alt text-xs">
+            Drop files here to upload.
+          </p>
+        )}
+      </div>
+      {(onUploadFiles || onNewFolder) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {onUploadFiles && (
+            <CardButton
+              icon={<LuUpload aria-hidden className="size-3.5" />}
+              label="Upload files"
+              onClick={onUploadFiles}
+            />
+          )}
+          {onNewFolder && (
+            <CardButton
+              icon={<LuFolderPlus aria-hidden className="size-3.5" />}
+              label="New folder"
+              onClick={onNewFolder}
+            />
+          )}
         </div>
       )}
-      <div>
-        <h2 className="text-foreground text-sm font-medium">
-          This folder is empty
-        </h2>
-        {onUploadFiles && (
-          <p className="mt-1 text-xs">Drop files here to upload.</p>
-        )}
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        {onUploadFiles && (
-          <button
-            type="button"
-            className="border-border text-foreground hover:bg-foreground/5 inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
-            onClick={onUploadFiles}
-          >
-            <LuUpload aria-hidden className="size-3.5" />
-            Upload files
-          </button>
-        )}
-        {onNewFolder && (
-          <button
-            type="button"
-            className="border-border text-foreground hover:bg-foreground/5 inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors"
-            onClick={onNewFolder}
-          >
-            <LuFolderPlus aria-hidden className="size-3.5" />
-            New folder
-          </button>
-        )}
-      </div>
     </div>
   )
 }

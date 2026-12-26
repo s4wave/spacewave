@@ -1,14 +1,9 @@
 import { useState } from 'react'
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@s4wave/web/ui/dialog.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
 
+import { FileDialog } from './FileDialog.js'
+import { shortName } from './short-name.js'
 import {
   answersFor,
   type UploadAnswer,
@@ -35,16 +30,13 @@ export function UploadConflictDialog({
   uploadManager: UploadManager
 }) {
   const { question } = uploadManager
+  if (!question) return null
   return (
-    <Dialog open={question !== null}>
-      {question && (
-        <UploadConflictQuestion
-          key={question.item.id}
-          question={question}
-          onAnswer={uploadManager.answer}
-        />
-      )}
-    </Dialog>
+    <UploadConflictQuestion
+      key={question.item.id}
+      question={question}
+      onAnswer={uploadManager.answer}
+    />
   )
 }
 
@@ -68,55 +60,44 @@ function UploadConflictQuestion({
   const holds = item.conflict?.holds ?? 'file'
   const folder = folderOf(question)
   const press = (choice: UploadAnswer) => onAnswer(item.id, choice, all)
-  const button =
-    'text-foreground-alt hover:text-foreground h-7 rounded-md px-3 text-xs transition-colors'
-  const primary =
-    'border-brand/30 bg-brand/10 hover:border-brand/50 hover:bg-brand/15 text-foreground h-7 rounded-md border px-3 text-xs font-medium transition duration-150'
 
-  let title = `${item.name} is taken`
+  let title = `${shortName(item.name)} is taken`
   let description = `${folder} already has a ${holds} named ${item.name}. Keep both or skip yours.`
   if (answers.includes('replace')) {
-    title = `Replace ${item.name}?`
+    title = `Replace ${shortName(item.name)}?`
     description = `${folder} already has ${item.name}. Replace it, keep both, or skip yours.`
   } else if (answers.includes('merge')) {
-    title = `Merge ${item.name}?`
+    title = `Merge ${shortName(item.name)}?`
     description = `${folder} already has a folder named ${item.name}. Merge into it, keep both, or skip yours.`
   }
 
   return (
-    <DialogContent
-      showCloseButton={false}
-      onEscapeKeyDown={(event) => event.preventDefault()}
-      onInteractOutside={(event) => event.preventDefault()}
+    <FileDialog
+      title={title}
+      description={{ children: description, className: 'break-words' }}
+      actions={[...answers].reverse().map((choice, index, shown) => (
+        <CardButton
+          key={choice}
+          rank={index === shown.length - 1 ? 'primary' : 'quiet'}
+          label={answerLabels[choice]}
+          onClick={() => press(choice)}
+        />
+      ))}
     >
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
       {others.length > 0 && (
-        <label className="border-foreground/6 bg-background/20 hover:border-foreground/12 hover:bg-background/30 flex items-center gap-3 rounded-md border px-3 py-2 text-sm transition duration-150">
+        <label className="text-foreground flex cursor-pointer items-start gap-2 text-sm">
           <input
             type="checkbox"
             checked={all}
             onChange={(event) => setAll(event.target.checked)}
-            className="accent-brand size-4 rounded"
+            className="accent-brand mt-0.5 size-4 shrink-0 rounded"
           />
-          Do the same for the other {others.length}{' '}
-          {others.length === 1 ? 'name' : 'names'} already taken
+          <span>
+            Do the same for the other {others.length}{' '}
+            {others.length === 1 ? 'name' : 'names'} already taken
+          </span>
         </label>
       )}
-      <DialogFooter>
-        {[...answers].reverse().map((choice, index, shown) => (
-          <button
-            key={choice}
-            type="button"
-            className={index === shown.length - 1 ? primary : button}
-            onClick={() => press(choice)}
-          >
-            {answerLabels[choice]}
-          </button>
-        ))}
-      </DialogFooter>
-    </DialogContent>
+    </FileDialog>
   )
 }
