@@ -44,10 +44,26 @@ func BlockRefs(ctx context.Context, lists ChildLists, refs []*block.BlockRef) ([
 		if err != nil {
 			return nil, errors.Wrap(err, "get child list")
 		}
-		children = slices.Clone(children)
-		slices.SortFunc(children, func(a, b *block.BlockRef) int {
-			return cmp.Compare(refKey(a), refKey(b))
-		})
+		// Precompute each child's Base58 key once before sorting instead of
+		// re-encoding inside every comparator call.
+		if len(children) > 1 {
+			type keyedChild struct {
+				ref *block.BlockRef
+				key string
+			}
+			keyed := make([]keyedChild, len(children))
+			for i, child := range children {
+				keyed[i] = keyedChild{ref: child, key: refKey(child)}
+			}
+			slices.SortFunc(keyed, func(a, b keyedChild) int {
+				return cmp.Compare(a.key, b.key)
+			})
+			sorted := make([]*block.BlockRef, len(keyed))
+			for i, item := range keyed {
+				sorted[i] = item.ref
+			}
+			children = sorted
+		}
 		ordered.Add(ref, children)
 	}
 	return ordered.Order(ctx, nil)
