@@ -55,7 +55,7 @@ func holesRepo(t *testing.T, files, size int) string {
 	return dir
 }
 
-// TestHolesGitCheckout clones a repository twice, by GitCloneOp and through an
+// TestHolesGitCheckout clones a repository twice, by GitClone and through an
 // engine stage as the wizard does, collects, checks out three worktrees with a
 // collection after each, then remounts and reads every object. Its writes
 // outgrow a 64 KiB PendingStore, so with frees on it fails if a block a
@@ -85,12 +85,18 @@ func TestHolesGitCheckout(t *testing.T) {
 			// inflates byte by byte, as under GoScript.
 			src := holesRepo(t, 12, 16<<10)
 
-			// Clone without checkout, as the import does.
-			if _, _, err := ws.ApplyWorldOp(ctx, &git_world.GitCloneOp{
-				ObjectKey:       "repo",
-				CloneOpts:       &git_block.CloneOpts{Url: src, DisableCheckout: true},
-				DisableCheckout: true,
-			}, ""); err != nil {
+			// Clone without checkout, as Forge does.
+			if _, err := git_world.GitClone(
+				ctx,
+				ws,
+				"repo",
+				"",
+				&git_block.CloneOpts{Url: src, DisableCheckout: true},
+				nil,
+				nil,
+				nil,
+				nil,
+			); err != nil {
 				t.Fatal(err)
 			}
 

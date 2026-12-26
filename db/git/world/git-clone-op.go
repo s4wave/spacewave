@@ -9,6 +9,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// ErrRemoteGitOpRefused is returned by GitCloneOp and GitFetchOp during World
+// replay. Replaying devices never open host files or remote networks; callers
+// clone or fetch on their own device and publish the resulting repository root.
+var ErrRemoteGitOpRefused = errors.New("git clone and fetch world operations are refused during replay; run them on the caller device and publish the repository root")
+
 // NewGitCloneOp constructs a new GitCloneOp.
 func NewGitCloneOp(op *GitCloneOp) *GitCloneOp {
 	return op
@@ -32,30 +37,15 @@ func (o *GitCloneOp) Validate() error {
 	return nil
 }
 
-// ApplyWorldOp applies the operation as a world operation.
+// ApplyWorldOp refuses the clone operation deterministically so replay never
+// touches the replaying device's filesystem or network.
 func (o *GitCloneOp) ApplyWorldOp(
 	ctx context.Context,
 	le *logrus.Entry,
 	worldHandle world.WorldState,
 	sender peer.ID,
 ) (sysErr bool, err error) {
-	cloneOpts := o.GetCloneOpts()
-	if o.GetDisableCheckout() {
-		cloneOpts = cloneOpts.CloneVT()
-		cloneOpts.DisableCheckout = true
-	}
-	_, err = GitClone(
-		ctx,
-		worldHandle,
-		o.GetObjectKey(),
-		sender,
-		cloneOpts,
-		nil,
-		nil,
-		o.GetCreateWorktree(),
-		o.GetTimestamp(),
-	)
-	return false, err
+	return false, world.NewOpRefusedError(ErrRemoteGitOpRefused)
 }
 
 // _ is a type assertion

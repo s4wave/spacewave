@@ -2,7 +2,6 @@ package optypes
 
 import (
 	"context"
-	"runtime"
 	"testing"
 
 	forge_dashboard "github.com/s4wave/spacewave/core/forge/dashboard"
@@ -166,11 +165,7 @@ func TestBuildSpaceLookupOpReturnsNilForUnknownWithoutBus(t *testing.T) {
 	}
 }
 
-func TestBuildSpaceLookupOpExcludesRemoteGitOpsUnderGoScript(t *testing.T) {
-	if runtime.GOOS != "js" {
-		t.Skip("GoScript-only lookup boundary")
-	}
-
+func TestBuildSpaceLookupOpRefusesRemoteGitOps(t *testing.T) {
 	lookupOp := BuildSpaceLookupOp(nil, nil, "space/local/test")
 	for _, opTypeID := range []string{
 		git_world.GitCloneOpTypeID,
@@ -180,8 +175,12 @@ func TestBuildSpaceLookupOpExcludesRemoteGitOpsUnderGoScript(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if op != nil {
-			t.Fatalf("expected %s to remain unavailable under GoScript, got %T", opTypeID, op)
+		if op == nil {
+			t.Fatalf("expected %s to resolve for deterministic refusal, got nil", opTypeID)
+		}
+		sysErr, err := op.ApplyWorldOp(context.Background(), nil, nil, "")
+		if sysErr || !world.IsOpRefusedError(err) {
+			t.Fatalf("%s ApplyWorldOp = (%v, %v), want (false, OpRefusedError)", opTypeID, sysErr, err)
 		}
 	}
 }

@@ -548,23 +548,16 @@ func newSpaceImportGitCommand(statePath *string, sessionIdx *uint) *cli.Command 
 				}
 				readTx.Discard()
 
-				// Fetch into the existing object when it is already present.
+				// Fetch into the existing object on the caller device and publish the new root.
 				if exists {
-					tx, err := engine.NewTransaction(ctx, true)
-					if err != nil {
-						return errors.Wrap(err, "new transaction")
-					}
-					defer tx.Discard()
 					w.WriteString("object " + objectKey + " exists, fetching...\n")
-					fetchOp := git_world.NewGitFetchOp(objectKey, &git_block.FetchOpts{
+					if err := fetchGitRepoToWorld(ctx, engine, objectKey, &git_block.FetchOpts{
 						RemoteUrl: url,
-					})
-					_, _, err = tx.ApplyWorldOp(ctx, fetchOp, "")
-					if err != nil {
+					}); err != nil {
 						return errors.Wrap(err, "fetch")
 					}
 					w.WriteString("fetched " + url + " into " + objectKey + "\n")
-					return tx.Commit(ctx)
+					return nil
 				}
 
 				// Clone the remote into a repo ref staged until the publish commits.

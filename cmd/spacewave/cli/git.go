@@ -1086,9 +1086,8 @@ func buildGitFetchCommand() *cli.Command {
 				Prune:      c.Bool("prune"),
 			}
 
-			// Apply the fetch as a World operation.
-			op := git_world.NewGitFetchOp(gc.objectKey, fetchOpts)
-			if err := applyWorldOp(c, gc.engine, op); err != nil {
+			// Fetch on the caller device and publish the new repository root.
+			if err := fetchGitRepoToWorld(c.Context, gc.engine, gc.objectKey, fetchOpts); err != nil {
 				return err
 			}
 

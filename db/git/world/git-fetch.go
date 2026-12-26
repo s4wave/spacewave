@@ -76,29 +76,15 @@ func (o *GitFetchOp) Validate() error {
 	return nil
 }
 
-// ApplyWorldOp applies the operation as a world operation.
+// ApplyWorldOp refuses the fetch operation deterministically so replay never
+// touches the replaying device's filesystem or network.
 func (o *GitFetchOp) ApplyWorldOp(
 	ctx context.Context,
 	le *logrus.Entry,
 	worldHandle world.WorldState,
 	sender peer.ID,
 ) (sysErr bool, err error) {
-	// Select the World repository whose remote objects will be fetched.
-	objKey := o.GetObjectKey()
-
-	// Confirm that the target repository object exists before fetching.
-	objectState, exists, err := worldHandle.GetObject(ctx, objKey)
-	world.ReleaseObjectState(objectState)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		return false, errors.Wrap(world.ErrObjectNotFound, objKey)
-	}
-
-	// Fetch remote objects into the existing repository.
-	_, err = GitFetch(ctx, worldHandle, objKey, o.GetFetchOpts(), nil, nil)
-	return false, err
+	return false, world.NewOpRefusedError(ErrRemoteGitOpRefused)
 }
 
 // _ is a type assertion
