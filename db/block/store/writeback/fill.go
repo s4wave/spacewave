@@ -217,8 +217,9 @@ func (s *Store) drainFills() {
 // and fillMtx holds a pass's epoch advance until every value write has
 // finished, as Evict describes. A failed queue commit writes no values. A
 // crash leaves only surplus queue entries, which a later pass cleans. With
-// indexed accounting a marker covers a fill. Every retry-on clear restores
-// coverage in its marker transaction.
+// refusal retry a marker covers a fill, which reserves its return to the queue,
+// so the clear restores coverage in its marker transaction even if the policy
+// changed since.
 //
 // The volume drops a cache fill whose refs it does not trust, returning
 // block.ErrRefsUnknown: such a fill stores nothing, so it counts as dropped,
@@ -246,7 +247,7 @@ func (s *Store) writeFills(ctx context.Context, batch []fill) error {
 		defer release()
 
 		// Publish reserved coverage even if the later value write fails.
-		added, err := s.queueFills(ctx, batch)
+		added, err := s.queueFills(ctx, batch, true)
 		if err != nil {
 			return err
 		}
@@ -320,7 +321,7 @@ func (s *Store) writeFills(ctx context.Context, batch []fill) error {
 	}
 	if !repairQueue {
 		var err error
-		queued, err = s.queueFills(ctx, batch)
+		queued, err = s.queueFills(ctx, batch, false)
 		if err != nil {
 			return err
 		}
@@ -338,8 +339,10 @@ func (s *Store) writeFills(ctx context.Context, batch []fill) error {
 }
 
 // queueFills commits eviction coverage for a fill batch and returns its added
-// bytes. The caller projects them only after this transaction commits.
-func (s *Store) queueFills(ctx context.Context, batch []fill) (int64, error) {
+// bytes. The caller projects them only after this transaction commits. With
+// reserve set, the caller queues before it writes the values, and a marked fill
+// gets a reservation, as queueEvict describes.
+func (s *Store) queueFills(ctx context.Context, batch []fill, reserve bool) (int64, error) {
 	// Count newly inserted epoch/hash entries at the current epoch.
 	// The cold entry reads run without the writer lock, so
 	// no writer waits on them. A commit that changed what they read meanwhile
@@ -355,7 +358,7 @@ func (s *Store) queueFills(ctx context.Context, batch []fill) (int64, error) {
 
 		// Queue each value and count the bytes it adds.
 		for _, f := range batch {
-			n, err := queueEvict(ctx, tx, epoch, f.ref.GetHash(), int64(len(f.stored.Data)))
+			n, err := queueEvict(ctx, tx, epoch, f.ref.GetHash(), int64(len(f.stored.Data)), reserve)
 			if err != nil {
 				return err
 			}
@@ -376,9 +379,9 @@ func (s *Store) queueFills(ctx context.Context, batch []fill) (int64, error) {
 // The caller holds fillMtx from the reservation on, so the epoch has not moved.
 // A dropped fill's block reads absent through the volume, so an entry it had
 // before the reservation, which the reservation may have moved to this epoch,
-// covers no resident value and goes too. A marker-covered fill reserved no
-// entry and removes nothing. The caller projects the bytes only after this
-// transaction commits.
+// covers no resident value and goes too. A marker-covered fill queued no entry,
+// and its reservation stays with the marker. The caller projects the bytes only
+// after this transaction commits.
 func (s *Store) unqueueFills(ctx context.Context, gone []fill) (int64, error) {
 	var removed int64
 	err := kvtx.RunOptimisticTransaction(ctx, s.writeTx, func(ctx context.Context, tx kvtx.Tx) error {

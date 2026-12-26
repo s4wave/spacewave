@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -342,5 +343,247 @@ func TestEvictIndexRepairOnlyReadsRepairedQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// markAbsent leaves ref marked while an upload has read its value absent, and
+// returns the upload's entries, whose clear drops the marker. The remote holds
+// the block, as another writer's upload leaves it.
+func markAbsent(t *testing.T, s *Store, remote block.StoreOps, ref *block.BlockRef, data []byte) []pendingBlock {
+	t.Helper()
+	ctx := t.Context()
+	if _, _, err := s.PutBlock(ctx, data, leafOpts); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.local.RmBlock(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	head, err := s.scanHead(ctx, batchLimitsOf(nil), nil)
+	if err != nil || len(head.entries) != 1 {
+		t.Fatalf("scan = %v, %v", head, err)
+	}
+	if err := s.uploadChunk(ctx, remote, head.entries); err != nil || !head.entries[0].dropped {
+		t.Fatalf("upload = %v, dropped = %v", err, head.entries[0].dropped)
+	}
+	if _, _, err := remote.PutBlock(ctx, data, leafOpts); err != nil {
+		t.Fatal(err)
+	}
+	return head.entries
+}
+
+// TestRetryOffBeforeDroppedClear turns refusal retry off after a fill restored a
+// marked block and before the marker of its dropped upload clears, without the
+// index. The clear must queue the restored block, whatever ran in between and
+// across a reopen, or no pass would ever evict it.
+func TestRetryOffBeforeDroppedClear(t *testing.T) {
+	data := []byte("restored under its marker")
+	for _, tc := range []struct {
+		name string
+		// entry leaves an older eviction entry beside the marker.
+		entry bool
+		// fillOff turns retry off before the fill rather than after it.
+		fillOff bool
+		// between is a pass before the clear, with retry on or off.
+		between string
+		// reopen restarts the store before the clear.
+		reopen bool
+	}{
+		{name: "refill alone"},
+		{name: "reopened", reopen: true},
+		{name: "older entry", entry: true},
+		{name: "older entry refused with retry off", entry: true, between: "off"},
+		{name: "older entry refused with retry on", entry: true, between: "on"},
+		{name: "fill after the switch", fillOff: true, between: "off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Mark the block, with or without an entry from an earlier upload.
+			setRefusedRetry(t)
+			ctx := t.Context()
+			env := newTestEnv(t)
+			s := env.newStore(t, true)
+			remote := newInmemBlockStore()
+			ref, err := block.BuildBlockRef(data, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.entry {
+				putUploaded(t, s, remote, data)
+			}
+			entries := markAbsent(t, s, remote, ref, data)
+
+			// Restore the value and turn retry off, in the order of the case.
+			if tc.fillOff {
+				SetEvictRefusedRetry(false)
+			}
+			if err := s.writeFills(ctx, []fill{{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}, refill: true}}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.between != "on" {
+				SetEvictRefusedRetry(false)
+			}
+			if tc.between != "" {
+				result, err := s.Evict(ctx, remote, 1<<30, nil, nil)
+				if err != nil || result != (EvictResult{Refused: 1}) {
+					t.Fatalf("pass before the clear = %+v, %v", result, err)
+				}
+				checkEvictIndex(t, s, 0, 0)
+			}
+			SetEvictRefusedRetry(false)
+			if tc.reopen {
+				env.open(t)
+				s = env.newStore(t, true)
+			}
+
+			// The clear queues the block, and a pass evicts it.
+			checkLocal(t, s, ref, true)
+			if err := s.clear(ctx, entries); err != nil {
+				t.Fatal(err)
+			}
+			if env.isMarked(t, ref) {
+				t.Fatal("the dropped clear kept the marker")
+			}
+			checkEvictIndex(t, s, 1, int64(len(data)))
+			result, err := s.Evict(ctx, remote, 1<<30, nil, nil)
+			if err != nil || result != (EvictResult{Evicted: 1, EvictedBytes: int64(len(data))}) {
+				t.Fatalf("pass after the clear = %+v, %v", result, err)
+			}
+			checkLocal(t, s, ref, false)
+			checkEvictIndex(t, s, 0, 0)
+		})
+	}
+}
+
+// TestRetryOffKeepsReservationOfAbsentValue runs a pass that read a marked block
+// absent, and restores the block before the pass deletes its old entry. The
+// reservation names that entry's key and must outlive it.
+func TestRetryOffKeepsReservationOfAbsentValue(t *testing.T) {
+	setRefusedRetry(t)
+	ctx := t.Context()
+	s := newTestEnv(t).newStore(t, true)
+	held := newInmemBlockStore()
+	data := []byte("restored during the probe")
+	ref := putUploaded(t, s, held, data)
+	entries := markAbsent(t, s, held, ref, data)
+	remote := &probeStore{StoreOps: held, probe: func(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+		if err := s.writeFills(ctx, []fill{{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}, refill: true}}); err != nil {
+			return nil, err
+		}
+		SetEvictRefusedRetry(false)
+		return held.GetBlockExistsBatch(ctx, refs)
+	}}
+
+	// The pass deletes the old entry, and the clear queues the block again.
+	if result, err := s.Evict(ctx, remote, 1<<30, nil, nil); err != nil || result != (EvictResult{}) {
+		t.Fatalf("racing pass = %+v, %v", result, err)
+	}
+	checkEvictIndex(t, s, 0, 0)
+	if err := s.clear(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	checkLocal(t, s, ref, true)
+	checkEvictIndex(t, s, 1, int64(len(data)))
+}
+
+// TestRetryOffPassWaitsForFill turns refusal retry off while a fill sits between
+// its queue reservation and its value write. A pass that started then would
+// delete the entry of the still absent value, and strand the value once written.
+func TestRetryOffPassWaitsForFill(t *testing.T) {
+	setRefusedRetry(t)
+	ctx := t.Context()
+	s := newTestEnv(t).newStore(t, true)
+	remote := newInmemBlockStore()
+	data := []byte("reserved before the switch")
+	ref, _, err := remote.PutBlock(ctx, data, leafOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a pass from inside the value write, and give it time to wait.
+	passed := make(chan error, 1)
+	values := s.values
+	s.values = &evictDropStore{StoreOps: values, put: func(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
+		SetEvictRefusedRetry(false)
+		passCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		_, err := s.Evict(passCtx, remote, 1<<30, nil, nil)
+		passed <- err
+		return values.PutBlockBatch(ctx, entries)
+	}}
+	if err := s.writeFills(ctx, []fill{{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}, refill: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-passed; !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a pass entered the unfinished fill: %v", err)
+	}
+	s.values = values
+	checkLocal(t, s, ref, true)
+	checkEvictIndex(t, s, 1, int64(len(data)))
+}
+
+// TestRetryTogglesStrandNothing flips refusal retry while fills restore marked
+// blocks, passes run, and dropped uploads clear, all at once. When everything
+// has settled every resident block has an entry, so one pass empties the store.
+func TestRetryTogglesStrandNothing(t *testing.T) {
+	setRefusedRetry(t)
+	ctx := t.Context()
+	s := newTestEnv(t).newStore(t, true)
+	remote := newInmemBlockStore()
+
+	// Flip the policy and run passes until the rounds finish.
+	bg, stop := context.WithCancel(ctx)
+	defer stop()
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		for on := false; bg.Err() == nil; on = !on {
+			SetEvictRefusedRetry(on)
+		}
+	})
+	workers.Go(func() {
+		for bg.Err() == nil {
+			if _, err := s.Evict(bg, remote, 1<<30, nil, nil); err != nil && bg.Err() == nil {
+				t.Errorf("evict: %v", err)
+				return
+			}
+		}
+	})
+
+	// Restore each block while its dropped upload clears.
+	const rounds = 150
+	refs := make([]*block.BlockRef, 0, rounds)
+	for i := range rounds {
+		data := fmt.Appendf(nil, "toggled-block-%03d", i)
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, ref)
+		entries := markAbsent(t, s, remote, ref, data)
+		var round sync.WaitGroup
+		round.Go(func() {
+			if err := s.writeFills(ctx, []fill{{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}, refill: true}}); err != nil {
+				t.Errorf("fill: %v", err)
+			}
+		})
+		round.Go(func() {
+			if err := s.clear(ctx, entries); err != nil {
+				t.Errorf("clear: %v", err)
+			}
+		})
+		round.Wait()
+	}
+	stop()
+	workers.Wait()
+	if t.Failed() {
+		return
+	}
+
+	// One pass with the policy off evicts every block that is left.
+	SetEvictRefusedRetry(false)
+	if _, err := s.Evict(ctx, remote, 1<<30, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkEvictIndex(t, s, 0, 0)
+	for _, ref := range refs {
+		checkLocal(t, s, ref, false)
 	}
 }

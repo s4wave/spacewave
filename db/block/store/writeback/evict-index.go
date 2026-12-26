@@ -15,7 +15,9 @@ import (
 
 // evictIndexPrefix maps each hash to its canonical epoch queue key. While a
 // marker covers the value, its pointer reserves an absent entry and contributes
-// no eviction bytes. Entries, pointers and EvictableBytes change atomically.
+// no eviction bytes. Without the index a pointer exists only as such a
+// reservation, until the marker clears. Entries, pointers and EvictableBytes
+// change atomically.
 // Index repair changes metadata only: it never deletes a block value or remote
 // object. A marker covers a value instead of contributing eviction bytes.
 // Retry-on clear restores queue coverage atomically, even after an absent read.
@@ -37,7 +39,8 @@ var evictIndexPolicy struct {
 // SetEvictQueueIndex selects indexed accounting without enabling eviction. Both
 // this switch and refusal retry must be on. Turning either off selects the
 // legacy queue for new work. A dropped clear honors a retained reservation.
-// Retry-off passes still have the legacy stranding behavior. Re-enabling starts
+// Retry-off passes still drop the entry of a block the remote lacks, and a
+// retry-off fill still writes its value before its entry. Re-enabling starts
 // a fresh bounded repair of recorded entries, not a scan of unqueued values. No
 // saved completion state is trusted.
 func SetEvictQueueIndex(on bool) {
@@ -68,6 +71,9 @@ func evictIndexKey(h *hash.Hash) []byte {
 // may have moved the pointer since the scan: delete the pointer only if it
 // still points to this exact entry. The boolean reports live membership, even
 // for a zero-byte value. Reads and mutations share the caller's transaction.
+//
+// Invariant: a marked block keeps its pointer. It is the reservation that brings
+// the block back when the marker clears, even if it names the deleted entry.
 func deleteEvictEntry(ctx context.Context, tx kvtx.Tx, entry evictEntry) (int64, bool, error) {
 	// Read the live entry rather than subtracting a stale scan's size.
 	value, found, err := tx.Get(ctx, entry.key)
@@ -89,6 +95,13 @@ func deleteEvictEntry(ctx context.Context, tx kvtx.Tx, entry evictEntry) (int64,
 		return 0, found, err
 	}
 	if bytes.Equal(pointer, entry.key) {
+		marked, err := tx.Exists(ctx, markedKey(entry.hash))
+		if err != nil {
+			return 0, found, err
+		}
+		if marked {
+			return -size, true, nil
+		}
 		if err := tx.Delete(ctx, key); err != nil {
 			return 0, found, err
 		}
@@ -96,11 +109,23 @@ func deleteEvictEntry(ctx context.Context, tx kvtx.Tx, entry evictEntry) (int64,
 	return -size, true, nil
 }
 
+// reserveMarkedEvict reserves the return of a marked block to the queue, unless
+// it has a reservation already. It changes no entry and no bytes: an entry the
+// block still has goes when a pass visits it.
+func reserveMarkedEvict(ctx context.Context, tx kvtx.Tx, h *hash.Hash) error {
+	key := evictIndexKey(h)
+	found, err := tx.Exists(ctx, key)
+	if err != nil || found {
+		return err
+	}
+	return tx.Set(ctx, key, evictKey(0, h))
+}
+
 // coverMarkedEvict removes indexed bytes and retains the epoch key as a
 // marker-covered reservation. The reservation has no queue entry or byte
 // contribution. A later dropped clear honors a retained pointer even if
-// retry was disabled.
-// Legacy markers without a reservation retain the off policy.
+// retry was disabled. A marker without a reservation retains the off policy: no
+// fill or refusal relied on it.
 func coverMarkedEvict(ctx context.Context, tx kvtx.Tx, h *hash.Hash) (int64, error) {
 	// Read one pointer and reserve coverage for a new marker if none exists.
 	key := evictIndexKey(h)

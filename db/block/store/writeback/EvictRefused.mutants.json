@@ -3,8 +3,8 @@
     "name": "A refusal loses its queue entry",
     "replace": [
       [
-        "IF RetryRefused /\\ current \\notin marked\n                                                       THEN epoch ELSE -1",
-        "-1"
+        "IF relies THEN epoch ELSE -1]",
+        "-1]"
       ]
     ],
     "expect": "RefusedRetained"
@@ -13,8 +13,8 @@
     "name": "A dropped clear removes the marker without queueing its block",
     "replace": [
       [
-        "![3] = IF RetryRefused THEN epoch ELSE @]",
-        "![3] = @]"
+        "IF queues THEN epoch ELSE @]",
+        "@]"
       ]
     ],
     "expect": "NoStrandedValue"
@@ -37,11 +37,11 @@
     "name": "A fill commits its queue only after writing its value",
     "replace": [
       [
-        "IF RetryRefused THEN \"reserve\" ELSE \"write\"",
+        "IF retry THEN \"reserve\" ELSE \"write\"",
         "\"write\""
       ],
       [
-        "IF RetryRefused THEN \"done\" ELSE \"queue\"",
+        "IF fillRetry THEN \"done\" ELSE \"queue\"",
         "\"queue\""
       ]
     ],
@@ -51,7 +51,7 @@
     "name": "Eviction cleans a fill reservation before its value write",
     "replace": [
       [
-        "(~RetryRefused \\/ ~FillActive)",
+        "~(FillActive /\\ fillRetry)",
         "TRUE"
       ]
     ],
@@ -81,10 +81,65 @@
     "name": "An unqueue removes a stored fill's entry",
     "replace": [
       [
-        "IF RetryRefused THEN \"done\" ELSE \"queue\"",
-        "IF RetryRefused THEN \"unqueue\" ELSE \"queue\""
+        "IF fillRetry THEN \"done\" ELSE \"queue\"",
+        "IF fillRetry THEN \"unqueue\" ELSE \"queue\""
       ]
     ],
     "expect": "NoStrandedValue"
+  },
+  {
+    "name": "A marked fill leaves no reservation",
+    "replace": [
+      [
+        "  THEN reserved' = TRUE /\\ UNCHANGED queue",
+        "  THEN UNCHANGED <<reserved, queue>>"
+      ]
+    ],
+    "expect": "RestoredCovered",
+    "config": "EvictRefused-toggle.cfg"
+  },
+  {
+    "name": "A clear with retry off ignores the reservation",
+    "replace": [
+      [
+        "LET queues == retry \\/ reserved IN",
+        "LET queues == retry IN"
+      ]
+    ],
+    "expect": "RestoredCovered",
+    "config": "EvictRefused-toggle.cfg"
+  },
+  {
+    "name": "Deleting an old entry takes the reservation of its marked block",
+    "replace": [
+      [
+        "DeleteEntry == reserved' = IF current = 3 /\\ 3 \\notin marked THEN FALSE ELSE reserved",
+        "DeleteEntry == reserved' = IF current = 3 THEN FALSE ELSE reserved"
+      ]
+    ],
+    "expect": "RestoredCovered",
+    "config": "EvictRefused-toggle.cfg"
+  },
+  {
+    "name": "A pass with retry off drops a marked refusal",
+    "replace": [
+      [
+        "LET relies == passRetry \\/ sawMark IN",
+        "LET relies == passRetry IN"
+      ]
+    ],
+    "expect": "RestoredCovered",
+    "config": "EvictRefused-toggle.cfg"
+  },
+  {
+    "name": "A pass with retry off does not wait for a fill",
+    "replace": [
+      [
+        "~(FillActive /\\ fillRetry)",
+        "(~retry \\/ ~(FillActive /\\ fillRetry))"
+      ]
+    ],
+    "expect": "RestoredCovered",
+    "config": "EvictRefused-toggle.cfg"
   }
 ]

@@ -84,7 +84,9 @@ var evictRefusedRetry atomic.Bool
 // or leaves the queue until its upload while a marker covers the block, and a
 // fill reserves its queue entry before exposing the local value.
 // Turning it off restores refusal dropping and the earlier fill ordering
-// without enabling eviction. Each pass and fill samples it once.
+// without enabling eviction. Each pass and fill samples it once. A block whose
+// marker stands keeps its way back into the queue across the change, as
+// queueEvict describes.
 func SetEvictRefusedRetry(on bool) {
 	if evictRefusedRetry.Swap(on) != on {
 		evictIndexPolicy.bcast.HoldLock(func(changed func(), _ func() <-chan struct{}) {
@@ -107,8 +109,8 @@ type EvictResult struct {
 	// Refused counts decisions to keep a block because a marker awaits
 	// upload or the remote does not report holding it, even if a later
 	// write fails. When refusal retry is enabled, these entries move to the
-	// new epoch, or leave the queue while a marker covers the block, whose
-	// clear queues it again.
+	// new epoch. Under either policy an entry leaves the queue while a marker
+	// covers the block, whose clear queues it again.
 	Refused int
 }
 
@@ -191,13 +193,17 @@ func scanEvictable(ctx context.Context, tx kvtx.Tx, from []byte, cb func(evictEn
 // moves replace one canonical entry. Without the index it deduplicates only the
 // exact epoch/hash key.
 //
-// Invariant: with refusal retry on, a marked block gets no entry. The block
-// counts as pending while its marker stands, and an entry would count it as
-// evictable too, so a pass would drop other blocks below the low mark. The
-// marker brings it back: the transaction that clears a marker deletes it and
-// then queues the block here, whether the block uploaded or was dropped. The
-// marker is read in tx, so a clear that commits first makes tx run again.
-func queueEvict(ctx context.Context, tx kvtx.Tx, epoch uint64, h *hash.Hash, size int64) (int64, error) {
+// Invariant: with reserve or refusal retry on, a marked block gets no entry but
+// a reservation. The block counts as pending while its marker stands, and an
+// entry would count it as evictable too, so a pass would drop other blocks
+// below the low mark. The marker brings it back: the transaction that clears a
+// marker deletes it and then queues the block here, if the block uploaded, if
+// refusal retry is on, or if the block has a reservation. The reservation is
+// durable, so turning refusal retry off, or a restart, before a dropped block's
+// marker clears cannot strand a value restored meanwhile. The marker is read in
+// tx, so a clear that commits first makes tx run again. A caller sets reserve
+// when it relied on the marker, whatever the policy has become since.
+func queueEvict(ctx context.Context, tx kvtx.Tx, epoch uint64, h *hash.Hash, size int64, reserve bool) (int64, error) {
 	// Select one policy inside the transaction. Writes without the index
 	// invalidate pointers.
 	retryRefused := evictRefusedRetry.Load()
@@ -205,11 +211,14 @@ func queueEvict(ctx context.Context, tx kvtx.Tx, epoch uint64, h *hash.Hash, siz
 		return queueIndexedEvict(ctx, tx, epoch, h, size)
 	}
 
-	// Leave a marked block to its marker.
-	if retryRefused {
+	// Leave a marked block to its marker, with a reservation for its clear.
+	if retryRefused || reserve {
 		marked, err := tx.Exists(ctx, markedKey(h))
-		if err != nil || marked {
+		if err != nil {
 			return 0, err
+		}
+		if marked {
+			return 0, reserveMarkedEvict(ctx, tx, h)
 		}
 	}
 
@@ -326,9 +335,11 @@ func readEpoch(ctx context.Context, tx kvtx.Tx) (uint64, error) {
 // remote confirms holding it. Refusal retry never bypasses those checks. With
 // refusal retry enabled, an entry leaves the queue only after its local value
 // is dropped, already absent, or covered by a marker whose clear queues the
-// block again, as queueEvict describes. Other refused or caller-kept entries move atomically to
-// the new epoch. A failed queue commit leaves the old entry. An entry moved to
-// the pass epoch is not visited again in that pass.
+// block again, as queueEvict describes. Other refused or caller-kept entries
+// move atomically to the new epoch. With refusal retry off, a refusal because
+// the remote lacks the block drops its entry; one because of a marker still
+// leaves the block to its marker. A failed queue commit leaves the old entry. An
+// entry moved to the pass epoch is not visited again in that pass.
 //
 // A transaction the store reports busy runs again after a backoff, as
 // kvtx.RetryBusy describes, each attempt its own short transaction. A pass ends
@@ -347,14 +358,16 @@ func (s *Store) Evict(
 	// remote are background reads.
 	ctx = block.WithBackground(kvtx.WithOrderedCommitContext(ctx))
 
-	// Keep one queue policy for the pass. With retry on, fillMtx is a
-	// barrier around the epoch advance only: a fill holds it from its queue
+	// Keep one queue policy for the pass. fillMtx is a barrier around the
+	// epoch advance only: a fill with retry on holds it from its queue
 	// reservation through its value write and reserves under the epoch it
 	// reads, so every fill that held it before has written its value, and
 	// every later fill reserves under the new epoch, which this pass
-	// neither visits nor deletes. No fill waits on the pass's remote
-	// probes, pacing or slices. The fill barrier is taken before the pass
-	// mutex, so a pass waiting for a fill does not delay disable.
+	// neither visits nor deletes. A pass takes it with retry off too, since
+	// a fill that started before the switch may still hold it. No fill
+	// waits on the pass's remote probes, pacing or slices. The fill barrier
+	// is taken before the pass mutex, so a pass waiting for a fill does not
+	// delay disable.
 	var result EvictResult
 	retryRefused := evictRefusedRetry.Load()
 
@@ -367,7 +380,7 @@ func (s *Store) Evict(
 	var release func()
 	err := kvtx.RetryBusy(ctx, func() (err error) {
 		var rel func()
-		rel, epoch, err = s.advanceEpoch(ctx, retryRefused)
+		rel, epoch, err = s.advanceEpoch(ctx)
 		release = rel
 		return err
 	})
@@ -398,19 +411,17 @@ func (s *Store) Evict(
 	return result, nil
 }
 
-// advanceEpoch takes the fill barrier when retryRefused is set, then the pass
-// mutex, and advances the eviction epoch in one transaction. It returns the
-// pass mutex's release and the new epoch, with the fill barrier released. On an
-// error advanceEpoch holds neither.
-func (s *Store) advanceEpoch(ctx context.Context, retryRefused bool) (func(), uint64, error) {
+// advanceEpoch takes the fill barrier, then the pass mutex, and advances the
+// eviction epoch in one transaction. It returns the pass mutex's release and the
+// new epoch, with the fill barrier released. On an error advanceEpoch holds
+// neither.
+func (s *Store) advanceEpoch(ctx context.Context) (func(), uint64, error) {
 	// Hold the fill barrier through the epoch advance only.
-	if retryRefused {
-		releaseFill, err := s.fillMtx.Lock(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		defer releaseFill()
+	releaseFill, err := s.fillMtx.Lock(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
+	defer releaseFill()
 
 	// Serialize the pass with other passes and disabling uploads.
 	release, err := s.evictMtx.Lock(ctx)
@@ -525,8 +536,9 @@ func (s *Store) evictBatch(
 		switch {
 		case !held[i]:
 		case marked[i] || !stored[i]:
+			// A refusal by a marker relies on its clear under either policy.
 			result.Refused++
-			if retryRefused {
+			if retryRefused || marked[i] {
 				requeue = append(requeue, entry)
 			}
 		case keep != nil && keep(entry.hash):
@@ -578,7 +590,7 @@ func (s *Store) evictBatch(
 			return kvtx.RunOptimisticTransaction(ctx, s.writeTx, func(ctx context.Context, tx kvtx.Tx) error {
 				delta = 0
 				retainedAt := 0
-				for _, entry := range batch[first:end] {
+				for i, entry := range batch[first:end] {
 					// Only a live scanned row owns the right to be moved by this pass.
 					removed, found, err := deleteEvictEntry(ctx, tx, entry)
 					if err != nil {
@@ -588,7 +600,7 @@ func (s *Store) evictBatch(
 					if retainedAt < len(retained) && bytes.Equal(retained[retainedAt].key, entry.key) {
 						retainedAt++
 						if found {
-							added, err := queueEvict(ctx, tx, epoch, entry.hash, entry.size)
+							added, err := queueEvict(ctx, tx, epoch, entry.hash, entry.size, retryRefused || marked[first+i])
 							if err != nil {
 								return err
 							}

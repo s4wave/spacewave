@@ -811,8 +811,9 @@ func (s *Store) clearSome(ctx context.Context, batch []pendingBlock) (int, error
 			if err := tx.Delete(ctx, pending.markedKey); err != nil {
 				return err
 			}
-			// A reservation made while indexed accounting was on survives a
-			// later disable. Untouched legacy markers still use the off policy.
+			// A reservation made while refusal retry was on, or by a refusal,
+			// survives a later disable. A marker without one still uses the
+			// off policy, which leaves an absent block unqueued.
 			var reserved bool
 			if pending.dropped && !retryRefused {
 				reserved, err = tx.Exists(ctx, evictIndexKey(pending.ref.GetHash()))
@@ -821,7 +822,7 @@ func (s *Store) clearSome(ctx context.Context, batch []pendingBlock) (int, error
 				}
 			}
 			if !pending.dropped || retryRefused || reserved {
-				added, err := queueEvict(ctx, tx, epoch, pending.ref.GetHash(), pending.size)
+				added, err := queueEvict(ctx, tx, epoch, pending.ref.GetHash(), pending.size, false)
 				if err != nil {
 					return err
 				}

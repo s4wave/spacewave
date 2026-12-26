@@ -9,6 +9,7 @@
 \* eviction snapshots; each retains marker/clear/fill and the legacy trace.
 \* Index requires retry: index-on/retry-off selects the complete legacy policy.
 \* Retry without the index queues no entry for a marked hash, whose clear does.
+\* EvictRefused models the reservation that marked hash leaves in the pointer.
 EXTENDS Integers, FiniteSets
 CONSTANTS IndexOn, RetryOn, Scenario
 Hashes == {1, 2, 3}

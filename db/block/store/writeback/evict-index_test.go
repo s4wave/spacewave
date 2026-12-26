@@ -193,9 +193,7 @@ func TestEvictIndexDroppedClearSwitches(t *testing.T) {
 			if err := s.clear(ctx, head.entries); err != nil {
 				t.Fatal(err)
 			}
-			if disable != "legacy" {
-				checkEvictIndex(t, s, 1, int64(len(data)))
-			}
+			checkEvictIndex(t, s, 1, int64(len(data)))
 
 			// Missing remote data must still prevent deletion after a switch flip.
 			SetEvictRefusedRetry(true)
@@ -229,7 +227,7 @@ func TestEvictIndexStaleSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = kvtx.RunTransaction(ctx, true, s.writeTx, func(ctx context.Context, tx kvtx.Tx) error {
-		n, err := queueEvict(ctx, tx, 0, ref.GetHash(), int64(len(data)))
+		n, err := queueEvict(ctx, tx, 0, ref.GetHash(), int64(len(data)), false)
 		if err != nil {
 			return err
 		}
@@ -243,7 +241,7 @@ func TestEvictIndexStaleSnapshot(t *testing.T) {
 	// Delete the obsolete key twice. Neither deletion may subtract or clear
 	// the move.
 	err = kvtx.RunTransaction(ctx, true, s.writeTx, func(ctx context.Context, tx kvtx.Tx) error {
-		n, err := queueEvict(ctx, tx, 1, ref.GetHash(), int64(len(data)))
+		n, err := queueEvict(ctx, tx, 1, ref.GetHash(), int64(len(data)), false)
 		if err != nil {
 			return err
 		}
