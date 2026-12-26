@@ -1,0 +1,12 @@
+[
+  {
+    "name": "a server that did not answer hides its address",
+    "replace": [
+      [
+        "FormOpen == phase \\in {\"form\", \"failed\"} \\/ (phase = \"offline\" /\\ server)",
+        "FormOpen == phase \\in {\"form\", \"failed\"}"
+      ]
+    ],
+    "expect": "AWrongServerCanBeChanged"
+  }
+]

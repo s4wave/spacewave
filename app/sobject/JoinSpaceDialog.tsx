@@ -163,8 +163,9 @@ export function JoinSpaceForm(props: JoinSpaceFormProps) {
             ' If you close this first, choose Whole Space in its settings to keep a full copy.'}
         </JoinOutcome>
       )
-    case 'owner_online_required': {
-      const server = state.serverAddr.trim()
+    case 'owner_online_required':
+      // The server address may be what is wrong, so its form stays open.
+      if (props.showServer) return <JoinInviteForm {...props} />
       return (
         <JoinOutcome
           actions={
@@ -178,12 +179,9 @@ export function JoinSpaceForm(props: JoinSpaceFormProps) {
             </>
           }
         >
-          {server
-            ? `Check ${server} and that the server lists this Session.`
-            : 'Ask the owner to open the Space, then try again.'}
+          Ask the owner to open the Space, then try again.
         </JoinOutcome>
       )
-    }
     case 'rejected':
       return (
         <JoinOutcome
@@ -206,7 +204,10 @@ export function JoinSpaceForm(props: JoinSpaceFormProps) {
   }
 }
 
-/** JoinInviteForm takes the invite and submits it. */
+/**
+ * JoinInviteForm takes the invite and submits it. With a server field, it also
+ * shows that nobody answered.
+ */
 function JoinInviteForm({
   state,
   isCloud,
@@ -219,7 +220,9 @@ function JoinInviteForm({
   onSubmit,
 }: JoinSpaceFormProps) {
   const busy = state.phase === 'resolving' || state.phase === 'connecting'
-  const label = state.phase === 'error' ? 'Try again' : 'Join Space'
+  const unanswered = state.phase === 'owner_online_required'
+  const label =
+    unanswered || state.phase === 'error' ? 'Try again' : 'Join Space'
   return (
     <form
       className="space-y-4"
@@ -250,6 +253,15 @@ function JoinInviteForm({
             }
             placeholder="100.64.0.1:4101"
             disabled={busy}
+            error={
+              unanswered &&
+              !!state.serverAddr.trim() &&
+              'Check this address and that the server lists this Session.'
+            }
+            hint={
+              unanswered &&
+              'Ask the owner to open the Space, or enter their server.'
+            }
           />
           {peerId && (
             <FactList>

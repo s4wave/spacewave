@@ -12,21 +12,28 @@ Buttons == {"join", "checkAgain", "useAnother", "openSpace", "close"}
 VARIABLES
   phase, \* form, sending, failed, waiting, offline, refused, or joined
   code,  \* the invite field holds text
+  server, \* the form has a field for the owner's server, as in a dev build
   dialog \* open, closed, or the Space it opened
-vars == <<phase, code, dialog>>
+vars == <<phase, code, server, dialog>>
 
 TypeOK ==
   /\ phase \in
        {"form", "sending", "failed", "waiting", "offline", "refused", "joined"}
   /\ code \in BOOLEAN
+  /\ server \in BOOLEAN
   /\ dialog \in {"open", "closed", "space"}
+
+\* The fields can be edited. When nobody answers, a server address may be what
+\* is wrong, so its form stays open.
+FormOpen == phase \in {"form", "failed"} \/ (phase = "offline" /\ server)
 
 \* Join is disabled, so not offered, until the field holds text.
 Shown(p) ==
   IF dialog # "open" THEN {}
   ELSE {"close"}
-    \cup (IF phase \in {"form", "failed"} /\ code THEN {"join"} ELSE {})
-    \cup (IF phase \in {"waiting", "offline"} THEN {"checkAgain"} ELSE {})
+    \cup (IF FormOpen /\ code THEN {"join"} ELSE {})
+    \cup (IF phase \in {"waiting", "offline"} /\ ~FormOpen
+          THEN {"checkAgain"} ELSE {})
     \cup (IF phase = "refused" THEN {"useAnother"} ELSE {})
     \cup (IF phase = "joined" THEN {"openSpace"} ELSE {})
 
@@ -43,39 +50,41 @@ Hint(p) ==
     [] phase = "form" /\ ~code -> "paste an invite"
     [] OTHER -> "press the button"
 
-Init == phase = "form" /\ code \in BOOLEAN /\ dialog = "open"
+Init ==
+  /\ phase = "form" /\ code \in BOOLEAN
+  /\ server \in BOOLEAN /\ dialog = "open"
 
-\* Editing the invite clears the last failure.
+\* Editing the invite or the server address clears the last failure.
 Edit ==
-  /\ dialog = "open" /\ phase \in {"form", "failed"}
+  /\ dialog = "open" /\ FormOpen
   /\ phase' = "form" /\ code' \in BOOLEAN
-  /\ UNCHANGED dialog
+  /\ UNCHANGED <<server, dialog>>
 
 Submit ==
   /\ Shown("joiner") \cap {"join", "checkAgain"} # {}
   /\ phase' = "sending"
-  /\ UNCHANGED <<code, dialog>>
+  /\ UNCHANGED <<code, server, dialog>>
 
 Answer ==
   /\ dialog = "open" /\ phase = "sending"
   /\ phase' \in {"failed", "waiting", "offline", "refused", "joined"}
-  /\ UNCHANGED <<code, dialog>>
+  /\ UNCHANGED <<code, server, dialog>>
 
 UseAnother ==
   /\ "useAnother" \in Shown("joiner")
   /\ phase' = "form" /\ code' = FALSE
-  /\ UNCHANGED dialog
+  /\ UNCHANGED <<server, dialog>>
 
 OpenSpace ==
   /\ "openSpace" \in Shown("joiner")
   /\ dialog' = "space"
-  /\ UNCHANGED <<phase, code>>
+  /\ UNCHANGED <<phase, code, server>>
 
 \* Closing drops an answer still on its way.
 Close ==
   /\ "close" \in Shown("joiner")
   /\ dialog' = "closed"
-  /\ UNCHANGED <<phase, code>>
+  /\ UNCHANGED <<phase, code, server>>
 
 \* Once the dialog is gone it stays gone.
 Rest == dialog # "open" /\ UNCHANGED vars
@@ -92,4 +101,8 @@ OnlyAJoinOpensASpace == dialog = "space" => phase = "joined"
 
 \* An ending that is not final offers another try with the invite still there.
 EveryRetryHasAnInvite == phase \in {"waiting", "offline"} => code
+
+\* A server that did not answer can be changed without starting over.
+AWrongServerCanBeChanged ==
+  dialog = "open" /\ phase = "offline" /\ server => ENABLED Edit
 ====

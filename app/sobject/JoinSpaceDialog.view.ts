@@ -10,6 +10,7 @@ type Join = {
     | 'refused'
     | 'joined'
   code: boolean
+  server: boolean
   dialog: 'open' | 'closed' | 'space'
 }
 
@@ -28,6 +29,7 @@ export const title = 'Join a Space'
 export const state = (v: Join) => {
   if (v.dialog === 'closed') return 'The page under the dialog'
   if (v.dialog === 'space') return 'The Space'
+  if (v.phase === 'offline' && v.server) return 'Invite and server fields'
   return phases[v.phase]
 }
 
@@ -45,6 +47,9 @@ export const step = (action: string, from: Join, to: Join) => {
     return 'the owner accepts'
   }
   if (action === 'Edit' && from.phase === 'failed') return 'the person edits it'
+  if (action === 'Edit' && from.phase === 'offline') {
+    return 'the person changes the server'
+  }
   if (action === 'UseAnother') return 'the person uses another invite'
   if (action === 'OpenSpace') return 'the person opens it'
   return null

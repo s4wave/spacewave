@@ -8,7 +8,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { JoinSpaceDialog } from './JoinSpaceDialog.js'
+import { SOInviteMessage } from '@s4wave/core/sobject/sobject.pb.js'
 import { JoinSpaceViaInviteResult } from '@s4wave/sdk/session/session.pb.js'
+import { base58Encode } from '@s4wave/app/provider/spacewave/keypair-utils.js'
 
 const mockLookupInviteCode = vi.hoisted(() => vi.fn())
 const mockJoinSpaceViaInvite = vi.hoisted(() => vi.fn())
@@ -335,6 +337,61 @@ describe('JoinSpaceDialog', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open Space' }))
     expect(mockAccepted).toHaveBeenCalledWith('so-1')
+  })
+
+  it('says the owner is offline without a server field on a cloud account', async () => {
+    mockJoinSpaceViaInvite.mockResolvedValue({
+      result:
+        JoinSpaceViaInviteResult.JoinSpaceViaInviteResult_OWNER_MUST_BE_ONLINE,
+    })
+    renderDialog()
+
+    expect(await screen.findByText('The owner is offline')).toBeDefined()
+    expect(screen.queryByLabelText('Server address')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(mockJoinSpaceViaInvite).toHaveBeenCalledTimes(2))
+  })
+
+  it('retries with a corrected address when the server did not answer', async () => {
+    // Join through the wrong server.
+    mockUseSessionInfo.mockReturnValue({ isCloud: false, peerId: 'peer-1' })
+    mockJoinSpaceViaInvite
+      .mockResolvedValueOnce({
+        result:
+          JoinSpaceViaInviteResult.JoinSpaceViaInviteResult_OWNER_MUST_BE_ONLINE,
+      })
+      .mockResolvedValueOnce({
+        result: JoinSpaceViaInviteResult.JoinSpaceViaInviteResult_ACCEPTED,
+        sharedObjectId: 'so-1',
+      })
+    const invite = base58Encode(SOInviteMessage.toBinary({ inviteId: 'inv-1' }))
+    render(
+      <JoinSpaceDialog
+        onAccepted={mockAccepted}
+        open={true}
+        onOpenChange={() => {}}
+        initialCode={`https://spacewave.app/#/join/${invite}`}
+      />,
+    )
+    const server = screen.getByLabelText<HTMLInputElement>('Server address')
+    fireEvent.change(server, { target: { value: '10.0.0.1:4101' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Join Space' }))
+
+    // The same field stays, holding the address to fix.
+    expect(await screen.findByText('The server did not answer')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
+    expect(screen.getByLabelText('Server address')).toBe(server)
+    expect([server.value, server.disabled]).toEqual(['10.0.0.1:4101', false])
+    expect(server.getAttribute('aria-invalid')).toBe('true')
+
+    fireEvent.change(server, { target: { value: '10.0.0.2:4101' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Join Space' }))
+    expect(await screen.findByText('You joined the Space')).toBeDefined()
+    expect(mockJoinSpaceViaInvite.mock.calls.map((call) => call[2])).toEqual([
+      '10.0.0.1:4101',
+      '10.0.0.2:4101',
+    ])
   })
 
   it('renders rejected state for rejected invite results', async () => {
