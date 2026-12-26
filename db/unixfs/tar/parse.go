@@ -4,10 +4,11 @@ package unixfs_tar
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"io"
 	"io/fs"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,8 +49,8 @@ func (n *tarNode) addChild(child *tarNode) {
 
 // sortChildren sorts children by name.
 func (n *tarNode) sortChildren() {
-	sort.Slice(n.children, func(i, j int) bool {
-		return n.children[i].name < n.children[j].name
+	slices.SortFunc(n.children, func(a, b *tarNode) int {
+		return cmp.Compare(a.name, b.name)
 	})
 }
 
@@ -127,8 +128,7 @@ func parseTar(ra io.ReaderAt, size int64) (*tarNode, error) {
 				mode:    hdr.FileInfo().Mode(),
 				modTime: hdr.ModTime,
 			}
-			ensureParent(nodes, root, name)
-			parent := nodes[path.Dir(name)]
+			parent := ensureParent(nodes, root, name)
 			parent.addChild(node)
 			if nodes[name] != nil {
 				// implicit dir already exists, merge children
@@ -147,8 +147,7 @@ func parseTar(ra io.ReaderAt, size int64) (*tarNode, error) {
 				ra:      ra,
 				offset:  dataOffset,
 			}
-			ensureParent(nodes, root, name)
-			parent := nodes[path.Dir(name)]
+			parent := ensureParent(nodes, root, name)
 			parent.addChild(node)
 			nodes[name] = node
 
@@ -160,8 +159,7 @@ func parseTar(ra io.ReaderAt, size int64) (*tarNode, error) {
 				modTime: hdr.ModTime,
 				linkTgt: hdr.Linkname,
 			}
-			ensureParent(nodes, root, name)
-			parent := nodes[path.Dir(name)]
+			parent := ensureParent(nodes, root, name)
 			parent.addChild(node)
 			nodes[name] = node
 
@@ -187,8 +185,7 @@ func parseTar(ra io.ReaderAt, size int64) (*tarNode, error) {
 			ra:      tgtNode.ra,
 			offset:  tgtNode.offset,
 		}
-		ensureParent(nodes, root, l.name)
-		parent := nodes[path.Dir(l.name)]
+		parent := ensureParent(nodes, root, l.name)
 		parent.addChild(node)
 		nodes[l.name] = node
 	}
@@ -205,19 +202,20 @@ type pendingLink struct {
 	target string
 }
 
-// ensureParent ensures all parent directories of name exist in the tree.
-func ensureParent(nodes map[string]*tarNode, root *tarNode, name string) {
+// ensureParent ensures all parent directories of name exist in the tree and
+// returns the immediate parent directory node.
+func ensureParent(nodes map[string]*tarNode, root *tarNode, name string) *tarNode {
 	// Find the missing parent directory in the tar node index.
 	dir := path.Dir(name)
 	if dir == "." {
-		return
+		return root
 	}
-	if _, ok := nodes[dir]; ok {
-		return
+	if parent, ok := nodes[dir]; ok {
+		return parent
 	}
 
 	// Recursively ensure the grandparent directory exists.
-	ensureParent(nodes, root, dir)
+	parent := ensureParent(nodes, root, dir)
 
 	// Attach the implicit directory to its parent and index it.
 	node := &tarNode{
@@ -226,9 +224,9 @@ func ensureParent(nodes map[string]*tarNode, root *tarNode, name string) {
 		mode:     fs.ModeDir | 0o755,
 		childMap: make(map[string]*tarNode),
 	}
-	parent := nodes[path.Dir(dir)]
 	parent.addChild(node)
 	nodes[dir] = node
+	return node
 }
 
 // sortAll recursively sorts children of all directories.
