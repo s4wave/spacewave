@@ -108,7 +108,10 @@ func TestRefusedWriteFetchesPayload(t *testing.T) {
 			task := entry("claimed Task", input.Ref)
 			write := func() error {
 				adm := a.newAdmission(world.Candidate{Entries: []*block.PutBatchEntry{task}}, nil, []*block.BlockRef{task.Ref}, nil)
-				return a.keepAdmitted(ctx, adm)
+				if err := a.keepAdmitted(ctx, adm); err != nil {
+					return err
+				}
+				return a.landQueued(ctx, adm)
 			}
 			if err := write(); !errors.Is(err, block.ErrRootNotHeld) {
 				t.Fatalf("write of an absent input = %v, want ErrRootNotHeld", err)
