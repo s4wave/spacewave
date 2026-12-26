@@ -1,6 +1,7 @@
 package forge_lib_sandbox
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"sync"
@@ -132,7 +133,8 @@ func (s *sandboxLogStreamer) Close(ctx context.Context) {
 // writeLevel ingests raw bytes for one log level without blocking on World I/O.
 func (s *sandboxLogStreamer) writeLevel(level string, p []byte) (int, error) {
 	// Accept writes even after cap or close so subprocess pipes never get EPIPE.
-	if len(p) == 0 {
+	origLen := len(p)
+	if origLen == 0 {
 		return 0, nil
 	}
 	s.mu.Lock()
@@ -146,28 +148,44 @@ func (s *sandboxLogStreamer) writeLevel(level string, p []byte) (int, error) {
 		s.pending[level] = ch
 	}
 
-	// Split incoming bytes on newline or carriage return, bounding line length.
-	for _, b := range p {
-		if b == '\n' || b == '\r' {
-			if ch.partial.Len() > 0 {
-				line := ch.partial.String()
-				ch.partial.Reset()
-				s.appendLineLocked(ch, line)
+	// Split incoming bytes on newline or carriage return in chunks, bounding
+	// line length without copying complete lines through ch.partial.
+	for len(p) > 0 {
+		idx := bytes.IndexAny(p, "\n\r")
+		if idx < 0 {
+			if avail := sandboxStreamMaxLineBytes - ch.partial.Len(); avail > 0 {
+				if len(p) > avail {
+					_, _ = ch.partial.Write(p[:avail])
+				} else {
+					_, _ = ch.partial.Write(p)
+				}
+			}
+			break
+		}
+		seg := p[:idx]
+		p = p[idx+1:]
+		if ch.partial.Len() == 0 {
+			if len(seg) > 0 {
+				if len(seg) > sandboxStreamMaxLineBytes {
+					seg = seg[:sandboxStreamMaxLineBytes]
+				}
+				s.appendLineLocked(ch, string(seg))
 			}
 			continue
 		}
-		if ch.partial.Len() < sandboxStreamMaxLineBytes {
-			_ = ch.partial.WriteByte(b)
+		if avail := sandboxStreamMaxLineBytes - ch.partial.Len(); avail > 0 && len(seg) > 0 {
+			if len(seg) > avail {
+				seg = seg[:avail]
+			}
+			_, _ = ch.partial.Write(seg)
 		}
+		line := ch.partial.String()
+		ch.partial.Reset()
+		s.appendLineLocked(ch, line)
 	}
-	shouldFlush := ch.bytes >= s.flushBytes || s.truncated
 	s.mu.Unlock()
-	if shouldFlush {
-		s.signalFlush()
-	} else {
-		s.signalFlush()
-	}
-	return len(p), nil
+	s.signalFlush()
+	return origLen, nil
 }
 
 // appendLineLocked queues one completed line under s.mu, enforcing maxTotalBytes.
@@ -274,9 +292,10 @@ func (s *sandboxLogStreamer) flushAll(ctx context.Context, includePartial bool) 
 		level string
 		msg   string
 	}
-	var batches []batch
+	var batchesBuf [2]batch
+	batches := batchesBuf[:0]
 	s.mu.Lock()
-	for _, level := range []string{"info", "warn"} {
+	for _, level := range [2]string{"info", "warn"} {
 		ch := s.pending[level]
 		if ch == nil {
 			continue
@@ -291,7 +310,8 @@ func (s *sandboxLogStreamer) flushAll(ctx context.Context, includePartial bool) 
 		}
 		joined := strings.Join(ch.lines, "\n")
 		s.streamedBytes += len(joined)
-		ch.lines = nil
+		clear(ch.lines)
+		ch.lines = ch.lines[:0]
 		ch.bytes = 0
 		batches = append(batches, batch{level: level, msg: joined})
 	}
