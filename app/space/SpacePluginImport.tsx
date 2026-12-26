@@ -168,7 +168,6 @@ function SourceSpaceCatalog({
         const meta = knownSpacePlugin(id)
         return (
           <PluginOfferRow
-            permissionSummary="Asks before running"
             key={id}
             name={meta.name}
             description={plugin.description || meta.description}

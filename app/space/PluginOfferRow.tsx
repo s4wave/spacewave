@@ -10,8 +10,6 @@ interface PluginOfferRowProps {
   // revision is the stored build revision, empty when the catalog has none.
   revision: string
   icon: ComponentType<{ className?: string }>
-  // permissionSummary describes what the plugin can access, shown beside +.
-  permissionSummary?: string
   // adding is true while this plugin's add is in flight.
   adding: boolean
   disabled: boolean
@@ -20,13 +18,13 @@ interface PluginOfferRowProps {
 
 // PluginOfferRow is one plugin a Space can add, as a full-width row of a
 // settings card: the plugin's icon, its name and revision over one line of
-// description. Pressing the row adds the plugin.
+// description, beside the access every plugin runs with. Pressing the row adds
+// the plugin.
 export function PluginOfferRow({
   name,
   description,
   revision,
   icon: Icon,
-  permissionSummary = 'Space access',
   adding,
   disabled,
   onAdd,
@@ -66,7 +64,7 @@ export function PluginOfferRow({
         </span>
       </span>
       <span className="text-foreground-alt/70 text-metadata flex shrink-0 items-center gap-1.5">
-        <span>{permissionSummary}</span>
+        <span>Full Spacewave access</span>
         <LuPlus aria-hidden className="size-3.5 shrink-0" />
       </span>
     </button>

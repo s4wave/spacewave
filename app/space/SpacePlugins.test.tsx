@@ -341,6 +341,9 @@ describe('SpacePlugins', () => {
     fireEvent.click(screen.getByLabelText('Add plugin'))
     expect(screen.queryByText('space-1')).toBeNull()
     fireEvent.click(screen.getByText('Aperture'))
+    const offer = screen.getByRole('button', { name: /glados-core/ })
+    expect(offer.textContent).toContain('Full Spacewave access')
+    expect(screen.queryByText(/Asks before|Space access/)).toBeNull()
     fireEvent.click(screen.getByText('glados-core'))
 
     await waitFor(() =>
