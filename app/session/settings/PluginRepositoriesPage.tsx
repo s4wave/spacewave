@@ -22,7 +22,6 @@ import {
   SessionContext,
   useSessionNavigate,
 } from '@s4wave/web/contexts/resource-contexts.js'
-import { useWatchSpacesList } from '@s4wave/app/system/useSystemStatus.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -75,7 +74,12 @@ export function PluginRepositoriesPage() {
       description="Add app plugins from public GitHub repositories. Review each one before it builds on your Device."
       onBack={() => navigate({ path: '../../' })}
     >
-      {devSpace.needsSetup ? (
+      {devSpace.lookupFailure ? (
+        <LoadFailure
+          message={devSpace.lookupFailure.message}
+          onRetry={devSpace.lookupFailure.retry}
+        />
+      ) : devSpace.needsSetup ? (
         <DeveloperSpaceSetup
           creating={devSpace.creating}
           error={devSpace.createError}
@@ -402,24 +406,50 @@ function useAddDevice(
   return { opening, error, open }
 }
 
-const DEVELOPER_SPACE_NAME = 'Developer'
-
 /**
- * useDeveloperSpace looks up the account's existing developer Space read-only
- * on mount, and creates one only when createSpace is explicitly invoked.
+ * useDeveloperSpace follows the developer Space recorded in the account
+ * settings, and creates one only when createSpace is invoked. The page offers
+ * setup only once both reads show there is none: no Space is recorded, or the
+ * recorded one is gone from the account's Spaces.
  */
 function useDeveloperSpace() {
   const sessionResource = SessionContext.useContext()
-  const spacesList = useWatchSpacesList()
+  const recorded = useStreamingResource(
+    sessionResource,
+    (session, signal) => session.watchDeveloperSpace(signal),
+    [],
+    { reconnect: true },
+  )
+  const spaces = useStreamingResource(
+    sessionResource,
+    (session, signal) => session.watchResourcesList({}, signal),
+    [],
+    { reconnect: true },
+  )
   const [createdId, setCreatedId] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
 
-  const existingId =
-    createdId ||
-    spacesList?.find((entry) => entry.spaceMeta?.name === DEVELOPER_SPACE_NAME)
-      ?.entry?.ref?.providerResourceRef?.id ||
-    ''
+  // Use the recorded Space while the account still lists it.
+  const recordedContent = resourceContent(recorded)
+  const spacesContent = resourceContent(spaces)
+  const recordedId = recordedContent?.developerSpaceId ?? ''
+  const listed = spacesContent?.spacesList?.some(
+    (entry) => entry.entry?.ref?.providerResourceRef?.id === recordedId,
+  )
+  const existingId = createdId || (recordedId && listed ? recordedId : '')
+
+  // A failed read leaves it unknown whether the account has the Space.
+  const failed = recorded.error ? recorded : spaces
+  const lookupFailure =
+    !existingId && failed.error
+      ? { message: failed.error.message, retry: failed.retry }
+      : null
+  const needsSetup =
+    !existingId &&
+    !lookupFailure &&
+    recordedContent != null &&
+    spacesContent != null
 
   const createSpace = useCallback(async () => {
     const session = sessionResource.value
@@ -459,8 +489,8 @@ function useDeveloperSpace() {
         : null,
     [],
   )
-  const needsSetup = spacesList !== null && !existingId && !spaceResource.value
   return {
+    lookupFailure,
     spaceResource,
     worldResource,
     needsSetup,

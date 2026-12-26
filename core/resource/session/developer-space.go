@@ -101,6 +101,33 @@ func (r *SessionResource) EnsureDeveloperSpace(
 	return nil, err
 }
 
+// WatchDeveloperSpace streams the developer Space recorded in the account
+// settings, and an empty id while the account has none. It only reads, so a
+// caller can show whether the account has a developer Space before the person
+// asks for one.
+func (r *SessionResource) WatchDeveloperSpace(
+	_ *s4wave_session.WatchDeveloperSpaceRequest,
+	strm s4wave_session.SRPCSessionResourceService_WatchDeveloperSpaceStream,
+) error {
+	var prev *s4wave_session.WatchDeveloperSpaceResponse
+	return r.watchAccountSettings(strm.Context(), func(settings *account_settings.AccountSettings) error {
+		// Skip a settings change that leaves the developer Space as it is.
+		resp := &s4wave_session.WatchDeveloperSpaceResponse{
+			DeveloperSpaceId: settings.GetDeveloperSpaceId(),
+		}
+		if prev != nil && resp.EqualVT(prev) {
+			return nil
+		}
+
+		// Send the recorded id and remember it.
+		if err := strm.Send(resp); err != nil {
+			return err
+		}
+		prev = resp
+		return nil
+	})
+}
+
 // readAccountSettings returns the current account settings of so.
 func readAccountSettings(ctx context.Context, so sobject.SharedObject) (*account_settings.AccountSettings, error) {
 	snap, err := so.GetSharedObjectState(ctx)

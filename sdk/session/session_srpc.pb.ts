@@ -108,6 +108,8 @@ import {
   StartTransferResponse,
   UnlockSessionRequest,
   UnlockSessionResponse,
+  WatchDeveloperSpaceRequest,
+  WatchDeveloperSpaceResponse,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
   WatchKeepLinkedCopiesRequest,
@@ -594,6 +596,18 @@ export const SessionResourceServiceDefinition = {
       I: EnsureDeveloperSpaceRequest,
       O: EnsureDeveloperSpaceResponse,
       kind: MethodKind.Unary,
+    },
+    /**
+     * WatchDeveloperSpace streams the developer Space recorded in the account
+     * settings. It creates nothing and does not check that the Space exists.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.WatchDeveloperSpace
+     */
+    WatchDeveloperSpace: {
+      name: 'WatchDeveloperSpace',
+      I: WatchDeveloperSpaceRequest,
+      O: WatchDeveloperSpaceResponse,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * SetAccountPlugin adds a plugin to or removes it from the account plugin
@@ -1269,6 +1283,17 @@ export interface SessionResourceService {
     request: EnsureDeveloperSpaceRequest,
     abortSignal?: AbortSignal,
   ): Promise<EnsureDeveloperSpaceResponse>
+
+  /**
+   * WatchDeveloperSpace streams the developer Space recorded in the account
+   * settings. It creates nothing and does not check that the Space exists.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDeveloperSpace
+   */
+  WatchDeveloperSpace(
+    request: WatchDeveloperSpaceRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchDeveloperSpaceResponse>
 
   /**
    * SetAccountPlugin adds a plugin to or removes it from the account plugin
@@ -1967,6 +1992,18 @@ export interface SessionResourceServiceHandler {
   ): Promise<EnsureDeveloperSpaceResponse>
 
   /**
+   * WatchDeveloperSpace streams the developer Space recorded in the account
+   * settings. It creates nothing and does not check that the Space exists.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDeveloperSpace
+   */
+  WatchDeveloperSpace(
+    request: WatchDeveloperSpaceRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchDeveloperSpaceResponse>
+
+  /**
    * SetAccountPlugin adds a plugin to or removes it from the account plugin
    * list, which loads into every Space the account mounts afterwards.
    *
@@ -2301,6 +2338,7 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.AcceptLocalPairingOffer = this.AcceptLocalPairingOffer.bind(this)
     this.AcceptLocalPairingAnswer = this.AcceptLocalPairingAnswer.bind(this)
     this.EnsureDeveloperSpace = this.EnsureDeveloperSpace.bind(this)
+    this.WatchDeveloperSpace = this.WatchDeveloperSpace.bind(this)
     this.SetAccountPlugin = this.SetAccountPlugin.bind(this)
     this.SetPluginApproval = this.SetPluginApproval.bind(this)
     this.WatchPluginApprovals = this.WatchPluginApprovals.bind(this)
@@ -3126,6 +3164,26 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return EnsureDeveloperSpaceResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchDeveloperSpace streams the developer Space recorded in the account
+   * settings. It creates nothing and does not check that the Space exists.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchDeveloperSpace
+   */
+  WatchDeveloperSpace(
+    request: WatchDeveloperSpaceRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchDeveloperSpaceResponse> {
+    const requestMsg = WatchDeveloperSpaceRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SessionResourceServiceDefinition.methods.WatchDeveloperSpace.name,
+      WatchDeveloperSpaceRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchDeveloperSpaceResponse)(result)
   }
 
   /**

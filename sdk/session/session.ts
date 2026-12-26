@@ -43,6 +43,7 @@ import {
   StartNearbyPairingRequest,
   StartNearbyPairingResponse,
   StartTransferRequest,
+  WatchDeveloperSpaceResponse,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
   WatchKeepLinkedCopiesResponse,
@@ -142,6 +143,14 @@ export class Session extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<EnsureDeveloperSpaceResponse> {
     return await this.service.EnsureDeveloperSpace({}, abortSignal)
+  }
+
+  // watchDeveloperSpace streams the developer Space recorded in the account
+  // settings, with an empty id while the account has none. It creates nothing.
+  public watchDeveloperSpace(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchDeveloperSpaceResponse> {
+    return this.service.WatchDeveloperSpace({}, abortSignal)
   }
 
   // watchResourcesList returns a stream of the full spaces list snapshots.

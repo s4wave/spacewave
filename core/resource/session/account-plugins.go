@@ -46,6 +46,27 @@ func (r *SessionResource) SetAccountPlugin(
 // each change until ctx ends. It is the AccountPluginSource of every Space the
 // session mounts.
 func (r *SessionResource) watchAccountPlugins(ctx context.Context, report func(ids []string)) error {
+	var prev []string
+	first := true
+	return r.watchAccountSettings(ctx, func(settings *account_settings.AccountSettings) error {
+		// Report the first list and each different one.
+		ids := settings.GetPluginIds()
+		if !first && slices.Equal(prev, ids) {
+			return nil
+		}
+		report(ids)
+		first, prev = false, ids
+		return nil
+	})
+}
+
+// watchAccountSettings calls report with the account settings and again on each
+// change until ctx ends or report fails. Every value comes from the mounted
+// settings, so the first one is never left over from an earlier watch.
+func (r *SessionResource) watchAccountSettings(
+	ctx context.Context,
+	report func(settings *account_settings.AccountSettings) error,
+) error {
 	// Mount the account settings and access their state.
 	ctx, ctxCancel := context.WithCancel(ctx)
 	defer ctxCancel()
@@ -60,10 +81,9 @@ func (r *SessionResource) watchAccountPlugins(ctx context.Context, report func(i
 	}
 	defer relStateCtr()
 
-	// Report the list whenever it changes.
+	// Decode and report each state.
 	var snap sobject.SharedObjectStateSnapshot
-	var prev []string
-	for first := true; ; first = false {
+	for {
 		snap, err = stateCtr.WaitValueChange(ctx, snap, nil)
 		if err != nil {
 			return err
@@ -72,12 +92,9 @@ func (r *SessionResource) watchAccountPlugins(ctx context.Context, report func(i
 		if err != nil {
 			return err
 		}
-		ids := settings.GetPluginIds()
-		if !first && slices.Equal(prev, ids) {
-			continue
+		if err := report(settings); err != nil {
+			return err
 		}
-		report(ids)
-		prev = ids
 	}
 }
 

@@ -2,10 +2,12 @@ package resource_session_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	resource_session "github.com/s4wave/spacewave/core/resource/session"
@@ -92,6 +94,91 @@ func TestEnsureDeveloperSpace(t *testing.T) {
 	}
 	if n := countSpaces(t, acc); n != 1 {
 		t.Fatalf("expected 1 space, got %d", n)
+	}
+}
+
+// developerSpaceStream collects the responses of WatchDeveloperSpace.
+type developerSpaceStream struct {
+	srpc.Stream
+	// ctx ends the watch.
+	ctx context.Context
+	// ids receives each reported developer Space id.
+	ids chan string
+}
+
+// Context returns the context that ends the watch.
+func (s *developerSpaceStream) Context() context.Context {
+	return s.ctx
+}
+
+// Send reports the developer Space id of one response.
+func (s *developerSpaceStream) Send(resp *s4wave_session.WatchDeveloperSpaceResponse) error {
+	select {
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	case s.ids <- resp.GetDeveloperSpaceId():
+		return nil
+	}
+}
+
+// SendAndClose reports the developer Space id of the last response.
+func (s *developerSpaceStream) SendAndClose(resp *s4wave_session.WatchDeveloperSpaceResponse) error {
+	return s.Send(resp)
+}
+
+// next returns the next reported id.
+func (s *developerSpaceStream) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case <-s.ctx.Done():
+		t.Fatal("no developer space reported")
+		return ""
+	case id := <-s.ids:
+		return id
+	}
+}
+
+// TestWatchDeveloperSpace checks that watching the developer Space creates
+// nothing, ignores a Space that is only named like one, and reports the
+// recorded Space once it exists.
+func TestWatchDeveloperSpace(t *testing.T) {
+	// Bound the test.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// Create a Session whose account has an ordinary Space named Developer.
+	env := setupTestEnv(ctx, t)
+	sessRef, _ := env.createSession(ctx, t)
+	acc := env.accessAccount(ctx, t, sessRef)
+	r := env.buildSessionResource(ctx, t, sessRef)
+	env.createSpaceOnAccount(ctx, t, acc, "Developer")
+
+	// Watch the developer Space until the test ends.
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	strm := &developerSpaceStream{ctx: watchCtx, ids: make(chan string)}
+	done := make(chan error, 1)
+	go func() {
+		done <- r.WatchDeveloperSpace(&s4wave_session.WatchDeveloperSpaceRequest{}, strm)
+	}()
+
+	// The account has no developer Space, and looking creates none.
+	if id := strm.next(t); id != "" {
+		t.Fatalf("expected no developer space, got %q", id)
+	}
+	if n := countSpaces(t, acc); n != 1 {
+		t.Fatalf("expected 1 space, got %d", n)
+	}
+
+	// Creating the developer Space reports it.
+	id := ensureDeveloperSpace(ctx, t, r)
+	if got := strm.next(t); got != id {
+		t.Fatalf("expected developer space %q, got %q", id, got)
+	}
+
+	// The watch ends with its context.
+	watchCancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected the watch to end with its context, got %v", err)
 	}
 }
 

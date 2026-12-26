@@ -114,6 +114,9 @@ type SRPCSessionResourceServiceClient interface {
 	// EnsureDeveloperSpace returns the account's developer Space, creating and
 	// recording it when the account has none.
 	EnsureDeveloperSpace(ctx context.Context, in *EnsureDeveloperSpaceRequest) (*EnsureDeveloperSpaceResponse, error)
+	// WatchDeveloperSpace streams the developer Space recorded in the account
+	// settings. It creates nothing and does not check that the Space exists.
+	WatchDeveloperSpace(ctx context.Context, in *WatchDeveloperSpaceRequest) (SRPCSessionResourceService_WatchDeveloperSpaceClient, error)
 	// SetAccountPlugin adds a plugin to or removes it from the account plugin
 	// list, which loads into every Space the account mounts afterwards.
 	SetAccountPlugin(ctx context.Context, in *SetAccountPluginRequest) (*SetAccountPluginResponse, error)
@@ -812,6 +815,39 @@ func (c *srpcSessionResourceServiceClient) EnsureDeveloperSpace(ctx context.Cont
 	return out, nil
 }
 
+func (c *srpcSessionResourceServiceClient) WatchDeveloperSpace(ctx context.Context, in *WatchDeveloperSpaceRequest) (SRPCSessionResourceService_WatchDeveloperSpaceClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchDeveloperSpace", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSessionResourceService_WatchDeveloperSpaceClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCSessionResourceService_WatchDeveloperSpaceClient interface {
+	srpc.Stream
+	Recv() (*WatchDeveloperSpaceResponse, error)
+	RecvTo(*WatchDeveloperSpaceResponse) error
+}
+
+type srpcSessionResourceService_WatchDeveloperSpaceClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_WatchDeveloperSpaceClient) Recv() (*WatchDeveloperSpaceResponse, error) {
+	m := new(WatchDeveloperSpaceResponse)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSessionResourceService_WatchDeveloperSpaceClient) RecvTo(m *WatchDeveloperSpaceResponse) error {
+	return x.MsgRecv(m)
+}
+
 func (c *srpcSessionResourceServiceClient) SetAccountPlugin(ctx context.Context, in *SetAccountPluginRequest) (*SetAccountPluginResponse, error) {
 	out := new(SetAccountPluginResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "SetAccountPlugin", in, out)
@@ -1310,6 +1346,9 @@ type SRPCSessionResourceServiceServer interface {
 	// EnsureDeveloperSpace returns the account's developer Space, creating and
 	// recording it when the account has none.
 	EnsureDeveloperSpace(context.Context, *EnsureDeveloperSpaceRequest) (*EnsureDeveloperSpaceResponse, error)
+	// WatchDeveloperSpace streams the developer Space recorded in the account
+	// settings. It creates nothing and does not check that the Space exists.
+	WatchDeveloperSpace(*WatchDeveloperSpaceRequest, SRPCSessionResourceService_WatchDeveloperSpaceStream) error
 	// SetAccountPlugin adds a plugin to or removes it from the account plugin
 	// list, which loads into every Space the account mounts afterwards.
 	SetAccountPlugin(context.Context, *SetAccountPluginRequest) (*SetAccountPluginResponse, error)
@@ -1456,6 +1495,7 @@ func (SRPCSessionResourceServiceHandler) GetMethodIDs() []string {
 		"AcceptLocalPairingOffer",
 		"AcceptLocalPairingAnswer",
 		"EnsureDeveloperSpace",
+		"WatchDeveloperSpace",
 		"SetAccountPlugin",
 		"SetPluginApproval",
 		"WatchPluginApprovals",
@@ -1583,6 +1623,8 @@ func (d *SRPCSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_AcceptLocalPairingAnswer(d.impl, strm)
 	case "EnsureDeveloperSpace":
 		return true, d.InvokeMethod_EnsureDeveloperSpace(d.impl, strm)
+	case "WatchDeveloperSpace":
+		return true, d.InvokeMethod_WatchDeveloperSpace(d.impl, strm)
 	case "SetAccountPlugin":
 		return true, d.InvokeMethod_SetAccountPlugin(d.impl, strm)
 	case "SetPluginApproval":
@@ -2160,6 +2202,15 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_EnsureDeveloperSpace(impl 
 		return err
 	}
 	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchDeveloperSpace(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(WatchDeveloperSpaceRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcSessionResourceService_WatchDeveloperSpaceStream{strm}
+	return impl.WatchDeveloperSpace(req, serverStrm)
 }
 
 func (SRPCSessionResourceServiceHandler) InvokeMethod_SetAccountPlugin(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
@@ -2900,6 +2951,29 @@ type SRPCSessionResourceService_EnsureDeveloperSpaceStream interface {
 
 type srpcSessionResourceService_EnsureDeveloperSpaceStream struct {
 	srpc.Stream
+}
+
+type SRPCSessionResourceService_WatchDeveloperSpaceStream interface {
+	srpc.Stream
+	Send(*WatchDeveloperSpaceResponse) error
+	SendAndClose(*WatchDeveloperSpaceResponse) error
+}
+
+type srpcSessionResourceService_WatchDeveloperSpaceStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_WatchDeveloperSpaceStream) Send(m *WatchDeveloperSpaceResponse) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcSessionResourceService_WatchDeveloperSpaceStream) SendAndClose(m *WatchDeveloperSpaceResponse) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
 }
 
 type SRPCSessionResourceService_SetAccountPluginStream interface {

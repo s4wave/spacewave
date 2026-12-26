@@ -343,6 +343,13 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
         ),
         MethodDescriptor(
+            "WatchDeveloperSpace",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse,
+            False,
+            True,
+        ),
+        MethodDescriptor(
             "SetAccountPlugin",
             _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginRequest,
             _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginResponse,
@@ -1482,6 +1489,28 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def watch_developer_space(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "WatchDeveloperSpace",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse()
+                response.ParseFromString(data)
+                yield response
+        finally:
+            await call.aclose()
+
     async def set_account_plugin(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginRequest,
@@ -2213,6 +2242,12 @@ class SessionResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceResponse: ...
+    def watch_developer_space(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse
+    ]: ...
     async def set_account_plugin(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginRequest,
@@ -2899,6 +2934,17 @@ def register_session_resource_service(
         await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "EnsureDeveloperSpace", ensure_developer_space_handler)
+
+    async def watch_developer_space_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest()
+        request.ParseFromString(first)
+        async for response in implementation.watch_developer_space(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "WatchDeveloperSpace", watch_developer_space_handler)
 
     async def set_account_plugin_handler(call: Call) -> None:
         first = await call.receive()

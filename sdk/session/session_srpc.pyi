@@ -250,6 +250,12 @@ class SessionResourceServiceClient:
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceResponse: ...
+    def watch_developer_space(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse
+    ]: ...
     async def set_account_plugin(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginRequest,
@@ -612,6 +618,12 @@ class SessionResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.EnsureDeveloperSpaceResponse: ...
+    def watch_developer_space(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDeveloperSpaceResponse
+    ]: ...
     async def set_account_plugin(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetAccountPluginRequest,

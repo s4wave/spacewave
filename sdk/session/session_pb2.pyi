@@ -1111,6 +1111,16 @@ class EnsureDeveloperSpaceResponse(_message.Message):
     shared_object_id: str
     def __init__(self, shared_object_id: _Optional[str] = ...) -> None: ...
 
+class WatchDeveloperSpaceRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class WatchDeveloperSpaceResponse(_message.Message):
+    __slots__ = ("developer_space_id",)
+    DEVELOPER_SPACE_ID_FIELD_NUMBER: _ClassVar[int]
+    developer_space_id: str
+    def __init__(self, developer_space_id: _Optional[str] = ...) -> None: ...
+
 class SetAccountPluginRequest(_message.Message):
     __slots__ = ("plugin_id", "enabled")
     PLUGIN_ID_FIELD_NUMBER: _ClassVar[int]

@@ -4043,6 +4043,38 @@ func (x *EnsureDeveloperSpaceResponse) GetSharedObjectId() string {
 	return ""
 }
 
+// WatchDeveloperSpaceRequest subscribes to the account's developer Space.
+type WatchDeveloperSpaceRequest struct {
+	unknownFields []byte
+}
+
+func (x *WatchDeveloperSpaceRequest) Reset() {
+	*x = WatchDeveloperSpaceRequest{}
+}
+
+func (*WatchDeveloperSpaceRequest) ProtoMessage() {}
+
+// WatchDeveloperSpaceResponse reports the account's recorded developer Space.
+type WatchDeveloperSpaceResponse struct {
+	unknownFields []byte
+	// DeveloperSpaceId is the SharedObject ID of the recorded developer Space,
+	// empty while the account has none.
+	DeveloperSpaceId string `protobuf:"bytes,1,opt,name=developer_space_id,json=developerSpaceId,proto3" json:"developerSpaceId,omitempty"`
+}
+
+func (x *WatchDeveloperSpaceResponse) Reset() {
+	*x = WatchDeveloperSpaceResponse{}
+}
+
+func (*WatchDeveloperSpaceResponse) ProtoMessage() {}
+
+func (x *WatchDeveloperSpaceResponse) GetDeveloperSpaceId() string {
+	if x != nil {
+		return x.DeveloperSpaceId
+	}
+	return ""
+}
+
 // SetAccountPluginRequest is the request for SetAccountPlugin.
 type SetAccountPluginRequest struct {
 	unknownFields []byte
@@ -7123,6 +7155,37 @@ func (m *EnsureDeveloperSpaceResponse) CloneVT() *EnsureDeveloperSpaceResponse {
 }
 
 func (m *EnsureDeveloperSpaceResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchDeveloperSpaceRequest) CloneVT() *WatchDeveloperSpaceRequest {
+	if m == nil {
+		return (*WatchDeveloperSpaceRequest)(nil)
+	}
+	r := new(WatchDeveloperSpaceRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchDeveloperSpaceRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchDeveloperSpaceResponse) CloneVT() *WatchDeveloperSpaceResponse {
+	if m == nil {
+		return (*WatchDeveloperSpaceResponse)(nil)
+	}
+	r := new(WatchDeveloperSpaceResponse)
+	r.DeveloperSpaceId = m.DeveloperSpaceId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchDeveloperSpaceResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -10392,6 +10455,43 @@ func (this *EnsureDeveloperSpaceResponse) EqualVT(that *EnsureDeveloperSpaceResp
 
 func (this *EnsureDeveloperSpaceResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*EnsureDeveloperSpaceResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchDeveloperSpaceRequest) EqualVT(that *WatchDeveloperSpaceRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchDeveloperSpaceRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchDeveloperSpaceRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchDeveloperSpaceResponse) EqualVT(that *WatchDeveloperSpaceResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.DeveloperSpaceId != that.DeveloperSpaceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchDeveloperSpaceResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchDeveloperSpaceResponse)
 	if !ok {
 		return false
 	}
@@ -17691,6 +17791,78 @@ func (x *EnsureDeveloperSpaceResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchDeveloperSpaceRequest message to JSON.
+func (x *WatchDeveloperSpaceRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchDeveloperSpaceRequest to JSON.
+func (x *WatchDeveloperSpaceRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchDeveloperSpaceRequest message from JSON.
+func (x *WatchDeveloperSpaceRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchDeveloperSpaceRequest from JSON.
+func (x *WatchDeveloperSpaceRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchDeveloperSpaceResponse message to JSON.
+func (x *WatchDeveloperSpaceResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.DeveloperSpaceId != "" || s.HasField("developerSpaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("developerSpaceId")
+		s.WriteString(x.DeveloperSpaceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchDeveloperSpaceResponse to JSON.
+func (x *WatchDeveloperSpaceResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchDeveloperSpaceResponse message from JSON.
+func (x *WatchDeveloperSpaceResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "developer_space_id", "developerSpaceId":
+			s.AddField("developer_space_id")
+			x.DeveloperSpaceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchDeveloperSpaceResponse from JSON.
+func (x *WatchDeveloperSpaceResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SetAccountPluginRequest message to JSON.
 func (x *SetAccountPluginRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -24764,6 +24936,75 @@ func (m *EnsureDeveloperSpaceResponse) MarshalToSizedBufferVT(dAtA []byte) (int,
 	return len(dAtA) - i, nil
 }
 
+func (m *WatchDeveloperSpaceRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchDeveloperSpaceRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchDeveloperSpaceRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchDeveloperSpaceResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchDeveloperSpaceResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchDeveloperSpaceResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.DeveloperSpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeveloperSpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SetAccountPluginRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -28111,6 +28352,27 @@ func (m *EnsureDeveloperSpaceResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *WatchDeveloperSpaceRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchDeveloperSpaceResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeveloperSpaceId)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *SetAccountPluginRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -31231,6 +31493,36 @@ func (x *EnsureDeveloperSpaceResponse) MarshalProtoText() string {
 }
 
 func (x *EnsureDeveloperSpaceResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchDeveloperSpaceRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WatchDeveloperSpaceRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "WatchDeveloperSpaceRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchDeveloperSpaceRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchDeveloperSpaceResponse) MarshalProtoText() string {
+	if x == nil {
+		return "WatchDeveloperSpaceResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchDeveloperSpaceResponse")
+	if x.DeveloperSpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "developer_space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.DeveloperSpaceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchDeveloperSpaceResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -39226,6 +39518,102 @@ func (m *EnsureDeveloperSpaceResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SharedObjectId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchDeveloperSpaceRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchDeveloperSpaceRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchDeveloperSpaceRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchDeveloperSpaceResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchDeveloperSpaceResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchDeveloperSpaceResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeveloperSpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeveloperSpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

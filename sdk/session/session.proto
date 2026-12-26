@@ -76,6 +76,9 @@ service SessionResourceService {
   // EnsureDeveloperSpace returns the account's developer Space, creating and
   // recording it when the account has none.
   rpc EnsureDeveloperSpace(EnsureDeveloperSpaceRequest) returns (EnsureDeveloperSpaceResponse);
+  // WatchDeveloperSpace streams the developer Space recorded in the account
+  // settings. It creates nothing and does not check that the Space exists.
+  rpc WatchDeveloperSpace(WatchDeveloperSpaceRequest) returns (stream WatchDeveloperSpaceResponse);
   // SetAccountPlugin adds a plugin to or removes it from the account plugin
   // list, which loads into every Space the account mounts afterwards.
   rpc SetAccountPlugin(SetAccountPluginRequest) returns (SetAccountPluginResponse);
@@ -1252,6 +1255,16 @@ message EnsureDeveloperSpaceRequest {}
 message EnsureDeveloperSpaceResponse {
   // SharedObjectId identifies the account's developer Space.
   string shared_object_id = 1;
+}
+
+// WatchDeveloperSpaceRequest subscribes to the account's developer Space.
+message WatchDeveloperSpaceRequest {}
+
+// WatchDeveloperSpaceResponse reports the account's recorded developer Space.
+message WatchDeveloperSpaceResponse {
+  // DeveloperSpaceId is the SharedObject ID of the recorded developer Space,
+  // empty while the account has none.
+  string developer_space_id = 1;
 }
 
 // SetAccountPluginRequest is the request for SetAccountPlugin.

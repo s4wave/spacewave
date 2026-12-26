@@ -3337,6 +3337,38 @@ export const EnsureDeveloperSpaceResponse: MessageType<EnsureDeveloperSpaceRespo
   )
 
 /**
+ * WatchDeveloperSpaceRequest subscribes to the account's developer Space.
+ *
+ * @generated from message s4wave.session.WatchDeveloperSpaceRequest
+ */
+export interface WatchDeveloperSpaceRequest {}
+
+export const WatchDeveloperSpaceRequest: MessageType<WatchDeveloperSpaceRequest> =
+  /* @__PURE__ */ createMessageType<WatchDeveloperSpaceRequest>(
+    's4wave.session.WatchDeveloperSpaceRequest',
+    () => [],
+  )
+
+/**
+ * WatchDeveloperSpaceResponse reports the account's recorded developer Space.
+ *
+ * @generated from message s4wave.session.WatchDeveloperSpaceResponse
+ */
+export interface WatchDeveloperSpaceResponse {
+  /**
+   * DeveloperSpaceId is the SharedObject ID of the recorded developer Space,
+   * empty while the account has none.
+   */
+  developerSpaceId?: string
+}
+
+export const WatchDeveloperSpaceResponse: MessageType<WatchDeveloperSpaceResponse> =
+  /* @__PURE__ */ createMessageType<WatchDeveloperSpaceResponse>(
+    's4wave.session.WatchDeveloperSpaceResponse',
+    () => [[1, 'developer_space_id', 9]],
+  )
+
+/**
  * SetAccountPluginRequest is the request for SetAccountPlugin.
  *
  * @generated from message s4wave.session.SetAccountPluginRequest

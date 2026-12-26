@@ -5373,7 +5373,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "18d5a6bbbd38ff65862e36001657acec1deb2435fd16bc1f950740170d095336",
+          "hash": "07c330ea7b17f14035828c144e058b5bb3a0540e9349e4233b04d8c879a489c3",
           "generatedFiles": [
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
@@ -6128,7 +6128,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "6dff86925d380f72578fee058623546be72ce574bb47ca84827752242172282f",
+          "hash": "cdcbb7db7e088b4248a27cc45752c4c81ebea6397281c258f634f5d8b4790feb",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",

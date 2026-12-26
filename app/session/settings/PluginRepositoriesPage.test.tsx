@@ -5,18 +5,26 @@ import { State } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
 
 import type { PluginRepositoryInventory } from './plugin-repositories.js'
 
+// Watched is the state of one mocked session watch.
+interface Watched {
+  value: object | null
+  last: object | null
+  loading: boolean
+  error: Error | null
+  retry: () => void
+}
+
 const mocks = vi.hoisted(() => ({
   navigateSession: vi.fn(),
-  ensureDeveloperSpace: vi.fn(),
-  spacesList: [
-    {
-      entry: { ref: { providerResourceRef: { id: 'developer' } } },
-      spaceMeta: { name: 'Developer' },
-    },
-  ] as Array<{
-    entry?: { ref?: { providerResourceRef?: { id?: string } } }
-    spaceMeta?: { name?: string }
-  }> | null,
+  // session is the mounted Session. Its watches return their mocked state,
+  // which the mocked useStreamingResource passes through.
+  session: {
+    ensureDeveloperSpace: vi.fn(),
+    watchDeveloperSpace: (): unknown => mocks.recorded,
+    watchResourcesList: (): unknown => mocks.spaces,
+  },
+  recorded: undefined as Watched | undefined,
+  spaces: undefined as Watched | undefined,
   spaceValue: true,
   space: {
     fetchPluginRepository: vi.fn(),
@@ -43,16 +51,14 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/app/system/useSystemStatus.js', () => ({
-  useWatchSpacesList: () => mocks.spacesList,
-}))
-
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
-  useStreamingResource: () => ({
-    value: mocks.watched,
-    loading: false,
-    error: null,
-  }),
+  useStreamingResource: (
+    parent: { value: unknown },
+    watch: (parent: unknown) => unknown,
+  ) =>
+    parent.value === mocks.session
+      ? watch(parent.value)
+      : { value: mocks.watched, loading: false, error: null },
 }))
 
 vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
@@ -65,9 +71,7 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
 
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
-    useContext: () => ({
-      value: { ensureDeveloperSpace: mocks.ensureDeveloperSpace },
-    }),
+    useContext: () => ({ value: mocks.session }),
   },
   useSessionNavigate: () => mocks.navigateSession,
 }))
@@ -83,19 +87,45 @@ const laptop = { key: 'devices/laptop', label: 'Laptop', buildCapable: true }
 const pinned = 'aaaaaaa1111111111111111111111111111111111'
 const newer = 'bbbbbbb2222222222222222222222222222222222'
 
+// loadingWatch is a watch that has not answered yet.
+const loadingWatch: Watched = {
+  value: null,
+  last: null,
+  loading: true,
+  error: null,
+  retry: () => {},
+}
+
+// loaded is a watch that reported value.
+function loaded(value: object): Watched {
+  return { ...loadingWatch, value, loading: false }
+}
+
+// failedWatch is a watch that failed, keeping last.
+function failedWatch(last: object | null, retry: () => void): Watched {
+  const error = new Error('stream closed')
+  return { value: null, last, loading: false, error, retry }
+}
+
+// spacesNamed lists a Space for each id and name.
+function spacesNamed(...spaces: [id: string, name: string][]): Watched {
+  return loaded({
+    spacesList: spaces.map(([id, name]) => ({
+      entry: { ref: { providerResourceRef: { id } } },
+      spaceMeta: { name },
+    })),
+  })
+}
+
 describe('PluginRepositoriesPage', () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks.space)) mock.mockReset()
-    mocks.ensureDeveloperSpace.mockReset()
-    mocks.ensureDeveloperSpace.mockResolvedValue({
+    mocks.session.ensureDeveloperSpace.mockReset()
+    mocks.session.ensureDeveloperSpace.mockResolvedValue({
       sharedObjectId: 'developer',
     })
-    mocks.spacesList = [
-      {
-        entry: { ref: { providerResourceRef: { id: 'developer' } } },
-        spaceMeta: { name: 'Developer' },
-      },
-    ]
+    mocks.recorded = loaded({ developerSpaceId: 'developer' })
+    mocks.spaces = spacesNamed(['developer', 'Renamed by its owner'])
     mocks.spaceValue = true
     mocks.space.fetchPluginRepository.mockResolvedValue({
       taskKey: 'fetch/task',
@@ -298,14 +328,69 @@ describe('PluginRepositoriesPage', () => {
   })
 
   it('does not create a Developer Space on mount and creates only on explicit click', () => {
-    mocks.spacesList = []
+    mocks.recorded = loaded({})
+    mocks.spaces = loaded({})
     mocks.spaceValue = false
     mocks.inventory = undefined
     render(<PluginRepositoriesPage />)
 
-    expect(mocks.ensureDeveloperSpace).not.toHaveBeenCalled()
+    expect(mocks.session.ensureDeveloperSpace).not.toHaveBeenCalled()
     const btn = screen.getByRole('button', { name: 'Create Developer Space' })
     fireEvent.click(btn)
-    expect(mocks.ensureDeveloperSpace).toHaveBeenCalledTimes(1)
+    expect(mocks.session.ensureDeveloperSpace).toHaveBeenCalledTimes(1)
   })
+
+  it('ignores a Space that is only named Developer', () => {
+    mocks.recorded = loaded({})
+    mocks.spaces = spacesNamed(['someone-elses', 'Developer'])
+    render(<PluginRepositoriesPage />)
+    expect(
+      screen.getByRole('button', { name: 'Create Developer Space' }),
+    ).toBeDefined()
+  })
+
+  it('offers setup again when the recorded Space is gone', () => {
+    mocks.spaces = spacesNamed(['another', 'Notes'])
+    render(<PluginRepositoriesPage />)
+    expect(
+      screen.getByRole('button', { name: 'Create Developer Space' }),
+    ).toBeDefined()
+  })
+
+  it.each(['recorded', 'spaces'] as const)(
+    'does not offer setup while the %s watch loads',
+    (watch) => {
+      mocks.recorded = loaded({})
+      mocks.spaces = loaded({})
+      mocks[watch] = loadingWatch
+      mocks.spaceValue = false
+      mocks.inventory = undefined
+      render(<PluginRepositoriesPage />)
+
+      expect(screen.getByText('Opening your Developer Space…')).toBeDefined()
+      expect(
+        screen.queryByRole('button', { name: 'Create Developer Space' }),
+      ).toBe(null)
+    },
+  )
+
+  it.each(['recorded', 'spaces'] as const)(
+    'offers a retry instead of setup when the %s watch fails',
+    (watch) => {
+      const retry = vi.fn()
+      mocks.recorded = loaded({})
+      mocks.spaces = loaded({})
+      mocks[watch] = failedWatch({}, retry)
+      mocks.spaceValue = false
+      mocks.inventory = undefined
+      render(<PluginRepositoriesPage />)
+
+      expect(screen.getByRole('alert').textContent).toContain('stream closed')
+      expect(
+        screen.queryByRole('button', { name: 'Create Developer Space' }),
+      ).toBe(null)
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      expect(retry).toHaveBeenCalledTimes(1)
+    },
+  )
 })
