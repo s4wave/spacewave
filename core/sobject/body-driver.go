@@ -130,6 +130,12 @@ func (d *BodyDriver) Execute(ctx context.Context) error {
 		go d.wakeOnRootWaits(ctx, w)
 	}
 
+	// Step again when a caller wants a checkpoint at once.
+	if c := d.checkpointer; c != nil {
+		_, next := c.rushed()
+		go d.wakeOnRushes(ctx, c, next)
+	}
+
 	// Each step's outcome arms at most one wake: the checkpoint deadline, the
 	// body's wait channel or the retry deadline. The next step's outcome stops
 	// it first, so a stale timer never steps a later state.
@@ -230,6 +236,26 @@ func (d *BodyDriver) wakeOnRootWaits(ctx context.Context, w RootWaiter) {
 			return
 		case <-changed:
 		}
+		select {
+		case d.wake <- errBodyRetry:
+		default:
+		}
+	}
+}
+
+// wakeOnRushes steps the driver again at each CheckpointAtOnce call on c, the
+// next of which closes next, until ctx ends.
+func (d *BodyDriver) wakeOnRushes(ctx context.Context, c *BodyCheckpointer, next <-chan struct{}) {
+	for {
+		// Wait for a call, and watch for the one after it.
+		select {
+		case <-ctx.Done():
+			return
+		case <-next:
+		}
+		_, next = c.rushed()
+
+		// Wake the driver, unless a wake is waiting already.
 		select {
 		case d.wake <- errBodyRetry:
 		default:
@@ -388,16 +414,16 @@ func (d *BodyDriver) checkpoint(ctx context.Context, ev *OrderEvent) error {
 }
 
 // checkpointDue reports whether c owes a checkpoint over ev's stable prefix:
-// MinCheckpointOperations operations or CheckpointBytes are stable, or the
-// first stable one has waited c's deadline. Before the deadline it arms the
-// step's wake for it.
+// MinCheckpointOperations operations or CheckpointBytes are stable, a caller of
+// CheckpointAtOnce waits for any, or the first stable one has waited c's
+// deadline. Before the deadline it arms the step's wake for it.
 func (d *BodyDriver) checkpointDue(c *BodyCheckpointer, ev *OrderEvent) bool {
 	// Nothing is stable above the checkpoint.
 	if ev.Stable == 0 {
 		d.stableSince = time.Time{}
 		return false
 	}
-	if ev.Set.checkpointReady(ev.Order[:ev.Stable]) {
+	if rushed, _ := c.rushed(); rushed || ev.Set.checkpointReady(ev.Order[:ev.Stable]) {
 		return true
 	}
 

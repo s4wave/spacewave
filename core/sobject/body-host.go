@@ -56,6 +56,17 @@ func (h *BodyHost) ClearContext() {
 	h.rc.ClearContext()
 }
 
+// CheckpointAtOnce has the host checkpoint each stable operation without
+// waiting for the deadline until release, across changes of the body, as
+// BodyCheckpointer.CheckpointAtOnce describes. It does nothing on a host that
+// signs nothing.
+func (h *BodyHost) CheckpointAtOnce() (release func()) {
+	if h.checkpointer == nil {
+		return func() {}
+	}
+	return h.checkpointer.CheckpointAtOnce()
+}
+
 // SetBody waits until no body is attached, then claims it for body.
 // stop cancels and joins the driver and voting work while retaining the claim.
 // release stops the body before freeing its claim for the next body.
