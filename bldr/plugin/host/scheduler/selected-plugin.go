@@ -778,11 +778,6 @@ func (t *pluginInstance) settleUnrunningLoad() {
 		if current.GetInitialCapabilityRegistrationState() != plugin.InitialCapabilityRegistrationPending {
 			return current
 		}
-		next := plugin.NewPluginLoadState(current.GetRpcClient(), plugin.InitialCapabilityRegistrationFailed).
-			WithManifestRoot(current.GetManifestRoot())
-		if current.GetStartupBudgetExhausted() {
-			next = next.WithStartupBudgetExhausted()
-		}
-		return next
+		return current.WithRegistration(current.GetRpcClient(), plugin.InitialCapabilityRegistrationFailed)
 	})
 }

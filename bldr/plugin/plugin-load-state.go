@@ -58,6 +58,19 @@ func (s PluginLoadState) WithManifestRoot(root string) PluginLoadState {
 	return s
 }
 
+// WithRegistration returns the state of the same execution with rpcClient and
+// registrationState. It keeps the manifest root and the exhausted startup
+// budget, and drops the startup error of an earlier failure.
+func (s PluginLoadState) WithRegistration(
+	rpcClient srpc.Client,
+	registrationState InitialCapabilityRegistrationState,
+) PluginLoadState {
+	next := NewPluginLoadState(rpcClient, registrationState)
+	next.manifestRoot = s.manifestRoot
+	next.startupBudgetExhausted = s.startupBudgetExhausted
+	return next
+}
+
 // GetInitialCapabilityRegistrationState returns the startup registration state.
 func (s PluginLoadState) GetInitialCapabilityRegistrationState() InitialCapabilityRegistrationState {
 	return s.registrationState

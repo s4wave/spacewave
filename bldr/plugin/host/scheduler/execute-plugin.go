@@ -377,14 +377,7 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 func (t *pluginInstance) beginInitialCapabilityRegistration() {
 	// Reset the load state to the pending registration phase.
 	t.updatePluginLoadState(func(current bldr_plugin.PluginLoadState) bldr_plugin.PluginLoadState {
-		next := bldr_plugin.NewPluginLoadState(
-			nil,
-			bldr_plugin.InitialCapabilityRegistrationPending,
-		)
-		if current.GetStartupBudgetExhausted() {
-			next = next.WithStartupBudgetExhausted()
-		}
-		return next
+		return current.WithRegistration(nil, bldr_plugin.InitialCapabilityRegistrationPending).WithManifestRoot("")
 	})
 }
 
@@ -399,11 +392,7 @@ func (t *pluginInstance) updateRpcClient(client srpc.Client) {
 		if client == nil && registrationState == bldr_plugin.InitialCapabilityRegistrationComplete {
 			registrationState = bldr_plugin.InitialCapabilityRegistrationFailed
 		}
-		next := bldr_plugin.NewPluginLoadState(client, registrationState).WithManifestRoot(current.GetManifestRoot())
-		if current.GetStartupBudgetExhausted() {
-			next = next.WithStartupBudgetExhausted()
-		}
-		return next
+		return current.WithRegistration(client, registrationState)
 	})
 }
 
@@ -424,11 +413,7 @@ func (t *pluginInstance) finishInitialCapabilityRegistration(complete bool) {
 		if complete {
 			registrationState = bldr_plugin.InitialCapabilityRegistrationComplete
 		}
-		next := bldr_plugin.NewPluginLoadState(current.GetRpcClient(), registrationState).WithManifestRoot(current.GetManifestRoot())
-		if current.GetStartupBudgetExhausted() {
-			next = next.WithStartupBudgetExhausted()
-		}
-		return next
+		return current.WithRegistration(current.GetRpcClient(), registrationState)
 	})
 
 	// Stop the startup wait budget once registration completes.
