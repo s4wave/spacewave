@@ -349,41 +349,58 @@ func encodeUnixfsEventCursor(files map[string]string) ([]byte, error) {
 // matchGlob matches a slash-separated relative path against pattern, supporting
 // "**" as a zero-or-more path-segment wildcard alongside path.Match wildcards.
 func matchGlob(pattern, relPath string) bool {
-	// Split pattern and path on slashes and match segment by segment.
-	patSegs := strings.Split(pattern, "/")
-	pathSegs := strings.Split(relPath, "/")
-	return matchGlobSegments(patSegs, pathSegs)
+	// Walk slash-separated segments directly without allocating split slices.
+	return matchGlobRemaining(pattern, true, relPath, true)
 }
 
-// matchGlobSegments recursively matches slash-split pattern and path segments.
-func matchGlobSegments(pat, segs []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
+// nextPathSegment splits the leading slash-separated segment from s.
+func nextPathSegment(s string) (seg, rest string, hasMore bool) {
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		return s[:i], s[i+1:], true
+	}
+	return s, "", false
+}
+
+// matchGlobRemaining recursively matches remaining slash-separated segments.
+func matchGlobRemaining(pat string, hasPat bool, rel string, hasRel bool) bool {
+	for hasPat {
+		patSeg, patRest, patMore := nextPathSegment(pat)
+		if patSeg == "**" {
 			// Collapse consecutive "**" segments and try zero or more path segments.
-			for len(pat) > 1 && pat[1] == "**" {
-				pat = pat[1:]
+			for patMore {
+				nextSeg, nextRest, nextMore := nextPathSegment(patRest)
+				if nextSeg != "**" {
+					break
+				}
+				patRest, patMore = nextRest, nextMore
 			}
-			if len(pat) == 1 {
+			if !patMore {
 				return true
 			}
-			for i := 0; i <= len(segs); i++ {
-				if matchGlobSegments(pat[1:], segs[i:]) {
+			curRel, curHasRel := rel, hasRel
+			for {
+				if matchGlobRemaining(patRest, true, curRel, curHasRel) {
 					return true
 				}
+				if !curHasRel {
+					return false
+				}
+				_, nextRel, nextHasRel := nextPathSegment(curRel)
+				curRel, curHasRel = nextRel, nextHasRel
 			}
+		}
+		if !hasRel {
 			return false
 		}
-		if len(segs) == 0 {
-			return false
-		}
-		ok, err := path.Match(pat[0], segs[0])
+		relSeg, relRest, relMore := nextPathSegment(rel)
+		ok, err := path.Match(patSeg, relSeg)
 		if err != nil || !ok {
 			return false
 		}
-		pat = pat[1:]
-		segs = segs[1:]
+		pat, hasPat = patRest, patMore
+		rel, hasRel = relRest, relMore
 	}
-	return len(segs) == 0
+	return !hasRel
 }
 
 // _ is a type assertion confirming FSHandleResource serves EventSourceService.
