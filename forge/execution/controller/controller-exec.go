@@ -352,11 +352,15 @@ func (c *Controller) processExec(
 	}
 
 	// Compare resolved inputs with the execution snapshot, ignoring peer-local
-	// bucket IDs on WorldObjectSnapshots so multi-peer workers in the same
-	// Space agree on identical object roots and revisions.
+	// bucket IDs so multi-peer workers in the same Space agree on identical
+	// roots and revisions.
+	bucketID, err := c.worldBucketID(ctx)
+	if err != nil {
+		return err
+	}
 	inputValueSet := inputsMap.BuildValueSet()
-	inputSet := normalizeSnapshotBuckets(inputValueSet.GetInputs())
-	exInputSet := normalizeSnapshotBuckets(exState.GetValueSet().GetInputs())
+	inputSet := withoutLocalBuckets(inputValueSet.GetInputs(), bucketID)
+	exInputSet := withoutLocalBuckets(exState.GetValueSet().GetInputs(), bucketID)
 	addedInputs, removedInputs, changedInputs := exInputSet.Compare(inputSet)
 	inputsDirty := len(addedInputs)+len(removedInputs)+len(changedInputs) != 0
 	if inputsDirty {
@@ -443,14 +447,31 @@ func (c *Controller) executeTargetController(
 	return nil
 }
 
-// normalizeSnapshotBuckets returns a shallow copy of vals with peer-local
-// BucketId strings cleared on WorldObjectSnapshot RootRefs so two peers in the
-// same Space compare equal when their object keys, roots, transforms, and
-// revisions match.
-func normalizeSnapshotBuckets(vals []*forge_value.Value) forge_value.ValueSlice {
-	// Clone only values carrying a WorldObjectSnapshot with a non-empty BucketId.
+// worldBucketID returns this peer's ID of the bucket that holds the World, which
+// the Execution's own root names. Costs one object read.
+func (c *Controller) worldBucketID(ctx context.Context) (string, error) {
+	// Find the Execution.
+	obj, err := world.MustGetObject(ctx, c.ws, c.conf.GetObjectKey())
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return "", err
+	}
+
+	// Take the bucket from its root.
+	ref, _, err := obj.GetRootRef(ctx)
+	return ref.GetBucketId(), err
+}
+
+// withoutLocalBuckets returns a shallow copy of vals without peer-local bucket
+// IDs, so two peers in the same Space compare equal when their object keys, roots,
+// transforms, and revisions match. It clears bucketID, the ID of the World's own
+// bucket, which a Task stores no input with, and every ID in a
+// WorldObjectSnapshot. A bucket ref to another bucket keeps its ID.
+func withoutLocalBuckets(vals []*forge_value.Value, bucketID string) forge_value.ValueSlice {
+	// Clone only values that name a bucket to clear.
 	out := make(forge_value.ValueSlice, len(vals))
 	for i, v := range vals {
+		v = v.WithoutBucketID(bucketID)
 		snap := v.GetWorldObjectSnapshot()
 		ref := snap.GetRootRef()
 		if snap == nil || ref == nil || ref.GetBucketId() == "" {
