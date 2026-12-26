@@ -65,14 +65,14 @@ func StartEngine(
 		load = loader.NewExecController(factory, conf)
 	}
 	runs := ccontainer.NewCContainer[*engineRun](nil)
-	_, ref, err := b.AddDirective(ctx, load, trackEngineRuns(runs))
+	loadInst, ref, err := b.AddDirective(ctx, load, trackEngineRuns(runs))
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Wait for its first engine.
 	held, unhold := context.WithCancel(context.Background())
-	started := &EngineReference{bus: b, ref: ref, runs: runs, unhold: unhold}
+	started := &EngineReference{bus: b, conf: conf, load: loadInst, ref: ref, runs: runs, unhold: unhold}
 	eng := NewRefCountEngine(ctx, true, newStartedEngineResolver(held, runs, NewBusEngineResolver(b, engineID)))
 	if _, err := eng.GetSeqno(ctx); err != nil {
 		started.Release()
@@ -85,17 +85,24 @@ func StartEngine(
 type EngineReference struct {
 	// bus runs the controller.
 	bus bus.Bus
-	// ref holds the controller's directive.
+	// conf is the controller's configuration.
+	conf config.Config
+	// load is the controller's directive.
+	load directive.Instance
+	// ref holds load.
 	ref directive.Reference
 	// runs holds the controller's current run, or nil between runs.
 	runs *ccontainer.CContainer[*engineRun]
 	// unhold tells the Engine that ref is released.
 	unhold context.CancelFunc
+	// ended is set by the first Stop or Release.
+	ended atomic.Bool
 }
 
 // Release releases the controller and sends the Engine to its successor. The
 // controller stops after Release returns, once no other reference holds it.
 func (r *EngineReference) Release() {
+	r.ended.Store(true)
 	r.ref.Release()
 	r.unhold()
 }
@@ -110,13 +117,34 @@ func (r *EngineReference) Release() {
 // contexts before it, or a long scan holds it up.
 //
 // A run the loader starts again meanwhile, after one that failed, may outlive
-// Stop. It then ends with the bus, as after a crash.
+// Stop by the time it takes to end.
+//
+// A StartEngine after Stop returned gets a new run. One that begins during Stop
+// may join the load Stop ends, and then wait until its context ends. Stop does
+// nothing after an earlier Stop or Release.
 func (r *EngineReference) Stop() {
+	// End a load once, since a later one may have the same configuration.
+	if r.ended.Swap(true) {
+		return
+	}
+
 	// Remove the running controller before the release, which would end the run
 	// in the background, where nothing here could wait for it.
 	if run := r.runs.GetValue(); run != nil {
 		r.bus.RemoveController(run.ctrl)
 	}
+
+	// Close the directives of the load. The loader never runs a removed
+	// controller again, and the bus releases the inner directive of a load by
+	// configuration in the background, so an equal load that came first would
+	// join it and wait forever.
+	for _, inst := range r.bus.GetDirectives() {
+		exec, ok := inst.GetDirective().(loader.ExecController)
+		if ok && r.conf.EqualsConfig(exec.GetExecControllerConfig()) {
+			inst.Close()
+		}
+	}
+	r.load.Close()
 	r.Release()
 }
 

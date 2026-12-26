@@ -295,3 +295,53 @@ func TestEngineReferenceStopJoinsRun(t *testing.T) {
 	ref.Stop()
 	ref.Release()
 }
+
+// equalEngineConfig is a testEngineConfig the bus recognizes as the same load,
+// as it does an engine's real configuration.
+type equalEngineConfig struct {
+	*testEngineConfig
+}
+
+// EqualsConfig compares the engine IDs.
+func (c *equalEngineConfig) EqualsConfig(other config.Config) bool {
+	o, ok := other.(*equalEngineConfig)
+	return ok && o.GetEngineId() == c.GetEngineId()
+}
+
+// TestStartEngineAfterStop starts an engine again right after Stop, many times.
+// Each start gets a new run. A start that joined the load whose run Stop removed
+// would wait forever, because the loader never runs a removed controller again.
+func TestStartEngineAfterStop(t *testing.T) {
+	// Let the bus construct the controllers from the configuration.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	b, sr, err := core.NewCoreBus(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rounds = 300
+	factory := &testEngineFactory{Factory: boilerplate_controller.NewFactory(b), next: make(chan controller.Controller, rounds)}
+	sr.AddFactory(factory)
+
+	// Start and stop. An earlier reference ends nothing it does not hold.
+	var last *EngineReference
+	for i := range rounds {
+		factory.next <- serveNamed("run", nil)
+		conf := &equalEngineConfig{&testEngineConfig{Config: &boilerplate_controller.Config{ExampleField: "engine"}}}
+		startCtx, startCancel := context.WithTimeout(ctx, 5*time.Second)
+		eng, ref, err := StartEngine(startCtx, b, conf, nil)
+		startCancel()
+		if err != nil {
+			t.Fatalf("start %d: %v", i, err)
+		}
+		if last != nil {
+			last.Stop()
+			last.Release()
+		}
+		if err := AccessEngine(ctx, eng, func(context.Context, Engine) error { return nil }); err != nil {
+			t.Fatalf("use %d: %v", i, err)
+		}
+		ref.Stop()
+		last = ref
+	}
+}
