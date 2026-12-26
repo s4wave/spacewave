@@ -7,6 +7,8 @@ import (
 
 	"github.com/pkg/errors"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
+	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -166,12 +168,53 @@ func (r *SpacewaveSessionResource) revokeSpaceDevice(ctx context.Context, spaceI
 	}
 
 	// Require its Session to be signed out.
-	id := devicePeerID.String()
 	cli, err := r.swAcc.GetSessionClient()
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := cli.ListSessions(ctx)
+	return revokeCloudSpaceDevice(ctx, cloudSOAdapter{swSO}, r.swAcc.GetAccountID(), cli.ListSessions, devicePeerID)
+}
+
+// cloudSpaceRevoker is the cloud SharedObject surface revokeSpaceDevice uses.
+type cloudSpaceRevoker interface {
+	PullLatestState(ctx context.Context) error
+	GetHostState(ctx context.Context) (*sobject.SOState, error)
+	ReadConfigLineage(ctx context.Context, chainHash []byte) ([]*sobject.SOConfigChange, error)
+	RemoveParticipant(ctx context.Context, targetPeerIDStr string) (bool, error)
+}
+
+type cloudSOAdapter struct {
+	swSO *provider_spacewave.SharedObject
+}
+
+func (a cloudSOAdapter) PullLatestState(ctx context.Context) error {
+	return a.swSO.PullLatestState(ctx)
+}
+
+func (a cloudSOAdapter) GetHostState(ctx context.Context) (*sobject.SOState, error) {
+	return a.swSO.GetSOHost().GetHostState(ctx)
+}
+
+func (a cloudSOAdapter) ReadConfigLineage(ctx context.Context, chainHash []byte) ([]*sobject.SOConfigChange, error) {
+	return a.swSO.GetSOHost().ReadConfigLineage(ctx, chainHash)
+}
+
+func (a cloudSOAdapter) RemoveParticipant(ctx context.Context, targetPeerIDStr string) (bool, error) {
+	return a.swSO.RemoveParticipant(ctx, targetPeerIDStr)
+}
+
+// revokeCloudSpaceDevice checks cloud session membership, pulls the Space
+// config, refuses foreign participants, and removes an owned Device peer.
+func revokeCloudSpaceDevice(
+	ctx context.Context,
+	so cloudSpaceRevoker,
+	accountID string,
+	listSessions func(context.Context) ([]*api.AccountSessionInfo, error),
+	devicePeerID peer.ID,
+) (*provider_local.RevokedDevice, error) {
+	// Require its Session to be signed out.
+	id := devicePeerID.String()
+	sessions, err := listSessions(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "list account sessions")
 	}
@@ -183,33 +226,33 @@ func (r *SpacewaveSessionResource) revokeSpaceDevice(ctx context.Context, spaceI
 
 	// Refuse a participant that never was a Session of this account. The mount
 	// may hold an older state than the cloud, so pull before judging.
-	if err := swSO.PullLatestState(ctx); err != nil {
+	if err := so.PullLatestState(ctx); err != nil {
 		return nil, err
 	}
-	state, err := swSO.GetSOHost().GetHostState(ctx)
+	state, err := so.GetHostState(ctx)
 	if err != nil {
 		return nil, err
 	}
-	participates, own := findAccountPeer(state.GetConfig(), id, r.swAcc.GetAccountID())
+	participates, own := findAccountPeer(state.GetConfig(), id, accountID)
 	if participates && !own {
 		return nil, errors.New("the Device is not a session of this account: remove the member instead")
 	}
 
 	// Remove it from the Space.
 	if participates {
-		if _, err := swSO.RemoveParticipant(ctx, id); err != nil {
+		if _, err := so.RemoveParticipant(ctx, id); err != nil {
 			return nil, err
 		}
 		return &provider_local.RevokedDevice{PeerIDs: []string{id}, Approved: true}, nil
 	}
 
 	// Signing out may have removed it already. The lineage shows whose it was.
-	lineage, err := swSO.GetSOHost().ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
+	lineage, err := so.ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
 	if err != nil {
 		return nil, errors.Wrap(err, "read config lineage")
 	}
 	approved := slices.ContainsFunc(lineage, func(change *sobject.SOConfigChange) bool {
-		_, own := findAccountPeer(change.GetConfig(), id, r.swAcc.GetAccountID())
+		_, own := findAccountPeer(change.GetConfig(), id, accountID)
 		return own
 	})
 	return &provider_local.RevokedDevice{PeerIDs: []string{id}, Approved: approved}, nil
