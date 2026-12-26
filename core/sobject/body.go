@@ -68,6 +68,10 @@ type OrderedOperation struct {
 	// Data is the operation's decoded data, or nil when it applies nothing: an
 	// acknowledgment, or an operation every member refuses.
 	Data []byte
+	// BodyKey is the body key of the key epoch that sealed Data, as GetBodyKey
+	// returns it, or nil when Data is nil. A participant removed before the
+	// epoch cannot compute it.
+	BodyKey []byte
 	// Refused is the reason every member refuses the operation before its body
 	// sees it, such as an author the config removed or an equivocation, or
 	// empty. The body applies nothing for it and returns it as the outcome.

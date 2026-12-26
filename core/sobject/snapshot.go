@@ -52,6 +52,16 @@ type SharedObjectStateSnapshot interface {
 	// the epoch the operation specifies. Returns ErrKeyEpochUnavailable
 	// when the local peer holds no grant for that epoch.
 	DecodeOperation(ctx context.Context, inner *SOOperationInner) ([]byte, error)
+
+	// GetKeyEpoch returns the number of the current key epoch, which seals new
+	// operations, or zero before the first epoch.
+	GetKeyEpoch(ctx context.Context) (uint64, error)
+
+	// GetBodyKey returns the key a body derives its own keys from in one key
+	// epoch. Every member with a grant for the epoch gets the same key, and
+	// nobody else can compute it. Callers must not modify it. It returns the
+	// errors of DecodeOperation for an epoch the local peer cannot open.
+	GetBodyKey(ctx context.Context, epoch uint64) ([]byte, error)
 }
 
 // watchStates calls fn with each state of so and its config as they change,

@@ -70,6 +70,14 @@ func (ev *OrderEvent) Operation(ctx context.Context, i int) (*OrderedOperation, 
 		return nil, err
 	}
 	op.Author, op.Data, op.Refused = author, data, reason
+	if reason != "" {
+		return op, nil
+	}
+
+	// Derive the key of the epoch that sealed the data, which decoded it.
+	if op.BodyKey, err = ev.Snapshot.GetBodyKey(ctx, inner.GetKeyEpoch()); err != nil {
+		return nil, err
+	}
 	return op, nil
 }
 

@@ -396,6 +396,16 @@ func (s *cdnStateSnapshot) DecodeOperation(_ context.Context, _ *sobject.SOOpera
 	return nil, ErrCdnReadOnly
 }
 
+// GetKeyEpoch returns zero because CDN Spaces hold no key epochs.
+func (s *cdnStateSnapshot) GetKeyEpoch(context.Context) (uint64, error) {
+	return 0, nil
+}
+
+// GetBodyKey is not available because CDN Spaces hold no key epochs.
+func (s *cdnStateSnapshot) GetBodyKey(context.Context, uint64) ([]byte, error) {
+	return nil, ErrCdnReadOnly
+}
+
 // _ is a type assertion
 var (
 	_ sobject.SharedObject               = (*CdnSharedObject)(nil)

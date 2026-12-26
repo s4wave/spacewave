@@ -3,11 +3,14 @@ package sobject
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"sync"
 
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	"github.com/s4wave/spacewave/db/util/blockenc"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
@@ -146,6 +149,8 @@ type SOStateParticipantHandle struct {
 	mtx sync.Mutex
 	// transformers caches the transformer of each decoded key epoch.
 	transformers map[uint64]*block_transform.Transformer
+	// bodyKeys caches the body key of each decoded key epoch.
+	bodyKeys map[uint64][]byte
 	// opSet caches the verified operation set, or is nil.
 	opSet *SOOperationSet
 }
@@ -170,6 +175,7 @@ func NewSOStateParticipantHandle(
 		verifier:       NewSOOperationVerifier(sharedObjectID),
 		keyring:        NewSOGrantKeyring(sharedObjectID),
 		transformers:   make(map[uint64]*block_transform.Transformer),
+		bodyKeys:       make(map[uint64][]byte),
 	}
 }
 
@@ -323,6 +329,54 @@ func (s *SOStateParticipantHandle) GetTransformer(context.Context) (*block_trans
 		return nil, ErrCannotDecode
 	}
 	return s.epochTransformer(current.GetEpoch())
+}
+
+// GetKeyEpoch returns the number of the current key epoch.
+func (s *SOStateParticipantHandle) GetKeyEpoch(context.Context) (uint64, error) {
+	return s.state.CurrentKeyEpoch().GetEpoch(), nil
+}
+
+// bodyKeyContext labels the derivation of a body key.
+const bodyKeyContext = "spacewave/sobject body key of a key epoch 2026-12-26 sha256 v1."
+
+// GetBodyKey derives the body key of one key epoch from the epoch's transform
+// config, which only the epoch's grants carry. The derivation covers the shared
+// object's ID and the epoch number, so no two shared objects or epochs share a
+// body key even when one grants the key of another.
+func (s *SOStateParticipantHandle) GetBodyKey(_ context.Context, epoch uint64) ([]byte, error) {
+	// Reuse a key already derived for the epoch.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if key, ok := s.bodyKeys[epoch]; ok {
+		return key, nil
+	}
+
+	// Decrypt the local peer's grant for the epoch.
+	conf, err := s.epochTransformConf(epoch)
+	if err != nil {
+		return nil, err
+	}
+	if conf.GetEmpty() {
+		return nil, errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, ErrEmptyTransformConfig)
+	}
+	secret, err := conf.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+	defer scrub.Scrub(secret)
+
+	// Frame the ID and the number before the secret.
+	material := binary.BigEndian.AppendUint64(nil, uint64(len(s.sharedObjectID)))
+	material = append(material, s.sharedObjectID...)
+	material = binary.BigEndian.AppendUint64(material, epoch)
+	material = append(material, secret...)
+	defer scrub.Scrub(material)
+
+	// Derive the key and keep it.
+	key := make([]byte, 32)
+	blockenc.DeriveKeySHA256(bodyKeyContext, material, key)
+	s.bodyKeys[epoch] = key
+	return key, nil
 }
 
 // epochTransformer returns the transformer of one key epoch from the local
