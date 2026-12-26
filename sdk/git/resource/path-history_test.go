@@ -3,6 +3,7 @@ package resource_git
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +120,84 @@ func TestLogOfPath(t *testing.T) {
 	cancel()
 	if _, _, err := log(ctx, &s4wave_git.LogRequest{Path: "cake.md"}); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled log: %v", err)
+	}
+}
+
+// TestLogOfShallowClone checks that a log and a patch take the oldest commit of
+// a shallow clone as a first commit, and that a parent missing anywhere else is
+// still an error.
+func TestLogOfShallowClone(t *testing.T) {
+	// Commit a recipe and a note, then edit each.
+	fs := memfs.New()
+	store := memory.NewStorage()
+	repo, err := git.Init(store, git.WithWorkTree(fs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hashes []plumbing.Hash
+	for i, edit := range [][2]string{{"soup.md", "Serves four."}, {"notes", "Buy rye."}, {"soup.md", "Serves six."}, {"notes", "Buy flour."}} {
+		if err := util.WriteFile(fs, edit[0], []byte(edit[1]+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wt.Add(edit[0]); err != nil {
+			t.Fatal(err)
+		}
+		hash, err := wt.Commit(edit[1], &git.CommitOptions{
+			Author: &object.Signature{Name: "Test", Email: "test@example.com", When: time.Unix(int64(i+1), 0)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes = append(hashes, hash)
+	}
+
+	// Leave out the first commit, as a clone three commits deep does.
+	delete(store.Objects, hashes[0])
+	delete(store.Commits, hashes[0])
+	if _, err := readLog(t.Context(), repo, &s4wave_git.LogRequest{Path: "soup.md"}); !errors.Is(err, plumbing.ErrObjectNotFound) {
+		t.Fatalf("damaged history: %v, want a missing object", err)
+	}
+	if _, err := diffRefs(t.Context(), repo, hashes[1].String(), ""); !errors.Is(err, plumbing.ErrObjectNotFound) {
+		t.Fatalf("patch in a damaged history: %v, want a missing object", err)
+	}
+	if err := store.SetShallow([]plumbing.Hash{hashes[1]}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The oldest commit kept is listed for each path it holds, as git lists it.
+	for name, tc := range map[string]struct {
+		req  *s4wave_git.LogRequest
+		want []string
+	}{
+		"path from before the clone": {&s4wave_git.LogRequest{Path: "soup.md"}, []string{"Serves six.", "Buy rye."}},
+		"path of the oldest commit":  {&s4wave_git.LogRequest{Path: "notes"}, []string{"Buy flour.", "Buy rye."}},
+		"a path nobody added":        {&s4wave_git.LogRequest{Path: "cake.md"}, nil},
+		"every commit":               {&s4wave_git.LogRequest{}, []string{"Buy flour.", "Serves six.", "Buy rye."}},
+		"since the oldest commit":    {&s4wave_git.LogRequest{SinceRef: hashes[1].String()}, []string{"Buy flour.", "Serves six."}},
+	} {
+		resp, err := readLog(t.Context(), repo, tc.req)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got []string
+		for _, c := range resp.GetCommits() {
+			got = append(got, c.GetMessage())
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+
+	// Its patch adds everything it holds.
+	patch, err := diffRefs(t.Context(), repo, hashes[1].String(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := patch.String(); !strings.Contains(text, "+Buy rye.") || !strings.Contains(text, "+Serves four.") {
+		t.Errorf("patch of the oldest commit: %q", text)
 	}
 }

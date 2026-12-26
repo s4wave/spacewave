@@ -356,6 +356,12 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 		return nil, err
 	}
 
+	// End every walk where a shallow clone's history does.
+	missing, err := shallowParents(repo)
+	if err != nil {
+		return nil, err
+	}
+
 	// Build exclusion set from since_ref ancestors.
 	var excludeSet map[plumbing.Hash]struct{}
 	if sinceRef := req.GetSinceRef(); sinceRef != "" {
@@ -364,10 +370,11 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 			return nil, errors.Wrap(err, "resolve since_ref")
 		}
 		excludeSet = make(map[plumbing.Hash]struct{})
-		sinceIter, err := repo.Log(&git.LogOptions{From: sinceHash})
+		sinceCommit, err := repo.CommitObject(sinceHash)
 		if err != nil {
 			return nil, errors.Wrap(err, "log since_ref")
 		}
+		sinceIter := object.NewCommitIterCTime(sinceCommit, missing, nil)
 		for {
 			c, err := sinceIter.Next()
 			if err == io.EOF {
@@ -381,16 +388,16 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 	}
 
 	// Open the commit iterator at the requested revision, newest commit first.
-	// The default order lists a merged branch after the older commits it is
-	// based on.
-	iter, err := repo.Log(&git.LogOptions{From: commitHash, Order: git.LogOrderCommitterTime})
+	// Another order lists a merged branch after the older commits it is based on.
+	start, err := repo.CommitObject(commitHash)
 	if err != nil {
 		return nil, errors.Wrap(err, "log")
 	}
+	iter := object.NewCommitIterCTime(start, missing, nil)
 
 	// Collect a page of commits after exclusions and the requested offset.
 	resp := &s4wave_git.LogResponse{}
-	history := newPathHistory(repo, req.GetPath())
+	history := newPathHistory(repo, req.GetPath(), missing)
 	var skipped, collected uint32
 	for {
 		// Stop when the caller left. A path that rarely changes can take the
@@ -552,7 +559,7 @@ func (r *GitRepoResource) GetDiffPatch(ctx context.Context, req *s4wave_git.GetD
 
 // diffRefs returns the patch from refA to refB. Without refB, it returns what
 // the commit at refA changed: the patch from its first parent, or from an empty
-// tree when it has none.
+// tree when it has none or a shallow clone left it out.
 func diffRefs(ctx context.Context, repo *git.Repository, refA, refB string) (*object.Patch, error) {
 	// Resolve the first revision.
 	commitA, err := resolveRefToCommitObject(repo, refA)
@@ -570,11 +577,18 @@ func diffRefs(ctx context.Context, repo *git.Repository, refA, refB string) (*ob
 			return nil, errors.Wrap(err, "resolve ref_b")
 		}
 	case len(commitA.ParentHashes) > 0:
+		to = commitA
+		missing, err := shallowParents(repo)
+		if err != nil {
+			return nil, err
+		}
+		if missing[commitA.ParentHashes[0]] {
+			break
+		}
 		from, err = repo.CommitObject(commitA.ParentHashes[0])
 		if err != nil {
 			return nil, errors.Wrap(err, "parent commit")
 		}
-		to = commitA
 	default:
 		to = commitA
 	}

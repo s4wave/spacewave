@@ -21,14 +21,50 @@ type pathHistory struct {
 	repo *git.Repository
 	// names are the path's segments. Every commit changes an empty path.
 	names []string
+	// missing are the parents a shallow clone left out, as shallowParents
+	// returns them. A commit has no other version there to compare with.
+	missing map[plumbing.Hash]bool
 	// versions holds what each commit read so far has at the path, since a log
 	// reads most commits twice: as a parent, then as itself.
 	versions map[plumbing.Hash]pathVersion
 }
 
-// newPathHistory follows path, relative to the root of repo.
-func newPathHistory(repo *git.Repository, path string) *pathHistory {
-	h := &pathHistory{repo: repo, versions: make(map[plumbing.Hash]pathVersion)}
+// shallowParents returns the parents where a shallow clone's history ends: those
+// of its shallow commits that repo does not hold. A missing parent of any other
+// commit is not among them, since that repository is damaged.
+func shallowParents(repo *git.Repository) (map[plumbing.Hash]bool, error) {
+	// List the shallow commits, of which a whole clone has none.
+	shallow, err := repo.Storer.Shallow()
+	if err != nil {
+		return nil, errors.Wrap(err, "read shallow commits")
+	}
+
+	// Collect the parents left out. A pruned commit can stay on the list.
+	missing := make(map[plumbing.Hash]bool)
+	for _, hash := range shallow {
+		commit, err := repo.CommitObject(hash)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, errors.Wrapf(err, "read shallow commit %s", hash)
+		}
+		for _, parent := range commit.ParentHashes {
+			err := repo.Storer.HasEncodedObject(parent)
+			if errors.Is(err, plumbing.ErrObjectNotFound) {
+				missing[parent] = true
+			} else if err != nil {
+				return nil, errors.Wrapf(err, "find parent %s", parent)
+			}
+		}
+	}
+	return missing, nil
+}
+
+// newPathHistory follows path, relative to the root of repo, up to the missing
+// parents of a shallow clone.
+func newPathHistory(repo *git.Repository, path string, missing map[plumbing.Hash]bool) *pathHistory {
+	h := &pathHistory{repo: repo, missing: missing, versions: make(map[plumbing.Hash]pathVersion)}
 	if path = strings.Trim(path, "/"); path != "" {
 		h.names = strings.Split(path, "/")
 	}
@@ -44,17 +80,17 @@ func (h *pathHistory) changedBy(commit *object.Commit) (bool, error) {
 		return true, nil
 	}
 
-	// A first commit changed the path if it has it.
+	// Look for the same version in a parent.
 	version, err := h.versionIn(commit)
 	if err != nil {
 		return false, err
 	}
-	if len(commit.ParentHashes) == 0 {
-		return version != pathVersion{}, nil
-	}
-
-	// Look for the same version in a parent.
+	first := true
 	for _, hash := range commit.ParentHashes {
+		if h.missing[hash] {
+			continue
+		}
+		first = false
 		held, ok := h.versions[hash]
 		if !ok {
 			parent, err := h.repo.CommitObject(hash)
@@ -69,7 +105,10 @@ func (h *pathHistory) changedBy(commit *object.Commit) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, nil
+
+	// A first commit, or one where a shallow clone's history starts, changed the
+	// path if it has it.
+	return !first || version != pathVersion{}, nil
 }
 
 // versionIn returns what commit holds at the path.
