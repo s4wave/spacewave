@@ -200,7 +200,7 @@ type node struct {
 
 // flush is one pack and the proofs it makes durable.
 type flush struct {
-	// batch is the pack's blocks, empty when only proofs remain.
+	// batch is the pack's blocks, empty when the flush carries only proofs.
 	batch []*block.PutBatchEntry
 	// bytes is the size of batch.
 	bytes int
@@ -239,7 +239,8 @@ func (c *copier) run(ctx context.Context) (*Result, error) {
 		flushed <- err
 	}()
 
-	// Walk, then hand over the rest. A pack smaller than full goes only here.
+	// Walk, then hand over the rest. A pack smaller than full goes only here
+	// and where maxWaitingProofs proofs wait.
 	// A stopped walk still writes the blocks it read; the proofs waiting on
 	// unread blocks stay unreleased.
 	err := c.walk(walkCtx)
@@ -456,8 +457,24 @@ func (c *copier) handle(ctx context.Context, res readResult) error {
 	}
 
 	// Follow the refs.
-	return c.expand(ctx, res.node, res.stored.Refs, res.kids)
+	if err := c.expand(ctx, res.node, res.stored.Refs, res.kids); err != nil {
+		return err
+	}
+
+	// Commit the proofs when many wait and no pack has filled to carry them.
+	if len(c.proofs) >= maxWaitingProofs {
+		c.flushes <- c.takeFlush()
+	}
+	return nil
 }
+
+// maxWaitingProofs is the most released proofs a copy holds before it commits
+// them with whatever blocks the batch has. A walk over blocks the target holds
+// but has no proof of writes nothing, so no full pack would carry its proofs,
+// and they would grow with the graph. A walk that writes makes about one proof
+// per block and fills its packs first. Each such commit may write one pack
+// smaller than full. Tests lower it.
+var maxWaitingProofs = 1 << 18
 
 // addEntry appends a block of size pack bytes to the batch, first sending the
 // batch when the block would overfill it.
