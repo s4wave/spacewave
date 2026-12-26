@@ -16,8 +16,8 @@ github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be h1:9AeTilPcZAjCFI
 github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be/go.mod h1:ySMOLuWl6zY27l47sB3qLNK6tF2fkHG55UZxx8oIVo4=
 github.com/aperturerobotics/abseil-cpp v0.0.0-20261211001350-20e444ee7b52 h1:1HHZNgGlznACn0zuTzWbts8dUWtlLoOaVVl6OIqnPhg=
 github.com/aperturerobotics/abseil-cpp v0.0.0-20261211001350-20e444ee7b52/go.mod h1:lNSJTKECIUFAnfeSqy01kXYTYe1BHubW7198jNX3nEw=
-github.com/aperturerobotics/bbolt v0.0.0-20261225063208-90cf25ce6f0d h1:7J15peSMInCB3xTc+bbjunRnHHhkTH0HiBf3dBdKGeg=
-github.com/aperturerobotics/bbolt v0.0.0-20261225063208-90cf25ce6f0d/go.mod h1:VL6V11Ng8RqywELkyPk8gbwwZIlO/ODtQEAEsXwlj0s=
+github.com/aperturerobotics/bbolt v0.0.0-20261226130815-ffe075ad7677 h1:mNR4AUCIBdyjc7AQyxSoVpynzwPbgKQAYdWMT5gARbU=
+github.com/aperturerobotics/bbolt v0.0.0-20261226130815-ffe075ad7677/go.mod h1:VL6V11Ng8RqywELkyPk8gbwwZIlO/ODtQEAEsXwlj0s=
 github.com/aperturerobotics/bldr-saucer v0.4.4 h1:kQvjAAQcdydvX2EYWipQW1vOBUe88F/27WaVU7mKRoE=
 github.com/aperturerobotics/bldr-saucer v0.4.4/go.mod h1:yH40259UVahR/9DU9c+Sg0+HGm5OtTWHV7CeEzneVho=
 github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8 h1:tGlw8CPklrzjAvJxn+7mq02As2imqsLXykoLt1rojOQ=
@@ -56,8 +56,9 @@ github.com/aperturerobotics/go-protoc-gen-prost v0.0.0-20261024221648-a1c7ae9a2b
 github.com/aperturerobotics/go-protoc-gen-prost v0.0.0-20261024221648-a1c7ae9a2bb8/go.mod h1:jn5llkO++BkugGLuh/HvMrhE24IxEpBKIOWLJIsAHYY=
 github.com/aperturerobotics/go-protoc-wasi v0.0.0-20261024220153-869f5fcfca4f h1:icwQF8DvV+4Ukx1qNV13qHh4MPp0uwxXfHKeq4/4o2w=
 github.com/aperturerobotics/go-protoc-wasi v0.0.0-20261024220153-869f5fcfca4f/go.mod h1:3k7wTjxSwA+JWzZps1phj5dBP3paYUZ/0f2Zg56as54=
-github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c h1:SLl7l6xDG1X0TOBCZZlDNZrWemhFZ/ZHoAQwTB812zg=
 github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c/go.mod h1:9KnSGuqxSXbdB/Oi0I6vvfPLkclfJwMGAQaDDGVgGow=
+github.com/aperturerobotics/go-websocket v1.8.15-0.20261226105306-59729fb15226 h1:NpIiDAxwZ0ryh2q1qR+kmsu6tJBgaFIbOX5bAoF1IOE=
+github.com/aperturerobotics/go-websocket v1.8.15-0.20261226105306-59729fb15226/go.mod h1:9KnSGuqxSXbdB/Oi0I6vvfPLkclfJwMGAQaDDGVgGow=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2 h1:BdhepEr6T5w6KrvDCJXWRXIkt66Ld1dHxGV4RTdovR8=
 github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2/go.mod h1:rermUVAqgbyHwou/ivIKCOfSep66zSswQrRzTZ8GSBI=
 github.com/aperturerobotics/isojs v0.0.0-20261226094726-7c2f5223f314 h1:6yK8yatEr/4sdb63tyZj/NnbzVjCDrzWSBPR8GnTtyY=
@@ -82,8 +83,8 @@ github.com/aperturerobotics/protobuf-go-lite v0.20.0 h1:gcv2ETkYRXJg58UILj/pMN+1
 github.com/aperturerobotics/protobuf-go-lite v0.20.0/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c h1:32+9phqiA+X/w4YAT3sP8DyhfP81mo3k6v/RI/t1qGk=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c/go.mod h1:L9/rUdjzzI9mMWKJcbh7T8LSQ43JKwrxYv4I2i2YsY4=
-github.com/aperturerobotics/starpc v0.52.7-0.20261224232413-09a6e735cdc2 h1:vW0t84pbJfI+VaLdkUb3YXl4C5ccvK10K6ELLCWOahI=
-github.com/aperturerobotics/starpc v0.52.7-0.20261224232413-09a6e735cdc2/go.mod h1:Qu7SV38/aKPQjX42WjokcHXUB/7hK5jAVr1JvP9qcB0=
+github.com/aperturerobotics/starpc v0.52.7-0.20261226105832-525f9602580d h1:a6kwCncnlqoaUmrTYrce0AY9nPTQSThPr2m2C39W7hw=
+github.com/aperturerobotics/starpc v0.52.7-0.20261226105832-525f9602580d/go.mod h1:Qu7SV38/aKPQjX42WjokcHXUB/7hK5jAVr1JvP9qcB0=
 github.com/aperturerobotics/util v1.34.10-0.20261225020620-70e9dd8b1a5f h1:D6ffWkDzAtgx7KfvMR/835Udga1gNS7RL8Aql2X7IzE=
 github.com/aperturerobotics/util v1.34.10-0.20261225020620-70e9dd8b1a5f/go.mod h1:3nY8F3+LX2aVEeAHM+7AgZkdlp9JIGRFKz48Z84c7R0=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=

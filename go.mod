@@ -26,7 +26,7 @@ require (
 	filippo.io/age v1.3.2
 	filippo.io/edwards25519 v1.2.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/aperturerobotics/bbolt v0.0.0-20261225063208-90cf25ce6f0d // master
+	github.com/aperturerobotics/bbolt v0.0.0-20261226130815-ffe075ad7677 // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
 	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8
 	github.com/aperturerobotics/cli v1.2.0 // latest
@@ -40,12 +40,12 @@ require (
 	github.com/aperturerobotics/go-kvfile v0.10.1-0.20261223094147-646fce19a3ba // master
 	github.com/aperturerobotics/go-multiaddr v0.17.1-0.20260514224402-c193991c3ce5
 	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
-	github.com/aperturerobotics/go-websocket v1.8.15-0.20261024221652-c1205734f50c
+	github.com/aperturerobotics/go-websocket v1.8.15-0.20261226105306-59729fb15226
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
 	github.com/aperturerobotics/isojs v0.0.0-20261226094726-7c2f5223f314
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
-	github.com/aperturerobotics/starpc v0.52.7-0.20261224232413-09a6e735cdc2 // master
+	github.com/aperturerobotics/starpc v0.52.7-0.20261226105832-525f9602580d // master
 	github.com/aperturerobotics/util v1.34.10-0.20261225020620-70e9dd8b1a5f // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
