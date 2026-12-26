@@ -138,12 +138,15 @@ func hasContentType(headers map[string]string) bool {
 // SetHeaders copies headers from a map to a http.Header.
 func SetHeaders(headerMap map[string]string, setTo http.Header) {
 	for k, v := range headerMap {
-		vals := strings.Split(v, ",")
-		for i := range vals {
-			vals[i] = strings.TrimSpace(vals[i])
-			if len(vals[i]) != 0 {
-				setTo.Add(k, vals[i])
+		for rem := v; rem != ""; {
+			val, rest, found := strings.Cut(rem, ",")
+			if trimmed := strings.TrimSpace(val); len(trimmed) != 0 {
+				setTo.Add(k, trimmed)
 			}
+			if !found {
+				break
+			}
+			rem = rest
 		}
 	}
 }
