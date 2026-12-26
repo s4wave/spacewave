@@ -17,6 +17,86 @@ import type {
 const stubGap = 60
 export const stubRowHeight = 34
 
+// Rect is an area of the canvas, in canvas pixels.
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+// linkLabelRect is the area that holds a link's label and its buttons, or the
+// control that shows hidden links, for the canvas point it is placed at.
+export function linkLabelRect(x: number, y: number): Rect {
+  return { x: x - 12, y: y - 13, width: 260, height: 26 }
+}
+
+// getNodeCenter returns the center coordinates of a node.
+export function getNodeCenter(node: CanvasNodeData): {
+  cx: number
+  cy: number
+} {
+  return { cx: node.x + node.width / 2, cy: node.y + node.height / 2 }
+}
+
+// PlacedGraphLink is a graph link with the canvas points it is drawn between
+// and the point its label is placed at.
+export interface PlacedGraphLink {
+  edge: EphemeralEdge
+  from: { cx: number; cy: number }
+  to: { cx: number; cy: number }
+  actionX: number
+  actionY: number
+  // hasTarget is true when the linked object is on the canvas.
+  hasTarget: boolean
+}
+
+// placeGraphLinks places the links whose nodes are on the canvas. Labels
+// between the same two nodes stack rather than cover each other.
+export function placeGraphLinks(
+  edges: EphemeralEdge[],
+  nodes: Map<string, CanvasNodeData>,
+): PlacedGraphLink[] {
+  const placed: PlacedGraphLink[] = []
+  // rows counts the labels already placed between each pair of nodes.
+  const rows = new Map<string, number>()
+  for (const edge of edges) {
+    const source = nodes.get(edge.sourceNodeId)
+    if (!source) continue
+    const from = getNodeCenter(source)
+
+    // Label a link between two nodes at its middle.
+    const target = edge.targetNodeId ? nodes.get(edge.targetNodeId) : undefined
+    if (target) {
+      const to = getNodeCenter(target)
+      const pair = [edge.sourceNodeId, edge.targetNodeId].sort().join(' ')
+      const row = rows.get(pair) ?? 0
+      rows.set(pair, row + 1)
+      placed.push({
+        edge,
+        from,
+        to,
+        actionX: (from.cx + to.cx) / 2,
+        actionY: (from.cy + to.cy) / 2 + row * stubRowHeight,
+        hasTarget: true,
+      })
+      continue
+    }
+
+    // Label a link to an object off the canvas at the end of its stub.
+    if (edge.stubX === undefined || edge.stubY === undefined) continue
+    placed.push({
+      edge,
+      from,
+      to: { cx: edge.stubX, cy: edge.stubY },
+      actionX: edge.stubX,
+      actionY: edge.stubY,
+      hasTarget: false,
+    })
+  }
+  return placed
+}
+
 export interface SelectedGraphNode {
   nodeId: string
   node: CanvasNodeData

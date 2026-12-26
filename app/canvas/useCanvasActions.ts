@@ -11,6 +11,7 @@ import { MIN_SCALE, MAX_SCALE, ZOOM_STEPS } from './types.js'
 import type { UseCanvasSelectionResult } from './useCanvasSelection.js'
 import type { ContainerSize } from './useVisibleNodes.js'
 import { organizeCanvasNodes } from './canvasLayout.js'
+import type { Rect } from './graphLinkViewModel.js'
 
 // UseCanvasActionsParams are the parameters for useCanvasActions.
 interface UseCanvasActionsParams {
@@ -21,6 +22,9 @@ interface UseCanvasActionsParams {
   viewport: Viewport
   setViewport: (v: Viewport) => void
   containerSize: ContainerSize
+  // linkLabels are the areas of the shown link labels, which Fit View keeps on
+  // screen with the nodes.
+  linkLabels?: Rect[]
 }
 
 // UseCanvasActionsResult is the return type of useCanvasActions.
@@ -41,6 +45,7 @@ export function useCanvasActions(
     viewport,
     setViewport,
     containerSize,
+    linkLabels,
   } = params
 
   const deleteSelected = useCallback(() => {
@@ -143,11 +148,11 @@ export function useCanvasActions(
     let maxX = -Infinity
     let maxY = -Infinity
 
-    for (const node of nodes.values()) {
-      minX = Math.min(minX, node.x)
-      minY = Math.min(minY, node.y)
-      maxX = Math.max(maxX, node.x + node.width)
-      maxY = Math.max(maxY, node.y + node.height)
+    for (const area of [...nodes.values(), ...(linkLabels ?? [])]) {
+      minX = Math.min(minX, area.x)
+      minY = Math.min(minY, area.y)
+      maxX = Math.max(maxX, area.x + area.width)
+      maxY = Math.max(maxY, area.y + area.height)
     }
 
     const contentWidth = maxX - minX
@@ -168,7 +173,7 @@ export function useCanvasActions(
       y: containerSize.height / 2 - cy * scale,
       scale,
     })
-  }, [nodes, setViewport, containerSize])
+  }, [nodes, linkLabels, setViewport, containerSize])
 
   const bringToFront = useCallback(() => {
     if (selection.selectedNodeIds.size === 0) return

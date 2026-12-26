@@ -3,6 +3,7 @@ import { renderHook, cleanup, act } from '@testing-library/react'
 
 import { useCanvasActions } from './useCanvasActions.js'
 import { useCanvasSelection } from './useCanvasSelection.js'
+import { linkLabelRect, type Rect } from './graphLinkViewModel.js'
 import type {
   CanvasLayoutMetadataData,
   CanvasNodeData,
@@ -30,6 +31,7 @@ function setup(
     callbacks?: Partial<CanvasCallbacks>
     viewport?: Viewport
     containerSize?: { width: number; height: number }
+    linkLabels?: Rect[]
   } = {},
 ) {
   const nodes = overrides.nodes ?? new Map<string, CanvasNodeData>()
@@ -56,6 +58,7 @@ function setup(
       viewport,
       setViewport,
       containerSize,
+      linkLabels: overrides.linkLabels,
     })
     return { selection, ...actionsResult }
   })
@@ -201,6 +204,27 @@ describe('useCanvasActions', () => {
     expect(vp).toHaveProperty('x')
     expect(vp).toHaveProperty('y')
     expect(vp).toHaveProperty('scale')
+  })
+
+  it('fit-view keeps link labels past the nodes on screen', () => {
+    // A stub's label starts right of the only node, near the viewport's edge.
+    const node = makeNode({ id: 'a', x: 0, y: 0, width: 400, height: 300 })
+    const label = linkLabelRect(460, 150)
+    const { result, setViewport } = setup({
+      nodes: new Map([['a', node]]),
+      linkLabels: [label],
+      containerSize: { width: 800, height: 600 },
+    })
+    act(() => {
+      result.current.actions['fit-view']()
+    })
+
+    // Both the node and the label's Hide button lie inside the container.
+    const vp = getViewportCall(setViewport)
+    for (const area of [node, label]) {
+      expect(area.x * vp.scale + vp.x).toBeGreaterThanOrEqual(0)
+      expect((area.x + area.width) * vp.scale + vp.x).toBeLessThanOrEqual(800)
+    }
   })
 
   it('fit-view resets to origin when no nodes', () => {

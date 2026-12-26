@@ -2,7 +2,9 @@ import { useMemo, useCallback } from 'react'
 
 import { GraphLinkPill, HiddenGraphLinksButton } from './GraphLinkPill.js'
 import {
-  stubRowHeight,
+  getNodeCenter,
+  linkLabelRect,
+  placeGraphLinks,
   type HiddenGraphLinkGroup,
 } from './graphLinkViewModel.js'
 import type {
@@ -22,14 +24,6 @@ interface CanvasEdgeLayerProps {
   callbacks: CanvasCallbacks
   // readOnly offers focus only: no pin, hide, show or delete.
   readOnly?: boolean
-}
-
-// getNodeCenter returns the center coordinates of a node.
-function getNodeCenter(node: CanvasNodeData): { cx: number; cy: number } {
-  return {
-    cx: node.x + node.width / 2,
-    cy: node.y + node.height / 2,
-  }
 }
 
 // bezierPath builds an SVG cubic bezier path from source to target centers.
@@ -87,62 +81,15 @@ export function CanvasEdgeLayer({
     return result
   }, [edges, nodes])
 
-  const ephemeral = useMemo(() => {
-    if (!ephemeralEdges) return []
-    const result: Array<{
-      path: string
-      linkedObjectLabel: string
-      edge: EphemeralEdge
-      key: string
-      actionX: number
-      actionY: number
-      hasTarget: boolean
-    }> = []
-    // rows counts the labels already placed between each pair of nodes, so
-    // several links between the same two stack rather than cover each other.
-    const rows = new Map<string, number>()
-
-    for (const edge of ephemeralEdges) {
-      const sourceNode = nodes.get(edge.sourceNodeId)
-      if (!sourceNode) continue
-
-      const targetNode = edge.targetNodeId ? nodes.get(edge.targetNodeId) : null
-
-      if (targetNode) {
-        const s = getNodeCenter(sourceNode)
-        const t = getNodeCenter(targetNode)
-        const path = bezierPath(s.cx, s.cy, t.cx, t.cy)
-        const pair = [edge.sourceNodeId, edge.targetNodeId].sort().join(' ')
-        const row = rows.get(pair) ?? 0
-        rows.set(pair, row + 1)
-        result.push({
-          path,
-          linkedObjectLabel: edge.linkedObjectLabel,
-          edge,
-          key: edge.renderKey,
-          actionX: (s.cx + t.cx) / 2,
-          actionY: (s.cy + t.cy) / 2 + row * stubRowHeight,
-          hasTarget: true,
-        })
-        continue
-      }
-
-      if (edge.stubX === undefined || edge.stubY === undefined) continue
-
-      const s = getNodeCenter(sourceNode)
-      const path = bezierPath(s.cx, s.cy, edge.stubX, edge.stubY)
-      result.push({
-        path,
-        linkedObjectLabel: edge.linkedObjectLabel,
-        edge,
-        key: edge.renderKey,
-        actionX: edge.stubX,
-        actionY: edge.stubY,
-        hasTarget: false,
-      })
-    }
-    return result
-  }, [ephemeralEdges, nodes])
+  const ephemeral = useMemo(
+    () =>
+      placeGraphLinks(ephemeralEdges ?? [], nodes).map((link) => ({
+        ...link,
+        key: link.edge.renderKey,
+        path: bezierPath(link.from.cx, link.from.cy, link.to.cx, link.to.cy),
+      })),
+    [ephemeralEdges, nodes],
+  )
 
   const handlePin = useCallback(
     (objectKey: string, x: number, y: number) => {
@@ -241,10 +188,7 @@ export function CanvasEdgeLayer({
             markerEnd="url(#canvas-arrowhead-dashed)"
           />
           <foreignObject
-            x={edge.actionX - 12}
-            y={edge.actionY - 13}
-            width={260}
-            height={26}
+            {...linkLabelRect(edge.actionX, edge.actionY)}
             className="pointer-events-auto"
           >
             <GraphLinkPill
@@ -277,10 +221,7 @@ export function CanvasEdgeLayer({
         hiddenGroups?.map((group) => (
           <foreignObject
             key={group.nodeId}
-            x={group.x - 12}
-            y={group.y - 13}
-            width={260}
-            height={26}
+            {...linkLabelRect(group.x, group.y)}
             className="pointer-events-auto"
           >
             <HiddenGraphLinksButton

@@ -36,6 +36,8 @@ import { CanvasEdgeLayer } from './CanvasEdgeLayer.js'
 import {
   getSelectedGraphNodes,
   groupHiddenGraphLinks,
+  linkLabelRect,
+  placeGraphLinks,
 } from './graphLinkViewModel.js'
 import { CanvasDrawingLayer } from './CanvasDrawingLayer.js'
 import { CanvasTextNode } from './CanvasTextNode.js'
@@ -891,6 +893,32 @@ export function Canvas({
     containerSize,
   )
 
+  const hiddenGroups = useMemo(
+    () =>
+      groupHiddenGraphLinks(
+        getSelectedGraphNodes(selection.selectedNodeIds, effectiveNodes),
+        state.hiddenGraphLinks,
+        ephemeralEdges ?? [],
+      ),
+    [
+      selection.selectedNodeIds,
+      effectiveNodes,
+      state.hiddenGraphLinks,
+      ephemeralEdges,
+    ],
+  )
+  const linkLabels = useMemo(
+    () => [
+      ...placeGraphLinks(ephemeralEdges ?? [], effectiveNodes).map((link) =>
+        linkLabelRect(link.actionX, link.actionY),
+      ),
+      ...(readOnly ? [] : hiddenGroups).map((group) =>
+        linkLabelRect(group.x, group.y),
+      ),
+    ],
+    [ephemeralEdges, effectiveNodes, hiddenGroups, readOnly],
+  )
+
   const { actions, moveSelected } = useCanvasActions({
     selection,
     nodes: state.nodes,
@@ -899,6 +927,7 @@ export function Canvas({
     viewport,
     setViewport,
     containerSize,
+    linkLabels,
   })
 
   // Notify the consumer of selection changes.
@@ -992,20 +1021,6 @@ export function Canvas({
     [closeContextMenu, handleObjectPointerDown],
   )
 
-  const hiddenGroups = useMemo(
-    () =>
-      groupHiddenGraphLinks(
-        getSelectedGraphNodes(selection.selectedNodeIds, effectiveNodes),
-        state.hiddenGraphLinks,
-        ephemeralEdges ?? [],
-      ),
-    [
-      selection.selectedNodeIds,
-      effectiveNodes,
-      state.hiddenGraphLinks,
-      ephemeralEdges,
-    ],
-  )
   const nodeEntries = useMemo(
     () => Array.from(effectiveNodes),
     [effectiveNodes],

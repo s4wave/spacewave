@@ -9,6 +9,7 @@ import type {
   CanvasStateData,
   CanvasNodeData,
   CanvasCallbacks,
+  EphemeralEdge,
 } from './types.js'
 
 // makeNode creates a CanvasNodeData with sensible defaults.
@@ -28,7 +29,13 @@ function makeNode(
 }
 
 // TestCanvas wraps Canvas with mutable state so mutations are reflected.
-function TestCanvas({ initialNodes }: { initialNodes: CanvasNodeData[] }) {
+function TestCanvas({
+  initialNodes,
+  ephemeralEdges,
+}: {
+  initialNodes: CanvasNodeData[]
+  ephemeralEdges?: EphemeralEdge[]
+}) {
   const [state, setState] = useState<CanvasStateData>(() => ({
     nodes: new Map(initialNodes.map((n) => [n.id, n])),
     edges: [],
@@ -55,7 +62,11 @@ function TestCanvas({ initialNodes }: { initialNodes: CanvasNodeData[] }) {
 
   return (
     <div className="h-150 w-200">
-      <Canvas state={state} callbacks={callbacks} />
+      <Canvas
+        state={state}
+        callbacks={callbacks}
+        ephemeralEdges={ephemeralEdges}
+      />
     </div>
   )
 }
@@ -158,5 +169,59 @@ describe('Canvas node drag does not pan viewport', () => {
 
     const afterTransform = (transformDiv as HTMLElement).style.transform
     expect(afterTransform).toBe(initialTransform)
+  })
+})
+
+describe('Canvas Fit View', () => {
+  beforeEach(async () => {
+    await cleanup()
+  })
+
+  it('keeps the buttons of a link past the nodes on screen', async () => {
+    // A link to an object off the canvas ends right of a node that nearly
+    // fills the canvas.
+    const node = makeNode({ id: 'a', x: 0, y: 0, width: 700, height: 500 })
+    const link: EphemeralEdge = {
+      renderKey: 'link',
+      subject: '<a>',
+      predicate: '<uses>',
+      object: '<b>',
+      sourceNodeId: 'a',
+      sourceObjectKey: 'a',
+      sourceGroupKey: 'a',
+      sourceGroupIndex: 0,
+      sourceGroupOffset: 0,
+      outgoingTruncated: false,
+      incomingTruncated: false,
+      direction: 'out',
+      linkedObjectKey: 'recipes/sourdough-bread',
+      linkedObjectLabel: 'recipes/sourdough-bread',
+      hideable: true,
+      userRemovable: true,
+      protected: false,
+      ownerManaged: false,
+      stubX: 760,
+      stubY: 250,
+    }
+    await render(<TestCanvas initialNodes={[node]} ephemeralEdges={[link]} />)
+    const viewport = await vi.waitFor(() => {
+      const el = document.querySelector('[data-testid="canvas-viewport"]')
+      expect(el).toBeTruthy()
+      return el!
+    })
+    const remove = await vi.waitFor(() => {
+      const el = document.querySelector('[data-canvas-link] button:last-child')
+      expect(el).toBeTruthy()
+      return el!
+    })
+    const right = () => remove.getBoundingClientRect().right
+    const edge = viewport.getBoundingClientRect().right
+    expect(right()).toBeGreaterThan(edge)
+
+    // Fit View brings the last button inside the canvas.
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Fit View"]')!
+      .click()
+    await vi.waitFor(() => expect(right()).toBeLessThan(edge))
   })
 })
