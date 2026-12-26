@@ -39,6 +39,8 @@ type syncStatusRateState struct {
 
 // Watch sends the Session's sync and network activity snapshot, then each
 // snapshot that differs from the last one sent, until ctx ends or send fails.
+// Watch compares later snapshots with the one it sent, so send must not change
+// it.
 func Watch(
 	ctx context.Context,
 	sess session.Session,
@@ -52,7 +54,7 @@ func Watch(
 			if err := send(resp); err != nil {
 				return err
 			}
-			prev = resp.CloneVT()
+			prev = resp
 		}
 		if err := waitSyncStatus(ctx, waitChs); err != nil {
 			return err
@@ -168,8 +170,13 @@ func buildLocalSyncStatusSnapshot(
 	// List the Spaces the account replicates while P2P sync is running.
 	progress, copyCh := acc.GetAccountCopyProgress()
 	var inventory *sobject.SharedObjectList
+	var copied map[string]*provider_local.AccountReplicaCopyState
 	if p2pRunning {
 		inventory = acc.GetSharedObjectList()
+		copied = make(map[string]*provider_local.AccountReplicaCopyState, len(progress))
+		for _, current := range progress {
+			copied[current.GetObjectId()] = current
+		}
 	}
 	for _, entry := range inventory.GetSharedObjects() {
 		if !provider_local.ReplicatesSpace(entry) {
@@ -183,14 +190,10 @@ func buildLocalSyncStatusSnapshot(
 		if err := meta.UnmarshalVT(entry.GetMeta().GetBodyMeta()); err == nil && meta.GetName() != "" {
 			item.DisplayName = meta.GetName()
 		}
-		for _, current := range progress {
-			if current.GetObjectId() == item.SharedObjectId {
-				item.Blocks, item.Bytes = current.GetBlocks(), current.GetBytes()
-				item.Complete, item.Error = current.GetComplete(), current.GetError()
-				item.MissingBlocks = current.GetMissingBlocks()
-				break
-			}
-		}
+		current := copied[item.SharedObjectId]
+		item.Blocks, item.Bytes = current.GetBlocks(), current.GetBytes()
+		item.Complete, item.Error = current.GetComplete(), current.GetError()
+		item.MissingBlocks = current.GetMissingBlocks()
 		resp.LocalCopies = append(resp.LocalCopies, item)
 		if !item.Complete {
 			resp.Transfer.PendingDownloadCount++
