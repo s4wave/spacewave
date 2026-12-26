@@ -10,6 +10,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -295,5 +296,59 @@ func BenchmarkRunFileChunkReaderThroughput(b *testing.B) {
 				_ = r.Close()
 			}
 		})
+	}
+}
+
+// TestRunFileChunkReaderMidStreamShortResponse verifies that a short response
+// after the initial full-size probe restarts speculative prefetch at the actual
+// consumed offset without skipping bytes or corrupting the stream.
+func TestRunFileChunkReaderMidStreamShortResponse(t *testing.T) {
+	// Build a deterministic 20 KiB payload across five 4 KiB chunks.
+	const chunkSize = 4 << 10
+	payload := make([]byte, 5*chunkSize)
+	for i := range payload {
+		payload[i] = byte((i*31 + 7) & 0xff)
+	}
+	wantSum := sha256.Sum256(payload)
+	wantHex := hex.EncodeToString(wantSum[:])
+
+	// Serve chunk 0 at full size (confirming probe), then return a short 1.5 KiB
+	// response once when chunk 1 (offset 4 KiB) is first requested while pipelined
+	// speculative RPCs for chunks 2..4 are already in flight.
+	var mu sync.Mutex
+	shortenedOnce := false
+	fetch := func(ctx context.Context, req *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error) {
+		start := int(req.GetOffset())
+		end := min(start+int(req.GetMaxBytes()), len(payload))
+		mu.Lock()
+		if start == chunkSize && !shortenedOnce {
+			shortenedOnce = true
+			end = min(start+1536, len(payload))
+		}
+		mu.Unlock()
+		return &os_build_service.ReadRunFileResponse{Data: payload[start:end]}, nil
+	}
+
+	r := &runFileChunkReader{
+		ctx:            t.Context(),
+		runID:          "run-mid-short",
+		filePath:       "disk.img",
+		totalSize:      int64(len(payload)),
+		chunkSize:      chunkSize,
+		prefetchWindow: 4,
+		fetchFn:        fetch,
+	}
+	defer func() { _ = r.Close() }()
+
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("ReadAll after mid-stream short chunk: %v", err)
+	}
+	if len(got) != len(payload) {
+		t.Fatalf("read len=%d, want %d", len(got), len(payload))
+	}
+	gotSum := sha256.Sum256(got)
+	if gotHex := hex.EncodeToString(gotSum[:]); gotHex != wantHex {
+		t.Fatalf("SHA-256=%s, want %s", gotHex, wantHex)
 	}
 }

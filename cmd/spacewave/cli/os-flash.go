@@ -586,17 +586,26 @@ func (r *runFileChunkReader) Read(p []byte) (int, error) {
 	}
 	data := slot.data
 	if len(data) == 0 {
+		_ = r.Close()
+		if r.offset < r.totalSize {
+			return 0, io.ErrUnexpectedEOF
+		}
 		return 0, io.EOF
 	}
 
-	// Adapt chunkSize if an older remote host capped the response smaller than requested.
+	// Adapt chunkSize on the initial probe and restart speculative prefetch
+	// from the actual consumed offset on any short response before EOF so
+	// bytes are never skipped.
 	r.offset += int64(len(data))
+	shortChunk := uint32(len(data)) < slot.requested && r.offset < r.totalSize //nolint:gosec // bounded by slot.requested
 	if !r.probedChunkSize {
 		r.probedChunkSize = true
-		if uint32(len(data)) < slot.requested && r.offset < r.totalSize { //nolint:gosec // bounded by slot.requested
+		if shortChunk {
 			r.chunkSize = uint32(len(data)) //nolint:gosec // bounded by slot.requested
 			r.resetPrefetch(r.offset)
 		}
+	} else if shortChunk {
+		r.resetPrefetch(r.offset)
 	}
 	r.fillPrefetch()
 
