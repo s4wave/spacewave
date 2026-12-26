@@ -70,11 +70,12 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	}
 	locked := false
 	reconciler := &Reconciler{
-		engine:    tb.Engine,
-		policy:    store,
-		deviceKey: testSelfKey,
-		peerID:    peerID,
-		now:       func() time.Time { return now },
+		forgeWorker: NewForgeWorkerWatch(),
+		engine:      tb.Engine,
+		policy:      store,
+		deviceKey:   testSelfKey,
+		peerID:      peerID,
+		now:         func() time.Time { return now },
 		interactiveLock: func() (bool, string) {
 			if locked {
 				return true, "interactive desktop lock"

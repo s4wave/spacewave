@@ -15,7 +15,6 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
-	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	core_space "github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
@@ -33,7 +32,6 @@ import (
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	task_controller "github.com/s4wave/spacewave/forge/task/controller"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
-	worker_controller "github.com/s4wave/spacewave/forge/worker/controller"
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
@@ -250,6 +248,11 @@ type workerRuntime interface {
 type workerDeclaration struct {
 	// declaration is the declared Worker, or nil while the Device declares none.
 	declaration *s4wave_device.ForgeWorkerDeclaration
+	// held is whether the person at the computer took it back from Spacewave. The
+	// Worker runs nothing then, whatever it is declared to.
+	held bool
+	// holdID identifies the hold for logs.
+	holdID string
 	// deviceKey is the object key of the enrolled Device.
 	deviceKey string
 	// imageSigners are the peers whose signed releases the Device's policy accepts
@@ -348,12 +351,7 @@ func (r *forgeWorkerResource) Execute(
 		cancelStop()
 	}()
 
-	// Apply the initial declaration and retain cleanup custody on exit.
-	if err := r.admission.ApplyDeclaration(ctx, declared.deviceKey, declared.declaration); err != nil {
-		if !logHeldStop(le, err) {
-			return errors.Wrap(err, "observe worker capacity")
-		}
-	}
+	// Drain the declared capacity on exit, once every owner has stopped.
 	defer func() {
 		// A stop that exceeds this deadline retains its World pending-stop
 		// reservation and debit for the next owner to reconcile.
@@ -428,52 +426,11 @@ func (r *forgeWorkerResource) Execute(
 	}
 	defer resolverRelease()
 
-	// Manage the forge WorkerController lifecycle so withdrawing capacity (for
-	// example on host reclaim) stops controllers BEFORE withdrawing runtimes,
-	// keeping running Executions unsettled rather than failed, and restarts the
-	// controller cleanly when capacity returns.
-	workerConf := worker_controller.NewConfig(r.engineID, r.objectKey, r.peerID, true)
-	workerExited := make(chan error, 1)
-	var workerRelease func()
-	var workerStopping *atomic.Bool
-	startWorkerCtrl := func() error {
-		// Add one WorkerController instance and forward unexpected exits only.
-		if workerRelease != nil {
-			return nil
-		}
-		stopping := &atomic.Bool{}
-		ctrl := worker_controller.NewController(le, r.b, workerConf)
-		release, addErr := r.b.AddController(ctx, ctrl, func(exitErr error) {
-			if stopping.Load() {
-				return
-			}
-			select {
-			case workerExited <- exitErr:
-			default:
-			}
-		})
-		if addErr != nil {
-			return errors.Wrap(addErr, "add forge worker controller")
-		}
-		workerRelease = release
-		workerStopping = stopping
-		return nil
-	}
-	stopWorkerCtrl := func() {
-		// Mark the stop intentional before releasing so Execute stays alive.
-		if workerRelease == nil {
-			return
-		}
-		workerStopping.Store(true)
-		workerRelease()
-		workerRelease = nil
-		workerStopping = nil
-	}
-	defer stopWorkerCtrl()
-	if declared.declaration != nil || !device_reclaim.ReadHold(device_reclaim.DefaultHoldPath()).Held {
-		if err := startWorkerCtrl(); err != nil {
-			return err
-		}
+	// Start the jobs and sandboxes that the declaration and the hold allow.
+	run := &workerRun{ctx: ctx, le: le, r: r, reconciler: reconciler, exited: make(chan error, 1)}
+	defer run.stopJobs()
+	if err := run.apply(declared); err != nil {
+		return errors.Wrap(err, "start worker")
 	}
 
 	// Start the kept spacewave/sandbox reconciler beside WorkerController so
@@ -519,7 +476,7 @@ func (r *forgeWorkerResource) Execute(
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case exitErr := <-workerExited:
+		case exitErr := <-run.exited:
 			if exitErr == nil {
 				return nil
 			}
@@ -530,34 +487,9 @@ func (r *forgeWorkerResource) Execute(
 			}
 			reconciler.SetDeviceKey(update.deviceKey)
 			reconciler.Mounts().SetImageSigners(update.imageSigners)
-			if update.declaration == nil {
-				// Stop Execution controllers BEFORE withdrawing runtimes and capacity
-				// so interrupted jobs stay unsettled rather than marked failed.
-				stopWorkerCtrl()
-				if r.sandboxRegistry != nil {
-					stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), forge_runtime.DefaultOwnerLeaseDuration/3)
-					if stopErr := r.sandboxRegistry.StopAll(stopCtx); stopErr != nil {
-						le.WithError(stopErr).Warn("stop sandboxes on worker withdrawal")
-					}
-					cancelStop()
-				}
-				if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, nil); err != nil {
-					if !logHeldStop(le, err) {
-						return err
-					}
-				}
-				reconciler.NotifyDeclarationChanged()
-				continue
-			}
-			if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, update.declaration); err != nil {
-				if !logHeldStop(le, err) {
-					return err
-				}
-			}
-			if err := startWorkerCtrl(); err != nil {
+			if err := run.apply(update.workerDeclaration); err != nil {
 				return err
 			}
-			reconciler.NotifyDeclarationChanged()
 		case err := <-renewErr:
 			if !logHeldStop(le, err) {
 				return errors.Wrap(err, "renew worker claim")

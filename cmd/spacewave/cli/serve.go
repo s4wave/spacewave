@@ -33,6 +33,7 @@ import (
 	"github.com/s4wave/spacewave/core/daemon/localstorage"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
 	resource_root "github.com/s4wave/spacewave/core/resource/root"
@@ -428,8 +429,10 @@ func runServeCommand(
 	}
 	defer hostRef.Release()
 
-	// Give the host root the Forge Worker declaration the Reconciler accepts.
+	// Give the host root the Forge Worker declaration the Reconciler accepts and
+	// the hold on this computer, which must be known before any Worker asks.
 	forgeWorker := device_flowgraph.NewForgeWorkerWatch()
+	forgeWorker.FollowHold(serveCtx, le, device_reclaim.DefaultHoldPath())
 	nativeHostRoot.SetForgeWorkerSource(forgeWorker)
 	if nativeCore {
 		// Native core reaches the same host Resource service on its local bus.

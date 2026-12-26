@@ -63,7 +63,11 @@ func (w *workerDeclarationWatch) Recv() (*workerDeclaration, error) {
 		return nil, err
 	}
 	w.last = value.GetRevision()
-	out := &workerDeclaration{deviceKey: value.GetDeviceObjectKey()}
+	out := &workerDeclaration{
+		deviceKey: value.GetDeviceObjectKey(),
+		held:      value.GetHostHeld(),
+		holdID:    value.GetHostHoldId(),
+	}
 
 	// Decode the approved signers. The policy admits only valid peer IDs.
 	for _, id := range value.GetImageSignerIds() {

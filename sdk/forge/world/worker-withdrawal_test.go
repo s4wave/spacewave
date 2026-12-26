@@ -350,9 +350,15 @@ func (h *workerHarness) newAdmission(claimID string) *WorkerAdmission {
 // startWorker runs one Worker execution that receives declaration updates.
 // The returned function ends the execution cleanly and returns its error.
 func (h *workerHarness) startWorker(admission *WorkerAdmission, updates <-chan *s4wave_device.ForgeWorkerDeclaration) func() error {
+	return h.startWorkerStream(admission, &changingWorkerDeclarationStream{updates: updates, initialDeclaration: h.declaration()})
+}
+
+// startWorkerStream runs one Worker execution that follows stream. The returned
+// function ends the execution cleanly and returns its error.
+func (h *workerHarness) startWorkerStream(admission *WorkerAdmission, stream *changingWorkerDeclarationStream) func() error {
 	// Build the Worker resource around the test declaration stream.
 	executeCtx, cancelExecute := context.WithCancel(h.ctx)
-	stream := &changingWorkerDeclarationStream{ctx: executeCtx, updates: updates, initialDeclaration: h.declaration()}
+	stream.ctx = executeCtx
 	resource := &forgeWorkerResource{
 		host:      h.host,
 		objectKey: harnessWorkerKey, b: testbedResolverBus{Bus: h.tb.Bus}, le: h.le, peerID: h.workerPeerID, workerPeer: h.workerPeer, engineID: h.tb.EngineID,
@@ -438,9 +444,9 @@ func (h *workerHarness) waitJobFailure(t *testing.T, jobKey string) string {
 }
 
 // TestForgeWorkerWithdrawalDrainsAndHoldsNewJobs runs the real Forge
-// controllers on a Worker whose Device declaration is withdrawn and restored.
-// A Job running at withdrawal is stopped and reports its result, and a Job
-// submitted afterward does not fail but runs once the declaration returns.
+// controllers on a Worker whose Device declaration is withdrawn and restored. A
+// Job running at withdrawal and a Job submitted afterward both wait, and run to
+// success once the declaration returns.
 func TestForgeWorkerWithdrawalDrainsAndHoldsNewJobs(t *testing.T) {
 	// Run the Worker with a declaration the test can withdraw.
 	h := newWorkerHarness(t)
@@ -463,22 +469,40 @@ func TestForgeWorkerWithdrawalDrainsAndHoldsNewJobs(t *testing.T) {
 	// runtimes keeps the running Job unsettled instead of marking it failed.
 	updates <- nil
 	h.submit(t, "job/held", held)
-	holdCtx, cancelHold := context.WithTimeout(h.ctx, 250*time.Millisecond)
-	defer cancelHold()
-	for _, jobKey := range []string{"job/running", "job/held"} {
-		if job, err := forge_job.WaitJobComplete(holdCtx, h.le, h.tb.WorldState, jobKey); err == nil {
-			t.Fatalf("Job %s settled while withdrawn: %q", jobKey, job.GetResult().GetFailError())
-		} else if holdCtx.Err() == nil {
-			t.Fatal(err)
-		}
-	}
+	h.requireUnsettled(t, "job/running", "job/held")
 
-	// Restoring the declaration runs the waiting Job to success without failing.
+	// Restoring the declaration runs both Jobs to success.
 	updates <- h.declaration()
-	held.waitStarted(t)
-	held.exit(t)
-	if failure := h.waitJobFailure(t, "job/held"); failure != "" {
-		t.Fatalf("held Job failed: %s", failure)
+	h.finish(t, "job/running", running)
+	h.finish(t, "job/held", held)
+}
+
+// requireUnsettled requires that no Job of jobKeys completes for a while.
+func (h *workerHarness) requireUnsettled(t *testing.T, jobKeys ...string) {
+	t.Helper()
+	for _, jobKey := range jobKeys {
+		ctx, cancel := context.WithTimeout(h.ctx, 250*time.Millisecond)
+		job, err := forge_job.WaitJobComplete(ctx, h.le, h.tb.WorldState, jobKey)
+		if err == nil {
+			t.Errorf("Job %s settled while the Worker was stopped: %q", jobKey, job.GetResult().GetFailError())
+		} else if ctx.Err() == nil {
+			t.Error(err)
+		}
+		cancel()
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+}
+
+// finish waits until the container of gate runs, ends it, and requires its Job to
+// succeed.
+func (h *workerHarness) finish(t *testing.T, jobKey string, gate *dockerGate) {
+	t.Helper()
+	gate.waitStarted(t)
+	gate.exit(t)
+	if failure := h.waitJobFailure(t, jobKey); failure != "" {
+		t.Fatalf("Job %s failed: %s", jobKey, failure)
 	}
 }
 

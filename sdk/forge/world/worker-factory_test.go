@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	stderrors "errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -425,10 +426,23 @@ type changingWorkerDeclarationStream struct {
 	updates            <-chan *s4wave_device.ForgeWorkerDeclaration
 	initial            bool
 	initialDeclaration *s4wave_device.ForgeWorkerDeclaration
+	// values supplies complete values, the first one too, when non-nil.
+	values <-chan *workerDeclaration
 }
 
 // Recv returns the current declaration before waiting for an update.
 func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
+	// Return the next complete value when the test supplies them.
+	if s.values != nil {
+		select {
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		case value := <-s.values:
+			return value, nil
+		}
+	}
+
+	// Return the enrolled declaration first.
 	if !s.initial {
 		s.initial = true
 		if s.initialDeclaration != nil {
@@ -439,6 +453,8 @@ func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 			deviceKey:   "devices/self",
 		}, nil
 	}
+
+	// Wait for a changed declaration.
 	select {
 	case <-s.ctx.Done():
 		return nil, s.ctx.Err()
@@ -450,13 +466,18 @@ func (s *changingWorkerDeclarationStream) Recv() (*workerDeclaration, error) {
 // Close leaves cancellation to the owning execution context.
 func (*changingWorkerDeclarationStream) Close() {}
 
+// workerExitBus stands in for the Worker controller. It reports its exit at
+// once, or its first start and release when started is non-nil.
 type workerExitBus struct {
 	bus.Bus
 	exitErr  error
 	started  chan struct{}
 	released chan struct{}
+	// startOnce and releaseOnce let a Worker start its controller again.
+	startOnce, releaseOnce sync.Once
 }
 
+// AddController replaces only the Worker controller.
 func (b *workerExitBus) AddController(
 	ctx context.Context,
 	ctrl controller.Controller,
@@ -464,8 +485,8 @@ func (b *workerExitBus) AddController(
 ) (func(), error) {
 	if _, ok := ctrl.(*worker_controller.Controller); ok {
 		if b.started != nil {
-			close(b.started)
-			return func() { close(b.released) }, nil
+			b.startOnce.Do(func() { close(b.started) })
+			return func() { b.releaseOnce.Do(func() { close(b.released) }) }, nil
 		}
 		cb(b.exitErr)
 		return func() {}, nil

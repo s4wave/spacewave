@@ -47,6 +47,11 @@ type WatchForgeWorkerResponse struct {
 	// accepts as the root of this World's sandboxes. They come from the policy and
 	// not from the declaration, which the Space's writers can change.
 	ImageSignerIds []string `protobuf:"bytes,4,rep,name=image_signer_ids,json=imageSignerIds,proto3" json:"imageSignerIds,omitempty"`
+	// HostHeld means that the person at the computer took it back from Spacewave.
+	// The Worker runs nothing while it is set, whatever the declaration says.
+	HostHeld bool `protobuf:"varint,5,opt,name=host_held,json=hostHeld,proto3" json:"hostHeld,omitempty"`
+	// HostHoldId identifies the hold that HostHeld or its release refers to.
+	HostHoldId string `protobuf:"bytes,6,opt,name=host_hold_id,json=hostHoldId,proto3" json:"hostHoldId,omitempty"`
 }
 
 func (x *WatchForgeWorkerResponse) Reset() {
@@ -81,6 +86,20 @@ func (x *WatchForgeWorkerResponse) GetImageSignerIds() []string {
 		return x.ImageSignerIds
 	}
 	return nil
+}
+
+func (x *WatchForgeWorkerResponse) GetHostHeld() bool {
+	if x != nil {
+		return x.HostHeld
+	}
+	return false
+}
+
+func (x *WatchForgeWorkerResponse) GetHostHoldId() string {
+	if x != nil {
+		return x.HostHoldId
+	}
+	return ""
 }
 
 // CompleteInitialCapabilityRegistrationRequest marks initial registration complete.
@@ -336,6 +355,8 @@ func (m *WatchForgeWorkerResponse) CloneVT() *WatchForgeWorkerResponse {
 	r := new(WatchForgeWorkerResponse)
 	r.DeviceObjectKey = m.DeviceObjectKey
 	r.Revision = m.Revision
+	r.HostHeld = m.HostHeld
+	r.HostHoldId = m.HostHoldId
 	r.Declaration = protobuf_go_lite.CloneBytes(m.Declaration)
 	r.ImageSignerIds = protobuf_go_lite.CloneSlice(m.ImageSignerIds)
 	if len(m.unknownFields) > 0 {
@@ -602,6 +623,12 @@ func (this *WatchForgeWorkerResponse) EqualVT(that *WatchForgeWorkerResponse) bo
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.ImageSignerIds, that.ImageSignerIds) {
+		return false
+	}
+	if this.HostHeld != that.HostHeld {
+		return false
+	}
+	if this.HostHoldId != that.HostHoldId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -947,6 +974,16 @@ func (x *WatchForgeWorkerResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("imageSignerIds")
 		s.WriteStringArray(x.ImageSignerIds)
 	}
+	if x.HostHeld || s.HasField("hostHeld") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hostHeld")
+		s.WriteBool(x.HostHeld)
+	}
+	if x.HostHoldId != "" || s.HasField("hostHoldId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hostHoldId")
+		s.WriteString(x.HostHoldId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -980,6 +1017,12 @@ func (x *WatchForgeWorkerResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.ImageSignerIds = s.ReadStringArray()
+		case "host_held", "hostHeld":
+			s.AddField("host_held")
+			x.HostHeld = s.ReadBool()
+		case "host_hold_id", "hostHoldId":
+			s.AddField("host_hold_id")
+			x.HostHoldId = s.ReadString()
 		}
 	})
 }
@@ -1567,6 +1610,16 @@ func (m *WatchForgeWorkerResponse) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.HostHoldId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HostHoldId)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.HostHeld {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HostHeld)
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.ImageSignerIds) > 0 {
 		for iNdEx := len(m.ImageSignerIds) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.ImageSignerIds[iNdEx])
@@ -2101,6 +2154,8 @@ func (m *WatchForgeWorkerResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceObjectKey)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Revision)
 	n += protobuf_go_lite.SizeStringSlice(1, m.ImageSignerIds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.HostHeld)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HostHoldId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2295,6 +2350,14 @@ func (x *WatchForgeWorkerResponse) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.HostHeld != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "host_held")
+		protobuf_go_lite.TextWriteBool(&sb, x.HostHeld)
+	}
+	if x.HostHoldId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "host_hold_id")
+		protobuf_go_lite.TextWriteString(&sb, x.HostHoldId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2627,6 +2690,26 @@ func (m *WatchForgeWorkerResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ImageSignerIds = append(m.ImageSignerIds, v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HostHeld", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HostHeld = bool(v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HostHoldId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HostHoldId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

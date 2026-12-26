@@ -302,3 +302,82 @@ func TestOtherDeviceLeavesRunAlone(t *testing.T) {
 	h.pass(other, false, stateRunning)
 	h.counts(otherRT, 1, 0, 0)
 }
+
+// TestSuspend suspends a Device that runs a sandbox. The run must stop without a
+// failure, no pass may start another, and Resume must run the sandbox again.
+func TestSuspend(t *testing.T) {
+	// Run the sandbox, and end its guest as each stop begins, as a real one does.
+	h := newEndRunTest(t)
+	rt := &fakeSandboxRuntime{exit: make(chan int, 1)}
+	r := h.device("a", rt)
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+
+	// Fail the first stop, and require a pass while suspended to finish it.
+	rt.failStops(1)
+	if err := r.Suspend(h.Context()); err == nil {
+		t.Fatal("Suspend hid the sandbox that did not stop")
+	}
+	rt.exit <- 137
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 1, 0, 2)
+
+	// Start nothing while suspended.
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 1, 0, 2)
+
+	// Run it again.
+	<-rt.exit
+	r.Resume()
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 2, 0, 2)
+}
+
+// TestSuspendRunningLoop suspends and resumes the loop that a Worker runs.
+func TestSuspendRunningLoop(t *testing.T) {
+	// Start the loop, and wait for the sandbox.
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{}
+	r := h.device("a", rt)
+	ctx, cancel := context.WithCancel(h.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	h.request(stateBooting)
+
+	// waitStarts waits until the runtime was started so often.
+	waitStarts := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			rt.mtx.Lock()
+			starts := rt.starts
+			rt.mtx.Unlock()
+			if starts == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("started %d times, want %d", starts, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	waitStarts(1)
+
+	// Suspend it, and change the World, which must start nothing.
+	if err := r.Suspend(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.request(stateBooting)
+	time.Sleep(50 * time.Millisecond)
+	h.counts(rt, 1, 0, 1)
+
+	// Resume it without another change of the World.
+	r.Resume()
+	waitStarts(2)
+}

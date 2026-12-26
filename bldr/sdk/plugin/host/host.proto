@@ -43,6 +43,11 @@ message WatchForgeWorkerResponse {
   // accepts as the root of this World's sandboxes. They come from the policy and
   // not from the declaration, which the Space's writers can change.
   repeated string image_signer_ids = 4;
+  // HostHeld means that the person at the computer took it back from Spacewave.
+  // The Worker runs nothing while it is set, whatever the declaration says.
+  bool host_held = 5;
+  // HostHoldId identifies the hold that HostHeld or its release refers to.
+  string host_hold_id = 6;
 }
 
 // CompleteInitialCapabilityRegistrationRequest marks initial registration complete.

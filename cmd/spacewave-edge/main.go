@@ -32,6 +32,7 @@ import (
 	"github.com/s4wave/spacewave/core/camera"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/session"
@@ -291,6 +292,8 @@ func runEdge(ctx context.Context, le *logrus.Entry, cfg edgeConfig) error {
 		"engine_id": engineID,
 		"allowed":   strings.Join(policyStore.Snapshot().GetNodeTypeId(), ","),
 	}).Info("spacewave-edge reconciling placed Flowgraph nodes")
+	forgeWorker := device_flowgraph.NewForgeWorkerWatch()
+	forgeWorker.FollowHold(ctx, le, device_reclaim.DefaultHoldPath())
 	reconciler := device_flowgraph.NewReconciler(
 		le,
 		b,
@@ -298,7 +301,7 @@ func runEdge(ctx context.Context, le *logrus.Entry, cfg edgeConfig) error {
 		engineID,
 		spaceID,
 		policyStore,
-		device_flowgraph.NewForgeWorkerWatch(),
+		forgeWorker,
 		deviceKey,
 		peerID.String(),
 		func() func() { return func() {} },

@@ -8,7 +8,6 @@ import (
 
 	"github.com/aperturerobotics/fsnotify"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 )
 
 // watchDesktopLockFile watches the configured desktop host lock file's parent
@@ -48,18 +47,4 @@ func (r *Reconciler) watchDesktopLockFile(ctx context.Context) error {
 			}
 		}
 	}
-}
-
-// watchHostReclaimHold watches the per-user host reclaim hold file so reclaim
-// and release wake reconciliation immediately without polling.
-func (r *Reconciler) watchHostReclaimHold(ctx context.Context) error {
-	if r.hostReclaimPath == "" {
-		return nil
-	}
-	if err := device_reclaim.WatchHold(ctx, r.hostReclaimPath, func(device_reclaim.HoldState) {
-		r.notify()
-	}); err != nil && ctx.Err() == nil {
-		return nil
-	}
-	return nil
 }

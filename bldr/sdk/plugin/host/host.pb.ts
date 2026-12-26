@@ -48,6 +48,15 @@ export interface WatchForgeWorkerResponse {
    * not from the declaration, which the Space's writers can change.
    */
   imageSignerIds?: string[]
+  /**
+   * HostHeld means that the person at the computer took it back from Spacewave.
+   * The Worker runs nothing while it is set, whatever the declaration says.
+   */
+  hostHeld?: boolean
+  /**
+   * HostHoldId identifies the hold that HostHeld or its release refers to.
+   */
+  hostHoldId?: string
 }
 
 export const WatchForgeWorkerResponse: MessageType<WatchForgeWorkerResponse> =
@@ -58,6 +67,8 @@ export const WatchForgeWorkerResponse: MessageType<WatchForgeWorkerResponse> =
       [2, 'device_object_key', 9],
       [3, 'revision', 4],
       [4, 'image_signer_ids', 9, 1],
+      [5, 'host_held', 8],
+      [6, 'host_hold_id', 9],
     ],
   )
 

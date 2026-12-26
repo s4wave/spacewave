@@ -14,7 +14,6 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
@@ -48,7 +47,8 @@ type Reconciler struct {
 	spaceID string
 	// policy supplies the allowed node types.
 	policy *device_policy.PolicyStore
-	// forgeWorker receives the declaration of the accepted forge-worker node.
+	// forgeWorker receives the declaration of the accepted forge-worker node and
+	// supplies the host reclaim hold.
 	forgeWorker *ForgeWorkerWatch
 	// deviceKey is the object key of this daemon's Device.
 	deviceKey string
@@ -66,11 +66,6 @@ type Reconciler struct {
 	// interactiveLock reports whether an interactive desktop session currently
 	// pauses background fill on this Device.
 	interactiveLock func() (bool, string)
-	// hostReclaimed reports whether the per-user host reclaim hold is active
-	// (including fail-closed on a damaged hold file).
-	hostReclaimed func() bool
-	// hostReclaimPath overrides the watched host reclaim hold path in tests.
-	hostReclaimPath string
 	// atFunc schedules a lease deadline and returns its cancellation.
 	atFunc func(time.Time, func()) func()
 	// onPlacementSweep, when set, runs after each placement index sweep that
@@ -113,7 +108,6 @@ func NewReconciler(
 	r := &Reconciler{
 		now:             time.Now,
 		interactiveLock: device_policy.DesktopHostLocked,
-		hostReclaimPath: device_reclaim.DefaultHoldPath(),
 		atFunc: func(deadline time.Time, f func()) func() {
 			timer := time.AfterFunc(max(0, time.Until(deadline)), f)
 			return func() { timer.Stop() }
@@ -131,9 +125,6 @@ func NewReconciler(
 	}
 	r.types = newNodeTypes(b, engineID, r.notify)
 	r.applier = newConfigApplier(b, r.notify)
-	r.hostReclaimed = func() bool {
-		return device_reclaim.ReadHold(r.hostReclaimPath).Held
-	}
 	r.trials = NewTrialGuard()
 	return r
 }
@@ -157,11 +148,12 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		return err
 	}
 
-	// Watch the policy and any configured desktop lock file, reconciling on change.
+	// Watch the policy, the host reclaim hold and any configured desktop lock
+	// file, reconciling on change.
 	eg, egCtx := errgroup.WithContext(ctx)
 	eg.Go(func() error { return r.watchPolicy(egCtx) })
 	eg.Go(func() error { return r.watchDesktopLockFile(egCtx) })
-	eg.Go(func() error { return r.watchHostReclaimHold(egCtx) })
+	eg.Go(func() error { return r.watchHold(egCtx) })
 	eg.Go(func() error { return r.reconcileLoop(egCtx) })
 	eg.Go(func() error { return r.backfillPlacementIndex(egCtx) })
 	if err := eg.Wait(); ctx.Err() == nil {
@@ -284,9 +276,28 @@ func (r *Reconciler) watchPolicy(ctx context.Context) error {
 	}
 }
 
+// watchHold schedules a reconcile after every change of the host reclaim hold.
+func (r *Reconciler) watchHold(ctx context.Context) error {
+	last := r.forgeWorker.Hold()
+	for {
+		// A change before this wait also ends the pass that read the old hold.
+		hold, err := r.forgeWorker.WaitHold(ctx, last)
+		if err != nil {
+			return err
+		}
+		last = hold
+		r.notify()
+	}
+}
+
 // reconcile brings the running nodes and the Device object to the placed nodes
 // the policy allows. Run in a view, it records the World state it reads there.
+// Workers get the host reclaim hold from forgeWorker itself, so a pass that
+// fails cannot keep it from them.
 func (r *Reconciler) reconcile(ctx context.Context) error {
+	// Read the hold before anything that may fail or claim work.
+	held := r.forgeWorker.Hold().Held
+
 	// Compile the placed nodes, then run every accepted node's entries together.
 	entries, reports, err := r.compilePlaced(ctx)
 	if err != nil {
@@ -305,23 +316,20 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	}
 	r.setHeld(len(entries) != 0)
 
-	// Withdraw the Forge Worker declaration whenever the host is held.
+	// Give the Worker the declaration of the accepted node.
 	signers := r.policy.Snapshot().LaunchApprovalFor(r.spaceID).GetImageSignerIds()
-	held := r.hostReclaimed != nil && r.hostReclaimed()
-	workerDecl := acceptedForgeWorker(reports)
-	if held {
-		workerDecl = nil
-	}
-	r.forgeWorker.Set(r.engineID, r.deviceKey, workerDecl, signers)
+	declaration := acceptedForgeWorker(reports)
+	r.forgeWorker.Set(r.engineID, r.deviceKey, declaration, signers)
 
-	// Publish the observed node states before claiming eligible standing work.
+	// Publish the observed node states before claiming eligible standing work,
+	// which a held computer leaves to others.
 	if err := r.project(ctx, reports); err != nil {
 		return err
 	}
 	if held {
 		return nil
 	}
-	return r.claimRequirements(ctx, workerDecl)
+	return r.claimRequirements(ctx, declaration)
 }
 
 // compilePlaced compiles each node placed on this Device from one World
@@ -497,9 +505,11 @@ func (r *Reconciler) nextFillReadiness(
 ) *s4wave_device.DeviceFillReadiness {
 	// Clear fill readiness whenever daemon-local policy disables fill or the
 	// computer is held by its owner.
-	if !policy.FillEnabled() || (r.hostReclaimed != nil && r.hostReclaimed()) {
+	if !policy.FillEnabled() || r.forgeWorker.Hold().Held {
 		return nil
 	}
+
+	// Pause fill while an interactive desktop session runs.
 	interactiveActive := false
 	if r.interactiveLock != nil {
 		interactiveActive, _ = r.interactiveLock()

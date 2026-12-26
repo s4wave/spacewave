@@ -7,6 +7,7 @@ package s4wave_sandbox_reconciler
 
 import (
 	"context"
+	stderrors "errors"
 	"maps"
 	"slices"
 	"strings"
@@ -137,9 +138,20 @@ type Reconciler struct {
 	// failedGen records the last RunGeneration that failed to start for each
 	// sandbox so unrelated World updates do not tight-loop retries.
 	failedGen map[string]uint64
-	// wakeCh wakes Run when the local Worker declaration changes or a run that
-	// ended needs another try to clean up.
+	// suspended means that no sandbox may run. Guarded by mtx.
+	suspended bool
+	// runCtx is what the passes of Run use, and the sandboxes they start serve
+	// under. It is nil before the first pass and after Suspend. Guarded by mtx.
+	runCtx context.Context
+	// endRunCtx cancels runCtx. Guarded by mtx.
+	endRunCtx context.CancelFunc
+	// wakeCh wakes Run when the local Worker declaration changes, a suspension
+	// ends, or a run that ended needs another try to clean up.
 	wakeCh chan struct{}
+
+	// passMtx is held during a pass, so Suspend sees every sandbox that a pass
+	// started.
+	passMtx csync.Mutex
 }
 
 // New constructs a Reconciler for one Forge Worker.
@@ -192,6 +204,68 @@ func (r *Reconciler) NotifyDeclarationChanged() {
 	r.wake()
 }
 
+// Suspend stops every sandbox and starts none until Resume. The World keeps
+// what it says about them, so Resume runs them again. A sandbox that ends this
+// way did not fail. It interrupts a pass that is starting a sandbox. After an
+// error Run keeps trying to stop the sandboxes that the error names.
+func (r *Reconciler) Suspend(ctx context.Context) error {
+	// Refuse new starts and interrupt the running pass.
+	r.mtx.Lock()
+	r.suspended = true
+	if r.endRunCtx != nil {
+		r.endRunCtx()
+		r.runCtx, r.endRunCtx = nil, nil
+	}
+	r.mtx.Unlock()
+
+	// Wait for the pass to end, then stop what runs.
+	release, err := r.passMtx.Lock(ctx)
+	if err == nil {
+		err = r.stopActive(ctx)
+		release()
+	}
+	if err != nil {
+		r.wake()
+	}
+	return err
+}
+
+// Resume lets sandboxes run again after Suspend.
+func (r *Reconciler) Resume() {
+	// Do nothing unless suspended.
+	r.mtx.Lock()
+	resumed := r.suspended
+	r.suspended = false
+	r.mtx.Unlock()
+	if resumed {
+		r.wake()
+	}
+}
+
+// isSuspended reports whether no sandbox may run.
+func (r *Reconciler) isSuspended() bool {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	return r.suspended
+}
+
+// passContext returns the context of Run's next pass, which Suspend cancels.
+// ctx is the context of Run.
+func (r *Reconciler) passContext(ctx context.Context) context.Context {
+	// Stop sandboxes under ctx itself while suspended.
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	if r.suspended {
+		return ctx
+	}
+
+	// Share one context between passes, since a sandbox outlives its pass.
+	if r.runCtx == nil {
+		r.runCtx, r.endRunCtx = context.WithCancel(ctx)
+	}
+	return r.runCtx
+}
+
 // wake has Run start another pass.
 func (r *Reconciler) wake() {
 	select {
@@ -237,8 +311,9 @@ func (r *Reconciler) Run(ctx context.Context) {
 	)
 	for {
 		// Read the current World seqno and reconcile all spacewave/sandbox objects.
-		seqno, err := r.ReconcilePass(ctx)
-		if err != nil && ctx.Err() == nil {
+		passCtx := r.passContext(ctx)
+		seqno, err := r.ReconcilePass(passCtx)
+		if err != nil && passCtx.Err() == nil {
 			r.le.WithError(err).Warn("reconcile spacewave/sandbox pass failed")
 		}
 		if seqno > lastSeqno {
@@ -258,9 +333,10 @@ func (r *Reconciler) Run(ctx context.Context) {
 		// Block on the next World seqno advance, a Worker declaration update, or
 		// the retry of a failed pass. A pass that could not read the seqno leaves
 		// lastSeqno behind the World, so waiting for the next one would return at
-		// once. Wait only for the retry or the declaration then.
+		// once. Wait only for the retry or the declaration then. The World cannot
+		// start a sandbox while suspended either.
 		nextSeqno := lastSeqno + 1
-		if err != nil && seqno == 0 {
+		if (err != nil && seqno == 0) || r.isSuspended() {
 			nextSeqno = 0
 		}
 		if !r.waitForNextPass(ctx, nextSeqno, retryAfter) {
@@ -319,20 +395,30 @@ func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64, retr
 // The caller cancels Run and waits for it to return first, so that Close sees
 // the instances a cancelled pass could not stop.
 func (r *Reconciler) Close(ctx context.Context) {
-	// List the active instances under the mutex.
 	if r == nil {
 		return
 	}
+	if err := r.stopActive(ctx); err != nil {
+		r.le.WithError(err).Warn("sandboxes left running")
+	}
+}
+
+// stopActive stops every active instance and returns an error that names those
+// still running.
+func (r *Reconciler) stopActive(ctx context.Context) error {
+	// List the active instances under the mutex.
 	r.mtx.Lock()
 	instances := slices.Collect(maps.Values(r.active))
 	r.mtx.Unlock()
 
-	// Stop each of them outside the lock.
-	for _, inst := range instances {
-		if err := r.stopInstance(ctx, inst); err != nil {
-			r.le.WithError(err).Warn("sandbox left running")
-		}
+	// Stop them together, so the total wait is that of the slowest one.
+	errs := make([]error, len(instances))
+	var wg sync.WaitGroup
+	for i, inst := range instances {
+		wg.Go(func() { errs[i] = r.stopInstance(ctx, inst) })
 	}
+	wg.Wait()
+	return stderrors.Join(errs...)
 }
 
 // ReconcilePass reads every spacewave/sandbox object at the current World head,
@@ -340,7 +426,18 @@ func (r *Reconciler) Close(ctx context.Context) {
 // desired-state transition. A failed read stops nothing, since it does not show
 // that an object is gone. An error means the pass must run again even if the
 // World does not change. The returned seqno is 0 if the pass could not read it.
+// While suspended, a pass reads nothing and only stops instances.
 func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
+	// Keep Suspend from looking for instances during the pass.
+	release, err := r.passMtx.Lock(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	if r.isSuspended() {
+		return 0, r.stopActive(ctx)
+	}
+
 	// Open a read transaction to snapshot all spacewave/sandbox objects.
 	tx, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
