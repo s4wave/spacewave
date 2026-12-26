@@ -467,6 +467,22 @@ func (p *SkiffOSProject) PreviewLayerRemoval(
 }
 
 // scanConfigRoot scans "<root>/<category>/<name>" layer directories read-only.
+// layerContentDirs lists subdirectories that belong to a SkiffOS layer itself
+// rather than nested child config layers.
+var layerContentDirs = map[string]struct{}{
+	"metadata":      {},
+	"buildroot":     {},
+	"kernel":        {},
+	"busybox":       {},
+	"uboot":         {},
+	"buildroot_ext": {},
+	"root_overlay":  {},
+	"hooks":         {},
+	"scripts":       {},
+	"resources":     {},
+	"extensions":    {},
+}
+
 func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) error {
 	// Read sorted category directories under configRoot.
 	categories, err := os.ReadDir(configRoot)
@@ -474,30 +490,66 @@ func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) e
 		return errors.Wrapf(err, "read config root %q", configRoot)
 	}
 
-	// Walk each category/name directory and record unseen layers.
+	// Walk each category tree recursively so both 2-level (cat/name) and nested
+	// (cat/sub/name) SkiffOS config layers are discovered.
 	for _, cat := range categories {
 		if !cat.IsDir() || strings.HasPrefix(cat.Name(), ".") {
 			continue
 		}
 		catDir := filepath.Join(configRoot, cat.Name())
-		entries, readErr := os.ReadDir(catDir)
-		if readErr != nil {
-			return errors.Wrapf(readErr, "read config category %q", catDir)
+		if err := scanConfigSubtree(sourceRoot, catDir, cat.Name(), 1, out); err != nil {
+			return err
 		}
-		for _, entry := range entries {
-			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-				continue
-			}
-			layerName := cat.Name() + "/" + entry.Name()
-			if _, exists := out[layerName]; exists {
-				continue
-			}
-			layerDir := filepath.Join(catDir, entry.Name())
-			layer, scanErr := scanLayerDir(sourceRoot, layerDir, layerName)
+	}
+	return nil
+}
+
+// scanConfigSubtree recursively scans dir under a SkiffOS configs/ category,
+// recording every directory at depth >= 2 that carries layer content markers
+// (or is a leaf depth-2 layer) while continuing into nested non-content subdirs.
+func scanConfigSubtree(
+	sourceRoot string,
+	dir string,
+	relPrefix string,
+	depth int,
+	out map[string]*SkiffLayer,
+) error {
+	// Inspect child directories to separate layer content markers from nested layers.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.Wrapf(err, "read config category %q", dir)
+	}
+	hasMarker := false
+	var subDirs []os.DirEntry
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if _, isContent := layerContentDirs[entry.Name()]; isContent {
+			hasMarker = true
+			continue
+		}
+		subDirs = append(subDirs, entry)
+	}
+
+	// Record this directory as a layer when it is at depth >= 2 and either carries
+	// layer markers or is a leaf depth-2 directory with no nested sublayers.
+	if depth >= 2 && (hasMarker || (depth == 2 && len(subDirs) == 0)) {
+		if _, exists := out[relPrefix]; !exists {
+			layer, scanErr := scanLayerDir(sourceRoot, dir, relPrefix)
 			if scanErr != nil {
 				return scanErr
 			}
-			out[layerName] = layer
+			out[relPrefix] = layer
+		}
+	}
+
+	// Recurse into non-content subdirectories to discover nested SkiffOS layers.
+	for _, sub := range subDirs {
+		subDir := filepath.Join(dir, sub.Name())
+		subName := relPrefix + "/" + sub.Name()
+		if err := scanConfigSubtree(sourceRoot, subDir, subName, depth+1, out); err != nil {
+			return err
 		}
 	}
 	return nil

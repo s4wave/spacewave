@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -255,5 +256,45 @@ func TestPreviewLayerReorderAndRemoval(t *testing.T) {
 	// Confirm out-of-range reorder indices return an error.
 	if _, err := proj.PreviewLayerReorder(specs, -1, 0, ""); err == nil {
 		t.Fatal("expected error for negative reorder index")
+	}
+}
+
+// TestLoadSkiffOSProjectDiscoversNestedLayers checks that scanConfigRoot
+// discovers both 2-level and nested 3-level SkiffOS layers without emitting
+// pure grouping parent directories as layers.
+func TestLoadSkiffOSProjectDiscoversNestedLayers(t *testing.T) {
+	// Build a configs/ tree with 2-level layers, a pure grouping parent with a
+	// nested 3-level layer, and a 2-level layer that also has a nested child layer.
+	root := t.TempDir()
+	files := map[string]string{
+		"configs/virt/qemu/metadata/description":          "QEMU virtual board\n",
+		"configs/util/rootlogin/metadata/description":     "Root login\n",
+		"configs/nvidia/jetson/orin/metadata/description": "Jetson Orin\n",
+		"configs/intel/x64/buildroot/arch":                "BR2_x86_64=y\n",
+		"configs/intel/x64/efi/metadata/description":      "Intel x64 EFI\n",
+	}
+	for rel, body := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Load the project and confirm every real layer is present and grouping dirs are omitted.
+	proj, err := LoadSkiffOSProject(root, nil)
+	if err != nil {
+		t.Fatalf("LoadSkiffOSProject: %v", err)
+	}
+	avail := proj.AvailableLayers()
+	names := make([]string, 0, len(avail))
+	for _, l := range avail {
+		names = append(names, l.Name)
+	}
+	want := "intel/x64,intel/x64/efi,nvidia/jetson/orin,util/rootlogin,virt/qemu"
+	if got := strings.Join(names, ","); got != want {
+		t.Fatalf("AvailableLayers = %q, want %q", got, want)
 	}
 }
