@@ -33,7 +33,7 @@ const commandInputWrapperVariants = cva('', {
     variant: {
       default: '',
       landing: 'border-foreground/7 h-12 px-4.5',
-      dashboard: '',
+      dashboard: 'border-ui-outline h-11 gap-5 px-5.5',
       folder: '',
     },
   },
@@ -45,8 +45,7 @@ const commandInputVariants = cva('', {
       default: 'text-sm',
       landing:
         'text-ellipsis placeholder:text-foreground/70 text-landing-prompt',
-      dashboard:
-        'border-ui-outline placeholder:text-foreground-alt/60 h-11 border-b text-sm',
+      dashboard: 'placeholder:text-foreground-alt/60 text-ellipsis text-sm',
       folder: 'border-0 text-sm',
     },
   },
@@ -76,7 +75,8 @@ const commandEmptyVariants = cva('', {
 
 // groupHeadingCaps sets group headings as small, spaced capitals. The
 // landing launcher instead matches its prerendered sentence-case labels, so
-// the headings do not change when the page hydrates.
+// the headings do not change when the page hydrates, and the dashboard's
+// compact groups match the section headings of the cards around them.
 const groupHeadingCaps =
   '[&_[cmdk-group-heading]]:text-foreground-alt/70 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:micro-ten [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-widest [&_[cmdk-group-heading]]:uppercase'
 
@@ -84,7 +84,8 @@ const commandGroupVariants = cva('', {
   variants: {
     variant: {
       default: cn(groupHeadingCaps, '[&_[cmdk-group-heading]]:px-2'),
-      compact: cn(groupHeadingCaps, 'py-1 [&_[cmdk-group-heading]]:px-2'),
+      compact:
+        'py-1 [&_[cmdk-group-heading]]:text-foreground-alt/70 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium',
       palette: cn(groupHeadingCaps, '!px-0 [&_[cmdk-group-heading]]:px-3'),
       landing:
         '[&_[cmdk-group-heading]]:text-foreground/50 py-0 [&_[cmdk-group-heading]]:px-4 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:tracking-wide',
@@ -100,9 +101,9 @@ const commandItemVariants = cva('', {
       landing:
         'text-foreground-alt mx-1 flex rounded-lg cursor-pointer items-center gap-3 px-3 py-1.5 duration-200',
       dashboard:
-        'group flex cursor-pointer items-center gap-3 rounded-md bg-transparent px-3 py-1.5',
+        'group flex cursor-pointer items-center gap-3 rounded-md bg-transparent px-2.5 py-1.5',
       dashboardIdentifier:
-        'group flex cursor-pointer items-center gap-3 rounded-md bg-transparent px-3 py-1.5 pr-14 fine-pointer:pr-11',
+        'group flex cursor-pointer items-center gap-3 rounded-md bg-transparent px-2.5 py-1.5 pr-14 fine-pointer:pr-11',
       palette:
         'min-h-12 rounded-none border-b border-foreground/6 px-3 py-2 data-[selected=true]:bg-brand/25',
       paletteDisabled:

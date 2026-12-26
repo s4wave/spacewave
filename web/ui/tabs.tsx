@@ -51,7 +51,7 @@ function TabsTrigger({
   variant,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger> & {
-  variant?: 'default' | 'debug' | 'bar'
+  variant?: 'default' | 'compact' | 'debug' | 'bar'
 }) {
   return (
     <TabsPrimitive.Trigger
@@ -60,6 +60,7 @@ function TabsTrigger({
         'hover:text-foreground data-[state=active]:bg-foreground/12 data-[state=active]:text-foreground inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap transition-colors',
         'focus-visible:ring-ring/50 focus-visible:outline-ring focus-visible:ring-3 focus-visible:outline-1',
         'disabled:pointer-events-none disabled:opacity-50',
+        variant === 'compact' && 'px-1.5 text-xs',
         variant === 'debug' &&
           'data-[state=active]:border-brand/20 data-[state=active]:bg-brand/10 data-[state=active]:text-foreground border border-transparent px-3 py-2',
         variant === 'bar' &&

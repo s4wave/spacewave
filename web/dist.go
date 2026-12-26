@@ -306,6 +306,7 @@ import "embed"
 //go:embed ui/ExperimentalBadge.tsx
 //go:embed ui/FactList.component.tsx
 //go:embed ui/FactList.ts
+//go:embed ui/Field.tsx
 //go:embed ui/FigureStrip.tsx
 //go:embed ui/FloatingWindow.component.tsx
 //go:embed ui/FloatingWindow.ts
@@ -370,6 +371,7 @@ import "embed"
 //go:embed ui/credential/usePasswordSignInProgress.ts
 //go:embed ui/dialog.tsx
 //go:embed ui/fact-list-classes.ts
+//go:embed ui/field-classes.ts
 //go:embed ui/floating-window-context.ts
 //go:embed ui/input.tsx
 //go:embed ui/label.tsx
