@@ -73,8 +73,37 @@ const participantRoles: Record<InviteRole, SOParticipantRole> = {
   writer: SOParticipantRole.SOParticipantRole_WRITER,
 }
 
+// InviteLimits bound a code or link, like the CLI's --max-uses and --expires.
+interface InviteLimits {
+  // maxUses is the typed number of joins, blank or 0 for no limit.
+  maxUses: string
+  // expiresInHours is the time until the invite expires, 0 for never.
+  expiresInHours: number
+}
+
+const defaultLimits: InviteLimits = { maxUses: '1', expiresInHours: 24 }
+
+// expiryOptions are the lifetimes the dialog offers.
+const expiryOptions = [
+  { hours: 1, label: '1 hour' },
+  { hours: 24, label: '24 hours' },
+  { hours: 7 * 24, label: '7 days' },
+  { hours: 30 * 24, label: '30 days' },
+  { hours: 0, label: 'Never' },
+]
+
+// parseMaxUses returns the typed limit, 0 for none, or null when it is not a
+// whole number an invite can hold.
+function parseMaxUses(text: string): number | null {
+  const typed = text.trim()
+  if (!/^\d*$/.test(typed)) return null
+  const uses = Number(typed)
+  return uses <= 0xffffffff ? uses : null
+}
+
 interface InviteState {
   role: InviteRole
+  limits: InviteLimits
   inviteResp: CreateSpaceInviteResponse | null
   creating: boolean
   error: string | undefined
@@ -86,6 +115,7 @@ interface InviteState {
 type InviteAction =
   | { type: 'reset' }
   | { type: 'role'; role: InviteRole }
+  | { type: 'limits'; limits: Partial<InviteLimits> }
   | { type: 'creating' }
   | { type: 'created'; resp: CreateSpaceInviteResponse }
   | { type: 'error'; message: string }
@@ -97,6 +127,7 @@ type InviteAction =
 
 const initialState: InviteState = {
   role: 'writer',
+  limits: defaultLimits,
   inviteResp: null,
   creating: false,
   error: undefined,
@@ -112,7 +143,21 @@ function reducer(state: InviteState, action: InviteAction): InviteState {
     case 'role':
       // An invite grants the role it was created with, so a new role starts
       // over and the shown invite never disagrees with the choice.
-      return { ...initialState, role: action.role, username: state.username }
+      return {
+        ...initialState,
+        role: action.role,
+        limits: state.limits,
+        username: state.username,
+      }
+    case 'limits':
+      // An invite keeps the limits it was created with, so new limits start
+      // over too.
+      return {
+        ...initialState,
+        role: state.role,
+        limits: { ...state.limits, ...action.limits },
+        username: state.username,
+      }
     case 'creating':
       return { ...state, creating: true, error: undefined }
     case 'created':
@@ -198,20 +243,29 @@ function useInviteFlow(
     [],
   )
 
+  const setLimits = useCallback(
+    (limits: Partial<InviteLimits>) => dispatch({ type: 'limits', limits }),
+    [],
+  )
+
   const setUsername = useCallback(
     (value: string) => dispatch({ type: 'username', value }),
     [],
   )
 
+  const maxUses = parseMaxUses(state.limits.maxUses)
+  const { expiresInHours } = state.limits
   const createInvite = useCallback(async () => {
-    if (!session) return
+    if (!session || maxUses === null) return
     dispatch({ type: 'creating' })
     try {
       const resp = await session.createSpaceInvite({
         spaceId,
         role: participantRoles[state.role],
-        maxUses: 1,
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        maxUses,
+        expiresAt: expiresInHours
+          ? new Date(Date.now() + expiresInHours * 60 * 60 * 1000)
+          : undefined,
       })
       dispatch({ type: 'created', resp })
     } catch (err) {
@@ -220,7 +274,7 @@ function useInviteFlow(
         message: err instanceof Error ? err.message : 'Failed to create invite',
       })
     }
-  }, [session, spaceId, state.role])
+  }, [session, spaceId, state.role, maxUses, expiresInHours])
 
   const sendUsernameInvite = useCallback(async () => {
     const username = state.username.trim()
@@ -274,10 +328,14 @@ function useInviteFlow(
   return {
     ...state,
     hasSession: !!session,
+    // maxUses is the limit of a new invite, or null when it is not valid.
+    maxUses,
+    canCreate: !!session && !state.creating && maxUses !== null,
     shortCode: state.inviteResp?.shortCode ?? '',
     inviteLink,
     reset,
     setRole,
+    setLimits,
     setUsername,
     createInvite,
     sendUsernameInvite,
@@ -341,6 +399,71 @@ function InviteCopyButton({
   )
 }
 
+/** InviteLimitFields edits how often and how long a new code or link works. */
+function InviteLimitFields({ flow }: { flow: InviteFlow }) {
+  const maxUsesId = useId()
+  const expiresId = useId()
+  const labelClass = 'text-foreground-alt mb-1.5 block text-xs select-none'
+
+  return (
+    <div className="mb-3 grid grid-cols-2 gap-3">
+      <div>
+        <label htmlFor={maxUsesId} className={labelClass}>
+          Max uses
+        </label>
+        <input
+          id={maxUsesId}
+          inputMode="numeric"
+          value={flow.limits.maxUses}
+          onChange={(e) => flow.setLimits({ maxUses: e.target.value })}
+          placeholder="No limit"
+          disabled={flow.creating}
+          aria-invalid={flow.maxUses === null}
+          className={cn(inputClass, 'aria-invalid:border-destructive h-9')}
+        />
+      </div>
+      <div>
+        <label htmlFor={expiresId} className={labelClass}>
+          Expires after
+        </label>
+        <select
+          id={expiresId}
+          value={flow.limits.expiresInHours}
+          onChange={(e) =>
+            flow.setLimits({ expiresInHours: Number(e.target.value) })
+          }
+          disabled={flow.creating}
+          className={cn(inputClass, 'h-9')}
+        >
+          {expiryOptions.map(({ hours, label }) => (
+            <option key={hours} value={hours}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  )
+}
+
+/** inviteLinkText says who can use a created link, for what and how long. */
+function inviteLinkText(flow: InviteFlow, spaceName: string): string {
+  // Name how many people can join.
+  const uses = flow.maxUses ?? 0
+  let who = `Up to ${uses} people`
+  if (uses === 0) who = 'Anyone'
+  if (uses === 1) who = 'One person'
+
+  // Name when the link stops working.
+  const { expiresInHours } = flow.limits
+  const expiry = expiryOptions.find(({ hours }) => hours === expiresInHours)
+  const end = expiresInHours
+    ? `It expires in ${expiry?.label}, or when you remove it in Members.`
+    : 'It works until you remove it in Members.'
+  const verb = flow.role === 'reader' ? 'view' : 'edit'
+  return `${who} can use this link to ${verb} ${spaceName}. ${end}`
+}
+
 /** InviteCodeTab renders the short invite code and its copy action. */
 function InviteCodeTab({ flow }: { flow: InviteFlow }) {
   const inviteCodeId = useId()
@@ -382,7 +505,7 @@ function InviteCodeTab({ flow }: { flow: InviteFlow }) {
     <button
       type="button"
       onClick={() => void flow.createInvite()}
-      disabled={flow.creating || !flow.hasSession}
+      disabled={!flow.canCreate}
       className={actionButtonClass}
     >
       {flow.creating ? 'Creating…' : 'Create Invite Code'}
@@ -452,8 +575,7 @@ function InviteLinkTab({
             htmlFor={inviteLinkId}
             className="text-foreground-alt block text-xs select-none"
           >
-            Anyone with this link can {flow.role === 'reader' ? 'view' : 'edit'}{' '}
-            {spaceName} once within 24 hours (or remove it earlier in Members)
+            {inviteLinkText(flow, spaceName)}
           </label>
           <input
             id={inviteLinkId}
@@ -472,7 +594,7 @@ function InviteLinkTab({
         <button
           type="button"
           onClick={() => void flow.createInvite()}
-          disabled={flow.creating || !flow.hasSession}
+          disabled={!flow.canCreate}
           className={actionButtonClass}
         >
           {flow.creating ? 'Creating…' : 'Create Invite Link'}
@@ -585,6 +707,7 @@ export function AddUserDialog({
           {isCloudProvider && (
             <>
               <TabsContent value="code" variant="formTight">
+                <InviteLimitFields flow={flow} />
                 <InviteCodeTab flow={flow} />
               </TabsContent>
               <TabsContent value="username" variant="formTight">
@@ -594,6 +717,7 @@ export function AddUserDialog({
           )}
 
           <TabsContent value="link" variant="form">
+            <InviteLimitFields flow={flow} />
             <InviteLinkTab flow={flow} spaceName={spaceName} />
           </TabsContent>
         </Tabs>

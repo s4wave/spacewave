@@ -215,7 +215,7 @@ describe('AddUserDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
     expect(
       await screen.findByLabelText(
-        'Anyone with this link can view Launch Space once within 24 hours (or remove it earlier in Members)',
+        'One person can use this link to view Launch Space. It expires in 24 hours, or when you remove it in Members.',
       ),
     ).toBeDefined()
     expect(createSpaceInvite).toHaveBeenCalledWith({
@@ -231,6 +231,76 @@ describe('AddUserDialog', () => {
       screen.getByRole('button', { name: 'Create Invite Link' }),
     ).toBeDefined()
   })
+
+  it('creates a link with the chosen limits and drops one of others', async () => {
+    // Raise both limits.
+    const createSpaceInvite = vi.fn().mockResolvedValue({ inviteMessage: {} })
+    mockSession.createSpaceInvite = createSpaceInvite
+    renderDialog({ isCloudProvider: false })
+    const maxUses = screen.getByLabelText<HTMLInputElement>('Max uses')
+    const expires = screen.getByLabelText<HTMLSelectElement>('Expires after')
+    expect([maxUses.value, expires.value]).toEqual(['1', '24'])
+    fireEvent.change(maxUses, { target: { value: '5' } })
+    fireEvent.change(expires, { target: { value: '168' } })
+
+    // The link carries them, and the text says so.
+    const before = Date.now()
+    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    expect(
+      await screen.findByLabelText(
+        'Up to 5 people can use this link to edit Launch Space. It expires in 7 days, or when you remove it in Members.',
+      ),
+    ).toBeDefined()
+    const request = createSpaceInvite.mock.calls[0]?.[0] as {
+      maxUses: number
+      expiresAt: Date
+    }
+    expect(request.maxUses).toBe(5)
+    const lifetime = request.expiresAt.getTime() - before
+    expect(Math.round(lifetime / 3_600_000)).toBe(168)
+
+    // Another limit takes the link away.
+    fireEvent.change(maxUses, { target: { value: '6' } })
+    expect(
+      screen.getByRole('button', { name: 'Create Invite Link' }),
+    ).toBeDefined()
+  })
+
+  it('creates a link without limits', async () => {
+    const createSpaceInvite = vi.fn().mockResolvedValue({ inviteMessage: {} })
+    mockSession.createSpaceInvite = createSpaceInvite
+    renderDialog({ isCloudProvider: false })
+    fireEvent.change(screen.getByLabelText('Max uses'), {
+      target: { value: '' },
+    })
+    fireEvent.change(screen.getByLabelText('Expires after'), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    expect(
+      await screen.findByLabelText(
+        'Anyone can use this link to edit Launch Space. It works until you remove it in Members.',
+      ),
+    ).toBeDefined()
+    expect(createSpaceInvite).toHaveBeenCalledWith(
+      expect.objectContaining({ maxUses: 0, expiresAt: undefined }),
+    )
+  })
+
+  it.each(['-1', '1.5', 'two', '4294967296'])(
+    'refuses %s as the number of uses',
+    (typed) => {
+      renderDialog({ isCloudProvider: false })
+      const maxUses = screen.getByLabelText('Max uses')
+      fireEvent.change(maxUses, { target: { value: typed } })
+      expect(maxUses.getAttribute('aria-invalid')).toBe('true')
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', {
+          name: 'Create Invite Link',
+        }).disabled,
+      ).toBe(true)
+    },
+  )
 
   it('reports clipboard rejection without showing copied success', async () => {
     mockSession.createSpaceInvite = vi.fn().mockResolvedValue({
