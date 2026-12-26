@@ -86,10 +86,15 @@ describe('ShellTabContextMenu', () => {
           .getAttribute('aria-disabled'),
       ).toBe('true')
     }
-    expect(
-      screen
-        .getByRole('menuitem', { name: 'Split Right' })
-        .getAttribute('title'),
-    ).toBe('Open a second tab to split right')
+
+    // The title sits outside the item, which ignores the pointer.
+    const split = screen.getByRole('menuitem', { name: 'Split Right' })
+    const hovered = screen.getByTitle('Open a second tab to split right')
+    expect(hovered).not.toBe(split)
+    expect(hovered.contains(split)).toBe(true)
+    expect(hovered.className).not.toContain('pointer-events-none')
+    expect(split.getAttribute('aria-description')).toBe(
+      'Open a second tab to split right',
+    )
   })
 })

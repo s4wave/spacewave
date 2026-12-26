@@ -67,12 +67,16 @@ function DropdownMenuItem({
   className,
   inset,
   variant = 'default',
+  title,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean
   variant?: 'default' | 'destructive' | 'selected'
 }) {
-  return (
+  // A disabled item ignores the pointer, so a wrapper that the pointer reaches
+  // shows its title.
+  const wrapped = !!title && !!props.disabled
+  const item = (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
@@ -82,8 +86,16 @@ function DropdownMenuItem({
         variant === 'selected' && 'bg-accent text-accent-foreground',
         className,
       )}
+      title={wrapped ? undefined : title}
+      aria-description={wrapped ? title : undefined}
       {...props}
     />
+  )
+  if (!wrapped) return item
+  return (
+    <div role="none" title={title}>
+      {item}
+    </div>
   )
 }
 
