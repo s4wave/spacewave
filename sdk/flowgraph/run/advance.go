@@ -645,8 +645,13 @@ func (r *runner) activate(
 		r.run.NextActivationSeq = max(r.run.GetNextActivationSeq(), seq+1)
 	}
 
-	// Supply the activation context before persisting the Task Target.
-	contextValue, err := r.contextInput(ctx, target, taskKey, key, nodeID)
+	// Stage the activation context until TxUpdateInputs adopts it into the Task.
+	stage, err := r.ws.StageWorldState(ctx)
+	if err != nil {
+		return err
+	}
+	defer stage.Release()
+	contextValue, err := r.contextInput(ctx, stage.AccessWorldState, target, taskKey, key, nodeID)
 	if err != nil {
 		return err
 	}

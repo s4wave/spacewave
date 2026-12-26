@@ -6,7 +6,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
@@ -129,5 +131,58 @@ func (t *Tx) ApplyWorldOp(
 	return false, err
 }
 
+// GetPayloadRefs returns the same-bucket block references carried by the
+// transaction's value sets.
+func (t *Tx) GetPayloadRefs() []*block.BlockRef {
+	var refs []*block.BlockRef
+	refs = appendValueSetPayloadRefs(refs, t.GetTxUpdateInputs().GetValueSet())
+	refs = appendValueSetPayloadRefs(refs, t.GetTxRetry().GetNextInputs())
+	refs = appendValueSetPayloadRefs(refs, t.GetTxComplete().GetValueSet())
+	return refs
+}
+
+// PayloadRefsVersion identifies what GetPayloadRefs returns.
+func (t *Tx) PayloadRefsVersion() uint32 {
+	return 1
+}
+
+// appendValueSetPayloadRefs appends every non-empty same-bucket block reference
+// carried by vs, inputs before outputs.
+func appendValueSetPayloadRefs(refs []*block.BlockRef, vs *forge_target.ValueSet) []*block.BlockRef {
+	if vs == nil {
+		return refs
+	}
+	for _, val := range vs.GetInputs() {
+		refs = appendValuePayloadRefs(refs, val)
+	}
+	for _, val := range vs.GetOutputs() {
+		refs = appendValuePayloadRefs(refs, val)
+	}
+	return refs
+}
+
+// appendValuePayloadRefs appends every non-empty same-bucket block reference
+// carried by val.
+func appendValuePayloadRefs(refs []*block.BlockRef, val *forge_value.Value) []*block.BlockRef {
+	if val == nil {
+		return refs
+	}
+	if ref := val.GetBlockRef(); !ref.GetEmpty() {
+		refs = append(refs, ref)
+	}
+	if bref := val.GetBucketRef(); bref != nil && bref.GetBucketId() == "" && !bref.GetRootRef().GetEmpty() {
+		refs = append(refs, bref.GetRootRef())
+	}
+	if snap := val.GetWorldObjectSnapshot(); snap != nil {
+		if bref := snap.GetRootRef(); bref != nil && bref.GetBucketId() == "" && !bref.GetRootRef().GetEmpty() {
+			refs = append(refs, bref.GetRootRef())
+		}
+	}
+	return refs
+}
+
 // _ is a type assertion
-var _ world.Operation = (*Tx)(nil)
+var (
+	_ world.Operation        = (*Tx)(nil)
+	_ world.PayloadOperation = (*Tx)(nil)
+)

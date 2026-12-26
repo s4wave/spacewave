@@ -15,6 +15,9 @@ import (
 	git_world "github.com/s4wave/spacewave/db/git/world"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
+	forge_target "github.com/s4wave/spacewave/forge/target"
+	forge_task_tx "github.com/s4wave/spacewave/forge/task/tx"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 )
 
 // payloadRefsGolden records a fixture operation and the payload roots
@@ -72,6 +75,59 @@ var payloadRefsGolden = map[string]struct {
 			}
 		},
 		refs:    []string{"manifest-root"},
+		version: 1,
+	},
+	forge_task_tx.TxTypeID: {
+		op: func(ref func(string) *block.BlockRef) world.PayloadOperation {
+			makeValue := func(prefix string) *forge_value.Value {
+				return &forge_value.Value{
+					Name:      prefix,
+					ValueType: forge_value.ValueType_ValueType_BLOCK_REF,
+					BlockRef:  ref(prefix + "-block"),
+					BucketRef: &bucket.ObjectRef{
+						RootRef:          ref(prefix + "-bucket-root"),
+						TransformConfRef: ref(prefix + "-bucket-transform"),
+					},
+					WorldObjectSnapshot: &forge_value.WorldObjectSnapshot{
+						Key: prefix,
+						RootRef: &bucket.ObjectRef{
+							RootRef:          ref(prefix + "-snap-root"),
+							TransformConfRef: ref(prefix + "-snap-transform"),
+						},
+					},
+				}
+			}
+			return &forge_task_tx.Tx{
+				TxType:        forge_task_tx.TxType_TxType_UPDATE_INPUTS,
+				TaskObjectKey: "task",
+				TxUpdateInputs: &forge_task_tx.TxUpdateInputs{
+					ValueSet: &forge_target.ValueSet{
+						Inputs:  []*forge_value.Value{makeValue("update-in")},
+						Outputs: []*forge_value.Value{makeValue("update-out")},
+					},
+				},
+				TxRetry: &forge_task_tx.TxRetry{
+					NextInputs: &forge_target.ValueSet{
+						Inputs:  []*forge_value.Value{makeValue("retry-in")},
+						Outputs: []*forge_value.Value{makeValue("retry-out")},
+					},
+				},
+				TxComplete: &forge_task_tx.TxComplete{
+					ValueSet: &forge_target.ValueSet{
+						Inputs:  []*forge_value.Value{makeValue("complete-in")},
+						Outputs: []*forge_value.Value{makeValue("complete-out")},
+					},
+				},
+			}
+		},
+		refs: []string{
+			"update-in-block", "update-in-bucket-root", "update-in-snap-root",
+			"update-out-block", "update-out-bucket-root", "update-out-snap-root",
+			"retry-in-block", "retry-in-bucket-root", "retry-in-snap-root",
+			"retry-out-block", "retry-out-bucket-root", "retry-out-snap-root",
+			"complete-in-block", "complete-in-bucket-root", "complete-in-snap-root",
+			"complete-out-block", "complete-out-bucket-root", "complete-out-snap-root",
+		},
 		version: 1,
 	},
 }

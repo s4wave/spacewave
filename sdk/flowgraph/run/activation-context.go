@@ -12,8 +12,8 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
-// contextInput builds the Task-owned context value and its Target alias.
-func (r *runner) contextInput(ctx context.Context, target *forge_target.Target, taskKey, key, nodeID string) (*forge_value.Value, error) {
+// contextInput builds the Task-owned context value through access and wires its Target alias.
+func (r *runner) contextInput(ctx context.Context, access world.AccessWorldStateFunc, target *forge_target.Target, taskKey, key, nodeID string) (*forge_value.Value, error) {
 	// Capture the template from the same revision as the run's authored graph.
 	placement := r.run.GetPlacements()[nodeID].First()
 	activation := &s4wave_flowgraph.FlowgraphActivationContext{RunKey: r.runKey, ActivationId: taskKey, Key: key}
@@ -24,7 +24,7 @@ func (r *runner) contextInput(ctx context.Context, target *forge_target.Target, 
 	// Build the context in the Task's World bucket. The caller adopts its
 	// relative reference in Task.ValueSet, whose inputs retain their blocks.
 	// Target inputs describe resolution and do not own value block references.
-	ref, err := world.AccessObject(ctx, r.ws.AccessWorldState, nil, func(cursor *block.Cursor) error {
+	ref, err := world.AccessObject(ctx, access, nil, func(cursor *block.Cursor) error {
 		cursor.SetBlock(activation, true)
 		return nil
 	})
