@@ -7,6 +7,8 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/pkg/errors"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -18,6 +20,23 @@ const cacheDir = "/cache"
 // searchPath is the search path of a development sandbox, which starts with no
 // environment of its own.
 const searchPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// DefaultFillTimeout bounds one cache-fill execution so a hung registry or
+// install script cannot hold Worker capacity indefinitely.
+const DefaultFillTimeout = 30 * time.Minute
+
+// defaultFillStopTimeoutSeconds bounds graceful stop after timeout or cancel.
+const defaultFillStopTimeoutSeconds uint32 = 30
+
+// fillEntrypoint runs fillScript under timeout when the container has it,
+// sending SIGKILL after 30 seconds if the workload ignores SIGTERM. Its arguments
+// are the script, the script's name and the script's own arguments.
+const fillEntrypoint = `
+if [ -n "${FILL_TIMEOUT_SECONDS:-}" ] && command -v timeout >/dev/null 2>&1; then
+	exec timeout -k 30 "$FILL_TIMEOUT_SECONDS" /bin/sh -ec "$@"
+fi
+exec /bin/sh -ec "$@"
+`
 
 // toolCache is one cache volume of a repository and the variable that points its
 // tool there.
@@ -206,8 +225,9 @@ func writableTrees(mounts []*forge_sandbox.Mount) []string {
 // only FillHosts.
 //
 // Dependencies may run code while they install, so the fill leaves out everything
-// of the session that has no part in it: host directories, the Git
-// directory, attachments, devices and the checkpoint.
+// of the session that has no part in it: its other environment variables and Space
+// trees, host directories, the Git directory, attachments, devices and the
+// checkpoint.
 func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, error) {
 	// Require caches to fill and a directory to read lock files in.
 	if err := session.Validate(); err != nil {
@@ -223,23 +243,50 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 		return nil, errors.New("the sandbox has no working directory to read lock files in")
 	}
 
-	// Keep the root, the mounts a fill needs, and the resources.
+	// Keep only the root, the Workdir, the cache and tmpfs mounts, and the
+	// resources. A fill runs the install scripts of dependencies, which must not
+	// read or change the other trees of the Space.
+	workdir := path.Clean(session.GetWorkdir())
 	spec := session.CloneVT()
 	spec.Mounts = slices.DeleteFunc(spec.Mounts, func(m *forge_sandbox.Mount) bool {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
+			return path.Clean(m.GetTarget()) != workdir
+		}
 		return !isFillMount(m.GetKind())
 	})
 	spec.Attachments = nil
 	spec.Capabilities = nil
 	spec.CheckpointBase = ""
 
-	// Run the fill with access to the registries.
+	// Build a minimal allowlisted environment so session secrets and proxy
+	// overrides never enter the network-enabled cache-fill sandbox.
+	sessionEnv := session.GetEnv()
+	env := map[string]string{
+		"HOME":                 "/root",
+		"PATH":                 searchPath,
+		"FILL_OUTPUT":          path.Join(outputDir, OutputName),
+		"FILL_TIMEOUT_SECONDS": strconv.Itoa(int(DefaultFillTimeout / time.Second)),
+	}
+	if home := sessionEnv["HOME"]; home != "" {
+		env["HOME"] = home
+	}
+	if p := sessionEnv["PATH"]; p != "" {
+		env["PATH"] = p
+	}
+	for _, cache := range toolCaches {
+		if dir := sessionEnv[cache.env]; dir != "" {
+			env[cache.env] = dir
+		}
+	}
+	spec.Env = env
+
+	// Run the fill with access to the registries and a bounded execution timeout.
 	spec.NetworkMode = forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST
 	spec.NetworkAllowlist = slices.Clone(FillHosts)
 	spec.Entrypoint = []string{"/bin/sh", "-ec"}
-	spec.Args = append([]string{fillScript, "cache-fill"}, writableTrees(spec.GetMounts())...)
-	if spec.Env == nil {
-		spec.Env = make(map[string]string)
+	spec.Args = append([]string{fillEntrypoint, "cache-fill", fillScript, "cache-fill"}, writableTrees(spec.GetMounts())...)
+	if spec.StopTimeoutSeconds == 0 {
+		spec.StopTimeoutSeconds = defaultFillStopTimeoutSeconds
 	}
-	spec.Env["FILL_OUTPUT"] = path.Join(outputDir, OutputName)
 	return spec, spec.Validate()
 }

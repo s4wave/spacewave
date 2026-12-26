@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
@@ -22,14 +23,21 @@ func newSession(t *testing.T) *forge_sandbox.SandboxSpec {
 		}},
 		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
 		Entrypoint:     []string{"/usr/bin/spacewave-guestbridge"},
-		Env:            map[string]string{"HOME": "/root"},
-		MilliCpu:       1000,
-		MemoryBytes:    1 << 30,
+		Env: map[string]string{
+			"HOME":         "/root",
+			"API_KEY":      "secret-token",
+			"GITHUB_TOKEN": "ghp_secret",
+			"HTTPS_PROXY":  "http://evil.example:8080",
+			"NO_PROXY":     "*",
+		},
+		MilliCpu:    1000,
+		MemoryBytes: 1 << 30,
 		Mounts: []*forge_sandbox.Mount{
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND, Source: "/home/dev/.ssh", Target: "/root/.ssh"},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNKNOWN, Source: "/home/dev/.aws", Target: "/root/.aws"},
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_GIT_DIR, Source: "git/work", Target: "/work/.git"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/notes", Target: "/notes"},
 		},
 		Attachments: []*forge_sandbox.Attachment{{Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_TERMINAL, Name: "shell"}},
 	}
@@ -56,9 +64,9 @@ func TestFillSpec(t *testing.T) {
 		t.Error("the session's spec changed")
 	}
 
-	// Keep every mount but the host directories and the Git directory, in order.
+	// Keep only the Workdir, cache and tmpfs mounts, in order.
 	want := slices.DeleteFunc(slices.Clone(session.GetMounts()), func(m *forge_sandbox.Mount) bool {
-		return slices.Contains([]string{"/root/.ssh", "/root/.aws", "/work/.git"}, m.GetTarget())
+		return slices.Contains([]string{"/root/.ssh", "/root/.aws", "/work/.git", "/notes"}, m.GetTarget())
 	})
 	if !slices.EqualFunc(fill.GetMounts(), want, (*forge_sandbox.Mount).EqualVT) {
 		t.Errorf("fill mounts = %v", fill.GetMounts())
@@ -68,7 +76,7 @@ func TestFillSpec(t *testing.T) {
 	}
 
 	// Pass the writable Workdir to the script, which makes it read-only.
-	if args := fill.GetArgs(); !slices.Equal(args, []string{fillScript, "cache-fill", "/work"}) {
+	if args := fill.GetArgs(); !slices.Equal(args, []string{fillEntrypoint, "cache-fill", fillScript, "cache-fill", "/work"}) {
 		t.Errorf("fill arguments = %q", args[1:])
 	}
 
@@ -79,6 +87,16 @@ func TestFillSpec(t *testing.T) {
 		if dir == "" || fill.GetEnv()[cache.env] != dir || !slices.ContainsFunc(fill.GetMounts(), mounted) {
 			t.Errorf("%s = %q, fill %q", cache.env, dir, fill.GetEnv()[cache.env])
 		}
+	}
+
+	// Strip session secrets and proxy overrides from the fill environment.
+	for _, secret := range []string{"API_KEY", "GITHUB_TOKEN", "HTTPS_PROXY", "NO_PROXY"} {
+		if v, ok := fill.GetEnv()[secret]; ok {
+			t.Errorf("fill env leaked %s = %q", secret, v)
+		}
+	}
+	if fill.GetEnv()["FILL_TIMEOUT_SECONDS"] != "1800" || fill.GetStopTimeoutSeconds() == 0 {
+		t.Errorf("fill timeout env = %q stop = %d", fill.GetEnv()["FILL_TIMEOUT_SECONDS"], fill.GetStopTimeoutSeconds())
 	}
 
 	// Reach the registries and nothing else.
@@ -252,5 +270,51 @@ func TestFillKeepsWorkdir(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(work, "stray")); err == nil {
 		t.Error("the fill wrote a file to the Workdir")
+	}
+}
+
+// TestFillTimeout checks that the cache-fill entrypoint stops a hanging tool
+// when FILL_TIMEOUT_SECONDS elapses, after it made the Workdir read-only.
+func TestFillTimeout(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("requires sh")
+	}
+	if _, err := exec.LookPath("timeout"); err != nil {
+		t.Skip("requires timeout")
+	}
+	fill, err := FillSpec(newSession(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, work := t.TempDir(), t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!"+sh+"\nsleep 30\n"), 0o755); err != nil { //nolint:gosec // test stub
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "mount"), []byte("#!"+sh+"\necho \"$*\" >> \"$CALLS\"\n"), 0o755); err != nil { //nolint:gosec // test stub
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "go.mod"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	cmd := exec.Command(sh, append([]string{"-ec"}, fill.GetArgs()...)...) //nolint:gosec // entrypoint under test
+	cmd.Dir = work
+	cmd.Env = []string{
+		"PATH=" + bin + ":" + os.Getenv("PATH"),
+		"FILL_OUTPUT=" + filepath.Join(bin, "filled"),
+		"FILL_TIMEOUT_SECONDS=1",
+		"CALLS=" + calls,
+	}
+	err = cmd.Run()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 124 {
+		t.Fatalf("hanging fill = %v, want the exit status of timeout", err)
+	}
+	if got, _ := os.ReadFile(calls); !strings.Contains(string(got), "remount,bind,ro /work") {
+		t.Errorf("mount calls = %q, want the Workdir read-only", got)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("fill timeout took %s, want ~1s", elapsed)
 	}
 }
