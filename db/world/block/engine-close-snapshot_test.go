@@ -2,6 +2,7 @@ package world_block
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,6 +10,8 @@ import (
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/testbed"
+	"github.com/s4wave/spacewave/db/tx"
+	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -293,5 +296,58 @@ func TestCloseEndsOwnDecodedScope(t *testing.T) {
 		if !owned {
 			scope.Close()
 		}
+	}
+}
+
+// TestCloseEndsScanInProgress closes an engine while a snapshot streams graph
+// quads under a context nobody cancels. The stream ends at its next quad, so
+// Close returns without waiting for the rest.
+func TestCloseEndsScanInProgress(t *testing.T) {
+	// Link three objects to a hub.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	engine := newRetirementTestEngine(t, ctx, nil)
+	writer, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Discard()
+	keys := []string{"hub", "a", "b", "c"}
+	for _, key := range keys {
+		obj, err := writer.CreateObject(ctx, key, nil)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range keys[1:] {
+		if err := writer.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(key, "hub", "hub", "")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stream the links, closing the engine at the first.
+	reader, err := engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Discard()
+	closed := make(chan error, 1)
+	var seen int
+	err = reader.IterateGraphQuads(context.WithoutCancel(ctx), world.NewGraphQuadWithKeys("", "hub", "", ""), func(world.GraphQuad) error {
+		if seen++; seen == 1 {
+			go func() { closed <- engine.Close() }()
+			<-engine.closing.Done()
+		}
+		return nil
+	})
+	if !errors.Is(err, tx.ErrDiscarded) || seen != 1 {
+		t.Fatalf("the stream delivered %d quads and ended with %v, want 1 and %v", seen, err, tx.ErrDiscarded)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
 	}
 }
