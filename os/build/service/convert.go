@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -406,27 +407,34 @@ const (
 	maxSnapshotTaskLogBytes = 4096
 )
 
-// boundSnapshotTaskLogs returns the bounded chronological tail of logs so large
-// package-graph BuildRunSnapshots never exceed the SRPC frame size limit.
+// boundSnapshotTaskLogs splits log entries on newlines and returns the bounded
+// chronological tail of whole lines within maxSnapshotTaskLogLines and
+// maxSnapshotTaskLogBytes. Only a single line that exceeds
+// maxSnapshotTaskLogLineBytes on its own is truncated with "...".
 func boundSnapshotTaskLogs(logs []string) []string {
 	// Return nil immediately when the task has no recorded logs.
 	if len(logs) == 0 {
 		return nil
 	}
 
-	// Collect lines from the end while staying within line and byte budgets.
+	// Walk entries and their newline-delimited lines from the end while staying
+	// within the line count and total byte budgets.
 	tail := make([]string, 0, min(len(logs), maxSnapshotTaskLogLines))
 	totalBytes := 0
 	for i := len(logs) - 1; i >= 0 && len(tail) < maxSnapshotTaskLogLines; i-- {
-		line := logs[i]
-		if len(line) > maxSnapshotTaskLogLineBytes {
-			line = line[:maxSnapshotTaskLogLineBytes-3] + "..."
+		parts := strings.Split(strings.TrimSuffix(logs[i], "\n"), "\n")
+		for j := len(parts) - 1; j >= 0 && len(tail) < maxSnapshotTaskLogLines; j-- {
+			line := strings.TrimSuffix(parts[j], "\r")
+			if len(line) > maxSnapshotTaskLogLineBytes {
+				line = line[:maxSnapshotTaskLogLineBytes-3] + "..."
+			}
+			if len(tail) > 0 && totalBytes+len(line) > maxSnapshotTaskLogBytes {
+				slices.Reverse(tail)
+				return tail
+			}
+			tail = append(tail, line)
+			totalBytes += len(line)
 		}
-		if len(tail) > 0 && totalBytes+len(line) > maxSnapshotTaskLogBytes {
-			break
-		}
-		tail = append(tail, line)
-		totalBytes += len(line)
 	}
 	slices.Reverse(tail)
 	return tail

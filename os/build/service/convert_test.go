@@ -2,6 +2,7 @@ package os_build_service
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,5 +69,50 @@ func TestRunSnapshotToProtoBoundsTaskLogs(t *testing.T) {
 	}
 	if len(protoSnap.GetFailed().GetLogTail()) == 0 {
 		t.Fatal("expected failed outcome LogTail to remain populated")
+	}
+}
+
+// TestBoundSnapshotTaskLogsSplitsNewlinesAndKeepsWholeTrailingLines verifies
+// newline splitting, whole-line byte budgeting, and single-line truncation.
+func TestBoundSnapshotTaskLogsSplitsNewlinesAndKeepsWholeTrailingLines(t *testing.T) {
+	// Multi-line entries split on newlines and preserve chronological order.
+	got := boundSnapshotTaskLogs([]string{"alpha\nbeta\n", "gamma\r\ndelta"})
+	want := []string{"alpha", "beta", "gamma", "delta"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("multi-line split = %q, want %q", got, want)
+	}
+
+	// Whole lines within maxSnapshotTaskLogLineBytes are kept whole up to maxSnapshotTaskLogBytes.
+	line300 := strings.Repeat("a", 300)
+	var chunk strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&chunk, "row-%02d-%s\n", i, line300)
+	}
+	bounded := boundSnapshotTaskLogs([]string{chunk.String()})
+	if len(bounded) == 0 || len(bounded) >= 20 {
+		t.Fatalf("byte-bounded whole-line count = %d, want in [1, 19]", len(bounded))
+	}
+	total := 0
+	for _, line := range bounded {
+		if strings.HasSuffix(line, "...") {
+			t.Fatalf("expected whole line without truncation, got %q", line)
+		}
+		total += len(line)
+	}
+	if total > maxSnapshotTaskLogBytes {
+		t.Fatalf("total bytes = %d, want <= %d", total, maxSnapshotTaskLogBytes)
+	}
+	if !strings.HasPrefix(bounded[len(bounded)-1], "row-19-") {
+		t.Fatalf("expected newest trailing line row-19, got %q", bounded[len(bounded)-1])
+	}
+
+	// Only a single line exceeding maxSnapshotTaskLogLineBytes is truncated.
+	oversized := strings.Repeat("x", maxSnapshotTaskLogLineBytes+100)
+	trunc := boundSnapshotTaskLogs([]string{"ok\n" + oversized})
+	if len(trunc) != 2 || trunc[0] != "ok" {
+		t.Fatalf("oversized split = %q", trunc)
+	}
+	if len(trunc[1]) != maxSnapshotTaskLogLineBytes || !strings.HasSuffix(trunc[1], "...") {
+		t.Fatalf("oversized line len=%d suffix=%q, want len=%d with ...", len(trunc[1]), trunc[1][len(trunc[1])-3:], maxSnapshotTaskLogLineBytes)
 	}
 }
