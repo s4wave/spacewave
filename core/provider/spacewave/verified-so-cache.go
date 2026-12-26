@@ -115,16 +115,10 @@ func writeVerifiedSOStateCacheFrom(
 		return nil, errors.New("verified SO cache is required")
 	}
 
-	// Encode the record, without the states in the log layout.
-	record := cache
-	if verifiedStateLog {
-		rest := *cache
-		rest.PeerState, rest.CloudState = nil, nil
-		record = &rest
-	}
-	data, err := record.MarshalVT()
+	// Encode the record.
+	data, err := marshalVerifiedSORecord(cache)
 	if err != nil {
-		return nil, errors.Wrap(err, "marshal verified SO cache")
+		return nil, err
 	}
 
 	// Write the record, the logs and the new changes in one transaction.
@@ -159,6 +153,19 @@ func writeVerifiedSOStateCacheFrom(
 		return nil, errors.Wrap(err, "write verified SO cache")
 	}
 	return written, nil
+}
+
+// marshalVerifiedSORecord encodes the record of cache, without the states in
+// the log layout, which stores them apart.
+func marshalVerifiedSORecord(cache *api.VerifiedSOStateCache) ([]byte, error) {
+	record := cache
+	if verifiedStateLog {
+		rest := *cache
+		rest.PeerState, rest.CloudState = nil, nil
+		record = &rest
+	}
+	data, err := record.MarshalVT()
+	return data, errors.Wrap(err, "marshal verified SO cache")
 }
 
 // writeVerifiedSOStateLogs stores the cache's states in their logs over prev
@@ -287,15 +294,9 @@ func (w *verifiedSOCacheWriter) prepare(ctx context.Context, cache *api.Verified
 	}
 	defer read.Discard()
 
-	// Encode the cache record, without states the log stores apart.
+	// Encode the cache record.
 	writes := kvtx.NewPreparedWrites(read)
-	record := cache
-	if verifiedStateLog {
-		rest := *cache
-		rest.PeerState, rest.CloudState = nil, nil
-		record = &rest
-	}
-	data, err := record.MarshalVT()
+	data, err := marshalVerifiedSORecord(cache)
 	if err != nil {
 		return nil, err
 	}
