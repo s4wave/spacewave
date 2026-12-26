@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -193,6 +194,21 @@ func isFillMount(kind forge_sandbox.MountKind) bool {
 	}
 }
 
+// workdirTree returns the target of the innermost UnixFS mount that holds the
+// working directory of spec, or "" without one.
+func workdirTree(spec *forge_sandbox.SandboxSpec) string {
+	// Compare whole path components, so that /work does not hold /workshop.
+	workdir := path.Clean(spec.GetWorkdir()) + "/"
+	var tree string
+	for _, m := range spec.GetMounts() {
+		target := path.Clean(m.GetTarget())
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS && strings.HasPrefix(workdir, target+"/") && len(target) > len(tree) {
+			tree = target
+		}
+	}
+	return tree
+}
+
 // FillSpec returns the spec of the sandbox that fills the caches of session, the
 // spec of a repository's development sandbox. It keeps the session's root, Workdir
 // and caches, so the fill writes exactly the directories the session reads. It
@@ -222,7 +238,7 @@ func FillSpec(session *forge_sandbox.SandboxSpec) (*forge_sandbox.SandboxSpec, e
 	// Keep only the root, the Workdir, the cache and tmpfs mounts, and the
 	// resources. A fill runs the install scripts of dependencies, which must not
 	// change the Workdir, or read or change the other trees of the Space.
-	workdir := path.Clean(session.GetWorkdir())
+	workdir := workdirTree(session)
 	spec := session.CloneVT()
 	spec.Mounts = slices.DeleteFunc(spec.Mounts, func(m *forge_sandbox.Mount) bool {
 		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {

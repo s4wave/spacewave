@@ -107,6 +107,33 @@ func TestFillSpec(t *testing.T) {
 	}
 }
 
+// TestFillSpecNestedWorkdir checks that a session that works below the top of its
+// tree fills from that tree, and still leaves out the trees beside and inside it.
+func TestFillSpecNestedWorkdir(t *testing.T) {
+	// Work in a directory of the mounted tree.
+	session := newSession(t)
+	session.Workdir = "/work/app"
+	session.Mounts = append(session.Mounts,
+		&forge_sandbox.Mount{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/data", Target: "/work/app/data"},
+		&forge_sandbox.Mount{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/other", Target: "/work/ap"},
+	)
+	fill, err := FillSpec(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep that tree alone.
+	var trees []string
+	for _, m := range fill.GetMounts() {
+		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_UNIXFS {
+			trees = append(trees, m.GetTarget())
+		}
+	}
+	if !slices.Equal(trees, []string{"/work"}) || fill.GetWorkdir() != "/work/app" {
+		t.Errorf("fill works in %s with the trees %q", fill.GetWorkdir(), trees)
+	}
+}
+
 // TestIsFillMount checks that a fill keeps only the kinds it needs, whatever
 // kinds the schema gains.
 func TestIsFillMount(t *testing.T) {
