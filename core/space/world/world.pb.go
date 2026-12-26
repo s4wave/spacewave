@@ -86,19 +86,22 @@ const (
 	WorldOpKind_WORLD_OP_KIND_FENCE WorldOpKind = 7
 	// WORLD_OP_KIND_ROOT_SET is a RootSetOp.
 	WorldOpKind_WORLD_OP_KIND_ROOT_SET WorldOpKind = 8
+	// WORLD_OP_KIND_BLOCK_KEYS is an operation with BlockKeys and no body.
+	WorldOpKind_WORLD_OP_KIND_BLOCK_KEYS WorldOpKind = 10
 )
 
 // Enum value maps for WorldOpKind.
 var (
 	WorldOpKind_name = map[int32]string{
-		0: "WORLD_OP_KIND_UNKNOWN",
-		1: "WORLD_OP_KIND_INIT_WORLD",
-		2: "WORLD_OP_KIND_APPLY_TX",
-		4: "WORLD_OP_KIND_SET_RETAINED_ROOT",
-		5: "WORLD_OP_KIND_SET_TRANSFORM_CONF",
-		6: "WORLD_OP_KIND_GRAPH_SETTINGS_STEP",
-		7: "WORLD_OP_KIND_FENCE",
-		8: "WORLD_OP_KIND_ROOT_SET",
+		0:  "WORLD_OP_KIND_UNKNOWN",
+		1:  "WORLD_OP_KIND_INIT_WORLD",
+		2:  "WORLD_OP_KIND_APPLY_TX",
+		4:  "WORLD_OP_KIND_SET_RETAINED_ROOT",
+		5:  "WORLD_OP_KIND_SET_TRANSFORM_CONF",
+		6:  "WORLD_OP_KIND_GRAPH_SETTINGS_STEP",
+		7:  "WORLD_OP_KIND_FENCE",
+		8:  "WORLD_OP_KIND_ROOT_SET",
+		10: "WORLD_OP_KIND_BLOCK_KEYS",
 	}
 	WorldOpKind_value = map[string]int32{
 		"WORLD_OP_KIND_UNKNOWN":             0,
@@ -109,6 +112,7 @@ var (
 		"WORLD_OP_KIND_GRAPH_SETTINGS_STEP": 6,
 		"WORLD_OP_KIND_FENCE":               7,
 		"WORLD_OP_KIND_ROOT_SET":            8,
+		"WORLD_OP_KIND_BLOCK_KEYS":          10,
 	}
 )
 
@@ -596,6 +600,12 @@ type WorldOp struct {
 	// Unset, the operation applies whatever its author wrote before and leaves
 	// its author's LastWrite.
 	ExpectedWrite *ExpectedWrite `protobuf:"bytes,9,opt,name=expected_write,json=expectedWrite,proto3" json:"expectedWrite,omitempty"`
+	// BlockKeysPresence distinguishes BlockKeys that hold nothing, which still
+	// move the World's block key, from none.
+	//
+	// Types that are assignable to BlockKeysPresence:
+	//	*WorldOp_BlockKeys
+	BlockKeysPresence isWorldOp_BlockKeysPresence `protobuf_oneof:"block_keys_presence"`
 }
 
 func (x *WorldOp) Reset() {
@@ -667,6 +677,20 @@ func (x *WorldOp) GetExpectedWrite() *ExpectedWrite {
 	return nil
 }
 
+func (m *WorldOp) GetBlockKeysPresence() isWorldOp_BlockKeysPresence {
+	if m != nil {
+		return m.BlockKeysPresence
+	}
+	return nil
+}
+
+func (x *WorldOp) GetBlockKeys() *BlockKeys {
+	if x, ok := x.GetBlockKeysPresence().(*WorldOp_BlockKeys); ok {
+		return x.BlockKeys
+	}
+	return nil
+}
+
 type isWorldOp_Body interface {
 	isWorldOp_Body()
 }
@@ -722,6 +746,44 @@ func (*WorldOp_GraphSettingsStep) isWorldOp_Body() {}
 func (*WorldOp_Fence) isWorldOp_Body() {}
 
 func (*WorldOp_RootSet) isWorldOp_Body() {}
+
+type isWorldOp_BlockKeysPresence interface {
+	isWorldOp_BlockKeysPresence()
+}
+
+type WorldOp_BlockKeys struct {
+	// BlockKeys, when set, are the block keys the operation needs. An operation
+	// with BlockKeys and no body only applies its BlockKeys.
+	BlockKeys *BlockKeys `protobuf:"bytes,10,opt,name=block_keys,json=blockKeys,proto3,oneof"`
+}
+
+func (*WorldOp_BlockKeys) isWorldOp_BlockKeysPresence() {}
+
+// BlockKeys moves the World to the block key of the key epoch that sealed the
+// operation, before the body applies. The key is derived from the epoch's key,
+// so the operation does not carry it, and a World whose block key is of the
+// same or a later epoch keeps it. Blocks written before stay under their keys,
+// which the World head lists. A refused operation moves nothing.
+type BlockKeys struct {
+	unknownFields []byte
+	// Held are the World transforms the author's World wrote under that the
+	// checkpoint it replayed from does not list. The World reads under them from
+	// here on, so it reads the operation's payload in any order.
+	Held []*transform.Config `protobuf:"bytes,1,rep,name=held,proto3" json:"held,omitempty"`
+}
+
+func (x *BlockKeys) Reset() {
+	*x = BlockKeys{}
+}
+
+func (*BlockKeys) ProtoMessage() {}
+
+func (x *BlockKeys) GetHeld() []*transform.Config {
+	if x != nil {
+		return x.Held
+	}
+	return nil
+}
 
 // FenceOp asks every writer device of the Space for the roots it holds. It
 // changes nothing in the World. A device answers after every operation it
@@ -1155,6 +1217,9 @@ type ReplayCursorOutcome struct {
 	// LastWrite is the author's LastWrite the operation recorded, and unset when
 	// it recorded none.
 	LastWrite *LastWrite `protobuf:"bytes,10,opt,name=last_write,json=lastWrite,proto3" json:"lastWrite,omitempty"`
+	// Transforms carries the World's transforms after the operation, without a
+	// root, when the operation changed them. Unset, they are those before it.
+	Transforms *bucket.ObjectRef `protobuf:"bytes,11,opt,name=transforms,proto3" json:"transforms,omitempty"`
 }
 
 func (x *ReplayCursorOutcome) Reset() {
@@ -1222,6 +1287,13 @@ func (x *ReplayCursorOutcome) GetPayloadHandlers() *PayloadHandlers {
 func (x *ReplayCursorOutcome) GetLastWrite() *LastWrite {
 	if x != nil {
 		return x.LastWrite
+	}
+	return nil
+}
+
+func (x *ReplayCursorOutcome) GetTransforms() *bucket.ObjectRef {
+	if x != nil {
+		return x.Transforms
 	}
 	return nil
 }
@@ -2027,6 +2099,11 @@ func (m *WorldOp) CloneVT() *WorldOp {
 		r.Body = m.Body.(interface{ CloneOneofVT() isWorldOp_Body }).CloneOneofVT()
 	}
 	r.ExpectedWrite = protobuf_go_lite.CloneVTValue(m.ExpectedWrite)
+	if m.BlockKeysPresence != nil {
+		r.BlockKeysPresence = m.BlockKeysPresence.(interface {
+			CloneOneofVT() isWorldOp_BlockKeysPresence
+		}).CloneOneofVT()
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2125,6 +2202,35 @@ func (m *WorldOp_RootSet) CloneVT() *WorldOp_RootSet {
 }
 
 func (m *WorldOp_RootSet) CloneOneofVT() isWorldOp_Body {
+	return m.CloneVT()
+}
+
+func (m *WorldOp_BlockKeys) CloneVT() *WorldOp_BlockKeys {
+	if m == nil {
+		return (*WorldOp_BlockKeys)(nil)
+	}
+	r := new(WorldOp_BlockKeys)
+	r.BlockKeys = protobuf_go_lite.CloneVTValue(m.BlockKeys)
+	return r
+}
+
+func (m *WorldOp_BlockKeys) CloneOneofVT() isWorldOp_BlockKeysPresence {
+	return m.CloneVT()
+}
+
+func (m *BlockKeys) CloneVT() *BlockKeys {
+	if m == nil {
+		return (*BlockKeys)(nil)
+	}
+	r := new(BlockKeys)
+	r.Held = protobuf_go_lite.CloneVTSlice(m.Held)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *BlockKeys) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2352,6 +2458,7 @@ func (m *ReplayCursorOutcome) CloneVT() *ReplayCursorOutcome {
 	}
 	r.PayloadHandlers = protobuf_go_lite.CloneVTValue(m.PayloadHandlers)
 	r.LastWrite = protobuf_go_lite.CloneVTValue(m.LastWrite)
+	r.Transforms = protobuf_go_lite.CloneVTValue(m.Transforms)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2988,6 +3095,18 @@ func (this *WorldOp) EqualVT(that *WorldOp) bool {
 			return false
 		}
 	}
+	if this.BlockKeysPresence == nil && that.BlockKeysPresence != nil {
+		return false
+	} else if this.BlockKeysPresence != nil {
+		if that.BlockKeysPresence == nil {
+			return false
+		}
+		if !this.BlockKeysPresence.(interface {
+			EqualVT(isWorldOp_BlockKeysPresence) bool
+		}).EqualVT(that.BlockKeysPresence) {
+			return false
+		}
+	}
 	if !protobuf_go_lite.IsEqualVT(this.ExpectedWrite, that.ExpectedWrite) {
 		return false
 	}
@@ -3119,6 +3238,43 @@ func (this *WorldOp_RootSet) EqualVT(thatIface isWorldOp_Body) bool {
 		return false
 	}
 	return true
+}
+
+func (this *WorldOp_BlockKeys) EqualVT(thatIface isWorldOp_BlockKeysPresence) bool {
+	that, ok := thatIface.(*WorldOp_BlockKeys)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.BlockKeys, that.BlockKeys, func() *BlockKeys { return &BlockKeys{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *BlockKeys) EqualVT(that *BlockKeys) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Held, that.Held, func() *transform.Config { return &transform.Config{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *BlockKeys) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*BlockKeys)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
 }
 
 func (this *FenceOp) EqualVT(that *FenceOp) bool {
@@ -3443,6 +3599,9 @@ func (this *ReplayCursorOutcome) EqualVT(that *ReplayCursorOutcome) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.LastWrite, that.LastWrite) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Transforms, that.Transforms) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4822,6 +4981,14 @@ func (x *WorldOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("expectedWrite")
 		x.ExpectedWrite.MarshalProtoJSON(s.WithField("expectedWrite"))
 	}
+	if x.BlockKeysPresence != nil {
+		switch ov := x.BlockKeysPresence.(type) {
+		case *WorldOp_BlockKeys:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("blockKeys")
+			ov.BlockKeys.MarshalProtoJSON(s.WithField("blockKeys"))
+		}
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4909,12 +5076,84 @@ func (x *WorldOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ExpectedWrite = &ExpectedWrite{}
 			x.ExpectedWrite.UnmarshalProtoJSON(s.WithField("expected_write", true))
+		case "block_keys", "blockKeys":
+			ov := &WorldOp_BlockKeys{}
+			x.BlockKeysPresence = ov
+			if s.ReadNil() {
+				ov.BlockKeys = nil
+				return
+			}
+			ov.BlockKeys = &BlockKeys{}
+			ov.BlockKeys.UnmarshalProtoJSON(s.WithField("block_keys", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the WorldOp from JSON.
 func (x *WorldOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the BlockKeys message to JSON.
+func (x *BlockKeys) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Held) > 0 || s.HasField("held") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("held")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Held {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("held"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the BlockKeys to JSON.
+func (x *BlockKeys) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the BlockKeys message from JSON.
+func (x *BlockKeys) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "held":
+			s.AddField("held")
+			if s.ReadNil() {
+				x.Held = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Held = append(x.Held, nil)
+					return
+				}
+				v := &transform.Config{}
+				v.UnmarshalProtoJSON(s.WithField("held", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Held = append(x.Held, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the BlockKeys from JSON.
+func (x *BlockKeys) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -5769,6 +6008,11 @@ func (x *ReplayCursorOutcome) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("lastWrite")
 		x.LastWrite.MarshalProtoJSON(s.WithField("lastWrite"))
 	}
+	if x.Transforms != nil || s.HasField("transforms") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("transforms")
+		x.Transforms.MarshalProtoJSON(s.WithField("transforms"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -5843,6 +6087,13 @@ func (x *ReplayCursorOutcome) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.LastWrite = &LastWrite{}
 			x.LastWrite.UnmarshalProtoJSON(s.WithField("last_write", true))
+		case "transforms":
+			if s.ReadNil() {
+				x.Transforms = nil
+				return
+			}
+			x.Transforms = &bucket.ObjectRef{}
+			x.Transforms.UnmarshalProtoJSON(s.WithField("transforms", true))
 		}
 	})
 }
@@ -7283,6 +7534,15 @@ func (m *WorldOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if vtmsg, ok := m.BlockKeysPresence.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
 	if vtmsg, ok := m.Body.(interface {
 		MarshalToSizedBufferVT([]byte) (int, error)
 	}); ok {
@@ -7469,6 +7729,74 @@ func (m *WorldOp_RootSet) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0x42
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WorldOp_BlockKeys) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WorldOp_BlockKeys) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.BlockKeys != nil {
+		size, err := m.BlockKeys.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x52
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *BlockKeys) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BlockKeys) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *BlockKeys) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Held) > 0 {
+		for iNdEx := len(m.Held) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Held[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
 	}
 	return len(dAtA) - i, nil
 }
@@ -8126,6 +8454,16 @@ func (m *ReplayCursorOutcome) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 			return 0, err
 		}
 		i -= size
+	}
+	if m.Transforms != nil {
+		size, err := m.Transforms.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x5a
 	}
 	if m.LastWrite != nil {
 		size, err := m.LastWrite.MarshalToSizedBufferVT(dAtA[:i])
@@ -9160,6 +9498,9 @@ func (m *WorldOp) SizeVT() (n int) {
 		l = m.ExpectedWrite.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if vtmsg, ok := m.BlockKeysPresence.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -9266,6 +9607,35 @@ func (m *WorldOp_RootSet) SizeVT() (n int) {
 	} else {
 		n += 2
 	}
+	return n
+}
+
+func (m *WorldOp_BlockKeys) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.BlockKeys != nil {
+		l = m.BlockKeys.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *BlockKeys) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Held {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
 	return n
 }
 
@@ -9493,6 +9863,10 @@ func (m *ReplayCursorOutcome) SizeVT() (n int) {
 	}
 	if m.LastWrite != nil {
 		l = m.LastWrite.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Transforms != nil {
+		l = m.Transforms.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
@@ -10189,10 +10563,44 @@ func (x *WorldOp) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_write")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ExpectedWrite)
 	}
+	switch body := x.BlockKeysPresence.(type) {
+	case *WorldOp_BlockKeys:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "block_keys")
+		if body.BlockKeys == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &BlockKeys{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.BlockKeys)
+		}
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *WorldOp) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *BlockKeys) MarshalProtoText() string {
+	if x == nil {
+		return "BlockKeys {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "BlockKeys")
+	if len(x.Held) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "held")
+		for i, v := range x.Held {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &transform.Config{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *BlockKeys) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -10558,6 +10966,10 @@ func (x *ReplayCursorOutcome) MarshalProtoText() string {
 	if x.LastWrite != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "last_write")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LastWrite)
+	}
+	if x.Transforms != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transforms")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Transforms)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -11917,6 +12329,82 @@ func (m *WorldOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BlockKeys", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.BlockKeysPresence.(*WorldOp_BlockKeys); ok {
+				if err := oneof.BlockKeys.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &BlockKeys{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.BlockKeysPresence = &WorldOp_BlockKeys{BlockKeys: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *BlockKeys) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BlockKeys: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BlockKeys: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Held", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Held = append(m.Held, &transform.Config{})
+			if err := m.Held[len(m.Held)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -12918,6 +13406,21 @@ func (m *ReplayCursorOutcome) UnmarshalVT(dAtA []byte) error {
 				m.LastWrite = &LastWrite{}
 			}
 			if err := m.LastWrite.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Transforms", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Transforms == nil {
+				m.Transforms = &bucket.ObjectRef{}
+			}
+			if err := m.Transforms.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

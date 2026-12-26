@@ -32,8 +32,14 @@ func (a *Adapter) ObserveReplay(state *sobject.SOReplayState) {
 	default:
 		a.endHandlerWait()
 	}
-	if state.GetCaughtUp() != nil {
-		a.replay.noteCaughtUp()
+	if state.GetCaughtUp() == nil {
+		return
+	}
+	a.replay.noteCaughtUp()
+
+	// Move the World to the block key of a new key epoch before a writer asks.
+	if _, err := a.startBlockKeySwitch(true); err != nil {
+		a.le.WithError(err).Warn("cannot start the block key switch")
 	}
 }
 

@@ -79,9 +79,7 @@ func (a *Adapter) Begin(ctx context.Context) (world.Turn, error) {
 		return nil, err
 	}
 
-	// Hold the base live until the turn ends: the engine decodes it outside
-	// its lock before its writer registers, while decide or installHead may
-	// move a.writer off it.
+	// End the turn once, which lets go of its base.
 	t := &spaceTurn{a: a}
 	t.release = sync.OnceFunc(func() {
 		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -89,12 +87,25 @@ func (a *Adapter) Begin(ctx context.Context) (world.Turn, error) {
 		})
 		release()
 	})
+
+	// Hold the base live until the turn ends: the engine decodes it outside
+	// its lock before its writer registers, while decide or installHead may
+	// move a.writer off it.
+	var serving bool
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// Read the base and whether the engine serves the World it belongs to.
 		t.base = a.writer
 		a.turnBase = t.base
+		serving = a.worldGen == a.engineGen
 		t.base.Durable = t.base.Root.EqualsRef(a.head.Root) && t.base.Seqno == a.head.Seqno
 		t.after, t.afterHead = a.writerAdmissionLocked(), a.headState.lastWrite(a.so.GetPeerID().String())
 	})
+
+	// The engine cannot build on a World that replaced its own.
+	if !serving {
+		t.release()
+		return nil, world.ErrEngineRetired
+	}
 	return t, nil
 }
 
@@ -106,7 +117,15 @@ func (a *Adapter) admitWriter(ctx context.Context) error {
 	if err := a.gateWrite(ctx, nil); err != nil {
 		return err
 	}
-	return a.checkWrites(ctx)
+	if err := a.checkWrites(ctx); err != nil {
+		return err
+	}
+
+	// Write nothing under a block key an earlier key epoch's reader holds.
+	if err := a.awaitBlockKey(ctx); err != nil {
+		return err
+	}
+	return a.waitServingWorld(ctx)
 }
 
 // checkWrites refuses nonwriters and departing owners with tx.ErrNotWrite.
@@ -132,7 +151,7 @@ func (a *Adapter) checkWrites(ctx context.Context) error {
 	if own.Departing(a.so.GetPeerID().String()) {
 		return tx.ErrNotWrite
 	}
-	return nil
+	return a.noteKeyEpoch(ctx, snap)
 }
 
 // newAdmission creates an operation admission with an optional local candidate.
@@ -177,6 +196,7 @@ func (a *Adapter) admitWrite(ctx context.Context, adm *spaceAdmission) error {
 // The caller holds bcast.
 func (a *Adapter) admitLocked(adm *spaceAdmission) {
 	a.pending = append(a.pending, adm)
+	adm.transforms = a.headState.GetHeadRef()
 	if !adm.candidate.Root.GetEmpty() {
 		a.writer = world.Head{Root: adm.candidate.Root, Seqno: adm.candidate.Seqno}
 	}

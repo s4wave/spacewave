@@ -1,0 +1,68 @@
+[
+  {
+    "name": "a switch replaces the key without listing the earlier one",
+    "replace": [
+      [
+        "[cur |-> k, tab |-> w.tab \\cup {k}]",
+        "[cur |-> k, tab |-> {k}]"
+      ]
+    ],
+    "expect": "KeepsReading",
+    "config": "BlockKeySwitch.cfg"
+  },
+  {
+    "name": "an operation carries no keys of its author",
+    "replace": [
+      [
+        "Held(d) == served[d] \\ (Covered.tab \\cup {0})",
+        "Held(d) == {}"
+      ]
+    ],
+    "expect": "PayloadReads",
+    "config": "BlockKeySwitch-Payload.cfg"
+  },
+  {
+    "name": "an operation of an earlier epoch moves the key back",
+    "replace": [
+      [
+        "Moves(e, c) == e > c",
+        "Moves(e, c) == e /= c"
+      ]
+    ],
+    "expect": "KeepsReading",
+    "config": "BlockKeySwitch.cfg"
+  },
+  {
+    "name": "the block key comes from the epoch before the removal",
+    "replace": [
+      [
+        "Derive(e) == e",
+        "Derive(e) == e - 1"
+      ]
+    ],
+    "expect": "PagesFresh",
+    "config": "BlockKeySwitch.cfg"
+  },
+  {
+    "name": "a writer does not wait for the switch",
+    "replace": [
+      [
+        "/\\ Len(ops) < NOps /\\ ~Due(d)",
+        "/\\ Len(ops) < NOps"
+      ]
+    ],
+    "expect": "PayloadFresh",
+    "config": "BlockKeySwitch-Payload.cfg"
+  },
+  {
+    "name": "a checkpoint keeps the key but drops the earlier ones",
+    "replace": [
+      [
+        "Restore(w) == w",
+        "Restore(w) == [w EXCEPT !.tab = {w.cur}]"
+      ]
+    ],
+    "expect": "CheckpointAgrees",
+    "config": "BlockKeySwitch.cfg"
+  }
+]

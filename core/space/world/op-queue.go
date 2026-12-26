@@ -131,7 +131,7 @@ func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (*sob
 	if !ok {
 		return nil, errors.New("shared object does not publish signed operation receipts")
 	}
-	op, err := adm.a.expectWrite(adm)
+	op, err := adm.a.encodeQueued(adm)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +141,17 @@ func (q *opQueue) queueOperation(ctx context.Context, adm *spaceAdmission) (*sob
 	_, pos, err := so.QueueOperationWithReceipt(ctx, op, &adm.receipt)
 	adm.a.sentReturned(adm, err)
 	return pos, err
+}
+
+// encodeQueued returns adm's operation as the queue signs it, with the fields
+// that depend on what the queue signed before it. The queue goroutine calls it
+// once.
+func (a *Adapter) encodeQueued(adm *spaceAdmission) ([]byte, error) {
+	op, err := a.expectWrite(adm)
+	if err != nil {
+		return nil, err
+	}
+	return a.holdBlockKeys(adm, op)
 }
 
 // maxOperationGroup bounds the operations of one state write, so one write's
@@ -233,7 +244,7 @@ func (s *spaceAdmission) groupedOperation() *sobject.GroupedOperation {
 	return &sobject.GroupedOperation{
 		Receipt: &s.receipt,
 		Encode: func() ([]byte, error) {
-			op, err := s.a.expectWrite(s)
+			op, err := s.a.encodeQueued(s)
 			if err == nil && !s.a.registerSent(s) {
 				err = world.ErrEngineRetired
 			}

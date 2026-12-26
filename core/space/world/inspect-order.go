@@ -156,9 +156,11 @@ func worldOpKind(wop *WorldOp) WorldOpKind {
 		return WorldOpKind_WORLD_OP_KIND_FENCE
 	case *WorldOp_RootSet:
 		return WorldOpKind_WORLD_OP_KIND_ROOT_SET
-	default:
-		return WorldOpKind_WORLD_OP_KIND_UNKNOWN
 	}
+	if wop.GetBlockKeysPresence() != nil {
+		return WorldOpKind_WORLD_OP_KIND_BLOCK_KEYS
+	}
+	return WorldOpKind_WORLD_OP_KIND_UNKNOWN
 }
 
 // fieldNumbers returns the distinct field numbers of the encoded fields in

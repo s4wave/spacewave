@@ -189,6 +189,25 @@ message WorldOp {
   // Unset, the operation applies whatever its author wrote before and leaves
   // its author's LastWrite.
   ExpectedWrite expected_write = 9;
+  // BlockKeysPresence distinguishes BlockKeys that hold nothing, which still
+  // move the World's block key, from none.
+  oneof block_keys_presence {
+    // BlockKeys, when set, are the block keys the operation needs. An operation
+    // with BlockKeys and no body only applies its BlockKeys.
+    BlockKeys block_keys = 10;
+  }
+}
+
+// BlockKeys moves the World to the block key of the key epoch that sealed the
+// operation, before the body applies. The key is derived from the epoch's key,
+// so the operation does not carry it, and a World whose block key is of the
+// same or a later epoch keeps it. Blocks written before stay under their keys,
+// which the World head lists. A refused operation moves nothing.
+message BlockKeys {
+  // Held are the World transforms the author's World wrote under that the
+  // checkpoint it replayed from does not list. The World reads under them from
+  // here on, so it reads the operation's payload in any order.
+  repeated .block.transform.Config held = 1;
 }
 
 // FenceOp asks every writer device of the Space for the roots it holds. It
@@ -374,6 +393,9 @@ message ReplayCursorOutcome {
   // LastWrite is the author's LastWrite the operation recorded, and unset when
   // it recorded none.
   LastWrite last_write = 10;
+  // Transforms carries the World's transforms after the operation, without a
+  // root, when the operation changed them. Unset, they are those before it.
+  .bucket.ObjectRef transforms = 11;
 }
 
 // PayloadHandlers identifies the handlers that reported an operation's payload
@@ -430,6 +452,8 @@ enum WorldOpKind {
   WORLD_OP_KIND_FENCE = 7;
   // WORLD_OP_KIND_ROOT_SET is a RootSetOp.
   WORLD_OP_KIND_ROOT_SET = 8;
+  // WORLD_OP_KIND_BLOCK_KEYS is an operation with BlockKeys and no body.
+  WORLD_OP_KIND_BLOCK_KEYS = 10;
 }
 
 // OrderOperation is one operation of a Space's agreed order above its

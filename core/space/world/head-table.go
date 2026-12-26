@@ -41,11 +41,11 @@ type headTable struct {
 	// engine serves from publication until retirement.
 	engine *Engine
 	// worldGen counts World replacements: published heads that replaced the
-	// World below the last published head. installHead counts one in the
-	// critical section that publishes the head, so serve reads a head and the
-	// count of the World it belongs to together. engineGen is the count
-	// engine was built at. The serving loop replaces an engine whose count is
-	// behind.
+	// World below the last published head, or changed its transforms.
+	// installHead counts one in the critical section that publishes the head,
+	// so serve reads a head and the count of the World it belongs to together.
+	// engineGen is the count engine was built at. The serving loop replaces an
+	// engine whose count is behind.
 	worldGen, engineGen uint64
 	// replacing records a checkpoint install that left the replay head below
 	// the published head, until installHead publishes the replay head and
@@ -246,12 +246,18 @@ func (a *Adapter) installHead(ctx context.Context) error {
 		a.headHeight, a.headPositions = height, positions
 		changed := !state.EqualVT(a.headState) || a.head.Seqno != seqno
 		lowered := !a.head.Root.GetEmpty() && seqno < a.head.Seqno
-		if changed && (a.replacing || lowered) {
+
+		// An engine reads and writes under the transforms it opened with, so
+		// another set of them takes a new engine too.
+		held := a.headState.GetHeadRef()
+		rekeyed := !held.GetEmpty() && !sameTransforms(held, state.GetHeadRef())
+		if changed && (a.replacing || lowered || rekeyed) {
 			a.worldGen++
 		}
 		a.replacing = false
 		if changed {
 			a.head, a.headState = head, state
+			a.installBlockKeyLocked(state)
 			a.writer = a.writerHeadLocked()
 		}
 		if changed || moved {

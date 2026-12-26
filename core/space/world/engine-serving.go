@@ -41,8 +41,9 @@ func (a *Adapter) WaitEngineReplaced(ctx context.Context, engine *Engine) error 
 
 // serveEngines serves an engine at the installed head until ctx ends. When a
 // checkpoint replaces the World with one below the head (see
-// noteReplacementLocked), it retires the engine and serves a new one at the
-// installed head, so every structure the engine keys by seqno starts over.
+// noteReplacementLocked), or an operation changes its transforms, it retires
+// the engine and serves a new one at the installed head, so every structure the
+// engine keys by seqno starts over.
 func (a *Adapter) serveEngines(ctx context.Context) error {
 	for {
 		// Build and publish the engine.
@@ -51,7 +52,7 @@ func (a *Adapter) serveEngines(ctx context.Context) error {
 			return err
 		}
 
-		// Replace the engine when a checkpoint replaces its World. A lookup
+		// Replace the engine when another World replaces its own. A lookup
 		// withdraws it before releasing its hold, so retire closes an engine
 		// no lookup publishes, and its open transactions end with
 		// world.ErrEngineRetired, which their callers run again on the next.
@@ -74,8 +75,9 @@ func (a *Adapter) serveEngines(ctx context.Context) error {
 	}
 }
 
-// waitReplaced waits until a checkpoint replaced the World the serving engine
-// was built at, returning true, or until ctx ends, returning false.
+// waitReplaced waits until another World replaced the one the serving engine
+// was built at (see worldGen), returning true, or until ctx ends, returning
+// false.
 func (a *Adapter) waitReplaced(ctx context.Context) bool {
 	err := a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
 		return a.worldGen != a.engineGen, nil

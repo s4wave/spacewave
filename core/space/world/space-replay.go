@@ -316,6 +316,8 @@ func (r *spaceReplay) recompute(ctx context.Context) error {
 //     that LastWrite. Another author's operation never moves it, so a Merge
 //     order that sorts a concurrent write ahead refuses nothing it applied.
 //     ReplayExpectedWrite.tla checks this contract.
+//   - An operation with BlockKeys moves the World's block key before its body
+//     runs, from the operation and the World alone (see blockKeys).
 func (r *spaceReplay) apply(ctx context.Context, pos spacePosition, op *sobject.OrderedOperation) (spacePosition, error) {
 	// Refuse an acknowledgment's absence of data or a refusal outright.
 	pos.op, pos.reason = op, op.Refused
@@ -356,10 +358,20 @@ func (r *spaceReplay) apply(ctx context.Context, pos spacePosition, op *sobject.
 	}
 	ctx = withReplay(withOperationAuthor(ctx, op.Author))
 
+	// Move the World to the block keys the operation needs.
+	keys := wop.GetBlockKeys()
+	prev, reason, err := pos.state.withBlockKeys(keys, op, r.a.blockKeys.spaceID)
+	if err != nil {
+		return pos, err
+	}
+	if reason != "" {
+		pos.reason = reason
+		r.a.le.WithField("reason", reasonCode(reason)).Debug("replay refuses an operation")
+		return pos, nil
+	}
+
 	// Apply it by type.
-	prev := pos.state
 	var next *InnerState
-	var reason string
 	switch body := wop.GetBody().(type) {
 	case *WorldOp_InitWorld:
 		next, reason, err = r.applyInit(ctx, body.InitWorld, prev)
@@ -377,7 +389,15 @@ func (r *spaceReplay) apply(ctx context.Context, pos spacePosition, op *sobject.
 	case *WorldOp_Fence, *WorldOp_RootSet:
 		next = prev
 	default:
-		reason = "empty operation"
+		// An operation may carry its block keys alone.
+		switch {
+		case keys == nil:
+			reason = "empty operation"
+		case prev.GetHeadRef().GetEmpty():
+			reason = "world is not initialized"
+		default:
+			next = prev
+		}
 	}
 	if err != nil {
 		return pos, err
@@ -396,8 +416,9 @@ func (r *spaceReplay) apply(ctx context.Context, pos spacePosition, op *sobject.
 	if expected != nil {
 		next = next.withLastWrite(&LastWrite{PeerId: author, OpHash: op.Hash})
 	}
+	before := pos.state
 	pos.state = next
-	if !next.GetHeadRef().EqualVT(prev.GetHeadRef()) {
+	if !next.GetHeadRef().EqualVT(before.GetHeadRef()) {
 		if pos.seqno, err = r.seqno(ctx, next); err != nil {
 			return pos, err
 		}
@@ -415,6 +436,12 @@ func (r *spaceReplay) applyInit(ctx context.Context, initOp *InitWorldOp, prev *
 	next, err := BuildInitialInnerState(initOp)
 	if err != nil {
 		return nil, "invalid world init: " + err.Error(), nil
+	}
+
+	// Its author picked the key, so no key epoch of this Space gave it. A key
+	// that claims a late one would hold off every switch.
+	if blockKeyEpoch(next.GetHeadRef().GetTransformConf(), r.a.blockKeys.spaceID) != 0 {
+		return nil, "invalid world init: block key claims a key epoch", nil
 	}
 
 	// Write the World's root.
@@ -579,8 +606,8 @@ func (r *spaceReplay) seqno(ctx context.Context, state *InnerState) (uint64, err
 }
 
 // bind returns the replay engine at head. An engine at another World with the
-// same transform moves to head, as after an adopted own candidate. An engine
-// with another transform, or one that cannot move, is rebuilt.
+// same transforms moves to head, as after an adopted own candidate. An engine
+// with other transforms, or one that cannot move, is rebuilt.
 func (r *spaceReplay) bind(ctx context.Context, head *bucket.ObjectRef) (*world_block.Engine, error) {
 	// Reuse the engine at head, or move it there.
 	if r.engine != nil {
@@ -588,7 +615,7 @@ func (r *spaceReplay) bind(ctx context.Context, head *bucket.ObjectRef) (*world_
 		if r.engine.GetRootRef().EqualsRef(ref) {
 			return r.engine, nil
 		}
-		if r.bound.GetTransformConf().EqualVT(head.GetTransformConf()) {
+		if sameTransforms(r.bound, head) {
 			err := r.engine.SetRootRef(ctx, ref)
 			if err == nil {
 				r.bound = head.CloneVT()
@@ -764,6 +791,9 @@ func opTypeOf(wop *WorldOp) string {
 	case *WorldOp_GraphSettingsStep:
 		return "graph-settings-step"
 	}
+	if wop.GetBlockKeysPresence() != nil {
+		return "block-keys"
+	}
 	return "unknown"
 }
 
@@ -781,6 +811,7 @@ func reasonCode(reason string) string {
 		"graph settings step failed",
 		"invalid operation data",
 		"empty operation",
+		"invalid block keys",
 		reasonRemovedOp,
 		"too many retained roots":
 		return code

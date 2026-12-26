@@ -221,6 +221,11 @@ func localParticipant(ctx context.Context, so sobject.SharedObject) (*sobject.SO
 // replay's wait while replay waits, since its caller chose op from the
 // installed head.
 func (a *Adapter) writeOp(ctx context.Context, op *WorldOp) error {
+	// Move the World off an earlier key epoch's block key first.
+	if err := a.awaitBlockKey(ctx); err != nil {
+		return err
+	}
+
 	// Queue the operation if replay is caught up.
 	data, err := op.MarshalVT()
 	if err != nil {

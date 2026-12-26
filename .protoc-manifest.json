@@ -2328,7 +2328,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world": {
-          "hash": "6ef5c5fa126c7c7e62c25c20b0cbc5281d92c6f63fc877706b238afb24e5636b",
+          "hash": "71aece6831cad8dab23fa059d09c60b10ea3b774d1367ef02108de96c285ad49",
           "generatedFiles": [
             "core/space/world/world.pb.go",
             "core/space/world/world.pb.ts",
@@ -2739,7 +2739,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/transform/blockenc": {
-          "hash": "cbd62e42f6bef5e23f29ce4207e93bf50a262d65e052b846606316209ff7ddcd",
+          "hash": "db8f080e1cb25cdc47340df5d40b99f77e28d18def8444dafb49788c21bb4170",
           "generatedFiles": [
             "db/block/transform/blockenc/blockenc.pb.go",
             "db/block/transform/blockenc/blockenc.pb.ts"

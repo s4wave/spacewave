@@ -8,8 +8,8 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { KeybindingOverrideSet } from '../../../sdk/command/command.pb.js'
 import { SharedObjectRef } from '../../sobject/sobject.pb.js'
 import { ObjectRef } from '../../../db/bucket/bucket.pb.js'
-import { BlockRef } from '../../../db/block/block.pb.js'
 import { Config as Config$1 } from '../../../db/block/transform/transform.pb.js'
+import { BlockRef } from '../../../db/block/block.pb.js'
 import type { WorldFormat } from '../../../db/world/block/world.pb.js'
 import {
   GraphSettings,
@@ -97,6 +97,11 @@ export enum WorldOpKind {
    * WORLD_OP_KIND_ROOT_SET is a RootSetOp.
    */
   ROOT_SET = 8,
+
+  /**
+   * WORLD_OP_KIND_BLOCK_KEYS is an operation with BlockKeys and no body.
+   */
+  BLOCK_KEYS = 10,
 }
 
 export const WorldOpKind_Enum = /* @__PURE__ */ createEnumType(
@@ -110,6 +115,7 @@ export const WorldOpKind_Enum = /* @__PURE__ */ createEnumType(
     [6, 'WORLD_OP_KIND_GRAPH_SETTINGS_STEP'],
     [7, 'WORLD_OP_KIND_FENCE'],
     [8, 'WORLD_OP_KIND_ROOT_SET'],
+    [10, 'WORLD_OP_KIND_BLOCK_KEYS'],
   ],
 )
 
@@ -478,6 +484,15 @@ export interface WorldOp {
     | { value: GraphSettingsStepOp; case: 'graphSettingsStep' }
     | { value: FenceOp; case: 'fence' }
     | { value: RootSetOp; case: 'rootSet' }
+  /**
+   * BlockKeysPresence distinguishes BlockKeys that hold nothing, which still
+   * move the World's block key, from none.
+   *
+   * @generated from oneof space.world.WorldOp.block_keys_presence
+   */
+  block_keys_presence?:
+    | { value?: undefined; case: undefined }
+    | { value: BlockKeys; case: 'blockKeys' }
 }
 
 export const WorldOp: MessageType<WorldOp> =
@@ -490,6 +505,30 @@ export const WorldOp: MessageType<WorldOp> =
     [7, 'fence', 11, 0, FenceOp.codec, 'body'],
     [8, 'root_set', 11, 0, RootSetOp.codec, 'body'],
     [9, 'expected_write', 11, 0, ExpectedWrite.codec],
+    [10, 'block_keys', 11, 0, BlockKeys.codec, 'block_keys_presence'],
+  ])
+
+/**
+ * BlockKeys moves the World to the block key of the key epoch that sealed the
+ * operation, before the body applies. The key is derived from the epoch's key,
+ * so the operation does not carry it, and a World whose block key is of the
+ * same or a later epoch keeps it. Blocks written before stay under their keys,
+ * which the World head lists. A refused operation moves nothing.
+ *
+ * @generated from message space.world.BlockKeys
+ */
+export interface BlockKeys {
+  /**
+   * Held are the World transforms the author's World wrote under that the
+   * checkpoint it replayed from does not list. The World reads under them from
+   * here on, so it reads the operation's payload in any order.
+   */
+  held?: Config$1[]
+}
+
+export const BlockKeys: MessageType<BlockKeys> =
+  /* @__PURE__ */ createMessageType<BlockKeys>('space.world.BlockKeys', () => [
+    [1, 'held', 11, 1, Config$1.codec],
   ])
 
 /**
@@ -861,6 +900,11 @@ export interface ReplayCursorOutcome {
    */
   lastWrite?: LastWrite
   /**
+   * Transforms carries the World's transforms after the operation, without a
+   * root, when the operation changed them. Unset, they are those before it.
+   */
+  transforms?: ObjectRef
+  /**
    * RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
    *
    * @generated from oneof space.world.ReplayCursorOutcome.retained_roots_presence
@@ -889,6 +933,7 @@ export const ReplayCursorOutcome: MessageType<ReplayCursorOutcome> =
       [8, 'seqno', 4],
       [9, 'payload_handlers', 11, 0, PayloadHandlers.codec],
       [10, 'last_write', 11, 0, LastWrite.codec],
+      [11, 'transforms', 11, 0, ObjectRef.codec],
     ],
   )
 

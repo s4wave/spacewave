@@ -226,6 +226,13 @@ func (a *Adapter) encodeCursor() (*block.BlockRef, []byte, error) {
 			PayloadHandlers: pos.handlers,
 			LastWrite:       recordedWrite(prev, pos.state),
 		}
+		if ref := pos.state.GetHeadRef(); !sameTransforms(prev.GetHeadRef(), ref) {
+			outcome.Transforms = &bucket.ObjectRef{
+				TransformConf:         ref.GetTransformConf(),
+				TransformConfId:       ref.GetTransformConfId(),
+				EarlierTransformConfs: ref.GetEarlierTransformConfs(),
+			}
+		}
 		if !sameRetained(prev, pos.state) {
 			outcome.RetainedRootsPresence = &ReplayCursorOutcome_RetainedRoots{
 				RetainedRoots: &RetainedRootSet{Roots: pos.state.GetRetainedRoots()},
@@ -402,13 +409,24 @@ func (c *ReplayCursor) states() ([]*InnerState, bool) {
 
 // restoredState returns the World after the saved outcome of the operation
 // that followed prev. A World after the base differs from head only in its
-// root, retained roots and LastWrites, whose changes the outcome records.
+// root, transforms, retained roots and LastWrites, whose changes the outcome
+// records. A cursor of a build that recorded no transforms leads to its head
+// only when they never changed after the World was initialized.
 func restoredState(prev, head *InnerState, outcome *ReplayCursorOutcome) *InnerState {
-	// Record a changed root as head records its own.
+	// Record a changed root under the transforms the outcome leaves, or under
+	// the head's when the outcome of an older build initialized the World.
 	ref := prev.GetHeadRef()
 	initializes := ref.GetEmpty() && outcome.GetReason() == "" && !head.GetHeadRef().GetEmpty()
-	if initializes || !refEqual(outcome.GetWorld(), ref.GetRootRef()) {
+	changed := outcome.GetTransforms()
+	switch {
+	case !changed.GetEmpty():
+		ref = changed.CloneVT()
+		ref.RootRef = outcome.GetWorld()
+	case initializes || ref.GetEmpty() && !refEqual(outcome.GetWorld(), ref.GetRootRef()):
 		ref = head.GetHeadRef().CloneVT()
+		ref.RootRef = outcome.GetWorld()
+	case !refEqual(outcome.GetWorld(), ref.GetRootRef()):
+		ref = ref.CloneVT()
 		ref.RootRef = outcome.GetWorld()
 	}
 

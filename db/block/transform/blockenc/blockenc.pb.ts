@@ -21,10 +21,42 @@ export interface Config {
    * Key is the key to use.
    */
   key?: Uint8Array
+  /**
+   * KeyOrigin identifies the key epoch Key was derived from, or is unset for a
+   * key that was not derived from one.
+   */
+  keyOrigin?: KeyOrigin
 }
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>('transform.blockenc.Config', () => [
     [1, 'block_enc', 14, 0, BlockEnc_Enum],
     [2, 'key', 12],
+    [3, 'key_origin', 11, 0, KeyOrigin.codec],
   ])
+
+/**
+ * KeyOrigin identifies the key epoch a block key was derived from.
+ *
+ * @generated from message transform.blockenc.KeyOrigin
+ */
+export interface KeyOrigin {
+  /**
+   * Scope identifies what numbers the epochs, such as a SharedObject. Epochs of
+   * two scopes do not compare.
+   */
+  scope?: string
+  /**
+   * Epoch is the number of the key epoch within Scope.
+   */
+  epoch?: bigint
+}
+
+export const KeyOrigin: MessageType<KeyOrigin> =
+  /* @__PURE__ */ createMessageType<KeyOrigin>(
+    'transform.blockenc.KeyOrigin',
+    () => [
+      [1, 'scope', 9],
+      [2, 'epoch', 4],
+    ],
+  )

@@ -98,6 +98,8 @@ type Adapter struct {
 	// closingCursor saves the replay cursor as a run closes; see
 	// ClosingCursorEnv.
 	closingCursor bool
+	// blockKeys moves the World to the block key of a new key epoch.
+	blockKeys blockKeys
 	// cover records installed checkpoint coverage, nil before the first install.
 	cover *checkpointCover
 	// installed records whether the first checkpoint was installed.
@@ -166,6 +168,7 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 		forkWrites:      !opts.transient && switchedOn(os.Getenv(ForkedWritesEnv), so.GetSharedObjectID()),
 		deferMoves:      !opts.transient && switchedOn(os.Getenv(DeferredRootMoveEnv), so.GetSharedObjectID()),
 		closingCursor:   os.Getenv(ClosingCursorEnv) != "off",
+		blockKeys:       blockKeys{enabled: !opts.transient && os.Getenv(BlockKeySwitchEnv) != "off", spaceID: so.GetSharedObjectID()},
 		fences:          make(map[string]*spaceFence),
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),
@@ -357,9 +360,13 @@ func (a *Adapter) Apply(ctx context.Context, index int, op *sobject.OrderedOpera
 	prev, _ := r.stateBefore(index)
 	var adopt *spacePosition
 	expected := adm.getExpected()
+	rekeyed, err := adm.rekeys(prev, op)
+	if err != nil {
+		return "", err
+	}
 
-	// Adopt a candidate whose base and expected write still match.
-	if c := adm.getCandidate(); c != nil && op.Refused == "" && refEqual(c.Base, prev.GetHeadRef().GetRootRef()) && prev.expects(op.Inner.GetPeerId(), expected) {
+	// Adopt a candidate whose base, transforms and expected write still match.
+	if c := adm.getCandidate(); c != nil && op.Refused == "" && !rekeyed && refEqual(c.Base, prev.GetHeadRef().GetRootRef()) && prev.expects(op.Inner.GetPeerId(), expected) {
 		state := prev.CloneVT()
 		if headRef := state.GetHeadRef(); headRef != nil {
 			headRef.RootRef = c.Root.Clone()

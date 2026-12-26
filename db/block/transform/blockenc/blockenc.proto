@@ -9,4 +9,16 @@ message Config {
   .blockenc.BlockEnc block_enc = 1;
   // Key is the key to use.
   bytes key = 2;
+  // KeyOrigin identifies the key epoch Key was derived from, or is unset for a
+  // key that was not derived from one.
+  KeyOrigin key_origin = 3;
+}
+
+// KeyOrigin identifies the key epoch a block key was derived from.
+message KeyOrigin {
+  // Scope identifies what numbers the epochs, such as a SharedObject. Epochs of
+  // two scopes do not compare.
+  string scope = 1;
+  // Epoch is the number of the key epoch within Scope.
+  uint64 epoch = 2;
 }

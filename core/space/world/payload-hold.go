@@ -158,6 +158,11 @@ func (a *Adapter) Hold(ctx context.Context, ev *sobject.OrderEvent) error {
 		return nil
 	}
 
+	// Note the key epoch this device's writes are sealed under.
+	if err := a.noteKeyEpoch(ctx, ev.Snapshot); err != nil {
+		return err
+	}
+
 	// Decode the checkpoint's World.
 	base := &InnerState{}
 	if err := base.UnmarshalVT(ev.Checkpoint.GetStateData()); err != nil {

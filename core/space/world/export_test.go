@@ -18,6 +18,20 @@ import (
 // behind the last position before the Adapter saves it again.
 const ReplayCursorOperations = replayCursorOperations
 
+// HeadTransforms returns the installed World head, which lists the World's
+// transforms.
+func (a *Adapter) HeadTransforms() *bucket.ObjectRef {
+	var ref *bucket.ObjectRef
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		ref = a.headState.GetHeadRef().CloneVT()
+	})
+	return ref
+}
+
+// EpochTransform returns the World transform of a key epoch, as replay derives
+// it from the epoch's body key.
+var EpochTransform = epochTransform
+
 // WaitCursorSaved waits until the Adapter has a saved replay cursor and every
 // background store ended. A quiet Space's first cursor save starts on the
 // driver once its World has a root, after the engine may already serve, and

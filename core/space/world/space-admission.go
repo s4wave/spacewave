@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -70,6 +71,11 @@ type spaceAdmission struct {
 	hash []byte
 	// expected is the ExpectedWrite the queue wrote into the operation, or nil.
 	expected *ExpectedWrite
+	// blockKeys are the BlockKeys the queue wrote into the operation, or nil.
+	blockKeys *BlockKeys
+	// transforms is the installed head when the candidate was admitted, whose
+	// transforms the candidate's blocks are under.
+	transforms *bucket.ObjectRef
 	// decision is the decision once decided.
 	decision world.Decision
 	// reason is why replay refused the operation, when it did.

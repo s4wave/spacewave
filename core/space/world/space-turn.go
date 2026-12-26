@@ -39,8 +39,21 @@ func (t *spaceTurn) Base() world.Head {
 // replay opens it waits for replay until ctx ends, and while replay waits it
 // admits nothing and returns replay's wait.
 func (t *spaceTurn) Admit(ctx context.Context, candidate world.Candidate) (world.Admission, error) {
-	// Wrap the transaction batch in the Space operation.
+	// Refuse a candidate whose blocks are under an earlier key epoch's block
+	// key. Its writer runs again on a turn that waits for the new key.
 	a := t.a
+	if err := a.readKeyEpoch(ctx); err != nil {
+		return nil, err
+	}
+	var due bool
+	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		due = a.blockKeyDueLocked() || a.worldGen != a.engineGen
+	})
+	if due {
+		return nil, errors.Wrap(world.ErrSuperseded, "the Space replaced its block key")
+	}
+
+	// Wrap the transaction batch in the Space operation.
 	if len(candidate.Operation) == 0 {
 		return nil, errors.New("space world candidate carries no operation")
 	}

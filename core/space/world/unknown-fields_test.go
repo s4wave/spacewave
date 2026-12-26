@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_block_tx "github.com/s4wave/spacewave/db/world/block/tx"
 	"github.com/s4wave/spacewave/net/hash"
@@ -99,6 +100,15 @@ func TestReadUnknownFieldsNested(t *testing.T) {
 		{name: "set retained root", kind: WorldOpKind_WORLD_OP_KIND_SET_RETAINED_ROOT, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_SetRetainedRoot{SetRetainedRoot: &SetRetainedRootOp{Name: "n", RootRef: ref.Clone()}}})},
 		{name: "set transform conf", kind: WorldOpKind_WORLD_OP_KIND_SET_TRANSFORM_CONF, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_SetTransformConf{SetTransformConf: &SetTransformConfOp{TransformConf: conf.CloneVT()}}})},
 		{name: "fence", kind: WorldOpKind_WORLD_OP_KIND_FENCE, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_Fence{Fence: &FenceOp{Pass: "p"}}})},
+		{name: "block keys", kind: WorldOpKind_WORLD_OP_KIND_BLOCK_KEYS, data: encodeWorldOp(t, &WorldOp{BlockKeysPresence: &WorldOp_BlockKeys{BlockKeys: &BlockKeys{}}})},
+		{name: "held block keys", kind: WorldOpKind_WORLD_OP_KIND_APPLY_TX, data: encodeWorldOp(t, &WorldOp{
+			Body:              &WorldOp_ApplyTxOp{ApplyTxOp: &ApplyTxOp{Tx: createTx("k")}},
+			BlockKeysPresence: &WorldOp_BlockKeys{BlockKeys: &BlockKeys{Held: []*block_transform.Config{conf.CloneVT()}}},
+		})},
+		{name: "block keys field", nested: []string{"10.1008"}, data: encodeWorldOp(t, &WorldOp{BlockKeysPresence: &WorldOp_BlockKeys{BlockKeys: withUnknownField(t, &BlockKeys{}, 1008)}})},
+		{name: "held block key field", nested: []string{"10.1.1009"}, data: encodeWorldOp(t, &WorldOp{
+			BlockKeysPresence: &WorldOp_BlockKeys{BlockKeys: &BlockKeys{Held: []*block_transform.Config{withUnknownField(t, conf.CloneVT(), 1009)}}},
+		})},
 		{name: "init field", nested: []string{"1.1002"}, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_InitWorld{InitWorld: withUnknownField(t, initOp(), 1002)}})},
 		{name: "init transform field", nested: []string{"1.2.1003"}, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_InitWorld{InitWorld: &InitWorldOp{TransformConf: withUnknownField(t, conf.CloneVT(), 1003)}}})},
 		{name: "apply tx field", nested: []string{"2.1004"}, data: encodeWorldOp(t, &WorldOp{Body: &WorldOp_ApplyTxOp{ApplyTxOp: withUnknownField(t, &ApplyTxOp{Tx: createTx("k")}, 1004)}})},
