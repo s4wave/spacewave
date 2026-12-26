@@ -23,8 +23,10 @@ type Stream struct {
 
 	readMtx sync.Mutex
 	readBuf bytes.Buffer
+	readTmp []byte
 
-	writeMtx sync.Mutex
+	writeMtx    sync.Mutex
+	writeLenBuf [4]byte
 }
 
 // New creates a new framed Stream.
@@ -104,9 +106,8 @@ func (s *Stream) writeFramedData(data []byte) error {
 	}
 
 	// Write the payload length as a little-endian frame prefix.
-	lenBuf := make([]byte, 4)
-	binary.LittleEndian.PutUint32(lenBuf, uint32(len(data))) //nolint:gosec
-	if _, err := s.rwc.Write(lenBuf); err != nil {
+	binary.LittleEndian.PutUint32(s.writeLenBuf[:], uint32(len(data))) //nolint:gosec
+	if _, err := s.rwc.Write(s.writeLenBuf[:]); err != nil {
 		return err
 	}
 
@@ -146,11 +147,16 @@ func (s *Stream) readFramedData() ([]byte, error) {
 
 // readUntil reads from the underlying connection until the buffer has at least n bytes.
 func (s *Stream) readUntil(n int) error {
-	buf := make([]byte, 4096)
+	if s.readBuf.Len() >= n {
+		return nil
+	}
+	if s.readTmp == nil {
+		s.readTmp = make([]byte, 4096)
+	}
 	for s.readBuf.Len() < n {
-		nr, err := s.rwc.Read(buf)
+		nr, err := s.rwc.Read(s.readTmp)
 		if nr > 0 {
-			s.readBuf.Write(buf[:nr])
+			s.readBuf.Write(s.readTmp[:nr])
 		}
 		if err != nil {
 			return err
