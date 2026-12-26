@@ -69,6 +69,9 @@ func (t *bufferedTx) GetBatch(ctx context.Context, keys []kv.Key) ([]kv.Value, e
 	if err := t.check(ctx); err != nil {
 		return nil, err
 	}
+	if len(t.pending) == 0 {
+		return t.Tx.GetBatch(ctx, keys)
+	}
 
 	// Resolve pending keys and retain indexes for backend reads.
 	values := make([]kv.Value, len(keys))
