@@ -43,13 +43,10 @@ describe('PairingCodeChip', () => {
 
     expect(writeText).toHaveBeenCalledWith('ABCD1234')
     await waitFor(() => {
-      expect(screen.getByText('Copied')).toBeDefined()
+      expect(screen.getByRole('status').textContent).toBe('Copied')
     })
-    expect(screen.getByText('Copied').closest('span')?.className).toContain(
-      'text-success',
-    )
+    expect(codeButton.querySelector('svg.text-success')).not.toBeNull()
     expect(codeButton.textContent).toContain('ABCD 1234')
-    expect(codeButton.querySelector('svg')).not.toBeNull()
     expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 })

@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { LuLink } from 'react-icons/lu'
 
 import { PairingStatus } from '@s4wave/sdk/session/session.pb.js'
-import { ProgressBar } from '@s4wave/web/ui/loading/ProgressBar.js'
 
 import { PhaseChecklist } from './PhaseChecklist.js'
+import { SetupStep, SetupStepHeader } from './SetupStep.js'
 
 const pairingPhaseLabels = [
-  'Connecting to your other device',
-  'Establishing encrypted channel',
-  'Preparing connection verification',
+  'Reach your other device',
+  'Encrypt the connection',
+  'Prepare the emoji check',
 ]
 const PAIRING_STALL_TIMEOUT_MS = 10_000
 
@@ -45,11 +45,6 @@ export function PairingChannelProgress({
     done: index < progress.completed,
     active: index === progress.active,
   }))
-  const activePhase =
-    progress.active === null
-      ? phases[phases.length - 1]
-      : phases[progress.active]
-  const progressValue = Math.round((progress.completed / phases.length) * 100)
   const [stalledKey, setStalledKey] = useState<string | null>(null)
   const activeKey =
     progress.active === null
@@ -67,37 +62,15 @@ export function PairingChannelProgress({
   }, [activeKey, stallTimeoutMs])
 
   return (
-    <div className="border-foreground/10 bg-foreground/[0.02] space-y-4 rounded-lg border p-4">
-      <div className="flex items-center gap-3">
-        <div className="bg-brand/10 text-brand flex size-9 shrink-0 items-center justify-center rounded-lg">
-          <LuLink className="text-brand size-4" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-foreground text-sm font-medium">
-            {activePhase.label}
-          </h2>
-          <p
-            className="text-foreground-alt mt-0.5 text-xs leading-relaxed"
-            aria-live="polite"
-          >
-            Setting up the connection with your other device…
-          </p>
-          {stalled && (
-            <p
-              className="text-foreground-alt/70 mt-1 text-xs"
-              aria-live="polite"
-            >
-              Still working… this is taking longer than usual
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div data-progress={progressValue}>
-        <ProgressBar value={progressValue} />
-      </div>
-
+    <SetupStep>
+      <SetupStepHeader icon={<LuLink />} title="Connecting your devices">
+        <p role="status">
+          {stalled
+            ? 'This is taking longer than usual.'
+            : 'Keep Spacewave open on both.'}
+        </p>
+      </SetupStepHeader>
       <PhaseChecklist phases={phases} className="px-0" />
-    </div>
+    </SetupStep>
   )
 }

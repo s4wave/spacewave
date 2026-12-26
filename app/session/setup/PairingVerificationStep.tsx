@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { LuCircleCheck, LuShieldCheck, LuX } from 'react-icons/lu'
+import { LuCheck, LuCircleAlert, LuShieldCheck, LuX } from 'react-icons/lu'
 import { useRetryWithAbort } from '@aptre/bldr-react'
 
 import {
@@ -12,6 +12,13 @@ import { pairingStatusIsTerminalFailure } from '@s4wave/app/loading/status/pairi
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { PairingChannelProgress } from './PairingChannelProgress.js'
 import { PairingAccountChoice } from './PairingAccountChoice.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepHeader,
+  VerificationEmoji,
+} from './SetupStep.js'
 
 interface PairingVerificationStepProps {
   session: Session | null | undefined
@@ -107,17 +114,18 @@ export function PairingVerificationStep({
 
   if (error) {
     return (
-      <div className="space-y-4 text-center">
-        <h2 className="text-foreground text-sm font-medium">Pairing failed</h2>
-        <p className="text-destructive text-xs">{error}</p>
-        <button
-          type="button"
-          onClick={onAbort}
-          className="border-foreground/20 text-foreground h-10 w-full rounded-md border text-sm"
+      <SetupStep>
+        <SetupStepHeader
+          icon={<LuCircleAlert />}
+          tone="error"
+          title="Pairing failed"
         >
-          Try again
-        </button>
-      </div>
+          <p role="alert">{error}</p>
+        </SetupStepHeader>
+        <SetupStepActions>
+          <SetupStepButton label="Try again" onClick={onAbort} />
+        </SetupStepActions>
+      </SetupStep>
     )
   }
 
@@ -163,7 +171,7 @@ function describePairing(
       busy: true,
       summary,
       heading: 'Merging accounts',
-      body: 'Saving the account transition and transferring your Spaces. Source data stays recoverable until the transfer is complete.',
+      body: 'Moving your Spaces. The originals stay until every one has arrived.',
     }
   }
   if (enrolling) {
@@ -171,7 +179,7 @@ function describePairing(
       busy: true,
       summary,
       heading: 'Connecting account',
-      body: 'Saving account access and preparing your Spaces.',
+      body: 'Preparing your Spaces.',
     }
   }
   if (waiting) {
@@ -185,8 +193,8 @@ function describePairing(
   return {
     busy: false,
     summary,
-    heading: 'Verify connection',
-    body: 'Confirm the emoji match on both devices to approve this account choice.',
+    heading: 'Do the emoji match?',
+    body: 'Compare them with your other device.',
   }
 }
 
@@ -204,60 +212,42 @@ function PairingVerification({
   const { busy, summary, heading, body } = describePairing(snapshot, submitted)
   const emoji = snapshot?.emoji ?? []
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="bg-brand/10 flex size-10 items-center justify-center rounded-full">
-          <LuShieldCheck className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">{heading}</h2>
-        {snapshot?.accountId && (
-          <p className="text-foreground text-xs leading-relaxed">{summary}</p>
-        )}
-        <p className="text-foreground-alt text-xs leading-relaxed">{body}</p>
-      </div>
+  if (!busy && emoji.length === 0) {
+    return <PairingChannelProgress status={snapshot?.status} />
+  }
 
-      {emoji.length > 0 && (
-        <div
-          className="grid grid-cols-3 gap-2 px-4"
-          aria-label="Verification emoji"
-        >
-          {emoji.map((symbol, index) => (
-            <div
-              key={`${index}-${symbol}`}
-              className="bg-foreground/5 flex h-14 items-center justify-center rounded-md text-3xl"
-            >
-              {symbol}
-            </div>
-          ))}
-        </div>
+  return (
+    <SetupStep>
+      <SetupStepHeader
+        icon={busy ? <Spinner /> : <LuShieldCheck />}
+        title={heading}
+      >
+        <p>{body}</p>
+      </SetupStepHeader>
+
+      {emoji.length > 0 && <VerificationEmoji emoji={emoji} />}
+
+      {snapshot?.accountId && (
+        <p className="border-foreground/10 text-foreground border-t pt-4 text-center text-sm text-pretty break-words">
+          {summary}
+        </p>
       )}
-      {busy ? (
-        <div className="flex h-10 justify-center">
-          <Spinner size="lg" />
-        </div>
-      ) : emoji.length === 0 ? (
-        <PairingChannelProgress status={snapshot?.status} />
-      ) : (
-        <div className="flex gap-2">
-          <button
-            type="button"
+
+      {!busy && (
+        <SetupStepActions>
+          <SetupStepButton
+            icon={<LuX aria-hidden />}
+            label="No, abort"
             onClick={() => onConfirm(false)}
-            className="border-destructive/30 hover:bg-destructive/10 flex h-10 flex-1 items-center justify-center gap-2 rounded-md border"
-          >
-            <LuX className="text-destructive size-4" />
-            <span className="text-destructive text-sm">No, abort</span>
-          </button>
-          <button
-            type="button"
+          />
+          <SetupStepButton
+            rank="primary"
+            icon={<LuCheck aria-hidden />}
+            label="Yes, they match"
             onClick={() => onConfirm(true)}
-            className="border-brand/30 bg-brand/10 hover:bg-brand/20 flex h-10 flex-1 items-center justify-center gap-2 rounded-md border"
-          >
-            <LuCircleCheck className="text-brand size-4" />
-            <span className="text-foreground text-sm">Yes, they match</span>
-          </button>
-        </div>
+          />
+        </SetupStepActions>
       )}
-    </div>
+    </SetupStep>
   )
 }

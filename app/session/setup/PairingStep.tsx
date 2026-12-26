@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { LuLink, LuRefreshCw } from 'react-icons/lu'
-import QRCode from 'qrcode'
+import { LuCircleAlert, LuLink, LuRefreshCw } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
-import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
 import { PairingCodeChip } from './PairingCodeChip.js'
+import { PairingQRCode } from './PairingQRCode.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepHeader,
+  SetupStepWaiting,
+} from './SetupStep.js'
 import {
   PAIRING_CODE_INSTRUCTIONS,
   pairingErrorMessage,
@@ -18,33 +24,6 @@ import {
 import { usePairingWatch } from './usePairingWatch.js'
 
 const CODE_TTL_SECONDS = 600
-
-// PairingQRCode renders a QR code encoding the deep link URL for the pairing code.
-function PairingQRCode({ code }: { code: string }) {
-  const qrCallback = useCallback(() => {
-    if (!code) return undefined
-    const url = `${SPACEWAVE_PUBLIC_BASE_URL}/#/pair/${code}`
-    return QRCode.toDataURL(url, {
-      width: 160,
-      margin: 1,
-      color: { dark: '#ffffff', light: '#00000000' },
-    })
-  }, [code])
-  const qrResult = usePromise(qrCallback)
-
-  if (!qrResult.data) return null
-
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <img
-        src={qrResult.data}
-        alt="Pairing QR code"
-        className="size-40 rounded"
-      />
-      <span className="text-foreground-alt text-xs">Or scan this QR code</span>
-    </div>
-  )
-}
 
 // useCodeCountdown counts down the pairing code lifetime from the moment the
 // code arrives, and calls onExpired once when the remaining lifetime reaches
@@ -133,86 +112,73 @@ function PairingCodeView({
     session,
     enabled: !!code,
     reportFailures: true,
-    streamFailure: 'Pairing status stream failed',
+    streamFailure: 'Lost the connection while waiting. Generate a new code.',
     onPeerResolved: onRemotePeerResolved,
     onFailure: setConnectionError,
   })
   const { secondsLeft, countdown } = useCodeCountdown(code, onRegenerateCode)
 
-  const instructions = PAIRING_CODE_INSTRUCTIONS
+  const failure = connectionError
+    ? { title: 'Pairing failed', reason: connectionError }
+    : codeResult.error
+      ? {
+          title: 'Couldn’t make a code',
+          reason: pairingErrorMessage(codeResult.error.message),
+        }
+      : null
 
   return (
-    <div className="bg-background-get-started w-full rounded-lg border p-6 shadow-lg backdrop-blur-sm">
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuLink className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">Link a device</h2>
-        <p className="text-foreground-alt mt-1 text-xs">
-          {instructions.heading}
-        </p>
-        <p className="text-foreground-alt mt-1 text-xs">{instructions.hint}</p>
-      </div>
-
-      <div className="flex min-h-16 flex-col items-center justify-center gap-3">
-        {loading && <Spinner size="lg" variant="muted" />}
-        {!loading && code && (
-          <>
-            <PairingCodeChip code={code} />
-            <PairingQRCode code={code} />
-          </>
-        )}
-      </div>
-
-      {connectionError && (
-        <div className="flex flex-col items-center gap-2">
-          <p className="text-destructive text-center text-xs">
-            {connectionError}
-          </p>
-          <button
-            type="button"
-            onClick={onRegenerateCode}
-            className={cn(
-              'rounded-md border px-3 py-1.5 text-xs transition-all duration-300',
-              'border-foreground/20 hover:border-foreground/40',
-            )}
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {codeResult.error && !connectionError && (
-        <p className="text-destructive text-center text-xs">
-          {pairingErrorMessage(codeResult.error.message)}
-        </p>
-      )}
-
-      <div className="flex gap-2">
-        <LinkDeviceBackButton onClick={onBack} />
-        <button
-          type="button"
-          onClick={onRegenerateCode}
-          disabled={loading}
-          className={cn(
-            'flex-1 rounded-md border transition-all duration-300',
-            'border-foreground/20 hover:border-foreground/40',
-            'disabled:cursor-not-allowed disabled:opacity-50',
-            'flex h-10 items-center justify-center gap-2',
-          )}
+    <SetupStep>
+      {failure ? (
+        <SetupStepHeader
+          icon={<LuCircleAlert />}
+          tone="error"
+          title={failure.title}
         >
-          <LuRefreshCw className="text-foreground-alt size-4" />
-          <span className="text-foreground text-sm">Generate new code</span>
-        </button>
-      </div>
-      {!loading && code && !connectionError && (
-        <WaitingForConnection secondsLeft={secondsLeft} countdown={countdown} />
+          <p role="alert">{failure.reason}</p>
+        </SetupStepHeader>
+      ) : (
+        <>
+          <SetupStepHeader
+            icon={<LuLink />}
+            title={PAIRING_CODE_INSTRUCTIONS.heading}
+          >
+            <p>{PAIRING_CODE_INSTRUCTIONS.hint}</p>
+          </SetupStepHeader>
+          <div className="flex min-h-66 flex-col items-center justify-center gap-4">
+            {loading && <Spinner size="lg" variant="muted" />}
+            {!loading && code && (
+              <>
+                <PairingCodeChip code={code} />
+                <PairingQRCode payload={code} alt="Pairing QR code" />
+              </>
+            )}
+          </div>
+          {!loading && code && (
+            <WaitingForConnection
+              secondsLeft={secondsLeft}
+              countdown={countdown}
+            />
+          )}
+        </>
       )}
-    </div>
+
+      <SetupStepActions>
+        <LinkDeviceBackButton onClick={onBack} />
+        <SetupStepButton
+          icon={<LuRefreshCw aria-hidden />}
+          label="Generate new code"
+          disabled={loading}
+          onClick={onRegenerateCode}
+        />
+      </SetupStepActions>
+    </SetupStep>
   )
 }
 
-// WaitingForConnection shows the pending connection and the code expiry.
+// WaitingForConnection shows the pending connection and the time the code has
+// left. The clock stays outside the live line, so a screen reader is not read
+// every second.
 function WaitingForConnection({
   secondsLeft,
   countdown,
@@ -221,20 +187,15 @@ function WaitingForConnection({
   countdown: string
 }) {
   return (
-    <div className="flex flex-col items-center gap-1">
-      <div className="flex items-center justify-center gap-2">
-        <span className="bg-brand inline-block size-2 animate-pulse rounded-full" />
-        <span className="text-foreground-alt text-xs">
-          Waiting for connection…
-        </span>
-      </div>
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+      <SetupStepWaiting>Waiting for connection…</SetupStepWaiting>
       <span
         className={cn(
-          'text-xs',
-          secondsLeft <= 60 ? 'text-destructive' : 'text-foreground-alt',
+          'tabular-nums',
+          secondsLeft <= 60 ? 'text-warning' : 'text-foreground-alt',
         )}
       >
-        Code expires in {countdown}
+        Expires in {countdown}
       </span>
     </div>
   )

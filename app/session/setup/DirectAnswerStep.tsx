@@ -1,23 +1,19 @@
 import { useState } from 'react'
-import { LuCamera, LuLink } from 'react-icons/lu'
+import { LuLink } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
-import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
-import { CopyablePayloadField } from './CopyablePayloadField.js'
+import { DirectAnswerFields } from './DirectAnswerFields.js'
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
+import { extractDirectOffer } from './pairing-code.js'
 import { QRScannerModal } from './QRScannerModal.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepError,
+} from './SetupStep.js'
 import { usePairingWatch } from './usePairingWatch.js'
-
-// extractDirectOfferPayload extracts the raw b58 offer payload from a QR-decoded
-// string. The QR may encode a full URL (https://spacewave.app/#/pair/<payload>)
-// or just the raw payload. The function returns the payload either way.
-function extractDirectOfferPayload(decoded: string): string {
-  const match = decoded.match(/#\/pair\/(.+)/)
-  if (match) return match[1]
-  return decoded
-}
 
 export interface DirectAnswerStepProps {
   session: Session | null | undefined
@@ -54,7 +50,7 @@ export function DirectAnswerStep({
 
   const handleDecoded = (decoded: string) => {
     setScanning(false)
-    const payload = extractDirectOfferPayload(decoded)
+    const payload = extractDirectOffer(decoded)
     setOfferInput(payload)
     void handleAcceptOffer(payload)
     return true
@@ -71,11 +67,11 @@ export function DirectAnswerStep({
   })
 
   return (
-    <div className="space-y-4">
+    <SetupStep>
       {scanning && (
         <QRScannerModal
-          title="Scan direct pairing QR"
-          hint="Point your camera at the QR code on the other device."
+          title="Scan QR code"
+          hint="Point your camera at the QR code on your other device."
           containerId="direct-qr-scanner-container"
           qrboxSize={250}
           onDecoded={handleDecoded}
@@ -83,88 +79,28 @@ export function DirectAnswerStep({
         />
       )}
 
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuCamera className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">
-          {answerPayload ? 'Share this response' : 'Scan or paste offer'}
-        </h2>
-        <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-          {answerPayload
-            ? 'Copy this response and paste it on the other device.'
-            : 'Scan the QR code or paste the offer from the other device.'}
-        </p>
-      </div>
+      <DirectAnswerFields
+        offerInput={offerInput}
+        onOfferInput={setOfferInput}
+        answerPayload={answerPayload}
+        onScan={() => setScanning(true)}
+      />
 
-      {!answerPayload && (
-        <>
-          <textarea
-            value={offerInput}
-            onChange={(e) => setOfferInput(e.target.value)}
-            aria-label="Offer payload"
-            placeholder="Paste offer payload here…"
-            rows={3}
-            className={cn(
-              'border-foreground/20 bg-foreground/5 text-foreground w-full resize-none rounded-md border px-2 py-1.5 font-mono text-xs',
-              'placeholder:text-foreground/30 focus:border-brand/50 focus:outline-none',
-            )}
-          />
+      {error && <SetupStepError>{error}</SetupStepError>}
 
-          <button
-            type="button"
-            onClick={() => setScanning(true)}
-            className={cn(
-              'w-full rounded-md border transition-all duration-300',
-              'border-foreground/10 hover:border-brand/30 hover:bg-brand/5',
-              'flex h-9 items-center justify-center gap-2',
-            )}
-          >
-            <LuCamera className="text-foreground-alt size-4" />
-            <span className="text-foreground-alt text-xs">Scan QR code</span>
-          </button>
-        </>
-      )}
-
-      {answerPayload && (
-        <div className="space-y-2">
-          <CopyablePayloadField value={answerPayload} label="Answer payload" />
-          <div className="flex items-center justify-center gap-2">
-            <span className="bg-brand inline-block size-2 animate-pulse rounded-full" />
-            <span className="text-foreground-alt text-xs">
-              Waiting for connection…
-            </span>
-          </div>
-        </div>
-      )}
-
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
-
-      <div className="flex gap-2">
+      <SetupStepActions>
         <LinkDeviceBackButton onClick={onBack} />
         {!answerPayload && (
-          <button
-            type="button"
-            onClick={() => void handleAcceptOffer(offerInput)}
+          <SetupStepButton
+            rank="primary"
+            icon={<LuLink aria-hidden />}
+            label="Accept offer"
+            busy={loading}
             disabled={loading || !offerInput.trim() || !session}
-            className={cn(
-              'flex-1 rounded-md border transition-all duration-300',
-              'border-brand/30 bg-brand/10 hover:bg-brand/20',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-              'flex h-10 items-center justify-center gap-2',
-            )}
-          >
-            {loading ? (
-              <Spinner />
-            ) : (
-              <>
-                <LuLink className="text-brand size-4" />
-                <span className="text-foreground text-sm">Accept offer</span>
-              </>
-            )}
-          </button>
+            onClick={() => void handleAcceptOffer(offerInput)}
+          />
         )}
-      </div>
-    </div>
+      </SetupStepActions>
+    </SetupStep>
   )
 }

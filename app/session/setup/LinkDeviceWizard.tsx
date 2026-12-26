@@ -1,29 +1,27 @@
-import React, { useCallback, useState } from 'react'
-import { isDesktop } from '@aptre/bldr'
-import {
-  LuArrowRight,
-  LuCamera,
-  LuKeyboard,
-  LuMonitor,
-  LuRadar,
-  LuSmartphone,
-  LuWifi,
-  LuWifiOff,
-} from 'react-icons/lu'
+import { useCallback, useState } from 'react'
+import { LuExternalLink, LuMonitor } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
 import { DirectAnswerStep } from './DirectAnswerStep.js'
 import { DirectOfferStep } from './DirectOfferStep.js'
 import { EnterCodeStep } from './EnterCodeStep.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
+import { LinkDeviceChooseStep } from './LinkDeviceChooseStep.js'
 import { LinkDeviceDoneStep } from './LinkDeviceDoneStep.js'
 import { PairingStep } from './PairingStep.js'
 import { PairingVerificationStep } from './PairingVerificationStep.js'
 import { PairNearbyStep } from './PairNearbyStep.js'
-import { describeNearbyUnavailable } from './nearby-pairing.js'
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
 import type { NearbyTransportCapability } from '@s4wave/sdk/session/session.pb.js'
 import { ExternalLink } from '@s4wave/app/landing/ExternalLink.js'
 import { SetupPageLayout } from './SetupPageLayout.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepCard,
+  SetupStepHeader,
+} from './SetupStep.js'
 import {
   useNavigate,
   useParentPaths,
@@ -51,17 +49,30 @@ export interface LinkDeviceWizardProps {
   exitPath?: string
 }
 
+// UnsupportedLink says why the choices do not show; busy while the session's
+// capabilities load.
+interface UnsupportedLink {
+  title: string
+  reason?: string
+  busy?: boolean
+}
+
 // describeUnsupportedLink returns why device linking cannot start, or null
 // when the session supports pairing.
 function describeUnsupportedLink(
   error: Error | null | undefined,
   loading: boolean,
   pairingSupported: boolean,
-): string | null {
-  if (error) return error.message
-  if (loading) return 'Loading session pairing capabilities...'
+): UnsupportedLink | null {
+  if (error) {
+    return { title: 'Device linking unavailable', reason: error.message }
+  }
+  if (loading) return { title: 'Checking this device…', busy: true }
   if (!pairingSupported) {
-    return 'Device linking is not available for this provider.'
+    return {
+      title: 'Device linking unavailable',
+      reason: 'This account’s provider can’t link devices.',
+    }
   }
   return null
 }
@@ -133,36 +144,36 @@ export function LinkDeviceWizard({ exitPath }: LinkDeviceWizardProps) {
   )
 
   const pairingSupported = providerId === 'local' || providerId === 'spacewave'
-  const unsupportedMessage = describeUnsupportedLink(
+  const unsupported = describeUnsupportedLink(
     sessionInfoError,
     sessionInfoLoading,
     pairingSupported,
   )
 
   return (
-    <SetupPageLayout title="Link a device" showHeader={step === 'choose'}>
-      <div>
-        {unsupportedMessage ? (
-          <UnsupportedLinkStep
-            message={unsupportedMessage}
-            buttonLabel="Back"
-            onDone={handleExit}
-          />
-        ) : (
-          <LinkStepView
-            step={step}
-            session={session}
-            remotePeerId={remotePeerId}
-            nearbyTransport={nearbyTransport}
-            onStep={setStep}
-            onSkip={handleExit}
-            onRemotePeerResolved={handleRemotePeerResolved}
-            onNearbyPaired={handleNearbyPaired}
-            onDone={handleDone}
-            onLinkMore={handleLinkMore}
-          />
-        )}
-      </div>
+    <SetupPageLayout
+      title="Link a device"
+      subtitle="Open your Spaces on another device."
+      showHeader={!unsupported && step === 'choose'}
+    >
+      {unsupported ? (
+        <SetupStepCard>
+          <UnsupportedLinkStep unsupported={unsupported} onDone={handleExit} />
+        </SetupStepCard>
+      ) : (
+        <LinkStepView
+          step={step}
+          session={session}
+          remotePeerId={remotePeerId}
+          nearbyTransport={nearbyTransport}
+          onStep={setStep}
+          onSkip={handleExit}
+          onRemotePeerResolved={handleRemotePeerResolved}
+          onNearbyPaired={handleNearbyPaired}
+          onDone={handleDone}
+          onLinkMore={handleLinkMore}
+        />
+      )}
     </SetupPageLayout>
   )
 }
@@ -180,7 +191,7 @@ interface LinkStepViewProps {
   onLinkMore: (entry?: SessionListEntry) => void
 }
 
-// LinkStepView renders the wizard card for the current step.
+// LinkStepView renders the choices on the page, and each step in a card.
 function LinkStepView({
   step,
   session,
@@ -193,22 +204,57 @@ function LinkStepView({
   onDone,
   onLinkMore,
 }: LinkStepViewProps) {
+  if (step === 'choose') {
+    return (
+      <LinkDeviceChooseStep
+        nearbyTransport={nearbyTransport}
+        onDownload={() => onStep('download')}
+        onGenerate={() => onStep('pairing')}
+        onPairNearby={() => onStep('nearby')}
+        onEnterCode={() => onStep('enter_code')}
+        onDirectOffer={() => onStep('direct_offer')}
+        onDirectAnswer={() => onStep('direct_answer')}
+        onSkip={onSkip}
+      />
+    )
+  }
+
+  return (
+    <SetupStepCard>
+      <LinkStepBody
+        step={step}
+        session={session}
+        remotePeerId={remotePeerId}
+        nearbyTransport={nearbyTransport}
+        onStep={onStep}
+        onRemotePeerResolved={onRemotePeerResolved}
+        onNearbyPaired={onNearbyPaired}
+        onDone={onDone}
+        onLinkMore={onLinkMore}
+      />
+    </SetupStepCard>
+  )
+}
+
+interface LinkStepBodyProps extends Omit<LinkStepViewProps, 'step' | 'onSkip'> {
+  step: Exclude<LinkStep, 'choose'>
+}
+
+// LinkStepBody renders the step a person chose, with Back to the choices.
+function LinkStepBody({
+  step,
+  session,
+  remotePeerId,
+  nearbyTransport,
+  onStep,
+  onRemotePeerResolved,
+  onNearbyPaired,
+  onDone,
+  onLinkMore,
+}: LinkStepBodyProps) {
   const backToChoose = () => onStep('choose')
 
   switch (step) {
-    case 'choose':
-      return (
-        <ChooseStep
-          nearbyTransport={nearbyTransport}
-          onDownload={() => onStep('download')}
-          onGenerate={() => onStep('pairing')}
-          onPairNearby={() => onStep('nearby')}
-          onEnterCode={() => onStep('enter_code')}
-          onDirectOffer={() => onStep('direct_offer')}
-          onDirectAnswer={() => onStep('direct_answer')}
-          onSkip={onSkip}
-        />
-      )
     case 'download':
       return (
         <DownloadStep
@@ -278,233 +324,27 @@ function LinkStepView({
 }
 
 interface UnsupportedLinkStepProps {
-  message: string
-  buttonLabel: string
+  unsupported: UnsupportedLink
   onDone: () => void
 }
 
 function UnsupportedLinkStep({
-  message,
-  buttonLabel,
+  unsupported: { title, reason, busy },
   onDone,
 }: UnsupportedLinkStepProps) {
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col items-center gap-3">
-        <div className="bg-foreground/5 flex size-12 items-center justify-center rounded-full">
-          <LuMonitor className="text-foreground-alt size-6" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">
-          Device linking unavailable
-        </h2>
-        <p className="text-foreground-alt text-center text-xs leading-relaxed">
-          {message}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={onDone}
-        className={cn(
-          'w-full rounded-md border transition-all duration-300',
-          'border-foreground/20 hover:border-foreground/40',
-          'flex h-10 items-center justify-center gap-2',
-        )}
+    <SetupStep>
+      <SetupStepHeader
+        icon={busy ? <Spinner /> : <LuMonitor />}
+        tone="neutral"
+        title={title}
       >
-        <span className="text-foreground text-sm">{buttonLabel}</span>
-        <LuArrowRight className="text-foreground-alt size-4" />
-      </button>
-    </div>
-  )
-}
-
-interface ChooseStepProps {
-  nearbyTransport: NearbyTransportCapability | null | undefined
-  onDownload: () => void
-  onGenerate: () => void
-  onPairNearby: () => void
-  onEnterCode: () => void
-  onDirectOffer: () => void
-  onDirectAnswer: () => void
-  onSkip: () => void
-}
-
-function ChooseStep({
-  nearbyTransport,
-  onDownload,
-  onGenerate,
-  onPairNearby,
-  onEnterCode,
-  onDirectOffer,
-  onDirectAnswer,
-  onSkip,
-}: ChooseStepProps) {
-  return (
-    <div className="space-y-5">
-      <p className="text-foreground-alt text-center text-xs leading-relaxed">
-        Connect another device to sync your data peer-to-peer.
-      </p>
-
-      <OptionGroup label="On this device">
-        <ChooseOption
-          icon={LuSmartphone}
-          label="Generate code for another device"
-          description="Show a pairing code for your other device to enter"
-          recommended
-          onClick={onGenerate}
-        />
-        <PairNearbyChoice
-          nearbyTransport={nearbyTransport}
-          onPairNearby={onPairNearby}
-        />
-        <ChooseOption
-          icon={LuWifi}
-          label="Show QR code"
-          description="Display a QR code for your other device to scan"
-          onClick={onDirectOffer}
-        />
-      </OptionGroup>
-
-      <OptionGroup label="On your other device">
-        <ChooseOption
-          icon={LuKeyboard}
-          label="Enter a device pairing code"
-          description="Type a code shown on your other device"
-          onClick={onEnterCode}
-        />
-        <ChooseOption
-          icon={LuCamera}
-          label="Scan QR code"
-          description="Scan a QR code shown on your other device"
-          onClick={onDirectAnswer}
-        />
-      </OptionGroup>
-
-      {!isDesktop && (
-        <ChooseOption
-          icon={LuMonitor}
-          label="Download desktop app"
-          description="Install Spacewave on your computer"
-          onClick={onDownload}
-        />
-      )}
-
-      <button
-        type="button"
-        onClick={onSkip}
-        className="text-foreground-alt hover:text-foreground w-full text-center text-xs transition-colors"
-      >
-        Skip for now
-      </button>
-    </div>
-  )
-}
-
-interface PairNearbyChoiceProps {
-  nearbyTransport: NearbyTransportCapability | null | undefined
-  onPairNearby: () => void
-}
-
-// PairNearbyChoice offers Pair nearby beside the relay code on hosts with
-// Wi-Fi Aware, and states honestly why it is missing elsewhere. Nothing shows
-// until the host capability loads.
-function PairNearbyChoice({
-  nearbyTransport,
-  onPairNearby,
-}: PairNearbyChoiceProps) {
-  if (nearbyTransport === undefined) return null
-  if (nearbyTransport?.available) {
-    return (
-      <ChooseOption
-        icon={LuRadar}
-        label="Pair nearby"
-        description="Connect directly to a device in the same room, no code or router"
-        onClick={onPairNearby}
-      />
-    )
-  }
-  return (
-    <div
-      role="note"
-      aria-label="Pair nearby unavailable"
-      className="border-foreground/10 flex items-center gap-3 rounded-md border border-dashed p-3"
-    >
-      <div className="bg-foreground/5 flex size-9 shrink-0 items-center justify-center rounded-lg">
-        <LuWifiOff className="text-foreground-alt size-4" />
-      </div>
-      <div className="min-w-0">
-        <span className="text-foreground-alt text-sm font-medium">
-          Pair nearby unavailable
-        </span>
-        <p className="text-foreground-alt/80 text-xs">
-          {describeNearbyUnavailable(nearbyTransport ?? {})}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-interface OptionGroupProps {
-  label: string
-  children: React.ReactNode
-}
-
-// OptionGroup labels a set of linking options by which device shows the pairing
-// code, so the two capture directions read as distinct paths instead of one
-// flat list of near-identical rows.
-function OptionGroup({ label, children }: OptionGroupProps) {
-  return (
-    <div className="space-y-2">
-      <h3 className="text-foreground-alt px-1 text-xs font-medium tracking-wide uppercase">
-        {label}
-      </h3>
-      {children}
-    </div>
-  )
-}
-
-interface ChooseOptionProps {
-  icon: React.ComponentType<{ className?: string }>
-  label: string
-  description: string
-  recommended?: boolean
-  onClick: () => void
-}
-
-function ChooseOption({
-  icon: Icon,
-  label,
-  description,
-  recommended,
-  onClick,
-}: ChooseOptionProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'w-full rounded-md border transition-all duration-300',
-        'border-foreground/10 hover:border-brand/30 hover:bg-brand/5',
-        'focus-visible:border-brand/30 focus-visible:bg-brand/5 focus-visible:outline-none',
-        'flex items-center gap-3 p-3 text-left',
-      )}
-    >
-      <div className="bg-brand/10 flex size-9 shrink-0 items-center justify-center rounded-lg">
-        <Icon className="text-brand size-4" />
-      </div>
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-foreground text-sm font-medium">{label}</span>
-          {recommended && (
-            <span className="bg-brand/15 text-brand micro-ten rounded-full px-1.5 py-0.5 font-medium tracking-wide uppercase">
-              Recommended
-            </span>
-          )}
-        </div>
-        <p className="text-foreground-alt text-xs">{description}</p>
-      </div>
-      <LuArrowRight className="text-foreground-alt ml-auto size-4 shrink-0" />
-    </button>
+        {reason && <p>{reason}</p>}
+      </SetupStepHeader>
+      <SetupStepActions>
+        <SetupStepButton label="Back" onClick={onDone} />
+      </SetupStepActions>
+    </SetupStep>
   )
 }
 
@@ -515,54 +355,23 @@ interface DownloadStepProps {
 
 function DownloadStep({ onContinue, onBack }: DownloadStepProps) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="bg-brand/10 flex size-10 shrink-0 items-center justify-center rounded-lg">
-          <LuMonitor className="text-brand size-5" />
-        </div>
-        <div>
-          <h2 className="text-foreground text-sm font-medium">
-            Download the desktop app
-          </h2>
-          <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-            Choose the installer for your computer, then return here to link
-            your account.
-          </p>
-        </div>
-      </div>
+    <SetupStep>
+      <SetupStepHeader icon={<LuMonitor />} title="Download the desktop app">
+        <p>Install it on your computer, then come back here to link it.</p>
+      </SetupStepHeader>
 
-      <div className="space-y-2">
-        <ExternalLink
-          href={`${SPACEWAVE_PUBLIC_BASE_URL}/#/download`}
-          className="border-brand/30 bg-brand/10 text-foreground flex h-10 items-center justify-center rounded-md border text-sm"
-        >
-          Choose a desktop download
-        </ExternalLink>
-        <p className="text-foreground-alt text-center text-xs">
-          macOS, Windows, and Linux. Opens in a new tab.
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={onContinue}
-        className={cn(
-          'group w-full rounded-md border transition-all duration-300',
-          'border-brand/30 bg-brand/10 hover:bg-brand/20',
-          'flex h-10 items-center justify-center gap-2',
-        )}
+      <ExternalLink
+        href={`${SPACEWAVE_PUBLIC_BASE_URL}/#/download`}
+        className="border-brand/40 bg-brand/20 text-foreground hover:border-brand/60 hover:bg-brand/30 focus-visible:outline-brand flex h-9 items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:h-11"
       >
-        <span className="text-foreground text-sm">I have the desktop app</span>
-        <LuArrowRight className="text-foreground-alt size-4" />
-      </button>
+        Choose a download
+        <LuExternalLink aria-hidden className="size-4" />
+      </ExternalLink>
 
-      <button
-        type="button"
-        onClick={onBack}
-        className="text-foreground-alt hover:text-foreground w-full text-center text-xs transition-colors"
-      >
-        Back
-      </button>
-    </div>
+      <SetupStepActions>
+        <LinkDeviceBackButton onClick={onBack} />
+        <SetupStepButton label="I have the desktop app" onClick={onContinue} />
+      </SetupStepActions>
+    </SetupStep>
   )
 }

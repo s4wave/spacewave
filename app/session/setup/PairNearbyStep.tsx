@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import {
-  LuCircleCheck,
+  LuCheck,
+  LuCircleAlert,
   LuRadar,
   LuShieldCheck,
-  LuTriangleAlert,
   LuWifiOff,
   LuX,
 } from 'react-icons/lu'
@@ -12,12 +12,19 @@ import { DeviceLinkPathClass } from '@s4wave/sdk/device/device.pb.js'
 import type { NearbyTransportCapability } from '@s4wave/sdk/session/session.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { DeviceLinkPathBadge } from '@s4wave/app/device/DeviceLinkPathBadge.js'
-import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
 import { PairingAccountChoice } from './PairingAccountChoice.js'
 import type { NearbyPairing } from './nearby-pairing.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepError,
+  SetupStepHeader,
+  VerificationEmoji,
+} from './SetupStep.js'
 import { useNearbyPairing } from './useNearbyPairing.js'
 
 export interface PairNearbyStepProps {
@@ -29,20 +36,6 @@ export interface PairNearbyStepProps {
   onPaired: (remotePeerId: string) => void
   onBack: () => void
 }
-
-const outlineButton = cn(
-  'rounded-md border transition-all duration-300',
-  'border-foreground/20 hover:border-foreground/40',
-  'disabled:cursor-not-allowed disabled:opacity-50',
-  'flex h-10 items-center justify-center gap-2',
-)
-
-const brandButton = cn(
-  'rounded-md border transition-all duration-300',
-  'border-brand/30 bg-brand/10 hover:bg-brand/20',
-  'disabled:cursor-not-allowed disabled:opacity-50',
-  'flex h-10 items-center justify-center gap-2',
-)
 
 // isBeaconActive reports whether leaving this view must stop the beacon.
 function isBeaconActive(view: NearbyPairing): boolean {
@@ -81,7 +74,7 @@ export function PairNearbyStep({
   }
 
   return (
-    <div className="space-y-4" data-nearby-state={view.state}>
+    <SetupStep data-nearby-state={view.state}>
       <NearbyStateView
         view={view}
         onStart={(offering) => void start(offering)}
@@ -91,7 +84,7 @@ export function PairNearbyStep({
         onPaired={onPaired}
         onBack={handleBack}
       />
-    </div>
+    </SetupStep>
   )
 }
 
@@ -122,7 +115,8 @@ function NearbyStateView({
     case 'checking':
       return (
         <NearbyPanel
-          icon={<Spinner size="lg" variant="muted" />}
+          icon={<Spinner />}
+          tone="neutral"
           heading="Pair nearby"
           body="Checking for Wi-Fi Aware on this device…"
           footer={<LinkDeviceBackButton onClick={onBack} />}
@@ -131,7 +125,8 @@ function NearbyStateView({
     case 'unavailable':
       return (
         <NearbyPanel
-          icon={<LuWifiOff className="text-foreground-alt size-5" />}
+          icon={<LuWifiOff />}
+          tone="neutral"
           heading="Pair nearby unavailable"
           body={view.message}
           footer={<LinkDeviceBackButton onClick={onBack} />}
@@ -140,28 +135,21 @@ function NearbyStateView({
     case 'idle':
       return (
         <NearbyPanel
-          icon={<LuRadar className="text-brand size-5" />}
+          icon={<LuRadar />}
           heading="Pair nearby"
-          body="Open Pair nearby on both devices in the same room. They connect directly, show six emoji, and copy your account without a relay code or router."
+          body="Open Pair nearby on both devices, in the same room. One shares its account and the other joins."
           footer={
             <>
               <LinkDeviceBackButton onClick={onBack} />
-              <button
-                type="button"
+              <SetupStepButton
+                label="Join nearby"
                 onClick={() => onStart(false)}
-                className={cn(outlineButton, 'flex-1')}
-              >
-                <span className="text-foreground text-sm">Join nearby</span>
-              </button>
-              <button
-                type="button"
+              />
+              <SetupStepButton
+                rank="primary"
+                label="Share this account"
                 onClick={() => onStart(true)}
-                className={cn(brandButton, 'flex-1')}
-              >
-                <span className="text-foreground text-sm">
-                  Share this account
-                </span>
-              </button>
+              />
             </>
           }
         />
@@ -169,7 +157,7 @@ function NearbyStateView({
     case 'starting':
       return (
         <NearbyPanel
-          icon={<Spinner size="lg" />}
+          icon={<Spinner />}
           heading="Pair nearby"
           body="Starting the nearby beacon…"
         />
@@ -177,14 +165,14 @@ function NearbyStateView({
     case 'searching':
       return (
         <NearbyPanel
-          icon={<LuRadar className="text-brand size-5 animate-pulse" />}
+          icon={<LuRadar className="motion-safe:animate-pulse" />}
           heading="Looking for a nearby device"
           body={
             view.offering
-              ? 'Open Pair nearby on the other device and choose Join nearby. No internet needed.'
-              : 'Open Pair nearby on the other device and choose Share this account. No internet needed.'
+              ? 'On the other device, open Pair nearby and choose Join nearby.'
+              : 'On the other device, open Pair nearby and choose Share this account.'
           }
-          note="The beacon runs only while this screen is open, for up to 10 minutes."
+          note="Keep this screen open. The search stops after 10 minutes."
           footer={
             <>
               <LinkDeviceBackButton onClick={onBack} />
@@ -213,48 +201,40 @@ function NearbyStateView({
     case 'enrolling':
       return (
         <NearbyPanel
-          icon={<Spinner size="lg" />}
+          icon={<Spinner />}
           heading="Connecting account"
-          body={`Saving account access for ${view.remoteLabel} over the direct link.`}
+          body={`Giving ${view.remoteLabel} access.`}
         />
       )
     case 'linked':
       return (
         <NearbyPanel
-          icon={<LuCircleCheck className="text-brand size-5" />}
+          icon={<LuCheck />}
           heading="Direct nearby link"
           body={`${view.remoteLabel} is paired and syncs directly while in range.`}
           badge={
             <DeviceLinkPathBadge linkPath={DeviceLinkPathClass.DIRECT_NEARBY} />
           }
           footer={
-            <button
-              type="button"
+            <SetupStepButton
+              rank="primary"
+              label="Continue"
               onClick={() => onPaired(view.remotePeerId)}
-              className={cn(brandButton, 'flex-1')}
-            >
-              <span className="text-foreground text-sm">Continue</span>
-            </button>
+            />
           }
         />
       )
     case 'failed':
       return (
         <NearbyPanel
-          icon={<LuTriangleAlert className="text-destructive size-5" />}
+          icon={<LuCircleAlert />}
           heading="Pair nearby stopped"
           body={view.message}
           tone="error"
           footer={
             <>
               <LinkDeviceBackButton onClick={onBack} />
-              <button
-                type="button"
-                onClick={onCancel}
-                className={cn(outlineButton, 'flex-1')}
-              >
-                <span className="text-foreground text-sm">Try again</span>
-              </button>
+              <SetupStepButton label="Try again" onClick={onCancel} />
             </>
           }
         />
@@ -262,7 +242,8 @@ function NearbyStateView({
     case 'canceling':
       return (
         <NearbyPanel
-          icon={<Spinner size="lg" variant="muted" />}
+          icon={<Spinner />}
+          tone="neutral"
           heading="Pair nearby"
           body="Stopping the nearby beacon…"
         />
@@ -276,7 +257,7 @@ interface NearbyPanelProps {
   body: string
   note?: string
   badge?: ReactNode
-  tone?: 'default' | 'error'
+  tone?: 'brand' | 'neutral' | 'error'
   footer?: ReactNode
 }
 
@@ -288,37 +269,17 @@ function NearbyPanel({
   body,
   note,
   badge,
-  tone = 'default',
+  tone,
   footer,
 }: NearbyPanelProps) {
   return (
     <>
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div
-          className={cn(
-            'flex size-10 items-center justify-center rounded-full',
-            tone === 'error' ? 'bg-destructive/10' : 'bg-brand/10',
-          )}
-        >
-          {icon}
-        </div>
-        <h2 className="text-foreground text-sm font-medium">{heading}</h2>
+      <SetupStepHeader icon={icon} tone={tone} title={heading}>
+        <p role={tone === 'error' ? 'alert' : undefined}>{body}</p>
+        {note && <p className="text-xs">{note}</p>}
         {badge}
-        <p
-          className={cn(
-            'text-xs leading-relaxed',
-            tone === 'error' ? 'text-destructive' : 'text-foreground-alt',
-          )}
-        >
-          {body}
-        </p>
-        {note && (
-          <p className="text-foreground-alt/70 text-xs leading-relaxed">
-            {note}
-          </p>
-        )}
-      </div>
-      {footer && <div className="flex gap-2">{footer}</div>}
+      </SetupStepHeader>
+      {footer && <SetupStepActions>{footer}</SetupStepActions>}
     </>
   )
 }
@@ -326,14 +287,11 @@ function NearbyPanel({
 // CancelButton stops the beacon or the exchange in progress.
 function CancelButton({ onCancel }: { onCancel: () => void }) {
   return (
-    <button
-      type="button"
+    <SetupStepButton
+      icon={<LuX aria-hidden />}
+      label="Cancel"
       onClick={onCancel}
-      className={cn(outlineButton, 'flex-1')}
-    >
-      <LuX className="text-foreground-alt size-4" />
-      <span className="text-foreground text-sm">Cancel</span>
-    </button>
+    />
   )
 }
 
@@ -376,55 +334,33 @@ function NearbyEmojiCheck({
   return (
     <>
       <NearbyPanel
-        icon={<LuShieldCheck className="text-brand size-5" />}
+        icon={<LuShieldCheck />}
         heading="Check six emoji"
         body={body}
       />
-      {hasEmoji && (
-        <div
-          className="grid grid-cols-3 gap-2 px-4"
-          aria-label="Verification emoji"
-        >
-          {view.emoji.map((symbol, index) => (
-            <div
-              key={`${index}-${symbol}`}
-              className="bg-foreground/5 flex h-14 items-center justify-center rounded-md text-3xl"
-            >
-              {symbol}
-            </div>
-          ))}
-        </div>
-      )}
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
-      {hasEmoji && !view.waitingForRemote ? (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={sending}
-            onClick={() => void decide(false)}
-            className={cn(
-              outlineButton,
-              'border-destructive/30 hover:bg-destructive/10 flex-1',
-            )}
-          >
-            <LuX className="text-destructive size-4" />
-            <span className="text-destructive text-sm">No, cancel</span>
-          </button>
-          <button
-            type="button"
-            disabled={sending}
-            onClick={() => void decide(true)}
-            className={cn(brandButton, 'flex-1')}
-          >
-            <LuCircleCheck className="text-brand size-4" />
-            <span className="text-foreground text-sm">Yes, they match</span>
-          </button>
-        </div>
-      ) : (
-        <div className="flex gap-2">
+      {hasEmoji && <VerificationEmoji emoji={view.emoji} />}
+      {error && <SetupStepError>{error}</SetupStepError>}
+      <SetupStepActions>
+        {hasEmoji && !view.waitingForRemote ? (
+          <>
+            <SetupStepButton
+              icon={<LuX aria-hidden />}
+              label="No, cancel"
+              disabled={sending}
+              onClick={() => void decide(false)}
+            />
+            <SetupStepButton
+              rank="primary"
+              icon={<LuCheck aria-hidden />}
+              label="Yes, they match"
+              disabled={sending}
+              onClick={() => void decide(true)}
+            />
+          </>
+        ) : (
           <CancelButton onCancel={onCancel} />
-        </div>
-      )}
+        )}
+      </SetupStepActions>
     </>
   )
 }

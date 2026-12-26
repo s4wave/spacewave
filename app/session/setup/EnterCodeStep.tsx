@@ -1,14 +1,20 @@
 import { useState } from 'react'
 import { LuCamera, LuLink } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
-import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
+import { PairingCodeInput } from './PairingCodeInput.js'
 import { pairingErrorMessage } from './pairing-copy.js'
 import { QRScannerModal } from './QRScannerModal.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepError,
+  SetupStepHeader,
+} from './SetupStep.js'
 
 // extractCodeFromQR extracts a pairing code from a QR-encoded URL or raw code string.
 function extractCodeFromQR(decoded: string): string | null {
@@ -17,67 +23,6 @@ function extractCodeFromQR(decoded: string): string | null {
   const cleaned = decoded.replace(/[^A-Za-z0-9]/g, '')
   if (cleaned.length === 8) return cleaned.toUpperCase()
   return null
-}
-
-// cleanCode keeps the alphanumeric characters of a typed or pasted pairing
-// code, upper-cased and limited to the 8-character code length.
-function cleanCode(value: string): string {
-  return value
-    .replace(/[^A-Za-z0-9]/g, '')
-    .toUpperCase()
-    .slice(0, 8)
-}
-
-interface CodeInputProps {
-  value: string
-  onChange: (value: string) => void
-  onPaste: (e: React.ClipboardEvent) => void
-  onSubmit?: () => void
-  disabled?: boolean
-}
-
-// CodeInput renders an OTP-style 8-character pairing code input with paste support.
-function CodeInput({
-  value,
-  onChange,
-  onPaste,
-  onSubmit,
-  disabled,
-}: CodeInputProps) {
-  const formatted =
-    value.length > 4 ? `${value.slice(0, 4)} ${value.slice(4)}` : value
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && value.length === 8 && !disabled) {
-      onSubmit?.()
-    }
-  }
-  const handleInputRef = (node: HTMLInputElement | null) => {
-    node?.focus()
-  }
-
-  return (
-    <div className="flex justify-center">
-      <input
-        ref={handleInputRef}
-        type="text"
-        value={formatted}
-        onChange={(e) => onChange(e.target.value)}
-        onPaste={onPaste}
-        onKeyDown={handleKeyDown}
-        aria-label="Pairing code"
-        placeholder="XXXX XXXX"
-        maxLength={9}
-        disabled={disabled}
-        className={cn(
-          'border-foreground/20 bg-foreground/5 text-foreground w-48 rounded-md border text-center font-mono text-2xl font-bold tracking-brand-wide',
-          'placeholder:text-foreground/20 focus:border-brand/50 focus:outline-none',
-          'disabled:cursor-not-allowed disabled:opacity-50',
-          'h-14 px-3',
-        )}
-      />
-    </div>
-  )
 }
 
 export interface EnterCodeStepProps {
@@ -99,12 +44,12 @@ export function EnterCodeStep({
   const [scanning, setScanning] = useState(false)
 
   const handleSubmit = async () => {
-    if (!session || code.length < 8) return
+    if (!session || loading || code.length < 8) return
     setLoading(true)
     setError(null)
     try {
       const remotePeerId = await session.completePairing({
-        code: code.replace(/\s/g, ''),
+        code,
         offerCurrentAccount: true,
       })
       if (remotePeerId) {
@@ -123,11 +68,6 @@ export function EnterCodeStep({
     }
   }
 
-  const handlePaste = (e: React.ClipboardEvent) => {
-    e.preventDefault()
-    setCode(cleanCode(e.clipboardData.getData('text')))
-  }
-
   const handleDecoded = (decoded: string) => {
     const scanned = extractCodeFromQR(decoded)
     if (!scanned) return false
@@ -137,7 +77,7 @@ export function EnterCodeStep({
   }
 
   return (
-    <div className="space-y-4">
+    <SetupStep>
       {scanning && (
         <QRScannerModal
           title="Scan QR code"
@@ -149,68 +89,41 @@ export function EnterCodeStep({
         />
       )}
 
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuLink className="text-brand size-5" />
+      <SetupStepHeader icon={<LuLink />} title="Pair another device">
+        <p>Enter the code shown on your other device.</p>
+      </SetupStepHeader>
+
+      <div className="space-y-3">
+        <PairingCodeInput
+          value={code}
+          onChange={setCode}
+          onSubmit={() => void handleSubmit()}
+          disabled={loading}
+        />
+        <div className="flex justify-center">
+          <SetupStepButton
+            rank="quiet"
+            icon={<LuCamera aria-hidden />}
+            label="Scan QR code"
+            className="flex-none"
+            onClick={() => setScanning(true)}
+          />
         </div>
-        <h2 className="text-foreground text-sm font-medium">
-          Pair another device
-        </h2>
-        <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-          Enter the 8-character code shown on your other device.
-        </p>
       </div>
 
-      <CodeInput
-        value={code}
-        onChange={(value) => setCode(cleanCode(value))}
-        onPaste={handlePaste}
-        onSubmit={() => {
-          void handleSubmit()
-        }}
-        disabled={loading}
-      />
+      {error && <SetupStepError>{error}</SetupStepError>}
 
-      <button
-        type="button"
-        onClick={() => setScanning(true)}
-        className={cn(
-          'w-full rounded-md border transition-all duration-300',
-          'border-foreground/10 hover:border-brand/30 hover:bg-brand/5',
-          'flex h-9 items-center justify-center gap-2',
-        )}
-      >
-        <LuCamera className="text-foreground-alt size-4" />
-        <span className="text-foreground-alt text-xs">Scan QR code</span>
-      </button>
-
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
-
-      <div className="flex gap-2">
+      <SetupStepActions>
         <LinkDeviceBackButton onClick={onBack} />
-        <button
-          type="button"
-          onClick={() => {
-            void handleSubmit()
-          }}
+        <SetupStepButton
+          rank="primary"
+          icon={<LuLink aria-hidden />}
+          label="Connect"
+          busy={loading}
           disabled={loading || code.length < 8 || !session}
-          className={cn(
-            'flex-1 rounded-md border transition-all duration-300',
-            'border-brand/30 bg-brand/10 hover:bg-brand/20',
-            'disabled:cursor-not-allowed disabled:opacity-50',
-            'flex h-10 items-center justify-center gap-2',
-          )}
-        >
-          {loading ? (
-            <Spinner />
-          ) : (
-            <>
-              <LuLink className="text-brand size-4" />
-              <span className="text-foreground text-sm">Connect</span>
-            </>
-          )}
-        </button>
-      </div>
-    </div>
+          onClick={() => void handleSubmit()}
+        />
+      </SetupStepActions>
+    </SetupStep>
   )
 }

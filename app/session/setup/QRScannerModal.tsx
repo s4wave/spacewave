@@ -1,6 +1,13 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Html5Qrcode } from 'html5-qrcode'
-import { LuX } from 'react-icons/lu'
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@s4wave/web/ui/dialog.js'
 
 export interface QRScannerModalProps {
   title: string
@@ -14,7 +21,9 @@ export interface QRScannerModalProps {
   onClose: () => void
 }
 
-// QRScannerModal renders a camera-based QR scanner overlay using html5-qrcode.
+// QRScannerModal scans a QR code with the camera in a dialog. A camera that
+// cannot start says so in place of the hint, and closing the dialog returns to
+// the step, which also takes the code as text.
 export function QRScannerModal({
   title,
   hint,
@@ -23,52 +32,91 @@ export function QRScannerModal({
   onDecoded,
   onClose,
 }: QRScannerModalProps) {
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {failed ? (
+            <DialogDescription role="alert" variant="error">
+              Couldn’t open the camera. Allow camera access, or close this and
+              paste the code.
+            </DialogDescription>
+          ) : (
+            <DialogDescription>{hint}</DialogDescription>
+          )}
+        </DialogHeader>
+        {!failed && (
+          <QRCamera
+            containerId={containerId}
+            qrboxSize={qrboxSize}
+            onDecoded={onDecoded}
+            onFailed={() => setFailed(true)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// QRCamera runs html5-qrcode in its element while mounted. The element holds a
+// square, so the dialog keeps its size when the picture arrives.
+function QRCamera({
+  containerId,
+  qrboxSize,
+  onDecoded,
+  onFailed,
+}: Pick<QRScannerModalProps, 'containerId' | 'qrboxSize' | 'onDecoded'> & {
+  onFailed: () => void
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const handleDecoded = useEffectEvent(onDecoded)
+  const handleFailed = useEffectEvent(onFailed)
 
   useEffect(() => {
     if (!containerRef.current) return
 
+    let active = true
     const scanner = new Html5Qrcode(containerRef.current.id)
+    // stop throws, rather than rejects, while the camera is not running.
+    const stop = () => {
+      try {
+        scanner.stop().catch(() => {})
+      } catch {
+        return
+      }
+    }
     scanner
       .start(
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: qrboxSize, height: qrboxSize } },
         (decoded) => {
-          if (handleDecoded(decoded)) {
-            scanner.stop().catch(() => {})
-          }
+          if (handleDecoded(decoded)) stop()
         },
         () => {},
       )
-      .catch(() => {})
+      .then(
+        () => {
+          if (!active) stop()
+        },
+        () => {
+          if (active) handleFailed()
+        },
+      )
 
     return () => {
-      scanner.stop().catch(() => {})
+      active = false
+      stop()
     }
   }, [qrboxSize])
 
   return (
-    <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm">
-      <div className="border-foreground/20 bg-background w-full max-w-sm rounded-lg border p-4 shadow-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-foreground text-sm font-medium">{title}</h3>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="text-foreground-alt hover:text-foreground"
-          >
-            <LuX className="size-4" />
-          </button>
-        </div>
-        <div
-          id={containerId}
-          ref={containerRef}
-          className="overflow-hidden rounded"
-        />
-        <p className="text-foreground-alt mt-2 text-center text-xs">{hint}</p>
-      </div>
-    </div>
+    <div
+      id={containerId}
+      ref={containerRef}
+      className="bg-background-dark aspect-square w-full overflow-hidden rounded-md"
+    />
   )
 }

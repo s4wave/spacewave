@@ -1,0 +1,16 @@
+---
+title: "Scan a QR code"
+---
+stateDiagram-v2
+  s0: Empty square, asking for the camera
+  s1: Couldn#8217;t open the camera
+  s2: Camera picture
+  s3: The step, unchanged
+  s4: The step, with the code filled in
+  [*] --> s0
+  s0 --> s1: the camera is refused or missing
+  s0 --> s2: the browser allows the camera
+  s0 --> s3: the person closes the dialog
+  s1 --> s3: the person closes the dialog
+  s2 --> s3: the person closes the dialog
+  s2 --> s4: the camera reads a pairing code

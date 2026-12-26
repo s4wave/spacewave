@@ -121,8 +121,8 @@ describe('LinkDeviceWizard', () => {
   it('groups options by which device shows the code and renames the direct QR paths', () => {
     render(<LinkDeviceWizard />)
 
-    expect(screen.getByText('On this device')).toBeDefined()
-    expect(screen.getByText('On your other device')).toBeDefined()
+    expect(screen.getByText('Code on this device')).toBeDefined()
+    expect(screen.getByText('Code on your other device')).toBeDefined()
     expect(screen.getByText('Show QR code')).toBeDefined()
     expect(screen.getByText('Scan QR code')).toBeDefined()
     expect(screen.queryByText('Direct connection (show QR)')).toBeNull()
@@ -234,7 +234,10 @@ describe('LinkDeviceWizard', () => {
     expect(codeButton.textContent).toContain('ABCD 1234')
     expect(screen.queryByTitle('Copy to clipboard')).toBeNull()
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Link a device' }),
+      screen.getByRole('heading', {
+        level: 2,
+        name: 'Enter this code on your other device',
+      }),
     ).toBeDefined()
     expect(
       screen.queryByRole('heading', { level: 1, name: 'Link a device' }),
@@ -251,10 +254,33 @@ describe('LinkDeviceWizard', () => {
       name: 'Generate new code',
     })
     const waitingMessage = screen.getByText('Waiting for connection…')
+    // The actions close the card, below what the person waits for.
     expect(
-      generateButton.compareDocumentPosition(waitingMessage) &
+      waitingMessage.compareDocumentPosition(generateButton) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
+  })
+
+  it('drops the code instructions when no code could be made', () => {
+    mockUseResourceValue.mockReturnValue({ generatePairingCode: vi.fn() })
+    mockUsePromise.mockReturnValue({
+      data: null,
+      loading: false,
+      error: new Error('Failed to fetch'),
+    })
+
+    render(<LinkDeviceWizard />)
+    fireEvent.click(screen.getByText('Generate code for another device'))
+
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Could not reach the pairing service.',
+    )
+    expect(
+      screen.queryByText('Enter this code on your other device'),
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Generate new code' }),
+    ).toBeDefined()
   })
 
   it('surfaces PAIRING_FAILED from the VerifyStep status watch', async () => {
@@ -277,7 +303,7 @@ describe('LinkDeviceWizard', () => {
     render(<LinkDeviceWizard />)
     fireEvent.click(screen.getByText('Show QR code'))
     const answerInput = await screen.findByPlaceholderText(
-      'Paste answer payload here…',
+      'Paste the response…',
     )
     fireEvent.change(answerInput, { target: { value: 'answer-payload' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))

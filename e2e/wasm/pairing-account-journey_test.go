@@ -252,7 +252,7 @@ func startPairingPages(t *testing.T, source, receiving playwright.Page, sourceIn
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := source.GetByPlaceholder("Paste answer payload here…").Fill(response); err != nil {
+	if err := source.GetByPlaceholder("Paste the response…").Fill(response); err != nil {
 		t.Fatal(err)
 	}
 	if err := source.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Connect", Exact: new(true)}).Click(); err != nil {

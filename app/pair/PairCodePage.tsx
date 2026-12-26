@@ -1,10 +1,8 @@
 /* eslint-disable react-doctor/rerender-state-only-in-handlers */
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { LuCamera, LuCopy, LuLink, LuWifi, LuX } from 'react-icons/lu'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { LuLink } from 'react-icons/lu'
 
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
-import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -28,8 +26,21 @@ import {
 import { usePairingWatch } from '@s4wave/app/session/setup/usePairingWatch.js'
 import type { Root } from '@s4wave/sdk/root'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { Html5Qrcode } from 'html5-qrcode'
+import { DirectAnswerFields } from '@s4wave/app/session/setup/DirectAnswerFields.js'
 import { LinkDeviceBackButton } from '@s4wave/app/session/setup/LinkDeviceBackButton.js'
+import { PairingCodeInput } from '@s4wave/app/session/setup/PairingCodeInput.js'
+import {
+  cleanPairingCode,
+  extractDirectOffer,
+} from '@s4wave/app/session/setup/pairing-code.js'
+import { QRScannerModal } from '@s4wave/app/session/setup/QRScannerModal.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepCard,
+  SetupStepHeader,
+} from '@s4wave/app/session/setup/SetupStep.js'
 
 type PairStep = 'enter' | 'direct' | 'verify' | 'done'
 type DisposableResource = { [Symbol.dispose](): void }
@@ -68,14 +79,6 @@ function usePairRouteCleanup(): RegisterCleanup {
     resourcesRef.current.push(resource)
     return resource
   }, [])
-}
-
-/** normalizePairCode strips a pairing code to at most 8 uppercase alphanumerics. */
-function normalizePairCode(value: string): string {
-  return value
-    .replace(/[^A-Za-z0-9]/g, '')
-    .toUpperCase()
-    .slice(0, 8)
 }
 
 // PairErrorNotice states a pairing failure as an alert ViewerNotice that
@@ -118,98 +121,46 @@ function PairCodeEnterStep({
   onBack,
   onDirect,
 }: PairCodeEnterStepProps) {
-  const formatted =
-    code.length > 4 ? `${code.slice(0, 4)} ${code.slice(4)}` : code
   const ready = !loading && code.length === 8 && canSubmit
 
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent) => {
-      e.preventDefault()
-      onCodeChange(normalizePairCode(e.clipboardData.getData('text')))
-    },
-    [onCodeChange],
-  )
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && ready) onSubmit()
-    },
-    [ready, onSubmit],
-  )
-
-  const handleCodeInputRef = useCallback((node: HTMLInputElement | null) => {
-    node?.focus()
-  }, [])
-
   return (
-    <div className="space-y-4">
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuLink className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">
-          Pair another device
-        </h2>
-        <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-          Enter the 8-character code shown on your other device.
-        </p>
-      </div>
+    <SetupStep>
+      <SetupStepHeader icon={<LuLink />} title="Pair another device">
+        <p>Enter the code shown on your other device.</p>
+      </SetupStepHeader>
 
-      <div className="flex justify-center">
-        <input
-          ref={handleCodeInputRef}
-          aria-label="Pairing code"
-          type="text"
-          value={formatted}
-          onChange={(e) => onCodeChange(normalizePairCode(e.target.value))}
-          onPaste={handlePaste}
-          onKeyDown={handleKeyDown}
-          placeholder="XXXX XXXX"
-          maxLength={9}
+      <div className="space-y-3">
+        <PairingCodeInput
+          value={code}
+          onChange={onCodeChange}
+          onSubmit={() => ready && onSubmit()}
           disabled={loading}
-          className={cn(
-            'border-foreground/20 bg-foreground/5 text-foreground w-48 rounded-md border text-center font-mono text-2xl font-bold tracking-brand-wide',
-            'placeholder:text-foreground/20 focus:border-brand/50 focus:outline-none',
-            'disabled:cursor-not-allowed disabled:opacity-50',
-            'h-14 px-3',
-          )}
         />
+        <div className="flex justify-center">
+          <SetupStepButton
+            rank="quiet"
+            label="Use a QR code or link"
+            className="flex-none"
+            disabled={loading}
+            onClick={onDirect}
+          />
+        </div>
       </div>
 
       {error && <PairErrorNotice failure={{ lead: error }} />}
 
-      <div className="flex gap-2">
+      <SetupStepActions>
         <LinkDeviceBackButton onClick={onBack} />
-        <button
-          type="button"
+        <SetupStepButton
+          rank="primary"
+          icon={<LuLink aria-hidden />}
+          label="Connect"
+          busy={loading}
+          disabled={!ready}
           onClick={onSubmit}
-          disabled={loading || code.length < 8 || !canSubmit}
-          className={cn(
-            'flex-1 rounded-md border transition-all duration-300',
-            'border-brand/30 bg-brand/10 hover:bg-brand/20',
-            'disabled:cursor-not-allowed disabled:opacity-50',
-            'flex h-10 items-center justify-center gap-2',
-          )}
-        >
-          {loading ? (
-            <Spinner />
-          ) : (
-            <>
-              <LuLink className="text-brand size-4" />
-              <span className="text-foreground text-sm">Connect</span>
-            </>
-          )}
-        </button>
-      </div>
-      <button
-        type="button"
-        onClick={onDirect}
-        disabled={loading}
-        className="text-foreground-alt hover:text-foreground w-full text-center text-xs"
-      >
-        Use a QR code or link
-      </button>
-    </div>
+        />
+      </SetupStepActions>
+    </SetupStep>
   )
 }
 
@@ -221,7 +172,7 @@ export function PairCodePage(props: PairCodePageProps) {
   const params = useParams()
   const rawCode = params.code ?? ''
   const isDirectMode = rawCode === 'direct' || rawCode.length > 8
-  const initialCode = isDirectMode ? '' : normalizePairCode(rawCode)
+  const initialCode = isDirectMode ? '' : cleanPairingCode(rawCode)
   const initialOfferPayload = rawCode.length > 8 ? rawCode : undefined
   const navigate = useNavigate()
 
@@ -340,9 +291,9 @@ export function PairCodePage(props: PairCodePageProps) {
   )
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 items-center justify-center p-4">
-      <div className="bg-background-get-started w-full max-w-sm min-w-0 rounded-lg border p-4 shadow-lg backdrop-blur-sm sm:p-6">
-        <div className="p-0">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col items-center overflow-y-auto p-4">
+      <div className="my-auto w-full max-w-md min-w-0">
+        <SetupStepCard>
           {step === 'enter' && (
             <PairCodeEnterStep
               code={code}
@@ -385,7 +336,7 @@ export function PairCodePage(props: PairCodePageProps) {
               onLinkMore={handleLinkMore}
             />
           )}
-        </div>
+        </SetupStepCard>
       </div>
     </div>
   )
@@ -455,7 +406,7 @@ function PairDirectStep({
         const controller = new AbortController()
         registerCleanup({ [Symbol.dispose]: () => controller.abort() })
         const resp = await sess.acceptLocalPairingOffer(
-          extractDirectOfferPayload(payload.trim()),
+          extractDirectOffer(payload.trim()),
           offerCurrentAccount,
           controller.signal,
         )
@@ -485,9 +436,10 @@ function PairDirectStep({
   const handleQRScanned = useCallback(
     (decoded: string) => {
       setScanning(false)
-      const payload = extractDirectOfferPayload(decoded)
+      const payload = extractDirectOffer(decoded)
       setOfferInput(payload)
       void handleAcceptOffer(payload)
+      return true
     },
     [handleAcceptOffer],
   )
@@ -510,209 +462,40 @@ function PairDirectStep({
   })
 
   return (
-    <div className="space-y-4">
+    <SetupStep>
       {scanning && (
-        <PairDirectQRScanner
-          onScanned={handleQRScanned}
+        <QRScannerModal
+          title="Scan QR code"
+          hint="Point your camera at the QR code on your other device."
+          containerId="pair-direct-qr-scanner"
+          qrboxSize={250}
+          onDecoded={handleQRScanned}
           onClose={() => setScanning(false)}
         />
       )}
 
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuWifi className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">
-          {answerPayload ? 'Share this response' : 'Pair directly'}
-        </h2>
-        <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-          {answerPayload
-            ? 'Copy this response and paste it on the other device.'
-            : 'Scan the QR code or paste the offer from the other device.'}
-        </p>
-      </div>
-
-      {!answerPayload && (
-        <>
-          <textarea
-            aria-label="Offer from the other device"
-            value={offerInput}
-            onChange={(e) => setOfferInput(e.target.value)}
-            placeholder="Paste the offer from the other device…"
-            rows={3}
-            className={cn(
-              'border-foreground/20 bg-foreground/5 text-foreground w-full resize-none rounded-md border px-2 py-1.5 font-mono text-xs',
-              'placeholder:text-foreground/30 focus:border-brand/50 focus:outline-none',
-            )}
-          />
-
-          <button
-            type="button"
-            onClick={() => setScanning(true)}
-            className={cn(
-              'w-full rounded-md border transition-all duration-300',
-              'border-foreground/10 hover:border-brand/30 hover:bg-brand/5',
-              'flex h-9 items-center justify-center gap-2',
-            )}
-          >
-            <LuCamera className="text-foreground-alt size-4" />
-            <span className="text-foreground-alt text-xs">Scan QR code</span>
-          </button>
-        </>
-      )}
-
-      {answerPayload && <PairDirectAnswer answerPayload={answerPayload} />}
+      <DirectAnswerFields
+        offerInput={offerInput}
+        onOfferInput={setOfferInput}
+        answerPayload={answerPayload}
+        onScan={() => setScanning(true)}
+      />
 
       {error && <PairErrorNotice failure={error} />}
 
-      <div className="flex gap-2">
+      <SetupStepActions>
         <LinkDeviceBackButton onClick={onBack} />
         {!answerPayload && (
-          <button
-            type="button"
-            onClick={handleSubmit}
+          <SetupStepButton
+            rank="primary"
+            icon={<LuLink aria-hidden />}
+            label="Accept offer"
+            busy={loading}
             disabled={loading || !offerInput.trim() || (!session && !root)}
-            className={cn(
-              'flex-1 rounded-md border transition-all duration-300',
-              'border-brand/30 bg-brand/10 hover:bg-brand/20',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-              'flex h-10 items-center justify-center gap-2',
-            )}
-          >
-            {loading ? (
-              <Spinner />
-            ) : (
-              <>
-                <LuLink className="text-brand size-4" />
-                <span className="text-foreground text-sm">Accept offer</span>
-              </>
-            )}
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// PairDirectAnswerProps configures the response shown to the offerer.
-interface PairDirectAnswerProps {
-  answerPayload: string
-}
-
-// PairDirectAnswer shows the response for the other device with a copy press,
-// the field shrinking in a narrow card so the press stays inside it.
-function PairDirectAnswer({ answerPayload }: PairDirectAnswerProps) {
-  const [copied, setCopied] = useState(false)
-
-  const handleCopy = useCallback(() => {
-    void navigator.clipboard.writeText(answerPayload)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }, [answerPayload])
-
-  const copyLabel = copied ? 'Copied' : 'Copy response'
-  return (
-    <div className="space-y-2">
-      <div className="flex w-full items-center gap-2">
-        <input
-          readOnly
-          aria-label="Your response"
-          value={answerPayload}
-          className={cn(
-            'border-foreground/20 bg-foreground/5 text-foreground min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs',
-            'select-all focus:outline-none',
-          )}
-          onClick={(e) => (e.target as HTMLInputElement).select()}
-        />
-        <button
-          type="button"
-          aria-label={copyLabel}
-          onClick={handleCopy}
-          className={cn(
-            'shrink-0 rounded-md border px-2 py-1.5 transition-all duration-300',
-            'border-foreground/20 hover:border-foreground/40',
-          )}
-          title={copyLabel}
-        >
-          <LuCopy
-            className={cn(
-              'size-4',
-              copied ? 'text-brand' : 'text-foreground-alt',
-            )}
+            onClick={handleSubmit}
           />
-        </button>
-      </div>
-      <div className="flex items-center justify-center gap-2">
-        <span className="bg-brand inline-block size-2 animate-pulse rounded-full" />
-        <span className="text-foreground-alt text-xs">
-          Waiting for connection…
-        </span>
-      </div>
-    </div>
-  )
-}
-
-// extractDirectOfferPayload accepts a pairing URL or its encoded offer.
-function extractDirectOfferPayload(decoded: string): string {
-  const match = decoded.match(/#\/pair\/(.+)/)
-  if (match) return match[1]
-  return decoded
-}
-
-// PairDirectQRScanner renders a camera-based QR scanner for direct pairing payloads.
-function PairDirectQRScanner({
-  onScanned,
-  onClose,
-}: {
-  onScanned: (payload: string) => void
-  onClose: () => void
-}) {
-  const containerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!containerRef.current) return
-    const scanner = new Html5Qrcode(containerRef.current.id)
-    scanner
-      .start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        (decoded) => {
-          scanner.stop().catch(() => {})
-          onScanned(decoded)
-        },
-        () => {},
-      )
-      .catch(() => {})
-    return () => {
-      scanner.stop().catch(() => {})
-    }
-  }, [onScanned])
-
-  return (
-    <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-      <div className="border-foreground/20 bg-background w-full max-w-sm rounded-lg border p-4 shadow-xl">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-foreground min-w-0 text-sm font-medium">
-            Scan the other device's QR code
-          </h3>
-          <button
-            type="button"
-            aria-label="Close scanner"
-            onClick={onClose}
-            className="text-foreground-alt hover:text-foreground shrink-0"
-          >
-            <LuX className="size-4" />
-          </button>
-        </div>
-        <div
-          id="pair-direct-qr-scanner"
-          ref={containerRef}
-          className="overflow-hidden rounded"
-        />
-        <p className="text-foreground-alt mt-2 text-center text-xs">
-          Point your camera at the QR code on the other device.
-        </p>
-      </div>
-    </div>
+        )}
+      </SetupStepActions>
+    </SetupStep>
   )
 }

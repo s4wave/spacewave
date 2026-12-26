@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LuUsers } from 'react-icons/lu'
 
 import {
   AccountOutcome,
@@ -6,6 +7,15 @@ import {
   type AccountOffer,
 } from '@s4wave/core/pairing/pairing.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
+
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepError,
+  SetupStepHeader,
+  SetupStepWaiting,
+} from './SetupStep.js'
 
 interface PairingAccountChoiceProps {
   choice: AccountChoice
@@ -45,26 +55,50 @@ export function PairingAccountChoice({
     const sessions = account?.sessionCount ?? 0
     return `${spaces} ${spaces === 1 ? 'Space' : 'Spaces'} and ${sessions} ${sessions === 1 ? 'Session' : 'Sessions'}`
   }
-  const choices = [
+  const accounts = [
     {
-      outcome: AccountOutcome.AccountOutcome_SIGN_IN_OFFERED,
-      label: `Sign in to ${offered}`,
-      detail: `Add it on ${receivingMachine}. Keep ${current} separate.`,
+      machine: offeredMachine,
+      name: offered,
+      holds: inventory(choice.offeredAccount),
     },
     {
-      outcome: AccountOutcome.AccountOutcome_SIGN_IN_RECEIVING,
-      label: `Sign in to ${current}`,
-      detail: `Add it on ${offeredMachine}. Keep ${offered} separate.`,
+      machine: receivingMachine,
+      name: current,
+      holds: inventory(choice.receivingAccount),
+    },
+  ]
+  // The groups say what becomes of the other account, so each answer names
+  // only the account it leads to and what changes.
+  const groups = [
+    {
+      label: 'Keep both accounts',
+      choices: [
+        {
+          outcome: AccountOutcome.AccountOutcome_SIGN_IN_OFFERED,
+          label: `Sign in to ${offered}`,
+          detail: `Adds it to ${receivingMachine}.`,
+        },
+        {
+          outcome: AccountOutcome.AccountOutcome_SIGN_IN_RECEIVING,
+          label: `Sign in to ${current}`,
+          detail: `Adds it to ${offeredMachine}.`,
+        },
+      ],
     },
     {
-      outcome: AccountOutcome.AccountOutcome_MERGE_INTO_OFFERED,
-      label: `Merge into ${offered}`,
-      detail: `Move ${inventory(choice.receivingAccount)} from ${current}. Keep ${offered}'s settings and storage provider.`,
-    },
-    {
-      outcome: AccountOutcome.AccountOutcome_MERGE_INTO_RECEIVING,
-      label: `Merge into ${current}`,
-      detail: `Move ${inventory(choice.offeredAccount)} from ${offered}. Keep ${current}'s settings and storage provider.`,
+      label: 'Merge into one, keeping its settings and storage',
+      choices: [
+        {
+          outcome: AccountOutcome.AccountOutcome_MERGE_INTO_OFFERED,
+          label: `Merge into ${offered}`,
+          detail: `Moves ${inventory(choice.receivingAccount)}.`,
+        },
+        {
+          outcome: AccountOutcome.AccountOutcome_MERGE_INTO_RECEIVING,
+          label: `Merge into ${current}`,
+          detail: `Moves ${inventory(choice.offeredAccount)}.`,
+        },
+      ],
     },
   ]
 
@@ -82,91 +116,90 @@ export function PairingAccountChoice({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="space-y-2 text-center">
-        <h2 className="text-foreground text-sm font-medium">
-          Choose an account
-        </h2>
-        <p className="text-foreground-alt text-xs leading-relaxed">
-          These devices use different accounts. Both devices will confirm the
-          selected outcome before access changes.
+    <SetupStep>
+      <SetupStepHeader icon={<LuUsers />} title="Choose an account">
+        <p>
+          These devices use different accounts. Nothing changes until both
+          confirm.
         </p>
-      </div>
-      <dl className="bg-foreground/5 space-y-2 rounded-md p-3 text-xs">
-        <div>
-          <dt className="text-foreground-alt">{offeredMachine}</dt>
-          <dd className="text-foreground font-medium break-words">{offered}</dd>
-          <dd className="text-foreground-alt">
-            {inventory(choice.offeredAccount)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-foreground-alt">{receivingMachine}</dt>
-          <dd className="text-foreground font-medium break-words">{current}</dd>
-          <dd className="text-foreground-alt">
-            {inventory(choice.receivingAccount)}
-          </dd>
-        </div>
+      </SetupStepHeader>
+      <dl className="border-foreground/10 divide-foreground/6 grid grid-cols-2 divide-x rounded-lg border text-xs">
+        {accounts.map(({ machine, name, holds }) => (
+          <div key={machine} className="min-w-0 space-y-0.5 px-3.5 py-2.5">
+            <dt className="text-foreground-alt break-words">{machine}</dt>
+            <dd className="text-foreground text-sm font-medium break-words">
+              {name}
+            </dd>
+            <dd className="text-foreground-alt tabular-nums">{holds}</dd>
+          </div>
+        ))}
       </dl>
       {receiving ? (
         <>
-          <fieldset disabled={submitting} className="space-y-2">
-            <legend className="sr-only">Account outcome</legend>
-            {choices.map(({ outcome, label, detail }) => (
-              <label
-                key={outcome}
-                className={cn(
-                  'flex cursor-pointer items-start gap-2 rounded-md border p-3',
-                  selected === outcome
-                    ? 'border-brand/50 bg-brand/10'
-                    : 'border-foreground/20',
-                )}
+          <div className="space-y-4">
+            {groups.map((group) => (
+              <fieldset
+                key={group.label}
+                disabled={submitting}
+                className="space-y-2"
               >
-                <input
-                  type="radio"
-                  name="pairing-account-outcome"
-                  checked={selected === outcome}
-                  onChange={() => setSelected(outcome)}
-                  className="accent-brand mt-0.5"
-                />
-                <span className="min-w-0 space-y-1">
-                  <span className="text-foreground block text-xs font-medium break-words">
-                    {label}
-                  </span>
-                  <span className="text-foreground-alt block text-xs leading-relaxed">
-                    {detail}
-                  </span>
-                </span>
-              </label>
+                <legend className="text-foreground text-xs font-medium">
+                  {group.label}
+                </legend>
+                {group.choices.map(({ outcome, label, detail }) => (
+                  <label
+                    key={outcome}
+                    className={cn(
+                      'has-focus-visible:outline-brand flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2',
+                      selected === outcome
+                        ? 'border-brand/30 bg-brand/5'
+                        : 'border-foreground/10 bg-background/20 hover:border-foreground/20',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="pairing-account-outcome"
+                      checked={selected === outcome}
+                      onChange={() => setSelected(outcome)}
+                      className="accent-brand mt-0.5 size-4 shrink-0 outline-none"
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span className="text-foreground block text-sm font-medium break-words">
+                        {label}
+                      </span>
+                      <span className="text-foreground-alt block text-xs leading-normal break-words">
+                        {detail}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
             ))}
-          </fieldset>
-          {error && (
-            <p role="alert" className="text-destructive text-xs">
-              {error}
-            </p>
-          )}
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void submit()}
-            className="border-brand/30 bg-brand/10 hover:bg-brand/20 text-foreground h-10 w-full rounded-md border text-sm disabled:opacity-50"
-          >
-            {submitting ? 'Preparing account…' : 'Review and verify'}
-          </button>
+          </div>
+          {error && <SetupStepError>{error}</SetupStepError>}
         </>
       ) : (
-        <p role="status" className="text-foreground-alt text-center text-xs">
-          Choose the outcome on the device entering the code, then review it
-          here.
-        </p>
+        <SetupStepWaiting>
+          Waiting for a choice on{' '}
+          {choice.receivingAccount?.machineName || 'the other device'}…
+        </SetupStepWaiting>
       )}
-      <button
-        type="button"
-        onClick={onAbort}
-        className="text-foreground-alt hover:text-foreground h-8 w-full text-xs"
-      >
-        Cancel pairing
-      </button>
-    </div>
+      <SetupStepActions>
+        <SetupStepButton
+          rank={receiving ? 'quiet' : 'secondary'}
+          label="Cancel pairing"
+          onClick={onAbort}
+        />
+        {receiving && (
+          <SetupStepButton
+            rank="primary"
+            label="Review and verify"
+            busy={submitting}
+            disabled={submitting}
+            onClick={() => void submit()}
+          />
+        )}
+      </SetupStepActions>
+    </SetupStep>
   )
 }

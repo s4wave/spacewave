@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { LuLink, LuWifi } from 'react-icons/lu'
-import QRCode from 'qrcode'
 
-import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { usePromise } from '@s4wave/web/hooks/usePromise.js'
-import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { CopyablePayloadField } from './CopyablePayloadField.js'
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'
+import { PairingQRCode } from './PairingQRCode.js'
+import { PayloadInput } from './PayloadInput.js'
+import {
+  SetupStep,
+  SetupStepActions,
+  SetupStepButton,
+  SetupStepError,
+  SetupStepHeader,
+} from './SetupStep.js'
 
 export interface DirectOfferStepProps {
   session: Session | null | undefined
@@ -30,6 +35,7 @@ export function DirectOfferStep({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [answerInput, setAnswerInput] = useState('')
+  const responseId = useId()
   const [accepting, setAccepting] = useState(false)
 
   // Generate the offer on mount.
@@ -69,94 +75,52 @@ export function DirectOfferStep({
     }
   }
 
-  const qrCallback = useCallback(() => {
-    if (!offerPayload) return undefined
-    const url = `${SPACEWAVE_PUBLIC_BASE_URL}/#/pair/${offerPayload}`
-    return QRCode.toDataURL(url, {
-      width: 200,
-      margin: 1,
-      color: { dark: '#ffffff', light: '#00000000' },
-      errorCorrectionLevel: 'L',
-    })
-  }, [offerPayload])
-  const qrResult = usePromise(qrCallback)
-
   return (
-    <div className="space-y-4">
-      <div className="text-center">
-        <div className="mx-auto mb-2 flex size-10 items-center justify-center">
-          <LuWifi className="text-brand size-5" />
-        </div>
-        <h2 className="text-foreground text-sm font-medium">
-          Direct connection
-        </h2>
-        <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-          Show this QR code to your other device, or copy the text below.
-        </p>
-      </div>
+    <SetupStep>
+      <SetupStepHeader icon={<LuWifi />} title="Connect directly">
+        <p>Scan this on your other device, or copy the text to it.</p>
+      </SetupStepHeader>
 
-      <div className="flex min-h-16 flex-col items-center justify-center gap-3">
+      <div className="flex min-h-60 flex-col items-center justify-center gap-4">
         {loading && <Spinner size="lg" variant="muted" />}
         {!loading && offerPayload && (
           <>
-            {qrResult.data && (
-              <img
-                src={qrResult.data}
-                alt="Direct pairing QR"
-                className="size-48 rounded"
-              />
-            )}
-            <CopyablePayloadField value={offerPayload} label="Offer payload" />
+            <PairingQRCode payload={offerPayload} alt="Direct pairing QR" />
+            <CopyablePayloadField value={offerPayload} label="Offer" />
           </>
         )}
       </div>
 
       {offerPayload && (
         <div className="space-y-2">
-          <p className="text-foreground-alt text-center text-xs">
-            Paste the response from the other device:
-          </p>
-          <textarea
+          <label
+            htmlFor={responseId}
+            className="text-foreground block text-sm font-medium"
+          >
+            Response from the other device
+          </label>
+          <PayloadInput
             value={answerInput}
-            onChange={(e) => setAnswerInput(e.target.value)}
-            aria-label="Answer payload"
-            placeholder="Paste answer payload here…"
-            rows={3}
-            className={cn(
-              'border-foreground/20 bg-foreground/5 text-foreground w-full resize-none rounded-md border px-2 py-1.5 font-mono text-xs',
-              'placeholder:text-foreground/30 focus:border-brand/50 focus:outline-none',
-            )}
+            onChange={setAnswerInput}
+            id={responseId}
+            placeholder="Paste the response…"
           />
         </div>
       )}
 
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
+      {error && <SetupStepError>{error}</SetupStepError>}
 
-      <div className="flex gap-2">
+      <SetupStepActions>
         <LinkDeviceBackButton onClick={onBack} />
-        <button
-          type="button"
-          onClick={() => {
-            void handleAcceptAnswer()
-          }}
+        <SetupStepButton
+          rank="primary"
+          icon={<LuLink aria-hidden />}
+          label="Connect"
+          busy={accepting}
           disabled={accepting || !answerInput.trim() || !session}
-          className={cn(
-            'flex-1 rounded-md border transition-all duration-300',
-            'border-brand/30 bg-brand/10 hover:bg-brand/20',
-            'disabled:cursor-not-allowed disabled:opacity-50',
-            'flex h-10 items-center justify-center gap-2',
-          )}
-        >
-          {accepting ? (
-            <Spinner />
-          ) : (
-            <>
-              <LuLink className="text-brand size-4" />
-              <span className="text-foreground text-sm">Connect</span>
-            </>
-          )}
-        </button>
-      </div>
-    </div>
+          onClick={() => void handleAcceptAnswer()}
+        />
+      </SetupStepActions>
+    </SetupStep>
   )
 }

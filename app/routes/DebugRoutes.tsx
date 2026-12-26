@@ -60,6 +60,10 @@ const AccountRowsDebug = debugPage(
   () => import('@s4wave/app/debug/account-rows/AccountRowsDebug.js'),
   'AccountRowsDebug',
 )
+const LinkDeviceDebug = debugPage(
+  () => import('@s4wave/app/debug/link-device/LinkDeviceDebug.js'),
+  'LinkDeviceDebug',
+)
 const SpaceMembersDebug = debugPage(
   () => import('@s4wave/app/debug/space-members/SpaceMembersDebug.js'),
   'SpaceMembersDebug',
@@ -221,6 +225,12 @@ const debugRouteEntries = [
     title: 'Account rows',
     description: 'Review the session picker account row in each state.',
     element: <AccountRowsDebug />,
+  },
+  {
+    path: '/debug/ui/link-device',
+    title: 'Link a device',
+    description: 'Review the device linking screens in each state.',
+    element: <LinkDeviceDebug />,
   },
   {
     path: '/debug/ui/space-members',
