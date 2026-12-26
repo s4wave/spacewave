@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_task "github.com/s4wave/spacewave/forge/task"
+	forge_value "github.com/s4wave/spacewave/forge/value"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
@@ -470,5 +472,243 @@ func TestCrossRunPackageCacheReusesCompletedPackagesFromCanceledRun(t *testing.T
 	cancel()
 	if doneNext.GetPhase() != os_build_service.RunPhase_RUN_PHASE_SUCCEEDED || !doneNext.GetOutputsVerified() {
 		t.Fatalf("post-cancel run phase=%s verified=%v reason=%q", doneNext.GetPhase(), doneNext.GetOutputsVerified(), doneNext.GetFailureReason())
+	}
+}
+
+// TestCrossRunPackageCacheRejectsMismatchedSourceProvenance verifies that
+// verifyAndSeedPackageTask refuses to seed a cached package when the source
+// Forge Task's recorded Target/Inputs do not match the destination Forge reuse
+// key, forcing a fresh rebuild instead of trusting an unaudited canceled run.
+func TestCrossRunPackageCacheRejectsMismatchedSourceProvenance(t *testing.T) {
+	// Run a 2-package graph with a runtime that counts zlib builds.
+	var zlibRuns atomic.Int32
+	rt := newScriptedRuntime(func(ctx context.Context, req *forge_sandbox.StartRequest, inMounts map[string]string, outDir string) (int, string, error) {
+		if req.Spec.GetEnv()["SW_STEP"] == "package" && req.Spec.GetEnv()["SW_PKG_NAME"] == "zlib" {
+			zlibRuns.Add(1)
+		}
+		return defaultWholeScriptedHandler(ctx, req, inMounts, outDir)
+	})
+	showInfo := []byte(`{
+		"zlib": {"name":"zlib","type":"target","version":"1.3.1","package_dir":"package/zlib","build_dir":"output/build/zlib-1.3.1","stamp_dir":"output/build/zlib-1.3.1","dependencies":[]},
+		"wpa_supplicant": {"name":"wpa_supplicant","type":"target","version":"2.11","package_dir":"package/wpa_supplicant","build_dir":"output/build/wpa_supplicant-2.11","stamp_dir":"output/build/wpa_supplicant-2.11","dependencies":["zlib"]}
+	}`)
+	h := newServiceHarness(t, rt, &staticShowInfoEvaluator{rawJSON: showInfo}, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("prov-mismatch-br"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	wsKey := "os/workspace/os-prov-mismatch"
+	h.seedWorkspace(wsKey, &os_workspace.SkiffOSWorkspace{
+		Name:                  "Provenance Mismatch",
+		Board:                 "intel/x64",
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		LinuxConfigDigest:     "2222222222222222222222222222222222222222222222222222222222222222",
+	})
+
+	// Execute Run 1 to completion, then mutate Run 1 into a canceled run whose
+	// zlib Task carries tampered ValueSet.Inputs.
+	subPlan, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+		Plan: &os_build_service.PlanBuildRequest{
+			WorkspaceKey:    wsKey,
+			Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+			DeviceKey:       "device/builder-1",
+			RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+		},
+		IdempotencyKey: "prov-mismatch-run-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitPlanBuild(1): %v", err)
+	}
+	plannedOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_PLANNED)
+	if _, err := h.client.SubmitStartBuild(h.ctx, &os_build_service.SubmitStartBuildRequest{
+		OperationKey: subPlan.GetOperationKey(),
+		PlanDigest:   plannedOp.GetPlanDigest(),
+		CommandId:    "start-prov-mismatch-1",
+	}); err != nil {
+		t.Fatalf("SubmitStartBuild(1): %v", err)
+	}
+	doneOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_SUCCEEDED)
+	run1ID := doneOp.GetRunId()
+	run1ChildID := doneOp.GetChildSpaceId()
+	if got := zlibRuns.Load(); got != 1 {
+		t.Fatalf("zlibRuns after Run 1 = %d, want 1", got)
+	}
+
+	// Mark Run 1 canceled and tamper with zlib's recorded ValueSet.Inputs.
+	mutateChildRunRecord(t, h, run1ChildID, run1ID, func(rec *os_build_service.BuildRunRecord) {
+		rec.Canceled = true
+		rec.GraphAuditVerified = false
+	})
+	prov := os_build_service.NewSpacewaveSubSpaceProvisioner(
+		h.tb.Logger, h.tb.Bus, h.spaceRes.GetWorldEngineID(), h.runtime, h.consent,
+	)
+	child, release, err := prov.OpenRunSpace(h.ctx, run1ChildID)
+	if err != nil {
+		t.Fatalf("OpenRunSpace(%s): %v", run1ChildID, err)
+	}
+	zlibTaskKey := "forge/job/os-graph-" + run1ID + "/task/pkg-zlib"
+	if err := world.ExecTransaction(h.ctx, child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, aerr := world.AccessWorldObject(ctx, ws, zlibTaskKey, true, func(bcs *block.Cursor) error {
+			task, uerr := block.UnmarshalBlock[forge_task.Task](ctx, bcs)
+			if uerr != nil {
+				return uerr
+			}
+			updated := task.CloneVT()
+			updated.ValueSet.Inputs = append(updated.ValueSet.Inputs, forge_value.NewValue("tampered"))
+			bcs.SetBlock(updated, true)
+			return nil
+		})
+		return aerr
+	}); err != nil {
+		release()
+		t.Fatalf("tamper zlib task inputs: %v", err)
+	}
+	release()
+
+	// A restarted Service must reject the tampered zlib provenance during seeding
+	// and rebuild zlib freshly instead of reusing it.
+	restarted := newFreshSpaceClient(h)
+	planNext, err := restarted.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
+		WorkspaceKey:    wsKey,
+		Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+		DeviceKey:       "device/builder-1",
+		PreviousRunId:   run1ID,
+		RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+	})
+	if err != nil {
+		t.Fatalf("PlanBuild(2): %v", err)
+	}
+	if _, err := restarted.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:      planNext.GetSnapshot().GetRunId(),
+		PlanDigest: planNext.GetSnapshot().GetPlanDigest(),
+	}); err != nil {
+		t.Fatalf("StartBuild(2): %v", err)
+	}
+	wCtx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	doneNext := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
+		RunId: planNext.GetSnapshot().GetRunId(),
+	})
+	cancel()
+	if doneNext.GetPhase() != os_build_service.RunPhase_RUN_PHASE_SUCCEEDED || !doneNext.GetOutputsVerified() {
+		t.Fatalf("post-tamper run phase=%s verified=%v reason=%q", doneNext.GetPhase(), doneNext.GetOutputsVerified(), doneNext.GetFailureReason())
+	}
+	if got := zlibRuns.Load(); got != 2 {
+		t.Fatalf("zlibRuns after tampered provenance = %d, want 2 (must rebuild freshly)", got)
+	}
+}
+
+// TestCrossRunPackageCacheLiveCancelReusesCompletedPackage exercises live
+// CancelBuildRun mid-graph (after zlib completes and while wpa_supplicant is
+// running), confirming watcher disposal, bounded cancellation-time indexing,
+// and verified reuse of zlib on the subsequent run.
+func TestCrossRunPackageCacheLiveCancelReusesCompletedPackage(t *testing.T) {
+	// Block wpa_supplicant on its first execution so CancelBuildRun runs live
+	// after zlib has already completed.
+	var zlibRuns atomic.Int32
+	var wpaRuns atomic.Int32
+	wpaStartedCh := make(chan struct{}, 2)
+	rt := newScriptedRuntime(func(ctx context.Context, req *forge_sandbox.StartRequest, inMounts map[string]string, outDir string) (int, string, error) {
+		if req.Spec.GetEnv()["SW_STEP"] == "package" {
+			switch req.Spec.GetEnv()["SW_PKG_NAME"] {
+			case "zlib":
+				zlibRuns.Add(1)
+			case "wpa_supplicant":
+				if wpaRuns.Add(1) == 1 {
+					select {
+					case wpaStartedCh <- struct{}{}:
+					default:
+					}
+					<-ctx.Done()
+					return 137, "canceled", ctx.Err()
+				}
+			}
+		}
+		return defaultWholeScriptedHandler(ctx, req, inMounts, outDir)
+	})
+	showInfo := []byte(`{
+		"zlib": {"name":"zlib","type":"target","version":"1.3.1","package_dir":"package/zlib","build_dir":"output/build/zlib-1.3.1","stamp_dir":"output/build/zlib-1.3.1","dependencies":[]},
+		"wpa_supplicant": {"name":"wpa_supplicant","type":"target","version":"2.11","package_dir":"package/wpa_supplicant","build_dir":"output/build/wpa_supplicant-2.11","stamp_dir":"output/build/wpa_supplicant-2.11","dependencies":["zlib"]}
+	}`)
+	h := newServiceHarness(t, rt, &staticShowInfoEvaluator{rawJSON: showInfo}, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("live-cancel-br"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	wsKey := "os/workspace/os-live-cancel"
+	h.seedWorkspace(wsKey, &os_workspace.SkiffOSWorkspace{
+		Name:                  "Live Cancel Reuse",
+		Board:                 "intel/x64",
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		LinuxConfigDigest:     "2222222222222222222222222222222222222222222222222222222222222222",
+	})
+
+	// Start Run 1, wait for wpa_supplicant to begin (meaning zlib is done), and cancel live.
+	plan1, err := h.client.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
+		WorkspaceKey:    wsKey,
+		Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+		DeviceKey:       "device/builder-1",
+		RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+	})
+	if err != nil {
+		t.Fatalf("PlanBuild(1): %v", err)
+	}
+	if _, err := h.client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:      plan1.GetSnapshot().GetRunId(),
+		PlanDigest: plan1.GetSnapshot().GetPlanDigest(),
+	}); err != nil {
+		t.Fatalf("StartBuild(1): %v", err)
+	}
+	select {
+	case <-wpaStartedCh:
+	case <-time.After(20 * time.Second):
+		t.Fatal("timed out waiting for wpa_supplicant to start after zlib")
+	}
+	cancelResp, err := h.client.CancelBuildRun(h.ctx, &os_build_service.CancelBuildRunRequest{
+		RunId:  plan1.GetSnapshot().GetRunId(),
+		Reason: "live cancel mid-graph",
+	})
+	if err != nil {
+		t.Fatalf("CancelBuildRun: %v", err)
+	}
+	if cancelResp.GetSnapshot().GetPhase() != os_build_service.RunPhase_RUN_PHASE_CANCELED {
+		t.Fatalf("CancelBuildRun phase=%s, want RUN_PHASE_CANCELED", cancelResp.GetSnapshot().GetPhase())
+	}
+
+	// Plan and execute Run 2: zlib must be reused (0 new builds) while wpa_supplicant builds cleanly.
+	plan2, err := h.client.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
+		WorkspaceKey:    wsKey,
+		Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+		DeviceKey:       "device/builder-1",
+		PreviousRunId:   plan1.GetSnapshot().GetRunId(),
+		RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+	})
+	if err != nil {
+		t.Fatalf("PlanBuild(2): %v", err)
+	}
+	prev := plan2.GetSnapshot().GetPreview()
+	if prev.GetReuseCount() != 1 || prev.GetBuildCount() != 1 {
+		t.Fatalf("preview after live cancel: reuse=%d build=%d, want 1/1", prev.GetReuseCount(), prev.GetBuildCount())
+	}
+	if _, err := h.client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:      plan2.GetSnapshot().GetRunId(),
+		PlanDigest: plan2.GetSnapshot().GetPlanDigest(),
+	}); err != nil {
+		t.Fatalf("StartBuild(2): %v", err)
+	}
+	wCtx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	done2 := drainWatchToTerminal(t, wCtx, h.client, &os_build_service.WatchBuildRunRequest{
+		RunId: plan2.GetSnapshot().GetRunId(),
+	})
+	cancel()
+	if done2.GetPhase() != os_build_service.RunPhase_RUN_PHASE_SUCCEEDED || !done2.GetOutputsVerified() {
+		t.Fatalf("post-live-cancel run phase=%s verified=%v reason=%q", done2.GetPhase(), done2.GetOutputsVerified(), done2.GetFailureReason())
+	}
+	if got := zlibRuns.Load(); got != 1 {
+		t.Fatalf("zlibRuns after live-cancel reuse = %d, want 1", got)
+	}
+	if got := wpaRuns.Load(); got != 2 {
+		t.Fatalf("wpaRuns after live-cancel rebuild = %d, want 2", got)
 	}
 }

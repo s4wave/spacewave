@@ -1,6 +1,7 @@
 package os_build_service
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"slices"
@@ -315,7 +316,7 @@ func (s *Service) loadVerifiedEntriesFromChildSpace(
 				continue
 			}
 			taskBody, terr := forge_task.LookupTaskBody(ctx, child.WorldState, sr.GetTaskKey())
-			if terr != nil || taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE || !taskBody.GetResult().GetSuccess() || taskBody.GetResult().GetCanceled() || taskBody.GetResult().GetFailError() != "" {
+			if terr != nil || taskBody.GetTargetRef().GetEmpty() || taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE || !taskBody.GetResult().GetSuccess() || taskBody.GetResult().GetCanceled() || taskBody.GetResult().GetFailError() != "" {
 				continue
 			}
 			pkgRef := findTaskOutputValueRef(taskBody, "pkg")
@@ -485,6 +486,7 @@ func (s *Service) seedVerifiedPackageCache(
 		copiedPkgRef, seedTaskKey, err := s.verifyAndSeedPackageTask(
 			ctx,
 			src.child.WorldState,
+			dstChild.WorldState,
 			dstChild.Engine,
 			entry,
 			step,
@@ -506,6 +508,7 @@ func (s *Service) seedVerifiedPackageCache(
 		}
 	}
 
+	// Return nil when no package passed verification and seeding.
 	if len(seededCache) == 0 {
 		return nil
 	}
@@ -519,6 +522,7 @@ func (s *Service) seedVerifiedPackageCache(
 func (s *Service) verifyAndSeedPackageTask(
 	ctx context.Context,
 	srcWS world.WorldState,
+	dstWS world.WorldState,
 	dstEngine world.Engine,
 	entry verifiedPackageCacheEntry,
 	step *os_build.StepPlan,
@@ -526,14 +530,32 @@ func (s *Service) verifyAndSeedPackageTask(
 	seededPkgRefs map[string]*block.BlockRef,
 	ts time.Time,
 ) (*block.BlockRef, string, error) {
-	// Require a completed, successful source Forge Task with a verified pkg output digest.
-	srcTask, err := forge_task.LookupTaskBody(ctx, srcWS, entry.TaskKey)
+	// Require a completed, successful, non-canceled source Forge Task with its Target.
+	srcTask, srcTarget, err := lookupTaskWithTarget(ctx, srcWS, entry.TaskKey)
 	if err != nil {
 		return nil, "", errors.Wrap(err, "lookup cached source task")
 	}
-	if srcTask.GetTaskState() != forge_task.State_TaskState_COMPLETE || !srcTask.GetResult().GetSuccess() {
+	if srcTask.GetTaskState() != forge_task.State_TaskState_COMPLETE ||
+		!srcTask.GetResult().GetSuccess() ||
+		srcTask.GetResult().GetCanceled() ||
+		srcTask.GetResult().GetFailError() != "" {
 		return nil, "", errors.New("cached source task is not complete and successful")
 	}
+
+	// Independently verify source task provenance against the destination target and inputs.
+	resolvedInputs, err := resolveTargetInputsForSeed(step.Target, stepByPkg, seededPkgRefs)
+	if err != nil {
+		return nil, "", err
+	}
+	forgeReuseKey, err := forge_task.NewReuseKey(step.Target, resolvedInputs)
+	if err != nil || forgeReuseKey == "" {
+		return nil, "", errors.Errorf("compute forge reuse key for %q: %v", step.Name, err)
+	}
+	if err := verifySourceTaskProvenance(ctx, srcWS, dstWS, srcTask, srcTarget, step.Target, resolvedInputs); err != nil {
+		return nil, "", errors.Wrapf(err, "cached source task provenance mismatch for %q", step.Name)
+	}
+
+	// Verify the source pkg output tree digest matches entry.OutputDigest.
 	srcPkgRef := findTaskOutputValueRef(srcTask, "pkg")
 	if srcPkgRef == nil || srcPkgRef.GetEmpty() {
 		return nil, "", errors.New("cached source task missing pkg output")
@@ -563,16 +585,6 @@ func (s *Service) verifyAndSeedPackageTask(
 		if copiedLogRef, lerr := os_build.CopyBlockOutputBetweenWorlds(ctx, srcWS, srcLogRef, dstEngine); lerr == nil && copiedLogRef != nil {
 			outputs = append(outputs, forge_value.NewValueWithBlockRef("pkg.log", copiedLogRef))
 		}
-	}
-
-	// Resolve step.Target's inputs using seeded predecessor refs and compute its Forge reuse key.
-	resolvedInputs, err := resolveTargetInputsForSeed(step.Target, stepByPkg, seededPkgRefs)
-	if err != nil {
-		return nil, "", err
-	}
-	forgeReuseKey, err := forge_task.NewReuseKey(step.Target, resolvedInputs)
-	if err != nil || forgeReuseKey == "" {
-		return nil, "", errors.Errorf("compute forge reuse key for %q: %v", step.Name, err)
 	}
 
 	// Store the completed seed Forge Task and its reuse-key graph quad in dstEngine.
@@ -673,6 +685,121 @@ func findTaskOutputValueRef(task *forge_task.Task, name string) *block.BlockRef 
 	for _, out := range task.GetValueSet().GetOutputs() {
 		if out.GetName() == name {
 			return out.GetBlockRef()
+		}
+	}
+	return nil
+}
+
+// lookupTaskWithTarget loads a Forge Task and its referenced Target from ws.
+func lookupTaskWithTarget(
+	ctx context.Context,
+	ws world.WorldState,
+	taskKey string,
+) (*forge_task.Task, *forge_target.Target, error) {
+	// Fetch the Task world object and release it before returning.
+	tObj, exists, err := ws.GetObject(ctx, taskKey)
+	defer world.ReleaseObjectState(tObj)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !exists || tObj == nil {
+		return nil, nil, errors.Errorf("task %q not found", taskKey)
+	}
+
+	// Unmarshal the Task body and follow its TargetRef to verify execution provenance.
+	var srcTask *forge_task.Task
+	var srcTarget *forge_target.Target
+	if _, _, err := world.AccessObjectState(ctx, tObj, false, func(bcs *block.Cursor) error {
+		// Decode the Task body and follow its TargetRef block.
+		task, uerr := block.UnmarshalBlock[forge_task.Task](ctx, bcs)
+		if uerr != nil {
+			return uerr
+		}
+		if task.GetTargetRef().GetEmpty() {
+			return errors.Errorf("task %q missing target ref", taskKey)
+		}
+		tgt, _, terr := task.FollowTargetRef(ctx, bcs)
+		if terr != nil {
+			return terr
+		}
+		srcTask = task
+		srcTarget = tgt
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
+	return srcTask, srcTarget, nil
+}
+
+// verifySourceTaskProvenance checks that srcTask actually executed the same
+// Target Exec/Outputs and resolved non-ignored input contents as dstTarget,
+// comparing UnixFS input trees by content digest when child-Space mtimes differ.
+func verifySourceTaskProvenance(
+	ctx context.Context,
+	srcWS world.WorldState,
+	dstWS world.WorldState,
+	srcTask *forge_task.Task,
+	srcTarget *forge_target.Target,
+	dstTarget *forge_target.Target,
+	dstInputs forge_value.ValueSlice,
+) error {
+	// Confirm both targets declare reusable outputs and identical Exec + Outputs.
+	if !srcTarget.GetExec().GetReuseOutputs() || !dstTarget.GetExec().GetReuseOutputs() {
+		return errors.New("source or destination target does not declare reusable outputs")
+	}
+	srcSpec, err := (&forge_target.Target{Exec: srcTarget.GetExec(), Outputs: srcTarget.GetOutputs()}).MarshalVT()
+	if err != nil {
+		return errors.Wrap(err, "marshal source target spec")
+	}
+	dstSpec, err := (&forge_target.Target{Exec: dstTarget.GetExec(), Outputs: dstTarget.GetOutputs()}).MarshalVT()
+	if err != nil {
+		return errors.Wrap(err, "marshal destination target spec")
+	}
+	if !bytes.Equal(srcSpec, dstSpec) {
+		return errors.New("source target exec/outputs differ from destination target")
+	}
+
+	// Index non-ignored source and destination inputs by name and require exact set equality.
+	ignore := make(map[string]struct{}, len(dstTarget.GetExec().GetReuseIgnoreInputs()))
+	for _, name := range dstTarget.GetExec().GetReuseIgnoreInputs() {
+		ignore[name] = struct{}{}
+	}
+	srcByName := make(map[string]*forge_value.Value, len(srcTask.GetValueSet().GetInputs()))
+	for _, in := range srcTask.GetValueSet().GetInputs() {
+		if _, skip := ignore[in.GetName()]; !skip {
+			srcByName[in.GetName()] = in
+		}
+	}
+	dstByName := make(map[string]*forge_value.Value, len(dstInputs))
+	for _, in := range dstInputs {
+		if _, skip := ignore[in.GetName()]; !skip {
+			dstByName[in.GetName()] = in
+		}
+	}
+	if len(srcByName) != len(dstByName) {
+		return errors.Errorf("input count mismatch: source=%d destination=%d", len(srcByName), len(dstByName))
+	}
+
+	// Require each non-ignored input value to match verbatim or by UnixFS tree digest.
+	for name, dstVal := range dstByName {
+		srcVal, ok := srcByName[name]
+		if !ok {
+			return errors.Errorf("source task missing input %q", name)
+		}
+		srcBytes, serr := srcVal.MarshalVT()
+		dstBytes, derr := dstVal.MarshalVT()
+		if serr == nil && derr == nil && bytes.Equal(srcBytes, dstBytes) {
+			continue
+		}
+		srcRef := srcVal.GetBlockRef()
+		dstRef := dstVal.GetBlockRef()
+		if srcRef == nil || srcRef.GetEmpty() || dstRef == nil || dstRef.GetEmpty() || dstWS == nil {
+			return errors.Errorf("input %q value mismatch", name)
+		}
+		srcMan, smErr := os_build.InspectUnixFSTree(ctx, srcWS, name, srcRef)
+		dstMan, dmErr := os_build.InspectUnixFSTree(ctx, dstWS, name, dstRef)
+		if smErr != nil || dmErr != nil || srcMan == nil || dstMan == nil || srcMan.Digest == "" || srcMan.Digest != dstMan.Digest {
+			return errors.Errorf("input %q tree digest mismatch", name)
 		}
 	}
 	return nil
