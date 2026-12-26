@@ -240,7 +240,7 @@ func (c *copier) run(ctx context.Context) (*Result, error) {
 	}()
 
 	// Walk, then hand over the rest. A pack smaller than full goes only here
-	// and where maxWaitingProofs proofs wait.
+	// and where maxWaiting proofs wait.
 	// A stopped walk still writes the blocks it read; the proofs waiting on
 	// unread blocks stay unreleased.
 	err := c.walk(walkCtx)
@@ -462,19 +462,20 @@ func (c *copier) handle(ctx context.Context, res readResult) error {
 	}
 
 	// Commit the proofs when many wait and no pack has filled to carry them.
-	if len(c.proofs) >= maxWaitingProofs {
+	if len(c.proofs) >= maxWaiting {
 		c.flushes <- c.takeFlush()
 	}
 	return nil
 }
 
-// maxWaitingProofs is the most released proofs a copy holds before it commits
-// them with whatever blocks the batch has. A walk over blocks the target holds
-// but has no proof of writes nothing, so no full pack would carry its proofs,
-// and they would grow with the graph. A walk that writes makes about one proof
-// per block and fills its packs first. Each such commit may write one pack
-// smaller than full. Tests lower it.
-var maxWaitingProofs = 1 << 18
+// maxWaiting is the most released proofs a copy holds before it commits them
+// with whatever blocks the batch has, and the most blocks it lets wait behind a
+// remote miss before it reads that miss. A walk over blocks the target holds but
+// has no proof of writes nothing: no full pack would carry its proofs, and the
+// blocks waiting have no size for placeOrder's limit to count, so both would
+// grow with the graph. A walk that writes fills its packs first. Each commit
+// this forces may write one pack smaller than full. Tests lower it.
+var maxWaiting = 1 << 16
 
 // addEntry appends a block of size pack bytes to the batch, first sending the
 // batch when the block would overfill it.

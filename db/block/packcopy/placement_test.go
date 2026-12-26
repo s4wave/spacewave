@@ -465,56 +465,76 @@ func TestCopyMissingBlockReleasesProofs(t *testing.T) {
 
 // TestCopyHeldBlocksReleaseProofs walks a graph the target holds with no
 // proofs, as a resumed copy does, and checks that the proofs commit along the
-// way though no pack is written.
+// way though no pack is written, also behind a block no source serves.
 func TestCopyHeldBlocksReleaseProofs(t *testing.T) {
-	prev := maxWaitingProofs
-	defer func() { maxWaitingProofs = prev }()
-	maxWaitingProofs = 256
+	prev := maxWaiting
+	defer func() { maxWaiting = prev }()
+	maxWaiting = 256
 	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
-	_, client := s3test.New(t)
 
-	// Hold every block locally.
+	// The walk takes the mids in one batch, last first, then their leaves from
+	// the newest, so this is the first leaf it pops.
 	g := newPlacementGraph(t, 100, 31, 256)
-	cache, err := measurecache.Open(ctx, buildTestMeasureDB(t, g.all...))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cache.Close()
-	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
-	defer target.Close()
-
-	// Copy it, then walk it again with empty proofs. A pass reports only when
-	// it commits, so compare each report with the proofs of the one before it
-	// to find the most blocks read between commits.
-	var lag, proven uint64
-	pass := func(progress func(Result)) *Result {
-		result, err := Copy(ctx, &Options{
-			Roots:    []*block.BlockRef{g.root.ref},
-			Target:   target,
-			Sources:  []Source{cache},
-			Proofs:   store_kvtx_inmem.NewStore(),
-			Holes:    func(ref *block.BlockRef, reason string) error { return errors.New(reason) },
-			Progress: progress,
-		})
-		if err != nil || !result.Complete {
-			t.Fatalf("copy: %+v, %v", result, err)
-		}
-		return result
-	}
-	pass(nil)
-	result := pass(func(p Result) {
-		lag = max(lag, p.Held-min(p.Held, proven))
-		proven = p.Proven
-	})
+	first := g.leaves[0][len(g.leaves[0])-1]
 	blocks := uint64(len(g.all))
-	if result.Held != blocks || result.Proven != blocks || result.Packs != 0 {
-		t.Fatalf("second pass over %d blocks: %+v", blocks, result)
-	}
+	for _, tc := range []struct {
+		// name is the case's name.
+		name string
+		// missing is the block the second pass finds in no source.
+		missing *testBlock
+	}{{"served", nil}, {"missing", first}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Open an empty remote source and an empty target.
+			_, client := s3test.New(t)
+			source := block_store_s3.NewPackStore(le, client, s3test.BucketName, "src/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+			defer source.Close()
+			target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+			defer target.Close()
 
-	// The walk reads blocks 256 at a time, so a few batches may wait.
-	t.Logf("blocks=%d lag=%d", blocks, lag)
-	if most := uint64(6 * localBatchMax); lag > most {
-		t.Fatalf("%d blocks were read between commits of their proofs, want at most %d", lag, most)
+			// pass copies the graph from local blocks with empty proofs.
+			var holes uint64
+			pass := func(local []*testBlock, progress func(Result)) *Result {
+				cache, err := measurecache.Open(ctx, buildTestMeasureDB(t, local...))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer cache.Close()
+				result, err := Copy(ctx, &Options{
+					Roots:    []*block.BlockRef{g.root.ref},
+					Target:   target,
+					Sources:  []Source{cache, source},
+					Proofs:   store_kvtx_inmem.NewStore(),
+					Holes:    func(*block.BlockRef, string) error { holes++; return nil },
+					Progress: progress,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+
+			// Copy it, then walk it again. A pass reports only when it commits,
+			// so compare each report with the proofs of the one before it to
+			// find the most blocks read between commits.
+			if result := pass(g.all, nil); !result.Complete {
+				t.Fatalf("first pass: %+v", result)
+			}
+			local := slices.DeleteFunc(slices.Clone(g.all), func(b *testBlock) bool { return b == tc.missing })
+			var lag, proven uint64
+			result := pass(local, func(p Result) {
+				lag = max(lag, p.Held-min(p.Held, proven))
+				proven = p.Proven
+			})
+			if want := blocks - uint64(len(local)); holes != want || result.Held != uint64(len(local)) || result.Packs != 0 || result.Complete != (want == 0) {
+				t.Fatalf("second pass over %d blocks: %+v, %d holes", blocks, result, holes)
+			}
+
+			// The walk reads blocks 256 at a time, so a few batches may wait.
+			t.Logf("blocks=%d lag=%d", blocks, lag)
+			if most := uint64(6 * localBatchMax); lag > most {
+				t.Fatalf("%d blocks were read between commits of their proofs, want at most %d", lag, most)
+			}
+		})
 	}
 }

@@ -42,9 +42,10 @@ var minPlaceBytes = 16 << 20
 // are bounded by limit bytes: past it the waiting blocks are placed out of
 // order, which costs locality only, since proofs still wait for the lowest
 // unplaced sequence. A spill places blocks but does not move that sequence, so
-// a batched walk then reads its remote misses before it pops more. Otherwise
-// the slots, proofs and nodes behind one missing block would grow with the
-// graph.
+// a batched walk then reads its remote misses before it pops more. It also
+// does so once maxWaiting slots wait, because a block the target holds adds no
+// bytes. Otherwise the slots, proofs and nodes behind one missing block would
+// grow with the graph.
 //
 // Releasing a proof as soon as it is made would commit it with a block under it
 // still waiting for its place; TestCopyPlacementFailAndSpill and the proof
@@ -249,8 +250,9 @@ func (c *copier) finishRide(n *node) {
 }
 
 // placeFull reports whether the blocks waiting for an earlier read reached
-// the limit, spilled or not, so a batched walk with remote misses pending reads
-// them before popping more.
+// the limit, spilled or not, or maxWaiting of them wait, so a batched walk with
+// remote misses pending reads them before popping more. The count bounds blocks
+// that add no bytes, such as those the target holds.
 func (c *copier) placeFull() bool {
-	return c.order.spilled || c.order.bytes >= c.order.limit
+	return c.order.spilled || c.order.bytes >= c.order.limit || len(c.order.slots) >= maxWaiting
 }
