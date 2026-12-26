@@ -1738,7 +1738,7 @@ func putPayloads(ctx context.Context, t *testing.T, store block.StoreOps, prefix
 // holdOrder records an order whose resolved operations each reference one of
 // refs as the last order Hold saw, on the checkpoint World w.
 func holdOrder(a *Adapter, w *block.BlockRef, refs []*block.BlockRef, unresolved bool) {
-	st := &payloadState{world: w, ops: make(map[string]opHold, len(refs)), keys: make(map[string]int, len(refs)), unresolved: unresolved}
+	st := &payloadState{world: w, ops: make(map[string]opHold, len(refs)), keys: make(map[block.RefKey]int, len(refs)), unresolved: unresolved}
 	for i, ref := range refs {
 		op := newOpHold([]*block.BlockRef{ref}, nil)
 		st.ops[strconv.Itoa(i)] = op

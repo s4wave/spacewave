@@ -84,3 +84,36 @@ func TestPutOptsSelectHashType(t *testing.T) {
 		t.Fatalf("expected force ref BLAKE3 to win, got %s", got)
 	}
 }
+
+func TestBlockRefKey(t *testing.T) {
+	// Nil and empty refs share the zero key and differ from a zero 32-byte digest.
+	var nilRef *BlockRef
+	emptyRef := &BlockRef{}
+	if nilRef.Key() != emptyRef.Key() {
+		t.Fatalf("nil and empty keys differ")
+	}
+	zero32 := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_SHA256, make([]byte, 32))}
+	if zero32.Key() == nilRef.Key() {
+		t.Fatalf("zero 32-byte digest collided with nil ref")
+	}
+
+	// Standard 32-byte hashes ignore transform IDs and distinguish hash types.
+	digest := make([]byte, 32)
+	digest[0] = 7
+	sha := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_SHA256, digest)}
+	shaTx := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_SHA256, digest), TransformId: 9}
+	blake := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_BLAKE3, digest)}
+	if sha.Key() != shaTx.Key() {
+		t.Fatalf("transform ID changed RefKey")
+	}
+	if sha.Key() == blake.Key() {
+		t.Fatalf("distinct hash types produced equal RefKey")
+	}
+
+	// Non-32-byte hashes fall back cleanly without colliding with 32-byte hashes.
+	shortA := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_SHA1, []byte{1, 2, 3, 4})}
+	shortB := &BlockRef{Hash: hash.NewHash(hash.HashType_HashType_SHA1, []byte{1, 2, 3, 5})}
+	if shortA.Key() == shortB.Key() || shortA.Key() == sha.Key() {
+		t.Fatalf("short hash RefKey collided")
+	}
+}

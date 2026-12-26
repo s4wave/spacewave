@@ -470,10 +470,10 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 	// Merge the roots by name.
 	var roots []block.NamedRoot
 	at := make(map[string]int)
-	byRef := make(map[string]*block.PutBatchEntry)
+	byRef := make(map[block.RefKey]*block.PutBatchEntry, len(moves))
 	for _, m := range moves {
 		for _, e := range m.entries {
-			byRef[e.Ref.MapKey()] = e
+			byRef[e.Ref.Key()] = e
 		}
 		for _, root := range m.roots {
 			i, ok := at[root.Name]
@@ -490,7 +490,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 	}
 
 	// Keep the entries the merged roots reach.
-	reached := make(map[string]struct{}, len(byRef))
+	reached := make(map[block.RefKey]struct{}, len(byRef))
 	var walk []*block.BlockRef
 	for _, root := range roots {
 		walk = append(walk, root.Ref)
@@ -501,7 +501,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 		if ref.GetEmpty() {
 			continue
 		}
-		key := ref.MapKey()
+		key := ref.Key()
 		e := byRef[key]
 		if _, ok := reached[key]; ok || e == nil {
 			continue
@@ -512,7 +512,7 @@ func collapseRootMoves(moves []*queuedRootMove) ([]*block.PutBatchEntry, []block
 	var entries []*block.PutBatchEntry
 	for _, m := range moves {
 		for _, e := range m.entries {
-			key := e.Ref.MapKey()
+			key := e.Ref.Key()
 			if _, ok := reached[key]; ok {
 				entries = append(entries, e)
 				delete(reached, key)

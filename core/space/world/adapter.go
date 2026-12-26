@@ -509,10 +509,10 @@ type trimPlan struct {
 	// cursor and pending roots, without the base.
 	memory, candidates []*block.BlockRef
 	// live holds the keys of every live World.
-	live map[string]struct{}
+	live map[block.RefKey]struct{}
 	// held holds, per history set (cursor, pending, checkpoint), the addSeq
 	// of each World the set held at the gather.
-	held [3]map[string]uint64
+	held [3]map[block.RefKey]uint64
 	// seq numbers the plan in gather order.
 	seq uint64
 }
@@ -530,7 +530,7 @@ func (p *trimPlan) releases(setIdx int, h *rootSet, root *block.BlockRef) bool {
 	}
 
 	// Keep any root added or re-added to this history set after gatherTrim.
-	key := root.MapKey()
+	key := root.Key()
 	gatheredSeq, ok := p.held[setIdx][key]
 	if !ok || h.addedAt[key] != gatheredSeq {
 		return false

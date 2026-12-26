@@ -182,6 +182,38 @@ func (b *BlockRef) identity() BlockRef {
 // a hash and its type fit with room to spare.
 const mapKeyStackBytes = 128
 
+// RefKey is a comparable in-memory map key for a BlockRef's identity.
+// Standard 32-byte hashes populate hashType and digest without allocating;
+// non-standard hashes or unknown fields fall back to extra.
+type RefKey struct {
+	hasDigest bool
+	hashType  int32
+	digest    [32]byte
+	extra     string
+}
+
+// Key returns the comparable in-memory map key for b's identity, allocating
+// nothing for standard 32-byte hashes.
+func (b *BlockRef) Key() RefKey {
+	// A nil reference maps to the zero key.
+	if b == nil {
+		return RefKey{}
+	}
+
+	// Pack standard 32-byte hashes directly into the value struct.
+	if len(b.unknownFields) == 0 {
+		h := b.GetHash().GetHash()
+		if len(h) == 32 {
+			var k RefKey
+			k.hasDigest = true
+			k.hashType = int32(b.GetHash().GetHashType())
+			copy(k.digest[:], h)
+			return k
+		}
+	}
+	return RefKey{extra: b.MapKey()}
+}
+
 // MapKey returns the marshaled reference as a string, for keying an in-memory
 // map. It costs one allocation and skips the base58 encoding MarshalString pays
 // for a printable form, so it suits a walk that keys every block it meets.

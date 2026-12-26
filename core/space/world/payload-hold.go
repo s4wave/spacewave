@@ -110,7 +110,7 @@ type payloadState struct {
 	ops map[string]opHold
 	// keys counts, for each payload key, the resolved operations that
 	// reference it.
-	keys map[string]int
+	keys map[block.RefKey]int
 	// unresolved is set when an operation of the order did not resolve.
 	unresolved bool
 	// unresolvedSince is when the run of orders with an unresolved operation
@@ -129,7 +129,7 @@ type opHold struct {
 	// refs are the payload roots.
 	refs []*block.BlockRef
 	// keys holds the key of each root in refs.
-	keys []string
+	keys []block.RefKey
 	// handlers identifies the handlers that reported refs.
 	handlers *PayloadHandlers
 }
@@ -137,9 +137,9 @@ type opHold struct {
 // newOpHold returns the hold of refs, which handlers reported, encoding each
 // key once.
 func newOpHold(refs []*block.BlockRef, handlers *PayloadHandlers) opHold {
-	keys := make([]string, len(refs))
+	keys := make([]block.RefKey, len(refs))
 	for i, ref := range refs {
-		keys[i] = ref.MapKey()
+		keys[i] = ref.Key()
 	}
 	return opHold{refs: refs, keys: keys, handlers: handlers}
 }
@@ -175,7 +175,7 @@ func (a *Adapter) Hold(ctx context.Context, ev *sobject.OrderEvent) error {
 	prev := a.stateHold
 	var saved map[string]opHold
 	if prev == nil {
-		prev = &payloadState{keys: make(map[string]int)}
+		prev = &payloadState{keys: make(map[block.RefKey]int)}
 		saved = a.replay.savedPayloads()
 	}
 	self := a.so.GetPeerID().String()
@@ -506,7 +506,7 @@ type payloadDrop struct {
 	// roots are the kept roots, in held order.
 	roots []*block.BlockRef
 	// keys are the keys of roots.
-	keys map[string]struct{}
+	keys map[block.RefKey]struct{}
 	// entry is the HeldRoots block referencing roots, nil when it keeps
 	// none.
 	entry *block.PutBatchEntry
@@ -515,17 +515,17 @@ type payloadDrop struct {
 // planPayloadDrop returns the roots of held, the roots of h, that keys or
 // posKeys contain, with the block that holds them, or nil when it keeps every
 // root. It runs outside rootMtx, so it reads only h's name.
-func planPayloadDrop(h *rootSet, held []*block.BlockRef, keys map[string]int, posKeys []string) (*payloadDrop, error) {
+func planPayloadDrop(h *rootSet, held []*block.BlockRef, keys map[block.RefKey]int, posKeys []block.RefKey) (*payloadDrop, error) {
 	// Key the positions' payloads beside the order's.
-	pos := make(map[string]struct{}, len(posKeys))
+	pos := make(map[block.RefKey]struct{}, len(posKeys))
 	for _, k := range posKeys {
 		pos[k] = struct{}{}
 	}
 
 	// Keep the held roots either key set contains.
-	d := &payloadDrop{keys: make(map[string]struct{}, len(keys)+len(pos))}
+	d := &payloadDrop{keys: make(map[block.RefKey]struct{}, len(keys)+len(pos))}
 	for _, ref := range held {
-		k := ref.MapKey()
+		k := ref.Key()
 		_, atPos := pos[k]
 		if keys[k] == 0 && !atPos {
 			continue
@@ -559,7 +559,7 @@ func (a *Adapter) movePayloadDrop(ctx context.Context, d *payloadDrop, n int, mi
 	extra := dedupRefs(slices.Concat(h.roots[n:], missing))
 	keys := d.keys
 	extra = slices.DeleteFunc(extra, func(ref *block.BlockRef) bool {
-		k := ref.MapKey()
+		k := ref.Key()
 		if _, ok := keys[k]; ok {
 			return true
 		}

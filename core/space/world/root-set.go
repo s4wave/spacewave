@@ -57,14 +57,14 @@ type rootSet struct {
 	links int
 	// keys holds the key of each of roots, so a membership check costs the
 	// same however many roots the set holds. Guarded by the adapter's rootMtx.
-	keys map[string]struct{}
+	keys map[block.RefKey]struct{}
 	// addSeq numbers addRoot calls on this set so a trim gathered earlier
 	// keeps a deterministic root that was re-added before the trim runs.
 	// Guarded by the adapter's rootMtx.
 	addSeq uint64
 	// addedAt records the addSeq at which each held root was last added to
 	// this set. Guarded by the adapter's rootMtx.
-	addedAt map[string]uint64
+	addedAt map[block.RefKey]uint64
 }
 
 // maxRootLinks bounds the Prev chain appendRoots grows. Releasing a chain
@@ -76,7 +76,7 @@ const maxRootLinks = 16
 
 // holds reports whether the set holds root. The caller holds rootMtx.
 func (h *rootSet) holds(root *block.BlockRef) bool {
-	_, ok := h.keys[root.MapKey()]
+	_, ok := h.keys[root.Key()]
 	return ok
 }
 
@@ -87,27 +87,30 @@ func (h *rootSet) touch(root *block.BlockRef) {
 		return
 	}
 	if h.addedAt == nil {
-		h.addedAt = make(map[string]uint64, len(h.roots))
+		h.addedAt = make(map[block.RefKey]uint64, len(h.roots))
 	}
 	h.addSeq++
-	h.addedAt[root.MapKey()] = h.addSeq
+	h.addedAt[root.Key()] = h.addSeq
 }
 
 // set records roots, held through a chain of links blocks, as the roots h
 // holds. The caller holds rootMtx.
 func (h *rootSet) set(roots []*block.BlockRef, links int) {
-	// Replace the root list and rebuild keys while preserving addSeq stamps.
+	// Replace the root list and rebuild keys in place while preserving addSeq stamps.
 	h.roots, h.links = roots, links
-	h.keys = make(map[string]struct{}, len(roots))
-	nextAdded := make(map[string]uint64, len(roots))
+	if h.keys == nil {
+		h.keys = make(map[block.RefKey]struct{}, len(roots))
+	} else {
+		clear(h.keys)
+	}
 	for _, root := range roots {
-		key := root.MapKey()
-		h.keys[key] = struct{}{}
-		if seq, ok := h.addedAt[key]; ok {
-			nextAdded[key] = seq
+		h.keys[root.Key()] = struct{}{}
+	}
+	for key := range h.addedAt {
+		if _, ok := h.keys[key]; !ok {
+			delete(h.addedAt, key)
 		}
 	}
-	h.addedAt = nextAdded
 }
 
 // peerHeld reports whether h's blocks declare the roots they hold that the
@@ -274,10 +277,10 @@ func (a *Adapter) linkRoots(ctx context.Context, h *rootSet, extra []*block.Bloc
 	extra = slices.DeleteFunc(extra, h.holds)
 	h.roots, h.links = slices.Concat(h.roots, extra), h.links+1
 	if h.keys == nil {
-		h.keys = make(map[string]struct{}, len(extra))
+		h.keys = make(map[block.RefKey]struct{}, len(extra))
 	}
 	for _, root := range extra {
-		h.keys[root.MapKey()] = struct{}{}
+		h.keys[root.Key()] = struct{}{}
 	}
 	return nil
 }
