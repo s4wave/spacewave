@@ -224,11 +224,11 @@ func (s *Service) ReadRunFile(
 			}
 		}
 
-		// Read up to maxBytes and compute SHA-256 when the entire file fit.
+		// Read the exact bounded slice and fail closed if the handle truncates early.
 		readLen := min(int64(maxBytes), totalSize-int64(offset)) //nolint:gosec // bounded by totalSize
 		buf := make([]byte, readLen)
 		n, rerr := io.ReadFull(fh, buf)
-		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
+		if readLen > 0 && rerr != nil {
 			return rerr
 		}
 		data = buf[:n]
@@ -278,11 +278,17 @@ func (s *Service) acquireCachedBrowseSpace(runID, childSpaceID string) (*cachedB
 	// Look up the cached entry and increment its active reader count.
 	key := strings.TrimSpace(runID) + "\x00" + strings.TrimSpace(childSpaceID)
 	s.mu.Lock()
+	if s.browseCacheClosed {
+		s.mu.Unlock()
+		return nil, nil
+	}
 	entry := s.browseCache[key]
 	if entry == nil {
 		s.mu.Unlock()
 		return nil, nil
 	}
+
+	// Increment active reader ref count and refresh LRU timestamp.
 	entry.refs++
 	entry.lastUsed = s.nowFn()
 	s.mu.Unlock()
@@ -321,7 +327,7 @@ func (s *Service) storeCachedBrowseSpace(
 	key := strings.TrimSpace(runID) + "\x00" + strings.TrimSpace(childSpaceID)
 	var evictReleases []func()
 	s.mu.Lock()
-	if existing := s.browseCache[key]; existing != nil {
+	if s.browseCacheClosed || s.browseCache[key] != nil {
 		s.mu.Unlock()
 		return release
 	}
@@ -366,12 +372,28 @@ func (s *Service) storeCachedBrowseSpace(
 	return func() { s.releaseBrowseSpaceEntry(entry) }
 }
 
+// isDefinitivelyImmutableBrowseSnapshot reports whether rawSnap represents a
+// finalized terminal run whose persisted audit and handoff gates have completed.
+func isDefinitivelyImmutableBrowseSnapshot(rawSnap *os_build.RunSnapshot, rec *BuildRunRecord) bool {
+	if rawSnap == nil || rec == nil || !rawSnap.Phase.IsTerminal() {
+		return false
+	}
+	if rec.GetRequiresGraphAudit() && !rec.GetGraphAuditVerified() {
+		return false
+	}
+	if rec.GetRequiresSystemSourcesHandoff() && !rec.GetHandoffCompleted() {
+		return false
+	}
+	return true
+}
+
 // closeBrowseCache evicts every cached browse child Space and releases mounts
 // with zero active readers.
 func (s *Service) closeBrowseCache() {
 	// Evict every cached mount and collect idle release hooks under lock.
 	var toRelease []func()
 	s.mu.Lock()
+	s.browseCacheClosed = true
 	for k, entry := range s.browseCache {
 		delete(s.browseCache, k)
 		entry.evicted = true
@@ -428,7 +450,7 @@ func (s *Service) resolveRunTreeRoot(
 				release()
 				return nil, nil, false, nil, attachErr
 			}
-			if rawSnap.Phase.IsTerminal() && rec != nil {
+			if isDefinitivelyImmutableBrowseSnapshot(rawSnap, rec) {
 				release = s.storeCachedBrowseSpace(runID, childSpaceID, childWS, plan, rawSnap, release)
 			}
 		}
@@ -514,12 +536,12 @@ func cleanBrowsePath(raw string) (string, error) {
 	if strings.Contains(trimmed, "\\") {
 		return "", errors.Wrapf(os_build.ErrInvalidSpec, "invalid browse path %q", raw)
 	}
+	if slices.Contains(strings.Split(trimmed, "/"), "..") {
+		return "", errors.Wrapf(os_build.ErrInvalidSpec, "path traversal rejected in %q", raw)
+	}
 	cleaned := strings.TrimPrefix(path.Clean("/"+trimmed), "/")
 	if cleaned == "." {
 		return "", nil
-	}
-	if slices.Contains(strings.Split(cleaned, "/"), "..") {
-		return "", errors.Wrapf(os_build.ErrInvalidSpec, "path traversal rejected in %q", raw)
 	}
 	return cleaned, nil
 }

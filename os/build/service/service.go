@@ -82,17 +82,18 @@ type Service struct {
 	nowFn                     func() time.Time
 	newRunIDFn                func() string
 
-	mu            sync.RWMutex
-	opMu          sync.Mutex
-	runs          map[string]*managedRun
-	activeOps     map[string]struct{}
-	verifiedCache map[string]verifiedPackageCacheEntry
-	browseCache   map[string]*cachedBrowseSpace
-	bgCtx         context.Context
-	bgCancel      context.CancelFunc
-	opCtx         context.Context
-	opCancel      context.CancelFunc
-	wg            sync.WaitGroup
+	mu                sync.RWMutex
+	opMu              sync.Mutex
+	runs              map[string]*managedRun
+	activeOps         map[string]struct{}
+	verifiedCache     map[string]verifiedPackageCacheEntry
+	browseCache       map[string]*cachedBrowseSpace
+	browseCacheClosed bool
+	bgCtx             context.Context
+	bgCancel          context.CancelFunc
+	opCtx             context.Context
+	opCancel          context.CancelFunc
+	wg                sync.WaitGroup
 }
 
 // NewService constructs a Space-scoped OSBuildService.
