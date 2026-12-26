@@ -1,4 +1,4 @@
-import { useReducer } from 'react'
+import { useReducer, useRef } from 'react'
 import { LuKeyRound } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -125,13 +125,20 @@ export function RecoverySharesButton({ replacing }: RecoverySharesButtonProps) {
   const space = useResourceValue(SpaceContext.useContext())
   const [state, dispatch] = useReducer(handoutReducer, { phase: 'closed' })
 
+  // Only the latest request may answer. One the owner closed can still end
+  // after they ask again.
+  const latestRequest = useRef(0)
   const create = async () => {
     if (!space) return
+    const request = ++latestRequest.current
     dispatch({ type: 'create' })
     try {
-      dispatch({ type: 'created', offer: await space.createRecoveryShares() })
+      const offer = await space.createRecoveryShares()
+      if (request === latestRequest.current)
+        dispatch({ type: 'created', offer })
     } catch (err) {
-      dispatch({ type: 'create_failed', message: errorText(err) })
+      if (request === latestRequest.current)
+        dispatch({ type: 'create_failed', message: errorText(err) })
     }
   }
 

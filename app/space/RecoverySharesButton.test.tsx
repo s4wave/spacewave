@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -221,6 +222,41 @@ describe('recovery shares', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('SWREC1-alpha')).toBeDefined()
     expect(h.confirmRecoveryShares).not.toHaveBeenCalled()
+  })
+
+  it('ignores a closed request that ends after a new one starts', async () => {
+    renderRecovery(phantom)
+    const stale = { ...offer, shares: ['SWREC1-stale'] }
+    const ask = () => {
+      const request = Promise.withResolvers<typeof offer>()
+      h.createRecoveryShares.mockReturnValueOnce(request.promise)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Get recovery shares' }),
+      )
+      return request
+    }
+    const close = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+
+    // Two closed requests end, one each way, while a third is pending.
+    const failed = ask()
+    await close()
+    const delivered = ask()
+    await close()
+    const current = ask()
+    await act(async () => {
+      failed.reject(new Error('offline'))
+      delivered.resolve(stale)
+      await Promise.allSettled([failed.promise, delivered.promise])
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('SWREC1-stale')).toBeNull()
+
+    // The third still delivers its shares.
+    current.resolve(offer)
+    expect(await screen.findByText('SWREC1-alpha')).toBeDefined()
   })
 
   it('says that new shares replace the current ones', async () => {
