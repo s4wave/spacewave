@@ -49,39 +49,94 @@ func offerHeld(index *sobject_stateindex.Index, request *SOSyncHistoryRequest) {
 	}
 }
 
+// omitHeldLinearCutoff is the maximum number of middle records checked by
+// linear scan before building a hash map over offer.
+const omitHeldLinearCutoff = 8
+
+// appendHeldRun appends or coalesces a contiguous run onto runs.
+func appendHeldRun(runs []*SOSyncHeldRun, index, offer, count uint32) []*SOSyncHeldRun {
+	// Coalesce with the previous run when both record and offer indices continue.
+	if n := len(runs); n != 0 {
+		last := runs[n-1]
+		if last.Index+last.Count == index && last.Offer+last.Count == offer {
+			last.Count += count
+			return runs
+		}
+	}
+	return append(runs, &SOSyncHeldRun{Index: index, Offer: offer, Count: count})
+}
+
 // omitHeld returns records, whose record hashes are hashes, without those the
 // offer references, and the runs that put them back.
 func omitHeld[T any](records []T, hashes, offer [][]byte) ([]T, []*SOSyncHeldRun) {
 	// A receiver that holds nothing receives every record.
-	if len(offer) == 0 {
+	if len(offer) == 0 || len(records) == 0 {
 		return records, nil
 	}
-	positions := make(map[sobject_stateindex.Hash]uint32, len(offer))
-	for i, hash := range offer {
-		if len(hash) == sha256.Size {
-			positions[sobject_stateindex.Hash(hash)] = uint32(i)
+
+	// Match common prefix and suffix runs directly without allocating a map.
+	prefix := 0
+	for prefix < len(records) && prefix < len(offer) &&
+		len(offer[prefix]) == sha256.Size && bytes.Equal(hashes[prefix], offer[prefix]) {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(records)-prefix && suffix < len(offer)-prefix {
+		ri := len(records) - 1 - suffix
+		oi := len(offer) - 1 - suffix
+		if len(offer[oi]) != sha256.Size || !bytes.Equal(hashes[ri], offer[oi]) {
+			break
+		}
+		suffix++
+	}
+
+	// Emit the prefix run when any leading records matched.
+	var kept []T
+	var runs []*SOSyncHeldRun
+	if prefix > 0 {
+		runs = appendHeldRun(runs, 0, 0, uint32(prefix)) //nolint:gosec
+	}
+
+	// Match the remaining middle slice with a linear scan when small, or a hash
+	// map when many records differ.
+	midEnd := len(records) - suffix
+	midCount := midEnd - prefix
+	if midCount > 0 && midCount <= omitHeldLinearCutoff {
+		for i := prefix; i < midEnd; i++ {
+			target := hashes[i]
+			found := -1
+			for j := len(offer) - 1; j >= 0; j-- {
+				if len(offer[j]) == sha256.Size && bytes.Equal(offer[j], target) {
+					found = j
+					break
+				}
+			}
+			if found < 0 {
+				kept = append(kept, records[i])
+				continue
+			}
+			runs = appendHeldRun(runs, uint32(i), uint32(found), 1) //nolint:gosec
+		}
+	} else if midCount > omitHeldLinearCutoff {
+		positions := make(map[sobject_stateindex.Hash]uint32, len(offer))
+		for i, hash := range offer {
+			if len(hash) == sha256.Size {
+				positions[sobject_stateindex.Hash(hash)] = uint32(i) //nolint:gosec
+			}
+		}
+		for i := prefix; i < midEnd; i++ {
+			offered, ok := positions[sobject_stateindex.Hash(hashes[i])]
+			if !ok {
+				kept = append(kept, records[i])
+				continue
+			}
+			runs = appendHeldRun(runs, uint32(i), offered, 1) //nolint:gosec
 		}
 	}
 
-	// Keep each record the receiver lacks, and extend or start a run for each
-	// record the receiver holds.
-	var kept []T
-	var runs []*SOSyncHeldRun
-	for i, record := range records {
-		offered, ok := positions[sobject_stateindex.Hash(hashes[i])]
-		if !ok {
-			kept = append(kept, record)
-			continue
-		}
-		index := uint32(i)
-		if n := len(runs); n != 0 {
-			last := runs[n-1]
-			if last.Index+last.Count == index && last.Offer+last.Count == offered {
-				last.Count++
-				continue
-			}
-		}
-		runs = append(runs, &SOSyncHeldRun{Index: index, Offer: offered, Count: 1})
+	// Emit the suffix run when any trailing records matched.
+	if suffix > 0 {
+		runs = appendHeldRun(runs, uint32(midEnd), uint32(len(offer)-suffix), uint32(suffix)) //nolint:gosec
 	}
 	return kept, runs
 }
@@ -96,9 +151,24 @@ func restoreHeld[T any](delivered []T, runs []*SOSyncHeldRun, held []T) ([]T, er
 		return delivered, nil
 	}
 
+	// Pre-size the output slice to avoid repeated growth on large lists,
+	// capping pre-allocation to a single copy of delivered plus held.
+	total := len(delivered)
+	capBound := len(delivered) + len(held)
+	for _, run := range runs {
+		count := int(run.GetCount())
+		if count > 0 {
+			total += count
+			if total >= capBound {
+				total = capBound
+				break
+			}
+		}
+	}
+
 	// Fill the gap before each run from the delivered records, then the run
 	// from the held list.
-	var out []T
+	out := make([]T, 0, total)
 	for _, run := range runs {
 		index, offer, count := int(run.GetIndex()), int(run.GetOffer()), int(run.GetCount())
 		gap := index - len(out)

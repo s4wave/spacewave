@@ -597,6 +597,76 @@ func TestCatchupSendsOnlyMissingRecords(t *testing.T) {
 	}
 }
 
+func TestOmitAndRestoreHeldPaths(t *testing.T) {
+	// Build deterministic 32-byte record hashes from integer labels.
+	makeHashes := func(ids []int) [][]byte {
+		out := make([][]byte, len(ids))
+		for i, id := range ids {
+			h := make([]byte, 32)
+			h[0] = byte(id)
+			h[1] = byte(id >> 8)
+			out[i] = h
+		}
+		return out
+	}
+
+	// Verify identical, deletion, small insert, duplicate reuse, and large map
+	// fallback paths all round-trip through restoreHeld.
+	cases := []struct {
+		name     string
+		records  []int
+		offer    []int
+		wantKept int
+		wantRuns int
+	}{
+		{
+			name:     "identical",
+			records:  []int{1, 2, 3, 4},
+			offer:    []int{1, 2, 3, 4},
+			wantKept: 0,
+			wantRuns: 1,
+		},
+		{
+			name:     "middle_deletion",
+			records:  []int{1, 2, 4, 5},
+			offer:    []int{1, 2, 3, 4, 5},
+			wantKept: 0,
+			wantRuns: 2,
+		},
+		{
+			name:     "small_insert_and_dup_match",
+			records:  []int{1, 2, 99, 2, 4, 5},
+			offer:    []int{1, 2, 4, 5},
+			wantKept: 1,
+			wantRuns: 2,
+		},
+		{
+			name:     "large_diff_map_fallback",
+			records:  []int{1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 2, 5},
+			offer:    []int{1, 2, 3, 4, 5},
+			wantKept: 9,
+			wantRuns: 3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Run omitHeld and verify kept count, run count, and round-trip.
+			kept, runs := omitHeld(tc.records, makeHashes(tc.records), makeHashes(tc.offer))
+			if len(kept) != tc.wantKept || len(runs) != tc.wantRuns {
+				t.Fatalf("omitHeld = (%d kept, %d runs), want (%d, %d)", len(kept), len(runs), tc.wantKept, tc.wantRuns)
+			}
+			got, err := restoreHeld(kept, runs, tc.offer)
+			if err != nil {
+				t.Fatalf("restoreHeld error: %v", err)
+			}
+			if !slices.Equal(got, tc.records) {
+				t.Fatalf("restoreHeld = %v, want %v", got, tc.records)
+			}
+		})
+	}
+}
+
 // recoveryRecorder sends each recovery decision to recovery.
 type recoveryRecorder struct {
 	nopPeerObserver
