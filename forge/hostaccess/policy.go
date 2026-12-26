@@ -8,6 +8,7 @@ package forge_hostaccess
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -258,22 +259,47 @@ func filterSafeWritePaths(paths []string) []string {
 	return out
 }
 
+// foldPathCase is set where the system's usual filesystem ignores case, so a
+// path can name a directory in another spelling.
+const foldPathCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
 // isTempDirOrAncestor reports whether path equals os.TempDir() or is an
 // ancestor of it (following symlinks on both).
 func isTempDirOrAncestor(path string) bool {
-	tmp := filepath.Clean(os.TempDir())
-	if !filepath.IsAbs(tmp) {
-		return false
+	// Find the temp dir from the working directory if it is relative, as
+	// creating a file in it does. Without one, no path is known to be safe.
+	tmp, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return true
 	}
-	tmpEnd := linkEnd(tmp)
-	cleaned := filepath.Clean(path)
-	candidates := []string{cleaned, linkEnd(cleaned)}
-	for _, cand := range candidates {
-		if cand == tmp || isBelow(tmp, cand) || cand == tmpEnd || isBelow(tmpEnd, cand) {
+
+	// Compare both as spelled and where their links lead.
+	cleaned, tmpEnd := filepath.Clean(path), linkEnd(tmp)
+	for _, dir := range []string{cleaned, linkEnd(cleaned)} {
+		if holdsPath(dir, tmp, foldPathCase) || holdsPath(dir, tmpEnd, foldPathCase) {
 			return true
 		}
 	}
 	return false
+}
+
+// holdsPath reports whether path is dir or below it, comparing the components
+// of both cleaned paths, without case if fold is set.
+func holdsPath(dir, path string, fold bool) bool {
+	// Split both, where a filesystem root has only its volume.
+	sep := string(filepath.Separator)
+	dirs, parts := strings.Split(strings.TrimSuffix(dir, sep), sep), strings.Split(path, sep)
+	if len(dirs) > len(parts) {
+		return false
+	}
+
+	// Match every component of dir.
+	for i, name := range dirs {
+		if name != parts[i] && (!fold || !strings.EqualFold(name, parts[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // CheckWrite refuses a host path the Worker does not let jobs write, matched
