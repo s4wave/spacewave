@@ -133,6 +133,25 @@ describe('SpaceControlSection', () => {
     expect(h.approveSpaceChange).toHaveBeenCalledWith(new Uint8Array([1, 2]))
   })
 
+  it('tells voters that a change replaces the recovery shares', () => {
+    renderSection({
+      ...group,
+      groupChanges: [
+        {
+          hash: new Uint8Array([3]),
+          changeType: SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_CONTROL,
+          control: SpaceControl.SpaceControl_GROUP,
+          replacesRecovery: true,
+        },
+      ],
+    })
+    expect(
+      screen.getByText(
+        'Use new recovery shares, which can take control without a vote',
+      ),
+    ).toBeDefined()
+  })
+
   it('asks the group to give control back to the owner', async () => {
     h.setSpaceControl.mockResolvedValue({ awaitingGroup: true })
     renderSection({

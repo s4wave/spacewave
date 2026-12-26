@@ -91,7 +91,7 @@ function configChangeName(t: SOConfigChangeType | undefined): string {
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER:
       return 'Changing how edits sync'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_CONTROL:
-      return 'Changing who controls the Space'
+      return 'Changing control of the Space'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_MERGE:
       return 'Merging sharing changes'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SKIP_OPERATION:

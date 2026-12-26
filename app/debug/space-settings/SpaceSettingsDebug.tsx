@@ -107,7 +107,12 @@ const fixtures: Fixture[] = [
       settings: { indexPath: 'object-layout/main' },
       transformInfo: encrypted,
     },
-    quorum: { hasRecoveryEnvelope: true, sharesNeeded: 2, totalShares: 3 },
+    quorum: {
+      hasRecoveryEnvelope: true,
+      recoverySharesHandedOut: true,
+      sharesNeeded: 2,
+      totalShares: 3,
+    },
     health: {
       syncPeers: [{ peerId: alicePeer, connected: true, since: new Date() }],
     },
@@ -320,6 +325,12 @@ function fakeSpace(f: Fixture): Space {
     setSpaceControl: refused,
     approveSpaceChange: refused,
     executeQuorumRecovery: refused,
+    createRecoveryShares: () =>
+      Promise.resolve({
+        sharesNeeded: 2,
+        shares: ['A', 'B', 'C'].map((c) => `SWREC1-${c.repeat(91)}`),
+      }),
+    confirmRecoveryShares: () => Promise.resolve({ accepted: false }),
     addSpacePlugin: refused,
     removeSpacePlugin: refused,
     importSpacePlugin: refused,

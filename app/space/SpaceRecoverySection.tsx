@@ -4,6 +4,7 @@ import { LuKeyRound } from 'react-icons/lu'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
   SpaceControl,
+  type QuorumHealthState,
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
@@ -26,6 +27,7 @@ import {
 import { toast } from '@s4wave/web/ui/toast.js'
 
 import { deviceName } from './device-name.js'
+import { RecoverySharesButton } from './RecoverySharesButton.js'
 import { useShowTechnicalDetails } from './useShowTechnicalDetails.js'
 
 type WizardPhase =
@@ -147,30 +149,34 @@ function recoveryFailureText(message: string): string {
 }
 
 // recoverySummary says in the owner's words whether the Space can approve
-// changes and what losing a device costs. Creating a Space makes recovery
-// shares but gives them to nobody, so an envelope alone does not mean that
-// anyone can recover.
-function recoverySummary(
-  degraded: boolean,
-  hasEnvelope: boolean,
-): RecoverySummary {
-  if (degraded) {
+// changes and whether recovery shares can help. Older builds made an envelope
+// for every new Space and showed its shares to nobody, so only
+// recoverySharesHandedOut means that somebody can recover.
+function recoverySummary(health: QuorumHealthState): RecoverySummary {
+  const handedOut = !!health.recoverySharesHandedOut
+  if (health.degraded) {
     return {
       title: "Changes can't be approved right now",
-      text: hasEnvelope
+      text: handedOut
         ? 'You can keep editing. Enter your recovery shares to take back control and remove devices that are gone.'
-        : 'You can keep editing. Changes wait until enough members are back.',
+        : 'You can keep editing. Nobody holds recovery shares, so changes wait until enough members are back.',
+    }
+  }
+  if (handedOut) {
+    return {
+      title: 'Recovery is set up',
+      text: `Any ${health.sharesNeeded || 2} of the ${health.totalShares || 3} recovery shares take back control when members can't approve changes. They can't replace a lost device, so export a copy too.`,
     }
   }
   return {
     title: 'Recovery is not set up',
-    text: "Nobody holds recovery shares for this Space, so losing its only device loses control of it. Export a copy to keep what's in it.",
+    text: "Recovery shares take back control when members can't approve changes. They can't replace a lost device, so export a copy too.",
   }
 }
 
-// SpaceRecoverySection shows Shamir quorum recovery status in Space Settings
-// and launches the guided recovery wizard without persisting secrets in browser
-// storage.
+// SpaceRecoverySection shows Shamir quorum recovery status in Space Settings,
+// hands out recovery shares, and launches the guided recovery wizard, without
+// persisting secrets in browser storage.
 export function SpaceRecoverySection() {
   const { quorumHealthState, spaceSharingState } =
     SpaceContainerContext.useContext()
@@ -230,11 +236,11 @@ export function SpaceRecoverySection() {
   }
 
   const degraded = !!quorumHealthState.degraded
-  const hasEnvelope = !!quorumHealthState.hasRecoveryEnvelope
+  const handedOut = !!quorumHealthState.recoverySharesHandedOut
   const unreachable = quorumHealthState.unreachableVoterPeerIds ?? []
   const dialogOpen = wizard.phase !== 'closed' && wizard.phase !== 'recovered'
 
-  const summary = recoverySummary(degraded, hasEnvelope)
+  const summary = recoverySummary(quorumHealthState)
 
   return (
     <SettingsSection title="Recovery">
@@ -252,7 +258,10 @@ export function SpaceRecoverySection() {
               {summary.text}
             </p>
           </div>
-          {degraded && hasEnvelope && (
+          {!degraded && spaceSharingState?.canSetControl && (
+            <RecoverySharesButton replacing={handedOut} />
+          )}
+          {degraded && handedOut && (
             <DashboardButton
               variant="primary"
               icon={<LuKeyRound aria-hidden className="size-3.5" />}

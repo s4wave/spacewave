@@ -257,6 +257,8 @@ function describeChange(
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT:
       return `Remove ${names(state, change.removedPeerIds, 'a member')}`
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_CONTROL:
+      if (change.replacesRecovery)
+        return 'Use new recovery shares, which can take control without a vote'
       return change.control === SpaceControl.SpaceControl_OWNER
         ? 'Give control back to the owner'
         : 'Change who votes'

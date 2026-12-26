@@ -56,6 +56,7 @@ function JourneyHarness() {
     reachableWeight: 1n,
     hasRecoveryEnvelope: true,
     recoveryEnvelopeId: 'env-2of3',
+    recoverySharesHandedOut: true,
     sharesNeeded: 2,
     totalShares: 3,
     unreachableVoterPeerIds: ['peer-lost-device'],
@@ -205,8 +206,8 @@ describe('SpaceQuorumRecovery journey', () => {
       }),
     )
     expect(screen.queryByTestId('space-quorum-banner')).toBeNull()
-    // Nothing hands out the shares, so a healthy Space claims no recovery.
-    expect(screen.getByText('Recovery is not set up')).toBeDefined()
+    // The shares that recovered the Space still work.
+    expect(screen.getByText('Recovery is set up')).toBeDefined()
     expect(screen.queryByText('Start recovery')).toBeNull()
   })
 
