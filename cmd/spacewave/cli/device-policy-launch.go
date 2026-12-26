@@ -269,18 +269,22 @@ func (a *devicePolicyLaunchArgs) RunShow(c *cli.Context) error {
 		return err
 	}
 
-	// Filter approvals to --space when provided, resolving names through the daemon if needed.
+	// Filter approvals to --space when provided, resolving names through the
+	// daemon if needed. A failed lookup is an error, never an empty result.
 	entries := policy.GetLaunchApproval()
 	if space := strings.TrimSpace(a.space); space != "" {
 		matched := filterLaunchApprovals(entries, space)
 		if len(matched) == 0 {
-			client, cerr := connectDaemonWithResolvedFallback(c.Context, c, resolvedStatePath)
-			if cerr == nil {
-				defer client.close()
-				if resolvedID, rerr := a.resolveSpace(c, client); rerr == nil && resolvedID != "" {
-					matched = filterLaunchApprovals(entries, resolvedID)
-				}
+			client, err := connectDaemonWithResolvedFallback(c.Context, c, resolvedStatePath)
+			if err != nil {
+				return errors.Wrap(err, "connect daemon")
 			}
+			defer client.close()
+			spaceID, err := a.resolveSpace(c, client)
+			if err != nil {
+				return errors.Wrapf(err, "resolve space %q", space)
+			}
+			matched = filterLaunchApprovals(entries, spaceID)
 		}
 		entries = matched
 	}
@@ -327,22 +331,30 @@ func writeDevicePolicyLaunchApprovals(out io.Writer, entries []*device_policy.La
 
 	// Format the approvals as aligned text columns.
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\n"); err != nil {
+	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\tALLOWED_SESSION_GATEWAY_PLUGINS\tALLOWED_IMAGE_SIGNERS\n"); err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		models := "-"
-		if len(entry.GetAllowedChildModels()) > 0 {
-			models = strings.Join(entry.GetAllowedChildModels(), ",")
-		}
-		plugins := "-"
-		if len(entry.GetSecretPluginIds()) > 0 {
-			plugins = strings.Join(entry.GetSecretPluginIds(), ",")
-		}
-		line := entry.GetSpaceId() + "\t" + strconv.FormatBool(entry.GetHostExecution()) + "\t" + models + "\t" + plugins + "\n"
+		line := strings.Join([]string{
+			entry.GetSpaceId(),
+			strconv.FormatBool(entry.GetHostExecution()),
+			formatLaunchGrants(entry.GetAllowedChildModels()),
+			formatLaunchGrants(entry.GetSecretPluginIds()),
+			formatLaunchGrants(entry.GetSessionGatewayPluginIds()),
+			formatLaunchGrants(entry.GetImageSignerIds()),
+		}, "\t") + "\n"
 		if _, err := io.WriteString(tw, line); err != nil {
 			return err
 		}
 	}
 	return tw.Flush()
+}
+
+// formatLaunchGrants joins the granted values with commas, or returns "-" when
+// the approval grants none.
+func formatLaunchGrants(values []string) string {
+	if len(values) == 0 {
+		return "-"
+	}
+	return strings.Join(values, ",")
 }

@@ -4,11 +4,15 @@ package spacewave_cli
 
 import (
 	"bytes"
+	"context"
 	"math"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/pkg/errors"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 )
 
@@ -102,8 +106,10 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 				SecretPluginIds:    []string{"glados-core"},
 			},
 			{
-				SpaceId:       "space-b",
-				HostExecution: false,
+				SpaceId:                 "space-b",
+				HostExecution:           false,
+				SessionGatewayPluginIds: []string{"glados-matrix"},
+				ImageSignerIds:          []string{"12D3KooWGVhTGboSk5zPHWcnuw66ysJ29F8r9RYu75qUTxZ83JL8", "12D3KooWJMSrvzA2vZejumpT7o5QZ8BMK4Yb5GYfqiQgXh6d7GoK"},
 			},
 		},
 	}
@@ -121,10 +127,17 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	textOut := textBuf.String()
-	for _, want := range []string{"SPACE", "HOST_EXECUTION", "ALLOWED_CHILD_MODELS", "ALLOWED_SECRET_PLUGINS", "space-a", "true", "model-1,model-2", "glados-core", "space-b", "false"} {
-		if !strings.Contains(textOut, want) {
-			t.Fatalf("text output missing %q:\n%s", want, textOut)
-		}
+	var rows [][]string
+	for line := range strings.Lines(textOut) {
+		rows = append(rows, strings.Fields(line))
+	}
+	wantRows := [][]string{
+		{"SPACE", "HOST_EXECUTION", "ALLOWED_CHILD_MODELS", "ALLOWED_SECRET_PLUGINS", "ALLOWED_SESSION_GATEWAY_PLUGINS", "ALLOWED_IMAGE_SIGNERS"},
+		{"space-a", "true", "model-1,model-2", "glados-core", "-", "-"},
+		{"space-b", "false", "-", "-", "glados-matrix", "12D3KooWGVhTGboSk5zPHWcnuw66ysJ29F8r9RYu75qUTxZ83JL8,12D3KooWJMSrvzA2vZejumpT7o5QZ8BMK4Yb5GYfqiQgXh6d7GoK"},
+	}
+	if !slices.EqualFunc(rows, wantRows, slices.Equal[[]string]) {
+		t.Fatalf("text rows = %q, want %q", rows, wantRows)
 	}
 
 	// Run list alias with --space filter and --json output.
@@ -136,5 +149,58 @@ func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
 	jsonOut := jsonBuf.String()
 	if !strings.Contains(jsonOut, "space-a") || strings.Contains(jsonOut, "space-b") || !strings.Contains(jsonOut, "glados-core") {
 		t.Fatalf("filtered json output unexpected: %s", jsonOut)
+	}
+}
+
+// TestDevicePolicyLaunchShowReportsSpaceLookupFailure verifies that launch show
+// fails instead of printing an empty result when it cannot look up --space.
+func TestDevicePolicyLaunchShowReportsSpaceLookupFailure(t *testing.T) {
+	// Write a policy file whose only approval does not match the queried name.
+	clearStatePathEnv(t)
+	clearSocketPathEnv(t)
+	stateDir := shortSocketDir(t)
+	if err := device_policy.WriteFile(stateDir, &device_policy.DevicePolicy{
+		Revision:       1,
+		LaunchApproval: []*device_policy.LaunchApproval{{SpaceId: "space-a", HostExecution: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run each lookup failure in text and JSON mode.
+	errDial := errors.New("daemon is unreachable")
+	for _, tc := range []struct {
+		name    string
+		dialErr error
+		args    []string
+		want    string
+	}{
+		{name: "connection text", dialErr: errDial, want: "connect daemon"},
+		{name: "connection json", dialErr: errDial, args: []string{"--json"}, want: "connect daemon"},
+		{name: "resolution text", args: []string{"--session-index", "0"}, want: "resolve space \"my-space\""},
+		{name: "resolution json", args: []string{"--session-index", "0", "--json"}, want: "resolve space \"my-space\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Stub the daemon connection with the case's dial result.
+			withDeviceDaemonStub(t, func(string, int) (net.Conn, error) {
+				if tc.dialErr != nil {
+					return nil, tc.dialErr
+				}
+				return newTestDaemonConn(t), nil
+			}, func(context.Context, string) error {
+				return errDial
+			})
+
+			// Require the lookup error and no approval output.
+			var out bytes.Buffer
+			app := &cli.App{Writer: &out, Commands: []*cli.Command{newDeviceCommand(nil)}}
+			args := []string{"spacewave", "device", "policy", "launch", "show", "--state-path", stateDir, "--space", "my-space"}
+			err := app.Run(append(args, tc.args...))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("launch show error = %v, want %q", err, tc.want)
+			}
+			if out.Len() != 0 {
+				t.Fatalf("launch show printed %q after a failed lookup", out.String())
+			}
+		})
 	}
 }
