@@ -307,8 +307,8 @@ describe('SessionSyncStatusButton', () => {
         access: SyncAccountAccessState.SyncAccountAccessState_LOCAL,
         peer: { transfer: { state: SyncStatusState.SyncStatusState_SYNCED } },
       }),
-      label: 'Local ready',
-      detail: 'Local session ready.',
+      label: 'Saved on this device',
+      detail: 'Changes you make are saved here and work offline.',
     },
     {
       name: 'p2p active',

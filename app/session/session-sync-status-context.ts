@@ -319,7 +319,7 @@ function syncSummaryLabel(
     return activeDirectionLabel(direction)
   }
   if (local) {
-    return 'Local ready'
+    return 'Saved on this device'
   }
   return 'Synced'
 }
@@ -337,7 +337,7 @@ function syncDetailLabel(
     return activeDirectionDetail(direction, local)
   }
   if (local) {
-    return 'Local session ready.'
+    return 'Changes you make are saved here and work offline.'
   }
   return 'All sync work complete.'
 }
