@@ -15,7 +15,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,12 +81,14 @@ func prepareVerifyPayload(r *http.Request, body []byte, env string, now time.Tim
 		return nil, nil, ErrTimeOutOfRange
 	}
 
-	// Hash the body and compare any claimed hash with the body hash.
+	// Hash the body into a stack buffer and compare any claimed hash first.
 	digest := sha256.Sum256(body)
-	bodyHash := hex.EncodeToString(digest[:])
-	if claimed := r.Header.Get("X-Sw-Hash"); claimed != "" && claimed != bodyHash {
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], digest[:])
+	if claimed := r.Header.Get("X-Sw-Hash"); claimed != "" && claimed != string(hexBuf[:]) {
 		return nil, nil, errors.New("request body hash mismatch")
 	}
+	bodyHash := string(hexBuf[:])
 
 	// Rebuild the signed headers in the sorted order the signer used.
 	headers, err := signedHeaders(r)
@@ -271,18 +272,34 @@ func signedHeaders(r *http.Request) (string, error) {
 	if list == "" {
 		return "", nil
 	}
-	keys := strings.Split(list, ",")
-	if !slices.IsSorted(keys) || len(slices.Compact(slices.Clone(keys))) != len(keys) {
-		return "", errors.New("signed headers are not sorted and distinct")
-	}
+
+	// Scan the comma-separated names in one pass, verifying strict ascending
+	// order without allocating intermediate slices.
 	var out strings.Builder
-	for i, k := range keys {
-		if i > 0 {
+	out.Grow(len(list) * 4)
+	var prev string
+	hasPrev := false
+	for rem := list; ; {
+		k := rem
+		idx := strings.IndexByte(rem, ',')
+		if idx >= 0 {
+			k = rem[:idx]
+		}
+		if hasPrev {
+			if prev >= k {
+				return "", errors.New("signed headers are not sorted and distinct")
+			}
 			out.WriteByte(',')
 		}
+		prev = k
+		hasPrev = true
 		out.WriteString(k)
 		out.WriteByte('=')
 		out.WriteString(r.Header.Get(k))
+		if idx < 0 {
+			break
+		}
+		rem = rem[idx+1:]
 	}
 	return out.String(), nil
 }

@@ -32,7 +32,9 @@ func signHTTPRequestAt(req *http.Request, body []byte, priv bifrost_crypto.PrivK
 		envPfx = "spacewave"
 	}
 	h := sha256.Sum256(body)
-	bodyHashHex := hex.EncodeToString(h[:])
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], h[:])
+	bodyHashHex := string(hexBuf[:])
 	timestampMs := now.UnixMilli()
 
 	// Encode the request metadata in the canonical signing payload.
