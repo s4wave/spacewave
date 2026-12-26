@@ -15,4 +15,7 @@ func TestProxyVolumeConfigTracksGC(t *testing.T) {
 	if _, ok := any(&ProxyVolume{}).(interface{ DelegatesGC() }); !ok {
 		t.Fatal("proxy volume collects the served volume")
 	}
+	if _, ok := any(&ProxyVolume{}).(interface{ DelegatesClose() }); !ok {
+		t.Fatal("proxy volume closes the served volume")
+	}
 }

@@ -107,8 +107,14 @@ func (b *bucketRW) HoldCompleteRoots(ctx context.Context, refs []*block.BlockRef
 	return block.HoldCompleteRoots(ctx, b.store, refs)
 }
 
+// HoldClose holds the close of the volume behind the write store.
+func (b *bucketRW) HoldClose() (<-chan struct{}, func(), error) {
+	return block.HoldClose(b.store)
+}
+
 // _ is a type assertion
 var (
-	_ Bucket           = (*bucketRW)(nil)
-	_ block.RootProofs = (*bucketRW)(nil)
+	_ Bucket            = (*bucketRW)(nil)
+	_ block.RootProofs  = (*bucketRW)(nil)
+	_ block.CloseHolder = (*bucketRW)(nil)
 )

@@ -74,6 +74,9 @@ type Controller struct {
 type volumeCtxPair struct {
 	vol volume.Volume
 	ctx context.Context
+	// holds delays the close of vol, or is nil when closing vol closes no
+	// storage.
+	holds *closeHolds
 }
 
 // heldStore returns the pair's volume as StoreOps, or nil for a nil pair.
@@ -114,7 +117,7 @@ func NewController(
 func (c *Controller) newBucketHandleTracker(bucketID string) (keyed.Routine, *bucketHandleTracker) {
 	// Bind only the readiness and restart operations the tracker needs.
 	h := &bucketHandleTracker{
-		waitVolume: c.GetVolume,
+		waitVolume: c.waitVolumePair,
 		restart: func() {
 			_, _ = c.bucketHandles.RestartRoutine(bucketID)
 		},
@@ -138,6 +141,13 @@ func (c *Controller) Execute(ctx context.Context) error {
 		return err
 	}
 	defer v.Close()
+
+	// Let the holders finish their work before the volume closes its storage.
+	var holds *closeHolds
+	if _, delegates := v.(closeDelegator); !delegates {
+		holds = newCloseHolds()
+		defer holds.drain()
+	}
 
 	// Prepare readiness diagnostics and the volume execution error channel.
 	le := c.le.WithField("peer-id", v.GetPeerID().String())
@@ -187,8 +197,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 	le.WithField("volume-id", v.GetID()).Debug("volume ready")
 	_, publishTask := trace.NewTask(ctx, "hydra/volume/controller/publish-ready")
 	c.volume.SetValue(&volumeCtxPair{
-		ctx: volCtx,
-		vol: v,
+		ctx:   volCtx,
+		vol:   v,
+		holds: holds,
 	})
 	publishTask.End()
 	c.bucketHandles.SetContext(ctx, true)
@@ -366,9 +377,18 @@ func (c *Controller) getTerminal() error {
 // GetVolume returns that error instead of waiting for a volume that can never
 // be constructed.
 func (c *Controller) GetVolume(ctx context.Context) (volume.Volume, error) {
+	pair, err := c.waitVolumePair(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pair.vol, nil
+}
+
+// waitVolumePair is GetVolume, returning the volume with its context and holds.
+func (c *Controller) waitVolumePair(ctx context.Context) (*volumeCtxPair, error) {
 	// Return the volume immediately when construction has completed.
 	if vb := c.volume.GetValue(); vb != nil && vb.vol != nil {
-		return vb.vol, nil
+		return vb, nil
 	}
 
 	// Report a permanent construction failure before waiting for readiness.
@@ -392,11 +412,7 @@ func (c *Controller) GetVolume(ctx context.Context) (volume.Volume, error) {
 	}()
 
 	// Wait for the ready volume or its permanent construction failure.
-	rv, err := c.volume.WaitValue(ctx, errCh)
-	if err != nil {
-		return nil, err
-	}
-	return rv.vol, nil
+	return c.volume.WaitValue(ctx, errCh)
 }
 
 // Close releases any resources used by the controller.

@@ -193,6 +193,17 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	cursor.SetDecodedBlockCache(c.decodedBlocks)
 
+	// Keep the volume the cursor writes to open until this execution's fence,
+	// which a volume that closes with the bus would otherwise overtake.
+	volumeClosing, releaseVolume, err := block.HoldClose(cursor.GetBaseStore())
+	if err != nil {
+		cursor.Release()
+		return err
+	}
+	defer releaseVolume()
+	openCtx, opened := openContext(ctx, volumeClosing)
+	defer opened()
+
 	// Open a read-only World at its configured root, or a writable World at
 	// the head its authority holds.
 	var lookupWorldOp world.LookupOp
@@ -203,11 +214,11 @@ func (c *Controller) Execute(ctx context.Context) error {
 	var authority *world_block.LocalAuthority
 	switch {
 	case c.conf.GetEphemeral():
-		engine, err = c.openEphemeral(ctx, cursor, lookupWorldOp)
+		engine, err = c.openEphemeral(openCtx, cursor, lookupWorldOp)
 	case readOnly:
-		engine, err = c.openReadOnly(ctx, cursor, initRef, lookupWorldOp)
+		engine, err = c.openReadOnly(openCtx, cursor, initRef, lookupWorldOp)
 	default:
-		engine, authority, err = c.openWritable(ctx, cursor, stateStore, stateStoreID, coordinator, scopeVolumeID, lookupWorldOp)
+		engine, authority, err = c.openWritable(openCtx, cursor, stateStore, stateStoreID, coordinator, scopeVolumeID, lookupWorldOp)
 	}
 	if isReadOnlyInitHeadNotFound(err, stateStore, initRef) {
 		c.engineCtr.SetValue(&engineResult{err: err})
@@ -217,16 +228,17 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	if err != nil {
 		cursor.Release()
-		return err
+		return openError(ctx, openCtx, err)
 	}
 
 	// Apply the configured changelog setting to an existing World.
 	if !readOnly {
-		if err := engine.SetChangelogDisabled(ctx, c.conf.GetDisableChangelog()); err != nil {
+		if err := engine.SetChangelogDisabled(openCtx, c.conf.GetDisableChangelog()); err != nil {
 			_ = engine.Close()
-			return err
+			return openError(ctx, openCtx, err)
 		}
 	}
+	opened()
 
 	// Retain the engine and its store reference across execution restarts.
 	seqno, _ := engine.GetSeqno(ctx)
@@ -245,6 +257,10 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	stateStoreRef = nil
 
+	// End the background work below when this execution or its volume ends.
+	workCtx, workCancel := context.WithCancel(rctx)
+	defer workCancel()
+
 	// Move an existing World to the configured graph settings in the
 	// background, alongside writers.
 	var graphSettingsDone chan struct{}
@@ -252,7 +268,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		graphSettingsDone = make(chan struct{})
 		go func() {
 			defer close(graphSettingsDone)
-			driveGraphSettings(rctx, le, engine, target)
+			driveGraphSettings(workCtx, le, engine, target)
 		}()
 	}
 
@@ -267,26 +283,68 @@ func (c *Controller) Execute(ctx context.Context) error {
 		regenDone = make(chan struct{})
 		go func() {
 			defer close(regenDone)
-			driveRegen(rctx, le, authority, regen)
+			driveRegen(workCtx, le, authority, regen)
 		}()
 	}
 
-	// Fence durability when this execution ends, after the settings change
-	// and the regeneration stop. Controller-lifetime resources remain mounted
-	// until Close.
-	<-rctx.Done()
+	// Stop the settings change and the regeneration when this execution or
+	// its volume ends.
+	select {
+	case <-rctx.Done():
+	case <-volumeClosing:
+	}
 	le.Debug("shutting down")
+	workCancel()
 	for _, done := range []chan struct{}{graphSettingsDone, regenDone} {
 		if done != nil {
 			<-done
 		}
 	}
+
+	// Fence durability, then let the volume close.
 	if _, err := engine.Sync(context.WithoutCancel(ctx)); err != nil {
 		le.WithError(err).Warn("world engine shutdown sync failed")
 	}
+	releaseVolume()
+
+	// Keep the World published until the execution ends, even after its volume
+	// closed. Controller-lifetime resources remain mounted until Close.
+	<-rctx.Done()
 	c.engineCtr.SetValue(nil)
 	rctxCancel()
 	return nil
+}
+
+// openContext returns the context to open a World under. It ends with
+// ErrVolumeClosed when closing closes before opened is called: the volume's
+// close waits for the open, which may itself wait on another process's writer.
+func openContext(ctx context.Context, closing <-chan struct{}) (openCtx context.Context, opened func()) {
+	// A volume with no close to hold never ends the open.
+	if closing == nil {
+		return ctx, func() {}
+	}
+
+	// Watch for the close until the World is open.
+	openCtx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-closing:
+			cancel(volume.ErrVolumeClosed)
+		case <-done:
+		case <-ctx.Done():
+		}
+	}()
+	return openCtx, sync.OnceFunc(func() { close(done) })
+}
+
+// openError returns err, or the cause of openCtx when only the volume's close
+// ended the open, so that the loader starts the controller again.
+func openError(ctx, openCtx context.Context, err error) error {
+	if ctx.Err() == nil && openCtx.Err() != nil {
+		return context.Cause(openCtx)
+	}
+	return err
 }
 
 // openReadOnly opens the World at its configured root with no authority: its

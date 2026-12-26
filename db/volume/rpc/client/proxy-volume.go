@@ -131,6 +131,10 @@ func (v *ProxyVolume) GetStorageStats(ctx context.Context) (*volume.StorageStats
 // of the served volume.
 func (v *ProxyVolume) DelegatesGC() {}
 
+// DelegatesClose marks the volume as a view of storage that the controller of
+// the served volume closes.
+func (v *ProxyVolume) DelegatesClose() {}
+
 // GetVolumeClient returns the proxy volume client.
 func (v *ProxyVolume) GetVolumeClient() volume_rpc.SRPCProxyVolumeClient {
 	return v.client

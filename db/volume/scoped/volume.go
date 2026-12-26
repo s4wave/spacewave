@@ -101,6 +101,9 @@ func (v *Volume) Close() error {
 	return nil
 }
 
+// DelegatesClose marks the view as one of storage that its owner closes.
+func (v *Volume) DelegatesClose() {}
+
 // Delete refuses to delete the underlying volume.
 func (v *Volume) Delete() error {
 	return errors.Wrap(ErrRefused, "delete volume")

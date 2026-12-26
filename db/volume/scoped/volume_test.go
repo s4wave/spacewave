@@ -49,6 +49,11 @@ func TestRefusesPeerKeyAndLifetime(t *testing.T) {
 		t.Fatalf("GetPeer without private key: %v", err)
 	}
 
+	// Tell a controller of the view that its Close closes no storage.
+	if _, ok := any(view).(interface{ DelegatesClose() }); !ok {
+		t.Fatal("the view closes the host volume")
+	}
+
 	// Refuse to delete the host volume and leave it open on close.
 	if err := view.Delete(); !errors.Is(err, volume_scoped.ErrRefused) {
 		t.Fatalf("Delete: %v", err)

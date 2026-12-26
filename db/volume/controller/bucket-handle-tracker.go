@@ -6,13 +6,12 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/s4wave/spacewave/db/bucket"
-	"github.com/s4wave/spacewave/db/volume"
 )
 
 // bucketHandleTracker publishes the current resolution of one bucket.
 type bucketHandleTracker struct {
-	// waitVolume waits for the backing volume.
-	waitVolume func(context.Context) (volume.Volume, error)
+	// waitVolume waits for the backing volume and its close holds.
+	waitVolume func(context.Context) (*volumeCtxPair, error)
 	// restart repeats bucket resolution through the reference registry.
 	restart func()
 	// bucketID identifies the tracked bucket.
@@ -36,13 +35,13 @@ func (b *bucketHandleTracker) execute(ctx context.Context) (exErr error) {
 	}()
 
 	// Resolve the backing volume and its current bucket configuration.
-	vol, err := b.waitVolume(ctx)
+	pair, err := b.waitVolume(ctx)
 	if err != nil {
 		return err
 	}
 
 	// Load the bucket configuration before constructing its handle.
-	bc, err := vol.GetBucketConfig(ctx, b.bucketID)
+	bc, err := pair.vol.GetBucketConfig(ctx, b.bucketID)
 	if err != nil {
 		return err
 	}
@@ -51,7 +50,8 @@ func (b *bucketHandleTracker) execute(ctx context.Context) (exErr error) {
 	// independently of later updates.
 	b.handleCtr.SetValue(&bucketHandle{
 		bucketID:   b.bucketID,
-		v:          vol,
+		v:          pair.vol,
+		holds:      pair.holds,
 		bucketConf: bc,
 	})
 	return nil

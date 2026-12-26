@@ -109,9 +109,15 @@ func (b *StoreRW) HoldCompleteRoots(ctx context.Context, refs []*BlockRef) ([]bo
 	return HoldCompleteRoots(ctx, b.StoreOps, refs)
 }
 
+// HoldClose holds the close of the volume behind the write handle.
+func (b *StoreRW) HoldClose() (<-chan struct{}, func(), error) {
+	return HoldClose(b.StoreOps)
+}
+
 // _ is a type assertion
 var (
 	_ StoreOps                   = (*StoreRW)(nil)
+	_ CloseHolder                = (*StoreRW)(nil)
 	_ DecodedBlockCacheFreshener = (*StoreRW)(nil)
 	_ RootProofs                 = (*StoreRW)(nil)
 )

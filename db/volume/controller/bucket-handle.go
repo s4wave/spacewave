@@ -20,6 +20,9 @@ type bucketHandle struct {
 	err error
 	// v provides the backing volume.
 	v volume.Volume
+	// holds delays the close of v, or is nil when its controller closes no
+	// storage.
+	holds *closeHolds
 	// bucketConf retains the resolved bucket configuration.
 	bucketConf *bucket.Config
 	// readOps confines block operations to an existing read snapshot when set.
@@ -418,8 +421,21 @@ func (b *bucketHandle) Sync(ctx context.Context) (bool, error) {
 	return b.v.Sync(ctx)
 }
 
+// HoldClose keeps the volume open until release.
+func (b *bucketHandle) HoldClose() (<-chan struct{}, func(), error) {
+	// Reject a failed bucket, which has no volume to hold.
+	if b.err != nil {
+		return nil, nil, b.err
+	}
+	if b.holds == nil {
+		return nil, func() {}, nil
+	}
+	return b.holds.hold()
+}
+
 // _ asserts the bucket contracts.
 var (
 	_ bucket.Bucket       = (*bucketHandle)(nil)
 	_ bucket.BucketHandle = (*bucketHandle)(nil)
+	_ block.CloseHolder   = (*bucketHandle)(nil)
 )
