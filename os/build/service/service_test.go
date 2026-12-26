@@ -525,7 +525,7 @@ func TestToolRootHostFallbackForbidden(t *testing.T) {
 // drainWatchToTerminal opens WatchBuildRun and reads snapshots until a terminal
 // phase arrives or ctx expires.
 func drainWatchToTerminal(
-	t *testing.T,
+	t testing.TB,
 	ctx context.Context,
 	client os_build_service.SRPCOSBuildServiceClient,
 	req *os_build_service.WatchBuildRunRequest,

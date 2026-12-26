@@ -87,6 +87,7 @@ type Service struct {
 	runs          map[string]*managedRun
 	activeOps     map[string]struct{}
 	verifiedCache map[string]verifiedPackageCacheEntry
+	browseCache   map[string]*cachedBrowseSpace
 	bgCtx         context.Context
 	bgCancel      context.CancelFunc
 	opCtx         context.Context
@@ -157,6 +158,7 @@ func NewService(opts Options) *Service {
 		runs:                      make(map[string]*managedRun),
 		activeOps:                 make(map[string]struct{}),
 		verifiedCache:             make(map[string]verifiedPackageCacheEntry),
+		browseCache:               make(map[string]*cachedBrowseSpace),
 		bgCtx:                     bgCtx,
 		bgCancel:                  bgCancel,
 		opCtx:                     opCtx,
@@ -185,6 +187,7 @@ func (s *Service) Close() {
 	for _, r := range runs {
 		r.releaseRunSpace()
 	}
+	s.closeBrowseCache()
 	s.bgCancel()
 }
 

@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/pkg/errors"
@@ -22,8 +23,11 @@ import (
 const (
 	// defaultReadRunFileMaxBytes is the default bounded slice size (64 KiB).
 	defaultReadRunFileMaxBytes = 64 * 1024
-	// maxReadRunFileBytes caps a single ReadRunFile response at 256 KiB.
-	maxReadRunFileBytes = 256 * 1024
+	// maxReadRunFileBytes caps a single ReadRunFile response at 1 MiB.
+	maxReadRunFileBytes = 1024 * 1024
+	// maxBrowseSpaceCacheEntries bounds how many terminal read-only child Spaces
+	// remain mounted for sequential or pipelined ReadRunFile streaming.
+	maxBrowseSpaceCacheEntries = 4
 )
 
 // BrowseRunTree lists sorted directory entries inside a verified child-Space
@@ -221,7 +225,8 @@ func (s *Service) ReadRunFile(
 		}
 
 		// Read up to maxBytes and compute SHA-256 when the entire file fit.
-		buf := make([]byte, maxBytes)
+		readLen := min(int64(maxBytes), totalSize-int64(offset)) //nolint:gosec // bounded by totalSize
+		buf := make([]byte, readLen)
 		n, rerr := io.ReadFull(fh, buf)
 		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
 			return rerr
@@ -254,6 +259,133 @@ func (s *Service) ReadRunFile(
 // and resolves either an explicitly requested root_ref (verified to belong to
 // this run's task inputs, outputs, or artifacts) or a (step_name, artifact_name)
 // pair.
+// cachedBrowseSpace keeps one verified terminal child Space mounted across
+// sequential or pipelined ReadRunFile chunks, ref-counted for safe concurrent use.
+type cachedBrowseSpace struct {
+	key      string
+	childWS  world.WorldState
+	plan     *os_build.Plan
+	snap     *os_build.RunSnapshot
+	release  func()
+	refs     int
+	evicted  bool
+	lastUsed time.Time
+}
+
+// acquireCachedBrowseSpace returns an active ref-counted cached browse entry
+// for (runID, childSpaceID) when present.
+func (s *Service) acquireCachedBrowseSpace(runID, childSpaceID string) (*cachedBrowseSpace, func()) {
+	// Look up the cached entry and increment its active reader count.
+	key := strings.TrimSpace(runID) + "\x00" + strings.TrimSpace(childSpaceID)
+	s.mu.Lock()
+	entry := s.browseCache[key]
+	if entry == nil {
+		s.mu.Unlock()
+		return nil, nil
+	}
+	entry.refs++
+	entry.lastUsed = s.nowFn()
+	s.mu.Unlock()
+	return entry, func() { s.releaseBrowseSpaceEntry(entry) }
+}
+
+// releaseBrowseSpaceEntry decrements entry's ref count and releases its mount
+// once it has been evicted and no readers remain.
+func (s *Service) releaseBrowseSpaceEntry(entry *cachedBrowseSpace) {
+	// Decrement the active reader count and release an evicted mount when idle.
+	var toRelease func()
+	s.mu.Lock()
+	entry.refs--
+	if entry.evicted && entry.refs == 0 {
+		toRelease = entry.release
+		entry.release = nil
+	}
+	s.mu.Unlock()
+	if toRelease != nil {
+		toRelease()
+	}
+}
+
+// storeCachedBrowseSpace inserts a verified terminal child Space into browseCache,
+// returning a ref-counted release closure for the current caller and evicting
+// the least-recently-used entry if the cache exceeds maxBrowseSpaceCacheEntries.
+func (s *Service) storeCachedBrowseSpace(
+	runID string,
+	childSpaceID string,
+	childWS world.WorldState,
+	plan *os_build.Plan,
+	snap *os_build.RunSnapshot,
+	release func(),
+) func() {
+	// Install the entry or discard the duplicate mount if another caller raced us.
+	key := strings.TrimSpace(runID) + "\x00" + strings.TrimSpace(childSpaceID)
+	var evictReleases []func()
+	s.mu.Lock()
+	if existing := s.browseCache[key]; existing != nil {
+		s.mu.Unlock()
+		return release
+	}
+	entry := &cachedBrowseSpace{
+		key:      key,
+		childWS:  childWS,
+		plan:     plan,
+		snap:     snap,
+		release:  release,
+		refs:     1,
+		lastUsed: s.nowFn(),
+	}
+	s.browseCache[key] = entry
+
+	// Evict the oldest entry when the bounded cache limit is exceeded.
+	for len(s.browseCache) > maxBrowseSpaceCacheEntries {
+		var oldestKey string
+		var oldest *cachedBrowseSpace
+		for k, cand := range s.browseCache {
+			if k == key {
+				continue
+			}
+			if oldest == nil || cand.lastUsed.Before(oldest.lastUsed) {
+				oldestKey = k
+				oldest = cand
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		delete(s.browseCache, oldestKey)
+		oldest.evicted = true
+		if oldest.refs == 0 && oldest.release != nil {
+			evictReleases = append(evictReleases, oldest.release)
+			oldest.release = nil
+		}
+	}
+	s.mu.Unlock()
+	for _, fn := range evictReleases {
+		fn()
+	}
+	return func() { s.releaseBrowseSpaceEntry(entry) }
+}
+
+// closeBrowseCache evicts every cached browse child Space and releases mounts
+// with zero active readers.
+func (s *Service) closeBrowseCache() {
+	// Evict every cached mount and collect idle release hooks under lock.
+	var toRelease []func()
+	s.mu.Lock()
+	for k, entry := range s.browseCache {
+		delete(s.browseCache, k)
+		entry.evicted = true
+		if entry.refs == 0 && entry.release != nil {
+			toRelease = append(toRelease, entry.release)
+			entry.release = nil
+		}
+	}
+	s.mu.Unlock()
+	for _, fn := range toRelease {
+		fn()
+	}
+}
+
 func (s *Service) resolveRunTreeRoot(
 	ctx context.Context,
 	runID string,
@@ -262,25 +394,43 @@ func (s *Service) resolveRunTreeRoot(
 	stepName string,
 	artifactName string,
 ) (world.WorldState, *block.BlockRef, bool, func(), error) {
-	// Open child Space World and inspect the run state.
-	childWS, plan, rec, release, err := s.resolveChildWorldAndPlan(ctx, runID, childSpaceID)
-	if err != nil {
-		return nil, nil, false, nil, err
-	}
-	var rawSnap *os_build.RunSnapshot
-	if run, ok := s.getRun(runID); ok {
-		rawSnap = run.rawSnapshot()
-	}
-	if rawSnap == nil {
-		rawSnap, err = os_build.InspectRun(ctx, childWS, plan)
+	// Reuse an already-mounted verified terminal child Space when available.
+	var (
+		childWS world.WorldState
+		plan    *os_build.Plan
+		rawSnap *os_build.RunSnapshot
+		release func()
+	)
+	if cached, rel := s.acquireCachedBrowseSpace(runID, childSpaceID); cached != nil {
+		childWS = cached.childWS
+		plan = cached.plan
+		rawSnap = cached.snap
+		release = rel
+	} else {
+		// Open child Space World and inspect the run state.
+		var rec *BuildRunRecord
+		var err error
+		childWS, plan, rec, release, err = s.resolveChildWorldAndPlan(ctx, runID, childSpaceID)
 		if err != nil {
-			release()
 			return nil, nil, false, nil, err
 		}
-		applyPersistedRunRecordState(rawSnap, rec, true)
-		if attachErr := attachPersistedHandoffOutputs(ctx, childWS, rawSnap, rec); attachErr != nil {
-			release()
-			return nil, nil, false, nil, attachErr
+		if run, ok := s.getRun(runID); ok {
+			rawSnap = run.rawSnapshot()
+		}
+		if rawSnap == nil {
+			rawSnap, err = os_build.InspectRun(ctx, childWS, plan)
+			if err != nil {
+				release()
+				return nil, nil, false, nil, err
+			}
+			applyPersistedRunRecordState(rawSnap, rec, true)
+			if attachErr := attachPersistedHandoffOutputs(ctx, childWS, rawSnap, rec); attachErr != nil {
+				release()
+				return nil, nil, false, nil, attachErr
+			}
+			if rawSnap.Phase.IsTerminal() && rec != nil {
+				release = s.storeCachedBrowseSpace(runID, childSpaceID, childWS, plan, rawSnap, release)
+			}
 		}
 	}
 	verified := rawSnap.Phase == os_build.PhaseSucceeded && rawSnap.OutputsVerified

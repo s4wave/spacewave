@@ -200,7 +200,7 @@ func (r *scriptedRuntime) Reconcile(_ context.Context, id *forge_runtime.Backend
 // serviceHarness bundles a real Spacewave provider_local account, mounted
 // parent Space, authenticated SpaceResource mux, and OSBuildService client.
 type serviceHarness struct {
-	t            *testing.T
+	t            testing.TB
 	ctx          context.Context
 	tb           *testbed.Testbed
 	parentSpace  space.SpaceSharedObjectBody
@@ -219,7 +219,7 @@ type serviceHarness struct {
 // creates and mounts a real parent Space, registers OSBuildService on its
 // SpaceResource mux, and returns a StarPC client talking over that mux.
 func newServiceHarness(
-	t *testing.T,
+	t testing.TB,
 	runtime *scriptedRuntime,
 	showInfoEval os_build_service.ShowInfoEvaluator,
 	readOnly bool,
@@ -337,7 +337,7 @@ func newServiceHarness(
 }
 
 // makeTestToolRoot creates a small isolated directory with a verified SHA-256 digest.
-func makeTestToolRoot(t *testing.T) *os_build.ToolRoot {
+func makeTestToolRoot(t testing.TB) *os_build.ToolRoot {
 	// Populate an isolated temp tool root directory and compute its canonical digest.
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "toolroot")
