@@ -6128,7 +6128,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "246cebb01f6e237825465743e92910c1ac9506dda04df2ec43044bf42ef7f08a",
+          "hash": "6dff86925d380f72578fee058623546be72ce574bb47ca84827752242172282f",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",
