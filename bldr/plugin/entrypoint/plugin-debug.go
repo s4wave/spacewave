@@ -4,11 +4,11 @@ package plugin_entrypoint
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
@@ -22,10 +22,11 @@ import (
 // installation).
 // The instance key is empty for a shared plugin.
 func pluginIdentityText(info *bldr_plugin.PluginStartInfo) string {
-	return fmt.Sprintf(
-		"pid=%d\nplugin-id=%s\ninstance-key=%s\ninstance-id=%s\nmanifest-root=%s\n",
-		os.Getpid(), info.GetPluginId(), info.GetInstanceKey(), info.GetInstanceId(), info.GetManifestRoot(),
-	)
+	return "pid=" + strconv.Itoa(os.Getpid()) +
+		"\nplugin-id=" + info.GetPluginId() +
+		"\ninstance-key=" + info.GetInstanceKey() +
+		"\ninstance-id=" + info.GetInstanceId() +
+		"\nmanifest-root=" + info.GetManifestRoot() + "\n"
 }
 
 // servePluginDebug serves pprof and the process identity on the plugin's debug
