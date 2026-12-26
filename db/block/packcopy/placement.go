@@ -41,7 +41,10 @@ var minPlaceBytes = 16 << 20
 // proof not yet released, and no reads or writes. Waiting and riding blocks
 // are bounded by limit bytes: past it the waiting blocks are placed out of
 // order, which costs locality only, since proofs still wait for the lowest
-// unplaced sequence.
+// unplaced sequence. A spill places blocks but does not move that sequence, so
+// a batched walk then reads its remote misses before it pops more. Otherwise
+// the slots, proofs and nodes behind one missing block would grow with the
+// graph.
 //
 // Releasing a proof as soon as it is made would commit it with a block under it
 // still waiting for its place; TestCopyPlacementFailAndSpill and the proof
@@ -58,6 +61,9 @@ type placeOrder struct {
 	bytes int
 	// limit bounds bytes.
 	limit int
+	// spilled is set when blocks were placed ahead of an unread one, until a
+	// batched walk has read its remote misses.
+	spilled bool
 	// proofs holds the proofs not yet released, oldest first.
 	proofs []heldProof
 	// rides holds the finished nodes that may still ride, oldest first,
@@ -210,6 +216,7 @@ func (c *copier) releaseProofs() {
 func (c *copier) spill() {
 	// Place the waiting blocks in sequence order.
 	o := &c.order
+	o.spilled = true
 	seqs := make([]uint64, 0, len(o.slots))
 	for seq, slot := range o.slots {
 		if slot.entry != nil && !slot.placed {
@@ -242,8 +249,8 @@ func (c *copier) finishRide(n *node) {
 }
 
 // placeFull reports whether the blocks waiting for an earlier read reached
-// the limit, so a batched walk with remote misses pending reads them before
-// popping more.
+// the limit, spilled or not, so a batched walk with remote misses pending reads
+// them before popping more.
 func (c *copier) placeFull() bool {
-	return c.order.bytes >= c.order.limit
+	return c.order.spilled || c.order.bytes >= c.order.limit
 }

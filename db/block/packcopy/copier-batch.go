@@ -72,6 +72,11 @@ func (c *copier) walkBatched(ctx context.Context) error {
 				}
 				break
 			}
+
+			// Forget a spill that no remote miss was waiting on.
+			if len(remotePending) == 0 {
+				c.order.spilled = false
+			}
 			take := min(len(c.queue), localBatchMax)
 			misses, err := c.tryLocalBatch(ctx, localSources, c.popBatch(take))
 			if err != nil {
@@ -88,6 +93,7 @@ func (c *copier) walkBatched(ctx context.Context) error {
 			return err
 		}
 		remotePending = remotePending[:0]
+		c.order.spilled = false
 	}
 }
 
