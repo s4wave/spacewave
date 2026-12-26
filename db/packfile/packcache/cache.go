@@ -130,9 +130,9 @@ func (c *Cache) settle(next state, err error) {
 // its read values forward, and waits for l to change otherwise.
 func (c *Cache) evict(ctx context.Context, l *packahead.Log) error {
 	for {
-		packs, changed := l.GetPacks()
-		if c.opts.LimitBytes > 0 && len(packs) != 0 && l.GetStats().LocalBytes > c.opts.LimitBytes {
-			n, err := l.EvictCarry(ctx, packs[0].Seq, packs[0].Size/2)
+		oldest, ok, localBytes, changed := l.OldestPack()
+		if c.opts.LimitBytes > 0 && ok && localBytes > c.opts.LimitBytes {
+			n, err := l.EvictCarry(ctx, oldest.Seq, oldest.Size/2)
 			if err != nil {
 				return err
 			}

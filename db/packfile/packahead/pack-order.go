@@ -94,6 +94,19 @@ func packInfo(p *pack) PackInfo {
 	return PackInfo{Seq: p.seq, ID: p.id, Path: p.path, Size: p.written, Blocks: p.blocks, BloomFilter: p.bloom, FirstAt: p.firstAt, Uploaded: p.uploaded}
 }
 
+// OldestPack returns the oldest finalized pack, the bytes of every local pack
+// and a channel closed when the Log next changes. ok is false without a
+// finalized pack.
+func (l *Log) OldestPack() (oldest PackInfo, ok bool, localBytes int64, changed <-chan struct{}) {
+	l.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		if front := l.finals.Front(); front != nil {
+			oldest, ok = packInfo(front.Value.(*pack)), true
+		}
+		localBytes, changed = l.localBytes+l.open.written, getWaitCh()
+	})
+	return oldest, ok, localBytes, changed
+}
+
 // GetPacks returns a consistent snapshot of the finalized packs, oldest first,
 // and a channel closed when the Log next changes.
 func (l *Log) GetPacks() ([]PackInfo, <-chan struct{}) {
