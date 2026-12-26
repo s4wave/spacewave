@@ -1,4 +1,4 @@
-//go:build !unix && !windows
+//go:build !unix && !js && !windows
 
 package space_world
 
