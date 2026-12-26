@@ -332,7 +332,6 @@ describe('SessionDetails', () => {
     fireEvent.change(screen.getByPlaceholderText('DELETE'), {
       target: { value: 'DELETE' },
     })
-    fireEvent.click(screen.getByText('Confirm'))
     fireEvent.click(screen.getByRole('button', { name: /^Delete (?!…)/ }))
   }
 

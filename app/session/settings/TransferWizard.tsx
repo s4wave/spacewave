@@ -572,7 +572,7 @@ function WizardAction({
         >
           {mode === TransferMode.TransferMode_MIRROR
             ? 'Copy Spaces'
-            : 'Move Spaces'}
+            : 'Move Spaces and delete account'}
         </DashboardButton>
       )
     case 'progress':

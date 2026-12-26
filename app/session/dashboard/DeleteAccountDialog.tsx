@@ -30,7 +30,7 @@ export interface DeleteAccountDialogProps {
 }
 
 // ConfirmStep is the step of the confirmation flow before the delete starts.
-type ConfirmStep = 'warning' | 'confirm' | 'final'
+type ConfirmStep = 'warning' | 'confirm'
 
 // DeleteState is the dialog's state machine:
 // confirming -> deleting -> deleted, or deleting -> failed -> deleting.
@@ -44,7 +44,6 @@ type DeleteEvent =
   | { type: 'reset' }
   | { type: 'review' }
   | { type: 'type'; value: string }
-  | { type: 'confirm' }
   | { type: 'back' }
   | { type: 'start' }
   | { type: 'succeed' }
@@ -70,17 +69,17 @@ function reduce(state: DeleteState, event: DeleteEvent): DeleteState {
     case 'type':
       if (state.phase !== 'confirming' || state.step !== 'confirm') return state
       return { ...state, typed: event.value }
-    case 'confirm':
-      if (state.phase !== 'confirming' || state.step !== 'confirm') return state
-      if (state.typed !== confirmPhrase) return state
-      return { ...state, step: 'final' }
     case 'back':
       if (state.phase !== 'confirming') return state
-      if (state.step === 'final') return { ...state, step: 'confirm' }
       return initialState
     case 'start':
       if (state.phase === 'failed') return { phase: 'deleting' }
-      if (state.phase !== 'confirming' || state.step !== 'final') return state
+      if (
+        state.phase !== 'confirming' ||
+        state.step !== 'confirm' ||
+        state.typed !== confirmPhrase
+      )
+        return state
       return { phase: 'deleting' }
     case 'succeed':
       return state.phase === 'deleting' ? { phase: 'deleted' } : state
@@ -244,31 +243,44 @@ function DeleteDialogBody({
       </DialogFooter>
     )
   }
-  if (state.phase === 'confirming' && state.step === 'confirm') {
-    return <TypeConfirmStep typed={state.typed} dispatch={dispatch} />
-  }
   return (
-    <FinalStep
+    <TypeConfirmStep
       isCloud={isCloud}
       accountName={accountName}
+      typed={state.phase === 'confirming' ? state.typed : confirmPhrase}
       busy={state.phase !== 'confirming'}
-      onBack={() => dispatch({ type: 'back' })}
+      dispatch={dispatch}
       onDelete={onDelete}
     />
   )
 }
 
-// TypeConfirmStep asks the person to type the confirmation phrase.
+// TypeConfirmStep asks the person to type the confirmation phrase and runs the
+// delete on the first press once it matches.
 function TypeConfirmStep({
+  isCloud,
+  accountName,
   typed,
+  busy,
   dispatch,
+  onDelete,
 }: {
+  isCloud: boolean
+  accountName: string
   typed: string
+  busy: boolean
   dispatch: (event: DeleteEvent) => void
+  onDelete: () => void
 }) {
   const matches = typed === confirmPhrase
+  const label = isCloud ? 'Continue to Delete Flow' : `Delete ${accountName}`
   return (
     <>
+      <p className="text-destructive text-sm">
+        {isCloud
+          ? 'Continue to the delete confirmation screen to send the email code and finalize the 24-hour delete countdown.'
+          : 'You cannot undo this.'}
+      </p>
       <TypedConfirmField
         label={
           <>
@@ -282,56 +294,13 @@ function TypeConfirmStep({
         value={typed}
         onChange={(value) => dispatch({ type: 'type', value })}
         placeholder={confirmPhrase}
-        canSubmit={matches}
-        onSubmit={() => dispatch({ type: 'confirm' })}
+        canSubmit={matches && !busy}
+        onSubmit={onDelete}
       />
       <DialogFooter>
         <button
           type="button"
           onClick={() => dispatch({ type: 'back' })}
-          className={quietButton}
-        >
-          Back
-        </button>
-        <button
-          type="button"
-          disabled={!matches}
-          onClick={() => dispatch({ type: 'confirm' })}
-          className={destructiveButton}
-        >
-          Confirm
-        </button>
-      </DialogFooter>
-    </>
-  )
-}
-
-// FinalStep starts the delete, and shows it running until the caller leaves.
-function FinalStep({
-  isCloud,
-  accountName,
-  busy,
-  onBack,
-  onDelete,
-}: {
-  isCloud: boolean
-  accountName: string
-  busy: boolean
-  onBack: () => void
-  onDelete: () => void
-}) {
-  const label = isCloud ? 'Continue to Delete Flow' : `Delete ${accountName}`
-  return (
-    <>
-      <p className="text-destructive text-sm">
-        {isCloud
-          ? 'Continue to the delete confirmation screen to send the email code and finalize the 24-hour delete countdown.'
-          : 'You cannot undo this.'}
-      </p>
-      <DialogFooter>
-        <button
-          type="button"
-          onClick={onBack}
           disabled={busy}
           className={quietButton}
         >
@@ -340,7 +309,7 @@ function FinalStep({
         <button
           type="button"
           onClick={onDelete}
-          disabled={busy}
+          disabled={!matches || busy}
           className={destructiveStrongButton}
         >
           {busy ? 'Deleting…' : label}

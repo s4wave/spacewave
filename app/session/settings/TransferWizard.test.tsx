@@ -101,7 +101,9 @@ describe('TransferWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     // Merge moves every Space: button is enabled and omits spaceIds.
-    const moveBtn = await screen.findByRole('button', { name: /Move Spaces/ })
+    const moveBtn = await screen.findByRole('button', {
+      name: /Move Spaces and delete account/,
+    })
     expect((moveBtn as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(moveBtn)
 

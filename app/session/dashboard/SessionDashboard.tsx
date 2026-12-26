@@ -1105,16 +1105,18 @@ function useHiddenSpaces() {
         ...list.querySelectorAll('[cmdk-item][data-value^="space-"]'),
       ].at(-1)
       const bottom = last
-        ? last.getBoundingClientRect().bottom -
-          list.getBoundingClientRect().top +
-          list.scrollTop
+        ? last.getBoundingClientRect().bottom - list.getBoundingClientRect().top
         : 0
       setHidden(bottom > room + 1)
     }
     const observer = new ResizeObserver(measure)
     observer.observe(list)
     for (const child of list.children) observer.observe(child)
-    return () => observer.disconnect()
+    list.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      list.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
   }, [list])
   return [setList, cueRef, hidden] as const
 }

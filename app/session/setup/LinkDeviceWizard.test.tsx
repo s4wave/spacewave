@@ -113,7 +113,7 @@ describe('LinkDeviceWizard', () => {
     render(<LinkDeviceWizard />)
 
     expect(screen.getByText('Generate code for another device')).toBeDefined()
-    expect(screen.getByText('Enter a code from another device')).toBeDefined()
+    expect(screen.getByText('Enter a device pairing code')).toBeDefined()
     expect(screen.getByText('Show QR code')).toBeDefined()
     expect(screen.getByText('Scan QR code')).toBeDefined()
   })
@@ -140,7 +140,7 @@ describe('LinkDeviceWizard', () => {
   it('gives the pairing-code entry screen a descriptive heading', () => {
     render(<LinkDeviceWizard />)
 
-    fireEvent.click(screen.getByText('Enter a code from another device'))
+    fireEvent.click(screen.getByText('Enter a device pairing code'))
 
     expect(
       screen.getByRole('heading', { name: 'Pair another device' }),
@@ -160,7 +160,7 @@ describe('LinkDeviceWizard', () => {
     mockUseResourceValue.mockReturnValue(session)
 
     render(<LinkDeviceWizard />)
-    fireEvent.click(screen.getByText('Enter a code from another device'))
+    fireEvent.click(screen.getByText('Enter a device pairing code'))
     fireEvent.change(screen.getByPlaceholderText('XXXX XXXX'), {
       target: { value: 'ABCD1234' },
     })

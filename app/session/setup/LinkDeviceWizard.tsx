@@ -368,7 +368,7 @@ function ChooseStep({
       <OptionGroup label="On your other device">
         <ChooseOption
           icon={LuKeyboard}
-          label="Enter a code from another device"
+          label="Enter a device pairing code"
           description="Type a code shown on your other device"
           onClick={onEnterCode}
         />

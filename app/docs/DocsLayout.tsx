@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LuMenu, LuX } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LegalFooter } from '@s4wave/app/landing/LegalFooter.js'
@@ -96,7 +96,12 @@ export function DocsLayout({
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(
     null,
   )
+  const mainRef = useRef<HTMLElement>(null)
   const maxWidth = contentWidth === 'wide' ? 'max-w-5xl' : 'max-w-2xl'
+
+  useEffect(() => {
+    mainRef.current?.scrollTo?.(0, 0)
+  }, [currentSlug])
 
   return (
     <div
@@ -120,7 +125,10 @@ export function DocsLayout({
         {/* Content. overflow-x-hidden keeps the scroll region from ever
             scrolling sideways: wide prose scrolls inside its own bounded box
             and the shell never gains a horizontal scrollbar. */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <main
+          ref={mainRef}
+          className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+        >
           <div
             className={cn(
               'mx-auto w-full flex-1 px-5 pt-6 pb-20 @2xl:px-8 @2xl:pt-10',
