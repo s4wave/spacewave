@@ -22,7 +22,6 @@ package volume
 
 import (
 	"context"
-	"strings"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
@@ -167,10 +166,7 @@ func WaitDurable(ctx context.Context, vol Volume) error {
 //
 // storeTypeID should be like "hydra/volume/kvtxinmem".
 func NewVolumeID(storeTypeID string, peerID peer.ID) string {
-	return strings.Join([]string{
-		storeTypeID,
-		peerID.String(),
-	}, "/")
+	return storeTypeID + "/" + peerID.String()
 }
 
 // Controller is a volume controller.
