@@ -140,7 +140,7 @@ function TransferCheck({
   return (
     <SettingsPage
       icon={<LuMoveRight />}
-      title="Transfer sessions"
+      title="Transfer Spaces"
       onBack={() => navigate({ path: '../../' })}
     >
       {error ? (
@@ -303,7 +303,8 @@ function TransferWizardSteps({
         sourceSessionIndex: sourceIdx,
         targetSessionIndex: targetIdx,
         mode,
-        spaceIds: [...selectedSpaces],
+        spaceIds:
+          mode === TransferMode.TransferMode_MIRROR ? [...selectedSpaces] : [],
       })
       setTransferStarted(true)
       setStep('progress')
@@ -369,7 +370,11 @@ function TransferWizardSteps({
                 targetIdx != null &&
                 sourceIdx !== targetIdx
               }
-              hasSelection={selectedSpaces.size > 0}
+              hasSelection={
+                mode === TransferMode.TransferMode_MIRROR
+                  ? selectedSpaces.size > 0
+                  : spaces.length > 0
+              }
               mode={mode}
               targetName={targetName}
               onNext={() => setStep('inventory')}

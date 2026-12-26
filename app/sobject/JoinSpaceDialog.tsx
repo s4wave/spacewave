@@ -609,20 +609,19 @@ async function resolveInvite(
   input: string,
   isCloud: boolean,
 ): Promise<SOInviteMessage> {
-  let encoded: string | undefined
-  if (input.startsWith('http')) {
-    const url = new URL(input)
-    const path = url.hash ? url.hash.slice(1) : url.pathname
-    const segments = path.split('/')
-    encoded = segments[segments.length - 1]
-  } else if (input.startsWith(BEARER_INVITE_PREFIX)) {
-    encoded = input.slice(BEARER_INVITE_PREFIX.length)
-  }
-
-  if (encoded !== undefined) {
-    // A cut-off or mistyped link fails in the decoder, whose own words name
-    // bytes and field numbers.
+  if (input.startsWith('http') || input.startsWith(BEARER_INVITE_PREFIX)) {
+    // A cut-off or mistyped link fails in URL parsing or the decoder, whose
+    // own words name bytes and field numbers.
     try {
+      let encoded: string
+      if (input.startsWith('http')) {
+        const url = new URL(input)
+        const path = url.hash ? url.hash.slice(1) : url.pathname
+        const segments = path.split('/')
+        encoded = segments[segments.length - 1] ?? ''
+      } else {
+        encoded = input.slice(BEARER_INVITE_PREFIX.length)
+      }
       if (!encoded) throw new Error('empty invite')
       return SOInviteMessage.fromBinary(base58Decode(encoded))
     } catch {

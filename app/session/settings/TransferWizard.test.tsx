@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const getTransferStatus = vi.hoisted(() => vi.fn())
 const startTransfer = vi.hoisted(() => vi.fn())
-const session = vi.hoisted(() => ({ getTransferStatus, startTransfer }))
+const getTransferInventory = vi.hoisted(() => vi.fn())
+const sessionList = vi.hoisted(() => ({ sessions: [] as object[] }))
+const session = vi.hoisted(() => ({
+  getTransferStatus,
+  startTransfer,
+  getTransferInventory,
+}))
 
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   RootContext: { useContext: () => ({ value: null }) },
@@ -17,7 +23,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   useStreamingResource: () => ({ value: null }),
 }))
 vi.mock('@s4wave/app/hooks/useSessionList.js', () => ({
-  useSessionList: () => ({ value: { sessions: [] } }),
+  useSessionList: () => ({ value: sessionList }),
 }))
 vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => vi.fn(),
@@ -61,5 +67,53 @@ describe('TransferWizard', () => {
 
     expect(await screen.findByText(/session 2 is gone/)).toBeDefined()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDefined()
+  })
+
+  it('moves all Spaces with empty spaceIds after unchecking in Copy and switching to Merge', async () => {
+    sessionList.sessions = [
+      { sessionIndex: 1, name: 'Target', unlocked: true },
+      { sessionIndex: 2, name: 'Source', unlocked: true },
+    ]
+    getTransferStatus.mockResolvedValueOnce({})
+    getTransferInventory.mockResolvedValue({
+      spaces: [
+        {
+          entry: {
+            displayName: 'Work',
+            ref: { providerResourceRef: { id: 'sp-1' } },
+          },
+        },
+      ],
+    })
+    startTransfer.mockResolvedValueOnce({})
+    render(<TransferWizard />)
+
+    // Choose Source account in Copy mode and proceed to inventory.
+    fireEvent.click(
+      (await screen.findAllByRole('radio', { name: /Account 2/ }))[0],
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    // Uncheck the only Space in Copy mode, then go back and switch to Merge.
+    fireEvent.click(await screen.findByRole('button', { name: 'sp-1' }))
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    fireEvent.click(screen.getByText('Merge'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    // Merge moves every Space: button is enabled and omits spaceIds.
+    const moveBtn = await screen.findByRole('button', { name: /Move Spaces/ })
+    expect((moveBtn as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(moveBtn)
+
+    await vi.waitFor(() => {
+      expect(startTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceSessionIndex: 2,
+          targetSessionIndex: 1,
+          spaceIds: [],
+        }),
+      )
+    })
+    sessionList.sessions = []
   })
 })

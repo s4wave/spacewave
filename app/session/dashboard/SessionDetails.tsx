@@ -122,6 +122,7 @@ interface SessionLogoutOptions {
   peerId: string
   root: Root | null | undefined
   sessionIdx: number | null
+  onLeave: () => void
 }
 
 // useSessionLogout revokes the cloud session, deletes the local session, and
@@ -131,6 +132,7 @@ function useSessionLogout({
   peerId,
   root,
   sessionIdx,
+  onLeave,
 }: SessionLogoutOptions) {
   const navigate = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false)
@@ -143,6 +145,7 @@ function useSessionLogout({
     if (root && sessionIdx != null) {
       await root.deleteSession(sessionIdx).catch(() => {})
     }
+    onLeave()
     navigate({ path: '/sessions' })
   }
 
@@ -233,7 +236,18 @@ export function SessionDetails({
   const sessionsResource = useSessionList()
   const showTransfer = (sessionsResource.value?.sessions?.length ?? 0) > 1
 
-  const logout = useSessionLogout({ account, peerId, root, sessionIdx })
+  const handleCloseDetails = () => {
+    setDetailsPath('/')
+    onCloseClick?.()
+  }
+
+  const logout = useSessionLogout({
+    account,
+    peerId,
+    root,
+    sessionIdx,
+    onLeave: handleCloseDetails,
+  })
   const { locking, lock } = useSessionLock(session, sessionIdx, isPinMode)
 
   useEffect(() => {
@@ -241,11 +255,6 @@ export function SessionDetails({
       setDetailsPath('/')
     }
   }, [setDetailsPath])
-
-  const handleCloseDetails = () => {
-    setDetailsPath('/')
-    onCloseClick?.()
-  }
 
   const handleLocalDataDeleted = () => {
     toast.success('Account deleted')
