@@ -23,6 +23,7 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
+	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	core_session "github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
@@ -153,6 +154,10 @@ type deviceStatusOutput struct {
 	// SessionState is whether the session list holds the session the setup
 	// opened, empty before the setup opens one.
 	SessionState string `json:"sessionState,omitempty"`
+	// HostReclaimState is the derived local host reclaim state (available, free, stopping, or damaged).
+	HostReclaimState string `json:"hostReclaimState,omitempty"`
+	// HostReclaimHoldID is the active local host reclaim hold identifier, when held.
+	HostReclaimHoldID string `json:"hostReclaimHoldId,omitempty"`
 	// SessionIndex is the index the session list holds the session at now.
 	SessionIndex uint32 `json:"sessionIndex,omitempty"`
 	// SessionPeerID is the peer ID the Device session runs as.
@@ -274,6 +279,8 @@ func newDeviceCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			newDeviceBridgeCommand(),
 			newDeviceCatalogCommand(),
 			newDeviceStatusCommand(),
+			newDeviceReclaimCommand(),
+			newDeviceReleaseCommand(),
 			newDeviceLsCommand(),
 			newDeviceShowCommand(),
 			newDeviceSSHCommand(),
@@ -533,6 +540,11 @@ func runDeviceStatus(c *cli.Context, statePath, outputFormat string) error {
 		return err
 	}
 	out := newDeviceStatusOutput(record, resolvedStatePath, sockPath)
+	hold := device_reclaim.ReadHold(device_reclaim.DefaultHoldPath())
+	out.HostReclaimState = hostReclaimSummaryState(hold, device_reclaim.ReclaimReport{})
+	if hold.Held {
+		out.HostReclaimHoldID = hold.HoldID
+	}
 
 	// Report whether the session list still holds the session setup opened.
 	if _, ok := record.openedSession(); ok {
@@ -1552,6 +1564,10 @@ func marshalDeviceStatusOutput(out deviceStatusOutput) []byte {
 	setDeviceJSONString(&arena, obj, "peerId", out.PeerID)
 	setDeviceJSONString(&arena, obj, "label", out.Label)
 
+	// Record the local host reclaim state when present.
+	setDeviceJSONString(&arena, obj, "hostReclaimState", out.HostReclaimState)
+	setDeviceJSONString(&arena, obj, "hostReclaimHoldId", out.HostReclaimHoldID)
+
 	// Record the requested role and the completion.
 	setDeviceJSONString(&arena, obj, "requestedRole", out.RequestedRole)
 	setDeviceJSONString(&arena, obj, "targetHint", out.TargetHint)
@@ -1673,6 +1689,12 @@ func writeDeviceStatusOutput(out deviceStatusOutput, outputFormat string) error 
 			{"Setup", formatDeviceStatusLabel(out.SetupState)},
 			{"State Path", out.StatePath},
 			{"Socket", out.Socket},
+		}
+		if out.HostReclaimState != "" {
+			fields = append(fields, [2]string{"Host Reclaim", formatDeviceStatusLabel(out.HostReclaimState)})
+		}
+		if out.HostReclaimHoldID != "" {
+			fields = append(fields, [2]string{"Reclaim Hold ID", out.HostReclaimHoldID})
 		}
 		if out.PeerID != "" {
 			fields = append(fields, [2]string{"Peer", out.PeerID})
