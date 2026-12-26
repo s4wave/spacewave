@@ -225,31 +225,69 @@ func TestServerRenameDirToSelfKeepsInodeAndChildren(t *testing.T) {
 // TestServerCloseDisarmsRootChangeCallback verifies that closing a Server
 // disarms the change callback registered on a borrowed root FSHandle so later
 // tree mutations do not advance the closed server epoch.
+// recordingChangeCursor wraps an FSCursor and records callbacks registered via AddChangeCb.
+type recordingChangeCursor struct {
+	unixfs.FSCursor
+	mtx sync.Mutex
+	cbs []unixfs.FSCursorChangeCb
+}
+
+// AddChangeCb stores cb so tests can invoke root change notifications directly.
+func (c *recordingChangeCursor) AddChangeCb(cb unixfs.FSCursorChangeCb) {
+	c.mtx.Lock()
+	c.cbs = append(c.cbs, cb)
+	c.mtx.Unlock()
+}
+
+// lastChangeCb returns the most recently registered callback, or nil when none was stored.
+func (c *recordingChangeCursor) lastChangeCb() unixfs.FSCursorChangeCb {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	if len(c.cbs) == 0 {
+		return nil
+	}
+	return c.cbs[len(c.cbs)-1]
+}
+
 func TestServerCloseDisarmsRootChangeCallback(t *testing.T) {
+	// Build a root handle backed by recordingChangeCursor so AddChangeCb retains callbacks.
 	ctx := t.Context()
-	root, err := unixfs.NewFSHandle(unixfs_billy.NewBillyFSCursor(osfs.New(t.TempDir()), ""))
+	cursor := &recordingChangeCursor{
+		FSCursor: unixfs_billy.NewBillyFSCursor(osfs.New(t.TempDir()), ""),
+	}
+	root, err := unixfs.NewFSHandle(cursor)
 	if err != nil {
 		t.Fatalf("NewFSHandle: %v", err)
 	}
 	defer root.Release()
 
-	// Arm the change callback via a lookup, then close the server.
+	// Arm the server via a lookup and confirm the stored change callback raises
+	// the epoch and stays subscribed while the server is open.
 	srv, err := NewServerFromHandle(root, 2)
 	if err != nil {
 		t.Fatalf("NewServerFromHandle: %v", err)
 	}
 	_ = srv.Handle(ctx, Request{ID: 1, Gen: srv.Generation(), Op: OpLookup, Inode: RootInode, Name: "missing"})
+	cb := cursor.lastChangeCb()
+	if cb == nil {
+		t.Fatal("expected server to register a root change callback")
+	}
 	before := srv.changes.current()
-	srv.Close()
+	if keep := cb(&unixfs.FSCursorChange{}); !keep {
+		t.Fatal("armed change callback returned false before Close")
+	}
+	afterLive := srv.changes.current()
+	if afterLive <= before {
+		t.Fatalf("armed change callback did not raise epoch: before=%d after=%d", before, afterLive)
+	}
 
-	// Mutate the borrowed root twice; the closed server epoch must stay unchanged.
-	if err := root.Mknod(ctx, true, []string{"after-1"}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now()); err != nil {
-		t.Fatalf("Mknod after-1: %v", err)
+	// Close the server and fire another change; the callback must unregister and
+	// leave the epoch unchanged.
+	srv.Close()
+	if keep := cb(&unixfs.FSCursorChange{}); keep {
+		t.Fatal("closed server change callback returned true; expected false")
 	}
-	if err := root.Mknod(ctx, true, []string{"after-2"}, unixfs.NewFSCursorNodeType_File(), 0o644, time.Now()); err != nil {
-		t.Fatalf("Mknod after-2: %v", err)
-	}
-	if after := srv.changes.current(); after != before {
-		t.Fatalf("closed server epoch changed from %d to %d", before, after)
+	if afterClose := srv.changes.current(); afterClose != afterLive {
+		t.Fatalf("closed server epoch changed from %d to %d", afterLive, afterClose)
 	}
 }
