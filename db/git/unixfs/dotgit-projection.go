@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	hydra_git "github.com/s4wave/spacewave/db/git"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
@@ -31,7 +32,7 @@ type dotGitProjection struct {
 	// tx reads and writes the repository.
 	tx hydra_git.Tx
 	// closed is set when the root cursor releases tx.
-	closed bool
+	closed atomic.Bool
 	// cache retains rendered content. Nil for a writable tree.
 	cache *dotGitContentCache
 }
@@ -44,7 +45,7 @@ func (p *dotGitProjection) withTx(cb func(tx hydra_git.Tx) error) error {
 	defer p.mtx.Unlock()
 
 	// Refuse a transaction the root cursor already released.
-	if p.closed {
+	if p.closed.Load() {
 		return unixfs_errors.ErrReleased
 	}
 	return cb(p.tx)
@@ -74,11 +75,17 @@ func (p *dotGitProjection) render(path string, renderFn func(tx hydra_git.Tx) ([
 	return content, err
 }
 
+// isClosed reports whether the root cursor has closed the shared projection.
+func (p *dotGitProjection) isClosed() bool {
+	return p.closed.Load()
+}
+
 // close waits for the active transaction call and rejects later calls.
 func (p *dotGitProjection) close() {
 	p.mtx.Lock()
 	defer p.mtx.Unlock()
-	p.closed, p.cache = true, nil
+	p.closed.Store(true)
+	p.cache = nil
 }
 
 // dotGitContentCache is an LRU cache of rendered file content by path.

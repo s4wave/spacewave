@@ -100,9 +100,9 @@ func (c *DotGitFSCursor) newChild(node *dotGitNode) *DotGitFSCursor {
 }
 
 func (c *DotGitFSCursor) attachChangeSource() {
-	// Skip a tree that never changes.
+	// Skip a tree that never changes or is already closed.
 	changeSource := c.projection.changeSource
-	if changeSource == nil {
+	if changeSource == nil || c.CheckReleased() {
 		return
 	}
 
@@ -120,9 +120,9 @@ func (c *DotGitFSCursor) attachChangeSource() {
 	}
 }
 
-// CheckReleased checks if the cursor is released.
+// CheckReleased checks if the cursor or its shared projection is released.
 func (c *DotGitFSCursor) CheckReleased() bool {
-	return c.isReleased.Load()
+	return c.isReleased.Load() || (c.projection != nil && c.projection.isClosed())
 }
 
 // GetProxyCursor returns nil, nil because repository layout nodes do not proxy.
