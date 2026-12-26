@@ -156,6 +156,30 @@ func testPubsubFloodsub(t *testing.T, churn bool) {
 			}
 		}
 
+		// Wait until the relay knows both endpoints' subscriptions. It forwards
+		// a publication only to the peers it knows, and nothing sends a missed
+		// one again.
+		relayed := false
+		for _, ctrl := range sim.GetPeerByID(p1.GetPeerID()).GetTestbed().Bus.GetControllers() {
+			pubCtrl, ok := ctrl.(pubsub.Controller)
+			if !ok {
+				continue
+			}
+			router, err := pubCtrl.GetPubSub(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, endpoint := range []*graph.Peer{p0, p2} {
+				if err := router.(*floodsub.FloodSub).WaitForPeerSubscription(ctx, channelID, endpoint.GetPeerID()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			relayed = true
+		}
+		if !relayed {
+			t.Fatal("missing pubsub controller on the relay")
+		}
+
 		// Verify payload order while timing each publication from send to receipt.
 		sequence := uint64(0)
 		testReplicate := func() time.Duration {
