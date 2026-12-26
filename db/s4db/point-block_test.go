@@ -57,3 +57,34 @@ func TestPointBlockReuse(t *testing.T) {
 		t.Fatalf("overwrote cached block with %q", shared)
 	}
 }
+
+// BenchmarkDataBlockFind measures point lookups inside a 16 KiB prefix-compressed
+// data block with realistic 64-byte keys sharing a common prefix.
+func BenchmarkDataBlockFind(b *testing.B) {
+	// Build a full data block with 256 sorted keys.
+	var bb blockBuilder
+	keys := make([][]byte, 256)
+	for i := range keys {
+		k := make([]byte, 64)
+		copy(k, "space/0123456789abcdef0123456789abcdef/objects/item-")
+		k[52] = byte('0' + (i/100)%10)
+		k[53] = byte('0' + (i/10)%10)
+		k[54] = byte('0' + i%10)
+		keys[i] = k
+		bb.add(k, value{kind: valueInline, inline: []byte("value-payload-0123456789")})
+	}
+	blk, err := decodeBlock(bb.finish())
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	// Benchmark point lookups across all keys in the block.
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		if _, ok := blk.find(keys[i&(len(keys)-1)]); !ok {
+			b.Fatal("key not found")
+		}
+		i++
+	}
+}

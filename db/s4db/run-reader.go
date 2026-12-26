@@ -673,12 +673,12 @@ func (it *runIter) decode() bool {
 // the next block's first key when this block holds none.
 func (it *runIter) seekBlock(k []byte) {
 	// Restart decoding at the restart point.
-	off, keys, ok := it.data.restart(k, it.keys[:0])
+	off, ok := it.data.restart(k)
 	if !ok {
 		it.err = errors.Wrap(ErrCorrupt, "block restart")
 		return
 	}
-	it.entries, it.keys, it.more = it.entries[:0], keys[:0], off
+	it.entries, it.keys, it.more = it.entries[:0], it.keys[:0], off
 
 	// Decode up to the first key at or after k.
 	for it.decode() {

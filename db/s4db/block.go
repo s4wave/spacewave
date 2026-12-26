@@ -116,25 +116,39 @@ func (blk *dataBlock) decodeAt(off int, prev, keys []byte) (value, int, []byte, 
 	return v, len(blk.data) - len(d.b), keys, true
 }
 
+// restartKeyAt slices the unshared key at restart offset off directly from
+// blk.data without copying bytes or decoding the entry value.
+func (blk *dataBlock) restartKeyAt(off int) ([]byte, bool) {
+	// Check the offset and decode only the restart entry's key header.
+	if off < 0 || off > len(blk.data) {
+		return nil, false
+	}
+	d := decoder{b: blk.data[off:]}
+	shared, unshared := d.uvarint(), d.uvarint()
+	if d.err != nil || shared != 0 || unshared > uint64(len(d.b)) {
+		return nil, false
+	}
+	return d.b[:unshared], true
+}
+
 // restart returns the offset of the last restart point at or before key, or
-// the first restart point, decoding the restart keys into keys, which it
-// returns for reuse.
-func (blk *dataBlock) restart(key, keys []byte) (int, []byte, bool) {
+// the first restart point, reading restart keys directly from blk.data.
+func (blk *dataBlock) restart(key []byte) (int, bool) {
+	// Bisect the restart offsets using direct slices of blk.data.
 	lo, hi := 0, blk.restarts.len()
 	for lo+1 < hi {
 		m := int(uint(lo+hi) >> 1)
-		e, k, ok := blk.entryAt(blk.restarts.at(m), nil, keys[:0])
-		keys = k
+		rk, ok := blk.restartKeyAt(blk.restarts.at(m))
 		if !ok {
-			return 0, keys, false
+			return 0, false
 		}
-		if bytes.Compare(e.key, key) <= 0 {
+		if bytes.Compare(rk, key) <= 0 {
 			lo = m
 		} else {
 			hi = m
 		}
 	}
-	return blk.restarts.at(lo), keys, true
+	return blk.restarts.at(lo), true
 }
 
 // findKeyBuf is the key buffer find decodes into on the stack. A longer key
@@ -142,29 +156,35 @@ func (blk *dataBlock) restart(key, keys []byte) (int, []byte, bool) {
 const findKeyBuf = 256
 
 // find returns the value of key in the block, reporting whether the block
-// holds it. It decodes each key over the one before it in one buffer, so a
-// lookup allocates nothing: an entry's key shares a prefix with the previous
-// key and replaces only its tail.
+// holds it. It decodes each key in place by replacing only its unshared tail,
+// so a lookup allocates nothing and never copies the shared prefix over itself.
 func (blk *dataBlock) find(key []byte) (value, bool) {
 	// Start at the last restart point at or before key.
-	var buf [findKeyBuf]byte
-	off, keys, ok := blk.restart(key, buf[:0])
+	off, ok := blk.restart(key)
 	if !ok {
 		return value{}, false
 	}
 
-	// Walk forward to the first key at or after key, each decoded over the
-	// previous key.
-	prev := keys[:0]
+	// Walk forward to the first key at or after key, replacing only the
+	// unshared suffix in buf.
+	var buf [findKeyBuf]byte
+	prev := buf[:0]
 	for off < len(blk.data) {
-		v, next, k, ok := blk.decodeAt(off, prev, prev[:0])
-		if !ok {
+		d := decoder{b: blk.data[off:]}
+		shared, unshared := d.uvarint(), d.uvarint()
+		if d.err != nil || shared > uint64(len(prev)) || unshared > uint64(len(d.b)) {
 			return value{}, false
 		}
-		if c := bytes.Compare(k, key); c >= 0 {
+		prev = append(prev[:shared], d.b[:unshared]...)
+		d.b = d.b[unshared:]
+		v := d.decodeValue(d.kind())
+		if d.err != nil {
+			return value{}, false
+		}
+		if c := bytes.Compare(prev, key); c >= 0 {
 			return v, c == 0
 		}
-		prev, off = k, next
+		off = len(blk.data) - len(d.b)
 	}
 	return value{}, false
 }
