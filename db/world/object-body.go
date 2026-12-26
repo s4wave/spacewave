@@ -126,8 +126,10 @@ func (b *ObjectBody) keepDecoded(ctx context.Context, blk any) {
 // read at one World seqno. Results preserve the requested key order and
 // include one missing marker per key that does not exist. Every existing body
 // is whole: a body its page withholds is read alone through the object.
-// Returns ObjectBodiesBatchRevisionError when writes keep landing between
-// pages.
+// A live engine state, and a transaction or snapshot, is one pinned view, so
+// commits during the read do not affect it. Any other state may move between
+// pages: the read then starts over, and returns ObjectBodiesBatchRevisionError
+// once it has done so MaxObjectBodiesBatchRevisionRetries times.
 func GetObjectBodiesBatch(ctx context.Context, ws WorldState, keys []string) ([]*ObjectBody, error) {
 	// Collect pages from one World revision, pinning a single ReadView on a
 	// live engine state so concurrent commits do not restart multi-page reads.

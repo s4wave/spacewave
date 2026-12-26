@@ -747,6 +747,10 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	if err != nil || (unrefMore && c.unref.phase != unrefIdle) {
 		return unrefMore, err
 	}
+
+	// Try the flip. A proof that already failed reports its hold without
+	// taking the writer, except an owed recount, which the flip's transaction
+	// answers by returning the Volume to unadopted.
 	proof, err := c.readFlipProof(ctx)
 	if err != nil {
 		return false, err
@@ -1716,10 +1720,10 @@ func (c *Collector) frontProven(ctx context.Context, rec *Records, blocks block.
 // head means the free's position missed it, so the flip forgets the
 // position and the next free scans from the queue's head.
 //
-// Cost: in one transaction, once per collector pass until the flip, point
-// reads of the state, the recount mark, the run's completion entry, the
-// add revision and the pop mark. None of it grows with the deleted keys of
-// any kind.
+// Cost: in one transaction, once per collector pass whose snapshot proof holds
+// or finds a recount owed, and in no other pass, point reads of the state, the
+// recount mark, the run's completion entry, the add revision and the pop mark.
+// None of it grows with the deleted keys of any kind.
 func (c *Collector) flip(ctx context.Context, rec *Records, res *CollectResult, proof flipProof) error {
 	// Require an Open Volume the free may run in: adopted Grace ago, so a
 	// head a reader saw before the mark, which the walk does not seed, is
