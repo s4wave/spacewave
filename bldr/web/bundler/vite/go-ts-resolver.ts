@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, resolve } from 'path'
+import { dirname, isAbsolute, resolve, sep } from 'path'
 import { access } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { type Alias, type Plugin } from 'vite'
@@ -170,6 +170,14 @@ export function buildGoAliases(
   return aliases
 }
 
+// toModuleId spells an absolute path the way Vite spells module ids, with
+// forward slashes on every platform. A bundler module is its id: a second
+// spelling of one file loads that file as a second module, with its own React
+// contexts and other top-level state.
+function toModuleId(path: string): string {
+  return sep === '/' ? path : path.replaceAll(sep, '/')
+}
+
 /**
  * goTsResolver creates a Vite plugin that resolves @go/ paths that end in .js
  * to their .ts equivalents when the .ts file exists but the .js file doesn't.
@@ -236,7 +244,7 @@ export function goTsResolver(
         let cached = tsPathCache.get(tsPath)
         if (!cached) {
           cached = access(tsPath).then(
-            () => tsPath,
+            () => toModuleId(tsPath),
             () => null,
           )
           tsPathCache.set(tsPath, cached)

@@ -1,9 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import path, { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { build } from 'vite'
 import { buildGoAliases, goTsResolver } from './go-ts-resolver.js'
+
+// moduleId joins a path the way the resolver spells module ids, with forward
+// slashes on every platform.
+function moduleId(...parts: string[]): string {
+  return join(...parts).replaceAll(path.sep, '/')
+}
 
 describe('goTsResolver', () => {
   let tmpDir: string
@@ -48,8 +54,43 @@ describe('goTsResolver', () => {
     const resolveId = createPlugin()
     const result = await resolveId('@go/github.com/example/pkg/types.js')
     expect(result).toBe(
-      join(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
+      moduleId(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
     )
+  })
+
+  it('answers Windows imports with the slash-separated ids Vite uses', async () => {
+    // Vite resolves a package entry to D:/repo/web/router/router-context.ts. A
+    // relative import must name the same module, or the page gets two copies of
+    // it and a provider from one is invisible to a consumer of the other.
+    const native = 'D:\\repo\\web\\router\\router-context.ts'
+    vi.resetModules()
+    vi.doMock('path', () => ({ ...path.win32, default: path.win32 }))
+    vi.doMock('node:path', () => ({ ...path.win32, default: path.win32 }))
+    const access = async (file: string) => {
+      if (file !== native) throw new Error('no such file: ' + file)
+    }
+    vi.doMock('node:fs/promises', () => ({ access, default: { access } }))
+    try {
+      const { goTsResolver: windowsResolver } =
+        await import('./go-ts-resolver.js')
+      const resolveId = windowsResolver('D:\\repo').resolveId as (
+        source: string,
+        importer?: string,
+      ) => Promise<string | null>
+      for (const importer of [
+        'D:/repo/web/router/router.ts',
+        'D:\\repo\\web\\router\\router.ts',
+      ]) {
+        expect(await resolveId('./router-context.js', importer)).toBe(
+          'D:/repo/web/router/router-context.ts',
+        )
+      }
+    } finally {
+      vi.doUnmock('path')
+      vi.doUnmock('node:path')
+      vi.doUnmock('node:fs/promises')
+      vi.resetModules()
+    }
   })
 
   it('returns null for non-@go/ imports', async () => {
@@ -75,7 +116,7 @@ describe('goTsResolver', () => {
     const result = await resolveId('@go/github.com/example/pkg/hasjs.js')
     // Plugin checks for .ts file existence unconditionally, returns .ts path if it exists
     expect(result).toBe(
-      join(tmpDir, 'vendor', 'github.com/example/pkg/hasjs.ts'),
+      moduleId(tmpDir, 'vendor', 'github.com/example/pkg/hasjs.ts'),
     )
   })
 
@@ -84,7 +125,7 @@ describe('goTsResolver', () => {
     const result = await resolveId(
       '@go/github.com/s4wave/spacewave/db/volume/volume.pb.js',
     )
-    expect(result).toBe(join(tmpDir, localPbTsFile))
+    expect(result).toBe(moduleId(tmpDir, localPbTsFile))
   })
 
   it('resolves @go imports against the module containing the importer', async () => {
@@ -117,10 +158,10 @@ describe('goTsResolver', () => {
           '@go/github.com/example/app/identity/identity.pb.js',
           importer,
         ),
-      ).toBe(join(identityDir, 'identity.pb.ts'))
+      ).toBe(moduleId(identityDir, 'identity.pb.ts'))
       expect(
         await resolveId('@go/github.com/example/dep/dep.js', importer),
-      ).toBe(join(vendorDir, 'dep.ts'))
+      ).toBe(moduleId(vendorDir, 'dep.ts'))
     } finally {
       await rm(distRoot, { recursive: true, force: true })
       await rm(appRoot, { recursive: true, force: true })
@@ -134,7 +175,7 @@ describe('goTsResolver', () => {
       join(tmpDir, 'bldr/example/example-class.tsx'),
     )
     expect(result).toBe(
-      join(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
+      moduleId(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
     )
   })
 
@@ -142,7 +183,7 @@ describe('goTsResolver', () => {
     const resolveId = createPlugin()
     const result = await resolveId('vendor/github.com/example/pkg/types.js')
     expect(result).toBe(
-      join(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
+      moduleId(tmpDir, 'vendor', 'github.com/example/pkg/types.ts'),
     )
   })
 
@@ -282,17 +323,19 @@ describe('goTsResolver', () => {
       const appResult = await resolveId(
         '@go/github.com/aperturerobotics/gizmo/sdk/projection/projection.pb.js',
       )
-      expect(appResult).toBe(join(appVendorDir, 'projection.pb.ts'))
+      expect(appResult).toBe(moduleId(appVendorDir, 'projection.pb.ts'))
 
       const fallbackResult = await resolveId(
         '@go/github.com/aperturerobotics/util/pipesock/pipesock.js',
       )
-      expect(fallbackResult).toBe(join(vendorDir, 'pipesock.ts'))
+      expect(fallbackResult).toBe(moduleId(vendorDir, 'pipesock.ts'))
 
       const vendorRelativeResult = await resolveId(
         'vendor/github.com/aperturerobotics/gizmo/sdk/projection/projection.pb.js',
       )
-      expect(vendorRelativeResult).toBe(join(appVendorDir, 'projection.pb.ts'))
+      expect(vendorRelativeResult).toBe(
+        moduleId(appVendorDir, 'projection.pb.ts'),
+      )
 
       const aliases = buildGoAliases(sourceRoot, distRoot)
       expect(aliases).toHaveLength(1)
