@@ -470,22 +470,101 @@ func (p *SkiffOSProject) PreviewLayerRemoval(
 // layerContentDirs lists subdirectories that belong to a SkiffOS layer itself
 // rather than nested child config layers.
 var layerContentDirs = map[string]struct{}{
-	"metadata":      {},
-	"buildroot":     {},
-	"kernel":        {},
-	"busybox":       {},
-	"uboot":         {},
-	"buildroot_ext": {},
-	"root_overlay":  {},
-	"hooks":         {},
-	"scripts":       {},
-	"resources":     {},
-	"extensions":    {},
+	"metadata":          {},
+	"buildroot":         {},
+	"kernel":            {},
+	"busybox":           {},
+	"uboot":             {},
+	"cflags":            {},
+	"buildroot_ext":     {},
+	"root_overlay":      {},
+	"buildroot_patches": {},
+	"kernel_patches":    {},
+	"uboot_patches":     {},
+	"hooks":             {},
+	"scripts":           {},
+	"resources":         {},
+	"extensions":        {},
+}
+
+// resolveContainRoot resolves root to a canonical absolute path for symlink containment checks.
+func resolveContainRoot(root string) (string, error) {
+	// Resolve root to an absolute, symlink-free path.
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", errors.Wrapf(err, "resolve root %q", root)
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", errors.Wrapf(err, "eval symlinks for root %q", root)
+	}
+	return filepath.Clean(realRoot), nil
+}
+
+// ensurePathWithinRoot verifies that target resolves inside realRoot after
+// following symlinks, rejecting any symlink or traversal that escapes realRoot.
+func ensurePathWithinRoot(realRoot, target string) (string, error) {
+	// Follow symlinks on target and require it to stay inside realRoot.
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", errors.Wrapf(err, "resolve path %q within root %q", target, realRoot)
+	}
+	realTarget = filepath.Clean(realTarget)
+	if realTarget != realRoot && !strings.HasPrefix(realTarget, realRoot+string(filepath.Separator)) {
+		return "", errors.Errorf("path %q resolves outside root %q", target, realRoot)
+	}
+	return realTarget, nil
+}
+
+// readOptionalContainedFile reads target if it exists while rejecting symlinks
+// that resolve outside realRoot.
+func readOptionalContainedFile(realRoot, target string) ([]byte, bool, error) {
+	// Return absent when target does not exist, otherwise verify containment and read.
+	if _, err := os.Lstat(target); err != nil {
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, errors.Wrapf(err, "stat %q", target)
+	}
+	realPath, err := ensurePathWithinRoot(realRoot, target)
+	if err != nil {
+		return nil, false, err
+	}
+	data, err := os.ReadFile(realPath)
+	if err != nil {
+		return nil, false, errors.Wrapf(err, "read %q", target)
+	}
+	return data, true, nil
+}
+
+// statOptionalContainedDir checks whether dir exists as a directory inside realRoot,
+// rejecting symlinks that resolve outside realRoot.
+func statOptionalContainedDir(realRoot, dir string) (string, bool, error) {
+	// Return absent when dir does not exist, otherwise verify containment and directory type.
+	if _, err := os.Lstat(dir); err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, errors.Wrapf(err, "stat directory %q", dir)
+	}
+	realDir, err := ensurePathWithinRoot(realRoot, dir)
+	if err != nil {
+		return "", false, err
+	}
+	info, err := os.Stat(realDir)
+	if err != nil || !info.IsDir() {
+		return "", false, nil
+	}
+	return realDir, true, nil
 }
 
 func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) error {
-	// Read sorted category directories under configRoot.
-	categories, err := os.ReadDir(configRoot)
+	// Resolve the canonical containment root before reading category directories.
+	realRoot, err := resolveContainRoot(configRoot)
+	if err != nil {
+		return err
+	}
+	categories, err := os.ReadDir(realRoot)
 	if err != nil {
 		return errors.Wrapf(err, "read config root %q", configRoot)
 	}
@@ -493,11 +572,20 @@ func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) e
 	// Walk each category tree recursively so both 2-level (cat/name) and nested
 	// (cat/sub/name) SkiffOS config layers are discovered.
 	for _, cat := range categories {
-		if !cat.IsDir() || strings.HasPrefix(cat.Name(), ".") {
+		if strings.HasPrefix(cat.Name(), ".") {
 			continue
 		}
 		catDir := filepath.Join(configRoot, cat.Name())
-		if err := scanConfigSubtree(sourceRoot, catDir, cat.Name(), 1, out); err != nil {
+		if cat.Type()&os.ModeSymlink != 0 {
+			if _, err := ensurePathWithinRoot(realRoot, catDir); err != nil {
+				return err
+			}
+			continue
+		}
+		if !cat.IsDir() {
+			continue
+		}
+		if err := scanConfigSubtree(sourceRoot, realRoot, catDir, cat.Name(), 1, out); err != nil {
 			return err
 		}
 	}
@@ -509,12 +597,16 @@ func scanConfigRoot(sourceRoot, configRoot string, out map[string]*SkiffLayer) e
 // (or is a leaf depth-2 layer) while continuing into nested non-content subdirs.
 func scanConfigSubtree(
 	sourceRoot string,
+	realRoot string,
 	dir string,
 	relPrefix string,
 	depth int,
 	out map[string]*SkiffLayer,
 ) error {
-	// Inspect child directories to separate layer content markers from nested layers.
+	// Verify dir stays within realRoot before reading its entries.
+	if _, err := ensurePathWithinRoot(realRoot, dir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return errors.Wrapf(err, "read config category %q", dir)
@@ -522,7 +614,26 @@ func scanConfigSubtree(
 	hasMarker := false
 	var subDirs []os.DirEntry
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		entryPath := filepath.Join(dir, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			if _, err := ensurePathWithinRoot(realRoot, entryPath); err != nil {
+				return err
+			}
+			info, statErr := os.Stat(entryPath)
+			if statErr != nil || !info.IsDir() {
+				continue
+			}
+			if _, isContent := layerContentDirs[entry.Name()]; isContent {
+				hasMarker = true
+				continue
+			}
+			subDirs = append(subDirs, entry)
+			continue
+		}
+		if !entry.IsDir() {
 			continue
 		}
 		if _, isContent := layerContentDirs[entry.Name()]; isContent {
@@ -536,7 +647,7 @@ func scanConfigSubtree(
 	// layer markers or is a leaf depth-2 directory with no nested sublayers.
 	if depth >= 2 && (hasMarker || (depth == 2 && len(subDirs) == 0)) {
 		if _, exists := out[relPrefix]; !exists {
-			layer, scanErr := scanLayerDir(sourceRoot, dir, relPrefix)
+			layer, scanErr := scanLayerDirWithRoot(sourceRoot, realRoot, dir, relPrefix)
 			if scanErr != nil {
 				return scanErr
 			}
@@ -548,7 +659,7 @@ func scanConfigSubtree(
 	for _, sub := range subDirs {
 		subDir := filepath.Join(dir, sub.Name())
 		subName := relPrefix + "/" + sub.Name()
-		if err := scanConfigSubtree(sourceRoot, subDir, subName, depth+1, out); err != nil {
+		if err := scanConfigSubtree(sourceRoot, realRoot, subDir, subName, depth+1, out); err != nil {
 			return err
 		}
 	}
@@ -557,16 +668,37 @@ func scanConfigSubtree(
 
 // scanOptionalStage scans dir when it exists as a directory, returning nil otherwise.
 func scanOptionalStage(sourceRoot, dir, name string) (*SkiffLayer, error) {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, nil
+	// Confirm the optional stage directory stays inside sourceRoot before scanning.
+	realRoot, err := resolveContainRoot(sourceRoot)
+	if err != nil {
+		return nil, err
 	}
-	return scanLayerDir(sourceRoot, dir, name)
+	_, ok, err := statOptionalContainedDir(realRoot, dir)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return scanLayerDirWithRoot(sourceRoot, realRoot, dir, name)
 }
 
 // scanLayerDir reads metadata, domain fragments, and external/overlay markers
-// from one read-only SkiffOS layer directory.
+// from one read-only SkiffOS layer directory contained under sourceRoot.
 func scanLayerDir(sourceRoot, layerDir, layerName string) (*SkiffLayer, error) {
+	// Resolve sourceRoot once and delegate to the contained layer scanner.
+	realRoot, err := resolveContainRoot(sourceRoot)
+	if err != nil {
+		return nil, err
+	}
+	return scanLayerDirWithRoot(sourceRoot, realRoot, layerDir, layerName)
+}
+
+// scanLayerDirWithRoot reads metadata, domain fragments, and external/overlay
+// markers from layerDir while enforcing that every read stays inside realRoot.
+func scanLayerDirWithRoot(sourceRoot, realRoot, layerDir, layerName string) (*SkiffLayer, error) {
+	// Confirm the layer directory itself stays within realRoot.
+	if _, err := ensurePathWithinRoot(realRoot, layerDir); err != nil {
+		return nil, err
+	}
+
 	// Normalize the layer's subpath relative to sourceRoot when inside it.
 	subpath := layerName
 	if rel, relErr := filepath.Rel(sourceRoot, layerDir); relErr == nil {
@@ -576,60 +708,74 @@ func scanLayerDir(sourceRoot, layerDir, layerName string) (*SkiffLayer, error) {
 		}
 	}
 
-	// Read optional metadata/description and metadata/dependencies files.
+	// Read optional metadata/description and metadata/dependencies files within realRoot.
 	layer := &SkiffLayer{
 		Name:    layerName,
 		Dir:     layerDir,
 		Subpath: subpath,
 	}
-	if descBytes, err := os.ReadFile(filepath.Join(layerDir, "metadata", "description")); err == nil {
+	if descBytes, ok, err := readOptionalContainedFile(realRoot, filepath.Join(layerDir, "metadata", "description")); err != nil {
+		return nil, err
+	} else if ok {
 		layer.Description = strings.TrimSpace(string(descBytes))
 	}
-	if depBytes, err := os.ReadFile(filepath.Join(layerDir, "metadata", "dependencies")); err == nil {
+	if depBytes, ok, err := readOptionalContainedFile(realRoot, filepath.Join(layerDir, "metadata", "dependencies")); err != nil {
+		return nil, err
+	} else if ok {
 		layer.Dependencies = parseDependenciesFile(string(depBytes))
 	}
 
 	// Read sorted Kconfig fragments for Buildroot, Linux kernel, BusyBox, and U-Boot.
 	var err error
-	if layer.BuildrootFragments, err = scanFragmentDir(filepath.Join(layerDir, "buildroot"), "buildroot"); err != nil {
+	if layer.BuildrootFragments, err = scanFragmentDir(realRoot, filepath.Join(layerDir, "buildroot"), "buildroot"); err != nil {
 		return nil, err
 	}
-	if layer.KernelFragments, err = scanFragmentDir(filepath.Join(layerDir, "kernel"), "kernel"); err != nil {
+	if layer.KernelFragments, err = scanFragmentDir(realRoot, filepath.Join(layerDir, "kernel"), "kernel"); err != nil {
 		return nil, err
 	}
-	if layer.BusyboxFragments, err = scanFragmentDir(filepath.Join(layerDir, "busybox"), "busybox"); err != nil {
+	if layer.BusyboxFragments, err = scanFragmentDir(realRoot, filepath.Join(layerDir, "busybox"), "busybox"); err != nil {
 		return nil, err
 	}
-	if layer.UbootFragments, err = scanFragmentDir(filepath.Join(layerDir, "uboot"), "uboot"); err != nil {
+	if layer.UbootFragments, err = scanFragmentDir(realRoot, filepath.Join(layerDir, "uboot"), "uboot"); err != nil {
 		return nil, err
 	}
-	if layer.Cflags, err = scanCflagsDir(filepath.Join(layerDir, "cflags")); err != nil {
+	if layer.Cflags, err = scanCflagsDir(realRoot, filepath.Join(layerDir, "cflags")); err != nil {
 		return nil, err
 	}
 
-	// Detect optional buildroot_ext/ and root_overlay/ directories.
+	// Detect optional buildroot_ext/ and root_overlay/ directories within realRoot.
 	extDir := filepath.Join(layerDir, "buildroot_ext")
-	if info, statErr := os.Stat(extDir); statErr == nil && info.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realRoot, extDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		layer.BuildrootExtDir = extDir
 		layer.HasBuildrootExt = true
 	}
 	overlayDir := filepath.Join(layerDir, "root_overlay")
-	if info, statErr := os.Stat(overlayDir); statErr == nil && info.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realRoot, overlayDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		layer.RootOverlayDir = overlayDir
 		layer.HasRootOverlay = true
 	}
 
-	// Detect optional Buildroot, kernel, and U-Boot patch directories.
+	// Detect optional Buildroot, kernel, and U-Boot patch directories within realRoot.
 	brPatchDir := filepath.Join(layerDir, "buildroot_patches")
-	if info, statErr := os.Stat(brPatchDir); statErr == nil && info.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realRoot, brPatchDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		layer.BuildrootPatchesDir = brPatchDir
 	}
 	kernPatchDir := filepath.Join(layerDir, "kernel_patches")
-	if info, statErr := os.Stat(kernPatchDir); statErr == nil && info.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realRoot, kernPatchDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		layer.KernelPatchesDir = kernPatchDir
 	}
 	ubootPatchDir := filepath.Join(layerDir, "uboot_patches")
-	if info, statErr := os.Stat(ubootPatchDir); statErr == nil && info.IsDir() {
+	if _, ok, statErr := statOptionalContainedDir(realRoot, ubootPatchDir); statErr != nil {
+		return nil, statErr
+	} else if ok {
 		layer.UbootPatchesDir = ubootPatchDir
 	}
 
@@ -639,15 +785,15 @@ func scanLayerDir(sourceRoot, layerDir, layerName string) (*SkiffLayer, error) {
 // scanCflagsDir reads non-hidden regular files under cflags/ in lexical order,
 // stripping comment lines and joining each file's lines with spaces matching
 // SkiffOS scripts/build_configs.sh.
-func scanCflagsDir(dir string) ([]string, error) {
+func scanCflagsDir(realRoot, dir string) ([]string, error) {
 	// Return nil when the optional cflags directory does not exist.
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, nil
+	realDir, ok, err := statOptionalContainedDir(realRoot, dir)
+	if err != nil || !ok {
+		return nil, err
 	}
 
 	// Read sorted entries and strip leading comment lines like build_configs.sh.
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(realDir)
 	if err != nil {
 		return nil, errors.Wrapf(err, "read cflags directory %q", dir)
 	}
@@ -657,7 +803,11 @@ func scanCflagsDir(dir string) ([]string, error) {
 			continue
 		}
 		filePath := filepath.Join(dir, entry.Name())
-		data, readErr := os.ReadFile(filePath)
+		realFile, err := ensurePathWithinRoot(realRoot, filePath)
+		if err != nil {
+			return nil, err
+		}
+		data, readErr := os.ReadFile(realFile)
 		if readErr != nil {
 			return nil, errors.Wrapf(readErr, "read cflags file %q", filePath)
 		}
@@ -679,15 +829,15 @@ func scanCflagsDir(dir string) ([]string, error) {
 }
 
 // scanFragmentDir reads all non-hidden regular files in dir in sorted order.
-func scanFragmentDir(dir, relPrefix string) ([]FragmentFile, error) {
+func scanFragmentDir(realRoot, dir, relPrefix string) ([]FragmentFile, error) {
 	// Return nil when the optional domain directory does not exist.
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, nil
+	realDir, ok, err := statOptionalContainedDir(realRoot, dir)
+	if err != nil || !ok {
+		return nil, err
 	}
 
 	// Read directory entries in deterministic lexical order.
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(realDir)
 	if err != nil {
 		return nil, errors.Wrapf(err, "read fragment directory %q", dir)
 	}
@@ -697,7 +847,11 @@ func scanFragmentDir(dir, relPrefix string) ([]FragmentFile, error) {
 			continue
 		}
 		filePath := filepath.Join(dir, entry.Name())
-		data, readErr := os.ReadFile(filePath)
+		realFile, err := ensurePathWithinRoot(realRoot, filePath)
+		if err != nil {
+			return nil, err
+		}
+		data, readErr := os.ReadFile(realFile)
 		if readErr != nil {
 			return nil, errors.Wrapf(readErr, "read fragment file %q", filePath)
 		}

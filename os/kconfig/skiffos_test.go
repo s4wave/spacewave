@@ -298,3 +298,93 @@ func TestLoadSkiffOSProjectDiscoversNestedLayers(t *testing.T) {
 		t.Fatalf("AvailableLayers = %q, want %q", got, want)
 	}
 }
+
+// TestLoadSkiffOSProjectClassifiesCflagsAndPatchContentDirs checks that cflags
+// and patch directories classify a nested directory as a layer rather than
+// being emitted as child layers.
+func TestLoadSkiffOSProjectClassifiesCflagsAndPatchContentDirs(t *testing.T) {
+	// Build nested layers whose only markers are cflags and patch directories.
+	root := t.TempDir()
+	files := map[string]string{
+		"configs/arm/board/cflags-only/cflags/00-opt":           "-O2\n",
+		"configs/arm/board/br-patch/buildroot_patches/01.patch": "diff\n",
+		"configs/arm/board/kern-patch/kernel_patches/01.patch":  "diff\n",
+		"configs/arm/board/uboot-patch/uboot_patches/01.patch":  "diff\n",
+	}
+	for rel, body := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Load the project and confirm each nested layer is discovered and none of
+	// the content directories appear as child layers.
+	proj, err := LoadSkiffOSProject(root, nil)
+	if err != nil {
+		t.Fatalf("LoadSkiffOSProject: %v", err)
+	}
+	avail := proj.AvailableLayers()
+	names := make([]string, 0, len(avail))
+	for _, l := range avail {
+		names = append(names, l.Name)
+	}
+	want := "arm/board/br-patch,arm/board/cflags-only,arm/board/kern-patch,arm/board/uboot-patch"
+	if got := strings.Join(names, ","); got != want {
+		t.Fatalf("AvailableLayers = %q, want %q", got, want)
+	}
+	if got := proj.Layers["arm/board/cflags-only"].Cflags; len(got) != 1 || strings.TrimSpace(got[0]) != "-O2" {
+		t.Fatalf("cflags = %v, want [-O2]", got)
+	}
+	if proj.Layers["arm/board/br-patch"].BuildrootPatchesDir == "" ||
+		proj.Layers["arm/board/kern-patch"].KernelPatchesDir == "" ||
+		proj.Layers["arm/board/uboot-patch"].UbootPatchesDir == "" {
+		t.Fatal("expected patch directory paths to be populated")
+	}
+}
+
+// TestLoadSkiffOSProjectRejectsEscapingSymlinks verifies that symlinks inside
+// nested layers cannot read metadata, fragments, or cflags outside the root.
+func TestLoadSkiffOSProjectRejectsEscapingSymlinks(t *testing.T) {
+	// Create a secret file outside the SkiffOS root.
+	outsideDir := t.TempDir()
+	secretFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("SECRET=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		symPath string
+	}{
+		{name: "metadata description", symPath: "configs/nvidia/jetson/orin/metadata/description"},
+		{name: "buildroot fragment", symPath: "configs/nvidia/jetson/orin/buildroot/00-evil"},
+		{name: "cflags file", symPath: "configs/nvidia/jetson/orin/cflags/00-evil"},
+		{name: "nested layer dir", symPath: "configs/nvidia/jetson/escape"},
+	}
+
+	// Each escaping symlink case must fail LoadSkiffOSProject with a root escape error.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			linkFull := filepath.Join(root, filepath.FromSlash(tc.symPath))
+			if err := os.MkdirAll(filepath.Dir(linkFull), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			target := secretFile
+			if tc.name == "nested layer dir" {
+				target = outsideDir
+			}
+			if err := os.Symlink(target, linkFull); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadSkiffOSProject(root, nil)
+			if err == nil || !strings.Contains(err.Error(), "escapes") && !strings.Contains(err.Error(), "outside root") {
+				t.Fatalf("LoadSkiffOSProject(%s) = %v, want root escape error", tc.name, err)
+			}
+		})
+	}
+}
