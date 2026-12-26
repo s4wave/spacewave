@@ -72,6 +72,18 @@ const SpaceMountingDebug = debugPage(
   () => import('@s4wave/app/debug/space-mounting/SpaceMountingDebug.js'),
   'SpaceMountingDebug',
 )
+const HomeDebug = debugPage(
+  () => import('@s4wave/app/debug/home/HomeDebug.js'),
+  'HomeDebug',
+)
+const InvitesDebug = debugPage(
+  () => import('@s4wave/app/debug/invites/InvitesDebug.js'),
+  'InvitesDebug',
+)
+const AccountListsDebug = debugPage(
+  () => import('@s4wave/app/debug/account-lists/AccountListsDebug.js'),
+  'AccountListsDebug',
+)
 const SpaceSettingsDebug = debugPage(
   () => import('@s4wave/app/debug/space-settings/SpaceSettingsDebug.js'),
   'SpaceSettingsDebug',
@@ -243,6 +255,24 @@ const debugRouteEntries = [
     title: 'Opening a space',
     description: 'Review the Space mounting screen in each stage.',
     element: <SpaceMountingDebug />,
+  },
+  {
+    path: '/debug/ui/home',
+    title: 'Home',
+    description: 'Review the session home page in each state.',
+    element: <HomeDebug />,
+  },
+  {
+    path: '/debug/ui/invites',
+    title: 'Invites',
+    description: 'Review the invite and join dialogs in each state.',
+    element: <InvitesDebug />,
+  },
+  {
+    path: '/debug/ui/account-lists',
+    title: 'Devices and email',
+    description: 'Review the account device and email lists in each state.',
+    element: <AccountListsDebug />,
   },
   {
     path: '/debug/ui/space-settings',

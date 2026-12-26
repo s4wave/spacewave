@@ -32,6 +32,8 @@ import {
 } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
+import { held, never, ready, refused } from '../fixture-watch.js'
+
 const spaceId = '01m94pz0space0000000000000'
 const selfPeer = '12D3KooWSelfAAAAAAAAAAAAswAPozWD'
 const alicePeer = '12D3KooWAliceAAAAAAAAAAAbT3q9axu'
@@ -248,36 +250,6 @@ const fixtures: Fixture[] = [
     viewer: true,
   },
 ]
-
-// held yields one value and then stays open until the watcher leaves, as a
-// watch stream with no further change does.
-async function* held<T>(value: T, signal: AbortSignal): AsyncGenerator<T> {
-  yield value
-  await new Promise<void>((resolve) =>
-    signal.addEventListener('abort', () => resolve(), { once: true }),
-  )
-}
-
-// never is a watch whose first value has not arrived.
-function never<T>(signal: AbortSignal): AsyncIterable<T> {
-  const done = new Promise<IteratorResult<T>>((resolve) =>
-    signal.addEventListener(
-      'abort',
-      () => resolve({ done: true, value: undefined }),
-      { once: true },
-    ),
-  )
-  return { [Symbol.asyncIterator]: () => ({ next: () => done }) }
-}
-
-// refused is the outcome of every write the demonstration offers.
-function refused(): Promise<never> {
-  return Promise.reject(new Error('Demonstration data cannot be changed'))
-}
-
-function ready<T>(value: T): Resource<T> {
-  return { value, loading: false, error: null, retry: () => {} }
-}
 
 // fakeSession answers the watches and reads the settings sections make on the
 // Session, from the fixture.
