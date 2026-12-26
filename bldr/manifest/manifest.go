@@ -22,7 +22,6 @@ import (
 	"context"
 	"io/fs"
 	"strconv"
-	"strings"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/go-git/go-billy/v6"
@@ -82,18 +81,12 @@ func NewManifestKey(baseObjKey string, manifestMeta *ManifestMeta) string {
 		buildType = string(BuildType_DEV)
 	}
 
-	// Join the base key, manifest id, build type, rev, and optional platform.
-	manifestKeyPts := []string{
-		baseObjKey,
-		"manifest",
-		manifestMeta.GetManifestId(),
-		buildType,
-		strconv.FormatUint(manifestMeta.GetRev(), 10),
-	}
+	// Join the base key, manifest ID, build type, rev, and optional platform.
+	key := baseObjKey + "/manifest/" + manifestMeta.GetManifestId() + "/" + buildType + "/" + strconv.FormatUint(manifestMeta.GetRev(), 10)
 	if platformID := manifestMeta.GetPlatformId(); platformID != "" {
-		manifestKeyPts = append(manifestKeyPts, platformID)
+		key += "/" + platformID
 	}
-	return strings.Join(manifestKeyPts, "/")
+	return key
 }
 
 // UnmarshalManifest unmarshals a Manifest block from the cursor.
