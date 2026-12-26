@@ -108,7 +108,7 @@ func splitMessage(message string) (subject, body string) {
 	// The subject is the first paragraph on one line.
 	message = strings.TrimLeft(message, "\n")
 	paragraph, body, _ := strings.Cut(message, "\n\n")
-	subject = strings.Join(strings.Split(strings.TrimRight(paragraph, "\n"), "\n"), " ")
+	subject = strings.ReplaceAll(strings.TrimRight(paragraph, "\n"), "\n", " ")
 	return subject, strings.TrimLeft(body, "\n")
 }
 
