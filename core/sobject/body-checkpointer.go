@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -31,6 +33,10 @@ type BodyCheckpointer struct {
 	// waits before a checkpoint below MinCheckpointOperations, or zero to
 	// checkpoint at MinCheckpointOperations or CheckpointBytes only.
 	deadline time.Duration
+	// bcast guards rushes and wakes the driver at each new one.
+	bcast broadcast.Broadcast
+	// rushes counts the CheckpointAtOnce calls not yet released.
+	rushes int
 }
 
 // NewBodyCheckpointer returns the checkpointer that signs, through host as
@@ -42,6 +48,30 @@ type BodyCheckpointer struct {
 // epoch transforms that encrypt it.
 func NewBodyCheckpointer(host *SOHost, privKey crypto.PrivKey, sfs *block_transform.StepFactorySet, deadline time.Duration) *BodyCheckpointer {
 	return &BodyCheckpointer{host: host, privKey: privKey, sfs: sfs, deadline: deadline}
+}
+
+// CheckpointAtOnce has every driver of the checkpointer checkpoint an
+// owner-controlled Space as soon as one operation is stable, without waiting for
+// the deadline, until release. The backoff after a failed checkpoint still
+// applies. release may be called repeatedly.
+func (c *BodyCheckpointer) CheckpointAtOnce() (release func()) {
+	// Count the call and wake the driver.
+	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		c.rushes++
+		broadcast()
+	})
+	return sync.OnceFunc(func() {
+		c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) { c.rushes-- })
+	})
+}
+
+// rushed reports whether a CheckpointAtOnce call is not yet released, and
+// returns a channel closed at the next call.
+func (c *BodyCheckpointer) rushed() (rushed bool, next <-chan struct{}) {
+	c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		rushed, next = c.rushes != 0, getWaitCh()
+	})
+	return rushed, next
 }
 
 // adoptHeld adopts the checkpoint covering prefix into the held state, in an

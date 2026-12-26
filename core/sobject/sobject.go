@@ -75,6 +75,17 @@ type SharedObjectHealthAccessor interface {
 	AccessSharedObjectHealth(ctx context.Context, released func()) (ccontainer.Watchable[*SharedObjectHealth], func(), error)
 }
 
+// CheckpointRusher is an optional interface on SharedObject implementations that
+// sign the checkpoints of an owner-controlled Space on this device. The local
+// provider implements it.
+type CheckpointRusher interface {
+	// CheckpointAtOnce has the device checkpoint each stable operation without
+	// waiting for the checkpoint deadline, until release. A caller that stops
+	// its writes then sees a checkpoint cover them as soon as it is stored.
+	// release may be called repeatedly.
+	CheckpointAtOnce() (release func())
+}
+
 // InviteHost is an optional interface on SharedObject implementations that
 // hold the state on this device and support invite creation and management.
 // Both local and spacewave providers implement this.
