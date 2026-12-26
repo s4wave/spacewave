@@ -3,6 +3,7 @@ package provider_local
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -251,6 +252,147 @@ func TestEvictionPassLogIntervals(t *testing.T) {
 			})
 		})
 	}
+}
+
+// evictWakeTest runs the eviction loop in synthetic time over a store at its
+// budget's high mark, with a remote that denies chosen blocks and counts how
+// often each pass asks.
+type evictWakeTest struct {
+	block.StoreOps
+	// wb is the store under test.
+	wb *block_store_writeback.Store
+	// mtx guards denied and asks, which the loop and the test share.
+	mtx sync.Mutex
+	// denied holds the blocks the remote does not report holding.
+	denied map[string]bool
+	// asks counts the existence checks, one per pass over a short queue.
+	asks int
+}
+
+// GetBlockExistsBatch counts the check and answers from the remote, less the
+// denied blocks.
+func (e *evictWakeTest) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	// Deny the chosen blocks whatever the remote holds.
+	held, err := e.StoreOps.GetBlockExistsBatch(ctx, refs)
+	e.mtx.Lock()
+	defer e.mtx.Unlock()
+	e.asks++
+	for i, ref := range refs {
+		if err == nil && e.denied[ref.MarshalString()] {
+			held[i] = false
+		}
+	}
+	return held, err
+}
+
+// fill makes an uploaded block of size bytes resident and lets the loop settle.
+func (e *evictWakeTest) fill(t *testing.T, name string, size int, denied bool) {
+	// Store the remote copy, then queue the local one for eviction.
+	t.Helper()
+	data := make([]byte, size)
+	copy(data, name)
+	ref, _, err := e.PutBlock(t.Context(), data, &block.PutOpts{RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.mtx.Lock()
+	e.denied[ref.MarshalString()] = denied
+	e.mtx.Unlock()
+	e.wb.Refill(ref, &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted})
+	synctest.Wait()
+}
+
+// check fails unless want evictable bytes are left after asks checks.
+func (e *evictWakeTest) check(t *testing.T, when string, want int64, asks int) {
+	t.Helper()
+	status, _ := e.wb.GetStatus()
+	e.mtx.Lock()
+	defer e.mtx.Unlock()
+	if status.EvictableBytes != want || e.asks != asks {
+		t.Fatalf("%s: %d evictable bytes after %d checks, want %d after %d", when, status.EvictableBytes, e.asks, want, asks)
+	}
+}
+
+// runEvictWakeTest runs fn beside the eviction loop with refusal retry on.
+func runEvictWakeTest(t *testing.T, fn func(t *testing.T, e *evictWakeTest)) {
+	// Open the store outside synthetic time, since its worker waits on the
+	// process-wide switches.
+	block_store_writeback.SetEvictRefusedRetry(true)
+	t.Cleanup(func() { block_store_writeback.SetEvictRefusedRetry(false) })
+	local := newLeafStore()
+	wb, err := block_store_writeback.NewStore(t.Context(), local, local, store_kvtx_inmem.NewStore(), "test/wake", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run the loop past its budget until fn returns.
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		e := &evictWakeTest{StoreOps: newLeafStore(), wb: wb, denied: make(map[string]bool)}
+		p := &placementState{wb: wb, evictGate: new(csync.Mutex), remote: new(atomic.Pointer[openBackend])}
+		p.remote.Store(&openBackend{store: openedBackend{StoreOps: e}})
+		wb.SetPolicy(block_store_writeback.Policy{ResidentHigh: 1})
+		done := make(chan error, 1)
+		go func() { done <- p.runEviction(ctx, logrus.NewEntry(logrus.New())) }()
+		defer func() {
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("routine exit = %v, want canceled", err)
+			}
+		}()
+		fn(t, e)
+	})
+}
+
+// TestEvictionContinuesPastRefusedBlock checks that one small block the remote
+// never confirms does not make eviction wait evictShortWait between uploads.
+func TestEvictionContinuesPastRefusedBlock(t *testing.T) {
+	runEvictWakeTest(t, func(t *testing.T, e *evictWakeTest) {
+		// The refused block leaves the first pass short.
+		e.fill(t, "refused", 10, true)
+		e.check(t, "refused block", 10, 1)
+
+		// Every larger upload after it is evicted without time passing.
+		for i := range 5 {
+			e.fill(t, fmt.Sprintf("uploaded-%d", i), 100, false)
+			e.check(t, "upload past a refused block", 10, 2+i)
+		}
+	})
+}
+
+// TestEvictionBoundsRefusedRechecks checks that a large refused backlog is
+// asked about again only once as many new bytes arrive or evictShortWait
+// passes, never at each upload, and goes once the remote confirms it.
+func TestEvictionBoundsRefusedRechecks(t *testing.T) {
+	runEvictWakeTest(t, func(t *testing.T, e *evictWakeTest) {
+		// Uploads smaller than the backlog wait beside it.
+		e.fill(t, "backlog", 1000, true)
+		e.check(t, "refused backlog", 1000, 1)
+		for i := range 9 {
+			e.fill(t, fmt.Sprintf("small-%d", i), 100, false)
+		}
+		e.check(t, "uploads short of the backlog", 1900, 1)
+
+		// The upload that matches the backlog starts one pass for them all.
+		e.fill(t, "small-9", 100, false)
+		e.check(t, "uploads matching the backlog", 1000, 2)
+
+		// An idle store asks once per wait.
+		time.Sleep(6*evictShortWait + time.Second)
+		synctest.Wait()
+		e.check(t, "an idle hour", 1000, 8)
+
+		// The backlog goes at the next wait once the remote confirms it.
+		e.mtx.Lock()
+		clear(e.denied)
+		e.mtx.Unlock()
+		time.Sleep(evictShortWait)
+		synctest.Wait()
+		e.check(t, "confirmed backlog", 0, 9)
+		time.Sleep(6 * evictShortWait)
+		synctest.Wait()
+		e.check(t, "empty queue", 0, 9)
+	})
 }
 
 // TestEvictionPassLogCounts preserves every counter when multiple passes join

@@ -66,8 +66,8 @@ func TestResidentMarksApplyLive(t *testing.T) {
 	waitPass("changing the marks after a short pass")
 
 	// That pass fell short as well, keeping the root, so the loop waits out
-	// evictShortWait and no status change wakes it: a block written and
-	// uploaded now stays local. WakeEviction, which a change of the pacing
+	// evictShortWait or for as many new bytes as the root: a smaller block
+	// written and uploaded now stays local. WakeEviction, which a change of the pacing
 	// sends, runs the pass that evicts it within a second.
 	extra := []byte("written after the short pass")
 	if _, _, err := bs.PutBlock(ctx, extra, &block.PutOpts{RefsKnown: true}); err != nil {

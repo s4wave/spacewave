@@ -653,9 +653,12 @@ func (r *readRecorder) GetStoredBlockBatch(ctx context.Context, refs []*block.Bl
 	})
 }
 
-// evictShortWait is how long eviction waits after a pass that left the store
-// over its budget: the blocks it kept were read within readKeepAge, so a pass
-// at the next upload would only queue them again.
+// evictShortWait is the most eviction waits after a pass that left the store
+// over its budget. The blocks it left were read within readKeepAge or refused,
+// so a pass at the next upload would mostly check and queue them again. The
+// wait ends early once as many evictable bytes arrived as the pass left, so
+// the bytes left behind are walked again at most once per as many new ones,
+// and a few of them do not hold up the eviction of a long upload.
 const evictShortWait = 10 * time.Minute
 
 // evictLogInterval bounds pass summaries to one per minute while the routine runs.
@@ -671,8 +674,9 @@ const evictBusyWait = 30 * time.Second
 // mark. A pass cut short keeps the loop evicting toward the low mark after the
 // resident bytes fall below the high mark, as EvictLatch describes, until they
 // reach the low mark, nothing uploaded is left to evict, or the marks change.
-// Uploads and writes change the status, which starts the next check, or
-// evictShortWait after a pass that fell short of the mark. A policy change,
+// Uploads and writes change the status, which starts the next check. After a
+// pass that fell short of the mark, the next check waits until the evictable
+// bytes double or evictShortWait passes. A policy change,
 // such as SetResidentMarks lowering the high mark, starts it at once either
 // way. A pass that ends on a busy database, after its own retries, is retried
 // after evictBusyWait instead of ending the loop. Between passes it turns and
@@ -717,6 +721,7 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 		}
 		status, changed := p.wb.GetStatus()
 		var retry <-chan time.Time
+		var resumeBytes int64
 		if want := p.evictLatch.Bytes(status); want > 0 && p.remote.Load() != nil {
 			passStartLog(le, cause, want)
 			result, err := p.evict(ctx, want)
@@ -729,8 +734,11 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 			case err != nil:
 				return err
 			case result.EvictedBytes < want:
+				// Wait for as many evictable bytes again as the pass left.
+				status, changed = p.wb.GetStatus()
+				resumeBytes = 2 * status.EvictableBytes
 				//gostyle:timer backoff
-				changed, retry = nil, time.After(evictShortWait)
+				retry = time.After(evictShortWait)
 			}
 		}
 
@@ -741,7 +749,10 @@ func (p *placementState) runEviction(ctx context.Context, le *logrus.Entry) erro
 			case <-ctx.Done():
 				return context.Canceled
 			case <-changed:
-				waiting, cause = false, "status"
+				status, changed = p.wb.GetStatus()
+				if status.EvictableBytes >= resumeBytes {
+					waiting, cause = false, "status"
+				}
 			case <-retry:
 				waiting, cause = false, "retry"
 			case <-p.policyWake:
