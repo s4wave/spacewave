@@ -964,10 +964,11 @@ func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) er
 // ignores an authentic grant the held config does not authorize: a held grant
 // is kept unless its signer has left and epochs carries a replacement, so a
 // peer still sends grants whose signer or recipient a removal has dropped.
-// Epochs with one number carry one key: the cloud server admits a new epoch,
-// and a host applies it after the server accepts it; a local owner's
-// RotateSOHostKeyEpoch adds one only when no other device can issue epochs. So
-// merging concurrent config branches never meets two keys.
+// Epochs with one number must carry one key. The cloud server admits one epoch
+// for each number. In a local Space one owner issues the epochs of a config
+// (checkKeyIssuer), but owners who changed the config apart can still pick one
+// number, so the host compares the keys before a merge
+// (SOHost.checkIncomingEpochs).
 func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) error {
 	// Work on a copy of the held epochs, so a merge that does not fit leaves
 	// the state as it was.

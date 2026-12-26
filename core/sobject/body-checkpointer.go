@@ -56,7 +56,8 @@ func (c *BodyCheckpointer) adoptHeld(ctx context.Context, le *logrus.Entry, so S
 // it, encrypted with state's current key epoch, and the outcomes of prefix:
 // refused lists the operations of prefix the body refused. It adopts the
 // checkpoint into state. It returns errCheckpointStale when state no longer
-// holds the checkpoint at height or prefix is no longer its stable prefix.
+// holds the checkpoint at height, prefix is no longer its stable prefix, or a
+// removed reader may hold the key it would encrypt with.
 func (c *BodyCheckpointer) adopt(ctx context.Context, le *logrus.Entry, so SharedObject, state *SOState, prefix, refused [][]byte, data []byte, height uint64) error {
 	// The held checkpoint is unchanged and prefix is still stable.
 	current, err := state.GetCheckpointInner()
@@ -76,7 +77,11 @@ func (c *BodyCheckpointer) adopt(ctx context.Context, le *logrus.Entry, so Share
 		return errCheckpointStale
 	}
 
-	// Encrypt the state data with the current key epoch.
+	// Encrypt the state data with the current key epoch, unless a removal
+	// since the driver checked exposed it.
+	if !c.host.mayEncrypt(state) {
+		return errCheckpointStale
+	}
 	dataEnc, err := c.encrypt(ctx, le, so, state, data)
 	if err != nil {
 		return err

@@ -77,7 +77,8 @@ func (r *SOLeaveRequest) Verify() ([]string, error) {
 // existing signing authority. The committing owner re-signs the departed peers'
 // proofs, so the owner must remain while anyone remains. Retries return only
 // the original removal proof. An old request cannot remove a rejoined
-// participant.
+// participant. In a local Space the same write replaces the key
+// (replaceRemovedKey).
 func LeaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey, request *SOLeaveRequest) (*SOLeaveResponse, error) {
 	return leaveSOParticipants(ctx, host, owner, request, nil)
 }
@@ -158,8 +159,13 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 			return nil, err
 		}
 		resolver := loadConfigChainResolver(ctx, host, state)
+		replaceKey := replaceRemovedKey(ctx, host, state, owner)
 		err = host.ApplyConfigChange(ctx, change, func(state *SOState) error {
-			return pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, owner, resolver)
+			if err := pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, owner, resolver); err != nil {
+				return err
+			}
+			replaceKey(state)
+			return nil
 		})
 		if err == nil {
 			return &SOLeaveResponse{Changes: append(changes, change)}, nil

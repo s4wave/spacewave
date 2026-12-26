@@ -38,6 +38,8 @@ type SOHost struct {
 	soRc *refcount.RefCount[ccontainer.Watchable[*SOState]]
 	// peerSnapshot memoizes the last captured state's PeerSnapshot.
 	peerSnapshot peerSnapshotMemo
+	// exposure memoizes the last KeyExposure answer.
+	exposure keyExposureMemo
 	// transferSnapshot memoizes the last captured state's TransferSnapshot.
 	transferSnapshot peerSnapshotMemo
 }
@@ -386,6 +388,10 @@ func (s *SOHost) mergePeerSnapshot(
 
 	// Merge the candidate into the held state. Invitations stay locally
 	// administered.
+	candidate, err := s.checkIncomingEpochs(previous, candidate)
+	if err != nil {
+		return err
+	}
 	next := previous.Clone()
 	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate, localPeer.String()); err != nil {
 		return err
@@ -672,8 +678,12 @@ func (s *SOHost) mergeInvitation(held, candidate *SOState, lineage []*SOConfigCh
 	}
 
 	// Merge the invitation into a copy of the held state.
+	merging, err := s.checkIncomingEpochs(held, candidate)
+	if err != nil {
+		return nil, err
+	}
 	next := held.Clone()
-	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate, ""); err != nil {
+	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, merging, ""); err != nil {
 		return nil, err
 	}
 
@@ -811,7 +821,8 @@ func retryConfigChange[T any](ctx context.Context, host *SOHost, change func() (
 // returns the operation's local ID and its position in the peer's chain once
 // the state holding it is written. Empty opData writes an acknowledgment. A
 // write whose outcome cannot be settled returns ErrStateWriteUnknown: the state
-// may hold the operation, so a caller looks for it before adding it again.
+// may hold the operation, so a caller looks for it before adding it again. In a
+// local Space, data waits while a removed reader holds the current key.
 func (s *SOHost) AddLocalOperation(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -832,12 +843,17 @@ func (s *SOHost) AddLocalOperationWithReceipt(
 	opData []byte,
 	receipt *SignedOperationReceipt,
 ) (string, *SOOperationPosition, error) {
-	// Serialize nonce selection and admission under the provider lock.
+	// Serialize nonce selection and admission under the provider lock. An
+	// acknowledgment encrypts nothing, so it waits for no key.
 	peerID, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		return "", nil, err
 	}
-	lk, err := s.lockFn(ctx, s.sharedObjectID)
+	lock := s.lockToEncrypt
+	if len(opData) == 0 {
+		lock = func(ctx context.Context) (SOStateLock, error) { return s.lockFn(ctx, s.sharedObjectID) }
+	}
+	lk, err := lock(ctx)
 	if err != nil {
 		return "", nil, err
 	}

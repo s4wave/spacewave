@@ -696,6 +696,7 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 	syncFuncs.WaitDurable = func(ctx context.Context) error {
 		return volume.WaitDurable(ctx, vol)
 	}
+	syncFuncs.LocalAuthority = &sobject.SOLocalAuthority{PrivKey: localPriv, Lifetime: ctx}
 	soHost := sobject.NewSOHost(ctx, watchFn, lockFn, sharedObjectID, syncFuncs)
 
 	// Construct the local publisher and mounted SharedObject handle.
@@ -769,6 +770,21 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		stopWatch()
 		<-watchDone
 		t.a.rendezvous.Remove(sharedObjectID, so)
+	}()
+
+	// Replace the key whenever a removed reader may hold it.
+	keyCtx, stopKey := context.WithCancel(ctx)
+	keyDone := make(chan struct{})
+	go func() {
+		defer close(keyDone)
+		if err := so.watchExposedKey(keyCtx, le); err != nil && keyCtx.Err() == nil {
+			le.WithError(err).Warn("stopped watching for an exposed space key")
+		}
+	}()
+	defer func() {
+		// Join the watch, which reads and writes the store this run releases.
+		stopKey()
+		<-keyDone
 	}()
 
 	// Publish readiness only while the local persistence owner remains active.

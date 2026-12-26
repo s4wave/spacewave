@@ -1,8 +1,8 @@
 package sobject
 
 import (
-	"bytes"
 	"context"
+	"encoding/binary"
 
 	"github.com/pkg/errors"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
@@ -26,11 +26,16 @@ import (
 //     not check, no epoch is published, so no member is locked out of a
 //     partial epoch.
 //   - History stays readable: earlier epochs and their grants are kept.
-//   - One epoch number carries one key: a local host commits the epoch only
-//     onto the state it planned from, and only when no other peer could also
-//     issue that epoch; the cloud server admits one epoch per number. The
-//     hosting device's own Sessions are owners too, but no code signs a local
-//     epoch with a Session key, so they do not count (OwnerKeyRotation.tla).
+//   - One epoch number carries one key: the cloud server admits one epoch per
+//     number. A local host commits the epoch only onto the state it planned
+//     from, and only as the one owner that may issue under that config: the
+//     sole owner, else the owner that signed the config, else its
+//     checkpointer. The hosting device's own Sessions are owners too, but no
+//     code signs a local epoch with a Session key, so a config that names a
+//     Session leaves the epoch to the storage identity of the device that
+//     holds the Session's key (OwnerKeyRotation.tla). Owners whose configs
+//     forked number from the config hash, and a reader refuses a second key
+//     for a held number (SOHost.checkIncomingEpochs).
 
 var (
 	// ErrNotOwner is returned when a peer that does not own the shared
@@ -42,6 +47,9 @@ var (
 	// ErrKeyRotationShared is returned when another peer could issue the same
 	// key epoch of a locally hosted shared object.
 	ErrKeyRotationShared = errors.New("another owner or voter can issue key epochs of this local space")
+	// ErrKeyEpochsUsedUp is returned when the held config of a local shared
+	// object has no key epoch number left. The next config change brings more.
+	ErrKeyEpochsUsedUp = errors.New("no key epoch number is left under this space config")
 )
 
 // KeyEpochRotator is implemented by a SharedObject whose owner can rotate its
@@ -164,15 +172,131 @@ func isConfigOwner(cfg *SharedObjectConfig, peerID string) bool {
 	return false
 }
 
+// maxRotationAttempts bounds how often a rotation plans again after another
+// writer moved the state it planned from.
+const maxRotationAttempts = 5
+
+// epochNumbersPerConfig is how many key epoch numbers each config of a local
+// Space has. A config with sequence number n has the numbers from n times it.
+const epochNumbersPerConfig = 1 << 16
+
+// priorLocalEpoch returns the number before the next key epoch of state in a
+// local Space. The first epoch issued under a config starts at the config's
+// range plus the low 16 bits of its hash, in network order, so owners who
+// changed the config apart rarely pick one number. A later one follows the
+// newest epoch. It returns ErrKeyEpochsUsedUp rather than leave the range,
+// where another config could issue the number.
+func priorLocalEpoch(state *SOState) (uint64, error) {
+	// Find the range of the held config. Genesis has no fork to avoid.
+	cfg := state.GetConfig()
+	seqno, hash := cfg.GetConfigChainSeqno(), cfg.GetConfigChainHash()
+	if seqno >= 1<<48-1 {
+		return 0, ErrKeyEpochsUsedUp
+	}
+	base := seqno * epochNumbersPerConfig
+	next := base
+	if seqno != 0 && len(hash) >= 2 {
+		next += uint64(binary.BigEndian.Uint16(hash[len(hash)-2:]))
+	}
+
+	// Follow the newest epoch within the range.
+	current := state.CurrentKeyEpoch().GetEpoch()
+	if current >= base+epochNumbersPerConfig-1 {
+		return 0, ErrKeyEpochsUsedUp
+	}
+	return max(next, current+1) - 1, nil
+}
+
+// checkKeyIssuer returns nil when only this device may issue a key epoch under
+// cfg: self is its sole owner, or headIssuer names self or a Session in own.
+// Every other owner reads the same issuer and leaves the config to this
+// device, so two paired Devices can each replace the key after a removal of
+// their own. own holds the Sessions whose keys this device holds.
+func checkKeyIssuer(cfg *SharedObjectConfig, self string, own map[string]struct{}, headIssuer func() (string, error)) error {
+	// Find another peer that could issue an epoch.
+	if !isConfigOwner(cfg, self) {
+		return ErrNotOwner
+	}
+	var other string
+	for _, p := range cfg.GetParticipants() {
+		if _, ok := own[p.GetPeerId()]; ok || p.GetPeerId() == self {
+			continue
+		}
+		if cfg.VotingWeight(p.GetPeerId()) != 0 {
+			return errors.Wrapf(ErrKeyRotationShared, "peer %s", p.GetPeerId())
+		}
+		if other == "" && IsOwner(p.GetRole()) {
+			other = p.GetPeerId()
+		}
+	}
+	if other == "" {
+		return nil
+	}
+
+	// The issuer of the held config is this device, or another one.
+	issuer, err := headIssuer()
+	if err != nil {
+		return err
+	}
+	if issuer == "" {
+		return errors.Wrapf(ErrKeyRotationShared, "peer %s", other)
+	}
+	if _, ok := own[issuer]; ok || issuer == self {
+		return nil
+	}
+	return errors.Wrapf(ErrKeyRotationShared, "peer %s", issuer)
+}
+
+// configHeadIssuer returns the one owner of cfg that issues its key epochs:
+// the signer of the record that produced cfg, or the checkpointer when no
+// single owner of cfg signed it. A group, a recovery key, an enrolling peer
+// and an owner that signed its own departure leave such a record. Every owner
+// that retains the record finds the same issuer. It returns an empty string
+// without the record, since another owner may read a signer from it.
+func configHeadIssuer(ctx context.Context, host *SOHost, cfg *SharedObjectConfig) (string, error) {
+	// Read the head's record.
+	entry, err := host.ReadConfigEntry(ctx, cfg.GetConfigChainHash())
+	if errors.Is(err, ErrConfigHistoryUnavailable) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	// Prefer its one signer. A group's record carries a commit instead.
+	if len(entry.GetSignatures()) == 1 {
+		_, signer, err := entry.GetSignatures()[0].Signer()
+		if err != nil {
+			return "", err
+		}
+		if isConfigOwner(cfg, signer.String()) {
+			return signer.String(), nil
+		}
+	}
+	return cfg.Checkpointer(), nil
+}
+
 // RotateSOHostKeyEpoch rotates the key of a shared object this device hosts,
 // such as a local provider Space, as the owner privKey. It plans the epoch
-// outside the host lock and commits it only onto the state it planned from.
+// outside the host lock, commits it only onto the state it planned from, and
+// plans again when another writer moved that state.
 //
 // ownSessions are the Sessions whose keys this device holds. Hosting enrolls
 // them as owners, but only the storage identity privKey issues epochs, so they
 // do not make the Space shared. The caller lists them from its own keys and
 // never from what a peer says of itself.
 func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.PrivKey, ownSessions ...peer.ID) (*SOKeyEpoch, error) {
+	for attempt := 1; ; attempt++ {
+		epoch, err := tryRotateSOHostKeyEpoch(ctx, host, privKey, ownSessions)
+		if !errors.Is(err, ErrKeyRotationRaced) || attempt == maxRotationAttempts {
+			return epoch, err
+		}
+	}
+}
+
+// tryRotateSOHostKeyEpoch makes one attempt at RotateSOHostKeyEpoch. It
+// returns ErrKeyRotationRaced when the state moved after planning.
+func tryRotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.PrivKey, ownSessions []peer.ID) (*SOKeyEpoch, error) {
 	// Read the held state and the key bundles its config lineage carries.
 	state, err := host.GetHostState(ctx)
 	if err != nil {
@@ -185,57 +309,103 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 	}
 
 	// Refuse a Space where another peer could issue the same epoch number,
-	// since two keys under one number would split its readers. This device's
-	// own Sessions issue none.
+	// since two keys under one number would split its readers.
 	self, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		return nil, err
 	}
-	if !isConfigOwner(cfg, self.String()) {
-		return nil, ErrNotOwner
-	}
-	own := map[string]struct{}{self.String(): {}}
+	own := make(map[string]struct{}, len(ownSessions))
 	for _, id := range ownSessions {
 		own[id.String()] = struct{}{}
 	}
-	for _, p := range cfg.GetParticipants() {
-		if _, ok := own[p.GetPeerId()]; !ok && (IsOwner(p.GetRole()) || cfg.VotingWeight(p.GetPeerId()) != 0) {
-			return nil, errors.Wrapf(ErrKeyRotationShared, "peer %s", p.GetPeerId())
-		}
+	if err := checkKeyIssuer(cfg, self.String(), own, func() (string, error) {
+		return configHeadIssuer(ctx, host, cfg)
+	}); err != nil {
+		return nil, err
 	}
 
 	// Seal and check the next epoch outside the host lock.
-	currentEpoch := state.CurrentKeyEpoch().GetEpoch()
-	heldEpoch := state.CurrentKeyEpoch() != nil
-	heldEpochs := len(state.GetKeyEpochs())
-	_, epoch, err := PlanOwnerKeyRotation(privKey, resolver, host.GetSharedObjectID(), cfg, currentEpoch)
+	soID := host.GetSharedObjectID()
+	epoch, err := planLocalEpoch(soID, state, privKey, resolver)
 	if err != nil {
 		return nil, err
 	}
 
-	// Commit the epoch onto the planned state, keeping every grant of it.
-	soID := host.GetSharedObjectID()
+	// Commit the epoch onto the planned state. Epoch 0 and no epoch read
+	// alike as number 0, so compare presence and count too.
+	mark, heldEpochs := markKey(state), len(state.GetKeyEpochs())
 	err = host.UpdateSOState(ctx, func(next *SOState) error {
-		// Refuse a state another writer moved since planning. Epoch 0 and no
-		// epoch read alike as number 0, so compare presence and count too.
-		if next.CurrentKeyEpoch().GetEpoch() != currentEpoch ||
-			(next.CurrentKeyEpoch() != nil) != heldEpoch ||
-			len(next.GetKeyEpochs()) != heldEpochs ||
-			!bytes.Equal(next.GetConfig().GetConfigChainHash(), cfg.GetConfigChainHash()) {
+		if markKey(next) != mark || len(next.GetKeyEpochs()) != heldEpochs {
 			return ErrKeyRotationRaced
 		}
-
-		// Merge the epoch and require the host kept every grant of it.
-		if err := next.MergeKeyEpochs(soID, []*SOKeyEpoch{epoch}); err != nil {
-			return err
-		}
-		if len(next.GetKeyEpoch(epoch.GetEpoch()).GetGrants()) != len(epoch.GetGrants()) {
-			return errors.New("host refused a grant of the rotated key epoch")
-		}
-		return nil
+		return addLocalEpoch(soID, next, epoch)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return epoch, nil
+}
+
+// planLocalEpoch seals the key epoch after those of state in a local Space
+// for every reader of its config, signed by privKey.
+func planLocalEpoch(sharedObjectID string, state *SOState, privKey crypto.PrivKey, resolver peer.KeyResolver) (*SOKeyEpoch, error) {
+	prior, err := priorLocalEpoch(state)
+	if err != nil {
+		return nil, err
+	}
+	_, epoch, err := PlanOwnerKeyRotation(privKey, resolver, sharedObjectID, state.GetConfig(), prior)
+	return epoch, err
+}
+
+// addLocalEpoch adds epoch to state and requires state to keep every grant.
+func addLocalEpoch(sharedObjectID string, state *SOState, epoch *SOKeyEpoch) error {
+	if err := state.MergeKeyEpochs(sharedObjectID, []*SOKeyEpoch{epoch}); err != nil {
+		return err
+	}
+	if len(state.GetKeyEpoch(epoch.GetEpoch()).GetGrants()) != len(epoch.GetGrants()) {
+		return errors.New("host refused a grant of the rotated key epoch")
+	}
+	return nil
+}
+
+// replaceRemovedKey returns the step that adds a fresh key epoch to the state
+// in which signer removes participants, so the removal and the new key commit
+// in one write. state is the state before the removal.
+//
+// The step leaves the key alone on a server ordered Space, under group
+// control, and when signer is not the identity that issues this device's
+// epochs. It also does when no epoch can be sealed or stored: refusing the
+// removal would leave the reader in. The key then stays exposed, which holds
+// writes, and the mount reports why.
+//
+// Cost: one lineage read before the lock, and one sealed grant for each
+// reader under it.
+func replaceRemovedKey(ctx context.Context, host *SOHost, state *SOState, signer crypto.PrivKey) func(*SOState) {
+	// Only the storage identity of a local Space issues epochs.
+	authority := host.syncFuncs.LocalAuthority
+	if authority == nil || !authority.PrivKey.Equals(signer) {
+		return func(*SOState) {}
+	}
+
+	// Seal nothing without the lineage's KEM keys.
+	resolver, err := readConfigChainResolver(ctx, host, state)
+	if err != nil {
+		return func(*SOState) {}
+	}
+	return func(next *SOState) {
+		// Seal the epoch for the readers that remain.
+		if next.CurrentKeyEpoch() == nil || next.GetConfig().IsGroupControl() {
+			return
+		}
+		epoch, err := planLocalEpoch(host.GetSharedObjectID(), next, signer, resolver)
+		if err != nil {
+			return
+		}
+
+		// Add it, or leave the epochs as they were.
+		held := next.KeyEpochs
+		if err := addLocalEpoch(host.GetSharedObjectID(), next, epoch); err != nil {
+			next.KeyEpochs = held
+		}
+	}
 }

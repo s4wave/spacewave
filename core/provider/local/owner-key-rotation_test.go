@@ -54,7 +54,7 @@ func TestOwnerRotatesLocalSpaceKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	prior := before.CurrentKeyEpoch().GetEpoch()
-	if epoch.GetEpoch() != prior+1 {
+	if epoch.GetEpoch() <= prior || epoch.GetEpoch()>>16 != before.GetConfig().GetConfigChainSeqno() {
 		t.Fatalf("rotated to epoch %d after %d", epoch.GetEpoch(), prior)
 	}
 
@@ -84,8 +84,8 @@ func TestOwnerRotatesLocalSpaceKey(t *testing.T) {
 
 // TestOwnerRotatesHostedLocalSpaceKey checks that the owner of a shared local
 // Space removes a member and rotates the key, although hosting enrolled the
-// owner's own Session as a second owner, and that the rotation is refused once
-// another Device's identity owns the Space too.
+// owner's own Session as a second owner, and that beside another Device's
+// identity only the owner that signed the held config rotates.
 func TestOwnerRotatesHostedLocalSpaceKey(t *testing.T) {
 	// Start the owner account, a member account and another Device's account.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -135,11 +135,18 @@ func TestOwnerRotatesHostedLocalSpaceKey(t *testing.T) {
 		t.Fatalf("hosting did not enroll the owner's Session: %v", err)
 	}
 
-	// The owner removes the member and rotates. Its Session receives the new
-	// key and the member does not.
+	// The owner removes the member, which replaces the key, and rotates again.
+	// Its Session receives the new keys and the member does not.
 	member := memberSess.GetPeerId().String()
 	if _, err := sobject.RemoveSOParticipant(ctx, host, member, inviteHost.GetPrivKey(), nil); err != nil {
 		t.Fatal(err)
+	}
+	removal, err := host.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if epoch := removal.CurrentKeyEpoch(); epoch.GetConfigChainSeqno() != removal.GetConfig().GetConfigChainSeqno() || epoch.FindGrant(member) != nil {
+		t.Fatalf("the removal left key epoch %d", epoch.GetEpoch())
 	}
 	rotator := spaceSO.(sobject.KeyEpochRotator)
 	epoch, err := rotator.RotateKeyEpoch(ctx)
@@ -159,7 +166,8 @@ func TestOwnerRotatesHostedLocalSpaceKey(t *testing.T) {
 		t.Fatalf("rotation without a transport: %v", err)
 	}
 
-	// Another Device's Session joins as an owner, and the rotation is refused.
+	// Another Device's Session joins as an owner. This Device signed the change
+	// that admitted it, so it still issues the epochs.
 	var bundle *peer.PeerKeyBundle
 	if key, ok := otherSess.GetPrivKey().(peer.BundlePrivKey); ok {
 		bundle = key.GetKeyBundle()
@@ -167,7 +175,75 @@ func TestOwnerRotatesHostedLocalSpaceKey(t *testing.T) {
 	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, host, spaceSO.GetSharedObjectID(), inviteHost.GetPrivKey(), spaceSO.GetPeerID().String(), otherSess.GetPeerId().String(), otherSess.GetPrivKey().GetPublic(), bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := rotator.RotateKeyEpoch(ctx); err != nil {
+		t.Fatalf("rotation by the signer of the config: %v", err)
+	}
+
+	// The other Device changes the roster, and issues the epochs from there.
+	if _, err := sobject.SetSORoster(ctx, host, []string{session, otherSess.GetPeerId().String()}, otherSess.GetPrivKey()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := rotator.RotateKeyEpoch(ctx); !errors.Is(err, sobject.ErrKeyRotationShared) {
-		t.Fatalf("rotation beside another Device: %v", err)
+		t.Fatalf("rotation after another Device's change: %v", err)
+	}
+}
+
+// TestMountReplacesExposedKey checks that a mounted local Space replaces its
+// key after a removal that kept it, as an older build commits one.
+func TestMountReplacesExposedKey(t *testing.T) {
+	// Create a Space with a reader.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, owner, _, releaseOwner := setupProviderAndSession(ctx, t)
+	defer releaseOwner()
+	_, _, _, memberSess, releaseMember := setupProviderAndSession(ctx, t)
+	defer releaseMember()
+	spaceRef, err := owner.CreateSharedObject(ctx, "exposed-key-space", &sobject.SharedObjectMeta{BodyType: "space"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceSO, relSpace, err := owner.MountSharedObject(ctx, spaceRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relSpace()
+	inviteHost := spaceSO.(sobject.InviteHost)
+	addReader(ctx, t, spaceSO, inviteHost, memberSess)
+	host := inviteHost.GetSOHost()
+
+	// Commit a removal that drops only the member's grants.
+	member := memberSess.GetPeerId().String()
+	before, err := host.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := before.GetConfig().CloneVT()
+	next.Participants = slices.DeleteFunc(next.Participants, func(p *sobject.SOParticipantConfig) bool { return p.GetPeerId() == member })
+	if err := sobject.ChangeSOConfig(ctx, host, before, next, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, inviteHost.GetPrivKey(), nil, func(state *sobject.SOState) error {
+		for _, epoch := range state.GetKeyEpochs() {
+			epoch.Grants = slices.DeleteFunc(epoch.Grants, func(g *sobject.SOGrant) bool { return g.GetPeerId() == member })
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The mount issues an epoch under the new config, and a write uses it.
+	states, relStates, err := host.GetSOStateCtr(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relStates()
+	replaced, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
+		return state.CurrentKeyEpoch().GetEpoch() > before.CurrentKeyEpoch().GetEpoch(), nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("the mount kept the key: %v", err)
+	}
+	if replaced.CurrentKeyEpoch().FindGrant(member) != nil {
+		t.Fatal("the removed member received the new key")
+	}
+	if exposure, err := host.KeyExposure(ctx, replaced); err != nil || exposure != sobject.SOKeyFresh {
+		t.Fatalf("key exposure %v, %v", exposure, err)
 	}
 }

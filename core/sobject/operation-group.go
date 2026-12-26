@@ -51,7 +51,8 @@ type GroupOperationQueuer interface {
 // none, so they share its error. OperationGroup.tla models it.
 //
 // It takes the provider lock and clones and writes the state once per group,
-// where AddLocalOperation does so once per operation.
+// where AddLocalOperation does so once per operation. In a local Space it waits
+// while a removed reader holds the current key.
 func (s *SOHost) AddLocalOperations(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -67,7 +68,7 @@ func (s *SOHost) AddLocalOperations(
 		if err != nil {
 			return err
 		}
-		lk, err := s.lockFn(ctx, s.sharedObjectID)
+		lk, err := s.lockToEncrypt(ctx)
 		if err != nil {
 			return err
 		}

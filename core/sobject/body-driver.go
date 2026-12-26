@@ -362,6 +362,12 @@ func (d *BodyDriver) checkpoint(ctx context.Context, ev *OrderEvent) error {
 	if !d.checkpointDue(c, ev) || len(d.positions) < ev.Stable {
 		return nil
 	}
+
+	// Skip it while a removed reader holds the key. The epoch that replaces
+	// the key moves the state, which steps the driver again.
+	if exposed, err := c.host.keyExposed(ctx); err != nil || exposed {
+		return err
+	}
 	data, store, err := d.body.Root(ctx, ev.Stable)
 	if err != nil || data == nil {
 		return err

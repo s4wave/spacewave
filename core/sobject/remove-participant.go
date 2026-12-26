@@ -16,7 +16,8 @@ import (
 // Under group control signerPriv, a voter, agrees to the removal and it
 // returns those peers with ErrAwaitingGroup; the voters take the key from them
 // once the group decides. A concurrent local change of the config does not
-// fail the removal.
+// fail the removal. In a local Space the same write replaces the key
+// (replaceRemovedKey).
 func RemoveSOParticipants(
 	ctx context.Context,
 	host *SOHost,
@@ -126,9 +127,16 @@ func removeSOParticipants(
 	if err := pinRemovedAuthors(host.GetSharedObjectID(), state, nextCfg, removed, admitThrough); err != nil {
 		return nil, err
 	}
+
+	// Commit it with the grants it prunes and the key it replaces.
 	resolver := loadConfigChainResolver(ctx, host, state)
+	replaceKey := replaceRemovedKey(ctx, host, state, signerPriv)
 	err = ChangeSOConfig(ctx, host, state, nextCfg, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, signerPriv, revInfo, func(state *SOState) error {
-		return pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, signerPriv, resolver)
+		if err := pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, signerPriv, resolver); err != nil {
+			return err
+		}
+		replaceKey(state)
+		return nil
 	})
 	if err != nil && !errors.Is(err, ErrAwaitingGroup) {
 		return nil, err

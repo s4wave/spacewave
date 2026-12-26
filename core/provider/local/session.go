@@ -279,6 +279,7 @@ func (s *Session) installUnlockedKey(ctx context.Context, privPEM []byte) error 
 	selfRef, _, _ := s.tkr.a.sessions.AddKeyRef(s.tkr.id)
 	s.tkr.unlock.Pin(selfRef.Release)
 	s.tkr.sessionProm.SetResult(s, nil)
+	s.tkr.a.broadcastSessionReady()
 	if s.transitionWatcher != nil {
 		s.transitionWatcher.SetContext(s.ctx, true)
 	}
@@ -779,6 +780,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		}
 	}()
 	t.sessionProm.SetResult(so, nil)
+	t.a.broadcastSessionReady()
 
 	// Always start the session transport. Only cloud-linked local accounts
 	// need the cloud signaling controller. No-cloud accounts can run direct

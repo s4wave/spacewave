@@ -369,6 +369,7 @@ func isTerminalSyncError(err error) bool {
 	return errors.Is(err, ErrAccessDenied) ||
 		errors.Is(err, sobject.ErrParticipantRevoked) ||
 		errors.Is(err, sobject.ErrConfigHistoryUnavailable) ||
+		errors.Is(err, sobject.ErrKeyEpochConflict) ||
 		errors.Is(err, sobject.ErrStateTooLarge)
 }
 
@@ -473,7 +474,9 @@ func (s *SOSync) nextStep(err error, mark heldMark) (step endStep, ready func(*s
 		// A committed removal of this participant: a config that grants
 		// it readable access again lifts the removal.
 		return stepWatch, s.localReadable
-	case errors.Is(err, sobject.ErrConfigHistoryUnavailable), errors.Is(err, sobject.ErrStateTooLarge):
+	case errors.Is(err, sobject.ErrConfigHistoryUnavailable),
+		errors.Is(err, sobject.ErrStateTooLarge),
+		errors.Is(err, sobject.ErrKeyEpochConflict):
 		// Catch-up cannot bridge the two states: a recovered or advanced
 		// config, or a checkpoint that folds the operations above it, may.
 		return stepWatch, mark.changed

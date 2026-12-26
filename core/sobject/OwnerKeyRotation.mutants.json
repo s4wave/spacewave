@@ -1,32 +1,62 @@
 [
   {
-    "name": "the guard counts the Device's own Session",
+    "name": "any owner may issue an epoch",
     "replace": [
       [
-        "storage[d] \\cup (session[d] \\ {d})",
-        "storage[d] \\cup {IF s = d THEN \"session\" ELSE s: s \\in session[d]}"
+        "(cfg[d].members \\cap Devices = {d} \\/ Issuer(cfg[d]) = d)",
+        "TRUE"
       ]
     ],
-    "expect": "SoleOwnerRotates"
+    "expect": "OneIssuer"
   },
   {
-    "name": "the guard leaves out the other Device",
+    "name": "an import does not compare the keys of a number",
     "replace": [
       [
-        "storage[d] \\cup (session[d] \\ {d})",
-        "{d}"
+        " /\\ ~Conflict(epochs[from], epochs[to])\n",
+        ""
       ]
     ],
     "expect": "OneKey"
   },
   {
-    "name": "a commit does not check the config it planned from",
+    "name": "the exposure leaves out the records a merge absorbed",
     "replace": [
       [
-        "plan[d].head = Head(d) /\\ plan[d].epoch",
-        "plan[d].epoch"
+        "hist[from] \\cup hist[to] \\cup {merge}",
+        "hist[from] \\cup {merge}"
       ]
     ],
-    "expect": "OneKey"
+    "expect": "Records"
+  },
+  {
+    "name": "the exposure compares only the epoch's config with the head",
+    "replace": [
+      [
+        "h.sn >= Newest(d).under.sn /\\ ~",
+        "h = Newest(d).under /\\ ~"
+      ]
+    ],
+    "expect": "Records"
+  },
+  {
+    "name": "only a sole owner may issue an epoch",
+    "replace": [
+      [
+        "cfg[d].members \\cap Devices = {d} \\/ Issuer(cfg[d]) = d",
+        "cfg[d].members \\cap Devices = {d}"
+      ]
+    ],
+    "expect": "OneIssuer"
+  },
+  {
+    "name": "a config that no owner signed has no issuer",
+    "replace": [
+      [
+        "IF c.by \\in c.members THEN c.by ELSE Checkpointer(c)",
+        "c.by"
+      ]
+    ],
+    "expect": "OneIssuer"
   }
 ]

@@ -76,6 +76,8 @@ type ProviderAccount struct {
 	sobjects *keyed.KeyedRefCount[string, *sobjectTracker]
 	// sessions contains the set of mounted sessions (usually only one).
 	sessions *keyed.KeyedRefCount[string, *sessionTracker]
+	// sessionReady wakes waiters each time a Session's key becomes available.
+	sessionReady broadcast.Broadcast
 
 	// mtx guards /changing/ below fields.
 	mtx csync.Mutex

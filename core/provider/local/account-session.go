@@ -46,3 +46,20 @@ func (a *ProviderAccount) ownSessionPeers(ctx context.Context) []peer.ID {
 	}
 	return ids
 }
+
+// broadcastSessionReady wakes the waiters of getSessionReadyWait.
+func (a *ProviderAccount) broadcastSessionReady() {
+	a.sessionReady.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		broadcast()
+	})
+}
+
+// getSessionReadyWait returns a channel closed when the next Session joins
+// those ownSessionPeers lists.
+func (a *ProviderAccount) getSessionReadyWait() <-chan struct{} {
+	var wait <-chan struct{}
+	a.sessionReady.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		wait = getWaitCh()
+	})
+	return wait
+}

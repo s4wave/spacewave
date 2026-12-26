@@ -33,6 +33,10 @@ var ErrPeerImportStarved = errors.New("peer import preparation starved by concur
 // SOHostSyncFuncs supplies provider persistence for authenticated peer import.
 // Configure these callbacks when constructing the host, before publishing it.
 type SOHostSyncFuncs struct {
+	// LocalAuthority is set by a provider whose Space no server orders. The
+	// host then keeps writes off a key that a removed reader holds, and
+	// replaces the key with a removal. It is nil when a server does both.
+	LocalAuthority *SOLocalAuthority
 	// Reload stops this mount's writes and restarts it without blocking, so the
 	// next mount reads what storage holds. It is nil when the provider has none.
 	Reload func()
