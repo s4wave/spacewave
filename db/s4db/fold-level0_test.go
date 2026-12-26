@@ -243,3 +243,50 @@ func TestPickTopRunFolds(t *testing.T) {
 		}
 	}
 }
+
+// TestPickTopRunFoldsSubsetOfLevel0 verifies that tail evacuation with folding
+// uses pickFold's doubling bound instead of rewriting a large older level 0 run
+// when a small newest flush lands at the tail chunk.
+func TestPickTopRunFoldsSubsetOfLevel0(t *testing.T) {
+	m := &manifest{table: newChunkTable()}
+	c := uint64(firstChunk)
+
+	// One large L1 run so foldsLevel0 returns true.
+	l1 := runMeta{id: 1, level: 1, smallest: []byte("a"), largest: []byte("z")}
+	for range 200 {
+		m.table.set(c, chunkEntry{kind: chunkRun, owner: 1})
+		l1.chunks = append(l1.chunks, c)
+		c++
+	}
+
+	// One large folded L0 run (20 chunks).
+	oldL0 := runMeta{id: 16, level: 0, smallest: []byte("a"), largest: []byte("z")}
+	for range 20 {
+		m.table.set(c, chunkEntry{kind: chunkRun, owner: 16})
+		oldL0.chunks = append(oldL0.chunks, c)
+		c++
+	}
+
+	// Free space strictly below the tail chunk.
+	for range 100 {
+		m.table.set(c, chunkEntry{kind: chunkFree})
+		c++
+	}
+
+	// One small 1-chunk newest L0 flush at the tail chunk.
+	newL0 := runMeta{id: 32, level: 0, chunks: []uint64{c}, smallest: []byte("a"), largest: []byte("z")}
+	m.table.set(c, chunkEntry{kind: chunkRun, owner: 32})
+	c++
+
+	m.runs = []runMeta{newL0, oldL0, l1}
+	pick, ok := pickMerge(m, true)
+	if !ok {
+		t.Fatal("expected tail-evacuation merge")
+	}
+	if pick.level != 0 || pick.topChunk != c-1 {
+		t.Fatalf("picked level %d topChunk %d, want level 0 topChunk %d", pick.level, pick.topChunk, c-1)
+	}
+	if len(pick.inputs) != 1 || pick.inputs[0].id != newL0.id {
+		t.Fatalf("picked %d inputs (%v), want only newest L0 run %d", len(pick.inputs), pick.inputs, newL0.id)
+	}
+}

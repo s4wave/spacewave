@@ -129,14 +129,20 @@ func (b *ObjectBody) keepDecoded(ctx context.Context, blk any) {
 // Returns ObjectBodiesBatchRevisionError when writes keep landing between
 // pages.
 func GetObjectBodiesBatch(ctx context.Context, ws WorldState, keys []string) ([]*ObjectBody, error) {
-	// Collect pages from one World revision, restarting when it moves.
+	// Collect pages from one World revision, pinning a single ReadView on a
+	// live engine state so concurrent commits do not restart multi-page reads.
 	if len(keys) == 0 {
 		return nil, nil
 	}
+	view, release, err := ReadView(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	var bodies []*ObjectBody
 	for retry := 0; ; retry++ {
 		var err error
-		bodies, err = collectObjectBodyPages(ctx, ws, keys)
+		bodies, err = collectObjectBodyPages(ctx, view, keys)
 		if err == nil {
 			break
 		}
@@ -156,7 +162,7 @@ func GetObjectBodiesBatch(ctx context.Context, ws WorldState, keys []string) ([]
 		if body.WithheldSize == 0 {
 			continue
 		}
-		whole, err := readObjectBodyEntry(ctx, ws, body.ObjectKey)
+		whole, err := readObjectBodyEntry(ctx, view, body.ObjectKey)
 		if err != nil {
 			return nil, err
 		}

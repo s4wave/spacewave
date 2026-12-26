@@ -281,6 +281,22 @@ func (m *manifest) pickFold() mergePick {
 	return mergePick{inputs: runs[:n:n]}
 }
 
+// pickFoldFor returns a level 0 fold that evacuates top while keeping
+// pickFold's doubling bound instead of merging every run at level 0.
+func (m *manifest) pickFoldFor(top runMeta) mergePick {
+	runs := m.level(0)
+	idx := slices.IndexFunc(runs, func(r runMeta) bool { return r.id == top.id })
+	if idx < 0 {
+		return mergePick{inputs: slices.Clip(runs)}
+	}
+	n, newer := 1, len(runs[0].chunks)
+	for n < len(runs) && (n <= idx || len(runs[n].chunks) <= 2*newer) {
+		newer += len(runs[n].chunks)
+		n++
+	}
+	return mergePick{inputs: runs[:n:n]}
+}
+
 // pickTopRun builds a tail-evacuation merge for top at topChunk when enough
 // free space and log headroom exist strictly below topChunk. Runs at level >= 1
 // are key-disjoint, so relocating top alone at its own level preserves lookup
@@ -295,7 +311,7 @@ func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64, fold 
 	if top.level == 0 {
 		pick = m.pickLevel0(len(sizes))
 		if fold && m.foldsLevel0(pick) {
-			pick = mergePick{inputs: slices.Clip(m.level(0))}
+			pick = m.pickFoldFor(top)
 		}
 	} else {
 		inputs := []runMeta{top}
@@ -441,10 +457,26 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 // out, returning the runs and the chunks left unused. It checks ctx
 // periodically so Close does not wait behind a long idle-priority merge.
 func (s *scheduler) mergeRuns(ctx context.Context, pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
-	// Open a layer per input, newest first.
+	// Open a layer per overlapping level 0 run, and group consecutive
+	// key-disjoint runs of any lower level into one levelIter.
 	layers := make([]layer, 0, len(pick.inputs))
-	for _, r := range pick.inputs {
-		layers = append(layers, &runIter{src: s.db.runs, meta: r})
+	for i := 0; i < len(pick.inputs); {
+		r := pick.inputs[i]
+		if r.level == 0 {
+			layers = append(layers, &runIter{src: s.db.runs, meta: r})
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(pick.inputs) && pick.inputs[j].level == r.level {
+			j++
+		}
+		if j-i == 1 {
+			layers = append(layers, &runIter{src: s.db.runs, meta: r})
+		} else {
+			layers = append(layers, newLevelIter(s.db.runs, pick.inputs[i:j], false))
+		}
+		i = j
 	}
 	for _, l := range layers {
 		l.seek(nil, false)

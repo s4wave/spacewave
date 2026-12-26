@@ -751,6 +751,10 @@ func (c *Collector) settle(ctx context.Context, past func() bool, res *CollectRe
 	if err != nil {
 		return false, err
 	}
+	if !proof.read && proof.hold != FlipHoldRecount {
+		res.FlipHold = proof.hold
+		return unrefMore, nil
+	}
 	err = c.update(ctx, func(rec *Records, _ block.StoreOps) error {
 		return c.flip(ctx, rec, res, proof)
 	})
