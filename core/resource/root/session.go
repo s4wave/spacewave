@@ -62,7 +62,7 @@ func (s *CoreRootServer) MountSessionByIdx(
 	// Refuse a pinned non-host caller with no Space binding before probing indexes.
 	pinnedRef, pinned := s.pinnedCallerSpace(ctx)
 	if pinned && pinnedRef == nil {
-		return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx"))
+		return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx").String())
 	}
 
 	// Find the caller's resource client.
@@ -83,7 +83,7 @@ func (s *CoreRootServer) MountSessionByIdx(
 	}
 	if sessInfo == nil {
 		if pinned {
-			return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx"))
+			return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx").String())
 		}
 		return &s4wave_root.MountSessionByIdxResponse{NotFound: true}, nil
 	}
@@ -198,7 +198,7 @@ func (s *CoreRootServer) checkPinnedSessionRef(ctx context.Context, method strin
 	if pinnedProv == nil || targetProv == nil ||
 		targetProv.GetProviderId() != pinnedProv.GetProviderId() ||
 		targetProv.GetProviderAccountId() != pinnedProv.GetProviderAccountId() {
-		return errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, method))
+		return errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, method).String())
 	}
 	return nil
 }

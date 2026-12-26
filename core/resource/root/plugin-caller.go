@@ -53,7 +53,7 @@ var pluginCallerAllowListedServices = map[string]struct{}{
 // that any plugin outside the host set may call. Account and Space handle-mint
 // methods and enumerations in this set are further pinned or filtered to the
 // caller's own Space and account unless the caller holds a session gateway grant.
-var pluginCallerAllowedMethods = map[string]struct{}{
+var pluginCallerAllowedMethods = map[serviceMethodKey]struct{}{
 	// Root: own-account session listing/mounting, stateless hash helpers, and
 	// anonymous read-only CDN access.
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSession"):      {},
@@ -114,7 +114,7 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 // plugin whose Space loaded it reads, creates and writes that Space's Secrets
 // when the Device grants access. Granting participants and deleting stay
 // refused.
-var pluginCallerSecretMethods = map[string]struct{}{
+var pluginCallerSecretMethods = map[serviceMethodKey]struct{}{
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "CreateSecret"):       {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ReadSecretPayload"):  {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "WriteSecretPayload"): {},
@@ -123,7 +123,7 @@ var pluginCallerSecretMethods = map[string]struct{}{
 // pluginCallerGatewayMethods are the additional root, provider, and Session
 // methods admitted to a Space plugin holding Device-local session-gateway
 // approval (such as glados-matrix).
-var pluginCallerGatewayMethods = map[string]struct{}{
+var pluginCallerGatewayMethods = map[serviceMethodKey]struct{}{
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "LookupProvider"):                                 {},
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "ListProviders"):                                  {},
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "GetSessionMetadata"):                             {},
@@ -183,9 +183,10 @@ func (i *pluginCallerInvoker) InvokeMethod(serviceID, methodID string, strm srpc
 	caller := bldr_plugin.PluginCallerFromContext(strm.Context())
 	if caller != nil && !caller.GetHostSet() {
 		key := webMethod(serviceID, methodID)
-		if !i.admitted(serviceID, key, caller) {
-			i.le.WithField("method", key).WithField("plugin-id", caller.GetPluginId()).Info("refused method to plugin")
-			return true, errors.Wrap(errPluginCallerDenied, key)
+		if !i.admitted(key, caller) {
+			name := key.String()
+			i.le.WithField("method", name).WithField("plugin-id", caller.GetPluginId()).Info("refused method to plugin")
+			return true, errors.Wrap(errPluginCallerDenied, name)
 		}
 		if i.isSessionGateway(caller) {
 			strm = srpc.NewStreamWithContext(strm, bldr_plugin.WithSessionGatewayApproved(strm.Context()))
@@ -196,12 +197,12 @@ func (i *pluginCallerInvoker) InvokeMethod(serviceID, methodID string, strm srpc
 	return i.inv.InvokeMethod(serviceID, methodID, strm)
 }
 
-// admitted reports whether caller may invoke serviceID/methodID (key).
-func (i *pluginCallerInvoker) admitted(serviceID, key string, caller *bldr_plugin.PluginCaller) bool {
+// admitted reports whether caller may invoke key.
+func (i *pluginCallerInvoker) admitted(key serviceMethodKey, caller *bldr_plugin.PluginCaller) bool {
 	// Admit every service outside the governance set, such as a World engine. The
 	// Resource server has already required that the same plugin, under the same
 	// binding key, opened the client generation holding the handle.
-	if _, governed := pluginCallerAllowListedServices[serviceID]; !governed {
+	if _, governed := pluginCallerAllowListedServices[key.serviceID]; !governed {
 		return true
 	}
 
@@ -216,7 +217,7 @@ func (i *pluginCallerInvoker) admitted(serviceID, key string, caller *bldr_plugi
 }
 
 // grantedSecret reports whether the Secret grant admits key to caller.
-func (i *pluginCallerInvoker) grantedSecret(key string, caller *bldr_plugin.PluginCaller) bool {
+func (i *pluginCallerInvoker) grantedSecret(key serviceMethodKey, caller *bldr_plugin.PluginCaller) bool {
 	if _, ok := pluginCallerSecretMethods[key]; !ok || i.grant == nil {
 		return false
 	}
@@ -225,7 +226,7 @@ func (i *pluginCallerInvoker) grantedSecret(key string, caller *bldr_plugin.Plug
 }
 
 // grantedGateway reports whether the session-gateway grant admits key to caller.
-func (i *pluginCallerInvoker) grantedGateway(key string, caller *bldr_plugin.PluginCaller) bool {
+func (i *pluginCallerInvoker) grantedGateway(key serviceMethodKey, caller *bldr_plugin.PluginCaller) bool {
 	if _, ok := pluginCallerGatewayMethods[key]; !ok {
 		return false
 	}

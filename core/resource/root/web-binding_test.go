@@ -3,6 +3,7 @@
 package resource_root
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -267,7 +268,7 @@ func TestWebBindingObjectMethods(t *testing.T) {
 	// Admit the Device and Prom reads consumed by the bound Space's viewers.
 	query, dash := s4wave_prom.SRPCPromQueryResourceServiceServiceID, s4wave_prom.SRPCPromDashboardResourceServiceServiceID
 	device := s4wave_device.SRPCDeviceResourceServiceServiceID
-	for _, key := range []string{
+	for _, key := range []serviceMethodKey{
 		webMethod(query, "Query"),
 		webMethod(query, "LabelNames"),
 		webMethod(query, "LabelValues"),
@@ -282,7 +283,7 @@ func TestWebBindingObjectMethods(t *testing.T) {
 	}
 
 	// Preserve the same boundary for writes and checkout access.
-	for _, key := range []string{
+	for _, key := range []serviceMethodKey{
 		webMethod(dash, "PutPanel"),
 		webMethod(dash, "RemovePanel"),
 		webMethod(dash, "MovePanel"),
@@ -292,6 +293,54 @@ func TestWebBindingObjectMethods(t *testing.T) {
 	} {
 		if _, ok := webBindingMethods[key]; ok {
 			t.Errorf("%s is admitted, want denied", key)
+		}
+	}
+}
+
+// benchNopInvoker is a minimal srpc.Invoker for benchmarking allow-list filters.
+type benchNopInvoker struct{}
+
+func (benchNopInvoker) InvokeMethod(_, _ string, _ srpc.Stream) (bool, error) {
+	return true, nil
+}
+
+// benchCtxStream supplies a context to an invoker without transport overhead.
+type benchCtxStream struct {
+	srpc.Stream
+	ctx context.Context
+}
+
+func (s benchCtxStream) Context() context.Context { return s.ctx }
+
+func BenchmarkPluginCallerInvoker(b *testing.B) {
+	inv := &pluginCallerInvoker{le: logrus.NewEntry(logrus.New()), inv: benchNopInvoker{}}
+	caller := &bldr_plugin.PluginCaller{PluginId: "plugin-a", BindingKey: "space-1"}
+	var strm srpc.Stream = benchCtxStream{ctx: bldr_plugin.WithPluginCaller(b.Context(), caller)}
+	b.Run("Ungoverned", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := inv.InvokeMethod("s4wave.world.v1.WorldStateResourceService", "GetObject", strm); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("GovernedAllowed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := inv.InvokeMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "GetSessionInfo", strm); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func BenchmarkWebBindingInvoker(b *testing.B) {
+	inv := &webBindingInvoker{binding: &webBinding{le: logrus.NewEntry(logrus.New())}, inv: benchNopInvoker{}}
+	var strm srpc.Stream = benchCtxStream{ctx: b.Context()}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := inv.InvokeMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "GetSessionInfo", strm); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

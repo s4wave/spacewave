@@ -43,7 +43,7 @@ type webBindingCheck func(b *webBinding, msg srpc.Message) bool
 // webBindingMethods lists the read-only methods a bound listener serves, keyed
 // by service and method ID. A nil check admits every request. Any method
 // absent from the list is denied.
-var webBindingMethods = map[string]webBindingCheck{
+var webBindingMethods = map[serviceMethodKey]webBindingCheck{
 	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx"): func(b *webBinding, msg srpc.Message) bool {
 		req, ok := msg.(*s4wave_root.MountSessionByIdxRequest)
 		return ok && req.GetSessionIdx() == b.sessionIdx
@@ -152,7 +152,7 @@ var webBindingMethods = map[string]webBindingCheck{
 
 // webBindingResponses narrows the responses of admitted methods that describe
 // more than the bound Space, keyed like webBindingMethods.
-var webBindingResponses = map[string]func(b *webBinding, msg srpc.Message){
+var webBindingResponses = map[serviceMethodKey]func(b *webBinding, msg srpc.Message){
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchResourcesList"): webBindingSpacesList,
 }
 
@@ -174,9 +174,20 @@ func webBindingSpacesList(b *webBinding, msg srpc.Message) {
 	resp.SpacesList = spaces
 }
 
-// webMethod joins a service and method ID into a webBindingMethods key.
-func webMethod(serviceID, methodID string) string {
-	return serviceID + "/" + methodID
+// serviceMethodKey identifies an RPC method without allocating a joined string.
+type serviceMethodKey struct {
+	serviceID string
+	methodID  string
+}
+
+// String returns the slash-separated service and method name for logs and errors.
+func (k serviceMethodKey) String() string {
+	return k.serviceID + "/" + k.methodID
+}
+
+// webMethod builds a zero-allocation lookup key for an RPC service and method.
+func webMethod(serviceID, methodID string) serviceMethodKey {
+	return serviceMethodKey{serviceID: serviceID, methodID: methodID}
 }
 
 // webBindingReadTransaction admits read transactions only.
@@ -201,8 +212,9 @@ func (i *webBindingInvoker) InvokeMethod(serviceID, methodID string, strm srpc.S
 	key := webMethod(serviceID, methodID)
 	check, ok := webBindingMethods[key]
 	if !ok {
-		i.binding.le.WithField("method", key).Info("web binding denied method")
-		return true, errors.Wrap(errWebBindingDenied, key)
+		name := key.String()
+		i.binding.le.WithField("method", name).Info("web binding denied method")
+		return true, errors.Wrap(errWebBindingDenied, name)
 	}
 
 	// Wrap messages only when the method needs validation or projection.
@@ -236,7 +248,7 @@ type webBindingStream struct {
 	// binding identifies the scope checked by the selected policies.
 	binding *webBinding
 	// method identifies denied requests in logs and errors.
-	method string
+	method serviceMethodKey
 	// check admits request messages, or is nil for unrestricted requests.
 	check webBindingCheck
 	// narrow projects response messages, or is nil for unchanged responses.
@@ -252,8 +264,9 @@ func (s *webBindingStream) MsgRecv(msg srpc.Message) error {
 
 	// Reject requests outside the configured listener scope.
 	if s.check != nil && !s.check(s.binding, msg) {
-		s.binding.le.WithField("method", s.method).Info("web binding denied request")
-		return errors.Wrap(errWebBindingDenied, s.method)
+		name := s.method.String()
+		s.binding.le.WithField("method", name).Info("web binding denied request")
+		return errors.Wrap(errWebBindingDenied, name)
 	}
 
 	// Admit the checked request.

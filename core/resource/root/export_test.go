@@ -15,7 +15,7 @@ func PluginCallerDenied(serviceID, methodID string) bool {
 // PluginCallerAllowListedMethods returns the service/method keys listed in the
 // base allow list, Secret grant list, and session-gateway grant list.
 func PluginCallerAllowListedMethods() []string {
-	seen := make(map[string]struct{}, len(pluginCallerAllowedMethods)+len(pluginCallerSecretMethods)+len(pluginCallerGatewayMethods))
+	seen := make(map[serviceMethodKey]struct{}, len(pluginCallerAllowedMethods)+len(pluginCallerSecretMethods)+len(pluginCallerGatewayMethods))
 	for key := range pluginCallerAllowedMethods {
 		seen[key] = struct{}{}
 	}
@@ -27,7 +27,7 @@ func PluginCallerAllowListedMethods() []string {
 	}
 	keys := make([]string, 0, len(seen))
 	for key := range seen {
-		keys = append(keys, key)
+		keys = append(keys, key.String())
 	}
 	slices.Sort(keys)
 	return keys
