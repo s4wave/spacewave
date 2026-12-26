@@ -514,9 +514,13 @@ func (r *SessionResource) GetTransferStatus(
 	volID := cpAcc.GetVolume().GetID()
 	cpStore := provider_transfer.NewObjectStoreCheckpointLazy(r.b, objStoreID, volID)
 
-	// Return no checkpoint when none is stored.
+	// Return no checkpoint when none is stored. Report a failed read, because an
+	// empty answer would tell the caller that no transfer was interrupted.
 	cp, err := cpStore.LoadCheckpoint(ctx)
-	if err != nil || cp == nil {
+	if err != nil {
+		return nil, errors.Wrap(err, "read transfer checkpoint")
+	}
+	if cp == nil {
 		return &s4wave_session.GetTransferStatusResponse{}, nil
 	}
 

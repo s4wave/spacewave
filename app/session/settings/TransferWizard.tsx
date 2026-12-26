@@ -5,6 +5,7 @@ import {
   LuCopy,
   LuMerge,
   LuMoveRight,
+  LuRotateCw,
   LuSquare,
   LuSquareCheck,
   LuX,
@@ -40,62 +41,122 @@ interface TransferRecovery {
   mode: TransferMode
   // started is true when a transfer is running or was resumed.
   started: boolean
+  // error is why the interrupted transfer could not resume.
+  error?: string
 }
 
 // loadTransferRecovery checks for an active transfer or checkpoint (crash
 // recovery) and resumes a checkpointed transfer. It returns null when there is
-// nothing to recover or the status check fails.
+// nothing to recover, and throws when the check fails. When the resume fails it
+// returns the transfer with the error, so the person can start it again or
+// choose another.
 async function loadTransferRecovery(
   session: Session,
   signal: AbortSignal,
 ): Promise<TransferRecovery | null> {
-  try {
-    const status = await session.getTransferStatus(signal)
-    if (!status.active && !status.hasCheckpoint) return null
+  const status = await session.getTransferStatus(signal)
+  if (!status.active && !status.hasCheckpoint) return null
 
-    const state = status.state
-    const recovery: TransferRecovery = {
-      sourceIdx: state?.sourceSessionIndex ?? null,
-      targetIdx: state?.targetSessionIndex ?? null,
-      mode: state?.mode ?? TransferMode.TransferMode_MERGE,
-      started: status.active ?? false,
-    }
-    if (status.active) return recovery
+  const state = status.state
+  const recovery: TransferRecovery = {
+    sourceIdx: state?.sourceSessionIndex ?? null,
+    targetIdx: state?.targetSessionIndex ?? null,
+    mode: state?.mode ?? TransferMode.TransferMode_MERGE,
+    started: status.active ?? false,
+  }
+  if (status.active) return recovery
 
-    // The checkpoint exists: auto-resume the transfer.
-    if (state?.sourceSessionIndex && state.targetSessionIndex && state.mode) {
+  // The checkpoint exists: auto-resume the transfer.
+  if (state?.sourceSessionIndex && state.targetSessionIndex && state.mode) {
+    try {
       await session.startTransfer({
         sourceSessionIndex: state.sourceSessionIndex,
         targetSessionIndex: state.targetSessionIndex,
         mode: state.mode,
       })
       recovery.started = true
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      recovery.error = `An unfinished transfer could not resume: ${message}`
     }
-    return recovery
-  } catch {
-    // Ignore errors during the status check.
-    return null
   }
+  return recovery
 }
 
 // TransferWizard renders the multi-step transfer wizard. It restarts the
 // wizard from the recovered transfer state once the recovery check finishes.
+// Until the check succeeds it offers no new transfer, which could run into an
+// unfinished one.
 export function TransferWizard() {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
-  const { data: recovery } = usePromise(
+  const [attempt, setAttempt] = useState(0)
+  const {
+    data: recovery,
+    error,
+    loading,
+  } = usePromise(
     useCallback(
-      (signal: AbortSignal) =>
-        session ? loadTransferRecovery(session, signal) : undefined,
-      [session],
+      (signal: AbortSignal) => {
+        void attempt
+        return session ? loadTransferRecovery(session, signal) : undefined
+      },
+      [session, attempt],
     ),
   )
 
+  if (loading || error) {
+    return (
+      <TransferCheck
+        error={error?.message}
+        onRetry={() => setAttempt((n) => n + 1)}
+      />
+    )
+  }
   return (
     <TransferWizardSteps
       key={recovery ? 'recovered' : 'fresh'}
       recovery={recovery ?? null}
     />
+  )
+}
+
+// TransferCheck stands in for the wizard while Spacewave looks for an
+// unfinished transfer, and reports when it could not look.
+function TransferCheck({
+  error,
+  onRetry,
+}: {
+  error?: string
+  onRetry: () => void
+}) {
+  const navigate = useNavigate()
+  return (
+    <SettingsPage
+      icon={<LuMoveRight />}
+      title="Transfer sessions"
+      onBack={() => navigate({ path: '../../' })}
+    >
+      {error ? (
+        <div role="alert" className="space-y-3">
+          <p className="text-foreground text-sm">
+            An earlier transfer may be unfinished, and it could not be read.
+          </p>
+          <p className="text-foreground-alt/60 text-xs break-words">{error}</p>
+          <DashboardButton
+            variant="primary"
+            icon={<LuRotateCw className="size-3.5" />}
+            onClick={onRetry}
+          >
+            Try again
+          </DashboardButton>
+        </div>
+      ) : (
+        <p role="status" className="text-foreground-alt/60 text-xs">
+          Checking for an unfinished transfer…
+        </p>
+      )}
+    </SettingsPage>
   )
 }
 
@@ -194,7 +255,7 @@ function TransferWizardSteps({
   const [step, setStep] = useState<WizardStep>(
     recovery?.started ? 'progress' : 'select',
   )
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(recovery?.error ?? null)
   const [transferStarted, setTransferStarted] = useState(
     recovery?.started ?? false,
   )
