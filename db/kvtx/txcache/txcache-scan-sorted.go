@@ -15,14 +15,15 @@ func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, cb func(k
 		key   []byte
 		value []byte
 	}
+	var search cacheItem
 	var vals []scanVal
 	err := t.underlying.ScanPrefix(ctx, prefix, func(key, value []byte) error {
 		// Exclude underlying keys deleted or replaced by pending cache changes.
-		searchItem := &cacheItem{key: key}
-		if _, removed := t.remove.Get(searchItem); removed {
+		search.key = key
+		if _, removed := t.remove.Get(&search); removed {
 			return nil
 		}
-		if _, overridden := t.set.Get(searchItem); overridden {
+		if _, overridden := t.set.Get(&search); overridden {
 			return nil
 		}
 
@@ -43,8 +44,7 @@ func (t *TXCache) scanPrefixSorted(ctx context.Context, prefix []byte, cb func(k
 		if !bytes.HasPrefix(item.key, prefix) {
 			return false
 		}
-		searchItem := &cacheItem{key: item.key}
-		if _, removed := t.remove.Get(searchItem); removed {
+		if _, removed := t.remove.Get(item); removed {
 			return true
 		}
 
