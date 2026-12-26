@@ -3,6 +3,7 @@
 package spacewave_cli
 
 import (
+	"bytes"
 	"math"
 	"strings"
 	"testing"
@@ -31,6 +32,11 @@ func TestDevicePolicyCommandExposesSubcommandsAndFlags(t *testing.T) {
 
 	// Check the launch approval subcommands.
 	launchCmd := findTestSubcommand(t, policyCmd, "launch")
+	showLaunchCmd := findTestSubcommand(t, launchCmd, "show")
+	assertCommandFlags(t, showLaunchCmd, "state-path", "socket-path", "session-index", "space", "json")
+	if len(showLaunchCmd.Aliases) == 0 || showLaunchCmd.Aliases[0] != "list" {
+		t.Fatalf("launch show aliases = %v, want [list]", showLaunchCmd.Aliases)
+	}
 	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "approve"), "state-path", "socket-path", "session-index", "space", "host-execution", "allow-child-model", "allow-secret-plugin", "allow-session-gateway-plugin", "allow-image-signer")
 	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "revoke"), "state-path", "socket-path", "session-index", "space")
 
@@ -79,4 +85,56 @@ func findTestSubcommand(t *testing.T, cmd *cli.Command, name string) *cli.Comman
 	// Report a missing command.
 	t.Fatalf("subcommand %q missing from %s", name, cmd.Name)
 	return nil
+}
+
+// TestDevicePolicyLaunchShowFormatsTextAndJSON verifies launch show/list output
+// in text and JSON modes, both unfiltered and filtered by --space.
+func TestDevicePolicyLaunchShowFormatsTextAndJSON(t *testing.T) {
+	// Write a policy file with two Space launch approvals.
+	stateDir := t.TempDir()
+	policy := &device_policy.DevicePolicy{
+		Revision: 1,
+		LaunchApproval: []*device_policy.LaunchApproval{
+			{
+				SpaceId:            "space-a",
+				HostExecution:      true,
+				AllowedChildModels: []string{"model-1", "model-2"},
+				SecretPluginIds:    []string{"glados-core"},
+			},
+			{
+				SpaceId:       "space-b",
+				HostExecution: false,
+			},
+		},
+	}
+	if err := device_policy.WriteFile(stateDir, policy); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run launch show in text mode and verify columns and values.
+	var textBuf bytes.Buffer
+	app := &cli.App{
+		Writer:   &textBuf,
+		Commands: []*cli.Command{newDeviceCommand(nil)},
+	}
+	if err := app.Run([]string{"spacewave", "device", "policy", "launch", "show", "--state-path", stateDir}); err != nil {
+		t.Fatal(err)
+	}
+	textOut := textBuf.String()
+	for _, want := range []string{"SPACE", "HOST_EXECUTION", "ALLOWED_CHILD_MODELS", "ALLOWED_SECRET_PLUGINS", "space-a", "true", "model-1,model-2", "glados-core", "space-b", "false"} {
+		if !strings.Contains(textOut, want) {
+			t.Fatalf("text output missing %q:\n%s", want, textOut)
+		}
+	}
+
+	// Run list alias with --space filter and --json output.
+	var jsonBuf bytes.Buffer
+	app.Writer = &jsonBuf
+	if err := app.Run([]string{"spacewave", "device", "policy", "launch", "list", "--state-path", stateDir, "--space", "space-a", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	jsonOut := jsonBuf.String()
+	if !strings.Contains(jsonOut, "space-a") || strings.Contains(jsonOut, "space-b") || !strings.Contains(jsonOut, "glados-core") {
+		t.Fatalf("filtered json output unexpected: %s", jsonOut)
+	}
 }

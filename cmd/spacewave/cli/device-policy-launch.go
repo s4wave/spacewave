@@ -3,8 +3,13 @@
 package spacewave_cli
 
 import (
+	"bytes"
+	"io"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
@@ -29,6 +34,8 @@ type devicePolicyLaunchArgs struct {
 	sessionGatewayPlugins cli.StringSlice
 	// imageSigners are the peers whose signed OS releases may be sandbox roots.
 	imageSigners cli.StringSlice
+	// jsonOutput prints launch approvals as JSON instead of a table.
+	jsonOutput bool
 }
 
 // newDevicePolicyLaunchCommand builds the launch approval command group.
@@ -37,9 +44,22 @@ func newDevicePolicyLaunchCommand() *cli.Command {
 		Name:  "launch",
 		Usage: "manage which execution profiles this Device launches for each Space",
 		Subcommands: []*cli.Command{
+			newDevicePolicyLaunchShowCommand(),
 			newDevicePolicyLaunchApproveCommand(),
 			newDevicePolicyLaunchRevokeCommand(),
 		},
+	}
+}
+
+// newDevicePolicyLaunchShowCommand builds the launch show subcommand.
+func newDevicePolicyLaunchShowCommand() *cli.Command {
+	args := &devicePolicyLaunchArgs{}
+	return &cli.Command{
+		Name:    "show",
+		Aliases: []string{"list"},
+		Usage:   "show this Device's launch approvals",
+		Flags:   args.BuildShowFlags(),
+		Action:  args.RunShow,
 	}
 }
 
@@ -80,6 +100,29 @@ func (a *devicePolicyLaunchArgs) BuildFlags() []cli.Flag {
 			Usage:       "Space ID or name the approval covers",
 			Required:    true,
 			Destination: &a.space,
+		},
+	)
+}
+
+// BuildShowFlags returns the daemon, optional Space filter, and JSON output flags.
+func (a *devicePolicyLaunchArgs) BuildShowFlags() []cli.Flag {
+	return append(daemonClientFlags(&a.statePath),
+		&cli.IntFlag{
+			Name:        "session-index",
+			Usage:       "session index that resolves the Space name",
+			EnvVars:     []string{"SPACEWAVE_SESSION_INDEX"},
+			Value:       1,
+			Destination: &a.sessionIdx,
+		},
+		&cli.StringFlag{
+			Name:        "space",
+			Usage:       "Space ID or name to filter launch approvals",
+			Destination: &a.space,
+		},
+		&cli.BoolFlag{
+			Name:        "json",
+			Usage:       "output launch approvals as JSON",
+			Destination: &a.jsonOutput,
 		},
 	)
 }
@@ -212,4 +255,94 @@ func uniqueFlagValues(values []string, what string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// RunShow prints the Device's launch approvals as a table or JSON.
+func (a *devicePolicyLaunchArgs) RunShow(c *cli.Context) error {
+	// Read the policy file from the resolved daemon state directory.
+	resolvedStatePath, _, err := resolveDeviceDaemonPaths(c, a.statePath)
+	if err != nil {
+		return err
+	}
+	policy, err := device_policy.ReadFile(resolvedStatePath)
+	if err != nil {
+		return err
+	}
+
+	// Filter approvals to --space when provided, resolving names through the daemon if needed.
+	entries := policy.GetLaunchApproval()
+	if space := strings.TrimSpace(a.space); space != "" {
+		matched := filterLaunchApprovals(entries, space)
+		if len(matched) == 0 {
+			client, cerr := connectDaemonWithResolvedFallback(c.Context, c, resolvedStatePath)
+			if cerr == nil {
+				defer client.close()
+				if resolvedID, rerr := a.resolveSpace(c, client); rerr == nil && resolvedID != "" {
+					matched = filterLaunchApprovals(entries, resolvedID)
+				}
+			}
+		}
+		entries = matched
+	}
+
+	// Write the formatted approvals to the CLI output writer.
+	out := io.Writer(os.Stdout)
+	if c != nil && c.App != nil && c.App.Writer != nil {
+		out = c.App.Writer
+	}
+	return writeDevicePolicyLaunchApprovals(out, entries, a.jsonOutput)
+}
+
+// filterLaunchApprovals returns approvals whose SpaceId matches spaceID.
+func filterLaunchApprovals(entries []*device_policy.LaunchApproval, spaceID string) []*device_policy.LaunchApproval {
+	var out []*device_policy.LaunchApproval
+	for _, entry := range entries {
+		if entry.GetSpaceId() == spaceID {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// writeDevicePolicyLaunchApprovals writes launch approvals as JSON or aligned text columns.
+func writeDevicePolicyLaunchApprovals(out io.Writer, entries []*device_policy.LaunchApproval, asJSON bool) error {
+	// Encode the approvals as a JSON array when --json is set.
+	if asJSON {
+		var buf bytes.Buffer
+		buf.WriteByte('[')
+		for i, entry := range entries {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			raw, err := entry.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			buf.Write(raw)
+		}
+		buf.WriteString("]\n")
+		_, err := out.Write(buf.Bytes())
+		return err
+	}
+
+	// Format the approvals as aligned text columns.
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\n"); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		models := "-"
+		if len(entry.GetAllowedChildModels()) > 0 {
+			models = strings.Join(entry.GetAllowedChildModels(), ",")
+		}
+		plugins := "-"
+		if len(entry.GetSecretPluginIds()) > 0 {
+			plugins = strings.Join(entry.GetSecretPluginIds(), ",")
+		}
+		line := entry.GetSpaceId() + "\t" + strconv.FormatBool(entry.GetHostExecution()) + "\t" + models + "\t" + plugins + "\n"
+		if _, err := io.WriteString(tw, line); err != nil {
+			return err
+		}
+	}
+	return tw.Flush()
 }
