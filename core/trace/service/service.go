@@ -129,7 +129,7 @@ func (s *Service) CaptureCPUProfile(
 	// Stop CPU capture and release the Service profile reservation.
 	s.mtx.Lock()
 	pprof.StopCPUProfile()
-	data := bytes.Clone(buf.Bytes())
+	data := buf.Bytes()
 	s.profileBusy = false
 	s.mtx.Unlock()
 
@@ -181,7 +181,7 @@ func (s *Service) CaptureMemoryProfile(
 	if err := prof.WriteTo(&buf, int(debug)); err != nil {
 		return errors.Wrap(err, "write memory profile")
 	}
-	data := bytes.Clone(buf.Bytes())
+	data := buf.Bytes()
 	for len(data) > 0 {
 		chunk := data
 		if len(chunk) > maxChunkSize {
