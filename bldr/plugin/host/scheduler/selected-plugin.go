@@ -113,13 +113,15 @@ func (t *pluginInstance) execSelectedPlugin(ctx context.Context, args *executePl
 
 // superviseRemaining supervises the worker that outlived the rejection of every
 // candidate to replace it, so its exit still starts the binding again. With no
-// worker it returns nil, which ends the retries.
+// worker it settles the load, which nothing will start, and returns nil, which
+// ends the retries.
 func (t *pluginInstance) superviseRemaining(ctx context.Context) error {
 	// Read the admitted worker and when it finished startup.
 	t.pluginUpdateMtx.Lock()
 	worker, readyAt := t.activeExecution, t.activeReadyAt
 	t.pluginUpdateMtx.Unlock()
 	if worker == nil {
+		t.settleUnrunningLoad()
 		return nil
 	}
 
@@ -795,8 +797,9 @@ func (t *pluginInstance) awaitAdmission(ctx context.Context, args *executePlugin
 
 // settleUnrunningLoad marks initial capability registration settled when no
 // worker is currently running, so LoadPlugin resolves idle while waiting for
-// human approval or after a terminal admission refusal instead of holding
-// Space capability lookups (LookupWorldOp, LookupObjectType) non-idle.
+// human approval, or after a terminal admission refusal or the rejection of
+// every candidate, instead of holding Space capability lookups (LookupWorldOp,
+// LookupObjectType) non-idle. A failure already published keeps its cause.
 // When an admitted worker is already running, its Complete load state is
 // preserved untouched.
 func (t *pluginInstance) settleUnrunningLoad() {

@@ -254,4 +254,9 @@ func TestRejectedReplacementKeepsSupervision(t *testing.T) {
 		t.Fatalf("retry = %v", err)
 	}
 	f.requireStarts(t)
+
+	// Report the load as failed, since nothing will start it.
+	if got := f.instance.pluginLoadStateCtr.GetValue().GetInitialCapabilityRegistrationState(); got != plugin.InitialCapabilityRegistrationFailed {
+		t.Fatalf("registration state after the retry = %v, want failed", got)
+	}
 }
