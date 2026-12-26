@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { LuPlus, LuSend, LuStar, LuTrash2 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
@@ -47,7 +47,8 @@ export function EmailSection() {
   const handleSetPrimary = useCallback(
     async (email: string) => {
       const ok = await setPrimaryEmail(email)
-      if (ok) setPrimaryPromptFor(null)
+      // Another row may have asked since, and its question stays open.
+      if (ok) setPrimaryPromptFor((cur) => (cur === email ? null : cur))
     },
     [setPrimaryEmail],
   )
@@ -55,30 +56,6 @@ export function EmailSection() {
   const [addOpen, setAddOpen] = useState(false)
   const [newEmail, setNewEmail] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
-  const focusEmailRef = useRef<string | null>(null)
-  const rowRefs = useRef(new Map<string, HTMLDivElement>())
-
-  const registerRowRef = useCallback(
-    (addr: string, node: HTMLDivElement | null) => {
-      if (node) {
-        rowRefs.current.set(addr, node)
-      } else {
-        rowRefs.current.delete(addr)
-      }
-    },
-    [],
-  )
-
-  useEffect(() => {
-    const addr = focusEmailRef.current
-    if (!addr || !emails) return
-    const row = rowRefs.current.get(addr)
-    if (!row) return
-    focusEmailRef.current = null
-    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    const btn = row.querySelector<HTMLButtonElement>('button')
-    btn?.focus()
-  }, [emails])
 
   const handleAddEmail = useCallback(async () => {
     const value = newEmail.trim()
@@ -94,7 +71,6 @@ export function EmailSection() {
     }
     setNewEmail('')
     setAddOpen(false)
-    focusEmailRef.current = value
   }, [addEmail, newEmail])
 
   const handleVerifyCode = useCallback(async () => {
@@ -151,7 +127,6 @@ export function EmailSection() {
             onRequestPrimary={() => setPrimaryPromptFor(email.email ?? null)}
             onCancelPrimary={() => setPrimaryPromptFor(null)}
             onSetPrimary={handleSetPrimary}
-            registerRef={registerRowRef}
           />
         ))}
         {addOpen && (
@@ -262,7 +237,6 @@ function EmailRow({
   onRequestPrimary,
   onCancelPrimary,
   onSetPrimary,
-  registerRef,
 }: {
   email: EmailInfo
   verifiedCount: number
@@ -281,7 +255,6 @@ function EmailRow({
   onRequestPrimary: () => void
   onCancelPrimary: () => void
   onSetPrimary: (email: string) => Promise<unknown>
-  registerRef: (addr: string, node: HTMLDivElement | null) => void
 }) {
   const addr = email.email ?? ''
   const verified = email.verified ?? false
@@ -289,73 +262,66 @@ function EmailRow({
   const canSetPrimary = verified && !primary
 
   return (
-    <div ref={(node) => registerRef(addr, node)}>
-      <SettingsBlock>
-        <h3
-          className="text-foreground truncate text-xs font-medium"
-          title={addr}
+    <SettingsBlock>
+      <h3 className="text-foreground truncate text-xs font-medium" title={addr}>
+        {addr}
+      </h3>
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p
+          className={cn(
+            'text-xs leading-relaxed',
+            verified ? 'text-foreground-alt/70' : 'text-warning',
+          )}
         >
-          {addr}
-        </h3>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p
-            className={cn(
-              'text-xs leading-relaxed',
-              verified ? 'text-foreground-alt/70' : 'text-warning',
-            )}
-          >
-            {emailStatus(verified, primary)}
-          </p>
-          <EmailRowActions
-            addr={addr}
-            verified={verified}
-            verifying={verifying}
-            canRemove={
-              !primary &&
-              !primaryConfirmOpen &&
-              !(verified && verifiedCount <= 1)
-            }
-            removing={removing}
-            sendingCode={sendingCode}
-            verifyingCode={verifyingCode}
-            settingPrimary={settingPrimary}
-            canSetPrimary={canSetPrimary}
-            askingPrimary={primaryConfirmOpen}
-            onSendCode={onSendCode}
-            onRemove={onRemove}
-            onRequestPrimary={onRequestPrimary}
-            onCancelPrimary={onCancelPrimary}
-          />
-        </div>
-        {canSetPrimary && primaryConfirmOpen && (
-          <RowQuestion
-            action={
-              <CardButton
-                rank="primary"
-                icon={settingPrimary && <Spinner size="sm" />}
-                label={settingPrimary ? 'Updating…' : 'Make primary'}
-                disabled={settingPrimary}
-                onClick={() => void onSetPrimary(addr)}
-              />
-            }
-          >
-            Billing and notifications will go here.
-          </RowQuestion>
-        )}
-        {verifying && !verified && (
-          <VerifyCodePanel
-            addr={addr}
-            code={code}
-            sendingCode={sendingCode}
-            verifyingCode={verifyingCode}
-            retryAfter={retryAfter}
-            onCodeChange={onCodeChange}
-            onSendCode={onSendCode}
-            onVerifyCode={onVerifyCode}
-          />
-        )}
-      </SettingsBlock>
-    </div>
+          {emailStatus(verified, primary)}
+        </p>
+        <EmailRowActions
+          addr={addr}
+          verified={verified}
+          verifying={verifying}
+          canRemove={
+            !primary && !primaryConfirmOpen && !(verified && verifiedCount <= 1)
+          }
+          removing={removing}
+          sendingCode={sendingCode}
+          verifyingCode={verifyingCode}
+          settingPrimary={settingPrimary}
+          canSetPrimary={canSetPrimary}
+          askingPrimary={primaryConfirmOpen}
+          onSendCode={onSendCode}
+          onRemove={onRemove}
+          onRequestPrimary={onRequestPrimary}
+          onCancelPrimary={onCancelPrimary}
+        />
+      </div>
+      {canSetPrimary && primaryConfirmOpen && (
+        <RowQuestion
+          action={
+            <CardButton
+              rank="primary"
+              icon={settingPrimary && <Spinner size="sm" />}
+              label={settingPrimary ? 'Updating…' : 'Make primary'}
+              disabled={settingPrimary}
+              onClick={() => void onSetPrimary(addr)}
+            />
+          }
+        >
+          Billing and notifications will go here.
+        </RowQuestion>
+      )}
+      {verifying && !verified && (
+        <VerifyCodePanel
+          addr={addr}
+          code={code}
+          sendingCode={sendingCode}
+          verifyingCode={verifyingCode}
+          retryAfter={retryAfter}
+          onCodeChange={onCodeChange}
+          onSendCode={onSendCode}
+          onVerifyCode={onVerifyCode}
+        />
+      )}
+    </SettingsBlock>
   )
 }
 
@@ -453,7 +419,8 @@ function EmailRowActions({
   )
 }
 
-// VerifyCodePanel takes the 6-digit code mailed to addr.
+// VerifyCodePanel takes the 6-digit code mailed to addr. Its input takes the
+// focus when it opens, whichever press opened it.
 function VerifyCodePanel({
   addr,
   code,

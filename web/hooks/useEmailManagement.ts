@@ -113,7 +113,7 @@ export function useEmailManagement(): EmailManagement {
         toast.error(msg)
         return false
       } finally {
-        setSendingCode(null)
+        setSendingCode((cur) => (cur === email ? null : cur))
       }
     },
     [session],
@@ -183,7 +183,7 @@ export function useEmailManagement(): EmailManagement {
         toast.error(msg)
         return false
       } finally {
-        setRemovingEmail(null)
+        setRemovingEmail((cur) => (cur === email ? null : cur))
       }
     },
     [session, verifyingEmail],
@@ -203,7 +203,7 @@ export function useEmailManagement(): EmailManagement {
         toast.error(msg)
         return false
       } finally {
-        setSettingPrimary(null)
+        setSettingPrimary((cur) => (cur === email ? null : cur))
       }
     },
     [session],
