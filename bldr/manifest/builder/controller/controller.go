@@ -445,18 +445,23 @@ func (c *Controller) Execute(ctx context.Context) error {
 		}
 		watchDur := time.Since(watchStart)
 
-		// On the first watch setup after a startup cache hit, verify no input
-		// changed between startup validation and watch registration.
+		// The first watch starts after its build or startup validation ended, so
+		// verify that no input changed in between. Later builds run under the
+		// watch, which keeps such a change.
 		if !watchArmed {
 			watchArmed = true
-			if cacheHit && len(result.GetInputManifest().GetFiles()) != 0 {
+			checkedFrom := buildStart
+			if cacheHit {
+				checkedFrom = startupValidateStart
+			}
+			if err == nil && len(result.GetInputManifest().GetFiles()) != 0 {
 				changedFile, recheckErr := recheckStartupFilesAfterWatch(
 					builderConfig.GetSourcePath(),
 					result.GetInputManifest(),
-					startupValidateStart,
+					checkedFrom,
 				)
 				if recheckErr != nil {
-					le.WithError(recheckErr).Info("startup input changed before watch setup; rebuilding")
+					le.WithError(recheckErr).Info("input changed before watch setup; rebuilding")
 					if changedFile != nil {
 						buildOwner.setChangedFiles([]*bldr_manifest_builder.InputManifest_File{changedFile})
 					}

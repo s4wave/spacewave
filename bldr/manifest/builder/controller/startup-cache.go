@@ -468,7 +468,8 @@ func validateStartupFile(sourcePath string, inputFile *bldr_manifest_builder.Inp
 }
 
 // recheckStartupFilesAfterWatch checks for any input file modified between
-// validateStart and watch registration. Untouched files with unchanged size and
+// validateStart, when its validation or build began, and watch registration,
+// against the identity recorded for it. Untouched files with unchanged size and
 // older mtime are skipped after stat; any changed, missing, DirSuffix, or
 // recently-touched file is verified with its full SHA-256 digest.
 func recheckStartupFilesAfterWatch(
