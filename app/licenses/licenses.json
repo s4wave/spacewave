@@ -805,7 +805,7 @@
     },
     {
       "name": "github.com/aperturerobotics/bbolt",
-      "version": "v0.0.0-20261225063208-90cf25ce6f0d",
+      "version": "v0.0.0-20261226130815-ffe075ad7677",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/etcd-io/bbolt",
@@ -932,7 +932,7 @@
     },
     {
       "name": "github.com/aperturerobotics/go-websocket",
-      "version": "v1.8.15-0.20261024221652-c1205734f50c",
+      "version": "v1.8.15-0.20261226105306-59729fb15226",
       "spdx": "ISC",
       "source": "go",
       "repo": "https://github.com/nhooyr/websocket",
@@ -972,7 +972,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.7-0.20261224232413-09a6e735cdc2",
+      "version": "v0.52.7-0.20261226105832-525f9602580d",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
