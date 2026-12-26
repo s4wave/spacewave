@@ -767,12 +767,18 @@ func verifySourceTaskProvenance(
 	srcByName := make(map[string]*forge_value.Value, len(srcTask.GetValueSet().GetInputs()))
 	for _, in := range srcTask.GetValueSet().GetInputs() {
 		if _, skip := ignore[in.GetName()]; !skip {
+			if _, dup := srcByName[in.GetName()]; dup {
+				return errors.Errorf("duplicate source input %q", in.GetName())
+			}
 			srcByName[in.GetName()] = in
 		}
 	}
 	dstByName := make(map[string]*forge_value.Value, len(dstInputs))
 	for _, in := range dstInputs {
 		if _, skip := ignore[in.GetName()]; !skip {
+			if _, dup := dstByName[in.GetName()]; dup {
+				return errors.Errorf("duplicate destination input %q", in.GetName())
+			}
 			dstByName[in.GetName()] = in
 		}
 	}

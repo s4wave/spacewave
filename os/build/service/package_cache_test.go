@@ -712,3 +712,126 @@ func TestCrossRunPackageCacheLiveCancelReusesCompletedPackage(t *testing.T) {
 		t.Fatalf("wpaRuns after live-cancel rebuild = %d, want 2", got)
 	}
 }
+
+// TestCrossRunPackageCacheRejectsDuplicateSourceInputName verifies that
+// verifySourceTaskProvenance refuses a source Forge Task carrying duplicate
+// non-ignored input names instead of letting map insertion hide an extra entry.
+func TestCrossRunPackageCacheRejectsDuplicateSourceInputName(t *testing.T) {
+	// Run a 2-package graph with a runtime that counts zlib builds.
+	var zlibRuns atomic.Int32
+	rt := newScriptedRuntime(func(ctx context.Context, req *forge_sandbox.StartRequest, inMounts map[string]string, outDir string) (int, string, error) {
+		if req.Spec.GetEnv()["SW_STEP"] == "package" && req.Spec.GetEnv()["SW_PKG_NAME"] == "zlib" {
+			zlibRuns.Add(1)
+		}
+		return defaultWholeScriptedHandler(ctx, req, inMounts, outDir)
+	})
+	showInfo := []byte(`{
+		"zlib": {"name":"zlib","type":"target","version":"1.3.1","package_dir":"package/zlib","build_dir":"output/build/zlib-1.3.1","stamp_dir":"output/build/zlib-1.3.1","dependencies":[]},
+		"wpa_supplicant": {"name":"wpa_supplicant","type":"target","version":"2.11","package_dir":"package/wpa_supplicant","build_dir":"output/build/wpa_supplicant-2.11","stamp_dir":"output/build/wpa_supplicant-2.11","dependencies":["zlib"]}
+	}`)
+	h := newServiceHarness(t, rt, &staticShowInfoEvaluator{rawJSON: showInfo}, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("dup-input-br"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	wsKey := "os/workspace/os-dup-input"
+	h.seedWorkspace(wsKey, &os_workspace.SkiffOSWorkspace{
+		Name:                  "Duplicate Input Rejection",
+		Board:                 "intel/x64",
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		LinuxConfigDigest:     "2222222222222222222222222222222222222222222222222222222222222222",
+	})
+
+	// Execute Run 1 to completion, then prepend a duplicate non-ignored input name on zlib.
+	subPlan, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+		Plan: &os_build_service.PlanBuildRequest{
+			WorkspaceKey:    wsKey,
+			Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+			DeviceKey:       "device/builder-1",
+			RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+		},
+		IdempotencyKey: "dup-input-run-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitPlanBuild(1): %v", err)
+	}
+	plannedOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_PLANNED)
+	if _, err := h.client.SubmitStartBuild(h.ctx, &os_build_service.SubmitStartBuildRequest{
+		OperationKey: subPlan.GetOperationKey(),
+		PlanDigest:   plannedOp.GetPlanDigest(),
+		CommandId:    "start-dup-input-1",
+	}); err != nil {
+		t.Fatalf("SubmitStartBuild(1): %v", err)
+	}
+	doneOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_SUCCEEDED)
+	run1ID := doneOp.GetRunId()
+	run1ChildID := doneOp.GetChildSpaceId()
+
+	// Prepend a duplicate entry with the same name as an existing non-ignored input.
+	prov := os_build_service.NewSpacewaveSubSpaceProvisioner(
+		h.tb.Logger, h.tb.Bus, h.spaceRes.GetWorldEngineID(), h.runtime, h.consent,
+	)
+	child, release, err := prov.OpenRunSpace(h.ctx, run1ChildID)
+	if err != nil {
+		t.Fatalf("OpenRunSpace(%s): %v", run1ChildID, err)
+	}
+	zlibTaskKey := "forge/job/os-graph-" + run1ID + "/task/pkg-zlib"
+	if err := world.ExecTransaction(h.ctx, child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, aerr := world.AccessWorldObject(ctx, ws, zlibTaskKey, true, func(bcs *block.Cursor) error {
+			task, uerr := block.UnmarshalBlock[forge_task.Task](ctx, bcs)
+			if uerr != nil {
+				return uerr
+			}
+			updated := task.CloneVT()
+			dupName := ""
+			for _, in := range updated.ValueSet.Inputs {
+				if in.GetName() != "cfg" {
+					dupName = in.GetName()
+					break
+				}
+			}
+			if dupName == "" {
+				return os.ErrNotExist
+			}
+			updated.ValueSet.Inputs = append([]*forge_value.Value{forge_value.NewValue(dupName)}, updated.ValueSet.Inputs...)
+			bcs.SetBlock(updated, true)
+			return nil
+		})
+		return aerr
+	}); err != nil {
+		release()
+		t.Fatalf("duplicate zlib task input: %v", err)
+	}
+	release()
+
+	// A restarted Service must reject the duplicate input name and rebuild zlib freshly.
+	restarted := newFreshSpaceClient(h)
+	planNext, err := restarted.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
+		WorkspaceKey:    wsKey,
+		Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+		DeviceKey:       "device/builder-1",
+		PreviousRunId:   run1ID,
+		RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+	})
+	if err != nil {
+		t.Fatalf("PlanBuild(2): %v", err)
+	}
+	if _, err := restarted.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:      planNext.GetSnapshot().GetRunId(),
+		PlanDigest: planNext.GetSnapshot().GetPlanDigest(),
+	}); err != nil {
+		t.Fatalf("StartBuild(2): %v", err)
+	}
+	wCtx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	doneNext := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
+		RunId: planNext.GetSnapshot().GetRunId(),
+	})
+	cancel()
+	if doneNext.GetPhase() != os_build_service.RunPhase_RUN_PHASE_SUCCEEDED || !doneNext.GetOutputsVerified() {
+		t.Fatalf("post-dup run phase=%s verified=%v reason=%q", doneNext.GetPhase(), doneNext.GetOutputsVerified(), doneNext.GetFailureReason())
+	}
+	if got := zlibRuns.Load(); got != 2 {
+		t.Fatalf("zlibRuns after duplicate input name = %d, want 2 (must rebuild freshly)", got)
+	}
+}
