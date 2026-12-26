@@ -482,7 +482,7 @@ export function SessionContainer(props: SessionContainerProps) {
                         <TransferWizard />
                       </Route>
                       <Route path="/settings">
-                        <Redirect to="/settings/storage" />
+                        <Redirect to="storage" />
                       </Route>
                       <Route path="/chat">
                         <LazyChatRoomListPage />

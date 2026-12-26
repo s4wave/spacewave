@@ -99,7 +99,12 @@ export function DocsLayout({
   const mainRef = useRef<HTMLElement>(null)
   const maxWidth = contentWidth === 'wide' ? 'max-w-5xl' : 'max-w-2xl'
 
+  // Start each later page at the top. The first page keeps its position, so a
+  // #heading link stays on its heading.
+  const scrolledSlugRef = useRef(currentSlug)
   useEffect(() => {
+    if (scrolledSlugRef.current === currentSlug) return
+    scrolledSlugRef.current = currentSlug
     mainRef.current?.scrollTo?.(0, 0)
   }, [currentSlug])
 

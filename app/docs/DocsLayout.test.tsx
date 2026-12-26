@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -54,5 +54,31 @@ describe('DocsLayout', () => {
       }),
     ).toBeNull()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('keeps the first load scroll position and resets it on a slug change', () => {
+    // Observe the calls, which jsdom does not lay out.
+    const original = Element.prototype.scrollTo
+    const scrollTo = vi.fn()
+    Element.prototype.scrollTo = scrollTo
+    const page = (slug: string) => (
+      <DocsLayout sidebar={<div>Sidebar content</div>} currentSlug={slug}>
+        <div>{slug}</div>
+      </DocsLayout>
+    )
+
+    try {
+      // A #heading link scrolls the first page, so mounting must not reset it.
+      const { rerender } = render(page('first'))
+      rerender(page('first'))
+      expect(scrollTo).not.toHaveBeenCalled()
+
+      rerender(page('second'))
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      expect(scrollTo).toHaveBeenCalledWith(0, 0)
+      expect(scrollTo.mock.contexts[0]).toBe(screen.getByRole('main'))
+    } finally {
+      Element.prototype.scrollTo = original
+    }
   })
 })
