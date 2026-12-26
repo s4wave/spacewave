@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"text/tabwriter"
 
 	"github.com/aperturerobotics/cli"
@@ -365,6 +366,7 @@ func runOSFlashWrite(
 		filePath:     selected.Path,
 		totalSize:    selected.SizeBytes,
 	}
+	defer func() { _ = reader.Close() }()
 	readbackSHA, err := os_flash.WriteImageToDevice(c.Context, reader, dev, selected.SizeBytes, nil)
 	if err != nil {
 		return errors.Wrap(err, "write verified image to disposable target file")
@@ -515,22 +517,49 @@ func renderOSFlashInspectText(w io.Writer, snap *os_build_service.BuildRunSnapsh
 	return tw.Flush()
 }
 
-// runFileChunkReader streams a child-Space UnixFS file in bounded ReadRunFile chunks.
-type runFileChunkReader struct {
-	ctx          context.Context
-	host         *osHostConnection
-	runID        string
-	childSpaceID string
-	artifactTree string
-	filePath     string
-	totalSize    int64
-	offset       int64
-	buf          []byte
+const (
+	// flashReadChunkBytes is the per-RPC slice size requested during flash streaming (1 MiB).
+	flashReadChunkBytes uint32 = 1 << 20
+	// flashReadPrefetchWindow bounds concurrent in-flight ReadRunFile RPCs (4 MiB max).
+	flashReadPrefetchWindow = 4
+)
+
+// pendingRunChunk holds one in-flight ReadRunFile RPC result in stream order.
+type pendingRunChunk struct {
+	done      chan struct{}
+	offset    int64
+	requested uint32
+	data      []byte
+	err       error
 }
 
-// Read implements io.Reader over bounded ReadRunFile RPC slices.
+// runFileChunkReader streams a child-Space UnixFS file in bounded pipelined
+// ReadRunFile chunks while preserving strict byte ordering and memory bounds.
+type runFileChunkReader struct {
+	ctx            context.Context
+	host           *osHostConnection
+	fetchFn        func(context.Context, *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error)
+	runID          string
+	childSpaceID   string
+	artifactTree   string
+	filePath       string
+	totalSize      int64
+	chunkSize      uint32
+	prefetchWindow int
+
+	offset          int64
+	nextFetchOffset int64
+	probedChunkSize bool
+	buf             []byte
+	queue           []*pendingRunChunk
+	prefetchCtx     context.Context
+	prefetchCancel  context.CancelFunc
+	wg              sync.WaitGroup
+}
+
+// Read implements io.Reader over bounded, pipelined ReadRunFile RPC slices.
 func (r *runFileChunkReader) Read(p []byte) (int, error) {
-	// Drain buffered bytes first.
+	// Drain buffered bytes from the current chunk first.
 	if len(r.buf) > 0 {
 		n := copy(p, r.buf)
 		r.buf = r.buf[n:]
@@ -540,27 +569,130 @@ func (r *runFileChunkReader) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 
-	// Fetch the next 256 KiB chunk from the child Space.
-	const chunkSize uint32 = 256 << 10
-	resp, err := r.host.readRunFile(r.ctx, &os_build_service.ReadRunFileRequest{
-		RunId:        r.runID,
-		ChildSpaceId: r.childSpaceID,
-		ArtifactName: strings.TrimSpace(r.artifactTree),
-		Path:         r.filePath,
-		Offset:       uint64(max(r.offset, 0)),
-		MaxBytes:     chunkSize,
-	})
-	if err != nil {
-		return 0, err
+	// Ensure the prefetch pipeline is initialized and pop the head chunk slot.
+	r.ensurePrefetch()
+	r.fillPrefetch()
+	if len(r.queue) == 0 {
+		return 0, io.EOF
 	}
+	slot := r.queue[0]
+	r.queue = r.queue[1:]
 
-	// Copy the returned chunk into p and buffer any remainder.
-	data := resp.GetData()
+	// Wait for the head chunk to arrive and fail closed on any RPC error.
+	<-slot.done
+	if slot.err != nil {
+		_ = r.Close()
+		return 0, slot.err
+	}
+	data := slot.data
 	if len(data) == 0 {
 		return 0, io.EOF
 	}
+
+	// Adapt chunkSize if an older remote host capped the response smaller than requested.
 	r.offset += int64(len(data))
+	if !r.probedChunkSize {
+		r.probedChunkSize = true
+		if uint32(len(data)) < slot.requested && r.offset < r.totalSize { //nolint:gosec // bounded by slot.requested
+			r.chunkSize = uint32(len(data)) //nolint:gosec // bounded by slot.requested
+			r.resetPrefetch(r.offset)
+		}
+	}
+	r.fillPrefetch()
+
+	// Copy the returned chunk into p and buffer any remainder.
 	n := copy(p, data)
 	r.buf = data[n:]
 	return n, nil
+}
+
+// Close cancels any in-flight prefetch RPCs and waits for their goroutines to exit.
+func (r *runFileChunkReader) Close() error {
+	// Cancel the prefetch context and wait for every worker goroutine.
+	if r.prefetchCancel != nil {
+		r.prefetchCancel()
+	}
+	r.wg.Wait()
+	r.queue = nil
+	return nil
+}
+
+// ensurePrefetch initializes defaults and the cancellable prefetch context once.
+func (r *runFileChunkReader) ensurePrefetch() {
+	// Apply default 1 MiB chunk size, 4-chunk window, and host fetch function.
+	if r.chunkSize == 0 {
+		r.chunkSize = flashReadChunkBytes
+	}
+	if r.prefetchWindow <= 0 {
+		r.prefetchWindow = flashReadPrefetchWindow
+	}
+	if r.fetchFn == nil && r.host != nil {
+		r.fetchFn = r.host.readRunFile
+	}
+	if r.prefetchCtx == nil {
+		baseCtx := r.ctx
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
+		r.prefetchCtx, r.prefetchCancel = context.WithCancel(baseCtx)
+	}
+}
+
+// resetPrefetch discards speculative slots after shrinking chunkSize for an older host.
+func (r *runFileChunkReader) resetPrefetch(nextOffset int64) {
+	// Cancel and join any in-flight speculative RPCs, then start fresh at nextOffset.
+	if r.prefetchCancel != nil {
+		r.prefetchCancel()
+	}
+	r.wg.Wait()
+	r.queue = nil
+	r.nextFetchOffset = nextOffset
+	baseCtx := r.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	r.prefetchCtx, r.prefetchCancel = context.WithCancel(baseCtx)
+}
+
+// fillPrefetch launches bounded ReadRunFile RPCs up to prefetchWindow slots.
+func (r *runFileChunkReader) fillPrefetch() {
+	// Before the first chunk confirms server chunk cap, keep only 1 RPC in flight.
+	limit := r.prefetchWindow
+	if !r.probedChunkSize {
+		limit = 1
+	}
+	for len(r.queue) < limit && r.nextFetchOffset < r.totalSize {
+		off := r.nextFetchOffset
+		remaining := r.totalSize - off
+		reqSize := r.chunkSize
+		if int64(reqSize) > remaining {
+			reqSize = uint32(remaining) //nolint:gosec // bounded by reqSize
+		}
+		r.nextFetchOffset += int64(reqSize)
+		slot := &pendingRunChunk{
+			done:      make(chan struct{}),
+			offset:    off,
+			requested: reqSize,
+		}
+		r.queue = append(r.queue, slot)
+		ctx := r.prefetchCtx
+		fetch := r.fetchFn
+		req := &os_build_service.ReadRunFileRequest{
+			RunId:        r.runID,
+			ChildSpaceId: r.childSpaceID,
+			ArtifactName: strings.TrimSpace(r.artifactTree),
+			Path:         r.filePath,
+			Offset:       uint64(max(off, 0)),
+			MaxBytes:     reqSize,
+		}
+		r.wg.Go(func() {
+			defer close(slot.done)
+			resp, err := fetch(ctx, req)
+			if err != nil {
+				slot.err = err
+				return
+			}
+			slot.data = resp.GetData()
+		})
+	}
 }

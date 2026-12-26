@@ -7,10 +7,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_flash "github.com/s4wave/spacewave/os/flash"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
@@ -166,5 +170,130 @@ func TestOSConfigDiffFiltersUnchangedAndFormatsLabels(t *testing.T) {
 	}
 	if !strings.Contains(showOut, "SkiffOS (default)") || !strings.Contains(showOut, "Fixed offline snapshot") {
 		t.Fatalf("missing expected human labels in:\n%s", showOut)
+	}
+}
+
+// TestRunFileChunkReaderPipelinedOrderingAndCompat verifies that pipelined
+// 1 MiB streaming reassembles chunks in exact order despite out-of-order RPC
+// latency, adapts cleanly to older 256 KiB servers, and cancels cleanly on Close.
+func TestRunFileChunkReaderPipelinedOrderingAndCompat(t *testing.T) {
+	// Build a deterministic 3.5 MiB payload and compute its expected SHA-256.
+	payload := make([]byte, 3*1024*1024+512*1024)
+	for i := range payload {
+		payload[i] = byte((i*31 + 17) & 0xff)
+	}
+	wantSum := sha256.Sum256(payload)
+	wantHex := hex.EncodeToString(wantSum[:])
+
+	// Stream with out-of-order delays and verify exact digest and concurrency > 1.
+	var inFlight, maxInFlight atomic.Int32
+	reader := &runFileChunkReader{
+		ctx:       t.Context(),
+		runID:     "run-pipe",
+		filePath:  "disk.img",
+		totalSize: int64(len(payload)),
+		fetchFn: func(ctx context.Context, req *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error) {
+			cur := inFlight.Add(1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer inFlight.Add(-1)
+			// Make earlier chunks slightly slower than later chunks to force out-of-order arrival.
+			delay := time.Duration(4-(req.GetOffset()/(1<<20))%4) * 2 * time.Millisecond
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			start := int(req.GetOffset())
+			end := min(start+int(req.GetMaxBytes()), len(payload))
+			return &os_build_service.ReadRunFileResponse{Data: payload[start:end]}, nil
+		},
+	}
+	defer func() { _ = reader.Close() }()
+	h := sha256.New()
+	n, err := io.Copy(h, reader)
+	if err != nil || n != int64(len(payload)) {
+		t.Fatalf("pipelined copy n=%d err=%v, want %d", n, err, len(payload))
+	}
+	if gotHex := hex.EncodeToString(h.Sum(nil)); gotHex != wantHex {
+		t.Fatalf("pipelined SHA-256=%s, want %s", gotHex, wantHex)
+	}
+	if maxInFlight.Load() < 2 {
+		t.Fatalf("expected pipelined concurrency >= 2, got %d", maxInFlight.Load())
+	}
+
+	// Verify backward compatibility with an older server that caps responses at 256 KiB.
+	compatReader := &runFileChunkReader{
+		ctx:       t.Context(),
+		runID:     "run-compat",
+		filePath:  "disk.img",
+		totalSize: int64(len(payload)),
+		fetchFn: func(_ context.Context, req *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error) {
+			start := int(req.GetOffset())
+			limit := min(int(req.GetMaxBytes()), 256<<10)
+			end := min(start+limit, len(payload))
+			return &os_build_service.ReadRunFileResponse{Data: payload[start:end]}, nil
+		},
+	}
+	defer func() { _ = compatReader.Close() }()
+	h2 := sha256.New()
+	n2, err := io.Copy(h2, compatReader)
+	if err != nil || n2 != int64(len(payload)) {
+		t.Fatalf("compat copy n=%d err=%v, want %d", n2, err, len(payload))
+	}
+	if gotHex := hex.EncodeToString(h2.Sum(nil)); gotHex != wantHex {
+		t.Fatalf("compat SHA-256=%s, want %s", gotHex, wantHex)
+	}
+}
+
+// BenchmarkRunFileChunkReaderThroughput compares sequential 256 KiB reads
+// against 4-way pipelined 1 MiB reads over a simulated 10 ms Device RPC link.
+func BenchmarkRunFileChunkReaderThroughput(b *testing.B) {
+	// Prepare a 4 MiB payload served with a fixed 10 ms per-RPC RTT.
+	const size = 4 << 20
+	payload := make([]byte, size)
+	fetch := func(ctx context.Context, req *os_build_service.ReadRunFileRequest) (*os_build_service.ReadRunFileResponse, error) {
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		start := int(req.GetOffset())
+		end := min(start+int(req.GetMaxBytes()), len(payload))
+		return &os_build_service.ReadRunFileResponse{Data: payload[start:end]}, nil
+	}
+
+	// Run both before (256 KiB sequential) and after (1 MiB 4-way pipelined) sub-benchmarks.
+	for _, tc := range []struct {
+		name      string
+		chunkSize uint32
+		window    int
+	}{
+		{name: "Before_Sequential256KiB", chunkSize: 256 << 10, window: 1},
+		{name: "After_Pipelined1MiB", chunkSize: 1 << 20, window: 4},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(size)
+			b.ResetTimer()
+			for range b.N {
+				r := &runFileChunkReader{
+					ctx:            b.Context(),
+					runID:          "run-bench",
+					filePath:       "disk.img",
+					totalSize:      size,
+					chunkSize:      tc.chunkSize,
+					prefetchWindow: tc.window,
+					fetchFn:        fetch,
+				}
+				if _, err := io.Copy(io.Discard, r); err != nil {
+					b.Fatal(err)
+				}
+				_ = r.Close()
+			}
+		})
 	}
 }
