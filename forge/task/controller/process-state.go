@@ -92,12 +92,12 @@ func (c *Controller) ProcessState(
 		return true, errors.Wrap(err, "resolve inputs")
 	}
 
-	// build the value set
-	inputValueSet := inputMap.BuildValueSet()
-
-	// compare the value set with the stored inputs
-	var inputSet forge_value.ValueSlice = inputValueSet.GetInputs()
-	var oldInputSet forge_value.ValueSlice = taskState.GetValueSet().GetInputs()
+	// Build the value set and compare it with the stored inputs, both without
+	// the ID of the World's bucket, which also holds the Task. A resolved
+	// snapshot names that bucket, and inputs stored by an earlier release may.
+	bucketID := rootRef.GetBucketId()
+	inputSet := withoutBucketID(inputMap.BuildValueSet().GetInputs(), bucketID)
+	oldInputSet := withoutBucketID(taskState.GetValueSet().GetInputs(), bucketID)
 	addedInputs, removedInputs, changedInputs := oldInputSet.Compare(inputSet)
 
 	// release the map, which is no longer needed.
@@ -198,6 +198,16 @@ func (c *Controller) ProcessState(
 		forge_value.ErrUnknownState,
 		"%s", currState.String(),
 	)
+}
+
+// withoutBucketID returns vals with bucketID cleared from each value, as
+// forge_value.Value.WithoutBucketID describes.
+func withoutBucketID(vals []*forge_value.Value, bucketID string) forge_value.ValueSlice {
+	out := make(forge_value.ValueSlice, len(vals))
+	for i, val := range vals {
+		out[i] = val.WithoutBucketID(bucketID)
+	}
+	return out
 }
 
 // taskInputsDirty applies the target's restart policy to resolved input changes.

@@ -5,6 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
@@ -131,8 +132,12 @@ func (t *Tx) ApplyWorldOp(
 	return false, err
 }
 
-// GetPayloadRefs returns the same-bucket block references carried by the
-// transaction's value sets.
+// GetPayloadRefs returns the references carried by the transaction's value sets
+// that the Task block holds as its own: each block ref, each object ref's
+// transform config, and each object ref's root without a bucket ID. A root with
+// a bucket ID is in another bucket, so replay does not hold it. The bucket ID of
+// the World's own bucket is peer-local, so whoever builds the transaction clears
+// it (forge_value.Value.WithoutBucketID).
 func (t *Tx) GetPayloadRefs() []*block.BlockRef {
 	var refs []*block.BlockRef
 	refs = appendValueSetPayloadRefs(refs, t.GetTxUpdateInputs().GetValueSet())
@@ -143,11 +148,11 @@ func (t *Tx) GetPayloadRefs() []*block.BlockRef {
 
 // PayloadRefsVersion identifies what GetPayloadRefs returns.
 func (t *Tx) PayloadRefsVersion() uint32 {
-	return 1
+	return 2
 }
 
-// appendValueSetPayloadRefs appends every non-empty same-bucket block reference
-// carried by vs, inputs before outputs.
+// appendValueSetPayloadRefs appends the payload references of each value of vs,
+// inputs before outputs.
 func appendValueSetPayloadRefs(refs []*block.BlockRef, vs *forge_target.ValueSet) []*block.BlockRef {
 	if vs == nil {
 		return refs
@@ -161,8 +166,8 @@ func appendValueSetPayloadRefs(refs []*block.BlockRef, vs *forge_target.ValueSet
 	return refs
 }
 
-// appendValuePayloadRefs appends every non-empty same-bucket block reference
-// carried by val.
+// appendValuePayloadRefs appends the payload references of val: its block ref,
+// then those of its bucket ref and of its snapshot's root.
 func appendValuePayloadRefs(refs []*block.BlockRef, val *forge_value.Value) []*block.BlockRef {
 	if val == nil {
 		return refs
@@ -170,13 +175,19 @@ func appendValuePayloadRefs(refs []*block.BlockRef, val *forge_value.Value) []*b
 	if ref := val.GetBlockRef(); !ref.GetEmpty() {
 		refs = append(refs, ref)
 	}
-	if bref := val.GetBucketRef(); bref != nil && bref.GetBucketId() == "" && !bref.GetRootRef().GetEmpty() {
-		refs = append(refs, bref.GetRootRef())
+	refs = appendObjectPayloadRefs(refs, val.GetBucketRef())
+	return appendObjectPayloadRefs(refs, val.GetWorldObjectSnapshot().GetRootRef())
+}
+
+// appendObjectPayloadRefs appends the non-empty references a block holding ref
+// holds in its own bucket, as bucket.ObjectRef.GetBlockRefs reports them: the
+// root unless ref names a bucket, then the transform config.
+func appendObjectPayloadRefs(refs []*block.BlockRef, ref *bucket.ObjectRef) []*block.BlockRef {
+	if ref.GetBucketId() == "" && !ref.GetRootRef().GetEmpty() {
+		refs = append(refs, ref.GetRootRef())
 	}
-	if snap := val.GetWorldObjectSnapshot(); snap != nil {
-		if bref := snap.GetRootRef(); bref != nil && bref.GetBucketId() == "" && !bref.GetRootRef().GetEmpty() {
-			refs = append(refs, bref.GetRootRef())
-		}
+	if !ref.GetTransformConfRef().GetEmpty() {
+		refs = append(refs, ref.GetTransformConfRef())
 	}
 	return refs
 }

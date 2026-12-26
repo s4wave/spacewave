@@ -90,11 +90,17 @@ func TestTaskOutputWatchesCompletionAndRerun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Publish the completed source and await its reader's admitted Pass.
+	// Publish the completed source and await its reader's admitted Pass. The
+	// reader stores the snapshot without the ID of the World's own bucket.
 	output := forge_value.NewValueWithWorldObjectSnapshot("present", snapshot)
 	setTaskOutputFixture(t, ctx, tb.WorldState, sourceKey, forge_task.State_TaskState_COMPLETE, []*forge_value.Value{output})
 	reader := waitTaskOutputState(t, ctx, tb.WorldState, readerKey, forge_task.State_TaskState_RUNNING)
-	if got := reader.GetValueSet().GetInputs(); len(got) != 1 || got[0].GetName() != "selected" || !got[0].GetWorldObjectSnapshot().EqualVT(output.GetWorldObjectSnapshot()) {
+	bucketID := snapshot.GetRootRef().GetBucketId()
+	if bucketID == "" {
+		t.Fatal("source snapshot does not name the World's bucket")
+	}
+	want := output.WithoutBucketID(bucketID).GetWorldObjectSnapshot()
+	if got := reader.GetValueSet().GetInputs(); len(got) != 1 || got[0].GetName() != "selected" || !got[0].GetWorldObjectSnapshot().EqualVT(want) {
 		t.Fatalf("reader inputs = %v, want renamed source output", got)
 	}
 

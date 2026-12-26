@@ -118,6 +118,30 @@ func (v *Value) IsEmpty() bool {
 	}
 }
 
+// WithoutBucketID returns v with bucketID, the ID of the bucket that holds v,
+// cleared from its bucket ref and its snapshot's root ref, so the block storing v
+// holds both as its own references and a peer whose bucket has another ID reads
+// them in its own. It returns v itself when neither names bucketID, and otherwise
+// a copy. References to other buckets keep their IDs.
+func (v *Value) WithoutBucketID(bucketID string) *Value {
+	// Keep a value that does not name the bucket.
+	inBucket := v.GetBucketRef().GetBucketId() == bucketID
+	inSnapshot := v.GetWorldObjectSnapshot().GetRootRef().GetBucketId() == bucketID
+	if bucketID == "" || (!inBucket && !inSnapshot) {
+		return v
+	}
+
+	// Clear the ID on a copy.
+	local := v.CloneVT()
+	if inBucket {
+		local.BucketRef.BucketId = ""
+	}
+	if inSnapshot {
+		local.WorldObjectSnapshot.RootRef.BucketId = ""
+	}
+	return local
+}
+
 // Clone deep copies the Value.
 func (v *Value) Clone() *Value {
 	if v == nil {

@@ -121,14 +121,14 @@ var payloadRefsGolden = map[string]struct {
 			}
 		},
 		refs: []string{
-			"update-in-block", "update-in-bucket-root", "update-in-snap-root",
-			"update-out-block", "update-out-bucket-root", "update-out-snap-root",
-			"retry-in-block", "retry-in-bucket-root", "retry-in-snap-root",
-			"retry-out-block", "retry-out-bucket-root", "retry-out-snap-root",
-			"complete-in-block", "complete-in-bucket-root", "complete-in-snap-root",
-			"complete-out-block", "complete-out-bucket-root", "complete-out-snap-root",
+			"update-in-block", "update-in-bucket-root", "update-in-bucket-transform", "update-in-snap-root", "update-in-snap-transform",
+			"update-out-block", "update-out-bucket-root", "update-out-bucket-transform", "update-out-snap-root", "update-out-snap-transform",
+			"retry-in-block", "retry-in-bucket-root", "retry-in-bucket-transform", "retry-in-snap-root", "retry-in-snap-transform",
+			"retry-out-block", "retry-out-bucket-root", "retry-out-bucket-transform", "retry-out-snap-root", "retry-out-snap-transform",
+			"complete-in-block", "complete-in-bucket-root", "complete-in-bucket-transform", "complete-in-snap-root", "complete-in-snap-transform",
+			"complete-out-block", "complete-out-bucket-root", "complete-out-bucket-transform", "complete-out-snap-root", "complete-out-snap-transform",
 		},
-		version: 1,
+		version: 2,
 	},
 }
 
