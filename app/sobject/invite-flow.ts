@@ -74,12 +74,14 @@ type InviteAction =
   | { type: 'error'; message: string }
   | { type: 'copied' }
   | { type: 'uncopied' }
-  | { type: 'copy_error' }
+  | { type: 'copy_error'; selected: boolean }
   | { type: 'username'; value: string }
   | { type: 'username_sent'; username: string }
 
+// initialState offers the least access first, so nobody hands out editing by
+// not noticing the choice.
 const initialState: InviteState = {
-  role: 'writer',
+  role: 'reader',
   limits: defaultLimits,
   inviteResp: null,
   creating: false,
@@ -125,7 +127,9 @@ function reducer(state: InviteState, action: InviteAction): InviteState {
       return {
         ...state,
         copied: false,
-        error: 'Could not copy to the clipboard',
+        error: action.selected
+          ? "Couldn't copy. The text is selected, so you can copy it yourself."
+          : "Couldn't copy to the clipboard.",
       }
     case 'username':
       return {
@@ -244,26 +248,33 @@ export function useInviteFlow(
     return buildInviteLink(cloudProviderConfig?.publicBaseUrl, encoded)
   }, [state.inviteResp, cloudProviderConfig?.publicBaseUrl])
 
-  const copy = useCallback(async (text: string) => {
-    const generation = ++copyGenerationRef.current
-    if (copyTimerRef.current != null) clearTimeout(copyTimerRef.current)
-    try {
-      await navigator.clipboard.writeText(text)
-      if (!mountedRef.current || generation !== copyGenerationRef.current)
-        return
-      dispatch({ type: 'copied' })
-      copyTimerRef.current = setTimeout(() => {
+  // copy puts text in the clipboard. When the browser refuses, it selects the
+  // text in field for the person to copy.
+  const copy = useCallback(
+    async (text: string, field: HTMLInputElement | null) => {
+      const generation = ++copyGenerationRef.current
+      if (copyTimerRef.current != null) clearTimeout(copyTimerRef.current)
+      try {
+        await navigator.clipboard.writeText(text)
         if (!mountedRef.current || generation !== copyGenerationRef.current)
           return
-        dispatch({ type: 'uncopied' })
-        copyTimerRef.current = null
-      }, 2000)
-    } catch {
-      if (!mountedRef.current || generation !== copyGenerationRef.current)
-        return
-      dispatch({ type: 'copy_error' })
-    }
-  }, [])
+        dispatch({ type: 'copied' })
+        copyTimerRef.current = setTimeout(() => {
+          if (!mountedRef.current || generation !== copyGenerationRef.current)
+            return
+          dispatch({ type: 'uncopied' })
+          copyTimerRef.current = null
+        }, 2000)
+      } catch {
+        if (!mountedRef.current || generation !== copyGenerationRef.current)
+          return
+        field?.focus()
+        field?.select()
+        dispatch({ type: 'copy_error', selected: !!field })
+      }
+    },
+    [],
+  )
 
   return {
     ...state,

@@ -198,7 +198,7 @@ describe('AddUserDialog', () => {
 
     expect(
       mockSession.spacewave.createSpaceTargetedInvitationByUsername,
-    ).toHaveBeenCalledWith('casey', 'space-1', 'writer')
+    ).toHaveBeenCalledWith('casey', 'space-1', 'reader')
   })
 
   it('locks the username while it sends and marks only that one sent', async () => {
@@ -227,11 +227,15 @@ describe('AddUserDialog', () => {
   })
 
   it('invites with the chosen access and drops an invite of another', async () => {
-    // Create a link that can only view.
+    // A person who changes nothing creates a link that can only view.
     const createSpaceInvite = vi.fn().mockResolvedValue({ inviteMessage: {} })
     mockSession.createSpaceInvite = createSpaceInvite
     renderDialog({ isCloudProvider: false })
-    fireEvent.click(screen.getByRole('radio', { name: 'Can view' }))
+    expect(
+      screen
+        .getByRole('radio', { name: 'Can view' })
+        .getAttribute('aria-checked'),
+    ).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
       await screen.findByText(
@@ -247,7 +251,13 @@ describe('AddUserDialog', () => {
 
     // Choosing edit takes the view link away.
     fireEvent.click(screen.getByRole('radio', { name: 'Can edit' }))
-    expect(screen.getByRole('button', { name: 'Create link' })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
+    await screen.findByText(/^One person can use it to edit/)
+    expect(createSpaceInvite).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        role: SOParticipantRole.SOParticipantRole_WRITER,
+      }),
+    )
   })
 
   it('creates a link with the chosen limits and drops one of others', async () => {
@@ -266,7 +276,7 @@ describe('AddUserDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
       await screen.findByText(
-        'Up to 5 people can use it to edit, for 7 days. Remove it sooner in Members.',
+        'Up to 5 people can use it to view, for 7 days. Remove it sooner in Members.',
       ),
     ).toBeDefined()
     const request = createSpaceInvite.mock.calls[0]?.[0] as {
@@ -295,7 +305,7 @@ describe('AddUserDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
       await screen.findByText(
-        'Anyone can use it to edit, until you remove it in Members.',
+        'Anyone can use it to view, until you remove it in Members.',
       ),
     ).toBeDefined()
     expect(createSpaceInvite).toHaveBeenCalledWith(
@@ -318,7 +328,7 @@ describe('AddUserDialog', () => {
     },
   )
 
-  it('reports clipboard rejection without showing copied success', async () => {
+  it('selects the text when the browser refuses to copy it', async () => {
     mockSession.createSpaceInvite = vi.fn().mockResolvedValue({
       shortCode: 'ABC123',
       inviteMessage: {},
@@ -331,9 +341,14 @@ describe('AddUserDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite code' }))
 
     expect(await screen.findByRole('alert')).toBeDefined()
-    expect(screen.getByRole('alert').textContent).toContain(
-      'Could not copy to the clipboard',
+    expect(screen.getByRole('alert').textContent).toBe(
+      "Couldn't copy. The text is selected, so you can copy it yourself.",
     )
+    const code = screen.getByLabelText<HTMLInputElement>('Invite code')
+    expect(document.activeElement).toBe(code)
+    expect(
+      code.value.slice(code.selectionStart ?? 0, code.selectionEnd ?? 0),
+    ).toBe('ABC123')
     expect(screen.queryByText('Copied')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }))

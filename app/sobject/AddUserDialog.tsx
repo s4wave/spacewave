@@ -1,4 +1,4 @@
-import { useCallback, useId, type FormEvent } from 'react'
+import { useCallback, useId, useRef, type FormEvent } from 'react'
 import { LuCheck, LuCopy } from 'react-icons/lu'
 
 import type { OrgMemberInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
@@ -130,8 +130,11 @@ function InviteResult({
   value: string
   variant: 'mono' | 'code'
 }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
   return (
     <Field
+      ref={inputRef}
       label={label}
       variant={variant}
       readOnly
@@ -146,7 +149,7 @@ function InviteResult({
           label={flow.copied ? 'Copied' : 'Copy'}
           aria-label={flow.copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
           className="w-28"
-          onClick={() => void flow.copy(value)}
+          onClick={() => void flow.copy(value, inputRef.current)}
         />
       }
     />
