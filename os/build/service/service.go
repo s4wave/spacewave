@@ -1114,6 +1114,8 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 		run.publish(proj, rawSnap)
 		if rawSnap.Phase == os_build.PhaseSucceeded && rawSnap.OutputsVerified {
 			s.recordVerifiedCache(run, rawSnap)
+		} else if rawSnap.Phase == os_build.PhaseCanceled {
+			s.recordCompletedCanceledPackages(ctx, childWS, run, rawSnap)
 		}
 		if isTerminalPhase(proj.GetPhase()) {
 			run.releaseRunSpace()
@@ -1961,6 +1963,9 @@ func (s *Service) finalizeActiveCancel(
 	if rs := run.getRunSpace(); rs != nil && rs.Child != nil && rs.Child.Engine != nil {
 		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+		if rs.Child.WorldState != nil {
+			s.recordCompletedCanceledPackages(persistCtx, rs.Child.WorldState, run, canceledRaw)
+		}
 		cancel()
 	}
 

@@ -112,6 +112,71 @@ func (s *Service) recordVerifiedCache(run *managedRun, rawSnap *os_build.RunSnap
 	}
 }
 
+// recordCompletedCanceledPackages verifies and indexes individual package
+// outputs that finished cleanly before a graph run was canceled.
+func (s *Service) recordCompletedCanceledPackages(
+	ctx context.Context,
+	childWS world.WorldState,
+	run *managedRun,
+	rawSnap *os_build.RunSnapshot,
+) {
+	// Skip non-graph runs, missing child state, or non-canceled snapshots.
+	if ctx == nil || childWS == nil || run == nil || run.plan == nil || rawSnap == nil {
+		return
+	}
+	if run.plan.Mode != os_build.BuildModeGraph || rawSnap.Phase != os_build.PhaseCanceled {
+		return
+	}
+	childSpaceID := strings.TrimSpace(run.plan.ChildSpaceID)
+	if childSpaceID == "" {
+		return
+	}
+
+	// Verify each completed, non-failed, non-canceled package task's pkg tree.
+	pkgEntries := make([]verifiedPackageCacheEntry, 0, len(run.plan.Order))
+	for _, stepName := range run.plan.Order {
+		step := run.plan.Steps[stepName]
+		if step == nil || step.Kind != os_build.StepKindPackage || step.ReuseKey == "" {
+			continue
+		}
+		ts := rawSnap.Tasks[stepName]
+		if ts == nil || !ts.Complete || ts.Failed || ts.Canceled {
+			continue
+		}
+		ref := ts.OutputRefs["pkg"]
+		if ref == nil || ref.GetEmpty() {
+			continue
+		}
+		manifest, err := os_build.InspectUnixFSTree(ctx, childWS, "pkg", ref)
+		if err != nil || manifest == nil || strings.TrimSpace(manifest.Digest) == "" {
+			continue
+		}
+		pkgEntries = append(pkgEntries, verifiedPackageCacheEntry{
+			ReuseKey:      step.ReuseKey,
+			PackageName:   step.PackageName,
+			StepName:      stepName,
+			RunID:         run.runID,
+			ChildSpaceID:  childSpaceID,
+			TaskKey:       ts.TaskKey,
+			OutputRootRef: ref.MarshalString(),
+			OutputDigest:  manifest.Digest,
+		})
+	}
+	if len(pkgEntries) == 0 {
+		return
+	}
+
+	// Commit verified completed package entries under write lock.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.verifiedCache)+len(pkgEntries) > maxVerifiedCacheEntries {
+		clear(s.verifiedCache)
+	}
+	for _, entry := range pkgEntries {
+		s.verifiedCache[entry.ReuseKey] = entry
+	}
+}
+
 // evictVerifiedCacheKey removes a stale or corrupt reuse key from memory so
 // subsequent plans do not re-attempt it.
 func (s *Service) evictVerifiedCacheKey(reuseKey string) {
@@ -180,7 +245,8 @@ func (s *Service) hydrateVerifiedCacheFromPersistedOps(
 		if op.GetMode() != BuildMode_BUILD_MODE_GRAPH {
 			continue
 		}
-		if op.GetPhase() != OperationPhase_OPERATION_PHASE_SUCCEEDED {
+		if op.GetPhase() != OperationPhase_OPERATION_PHASE_SUCCEEDED &&
+			op.GetPhase() != OperationPhase_OPERATION_PHASE_CANCELED {
 			continue
 		}
 		runID := strings.TrimSpace(op.GetRunId())
@@ -249,7 +315,7 @@ func (s *Service) loadVerifiedEntriesFromChildSpace(
 				continue
 			}
 			taskBody, terr := forge_task.LookupTaskBody(ctx, child.WorldState, sr.GetTaskKey())
-			if terr != nil || taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE || !taskBody.GetResult().GetSuccess() {
+			if terr != nil || taskBody.GetTaskState() != forge_task.State_TaskState_COMPLETE || !taskBody.GetResult().GetSuccess() || taskBody.GetResult().GetCanceled() || taskBody.GetResult().GetFailError() != "" {
 				continue
 			}
 			pkgRef := findTaskOutputValueRef(taskBody, "pkg")
@@ -274,14 +340,18 @@ func (s *Service) loadVerifiedEntriesFromChildSpace(
 	}
 }
 
-// isEligibleCacheSourceRecord reports whether rec is a verified, audited,
-// non-failed, non-canceled graph build owned by this Service's parent Space.
+// isEligibleCacheSourceRecord reports whether rec is an eligible graph build
+// owned by this Service's parent Space: either a succeeded, GraphAuditVerified
+// run or a canceled run whose individually completed package tasks can be
+// verified and reused.
 func isEligibleCacheSourceRecord(rec *BuildRunRecord) bool {
-	return rec != nil &&
-		rec.GetMode() == BuildMode_BUILD_MODE_GRAPH &&
-		!rec.GetCanceled() &&
-		!rec.GetFailed() &&
-		rec.GetGraphAuditVerified()
+	if rec == nil || rec.GetMode() != BuildMode_BUILD_MODE_GRAPH || rec.GetFailed() {
+		return false
+	}
+	if rec.GetCanceled() {
+		return true
+	}
+	return rec.GetGraphAuditVerified()
 }
 
 // seedVerifiedPackageCache verifies and copies eligible cached package outputs

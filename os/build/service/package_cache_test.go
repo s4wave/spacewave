@@ -11,8 +11,10 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	forge_task "github.com/s4wave/spacewave/forge/task"
 	os_build "github.com/s4wave/spacewave/os/build"
 	os_build_service "github.com/s4wave/spacewave/os/build/service"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
@@ -336,5 +338,137 @@ func waitOperationPhase(
 			op.GetPhase() == os_build_service.OperationPhase_OPERATION_PHASE_CANCELED {
 			t.Fatalf("operation %s reached unexpected terminal phase %s (%s)", opKey, op.GetPhase(), op.GetFailureReason())
 		}
+	}
+}
+
+// TestCrossRunPackageCacheReusesCompletedPackagesFromCanceledRun verifies that
+// packages that finished cleanly before a graph run was canceled are hydrated
+// and reused on the next plan (including after a restart), while canceled
+// packages rebuild cleanly.
+func TestCrossRunPackageCacheReusesCompletedPackagesFromCanceledRun(t *testing.T) {
+	// Run a 2-package graph (zlib -> wpa_supplicant) so both package outputs exist
+	// in a child Space with a persisted BuildOperation in parentWS.
+	showInfo := []byte(`{
+		"zlib": {"name":"zlib","type":"target","version":"1.3.1","package_dir":"package/zlib","build_dir":"output/build/zlib-1.3.1","stamp_dir":"output/build/zlib-1.3.1","dependencies":[]},
+		"wpa_supplicant": {"name":"wpa_supplicant","type":"target","version":"2.11","package_dir":"package/wpa_supplicant","build_dir":"output/build/wpa_supplicant-2.11","stamp_dir":"output/build/wpa_supplicant-2.11","dependencies":["zlib"]}
+	}`)
+	eval := &staticShowInfoEvaluator{rawJSON: showInfo}
+	h := newServiceHarness(t, nil, eval, false)
+	brRef := h.seedUnixFSObject("os/sources/buildroot", sampleSourceFS("cancel-reuse-br"))
+	h.seedDevice("device/builder-1", h.approvedTestDevice("worker/builder-1"))
+	wsKey := "os/workspace/os-cancel-reuse"
+	h.seedWorkspace(wsKey, &os_workspace.SkiffOSWorkspace{
+		Name:                  "Cancel Reuse",
+		Board:                 "intel/x64",
+		BuildrootSourceKey:    "os/sources/buildroot",
+		BuildrootRevision:     brRef,
+		DraftRevision:         1,
+		BuildrootConfigDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		LinuxConfigDigest:     "2222222222222222222222222222222222222222222222222222222222222222",
+	})
+	subPlan, err := h.client.SubmitPlanBuild(h.ctx, &os_build_service.SubmitPlanBuildRequest{
+		Plan: &os_build_service.PlanBuildRequest{
+			WorkspaceKey:    wsKey,
+			Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+			DeviceKey:       "device/builder-1",
+			RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+		},
+		IdempotencyKey: "cancel-reuse-run-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitPlanBuild(1): %v", err)
+	}
+	plannedOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_PLANNED)
+	if _, err := h.client.SubmitStartBuild(h.ctx, &os_build_service.SubmitStartBuildRequest{
+		OperationKey: subPlan.GetOperationKey(),
+		PlanDigest:   plannedOp.GetPlanDigest(),
+		CommandId:    "start-cancel-reuse-1",
+	}); err != nil {
+		t.Fatalf("SubmitStartBuild(1): %v", err)
+	}
+	doneOp := waitOperationPhase(t, h.ctx, h.client, subPlan.GetOperationKey(), os_build_service.OperationPhase_OPERATION_PHASE_SUCCEEDED)
+	run1ID := doneOp.GetRunId()
+	run1ChildID := doneOp.GetChildSpaceId()
+
+	// Convert Run 1 into a mid-build canceled run: BuildRunRecord is canceled
+	// without GraphAuditVerified, wpa_supplicant's Forge Task is marked canceled,
+	// and parentWS BuildOperation is OPERATION_PHASE_CANCELED while zlib stays complete.
+	mutateChildRunRecord(t, h, run1ChildID, run1ID, func(rec *os_build_service.BuildRunRecord) {
+		rec.Canceled = true
+		rec.GraphAuditVerified = false
+	})
+	prov := os_build_service.NewSpacewaveSubSpaceProvisioner(
+		h.tb.Logger, h.tb.Bus, h.spaceRes.GetWorldEngineID(), h.runtime, h.consent,
+	)
+	child, release, err := prov.OpenRunSpace(h.ctx, run1ChildID)
+	if err != nil {
+		t.Fatalf("OpenRunSpace(%s): %v", run1ChildID, err)
+	}
+	wpaTaskKey := "forge/job/os-graph-" + run1ID + "/task/pkg-wpa-supplicant"
+	if err := world.ExecTransaction(h.ctx, child.Engine, true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, aerr := world.AccessWorldObject(ctx, ws, wpaTaskKey, true, func(bcs *block.Cursor) error {
+			task, uerr := block.UnmarshalBlock[forge_task.Task](ctx, bcs)
+			if uerr != nil {
+				return uerr
+			}
+			updated := task.CloneVT()
+			updated.Result.Success = false
+			updated.Result.Canceled = true
+			bcs.SetBlock(updated, true)
+			return nil
+		})
+		return aerr
+	}); err != nil {
+		release()
+		t.Fatalf("mark wpa_supplicant task canceled: %v", err)
+	}
+	release()
+	if err := world.ExecTransaction(h.ctx, h.spaceRes.GetWorldEngine(), true, func(ctx context.Context, ws world.WorldState) error {
+		_, _, aerr := world.AccessWorldObject(ctx, ws, subPlan.GetOperationKey(), true, func(bcs *block.Cursor) error {
+			op, uerr := block.UnmarshalBlock[os_build_service.BuildOperation](ctx, bcs)
+			if uerr != nil {
+				return uerr
+			}
+			updated := op.CloneVT()
+			updated.Phase = os_build_service.OperationPhase_OPERATION_PHASE_CANCELED
+			bcs.ClearAllRefs()
+			bcs.SetBlock(updated, true)
+			return nil
+		})
+		return aerr
+	}); err != nil {
+		t.Fatalf("mark parent BuildOperation canceled: %v", err)
+	}
+
+	// A restarted Service (cold cache) must hydrate zlib from the canceled run
+	// (ReuseCount=1, BuildCount=1) and succeed on the next build.
+	restarted := newFreshSpaceClient(h)
+	planNext, err := restarted.PlanBuild(h.ctx, &os_build_service.PlanBuildRequest{
+		WorkspaceKey:    wsKey,
+		Mode:            os_build_service.BuildMode_BUILD_MODE_GRAPH,
+		DeviceKey:       "device/builder-1",
+		PreviousRunId:   run1ID,
+		RequiredOutputs: []string{"rootfs.cpio", "manifest.json"},
+	})
+	if err != nil {
+		t.Fatalf("PlanBuild after cancel: %v", err)
+	}
+	prev := planNext.GetSnapshot().GetPreview()
+	if prev.GetReuseCount() != 1 || prev.GetBuildCount() != 1 {
+		t.Fatalf("preview after canceled run: reuse=%d build=%d, want 1/1", prev.GetReuseCount(), prev.GetBuildCount())
+	}
+	if _, err := restarted.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
+		RunId:      planNext.GetSnapshot().GetRunId(),
+		PlanDigest: planNext.GetSnapshot().GetPlanDigest(),
+	}); err != nil {
+		t.Fatalf("StartBuild after cancel: %v", err)
+	}
+	wCtx, cancel := context.WithTimeout(h.ctx, 30*time.Second)
+	doneNext := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
+		RunId: planNext.GetSnapshot().GetRunId(),
+	})
+	cancel()
+	if doneNext.GetPhase() != os_build_service.RunPhase_RUN_PHASE_SUCCEEDED || !doneNext.GetOutputsVerified() {
+		t.Fatalf("post-cancel run phase=%s verified=%v reason=%q", doneNext.GetPhase(), doneNext.GetOutputsVerified(), doneNext.GetFailureReason())
 	}
 }
