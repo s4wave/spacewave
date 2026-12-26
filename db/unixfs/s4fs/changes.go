@@ -38,13 +38,6 @@ func newChanges(root *unixfs.FSHandle) *changes {
 	return &changes{root: root, word: new(uint64(1))}
 }
 
-// newEpoch returns private memory that holds epoch.
-//
-//go:fix inline
-func newEpoch(epoch uint64) *uint64 {
-	return new(epoch)
-}
-
 // arm registers the change callback on the served root unless it is already
 // registered, and returns the epoch.
 func (c *changes) arm(ctx context.Context) (uint64, error) {
