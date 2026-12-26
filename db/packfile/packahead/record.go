@@ -56,6 +56,9 @@ type entry struct {
 	batch int64
 	// stripe fences decoded reads when the log loses this location.
 	stripe block.BlockRemovalStripe
+	// keyAt is the key's offset in the pack, set by encodeBatch so that
+	// growBuf can point key into a larger buffer.
+	keyAt uint32
 }
 
 // recordLen returns the encoded length of the record for blocks.
@@ -106,6 +109,7 @@ func encodeBatch(dst []byte, start int64, blocks []Block) []entry {
 		keyAt := len(body)
 		body = append(body, b.Key...)
 		entries[i].key = dst[keyAt:len(body):len(body)]
+		entries[i].keyAt = uint32(start) + uint32(keyAt) //nolint:gosec // Open bounds a pack to packtable.MaxPackBytes.
 		entries[i].stripe = block.BlockRemovalStripeForDigest(b.Key)
 		body = protobuf_go_lite.AppendVarint(body, uint64(len(b.Value)))
 	}

@@ -819,8 +819,18 @@ func (l *Log) growBuf(p *pack, end int64) []byte {
 	size = min(size, max(l.opts.MaxPackBytes, end))
 	grown := make([]byte, size)
 	copy(grown, p.buf[:p.written])
+
+	// Point the keys into the new buffer, or they would keep the old one
+	// alive until the pack is final. Copy the entries, since a failed sync
+	// may be reading the slice.
+	entries := slices.Clone(p.entries)
+	for i := range entries {
+		e := &entries[i]
+		end := int(e.keyAt) + len(e.key)
+		e.key = grown[e.keyAt:end:end]
+	}
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		p.buf = grown
+		p.buf, p.entries = grown, entries
 	})
 	return grown
 }
