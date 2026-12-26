@@ -92,10 +92,15 @@ func New(le *logrus.Entry, admitted Admitted, signingEnv string) *Signaling {
 // admits reports whether pid holds a peer socket here or a connection that
 // admitted reports.
 func (s *Signaling) admits(ctx context.Context, pid peer.ID) bool {
+	return s.HoldsPeer(pid) || s.admitted(ctx, pid)
+}
+
+// HoldsPeer reports whether pid holds a peer socket here. A server that serves
+// signaling beside this one asks it for a peer whose socket reached this one.
+func (s *Signaling) HoldsPeer(pid peer.ID) bool {
 	s.mtx.Lock()
-	held := s.peers[pid] != 0
-	s.mtx.Unlock()
-	return held || s.admitted(ctx, pid)
+	defer s.mtx.Unlock()
+	return s.peers[pid] != 0
 }
 
 // ServeTicket issues a ticket to a connected peer that signed the request. A
