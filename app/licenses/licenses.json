@@ -948,7 +948,7 @@
     },
     {
       "name": "github.com/aperturerobotics/isojs",
-      "version": "v0.0.0-20261226092937-3467eac387b7",
+      "version": "v0.0.0-20261226094726-7c2f5223f314",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/isojs",
@@ -1640,7 +1640,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.10-0.20261225093253-c0f2c45f56e0",
+      "version": "v0.6.10-0.20261226054000-69f0d7076294",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
