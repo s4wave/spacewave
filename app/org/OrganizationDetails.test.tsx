@@ -196,6 +196,32 @@ describe('OrganizationDetails', () => {
       })
     })
 
+    it('locks the username while its invite sends', async () => {
+      const sent = Promise.withResolvers<void>()
+      mockSession.value = {
+        spacewave: {
+          createOrganizationTargetedInvitationByUsername: () => sent.promise,
+        },
+      }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner')}
+          isOwner={true}
+        />,
+      )
+
+      const username =
+        screen.getByLabelText<HTMLInputElement>('Spacewave username')
+      fireEvent.change(username, { target: { value: 'casey' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+      expect(username.disabled).toBe(true)
+
+      sent.resolve()
+      await screen.findByTestId('org-invite-sent')
+      expect(username.disabled).toBe(false)
+    })
+
     it('leads a failed repair with what did not happen', async () => {
       const repairSharedObject = vi.fn(async () => {
         throw new Error('rpc stream closed')

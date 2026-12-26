@@ -201,6 +201,31 @@ describe('AddUserDialog', () => {
     ).toHaveBeenCalledWith('casey', 'space-1', 'writer')
   })
 
+  it('locks the username while it sends and marks only that one sent', async () => {
+    const sent = Promise.withResolvers<void>()
+    vi.mocked(
+      mockSession.spacewave.createSpaceTargetedInvitationByUsername,
+    ).mockReturnValueOnce(sent.promise as never)
+    renderDialog()
+    const username =
+      screen.getByLabelText<HTMLInputElement>('Spacewave username')
+    fireEvent.change(username, { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(username.disabled).toBe(true)
+
+    sent.resolve()
+    const button = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Sent',
+    })
+    expect([username.disabled, button.disabled]).toEqual([false, true])
+
+    // Another name can be sent at once.
+    fireEvent.change(username, { target: { value: 'bob' } })
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false)
+  })
+
   it('invites with the chosen access and drops an invite of another', async () => {
     // Create a link that can only view.
     const createSpaceInvite = vi.fn().mockResolvedValue({ inviteMessage: {} })

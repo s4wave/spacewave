@@ -235,6 +235,7 @@ function InviteUsernameTab({ flow }: { flow: InviteFlow }) {
         spellCheck={false}
         value={flow.username}
         onChange={(e) => flow.setUsername(e.target.value)}
+        disabled={flow.creating}
         action={
           <CardButton
             type="submit"

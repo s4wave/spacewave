@@ -21,6 +21,7 @@ const flow: InviteFlow = {
   error: undefined,
   copied: false,
   username: '',
+  sentTo: '',
   usernameSent: false,
   hasSession: true,
   maxUses: 1,
@@ -99,6 +100,7 @@ const joins: {
   label: string
   state: Partial<JoinState>
   backfill?: boolean
+  server?: boolean
 }[] = [
   { label: 'Empty', state: {} },
   { label: 'Joining', state: { code: 'K7QX-93FM', phase: 'connecting' } },
@@ -117,6 +119,15 @@ const joins: {
     backfill: true,
   },
   { label: 'Owner offline', state: { phase: 'owner_online_required' } },
+  {
+    label: 'Server did not answer',
+    state: {
+      code: 'https://spacewave.app/#/join/3mJr7AoUXx2Wqd',
+      serverAddr: '100.64.0.1:4101',
+      phase: 'owner_online_required',
+    },
+    server: true,
+  },
   { label: 'Refused', state: { phase: 'rejected' } },
   { label: 'Joined', state: { phase: 'enrolled', spaceId: 'space-1' } },
 ]
@@ -173,10 +184,14 @@ export function InvitesDebug() {
           >
             <JoinSpaceForm
               state={{ ...initialJoinState, ...f.state }}
-              isCloud
+              isCloud={!f.server}
               hasSession
-              peerId=""
-              showServer={false}
+              peerId={
+                f.server
+                  ? '12D3KooWLongAAAAAAAAAAAAAtB4vmcUS12D3KooWLongAAAAAAAAAAAAAtB4vmcUS'
+                  : ''
+              }
+              showServer={!!f.server}
               backfill={!!f.backfill}
               onBackfillChange={noop}
               onEdit={noop}

@@ -61,7 +61,8 @@ interface InviteState {
   error: string | undefined
   copied: boolean
   username: string
-  usernameSent: boolean
+  // sentTo is the username the last invite went to, blank before one is sent.
+  sentTo: string
 }
 
 type InviteAction =
@@ -75,7 +76,7 @@ type InviteAction =
   | { type: 'uncopied' }
   | { type: 'copy_error' }
   | { type: 'username'; value: string }
-  | { type: 'usernameSent' }
+  | { type: 'username_sent'; username: string }
 
 const initialState: InviteState = {
   role: 'writer',
@@ -85,7 +86,7 @@ const initialState: InviteState = {
   error: undefined,
   copied: false,
   username: '',
-  usernameSent: false,
+  sentTo: '',
 }
 
 function reducer(state: InviteState, action: InviteAction): InviteState {
@@ -130,11 +131,11 @@ function reducer(state: InviteState, action: InviteAction): InviteState {
       return {
         ...state,
         username: action.value,
-        usernameSent: false,
+        sentTo: '',
         error: undefined,
       }
-    case 'usernameSent':
-      return { ...state, creating: false, usernameSent: true }
+    case 'username_sent':
+      return { ...state, creating: false, sentTo: action.username }
   }
 }
 
@@ -152,6 +153,9 @@ export function useInviteFlow(
   const copyGenerationRef = useRef(0)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
+  // requestRef numbers the requests, so an answer that arrives after a reset
+  // cannot change the invite started since.
+  const requestRef = useRef(0)
 
   useEffect(() => {
     mountedRef.current = true
@@ -162,7 +166,10 @@ export function useInviteFlow(
     }
   }, [])
 
-  const reset = useCallback(() => dispatch({ type: 'reset' }), [])
+  const reset = useCallback(() => {
+    requestRef.current += 1
+    dispatch({ type: 'reset' })
+  }, [])
 
   const setRole = useCallback(
     (role: InviteRole) => dispatch({ type: 'role', role }),
@@ -183,6 +190,7 @@ export function useInviteFlow(
   const { expiresInHours } = state.limits
   const createInvite = useCallback(async () => {
     if (!session || maxUses === null) return
+    const request = ++requestRef.current
     dispatch({ type: 'creating' })
     try {
       const resp = await session.createSpaceInvite({
@@ -193,8 +201,10 @@ export function useInviteFlow(
           ? new Date(Date.now() + expiresInHours * 60 * 60 * 1000)
           : undefined,
       })
+      if (request !== requestRef.current) return
       dispatch({ type: 'created', resp })
     } catch (err) {
+      if (request !== requestRef.current) return
       dispatch({
         type: 'error',
         message:
@@ -206,6 +216,7 @@ export function useInviteFlow(
   const sendUsernameInvite = useCallback(async () => {
     const username = state.username.trim()
     if (!session || !username || !isCloudProvider) return
+    const request = ++requestRef.current
     dispatch({ type: 'creating' })
     try {
       await session.spacewave.createSpaceTargetedInvitationByUsername(
@@ -213,8 +224,10 @@ export function useInviteFlow(
         spaceId,
         state.role,
       )
-      dispatch({ type: 'usernameSent' })
+      if (request !== requestRef.current) return
+      dispatch({ type: 'username_sent', username })
     } catch (err) {
+      if (request !== requestRef.current) return
       dispatch({
         type: 'error',
         message:
@@ -255,6 +268,8 @@ export function useInviteFlow(
   return {
     ...state,
     hasSession: !!session,
+    // usernameSent reports whether the invite went to the username shown.
+    usernameSent: !!state.sentTo && state.sentTo === state.username.trim(),
     // maxUses is the limit of a new invite, or null when it is not valid.
     maxUses,
     canCreate: !!session && !state.creating && maxUses !== null,

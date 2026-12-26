@@ -452,6 +452,7 @@ function UsernameInviteForm({
             id={inputId}
             value={invite.username}
             onChange={(e) => invite.change(e.target.value)}
+            disabled={invite.pending}
             autoComplete="off"
             className={cn(
               'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 basis-40 rounded-md border px-2 py-1 font-mono text-xs transition-colors outline-none',
