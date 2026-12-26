@@ -132,16 +132,11 @@ describe('AddUserDialog', () => {
     vi.clearAllMocks()
   })
 
-  it('renders human-readable org member labels and launch-scope guidance', () => {
+  it('lists org members by name and place in the organization', () => {
     renderDialog()
 
-    expect(
-      screen.getByText(
-        'Choose someone already in this organization. Use Username, Code, or Link to share with anyone else.',
-      ),
-    ).toBeDefined()
     expect(screen.getByText('alice')).toBeDefined()
-    expect(screen.getByText('acct-alice')).toBeDefined()
+    expect(screen.getByTitle('acct-alice').textContent).toBe('aliceOwner')
     expect(screen.getByPlaceholderText('Search org members…')).toBeDefined()
   })
 
@@ -180,7 +175,7 @@ describe('AddUserDialog', () => {
   it('offers exact username invite without search discovery', () => {
     renderDialog()
 
-    expect(screen.getByText('Org Members')).toBeDefined()
+    expect(screen.getByText('Org members')).toBeDefined()
     expect(screen.getByText('Code')).toBeDefined()
     expect(screen.getByText('Username')).toBeDefined()
     expect(screen.getByText('Link')).toBeDefined()
@@ -196,10 +191,10 @@ describe('AddUserDialog', () => {
   it('creates a targeted username invite', () => {
     renderDialog()
 
-    fireEvent.change(screen.getByPlaceholderText('alice'), {
+    fireEvent.change(screen.getByLabelText('Spacewave username'), {
       target: { value: 'casey' },
     })
-    fireEvent.click(screen.getByText('Send Invite'))
+    fireEvent.click(screen.getByText('Send'))
 
     expect(
       mockSession.spacewave.createSpaceTargetedInvitationByUsername,
@@ -212,10 +207,10 @@ describe('AddUserDialog', () => {
     mockSession.createSpaceInvite = createSpaceInvite
     renderDialog({ isCloudProvider: false })
     fireEvent.click(screen.getByRole('radio', { name: 'Can view' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
-      await screen.findByLabelText(
-        'One person can use this link to view Launch Space. It expires in 24 hours, or when you remove it in Members.',
+      await screen.findByText(
+        'One person can use it to view, for 24 hours. Remove it sooner in Members.',
       ),
     ).toBeDefined()
     expect(createSpaceInvite).toHaveBeenCalledWith({
@@ -227,9 +222,7 @@ describe('AddUserDialog', () => {
 
     // Choosing edit takes the view link away.
     fireEvent.click(screen.getByRole('radio', { name: 'Can edit' }))
-    expect(
-      screen.getByRole('button', { name: 'Create Invite Link' }),
-    ).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Create link' })).toBeDefined()
   })
 
   it('creates a link with the chosen limits and drops one of others', async () => {
@@ -245,10 +238,10 @@ describe('AddUserDialog', () => {
 
     // The link carries them, and the text says so.
     const before = Date.now()
-    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
-      await screen.findByLabelText(
-        'Up to 5 people can use this link to edit Launch Space. It expires in 7 days, or when you remove it in Members.',
+      await screen.findByText(
+        'Up to 5 people can use it to edit, for 7 days. Remove it sooner in Members.',
       ),
     ).toBeDefined()
     const request = createSpaceInvite.mock.calls[0]?.[0] as {
@@ -261,9 +254,7 @@ describe('AddUserDialog', () => {
 
     // Another limit takes the link away.
     fireEvent.change(maxUses, { target: { value: '6' } })
-    expect(
-      screen.getByRole('button', { name: 'Create Invite Link' }),
-    ).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Create link' })).toBeDefined()
   })
 
   it('creates a link without limits', async () => {
@@ -276,10 +267,10 @@ describe('AddUserDialog', () => {
     fireEvent.change(screen.getByLabelText('Expires after'), {
       target: { value: '0' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Link' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(
-      await screen.findByLabelText(
-        'Anyone can use this link to edit Launch Space. It works until you remove it in Members.',
+      await screen.findByText(
+        'Anyone can use it to edit, until you remove it in Members.',
       ),
     ).toBeDefined()
     expect(createSpaceInvite).toHaveBeenCalledWith(
@@ -296,7 +287,7 @@ describe('AddUserDialog', () => {
       expect(maxUses.getAttribute('aria-invalid')).toBe('true')
       expect(
         screen.getByRole<HTMLButtonElement>('button', {
-          name: 'Create Invite Link',
+          name: 'Create link',
         }).disabled,
       ).toBe(true)
     },
@@ -310,9 +301,9 @@ describe('AddUserDialog', () => {
     mockClipboard.writeText.mockRejectedValue(new Error('denied'))
     renderDialog()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Code' }))
-    await waitFor(() => expect(screen.getByText('Copy Code')).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+    await screen.findByRole('button', { name: 'Copy invite code' })
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite code' }))
 
     expect(await screen.findByRole('alert')).toBeDefined()
     expect(screen.getByRole('alert').textContent).toContain(
@@ -320,7 +311,7 @@ describe('AddUserDialog', () => {
     )
     expect(screen.queryByText('Copied')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }))
     await waitFor(() =>
       expect(mockClipboard.writeText).toHaveBeenCalledTimes(2),
     )
@@ -343,9 +334,9 @@ describe('AddUserDialog', () => {
       .mockResolvedValueOnce(undefined)
     const { unmount } = renderDialog()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Invite Code' }))
-    await waitFor(() => expect(screen.getByText('Copy Code')).toBeDefined())
-    const copyLink = screen.getByRole('button', { name: 'Copy Link' })
+    fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+    await screen.findByRole('button', { name: 'Copy invite code' })
+    const copyLink = screen.getByRole('button', { name: 'Copy invite link' })
     fireEvent.click(copyLink)
     fireEvent.click(copyLink)
     await waitFor(() =>
@@ -373,16 +364,11 @@ describe('AddUserDialog', () => {
   it('hides username and code invites for local provider sessions', () => {
     renderDialog({ isCloudProvider: false })
 
-    expect(screen.getByText('Org Members')).toBeDefined()
+    expect(screen.getByText('Org members')).toBeDefined()
     expect(screen.getByText('Link')).toBeDefined()
     expect(screen.queryByText('Code')).toBeNull()
     expect(screen.queryByText('Username')).toBeNull()
     expect(screen.queryByText('Spacewave username')).toBeNull()
-    expect(screen.queryByText('Send Invite')).toBeNull()
-    expect(
-      screen.getByText(
-        'Choose someone already in this organization. Use Link to share with anyone else.',
-      ),
-    ).toBeDefined()
+    expect(screen.queryByText('Send')).toBeNull()
   })
 })

@@ -1,0 +1,26 @@
+---
+title: "Join a Space"
+---
+stateDiagram-v2
+  s0: Invite field
+  s1: The page under the dialog
+  s2: Joining#8230;
+  s3: Invite field, with what went wrong
+  s4: You joined the Space
+  s5: The owner is offline
+  s6: This invite no longer works
+  s7: Waiting for the owner
+  s8: The Space
+  [*] --> s0
+  s0 --> s2: the person presses Join Space
+  s2 --> s3: the invite cannot be read or sent
+  s2 --> s4: the owner accepts
+  s2 --> s5: nobody answers for the owner
+  s2 --> s6: it was refused or has expired
+  s2 --> s7: the owner must approve it
+  s3 --> s0: the person edits it
+  s3 --> s2: the person presses Join Space
+  s4 --> s8: the person opens it
+  s5 --> s2: the person tries again
+  s6 --> s0: the person uses another invite
+  s7 --> s2: the person tries again

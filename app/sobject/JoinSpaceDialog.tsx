@@ -1,18 +1,12 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useReducer,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react'
-import {
-  LuCheck,
-  LuLogIn,
-  LuShieldCheck,
-  LuTriangleAlert,
-} from 'react-icons/lu'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { toast } from '@s4wave/web/ui/toast.js'
@@ -26,12 +20,12 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
+import { Field } from '@s4wave/web/ui/Field.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
@@ -40,104 +34,20 @@ import { base58Decode } from '@s4wave/app/provider/spacewave/keypair-utils.js'
 import { BEARER_INVITE_PREFIX } from '@s4wave/app/routes/pendingRoute.js'
 import { mountSpace } from '@s4wave/app/space/space.js'
 
+import {
+  initialJoinState,
+  joinTitle,
+  joinReducer,
+  type JoinAction,
+  type JoinState,
+} from './join-state.js'
+
 export interface JoinSpaceDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onAccepted: (sharedObjectId: string) => void
   initialCode?: string
 }
-
-type JoinPhase =
-  | 'input'
-  | 'resolving'
-  | 'connecting'
-  | 'pending'
-  | 'owner_online_required'
-  | 'rejected'
-  | 'enrolled'
-  | 'error'
-
-interface JoinState {
-  code: string
-  // serverAddr is the owner's UDP host:port a dev build may join through.
-  serverAddr: string
-  phase: JoinPhase
-  error: string | undefined
-  spaceId: string | undefined
-}
-
-type JoinAction =
-  | { type: 'reset' }
-  | { type: 'set_code'; code: string }
-  | { type: 'set_server_addr'; serverAddr: string }
-  | { type: 'resolving' }
-  | { type: 'connecting' }
-  | { type: 'pending' }
-  | { type: 'owner_online_required' }
-  | { type: 'rejected' }
-  | { type: 'enrolled'; spaceId: string }
-  | { type: 'error'; message: string }
-
-const initialState: JoinState = {
-  code: '',
-  serverAddr: '',
-  phase: 'input',
-  error: undefined,
-  spaceId: undefined,
-}
-
-function reducer(state: JoinState, action: JoinAction): JoinState {
-  switch (action.type) {
-    case 'reset':
-      return initialState
-    case 'set_code':
-      return {
-        ...state,
-        code: action.code,
-        phase: 'input',
-        error: undefined,
-        spaceId: undefined,
-      }
-    case 'set_server_addr':
-      return {
-        ...state,
-        serverAddr: action.serverAddr,
-        phase: 'input',
-        error: undefined,
-        spaceId: undefined,
-      }
-    case 'resolving':
-      return { ...state, phase: 'resolving', error: undefined }
-    case 'connecting':
-      return { ...state, phase: 'connecting' }
-    case 'pending':
-      return { ...state, phase: 'pending' }
-    case 'owner_online_required':
-      return { ...state, phase: 'owner_online_required' }
-    case 'rejected':
-      return { ...state, phase: 'rejected' }
-    case 'enrolled':
-      return { ...state, phase: 'enrolled', spaceId: action.spaceId }
-    case 'error':
-      return { ...state, phase: 'error', error: action.message }
-  }
-}
-
-const phaseLabels: Record<JoinPhase, string> = {
-  input: '',
-  resolving: 'Looking up invite...',
-  connecting: 'Submitting invite...',
-  pending: '',
-  owner_online_required: '',
-  rejected: '',
-  enrolled: 'Joined successfully!',
-  error: '',
-}
-
-const panelButtonClass = cn(
-  'mt-3 flex w-full items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm transition-all',
-  'border-foreground/20 hover:border-foreground/40 hover:bg-foreground/5',
-)
 
 /**
  * joinResultAction maps the join response to the state transition for it. An
@@ -171,252 +81,212 @@ function joinResultAction(
   }
 }
 
-/** JoinNoticePanel renders a terminal join outcome with a close action. */
-function JoinNoticePanel({
-  title,
-  onClose,
+/** JoinOutcome says what to do about how a join ended, over the ways on. */
+function JoinOutcome({
+  actions,
   children,
 }: {
-  title: string
-  onClose: () => void
-  children: ReactNode
+  actions: ReactNode
+  children?: ReactNode
 }) {
   return (
-    <div className="text-center">
-      <p className="text-foreground text-sm font-medium">{title}</p>
-      <p className="text-foreground-alt/60 mt-1 text-xs">{children}</p>
-      <button type="button" onClick={onClose} className={panelButtonClass}>
-        Close
-      </button>
-    </div>
-  )
-}
-
-/** JoinEnrolledPanel renders the success state with the open action. */
-function JoinEnrolledPanel({ onOpen }: { onOpen: () => void }) {
-  return (
-    <div className="border-success/20 bg-success/5 rounded-lg border p-4 text-center">
-      <LuCheck className="text-success mx-auto mb-2 size-5" />
-      <p className="text-foreground text-sm font-medium">
-        Joined successfully!
-      </p>
-      <p className="text-foreground-alt/60 mt-1 text-xs">
-        Your shared Space is ready.
-      </p>
-      <button type="button" onClick={onOpen} className={panelButtonClass}>
-        Open the shared Space
-      </button>
-    </div>
-  )
-}
-
-/** JoinSubmitControls renders the busy status or the submit button. */
-function JoinSubmitControls({
-  state,
-  busy,
-  canSubmit,
-}: {
-  state: JoinState
-  busy: boolean
-  canSubmit: boolean
-}) {
-  if (busy) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-2">
-        <Spinner variant="muted" />
-        <span className="text-foreground-alt text-xs">
-          {phaseLabels[state.phase]}
-        </span>
-      </div>
-    )
-  }
-  return (
-    <button
-      type="submit"
-      disabled={!canSubmit}
-      className={cn(
-        'flex w-full items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm transition-all',
-        'border-brand/30 bg-brand/10 text-foreground hover:border-brand/40 hover:bg-brand/15',
-        'focus-visible:ring-brand/40 focus-visible:ring-2 focus-visible:outline-none',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+    <div className="space-y-6">
+      {children && (
+        <p
+          role="status"
+          className="text-foreground-alt text-sm leading-relaxed text-pretty break-words"
+        >
+          {children}
+        </p>
       )}
-    >
-      {state.phase === 'error' ? 'Try again' : 'Join Space'}
-    </button>
+      <div className="flex gap-2">{actions}</div>
+    </div>
   )
 }
 
-/** JoinPhasePanel renders the part of the form that depends on the join phase. */
-function JoinPhasePanel({
-  state,
-  backfill,
-  busy,
-  canSubmit,
-  onAccepted,
-  onClose,
-}: {
+/** OutcomeButton is one of an outcome's buttons, sharing its row evenly. */
+function OutcomeButton(props: ComponentProps<typeof CardButton>) {
+  return <CardButton size="page" className="min-w-0 flex-1" {...props} />
+}
+
+export interface JoinSpaceFormProps {
   state: JoinState
+  isCloud: boolean
+  hasSession: boolean
+  // peerId is this Session's peer, which a dev server must list.
+  peerId: string
+  showServer: boolean
   backfill: boolean
-  busy: boolean
-  canSubmit: boolean
-  onAccepted: (sharedObjectId: string) => void
+  onBackfillChange: (backfill: boolean) => void
+  onEdit: (action: JoinAction) => void
+  onSubmit: () => void
+  onOpen: (sharedObjectId: string) => void
   onClose: () => void
-}) {
+}
+
+/**
+ * JoinSpaceForm is the body of the join dialog: the invite field until the
+ * join ends, then its outcome. Its states are in JoinSpaceDialog.tla.
+ */
+export function JoinSpaceForm(props: JoinSpaceFormProps) {
+  const { state, onSubmit, onClose } = props
+  const close = <OutcomeButton label="Close" onClick={onClose} />
   switch (state.phase) {
     case 'enrolled':
       return (
-        <JoinEnrolledPanel
-          onOpen={() => {
-            if (state.spaceId) onAccepted(state.spaceId)
-          }}
+        <JoinOutcome
+          actions={
+            <OutcomeButton
+              rank="primary"
+              label="Open Space"
+              onClick={() => state.spaceId && props.onOpen(state.spaceId)}
+            />
+          }
         />
       )
     case 'pending':
       return (
-        <JoinNoticePanel title="Awaiting owner approval" onClose={onClose}>
-          The owner must approve this invite before you can open the shared
-          Space. Return here to retry after approval.
-          {backfill &&
-            ' To download the whole Space, choose Whole Space in its settings after approval.'}
-        </JoinNoticePanel>
+        <JoinOutcome
+          actions={
+            <>
+              {close}
+              <OutcomeButton
+                rank="primary"
+                label="Check again"
+                onClick={onSubmit}
+              />
+            </>
+          }
+        >
+          Ask the owner to approve you, then check again.
+          {props.backfill &&
+            ' If you close this first, choose Whole Space in its settings to keep a full copy.'}
+        </JoinOutcome>
       )
-    case 'owner_online_required':
-      if (state.serverAddr.trim()) {
-        return (
-          <JoinNoticePanel title="Server did not answer" onClose={onClose}>
-            No reply from {state.serverAddr.trim()}. Check the address and that
-            the server lists this Session.
-          </JoinNoticePanel>
-        )
-      }
+    case 'owner_online_required': {
+      const server = state.serverAddr.trim()
       return (
-        <JoinNoticePanel title="Owner must be online" onClose={onClose}>
-          This local-first join path completes directly through the space owner.
-          Ask the owner to open the space, then try this invite link again.
-        </JoinNoticePanel>
+        <JoinOutcome
+          actions={
+            <>
+              {close}
+              <OutcomeButton
+                rank="primary"
+                label="Try again"
+                onClick={onSubmit}
+              />
+            </>
+          }
+        >
+          {server
+            ? `Check ${server} and that the server lists this Session.`
+            : 'Ask the owner to open the Space, then try again.'}
+        </JoinOutcome>
       )
+    }
     case 'rejected':
       return (
-        <JoinNoticePanel title="Invite rejected" onClose={onClose}>
-          This invite was denied or is no longer valid.
-        </JoinNoticePanel>
+        <JoinOutcome
+          actions={
+            <>
+              {close}
+              <OutcomeButton
+                rank="primary"
+                label="Use another"
+                onClick={() => props.onEdit({ type: 'reset' })}
+              />
+            </>
+          }
+        >
+          Ask the owner for a new one.
+        </JoinOutcome>
       )
     default:
-      return (
-        <JoinSubmitControls state={state} busy={busy} canSubmit={canSubmit} />
-      )
+      return <JoinInviteForm {...props} />
   }
 }
 
-/** JoinInviteField renders the invite input and its guidance. */
-function JoinInviteField({
-  inputId,
+/** JoinInviteForm takes the invite and submits it. */
+function JoinInviteForm({
   state,
   isCloud,
-  busy,
-  onChange,
-}: {
-  inputId: string
-  state: JoinState
-  isCloud: boolean
-  busy: boolean
-  onChange: (code: string) => void
-}) {
-  const label = isCloud ? 'Invite code or link' : 'Invite link'
-
-  return (
-    <div>
-      <label
-        htmlFor={inputId}
-        className="text-foreground mb-1.5 block text-xs font-medium"
-      >
-        {label}
-      </label>
-      <input
-        id={inputId}
-        value={state.code}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={label}
-        disabled={busy || state.phase === 'enrolled'}
-        aria-invalid={state.phase === 'error'}
-        aria-describedby={`${inputId}-guidance${state.error ? ` ${inputId}-error` : ''}`}
-        className={cn(
-          'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
-          'focus:border-brand/50 focus:ring-brand/20 focus:ring-2',
-          'disabled:opacity-50',
-        )}
-      />
-      <p
-        id={`${inputId}-guidance`}
-        className="text-foreground-alt/60 mt-2 flex items-start gap-1.5 text-xs leading-relaxed"
-      >
-        <LuShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-        The invite determines which Space you can access. It does not link
-        devices or accounts.
-      </p>
-    </div>
-  )
-}
-
-/**
- * JoinServerField renders the dev build's owner address input and the Session
- * peer a server must list before it answers.
- */
-function JoinServerField({
-  inputId,
-  state,
+  hasSession,
   peerId,
-  busy,
-  onChange,
-}: {
-  inputId: string
-  state: JoinState
-  peerId: string
-  busy: boolean
-  onChange: (serverAddr: string) => void
-}) {
+  showServer,
+  backfill,
+  onBackfillChange,
+  onEdit,
+  onSubmit,
+}: JoinSpaceFormProps) {
+  const busy = state.phase === 'resolving' || state.phase === 'connecting'
+  const label = state.phase === 'error' ? 'Try again' : 'Join Space'
   return (
-    <div className="space-y-3">
-      <div>
-        <label
-          htmlFor={inputId}
-          className="text-foreground mb-1.5 block text-xs font-medium"
-        >
-          Server address
-        </label>
-        <input
-          id={inputId}
-          value={state.serverAddr}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="100.64.0.1:4101"
-          disabled={busy || state.phase === 'enrolled'}
-          className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 font-mono text-sm transition-colors outline-none',
-            'focus:border-brand/50 focus:ring-brand/20 focus:ring-2',
-            'disabled:opacity-50',
-          )}
-        />
-      </div>
-      {peerId && (
-        <FactList>
-          <FactRow label="This Session" value={peerId} />
-        </FactList>
-      )}
-    </div>
-  )
-}
-
-/** JoinError renders the join failure announced by the invite input. */
-function JoinError({ id, message }: { id: string; message: string }) {
-  return (
-    <div
-      id={id}
-      role="alert"
-      className="border-destructive/20 bg-destructive/5 text-destructive flex items-start gap-2 rounded-md border px-3 py-2.5 text-xs leading-relaxed"
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy) onSubmit()
+      }}
     >
-      <LuTriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-      <span>{message}</span>
-    </div>
+      <Field
+        label={isCloud ? 'Invite code or link' : 'Invite link'}
+        variant="mono"
+        autoComplete="off"
+        spellCheck={false}
+        value={state.code}
+        onChange={(e) => onEdit({ type: 'set_code', code: e.target.value })}
+        disabled={busy}
+        error={state.error}
+      />
+
+      {showServer && (
+        <div className="space-y-2">
+          <Field
+            label="Server address"
+            variant="mono"
+            value={state.serverAddr}
+            onChange={(e) =>
+              onEdit({ type: 'set_server_addr', serverAddr: e.target.value })
+            }
+            placeholder="100.64.0.1:4101"
+            disabled={busy}
+          />
+          {peerId && (
+            <FactList>
+              <FactRow label="This Session" value={peerId} />
+            </FactList>
+          )}
+        </div>
+      )}
+
+      <label className="flex min-h-6 cursor-pointer items-start gap-2.5 text-xs select-none">
+        <input
+          type="checkbox"
+          className="accent-brand mt-0.5 size-4 shrink-0 cursor-pointer"
+          checked={backfill}
+          disabled={busy}
+          onChange={(e) => onBackfillChange(e.target.checked)}
+        />
+        <span>
+          <span className="text-foreground block text-sm">
+            Keep a full copy on this device
+          </span>
+          <span className="text-foreground-alt/70 mt-0.5 block">
+            Otherwise items download when you open them.
+          </span>
+        </span>
+      </label>
+
+      <CardButton
+        type="submit"
+        size="page"
+        rank="primary"
+        icon={busy && <Spinner />}
+        label={busy ? 'Joining…' : label}
+        disabled={busy || !hasSession || !state.code.trim()}
+        className="w-full"
+      />
+    </form>
   )
 }
 
@@ -427,14 +297,12 @@ export function JoinSpaceDialog({
   onAccepted,
   initialCode,
 }: JoinSpaceDialogProps) {
-  const inputId = useId()
-  const serverInputId = useId()
   const submitGenerationRef = useRef(0)
   const session = useResourceValue(SessionContext.useContext())
   const { isCloud, peerId } = useSessionInfo(session)
   const showServer = !!import.meta.env?.DEV && !isCloud
-  const [state, dispatch] = useReducer(reducer, {
-    ...initialState,
+  const [state, dispatch] = useReducer(joinReducer, {
+    ...initialJoinState,
     code: initialCode ?? '',
   })
   const [backfill, setBackfill] = useState(false)
@@ -486,84 +354,25 @@ export function JoinSpaceDialog({
     }
   }, [session, state.code, state.serverAddr, showServer, isCloud, backfill])
 
-  const busy = state.phase === 'resolving' || state.phase === 'connecting'
-  const showBackfill = state.phase !== 'enrolled' && state.phase !== 'pending'
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent variant="panel">
-        <DialogHeader variant="panel">
-          <div className="flex items-start gap-3">
-            <div className="bg-brand/10 text-brand flex size-10 shrink-0 items-center justify-center rounded-lg">
-              <LuLogIn className="size-4" />
-            </div>
-            <div className="min-w-0">
-              <DialogTitle>Join Space</DialogTitle>
-              <DialogDescription variant="relaxed" className="mt-1.5">
-                {isCloud
-                  ? 'Enter an invite code or paste an invite link.'
-                  : 'Paste an invite link to continue.'}
-              </DialogDescription>
-            </div>
-          </div>
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
+        <DialogHeader className="mr-6 text-left" aria-live="polite">
+          <DialogTitle variant="wrapping">{joinTitle(state)}</DialogTitle>
         </DialogHeader>
-
-        <form
-          className="space-y-4 px-6 py-5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!busy) void handleSubmit()
-          }}
-        >
-          <JoinInviteField
-            inputId={inputId}
-            state={state}
-            isCloud={isCloud}
-            busy={busy}
-            onChange={(code) => dispatch({ type: 'set_code', code })}
-          />
-
-          {showServer && (
-            <JoinServerField
-              inputId={serverInputId}
-              state={state}
-              peerId={peerId}
-              busy={busy}
-              onChange={(serverAddr) =>
-                dispatch({ type: 'set_server_addr', serverAddr })
-              }
-            />
-          )}
-
-          {showBackfill && (
-            <label className="text-foreground-alt flex items-start gap-2 text-xs select-none">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={backfill}
-                disabled={busy}
-                onChange={(e) => setBackfill(e.target.checked)}
-              />
-              <span>
-                Download the whole Space to this device. Otherwise items
-                download when you open them.
-              </span>
-            </label>
-          )}
-
-          <JoinPhasePanel
-            state={state}
-            backfill={backfill}
-            busy={busy}
-            canSubmit={!!state.code.trim() && !!session}
-            onAccepted={onAccepted}
-            onClose={() => handleOpenChange(false)}
-          />
-
-          {state.error && (
-            <JoinError id={`${inputId}-error`} message={state.error} />
-          )}
-        </form>
+        <JoinSpaceForm
+          state={state}
+          isCloud={isCloud}
+          hasSession={!!session}
+          peerId={peerId}
+          showServer={showServer}
+          backfill={backfill}
+          onBackfillChange={setBackfill}
+          onEdit={dispatch}
+          onSubmit={() => void handleSubmit()}
+          onOpen={onAccepted}
+          onClose={() => handleOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   )

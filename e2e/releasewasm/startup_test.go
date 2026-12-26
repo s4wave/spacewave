@@ -593,23 +593,23 @@ func exerciseQuickstartDriveGoldenPath(t *testing.T, page playwright.Page) (*int
 		dumpPageState(t, page)
 		return nil, "click drive invite CTA: " + err.Error()
 	}
-	dialog := page.Locator("[role='dialog']:has-text('Add User')").First()
+	dialog := page.Locator("[role='dialog']:has-text('Invite people')").First()
 	if err := dialog.WaitFor(
 		playwright.LocatorWaitForOptions{Timeout: playwright.Float(quickstartContentReadyRecordMS)},
 	); err != nil {
 		dumpPageState(t, page)
-		return nil, "Add User dialog did not open: " + err.Error()
+		return nil, "Invite people dialog did not open: " + err.Error()
 	}
 
-	// Record invitation readiness and close the Add User dialog.
+	// Record invitation readiness and close the Invite people dialog.
 	driveGoldenPathReadyMs := browserNowMs(t, page)
 	if err := page.Keyboard().Press("Escape"); err != nil {
-		return nil, "close Add User dialog: " + err.Error()
+		return nil, "close Invite people dialog: " + err.Error()
 	}
 	if err := dialog.WaitFor(playwright.LocatorWaitForOptions{
 		State: playwright.WaitForSelectorStateHidden,
 	}); err != nil {
-		return nil, "Add User dialog did not close: " + err.Error()
+		return nil, "Invite people dialog did not close: " + err.Error()
 	}
 	return &driveGoldenPathReadyMs, ""
 }
@@ -1279,7 +1279,7 @@ func collectQuickstartSmokeArtifact(
 			makeReadinessMark(
 				'golden-path-ready',
 				args.driveGoldenPathReadyMs,
-				['driveGoldenPathReadyMs', "[data-testid='drive-welcome']", "[data-testid='drive-invite-cta']", 'Add User dialog'],
+				['driveGoldenPathReadyMs', "[data-testid='drive-welcome']", "[data-testid='drive-invite-cta']", 'Invite people dialog'],
 				null,
 			),
 		]

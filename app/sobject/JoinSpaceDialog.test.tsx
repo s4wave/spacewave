@@ -137,7 +137,10 @@ describe('JoinSpaceDialog', () => {
     })
 
     renderDialog()
-    expect(screen.getByText('Looking up invite...')).toBeDefined()
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Joining…' })
+        .disabled,
+    ).toBe(true)
     rejectLookup?.(new Error('Invite service unavailable'))
 
     expect((await screen.findByRole('alert')).textContent).toContain(
@@ -147,7 +150,7 @@ describe('JoinSpaceDialog', () => {
 
     await waitFor(() => {
       expect(mockLookupInviteCode).toHaveBeenCalledTimes(2)
-      expect(screen.getByText('Invite rejected')).toBeDefined()
+      expect(screen.getByText('This invite no longer works')).toBeDefined()
     })
   })
 
@@ -276,7 +279,7 @@ describe('JoinSpaceDialog', () => {
     await Promise.resolve()
 
     await waitFor(() => {
-      expect(screen.queryByText('Joined successfully!')).toBeNull()
+      expect(screen.queryByText('You joined the Space')).toBeNull()
       expect(
         (screen.getByLabelText('Invite code or link') as HTMLInputElement)
           .value,
@@ -311,12 +314,10 @@ describe('JoinSpaceDialog', () => {
     renderDialog()
 
     await waitFor(() => {
-      expect(screen.getByText('Awaiting owner approval')).toBeDefined()
+      expect(screen.getByText('Waiting for the owner')).toBeDefined()
       expect(mockLookupInviteCode).toHaveBeenCalledWith('abc123')
       expect(
-        screen.getByText(
-          'The owner must approve this invite before you can open the shared Space. Return here to retry after approval.',
-        ),
+        screen.getByText('Ask the owner to approve you, then check again.'),
       ).toBeDefined()
     })
   })
@@ -330,12 +331,9 @@ describe('JoinSpaceDialog', () => {
     renderDialog()
 
     await waitFor(() => {
-      expect(screen.getByText('Joined successfully!')).toBeDefined()
-      expect(screen.getByText('Your shared Space is ready.')).toBeDefined()
+      expect(screen.getByText('You joined the Space')).toBeDefined()
     })
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Open the shared Space' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Space' }))
     expect(mockAccepted).toHaveBeenCalledWith('so-1')
   })
 
@@ -348,10 +346,8 @@ describe('JoinSpaceDialog', () => {
     renderDialog()
 
     await waitFor(() => {
-      expect(screen.getByText('Invite rejected')).toBeDefined()
-      expect(
-        screen.getByText('This invite was denied or is no longer valid.'),
-      ).toBeDefined()
+      expect(screen.getByText('This invite no longer works')).toBeDefined()
+      expect(screen.getByText('Ask the owner for a new one.')).toBeDefined()
     })
   })
 })
