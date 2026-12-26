@@ -25,8 +25,11 @@ Transient range failures are retried on the next read instead of being cached.
 The local provider accepts the browser distribution's same-origin signaling URL
 (`/`), so its configuration can start instead of leaving Quickstart waiting.
 
-The SharedWorker OPFS workaround currently selects a dedicated runtime worker.
+Browser builds select a dedicated runtime worker.
 Web Locks elect its owning tab; other tabs attach through the service worker.
 Closing the owner requires another tab to start a replacement runtime. The bundled
 Drive startup benchmark measures cold startup, a second tab with a live owner,
 and restarts with warm storage separately.
+
+`E2E_WASM_WORKER_MODE=shared` builds the `e2e/wasm` harness with a SharedWorker
+runtime instead, which all tabs share without an election.

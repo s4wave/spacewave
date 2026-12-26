@@ -132,23 +132,20 @@ function isFirefoxBrowserRuntime(): boolean {
   return /\bFirefox\//.test(globalThis.navigator?.userAgent ?? '')
 }
 
-// sharedWorkerOpfsBugHardDisable keeps the entrypoint runtime out of
-// SharedWorker mode. Chromium issue 528332884 denied OPFS to a SharedWorker of
-// a cross-origin isolated page from Chrome 149. The fix is in stable Chrome 159.
-// The guard stays until every journey passes with it off and
-// E2E_WASM_WORKER_MODE=shared, and the storage engine keeps its speed without
-// the sync file handles that only a dedicated Worker has. The fallback does not
-// remove the SharedWorker architecture or OPFS bridge.
-const sharedWorkerOpfsBugHardDisable = true
-
 // shouldForceDedicatedWorkers reports whether this browser document should
-// avoid SharedWorker-backed runtime and plugin workers.
+// avoid SharedWorker-backed runtime and plugin workers. Only an explicit false
+// selects SharedWorker mode, and only in a browser that supports it.
+//
+// Dedicated is the default because Chromium issue 528332884 denied OPFS to a
+// SharedWorker of a cross-origin isolated page from Chrome 149 until stable
+// Chrome 159. It stays the default until every journey passes with
+// E2E_WASM_WORKER_MODE=shared, and the storage engine keeps its speed without
+// the sync file handles that only a dedicated Worker has.
 export function shouldForceDedicatedWorkers(
-  forceDedicatedWorkers?: boolean,
+  forceDedicatedWorkers = true,
 ): boolean {
   return (
-    !!forceDedicatedWorkers ||
-    sharedWorkerOpfsBugHardDisable ||
+    forceDedicatedWorkers ||
     typeof SharedWorker === 'undefined' ||
     isFirefoxBrowserRuntime()
   )
@@ -615,6 +612,7 @@ export interface WebDocumentOptions {
   // console output from dedicated workers but not shared workers. Also used as
   // the automatic fallback when SharedWorker is not supported (e.g. Chrome
   // Android).
+  // If unset, defaults to true. Set false to allow SharedWorker mode.
   forceDedicatedWorkers?: boolean
   // forceMessagePortWorkerComms forces Config A worker communication even when
   // SAB and OPFS are available.

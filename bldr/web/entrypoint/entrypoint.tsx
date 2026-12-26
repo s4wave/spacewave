@@ -92,13 +92,11 @@ if (typeof BLDR_OPFS_WORKER_JS === 'string') {
   webDocumentOpts.opfsWorkerPath = BLDR_OPFS_WORKER_JS
 }
 
-// BLDR_FORCE_DEDICATED_WORKERS is an injected variable to force dedicated workers.
+// BLDR_FORCE_DEDICATED_WORKERS is an injected variable that forces dedicated
+// workers when true and allows SharedWorker mode when false.
 declare const BLDR_FORCE_DEDICATED_WORKERS: boolean | undefined
-if (
-  typeof BLDR_FORCE_DEDICATED_WORKERS === 'boolean' &&
-  BLDR_FORCE_DEDICATED_WORKERS
-) {
-  webDocumentOpts.forceDedicatedWorkers = true
+if (typeof BLDR_FORCE_DEDICATED_WORKERS === 'boolean') {
+  webDocumentOpts.forceDedicatedWorkers = BLDR_FORCE_DEDICATED_WORKERS
 }
 
 // BLDR_FORCE_MESSAGEPORT_WORKER_COMMS is injected for runtimes that need the

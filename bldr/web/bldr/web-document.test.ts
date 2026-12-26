@@ -657,7 +657,7 @@ describe('shouldForceDedicatedWorkers', () => {
   it('uses dedicated runtime when SharedWorker is unavailable', () => {
     vi.stubGlobal('SharedWorker', undefined)
 
-    expect(shouldForceDedicatedWorkers()).toBe(true)
+    expect(shouldForceDedicatedWorkers(false)).toBe(true)
   })
 
   it('uses dedicated runtime for Firefox', () => {
@@ -666,16 +666,17 @@ describe('shouldForceDedicatedWorkers', () => {
       'Mozilla/5.0 Firefox/147.0',
     )
 
-    expect(shouldForceDedicatedWorkers()).toBe(true)
+    expect(shouldForceDedicatedWorkers(false)).toBe(true)
   })
 
-  it('temporarily hard-disables SharedWorker runtime for Chrome with SharedWorker', () => {
+  it('uses SharedWorker runtime in Chrome only when explicitly allowed', () => {
     vi.stubGlobal('SharedWorker', class {})
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 Chrome/143.0.0.0 Safari/537.36',
     )
 
     expect(shouldForceDedicatedWorkers()).toBe(true)
+    expect(shouldForceDedicatedWorkers(false)).toBe(false)
   })
 })
 

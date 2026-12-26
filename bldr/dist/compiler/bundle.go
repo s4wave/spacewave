@@ -474,7 +474,7 @@ func BuildDistBundle(
 			jsMinify,                    // minify
 			jsSourcemaps,                // sourcemaps
 			false,                       // devMode
-			false,                       // forceDedicatedWorkers
+			true,                        // forceDedicatedWorkers
 			forceMessagePortWorkerComms, // forceMessagePortWorkerComms
 			trustedIceServers,           // browserIceServers
 			browserIceServersEndpoint,   // browserIceServersEndpoint

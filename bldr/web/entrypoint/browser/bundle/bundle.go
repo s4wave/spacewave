@@ -1129,9 +1129,7 @@ func browserRendererSpec(
 	}
 
 	// Define the worker communication and ICE server feature flags.
-	if forceDedicatedWorkers {
-		defines["BLDR_FORCE_DEDICATED_WORKERS"] = "true"
-	}
+	defines["BLDR_FORCE_DEDICATED_WORKERS"] = strconv.FormatBool(forceDedicatedWorkers)
 	if forceMessagePortWorkerComms {
 		defines["BLDR_FORCE_MESSAGEPORT_WORKER_COMMS"] = "true"
 	}

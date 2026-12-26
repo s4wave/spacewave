@@ -156,7 +156,7 @@ func (a *DevtoolArgs) executeWebProject(ctx context.Context, compilerName, goPlu
 		startConf.GetAdmissionPluginId(),
 		startupManifestPreflights,
 		webStartupSrcPath,
-		false,
+		true, // forceDedicatedWorkers
 		currProjCtrl.GetFrontendService(),
 		func(string) error {
 			d.setCommandRunningWithLogFile(
