@@ -23,26 +23,26 @@ replace (
 
 require (
 	bazil.org/fuse v0.0.0-20230120002735-62a210ff1fd5
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	filippo.io/edwards25519 v1.2.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/aperturerobotics/bbolt v0.0.0-20261226130815-ffe075ad7677 // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
-	github.com/aperturerobotics/cayley v0.15.1-0.20261220062423-0cee07c54bf8
+	github.com/aperturerobotics/cayley v0.15.1-0.20261223094147-3a510c36dd8f
 	github.com/aperturerobotics/cli v1.2.0 // latest
-	github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5
+	github.com/aperturerobotics/common v0.39.0
 	github.com/aperturerobotics/controllerbus v0.53.6-0.20261223094147-54bfdb5a989d // master
 	github.com/aperturerobotics/cpp-yamux v0.0.0-20261024231300-09c82549af7a
 	github.com/aperturerobotics/esbuild v0.24.1-0.20260219011422-6d4b923e2023 // https://github.com/evanw/esbuild/pull/3413 [rejected]
-	github.com/aperturerobotics/fastjson v0.1.2-0.20261024220211-b654d1d5b5aa
+	github.com/aperturerobotics/fastjson v0.1.2-0.20261224034612-c76a9a78d167
 	github.com/aperturerobotics/fsnotify v1.9.1-0.20261120090407-765f22ccaa33 // master
 	github.com/aperturerobotics/go-brotli-decoder v1.3.0
 	github.com/aperturerobotics/go-kvfile v0.10.1-0.20261223094147-646fce19a3ba // master
 	github.com/aperturerobotics/go-multiaddr v0.17.1-0.20260514224402-c193991c3ce5
-	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261024041454-92147463582b
+	github.com/aperturerobotics/go-prometheus-client-lite v1.23.3-0.20261225053107-e5650dfdc453
 	github.com/aperturerobotics/go-websocket v1.8.15-0.20261226105306-59729fb15226
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
-	github.com/aperturerobotics/isojs v0.0.0-20261226094726-7c2f5223f314
+	github.com/aperturerobotics/isojs v0.0.0-20261226141116-431100dc82ec
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.20.0 // master
 	github.com/aperturerobotics/starpc v0.52.7-0.20261226105832-525f9602580d // master
@@ -51,67 +51,69 @@ require (
 	github.com/cloudflare/circl v1.6.5
 	github.com/cockroachdb/apd/v3 v3.2.3
 	github.com/creack/pty v1.1.24
-	github.com/dolthub/go-mysql-server v0.20.1-0.20261030230720-02aadeeae4f1
+	github.com/dolthub/go-mysql-server v0.22.0
 	github.com/dolthub/vitess v0.0.0-20261106002823-dae4b00ae0a4
 	github.com/dustin/go-humanize v1.1.0
 	github.com/fatih/color v1.19.0
-	github.com/fclairamb/ftpserverlib v0.32.7
+	github.com/fclairamb/ftpserverlib v0.35.1
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261221151112-92ee6da49d3a // main
 	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261218132312-fbc7276a924c // main
-	github.com/go-sql-driver/mysql v1.10.1
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/gomodule/redigo v2.0.0+incompatible
-	github.com/google/pprof v0.0.0-20261026192309-dbd0ed30aa88
+	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b
 	github.com/google/uuid v1.6.0
 	github.com/hack-pad/safejs v0.1.1
 	github.com/jezek/xgb v1.3.1
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
-	github.com/klauspost/compress v1.20.3
+	github.com/klauspost/compress v1.21.0
 	github.com/libp2p/go-yamux/v5 v5.1.0
 	github.com/manifoldco/promptui v0.9.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mattn/go-sqlite3 v2.0.3+incompatible
-	github.com/mr-tron/base58 v1.3.0
+	github.com/mr-tron/base58 v1.3.1
 	github.com/mxschmitt/playwright-go v0.6401.0
-	github.com/ncruces/go-sqlite3 v0.36.0
-	github.com/pierrec/lz4/v4 v4.1.33
-	github.com/pion/datachannel v1.6.3
+	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/pierrec/lz4/v4 v4.2.0
+	github.com/pion/datachannel v1.6.4
 	github.com/pion/dtls/v3 v3.1.14
+	github.com/pion/dtls/v4 v4.0.4
 	github.com/pion/logging v0.2.4
-	github.com/pion/mdns/v2 v2.2.1
+	github.com/pion/mdns/v2 v2.2.2
 	github.com/pion/sdp/v3 v3.0.20
-	github.com/pion/transport/v5 v5.1.4
-	github.com/pion/turn/v5 v5.1.2
-	github.com/pion/webrtc/v4 v4.2.26
+	github.com/pion/transport/v5 v5.1.7
+	github.com/pion/turn/v5 v5.1.5
+	github.com/pion/webrtc/v4 v4.2.31
 	github.com/pkg/errors v0.9.1
-	github.com/pkg/sftp v1.13.12
-	github.com/prometheus/common v0.73.1
-	github.com/prometheus/prometheus v0.315.1
-	github.com/quic-go/quic-go v0.64.1
-	github.com/restic/chunker v0.5.0
-	github.com/s4wave/goscript v0.6.10-0.20261226054000-69f0d7076294
+	github.com/pkg/sftp v1.13.13
+	github.com/prometheus/common v0.75.0
+	github.com/prometheus/prometheus v0.317.0
+	github.com/quic-go/quic-go v0.67.0
+	github.com/restic/chunker v0.6.0
+	github.com/s4wave/goscript v0.6.10-0.20261226141924-265e029c63ac
 	github.com/sasha-s/go-deadlock v0.3.9
 	github.com/satori/go.uuid v1.2.0
-	github.com/sergi/go-diff v1.4.0
+	github.com/sergi/go-diff v1.4.5
 	github.com/sirupsen/logrus v1.10.2
-	github.com/spf13/afero v1.15.0
-	github.com/spf13/cast v1.10.0
-	github.com/tetratelabs/wazero v1.12.1-0.20261019203559-ef2dd2f85376
+	github.com/spf13/afero v1.16.1
+	github.com/spf13/cast v1.11.0
+	github.com/tetratelabs/wazero v1.12.1-0.20261207235831-403749ff39e0
 	github.com/tidwall/btree v1.8.2
+	github.com/tidwall/btree/v2 v2.0.0
 	github.com/ulikunitz/xz v0.5.18
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	github.com/whilp/git-urls v1.0.0
-	github.com/zeebo/blake3 v0.2.4
-	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
-	golang.org/x/crypto v0.61.0
-	golang.org/x/crypto/x509roots/fallback v0.0.0-20261204221139-988db5b9fb6e
-	golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e
+	github.com/zeebo/blake3 v0.3.0
+	go.starlark.net v0.0.0-20261221180255-43101ead1d42
+	golang.org/x/crypto v0.62.0
+	golang.org/x/crypto/x509roots/fallback v0.0.0-20261222204925-9fdfd382df7f
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/mod v0.44.0 // latest
 	golang.org/x/net v0.65.0
-	golang.org/x/oauth2 v0.37.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
@@ -120,7 +122,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gorm.io/gorm v1.31.2
 	gotest.tools/v3 v3.5.2
-	modernc.org/sqlite v1.61.1
+	modernc.org/sqlite v1.64.0
 	sigs.k8s.io/yaml v1.6.0
 )
 
@@ -161,10 +163,10 @@ require (
 	github.com/multiformats/go-multihash v0.2.3 // indirect
 	github.com/multiformats/go-varint v0.0.7 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/ncruces/go-sqlite3-wasm/v6 v6.4.35401 // indirect
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
-	github.com/pandatix/go-abnf v0.5.3 // indirect
+	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/petermattis/goid v0.0.0-20250813065127-a731cc31b4fe // indirect
 	github.com/pion/ice/v4 v4.4.4 // indirect
 	github.com/pion/interceptor v0.1.49 // indirect
@@ -190,7 +192,7 @@ require (
 	github.com/zeebo/assert v1.3.0 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	go.yaml.in/yaml/v2 v2.4.4 // indirect
+	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/telemetry v0.0.0-20261209163622-71384a4e5764 // indirect
 	golang.org/x/text v0.45.0 // indirect
@@ -198,7 +200,7 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	lukechampine.com/blake3 v1.2.1 // indirect
-	modernc.org/libc v1.79.0 // indirect
+	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
