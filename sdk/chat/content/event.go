@@ -8,6 +8,30 @@ import (
 	"github.com/pkg/errors"
 )
 
+// contentJSONParserPool reuses the parsers of validateContentJSON.
+var contentJSONParserPool fastjson.ParserPool
+
+// validateContentJSON checks that content is a bounded UTF-8 JSON object. Its
+// errors name the content by kind.
+func validateContentJSON(kind, content string) error {
+	// Bound the content before parsing it.
+	if len(content) > 64*1024 || !utf8.ValidString(content) {
+		return errors.New(kind + " content exceeds its bounds or is not UTF-8")
+	}
+
+	// Parse the content, which must be one object.
+	p := contentJSONParserPool.Get()
+	defer contentJSONParserPool.Put(p)
+	value, err := p.Parse(content)
+	if err != nil {
+		return errors.Wrap(err, "parse "+kind+" content")
+	}
+	if value.Type() != fastjson.TypeObject {
+		return errors.New(kind + " content must be a JSON object")
+	}
+	return nil
+}
+
 // Validate checks the protocol type and bounded JSON body before storage.
 func (e *ChatEvent) Validate() error {
 	// Require a bounded UTF-8 protocol type for the chat event.
@@ -16,15 +40,8 @@ func (e *ChatEvent) Validate() error {
 	}
 
 	// Validate the chat event body as a bounded JSON object.
-	if len(e.GetContentJson()) > 64*1024 || !utf8.ValidString(e.GetContentJson()) {
-		return errors.New("chat event content exceeds its bounds or is not UTF-8")
-	}
-	value, err := fastjson.Parse(e.GetContentJson())
-	if err != nil {
-		return errors.Wrap(err, "parse chat event content")
-	}
-	if value.Type() != fastjson.TypeObject {
-		return errors.New("chat event content must be a JSON object")
+	if err := validateContentJSON("chat event", e.GetContentJson()); err != nil {
+		return err
 	}
 	return e.GetRelation().Validate()
 }
