@@ -3,6 +3,7 @@ package kvtx_prefixer
 import (
 	"bytes"
 	"context"
+	"slices"
 
 	"github.com/s4wave/spacewave/db/kvtx"
 )
@@ -26,10 +27,36 @@ func newTx(lower kvtx.Tx, prefix []byte) *tx {
 
 // getKey returns a prefixed key.
 func (t *tx) getKey(key []byte) []byte {
-	return bytes.Join([][]byte{
-		t.prefix,
-		key,
-	}, nil)
+	return slices.Concat(t.prefix, key)
+}
+
+// prefixKeys returns a prefixed copy of each key. The copies share one array.
+// It rejects an empty key.
+func (t *tx) prefixKeys(keys [][]byte) ([][]byte, error) {
+	// Reject empty keys and size the array the prefixed keys share.
+	size := len(keys) * len(t.prefix)
+	for _, key := range keys {
+		if len(key) == 0 {
+			return nil, kvtx.ErrEmptyKey
+		}
+		size += len(key)
+	}
+
+	// Pack the prefixed keys.
+	buf := make([]byte, 0, size)
+	prefixed := make([][]byte, len(keys))
+	for i, key := range keys {
+		buf, prefixed[i] = t.appendKey(buf, key)
+	}
+	return prefixed, nil
+}
+
+// appendKey appends the prefixed key to buf and returns buf and the key within
+// it, capped so that appending to the key copies it.
+func (t *tx) appendKey(buf, key []byte) (next, prefixed []byte) {
+	start := len(buf)
+	buf = append(append(buf, t.prefix...), key...)
+	return buf, buf[start:len(buf):len(buf)]
 }
 
 // Get returns values for a key.
@@ -43,24 +70,18 @@ func (t *tx) Get(ctx context.Context, key []byte) (data []byte, found bool, err 
 
 // GetBatch returns values for multiple keys.
 func (t *tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, error) {
-	prefixed := make([][]byte, len(keys))
-	for i, key := range keys {
-		if len(key) == 0 {
-			return nil, nil, kvtx.ErrEmptyKey
-		}
-		prefixed[i] = t.getKey(key)
+	prefixed, err := t.prefixKeys(keys)
+	if err != nil {
+		return nil, nil, err
 	}
 	return kvtx.GetBatch(ctx, t.lower, prefixed)
 }
 
 // Prefetch prefetches the prefixed keys.
 func (t *tx) Prefetch(ctx context.Context, keys [][]byte) error {
-	prefixed := make([][]byte, len(keys))
-	for i, key := range keys {
-		if len(key) == 0 {
-			return kvtx.ErrEmptyKey
-		}
-		prefixed[i] = t.getKey(key)
+	prefixed, err := t.prefixKeys(keys)
+	if err != nil {
+		return err
 	}
 	return kvtx.Prefetch(ctx, t.lower, prefixed)
 }

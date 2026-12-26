@@ -15,7 +15,7 @@ type Iterator struct {
 
 // NewIterator constructs a new iterator.
 func NewIterator(ctx context.Context, t *tx, prefix []byte, sort, rev bool) *Iterator {
-	it := t.lower.Iterate(ctx, bytes.Join([][]byte{t.prefix, prefix}, nil), sort, rev)
+	it := t.lower.Iterate(ctx, t.getKey(prefix), sort, rev)
 	return &Iterator{t: t, it: it}
 }
 
@@ -75,7 +75,7 @@ func (i *Iterator) Seek(k []byte) error {
 		return i.it.Seek(nil)
 	}
 	// prepend prefix
-	return i.it.Seek(bytes.Join([][]byte{i.t.prefix, k}, nil))
+	return i.it.Seek(i.t.getKey(k))
 }
 
 // Close closes the iterator.
