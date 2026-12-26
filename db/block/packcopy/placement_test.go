@@ -404,3 +404,61 @@ func TestCopyPlacementFailAndSpill(t *testing.T) {
 		t.Logf("limit=%d packs=%d subtreePacks=%d", limit, st.packs, st.subtreePacks)
 	}
 }
+
+// TestCopyMissingBlockReleasesProofs copies a graph whose blocks are all local
+// except one early leaf that no source holds, and checks that proofs commit
+// close behind the packs. Before a spill made the walk read its remote misses,
+// the leaf waited for thousands of others, every later proof waited for the
+// leaf, and the copy's memory grew with the graph.
+func TestCopyMissingBlockReleasesProofs(t *testing.T) {
+	prev := minPlaceBytes
+	defer func() { minPlaceBytes = prev }()
+	minPlaceBytes = 1
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	_, client := s3test.New(t)
+
+	// Hold every block locally but the first leaf the walk pops: it takes the
+	// mids in one batch, last first, then their leaves from the newest.
+	g := newPlacementGraph(t, 100, 31, 256)
+	missing := g.leaves[0][len(g.leaves[0])-1]
+	local := slices.DeleteFunc(slices.Clone(g.all), func(b *testBlock) bool { return b == missing })
+	cache, err := measurecache.Open(ctx, buildTestMeasureDB(t, local...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Close()
+
+	// Open an empty remote source and a target of small packs.
+	source := block_store_s3.NewPackStore(le, client, s3test.BucketName, "src/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+	defer source.Close()
+	target := block_store_s3.NewPackStore(le, client, s3test.BucketName, "v2/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+	defer target.Close()
+	rec := &packRecorder{Target: target, blocks: 64, bytes: 4096, packOf: make(map[string]int), durable: make(map[string]struct{})}
+
+	// Copy, noting the most blocks written ahead of the proofs.
+	var lag, holes uint64
+	result, err := Copy(ctx, &Options{
+		Roots:   []*block.BlockRef{g.root.ref},
+		Target:  rec,
+		Sources: []Source{cache, source},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes: func(ref *block.BlockRef, reason string) error {
+			holes++
+			if !ref.EqualsRef(missing.ref) || reason != ReasonMissing {
+				t.Errorf("hole %s: %s", ref.MarshalString(), reason)
+			}
+			return nil
+		},
+		Progress: func(p Result) { lag = max(lag, p.Written-min(p.Written, p.Proven)) },
+	})
+	if err != nil || result.Complete || holes != 1 {
+		t.Fatalf("copy: %+v, %d holes, %v", result, holes, err)
+	}
+
+	// The walk pops blocks 256 at a time, so a few batches may wait.
+	t.Logf("blocks=%d written=%d proven=%d lag=%d", len(g.all), result.Written, result.Proven, lag)
+	if most := uint64(4 * localBatchMax); lag > most {
+		t.Fatalf("%d blocks were written ahead of their proofs, want at most %d", lag, most)
+	}
+}
