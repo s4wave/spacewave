@@ -1,11 +1,13 @@
 package git_world
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/filemode"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
@@ -46,66 +48,93 @@ var windowsReservedNames = []string{
 }
 
 // validateCheckoutTree checks every entry in the tree that opts will check out
-// before go-git writes any file, so every OS refuses the same unsafe names.
+// before go-git writes any file, so every OS refuses the same unsafe names. A
+// target that does not resolve fails here with go-git's own error, so no
+// checkout runs on a tree that was not checked.
 func validateCheckoutTree(repo *git.Repository, opts *git.CheckoutOptions) error {
-	commitHash, ok, err := resolveCheckoutCommitHash(repo, opts)
-	if err != nil || !ok {
+	// Load the tree of the commit that go-git will check out.
+	commitHash, err := resolveCheckoutCommitHash(repo, opts)
+	if err != nil {
 		return err
 	}
 	commit, err := repo.CommitObject(commitHash)
 	if err != nil {
-		// Let go-git report missing commits with its usual error.
-		if errors.Is(err, plumbing.ErrObjectNotFound) {
-			return nil
-		}
 		return err
 	}
 	tree, err := commit.Tree()
 	if err != nil {
 		return err
 	}
+
+	// Check every entry below it.
 	return walkValidateTree(repo, tree, "")
 }
 
-func resolveCheckoutCommitHash(repo *git.Repository, opts *git.CheckoutOptions) (plumbing.Hash, bool, error) {
-	if opts != nil && !opts.Hash.IsZero() {
-		return opts.Hash, true, nil
+// resolveCheckoutCommitHash returns the commit that go-git's Worktree.Checkout
+// selects for opts. It follows the same steps: no branch and no hash mean
+// master, a new branch without a hash starts at HEAD, and an annotated tag
+// leads to the commit it names.
+func resolveCheckoutCommitHash(repo *git.Repository, opts *git.CheckoutOptions) (plumbing.Hash, error) {
+	// Apply go-git's option rules to a copy, which names master by default.
+	resolved := *opts
+	if err := resolved.Validate(); err != nil {
+		return plumbing.ZeroHash, err
 	}
-	if opts != nil && opts.Branch != "" {
-		ref, err := repo.Reference(opts.Branch, true)
-		if err == nil {
-			return ref.Hash(), true, nil
+
+	// Resolve the reference when the options give no hash.
+	target := resolved.Hash
+	if target.IsZero() {
+		name := resolved.Branch
+		if resolved.Create {
+			name = plumbing.HEAD
 		}
-		if !errors.Is(err, plumbing.ErrReferenceNotFound) {
-			return plumbing.ZeroHash, false, err
+		ref, err := repo.Reference(name, true)
+		if err != nil {
+			return plumbing.ZeroHash, err
 		}
-		// When creating a new branch without a hash, go-git checks out HEAD.
-		if !opts.Create {
-			return plumbing.ZeroHash, false, nil
-		}
+		target = ref.Hash()
 	}
-	head, err := repo.Head()
+
+	// Follow one annotated tag to its commit, and refuse any other object.
+	obj, err := repo.Object(plumbing.AnyObject, target)
 	if err != nil {
-		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			return plumbing.ZeroHash, false, nil
-		}
-		return plumbing.ZeroHash, false, err
+		return plumbing.ZeroHash, err
 	}
-	return head.Hash(), true, nil
+	switch obj := obj.(type) {
+	case *object.Commit:
+		return obj.Hash, nil
+	case *object.Tag:
+		if obj.TargetType != plumbing.CommitObject {
+			return plumbing.ZeroHash, errors.Wrapf(object.ErrUnsupportedObject, "tag target %q", obj.TargetType)
+		}
+		return obj.Target, nil
+	default:
+		return plumbing.ZeroHash, errors.Wrapf(object.ErrUnsupportedObject, "%q", obj.Type())
+	}
 }
 
+// walkValidateTree refuses the first unsafe entry of tree, whose path is
+// prefix, or of a tree below it.
 func walkValidateTree(repo *git.Repository, tree *object.Tree, prefix string) error {
 	for _, entry := range tree.Entries {
+		// Refuse a path that some OS would not check out as it is spelled.
 		entryPath := entry.Name
 		if prefix != "" {
 			entryPath = prefix + "/" + entry.Name
 		}
-		if reason := unsafeCheckoutPathReason(entryPath); reason != "" {
+		reason := unsafeCheckoutPathReason(entryPath)
+		if reason == "" && entry.Mode == filemode.Symlink {
+			reason = unsafeSymlinkPathReason(entryPath)
+		}
+		if reason != "" {
 			return world.NewOpRefusedError(errors.Wrapf(ErrUnsafeCheckoutPath, "%q: %s", entryPath, reason))
 		}
 		if entry.Mode.IsFile() {
 			continue
 		}
+
+		// Descend into a directory. A submodule's commit is not in this
+		// repository.
 		sub, err := repo.TreeObject(entry.Hash)
 		if err != nil {
 			if errors.Is(err, plumbing.ErrObjectNotFound) {
@@ -118,6 +147,18 @@ func walkValidateTree(repo *git.Repository, tree *object.Tree, prefix string) er
 		}
 	}
 	return nil
+}
+
+// unsafeSymlinkPathReason returns a non-empty reason if a symbolic link at p
+// has a component that some OS takes for .gitmodules. Git refuses such a link,
+// but checks the HFS spellings only on macOS.
+func unsafeSymlinkPathReason(p string) string {
+	for part := range strings.SplitSeq(p, "/") {
+		if strings.EqualFold(part, ".gitmodules") || isHFSDot(part, "gitmodules") || isNTFSDotGitmodules(part) {
+			return "symlink named .gitmodules"
+		}
+	}
+	return ""
 }
 
 // unsafeCheckoutPathReason returns a non-empty reason if p is unsafe or
@@ -175,34 +216,28 @@ func isDotGitName(part string) bool {
 	return strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1")
 }
 
-func isHFSDotGit(part string) bool {
-	runes := []rune(part)
-	i := 0
-	skipIgnored := func() {
-		for i < len(runes) {
-			if _, ok := hfsIgnoredCodepoints[runes[i]]; !ok {
-				break
-			}
-			i++
-		}
-	}
+// isHFSDotGit reports whether HFS+ takes part for .git.
+func isHFSDotGit(part string) bool { return isHFSDot(part, "git") }
 
-	skipIgnored()
-	if i >= len(runes) || runes[i] != '.' {
+// isHFSDot reports whether HFS+ takes part for a dot followed by needle, which
+// is lowercase ASCII, because it ignores case and some code points.
+func isHFSDot(part, needle string) bool {
+	// Drop the code points that HFS+ ignores and expect the dot.
+	runes := slices.DeleteFunc([]rune(part), func(r rune) bool {
+		_, ignored := hfsIgnoredCodepoints[r]
+		return ignored
+	})
+	if len(runes) != len(needle)+1 || runes[0] != '.' {
 		return false
 	}
-	i++
 
-	for _, expected := range "git" {
-		skipIgnored()
-		if i >= len(runes) || runes[i] > 127 || unicode.ToLower(runes[i]) != expected {
+	// Match the rest without ASCII case.
+	for i, r := range runes[1:] {
+		if r > 127 || unicode.ToLower(r) != rune(needle[i]) {
 			return false
 		}
-		i++
 	}
-
-	skipIgnored()
-	return i == len(runes)
+	return true
 }
 
 func isNTFSDotGit(part string) bool {
@@ -232,6 +267,43 @@ func isNTFSDotGit(part string) bool {
 		}
 	}
 	return true
+}
+
+// isNTFSDotGitmodules reports whether NTFS takes part for .gitmodules: the name
+// itself, or one of its 8.3 short names, before any spaces, periods and
+// alternate data stream. It matches Git's is_ntfs_dotgitmodules.
+func isNTFSDotGitmodules(part string) bool {
+	// Match the full name, then the usual short names gitmod~1 to gitmod~4.
+	const name, short, hashed = ".gitmodules", "gitmod~", "gi7eba"
+	if len(part) >= len(name) && strings.EqualFold(part[:len(name)], name) && isNTFSIgnoredSuffix(part[len(name):]) {
+		return true
+	}
+	if len(part) < 8 || !isNTFSIgnoredSuffix(part[8:]) {
+		return false
+	}
+	if strings.EqualFold(part[:len(short)], short) && part[7] >= '1' && part[7] <= '4' {
+		return true
+	}
+
+	// Match a short name made of a prefix of the hashed name, a tilde and a
+	// number that does not start with zero.
+	prefix, number, found := strings.Cut(part[:8], "~")
+	if !found || len(prefix) > len(hashed) || number == "" || number[0] == '0' {
+		return false
+	}
+	for i := range len(prefix) {
+		if asciiLower(prefix[i]) != hashed[i] {
+			return false
+		}
+	}
+	return strings.Trim(number, "0123456789") == ""
+}
+
+// isNTFSIgnoredSuffix reports whether NTFS drops suffix from the end of a name:
+// spaces and periods, up to an alternate data stream.
+func isNTFSIgnoredSuffix(suffix string) bool {
+	rest := strings.TrimLeft(suffix, " .")
+	return rest == "" || rest[0] == ':'
 }
 
 func isWindowsReservedName(part string) bool {
