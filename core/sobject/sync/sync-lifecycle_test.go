@@ -331,6 +331,13 @@ func TestHeldWatchSeesChangeBeforeWatchStarts(t *testing.T) {
 		t.Fatal("unchanged authority lifted a history gap")
 	}
 
+	// Two histories, or two keys under one number, wait for a change too.
+	for _, split := range []error{sobject.ErrCheckpointSplit, sobject.ErrKeyEpochConflict} {
+		if step, ready := syncer.nextStep(split, mark); step != stepWatch || ready == nil || !isTerminalSyncError(split) {
+			t.Fatalf("%v does not wait for a change of the held state", split)
+		}
+	}
+
 	// The config advances before the watch starts. The watch sees the new
 	// config at once.
 	ctr.SetValue(&sobject.SOState{Config: &sobject.SharedObjectConfig{ConfigChainHash: []byte("head-2")}})

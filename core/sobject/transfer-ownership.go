@@ -86,6 +86,9 @@ func applySOOwnerPromotion(
 		return nil, errors.New("ownership successor must be a remaining participant")
 	}
 	next.Participants[index].Role = SOParticipantRole_SOParticipantRole_OWNER
+	if err := host.keepCheckpointer(current, next, owner); err != nil {
+		return nil, err
+	}
 
 	// Sign the promotion together with the consent it carries.
 	change := newSOConfigChange(host.GetSharedObjectID(), current, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_TRANSFER_OWNERSHIP)

@@ -9,12 +9,17 @@ import (
 	"github.com/aperturerobotics/util/ccontainer"
 )
 
-// rosterFunc implements RosterHost with a function.
+// rosterFunc implements RosterHost with a function, on a server ordered Space.
 type rosterFunc func(ctx context.Context, dropped []string) (bool, error)
 
 // SetRosterDropped calls f.
 func (f rosterFunc) SetRosterDropped(ctx context.Context, dropped []string) (bool, error) {
 	return f(ctx, dropped)
+}
+
+// OrdersConfigChanges returns true.
+func (f rosterFunc) OrdersConfigChanges() bool {
+	return true
 }
 
 // TestRosterDropAndReturn checks that dropping an offline device lets the
@@ -134,7 +139,7 @@ func TestNextRosterDropped(t *testing.T) {
 	writeTestOp(t, state, keys[1], "")
 	cfg := state.GetConfig()
 	set := mustOperationSet(t, state)
-	if got := nextRosterDropped(cfg, set, ids[0]); len(got) != 0 {
+	if got := nextRosterDropped(cfg, set, ids[0], true); len(got) != 0 {
 		t.Fatalf("dropped %v below the budget", got)
 	}
 
@@ -146,7 +151,7 @@ func TestNextRosterDropped(t *testing.T) {
 	}
 	writeTestOp(t, state, keys[1], "")
 	set = mustOperationSet(t, state)
-	got := nextRosterDropped(cfg, set, ids[0])
+	got := nextRosterDropped(cfg, set, ids[0], true)
 	if !slices.Equal(got, ids[2:]) {
 		t.Fatalf("dropped %v past the budget; want C", got)
 	}
@@ -161,19 +166,19 @@ func TestNextRosterDropped(t *testing.T) {
 	// B leaves the budget's edits unanswered, so it is dropped with C.
 	writeTestOp(t, state, keys[0], edit)
 	set = mustOperationSet(t, state)
-	if got := nextRosterDropped(cfg, set, ids[0]); !slices.Equal(got, slices.Sorted(slices.Values(ids[1:]))) {
+	if got := nextRosterDropped(cfg, set, ids[0], true); !slices.Equal(got, slices.Sorted(slices.Values(ids[1:]))) {
 		t.Fatalf("dropped %v; want B and C", got)
 	}
 
 	// A dropped C stays dropped until it builds on A's latest edit.
 	dropped := cfg.CloneVT()
 	dropped.RosterDroppedPeerIds = ids[2:]
-	if got := nextRosterDropped(dropped, set, ids[0]); !slices.Contains(got, ids[2]) {
+	if got := nextRosterDropped(dropped, set, ids[0], true); !slices.Contains(got, ids[2]) {
 		t.Fatalf("restored C before it built on A's latest edit: %v", got)
 	}
 	writeTestOp(t, state, keys[2], "")
 	set = mustOperationSet(t, state)
-	if got := nextRosterDropped(dropped, set, ids[0]); slices.Contains(got, ids[2]) {
+	if got := nextRosterDropped(dropped, set, ids[0], true); slices.Contains(got, ids[2]) {
 		t.Fatalf("kept C dropped after it built on A's latest edit: %v", got)
 	}
 }
@@ -193,13 +198,13 @@ func TestNextRosterDroppedKeepsStaleDevice(t *testing.T) {
 
 	// B stays dropped until it builds on an edit of A's.
 	set := mustOperationSet(t, state)
-	if got := nextRosterDropped(dropped, set, ids[0]); !slices.Equal(got, ids[1:]) {
+	if got := nextRosterDropped(dropped, set, ids[0], true); !slices.Equal(got, ids[1:]) {
 		t.Fatalf("dropped %v before A wrote; want B", got)
 	}
 	writeTestOp(t, state, keys[0], "a1")
 	writeTestOp(t, state, keys[1], "")
 	set = mustOperationSet(t, state)
-	if got := nextRosterDropped(dropped, set, ids[0]); len(got) != 0 {
+	if got := nextRosterDropped(dropped, set, ids[0], true); len(got) != 0 {
 		t.Fatalf("kept %v dropped after B built on A's edit", got)
 	}
 }
@@ -220,7 +225,7 @@ func TestNextRosterDroppedReplacesStalledCheckpointer(t *testing.T) {
 	// Below the budget B leaves the roster to the checkpointer.
 	writeTestOp(t, state, keys[1], "b1")
 	set := mustOperationSet(t, state)
-	if got := nextRosterDropped(cfg, set, ids[1]); len(got) != 0 {
+	if got := nextRosterDropped(cfg, set, ids[1], true); len(got) != 0 {
 		t.Fatalf("B dropped %v below the budget", got)
 	}
 
@@ -230,7 +235,7 @@ func TestNextRosterDroppedReplacesStalledCheckpointer(t *testing.T) {
 		writeTestOp(t, state, keys[1], edit)
 		set = mustOperationSet(t, state)
 	}
-	got := nextRosterDropped(cfg, set, ids[1])
+	got := nextRosterDropped(cfg, set, ids[1], true)
 	if !slices.Equal(got, ids[:1]) {
 		t.Fatalf("B dropped %v past the budget; want A", got)
 	}
@@ -240,10 +245,15 @@ func TestNextRosterDroppedReplacesStalledCheckpointer(t *testing.T) {
 		t.Fatalf("checkpointer is %s; want B", checkpointer)
 	}
 
+	// Without a server to order the change, A may be doing the same, so B waits.
+	if got := nextRosterDropped(cfg, set, ids[1], false); len(got) != 0 {
+		t.Fatalf("B dropped %v in a local Space", got)
+	}
+
 	// A checkpointer that built on B's latest edit stays.
 	writeTestOp(t, state, keys[0], "")
 	set = mustOperationSet(t, state)
-	if got := nextRosterDropped(cfg, set, ids[1]); len(got) != 0 {
+	if got := nextRosterDropped(cfg, set, ids[1], true); len(got) != 0 {
 		t.Fatalf("B dropped %v after A built on its latest edit", got)
 	}
 }

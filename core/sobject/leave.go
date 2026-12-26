@@ -150,6 +150,9 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 				p.Role = SOParticipantRole_SOParticipantRole_OWNER
 			}
 		}
+		if err := host.keepCheckpointer(current, next, owner); err != nil {
+			return nil, err
+		}
 		if err := pinRemovedAuthors(host.GetSharedObjectID(), state, next, peers, nil); err != nil {
 			return nil, err
 		}

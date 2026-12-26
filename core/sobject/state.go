@@ -885,11 +885,42 @@ func (q *SOSequence) UnmarshalHeight() (uint64, error) {
 	return inner.GetHeight(), nil
 }
 
+// ErrCheckpointSplit is returned when a checkpoint and the held one belong to
+// two histories, which two owners signed while apart. Adopting either would
+// drop operations only the other covers, so both replicas keep what they hold.
+var ErrCheckpointSplit = errors.New("checkpoint conflicts with the held checkpoint")
+
+// checkpointCovers reports whether later covers everything earlier does. The
+// covered heads only grow along one history, so a checkpoint that does not
+// cover an earlier one is not its descendant, also when the checkpoints
+// between them are unknown.
+func checkpointCovers(later, earlier *SOCheckpointInner) bool {
+	// Compare the sequence heads.
+	was, is := earlier.GetSequence(), later.GetSequence()
+	if is.GetHeight() < was.GetHeight() || is.GetHeight() == was.GetHeight() && !bytes.Equal(is.GetHash(), was.GetHash()) {
+		return false
+	}
+
+	// Compare each author's last covered operation.
+	heads := make(map[string]*SOOperationPosition, len(later.GetAuthors()))
+	for _, head := range later.GetAuthors() {
+		heads[head.GetPeerId()] = head
+	}
+	for _, was := range earlier.GetAuthors() {
+		is := heads[was.GetPeerId()]
+		if is.GetNonce() < was.GetNonce() || is.GetNonce() == was.GetNonce() && !bytes.Equal(is.GetOpHash(), was.GetOpHash()) {
+			return false
+		}
+	}
+	return true
+}
+
 // AdoptCheckpoint replaces the held checkpoint with next when an owner under
 // the held config signed it and it descends from the held checkpoint. The held
-// checkpoint, or one below its height, is ignored without an authority check:
-// a lagging peer's state imports cleanly even after its signer left. The
-// operations next covers leave the set.
+// checkpoint, or an ancestor of it, is ignored without an authority check: a
+// lagging peer's state imports cleanly even after its signer left. A
+// checkpoint of another history returns ErrCheckpointSplit and changes
+// nothing. The operations next covers leave the set.
 func (s *SOState) AdoptCheckpoint(sharedObjectID string, next *SOCheckpoint) error {
 	return s.adoptCheckpoint(NewSOOperationVerifier(sharedObjectID), next)
 }
@@ -897,8 +928,8 @@ func (s *SOState) AdoptCheckpoint(sharedObjectID string, next *SOCheckpoint) err
 // adoptCheckpoint is AdoptCheckpoint, rebuilding the operations above next
 // through v.
 func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) error {
-	// Keep the held checkpoint unless next is its successor. A skipped height
-	// cannot be linked and is taken on the owner's signature alone.
+	// Keep the held checkpoint unless next is its successor. Only neighbors
+	// link by hash. Across a skipped height the covered operations tell.
 	inner, _, err := next.Verify(v.sharedObjectID)
 	if err != nil {
 		return err
@@ -910,10 +941,13 @@ func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) er
 		}
 		switch {
 		case inner.GetHeight() < heldInner.GetHeight():
+			if !checkpointCovers(heldInner, inner) {
+				return errors.Wrapf(ErrCheckpointSplit, "height %d below %d", inner.GetHeight(), heldInner.GetHeight())
+			}
 			return nil
 		case inner.GetHeight() == heldInner.GetHeight():
 			if !bytes.Equal(held.Hash(), next.Hash()) {
-				return errors.New("checkpoint conflicts with the held checkpoint")
+				return ErrCheckpointSplit
 			}
 			// Take the signatures of a remaining owner when the held signer left.
 			if _, err := held.ValidateAuthority(v.sharedObjectID, s.GetConfig()); err != nil {
@@ -923,7 +957,9 @@ func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) er
 			}
 			return nil
 		case inner.GetHeight() == heldInner.GetHeight()+1 && !bytes.Equal(inner.GetPrevCheckpointHash(), held.Hash()):
-			return errors.New("checkpoint does not follow the held checkpoint")
+			return errors.Wrap(ErrCheckpointSplit, "checkpoint does not follow the held checkpoint")
+		case !checkpointCovers(inner, heldInner):
+			return errors.Wrapf(ErrCheckpointSplit, "height %d above %d", inner.GetHeight(), heldInner.GetHeight())
 		}
 	}
 

@@ -715,7 +715,8 @@ func (s *SOHost) mergeInvitation(held, candidate *SOState, lineage []*SOConfigCh
 //
 // Verifies chain integrity (previous_hash matches current config_chain_hash,
 // authorization from the current config), then replaces the config with the
-// entry's config and updates the config_chain_hash.
+// entry's config and updates the config_chain_hash. In a local Space a change
+// that takes over the checkpoints returns ErrRosterTakeover.
 //
 // If fn is non-nil it is called after the config is applied but before the
 // state is written, allowing additional atomic mutations (e.g. grant issuance).
@@ -736,6 +737,9 @@ func (s *SOHost) ApplyConfigChange(ctx context.Context, entry *SOConfigChange, f
 		// Verify it against the configuration held under the lock.
 		config, err := VerifyConfigChange(s.sharedObjectID, next.GetConfig(), entry)
 		if err != nil {
+			return err
+		}
+		if err := s.checkCheckpointerHandover(next.GetConfig(), config, entry); err != nil {
 			return err
 		}
 		next.Config = config

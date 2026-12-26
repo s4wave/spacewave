@@ -55,10 +55,15 @@ func (c *BodyCheckpointer) adoptHeld(ctx context.Context, le *logrus.Entry, so S
 // adopt signs the checkpoint covering prefix with the body state data after
 // it, encrypted with state's current key epoch, and the outcomes of prefix:
 // refused lists the operations of prefix the body refused. It adopts the
-// checkpoint into state. It returns errCheckpointStale when state no longer
-// holds the checkpoint at height, prefix is no longer its stable prefix, or a
+// checkpoint into state. It returns errCheckpointStale when this device is no
+// longer the checkpointer, state no longer holds the checkpoint at height, prefix is no longer its stable prefix, or a
 // removed reader may hold the key it would encrypt with.
 func (c *BodyCheckpointer) adopt(ctx context.Context, le *logrus.Entry, so SharedObject, state *SOState, prefix, refused [][]byte, data []byte, height uint64) error {
+	// This device still checkpoints.
+	if state.GetConfig().Checkpointer() != so.GetPeerID().String() {
+		return errCheckpointStale
+	}
+
 	// The held checkpoint is unchanged and prefix is still stable.
 	current, err := state.GetCheckpointInner()
 	if err != nil {

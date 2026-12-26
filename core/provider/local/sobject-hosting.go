@@ -107,11 +107,7 @@ func (a *ProviderAccount) reconcileSOHosting(ctx context.Context, soID string, s
 	}
 	owners := own.SigningOwners()
 	if st != nil && own.Settled() && !config.IsGroupControl() && own.Owns(so.localPid.String()) {
-		var sessionBundle *peer.PeerKeyBundle
-		if bpk, ok := st.GetPrivKey().(peer.BundlePrivKey); ok {
-			sessionBundle = bpk.GetKeyBundle()
-		}
-		if err := a.enrollSOSession(ctx, soID, so, st.GetPeerID(), sessionBundle, owners); err != nil {
+		if err := a.enrollSOSession(ctx, soID, so, st.GetPeerID(), st.GetPrivKey(), owners); err != nil {
 			return err
 		}
 	}
@@ -208,13 +204,17 @@ func soLinkPeers(config *sobject.SharedObjectConfig, owners []string, local map[
 // The storage identity writes every operation of so, so the Session never
 // builds on the checkpointer's edits and on the roster would hold the stable
 // point at zero.
-func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *SharedObject, session peer.ID, sessionBundle *peer.PeerKeyBundle, owners []string) error {
+func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *SharedObject, session peer.ID, sessionKey crypto.PrivKey, owners []string) error {
 	// The storage identity signs the Session's addition.
 	if !slices.Contains(owners, session.String()) {
 		var (
-			pub crypto.PubKey
-			err error
+			sessionBundle *peer.PeerKeyBundle
+			pub           crypto.PubKey
+			err           error
 		)
+		if bpk, ok := sessionKey.(peer.BundlePrivKey); ok {
+			sessionBundle = bpk.GetKeyBundle()
+		}
 		if sessionBundle.SizeVT() != 0 {
 			pub, _, err = sessionBundle.Verify()
 		} else {
@@ -230,8 +230,9 @@ func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *
 		}
 	}
 
-	// Drop the Session from the trimming roster.
-	_, err := sobject.DropFromSORoster(ctx, so.soHost, []string{session.String()}, so.localPriv)
+	// Drop the Session from the trimming roster. A Session listed first is the
+	// checkpointer, and then signs its own drop.
+	_, err := sobject.DropFromSORoster(ctx, so.soHost, []string{session.String()}, so.localPriv, sessionKey)
 	return err
 }
 

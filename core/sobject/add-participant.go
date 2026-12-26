@@ -230,6 +230,9 @@ func raiseSOParticipant(
 			p.VotingWeight = 1
 		}
 	}
+	if err := host.keepCheckpointer(state.GetConfig(), nextCfg, localPriv); err != nil {
+		return soParticipantAdd{}, err
+	}
 
 	// Sign and apply the change. The host rejects a signer that is not an
 	// owner.

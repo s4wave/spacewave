@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -245,5 +246,99 @@ func TestMountReplacesExposedKey(t *testing.T) {
 	}
 	if exposure, err := host.KeyExposure(ctx, replaced); err != nil || exposure != sobject.SOKeyFresh {
 		t.Fatalf("key exposure %v, %v", exposure, err)
+	}
+}
+
+// TestHostingDropsCheckpointingSession checks that hosting drops the account's
+// Session from the roster although the Session checkpoints ahead of the storage
+// identity, and that the storage identity still issues the key under the config
+// the Session signed, beside another Device's owner.
+func TestHostingDropsCheckpointingSession(t *testing.T) {
+	// Start the owner account and another Device's account.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, owner, ownerSess, releaseOwner := setupProviderAndSession(ctx, t)
+	defer releaseOwner()
+	_, _, _, otherSess, releaseOther := setupProviderAndSession(ctx, t)
+	defer releaseOther()
+
+	// Create and mount a Space, and add both Sessions as owners.
+	spaceRef, err := owner.CreateSharedObject(ctx, "session-first-space", &sobject.SharedObjectMeta{BodyType: "space"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceSO, relSpace, err := owner.MountSharedObject(ctx, spaceRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relSpace()
+	inviteHost := spaceSO.(sobject.InviteHost)
+	host, storage := inviteHost.GetSOHost(), spaceSO.GetPeerID().String()
+	for _, sess := range []*provider_local.Session{ownerSess, otherSess} {
+		var bundle *peer.PeerKeyBundle
+		if key, ok := sess.GetPrivKey().(peer.BundlePrivKey); ok {
+			bundle = key.GetKeyBundle()
+		}
+		if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, host, spaceSO.GetSharedObjectID(), inviteHost.GetPrivKey(), storage, sess.GetPeerId().String(), sess.GetPrivKey().GetPublic(), bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// List the account's Session first, so it checkpoints.
+	session := ownerSess.GetPeerId().String()
+	before, err := host.GetHostState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := before.GetConfig().CloneVT()
+	slices.SortStableFunc(next.Participants, func(a, b *sobject.SOParticipantConfig) int {
+		switch session {
+		case a.GetPeerId():
+			return -1
+		case b.GetPeerId():
+			return 1
+		}
+		return 0
+	})
+	if next.Checkpointer() != session {
+		t.Fatal("the Session does not checkpoint")
+	}
+	if err := sobject.ChangeSOConfig(ctx, host, before, next, sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER, inviteHost.GetPrivKey(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start the transport and the sync, whose hosting drops the Session.
+	if err := owner.EnsureConfiguredSessionTransport(ctx, ownerSess.GetPrivKey()); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.StopSessionTransport()
+	if err := owner.AutoStartP2PSyncIfNeeded(ctx, owner.GetSessionTransport()); err != nil {
+		t.Fatal(err)
+	}
+	states, relStates, err := host.GetSOStateCtr(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relStates()
+	dropped, err := states.WaitValueWithValidator(ctx, func(state *sobject.SOState) (bool, error) {
+		return slices.Contains(state.GetConfig().GetRosterDroppedPeerIds(), session), nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("hosting did not drop the Session: %v", err)
+	}
+	if got := dropped.GetConfig().Checkpointer(); got != storage {
+		t.Fatalf("checkpointer %s after the drop", got)
+	}
+
+	// The Session signed the held config, and the storage identity issues.
+	entry, err := host.ReadConfigEntry(ctx, dropped.GetConfig().GetConfigChainHash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, signer, err := entry.GetSignatures()[0].Signer(); err != nil || signer.String() != session {
+		t.Fatalf("drop signed by %s, %v", signer, err)
+	}
+	if _, err := spaceSO.(sobject.KeyEpochRotator).RotateKeyEpoch(ctx); err != nil {
+		t.Fatalf("rotation under a config the Session signed: %v", err)
 	}
 }

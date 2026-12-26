@@ -1409,6 +1409,11 @@ func (s *SharedObject) SetRosterDropped(ctx context.Context, dropped []string) (
 	return sobject.SetSORoster(ctx, s.soHost, dropped, s.localPriv)
 }
 
+// OrdersConfigChanges returns false: no server orders a local Space.
+func (s *SharedObject) OrdersConfigChanges() bool {
+	return false
+}
+
 // SetSequencer appoints peerID as the sequencer, or selects Merge when peerID
 // is empty, signed by the local peer.
 func (s *SharedObject) SetSequencer(ctx context.Context, peerID string) (bool, error) {

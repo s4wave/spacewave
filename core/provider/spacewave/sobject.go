@@ -1772,6 +1772,11 @@ func (s *SharedObject) SetRosterDropped(ctx context.Context, dropped []string) (
 	return changed, err
 }
 
+// OrdersConfigChanges returns true: the cloud accepts one change of a config.
+func (s *SharedObject) OrdersConfigChanges() bool {
+	return true
+}
+
 // SetSequencer appoints peerID as the sequencer, or selects Merge when peerID
 // is empty, signed by the local peer against the latest cloud configuration.
 func (s *SharedObject) SetSequencer(ctx context.Context, peerID string) (bool, error) {
