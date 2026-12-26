@@ -3,8 +3,12 @@
     "name": "a merge keeps whatever checkpointer the fields name",
     "replace": [
       [
-        "drop |-> Pin(m)",
-        "drop |-> m.drop"
+        "IF Checkpointer(r) = with THEN r.drop ELSE Pin(r, with)",
+        "r.drop"
+      ],
+      [
+        "kept == IF cur = holder",
+        "kept == IF ours = theirs \\/ cur = holder"
       ]
     ],
     "expect": "Newest",
@@ -16,6 +20,10 @@
       [
         "THEN Checkpointer(next) ELSE with",
         "THEN with ELSE with"
+      ],
+      [
+        "kept == IF cur = holder",
+        "kept == IF TRUE"
       ]
     ],
     "expect": "Newest",
@@ -25,8 +33,8 @@
     "name": "an owner raises a writer over the checkpointer",
     "replace": [
       [
-        "IF d = \"C\" THEN Cfg(d).drop ELSE TRUE",
-        "Cfg(d).drop"
+        "IF d = with \\/ Checkpointer(next) = with THEN next.drop ELSE Pin(next, with)",
+        "next.drop"
       ]
     ],
     "expect": "Newest",
@@ -36,8 +44,8 @@
     "name": "a merge absorbs a handover again after the checkpoints went back",
     "replace": [
       [
-        "br == IF plain.with = holder THEN branch ELSE fixed",
-        "br == branch"
+        "kept == IF cur = holder",
+        "kept == IF TRUE"
       ]
     ],
     "expect": "Newest",
@@ -47,8 +55,8 @@
     "name": "a branch that names another Device always holds the newest handover",
     "replace": [
       [
-        "THEN theirs ELSE ours\n",
-        "THEN ours ELSE ours\n"
+        "\\subseteq Known(b) THEN theirs",
+        "\\subseteq Known(b) THEN ours"
       ]
     ],
     "expect": "Newest",
@@ -58,8 +66,8 @@
     "name": "the winning chain always holds the newest handover",
     "replace": [
       [
-        "THEN theirs ELSE ours\n",
-        "THEN theirs ELSE theirs\n"
+        "\\subseteq Known(a) THEN ours",
+        "\\subseteq Known(a) THEN theirs"
       ]
     ],
     "expect": "Newest",
@@ -80,8 +88,8 @@
     "name": "the winning chain forgets the handovers its merges absorbed",
     "replace": [
       [
-        "\\subseteq Known(b)",
-        "\\subseteq {Id(b[i]): i \\in 1..Len(b)}"
+        "branch) \\subseteq Known(b)",
+        "branch) \\subseteq {Id(b[i]): i \\in 1..Len(b)}"
       ]
     ],
     "expect": "Newest",
@@ -102,11 +110,26 @@
     "name": "a branch names only the holder",
     "replace": [
       [
-        "<<keep(1, theirs), keep(2, ours)>>",
-        "<<keep(2, ours)>>"
+        "ELSE <<first, keep(2, first, holder)>>",
+        "ELSE <<keep(1, held, holder)>>"
+      ],
+      [
+        "(may /\\ Checkpointer(m) = holder)",
+        "may"
       ]
     ],
     "expect": "Newest",
     "config": "CheckpointerMerge-return.cfg"
+  },
+  {
+    "name": "an owner signs a roster change that reads as its own handover",
+    "replace": [
+      [
+        "            /\\ \\A i \\in 1..Len(kept): Checkpointer(IF i = 1 THEN held ELSE kept[i-1]) # d\n",
+        ""
+      ]
+    ],
+    "expect": "Newest",
+    "config": "CheckpointerMerge-cycle.cfg"
   }
 ]

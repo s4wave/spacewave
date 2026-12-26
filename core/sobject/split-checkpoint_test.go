@@ -633,6 +633,108 @@ func meet(t *testing.T, to, from *localKeyHost, key crypto.PrivKey, fork []byte)
 	}
 }
 
+// ownersApart is one local Space on the Devices of several owners, listed in
+// index order, that sync only when a test has them meet.
+type ownersApart struct {
+	t     *testing.T
+	hosts []*localKeyHost
+	keys  []crypto.PrivKey
+	ids   []string
+	// fork is the config head every Device starts from.
+	fork []byte
+}
+
+// newOwnersApart starts n owners from one config. The roster drops those listed
+// before the owner at checkpointer.
+func newOwnersApart(t *testing.T, n, checkpointer int) *ownersApart {
+	// List every peer as an owner.
+	t.Helper()
+	peers := createMockPeers(t, uint64(n))
+	d := &ownersApart{t: t, keys: mustPrivKeys(t, peers)}
+	roles := make([]SOParticipantRole, n)
+	for i, p := range peers {
+		roles[i] = SOParticipantRole_SOParticipantRole_OWNER
+		d.ids = append(d.ids, p.GetPeerID().String())
+	}
+	state, genesis := newTestSOState(t, peers, roles...)
+	records := []*SOConfigChange{genesis}
+
+	// Name the checkpointer, and give each Device the config that does.
+	if checkpointer != 0 {
+		root := newLocalKeyHost(t, state, d.keys[0], genesis)
+		if _, err := SetSORoster(t.Context(), root.SOHost, d.ids[:checkpointer], d.keys[0]); err != nil {
+			t.Fatal(err)
+		}
+		state, records = root.states.GetValue(), append(records, root.record(t))
+	}
+	d.fork = state.GetConfig().GetConfigChainHash()
+	for _, key := range d.keys {
+		d.hosts = append(d.hosts, newLocalKeyHost(t, state, key, records...))
+	}
+	return d
+}
+
+// config returns the config Device i holds.
+func (d *ownersApart) config(i int) *SharedObjectConfig {
+	return d.hosts[i].states.GetValue().GetConfig()
+}
+
+// give has owner i, the checkpointer, hand the checkpoints to owner to through
+// the product's own call.
+func (d *ownersApart) give(i, to int) {
+	d.t.Helper()
+	if _, err := SetSORoster(d.t.Context(), d.hosts[i].SOHost, d.ids[:to], d.keys[i]); err != nil {
+		d.t.Fatal(err)
+	}
+	if got := d.config(i).Checkpointer(); got != d.ids[to] {
+		d.t.Fatalf("%s checkpoints after the move; want owner %d", got, to)
+	}
+}
+
+// touch has owner i change a setting n times.
+func (d *ownersApart) touch(i, n int) {
+	d.t.Helper()
+	for range n {
+		next := d.ids[len(d.ids)-1]
+		if d.config(i).GetSequencer().GetPeerId() == next {
+			next = d.ids[len(d.ids)-2]
+		}
+		if _, err := SetSOSequencer(d.t.Context(), d.hosts[i].SOHost, next, d.keys[i]); err != nil {
+			d.t.Fatal(err)
+		}
+	}
+}
+
+// meet has Device to take in the state of Device from.
+func (d *ownersApart) meet(to, from int) {
+	d.t.Helper()
+	meet(d.t, d.hosts[to], d.hosts[from], d.keys[to], d.fork)
+}
+
+// merged returns the head of Device i, a merge that owner i signed.
+func (d *ownersApart) merged(i int) *SOConfigChange {
+	d.t.Helper()
+	merge := d.hosts[i].record(d.t)
+	if merge.GetChangeType() != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE || !signedByPeer(merge, d.ids[i]) {
+		d.t.Fatalf("head of owner %d is a %v; want its merge", i, merge.GetChangeType())
+	}
+	return merge
+}
+
+// agree checks that the Devices in devices hold one config that leaves the
+// checkpoints with owner want.
+func (d *ownersApart) agree(want int, devices ...int) {
+	d.t.Helper()
+	for _, i := range devices {
+		if got := d.config(i).Checkpointer(); got != d.ids[want] {
+			d.t.Fatalf("device %d: %s checkpoints; want owner %d", i, got, want)
+		}
+		if !EqualSOConfigs(d.config(i), d.config(devices[0])) {
+			d.t.Fatalf("devices %d and %d hold different configs", i, devices[0])
+		}
+	}
+}
+
 // TestMergeFollowsNewestHandover checks that a merge leaves the checkpoints
 // with the owner the newest handover named. The checkpointer hands them to W
 // and W gives them back. An owner that still holds the handover, or the only
@@ -640,122 +742,158 @@ func meet(t *testing.T, to, from *localKeyHost, key crypto.PrivKey, fork []byte)
 func TestMergeFollowsNewestHandover(t *testing.T) {
 	// W is listed before C and O but is off the roster, so C checkpoints.
 	const w, c, o = 0, 1, 2
-	type devices struct {
-		hosts [3]*localKeyHost
-		// hand moves the checkpoints from C to W, back returns them, touch has
-		// an owner change a setting n times, and meet syncs one way.
-		hand, back func()
-		touch      func(i, n int)
-		meet       func(to, from int)
-	}
 	for _, tc := range []struct {
 		name string
 		// run leaves O holding a branch that C's chain wins over.
-		run func(d *devices)
+		run func(d *ownersApart)
 		// absorbed is how many records the merge of O absorbs.
 		absorbed int
 	}{
-		{"old handover", func(d *devices) {
+		{"old handover", func(d *ownersApart) {
 			// O changes a setting on the handover. C absorbs the handover in a
 			// merge onto W's chain, and W gives the checkpoints back on that.
-			d.hand()
+			d.give(c, w)
 			d.meet(o, c)
 			d.touch(o, 1)
 			d.touch(w, 2)
 			d.meet(c, w)
 			d.meet(w, c)
-			d.back()
+			d.give(w, c)
 			d.meet(c, w)
 		}, 3},
-		{"new return", func(d *devices) {
+		{"new return", func(d *ownersApart) {
 			// W absorbs both moves in a merge onto O's chain. C holds only its
 			// own handover, on a longer chain.
-			d.hand()
+			d.give(c, w)
 			d.touch(o, 3)
 			d.meet(w, c)
-			d.back()
+			d.give(w, c)
 			d.meet(w, o)
 			d.meet(o, w)
 			d.touch(c, 4)
 		}, 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Give each Device the state before the handover.
-			ctx := t.Context()
-			peers := createMockPeers(t, 3)
-			keys := mustPrivKeys(t, peers)
-			owner := SOParticipantRole_SOParticipantRole_OWNER
-			state, genesis := newTestSOState(t, peers, owner, owner, owner)
-			ids := make([]string, len(peers))
-			for i, p := range peers {
-				ids[i] = p.GetPeerID().String()
-			}
-			root := newLocalKeyHost(t, state, keys[w], genesis)
-			if _, err := SetSORoster(ctx, root.SOHost, ids[:1], keys[w]); err != nil {
-				t.Fatal(err)
-			}
-			fork := root.states.GetValue()
-			forkHash := fork.GetConfig().GetConfigChainHash()
-			d := &devices{}
-			for i := range d.hosts {
-				d.hosts[i] = newLocalKeyHost(t, fork, keys[i], genesis, root.record(t))
-			}
-
-			// Hold each move to the product's own calls.
-			roster := func(i int, dropped []string, want int) {
-				t.Helper()
-				if _, err := SetSORoster(ctx, d.hosts[i].SOHost, dropped, keys[i]); err != nil {
-					t.Fatal(err)
-				}
-				if got := d.hosts[i].states.GetValue().GetConfig().Checkpointer(); got != ids[want] {
-					t.Fatalf("%s checkpoints after the move; want %s", got, ids[want])
-				}
-			}
-			d.hand = func() { roster(c, nil, w) }
-			d.back = func() { roster(w, ids[:1], c) }
-			d.touch = func(i, n int) {
-				for range n {
-					next := ids[c]
-					if d.hosts[i].states.GetValue().GetConfig().GetSequencer().GetPeerId() == next {
-						next = ids[o]
-					}
-					if _, err := SetSOSequencer(ctx, d.hosts[i].SOHost, next, keys[i]); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			d.meet = func(to, from int) { meet(t, d.hosts[to], d.hosts[from], keys[to], forkHash) }
-
 			// O merges its branch onto C's chain.
+			d := newOwnersApart(t, 3, c)
 			tc.run(d)
 			d.meet(o, c)
-			merge := d.hosts[o].record(t)
-			if merge.GetChangeType() != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE || !signedByPeer(merge, ids[o]) {
-				t.Fatalf("head of O is a %v; want its merge", merge.GetChangeType())
-			}
-			if got := len(merge.GetMerge().GetBranch()); got != tc.absorbed {
+			if got := len(d.merged(o).GetMerge().GetBranch()); got != tc.absorbed {
 				t.Fatalf("merge absorbs %d records; want %d", got, tc.absorbed)
 			}
 
-			// Every Device adopts the merge and names C.
+			// Every Device adopts the merge and names C, without W on the roster.
 			d.meet(c, o)
 			d.meet(w, o)
-			head := merge.GetConfig()
-			for i, host := range d.hosts {
-				cfg := host.states.GetValue().GetConfig()
-				if cfg.Checkpointer() != ids[c] || !slices.Equal(cfg.GetRosterDroppedPeerIds(), ids[:1]) {
-					t.Fatalf("device %d: %s checkpoints and the roster drops %v; want C without W", i, cfg.Checkpointer(), cfg.GetRosterDroppedPeerIds())
-				}
-				if !EqualSOConfigs(cfg, d.hosts[o].states.GetValue().GetConfig()) {
-					t.Fatalf("device %d holds another config than %v", i, head)
-				}
+			d.agree(c, w, c, o)
+			if dropped := d.config(o).GetRosterDroppedPeerIds(); !slices.Equal(dropped, d.ids[:1]) {
+				t.Fatalf("the roster drops %v; want W", dropped)
 			}
 
 			// Only C can sign the next handover.
-			if _, err := SetSORoster(ctx, d.hosts[o].SOHost, nil, keys[o]); !errors.Is(err, ErrRosterTakeover) {
+			if _, err := SetSORoster(t.Context(), d.hosts[o].SOHost, nil, d.keys[o]); !errors.Is(err, ErrRosterTakeover) {
 				t.Fatalf("handover signed by O: %v", err)
 			}
-			d.hand()
+			d.give(c, w)
+		})
+	}
+}
+
+// TestMergeKeepsHandoverCycle checks that the checkpoints stay with C after
+// they went from C to O, to W and back to C. O still holds its handover to W
+// when it meets a chain that names O. The roster changes that would keep W there
+// include one that O signs as the checkpointer, which reads as a handover newer
+// than the return W signed. O would then name W while C checkpoints.
+func TestMergeKeepsHandoverCycle(t *testing.T) {
+	// C absorbs its handover to O in a merge onto W's chain. O hands the
+	// checkpoints to W, absorbs both moves in a merge of its own, and W gives
+	// the checkpoints back to C on that.
+	const w, c, o = 0, 1, 2
+	d := newOwnersApart(t, 3, c)
+	d.touch(w, 3)
+	d.give(c, o)
+	d.meet(o, c)
+	d.meet(c, w)
+	d.merged(c)
+	d.give(o, w)
+	d.meet(o, w)
+	apart := d.merged(o)
+	d.meet(w, o)
+	d.give(w, c)
+
+	// C's chain wins over the one of O and still names O. O leaves the merge.
+	d.touch(c, 1)
+	d.meet(o, c)
+	if got := d.hosts[o].record(t); !got.EqualVT(apart) {
+		t.Fatalf("O signed a %v; want it to leave the merge", got.GetChangeType())
+	}
+	d.agree(w, o)
+
+	// O meets the return, and C merges onto it. Each Device names C.
+	d.touch(w, 2)
+	d.meet(o, w)
+	d.agree(c, o, w)
+	d.meet(c, w)
+	d.merged(c)
+	d.meet(o, c)
+	d.meet(w, c)
+	d.agree(c, w, c, o)
+}
+
+// TestMergeKeepsCheckpointerPastRemovedOwner checks that a merge leaves the
+// checkpoints with owner A when both branches name it. On one branch A handed
+// them to B and B gave them back. The other branch removed B, so the merge drops
+// the return B signed, and the merge rule alone names the next owner. That
+// owner cannot sign the change that names A again without handing the
+// checkpoints over, so it leaves the merge until its own branch wins.
+func TestMergeKeepsCheckpointerPastRemovedOwner(t *testing.T) {
+	const a, b, x, y = 0, 1, 2, 3
+	for _, tc := range []struct {
+		name            string
+		remover, merger int
+		// leaves makes the merger leave the merge to the remover.
+		leaves bool
+	}{
+		{"last owner merges", x, y, false},
+		{"next owner leaves the merge", y, x, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The merger holds the handover and the return.
+			d := newOwnersApart(t, 4, a)
+			d.give(a, b)
+			d.meet(b, a)
+			d.give(b, a)
+			d.meet(a, b)
+			d.meet(tc.merger, b)
+
+			// Apart, another owner removes B on a longer chain.
+			if removed, err := RemoveSOParticipant(t.Context(), d.hosts[tc.remover].SOHost, d.ids[b], d.keys[tc.remover], nil); err != nil || !removed {
+				t.Fatalf("removal: %v, %v", removed, err)
+			}
+			d.touch(tc.remover, 3)
+			held := d.hosts[tc.merger].record(t)
+			d.meet(tc.merger, tc.remover)
+			signer := tc.merger
+			if tc.leaves {
+				if got := d.hosts[tc.merger].record(t); !got.EqualVT(held) {
+					t.Fatalf("the next owner signed a %v; want it to leave the merge", got.GetChangeType())
+				}
+				d.touch(tc.merger, 4)
+				signer = tc.remover
+				d.meet(signer, tc.merger)
+			}
+			d.merged(signer)
+
+			// Each Device that is left adopts the merge and names A.
+			for _, i := range []int{a, x, y} {
+				if i != signer {
+					d.meet(i, signer)
+				}
+			}
+			d.agree(a, a, x, y)
+			if isConfigOwner(d.config(a), d.ids[b]) {
+				t.Fatal("the merge returned the removed owner")
+			}
 		})
 	}
 }

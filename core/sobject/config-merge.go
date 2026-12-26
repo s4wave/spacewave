@@ -148,7 +148,8 @@ func signedByOwners(entry *SOConfigChange, cfg *SharedObjectConfig) bool {
 // rule of mergeConfigBranch would name another checkpointer, it signs roster
 // changes at the end of its branch that lead the rule to the right one, so
 // every replica verifies the merge as before. It returns nil when localKey may
-// not sign them, which leaves the merge to another owner.
+// not sign them, which leaves the merge to another owner. When no other owner
+// can merge, the branches stay apart until a later config change.
 func (s *SOHost) buildPeerMerge(
 	ctx context.Context,
 	held, target *SharedObjectConfig,
@@ -156,14 +157,26 @@ func (s *SOHost) buildPeerMerge(
 	ours, theirs []*SOConfigChange,
 	localKey crypto.PrivKey,
 ) (*SOConfigChange, error) {
-	// Without a handover on one branch only, the merge rule decides.
+	// Take the merge as the rule makes it when it keeps the checkpointer both
+	// heads name.
 	merge, err := BuildSOConfigMerge(s.sharedObjectID, target, fork, ours, localKey)
-	if err != nil || s.syncFuncs.LocalAuthority == nil || held.IsGroupControl() || held.Checkpointer() == target.Checkpointer() {
-		return merge, err
+	if err != nil {
+		return nil, err
 	}
-	holder, err := s.newestCheckpointer(ctx, held, target, fork, ours, theirs)
-	if err != nil || holder == "" || merge.GetConfig().Checkpointer() == holder || !isConfigOwner(merge.GetConfig(), holder) {
-		return merge, err
+	cur, holder := merge.GetConfig().Checkpointer(), target.Checkpointer()
+	if s.syncFuncs.LocalAuthority == nil || held.IsGroupControl() || (held.Checkpointer() == holder && cur == holder) {
+		return merge, nil
+	}
+
+	// Otherwise find the peer the newest handover named. The rule decides when
+	// both branches hold a new one, or when that peer is no longer an owner.
+	if held.Checkpointer() != holder {
+		if holder, err = s.newestCheckpointer(ctx, held, target, fork, ours, theirs); err != nil {
+			return nil, err
+		}
+	}
+	if holder == "" || cur == holder || !isConfigOwner(merge.GetConfig(), holder) {
+		return merge, nil
 	}
 	localPeer, err := peer.IDFromPrivateKey(localKey)
 	if err != nil {
@@ -173,11 +186,17 @@ func (s *SOHost) buildPeerMerge(
 		return nil, nil
 	}
 
-	// The rule follows a branch from the checkpointer of target on. Name that
-	// peer on the branch, then the holder.
+	// The rule left the checkpoints with cur. Name that peer on the branch, if
+	// the branch does not end with it, then the holder. A change the
+	// checkpointer before it signs is a handover, which a later merge would take
+	// for the newest one, so the local peer never signs one in that place.
+	keep := []string{cur, holder}
+	if cur == held.Checkpointer() {
+		keep = keep[1:]
+	}
 	branch := slices.Clone(ours)
-	for _, id := range slices.Compact([]string{target.Checkpointer(), holder}) {
-		if !isConfigOwner(held, id) {
+	for _, id := range keep {
+		if held.Checkpointer() == localPeer.String() || !isConfigOwner(held, id) {
 			return nil, nil
 		}
 		next := held.CloneVT()
