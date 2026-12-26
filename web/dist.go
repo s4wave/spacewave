@@ -35,6 +35,7 @@ import "embed"
 //go:embed command/key-dispatcher-context.ts
 //go:embed command/keybinding-overrides.ts
 //go:embed command/keymap-edit.ts
+//go:embed command/list-bindings.ts
 //go:embed command/shortcuts-editor-state.ts
 //go:embed command/sub-item-navigation.ts
 //go:embed command/useAccountKeybindingOverrides.ts

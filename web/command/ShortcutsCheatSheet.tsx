@@ -18,6 +18,7 @@ import {
   listActiveBindings,
   type ResolvedCommandBinding,
 } from './KeybindingResolver.js'
+import { listCommandStates } from './list-bindings.js'
 import { Shortcut } from './Shortcut.js'
 import { useKeybindingGraph } from './useKeybindingGraph.js'
 
@@ -80,7 +81,21 @@ export function ShortcutsCheatSheet({
   onCustomize,
 }: ShortcutsCheatSheetProps) {
   const commands = useCommands()
-  const graph = useKeybindingGraph(commands, { surface: CommandSurface.WEB })
+  const allCommands = useMemo(() => {
+    if (!focusContexts.includes(CommandFocusContext.LIST)) return commands
+    const existing = new Set(
+      commands
+        .map((state) => state.command?.commandId)
+        .filter((id): id is string => Boolean(id)),
+    )
+    const listCommands = listCommandStates().filter(
+      (state) =>
+        Boolean(state.command?.commandId) &&
+        !existing.has(state.command!.commandId!),
+    )
+    return listCommands.length === 0 ? commands : [...commands, ...listCommands]
+  }, [commands, focusContexts])
+  const graph = useKeybindingGraph(allCommands, { surface: CommandSurface.WEB })
   const groups = useMemo(
     () => (open ? groupBindings(listActiveBindings(graph, focusContexts)) : []),
     [open, graph, focusContexts],

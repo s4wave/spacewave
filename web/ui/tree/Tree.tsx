@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react'
+import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
+import { focusContextDomProps } from '@s4wave/web/command/focus-context.js'
+import { matchListCommandAction } from '@s4wave/web/command/list-bindings.js'
 import { List, useListRef, type RowComponentProps } from 'react-window'
 import {
   coarsePointerQuery,
@@ -159,9 +162,19 @@ export function Tree<T>({
     [update],
   )
 
+  const [treeFocused, setTreeFocused] = useState(false)
+
+  const handleTreeBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setTreeFocused(false)
+    }
+  }, [])
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const { key } = e
+      const matched = matchListCommandAction(e, 'tree')
+      if (!matched) return
+
       const metaKey = e.metaKey || e.ctrlKey
       const shiftKey = e.shiftKey
 
@@ -169,8 +182,8 @@ export function Tree<T>({
         ? findNodeById(nodes, state.focusedId)
         : undefined
 
-      switch (key) {
-        case 'Enter': {
+      switch (matched.action) {
+        case 'open': {
           if (focusedNode?.onActivate) {
             focusedNode.onActivate()
           } else if (focusedNode) {
@@ -192,7 +205,7 @@ export function Tree<T>({
           break
         }
 
-        case ' ': {
+        case 'toggle-select': {
           if (focusedNode) {
             if (isExpandable(focusedNode)) {
               dispatch({ type: 'TOGGLE_EXPAND', id: focusedNode.id })
@@ -207,14 +220,14 @@ export function Tree<T>({
           break
         }
 
-        case 'Home': {
+        case 'first': {
           if (nodes.length > 0) {
             dispatch({ type: 'SELECT_NODE', id: nodes[0].id, focus: metaKey })
           }
           break
         }
 
-        case 'End': {
+        case 'last': {
           const visibleNodes = getVisibleNodes(nodes, state.expandedIds)
           if (visibleNodes.length > 0) {
             const lastNode = visibleNodes[visibleNodes.length - 1]
@@ -223,8 +236,7 @@ export function Tree<T>({
           break
         }
 
-        case 'k':
-        case 'ArrowUp': {
+        case 'move-up': {
           dispatch({
             type: 'SELECT_NODE',
             offset: -1,
@@ -234,8 +246,7 @@ export function Tree<T>({
           break
         }
 
-        case 'j':
-        case 'ArrowDown': {
+        case 'move-down': {
           dispatch({
             type: 'SELECT_NODE',
             offset: 1,
@@ -245,8 +256,7 @@ export function Tree<T>({
           break
         }
 
-        case 'h':
-        case 'ArrowLeft': {
+        case 'collapse-or-parent': {
           if (!focusedNode) break
 
           if (state.expandedIds.has(focusedNode.id)) {
@@ -264,8 +274,7 @@ export function Tree<T>({
           break
         }
 
-        case 'l':
-        case 'ArrowRight': {
+        case 'expand-or-child': {
           if (!focusedNode || !isExpandable(focusedNode)) break
 
           const firstChild = focusedNode.children?.[0]
@@ -359,6 +368,7 @@ export function Tree<T>({
           aria-multiselectable="true"
           aria-orientation="vertical"
           onFocus={(e) => {
+            setTreeFocused(true)
             if (e.target !== e.currentTarget || !state.focusedId) return
             const focusedElement = document.getElementById(state.focusedId)
             if (!focusedElement) return
@@ -372,6 +382,10 @@ export function Tree<T>({
           aria-activedescendant={
             state.focusedId ? `${state.focusedId}` : undefined
           }
+          {...(treeFocused
+            ? focusContextDomProps(CommandFocusContext.LIST)
+            : undefined)}
+          onBlur={handleTreeBlur}
           onKeyDown={handleKeyDown}
         >
           <div id="tree-instructions" className="sr-only">

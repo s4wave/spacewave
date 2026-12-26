@@ -69,3 +69,13 @@ export {
   type ResolvedBindingKind,
   type ResolvedCommandBinding,
 } from './KeybindingResolver.js'
+export {
+  LIST_COMMAND_BINDINGS,
+  listCommandStates,
+  matchListCommandAction,
+  type ListCommandAction,
+  type ListCommandBindingEntry,
+  type ListCommandScope,
+  type ListKeySpec,
+  type MatchedListCommand,
+} from './list-bindings.js'

@@ -1,4 +1,7 @@
 /* eslint-disable react-doctor/no-giant-component */
+import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
+import { focusContextDomProps } from '@s4wave/web/command/focus-context.js'
+import { matchListCommandAction } from '@s4wave/web/command/list-bindings.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { List as VirtualList, ListImperativeAPI } from 'react-window'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -208,70 +211,71 @@ export function List<T>({
     [dispatch, onRowContextMenu],
   )
 
+  const [listFocused, setListFocused] = useState(false)
+
+  const handleListFocus = useCallback(() => {
+    setListFocused(true)
+  }, [])
+
+  const handleListBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setListFocused(false)
+    }
+  }, [])
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      const { key, ctrlKey, metaKey } = e
+      const matched = matchListCommandAction(e, 'list')
+      if (!matched) return
+
+      const { ctrlKey, metaKey } = e
       let { shiftKey } = e
       let focus = ctrlKey || metaKey
       let toggle = false
       let offset: number | undefined
       let id: string | undefined
 
-      switch (key) {
-        case 'a':
-          if (ctrlKey || metaKey) {
-            e.preventDefault()
-            dispatch({
-              type: 'SELECT_ITEM',
-              all: true,
-            })
-            return
-          }
+      switch (matched.action) {
+        case 'select-all':
+          e.preventDefault()
+          dispatch({
+            type: 'SELECT_ITEM',
+            all: true,
+          })
           return
 
-        case 'o':
-          if (ctrlKey || metaKey) {
-            e.preventDefault()
-            handleOpenItems()
-            return
-          }
+        case 'open':
+          e.preventDefault()
+          handleOpenItems()
           return
 
-        case 'K':
-          shiftKey = true
-        // eslint-disable-next-line no-fallthrough
-        case 'ArrowUp':
-        case 'k':
+        case 'move-up':
+          if (matched.spec.shift) shiftKey = true
           offset = -1
           break
 
-        case 'J':
-          shiftKey = true
-        // eslint-disable-next-line no-fallthrough
-        case 'ArrowDown':
-        case 'j':
+        case 'move-down':
+          if (matched.spec.shift) shiftKey = true
           offset = 1
           break
 
-        case 'Home':
+        case 'first':
           id = sortedItemsRef.current[0]?.id
           if (id === undefined) return
           break
 
-        case 'End':
+        case 'last':
           id = sortedItemsRef.current.at(-1)?.id
           if (id === undefined) return
           break
 
-        case ' ':
-        case 'Enter':
+        case 'toggle-select':
           if (ctrlKey || metaKey) {
             offset = 0
             toggle = true
             focus = false
             break
           }
-
           e.preventDefault()
           handleOpenItems()
           return
@@ -402,6 +406,11 @@ export function List<T>({
             tabIndex={focusedIndexVisible ? -1 : 0}
             role="rowgroup"
             className="focus-visible:outline-brand flex min-h-0 flex-1 flex-col overflow-hidden p-0.5 outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-solid"
+            {...(listFocused
+              ? focusContextDomProps(CommandFocusContext.LIST)
+              : undefined)}
+            onFocus={handleListFocus}
+            onBlur={handleListBlur}
             onKeyDown={handleKeyDown}
           >
             {sortedItems.length === 0 ? (
