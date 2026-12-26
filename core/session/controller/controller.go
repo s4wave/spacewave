@@ -363,9 +363,7 @@ func (c *Controller) RegisterSession(ctx context.Context, ref *session.SessionRe
 
 	// Wake session list watchers.
 	if created {
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			broadcast()
-		})
+		c.notifySessionsChanged()
 	}
 	return result, nil
 }
@@ -469,9 +467,7 @@ func (c *Controller) UpdateSessionMetadata(ctx context.Context, ref *session.Ses
 
 	// Wake session list watchers.
 	if updated {
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			broadcast()
-		})
+		c.notifySessionsChanged()
 	}
 	return nil
 }
@@ -510,17 +506,28 @@ func (c *Controller) DeleteSession(ctx context.Context, ref *session.SessionRef)
 		return err
 	}
 
-	// Collect the matching mounted lifetimes.
-	var lifetimes []*sessionLifetime
+	// Stop the matching mounted lifetimes.
 	c.mtx.Lock()
+	lifetimes := c.lifetimesLocked(ref)
+	c.mtx.Unlock()
+	return stopLifetimes(ctx, lifetimes)
+}
+
+// lifetimesLocked returns the mounted lifetimes of the sessions in refs. The
+// caller holds mtx.
+func (c *Controller) lifetimesLocked(refs ...*session.SessionRef) []*sessionLifetime {
+	var lifetimes []*sessionLifetime
 	for lifetime := range c.lifetimes {
-		if lifetime.ref.EqualVT(ref) {
+		if containsSessionRef(refs, lifetime.ref) {
 			lifetimes = append(lifetimes, lifetime)
 		}
 	}
-	c.mtx.Unlock()
+	return lifetimes
+}
 
-	// Stop outside the registry lock because trackers release registry references.
+// stopLifetimes stops each lifetime and joins their errors. The caller must
+// not hold mtx, since trackers release registry references.
+func stopLifetimes(ctx context.Context, lifetimes []*sessionLifetime) error {
 	var stopErrs []error
 	for _, lifetime := range lifetimes {
 		if err := lifetime.stop(ctx); err != nil {
@@ -528,6 +535,13 @@ func (c *Controller) DeleteSession(ctx context.Context, ref *session.SessionRef)
 		}
 	}
 	return errors.Join(stopErrs...)
+}
+
+// notifySessionsChanged wakes the session list watchers.
+func (c *Controller) notifySessionsChanged() {
+	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		broadcast()
+	})
 }
 
 // SetSessionState sets the state of each listed entry whose ref is in refs,
@@ -546,28 +560,15 @@ func (c *Controller) SetSessionState(ctx context.Context, refs []*session.Sessio
 
 	// Record the refs, so TrackSession stops a later lifetime, and collect
 	// the current ones, in one registry lock section.
-	var lifetimes []*sessionLifetime
 	c.mtx.Lock()
 	for _, ref := range refs {
 		if !containsSessionRef(c.stopped, ref) {
 			c.stopped = append(c.stopped, ref.CloneVT())
 		}
 	}
-	for lifetime := range c.lifetimes {
-		if containsSessionRef(refs, lifetime.ref) {
-			lifetimes = append(lifetimes, lifetime)
-		}
-	}
+	lifetimes := c.lifetimesLocked(refs...)
 	c.mtx.Unlock()
-
-	// Stop them outside it, since trackers release registry references.
-	var stopErrs []error
-	for _, lifetime := range lifetimes {
-		if err := lifetime.stop(ctx); err != nil {
-			stopErrs = append(stopErrs, err)
-		}
-	}
-	return errors.Join(stopErrs...)
+	return stopLifetimes(ctx, lifetimes)
 }
 
 // containsSessionRef reports whether refs holds a ref equal to ref.
@@ -629,9 +630,7 @@ func (c *Controller) setSessionStateRecords(ctx context.Context, refs []*session
 
 	// Wake session list watchers.
 	if changed {
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			broadcast()
-		})
+		c.notifySessionsChanged()
 	}
 	return nil
 }
@@ -655,21 +654,10 @@ func (c *Controller) MoveSession(ctx context.Context, from, to uint32) (*session
 	}
 
 	// Stop the mounted lifetimes, which refer to the old index.
-	var lifetimes []*sessionLifetime
 	c.mtx.Lock()
-	for lifetime := range c.lifetimes {
-		if lifetime.ref.EqualVT(moved.GetSessionRef()) {
-			lifetimes = append(lifetimes, lifetime)
-		}
-	}
+	lifetimes := c.lifetimesLocked(moved.GetSessionRef())
 	c.mtx.Unlock()
-	var stopErrs []error
-	for _, lifetime := range lifetimes {
-		if err := lifetime.stop(ctx); err != nil {
-			stopErrs = append(stopErrs, err)
-		}
-	}
-	return moved, errors.Join(stopErrs...)
+	return moved, stopLifetimes(ctx, lifetimes)
 }
 
 // moveSessionRecords rewrites the entry at from, and its metadata, at to.
@@ -745,9 +733,7 @@ func (c *Controller) moveSessionRecords(ctx context.Context, from, to uint32) (*
 	}
 
 	// Wake session list watchers.
-	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		broadcast()
-	})
+	c.notifySessionsChanged()
 	return moved, nil
 }
 
@@ -819,9 +805,7 @@ func (c *Controller) deleteSessionRecords(ctx context.Context, ref *session.Sess
 
 	// Wake session list watchers.
 	if deleted {
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			broadcast()
-		})
+		c.notifySessionsChanged()
 	}
 	return nil
 }

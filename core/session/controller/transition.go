@@ -115,7 +115,7 @@ func (c *Controller) TransitionSession(ctx context.Context, source, destination 
 
 	// Notify Session observers only after the transition commits.
 	if err == nil {
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) { broadcast() })
+		c.notifySessionsChanged()
 	}
 	return err
 }
