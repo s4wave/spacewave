@@ -3,14 +3,13 @@
 //
 // A PluginHost reports its platform ID, lists its loaded plugins, and executes
 // a plugin from its entrypoint, its distribution and asset filesystems, and an
-// RPC mux that connects the plugin to the host. The scheduler calls
-// ExecutePlugin at most once at a time per plugin ID, with an execution key
-// that tells apart a replacement starting before its predecessor stops. The
-// subpackages are the hosts themselves: process runs native executables,
-// isojs runs JavaScript plugins natively in pure Go, and web runs WebAssembly and
-// JavaScript plugins in browser workers through the WebRuntime. The default
-// subpackage assembles the set for each runtime. The scheduler subpackage
-// decides what runs where.
+// RPC mux that connects the plugin to the host. The scheduler may call
+// ExecutePlugin for a replacement before its predecessor returned. The execution
+// key tells them apart when they run different executables. The subpackages are
+// the hosts themselves: process runs native executables, isojs runs JavaScript
+// plugins natively in pure Go, and web runs WebAssembly and JavaScript plugins in
+// browser workers through the WebRuntime. The default subpackage assembles the
+// set for each runtime. The scheduler subpackage decides what runs where.
 package plugin_host
 
 import (
@@ -49,7 +48,9 @@ type PluginHost interface {
 	// Return only after every host RPC handler started for the plugin has
 	// returned (ServeHostCalls); the caller then releases hostMux.
 	// Return ErrPluginUninitialized if the plugin was not ready.
-	// Should expect to be called only once (at a time) for a plugin ID.
+	// May be called again for the same plugin ID and execution key while the
+	// previous execution still cleans up, as when a released plugin loads again.
+	// The host must keep the two apart.
 	// pluginDist contains the plugin distribution files (binaries and assets).
 	// rpcInit is called when the RPC client is ready, should return a mux for the server.
 	// instanceKey is the logical instance key passed to the plugin in its start

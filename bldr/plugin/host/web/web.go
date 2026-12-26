@@ -49,6 +49,8 @@ type WebHost struct {
 	forceDedicatedWorkers bool
 	// surface is the host surface the host starts plugins for.
 	surface plugin.HostSurfaceSelector
+	// workerTurns admits one execution at a time for each worker ID.
+	workerTurns workerTurns
 }
 
 // SetHostSurface selects the surface the host starts plugins for. Plugins
@@ -113,7 +115,8 @@ func (h *WebHost) GetPlatformId() string {
 // If the plugin was already initialized, existing state can be reused.
 // The plugin should be stopped if/when the function exits.
 // Return ErrPluginUninitialized if the plugin was not ready.
-// Should expect to be called only once (at a time) for a plugin ID.
+// An execution waits until the previous one with the same plugin ID and
+// execution key has returned.
 // pluginDist contains the plugin distribution files (binaries and assets).
 func (h *WebHost) ExecutePlugin(
 	rctx context.Context,
@@ -219,6 +222,16 @@ func (h *WebHost) ExecutePlugin(
 		WithField("entrypoint", entrypoint).
 		WithField("web-runtime", h.webRuntimeID).
 		Debugf("executing plugin entrypoint via http: %s", pluginWebWorkerPath)
+
+	// Wait until the previous execution with this worker ID has returned. The
+	// scheduler may start a replacement while its predecessor still cleans up,
+	// and a predecessor that is still mounted would accept this worker's calls
+	// and then abort them. The cleanup deferred below runs before the release.
+	releaseTurn, err := h.workerTurns.acquire(ctx, pluginWebWorkerID)
+	if err != nil {
+		return err
+	}
+	defer releaseTurn()
 
 	// Mount the RPC handler to the bus.
 	baseControllerID := h.controllerID + "/" + pluginID
