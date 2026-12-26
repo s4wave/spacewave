@@ -415,6 +415,9 @@ type LogRequest struct {
 	Limit uint32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	// SinceRef filters to commits reachable from ref_name but not from since_ref.
 	SinceRef string `protobuf:"bytes,4,opt,name=since_ref,json=sinceRef,proto3" json:"sinceRef,omitempty"`
+	// Path keeps only the commits that changed this file or directory, named by
+	// its path from the repository root. Empty keeps every commit.
+	Path string `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
 }
 
 func (x *LogRequest) Reset() {
@@ -447,6 +450,13 @@ func (x *LogRequest) GetLimit() uint32 {
 func (x *LogRequest) GetSinceRef() string {
 	if x != nil {
 		return x.SinceRef
+	}
+	return ""
+}
+
+func (x *LogRequest) GetPath() string {
+	if x != nil {
+		return x.Path
 	}
 	return ""
 }
@@ -1165,6 +1175,7 @@ func (m *LogRequest) CloneVT() *LogRequest {
 	r.Offset = m.Offset
 	r.Limit = m.Limit
 	r.SinceRef = m.SinceRef
+	r.Path = m.Path
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1768,6 +1779,9 @@ func (this *LogRequest) EqualVT(that *LogRequest) bool {
 		return false
 	}
 	if this.SinceRef != that.SinceRef {
+		return false
+	}
+	if this.Path != that.Path {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2878,6 +2892,11 @@ func (x *LogRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sinceRef")
 		s.WriteString(x.SinceRef)
 	}
+	if x.Path != "" || s.HasField("path") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("path")
+		s.WriteString(x.Path)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2907,6 +2926,9 @@ func (x *LogRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "since_ref", "sinceRef":
 			s.AddField("since_ref")
 			x.SinceRef = s.ReadString()
+		case "path":
+			s.AddField("path")
+			x.Path = s.ReadString()
 		}
 	})
 }
@@ -4437,6 +4459,11 @@ func (m *LogRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Path) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Path)
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.SinceRef) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SinceRef)
 		i--
@@ -5379,6 +5406,7 @@ func (m *LogRequest) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Offset)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Limit)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SinceRef)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Path)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5911,6 +5939,10 @@ func (x *LogRequest) MarshalProtoText() string {
 	if x.SinceRef != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "since_ref")
 		protobuf_go_lite.TextWriteString(&sb, x.SinceRef)
+	}
+	if x.Path != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "path")
+		protobuf_go_lite.TextWriteString(&sb, x.Path)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -7178,6 +7210,16 @@ func (m *LogRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SinceRef = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Path", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Path = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

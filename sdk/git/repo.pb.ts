@@ -335,6 +335,11 @@ export interface LogRequest {
    * SinceRef filters to commits reachable from ref_name but not from since_ref.
    */
   sinceRef?: string
+  /**
+   * Path keeps only the commits that changed this file or directory, named by
+   * its path from the repository root. Empty keeps every commit.
+   */
+  path?: string
 }
 
 export const LogRequest: MessageType<LogRequest> =
@@ -343,6 +348,7 @@ export const LogRequest: MessageType<LogRequest> =
     [2, 'offset', 13],
     [3, 'limit', 13],
     [4, 'since_ref', 9],
+    [5, 'path', 9],
   ])
 
 /**

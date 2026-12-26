@@ -335,6 +335,8 @@ function GitRepoRouteBody({ controller, handle }: GitRepoRouteBodyProps) {
           <CommitLog
             handle={handle}
             refName={effectiveRef}
+            path={route.logPath}
+            onShowAll={nav.openLog}
             onCommitClick={nav.openCommit}
           />
         )

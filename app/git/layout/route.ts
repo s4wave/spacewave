@@ -21,6 +21,9 @@ export interface RouteInfo {
   // line is the 1-based line a file route selects with a #L<n> suffix, as
   // GitHub does, so a link can open a file at one line.
   line?: number
+  // logPath is the file or directory whose history a log route shows. A log
+  // route without one shows the whole branch.
+  logPath?: string
 }
 
 // lineSuffix matches a file route's #L<n> line anchor.
@@ -72,6 +75,7 @@ export function parseViewerRoute(viewerPath: string): RouteInfo {
       ref: segmentRef(segments[1]),
       subpath: '/',
       commitHash: null,
+      ...(segments.length > 2 && { logPath: segments.slice(2).join('/') }),
     }
   }
   if (action === 'commit' && segments.length >= 2) {
@@ -111,8 +115,11 @@ export const gitPath = {
   readme(ref: string): string {
     return '/readme/' + refSegment(ref)
   },
-  commits(ref: string): string {
-    return '/commits/' + refSegment(ref)
+  // commits is a ref's history, or that of one file or directory in it.
+  commits(ref: string, path?: string): string {
+    const clean = trimSlash(path)
+    const root = '/commits/' + refSegment(ref)
+    return clean ? root + '/' + clean : root
   },
   commit(hash: string): string {
     return '/commit/' + hash

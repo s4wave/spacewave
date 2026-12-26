@@ -325,100 +325,119 @@ func (r *GitRepoResource) GetRepoFilesystemResource(ctx context.Context, req *s4
 
 // Log returns a paginated list of commits starting from a ref.
 func (r *GitRepoResource) Log(ctx context.Context, req *s4wave_git.LogRequest) (*s4wave_git.LogResponse, error) {
-	// Choose the repository log range and page size from the request.
-	refName := req.GetRefName()
-	sinceRef := req.GetSinceRef()
-	offset := req.GetOffset()
-	limit := req.GetLimit()
-	if limit == 0 {
-		limit = 50
-	}
-
 	// Read the requested commit page from the saved repository.
-	resp := &s4wave_git.LogResponse{}
+	var resp *s4wave_git.LogResponse
 	_, _, err := git_world.AccessWorldObjectRepo(
 		ctx, r.ws, r.objKey, false,
 		nil, nil, nil,
 		func(repo *git.Repository) error {
-			// Resolve the starting revision for the commit log.
-			commitHash, err := resolveRefToCommit(repo, refName)
-			if err != nil {
-				return err
-			}
-
-			// Build exclusion set from since_ref ancestors.
-			var excludeSet map[plumbing.Hash]struct{}
-			if sinceRef != "" {
-				sinceHash, err := resolveRefToCommit(repo, sinceRef)
-				if err != nil {
-					return errors.Wrap(err, "resolve since_ref")
-				}
-				excludeSet = make(map[plumbing.Hash]struct{})
-				sinceIter, err := repo.Log(&git.LogOptions{From: sinceHash})
-				if err != nil {
-					return errors.Wrap(err, "log since_ref")
-				}
-				for {
-					c, err := sinceIter.Next()
-					if err == io.EOF {
-						break
-					}
-					if err != nil {
-						return errors.Wrap(err, "iterate since_ref commits")
-					}
-					excludeSet[c.Hash] = struct{}{}
-				}
-			}
-
-			// Open the commit iterator at the requested revision.
-			iter, err := repo.Log(&git.LogOptions{From: commitHash})
-			if err != nil {
-				return errors.Wrap(err, "log")
-			}
-
-			// Collect a page of commits after exclusions and the requested offset.
-			var skipped uint32
-			var collected uint32
-			for {
-				// Advance the repository log and stop at its end.
-				commit, err := iter.Next()
-				if err == io.EOF {
-					break
-				}
-				if err != nil {
-					return errors.Wrap(err, "iterate commits")
-				}
-
-				// Omit commits reachable from the excluded revision.
-				if excludeSet != nil {
-					if _, excluded := excludeSet[commit.Hash]; excluded {
-						continue
-					}
-				}
-
-				// Skip eligible commits before the requested page.
-				if skipped < offset {
-					skipped++
-					continue
-				}
-
-				// Mark a remaining commit when the response page is full.
-				if collected >= limit {
-					resp.HasMore = true
-					break
-				}
-
-				// Append the eligible commit to the response page.
-				resp.Commits = append(resp.Commits, commitToInfo(commit))
-				collected++
-			}
-			return nil
+			var err error
+			resp, err = readLog(ctx, repo, req)
+			return err
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
+	return resp, nil
+}
 
+// readLog reads the page of repo's commits that req asks for.
+func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogRequest) (*s4wave_git.LogResponse, error) {
+	// Choose the page size.
+	limit := req.GetLimit()
+	if limit == 0 {
+		limit = 50
+	}
+
+	// Resolve the starting revision for the commit log.
+	commitHash, err := resolveRefToCommit(repo, req.GetRefName())
+	if err != nil {
+		return nil, err
+	}
+
+	// Build exclusion set from since_ref ancestors.
+	var excludeSet map[plumbing.Hash]struct{}
+	if sinceRef := req.GetSinceRef(); sinceRef != "" {
+		sinceHash, err := resolveRefToCommit(repo, sinceRef)
+		if err != nil {
+			return nil, errors.Wrap(err, "resolve since_ref")
+		}
+		excludeSet = make(map[plumbing.Hash]struct{})
+		sinceIter, err := repo.Log(&git.LogOptions{From: sinceHash})
+		if err != nil {
+			return nil, errors.Wrap(err, "log since_ref")
+		}
+		for {
+			c, err := sinceIter.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return nil, errors.Wrap(err, "iterate since_ref commits")
+			}
+			excludeSet[c.Hash] = struct{}{}
+		}
+	}
+
+	// Open the commit iterator at the requested revision, newest commit first.
+	// The default order lists a merged branch after the older commits it is
+	// based on.
+	iter, err := repo.Log(&git.LogOptions{From: commitHash, Order: git.LogOrderCommitterTime})
+	if err != nil {
+		return nil, errors.Wrap(err, "log")
+	}
+
+	// Collect a page of commits after exclusions and the requested offset.
+	resp := &s4wave_git.LogResponse{}
+	history := newPathHistory(repo, req.GetPath())
+	var skipped, collected uint32
+	for {
+		// Stop when the caller left. A path that rarely changes can take the
+		// whole history to fill one page.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		// Advance the repository log and stop at its end.
+		commit, err := iter.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, errors.Wrap(err, "iterate commits")
+		}
+
+		// Omit commits reachable from the excluded revision.
+		if _, excluded := excludeSet[commit.Hash]; excluded {
+			continue
+		}
+
+		// Omit commits that left the requested path alone.
+		changed, err := history.changedBy(commit)
+		if err != nil {
+			return nil, errors.Wrapf(err, "compare %s in commit %s", req.GetPath(), commit.Hash)
+		}
+		if !changed {
+			continue
+		}
+
+		// Skip eligible commits before the requested page.
+		if skipped < req.GetOffset() {
+			skipped++
+			continue
+		}
+
+		// Mark a remaining commit when the response page is full.
+		if collected >= limit {
+			resp.HasMore = true
+			break
+		}
+
+		// Append the eligible commit to the response page.
+		resp.Commits = append(resp.Commits, commitToInfo(commit))
+		collected++
+	}
 	return resp, nil
 }
 

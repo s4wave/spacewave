@@ -109,29 +109,35 @@ export function useGitNavigation(opts: {
     (refName: string) => {
       onPendingName?.(null)
       if (route.mode === 'log') {
-        navigate(gitPath.commits(refName))
+        navigate(gitPath.commits(refName, route.logPath))
       } else if (route.mode === 'readme') {
         navigate(gitPath.readme(refName))
       } else {
         navigate(gitPath.tree(refName))
       }
     },
-    [route.mode, navigate, onPendingName],
+    [route.mode, route.logPath, navigate, onPendingName],
   )
 
+  // The history of an open file or directory is its own, and Files returns to
+  // it from there.
   const handleModeChange = useCallback(
     (mode: ViewMode) => {
       const ref = effectiveRef
       onPendingName?.(null)
       switch (mode) {
         case 'files':
-          navigate(ref ? gitPath.tree(ref) : gitPath.root())
+          navigate(ref ? gitPath.tree(ref, route.logPath) : gitPath.root())
           return
         case 'readme':
           navigate(ref ? gitPath.readme(ref) : gitPath.root())
           return
         case 'log':
-          navigate(ref ? gitPath.commits(ref) : gitPath.root())
+          navigate(
+            ref
+              ? gitPath.commits(ref, route.logPath ?? route.subpath)
+              : gitPath.root(),
+          )
           return
         case 'workdir':
           navigate(gitPath.workdir())
@@ -143,7 +149,7 @@ export function useGitNavigation(opts: {
           return
       }
     },
-    [effectiveRef, navigate, onPendingName],
+    [effectiveRef, route.logPath, route.subpath, navigate, onPendingName],
   )
 
   // openCommit opens one commit's detail view.
@@ -151,6 +157,11 @@ export function useGitNavigation(opts: {
     (hash: string) => navigate(gitPath.commit(hash)),
     [navigate],
   )
+
+  // openLog opens the whole branch's history.
+  const openLog = useCallback(() => {
+    if (effectiveRef) navigate(gitPath.commits(effectiveRef))
+  }, [effectiveRef, navigate])
 
   return {
     handleBack,
@@ -161,6 +172,7 @@ export function useGitNavigation(opts: {
     handleRefSelect,
     handleModeChange,
     openCommit,
+    openLog,
   }
 }
 

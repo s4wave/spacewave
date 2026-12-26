@@ -20,22 +20,49 @@ import { CommitRow } from './CommitRow.js'
 export interface CommitLogProps {
   handle: GitRepoHandle
   refName: string
+  // path keeps the commits that changed one file or directory.
+  path?: string
+  // onShowAll leaves path for the whole branch's history.
+  onShowAll?: () => void
   onCommitClick?: (hash: string) => void
 }
 
-// CommitLog displays a paginated list of recent commits for the selected branch.
-export function CommitLog({ handle, refName, onCommitClick }: CommitLogProps) {
+// CommitLog displays a paginated list of recent commits for the selected branch,
+// or of those that changed one path in it, which it names above the list.
+export function CommitLog({ path, onShowAll, ...props }: CommitLogProps) {
   return (
-    <CommitLogInner
-      key={refName}
-      handle={handle}
-      refName={refName}
-      onCommitClick={onCommitClick}
-    />
+    <>
+      {path && (
+        <div className="text-foreground-alt border-foreground/8 flex min-w-0 items-center gap-3 border-t px-3 py-1.5 text-xs">
+          <span className="min-w-0 truncate" title={path}>
+            History of <span className="text-foreground">{path}</span>
+          </span>
+          {onShowAll && (
+            <button
+              type="button"
+              className="text-brand ml-auto shrink-0 hover:underline pointer-coarse:py-2"
+              onClick={onShowAll}
+            >
+              Show all commits
+            </button>
+          )}
+        </div>
+      )}
+      <CommitLogInner
+        key={JSON.stringify([props.refName, path])}
+        path={path}
+        {...props}
+      />
+    </>
   )
 }
 
-function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
+function CommitLogInner({
+  handle,
+  refName,
+  path,
+  onCommitClick,
+}: CommitLogProps) {
   const pageSize = 20
   const [extraCommits, setExtraCommits] = useState<CommitInfo[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -52,11 +79,11 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
 
   const initialResource = useResource(
     { value: handle, loading: false, error: null, retry: () => {} },
-    async (h) => {
+    async (h, signal) => {
       if (!h) return null
-      return h.log(refName, 0, pageSize)
+      return h.log(refName, 0, pageSize, signal, path)
     },
-    [refName],
+    [refName, path],
   )
 
   const commits = useMemo(
@@ -70,7 +97,7 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
   const handleShowMore = useCallback(() => {
     setLoadingMore(true)
     handle
-      .log(refName, commits.length, pageSize)
+      .log(refName, commits.length, pageSize, undefined, path)
       .then((resp: LogResponse) => {
         setExtraCommits((prev) => [...prev, ...(resp.commits ?? [])])
         setHasMore(resp.hasMore ?? false)
@@ -80,7 +107,7 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
         setLoadingMore(false)
         toast.error(gitErrorText('older', err))
       })
-  }, [handle, refName, commits.length])
+  }, [handle, refName, path, commits.length])
 
   const handleToggle = useCallback((hash: string) => {
     setExpandedHashes((prev) => {
@@ -155,7 +182,9 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
   if (commits.length === 0) {
     return (
       <div className="text-foreground-alt px-3 py-2 text-xs">
-        No commits on this branch yet.
+        {path
+          ? 'No commit on this branch has changed it.'
+          : 'No commits on this branch yet.'}
       </div>
     )
   }

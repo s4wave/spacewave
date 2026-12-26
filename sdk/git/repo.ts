@@ -75,15 +75,22 @@ export class GitRepoHandle extends Resource {
     return new FSHandle(childRef)
   }
 
-  // log returns a paginated list of commits starting from a ref.
+  // log returns a paginated list of commits starting from a ref. With a path, it
+  // lists only the commits that changed that file or directory.
   public async log(
     refName?: string,
     offset?: number,
     limit?: number,
     signal?: AbortSignal,
+    path?: string,
   ): Promise<LogResponse> {
     return this.service.Log(
-      { refName: refName ?? '', offset: offset ?? 0, limit: limit ?? 50 },
+      {
+        refName: refName ?? '',
+        offset: offset ?? 0,
+        limit: limit ?? 50,
+        path: path ?? '',
+      },
       signal,
     )
   }

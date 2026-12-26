@@ -157,6 +157,9 @@ message LogRequest {
   uint32 limit = 3;
   // SinceRef filters to commits reachable from ref_name but not from since_ref.
   string since_ref = 4;
+  // Path keeps only the commits that changed this file or directory, named by
+  // its path from the repository root. Empty keeps every commit.
+  string path = 5;
 }
 
 // LogResponse is the response for Log.

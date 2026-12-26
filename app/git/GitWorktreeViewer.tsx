@@ -618,6 +618,8 @@ function WorktreeDetailPanel({
           <CommitLog
             handle={repoHandle}
             refName={effectiveRef}
+            path={route.logPath}
+            onShowAll={nav.openLog}
             onCommitClick={nav.openCommit}
           />
         )

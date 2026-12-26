@@ -32,7 +32,12 @@ describe('gitPath', () => {
       subpath: '/',
     })
     expect(parseViewerRoute(gitPath.changes()).mode).toBe('changes')
-    expect(parseViewerRoute(gitPath.commits('main')).mode).toBe('log')
+    expect(parseViewerRoute(gitPath.commits('main', '/'))).toEqual({
+      mode: 'log',
+      ref: 'main',
+      subpath: '/',
+      commitHash: null,
+    })
     expect(parseViewerRoute(gitPath.readme('main')).mode).toBe('readme')
     expect(parseViewerRoute(gitPath.commit('abc'))).toMatchObject({
       mode: 'commit',
@@ -57,6 +62,9 @@ describe('gitPath', () => {
       mode: 'readme',
       ref,
     })
+    expect(
+      parseViewerRoute(gitPath.commits(ref, '/breads/rye.md')),
+    ).toMatchObject({ mode: 'log', ref, logPath: 'breads/rye.md' })
   })
 })
 

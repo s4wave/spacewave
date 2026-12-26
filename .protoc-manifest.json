@@ -5117,7 +5117,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/git": {
-          "hash": "a8f1f87eba29843ca17a04c34751a4a18df67aead89a01c837eaf1ae7374b609",
+          "hash": "043c9a6098045c93129adee2f66fb0fbc58d51de9c150a09db1f417df789c4a1",
           "generatedFiles": [
             "sdk/git/repo.pb.go",
             "sdk/git/repo.pb.ts",
