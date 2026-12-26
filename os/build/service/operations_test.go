@@ -554,6 +554,8 @@ func TestRestartSettlesOrphanedRunningRunWithoutHanging(t *testing.T) {
 	}
 
 	// Verify WatchBuildRun reconnect on the orphaned child Space returns WORKER_LOST immediately.
+	lostAt := time.Now().UTC().Truncate(time.Second).Add(2 * time.Hour)
+	h.setNow(lostAt)
 	wCtx, wCancel := context.WithTimeout(h.ctx, 10*time.Second)
 	defer wCancel()
 	reconnSnap := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
@@ -565,6 +567,19 @@ func TestRestartSettlesOrphanedRunningRunWithoutHanging(t *testing.T) {
 	}
 	if reconnSnap.GetWorkerLost() == nil {
 		t.Fatalf("expected RunOutcomeWorkerLost populated on post-restart snapshot")
+	}
+	if got := reconnSnap.GetUpdatedAt().AsTime(); !got.Equal(lostAt) {
+		t.Fatalf("worker lost UpdatedAt = %v, want detection time %v", got, lostAt)
+	}
+
+	// Verify a later reconnect repeats the recorded loss time.
+	h.setNow(lostAt.Add(3 * time.Hour))
+	again := drainWatchToTerminal(t, wCtx, restarted, &os_build_service.WatchBuildRunRequest{
+		RunId:        plannedOp.GetRunId(),
+		ChildSpaceId: plannedOp.GetChildSpaceId(),
+	})
+	if got := again.GetUpdatedAt().AsTime(); again.GetPhase() != os_build_service.RunPhase_RUN_PHASE_WORKER_LOST || !got.Equal(lostAt) {
+		t.Fatalf("second reconnect phase=%s UpdatedAt=%v, want WORKER_LOST at %v", again.GetPhase(), got, lostAt)
 	}
 
 	// Verify CancelBuildRun on the orphaned dead-worker run settles to CANCELED without hanging.
@@ -580,6 +595,9 @@ func TestRestartSettlesOrphanedRunningRunWithoutHanging(t *testing.T) {
 	}
 	if canceled.GetSnapshot().GetPhase() != os_build_service.RunPhase_RUN_PHASE_CANCELED {
 		t.Fatalf("post-restart CancelBuildRun(orphaned) phase=%s, want RUN_PHASE_CANCELED", canceled.GetSnapshot().GetPhase())
+	}
+	if got, want := canceled.GetSnapshot().GetUpdatedAt().AsTime(), h.now(); !got.Equal(want) {
+		t.Fatalf("orphan cancel UpdatedAt = %v, want cancellation time %v", got, want)
 	}
 }
 

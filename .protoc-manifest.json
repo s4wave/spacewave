@@ -4448,7 +4448,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/build/service": {
-          "hash": "707e5cc1e9596a8e35f8f6e1699e02af8d94b757993ca02a3242fe797b0c5a33",
+          "hash": "7a97dcecd0f08cc84454ef170b2f843ac78495f45831ed4ae012224d5b939fe5",
           "generatedFiles": [
             "os/build/service/service.pb.go",
             "os/build/service/service.pb.ts",

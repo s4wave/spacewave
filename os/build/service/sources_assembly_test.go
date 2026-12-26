@@ -585,7 +585,7 @@ func newGuardedSourcesClient(
 			ToolRoot:                  h.toolRoot,
 			SourcesToolRootGuard:      guard,
 			SourcesBoardRoleOutputsFn: boardRoleFn,
-			Now:                       func() time.Time { return time.Unix(1700000100, 0).UTC() },
+			Now:                       h.now,
 		}),
 	)
 	t.Cleanup(unreg)

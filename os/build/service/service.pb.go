@@ -1376,7 +1376,9 @@ type BuildRunSnapshot struct {
 	Artifacts []*ArtifactTreeManifest `protobuf:"bytes,17,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	// RequiredOutputs lists relative paths required inside the primary output tree.
 	RequiredOutputs []string `protobuf:"bytes,18,rep,name=required_outputs,json=requiredOutputs,proto3" json:"requiredOutputs,omitempty"`
-	// UpdatedAt records when this snapshot was produced.
+	// UpdatedAt records the latest durable event of this run: its creation, a
+	// task start, finish or log line, or the recorded cancellation, failure or
+	// worker loss. Reading the run again does not change it.
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=updated_at,json=updatedAt,proto3" json:"updatedAt,omitempty"`
 	// Outcome holds typed terminal or refusal evidence matching Phase.
 	//
@@ -1941,6 +1943,9 @@ type BuildRunRecord struct {
 	DownloadsFrozenRef string `protobuf:"bytes,34,opt,name=downloads_frozen_ref,json=downloadsFrozenRef,proto3" json:"downloadsFrozenRef,omitempty"`
 	// DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
 	DownloadsFixedSnapshot bool `protobuf:"varint,35,opt,name=downloads_fixed_snapshot,json=downloadsFixedSnapshot,proto3" json:"downloadsFixedSnapshot,omitempty"`
+	// TransitionedAt records when the build service canceled the run, failed it,
+	// or found its worker lost. It is unset while none of these has happened.
+	TransitionedAt *timestamppb.Timestamp `protobuf:"bytes,36,opt,name=transitioned_at,json=transitionedAt,proto3" json:"transitionedAt,omitempty"`
 }
 
 func (x *BuildRunRecord) Reset() {
@@ -2192,6 +2197,13 @@ func (x *BuildRunRecord) GetDownloadsFixedSnapshot() bool {
 		return x.DownloadsFixedSnapshot
 	}
 	return false
+}
+
+func (x *BuildRunRecord) GetTransitionedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TransitionedAt
+	}
+	return nil
 }
 
 // PlanBuildRequest freezes a pinned build plan for a saved SkiffOSWorkspace
@@ -4357,6 +4369,7 @@ func (m *BuildRunRecord) CloneVT() *BuildRunRecord {
 	r.HandoffOutputs = protobuf_go_lite.CloneVTSlice(m.HandoffOutputs)
 	r.RequiredImages = protobuf_go_lite.CloneVTSlice(m.RequiredImages)
 	r.ShowInfoPins = protobuf_go_lite.CloneVTValue(m.ShowInfoPins)
+	r.TransitionedAt = protobuf_go_lite.CloneVTValue(m.TransitionedAt)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5888,6 +5901,9 @@ func (this *BuildRunRecord) EqualVT(that *BuildRunRecord) bool {
 		return false
 	}
 	if this.DownloadsFixedSnapshot != that.DownloadsFixedSnapshot {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.TransitionedAt, that.TransitionedAt) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9578,6 +9594,11 @@ func (x *BuildRunRecord) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("downloadsFixedSnapshot")
 		s.WriteBool(x.DownloadsFixedSnapshot)
 	}
+	if x.TransitionedAt != nil || s.HasField("transitionedAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("transitionedAt")
+		x.TransitionedAt.MarshalProtoJSON(s.WithField("transitionedAt"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -9765,6 +9786,13 @@ func (x *BuildRunRecord) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "downloads_fixed_snapshot", "downloadsFixedSnapshot":
 			s.AddField("downloads_fixed_snapshot")
 			x.DownloadsFixedSnapshot = s.ReadBool()
+		case "transitioned_at", "transitionedAt":
+			if s.ReadNil() {
+				x.TransitionedAt = nil
+				return
+			}
+			x.TransitionedAt = &timestamppb.Timestamp{}
+			x.TransitionedAt.UnmarshalProtoJSON(s.WithField("transitioned_at", true))
 		}
 	})
 }
@@ -13579,6 +13607,18 @@ func (m *BuildRunRecord) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.TransitionedAt != nil {
+		size, err := m.TransitionedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2
+		i--
+		dAtA[i] = 0xa2
+	}
 	if m.DownloadsFixedSnapshot {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.DownloadsFixedSnapshot)
 		i--
@@ -16016,6 +16056,10 @@ func (m *BuildRunRecord) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(2, m.DownloadsCacheKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(2, m.DownloadsFrozenRef)
 	n += protobuf_go_lite.SizeBoolNonZero(2, m.DownloadsFixedSnapshot)
+	if m.TransitionedAt != nil {
+		l = m.TransitionedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -17765,6 +17809,10 @@ func (x *BuildRunRecord) MarshalProtoText() string {
 	if x.DownloadsFixedSnapshot != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "downloads_fixed_snapshot")
 		protobuf_go_lite.TextWriteBool(&sb, x.DownloadsFixedSnapshot)
+	}
+	if x.TransitionedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transitioned_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.TransitionedAt)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -21635,6 +21683,21 @@ func (m *BuildRunRecord) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.DownloadsFixedSnapshot = bool(v)
+		case 36:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TransitionedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.TransitionedAt == nil {
+				m.TransitionedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.TransitionedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

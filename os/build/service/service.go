@@ -397,8 +397,9 @@ func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest
 
 	// Re-validate the approved Device and local sandbox consent before running.
 	if _, err := os_space.ValidateApprovedDevice(ctx, s.parentWS, run.device.DeviceKey, s.consent, s.parentSpaceID, s.hostPeerID()); err != nil {
-		s.persistRunFailure(run, err.Error())
-		s.publishDenied(run, err.Error(), "device_or_consent")
+		deniedAt := s.nowFn()
+		s.persistRunFailure(run, err.Error(), deniedAt)
+		s.publishDenied(run, err.Error(), "device_or_consent", deniedAt)
 		run.releaseRunSpace()
 		return nil, err
 	}
@@ -410,10 +411,11 @@ func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest
 			s.finalizePreStartCancel(ctx, run, reason)
 			return nil, errors.Wrap(os_build.ErrBuildCanceled, reason)
 		}
+		failedAt := s.nowFn()
 		if !errors.Is(err, ErrPlanStale) {
-			s.publishFailed(run, err.Error(), nil)
+			s.publishFailed(run, err.Error(), nil, failedAt)
 		}
-		s.persistRunFailure(run, err.Error())
+		s.persistRunFailure(run, err.Error(), failedAt)
 		run.releaseRunSpace()
 		return nil, err
 	}
@@ -432,19 +434,22 @@ func (s *Service) startBuildAsWriter(ctx context.Context, req *StartBuildRequest
 			s.finalizePreStartCancel(ctx, run, reason)
 			return nil, errors.Wrap(os_build.ErrBuildCanceled, reason)
 		}
+		failedAt := s.nowFn()
 		if submitSnap == nil || !isTerminalRawPhase(submitSnap.Phase) {
-			s.publishFailed(run, err.Error(), nil)
+			s.publishFailed(run, err.Error(), nil, failedAt)
 		} else {
+			submitSnap.TransitionedAt = failedAt
 			proj := runSnapshotToProto(run.plan, submitSnap, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), ts)
 			run.publish(proj, submitSnap)
 		}
-		s.persistRunFailure(run, err.Error())
+		s.persistRunFailure(run, err.Error(), failedAt)
 		run.releaseRunSpace()
 		return nil, err
 	}
 	if submitSnap.Phase == os_build.PhaseSucceeded {
-		s.publishFailed(run, "submission cannot report terminal success", nil)
-		s.persistRunFailure(run, "submission cannot report terminal success")
+		failedAt := s.nowFn()
+		s.publishFailed(run, "submission cannot report terminal success", nil, failedAt)
+		s.persistRunFailure(run, "submission cannot report terminal success", failedAt)
 		run.releaseRunSpace()
 		return nil, errors.Wrap(os_build.ErrBuildFailed, "submission cannot report terminal success")
 	}
@@ -546,13 +551,14 @@ func (s *Service) CancelBuildRun(ctx context.Context, req *CancelBuildRunRequest
 		WorkspaceRevision: run.plan.WorkspaceRevision,
 		Phase:             os_build.PhaseCanceled,
 		FailureReason:     cancelReason,
+		TransitionedAt:    ts,
 	}
 	canceledProto := runSnapshotToProto(run.plan, canceledRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), ts)
 	outcome, cur := run.requestCancelAtomic(canceledProto, canceledRaw, cancelReason)
 	switch outcome {
 	case cancelClaimedPlanned:
 		if rs := run.getRunSpace(); rs != nil && rs.Child != nil {
-			_ = persistBuildRunCanceled(ctx, rs.Child.Engine, run.runID, s.parentSpaceID, cancelReason)
+			_ = persistBuildRunCanceled(ctx, rs.Child.Engine, run.runID, s.parentSpaceID, cancelReason, ts)
 		}
 		run.releaseRunSpace()
 		s.markOperationCanceled(run.runID, cancelReason)
@@ -1125,6 +1131,7 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 		// Wait for either the next World commit or unexpected Worker loss.
 		if _, err := run.runner.WaitSeqnoOrWorkerLost(ctx, seqno+1); err != nil {
 			if errors.Is(err, os_build.ErrWorkerLost) {
+				lostAt := s.nowFn()
 				lostRaw := &os_build.RunSnapshot{
 					RunID:             run.plan.RunID,
 					JobKey:            run.plan.JobKey,
@@ -1134,6 +1141,7 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 					Phase:             os_build.PhaseWorkerLost,
 					FailureReason:     os_build.ErrWorkerLost.Error(),
 					Tasks:             rawSnap.Tasks,
+					TransitionedAt:    lostAt,
 				}
 				lostProto := runSnapshotToProto(
 					run.plan,
@@ -1143,10 +1151,10 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 					run.clusterKey,
 					run.promoteTargets,
 					run.promotedList(),
-					s.nowFn(),
+					lostAt,
 				)
 				run.publish(lostProto, lostRaw)
-				s.persistRunFailure(run, os_build.ErrWorkerLost.Error())
+				s.persistRunFailure(run, os_build.ErrWorkerLost.Error(), lostAt)
 			}
 			run.releaseRunSpace()
 			return
@@ -1229,8 +1237,9 @@ func (s *Service) handleMonitorPostBuildError(
 	}
 	persistCtx, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancelPersist()
-	_ = persistBuildRunFailed(persistCtx, childEngine, run.runID, s.parentSpaceID, reason)
-	s.publishFailed(run, reason, rawSnap.Tasks)
+	failedAt := s.nowFn()
+	_ = persistBuildRunFailed(persistCtx, childEngine, run.runID, s.parentSpaceID, reason, failedAt)
+	s.publishFailed(run, reason, rawSnap.Tasks, failedAt)
 	run.releaseRunSpace()
 }
 
@@ -1294,6 +1303,7 @@ func (s *Service) watchReconnectedRun(
 				WorkspaceRevision: plan.WorkspaceRevision,
 				Phase:             os_build.PhaseCanceled,
 				FailureReason:     reason,
+				TransitionedAt:    os_build.LatestTime(latestRec.GetTransitionedAt().AsTime()),
 			}
 			proj := runSnapshotToProto(
 				plan,
@@ -1325,6 +1335,7 @@ func (s *Service) watchReconnectedRun(
 					WorkspaceRevision: plan.WorkspaceRevision,
 					Phase:             os_build.PhaseFailed,
 					FailureReason:     reason,
+					TransitionedAt:    os_build.LatestTime(latestRec.GetTransitionedAt().AsTime()),
 				}
 				proj := runSnapshotToProto(
 					plan,
@@ -1351,6 +1362,7 @@ func (s *Service) watchReconnectedRun(
 			s.isDeviceOwnedByHost(ctx, latestRec.GetDeviceKey(), devicePeerCache) &&
 			!runActive {
 			rawSnap.Phase = os_build.PhaseWorkerLost
+			rawSnap.TransitionedAt = s.recordReconnectWorkerLost(ctx, child.Engine, latestRec)
 			rawSnap.OutputsVerified = false
 			if strings.TrimSpace(rawSnap.FailureReason) == "" {
 				rawSnap.FailureReason = "host restarted before build completed; ephemeral run worker was lost"
@@ -1388,6 +1400,28 @@ func (s *Service) watchReconnectedRun(
 			return err
 		}
 	}
+}
+
+// recordReconnectWorkerLost returns when this host found the run of rec lost. A
+// caller with writer authority records the first such time in the child Space, so
+// later reconnects repeat it. Any other caller gets the recorded or current time.
+func (s *Service) recordReconnectWorkerLost(ctx context.Context, childEngine world.Engine, rec *BuildRunRecord) time.Time {
+	// Reuse the recorded time, and leave the child Space alone for a reader.
+	if recorded := os_build.LatestTime(rec.GetTransitionedAt().AsTime()); !recorded.IsZero() {
+		return recorded
+	}
+	lostAt := s.nowFn()
+	if s.requireWriter(ctx) != nil {
+		return lostAt
+	}
+
+	// Record the loss, reporting the current time when the write fails.
+	recorded, err := persistBuildRunWorkerLost(ctx, childEngine, rec.GetRunId(), s.parentSpaceID, lostAt)
+	if err != nil {
+		s.le.WithError(err).Warn("record lost build worker")
+		return lostAt
+	}
+	return recorded
 }
 
 // resolveChildWorldAndPlan returns the child WorldState, Plan, and persisted
@@ -1458,7 +1492,8 @@ func (s *Service) cancelReconnectedRun(
 		return nil, err
 	}
 	if !exists {
-		if perr := persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, cancelReason); perr != nil {
+		canceledAt := s.nowFn()
+		if perr := persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, cancelReason, canceledAt); perr != nil {
 			return nil, perr
 		}
 		s.markOperationCanceled(plan.RunID, cancelReason)
@@ -1470,6 +1505,7 @@ func (s *Service) cancelReconnectedRun(
 			WorkspaceRevision: plan.WorkspaceRevision,
 			Phase:             os_build.PhaseCanceled,
 			FailureReason:     cancelReason,
+			TransitionedAt:    canceledAt,
 		}
 		proj := runSnapshotToProto(plan, canceledRaw, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 		return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
@@ -1490,6 +1526,7 @@ func (s *Service) cancelReconnectedRun(
 			WorkspaceRevision: plan.WorkspaceRevision,
 			Phase:             os_build.PhaseCanceled,
 			FailureReason:     reason,
+			TransitionedAt:    os_build.LatestTime(rec.GetTransitionedAt().AsTime()),
 		}
 		proj := runSnapshotToProto(plan, canceledRaw, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 		return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
@@ -1503,6 +1540,7 @@ func (s *Service) cancelReconnectedRun(
 			WorkspaceRevision: plan.WorkspaceRevision,
 			Phase:             os_build.PhaseFailed,
 			FailureReason:     rec.GetFailureReason(),
+			TransitionedAt:    os_build.LatestTime(rec.GetTransitionedAt().AsTime()),
 		}
 		proj := runSnapshotToProto(plan, failRaw, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 		return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
@@ -1545,15 +1583,17 @@ func (s *Service) cancelReconnectedRun(
 		rawSnap.FailureReason = cancelReason
 	}
 	if rawSnap.Phase == os_build.PhaseCanceled {
-		_ = persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, rawSnap.FailureReason)
+		rawSnap.TransitionedAt = s.nowFn()
+		_ = persistBuildRunCanceled(ctx, child.Engine, plan.RunID, s.parentSpaceID, rawSnap.FailureReason, rawSnap.TransitionedAt)
 		s.markOperationCanceled(plan.RunID, rawSnap.FailureReason)
 	}
 	proj := runSnapshotToProto(plan, rawSnap, rec.GetDeviceKey(), rec.GetWorkerKey(), rec.GetClusterKey(), rec.GetPromoteTargets(), nil, s.nowFn())
 	return &CancelBuildRunResponse{Snapshot: proj.CloneVT()}, nil
 }
 
-// publishDenied updates run to RUN_PHASE_ACCESS_DENIED and wakes watchers.
-func (s *Service) publishDenied(run *managedRun, reason, subject string) {
+// publishDenied updates run to RUN_PHASE_ACCESS_DENIED at deniedAt and wakes watchers.
+func (s *Service) publishDenied(run *managedRun, reason, subject string, deniedAt time.Time) {
+	// Publish the refusal with its typed evidence.
 	raw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,
 		JobKey:            run.plan.JobKey,
@@ -1562,8 +1602,9 @@ func (s *Service) publishDenied(run *managedRun, reason, subject string) {
 		WorkspaceRevision: run.plan.WorkspaceRevision,
 		Phase:             os_build.PhaseAccessDenied,
 		FailureReason:     reason,
+		TransitionedAt:    deniedAt,
 	}
-	proj := runSnapshotToProto(run.plan, raw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
+	proj := runSnapshotToProto(run.plan, raw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), deniedAt)
 	proj.Outcome = &BuildRunSnapshot_AccessDenied{
 		AccessDenied: &RunOutcomeAccessDenied{Reason: reason, DeniedSubject: subject},
 	}
@@ -1790,11 +1831,14 @@ func (r *managedRun) releaseRunSpace() {
 // CancelBuildRun arrived during StartBuild before submission, then disposes the worker mount.
 func (s *Service) finalizePreStartCancel(_ context.Context, run *managedRun, reason string) {
 	// Persist cancellation in the disposable child Space using a bounded context before disposal.
+	canceledAt := s.nowFn()
 	if rs := run.getRunSpace(); rs != nil && rs.Child != nil && rs.Child.Engine != nil {
 		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason, canceledAt)
 		cancel()
 	}
+
+	// Publish the terminal CANCELED snapshot, dispose the child, and sync the parent BuildOperation.
 	canceledRaw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,
 		JobKey:            run.plan.JobKey,
@@ -1803,6 +1847,7 @@ func (s *Service) finalizePreStartCancel(_ context.Context, run *managedRun, rea
 		WorkspaceRevision: run.plan.WorkspaceRevision,
 		Phase:             os_build.PhaseCanceled,
 		FailureReason:     reason,
+		TransitionedAt:    canceledAt,
 	}
 	canceledProto := runSnapshotToProto(
 		run.plan,
@@ -1812,7 +1857,7 @@ func (s *Service) finalizePreStartCancel(_ context.Context, run *managedRun, rea
 		run.clusterKey,
 		run.promoteTargets,
 		run.promotedList(),
-		s.nowFn(),
+		canceledAt,
 	)
 	run.publish(canceledProto, canceledRaw)
 	run.releaseRunSpace()
@@ -1906,8 +1951,9 @@ func (r *managedRun) publish(protoSnap *BuildRunSnapshot, rawSnap *os_build.RunS
 	})
 }
 
-// publishFailed updates run to RUN_PHASE_FAILED and wakes watchers.
-func (s *Service) publishFailed(run *managedRun, reason string, tasks map[string]*os_build.TaskSnapshot) {
+// publishFailed updates run to RUN_PHASE_FAILED at failedAt and wakes watchers.
+func (s *Service) publishFailed(run *managedRun, reason string, tasks map[string]*os_build.TaskSnapshot, failedAt time.Time) {
+	// Publish the failure with the tasks observed so far.
 	failRaw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,
 		JobKey:            run.plan.JobKey,
@@ -1918,14 +1964,15 @@ func (s *Service) publishFailed(run *managedRun, reason string, tasks map[string
 		FailureReason:     reason,
 		OutputsVerified:   false,
 		Tasks:             tasks,
+		TransitionedAt:    failedAt,
 	}
-	proj := runSnapshotToProto(run.plan, failRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
+	proj := runSnapshotToProto(run.plan, failRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), failedAt)
 	run.publish(proj, failRaw)
 }
 
-// persistRunFailure records a terminal service-level failure into the run's
-// child Space BuildRunRecord using a bounded background context before disposal.
-func (s *Service) persistRunFailure(run *managedRun, reason string) {
+// persistRunFailure records a terminal service-level failure at failedAt into the
+// run's child Space BuildRunRecord using a bounded background context before disposal.
+func (s *Service) persistRunFailure(run *managedRun, reason string, failedAt time.Time) {
 	// Persist terminal failure into the disposable child Space before mount disposal.
 	rs := run.getRunSpace()
 	if rs == nil || rs.Child == nil || rs.Child.Engine == nil {
@@ -1933,7 +1980,7 @@ func (s *Service) persistRunFailure(run *managedRun, reason string) {
 	}
 	persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = persistBuildRunFailed(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+	_ = persistBuildRunFailed(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason, failedAt)
 }
 
 // finalizeActiveCancel persists and publishes RUN_PHASE_CANCELED (never
@@ -1949,6 +1996,7 @@ func (s *Service) finalizeActiveCancel(
 	if drainedSnap != nil {
 		tasks = drainedSnap.Tasks
 	}
+	canceledAt := s.nowFn()
 	canceledRaw := &os_build.RunSnapshot{
 		RunID:             run.plan.RunID,
 		JobKey:            run.plan.JobKey,
@@ -1959,10 +2007,11 @@ func (s *Service) finalizeActiveCancel(
 		FailureReason:     reason,
 		OutputsVerified:   false,
 		Tasks:             tasks,
+		TransitionedAt:    canceledAt,
 	}
 	if rs := run.getRunSpace(); rs != nil && rs.Child != nil && rs.Child.Engine != nil {
 		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason)
+		_ = persistBuildRunCanceled(persistCtx, rs.Child.Engine, run.runID, s.parentSpaceID, reason, canceledAt)
 		if rs.Child.WorldState != nil {
 			s.recordCompletedCanceledPackages(persistCtx, rs.Child.WorldState, run, canceledRaw)
 		}
@@ -1970,7 +2019,7 @@ func (s *Service) finalizeActiveCancel(
 	}
 
 	// Publish the terminal CANCELED snapshot, dispose the child worker, and sync parent BuildOperation.
-	proj := runSnapshotToProto(run.plan, canceledRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
+	proj := runSnapshotToProto(run.plan, canceledRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), canceledAt)
 	run.publish(proj, canceledRaw)
 	run.releaseRunSpace()
 	s.markOperationCanceled(run.runID, reason)

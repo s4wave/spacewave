@@ -93,6 +93,9 @@ type RunSnapshot struct {
 	FinishedAt time.Time
 	// UpdatedAt is the latest durable event timestamp observed on this run.
 	UpdatedAt time.Time
+	// TransitionedAt is when the build service canceled, failed or refused the
+	// run or found its worker lost, which the Forge ledger does not record.
+	TransitionedAt time.Time
 }
 
 // InspectRun reconstructs the complete RunSnapshot of plan from the child Space
@@ -120,12 +123,8 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 	if err != nil {
 		return nil, errors.Wrapf(err, "lookup forge job %q", plan.JobKey)
 	}
-	if ts := job.GetTimestamp(); ts != nil {
-		if started := ts.AsTime(); !started.IsZero() {
-			snap.StartedAt = started
-			snap.UpdatedAt = latestTime(snap.UpdatedAt, started)
-		}
-	}
+	snap.StartedAt = LatestTime(job.GetTimestamp().AsTime())
+	snap.UpdatedAt = snap.StartedAt
 
 	// Inspect every Task declared in the Plan along with cache links, passes, logs, and outputs.
 	allTasksComplete := true
@@ -140,8 +139,8 @@ func InspectRun(ctx context.Context, ws world.WorldState, plan *Plan) (*RunSnaps
 			return nil, err
 		}
 		snap.Tasks[name] = tsSnap
-		snap.UpdatedAt = latestTime(snap.UpdatedAt, tsSnap.StartedAt, tsSnap.LastLogAt, tsSnap.FinishedAt)
-		latestTaskFinish = latestTime(latestTaskFinish, tsSnap.FinishedAt)
+		snap.UpdatedAt = LatestTime(snap.UpdatedAt, tsSnap.StartedAt, tsSnap.LastLogAt, tsSnap.FinishedAt)
+		latestTaskFinish = LatestTime(latestTaskFinish, tsSnap.FinishedAt)
 		if !tsSnap.Complete {
 			allTasksComplete = false
 		}
@@ -278,12 +277,8 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 	// pkg.log, assemble.log) while keeping partial output_trees strictly private.
 	slices.Sort(passKeys)
 	var logs []string
-	var startedAt, lastLogAt, latestExecAt time.Time
-	if ts := task.GetTimestamp(); ts != nil {
-		if created := ts.AsTime(); !created.IsZero() {
-			startedAt = created
-		}
-	}
+	var lastLogAt, latestExecAt time.Time
+	startedAt := LatestTime(task.GetTimestamp().AsTime())
 	treeSet := make(map[string]struct{}, len(step.OutputTrees))
 	for _, treeName := range step.OutputTrees {
 		treeSet[treeName] = struct{}{}
@@ -301,19 +296,15 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 			if err != nil || execBody == nil {
 				continue
 			}
-			if ts := execBody.GetTimestamp(); ts != nil {
-				if execAt := ts.AsTime(); !execAt.IsZero() {
-					if startedAt.IsZero() || execAt.Before(startedAt) {
-						startedAt = execAt
-					}
-					latestExecAt = latestTime(latestExecAt, execAt)
+			if execAt := LatestTime(execBody.GetTimestamp().AsTime()); !execAt.IsZero() {
+				if startedAt.IsZero() || execAt.Before(startedAt) {
+					startedAt = execAt
 				}
+				latestExecAt = LatestTime(latestExecAt, execAt)
 			}
 			for _, entry := range execBody.GetLogEntries() {
 				logs = append(logs, entry.GetLevel()+": "+entry.GetMessage())
-				if ts := entry.GetTimestamp(); ts != nil {
-					lastLogAt = latestTime(lastLogAt, ts.AsTime())
-				}
+				lastLogAt = LatestTime(lastLogAt, entry.GetTimestamp().AsTime())
 			}
 			for _, v := range execBody.GetValueSet().GetOutputs() {
 				if _, isTree := treeSet[v.GetName()]; isTree {
@@ -351,7 +342,7 @@ func inspectTask(ctx context.Context, ws world.WorldState, step *StepPlan) (*Tas
 	res := task.GetResult()
 	var finishedAt time.Time
 	if task.IsComplete() {
-		finishedAt = latestTime(lastLogAt, latestExecAt, startedAt)
+		finishedAt = LatestTime(lastLogAt, latestExecAt, startedAt)
 	}
 	return &TaskSnapshot{
 		Name:           step.Name,
@@ -439,13 +430,22 @@ func artifactKey(stepName, treeName string) string {
 	return stepName + "/" + treeName
 }
 
-// latestTime returns the maximum non-zero timestamp in values, or the zero time.
-func latestTime(values ...time.Time) time.Time {
-	var latest time.Time
+// LatestTime returns the latest recorded time in values, or the zero time when
+// none is recorded. A nil or empty protobuf Timestamp converts to the Unix
+// epoch, so a time at or before the epoch counts as not recorded.
+func LatestTime(values ...time.Time) time.Time {
+	// Start at the epoch so only recorded times replace it.
+	epoch := time.Unix(0, 0)
+	latest := epoch
 	for _, v := range values {
-		if !v.IsZero() && v.After(latest) {
+		if v.After(latest) {
 			latest = v
 		}
+	}
+
+	// Report the zero time when no value was recorded.
+	if latest.Equal(epoch) {
+		return time.Time{}
 	}
 	return latest
 }

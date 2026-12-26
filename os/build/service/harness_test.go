@@ -213,6 +213,17 @@ type serviceHarness struct {
 	runtime      *scriptedRuntime
 	policy       *atomic.Pointer[device_policy.DevicePolicy]
 	consent      *forge_sandbox.DevicePolicyGate
+	clock        *atomic.Pointer[time.Time]
+}
+
+// now returns the time every OSBuildService of this harness observes.
+func (h *serviceHarness) now() time.Time {
+	return *h.clock.Load()
+}
+
+// setNow moves the clock every OSBuildService of this harness observes to now.
+func (h *serviceHarness) setNow(now time.Time) {
+	h.clock.Store(&now)
 }
 
 // newServiceHarness starts a real Spacewave testbed with provider_local,
@@ -294,6 +305,11 @@ func newServiceHarness(
 		true,
 	)
 
+	// Start the service clock at a fixed time tests can move with setNow.
+	var clock atomic.Pointer[time.Time]
+	startedAt := time.Unix(1700000100, 0).UTC()
+	clock.Store(&startedAt)
+
 	// Register OSBuildService via resource_space.RegisterSpaceServiceRegistrar.
 	if runtime == nil {
 		runtime = newScriptedRuntime(defaultWholeScriptedHandler)
@@ -304,7 +320,7 @@ func newServiceHarness(
 			Consent:               consent,
 			DefaultBuildEnvDigest: "env-digest-test-v1",
 			ToolRoot:              toolRoot,
-			Now:                   func() time.Time { return time.Unix(1700000100, 0).UTC() },
+			Now:                   func() time.Time { return *clock.Load() },
 			ShowInfoEvaluatorFactory: func(_ *resource_space.SpaceResource) os_build_service.ShowInfoEvaluator {
 				return showInfoEval
 			},
@@ -333,6 +349,7 @@ func newServiceHarness(
 		runtime:      runtime,
 		policy:       &policyPtr,
 		consent:      consent,
+		clock:        &clock,
 	}
 }
 

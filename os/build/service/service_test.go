@@ -463,7 +463,10 @@ func TestCancelBuildRunDrainsActiveForgeJob(t *testing.T) {
 		t.Fatal("timed out waiting for Forge sandbox Task to start")
 	}
 
-	// Cancel the live Forge Job and confirm terminal RUN_PHASE_CANCELED.
+	// Cancel the live Forge Job long after its last task event and confirm
+	// terminal RUN_PHASE_CANCELED.
+	canceledAt := time.Now().UTC().Truncate(time.Second).Add(2 * time.Hour)
+	h.setNow(canceledAt)
 	cancelResp, err := h.client.CancelBuildRun(h.ctx, &os_build_service.CancelBuildRunRequest{
 		RunId:  planResp.GetSnapshot().GetRunId(),
 		Reason: "operator canceled test",
@@ -476,6 +479,24 @@ func TestCancelBuildRunDrainsActiveForgeJob(t *testing.T) {
 	}
 	if cancelResp.GetSnapshot().GetCanceled() == nil {
 		t.Fatalf("expected RunOutcomeCanceled oneof")
+	}
+	if len(cancelResp.GetSnapshot().GetTasks()) == 0 {
+		t.Fatal("expected the canceled snapshot to keep its older tasks")
+	}
+	if got := cancelResp.GetSnapshot().GetUpdatedAt().AsTime(); !got.Equal(canceledAt) {
+		t.Fatalf("canceled UpdatedAt = %v, want cancellation time %v", got, canceledAt)
+	}
+
+	// Reconnect later from a fresh Service and require the same cancellation time.
+	h.setNow(canceledAt.Add(3 * time.Hour))
+	watchCtx, cancelWatch := context.WithTimeout(h.ctx, 10*time.Second)
+	defer cancelWatch()
+	reconn := drainWatchToTerminal(t, watchCtx, newFreshSpaceClient(h), &os_build_service.WatchBuildRunRequest{
+		RunId:        planResp.GetSnapshot().GetRunId(),
+		ChildSpaceId: planResp.GetSnapshot().GetChildSpaceId(),
+	})
+	if got := reconn.GetUpdatedAt().AsTime(); !got.Equal(canceledAt) {
+		t.Fatalf("reconnected canceled UpdatedAt = %v, want %v", got, canceledAt)
 	}
 }
 

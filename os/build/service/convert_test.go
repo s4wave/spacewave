@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	os_build "github.com/s4wave/spacewave/os/build"
 )
 
@@ -208,5 +209,38 @@ func TestBoundSnapshotTaskLogsTruncatesOnRuneBoundary(t *testing.T) {
 				t.Fatalf("rune %q pad %d: truncated to %d bytes", r, pad, n)
 			}
 		}
+	}
+}
+
+// TestDeriveSnapshotUpdatedAtTransitionAndUnsetTimes verifies that a recorded
+// service transition is newer than older task events, and that empty protobuf
+// timestamps never count as events.
+func TestDeriveSnapshotUpdatedAtTransitionAndUnsetTimes(t *testing.T) {
+	// Require the transition time over older task logs for each service transition.
+	lastLog := time.Date(2026, 12, 26, 1, 0, 0, 0, time.UTC)
+	transition := lastLog.Add(40 * time.Minute)
+	tasks := map[string]*os_build.TaskSnapshot{"compile": {Name: "compile", StartedAt: lastLog.Add(-time.Minute), LastLogAt: lastLog}}
+	for _, phase := range []os_build.RunPhase{os_build.PhaseCanceled, os_build.PhaseFailed, os_build.PhaseWorkerLost} {
+		snap := &os_build.RunSnapshot{Phase: phase, Tasks: tasks, TransitionedAt: transition}
+		if got := deriveSnapshotUpdatedAt(nil, snap, transition.Add(time.Hour)); !got.Equal(transition) {
+			t.Fatalf("%s UpdatedAt = %v, want transition %v", phase, got, transition)
+		}
+	}
+
+	// Require nil and empty timestamps to read as unset.
+	var missing *timestamp.Timestamp
+	unset := (&timestamp.Timestamp{}).AsTime()
+	if got := os_build.LatestTime(missing.AsTime(), unset, time.Time{}); !got.IsZero() {
+		t.Fatalf("LatestTime of unset timestamps = %v, want zero", got)
+	}
+
+	// Require epoch values on the snapshot and plan to reach the fallback.
+	plan := &os_build.Plan{CreatedAt: unset}
+	snap := &os_build.RunSnapshot{
+		StartedAt: unset, UpdatedAt: unset, FinishedAt: unset, TransitionedAt: unset,
+		Tasks: map[string]*os_build.TaskSnapshot{"compile": {StartedAt: unset, LastLogAt: unset}},
+	}
+	if got := deriveSnapshotUpdatedAt(plan, snap, transition); !got.Equal(transition) {
+		t.Fatalf("UpdatedAt from epoch timestamps = %v, want fallback %v", got, transition)
 	}
 }

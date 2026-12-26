@@ -367,7 +367,9 @@ message BuildRunSnapshot {
   repeated ArtifactTreeManifest artifacts = 17;
   // RequiredOutputs lists relative paths required inside the primary output tree.
   repeated string required_outputs = 18;
-  // UpdatedAt records when this snapshot was produced.
+  // UpdatedAt records the latest durable event of this run: its creation, a
+  // task start, finish or log line, or the recorded cancellation, failure or
+  // worker loss. Reading the run again does not change it.
   .google.protobuf.Timestamp updated_at = 19;
 
   // Outcome holds typed terminal or refusal evidence matching Phase.
@@ -531,6 +533,9 @@ message BuildRunRecord {
   string downloads_frozen_ref = 34;
   // DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
   bool downloads_fixed_snapshot = 35;
+  // TransitionedAt records when the build service canceled the run, failed it,
+  // or found its worker lost. It is unset while none of these has happened.
+  .google.protobuf.Timestamp transitioned_at = 36;
 }
 
 // PlanBuildRequest freezes a pinned build plan for a saved SkiffOSWorkspace

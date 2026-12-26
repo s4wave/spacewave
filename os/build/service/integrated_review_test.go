@@ -154,8 +154,12 @@ func TestB2FailedAndInterruptedHandoffFailClosedOnReconnect(t *testing.T) {
 	}
 
 	t.Run("failed_handoff_reconnect_refuses_success_and_promote", func(t *testing.T) {
-		// Board build succeeds, then system-sources handoff fails due to missing s4fs.
+		// Board build succeeds, then system-sources handoff fails due to missing
+		// s4fs. The board build moves the service clock past its own task events.
+		var h *serviceHarness
+		failedAt := time.Now().UTC().Truncate(time.Second).Add(2 * time.Hour)
 		rt := newScriptedRuntime(func(ctx context.Context, req *forge_sandbox.StartRequest, inMounts map[string]string, outDir string) (int, string, error) {
+			h.setNow(failedAt)
 			if debsDir, ok := inMounts["/tmp/in/debs"]; ok {
 				return stageDebianDebsInSandbox(debsDir, outDir)
 			}
@@ -168,7 +172,8 @@ func TestB2FailedAndInterruptedHandoffFailClosedOnReconnect(t *testing.T) {
 				includeExt4:   true,
 			})(ctx, req, inMounts, outDir)
 		})
-		h, client := newGuardedSpacewaveOSHarness(t, rt)
+		var client os_build_service.SRPCOSBuildServiceClient
+		h, client = newGuardedSpacewaveOSHarness(t, rt)
 		planResp := planSpacewaveOSRun(t, h, client, "os/workspace/b2-failed", "os/artifacts/b2-failed")
 		if _, err := client.StartBuild(h.ctx, &os_build_service.StartBuildRequest{
 			RunId:      planResp.GetSnapshot().GetRunId(),
@@ -184,8 +189,15 @@ func TestB2FailedAndInterruptedHandoffFailClosedOnReconnect(t *testing.T) {
 		if liveFinal.GetPhase() != os_build_service.RunPhase_RUN_PHASE_FAILED {
 			t.Fatalf("expected live RUN_PHASE_FAILED, got %s", liveFinal.GetPhase())
 		}
+		if len(liveFinal.GetTasks()) == 0 {
+			t.Fatal("expected the failed snapshot to keep its older tasks")
+		}
+		if got := liveFinal.GetUpdatedAt().AsTime(); !got.Equal(failedAt) {
+			t.Fatalf("failed UpdatedAt = %v, want failure time %v", got, failedAt)
+		}
 
 		// Reconnect on a brand-new Service instance: MUST report FAILED, Verified=false, and refuse Promote.
+		h.setNow(failedAt.Add(3 * time.Hour))
 		restarted := newGuardedSourcesClient(t, h, nil)
 		rCtx, cancelR := context.WithTimeout(h.ctx, 10*time.Second)
 		reconn := drainWatchToTerminal(t, rCtx, restarted, &os_build_service.WatchBuildRunRequest{
@@ -195,6 +207,9 @@ func TestB2FailedAndInterruptedHandoffFailClosedOnReconnect(t *testing.T) {
 		cancelR()
 		if reconn.GetPhase() != os_build_service.RunPhase_RUN_PHASE_FAILED || reconn.GetOutputsVerified() {
 			t.Fatalf("post-restart WatchBuildRun must report FAILED (verified=false), got phase=%s verified=%v", reconn.GetPhase(), reconn.GetOutputsVerified())
+		}
+		if got := reconn.GetUpdatedAt().AsTime(); !got.Equal(failedAt) {
+			t.Fatalf("reconnected failed UpdatedAt = %v, want %v", got, failedAt)
 		}
 
 		// Verify post-restart InspectArtifactTree reports Verified=false and PromoteArtifact fails closed.
@@ -697,7 +712,7 @@ func newDirectGuardedService(
 			DefaultBuildEnvDigest: "env-digest-test-v1",
 			ToolRoot:              h.toolRoot,
 			SourcesToolRootGuard:  guard,
-			Now:                   func() time.Time { return time.Unix(1700000100, 0).UTC() },
+			Now:                   h.now,
 		})
 		captured = svc
 		t.Cleanup(svc.Close)

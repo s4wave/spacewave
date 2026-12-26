@@ -288,37 +288,28 @@ func runSnapshotToProto(
 }
 
 // deriveSnapshotUpdatedAt returns the latest durable event timestamp on snap
-// (max of run and task start, finish, and last-log timestamps), falling back to
-// plan.CreatedAt and finally to fallback when no durable timestamp is present.
+// (max of the service transition and the run and task start, finish, and last-log
+// timestamps), falling back to plan.CreatedAt and finally to fallback when no
+// durable timestamp is present.
 func deriveSnapshotUpdatedAt(
 	plan *os_build.Plan,
 	snap *os_build.RunSnapshot,
 	fallback time.Time,
 ) time.Time {
-	// Collect the latest durable run or task timestamp recorded on snap.
+	// Collect the latest durable transition, run or task timestamp recorded on snap.
 	var latest time.Time
-	consider := func(t time.Time) {
-		if !t.IsZero() && t.After(latest) {
-			latest = t
-		}
-	}
 	if snap != nil {
-		consider(snap.UpdatedAt)
-		consider(snap.FinishedAt)
-		consider(snap.StartedAt)
+		latest = os_build.LatestTime(snap.TransitionedAt, snap.UpdatedAt, snap.FinishedAt, snap.StartedAt)
 		for _, ts := range snap.Tasks {
-			if ts == nil {
-				continue
+			if ts != nil {
+				latest = os_build.LatestTime(latest, ts.StartedAt, ts.FinishedAt, ts.LastLogAt)
 			}
-			consider(ts.StartedAt)
-			consider(ts.FinishedAt)
-			consider(ts.LastLogAt)
 		}
 	}
 
 	// Fall back to plan creation time, then caller fallback, when snap has none.
-	if latest.IsZero() && plan != nil && !plan.CreatedAt.IsZero() {
-		latest = plan.CreatedAt
+	if latest.IsZero() && plan != nil {
+		latest = os_build.LatestTime(plan.CreatedAt)
 	}
 	if latest.IsZero() {
 		latest = fallback

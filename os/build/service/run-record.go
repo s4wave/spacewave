@@ -130,13 +130,9 @@ func planFromRunRecord(rec *BuildRunRecord) *os_build.Plan {
 	if len(reqImages) == 0 && len(reqOutputs) > 0 {
 		reqImages = deriveImageRequirements(reqOutputs)
 	}
-	var createdAt time.Time
-	if ts := rec.GetCreatedAt(); ts != nil {
-		createdAt = ts.AsTime()
-	}
 	return &os_build.Plan{
 		RunID:             rec.GetRunId(),
-		CreatedAt:         createdAt,
+		CreatedAt:         os_build.LatestTime(rec.GetCreatedAt().AsTime()),
 		JobKey:            rec.GetJobKey(),
 		Mode:              mode,
 		WorkspaceKey:      rec.GetWorkspaceKey(),
@@ -292,7 +288,7 @@ func loadBuildRunRecord(
 	return rec, nil
 }
 
-// persistBuildRunCanceled records pre-start cancellation inside childEngine's
+// persistBuildRunCanceled records cancellation at canceledAt inside childEngine's
 // BuildRunRecord so post-disposal and post-restart reconnects observe CANCELED.
 func persistBuildRunCanceled(
 	ctx context.Context,
@@ -300,6 +296,7 @@ func persistBuildRunCanceled(
 	runID string,
 	expectedParentSpaceID string,
 	reason string,
+	canceledAt time.Time,
 ) error {
 	// Load and verify ownership before updating the child Space BuildRunRecord.
 	if childEngine == nil {
@@ -310,9 +307,12 @@ func persistBuildRunCanceled(
 	if err != nil {
 		return err
 	}
+
+	// Store the cancellation, its reason and its time inside the child Space World.
 	updated := rec.CloneVT()
 	updated.Canceled = true
 	updated.CancelReason = strings.TrimSpace(reason)
+	updated.TransitionedAt = timestamp.New(canceledAt)
 	return storeBuildRunRecord(ctx, childEngine, updated)
 }
 
@@ -374,11 +374,12 @@ func persistBuildRunHandoff(
 	updated.HandoffCompleted = true
 	updated.Failed = false
 	updated.FailureReason = ""
+	updated.TransitionedAt = nil
 	return storeBuildRunRecord(ctx, childEngine, updated)
 }
 
-// persistBuildRunFailed records a terminal service-level failure (such as
-// system-sources handoff failure, graph audit mismatch, or interruption) inside
+// persistBuildRunFailed records a terminal service-level failure at failedAt (such
+// as system-sources handoff failure, graph audit mismatch, or interruption) inside
 // childEngine's BuildRunRecord so post-restart reconnects fail closed (B2).
 func persistBuildRunFailed(
 	ctx context.Context,
@@ -386,6 +387,7 @@ func persistBuildRunFailed(
 	runID string,
 	expectedParentSpaceID string,
 	reason string,
+	failedAt time.Time,
 ) error {
 	// Load and verify ownership before recording failure; never overwrite Canceled.
 	if childEngine == nil {
@@ -404,7 +406,34 @@ func persistBuildRunFailed(
 	updated := rec.CloneVT()
 	updated.Failed = true
 	updated.FailureReason = strings.TrimSpace(reason)
+	updated.TransitionedAt = timestamp.New(failedAt)
 	return storeBuildRunRecord(ctx, childEngine, updated)
+}
+
+// persistBuildRunWorkerLost records lostAt as the time this host found the run's
+// worker lost and returns the recorded time. The first recorded transition wins,
+// so every later reconnect reports the same time.
+func persistBuildRunWorkerLost(
+	ctx context.Context,
+	childEngine world.Engine,
+	runID string,
+	expectedParentSpaceID string,
+	lostAt time.Time,
+) (time.Time, error) {
+	// Load and verify ownership, keeping a transition that is already recorded.
+	childWS := world.NewEngineWorldState(childEngine, true)
+	rec, err := loadBuildRunRecord(ctx, childWS, runID, expectedParentSpaceID, "")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if recorded := os_build.LatestTime(rec.GetTransitionedAt().AsTime()); !recorded.IsZero() {
+		return recorded, nil
+	}
+
+	// Store the loss time inside the child Space World.
+	updated := rec.CloneVT()
+	updated.TransitionedAt = timestamp.New(lostAt)
+	return lostAt, storeBuildRunRecord(ctx, childEngine, updated)
 }
 
 // persistBuildRunGraphAuditVerified records that BUILD_MODE_GRAPH execution
@@ -448,6 +477,7 @@ func applyPersistedRunRecordState(
 			reason = "canceled"
 		}
 		rawSnap.Phase = os_build.PhaseCanceled
+		rawSnap.TransitionedAt = os_build.LatestTime(rec.GetTransitionedAt().AsTime())
 		rawSnap.OutputsVerified = false
 		rawSnap.FailureReason = reason
 		return
@@ -458,6 +488,7 @@ func applyPersistedRunRecordState(
 			reason = "build failed"
 		}
 		rawSnap.Phase = os_build.PhaseFailed
+		rawSnap.TransitionedAt = os_build.LatestTime(rec.GetTransitionedAt().AsTime())
 		rawSnap.OutputsVerified = false
 		rawSnap.FailureReason = reason
 		return

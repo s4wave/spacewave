@@ -1092,7 +1092,9 @@ export interface BuildRunSnapshot {
    */
   requiredOutputs?: string[]
   /**
-   * UpdatedAt records when this snapshot was produced.
+   * UpdatedAt records the latest durable event of this run: its creation, a
+   * task start, finish or log line, or the recorded cancellation, failure or
+   * worker loss. Reading the run again does not change it.
    */
   updatedAt?: Date
   /**
@@ -1456,6 +1458,11 @@ export interface BuildRunRecord {
    * DownloadsFixedSnapshot is true when this run used an explicit Advanced fixed snapshot.
    */
   downloadsFixedSnapshot?: boolean
+  /**
+   * TransitionedAt records when the build service canceled the run, failed it,
+   * or found its worker lost. It is unset while none of these has happened.
+   */
+  transitionedAt?: Date
 }
 
 export const BuildRunRecord: MessageType<BuildRunRecord> =
@@ -1497,6 +1504,7 @@ export const BuildRunRecord: MessageType<BuildRunRecord> =
       [33, 'downloads_cache_key', 9],
       [34, 'downloads_frozen_ref', 9],
       [35, 'downloads_fixed_snapshot', 8],
+      [36, 'transitioned_at', 11, 0, Timestamp.codec],
     ],
   )
 
