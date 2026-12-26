@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/go-kvfile"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block/bloom"
+	"github.com/s4wave/spacewave/db/packfile/packahead/packtable"
 	"github.com/s4wave/spacewave/db/packfile/writer"
 )
 
@@ -83,7 +84,7 @@ type pack struct {
 	uploaded bool
 	// removed tracks locations freed before upload. They remain readable
 	// until upload and a put can revive them.
-	removed map[keyTail]*list.Element
+	removed map[packtable.Key]*list.Element
 	// removals orders deferred locations for bounded invalidation batches.
 	removals list.List
 	// order links the pack in the rotated queue or the finalized list.
