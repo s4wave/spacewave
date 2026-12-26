@@ -33,7 +33,7 @@ func openCarryLog(t *testing.T, blocks []Block) (*Log, uint64) {
 
 // finalizeOpen rotates the open pack, waits until it is final and returns its
 // sequence number.
-func finalizeOpen(t *testing.T, l *Log) uint64 {
+func finalizeOpen(t testing.TB, l *Log) uint64 {
 	t.Helper()
 	// Rotate the pack and wait until it is final.
 	release, err := l.writeMtx.Lock(t.Context())
