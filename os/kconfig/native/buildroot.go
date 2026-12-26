@@ -616,13 +616,18 @@ func parseAndClampHostGCCVersion(versionOutput string, maxVer int) string {
 	for line := range strings.Lines(versionOutput) {
 		for field := range strings.FieldsSeq(line) {
 			trimmed := strings.Trim(field, "(),;")
-			parts := strings.Split(trimmed, ".")
-			if len(parts) < 3 {
+			majorStr, rest, ok1 := strings.Cut(trimmed, ".")
+			if !ok1 {
 				continue
 			}
-			major, err1 := strconv.Atoi(parts[0])
-			minor, err2 := strconv.Atoi(parts[1])
-			_, err3 := strconv.Atoi(parts[2])
+			minorStr, rest, ok2 := strings.Cut(rest, ".")
+			if !ok2 {
+				continue
+			}
+			patchStr, _, _ := strings.Cut(rest, ".")
+			major, err1 := strconv.Atoi(majorStr)
+			minor, err2 := strconv.Atoi(minorStr)
+			_, err3 := strconv.Atoi(patchStr)
 			if err1 != nil || err2 != nil || err3 != nil || major <= 0 {
 				continue
 			}
