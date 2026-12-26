@@ -88,6 +88,12 @@ type pack struct {
 	removed map[packtable.Key]*list.Element
 	// removals orders deferred locations for bounded invalidation batches.
 	removals list.List
+	// displaced holds the synced copy, in an earlier pack, of each value that
+	// was written here again because a write or sync of that pack failed. The
+	// table locates the value here, so when this pack drops its copy the
+	// value falls back to that one. An earlier pack that loses the copy
+	// removes it from this map. It is nil once the pack is final.
+	displaced map[packtable.Key]packtable.Location
 	// order links the pack in the rotated queue or the finalized list.
 	order *list.Element
 	// pending links this finalized pack in the upload queue, if pending.

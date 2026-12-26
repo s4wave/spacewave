@@ -292,8 +292,11 @@ func (l *Log) unlink(p *pack, index []*kvfile.IndexEntry) error {
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			for _, e := range batch {
 				tail := tailOf(e.GetKey())
-				if loc, ok := l.table.Get(tail); ok && l.packOf(loc) == p {
+				loc, ok := l.table.Get(tail)
+				if ok && l.packOf(loc) == p {
 					l.table.Delete(tail)
+				} else if ok {
+					l.forgetDisplacedLocked(tail, loc, p)
 				}
 			}
 		})

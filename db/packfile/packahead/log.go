@@ -675,8 +675,58 @@ func (l *Log) locatedInLocked(t packtable.Key, p *pack) bool {
 // dropLocationLocked forgets the table's current location for t. The caller
 // holds bcast and fences decoded reads before releasing it.
 func (l *Log) dropLocationLocked(t packtable.Key, loc packtable.Location) {
-	l.packOf(loc).revive(t)
+	p := l.packOf(loc)
+	p.revive(t)
+	delete(p.displaced, t)
 	l.table.Delete(t)
+}
+
+// syncedCopyLocked returns the copy of t to fall back on once its current
+// location loc is replaced: loc itself, or the copy loc displaced when a failed
+// pack never synced loc. It reports false when there is neither. The caller
+// holds bcast.
+func (l *Log) syncedCopyLocked(t packtable.Key, loc packtable.Location) (packtable.Location, bool) {
+	// Prefer the current copy, which is the newer one.
+	p := l.packOf(loc)
+	if p.state == packFinal || loc.End() <= p.synced {
+		return loc, true
+	}
+
+	// Pass on what an unsynced copy displaced.
+	prev, ok := p.displaced[t]
+	return prev, ok
+}
+
+// withdrawLocked drops t's location loc, whose bytes its pack lost, and falls
+// back to the synced copy it displaced, if a pack still holds one. A removal
+// the lost copy deferred passes to that copy. The caller holds bcast and fences
+// decoded reads before releasing it.
+func (l *Log) withdrawLocked(t packtable.Key, loc packtable.Location, stripe block.BlockRemovalStripe) {
+	// Drop the location, keeping what the pack knew of the value.
+	p := l.packOf(loc)
+	prev, ok := p.displaced[t]
+	removed := p.removed[t] != nil
+	l.dropLocationLocked(t, loc)
+	if !ok {
+		return
+	}
+
+	// Remove the earlier copy as Remove would, if the value was removed.
+	if removed {
+		q := l.packOf(prev)
+		if l.releasesNow(q) {
+			return
+		}
+		q.deferRemoval(t, stripe)
+	}
+	l.table.Put(t, prev)
+}
+
+// releasesNow reports whether a removal drops a location in p at once, since
+// another store holds the value: p is uploaded, or a finalized pack of copies.
+// The caller holds bcast.
+func (l *Log) releasesNow(p *pack) bool {
+	return p.uploaded || (l.opts.Copies && p.state == packFinal)
 }
 
 // writeBatch encodes batch at the end of open pack p, writes it, and locates
@@ -727,8 +777,18 @@ func (l *Log) writeBatch(p *pack, batch []Block, replace *pack) (int64, error) {
 				// carry leaves its decoded reads valid (Carry in
 				// PackReadAdmission.tla). Any other replaced copy may have
 				// been the only durable one.
-				if replace == nil || !l.opts.Copies || l.packOf(loc) != replace {
+				carried := l.packOf(loc) == replace
+				if !carried || !l.opts.Copies {
 					block.InvalidateRemovedBlockStripe(e.stripe)
+				}
+
+				// Keep a synced copy to fall back on until this pack is
+				// final. A carry is about to free the pack it moves from.
+				if prev, ok := l.syncedCopyLocked(t, loc); ok && !carried {
+					if p.displaced == nil {
+						p.displaced = make(map[packtable.Key]packtable.Location)
+					}
+					p.displaced[t] = prev
 				}
 				l.dropLocationLocked(t, loc)
 			}
@@ -1058,7 +1118,7 @@ func (l *Log) Remove(key []byte) {
 		// location now. An open pack cannot take the same key twice, so its
 		// removal is deferred.
 		p := l.packOf(loc)
-		if p.uploaded || (l.opts.Copies && p.state == packFinal) {
+		if l.releasesNow(p) {
 			block.InvalidateRemovedBlockStripe(stripe)
 			l.dropLocationLocked(t, loc)
 			return
@@ -1318,7 +1378,7 @@ func (l *Log) finalizeRotated(ctx context.Context, p *pack) error {
 		if !failed && p.bufReaders.Load() == 0 && len(l.bufs) < keptBufs {
 			l.bufs = append(l.bufs, p.buf)
 		}
-		p.buf, p.entries = nil, nil
+		p.buf, p.entries, p.displaced = nil, nil, nil
 		broadcast()
 	})
 	return nil
@@ -1362,16 +1422,37 @@ func (l *Log) forgetDamagedBatches(p *pack, original, kept []entry, end int64) {
 
 // dropDamagedEntriesLocked implements I2: publish the removal generation
 // before readers can observe a dropped location or recovery can truncate it.
+// A dropped value falls back to the synced copy it displaced.
 func (l *Log) dropDamagedEntriesLocked(p *pack, damaged []entry) {
 	var removals block.BlockRemovalBatch
 	for _, e := range damaged {
+		// A value a later pack holds cannot fall back to this copy any more.
 		t := tailOf(e.key)
-		if loc, ok := l.table.Get(t); ok && l.packOf(loc) == p && int64(loc.Offset) == e.off {
+		loc, ok := l.table.Get(t)
+		if !ok {
+			continue
+		}
+		if l.packOf(loc) != p {
+			l.forgetDisplacedLocked(t, loc, p)
+			continue
+		}
+
+		// Withdraw the value from this pack.
+		if int64(loc.Offset) == e.off {
 			removals.Add(e.stripe)
-			l.dropLocationLocked(t, loc)
+			l.withdrawLocked(t, loc, e.stripe)
 		}
 	}
 	removals.Publish()
+}
+
+// forgetDisplacedLocked forgets the copy of t in pack lost that the pack at loc,
+// t's current location, would fall back to. The caller holds bcast.
+func (l *Log) forgetDisplacedLocked(t packtable.Key, loc packtable.Location, lost *pack) {
+	p := l.packOf(loc)
+	if prev, ok := p.displaced[t]; ok && l.packOf(prev) == lost {
+		delete(p.displaced, t)
+	}
 }
 
 // forgetUnsynced withdraws the entries above a failed pack's frozen sync
