@@ -18,10 +18,11 @@ func (c *Cursor) DiscardDetached() map[uint32]*Cursor {
 	if c.pos == c.t.root || len(c.pos.parents) != 0 {
 		return nil
 	}
-	refs := make(map[uint32]*Cursor, len(c.pos.refHandles))
-	for id, ref := range c.pos.refHandles {
+	refs := make(map[uint32]*Cursor, c.pos.refHandles.len())
+	c.pos.refHandles.forEach(func(id uint32, ref *refHandle) bool {
 		refs[id] = newCursor(c.t, ref.target, c.store)
-	}
+		return true
+	})
 	c.clearRefHandles()
 	return refs
 }

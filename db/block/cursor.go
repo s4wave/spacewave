@@ -121,16 +121,16 @@ func (c *Cursor) Detach(keepRefs bool) *Cursor {
 	if c.t != nil {
 		// Attach the detached position to each retained child block.
 		if keepRefs {
-			prevRefs := c.pos.refHandles
-			for _, ref := range prevRefs {
+			c.pos.refHandles.forEach(func(_ uint32, ref *refHandle) bool {
 				if ref.target == nil || ref.src != c.pos {
-					continue
+					return true
 				}
 
 				// Link the retained child to the detached cursor.
 				tc := newCursor(nc.t, ref.target, nc.store)
 				_ = tc.addParent(nc, ref.id)
-			}
+				return true
+			})
 		}
 	}
 
@@ -286,9 +286,7 @@ func (c *Cursor) SetRef(refID uint32, cursor *Cursor) {
 	}
 
 	// Detach the previous target of refID from c.
-	if c.pos.refHandles == nil {
-		c.pos.refHandles = make(map[uint32]*refHandle)
-	} else if r, ok := c.pos.refHandles[refID]; ok && r.target != nil {
+	if r := c.pos.refHandles.get(refID); r != nil && r.target != nil {
 		_ = newCursor(c.t, r.target, c.store).removeParent(c)
 	}
 
@@ -301,7 +299,7 @@ func (c *Cursor) SetRef(refID uint32, cursor *Cursor) {
 
 	// Link the target to c, dropping the reference if linking fails.
 	if cursor.addParent(c, refID) == nil {
-		delete(c.pos.refHandles, refID)
+		c.pos.refHandles.delete(refID)
 		return
 	}
 
@@ -352,10 +350,7 @@ func (c *Cursor) followRef(refID uint32, blkRef *BlockRef) *Cursor {
 	}
 
 	// Reuse the traversed position for an existing reference.
-	if c.pos.refHandles == nil {
-		c.pos.refHandles = make(map[uint32]*refHandle)
-	}
-	ref := c.pos.refHandles[refID]
+	ref := c.pos.refHandles.get(refID)
 	if ref != nil {
 		return newCursor(c.t, ref.target, c.store)
 	}
@@ -401,10 +396,7 @@ func (c *Cursor) followSubBlock(refID uint32) *Cursor {
 	}
 
 	// Reuse the traversed position for an existing sub-block.
-	if c.pos.refHandles == nil {
-		c.pos.refHandles = make(map[uint32]*refHandle)
-	}
-	ref := c.pos.refHandles[refID]
+	ref := c.pos.refHandles.get(refID)
 	if ref != nil {
 		return newCursor(c.t, ref.target, c.store)
 	}
@@ -510,7 +502,7 @@ func (c *Cursor) SetAsSubBlock(refID uint32, parent *Cursor) error {
 	// Keep a position that is already attached. If SetBlock replaced its block,
 	// the parent takes the new one when the graph is written, and a detached
 	// copy of the parent alone keeps the block the parent was read with.
-	prevRef := parent.pos.refHandles[refID]
+	prevRef := parent.pos.refHandles.get(refID)
 	if prevRef != nil && c.pos == prevRef.target && c.pos.isSubBlock {
 		return nil
 	}
@@ -555,11 +547,8 @@ func (c *Cursor) ClearRef(refID uint32) {
 // expects caller to lock c.t.mtx.
 func (c *Cursor) clearRef(refID uint32) {
 	// Find the traversed reference to detach from the cursor.
-	if c.pos.refHandles == nil {
-		return
-	}
-	r, ok := c.pos.refHandles[refID]
-	if !ok {
+	r := c.pos.refHandles.get(refID)
+	if r == nil {
 		return
 	}
 
@@ -570,7 +559,7 @@ func (c *Cursor) clearRef(refID uint32) {
 	}
 
 	// clear ref handle
-	delete(c.pos.refHandles, refID)
+	c.pos.refHandles.delete(refID)
 }
 
 // ClearAllRefs clears all references.
@@ -1040,7 +1029,7 @@ func (c *Cursor) GetExistingRef(refID uint32) *Cursor {
 	}
 
 	// Return the traversed reference target when it exists.
-	ref := c.pos.refHandles[refID]
+	ref := c.pos.refHandles.get(refID)
 	if ref == nil {
 		return nil
 	}
@@ -1137,20 +1126,18 @@ func (c *Cursor) GetAllRefs(existingOnly bool) (map[uint32]*Cursor, error) {
 	}
 
 	// Collect the cursor targets that have already been traversed.
-	for refID, refHandle := range c.pos.refHandles {
+	c.pos.refHandles.forEach(func(refID uint32, refHandle *refHandle) bool {
 		if refHandle == nil || refHandle.target == nil {
-			continue
+			return true
 		}
 		m[refID] = newCursor(c.t, refHandle.target, c.store)
-	}
+		return true
+	})
 	if existingOnly {
 		return m, nil
 	}
 
 	// Resolve the loaded block references into cursor positions.
-	if c.pos.refHandles == nil {
-		c.pos.refHandles = make(map[uint32]*refHandle)
-	}
 	posWithRefs, posWithRefsOk := c.pos.blk.(BlockWithRefs)
 	if posWithRefsOk {
 		// Read the references declared by the loaded block.
@@ -1238,13 +1225,8 @@ func (c *Cursor) addParent(parent *Cursor, refID uint32) *refHandle {
 	}
 
 	// Detach the previous target of the parent reference.
-	if parent.pos.refHandles == nil {
-		parent.pos.refHandles = make(map[uint32]*refHandle)
-	} else {
-		oldEdge := parent.pos.refHandles[refID]
-		if oldEdge != nil && oldEdge.target != nil {
-			oldEdge.target.removeParent(oldEdge.src)
-		}
+	if oldEdge := parent.pos.refHandles.get(refID); oldEdge != nil && oldEdge.target != nil {
+		oldEdge.target.removeParent(oldEdge.src)
 	}
 
 	// Link the child position to its new parent.
@@ -1256,7 +1238,7 @@ func (c *Cursor) addParent(parent *Cursor, refID uint32) *refHandle {
 	c.pos.addParent(nedge)
 
 	// Retain the parent reference and propagate the child dirty state.
-	parent.pos.refHandles[refID] = nedge
+	parent.pos.refHandles.set(refID, nedge)
 	if c.pos.dirty && !parent.pos.dirty {
 		// mark parent dirty if necessary
 		parent.markDirty()
@@ -1286,8 +1268,8 @@ func (c *Cursor) removeParent(parent *Cursor) []*refHandle {
 
 	// Remove parent reference handles that still target the detached edges.
 	for _, ref := range removed {
-		if ref.src.refHandles[ref.id] == ref {
-			delete(ref.src.refHandles, ref.id)
+		if ref.src.refHandles.get(ref.id) == ref {
+			ref.src.refHandles.delete(ref.id)
 		}
 	}
 	return removed
@@ -1296,23 +1278,27 @@ func (c *Cursor) removeParent(parent *Cursor) []*refHandle {
 // clearRefHandles clears all ref handles.
 // expects tx mtx to be locked.
 func (c *Cursor) clearRefHandles() {
-	if c.pos.refHandles == nil {
+	// Skip handles with no traversed outgoing references.
+	if c.pos.refHandles.len() == 0 {
 		return
 	}
-	for refID, r := range c.pos.refHandles {
+
+	// Detach every target parent edge and drop the outgoing table.
+	c.pos.refHandles.forEach(func(_ uint32, r *refHandle) bool {
 		if tgt := r.target; tgt != nil && c.t != nil {
 			tgtCursor := newCursor(c.t, tgt, c.store)
 			tgtCursor.removeParent(c)
 		}
-		delete(c.pos.refHandles, refID)
-	}
+		return true
+	})
+	c.pos.refHandles.clear()
 }
 
 // copyToRecursive detaches and/or copies to a new tx.
 // caller must lock mtxs as needed.
 func (c *Cursor) copyToRecursive(targetCs *Cursor, cloneBlocks, markDirty bool) {
 	// clone cursors down the tree
-	remap := make(map[*handle]*handle, len(c.pos.refHandles)+1)
+	remap := make(map[*handle]*handle, c.pos.refHandles.len()+1)
 
 	// Reconnect copied positions to their copied parent handles.
 	updParents := func(prevPos, nextPos *handle) {
@@ -1340,10 +1326,7 @@ func (c *Cursor) copyToRecursive(targetCs *Cursor, cloneBlocks, markDirty bool) 
 
 			// Retain the edge on both copied positions.
 			nextPos.parents = append(nextPos.parents, nrh)
-			if rstk.refHandles == nil {
-				rstk.refHandles = make(map[uint32]*refHandle)
-			}
-			rstk.refHandles[nrh.id] = nrh
+			rstk.refHandles.set(nrh.id, nrh)
 
 			// Sub-blocks are not updated here. A read-only transaction
 			// never writes, so it skips the update. A writer copies a
@@ -1436,9 +1419,10 @@ func (c *Cursor) copyToRecursive(targetCs *Cursor, cloneBlocks, markDirty bool) 
 		}
 
 		// traverse child nodes
-		for _, ref := range nstk.refHandles {
+		nstk.refHandles.forEach(func(_ uint32, ref *refHandle) bool {
 			stk = append(stk, ref.target)
-		}
+			return true
+		})
 
 		// Retain the copied handle for subsequent parent reconstruction.
 		remap[nstk] = rstk

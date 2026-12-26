@@ -9,7 +9,7 @@ type handle struct {
 	// isSubBlock indicates if the handle contains a sub-block.
 	isSubBlock bool
 	// refHandles indexes traversed outgoing references by their field IDs.
-	refHandles map[uint32]*refHandle
+	refHandles refHandleTable
 	// dirty indicates the block has been changed.
 	dirty bool
 	// moved indicates only the parents changed. The block still matches ref,
@@ -31,7 +31,6 @@ func (h *handle) Clone() *handle {
 	return &handle{
 		ref:         h.ref.Clone(),
 		isSubBlock:  h.isSubBlock,
-		refHandles:  make(map[uint32]*refHandle),
 		dirty:       h.dirty,
 		moved:       h.moved,
 		blk:         h.blk,
@@ -79,14 +78,15 @@ func (h *handle) addParent(rh *refHandle) {
 func (h *handle) removeParent(oh *handle) []*refHandle {
 	// The source's outgoing references can disprove membership without scanning
 	// a heavily shared target. Cursor mutations retain both ends until removal.
-	if oh != nil && oh.refHandles != nil && len(oh.refHandles) < len(h.parents) {
+	if oh != nil && oh.refHandles.len() < len(h.parents) {
 		found := false
-		for _, ref := range oh.refHandles {
+		oh.refHandles.forEach(func(_ uint32, ref *refHandle) bool {
 			if ref.target == h {
 				found = true
-				break
+				return false
 			}
-		}
+			return true
+		})
 		if !found {
 			return nil
 		}
@@ -105,4 +105,163 @@ func (h *handle) removeParent(oh *handle) []*refHandle {
 		}
 	}
 	return removed
+}
+
+// denseRefCap bounds field IDs kept in the dense slice of refHandleTable.
+const denseRefCap = 1 << 16
+
+// refHandleTable indexes traversed outgoing references by field ID. Small
+// sequential IDs live in a dense slice so MoveRef shifts them with copy; larger
+// IDs fall back to a sparse map.
+type refHandleTable struct {
+	dense  []*refHandle
+	sparse map[uint32]*refHandle
+	count  int
+}
+
+func (t *refHandleTable) len() int {
+	return t.count
+}
+
+func (t *refHandleTable) get(id uint32) *refHandle {
+	if id < denseRefCap && int(id) < len(t.dense) {
+		return t.dense[id]
+	}
+	if t.sparse != nil {
+		return t.sparse[id]
+	}
+	return nil
+}
+
+func (t *refHandleTable) set(id uint32, rh *refHandle) {
+	// Clear the entry when rh is nil.
+	if rh == nil {
+		t.delete(id)
+		return
+	}
+
+	// Store small IDs in the dense slice, growing amortised.
+	if id < denseRefCap {
+		i := int(id)
+		if i >= len(t.dense) {
+			need := i + 1
+			if need <= cap(t.dense) {
+				t.dense = t.dense[:need]
+			} else {
+				newCap := max(need, len(t.dense)*2, 4)
+				newCap = min(newCap, denseRefCap)
+				next := make([]*refHandle, need, newCap)
+				copy(next, t.dense)
+				t.dense = next
+			}
+		}
+		if t.dense[i] == nil {
+			t.count++
+		}
+		t.dense[i] = rh
+		return
+	}
+
+	// Store large IDs in the sparse overflow map.
+	if t.sparse == nil {
+		t.sparse = make(map[uint32]*refHandle)
+	}
+	if _, ok := t.sparse[id]; !ok {
+		t.count++
+	}
+	t.sparse[id] = rh
+}
+
+func (t *refHandleTable) delete(id uint32) {
+	if id < denseRefCap && int(id) < len(t.dense) {
+		if t.dense[id] != nil {
+			t.dense[id] = nil
+			t.count--
+		}
+		return
+	}
+	if t.sparse != nil {
+		if _, ok := t.sparse[id]; ok {
+			delete(t.sparse, id)
+			t.count--
+		}
+	}
+}
+
+func (t *refHandleTable) clear() {
+	t.dense = nil
+	t.sparse = nil
+	t.count = 0
+}
+
+func (t *refHandleTable) forEach(fn func(id uint32, rh *refHandle) bool) {
+	for i, rh := range t.dense {
+		if rh != nil && !fn(uint32(i), rh) { //nolint:gosec
+			return
+		}
+	}
+	for id, rh := range t.sparse {
+		if !fn(id, rh) {
+			return
+		}
+	}
+}
+
+func (t *refHandleTable) move(from, to uint32) {
+	// Skip empty tables and no-op moves.
+	if t.count == 0 || from == to {
+		return
+	}
+
+	// Shift dense ranges in place with a single slice copy.
+	if from < denseRefCap && to < denseRefCap {
+		lo, hi := min(from, to), max(from, to)
+		if int(lo) >= len(t.dense) {
+			return
+		}
+		if int(hi) >= len(t.dense) {
+			need := int(hi) + 1
+			if need <= cap(t.dense) {
+				t.dense = t.dense[:need]
+			} else {
+				newCap := max(need, len(t.dense)*2, 4)
+				newCap = min(newCap, denseRefCap)
+				next := make([]*refHandle, need, newCap)
+				copy(next, t.dense)
+				t.dense = next
+			}
+		}
+		moved := t.dense[from]
+		if to < from {
+			copy(t.dense[to+1:from+1], t.dense[to:from])
+		} else {
+			copy(t.dense[from:to], t.dense[from+1:to+1])
+		}
+		t.dense[to] = moved
+		for i := int(lo); i <= int(hi); i++ {
+			if rh := t.dense[i]; rh != nil {
+				rh.id = uint32(i) //nolint:gosec
+			}
+		}
+		return
+	}
+
+	// Fall back to element-wise shifting when either endpoint is sparse.
+	moved := t.get(from)
+	for id := from; id != to; {
+		next := id + 1
+		if to < from {
+			next = id - 1
+		}
+		rh := t.get(next)
+		if rh != nil {
+			rh.id = id
+		}
+		t.set(id, rh)
+		id = next
+	}
+	if moved != nil {
+		moved.id = to
+	}
+	t.set(to, moved)
 }

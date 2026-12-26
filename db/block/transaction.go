@@ -580,7 +580,7 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 			bn.dirty = false
 			bn.moved = false
 			if clearTree {
-				bn.refHandles = nil
+				bn.refHandles.clear()
 				bn.blkPreWrite = nil
 			}
 
@@ -626,8 +626,8 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 						}
 					}
 				}
-				if clearTree && ref.src.refHandles != nil {
-					delete(ref.src.refHandles, ref.id)
+				if clearTree {
+					ref.src.refHandles.delete(ref.id)
 				}
 			}
 		}
@@ -693,7 +693,7 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 func (t *Transaction) clearData() {
 	t.dirty = false
 	t.root.dirty = false
-	t.root.refHandles = nil
+	t.root.refHandles.clear()
 }
 
 // markReachable returns the handles reachable from root through traversed
@@ -709,12 +709,13 @@ func markReachable(root *handle) map[*handle]*transactionReachableNode {
 		}
 
 		// Collect the referenced handles and visit each of them.
-		from := make([]*handle, 0, len(h.refHandles))
-		for _, ref := range h.refHandles {
+		from := make([]*handle, 0, h.refHandles.len())
+		h.refHandles.forEach(func(_ uint32, ref *refHandle) bool {
 			if ref.target != nil {
 				from = append(from, ref.target)
 			}
-		}
+			return true
+		})
 		reachable[h] = &transactionReachableNode{
 			from:       from,
 			encodeDone: make(chan struct{}),

@@ -21,28 +21,6 @@ func (c *Cursor) MoveRef(from, to uint32) {
 	}
 
 	// Shift the references between the two IDs over the one taken out.
-	refs := c.pos.refHandles
-	moved := refs[from]
-	for id := from; id != to; {
-		next := id + 1
-		if to < from {
-			next = id - 1
-		}
-		placeRef(refs, id, refs[next])
-		id = next
-	}
-
-	// Put the moved reference at its new ID.
-	placeRef(refs, to, moved)
+	c.pos.refHandles.move(from, to)
 	c.markDirty()
-}
-
-// placeRef puts ref at id in refs, or clears id when ref is nil.
-func placeRef(refs map[uint32]*refHandle, id uint32, ref *refHandle) {
-	if ref == nil {
-		delete(refs, id)
-		return
-	}
-	ref.id = id
-	refs[id] = ref
 }
