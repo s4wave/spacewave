@@ -281,14 +281,13 @@ func (m *manifest) pickFold() mergePick {
 	return mergePick{inputs: runs[:n:n]}
 }
 
-// pickFoldFor returns a level 0 fold that evacuates top while keeping
-// pickFold's doubling bound instead of merging every run at level 0.
+// pickFoldFor returns a level 0 fold that evacuates top, a run of m's level 0.
+// It takes every run from the newest through top, so the output stays newer
+// than the runs it leaves, then older runs within pickFold's doubling bound.
+// It may take top alone.
 func (m *manifest) pickFoldFor(top runMeta) mergePick {
 	runs := m.level(0)
 	idx := slices.IndexFunc(runs, func(r runMeta) bool { return r.id == top.id })
-	if idx < 0 {
-		return mergePick{inputs: slices.Clip(runs)}
-	}
 	n, newer := 1, len(runs[0].chunks)
 	for n < len(runs) && (n <= idx || len(runs[n].chunks) <= 2*newer) {
 		newer += len(runs[n].chunks)
@@ -301,10 +300,11 @@ func (m *manifest) pickFoldFor(top runMeta) mergePick {
 // free space and log headroom exist strictly below topChunk. Runs at level >= 1
 // are key-disjoint, so relocating top alone at its own level preserves lookup
 // order, avoids pulling in overlapping runs below it, and still drops
-// tombstones when nothing below overlaps it. Level 0 runs overlap and merge
-// whole, into level 1 or, when fold is set and level 0 is small, into one level
-// 0 run. Only the manifest requires contiguous free chunks; run
-// chunks may scatter across any free chunks strictly below topChunk.
+// tombstones when nothing below overlaps it. Level 0 runs overlap, so a level 0
+// top takes the whole level into level 1 or, when fold is set and level 0 is
+// small, the runs pickFoldFor chooses into one level 0 run. Only the manifest
+// requires contiguous free chunks; run chunks may scatter across any free
+// chunks strictly below topChunk.
 func (m *manifest) pickTopRun(top runMeta, topChunk uint64, sizes []int64, fold bool) (mergePick, bool) {
 	// Build the merge inputs and target level.
 	var pick mergePick
@@ -415,7 +415,7 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 	if mergeErr != nil {
 		return s.abandon(ctx, reserved, mergeErr)
 	}
-	if err := db.flush.syncThrough(ctx, db.cur.Load().seq); err != nil {
+	if err := db.flushRuns(); err != nil {
 		return s.abandon(ctx, reserved, err)
 	}
 
@@ -456,6 +456,10 @@ func (s *scheduler) mergeStep(ctx context.Context) error {
 // and writes output runs of runTarget into chunks, taking more when they run
 // out, returning the runs and the chunks left unused. It checks ctx
 // periodically so Close does not wait behind a long idle-priority merge.
+//
+// Invariant: a nil error means every layer was read to its end, so the outputs
+// hold every entry of the inputs the caller then retires. A layer that failed
+// reads as an ended one, so each seek and step checks for a failure.
 func (s *scheduler) mergeRuns(ctx context.Context, pick mergePick, chunks []uint64, more func() (uint64, error)) ([]runMeta, []uint64, error) {
 	// Open a layer per overlapping level 0 run, and group consecutive
 	// key-disjoint runs of any lower level into one levelIter.
@@ -480,6 +484,9 @@ func (s *scheduler) mergeRuns(ctx context.Context, pick mergePick, chunks []uint
 	}
 	for _, l := range layers {
 		l.seek(nil, false)
+	}
+	if err := layerFailure(layers); err != nil {
+		return nil, nil, err
 	}
 
 	// Write entries in order into runs of runTarget each. Each run takes
@@ -547,8 +554,12 @@ func (s *scheduler) mergeRuns(ctx context.Context, pick mergePick, chunks []uint
 		}
 	}
 
-	// Finish the last run unless Close cancelled the scheduler.
+	// Finish the last run unless Close cancelled the scheduler or a layer
+	// ended on a failure.
 	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := layerFailure(layers); err != nil {
 		return nil, nil, err
 	}
 	if rb != nil && rb.count != 0 {

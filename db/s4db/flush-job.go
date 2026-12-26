@@ -48,8 +48,7 @@ func (s *scheduler) flushStepBelow(ctx context.Context, maxChunk uint64) (bool, 
 	runChunks, mchunks := reserved[:need], reserved[need:]
 
 	// Build and finish the run off the lock, on the idle thread, reserving
-	// more chunks when it outgrows the estimate, then flush it durably
-	// through the shared flusher.
+	// more chunks when it outgrows the estimate.
 	rb := newRunBuilder(db.s, runChunks, func() (uint64, error) {
 		c, err := db.w.reserve(ctx, 1)
 		if err != nil {
@@ -91,7 +90,7 @@ func (s *scheduler) flushStepBelow(ctx context.Context, maxChunk uint64) (bool, 
 		return true, s.abandon(ctx, reserved, buildErr)
 	}
 	db.written.Add(rb.written)
-	if err := db.flush.syncThrough(ctx, db.cur.Load().seq); err != nil {
+	if err := db.flushRuns(); err != nil {
 		return true, s.abandon(ctx, reserved, err)
 	}
 
@@ -119,6 +118,26 @@ func (s *scheduler) flushStepBelow(ctx context.Context, maxChunk uint64) (bool, 
 		return true, err
 	}
 	return true, s.releaseStep(ctx)
+}
+
+// flushRuns makes the runs a job just wrote durable. The job calls it after
+// its last run write and before it appends the record naming the runs.
+//
+// Invariant: a kindFlush or kindMerge record reaches the log only after a
+// flush that began once its runs were written. Recovery replays either record
+// without reading the runs, dropping the memtable or the inputs they replace,
+// so a record that outlived its runs would lose stored keys. The flusher's
+// durable mark cannot prove this: it counts published commits, and a run's
+// chunks raise no commit, so syncThrough may return without a flush.
+//
+// Cost: one durable flush for each flush or merge job, off the writer lock.
+func (db *DB) flushRuns() error {
+	covered := db.cur.Load()
+	if err := db.s.flushDurable(); err != nil {
+		return err
+	}
+	db.flush.setDurable(covered)
+	return nil
 }
 
 // abandon frees a failed job's reservation and returns its error.

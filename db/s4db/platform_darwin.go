@@ -15,11 +15,11 @@ func (f *osFile) evict() error {
 	return nil
 }
 
-// writeback pushes dirty file pages to the drive without a full-drive
-// F_FULLFSYNC barrier so background merges do not stall foreground commits.
-// Manifest publication still calls flushDurable before committing.
+// writeback flushes the whole file durably: darwin has no call that writes a
+// range, and fsync would leave the pages in the drive's cache, where a
+// commit's F_FULLFSYNC would still find them.
 func (f *osFile) writeback([]uint64) error {
-	return unix.Fsync(int(f.Fd()))
+	return f.flushDurable()
 }
 
 // lowerThreadPriority puts the calling thread in the background band, which
