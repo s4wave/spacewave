@@ -723,7 +723,13 @@ func (l *Log) writeBatch(p *pack, batch []Block, replace *pack) (int64, error) {
 			t := tailOf(e.key)
 			removed := replace != nil && !l.locatedInLocked(t, replace)
 			if loc, ok := l.table.Get(t); ok {
-				block.InvalidateRemovedBlockStripe(e.stripe)
+				// A slower store holds every value of a Log of copies, so a
+				// carry leaves its decoded reads valid (Carry in
+				// PackReadAdmission.tla). Any other replaced copy may have
+				// been the only durable one.
+				if replace == nil || !l.opts.Copies || l.packOf(loc) != replace {
+					block.InvalidateRemovedBlockStripe(e.stripe)
+				}
 				l.dropLocationLocked(t, loc)
 			}
 			l.table.Put(t, p.at(e.off, e.size))

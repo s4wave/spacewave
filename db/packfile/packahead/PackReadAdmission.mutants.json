@@ -20,6 +20,16 @@
     "expect": "CacheBacked"
   },
   {
+    "name": "carry a value no slower store holds",
+    "replace": [
+      [
+        "location' = \"carried\"",
+        "location' = \"unsynced\""
+      ]
+    ],
+    "expect": "CacheBacked"
+  },
+  {
     "name": "commit a charged slot without rechecking removal",
     "replace": [
       [

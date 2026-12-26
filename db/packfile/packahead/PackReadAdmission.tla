@@ -10,7 +10,9 @@ CONSTANTS MaxDrops, RequireSync, InvalidateDrop
 VARIABLES location, generation, sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge
 vars == <<location, generation, sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge>>
 
-StableAtRead == {"synced", "removed", "remote"}
+\* A carried copy is not synced here, but the slower store behind a log of
+\* copies holds its block.
+StableAtRead == {"synced", "removed", "remote", "carried"}
 Backing == StableAtRead \cup {"recovering"}
 DropGeneration == IF InvalidateDrop THEN generation + 1 ELSE generation
 
@@ -31,7 +33,7 @@ Append ==
   /\ UNCHANGED <<generation, sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge>>
 
 Sync ==
-  /\ location = "unsynced"
+  /\ location \in {"unsynced", "carried"}
   /\ location' = "synced"
   /\ UNCHANGED <<generation, sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge>>
 
@@ -70,6 +72,13 @@ Replace ==
   /\ location' = "unsynced"
   /\ generation' = DropGeneration
   /\ UNCHANGED <<sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge>>
+
+\* Carry moves the block to a new pack of a log of copies without a generation.
+\* Losing the carried copy later is a Drop, which advances one.
+Carry ==
+  /\ location = "synced"
+  /\ location' = "carried"
+  /\ UNCHANGED <<generation, sampled, read, cached, cacheFloor, lastAdmission, seenStale, lastPurge>>
 
 BeginRead ==
   /\ read = "idle"
@@ -128,7 +137,7 @@ PurgeStale ==
   /\ seenStale' = 0
   /\ UNCHANGED <<location, generation, sampled, read, cacheFloor, lastAdmission>>
 
-Next == Append \/ Sync \/ FailWrite \/ VerifyBatch \/ Remove \/ Evict \/ Drop \/ Replace \/
+Next == Append \/ Sync \/ FailWrite \/ VerifyBatch \/ Remove \/ Evict \/ Drop \/ Replace \/ Carry \/
         BeginRead \/ Lookup \/ CheckRead \/ ChargeRead \/ CommitRead \/ AdmitOther \/
         ObserveStale \/ PurgeStale
 Spec == Init /\ [][Next]_vars
