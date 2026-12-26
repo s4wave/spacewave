@@ -10,4 +10,7 @@ type Options struct {
 	// dropped, and the next read of the block queues it again. Zero uses
 	// DefaultQueueBytes.
 	QueueBytes int64
+	// TableFile is where Close leaves the cache's location table for the next
+	// Open. See packahead.Options.TableFile. Empty keeps none.
+	TableFile string
 }

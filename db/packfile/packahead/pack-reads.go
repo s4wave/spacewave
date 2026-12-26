@@ -29,10 +29,19 @@ type packName struct {
 }
 
 // loadPacks opens the finalized packs among names and loads their values into
-// table, one pack on each processor at a time, so it holds one index for each.
-// It returns the packs at their places in names, or closes them and returns the
-// error of the first that failed.
+// table. Each processor holds one pack's index and entries at a time.
 func loadPacks(names []packName, table locationTable) ([]*pack, error) {
+	return openPacks(names, func() func(packName) (*pack, error) {
+		var entries []packtable.Entry
+		return func(name packName) (*pack, error) { return loadPack(name, table, &entries) }
+	})
+}
+
+// openPacks opens the finalized packs among names, one on each processor at a
+// time, with the function that worker returns for each processor. It returns the
+// packs at their places in names, or closes them and returns the error of the
+// first that failed.
+func openPacks(names []packName, worker func() func(packName) (*pack, error)) ([]*pack, error) {
 	// Have each worker take the next pack until none is left or one failed.
 	packs, errs := make([]*pack, len(names)), make([]error, len(names))
 	var next atomic.Int64
@@ -40,12 +49,12 @@ func loadPacks(names []packName, table locationTable) ([]*pack, error) {
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), len(names)) {
 		wg.Go(func() {
-			var entries []packtable.Entry
+			open := worker()
 			for i := int(next.Add(1)) - 1; i < len(names) && !failed.Load(); i = int(next.Add(1)) - 1 {
 				if names[i].ext != packExt {
 					continue
 				}
-				if packs[i], errs[i] = loadPack(names[i], table, &entries); errs[i] != nil {
+				if packs[i], errs[i] = open(names[i]); errs[i] != nil {
 					failed.Store(true)
 				}
 			}

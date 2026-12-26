@@ -57,7 +57,7 @@ func TestPackedStore(t *testing.T) {
 	// The Log holds the values. The Volume holds no bytes and no marker, and
 	// its root references the tree.
 	for _, ref := range packed {
-		if !log.Has(packfile.BlockKey(ref.GetHash())) {
+		if !logHas(t, log, packfile.BlockKey(ref.GetHash())) {
 			t.Fatalf("block %s not in the Log", ref.MarshalString())
 		}
 		if _, found, err := env.vol.GetBlock(ctx, ref); err != nil || found {
@@ -93,7 +93,7 @@ func TestPackedStore(t *testing.T) {
 	}
 	staged, _, err := stage.PutBlock(ctx, []byte("packed staged"), leafOpts)
 	release()
-	if err != nil || !log.Has(packfile.BlockKey(staged.GetHash())) {
+	if err != nil || !logHas(t, log, packfile.BlockKey(staged.GetHash())) {
 		t.Fatalf("staged write did not reach the Log: %v", err)
 	}
 
@@ -119,8 +119,8 @@ func TestPackedStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, _ := env.vol.GetBlock(ctx, fill); !found || log.Has(packfile.BlockKey(fill.GetHash())) {
-		t.Fatalf("cache fill: in Volume %v, in Log %v", found, log.Has(packfile.BlockKey(fill.GetHash())))
+	if _, found, _ := env.vol.GetBlock(ctx, fill); !found || logHas(t, log, packfile.BlockKey(fill.GetHash())) {
+		t.Fatalf("cache fill: in Volume %v, in Log %v", found, logHas(t, log, packfile.BlockKey(fill.GetHash())))
 	}
 	checkRead(s, oldRef, old, 0)
 
@@ -270,4 +270,14 @@ func TestPackedStorePinAndSetRootsFromLog(t *testing.T) {
 	if err := packed.SetRoots(ctx, nil, []block.NamedRoot{{Name: "missing", Ref: missingRef}}); !errors.Is(err, block.ErrNotFound) {
 		t.Fatalf("PackedStore.SetRoots(missing) = %v, want ErrNotFound", err)
 	}
+}
+
+// logHas reports whether l holds a value under key.
+func logHas(t testing.TB, l *packahead.Log, key []byte) bool {
+	t.Helper()
+	held, err := l.Has(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
 }

@@ -124,8 +124,8 @@ func TestPackStoreDrain(t *testing.T) {
 		t.Fatalf("status after a failed upload = %+v, want %+v", st, failed)
 	}
 	for _, ref := range refs {
-		if !log.Has(packfile.BlockKey(ref.GetHash())) {
-			t.Fatalf("Log lost %s after a failed upload", ref.MarshalString())
+		if held, err := log.Has(packfile.BlockKey(ref.GetHash())); err != nil || !held {
+			t.Fatalf("Log lost %s after a failed upload: %v", ref.MarshalString(), err)
 		}
 	}
 

@@ -38,6 +38,8 @@ type Table struct {
 	bits uint
 	// parts hold the entries, split by the leading hash bits.
 	parts []partition
+	// file holds the segments, or is nil while they are on the heap.
+	file *file
 }
 
 // partition holds the entries whose hashes share their leading bits.
@@ -229,7 +231,7 @@ func (p *partition) span(s *segment) int {
 func (p *partition) put(t *Table, w words, loc Location, newest bool) {
 	// Allocate the partition's first segment.
 	if len(p.dir) == 0 {
-		p.dir = []*segment{newSegment(0)}
+		p.dir = []*segment{t.newSegment(0)}
 	}
 	rest := w.hash << t.bits
 	for {
@@ -256,10 +258,15 @@ func (p *partition) put(t *Table, w words, loc Location, newest bool) {
 // is near rest. When its live entries leave enough room, one new segment takes
 // them. Otherwise two do, split by the next hash bit.
 func (p *partition) makeRoom(t *Table, s *segment, rest uint64) {
+	// Give s's memory back once the directory no longer names it.
+	if t.file != nil {
+		defer func() { t.file.put(s.segmentMemory) }()
+	}
+
 	// Leave the dropped entries behind while that makes enough room.
 	first := int(rest>>1>>(63-p.depth)) &^ (p.span(s) - 1) //nolint:gosec // below the directory's length.
 	if s.live <= compactLive {
-		next := newSegment(s.depth)
+		next := t.newSegment(s.depth)
 		s.copyLive(t, func(uint64) *segment { return next })
 		for i := range p.span(s) {
 			p.dir[first+i] = next
@@ -277,7 +284,7 @@ func (p *partition) makeRoom(t *Table, s *segment, rest uint64) {
 	}
 
 	// Split s by the next hash bit into the two halves of its run.
-	pair := [2]*segment{newSegment(s.depth + 1), newSegment(s.depth + 1)}
+	pair := [2]*segment{t.newSegment(s.depth + 1), t.newSegment(s.depth + 1)}
 	s.copyLive(t, func(hash uint64) *segment {
 		return pair[hash<<t.bits<<s.depth>>63]
 	})

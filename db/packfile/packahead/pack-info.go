@@ -14,7 +14,8 @@ type PackInfo struct {
 	Size int64
 	// Blocks is the pack's value count.
 	Blocks int
-	// BloomFilter is the pack's serialized bloom filter of its keys.
+	// BloomFilter is the pack's serialized bloom filter of its keys. A Log of
+	// Options.Copies has none for a pack it adopted with its table.
 	BloomFilter []byte
 	// FirstAt is when the pack's first batch was written, or zero for a pack
 	// loaded at Open.
