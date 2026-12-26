@@ -136,6 +136,26 @@ func TestUnpackLimits(t *testing.T) {
 	}
 }
 
+// TestUnpackZipRefusesTraversal checks that zip entries with absolute paths or
+// parent traversal segments fail closed, even where the image leaves them out.
+func TestUnpackZipRefusesTraversal(t *testing.T) {
+	for name, want := range map[string]string{
+		"dir/../../evil": "escapes the archive root",
+		"keep/../evil":   "escapes the archive root",
+		"/etc/evil":      "is an absolute path",
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, _ := newTestUnpacker(t)
+			data := packZip(t, name)
+			art := &Artifact{Format: ArtifactFormat_ARTIFACT_FORMAT_ZIP, Prefix: "keep"}
+			err := u.unpack(art, bytes.NewReader(data), int64(len(data)))
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 // TestBoundedReader checks that a stream at its limit fails instead of ending.
 func TestBoundedReader(t *testing.T) {
 	left := int64(4)

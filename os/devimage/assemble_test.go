@@ -122,6 +122,18 @@ func TestAssembleRefuses(t *testing.T) {
 			change: archive(&tar.Header{Name: "dev/sda", Typeflag: tar.TypeBlock}),
 			want:   "unsupported entry type",
 		},
+		"parent traversal": {
+			change: archive(&tar.Header{Name: "../outside", Mode: 0o644, Typeflag: tar.TypeReg}),
+			want:   "escapes the archive root",
+		},
+		"absolute path": {
+			change: archive(&tar.Header{Name: "/etc/evil", Mode: 0o644, Typeflag: tar.TypeReg}),
+			want:   "is an absolute path",
+		},
+		"hard link traversal": {
+			change: archive(&tar.Header{Name: "usr/bin/link", Linkname: "../outside", Typeflag: tar.TypeLink}),
+			want:   "escapes the archive root",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := devimagetest.New(t, "1")

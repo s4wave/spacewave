@@ -126,7 +126,10 @@ func (u *unpacker) unpackTar(a *Artifact, src io.Reader) error {
 		if hdr.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
-		dest, ok := a.place(hdr.Name)
+		dest, ok, err := a.place(hdr.Name)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			continue
 		}
@@ -141,7 +144,10 @@ func (u *unpacker) unpackTar(a *Artifact, src io.Reader) error {
 		case tar.TypeSymlink:
 			err = u.symlink(hdr.Linkname, dest)
 		case tar.TypeLink:
-			source, ok := a.place(hdr.Linkname)
+			source, ok, linkErr := a.place(hdr.Linkname)
+			if linkErr != nil {
+				return errors.Wrap(linkErr, dest)
+			}
 			if !ok {
 				return errors.Errorf("%s: hard link to %s, which the image leaves out", dest, hdr.Linkname)
 			}
@@ -167,7 +173,10 @@ func (u *unpacker) unpackZip(a *Artifact, src io.ReaderAt, size int64) error {
 	}
 	for _, entry := range archive.File {
 		// Place the entry, and create a directory.
-		dest, ok := a.place(entry.Name)
+		dest, ok, err := a.place(entry.Name)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			continue
 		}
@@ -197,23 +206,33 @@ func (u *unpacker) unpackZip(a *Artifact, src io.ReaderAt, size int64) error {
 }
 
 // place returns where the archive entry name goes in the image, or false for an
-// entry outside the prefix.
-func (a *Artifact) place(name string) (string, bool) {
+// entry outside the prefix. It refuses absolute paths and any ".." segment.
+func (a *Artifact) place(name string) (string, bool, error) {
+	// Refuse absolute paths and parent traversal instead of normalizing them away.
+	if strings.HasPrefix(name, "/") {
+		return "", false, errors.Errorf("archive entry %q is an absolute path", name)
+	}
+	for seg := range strings.SplitSeq(name, "/") {
+		if seg == ".." {
+			return "", false, errors.Errorf("archive entry %q escapes the archive root", name)
+		}
+	}
+
 	// Take the path below the prefix.
 	rel := strings.TrimPrefix(path.Clean("/"+name), "/")
 	if prefix := a.GetPrefix(); prefix != "" {
 		below, ok := strings.CutPrefix(rel+"/", prefix+"/")
 		if !ok {
-			return "", false
+			return "", false, nil
 		}
 		rel = strings.TrimSuffix(below, "/")
 		if rel == installerManifest {
-			return "", false
+			return "", false, nil
 		}
 	}
 
 	// Move it below the target. The root itself is ".".
-	return path.Join(".", a.GetTarget(), rel), true
+	return path.Join(".", a.GetTarget(), rel), true, nil
 }
 
 // mkdir creates the directory name and its parents. It keeps an existing
