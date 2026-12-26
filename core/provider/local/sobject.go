@@ -240,6 +240,12 @@ func (s *SharedObject) SetBody(ctx context.Context, body sobject.Body) (func(), 
 	return s.body.SetBody(ctx, body)
 }
 
+// CheckpointAtOnce has the mount checkpoint each stable operation without
+// waiting for the checkpoint deadline, until release.
+func (s *SharedObject) CheckpointAtOnce() (release func()) {
+	return s.body.CheckpointAtOnce()
+}
+
 // QueueOperation signs op as the local participant and adds it to the
 // operation set. Returns the local operation ID.
 func (s *SharedObject) QueueOperation(ctx context.Context, op []byte) (string, *sobject.SOOperationPosition, error) {
