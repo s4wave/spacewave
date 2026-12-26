@@ -20,7 +20,8 @@ import (
 
 // lookupRecord loads one capacity or reservation body into a new value,
 // decoding a legacy JSON body with legacy. It returns world.ErrObjectNotFound
-// when the object does not exist.
+// when the object does not exist. A body that does not decode returns a
+// recordDecodeError with the fields decoded before the failure.
 func lookupRecord[T any, PT interface {
 	*T
 	UnmarshalVT([]byte) error
@@ -42,15 +43,34 @@ func lookupRecord[T any, PT interface {
 	// Decode protobuf, or the legacy JSON object an older release wrote.
 	out := PT(new(T))
 	if len(data) == 0 || data[0] != '{' {
-		return out, out.UnmarshalVT(data)
+		err = out.UnmarshalVT(data)
+	} else {
+		var parser fastjson.Parser
+		var value *fastjson.Value
+		if value, err = parser.ParseBytes(data); err != nil {
+			err = errors.Wrap(err, "legacy json record")
+		} else {
+			err = legacy(out, value)
+		}
 	}
-	var parser fastjson.Parser
-	value, err := parser.ParseBytes(data)
 	if err != nil {
-		return nil, errors.Wrap(err, "legacy json record")
+		return out, &recordDecodeError{err: err}
 	}
-	return out, legacy(out, value)
+	return out, nil
 }
+
+// recordDecodeError reports a stored record whose body was read but does not
+// decode, unlike a failure to read it.
+type recordDecodeError struct {
+	// err is the decoder's failure.
+	err error
+}
+
+// Error returns the decoder's message.
+func (e *recordDecodeError) Error() string { return e.err.Error() }
+
+// Unwrap returns the decoder's failure.
+func (e *recordDecodeError) Unwrap() error { return e.err }
 
 // unmarshalLegacyWorkerCapacity restores a capacity record from its JSON form.
 func unmarshalLegacyWorkerCapacity(w *WorkerCapacity, value *fastjson.Value) error {

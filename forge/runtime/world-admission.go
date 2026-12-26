@@ -493,7 +493,7 @@ func (a *WorldRuntimeAdmission) StopWorkerReservations(
 			break
 		}
 
-		// Skip missing, unreadable, or other Workers' reservations and standing grants.
+		// Skip missing or other Workers' reservations and standing grants.
 		res, owned, err := a.lookupReservationForWorker(ctx, key, workerObjectKey)
 		if err != nil {
 			fail(key, err)
@@ -931,14 +931,14 @@ func (a *WorldRuntimeAdmission) RenewWorkerReservations(ctx context.Context, wor
 		return err
 	}
 
-	// Renew runtime leases. Standing grants follow their placement edge
-	// instead.
+	// Renew this Worker's runtime leases, whatever state other Workers' records
+	// are in. Standing grants follow their placement edge instead.
 	for _, key := range keys {
-		res, err := a.LookupReservation(ctx, key)
+		res, owned, err := a.lookupReservationForWorker(ctx, key, workerObjectKey)
 		if err != nil {
 			return err
 		}
-		if res.WorkerObjectKey != workerObjectKey || !res.State.Live() || res.GetPlacement().SizeVT() != 0 {
+		if !owned || !res.State.Live() || res.GetPlacement().SizeVT() != 0 {
 			continue
 		}
 		if _, err := a.RenewLease(ctx, ref, key); err != nil && !errors.Is(err, ErrReservationTerminal) {

@@ -135,25 +135,30 @@ func LookupReservation(ctx context.Context, ws world.WorldState, objKey string) 
 }
 
 // lookupReservationForWorker loads a reservation only if it belongs to
-// workerObjectKey. Missing reservations, reservations owned by another Worker
-// (even if invalid), and unreadable reservations that cannot be attributed to
-// workerObjectKey return (nil, false, nil) so one Worker is not blocked by
-// another Worker's corrupt or vanished record.
+// workerObjectKey, so one Worker is not blocked by another Worker's corrupt or
+// vanished record. It returns (nil, false, nil) for a missing reservation, for
+// one that names another Worker, even if invalid, and for one that does not
+// decode far enough to name a Worker. It fails when this Worker's own record is
+// corrupt, and when the record could not be read, since it may be this Worker's.
 func lookupReservationForWorker(ctx context.Context, ws world.WorldState, objKey, workerObjectKey string) (*Reservation, bool, error) {
+	// Load the record. One that does not decode may still name its Worker.
 	res, err := lookupRecord(ctx, ws, objKey, unmarshalLegacyReservation)
 	if errors.Is(err, world.ErrObjectNotFound) {
 		return nil, false, nil
 	}
-	if err != nil {
-		if ctx.Err() != nil || block.IsNotAvailable(err) {
-			return nil, false, err
-		}
-		return nil, false, nil
+	var corrupt *recordDecodeError
+	if err != nil && !errors.As(err, &corrupt) {
+		return nil, false, err
 	}
+
+	// Skip a record that does not name this Worker, and check its own.
 	if res.WorkerObjectKey != workerObjectKey {
 		return nil, false, nil
 	}
-	if err := res.Validate(); err != nil {
+	if err == nil {
+		err = res.Validate()
+	}
+	if err != nil {
 		return nil, true, errors.Wrapf(err, "invalid reservation %s", objKey)
 	}
 	return res, true, nil
