@@ -383,6 +383,9 @@ message SpaceGroupChange {
   bool viewer_agreed = 8;
   // ReplacesRecovery is true when the change replaces the recovery envelope.
   bool replaces_recovery = 9;
+  // ChangesRights is true when a peer that stays gets another role, or another
+  // voting weight in a Space the group still controls.
+  bool changes_rights = 10;
 }
 
 // SpaceSequencer is who orders a Space's edits.

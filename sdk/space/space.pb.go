@@ -866,6 +866,9 @@ type SpaceGroupChange struct {
 	ViewerAgreed bool `protobuf:"varint,8,opt,name=viewer_agreed,json=viewerAgreed,proto3" json:"viewerAgreed,omitempty"`
 	// ReplacesRecovery is true when the change replaces the recovery envelope.
 	ReplacesRecovery bool `protobuf:"varint,9,opt,name=replaces_recovery,json=replacesRecovery,proto3" json:"replacesRecovery,omitempty"`
+	// ChangesRights is true when a peer that stays gets another role, or another
+	// voting weight in a Space the group still controls.
+	ChangesRights bool `protobuf:"varint,10,opt,name=changes_rights,json=changesRights,proto3" json:"changesRights,omitempty"`
 }
 
 func (x *SpaceGroupChange) Reset() {
@@ -933,6 +936,13 @@ func (x *SpaceGroupChange) GetViewerAgreed() bool {
 func (x *SpaceGroupChange) GetReplacesRecovery() bool {
 	if x != nil {
 		return x.ReplacesRecovery
+	}
+	return false
+}
+
+func (x *SpaceGroupChange) GetChangesRights() bool {
+	if x != nil {
+		return x.ChangesRights
 	}
 	return false
 }
@@ -3158,6 +3168,7 @@ func (m *SpaceGroupChange) CloneVT() *SpaceGroupChange {
 	r.Weight = m.Weight
 	r.ViewerAgreed = m.ViewerAgreed
 	r.ReplacesRecovery = m.ReplacesRecovery
+	r.ChangesRights = m.ChangesRights
 	r.Hash = protobuf_go_lite.CloneBytes(m.Hash)
 	r.AddedPeerIds = protobuf_go_lite.CloneSlice(m.AddedPeerIds)
 	r.RemovedPeerIds = protobuf_go_lite.CloneSlice(m.RemovedPeerIds)
@@ -4726,6 +4737,9 @@ func (this *SpaceGroupChange) EqualVT(that *SpaceGroupChange) bool {
 		return false
 	}
 	if this.ReplacesRecovery != that.ReplacesRecovery {
+		return false
+	}
+	if this.ChangesRights != that.ChangesRights {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -7491,6 +7505,11 @@ func (x *SpaceGroupChange) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("replacesRecovery")
 		s.WriteBool(x.ReplacesRecovery)
 	}
+	if x.ChangesRights || s.HasField("changesRights") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changesRights")
+		s.WriteBool(x.ChangesRights)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7543,6 +7562,9 @@ func (x *SpaceGroupChange) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "replaces_recovery", "replacesRecovery":
 			s.AddField("replaces_recovery")
 			x.ReplacesRecovery = s.ReadBool()
+		case "changes_rights", "changesRights":
+			s.AddField("changes_rights")
+			x.ChangesRights = s.ReadBool()
 		}
 	})
 }
@@ -11799,6 +11821,11 @@ func (m *SpaceGroupChange) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ChangesRights {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ChangesRights)
+		i--
+		dAtA[i] = 0x50
+	}
 	if m.ReplacesRecovery {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReplacesRecovery)
 		i--
@@ -14962,6 +14989,7 @@ func (m *SpaceGroupChange) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Weight)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ViewerAgreed)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ReplacesRecovery)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ChangesRights)
 	n += len(m.unknownFields)
 	return n
 }
@@ -16321,6 +16349,10 @@ func (x *SpaceGroupChange) MarshalProtoText() string {
 	if x.ReplacesRecovery != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "replaces_recovery")
 		protobuf_go_lite.TextWriteBool(&sb, x.ReplacesRecovery)
+	}
+	if x.ChangesRights != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "changes_rights")
+		protobuf_go_lite.TextWriteBool(&sb, x.ChangesRights)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -19114,6 +19146,16 @@ func (m *SpaceGroupChange) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ReplacesRecovery = bool(v)
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangesRights", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ChangesRights = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -883,8 +883,8 @@ func sharingStateToProto(
 }
 
 // sharingGroupChange describes an agreed change by what it does to the held
-// config: the peers it admits or removes, the control, the sequencer and the
-// recovery envelope.
+// config: the peers it admits or removes, the rights of those that stay, the
+// control, the sequencer and the recovery envelope.
 func sharingGroupChange(
 	state *sharingstate.SharingState,
 	a *sobject.ControlAgreement,
@@ -907,6 +907,18 @@ func sharingGroupChange(
 		}
 	}
 
+	// Compare the rights of the peers that stay. Weights count only while the
+	// group votes.
+	changesRights := false
+	for _, p := range next.GetParticipants() {
+		for _, held := range state.Participants {
+			if held.GetPeerId() == p.GetPeerId() && (held.GetRole() != p.GetRole() ||
+				next.IsGroupControl() && held.GetVotingWeight() != p.GetVotingWeight()) {
+				changesRights = true
+			}
+		}
+	}
+
 	// Describe the control and the sequencer after the change.
 	control := s4wave_space.SpaceControl_SpaceControl_OWNER
 	if next.IsGroupControl() {
@@ -921,6 +933,7 @@ func sharingGroupChange(
 		Sequencer:        sharingSequencer(state, next.GetSequencer().GetPeerId(), choices),
 		Weight:           a.Weight,
 		ViewerAgreed:     slices.Contains(a.Voters, state.ViewerPeerID),
+		ChangesRights:    changesRights,
 		ReplacesRecovery: !next.GetQuorumRecovery().EqualVT(state.Recovery),
 	}
 }

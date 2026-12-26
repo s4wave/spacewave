@@ -262,6 +262,7 @@ function describeChange(
     )
   if (change.control === SpaceControl.SpaceControl_OWNER)
     effects.push('Give control back to the owner')
+  if (change.changesRights) effects.push('Change who votes or manages members')
   if (change.addedPeerIds?.length)
     effects.push(`Add ${names(state, change.addedPeerIds, 'a new member')}`)
   if (change.removedPeerIds?.length)

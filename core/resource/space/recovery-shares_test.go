@@ -119,3 +119,37 @@ func TestSharingGroupChangeReplacesRecovery(t *testing.T) {
 		}
 	}
 }
+
+// TestSharingGroupChangeChangesRights checks that voters see which waiting
+// change gives a peer that stays another role or vote, whatever type it claims.
+func TestSharingGroupChangeChangesRights(t *testing.T) {
+	// The group's two voters are an owner and a writer.
+	const owner, writer = sobject.SOParticipantRole_SOParticipantRole_OWNER, sobject.SOParticipantRole_SOParticipantRole_WRITER
+	peers := func(role sobject.SOParticipantRole, weight uint32) []*sobject.SOParticipantConfig {
+		return []*sobject.SOParticipantConfig{{PeerId: "a", Role: owner, VotingWeight: 1}, {PeerId: "b", Role: role, VotingWeight: weight}}
+	}
+	state := &sharingstate.SharingState{Participants: peers(writer, 1)}
+	const group, alone = sobject.SOControl_SO_CONTROL_GROUP, sobject.SOControl_SO_CONTROL_OWNER
+	for name, tc := range map[string]struct {
+		next    []*sobject.SOParticipantConfig
+		control sobject.SOControl
+		want    bool
+	}{
+		"nothing":                    {peers(writer, 1), group, false},
+		"more votes":                 {peers(writer, 9), group, true},
+		"another role":               {peers(owner, 1), group, true},
+		"a role under owner control": {peers(owner, 0), alone, true},
+		"votes end with the group":   {peers(writer, 0), alone, false},
+		"a peer joins":               {append(peers(writer, 1), &sobject.SOParticipantConfig{PeerId: "c", Role: writer}), group, false},
+		"a peer leaves":              {peers(writer, 1)[:1], group, false},
+	} {
+		// Every change claims to create an invite.
+		change := sharingGroupChange(state, &sobject.ControlAgreement{Change: &sobject.SOConfigChange{
+			ChangeType: sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_INVITE,
+			Config:     &sobject.SharedObjectConfig{Participants: tc.next, Control: tc.control},
+		}}, nil)
+		if change.GetChangesRights() != tc.want {
+			t.Errorf("%s: changes rights %v, want %v", name, change.GetChangesRights(), tc.want)
+		}
+	}
+}

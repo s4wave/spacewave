@@ -709,6 +709,11 @@ export interface SpaceGroupChange {
    * ReplacesRecovery is true when the change replaces the recovery envelope.
    */
   replacesRecovery?: boolean
+  /**
+   * ChangesRights is true when a peer that stays gets another role, or another
+   * voting weight in a Space the group still controls.
+   */
+  changesRights?: boolean
 }
 
 export const SpaceGroupChange: MessageType<SpaceGroupChange> =
@@ -724,6 +729,7 @@ export const SpaceGroupChange: MessageType<SpaceGroupChange> =
       [7, 'weight', 4],
       [8, 'viewer_agreed', 8],
       [9, 'replaces_recovery', 8],
+      [10, 'changes_rights', 8],
     ],
   )
 

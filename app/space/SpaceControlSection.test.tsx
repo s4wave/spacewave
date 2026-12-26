@@ -196,13 +196,14 @@ describe('SpaceControlSection', () => {
           addedPeerIds: ['peer-mallory'],
           removedPeerIds: ['peer-bob'],
           control: SpaceControl.SpaceControl_OWNER,
+          changesRights: true,
           sequencer: SpaceSequencer.SpaceSequencer_OTHER_DEVICE,
         },
       ],
     })
     expect(
       screen.getByText(
-        'Give control back to the owner. Add a new member. Remove bob. Change the main device. Create an invite',
+        'Give control back to the owner. Change who votes or manages members. Add a new member. Remove bob. Change the main device. Create an invite',
       ),
     ).toBeDefined()
   })

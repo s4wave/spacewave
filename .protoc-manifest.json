@@ -5417,7 +5417,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/space": {
-          "hash": "80a13c7e1ec87336b812d9e9ae5b2eb1286e4794ca4634ca860553bdd21e4b30",
+          "hash": "ff769d8b2143c5de0c5e7c4a49dbac91e88ddf5c59b978e83587882179ebd372",
           "generatedFiles": [
             "sdk/space/space-ref.pb.go",
             "sdk/space/space-ref.pb.ts",
