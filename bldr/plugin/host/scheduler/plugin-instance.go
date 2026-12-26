@@ -88,8 +88,9 @@ type pluginInstance struct {
 	fetchSettled atomic.Bool
 	// incompatibleManifestsMtx guards incompatibleManifests.
 	incompatibleManifestsMtx sync.RWMutex
-	// incompatibleManifests holds manifest roots whose startup proved a protocol
-	// mismatch with this host. Selection skips them for the binding's lifetime.
+	// incompatibleManifests holds manifest roots whose startup proved that they
+	// cannot start on this host (startupRejectsManifest). Selection and retries
+	// skip them for the binding's lifetime.
 	incompatibleManifests map[string]struct{}
 
 	// startupWaitBudgetTimer holds the armed startup wait budget deadline.

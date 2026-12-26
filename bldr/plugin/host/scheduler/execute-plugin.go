@@ -398,8 +398,13 @@ func (t *pluginInstance) updateRpcClient(client srpc.Client) {
 
 // finishExecution publishes the execution result after the process has stopped.
 func (t *pluginInstance) finishExecution(err error) {
-	// Record the execution result in the load state.
+	// Record the execution result in the load state. A worker whose registration
+	// is still pending failed during startup. This is the last point that knows:
+	// the failed state looks the same for a worker that completed startup first.
 	t.updatePluginLoadState(func(current bldr_plugin.PluginLoadState) bldr_plugin.PluginLoadState {
+		if t.physical && current.GetInitialCapabilityRegistrationState() == bldr_plugin.InitialCapabilityRegistrationPending {
+			return current.WithStartupError(startupFailure(err))
+		}
 		return current.WithStartupError(err)
 	})
 }

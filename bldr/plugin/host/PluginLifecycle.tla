@@ -17,7 +17,7 @@
 \* exec is the executePluginRoutine (execSelectedPlugin under execBackoff):
 \* "starting" selects a candidate and admits a worker, "admitted" supervises a
 \* running worker, "backoff" waits on execBackoff after a startup failure or a
-\* crash, and "terminal" is a reported protocol mismatch. A pass still
+\* crash, and "terminal" is a reported Mismatch. A pass still
 \* "starting" when its binding stops finds executionsClosed set (or its
 \* context canceled) in admitExecution and admits nothing; closed is
 \* executionsClosed. live counts admitted workers; dying counts
@@ -105,7 +105,8 @@ StartFail == /\ exec = "starting" /\ ~closed /\ startFails > 0
              /\ UNCHANGED <<held, loads, binding, closed, live, dying,
                             setupFails, crashes, mismatches>>
 
-\* A StartupProtocolError marks the manifest incompatible, reports it and
+\* A startup that proves the manifest cannot start here (a StartupProtocolError,
+\* or the memory limit during startup) marks it incompatible, reports it and
 \* returns nil: the pass ends without a retry.
 Mismatch == /\ exec = "starting" /\ ~closed /\ mismatches > 0
             /\ mismatches' = mismatches - 1

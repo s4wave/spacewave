@@ -334,9 +334,13 @@ func (h *IsoJsHost) ExecutePlugin(
 	// Latch the plugin's own outcome. The transport marks itself closed before
 	// it closes the pipes, so when a plugin fails on a closed transport, the
 	// transport's error came first: wait for the accept loop to latch it.
+	// The VM's fatal error tells the memory limit from an error the plugin threw.
 	finish := func(stage string, err error) error {
 		if err != nil && muxedConn.IsClosed() {
 			<-accepted
+		}
+		if fatal := sess.VM().Fatal; err != nil && fatal != nil && fatal.Kind == vm.DiagnosticMemoryLimitExceeded {
+			err = plugin_host.NewMemoryLimitError(heapCap, err)
 		}
 		stop.set(runResult(ctx, stage, err, stderr))
 		return stop.err

@@ -3,6 +3,7 @@ package plugin_host_scheduler
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/aperturerobotics/util/keyed"
 	"github.com/pkg/errors"
 	plugin "github.com/s4wave/spacewave/bldr/plugin"
-	plugin_host "github.com/s4wave/spacewave/bldr/plugin/host"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/sirupsen/logrus"
 )
@@ -63,36 +63,43 @@ var errProvenPluginExited = errors.New("admitted plugin exited")
 // provenRunTime. One that ran longer is retried itself, so a crash never leaves
 // the binding on an older manifest than the selected one.
 // An admitted worker survives failed replacements without restarting or falling
-// back. Manifests that fail startup with a protocol mismatch are rejected for
-// this binding, and World selection repeats without them.
+// back. A manifest whose startup proves it cannot start on this host is
+// rejected for this binding: no retry starts it, and World selection repeats
+// without it.
 func (t *pluginInstance) execSelectedPlugin(ctx context.Context, args *executePluginArgs) error {
-	// Try the selection, then its retained fallbacks while no worker runs. A
-	// protocol mismatch rejects that manifest on this host and moves on.
+	// List the selection and its retained fallbacks without the manifests an
+	// earlier attempt rejected.
 	candidates := []*executePluginArgs{args}
 	if args != nil {
-		candidates = append(candidates, args.fallbacks...)
+		candidates = slices.DeleteFunc(append(candidates, args.fallbacks...), func(candidate *executePluginArgs) bool {
+			return t.incompatibleManifest(candidate.manifestSnapshot.GetManifestRef())
+		})
 	}
+	if len(candidates) == 0 {
+		return t.superviseRemaining(ctx)
+	}
+
+	// Try the selection, then its fallbacks while no worker runs. A startup
+	// that proves the manifest cannot start here rejects it and moves on.
 	candidates, err := t.admittedCandidates(ctx, candidates)
 	if err != nil {
 		return err
 	}
-	var protocolErr *plugin_host.StartupProtocolError
 	for i, candidate := range candidates {
 		if i != 0 && (err == nil || errors.Is(err, errProvenPluginExited) || ctx.Err() != nil || t.runningPluginCtr.GetValue() != nil) {
 			break
 		}
 		err = t.execSelectedCandidate(ctx, candidate, i != 0)
-		if errors.As(err, &protocolErr) {
+		if startupRejectsManifest(err) {
 			t.markIncompatibleManifest(candidate.manifestSnapshot.GetManifestRef())
 		}
 	}
-	if !errors.As(err, &protocolErr) {
+	if !startupRejectsManifest(err) {
 		return err
 	}
 
-	// A proven protocol mismatch is terminal for these candidates.
-	// Returning nil stops backoff retries. World selection repeats without
-	// the rejected roots.
+	// A rejection is terminal for these candidates, so stop the backoff
+	// retries. World selection repeats without the rejected roots.
 	t.stopStartupWaitBudget()
 	if t.runningPluginCtr.GetValue() == nil {
 		t.finishExecution(err)
@@ -101,7 +108,26 @@ func (t *pluginInstance) execSelectedPlugin(ctx context.Context, args *executePl
 		t.manifestSelectionFingerprint.Store(nil)
 		t.watchWorldManifestRoutine.RestartRoutine()
 	}
-	return nil
+	return t.superviseRemaining(ctx)
+}
+
+// superviseRemaining supervises the worker that outlived the rejection of every
+// candidate to replace it, so its exit still starts the binding again. With no
+// worker it returns nil, which ends the retries.
+func (t *pluginInstance) superviseRemaining(ctx context.Context) error {
+	// Read the admitted worker and when it finished startup.
+	t.pluginUpdateMtx.Lock()
+	worker, readyAt := t.activeExecution, t.activeReadyAt
+	t.pluginUpdateMtx.Unlock()
+	if worker == nil {
+		return nil
+	}
+
+	// Count a worker that is not marked ready yet from now.
+	if readyAt.IsZero() {
+		readyAt = time.Now()
+	}
+	return t.superviseExecution(ctx, worker, readyAt)
 }
 
 // manifestRootKey identifies a manifest's executable content across buckets.
@@ -109,7 +135,7 @@ func manifestRootKey(ref *bucket.ObjectRef) string {
 	return ref.GetRootRef().GetHash().MarshalString()
 }
 
-// markIncompatibleManifest records a manifest root that failed startup on this host.
+// markIncompatibleManifest records a manifest root that cannot start on this host.
 func (t *pluginInstance) markIncompatibleManifest(ref *bucket.ObjectRef) {
 	// Store the rejected manifest root under the write lock.
 	key := manifestRootKey(ref)
@@ -121,7 +147,7 @@ func (t *pluginInstance) markIncompatibleManifest(ref *bucket.ObjectRef) {
 	t.incompatibleManifestsMtx.Unlock()
 }
 
-// incompatibleManifest reports whether the manifest failed startup on this host.
+// incompatibleManifest reports whether the manifest cannot start on this host.
 func (t *pluginInstance) incompatibleManifest(ref *bucket.ObjectRef) bool {
 	// Look up the manifest root under the shared read lock.
 	key := manifestRootKey(ref)

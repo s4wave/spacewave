@@ -48,11 +48,7 @@ func TestStartupProtocolFailureStopsSelection(t *testing.T) {
 	// A nil routine result suppresses retry. Another manifest remains
 	// selectable.
 	for rev := uint64(1); rev <= 2; rev++ {
-		args := &executePluginArgs{pluginHost: &testPluginHost{id: "test"}, manifestSnapshot: &manifest.ManifestSnapshot{
-			ManifestRef: newTestManifestRef("sample", "js", rev, "candidate").GetManifestRef(),
-			Manifest:    &manifest.Manifest{Meta: manifest.NewManifestMeta("sample", manifest.BuildType_RELEASE, "js", rev)},
-		}}
-		if err := instance.execSelectedPlugin(t.Context(), args); err != nil {
+		if err := instance.execSelectedPlugin(t.Context(), newStartupCandidate(t, rev)); err != nil {
 			t.Fatalf("selection returned retryable error: %v", err)
 		}
 		if got := starts.Load(); got != int32(rev) {
@@ -96,17 +92,7 @@ func TestStartupProtocolFailureFallsBack(t *testing.T) {
 	t.Cleanup(func() { instance.clearExecution(nil) })
 
 	// The installation lists the newer artifact first.
-	candidate := func(rev uint64) *executePluginArgs {
-		sum, err := hash.Sum(hash.HashType_HashType_SHA256, []byte{byte(rev)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return &executePluginArgs{pluginHost: &testPluginHost{id: "test"}, manifestSnapshot: &manifest.ManifestSnapshot{
-			ManifestRef: &bucket.ObjectRef{RootRef: &block.BlockRef{Hash: sum}},
-			Manifest:    &manifest.Manifest{Meta: manifest.NewManifestMeta("sample", manifest.BuildType_RELEASE, "js", rev)},
-		}}
-	}
-	newer, older := candidate(2), candidate(1)
+	newer, older := newStartupCandidate(t, 2), newStartupCandidate(t, 1)
 	newer.fallbacks = []*executePluginArgs{older}
 	done := make(chan error, 1)
 	go func() { done <- instance.execSelectedPlugin(t.Context(), newer) }()
@@ -119,4 +105,18 @@ func TestStartupProtocolFailureFallsBack(t *testing.T) {
 	if instance.incompatibleManifest(older.manifestSnapshot.GetManifestRef()) {
 		t.Fatal("running fallback was rejected")
 	}
+}
+
+// newStartupCandidate returns a candidate of the sample plugin whose manifest
+// root is distinct for each rev.
+func newStartupCandidate(t *testing.T, rev uint64) *executePluginArgs {
+	t.Helper()
+	sum, err := hash.Sum(hash.HashType_HashType_SHA256, []byte{byte(rev)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &executePluginArgs{pluginHost: &testPluginHost{id: "test"}, rev: rev, manifestSnapshot: &manifest.ManifestSnapshot{
+		ManifestRef: &bucket.ObjectRef{RootRef: &block.BlockRef{Hash: sum}},
+		Manifest:    &manifest.Manifest{Meta: manifest.NewManifestMeta("sample", manifest.BuildType_RELEASE, "js", rev)},
+	}}
 }
