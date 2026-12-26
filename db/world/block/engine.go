@@ -82,7 +82,8 @@ type Engine struct {
 	// and each replaced one a reader holds, for ReadRoots.
 	live map[*publishedHead]struct{}
 	// closing is canceled when Close begins, which ends each commit's wait
-	// for its Authority's decision with world.ErrDurabilityUnknown.
+	// for its Authority's decision with world.ErrDurabilityUnknown, and each
+	// scan in progress.
 	closing context.Context
 	// stopClosing cancels closing.
 	stopClosing context.CancelCauseFunc

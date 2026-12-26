@@ -193,11 +193,11 @@ func (e *EngineTx) LookupGraphQuads(ctx context.Context, filter world.GraphQuad,
 // IterateGraphQuads streams graph quads from one transaction operation. A read
 // snapshot that is replaced after cb ran replays the iteration on the same
 // root, whose quad order is fixed, so the replay skips the quads already
-// delivered.
+// delivered. The iteration ends as the engine begins to close.
 func (e *EngineTx) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
 	// Count the quads cb has seen across attempts of the operation.
 	var delivered, seen uint64
-	return e.performOp(ctx, func(tx *Tx) error {
+	return e.performScan(ctx, func(ctx context.Context, tx *Tx) error {
 		// Skip the quads an earlier attempt delivered, then stream the rest.
 		seen = 0
 		return tx.IterateGraphQuads(ctx, filter, func(q world.GraphQuad) error {
@@ -242,13 +242,13 @@ func (e *EngineTx) ListObjectsWithType(ctx context.Context, typeID, startAfter s
 }
 
 // ReadObjectTypes maps every live object of any type in typeIDs to its type ID
-// through the transaction.
+// through the transaction. The read ends as the engine begins to close.
 func (e *EngineTx) ReadObjectTypes(
 	ctx context.Context,
 	typeIDs []string,
 	onProgress func(ObjectTypeProgress),
 ) (objects map[string]string, failed []string, err error) {
-	err = e.performOp(ctx, func(tx *Tx) error {
+	err = e.performScan(ctx, func(ctx context.Context, tx *Tx) error {
 		objects, failed, err = tx.ReadObjectTypes(ctx, typeIDs, onProgress)
 		return err
 	})
@@ -298,6 +298,26 @@ func (e *EngineTx) HasObject(ctx context.Context, key string) (bool, error) {
 	return performOpValue(ctx, e, func(tx *Tx) (bool, error) {
 		return tx.HasObject(ctx, key)
 	})
+}
+
+// performScan runs cb through performOp under a context that also ends when the
+// engine begins to close. Close waits for each operation in progress, and a
+// scan can read as much as the World holds, so a background scan under a
+// context nobody cancels would hold Close up. An operation bounded by what it
+// looks up runs through performOp under its caller's context alone, which costs
+// no registration with the engine.
+func (e *EngineTx) performScan(ctx context.Context, cb func(ctx context.Context, tx *Tx) error) error {
+	// Follow the engine's close beside the caller's context.
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.engine.closing, cancel)()
+
+	// Report a scan the close ended as any operation on an ended transaction.
+	err := e.performOp(scanCtx, func(tx *Tx) error { return cb(scanCtx, tx) })
+	if errors.Is(err, context.Canceled) && ctx.Err() == nil && e.engine.closing.Err() != nil {
+		return e.endedErr()
+	}
+	return err
 }
 
 // performOp preserves the read revision across storage retries and invalidates
