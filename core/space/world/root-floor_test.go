@@ -187,6 +187,23 @@ func (w *floorWorld) createOp(key string) *sobject.OrderedOperation {
 	}}}})
 }
 
+// pluginOp returns the operation that creates the object key and then runs a
+// mock operation on it, whose type only a registered handler applies.
+func (w *floorWorld) pluginOp(key string) *sobject.OrderedOperation {
+	w.t.Helper()
+	tx, err := world_block_tx.NewTxApplyWorldOp(world_mock.NewMockWorldOp(key, "recovered"), w.so.peerID)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return w.op(key, &WorldOp{Body: &WorldOp_ApplyTxOp{ApplyTxOp: &ApplyTxOp{Tx: &world_block_tx.Tx{
+		TxType: world_block_tx.TxType_TxType_BATCH,
+		TxBatch: &world_block_tx.TxBatch{Txs: []*world_block_tx.Tx{
+			{TxType: world_block_tx.TxType_TxType_CREATE_OBJECT, TxCreateObject: &world_block_tx.TxCreateObject{ObjectKey: key}},
+			tx,
+		}},
+	}}}})
+}
+
 // apply applies op at index and fails on an error or a refusal.
 func (w *floorWorld) apply(index int, op *sobject.OrderedOperation) {
 	w.t.Helper()
@@ -402,22 +419,8 @@ func TestCursorRerunSurvivesRestart(t *testing.T) {
 	w := newFloorWorld(t)
 	w.open(1 << 20)
 
-	// Encode both refused operations through the same plugin transaction type.
-	pluginOp := func(key string) *sobject.OrderedOperation {
-		t.Helper()
-		tx, err := world_block_tx.NewTxApplyWorldOp(world_mock.NewMockWorldOp(key, "recovered"), w.so.peerID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return w.op(key, &WorldOp{Body: &WorldOp_ApplyTxOp{ApplyTxOp: &ApplyTxOp{Tx: &world_block_tx.Tx{
-			TxType: world_block_tx.TxType_TxType_BATCH,
-			TxBatch: &world_block_tx.TxBatch{Txs: []*world_block_tx.Tx{
-				{TxType: world_block_tx.TxType_TxType_CREATE_OBJECT, TxCreateObject: &world_block_tx.TxCreateObject{ObjectKey: key}},
-				tx,
-			}},
-		}}}})
-	}
-	ops := append(w.ops(2), pluginOp("member"), pluginOp("recovered"), w.createOp("after"))
+	// Refuse one plugin operation and leave another without its handler.
+	ops := append(w.ops(2), w.pluginOp("member"), w.pluginOp("recovered"), w.createOp("after"))
 	ops[2].Refused = "member verdict"
 	ops = append(ops, w.op("increment", &WorldOp{Body: &WorldOp_ApplyTxOp{ApplyTxOp: &ApplyTxOp{Tx: &world_block_tx.Tx{
 		TxType:         world_block_tx.TxType_TxType_OBJECT_INC_REV,

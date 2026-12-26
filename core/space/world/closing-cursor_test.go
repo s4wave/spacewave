@@ -12,7 +12,9 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
+	"github.com/s4wave/spacewave/db/world"
 	world_block_tx "github.com/s4wave/spacewave/db/world/block/tx"
+	world_mock "github.com/s4wave/spacewave/db/world/mock"
 )
 
 // countedStore counts the blocks put to a bucket, and refuses each root move
@@ -393,6 +395,50 @@ func TestClosingCursorKeepsOldRuleCursor(t *testing.T) {
 		if !bytes.Equal(w.record(), want) {
 			t.Fatalf("a close after %d of %d operations saved another cursor", n, len(ops))
 		}
+	}
+}
+
+// TestClosingCursorOutlivesHandler closes a World whose last operation is a
+// plugin's, then opens it where the plugin is missing, as a rollback to an older
+// build does. The run adopts the operation and accepts writes of the types it
+// has. Only a new operation of the plugin waits for its handler.
+func TestClosingCursorOutlivesHandler(t *testing.T) {
+	// Apply the plugin's operation last, and close.
+	ctx := t.Context()
+	w := newFloorWorld(t)
+	w.open(1 << 20)
+	release, err := w.tb.Bus.AddController(ctx, world.NewLookupOpController("test-plugin", "", world_mock.LookupMockOp), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := append(w.ops(2), w.pluginOp("plugin"))
+	for i, op := range ops {
+		w.apply(i, op)
+	}
+	if err := w.close(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	// Adopt every operation without the handler, then write.
+	w.open(1 << 20)
+	w.a.runCtx = ctx
+	defer func() { w.a.endHandlerWait() }()
+	for i, op := range append(ops, w.createOp("after")) {
+		w.apply(i, op)
+	}
+	if r := w.a.replay; r.adopted != len(ops) || r.ran != 1 {
+		t.Fatalf("the replay adopted %d operations and ran %d, want %d and 1", r.adopted, r.ran, len(ops))
+	}
+	head, _ := w.a.replay.head()
+	if got := hasKeys(ctx, t, w.a.replay, head, "k1", "plugin", "after"); !slices.Equal(got, []bool{true, true, true}) {
+		t.Fatalf("the World holds k1, plugin and after = %v", got)
+	}
+
+	// Wait for the handler of a new plugin operation.
+	var wait *sobject.BodyWait
+	if reason, err := w.a.Apply(ctx, len(ops)+1, w.pluginOp("later")); reason != "" || !errors.As(err, &wait) {
+		t.Fatalf("a new plugin operation = %q, %v, want a typed wait", reason, err)
 	}
 }
 
