@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useReducer, useState } from 'react'
 import { LuLink, LuLogOut, LuRefreshCw, LuUnlink } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -33,27 +33,57 @@ export interface SessionsSectionProps {
   onLinkDeviceClick?: () => void
 }
 
+// DeviceSteps says, by peer ID, which devices ask before they go and which the
+// account is removing.
+type DeviceSteps = ReadonlyMap<string, 'asking' | 'removing'>
+
+interface DeviceAction {
+  type: 'ask' | 'remove' | 'clear'
+  peerId: string
+}
+
+// reduceDeviceSteps changes one device's step. Asking about a device closes
+// the question of another, but leaves the devices being removed as they are.
+function reduceDeviceSteps(
+  steps: DeviceSteps,
+  { type, peerId }: DeviceAction,
+): DeviceSteps {
+  switch (type) {
+    case 'ask':
+      return new Map([
+        ...[...steps].filter(([, step]) => step === 'removing'),
+        [peerId, 'asking'],
+      ])
+    case 'remove':
+      return new Map([...steps, [peerId, 'removing']])
+    case 'clear':
+      return new Map([...steps].filter(([id]) => id !== peerId))
+  }
+}
+
 // useSessionActions unlinks local sessions and signs out cloud sessions. A
 // cloud session opens a revoke step-up for the row, which handleConfirmRevoke
 // completes.
 function useSessionActions(account: Resource<Account>) {
   const mountedAccount = useResourceValue(account)
-  const [pendingPeerId, setPendingPeerId] = useState<string | null>(null)
-  const [unlinkPeerId, setUnlinkPeerId] = useState<string | null>(null)
+  const [steps, dispatch] = useReducer(
+    reduceDeviceSteps,
+    new Map() as DeviceSteps,
+  )
   const [revokeRow, setRevokeRow] = useState<AccountSession | null>(null)
 
   // A linked device unlinks from its row, which asks first. A cloud session
   // needs a step-up.
   const handleRowAction = (row: AccountSession) => {
     if (!row.peerId || row.currentSession) return
-    if (isLocalSession(row)) setUnlinkPeerId(row.peerId)
+    if (isLocalSession(row)) dispatch({ type: 'ask', peerId: row.peerId })
     else setRevokeRow(row)
   }
 
   const handleUnlink = async (row: AccountSession) => {
     const peerId = row.peerId ?? ''
     if (!mountedAccount || !peerId) return
-    setPendingPeerId(peerId)
+    dispatch({ type: 'remove', peerId })
     try {
       await mountedAccount.revokeSession({ sessionPeerId: peerId })
     } catch (err) {
@@ -61,33 +91,37 @@ function useSessionActions(account: Resource<Account>) {
         description: err instanceof Error ? err.message : undefined,
       })
     } finally {
-      setPendingPeerId(null)
-      setUnlinkPeerId(null)
+      dispatch({ type: 'clear', peerId })
     }
   }
+
+  // The step-up of one device can end after another's opened, so each closes
+  // only its own.
+  const closeRevoke = (peerId: string | undefined) =>
+    setRevokeRow((cur) => (cur?.peerId === peerId ? null : cur))
 
   const handleConfirmRevoke = async (credential: AuthCredential) => {
     const peerId = revokeRow?.peerId ?? ''
     if (!mountedAccount || !peerId) return
 
-    setPendingPeerId(peerId)
+    dispatch({ type: 'remove', peerId })
     try {
       await mountedAccount.revokeSession({
         sessionPeerId: peerId,
         credential: buildEntityCredential(credential),
       })
-      setRevokeRow(null)
+      closeRevoke(peerId)
     } finally {
-      setPendingPeerId(null)
+      dispatch({ type: 'clear', peerId })
     }
   }
 
   return {
-    pendingPeerId,
+    steps,
     revokeRow,
-    clearRevokeRow: () => setRevokeRow(null),
-    unlinkPeerId,
-    clearUnlink: () => setUnlinkPeerId(null),
+    closeRevoke,
+    cancelUnlink: (row: AccountSession) =>
+      dispatch({ type: 'clear', peerId: row.peerId ?? '' }),
     handleRowAction,
     handleUnlink,
     handleConfirmRevoke,
@@ -169,11 +203,13 @@ export function SessionsSection({
             <SessionRow
               key={row.peerId}
               row={row}
-              pending={actions.pendingPeerId === (row.peerId ?? '')}
-              asking={actions.unlinkPeerId === row.peerId}
+              pending={actions.steps.get(row.peerId ?? '') === 'removing'}
+              asking={
+                isLocalSession(row) && actions.steps.has(row.peerId ?? '')
+              }
               onAction={actions.handleRowAction}
               onUnlink={actions.handleUnlink}
-              onCancel={actions.clearUnlink}
+              onCancel={actions.cancelUnlink}
             />
           ))
         )}
@@ -183,7 +219,7 @@ export function SessionsSection({
           account={account}
           row={actions.revokeRow}
           retainStepUp={retainStepUp}
-          onClose={actions.clearRevokeRow}
+          onClose={() => actions.closeRevoke(actions.revokeRow?.peerId)}
           onConfirm={actions.handleConfirmRevoke}
         />
       )}
@@ -260,11 +296,11 @@ function describeSessionStatus(row: AccountSession): string {
 interface SessionRowProps {
   row: AccountSession
   pending: boolean
-  // asking shows the question before a linked device is unlinked.
+  // asking shows the question of a linked device, until it is unlinked.
   asking: boolean
   onAction: (row: AccountSession) => void
   onUnlink: (row: AccountSession) => Promise<void>
-  onCancel: () => void
+  onCancel: (row: AccountSession) => void
 }
 
 // SessionRow is one device: its name, when and where it was used, and the
@@ -318,7 +354,7 @@ function SessionRow({
                 <LuLogOut aria-hidden className="size-3.5" />
               )
             }
-            onClick={() => (asking ? onCancel() : onAction(row))}
+            onClick={() => (asking ? onCancel(row) : onAction(row))}
             disabled={pending}
             className="w-24 justify-center"
             aria-expanded={isLocalRow ? asking : undefined}

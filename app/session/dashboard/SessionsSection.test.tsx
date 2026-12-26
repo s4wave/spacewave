@@ -1,6 +1,7 @@
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -54,6 +55,7 @@ vi.mock('./AuthConfirmDialog.js', () => ({
   }),
   AuthConfirmDialog: ({
     open,
+    onOpenChange,
     onConfirm,
   }: {
     open: boolean
@@ -72,7 +74,10 @@ vi.mock('./AuthConfirmDialog.js', () => ({
     return open ? (
       <button
         type="button"
-        onClick={() => void onConfirm({ type: 'password', password: 'secret' })}
+        onClick={async () => {
+          await onConfirm({ type: 'password', password: 'secret' })
+          onOpenChange(false)
+        }}
       >
         Confirm Session Revoke
       </button>
@@ -259,6 +264,84 @@ describe('SessionsSection', () => {
         sessionPeerId: 'peer-1',
       })
     })
+  })
+
+  it.each(['unlinked', 'refused'])(
+    'keeps the state of one device when another is %s',
+    async (answer) => {
+      const laptop = Promise.withResolvers<void>()
+      const phone = Promise.withResolvers<void>()
+      mockAccountValue.revokeSession
+        .mockReturnValueOnce(laptop.promise)
+        .mockReturnValueOnce(phone.promise)
+      const kind =
+        AccountSessionKind.AccountSessionKind_ACCOUNT_SESSION_KIND_LOCAL_SESSION
+      mockUseStreamingResource.mockReturnValue(
+        sessionsResult({
+          sessions: [
+            { peerId: 'peer-1', label: 'Laptop', kind },
+            { peerId: 'peer-2', label: 'Phone', kind },
+            { peerId: 'peer-3', label: 'Tablet', kind },
+          ],
+        }),
+      )
+      render(<SessionsSection account={mockAccountResource} isLocal />)
+
+      // Unlink the laptop, then the phone, then ask about the tablet.
+      fireEvent.click(screen.getByRole('button', { name: 'Unlink Laptop' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Unlink Phone' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Unlink Tablet' }))
+      expect(
+        screen.getAllByRole('button', { name: 'Unlinking…' }),
+      ).toHaveLength(2)
+
+      // The laptop's answer ends only the laptop's removal.
+      await act(async () => {
+        if (answer === 'unlinked') laptop.resolve()
+        else laptop.reject(new Error('connection closed'))
+      })
+      expect(
+        screen.getByRole('button', { name: 'Unlink Laptop' }),
+      ).toBeDefined()
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Unlinking…' })
+          .disabled,
+      ).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Unlink Tablet' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Unlink' })).toBeDefined()
+
+      await act(async () => phone.resolve())
+      expect(screen.getByRole('button', { name: 'Unlink Phone' })).toBeDefined()
+      expect(screen.getByRole('button', { name: 'Unlink' })).toBeDefined()
+    },
+  )
+
+  it('keeps the step-up of one device when another logs out', async () => {
+    const safari = Promise.withResolvers<void>()
+    mockAccountValue.revokeSession.mockReturnValueOnce(safari.promise)
+    const kind =
+      AccountSessionKind.AccountSessionKind_ACCOUNT_SESSION_KIND_CLOUD_AUTH_SESSION
+    mockUseStreamingResource.mockReturnValue(
+      sessionsResult({
+        sessions: [
+          { peerId: 'peer-1', label: 'Safari', kind },
+          { peerId: 'peer-2', label: 'Chrome', kind },
+        ],
+      }),
+    )
+    render(<SessionsSection account={mockAccountResource} isLocal={false} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out Safari' }))
+    fireEvent.click(screen.getByText('Confirm Session Revoke'))
+    fireEvent.click(screen.getByRole('button', { name: 'Log out Chrome' }))
+    await act(async () => safari.resolve())
+
+    fireEvent.click(screen.getByText('Confirm Session Revoke'))
+    expect(mockAccountValue.revokeSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionPeerId: 'peer-2' }),
+    )
   })
 
   it('revokes a cloud non-current session with confirmation', async () => {
