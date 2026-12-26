@@ -65,8 +65,7 @@ func newOSQemuExportCommand(common *osCommonArgs, flags []cli.Flag) *cli.Command
 		Flags: append(flags,
 			&cli.StringFlag{
 				Name:        "child-space",
-				Usage:       "child Space ID holding the verified build outputs",
-				Required:    true,
+				Usage:       "child Space ID holding the verified build outputs (optional when --device is set)",
 				Destination: &childSpaceID,
 			},
 			&cli.StringFlag{
@@ -266,6 +265,14 @@ func runOSQemuExport(
 	runID, childSpaceID, stepName, artifactName, outDir string,
 	files []string,
 ) error {
+	// Route through the remote OS Host Device when --device is provided, matching os flash.
+	if strings.TrimSpace(common.deviceQuery) != "" {
+		return runOSQemuExportViaDevice(c, common, runID, childSpaceID, artifactName, outDir, files)
+	}
+	if strings.TrimSpace(childSpaceID) == "" {
+		return errors.New("--child-space is required for local export (or pass --device to export from a remote OS Host)")
+	}
+
 	// Mount the child Space World read-only via the local Spacewave daemon.
 	ctx := c.Context
 	engine, release, _, err := mountSpaceWorldEngine(ctx, c, common.statePath, common.sessionIdx, childSpaceID)
@@ -323,6 +330,103 @@ func runOSQemuExport(
 		return nil
 	})
 	return err
+}
+
+// runOSQemuExportViaDevice exports verified build artifacts from a remote OS
+// Host Device via WatchBuildRun, InspectArtifactTree, and ReadRunFile.
+func runOSQemuExportViaDevice(
+	c *cli.Context,
+	common *osCommonArgs,
+	runID, childSpaceID, artifactName, outDir string,
+	files []string,
+) error {
+	// Connect to the selected OS Host Device and load verified artifact entries.
+	ctx := c.Context
+	host, err := connectOSHost(c, common)
+	if err != nil {
+		return err
+	}
+	defer host.release()
+	snap, items, err := loadVerifiedFlashArtifacts(ctx, host, runID, childSpaceID, artifactName)
+	if err != nil {
+		return err
+	}
+
+	// Stream each requested verified file to outDir with SHA-256 verification.
+	openReader := func(item osFlashArtifactSummary) io.Reader {
+		return &runFileChunkReader{
+			ctx:          ctx,
+			host:         host,
+			runID:        snap.GetRunId(),
+			childSpaceID: snap.GetChildSpaceId(),
+			artifactTree: artifactName,
+			filePath:     item.Path,
+			totalSize:    item.SizeBytes,
+		}
+	}
+	return exportVerifiedRunFiles(outDir, files, items, openReader, os.Stdout)
+}
+
+// exportVerifiedRunFiles writes each requested verified artifact from items into
+// outDir using openReader, checking every file's SHA-256 digest before keeping it.
+func exportVerifiedRunFiles(
+	outDir string,
+	files []string,
+	items []osFlashArtifactSummary,
+	openReader func(item osFlashArtifactSummary) io.Reader,
+	out io.Writer,
+) error {
+	// Create the destination directory before streaming any files.
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return errors.Wrap(err, "create export directory")
+	}
+
+	// Stream each requested file to disk and verify its manifest SHA-256 digest.
+	for _, name := range files {
+		clean := strings.TrimPrefix(strings.TrimSpace(name), "./")
+		if clean == "" {
+			continue
+		}
+		item, ok := findFlashArtifact(items, clean)
+		if !ok {
+			return errors.Errorf("artifact %q not found in verified outputs", clean)
+		}
+		dstPath := filepath.Join(outDir, clean)
+		if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+			return errors.Wrapf(err, "create parent dir for %s", clean)
+		}
+		size, shaHex, err := writeVerifiedExportFile(openReader(item), dstPath)
+		if err != nil {
+			return errors.Wrapf(err, "export %s", clean)
+		}
+		if item.SHA256 != "" && !strings.EqualFold(item.SHA256, shaHex) {
+			_ = os.Remove(dstPath)
+			return errors.Errorf("SHA-256 mismatch for %s: got %s, want %s", clean, shaHex, item.SHA256)
+		}
+		_, _ = fmt.Fprintf(out, "exported %s (%d bytes, sha256=%s)\n", clean, size, shaHex)
+	}
+	return nil
+}
+
+// writeVerifiedExportFile copies src into dstPath and returns byte count and hex SHA-256.
+func writeVerifiedExportFile(src io.Reader, dstPath string) (int64, string, error) {
+	// Create the destination file and stream through a SHA-256 TeeReader.
+	f, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return 0, "", err
+	}
+	h := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(f, h), src)
+	closeErr := f.Close()
+	if copyErr != nil {
+		_ = os.Remove(dstPath)
+		return 0, "", copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(dstPath)
+		return 0, "", closeErr
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // resolveForgeTaskOutputRef finds the output BlockRef for (runID, stepName, artifactName).
