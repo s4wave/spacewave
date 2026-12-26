@@ -1,5 +1,4 @@
 import { useId } from 'react'
-import { LuDatabase } from 'react-icons/lu'
 
 import { accountStorageChoice } from '@s4wave/app/session/storage/storage-backend.js'
 import { useStorageBackends } from '@s4wave/app/session/storage/useStorageBackends.js'
@@ -30,16 +29,15 @@ export function NewSpaceStorageChoice({
     "the account's own storage"
 
   return (
-    <div className="text-foreground-alt/70 mt-3 flex items-center justify-center gap-2 text-xs">
-      <LuDatabase className="size-3.5 shrink-0" aria-hidden="true" />
+    <div className="text-foreground-alt/70 mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3.75 text-xs">
       <label htmlFor={id} className="select-none">
-        New Spaces store data in
+        Store new Spaces in
       </label>
       <select
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 rounded-md border px-2 py-1 text-xs outline-none"
+        className="border-foreground/15 bg-background/40 text-foreground focus-visible:border-brand/50 focus-visible:ring-brand/20 h-7 max-w-full min-w-0 rounded-md border px-2 text-xs transition-colors outline-none focus-visible:ring-2 pointer-coarse:h-11"
         data-testid="new-space-storage"
       >
         <option value="">{defaultName} (default)</option>

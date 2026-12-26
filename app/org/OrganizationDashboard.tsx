@@ -2,12 +2,11 @@ import { useCallback, useMemo } from 'react'
 import {
   LuArrowRight,
   LuBuilding2,
-  LuChevronRight,
   LuLayers,
   LuLogIn,
+  LuPlus,
 } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import {
   useStateAtom,
@@ -18,9 +17,12 @@ import {
   CommandEmpty,
   CommandGroup,
   CommandInput,
-  CommandItem,
   CommandList,
 } from '@s4wave/web/ui/command.js'
+import {
+  DashboardGroupHeading,
+  DashboardItem,
+} from '@s4wave/app/session/dashboard/DashboardItem.js'
 import { useVisibleQuickstartOptions } from '@s4wave/app/quickstart/useQuickstartOptions.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
@@ -127,36 +129,26 @@ export function OrganizationDashboard() {
       )}
 
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
-        <div className="mb-6 w-full max-w-md min-w-0 text-center">
-          <div
-            className={cn(
-              'bg-brand/10 text-brand mx-auto mb-3 flex items-center justify-center rounded-xl',
-              isEmpty ? 'size-12' : 'size-10',
-            )}
+        <div className="mb-6 flex w-full max-w-md min-w-0 items-center justify-center gap-2.5">
+          <span
+            aria-hidden
+            className="bg-brand/10 text-brand flex size-9 shrink-0 items-center justify-center rounded-lg"
           >
-            <LuBuilding2 className={isEmpty ? 'size-6' : 'size-5'} />
-          </div>
-          <h1
-            className={cn(
-              'text-foreground font-semibold tracking-tight break-words',
-              isEmpty ? 'text-lg' : 'text-base',
-            )}
-          >
+            <LuBuilding2 className="size-5" />
+          </span>
+          <h1 className="text-foreground min-w-0 text-lg leading-snug font-semibold tracking-tight break-words">
             {orgName}
           </h1>
-          <p className="text-foreground-alt/60 mt-1 text-xs">
-            {isEmpty ? 'Create a space to get started.' : 'Organization'}
-          </p>
         </div>
 
         <div className="w-full max-w-md">
           <Command
-            label={!isEmpty ? 'Search spaces' : 'Get started'}
+            label={!isEmpty ? 'Search Spaces' : 'Get started'}
             variant="dashboard"
           >
             <CommandInput
               variant="dashboard"
-              placeholder={!isEmpty ? 'Search spaces...' : 'Get started...'}
+              placeholder={!isEmpty ? 'Search Spaces…' : 'Search…'}
             />
             <CommandList variant="transparent" className="overscroll-y-contain">
               <CommandEmpty variant="dashboard">No results</CommandEmpty>
@@ -164,89 +156,61 @@ export function OrganizationDashboard() {
               {!isEmpty && (
                 <CommandGroup
                   heading={
-                    <span className="flex w-full items-center justify-between gap-2">
-                      <span>Spaces</span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleCreateSpace('drive')
-                        }}
-                        className="text-brand/70 hover:text-brand micro-ten cursor-pointer font-medium tracking-normal normal-case transition-colors"
-                      >
-                        + New space
-                      </button>
-                    </span>
+                    <DashboardGroupHeading
+                      label="Spaces"
+                      count={spaces.length}
+                      action={
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleCreateSpace('drive')
+                          }}
+                          className="text-brand hover:text-brand-highlight focus-visible:outline-brand -my-1 flex min-h-6 cursor-pointer items-center gap-1 rounded text-xs font-medium transition-colors focus-visible:outline-2"
+                        >
+                          <LuPlus aria-hidden className="size-3.5" />
+                          New Drive
+                        </button>
+                      }
+                    />
                   }
                   variant="compact"
                 >
                   {spaces.map((space) => (
-                    <CommandItem
+                    <DashboardItem
                       key={space.id}
                       value={`space-${space.displayName}-${space.id}`}
-                      variant="dashboard"
-                      className="mx-1"
+                      icon={LuLayers}
+                      iconTone="brand"
+                      label={space.displayName || space.id || 'Space'}
                       onSelect={() => handleSpaceClick(space.id ?? '')}
-                    >
-                      <div className="bg-brand/10 group-data-[selected=true]:bg-brand/20 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors">
-                        <LuLayers className="text-brand size-3.5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-foreground truncate text-sm font-medium">
-                          {space.displayName || space.id}
-                        </div>
-                      </div>
-                      <LuChevronRight className="text-foreground-alt/40 group-data-[selected=true]:text-foreground-alt size-4 shrink-0 transition-colors" />
-                    </CommandItem>
+                    />
                   ))}
                 </CommandGroup>
               )}
 
-              <CommandGroup
-                heading={isEmpty ? 'Get started' : 'Create'}
-                variant="compact"
-              >
+              <CommandGroup heading="Create" variant="compact">
                 {quickstartOptions.map((opt) => (
-                  <CommandItem
+                  <DashboardItem
                     key={opt.id}
                     value={`create-${opt.id}`}
-                    variant="dashboard"
-                    className="mx-1"
+                    icon={opt.icon}
+                    label={opt.name}
+                    detail={opt.description}
+                    keywords={opt.keywords}
+                    experimental={opt.experimental}
                     onSelect={() => handleCreateSpace(opt.id)}
-                  >
-                    <div className="bg-foreground/5 group-data-[selected=true]:bg-foreground/10 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors">
-                      <opt.icon className="text-foreground-alt size-3.5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-foreground truncate text-sm font-medium">
-                        {opt.name}
-                      </div>
-                      <div className="text-foreground-alt/60 truncate text-xs">
-                        {opt.description}
-                      </div>
-                    </div>
-                    <LuChevronRight className="text-foreground-alt/40 group-data-[selected=true]:text-foreground-alt size-4 shrink-0 transition-colors" />
-                  </CommandItem>
+                  />
                 ))}
-                <CommandItem
+              </CommandGroup>
+              <CommandGroup heading="Join" variant="compact">
+                <DashboardItem
                   value="join-space"
-                  variant="dashboard"
-                  className="mx-1"
+                  icon={LuLogIn}
+                  label="Join Space"
+                  detail="With an invite code or link"
                   onSelect={handleJoinSpace}
-                >
-                  <div className="bg-foreground/5 group-data-[selected=true]:bg-foreground/10 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors">
-                    <LuLogIn className="text-foreground-alt size-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-foreground truncate text-sm font-medium">
-                      Join Space
-                    </div>
-                    <div className="text-foreground-alt/60 truncate text-xs">
-                      Join a shared space via invite code or link
-                    </div>
-                  </div>
-                  <LuChevronRight className="text-foreground-alt/40 group-data-[selected=true]:text-foreground-alt size-4 shrink-0 transition-colors" />
-                </CommandItem>
+                />
               </CommandGroup>
             </CommandList>
           </Command>

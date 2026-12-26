@@ -176,11 +176,10 @@ describe('SessionDashboard', () => {
   it('places join actions above empty-dashboard creation actions', () => {
     render(<SessionDashboard spaces={[]} onQuickstartClick={vi.fn()} />)
 
-    expect(screen.getByText('Continue')).toBeDefined()
-    expect(screen.getByText('Other starts')).toBeDefined()
-    expect(screen.getByText('Browse templates')).toBeDefined()
+    expect(screen.getAllByText('Create')).toHaveLength(1)
     expectTextBefore('Join Space', 'Link a device')
     expectTextBefore('Link a device', 'Create a Drive')
+    expectTextBefore('Create a Drive', 'Create an Empty Space')
     expectTextBefore('Create a Drive', 'Create a Canvas')
     const linkDeviceItem = screen
       .getByText('Link a device')
@@ -227,7 +226,6 @@ describe('SessionDashboard', () => {
       />,
     )
 
-    expect(screen.queryByText('Continue')).toBeNull()
     expectTextBefore('Join Space', 'Link a device')
     expectTextBefore('Link a device', 'Alpha Space')
     expectTextBefore('Alpha Space', 'Create a Drive')
@@ -271,7 +269,7 @@ describe('SessionDashboard', () => {
     expect(onSpaceClick).toHaveBeenLastCalledWith(space)
 
     onSpaceClick.mockClear()
-    fireEvent.click(screen.getByText('space-1'))
+    fireEvent.click(screen.getByTitle('space-1'))
     expect(onSpaceClick).toHaveBeenLastCalledWith(space)
 
     onSpaceClick.mockClear()
@@ -338,7 +336,7 @@ describe('SessionDashboard', () => {
         onSpaceClick={onSpaceClick}
       />,
     )
-    const input = screen.getByPlaceholderText('Search spaces...')
+    const input = screen.getByPlaceholderText('Search Spaces…')
 
     await userEvent.type(input, 'Builders')
     expect(screen.queryByText('Alpha Space')).toBeNull()
@@ -359,7 +357,7 @@ describe('SessionDashboard', () => {
         onSpaceClick={onSpaceClick}
       />,
     )
-    const freshInput = screen.getByPlaceholderText('Search spaces...')
+    const freshInput = screen.getByPlaceholderText('Search Spaces…')
     await userEvent.type(freshInput, 'AS')
     expect(screen.getByText('Alpha Space')).toBeDefined()
     expect(
@@ -448,7 +446,7 @@ describe('SessionDashboard', () => {
       })
       render(dashboard)
       expect(screen.getByRole('note').textContent).toContain(
-        'Scroll to see all 3 spaces',
+        'Scroll to see all 3 Spaces',
       )
     } finally {
       rect.mockRestore()
@@ -462,19 +460,19 @@ describe('SessionDashboard', () => {
         id: 'space-owned-drive',
         name: 'Drive',
         source: 'created',
-        expectedSource: 'Owned Space',
+        expectedSource: 'Owned',
       },
       {
         id: 'space-shared-kv',
         name: 'KV Store',
         source: 'shared',
-        expectedSource: 'Shared Space',
+        expectedSource: 'Shared',
       },
       {
         id: 'space-owned-sql',
         name: 'SQL Database',
         source: 'created',
-        expectedSource: 'Owned Space',
+        expectedSource: 'Owned',
       },
     ]
 
@@ -564,13 +562,22 @@ describe('SessionDashboard', () => {
     expect(repositoryRow).not.toBeNull()
     expect(genericRow).not.toBeNull()
     expect(
-      within(canvasRow!).getByRole('img', { name: 'paintbrush glyph' }),
+      within(canvasRow!).getByRole('img', {
+        name: 'paintbrush glyph',
+        hidden: true,
+      }),
     ).toBeDefined()
     expect(
-      within(repositoryRow!).getByRole('img', { name: 'git-branch glyph' }),
+      within(repositoryRow!).getByRole('img', {
+        name: 'git-branch glyph',
+        hidden: true,
+      }),
     ).toBeDefined()
     expect(
-      within(genericRow!).getByRole('img', { name: 'generic Space glyph' }),
+      within(genericRow!).getByRole('img', {
+        name: 'generic Space glyph',
+        hidden: true,
+      }),
     ).toBeDefined()
   })
 
@@ -579,7 +586,6 @@ describe('SessionDashboard', () => {
       <SessionDashboard spaces={[]} readOnly onQuickstartClick={vi.fn()} />,
     )
 
-    expect(screen.queryByText('Continue')).toBeNull()
     expect(screen.queryByText('Create a Drive')).toBeNull()
     expect(screen.getByText('Join Space')).toBeDefined()
     expectTextBefore('Join Space', 'Link a device')

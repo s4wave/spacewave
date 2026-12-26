@@ -7,6 +7,10 @@ const mockUseVisibleQuickstartOptions = vi.hoisted(() => vi.fn())
 const mockSetOpenMenu = vi.hoisted(() => vi.fn())
 const mockSetStateAtom = vi.hoisted(() => vi.fn())
 const mockDocs = vi.hoisted(() => vi.fn())
+const mockOnboarding = vi.hoisted(() => ({
+  backupComplete: true,
+  lockComplete: true,
+}))
 
 vi.mock('@s4wave/app/nav-links.js', () => ({
   useNavLinks: () => ({
@@ -32,10 +36,7 @@ vi.mock(
   '@s4wave/app/session/setup/local-session-onboarding-context.js',
   () => ({
     useSessionOnboardingState: () => ({
-      onboarding: {
-        backupComplete: true,
-        lockComplete: true,
-      },
+      onboarding: mockOnboarding,
       markBackupComplete: vi.fn(),
       markLockComplete: vi.fn(),
     }),
@@ -156,9 +157,6 @@ function browserName(): string {
 function navMeasurements() {
   const buttons = [
     ...document.querySelectorAll<HTMLButtonElement>('nav button'),
-    ...[...document.querySelectorAll<HTMLButtonElement>('button')].filter(
-      (button) => button.textContent?.trim() === 'community',
-    ),
   ]
 
   return buttons.map((button) => {
@@ -184,18 +182,19 @@ describe('session dashboard browser render', () => {
 
   beforeEach(() => {
     mockUseVisibleQuickstartOptions.mockReturnValue(quickstartOptions)
+    mockOnboarding.backupComplete = true
+    mockOnboarding.lockComplete = true
   })
 
   it('renders the empty-session get-started palette on a desktop viewport', async () => {
     await render(<SessionDashboardSurface />)
 
     await expect
-      .element(page.getByPlaceholder('Get started...'))
+      .element(page.getByRole('combobox', { name: 'Get started' }))
       .toBeInTheDocument()
     await expect.element(page.getByText('Create a Drive')).toBeInTheDocument()
-    await expect
-      .element(page.getByText('Secure Your Account'))
-      .toBeInTheDocument()
+    // Both tasks are done, so nothing asks for them again.
+    expect(page.getByText('Secure your account').query()).toBeNull()
 
     // The bg-background-landing token must resolve to a real color, proving the
     // app stylesheet loaded rather than falling back to a transparent root.
@@ -212,7 +211,7 @@ describe('session dashboard browser render', () => {
     await render(<SessionDashboardSurface />)
 
     await expect
-      .element(page.getByPlaceholder('Get started...'))
+      .element(page.getByRole('combobox', { name: 'Get started' }))
       .toBeInTheDocument()
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
       window.innerWidth,
@@ -289,6 +288,9 @@ describe('session dashboard browser render', () => {
   })
 
   touchTest('keeps touch navigation reachable across phone sizes', async () => {
+    // A new account still has its setup tasks, so landscape has to scroll.
+    mockOnboarding.backupComplete = false
+    mockOnboarding.lockComplete = false
     await render(<SessionDashboardSurface />)
     expect(matchMedia('(pointer: coarse)').matches).toBe(true)
 
@@ -305,10 +307,9 @@ describe('session dashboard browser render', () => {
         'Download',
         'Docs',
         'Blog',
-        'Release Notes',
+        'Release notes',
         'Support',
         'Legal',
-        'community',
       ])
       console.log(
         `${browserName()} touch ${width}x${height}: ${JSON.stringify(measurements)}`,

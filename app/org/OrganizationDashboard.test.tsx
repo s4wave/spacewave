@@ -115,10 +115,10 @@ describe('OrganizationDashboard', () => {
     })
   })
 
-  it('opens the new-space action through the org route', () => {
+  it('opens the new-Drive action through the org route', () => {
     render(<OrganizationDashboard />)
 
-    fireEvent.click(screen.getByText('+ New space'))
+    fireEvent.click(screen.getByText('New Drive'))
 
     expect(mockNavigateSession).toHaveBeenCalledWith({
       path: 'org/org-1/new/drive',
