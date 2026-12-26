@@ -45,6 +45,7 @@ func TestWriteWaitsWhileReplayOpens(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// Start a write while replay opens.
 			a, _ := newVolumeAdapter(t, 1<<20, time.Hour)
+			a.replay = &spaceReplay{a: a}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			adm := a.newAdmission(world.Candidate{}, []byte("op"), nil, nil)
@@ -160,6 +161,7 @@ func TestServeHoldsInitWhileReplayWaits(t *testing.T) {
 			installed:    true,
 			replayState:  retry,
 		}
+		a.replay = &spaceReplay{a: a}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)

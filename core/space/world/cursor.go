@@ -3,6 +3,7 @@ package space_world
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -26,6 +27,14 @@ var replayCursorKey = []byte("cursor")
 // them, so a bound of fewer than MinCheckpointOperations positions would store
 // a World between every two checkpoints.
 const replayCursorOperations = sobject.MinCheckpointOperations + 32
+
+// ClosingCursorEnv turns off the replay cursor save of a closing run when set
+// to "off" before opening the adapter. The next run then replays every
+// operation after the last cursor or checkpoint, as it does after a crash.
+const ClosingCursorEnv = "SPACEWAVE_WORLD_CLOSING_CURSOR"
+
+// closingCursorTimeout bounds the replay cursor save of a closing run.
+const closingCursorTimeout = 2 * time.Second
 
 // maybeSaveCursor saves the replay cursor when it fell replayCursorOperations
 // behind the last position, when the kept pages near their bound, or when
@@ -139,6 +148,63 @@ func (a *Adapter) saveCursor(ctx context.Context) error {
 	return nil
 }
 
+// saveClosingCursor saves the replay cursor at the last position of a run that
+// ended, so the next run adopts every operation this one applied instead of
+// running it again. Execute calls it once the driver and every background store
+// returned, so nothing else reads or moves the replay, and before it ends the
+// replay stage, whose epochs hold the pages of the World it saves. The run's
+// context has ended by then, so the save runs under its own, for at most
+// closingCursorTimeout.
+//
+// A save that fails loses nothing: every operation is in the durable log, and
+// the next run replays from the earlier cursor. A process that ends the run, its
+// SharedObject's mount and its Volume all at once leaves no storage to save to.
+// The save finds that out by reading the local state first, and stores nothing.
+// world.EngineReference.Stop ends the run before its storage. A save that
+// returned is durable, so it outlasts a process that never closes its Volume.
+//
+// Cost: one local state read, the pages of one World that no store holds, one
+// root move, and one durable write of a record that lists every position above
+// the checkpoint.
+//
+// CloseCursor.tla checks the shutdown.
+func (a *Adapter) saveClosingCursor(ctx context.Context) error {
+	// Keep the saved cursor when it already records every position, and maybe
+	// later ones, or when the last World left memory unstored.
+	r := a.replay
+	if !a.closingCursor || len(r.positions) == 0 || len(r.positions) <= r.floor || r.followsRestored() {
+		return nil
+	}
+
+	// Outlive the run's context, within the bound, unless the storage ended.
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(kvtx.WithOrderedCommitContext(context.WithoutCancel(ctx)), closingCursorTimeout)
+	defer cancel()
+	if _, _, err := a.readLocal(ctx, ReplayCursorStoreID, replayCursorKey); err != nil {
+		a.le.WithError(err).Debug("storage ended with the run, replay cursor not saved at close")
+		return nil
+	}
+
+	// Hold the payloads and the World, then make the record durable, since
+	// the process may end before its Volume flushes an ordered commit.
+	if err := a.resetPayloads(ctx, false); err != nil {
+		return err
+	}
+	root, data, err := a.encodeCursor()
+	if err != nil {
+		return err
+	}
+	if err := a.writeCursor(kvtx.WithDurableCommitContext(ctx), root, data); err != nil {
+		return err
+	}
+
+	// Report what the save took, as a server's stop waits for it.
+	a.le.WithField("positions", len(r.positions)).
+		WithField("elapsed", time.Since(started).Round(time.Microsecond).String()).
+		Info("replay cursor saved at close")
+	return nil
+}
+
 // encodeCursor returns the World after the last position and the encoded
 // replay cursor that ends there. The driver goroutine calls it.
 func (a *Adapter) encodeCursor() (*block.BlockRef, []byte, error) {
@@ -211,7 +277,7 @@ func (a *Adapter) writeCursor(ctx context.Context, root *block.BlockRef, data []
 // is ignored and leaves the Space without a stored cursor, so the next save
 // replaces it. Checking the World costs one existence read per load.
 // Loading preserves every position, World and payload hold.
-// Only an old-rule refused position loses its hash, so replay decides it again.
+// It marks an old-rule refused position, so replay decides it again.
 // The stored cursor stays unchanged until an ordinary save of computed positions.
 func (a *Adapter) loadCursor(ctx context.Context) error {
 	// Read the saved cursor.
@@ -255,9 +321,7 @@ func (a *Adapter) loadCursor(ctx context.Context) error {
 			state:    states[i],
 			seqno:    outcome.GetSeqno(),
 			payloads: outcome.GetPayloads(),
-		}
-		if cursor.GetRefusalRule().redecides(outcome.GetReason()) {
-			positions[i].op.Hash = nil
+			redecide: cursor.GetRefusalRule().redecides(outcome.GetReason()),
 		}
 		if a.handlersCurrent(ctx, outcome.GetPayloadHandlers()) {
 			positions[i].handlers = outcome.GetPayloadHandlers()

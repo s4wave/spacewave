@@ -48,6 +48,9 @@ type spacePosition struct {
 	// handlers identifies the handlers that identified payloads, or is nil
 	// when payloads are not known to be the roots those handlers identify.
 	handlers *PayloadHandlers
+	// redecide is set on a restored position whose refusal may be a fact about
+	// the device that saved it, so replay decides the operation again.
+	redecide bool
 }
 
 // spaceReplay computes the Worlds of the positions above the installed
@@ -87,6 +90,11 @@ type spaceReplay struct {
 	restored []spacePosition
 	// restoredFrom is the World the restored positions start from.
 	restoredFrom *InnerState
+	// adopted and ran count the operations taken from the restored positions
+	// and those run, until the replay first catches up.
+	adopted, ran int
+	// caughtUp is set once the replay first caught up.
+	caughtUp bool
 	// engine is the replay engine, bound to bound, or nil.
 	engine *world_block.Engine
 	// cursor is the engine's root cursor.
@@ -137,8 +145,8 @@ func (r *spaceReplay) savedPayloads() map[string]opHold {
 // same World, or nil. A position whose handlers identify other roots now takes
 // the payloads Hold resolved for op, and is nil when Hold did not resolve them.
 func (r *spaceReplay) restoredAt(index int, op *sobject.OrderedOperation, prev *InnerState) *spacePosition {
-	// The saved position must record op.
-	if index >= len(r.restored) || !bytes.Equal(r.restored[index].op.Hash, op.Hash) {
+	// The saved position must record op, with an outcome that holds here.
+	if index >= len(r.restored) || r.restored[index].redecide || !bytes.Equal(r.restored[index].op.Hash, op.Hash) {
 		return nil
 	}
 
@@ -169,6 +177,58 @@ func (r *spaceReplay) restoredAt(index int, op *sobject.OrderedOperation, prev *
 	return &pos
 }
 
+// followsRestored reports whether the restored positions start with exactly the
+// replay's positions, on the same base. The saved cursor they came from then
+// records everything the replay holds. A run that ends while it still adopts
+// them holds fewer. An operation the members refused since that cursor leaves
+// another World from there on, so the restored positions end there. Once the
+// replay holds every restored position, one it decided again is progress: the
+// next cursor records it under the current rule.
+func (r *spaceReplay) followsRestored() bool {
+	// Both must start from the same World.
+	if len(r.positions) > len(r.restored) || !r.restoredFrom.EqualVT(r.base) {
+		return false
+	}
+
+	// Each position must record the same outcome of the same operation. An
+	// adopted one shares its World with the restored position.
+	redecided := false
+	for i, pos := range r.positions {
+		saved := r.restored[i]
+		if !bytes.Equal(pos.op.Hash, saved.op.Hash) || pos.reason != saved.reason {
+			return false
+		}
+		if pos.state != saved.state && !pos.state.EqualVT(saved.state) {
+			return false
+		}
+		redecided = redecided || saved.redecide
+	}
+	return !redecided || len(r.positions) < len(r.restored)
+}
+
+// floorAfter returns the floor once the position at index, whose World is state,
+// joins the replay without running. The saved cursor stores only its last World,
+// so the ones before it are computed again before an operation runs on them. The
+// last restored position may be one that leaves the World, such as an
+// acknowledgment, and then has the stored World all the same.
+func (r *spaceReplay) floorAfter(index int, state *InnerState) int {
+	last := len(r.restored) - 1
+	if index == last && refEqual(state.GetHeadRef().GetRootRef(), r.restored[last].state.GetHeadRef().GetRootRef()) {
+		return index
+	}
+	return max(r.floor, index+1)
+}
+
+// noteCaughtUp logs, the first time the replay catches up, how many operations
+// it adopted from the saved cursor and how many it ran.
+func (r *spaceReplay) noteCaughtUp() {
+	if r.caughtUp || r.a.opts.transient {
+		return
+	}
+	r.caughtUp = true
+	r.a.le.WithField("adopted", r.adopted).WithField("ran", r.ran).Info("space world replay caught up")
+}
+
 // run computes the position of op after the World before index. adopt, when
 // set, is the World a local writer built on that World with op, which the
 // position takes without running op again.
@@ -181,10 +241,10 @@ func (r *spaceReplay) run(ctx context.Context, index int, op *sobject.OrderedOpe
 	pos := spacePosition{op: op, state: prev, seqno: prevSeqno, reason: op.Refused}
 
 	// An operation every member refuses, or an acknowledgment, leaves the
-	// World, so its position shares the floor of the World before it.
+	// World, so its pages left memory where the World before it lost them.
 	if op.Refused != "" || op.Data == nil {
 		if unstored {
-			r.floor = max(r.floor, index+1)
+			r.floor = r.floorAfter(index, pos.state)
 		}
 		return pos, nil
 	}
@@ -195,12 +255,9 @@ func (r *spaceReplay) run(ctx context.Context, index int, op *sobject.OrderedOpe
 		return *adopt, nil
 	}
 	if saved := r.restoredAt(index, op, prev); saved != nil {
-		// Only the last saved World is stored: the ones before it are
-		// computed again before an operation runs on them.
-		last := len(r.restored) - 1
-		r.floor = max(r.floor, index+1)
-		if index == last {
-			r.floor = max(r.floor-1, index)
+		r.floor = r.floorAfter(index, saved.state)
+		if !r.caughtUp {
+			r.adopted++
 		}
 		return *saved, nil
 	}
@@ -215,6 +272,9 @@ func (r *spaceReplay) run(ctx context.Context, index int, op *sobject.OrderedOpe
 	}
 	ctx, task := trace.NewTask(ctx, "space/world/replay/apply")
 	defer task.End()
+	if !r.caughtUp {
+		r.ran++
+	}
 	return r.apply(ctx, pos, op)
 }
 

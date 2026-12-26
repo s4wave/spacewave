@@ -217,3 +217,12 @@ func WaitSigned(ctx context.Context, eng *Engine) ([]byte, error) {
 		}
 	}
 }
+
+// WaitReplayStart waits until the Adapter's replay caught up and returns how
+// many operations it adopted from the saved cursor and how many it ran.
+func (a *Adapter) WaitReplayStart(ctx context.Context) (adopted, ran int, err error) {
+	err = a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+		return a.replayState.GetCaughtUp() != nil, nil
+	})
+	return a.replay.adopted, a.replay.ran, err
+}

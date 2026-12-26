@@ -287,7 +287,7 @@ func (f *adapterFixture) powerCut(t *testing.T, seed uint64) {
 }
 
 // start starts the engine controller and returns its engine.
-func (f *adapterFixture) start(t *testing.T) (*world.BusEngine, directive.Reference) {
+func (f *adapterFixture) start(t *testing.T) (*world.BusEngine, *world.EngineReference) {
 	t.Helper()
 	conf := space_world.NewConfig(f.engineID, f.ref)
 	if f.frees {
@@ -306,7 +306,7 @@ func (f *adapterFixture) start(t *testing.T) (*world.BusEngine, directive.Refere
 // remount retires the engine eng served, then starts the Space World engine
 // again, so no read or write after the remount reaches the released engine.
 // Starting before the retire would let the bus keep the same controller.
-func (f *adapterFixture) remount(ctx context.Context, t *testing.T, eng world.Engine, ref directive.Reference) (*world.BusEngine, directive.Reference) {
+func (f *adapterFixture) remount(ctx context.Context, t *testing.T, eng world.Engine, ref directive.Reference) (*world.BusEngine, *world.EngineReference) {
 	t.Helper()
 	f.retire(ctx, t, eng, ref)
 	return f.start(t)
@@ -580,22 +580,12 @@ func runPayloadHandlers(t *testing.T) {
 	}
 	waitCursor("after the writes")
 
-	// remount empties the payloads root, calls setCursor if set to change
-	// the saved cursor, remounts, and returns the payloads root's roots once
-	// the last object reads.
+	// remount stops the engine, which saves its position, empties the payloads
+	// root, calls setCursor if set to change the saved cursor, starts the engine
+	// again, and returns the payloads root's roots once the last object reads.
 	remount := func(setCursor func() error) map[string]struct{} {
 		t.Helper()
-		var served *space_world.Engine
-		if err := world.AccessEngine(ctx, eng, func(_ context.Context, eng world.Engine) error {
-			served = eng.(*space_world.Engine)
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		engRef.Release()
-		if _, err := served.WaitSeqno(ctx, math.MaxUint64); !world.IsSuperseded(err) {
-			t.Fatalf("waiting for the released engine to retire: %v", err)
-		}
+		engRef.Stop()
 		held, err := store.GetRoot(ctx, space_world.RootReplayPayloads)
 		if err != nil {
 			t.Fatal(err)

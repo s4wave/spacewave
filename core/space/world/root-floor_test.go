@@ -315,9 +315,9 @@ func TestRootRecomputesThroughTheFloor(t *testing.T) {
 }
 
 // TestCursorRefusalRulePreservesPositions loads each rule twice without a save.
-// Only hashes of refusals an old rule may have made about the device change:
-// any refusal under REFUSES_MISSING_HANDLER, and an unknown operation type
-// under WAITS_FOR_HANDLER. The stored cursor stays byte-identical.
+// It marks only the refusals an old rule may have made about the device: any
+// refusal under REFUSES_MISSING_HANDLER, and an unknown operation type under
+// WAITS_FOR_HANDLER. The stored cursor stays byte-identical.
 func TestCursorRefusalRulePreservesPositions(t *testing.T) {
 	for _, rule := range []ReplayRefusalRule{
 		ReplayRefusalRule_REPLAY_REFUSAL_RULE_REFUSES_MISSING_HANDLER,
@@ -374,12 +374,9 @@ func TestCursorRefusalRulePreservesPositions(t *testing.T) {
 				}
 				for i, pos := range w.a.replay.restored {
 					outcome := cursor.GetOutcomes()[i]
-					hash := outcome.GetHash()
-					if rule != ReplayRefusalRule_REPLAY_REFUSAL_RULE_WAITS_FOR_UPGRADE && outcome.GetReason() != "" {
-						hash = nil
-					}
-					if !bytes.Equal(pos.op.Hash, hash) || pos.reason != outcome.GetReason() || pos.seqno != outcome.GetSeqno() || !pos.state.EqualVT(states[i]) || !slices.EqualFunc(pos.payloads, outcome.GetPayloads(), (*block.BlockRef).EqualVT) || !pos.handlers.EqualVT(outcome.GetPayloadHandlers()) {
-						t.Fatalf("load changed position %d beyond its old refused hash", i)
+					redecide := rule != ReplayRefusalRule_REPLAY_REFUSAL_RULE_WAITS_FOR_UPGRADE && outcome.GetReason() != ""
+					if pos.redecide != redecide || !bytes.Equal(pos.op.Hash, outcome.GetHash()) || pos.reason != outcome.GetReason() || pos.seqno != outcome.GetSeqno() || !pos.state.EqualVT(states[i]) || !slices.EqualFunc(pos.payloads, outcome.GetPayloads(), (*block.BlockRef).EqualVT) || !pos.handlers.EqualVT(outcome.GetPayloadHandlers()) {
+						t.Fatalf("load changed position %d", i)
 					}
 				}
 				stored, found, err := readLocalState(ctx, w.so, ReplayCursorStoreID, replayCursorKey)

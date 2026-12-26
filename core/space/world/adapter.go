@@ -95,6 +95,9 @@ type Adapter struct {
 	// deferMoves queues the admission root moves for the durable step; see
 	// DeferredRootMoveEnv.
 	deferMoves bool
+	// closingCursor saves the replay cursor as a run closes; see
+	// ClosingCursorEnv.
+	closingCursor bool
 	// cover records installed checkpoint coverage, nil before the first install.
 	cover *checkpointCover
 	// installed records whether the first checkpoint was installed.
@@ -162,6 +165,7 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 		},
 		forkWrites:      !opts.transient && switchedOn(os.Getenv(ForkedWritesEnv), so.GetSharedObjectID()),
 		deferMoves:      !opts.transient && switchedOn(os.Getenv(DeferredRootMoveEnv), so.GetSharedObjectID()),
+		closingCursor:   os.Getenv(ClosingCursorEnv) != "off",
 		fences:          make(map[string]*spaceFence),
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),
@@ -190,7 +194,8 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 }
 
 // Execute claims the Space, opens its held state, and serves its World until
-// ctx ends. It drains body calls and background stores before releasing the claim.
+// ctx ends. It drains body calls and background stores, then saves the replay
+// cursor at the last position, before releasing the claim.
 func (a *Adapter) Execute(ctx context.Context) error {
 	// Claim the Space after the previous body drains; detach runs last.
 	stopBody, detach, err := a.so.SetBody(ctx, a)
@@ -220,6 +225,11 @@ func (a *Adapter) Execute(ctx context.Context) error {
 		stopRun()
 		a.landShutdown(ctx)
 		a.waitBackground()
+
+		// Save the last position, from which the next run continues.
+		if err := a.saveClosingCursor(ctx); err != nil {
+			a.le.WithError(err).Warn("replay cursor not saved at close, the next run replays from the earlier one")
+		}
 
 		// End replay only after its last user has returned.
 		a.replay.close()
