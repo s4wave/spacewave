@@ -97,3 +97,35 @@ func TestAcknowledge(t *testing.T) {
 		t.Fatalf("acknowledger ended with %v", err)
 	}
 }
+
+// TestNeedsRosterReturn checks that a dropped writer answers the config that
+// drops it once, and answers again only when a checkpoint covered that answer
+// and the checkpointer wrote since. A quiet Space draws no more operations.
+func TestNeedsRosterReturn(t *testing.T) {
+	// Owner A drops writer B.
+	peers := createMockPeers(t, 2)
+	keys := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers)
+	writer := peers[1].GetPeerID().String()
+	want := func(when string, asked, needs bool) {
+		t.Helper()
+		if got := mustOperationSet(t, state).NeedsRosterReturn(state.GetConfig(), writer, asked); got != needs {
+			t.Fatalf("%s: B needs to answer %v; want %v", when, got, needs)
+		}
+	}
+	want("on the roster", false, false)
+	state.Config.RosterDroppedPeerIds = []string{writer}
+	want("dropped", false, true)
+
+	// B answers. A checkpoint that covers the answer draws no other.
+	writeTestOp(t, state, keys[1], "")
+	want("answered", false, false)
+	advanceTestCheckpoint(t, state, keys[0])
+	want("covered", true, false)
+
+	// An edit of A's draws one more.
+	writeTestOp(t, state, keys[0], "a1")
+	want("after an edit", true, true)
+	writeTestOp(t, state, keys[1], "")
+	want("answered again", true, false)
+}

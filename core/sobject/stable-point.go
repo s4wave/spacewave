@@ -1,6 +1,7 @@
 package sobject
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strings"
@@ -192,7 +193,37 @@ func (s *SOOperationSet) NeedsAcknowledgment(checkpointer, peerID string, lag in
 	if s.sequence.sequencer != "" || len(s.UnplacedHeads()) != 0 {
 		return false
 	}
+	return s.lags(checkpointer, peerID, lag)
+}
 
+// NeedsRosterReturn reports whether the writer peerID, which cfg drops from the
+// trimming roster, should write an acknowledgment under cfg, so the
+// checkpointer returns it (MaintainRoster). It should once for each config that
+// drops it, which asked reports it did not do yet, and again when a checkpoint
+// covered that operation and an edit it has not built on is above it. So a
+// checkpointer that returns nobody draws no acknowledgment while the Space is
+// quiet. A sequencer changes nothing here: the checkpointer still comes from
+// the roster. A group changes its roster only by decision.
+func (s *SOOperationSet) NeedsRosterReturn(cfg *SharedObjectConfig, peerID string, asked bool) bool {
+	_, dropped := slices.BinarySearch(cfg.GetRosterDroppedPeerIds(), peerID)
+	if !dropped || cfg.IsGroupControl() || len(s.UnplacedHeads()) != 0 || s.WroteUnder(peerID, cfg.GetConfigChainHash()) {
+		return false
+	}
+	return !asked || s.lags(cfg.Checkpointer(), peerID, 1)
+}
+
+// WroteUnder reports whether peerID has a placed operation above the checkpoint
+// that it wrote under the config with head configHash.
+func (s *SOOperationSet) WroteUnder(peerID string, configHash []byte) bool {
+	return slices.ContainsFunc(s.Order(), func(h []byte) bool {
+		inner := s.ops[string(h)]
+		return inner.GetPeerId() == peerID && bytes.Equal(inner.GetConfigHash(), configHash)
+	})
+}
+
+// lags reports whether peerID has not built on an acknowledgment of
+// checkpointer, or on at least lag placed edits.
+func (s *SOOperationSet) lags(checkpointer, peerID string, lag int) bool {
 	// Answer the checkpointer, or count the placed edits peerID has not
 	// built on.
 	order := s.Order()

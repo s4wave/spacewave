@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -440,6 +443,161 @@ func TestMergeKeepsCheckpointer(t *testing.T) {
 			}
 			if got := checkpointer.states.GetValue().GetConfig().Checkpointer(); got != ids[w] {
 				t.Fatalf("%s checkpoints after C handed over; want W", got)
+			}
+		})
+	}
+}
+
+// watchedObject is the SharedObject of a localKeyHost, for the loops that watch
+// its state and sign roster changes as its key.
+type watchedObject struct {
+	SharedObject
+	host *localKeyHost
+	priv crypto.PrivKey
+	id   peer.ID
+	ctr  *ccontainer.CContainer[SharedObjectStateSnapshot]
+}
+
+// watchHost serves the states of host as the snapshots of priv until ctx ends.
+func watchHost(ctx context.Context, t *testing.T, host *localKeyHost, priv crypto.PrivKey) *watchedObject {
+	// Forward each state of the host.
+	t.Helper()
+	o := &watchedObject{host: host, priv: priv, id: host.peerID(t, priv), ctr: ccontainer.NewCContainer[SharedObjectStateSnapshot](nil)}
+	le := logrus.New().WithField("test", t.Name())
+	go func() {
+		var held *SOState
+		for {
+			next, err := host.states.WaitValueChange(ctx, held, nil)
+			if err != nil {
+				return
+			}
+			held = next
+			o.ctr.SetValue(NewSOStateParticipantHandle(le, testStepFactorySet(), mockSharedObjectID, held, priv, o.id).WithConfigHistory(host.ReadConfigEntry))
+		}
+	}()
+	return o
+}
+
+// GetPeerID returns the peer of the key.
+func (o *watchedObject) GetPeerID() peer.ID { return o.id }
+
+// AccessSharedObjectState returns the forwarded states.
+func (o *watchedObject) AccessSharedObjectState(context.Context, func()) (ccontainer.Watchable[SharedObjectStateSnapshot], func(), error) {
+	return o.ctr, func() {}, nil
+}
+
+// SetRosterDropped signs the roster change with the key.
+func (o *watchedObject) SetRosterDropped(ctx context.Context, dropped []string) (bool, error) {
+	return SetSORoster(ctx, o.host.SOHost, dropped, o.priv)
+}
+
+// OrdersConfigChanges returns false, as in a local Space.
+func (o *watchedObject) OrdersConfigChanges() bool { return false }
+
+// TestPromotedOwnerReturns checks that an owner a promotion dropped from the
+// roster takes the checkpoints over while its Device is online, although the
+// checkpointer alone is on the roster and covered its own edits before the new
+// owner could answer them. Both Devices run the loops a mounted Space runs.
+func TestPromotedOwnerReturns(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// sequencer appoints the checkpointer as the sequencer, under which
+		// writers acknowledge nothing else.
+		sequencer bool
+	}{{name: "merge"}, {name: "sequencer", sequencer: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// C checkpoints on a Device that also holds the first owner's key.
+			// Writer W is listed before C.
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			var loops sync.WaitGroup
+			defer loops.Wait()
+			defer cancel()
+			peers := createMockPeers(t, 3)
+			keys := mustPrivKeys(t, peers)
+			owner, writer := SOParticipantRole_SOParticipantRole_OWNER, SOParticipantRole_SOParticipantRole_WRITER
+			state, genesis := newTestSOState(t, peers, owner, writer, owner)
+			w, c := peers[1].GetPeerID().String(), peers[2].GetPeerID().String()
+			first := newLocalKeyHost(t, state, keys[2], genesis)
+			if _, err := DropFromSORoster(ctx, first.SOHost, []string{peers[0].GetPeerID().String()}, keys[2], keys[0]); err != nil {
+				t.Fatal(err)
+			}
+			if tc.sequencer {
+				if _, err := SetSOSequencer(ctx, first.SOHost, c, keys[2]); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// The other key raises W, which leaves the roster to C alone.
+			if err := PromoteSOOwner(ctx, first.SOHost, keys[0], w); err != nil {
+				t.Fatal(err)
+			}
+			if roster := first.states.GetValue().GetConfig().TrimRoster(); !slices.Equal(roster, []string{c}) {
+				t.Fatalf("roster %v after the promotion; want C", roster)
+			}
+
+			// C writes, and its checkpoint covers the edit before W sees it.
+			le := logrus.New().WithField("test", t.Name())
+			write := func(host *localKeyHost, key crypto.PrivKey, data string) {
+				t.Helper()
+				if _, _, err := host.AddLocalOperation(ctx, le, testStepFactorySet(), key, []byte(data)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(first, keys[2], "edit")
+			if !tc.sequencer {
+				checkpointed := first.states.GetValue().Clone()
+				advanceTestCheckpoint(t, checkpointed, keys[2])
+				if err := first.UpdateSOState(ctx, func(next *SOState) error {
+					next.Checkpoint, next.Ops = checkpointed.Checkpoint, checkpointed.Ops
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if held := first.states.GetValue(); mustHeight(t, held) != 1 || len(held.GetOps()) != 0 {
+					t.Fatalf("height %d with %d operations; want C's edit covered", mustHeight(t, held), len(held.GetOps()))
+				}
+			}
+
+			// W comes online from C's state. Run its acknowledger and C's roster.
+			records, err := first.ReadConfigHistory(ctx, genesisHash(t, genesis), first.states.GetValue().GetConfig().GetConfigChainHash())
+			if err != nil {
+				t.Fatal(err)
+			}
+			second := newLocalKeyHost(t, first.states.GetValue(), keys[1], append([]*SOConfigChange{genesis}, records...)...)
+			run := func(what string, loop func() error) {
+				loops.Go(func() {
+					if err := loop(); err != nil && ctx.Err() == nil {
+						t.Errorf("%s ended with %v", what, err)
+					}
+				})
+			}
+			firstObject, secondObject := watchHost(ctx, t, first, keys[2]), watchHost(ctx, t, second, keys[1])
+			run("the roster", func() error { return MaintainRoster(ctx, firstObject, firstObject) })
+			run("the acknowledger", func() error {
+				return Acknowledge(ctx, secondObject, func(ctx context.Context) error {
+					_, _, err := second.AddLocalOperation(ctx, le, testStepFactorySet(), keys[1], nil)
+					return err
+				})
+			})
+
+			// W answers the config that dropped it, and C hands over.
+			answered, err := second.states.WaitValueWithValidator(ctx, func(held *SOState) (bool, error) {
+				set, err := held.OperationSet(mockSharedObjectID)
+				return err == nil && set.WroteUnder(w, held.GetConfig().GetConfigChainHash()), err
+			}, nil)
+			if err != nil {
+				t.Fatalf("W did not answer: %v", err)
+			}
+			if err := first.ImportPeerSnapshot(ctx, answered, nil, first.peerID(t, keys[2]), nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := first.states.WaitValueWithValidator(ctx, func(held *SOState) (bool, error) {
+				return held.GetConfig().Checkpointer() == w, nil
+			}, nil); err != nil {
+				t.Fatalf("C did not return W: %v", err)
+			}
+			if _, signer, err := first.record(t).GetSignatures()[0].Signer(); err != nil || signer.String() != c {
+				t.Fatalf("the handover is signed by %s, %v; want C", signer, err)
 			}
 		})
 	}

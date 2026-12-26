@@ -188,9 +188,11 @@ func changeSORoster(ctx context.Context, host *SOHost, signers []crypto.PrivKey,
 
 // MaintainRoster keeps the trimming roster current while the local peer is the
 // checkpointer, or the owner that takes over from a stalled one. It returns
-// each dropped device to the roster once it has built on the local peer's
-// latest operation. A dropped writer acknowledges like a roster member, so a
-// device that returns and only reads still answers the checkpointer. Once the
+// each dropped device to the roster once it has written under the config that
+// drops it, or has built on the local peer's latest operation. A dropped writer
+// acknowledges that config (Acknowledge), so a device that returns and only
+// reads still comes back, and a checkpoint that covers the local peer's
+// operations first does not keep it out. Once the
 // operations above the checkpoint reach RosterDropBytes it drops the members
 // that have not built on the local peer's latest operation, so a device that
 // stays offline cannot hold the state past what a peer can sync. That includes
@@ -198,7 +200,8 @@ func changeSORoster(ctx context.Context, host *SOHost, signers []crypto.PrivKey,
 // owner whose predecessors on the roster have all fallen behind it drops them
 // and becomes the checkpointer. In a local Space the other owners keep every
 // operation until the checkpointer returns, or a person removes it. It
-// watches the state and returns when ctx ends or a change fails.
+// watches the state and returns when ctx ends or a change fails. A change that
+// another one overtook does not fail it: the next state decides again.
 func MaintainRoster(ctx context.Context, so SharedObject, host RosterHost) error {
 	return watchStates(ctx, so, func(snap SharedObjectStateSnapshot, cfg *SharedObjectConfig, peerID string) error {
 		// A group changes its roster only by decision.
@@ -213,7 +216,12 @@ func MaintainRoster(ctx context.Context, so SharedObject, host RosterHost) error
 		if slices.Equal(next, cfg.GetRosterDroppedPeerIds()) {
 			return nil
 		}
+
+		// Wait for the state of the change that overtook this one.
 		_, err = host.SetRosterDropped(ctx, next)
+		if errors.Is(err, ErrConfigChainHeadMismatch) {
+			return nil
+		}
 		return err
 	})
 }
@@ -222,8 +230,11 @@ func MaintainRoster(ctx context.Context, so SharedObject, host RosterHost) error
 // trimming roster, in peer ID order. Only the checkpointer, or with takeover a
 // successor whose owners ahead on the roster all lag behind it once the operations reach
 // RosterDropBytes, changes the roster: it keeps the dropped writers that have
-// not built on its latest operation, plus, past the budget, the roster members
-// that have not. Any other owner returns the dropped writers unchanged.
+// neither built on its latest operation nor written under cfg, plus, past the
+// budget, the roster members that have not built on it. Past the budget writing
+// under cfg does not count, since a member that returned and still lags would
+// be dropped again at once. Any other owner returns the dropped writers
+// unchanged.
 func nextRosterDropped(cfg *SharedObjectConfig, set *SOOperationSet, self string, takeover bool) []string {
 	// Act only as the checkpointer, or past the budget as its successor.
 	dropped := cfg.GetRosterDroppedPeerIds()
@@ -240,14 +251,15 @@ func nextRosterDropped(cfg *SharedObjectConfig, set *SOOperationSet, self string
 		}
 	}
 
-	// Keep the dropped writers that have not caught up. Until self writes above
-	// the checkpoint there is nothing to catch up to, and returning a device
-	// whose last operations predate it would restore a peer that never came
-	// back.
+	// Keep the dropped writers that have not come back. An operation under cfg
+	// proves its author knows it was dropped, and a checkpoint that covers
+	// self's operations does not undo that. Building on self's latest operation
+	// proves it only while self has one above the checkpoint: without one, the
+	// last operations of a peer that never came back would pass.
 	nonce, _ := set.AuthorHead(self)
 	wrote := nonce != 0 && !set.Covers(self, nonce)
 	next := slices.DeleteFunc(slices.Clone(dropped), func(device string) bool {
-		return wrote && set.BuiltOnLatest(device, self)
+		return wrote && set.BuiltOnLatest(device, self) || !overBudget && set.WroteUnder(device, cfg.GetConfigChainHash())
 	})
 
 	// Drop the lagging members of an operation set that outgrew the budget.

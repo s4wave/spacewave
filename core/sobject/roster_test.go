@@ -104,13 +104,19 @@ func TestRosterDropAndReturn(t *testing.T) {
 	}
 	writeTestOp(t, state, keys[2], "")
 
-	// The checkpointer restores C.
+	// The checkpointer restores C. Another config change overtakes its first
+	// attempt, and it decides again from the next state.
 	so := &ackTestObject{t: t, priv: keys[0], state: state, ctr: ccontainer.NewCContainer[SharedObjectStateSnapshot](nil)}
 	so.publish()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	restored := make(chan []string, 1)
+	restored, overtaken := make(chan []string, 1), false
 	err = MaintainRoster(ctx, so, rosterFunc(func(_ context.Context, dropped []string) (bool, error) {
+		if !overtaken {
+			overtaken = true
+			so.publish()
+			return false, ErrConfigChainHeadMismatch
+		}
 		restored <- dropped
 		cancel()
 		return true, nil
@@ -173,6 +179,7 @@ func TestNextRosterDropped(t *testing.T) {
 	// A dropped C stays dropped until it builds on A's latest edit.
 	dropped := cfg.CloneVT()
 	dropped.RosterDroppedPeerIds = ids[2:]
+	dropped.ConfigChainHash = []byte("drops C")
 	if got := nextRosterDropped(dropped, set, ids[0], true); !slices.Contains(got, ids[2]) {
 		t.Fatalf("restored C before it built on A's latest edit: %v", got)
 	}
@@ -195,6 +202,7 @@ func TestNextRosterDroppedKeepsStaleDevice(t *testing.T) {
 	writeTestOp(t, state, keys[1], "b1")
 	dropped := state.GetConfig().CloneVT()
 	dropped.RosterDroppedPeerIds = ids[1:]
+	dropped.ConfigChainHash = []byte("drops B")
 
 	// B stays dropped until it builds on an edit of A's.
 	set := mustOperationSet(t, state)
