@@ -63,6 +63,15 @@ func verifyConfigMerge(sharedObjectID string, current *SharedObjectConfig, entry
 // mergeConfigBranch returns the config merge yields on head. Each branch record
 // must follow the one before it, and the first must follow the fork. Records
 // decided under group control carry no owner signature and are dropped.
+//
+// The checkpoints stay with the checkpointer of head unless an absorbed record
+// itself moved them from it, as a handover it signed or its removal does. The
+// fields alone can move them: one branch raises a dropped writer listed before
+// the checkpointer, the other returns that writer to the roster, and together
+// they name a checkpointer neither branch had. The owner that signs the merge
+// cannot consent for the checkpointer, which would go on signing beside the new
+// one (CheckpointerMerge.tla). The merge drops that owner from the roster
+// instead, and the checkpointer returns it under its own signature.
 func mergeConfigBranch(sharedObjectID string, head *SharedObjectConfig, merge *SOConfigMerge) (*SharedObjectConfig, error) {
 	// An owner signs a merge alone, so the head must be under owner control.
 	if head.IsGroupControl() {
@@ -78,7 +87,7 @@ func mergeConfigBranch(sharedObjectID string, head *SharedObjectConfig, merge *S
 	}
 
 	// Apply the fields each record changed, while its signers still own.
-	result := head.CloneVT()
+	result, checkpointer := head.CloneVT(), head.Checkpointer()
 	for i, change := range merge.GetBranch() {
 		if !isPeerConfigChange(change.GetChangeType()) {
 			return nil, errors.Errorf("branch[%d]: unsupported merged config change %s", i, change.GetChangeType())
@@ -96,9 +105,18 @@ func mergeConfigBranch(sharedObjectID string, head *SharedObjectConfig, merge *S
 			}
 			if candidate.Validate() == nil {
 				result = candidate
+				if moved := next.Checkpointer(); moved != checkpointer && parent.Checkpointer() == checkpointer {
+					checkpointer = moved
+				}
 			}
 		}
 		parent = next
+	}
+
+	// Keep the checkpoints where the branches left them. A group's voters
+	// checkpoint together.
+	if result.Checkpointer() != checkpointer && !result.IsGroupControl() && isConfigOwner(result, checkpointer) {
+		pinCheckpointer(result, checkpointer)
 	}
 	return result, nil
 }

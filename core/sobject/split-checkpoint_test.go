@@ -355,3 +355,92 @@ func TestPromotionKeepsCheckpointer(t *testing.T) {
 		})
 	}
 }
+
+// TestMergeKeepsCheckpointer checks that a merge of a promotion with the
+// checkpointer's return of the same writer to the roster leaves the
+// checkpoints with the checkpointer, whichever branch wins. Neither branch
+// moves them alone, and the owner that signs the merge cannot consent for the
+// checkpointer.
+func TestMergeKeepsCheckpointer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// promotionWins makes the branch of the promoting owner the longer one.
+		promotionWins bool
+	}{{name: "return wins"}, {name: "promotion wins", promotionWins: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The first owner is gone. C checkpoints ahead of owner O and has
+			// dropped writer W, which is listed first.
+			peers := createMockPeers(t, 5)
+			keys := mustPrivKeys(t, peers)
+			owner, writer := SOParticipantRole_SOParticipantRole_OWNER, SOParticipantRole_SOParticipantRole_WRITER
+			state, genesis := newTestSOState(t, peers, owner, writer, owner, owner, writer)
+			ids := make([]string, len(peers))
+			for i, p := range peers {
+				ids[i] = p.GetPeerID().String()
+			}
+			w, c, o := 1, 2, 3
+			checkpointer := newLocalKeyHost(t, state, keys[c], genesis)
+			if _, err := RemoveSOParticipant(t.Context(), checkpointer.SOHost, ids[0], keys[c], nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := SetSORoster(t.Context(), checkpointer.SOHost, ids[w:w+1], keys[c]); err != nil {
+				t.Fatal(err)
+			}
+			fork := checkpointer.states.GetValue()
+			forkHash := fork.GetConfig().GetConfigChainHash()
+			shared, err := checkpointer.ReadConfigHistory(t.Context(), genesisHash(t, genesis), forkHash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared = append([]*SOConfigChange{genesis}, shared...)
+			promoter := newLocalKeyHost(t, fork, keys[o], shared...)
+
+			// Apart, O raises W while C returns W to the roster, and one of
+			// them also removes the last writer.
+			if err := PromoteSOOwner(t.Context(), promoter.SOHost, keys[o], ids[w]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := SetSORoster(t.Context(), checkpointer.SOHost, nil, keys[c]); err != nil {
+				t.Fatal(err)
+			}
+			winner, merger, signer, mergerKey := checkpointer, promoter, keys[c], keys[o]
+			if tc.promotionWins {
+				winner, merger, signer, mergerKey = promoter, checkpointer, keys[o], keys[c]
+			}
+			if _, err := RemoveSOParticipant(t.Context(), winner.SOHost, ids[4], signer, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			// The owner whose branch lost merges.
+			branch, err := winner.ReadConfigHistory(t.Context(), forkHash, winner.states.GetValue().GetConfig().GetConfigChainHash())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := merger.MergePeerBranch(t.Context(), winner.states.GetValue(), forkHash, branch, mergerKey, nil); err != nil {
+				t.Fatal(err)
+			}
+			merge := merger.record(t)
+			if merge.GetChangeType() != SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_MERGE {
+				t.Fatalf("head is a %v; want a merge", merge.GetChangeType())
+			}
+			merged := merger.states.GetValue().GetConfig()
+			if !isConfigOwner(merged, ids[w]) || merged.Checkpointer() != ids[c] {
+				t.Fatalf("W has role %v and %s checkpoints; want an owner beside C", merged.GetParticipantRole(ids[w]), merged.Checkpointer())
+			}
+
+			// The other owner adopts it, and only C can hand the checkpoints over.
+			if err := winner.ImportPeerSnapshot(t.Context(), merger.states.GetValue(), []*SOConfigChange{merge}, merger.peerID(t, mergerKey), nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := SetSORoster(t.Context(), promoter.SOHost, nil, keys[o]); !errors.Is(err, ErrRosterTakeover) {
+				t.Fatalf("handover signed by O: %v", err)
+			}
+			if _, err := SetSORoster(t.Context(), checkpointer.SOHost, nil, keys[c]); err != nil {
+				t.Fatal(err)
+			}
+			if got := checkpointer.states.GetValue().GetConfig().Checkpointer(); got != ids[w] {
+				t.Fatalf("%s checkpoints after C handed over; want W", got)
+			}
+		})
+	}
+}

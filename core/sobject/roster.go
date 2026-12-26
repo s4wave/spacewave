@@ -85,12 +85,28 @@ func (s *SOHost) keepCheckpointer(prev, next *SharedObjectConfig, signer crypto.
 		return nil
 	}
 
-	// Drop each owner now listed before it.
-	for next.Checkpointer() != held {
-		next.RosterDroppedPeerIds = append(next.RosterDroppedPeerIds, next.Checkpointer())
-		slices.Sort(next.RosterDroppedPeerIds)
-	}
+	// Keep its place in the promotion of another owner.
+	pinCheckpointer(next, held)
 	return nil
+}
+
+// pinCheckpointer makes held, an owner of cfg, its checkpointer: it returns
+// held to the trimming roster and drops each owner listed before it.
+func pinCheckpointer(cfg *SharedObjectConfig, held string) {
+	// Return held, then drop the owners ahead of it.
+	dropped := slices.DeleteFunc(slices.Clone(cfg.GetRosterDroppedPeerIds()), func(id string) bool { return id == held })
+	for _, p := range cfg.GetParticipants() {
+		if p.GetPeerId() == held {
+			break
+		}
+		if IsOwner(p.GetRole()) {
+			dropped = append(dropped, p.GetPeerId())
+		}
+	}
+
+	// Keep the list sorted and unique, as the config requires.
+	slices.Sort(dropped)
+	cfg.RosterDroppedPeerIds = slices.Compact(dropped)
 }
 
 // SetSORoster signs, as the owner of signer, one configuration change that

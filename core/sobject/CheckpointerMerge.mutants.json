@@ -1,0 +1,32 @@
+[
+  {
+    "name": "a merge keeps whatever checkpointer the fields name",
+    "replace": [
+      [
+        "drop |-> Pin(m)",
+        "drop |-> m.drop"
+      ]
+    ],
+    "expect": "OneLine"
+  },
+  {
+    "name": "a merge ignores a handover the absorbed branch made",
+    "replace": [
+      [
+        "THEN Checkpointer(next) ELSE with",
+        "THEN with ELSE with"
+      ]
+    ],
+    "expect": "OneLine"
+  },
+  {
+    "name": "an owner raises a writer over the checkpointer",
+    "replace": [
+      [
+        "IF d = \"C\" THEN Cfg(d).drop ELSE TRUE",
+        "Cfg(d).drop"
+      ]
+    ],
+    "expect": "OneLine"
+  }
+]

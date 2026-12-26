@@ -200,3 +200,50 @@ func TestConfigMergeNestedSuffix(t *testing.T) {
 		t.Fatalf("unabsorbed head base error = %v", err)
 	}
 }
+
+// TestConfigMergeCarriesCheckpointerMove checks that a merge keeps a move of
+// the checkpoints that one branch made itself, whichever branch wins: the
+// checkpointer handed them over, or an owner removed it.
+func TestConfigMergeCarriesCheckpointerMove(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// move signs the change of root that moves the checkpoints to owner 1.
+		move func(c *mergeChain) *SOConfigChange
+	}{
+		{"handover", func(c *mergeChain) *SOConfigChange {
+			next := c.root.CloneVT()
+			next.RosterDroppedPeerIds = c.ids[:1]
+			return c.sign(c.root, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER, 0)
+		}},
+		{"removal", func(c *mergeChain) *SOConfigChange {
+			next := c.root.CloneVT()
+			next.Participants = next.Participants[1:]
+			return c.sign(c.root, next, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, 1)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Owner 0 checkpoints until the move. Owner 2 works apart and drops
+			// owner 1, which it has not heard from.
+			c := newMergeChain(t)
+			moved := tc.move(c)
+			movedHead := c.apply(c.root, moved)
+			lagging := c.root.CloneVT()
+			lagging.RosterDroppedPeerIds = c.ids[1:2]
+			drop := c.sign(c.root, lagging, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SET_ROSTER, 2)
+			dropHead := c.apply(c.root, drop)
+
+			// Owner 1 checkpoints on either head.
+			for _, merged := range []*SharedObjectConfig{
+				second(c.merge(movedHead, c.genesis, []*SOConfigChange{drop}, 1)),
+				second(c.merge(dropHead, c.genesis, []*SOConfigChange{moved}, 2)),
+			} {
+				if got := merged.Checkpointer(); got != c.ids[1] {
+					t.Fatalf("%s checkpoints after the merge; want owner 1", got)
+				}
+			}
+		})
+	}
+}
+
+// second returns the config of a merge.
+func second(_ *SOConfigChange, cfg *SharedObjectConfig) *SharedObjectConfig { return cfg }

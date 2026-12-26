@@ -104,6 +104,16 @@ func (h *localKeyHost) record(t *testing.T) *SOConfigChange {
 	return entry
 }
 
+// peerID returns the peer of priv.
+func (h *localKeyHost) peerID(t *testing.T, priv crypto.PrivKey) peer.ID {
+	t.Helper()
+	id, err := peer.IDFromPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // wantExposure fails unless the host's current key has the exposure want.
 func (h *localKeyHost) wantExposure(t *testing.T, want SOKeyExposure) {
 	t.Helper()
