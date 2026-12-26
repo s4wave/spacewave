@@ -319,22 +319,89 @@ describe('ShellMenuBar', () => {
     ).toBeTruthy()
   })
 
-  it('focuses the first menu trigger when F10 is pressed', () => {
-    mockUseCommands.mockReturnValue([
-      {
-        command: {
-          commandId: 'spacewave.file.new',
-          label: 'New',
-          menuPath: 'File/New',
+  describe('F10', () => {
+    // renderMenus renders the menu bar with a File menu, where the menus of the
+    // given classes have a size and the others are collapsed or hidden.
+    function renderMenus(...shown: string[]) {
+      mockUseCommands.mockReturnValue([
+        {
+          command: {
+            commandId: 'spacewave.file.new',
+            label: 'New',
+            menuPath: 'File/New',
+          },
+          active: true,
+          enabled: true,
         },
-        active: true,
-        enabled: true,
-      },
-    ])
-    const view = render(<ShellMenuBar />)
-    const fileTrigger = view.getByRole('button', { name: 'File' })
-    expect(document.activeElement).not.toBe(fileTrigger)
-    fireEvent.keyDown(window, { key: 'F10' })
-    expect(document.activeElement).toBe(fileTrigger)
+      ])
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: Element) {
+          // Each trigger keeps its size even where its menu clips it.
+          const sized =
+            this.tagName === 'BUTTON' ||
+            shown.some((name) => this.classList.contains(name))
+          return new DOMRect(0, 0, sized ? 40 : 0, 20)
+        },
+      )
+      return render(<ShellMenuBar />)
+    }
+
+    // pressF10 reports whether the menu bar left the key alone.
+    const pressF10 = (target: Element = document.body) =>
+      fireEvent.keyDown(target, { key: 'F10' })
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('focuses the first menu of the full menu bar', () => {
+      const view = renderMenus('shell-menu-collapsible')
+      expect(pressF10()).toBe(false)
+      expect(document.activeElement).toBe(
+        view.getByRole('button', { name: 'File' }),
+      )
+    })
+
+    it('focuses the compact menu button while the full menu is collapsed', () => {
+      const view = renderMenus('shell-menu-mobile')
+      expect(pressF10()).toBe(false)
+      expect(document.activeElement).toBe(
+        view.getByRole('button', { name: 'Open app menu' }),
+      )
+    })
+
+    it('leaves the key alone while no menu shows', () => {
+      renderMenus()
+      expect(pressF10()).toBe(true)
+      expect(document.activeElement).toBe(document.body)
+    })
+
+    it('leaves a key that something else handled', () => {
+      renderMenus('shell-menu-collapsible')
+      const view = render(
+        <canvas
+          data-testid="display"
+          tabIndex={0}
+          onKeyDown={(event) => event.preventDefault()}
+        />,
+      )
+      const display = view.getByTestId('display')
+      display.focus()
+      pressF10(display)
+      expect(document.activeElement).toBe(display)
+    })
+
+    it('leaves a key pressed in a text field', () => {
+      renderMenus('shell-menu-collapsible')
+      const input = render(<input aria-label="Name" />).getByLabelText('Name')
+      input.focus()
+      expect(pressF10(input)).toBe(true)
+      expect(document.activeElement).toBe(input)
+    })
+
+    it('leaves the key alone while a dialog is open', () => {
+      renderMenus('shell-menu-collapsible')
+      render(<div role="dialog" data-state="open" />)
+      expect(pressF10()).toBe(true)
+      expect(document.activeElement).toBe(document.body)
+    })
   })
 })

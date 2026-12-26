@@ -28,6 +28,7 @@ import {
   type KeybindingGraph,
 } from '@s4wave/web/command/KeybindingResolver.js'
 import { useKeybindingGraph } from '@s4wave/web/command/useKeybindingGraph.js'
+import { isEditableElement } from '@s4wave/web/ui/list/focus.js'
 
 // MenuNode represents a node in the menu tree.
 interface MenuNode {
@@ -194,6 +195,26 @@ function MenuItemRenderer({
   )
 }
 
+// openDialogSelector matches a dialog that is open anywhere on the page.
+const openDialogSelector =
+  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [aria-modal="true"], dialog[open]'
+
+// findShownMenuTrigger returns the first enabled trigger of the menu root
+// shows, the full menu or the compact one, or null when it shows neither. The
+// collapsed full menu clips its triggers to zero width while each keeps its own
+// size, so the menu's box tells whether they show.
+function findShownMenuTrigger(root: HTMLElement | null): HTMLElement | null {
+  const menus =
+    root?.querySelectorAll('.shell-menu-collapsible, .shell-menu-mobile') ?? []
+  for (const menu of menus) {
+    const { width, height } = menu.getBoundingClientRect()
+    if (width === 0 || height === 0) continue
+    const trigger = menu.querySelector<HTMLElement>('button:not([disabled])')
+    if (trigger) return trigger
+  }
+  return null
+}
+
 /** ShellMenuBar renders command access beside the shell tabs, with a touch menu on phones. */
 export function ShellMenuBar() {
   const commands = useCommands()
@@ -233,21 +254,18 @@ export function ShellMenuBar() {
       ) {
         return
       }
-      const root = menuBarRef.current
-      if (!root) return
-      const desktopTrigger = root.querySelector<HTMLElement>(
-        '.shell-menu-collapsible [data-slot="menubar-trigger"]:not([disabled]), .shell-menu-collapsible button:not([disabled])',
-      )
-      const fallbackTrigger = root.querySelector<HTMLElement>(
-        '[data-slot="menubar-trigger"]:not([disabled])',
-      )
-      const target =
-        desktopTrigger && desktopTrigger.offsetParent !== null
-          ? desktopTrigger
-          : (desktopTrigger ?? fallbackTrigger)
-      if (!target) return
+      // Leave the key to a VM display that took it, a text field or a dialog.
+      if (
+        event.defaultPrevented ||
+        isEditableElement(document.activeElement) ||
+        document.querySelector(openDialogSelector)
+      ) {
+        return
+      }
+      const trigger = findShownMenuTrigger(menuBarRef.current)
+      if (!trigger) return
       event.preventDefault()
-      target.focus()
+      trigger.focus()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
