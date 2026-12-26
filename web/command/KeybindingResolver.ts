@@ -262,6 +262,8 @@ export function focusContextPlace(context: CommandFocusContext): string {
       return 'In an editor'
     case CommandFocusContext.LIST:
       return 'In a list'
+    case CommandFocusContext.TREE:
+      return 'In a tree'
     case CommandFocusContext.CANVAS:
       return 'On a canvas'
     case CommandFocusContext.MODAL:

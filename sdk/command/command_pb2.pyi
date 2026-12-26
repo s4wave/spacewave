@@ -17,6 +17,7 @@ class CommandFocusContext(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     COMMAND_FOCUS_CONTEXT_CANVAS: _ClassVar[CommandFocusContext]
     COMMAND_FOCUS_CONTEXT_MODAL: _ClassVar[CommandFocusContext]
     COMMAND_FOCUS_CONTEXT_TEXT_INPUT: _ClassVar[CommandFocusContext]
+    COMMAND_FOCUS_CONTEXT_TREE: _ClassVar[CommandFocusContext]
 
 class CommandSurface(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -37,6 +38,7 @@ COMMAND_FOCUS_CONTEXT_LIST: CommandFocusContext
 COMMAND_FOCUS_CONTEXT_CANVAS: CommandFocusContext
 COMMAND_FOCUS_CONTEXT_MODAL: CommandFocusContext
 COMMAND_FOCUS_CONTEXT_TEXT_INPUT: CommandFocusContext
+COMMAND_FOCUS_CONTEXT_TREE: CommandFocusContext
 COMMAND_SURFACE_UNKNOWN: CommandSurface
 COMMAND_SURFACE_WEB: CommandSurface
 COMMAND_SURFACE_TUI: CommandSurface

@@ -136,13 +136,24 @@ export function List<T>({
   }, [state])
 
   const handleOpenItems = useCallback(() => {
-    if (!onRowDefaultAction) return
-    const selectedItemIds = new Set(stateRef.current?.selectedIds)
-    const selectedItems = sortedItemsRef.current.filter((item) =>
-      selectedItemIds.has(item.id),
+    const { selectedIds, focusedIndex } = stateRef.current
+    const selectedItemIds = new Set(selectedIds)
+
+    // The focus can move without the selection. Opening a focused row outside
+    // the selection selects and opens that row alone.
+    const focused =
+      focusedIndex === undefined
+        ? undefined
+        : sortedItemsRef.current.at(focusedIndex)
+    if (focused && !selectedItemIds.has(focused.id)) {
+      dispatch({ type: 'SELECT_ITEM', id: focused.id })
+      onRowDefaultAction?.([focused])
+      return
+    }
+    onRowDefaultAction?.(
+      sortedItemsRef.current.filter((item) => selectedItemIds.has(item.id)),
     )
-    onRowDefaultAction(selectedItems)
-  }, [onRowDefaultAction])
+  }, [dispatch, onRowDefaultAction])
 
   const handleRowClick = useCallback(
     (
@@ -270,15 +281,10 @@ export function List<T>({
           break
 
         case 'toggle-select':
-          if (ctrlKey || metaKey) {
-            offset = 0
-            toggle = true
-            focus = false
-            break
-          }
-          e.preventDefault()
-          handleOpenItems()
-          return
+          offset = 0
+          toggle = true
+          focus = false
+          break
 
         default:
           return

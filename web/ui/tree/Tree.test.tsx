@@ -395,6 +395,31 @@ describe('Tree', () => {
     })
   })
 
+  it.each([{ ctrlKey: true }, { metaKey: true }, {}])(
+    'opens the focused item with Enter and %o, not the older selection',
+    (modifiers) => {
+      const onAction = vi.fn()
+      render(
+        <TestTree
+          nodes={mockNodes}
+          onRowDefaultAction={onAction}
+          expandedIds={new Set(['root'])}
+        />,
+      )
+
+      // Select Child 1, then move only the focus to Child 2.
+      fireEvent.click(screen.getByText('Child 1').closest('[role="treeitem"]')!)
+      const tree = screen.getByRole('tree')
+      fireEvent.keyDown(tree, { key: 'ArrowDown', ctrlKey: true })
+
+      fireEvent.keyDown(tree, { key: 'Enter', ...modifiers })
+      expect(onAction).toHaveBeenCalledOnce()
+      expect(onAction).toHaveBeenCalledWith([
+        expect.objectContaining({ name: 'Child 2' }),
+      ])
+    },
+  )
+
   it('renders only the rows near the visible part of a large tree', () => {
     const nodes = Array.from({ length: 1000 }, (_, i) => ({
       id: `node-${i}`,

@@ -1,11 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CommandFocusContext } from '@s4wave/sdk/command/command.pb.js'
 
 import { resolveFocusContextsForTarget } from './focus-context.js'
 import {
   LIST_COMMAND_BINDINGS,
-  listCommandStates,
   matchListCommandAction,
 } from './list-bindings.js'
 import { ShortcutsCheatSheet } from './ShortcutsCheatSheet.js'
@@ -26,7 +25,28 @@ vi.mock('./useAccountKeybindingOverrides.js', () => ({
   useAccountKeybindingOverrides: () => ({ layer: undefined }),
 }))
 
+// shortcutKeys opens the cheat sheet in context and returns the keys it shows
+// for each command label.
+function shortcutKeys(context: CommandFocusContext): Record<string, string> {
+  render(
+    <ShortcutsCheatSheet
+      open
+      onOpenChange={() => {}}
+      focusContexts={[CommandFocusContext.GLOBAL, context]}
+      onCustomize={() => {}}
+    />,
+  )
+  return Object.fromEntries(
+    screen.getAllByRole('listitem').map((row) => {
+      const [label, keys] = row.children
+      return [label.textContent ?? '', keys.textContent ?? '']
+    }),
+  )
+}
+
 describe('LIST_COMMAND_BINDINGS', () => {
+  afterEach(cleanup)
+
   it('matches list and tree keys from the shared table', () => {
     expect(
       matchListCommandAction(
@@ -90,7 +110,7 @@ describe('LIST_COMMAND_BINDINGS', () => {
     ).toBeUndefined()
   })
 
-  it('activates CommandFocusContext.LIST on focus and clears it on blur in List and Tree', () => {
+  it('activates LIST in a focused List and TREE in a focused Tree', () => {
     function SimpleRow({ item }: { item: { id: string } }) {
       return <div>{item.id}</div>
     }
@@ -129,29 +149,42 @@ describe('LIST_COMMAND_BINDINGS', () => {
       CommandFocusContext.LIST,
     )
     fireEvent.focus(treeEl)
-    expect(resolveFocusContextsForTarget(treeEl)).toContain(
-      CommandFocusContext.LIST,
-    )
+    expect(resolveFocusContextsForTarget(treeEl)).toEqual([
+      CommandFocusContext.GLOBAL,
+      CommandFocusContext.TREE,
+    ])
     fireEvent.blur(treeEl)
-    expect(resolveFocusContextsForTarget(treeEl)).not.toContain(
-      CommandFocusContext.LIST,
-    )
+    expect(resolveFocusContextsForTarget(treeEl)).toEqual([
+      CommandFocusContext.GLOBAL,
+    ])
   })
 
-  it('shows the shared list bindings in ShortcutsCheatSheet when LIST is active', () => {
-    render(
-      <ShortcutsCheatSheet
-        open
-        onOpenChange={() => {}}
-        focusContexts={[CommandFocusContext.GLOBAL, CommandFocusContext.LIST]}
-        onCustomize={() => {}}
-      />,
-    )
+  it.each([
+    ['list', CommandFocusContext.LIST, 'In a list'],
+    ['tree', CommandFocusContext.TREE, 'In a tree'],
+  ] as const)(
+    'shows only the %s bindings in the cheat sheet of a %s',
+    (scope, context, place) => {
+      const shown = Object.keys(shortcutKeys(context))
+      expect(screen.getByText(place)).toBeTruthy()
+      expect(shown.sort()).toEqual(
+        LIST_COMMAND_BINDINGS.filter((entry) => entry.scopes.includes(scope))
+          .map((entry) => entry.label)
+          .sort(),
+      )
+    },
+  )
 
-    expect(screen.getByText('In a list')).toBeTruthy()
-    for (const entry of LIST_COMMAND_BINDINGS) {
-      expect(screen.getByText(entry.label)).toBeTruthy()
-    }
-    expect(listCommandStates().length).toBe(LIST_COMMAND_BINDINGS.length)
+  it('labels Space with what it does in a list and in a tree', () => {
+    const list = shortcutKeys(CommandFocusContext.LIST)
+    expect(list['Open selected']).toContain('Space')
+    expect(list['Select all']).toBeDefined()
+    expect(list['Expand or first child']).toBeUndefined()
+    cleanup()
+
+    const tree = shortcutKeys(CommandFocusContext.TREE)
+    expect(tree['Expand or select']).toContain('Space')
+    expect(tree['Open item']).not.toContain('Space')
+    expect(tree['Select all']).toBeUndefined()
   })
 })

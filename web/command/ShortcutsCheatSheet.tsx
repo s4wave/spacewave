@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import {
-  CommandFocusContext,
+  type CommandFocusContext,
   CommandSurface,
 } from '@s4wave/sdk/command/command.pb.js'
 
@@ -81,20 +81,10 @@ export function ShortcutsCheatSheet({
   onCustomize,
 }: ShortcutsCheatSheetProps) {
   const commands = useCommands()
-  const allCommands = useMemo(() => {
-    if (!focusContexts.includes(CommandFocusContext.LIST)) return commands
-    const existing = new Set(
-      commands
-        .map((state) => state.command?.commandId)
-        .filter((id): id is string => Boolean(id)),
-    )
-    const listCommands = listCommandStates().filter(
-      (state) =>
-        Boolean(state.command?.commandId) &&
-        !existing.has(state.command!.commandId!),
-    )
-    return listCommands.length === 0 ? commands : [...commands, ...listCommands]
-  }, [commands, focusContexts])
+  const allCommands = useMemo(
+    () => [...commands, ...listCommandStates()],
+    [commands],
+  )
   const graph = useKeybindingGraph(allCommands, { surface: CommandSurface.WEB })
   const groups = useMemo(
     () => (open ? groupBindings(listActiveBindings(graph, focusContexts)) : []),

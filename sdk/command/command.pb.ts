@@ -33,7 +33,7 @@ export enum CommandFocusContext {
   EDITOR = 3,
 
   /**
-   * COMMAND_FOCUS_CONTEXT_LIST matches list and tree surfaces.
+   * COMMAND_FOCUS_CONTEXT_LIST matches list surfaces.
    */
   LIST = 4,
 
@@ -51,6 +51,11 @@ export enum CommandFocusContext {
    * COMMAND_FOCUS_CONTEXT_TEXT_INPUT matches editable text controls.
    */
   TEXT_INPUT = 7,
+
+  /**
+   * COMMAND_FOCUS_CONTEXT_TREE matches tree surfaces.
+   */
+  TREE = 8,
 }
 
 export const CommandFocusContext_Enum = /* @__PURE__ */ createEnumType(
@@ -64,6 +69,7 @@ export const CommandFocusContext_Enum = /* @__PURE__ */ createEnumType(
     [5, 'COMMAND_FOCUS_CONTEXT_CANVAS'],
     [6, 'COMMAND_FOCUS_CONTEXT_MODAL'],
     [7, 'COMMAND_FOCUS_CONTEXT_TEXT_INPUT'],
+    [8, 'COMMAND_FOCUS_CONTEXT_TREE'],
   ],
 )
 

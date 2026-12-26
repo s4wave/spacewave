@@ -12,7 +12,7 @@ enum CommandFocusContext {
   COMMAND_FOCUS_CONTEXT_SHELL_TAB = 2;
   // COMMAND_FOCUS_CONTEXT_EDITOR matches an editor surface.
   COMMAND_FOCUS_CONTEXT_EDITOR = 3;
-  // COMMAND_FOCUS_CONTEXT_LIST matches list and tree surfaces.
+  // COMMAND_FOCUS_CONTEXT_LIST matches list surfaces.
   COMMAND_FOCUS_CONTEXT_LIST = 4;
   // COMMAND_FOCUS_CONTEXT_CANVAS matches canvas surfaces.
   COMMAND_FOCUS_CONTEXT_CANVAS = 5;
@@ -20,6 +20,8 @@ enum CommandFocusContext {
   COMMAND_FOCUS_CONTEXT_MODAL = 6;
   // COMMAND_FOCUS_CONTEXT_TEXT_INPUT matches editable text controls.
   COMMAND_FOCUS_CONTEXT_TEXT_INPUT = 7;
+  // COMMAND_FOCUS_CONTEXT_TREE matches tree surfaces.
+  COMMAND_FOCUS_CONTEXT_TREE = 8;
 }
 
 // CommandSurface identifies the command front door for one registration.

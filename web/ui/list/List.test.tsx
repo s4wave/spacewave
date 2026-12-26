@@ -44,6 +44,36 @@ describe('List', () => {
     cleanup()
   })
 
+  it.each([' ', 'Enter'])('opens and toggles real rows with "%s"', (key) => {
+    // Select the first row, then move only the focus to the second.
+    const open = vi.fn()
+    render(
+      <TestList
+        items={mockItems}
+        rowComponent={ListRow}
+        onRowDefaultAction={open}
+      />,
+    )
+    const press = (row: number, init: object) =>
+      fireEvent.keyDown(screen.getAllByRole('row')[row], init)
+    const selection = () => screen.getByTestId('selection').textContent
+    fireEvent.click(screen.getAllByRole('row')[0])
+    press(0, { key: 'ArrowDown', ctrlKey: true })
+    expect(selection()).toBe('item-1')
+
+    // With Ctrl the key adds the focused row and takes it out again.
+    press(1, { key, ctrlKey: true })
+    expect(selection()).toBe('item-1,item-2')
+    press(1, { key, ctrlKey: true })
+    expect(selection()).toBe('item-1')
+    expect(open).not.toHaveBeenCalled()
+
+    // Alone the key opens the focused row, not the older selection.
+    press(1, { key })
+    expect(open).toHaveBeenCalledExactlyOnceWith([{ id: 'item-2' }])
+    expect(selection()).toBe('item-2')
+  })
+
   describe('empty state', () => {
     it('keeps the first inline editor focused after an empty list gains a row', () => {
       // Reopen a folder with the preceding folder's persisted row focus.

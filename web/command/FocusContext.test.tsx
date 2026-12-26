@@ -127,6 +127,7 @@ describe('FocusContext', () => {
       CommandFocusContext.CANVAS,
       CommandFocusContext.MODAL,
       CommandFocusContext.TEXT_INPUT,
+      CommandFocusContext.TREE,
     ]
     const target = document.createElement('button')
     let parent: HTMLElement = target

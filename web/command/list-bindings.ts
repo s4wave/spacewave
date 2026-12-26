@@ -16,6 +16,7 @@ export type ListCommandAction =
   | 'first'
   | 'last'
   | 'toggle-select'
+  | 'toggle-node'
   | 'collapse-or-parent'
   | 'expand-or-child'
 
@@ -82,19 +83,37 @@ export const LIST_COMMAND_BINDINGS: readonly ListCommandBindingEntry[] = [
     action: 'open',
     commandId: 'list.open',
     label: 'Open selected',
-    scopes: ['list', 'tree'],
+    scopes: ['list'],
     keys: [
       { key: 'Enter', mod: false, combo: 'Enter' },
+      { key: ' ', mod: false, combo: 'Space' },
       { key: 'o', mod: true, combo: 'CmdOrCtrl+O' },
     ],
+  },
+  {
+    action: 'open',
+    commandId: 'tree.open',
+    label: 'Open item',
+    scopes: ['tree'],
+    keys: [
+      { key: 'Enter', mod: false, combo: 'Enter' },
+      { key: 'Enter', mod: true, combo: 'CmdOrCtrl+Enter' },
+      { key: 'o', mod: true, combo: 'CmdOrCtrl+O' },
+    ],
+  },
+  {
+    action: 'toggle-node',
+    commandId: 'tree.toggle-node',
+    label: 'Expand or select',
+    scopes: ['tree'],
+    keys: [{ key: ' ', combo: 'Space' }],
   },
   {
     action: 'toggle-select',
     commandId: 'list.toggle-select',
     label: 'Toggle selection',
-    scopes: ['list', 'tree'],
+    scopes: ['list'],
     keys: [
-      { key: ' ', mod: false, combo: 'Space' },
       { key: ' ', mod: true, combo: 'CmdOrCtrl+Space' },
       { key: 'Enter', mod: true, combo: 'CmdOrCtrl+Enter' },
     ],
@@ -156,16 +175,23 @@ export function matchListCommandAction(
   return undefined
 }
 
+// scopeContexts maps each scope to the focus context its surface activates.
+const scopeContexts: Record<ListCommandScope, CommandFocusContext> = {
+  list: CommandFocusContext.LIST,
+  tree: CommandFocusContext.TREE,
+}
+
 const cachedListCommandStates: CommandState[] = LIST_COMMAND_BINDINGS.map(
   (entry): CommandState => {
-    const defaultBindings: CommandBinding[] = entry.keys
-      .filter((spec) => spec.key !== 'K' && spec.key !== 'J')
-      .map((spec, index) => ({
-        id: entry.commandId + '.' + String(index),
+    const shown = entry.keys.filter((spec) => !spec.shift)
+    const defaultBindings: CommandBinding[] = entry.scopes.flatMap((scope) =>
+      shown.map((spec, index) => ({
+        id: entry.commandId + '.' + scope + '.' + String(index),
         surface: CommandSurface.WEB,
-        when: CommandFocusContext.LIST,
+        when: scopeContexts[scope],
         binding: { case: 'combo', value: { combo: spec.combo } },
-      }))
+      })),
+    )
     return {
       active: true,
       enabled: true,
@@ -178,8 +204,9 @@ const cachedListCommandStates: CommandState[] = LIST_COMMAND_BINDINGS.map(
   },
 )
 
-// listCommandStates returns CommandState entries for LIST_COMMAND_BINDINGS
-// under CommandFocusContext.LIST so ShortcutsCheatSheet renders the same table.
+// listCommandStates returns CommandState entries for LIST_COMMAND_BINDINGS, each
+// bound in the focus contexts of its scopes, so ShortcutsCheatSheet renders the
+// same table.
 export function listCommandStates(): readonly CommandState[] {
   return cachedListCommandStates
 }

@@ -1,6 +1,5 @@
 import {
   type HTMLAttributes,
-  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type Ref,
@@ -80,16 +79,6 @@ export function ListRow<T>({
     [itemIndex, item, onRowClick],
   )
 
-  // Enter and Space act as a single click on the row.
-  const keyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return
-      e.preventDefault()
-      onRowClick?.(itemIndex, item, e as unknown as MouseEvent, 1)
-    },
-    [itemIndex, item, onRowClick],
-  )
-
   // Open the row's menu at the pointer.
   const contextMenu = useCallback(
     (e: MouseEvent) => {
@@ -122,7 +111,6 @@ export function ListRow<T>({
         className,
       )}
       onClick={select}
-      onKeyDown={keyDown}
       onDoubleClick={open}
       onContextMenu={contextMenu}
     >

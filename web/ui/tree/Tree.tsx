@@ -103,6 +103,11 @@ function TreeListRow<T>({
   )
 }
 
+// findNodes returns the nodes with the given ids, leaving out missing ones.
+function findNodes<T>(nodes: TreeNode<T>[], ids: string[]): TreeNode<T>[] {
+  return ids.flatMap((id) => findNodeById(nodes, id) ?? [])
+}
+
 // withDefaultFocus focuses the first node while no node has focus.
 function withDefaultFocus(state: TreeState, firstId?: string): TreeState {
   if (state.focusedId != null || firstId == null) return state
@@ -189,15 +194,12 @@ export function Tree<T>({
           } else if (focusedNode) {
             dispatch({ type: 'SELECT_NODE', id: focusedNode.id })
             if (onRowDefaultAction) {
-              const selectedNodes = Array.from(state.selectedIds).flatMap(
-                (id) => {
-                  const node = findNodeById(nodes, id)
-                  return node ? [node] : []
-                },
-              )
-              if (selectedNodes.length > 0) {
-                onRowDefaultAction(selectedNodes)
-              }
+              // Open the whole selection only from one of its own nodes. The
+              // focus can move without the selection.
+              const openIds = state.selectedIds.has(focusedNode.id)
+                ? Array.from(state.selectedIds)
+                : [focusedNode.id]
+              onRowDefaultAction(findNodes(nodes, openIds))
             } else if (isExpandable(focusedNode)) {
               dispatch({ type: 'TOGGLE_EXPAND', id: focusedNode.id })
             }
@@ -205,7 +207,7 @@ export function Tree<T>({
           break
         }
 
-        case 'toggle-select': {
+        case 'toggle-node': {
           if (focusedNode) {
             if (isExpandable(focusedNode)) {
               dispatch({ type: 'TOGGLE_EXPAND', id: focusedNode.id })
@@ -383,7 +385,7 @@ export function Tree<T>({
             state.focusedId ? `${state.focusedId}` : undefined
           }
           {...(treeFocused
-            ? focusContextDomProps(CommandFocusContext.LIST)
+            ? focusContextDomProps(CommandFocusContext.TREE)
             : undefined)}
           onBlur={handleTreeBlur}
           onKeyDown={handleKeyDown}
