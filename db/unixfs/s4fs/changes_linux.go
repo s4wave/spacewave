@@ -10,7 +10,7 @@ func (c *changes) share(word *uint64) {
 	defer c.mtx.Unlock()
 	epoch := atomic.LoadUint64(c.word)
 	if word == nil {
-		word = newEpoch(epoch)
+		word = new(epoch)
 	}
 	atomic.StoreUint64(word, epoch)
 	c.word = word

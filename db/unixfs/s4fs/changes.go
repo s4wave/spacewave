@@ -35,12 +35,14 @@ type changes struct {
 
 // newChanges returns the change count of the tree at root.
 func newChanges(root *unixfs.FSHandle) *changes {
-	return &changes{root: root, word: newEpoch(1)}
+	return &changes{root: root, word: new(uint64(1))}
 }
 
 // newEpoch returns private memory that holds epoch.
+//
+//go:fix inline
 func newEpoch(epoch uint64) *uint64 {
-	return &epoch
+	return new(epoch)
 }
 
 // arm registers the change callback on the served root unless it is already
