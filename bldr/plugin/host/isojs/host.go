@@ -315,22 +315,6 @@ func (h *IsoJsHost) ExecutePlugin(
 		}
 	})
 
-	// Interrupt IsoJS immediately if ctx cancels, until the plugin has ended.
-	ended := make(chan struct{})
-	watcherDone := make(chan struct{})
-	go func() {
-		defer close(watcherDone)
-		select {
-		case <-ctx.Done():
-			sess.Interrupt()
-		case <-ended:
-		}
-	}()
-	defer func() {
-		close(ended)
-		<-watcherDone
-	}()
-
 	// Latch the plugin's own outcome. The transport marks itself closed before
 	// it closes the pipes, so when a plugin fails on a closed transport, the
 	// transport's error came first: wait for the accept loop to latch it.
@@ -597,10 +581,13 @@ func (rt *pluginRuntime) installGlobals() {
 
 	// Register the timer and interval natives.
 	scheduleTimer := func(interval bool) vm.Value {
-		return rt.sess.RegisterNative("os.setTimer", func(_ *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
+		return rt.sess.RegisterNative("os.setTimer", func(m *vm.Vm, _ vm.Value, args []vm.Value) vm.Res {
 			// Compute timer duration from optional millisecond argument.
 			if len(args) < 1 {
 				return vm.Ok(vm.NumValue(0))
+			}
+			if !m.IsCallable(args[0]) {
+				return vm.ErrRes(m.TypeError("timer callback must be callable"))
 			}
 			delayMs := 0.0
 			if len(args) >= 2 && args[1].Kind == vm.KindNum && args[1].Num > 0 {
@@ -683,118 +670,91 @@ func arrayBufferSlice(m *vm.Vm, objID vm.Id) []byte {
 	return raw[bv.Start:]
 }
 
+// runEventLoop keeps the session context active for callbacks and their imports.
+// ExecuteProgram drives jobs at a VM safe point. A native loop calling back
+// into JavaScript would prevent collection throughout the plugin's lifetime.
 func (rt *pluginRuntime) runEventLoop(ctx context.Context) error {
-	// Initialize event loop state and microtask drain helper.
-	v := rt.sess.VM()
-	stdinOpen := true
-
-	// Build microtask drain helper shared across loop turns.
-	drainJobs := func() error {
-		// Drain pending microtasks inside HostSafe so GC may collect.
-		var runErr error
-		v.HostSafe(func() {
-			runErr = v.RunJobs()
-		})
-		if runErr != nil {
-			if f := v.Fatal; f != nil {
-				return errors.New(f.Message)
-			}
-			return runErr
-		}
-		return nil
-	}
-
-	// Drain any jobs queued during boot.
-	if err := drainJobs(); err != nil {
-		return err
-	}
-
-	// Loop until plugin exit, context cancel, stdin EOF with no timers, or error.
+	// Share one wakeup timer across callbacks.
 	wake := time.NewTimer(0)
 	defer wake.Stop()
-	for {
-		// Exit immediately if std.exit was called.
-		if rt.exited {
-			if rt.exitCode != 0 {
-				return errors.Errorf("plugin exited with code %d", rt.exitCode)
-			}
-			return nil
-		}
 
-		// Deliver any already-buffered stdin bytes before blocking.
+	// Yield to queued microtasks before waiting for the next host event.
+	// Use a fresh identifier so plugin globals cannot mask the driver input.
+	// Withdraw the binding as soon as the driver captures it.
+	v := rt.sess.VM()
+	name := "__isojsNextEvent" + rand.Text()
+	bound := true
+	next := rt.sess.RegisterNative(name, func(m *vm.Vm, _ vm.Value, _ []vm.Value) vm.Res {
+		if bound {
+			m.Global(name, vm.UndefValue())
+			bound = false
+		}
+		if ctx.Err() != nil {
+			return vm.Ok(vm.NullValue())
+		}
+		if m.Jobs.Len() != 0 {
+			return vm.Ok(vm.UndefValue())
+		}
+		return vm.Ok(rt.nextEvent(ctx, wake))
+	})
+	v.Global(name, next)
+
+	// Do not await callback results: a promise may need a later event.
+	_, err := rt.sess.ExecuteProgram(ctx, `
+		const next = `+name+`
+		for (;;) {
+			const callback = next()
+			if (callback === null) break
+			if (callback === undefined) await 0
+			else callback()
+		}
+	`)
+	if err != nil {
+		return err
+	}
+	if rt.exitCode != 0 {
+		return errors.Errorf("plugin exited with code %d", rt.exitCode)
+	}
+	return ctx.Err()
+}
+
+// nextEvent returns one ready callback, or null when the plugin stops.
+func (rt *pluginRuntime) nextEvent(ctx context.Context, wake *time.Timer) vm.Value {
+	for !rt.exited && ctx.Err() == nil {
+		// Let the handler consume pending input before waiting for more.
 		if len(rt.stdinPending) > 0 && rt.stdinHandler.Kind != vm.KindUndef {
-			var callErr error
-			v.HostSafe(func() {
-				res := v.Call(rt.stdinHandler, vm.UndefValue(), nil)
-				if res.IsErr {
-					if f := v.Fatal; f != nil {
-						callErr = errors.New(f.Message)
-					} else {
-						callErr = errors.New("stdin read handler threw an exception")
-					}
-					return
-				}
-				callErr = v.RunJobs()
-			})
-			if callErr != nil {
-				return callErr
-			}
-			continue
+			return rt.stdinHandler
 		}
 
-		var stdinCh chan []byte
-		if stdinOpen {
-			stdinCh = rt.stdinCh
-		}
-
-		// Wake for the timer that is due first.
+		// Wait only on live sources.
 		var timerCh <-chan time.Time
 		if next := rt.timers.first(); next != nil {
 			wake.Reset(time.Until(next.due))
 			timerCh = wake.C
 		}
+		if rt.stdinCh == nil && timerCh == nil {
+			break
+		}
 
+		// Deliver one timer at a time so input gets a turn between callbacks.
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return vm.NullValue()
 		case <-rt.exitCh:
-			if rt.exitCode != 0 {
-				return errors.Errorf("plugin exited with code %d", rt.exitCode)
-			}
-			return nil
-		case chunk, ok := <-stdinCh:
+			return vm.NullValue()
+		case chunk, ok := <-rt.stdinCh:
 			if !ok {
-				stdinOpen = false
-				if rt.timers.first() == nil {
-					return nil
-				}
+				rt.stdinCh = nil
 				continue
 			}
 			rt.stdinPending = append(rt.stdinPending, chunk...)
 		case <-timerCh:
-			// Run one timer, so that stdin gets a turn between two of them.
-			fn := rt.timers.fire(time.Now())
-			if fn.Kind == vm.KindUndef {
-				continue
-			}
-			var callErr error
-			v.HostSafe(func() {
-				res := v.Call(fn, vm.UndefValue(), nil)
-				if res.IsErr {
-					if f := v.Fatal; f != nil {
-						callErr = errors.New(f.Message)
-					} else {
-						callErr = errors.New("timer callback threw an exception")
-					}
-					return
-				}
-				callErr = v.RunJobs()
-			})
-			if callErr != nil {
-				return callErr
+			if fn := rt.timers.fire(time.Now()); fn.Kind != vm.KindUndef {
+				return fn
 			}
 		}
 	}
+	return vm.NullValue()
 }
 
 // lastLineWriter records the last non-empty line written through it.

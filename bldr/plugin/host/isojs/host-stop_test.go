@@ -352,88 +352,102 @@ export default async function main() { await new Promise(() => {}) }`
 
 	// Cancellation stops compiling a large module promptly without leaving
 	// host producers behind.
-	t.Run("cancel during compile", func(t *testing.T) {
-		var b strings.Builder
-		const stmt = "(() => { const a = [1, 2, 3]; return a.map((x) => x * 2); })();\n"
-		b.Grow(len(stmt) * 200000)
-		for range 200000 {
-			b.WriteString(stmt)
-		}
-		b.WriteString("export default async function main() {}\n")
+	t.Run("cancel during compile", func(t *testing.T) { cancelDuringCompile(t, false) })
+	t.Run("cancel during timer import", func(t *testing.T) { cancelDuringCompile(t, true) })
+}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		log := logrus.New()
-		log.SetLevel(logrus.ErrorLevel)
-		le := logrus.NewEntry(log)
-		cb, _, err := core.NewCoreBus(ctx, le)
-		if err != nil {
+// cancelDuringCompile cancels a plugin as it imports its entry or a timer dependency.
+func cancelDuringCompile(t *testing.T, postBoot bool) {
+	// Build a module large enough to observe the compiler in flight.
+	var b strings.Builder
+	const stmt = "(() => { const a = [1, 2, 3]; return a.map((x) => x * 2); })();\n"
+	b.Grow(len(stmt) * 200000)
+	for range 200000 {
+		b.WriteString(stmt)
+	}
+	b.WriteString("export default async function main() {}\n")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	log := logrus.New()
+	log.SetLevel(logrus.ErrorLevel)
+	le := logrus.NewEntry(log)
+	cb, _, err := core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := plugin_host_isojs.NewIsoJsHost(cb, le, 0)
+
+	// The timer cannot fire until the boot import has returned.
+	files := fstest.MapFS{"p.js": {Data: []byte(b.String())}}
+	if postBoot {
+		files["large.js"] = files["p.js"]
+		files["p.js"] = &fstest.MapFile{Data: []byte(`globalThis.os.setTimeout(() => import('/dist/large.js'), 1)
+export default async function main() { await new Promise(() => {}) }`)}
+	}
+	cursor, err := unixfs_iofs.NewFSCursor(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dist, err := unixfs.NewFSHandle(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dist.Release()
+
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- host.ExecutePlugin(runCtx, "stop-test", "", "", "root", "p.js", dist, nil, srpc.NewMux(), func(srpc.Client) error { return nil })
+	}()
+
+	// Match both frames in the same goroutine, in the expected host phase.
+	deadline := time.Now().Add(30 * time.Second)
+waitCompile:
+	for {
+		var stacks bytes.Buffer
+		if err := pprof.Lookup("goroutine").WriteTo(&stacks, 2); err != nil {
 			t.Fatal(err)
 		}
-		host := plugin_host_isojs.NewIsoJsHost(cb, le, 0)
-
-		cursor, err := unixfs_iofs.NewFSCursor(fstest.MapFS{"p.js": {Data: []byte(b.String())}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		dist, err := unixfs.NewFSHandle(cursor)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer dist.Release()
-
-		runCtx, runCancel := context.WithCancel(ctx)
-		defer runCancel()
-		done := make(chan error, 1)
-		go func() {
-			done <- host.ExecutePlugin(runCtx, "stop-test", "", "", "root", "p.js", dist, nil, srpc.NewMux(), func(srpc.Client) error { return nil })
-		}()
-
-		// Wait until ExecutePlugin is compiling the dynamic import (/dist/p.js),
-		// not just the 162 KiB boot harness, before canceling so the test proves
-		// in-flight plugin compile cancellation.
-		deadline := time.Now().Add(30 * time.Second)
-		for {
-			var stacks bytes.Buffer
-			_ = pprof.Lookup("goroutine").WriteTo(&stacks, 2)
-			stackText := stacks.String()
-			if strings.Contains(stackText, "isojs/compiler.CompileContext") && strings.Contains(stackText, "newModuleImportHook") {
-				break
+		for stack := range strings.SplitSeq(stacks.String(), "\n\n") {
+			if strings.Contains(stack, "isojs/compiler.CompileContext") && strings.Contains(stack, "newModuleImportHook") && strings.Contains(stack, ".runEventLoop(") == postBoot {
+				break waitCompile
 			}
-			select {
-			case err := <-done:
-				t.Fatalf("ExecutePlugin returned before compiling p.js: %v", err)
-			default:
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("ExecutePlugin never entered isojs/compiler.CompileContext")
-			}
-			time.Sleep(2 * time.Millisecond)
 		}
-
-		started := time.Now()
-		runCancel()
 		select {
 		case err := <-done:
-			elapsed := time.Since(started)
-			survivors, _, s := hostProducers()
-			t.Logf("returned=true elapsed=%v survivors=%d err=%v", elapsed, survivors, err)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("cancel during compile result = %v, want context.Canceled", err)
-			}
-			if elapsed > 2*time.Second {
-				t.Fatalf("cancel during compile returned %v after cancel, want <= 2s", elapsed)
-			}
-			if survivors != 0 {
-				t.Fatalf("%d producers survived:\n%s", survivors, s)
-			}
-			time.Sleep(200 * time.Millisecond)
-			if _, lingering, _ := hostProducers(); lingering != 0 {
-				t.Fatalf("%d transport tails still run 200ms after the return", lingering)
-			}
-		case <-time.After(5 * time.Second):
-			survivors, _, s := hostProducers()
-			t.Fatalf("ExecutePlugin did not return within 5s of cancel; %d producers:\n%s", survivors, s)
+			t.Fatalf("ExecutePlugin returned before compiling the target module: %v", err)
+		default:
 		}
-	})
+		if time.Now().After(deadline) {
+			t.Fatal("ExecutePlugin never entered isojs/compiler.CompileContext")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	started := time.Now()
+	runCancel()
+	select {
+	case err := <-done:
+		elapsed := time.Since(started)
+		survivors, _, s := hostProducers()
+		t.Logf("returned=true elapsed=%v survivors=%d err=%v", elapsed, survivors, err)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel during compile result = %v, want context.Canceled", err)
+		}
+		if elapsed > 2*time.Second {
+			t.Fatalf("cancel during compile returned %v after cancel, want <= 2s", elapsed)
+		}
+		if survivors != 0 {
+			t.Fatalf("%d producers survived:\n%s", survivors, s)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if _, lingering, _ := hostProducers(); lingering != 0 {
+			t.Fatalf("%d transport tails still run 200ms after the return", lingering)
+		}
+	case <-time.After(5 * time.Second):
+		survivors, _, s := hostProducers()
+		t.Fatalf("ExecutePlugin did not return within 5s of cancel; %d producers:\n%s", survivors, s)
+	}
 }
