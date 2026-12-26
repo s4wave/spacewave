@@ -38,17 +38,6 @@ func (w *WorldState) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootR
 	return world.WaitObjectChange(ctx, w.WorldState, seen)
 }
 
-// GetObjectBodiesBatchPageConditional forwards conditional object body reads
-// through the underlying WorldState.
-func (w *WorldState) GetObjectBodiesBatchPageConditional(
-	ctx context.Context,
-	keys []string,
-	known []world.ObjectBodyVersion,
-	byteBudget int,
-) ([]*world.ObjectBody, uint32, uint64, error) {
-	return world.GetObjectBodiesBatchPageConditional(ctx, w.WorldState, keys, known, byteBudget)
-}
-
 // DecodeObjectBodies decodes object bodies through the wrapped state.
 func (w *WorldState) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) ([]*world.ObjectBody, bool, error) {
 	return world.DecodeObjectBodies(ctx, w.WorldState, keys, ctor)

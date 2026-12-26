@@ -44,7 +44,7 @@ func (m *Mount) NewEngineResource(engine world.Engine, info *s4wave_world.Engine
 
 // NewWorldStateResource assembles snapshot RPCs with inherited mount authority.
 func (m *Mount) NewWorldStateResource(ws world.WorldState) *WorldStateResource {
-	return newWorldStateResource(m.le, m.b, ws, m.lookupOp, srpc.NewMux(), nil, false, m.addEngine, nil, nil, newMountOptions(m.options...))
+	return newWorldStateResource(m.le, m.b, ws, m.lookupOp, srpc.NewMux(), nil, false, m.addEngine, nil, newMountOptions(m.options...))
 }
 
 // NewEngineWorldStateResource assembles snapshot and typed RPCs with live storage.
@@ -52,12 +52,12 @@ func (m *Mount) NewEngineWorldStateResource(ws world.WorldState, engine world.En
 	// Apply the trusted write policy before passing live storage to the snapshot.
 	access := newMountOptions(m.options...)
 	engine = world.GuardEngine(engine, access.writeGuard)
-	return newWorldStateResource(m.le, m.b, ws, m.lookupOp, srpc.NewMux(), engine, true, m.addEngine, nil, nil, access)
+	return newWorldStateResource(m.le, m.b, ws, m.lookupOp, srpc.NewMux(), engine, true, m.addEngine, nil, access)
 }
 
 // NewTxResource assembles transaction RPCs, optionally with live typed access.
 func (m *Mount) NewTxResource(tx world.Tx, engine world.Engine) *TxResource {
-	return newTxResource(m.le, m.b, tx, m.lookupOp, engine, m.addEngine, nil, nil, m.options...)
+	return newTxResource(m.le, m.b, tx, m.lookupOp, engine, m.addEngine, nil, m.options...)
 }
 
 // addEngine transfers a newly assembled Engine Resource to the requesting client.

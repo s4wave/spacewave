@@ -11,20 +11,26 @@ import (
 	"github.com/s4wave/spacewave/bldr/util/hostmem"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/s4db"
-	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
 
 const (
+	// serveGCPercent is the daemon's default GOGC. It bounds the heap in normal
+	// use to one and a half times its live size.
+	serveGCPercent = 50
+
 	// serveMemoryShare is the divisor of physical memory that sets the daemon's
-	// default soft memory limit.
-	serveMemoryShare = 10
+	// default soft memory limit. The limit backs up serveGCPercent when the live
+	// heap grows without bound. It must stay well above the live heap of a large
+	// Volume, near 1 GiB with bursts past 2 GiB, since the runtime collects
+	// continuously once the live heap nears it.
+	serveMemoryShare = 4
 	// minServeMemoryLimit is the smallest default soft memory limit in bytes.
 	minServeMemoryLimit = 1 << 30
 
 	// serveS4DBCacheShare is the divisor of physical memory that sets the
 	// shared s4db block cache budget, clamped to [minServeS4DBCacheBytes, maxServeS4DBCacheBytes].
-	serveS4DBCacheShare = 128
+	serveS4DBCacheShare = 64
 	// minServeS4DBCacheBytes is the smallest shared s4db cache budget serve picks.
 	minServeS4DBCacheBytes int64 = 64 << 20
 	// maxServeS4DBCacheBytes caps the shared s4db cache budget on large hosts.
@@ -33,7 +39,7 @@ const (
 	// serveDecodedCacheShare is the divisor of physical memory that sets the
 	// shared decoded-block cache and read-cache budget, clamped to
 	// [minServeDecodedCacheBytes, maxServeDecodedCacheBytes].
-	serveDecodedCacheShare = 192
+	serveDecodedCacheShare = 128
 	// minServeDecodedCacheBytes is the smallest decoded-block cache budget serve picks.
 	minServeDecodedCacheBytes int64 = 48 << 20
 	// maxServeDecodedCacheBytes caps the decoded-block cache budget on large hosts.
@@ -50,14 +56,10 @@ const (
 	// memory does not fill a small host with caches.
 	serveLimitHostShare = 4
 
-	// serveCursorPoolShare is the divisor of the decoded-block cache budget that
-	// sets the object body cursor pool's, clamped to
-	// [minServeCursorPoolBytes, maxServeCursorPoolBytes].
-	serveCursorPoolShare = 4
-	// minServeCursorPoolBytes is the smallest cursor pool budget serve picks.
-	minServeCursorPoolBytes int64 = 8 << 20
-	// maxServeCursorPoolBytes caps the cursor pool budget.
-	maxServeCursorPoolBytes int64 = 64 << 20
+	// serveObjectBodyShare is the divisor of the decoded-block cache budget
+	// that sets how much serve adds to it for the object bodies it sends to
+	// clients, which the cache keeps as bytes.
+	serveObjectBodyShare = 4
 
 	// serveS4DBCacheBytesEnv sets the shared s4db block cache budget in bytes.
 	serveS4DBCacheBytesEnv = "SPACEWAVE_S4DB_CACHE_BYTES"
@@ -68,9 +70,9 @@ const (
 
 // serveMemoryBudgets derives the daemon's shared s4db block cache budget,
 // shared decoded-block cache budget, and soft Go memory limit from host
-// physical memory. Large hosts (>= 64 GiB) keep the full 512 MiB / 256 MiB
-// cache ceilings, while 16-18 GiB laptops avoid dedicating gigabytes to caches
-// and a 4 GiB soft-limit floor.
+// physical memory. Hosts of 32 GiB and more get the full 512 MiB / 256 MiB
+// cache ceilings, a 16 GiB laptop gets half of each, and a host of 4 GiB or
+// less gets the floors.
 func serveMemoryBudgets(total uint64) (s4dbCache, decodedCache, memLimit int64) {
 	// Derive bounded shared cache budgets from physical memory.
 	s4dbShare := int64(total / serveS4DBCacheShare)       // #nosec G115 -- a fraction of physical RAM fits in int64.
@@ -87,7 +89,7 @@ func serveMemoryBudgets(total uint64) (s4dbCache, decodedCache, memLimit int64) 
 // serveLimitCacheBudgets derives the shared s4db and decoded-block cache budgets
 // from the operator's soft Go memory limit on a host of total bytes. A 4 GiB
 // limit on a host of 16 GiB or more reaches both ceilings, a fifth of the limit
-// with the cursor pool.
+// with the share for object bodies.
 func serveLimitCacheBudgets(total uint64, limit int64) (s4dbCache, decodedCache int64) {
 	// Take the limit, within the host's share, as the memory to divide.
 	base := min(limit, int64(total/serveLimitHostShare)) // #nosec G115 -- a fraction of physical RAM fits in int64.
@@ -98,10 +100,10 @@ func serveLimitCacheBudgets(total uint64, limit int64) (s4dbCache, decodedCache 
 	return s4dbCache, decodedCache
 }
 
-// serveCursorPoolBudget derives the object body cursor pool's budget from the
-// decoded-block cache's.
-func serveCursorPoolBudget(decodedCache int64) int64 {
-	return min(max(decodedCache/serveCursorPoolShare, minServeCursorPoolBytes), maxServeCursorPoolBytes)
+// withObjectBodies adds the share for object bodies to a derived decoded-block
+// cache budget.
+func withObjectBodies(decodedCache int64) int64 {
+	return decodedCache + decodedCache/serveObjectBodyShare
 }
 
 // serveBudgetFromEnv returns the byte budget the environment variable name sets,
@@ -122,13 +124,18 @@ func serveBudgetFromEnv(le *logrus.Entry, name string, derived int64) int64 {
 	return budget
 }
 
-// setServeMemoryLimit sizes the daemon's shared read caches and soft Go memory
-// limit. Without a limit the collector lets the heap grow to twice its live
+// setServeMemoryLimit sizes the daemon's shared read caches, GC percent and soft
+// Go memory limit. At Go's default percent the heap grows to twice its live
 // size; without host-scaled caches an 18 GB laptop fills 768 MiB of caches on
-// startup. An operator's GOMEMLIMIT stays in force and sizes the caches, and
-// SPACEWAVE_S4DB_CACHE_BYTES and SPACEWAVE_DECODED_CACHE_BYTES set theirs
-// outright.
+// startup. An operator's GOGC and GOMEMLIMIT stay in force. That GOMEMLIMIT also
+// sizes the caches, unless SPACEWAVE_S4DB_CACHE_BYTES and
+// SPACEWAVE_DECODED_CACHE_BYTES set them outright.
 func setServeMemoryLimit(le *logrus.Entry) {
+	// Bound the heap's growth unless the operator set GOGC.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(serveGCPercent)
+	}
+
 	// Read physical memory to derive proportional cache and heap budgets.
 	total, err := hostmem.Total()
 	if err != nil {
@@ -149,13 +156,11 @@ func setServeMemoryLimit(le *logrus.Entry) {
 
 	// Let an explicit budget replace the derived one.
 	s4dbCache = serveBudgetFromEnv(le, serveS4DBCacheBytesEnv, s4dbCache)
-	decodedCache = serveBudgetFromEnv(le, serveDecodedCacheBytesEnv, decodedCache)
-	cursorPool := serveCursorPoolBudget(decodedCache)
+	decodedCache = serveBudgetFromEnv(le, serveDecodedCacheBytesEnv, withObjectBodies(decodedCache))
 
 	// Scale the process-wide caches before volumes open.
 	s4db.SetSharedCacheBytes(s4dbCache)
 	block.SetSharedDecodedBlockCacheMaxCost(decodedCache)
-	world.SetSharedObjectBodyCursorMaxBytes(cursorPool)
 
 	// Apply the derived soft memory limit unless the operator set one.
 	if !operatorLimit {
@@ -164,7 +169,6 @@ func setServeMemoryLimit(le *logrus.Entry) {
 	le.WithFields(logrus.Fields{
 		"s4db-cache-bytes":    s4dbCache,
 		"decoded-cache-bytes": decodedCache,
-		"cursor-pool-bytes":   cursorPool,
 		"memory-limit-bytes":  limit,
 	}).Info("configured serve memory budgets")
 }

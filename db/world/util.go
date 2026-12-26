@@ -3,7 +3,6 @@ package world
 import (
 	"context"
 
-	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -192,7 +191,8 @@ func LookupObjectBody[T any, PT block.Ptr[T]](
 	return bodies[0].Body, nil
 }
 
-// LookupObjectBodyBytes looks up the transformed root body for an object.
+// LookupObjectBodyBytes looks up the transformed root body for an object. The
+// caller must not change the bytes, which other readers share.
 // It returns nil, false, nil when the object does not exist, and
 // block.NotFoundError when its root block is lost.
 func LookupObjectBodyBytes(
@@ -240,21 +240,19 @@ func readObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out
 // root block that storage lacks sets MissingRoot instead of failing, so a
 // batch can answer the other keys.
 func lookupObjectBodyFrom(ctx context.Context, ws WorldState, root *bucket_lookup.Cursor, objKey string) (*ObjectBody, error) {
-	return readObjectBodyFrom(ctx, ws, root, objKey, ObjectBodyVersion{}, 0, nil)
+	return readObjectBodyFrom(ctx, ws, root, objKey, nil)
 }
 
-// readObjectBodyFrom reads one object's body entry. It skips the root block
-// fetch when ws is read-only and the authorized object's (Rev, ModSeqno)
-// matches a non-zero known version at or before pageSeqno. With a non-nil
-// ctor it decodes the root block through the block cursor into
+// readObjectBodyFrom reads one object's body entry. It looks the object up
+// through ws first, so ws refuses a key before any body is read. The root block
+// then comes from the decoded-block cache when a reader left it there. With a
+// non-nil ctor it decodes the root block through the block cursor into
 // ObjectBody.decoded instead of fetching its bytes.
 func readObjectBodyFrom(
 	ctx context.Context,
 	ws WorldState,
 	root *bucket_lookup.Cursor,
 	objKey string,
-	known ObjectBodyVersion,
-	pageSeqno uint64,
 	ctor func() block.Block,
 ) (*ObjectBody, error) {
 	// Acquire the requested object state for the body read.
@@ -269,28 +267,15 @@ func readObjectBodyFrom(
 	}
 	defer ReleaseObjectState(obj)
 
-	// Read the object root, its revision, its ModSeqno, and its root hash.
+	// Read the object root, its revision and its ModSeqno.
 	rootRef, rev, err := obj.GetRootRef(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out.Rev, out.Exists = rev, true
-	out.rootHash = hashObjectRootRef(rootRef)
 	out.ModSeqno, err = obj.GetModSeqno(ctx)
 	if err != nil {
 		return nil, err
-	}
-
-	// Skip the root block fetch only on a read-only snapshot when Rev and
-	// ModSeqno are non-zero, match the caller's verified version at or before
-	// pageSeqno, and the root ref, bucket, and transform hash matches.
-	if known.Rev != 0 && known.ModSeqno != 0 &&
-		ws.GetReadOnly() &&
-		out.Rev == known.Rev && out.ModSeqno == known.ModSeqno &&
-		out.ModSeqno <= pageSeqno &&
-		(known.RootHash == 0 || out.rootHash == known.RootHash) {
-		out.Unchanged = true
-		return out, nil
 	}
 
 	// Follow the root only when it leaves the storage cursor's bucket or
@@ -326,7 +311,7 @@ func readObjectBodyFrom(
 
 	// Fetch the root block. A store reports an absent root block either as
 	// not found or as block.ErrNotFound; both mean the object's data is lost.
-	body, keep, found, err := bcs.FetchWithKeep(ctx)
+	body, keep, found, err := bcs.FetchShared(ctx)
 	if err != nil && !errors.Is(err, block.ErrNotFound) {
 		return nil, err
 	}
@@ -337,25 +322,6 @@ func readObjectBodyFrom(
 		out.MissingRoot = rootRef.GetRootRef().Clone()
 	}
 	return out, nil
-}
-
-// hashObjectRootRef hashes the full serialized ObjectRef (bucket ID, root
-// BlockRef, and transform config) so any bucket, ref, or transform change
-// forces a fresh authorized fetch. Never returns zero for a valid ObjectRef.
-func hashObjectRootRef(rootRef *bucket.ObjectRef) uint64 {
-	// Marshal the full ObjectRef and hash its bytes.
-	var h uint64
-	if rootRef != nil {
-		if raw, err := rootRef.MarshalVT(); err == nil {
-			h = xxhash.Sum64(raw)
-		}
-	}
-
-	// Map a zero digest to 1 so zero strictly means unset.
-	if h == 0 {
-		return 1
-	}
-	return h
 }
 
 // LookupObjectRef looks up & unmarshals an object ref from the world.

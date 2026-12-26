@@ -89,21 +89,6 @@ func (t *Tx) GetObjectBodiesBatchPage(
 	return bodies, consumed, seqno, err
 }
 
-// GetObjectBodiesBatchPageConditional reads one conditional page of object
-// bodies and the transaction seqno under one read lock.
-func (t *Tx) GetObjectBodiesBatchPageConditional(
-	ctx context.Context,
-	keys []string,
-	known []world.ObjectBodyVersion,
-	byteBudget int,
-) (bodies []*world.ObjectBody, consumed uint32, seqno uint64, err error) {
-	err = t.locked(ctx, false, func() error {
-		bodies, consumed, seqno, err = t.state.GetObjectBodiesBatchPageConditional(ctx, keys, known, byteBudget)
-		return err
-	})
-	return bodies, consumed, seqno, err
-}
-
 // DecodeObjectBodies decodes object bodies while holding the read lock.
 func (t *Tx) DecodeObjectBodies(ctx context.Context, keys []string, ctor func() block.Block) (bodies []*world.ObjectBody, ok bool, err error) {
 	err = t.locked(ctx, false, func() error {

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 )
 
@@ -49,5 +50,49 @@ func TestStallReport(t *testing.T) {
 				t.Fatalf("reported %d times, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestAbsentReport checks that absent front blocks are named when they change
+// and once an interval while they stay, that a call that ends no pass is silent,
+// and that a pass without any starts over.
+func TestAbsentReport(t *testing.T) {
+	// Build two distinct refs.
+	refs := make([]*block.BlockRef, 2)
+	for i, data := range []string{"a", "b"} {
+		ref, err := block.BuildBlockRef([]byte(data), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs[i] = ref
+	}
+
+	// Note each proof at its minute.
+	var a absentReport
+	start := time.Unix(1000, 0)
+	for i, step := range []struct {
+		minute int
+		sample []*block.BlockRef
+		// midPass marks a call that ended no pass.
+		midPass bool
+		want    bool
+	}{
+		{minute: 1, sample: refs[:1], want: true},
+		{minute: 2, sample: refs[:1], want: false},
+		{minute: 3, midPass: true, want: false},
+		{minute: 4, sample: refs[:1], want: false},
+		{minute: 5, sample: refs, want: true},
+		{minute: 64, sample: refs, want: false},
+		{minute: 65, sample: refs, want: true},
+		{minute: 66, want: false},
+		{minute: 67, sample: refs, want: true},
+	} {
+		missing := &block_gc.FrontMissing{Count: uint64(len(step.sample)), Sample: step.sample}
+		if step.midPass {
+			missing = nil
+		}
+		if got := a.note(missing, start.Add(time.Duration(step.minute)*time.Minute)); got != step.want {
+			t.Fatalf("step %d reported %v, want %v", i, got, step.want)
+		}
 	}
 }

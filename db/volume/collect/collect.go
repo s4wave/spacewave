@@ -77,6 +77,7 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 	var report passReport
 	var hold holdReport
 	var stall stallReport
+	var absent absentReport
 	var proofPending bool
 	for {
 		// Pull the pass in when the volume entered the reserve.
@@ -139,6 +140,9 @@ func Run(ctx context.Context, le *logrus.Entry, vol volume.Volume, interval time
 					break
 				}
 				report.addProof(&proof)
+				if absent.note(proof.Missing, time.Now()) {
+					absent.log(le, proof.Missing)
+				}
 				proofPending = proof.Next != nil
 				proving = proof.Proved != 0 || proofPending
 				if proof.Proved == 0 || proof.Next == nil || time.Now().After(burstEnd) {

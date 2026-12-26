@@ -13,7 +13,6 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/s4db"
 	volume_kvtx "github.com/s4wave/spacewave/db/volume/common/kvtx"
-	"github.com/s4wave/spacewave/db/world"
 	s4wave_trace "github.com/s4wave/spacewave/sdk/trace"
 )
 
@@ -241,15 +240,14 @@ func (s *Service) GetCacheStats(
 	_ context.Context,
 	_ *s4wave_trace.GetCacheStatsRequest,
 ) (*s4wave_trace.GetCacheStatsResponse, error) {
-	// Snapshot lock-free process cache, read, object-body cursor, and Stage 2 counters.
+	// Snapshot lock-free process cache, read, and Stage 2 counters.
 	bc := s4db.SharedCacheStats()
 	br := s4db.ProcessReadStats()
 	bg := s4db.ProcessBGReadStats()
 	dc := block.SharedDecodedBlockCacheSnapshot()
-	oc := world.SharedObjectBodyCursorStats()
 	s2 := volume_kvtx.SharedStage2Stats()
 
-	// Encode all cache and cursor snapshots into the response message.
+	// Encode the snapshots into the response message.
 	return &s4wave_trace.GetCacheStatsResponse{
 		BlockCache: &s4wave_trace.S4DbCacheStats{
 			BudgetBytes:     bc.BudgetBytes,
@@ -296,18 +294,6 @@ func (s *Service) GetCacheStats(
 			Evictions:    dc.Evictions,
 			CostAdded:    dc.CostAdded,
 			CostEvicted:  dc.CostEvicted,
-		},
-		ObjectBodyCursor: &s4wave_trace.ObjectBodyCursorStats{
-			MaxAggregateBytes:  oc.MaxAggregateBytes,
-			RetainedBytes:      oc.RetainedBytes,
-			ActiveCursors:      oc.ActiveCursors,
-			Requests:           oc.Requests,
-			UnchangedSkips:     oc.UnchangedSkips,
-			UnchangedSkipBytes: oc.UnchangedSkipBytes,
-			FullFetches:        oc.FullFetches,
-			Evictions:          oc.Evictions,
-			Invalidations:      oc.Invalidations,
-			Resets:             oc.Resets,
 		},
 		Stage2Collector: &s4wave_trace.Stage2CollectorStats{
 			ActivePasses:         s2.ActivePasses,

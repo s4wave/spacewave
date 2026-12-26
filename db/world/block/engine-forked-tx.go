@@ -481,12 +481,6 @@ func (e *Engine) pendingTo(root *block.BlockRef, slot uint64) (*pendingChange, u
 	return nil, slot
 }
 
-// _ is a type assertion
-var (
-	_ world.Tx                       = (*forkedTx)(nil)
-	_ world_block_tx.RecordableWorld = (*trackedFork)(nil)
-)
-
 // opWorld is every optional method an operation may ask its World for. A held
 // write hands the operation a WorldState and a forked one a trackedFork, so
 // both have each.
@@ -494,7 +488,6 @@ type opWorld interface {
 	world.ObjectPurger
 	world.ObjectBodyDecoder
 	world.ObjectRootRefBatcher
-	world.ConditionalObjectBodyBatcher
 
 	// SetChangelogDisabled switches the changelog and reports a change.
 	SetChangelogDisabled(ctx context.Context, disable bool) (bool, error)
@@ -502,6 +495,8 @@ type opWorld interface {
 
 // _ is a type assertion
 var (
-	_ opWorld = (*WorldState)(nil)
-	_ opWorld = (*trackedFork)(nil)
+	_ world.Tx                       = (*forkedTx)(nil)
+	_ world_block_tx.RecordableWorld = (*trackedFork)(nil)
+	_ opWorld                        = (*WorldState)(nil)
+	_ opWorld                        = (*trackedFork)(nil)
 )
