@@ -76,12 +76,13 @@ func (b *bucketStore) ListBucketInfo(ctx context.Context, idRegex *regexp.Regexp
 		return nil, err
 	}
 
-	// Apply the caller's filter to the bucket ID without the prefix.
+	// Apply the caller's filter to the bucket ID without the prefix, cloning
+	// only the buckets it keeps.
 	listed := make([]*bucket.BucketInfo, 0, len(infos))
 	for _, info := range infos {
-		unscoped := b.unscopeInfo(info)
-		if idRegex == nil || idRegex.MatchString(unscoped.GetConfig().GetId()) {
-			listed = append(listed, unscoped)
+		id := strings.TrimPrefix(info.GetConfig().GetId(), b.prefix)
+		if idRegex == nil || idRegex.MatchString(id) {
+			listed = append(listed, b.unscopeInfo(info))
 		}
 	}
 	return listed, nil
