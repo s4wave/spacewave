@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/go-kvfile"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block/bloom"
+	"github.com/s4wave/spacewave/db/packfile/identity"
 	"github.com/s4wave/spacewave/db/packfile/packahead/packtable"
 	"github.com/s4wave/spacewave/db/packfile/writer"
 )
@@ -209,29 +210,16 @@ func (p *pack) finalize(dir string, data []byte, opts Options) (*finalized, erro
 	// Build the pack's bloom filter.
 	policy := writer.DefaultPolicy()
 	bf := policy.NewBloomFilter(uint64(len(index)))
-	keys := make([][]byte, len(index))
-	for i, e := range index {
+	for _, e := range index {
 		bf.Add(e.Key)
-		keys[i] = e.Key
 	}
 	bloomBytes, err := bloom.NewBloom(bf).MarshalVT()
 	if err != nil {
 		return nil, err
 	}
 
-	// Name the pack from its digests.
-	body := sha256.New()
-	_, _ = body.Write(data)
-	_, _ = body.Write(tail.Bytes())
-	id, err := opts.PackID(&writer.PackResult{
-		BloomFilter:      bloomBytes,
-		BlockCount:       uint64(len(index)),
-		BytesWritten:     uint64(size), //nolint:gosec // non-negative.
-		SortedKeyDigest:  writer.DigestSortedKeys(keys),
-		PackBytesDigest:  body.Sum(nil),
-		PolicyTag:        writer.PolicyTag(policy),
-		ValueOrderPolicy: writer.ValueOrderIterator,
-	})
+	// Name the pack.
+	id, err := opts.packID(index, data, tail.Bytes(), bloomBytes, policy)
 	if err != nil {
 		return nil, errors.Wrap(err, "name pack")
 	}
@@ -247,6 +235,36 @@ func (p *pack) finalize(dir string, data []byte, opts Options) (*finalized, erro
 		return nil, errors.Wrap(err, "sync pack directory")
 	}
 	return p.renamed, nil
+}
+
+// packID identifies the finalized pack whose bytes are data followed by tail,
+// and whose sorted index is index. It digests the pack only for a PackID set by
+// the caller, since the default reads nothing of it.
+func (o Options) packID(index []*kvfile.IndexEntry, data, tail, bloomBytes []byte, policy writer.Policy) (string, error) {
+	// Name the pack at random by default.
+	if o.PackID == nil {
+		return identity.NewPackID(), nil
+	}
+
+	// Digest the keys and the whole file.
+	keys := make([][]byte, len(index))
+	for i, e := range index {
+		keys[i] = e.Key
+	}
+	body := sha256.New()
+	_, _ = body.Write(data)
+	_, _ = body.Write(tail)
+
+	// Name it from its contents.
+	return o.PackID(&writer.PackResult{
+		BloomFilter:      bloomBytes,
+		BlockCount:       uint64(len(index)),
+		BytesWritten:     uint64(len(data) + len(tail)),
+		SortedKeyDigest:  writer.DigestSortedKeys(keys),
+		PackBytesDigest:  body.Sum(nil),
+		PolicyTag:        writer.PolicyTag(policy),
+		ValueOrderPolicy: writer.ValueOrderIterator,
+	})
 }
 
 // recoverFile reads an unfinalized pack, keeps the batches scan verifies at

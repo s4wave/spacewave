@@ -4,7 +4,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/s4wave/spacewave/db/packfile/identity"
 	"github.com/s4wave/spacewave/db/packfile/writer"
 )
 
@@ -21,7 +20,7 @@ type Options struct {
 	Linger time.Duration
 	// PackID identifies a finalized pack from its contents. Nil identifies
 	// each pack with identity.NewPackID, as a store that deletes packs
-	// needs.
+	// needs, and skips the digests of the contents that only PackID reads.
 	PackID func(result *writer.PackResult) (string, error)
 	// Copies marks a Log of copies, such as a cache, whose values a slower
 	// store also holds. Its packs never upload, so Remove forgets a value in a
@@ -55,9 +54,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.SyncData == nil {
 		o.SyncData = syncData
-	}
-	if o.PackID == nil {
-		o.PackID = func(*writer.PackResult) (string, error) { return identity.NewPackID(), nil }
 	}
 	return o
 }
