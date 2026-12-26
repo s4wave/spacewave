@@ -15,20 +15,24 @@ const compactLive = maxFilled * 7 / 8
 
 // segment is one part of a partition, small enough to copy under a lock.
 type segment struct {
+	// segmentMemory holds the entries. The slots stay outside the segment, so
+	// the garbage collector never scans them.
+	segmentMemory
 	// depth is how many hash bits after the partition's its keys share.
 	depth uint
 	// filled counts the slots that hold an entry or a dropped one.
 	filled int
 	// live counts the slots that hold an entry.
 	live int
-	// slots hold the entries. The slots stay outside the segment, so the
-	// garbage collector never scans them.
-	slots *[segmentSlots]slot
 }
 
-// newSegment returns an empty segment whose keys share depth hash bits.
-func newSegment(depth uint) *segment {
-	return &segment{depth: depth, slots: new([segmentSlots]slot)}
+// newSegment returns an empty segment whose keys share depth hash bits, in the
+// table's file if it has one.
+func (t *Table) newSegment(depth uint) *segment {
+	if t.file != nil {
+		return &segment{segmentMemory: t.file.take(), depth: depth}
+	}
+	return &segment{segmentMemory: segmentMemory{slots: new([segmentSlots]slot)}, depth: depth}
 }
 
 // home returns the slot where the walk for hash starts. It reads the low hash

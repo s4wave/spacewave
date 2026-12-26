@@ -392,8 +392,10 @@ func (s *PackedStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (
 
 // GetBlockExists reports whether the Log or the local store holds the block.
 func (s *PackedStore) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
-	if !ref.GetEmpty() && s.log.Has(packfile.BlockKey(ref.GetHash())) {
-		return true, nil
+	if !ref.GetEmpty() {
+		if held, err := s.log.Has(packfile.BlockKey(ref.GetHash())); held || err != nil {
+			return held, err
+		}
 	}
 	return s.local.GetBlockExists(ctx, ref)
 }
@@ -407,7 +409,9 @@ func (s *PackedStore) GetBlockExistsBatch(ctx context.Context, refs []*block.Blo
 	}
 	for i, ref := range refs {
 		if !exists[i] && !ref.GetEmpty() {
-			exists[i] = s.log.Has(packfile.BlockKey(ref.GetHash()))
+			if exists[i], err = s.log.Has(packfile.BlockKey(ref.GetHash())); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return exists, nil

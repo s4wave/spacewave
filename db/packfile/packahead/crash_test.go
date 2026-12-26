@@ -193,7 +193,7 @@ func TestPackAheadStartupRejectsEmbeddedRecord(t *testing.T) {
 	}
 	defer l.Close()
 	for _, key := range [][]byte{damaged[0].Key, embedded[0].Key, later[0].Key} {
-		if l.Has(key) {
+		if logHas(t, l, key) {
 			t.Fatalf("startup indexed key %x beyond the unreadable record", key)
 		}
 	}

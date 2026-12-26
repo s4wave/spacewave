@@ -44,7 +44,7 @@ func TestAppendReserve(t *testing.T) {
 		if err := l.Append(ctx, blocks[3:]); !errors.Is(err, ErrReserve) {
 			t.Fatalf("free %d: append returned %v, want ErrReserve", f, err)
 		}
-		if l.Has(blocks[3].Key) {
+		if logHas(t, l, blocks[3].Key) {
 			t.Fatalf("free %d: the refused block is held", f)
 		}
 	}

@@ -111,7 +111,16 @@ func Open(ctx context.Context, le *logrus.Entry, dir string, opts Options) (*Cac
 		queue:     newFillQueue(queueBytes),
 		warmBytes: queueBytes / 8,
 	}
-	c.packs = packcache.Open(cctx, filepath.Join(dir, packsDir), packcache.Options{LimitBytes: limit, Recent: c.markResident})
+	c.packs = packcache.Open(cctx, filepath.Join(dir, packsDir), packcache.Options{
+		LimitBytes: limit, Recent: c.markResident,
+		Log:    packahead.Options{TableFile: opts.TableFile},
+		Opened: func(stats packahead.OpenStats) { stats.Log(le, "opened the block fill cache") },
+		Closed: func(err error) {
+			if err != nil {
+				le.WithError(err).Warn("the block fill cache left no table, so the next start reads every pack's index")
+			}
+		},
+	})
 	c.view = &view{cache: c}
 	go c.run(cctx)
 	return c, nil

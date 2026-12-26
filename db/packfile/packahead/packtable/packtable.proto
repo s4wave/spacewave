@@ -1,0 +1,61 @@
+syntax = "proto3";
+package packtable;
+
+// TableState is how a process that closes a table describes its file to the
+// next one, which adopts the segments in place. It follows the segments.
+message TableState {
+  // Layout is the version of the segments' format and of the key hash. A
+  // process adopts only its own.
+  uint32 layout = 1;
+  // BootId names the boot of the host that wrote the file, since nobody syncs
+  // it.
+  string boot_id = 2;
+  // SeedA is the first word of the key hash's seed.
+  fixed64 seed_a = 3;
+  // SeedB is the second word of the key hash's seed.
+  fixed64 seed_b = 4;
+  // UsedSegments is how many segments of the file have ever been in use. The
+  // later ones are still zero.
+  uint32 used_segments = 5;
+  // Partitions are the table's partitions, whose count is a power of two.
+  repeated PartitionState partitions = 6;
+  // Packs are the packs the table locates values in, each one finalized.
+  repeated PackState packs = 7;
+}
+
+// PartitionState is the directory of one partition.
+message PartitionState {
+  // Depth is how many hash bits after the partition's index the directory.
+  uint32 depth = 1;
+  // Segments are the directory's segments in order. One that shares fewer
+  // than depth bits fills a run of places.
+  repeated SegmentState segments = 2;
+}
+
+// SegmentState is one segment of the file.
+message SegmentState {
+  // Index is the segment's place in the file.
+  uint32 index = 1;
+  // Depth is how many hash bits after the partition's its keys share.
+  uint32 depth = 2;
+  // Filled counts the slots that hold an entry or a dropped one.
+  uint32 filled = 3;
+  // Live counts the slots that hold an entry.
+  uint32 live = 4;
+}
+
+// PackState is what a log needs to open a pack without reading its index.
+message PackState {
+  // Number is the pack's number in the table's locations.
+  uint32 number = 1;
+  // Seq is the pack's sequence number in the log's directory.
+  uint64 seq = 2;
+  // Id identifies the pack.
+  string id = 3;
+  // Size is the length of the pack's file.
+  int64 size = 4;
+  // Blocks counts the values in the pack.
+  uint32 blocks = 5;
+  // BloomFilter is the serialized filter the upload sends.
+  bytes bloom_filter = 6;
+}

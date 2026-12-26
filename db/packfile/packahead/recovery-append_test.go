@@ -179,7 +179,7 @@ func TestPackAheadRecoveredIndexCannotAcknowledgeAppend(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("discarded put never finished")
 	}
-	if log.Has(packfile.BlockKey(ref.GetHash())) {
+	if logHas(t, log, packfile.BlockKey(ref.GetHash())) {
 		t.Fatal("discarded batch is still in the log")
 	}
 }
@@ -189,4 +189,14 @@ func bytesKey(tag byte) []byte {
 	key := make([]byte, block.BlockDigestTailLen)
 	key[0] = tag
 	return key
+}
+
+// logHas reports whether l holds a value under key.
+func logHas(t testing.TB, l *packahead.Log, key []byte) bool {
+	t.Helper()
+	held, err := l.Has(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
 }
