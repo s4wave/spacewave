@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	device_reclaim "github.com/s4wave/spacewave/core/device/reclaim"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
 	core_space "github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
@@ -427,20 +428,53 @@ func (r *forgeWorkerResource) Execute(
 	}
 	defer resolverRelease()
 
-	// Start the forge WorkerController which watches the world for objects
-	// assigned to this worker's keypairs and starts the appropriate controller
-	// for each (Cluster, Task, Pass, Execution). A controller exit ends this
-	// stream so the process lifecycle can restart the Worker.
+	// Manage the forge WorkerController lifecycle so withdrawing capacity (for
+	// example on host reclaim) stops controllers BEFORE withdrawing runtimes,
+	// keeping running Executions unsettled rather than failed, and restarts the
+	// controller cleanly when capacity returns.
 	workerConf := worker_controller.NewConfig(r.engineID, r.objectKey, r.peerID, true)
-	workerCtrl := worker_controller.NewController(le, r.b, workerConf)
 	workerExited := make(chan error, 1)
-	workerRelease, err := r.b.AddController(ctx, workerCtrl, func(exitErr error) {
-		workerExited <- exitErr
-	})
-	if err != nil {
-		return errors.Wrap(err, "add forge worker controller")
+	var workerRelease func()
+	var workerStopping *atomic.Bool
+	startWorkerCtrl := func() error {
+		// Add one WorkerController instance and forward unexpected exits only.
+		if workerRelease != nil {
+			return nil
+		}
+		stopping := &atomic.Bool{}
+		ctrl := worker_controller.NewController(le, r.b, workerConf)
+		release, addErr := r.b.AddController(ctx, ctrl, func(exitErr error) {
+			if stopping.Load() {
+				return
+			}
+			select {
+			case workerExited <- exitErr:
+			default:
+			}
+		})
+		if addErr != nil {
+			return errors.Wrap(addErr, "add forge worker controller")
+		}
+		workerRelease = release
+		workerStopping = stopping
+		return nil
 	}
-	defer workerRelease()
+	stopWorkerCtrl := func() {
+		// Mark the stop intentional before releasing so Execute stays alive.
+		if workerRelease == nil {
+			return
+		}
+		workerStopping.Store(true)
+		workerRelease()
+		workerRelease = nil
+		workerStopping = nil
+	}
+	defer stopWorkerCtrl()
+	if declared.declaration != nil || !device_reclaim.ReadHold(device_reclaim.DefaultHoldPath()).Held {
+		if err := startWorkerCtrl(); err != nil {
+			return err
+		}
+	}
 
 	// Start the kept spacewave/sandbox reconciler beside WorkerController so
 	// SandboxViewer Boot, Snapshot, Restore, and Stop ops drive host runtimes.
@@ -496,10 +530,32 @@ func (r *forgeWorkerResource) Execute(
 			}
 			reconciler.SetDeviceKey(update.deviceKey)
 			reconciler.Mounts().SetImageSigners(update.imageSigners)
+			if update.declaration == nil {
+				// Stop Execution controllers BEFORE withdrawing runtimes and capacity
+				// so interrupted jobs stay unsettled rather than marked failed.
+				stopWorkerCtrl()
+				if r.sandboxRegistry != nil {
+					stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), forge_runtime.DefaultOwnerLeaseDuration/3)
+					if stopErr := r.sandboxRegistry.StopAll(stopCtx); stopErr != nil {
+						le.WithError(stopErr).Warn("stop sandboxes on worker withdrawal")
+					}
+					cancelStop()
+				}
+				if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, nil); err != nil {
+					if !logHeldStop(le, err) {
+						return err
+					}
+				}
+				reconciler.NotifyDeclarationChanged()
+				continue
+			}
 			if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, update.declaration); err != nil {
 				if !logHeldStop(le, err) {
 					return err
 				}
+			}
+			if err := startWorkerCtrl(); err != nil {
+				return err
 			}
 			reconciler.NotifyDeclarationChanged()
 		case err := <-renewErr:

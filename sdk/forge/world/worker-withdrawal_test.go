@@ -459,24 +459,21 @@ func TestForgeWorkerWithdrawalDrainsAndHoldsNewJobs(t *testing.T) {
 	h.submit(t, "job/running", running)
 	running.waitStarted(t)
 
-	// Withdraw the declaration. Draining stops the running container, and the
-	// Job still reports its result because its controllers keep running.
+	// Withdraw the declaration. Stopping controllers BEFORE withdrawing
+	// runtimes keeps the running Job unsettled instead of marking it failed.
 	updates <- nil
-	if failure := h.waitJobFailure(t, "job/running"); !strings.Contains(failure, "exited with status 137") {
-		t.Fatalf("running Job result = %q, want the stopped container's exit status", failure)
-	}
-
-	// A Job submitted while withdrawn waits for capacity instead of failing.
 	h.submit(t, "job/held", held)
 	holdCtx, cancelHold := context.WithTimeout(h.ctx, 250*time.Millisecond)
 	defer cancelHold()
-	if job, err := forge_job.WaitJobComplete(holdCtx, h.le, h.tb.WorldState, "job/held"); err == nil {
-		t.Fatalf("Job submitted after withdrawal ended: %q", job.GetResult().GetFailError())
-	} else if holdCtx.Err() == nil {
-		t.Fatal(err)
+	for _, jobKey := range []string{"job/running", "job/held"} {
+		if job, err := forge_job.WaitJobComplete(holdCtx, h.le, h.tb.WorldState, jobKey); err == nil {
+			t.Fatalf("Job %s settled while withdrawn: %q", jobKey, job.GetResult().GetFailError())
+		} else if holdCtx.Err() == nil {
+			t.Fatal(err)
+		}
 	}
 
-	// Restoring the declaration runs the waiting Job to success.
+	// Restoring the declaration runs the waiting Job to success without failing.
 	updates <- h.declaration()
 	held.waitStarted(t)
 	held.exit(t)
