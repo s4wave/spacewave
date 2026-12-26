@@ -838,15 +838,22 @@ func (r *SessionResource) watchSpaceIndexObjectType(
 }
 
 // resourcesListResponse lists the Spaces with their index ObjectTypes.
-// It copies each entry, so a later response does not change an earlier one.
+// It shallow-copies each top-level entry into one contiguous backing slice so
+// a later response does not mutate an earlier one while reusing immutable
+// nested descriptors.
 func resourcesListResponse(
 	list []*space.SpaceSoListEntry,
 	objectTypes map[string]string,
 ) *s4wave_session.WatchResourcesListResponse {
 	spaces := make([]*space.SpaceSoListEntry, len(list))
+	backing := make([]space.SpaceSoListEntry, len(list))
 	for i, entry := range list {
-		spaces[i] = entry.CloneVT()
-		spaces[i].IndexObjectType = objectTypes[entry.GetEntry().GetRef().GetProviderResourceRef().GetId()]
+		if entry == nil {
+			continue
+		}
+		backing[i] = *entry
+		backing[i].IndexObjectType = objectTypes[entry.GetEntry().GetRef().GetProviderResourceRef().GetId()]
+		spaces[i] = &backing[i]
 	}
 	return &s4wave_session.WatchResourcesListResponse{SpacesList: spaces}
 }
