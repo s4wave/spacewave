@@ -199,6 +199,7 @@ function GroupChanges({
           <SettingsRow
             key={hashKey(change.hash)}
             title={describeChange(state, change)}
+            wrapTitle
             description={`${change.weight ?? 0n} of ${quorum} votes so far`}
             action={
               change.viewerAgreed ? (
@@ -246,24 +247,48 @@ function controlStatus(state: SpaceSharingState): string {
   return state.canVote ? `${needs} You have a vote.` : needs
 }
 
-// describeChange says in everyday words what a waiting change does.
+// describeChange says in everyday words what a waiting change does. The voter
+// who proposes a change picks its type, and nothing checks the type against the
+// change, so every effect is named whatever the type claims. The one that can
+// take control without a vote comes first.
 function describeChange(
   state: SpaceSharingState,
   change: SpaceGroupChange,
 ): string {
+  const effects: string[] = []
+  if (change.replacesRecovery)
+    effects.push(
+      'Use new recovery shares, which can take control without a vote',
+    )
+  if (change.control === SpaceControl.SpaceControl_OWNER)
+    effects.push('Give control back to the owner')
+  if (change.addedPeerIds?.length)
+    effects.push(`Add ${names(state, change.addedPeerIds, 'a new member')}`)
+  if (change.removedPeerIds?.length)
+    effects.push(`Remove ${names(state, change.removedPeerIds, 'a member')}`)
+  if (
+    change.changeType ===
+      SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER ||
+    (change.sequencer ?? 0) !== (state.sequencer ?? 0)
+  )
+    effects.push(sequencerChange(change.sequencer))
+  const claim = describeClaim(change, effects.length !== 0)
+  if (claim) effects.push(claim)
+  return effects.join('. ')
+}
+
+// describeClaim says what a change's type claims, or nothing when the effects
+// already named say it.
+function describeClaim(change: SpaceGroupChange, named: boolean): string {
   switch (change.changeType) {
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT:
-      return `Add ${names(state, change.addedPeerIds, 'a new member')}`
+      return change.addedPeerIds?.length ? '' : 'Add a new member'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT:
-      return `Remove ${names(state, change.removedPeerIds, 'a member')}`
+      return change.removedPeerIds?.length ? '' : 'Remove a member'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_CONTROL:
-      if (change.replacesRecovery)
-        return 'Use new recovery shares, which can take control without a vote'
-      return change.control === SpaceControl.SpaceControl_OWNER
-        ? 'Give control back to the owner'
-        : 'Change who votes'
+      return named ? '' : 'Change who votes'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_SET_SEQUENCER:
-      return sequencerChange(change.sequencer)
+      return ''
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_TRANSFER_OWNERSHIP:
       return 'Change the owner'
     case SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_ADD_INVITE:

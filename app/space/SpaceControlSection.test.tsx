@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SOConfigChangeType } from '@s4wave/core/sobject/sobject.pb.js'
 import {
   SpaceControl,
+  SpaceSequencer,
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
@@ -148,6 +149,60 @@ describe('SpaceControlSection', () => {
     expect(
       screen.getByText(
         'Use new recovery shares, which can take control without a vote',
+      ),
+    ).toBeDefined()
+  })
+
+  it.each([
+    ['ADD_PARTICIPANT', 'Add a new member'],
+    ['REMOVE_PARTICIPANT', 'Remove a member'],
+    ['ADD_INVITE', 'Create an invite'],
+    ['REVOKE_INVITE', 'Cancel an invite'],
+    ['SET_ROSTER', 'Change which devices the Space waits for'],
+    ['TRANSFER_OWNERSHIP', 'Change the owner'],
+    ['SKIP_OPERATION', 'Change the Space settings'],
+    ['SET_SEQUENCER', 'Change the main device'],
+    ['SET_CONTROL', ''],
+  ] as const)(
+    'warns voters of new recovery shares under a claimed %s',
+    (type, claim) => {
+      renderSection({
+        ...group,
+        groupChanges: [
+          {
+            hash: new Uint8Array([3]),
+            changeType: SOConfigChangeType[`SO_CONFIG_CHANGE_TYPE_${type}`],
+            control: SpaceControl.SpaceControl_GROUP,
+            replacesRecovery: true,
+          },
+        ],
+      })
+      const warning =
+        'Use new recovery shares, which can take control without a vote'
+      const title = screen.getByText(claim ? `${warning}. ${claim}` : warning)
+
+      // A cut title could hide what the voter agrees to.
+      expect(title.classList.contains('truncate')).toBe(false)
+    },
+  )
+
+  it('names every effect a claimed invite hides', () => {
+    renderSection({
+      ...group,
+      groupChanges: [
+        {
+          hash: new Uint8Array([4]),
+          changeType: SOConfigChangeType.SO_CONFIG_CHANGE_TYPE_ADD_INVITE,
+          addedPeerIds: ['peer-mallory'],
+          removedPeerIds: ['peer-bob'],
+          control: SpaceControl.SpaceControl_OWNER,
+          sequencer: SpaceSequencer.SpaceSequencer_OTHER_DEVICE,
+        },
+      ],
+    })
+    expect(
+      screen.getByText(
+        'Give control back to the owner. Add a new member. Remove bob. Change the main device. Create an invite',
       ),
     ).toBeDefined()
   })

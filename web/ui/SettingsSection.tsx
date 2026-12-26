@@ -68,14 +68,17 @@ export function SettingsCard({
 
 // SettingsRow is one row of a SettingsCard: a title over one muted line,
 // with its action at the right edge in a fixed-width slot so the actions of
-// stacked rows line up. A failed row turns the line into an alert.
+// stacked rows line up. A failed row turns the line into an alert. wrapTitle
+// shows a long title whole, for a row whose cut title could mislead.
 export function SettingsRow({
   title,
+  wrapTitle,
   description,
   failed,
   action,
 }: {
   title: string
+  wrapTitle?: boolean
   description: string
   failed?: boolean
   action: ReactNode
@@ -83,7 +86,12 @@ export function SettingsRow({
   return (
     <div className="flex items-center justify-between gap-3 px-3.5 py-3">
       <div className="min-w-0">
-        <h3 className="text-foreground truncate text-xs font-medium select-none">
+        <h3
+          className={cn(
+            'text-foreground text-xs font-medium select-none',
+            !wrapTitle && 'truncate',
+          )}
+        >
           {title}
         </h3>
         <p
