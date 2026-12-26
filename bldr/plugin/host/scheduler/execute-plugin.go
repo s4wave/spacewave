@@ -325,7 +325,7 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 			distFS,
 			assetsFS,
 			hostRoot,
-			t.finishInitialCapabilityRegistration,
+			t.reportRegistration,
 			t.manifestRoot != "",
 			t.prepared,
 			t.bindingKey,
@@ -407,6 +407,17 @@ func (t *pluginInstance) finishExecution(err error) {
 		}
 		return current.WithStartupError(err)
 	})
+}
+
+// reportRegistration publishes the registration pass a worker completed. The
+// worker's mux reports an incomplete pass while it is torn down, before
+// execPlugin returns. reportRegistration leaves that failure to finishExecution,
+// which publishes it with its cause and needs the pending state to tell that the
+// worker was still starting.
+func (t *pluginInstance) reportRegistration(complete bool) {
+	if complete {
+		t.finishInitialCapabilityRegistration(true)
+	}
 }
 
 // finishInitialCapabilityRegistration publishes the plugin's startup RPC result.
