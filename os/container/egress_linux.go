@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
+	"strings"
 
 	"github.com/s4wave/spacewave/os/container/egress"
 	"golang.org/x/sys/unix"
@@ -15,11 +17,32 @@ import (
 // container's own loopback interface carries it, so containers do not conflict.
 const egressAddr = "127.0.0.1:3128"
 
-// egressEnv names the proxy to programs in the container. A variable the spec
-// sets itself takes precedence.
+// egressEnv names the proxy to programs in the container.
 var egressEnv = []string{
 	"HTTPS_PROXY=http://" + egressAddr,
 	"https_proxy=http://" + egressAddr,
+}
+
+// containerEnv builds the container environment. When allowlist is true, it
+// scrubs any proxy override from specEnv and appends egressEnv afterwards so
+// the container always routes through its loopback egress proxy.
+func containerEnv(specEnv []string, allowlist bool) []string {
+	if !allowlist {
+		if len(specEnv) == 0 {
+			return []string{}
+		}
+		return slices.Clone(specEnv)
+	}
+	out := make([]string, 0, len(specEnv)+len(egressEnv))
+	for _, entry := range specEnv {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY":
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, egressEnv...)
 }
 
 // startEgress moves the calling locked thread into a new network namespace whose

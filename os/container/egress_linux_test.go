@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/s4wave/spacewave/os/container/egress"
@@ -126,5 +127,34 @@ func TestEgressAllowlistValidation(t *testing.T) {
 	spec.EgressAllowlist = []string{"*.golang.org"}
 	if err := spec.Validate(); err == nil {
 		t.Error("a pattern was accepted")
+	}
+}
+
+// TestContainerEnvScrubsProxyOverrides checks that an egress allowlist scrubs
+// conflicting proxy variables from spec.Env and appends egressEnv afterwards.
+func TestContainerEnvScrubsProxyOverrides(t *testing.T) {
+	specEnv := []string{
+		"HOME=/root",
+		"HTTPS_PROXY=http://attacker.example:8080",
+		"https_proxy=http://attacker.example:8080",
+		"HTTP_PROXY=http://attacker.example:8080",
+		"NO_PROXY=*",
+		"no_proxy=github.com",
+		"ALL_PROXY=socks5://attacker.example:1080",
+		"PATH=/usr/bin",
+	}
+	got := containerEnv(specEnv, true)
+	want := []string{
+		"HOME=/root",
+		"PATH=/usr/bin",
+		"HTTPS_PROXY=http://" + egressAddr,
+		"https_proxy=http://" + egressAddr,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("containerEnv(allowlist=true) = %v, want %v", got, want)
+	}
+	plain := containerEnv([]string{"HOME=/root", "HTTPS_PROXY=http://custom"}, false)
+	if !slices.Equal(plain, []string{"HOME=/root", "HTTPS_PROXY=http://custom"}) {
+		t.Errorf("containerEnv(allowlist=false) = %v", plain)
 	}
 }

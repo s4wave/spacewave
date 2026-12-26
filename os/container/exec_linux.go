@@ -247,11 +247,7 @@ func runInPrivateNamespace(
 	cmd.Dir = workDir
 
 	// Configure explicit environment and combined output capture.
-	cmd.Env = []string{}
-	if len(spec.EgressAllowlist) != 0 {
-		cmd.Env = append(cmd.Env, egressEnv...)
-	}
-	cmd.Env = append(cmd.Env, spec.Env...)
+	cmd.Env = containerEnv(spec.Env, len(spec.EgressAllowlist) != 0)
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 

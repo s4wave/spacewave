@@ -145,12 +145,14 @@ func (p *Proxy) Serve(ctx context.Context, lis net.Listener) error {
 		}
 		client, err := lis.Accept()
 		if ctx.Err() != nil {
+			<-slots
 			if err == nil {
 				_ = client.Close()
 			}
 			return nil
 		}
 		if err != nil {
+			<-slots
 			return err
 		}
 
