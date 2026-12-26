@@ -85,6 +85,7 @@ func TestContainsLowerFold(t *testing.T) {
 		{"Café Résumé", "résumé", true},
 		{"Café Résumé", "café", true},
 		{"Café Résumé", "other", false},
+		{"Ⱥbc", "Ⱥbc", true},
 	}
 	for _, tc := range cases {
 		q := strings.ToLower(tc.q)

@@ -117,15 +117,16 @@ func asciiLower(b byte) byte {
 // containsLowerFold reports whether s contains lowerQuery (already lowercased),
 // using a zero-allocation ASCII scan when both inputs are ASCII.
 func containsLowerFold(s, lowerQuery string, queryASCII bool) bool {
-	// Handle empty, oversize, and non-ASCII queries before the ASCII scan.
+	// Handle empty and non-ASCII queries before the ASCII length check and scan,
+	// since lowercasing some Unicode runes expands their UTF-8 byte length.
 	if lowerQuery == "" {
 		return true
 	}
-	if len(lowerQuery) > len(s) {
-		return false
-	}
 	if !queryASCII || !isASCII(s) {
 		return strings.Contains(strings.ToLower(s), lowerQuery)
+	}
+	if len(lowerQuery) > len(s) {
+		return false
 	}
 
 	// Scan s in place with ASCII case folding so matching allocates nothing.

@@ -92,8 +92,7 @@ func (blk *dataBlock) entryAt(off int, prev, keys []byte) (blockEntry, []byte, b
 
 // decodeAt decodes the entry at off as entryAt does, returning its value, the
 // offset of the entry after it, and keys with the key appended. The value
-// refers only to the block, never to keys, so a caller that decodes keys into
-// a buffer on its stack keeps it there.
+// refers only to blk.data, never to keys.
 func (blk *dataBlock) decodeAt(off int, prev, keys []byte) (value, int, []byte, bool) {
 	// Read the lengths and check them against the input.
 	if off > len(blk.data) {
