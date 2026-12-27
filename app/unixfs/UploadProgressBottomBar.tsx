@@ -1,6 +1,13 @@
 import type { IconType } from 'react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuCheck, LuCircleAlert, LuFolder, LuUpload, LuX } from 'react-icons/lu'
+import {
+  LuCheck,
+  LuCircleAlert,
+  LuFile,
+  LuFolder,
+  LuUpload,
+  LuX,
+} from 'react-icons/lu'
 
 import { isStorageQuotaError } from '@s4wave/app/session/storage/storage-error.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
@@ -10,6 +17,8 @@ import {
   PopoverContent,
 } from '@s4wave/web/ui/Popover.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { ProgressBar } from '@s4wave/web/ui/loading/ProgressBar.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 
 import type {
@@ -49,6 +58,37 @@ function formatUploadError(error: string | undefined): string | undefined {
   return `This browser is out of storage${headroom}. Free up space on this device, then retry.`
 }
 
+// UploadTotals sums the uploads for the overlay's one line.
+interface UploadTotals {
+  written: number
+  total: number
+  percent: number
+  counts: { label: string; count: number; failed?: boolean }[]
+}
+
+/** uploadTotals counts the uploads by state and sums their bytes. */
+function uploadTotals(items: readonly UploadItem[]): UploadTotals {
+  const count = (status: UploadItem['status']) =>
+    items.filter((item) => item.status === status).length
+  const total = items.reduce((sum, item) => sum + item.totalSize, 0)
+  const written = items.reduce(
+    (sum, item) =>
+      sum + (item.status === 'done' ? item.totalSize : item.bytesWritten),
+    0,
+  )
+  return {
+    written,
+    total,
+    percent: total > 0 ? Math.round((written / total) * 100) : 0,
+    counts: [
+      { label: 'uploading', count: count('uploading') },
+      { label: 'queued', count: count('queued') },
+      { label: 'completed', count: count('done') },
+      { label: 'failed', count: count('error'), failed: true },
+    ].filter((state) => state.count > 0),
+  }
+}
+
 // UploadProgressOverlay renders the list of upload items with progress.
 function UploadProgressOverlay({
   uploadManager,
@@ -57,102 +97,19 @@ function UploadProgressOverlay({
   uploadManager: UploadManager
   onOpenStorageHealth?: () => void
 }) {
-  const queuedCount = uploadManager.items.filter(
-    (i) => i.status === 'queued',
-  ).length
-  const activeCount = uploadManager.items.filter(
-    (i) => i.status === 'uploading',
-  ).length
-  const doneCount = uploadManager.items.filter(
-    (i) => i.status === 'done',
-  ).length
-  const errorCount = uploadManager.items.filter(
-    (i) => i.status === 'error',
-  ).length
-  const totalBytes = uploadManager.items.reduce(
-    (sum, item) => sum + item.totalSize,
-    0,
-  )
-  const writtenBytes = uploadManager.items.reduce(
-    (sum, item) =>
-      sum + (item.status === 'done' ? item.totalSize : item.bytesWritten),
-    0,
-  )
-  const overallProgress =
-    totalBytes > 0 ? Math.round((writtenBytes / totalBytes) * 100) : 0
-
+  const { items } = uploadManager
   return (
     <div
       data-testid="upload-progress-overlay"
       className="bg-popover flex h-full min-h-0 w-full flex-col"
     >
-      <div className="border-popover-border flex flex-wrap items-start justify-between gap-4 border-b px-5 py-4">
-        <div className="min-w-0">
-          <h2 className="text-foreground text-base font-semibold">Uploads</h2>
-          <p className="text-foreground-alt mt-1 text-sm">
-            You can leave this folder while Spacewave uploads.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {uploadManager.items.some((i) => i.status === 'done') && (
-            <button
-              type="button"
-              className="border-popover-border text-foreground-alt hover:text-foreground rounded-md border px-3 py-1.5 text-sm"
-              onClick={uploadManager.clearDone}
-            >
-              Clear done
-            </button>
-          )}
-          {uploadManager.items.some(
-            (i) => i.status !== 'done' && i.status !== 'skipped',
-          ) && (
-            <button
-              type="button"
-              className="border-destructive/30 text-destructive hover:text-destructive/80 rounded-md border px-3 py-1.5 text-sm"
-              onClick={uploadManager.cancelAll}
-            >
-              Cancel all
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="border-popover-border bg-popover-border grid grid-cols-2 gap-px border-b sm:grid-cols-4">
-        <SummaryCell label="Overall" value={`${overallProgress}%`} />
-        <SummaryCell
-          label="Active"
-          value={
-            activeCount > 0
-              ? `${activeCount} uploading`
-              : queuedCount > 0
-                ? `${queuedCount} queued`
-                : 'Idle'
-          }
-        />
-        <SummaryCell label="Completed" value={`${doneCount}`} />
-        <SummaryCell label="Failed" value={`${errorCount}`} />
-      </div>
-
-      <div className="border-popover-border px-5 py-4">
-        <div className="bg-muted h-2 overflow-hidden rounded-full">
-          <div
-            className="bg-brand progress-fill h-full rounded-full"
-            style={{ '--progress-width': `${overallProgress}%` }}
-          />
-        </div>
-        <div className="text-foreground-alt mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>
-            {formatBytes(writtenBytes)} of {formatBytes(totalBytes)}
-          </span>
-          <span>{uploadManager.items.length} items</span>
-        </div>
-      </div>
-
+      <UploadProgressHeader uploadManager={uploadManager} />
+      <UploadProgressSummary items={items} />
       <div
         data-testid="upload-progress-list"
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="divide-foreground/6 min-h-0 flex-1 divide-y overflow-y-auto"
       >
-        {uploadManager.items.map((item) => (
+        {items.map((item) => (
           <UploadItemRow
             key={item.id}
             item={item}
@@ -166,14 +123,67 @@ function UploadProgressOverlay({
   )
 }
 
-function SummaryCell({ label, value }: { label: string; value: string }) {
+// UploadProgressHeader names the overlay and offers the presses on every
+// upload at once, each while an upload is left for it.
+function UploadProgressHeader({
+  uploadManager,
+}: {
+  uploadManager: UploadManager
+}) {
+  const { items, clearDone, cancelAll } = uploadManager
+  const hasDone = items.some((item) => item.status === 'done')
+  const hasOpen = items.some(
+    (item) => item.status !== 'done' && item.status !== 'skipped',
+  )
   return (
-    <div className="bg-popover min-w-0 px-5 py-4">
-      <div className="text-foreground-alt tracking-brand-compact text-xs uppercase">
-        {label}
+    <div className="border-foreground/8 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2.5">
+      <div className="min-w-0 flex-1 basis-48">
+        <h2 className="text-foreground text-sm font-semibold tracking-tight select-none">
+          Uploads
+        </h2>
+        <p className="text-foreground-alt/70 mt-0.5 text-xs">
+          You can leave this folder while Spacewave uploads.
+        </p>
       </div>
-      <div className="text-foreground mt-1 truncate text-lg font-semibold">
-        {value}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {hasDone && (
+          <DashboardButton icon={null} onClick={clearDone}>
+            Clear done
+          </DashboardButton>
+        )}
+        {hasOpen && (
+          <DashboardButton
+            icon={null}
+            variant="destructive"
+            onClick={cancelAll}
+          >
+            Cancel all
+          </DashboardButton>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// UploadProgressSummary draws the uploads as one bar over a line of their
+// bytes and states. Only a failure takes a color.
+function UploadProgressSummary({ items }: { items: readonly UploadItem[] }) {
+  const { written, total, percent, counts } = uploadTotals(items)
+  return (
+    <div className="border-foreground/8 space-y-2 border-b px-4 py-3">
+      <ProgressBar value={percent} />
+      <div className="text-foreground-alt/70 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
+        <span>
+          {formatBytes(written)} of {formatBytes(total)}
+        </span>
+        <span>
+          {items.length} {items.length === 1 ? 'item' : 'items'}
+        </span>
+        {counts.map(({ label, count, failed }) => (
+          <span key={label} className={cn(failed && 'text-destructive')}>
+            {count} {label}
+          </span>
+        ))}
       </div>
     </div>
   )
@@ -232,36 +242,30 @@ function UploadItemAction({
   )
 }
 
-/** UploadItemProgress renders the progress bar with the byte and percent counts. */
-function UploadItemProgress({ item }: { item: UploadItem }) {
-  const progress =
-    item.totalSize > 0
-      ? Math.round((item.bytesWritten / item.totalSize) * 100)
-      : 0
-
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="bg-muted h-1.5 min-w-40 flex-1 overflow-hidden rounded-full">
-        <div
-          className="bg-brand progress-fill h-full rounded-full"
-          style={{ '--progress-width': `${progress}%` }}
-        />
-      </div>
-      <span className="text-foreground-alt text-xs tabular-nums">
-        {formatBytes(
-          item.status === 'done' ? item.totalSize : item.bytesWritten,
-        )}
-        {' / '}
+/**
+ * UploadItemSize shows an item's bytes: a bar while it sends, its size once it
+ * is there, and nothing for a folder or an item that waits.
+ */
+function UploadItemSize({ item }: { item: UploadItem }) {
+  if (item.totalSize === 0) return null
+  if (item.status === 'done') {
+    return (
+      <span className="text-foreground-alt/60 shrink-0 text-xs tabular-nums">
         {formatBytes(item.totalSize)}
       </span>
-      <span className="text-foreground-alt text-xs tabular-nums">
-        {progress}%
-      </span>
-    </div>
+    )
+  }
+  if (item.status !== 'uploading') return null
+  return (
+    <ProgressBar
+      value={(item.bytesWritten / item.totalSize) * 100}
+      rate={`${formatBytes(item.bytesWritten)} of ${formatBytes(item.totalSize)}`}
+    />
   )
 }
 
-// UploadItemRow renders a single upload item row.
+// UploadItemRow renders one upload: its name over its state and path, its
+// bytes, and the presses that answer a failure.
 function UploadItemRow({
   item,
   onCancel,
@@ -273,58 +277,53 @@ function UploadItemRow({
   onRetry: (id: string) => void
   onOpenStorageHealth?: () => void
 }) {
-  const quotaError = isStorageQuotaError(item.error)
-
+  const failed = item.status === 'error'
+  const KindIcon = item.kind === 'directory' ? LuFolder : LuFile
   return (
-    <div className="border-popover-border flex items-start gap-3 border-t px-5 py-4 first:border-t-0">
-      <div className="bg-muted text-foreground-alt mt-0.5 flex size-9 flex-shrink-0 items-center justify-center rounded-md">
-        {item.kind === 'directory' ? (
-          <LuFolder aria-hidden className="size-4" />
-        ) : (
-          <LuUpload aria-hidden className="size-4" />
-        )}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-foreground min-w-0 truncate text-sm font-medium">
-            {item.name}
-          </span>
-          <span className="text-foreground-alt tracking-brand-compact text-xs uppercase">
-            {item.kind}
-          </span>
+    <div className="flex items-start gap-3 px-4 py-2.5">
+      <span
+        aria-hidden
+        className="bg-foreground/5 text-foreground-alt/70 flex size-7 shrink-0 items-center justify-center rounded-md"
+      >
+        <KindIcon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div
+          className="text-foreground truncate text-xs font-medium"
+          title={item.name}
+        >
+          {item.name}
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs">
           <span
             className={cn(
-              'text-xs',
-              item.status === 'error'
-                ? 'text-destructive'
-                : 'text-foreground-alt',
+              'max-w-prose min-w-0 break-words',
+              failed ? 'text-destructive' : 'text-foreground-alt/70',
             )}
           >
             {uploadStatusLabel(item)}
           </span>
+          {item.path !== item.name && (
+            <span className="text-foreground-alt/60 min-w-0 truncate font-mono">
+              {item.path}
+            </span>
+          )}
         </div>
-        {item.status === 'error' && (
-          <button
-            type="button"
-            className="text-brand hover:text-brand-highlight w-fit py-1 text-xs font-medium transition-colors"
-            onClick={() => onRetry(item.id)}
-          >
-            Retry
-          </button>
+        <UploadItemSize item={item} />
+        {failed && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <DashboardButton icon={null} onClick={() => onRetry(item.id)}>
+              Retry
+            </DashboardButton>
+            {isStorageQuotaError(item.error) && onOpenStorageHealth && (
+              <DashboardButton icon={null} onClick={onOpenStorageHealth}>
+                View storage health
+              </DashboardButton>
+            )}
+          </div>
         )}
-        {quotaError && onOpenStorageHealth && (
-          <button
-            type="button"
-            className="text-brand hover:text-brand-highlight w-fit py-1 text-xs font-medium transition-colors"
-            onClick={onOpenStorageHealth}
-          >
-            View storage health
-          </button>
-        )}
-        <div className="text-foreground-alt truncate text-xs">{item.path}</div>
-        <UploadItemProgress item={item} />
       </div>
-      <div className="flex size-8 flex-shrink-0 items-center justify-center">
+      <div className="flex size-7 shrink-0 items-center justify-center">
         <UploadItemAction item={item} onCancel={onCancel} />
       </div>
     </div>
