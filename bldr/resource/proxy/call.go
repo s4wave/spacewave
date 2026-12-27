@@ -270,19 +270,19 @@ func (c *call) fromUpstream(b *binding, pkt *resource.ResourceRpcPacket, dropRep
 		}
 	}
 
-	// Forward the packet and keep a successful Replay call.
+	// Keep an answered Replay call before the client has the answer. A client
+	// ends a unary call once it has the answer, which may be before the
+	// upstream completes the call.
+	if c.rule == Replay && c.on == nil && answers(data) {
+		c.g.record(c.replay())
+	}
+
+	// Forward the packet.
 	if err := c.client.Send(pkt); err != nil {
 		return true, err
 	}
 	c.forwarded = true
-	if !settles(data) {
-		return false, nil
-	}
-	ok := data.GetError() == "" && data.GetErrorCode() == srpc.ErrorCode_ERROR_CODE_UNKNOWN
-	if ok && c.rule == Replay && c.on == nil {
-		c.g.record(c.replay())
-	}
-	return true, nil
+	return settles(data), nil
 }
 
 // replay returns the call as the client sent it, to send again.
@@ -395,6 +395,14 @@ func lastField(msg []byte, num protowire.Number) []byte {
 		msg = msg[m:]
 	}
 	return out
+}
+
+// answers reports whether data answers its call without an error.
+func answers(data *srpc.CallData) bool {
+	if data.GetError() != "" || data.GetErrorCode() != srpc.ErrorCode_ERROR_CODE_UNKNOWN {
+		return false
+	}
+	return len(data.GetData()) != 0 || data.GetDataIsZero() || data.GetComplete()
 }
 
 // settles reports whether data ends its call.

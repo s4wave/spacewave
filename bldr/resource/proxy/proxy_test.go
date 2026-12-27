@@ -23,6 +23,10 @@ import (
 // beneath the resource it is called on.
 const childService = "test.Children"
 
+// bindService identifies the service whose Bind method binds state to the
+// connection.
+const bindService = "test.Bind"
+
 // rules gives the echo methods one rule each.
 var rules = resource_proxy.Rules{
 	echo.SRPCEchoerServiceID: {
@@ -31,12 +35,54 @@ var rules = resource_proxy.Rules{
 		"DoNothing":        resource_proxy.Once,
 		"EchoClientStream": resource_proxy.Replay,
 	},
+	bindService: {
+		"Bind": resource_proxy.Replay,
+	},
 	childService: {
 		"Open": resource_proxy.Open,
 	},
 	viewService: {
 		"Watch": resource_proxy.Resume,
 	},
+}
+
+// TestProxyReplaysCallEndedAtItsAnswer ends a Replay call as soon as its answer
+// arrives, before the upstream completes it. The next upstream still gets it.
+func TestProxyReplaysCallEndedAtItsAnswer(t *testing.T) {
+	// Serve a client through the proxy to the first upstream.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var current atomic.Pointer[backend]
+	first, second := newBackend(1), newBackend(2)
+	current.Store(first)
+	proxy := resource_proxy.NewProxy(ctx, rules, func(context.Context) (resource.SRPCResourceServiceClient, error) {
+		return resource.NewSRPCResourceServiceClient(srpc.NewClient(current.Load().open)), nil
+	})
+	mux := srpc.NewMux()
+	if err := resource.SRPCRegisterResourceService(mux, proxy); err != nil {
+		t.Fatal(err)
+	}
+	service := resource.NewSRPCResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
+	client, err := resource_client.NewClient(ctx, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Release()
+	root, err := client.AccessRootResource().GetClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Take the answer of a call that the first upstream never completes.
+	answer := &echo.EchoMsg{}
+	if err := root.ExecCall(ctx, bindService, "Bind", &echo.EchoMsg{Body: "device"}, answer); err != nil || answer.GetBody() != "device" {
+		t.Fatalf("bind: %v %v", answer, err)
+	}
+
+	// The next upstream gets the call again.
+	current.Store(second)
+	first.kill()
+	second.waitCalls(t, ctx, "Bind")
 }
 
 // TestProxyCarriesCallsAcrossRestart runs a resource client through the proxy
@@ -273,12 +319,31 @@ func (b *backend) mux() srpc.Mux {
 // invoke serves the services the backend serves without generated code.
 func (b *backend) invoke(serviceID, methodID string, strm srpc.Stream) (bool, error) {
 	switch serviceID {
+	case bindService:
+		return true, b.bind(strm)
 	case childService:
 		return true, b.openChild(strm)
 	case viewService:
 		return true, b.watchView(strm)
 	}
 	return false, nil
+}
+
+// bind answers, and on the first backend does not complete the call until the
+// client ends it.
+func (b *backend) bind(strm srpc.Stream) error {
+	b.call("Bind")
+	msg := &echo.EchoMsg{}
+	if err := strm.MsgRecv(msg); err != nil {
+		return err
+	}
+	if err := strm.MsgSend(msg); err != nil {
+		return err
+	}
+	if b.gen == 1 {
+		<-strm.Context().Done()
+	}
+	return nil
 }
 
 // openChild opens the child the request specifies beneath the resource the call
