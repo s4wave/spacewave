@@ -21,7 +21,7 @@ import (
 func TestBackfillYieldsToWrites(t *testing.T) {
 	// Build an adapter whose writes are logged with their class.
 	ctx := t.Context()
-	log := &classLog{staged: make(chan struct{}, 8)}
+	log := &classLog{staged: make(chan time.Time, 8)}
 	a, _ := newVolumeAdapterOn(t, 1<<20, &volume_kvtxinmem.Config{}, func(s block.StoreOps) block.StoreOps {
 		return newClassStore(t, s, log)
 	})
@@ -53,12 +53,12 @@ func TestBackfillYieldsToWrites(t *testing.T) {
 		})
 	}
 
-	// started waits for a copy to start, and returns when.
+	// started waits for a copy to start, and returns when it did.
 	started := func() time.Time {
 		t.Helper()
 		select {
-		case <-log.staged:
-			return time.Now()
+		case at := <-log.staged:
+			return at
 		case <-time.After(10 * time.Second):
 			t.Fatal("no copy started")
 			return time.Time{}
@@ -74,11 +74,12 @@ func TestBackfillYieldsToWrites(t *testing.T) {
 	b.routine.SetContext(ctx, false)
 	b.routine.SetState(true)
 	defer b.routine.SetState(false)
-	started()
+
+	// Wait for the first copy to end.
+	firstAt := started()
 	if _, err := b.state.WaitValueWithValidator(ctx, func(st *BackfillState) (bool, error) { return st != nil, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
-	firstAt := time.Now()
 
 	// Only the root move ran in the foreground.
 	var moved bool
@@ -100,7 +101,8 @@ func TestBackfillYieldsToWrites(t *testing.T) {
 		t.Fatalf("the copy reported %d holes at seqno %d, want 1 at 1", st.GetHoles(), st.GetSeqno())
 	}
 
-	// The unchanged World is copied again once the pause ends.
+	// The unchanged World is copied again once the pause ends. The pause begins
+	// after the first copy, so the two starts are at least the pause apart.
 	if waited := started().Sub(firstAt); waited < backfillPaceMin {
 		t.Fatalf("the copy retried the holes after %v, inside the %v pause", waited, backfillPaceMin)
 	}
@@ -142,8 +144,8 @@ type classWrite struct {
 type classLog struct {
 	mtx    sync.Mutex
 	writes []classWrite
-	// staged, when set, receives a value at each stage opened.
-	staged chan struct{}
+	// staged, when set, receives the time each stage opened.
+	staged chan time.Time
 }
 
 // add logs a write.
@@ -152,7 +154,7 @@ func (l *classLog) add(ctx context.Context, op, root string) {
 	defer l.mtx.Unlock()
 	l.writes = append(l.writes, classWrite{op: op, root: root, background: block.IsBackground(ctx)})
 	if op == "OpenStage" && l.staged != nil {
-		l.staged <- struct{}{}
+		l.staged <- time.Now()
 	}
 }
 
