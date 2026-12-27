@@ -154,6 +154,47 @@ describe('StorageHealth', () => {
     expect(screen.queryByText(/outside this browser\./)).toBeNull()
     expect(screen.getByRole('heading', { name: 'This device' })).toBeTruthy()
   })
+
+  it('says the browser is offline instead of idle', () => {
+    mockUseStorageHealth.mockReturnValue(healthView)
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    render(
+      <StorageHealth
+        mode="settings"
+        onLinkDevice={() => {}}
+        onUseCloud={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.queryByText('Idle')).toBeNull()
+    onLine.mockRestore()
+  })
+
+  it('shows the copies a local account holds', () => {
+    mockUseStorageHealth.mockReturnValue({
+      ...healthView,
+      sync: {
+        ...healthView.sync,
+        local: true,
+        summaryLabel: 'Copy paused',
+        detailLabel: 'Waiting for a linked Session.',
+      },
+    })
+
+    render(
+      <StorageHealth
+        mode="settings"
+        onLinkDevice={() => {}}
+        onUseCloud={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('Copy paused')).toBeTruthy()
+    expect(screen.getByText('Waiting for a linked Session.')).toBeTruthy()
+  })
+
   it('uses failure copy only when the route carries a storage incident', () => {
     mockUseStorageHealth.mockReturnValue(healthView)
 

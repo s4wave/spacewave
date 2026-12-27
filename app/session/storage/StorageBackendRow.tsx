@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { LuPlugZap, LuStar, LuStarOff, LuTrash2 } from 'react-icons/lu'
+import {
+  LuCloudOff,
+  LuPlugZap,
+  LuStar,
+  LuStarOff,
+  LuTrash2,
+} from 'react-icons/lu'
 import { isDesktop } from '@aptre/bldr'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import type { StorageBackendInfo } from '@s4wave/sdk/session/session.pb.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 import { Badge } from '@s4wave/web/ui/badge.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
@@ -17,11 +25,58 @@ import {
   formatStorageLocation,
   guessStoragePreset,
   type StorageCheckView,
+  type StorageCorsRule,
 } from './storage-backend.js'
 
 interface StorageBackendRowProps {
   info: StorageBackendInfo
   isDefault: boolean
+}
+
+// BucketCheck is a bucket check's result and whether the browser had a
+// connection when it ran.
+interface BucketCheck {
+  view: StorageCheckView
+  online: boolean
+}
+
+// BucketStatus shows the last check of a bucket, or why there is none. Offline,
+// a failed check says nothing about the bucket, so the connection is named
+// instead, and the result is dropped once the connection returns.
+function BucketStatus({
+  check,
+  error,
+  online,
+  corsRule,
+}: {
+  check: BucketCheck | null
+  error: string
+  online: boolean
+  corsRule: StorageCorsRule
+}) {
+  if (check?.view.ok) {
+    return <StorageCheckResult check={check.view} />
+  }
+  if (!online) {
+    return (
+      <p
+        className="text-foreground-alt flex items-center gap-1.5 text-xs"
+        role="status"
+      >
+        <LuCloudOff aria-hidden className="size-3.5 shrink-0" />
+        You're offline. Spacewave checks this bucket once you reconnect.
+      </p>
+    )
+  }
+  if (error) {
+    return (
+      <p role="alert" className="text-destructive text-xs break-words">
+        Couldn't check this bucket. {error}
+      </p>
+    )
+  }
+  if (!check?.online) return <LoadingInline label="Checking" tone="subtle" />
+  return <StorageCheckResult check={check.view} corsRule={corsRule} />
 }
 
 // StorageBackendRow shows one storage backend with its check result and
@@ -30,8 +85,10 @@ interface StorageBackendRowProps {
 export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
-  const [check, setCheck] = useState<StorageCheckView | null>(null)
+  const [check, setCheck] = useState<BucketCheck | null>(null)
+  const [checkError, setCheckError] = useState('')
   const [busy, setBusy] = useState(false)
+  const online = useOnlineStatus()
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   const backend = info.backend
@@ -60,12 +117,14 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
       session.checkStorageBackend({ storageBackendId: id }),
     )
     if (resp) {
-      setCheck(describeStorageCheck(resp.result, !isDesktop))
+      setCheckError('')
+      setCheck({ view: describeStorageCheck(resp.result, !isDesktop), online })
     }
-  }, [id, run, session])
+  }, [id, online, run, session])
 
-  // Check the bucket once the session is ready, so the row opens with its
-  // health and stored size.
+  // Check the bucket once the session is ready and each time the network
+  // leaves or returns, so the row shows its health and stored size. Nobody
+  // pressed anything, so a failure shows in the row instead of a toast.
   useEffect(() => {
     if (!session) return
     let cancelled = false
@@ -73,18 +132,23 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
       .checkStorageBackend({ storageBackendId: id })
       .then((resp) => {
         if (!cancelled) {
-          setCheck(describeStorageCheck(resp.result, !isDesktop))
+          setCheckError('')
+          setCheck({
+            view: describeStorageCheck(resp.result, !isDesktop),
+            online,
+          })
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          toast.error(err instanceof Error ? err.message : String(err))
+          setCheck(null)
+          setCheckError(err instanceof Error ? err.message : String(err))
         }
       })
     return () => {
       cancelled = true
     }
-  }, [id, session])
+  }, [id, session, online])
 
   const handleDefault = useCallback(() => {
     if (!session) return
@@ -115,14 +179,14 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
         {formatStorageLocation(backend?.s3)}
       </p>
 
-      {check && (
-        <div className="mt-2">
-          <StorageCheckResult
-            check={check}
-            corsRule={buildStorageCorsRule(preset, window.location.origin)}
-          />
-        </div>
-      )}
+      <div className="mt-2">
+        <BucketStatus
+          check={check}
+          error={checkError}
+          online={online}
+          corsRule={buildStorageCorsRule(preset, window.location.origin)}
+        />
+      </div>
 
       {placed.length === 0 ? (
         <p className="text-foreground-alt/60 mt-2 text-xs">No Spaces yet.</p>

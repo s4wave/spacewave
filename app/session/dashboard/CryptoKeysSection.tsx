@@ -61,7 +61,7 @@ function CryptoIdentity({ crypto }: { crypto: SessionCryptoInfo }) {
           <button
             type="button"
             onClick={handleCopyPem}
-            className="hover:bg-foreground/5 text-foreground-alt hover:text-foreground flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs transition-colors"
+            className="hover:bg-foreground/5 text-foreground-alt hover:text-foreground focus-ring flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs transition-colors"
             aria-label={pemCopied ? 'Copied!' : 'Copy public key PEM'}
           >
             {pemCopied ? (

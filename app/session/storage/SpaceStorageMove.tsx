@@ -100,7 +100,7 @@ export function SpaceStorageMove({
         id={id}
         value={selected.id}
         onChange={(e) => setTarget(e.target.value)}
-        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 h-7 max-w-60 min-w-0 flex-1 basis-32 rounded-md border px-2 text-xs outline-none"
+        className="border-foreground/15 bg-background/40 text-foreground focus-ring h-7 max-w-60 min-w-0 flex-1 basis-32 rounded-md border px-2 text-xs [@media(pointer:coarse)]:h-11"
         data-testid="space-storage-move-target"
       >
         {destinations.map((d) => (

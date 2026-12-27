@@ -1,6 +1,6 @@
 /* eslint-disable react-doctor/async-await-in-loop */
-import { useCallback, useMemo, useReducer, type ReactNode } from 'react'
-import { LuCheck, LuTrash2, LuX } from 'react-icons/lu'
+import { useCallback, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import { LuCheck, LuMonitor, LuTrash2, LuX } from 'react-icons/lu'
 
 import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 import type { SOInvite } from '@s4wave/core/sobject/sobject.pb.js'
@@ -107,6 +107,11 @@ interface MemberLabel {
   name: string
   id?: string
   detail: string
+  // initial is the letter the row's avatar shows. A member known only by an
+  // identifier has none, and its avatar shows a device.
+  initial?: string
+  // unverified marks a member whose account claim is disputed.
+  unverified?: boolean
   // includesSelf is true when name already indicates the current viewer.
   includesSelf?: boolean
 }
@@ -126,10 +131,15 @@ function getMemberLabel(member: SpaceParticipantInfo): MemberLabel {
       name: truncatePeerId(peerIds[0] ?? ''),
       id: peerIds[0],
       detail: `Unverified claim to account ${truncatePeerId(member.accountId)}`,
+      unverified: true,
     }
   }
   if (member.entityId) {
-    return { name: member.entityId, detail: devices }
+    return {
+      name: member.entityId,
+      detail: devices,
+      initial: [...member.entityId][0],
+    }
   }
   if (member.accountId) {
     return {
@@ -498,9 +508,35 @@ export function SpaceMembersPanelView({
 // the roles line up down the list.
 const memberGrid = 'grid grid-cols-member-row items-center gap-x-2'
 
-// iconButton is the 24px press at the end of a row.
+// iconButton is the 24px press at the end of a row. A coarse pointer gets a
+// 44px target around it that takes no room in the row.
 const iconButton =
-  'text-foreground-alt/60 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded transition-colors disabled:cursor-default disabled:opacity-50'
+  'focus-ring relative before:absolute before:-inset-2.5 fine-pointer:before:hidden text-foreground-alt/60 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded transition-colors disabled:cursor-default disabled:opacity-50'
+
+// MemberAvatar is the 28px mark that leads a person's row: the first letter of
+// the username, or a device for a member known only by an identifier. The
+// viewer's own mark is tinted.
+function MemberAvatar({
+  initial,
+  isSelf,
+}: {
+  initial?: string
+  isSelf?: boolean
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium uppercase select-none',
+        isSelf
+          ? 'bg-brand/10 text-brand'
+          : 'bg-foreground/5 text-foreground-alt',
+      )}
+    >
+      {initial ?? <LuMonitor className="size-3.5" />}
+    </span>
+  )
+}
 
 function MemberRow(props: {
   memberId: string
@@ -516,59 +552,75 @@ function MemberRow(props: {
   onRemove: () => void
 }) {
   const { label } = props
+  const removeRef = useRef<HTMLButtonElement>(null)
+
+  // Cancel removes the button that had focus, so focus returns to the press
+  // that asked.
+  const cancel = () => {
+    props.onCancelRemove()
+    removeRef.current?.focus()
+  }
+
   return (
     <li
       className="px-3.5 py-2.5"
       data-testid="space-member-row"
       data-member-id={props.memberId}
     >
-      <div className={memberGrid}>
-        <div className="min-w-0">
-          <div
-            className="text-foreground flex min-w-0 text-xs"
-            data-testid="space-member-label"
-          >
-            {label.id ? (
-              <MiddleEllipsis value={label.id} className="flex-initial" />
-            ) : (
-              <span className="truncate font-medium">{label.name}</span>
-            )}
-            {props.isSelf && !label.includesSelf && (
-              <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
-                {' '}
-                (you)
-              </span>
-            )}
-          </div>
-          <div
-            className="text-foreground-alt/60 mt-0.5 truncate text-xs"
-            data-testid="space-member-detail"
-          >
-            {label.detail}
-          </div>
-        </div>
-        <span className="text-foreground-alt text-xs">
-          {roleName(props.role)}
-        </span>
-        {props.canRemove &&
-          (props.removing ? (
-            <span className="flex size-6 items-center justify-center">
-              <Spinner size="sm" />
-            </span>
-          ) : (
-            <button
-              type="button"
-              aria-label={`Remove ${label.name}`}
-              aria-expanded={props.confirming}
-              onClick={
-                props.confirming ? props.onCancelRemove : props.onAskRemove
-              }
-              className={cn(iconButton, 'hover:text-destructive')}
-              data-testid="space-member-remove"
+      <div className="flex items-center gap-3">
+        <MemberAvatar initial={label.initial} isSelf={props.isSelf} />
+        <div className={cn(memberGrid, 'min-w-0 flex-1')}>
+          <div className="min-w-0">
+            <div
+              className="text-foreground flex min-w-0 text-xs"
+              data-testid="space-member-label"
             >
-              <LuX aria-hidden className="size-3.5" />
-            </button>
-          ))}
+              {label.id ? (
+                <MiddleEllipsis value={label.id} className="flex-initial" />
+              ) : (
+                <span className="truncate font-medium">{label.name}</span>
+              )}
+              {props.isSelf && !label.includesSelf && (
+                <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
+                  {' '}
+                  (you)
+                </span>
+              )}
+            </div>
+            <div
+              className={cn(
+                'mt-0.5 truncate text-xs',
+                label.unverified ? 'text-warning' : 'text-foreground-alt/60',
+              )}
+              data-testid="space-member-detail"
+            >
+              {label.detail}
+            </div>
+          </div>
+          <span className="text-foreground-alt text-xs">
+            {roleName(props.role)}
+          </span>
+          {props.canRemove &&
+            (props.removing ? (
+              <span className="flex size-6 items-center justify-center">
+                <Spinner size="sm" />
+              </span>
+            ) : (
+              <button
+                ref={removeRef}
+                type="button"
+                aria-label={`Remove ${label.name}`}
+                aria-expanded={props.confirming}
+                onClick={
+                  props.confirming ? props.onCancelRemove : props.onAskRemove
+                }
+                className={cn(iconButton, 'hover:text-destructive')}
+                data-testid="space-member-remove"
+              >
+                <LuX aria-hidden className="size-3.5" />
+              </button>
+            ))}
+        </div>
       </div>
       {props.confirming && (
         <div
@@ -580,7 +632,7 @@ function MemberRow(props: {
               ? 'Ask the group to remove this member?'
               : 'Remove this member from the Space?'}
           </span>
-          <DashboardButton icon={null} onClick={props.onCancelRemove}>
+          <DashboardButton icon={null} onClick={cancel}>
             Cancel
           </DashboardButton>
           <DashboardButton
@@ -654,18 +706,21 @@ function PendingRequestRow(props: {
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 px-3.5 py-2.5">
-      <div className="min-w-0 flex-1 basis-40">
-        <div
-          className="text-foreground truncate text-xs font-medium"
-          data-testid="pending-request-label"
-        >
-          {primaryLabel}
-        </div>
-        <div className="text-foreground-alt/60 mt-0.5 flex min-w-0 gap-2 text-xs empty:hidden">
-          {secondaryLabel && (
-            <span className="truncate font-mono">{secondaryLabel}</span>
-          )}
-          {inviteLabel && <span className="shrink-0">{inviteLabel}</span>}
+      <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
+        <MemberAvatar initial={[...(props.entry.entityId ?? '')][0]} />
+        <div className="min-w-0 flex-1">
+          <div
+            className="text-foreground truncate text-xs font-medium"
+            data-testid="pending-request-label"
+          >
+            {primaryLabel}
+          </div>
+          <div className="text-foreground-alt/60 mt-0.5 flex min-w-0 gap-2 text-xs empty:hidden">
+            {secondaryLabel && (
+              <span className="truncate font-mono">{secondaryLabel}</span>
+            )}
+            {inviteLabel && <span className="shrink-0">{inviteLabel}</span>}
+          </div>
         </div>
       </div>
       {props.processing ? (

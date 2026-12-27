@@ -27,6 +27,7 @@ import {
   protectionLabel,
 } from '@s4wave/app/system/format.js'
 import { StorageMeter } from '@s4wave/app/system/StorageMeter.js'
+import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
@@ -140,6 +141,7 @@ function BrowserSection({
 // transfer activity.
 function DeviceSection({ health }: { health: StorageHealthView }) {
   const { sync } = health
+  const online = useOnlineStatus()
   return (
     <SettingsSection title="This device">
       <SettingsCard>
@@ -164,8 +166,8 @@ function DeviceSection({ health }: { health: StorageHealthView }) {
         <HealthRow
           icon={<LuRefreshCw />}
           label="Sync"
-          value={transferActivityLabel(sync)}
-          detail={transferActivityDetail(sync)}
+          value={transferActivityLabel(sync, online)}
+          detail={transferActivityDetail(sync, online)}
           tone={sync.error ? 'warning' : 'neutral'}
         >
           {sync.active && (
@@ -404,19 +406,29 @@ function SolutionRow({
   )
 }
 
-function transferActivityLabel(sync: StorageHealthView['sync']): string {
+// transferActivityLabel says what the transfers do now. A local account has no
+// cloud, so its own summary says which copies it holds.
+function transferActivityLabel(
+  sync: StorageHealthView['sync'],
+  online: boolean,
+): string {
   if (sync.error) return 'Needs attention'
   if (sync.loading) return 'Checking'
-  if (sync.active) return sync.summaryLabel
-  return 'Idle'
+  if (sync.active || sync.local) return sync.summaryLabel
+  return online ? 'Idle' : 'Offline'
 }
 
-function transferActivityDetail(sync: StorageHealthView['sync']): string {
+function transferActivityDetail(
+  sync: StorageHealthView['sync'],
+  online: boolean,
+): string {
   if (sync.error) {
     return sync.lastError || 'Spacewave reported a transfer problem.'
   }
   if (sync.loading) return 'Waiting for the transfer status.'
-  if (sync.active) return sync.detailLabel
+  if (sync.active || sync.local) return sync.detailLabel
+  if (!online)
+    return 'You can keep working. Spacewave syncs once you reconnect.'
   return "Idle doesn't mean that another copy exists."
 }
 

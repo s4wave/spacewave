@@ -1,10 +1,11 @@
 import { useCallback, useMemo } from 'react'
-import { LuCircleCheck, LuUpload } from 'react-icons/lu'
+import { LuCircleCheck, LuCloudOff, LuUpload } from 'react-icons/lu'
 import { isDesktop } from '@aptre/bldr'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import { formatBytes, plural } from '@s4wave/app/system/format.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 
 import { StorageCheckResult } from './StorageCheckResult.js'
@@ -31,6 +32,7 @@ export function SpaceUploadStatus({
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
   const storage = useSpaceStorage(sharedObjectId).value
+  const online = useOnlineStatus()
 
   // Classify each new upload failure with a bucket check.
   const backendId = storage?.storageBackendId ?? ''
@@ -76,6 +78,16 @@ export function SpaceUploadStatus({
             {pendingLabel}
           </>
         )}
+      </p>
+    )
+  }
+
+  // Without a connection a failed upload needs no fix, only the network.
+  if (!online) {
+    return (
+      <p className="text-foreground-alt flex items-start gap-1.5 text-xs">
+        <LuCloudOff className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        You're offline. {pendingLabel}.
       </p>
     )
   }

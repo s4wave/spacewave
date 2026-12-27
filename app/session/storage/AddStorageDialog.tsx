@@ -50,10 +50,8 @@ const emptyForm: AddStorageForm = {
   secretAccessKey: '',
 }
 
-const inputClass = cn(
-  'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-2 text-sm outline-none transition-colors',
-  'focus:border-brand/50',
-)
+const inputClass =
+  'border-foreground/10 bg-background/20 text-foreground placeholder:text-foreground-alt/40 focus-ring w-full rounded-md border px-3 py-2 text-sm transition-colors'
 
 // AddStorageDialog adds an S3-compatible bucket as a storage backend. The
 // bucket is checked live before it is saved. When the browser cannot reach

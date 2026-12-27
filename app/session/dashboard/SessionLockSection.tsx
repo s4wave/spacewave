@@ -176,6 +176,10 @@ function validatePin(pin: string, confirmPin: string): string | null {
   return null
 }
 
+// pinInputClass styles both PIN fields.
+const pinInputClass =
+  'border-foreground/10 bg-background/20 text-foreground placeholder:text-foreground-alt/40 focus-ring w-full rounded-md border px-3 py-1.5 text-sm transition-colors'
+
 interface PinFieldsProps {
   pin: string
   confirmPin: string
@@ -208,10 +212,7 @@ function PinFields({
           value={pin}
           onChange={(e) => onPinChange(e.target.value)}
           placeholder="Enter PIN"
-          className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
-            'focus:border-brand/50',
-          )}
+          className={cn(pinInputClass)}
         />
       </div>
       <div>
@@ -228,8 +229,7 @@ function PinFields({
           onChange={(e) => onConfirmPinChange(e.target.value)}
           placeholder="Confirm PIN"
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/60 w-full rounded-md border px-3 py-1.5 text-sm transition-colors outline-none',
-            'focus:border-brand/50',
+            pinInputClass,
             confirmPin.length > 0 &&
               pin !== confirmPin &&
               'border-destructive/50',

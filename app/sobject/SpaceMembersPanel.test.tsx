@@ -236,6 +236,9 @@ describe('SpaceMembersPanel', () => {
     fireEvent.click(screen.getByTestId('space-member-remove'))
     fireEvent.click(screen.getByText('Cancel'))
     expect(screen.queryByTestId('space-member-confirm')).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByTestId('space-member-remove'),
+    )
     expect(mockSession.spacewave.removeSpaceMember).not.toHaveBeenCalled()
   })
 })
