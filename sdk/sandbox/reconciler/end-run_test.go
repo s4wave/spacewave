@@ -326,8 +326,12 @@ func TestSuspend(t *testing.T) {
 	h.pass(r, false, stateRunning)
 	h.counts(rt, 1, 0, 2)
 
-	// Run it again.
-	<-rt.exit
+	// Run it again. The ended run took the exit code unless it saw its context
+	// end first, and a code left behind would end the next run.
+	select {
+	case <-rt.exit:
+	default:
+	}
 	r.Resume()
 	h.pass(r, false, stateRunning)
 	h.counts(rt, 2, 0, 2)
