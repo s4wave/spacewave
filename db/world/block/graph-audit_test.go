@@ -1,6 +1,11 @@
 package world_block
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"math/rand/v2"
+	"slices"
 	"testing"
 
 	cayley_proto "github.com/aperturerobotics/cayley/graph/proto"
@@ -118,5 +123,117 @@ func TestAuditGraphLogFindsLostRecords(t *testing.T) {
 	}
 	if audit.Size != 2 || audit.Quads != 1 {
 		t.Errorf("size=%d readable quads=%d, want 2 and 1", audit.Size, audit.Quads)
+	}
+}
+
+// TestInSortedHolesMatchesScan compares the search for the missing page that
+// holds a key with a scan of every page, on random key ranges.
+func TestInSortedHolesMatchesScan(t *testing.T) {
+	// scan is the plain definition: some range holds the key.
+	scan := func(holes []kvtx_block_okra.SalvageHole, key []byte) bool {
+		return slices.ContainsFunc(holes, func(h kvtx_block_okra.SalvageHole) bool {
+			return (len(h.Low) == 0 || bytes.Compare(key, h.Low) >= 0) && (len(h.High) == 0 || bytes.Compare(key, h.High) < 0)
+		})
+	}
+
+	// Count the shapes the rounds cover, so the test cannot miss one.
+	var none, openLow, openHigh, adjacent, all, in, out int
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 3000 {
+		// Cut the log's keys at random IDs, in key order.
+		cuts := make([][]byte, rng.IntN(12))
+		for i := range cuts {
+			cuts[i] = graphLogKey(rng.Uint64N(400))
+		}
+		slices.SortFunc(cuts, bytes.Compare)
+		cuts = slices.CompactFunc(cuts, bytes.Equal)
+
+		// Lose some of the pages between the cuts. The first and the last page
+		// are open on one side, and a single page on both.
+		var holes []kvtx_block_okra.SalvageHole
+		lost := -2
+		for i := 0; i <= len(cuts); i++ {
+			if rng.IntN(2) == 0 {
+				continue
+			}
+			var hole kvtx_block_okra.SalvageHole
+			if i > 0 {
+				hole.Low = cuts[i-1]
+			} else {
+				openLow++
+			}
+			if i < len(cuts) {
+				hole.High = cuts[i]
+			} else {
+				openHigh++
+			}
+			if len(cuts) == 0 {
+				all++
+			}
+			if lost == i-1 {
+				adjacent++
+			}
+			lost = i
+			holes = append(holes, hole)
+		}
+		if len(holes) == 0 {
+			none++
+		}
+
+		// Try every ID, the bounds of each page included.
+		for id := range uint64(401) {
+			key := graphLogKey(id)
+			want := scan(holes, key)
+			if got := inSortedHoles(holes, key); got != want {
+				t.Fatalf("key %q in %d holes = %v, want %v", key, len(holes), got, want)
+			}
+			if want {
+				in++
+			} else {
+				out++
+			}
+		}
+	}
+	if none == 0 || openLow == 0 || openHigh == 0 || adjacent == 0 || all == 0 || in == 0 || out == 0 {
+		t.Fatalf("rounds missed a shape: none=%d open low=%d open high=%d adjacent=%d all=%d in=%d out=%d", none, openLow, openHigh, adjacent, all, in, out)
+	}
+}
+
+// TestGraphAuditStopsWhenCanceled ends the context of each step that loops over
+// the lost records. The step must return the context's error and leave no part
+// of its result in the report.
+func TestGraphAuditStopsWhenCanceled(t *testing.T) {
+	// Lose a few quads and nodes, none with a hash that needs the tree.
+	a := &graphAudit{
+		report:   &GraphLogAudit{},
+		missingQ: make(map[uint64]*GraphMissingQuad),
+		missingN: make(map[uint64]*GraphMissingNode),
+	}
+	for id := range uint64(8) {
+		a.missingQ[id] = &GraphMissingQuad{ID: id}
+		a.missingN[id+8] = &GraphMissingNode{ID: id + 8, Refs: -1}
+	}
+
+	// Run each step under an ended context.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, step := range map[string]func(context.Context) error{
+		"resolveNodes": a.resolveNodes,
+		"finish":       a.finish,
+	} {
+		if err := step(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s returned %v, want the context's error", name, err)
+		}
+	}
+	if len(a.report.MissingQuads) != 0 || len(a.report.MissingNodes) != 0 {
+		t.Errorf("a canceled audit reported %d quads and %d nodes", len(a.report.MissingQuads), len(a.report.MissingNodes))
+	}
+
+	// Under a live context the same records are reported in ID order.
+	if err := a.finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.report.MissingQuads) != 8 || len(a.report.MissingNodes) != 8 || a.report.MissingQuads[7].ID != 7 || a.report.MissingNodes[0].ID != 8 {
+		t.Errorf("a whole audit reported %d quads and %d nodes", len(a.report.MissingQuads), len(a.report.MissingNodes))
 	}
 }

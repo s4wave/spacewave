@@ -2,9 +2,11 @@ package world_block
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,7 +155,9 @@ func (t *WorldState) AuditGraphLog(ctx context.Context) (*GraphLogAudit, error) 
 	if err := a.matchObjectKeys(ctx, t); err != nil {
 		return a.report, err
 	}
-	a.finish()
+	if err := a.finish(ctx); err != nil {
+		return a.report, err
+	}
 	if err := a.readNodeValues(ctx); err != nil {
 		return a.report, err
 	}
@@ -175,7 +179,8 @@ type graphAudit struct {
 	missingQ map[uint64]*GraphMissingQuad
 	// missingN are the missing nodes, fixed when the value index is reached.
 	missingN map[uint64]*GraphMissingNode
-	// logHoles are the key ranges of missing pages overlapping the log.
+	// logHoles are the key ranges of missing pages overlapping the log, in key
+	// order without overlaps, as the walk meets them.
 	logHoles []kvtx_block_okra.SalvageHole
 }
 
@@ -384,10 +389,16 @@ func (a *graphAudit) collectMissingNodes() {
 // resolveNodes reads the stored reference count of each missing node whose
 // hash is known.
 func (a *graphAudit) resolveNodes(ctx context.Context) error {
+	// A graph without a readable value index has not fixed the nodes yet.
 	if a.missingN == nil {
 		a.collectMissingNodes()
 	}
+
+	// Read each count. One that does not read leaves the node's Refs unread.
 	for _, mn := range a.missingN {
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "resolve missing nodes")
+		}
 		if mn.Hash == nil {
 			continue
 		}
@@ -451,22 +462,37 @@ func (a *graphAudit) matchObjectKeys(ctx context.Context, t *WorldState) error {
 	return errors.Wrap(it.Err(), "iterate object tree")
 }
 
-// finish places each missing ID against the log's missing pages and sorts
-// the results by ID.
-func (a *graphAudit) finish() {
+// finish places each missing ID against the log's missing pages and reports
+// the results sorted by ID. It reports none of them when ctx ends first.
+func (a *graphAudit) finish(ctx context.Context) error {
+	// Place the quads.
+	quads := make([]*GraphMissingQuad, 0, len(a.missingQ))
 	for _, mq := range a.missingQ {
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "place missing quads")
+		}
 		mq.InLogHole = a.inLogHole(mq.ID)
-		a.report.MissingQuads = append(a.report.MissingQuads, mq)
+		quads = append(quads, mq)
 	}
+
+	// Place the nodes, and count the directions that reference each.
+	nodes := make([]*GraphMissingNode, 0, len(a.missingN))
 	for _, mn := range a.missingN {
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "place missing nodes")
+		}
 		mn.InLogHole = a.inLogHole(mn.ID)
 		if mn.ID < uint64(len(a.refs)) {
 			mn.KnownRefs = int(a.refs[mn.ID])
 		}
-		a.report.MissingNodes = append(a.report.MissingNodes, mn)
+		nodes = append(nodes, mn)
 	}
-	sort.Slice(a.report.MissingQuads, func(i, j int) bool { return a.report.MissingQuads[i].ID < a.report.MissingQuads[j].ID })
-	sort.Slice(a.report.MissingNodes, func(i, j int) bool { return a.report.MissingNodes[i].ID < a.report.MissingNodes[j].ID })
+
+	// Report both in ID order.
+	slices.SortFunc(quads, func(a, b *GraphMissingQuad) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(nodes, func(a, b *GraphMissingNode) int { return cmp.Compare(a.ID, b.ID) })
+	a.report.MissingQuads, a.report.MissingNodes = quads, nodes
+	return nil
 }
 
 // readNodeValues reads the value of each readable node a missing quad
@@ -474,6 +500,9 @@ func (a *graphAudit) finish() {
 func (a *graphAudit) readNodeValues(ctx context.Context) error {
 	a.report.NodeValues = make(map[uint64]quad.Value)
 	for _, mq := range a.report.MissingQuads {
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "read node values")
+		}
 		for i, id := range mq.Dirs {
 			if !mq.Known[i] || !a.nodes.has(id) {
 				continue
@@ -501,13 +530,17 @@ func (a *graphAudit) readNodeValues(ctx context.Context) error {
 
 // inLogHole reports whether the log key of id lies in a missing page.
 func (a *graphAudit) inLogHole(id uint64) bool {
-	key := graphLogKey(id)
-	for _, hole := range a.logHoles {
-		if (len(hole.Low) == 0 || bytes.Compare(key, hole.Low) >= 0) && (len(hole.High) == 0 || bytes.Compare(key, hole.High) < 0) {
-			return true
-		}
-	}
-	return false
+	return inSortedHoles(a.logHoles, graphLogKey(id))
+}
+
+// inSortedHoles reports whether key lies in one of holes, which are in key
+// order and do not overlap. An empty Low or High leaves that side open.
+func inSortedHoles(holes []kvtx_block_okra.SalvageHole, key []byte) bool {
+	// Only the first hole that ends past the key can hold it.
+	i := sort.Search(len(holes), func(i int) bool {
+		return len(holes[i].High) == 0 || bytes.Compare(key, holes[i].High) < 0
+	})
+	return i < len(holes) && (len(holes[i].Low) == 0 || bytes.Compare(key, holes[i].Low) >= 0)
 }
 
 // ref counts one quad direction referencing id.
