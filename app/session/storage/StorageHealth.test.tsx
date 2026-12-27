@@ -92,9 +92,8 @@ describe('StorageHealth', () => {
     expect(screen.queryByText('Spacewave cannot save reliably')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('Why these readings matter')).toBeNull()
-    expect(
-      screen.getByText('Request automatic cleanup protection'),
-    ).toBeTruthy()
+    expect(screen.getByText('Request protection')).toBeTruthy()
+    expect(screen.getByText('Make room after a failed save')).toBeTruthy()
     expect(screen.getByText('Export a backup')).toBeTruthy()
     expect(screen.queryByTestId('safari-storage-risk')).toBeNull()
   })
@@ -115,9 +114,6 @@ describe('StorageHealth', () => {
 
     expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
     expect(screen.getByText('On')).toBeTruthy()
-    expect(
-      screen.queryByText('Request automatic cleanup protection'),
-    ).toBeNull()
     expect(screen.queryByText('Request protection')).toBeNull()
   })
 
@@ -133,9 +129,7 @@ describe('StorageHealth', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
-    expect(
-      screen.getByText('Request automatic cleanup protection'),
-    ).toBeTruthy()
+    expect(screen.getByText('Request protection')).toBeTruthy()
     expect(screen.getByText(/outside this browser\./)).toBeTruthy()
     expect(screen.queryByText(/outside this device\./)).toBeNull()
   })
@@ -155,9 +149,7 @@ describe('StorageHealth', () => {
     expect(screen.queryByRole('heading', { name: 'This browser' })).toBeNull()
     expect(screen.queryByText('Automatic cleanup protection')).toBeNull()
     expect(screen.queryByTestId('safari-storage-risk')).toBeNull()
-    expect(
-      screen.queryByText('Request automatic cleanup protection'),
-    ).toBeNull()
+    expect(screen.queryByText('Request protection')).toBeNull()
     expect(screen.getByText(/outside this device\./)).toBeTruthy()
     expect(screen.queryByText(/outside this browser\./)).toBeNull()
     expect(screen.getByRole('heading', { name: 'This device' })).toBeTruthy()

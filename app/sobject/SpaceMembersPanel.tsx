@@ -1,6 +1,6 @@
 /* eslint-disable react-doctor/async-await-in-loop */
-import { useCallback, useMemo, useReducer } from 'react'
-import { LuCheck, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
+import { useCallback, useMemo, useReducer, type ReactNode } from 'react'
+import { LuCheck, LuTrash2, LuX } from 'react-icons/lu'
 
 import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 import type { SOInvite } from '@s4wave/core/sobject/sobject.pb.js'
@@ -14,10 +14,15 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { MiddleEllipsis } from '@s4wave/web/ui/MiddleEllipsis.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
@@ -278,26 +283,21 @@ function useSpaceMemberActions(
   }
 }
 
-/** InvitesSection lists the active invites with their revoke actions. */
+// InvitesSection lists the active invites with their revoke actions.
 function InvitesSection({
   invites,
-  bordered,
   canRevoke,
   revokingInvite,
   onRevoke,
 }: {
   invites: SOInvite[]
-  bordered: boolean
   canRevoke: boolean
   revokingInvite: string | undefined
   onRevoke: (inviteId: string) => void
 }) {
   return (
-    <div className={cn(bordered && 'border-foreground/6 mt-2 border-t pt-2')}>
-      <div className="text-foreground-alt/60 micro-text mb-1 font-medium tracking-wider uppercase">
-        Invites
-      </div>
-      <div className="space-y-1">
+    <SettingsSection title="Invites">
+      <SettingsCard>
         {invites.map((inv) => (
           <InviteRow
             key={inv.inviteId}
@@ -307,32 +307,25 @@ function InvitesSection({
             onRevoke={() => onRevoke(inv.inviteId ?? '')}
           />
         ))}
-      </div>
-    </div>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
-/**
- * PendingRequestsSection lists the pending mailbox requests with accept and
- * reject actions.
- */
+// PendingRequestsSection lists the people who ask to join, each with an accept
+// and a reject action.
 function PendingRequestsSection({
   entries,
-  bordered,
   processingEntry,
   onProcess,
 }: {
   entries: MailboxEntryInfo[]
-  bordered: boolean
   processingEntry: bigint | undefined
   onProcess: (entryId: bigint, accept: boolean) => void
 }) {
   return (
-    <div className={cn(bordered && 'border-foreground/6 mt-2 border-t pt-2')}>
-      <div className="text-foreground-alt/60 micro-text mb-1 font-medium tracking-wider uppercase">
-        Requests to join
-      </div>
-      <div className="space-y-1">
+    <SettingsSection title="Requests to join">
+      <SettingsCard>
         {entries.map((entry) => (
           <PendingRequestRow
             key={String(entry.id)}
@@ -342,19 +335,20 @@ function PendingRequestsSection({
             onReject={() => onProcess(entry.id ?? BigInt(0), false)}
           />
         ))}
-      </div>
-    </div>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
 // SpaceMembersPanelProps configures the members panel.
 export interface SpaceMembersPanelProps {
-  // compact tightens the surrounding card padding for a narrow container.
-  compact?: boolean
+  // action sits beside the Members heading, such as the way to invite people.
+  action?: ReactNode
 }
 
-// SpaceMembersPanel displays active members and invites for a space.
-export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
+// SpaceMembersPanel is the Members lens of the Space Inspector: the people who
+// ask to join, the members and the active invites.
+export function SpaceMembersPanel({ action }: SpaceMembersPanelProps) {
   const session = useResourceValue(SessionContext.useContext())
   const { spaceId, spaceSharingState } = SpaceContainerContext.useContext()
 
@@ -369,7 +363,7 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
 
   return (
     <SpaceMembersPanelView
-      compact={compact}
+      action={action}
       sharingState={spaceSharingState ?? undefined}
       state={state}
       onAskRemove={confirmRemove}
@@ -384,7 +378,7 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
 // SpaceMembersPanelViewProps are the sharing state, the panel's action
 // state, and the actions SpaceMembersPanelView renders.
 export interface SpaceMembersPanelViewProps {
-  compact?: boolean
+  action?: ReactNode
   // sharingState is undefined while it loads.
   sharingState: SpaceSharingState | undefined
   state: PanelState
@@ -399,7 +393,7 @@ export interface SpaceMembersPanelViewProps {
 // action state, so fixtures can draw each state SpaceMembersPanel.tla
 // reaches.
 export function SpaceMembersPanelView({
-  compact = false,
+  action,
   sharingState: spaceSharingState,
   state,
   onAskRemove,
@@ -429,86 +423,84 @@ export function SpaceMembersPanelView({
     spaceSharingState?.control === SpaceControl.SpaceControl_GROUP
   const canRemove = groupControl ? !!spaceSharingState?.canVote : canManage
 
-  const empty =
-    !!spaceSharingState &&
-    participantInfo.length === 0 &&
-    invites.length === 0 &&
-    mailboxEntries.length === 0
-
   return (
-    <InfoCard compact={compact}>
-      {!spaceSharingState && (
-        <div className="p-1">
-          <LoadingInline label="Loading members" tone="muted" size="sm" />
-        </div>
-      )}
-
-      {empty && (
-        <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
-          <LuUsers className="size-3.5 shrink-0" />
-          <span>No members yet</span>
-        </div>
-      )}
-
-      {participantInfo.length > 0 && (
-        <ul className="space-y-1" data-testid="space-members-panel">
-          {participantInfo.map((member) => {
-            const memberId = getParticipantKey(member)
-            return (
-              <MemberRow
-                key={memberId}
-                memberId={memberId}
-                label={getMemberLabel(member)}
-                role={
-                  member.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN
-                }
-                isSelf={member.isSelf ?? false}
-                groupControl={groupControl}
-                canRemove={canRemove && !member.isSelf}
-                confirming={state.confirmingMember === memberId}
-                removing={state.removingMember === memberId}
-                onAskRemove={() => onAskRemove(memberId)}
-                onCancelRemove={onCancelRemove}
-                onRemove={() => onRemove(member)}
-              />
-            )
-          })}
-        </ul>
-      )}
-
-      {invites.length > 0 && (
-        <InvitesSection
-          invites={invites}
-          bordered={participantInfo.length > 0}
-          canRevoke={canManage}
-          revokingInvite={state.revokingInvite}
-          onRevoke={onRevoke}
-        />
-      )}
-
+    <div className="space-y-6">
       {mailboxEntries.length > 0 && (
         <PendingRequestsSection
           entries={mailboxEntries}
-          bordered={participantInfo.length > 0 || invites.length > 0}
           processingEntry={state.processingEntry}
           onProcess={onProcess}
         />
       )}
 
-      {state.error && (
-        <p className="text-destructive mt-1 text-xs">{state.error}</p>
+      <SettingsSection title="Members" action={action}>
+        <SettingsCard>
+          {!spaceSharingState && (
+            <SettingsBlock>
+              <LoadingInline label="Loading members" tone="muted" size="sm" />
+            </SettingsBlock>
+          )}
+          {spaceSharingState && participantInfo.length === 0 && (
+            <SettingsBlock>
+              <p className="text-foreground-alt/60 text-xs">No members yet</p>
+            </SettingsBlock>
+          )}
+          {participantInfo.length > 0 && (
+            <ul
+              className="divide-foreground/6 divide-y"
+              data-testid="space-members-panel"
+            >
+              {participantInfo.map((member) => {
+                const memberId = getParticipantKey(member)
+                return (
+                  <MemberRow
+                    key={memberId}
+                    memberId={memberId}
+                    label={getMemberLabel(member)}
+                    role={
+                      member.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN
+                    }
+                    isSelf={member.isSelf ?? false}
+                    groupControl={groupControl}
+                    canRemove={canRemove && !member.isSelf}
+                    confirming={state.confirmingMember === memberId}
+                    removing={state.removingMember === memberId}
+                    onAskRemove={() => onAskRemove(memberId)}
+                    onCancelRemove={onCancelRemove}
+                    onRemove={() => onRemove(member)}
+                  />
+                )
+              })}
+            </ul>
+          )}
+        </SettingsCard>
+        {state.error && (
+          <p role="alert" className="text-destructive mt-2 text-xs">
+            {state.error}
+          </p>
+        )}
+      </SettingsSection>
+
+      {invites.length > 0 && (
+        <InvitesSection
+          invites={invites}
+          canRevoke={canManage}
+          revokingInvite={state.revokingInvite}
+          onRevoke={onRevoke}
+        />
       )}
-    </InfoCard>
+    </div>
   )
 }
 
 // memberGrid is the column template every member row shares: the name,
 // a role column, and an action column kept on rows without an action so
 // the roles line up down the list.
-const memberGrid = 'grid grid-cols-member-row gap-x-2'
+const memberGrid = 'grid grid-cols-member-row items-center gap-x-2'
 
-const rowButton =
-  'focus-visible:ring-brand/60 rounded outline-none focus-visible:ring-1 disabled:opacity-50'
+// iconButton is the 24px press at the end of a row.
+const iconButton =
+  'text-foreground-alt/60 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded transition-colors disabled:cursor-default disabled:opacity-50'
 
 function MemberRow(props: {
   memberId: string
@@ -526,42 +518,43 @@ function MemberRow(props: {
   const { label } = props
   return (
     <li
-      className={cn(memberGrid, 'items-start py-0.5')}
+      className="px-3.5 py-2.5"
       data-testid="space-member-row"
       data-member-id={props.memberId}
     >
-      <div className="min-w-0">
-        <div
-          className="text-foreground flex min-w-0 text-xs"
-          data-testid="space-member-label"
-        >
-          {label.id ? (
-            <MiddleEllipsis value={label.id} className="flex-initial" />
-          ) : (
-            <span className="truncate font-medium">{label.name}</span>
-          )}
-          {props.isSelf && !label.includesSelf && (
-            <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
-              {' '}
-              (you)
-            </span>
-          )}
+      <div className={memberGrid}>
+        <div className="min-w-0">
+          <div
+            className="text-foreground flex min-w-0 text-xs"
+            data-testid="space-member-label"
+          >
+            {label.id ? (
+              <MiddleEllipsis value={label.id} className="flex-initial" />
+            ) : (
+              <span className="truncate font-medium">{label.name}</span>
+            )}
+            {props.isSelf && !label.includesSelf && (
+              <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
+                {' '}
+                (you)
+              </span>
+            )}
+          </div>
+          <div
+            className="text-foreground-alt/60 mt-0.5 truncate text-xs"
+            data-testid="space-member-detail"
+          >
+            {label.detail}
+          </div>
         </div>
-        <div
-          className="text-foreground-alt/60 truncate text-xs"
-          data-testid="space-member-detail"
-        >
-          {label.detail}
-        </div>
-      </div>
-      <span className="text-foreground-alt/60 text-xs">
-        {roleName(props.role)}
-      </span>
-      {/* The 24px target centers on the 16px name line. */}
-      <span className="-my-1 flex justify-center">
+        <span className="text-foreground-alt text-xs">
+          {roleName(props.role)}
+        </span>
         {props.canRemove &&
           (props.removing ? (
-            <Spinner size="sm" />
+            <span className="flex size-6 items-center justify-center">
+              <Spinner size="sm" />
+            </span>
           ) : (
             <button
               type="button"
@@ -570,47 +563,34 @@ function MemberRow(props: {
               onClick={
                 props.confirming ? props.onCancelRemove : props.onAskRemove
               }
-              className={cn(
-                rowButton,
-                'text-foreground-alt/40 hover:text-destructive flex size-6 cursor-pointer items-center justify-center transition-colors',
-              )}
+              className={cn(iconButton, 'hover:text-destructive')}
               data-testid="space-member-remove"
             >
-              <LuX aria-hidden className="size-3" />
+              <LuX aria-hidden className="size-3.5" />
             </button>
           ))}
-      </span>
+      </div>
       {props.confirming && (
         <div
-          className="border-foreground/6 col-span-3 mt-1 flex items-center gap-2 border-t pt-1.5"
+          className="mt-2 flex flex-wrap items-center justify-end gap-2"
           data-testid="space-member-confirm"
         >
-          <span className="text-foreground-alt/70 min-w-0 flex-1 text-xs">
+          <span className="text-foreground min-w-0 flex-1 basis-48 text-xs">
             {props.groupControl
               ? 'Ask the group to remove this member?'
               : 'Remove this member from the Space?'}
           </span>
-          <button
-            type="button"
-            onClick={props.onCancelRemove}
-            className={cn(
-              rowButton,
-              'text-foreground-alt/70 hover:text-foreground h-6 cursor-pointer px-2 text-xs transition-colors',
-            )}
-          >
+          <DashboardButton icon={null} onClick={props.onCancelRemove}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </DashboardButton>
+          <DashboardButton
+            icon={null}
+            variant="destructive"
             onClick={props.onRemove}
-            className={cn(
-              rowButton,
-              'bg-destructive/15 text-destructive hover:bg-destructive/25 h-6 cursor-pointer px-2 text-xs transition-colors',
-            )}
             data-testid="space-member-confirm-remove"
           >
             {props.groupControl ? 'Ask group' : 'Remove'}
-          </button>
+          </DashboardButton>
         </div>
       )}
     </li>
@@ -624,31 +604,37 @@ function InviteRow(props: {
   onRevoke: () => void
 }) {
   const inv = props.invite
+  const role = roleName(inv.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN)
+  const uses = inv.uses ?? 0
   const usageText = inv.maxUses
-    ? `${inv.uses ?? 0}/${inv.maxUses} uses`
-    : `${inv.uses ?? 0} uses`
+    ? `Used ${uses} of ${inv.maxUses}`
+    : `Used ${uses}`
 
   return (
-    <div className="flex items-center gap-2 py-0.5">
-      <span className="text-foreground-alt/60 min-w-0 flex-1 truncate font-mono text-xs">
-        {truncatePeerId(inv.inviteId ?? '')}
-      </span>
-      <span className="text-foreground-alt/60 text-xs">
-        {roleName(inv.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN)}
-      </span>
-      <span className="text-foreground-alt/60 text-xs">{usageText}</span>
+    <div className="flex items-center gap-2 px-3.5 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="text-foreground truncate text-xs font-medium">
+          {role} invite
+        </div>
+        <div className="text-foreground-alt/60 mt-0.5 flex min-w-0 gap-2 text-xs">
+          <span className="shrink-0 tabular-nums">{usageText}</span>
+          <span className="truncate font-mono">
+            {truncatePeerId(inv.inviteId ?? '')}
+          </span>
+        </div>
+      </div>
       {props.canRevoke && (
         <button
           type="button"
           aria-label="Revoke invite"
           onClick={props.onRevoke}
           disabled={props.revoking}
-          className="text-foreground-alt/60 hover:text-destructive cursor-pointer transition-colors disabled:opacity-50"
+          className={cn(iconButton, 'hover:text-destructive')}
         >
           {props.revoking ? (
             <Spinner size="sm" />
           ) : (
-            <LuTrash2 className="size-3" />
+            <LuTrash2 aria-hidden className="size-3.5" />
           )}
         </button>
       )}
@@ -667,43 +653,42 @@ function PendingRequestRow(props: {
   const inviteLabel = getMailboxEntryInviteLabel(props.entry)
 
   return (
-    <div className="flex items-center gap-2 py-0.5">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-center justify-end gap-2 px-3.5 py-2.5">
+      <div className="min-w-0 flex-1 basis-40">
         <div
           className="text-foreground truncate text-xs font-medium"
           data-testid="pending-request-label"
         >
           {primaryLabel}
         </div>
-        {secondaryLabel && (
-          <div className="text-foreground-alt/60 truncate font-mono text-xs">
-            {secondaryLabel}
-          </div>
-        )}
+        <div className="text-foreground-alt/60 mt-0.5 flex min-w-0 gap-2 text-xs empty:hidden">
+          {secondaryLabel && (
+            <span className="truncate font-mono">{secondaryLabel}</span>
+          )}
+          {inviteLabel && <span className="shrink-0">{inviteLabel}</span>}
+        </div>
       </div>
-      {inviteLabel && (
-        <span className="text-foreground-alt/60 text-xs">{inviteLabel}</span>
-      )}
       {props.processing ? (
-        <Spinner size="sm" variant="subtle" />
+        <span className="flex h-7 items-center">
+          <Spinner size="sm" variant="subtle" />
+        </span>
       ) : (
         <>
-          <button
-            type="button"
-            aria-label="Accept join request"
-            onClick={props.onAccept}
-            className="text-foreground-alt/60 cursor-pointer transition-colors hover:text-green-500"
-          >
-            <LuCheck aria-hidden className="size-3" />
-          </button>
-          <button
-            type="button"
+          <DashboardButton
+            icon={<LuX aria-hidden className="size-3.5" />}
             aria-label="Reject join request"
             onClick={props.onReject}
-            className="text-foreground-alt/60 hover:text-destructive cursor-pointer transition-colors"
           >
-            <LuX aria-hidden className="size-3" />
-          </button>
+            Reject
+          </DashboardButton>
+          <DashboardButton
+            icon={<LuCheck aria-hidden className="size-3.5" />}
+            variant="primary"
+            aria-label="Accept join request"
+            onClick={props.onAccept}
+          >
+            Accept
+          </DashboardButton>
         </>
       )}
     </div>

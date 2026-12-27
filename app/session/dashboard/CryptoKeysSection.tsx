@@ -33,12 +33,7 @@ export function CryptoKeysSection() {
             </div>
           </SettingsCard>
         )}
-        {isLocal && (
-          <>
-            {crypto && <div className="border-foreground/10 border-t" />}
-            <EntityKeypairsSection embedded />
-          </>
-        )}
+        {isLocal && <EntityKeypairsSection embedded />}
       </div>
     </SettingsSection>
   )
@@ -70,11 +65,11 @@ function CryptoIdentity({ crypto }: { crypto: SessionCryptoInfo }) {
             aria-label={pemCopied ? 'Copied!' : 'Copy public key PEM'}
           >
             {pemCopied ? (
-              <LuCheck className="size-3 text-green-500" />
+              <LuCheck className="text-success size-3" />
             ) : (
               <LuCopy className="size-3" />
             )}
-            <span>{pemCopied ? 'Copied' : 'Export Public Key (PEM)'}</span>
+            <span>{pemCopied ? 'Copied' : 'Copy public key (PEM)'}</span>
           </button>
         )}
       </div>

@@ -17,7 +17,6 @@ import {
   InspectorLensTabs,
   type InspectorLens,
 } from '@s4wave/web/frame/InspectorLensTabs.js'
-import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Tooltip,
@@ -159,8 +158,7 @@ export function SharedObjectDetails({
     label: 'Members',
     icon: <LuUsers aria-hidden className="size-3.5" />,
     content: (
-      <SettingsSection
-        title="Members"
+      <SpaceMembersPanel
         action={
           invite && (
             <DashboardButton
@@ -172,9 +170,7 @@ export function SharedObjectDetails({
             </DashboardButton>
           )
         }
-      >
-        <SpaceMembersPanel compact={compact} />
-      </SettingsSection>
+      />
     ),
   })
   if (settingsSection) {

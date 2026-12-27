@@ -113,6 +113,31 @@ const fixtures: Fixture[] = [
     state: { ...idle, error: 'The Space is read only until it opens' },
   },
   {
+    label: 'Manager: a request to join and two invites',
+    sharing: {
+      ...managed([self, named]),
+      mailboxEntries: [
+        {
+          id: 7n,
+          status: 'pending',
+          entityId: 'dana',
+          accountId: '01m94q9d2k7r5v8w1x3y6z0abc',
+          peerId: '12D3KooWDanaAAAAAAAAAAAAAk4RtYpQs',
+          inviteId: '01m94qinvite0000000000001',
+        },
+      ],
+      invites: [
+        {
+          inviteId: '01m94qinvite0000000000001',
+          uses: 1,
+          maxUses: 5,
+          role: writer,
+        },
+        { inviteId: '01m94qinvite0000000000002', role: reader },
+      ],
+    },
+  },
+  {
     label: 'Manager: narrow panel, asked to confirm',
     sharing: managed(many),
     state: { ...idle, confirmingMember: unnamed.accountId },
@@ -142,7 +167,6 @@ export function SpaceMembersDebug() {
             <SpaceMembersPanelView
               sharingState={f.sharing}
               state={f.state ?? idle}
-              compact={f.narrow}
               onAskRemove={noop}
               onCancelRemove={noop}
               onRemove={noop}

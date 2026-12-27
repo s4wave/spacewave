@@ -1,13 +1,19 @@
 import { useCallback, useId, useState } from 'react'
-import { LuLock, LuLockOpen } from 'react-icons/lu'
+import { LuPencil } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
-import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsChoice,
+  SettingsChoices,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { SessionLockMode } from '@s4wave/core/session/session.pb.js'
 
@@ -81,103 +87,85 @@ export function SessionLockSection({ embedded }: SessionLockSectionProps) {
   const hasChanges =
     changingPin || (selectedMode !== null && selectedMode !== currentMode)
   const isPinMode = displayMode === 'pin'
-  const needsPin = isPinMode && hasChanges
 
   const content = (
-    <>
-      {loading && (
-        <LoadingInline label="Loading lock state" tone="muted" size="sm" />
+    <SettingsCard>
+      {loading ? (
+        <SettingsBlock>
+          <LoadingInline label="Loading lock state" tone="muted" size="sm" />
+        </SettingsBlock>
+      ) : (
+        <SettingsChoices label="Session lock">
+          <SettingsChoice
+            selected={displayMode === 'auto'}
+            onSelect={() => setSelectedMode('auto')}
+            label="Auto-unlock"
+            description="Anyone using this device can open this account."
+          />
+          <SettingsChoice
+            selected={displayMode === 'pin'}
+            onSelect={() => setSelectedMode('pin')}
+            label="PIN lock"
+            description="Asks for the PIN when the app starts and after Lock."
+          />
+        </SettingsChoices>
       )}
-      {!loading && (
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <RadioOption
-              selected={displayMode === 'auto'}
-              onSelect={() => setSelectedMode('auto')}
-              icon={<LuLockOpen className="size-4" />}
-              label="Auto-unlock"
-              description="Anyone using this device can open this account."
-            />
-            <RadioOption
-              selected={displayMode === 'pin'}
-              onSelect={() => setSelectedMode('pin')}
-              icon={<LuLock className="size-4" />}
-              label="PIN lock"
-              description="Asks for the PIN when the app starts and after Lock."
-            />
-          </div>
 
-          {needsPin && (
-            <>
-              <PinFields
-                pin={pin}
-                confirmPin={confirmPin}
-                onPinChange={setPin}
-                onConfirmPinChange={setConfirmPin}
-              />
-              <p className="text-foreground-alt text-xs">
-                If you forget the PIN, only your account password or a backup
-                key can reset it.
+      {!loading && currentMode === 'pin' && !hasChanges && (
+        <SettingsBlock>
+          <DashboardButton
+            icon={<LuPencil aria-hidden className="size-3" />}
+            onClick={() => setChangingPin(true)}
+          >
+            Change PIN
+          </DashboardButton>
+        </SettingsBlock>
+      )}
+
+      {!loading && hasChanges && (
+        <SettingsBlock>
+          <div className="space-y-3">
+            {isPinMode && (
+              <>
+                <PinFields
+                  pin={pin}
+                  confirmPin={confirmPin}
+                  onPinChange={setPin}
+                  onConfirmPinChange={setConfirmPin}
+                />
+                <p className="text-foreground-alt/60 text-xs leading-relaxed">
+                  If you forget the PIN, only your account password or a backup
+                  key can reset it.
+                </p>
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-destructive text-xs">
+                {error}
               </p>
-            </>
-          )}
-
-          {currentMode === 'pin' && !hasChanges && (
-            <button
-              type="button"
-              onClick={() => setChangingPin(true)}
-              className="text-foreground-alt hover:text-foreground text-xs transition-colors"
-            >
-              Change PIN
-            </button>
-          )}
-
-          {error && <p className="text-destructive text-xs">{error}</p>}
-
-          {hasChanges && (
-            <div className="flex gap-2">
-              <button
-                type="button"
+            )}
+            <div className="flex justify-end gap-2">
+              <DashboardButton icon={null} onClick={handleCancel}>
+                Cancel
+              </DashboardButton>
+              <DashboardButton
+                icon={null}
+                variant="primary"
                 onClick={() => void handleSave()}
                 disabled={saving}
-                className={cn(
-                  'flex-1 rounded-md border py-1.5 text-sm transition-all',
-                  'border-brand/30 bg-brand/10 hover:bg-brand/20',
-                  'disabled:cursor-not-allowed disabled:opacity-50',
-                )}
               >
                 {saving ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className={cn(
-                  'flex-1 rounded-md border py-1.5 text-sm transition-all',
-                  'border-foreground/10 hover:bg-foreground/5',
-                )}
-              >
-                Cancel
-              </button>
+              </DashboardButton>
             </div>
-          )}
-        </div>
+          </div>
+        </SettingsBlock>
       )}
-    </>
+    </SettingsCard>
   )
 
   if (embedded) return content
 
-  return (
-    <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-foreground flex items-center gap-1.5 text-xs font-medium select-none">
-          <LuLock className="size-3.5" />
-          Session Lock
-        </h2>
-      </div>
-      <InfoCard>{content}</InfoCard>
-    </section>
-  )
+  return <SettingsSection title="Session Lock">{content}</SettingsSection>
 }
 
 // validatePin returns the message for an unusable PIN pair, or null when pin

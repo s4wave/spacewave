@@ -62,22 +62,24 @@ export function SpaceSettingsEditor({ canEdit }: SpaceSettingsEditorProps) {
     <SettingsSection title="General">
       <SettingsCard>
         <SettingsBlock>
-          <h3 className="text-foreground text-xs font-medium select-none">
-            Default view
-          </h3>
-          <div className="mt-2">
-            {canEdit ? (
-              <ObjectKeySelector
-                world={spaceWorldResource}
-                value={shownIndexPath}
-                onChange={(newPath) => void handleIndexPathChange(newPath)}
-                placeholder="No default view"
-              />
-            ) : (
-              <div className="text-foreground text-xs">
-                {indexPath || 'Not set'}
-              </div>
-            )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h3 className="text-foreground text-xs font-medium select-none">
+              Default view
+            </h3>
+            <div className="min-w-0 flex-1 basis-48">
+              {canEdit ? (
+                <ObjectKeySelector
+                  world={spaceWorldResource}
+                  value={shownIndexPath}
+                  onChange={(newPath) => void handleIndexPathChange(newPath)}
+                  placeholder="No default view"
+                />
+              ) : (
+                <div className="text-foreground text-xs">
+                  {indexPath || 'Not set'}
+                </div>
+              )}
+            </div>
           </div>
         </SettingsBlock>
       </SettingsCard>

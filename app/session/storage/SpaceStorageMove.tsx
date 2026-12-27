@@ -92,7 +92,7 @@ export function SpaceStorageMove({
     )
   }
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
       <label htmlFor={id} className="text-foreground-alt select-none">
         Move to
       </label>
@@ -100,7 +100,7 @@ export function SpaceStorageMove({
         id={id}
         value={selected.id}
         onChange={(e) => setTarget(e.target.value)}
-        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 h-7 min-w-0 rounded-md border px-2 text-xs outline-none"
+        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 h-7 max-w-60 min-w-0 flex-1 basis-32 rounded-md border px-2 text-xs outline-none"
         data-testid="space-storage-move-target"
       >
         {destinations.map((d) => (

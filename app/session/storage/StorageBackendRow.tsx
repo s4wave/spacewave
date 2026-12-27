@@ -5,6 +5,7 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import type { StorageBackendInfo } from '@s4wave/sdk/session/session.pb.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { Badge } from '@s4wave/web/ui/badge.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
@@ -24,8 +25,8 @@ interface StorageBackendRowProps {
 }
 
 // StorageBackendRow shows one storage backend with its check result and
-// stored size, the upload state of each Space placed on it, and its check,
-// default, and remove actions.
+// stored size, the upload state of each Space placed on it, and then its check,
+// default, and remove actions, which wrap in a narrow column.
 export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
@@ -101,59 +102,18 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
 
   return (
     <div className="px-3.5 py-3" data-testid="storage-backend-row">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-foreground truncate text-xs font-medium">
-            {name}
-          </h3>
-          <p className="text-foreground-alt/60 mt-0.5 truncate text-xs">
-            {isDefault
-              ? `Default for new Spaces · ${formatStorageLocation(backend?.s3)}`
-              : formatStorageLocation(backend?.s3)}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <DashboardButton
-            icon={<LuPlugZap className="size-3.5" />}
-            onClick={() => void handleCheck()}
-            disabled={busy}
-          >
-            Check
-          </DashboardButton>
-          <DashboardButton
-            icon={
-              isDefault ? (
-                <LuStarOff className="size-3.5" />
-              ) : (
-                <LuStar className="size-3.5" />
-              )
-            }
-            onClick={handleDefault}
-            disabled={busy}
-            title={
-              isDefault
-                ? "New Spaces use the account's own storage"
-                : 'New Spaces store their data in this bucket'
-            }
-          >
-            {isDefault ? 'Stop using for new' : 'Use for new'}
-          </DashboardButton>
-          <DashboardButton
-            icon={<LuTrash2 className="size-3.5" />}
-            variant="destructive"
-            onClick={handleRemove}
-            onBlur={() => setConfirmRemove(false)}
-            disabled={busy || placed.length !== 0}
-            title={
-              placed.length !== 0
-                ? 'Move or delete the Spaces stored here first'
-                : undefined
-            }
-          >
-            {confirmRemove ? 'Confirm remove' : 'Remove'}
-          </DashboardButton>
-        </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <h3 className="text-foreground min-w-0 truncate text-xs font-medium select-none">
+          {name}
+        </h3>
+        {isDefault && <Badge variant="muted">Default</Badge>}
       </div>
+      <p
+        className="text-foreground-alt/60 mt-0.5 truncate text-xs"
+        title={formatStorageLocation(backend?.s3)}
+      >
+        {formatStorageLocation(backend?.s3)}
+      </p>
 
       {check && (
         <div className="mt-2">
@@ -181,6 +141,49 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
           ))}
         </ul>
       )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <DashboardButton
+          icon={<LuPlugZap className="size-3.5" />}
+          onClick={() => void handleCheck()}
+          disabled={busy}
+        >
+          Check
+        </DashboardButton>
+        <DashboardButton
+          icon={
+            isDefault ? (
+              <LuStarOff className="size-3.5" />
+            ) : (
+              <LuStar className="size-3.5" />
+            )
+          }
+          onClick={handleDefault}
+          disabled={busy}
+          title={
+            isDefault
+              ? "New Spaces use the account's own storage"
+              : 'New Spaces store their data in this bucket'
+          }
+        >
+          {isDefault ? 'Stop using for new Spaces' : 'Use for new Spaces'}
+        </DashboardButton>
+        <DashboardButton
+          icon={<LuTrash2 className="size-3.5" />}
+          variant="destructive"
+          className="ml-auto"
+          onClick={handleRemove}
+          onBlur={() => setConfirmRemove(false)}
+          disabled={busy || placed.length !== 0}
+          title={
+            placed.length !== 0
+              ? 'Move or delete the Spaces stored here first'
+              : undefined
+          }
+        >
+          {confirmRemove ? 'Confirm remove' : 'Remove'}
+        </DashboardButton>
+      </div>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import {
   LuArrowRight,
   LuCloud,
   LuDatabase,
+  LuDownload,
   LuHardDrive,
   LuLink,
   LuRefreshCw,
@@ -20,9 +21,15 @@ import {
   type StorageHealthView,
   useStorageHealth,
 } from '@s4wave/app/session/storage/useStorageHealth.js'
-import { formatBytes, protectionLabel } from '@s4wave/app/system/format.js'
+import {
+  formatBytes,
+  plural,
+  protectionLabel,
+} from '@s4wave/app/system/format.js'
+import { StorageMeter } from '@s4wave/app/system/StorageMeter.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 
 interface StorageHealthProps {
   mode: 'settings' | 'recovery'
@@ -43,8 +50,6 @@ export function StorageHealth({
   onUseCloud,
 }: StorageHealthProps) {
   const health = useStorageHealth()
-  const canRequestProtection =
-    !isDesktop && health.protectionState === 'not-protected'
 
   return (
     <div className="space-y-6" data-testid={`storage-health-${mode}`}>
@@ -52,13 +57,10 @@ export function StorageHealth({
 
       {!isDesktop && <BrowserSection health={health} mode={mode} />}
 
-      <DeviceStoreSection health={health} />
-
-      <SyncSection sync={health.sync} />
+      <DeviceSection health={health} />
 
       <ProtectSection
-        canRequestProtection={canRequestProtection}
-        onRequestProtection={health.requestProtection}
+        mode={mode}
         onOpenRecovery={mode === 'settings' ? onOpenRecovery : undefined}
         onLinkDevice={onLinkDevice}
         onUseCloud={onUseCloud}
@@ -91,14 +93,34 @@ function BrowserSection({
               ? 'The browser gave no estimate.'
               : 'The browser estimates this for the whole site.'
           }
-        />
+        >
+          <div className="mt-2 empty:hidden">
+            <StorageMeter
+              usage={health.originUsageBytes}
+              quota={health.originQuotaBytes}
+              compact
+            />
+          </div>
+        </HealthRow>
         <HealthRow
           icon={<LuShieldCheck />}
           label="Automatic cleanup protection"
           value={protectionLabel(health.protectionState)}
           detail="The browser is less likely to clear protected data. This isn't a backup."
           tone={health.protectionState === 'protected' ? 'positive' : 'neutral'}
-        />
+        >
+          {health.protectionState === 'not-protected' && (
+            <DashboardButton
+              icon={<LuShieldCheck className="size-3.5" />}
+              onClick={() => {
+                void health.requestProtection()
+              }}
+              className="mt-2"
+            >
+              Request protection
+            </DashboardButton>
+          )}
+        </HealthRow>
         {mode === 'settings' && health.safariCleanupRisk && (
           <HealthRow
             icon={<LuTriangleAlert />}
@@ -114,8 +136,10 @@ function BrowserSection({
   )
 }
 
-// DeviceStoreSection reports the local store's physical size.
-function DeviceStoreSection({ health }: { health: StorageHealthView }) {
+// DeviceSection reports the local store's physical size and the session's
+// transfer activity.
+function DeviceSection({ health }: { health: StorageHealthView }) {
+  const { sync } = health
   return (
     <SettingsSection title="This device">
       <SettingsCard>
@@ -131,14 +155,34 @@ function DeviceStoreSection({ health }: { health: StorageHealthView }) {
           }
           detail={
             health.providerSupported
-              ? 'All Spaces on this device.'
-              : 'The local store gave no reading.'
+              ? `All Spaces on this device, in ${plural(Number(health.blockCount), 'block')}.`
+              : health.providerLoading
+                ? undefined
+                : 'The local store gave no reading.'
           }
+        />
+        <HealthRow
+          icon={<LuRefreshCw />}
+          label="Sync"
+          value={transferActivityLabel(sync)}
+          detail={transferActivityDetail(sync)}
+          tone={sync.error ? 'warning' : 'neutral'}
         >
-          {health.providerSupported && (
-            <TechnicalDetails>
-              <p>{Number(health.blockCount).toLocaleString()} block entries</p>
-            </TechnicalDetails>
+          {sync.active && (
+            <FactList className="mt-1">
+              <FactRow
+                label="To upload"
+                value={sync.pendingUploadLabel}
+                kind="text"
+                control={null}
+              />
+              <FactRow
+                label="To download"
+                value={sync.pendingDownloadLabel}
+                kind="text"
+                control={null}
+              />
+            </FactList>
           )}
         </HealthRow>
       </SettingsCard>
@@ -146,38 +190,15 @@ function DeviceStoreSection({ health }: { health: StorageHealthView }) {
   )
 }
 
-// SyncSection reports the session's transfer activity.
-function SyncSection({ sync }: { sync: StorageHealthView['sync'] }) {
-  return (
-    <SettingsSection title="Sync">
-      <SettingsCard>
-        <HealthRow
-          icon={<LuRefreshCw />}
-          label="Transfers"
-          value={transferActivityLabel(sync)}
-          detail={transferActivityDetail(sync)}
-          tone={sync.error ? 'warning' : 'neutral'}
-        >
-          <TechnicalDetails>
-            <p>Upload waiting: {sync.pendingUploadLabel}</p>
-            <p>Download waiting: {sync.pendingDownloadLabel}</p>
-          </TechnicalDetails>
-        </HealthRow>
-      </SettingsCard>
-    </SettingsSection>
-  )
-}
-
-// ProtectSection lists the ways to keep another copy of the Spaces.
+// ProtectSection lists the ways to keep another copy of the Spaces, and on
+// the recovery page how to make room after a failed save.
 function ProtectSection({
-  canRequestProtection,
-  onRequestProtection,
+  mode,
   onOpenRecovery,
   onLinkDevice,
   onUseCloud,
 }: {
-  canRequestProtection: boolean
-  onRequestProtection: () => Promise<unknown> | void
+  mode: StorageHealthProps['mode']
   onOpenRecovery?: () => void
   onLinkDevice: () => void
   onUseCloud: () => void
@@ -191,6 +212,7 @@ function ProtectSection({
           <DashboardButton
             icon={<LuShieldCheck className="size-3.5" />}
             onClick={onOpenRecovery}
+            className="shrink-0"
           >
             Storage recovery
           </DashboardButton>
@@ -198,19 +220,19 @@ function ProtectSection({
       }
     >
       <SettingsCard>
-        {canRequestProtection && (
+        {mode === 'recovery' && (
           <SolutionRow
-            icon={<LuShieldCheck />}
-            title="Request automatic cleanup protection"
-            detail="Asks the browser not to clear this copy. It does not create another copy."
-            action="Request protection"
-            onAction={() => {
-              void onRequestProtection()
-            }}
+            icon={<LuHardDrive />}
+            title="Make room after a failed save"
+            detail={
+              isDesktop
+                ? 'Free disk space on this device, then retry.'
+                : 'Remove unrelated downloads, apps or site data, then retry. Do not clear Spacewave site data.'
+            }
           />
         )}
         <SolutionRow
-          icon={<LuDatabase />}
+          icon={<LuDownload />}
           title="Export a backup"
           detail={
             isDesktop
@@ -231,15 +253,6 @@ function ProtectSection({
           detail="Keep a copy in Spacewave Cloud."
           action="Cloud options"
           onAction={onUseCloud}
-        />
-        <SolutionRow
-          icon={<LuHardDrive />}
-          title="Make room after a failed save"
-          detail={
-            isDesktop
-              ? 'Free disk space on this device, then retry.'
-              : 'Remove unrelated downloads, apps or site data, then retry. Do not clear Spacewave site data.'
-          }
         />
       </SettingsCard>
     </SettingsSection>
@@ -314,7 +327,7 @@ function HealthRow({
   icon: ReactNode
   label: string
   value: string
-  detail: string
+  detail?: string
   tone?: Tone
   testId?: string
   children?: ReactNode
@@ -323,42 +336,35 @@ function HealthRow({
     <div className="flex items-start gap-3 px-3.5 py-3" data-testid={testId}>
       <IconBox tone={tone}>{icon}</IconBox>
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="text-foreground-alt text-xs">{label}</div>
-          <div
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-foreground text-xs font-medium select-none">
+            {label}
+          </h3>
+          <span
             className={cn(
-              'text-right text-xs font-medium tabular-nums',
-              tone === 'warning' ? 'text-warning' : 'text-foreground',
+              'text-xs tabular-nums',
+              tone === 'warning' && 'text-warning',
+              tone === 'positive' && 'text-success',
+              tone === 'neutral' && 'text-foreground-alt',
             )}
           >
             {value}
-          </div>
+          </span>
         </div>
-        <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
-          {detail}
-        </p>
+        {detail && (
+          <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+            {detail}
+          </p>
+        )}
         {children}
       </div>
     </div>
   )
 }
 
-// TechnicalDetails folds raw readings under a disclosure inside a row.
-function TechnicalDetails({ children }: { children: ReactNode }) {
-  return (
-    <details className="mt-2">
-      <summary className="text-foreground-alt hover:text-foreground w-fit cursor-pointer text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
-        Technical details
-      </summary>
-      <div className="text-foreground-alt/60 mt-1 space-y-1 text-xs leading-relaxed">
-        {children}
-      </div>
-    </details>
-  )
-}
-
-// SolutionRow is one action that creates or protects a copy, with its
-// button on the right when the app can start it.
+// SolutionRow is one way to keep a copy, with its button at the right edge
+// when the app can start it. In a narrow column the button wraps under the
+// text, so neither is squeezed.
 function SolutionRow({
   icon,
   title,
@@ -373,13 +379,17 @@ function SolutionRow({
   onAction?: () => void
 }) {
   return (
-    <div className="flex items-start gap-3 px-3.5 py-3">
-      <IconBox>{icon}</IconBox>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-foreground text-xs font-medium">{title}</h3>
-        <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
-          {detail}
-        </p>
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 px-3.5 py-3">
+      <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
+        <IconBox>{icon}</IconBox>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-foreground text-xs font-medium select-none">
+            {title}
+          </h3>
+          <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+            {detail}
+          </p>
+        </div>
       </div>
       {action && onAction && (
         <DashboardButton
