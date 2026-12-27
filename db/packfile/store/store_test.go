@@ -819,6 +819,56 @@ func TestPackfileStoreProbeSurvivesManifestChange(t *testing.T) {
 	}
 }
 
+// TestPackfileStoreReadsPastLostPack checks that a pack that cannot be read
+// hides only the blocks no other pack holds: a block with a second holder is
+// read and found, and a block only the lost pack may hold reports its error.
+func TestPackfileStoreReadsPastLostPack(t *testing.T) {
+	// List the lost pack first, ahead of a second holder of its block.
+	ctx := t.Context()
+	packBytes, bloomBytes := buildTestPack(t, map[string][]byte{"a": []byte("alpha-data")})
+	lost := errors.New("pack unavailable")
+	store := NewPackfileStore(func(packID string, size int64) (*PackReader, error) {
+		return NewPackReader(packID, size, TransportFunc(func(_ context.Context, off int64, length int) ([]byte, error) {
+			if packID == "lost" {
+				return nil, lost
+			}
+			return packBytes[off:min(off+int64(length), int64(len(packBytes)))], nil
+		})), nil
+	}, nil, nil)
+	t.Cleanup(func() { store.Close() })
+	publish := func(ids ...string) {
+		var entries []*packfile.PackfileEntry
+		for i, id := range ids {
+			entries = append(entries, &packfile.PackfileEntry{
+				Id: id, BloomFilter: bloomBytes, BlockCount: 1,
+				SizeBytes: uint64(len(packBytes)), Sequence: uint64(len(ids) - i),
+			})
+		}
+		store.UpdateManifest(entries)
+	}
+	publish("lost", "kept")
+	ref := &block.BlockRef{Hash: testPayloadHash(t, []byte("alpha-data"))}
+
+	// The batch and single checks and the read all reach the second holder.
+	found, err := store.GetBlockExistsBatch(ctx, []*block.BlockRef{ref})
+	if err != nil || len(found) != 1 || !found[0] {
+		t.Fatalf("batch existence = %v, %v, want found", found, err)
+	}
+	if ok, err := store.GetBlockExists(ctx, ref); err != nil || !ok {
+		t.Fatalf("existence = %v, %v, want found", ok, err)
+	}
+	data, ok, err := store.GetBlock(ctx, ref)
+	if err != nil || !ok || string(data) != "alpha-data" {
+		t.Fatalf("read = %q, %v, %v, want alpha-data", data, ok, err)
+	}
+
+	// With no readable holder the answer is the error, never a miss.
+	publish("lost")
+	if ok, err := store.GetBlockExists(ctx, ref); !errors.Is(err, lost) || ok {
+		t.Fatalf("existence with every holder lost = %v, %v, want its error", ok, err)
+	}
+}
+
 // TestPackfileStoreReadsPackWithoutBloom finds blocks when a pack has no bloom filter.
 func TestPackfileStoreReadsPackWithoutBloom(t *testing.T) {
 	// Build two packs with one missing bloom filter.
