@@ -35,6 +35,7 @@ import { UnixFSFileViewer } from './UnixFSFileViewer.js'
 import { UnixFSBrowserDialogs } from './UnixFSBrowserDialogs.js'
 import { UnixFSBrowserDropSurface } from './UnixFSBrowserDropSurface.js'
 import { UnixFSBrowserShell } from './UnixFSBrowserShell.js'
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
 import { UnixFSDirectoryListing } from './UnixFSDirectoryListing.js'
 import { UnixFSBrowserUnavailableState } from './UnixFSBrowserUnavailableState.js'
 import { buildUnixFSFileInlineURL } from './download.js'
@@ -637,6 +638,7 @@ function UnixFSBrowserPreviousListing({
 function UnixFSBrowserLoading({ model }: { model: UnixFSBrowserModel }) {
   return (
     <UnixFSBrowserShell {...model.shellActionProps}>
+      <UnixFSOfflineNote />
       <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden p-6">
         <div className="w-full max-w-sm">
           <UnixFSPathLoadingCard

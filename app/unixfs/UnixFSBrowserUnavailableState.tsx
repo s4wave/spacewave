@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
 import { UnixFSBrowserShell } from './UnixFSBrowserShell.js'
 
 type UnixFSBrowserShellProps = Omit<
@@ -37,6 +38,7 @@ export function UnixFSBrowserUnavailableState(
             }
             retry={props.onRetry}
           />
+          <UnixFSOfflineNote />
         </div>
       </UnixFSBrowserShell>
     )

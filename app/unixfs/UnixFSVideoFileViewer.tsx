@@ -20,6 +20,8 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
+
 // UnixFSVideoFileViewerProps are the props passed to the UnixFSVideoFileViewer.
 export interface UnixFSVideoFileViewerProps {
   // title is the accessible label for the media element.
@@ -181,6 +183,7 @@ function UnixFSVideoPlayerSurface({
           retry={state.retryable ? handleRetry : undefined}
         />
       )}
+      {state.status === 'failed' && state.retryable && <UnixFSOfflineNote />}
       <ViewerStage
         media={failed ? 'failed' : playing ? 'moving' : 'still'}
         className="items-center justify-center bg-black/80"

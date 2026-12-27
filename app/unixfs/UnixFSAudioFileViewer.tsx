@@ -15,6 +15,8 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { buttonVariants } from '@s4wave/web/ui/button.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
+
 // UnixFSAudioFileViewerProps are the props passed to the UnixFSAudioFileViewer.
 export interface UnixFSAudioFileViewerProps {
   // title is the accessible label for the media element.
@@ -122,6 +124,7 @@ function UnixFSAudioPlayerSurface({
           retry={state.retryable ? handleRetry : undefined}
         />
       )}
+      {state.status === 'failed' && state.retryable && <UnixFSOfflineNote />}
       <div className="flex min-h-0 flex-1 overflow-auto p-4">
         <div className="border-foreground/6 bg-background-card/30 m-auto w-full max-w-2xl overflow-hidden rounded-lg border">
           <AudioHeader

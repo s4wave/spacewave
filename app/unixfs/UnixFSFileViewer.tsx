@@ -41,6 +41,7 @@ import { buttonVariants } from '@s4wave/web/ui/button.js'
 import { CardButton } from '@s4wave/web/ui/CardButton.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { FileNoticeCard } from './FileNoticeCard.js'
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
 import { UnixFSAudioFileViewer } from './UnixFSAudioFileViewer.js'
 import { UnixFSPdfFileViewer } from './UnixFSPdfFileViewer.js'
 import { UnixFSVideoFileViewer } from './UnixFSVideoFileViewer.js'
@@ -194,6 +195,7 @@ function ImageFileViewer({
           retry={handleRetry}
         />
       )}
+      {failed && <UnixFSOfflineNote />}
       <ViewerStage media={failed ? 'failed' : 'still'}>
         <div
           className={cn(

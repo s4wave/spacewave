@@ -10,6 +10,8 @@ import {
 } from '@s4wave/web/object/ViewerFloat.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
+
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url,
@@ -260,6 +262,7 @@ function UnixFSPdfViewerSurface({
           <ViewerStatus state="waiting" what="the PDF" rows={0} />
         )
       )}
+      {state.error?.retryable && <UnixFSOfflineNote />}
       <ViewerStage media={state.error ? 'failed' : 'still'}>
         <div
           ref={frameRef}
