@@ -33,8 +33,9 @@ export const goscriptShards: Record<string, readonly string[]> = {
   ],
 }
 
-// packageTimeout bounds one package's compile and run.
-const packageTimeout = '8m'
+// packageTimeout bounds one package's compile and run. The slowest package,
+// core/space/world, takes 5 to 7 minutes in CI.
+const packageTimeout = '12m'
 
 // PackageResult is the outcome of one package's goscript test run.
 interface PackageResult {
