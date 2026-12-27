@@ -21,10 +21,13 @@ type Lease struct {
 	le *logrus.Entry
 	// expiry is the initial committed lease deadline.
 	expiry time.Time
-	// duration is the extension requested every duration/3.
+	// duration is the extension each renewal requests.
 	duration time.Duration
 	// renew commits a new expiry under the granted claim and honors cancellation.
 	renew func(context.Context, time.Time) error
+	// nextRenewal returns the renewal time that follows now, at most duration/3
+	// later.
+	nextRenewal func(now time.Time) time.Time
 	// deadline is when the last committed lease fences the operation.
 	deadline atomic.Pointer[time.Time]
 }
@@ -32,8 +35,21 @@ type Lease struct {
 // NewLease constructs a lease for one granted claim with duration greater than
 // ClaimClockSkew. renew must honor cancellation and report success only after the
 // new expiry commits. Construction and Execute require an already granted claim.
+// The lease renews every duration/3.
 func NewLease(le *logrus.Entry, expiry time.Time, duration time.Duration, renew func(context.Context, time.Time) error) *Lease {
-	return &Lease{le: le, expiry: expiry, duration: duration, renew: renew}
+	return newCadenceLease(le, expiry, duration, renew, func(now time.Time) time.Time { return now.Add(duration / 3) })
+}
+
+// newCadenceLease constructs a lease as NewLease does that renews at the times
+// nextRenewal returns, each at most duration/3 after now.
+func newCadenceLease(
+	le *logrus.Entry,
+	expiry time.Time,
+	duration time.Duration,
+	renew func(context.Context, time.Time) error,
+	nextRenewal func(now time.Time) time.Time,
+) *Lease {
+	return &Lease{le: le, expiry: expiry, duration: duration, renew: renew, nextRenewal: nextRenewal}
 }
 
 // Execute runs and drains operation under the committed lease. A failed or
@@ -97,7 +113,13 @@ func (l *Lease) fenceAtDeadline(ctx context.Context, cancel context.CancelFunc) 
 // renewUntilCanceled moves the fence only after a committed extension. A lease
 // that reached its fence is not renewed, since a peer may be reclaiming it.
 func (l *Lease) renewUntilCanceled(ctx context.Context, cancel context.CancelFunc) {
+	// Renew a third into the committed lease, or earlier on the lease's cadence.
 	next := l.expiry.Add(-l.duration * 2 / 3)
+	if first := l.nextRenewal(time.Now()); first.Before(next) {
+		next = first
+	}
+
+	// Renew until the operation ends or the lease is lost.
 	for waitDeadline(ctx, next) {
 		// Give up a lease that lapsed before this extension, as after a sleep.
 		if l.fenced() {
@@ -121,6 +143,6 @@ func (l *Lease) renewUntilCanceled(ctx context.Context, cancel context.CancelFun
 		}
 
 		// Request the next extension while the committed fence remains armed.
-		next = time.Now().Add(l.duration / 3)
+		next = l.nextRenewal(time.Now())
 	}
 }

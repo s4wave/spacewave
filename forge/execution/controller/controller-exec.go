@@ -26,11 +26,17 @@ const targetWorldInput = "world"
 // run ends on its own, it wakes the control loop to reclaim an Execution the run
 // left unsettled: losing the lease writes nothing the World watch would report.
 func (c *Controller) executeWithConfig(rctx context.Context, execConf *ExecConfig) error {
-	// Renew the granted claim through its existing World operation.
+	// Renew the granted claim together with the Worker's other claims.
+	worker, releaseWorker := c.acquireClaimWorker()
+	defer releaseWorker()
 	claim := execConf.GetExecution().GetClaim()
-	lease := NewLease(c.le, claim.GetLeaseExpiresAt().AsTime(), c.claimLease, func(ctx context.Context, expiry time.Time) error {
-		return c.applyClaimTx(ctx, execution_transaction.NewTxRenewClaim(claim, expiry), c.peerID)
-	})
+	renew := func(ctx context.Context, expiry time.Time) error {
+		return worker.renew(ctx, c.conf.GetObjectKey(), claim, expiry, c.peerID)
+	}
+	nextRenewal := func(now time.Time) time.Time { return worker.nextRenewal(now, c.claimLease) }
+	lease := newCadenceLease(c.le, claim.GetLeaseExpiresAt().AsTime(), c.claimLease, renew, nextRenewal)
+
+	// Run the target until it settles or its lease ends.
 	err := lease.Execute(rctx, func(ctx context.Context) error {
 		return c.executeClaimed(ctx, execConf)
 	})

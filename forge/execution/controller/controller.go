@@ -48,6 +48,9 @@ type Controller struct {
 	uniqueID string
 	// claimID identifies this controller instance across Execute retries.
 	claimID string
+	// claimWorkers shares claim renewals and reclaim slots with the other
+	// Execution controllers of the Worker.
+	claimWorkers *claimWorkers
 	// claimLease is how long this controller's claim stays live between renewals.
 	claimLease time.Duration
 	// peerID is the parsed peer ID.
@@ -73,12 +76,23 @@ type Controller struct {
 	cancel context.CancelFunc
 }
 
-// NewController constructs a new Execution controller.
+// NewController constructs a new Execution controller that renews its claim by
+// itself. Controllers built by one Factory renew their claims together.
 // Note: exec.controller instances will be run on the given bus.
 func NewController(
 	le *logrus.Entry,
 	bus bus.Bus,
 	conf *Config,
+) *Controller {
+	return newController(le, bus, conf, newClaimWorkers(bus))
+}
+
+// newController constructs a new Execution controller that shares workers.
+func newController(
+	le *logrus.Entry,
+	bus bus.Bus,
+	conf *Config,
+	workers *claimWorkers,
 ) *Controller {
 	// Derive the peer and durable claim identity for this Execution controller.
 	peerID, _ := conf.ParsePeerID()
@@ -97,13 +111,14 @@ func NewController(
 
 	// Connect the Execution controller to its World state and cancellation signal.
 	c := &Controller{
-		le:         le,
-		bus:        bus,
-		conf:       conf,
-		uniqueID:   uniqueID,
-		peerID:     peerID,
-		claimID:    claimID,
-		claimLease: claimLease,
+		le:           le,
+		bus:          bus,
+		conf:         conf,
+		uniqueID:     uniqueID,
+		peerID:       peerID,
+		claimID:      claimID,
+		claimWorkers: workers,
+		claimLease:   claimLease,
 	}
 	c.cancelCtx, c.cancel = context.WithCancel(context.Background())
 	c.busEngine = world.NewBusEngine(nil, bus, conf.GetEngineId())

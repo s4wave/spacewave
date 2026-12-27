@@ -20,7 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// leaseLossClaimLease renews 3s after a grant and fences 4s after it.
+// leaseLossClaimLease renews within 3s of a grant and fences 4s after it.
 const leaseLossClaimLease = 9 * time.Second
 
 // leaseLossFixture is a World with one Execution whose target is a

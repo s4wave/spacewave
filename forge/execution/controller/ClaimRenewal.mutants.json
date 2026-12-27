@@ -1,0 +1,32 @@
+[
+  {
+    "name": "lease trusts a renewal before it commits",
+    "replace": [
+      [
+        "Answer(e) == /\\ e \\in batch /\\ committed",
+        "Answer(e) == /\\ e \\in batch"
+      ]
+    ],
+    "expect": "FenceCommitted"
+  },
+  {
+    "name": "a run outlives its fence",
+    "replace": [
+      [
+        "\\A e \\in Execs : run[e] => clock < fence[e]",
+        "TRUE"
+      ]
+    ],
+    "expect": "NoOverlap"
+  },
+  {
+    "name": "reclaims ignore their slots",
+    "replace": [
+      [
+        "/\\ Cardinality(slots) < Slots /\\ slots'",
+        "/\\ slots'"
+      ]
+    ],
+    "expect": "Bounded"
+  }
+]

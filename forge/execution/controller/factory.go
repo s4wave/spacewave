@@ -8,8 +8,13 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// NewFactory builds the controller factory.
+// NewFactory builds the controller factory. Its controllers share the claim
+// renewals and reclaim slots of each Worker.
 func NewFactory(b bus.Bus) controller.Factory {
+	// Share one set of claimWorkers between the factory's controllers.
+	workers := newClaimWorkers(b)
+
+	// Construct each controller from its config.
 	return bus.NewBusFactory(
 		b,
 		ConfigID,
@@ -18,11 +23,7 @@ func NewFactory(b bus.Bus) controller.Factory {
 			return &Config{}
 		},
 		func(le *logrus.Entry, b bus.Bus, cc *Config) (controller.Controller, error) {
-			return NewController(
-				le,
-				b,
-				cc,
-			), nil
+			return newController(le, b, cc, workers), nil
 		},
 	)
 }

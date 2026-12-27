@@ -180,6 +180,12 @@ func testPeerReclaimsExecutionAfterWorkerDies(t *testing.T) {
 		t.Fatalf("reclaimed epoch/peer = %d/%s", finalState.GetClaim().GetEpoch(), finalState.GetPeerId())
 	}
 
+	// Require the reclaim to follow the dead claim's own expiry within its spread.
+	reclaimed := finalState.GetClaim().GetLeaseExpiresAt().AsTime().Add(-forge_execution.DefaultClaimLease)
+	if late := reclaimed.Sub(deadClaim.GetLeaseExpiresAt().AsTime()); late < 0 || late > forge_execution.ClaimClockSkew {
+		t.Fatalf("reclaimed %s after the dead claim expired", late)
+	}
+
 	// Require the surviving Worker's placement and sole Worker graph edge.
 	wantPlacement := &forge_worker.Placement{WorkerObjectKey: "workers/reclaimer", PeerId: secondPeer.String()}
 	if !finalState.GetPlacement().EqualVT(wantPlacement) {

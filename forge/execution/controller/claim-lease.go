@@ -33,14 +33,40 @@ func compareReclaimableClaim(a, b *reclaimableClaim) bool {
 // reclaims the Execution. A renewal or a competing reclaim changes the observed
 // claim, which restarts the routine with the new state.
 func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableClaim) error {
-	// Wait for the known lease deadline. The watch replaces renewed claims.
-	if !waitDeadline(ctx, rc.claim.GetLeaseExpiresAt().AsTime()) {
+	// Wait for the known lease deadline and this controller's delay after it. The
+	// watch replaces renewed claims.
+	delay := reclaimDelay(c.claimID, c.conf.GetObjectKey(), rc.claim.GetEpoch(), c.claimLease)
+	if !waitDeadline(ctx, rc.claim.GetLeaseExpiresAt().AsTime().Add(delay)) {
 		return context.Canceled
 	}
-	now := time.Now()
+
+	// Wait for one of the Worker's reclaim slots. A claim that changes meanwhile
+	// cancels ctx, so a reclaim it made needless leaves the queue.
+	worker, releaseWorker := c.acquireClaimWorker()
+	defer releaseWorker()
+	releaseReclaim, err := worker.admitReclaim(ctx)
+	if err != nil {
+		return context.Canceled
+	}
+	defer releaseReclaim()
+
+	// Leave a claim that already changed without queuing for the World's writer.
+	// The watch reports the change.
+	current, err := world.LookupObjectBody[forge_execution.Execution](ctx, c.ws, c.conf.GetObjectKey())
+	if errors.Is(err, world.ErrObjectNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current.IsComplete() || !current.GetClaim().EqualVT(rc.claim) {
+		c.le.Debug("execution claim changed before reclaim")
+		return nil
+	}
 
 	// Replace the expired claim. The epoch advances once, so a late write from the
 	// previous holder and a competing reclaim are both rejected.
+	now := time.Now()
 	c.le.
 		WithField("claim-id", rc.claim.GetClaimId()).
 		WithField("claim-epoch", rc.claim.GetEpoch()).
@@ -63,7 +89,7 @@ func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableCla
 	)
 
 	// Let the World transaction decide whether custody still needs transfer.
-	_, _, err := c.ws.ApplyWorldOp(ctx, txd, rc.peerID)
+	_, _, err = c.ws.ApplyWorldOp(ctx, txd, rc.peerID)
 	var liveErr *execution_transaction.ClaimLiveError
 	if execution_transaction.IsClaimFenced(err) || errors.As(err, &liveErr) {
 		// Another controller renewed or reclaimed first. The watch reports the
@@ -74,16 +100,12 @@ func (c *Controller) reclaimExpiredClaim(ctx context.Context, rc *reclaimableCla
 	return err
 }
 
-// applyClaimTx applies a claim transaction to the Execution object.
-func (c *Controller) applyClaimTx(ctx context.Context, txd *execution_transaction.Tx, sender peer.ID) error {
-	// Look up the Execution object.
-	obj, err := world.MustGetObject(ctx, c.ws, c.conf.GetObjectKey())
-	if err != nil {
-		return err
-	}
-	defer world.ReleaseObjectState(obj)
-
-	// Apply the transaction as the sender.
-	_, _, err = obj.ApplyObjectOp(ctx, txd, sender)
-	return err
+// acquireClaimWorker references the claimWorker this controller shares with the
+// other Execution controllers of its Worker.
+func (c *Controller) acquireClaimWorker() (*claimWorker, func()) {
+	return c.claimWorkers.acquire(c.le, claimWorkerKey{
+		engineID:        c.conf.GetEngineId(),
+		workerObjectKey: c.conf.GetWorkerObjectKey(),
+		peerID:          c.conf.GetPeerId(),
+	})
 }
