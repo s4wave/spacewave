@@ -104,9 +104,7 @@ describe('space details panel browser render', () => {
       .toBeInTheDocument()
     // Without an objects list Members is the opening lens, so its empty state
     // renders inline and the Settings lens stays unmounted.
-    await expect
-      .element(page.getByText('No users added yet'))
-      .toBeInTheDocument()
+    await expect.element(page.getByText('No members yet')).toBeInTheDocument()
     expect(page.getByText('Space settings').query()).toBeNull()
 
     // The bg-background-primary token must resolve to a real color, proving the

@@ -109,7 +109,7 @@ describe('SpaceMembersPanel', () => {
     expect(screen.getByText('via invite-1')).toBeDefined()
   })
 
-  it('shows an explicit empty pending state when invites exist without requests', () => {
+  it('leaves the join requests out while none waits', () => {
     renderPanel({
       invites: [
         {
@@ -122,10 +122,8 @@ describe('SpaceMembersPanel', () => {
       mailboxEntries: [],
     })
 
-    expect(screen.getByText('Pending Requests')).toBeDefined()
-    expect(screen.getByTestId('pending-request-empty').textContent).toBe(
-      'No pending requests yet',
-    )
+    expect(screen.getByText('Invites')).toBeDefined()
+    expect(screen.queryByText('Requests to join')).toBeNull()
   })
 
   it('lets a voter ask the group to remove a member', async () => {

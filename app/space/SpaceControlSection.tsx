@@ -23,7 +23,6 @@ import {
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
 import {
-  SettingsBlock,
   SettingsCard,
   SettingsChoice,
   SettingsChoices,
@@ -103,28 +102,29 @@ export function SpaceControlSection() {
             onSelect={() => void choose(SpaceControl.SpaceControl_OWNER)}
             disabled={!canSet || !group}
             label="The owner"
-            description="The owner changes members and settings."
+            description="An owner can change members and settings alone."
           />
           <SettingsChoice
             selected={group}
             onSelect={() => setConfirmGroup(true)}
             disabled={!canSet || group}
             label="The group"
-            description="No one changes members or settings alone, including the owner."
+            description="Members vote on member and settings changes."
           />
         </SettingsChoices>
-        <SettingsBlock>
-          <div className="space-y-2">
+        {/* The status row leaves the card while none of its lines apply. */}
+        <div className="space-y-2 px-3.5 py-3 empty:hidden">
+          {group && (
             <p className="text-foreground-alt text-xs leading-relaxed">
-              {controlStatus(spaceSharingState)}
+              {votesNeeded(spaceSharingState)}
             </p>
-            {showDetails && (
-              <p className="text-foreground-alt/60 text-xs leading-relaxed">
-                {technicalDetails(spaceSharingState)}
-              </p>
-            )}
-          </div>
-        </SettingsBlock>
+          )}
+          {showDetails && (
+            <p className="text-foreground-alt/60 text-xs leading-relaxed">
+              {technicalDetails(spaceSharingState)}
+            </p>
+          )}
+        </div>
       </SettingsCard>
       {group && changes.length !== 0 && (
         <GroupChanges
@@ -234,10 +234,8 @@ function technicalDetails(state: SpaceSharingState): string {
   return `Group control: voters decide each control record and checkpoint in rounds. A decision needs precommits from more than two thirds of the voting weight, ${state.quorumWeight ?? 0n} of ${state.totalWeight ?? 0n}. Each member's first writing device votes.`
 }
 
-// controlStatus says what a change needs now.
-function controlStatus(state: SpaceSharingState): string {
-  if (state.control !== SpaceControl.SpaceControl_GROUP)
-    return 'An owner can change members and settings at any time.'
+// votesNeeded says how many votes a change needs under group control.
+function votesNeeded(state: SpaceSharingState): string {
   const quorum = state.quorumWeight ?? 0n
   const total = state.totalWeight ?? 0n
   const needs =

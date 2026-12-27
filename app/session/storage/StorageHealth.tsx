@@ -20,7 +20,7 @@ import {
   type StorageHealthView,
   useStorageHealth,
 } from '@s4wave/app/session/storage/useStorageHealth.js'
-import { protectionLabel } from '@s4wave/app/system/format.js'
+import { formatBytes, protectionLabel } from '@s4wave/app/system/format.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
@@ -81,30 +81,30 @@ function BrowserSection({
       <SettingsCard>
         <HealthRow
           icon={<LuHardDrive />}
-          label="Browser usage estimate"
+          label="Storage used"
           value={formatOriginUsage(
             health.originUsageBytes,
             health.originQuotaBytes,
           )}
           detail={
             health.browserReadFailed
-              ? 'The browser did not provide this estimate.'
-              : 'Approximate, for all of this site. Not a measure of free disk space.'
+              ? 'The browser gave no estimate.'
+              : 'The browser estimates this for the whole site.'
           }
         />
         <HealthRow
           icon={<LuShieldCheck />}
           label="Automatic cleanup protection"
           value={protectionLabel(health.protectionState)}
-          detail="Makes the browser less likely to clear this copy. It is not a backup."
+          detail="The browser is less likely to clear protected data. This isn't a backup."
           tone={health.protectionState === 'protected' ? 'positive' : 'neutral'}
         />
         {mode === 'settings' && health.safariCleanupRisk && (
           <HealthRow
             icon={<LuTriangleAlert />}
-            label="Safari storage policy"
-            value="May clear after seven days"
-            detail="Safari may remove this site's data after seven days without a visit. An exported archive or another device keeps a copy."
+            label="Safari cleanup"
+            value="After seven days"
+            detail="Safari may clear this site if you stay away for seven days. Keep another copy."
             tone="warning"
             testId="safari-storage-risk"
           />
@@ -117,30 +117,27 @@ function BrowserSection({
 // DeviceStoreSection reports the local store's physical size.
 function DeviceStoreSection({ health }: { health: StorageHealthView }) {
   return (
-    <SettingsSection title="This device's store">
+    <SettingsSection title="This device">
       <SettingsCard>
         <HealthRow
           icon={<LuDatabase />}
-          label="Physical storage used"
+          label="Disk space used"
           value={
             health.providerLoading
-              ? 'Checking local store'
+              ? 'Checking'
               : health.providerSupported
-                ? `${formatBytes(health.providerBytes)} physical`
-                : 'Local store unavailable'
+                ? formatBytes(health.providerBytes)
+                : 'Unavailable'
           }
           detail={
             health.providerSupported
-              ? 'Disk space the local store occupies, across all Spaces.'
-              : 'The local store did not provide a reading.'
+              ? 'All Spaces on this device.'
+              : 'The local store gave no reading.'
           }
         >
           {health.providerSupported && (
             <TechnicalDetails>
-              <p>
-                {Number(health.blockCount).toLocaleString()} block entries.
-                Entries measure storage, not a complete backup.
-              </p>
+              <p>{Number(health.blockCount).toLocaleString()} block entries</p>
             </TechnicalDetails>
           )}
         </HealthRow>
@@ -152,17 +149,16 @@ function DeviceStoreSection({ health }: { health: StorageHealthView }) {
 // SyncSection reports the session's transfer activity.
 function SyncSection({ sync }: { sync: StorageHealthView['sync'] }) {
   return (
-    <SettingsSection title="Sync activity">
+    <SettingsSection title="Sync">
       <SettingsCard>
         <HealthRow
           icon={<LuRefreshCw />}
-          label="Transfer activity"
+          label="Transfers"
           value={transferActivityLabel(sync)}
           detail={transferActivityDetail(sync)}
           tone={sync.error ? 'warning' : 'neutral'}
         >
           <TechnicalDetails>
-            <p>{sync.detailLabel}</p>
             <p>Upload waiting: {sync.pendingUploadLabel}</p>
             <p>Download waiting: {sync.pendingDownloadLabel}</p>
           </TechnicalDetails>
@@ -189,6 +185,7 @@ function ProtectSection({
   return (
     <SettingsSection
       title="Protect your Spaces"
+      description="Setting up a copy doesn't prove that it's complete."
       action={
         onOpenRecovery && (
           <DashboardButton
@@ -217,31 +214,31 @@ function ProtectSection({
           title="Export a backup"
           detail={
             isDesktop
-              ? 'Open a Space and choose File > Export Space. Keep the archive outside this device.'
-              : 'Open a Space and choose File > Export Space. Keep the archive outside this browser.'
+              ? 'In a Space, choose File > Export Space. Keep the archive outside this device.'
+              : 'In a Space, choose File > Export Space. Keep the archive outside this browser.'
           }
         />
         <SolutionRow
           icon={<LuLink />}
           title="Link another device"
-          detail="Keep a second copy on another device. Linking alone does not verify that the copy can restore a Space."
+          detail="Keep a second copy on another device."
           action="Link device"
           onAction={onLinkDevice}
         />
         <SolutionRow
           icon={<LuCloud />}
           title="Set up Spacewave Cloud"
-          detail="Keep a copy in Spacewave Cloud. Setup alone does not verify a complete copy."
+          detail="Keep a copy in Spacewave Cloud."
           action="Cloud options"
           onAction={onUseCloud}
         />
         <SolutionRow
           icon={<LuHardDrive />}
-          title="Make room for future saves"
+          title="Make room after a failed save"
           detail={
             isDesktop
-              ? 'If a save fails, free disk space on this device, then retry.'
-              : 'If a save fails, remove unrelated downloads, apps, or site data, then retry. Do not clear Spacewave site data.'
+              ? 'Free disk space on this device, then retry.'
+              : 'Remove unrelated downloads, apps or site data, then retry. Do not clear Spacewave site data.'
           }
         />
       </SettingsCard>
@@ -270,8 +267,8 @@ function RecoveryStatus({ incident }: { incident: boolean }) {
         </h2>
         <p className="text-foreground-alt/70 mt-0.5 text-xs leading-relaxed">
           {incident
-            ? 'A save could not be written to storage. Free unrelated storage, then retry the save.'
-            : 'No failed save is reported. The actions below keep another copy of your Spaces.'}
+            ? 'Spacewave could not write a save. Free some storage, then retry the save.'
+            : 'Spacewave reports no failed saves.'}
         </p>
       </div>
     </div>
@@ -410,7 +407,7 @@ function transferActivityDetail(sync: StorageHealthView['sync']): string {
   }
   if (sync.loading) return 'Waiting for the transfer status.'
   if (sync.active) return sync.detailLabel
-  return 'No transfer is currently reported. This does not verify another copy.'
+  return "Idle doesn't mean that another copy exists."
 }
 
 function formatOriginUsage(usage: number | null, quota: number | null): string {
@@ -419,16 +416,4 @@ function formatOriginUsage(usage: number | null, quota: number | null): string {
   if (quota == null || quota <= 0) return `${formatBytes(usage)} used`
   const percent = Math.min(100, Math.round((usage / quota) * 100))
   return `${formatBytes(usage)} of ${formatBytes(quota)} (${percent}%)`
-}
-
-function formatBytes(bytes: bigint | number): string {
-  const value = typeof bytes === 'bigint' ? Number(bytes) : bytes
-  if (!Number.isFinite(value) || value <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(
-    Math.floor(Math.log(value) / Math.log(1024)),
-    units.length - 1,
-  )
-  const amount = value / 1024 ** index
-  return `${amount >= 10 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`
 }

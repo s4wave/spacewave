@@ -33,8 +33,8 @@ export function StorageBackendsSection() {
         title="Where new Spaces are stored"
         description={
           defaultName
-            ? `New Spaces go to ${defaultName}. Existing Spaces stay where they are.`
-            : "New Spaces go to the account's own storage."
+            ? `Spacewave stores new Spaces in ${defaultName}. Existing Spaces don't move.`
+            : "Spacewave stores new Spaces in the account's own storage."
         }
         action={
           <DashboardButton
@@ -50,8 +50,7 @@ export function StorageBackendsSection() {
           {backends.length === 0 ? (
             <p className="text-foreground-alt/60 px-3.5 py-3 text-xs leading-relaxed">
               Add an S3-compatible bucket, such as Amazon S3, Cloudflare R2, or
-              Backblaze B2, to keep new Spaces in storage you own. Existing
-              Spaces stay where they are.
+              Backblaze B2, to keep new Spaces in storage you own.
             </p>
           ) : (
             backends.map((info) => (

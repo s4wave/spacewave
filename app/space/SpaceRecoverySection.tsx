@@ -165,12 +165,12 @@ function recoverySummary(health: QuorumHealthState): RecoverySummary {
   if (handedOut) {
     return {
       title: 'Recovery is set up',
-      text: `Any ${health.sharesNeeded || 2} of the ${health.totalShares || 3} recovery shares take back control when members can't approve changes. They can't replace a lost device, so export a copy too.`,
+      text: `With any ${health.sharesNeeded || 2} of the ${health.totalShares || 3} recovery shares, you can take back control when members can't approve changes. They don't replace a lost device, so export a copy too.`,
     }
   }
   return {
     title: 'Recovery is not set up',
-    text: "Recovery shares take back control when members can't approve changes. They can't replace a lost device, so export a copy too.",
+    text: "With recovery shares, you can take back control when members can't approve changes. They don't replace a lost device, so export a copy too.",
   }
 }
 

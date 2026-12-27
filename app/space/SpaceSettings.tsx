@@ -58,7 +58,7 @@ export function SpaceSettings({
             {onExport && (
               <SettingsRow
                 title="Export Space"
-                description="Download a copy of everything in it."
+                description="Download a copy."
                 action={
                   <DashboardButton
                     variant="default"

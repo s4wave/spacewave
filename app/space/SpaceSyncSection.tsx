@@ -32,7 +32,6 @@ import {
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
 import {
-  SettingsBlock,
   SettingsCard,
   SettingsChoice,
   SettingsChoices,
@@ -126,43 +125,42 @@ export function SpaceSyncSection() {
           disabled={!canManage}
           onChoose={(next) => void choose(next)}
         />
-        <SettingsBlock>
-          <div className="space-y-2">
-            <SyncStatus
-              state={spaceSharingState}
-              sequencer={sequencer}
-              switching={switching}
-              unordered={health?.unorderedCount ?? 0}
+        {/* The status row leaves the card while none of its lines apply. */}
+        <div className="space-y-2 px-3.5 py-3 empty:hidden">
+          <SyncStatus
+            state={spaceSharingState}
+            sequencer={sequencer}
+            switching={switching}
+            unordered={health?.unorderedCount ?? 0}
+          />
+          <ConfigChangeStatus
+            change={health?.configChange}
+            showDetails={showDetails}
+            onRetry={retryConfigChange}
+          />
+          {canTakeOver && (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <DashboardButton
+                icon={<LuMonitor aria-hidden className="size-3.5" />}
+                onClick={() => setTakeOver(MAKE_MAIN)}
+              >
+                Make this the main device
+              </DashboardButton>
+              <DashboardButton
+                icon={<LuCircleAlert aria-hidden className="size-3.5" />}
+                onClick={() => setTakeOver(MAIN_LOST)}
+              >
+                The main device is lost
+              </DashboardButton>
+            </div>
+          )}
+          {showDetails && (
+            <TechnicalDetails
+              merged={merged}
+              peerId={spaceSharingState.sequencerPeerId}
             />
-            <ConfigChangeStatus
-              change={health?.configChange}
-              showDetails={showDetails}
-              onRetry={retryConfigChange}
-            />
-            {canTakeOver && (
-              <div className="flex min-w-0 flex-wrap gap-2">
-                <DashboardButton
-                  icon={<LuMonitor aria-hidden className="size-3.5" />}
-                  onClick={() => setTakeOver(MAKE_MAIN)}
-                >
-                  Make this the main device
-                </DashboardButton>
-                <DashboardButton
-                  icon={<LuCircleAlert aria-hidden className="size-3.5" />}
-                  onClick={() => setTakeOver(MAIN_LOST)}
-                >
-                  The main device is lost
-                </DashboardButton>
-              </div>
-            )}
-            {showDetails && (
-              <TechnicalDetails
-                merged={merged}
-                peerId={spaceSharingState.sequencerPeerId}
-              />
-            )}
-          </div>
-        </SettingsBlock>
+          )}
+        </div>
         <SyncPeerList
           state={spaceSharingState}
           peers={health ? (health.syncPeers ?? []) : undefined}
@@ -270,7 +268,7 @@ function SyncChoice({
         onSelect={() => onChoose(SpaceSequencer.SpaceSequencer_MERGE)}
         disabled={disabled || merged}
         label="Merge"
-        description="Everyone keeps working and edits combine."
+        description="Everyone edits at once, online or offline."
       />
       <SettingsChoice
         selected={!merged}
@@ -283,8 +281,8 @@ function SyncChoice({
   )
 }
 
-// SyncStatus says whose order the Space follows and how many edits wait for
-// it, or which way the Space is switching to while a change is pending.
+// SyncStatus says what the selected choice leaves open and how many edits wait
+// for their place in the order, or which way the Space is switching to while a change is pending.
 function SyncStatus({
   state,
   sequencer,
@@ -297,6 +295,7 @@ function SyncStatus({
   unordered: number
 }) {
   const merged = sequencer === SpaceSequencer.SpaceSequencer_MERGE
+  const status = sequencerStatus(state, sequencer)
   if (switching) {
     return (
       <p className="text-foreground-alt text-xs" role="status">
@@ -306,9 +305,7 @@ function SyncStatus({
   }
   return (
     <>
-      <p className="text-foreground-alt text-xs">
-        {sequencerStatus(state, sequencer)}
-      </p>
+      {status && <p className="text-foreground-alt text-xs">{status}</p>}
       {!merged && unordered > 0 && (
         <p className="text-warning text-xs">
           {unordered === 1
@@ -386,30 +383,32 @@ function TakeOverDialog({
 function oneOrderDescription(who: SpaceSequencer | undefined): string {
   switch (who) {
     case SpaceSequencer.SpaceSequencer_PROVIDER:
-      return 'Edits take turns through Spacewave Cloud.'
+      return 'Spacewave Cloud puts every edit in order.'
     case SpaceSequencer.SpaceSequencer_THIS_DEVICE:
-      return 'Edits take turns through this device.'
+      return 'This device puts every edit in order.'
     case SpaceSequencer.SpaceSequencer_OTHER_DEVICE:
-      return 'Edits take turns through the main device.'
+      return 'The main device puts every edit in order.'
     default:
-      return 'Edits take turns through one place.'
+      return 'One device puts every edit in order.'
   }
 }
 
-// sequencerStatus says whose order the Space follows.
+// sequencerStatus says what the selected choice leaves open: which device is
+// the main one, or what makes an edit final. It is empty when the choice
+// already says it all.
 function sequencerStatus(
   state: SpaceSharingState,
   sequencer: SpaceSequencer,
 ): string {
   switch (sequencer) {
     case SpaceSequencer.SpaceSequencer_PROVIDER:
-      return 'Spacewave Cloud puts every edit in order.'
+      return ''
     case SpaceSequencer.SpaceSequencer_THIS_DEVICE:
-      return 'This device puts every edit in order. Keep it online so edits become final.'
+      return 'Keep this device online so edits become final.'
     case SpaceSequencer.SpaceSequencer_OTHER_DEVICE:
-      return `${deviceName(state, state.sequencerPeerId ?? '', 'The main device')} puts every edit in order.`
+      return `${deviceName(state, state.sequencerPeerId ?? '', 'The main device')} is the main device.`
     default:
-      return 'Edits become final once every device has them.'
+      return 'An edit is final once every device has it.'
   }
 }
 

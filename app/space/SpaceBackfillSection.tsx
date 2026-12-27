@@ -62,14 +62,14 @@ export function SpaceBackfillSection() {
             onSelect={() => backfill && void choose(false)}
             disabled={pending || !known}
             label="On demand"
-            description="Download items when you open them, and keep what you open or edit."
+            description="This device keeps only what you open or edit."
           />
           <SettingsChoice
             selected={backfill}
             onSelect={() => !backfill && void choose(true)}
             disabled={pending || !known}
             label="Whole Space"
-            description="Download everything in the background, so the whole Space is available offline."
+            description="This device downloads everything, so you can open all of it offline."
           />
         </SettingsChoices>
       </SettingsCard>

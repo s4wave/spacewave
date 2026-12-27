@@ -330,28 +330,19 @@ function PendingRequestsSection({
   return (
     <div className={cn(bordered && 'border-foreground/6 mt-2 border-t pt-2')}>
       <div className="text-foreground-alt/60 micro-text mb-1 font-medium tracking-wider uppercase">
-        Pending Requests
+        Requests to join
       </div>
-      {entries.length > 0 ? (
-        <div className="space-y-1">
-          {entries.map((entry) => (
-            <PendingRequestRow
-              key={String(entry.id)}
-              entry={entry}
-              processing={processingEntry === entry.id}
-              onAccept={() => onProcess(entry.id ?? BigInt(0), true)}
-              onReject={() => onProcess(entry.id ?? BigInt(0), false)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div
-          className="text-foreground-alt/60 px-1 py-0.5 text-xs"
-          data-testid="pending-request-empty"
-        >
-          No pending requests yet
-        </div>
-      )}
+      <div className="space-y-1">
+        {entries.map((entry) => (
+          <PendingRequestRow
+            key={String(entry.id)}
+            entry={entry}
+            processing={processingEntry === entry.id}
+            onAccept={() => onProcess(entry.id ?? BigInt(0), true)}
+            onReject={() => onProcess(entry.id ?? BigInt(0), false)}
+          />
+        ))}
+      </div>
     </div>
   )
 }
@@ -443,20 +434,19 @@ export function SpaceMembersPanelView({
     participantInfo.length === 0 &&
     invites.length === 0 &&
     mailboxEntries.length === 0
-  const showPendingRequests = mailboxEntries.length > 0 || invites.length > 0
 
   return (
     <InfoCard compact={compact}>
       {!spaceSharingState && (
         <div className="p-1">
-          <LoadingInline label="Loading sharing state" tone="muted" size="sm" />
+          <LoadingInline label="Loading members" tone="muted" size="sm" />
         </div>
       )}
 
       {empty && (
         <div className="text-foreground-alt/60 flex items-center gap-2 p-1 text-xs">
           <LuUsers className="size-3.5 shrink-0" />
-          <span>No users added yet</span>
+          <span>No members yet</span>
         </div>
       )}
 
@@ -496,7 +486,7 @@ export function SpaceMembersPanelView({
         />
       )}
 
-      {showPendingRequests && (
+      {mailboxEntries.length > 0 && (
         <PendingRequestsSection
           entries={mailboxEntries}
           bordered={participantInfo.length > 0 || invites.length > 0}

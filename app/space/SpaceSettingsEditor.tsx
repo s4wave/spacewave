@@ -65,9 +65,6 @@ export function SpaceSettingsEditor({ canEdit }: SpaceSettingsEditorProps) {
           <h3 className="text-foreground text-xs font-medium select-none">
             Default view
           </h3>
-          <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
-            The object this Space opens to.
-          </p>
           <div className="mt-2">
             {canEdit ? (
               <ObjectKeySelector

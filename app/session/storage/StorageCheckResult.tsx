@@ -23,8 +23,8 @@ export function StorageCheckResult({
         role="status"
       >
         <LuCircleCheck className="size-3.5 shrink-0" aria-hidden="true" />
-        Connected. A test object was written, read, and deleted.
-        <span className="text-foreground-alt/70">Holds {check.usage}.</span>
+        Connected
+        <span className="text-foreground-alt/70">{check.usage}</span>
       </p>
     )
   }

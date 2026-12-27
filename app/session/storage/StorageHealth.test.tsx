@@ -62,11 +62,9 @@ describe('StorageHealth', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
-    expect(
-      screen.getByRole('heading', { name: "This device's store" }),
-    ).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Sync activity' })).toBeTruthy()
-    expect(screen.getByText('16 MB physical')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'This device' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Sync' })).toBeTruthy()
+    expect(screen.getByText('16 MiB')).toBeTruthy()
     expect(screen.getByText('Automatic cleanup protection')).toBeTruthy()
     fireEvent.click(screen.getByText('Storage recovery'))
     fireEvent.click(screen.getByText('Request protection'))
@@ -162,9 +160,7 @@ describe('StorageHealth', () => {
     ).toBeNull()
     expect(screen.getByText(/outside this device\./)).toBeTruthy()
     expect(screen.queryByText(/outside this browser\./)).toBeNull()
-    expect(
-      screen.getByRole('heading', { name: "This device's store" }),
-    ).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'This device' })).toBeTruthy()
   })
   it('uses failure copy only when the route carries a storage incident', () => {
     mockUseStorageHealth.mockReturnValue(healthView)

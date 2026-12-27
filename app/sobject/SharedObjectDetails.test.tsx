@@ -215,7 +215,7 @@ describe('SharedObjectDetails', () => {
       renderWithContext(<SharedObjectDetails />)
       expect(screen.queryByRole('tab', { name: 'Objects' })).toBeNull()
       expect(screen.getByRole('heading', { name: 'Members' })).toBeDefined()
-      expect(screen.getByText('No users added yet')).toBeDefined()
+      expect(screen.getByText('No members yet')).toBeDefined()
     })
 
     it('opens on Objects with the browser alone, without a second title', () => {

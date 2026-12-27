@@ -149,7 +149,7 @@ describe('SpaceSyncSection', () => {
     })
 
     expect(
-      screen.getByText('Edits take turns through Spacewave Cloud.'),
+      screen.getByText('Spacewave Cloud puts every edit in order.'),
     ).toBeDefined()
     fireEvent.click(screen.getByRole('radio', { name: /One order/ }))
     expect(h.setSpaceSequencer).toHaveBeenCalledWith(
@@ -249,9 +249,7 @@ describe('SpaceSyncSection', () => {
       ],
     })
 
-    expect(
-      screen.getByText("alice's device puts every edit in order."),
-    ).toBeDefined()
+    expect(screen.getByText("alice's device is the main device.")).toBeDefined()
     expect(
       screen.getByText('3 edits are waiting to be put in order.'),
     ).toBeDefined()
