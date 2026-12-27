@@ -137,15 +137,15 @@ var payloadRefsGolden = map[string]struct {
 // carries, and that what its GetPayloadRefs returns changes only together with
 // its PayloadRefsVersion.
 func TestPayloadRefsGolden(t *testing.T) {
-	ids := make([]string, 0, len(schema))
-	for id := range schema {
+	ids := make([]string, 0, len(registry.types))
+	for id := range registry.types {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 
 	var payloadIDs []string
 	for _, id := range ids {
-		if _, ok := schema[id]().(world.PayloadOperation); ok {
+		if _, ok := registry.types[id]().(world.PayloadOperation); ok {
 			payloadIDs = append(payloadIDs, id)
 		}
 	}

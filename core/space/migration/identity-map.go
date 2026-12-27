@@ -10,12 +10,18 @@ import (
 
 // IdentityMap contains deterministic mappings for all Space-local identities.
 type IdentityMap struct {
-	SpaceIDs            map[string]string
-	BlockStoreIDs       map[string]string
-	ObjectKeys          map[string]string
+	// SpaceIDs maps source Space IDs to destination Space IDs.
+	SpaceIDs map[string]string
+	// BlockStoreIDs maps source block-store identities to destination ones.
+	BlockStoreIDs map[string]string
+	// ObjectKeys maps source object keys to destination object keys.
+	ObjectKeys map[string]string
+	// NestedSharedObjects maps nested SharedObject IDs to destination IDs.
 	NestedSharedObjects map[string]string
-	CanvasNodes         map[string]string
-	GraphIRIs           map[string]string
+	// CanvasNodes maps Canvas node IDs to destination node IDs.
+	CanvasNodes map[string]string
+	// GraphIRIs maps Space-local graph IRIs to destination graph IRIs.
+	GraphIRIs map[string]string
 }
 
 // NewIdentityMap constructs an empty identity map.

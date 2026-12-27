@@ -29,27 +29,27 @@ import (
 // Options stands in for what a stopped volume cannot reach offline, and
 // selects what more the run measures.
 type Options struct {
-	// dropLegacySpans releases obsolete replay-span roots instead of walking them.
+	// DropLegacySpans releases obsolete replay-span roots instead of walking them.
 	DropLegacySpans bool
-	// frontRoots also walks the stored lists from every named root, as
+	// FrontRoots also walks the stored lists from every named root, as
 	// refRepair.measureFront describes.
 	FrontRoots bool
-	// frontOut names the file for the front listing, empty to omit it.
+	// FrontOut names the file for the front listing, empty to omit it.
 	FrontOut string
-	// lacksOut names the file for reached refs no read resolves.
+	// LacksOut names the file for reached refs no read resolves.
 	LacksOut string
-	// scanUntyped makes the walk scan, as refRepair.scanUntyped describes.
+	// ScanUntyped makes the walk scan, as refRepair.scanUntyped describes.
 	ScanUntyped bool
-	// scanVerify verifies scanned lists, as refRepair.visitScanned describes.
+	// ScanVerify verifies scanned lists, as refRepair.visitScanned describes.
 	ScanVerify bool
-	// peer reads the blocks the volume lacks, as the serve reads them from
+	// Peer reads the blocks the volume lacks, as the serve reads them from
 	// the Space's peers. Nil reads the volume alone.
 	Peer block.StoreOps
-	// peerPath names the directory or stopped Volume supplying missing blocks.
+	// PeerPath names the directory or stopped Volume supplying missing blocks.
 	PeerPath string
-	// peerOut names the listing of refs served by the peer.
+	// PeerOut names the listing of refs served by the peer.
 	PeerOut string
-	// histogram counts the walked blocks by type and size when set. The walk
+	// Histogram counts the walked blocks by type and size when set. The walk
 	// then reads every block's bytes, leaves included. The root blocks the
 	// Space's bucket names, read before the walk, are not counted.
 	Histogram *refwalk.Histogram
@@ -361,14 +361,6 @@ func HistogramFields(h *refwalk.Histogram) [][2]string {
 		fields = append(fields, [2]string{name, b.String()})
 	}
 	return fields
-}
-
-// SpaceReplayCursor is the saved replay of one Space.
-type SpaceReplayCursor struct {
-	// spaceID is the SharedObject the cursor replays.
-	SpaceID string
-	// cursor is the decoded replay.
-	Cursor *space_world.ReplayCursor
 }
 
 // ReadReplayCursors reads the replay cursors the account object stores in db

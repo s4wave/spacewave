@@ -18,8 +18,11 @@ import (
 // controller to inspect storage ownership and issue handover invites.
 type replicaSharedObject interface {
 	sobject.SharedObject
+	// GetPeerID returns this device's peer ID.
 	GetPeerID() peer.ID
+	// GetPrivKey returns the key that signs this device's operations.
 	GetPrivKey() crypto.PrivKey
+	// CreateSOInviteOp builds the invite op that hands ownership to providerID.
 	CreateSOInviteOp(ctx context.Context, ownerPrivKey crypto.PrivKey, providerID string, invite *sobject.SOInvite) (*sobject.SOInviteMessage, error)
 }
 

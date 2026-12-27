@@ -19,17 +19,18 @@ import (
 // against the types on the blocks the walk decodes. Its second half compares
 // the scan with the stored lists of the blocks the walk has no type for.
 type ScanResult struct {
-	// on reports that the walk scanned.
+	// On reports that the walk scanned.
 	On bool
-	// typed is the number of blocks decoded by type and scanned alongside
+	// Typed is the number of blocks decoded by type and scanned alongside
 	// that decoding, and typedRefs the number of refs their types
 	// declare.
 	Typed, typedRefs uint64
 	// missed counts the typed blocks holding a ref the scan did not find, by
-	// type, and missedRefs those refs.
-	missed     map[string]Front
+	// type.
+	missed map[string]Front
+	// MissedRefs counts the refs of the typed blocks the scan did not find.
 	MissedRefs uint64
-	// extra is the number of hashes the scan found in typed blocks outside
+	// Extra is the number of hashes the scan found in typed blocks outside
 	// their typed refs, and extraStored those referencing a stored block, by
 	// the block's type and the hash's field.
 	Extra       uint64
@@ -39,21 +40,21 @@ type ScanResult struct {
 	// blocks counts the untyped blocks the scan read, by why the walk has
 	// no type for the ref it reached them from.
 	blocks map[string]uint64
-	// only is the number of blocks read by scanning and under no type.
+	// Only is the number of blocks read by scanning and under no type.
 	Only uint64
 	// absent is the number of scanned refs no read resolves.
 	absent uint64
 	// undecodable counts the blocks their holder's transform does not decode.
 	undecodable Front
-	// opaque is the number of scanned blocks whose bytes are not a message.
+	// Opaque is the number of scanned blocks whose bytes are not a message.
 	Opaque uint64
-	// opaqueListed counts scanned blocks whose bytes are not a message and
+	// OpaqueListed counts scanned blocks whose bytes are not a message and
 	// whose stored list names at least one child.
 	OpaqueListed Front
 	// opaqueUnauthenticated counts scanned blocks whose bytes are not a
 	// message and whose transform does not authenticate them.
 	opaqueUnauthenticated Front
-	// opaqueUnlisted counts scanned blocks whose bytes are not a message
+	// OpaqueUnlisted counts scanned blocks whose bytes are not a message
 	// and that have no stored list.
 	OpaqueUnlisted Front
 	// messageUnauthenticated counts scanned messages whose transform does
@@ -84,9 +85,9 @@ type ScanResult struct {
 	// strangerRefs counts those hashes by why the walk had no type and
 	// the hash's field, with the first block that holds one.
 	strangerRefs map[string]Front
-	// failed holds the scanned refs the scan could not verify, with why.
+	// Failed holds each scanned ref the scan could not verify, with its cause.
 	Failed map[string]string
-	// front counts the front's entries by what a walk whose scan verified
+	// Front counts the front's entries by what a walk whose scan verified
 	// would do with each, as scanFate describes.
 	Front map[string]uint64
 	// weak holds each known block that bytes name outside a list, by ref,
@@ -382,10 +383,14 @@ func (r *refRepair) visitScanned(ctx context.Context, rd refwalk.Visit) error {
 		s.shortRefs[where] = at
 		s.noteWeak(child, where)
 		switch source {
+		case scanBlockBytes:
+			// A block whose bytes the Volume has is already known to it.
 		case scanBlockList:
 			s.KnownByList.add(child)
 		case scanBlockPeer:
 			s.knownByPeer.add(child)
+		case scanBlockUnknown:
+			// The unknown source returned above, before this switch.
 		}
 		return true, nil
 	})

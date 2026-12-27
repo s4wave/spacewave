@@ -88,9 +88,6 @@ type BackupEngine interface {
 	ReleaseBackup(ctx context.Context, id string) error
 }
 
-// _ is a type assertion
-var _ BackupEngine = ((*Engine)(nil))
-
 // backupLocalStoreID is the local state store the caller of
 // AccessBackupStateStore owns.
 const backupLocalStoreID = "world-backup-state"
@@ -299,3 +296,6 @@ func (e *Engine) readBackupRoots(ctx context.Context) ([]*block.BlockRef, error)
 	}
 	return dedupRefs(roots), nil
 }
+
+// _ is a type assertion
+var _ BackupEngine = ((*Engine)(nil))

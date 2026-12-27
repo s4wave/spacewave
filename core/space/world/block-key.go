@@ -262,11 +262,54 @@ func (s *spaceAdmission) rekeys(prev *InnerState, op *sobject.OrderedOperation) 
 func (a *Adapter) installBlockKeyLocked(state *InnerState) {
 	conf := state.GetHeadRef().GetTransformConf()
 	a.blockKeys.headEpoch = blockKeyEpoch(conf, a.blockKeys.spaceID)
+
+	// Index the transforms the run already serves, so each derived one is
+	// recorded once without scanning the served slice per transform.
+	served := newTransformIndex(a.blockKeys.served)
 	for _, conf := range derivedTransforms(state.GetHeadRef()) {
-		if !slices.ContainsFunc(a.blockKeys.served, conf.EqualVT) {
-			a.blockKeys.served = append(a.blockKeys.served, conf)
+		if served.has(conf) {
+			continue
 		}
+		served.add(conf)
+		a.blockKeys.served = append(a.blockKeys.served, conf)
 	}
+}
+
+// transformIndex buckets transform configs by their encoding, so a membership
+// check compares only the configs that encode alike.
+type transformIndex map[string][]*block_transform.Config
+
+// newTransformIndex indexes confs by their encoding.
+func newTransformIndex(confs []*block_transform.Config) transformIndex {
+	index := make(transformIndex, len(confs))
+	for _, conf := range confs {
+		index.add(conf)
+	}
+	return index
+}
+
+// add records conf under its encoding.
+func (i transformIndex) add(conf *block_transform.Config) {
+	key := transformConfigKey(conf)
+	i[key] = append(i[key], conf)
+}
+
+// has reports whether conf is indexed, as EqualVT compares configs.
+func (i transformIndex) has(conf *block_transform.Config) bool {
+	return slices.ContainsFunc(i[transformConfigKey(conf)], conf.EqualVT)
+}
+
+// transformConfigKey returns the encoding equal transform configs share. A nil
+// or unencodable config has the empty key.
+func transformConfigKey(conf *block_transform.Config) string {
+	if conf == nil {
+		return ""
+	}
+	data, err := conf.MarshalVT()
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // derivedTransforms returns the transforms head lists whose block key was

@@ -113,6 +113,8 @@ func (c *Controller) Execute(ctx context.Context) error {
 // replicaHostProvider waits for an account whose Session transport runs as a
 // given peer ID.
 type replicaHostProvider interface {
+	// WaitSessionAccount waits for an account whose Session transport runs as
+	// id, and returns it with its release.
 	WaitSessionAccount(ctx context.Context, id peer.ID) (provider.ProviderAccount, func(), error)
 }
 

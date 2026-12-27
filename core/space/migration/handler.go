@@ -31,12 +31,28 @@ type TypedHandler struct {
 // NewSchemaHandler constructs a handler that decodes and rewrites its actual
 // world payload. A missing rewriter is an intentional typed refusal, not a
 // license to consume descriptor metadata.
-func NewSchemaHandler(typeID string, classification Classification, objectKeys, nestedSharedObjects, canvasNodes, graphIRIs, blockStores bool, inspect SchemaInspector, rewriters ...SchemaRewriter) *TypedHandler {
+func NewSchemaHandler(
+	typeID string,
+	classification Classification,
+	objectKeys, nestedSharedObjects, canvasNodes, graphIRIs, blockStores bool,
+	inspect SchemaInspector,
+	rewriters ...SchemaRewriter,
+) *TypedHandler {
 	var rewrite SchemaRewriter
 	if len(rewriters) != 0 {
 		rewrite = rewriters[0]
 	}
-	return &TypedHandler{typeID: typeID, classification: classification, objectKeys: objectKeys, nestedSharedObjects: nestedSharedObjects, canvasNodes: canvasNodes, graphIRIs: graphIRIs, blockStores: blockStores, inspectSchema: inspect, rewriteSchema: rewrite}
+	return &TypedHandler{
+		typeID:              typeID,
+		classification:      classification,
+		objectKeys:          objectKeys,
+		nestedSharedObjects: nestedSharedObjects,
+		canvasNodes:         canvasNodes,
+		graphIRIs:           graphIRIs,
+		blockStores:         blockStores,
+		inspectSchema:       inspect,
+		rewriteSchema:       rewrite,
+	}
 }
 
 // NewSchemaRefusalHandler registers a built-in whose payload is deliberately

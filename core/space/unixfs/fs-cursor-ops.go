@@ -197,7 +197,15 @@ func (o *fsCursorOps) Remove(ctx context.Context, names []string, ts time.Time) 
 }
 
 // MknodWithContent rejects the change: the projection is read-only.
-func (o *fsCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+func (o *fsCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	if o.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}

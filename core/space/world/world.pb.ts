@@ -902,6 +902,7 @@ export interface ReplayCursorOutcome {
   /**
    * Transforms carries the World's transforms after the operation, without a
    * root, when the operation changed them. Unset, they are those before it.
+   * ref: local cursor record, transform confs without a root
    */
   transforms?: ObjectRef
   /**

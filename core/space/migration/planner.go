@@ -18,21 +18,6 @@ import (
 	s4wave_canvas_world "github.com/s4wave/spacewave/sdk/canvas/world"
 )
 
-// PlannerInput describes the source and destination Worlds and read-only
-// preview inputs.
-type PlannerInput struct {
-	SourceSpaceID       string
-	DestinationSpaceID  string
-	Source              world.WorldState
-	Destination         world.WorldState
-	Operation           MigrationOperation
-	SelectedObjectKeys  []string
-	DestinationCapacity uint64
-	CapacityKnown       bool
-	// CollisionResolutions carries typed choices keyed by source object key.
-	CollisionResolutions map[string]MigrationConflictResolution
-}
-
 // Planner builds immutable, read-only migration previews.
 type Planner struct {
 	registry *Registry
@@ -237,6 +222,9 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 					continue
 				}
 				mapping.BlockStoreIDs[reference.Value] = destinationBlockStoreID
+			case ReferenceObjectKey, ReferenceGraphIRI, ReferenceExternal:
+				// These identities are mapped from the object keys and the
+				// graph references below, or leave the Space unchanged.
 			}
 		}
 	}
@@ -265,16 +253,23 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 			}
 			suggested := collisionSuggestion(key, input.SourceSpaceID)
 			conflicts = append(conflicts, &MigrationConflict{
-				Kind:               MigrationConflictKind_MIGRATION_CONFLICT_KIND_OBJECT_KEY,
-				ObjectKey:          key,
-				ObjectType:         object.ObjectType,
-				SuggestedKey:       suggested,
-				Detail:             "destination keeps its object; an explicit rename/replace choice is required",
-				Resolution:         resolution,
-				ResolutionRequired: resolution == MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_UNSPECIFIED && operation != MigrationOperation_MIGRATION_OPERATION_COPY && operation != MigrationOperation_MIGRATION_OPERATION_SPLIT,
+				Kind:         MigrationConflictKind_MIGRATION_CONFLICT_KIND_OBJECT_KEY,
+				ObjectKey:    key,
+				ObjectType:   object.ObjectType,
+				SuggestedKey: suggested,
+				Detail:       "destination keeps its object; an explicit rename/replace choice is required",
+				Resolution:   resolution,
+				ResolutionRequired: resolution == MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_UNSPECIFIED &&
+					operation != MigrationOperation_MIGRATION_OPERATION_COPY &&
+					operation != MigrationOperation_MIGRATION_OPERATION_SPLIT,
 			})
 			if operation == MigrationOperation_MIGRATION_OPERATION_COPY || operation == MigrationOperation_MIGRATION_OPERATION_SPLIT {
-				blockers = append(blockers, &MigrationBlocker{Code: "object-key-collision", ObjectType: object.ObjectType, ObjectKeys: []string{key}, Detail: "Copy preserves Space-local object keys and cannot overwrite destination state"})
+				blockers = append(blockers, &MigrationBlocker{
+					Code:       "object-key-collision",
+					ObjectType: object.ObjectType,
+					ObjectKeys: []string{key},
+					Detail:     "Copy preserves Space-local object keys and cannot overwrite destination state",
+				})
 				continue
 			}
 			switch resolution {
@@ -284,15 +279,35 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 				MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_KEEP_DESTINATION,
 				MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_COMBINE:
 				if resolution == MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_COMBINE && !canvasCollision {
-					blockers = append(blockers, &MigrationBlocker{Code: "invalid-collision-resolution", ObjectType: object.ObjectType, ObjectKeys: []string{key}, Detail: "combine is only valid for a same-key Canvas merge collision"})
+					blockers = append(blockers, &MigrationBlocker{
+						Code:       "invalid-collision-resolution",
+						ObjectType: object.ObjectType,
+						ObjectKeys: []string{key},
+						Detail:     "combine is only valid for a same-key Canvas merge collision",
+					})
 				}
 			case MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_UNSPECIFIED:
-				blockers = append(blockers, &MigrationBlocker{Code: "collision-resolution-required", ObjectType: object.ObjectType, ObjectKeys: []string{key}, Detail: "destination collision requires an explicit typed resolution"})
+				blockers = append(blockers, &MigrationBlocker{
+					Code:       "collision-resolution-required",
+					ObjectType: object.ObjectType,
+					ObjectKeys: []string{key},
+					Detail:     "destination collision requires an explicit typed resolution",
+				})
 			default:
-				blockers = append(blockers, &MigrationBlocker{Code: "invalid-collision-resolution", ObjectType: object.ObjectType, ObjectKeys: []string{key}, Detail: "collision resolution is not recognized"})
+				blockers = append(blockers, &MigrationBlocker{
+					Code:       "invalid-collision-resolution",
+					ObjectType: object.ObjectType,
+					ObjectKeys: []string{key},
+					Detail:     "collision resolution is not recognized",
+				})
 			}
 		} else if resolution == MigrationConflictResolution_MIGRATION_CONFLICT_RESOLUTION_COMBINE {
-			blockers = append(blockers, &MigrationBlocker{Code: "invalid-collision-resolution", ObjectType: object.ObjectType, ObjectKeys: []string{key}, Detail: "combine is only valid for a same-key Canvas merge collision"})
+			blockers = append(blockers, &MigrationBlocker{
+				Code:       "invalid-collision-resolution",
+				ObjectType: object.ObjectType,
+				ObjectKeys: []string{key},
+				Detail:     "combine is only valid for a same-key Canvas merge collision",
+			})
 		}
 		if canvasCollision {
 			conflicts = append(conflicts, &MigrationConflict{
@@ -393,7 +408,11 @@ func (p *Planner) Plan(ctx context.Context, input *PlannerInput) (*MigrationPrev
 	for _, key := range closureKeys {
 		object := objects[key]
 		if !object.LogicalBytesKnown {
-			blockers = append(blockers, &MigrationBlocker{Code: "logical-size-unavailable", ObjectKeys: []string{key}, Detail: "the immutable block-store DAG size provider could not provide a logical byte total"})
+			blockers = append(blockers, &MigrationBlocker{
+				Code:       "logical-size-unavailable",
+				ObjectKeys: []string{key},
+				Detail:     "the immutable block-store DAG size provider could not provide a logical byte total",
+			})
 			continue
 		}
 		size := object.LogicalBytes
@@ -479,7 +498,8 @@ func (p *Planner) VerifyFresh(ctx context.Context, input *PlannerInput, preview 
 	// Verify the preview revisions and content digest remain unchanged, which
 	// decides a stale preview without reading either World's objects.
 	if sourceRevision != preview.SourceRevision || destinationRevision != preview.DestinationRevision {
-		return errors.Wrapf(ErrStalePlan, "source revision %d/%d destination revision %d/%d", sourceRevision, preview.SourceRevision, destinationRevision, preview.DestinationRevision)
+		return errors.Wrapf(ErrStalePlan, "source revision %d/%d destination revision %d/%d",
+			sourceRevision, preview.SourceRevision, destinationRevision, preview.DestinationRevision)
 	}
 	if preview.Digest != digestPreview(preview) {
 		return errors.Wrap(ErrStalePlan, "preview digest does not match its contents")
@@ -613,7 +633,8 @@ func logicalSizeForRef(ctx context.Context, ws world.WorldState, root *bucket.Ob
 	err := ws.AccessWorldState(ctx, root, func(cursor *bucket_lookup.Cursor) error {
 		// Start over on a replay.
 		total = 0
-		return bucket_lookup.WalkObjectBlocks(ctx, bucket_lookup.NewWalkObjectBlocksWithRef(root.GetRootRef(), nil), func(entry *bucket_lookup.WalkObjectBlocksEntry) (bool, error) {
+		walk := bucket_lookup.NewWalkObjectBlocksWithRef(root.GetRootRef(), nil)
+		return bucket_lookup.WalkObjectBlocks(ctx, walk, func(entry *bucket_lookup.WalkObjectBlocksEntry) (bool, error) {
 			// Ignore absent DAG entries and propagate block read failures.
 			if entry == nil {
 				return true, nil
@@ -764,7 +785,8 @@ func digestPreview(preview *MigrationPreview) string {
 	}
 
 	// Encode preview identities and World revisions.
-	write(strconv.Itoa(int(preview.Operation)), preview.SourceSpaceId, preview.DestinationSpaceId, strconv.FormatUint(preview.SourceRevision, 10), strconv.FormatUint(preview.DestinationRevision, 10))
+	write(strconv.Itoa(int(preview.Operation)), preview.SourceSpaceId, preview.DestinationSpaceId,
+		strconv.FormatUint(preview.SourceRevision, 10), strconv.FormatUint(preview.DestinationRevision, 10))
 
 	// Encode the planned objects and their immutable roots.
 	for _, object := range preview.Objects {
@@ -790,7 +812,9 @@ func digestPreview(preview *MigrationPreview) string {
 			write("conflict:nil")
 			continue
 		}
-		write("conflict", strconv.Itoa(int(conflict.Kind)), conflict.ObjectKey, conflict.ObjectType, conflict.SuggestedKey, conflict.Detail, strconv.Itoa(int(conflict.Resolution)), strconv.FormatBool(conflict.ResolutionRequired))
+		write("conflict", strconv.Itoa(int(conflict.Kind)), conflict.ObjectKey, conflict.ObjectType,
+			conflict.SuggestedKey, conflict.Detail, strconv.Itoa(int(conflict.Resolution)),
+			strconv.FormatBool(conflict.ResolutionRequired))
 	}
 
 	// Encode the migration blockers and affected objects.

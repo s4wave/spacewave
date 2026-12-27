@@ -84,19 +84,6 @@ type Pass struct {
 	Recipients []crypto.PubKey
 }
 
-// Outcome is the result of a pass.
-type Outcome struct {
-	// Published is the newest index, set when the pass ended up to date.
-	Published *Published
-	// Unchanged is set when the newest index already covered the roots, so
-	// the pass made no call to the destination.
-	Unchanged bool
-	// Progress is the copy's counts, nil when nothing was copied.
-	Progress *account_settings.SpaceBackupProgress
-	// Incomplete is set when the copy left holes and nothing was published.
-	Incomplete *account_settings.SpaceBackupIncomplete
-}
-
 // Namespace returns the prefix of the local rows of a destination.
 func Namespace(destination string) []byte {
 	sum := sha256.Sum256([]byte(destination))
@@ -402,7 +389,9 @@ func progressOf(res *packcopy.Result) *account_settings.SpaceBackupProgress {
 
 // rowMessage is a message stored in one local row.
 type rowMessage interface {
+	// MarshalVT encodes the row message.
 	MarshalVT() ([]byte, error)
+	// UnmarshalVT decodes a row message, replacing its fields.
 	UnmarshalVT([]byte) error
 }
 

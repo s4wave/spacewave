@@ -56,89 +56,10 @@ const (
 
 // Front counts the blocks one cause left on the front.
 type Front struct {
-	// count is the number of blocks.
+	// Count is the number of blocks.
 	Count uint64
-	// sample is the first of them in key order.
+	// Sample is the first of them in key order.
 	Sample *block.BlockRef
-}
-
-// StoredBlock describes a listless block without decoding its type.
-type StoredBlock struct {
-	// ref addresses the stored block.
-	Ref *block.BlockRef
-	// size is the number of stored bytes.
-	Size uint64
-}
-
-// Result counts what one ref repair found and wrote.
-type Result struct {
-	// spaces is the number of Spaces walked.
-	Spaces int
-	// legacySpansReleased counts obsolete roots released, or planned on a dry run.
-	LegacySpansReleased uint64
-	// blocks is the number of distinct blocks walked.
-	Blocks uint64
-	// absent is the number of referenced blocks no read resolves.
-	Absent uint64
-	// lacksListing reports that the run requested a lacks listing.
-	LacksListing bool
-	// lacksListed counts distinct refs written to the lacks listing.
-	LacksListed uint64
-	// peerRead is the number of walked blocks the volume lacks that the
-	// peer read resolved, whose lists the rebuild writes without bytes.
-	PeerRead uint64
-	// peerListing reports that the run requested a peer listing.
-	PeerListing bool
-	// peerListed counts distinct refs served by the peer and listed.
-	PeerListed uint64
-	// payloadBlobs is the number of payload roots read as blobs, which the
-	// walker typed by a guess it could confirm.
-	PayloadBlobs uint64
-	// notBlob is the number of payload roots the guess could not confirm as
-	// blobs, so the walk verified nothing for them.
-	NotBlob uint64
-	// notBlobSample holds up to refRepairSample of them.
-	NotBlobSample []*block.BlockRef
-	// undecodable is the number of blocks that failed to decode as their type.
-	// A block whose type holds no refs is only checked for presence.
-	Undecodable uint64
-	// lacking is the number of walked blocks stored without a child list.
-	Lacking uint64
-	// edges is the number of children those lists reference.
-	Edges uint64
-	// rebuild is what the list rebuild verified and wrote, or on a dry run
-	// would write, empty on a volume whose old generation had left Open.
-	Rebuild block_gc.ListRebuildResult
-	// front counts the blocks the rebuild's front holds by why the walk
-	// verified nothing for them, as measureFront describes.
-	Front map[string]Front
-	// frontListed reports that the run finished writing a front listing.
-	FrontListed bool
-	// roots is the number of named roots and rootListed the number of
-	// listed blocks they reach, both set only when the run asked for the
-	// front's roots, which rooted reports.
-	Roots      int
-	RootListed uint64
-	Rooted     bool
-	// verified reports that the volume's old generation had left Open before
-	// the run, so it rebuilt nothing.
-	Verified bool
-	// untyped counts the refs whose type the walk cannot identify, by reason,
-	// with a sample of each. Their edges are recorded, but the blocks below
-	// them are not walked, so their lists stay unverified until their type is
-	// known.
-	Untyped map[string]refwalk.Untyped
-	// pluginStores counts object-store keys by plugin-volume/<instance>/<plugin>/ prefix.
-	// The prefix groups stores whose boundaries are not encoded in their keys.
-	PluginStores map[string]uint64
-	// untracked counts the stored blocks without a child list.
-	Untracked uint64
-	// untrackedBytes is the total stored bytes of those blocks.
-	UntrackedBytes uint64
-	// untrackedSample holds up to refRepairSample of them in key order.
-	UntrackedSample []StoredBlock
-	// scan counts what a walk that scans found.
-	Scan ScanResult
 }
 
 // listingField replaces the tabs and line breaks in one field of a listing

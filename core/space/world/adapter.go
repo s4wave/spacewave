@@ -366,7 +366,10 @@ func (a *Adapter) Apply(ctx context.Context, index int, op *sobject.OrderedOpera
 	}
 
 	// Adopt a candidate whose base, transforms and expected write still match.
-	if c := adm.getCandidate(); c != nil && op.Refused == "" && !rekeyed && refEqual(c.Base, prev.GetHeadRef().GetRootRef()) && prev.expects(op.Inner.GetPeerId(), expected) {
+	c := adm.getCandidate()
+	if c != nil && op.Refused == "" && !rekeyed &&
+		refEqual(c.Base, prev.GetHeadRef().GetRootRef()) &&
+		prev.expects(op.Inner.GetPeerId(), expected) {
 		state := prev.CloneVT()
 		if headRef := state.GetHeadRef(); headRef != nil {
 			headRef.RootRef = c.Root.Clone()

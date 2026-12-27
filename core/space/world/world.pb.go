@@ -1219,6 +1219,7 @@ type ReplayCursorOutcome struct {
 	LastWrite *LastWrite `protobuf:"bytes,10,opt,name=last_write,json=lastWrite,proto3" json:"lastWrite,omitempty"`
 	// Transforms carries the World's transforms after the operation, without a
 	// root, when the operation changed them. Unset, they are those before it.
+	// ref: local cursor record, transform confs without a root
 	Transforms *bucket.ObjectRef `protobuf:"bytes,11,opt,name=transforms,proto3" json:"transforms,omitempty"`
 }
 

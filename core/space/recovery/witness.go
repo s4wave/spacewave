@@ -53,7 +53,9 @@ func ValidateWitness(ctx context.Context, input *world_recovery.WitnessInput, re
 		return nil, err
 	}
 	hash := sobject.HashSOOperationInner(opData)
-	if operation.GetSharedObjectId() != input.GetSpaceId() || checkpoint.GetSharedObjectId() != input.GetSpaceId() || operation.GetPeerId() == "" || operation.GetNonce() == 0 || len(operation.GetOpData()) == 0 {
+	if operation.GetSharedObjectId() != input.GetSpaceId() ||
+		checkpoint.GetSharedObjectId() != input.GetSpaceId() ||
+		operation.GetPeerId() == "" || operation.GetNonce() == 0 || len(operation.GetOpData()) == 0 {
 		return nil, errors.New("causal operation does not bind this Space and a nonempty effect")
 	}
 	if !bytes.Equal(operation.GetConfigHash(), checkpoint.GetConfigHash()) || checkpoint.GetHeight() <= refused.GetHeight() {
@@ -144,5 +146,14 @@ func ValidateWitness(ctx context.Context, input *world_recovery.WitnessInput, re
 	if !state.GetHeadRef().EqualVT(refusedAfter) {
 		return nil, errors.New("checkpoint and refused contexts differ")
 	}
-	return &world_recovery.WitnessEvidence{AcceptedBefore: acceptedBefore, AcceptedAfter: acceptedAfter, RefusedBefore: refusedBefore, RefusedAfter: refusedAfter, Covering: state.GetHeadRef(), OperationHash: hash, Author: operation.GetPeerId(), Nonce: operation.GetNonce()}, nil
+	return &world_recovery.WitnessEvidence{
+		AcceptedBefore: acceptedBefore,
+		AcceptedAfter:  acceptedAfter,
+		RefusedBefore:  refusedBefore,
+		RefusedAfter:   refusedAfter,
+		Covering:       state.GetHeadRef(),
+		OperationHash:  hash,
+		Author:         operation.GetPeerId(),
+		Nonce:          operation.GetNonce(),
+	}, nil
 }

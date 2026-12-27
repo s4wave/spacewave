@@ -313,6 +313,10 @@ func (a *Adapter) installCoverLocked(
 			refused = append(refused, adm)
 		case coverUnknown:
 			unknown = append(unknown, adm)
+		case coverNone:
+			// The checkpoint does not cover the operation, so it stays pending.
+		case coverApplied:
+			// coverLocked already marked it covered; the caller installs it.
 		}
 	}
 	return refused, unknown

@@ -61,6 +61,43 @@ type headTable struct {
 	ownershipHead []byte
 }
 
+// headInstall is what publishing a replay head does to the serving engine.
+type headInstall int
+
+const (
+	// headInstallUnchanged leaves the published head, its World and its engine.
+	headInstallUnchanged headInstall = iota
+	// headInstallNewWorld publishes a new World the engine still serves.
+	headInstallNewWorld
+	// headInstallNewEngine publishes a World the engine must reopen at.
+	headInstallNewEngine
+)
+
+// headInstallOf classifies publishing state at seqno over the published head
+// and its installed World. An engine reads and writes under the transforms it
+// opened with, so other transforms than the installed World's take a new
+// engine, as does a head below the published seqno and a checkpoint install
+// that left replay below the published head, which replacing reports.
+func headInstallOf(state *InnerState, seqno uint64, published world.Head, installed *InnerState, replacing bool) headInstall {
+	// An unchanged World keeps the published head and its engine.
+	if state.EqualVT(installed) && published.Seqno == seqno {
+		return headInstallUnchanged
+	}
+
+	// A head whose transforms or seqno the engine cannot serve reopens it.
+	held := installed.GetHeadRef()
+	if !held.GetEmpty() && !sameTransforms(held, state.GetHeadRef()) {
+		return headInstallNewEngine
+	}
+	if !published.Root.GetEmpty() && seqno < published.Seqno {
+		return headInstallNewEngine
+	}
+	if replacing {
+		return headInstallNewEngine
+	}
+	return headInstallNewWorld
+}
+
 // waitOpened waits for Execute's claim and loaded roots.
 func (a *Adapter) waitOpened(ctx context.Context) error {
 	select {
@@ -250,23 +287,19 @@ func (a *Adapter) installHead(ctx context.Context) error {
 		// Advance the replay position even when refusal leaves the World unchanged.
 		moved := a.headHeight != height || a.headPositions != positions
 		a.headHeight, a.headPositions = height, positions
-		changed := !state.EqualVT(a.headState) || a.head.Seqno != seqno
-		lowered := !a.head.Root.GetEmpty() && seqno < a.head.Seqno
 
-		// An engine reads and writes under the transforms it opened with, so
-		// another set of them takes a new engine too.
-		held := a.headState.GetHeadRef()
-		rekeyed := !held.GetEmpty() && !sameTransforms(held, state.GetHeadRef())
-		if changed && (a.replacing || lowered || rekeyed) {
+		// Count the World replacement and publish the head it belongs to.
+		install := headInstallOf(state, seqno, a.head, a.headState, a.replacing)
+		if install == headInstallNewEngine {
 			a.worldGen++
 		}
 		a.replacing = false
-		if changed {
+		if install != headInstallUnchanged {
 			a.head, a.headState = head, state
 			a.installBlockKeyLocked(state)
 			a.writer = a.writerHeadLocked()
 		}
-		if changed || moved {
+		if install != headInstallUnchanged || moved {
 			broadcast()
 		}
 	})

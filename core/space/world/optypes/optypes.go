@@ -32,14 +32,21 @@ import (
 	s4wave_wizard "github.com/s4wave/spacewave/sdk/world/wizard"
 )
 
-// schema resolves the Space world operation and block types.
+// schemaRegistry owns the Space schema and the types an import adds to it.
 //
 // buildTypes adds the types whose packages differ between builds. Plugins
 // resolve the operations and block types they own, such as SQL, themselves.
 // A native program that hosts Git objects adds their types by importing
 // core/space/world/optypes/git. A native program without that import links no
 // Git code.
-var schema = world.NewSchema(
+type schemaRegistry struct {
+	// types resolves the Space world operation and block types.
+	types world.Schema
+}
+
+// registry is the Space schema. It is built once at package start and only
+// added to from a package init, so lookups read it without a lock.
+var registry = &schemaRegistry{types: world.NewSchema(
 	space_world_ops.Types,
 	s4wave_kv_world.WorldTypes,
 	s4wave_alarm.AlarmTypes,
@@ -69,24 +76,30 @@ var schema = world.NewSchema(
 		{ID: s4wave_vm.WasiVmImageTypeID, New: func() any { return new(s4wave_vm.WasiVmImage) }},
 	},
 	buildTypes,
-)
+)}
 
 // Register adds types to the Space schema. Call it only from a package
 // init function: lookups read the schema without a lock.
 //
 // Register panics if a type ID is already declared.
 func Register(lists ...[]typeid.Type) {
+	registry.add(lists...)
+}
+
+// add records the types of lists in the Space schema. The caller adds only
+// from a package init, before any lookup reads the schema.
+func (r *schemaRegistry) add(lists ...[]typeid.Type) {
 	for id, ctor := range world.NewSchema(lists...) {
-		if _, ok := schema[id]; ok {
+		if _, ok := r.types[id]; ok {
 			panic("optypes: type id declared twice: " + id)
 		}
-		schema[id] = ctor
+		r.types[id] = ctor
 	}
 }
 
 // LookupWorldOp looks up the available world operation types.
 func LookupWorldOp(ctx context.Context, opTypeID string) (world.Operation, error) {
-	return schema.LookupOp(ctx, opTypeID)
+	return registry.types.LookupOp(ctx, opTypeID)
 }
 
 // LookupBlockType looks up the Space block types.
@@ -99,16 +112,16 @@ func LookupBlockType(ctx context.Context, typeID string) (blocktype.BlockType, e
 	case strings.HasPrefix(typeID, "wizard/"):
 		return blocktype.New[s4wave_wizard.WizardState](typeID), nil
 	}
-	return schema.LookupBlockType(ctx, typeID)
+	return registry.types.LookupBlockType(ctx, typeID)
 }
 
 // BlockConstructors returns the root block constructor of each Space type
 // that constructs a block, by type ID.
 func BlockConstructors(ctx context.Context) map[string]block.Ctor {
 	// The schema also holds operations. Keep only types that construct blocks.
-	constructors := make(map[string]block.Ctor, len(schema))
-	for id := range schema {
-		if typ, err := schema.LookupBlockType(ctx, id); err == nil && typ != nil {
+	constructors := make(map[string]block.Ctor, len(registry.types))
+	for id := range registry.types {
+		if typ, err := registry.types.LookupBlockType(ctx, id); err == nil && typ != nil {
 			constructors[id] = typ.Constructor
 		}
 	}

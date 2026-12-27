@@ -191,6 +191,8 @@ func (s *Session) Step(ctx context.Context, budget time.Duration) (bool, error) 
 			if !deadline.IsZero() && time.Now().After(deadline) {
 				return false, nil
 			}
+		case sessionDone:
+			// The loop leaves a finished phase before it reads this switch.
 		}
 	}
 	return true, nil
