@@ -6,6 +6,7 @@ import {
   LuFileText,
   LuImage,
   LuLink,
+  LuRefreshCw,
   LuMusic,
   LuScan,
   LuVideo,
@@ -248,31 +249,46 @@ function SymlinkViewer({
   loading,
   failed,
   onNavigate,
+  onRetry,
 }: {
   target: string
   loading: boolean
   failed: boolean
   onNavigate?: () => void
+  onRetry?: () => void
 }) {
   return (
-    <FileNoticeCard
-      icon={<LuLink />}
-      title="Symbolic link"
-      action={
-        !loading &&
-        onNavigate && (
-          <CardButton
-            rank="primary"
-            label="Go to target"
-            className="pointer-coarse:h-11"
-            icon={<LuArrowRight aria-hidden className="size-3.5" />}
-            onClick={onNavigate}
-          />
-        )
-      }
-    >
-      <SymlinkTarget target={target} loading={loading} failed={failed} />
-    </FileNoticeCard>
+    <>
+      {(loading || failed) && <UnixFSOfflineNote />}
+      <FileNoticeCard
+        icon={<LuLink />}
+        title="Symbolic link"
+        action={
+          !loading && failed && onRetry ? (
+            <CardButton
+              rank="primary"
+              label="Retry"
+              className="pointer-coarse:h-11"
+              icon={<LuRefreshCw aria-hidden className="size-3.5" />}
+              onClick={onRetry}
+            />
+          ) : (
+            !loading &&
+            onNavigate && (
+              <CardButton
+                rank="primary"
+                label="Go to target"
+                className="pointer-coarse:h-11"
+                icon={<LuArrowRight aria-hidden className="size-3.5" />}
+                onClick={onNavigate}
+              />
+            )
+          )
+        }
+      >
+        <SymlinkTarget target={target} loading={loading} failed={failed} />
+      </FileNoticeCard>
+    </>
   )
 }
 
@@ -385,6 +401,7 @@ function SymlinkBody({
       loading={targetResource.loading}
       failed={!!targetResource.error}
       onNavigate={resolvedTarget ? handleNavigate : undefined}
+      onRetry={targetResource.retry}
     />
   )
 }

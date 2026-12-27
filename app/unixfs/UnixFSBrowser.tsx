@@ -618,19 +618,22 @@ function UnixFSBrowserPreviousListing({
   model: UnixFSBrowserModel
 }) {
   return (
-    <UnixFSDirectoryListing
-      {...model.listingProps}
-      entries={model.deferredFileEntries}
-      displayEntries={model.deferredFileEntries}
-      loadingId={model.entriesResource.loading ? model.pendingName : null}
-      onOpen={ignoreRow}
-      onContextMenu={ignoreRow}
-      getDragEnvelope={undefined}
-      getDownloadDragTarget={undefined}
-      onEntryDragOver={undefined}
-      onEntryDragLeave={undefined}
-      onEntryDrop={undefined}
-    />
+    <>
+      <UnixFSOfflineNote />
+      <UnixFSDirectoryListing
+        {...model.listingProps}
+        entries={model.deferredFileEntries}
+        displayEntries={model.deferredFileEntries}
+        loadingId={model.entriesResource.loading ? model.pendingName : null}
+        onOpen={ignoreRow}
+        onContextMenu={ignoreRow}
+        getDragEnvelope={undefined}
+        getDownloadDragTarget={undefined}
+        onEntryDragOver={undefined}
+        onEntryDragLeave={undefined}
+        onEntryDrop={undefined}
+      />
+    </>
   )
 }
 

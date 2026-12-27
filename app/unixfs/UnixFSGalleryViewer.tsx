@@ -21,6 +21,7 @@ import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { viewerFloatPressClass } from '@s4wave/web/object/viewer-float.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
 import { buildUnixFSFileDownloadURL } from './download.js'
 import {
   galleryPreviewItems,
@@ -370,24 +371,31 @@ export function GalleryBody({
   if (!index) {
     if (galleryState.error) {
       return (
-        <ViewerStatus
-          state="failed"
-          message={`Could not read the images under ${scopePath}: ${galleryState.error.message}`}
-          retry={galleryState.retry}
-        />
+        <>
+          <UnixFSOfflineNote />
+          <ViewerStatus
+            state="failed"
+            message={`Could not read the images under ${scopePath}: ${galleryState.error.message}`}
+            retry={galleryState.retry}
+          />
+        </>
       )
     }
     return (
-      <ViewerStatus
-        state="waiting"
-        what={`the images under ${scopePath}`}
-        rows={0}
-      />
+      <>
+        <UnixFSOfflineNote />
+        <ViewerStatus
+          state="waiting"
+          what={`the images under ${scopePath}`}
+          rows={0}
+        />
+      </>
     )
   }
 
   return (
     <>
+      {(galleryState.error || galleryState.loading) && <UnixFSOfflineNote />}
       {galleryState.error && (
         <ViewerStatus
           state="failed"

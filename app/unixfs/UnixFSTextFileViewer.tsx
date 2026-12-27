@@ -20,6 +20,7 @@ import {
   type ViewerBarAction,
 } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { UnixFSOfflineNote } from './UnixFSOfflineNote.js'
 import { useSaveHold } from '@s4wave/app/sobject/space-replay.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
@@ -486,15 +487,23 @@ function ReadBody({
   view: Exclude<TextFileView, { state: 'editing' }>
 }) {
   if (view.state === 'waiting') {
-    return <ViewerStatus state="waiting" what="the file" rows={0} />
+    return (
+      <>
+        <UnixFSOfflineNote />
+        <ViewerStatus state="waiting" what="the file" rows={0} />
+      </>
+    )
   }
   if (view.state === 'failed') {
     return (
-      <ViewerStatus
-        state="failed"
-        message={`Could not read the file: ${view.error.message}`}
-        retry={retryRead}
-      />
+      <>
+        <UnixFSOfflineNote />
+        <ViewerStatus
+          state="failed"
+          message={`Could not read the file: ${view.error.message}`}
+          retry={retryRead}
+        />
+      </>
     )
   }
   if (!view.preview && view.text === '') {
@@ -593,11 +602,14 @@ function DraftBody({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {readError && (
-        <ViewerStatus
-          state="failed"
-          message={`Could not read the file: ${readError.message}. Your edits are still here.`}
-          retry={retryRead}
-        />
+        <>
+          <UnixFSOfflineNote />
+          <ViewerStatus
+            state="failed"
+            message={`Could not read the file: ${readError.message}. Your edits are still here.`}
+            retry={retryRead}
+          />
+        </>
       )}
       {draft.error && !draft.saving && (
         <ViewerStatus
