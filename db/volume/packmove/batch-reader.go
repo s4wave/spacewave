@@ -121,7 +121,8 @@ func (r *batchReader) collect(ctx context.Context, tx kvtx.Tx) (*packBatch, erro
 	// Examine blocks until the batch is full.
 	batch := &packBatch{frame: frame{kind: framePending}}
 	var packed, examined int
-	for it.Valid() && batch.bytes < uint64(r.packBytes) && packed < int(writer.DefaultMaxBlocksPerPack) && examined < maxExamined { //nolint:gosec // the policy is positive.
+	for it.Valid() && batch.bytes < uint64(r.packBytes) && //nolint:gosec // the policy is positive.
+		packed < int(writer.DefaultMaxBlocksPerPack) && examined < maxExamined {
 		key := bytes.Clone(it.Key()[len(r.prefix):])
 		if r.end != nil && bytes.Compare(key, r.end) >= 0 {
 			break

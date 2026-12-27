@@ -96,7 +96,7 @@ func (d *lookupVolume) LookupVolumePeerIDConstraint() peer.ID {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lookupVolume) Validate() error {
 	return nil
 }

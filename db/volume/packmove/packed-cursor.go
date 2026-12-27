@@ -59,11 +59,14 @@ func openPackedCursor(paths []string) (*packedCursor, error) {
 // openNext closes the log being read and opens the next one, dropping a batch
 // the closed log opened and never committed.
 func (c *packedCursor) openNext() error {
+	// Close the log this cursor finished reading.
 	if c.file != nil {
 		if err := c.file.Close(); err != nil {
 			return err
 		}
 	}
+
+	// Open the next log, and start its frames and pending batch empty.
 	f, err := os.Open(c.paths[0]) // #nosec G304 -- the operator chooses the state directory.
 	if err != nil {
 		return err

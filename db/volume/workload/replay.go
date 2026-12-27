@@ -97,16 +97,16 @@ func NewReplay(records []Record) (*Replay, error) {
 	r.values = randomBytes([]byte("values"), maxValue)
 
 	// Seed the values and blocks the workload finds before writing them.
-	written := make(map[string]bool)
-	writtenBlocks := make(map[string]bool)
+	written := make(writtenKeys)
+	writtenBlocks := make(writtenKeys)
 	prefixes := make(map[uint64][]byte)
 	for _, rec := range records {
 		key := string(rec.Key)
 		switch rec.Op {
 		case OpSet, OpDelete:
-			written[key] = true
+			written.mark(key)
 		case OpGet, OpExists:
-			if written[key] || rec.Size <= 0 {
+			if written.has(key) || rec.Size <= 0 {
 				continue
 			}
 			size := defaultValueSize
@@ -127,16 +127,16 @@ func NewReplay(records []Record) (*Replay, error) {
 			}
 			r.seedPrefix(prefixes[rec.ID], size, written)
 		case OpPut:
-			writtenBlocks[key] = true
+			writtenBlocks.mark(key)
 		case OpGetBlock, OpStatBlock, OpBlockExists:
-			if writtenBlocks[key] || rec.Size <= 0 {
+			if writtenBlocks.has(key) || rec.Size <= 0 {
 				continue
 			}
 			b, err := r.block(rec.Key, sizes)
 			if err != nil {
 				return nil, err
 			}
-			writtenBlocks[key] = true
+			writtenBlocks.mark(key)
 			r.seedBlocks = append(r.seedBlocks, b)
 		}
 	}
@@ -153,9 +153,22 @@ func NewReplay(records []Record) (*Replay, error) {
 	return r, nil
 }
 
+// writtenKeys holds the keys the workload writes, so seeding leaves out the
+// values and blocks the workload writes before it reads them.
+type writtenKeys map[string]struct{}
+
+// mark records that the workload writes key.
+func (w writtenKeys) mark(key string) { w[key] = struct{}{} }
+
+// has reports whether the workload writes key.
+func (w writtenKeys) has(key string) bool {
+	_, ok := w[key]
+	return ok
+}
+
 // seedPrefix seeds synthetic keys under prefix until an iterator over it can
 // visit n entries.
-func (r *Replay) seedPrefix(prefix []byte, n int, written map[string]bool) {
+func (r *Replay) seedPrefix(prefix []byte, n int, written writtenKeys) {
 	have := 0
 	for key := range written {
 		if bytes.HasPrefix([]byte(key), prefix) {
@@ -163,7 +176,7 @@ func (r *Replay) seedPrefix(prefix []byte, n int, written map[string]bool) {
 		}
 	}
 	for key := range r.seedValues {
-		if !written[key] && bytes.HasPrefix([]byte(key), prefix) {
+		if !written.has(key) && bytes.HasPrefix([]byte(key), prefix) {
 			have++
 		}
 	}
@@ -379,8 +392,10 @@ func (run *replayRun) apply(ctx context.Context, rec Record) error {
 			}
 		}
 		return it.Err()
+	default:
+		// Replay a block store operation, its batch, or its read scope.
+		return run.applyBlock(ctx, rec)
 	}
-	return run.applyBlock(ctx, rec)
 }
 
 // applyTx replays one operation of an open transaction.

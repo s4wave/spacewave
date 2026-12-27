@@ -38,50 +38,61 @@ func WaitWritable(ctx context.Context, vol any) error {
 
 // healthSources holds the volumes a process collects, for consumers that
 // report every volume's health, such as the process metrics.
-var healthSources struct {
+var healthSources = &healthRegistry{set: make(map[HealthWatcher]int)}
+
+// healthRegistry holds the volumes a process registered with their
+// registration counts.
+type healthRegistry struct {
 	// mtx guards set.
 	mtx sync.Mutex
 	// set holds each registered watcher with its registration count.
 	set map[HealthWatcher]int
 }
 
-// RegisterHealth adds w to the volumes whose health HealthSnapshots reports,
-// and whose flows FlowSnapshots reports when w is a FlowReporter, until the
-// returned function is called.
-func RegisterHealth(w HealthWatcher) func() {
+// register adds w until the returned function is called once.
+func (r *healthRegistry) register(w HealthWatcher) func() {
 	// Count the registration.
-	healthSources.mtx.Lock()
-	if healthSources.set == nil {
-		healthSources.set = make(map[HealthWatcher]int)
-	}
-	healthSources.set[w]++
-	healthSources.mtx.Unlock()
+	r.mtx.Lock()
+	r.set[w]++
+	r.mtx.Unlock()
 
 	// Release it once.
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			healthSources.mtx.Lock()
-			if healthSources.set[w]--; healthSources.set[w] <= 0 {
-				delete(healthSources.set, w)
+			r.mtx.Lock()
+			if r.set[w]--; r.set[w] <= 0 {
+				delete(r.set, w)
 			}
-			healthSources.mtx.Unlock()
+			r.mtx.Unlock()
 		})
 	}
+}
+
+// watchers copies the registered watchers, so no snapshot runs under the lock.
+func (r *healthRegistry) watchers() []HealthWatcher {
+	// Copy the watchers under the lock, so callers walk them unlocked.
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	out := make([]HealthWatcher, 0, len(r.set))
+	for w := range r.set {
+		out = append(out, w)
+	}
+	return out
+}
+
+// RegisterHealth adds w to the volumes whose health HealthSnapshots reports,
+// and whose flows FlowSnapshots reports when w is a FlowReporter, until the
+// returned function is called.
+func RegisterHealth(w HealthWatcher) func() {
+	return healthSources.register(w)
 }
 
 // HealthSnapshots returns the health of every registered volume, sorted by
 // volume ID.
 func HealthSnapshots() []*VolumeHealth {
-	// Copy the registered watchers, so no snapshot runs under the lock.
-	healthSources.mtx.Lock()
-	watchers := make([]HealthWatcher, 0, len(healthSources.set))
-	for w := range healthSources.set {
-		watchers = append(watchers, w)
-	}
-	healthSources.mtx.Unlock()
-
-	// Snapshot each watcher and sort the health snapshots.
+	// Snapshot each registered watcher and sort the health snapshots.
+	watchers := healthSources.watchers()
 	out := make([]*VolumeHealth, 0, len(watchers))
 	for _, w := range watchers {
 		h, _ := w.GetHealthSnapshotWithWait()

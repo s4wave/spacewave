@@ -175,7 +175,7 @@ func (c *Controller) WatchVolumeInfo(
 
 // VolumeRpc uses the LookupVolume directive to access a Volume handle.
 // Exposes the ProxyVolume service.
-// Id: volume id
+// Id: volume id.
 func (c *Controller) VolumeRpc(strm volume_rpc.SRPCAccessVolumes_VolumeRpcStream) error {
 	return rpcstream.HandleRpcStream(strm, c.GetRpcStreamMux)
 }

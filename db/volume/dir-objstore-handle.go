@@ -38,7 +38,7 @@ func NewBuildObjectStoreAPI(objectStoreID, volumeID string) BuildObjectStoreAPI 
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *buildObjectStoreAPI) Validate() error {
 	if d.objectStoreID == "" {
 		return object.ErrEmptyObjectStoreId

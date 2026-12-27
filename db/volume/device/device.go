@@ -32,24 +32,6 @@ type Write struct {
 	Data []byte
 }
 
-// Read is one positional read.
-type Read struct {
-	// Name is the file to read.
-	Name string
-	// Offset is the byte offset of the first byte to read.
-	Offset int64
-	// Data receives len(Data) bytes.
-	Data []byte
-}
-
-// File describes one file on a device.
-type File struct {
-	// Name is the file name.
-	Name string
-	// Size is the file length in bytes.
-	Size int64
-}
-
 // Device is a flat namespace of files with batched positional I/O. Every
 // method is one device round trip, and calls apply in the order they return.
 //

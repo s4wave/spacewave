@@ -13,18 +13,6 @@ import (
 // ErrCrashed reports a call on a memory store after its injected crash.
 var ErrCrashed = errors.New("record store crashed")
 
-// Stats counts a store's transactions.
-type Stats struct {
-	// Reads counts Get, Has, and Scan calls.
-	Reads int
-	// Commits counts Commit calls.
-	Commits int
-	// Durable counts durable Commit calls.
-	Durable int
-	// Bytes counts the key and value bytes committed.
-	Bytes int64
-}
-
 // Memory is an in-memory Store that simulates power loss. It keeps the durable
 // records as of the last durable commit and the commits made since, so
 // PowerLoss can keep any prefix of those commits.

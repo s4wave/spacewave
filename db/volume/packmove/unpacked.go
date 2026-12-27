@@ -44,7 +44,14 @@ type UnpackedProgress struct {
 // src is only read, one snapshot per batch, and may be shared with the
 // process that writes it. progress, when set, receives the totals after each
 // batch.
-func FindUnpacked(ctx context.Context, src kvtx.Store, keys *store_kvkey.KVKey, packs BlockLocator, w io.Writer, progress func(UnpackedProgress)) (UnpackedProgress, error) {
+func FindUnpacked(
+	ctx context.Context,
+	src kvtx.Store,
+	keys *store_kvkey.KVKey,
+	packs BlockLocator,
+	w io.Writer,
+	progress func(UnpackedProgress),
+) (UnpackedProgress, error) {
 	// Walk the block keys from the start.
 	var p UnpackedProgress
 	out := bufio.NewWriter(w)

@@ -86,7 +86,10 @@ func CopyReachable(ctx context.Context, src, dst kvtx.Store, keys *store_kvkey.K
 		return err
 	}
 	if version < store_kvkey.FormatVersion || version > store_kvkey.FormatReadable {
-		return errors.Errorf("reachable copy needs store format version %d to %d, found %d; open it to upgrade it first", store_kvkey.FormatVersion, store_kvkey.FormatReadable, version)
+		return errors.Errorf(
+			"reachable copy needs store format version %d to %d, found %d; open it to upgrade it first",
+			store_kvkey.FormatVersion, store_kvkey.FormatReadable, version,
+		)
 	}
 	return copyStore(ctx, src, dst, keys, &opts, SplitOptions{}, progress)
 }

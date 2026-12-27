@@ -49,7 +49,7 @@ func NewListBucketsWithRe(bucketID string, volumeIDRe string) ListBuckets {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *ListBucketsRequest) Validate() error {
 	if d.GetVolumeIdRe() != "" {
 		if len(d.GetVolumeIdList()) != 0 {

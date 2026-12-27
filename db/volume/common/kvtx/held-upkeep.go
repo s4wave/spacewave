@@ -117,9 +117,28 @@ func (v *Volume) StampHeld(ctx context.Context) (block_gc.OwePassResult, error) 
 // processOpenEpochs keeps the open epoch this process holds for each stamped
 // Volume ID so an in-process reopen reuses its epoch while another process
 // opening the store in between advances it.
-var processOpenEpochs struct {
-	mu     sync.Mutex
+var processOpenEpochs = &openEpochs{epochs: make(map[string]uint64)}
+
+// openEpochs holds the open epoch this process kept for each Volume ID.
+type openEpochs struct {
+	// mu guards epochs.
+	mu sync.Mutex
+	// epochs holds each Volume ID's kept open epoch.
 	epochs map[string]uint64
+}
+
+// kept returns the epoch the process kept for volID, zero when it holds none.
+func (e *openEpochs) kept(volID string) uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.epochs[volID]
+}
+
+// record keeps epoch for volID.
+func (e *openEpochs) record(volID string, epoch uint64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.epochs[volID] = epoch
 }
 
 // advanceOpenEpoch updates state.OpenEpoch for a writable open of a format 13
@@ -133,9 +152,7 @@ func (v *Volume) advanceOpenEpoch(ctx context.Context) error {
 
 	// Read the process's kept epoch, then advance OpenEpoch atomically.
 	volID := v.GetID()
-	processOpenEpochs.mu.Lock()
-	kept := processOpenEpochs.epochs[volID]
-	processOpenEpochs.mu.Unlock()
+	kept := processOpenEpochs.kept(volID)
 	var next uint64
 	err := v.withDirectAtomic(ctx, func(p *physicalTx) error {
 		// Read the stored open epoch.
@@ -163,12 +180,7 @@ func (v *Volume) advanceOpenEpoch(ctx context.Context) error {
 	}
 
 	// Record the committed epoch in the process map after commit succeeds.
-	processOpenEpochs.mu.Lock()
-	if processOpenEpochs.epochs == nil {
-		processOpenEpochs.epochs = make(map[string]uint64)
-	}
-	processOpenEpochs.epochs[volID] = next
-	processOpenEpochs.mu.Unlock()
+	processOpenEpochs.record(volID, next)
 	return nil
 }
 

@@ -36,16 +36,6 @@ const defaultCheckpointBytes = 4 << 20
 // checkpointChunk is the length of each checkpoint write.
 const checkpointChunk = 1 << 20
 
-// Options configures an Index.
-type Options struct {
-	// CheckpointBytes is the log length that starts a checkpoint once the log
-	// is also longer than half the last checkpoint. Zero selects 4 MiB.
-	CheckpointBytes int64
-	// Foreground runs each checkpoint inside the commit that starts it and
-	// returns its error from that commit, fixing the device call order.
-	Foreground bool
-}
-
 // Index is the log-structured index.
 type Index struct {
 	// Table serves the transactions.
@@ -391,9 +381,6 @@ func (i *Index) checkpoint(ctx context.Context, table memtable.Snapshot, seq, lo
 	return nil
 }
 
-// _ is a type assertion
-var _ kvtx.OrderedCommitStore = (*Index)(nil)
-
 // Sync makes every completed ordered commit durable with one device flush.
 func (i *Index) Sync(ctx context.Context) error {
 	// A failed log write may have torn the log, so nothing more is durable.
@@ -457,3 +444,6 @@ func (i *Index) waitDurableAt(ctx context.Context, position uint64) error {
 	}
 	return i.Sync(ctx)
 }
+
+// _ is a type assertion
+var _ kvtx.OrderedCommitStore = (*Index)(nil)

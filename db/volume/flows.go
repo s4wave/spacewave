@@ -3,7 +3,6 @@ package volume
 import (
 	"slices"
 	"strings"
-	"time"
 )
 
 // PutFlow counts the blocks one write path stored that the volume did not
@@ -30,33 +29,6 @@ type PutFlow struct {
 	DroppedHoles uint64
 }
 
-// ValueFlow counts the values the volume's storage stored outside its index
-// under one key family, and the stored values it replaced or deleted there,
-// since the volume opened.
-type ValueFlow struct {
-	// Family identifies the keys, such as "block" or "graph".
-	Family string
-	// Written is the length of the values stored.
-	Written uint64
-	// Freed is the length of the stored values replaced or deleted.
-	Freed uint64
-}
-
-// VolumeFlows is the data a volume wrote since it opened.
-type VolumeFlows struct {
-	// VolumeID is the volume ID.
-	VolumeID string
-	// Puts are the new blocks of each write path.
-	Puts []PutFlow
-	// Values are the values of each key family, empty when the storage does
-	// not count them.
-	Values []ValueFlow
-	// BackgroundWaitMax is the longest a commit waited on the storage's
-	// background work, such as a background step holding its writer, zero
-	// when the storage does not count it.
-	BackgroundWaitMax time.Duration
-}
-
 // FlowReporter is implemented by a volume that counts the data it writes.
 type FlowReporter interface {
 	// GetFlows returns the data the volume wrote since it opened.
@@ -67,14 +39,12 @@ type FlowReporter interface {
 // that counts them, sorted by volume ID.
 func FlowSnapshots() []*VolumeFlows {
 	// Copy the registered reporters, so no snapshot runs under the lock.
-	healthSources.mtx.Lock()
 	var reporters []FlowReporter
-	for w := range healthSources.set {
+	for _, w := range healthSources.watchers() {
 		if r, ok := w.(FlowReporter); ok {
 			reporters = append(reporters, r)
 		}
 	}
-	healthSources.mtx.Unlock()
 
 	// Snapshot each reporter and sort the flows.
 	out := make([]*VolumeFlows, 0, len(reporters))

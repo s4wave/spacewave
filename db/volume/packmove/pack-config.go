@@ -31,12 +31,14 @@ type PackConfig struct {
 	ListPath string
 	// Packer receives the packs.
 	Packer BlockPacker
-	// KeyStart and KeyEnd bound the keys a run packs: block keys relative
-	// to the block prefix for Pack, row keys for PackSQL. A run packs the
-	// keys after KeyStart and before KeyEnd. A nil bound leaves that side
-	// open. Runs over disjoint ranges, each with its own log, pack in
-	// parallel.
-	KeyStart, KeyEnd []byte
+	// KeyStart is the key a run starts after: a block key relative to the
+	// block prefix for Pack, a row key for PackSQL. Nil starts at the first
+	// key.
+	KeyStart []byte
+	// KeyEnd is the key a run stops before, in the same space as KeyStart.
+	// Nil runs to the last key. Runs over disjoint ranges, each with its own
+	// log, pack in parallel.
+	KeyEnd []byte
 	// LogPath is the pack log, created when missing. A log from an earlier
 	// run resumes that run.
 	LogPath string
