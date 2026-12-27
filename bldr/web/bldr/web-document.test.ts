@@ -82,6 +82,7 @@ type TestWebDocument = {
     init: Uint8Array,
     port: MessagePort,
   ): Promise<void>
+  handleRuntimeFailed(reason: string): void
   removeWebWorker(request: {
     id: string
     generation?: string
@@ -132,6 +133,7 @@ function buildTestWebDocument(hidden = false): TestWebDocument {
     serviceWorkerPort: undefined,
     webViews: {},
     webWorkers: {},
+    workerCreates: new Map(),
     pluginSingletonReady: Promise.resolve(),
     pluginSingletonLockEnabled: false,
     pluginSingletonAcquired: false,
@@ -1554,6 +1556,84 @@ describe('WebDocument plugin generation state', () => {
     expect(workers).toHaveLength(2)
     expect(workers[0].terminate).toHaveBeenCalledOnce()
     expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 1000)
+  })
+
+  // A create waits for the worker it replaces and for the detected config. Each
+  // event that takes its id away meanwhile must leave no worker behind.
+  describe.each(['shutdown', 'detection'])('during %s', (wait) => {
+    // startCreate starts a create that waits, and returns what ends the wait.
+    async function startCreate() {
+      const workers = installFakeDedicatedWorker()
+      const doc = buildTestWebDocument()
+      const gate = Promise.withResolvers<void>()
+      const old = buildTestWorker()
+      old.generation = 'generation-a'
+      if (wait === 'shutdown') {
+        old.close.mockReturnValue(gate.promise)
+      } else {
+        const detected = doc.workerCommsDetect
+        doc.workerCommsDetect = gate.promise.then(() => detected)
+      }
+      doc.webWorkers = { 'worker-1': old }
+      const create = (generation: string) =>
+        WebDocument.prototype.createWebWorker.call(doc, {
+          id: 'worker-1',
+          generation,
+          path: '/b/pd/web/web.mjs',
+          initData: new Uint8Array([1]),
+        })
+      const created = create('generation-b')
+      await vi.waitFor(() => expect(old.close).toHaveBeenCalledOnce())
+      return { workers, doc, create, created, resume: gate.resolve }
+    }
+
+    it('creates no worker once the document closes', async () => {
+      const { workers, doc, created, resume } = await startCreate()
+      Object.assign(doc, {
+        client: { setOpenStreamFn: vi.fn() },
+        webRuntimeClient: { close: vi.fn() },
+        emit: vi.fn(),
+      })
+      WebDocument.prototype.close.call(doc)
+      resume()
+      await expect(created).resolves.toEqual({ created: false, shared: false })
+      expect(workers).toHaveLength(0)
+      expect(doc.webWorkers).toEqual({})
+    })
+
+    it('creates no worker once the runtime fails', async () => {
+      const { workers, doc, created, resume } = await startCreate()
+      const fail = vi.fn()
+      Object.assign(doc, { dedicatedRuntimeHost: { role: 'host', fail } })
+      doc.handleRuntimeFailed('runtime exited')
+      resume()
+      await expect(created).resolves.toEqual({ created: false, shared: false })
+      expect(fail).toHaveBeenCalledOnce()
+      expect(workers).toHaveLength(0)
+    })
+
+    it('creates no worker once its generation is removed', async () => {
+      const { workers, doc, created, resume } = await startCreate()
+      await expect(
+        doc.removeWebWorker({ id: 'worker-1', generation: 'generation-a' }),
+      ).resolves.toEqual({ removed: false })
+      await expect(
+        doc.removeWebWorker({ id: 'worker-1', generation: 'generation-b' }),
+      ).resolves.toEqual({ removed: true })
+      resume()
+      await expect(created).resolves.toEqual({ created: false, shared: false })
+      expect(workers).toHaveLength(0)
+    })
+
+    it('leaves the id to a later request', async () => {
+      const { workers, doc, create, created, resume } = await startCreate()
+      const later = create('generation-c')
+      resume()
+      await expect(created).resolves.toEqual({ created: false, shared: false })
+      await expect(later).resolves.toEqual({ created: true, shared: false })
+      expect(workers).toHaveLength(1)
+      expect(doc.webWorkers['worker-1'].generation).toBe('generation-c')
+    })
   })
 
   it('keeps the dedicated worker shutdown grace after startup is ready', async () => {

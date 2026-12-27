@@ -120,6 +120,9 @@ export type RemoveWebViewFunc = (id: string) => Promise<boolean>
 // baseURL is the base URL to use for paths.
 const baseURL = import.meta?.url || window.location.origin
 const dedicatedWorkerShutdownGraceMs = 1000
+
+// OwnedCreateRequest is a checked request to create a web worker.
+type OwnedCreateRequest = CreateWebWorkerRequest & { id: string; path: string }
 const opfsWorkerStartupTimeoutMs = 5000
 const swControllerReloadSessionKey = 'bldr-sw-controller-reload'
 // sharedWorkerControlFallbackMs bounds how long shared-worker mode waits for the
@@ -747,6 +750,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
   private webViews: { [id: string]: WebDocumentWebView }
   // webWorkers contains the list of running web workers by id.
   private webWorkers: { [id: string]: WebDocumentWebWorker }
+  // workerCreates contains the request that may still create each worker by id.
+  // A create that waits owns the id only while its request is the one here.
+  private workerCreates: Map<string, OwnedCreateRequest>
   // webStatusStream is a stream of web status updates.
   public readonly webStatusStream: ItState<WebDocumentStatus>
 
@@ -963,6 +969,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       : this.webDocumentUuid
     this.webViews = {}
     this.webWorkers = {}
+    this.workerCreates = new Map()
     if (opts?.disableStoragePersist) {
       this.disableStoragePersist = true
     }
@@ -1499,7 +1506,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     }
   }
 
-  // createWebWorker spawns a web worker per request of the web runtime.
+  // createWebWorker spawns a web worker per request of the web runtime. It
+  // creates nothing when the document closes, the runtime fails, or a later
+  // request creates or removes the same worker while this one waits.
   public async createWebWorker(
     request: CreateWebWorkerRequest,
   ): Promise<CreateWebWorkerResponse> {
@@ -1512,6 +1521,29 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     if (!request.path) {
       throw new Error('web worker path is required')
     }
+
+    // Copy the request, so that repeating one takes the id over too.
+    const create = { ...request, id: request.id, path: request.path }
+    this.workerCreates.set(request.id, create)
+    try {
+      return await this.createOwnedWebWorker(create)
+    } finally {
+      if (this.ownsWorkerCreate(create)) {
+        this.workerCreates.delete(request.id)
+      }
+    }
+  }
+
+  // ownsWorkerCreate reports whether the request may still create its worker.
+  private ownsWorkerCreate(request: OwnedCreateRequest): boolean {
+    return this.workerCreates.get(request.id) === request
+  }
+
+  // createOwnedWebWorker creates the worker while the request owns its id, and
+  // checks that again after everything it waits for.
+  private async createOwnedWebWorker(
+    request: OwnedCreateRequest,
+  ): Promise<CreateWebWorkerResponse> {
     const plugin = !!request.initData
     const activeWorkerCountBefore = Object.keys(this.webWorkers).length
     const replacedWorker = !!this.webWorkers[request.id]
@@ -1545,7 +1577,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       } catch {
         return { created: false, shared: false }
       }
-      if (this.closed) {
+      if (!this.ownsWorkerCreate(request)) {
         return { created: false, shared: false }
       }
     }
@@ -1558,6 +1590,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       old.setGenerationState(WebWorkerGenerationState.NORMAL_STOP)
       delete this.webWorkers[request.id]
       await old.close(true)
+      if (!this.ownsWorkerCreate(request)) {
+        return { created: false, shared: false }
+      }
     }
 
     // All workers use the same sharedWorkerPath wrapper.
@@ -1572,6 +1607,11 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       replacedWorker,
     })
     const detect = await this.workerCommsDetect
+    // Nothing waits between here and the worker's entry in webWorkers, so every
+    // worker created is one that a close ends.
+    if (!this.ownsWorkerCreate(request)) {
+      return { created: false, shared: false }
+    }
     if (!this.firstWorkerCreationMarked) {
       this.firstWorkerCreationMarked = true
       markStartupBoundary('worker.first-create-start', {
@@ -1683,9 +1723,14 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     if (!request.id) {
       throw new Error('web worker id is required')
     }
+    const generation = request.generation ?? ''
     const current = this.webWorkers[request.id]
-    const old =
-      current?.generation === (request.generation ?? '') ? current : undefined
+    const old = current?.generation === generation ? current : undefined
+    const pending = this.workerCreates.get(request.id)
+    const canceled = !!pending && (pending.generation ?? '') === generation
+    if (canceled) {
+      this.workerCreates.delete(request.id)
+    }
     const activeWorkerCountBefore = Object.keys(this.webWorkers).length
     markStartupBoundary('worker.remove-request-received', {
       source: 'browser',
@@ -1725,7 +1770,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       shared: old?.isShared,
       ready: old?.ready,
     })
-    return { removed: !!old }
+    return { removed: !!old || canceled }
   }
 
   // sendSnapshotNow sends a snapshotNow message to all plugin DedicatedWorkers.
@@ -1961,6 +2006,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       return
     }
     this.closed = err ?? true
+    this.workerCreates.clear()
     this.frontend?.release()
 
     // Close all WebRTC bridge endpoints.
@@ -2258,7 +2304,13 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
   private recreateUnreadyDedicatedWorkers() {
     for (const worker of Object.values(this.webWorkers)) {
       const request = worker.createRequest
-      if (worker.ready || worker.isShared || !request) {
+      // A request that is already replacing the worker decides what runs next.
+      if (
+        worker.ready ||
+        worker.isShared ||
+        !request ||
+        this.workerCreates.has(worker.id)
+      ) {
         continue
       }
       markStartupBoundary('worker.controller-change-recreate', {
@@ -2413,6 +2465,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       this.runtimeWorker.terminate()
       this.runtimeWorker = undefined
     }
+    this.workerCreates.clear()
     for (const workerId in this.webWorkers) {
       void this.webWorkers[workerId].close()
       delete this.webWorkers[workerId]
