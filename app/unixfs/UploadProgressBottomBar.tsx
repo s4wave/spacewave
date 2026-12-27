@@ -43,10 +43,10 @@ function formatUploadError(error: string | undefined): string | undefined {
   const required = error.match(/write (\d+) bytes/)
   const headroom = available
     ? ` (${formatBytes(Number(available[1]))} available${
-        required ? `; ${formatBytes(Number(required[1]))} needed` : ''
+        required ? `, ${formatBytes(Number(required[1]))} needed` : ''
       })`
     : ''
-  return `Browser storage quota was exceeded${headroom}. Free storage used by this site or device, then retry. Browser cleanup protection does not increase capacity.`
+  return `This browser is out of storage${headroom}. Free up space on this device, then retry.`
 }
 
 // UploadProgressOverlay renders the list of upload items with progress.
@@ -90,7 +90,7 @@ function UploadProgressOverlay({
         <div className="min-w-0">
           <h2 className="text-foreground text-base font-semibold">Uploads</h2>
           <p className="text-foreground-alt mt-1 text-sm">
-            Track file and folder uploads for this UnixFS view.
+            You can leave this folder while Spacewave uploads.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -345,14 +345,14 @@ function uploadFeedbackCopy(feedback: UploadEvent): UploadFeedbackCopy {
   if (feedback.kind === 'started') {
     return {
       tone: 'started',
-      title: 'Upload started',
-      detail: `Uploading ${feedback.fileCount} ${files}. Track progress here.`,
+      title: `Uploading ${feedback.fileCount} ${files}`,
+      detail: 'You can follow the progress here.',
     }
   }
   if (feedback.errorCount > 0) {
     return {
       tone: 'errors',
-      title: 'Upload finished with errors',
+      title: 'Spacewave couldn’t upload everything',
       detail: `${feedback.fileCount} uploaded, ${feedback.errorCount} failed.`,
     }
   }

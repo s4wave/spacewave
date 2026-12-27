@@ -130,7 +130,7 @@ describe('UnixFSVideoFileViewer', () => {
     fireEvent(video, new Event('error'))
 
     expect(screen.getByRole('alert').textContent).toContain(
-      'The video stopped loading.',
+      'The browser stopped loading the video.',
     )
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 

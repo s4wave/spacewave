@@ -88,15 +88,15 @@ export function describeUnixFSMoveValidation(
     case 'empty':
       return 'Choose at least one item to move.'
     case 'missing-name':
-      return 'One of the selected items is missing a valid name.'
+      return 'One of the selected items has no name.'
     case 'self':
-      return 'A folder can’t move into itself.'
+      return 'You can’t move a folder into itself.'
     case 'same-parent':
       return 'Already in that folder.'
     case 'descendant':
-      return 'A folder can’t move into a folder inside it.'
+      return 'You can’t move a folder into a folder inside it.'
     case 'duplicate-source':
-      return 'The move request contains duplicate source entries.'
+      return 'You selected the same item twice.'
   }
 }
 

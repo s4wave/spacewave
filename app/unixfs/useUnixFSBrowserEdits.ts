@@ -129,8 +129,10 @@ export function useUnixFSBrowserEdits({
   const handleConfirmDelete = useCallback(async () => {
     const handle = pathHandle.value
     if (!deleteTargets || !handle) return
-    const removed = await runEdit(saveHold, 'Nothing was deleted.', () =>
-      handle.remove(deleteTargets.map((e) => e.name)),
+    const removed = await runEdit(
+      saveHold,
+      'Spacewave didn’t delete anything.',
+      () => handle.remove(deleteTargets.map((e) => e.name)),
     )
     if (removed) dispatch({ type: 'clear-delete' })
   }, [deleteTargets, dispatch, pathHandle.value, saveHold])
@@ -152,14 +154,17 @@ export function useUnixFSBrowserEdits({
       const root = rootHandle.value
       const sourceParent = pathHandle.value
       if (!root || !sourceParent || !moveDialogItems) return
-      const moved = await runEdit(saveHold, 'The move did not finish.', () =>
-        moveUnixFSItemsFromDirectory(
-          root,
-          sourceParent,
-          displayPath,
-          moveDialogItems,
-          destinationPath,
-        ),
+      const moved = await runEdit(
+        saveHold,
+        'Spacewave couldn’t finish the move.',
+        () =>
+          moveUnixFSItemsFromDirectory(
+            root,
+            sourceParent,
+            displayPath,
+            moveDialogItems,
+            destinationPath,
+          ),
       )
       if (!moved) return
       clearSelection()
@@ -190,8 +195,10 @@ export function useUnixFSBrowserEdits({
       const folderName = name.trim()
       const handle = pathHandle.value
       if (!folderName || !handle) return
-      const made = await runEdit(saveHold, 'The folder was not created.', () =>
-        handle.mkdirAll([folderName]),
+      const made = await runEdit(
+        saveHold,
+        'Spacewave couldn’t create the folder.',
+        () => handle.mkdirAll([folderName]),
       )
       if (made) dispatch({ type: 'clear-new-folder' })
     },
@@ -219,8 +226,10 @@ export function useUnixFSBrowserEdits({
       const fileName = name.trim()
       const handle = pathHandle.value
       if (!fileName || !handle) return
-      const made = await runEdit(saveHold, 'The file was not created.', () =>
-        handle.mknod([fileName], MknodType.FILE),
+      const made = await runEdit(
+        saveHold,
+        'Spacewave couldn’t create the file.',
+        () => handle.mknod([fileName], MknodType.FILE),
       )
       if (made) dispatch({ type: 'clear-new-file' })
     },

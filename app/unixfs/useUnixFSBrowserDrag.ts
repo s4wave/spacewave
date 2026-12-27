@@ -178,7 +178,9 @@ export function useUnixFSBrowserDrag({
             acceptedMove.destinationPath,
           )
         } catch (err) {
-          toast.error('Move failed', { description: String(err) })
+          toast.error('Couldn’t move the items', {
+            description: err instanceof Error ? err.message : String(err),
+          })
         }
       })()
     },
@@ -227,7 +229,9 @@ export function useUnixFSBrowserDrag({
             acceptedMove.destinationPath,
           )
         } catch (err) {
-          toast.error('Move failed', { description: String(err) })
+          toast.error('Couldn’t move the items', {
+            description: err instanceof Error ? err.message : String(err),
+          })
         }
       })()
     },

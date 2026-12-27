@@ -106,7 +106,7 @@ describe('linkedFolderNotice on the linking Device', () => {
     expect(
       linkedFolderNotice(observe({ node: { kind: 'watching', changing: 2 } }))
         ?.detail,
-    ).toBe('2 files changing, linking once quiet')
+    ).toBe('2 files changing. Spacewave links them once they settle.')
   })
 
   it('offers Reset when the folder root changed', () => {
@@ -127,7 +127,7 @@ describe('linkedFolderNotice on the linking Device', () => {
       ),
     ).toMatchObject({
       state: 'linker-asleep',
-      text: 'Indexing resumes when this Device wakes',
+      text: 'This Device continues indexing when it wakes',
     })
   })
 
@@ -200,7 +200,7 @@ describe('linkedFolderNotice for a member', () => {
     })
     expect(n?.detail).toContain('once Studio Mac wakes')
     expect(member({ node: { kind: 'rejected' } })?.detail).toContain(
-      'once the folder is reset',
+      'once the owner resets the folder',
     )
   })
 

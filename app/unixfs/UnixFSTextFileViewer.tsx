@@ -135,8 +135,8 @@ function notSavedNote(path: string): string {
 // previewNote says why a preview offers no Edit.
 const previewNote: Record<TextPreview, string> = {
   large: 'This preview is too large to edit here.',
-  encoding: 'This file is not UTF-8 text, so it cannot be edited here.',
-  endings: 'This file mixes line endings, so it cannot be edited here.',
+  encoding: 'This file is not UTF-8 text, so you can’t edit it here.',
+  endings: 'This file mixes line endings, so you can’t edit it here.',
 }
 
 /** TextFilePresses draws the viewer's presses inside another component's bar. */
@@ -610,8 +610,8 @@ function DraftBody({
       {theirsRead && <TheirsRow back={theirsRead} readBack={readBack} />}
       {draft.retouched && !over && (
         <p role="status" className={cn(rowClass, 'text-foreground-alt')}>
-          Another writer changed this file, but not its text, so your edits were
-          not saved. Save again to write them.
+          Another writer changed this file, but not its text, so Spacewave
+          didn’t save your edits. Save again to write them.
         </p>
       )}
       {over && (

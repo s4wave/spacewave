@@ -92,7 +92,9 @@ export function UnixFSMoveDialog({
       await onConfirm(selectedPath)
       handleOpenChange(false)
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Move failed')
+      setSubmitError(
+        err instanceof Error ? err.message : 'Couldn’t move the items.',
+      )
       setSubmitting(false)
     }
   }, [handleOpenChange, onConfirm, selectedPath, validation])

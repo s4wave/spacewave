@@ -183,9 +183,11 @@ describe('upload feedback popovers', () => {
     await expect
       .element(page.getByTestId('upload-feedback-popover'))
       .toBeInTheDocument()
-    await expect.element(page.getByText('Upload started')).toBeInTheDocument()
     await expect
-      .element(page.getByText('Uploading 2 files. Track progress here.'))
+      .element(page.getByText('Uploading 2 files'))
+      .toBeInTheDocument()
+    await expect
+      .element(page.getByText('You can follow the progress here.'))
       .toBeInTheDocument()
 
     await capture('start')
@@ -254,7 +256,9 @@ describe('upload feedback popovers', () => {
     await render(<IntroUploadFeedbackSurface handle={handle} />)
 
     await expect.element(page.getByText('Uploading 2/2')).toBeInTheDocument()
-    await expect.element(page.getByText('Upload started')).toBeInTheDocument()
+    await expect
+      .element(page.getByText('Uploading 2 files'))
+      .toBeInTheDocument()
     await expect.element(page.getByText('Add files')).toBeInTheDocument()
     expect(signals).toHaveLength(2)
 

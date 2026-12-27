@@ -139,7 +139,9 @@ function LightboxToolbar({
   const handleDownload = () => {
     void downloadURL(fileDownloadURL, item.name).catch((err: unknown) => {
       console.error('failed to download unixfs file', err)
-      toast.error('Download failed', { description: String(err) })
+      toast.error('Couldn’t download the image', {
+        description: err instanceof Error ? err.message : String(err),
+      })
     })
   }
 
@@ -416,12 +418,12 @@ export function GalleryBody({
       )}
       {index.errors.length > 0 && (
         <p className={galleryNoteClass}>
-          Some folders could not be read; the images found are shown.
+          Spacewave couldn’t read some folders. These are the images it found.
         </p>
       )}
       {items.some((item) => !item.previewURL) && (
         <p className={galleryNoteClass}>
-          Previews need a session; open this folder from a Space to see them.
+          Open this folder from a Space to see previews.
         </p>
       )}
       {items.length === 0 ? (
@@ -429,7 +431,7 @@ export function GalleryBody({
           <ViewerStatus
             state="empty"
             icon={<LuImage />}
-            message="No images under this path."
+            message="No images in this folder or the folders inside it."
           />
         )
       ) : (

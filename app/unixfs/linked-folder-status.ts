@@ -109,7 +109,7 @@ function linkerNotice(o: LinkedFolderObservation): LinkedFolderNotice {
       state: 'linker-asleep',
       tone: 'neutral',
       role: 'status',
-      text: 'Indexing resumes when this Device wakes',
+      text: 'This Device continues indexing when it wakes',
     }
   }
   if (o.node.kind === 'rejected') {
@@ -119,7 +119,7 @@ function linkerNotice(o: LinkedFolderObservation): LinkedFolderNotice {
       role: 'alert',
       text: 'The folder is on another disk now',
       detail:
-        'Reset links the folder where it is now, then indexes it again. Files the folder no longer has leave the Drive.',
+        'Reset the link and Spacewave indexes the folder where it is now. It removes files from the Drive that the folder no longer has.',
       reset: true,
     }
   }
@@ -147,7 +147,7 @@ function linkerNotice(o: LinkedFolderObservation): LinkedFolderNotice {
     role: 'status',
     text: 'Linked',
     detail: o.node.changing
-      ? `${countLabel(o.node.changing, 'file')} changing, linking once quiet`
+      ? `${countLabel(o.node.changing, 'file')} changing. Spacewave links them once they settle.`
       : undefined,
   }
 }
@@ -194,7 +194,7 @@ function memberNotice(o: LinkedFolderObservation): LinkedFolderNotice | null {
     tone: 'warning',
     role: 'alert',
     text: 'Unavailable: no holder can serve it now',
-    detail: `Files already on this device still open. It opens again once ${o.online ? 'the folder is reset' : `${o.deviceName} wakes`}.`,
+    detail: `You can still open files already on this device, and the rest once ${o.online ? 'the owner resets the folder' : `${o.deviceName} wakes`}.`,
     holders,
   }
 }

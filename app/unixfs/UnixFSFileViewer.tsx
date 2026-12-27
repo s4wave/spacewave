@@ -113,7 +113,7 @@ function BinaryFileViewer({ mimeType }: { mimeType: string }) {
               Preview not available
             </p>
             <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
-              This file type can't be rendered inline. Download it to open in
+              Spacewave can’t show this kind of file. Download it to open it in
               another app.
             </p>
             <p className="text-foreground-alt/60 mt-1 font-mono text-xs">

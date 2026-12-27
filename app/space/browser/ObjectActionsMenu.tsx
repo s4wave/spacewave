@@ -238,7 +238,7 @@ function RenameForm({
               variant="configMono"
             />
             <p className="text-foreground-alt text-xs">
-              Objects inside it move with it.
+              Spacewave renames the objects inside it too.
             </p>
           </div>
         </div>

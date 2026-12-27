@@ -63,7 +63,7 @@ BrowserQuotaLabel == "Storage full"
 
 Hint(p) ==
   IF p = "linker"
-    THEN CASE ~online -> "Indexing resumes when this Device wakes"
+    THEN CASE ~online -> "This Device continues indexing when it wakes"
            [] linked = "rejected" -> "The folder is on another disk now"
            [] hold # "none" -> HoldLabel[hold]
            [] linked = "indexing" -> "Indexing the folder"

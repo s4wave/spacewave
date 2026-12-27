@@ -240,10 +240,8 @@ describe('UploadProgressBottomBar', () => {
     )
 
     expect(await screen.findByTestId('upload-feedback-popover')).toBeTruthy()
-    expect(screen.getByText('Upload started')).toBeTruthy()
-    expect(
-      screen.getByText('Uploading 2 files. Track progress here.'),
-    ).toBeTruthy()
+    expect(screen.getByText('Uploading 2 files')).toBeTruthy()
+    expect(screen.getByText('You can follow the progress here.')).toBeTruthy()
   })
 
   it('shows an anchored completion notification on an all-finished event', async () => {
@@ -384,7 +382,7 @@ describe('UploadProgressBottomBar', () => {
 
     expect(
       screen.getByText(
-        'Browser storage quota was exceeded (50 B available; 100 B needed). Free storage used by this site or device, then retry. Browser cleanup protection does not increase capacity.',
+        'This browser is out of storage (50 B available, 100 B needed). Free up space on this device, then retry.',
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/build segment/)).toBeNull()

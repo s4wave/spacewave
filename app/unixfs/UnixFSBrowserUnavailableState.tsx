@@ -49,7 +49,7 @@ export function UnixFSBrowserUnavailableState(
     >
       <ViewerStatus
         state="failed"
-        message="These files are missing. They may have been deleted."
+        message="These files are missing. Someone may have deleted them."
       />
     </div>
   )

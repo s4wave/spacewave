@@ -16,13 +16,12 @@ function deleteCopy(targets: FileEntry[]): {
       ? `Delete ${shortName(targets[0].name)}?`
       : `Delete ${targets.length} items?`
   if (!folders) return { title, description: 'You can’t undo this.' }
-  const contents =
-    targets.length === 1
-      ? 'Everything in it goes too.'
-      : folders === 1
-        ? 'Everything in the folder goes too.'
-        : 'Everything in the folders goes too.'
-  return { title, description: `${contents} You can’t undo this.` }
+  const inside =
+    targets.length === 1 ? 'it' : folders === 1 ? 'the folder' : 'the folders'
+  return {
+    title,
+    description: `You’ll also delete everything in ${inside}. You can’t undo this.`,
+  }
 }
 
 // UnixFSDeleteDialog asks before the browser deletes targets.

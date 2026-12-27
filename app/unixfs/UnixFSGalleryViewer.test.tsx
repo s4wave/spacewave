@@ -222,7 +222,9 @@ describe('UnixFSGalleryViewer', () => {
 
     expect(screen.getByTestId('unixfs-browser')).toBeDefined()
     expect(screen.getByText('Toolbar')).toBeDefined()
-    expect(screen.getByText('No images under this path.')).toBeDefined()
+    expect(
+      screen.getByText('No images in this folder or the folders inside it.'),
+    ).toBeDefined()
     expect(
       screen.queryByRole('button', { name: 'Switch to Browser' }),
     ).toBeNull()
@@ -483,7 +485,7 @@ describe('UnixFSGalleryViewer', () => {
     )
     expect(
       screen.getByText(
-        'Some folders could not be read; the images found are shown.',
+        'Spacewave couldn’t read some folders. These are the images it found.',
       ),
     ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Open 1.png' }))
@@ -576,7 +578,9 @@ describe('UnixFSGalleryViewer', () => {
     )
 
     expect(screen.getByRole('alert')).toBeDefined()
-    expect(screen.queryByText('No images under this path.')).toBeNull()
+    expect(
+      screen.queryByText('No images in this folder or the folders inside it.'),
+    ).toBeNull()
   })
 
   it('names the missing Space and keeps tiles unpressable without previews', () => {
@@ -601,9 +605,7 @@ describe('UnixFSGalleryViewer', () => {
     )
 
     expect(
-      screen.getByText(
-        'Previews need a session; open this folder from a Space to see them.',
-      ),
+      screen.getByText('Open this folder from a Space to see previews.'),
     ).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Open 1.png' })).toBeNull()
     expect(h.buildInlineURL).not.toHaveBeenCalled()

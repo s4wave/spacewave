@@ -48,7 +48,9 @@ export function useUnixFSBrowserTransfer({
         entries,
       }).catch((err: unknown) => {
         console.error('failed to download unixfs selection', err)
-        toast.error('Download failed', { description: String(err) })
+        toast.error('Couldn’t download the files', {
+          description: err instanceof Error ? err.message : String(err),
+        })
       })
     },
     [displayPath, sessionIndex, spaceId, unixfsId, httpPathPrefix],

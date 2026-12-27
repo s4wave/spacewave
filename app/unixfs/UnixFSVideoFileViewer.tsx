@@ -74,7 +74,7 @@ function videoFailure(error: MediaError | null): VideoPreviewState {
   }
   return {
     status: 'failed',
-    message: 'The video stopped loading.',
+    message: 'The browser stopped loading the video.',
     retryable: true,
   }
 }

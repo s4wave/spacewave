@@ -587,7 +587,7 @@ describe('UnixFS text editing', () => {
 
     // It offers no Edit and says why.
     await screen.findByText(
-      'This file is not UTF-8 text, so it cannot be edited here.',
+      'This file is not UTF-8 text, so you can’t edit it here.',
     )
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
   })

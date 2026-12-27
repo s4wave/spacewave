@@ -130,14 +130,14 @@ function DriveGettingStartedHeader(props: UnixFSBrowserDirectoryHeaderProps) {
             testId="drive-upload-cta"
             icon={<LuUpload className="text-brand size-4" />}
             label="Upload files"
-            description="Add content"
+            description="From this device"
             onClick={() => dismissThen(onUploadFiles)}
           />
           <DriveGettingStartedAction
             testId="drive-new-folder-cta"
             icon={<LuFolderPlus className="text-brand size-4" />}
             label="New folder"
-            description="Create structure"
+            description="Keep files together"
             onClick={() => dismissThen(onNewFolder)}
           />
           <DriveGettingStartedAction

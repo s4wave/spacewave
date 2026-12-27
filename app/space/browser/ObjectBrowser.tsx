@@ -108,7 +108,7 @@ function useObjectWrites(
     const showObject = (objectKey: string) => navigateToObjects([objectKey])
     const setIndex = async (objectKey: string) => {
       await applySpaceIndexPath(spaceWorld, objectKey)
-      toast.success(`${objectKey} opens with the Space`)
+      toast.success(`The Space now opens to ${objectKey}`)
     }
     return {
       openViewer: (objectKey) => {

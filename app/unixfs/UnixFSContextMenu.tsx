@@ -125,7 +125,9 @@ function EntryMenuItems({
       {onDownload && actionEntries.length > 0 && (
         <DropdownMenuItem onClick={() => onDownload(actionEntries)}>
           <LuDownload className="size-3.5" />
-          {actionEntries.length > 1 ? 'Download selected' : 'Download'}
+          {actionEntries.length > 1
+            ? `Download ${actionEntries.length} items`
+            : 'Download'}
         </DropdownMenuItem>
       )}
       {onMakeSplat && splattable && actionEntries.length <= 1 && (

@@ -29,7 +29,7 @@ describe('UnixFSDeleteDialog', () => {
     expect(
       screen.getByRole('dialog', { name: 'Delete report.pdf?' }),
     ).toBeDefined()
-    expect(screen.queryByText(/goes too/)).toBeNull()
+    expect(screen.queryByText(/also delete/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onCancel).toHaveBeenCalledOnce()
@@ -44,7 +44,9 @@ describe('UnixFSDeleteDialog', () => {
     expect(
       screen.getByRole('dialog', { name: 'Delete 2 items?' }),
     ).toBeDefined()
-    expect(screen.getByText(/Everything in the folder goes too/)).toBeDefined()
+    expect(
+      screen.getByText(/also delete everything in the folder\./),
+    ).toBeDefined()
   })
 
   it('keeps the extension of a name too long to spell out', () => {
