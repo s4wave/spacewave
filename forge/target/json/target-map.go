@@ -80,13 +80,16 @@ func (c *TargetMap) UnmarshalJSON(data []byte) error {
 
 // MarshalJSON marshals a target JSON blob.
 func (c *TargetMap) MarshalJSON() ([]byte, error) {
-	var p fastjson.Parser
 	obj := &fastjson.Object{}
 	for k, v := range c.underlying {
 		jd, err := v.MarshalJSON()
 		if err != nil {
 			return nil, err
 		}
+
+		// A Parser reuses its values on the next parse, so each target that obj
+		// holds needs its own.
+		var p fastjson.Parser
 		jv, err := p.ParseBytes(jd)
 		if err != nil {
 			return nil, err
