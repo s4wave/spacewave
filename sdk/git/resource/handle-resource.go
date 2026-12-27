@@ -357,7 +357,7 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 	}
 
 	// End every walk where a shallow clone's history does.
-	missing, err := shallowParents(repo)
+	cuts, err := shallowCuts(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -374,9 +374,9 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 		if err != nil {
 			return nil, errors.Wrap(err, "log since_ref")
 		}
-		sinceIter := object.NewCommitIterCTime(sinceCommit, missing, nil)
+		sinceWalk := newCommitWalk(repo, sinceCommit, cuts)
 		for {
-			c, err := sinceIter.Next()
+			c, err := sinceWalk.next()
 			if err == io.EOF {
 				break
 			}
@@ -387,17 +387,17 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 		}
 	}
 
-	// Open the commit iterator at the requested revision, newest commit first.
+	// Start the walk at the requested revision, newest commit first.
 	// Another order lists a merged branch after the older commits it is based on.
 	start, err := repo.CommitObject(commitHash)
 	if err != nil {
 		return nil, errors.Wrap(err, "log")
 	}
-	iter := object.NewCommitIterCTime(start, missing, nil)
+	walk := newCommitWalk(repo, start, cuts)
 
 	// Collect a page of commits after exclusions and the requested offset.
 	resp := &s4wave_git.LogResponse{}
-	history := newPathHistory(repo, req.GetPath(), missing)
+	history := newPathHistory(repo, req.GetPath(), cuts)
 	var skipped, collected uint32
 	for {
 		// Stop when the caller left. A path that rarely changes can take the
@@ -407,7 +407,7 @@ func readLog(ctx context.Context, repo *git.Repository, req *s4wave_git.LogReque
 		}
 
 		// Advance the repository log and stop at its end.
-		commit, err := iter.Next()
+		commit, err := walk.next()
 		if err == io.EOF {
 			break
 		}
@@ -578,11 +578,11 @@ func diffRefs(ctx context.Context, repo *git.Repository, refA, refB string) (*ob
 		}
 	case len(commitA.ParentHashes) > 0:
 		to = commitA
-		missing, err := shallowParents(repo)
+		cuts, err := shallowCuts(repo)
 		if err != nil {
 			return nil, err
 		}
-		if missing[commitA.ParentHashes[0]] {
+		if _, cut := cuts[commitEdge{child: commitA.Hash, parent: commitA.ParentHashes[0]}]; cut {
 			break
 		}
 		from, err = repo.CommitObject(commitA.ParentHashes[0])

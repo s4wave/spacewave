@@ -201,3 +201,86 @@ func TestLogOfShallowClone(t *testing.T) {
 		t.Errorf("patch of the oldest commit: %q", text)
 	}
 }
+
+// TestShallowCutIsOneCommits checks that a parent a shallow commit left out is
+// still an error for another commit that lacks it too.
+func TestShallowCutIsOneCommits(t *testing.T) {
+	// Give one commit two children, and merge them.
+	fs := memfs.New()
+	store := memory.NewStorage()
+	repo, err := git.Init(store, git.WithWorkTree(fs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clock int64
+	commit := func(message string, parents ...plumbing.Hash) plumbing.Hash {
+		t.Helper()
+		if err := util.WriteFile(fs, "soup.md", []byte(message+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wt.Add("soup.md"); err != nil {
+			t.Fatal(err)
+		}
+		clock++
+		hash, err := wt.Commit(message, &git.CommitOptions{
+			Author:  &object.Signature{Name: "Test", Email: "test@example.com", When: time.Unix(clock, 0)},
+			Parents: parents,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	base := commit("base")
+	shallow := commit("shallow", base)
+	sibling := commit("sibling", base)
+	merge := commit("merge", shallow, sibling)
+
+	// Leave out their parent, and call only one of them shallow.
+	delete(store.Objects, base)
+	delete(store.Commits, base)
+	if err := store.SetShallow([]plumbing.Hash{shallow}); err != nil {
+		t.Fatal(err)
+	}
+
+	// History ends at the shallow commit.
+	resp, err := readLog(t.Context(), repo, &s4wave_git.LogRequest{RefName: shallow.String(), Path: "soup.md"})
+	if err != nil || len(resp.GetCommits()) != 1 {
+		t.Fatalf("log of the shallow commit: %v, %v", resp, err)
+	}
+	if _, err := diffRefs(t.Context(), repo, shallow.String(), ""); err != nil {
+		t.Fatalf("patch of the shallow commit: %v", err)
+	}
+
+	// It is damaged at the sibling, however a log gets there.
+	for name, req := range map[string]*s4wave_git.LogRequest{
+		"sibling":       {RefName: sibling.String()},
+		"merge":         {RefName: merge.String()},
+		"path":          {RefName: merge.String(), Path: "soup.md"},
+		"since sibling": {RefName: shallow.String(), SinceRef: sibling.String()},
+	} {
+		if _, err := readLog(t.Context(), repo, req); !errors.Is(err, plumbing.ErrObjectNotFound) {
+			t.Errorf("log of %s: %v, want a missing object", name, err)
+		}
+	}
+	if _, err := diffRefs(t.Context(), repo, sibling.String(), ""); !errors.Is(err, plumbing.ErrObjectNotFound) {
+		t.Errorf("patch of the sibling: %v, want a missing object", err)
+	}
+
+	// A path's history compares only at the shallow commit's own cut.
+	cuts, err := shallowCuts(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := repo.CommitObject(sibling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newPathHistory(repo, "soup.md", cuts).changedBy(child); !errors.Is(err, plumbing.ErrObjectNotFound) {
+		t.Errorf("sibling's change: %v, want a missing object", err)
+	}
+}

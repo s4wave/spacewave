@@ -21,26 +21,31 @@ type pathHistory struct {
 	repo *git.Repository
 	// names are the path's segments. Every commit changes an empty path.
 	names []string
-	// missing are the parents a shallow clone left out, as shallowParents
+	// cuts are the edges where a shallow clone's history ends, as shallowCuts
 	// returns them. A commit has no other version there to compare with.
-	missing map[plumbing.Hash]bool
+	cuts map[commitEdge]struct{}
 	// versions holds what each commit read so far has at the path, since a log
 	// reads most commits twice: as a parent, then as itself.
 	versions map[plumbing.Hash]pathVersion
 }
 
-// shallowParents returns the parents where a shallow clone's history ends: those
-// of its shallow commits that repo does not hold. A missing parent of any other
-// commit is not among them, since that repository is damaged.
-func shallowParents(repo *git.Repository) (map[plumbing.Hash]bool, error) {
+// commitEdge is the step from a commit to one of its parents.
+type commitEdge struct {
+	child, parent plumbing.Hash
+}
+
+// shallowCuts returns the edges where a shallow clone's history ends: those from
+// its shallow commits to parents that repo does not hold. Any other commit that
+// lacks a parent is damaged, even when a shallow commit lacks the same one.
+func shallowCuts(repo *git.Repository) (map[commitEdge]struct{}, error) {
 	// List the shallow commits, of which a whole clone has none.
 	shallow, err := repo.Storer.Shallow()
 	if err != nil {
 		return nil, errors.Wrap(err, "read shallow commits")
 	}
 
-	// Collect the parents left out. A pruned commit can stay on the list.
-	missing := make(map[plumbing.Hash]bool)
+	// Collect the edges to parents left out. A pruned commit can stay on the list.
+	cuts := make(map[commitEdge]struct{})
 	for _, hash := range shallow {
 		commit, err := repo.CommitObject(hash)
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
@@ -52,19 +57,18 @@ func shallowParents(repo *git.Repository) (map[plumbing.Hash]bool, error) {
 		for _, parent := range commit.ParentHashes {
 			err := repo.Storer.HasEncodedObject(parent)
 			if errors.Is(err, plumbing.ErrObjectNotFound) {
-				missing[parent] = true
+				cuts[commitEdge{child: hash, parent: parent}] = struct{}{}
 			} else if err != nil {
 				return nil, errors.Wrapf(err, "find parent %s", parent)
 			}
 		}
 	}
-	return missing, nil
+	return cuts, nil
 }
 
-// newPathHistory follows path, relative to the root of repo, up to the missing
-// parents of a shallow clone.
-func newPathHistory(repo *git.Repository, path string, missing map[plumbing.Hash]bool) *pathHistory {
-	h := &pathHistory{repo: repo, missing: missing, versions: make(map[plumbing.Hash]pathVersion)}
+// newPathHistory follows path, relative to the root of repo, up to cuts.
+func newPathHistory(repo *git.Repository, path string, cuts map[commitEdge]struct{}) *pathHistory {
+	h := &pathHistory{repo: repo, cuts: cuts, versions: make(map[plumbing.Hash]pathVersion)}
 	if path = strings.Trim(path, "/"); path != "" {
 		h.names = strings.Split(path, "/")
 	}
@@ -87,7 +91,7 @@ func (h *pathHistory) changedBy(commit *object.Commit) (bool, error) {
 	}
 	first := true
 	for _, hash := range commit.ParentHashes {
-		if h.missing[hash] {
+		if _, cut := h.cuts[commitEdge{child: commit.Hash, parent: hash}]; cut {
 			continue
 		}
 		first = false
