@@ -5,12 +5,16 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/util/blockenc"
 )
 
 // TestSDKCursorPreservesServerBucketIDOverride keeps mirrored references in
@@ -47,6 +51,40 @@ func TestSDKCursorPreservesServerBucketIDOverride(t *testing.T) {
 	// Verify child operations still target the mirrored bucket.
 	if got := child.GetOpArgs().GetBucketId(); got != "device-mirror" {
 		t.Fatalf("child bucket = %q, want device-mirror", got)
+	}
+}
+
+// TestSDKCursorFollowsRefUnderAnotherTransform follows an object that names a
+// transform other than its World's, as every object does that was last written
+// before a removal replaced the World's block key.
+func TestSDKCursorFollowsRefUnderAnotherTransform(t *testing.T) {
+	// Build the transforms of the object and of the World.
+	conf := func(key byte) *block_transform.Config {
+		conf, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{
+			BlockEnc: blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
+			Key:      bytes.Repeat([]byte{key}, 32),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conf
+	}
+
+	// Follow the object from the World's cursor.
+	cursor, err := NewCursor(t.Context(), &bucketLookupCursorRef{client: &bucketLookupCursorClient{
+		response: &GetRefResponse{Ref: &bucket.ObjectRef{BucketId: "space", TransformConf: conf(1)}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+	object, err := cursor.FollowRef(t.Context(), &bucket.ObjectRef{BucketId: "space", TransformConf: conf(2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer object.Release()
+	if !object.GetRef().GetTransformConf().EqualVT(conf(2)) {
+		t.Fatal("the followed cursor lost the object's transform")
 	}
 }
 

@@ -43,13 +43,15 @@ func NewCursor(
 		return nil, err
 	}
 
-	// Wrap the server cursor with a release callback for its Resource reference.
+	// Wrap the server cursor with a release callback for its Resource
+	// reference. It constructs the transform of a ref it follows, such as an
+	// object written before its World replaced its block key.
 	var once sync.Once
 	cursor := bucket_lookup.NewCursorWithRelease(
 		ctx,
 		nil,
 		nil,
-		nil,
+		transform_all.BuildFactorySet(),
 		store,
 		xfrm,
 		objRef,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -11,6 +12,7 @@ import (
 	pkgerrors "github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/sirupsen/logrus"
 )
@@ -489,6 +491,12 @@ func (c *Cursor) followRefWithOpArgs(
 	readOnly bool,
 	returnIfIdle bool,
 ) (*Cursor, error) {
+	// Write under the head's block key where the ref's own was replaced.
+	objRef, err := c.rekeyRef(objRef)
+	if err != nil {
+		return nil, err
+	}
+
 	// Copy the bucket arguments while retaining the current stores and transform.
 	var rel func()
 	bkt, xfrm := c.bkt, c.xfrm
@@ -504,7 +512,6 @@ func (c *Cursor) followRefWithOpArgs(
 	switchingBucket := opArgs.GetBucketId() != "" && c.opArgs.GetBucketId() != opArgs.GetBucketId()
 	if switchingBucket {
 		// acquire the new bucket handle
-		var err error
 		if readOnly {
 			var handle Handle
 			var handleRel directive.Reference
@@ -567,7 +574,6 @@ func (c *Cursor) followRefWithOpArgs(
 	}
 
 	// check if transform config changed
-	var err error
 	oldTconfRef := c.ref.GetTransformConfRef()
 	refTconfRef := objRef.GetTransformConfRef()
 	refTconf := objRef.GetTransformConf()
@@ -638,6 +644,38 @@ func (c *Cursor) followRefWithOpArgs(
 	ncc.opArgs = opArgs
 
 	return ncc, nil
+}
+
+// rekeyRef returns ref as FollowRef follows it: ref itself, or ref switched to
+// this cursor's transform conf when that conf's block key replaced the one ref
+// names inline.
+//
+// An object ref carries the conf its head wrote under, so an object keeps that
+// conf when its head moves to the key of a newer key epoch. Every write to the
+// object would then go on under a key a removed participant holds. The switched
+// ref writes under the head's key and lists ref's own conf, so it reads every
+// block ref reached, and the first write stores it.
+//
+// Only a key of an earlier conf the head lists is replaced: any other belongs to
+// data of another head. Cost: none for a ref under the head's conf, and otherwise
+// a comparison with the key of each earlier conf. It reads no block.
+func (c *Cursor) rekeyRef(ref *bucket.ObjectRef) (*bucket.ObjectRef, error) {
+	// Most refs name no conf or the head's.
+	conf := ref.GetTransformConf()
+	if len(c.earlierConfs) == 0 || conf.GetEmpty() || !ref.GetTransformConfRef().GetEmpty() || conf.EqualVT(c.transformConf) {
+		return ref, nil
+	}
+
+	// Keep a conf whose key the head never wrote under. Compare the key alone:
+	// a head that changed its compression kept its key and lists no conf for it,
+	// while objects written before still name the old compression.
+	held := func(ec *block_transform.EarlierConfig) bool {
+		return transform_blockenc.SameBlockKey(ec.GetConf(), conf)
+	}
+	if !transform_blockenc.ReplacesBlockKey(conf, c.transformConf) || !slices.ContainsFunc(c.earlierConfs, held) {
+		return ref, nil
+	}
+	return ref.SwitchTransformConf(c.transformConf)
 }
 
 // SetRootRef sets the cursor's root ref.
