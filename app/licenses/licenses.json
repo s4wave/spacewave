@@ -948,7 +948,7 @@
     },
     {
       "name": "github.com/aperturerobotics/isojs",
-      "version": "v0.0.0-20261226094726-7c2f5223f314",
+      "version": "v0.0.0-20261226202135-94e2bd72b044",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/isojs",
