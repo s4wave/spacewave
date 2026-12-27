@@ -15,3 +15,19 @@ func (c *Controller) ProcessObject(ctx context.Context, ws world.WorldState, obj
 	}
 	return tr.desiredObjType, nil
 }
+
+// ProcessAssignedObject runs one assigned-object reconciliation for objKey
+// against ws, releasing it if it needs no worker. It returns the object type
+// the tracker would execute and whether the tracker keeps watching.
+func (c *Controller) ProcessAssignedObject(ctx context.Context, ws world.WorldState, objKey string) (string, bool, error) {
+	_, tr := c.newObjectTracker(objKey)
+	watching, err := tr.processAssignedState(ctx, c.le, ws, nil, nil, 0)
+	return tr.desiredObjType, watching, err
+}
+
+// SyncTrackers starts the object trackers under ctx and reconciles them with
+// objKeys, as one run of the Worker's watch loop does.
+func (c *Controller) SyncTrackers(ctx context.Context, objKeys []string) {
+	c.objectTrackers.SetContext(ctx, true)
+	c.syncTrackers(c.le, objKeys)
+}

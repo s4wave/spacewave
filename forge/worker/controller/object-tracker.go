@@ -355,6 +355,11 @@ func targetWatchesInputs(tgt *forge_target.Target) bool {
 
 // processAssignedState releases retired objects after their final result is
 // durable, and retains ordinary controller demand for live work.
+//
+// A released object's tracker keeps watching until the Worker's watch loop
+// sees the assignment gone and removes it. That loop may see a release and a
+// retry's new assignment in one run, find its keys unchanged and restart
+// nothing, so the tracker itself starts the reopened object.
 func (t *objectTracker) processAssignedState(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -362,14 +367,29 @@ func (t *objectTracker) processAssignedState(
 	obj world.ObjectState,
 	rootRef *bucket.ObjectRef, rev uint64,
 ) (bool, error) {
-	// Reconcile retirement before choosing the object's executable controller.
-	retired, err := forge_task.ReconcileRetiredObject(ctx, ws, t.objKey)
+	// Decide from the watched state, so live objects open no write transaction.
+	retired, err := forge_task.ObjectReadyToRetire(ctx, ws, t.objKey)
 	if err != nil {
 		return false, err
 	}
+
+	// Decide again and release in one write transaction: each access to ws is
+	// its own transaction, so a retry could commit between them and lose the
+	// assignment it restored.
+	if retired {
+		engine := world.NewBusEngine(ctx, t.c.bus, t.c.conf.GetEngineId())
+		err = world.ExecTransaction(ctx, engine, true, func(ctx context.Context, tx world.WorldState) error {
+			var err error
+			retired, err = forge_task.ReconcileRetiredObject(ctx, tx, t.objKey)
+			return err
+		})
+		if err != nil {
+			return false, err
+		}
+	}
 	if retired {
 		t.applyObjectType("")
-		return false, nil
+		return true, nil
 	}
 
 	// Preserve normal reactive demand until one-shot work is fully settled.
