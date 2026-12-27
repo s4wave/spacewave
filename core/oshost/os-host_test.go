@@ -671,20 +671,22 @@ func (m *osHostMesh) seedFixtureWorld(engine world.Engine) {
 	ts := time.Unix(1700000000, 0).UTC()
 	dirMode := fs.ModeDir | 0o755
 	skiffFS := fstest.MapFS{
-		"Makefile":                            &fstest.MapFile{Data: []byte("all:\n\t@true\n"), Mode: 0o644, ModTime: ts},
-		"configs":                             &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/intel":                       &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/intel/x64":                   &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/intel/x64/buildroot":         &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/intel/x64/metadata":          &fstest.MapFile{Data: []byte("{\"description\":\"x64\"}\n"), Mode: 0o644, ModTime: ts},
-		"configs/intel/x64/buildroot/skiffos": &fstest.MapFile{Data: []byte("BR2_x86_64=y\n"), Mode: 0o644, ModTime: ts},
-		"configs/virt":                        &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/virt/qemu":                   &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/virt/qemu/buildroot":         &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/virt/qemu/kernel":            &fstest.MapFile{Mode: dirMode, ModTime: ts},
-		"configs/virt/qemu/metadata":          &fstest.MapFile{Data: []byte("{\"description\":\"qemu\"}\n"), Mode: 0o644, ModTime: ts},
-		"configs/virt/qemu/buildroot/qemu":    &fstest.MapFile{Data: []byte("BR2_TARGET_ROOTFS_EXT2=y\n"), Mode: 0o644, ModTime: ts},
-		"configs/virt/qemu/kernel/qemu":       &fstest.MapFile{Data: []byte("CONFIG_VIRTIO=y\n"), Mode: 0o644, ModTime: ts},
+		"Makefile":                               &fstest.MapFile{Data: []byte("all:\n\t@true\n"), Mode: 0o644, ModTime: ts},
+		"configs":                                &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/intel":                          &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/intel/x64":                      &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/intel/x64/buildroot":            &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/intel/x64/metadata":             &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/intel/x64/metadata/description": &fstest.MapFile{Data: []byte("x64\n"), Mode: 0o644, ModTime: ts},
+		"configs/intel/x64/buildroot/skiffos":    &fstest.MapFile{Data: []byte("BR2_x86_64=y\n"), Mode: 0o644, ModTime: ts},
+		"configs/virt":                           &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/virt/qemu":                      &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/virt/qemu/buildroot":            &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/virt/qemu/kernel":               &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/virt/qemu/metadata":             &fstest.MapFile{Mode: dirMode, ModTime: ts},
+		"configs/virt/qemu/metadata/description": &fstest.MapFile{Data: []byte("qemu\n"), Mode: 0o644, ModTime: ts},
+		"configs/virt/qemu/buildroot/qemu":       &fstest.MapFile{Data: []byte("BR2_TARGET_ROOTFS_EXT2=y\n"), Mode: 0o644, ModTime: ts},
+		"configs/virt/qemu/kernel/qemu":          &fstest.MapFile{Data: []byte("CONFIG_VIRTIO=y\n"), Mode: 0o644, ModTime: ts},
 	}
 
 	// Persist the SkiffOS UnixFS source tree and capture its immutable root pin.
