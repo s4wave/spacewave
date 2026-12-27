@@ -84,7 +84,11 @@ export function ObjectActionsMenu({
             y={state.step !== 'closed' ? state.y : 0}
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="bottom">
+        <DropdownMenuContent
+          align="start"
+          side="bottom"
+          className="pointer-coarse:[&_[role=menuitem]]:min-h-11"
+        >
           {state.step === 'actions' ? (
             <ActionsList state={state} dispatch={dispatch} writes={writes} />
           ) : null}

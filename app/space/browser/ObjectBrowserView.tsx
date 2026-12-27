@@ -245,7 +245,8 @@ function countOf(n: number, noun: string): string {
 
 // BrowserSearch is the search field. Typing rests briefly before it searches;
 // clearing it returns to the tree. A query changed from outside, as by Back,
-// replaces the draft. It locks only offline, never while results load.
+// replaces the draft. It locks only offline, never while results load: a draft
+// typed as the connection drops waits, and searches once it returns.
 function BrowserSearch({
   query,
   enabled,
@@ -264,10 +265,10 @@ function BrowserSearch({
   const id = useId()
   const search = useEffectEvent((next: string) => onSearch(next))
   useEffect(() => {
-    if (draft === query) return
+    if (!enabled || draft === query) return
     const timer = setTimeout(() => search(draft), searchDelay)
     return () => clearTimeout(timer)
-  }, [draft, query])
+  }, [draft, query, enabled])
 
   return (
     <div className="viewer-inset-x shrink-0 py-1.5">
