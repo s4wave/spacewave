@@ -64,7 +64,11 @@ export function UnixFSContextMenu(props: UnixFSContextMenuProps) {
           y={state?.position.y ?? 0}
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="bottom">
+      <DropdownMenuContent
+        align="start"
+        side="bottom"
+        className="pointer-coarse:[&_[role=menuitem]]:min-h-11"
+      >
         {state?.entry ? (
           <EntryMenuItems {...props} state={state} entry={state.entry} />
         ) : (

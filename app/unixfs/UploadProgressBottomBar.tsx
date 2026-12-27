@@ -233,7 +233,8 @@ function UploadItemAction({
   return (
     <button
       type="button"
-      className="text-foreground-alt hover:text-foreground flex size-6 items-center justify-center rounded transition-colors"
+      className="text-foreground-alt hover:text-foreground focus-ring fine-pointer:before:hidden relative flex size-6 cursor-pointer items-center justify-center rounded transition-colors before:absolute before:-inset-2.5"
+      aria-label={`${dismissing ? 'Dismiss' : 'Cancel'} ${item.name}`}
       onClick={handleCancel}
       title={dismissing ? 'Dismiss' : 'Cancel'}
     >
@@ -441,7 +442,7 @@ export function UploadProgressBottomBar({
             type="button"
             onClick={onClick}
             className={cn(
-              'flex h-full shrink-0 items-center gap-1.5 px-2 text-xs whitespace-nowrap',
+              'focus-ring focus-visible:-outline-offset-2 flex h-full shrink-0 items-center gap-1.5 px-2 text-xs whitespace-nowrap',
               selected && 'text-foreground',
               className,
             )}

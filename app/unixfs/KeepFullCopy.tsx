@@ -78,7 +78,8 @@ export function KeepFullCopyView({
               if (flip) onPress(flip)
             }}
             className={cn(
-              'focus-visible:outline-brand relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+              // A coarse pointer gets a 44px target that takes no room.
+              'focus-ring relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors before:absolute before:-inset-x-2 before:-inset-y-3.5 fine-pointer:before:hidden',
               checked ? 'bg-brand' : 'bg-foreground/20',
               flip ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
             )}

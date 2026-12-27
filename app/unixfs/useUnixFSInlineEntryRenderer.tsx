@@ -1,8 +1,15 @@
 import { useMemo } from 'react'
 import { LuCheck, LuX } from 'react-icons/lu'
 
+import { cn } from '@s4wave/web/style/utils.js'
 import type { RenderEntryCallback } from '@s4wave/web/editors/file-browser/FileListEntry.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
+
+// inlineButtonClass sizes the presses beside the rename field. The outline sits
+// inside, since the row clips what leaves it, and a coarse pointer gets the
+// row's full 44px.
+const inlineButtonClass =
+  'focus-ring focus-visible:-outline-offset-2 flex size-5 shrink-0 items-center justify-center rounded transition-colors pointer-coarse:size-11'
 
 interface UnixFSInlineEntryRendererOptions {
   newFolderName: string | null
@@ -72,7 +79,7 @@ export function useUnixFSInlineEntryRenderer({
                   lastDot > 0 ? lastDot : name.length,
                 )
               }}
-              className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none"
+              className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none pointer-coarse:h-9"
               defaultValue={renameRef.current}
               onChange={(event) => {
                 renameRef.current = event.target.value
@@ -99,27 +106,33 @@ export function useUnixFSInlineEntryRenderer({
               type="button"
               tabIndex={0}
               aria-label="Confirm rename"
-              className="text-brand hover:text-brand-highlight shrink-0 p-0.5"
+              className={cn(
+                inlineButtonClass,
+                'text-brand hover:text-brand-highlight',
+              )}
               onClick={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
                 void onConfirmRename()
               }}
             >
-              <LuCheck className="size-3" />
+              <LuCheck aria-hidden className="size-3.5" />
             </button>
             <button
               type="button"
               tabIndex={0}
               aria-label="Cancel rename"
-              className="text-foreground-alt hover:text-foreground shrink-0 p-0.5"
+              className={cn(
+                inlineButtonClass,
+                'text-foreground-alt hover:text-foreground',
+              )}
               onClick={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
                 onCancelRename()
               }}
             >
-              <LuX className="size-3" />
+              <LuX aria-hidden className="size-3.5" />
             </button>
           </div>
         )
@@ -143,7 +156,7 @@ export function useUnixFSInlineEntryRenderer({
           <input
             aria-label={placeholder}
             ref={(element) => element?.focus()}
-            className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1 py-0 text-xs outline-none"
+            className="bg-background text-foreground border-brand/50 min-w-0 flex-1 rounded border px-1 py-0 text-xs outline-none pointer-coarse:h-9"
             value={value}
             onChange={(event) => handleNameChange(event.target.value)}
             onKeyDown={(event) => {

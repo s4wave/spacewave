@@ -85,12 +85,12 @@ function UploadConflictQuestion({
       ))}
     >
       {others.length > 0 && (
-        <label className="text-foreground flex cursor-pointer items-start gap-2 text-sm">
+        <label className="text-foreground flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:py-3">
           <input
             type="checkbox"
             checked={all}
             onChange={(event) => setAll(event.target.checked)}
-            className="accent-brand mt-0.5 size-4 shrink-0 rounded"
+            className="accent-brand focus-ring mt-0.5 size-4 shrink-0 rounded"
           />
           <span>
             Do the same for the other {others.length}{' '}

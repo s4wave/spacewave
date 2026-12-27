@@ -226,6 +226,7 @@ function FolderRow({
       value={`${dir.path} ${dir.name}`}
       onSelect={() => onSelect(dir.path)}
       variant="compact"
+      className="pointer-coarse:min-h-11"
     >
       <div
         className="docs-tree-indent flex min-w-0 flex-1 items-center gap-2"

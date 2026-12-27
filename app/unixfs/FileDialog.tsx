@@ -47,7 +47,7 @@ export function FileDialog({
           <DialogDescription {...description} />
         </DialogHeader>
         {children}
-        <DialogFooter className="min-w-0 flex-row items-center justify-end pointer-coarse:[&_button]:h-11">
+        <DialogFooter className="min-w-0 flex-row flex-wrap items-center justify-end pointer-coarse:[&_button]:h-11">
           {status}
           {actions}
         </DialogFooter>

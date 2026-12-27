@@ -119,7 +119,7 @@ function DriveGettingStartedHeader(props: UnixFSBrowserDirectoryHeaderProps) {
           <button
             type="button"
             aria-label="Dismiss getting started"
-            className="text-foreground-alt hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md transition-colors [@media(pointer:coarse)]:size-11"
+            className="text-foreground-alt hover:text-foreground focus-ring flex size-6 shrink-0 items-center justify-center rounded-md transition-colors [@media(pointer:coarse)]:size-11"
             onClick={() => setDismissed(true)}
           >
             <LuX className="size-4" />
@@ -185,7 +185,7 @@ function DriveGettingStartedAction({
       onClick={onClick}
       className={cn(
         'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50',
-        'group flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left transition-all duration-150',
+        'group focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left transition-all duration-150',
       )}
     >
       <span className="bg-brand/10 group-hover:bg-brand/15 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors">

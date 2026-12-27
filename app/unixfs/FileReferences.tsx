@@ -82,10 +82,11 @@ export function FileReferences({ worldState, fileKey }: FileReferencesProps) {
   )
 }
 
-// stripClass is the strip's one line, a fact row tall in every state, so
+// stripClass is the strip's one line, a fact row tall in every state and a
+// touch target tall under a coarse pointer, so
 // the file above it never moves when the read settles.
 const stripClass =
-  'viewer-inset-x border-foreground/8 h-viewer-fact-row flex shrink-0 items-center gap-2 border-t text-xs @pane-low:hidden'
+  'viewer-inset-x border-foreground/8 h-viewer-fact-row flex shrink-0 items-center gap-2 border-t text-xs pointer-coarse:h-11 @pane-low:hidden'
 
 /**
  * FileReferencesStrip draws one state of FileReferences.tla. Loading and an

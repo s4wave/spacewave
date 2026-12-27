@@ -41,6 +41,7 @@ function UnixFSEmptyFolderState({
             <CardButton
               icon={<LuUpload aria-hidden className="size-3.5" />}
               label="Upload files"
+              className="pointer-coarse:h-11"
               onClick={onUploadFiles}
             />
           )}
@@ -48,6 +49,7 @@ function UnixFSEmptyFolderState({
             <CardButton
               icon={<LuFolderPlus aria-hidden className="size-3.5" />}
               label="New folder"
+              className="pointer-coarse:h-11"
               onClick={onNewFolder}
             />
           )}

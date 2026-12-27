@@ -264,6 +264,7 @@ function SymlinkViewer({
           <CardButton
             rank="primary"
             label="Go to target"
+            className="pointer-coarse:h-11"
             icon={<LuArrowRight aria-hidden className="size-3.5" />}
             onClick={onNavigate}
           />

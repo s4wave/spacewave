@@ -79,7 +79,7 @@ export function LinkedFolderNoticeView({
 // Device with a drive, and the rest with the tone's default or a sync mark.
 function noticeIcon(notice: Notice) {
   if (notice.state === 'linker-indexing') {
-    return <LuLoader className="animate-spin" />
+    return <LuLoader className="motion-safe:animate-spin" />
   }
   if (notice.state.startsWith('member-')) return <LuHardDrive />
   if (notice.tone === 'neutral' || notice.tone === 'brand') {
