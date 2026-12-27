@@ -405,15 +405,10 @@ export function GalleryBody({
       {items.length > 0 && (
         <p className={galleryNoteClass}>
           <span className="truncate">
-            {items.length} image{items.length === 1 ? '' : 's'} under{' '}
-            {scopePath}
+            {index.truncated
+              ? `Showing the first ${items.length} images. Open a folder inside to see the rest.`
+              : `${items.length} image${items.length === 1 ? '' : 's'} under ${scopePath}`}
           </span>
-        </p>
-      )}
-      {index.truncated && (
-        <p className={galleryNoteClass}>
-          Showing the first {items.length} images. Open a folder inside to see
-          the rest.
         </p>
       )}
       {index.errors.length > 0 && (

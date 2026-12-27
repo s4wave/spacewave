@@ -49,6 +49,13 @@ describe('UnixFSDeleteDialog', () => {
     ).toBeDefined()
   })
 
+  it('names the first five of many entries and counts the rest', () => {
+    renderDelete([1, 2, 3, 4, 5, 6, 7].map((n) => file(`photo-${n}.jpg`)))
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(
+      [1, 2, 3, 4, 5].map((n) => `photo-${n}.jpg`).concat('and 2 more'),
+    )
+  })
+
   it('keeps the extension of a name too long to spell out', () => {
     renderDelete([file(`${'quarterly-'.repeat(12)}final-v2.pdf`)])
     expect(screen.getByRole('dialog').textContent).toMatch(

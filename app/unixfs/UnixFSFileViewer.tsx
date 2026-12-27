@@ -37,6 +37,10 @@ import {
 } from '@s4wave/web/object/ViewerFloat.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { buttonVariants } from '@s4wave/web/ui/button.js'
+import { CardButton } from '@s4wave/web/ui/CardButton.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { FileNoticeCard } from './FileNoticeCard.js'
 import { UnixFSAudioFileViewer } from './UnixFSAudioFileViewer.js'
 import { UnixFSPdfFileViewer } from './UnixFSPdfFileViewer.js'
 import { UnixFSVideoFileViewer } from './UnixFSVideoFileViewer.js'
@@ -96,33 +100,40 @@ function FileIcon({
   return <LuFile className={cls} />
 }
 
-// BinaryFileViewer displays a placeholder for binary files.
-function BinaryFileViewer({ mimeType }: { mimeType: string }) {
+// BinaryFileViewer stands in for a file without a preview, and offers its
+// download where the file has an address.
+function BinaryFileViewer({
+  mimeType,
+  name,
+  url,
+}: {
+  mimeType: string
+  name: string
+  url?: string
+}) {
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <div className="border-foreground/6 bg-background-card/30 w-full max-w-xs rounded-lg border p-4">
-        <div className="flex items-start gap-2.5">
-          <span className="bg-foreground/5 flex size-8 shrink-0 items-center justify-center rounded-md">
-            <FileIcon
-              mimeType={mimeType}
-              className="text-foreground-alt/70 size-4"
-            />
-          </span>
-          <div className="min-w-0">
-            <p className="text-foreground text-xs font-medium select-none">
-              Preview not available
-            </p>
-            <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
-              Spacewave can’t show this kind of file. Download it to open it in
-              another app.
-            </p>
-            <p className="text-foreground-alt/60 mt-1 font-mono text-xs">
-              {mimeType}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+    <FileNoticeCard
+      icon={<FileIcon mimeType={mimeType} className="size-4" />}
+      title="Preview not available"
+      action={
+        url && (
+          <a
+            href={url}
+            download={name}
+            className={buttonVariants({ variant: 'outline', size: 'xs' })}
+          >
+            <LuDownload aria-hidden className="size-3.5" />
+            Download
+          </a>
+        )
+      }
+    >
+      <p>
+        Spacewave can’t show this kind of file.
+        {url && ' Download it to open it in another app.'}
+      </p>
+      <p className="font-mono break-all">{mimeType}</p>
+    </FileNoticeCard>
   )
 }
 
@@ -229,60 +240,67 @@ function ImageFileViewer({
   )
 }
 
-// SymlinkViewer displays the symlink target path with a navigate button.
+// SymlinkViewer shows where a link goes, with a press that goes there.
 function SymlinkViewer({
   target,
   loading,
+  failed,
   onNavigate,
 }: {
   target: string
   loading: boolean
+  failed: boolean
   onNavigate?: () => void
 }) {
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <div className="border-foreground/6 bg-background-card/30 w-full max-w-xs rounded-lg border p-4">
-        <div className="flex items-start gap-2.5">
-          <span className="bg-foreground/5 flex size-8 shrink-0 items-center justify-center rounded-md">
-            <LuLink className="text-foreground-alt/70 size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-foreground text-xs font-medium select-none">
-              Symbolic link
-            </p>
-            {loading ? (
-              <p className="text-foreground-alt/60 mt-0.5 text-xs">
-                Reading target…
-              </p>
-            ) : (
-              <p className="text-foreground-alt/70 mt-1 truncate font-mono text-xs">
-                {target}
-              </p>
-            )}
-          </div>
-        </div>
-        {!loading && onNavigate && (
-          <div className="mt-3 flex justify-end">
-            <button
-              type="button"
-              onClick={onNavigate}
-              className="border-brand/30 bg-brand/10 hover:border-brand/50 hover:bg-brand/15 text-foreground inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition duration-150"
-            >
-              Go to target
-              <LuArrowRight className="size-3" />
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    <FileNoticeCard
+      icon={<LuLink />}
+      title="Symbolic link"
+      action={
+        !loading &&
+        onNavigate && (
+          <CardButton
+            rank="primary"
+            label="Go to target"
+            icon={<LuArrowRight aria-hidden className="size-3.5" />}
+            onClick={onNavigate}
+          />
+        )
+      }
+    >
+      <SymlinkTarget target={target} loading={loading} failed={failed} />
+    </FileNoticeCard>
   )
+}
+
+// SymlinkTarget is the link's target, the wait for it, or that it could not be
+// read.
+function SymlinkTarget({
+  target,
+  loading,
+  failed,
+}: {
+  target: string
+  loading: boolean
+  failed: boolean
+}) {
+  if (loading) return <LoadingInline label="Reading target" tone="subtle" />
+  if (failed) {
+    return (
+      <p role="alert" className="text-destructive">
+        Spacewave couldn’t read where this link goes.
+      </p>
+    )
+  }
+  return <p className="font-mono break-all">{target}</p>
 }
 
 /**
  * FileBodyKind is how the file content is shown. Media kinds contain their URL.
  */
 type FileBodyKind =
-  | { kind: 'symlink' | 'text' | 'binary' }
+  | { kind: 'symlink' | 'text' }
+  | { kind: 'binary'; url?: string }
   | { kind: 'image' | 'pdf' | 'audio' | 'video'; url: string }
 
 /** fileBodyKindFor picks how the file content is shown. */
@@ -302,7 +320,8 @@ function fileBodyKindFor(
     if (isAudioMimeType(mimeType)) return { kind: 'audio', url: inlineFileURL }
     if (isVideoMimeType(mimeType)) return { kind: 'video', url: inlineFileURL }
   }
-  return { kind: isTextMimeType(mimeType) ? 'text' : 'binary' }
+  if (isTextMimeType(mimeType)) return { kind: 'text' }
+  return { kind: 'binary', url: inlineFileURL }
 }
 
 /** baseName returns the last path segment, or the fallback for the root. */
@@ -361,6 +380,7 @@ function SymlinkBody({
     <SymlinkViewer
       target={target ?? ''}
       loading={targetResource.loading}
+      failed={!!targetResource.error}
       onNavigate={resolvedTarget ? handleNavigate : undefined}
     />
   )
@@ -407,7 +427,13 @@ function FileBody({
         />
       )
     case 'binary':
-      return <BinaryFileViewer mimeType={stat.mimeType} />
+      return (
+        <BinaryFileViewer
+          mimeType={stat.mimeType}
+          name={baseName(path, 'file')}
+          url={body.url}
+        />
+      )
   }
 }
 

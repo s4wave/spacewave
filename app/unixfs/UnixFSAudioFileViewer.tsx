@@ -2,15 +2,17 @@ import {
   type CSSProperties,
   type SyntheticEvent,
   useCallback,
+  useRef,
   useState,
 } from 'react'
-import { LuMusic, LuTriangleAlert } from 'react-icons/lu'
+import { LuDownload, LuMusic } from 'react-icons/lu'
 import { createPlayer } from '@videojs/react'
 import { Audio, audioFeatures, AudioSkin } from '@videojs/react/audio'
 import '@videojs/react/audio/skin.css'
 
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
+import { buttonVariants } from '@s4wave/web/ui/button.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
 // UnixFSAudioFileViewerProps are the props passed to the UnixFSAudioFileViewer.
@@ -26,61 +28,47 @@ const Player = createPlayer({
   features: audioFeatures,
 })
 
-const mediaErrAborted = 1
-const mediaErrNetwork = 2
 const mediaErrDecode = 3
 const mediaErrSrcNotSupported = 4
 
-interface AudioPreviewState {
-  status: 'loading' | 'ready' | 'error'
-  buffering: boolean
-  message?: string
-  unsupported?: boolean
-}
+// AudioPreviewState is what the player shows: loading until its metadata
+// arrives, ready (buffering while a seek or stall waits for data), or failed
+// with what went wrong and whether loading again can succeed.
+type AudioPreviewState =
+  | { status: 'loading' }
+  | { status: 'ready'; buffering: boolean }
+  | { status: 'failed'; message: string; retryable: boolean }
 
-const initialAudioPreviewState: AudioPreviewState = {
-  status: 'loading',
-  buffering: false,
-}
+const loadingState: AudioPreviewState = { status: 'loading' }
 
 const audioSkinStyle: CSSProperties = {
   '--media-border-radius': '0px',
 }
 
-function buildAudioErrorState(error: MediaError | null): AudioPreviewState {
+// audioFailure says what a media error means for the person. A file this
+// browser cannot decode or play fails the same way on every load, so the
+// failure points at Download. A stopped load can succeed when loaded again.
+function audioFailure(error: MediaError | null): AudioPreviewState {
   if (error?.code === mediaErrSrcNotSupported) {
     return {
-      status: 'error',
-      buffering: false,
-      unsupported: true,
-      message: 'This browser cannot play this audio file.',
+      status: 'failed',
+      message:
+        'This browser can’t play this audio format. Download it to open it elsewhere.',
+      retryable: false,
     }
   }
   if (error?.code === mediaErrDecode) {
     return {
-      status: 'error',
-      buffering: false,
-      message: 'This audio file could not be decoded.',
-    }
-  }
-  if (error?.code === mediaErrNetwork) {
-    return {
-      status: 'error',
-      buffering: false,
-      message: 'This audio file stopped loading unexpectedly.',
-    }
-  }
-  if (error?.code === mediaErrAborted) {
-    return {
-      status: 'error',
-      buffering: false,
-      message: 'Audio playback was aborted before the preview became ready.',
+      status: 'failed',
+      message:
+        'This browser can’t decode this audio file. Download it to open it elsewhere.',
+      retryable: false,
     }
   }
   return {
-    status: 'error',
-    buffering: false,
-    message: 'This audio file failed before playback could start.',
+    status: 'failed',
+    message: 'The browser stopped loading the audio.',
+    retryable: true,
   }
 }
 
@@ -88,104 +76,65 @@ function UnixFSAudioPlayerSurface({
   title,
   inlineFileURL,
 }: UnixFSAudioFileViewerProps) {
-  const [state, setState] = useState<AudioPreviewState>(
-    initialAudioPreviewState,
-  )
+  const mediaRef = useRef<HTMLAudioElement | null>(null)
+  const [state, setState] = useState<AudioPreviewState>(loadingState)
 
+  // handleReady marks the audio ready once its metadata or data arrives.
   const handleReady = useCallback(() => {
-    setState((prev) => {
-      if (prev.status === 'ready' && !prev.buffering) {
-        return prev
-      }
-      return {
-        status: 'ready',
-        buffering: false,
-      }
-    })
+    setState((prev) =>
+      prev.status === 'ready' && !prev.buffering
+        ? prev
+        : { status: 'ready', buffering: false },
+    )
   }, [])
 
+  // handleBuffering marks ready audio waiting for data. Before the metadata
+  // arrives the loading state already says so.
   const handleBuffering = useCallback(() => {
-    setState((prev) => {
-      if (prev.status === 'error') {
-        return prev
-      }
-      if (prev.status !== 'ready') {
-        return prev
-      }
-      if (prev.buffering) {
-        return prev
-      }
-      return {
-        status: 'ready',
-        buffering: true,
-      }
-    })
+    setState((prev) =>
+      prev.status === 'ready' && !prev.buffering
+        ? { status: 'ready', buffering: true }
+        : prev,
+    )
   }, [])
 
+  // handleError shows what the element's error means.
   const handleError = useCallback((event: SyntheticEvent<HTMLAudioElement>) => {
-    setState(buildAudioErrorState(event.currentTarget.error))
+    setState(audioFailure(event.currentTarget.error))
   }, [])
 
-  const showLoading = state.status === 'loading'
-  const showBuffering = state.status === 'ready' && state.buffering
+  // handleRetry loads the source again, which fires the metadata or another
+  // error, as the first load does.
+  const handleRetry = useCallback(() => {
+    setState(loadingState)
+    mediaRef.current?.load()
+  }, [])
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
-      <div className="bg-background-primary flex min-h-0 flex-1 items-center justify-center p-4">
-        <div className="border-foreground/10 bg-background-card/60 relative flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border shadow-lg">
-          <div className="border-foreground/8 flex items-center gap-3 border-b px-4 py-3">
-            <div className="bg-brand/10 text-brand flex size-8 items-center justify-center rounded-full">
-              <LuMusic className="size-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-foreground truncate text-sm font-semibold">
-                {title}
-              </div>
-            </div>
-            {showBuffering && (
-              <div className="border-foreground/10 bg-background/78 flex items-center rounded-full border px-3 py-1.5">
-                <LoadingInline label="Buffering" tone="muted" size="sm" />
-              </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {state.status === 'loading' && (
+        <ViewerStatus state="waiting" what="the audio" rows={0} />
+      )}
+      {state.status === 'failed' && (
+        <ViewerStatus
+          state="failed"
+          message={state.message}
+          retry={state.retryable ? handleRetry : undefined}
+        />
+      )}
+      <div className="flex min-h-0 flex-1 overflow-auto p-4">
+        <div className="border-foreground/6 bg-background-card/30 m-auto w-full max-w-2xl overflow-hidden rounded-lg border">
+          <AudioHeader
+            title={title}
+            url={inlineFileURL}
+            buffering={state.status === 'ready' && state.buffering}
+          />
+          <div
+            className={cn(
+              'border-foreground/8 border-t px-3.5 py-2',
+              state.status === 'failed' && 'hidden',
             )}
-          </div>
-
-          <div className="relative px-4 py-3">
-            {showLoading && (
-              <div
-                data-testid="unixfs-audio-loading"
-                className="bg-background/72 absolute inset-0 z-20 flex items-center justify-center p-6 backdrop-blur-sm"
-              >
-                <div className="w-full max-w-sm">
-                  <LoadingCard
-                    view={{
-                      state: 'active',
-                      title: 'Loading preview',
-                      detail: 'Waiting for audio metadata.',
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {state.status === 'error' && (
-              <div
-                data-testid="unixfs-audio-error"
-                className="bg-background/82 absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 p-6 text-center backdrop-blur-sm"
-              >
-                <div className="bg-destructive/10 text-destructive flex size-10 items-center justify-center rounded-full">
-                  <LuTriangleAlert className="size-5" />
-                </div>
-                <div className="text-foreground text-sm font-semibold">
-                  {state.unsupported
-                    ? 'Audio preview unavailable'
-                    : 'Audio playback failed'}
-                </div>
-                <div className="text-foreground-alt max-w-md text-xs">
-                  {state.message}
-                </div>
-              </div>
-            )}
-
+          >
             <Player.Player>
               <AudioSkin
                 className="flex min-h-0 w-full items-center rounded-none"
@@ -193,10 +142,7 @@ function UnixFSAudioPlayerSurface({
               >
                 <Audio
                   aria-label={title}
-                  className={cn(
-                    'w-full',
-                    state.status === 'error' && 'opacity-20',
-                  )}
+                  className="w-full"
                   data-testid="unixfs-audio-element"
                   onCanPlay={handleReady}
                   onError={handleError}
@@ -206,6 +152,7 @@ function UnixFSAudioPlayerSurface({
                   onSeeking={handleBuffering}
                   onWaiting={handleBuffering}
                   preload="metadata"
+                  ref={mediaRef}
                   src={inlineFileURL}
                 />
               </AudioSkin>
@@ -217,7 +164,46 @@ function UnixFSAudioPlayerSurface({
   )
 }
 
-// UnixFSAudioFileViewer renders a dedicated inline preview surface for audio files.
+// AudioHeader names the audio over its player, says when it waits for data,
+// and offers the download.
+function AudioHeader({
+  title,
+  url,
+  buffering,
+}: {
+  title: string
+  url: string
+  buffering: boolean
+}) {
+  return (
+    <div className="flex items-center gap-3 px-3.5 py-3">
+      <span
+        aria-hidden
+        className="bg-foreground/5 text-foreground-alt/70 flex size-8 shrink-0 items-center justify-center rounded-md"
+      >
+        <LuMusic className="size-4" />
+      </span>
+      <h3
+        className="text-foreground min-w-0 flex-1 truncate text-xs font-medium"
+        title={title}
+      >
+        {title}
+      </h3>
+      {buffering && <LoadingInline label="Buffering" tone="subtle" />}
+      <a
+        href={url}
+        download={title}
+        className={buttonVariants({ variant: 'outline', size: 'xs' })}
+      >
+        <LuDownload aria-hidden className="size-3.5" />
+        Download
+      </a>
+    </div>
+  )
+}
+
+// UnixFSAudioFileViewer renders a dedicated inline preview surface for audio
+// files: the player in a card, with its waiting or failed state in a row above.
 export function UnixFSAudioFileViewer(props: UnixFSAudioFileViewerProps) {
   return <UnixFSAudioPlayerSurface key={props.inlineFileURL} {...props} />
 }

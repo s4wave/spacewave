@@ -100,7 +100,7 @@ function DriveGettingStartedHeader(props: UnixFSBrowserDirectoryHeaderProps) {
   return (
     <section
       data-testid="drive-welcome"
-      className="border-foreground/8 bg-background/30 very-short:max-h-1/2 very-short:overflow-y-auto border-b p-3"
+      className="border-foreground/8 bg-background/30 viewer-inset very-short:max-h-1/2 very-short:overflow-y-auto border-b"
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-3">
@@ -125,7 +125,7 @@ function DriveGettingStartedHeader(props: UnixFSBrowserDirectoryHeaderProps) {
             <LuX className="size-4" />
           </button>
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="@pane-xs:grid-cols-2 @pane-2xl:grid-cols-4 grid grid-cols-1 gap-2">
           <DriveGettingStartedAction
             testId="drive-upload-cta"
             icon={<LuUpload className="text-brand size-4" />}

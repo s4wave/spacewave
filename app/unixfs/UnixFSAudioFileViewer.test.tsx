@@ -47,12 +47,12 @@ describe('UnixFSAudioFileViewer', () => {
       />,
     )
 
-    expect(screen.getByText('Loading preview')).toBeDefined()
+    expect(screen.getByText('Loading the audio')).toBeDefined()
 
     const audio = screen.getByTestId('unixfs-audio-element')
     fireEvent(audio, new Event('loadedmetadata'))
 
-    expect(screen.queryByText('Loading preview')).toBeNull()
+    expect(screen.queryByText('Loading the audio')).toBeNull()
   })
 
   it('shows an unsupported state when the browser rejects the audio source', () => {
@@ -70,10 +70,29 @@ describe('UnixFSAudioFileViewer', () => {
     })
     fireEvent(audio, new Event('error'))
 
-    expect(screen.getByText('Audio preview unavailable')).toBeDefined()
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This browser can’t play this audio format. Download it to open it elsewhere.',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(
-      screen.getByText('This browser cannot play this audio file.'),
-    ).toBeDefined()
+      screen.getByRole('link', { name: 'Download' }).getAttribute('download'),
+    ).toBe('song.flac')
+  })
+
+  it('loads the audio again on Retry after the browser stops', () => {
+    render(<UnixFSAudioFileViewer title="song.mp3" inlineFileURL="/song.mp3" />)
+    const audio = screen.getByTestId('unixfs-audio-element')
+    const load = vi.fn()
+    Object.defineProperty(audio, 'load', { configurable: true, value: load })
+    Object.defineProperty(audio, 'error', {
+      configurable: true,
+      value: { code: 2 },
+    })
+    fireEvent(audio, new Event('error'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(load).toHaveBeenCalledOnce()
+    expect(screen.getByText('Loading the audio')).toBeDefined()
   })
 
   it('resets player chrome when the projected file url changes', () => {
@@ -86,7 +105,7 @@ describe('UnixFSAudioFileViewer', () => {
 
     const firstAudio = screen.getByTestId('unixfs-audio-element')
     fireEvent(firstAudio, new Event('loadedmetadata'))
-    expect(screen.queryByText('Loading preview')).toBeNull()
+    expect(screen.queryByText('Loading the audio')).toBeNull()
 
     rerender(
       <UnixFSAudioFileViewer
@@ -95,7 +114,7 @@ describe('UnixFSAudioFileViewer', () => {
       />,
     )
 
-    expect(screen.getByText('Loading preview')).toBeDefined()
+    expect(screen.getByText('Loading the audio')).toBeDefined()
     const secondAudio = screen.getByTestId('unixfs-audio-element')
     expect(secondAudio.getAttribute('src')).toBe(
       '/p/spacewave-core/fs/u/1/so/space-test/-/docs/demo/-/nested/song.m4a?inline=1',

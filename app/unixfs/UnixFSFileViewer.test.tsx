@@ -194,6 +194,26 @@ describe('UnixFSFileViewer image preview', () => {
     expect(screen.getByText('Preview not available')).toBeDefined()
   })
 
+  it('offers the download of a file without a preview', () => {
+    render(
+      <UnixFSFileViewer
+        objectKey="files"
+        path="/nested/archive.bin"
+        stat={{
+          info: { isDir: false, name: 'archive.bin' },
+          mimeType: 'application/octet-stream',
+        }}
+        rootHandle={buildResource(null)}
+        inlineFileURL="/archive.bin?inline=1"
+        hideToolbar
+      />,
+    )
+
+    const link = screen.getByRole('link', { name: 'Download' })
+    expect(link.getAttribute('href')).toBe('/archive.bin?inline=1')
+    expect(link.getAttribute('download')).toBe('archive.bin')
+  })
+
   it('renders symlink metadata from the UnixFS file kind primitive', () => {
     render(
       <UnixFSFileViewer
