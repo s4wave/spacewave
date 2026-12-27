@@ -51,6 +51,8 @@ type call struct {
 	put func()
 	// clientDone is set once the client closed its side of the route.
 	clientDone bool
+	// kept is set once the generation keeps this Replay call.
+	kept bool
 	// forwarded is set once an upstream packet reached the client.
 	forwarded bool
 	// last is the last message forwarded to the client.
@@ -228,7 +230,6 @@ func (c *call) attempt(
 				return true, err
 			}
 			if settled {
-				c.release()
 				return true, c.finish(ctx, in, up)
 			}
 		}
@@ -315,11 +316,20 @@ func (c *call) fromUpstream(b *binding, pkt *resource.ResourceRpcPacket, dropRep
 		}
 	}
 
-	// Keep an answered Replay call before the client has the answer. A client
-	// ends a unary call once it has the answer, which may be before the
-	// upstream completes the call.
-	if c.rule == Replay && c.on == nil && answers(data) {
+	// Keep a Replay call at its answer, before the client has it. A client ends
+	// a unary call once it has the answer, which may be before the upstream
+	// completes the call, and the upstream may be lost right after. An answer
+	// counts as success. The completion does not keep the call again, because a
+	// newer call may have taken its place by then.
+	if c.rule == Replay && c.on == nil && !c.kept && answers(data) {
+		c.kept = true
 		c.g.record(c.replay())
+	}
+
+	// Give a unary call's places back before the client has its answer, because
+	// it may call again at once.
+	if p.GetBody() != nil {
+		c.release()
 	}
 
 	// Forward the packet.
@@ -380,8 +390,10 @@ func (c *call) resumes() bool {
 	}
 }
 
-// reset ends the call with srpc's retryable reset error.
+// reset ends the call with srpc's retryable reset error. The client may call
+// again at once, so the call's places are free by then.
 func (c *call) reset() error {
+	c.release()
 	data, err := srpc.NewCallDataPacket(nil, false, true, srpc.ErrReset).MarshalVT()
 	if err != nil {
 		return err

@@ -82,7 +82,7 @@ func TestProxyReplaysCallEndedAtItsAnswer(t *testing.T) {
 	// The next upstream gets the call again.
 	current.Store(second)
 	first.kill()
-	second.waitCalls(t, ctx, "Bind")
+	second.waitCalls(t, ctx, "Bind device")
 }
 
 // TestProxyCarriesCallsAcrossRestart runs a resource client through the proxy
@@ -284,6 +284,8 @@ type backend struct {
 	server *srpc.Server
 	// dead is set once the backend is killed.
 	dead atomic.Bool
+	// complete lets the first backend complete its Bind calls once closed.
+	complete chan struct{}
 	// refuse identifies the child the backend refuses to open.
 	refuse string
 
@@ -301,7 +303,7 @@ type backend struct {
 
 // newBackend starts backend gen.
 func newBackend(gen int) *backend {
-	b := &backend{gen: gen, called: make(chan struct{}), releases: make(map[string]func()), names: make(map[uint32]string)}
+	b := &backend{gen: gen, called: make(chan struct{}), complete: make(chan struct{}), releases: make(map[string]func()), names: make(map[uint32]string)}
 	serverMux := srpc.NewMux()
 	server := resource_server.NewResourceServer(b.mux(), "")
 	_ = resource.SRPCRegisterResourceService(serverMux, &adoptRecorder{SRPCResourceServiceServer: server, b: b})
@@ -330,18 +332,21 @@ func (b *backend) invoke(serviceID, methodID string, strm srpc.Stream) (bool, er
 }
 
 // bind answers, and on the first backend does not complete the call until the
-// client ends it.
+// client ends it or complete is closed.
 func (b *backend) bind(strm srpc.Stream) error {
-	b.call("Bind")
 	msg := &echo.EchoMsg{}
 	if err := strm.MsgRecv(msg); err != nil {
 		return err
 	}
+	b.call("Bind " + msg.GetBody())
 	if err := strm.MsgSend(msg); err != nil {
 		return err
 	}
 	if b.gen == 1 {
-		<-strm.Context().Done()
+		select {
+		case <-strm.Context().Done():
+		case <-b.complete:
+		}
 	}
 	return nil
 }
