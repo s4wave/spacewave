@@ -70,6 +70,12 @@ export { createRoot } from 'react-dom/client'
     expect(await button.text()).not.toContain('/b/pkg/@s4wave/web/')
   } finally {
     await environment.close()
-    await rm(directory, { recursive: true, force: true })
+    // Vite's canceled optimizer can finish writing to the cache after close().
+    await rm(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    })
   }
 }, 60000)

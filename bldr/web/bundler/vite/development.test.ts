@@ -283,8 +283,15 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
     abort.abort()
     await secondEnvironment?.close()
     await environment.close()
-    if (secondRoot) await rm(secondRoot, { recursive: true, force: true })
-    await rm(root, { recursive: true, force: true })
+    // Vite's canceled optimizer can finish writing to either cache after close().
+    const cleanup = {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    }
+    if (secondRoot) await rm(secondRoot, cleanup)
+    await rm(root, cleanup)
   }
   await expect(fetch(privateURL + '/b/fe/test/App.tsx')).rejects.toThrow()
 }, 30000)
