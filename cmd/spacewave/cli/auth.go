@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	stderrors "errors"
 	"os"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
+	auth_pem "github.com/s4wave/spacewave/auth/method/pem"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -100,6 +102,10 @@ func (s *mountedAuthSession) GetSession() *s4wave_session.Session {
 
 // authDeps carries the daemon access seams used by the authentication commands.
 type authDeps struct {
+	// withKeyAccount runs one key change against the selected daemon account.
+	withKeyAccount func(*cli.Context, string, uint32, keyAccountAction) error
+	// readSecret prompts without echoing the answer.
+	readSecret func(string) (string, error)
 	// resolveStatePath resolves authentication commands against the selected daemon.
 	resolveStatePath func(*cli.Context, string) (string, error)
 	// connectDaemon opens the selected daemon connection.
@@ -117,6 +123,8 @@ type authDeps struct {
 // newAuthDeps builds the authentication command dependencies backed by the daemon.
 func newAuthDeps() *authDeps {
 	return &authDeps{
+		withKeyAccount:   withKeyAccount,
+		readSecret:       readSecret,
 		resolveStatePath: resolveStatePathFromContext,
 		connectDaemon:    connectDaemon,
 		closeClient:      func(client *sdkClient) { client.close() },
@@ -201,14 +209,14 @@ func (d *authDeps) runAuthBackupGenerate(c *cli.Context, statePath string, sessi
 	return d.generateAndSaveBackupKey(c, statePath, sessionIdx, authPemFile, c.String("output"))
 }
 
-// generateAndSaveBackupKey performs the shared backup-key flow: prompt for a
-// credential, mount the session, access the account, call GenerateBackupKey,
-// write the PEM to outFile, and print a confirmation line. Used by both the
-// auth backup generate and auth method add backup subcommands.
-func (d *authDeps) generateAndSaveBackupKey(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, outFile string) error {
+// keyAccountAction runs while the daemon connection and both resources are held.
+type keyAccountAction func(*s4wave_session.Session, *s4wave_session.GetSessionInfoResponse, s4wave_account.SRPCAccountResourceServiceClient) error
+
+// withKeyAccount mounts the account for a key addition or removal.
+func withKeyAccount(c *cli.Context, statePath string, sessionIdx uint32, use keyAccountAction) error {
 	// Resolve the state path.
 	ctx := c.Context
-	resolved, err := d.resolveStatePath(c, statePath)
+	resolved, err := resolveStatePathFromContext(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -242,32 +250,90 @@ func (d *authDeps) generateAndSaveBackupKey(c *cli.Context, statePath string, se
 	}
 	defer acctCleanup()
 
-	// Collect the credential that authorizes the change.
-	cred, err := resolveCredential(ctx, sess, acctSvc, authPemFile)
-	if err != nil {
-		return err
-	}
+	return use(sess, info, acctSvc)
+}
 
-	// Generate and persist the backup key through the account service.
-	resp, err := acctSvc.GenerateBackupKey(ctx, &s4wave_account.GenerateBackupKeyRequest{
-		Credential: cred,
+// generateAndSaveBackupKey handles both backup generation commands.
+func (d *authDeps) generateAndSaveBackupKey(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, outFile string) error {
+	return d.withKeyAccount(c, statePath, sessionIdx, func(
+		sess *s4wave_session.Session, info *s4wave_session.GetSessionInfoResponse,
+		acctSvc s4wave_account.SRPCAccountResourceServiceClient,
+	) error {
+		// Only an empty local account can register its first key without proof.
+		ctx := c.Context
+		cred, err := d.keyCredential(ctx, sess, info, acctSvc, authPemFile, true)
+		if err != nil {
+			return err
+		}
+
+		// Reserve a private file before registering a key. Never replace an
+		// existing recovery key or follow a symlink at the destination.
+		out, err := os.OpenFile(outFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return errors.Wrap(err, "create PEM file")
+		}
+
+		// A first local key must be on disk before the account requires it.
+		// The cloud service owns its signed registration protocol.
+		pidStr, err := saveBackupKey(ctx, acctSvc, cred, isLocalAuthSession(info), out)
+		if err != nil {
+			return err
+		}
+
+		// Show only the public peer identifier.
+		if len(pidStr) > 16 {
+			pidStr = pidStr[:16] + "..."
+		}
+		os.Stdout.WriteString("backup key saved to " + outFile + " (peer " + pidStr + ")\n")
+		return nil
 	})
+}
+
+// saveBackupKey closes out before registering a local public key. If the RPC
+// fails, retain the PEM because the account may already have accepted it.
+func saveBackupKey(
+	ctx context.Context, acct s4wave_account.SRPCAccountResourceServiceClient,
+	cred *session_pb.EntityCredential, local bool, out *os.File,
+) (string, error) {
+	// Generate a local key here, or request the signed cloud operation.
+	var data []byte
+	var id string
+	var err error
+	if local {
+		data, _, err = auth_pem.GenerateBackupKey()
+	} else {
+		var resp *s4wave_account.GenerateBackupKeyResponse
+		resp, err = acct.GenerateBackupKey(ctx, &s4wave_account.GenerateBackupKeyRequest{Credential: cred})
+		id, data = resp.GetPeerId(), resp.GetPemData()
+	}
 	if err != nil {
-		return errors.Wrap(err, "generate backup key")
+		_ = out.Close()
+		_ = os.Remove(out.Name())
+		return "", errors.Wrap(err, "generate backup key")
 	}
 
-	// Write the generated PEM key to the output file.
-	if err := os.WriteFile(outFile, resp.GetPemData(), 0o600); err != nil {
-		return errors.Wrap(err, "write PEM file")
+	// Finish writing before the local account can depend on this file.
+	_, writeErr := out.Write(data)
+	if err := stderrors.Join(writeErr, out.Sync(), out.Close()); err != nil {
+		return "", errors.Wrap(err, "write PEM file")
+	}
+	if !local {
+		return id, nil
 	}
 
-	// Report the saved file and abbreviated peer identifier.
-	pidStr := resp.GetPeerId()
-	if len(pidStr) > 16 {
-		pidStr = pidStr[:16] + "..."
+	// Register only the public identity, as for auth method add pem.
+	key, err := keypem.ParsePrivKeyPem(data)
+	if err != nil {
+		return "", err
 	}
-	os.Stdout.WriteString("backup key saved to " + outFile + " (peer " + pidStr + ")\n")
-	return nil
+	pid, err := peer.IDFromPrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	_, err = acct.AddAuthMethod(ctx, &s4wave_account.AddAuthMethodRequest{
+		Credential: cred, Keypair: &session_pb.EntityKeypair{PeerId: pid.String(), AuthMethod: auth_pem.MethodID},
+	})
+	return pid.String(), errors.Wrap(err, "register saved backup key")
 }
 
 // passkeyAuthMethod is the auth method of a passkey entity keypair.
@@ -294,26 +360,50 @@ func resolveCredential(
 		}, nil
 	}
 
-	// Read the account's keypairs. Unlocked keypairs sign in the daemon.
+	// Read the account's registered keys, not the total of cached keys.
+	keypairs, err := registeredKeys(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	return selectCredential(ctx, sess, keypairs, readSecret)
+}
+
+// registeredKeys closes the watch before the CLI waits for terminal input.
+func registeredKeys(ctx context.Context, acct credentialAccount) ([]*s4wave_account.EntityKeypairState, error) {
+	// Read one complete snapshot. A failed watch never means an empty account.
 	strm, err := acct.WatchEntityKeypairs(ctx, &s4wave_account.WatchEntityKeypairsRequest{})
 	if err != nil {
 		return nil, errors.Wrap(err, "watch entity keypairs")
 	}
 	defer strm.Close()
-	keypairs, err := strm.Recv()
+	snapshot, err := strm.Recv()
 	if err != nil {
 		return nil, errors.Wrap(err, "recv entity keypairs")
 	}
-	if keypairs.GetUnlockedCount() != 0 {
-		return nil, nil
+	if snapshot == nil {
+		return nil, errors.New("missing entity keypair snapshot")
+	}
+	return snapshot.GetKeypairs(), nil
+}
+
+// selectCredential prefers a registered key already unlocked in the daemon.
+func selectCredential(
+	ctx context.Context, sess *s4wave_session.Session, keys []*s4wave_account.EntityKeypairState,
+	prompt func(string) (string, error),
+) (*session_pb.EntityCredential, error) {
+	// The store may also hold keys the account no longer lists.
+	for _, state := range keys {
+		if state.GetUnlocked() && state.GetKeypair().GetPeerId() != "" {
+			return nil, nil
+		}
 	}
 
 	// Prefer the password and fall back to the first passkey.
 	var passkeyPeerID string
-	for _, state := range keypairs.GetKeypairs() {
+	for _, state := range keys {
 		switch kp := state.GetKeypair(); kp.GetAuthMethod() {
 		case auth_password.MethodID:
-			pw, err := readSecret("Account password")
+			pw, err := prompt("Account password")
 			if err != nil {
 				return nil, err
 			}
@@ -330,6 +420,77 @@ func resolveCredential(
 		return nil, errors.New("the account has no password or passkey; pass --pem-file")
 	}
 	return passkeyCredential(ctx, sess, passkeyPeerID)
+}
+
+// keyCredential allows only the first local addition without proof. Local
+// settings writes do not check credentials, so the CLI must match a supplied
+// key to a registered peer without unlocking it in the daemon.
+func (d *authDeps) keyCredential(ctx context.Context, sess *s4wave_session.Session, info *s4wave_session.GetSessionInfoResponse,
+	acct credentialAccount, pemFile string, adding bool,
+) (*session_pb.EntityCredential, error) {
+	// Cloud accounts authorize changes through the existing signing flow.
+	if !isLocalAuthSession(info) {
+		return resolveCredential(ctx, sess, acct, pemFile)
+	}
+	keys, err := registeredKeys(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	if adding && len(keys) == 0 && pemFile == "" {
+		return nil, nil
+	}
+
+	// Prefer an explicit file even when a registered key is unlocked.
+	var cred *session_pb.EntityCredential
+	if pemFile != "" {
+		cred, err = resolveCredential(ctx, sess, acct, pemFile)
+	} else {
+		cred, err = selectCredential(ctx, sess, keys, d.readSecret)
+	}
+	if err != nil || cred == nil {
+		return nil, err
+	}
+
+	// Verify the old key only. The service derives the new one.
+	accountID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
+	matches := func(id peer.ID) bool {
+		peerID := id.String()
+		for _, state := range keys {
+			if state.GetKeypair().GetPeerId() == peerID {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Accept either password derivation supported by account recovery.
+	if password := cred.GetPassword(); password != "" {
+		for key, err := range auth_password.KeysWithUsernamePassword(accountID, []byte(password)) {
+			if err != nil {
+				return nil, err
+			}
+			id, err := peer.IDFromPrivateKey(key)
+			if err != nil {
+				return nil, err
+			}
+			if matches(id) {
+				return cred, nil
+			}
+		}
+	} else {
+		key, err := keypem.ParsePrivKeyPem(cred.GetPemPrivateKey())
+		if err != nil || key == nil {
+			return nil, errors.New("invalid PEM private key")
+		}
+		id, err := peer.IDFromPrivateKey(key)
+		if err != nil {
+			return nil, err
+		}
+		if matches(id) {
+			return cred, nil
+		}
+	}
+	return nil, errors.New("credential does not match a registered account key")
 }
 
 // passkeyCredential confirms the passkey in the browser and recovers the
@@ -390,13 +551,13 @@ func readSecret(label string) (string, error) {
 }
 
 // promptNewPassword prompts for a new password with confirmation.
-func promptNewPassword(label string) (string, error) {
+func (d *authDeps) promptNewPassword(label string) (string, error) {
 	// Read the password and its confirmation.
-	pw, err := readSecret(label)
+	pw, err := d.readSecret(label)
 	if err != nil {
 		return "", err
 	}
-	confirm, err := readSecret("Retype " + label)
+	confirm, err := d.readSecret("Retype " + label)
 	if err != nil {
 		return "", err
 	}
@@ -539,29 +700,14 @@ func (d *authDeps) newAuthMethodAddPasswordCommand() *cli.Command {
 
 // runAuthMethodAddPassword implements the auth method add password command.
 func (d *authDeps) runAuthMethodAddPassword(c *cli.Context, statePath string, sessionIdx uint32, pemFile string) error {
-	return d.addAuthMethodFlow(c, statePath, sessionIdx, pemFile,
-		func(acctInfo *s4wave_account.WatchAccountInfoResponse) (*session_pb.EntityKeypair, string, error) {
-			// Prompt for the new password once the current credential is in hand.
-			newPassword, err := promptNewPassword("New password")
-			if err != nil {
-				return nil, "", err
-			}
-
-			// Derive the new password keypair from the entity ID and password.
-			_, newPriv, err := auth_password.BuildParametersWithUsernamePassword(acctInfo.GetEntityId(), []byte(newPassword))
-			if err != nil {
-				return nil, "", errors.Wrap(err, "derive new entity key")
-			}
-			newPeerID, err := peer.IDFromPrivateKey(newPriv)
-			if err != nil {
-				return nil, "", errors.Wrap(err, "derive new peer ID")
-			}
-			kp := &session_pb.EntityKeypair{
-				PeerId:     newPeerID.String(),
-				AuthMethod: auth_password.MethodID,
-			}
-			return kp, "password auth method added\n", nil
-		})
+	// Only the account service knows which identity to use for the new key.
+	password, err := d.promptNewPassword("New password")
+	if err != nil {
+		return err
+	}
+	return d.addAuthMethodFlow(c, statePath, sessionIdx, pemFile, &s4wave_account.AddAuthMethodRequest{
+		NewCredential: &session_pb.EntityCredential{Credential: &session_pb.EntityCredential_Password{Password: password}},
+	}, "password auth method added\n")
 }
 
 // newAuthMethodAddPemCommand builds the auth method add pem command.
@@ -601,6 +747,9 @@ func (d *authDeps) runAuthMethodAddPem(c *cli.Context, statePath string, session
 	if err != nil {
 		return errors.Wrap(err, "parse PEM key")
 	}
+	if privKey == nil {
+		return errors.New("no private key in PEM file")
+	}
 	peerID, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		return errors.Wrap(err, "derive peer ID")
@@ -611,97 +760,33 @@ func (d *authDeps) runAuthMethodAddPem(c *cli.Context, statePath string, session
 	if len(pidStr) > 16 {
 		pidStr = pidStr[:16] + "..."
 	}
-	return d.addAuthMethodFlow(c, statePath, sessionIdx, authPemFile,
-		func(_ *s4wave_account.WatchAccountInfoResponse) (*session_pb.EntityKeypair, string, error) {
-			kp := &session_pb.EntityKeypair{
-				PeerId:     peerID.String(),
-				AuthMethod: "pem",
-			}
-			return kp, "pem auth method added (peer " + pidStr + ")\n", nil
-		})
+	return d.addAuthMethodFlow(c, statePath, sessionIdx, authPemFile, &s4wave_account.AddAuthMethodRequest{
+		Keypair: &session_pb.EntityKeypair{PeerId: peerID.String(), AuthMethod: "pem"},
+	}, "pem auth method added (peer "+pidStr+")\n")
 }
 
-// addAuthMethodFlow performs the shared connect/mount/access/add-auth-method
-// flow. The buildKeypair callback runs after the credential is collected and
-// a WatchAccountInfo response is received, and returns the keypair to register
-// plus the success message to write.
-func (d *authDeps) addAuthMethodFlow(
-	c *cli.Context,
-	statePath string,
-	sessionIdx uint32,
-	authPemFile string,
-	buildKeypair func(*s4wave_account.WatchAccountInfoResponse) (*session_pb.EntityKeypair, string, error),
+// addAuthMethodFlow keeps proof of the existing key separate from the new method.
+func (d *authDeps) addAuthMethodFlow(c *cli.Context, statePath string, sessionIdx uint32, pemFile string,
+	req *s4wave_account.AddAuthMethodRequest, success string,
 ) error {
-	// Resolve the state path from the context or flag.
-	ctx := c.Context
-	resolved, err := d.resolveStatePath(c, statePath)
-	if err != nil {
-		return err
-	}
+	return d.withKeyAccount(c, statePath, sessionIdx, func(
+		sess *s4wave_session.Session, info *s4wave_session.GetSessionInfoResponse,
+		acct s4wave_account.SRPCAccountResourceServiceClient,
+	) error {
+		// Read the current keys after the user finishes entering the new one.
+		cred, err := d.keyCredential(c.Context, sess, info, acct, pemFile, true)
+		if err != nil {
+			return err
+		}
+		req.Credential = cred
 
-	// Connect to the daemon with the resolved state path.
-	client, err := connectDaemonWithResolvedFallback(ctx, c, resolved)
-	if err != nil {
-		return err
-	}
-	defer client.close()
-
-	// Mount the requested session on the daemon connection.
-	sess, err := client.mountSession(ctx, sessionIdx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
-
-	// Read the session info to identify the provider and account.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get session info")
-	}
-	provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
-	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
-
-	// Access the account service for the session's provider account.
-	acctSvc, acctCleanup, err := client.accessAccount(ctx, provID, acctID)
-	if err != nil {
-		return err
-	}
-	defer acctCleanup()
-
-	// Collect the credential that authorizes the change.
-	cred, err := resolveCredential(ctx, sess, acctSvc, authPemFile)
-	if err != nil {
-		return err
-	}
-
-	// Receive one account info snapshot from the watch stream.
-	infoStrm, err := acctSvc.WatchAccountInfo(ctx, &s4wave_account.WatchAccountInfoRequest{})
-	if err != nil {
-		return errors.Wrap(err, "watch account info")
-	}
-	acctInfo, err := infoStrm.Recv()
-	if err != nil {
-		return errors.Wrap(err, "recv account info")
-	}
-
-	// Build the keypair to register with the callback.
-	kp, successMsg, err := buildKeypair(acctInfo)
-	if err != nil {
-		return err
-	}
-
-	// Register the keypair as an auth method with the credential.
-	_, err = acctSvc.AddAuthMethod(ctx, &s4wave_account.AddAuthMethodRequest{
-		Keypair:    kp,
-		Credential: cred,
+		// Report success only after the account registers the method.
+		if _, err := acct.AddAuthMethod(c.Context, req); err != nil {
+			return errors.Wrap(err, "add auth method")
+		}
+		os.Stdout.WriteString(success)
+		return nil
 	})
-	if err != nil {
-		return errors.Wrap(err, "add auth method")
-	}
-
-	// Print the success message from the callback.
-	os.Stdout.WriteString(successMsg)
-	return nil
 }
 
 // newAuthMethodAddBackupCommand builds the auth method add backup command.
@@ -754,60 +839,30 @@ func (d *authDeps) newAuthMethodRemoveCommand() *cli.Command {
 
 // runAuthMethodRemove implements the auth method remove command.
 func (d *authDeps) runAuthMethodRemove(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, peerIDStr string) error {
-	// Resolve the state path from the context or flag.
-	ctx := c.Context
-	resolved, err := d.resolveStatePath(c, statePath)
-	if err != nil {
-		return err
-	}
+	return d.withKeyAccount(c, statePath, sessionIdx, func(
+		sess *s4wave_session.Session, info *s4wave_session.GetSessionInfoResponse,
+		acctSvc s4wave_account.SRPCAccountResourceServiceClient,
+	) error {
+		// Removing a key always requires existing authority.
+		ctx := c.Context
+		cred, err := d.keyCredential(ctx, sess, info, acctSvc, authPemFile, false)
+		if err != nil {
+			return err
+		}
 
-	// Connect to the daemon with the resolved state path.
-	client, err := connectDaemonWithResolvedFallback(ctx, c, resolved)
-	if err != nil {
-		return err
-	}
-	defer client.close()
+		// Remove the auth method matching the peer ID.
+		_, err = acctSvc.RemoveAuthMethod(ctx, &s4wave_account.RemoveAuthMethodRequest{
+			PeerId:     peerIDStr,
+			Credential: cred,
+		})
+		if err != nil {
+			return errors.Wrap(err, "remove auth method")
+		}
 
-	// Mount the requested session on the daemon connection.
-	sess, err := client.mountSession(ctx, sessionIdx)
-	if err != nil {
-		return err
-	}
-	defer sess.Release()
-
-	// Read the session info to identify the provider and account.
-	info, err := sess.GetSessionInfo(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get session info")
-	}
-	provID := info.GetSessionRef().GetProviderResourceRef().GetProviderId()
-	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
-
-	// Access the account service for the session's provider account.
-	acctSvc, acctCleanup, err := client.accessAccount(ctx, provID, acctID)
-	if err != nil {
-		return err
-	}
-	defer acctCleanup()
-
-	// Collect the credential that authorizes the change.
-	cred, err := resolveCredential(ctx, sess, acctSvc, authPemFile)
-	if err != nil {
-		return err
-	}
-
-	// Remove the auth method matching the peer ID.
-	_, err = acctSvc.RemoveAuthMethod(ctx, &s4wave_account.RemoveAuthMethodRequest{
-		PeerId:     peerIDStr,
-		Credential: cred,
+		// Confirm the removal on stdout.
+		os.Stdout.WriteString("auth method removed\n")
+		return nil
 	})
-	if err != nil {
-		return errors.Wrap(err, "remove auth method")
-	}
-
-	// Confirm the removal on stdout.
-	os.Stdout.WriteString("auth method removed\n")
-	return nil
 }
 
 // --- auth passwd ---
@@ -847,7 +902,7 @@ func (d *authDeps) runChangePassword(c *cli.Context, statePath string, sessionId
 	}
 
 	// Prompt for and confirm the new password.
-	newPassword, err := promptNewPassword("New password")
+	newPassword, err := d.promptNewPassword("New password")
 	if err != nil {
 		return err
 	}
@@ -941,7 +996,7 @@ func (d *authDeps) runAuthLockSetPin(c *cli.Context, statePath string, sessionId
 	}
 
 	// Prompt for and confirm the new PIN.
-	pin, err := promptNewPassword("PIN")
+	pin, err := d.promptNewPassword("PIN")
 	if err != nil {
 		return err
 	}
