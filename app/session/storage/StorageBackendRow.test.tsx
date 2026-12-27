@@ -68,4 +68,42 @@ describe('StorageBackendRow', () => {
     expect(await screen.findByText('Connected')).toBeDefined()
     expect(screen.queryByText(/You're offline/)).toBeNull()
   })
+
+  it('clears a prior error and disables Check while offline, then rechecks on reconnect', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    checkStorageBackend.mockRejectedValueOnce(new Error('network lost'))
+    renderRow()
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Couldn't check this bucket. network lost",
+    )
+
+    onLine.mockReturnValue(false)
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    expect(await screen.findByText(/You're offline/)).toBeDefined()
+    expect(
+      screen.getByRole('button', { name: 'Check' }).hasAttribute('disabled'),
+    ).toBe(true)
+
+    onLine.mockReturnValue(true)
+    let resolveReconnect!: (v: unknown) => void
+    checkStorageBackend.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveReconnect = r
+        }),
+    )
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('Checking')).toBeDefined()
+
+    resolveReconnect({
+      result: { outcome: CheckOutcome.OK, usage: { objects: 1n } },
+    })
+    expect(await screen.findByText('Connected')).toBeDefined()
+  })
 })

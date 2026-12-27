@@ -3,6 +3,7 @@ import { LuCircleAlert, LuMonitor } from 'react-icons/lu'
 
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { configChangeView } from '@s4wave/app/sobject/config-change.js'
 import { ConfigChangeStatus } from '@s4wave/app/sobject/ConfigChangeStatus.js'
 import type { SharedObjectHealth } from '@s4wave/core/sobject/sobject.pb.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
@@ -125,42 +126,17 @@ export function SpaceSyncSection() {
           disabled={!canManage}
           onChoose={(next) => void choose(next)}
         />
-        {/* The status row leaves the card while none of its lines apply. */}
-        <div className="space-y-2 px-3.5 py-3 empty:hidden">
-          <SyncStatus
-            state={spaceSharingState}
-            sequencer={sequencer}
-            switching={switching}
-            unordered={health?.unorderedCount ?? 0}
-          />
-          <ConfigChangeStatus
-            change={health?.configChange}
-            showDetails={showDetails}
-            onRetry={retryConfigChange}
-          />
-          {canTakeOver && (
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <DashboardButton
-                icon={<LuMonitor aria-hidden className="size-3.5" />}
-                onClick={() => setTakeOver(MAKE_MAIN)}
-              >
-                Make this the main device
-              </DashboardButton>
-              <DashboardButton
-                icon={<LuCircleAlert aria-hidden className="size-3.5" />}
-                onClick={() => setTakeOver(MAIN_LOST)}
-              >
-                The main device is lost
-              </DashboardButton>
-            </div>
-          )}
-          {showDetails && (
-            <TechnicalDetails
-              merged={merged}
-              peerId={spaceSharingState.sequencerPeerId}
-            />
-          )}
-        </div>
+        <SyncStatusRow
+          state={spaceSharingState}
+          sequencer={sequencer}
+          switching={switching}
+          merged={merged}
+          health={health}
+          canTakeOver={canTakeOver}
+          showDetails={showDetails}
+          onRetryConfigChange={retryConfigChange}
+          onTakeOver={setTakeOver}
+        />
         <SyncPeerList
           state={spaceSharingState}
           peers={health ? (health.syncPeers ?? []) : undefined}
@@ -174,6 +150,75 @@ export function SpaceSyncSection() {
         onConfirm={() => void choose(SpaceSequencer.SpaceSequencer_THIS_DEVICE)}
       />
     </SettingsSection>
+  )
+}
+
+// SyncStatusRow renders the sync status card row only when at least one line or
+// action applies, avoiding an empty DOM child inside SettingsCard's divide-y.
+function SyncStatusRow({
+  state,
+  sequencer,
+  switching,
+  merged,
+  health,
+  canTakeOver,
+  showDetails,
+  onRetryConfigChange,
+  onTakeOver,
+}: {
+  state: SpaceSharingState
+  sequencer: SpaceSequencer
+  switching: boolean
+  merged: boolean
+  health: SharedObjectHealth | undefined
+  canTakeOver: boolean
+  showDetails: boolean
+  onRetryConfigChange: () => Promise<unknown>
+  onTakeOver: (next: TakeOver) => void
+}) {
+  const unordered = health?.unorderedCount ?? 0
+  const hasContent =
+    switching ||
+    Boolean(sequencerStatus(state, sequencer)) ||
+    (!merged && unordered > 0) ||
+    Boolean(configChangeView(health?.configChange)) ||
+    canTakeOver ||
+    showDetails
+  if (!hasContent) return null
+
+  return (
+    <div className="space-y-2 px-3.5 py-3">
+      <SyncStatus
+        state={state}
+        sequencer={sequencer}
+        switching={switching}
+        unordered={unordered}
+      />
+      <ConfigChangeStatus
+        change={health?.configChange}
+        showDetails={showDetails}
+        onRetry={onRetryConfigChange}
+      />
+      {canTakeOver && (
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <DashboardButton
+            icon={<LuMonitor aria-hidden className="size-3.5" />}
+            onClick={() => onTakeOver(MAKE_MAIN)}
+          >
+            Make this the main device
+          </DashboardButton>
+          <DashboardButton
+            icon={<LuCircleAlert aria-hidden className="size-3.5" />}
+            onClick={() => onTakeOver(MAIN_LOST)}
+          >
+            The main device is lost
+          </DashboardButton>
+        </div>
+      )}
+      {showDetails && (
+        <TechnicalDetails merged={merged} peerId={state.sequencerPeerId} />
+      )}
+    </div>
   )
 }
 

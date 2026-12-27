@@ -40,13 +40,13 @@ export function SpaceUploadStatus({
   const check = usePromise(
     useCallback(
       (signal: AbortSignal) => {
-        if (!session || !backendId || !uploadError) return undefined
+        if (!session || !backendId || !uploadError || !online) return undefined
         return session.checkStorageBackend(
           { storageBackendId: backendId },
           signal,
         )
       },
-      [session, backendId, uploadError],
+      [session, backendId, uploadError, online],
     ),
   )
   const checkView = useMemo(

@@ -89,6 +89,11 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   const [checkError, setCheckError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = useOnlineStatus()
+  const [prevOnline, setPrevOnline] = useState(online)
+  if (prevOnline !== online) {
+    setPrevOnline(online)
+    if (checkError) setCheckError('')
+  }
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   const backend = info.backend
@@ -126,7 +131,7 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   // leaves or returns, so the row shows its health and stored size. Nobody
   // pressed anything, so a failure shows in the row instead of a toast.
   useEffect(() => {
-    if (!session) return
+    if (!session || !online) return
     let cancelled = false
     void session
       .checkStorageBackend({ storageBackendId: id })
@@ -210,7 +215,7 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
         <DashboardButton
           icon={<LuPlugZap className="size-3.5" />}
           onClick={() => void handleCheck()}
-          disabled={busy}
+          disabled={busy || !online}
         >
           Check
         </DashboardButton>
@@ -226,8 +231,8 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
           disabled={busy}
           title={
             isDefault
-              ? "New Spaces use the account's own storage"
-              : 'New Spaces store their data in this bucket'
+              ? "You'll use your account's own storage for new Spaces"
+              : "You'll store new Spaces in this bucket"
           }
         >
           {isDefault ? 'Stop using for new Spaces' : 'Use for new Spaces'}

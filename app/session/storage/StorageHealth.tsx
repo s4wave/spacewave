@@ -208,7 +208,7 @@ function ProtectSection({
   return (
     <SettingsSection
       title="Protect your Spaces"
-      description="Setting up a copy doesn't prove that it's complete."
+      description="You still need to check that a copy is complete."
       action={
         onOpenRecovery && (
           <DashboardButton

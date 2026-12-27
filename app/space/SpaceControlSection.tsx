@@ -112,19 +112,20 @@ export function SpaceControlSection() {
             description="Members vote on member and settings changes."
           />
         </SettingsChoices>
-        {/* The status row leaves the card while none of its lines apply. */}
-        <div className="space-y-2 px-3.5 py-3 empty:hidden">
-          {group && (
-            <p className="text-foreground-alt text-xs leading-relaxed">
-              {votesNeeded(spaceSharingState)}
-            </p>
-          )}
-          {showDetails && (
-            <p className="text-foreground-alt/60 text-xs leading-relaxed">
-              {technicalDetails(spaceSharingState)}
-            </p>
-          )}
-        </div>
+        {(group || showDetails) && (
+          <div className="space-y-2 px-3.5 py-3">
+            {group && (
+              <p className="text-foreground-alt text-xs leading-relaxed">
+                {votesNeeded(spaceSharingState)}
+              </p>
+            )}
+            {showDetails && (
+              <p className="text-foreground-alt/60 text-xs leading-relaxed">
+                {technicalDetails(spaceSharingState)}
+              </p>
+            )}
+          </div>
+        )}
       </SettingsCard>
       {group && changes.length !== 0 && (
         <GroupChanges
