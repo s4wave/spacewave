@@ -99,3 +99,12 @@ func TestEarlierConfsReadUnmarkedBlocks(t *testing.T) {
 		t.Fatalf("the head does not write under its current conf: %v", err)
 	}
 }
+
+// TestNilEarlierTransformConf lists an earlier encoding on an empty head.
+func TestNilEarlierTransformConf(t *testing.T) {
+	conf := keyConf(t, blockenc.BlockEnc_BlockEnc_AES_256_GCM, 1)
+	head, err := (*bucket.ObjectRef)(nil).WithEarlierTransformConf(conf)
+	if err != nil || !head.ListsTransformConf(conf) || head.GetTransformConfId() != 1 {
+		t.Fatalf("empty head with earlier transform: %v, %v", head, err)
+	}
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "a reader borrows the store snapshot without a reference",
+    "replace": [["![current] = @ + 1", "![current] = @"]],
+    "expect": "RootOwners"
+  },
+  {
+    "name": "the first reader releases the stage while another owner remains",
+    "replace": [["IF refs[r] = 1", "IF TRUE"]],
+    "expect": "StageOwners"
+  }
+]

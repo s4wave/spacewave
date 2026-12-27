@@ -69,9 +69,10 @@ func (a *Adapter) ObserveReplay(state *sobject.SOReplayState) {
 // writer that resolved the engine again before then would resolve this one,
 // and use up its retries on it. So a write made under an AcquireEngine hold
 // of its own waits until ctx ends (see AcquireEngine).
-func (a *Adapter) gateWrite(ctx context.Context, admit func()) error {
+func (a *Adapter) gateWrite(ctx context.Context, admit func() error) error {
 	for {
 		var held, retired bool
+		var err error
 		var wait *sobject.WriteWait
 		var waitCh <-chan struct{}
 		a.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
@@ -82,7 +83,7 @@ func (a *Adapter) gateWrite(ctx context.Context, admit func()) error {
 				held, waitCh = true, getWaitCh()
 			case a.replayState.GetCaughtUp() != nil:
 				if admit != nil {
-					admit()
+					err = admit()
 				}
 			case a.replayState.GetOpening() != nil:
 				held, waitCh = true, getWaitCh()
@@ -97,7 +98,7 @@ func (a *Adapter) gateWrite(ctx context.Context, admit func()) error {
 			return wait
 		}
 		if !held {
-			return nil
+			return err
 		}
 		select {
 		case <-ctx.Done():

@@ -17,6 +17,8 @@ type storeTx struct {
 	rel atomic.Uint32
 	// st is the store.
 	st *Store
+	// read pins a read transaction until Discard.
+	read *readSnapshot
 	// writeTx is the write transaction.
 	// if nil, this tx is a read-only transaction.
 	writeTx kvtx.BlockTx
@@ -28,12 +30,15 @@ type storeTx struct {
 // newStoreTx constructs a new store tx.
 // writeTx and btx are nil for a read-only tx.
 func (s *Store) newStoreTx(writeTx kvtx.BlockTx, btx *block.Transaction) *storeTx {
-	tx := writeTx
-	if tx == nil {
-		tx = s.readTx
+	// Pin the snapshot before releasing the reader gate.
+	if writeTx == nil {
+		s.read.refs.Add(1)
+		return &storeTx{BlockTx: s.read.tx, read: s.read}
 	}
+
+	// The writer owns a separate transaction.
 	return &storeTx{
-		BlockTx:  tx,
+		BlockTx:  writeTx,
 		st:       s,
 		writeTx:  writeTx,
 		writeBtx: btx,
@@ -78,7 +83,7 @@ func (s *storeTx) Commit(ctx context.Context) error {
 	} else {
 		// call commitFn if set
 		if commitErr == nil {
-			nextRootRef := s.st.root.GetRef().Clone()
+			nextRootRef := s.st.read.root.GetRef()
 			nextRootRef.RootRef = nroot
 			// call the commit function if set
 			if s.st.commitFn != nil {
@@ -101,12 +106,15 @@ func (s *storeTx) Commit(ctx context.Context) error {
 // Cannot return an error.
 // Can be called unlimited times.
 func (s *storeTx) Discard() {
-	if s.release() {
-		if s.writeTx != nil {
-			s.writeTx.Discard()
-			s.st.wmtx.Release(1)
-		}
+	if !s.release() {
+		return
 	}
+	if s.read != nil {
+		s.read.drop()
+		return
+	}
+	s.writeTx.Discard()
+	s.st.wmtx.Release(1)
 }
 
 // release releases the tx.

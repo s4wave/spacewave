@@ -225,6 +225,9 @@ func (o *ObjectRef) WithEarlierTransformConf(conf *transform.Config) (*ObjectRef
 
 	// Name the current conf, then list conf one above every id in use.
 	out := o.Clone()
+	if out == nil {
+		out = &ObjectRef{}
+	}
 	out.TransformConfId = max(out.GetTransformConfId(), 1)
 	id := out.GetTransformConfId() + 1
 	if n := len(out.EarlierTransformConfs); n != 0 {

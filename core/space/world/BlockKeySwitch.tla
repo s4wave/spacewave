@@ -40,8 +40,36 @@ NEpoch == 2
 Dev == {"A", "B"}
 Keys == 0..NEpoch
 
-VARIABLES epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built
-vars == <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built>>
+VARIABLES turn, epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built
+replayVars == <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built>>
+
+vars == <<turn, replayVars>>
+
+\* One local writer can span a removal, installation and engine replacement.
+\* The pipeline config explores this gap separately from replica ordering.
+\* A switch leaves the root hash unchanged, so only the transforms distinguish
+\* the old candidate. The two generations stand for the old and new keys.
+Idle == [phase |-> "idle", epoch |-> 0, head |-> 0, engine |-> 0,
+         base |-> -1, stamp |-> -1, admitted |-> -1, adopted |-> -1]
+Begin ==
+  /\ turn.phase = "idle" /\ turn.epoch = turn.head /\ turn.head = turn.engine
+  /\ turn' = [turn EXCEPT !.phase = "building", !.base = turn.head]
+Admit ==
+  /\ turn.phase = "building"
+  /\ turn.epoch = turn.head /\ turn.base = turn.head
+  /\ turn' = [turn EXCEPT !.phase = "queued", !.stamp = turn.base, !.admitted = turn.epoch]
+ApplyCandidate ==
+  /\ turn.phase = "queued"
+  /\ turn' = [turn EXCEPT !.phase = "done",
+              !.adopted = IF turn.stamp = turn.head THEN turn.head ELSE -1]
+PipelineNext ==
+  /\ UNCHANGED replayVars
+  /\ \/ Begin \/ Admit \/ ApplyCandidate
+     \/ turn.epoch = 0 /\ turn' = [turn EXCEPT !.epoch = 1]
+     \/ turn.head < turn.epoch /\ turn' = [turn EXCEPT !.head = 1]
+     \/ turn.engine < turn.head /\ turn' = [turn EXCEPT !.engine = 1]
+FreshAdmission == turn.admitted <= turn.base
+FreshAdoption == turn.adopted <= turn.base
 
 \* None is the built payload of a device that has none to adopt.
 None == [p |-> -1, b |-> -1]
@@ -95,6 +123,7 @@ ObjKey(d) ==
 Follow(s, r) == IF s > r THEN s ELSE r
 
 Init ==
+  /\ turn = Idle
   /\ epoch = 0 /\ sees = [d \in Dev |-> 0]
   /\ ops = <<>> /\ ord = <<>> /\ seen = [d \in Dev |-> {}]
   /\ drop = {} /\ knows = [d \in Dev |-> {}]
@@ -184,9 +213,10 @@ Checkpoint ==
        /\ ckpt' = n
   /\ UNCHANGED <<epoch, sees, ops, ord, seen, drop, knows, served, stage, built>>
 
-Next ==
+ReplayStep ==
   \/ Rotate \/ Drop \/ Checkpoint
   \/ \E d \in Dev : See(d) \/ Sync(d) \/ SwitchKey(d) \/ Open(d) \/ Put(d) \/ Write(d)
+Next == ReplayStep /\ UNCHANGED turn
 Spec == Init /\ [][Next]_vars
 
 \* Final is the World after the operation at place i, on every replica that has

@@ -95,6 +95,7 @@ func (a *Adapter) Begin(ctx context.Context) (world.Turn, error) {
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Read the base and whether the engine serves the World it belongs to.
 		t.base = a.writer
+		t.gen, t.transforms = a.worldGen, a.headState.GetHeadRef()
 		a.turnBase = t.base
 		serving = a.worldGen == a.engineGen
 		t.base.Durable = t.base.Root.EqualsRef(a.head.Root) && t.base.Seqno == a.head.Seqno
@@ -182,21 +183,34 @@ func (a *Adapter) enqueueOp(op *WorldOp) (*spaceAdmission, error) {
 // admit records adm as pending and makes its candidate the writer head.
 func (a *Adapter) admit(adm *spaceAdmission) {
 	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		adm.transforms = a.headState.GetHeadRef()
 		a.admitLocked(adm)
 	})
 }
 
 // admitWrite checks replay readiness and admits adm under the same bcast hold,
 // so replay cannot start waiting between the check and admission.
-func (a *Adapter) admitWrite(ctx context.Context, adm *spaceAdmission) error {
-	return a.gateWrite(ctx, func() { a.admitLocked(adm) })
+func (a *Adapter) admitWrite(ctx context.Context, adm *spaceAdmission, turn *spaceTurn) error {
+	return a.gateWrite(ctx, func() error {
+		// Replay may have replaced both World and engine while the writer built
+		// its candidate. An equal root hash does not imply equal transforms.
+		if a.blockKeyDueLocked() || (turn != nil && a.worldGen != turn.gen) {
+			return errors.Wrap(world.ErrSuperseded, "the Space replaced its block key or World")
+		}
+
+		// Only a turn supplies pages for replay to adopt.
+		if turn != nil {
+			adm.transforms = turn.transforms
+		}
+		a.admitLocked(adm)
+		return nil
+	})
 }
 
 // admitLocked records adm as pending and makes its candidate the writer head.
 // The caller holds bcast.
 func (a *Adapter) admitLocked(adm *spaceAdmission) {
 	a.pending = append(a.pending, adm)
-	adm.transforms = a.headState.GetHeadRef()
 	if !adm.candidate.Root.GetEmpty() {
 		a.writer = world.Head{Root: adm.candidate.Root, Seqno: adm.candidate.Seqno}
 	}

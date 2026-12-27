@@ -86,5 +86,38 @@
     ],
     "expect": "PayloadFresh",
     "config": "BlockKeySwitch-Payload.cfg"
+  },
+  {
+    "name": "a removal arrives during admission",
+    "replace": [
+      [
+        "turn.epoch = turn.head /\\ turn.base = turn.head",
+        "turn.base = turn.head"
+      ]
+    ],
+    "expect": "FreshAdmission",
+    "config": "BlockKeySwitch-Pipeline.cfg"
+  },
+  {
+    "name": "a new engine serves before admission",
+    "replace": [
+      [
+        "turn.epoch = turn.head /\\ turn.base = turn.head",
+        "turn.epoch = turn.head"
+      ]
+    ],
+    "expect": "FreshAdmission",
+    "config": "BlockKeySwitch-Pipeline.cfg"
+  },
+  {
+    "name": "replay adopts across a switch",
+    "replace": [
+      [
+        "turn.stamp = turn.head",
+        "TRUE"
+      ]
+    ],
+    "expect": "FreshAdoption",
+    "config": "BlockKeySwitch-Pipeline.cfg"
   }
 ]

@@ -96,11 +96,10 @@ func (s *WorldBackedStore) restage(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.inner.SetRootCursor(ctx, root); err != nil {
+	if err := s.inner.SetRootCursor(ctx, root, s.stage.Release); err != nil {
 		stage.Release()
 		return err
 	}
-	s.stage.Release()
 	s.stage, s.worldRoot = stage, rootRef
 	return nil
 }
@@ -121,7 +120,7 @@ func (s *WorldBackedStore) Close() {
 	if s == nil || s.stage == nil {
 		return
 	}
-	s.stage.Release()
+	s.inner.ReleaseRoot(s.stage.Release)
 	s.stage = nil
 }
 

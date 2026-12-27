@@ -3,6 +3,7 @@ package kvtx_block
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -19,22 +20,57 @@ import (
 // Do not change the nref during this call.
 type CommitFn func(nref *bucket.ObjectRef) error
 
+// cursorGeneration keeps the base cursor's stage alive across ordinary commits.
+// Each distinct snapshot owns one reference until its last reader leaves.
+type cursorGeneration struct {
+	// refs counts live snapshots, not individual readers.
+	refs atomic.Int64
+	// release is set before dropping the store's last snapshot on this stage.
+	release func()
+}
+
+// readSnapshot owns the transaction and cursor for one committed root.
+type readSnapshot struct {
+	// tx is shared by readers of this root.
+	tx kvtx.BlockTx
+	// root is the cursor that built tx.
+	root *bucket_lookup.Cursor
+	// generation pins the storage behind root.
+	generation *cursorGeneration
+	// refs counts the store and every open reader of this root.
+	refs atomic.Int64
+}
+
+// drop releases a snapshot before its stage. The store takes new references
+// only under rmtx, so a count that reaches zero can never rise again.
+func (r *readSnapshot) drop() {
+	// Finish the backend before releasing its cursor.
+	if r.refs.Add(-1) != 0 {
+		return
+	}
+	r.tx.Discard()
+	r.root.Release()
+
+	// Another snapshot may still read through this stage.
+	g := r.generation
+	if g.refs.Add(-1) == 0 && g.release != nil {
+		g.release()
+	}
+}
+
 // Store is a block graph backed kvtx store.
 type Store struct {
 	// le is the logger.
 	le *logrus.Entry
 	// wmtx ensures only one write transaction is active at a time.
 	wmtx *semaphore.Weighted
-	// rmtx locks the read-only world instance field & root field &
-	// read/writeTx.
+	// rmtx guards the base cursor, current snapshot and writer.
 	rmtx sync.RWMutex
 	// baseRoot is the base root cursor to use.
 	// the root cursor is derived with FollowRef from this cursor.
 	baseRoot *bucket_lookup.Cursor
-	// root is the root cursor in use.
-	root *bucket_lookup.Cursor
-	// readTx is the current read-only world instance.
-	readTx kvtx.BlockTx
+	// read holds the current root and its shared transaction.
+	read *readSnapshot
 	// writeTx is the current write tx.
 	// canceled if the state changes mid-write
 	// note: may not be set to nil when canceled.
@@ -51,24 +87,18 @@ func NewStore(
 	root *bucket_lookup.Cursor,
 	commitFn CommitFn,
 ) (*Store, error) {
-	st := &Store{
-		le:       le,
-		baseRoot: root,
-		root:     root.Clone(),
-		commitFn: commitFn,
-
-		wmtx: semaphore.NewWeighted(1),
-	}
-	if err := st.updateReadWriteTxns(ctx); err != nil {
+	// Build the first snapshot before publishing the store.
+	read, err := openSnapshot(ctx, root.Clone(), new(cursorGeneration))
+	if err != nil {
 		return nil, err
 	}
-	return st, nil
+	return &Store{le: le, baseRoot: root, read: read, commitFn: commitFn, wmtx: semaphore.NewWeighted(1)}, nil
 }
 
 // GetRootRef gets the current root cursor reference.
 func (s *Store) GetRootRef() *bucket.ObjectRef {
 	s.rmtx.RLock()
-	ref := s.root.GetRef().Clone()
+	ref := s.read.root.GetRef()
 	s.rmtx.RUnlock()
 	return ref
 }
@@ -84,25 +114,41 @@ func (s *Store) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	return s.setRootRefLocked(ctx, ref)
 }
 
-// SetRootCursor replaces the root cursor, such as when the stage behind it takes
-// no more writes, and cancels an ongoing write transaction. The caller then
-// releases the cursor it replaces. On an error the store keeps that cursor.
-func (s *Store) SetRootCursor(ctx context.Context, root *bucket_lookup.Cursor) error {
-	// Build the read transaction again even at an equal root, since the old
-	// one reads through the replaced cursor.
-	s.rmtx.Lock()
-	defer s.rmtx.Unlock()
-	prevBase, prevRoot, prevRead := s.baseRoot, s.root, s.readTx
-	s.baseRoot, s.root, s.readTx = root, root.Clone(), nil
-	if err := s.updateReadWriteTxns(ctx); err != nil {
-		s.baseRoot, s.root, s.readTx = prevBase, prevRoot, prevRead
+// SetRootCursor installs a fresh generation even at an equal root. On success
+// the last reader of the previous generation calls releasePrevious, or the
+// store calls it immediately if there are no readers. On failure the caller
+// retains the new cursor and the store keeps the previous one.
+func (s *Store) SetRootCursor(ctx context.Context, root *bucket_lookup.Cursor, releasePrevious func()) error {
+	// Decode the replacement without blocking readers or changing the old root.
+	next, err := openSnapshot(ctx, root.Clone(), new(cursorGeneration))
+	if err != nil {
 		return err
 	}
 
-	// End the replaced ones.
-	prevRead.Discard()
-	prevRoot.Release()
+	// Switch generations atomically with reader admission.
+	s.rmtx.Lock()
+	prev := s.replaceReadLocked(next)
+	s.baseRoot = root
+	prev.generation.release = releasePrevious
+	s.rmtx.Unlock()
+
+	// Never close a stage under the store lock.
+	prev.drop()
 	return nil
+}
+
+// ReleaseRoot ends the store's ownership after the last writer. Existing
+// readers can finish before release closes their storage.
+func (s *Store) ReleaseRoot(release func()) {
+	// Detach the last snapshot under the reader gate.
+	s.rmtx.Lock()
+	prev := s.read
+	s.read = nil
+	prev.generation.release = release
+	s.rmtx.Unlock()
+
+	// Release the store's reference outside the gate.
+	prev.drop()
 }
 
 // NewTransaction returns a new transaction against the store.
@@ -120,6 +166,9 @@ func (s *Store) NewKvtxBlockTransaction(ctx context.Context, write bool) (kvtx.B
 	if !write {
 		s.rmtx.Lock()
 		defer s.rmtx.Unlock()
+		if s.read == nil {
+			return nil, kvtx.ErrInvalidSnapshot
+		}
 		return s.newStoreTx(nil, nil), nil
 	}
 
@@ -133,7 +182,11 @@ func (s *Store) NewKvtxBlockTransaction(ctx context.Context, write bool) (kvtx.B
 	defer s.rmtx.Unlock()
 
 	// Open the block transaction against the current Store root.
-	writeTx, writeBtx, err := s.buildBlockTx(ctx, true)
+	if s.read == nil {
+		s.wmtx.Release(1)
+		return nil, kvtx.ErrInvalidSnapshot
+	}
+	writeTx, writeBtx, err := buildBlockTx(ctx, s.read.root, true)
 	if err != nil {
 		s.wmtx.Release(1)
 		return nil, err
@@ -148,7 +201,7 @@ func (s *Store) NewKvtxBlockTransaction(ctx context.Context, write bool) (kvtx.B
 // setRootRefLocked updates the root reference while rmtx is locked.
 func (s *Store) setRootRefLocked(ctx context.Context, ref *bucket.ObjectRef) error {
 	// if no changes, ignore the call
-	if s.root.GetRef().EqualsRef(ref) {
+	if s.read.root.GetRef().EqualsRef(ref) {
 		return nil
 	}
 
@@ -157,29 +210,41 @@ func (s *Store) setRootRefLocked(ctx context.Context, ref *bucket.ObjectRef) err
 		return err
 	}
 
-	// apply committed changes or rollback
-	oldRoot := s.root
+	// Keep the old snapshot readable until its last reader leaves.
 	nextRoot, err := s.baseRoot.FollowRef(ctx, ref)
 	if err != nil {
 		return err
 	}
-	s.root = nextRoot
-	err = s.updateReadWriteTxns(ctx)
-	if err == nil {
-		oldRoot.Release()
-	} else {
-		s.root = oldRoot
-		nextRoot.Release()
+	next, err := openSnapshot(ctx, nextRoot, s.read.generation)
+	if err != nil {
+		return err
 	}
-	return err
+	s.replaceReadLocked(next).drop()
+	return nil
 }
 
-// buildBlockTx builds a new kvtx block transaction.
-// expects caller to hold rmtx.
-func (s *Store) buildBlockTx(ctx context.Context, write bool) (kvtx.BlockTx, *block.Transaction, error) {
+// openSnapshot takes ownership of root even on failure.
+func openSnapshot(ctx context.Context, root *bucket_lookup.Cursor, generation *cursorGeneration) (*readSnapshot, error) {
+	// Validate the new backend before retaining its stage.
+	tx, _, err := buildBlockTx(ctx, root, false)
+	if err != nil {
+		root.Release()
+		return nil, err
+	}
+
+	// The store owns the first reference to this root.
+	read := &readSnapshot{tx: tx, root: root, generation: generation}
+	read.refs.Store(1)
+	generation.refs.Add(1)
+	return read, nil
+}
+
+// buildBlockTx builds a transaction over root.
+func buildBlockTx(ctx context.Context, root *bucket_lookup.Cursor, write bool) (kvtx.BlockTx, *block.Transaction, error) {
 	// Build the selected KV backend over the root block transaction.
-	btx, bcs := s.root.BuildTransaction(nil)
+	btx, bcs := root.BuildTransaction(nil)
 	if !write {
+		btx.SetReadOnly()
 		btx = nil
 	}
 	mtx, err := BuildKvTransaction(ctx, bcs, write)
@@ -189,35 +254,16 @@ func (s *Store) buildBlockTx(ctx context.Context, write bool) (kvtx.BlockTx, *bl
 	return mtx, btx, nil
 }
 
-// updateReadWriteTxns updates the readTx and cancels writeTx if the state
-// changed.
-// expects caller to hold rmtx lock
-// the state has been affected only if nil is returned.
-func (s *Store) updateReadWriteTxns(ctx context.Context) error {
-	// If no changes have occurred...
-	if s.readTx != nil &&
-		s.readTx.GetCursor().GetRef().EqualsRef(s.root.GetRef().GetRootRef()) {
-		return nil
-	}
-
-	// Open a read transaction against the updated Store root.
-	readTx, _, err := s.buildBlockTx(ctx, false)
-	if err != nil {
-		return err
-	}
-
-	// cancel the old write tx if active
+// replaceReadLocked cancels any writer based on the previous snapshot and
+// transfers that snapshot to the caller. The caller holds rmtx.
+func (s *Store) replaceReadLocked(next *readSnapshot) *readSnapshot {
 	if s.writeTx != nil {
 		s.writeTx.Discard()
-		s.writeTx = nil // field is checked during Commit() as well
+		s.writeTx = nil
 	}
-
-	// swap in the new read tx
-	if s.readTx != nil {
-		s.readTx.Discard()
-	}
-	s.readTx = readTx
-	return nil
+	prev := s.read
+	s.read = next
+	return prev
 }
 
 // _ is a type assertion

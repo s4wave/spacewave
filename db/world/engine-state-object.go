@@ -164,7 +164,7 @@ func (e *engineWorldStateObject) accessObjectState(
 			return nil, false, err
 		}
 		outRef, dirty, err := e.publishObjectState(ctx, build, cb)
-		if !errors.Is(err, errRootRefChanged) && (build != nil || !errors.Is(err, ErrStageRetired)) {
+		if !errors.Is(err, errRootRefChanged) {
 			return outRef, dirty, err
 		}
 	}
@@ -199,7 +199,8 @@ func (e *engineWorldStateObject) publishObjectState(ctx context.Context, build A
 
 	// Build through a stage held until publication returns, unless the
 	// caller holds the build.
-	if build == nil {
+	ownStage := build == nil
+	if ownStage {
 		stage, err := e.e.e.StageWorldState(ctx)
 		if err != nil {
 			return nil, false, err
@@ -210,6 +211,12 @@ func (e *engineWorldStateObject) publishObjectState(ctx context.Context, build A
 
 	// Build the object state through the stage.
 	outRef, dirty, err := accessObjectRoot(ctx, build, initRef, cb)
+
+	// SRPC preserves only ErrSuperseded for a retired stage. Retry only a
+	// build whose stage this attempt owns, never an uncertain publication.
+	if ownStage && IsSuperseded(err) {
+		return nil, false, errRootRefChanged
+	}
 	if err != nil || !dirty {
 		return outRef, dirty, err
 	}

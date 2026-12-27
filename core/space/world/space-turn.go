@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_block_tx "github.com/s4wave/spacewave/db/world/block/tx"
 )
@@ -16,6 +17,10 @@ type spaceTurn struct {
 	a *Adapter
 	// base is the writer head the turn builds on.
 	base world.Head
+	// gen identifies the World the writer opened.
+	gen uint64
+	// transforms is the immutable head ref whose transforms encode the candidate.
+	transforms *bucket.ObjectRef
 	// after is the pending admission whose candidate base is, or nil when
 	// base is the installed head.
 	after *spaceAdmission
@@ -39,18 +44,10 @@ func (t *spaceTurn) Base() world.Head {
 // replay opens it waits for replay until ctx ends, and while replay waits it
 // admits nothing and returns replay's wait.
 func (t *spaceTurn) Admit(ctx context.Context, candidate world.Candidate) (world.Admission, error) {
-	// Refuse a candidate whose blocks are under an earlier key epoch's block
-	// key. Its writer runs again on a turn that waits for the new key.
+	// Observe removals now. Admission checks the epoch again under the gate.
 	a := t.a
 	if err := a.readKeyEpoch(ctx); err != nil {
 		return nil, err
-	}
-	var due bool
-	a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		due = a.blockKeyDueLocked() || a.worldGen != a.engineGen
-	})
-	if due {
-		return nil, errors.Wrap(world.ErrSuperseded, "the Space replaced its block key")
 	}
 
 	// Wrap the transaction batch in the Space operation.
@@ -81,7 +78,7 @@ func (t *spaceTurn) Admit(ctx context.Context, candidate world.Candidate) (world
 	// finds its root among the pending candidates once the blocks are kept.
 	adm := a.newAdmission(candidate, op, payloads, handlers)
 	adm.after, adm.afterHead = t.after, t.afterHead
-	if err := a.admitWrite(ctx, adm); err != nil {
+	if err := a.admitWrite(ctx, adm, t); err != nil {
 		return nil, err
 	}
 

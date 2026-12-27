@@ -73,7 +73,7 @@ type spaceAdmission struct {
 	expected *ExpectedWrite
 	// blockKeys are the BlockKeys the queue wrote into the operation, or nil.
 	blockKeys *BlockKeys
-	// transforms is the installed head when the candidate was admitted, whose
+	// transforms is the installed head when the turn began, whose
 	// transforms the candidate's blocks are under.
 	transforms *bucket.ObjectRef
 	// decision is the decision once decided.

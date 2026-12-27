@@ -89,7 +89,13 @@ func (s *WorldBackedSql) restage(ctx context.Context) error {
 		return err
 	}
 
-	// Replace it.
+	return s.replaceStage(ctx)
+}
+
+// replaceStage installs the cursor and World root from one fresh read.
+// The caller holds txMtx until both have moved.
+func (s *WorldBackedSql) replaceStage(ctx context.Context) error {
+	// Open the replacement before releasing the old stage.
 	root, stage, rootRef, err := world.OpenStagedObject(ctx, s.ws, s.key)
 	if err != nil {
 		return err
@@ -226,11 +232,13 @@ func (s *WorldBackedSql) refreshInnerRoot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !held.GetTransformConf().EqualVT(root.GetTransformConf()) {
-		if err := s.restage(ctx); err != nil {
-			return err
-		}
+	if !held.GetTransformConf().EqualVT(root.GetTransformConf()) ||
+		!held.GetTransformConfRef().EqualsRef(root.GetTransformConfRef()) ||
+		!held.SameTransformTable(root.GetTransformConfId(), root.GetEarlierTransformConfs()) {
+		return s.replaceStage(ctx)
 	}
+
+	// Only the block reference changed. Keep the cursor's transform table.
 	if err := s.inner.SetRootNodeRef(ctx, root); err != nil {
 		return err
 	}

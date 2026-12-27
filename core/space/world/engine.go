@@ -224,6 +224,9 @@ func localParticipant(ctx context.Context, so sobject.SharedObject) (*sobject.SO
 // installed head.
 func (a *Adapter) writeOp(ctx context.Context, op *WorldOp) error {
 	// Move the World off an earlier key epoch's block key first.
+	if err := a.readKeyEpoch(ctx); err != nil {
+		return err
+	}
 	if err := a.awaitBlockKey(ctx); err != nil {
 		return err
 	}
@@ -234,7 +237,7 @@ func (a *Adapter) writeOp(ctx context.Context, op *WorldOp) error {
 		return err
 	}
 	adm := a.newAdmission(world.Candidate{}, data, nil, nil)
-	if err := a.admitWrite(ctx, adm); err != nil {
+	if err := a.admitWrite(ctx, adm, nil); err != nil {
 		return err
 	}
 	a.queue.push(adm)

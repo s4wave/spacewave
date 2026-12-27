@@ -50,7 +50,7 @@ func TestWriteWaitsWhileReplayOpens(t *testing.T) {
 			defer cancel()
 			adm := a.newAdmission(world.Candidate{}, []byte("op"), nil, nil)
 			done := make(chan error, 1)
-			go func() { done <- a.admitWrite(ctx, adm) }()
+			go func() { done <- a.admitWrite(ctx, adm, nil) }()
 
 			// The write waits.
 			select {
