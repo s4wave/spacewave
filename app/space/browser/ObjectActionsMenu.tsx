@@ -1,13 +1,11 @@
 import { useId } from 'react'
 import {
-  LuCheck,
   LuCopy,
   LuExternalLink,
   LuHouse,
   LuPencil,
   LuPlus,
   LuTrash2,
-  LuX,
 } from 'react-icons/lu'
 
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -20,6 +18,7 @@ import {
 } from '@s4wave/web/ui/DropdownMenu.js'
 import { DropdownMenuGhostAnchor } from '@s4wave/web/ui/DropdownMenuGhostAnchor.js'
 import { Input } from '@s4wave/web/ui/input.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import {
   DeleteObjectDialog,
@@ -207,60 +206,49 @@ function RenameForm({
 }) {
   const inputId = useId()
   return (
-    <div className="w-80 p-2">
-      <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
-        <div className="border-foreground/8 flex h-9 items-center gap-2 border-b px-3">
-          <span className="bg-brand/10 flex size-5 shrink-0 items-center justify-center rounded-md">
-            <LuPencil className="text-brand size-3" />
-          </span>
-          <div className="text-foreground text-xs font-medium tracking-tight select-none">
-            Rename
-          </div>
-        </div>
-        <div className="space-y-3 p-3.5">
-          <div className="space-y-2">
-            <label
-              htmlFor={inputId}
-              className="text-foreground text-xs font-medium select-none"
-            >
-              Folder and name
-            </label>
-            <Input
-              ref={(node) => node?.focus()}
-              id={inputId}
-              value={draft}
-              onChange={(e) => onEdit(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onSave()
-                if (e.key === 'Escape') onCancel()
-              }}
-              disabled={saving}
-              variant="configMono"
-            />
-            <p className="text-foreground-alt text-xs">
-              Spacewave renames the objects inside it too.
-            </p>
-          </div>
-        </div>
-        <div className="border-foreground/8 flex items-center justify-end gap-2 border-t px-3 py-2.5">
-          <DashboardButton
-            type="button"
-            icon={<LuX className="size-3.5" />}
-            onClick={onCancel}
-            disabled={saving}
-          >
-            Cancel
-          </DashboardButton>
-          <DashboardButton
-            type="button"
-            icon={<LuCheck className="size-3.5" />}
-            onClick={onSave}
-            disabled={!draft.trim() || saving}
-            variant="primary"
-          >
-            {saving ? 'Saving…' : 'Rename'}
-          </DashboardButton>
-        </div>
+    <div className="w-80 max-w-full space-y-3 p-2">
+      <div className="space-y-1.5">
+        <label
+          htmlFor={inputId}
+          className="text-foreground block text-xs font-medium select-none"
+        >
+          Folder and name
+        </label>
+        <Input
+          ref={(node) => node?.focus()}
+          id={inputId}
+          value={draft}
+          onChange={(e) => onEdit(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onSave()
+            if (e.key === 'Escape') onCancel()
+          }}
+          disabled={saving}
+          variant="configMono"
+        />
+        <p className="text-foreground-alt/70 text-xs">
+          Spacewave renames the objects inside it too.
+        </p>
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <DashboardButton
+          type="button"
+          icon={null}
+          onClick={onCancel}
+          disabled={saving}
+        >
+          Cancel
+        </DashboardButton>
+        <DashboardButton
+          type="button"
+          icon={saving ? <Spinner size="sm" /> : null}
+          onClick={onSave}
+          disabled={!draft.trim() || saving}
+          aria-busy={saving || undefined}
+          variant="primary"
+        >
+          {saving ? 'Renaming' : 'Rename'}
+        </DashboardButton>
       </div>
     </div>
   )

@@ -10,6 +10,7 @@ import {
   objectName,
   type NameType,
 } from '@s4wave/web/object/relations/relations.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import type { LevelActions } from '@s4wave/web/space/tree-levels.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -103,13 +104,9 @@ export function ObjectBrowserView({
         onSearch={(query) => onEvent({ type: 'search', query })}
       />
       {screen.conn === 'down' && screen.load !== 'failed' ? (
-        <p
-          role="status"
-          className="viewer-inset-x text-foreground-alt border-foreground/8 h-viewer-row flex shrink-0 items-center gap-2 border-b text-xs"
-        >
-          <LuWifiOff aria-hidden className="size-3.5 shrink-0" />
+        <ViewerNotice role="status" icon={<LuWifiOff />}>
           {browserHint({ ...screen, load: 'ready' })}
-        </p>
+        </ViewerNotice>
       ) : null}
       <BrowserBody
         state={state}
