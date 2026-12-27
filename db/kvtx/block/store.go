@@ -84,6 +84,27 @@ func (s *Store) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	return s.setRootRefLocked(ctx, ref)
 }
 
+// SetRootCursor replaces the root cursor, such as when the stage behind it takes
+// no more writes, and cancels an ongoing write transaction. The caller then
+// releases the cursor it replaces. On an error the store keeps that cursor.
+func (s *Store) SetRootCursor(ctx context.Context, root *bucket_lookup.Cursor) error {
+	// Build the read transaction again even at an equal root, since the old
+	// one reads through the replaced cursor.
+	s.rmtx.Lock()
+	defer s.rmtx.Unlock()
+	prevBase, prevRoot, prevRead := s.baseRoot, s.root, s.readTx
+	s.baseRoot, s.root, s.readTx = root, root.Clone(), nil
+	if err := s.updateReadWriteTxns(ctx); err != nil {
+		s.baseRoot, s.root, s.readTx = prevBase, prevRoot, prevRead
+		return err
+	}
+
+	// End the replaced ones.
+	prevRead.Discard()
+	prevRoot.Release()
+	return nil
+}
+
 // NewTransaction returns a new transaction against the store.
 // Indicate write if the transaction will not be read-only.
 // Always call Discard() after the caller is done with the transaction.

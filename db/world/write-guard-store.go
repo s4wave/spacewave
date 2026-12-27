@@ -28,6 +28,8 @@ type guardedStore struct {
 	store block.StoreOps
 	// check describes an unscoped write to the guard.
 	check func(context.Context) error
+	// puts checks every put too, for a store that may stop taking blocks.
+	puts bool
 }
 
 // GetHashType returns the wrapped store's hash type.
@@ -46,11 +48,16 @@ func (s *guardedStore) BeginReadOperation(ctx context.Context) (block.StoreOps, 
 	if err != nil {
 		return nil, nil, err
 	}
-	return &guardedStore{store: store, check: s.check}, release, nil
+	return &guardedStore{store: store, check: s.check, puts: s.puts}, release, nil
 }
 
 // PutBlock puts a block.
 func (s *guardedStore) PutBlock(ctx context.Context, data []byte, opts *block.PutOpts) (*block.BlockRef, bool, error) {
+	if s.puts {
+		if err := s.check(ctx); err != nil {
+			return nil, false, err
+		}
+	}
 	return s.store.PutBlock(ctx, data, opts)
 }
 
@@ -70,6 +77,31 @@ func (s *guardedStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byt
 // GetStoredBlock reads a block with its stored metadata.
 func (s *guardedStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	return s.store.GetStoredBlock(ctx, ref)
+}
+
+// GetStoredBlockBatch passes the batch read to the wrapped store.
+func (s *guardedStore) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	return block.GetStoredBlockBatch(ctx, s.store, refs, fn)
+}
+
+// GetStoredStore returns the guarded stored view of the wrapped store, so an
+// existence check does not count a block the store only keeps in memory. Over a
+// store that keeps none it returns s.
+func (s *guardedStore) GetStoredStore() block.StoreOps {
+	if _, ok := s.store.(block.KeepsBlocks); !ok {
+		return s
+	}
+	return &guardedStore{store: block.StoredStore(s.store), check: s.check, puts: s.puts}
+}
+
+// GetCopySource returns the store a graph copy reads the wrapped store's blocks
+// from, guarded too.
+func (s *guardedStore) GetCopySource() block.StoreOps {
+	source, ok := s.store.(block.CopySource)
+	if !ok {
+		return s
+	}
+	return &guardedStore{store: source.GetCopySource(), check: s.check, puts: s.puts}
 }
 
 // GetBlockExists checks a block.
@@ -123,8 +155,12 @@ func (s *guardedStore) SetRoots(ctx context.Context, entries []*block.PutBatchEn
 	return s.store.SetRoots(ctx, entries, roots)
 }
 
-// checkEntries checks entries that remove a block as an unscoped write.
+// checkEntries checks entries that remove a block as an unscoped write, and any
+// entries when puts is set.
 func (s *guardedStore) checkEntries(ctx context.Context, entries []*block.PutBatchEntry) error {
+	if s.puts && len(entries) != 0 {
+		return s.check(ctx)
+	}
 	for _, entry := range entries {
 		if entry.Tombstone {
 			return s.check(ctx)
@@ -149,7 +185,12 @@ func (s *guardedStore) OpenStage(ctx context.Context) (block.StoreOps, func(), e
 	if err != nil {
 		return nil, nil, err
 	}
-	return &guardedStore{store: store, check: s.check}, release, nil
+	return &guardedStore{store: store, check: s.check, puts: s.puts}, release, nil
+}
+
+// StageRoots reads the blocks the wrapped stage holds.
+func (s *guardedStore) StageRoots(ctx context.Context) ([]*block.BlockRef, error) {
+	return block.StageRoots(ctx, s.store)
 }
 
 // ReleaseRoots drops this stage's own holds, which keep nothing a committed
@@ -195,5 +236,9 @@ var (
 	_ block.StoreOps                   = (*guardedStore)(nil)
 	_ block.LeasedRoots                = (*guardedStore)(nil)
 	_ block.RootProofs                 = (*guardedStore)(nil)
+	_ block.StageHolds                 = (*guardedStore)(nil)
+	_ block.StoredBlockBatcher         = (*guardedStore)(nil)
+	_ block.KeepsBlocks                = (*guardedStore)(nil)
+	_ block.CopySource                 = (*guardedStore)(nil)
 	_ block.DecodedBlockCacheFreshener = (*guardedStore)(nil)
 )

@@ -119,6 +119,14 @@ func (t *Mysql) SetRootNodeRef(ctx context.Context, ref *bucket.ObjectRef) error
 	return t.root.setRef(ctx, ref)
 }
 
+// SetRootCursor replaces the root cursor, such as when the stage behind it
+// takes no more writes, and keeps the engine and its variables. It waits for the
+// open transactions, which read through the cursor it replaces. The caller then
+// releases that cursor.
+func (t *Mysql) SetRootCursor(ctx context.Context, cursor RootCursor) error {
+	return t.root.setCursor(ctx, cursor)
+}
+
 // NewMysqlTransaction returns a transaction against the db.
 func (t *Mysql) NewMysqlTransaction(ctx context.Context, write bool) (*Tx, error) {
 	// Hold the database root lock for the requested transaction mode.

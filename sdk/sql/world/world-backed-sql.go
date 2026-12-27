@@ -27,8 +27,12 @@ type WorldBackedSql struct {
 	ws world.WorldState
 	// key is the world object key.
 	key string
-	// stage owns the database's writes until the World references them.
+	// stage owns the database's writes until the World references them. txMtx
+	// protects it.
 	stage world.WorldStage
+	// worldRoot is the object root the World last gave the database. txMtx
+	// protects it.
+	worldRoot *bucket.ObjectRef
 	// mtx guards tx.
 	mtx sync.Mutex
 	// txMtx orders new transactions with pending World publication.
@@ -59,28 +63,55 @@ func NewWorldBackedSql(
 	}
 
 	// Open a staged cursor at the object's current root.
-	obj, err := world.MustGetObject(ctx, ws, objectKey)
-	defer world.ReleaseObjectState(obj)
-	if err != nil {
-		return nil, err
-	}
-	rootRef, _, err := obj.GetRootRef(ctx)
-	if err != nil {
-		return nil, err
-	}
-	root, stage, err := world.OpenStagedCursor(ctx, ws, rootRef)
+	root, stage, rootRef, err := world.OpenStagedObject(ctx, ws, objectKey)
 	if err != nil {
 		return nil, err
 	}
 
 	// Open the database on the staged root.
 	st := &WorldBackedSql{
-		ws:    ws,
-		key:   objectKey,
-		stage: stage,
+		ws:        ws,
+		key:       objectKey,
+		stage:     stage,
+		worldRoot: rootRef,
 	}
 	st.inner = sql_mysql.NewMysql(root, st.captureCommittedRoot, opts...)
 	return st, nil
+}
+
+// restage moves the database to a new stage at the object's current root when the
+// World retired its stage, such as after a removal replaced the World's block
+// key. The caller holds txMtx.
+func (s *WorldBackedSql) restage(ctx context.Context) error {
+	// Keep a stage that takes writes.
+	retired, err := world.StageRetired(ctx, s.stage)
+	if err != nil || !retired {
+		return err
+	}
+
+	// Replace it.
+	root, stage, rootRef, err := world.OpenStagedObject(ctx, s.ws, s.key)
+	if err != nil {
+		return err
+	}
+	if err := s.inner.SetRootCursor(ctx, root); err != nil {
+		stage.Release()
+		return err
+	}
+	s.stage.Release()
+	s.stage, s.worldRoot = stage, rootRef
+	return nil
+}
+
+// baseRoot returns ref, the root the database is at, as the World names it when
+// the World gave it. Following a root can change its transform table, and an
+// operation whose base differs from the World's replays its changes instead of
+// taking the root. The caller holds txMtx.
+func (s *WorldBackedSql) baseRoot(ref *bucket.ObjectRef) *bucket.ObjectRef {
+	if ref.GetRootRef().EqualsRef(s.worldRoot.GetRootRef()) {
+		return s.worldRoot.Clone()
+	}
+	return ref
 }
 
 // Close releases the database's cursor and stage.
@@ -117,11 +148,17 @@ func (s *WorldBackedSql) NewSqlTransaction(
 	// Capture the root only after admission confirms the store is usable.
 	var baseRoot *bucket.ObjectRef
 	if write {
+		// Leave a stage the World retired first.
+		if err := s.restage(ctx); err != nil {
+			release()
+			return nil, err
+		}
 		baseRoot, err = s.inner.GetRootNodeRef(ctx)
 		if err != nil {
 			release()
 			return nil, err
 		}
+		baseRoot = s.baseRoot(baseRoot)
 	}
 
 	// Open the SQL transaction and release the writer lock if opening fails.
@@ -182,7 +219,23 @@ func (s *WorldBackedSql) refreshInnerRoot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.inner.SetRootNodeRef(ctx, root)
+
+	// The database's cursor reads under the transform it opened with, so a
+	// root the World wrote under another needs a new cursor.
+	held, err := s.inner.GetRootNodeRef(ctx)
+	if err != nil {
+		return err
+	}
+	if !held.GetTransformConf().EqualVT(root.GetTransformConf()) {
+		if err := s.restage(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.inner.SetRootNodeRef(ctx, root); err != nil {
+		return err
+	}
+	s.worldRoot = root
+	return nil
 }
 
 type worldBackedSqlTx struct {

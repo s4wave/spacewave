@@ -136,6 +136,8 @@ const stagedAccessAttempts = 3
 // attempt and must check against the root it is given whatever it requires
 // of the object.
 //
+// A stage that retired during the build counts as a lost race.
+//
 // Without updateWorld the caller publishes the returned root itself, so the
 // build is not staged here. A staged attempt builds through build when it is
 // set, and the caller holds its writes. Otherwise each attempt opens a stage
@@ -162,7 +164,7 @@ func (e *engineWorldStateObject) accessObjectState(
 			return nil, false, err
 		}
 		outRef, dirty, err := e.publishObjectState(ctx, build, cb)
-		if !errors.Is(err, errRootRefChanged) {
+		if !errors.Is(err, errRootRefChanged) && (build != nil || !errors.Is(err, ErrStageRetired)) {
 			return outRef, dirty, err
 		}
 	}

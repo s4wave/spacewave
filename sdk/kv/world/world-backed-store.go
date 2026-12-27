@@ -26,8 +26,12 @@ type WorldBackedStore struct {
 	ws world.WorldState
 	// key is the world object key.
 	key string
-	// stage owns the store's writes until the World references them.
+	// stage owns the store's writes until the World references them. writeMtx
+	// guards it.
 	stage world.WorldStage
+	// worldRoot is the object root the World last gave the store. writeMtx
+	// guards it.
+	worldRoot *bucket.ObjectRef
 
 	// mtx guards tx.
 	mtx sync.Mutex
@@ -56,25 +60,17 @@ func NewWorldBackedStore(
 	}
 
 	// Open a staged cursor at the object's current root.
-	obj, err := world.MustGetObject(ctx, ws, objectKey)
-	defer world.ReleaseObjectState(obj)
-	if err != nil {
-		return nil, err
-	}
-	rootRef, _, err := obj.GetRootRef(ctx)
-	if err != nil {
-		return nil, err
-	}
-	root, stage, err := world.OpenStagedCursor(ctx, ws, rootRef)
+	root, stage, rootRef, err := world.OpenStagedObject(ctx, ws, objectKey)
 	if err != nil {
 		return nil, err
 	}
 
 	// Open the KVTX store on the staged root.
 	st := &WorldBackedStore{
-		ws:    ws,
-		key:   objectKey,
-		stage: stage,
+		ws:        ws,
+		key:       objectKey,
+		stage:     stage,
+		worldRoot: rootRef,
 	}
 	inner, err := kvtx_block.NewStore(ctx, le, root, st.captureCommittedRoot)
 	if err != nil {
@@ -83,6 +79,41 @@ func NewWorldBackedStore(
 	}
 	st.inner = inner
 	return st, nil
+}
+
+// restage moves the store to a new stage at the object's current root when the
+// World retired its stage, such as after a removal replaced the World's block
+// key. The caller holds writeMtx.
+func (s *WorldBackedStore) restage(ctx context.Context) error {
+	// Keep a stage that takes writes.
+	retired, err := world.StageRetired(ctx, s.stage)
+	if err != nil || !retired {
+		return err
+	}
+
+	// Replace it.
+	root, stage, rootRef, err := world.OpenStagedObject(ctx, s.ws, s.key)
+	if err != nil {
+		return err
+	}
+	if err := s.inner.SetRootCursor(ctx, root); err != nil {
+		stage.Release()
+		return err
+	}
+	s.stage.Release()
+	s.stage, s.worldRoot = stage, rootRef
+	return nil
+}
+
+// baseRoot returns ref, the root the store is at, as the World names it when
+// the World gave it. Following a root can change its transform table, and an
+// operation whose base differs from the World's replays its changes instead of
+// taking the root. The caller holds writeMtx.
+func (s *WorldBackedStore) baseRoot(ref *bucket.ObjectRef) *bucket.ObjectRef {
+	if ref.GetRootRef().EqualsRef(s.worldRoot.GetRootRef()) {
+		return s.worldRoot.Clone()
+	}
+	return ref
 }
 
 // Close releases the root cursor and stage owned by the store.
@@ -289,13 +320,18 @@ func (s *WorldBackedStore) NewTransaction(ctx context.Context, write bool) (kvtx
 		return s.inner.NewTransaction(ctx, false)
 	}
 
-	// Wait for the current writer and retain the block root the mutations start
-	// from.
+	// Wait for the current writer, then leave a stage the World retired.
 	release, err := s.writeMtx.Lock(ctx)
 	if err != nil {
 		return nil, err
 	}
-	baseRoot := s.inner.GetRootRef()
+	if err := s.restage(ctx); err != nil {
+		release()
+		return nil, err
+	}
+
+	// Retain the block root the mutations start from.
+	baseRoot := s.baseRoot(s.inner.GetRootRef())
 
 	// Open the block transaction and release the writer lock on failure.
 	tx, err := s.inner.NewTransaction(ctx, true)
@@ -354,7 +390,11 @@ func (s *WorldBackedStore) refreshInnerRoot(ctx context.Context) (*bucket.Object
 	if err != nil {
 		return nil, err
 	}
-	return root, s.inner.SetRootRef(ctx, root)
+	if err := s.inner.SetRootRef(ctx, root); err != nil {
+		return nil, err
+	}
+	s.worldRoot = root
+	return root, nil
 }
 
 type worldBackedTx struct {

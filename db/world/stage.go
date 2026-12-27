@@ -87,6 +87,26 @@ func OpenStagedCursor(ctx context.Context, ws WorldState, ref *bucket.ObjectRef)
 	return cursor, &cursorStage{WorldStage: stage, cursors: []*bucket_lookup.Cursor{cursor, storageRoot}}, nil
 }
 
+// OpenStagedObject opens the object key's current root with OpenStagedCursor. It
+// also returns the root as the World names it, since following the root can
+// change its transform table. An operation names its base by the World's ref.
+func OpenStagedObject(ctx context.Context, ws WorldState, key string) (*bucket_lookup.Cursor, WorldStage, *bucket.ObjectRef, error) {
+	// Read the current root.
+	obj, err := MustGetObject(ctx, ws, key)
+	defer ReleaseObjectState(obj)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rootRef, _, err := obj.GetRootRef(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	// Stage the writes made at it.
+	cursor, stage, err := OpenStagedCursor(ctx, ws, rootRef)
+	return cursor, stage, rootRef, err
+}
+
 // cursorStage releases cursors before the stage they write through.
 type cursorStage struct {
 	WorldStage

@@ -54,6 +54,20 @@ func (r *storeRoot) setRef(ctx context.Context, ref *bucket.ObjectRef) error {
 	return nil
 }
 
+// setCursor replaces the cursor once no transaction reads through it.
+func (r *storeRoot) setCursor(ctx context.Context, cursor RootCursor) error {
+	// Wait for the open transactions.
+	release, err := r.lock(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Replace it.
+	r.cursor = cursor
+	return nil
+}
+
 // fetch opens a block transaction at the committed root and decodes the root
 // block. A read transaction's block transaction is read-only, so it shares
 // decoded blocks with other readers instead of cloning them. The caller holds
