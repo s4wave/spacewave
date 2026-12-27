@@ -158,6 +158,36 @@ func (sw *rotatedEncryptedWorld) switchTo(t *testing.T, conf *block_transform.Co
 	sw.open(t)
 }
 
+// assertBareRefNeedsListedKey reads name under ref, which carries no
+// TransformId, in sw after sw switched to the key of seed. The head of sw lists
+// the earlier key, so the read succeeds. A World in the same bucket that holds
+// only the key of seed must fail to decrypt the block.
+func assertBareRefNeedsListedKey(t *testing.T, sw *rotatedEncryptedWorld, ref *block.BlockRef, name string, seed byte) {
+	// Read under the head that lists the earlier key.
+	t.Helper()
+	ctx := t.Context()
+	if ref.GetTransformId() != 0 {
+		t.Fatalf("bare ref has transform id %d, want 0", ref.GetTransformId())
+	}
+	if data, err := os_sources.ReadUnixFSFile(ctx, sw.ws, ref, name); err != nil || len(data) == 0 {
+		t.Fatalf("read %s in a World that lists its key: %d bytes, %v", name, len(data), err)
+	}
+
+	// Read the same stored blocks with the current key alone.
+	conf := buildEncryptedTransformConf(t, seed)
+	cursor, _, err := bucket_lookup.BuildEmptyCursor(ctx, sw.tb.Bus, sw.le, sw.tb.StepFactorySet, sw.tb.BucketId, sw.tb.Volume.GetID(), conf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &rotatedEncryptedWorld{tb: sw.tb, le: sw.le, cursor: cursor}
+	defer other.close()
+	other.open(t)
+	_, err = os_sources.ReadUnixFSFile(ctx, other.ws, ref, name)
+	if err == nil || !strings.Contains(err.Error(), "authentication failed") {
+		t.Fatalf("read %s without its key: got %v, want an authentication failure", name, err)
+	}
+}
+
 // encryptedSubSpaceProvisioner provisions rotatedEncryptedWorld child Spaces
 // and tracks create/release counts for F3 and F9 regression tests.
 type encryptedSubSpaceProvisioner struct {
@@ -429,8 +459,7 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 	parentSW.switchTo(t, buildEncryptedTransformConf(t, 0x33))
 	_ = seedUnixFSTree(t, ctx, parentSW.engine, "sources/f3/post-rot-parent", map[string][]byte{"ok": []byte("1")})
 
-	// Confirm a bare MarshalString BlockRef fails decryption after key rotation
-	// while VerifyPinnedSpaceInput + ReadPinnedSourceFiles preserves the ObjectRef transform.
+	// Look up the pre-rotation snapshot, whose ObjectRef names its transform.
 	pObj, ok, err := parentSW.ws.GetObject(ctx, "sources/debian/f3-snap")
 	if err != nil || !ok {
 		t.Fatalf("lookup rotated encrypted parent snapshot: ok=%v err=%v", ok, err)
@@ -441,11 +470,13 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 		t.Fatalf("expected encrypted parent ObjectRef with inline TransformConf, err=%v", err)
 	}
 
-	// Verify bare MarshalString loses the rotated transform while ReadPinnedSourceFiles succeeds.
-	strippedParent, _ := block.UnmarshalBlockRefB58(pObjRef.GetRootRef().MarshalString())
-	if _, serr := os_sources.ReadUnixFSFile(ctx, parentSW.ws, strippedParent, "InRelease"); serr == nil {
-		t.Fatalf("expected stripped MarshalString ref to fail decryption on key-rotated encrypted Space")
+	// MarshalString drops the TransformId. Only a World that lists the earlier
+	// key reads the bare ref, and ReadPinnedSourceFiles reads the pinned one.
+	strippedParent, err := block.UnmarshalBlockRefB58(pObjRef.GetRootRef().MarshalString())
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertBareRefNeedsListedKey(t, parentSW, strippedParent, "InRelease", 0x33)
 	verSrc, err := os_sources_service.VerifyPinnedSpaceInput(ctx, parentSW.ws, &os_workspace.PinnedSpaceInput{
 		ObjectKey: "sources/debian/f3-snap",
 		Pin:       debPin,
@@ -495,7 +526,7 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 	snap := stageResp.GetSnapshot()
 
 	// Rotate the encrypted child Space to key 0x44 so staged base_root blocks carry non-zero TransformId=1
-	// while MarshalString stripped TransformId to 0 (proving F3 resolution is genuinely required).
+	// while MarshalString stripped TransformId to 0.
 	prov.mtx.Lock()
 	childSW := prov.worlds[snap.GetChildSpaceId()]
 	prov.mtx.Unlock()
@@ -511,8 +542,8 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 		t.Fatalf("expected staged base_root role with UnixfsObjectKey")
 	}
 
-	// Confirm a bare MarshalString ref fails decryption on the rotated encrypted child Space,
-	// proving PromoteHandoff must resolve the transform-complete ObjectRef from childWS.
+	// Look up the role object and check that its bare ref reads only in a World
+	// that lists the key the role was staged under.
 	cObj, ok, err := childSW.ws.GetObject(ctx, baseRole.GetUnixfsObjectKey())
 	if err != nil || !ok {
 		t.Fatalf("lookup rotated encrypted child role object: ok=%v err=%v", ok, err)
@@ -526,9 +557,7 @@ func TestReviewF3EncryptedChildSpacePromoteAndImmutablePin(t *testing.T) {
 	if err != nil || strippedChild.GetTransformId() != 0 {
 		t.Fatalf("expected MarshalString ref to strip TransformId to 0, got %d (err=%v)", strippedChild.GetTransformId(), err)
 	}
-	if _, serr := os_sources.ReadUnixFSFile(ctx, childSW.ws, strippedChild, "usr/bin/deb-tool"); serr == nil {
-		t.Fatalf("expected stripped child MarshalString ref to fail decryption after key rotation")
-	}
+	assertBareRefNeedsListedKey(t, childSW, strippedChild, "usr/bin/deb-tool", 0x44)
 
 	// Promote via reconnected Service from key-rotated encrypted child -> encrypted parent.
 	reconnectedSvc := os_sources_service.NewService(os_sources_service.Options{
