@@ -3,7 +3,6 @@
 package spacewave_cli
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/aperturerobotics/cli"
@@ -36,7 +35,7 @@ func newDebugMetricsCommand() *cli.Command {
 			// Print those a prefix selects, or all without one.
 			prefixes := c.Args().Slice()
 			for _, family := range families {
-				if len(prefixes) != 0 && !slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(family.GetName(), prefix) }) {
+				if len(prefixes) != 0 && !hasAnyPrefix(family.GetName(), prefixes) {
 					continue
 				}
 				data, err := family.MarshalJSON()
@@ -50,4 +49,14 @@ func newDebugMetricsCommand() *cli.Command {
 			return nil
 		},
 	}
+}
+
+// hasAnyPrefix reports whether name starts with one of prefixes.
+func hasAnyPrefix(name string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }

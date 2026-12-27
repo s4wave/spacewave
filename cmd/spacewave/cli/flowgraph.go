@@ -594,7 +594,8 @@ func buildFlowgraphHistoryCommand() *cli.Command {
 
 			// Explain a Space that keeps no history.
 			if resp.GetChangelogDisabled() {
-				os.Stdout.WriteString("This Space does not keep a changelog, so its Flowgraphs have no history.\nTurn it on with: spacewave space settings --changelog on\n")
+				os.Stdout.WriteString("This Space does not keep a changelog, so its Flowgraphs have no history.\n" +
+					"Turn it on with: spacewave space settings --changelog on\n")
 				return nil
 			}
 
@@ -735,7 +736,11 @@ func (a *flowgraphNodeSetArgs) place(c *cli.Context) error {
 	}
 
 	// Change just the node's graph edge.
-	return a.update(c, &flowgraph.UpdateFlowgraphRequest{SetPlacements: map[string]*flowgraph.FlowgraphPlacements{c.Args().First(): {Copies: []*flowgraph.FlowgraphPlacement{placement}}}})
+	return a.update(c, &flowgraph.UpdateFlowgraphRequest{
+		SetPlacements: map[string]*flowgraph.FlowgraphPlacements{
+			c.Args().First(): {Copies: []*flowgraph.FlowgraphPlacement{placement}},
+		},
+	})
 }
 
 // describePlacements lists every destination of a node in canonical order.

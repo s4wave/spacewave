@@ -85,12 +85,27 @@ func (a *FsRestoreArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "prefix", Usage: "backup key prefix below the location root, instead of space-backups/<space>/", Destination: &a.prefix},
 		&cli.StringFlag{Name: "object", Usage: "UnixFS object key in the backup", Required: true, Destination: &a.objectKey},
 		&cli.StringFlag{Name: "snapshot", Usage: "backup snapshot to restore, as <seqno>-<ulid> under snapshots/; default is the newest", Destination: &a.snapshot},
-		&cli.StringFlag{Name: "identity", Usage: "PEM entity key file, or \"password\" to unlock with the account password (read from " + restorePasswordEnv + " or the terminal)", Required: true, Destination: &a.identity},
+		&cli.StringFlag{
+			Name:        "identity",
+			Usage:       "PEM entity key file, or \"password\" to unlock with the account password (read from " + restorePasswordEnv + " or the terminal)",
+			Required:    true,
+			Destination: &a.identity,
+		},
 		&cli.BoolFlag{Name: "verify-lfs", Usage: "check that each restored Git LFS object hashes to its oid", Destination: &a.verifyLfs},
 
-		&cli.StringFlag{Name: "gdrive-folder-id", Category: "Google Drive", Usage: "id of the Drive folder holding the backups; the sign-in comes from " + restoreGdriveTokenEnv + " or a device sign-in", Destination: &a.gdriveFolderID},
+		&cli.StringFlag{
+			Name:        "gdrive-folder-id",
+			Category:    "Google Drive",
+			Usage:       "id of the Drive folder holding the backups; the sign-in comes from " + restoreGdriveTokenEnv + " or a device sign-in",
+			Destination: &a.gdriveFolderID,
+		},
 
-		&cli.StringFlag{Name: "s3-bucket", Category: "S3", Usage: "bucket holding the backups; the key comes from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY or stdin", Destination: &a.s3Bucket},
+		&cli.StringFlag{
+			Name:        "s3-bucket",
+			Category:    "S3",
+			Usage:       "bucket holding the backups; the key comes from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY or stdin",
+			Destination: &a.s3Bucket,
+		},
 		&cli.StringFlag{Name: "s3-endpoint", Category: "S3", Usage: "S3 endpoint hostname", Destination: &a.s3Endpoint},
 		&cli.StringFlag{Name: "s3-region", Category: "S3", Usage: "S3 signing region", Destination: &a.s3Region},
 		&cli.BoolFlag{Name: "s3-insecure", Category: "S3", Usage: "connect to the S3 endpoint without TLS", Destination: &a.s3Insecure},
@@ -98,13 +113,24 @@ func (a *FsRestoreArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "sftp-host", Category: "SFTP", Usage: "SFTP server holding the backups, on port 22 unless it names one", Destination: &a.sftp.host},
 		&cli.StringFlag{Name: "sftp-netrc", Category: "SFTP", Usage: "netrc file holding the SFTP login", Destination: &a.sftp.netrc},
 		&cli.StringFlag{Name: "sftp-root", Category: "SFTP", Usage: "server directory holding the backup prefix", Destination: &a.sftp.root},
-		&cli.StringFlag{Name: "sftp-host-key", Category: "SFTP", Usage: "the server's host key line or SHA256 fingerprint; empty trusts the first key", Destination: &a.sftp.hostKey},
+		&cli.StringFlag{
+			Name:        "sftp-host-key",
+			Category:    "SFTP",
+			Usage:       "the server's host key line or SHA256 fingerprint; empty trusts the first key",
+			Destination: &a.sftp.hostKey,
+		},
 		&cli.IntFlag{Name: "sftp-conns", Category: "SFTP", Usage: "SSH connections to the server", Value: block_store_sftp.DefaultConns, Destination: &a.sftp.conns},
 
 		&cli.StringFlag{Name: "ftps-host", Category: "FTPS", Usage: "FTPS server holding the backups, on port 21 unless it names one", Destination: &a.ftps.host},
 		&cli.StringFlag{Name: "ftps-netrc", Category: "FTPS", Usage: "netrc file holding the FTPS logins", Destination: &a.ftps.netrc},
 		&cli.StringFlag{Name: "ftps-root", Category: "FTPS", Usage: "server directory holding the backup prefix", Destination: &a.ftps.root},
-		&cli.IntFlag{Name: "ftps-conns", Category: "FTPS", Usage: "most FTPS sessions open at once across the netrc logins", Value: block_store_ftps.DefaultMaxSessions, Destination: &a.ftps.conns},
+		&cli.IntFlag{
+			Name:        "ftps-conns",
+			Category:    "FTPS",
+			Usage:       "most FTPS sessions open at once across the netrc logins",
+			Value:       block_store_ftps.DefaultMaxSessions,
+			Destination: &a.ftps.conns,
+		},
 	}
 }
 
@@ -170,7 +196,8 @@ func (a *FsRestoreArgs) Run(c *cli.Context) error {
 		return err
 	}
 	out := c.App.Writer
-	if _, err := fmt.Fprintf(out, "restored %s from %s (seqno %d) into %s\n", a.objectKey, strings.TrimPrefix(key, prefix), snapshot.GetWorld().GetSeqno(), destination); err != nil {
+	if _, err := fmt.Fprintf(out, "restored %s from %s (seqno %d) into %s\n",
+		a.objectKey, strings.TrimPrefix(key, prefix), snapshot.GetWorld().GetSeqno(), destination); err != nil {
 		return err
 	}
 
@@ -253,7 +280,10 @@ func readRestorePassword() ([]byte, error) {
 func (a *FsRestoreArgs) openLocation(ctx context.Context) (block_store_s3.ObjectStore, string, func(), error) {
 	// Require exactly one location.
 	var set []string
-	for name, value := range map[string]string{"--gdrive-folder-id": a.gdriveFolderID, "--s3-bucket": a.s3Bucket, "--sftp-host": a.sftp.host, "--ftps-host": a.ftps.host} {
+	for name, value := range map[string]string{
+		"--gdrive-folder-id": a.gdriveFolderID, "--s3-bucket": a.s3Bucket,
+		"--sftp-host": a.sftp.host, "--ftps-host": a.ftps.host,
+	} {
 		if value != "" {
 			set = append(set, name)
 		}

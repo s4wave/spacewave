@@ -77,7 +77,9 @@ func newSpaceSecretReadCommand(statePath *string, sessionIdx *uint, spaceID *str
 	a := &spaceSecretReadArgs{statePath: statePath, sessionIdx: sessionIdx, spaceID: spaceID}
 	return &cli.Command{
 		Name: "read", Usage: "write a Secret's raw payload to stdout", ArgsUsage: "<object-key>",
-		Description: "Read with the selected Session's existing Secret grant. The payload is written verbatim, without a trailing newline.\n\nExamples:\n  spacewave space secret --space my-space read secrets/provider\n  spacewave space secret --space my-space read --expected-kind provider_credential secrets/provider | jq -r .api_key",
-		Flags:       a.BuildFlags(), Action: a.Run,
+		Description: "Read with the selected Session's existing Secret grant. The payload is written verbatim, without a " +
+			"trailing newline.\n\nExamples:\n  spacewave space secret --space my-space read secrets/provider\n  spacewave space " +
+			"secret --space my-space read --expected-kind provider_credential secrets/provider | jq -r .api_key",
+		Flags: a.BuildFlags(), Action: a.Run,
 	}
 }

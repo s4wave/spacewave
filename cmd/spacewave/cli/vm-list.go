@@ -242,6 +242,8 @@ func vmStateLabel(state s4wave_vm.VmState) string {
 func readVMs(c *cli.Context, statePath string, sessionIdx uint32, spaceID string) ([]vmCLIEntry, error) {
 	var out []vmCLIEntry
 	err := withVmWorldTx(c, statePath, sessionIdx, spaceID, false, func(tx world.WorldState) error {
+		// Start the listing fresh so a replayed attempt keeps no earlier entry.
+		out = out[:0]
 		for _, typeID := range []string{s4wave_vm.VmV86TypeID, s4wave_vm.WasiVmTypeID} {
 			keys, err := world_types.ListObjectsWithType(c.Context, tx, typeID)
 			if err != nil {

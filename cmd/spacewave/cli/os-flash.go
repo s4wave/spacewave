@@ -349,7 +349,9 @@ func runOSFlashWrite(
 		}
 		_, err = fmt.Fprintf(
 			os.Stdout,
-			"DRY-RUN PREVIEW (no bytes written; never flashes physical media)\n  Run:      %s\n  Artifact: %s (%s, %d bytes)\n  SHA-256:  %s\n  Target:   %s (capacity %d bytes)\n",
+			"DRY-RUN PREVIEW (no bytes written; never flashes physical media)\n"+
+				"  Run:      %s\n  Artifact: %s (%s, %d bytes)\n  SHA-256:  %s\n"+
+				"  Target:   %s (capacity %d bytes)\n",
 			snap.GetRunId(), selected.Path, selected.Kind, selected.SizeBytes, selected.SHA256, dev.Path, dev.SizeBytes,
 		)
 		return err
@@ -389,7 +391,9 @@ func runOSFlashWrite(
 	}
 	_, err = fmt.Fprintf(
 		os.Stdout,
-		"Wrote %d bytes to disposable file %s\n  Artifact:        %s\n  Readback SHA256: %s\n  Manifest SHA256: %s\n  Physical flash:  false (disposable file rehearsal)\n",
+		"Wrote %d bytes to disposable file %s\n  Artifact:        %s\n"+
+			"  Readback SHA256: %s\n  Manifest SHA256: %s\n"+
+			"  Physical flash:  false (disposable file rehearsal)\n",
 		selected.SizeBytes, dev.Path, selected.Path, readbackSHA, selected.SHA256,
 	)
 	return err

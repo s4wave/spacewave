@@ -31,7 +31,12 @@ func newDebugVolumePackIndexMergeCommand() *cli.Command {
 		Usage:     "add the packs of a volume file's pack index to another file's index, without duplicates",
 		ArgsUsage: "<from.s4db>",
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "into", Usage: "the s4db file that receives the index, created when missing; no other process may have it open", Destination: &into, Required: true},
+			&cli.StringFlag{
+				Name:        "into",
+				Usage:       "the s4db file that receives the index, created when missing; no other process may have it open",
+				Destination: &into,
+				Required:    true,
+			},
 			&cli.StringFlag{Name: "world-store", Usage: "the store id the index is keyed by", Value: "hyperline-world", Destination: &worldStore},
 		},
 		Action: func(c *cli.Context) error {

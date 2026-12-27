@@ -22,7 +22,8 @@ func buildForgeWorkerProcessCommand(statePath *string, sessionIdx *uint, spaceID
 	}
 	return &cli.Command{
 		Name: name, Usage: usage, ArgsUsage: "<worker-key>", Flags: flags,
-		Description: "The Worker must already exist and belong to this session peer. The Space runtime starts or stops execution and retains the binding across CLI invocations.",
+		Description: "The Worker must already exist and belong to this session peer. The Space runtime starts or " +
+			"stops execution and retains the binding across CLI invocations.",
 		Action: func(c *cli.Context) error {
 			// Reject invocations without exactly one Worker key.
 			if c.Args().Len() != 1 {

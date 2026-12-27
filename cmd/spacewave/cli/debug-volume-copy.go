@@ -90,7 +90,11 @@ func newDebugVolumeCopyCommand() *cli.Command {
 			&cli.StringFlag{Name: "sql-user", Usage: "with --drop-sql-blocks, the database user", Destination: &sqlConf.User},
 			&cli.StringFlag{Name: "sql-table", Usage: "with --drop-sql-blocks, the blocks table", Value: "blocks", Destination: &sqlConf.Table},
 			&cli.BoolFlag{Name: "sql-tls", Usage: "with --drop-sql-blocks, connect with TLS", Value: true, Destination: &sqlConf.TLS},
-			&cli.StringFlag{Name: "sql-tls-cert-sha256", Usage: "with --drop-sql-blocks, the hex SHA-256 of the server certificate to trust", Destination: &sqlConf.TLSCertSHA256},
+			&cli.StringFlag{
+				Name:        "sql-tls-cert-sha256",
+				Usage:       "with --drop-sql-blocks, the hex SHA-256 of the server certificate to trust",
+				Destination: &sqlConf.TLSCertSHA256,
+			},
 			&cli.StringFlag{Name: "sql-store-id", Usage: "with --drop-sql-blocks, the block store id whose rows to check", Destination: &sqlStoreID},
 		},
 		Action: func(c *cli.Context) error {
@@ -238,7 +242,9 @@ func copyPreviousFormat(ctx context.Context, src, dst string, w io.Writer) error
 	if err := volume_s4db.CopyPreviousFormat(ctx, src, dst, progress); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "copied %s to %s in %s: %d keys, %s; the source is in the previous format and is unchanged\n", src, dst, time.Since(start).Round(time.Second), keys, humanize.IBytes(uint64(bytes))) // #nosec G115 -- bytes are not negative.
+	fmt.Fprintf(w, "copied %s to %s in %s: %d keys, %s; the source is in the previous format and is unchanged\n",
+		src, dst, time.Since(start).Round(time.Second), keys,
+		humanize.IBytes(uint64(bytes))) // #nosec G115 -- bytes are not negative.
 	return nil
 }
 

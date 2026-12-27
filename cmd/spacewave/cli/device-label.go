@@ -29,12 +29,23 @@ type deviceLabelArgs struct {
 // newDeviceLabelCommand builds the device label subcommand.
 func newDeviceLabelCommand() *cli.Command {
 	args := &deviceLabelArgs{}
-	return &cli.Command{Name: "label", Usage: "set or remove Device labels (example: device label devices/forge gpu=true old-key-)", ArgsUsage: "<device-object-key> <key=value|key->...", Flags: args.BuildFlags(), Action: args.Run}
+	return &cli.Command{
+		Name:      "label",
+		Usage:     "set or remove Device labels (example: device label devices/forge gpu=true old-key-)",
+		ArgsUsage: "<device-object-key> <key=value|key->...",
+		Flags:     args.BuildFlags(),
+		Action:    args.Run,
+	}
 }
 
 // BuildFlags returns the standard mounted-Space selection flags.
 func (a *deviceLabelArgs) BuildFlags() []cli.Flag {
-	return append(clientFlags(&a.statePath, &a.sessionIdx), &cli.StringFlag{Name: "space", Usage: "Space ID or name (default: the only Space)", EnvVars: []string{"SPACEWAVE_SPACE"}, Destination: &a.spaceID})
+	return append(clientFlags(&a.statePath, &a.sessionIdx), &cli.StringFlag{
+		Name:        "space",
+		Usage:       "Space ID or name (default: the only Space)",
+		EnvVars:     []string{"SPACEWAVE_SPACE"},
+		Destination: &a.spaceID,
+	})
 }
 
 // Run changes stored Device labels through the mounted World.

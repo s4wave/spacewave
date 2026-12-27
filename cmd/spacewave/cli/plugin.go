@@ -321,7 +321,12 @@ func copyManifestBlock(
 
 	// Put a block the destination holds too: presence does not establish
 	// ownership, and the put is what holds it and its children.
-	putOpts := &block.PutOpts{ForceBlockRef: block.IdentityRef(ref), Refs: block.IdentityRefs(edges.Walk), HeldRefs: block.IdentityRefs(edges.Held), RefsKnown: blk != nil}
+	putOpts := &block.PutOpts{
+		ForceBlockRef: block.IdentityRef(ref),
+		Refs:          block.IdentityRefs(edges.Walk),
+		HeldRefs:      block.IdentityRefs(edges.Held),
+		RefsKnown:     blk != nil,
+	}
 	if _, _, err := dest.PutBlock(ctx, data, putOpts); err != nil {
 		return errors.Wrapf(err, "put block: %s", refStr)
 	}

@@ -31,7 +31,11 @@ type sandboxDevArgs struct {
 // BuildFlags returns the flags that sandbox create takes for development.
 func (a *sandboxDevArgs) BuildFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "release", Usage: "os/release object key to use as the root; its signer needs approval in the Device policy (s4fs-ns)", Destination: &a.release},
+		&cli.StringFlag{
+			Name:        "release",
+			Usage:       "os/release object key to use as the root; its signer needs approval in the Device policy (s4fs-ns)",
+			Destination: &a.release,
+		},
 		&cli.StringFlag{Name: "repo", Usage: "repository object key whose tool caches the sandbox shares; needs --workdir", Destination: &a.repo},
 		&cli.StringFlag{Name: "workdir", Usage: "UnixFS object key to work in; needs --repo", Destination: &a.workdir},
 		&cli.StringFlag{Name: "workdir-target", Usage: "path to mount the Workdir at", Value: "/work", Destination: &a.target},

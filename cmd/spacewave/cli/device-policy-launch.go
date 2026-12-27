@@ -331,7 +331,8 @@ func writeDevicePolicyLaunchApprovals(out io.Writer, entries []*device_policy.La
 
 	// Format the approvals as aligned text columns.
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\tALLOWED_SESSION_GATEWAY_PLUGINS\tALLOWED_IMAGE_SIGNERS\n"); err != nil {
+	if _, err := io.WriteString(tw, "SPACE\tHOST_EXECUTION\tALLOWED_CHILD_MODELS\tALLOWED_SECRET_PLUGINS\t"+
+		"ALLOWED_SESSION_GATEWAY_PLUGINS\tALLOWED_IMAGE_SIGNERS\n"); err != nil {
 		return err
 	}
 	for _, entry := range entries {

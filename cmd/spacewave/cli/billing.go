@@ -305,7 +305,9 @@ func writeBillingUsageOutput(
 		{"Metered Through", billingFormatTimestamp(usage.GetUsageMeteredThroughAt())},
 	}
 	if usage.GetCurrentPeriodStart() > 0 && usage.GetCurrentPeriodEnd() > 0 {
-		fields = append(fields, [2]string{"Billing Period", billingFormatTimestamp(usage.GetCurrentPeriodStart()) + " to " + billingFormatTimestamp(usage.GetCurrentPeriodEnd())})
+		period := billingFormatTimestamp(usage.GetCurrentPeriodStart()) + " to " +
+			billingFormatTimestamp(usage.GetCurrentPeriodEnd())
+		fields = append(fields, [2]string{"Billing Period", period})
 	}
 	writeFields(w, fields)
 	return nil

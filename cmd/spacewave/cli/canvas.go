@@ -1200,73 +1200,96 @@ func formatEdgeAddBody(e *s4wave_canvas.CanvasEdge) string {
 
 // writeCanvasDiff writes a compact text diff between two canvas states.
 func writeCanvasDiff(w *os.File, ts string, prev, curr *s4wave_canvas.CanvasState) {
-	// Snapshot the previous and current node maps.
-	prevNodes := make(map[string]*s4wave_canvas.CanvasNode)
-	currNodes := curr.GetNodes()
-	if prev != nil {
-		prevNodes = prev.GetNodes()
-	}
+	writeCanvasNodeDiff(w, ts, prev.GetNodes(), curr.GetNodes())
+	writeCanvasEdgeDiff(w, ts, prev.GetEdges(), curr.GetEdges())
+	writeCanvasHiddenLinkDiff(w, ts, prev.GetHiddenGraphLinks(), curr.GetHiddenGraphLinks())
+}
 
-	// added/changed nodes
-	for id, node := range currNodes {
-		old, existed := prevNodes[id]
-		if !existed {
+// writeCanvasNodeDiff writes each node line of the diff: a current node as
+// added or changed, then each node the current state dropped.
+func writeCanvasNodeDiff(w *os.File, ts string, prev, curr map[string]*s4wave_canvas.CanvasNode) {
+	// Report each node the current state adds or changes.
+	for id, node := range curr {
+		old, inPrev := prev[id]
+		if !inPrev {
 			logCanvasEvent(w, ts, formatNodeAddBody(id, node))
-		} else if nodeChanged(old, node) {
+			continue
+		}
+		if nodeChanged(old, node) {
 			logCanvasEvent(w, ts, formatNodeChangeBody(id, old, node))
 		}
 	}
 
-	// removed nodes
-	for id := range prevNodes {
-		if _, exists := currNodes[id]; !exists {
+	// Report each node only the previous state holds.
+	for id := range prev {
+		if _, inCurr := curr[id]; !inCurr {
 			logCanvasEvent(w, ts, "-"+id)
 		}
 	}
+}
 
-	// edges
-	prevEdges := make(map[string]*s4wave_canvas.CanvasEdge)
-	if prev != nil {
-		for _, e := range prev.GetEdges() {
-			prevEdges[e.GetId()] = e
-		}
-	}
-	for _, e := range curr.GetEdges() {
-		if _, existed := prevEdges[e.GetId()]; !existed {
+// writeCanvasEdgeDiff writes each edge line of the diff: an edge the current
+// state lists and the previous state lacks, then each edge id the current
+// state dropped.
+func writeCanvasEdgeDiff(w *os.File, ts string, prev, curr []*s4wave_canvas.CanvasEdge) {
+	// Index both edge lists by id.
+	prevEdges := canvasEdgesByID(prev)
+	currEdges := canvasEdgesByID(curr)
+
+	// Report each edge the current state adds, in the order it lists them.
+	for _, e := range curr {
+		if _, inPrev := prevEdges[e.GetId()]; !inPrev {
 			logCanvasEvent(w, ts, formatEdgeAddBody(e))
 		}
 	}
-	currEdges := make(map[string]struct{})
-	for _, e := range curr.GetEdges() {
-		currEdges[e.GetId()] = struct{}{}
-	}
+
+	// Report each edge id only the previous state holds.
 	for id := range prevEdges {
-		if _, exists := currEdges[id]; !exists {
+		if _, inCurr := currEdges[id]; !inCurr {
 			logCanvasEvent(w, ts, "-"+id)
 		}
 	}
+}
 
-	// hidden graph links
-	prevHidden := make(map[canvasHiddenGraphLinkKey]*s4wave_canvas.HiddenGraphLink)
-	if prev != nil {
-		for _, link := range prev.GetHiddenGraphLinks() {
-			prevHidden[newCanvasHiddenGraphLinkKey(link)] = link
-		}
+// canvasEdgesByID indexes edges by their id.
+func canvasEdgesByID(edges []*s4wave_canvas.CanvasEdge) map[string]*s4wave_canvas.CanvasEdge {
+	byID := make(map[string]*s4wave_canvas.CanvasEdge, len(edges))
+	for _, e := range edges {
+		byID[e.GetId()] = e
 	}
-	for _, link := range curr.GetHiddenGraphLinks() {
-		if _, existed := prevHidden[newCanvasHiddenGraphLinkKey(link)]; !existed {
+	return byID
+}
+
+// writeCanvasHiddenLinkDiff writes each hidden graph link line of the diff: a
+// link the current state lists and the previous state lacks, then each link
+// the current state dropped.
+func writeCanvasHiddenLinkDiff(w *os.File, ts string, prev, curr []*s4wave_canvas.HiddenGraphLink) {
+	// Index both link lists by their display key.
+	prevLinks := canvasHiddenLinksByKey(prev)
+	currLinks := canvasHiddenLinksByKey(curr)
+
+	// Report each link the current state adds, in the order it lists them.
+	for _, link := range curr {
+		if _, inPrev := prevLinks[newCanvasHiddenGraphLinkKey(link)]; !inPrev {
 			logCanvasEvent(w, ts, "+hidden-graph-link "+hiddenGraphLinkDisplay(link))
 		}
 	}
-	currHidden := make(map[canvasHiddenGraphLinkKey]struct{})
-	for _, link := range curr.GetHiddenGraphLinks() {
-		currHidden[newCanvasHiddenGraphLinkKey(link)] = struct{}{}
-	}
-	for key, link := range prevHidden {
-		if _, exists := currHidden[key]; !exists {
+
+	// Report each link only the previous state holds.
+	for key, link := range prevLinks {
+		if _, inCurr := currLinks[key]; !inCurr {
 			logCanvasEvent(w, ts, "-hidden-graph-link "+hiddenGraphLinkDisplay(link))
 		}
 	}
+}
+
+// canvasHiddenLinksByKey indexes hidden graph links by their display key.
+func canvasHiddenLinksByKey(links []*s4wave_canvas.HiddenGraphLink) map[canvasHiddenGraphLinkKey]*s4wave_canvas.HiddenGraphLink {
+	byKey := make(map[canvasHiddenGraphLinkKey]*s4wave_canvas.HiddenGraphLink, len(links))
+	for _, link := range links {
+		byKey[newCanvasHiddenGraphLinkKey(link)] = link
+	}
+	return byKey
 }
 
 // nodeChanged returns true if two nodes differ in any visible property.

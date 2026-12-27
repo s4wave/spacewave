@@ -193,6 +193,8 @@ func (s *storageWizardState) validateCurrentStep() error {
 	case stepConfirm:
 		_, err := s.buildResult()
 		return err
+	case stepPreset, stepPrefix, stepPublicURL, stepDefault:
+		// The preset, prefix, public URL and default steps take any value.
 	}
 	return nil
 }
@@ -556,6 +558,8 @@ func (s *storageWizardState) setActiveText(val string) {
 		s.accessKey = val
 	case stepSecretKey:
 		s.secretKey = val
+	case stepPreset, stepDefault, stepConfirm:
+		// The preset, default and confirm steps hold no text buffer.
 	}
 }
 

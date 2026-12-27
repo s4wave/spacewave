@@ -27,21 +27,24 @@ var ErrStoredLocalRemoteRefused = errors.New("refusing stored local git remote; 
 // resolves to an SSH remote stored in the Space repository.
 var ErrStoredSSHRemoteRefused = errors.New("refusing stored ssh git remote; pass --remote-url to fetch over ssh")
 
+// refusedLocalLoader stands for a loader that refuses every stored local
+// remote.
 type refusedLocalLoader struct{}
 
+// Load implements transport.Loader and refuses every URL a stored remote in
+// the Space repository names.
 func (refusedLocalLoader) Load(*url.URL) (storage.Storer, error) {
 	return nil, ErrStoredLocalRemoteRefused
 }
 
-var _ transport.Loader = refusedLocalLoader{}
-
+// refusedSSHTransport stands for a transport that refuses every SSH remote.
 type refusedSSHTransport struct{}
 
+// Handshake implements transport.Transport and refuses every request a stored
+// SSH remote in the Space repository makes.
 func (refusedSSHTransport) Handshake(context.Context, *transport.Request) (transport.Session, error) {
 	return nil, ErrStoredSSHRemoteRefused
 }
-
-var _ transport.Transport = refusedSSHTransport{}
 
 // fetchGitRepoToWorld fetches updates on the caller device into a staged copy
 // of objectKey and publishes the new repository root back to engine.
@@ -59,6 +62,7 @@ func fetchGitRepoToWorld(
 	var prevRef *bucket.ObjectRef
 	var prevRev uint64
 	if err := world.ExecTransaction(ctx, engine, false, func(ctx context.Context, ws world.WorldState) error {
+		// Read the root ref of the object and release its handle on return.
 		obj, err := world.MustGetObject(ctx, ws, objectKey)
 		if err != nil {
 			return err
@@ -88,6 +92,8 @@ func fetchGitRepoToWorld(
 	}
 	defer stage.Release()
 
+	// Fetch into the staged World state, where an up-to-date repository is
+	// already what the caller asked for.
 	nextRef, err := git_world.AccessRepo(
 		ctx,
 		stage.AccessWorldState,
@@ -112,6 +118,7 @@ func fetchGitRepoToWorld(
 
 	// Publish the fetched repository root onto the exact root and revision read.
 	return world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Set the fetched root ref, unless another commit moved the object.
 		obj, err := world.MustGetObject(ctx, ws, objectKey)
 		if err != nil {
 			return err
@@ -128,3 +135,9 @@ func fetchGitRepoToWorld(
 		return err
 	})
 }
+
+// The refusing loader and transport stand in for the go-git interfaces.
+var (
+	_ transport.Loader    = refusedLocalLoader{}
+	_ transport.Transport = refusedSSHTransport{}
+)

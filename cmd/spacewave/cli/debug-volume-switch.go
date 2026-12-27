@@ -48,11 +48,24 @@ func newDebugVolumeSwitchCommand() *cli.Command {
 			"eviction records are left out. The source is opened read-only and never written, and must be closed by " +
 			"every other process. A new file that stops early lacks its format version and should be deleted.",
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "world-store", Usage: "the bucket ID of the World's block store, as volume-pack was given it", Destination: &args.worldStore, Required: true},
-			&cli.StringFlag{Name: "writeback-store", Usage: "the object store ID of the World store's write-back records; defaults to <world-store>/writeback", Destination: &args.writebackStore},
+			&cli.StringFlag{
+				Name:        "world-store",
+				Usage:       "the bucket ID of the World's block store, as volume-pack was given it",
+				Destination: &args.worldStore,
+				Required:    true,
+			},
+			&cli.StringFlag{
+				Name:        "writeback-store",
+				Usage:       "the object store ID of the World store's write-back records; defaults to <world-store>/writeback",
+				Destination: &args.writebackStore,
+			},
 			&cli.StringFlag{Name: "log", Usage: "the pack log volume-pack wrote", Destination: &args.logPath, Required: true},
 			&cli.IntFlag{Name: "shards", Usage: "the --shards volume-pack ran with; reads the log and its .NN shard logs", Value: 1, Destination: &args.shards},
-			&cli.BoolFlag{Name: "skip-blocks", Usage: "seek past every block without checking it against the log; only when the logs cover the whole block range", Destination: &args.skipBlocks},
+			&cli.BoolFlag{
+				Name:        "skip-blocks",
+				Usage:       "seek past every block without checking it against the log; only when the logs cover the whole block range",
+				Destination: &args.skipBlocks,
+			},
 		},
 		Action: func(c *cli.Context) error {
 			if c.NArg() != 2 {

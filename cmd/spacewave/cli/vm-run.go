@@ -64,7 +64,12 @@ func newVmRunCommand() *cli.Command {
 			"are honored as defaults). Press Ctrl-A x to quit.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "root", Usage: "guest root device: v86fs or host9p", Value: "v86fs", Destination: &args.root},
-			&cli.StringFlag{Name: "root-mode", Usage: "guest root backing: readonly|ram|disk=<path>|volume=<file>|daemon=<space>", Value: "ram", Destination: &args.rootMode},
+			&cli.StringFlag{
+				Name:        "root-mode",
+				Usage:       "guest root backing: readonly|ram|disk=<path>|volume=<file>|daemon=<space>",
+				Value:       "ram",
+				Destination: &args.rootMode,
+			},
 			&cli.StringFlag{Name: "asset-dir", Usage: "directory holding v86.wasm, seabios.bin, vgabios.bin, bzImage, rootfs.tar/fs.json", Destination: &args.assetDir},
 			&cli.StringFlag{Name: "v86-dir", Usage: "v86 source tree (build/v86.wasm, bios/)", Destination: &args.v86Dir},
 			&cli.StringFlag{Name: "fs-dir", Usage: "v86fs artifact dir (bzImage, rootfs.tar, fs.json, flat/)", Destination: &args.fsDir},

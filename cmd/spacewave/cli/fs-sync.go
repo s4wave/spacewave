@@ -159,12 +159,18 @@ func syncFsDir(ctx context.Context, ws world.WorldState, uri fsURI, localPath st
 func newFsSyncCommand() *cli.Command {
 	args := &FsSyncArgs{}
 	return &cli.Command{
-		Name:        "sync",
-		Usage:       "mirror directory contents between disk and UnixFS, changing only the destination",
-		ArgsUsage:   "SOURCE DESTINATION",
-		Description: fsURIDescription("Prefix exactly one argument with spacewave:. The other is a local directory.\nThe UnixFS directory must exist. Destination-only entries are deleted after\na successful copy unless --keep-extra is set. Files match by size and mtime.\nAn upload commits in batches, so a failed upload can leave a partial tree:\nrun it again to finish. A failed download can leave partial updates, and\ndestination-only deletion is skipped.\nUploads wait for World storage durability before returning.", "  spacewave fs sync ./snapshot spacewave:backup\n  spacewave fs sync spacewave:backup ./restore"),
-		Flags:       args.BuildFlags(),
-		Action:      args.Run,
+		Name:      "sync",
+		Usage:     "mirror directory contents between disk and UnixFS, changing only the destination",
+		ArgsUsage: "SOURCE DESTINATION",
+		Description: fsURIDescription("Prefix exactly one argument with spacewave:. The other is a local directory.\n"+
+			"The UnixFS directory must exist. Destination-only entries are deleted after\n"+
+			"a successful copy unless --keep-extra is set. Files match by size and mtime.\n"+
+			"An upload commits in batches, so a failed upload can leave a partial tree:\n"+
+			"run it again to finish. A failed download can leave partial updates, and\n"+
+			"destination-only deletion is skipped.\nUploads wait for World storage durability before returning.",
+			"  spacewave fs sync ./snapshot spacewave:backup\n  spacewave fs sync spacewave:backup ./restore"),
+		Flags:  args.BuildFlags(),
+		Action: args.Run,
 	}
 }
 

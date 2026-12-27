@@ -70,7 +70,12 @@ func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
 		)
 	case "prune-history":
 		flags = append(flags,
-			&cli.IntFlag{Name: "retain", Value: flowgraph_run.DefaultPruneRetainTasks, Usage: "number of newest sequence activation Tasks to keep", Destination: &a.pruneRetain},
+			&cli.IntFlag{
+				Name:        "retain",
+				Value:       flowgraph_run.DefaultPruneRetainTasks,
+				Usage:       "number of newest sequence activation Tasks to keep",
+				Destination: &a.pruneRetain,
+			},
 			&cli.BoolFlag{Name: "dry-run", Usage: "report prunable settled Tasks without writing or deleting", Destination: &a.pruneDryRun},
 		)
 	}
@@ -268,7 +273,8 @@ func (a *flowgraphRunArgs) pruneHistory(c *cli.Context, key string) error {
 		if res.PrunedTasks > 0 || res.PrunedObjects > 0 {
 			_, _ = fmt.Fprintf(
 				os.Stderr,
-				"partial: total=%d eligible=%d pruned_tasks=%d pruned_objects=%d skipped_pinned=%d skipped_unsettled=%d skipped_external=%d skipped_non_seq=%d watermark=%d dry_run=%v\n",
+				"partial: total=%d eligible=%d pruned_tasks=%d pruned_objects=%d skipped_pinned=%d skipped_unsettled=%d "+
+					"skipped_external=%d skipped_non_seq=%d watermark=%d dry_run=%v\n",
 				res.TotalTasks,
 				res.EligibleTasks,
 				res.PrunedTasks,

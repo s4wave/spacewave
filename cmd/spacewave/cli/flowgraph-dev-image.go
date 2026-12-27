@@ -31,7 +31,12 @@ type flowgraphDevImageArgs struct {
 // BuildFlags returns the dev-image command's flags.
 func (a *flowgraphDevImageArgs) BuildFlags() []cli.Flag {
 	return append(a.flowgraphArgs.BuildFlags(),
-		&cli.StringFlag{Name: "tools", Usage: "UnixFS object key holding blood/, spacewave-git and spacewave-guestbridge, built for linux/amd64", Required: true, Destination: &a.tools},
+		&cli.StringFlag{
+			Name:        "tools",
+			Usage:       "UnixFS object key holding blood/, spacewave-git and spacewave-guestbridge, built for linux/amd64",
+			Required:    true,
+			Destination: &a.tools,
+		},
 		&cli.StringFlag{Name: "cluster", Usage: "Cluster object key that runs the build", Required: true, Destination: &a.cluster},
 		&cli.StringFlag{Name: "worker", Usage: "place the run on this Worker object key; its peer signs the release", Destination: &a.worker},
 		&cli.StringFlag{Name: "peer-id", Usage: "peer of --worker (default: this session)", Destination: &a.workerPeer},

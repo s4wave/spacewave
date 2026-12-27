@@ -46,9 +46,19 @@ func ftpsFlags(a *ftpsArgs, use string) []cli.Flag {
 		&cli.StringFlag{Name: "ftps-host", Usage: use + " this FTPS or SFTP server instead of the bucket", Destination: &a.host},
 		&cli.StringFlag{Name: "ftps-netrc", Usage: "the netrc file holding the server's logins", Destination: &a.netrc},
 		&cli.StringFlag{Name: "ftps-root", Usage: "the server directory holding the key prefix", Destination: &a.root},
-		&cli.IntFlag{Name: "ftps-conns", Usage: "the most FTPS sessions open at once across the netrc logins, spares included, or the SSH connections with --sftp", Value: block_store_ftps.DefaultMaxSessions, Destination: &a.conns},
+		&cli.IntFlag{
+			Name:        "ftps-conns",
+			Usage:       "the most FTPS sessions open at once across the netrc logins, spares included, or the SSH connections with --sftp",
+			Value:       block_store_ftps.DefaultMaxSessions,
+			Destination: &a.conns,
+		},
 		&cli.BoolFlag{Name: "sftp", Usage: "reach --ftps-host over SFTP, on port 22 unless the host names one", Destination: &a.sftp},
-		&cli.StringFlag{Name: "sftp-host-key", Usage: "the SFTP server's host key line or SHA256 fingerprint; empty trusts the first key", EnvVars: []string{"HYPERLINE_WORLD_SFTP_HOST_KEY"}, Destination: &a.hostKey},
+		&cli.StringFlag{
+			Name:        "sftp-host-key",
+			Usage:       "the SFTP server's host key line or SHA256 fingerprint; empty trusts the first key",
+			EnvVars:     []string{"HYPERLINE_WORLD_SFTP_HOST_KEY"},
+			Destination: &a.hostKey,
+		},
 	}
 }
 
@@ -117,7 +127,12 @@ func newDebugFTPSSmokeCommand() *cli.Command {
 			&cli.StringFlag{Name: "ftps-host", Usage: "the FTPS server", Destination: &args.host, Required: true},
 			&cli.StringFlag{Name: "ftps-netrc", Usage: "the netrc file holding the FTPS login", Destination: &args.netrc, Required: true},
 			&cli.StringFlag{Name: "ftps-root", Usage: "the scratch directory", Destination: &args.root, Required: true},
-			&cli.IntFlag{Name: "ftps-conns", Usage: "the most FTPS sessions open at once across the netrc logins, spares included", Value: block_store_ftps.DefaultMaxSessions, Destination: &args.conns},
+			&cli.IntFlag{
+				Name:        "ftps-conns",
+				Usage:       "the most FTPS sessions open at once across the netrc logins, spares included",
+				Value:       block_store_ftps.DefaultMaxSessions,
+				Destination: &args.conns,
+			},
 		},
 		Action: func(c *cli.Context) error {
 			client, err := args.client()
@@ -168,7 +183,8 @@ func ftpsSmoke(ctx context.Context, client *block_store_ftps.Client, root string
 		return err
 	}
 	total := int64(conns) * smokeObjectSize
-	fmt.Fprintf(w, "put %d x %s in parallel: %s, %s/s\n", conns, humanize.IBytes(smokeObjectSize), time.Since(start).Round(time.Millisecond), rate(total, time.Since(start)))
+	fmt.Fprintf(w, "put %d x %s in parallel: %s, %s/s\n", conns, humanize.IBytes(smokeObjectSize),
+		time.Since(start).Round(time.Millisecond), rate(total, time.Since(start)))
 
 	// Read more small ranges than the pool holds connections, since a server
 	// may end the session of each early-closed download, then large ranges.

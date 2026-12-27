@@ -127,7 +127,8 @@ func (a *debugRefRepairArgs) Run(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	res, err := refrepair.RepairVolumeRefs(c.Context, le, path, a.spaceID, a.dryRun, space_world_optypes.LookupBlockType, opts, a.recount.storeConfig(a.upgrade.StoreConfig(nil)))
+	res, err := refrepair.RepairVolumeRefs(c.Context, le, path, a.spaceID, a.dryRun,
+		space_world_optypes.LookupBlockType, opts, a.recount.storeConfig(a.upgrade.StoreConfig(nil)))
 	if err != nil {
 		return err
 	}
