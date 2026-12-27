@@ -68,7 +68,8 @@ func newCall(client resource.SRPCResourceService_ResourceRpcStream, g *generatio
 // run carries the call until it settles or the client leaves.
 func (c *call) run() error {
 	// Read the client's packets for the life of the call.
-	ctx := c.client.Context()
+	ctx, leave := context.WithCancel(c.client.Context())
+	defer leave()
 	in := make(chan inbound)
 	go pump(ctx, c.client, in)
 
@@ -95,9 +96,9 @@ func (c *call) run() error {
 	// Rebind the route until the call completes or its rule ends it.
 	for again := false; ; again = true {
 		// Open an upstream route, holding the call while there is none.
-		up, b, err := c.g.open(ctx, c.on)
+		up, b, err := c.open(ctx, leave, in, again)
 		if err != nil {
-			if !again || ctx.Err() != nil {
+			if !again || c.client.Context().Err() != nil {
 				return err
 			}
 			return c.reset()
@@ -114,6 +115,50 @@ func (c *call) run() error {
 			return c.reset()
 		}
 	}
+}
+
+// open opens an upstream route for the call. A watch that opens again takes its
+// turn behind the other calls. Its client may close the route meanwhile, so
+// open reads the route, and then gives the turn up through leave, which ends
+// ctx.
+func (c *call) open(
+	ctx context.Context,
+	leave context.CancelFunc,
+	in <-chan inbound,
+	again bool,
+) (resource.SRPCResourceService_ResourceRpcClient, *binding, error) {
+	// Only a watch that opens again waits for a turn.
+	if !again || (c.rule != Reopen && c.rule != Resume) {
+		return c.g.open(ctx, c.on, nil)
+	}
+
+	// Keep what the client sends until the route is open, or leave with it.
+	opened, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-opened:
+				return
+			case m := <-in:
+				if m.err != nil {
+					leave()
+					return
+				}
+				c.keep(m.pkt)
+			}
+		}
+	}()
+	up, b, err := c.g.open(ctx, c.on, c.g.p.pace)
+	close(opened)
+	<-stopped
+
+	// The client may have left as the route opened.
+	if err == nil && ctx.Err() != nil {
+		_ = up.Close()
+		return nil, nil, ctx.Err()
+	}
+	return up, b, err
 }
 
 // attempt carries the call over one upstream route on b. It reports whether
@@ -158,7 +203,7 @@ func (c *call) attempt(
 		select {
 		case <-ctx.Done():
 			return true, nil
-		case <-b.up.lost:
+		case <-b.up.lost.Done():
 			return false, nil
 		case m := <-in:
 			if errors.Is(m.err, io.EOF) {

@@ -229,7 +229,7 @@ func (g *generation) bind(up *upstream) (*binding, error) {
 	ctx, cancel := context.WithCancel(g.ctx)
 	go func() {
 		select {
-		case <-up.lost:
+		case <-up.lost.Done():
 			cancel()
 		case <-ctx.Done():
 		}
@@ -433,9 +433,10 @@ func (g *generation) ackLocked(id uint32) error {
 }
 
 // open opens a route to the root, or to child ch, on the generation's binding,
-// waiting while the generation binds. A refused root means the upstream ended
-// the binding. A refused child is released, and its release follows.
-func (g *generation) open(ctx context.Context, ch *child) (resource.SRPCResourceService_ResourceRpcClient, *binding, error) {
+// waiting while the generation binds, and then for a turn on pace when it is
+// set. A refused root means the upstream ended the binding. A refused child is
+// released, and its release follows.
+func (g *generation) open(ctx context.Context, ch *child, pace *Pace) (resource.SRPCResourceService_ResourceRpcClient, *binding, error) {
 	var stale *binding
 	for {
 		// Wait for a binding other than the one that failed.
@@ -470,7 +471,7 @@ func (g *generation) open(ctx context.Context, ch *child) (resource.SRPCResource
 		}
 
 		// Open the route.
-		route, failure, err := openRoute(ctx, b.up.service, target)
+		route, failure, err := b.up.openRoute(ctx, target, pace)
 		if err == nil && failure == nil {
 			return route, b, nil
 		}

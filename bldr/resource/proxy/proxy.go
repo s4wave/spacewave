@@ -51,6 +51,8 @@ type Proxy struct {
 	dial Dialer
 	// limits cap the unary calls the proxy holds.
 	limits []*Limit
+	// pace spreads the watches opened again on a new upstream, or is nil.
+	pace *Pace
 	// resumed learns of each Resume call's first message after a reopen
 	// when set: quiet when the proxy dropped the message as the view the
 	// client holds.
@@ -78,8 +80,51 @@ type Proxy struct {
 type upstream struct {
 	// service opens the upstream's ResourceClient and ResourceRpc streams.
 	service resource.SRPCResourceServiceClient
-	// lost closes when the proxy gives up on this upstream.
-	lost chan struct{}
+	// lost ends when the proxy gives up on this upstream, which lose does.
+	lost context.Context
+	lose context.CancelFunc
+}
+
+// upstreamRoute is a route on an upstream. Close releases its context.
+type upstreamRoute struct {
+	resource.SRPCResourceService_ResourceRpcClient
+	cancel context.CancelFunc
+}
+
+// Close closes the route.
+func (r *upstreamRoute) Close() error {
+	defer r.cancel()
+	return r.SRPCResourceService_ResourceRpcClient.Close()
+}
+
+// openRoute opens a route to id for a call, and returns the upstream's refusal,
+// if any. It waits for a turn on pace first when that is set. A loss of the
+// upstream ends the wait and the exchange, so a lost upstream keeps no turn.
+func (u *upstream) openRoute(
+	ctx context.Context,
+	id uint32,
+	pace *Pace,
+) (resource.SRPCResourceService_ResourceRpcClient, *resource.ResourceFailure, error) {
+	// End the exchange with the upstream.
+	ctx, cancel := context.WithCancel(ctx)
+	defer context.AfterFunc(u.lost, cancel)()
+
+	// Take a turn for the exchange.
+	if pace != nil {
+		if err := pace.take(ctx); err != nil {
+			cancel()
+			return nil, nil, err
+		}
+		defer pace.put()
+	}
+
+	// Open the route, which keeps its context until it closes.
+	route, failure, err := openRoute(ctx, u.service, id)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return &upstreamRoute{SRPCResourceService_ResourceRpcClient: route, cancel: cancel}, failure, nil
 }
 
 // NewProxy constructs a proxy that serves its client from the upstreams dial
@@ -101,6 +146,13 @@ func NewProxy(ctx context.Context, rules Rules, dial Dialer, limits ...*Limit) *
 // reopen, quiet when the client already held its view. It returns p.
 func (p *Proxy) OnResume(resumed func(quiet bool)) *Proxy {
 	p.resumed = resumed
+	return p
+}
+
+// SetPace makes the watches the proxy opens again on a new upstream take turns
+// on pace, which other proxies may share. It returns p.
+func (p *Proxy) SetPace(pace *Pace) *Proxy {
+	p.pace = pace
 	return p
 }
 
@@ -252,8 +304,9 @@ func (p *Proxy) redial(losses int) {
 		// Publish the upstream once it dials.
 		service, err := p.dial(p.ctx)
 		if err == nil {
+			lost, lose := context.WithCancel(context.Background())
 			p.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-				p.up = &upstream{service: service, lost: make(chan struct{})}
+				p.up = &upstream{service: service, lost: lost, lose: lose}
 				p.dialing = false
 				broadcast()
 			})
@@ -272,7 +325,7 @@ func (p *Proxy) lose(up *upstream) {
 		}
 
 		// End up's bindings and wake the waiters to dial its replacement.
-		close(up.lost)
+		up.lose()
 		p.up = nil
 		p.losses++
 		broadcast()
