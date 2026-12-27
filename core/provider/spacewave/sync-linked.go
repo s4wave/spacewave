@@ -73,6 +73,8 @@ type linkedLane struct {
 	// reconcile requests a pass that queues the unheld indexed refs, under
 	// bcast.
 	reconcile bool
+	// reconciling reports that a pass is running queueUnheld, under bcast.
+	reconciling bool
 }
 
 // newLinkedLane opens the lane over store, which holds the linked file index
@@ -179,12 +181,19 @@ func (l *linkedLane) reportPending() {
 	})
 }
 
+// settledLocked reports whether the lane holds nothing to upload: an empty
+// queue, no flush running, no reconcile due and no reconcile running. Call
+// under bcast.
+func (l *linkedLane) settledLocked() bool {
+	return l.pending == 0 && l.flushing == 0 && !l.reconcile && !l.reconciling
+}
+
 // settled reports whether the lane holds nothing to upload: an empty queue,
-// no flush running and no reconcile due, which may queue indexed refs.
+// no flush running, no reconcile due and no reconcile running.
 func (l *linkedLane) settled() bool {
 	var settled bool
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		settled = l.pending == 0 && l.flushing == 0 && !l.reconcile
+		settled = l.settledLocked()
 	})
 	return settled
 }
@@ -319,14 +328,26 @@ type linkedPack struct {
 // no longer references. It returns errLinkedStale when it skipped chunks whose
 // files changed.
 func (l *linkedLane) pass(ctx context.Context) error {
-	// Queue the unheld indexed refs when asked.
+	// Queue the unheld indexed refs when asked. Keep reconciling set until
+	// queueUnheld returns so settled stays false and concurrent requests persist.
 	var reconcile bool
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		reconcile, l.reconcile = l.reconcile, false
+		if l.reconcile {
+			l.reconcile = false
+			l.reconciling = true
+			reconcile = true
+		}
 	})
 	if reconcile {
-		if err := l.queueUnheld(ctx); err != nil {
-			l.requestReconcile()
+		err := l.queueUnheld(ctx)
+		l.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			l.reconciling = false
+			if err != nil {
+				l.reconcile = true
+			}
+			broadcast()
+		})
+		if err != nil {
 			return err
 		}
 	}

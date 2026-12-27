@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func startLinkedLane(t *testing.T, l *linkedLane) func() {
 		<-done
 	})
 
-	// Wait for an empty queue with no reconcile due.
+	// Wait for the lane to settle.
 	return func() {
 		t.Helper()
 		deadline := time.After(10 * time.Second)
@@ -113,7 +114,7 @@ func startLinkedLane(t *testing.T, l *linkedLane) func() {
 			var idle bool
 			var changed <-chan struct{}
 			l.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-				idle, changed = l.pending == 0 && !l.reconcile, getWait()
+				idle, changed = l.settledLocked(), getWait()
 			})
 			if idle {
 				return
@@ -255,13 +256,14 @@ func TestLinkedLaneUploadsBesideFlush(t *testing.T) {
 
 // TestLinkedLaneQueuesUnheldChunks checks that the lane's reconcile uploads
 // indexed chunks that were never queued, as after a crash between the index
-// write and the World write, and drops the entries of a path the index no
-// longer references.
+// write and the World write, keeps the lane unsettled while reconciling, and
+// drops the entries of a path the index no longer references.
 func TestLinkedLaneQueuesUnheldChunks(t *testing.T) {
 	// Link a file through an index with no queue, then open the lane over it.
 	push := startTestPushServer(t)
 	kv := newSyncTestKvStore()
-	s, xfrm := newLinkedTestController(t, push, kv)
+	pausing := &pausingReadStore{Store: kv, paused: make(chan struct{}), release: make(chan struct{})}
+	s, xfrm := newLinkedTestController(t, push, pausing)
 	unqueued := block_store_filesegment.NewIndex(kv, nil)
 	linkTestFile(t, unqueued, xfrm, "", testFileData(2<<20, 2))
 	kept := indexedRefs(t, s.linked)
@@ -276,8 +278,25 @@ func TestLinkedLaneQueuesUnheldChunks(t *testing.T) {
 		t.Fatalf("%d chunks of the dropped file still queued", len(queued))
 	}
 
-	// The lane uploads the kept file's chunks and empties its queue.
-	startLinkedLane(t, s.linked)()
+	// Pause the reconcile's index read after it clears reconcile and check
+	// that the lane does not report settled before queueing the chunks.
+	pausing.pauseAt.Store(pausing.reads.Load() + 1)
+	idle := startLinkedLane(t, s.linked)
+	release := sync.OnceFunc(func() { close(pausing.release) })
+	t.Cleanup(release)
+	select {
+	case <-pausing.paused:
+	case <-time.After(10 * time.Second):
+		t.Fatal("linked reconcile did not pause")
+	}
+	if settled, err := s.readUploadsSettled(t.Context()); err != nil || settled {
+		t.Fatalf("uploads settled while linked reconcile paused: %v, err %v, want false", settled, err)
+	}
+
+	// Release the reconcile: the lane uploads the kept file's chunks and
+	// empties its queue.
+	release()
+	idle()
 	requireInCloud(t, s, kept, true)
 	if packs := push.committed(); len(packs) != 1 {
 		t.Fatalf("committed %d packs, want 1", len(packs))
