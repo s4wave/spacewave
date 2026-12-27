@@ -355,8 +355,8 @@ func matchGlob(pattern, relPath string) bool {
 
 // nextPathSegment splits the leading slash-separated segment from s.
 func nextPathSegment(s string) (seg, rest string, hasMore bool) {
-	if i := strings.IndexByte(s, '/'); i >= 0 {
-		return s[:i], s[i+1:], true
+	if before, after, ok := strings.Cut(s, "/"); ok {
+		return before, after, true
 	}
 	return s, "", false
 }
