@@ -47,12 +47,12 @@
     "name": "a writer does not wait for the switch",
     "replace": [
       [
-        "/\\ Len(ops) < NOps /\\ ~Due(d)",
-        "/\\ Len(ops) < NOps"
+        "/\\ Len(ops) < NOps /\\ ~Due(d) /\\ built",
+        "/\\ Len(ops) < NOps /\\ built"
       ]
     ],
-    "expect": "PayloadFresh",
-    "config": "BlockKeySwitch-Payload.cfg"
+    "expect": "PagesFresh",
+    "config": "BlockKeySwitch.cfg"
   },
   {
     "name": "a checkpoint keeps the key but drops the earlier ones",
@@ -64,5 +64,27 @@
     ],
     "expect": "CheckpointAgrees",
     "config": "BlockKeySwitch.cfg"
+  },
+  {
+    "name": "a stage goes on taking puts after a removal",
+    "replace": [
+      [
+        "Takes(d) == stage[d] >= sees[d] /\\ stage[d] >= World(d).cur",
+        "Takes(d) == TRUE"
+      ]
+    ],
+    "expect": "PayloadFresh",
+    "config": "BlockKeySwitch-Payload.cfg"
+  },
+  {
+    "name": "an object keeps the key its ref names",
+    "replace": [
+      [
+        "Follow(s, r) == IF s > r THEN s ELSE r",
+        "Follow(s, r) == r"
+      ]
+    ],
+    "expect": "PayloadFresh",
+    "config": "BlockKeySwitch-Payload.cfg"
   }
 ]

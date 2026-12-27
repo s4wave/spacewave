@@ -161,7 +161,13 @@ func (a *Adapter) serve(ctx context.Context) (*Engine, error) {
 		cursor.Release()
 		return nil, err
 	}
-	engine := &Engine{Engine: bengine, spaceBackfill: a.backfill, a: a, cursor: cursor}
+	engine := &Engine{
+		Engine:        bengine,
+		spaceBackfill: a.backfill,
+		a:             a,
+		cursor:        cursor,
+		keyEpoch:      blockKeyEpoch(state.GetHeadRef().GetTransformConf(), a.blockKeys.spaceID),
+	}
 	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		a.engine, a.readers, a.engineGen = engine, engine, gen
 		broadcast()

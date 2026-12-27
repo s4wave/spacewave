@@ -31,6 +31,8 @@ type Engine struct {
 	a *Adapter
 	// cursor is the engine's root cursor, released with it.
 	cursor *bucket_lookup.Cursor
+	// keyEpoch is the key epoch of the block key cursor writes under, or zero.
+	keyEpoch uint64
 }
 
 // GetAdapter returns the Space's adapter.

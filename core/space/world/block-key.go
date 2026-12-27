@@ -42,7 +42,16 @@ const blockKeyContext = "spacewave/space/world block key of a key epoch 2026-12-
 //     checkpoint may lack. So any order that applies the operation reads its
 //     payload, also when it drops or moves the operation that switched the key.
 //   - Once this device saw a key epoch, it opens no writer turn and no stage
-//     until its World's block key is of that epoch.
+//     until its World's block key is of that epoch, and a stage opened before
+//     takes no more blocks.
+//   - An object's ref names the key its last write was under. A cursor that
+//     follows the ref writes under the World's key instead (Cursor.FollowRef),
+//     so no object stays under a key the World left.
+//
+// A block this device wrote before it saw the epoch stays under the earlier key,
+// also when an operation adopts it later. So do the blocks an open transaction
+// spilled to the device's store, which no operation references once its commit is
+// refused.
 //
 // BlockKeySwitch.tla checks this contract.
 type blockKeys struct {
@@ -65,32 +74,11 @@ type blockKeys struct {
 	served []*block_transform.Config
 }
 
-// blockKeyStep returns the index and the config of conf's authenticated
-// encryption step, or -1 when it has none.
-func blockKeyStep(conf *block_transform.Config) (int, *transform_blockenc.Config) {
-	for i, step := range conf.GetSteps() {
-		if step.GetId() != transform_blockenc.ConfigID {
-			continue
-		}
-		enc := &transform_blockenc.Config{}
-		if err := block_transform.UnmarshalStepConfig(step.GetConfig(), enc); err != nil {
-			continue
-		}
-		switch enc.GetBlockEnc() {
-		case blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
-			blockenc.BlockEnc_BlockEnc_SECRET_BOX,
-			blockenc.BlockEnc_BlockEnc_AES_256_GCM:
-			return i, enc
-		}
-	}
-	return -1, nil
-}
-
 // blockKeyEpoch returns the key epoch of the Space spaceID that conf's block
 // key was derived from, or zero for a key of no epoch, such as the random key
 // of a new World, or of another Space.
 func blockKeyEpoch(conf *block_transform.Config, spaceID string) uint64 {
-	_, enc := blockKeyStep(conf)
+	_, enc := transform_blockenc.BlockKeyStep(conf)
 	if origin := enc.GetKeyOrigin(); origin.GetScope() == spaceID {
 		return origin.GetEpoch()
 	}
@@ -102,7 +90,7 @@ func blockKeyEpoch(conf *block_transform.Config, spaceID string) uint64 {
 // other steps and the cipher stay.
 func epochTransform(prev *block_transform.Config, spaceID string, epoch uint64, bodyKey []byte) (*block_transform.Config, error) {
 	// Find the step that holds the key.
-	i, enc := blockKeyStep(prev)
+	i, enc := transform_blockenc.BlockKeyStep(prev)
 	if i < 0 {
 		return nil, errors.New("world transform has no block key")
 	}
@@ -214,13 +202,25 @@ func (a *Adapter) noteKeyEpoch(ctx context.Context, snap sobject.SharedObjectSta
 
 // readKeyEpoch notes the key epoch of the current state. It returns
 // world.ErrEngineRetired when the run ended, as its state may no longer read.
+// Cost: a read of the state in memory, as a stage calls it for every put.
 func (a *Adapter) readKeyEpoch(ctx context.Context) error {
-	// Note the epoch the state has now.
+	// Note the epoch the state has now, unless this device saw it already.
 	if !a.blockKeys.enabled {
 		return nil
 	}
 	snap, err := a.so.GetSharedObjectState(ctx)
 	if err == nil {
+		epoch, err := snap.GetKeyEpoch(ctx)
+		if err != nil {
+			return err
+		}
+		var seen bool
+		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			seen = epoch <= a.blockKeys.epoch
+		})
+		if seen {
+			return nil
+		}
 		return a.noteKeyEpoch(ctx, snap)
 	}
 
@@ -276,7 +276,7 @@ func derivedTransforms(head *bucket.ObjectRef) []*block_transform.Config {
 	// Keep the transforms whose key records an epoch.
 	var out []*block_transform.Config
 	add := func(conf *block_transform.Config) {
-		if _, enc := blockKeyStep(conf); enc.GetKeyOrigin().GetEpoch() != 0 {
+		if _, enc := transform_blockenc.BlockKeyStep(conf); enc.GetKeyOrigin().GetEpoch() != 0 {
 			out = append(out, conf)
 		}
 	}
@@ -414,8 +414,11 @@ func (a *Adapter) awaitBlockKey(ctx context.Context) error {
 }
 
 // StageWorldState opens a staging scope once the World's block key is of the
-// newest key epoch this device saw, so nothing staged after a removal is under
-// a key the removed participant holds.
+// newest key epoch this device saw. The stage takes no block once the device sees
+// a newer epoch, however long its owner holds it or a cursor of it, so nothing
+// staged after a removal is under a key the removed participant holds. Its
+// owner then gets world.ErrStageRetired and builds again on a new stage. What
+// it staged before stays adoptable: those blocks predate the removal.
 func (e *Engine) StageWorldState(ctx context.Context) (world.WorldStage, error) {
 	// Read the epoch now: the driver may not have seen a new state yet.
 	if err := e.a.readKeyEpoch(ctx); err != nil {
@@ -429,7 +432,34 @@ func (e *Engine) StageWorldState(ctx context.Context) (world.WorldStage, error) 
 	if err := e.a.waitServingWorld(ctx); err != nil {
 		return nil, err
 	}
-	return e.Engine.StageWorldState(ctx)
+
+	// Open it, checking its writes for as long as its owner holds it.
+	stage, err := e.Engine.StageWorldState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return world.NewCheckedStage(stage, e.checkStageKey), nil
+}
+
+// checkStageKey returns world.ErrStageRetired once this device saw a newer key
+// epoch than the engine's cursors write under, or the World moved to one. It
+// compares with the engine's own key rather than the epoch at the stage's open,
+// so an epoch that arrives while the stage opens retires it too.
+func (e *Engine) checkStageKey(ctx context.Context) error {
+	// Read the epoch now, as the driver may not have seen a new state yet.
+	if err := e.a.readKeyEpoch(ctx); err != nil {
+		return err
+	}
+
+	// Compare it with the engine's key.
+	var retired bool
+	e.a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		retired = max(e.a.blockKeys.epoch, e.a.blockKeys.headEpoch) > e.keyEpoch
+	})
+	if retired {
+		return errors.Wrap(world.ErrStageRetired, "the Space replaced its block key")
+	}
+	return nil
 }
 
 // waitServingWorld returns nil when the serving engine serves the installed

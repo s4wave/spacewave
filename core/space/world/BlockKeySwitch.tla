@@ -10,9 +10,20 @@
 \* the operations it saw (seen) without the ones it knows a removal dropped
 \* (knows). An operation records the epoch that sealed it (e), the block key its
 \* payload is under (p, or -1 for none), the block keys its author held beyond
-\* the checkpoint (held), whether it carries BlockKeys at all (sw), and whether
-\* its payload was built in the turn that wrote it (new). A payload staged
-\* earlier may be under any key its device's Worlds wrote under (served).
+\* the checkpoint (held), whether it carries BlockKeys at all (sw), and the
+\* newest epoch its device had seen when it built the payload (b, or -1 for no
+\* payload).
+\*
+\* A device builds payloads through a stage it may hold for any time, also across
+\* a removal and a replaced World. stage is the key of the stage it holds, or -1.
+\* A stage opens under the World's key once no switch is due, and Put builds the
+\* payload the device's next write may carry (built, with its epoch). A stage
+\* that sees a newer epoch than its key takes no Put. What it built before stays
+\* adoptable: those blocks predate the removal, as far as their device knew.
+\*
+\* All writes change one object, whose ref names the key its last write was
+\* under (obj). A stage follows the ref to build on it, and Follow is the key it
+\* then writes under.
 \*
 \* ord is the agreed order. An operation lands at any place after the operations
 \* its author saw and after the checkpoint, as a Merge order places it. Drop
@@ -29,8 +40,11 @@ NEpoch == 2
 Dev == {"A", "B"}
 Keys == 0..NEpoch
 
-VARIABLES epoch, sees, ops, ord, seen, drop, knows, served, ckpt
-vars == <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt>>
+VARIABLES epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built
+vars == <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage, built>>
+
+\* None is the built payload of a device that has none to adopt.
+None == [p |-> -1, b |-> -1]
 
 \* A World is its block key and the keys its head lists.
 Empty == [cur |-> 0, tab |-> {0}]
@@ -70,20 +84,31 @@ After(n, s, d) == Replay(View(n, s, d), Restore(Covered))
 \* World is the World device d replayed.
 World(d) == After(Len(ord), seen[d], knows[d])
 
+\* ObjKey is the key the object's ref names in device d's World: the key of the
+\* last payload it applied, or the key the object was created under.
+ObjKey(d) ==
+  LET at == {i \in 1..Len(ord) : ord[i] \in seen[d] \ knows[d] /\ ops[ord[i]].p >= 0} IN
+  IF at = {} THEN 0 ELSE ops[ord[CHOOSE i \in at : \A j \in at : j <= i]].p
+
+\* Follow is the key a cursor under key s writes under once it followed a ref
+\* that names key r.
+Follow(s, r) == IF s > r THEN s ELSE r
+
 Init ==
   /\ epoch = 0 /\ sees = [d \in Dev |-> 0]
   /\ ops = <<>> /\ ord = <<>> /\ seen = [d \in Dev |-> {}]
   /\ drop = {} /\ knows = [d \in Dev |-> {}]
   /\ served = [d \in Dev |-> {0}] /\ ckpt = 0
+  /\ stage = [d \in Dev |-> -1] /\ built = [d \in Dev |-> None]
 
 Rotate ==
   /\ epoch < NEpoch /\ epoch' = epoch + 1
-  /\ UNCHANGED <<sees, ops, ord, seen, drop, knows, served, ckpt>>
+  /\ UNCHANGED <<sees, ops, ord, seen, drop, knows, served, ckpt, stage, built>>
 
 \* See gives device d the current epoch.
 See(d) ==
   /\ sees[d] < epoch /\ sees' = [sees EXCEPT ![d] = epoch]
-  /\ UNCHANGED <<epoch, ops, ord, seen, drop, knows, served, ckpt>>
+  /\ UNCHANGED <<epoch, ops, ord, seen, drop, knows, served, ckpt, stage, built>>
 
 \* Sync gives device d every operation and the drop, and replays them.
 Sync(d) ==
@@ -92,7 +117,7 @@ Sync(d) ==
   /\ knows' = [knows EXCEPT ![d] = drop]
   /\ served' = [served EXCEPT ![d] =
        @ \cup After(Len(ord), DOMAIN ops, drop).tab]
-  /\ UNCHANGED <<epoch, sees, ops, ord, drop, ckpt>>
+  /\ UNCHANGED <<epoch, sees, ops, ord, drop, ckpt, stage, built>>
 
 \* Due reports that device d's writes would be sealed under a newer epoch than
 \* its World's block key.
@@ -114,18 +139,34 @@ Land(d, r) ==
 \* SwitchKey is the operation that only moves the block key.
 SwitchKey(d) ==
   /\ Len(ops) < NOps /\ Due(d)
-  /\ Land(d, [dev |-> d, e |-> sees[d], p |-> -1, held |-> Held(d), sw |-> TRUE, new |-> TRUE])
+  /\ Land(d, [dev |-> d, e |-> sees[d], p |-> -1, held |-> Held(d), sw |-> TRUE, b |-> -1])
   /\ served' = [served EXCEPT ![d] = @ \cup {sees[d]}]
-  /\ UNCHANGED <<epoch, sees, drop, knows, ckpt>>
+  /\ UNCHANGED <<epoch, sees, drop, knows, ckpt, stage, built>>
 
-\* Write is a write whose payload is under the World's key, or was staged
-\* earlier under another key the device served.
+\* Open gives device d a stage under its World's key once no switch is due.
+Open(d) ==
+  /\ ~Due(d) /\ stage[d] /= World(d).cur
+  /\ stage' = [stage EXCEPT ![d] = World(d).cur]
+  /\ UNCHANGED <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt, built>>
+
+\* Takes reports whether device d's stage takes a Put: no epoch it saw, and no
+\* key its World moved to, is newer than the stage's key.
+Takes(d) == stage[d] >= sees[d] /\ stage[d] >= World(d).cur
+
+\* Put builds a payload of the object through device d's stage.
+Put(d) ==
+  /\ Len(ops) < NOps /\ stage[d] >= 0 /\ Takes(d)
+  /\ built' = [built EXCEPT ![d] = [p |-> Follow(stage[d], ObjKey(d)), b |-> sees[d]]]
+  /\ built' /= built
+  /\ UNCHANGED <<epoch, sees, ops, ord, seen, drop, knows, served, ckpt, stage>>
+
+\* Write is a write that adopts the payload device d built, however long ago.
 Write(d) ==
-  /\ Len(ops) < NOps /\ ~Due(d)
-  /\ \E p \in served[d] :
-       Land(d, [dev |-> d, e |-> sees[d], p |-> p, held |-> Held(d),
-                sw |-> Held(d) /= {}, new |-> p = World(d).cur])
-  /\ UNCHANGED <<epoch, sees, drop, knows, served, ckpt>>
+  /\ Len(ops) < NOps /\ ~Due(d) /\ built[d] /= None
+  /\ Land(d, [dev |-> d, e |-> sees[d], p |-> built[d].p, held |-> Held(d),
+              sw |-> Held(d) /= {}, b |-> built[d].b])
+  /\ built' = [built EXCEPT ![d] = None]
+  /\ UNCHANGED <<epoch, sees, drop, knows, served, ckpt, stage>>
 
 \* Drop refuses some of A's operations above the checkpoint.
 Drop ==
@@ -133,7 +174,7 @@ Drop ==
   /\ \E s \in SUBSET {o \in DOMAIN ops : ops[o].dev = "A"} :
        /\ s /= {} /\ \A i \in 1..ckpt : ord[i] \notin s
        /\ drop' = s
-  /\ UNCHANGED <<epoch, sees, ops, ord, seen, knows, served, ckpt>>
+  /\ UNCHANGED <<epoch, sees, ops, ord, seen, knows, served, ckpt, stage, built>>
 
 \* Checkpoint covers a longer prefix both devices replayed alike.
 Checkpoint ==
@@ -141,11 +182,11 @@ Checkpoint ==
   /\ \E n \in (ckpt + 1)..Len(ord) :
        /\ \A i \in 1..n : ord[i] \notin drop
        /\ ckpt' = n
-  /\ UNCHANGED <<epoch, sees, ops, ord, seen, drop, knows, served>>
+  /\ UNCHANGED <<epoch, sees, ops, ord, seen, drop, knows, served, stage, built>>
 
 Next ==
   \/ Rotate \/ Drop \/ Checkpoint
-  \/ \E d \in Dev : See(d) \/ Sync(d) \/ SwitchKey(d) \/ Write(d)
+  \/ \E d \in Dev : See(d) \/ Sync(d) \/ SwitchKey(d) \/ Open(d) \/ Put(d) \/ Write(d)
 Spec == Init /\ [][Next]_vars
 
 \* Final is the World after the operation at place i, on every replica that has
@@ -166,9 +207,12 @@ PayloadReads ==
 \* opens none of them.
 PagesFresh == \A i \in Kept : Final(i).cur >= ops[ord[i]].e
 
-\* PayloadFresh: so is a payload its writer built in the turn that wrote it.
+\* PayloadFresh: a payload is under a block key of the newest epoch its device
+\* had seen when it built it, or a later one, whichever stage built it and
+\* whichever key the object was under before.
 PayloadFresh ==
-  \A o \in DOMAIN ops : ops[o].p >= 0 /\ ops[o].new => ops[o].p >= ops[o].e
+  /\ \A o \in DOMAIN ops : ops[o].p >= 0 => ops[o].p >= ops[o].b
+  /\ \A d \in Dev : built[d].p >= built[d].b
 
 \* KeepsReading: a later operation never takes a key from the World, nor moves
 \* it back to an earlier epoch's key.
