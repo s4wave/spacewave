@@ -135,11 +135,11 @@ func testForkedWritesPowerCut(t *testing.T, grouped string) {
 		return nil
 	})()
 
-	// Each cut reads every earlier blob again. GoScript runs 24 cuts in about
-	// four minutes, so it makes a third of them.
+	// Each reboot copies the device image and checks every surviving blob.
+	// Keep the full checks on a shorter history under GoScript and race.
 	const writers = 6
 	cuts := 24
-	if runtime.GOOS == "js" {
+	if runtime.GOOS == "js" || raceEnabled {
 		cuts = 8
 	}
 	rng := mrand.New(mrand.NewPCG(7, 0)) //nolint:gosec
@@ -188,11 +188,15 @@ func testForkedWritesPowerCut(t *testing.T, grouped string) {
 		case <-wctx.Done():
 			t.Fatalf("cut %d: the writers made too few device calls to reach it", cut)
 		}
+
+		// An admitted write ignores request cancellation. Stop the crashed
+		// engine before joining writers so they need not wait for its
+		// durability deadline when it can no longer report a decision.
 		stop()
+		engRef.Stop()
 		wg.Wait()
 
 		// Boot, free what no durable hold keeps, and read every blob.
-		engRef.Release()
 		f.powerCut(t, uint64(cut))
 		f.collect(t)
 		requireDurableSetRoots(ctx, t, f.space(t), lookup)
