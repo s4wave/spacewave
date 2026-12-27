@@ -74,9 +74,11 @@ vi.mock('./AuthConfirmDialog.js', () => ({
     return open ? (
       <button
         type="button"
-        onClick={async () => {
-          await onConfirm({ type: 'password', password: 'secret' })
-          onOpenChange(false)
+        onClick={() => {
+          void (async () => {
+            await onConfirm({ type: 'password', password: 'secret' })
+            onOpenChange(false)
+          })()
         }}
       >
         Confirm Session Revoke

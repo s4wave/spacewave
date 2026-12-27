@@ -56,12 +56,16 @@ describe('ObjectBrowserView search', () => {
 
     // The connection drops before the typing rests, so nothing searches.
     rerender(view('down', onEvent))
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(onEvent).not.toHaveBeenCalled()
 
     // The same draft searches once the connection is back.
     rerender(view('up', onEvent))
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
     expect(onEvent).toHaveBeenCalledExactlyOnceWith({
       type: 'search',
       query: 'canvas',
