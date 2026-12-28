@@ -141,7 +141,10 @@ func (r *SessionResource) approveLocalSpaceLink(
 		return nil, errors.Wrap(err, "store targeted invite")
 	}
 
-	// Start the invite-serving sync.
+	// Start the approving session's transport and invite-serving sync.
+	if err := localAcc.EnsureConfiguredSessionTransport(ctx, sessionPriv); err != nil {
+		return nil, errors.Wrap(err, "start approving session transport")
+	}
 	ownerTransport := localAcc.GetSessionTransport()
 	if ownerTransport == nil {
 		return nil, errors.New("approving session transport is not available")

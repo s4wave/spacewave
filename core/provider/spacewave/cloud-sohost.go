@@ -444,8 +444,11 @@ func (h *cloudSOHost) awaitInitialState(ctx context.Context) error {
 	for {
 		// Seed, or return the state a peer import already accepted.
 		err := h.ensureInitialState(ctx, SeedReasonColdSeed)
-		if err == nil || ctx.Err() != nil {
-			return err
+		if err == nil {
+			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
 
 		// Only a held anchor outlasts a failed seed. A refused cloud state,
@@ -616,6 +619,9 @@ func (h *cloudSOHost) pullState(ctx context.Context, reason SeedReason) error {
 		// Resolve a newer head once, then repeat the complete snapshot verification.
 		if !embeddedChainSynced {
 			if syncErr := h.syncConfigChainSingleflight(ctx, state.GetConfig().GetConfigChainHash()); syncErr != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return ctxErr
+				}
 				h.le.WithError(syncErr).Warn("failed to verify updated config chain for pulled state")
 				return nil
 			}

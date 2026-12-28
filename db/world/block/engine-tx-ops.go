@@ -201,6 +201,15 @@ func (e *EngineTx) IterateGraphQuads(ctx context.Context, filter world.GraphQuad
 		// Skip the quads an earlier attempt delivered, then stream the rest.
 		seen = 0
 		return tx.IterateGraphQuads(ctx, filter, func(q world.GraphQuad) error {
+			// Stop before delivering another quad once the scan or engine ends.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if e.engine.closing.Err() != nil {
+				return context.Canceled
+			}
+
+			// Skip quads already delivered on a previous attempt, then forward q.
 			seen++
 			if seen <= delivered {
 				return nil
@@ -307,10 +316,23 @@ func (e *EngineTx) HasObject(ctx context.Context, key string) (bool, error) {
 // looks up runs through performOp under its caller's context alone, which costs
 // no registration with the engine.
 func (e *EngineTx) performScan(ctx context.Context, cb func(ctx context.Context, tx *Tx) error) error {
-	// Follow the engine's close beside the caller's context.
-	scanCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(e.engine.closing, cancel)()
+	// Stop before starting if the engine is already closing.
+	if ctx.Err() == nil && e.engine.closing.Err() != nil {
+		return e.endedErr()
+	}
+
+	// Follow the engine's close beside the caller's context. A non-cancelable
+	// caller context reads the closing channel directly without an AfterFunc
+	// goroutine.
+	var scanCtx context.Context
+	if ctx.Done() == nil {
+		scanCtx = closeScanContext{Context: ctx, closing: e.engine.closing}
+	} else {
+		var cancel context.CancelFunc
+		scanCtx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(e.engine.closing, cancel)()
+	}
 
 	// Report a scan the close ended as any operation on an ended transaction.
 	err := e.performOp(scanCtx, func(tx *Tx) error { return cb(scanCtx, tx) })
