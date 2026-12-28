@@ -81,6 +81,15 @@ func TestKeyIndexViewReruns(t *testing.T) {
 	if keys, _ := waitBuilt(t, index); keys != 1 {
 		t.Fatalf("index holds %d keys, want b alone", keys)
 	}
+	if keys, ready := index.Keys(); !ready || len(keys) != 1 || keys[0] != "b" {
+		t.Fatal("the built index lists", keys, ready)
+	}
+	if held, ready := index.Holds("b"); !held || !ready {
+		t.Fatal("the built index does not hold b", held, ready)
+	}
+	if held, ready := index.Holds("a"); held || !ready {
+		t.Fatal("the built index holds a, which has no edge", held, ready)
+	}
 
 	// The view reports a's edge count, and whether the index answered.
 	type run struct {
