@@ -138,6 +138,9 @@ type Reconciler struct {
 	// failedGen records the last RunGeneration that failed to start for each
 	// sandbox so unrelated World updates do not tight-loop retries.
 	failedGen map[string]uint64
+	// endedGen records the last RunGeneration whose run ended by itself
+	// (failed or clean exit) so it stays stopped until a new start request.
+	endedGen map[string]uint64
 	// suspended means that no sandbox may run. Guarded by mtx.
 	suspended bool
 	// runCtx is what the passes of Run use, and the sandboxes they start serve
@@ -183,6 +186,7 @@ func New(
 		deviceKey:             deviceKey,
 		active:                make(map[string]*managedSandbox),
 		failedGen:             make(map[string]uint64),
+		endedGen:              make(map[string]uint64),
 		wakeCh:                make(chan struct{}, 1),
 	}
 }
@@ -501,6 +505,11 @@ func (r *Reconciler) stopDeleted(ctx context.Context, keys []string, sandboxes [
 			delete(r.failedGen, key)
 		}
 	}
+	for key := range r.endedGen {
+		if _, ok := live[key]; !ok {
+			delete(r.endedGen, key)
+		}
+	}
 	r.mtx.Unlock()
 
 	// Stop them outside the lock.
@@ -550,7 +559,9 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 		if inst != nil {
 			return r.keepRunning(ctx, sb, inst)
 		}
-		if !r.isHostedByOtherDevice(sb, observed) && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
+		if !r.isHostedByOtherDevice(sb, observed) &&
+			!r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) &&
+			!r.isEndedGeneration(objKey, sb.GetRunGeneration()) {
 			r.startSandbox(ctx, objKey, sb)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
@@ -633,6 +644,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		return
 	}
 	r.clearFailedGeneration(objKey)
+	r.clearEndedGeneration(objKey)
 	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
 }
 
@@ -679,6 +691,28 @@ func (r *Reconciler) recordFailedGeneration(objKey string, gen uint64) {
 func (r *Reconciler) clearFailedGeneration(objKey string) {
 	r.mtx.Lock()
 	delete(r.failedGen, objKey)
+	r.mtx.Unlock()
+}
+
+// isEndedGeneration reports whether objKey's run at gen already ended by itself.
+func (r *Reconciler) isEndedGeneration(objKey string, gen uint64) bool {
+	r.mtx.Lock()
+	endedAt, ok := r.endedGen[objKey]
+	r.mtx.Unlock()
+	return ok && endedAt == gen
+}
+
+// recordEndedGeneration remembers that objKey's run at gen ended by itself.
+func (r *Reconciler) recordEndedGeneration(objKey string, gen uint64) {
+	r.mtx.Lock()
+	r.endedGen[objKey] = gen
+	r.mtx.Unlock()
+}
+
+// clearEndedGeneration clears any recorded ended run for objKey.
+func (r *Reconciler) clearEndedGeneration(objKey string) {
+	r.mtx.Lock()
+	delete(r.endedGen, objKey)
 	r.mtx.Unlock()
 }
 

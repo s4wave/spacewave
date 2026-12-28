@@ -215,12 +215,60 @@ func TestExitCleanupRetried(t *testing.T) {
 	// Fail the cleanup in the watcher and in the first pass.
 	rt.failStops(2)
 	stop := startRun(t, r)
-	defer stop()
 	rt.exit <- 1
 	got := h.waitObserved(stateFailed).GetErrorMessage()
 	if !strings.Contains(got, "non-zero") || !strings.Contains(got, rt.lostWrites) {
 		t.Fatalf("message = %q", got)
 	}
+
+	// Let the loop observe the FAILED record and verify it does not restart.
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	if gotState := h.read().GetObservedState(); gotState != stateFailed {
+		t.Fatalf("sandbox is %s, want %s", gotState, stateFailed)
+	}
+	h.counts(rt, 1, 0, 3)
+
+	// A declaration change or pass must not restart the ended generation.
+	r.NotifyDeclarationChanged()
+	h.pass(r, false, stateFailed)
+	h.counts(rt, 1, 0, 3)
+
+	// A new start request advances RunGeneration and starts cleanly.
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 2, 0, 3)
+}
+
+// TestCleanExitDoesNotRestart verifies that a sandbox whose program exits
+// cleanly stays DORMANT until a new start request advances RunGeneration.
+func TestCleanExitDoesNotRestart(t *testing.T) {
+	// Start the sandbox and let Run watch for its exit.
+	h, rt := newEndRunTest(t), &fakeSandboxRuntime{exit: make(chan int)}
+	r := h.device("a", rt)
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+	stop := startRun(t, r)
+
+	// End the run cleanly and verify Run does not restart it.
+	rt.exit <- 0
+	h.waitObserved(stateDormant)
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	if gotState := h.read().GetObservedState(); gotState != stateDormant {
+		t.Fatalf("sandbox is %s, want %s", gotState, stateDormant)
+	}
+	h.counts(rt, 1, 0, 1)
+
+	// A pass or declaration change must keep the sandbox DORMANT.
+	r.NotifyDeclarationChanged()
+	h.pass(r, false, stateDormant)
+	h.counts(rt, 1, 0, 1)
+
+	// A new start request advances RunGeneration and starts cleanly.
+	h.request(stateBooting)
+	h.pass(r, false, stateRunning)
+	h.counts(rt, 2, 0, 1)
 }
 
 // instance returns the live run of r.

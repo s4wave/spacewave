@@ -143,6 +143,7 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	}
 	inst.ending, inst.exit = true, exit
 	gen := inst.generation
+	r.endedGen[inst.objectKey] = gen
 	r.mtx.Unlock()
 
 	// Stop the runtime, which cleans up after the exit.
@@ -182,6 +183,8 @@ func (r *Reconciler) finishRun(ctx context.Context, sb *s4wave_sandbox.Sandbox, 
 	}
 	if exit == nil {
 		exit = &sandboxExit{state: s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT}
+	} else {
+		r.recordEndedGeneration(inst.objectKey, sb.GetRunGeneration())
 	}
 	return false, r.recordObservation(
 		ctx, inst.objectKey, sb.GetRunGeneration(), exit.state,

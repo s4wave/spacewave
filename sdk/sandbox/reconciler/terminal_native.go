@@ -23,11 +23,13 @@ import (
 
 // terminalResizer is implemented by PTY streams that support dynamic resize.
 type terminalResizer interface {
+	// Resize updates the PTY window dimensions.
 	Resize(cols, rows uint32) error
 }
 
 // terminalExitReporter is implemented by PTY streams that report process exit codes.
 type terminalExitReporter interface {
+	// ExitCode reports the process exit code once the process exits.
 	ExitCode() (int32, bool)
 }
 
