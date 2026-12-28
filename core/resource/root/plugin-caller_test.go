@@ -482,6 +482,10 @@ var pluginCallerAllowed = map[string][]string{
 		// UpdateFlowgraph already does.
 		"WatchFlowgraphRuns", "WatchFlowgraphRun", "CancelFlowgraphRun",
 		"ResumeFlowgraphRun",
+		// The catalog holds templates and starts no plugin. A run's values are
+		// objects and blocks of the World this graph was opened from, which the
+		// caller can already read through its World handle.
+		"GetFlowgraphCatalog", "WatchFlowgraphValue",
 	},
 	flowgraph_registry.SRPCNodeTypeRegistryResourceServiceServiceID: {
 		"RegisterNodeType",
