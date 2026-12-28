@@ -256,14 +256,15 @@ func flowgraphTargetValues(target *forge_target.Target) []*forge_value.Value {
 }
 
 // flowgraphRunKeyFields returns the object keys a run holds: its Flowgraph, its
-// Job, the Task of each activation and each Task-output arrival, and the World
-// object of each event arrival, including the live inputs in an activation's
-// inbox. The pinned graph is a child block of the run and moves with the block
-// migration, not with the run payload.
+// Job, the Task or child run of each activation and of each Step's last one, the
+// Task of each Task-output arrival, and the World object of each event arrival,
+// including the live inputs in an activation's inbox. The pinned graph is a child
+// block of the run and moves with the block migration, not with the run payload.
 func flowgraphRunKeyFields(run *s4wave_flowgraph.FlowgraphRun) []*string {
+	// Collect the keys of the run and its activations.
 	fields := []*string{&run.FlowgraphKey, &run.JobKey}
 	for _, activation := range run.GetActivations() {
-		fields = append(fields, &activation.TaskKey)
+		fields = append(fields, &activation.TaskKey, &activation.ChildRunKey)
 		for _, input := range activation.GetInputs() {
 			fields = append(fields, flowgraphArrivalKeyFields(input)...)
 		}
@@ -271,8 +272,14 @@ func flowgraphRunKeyFields(run *s4wave_flowgraph.FlowgraphRun) []*string {
 			fields = append(fields, flowgraphArrivalKeyFields(input.GetArrival())...)
 		}
 	}
+
+	// Then collect the keys of the waiting arrivals and each Step's last work.
 	for _, arrival := range run.GetArrivals() {
 		fields = append(fields, flowgraphArrivalKeyFields(arrival)...)
+	}
+	for _, id := range slices.Sorted(maps.Keys(run.GetSettled())) {
+		settled := run.GetSettled()[id]
+		fields = append(fields, &settled.TaskKey, &settled.ChildRunKey)
 	}
 	return fields
 }

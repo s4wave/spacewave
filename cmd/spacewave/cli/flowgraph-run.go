@@ -6,8 +6,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
@@ -18,6 +21,7 @@ import (
 	flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
+	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
 // flowgraphRunArgs selects a run and adapts its operations to the daemon.
@@ -232,9 +236,28 @@ func (a *flowgraphRunArgs) read(c *cli.Context, key string) error {
 	}
 }
 
-// writeTasks prints each activation's typed Task with its World object key.
+// writeTasks prints each activation's typed Task with its World object key,
+// after the newest settled Task of each Step of a standing run. A composite
+// Step's activation has a child run in place of a Task and prints its key.
 func (a *flowgraphRunArgs) writeTasks(ctx context.Context, ws world.WorldState, run *flowgraph.FlowgraphRun) error {
-	for _, activation := range run.GetActivations() {
+	// List the settled activations in node order, then the run's own.
+	settled := run.GetSettled()
+	activations := make([]*flowgraph.FlowgraphActivation, 0, len(settled)+len(run.GetActivations()))
+	for _, id := range slices.Sorted(maps.Keys(settled)) {
+		activations = append(activations, settled[id])
+	}
+	activations = append(activations, run.GetActivations()...)
+
+	// Print what each activation started.
+	for _, activation := range activations {
+		// Print the child run of a composite Step.
+		if key := activation.GetChildRunKey(); key != "" {
+			if _, err := io.WriteString(os.Stdout, `{"childRunKey":`+strconv.Quote(key)+"}\n"); err != nil {
+				return err
+			}
+			continue
+		}
+
 		// Read and encode the Task through Forge's production lookup API.
 		key := activation.GetTaskKey()
 		task, err := forge_task.LookupTaskBody(ctx, ws, key)
@@ -316,9 +339,9 @@ func buildFlowgraphRunCommand() *cli.Command {
 	for _, spec := range [][2]string{
 		{"start", "create a run and approve its local process binding"},
 		{"show", "show a run as protobuf JSON"},
-		{"tasks", "show the run's activation Tasks as protobuf JSON"},
+		{"tasks", "show the run's activation Tasks, and each Step's last one on a standing run, as protobuf JSON"},
 		{"watch", "watch run revisions until it pauses or completes"},
-		{"resume", "resume a paused run on the current graph revision"},
+		{"resume", "resume a paused run on the current graph revision, or move a standing run onto it"},
 		{"clear-paused", "clear matching paused branches and optionally drop their queued arrivals"},
 		{"prune-history", "prune settled retired Forge Tasks beyond the retention tail on a standing run"},
 		{"cancel", "end a run, cancelling its running Steps and writing none of their outputs"},
@@ -329,7 +352,60 @@ func buildFlowgraphRunCommand() *cli.Command {
 			Flags: args.BuildFlags(), Action: args.Run,
 		})
 	}
+	group.Subcommands = append(group.Subcommands, buildFlowgraphRunValueCommand())
 	return group
+}
+
+// buildFlowgraphRunValueCommand builds the run value subcommand.
+func buildFlowgraphRunValueCommand() *cli.Command {
+	args := &flowgraphArgs{}
+	return &cli.Command{
+		Name:      "value",
+		Usage:     "show the newest value a run carries on a connection as protobuf JSON",
+		ArgsUsage: "<run-object-key> <connection-id>",
+		Flags:     args.BuildFlags(),
+		Action: func(c *cli.Context) error {
+			// Mount the Flowgraph the run executes.
+			if c.NArg() != 2 {
+				return errors.New("value requires <run-object-key> <connection-id>")
+			}
+			svc, _, cleanup, err := args.mountResourceOr(c, func(ctx context.Context, engine *sdk_engine.SDKEngine) (string, error) {
+				run, _, err := flowgraph.ReadFlowgraphRun(ctx, world.NewEngineWorldState(engine, false), c.Args().Get(0))
+				return run.GetFlowgraphKey(), err
+			})
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+
+			// Read the newest value from the watch.
+			ctx, cancel := context.WithCancel(c.Context)
+			defer cancel()
+			stream, err := svc.WatchFlowgraphValue(ctx, &flowgraph.WatchFlowgraphValueRequest{
+				RunKey: c.Args().Get(0), ConnectionId: c.Args().Get(1),
+			})
+			if err != nil {
+				return errors.Wrap(err, "watch value")
+			}
+			resp, err := stream.Recv()
+			if err != nil {
+				return errors.Wrap(err, "read value")
+			}
+
+			// Show text as text beside the encoded message.
+			data, err := resp.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			if _, err := os.Stdout.Write(append(data, '\n')); err != nil {
+				return err
+			}
+			if resp.GetData() && utf8.Valid(resp.GetPreview()) {
+				_, err = os.Stdout.Write(append(resp.GetPreview(), '\n'))
+			}
+			return err
+		},
+	}
 }
 
 // runPlacement restricts a run to workerKey as peerID, or as sender when peerID is

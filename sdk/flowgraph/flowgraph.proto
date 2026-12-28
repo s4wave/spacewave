@@ -262,6 +262,30 @@ message FlowgraphSnapshot {
   // that supplies the type loads. Drafts is derived on each read and is never
   // stored.
   map<string, string> drafts = 5;
+  // PlacementStatuses says, by node ID, what the Devices report about a
+  // standing node and what a waiting one still needs. A Step has no entry,
+  // since its run reports it. It is derived on each read and is never stored.
+  map<string, FlowgraphPlacementStatus> placement_statuses = 6;
+}
+
+// FlowgraphPlacementStatus says whether a standing node runs where it is placed.
+message FlowgraphPlacementStatus {
+  // Copies is the state of each Device copy, in placement order.
+  repeated FlowgraphCopyStatus copies = 1;
+  // Waiting says why the node has fewer copies than its requirements ask for.
+  // It is empty when no copy is missing.
+  string waiting = 2;
+}
+
+// FlowgraphCopyStatus is what one Device reports about its copy of a node.
+message FlowgraphCopyStatus {
+  // DeviceKey is the object key of the Device.
+  string device_key = 1;
+  // State is the state of the node on the Device, or unknown before the Device
+  // reports it.
+  .s4wave.device.DeviceCapabilityState state = 2;
+  // Detail says why the node is in this state, such as why the Device refused it.
+  string detail = 3;
 }
 
 // CreateFlowgraphOp creates one independently addressed Flowgraph.
@@ -301,6 +325,9 @@ service FlowgraphResourceService {
   rpc UpdateFlowgraph(UpdateFlowgraphRequest) returns (UpdateFlowgraphResponse);
   // WatchFlowgraph streams committed body and placement changes.
   rpc WatchFlowgraph(WatchFlowgraphRequest) returns (stream WatchFlowgraphResponse);
+  // GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+  // presets it may start from. It starts no plugin.
+  rpc GetFlowgraphCatalog(GetFlowgraphCatalogRequest) returns (GetFlowgraphCatalogResponse);
   // ListFlowgraphChanges reads the graph's revisions from the World changelog.
   rpc ListFlowgraphChanges(ListFlowgraphChangesRequest) returns (ListFlowgraphChangesResponse);
   // WatchFlowgraphRuns streams the graph's newest runs: the full list first,
@@ -308,10 +335,14 @@ service FlowgraphResourceService {
   rpc WatchFlowgraphRuns(WatchFlowgraphRunsRequest) returns (stream WatchFlowgraphRunsResponse);
   // WatchFlowgraphRun streams one run of this graph each time it changes.
   rpc WatchFlowgraphRun(WatchFlowgraphRunRequest) returns (stream WatchFlowgraphRunResponse);
+  // WatchFlowgraphValue streams the newest value a run of this graph carries
+  // on one connection. A slow reader skips values and never delays the run.
+  rpc WatchFlowgraphValue(WatchFlowgraphValueRequest) returns (stream WatchFlowgraphValueResponse);
   // CancelFlowgraphRun ends a running or paused run of this graph.
   rpc CancelFlowgraphRun(CancelFlowgraphRunRequest) returns (CancelFlowgraphRunResponse);
   // ResumeFlowgraphRun continues a paused run of this graph on its current
-  // revision.
+  // revision. It also moves a standing run onto that revision when an edit
+  // left the run behind.
   rpc ResumeFlowgraphRun(ResumeFlowgraphRunRequest) returns (ResumeFlowgraphRunResponse);
 }
 
@@ -509,6 +540,79 @@ message WatchFlowgraphRunResponse {
   FlowgraphRun run = 1;
 }
 
+// GetFlowgraphCatalogRequest lists what the mounted graph may add.
+message GetFlowgraphCatalogRequest {
+}
+
+// GetFlowgraphCatalogResponse lists node templates and presets.
+message GetFlowgraphCatalogResponse {
+  // Templates are the nodes a person may add.
+  repeated FlowgraphNodeTemplate templates = 1;
+  // Presets are the starting points for an empty graph.
+  repeated FlowgraphPreset presets = 2;
+}
+
+// FlowgraphNodeTemplate is a node ready to add to a graph.
+message FlowgraphNodeTemplate {
+  // Name is the name shown for the template.
+  string name = 1;
+  // Description says what the node does, or is empty.
+  string description = 2;
+  // Node is the node to add. A person binds its object and Device.
+  FlowgraphNode node = 3;
+}
+
+// FlowgraphPreset is an edit that gives an empty graph a working layout.
+message FlowgraphPreset {
+  // Id selects the preset in commands.
+  string id = 1;
+  // Name is the name shown for the preset.
+  string name = 2;
+  // Description says what the graph does.
+  string description = 3;
+  // Edit adds the preset's nodes and connections.
+  UpdateFlowgraphRequest edit = 4;
+}
+
+// FlowgraphValueState says where a value on a connection is.
+enum FlowgraphValueState {
+  // FLOWGRAPH_VALUE_STATE_NONE means the run holds no value for the connection.
+  FLOWGRAPH_VALUE_STATE_NONE = 0;
+  // FLOWGRAPH_VALUE_STATE_WAITING means the value waits at the input.
+  FLOWGRAPH_VALUE_STATE_WAITING = 1;
+  // FLOWGRAPH_VALUE_STATE_IN_USE means a running activation holds the value.
+  FLOWGRAPH_VALUE_STATE_IN_USE = 2;
+  // FLOWGRAPH_VALUE_STATE_CONSUMED means the activation that took the value ended.
+  FLOWGRAPH_VALUE_STATE_CONSUMED = 3;
+}
+
+// WatchFlowgraphValueRequest selects a run and one connection of its graph.
+message WatchFlowgraphValueRequest {
+  // RunKey is the run to read. It must run the mounted graph.
+  string run_key = 1;
+  // ConnectionId is a connection of the graph revision the run executes.
+  string connection_id = 2;
+}
+
+// WatchFlowgraphValueResponse is the newest value on the connection.
+message WatchFlowgraphValueResponse {
+  // State says where the value is. The other fields are empty for NONE.
+  FlowgraphValueState state = 1;
+  // Key is the value's arrival key.
+  string key = 2;
+  // TaskKey is the Task that produced the value, empty for an event.
+  string task_key = 3;
+  // ObjectKey is the World object the value refers to: an event's object, or
+  // the object a Step returned a snapshot of. It is empty for plain data.
+  string object_key = 4;
+  // Size is the length of plain data in bytes.
+  uint64 size = 5;
+  // Preview holds the first bytes of plain data.
+  bytes preview = 6;
+  // Data reports whether the value is plain data, so size and preview apply.
+  bool data = 7;
+}
+
 // CancelFlowgraphRunRequest cancels one run of the mounted graph.
 message CancelFlowgraphRunRequest {
   // RunKey is the run to cancel. It must run the mounted graph.
@@ -604,6 +708,11 @@ message FlowgraphRun {
   // completed Tasks of a standing run or resetting Step visits never causes a
   // previously assigned Task key to be reused.
   uint64 next_activation_seq = 20;
+  // Settled holds the newest routed activation of each Step of a standing run,
+  // by node ID, without its inputs. A standing run drops routed activations, so
+  // this is how a reader opens the Task or child run a Step last ended. The run
+  // never reads it to advance. Pruning keeps the Tasks it names.
+  map<string, FlowgraphActivation> settled = 21;
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to
@@ -733,6 +842,11 @@ message FlowgraphArrival {
     // Event is an event on a World object.
     FlowgraphEvent event = 5;
   }
+  // FromNode is the node whose connection the arrival crossed. It is empty when
+  // the arrival crossed none, such as a run's start or a child run's outcome.
+  string from_node = 6;
+  // FromPort is the output port of FromNode that the connection leaves.
+  string from_port = 7;
 }
 
 // FlowgraphTaskOutput references an output of a Forge Task.

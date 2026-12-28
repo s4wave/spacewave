@@ -5,7 +5,12 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-import { DeviceAvailability, GraphicsCardRequest } from '../device/device.pb.js'
+import type { DeviceCapabilityState } from '../device/device.pb.js'
+import {
+  DeviceAvailability,
+  DeviceCapabilityState_Enum,
+  GraphicsCardRequest,
+} from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
 import { Frame, Opened } from '../../core/track/track.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
@@ -122,6 +127,43 @@ export const FlowgraphBindingState_Enum = /* @__PURE__ */ createEnumType(
     [2, 'FLOWGRAPH_BINDING_STATE_BOUND'],
     [3, 'FLOWGRAPH_BINDING_STATE_UNREGISTERED'],
     [4, 'FLOWGRAPH_BINDING_STATE_UNAVAILABLE'],
+  ],
+)
+
+/**
+ * FlowgraphValueState says where a value on a connection is.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphValueState
+ */
+export enum FlowgraphValueState {
+  /**
+   * FLOWGRAPH_VALUE_STATE_NONE means the run holds no value for the connection.
+   */
+  NONE = 0,
+
+  /**
+   * FLOWGRAPH_VALUE_STATE_WAITING means the value waits at the input.
+   */
+  WAITING = 1,
+
+  /**
+   * FLOWGRAPH_VALUE_STATE_IN_USE means a running activation holds the value.
+   */
+  IN_USE = 2,
+
+  /**
+   * FLOWGRAPH_VALUE_STATE_CONSUMED means the activation that took the value ended.
+   */
+  CONSUMED = 3,
+}
+
+export const FlowgraphValueState_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphValueState',
+  [
+    [0, 'FLOWGRAPH_VALUE_STATE_NONE'],
+    [1, 'FLOWGRAPH_VALUE_STATE_WAITING'],
+    [2, 'FLOWGRAPH_VALUE_STATE_IN_USE'],
+    [3, 'FLOWGRAPH_VALUE_STATE_CONSUMED'],
   ],
 )
 
@@ -683,6 +725,12 @@ export interface FlowgraphSnapshot {
    * stored.
    */
   drafts?: { [key: string]: string }
+  /**
+   * PlacementStatuses says, by node ID, what the Devices report about a
+   * standing node and what a waiting one still needs. A Step has no entry,
+   * since its run reports it. It is derived on each read and is never stored.
+   */
+  placementStatuses?: { [key: string]: FlowgraphPlacementStatus }
 }
 
 export const FlowgraphSnapshot: MessageType<FlowgraphSnapshot> =
@@ -694,6 +742,64 @@ export const FlowgraphSnapshot: MessageType<FlowgraphSnapshot> =
       [3, 'revision', 4],
       [4, 'bindings', 11, 584, FlowgraphBinding.codec],
       [5, 'drafts', 9, 584],
+      [6, 'placement_statuses', 11, 584, FlowgraphPlacementStatus.codec],
+    ],
+  )
+
+/**
+ * FlowgraphPlacementStatus says whether a standing node runs where it is placed.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphPlacementStatus
+ */
+export interface FlowgraphPlacementStatus {
+  /**
+   * Copies is the state of each Device copy, in placement order.
+   */
+  copies?: FlowgraphCopyStatus[]
+  /**
+   * Waiting says why the node has fewer copies than its requirements ask for.
+   * It is empty when no copy is missing.
+   */
+  waiting?: string
+}
+
+export const FlowgraphPlacementStatus: MessageType<FlowgraphPlacementStatus> =
+  /* @__PURE__ */ createMessageType<FlowgraphPlacementStatus>(
+    's4wave.flowgraph.FlowgraphPlacementStatus',
+    () => [
+      [1, 'copies', 11, 1, FlowgraphCopyStatus.codec],
+      [2, 'waiting', 9],
+    ],
+  )
+
+/**
+ * FlowgraphCopyStatus is what one Device reports about its copy of a node.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphCopyStatus
+ */
+export interface FlowgraphCopyStatus {
+  /**
+   * DeviceKey is the object key of the Device.
+   */
+  deviceKey?: string
+  /**
+   * State is the state of the node on the Device, or unknown before the Device
+   * reports it.
+   */
+  state?: DeviceCapabilityState
+  /**
+   * Detail says why the node is in this state, such as why the Device refused it.
+   */
+  detail?: string
+}
+
+export const FlowgraphCopyStatus: MessageType<FlowgraphCopyStatus> =
+  /* @__PURE__ */ createMessageType<FlowgraphCopyStatus>(
+    's4wave.flowgraph.FlowgraphCopyStatus',
+    () => [
+      [1, 'device_key', 9],
+      [2, 'state', 14, 0, DeviceCapabilityState_Enum],
+      [3, 'detail', 9],
     ],
   )
 
@@ -1263,6 +1369,185 @@ export const WatchFlowgraphRunResponse: MessageType<WatchFlowgraphRunResponse> =
   )
 
 /**
+ * GetFlowgraphCatalogRequest lists what the mounted graph may add.
+ *
+ * @generated from message s4wave.flowgraph.GetFlowgraphCatalogRequest
+ */
+export interface GetFlowgraphCatalogRequest {}
+
+export const GetFlowgraphCatalogRequest: MessageType<GetFlowgraphCatalogRequest> =
+  /* @__PURE__ */ createMessageType<GetFlowgraphCatalogRequest>(
+    's4wave.flowgraph.GetFlowgraphCatalogRequest',
+    () => [],
+  )
+
+/**
+ * GetFlowgraphCatalogResponse lists node templates and presets.
+ *
+ * @generated from message s4wave.flowgraph.GetFlowgraphCatalogResponse
+ */
+export interface GetFlowgraphCatalogResponse {
+  /**
+   * Templates are the nodes a person may add.
+   */
+  templates?: FlowgraphNodeTemplate[]
+  /**
+   * Presets are the starting points for an empty graph.
+   */
+  presets?: FlowgraphPreset[]
+}
+
+export const GetFlowgraphCatalogResponse: MessageType<GetFlowgraphCatalogResponse> =
+  /* @__PURE__ */ createMessageType<GetFlowgraphCatalogResponse>(
+    's4wave.flowgraph.GetFlowgraphCatalogResponse',
+    () => [
+      [1, 'templates', 11, 1, FlowgraphNodeTemplate.codec],
+      [2, 'presets', 11, 1, FlowgraphPreset.codec],
+    ],
+  )
+
+/**
+ * FlowgraphNodeTemplate is a node ready to add to a graph.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphNodeTemplate
+ */
+export interface FlowgraphNodeTemplate {
+  /**
+   * Name is the name shown for the template.
+   */
+  name?: string
+  /**
+   * Description says what the node does, or is empty.
+   */
+  description?: string
+  /**
+   * Node is the node to add. A person binds its object and Device.
+   */
+  node?: FlowgraphNode
+}
+
+export const FlowgraphNodeTemplate: MessageType<FlowgraphNodeTemplate> =
+  /* @__PURE__ */ createMessageType<FlowgraphNodeTemplate>(
+    's4wave.flowgraph.FlowgraphNodeTemplate',
+    () => [
+      [1, 'name', 9],
+      [2, 'description', 9],
+      [3, 'node', 11, 0, FlowgraphNode.codec],
+    ],
+  )
+
+/**
+ * FlowgraphPreset is an edit that gives an empty graph a working layout.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphPreset
+ */
+export interface FlowgraphPreset {
+  /**
+   * Id selects the preset in commands.
+   */
+  id?: string
+  /**
+   * Name is the name shown for the preset.
+   */
+  name?: string
+  /**
+   * Description says what the graph does.
+   */
+  description?: string
+  /**
+   * Edit adds the preset's nodes and connections.
+   */
+  edit?: UpdateFlowgraphRequest
+}
+
+export const FlowgraphPreset: MessageType<FlowgraphPreset> =
+  /* @__PURE__ */ createMessageType<FlowgraphPreset>(
+    's4wave.flowgraph.FlowgraphPreset',
+    () => [
+      [1, 'id', 9],
+      [2, 'name', 9],
+      [3, 'description', 9],
+      [4, 'edit', 11, 0, UpdateFlowgraphRequest.codec],
+    ],
+  )
+
+/**
+ * WatchFlowgraphValueRequest selects a run and one connection of its graph.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphValueRequest
+ */
+export interface WatchFlowgraphValueRequest {
+  /**
+   * RunKey is the run to read. It must run the mounted graph.
+   */
+  runKey?: string
+  /**
+   * ConnectionId is a connection of the graph revision the run executes.
+   */
+  connectionId?: string
+}
+
+export const WatchFlowgraphValueRequest: MessageType<WatchFlowgraphValueRequest> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphValueRequest>(
+    's4wave.flowgraph.WatchFlowgraphValueRequest',
+    () => [
+      [1, 'run_key', 9],
+      [2, 'connection_id', 9],
+    ],
+  )
+
+/**
+ * WatchFlowgraphValueResponse is the newest value on the connection.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphValueResponse
+ */
+export interface WatchFlowgraphValueResponse {
+  /**
+   * State says where the value is. The other fields are empty for NONE.
+   */
+  state?: FlowgraphValueState
+  /**
+   * Key is the value's arrival key.
+   */
+  key?: string
+  /**
+   * TaskKey is the Task that produced the value, empty for an event.
+   */
+  taskKey?: string
+  /**
+   * ObjectKey is the World object the value refers to: an event's object, or
+   * the object a Step returned a snapshot of. It is empty for plain data.
+   */
+  objectKey?: string
+  /**
+   * Size is the length of plain data in bytes.
+   */
+  size?: bigint
+  /**
+   * Preview holds the first bytes of plain data.
+   */
+  preview?: Uint8Array
+  /**
+   * Data reports whether the value is plain data, so size and preview apply.
+   */
+  data?: boolean
+}
+
+export const WatchFlowgraphValueResponse: MessageType<WatchFlowgraphValueResponse> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphValueResponse>(
+    's4wave.flowgraph.WatchFlowgraphValueResponse',
+    () => [
+      [1, 'state', 14, 0, FlowgraphValueState_Enum],
+      [2, 'key', 9],
+      [3, 'task_key', 9],
+      [4, 'object_key', 9],
+      [5, 'size', 4],
+      [6, 'preview', 12],
+      [7, 'data', 8],
+    ],
+  )
+
+/**
  * CancelFlowgraphRunRequest cancels one run of the mounted graph.
  *
  * @generated from message s4wave.flowgraph.CancelFlowgraphRunRequest
@@ -1425,6 +1710,13 @@ export interface FlowgraphRun {
    * previously assigned Task key to be reused.
    */
   nextActivationSeq?: bigint
+  /**
+   * Settled holds the newest routed activation of each Step of a standing run,
+   * by node ID, without its inputs. A standing run drops routed activations, so
+   * this is how a reader opens the Task or child run a Step last ended. The run
+   * never reads it to advance. Pruning keeps the Tasks it names.
+   */
+  settled?: { [key: string]: FlowgraphActivation }
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1451,6 +1743,7 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [18, 'started_at', 11, 0, Timestamp.codec],
       [19, 'settled_at', 11, 0, Timestamp.codec],
       [20, 'next_activation_seq', 4],
+      [21, 'settled', 11, 584, FlowgraphActivation.codec],
     ],
   )
 
@@ -1751,6 +2044,15 @@ export interface FlowgraphArrival {
    */
   key?: string
   /**
+   * FromNode is the node whose connection the arrival crossed. It is empty when
+   * the arrival crossed none, such as a run's start or a child run's outcome.
+   */
+  fromNode?: string
+  /**
+   * FromPort is the output port of FromNode that the connection leaves.
+   */
+  fromPort?: string
+  /**
    * Source is where the arrival came from. It is unset for a run's start.
    *
    * @generated from oneof s4wave.flowgraph.FlowgraphArrival.source
@@ -1770,6 +2072,8 @@ export const FlowgraphArrival: MessageType<FlowgraphArrival> =
       [3, 'key', 9],
       [4, 'task_output', 11, 0, FlowgraphTaskOutput.codec, 'source'],
       [5, 'event', 11, 0, FlowgraphEvent.codec, 'source'],
+      [6, 'from_node', 9],
+      [7, 'from_port', 9],
     ],
   )
 

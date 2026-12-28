@@ -132,6 +132,7 @@ import "embed"
 //go:embed sdk/flowgraph/flowgraph_srpc.pb.ts
 //go:embed sdk/flowgraph/flowgraph_typeid.pb.ts
 //go:embed sdk/flowgraph/index.ts
+//go:embed sdk/flowgraph/object-uses.ts
 //go:embed sdk/flowgraph/run-list.ts
 //go:embed sdk/flowgraph/stale-revision-error.ts
 //go:embed sdk/forge/execution.ts

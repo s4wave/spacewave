@@ -421,7 +421,7 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	}
 	defer tb.Release()
 
-	// Store a run that references its Flowgraph, Job, and Tasks.
+	// Store a run that references its Flowgraph, Job, Tasks, and child runs.
 	run := &s4wave_flowgraph.FlowgraphRun{
 		FlowgraphKey:      "graph",
 		FlowgraphRevision: 7,
@@ -438,6 +438,9 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 				{Seq: 1, Arrival: eventArrival("step", "in", "events/live", "event-0")},
 			},
 			LastInputSeq: 1,
+		}, {
+			NodeId:      "sub",
+			ChildRunKey: "run/child-1",
 		}},
 		Arrivals: []*s4wave_flowgraph.FlowgraphArrival{
 			taskArrival("next", "in", "run/job/task-1", "out"),
@@ -445,6 +448,10 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 			{NodeId: "step"},
 		},
 		Visits: map[string]*s4wave_flowgraph.FlowgraphVisits{"step": {Count: 1, Spend: 3}},
+		Settled: map[string]*s4wave_flowgraph.FlowgraphActivation{
+			"last": {NodeId: "last", TaskKey: "run/job/task-2", Done: true},
+			"sub":  {NodeId: "sub", ChildRunKey: "run/child-0", Done: true},
+		},
 	}
 	setObjectBlock(t, ctx, tb.WorldState, "run", s4wave_flowgraph.FlowgraphRunTypeID, run)
 
@@ -467,12 +474,16 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-1"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-0"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/live"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-1"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/room"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-2"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-0"},
 	})
 
 	// Rewrite the run with destination keys.
 	mapping := space_migration.NewIdentityMap()
-	for _, key := range []string{"graph", "run/job", "run/job/task-0", "run/job/task-1", "events/live", "events/room"} {
+	for _, reference := range inspection.References {
+		key := reference.Value
 		mapping.ObjectKeys[key] = key + "-destination"
 	}
 	result, err := handler.Rewrite(ctx, object, mapping)
@@ -485,7 +496,10 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-1-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-0-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/live-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-1-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/room-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-2-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-0-destination"},
 	})
 
 	// Decode the rewritten payload.
@@ -502,6 +516,9 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	want.Activations[0].TaskKey = "run/job/task-1-destination"
 	want.Activations[0].Inputs[0].GetTaskOutput().TaskKey = "run/job/task-0-destination"
 	want.Activations[0].Inbox[0].GetArrival().GetEvent().ObjectKey = "events/live-destination"
+	want.Activations[1].ChildRunKey = "run/child-1-destination"
+	want.Settled["last"].TaskKey = "run/job/task-2-destination"
+	want.Settled["sub"].ChildRunKey = "run/child-0-destination"
 	want.Arrivals[0].GetTaskOutput().TaskKey = "run/job/task-1-destination"
 	want.Arrivals[1].GetEvent().ObjectKey = "events/room-destination"
 	if !rewritten.EqualVT(want) {

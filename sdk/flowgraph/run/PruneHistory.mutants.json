@@ -13,8 +13,8 @@
     "name": "pruner trusts unlocked scanCand without rechecking pinned arrivals under writer lock",
     "replace": [
       [
-        "  /\\ s \\notin pinnedByArrivals\n  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)",
-        "  /\\ TRUE\n  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)"
+        "  /\\ s \\notin pinnedByArrivals\n  /\\ s \\notin childPinned\n  /\\ s # settled\n  /\\ OutsideRetain(s)",
+        "  /\\ TRUE\n  /\\ s \\notin childPinned\n  /\\ s # settled\n  /\\ OutsideRetain(s)"
       ]
     ],
     "expect": "NoPrunePinned"
@@ -23,11 +23,25 @@
     "name": "pruner skips dynamic child run pin check under writer lock",
     "replace": [
       [
-        "  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)",
-        "  /\\ TRUE\n  /\\ OutsideRetain(s)"
+        "  /\\ s \\notin childPinned\n  /\\ s # settled\n  /\\ OutsideRetain(s)",
+        "  /\\ TRUE\n  /\\ s # settled\n  /\\ OutsideRetain(s)"
       ]
     ],
     "expect": "NoPruneChildPinned"
+  },
+  {
+    "name": "pruner ignores the last Task the run names for a Step",
+    "replace": [
+      [
+        "                     /\\ s # settled\n",
+        ""
+      ],
+      [
+        "  /\\ s # settled\n  /\\ OutsideRetain(s)",
+        "  /\\ TRUE\n  /\\ OutsideRetain(s)"
+      ]
+    ],
+    "expect": "NoPruneSettled"
   },
   {
     "name": "pruner skips external graph reference check under writer lock",

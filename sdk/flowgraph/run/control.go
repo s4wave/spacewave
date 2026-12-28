@@ -20,5 +20,10 @@ func (Control) ResumeRun(ctx context.Context, ws world.WorldState, runKey string
 	return ResumeRun(ctx, ws, runKey)
 }
 
+// ReadValue implements s4wave_flowgraph.RunControl.
+func (Control) ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID string) (*s4wave_flowgraph.WatchFlowgraphValueResponse, error) {
+	return ReadValue(ctx, ws, runKey, connectionID)
+}
+
 // _ is a type assertion.
 var _ s4wave_flowgraph.RunControl = Control{}

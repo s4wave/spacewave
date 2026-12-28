@@ -221,11 +221,15 @@ func writeDeviceShow(
 		io.WriteString(w, "\nCAPABILITIES:\n")
 		rows := [][]string{{"ID", "KIND", "STATE", "DETAIL"}}
 		for _, capability := range capabilities {
-			state := strings.TrimPrefix(capability.GetState().String(), "DEVICE_CAPABILITY_STATE_")
-			rows = append(rows, []string{capability.GetId(), capability.GetKind(), strings.ToLower(state), capability.GetDetail()})
+			rows = append(rows, []string{capability.GetId(), capability.GetKind(), describeCapabilityState(capability.GetState()), capability.GetDetail()})
 		}
 		writeTable(w, "  ", rows)
 	}
+}
+
+// describeCapabilityState returns the short name of a capability state.
+func describeCapabilityState(state s4wave_device.DeviceCapabilityState) string {
+	return strings.ToLower(strings.TrimPrefix(state.String(), "DEVICE_CAPABILITY_STATE_"))
 }
 
 // deviceShowCard is one graphics card row of device show.

@@ -281,12 +281,12 @@ func TestPruneStandingHistoryAdversarialPinsAndSafetyGuards(t *testing.T) {
 		t.Fatalf("prune ordinary run err = %v, want ErrNotStandingRun", err)
 	}
 
-	// Seed 9 Tasks (a0..a7 + non-sequence "custom") with one distinct hazard on
-	// each of a0..a6 and a completely clean settled subtree on a7.
-	var keys [8]string
+	// Seed 10 Tasks (a0..a8 + non-sequence "custom") with one distinct hazard on
+	// each of a0..a6 and a8, and a completely clean settled subtree on a7.
+	var keys [9]string
 	var a3Fail, a5Pass, a7Fail string
 	e.exec(func(ctx context.Context, tx world.WorldState) error {
-		for i := range 8 {
+		for i := range keys {
 			withFail := i == 3 || i == 7
 			tk, pk, _, fk := e.seedSettledTask(ctx, tx, jobKey, "a"+strconv.Itoa(i), withFail)
 			keys[i] = tk
@@ -313,7 +313,8 @@ func TestPruneStandingHistoryAdversarialPinsAndSafetyGuards(t *testing.T) {
 	})
 
 	// Pin a0 via Arrivals, a1 via Activation.Inputs, a2 via Activation.Inbox,
-	// a3 via its failure Event object in Arrivals, and a6 inside childKey's Arrivals.
+	// a3 via its failure Event object in Arrivals, a6 inside childKey's Arrivals,
+	// and a8 as the last Task a Step settled.
 	e.writeRun(childKey, func(child *s4wave_flowgraph.FlowgraphRun) {
 		child.Arrivals = append(child.Arrivals, &s4wave_flowgraph.FlowgraphArrival{
 			NodeId: "a",
@@ -324,6 +325,7 @@ func TestPruneStandingHistoryAdversarialPinsAndSafetyGuards(t *testing.T) {
 		})
 	})
 	e.writeStanding(func(run *s4wave_flowgraph.FlowgraphRun) {
+		run.Settled = map[string]*s4wave_flowgraph.FlowgraphActivation{"a": {NodeId: "a", TaskKey: keys[8], Done: true}}
 		run.Arrivals = []*s4wave_flowgraph.FlowgraphArrival{
 			{
 				NodeId: "a",
@@ -370,7 +372,7 @@ func TestPruneStandingHistoryAdversarialPinsAndSafetyGuards(t *testing.T) {
 	})
 
 	// Prune with Retain=0: only a7 (and its target/pass/exec/failure = 5 objects)
-	// may be deleted; all seven guarded Tasks and "custom" must survive intact.
+	// may be deleted; all eight guarded Tasks and "custom" must survive intact.
 	res, err := flowgraph_run.PruneStandingHistory(e.ctx, e.tb.Engine, key, flowgraph_run.PruneHistoryOptions{
 		Retain:     0,
 		BatchLimit: 4,
@@ -379,12 +381,12 @@ func TestPruneStandingHistoryAdversarialPinsAndSafetyGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.PrunedTasks != 1 || res.PrunedObjects != 5 ||
-		res.SkippedPinned != 5 || res.SkippedUnsettled != 1 ||
+		res.SkippedPinned != 6 || res.SkippedUnsettled != 1 ||
 		res.SkippedExternalRef != 1 || res.SkippedNonSequence != 1 ||
-		res.WatermarkSeq != 8 {
-		t.Fatalf("adversarial prune = %+v, want pruned=1(5 objs) pinned=5 unsettled=1 ext=1 non_seq=1 watermark=8", res)
+		res.WatermarkSeq != 9 {
+		t.Fatalf("adversarial prune = %+v, want pruned=1(5 objs) pinned=6 unsettled=1 ext=1 non_seq=1 watermark=9", res)
 	}
-	for i := range 7 {
+	for _, i := range []int{0, 1, 2, 3, 4, 5, 6, 8} {
 		if found, err := e.tb.WorldState.HasObject(e.ctx, keys[i]); err != nil || !found {
 			t.Fatalf("guarded task a%d was deleted: found=%v err=%v", i, found, err)
 		}

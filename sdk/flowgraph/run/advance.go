@@ -147,13 +147,12 @@ func readRun(ctx context.Context, ws world.WorldState, runKey string) (
 // and pauses the run at its Step. Either way, the live inputs the activation
 // never acknowledged return to the arrivals with their keys, so the next
 // readiness pass starts a successor that receives them. A standing run then
-// drops the activations it routed: their Tasks and the Job keep the record, so
-// the run holds only the activations still running.
+// drops the activations it routed, keeping the newest of each Step in Settled:
+// their Tasks and the Job keep the record, so the run holds only the activations
+// still running and at most one settled activation per Step.
 func (r *runner) route(ctx context.Context) error {
 	if r.run.GetStanding() {
-		defer func() {
-			r.run.Activations = slices.DeleteFunc(r.run.Activations, (*s4wave_flowgraph.FlowgraphActivation).GetDone)
-		}()
+		defer r.dropSettled()
 	}
 	for _, activation := range r.run.GetActivations() {
 		// Skip routed activations and advance nested composite child runs.
@@ -295,14 +294,22 @@ func (r *runner) deliverOutput(nodeID, port, taskKey, outputName, key string) {
 		if connection.GetOutputPort() != port {
 			continue
 		}
-		r.run.Arrivals = append(r.run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{
-			NodeId: connection.GetInputNode(),
-			Port:   connection.GetInputPort(),
-			Key:    key,
-			Source: &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
-				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: outputName},
-			},
-		})
+		arrival := newArrival(connection, key)
+		arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
+			TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{TaskKey: taskKey, OutputName: outputName},
+		}
+		r.run.Arrivals = append(r.run.Arrivals, arrival)
+	}
+}
+
+// newArrival returns an arrival that crossed connection, without its source.
+func newArrival(connection *s4wave_flowgraph.FlowgraphConnection, key string) *s4wave_flowgraph.FlowgraphArrival {
+	return &s4wave_flowgraph.FlowgraphArrival{
+		NodeId:   connection.GetInputNode(),
+		Port:     connection.GetInputPort(),
+		Key:      key,
+		FromNode: connection.GetOutputNode(),
+		FromPort: connection.GetOutputPort(),
 	}
 }
 
@@ -1080,20 +1087,39 @@ func (r *runner) routeFailure(ctx context.Context, activation *s4wave_flowgraph.
 	// Deliver the failure record on each connection leaving failurePort.
 	activation.Output = failurePort
 	for _, conn := range conns {
-		r.run.Arrivals = append(r.run.Arrivals, &s4wave_flowgraph.FlowgraphArrival{
-			NodeId: conn.GetInputNode(),
-			Port:   conn.GetInputPort(),
-			Key:    activation.GetKey(),
-			Source: &s4wave_flowgraph.FlowgraphArrival_Event{
-				Event: &s4wave_flowgraph.FlowgraphEvent{
-					ObjectKey: failKey,
-					EventId:   activation.GetTaskKey(),
-					Port:      failurePort,
-				},
+		arrival := newArrival(conn, activation.GetKey())
+		arrival.Source = &s4wave_flowgraph.FlowgraphArrival_Event{
+			Event: &s4wave_flowgraph.FlowgraphEvent{
+				ObjectKey: failKey,
+				EventId:   activation.GetTaskKey(),
+				Port:      failurePort,
 			},
-		})
+		}
+		r.run.Arrivals = append(r.run.Arrivals, arrival)
 	}
 	return true, nil
+}
+
+// dropSettled removes the routed activations from a standing run and keeps the
+// newest of each Step the graph still has as the Step's settled activation.
+func (r *runner) dropSettled() {
+	r.run.Activations = slices.DeleteFunc(r.run.Activations, func(activation *s4wave_flowgraph.FlowgraphActivation) bool {
+		// Keep running activations.
+		if !activation.GetDone() {
+			return false
+		}
+
+		// Record the outcome without the inputs its Task already holds.
+		nodeID := activation.GetNodeId()
+		if r.graph.GetNodes()[nodeID].GetTypeId() == s4wave_flowgraph.StepNodeTypeID {
+			activation.Inputs, activation.Inbox = nil, nil
+			if r.run.Settled == nil {
+				r.run.Settled = make(map[string]*s4wave_flowgraph.FlowgraphActivation)
+			}
+			r.run.Settled[nodeID] = activation
+		}
+		return true
+	})
 }
 
 // visits returns a Step's counters, creating them on first use.

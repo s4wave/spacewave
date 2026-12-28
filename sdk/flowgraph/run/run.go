@@ -315,6 +315,11 @@ func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey str
 			delete(next.Visits, id)
 		}
 	}
+	for id := range next.GetSettled() {
+		if gone(id) {
+			delete(next.Settled, id)
+		}
+	}
 	for id := range next.GetCursor() {
 		node, was := graph.GetNodes()[id], previous.GetNodes()[id]
 		if node == nil || node.GetObjectKey() != was.GetObjectKey() || node.GetTypeId() != was.GetTypeId() {

@@ -49,13 +49,25 @@ func ExLookupFlowgraphNodeType(
 // ExCheckFlowgraphNodeType reports whether a controller supplies a node type to
 // the World engineID now. It starts no plugin and does not wait for one.
 func ExCheckFlowgraphNodeType(ctx context.Context, b bus.Bus, engineID, typeID string) (bool, error) {
+	nodeType, err := ExObserveFlowgraphNodeType(ctx, b, engineID, typeID)
+	return nodeType != nil, err
+}
+
+// ExObserveFlowgraphNodeType returns the node type a controller supplies to the
+// World engineID now, or nil when none does. It starts no plugin and does not
+// wait for one. The value may be released once the call returns, so use it only
+// to describe the type.
+func ExObserveFlowgraphNodeType(ctx context.Context, b bus.Bus, engineID, typeID string) (FlowgraphNodeType, error) {
 	av, _, avRef, err := bus.ExecOneOffTyped[LookupFlowgraphNodeTypeValue](
 		ctx, b, NewObserveFlowgraphNodeType(engineID, typeID), bus.ReturnWhenIdle(), nil,
 	)
 	if avRef != nil {
 		avRef.Release()
 	}
-	return av != nil, err
+	if err != nil || av == nil {
+		return nil, err
+	}
+	return av.GetValue(), nil
 }
 
 // ExWatchFlowgraphNodeType calls onChange each time a controller starts or stops

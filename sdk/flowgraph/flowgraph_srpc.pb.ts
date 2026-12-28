@@ -7,6 +7,8 @@ import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
   CancelFlowgraphRunRequest,
   CancelFlowgraphRunResponse,
+  GetFlowgraphCatalogRequest,
+  GetFlowgraphCatalogResponse,
   GetFlowgraphRequest,
   GetFlowgraphResponse,
   ListFlowgraphChangesRequest,
@@ -22,6 +24,8 @@ import {
   WatchFlowgraphRunResponse,
   WatchFlowgraphRunsRequest,
   WatchFlowgraphRunsResponse,
+  WatchFlowgraphValueRequest,
+  WatchFlowgraphValueResponse,
   WatchNodeTrackRequest,
 } from './flowgraph.pb.js'
 import {
@@ -99,6 +103,18 @@ export const FlowgraphResourceServiceDefinition = {
       kind: MethodKind.ServerStreaming,
     },
     /**
+     * GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+     * presets it may start from. It starts no plugin.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraphCatalog
+     */
+    GetFlowgraphCatalog: {
+      name: 'GetFlowgraphCatalog',
+      I: GetFlowgraphCatalogRequest,
+      O: GetFlowgraphCatalogResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * ListFlowgraphChanges reads the graph's revisions from the World changelog.
      *
      * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphChanges
@@ -133,6 +149,18 @@ export const FlowgraphResourceServiceDefinition = {
       kind: MethodKind.ServerStreaming,
     },
     /**
+     * WatchFlowgraphValue streams the newest value a run of this graph carries
+     * on one connection. A slow reader skips values and never delays the run.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphValue
+     */
+    WatchFlowgraphValue: {
+      name: 'WatchFlowgraphValue',
+      I: WatchFlowgraphValueRequest,
+      O: WatchFlowgraphValueResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
      * CancelFlowgraphRun ends a running or paused run of this graph.
      *
      * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
@@ -145,7 +173,8 @@ export const FlowgraphResourceServiceDefinition = {
     },
     /**
      * ResumeFlowgraphRun continues a paused run of this graph on its current
-     * revision.
+     * revision. It also moves a standing run onto that revision when an edit
+     * left the run behind.
      *
      * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
      */
@@ -218,6 +247,17 @@ export interface FlowgraphResourceService {
   ): MessageStream<WatchFlowgraphResponse>
 
   /**
+   * GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+   * presets it may start from. It starts no plugin.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraphCatalog
+   */
+  GetFlowgraphCatalog(
+    request: GetFlowgraphCatalogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetFlowgraphCatalogResponse>
+
+  /**
    * ListFlowgraphChanges reads the graph's revisions from the World changelog.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphChanges
@@ -249,6 +289,17 @@ export interface FlowgraphResourceService {
   ): MessageStream<WatchFlowgraphRunResponse>
 
   /**
+   * WatchFlowgraphValue streams the newest value a run of this graph carries
+   * on one connection. A slow reader skips values and never delays the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphValue
+   */
+  WatchFlowgraphValue(
+    request: WatchFlowgraphValueRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphValueResponse>
+
+  /**
    * CancelFlowgraphRun ends a running or paused run of this graph.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
@@ -260,7 +311,8 @@ export interface FlowgraphResourceService {
 
   /**
    * ResumeFlowgraphRun continues a paused run of this graph on its current
-   * revision.
+   * revision. It also moves a standing run onto that revision when an edit
+   * left the run behind.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
    */
@@ -335,6 +387,18 @@ export interface FlowgraphResourceServiceHandler {
   ): MessageStream<WatchFlowgraphResponse>
 
   /**
+   * GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+   * presets it may start from. It starts no plugin.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraphCatalog
+   */
+  GetFlowgraphCatalog(
+    request: GetFlowgraphCatalogRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<GetFlowgraphCatalogResponse>
+
+  /**
    * ListFlowgraphChanges reads the graph's revisions from the World changelog.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphChanges
@@ -369,6 +433,18 @@ export interface FlowgraphResourceServiceHandler {
   ): MessageStream<WatchFlowgraphRunResponse>
 
   /**
+   * WatchFlowgraphValue streams the newest value a run of this graph carries
+   * on one connection. A slow reader skips values and never delays the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphValue
+   */
+  WatchFlowgraphValue(
+    request: WatchFlowgraphValueRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchFlowgraphValueResponse>
+
+  /**
    * CancelFlowgraphRun ends a running or paused run of this graph.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
@@ -381,7 +457,8 @@ export interface FlowgraphResourceServiceHandler {
 
   /**
    * ResumeFlowgraphRun continues a paused run of this graph on its current
-   * revision.
+   * revision. It also moves a standing run onto that revision when an edit
+   * left the run behind.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
    */
@@ -406,9 +483,11 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.GetFlowgraph = this.GetFlowgraph.bind(this)
     this.UpdateFlowgraph = this.UpdateFlowgraph.bind(this)
     this.WatchFlowgraph = this.WatchFlowgraph.bind(this)
+    this.GetFlowgraphCatalog = this.GetFlowgraphCatalog.bind(this)
     this.ListFlowgraphChanges = this.ListFlowgraphChanges.bind(this)
     this.WatchFlowgraphRuns = this.WatchFlowgraphRuns.bind(this)
     this.WatchFlowgraphRun = this.WatchFlowgraphRun.bind(this)
+    this.WatchFlowgraphValue = this.WatchFlowgraphValue.bind(this)
     this.CancelFlowgraphRun = this.CancelFlowgraphRun.bind(this)
     this.ResumeFlowgraphRun = this.ResumeFlowgraphRun.bind(this)
   }
@@ -510,6 +589,26 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
   }
 
   /**
+   * GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+   * presets it may start from. It starts no plugin.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.GetFlowgraphCatalog
+   */
+  async GetFlowgraphCatalog(
+    request: GetFlowgraphCatalogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<GetFlowgraphCatalogResponse> {
+    const requestMsg = GetFlowgraphCatalogRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.GetFlowgraphCatalog.name,
+      GetFlowgraphCatalogRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return GetFlowgraphCatalogResponse.fromBinary(result)
+  }
+
+  /**
    * ListFlowgraphChanges reads the graph's revisions from the World changelog.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphChanges
@@ -568,6 +667,26 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
   }
 
   /**
+   * WatchFlowgraphValue streams the newest value a run of this graph carries
+   * on one connection. A slow reader skips values and never delays the run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphValue
+   */
+  WatchFlowgraphValue(
+    request: WatchFlowgraphValueRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphValueResponse> {
+    const requestMsg = WatchFlowgraphValueRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.WatchFlowgraphValue.name,
+      WatchFlowgraphValueRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchFlowgraphValueResponse)(result)
+  }
+
+  /**
    * CancelFlowgraphRun ends a running or paused run of this graph.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
@@ -588,7 +707,8 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
 
   /**
    * ResumeFlowgraphRun continues a paused run of this graph on its current
-   * revision.
+   * revision. It also moves a standing run onto that revision when an edit
+   * left the run behind.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
    */

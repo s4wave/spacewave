@@ -77,7 +77,8 @@ func DeliverEvents(
 		port := node.FindPort(event.GetPort())
 		if node.GetObjectKey() != "" {
 			port = nil
-			if len(bindings) != 0 && bindings[0].GetObjectKey() == node.GetObjectKey() && bindings[0].GetState() == s4wave_flowgraph.FlowgraphBindingState_FLOWGRAPH_BINDING_STATE_BOUND {
+			if len(bindings) != 0 && bindings[0].GetObjectKey() == node.GetObjectKey() &&
+				bindings[0].GetState() == s4wave_flowgraph.FlowgraphBindingState_FLOWGRAPH_BINDING_STATE_BOUND {
 				port = bindings[0].FindPort(event.GetPort())
 			}
 		}
@@ -94,18 +95,15 @@ func DeliverEvents(
 			if event.GetPort() != "" && connection.GetOutputPort() != event.GetPort() {
 				continue
 			}
-			next.Arrivals = append(next.Arrivals, &s4wave_flowgraph.FlowgraphArrival{
-				NodeId: connection.GetInputNode(),
-				Port:   connection.GetInputPort(),
-				Key:    event.GetKey(),
-				Source: &s4wave_flowgraph.FlowgraphArrival_Event{
-					Event: &s4wave_flowgraph.FlowgraphEvent{
-						ObjectKey: event.GetObjectKey(),
-						EventId:   event.GetEventId(),
-						Port:      event.GetPort(),
-					},
+			arrival := newArrival(connection, event.GetKey())
+			arrival.Source = &s4wave_flowgraph.FlowgraphArrival_Event{
+				Event: &s4wave_flowgraph.FlowgraphEvent{
+					ObjectKey: event.GetObjectKey(),
+					EventId:   event.GetEventId(),
+					Port:      event.GetPort(),
 				},
-			})
+			}
+			next.Arrivals = append(next.Arrivals, arrival)
 		}
 	}
 	if len(req.GetNextCursor()) == 0 {

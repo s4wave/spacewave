@@ -14,6 +14,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
+	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	os_system "github.com/s4wave/spacewave/os/system"
@@ -79,16 +80,26 @@ func (a *flowgraphArgs) mountEngine(c *cli.Context) (*sdk_engine.SDKEngine, func
 	return engine, cleanup, err
 }
 
-// mountResource mounts the selected Flowgraph's typed Resource.
+// mountResource mounts the typed Resource of the selected Flowgraph, or of the
+// Space's only Flowgraph.
 func (a *flowgraphArgs) mountResource(c *cli.Context) (flowgraph.SRPCFlowgraphResourceServiceClient, string, func(), error) {
-	// Resolve the session, then discover the Flowgraph when no key was given.
+	return a.mountResourceOr(c, discoverFlowgraphObject)
+}
+
+// mountResourceOr mounts the typed Resource of the selected Flowgraph, or of the
+// one find names when no key was given.
+func (a *flowgraphArgs) mountResourceOr(
+	c *cli.Context,
+	find func(context.Context, *sdk_engine.SDKEngine) (string, error),
+) (flowgraph.SRPCFlowgraphResourceServiceClient, string, func(), error) {
+	// Resolve the session, then find the Flowgraph when no key was given.
 	sessionIdx, err := sessionIndexFromInt(a.sessionIdx)
 	if err != nil {
 		return nil, "", nil, err
 	}
 	var discover func(context.Context, *sdk_engine.SDKEngine) (string, error)
 	if a.key == "" {
-		discover = discoverFlowgraphObject
+		discover = find
 	}
 
 	// Mount the chain from the daemon to the typed object.
@@ -221,6 +232,21 @@ func (a *flowgraphArgs) writeSnapshot(key string, snapshot *flowgraph.FlowgraphS
 		writeTable(w, "  ", rows)
 	}
 
+	// Print what each Device reports, and what a waiting node still needs.
+	if statuses := snapshot.GetPlacementStatuses(); len(statuses) != 0 {
+		io.WriteString(w, "\nPLACEMENT STATUS:\n")
+		rows := [][]string{{"NODE", "DEVICE", "STATE", "DETAIL"}}
+		for _, id := range slices.Sorted(maps.Keys(statuses)) {
+			for _, placed := range statuses[id].GetCopies() {
+				rows = append(rows, []string{id, placed.GetDeviceKey(), describeCapabilityState(placed.GetState()), placed.GetDetail()})
+			}
+			if waiting := statuses[id].GetWaiting(); waiting != "" {
+				rows = append(rows, []string{id, "-", "waiting", waiting})
+			}
+		}
+		writeTable(w, "  ", rows)
+	}
+
 	// Print the connections from output to input.
 	if connections := state.GetConnections(); len(connections) != 0 {
 		io.WriteString(w, "\nCONNECTIONS:\n")
@@ -267,6 +293,7 @@ func newFlowgraphCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			buildFlowgraphConnectCommand(),
 			buildFlowgraphDisconnectCommand(),
 			buildFlowgraphHistoryCommand(),
+			buildFlowgraphUsesCommand(),
 			buildFlowgraphRunCommand(),
 			buildFlowgraphSplatCommand(),
 			buildFlowgraphDevImageCommand(),
@@ -278,6 +305,8 @@ func newFlowgraphCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 type flowgraphCreateArgs struct {
 	flowgraphArgs
 	name string
+	// preset is the ID of the preset the graph starts from, or empty.
+	preset string
 }
 
 // BuildFlags returns the create flags.
@@ -286,6 +315,10 @@ func (a *flowgraphCreateArgs) BuildFlags() []cli.Flag {
 		Name:        "name",
 		Usage:       "display name",
 		Destination: &a.name,
+	}, &cli.StringFlag{
+		Name:        "preset",
+		Usage:       "start from a preset: latest-file keeps the newest changed file of a Drive",
+		Destination: &a.preset,
 	})
 }
 
@@ -303,17 +336,78 @@ func (a *flowgraphCreateArgs) Run(c *cli.Context) error {
 		}
 	}
 
-	// Apply the create operation in one World transaction.
+	// Find the preset before writing anything.
+	var edit *flowgraph.UpdateFlowgraphRequest
+	if a.preset != "" {
+		presets := flowgraph.FlowgraphPresets(key)
+		idx := slices.IndexFunc(presets, func(p *flowgraph.FlowgraphPreset) bool { return p.GetId() == a.preset })
+		if idx < 0 {
+			return errors.Errorf("unknown preset %q", a.preset)
+		}
+		edit = presets[idx].GetEdit()
+	}
+
+	// Create the graph and apply the preset in one World transaction.
 	engine, cleanup, err := a.mountEngine(c)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	if err := applyWorldOp(c, engine, &flowgraph.CreateFlowgraphOp{ObjectKey: key, Name: a.name}); err != nil {
+	err = world.ExecTransaction(c.Context, engine, true, func(ctx context.Context, tx world.WorldState) error {
+		if _, _, err := tx.ApplyWorldOp(ctx, &flowgraph.CreateFlowgraphOp{ObjectKey: key, Name: a.name}, ""); err != nil || edit == nil {
+			return err
+		}
+		_, err := flowgraph.UpdateFlowgraph(ctx, tx, key, edit)
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	_, err = io.WriteString(os.Stdout, key+"\n")
 	return err
+}
+
+// buildFlowgraphUsesCommand builds the uses subcommand.
+func buildFlowgraphUsesCommand() *cli.Command {
+	args := &flowgraphArgs{}
+	return &cli.Command{
+		Name:      "uses",
+		Usage:     "list the Flowgraph nodes that use an object or run on it, such as a Drive or a Device",
+		ArgsUsage: "<object-key>",
+		Flags:     args.BuildFlags(),
+		Action: func(c *cli.Context) error {
+			// Read the uses in one snapshot.
+			if c.NArg() != 1 {
+				return errors.New("uses requires <object-key>")
+			}
+			engine, cleanup, err := args.mountEngine(c)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			var uses []flowgraph.ObjectUse
+			err = world.ExecTransaction(c.Context, engine, false, func(ctx context.Context, tx world.WorldState) error {
+				var err error
+				uses, err = flowgraph.ReadObjectUses(ctx, tx, c.Args().First())
+				return err
+			})
+			if err != nil {
+				return err
+			}
+
+			// Print one node per line.
+			for _, use := range uses {
+				how := "bound"
+				if use.Placed {
+					how = "runs here"
+				}
+				if _, err := io.WriteString(os.Stdout, use.FlowgraphKey+"\t"+use.NodeID+"\t"+how+"\n"); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 }
 
 // buildFlowgraphCreateCommand builds the create subcommand.
@@ -416,6 +510,16 @@ type flowgraphNodeSetArgs struct {
 	keyed bool
 	// reads makes the node's binding a read that holds nothing.
 	reads bool
+	// subgraph is the Flowgraph the Step runs as one Step.
+	subgraph string
+	// needLabels keeps each --need-label key=value verbatim, like params.
+	needLabels rawStringSlice
+	// needMilliCPU is the CPU a Device must reserve for the node.
+	needMilliCPU uint64
+	// needMemory is the memory in bytes a Device must reserve for the node.
+	needMemory uint64
+	// replicas is the number of Devices that each take a copy.
+	replicas uint
 }
 
 // BuildFlags returns the node set flags.
@@ -446,6 +550,11 @@ func (a *flowgraphNodeSetArgs) BuildFlags() []cli.Flag {
 		&cli.UintFlag{Name: "max-visits", Usage: "Step visit bound (zero is unlimited)", Destination: &a.maxVisits},
 		&cli.Uint64Flag{Name: "max-spend", Usage: "Step spend bound (zero is unlimited)", Destination: &a.maxSpend},
 		&cli.BoolFlag{Name: "keyed", Usage: "Step holds one running activation per arrival key", Destination: &a.keyed},
+		&cli.StringFlag{Name: "subgraph", Usage: "run this Flowgraph object key as the Step, matching ports by name", Destination: &a.subgraph},
+		&cli.GenericFlag{Name: "need-label", Usage: "let a Device with this label key=value take the node (repeatable)", Value: &a.needLabels},
+		&cli.Uint64Flag{Name: "need-milli-cpu", Usage: "CPU a Device must reserve for the node, in milli-cores", Destination: &a.needMilliCPU},
+		&cli.Uint64Flag{Name: "need-memory", Usage: "memory a Device must reserve for the node, in bytes", Destination: &a.needMemory},
+		&cli.UintFlag{Name: "replicas", Usage: "Devices that each take a copy of the node (default: 1)", Destination: &a.replicas},
 		&cli.BoolFlag{
 			Name:        "reads",
 			Usage:       "bind the object as a read that holds nothing (default for os/system)",
@@ -489,15 +598,17 @@ func (a *flowgraphNodeSetArgs) Run(c *cli.Context) error {
 func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 	// Parse the parameters.
 	node := &flowgraph.FlowgraphNode{TypeId: a.typeID, ObjectKey: a.object, Reads: a.reads}
-	for _, param := range a.params {
-		key, value, found := strings.Cut(param, "=")
-		if !found {
-			return nil, errors.Errorf("parameter %q must have the form key=value", param)
-		}
-		if node.Parameters == nil {
-			node.Parameters = make(map[string]string)
-		}
-		node.Parameters[key] = value
+	var err error
+	node.Parameters, err = parsePairs("parameter", a.params)
+	if err != nil {
+		return nil, err
+	}
+	requirements, err := a.buildRequirements()
+	if err != nil {
+		return nil, err
+	}
+	if requirements != nil {
+		node.RequirementsPresence = &flowgraph.FlowgraphNode_Requirements{Requirements: requirements}
 	}
 
 	// Parse the ports in flag order.
@@ -518,7 +629,7 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 
 	// Attach the Step instructions to a Step node.
 	if a.typeID == flowgraph.StepNodeTypeID {
-		step := &flowgraph.FlowgraphStep{Prompt: a.prompt, Keyed: a.keyed}
+		step := &flowgraph.FlowgraphStep{Prompt: a.prompt, Keyed: a.keyed, CompositeFlowgraphKey: a.subgraph}
 		if a.maxVisits > uint(^uint32(0)) {
 			return nil, errors.New("--max-visits exceeds uint32")
 		}
@@ -534,6 +645,9 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 	// Keyed delivery applies only to Steps.
 	if a.keyed && a.typeID != flowgraph.StepNodeTypeID {
 		return nil, errors.New("--keyed requires --type step")
+	}
+	if a.subgraph != "" && (a.typeID != flowgraph.StepNodeTypeID || a.targetFile != "") {
+		return nil, errors.New("--subgraph requires --type step without --target-file")
 	}
 
 	// Decode the execution definition without rebuilding its controller config.
@@ -552,6 +666,48 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 		node.GetStep().Target = target
 	}
 	return node, nil
+}
+
+// buildRequirements converts the flags into the node's requirements, or nil when
+// none is set.
+func (a *flowgraphNodeSetArgs) buildRequirements() (*flowgraph.FlowgraphRequirements, error) {
+	// Parse the labels and bound the replica count.
+	labels, err := parsePairs("label", a.needLabels)
+	if err != nil {
+		return nil, err
+	}
+	if a.replicas > uint(^uint32(0)) {
+		return nil, errors.New("--replicas exceeds uint32")
+	}
+
+	// Leave the requirements unset when every flag is.
+	requirements := &flowgraph.FlowgraphRequirements{
+		MatchLabels: labels,
+		MilliCpu:    a.needMilliCPU,
+		MemoryBytes: a.needMemory,
+		Replicas:    uint32(a.replicas),
+	}
+	if requirements.SizeVT() == 0 {
+		return nil, nil
+	}
+	return requirements, nil
+}
+
+// parsePairs parses key=value flags into a map, or nil without any. what names
+// one in an error.
+func parsePairs(what string, pairs []string) (map[string]string, error) {
+	var parsed map[string]string
+	for _, pair := range pairs {
+		key, value, found := strings.Cut(pair, "=")
+		if !found {
+			return nil, errors.Errorf("%s %q must have the form key=value", what, pair)
+		}
+		if parsed == nil {
+			parsed = make(map[string]string, len(pairs))
+		}
+		parsed[key] = value
+	}
+	return parsed, nil
 }
 
 // parsePort parses name:type, with an optional :condition on outputs.

@@ -34,8 +34,36 @@ func ReleaseNodeCapacity(ctx context.Context, ws world.WorldState, graphKey, nod
 	}
 
 	// Credit the same ledger entry as the placement edge disappears.
-	_, err = forge_runtime.NewTxAdmission(time.Now).ReleaseInTx(ctx, ws, reservation.ObjectKey(), holder, "", reservation.Generation, true, forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED)
+	_, err = forge_runtime.NewTxAdmission(time.Now).ReleaseInTx(
+		ctx, ws, reservation.ObjectKey(), holder, "", reservation.Generation, true,
+		forge_runtime.CleanupReason_CLEANUP_REASON_STOPPED,
+	)
 	return err
+}
+
+// MatchesLabels reports whether labels hold every selector key with its value.
+func (r *FlowgraphRequirements) MatchesLabels(labels map[string]string) bool {
+	for key, value := range r.GetMatchLabels() {
+		if actual, ok := labels[key]; !ok || actual != value {
+			return false
+		}
+	}
+	return true
+}
+
+// CapacityRequest is the Worker request for one copy of a node. Requirements
+// that leave the backend open take the Worker's first declared backend.
+func (r *FlowgraphRequirements) CapacityRequest(capacity *forge_runtime.WorkerCapacity) *forge_runtime.ResourceRequest {
+	backend := r.GetRuntimeBackend()
+	if backend == "" && len(capacity.GetBackends()) != 0 {
+		backend = capacity.GetBackends()[0]
+	}
+	return &forge_runtime.ResourceRequest{
+		MilliCpu:    r.GetMilliCpu(),
+		MemoryBytes: r.GetMemoryBytes(),
+		Backend:     backend,
+		Cards:       r.GetCards(),
+	}
 }
 
 // ReplicaCount returns the desired copy count, defaulting an unset count to one.

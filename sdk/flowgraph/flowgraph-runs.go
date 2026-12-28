@@ -20,8 +20,11 @@ const maxRunListLimit = 500
 type RunControl interface {
 	// CancelRun ends a running or paused run.
 	CancelRun(ctx context.Context, ws world.WorldState, runKey string) error
-	// ResumeRun continues a paused run on the graph's current revision.
+	// ResumeRun continues a paused run on the graph's current revision, and
+	// moves a standing run onto it.
 	ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error
+	// ReadValue reads the newest value a run carries on one connection.
+	ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID string) (*WatchFlowgraphValueResponse, error)
 }
 
 // WatchFlowgraphRuns streams the graph's newest runs. The first message
@@ -236,6 +239,60 @@ func (r *FlowgraphResource) readOwnRun(ctx context.Context, ws world.WorldState,
 		return nil, errors.Errorf("run %q does not run flowgraph %q", runKey, r.key)
 	}
 	return run, nil
+}
+
+// WatchFlowgraphValue streams the newest value a run of this graph carries on
+// one connection. Each pass reads one committed state and holds no write, so
+// the run never waits for the stream. While a slow reader blocks a send, the
+// values that pass are skipped and the next read takes the newest.
+func (r *FlowgraphResource) WatchFlowgraphValue(request *WatchFlowgraphValueRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphValueStream) error {
+	if r.runControl == nil {
+		return errors.New("run control is not available")
+	}
+	ctx := stream.Context()
+	var sent *WatchFlowgraphValueResponse
+	for {
+		// Read the value and record what the read depended on.
+		value, reads, seqno, err := r.readValueWatched(ctx, request)
+		if err != nil {
+			return err
+		}
+
+		// Send the value when it changed, then wait for its next change.
+		if sent == nil || !value.EqualVT(sent) {
+			if err := stream.Send(value); err != nil {
+				return err
+			}
+			sent = value
+		}
+		if err := waitGraphChange(ctx, r.ws, nil, reads, seqno); err != nil {
+			return err
+		}
+	}
+}
+
+// readValueWatched reads the newest value on a connection of a run of this
+// graph, recording its reads and the seqno they observed.
+func (r *FlowgraphResource) readValueWatched(ctx context.Context, request *WatchFlowgraphValueRequest) (*WatchFlowgraphValueResponse, *world.ReadSet, uint64, error) {
+	// Open the read and note the seqno it observes.
+	ws, release, err := r.readState(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer release()
+	seqno, err := ws.GetSeqno(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	// Require a run of this graph, then read the value through it.
+	reads := world.NewReadSet()
+	tracked := reads.Track(ws)
+	if _, err := r.readOwnRun(ctx, tracked, request.GetRunKey()); err != nil {
+		return nil, nil, 0, err
+	}
+	value, err := r.runControl.ReadValue(ctx, tracked, request.GetRunKey(), request.GetConnectionId())
+	return value, reads, seqno, err
 }
 
 // CancelFlowgraphRun ends a running or paused run of this graph.

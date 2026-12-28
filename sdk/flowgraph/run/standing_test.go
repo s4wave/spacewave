@@ -156,6 +156,29 @@ func TestStandingRun(t *testing.T) {
 		t.Fatalf("cursor = %q, want c2", got)
 	}
 
+	// The run keeps each Step's newest settled activation, without its inputs.
+	for id, output := range map[string]string{"a": "out", "b": "done"} {
+		settled := run.GetSettled()[id]
+		if !settled.GetDone() || settled.GetOutput() != output || len(settled.GetInputs()) != 0 {
+			t.Fatalf("settled activation of %s = %v, want done with output %s", id, settled, output)
+		}
+		if _, err := forge_task.LookupTaskBody(e.ctx, e.tb.WorldState, settled.GetTaskKey()); err != nil {
+			t.Fatalf("settled Task of %s: %v", id, err)
+		}
+	}
+	if len(run.GetSettled()) != 2 {
+		t.Fatalf("settled activations = %v, want one per Step", run.GetSettled())
+	}
+
+	// An idle cable shows the output that last crossed it.
+	value, err := flowgraph_run.ReadValue(e.ctx, e.tb.WorldState, key, "a-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value.GetState() != s4wave_flowgraph.FlowgraphValueState_FLOWGRAPH_VALUE_STATE_CONSUMED || value.GetTaskKey() != run.GetSettled()["a"].GetTaskKey() {
+		t.Fatalf("value on a-b = %v, want the output of %s consumed", value, run.GetSettled()["a"].GetTaskKey())
+	}
+
 	// The Job keeps all four Tasks, each complete and under its own key.
 	taskKeys, err := forge_job.ListJobTasks(e.ctx, e.tb.WorldState, flowgraph_run.JobKey(key))
 	if err != nil {

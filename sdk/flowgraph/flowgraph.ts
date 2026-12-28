@@ -8,9 +8,11 @@ import {
   type FlowgraphRun,
   type FlowgraphRunList,
   type FlowgraphSnapshot,
+  type GetFlowgraphCatalogResponse,
   type ListFlowgraphChangesResponse,
   type NodeTrackEvent,
   type UpdateFlowgraphRequest,
+  type WatchFlowgraphValueResponse,
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
 import { CreateFlowgraphOpTypeID } from './flowgraph_typeid.pb.js'
@@ -142,6 +144,28 @@ export class FlowgraphHandle extends Resource {
     }
   }
 
+  /** getCatalog lists the nodes and presets this graph may add. */
+  async getCatalog(
+    abortSignal?: AbortSignal,
+  ): Promise<GetFlowgraphCatalogResponse> {
+    return this.service.GetFlowgraphCatalog({}, abortSignal)
+  }
+
+  /**
+   * watchValue follows the newest value a run of this graph carries on one
+   * connection. A slow reader skips values and never delays the run.
+   */
+  watchValue(
+    runKey: string,
+    connectionId: string,
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchFlowgraphValueResponse> {
+    return this.service.WatchFlowgraphValue(
+      { runKey, connectionId },
+      abortSignal,
+    )
+  }
+
   /**
    * cancelRun ends a running or paused run of this graph. A standing or
    * complete run is refused.
@@ -152,7 +176,8 @@ export class FlowgraphHandle extends Resource {
 
   /**
    * resumeRun continues a paused run, or a running one's paused branches, on
-   * the graph's current revision.
+   * the graph's current revision. It also moves a standing run onto that
+   * revision.
    */
   async resumeRun(runKey: string, abortSignal?: AbortSignal): Promise<void> {
     await this.service.ResumeFlowgraphRun({ runKey }, abortSignal)

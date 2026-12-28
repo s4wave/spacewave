@@ -28,6 +28,9 @@ type SRPCFlowgraphResourceServiceClient interface {
 	UpdateFlowgraph(ctx context.Context, in *UpdateFlowgraphRequest) (*UpdateFlowgraphResponse, error)
 	// WatchFlowgraph streams committed body and placement changes.
 	WatchFlowgraph(ctx context.Context, in *WatchFlowgraphRequest) (SRPCFlowgraphResourceService_WatchFlowgraphClient, error)
+	// GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+	// presets it may start from. It starts no plugin.
+	GetFlowgraphCatalog(ctx context.Context, in *GetFlowgraphCatalogRequest) (*GetFlowgraphCatalogResponse, error)
 	// ListFlowgraphChanges reads the graph's revisions from the World changelog.
 	ListFlowgraphChanges(ctx context.Context, in *ListFlowgraphChangesRequest) (*ListFlowgraphChangesResponse, error)
 	// WatchFlowgraphRuns streams the graph's newest runs: the full list first,
@@ -35,10 +38,14 @@ type SRPCFlowgraphResourceServiceClient interface {
 	WatchFlowgraphRuns(ctx context.Context, in *WatchFlowgraphRunsRequest) (SRPCFlowgraphResourceService_WatchFlowgraphRunsClient, error)
 	// WatchFlowgraphRun streams one run of this graph each time it changes.
 	WatchFlowgraphRun(ctx context.Context, in *WatchFlowgraphRunRequest) (SRPCFlowgraphResourceService_WatchFlowgraphRunClient, error)
+	// WatchFlowgraphValue streams the newest value a run of this graph carries
+	// on one connection. A slow reader skips values and never delays the run.
+	WatchFlowgraphValue(ctx context.Context, in *WatchFlowgraphValueRequest) (SRPCFlowgraphResourceService_WatchFlowgraphValueClient, error)
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(ctx context.Context, in *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
 	// ResumeFlowgraphRun continues a paused run of this graph on its current
-	// revision.
+	// revision. It also moves a standing run onto that revision when an edit
+	// left the run behind.
 	ResumeFlowgraphRun(ctx context.Context, in *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error)
 }
 
@@ -183,6 +190,15 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphClient) RecvTo(m *WatchFlowg
 	return x.MsgRecv(m)
 }
 
+func (c *srpcFlowgraphResourceServiceClient) GetFlowgraphCatalog(ctx context.Context, in *GetFlowgraphCatalogRequest) (*GetFlowgraphCatalogResponse, error) {
+	out := new(GetFlowgraphCatalogResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "GetFlowgraphCatalog", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcFlowgraphResourceServiceClient) ListFlowgraphChanges(ctx context.Context, in *ListFlowgraphChangesRequest) (*ListFlowgraphChangesResponse, error) {
 	out := new(ListFlowgraphChangesResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "ListFlowgraphChanges", in, out)
@@ -258,6 +274,39 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphRunClient) RecvTo(m *WatchFl
 	return x.MsgRecv(m)
 }
 
+func (c *srpcFlowgraphResourceServiceClient) WatchFlowgraphValue(ctx context.Context, in *WatchFlowgraphValueRequest) (SRPCFlowgraphResourceService_WatchFlowgraphValueClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchFlowgraphValue", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcFlowgraphResourceService_WatchFlowgraphValueClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCFlowgraphResourceService_WatchFlowgraphValueClient interface {
+	srpc.Stream
+	Recv() (*WatchFlowgraphValueResponse, error)
+	RecvTo(*WatchFlowgraphValueResponse) error
+}
+
+type srpcFlowgraphResourceService_WatchFlowgraphValueClient struct {
+	srpc.Stream
+}
+
+func (x *srpcFlowgraphResourceService_WatchFlowgraphValueClient) Recv() (*WatchFlowgraphValueResponse, error) {
+	m := new(WatchFlowgraphValueResponse)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcFlowgraphResourceService_WatchFlowgraphValueClient) RecvTo(m *WatchFlowgraphValueResponse) error {
+	return x.MsgRecv(m)
+}
+
 func (c *srpcFlowgraphResourceServiceClient) CancelFlowgraphRun(ctx context.Context, in *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error) {
 	out := new(CancelFlowgraphRunResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "CancelFlowgraphRun", in, out)
@@ -290,6 +339,9 @@ type SRPCFlowgraphResourceServiceServer interface {
 	UpdateFlowgraph(context.Context, *UpdateFlowgraphRequest) (*UpdateFlowgraphResponse, error)
 	// WatchFlowgraph streams committed body and placement changes.
 	WatchFlowgraph(*WatchFlowgraphRequest, SRPCFlowgraphResourceService_WatchFlowgraphStream) error
+	// GetFlowgraphCatalog lists the nodes a person may add to this graph and the
+	// presets it may start from. It starts no plugin.
+	GetFlowgraphCatalog(context.Context, *GetFlowgraphCatalogRequest) (*GetFlowgraphCatalogResponse, error)
 	// ListFlowgraphChanges reads the graph's revisions from the World changelog.
 	ListFlowgraphChanges(context.Context, *ListFlowgraphChangesRequest) (*ListFlowgraphChangesResponse, error)
 	// WatchFlowgraphRuns streams the graph's newest runs: the full list first,
@@ -297,10 +349,14 @@ type SRPCFlowgraphResourceServiceServer interface {
 	WatchFlowgraphRuns(*WatchFlowgraphRunsRequest, SRPCFlowgraphResourceService_WatchFlowgraphRunsStream) error
 	// WatchFlowgraphRun streams one run of this graph each time it changes.
 	WatchFlowgraphRun(*WatchFlowgraphRunRequest, SRPCFlowgraphResourceService_WatchFlowgraphRunStream) error
+	// WatchFlowgraphValue streams the newest value a run of this graph carries
+	// on one connection. A slow reader skips values and never delays the run.
+	WatchFlowgraphValue(*WatchFlowgraphValueRequest, SRPCFlowgraphResourceService_WatchFlowgraphValueStream) error
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(context.Context, *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
 	// ResumeFlowgraphRun continues a paused run of this graph on its current
-	// revision.
+	// revision. It also moves a standing run onto that revision when an edit
+	// left the run behind.
 	ResumeFlowgraphRun(context.Context, *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error)
 }
 
@@ -335,9 +391,11 @@ func (SRPCFlowgraphResourceServiceHandler) GetMethodIDs() []string {
 		"GetFlowgraph",
 		"UpdateFlowgraph",
 		"WatchFlowgraph",
+		"GetFlowgraphCatalog",
 		"ListFlowgraphChanges",
 		"WatchFlowgraphRuns",
 		"WatchFlowgraphRun",
+		"WatchFlowgraphValue",
 		"CancelFlowgraphRun",
 		"ResumeFlowgraphRun",
 	}
@@ -362,12 +420,16 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_UpdateFlowgraph(d.impl, strm)
 	case "WatchFlowgraph":
 		return true, d.InvokeMethod_WatchFlowgraph(d.impl, strm)
+	case "GetFlowgraphCatalog":
+		return true, d.InvokeMethod_GetFlowgraphCatalog(d.impl, strm)
 	case "ListFlowgraphChanges":
 		return true, d.InvokeMethod_ListFlowgraphChanges(d.impl, strm)
 	case "WatchFlowgraphRuns":
 		return true, d.InvokeMethod_WatchFlowgraphRuns(d.impl, strm)
 	case "WatchFlowgraphRun":
 		return true, d.InvokeMethod_WatchFlowgraphRun(d.impl, strm)
+	case "WatchFlowgraphValue":
+		return true, d.InvokeMethod_WatchFlowgraphValue(d.impl, strm)
 	case "CancelFlowgraphRun":
 		return true, d.InvokeMethod_CancelFlowgraphRun(d.impl, strm)
 	case "ResumeFlowgraphRun":
@@ -424,6 +486,18 @@ func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WatchFlowgraph(impl SRPC
 	return impl.WatchFlowgraph(req, serverStrm)
 }
 
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_GetFlowgraphCatalog(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(GetFlowgraphCatalogRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.GetFlowgraphCatalog(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_ListFlowgraphChanges(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
 	req := new(ListFlowgraphChangesRequest)
 	if err := strm.MsgRecv(req); err != nil {
@@ -452,6 +526,15 @@ func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WatchFlowgraphRun(impl S
 	}
 	serverStrm := &srpcFlowgraphResourceService_WatchFlowgraphRunStream{strm}
 	return impl.WatchFlowgraphRun(req, serverStrm)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WatchFlowgraphValue(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(WatchFlowgraphValueRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcFlowgraphResourceService_WatchFlowgraphValueStream{strm}
+	return impl.WatchFlowgraphValue(req, serverStrm)
 }
 
 func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_CancelFlowgraphRun(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
@@ -577,6 +660,14 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphStream) SendAndClose(m *Watc
 	return x.CloseSend()
 }
 
+type SRPCFlowgraphResourceService_GetFlowgraphCatalogStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_GetFlowgraphCatalogStream struct {
+	srpc.Stream
+}
+
 type SRPCFlowgraphResourceService_ListFlowgraphChangesStream interface {
 	srpc.Stream
 }
@@ -623,6 +714,29 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphRunStream) Send(m *WatchFlow
 }
 
 func (x *srpcFlowgraphResourceService_WatchFlowgraphRunStream) SendAndClose(m *WatchFlowgraphRunResponse) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+type SRPCFlowgraphResourceService_WatchFlowgraphValueStream interface {
+	srpc.Stream
+	Send(*WatchFlowgraphValueResponse) error
+	SendAndClose(*WatchFlowgraphValueResponse) error
+}
+
+type srpcFlowgraphResourceService_WatchFlowgraphValueStream struct {
+	srpc.Stream
+}
+
+func (x *srpcFlowgraphResourceService_WatchFlowgraphValueStream) Send(m *WatchFlowgraphValueResponse) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcFlowgraphResourceService_WatchFlowgraphValueStream) SendAndClose(m *WatchFlowgraphValueResponse) error {
 	if m != nil {
 		if err := x.MsgSend(m); err != nil {
 			return err

@@ -129,9 +129,12 @@ func TestRequirementPlacement(t *testing.T) {
 	defer func() { stop(); <-done; <-done }()
 
 	// A placement-only commit must wake the graph client and advance its revision.
-	claimed, err := watch.Recv()
-	if err != nil {
-		t.Fatal(err)
+	// Snapshots at the old revision report what the node waits for until then.
+	claimed := pending
+	for claimed.GetSnapshot().GetRevision() == pending.GetSnapshot().GetRevision() {
+		if claimed, err = watch.Recv(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if claimed.GetSnapshot().GetPlacements()["selected"].First().GetObjectKey() != testOtherKey || claimed.GetSnapshot().GetRevision() <= pending.GetSnapshot().GetRevision() {
 		t.Fatal("graph watch did not receive the claim revision")

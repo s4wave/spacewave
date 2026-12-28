@@ -85,7 +85,7 @@ func (r *Reconciler) claimRequirements(ctx context.Context, declaration *s4wave_
 			overfull := len(copies) > int(requirements.ReplicaCount())
 			claim := r.claimable(node, policy, labels, copies)
 			if claim {
-				_, err := capacity.Admits(placementRequest(requirements, capacity))
+				_, err := capacity.Admits(requirements.CapacityRequest(capacity))
 				claim = err == nil
 			}
 			if !overfull && !claim {
@@ -221,7 +221,7 @@ func (r *Reconciler) claimNode(ctx context.Context, graphKey, nodeID string, dec
 			ctx, ws,
 			capacity.WorkerObjectKey,
 			s4wave_flowgraph.NodeCapacityHolderKey(graphKey, nodeID, r.deviceKey),
-			placementRequest(requirements, capacity),
+			requirements.CapacityRequest(capacity),
 			&forge_runtime.WorkerClaimRef{DeviceObjectKey: r.deviceKey, ClaimID: capacity.ClaimId},
 			capacity.OwnerEpoch,
 			world.GraphQuadToQuad(edge),
@@ -269,22 +269,7 @@ func (r *Reconciler) claimable(node *s4wave_flowgraph.FlowgraphNode, policy *dev
 		return false
 	}
 	requirements := node.GetRequirements()
-	return matchesLabels(requirements, labels) && canClaimCopy(copies, r.deviceKey, requirements.ReplicaCount())
-}
-
-// placementRequest is the Worker request for one copy of a node. A node that
-// leaves the backend open takes the Worker's first declared backend.
-func placementRequest(requirements *s4wave_flowgraph.FlowgraphRequirements, capacity *forge_runtime.WorkerCapacity) *forge_runtime.ResourceRequest {
-	backend := requirements.GetRuntimeBackend()
-	if backend == "" && len(capacity.Backends) != 0 {
-		backend = capacity.Backends[0]
-	}
-	return &forge_runtime.ResourceRequest{
-		MilliCpu:    requirements.GetMilliCpu(),
-		MemoryBytes: requirements.GetMemoryBytes(),
-		Backend:     backend,
-		Cards:       requirements.GetCards(),
-	}
+	return requirements.MatchesLabels(labels) && canClaimCopy(copies, r.deviceKey, requirements.ReplicaCount())
 }
 
 // hostsWorker reports whether placed holds the forge-worker node for workerKey.
@@ -433,16 +418,6 @@ func (r *Reconciler) placementLive(
 		}
 	}
 	return hostsWorker(placed, reservation.WorkerObjectKey), nil
-}
-
-// matchesLabels requires both the presence and the value of each selector key.
-func matchesLabels(requirements *s4wave_flowgraph.FlowgraphRequirements, labels map[string]string) bool {
-	for key, value := range requirements.GetMatchLabels() {
-		if actual, ok := labels[key]; !ok || actual != value {
-			return false
-		}
-	}
-	return true
 }
 
 // markPlacementChange marks an edge-only edit on its Flowgraph's revision.

@@ -67,7 +67,8 @@ func (r *FlowgraphResource) GetFlowgraph(ctx context.Context, _ *GetFlowgraphReq
 }
 
 // readSnapshot reads the graph, derives the binding of each bound node from the
-// same World state, and marks the nodes whose type nothing supplies.
+// same World state, and marks the nodes whose type nothing supplies and what
+// the Devices report about the placed ones.
 func (r *FlowgraphResource) readSnapshot(ctx context.Context, ws world.WorldState) (*FlowgraphSnapshot, error) {
 	// Read the body, then the bindings it names from the same state.
 	snapshot, err := ReadFlowgraph(ctx, ws, r.key)
@@ -78,7 +79,13 @@ func (r *FlowgraphResource) readSnapshot(ctx context.Context, ws world.WorldStat
 	if err != nil {
 		return nil, err
 	}
+
+	// Then read what each node still lacks before it runs.
 	snapshot.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, snapshot.GetState())
+	if err != nil {
+		return nil, err
+	}
+	snapshot.PlacementStatuses, err = ReadPlacementStatuses(ctx, ws, r.key, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -122,9 +129,13 @@ func (r *FlowgraphResource) UpdateFlowgraph(ctx context.Context, request *Update
 		return nil, err
 	}
 
-	// Mark the drafts before the commit, so a failed lookup never reports an
-	// error for an edit that was written.
+	// Read what each node lacks before the commit, so a failed lookup never
+	// reports an error for an edit that was written.
 	snapshot.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, snapshot.GetState())
+	if err != nil {
+		return nil, err
+	}
+	snapshot.PlacementStatuses, err = ReadPlacementStatuses(ctx, write, r.key, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +162,9 @@ func (r *FlowgraphResource) ListFlowgraphChanges(ctx context.Context, request *L
 
 // WatchFlowgraph streams committed graph changes until the stream is canceled.
 // It also sends a snapshot when a bound object appears, changes type or is
-// deleted, or when a plugin registers or releases the type of a bound object or
-// of a node, since each of those changes a node's derived binding or draft.
+// deleted, when a Device reports a node's state or could now take a waiting one,
+// or when a plugin registers or releases the type of a bound object or of a
+// node, since each of those changes what the snapshot derives for a node.
 func (r *FlowgraphResource) WatchFlowgraph(_ *WatchFlowgraphRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphStream) error {
 	// Follow the registries for the graph's types while the stream runs.
 	ctx := stream.Context()
@@ -169,7 +181,8 @@ func (r *FlowgraphResource) WatchFlowgraph(_ *WatchFlowgraphRequest, stream SRPC
 		}
 
 		// Send the snapshot only when it differs from the last one sent, since
-		// a bound object's own edits do not change the graph's view of it.
+		// a bound object's own edits and a Device's other reports do not
+		// change the graph's view of them.
 		if !snapshot.EqualVT(sent) {
 			if err := stream.Send(&WatchFlowgraphResponse{Snapshot: snapshot}); err != nil {
 				return err
@@ -226,8 +239,8 @@ func waitGraphChange(ctx context.Context, ws world.WorldState, wake <-chan struc
 }
 
 // readWatched reads a snapshot and records its reads: the graph, its placement
-// edges, and each bound object with its type edge. It returns the seqno the
-// reads observed.
+// edges, each bound object with its type edge, and the Devices its placement
+// statuses read. It returns the seqno the reads observed.
 func (r *FlowgraphResource) readWatched(ctx context.Context) (*FlowgraphSnapshot, *world.ReadSet, uint64, error) {
 	// Open the read and note the seqno it observes.
 	ws, release, err := r.readState(ctx)

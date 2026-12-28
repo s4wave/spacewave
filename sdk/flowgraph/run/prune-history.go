@@ -35,7 +35,7 @@ import (
 //     peers to a revision that reads NextActivationSeq before enabling pruning
 //     or running prune-history on a shared Space.
 //  3. Live reference pinning: every Task or Failure object referenced by the
-//     run's Activations, Activation Inputs, Activation Inbox, Arrivals,
+//     run's Activations, Activation Inputs, Activation Inbox, Arrivals, Settled,
 //     ParentCallback, any active composite ChildRunKey, or any unsettled
 //     StartChildRun child linked via PredActiveChildRun (recursively) is
 //     pinned and skipped. Any error reading a nested child run fails closed.
@@ -716,6 +716,13 @@ func addRunPinnedKeys(
 	}
 	if parentTask := run.GetParentCallback().GetParentTaskKey(); parentTask != "" {
 		pins.tasks[parentTask] = true
+	}
+
+	// Pin the last Task of each Step, which a person opens from the run.
+	for _, act := range run.GetSettled() {
+		if taskKey := act.GetTaskKey(); taskKey != "" {
+			pins.tasks[taskKey] = true
+		}
 	}
 
 	// Collect child runs from composite activations and pin every active activation.

@@ -109,6 +109,43 @@ func TestFlowgraphNodeKeyed(t *testing.T) {
 	}
 }
 
+// TestFlowgraphNodeRequirements sets a node's requirements and a Step's subgraph
+// from their flags, and rejects the values neither can hold.
+func TestFlowgraphNodeRequirements(t *testing.T) {
+	// Leave the requirements unset without a flag, and set them all with every flag.
+	node, err := (&flowgraphNodeSetArgs{typeID: flowgraph.TCPPortNodeTypeID}).buildNode()
+	if err != nil || node.GetRequirementsPresence() != nil {
+		t.Fatalf("node without requirement flags = %v, %v", node, err)
+	}
+	node, err = (&flowgraphNodeSetArgs{
+		typeID: flowgraph.TCPPortNodeTypeID, needLabels: []string{"gpu=true"}, needMilliCPU: 500, needMemory: 1 << 20, replicas: 2,
+	}).buildNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &flowgraph.FlowgraphRequirements{MatchLabels: map[string]string{"gpu": "true"}, MilliCpu: 500, MemoryBytes: 1 << 20, Replicas: 2}
+	if !node.GetRequirements().EqualVT(want) {
+		t.Fatalf("requirements = %v, want %v", node.GetRequirements(), want)
+	}
+	if _, err := (&flowgraphNodeSetArgs{typeID: flowgraph.TCPPortNodeTypeID, needLabels: []string{"gpu"}}).buildNode(); err == nil {
+		t.Fatal("a label without a value was accepted")
+	}
+
+	// Only a Step runs a subgraph, in place of a Target.
+	node, err = (&flowgraphNodeSetArgs{typeID: flowgraph.StepNodeTypeID, subgraph: "flowgraph/review"}).buildNode()
+	if err != nil || node.GetStep().GetCompositeFlowgraphKey() != "flowgraph/review" {
+		t.Fatalf("Step with --subgraph = %v, %v", node, err)
+	}
+	for _, args := range []*flowgraphNodeSetArgs{
+		{typeID: flowgraph.TCPPortNodeTypeID, subgraph: "flowgraph/review"},
+		{typeID: flowgraph.StepNodeTypeID, subgraph: "flowgraph/review", targetFile: "target.json"},
+	} {
+		if _, err := args.buildNode(); err == nil {
+			t.Fatalf("type %s with target %q accepted --subgraph", args.typeID, args.targetFile)
+		}
+	}
+}
+
 // TestFlowgraphNodeTemplate selects a template placement without replacing the Step.
 func TestFlowgraphNodeTemplate(t *testing.T) {
 	// Resolve the template and describe it in the same format as graph
