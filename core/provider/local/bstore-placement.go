@@ -109,13 +109,40 @@ func (w *settingsWatch) next(ctx context.Context) (*account_settings.AccountSett
 			return account_settings.ReadSnapshot(ctx, snapshot)
 		}
 
-		// The mount ended, so follow the next one. A mount canceled while the
-		// store and the account live is a failure the store's mount retries.
-		if err := w.open(ctx); err != nil {
-			if errors.Is(err, context.Canceled) && ctx.Err() == nil && w.a.lifecycleCtx.Err() == nil {
-				return nil, errors.New("account settings mount ended, remounting")
-			}
+		// The mount ended, so follow the next one.
+		if err := w.follow(ctx); err != nil {
 			return nil, err
+		}
+	}
+}
+
+// follow opens the settings' next mount, waiting past each one that fails. The
+// tracker retries a failed mount while anyone holds a reference, and the
+// settings cannot change before a mount succeeds, so a failure is no news to
+// the watcher. follow fails only when ctx or the account ends, or when the
+// settings no longer exist.
+func (w *settingsWatch) follow(ctx context.Context) error {
+	// Watch the mount's health, which each attempt sets anew. The reference
+	// also keeps the attempts coming.
+	health, release, err := w.a.AccessSharedObjectHealth(ctx, w.ref, nil)
+	if err != nil {
+		return err
+	}
+	defer release()
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(w.a.lifecycleCtx, cancel)()
+
+	// Read the health before each attempt, so a change during it ends the wait.
+	for {
+		seen := health.GetValue()
+		err := w.open(ctx)
+		if err == nil || waitCtx.Err() != nil || errors.Is(err, sobject.ErrSharedObjectNotFound) {
+			return err
+		}
+		w.a.le.WithError(err).Debug("account settings mount failed, waiting for the next one")
+		if _, err := health.WaitValueChange(waitCtx, seen, nil); err != nil {
+			return err
 		}
 	}
 }
