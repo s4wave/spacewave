@@ -256,16 +256,22 @@ func flowgraphTargetValues(target *forge_target.Target) []*forge_value.Value {
 	return values
 }
 
-// flowgraphRunKeyFields returns the object keys a run holds: its Flowgraph, its
-// Job, the Task or child run of each activation and of each Step's last one, the
-// Task of each Task-output arrival, and the World object of each event arrival,
-// including the live inputs in an activation's inbox. The pinned graph is a child
-// block of the run and moves with the block migration, not with the run payload.
+// flowgraphRunKeyFields returns the required Space-local object keys a run
+// holds: its Flowgraph, Job, parent callback run and Task, each activation's
+// Task, child run and actor, each arrival's Task or event object, each Step's
+// last settled activation, each paused branch's gate object, and the object
+// keys in its immutable placement snapshot. cluster_key is handled separately
+// because a Cluster need not be part of every partial move. The pinned graph
+// is a child block of the run and moves with the block migration, not with the
+// run payload.
 func flowgraphRunKeyFields(run *s4wave_flowgraph.FlowgraphRun) []*string {
-	// Collect the keys of the run and its activations.
+	// Collect the run identity, parent callback, and activation keys.
 	fields := []*string{&run.FlowgraphKey, &run.JobKey}
+	if callback := run.GetParentCallback(); callback.GetParentRunKey() != "" || callback.GetParentTaskKey() != "" {
+		fields = append(fields, &callback.ParentRunKey, &callback.ParentTaskKey)
+	}
 	for _, activation := range run.GetActivations() {
-		fields = append(fields, &activation.TaskKey, &activation.ChildRunKey)
+		fields = append(fields, &activation.TaskKey, &activation.ChildRunKey, &activation.ActorKey)
 		for _, input := range activation.GetInputs() {
 			fields = append(fields, flowgraphArrivalKeyFields(input)...)
 		}
@@ -274,13 +280,21 @@ func flowgraphRunKeyFields(run *s4wave_flowgraph.FlowgraphRun) []*string {
 		}
 	}
 
-	// Then collect the keys of the waiting arrivals and each Step's last work.
+	// Collect waiting arrivals, settled activations, paused gates, and placements.
 	for _, arrival := range run.GetArrivals() {
 		fields = append(fields, flowgraphArrivalKeyFields(arrival)...)
 	}
 	for _, id := range slices.Sorted(maps.Keys(run.GetSettled())) {
 		settled := run.GetSettled()[id]
-		fields = append(fields, &settled.TaskKey, &settled.ChildRunKey)
+		fields = append(fields, &settled.TaskKey, &settled.ChildRunKey, &settled.ActorKey)
+	}
+	for _, branch := range run.GetPausedBranches() {
+		fields = append(fields, &branch.GateObjectKey)
+	}
+	for _, id := range slices.Sorted(maps.Keys(run.GetPlacements())) {
+		for _, placement := range run.GetPlacements()[id].GetCopies() {
+			fields = append(fields, &placement.ObjectKey)
+		}
 	}
 	return fields
 }
@@ -298,9 +312,13 @@ func flowgraphArrivalKeyFields(arrival *s4wave_flowgraph.FlowgraphArrival) []*st
 	return nil
 }
 
-// inspectFlowgraphRunFields collects each distinct object key of a run.
+// inspectFlowgraphRunFields collects each distinct required object key of a run.
+// cluster_key is intentionally omitted because TypedHandler.Inspect appends
+// every ReferenceObjectKey to inspection.Dependencies and Planner.Plan enqueues
+// every dependency into the move closure, which would pull an unrelated Cluster
+// into partial moves or block when the Cluster is absent.
 func inspectFlowgraphRunFields(run *s4wave_flowgraph.FlowgraphRun, addReference func(ReferenceKind, string)) error {
-	// Emit each object key at its first occurrence in the run.
+	// Emit each required object key at its first occurrence in the run.
 	seen := make(map[string]struct{})
 	for _, field := range flowgraphRunKeyFields(run) {
 		if _, ok := seen[*field]; ok {
@@ -313,13 +331,26 @@ func inspectFlowgraphRunFields(run *s4wave_flowgraph.FlowgraphRun, addReference 
 }
 
 // rewriteFlowgraphRunFields remaps each object key of a run in place.
+// Required keys fail if unmapped; cluster_key is remapped when its Cluster is
+// part of the move and cleared otherwise so the moved run never points at a
+// missing or unrelated Cluster in the destination Space.
 func rewriteFlowgraphRunFields(run *s4wave_flowgraph.FlowgraphRun, mapping *IdentityMap) error {
+	// Remap required Space-local object keys.
 	for _, field := range flowgraphRunKeyFields(run) {
 		mapped, err := remapObjectKey(mapping, *field)
 		if err != nil {
 			return err
 		}
 		*field = mapped
+	}
+
+	// Remap optional cluster_key only when the Cluster moves with the run.
+	if run.ClusterKey != "" {
+		if mapping == nil {
+			run.ClusterKey = ""
+		} else {
+			run.ClusterKey = mapping.ObjectKeys[run.ClusterKey]
+		}
 	}
 	return nil
 }

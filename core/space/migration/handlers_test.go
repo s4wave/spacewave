@@ -429,19 +429,39 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	}
 	defer tb.Release()
 
-	// Store a run that references its Flowgraph, Job, Tasks, and child runs.
+	// Store a run that references its Flowgraph, Job, Cluster, parent callback,
+	// Tasks, actors, child runs, paused gates, and placement destinations.
 	run := &s4wave_flowgraph.FlowgraphRun{
 		FlowgraphKey:      "graph",
 		FlowgraphRevision: 7,
 		JobKey:            "run/job",
-		State:             s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED,
-		PausedNode:        "step",
-		PauseReason:       "unchanged",
+		ClusterKey:        "forge/cluster/main",
+		ParentCallback: &s4wave_flowgraph.FlowgraphParentCallback{
+			ParentRunKey:  "parent-run",
+			ParentTaskKey: "parent-run/job/task-0",
+			ParentNodeId:  "call-child",
+			ParentPort:    "done",
+		},
+		State:       s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED,
+		PausedNode:  "step",
+		PauseReason: "unchanged",
+		PausedBranches: []*s4wave_flowgraph.FlowgraphPausedBranch{{
+			NodeId:        "step",
+			Reason:        "gate closed",
+			GateObjectKey: "gate/deploy",
+		}},
+		Placements: map[string]*s4wave_flowgraph.FlowgraphPlacements{
+			"step": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{{
+				Kind:      s4wave_flowgraph.FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE,
+				ObjectKey: "devices/laptop",
+			}}},
+		},
 		Activations: []*s4wave_flowgraph.FlowgraphActivation{{
-			NodeId:  "step",
-			TaskKey: "run/job/task-1",
-			Inputs:  []*s4wave_flowgraph.FlowgraphArrival{taskArrival("step", "in", "run/job/task-0", "out")},
-			Key:     "k",
+			NodeId:   "step",
+			TaskKey:  "run/job/task-1",
+			ActorKey: "actors/step-1",
+			Inputs:   []*s4wave_flowgraph.FlowgraphArrival{taskArrival("step", "in", "run/job/task-0", "out")},
+			Key:      "k",
 			Inbox: []*s4wave_flowgraph.FlowgraphLiveInput{
 				{Seq: 1, Arrival: eventArrival("step", "in", "events/live", "event-0")},
 			},
@@ -457,7 +477,7 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 		},
 		Visits: map[string]*s4wave_flowgraph.FlowgraphVisits{"step": {Count: 1, Spend: 3}},
 		Settled: map[string]*s4wave_flowgraph.FlowgraphActivation{
-			"last": {NodeId: "last", TaskKey: "run/job/task-2", Done: true},
+			"last": {NodeId: "last", TaskKey: "run/job/task-2", ActorKey: "actors/last-1", Done: true},
 			"sub":  {NodeId: "sub", ChildRunKey: "run/child-0", Done: true},
 		},
 	}
@@ -479,21 +499,60 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	assertForgeReferences(t, "flowgraph run inspect", inspection.References, []space_migration.TypedReference{
 		{Kind: space_migration.ReferenceObjectKey, Value: "graph"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "parent-run"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "parent-run/job/task-0"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-1"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "actors/step-1"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-0"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/live"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-1"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/room"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-2"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "actors/last-1"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-0"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "gate/deploy"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "devices/laptop"},
 	})
 
-	// Rewrite the run with destination keys.
+	// Verify cluster_key is excluded from inspection.Dependencies so partial
+	// moves do not pull an unrelated Cluster into the closure.
+	wantDeps := []string{
+		"graph",
+		"run/job",
+		"parent-run",
+		"parent-run/job/task-0",
+		"run/job/task-1",
+		"actors/step-1",
+		"run/job/task-0",
+		"events/live",
+		"run/child-1",
+		"events/room",
+		"run/job/task-2",
+		"actors/last-1",
+		"run/child-0",
+		"gate/deploy",
+		"devices/laptop",
+	}
+	depSet := make(map[string]struct{}, len(inspection.Dependencies))
+	for _, dep := range inspection.Dependencies {
+		depSet[dep] = struct{}{}
+	}
+	if _, pulled := depSet["forge/cluster/main"]; pulled {
+		t.Fatalf("inspection.Dependencies unexpectedly includes cluster_key: %v", inspection.Dependencies)
+	}
+	for _, dep := range wantDeps {
+		if _, ok := depSet[dep]; !ok {
+			t.Fatalf("inspection.Dependencies missing %q: %v", dep, inspection.Dependencies)
+		}
+	}
+
+	// Rewrite the run with destination keys, including the optional Cluster.
 	mapping := space_migration.NewIdentityMap()
 	for _, reference := range inspection.References {
 		key := reference.Value
 		mapping.ObjectKeys[key] = key + "-destination"
 	}
+	mapping.ObjectKeys["forge/cluster/main"] = "forge/cluster/main-destination"
 	result, err := handler.Rewrite(ctx, object, mapping)
 	if err != nil {
 		t.Fatalf("Rewrite(flowgraph run): %v", err)
@@ -501,13 +560,19 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	assertForgeReferences(t, "flowgraph run rewrite", result.References, []space_migration.TypedReference{
 		{Kind: space_migration.ReferenceObjectKey, Value: "graph-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "parent-run-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "parent-run/job/task-0-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-1-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "actors/step-1-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-0-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/live-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-1-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "events/room-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/job/task-2-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "actors/last-1-destination"},
 		{Kind: space_migration.ReferenceObjectKey, Value: "run/child-0-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "gate/deploy-destination"},
+		{Kind: space_migration.ReferenceObjectKey, Value: "devices/laptop-destination"},
 	})
 
 	// Decode the rewritten payload.
@@ -521,16 +586,44 @@ func TestFlowgraphRunHandlerRewritesFlowgraphJobAndTaskKeys(t *testing.T) {
 	want := run.CloneVT()
 	want.FlowgraphKey = "graph-destination"
 	want.JobKey = "run/job-destination"
+	want.ClusterKey = "forge/cluster/main-destination"
+	want.ParentCallback.ParentRunKey = "parent-run-destination"
+	want.ParentCallback.ParentTaskKey = "parent-run/job/task-0-destination"
+	want.PausedBranches[0].GateObjectKey = "gate/deploy-destination"
+	want.Placements["step"].Copies[0].ObjectKey = "devices/laptop-destination"
 	want.Activations[0].TaskKey = "run/job/task-1-destination"
+	want.Activations[0].ActorKey = "actors/step-1-destination"
 	want.Activations[0].Inputs[0].GetTaskOutput().TaskKey = "run/job/task-0-destination"
 	want.Activations[0].Inbox[0].GetArrival().GetEvent().ObjectKey = "events/live-destination"
 	want.Activations[1].ChildRunKey = "run/child-1-destination"
 	want.Settled["last"].TaskKey = "run/job/task-2-destination"
+	want.Settled["last"].ActorKey = "actors/last-1-destination"
 	want.Settled["sub"].ChildRunKey = "run/child-0-destination"
 	want.Arrivals[0].GetTaskOutput().TaskKey = "run/job/task-1-destination"
 	want.Arrivals[1].GetEvent().ObjectKey = "events/room-destination"
 	if !rewritten.EqualVT(want) {
 		t.Fatalf("rewritten run = %v, want %v", &rewritten, want)
+	}
+
+	// Verify a partial move without the Cluster clears cluster_key instead of
+	// failing or leaving a stale key pointing at the source Space.
+	delete(mapping.ObjectKeys, "forge/cluster/main")
+	partial, err := handler.Rewrite(ctx, object, mapping)
+	if err != nil {
+		t.Fatalf("Rewrite(partial flowgraph run): %v", err)
+	}
+	var partialRun s4wave_flowgraph.FlowgraphRun
+	if err := partialRun.UnmarshalVT(partial.Payload); err != nil {
+		t.Fatal(err)
+	}
+	want.ClusterKey = ""
+	if !partialRun.EqualVT(want) {
+		t.Fatalf("partial rewritten run = %v, want %v", &partialRun, want)
+	}
+	for _, ref := range partial.References {
+		if ref.Value == "forge/cluster/main" || ref.Value == "forge/cluster/main-destination" {
+			t.Fatalf("partial rewrite unexpectedly retained cluster ref %+v", ref)
+		}
 	}
 }
 
