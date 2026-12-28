@@ -38,7 +38,11 @@ type archiveArgs struct {
 // flags binds the archives' flags.
 func (a *archiveArgs) flags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringSliceFlag{Name: "archive", Usage: "archive-peer to ask, as peer-id@host:port to listen on for its dial; repeat for each, in the order to ask them", Destination: &a.archives},
+		&cli.StringSliceFlag{
+			Name:        "archive",
+			Usage:       "archive-peer to ask, as peer-id@host:port to listen on for its dial; repeat for each, in the order to ask them",
+			Destination: &a.archives,
+		},
 		&cli.StringFlag{Name: "archive-key", Usage: "PEM private key of this peer", Destination: &a.key},
 		&cli.StringFlag{Name: "archive-bucket-id", Usage: "block store bucket the archives serve", Destination: &a.bucketID},
 		&cli.StringFlag{Name: "archive-protocol-context", Usage: "block exchange protocol context, as given to archive-peer", Destination: &a.protocolContext},

@@ -59,15 +59,15 @@ func BuildCommonBus(ctx context.Context) (bus.Bus, *static.Resolver, crypto.Priv
 	sr.AddFactory(floodsub_controller.NewFactory(b))
 
 	// Log the peer identity and register its controller.
-	le = le.WithField("peer-id", peerID.String())
-	le.Debug("constructing peer controller")
+	logger := le.WithField("peer-id", peerID.String())
+	logger.Debug("constructing peer controller")
 	_, _, err = b.AddDirective(
 		ctx,
 		resolver.NewLoadControllerWithConfig(&peer_controller.Config{
 			PrivKey: string(peerPrivKeyPem),
 		}),
 		bus.NewCallbackHandler(func(val directive.AttachedValue) {
-			le.Debug("node controller resolved")
+			logger.Debug("node controller resolved")
 		}, nil, nil),
 	)
 	if err != nil {
@@ -75,7 +75,7 @@ func BuildCommonBus(ctx context.Context) (bus.Bus, *static.Resolver, crypto.Priv
 	}
 
 	// keep links open
-	holdOpen, err := link_holdopen_controller.NewController(b, le)
+	holdOpen, err := link_holdopen_controller.NewController(b, logger)
 	if err != nil {
 		return nil, nil, nil, err
 	}

@@ -42,7 +42,7 @@ func NewBuildChannelSubscription(channelID string, privKey crypto.PrivKey) Build
 // ExBuildChannelSubscription executes the BuildChannelSubscription directive.
 // Waits for the channel subscription to be built.
 // If values are returned, returns vals, valsRef, nil
-// Otherwise returns nil, nil, err
+// Otherwise returns nil, nil, err.
 func ExBuildChannelSubscription(
 	ctx context.Context,
 	b bus.Bus,
@@ -62,7 +62,7 @@ func ExBuildChannelSubscription(
 }
 
 // Validate validates the directive.
-// This validation is cursory and checks if the values "look correct."
+// This validation is cursory and checks if the values "look correct".
 func (d *buildChannelSubscription) Validate() error {
 	if d.channelID == "" {
 		return errors.New("channel id cannot be empty")

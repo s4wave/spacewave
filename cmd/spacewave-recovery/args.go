@@ -70,7 +70,11 @@ func (a *Args) Run(c *cli.Context) error {
 	// Interrupt only scratch work. Source handles expose immutable reads.
 	ctx, cancel := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return runCount(ctx, c.App.Writer, source, a.Scratch, recovery.Options{Lookup: optypes.LookupBlockType, Witness: space_recovery.ValidateWitness, InterpretationID: "spacewave-native-registry-v1"})
+	return runCount(ctx, c.App.Writer, source, a.Scratch, recovery.Options{
+		Lookup:           optypes.LookupBlockType,
+		Witness:          space_recovery.ValidateWitness,
+		InterpretationID: "spacewave-native-registry-v1",
+	})
 }
 
 // runCount is the CLI's persisted-store count path, shared with its run-through.

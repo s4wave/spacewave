@@ -159,13 +159,6 @@ func (s *volumeSource) LocateBlocks(ctx context.Context, refs []*block.BlockRef)
 	return s.blocks.GetBlockExistsBatch(ctx, refs)
 }
 
-// _ checks volumeSource implements packcopy.BatchSource, LocalSource and Locator.
-var (
-	_ packcopy.Locator     = (*volumeSource)(nil)
-	_ packcopy.BatchSource = (*volumeSource)(nil)
-	_ packcopy.LocalSource = (*volumeSource)(nil)
-)
-
 // openFile opens one store file read-only, telling its kind by its header.
 func (a *volumeArgs) openFile(ctx context.Context, path string) (store_kvtx.Store, func() error, error) {
 	// Read the header.
@@ -199,3 +192,10 @@ func (a *volumeArgs) openFile(ctx context.Context, path string) (store_kvtx.Stor
 	}
 	return store_kvtx_bolt.NewStore(db, []byte(a.bucket)), db.Close, nil
 }
+
+// _ checks volumeSource implements packcopy.BatchSource, LocalSource and Locator.
+var (
+	_ packcopy.Locator     = (*volumeSource)(nil)
+	_ packcopy.BatchSource = (*volumeSource)(nil)
+	_ packcopy.LocalSource = (*volumeSource)(nil)
+)

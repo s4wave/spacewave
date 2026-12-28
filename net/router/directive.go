@@ -54,7 +54,7 @@ func (d *DiscoverRoutesWithPeerIDs) DiscoverRoutesRemotePeerID() peer.ID {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *DiscoverRoutesWithPeerIDs) Validate() error {
 	if len(d.localPeerID) == 0 {
 		return errors.New("local peer id required")

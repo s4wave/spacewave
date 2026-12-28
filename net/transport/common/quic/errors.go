@@ -22,7 +22,10 @@ func isCleanAcceptClose(err error) bool {
 		return qe != nil && qe.ErrorCode == 0
 	}
 
-	return errors.Is(err, context.Canceled) ||
-		errors.Is(err, io.EOF) ||
-		errors.Is(err, io.ErrClosedPipe)
+	for _, target := range []error{context.Canceled, io.EOF, io.ErrClosedPipe} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }

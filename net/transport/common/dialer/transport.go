@@ -13,7 +13,7 @@ import (
 type TransportDialer interface {
 	// MatchTransportType checks if the given transport type ID matches this transport.
 	// If returns true, the transport controller will call DialPeer with that tptaddr.
-	// E.x.: "udp-quic" or "ws"
+	// E.x.: "udp-quic" or "ws".
 	MatchTransportType(transportType string) bool
 
 	// GetPeerDialer returns the dialing information for a peer.

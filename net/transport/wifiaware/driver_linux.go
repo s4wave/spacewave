@@ -40,18 +40,6 @@ const (
 	nl80211IftypeNAN    uint16 = 12
 )
 
-// LinuxConfig configures the Linux nl80211 / wpa_supplicant Wi-Fi Aware driver.
-type LinuxConfig struct {
-	// ControlSocketPath overrides the wpa_supplicant UNIX datagram control
-	// socket path (e.g. /var/run/wpa_supplicant/wlan0). When empty, standard
-	// runtime directories are probed.
-	ControlSocketPath string
-	// DataInterface is the NAN Data Interface name (default "nan0").
-	DataInterface string
-	// ControlTimeout bounds wpa_supplicant command/reply exchanges.
-	ControlTimeout time.Duration
-}
-
 // LinuxDriver implements Driver on Linux using nl80211 capability probing and
 // wpa_supplicant NAN publish/subscribe + NAN_DATA (nan0) control commands.
 type LinuxDriver struct {

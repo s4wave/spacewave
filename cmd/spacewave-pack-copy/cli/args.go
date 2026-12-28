@@ -164,7 +164,7 @@ type Args struct {
 	FillPacks fillPacksArgs
 	// Archive configures the archive peer source.
 	Archive archiveArgs
-	// World, when set, types the copied blocks by the World roots it names,
+	// World types the copied blocks by the World roots it names when set,
 	// which the copy also copies.
 	World *World
 }
@@ -185,12 +185,26 @@ func (a *Args) storeFlags() []cli.Flag {
 		&cli.IntFlag{Name: "sftp-conns", Usage: "most SSH connections to the source at once, each carrying many reads", Value: 2, Destination: &a.SFTPConns},
 		&cli.StringFlag{Name: "sftp-root", Usage: "source directory holding the source prefix", Destination: &a.SFTPRoot},
 		&cli.StringFlag{Name: "source-prefix", Usage: "key prefix of the source's packs", Destination: &a.SourcePrefix},
-		&cli.StringFlag{Name: "source-bucket", Usage: "source S3/B2 bucket (alternative to SFTP); credentials from " + sourceKeyIDEnv + "/" + sourceKeyEnv + " or " + keyIDEnv + "/" + keyEnv, Destination: &a.SourceBucket},
+		&cli.StringFlag{
+			Name:        "source-bucket",
+			Usage:       "source S3/B2 bucket (alternative to SFTP); credentials from " + sourceKeyIDEnv + "/" + sourceKeyEnv + " or " + keyIDEnv + "/" + keyEnv,
+			Destination: &a.SourceBucket,
+		},
 		&cli.StringFlag{Name: "source-endpoint", Usage: "source S3/B2 endpoint (defaults to --endpoint)", Destination: &a.SourceEndpoint},
 		&cli.StringFlag{Name: "source-region", Usage: "source S3/B2 region (defaults to --region)", Destination: &a.SourceRegion},
-		&cli.Float64Flag{Name: "source-rate", Usage: "fixed max requests/sec to the source S3/B2 bucket (stops on first 503 SlowDown)", Value: defaultSourceRate, Destination: &a.SourceRate},
+		&cli.Float64Flag{
+			Name:        "source-rate",
+			Usage:       "fixed max requests/sec to the source S3/B2 bucket (stops on first 503 SlowDown)",
+			Value:       defaultSourceRate,
+			Destination: &a.SourceRate,
+		},
 		&cli.StringFlag{Name: "measure-cache", Usage: "Step 0 work/measure.db SQLite cache, resolved before any local snapshot or B2 read", Destination: &a.MeasureCache},
-		&cli.Int64Flag{Name: "source-gap-bytes", Usage: "most unwanted bytes a source range read spans to join two blocks; zero uses the price of the source's service", Value: defaultSourceGap, Destination: &a.SourceGap},
+		&cli.Int64Flag{
+			Name:        "source-gap-bytes",
+			Usage:       "most unwanted bytes a source range read spans to join two blocks; zero uses the price of the source's service",
+			Value:       defaultSourceGap,
+			Destination: &a.SourceGap,
+		},
 		&cli.StringFlag{Name: "output-account-store", Usage: "output SQLite account store to populate with collector child lists", Destination: &a.OutputAccountStore},
 		&cli.StringFlag{Name: "output-account-table", Usage: "KV table of --output-account-store", Value: "kv", Destination: &a.OutputAccountTable},
 		&cli.StringFlag{Name: "bucket", Usage: "target bucket; the key comes from " + keyIDEnv + " and " + keyEnv, Destination: &a.Bucket, Required: true},
@@ -209,7 +223,12 @@ func (a *Args) copyFlags() []cli.Flag {
 		&cli.StringSliceFlag{Name: "frames", Usage: "block frame file pulled from production; repeat for each", Destination: &a.Frames},
 		&cli.StringFlag{Name: "holes", Usage: "holes list to write, which block-export takes as it is", Value: "holes.txt", Destination: &a.Holes},
 		&cli.StringFlag{Name: "store", Usage: "block store name in the holes list", Value: "hyperline-world", Destination: &a.Store},
-		&cli.StringFlag{Name: "type-listing", Usage: "World object type listing an earlier version saved for the same head, which saves looking up its objects; default: the scratch path plus .types", Destination: &a.TypeListing},
+		&cli.StringFlag{
+			Name: "type-listing",
+			Usage: "World object type listing an earlier version saved for the same head, which saves looking up its objects; " +
+				"default: the scratch path plus .types",
+			Destination: &a.TypeListing,
+		},
 		&cli.IntFlag{Name: "reads", Usage: "block reads kept in flight", Value: packcopy.DefaultReads, Destination: &a.Reads},
 		&cli.IntFlag{Name: "uploads", Usage: "packs uploaded at once; each holds about 100 MiB of memory", Value: 8, Destination: &a.Uploads},
 	}, slices.Concat(a.Volume.flags(), a.FillPacks.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
@@ -218,9 +237,21 @@ func (a *Args) copyFlags() []cli.Flag {
 // finishFlags binds the flags of the copy command that end a copy.
 func (a *Args) finishFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.BoolFlag{Name: "finish", Usage: "once the pass proves every root, stamp --output-account-store so its owner can open it, with the roots held", Destination: &a.Finish},
-		&cli.StringFlag{Name: "account-source", Usage: "Volume store file, bolt or SQLite, whose private key and SharedObject rows --finish copies; read with --volume-table or --volume-bucket", Destination: &a.AccountSource},
-		&cli.StringFlag{Name: "accept-holes", Usage: "holes --finish allows, as lines of a holes list; list only blocks confirmed missing from the source", Destination: &a.AcceptHoles},
+		&cli.BoolFlag{
+			Name:        "finish",
+			Usage:       "once the pass proves every root, stamp --output-account-store so its owner can open it, with the roots held",
+			Destination: &a.Finish,
+		},
+		&cli.StringFlag{
+			Name:        "account-source",
+			Usage:       "Volume store file, bolt or SQLite, whose private key and SharedObject rows --finish copies; read with --volume-table or --volume-bucket",
+			Destination: &a.AccountSource,
+		},
+		&cli.StringFlag{
+			Name:        "accept-holes",
+			Usage:       "holes --finish allows, as lines of a holes list; list only blocks confirmed missing from the source",
+			Destination: &a.AcceptHoles,
+		},
 	}
 }
 
@@ -587,7 +618,8 @@ func (a *Args) checkLists(ctx context.Context, r *run) error {
 	it := tx.Iterate(ctx, block_store_s3.PackIndexPrefix(a.StoreID), true, false)
 	defer it.Close()
 	if it.Next() {
-		return errors.New("--output-account-store holds no child list of the blocks the target holds; use the copy's own account store, or a new prefix, index and scratch file")
+		return errors.New("--output-account-store holds no child list of the blocks the target holds; " +
+			"use the copy's own account store, or a new prefix, index and scratch file")
 	}
 	return it.Err()
 }

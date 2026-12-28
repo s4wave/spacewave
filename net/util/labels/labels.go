@@ -36,7 +36,8 @@ func ValidateDNSLabel(id string) error {
 
 const (
 	dns1123SubdomainFmt    string = dns1123LabelFmt + "(\\." + dns1123LabelFmt + ")*"
-	dns1123SubdomainErrMsg string = "a DNS-1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character"
+	dns1123SubdomainErrMsg string = "a DNS-1123 subdomain must consist of lower case alphanumeric characters, " +
+		"'-' or '.', and must start and end with an alphanumeric character"
 )
 
 // DNS1123SubdomainMaxLength is a subdomain's max length in DNS (RFC 1123).

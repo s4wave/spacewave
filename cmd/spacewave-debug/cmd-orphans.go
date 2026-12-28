@@ -60,10 +60,12 @@ func buildOrphansCommand() *cli.Command {
 				charStr := strconv.Itoa(chars)
 				wordStr := strconv.Itoa(words)
 				if orphan {
-					w.WriteString("ORPHAN [" + r.selector + "] L" + lineNum + ": " + strconv.Quote(last) + " (" + charStr + " chars, " + wordStr + " word" + plural(words) + ")\n")
+					w.WriteString("ORPHAN [" + r.selector + "] L" + lineNum + ": " +
+						strconv.Quote(last) + " (" + charStr + " chars, " + wordStr + " word" + plural(words) + ")\n")
 					count++
 				} else if all {
-					w.WriteString("OK     [" + r.selector + "] L" + lineNum + ": " + strconv.Quote(last) + " (" + charStr + " chars, " + wordStr + " word" + plural(words) + ")\n")
+					w.WriteString("OK     [" + r.selector + "] L" + lineNum + ": " +
+						strconv.Quote(last) + " (" + charStr + " chars, " + wordStr + " word" + plural(words) + ")\n")
 				}
 			}
 

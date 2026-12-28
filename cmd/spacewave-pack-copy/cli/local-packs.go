@@ -26,7 +26,12 @@ type localPacksArgs struct {
 // flags binds the local packs' flags.
 func (a *localPacksArgs) flags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "local-packs", Usage: "directory of copies of the source's finalized packs, <seq>-<id>.pack, located through --source-index, read before the source bucket and never written", Destination: &a.dir},
+		&cli.StringFlag{
+			Name: "local-packs",
+			Usage: "directory of copies of the source's finalized packs, <seq>-<id>.pack, " +
+				"located through --source-index, read before the source bucket and never written",
+			Destination: &a.dir,
+		},
 	}
 }
 

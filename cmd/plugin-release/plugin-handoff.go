@@ -37,9 +37,12 @@ type pluginHandoffOptions struct {
 
 // pluginHandoffEntry describes one file of the handoff root.
 type pluginHandoffEntry struct {
-	Path   string `json:"path"`
+	// Path is the relative file path within the handoff root.
+	Path string `json:"path"`
+	// SHA256 is the hex-encoded SHA-256 digest of the file.
 	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	// Size is the file size in bytes.
+	Size int64 `json:"size"`
 }
 
 func runWritePluginHandoffManifest(args []string) error {

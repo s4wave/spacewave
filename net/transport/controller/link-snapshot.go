@@ -4,11 +4,16 @@ import "github.com/s4wave/spacewave/net/peer"
 
 // LinkSnapshot describes a live link held by a transport controller.
 type LinkSnapshot struct {
-	LinkID            uint64
-	TransportID       uint64
+	// LinkID identifies the link.
+	LinkID uint64
+	// TransportID identifies the local transport.
+	TransportID uint64
+	// RemoteTransportID identifies the remote transport.
 	RemoteTransportID uint64
-	LocalPeerID       peer.ID
-	RemotePeerID      peer.ID
+	// LocalPeerID is the local peer ID.
+	LocalPeerID peer.ID
+	// RemotePeerID is the remote peer ID.
+	RemotePeerID peer.ID
 }
 
 // GetLinkSnapshotsWithWait returns live link snapshots and a wait channel that

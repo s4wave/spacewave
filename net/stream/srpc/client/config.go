@@ -33,7 +33,7 @@ func (c *Config) ParseServerPeerIds() ([]peer.ID, error) {
 }
 
 // ParseTimeoutDur parses the timeout duration.
-// returns zero if empty
+// returns zero if empty.
 func (c *Config) ParseTimeoutDur() (time.Duration, error) {
 	durStr := c.GetTimeoutDur()
 	if durStr == "" {

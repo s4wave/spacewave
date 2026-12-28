@@ -11,7 +11,7 @@ import (
 const ConfigID = ControllerID
 
 // Validate validates the configuration.
-// This validation is cursory to see if the values "look correct."
+// This validation is cursory to see if the values "look correct".
 func (c *Config) Validate() error {
 	// Validate the optional local peer identity filter.
 	if c.GetLocalPeerId() != "" {

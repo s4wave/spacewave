@@ -35,7 +35,7 @@ func NewHandleSignalPeer(signalingID string, signalPeerSession SignalPeerSession
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *handleSignalPeer) Validate() error {
 	// Require a signaling channel and session before checking the peer identities.
 	if d.signalingID == "" {

@@ -187,9 +187,6 @@ func (c *Controller) resolveDeriveEntityKeypair(
 	return &deriveKeypairResolver{c: c, ctx: ctx, di: di, dir: dir}, nil
 }
 
-// _ is a type assertion
-var _ directive.Resolver = (*deriveKeypairResolver)(nil)
-
 // keypairUnlockPrompt builds the user-facing unlock prompt text for an
 // entity keypair: an "unlock <peer-or-entity>" phrase with the domain
 // appended when set.
@@ -218,3 +215,6 @@ func keypairUnlockPrompt(ekp *identity.EntityKeypair) string {
 
 	return reasonBuf.String()
 }
+
+// _ is a type assertion
+var _ directive.Resolver = (*deriveKeypairResolver)(nil)

@@ -8,8 +8,10 @@ var ErrHashTypeUnsupported = errors.New("unsupported hash type")
 
 // UnsupportedHashTypeError records an unsupported hash type while preserving the original error text.
 type UnsupportedHashTypeError struct {
+	// HashType is the unsupported hash algorithm identifier.
 	HashType HashType
-	Message  string
+	// Message preserves the original error text.
+	Message string
 }
 
 // Error returns the unsupported hash error message.

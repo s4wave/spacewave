@@ -16,17 +16,28 @@ import (
 
 // EntrypointHandoffOptions carries inputs for writing an entrypoint release handoff.
 type EntrypointHandoffOptions struct {
-	RootDir            string
-	BrowserStagingDir  string
-	Version            string
-	Rev                string
-	GitSHA             string
-	Tag                string
+	// RootDir is the directory receiving the handoff output.
+	RootDir string
+	// BrowserStagingDir is the staged browser artifact directory.
+	BrowserStagingDir string
+	// Version is the release version string.
+	Version string
+	// Rev is the build revision string.
+	Rev string
+	// GitSHA is the source commit SHA.
+	GitSHA string
+	// Tag is the release tag name.
+	Tag string
+	// ReleaseEnvironment names the target release environment.
 	ReleaseEnvironment string
-	RunID              string
-	RunAttempt         string
-	SourceRepo         string
-	Workflow           string
+	// RunID is the CI workflow run ID.
+	RunID string
+	// RunAttempt is the CI workflow run attempt number.
+	RunAttempt string
+	// SourceRepo is the source repository identifier.
+	SourceRepo string
+	// Workflow is the CI workflow name.
+	Workflow string
 }
 
 type entrypointHandoffManifest struct {
@@ -35,9 +46,12 @@ type entrypointHandoffManifest struct {
 }
 
 type entrypointHandoffEntry struct {
-	Path   string
+	// Path is the relative file path within the handoff root.
+	Path string
+	// SHA256 is the hex-encoded SHA-256 digest of the file.
 	SHA256 string
-	Size   int64
+	// Size is the file size in bytes.
+	Size int64
 }
 
 // WriteEntrypointHandoffManifest writes manifest.json for an entrypoint handoff.

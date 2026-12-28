@@ -36,21 +36,45 @@ type verifyArgs struct {
 func (a *Args) verifyFlags(v *verifyArgs) []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "scratch", Usage: "new scratch file for the pass; never the copy's", Destination: &a.Scratch, Required: true},
-		&cli.StringFlag{Name: "packs", Usage: "directory to mirror the clean store's packs into, whole; packs it already holds are not downloaded again, so use a new one before deleting the source", Destination: &v.packs, Required: true},
+		&cli.StringFlag{
+			Name: "packs",
+			Usage: "directory to mirror the clean store's packs into, whole; " +
+				"packs it already holds are not downloaded again, so use a new one before deleting the source",
+			Destination: &v.packs,
+			Required:    true,
+		},
 		&cli.StringFlag{Name: "store-id", Usage: "block store id whose pack index the index file holds", Destination: &a.StoreID, Required: true},
 		&cli.StringFlag{Name: "target-index", Usage: "the clean store's pack index file, opened read-only", Destination: &a.TargetIndex, Required: true},
-		&cli.StringFlag{Name: "source-index", Usage: "pack index file of the store the copy was made from, opened read-only, to find blocks the copy left behind", Destination: &a.SourceIndex, Required: true},
+		&cli.StringFlag{
+			Name:        "source-index",
+			Usage:       "pack index file of the store the copy was made from, opened read-only, to find blocks the copy left behind",
+			Destination: &a.SourceIndex,
+			Required:    true,
+		},
 		&cli.StringFlag{Name: "index-table", Usage: "table of the pack index file", Value: defaultIndexTable, Destination: &a.IndexTable},
-		&cli.StringFlag{Name: "output-account-store", Usage: "the copy's account store, whose child lists are checked, opened read-only", Destination: &a.OutputAccountStore, Required: true},
+		&cli.StringFlag{
+			Name:        "output-account-store",
+			Usage:       "the copy's account store, whose child lists are checked, opened read-only",
+			Destination: &a.OutputAccountStore,
+			Required:    true,
+		},
 		&cli.StringFlag{Name: "output-account-table", Usage: "KV table of --output-account-store", Value: "kv", Destination: &a.OutputAccountTable},
 		&cli.StringFlag{Name: "bucket", Usage: "bucket of the clean store; the key comes from " + keyIDEnv + " and " + keyEnv, Destination: &a.Bucket, Required: true},
 		&cli.StringFlag{Name: "endpoint", Usage: "S3 endpoint of the clean store", Value: "https://s3.us-east-005.backblazeb2.com", Destination: &a.Endpoint},
 		&cli.StringFlag{Name: "region", Usage: "S3 region of the clean store", Value: "us-east-005", Destination: &a.Region},
 		&cli.StringFlag{Name: "target-prefix", Usage: "key prefix of the clean store", Destination: &a.TargetPrefix, Required: true},
 		&cli.StringSliceFlag{Name: "root", Usage: "block the copy was made from, as a b58 ref; repeat for each", Destination: &a.Roots},
-		&cli.StringFlag{Name: "type-listing", Usage: "World object type listing saved for the same head, which saves looking up its objects", Destination: &a.TypeListing},
+		&cli.StringFlag{
+			Name:        "type-listing",
+			Usage:       "World object type listing saved for the same head, which saves looking up its objects",
+			Destination: &a.TypeListing,
+		},
 		&cli.StringFlag{Name: "holes", Usage: "list to write of each fault, by block", Value: "faults.txt", Destination: &a.Holes},
-		&cli.StringFlag{Name: "accept-holes", Usage: "faults to allow, as lines of an earlier list, such as blocks confirmed missing from the source", Destination: &a.AcceptHoles},
+		&cli.StringFlag{
+			Name:        "accept-holes",
+			Usage:       "faults to allow, as lines of an earlier list, such as blocks confirmed missing from the source",
+			Destination: &a.AcceptHoles,
+		},
 		&cli.StringFlag{Name: "store", Usage: "block store name in that list", Value: "hyperline-world", Destination: &a.Store},
 	}
 }

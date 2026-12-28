@@ -24,7 +24,7 @@ type RelayResolver struct {
 }
 
 // NewRelayResolver constructs a new relay resolver.
-// targetProtocolID cannot be empty
+// targetProtocolID cannot be empty.
 func NewRelayResolver(le *logrus.Entry, bus bus.Bus, targetPeerID peer.ID, targetProtocolID protocol.ID) (*RelayResolver, error) {
 	return &RelayResolver{le: le, bus: bus, targetPeerID: targetPeerID, targetProtocolID: targetProtocolID}, nil
 }

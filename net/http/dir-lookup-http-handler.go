@@ -97,7 +97,7 @@ func MatchServeMuxPattern(mux *http.ServeMux, dir LookupHTTPHandler) (handler ht
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lookupHTTPHandler) Validate() error {
 	if d.handlerURL == nil {
 		return errors.New("handler url cannot be nil")

@@ -50,7 +50,7 @@ func (d *lookupTransport) LookupTransportIDConstraint() uint64 {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lookupTransport) Validate() error {
 	return nil
 }

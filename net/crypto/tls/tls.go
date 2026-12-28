@@ -18,7 +18,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"io"
 	"math/big"
 	"slices"
 	"time"
@@ -39,58 +38,18 @@ var (
 )
 
 type signedKey struct {
-	PubKey    []byte
+	// PubKey holds the marshaled public key bytes.
+	PubKey []byte
+	// Signature authenticates PubKey.
 	Signature []byte
-	Bundle    []byte `asn1:"optional"`
+	// Bundle optionally holds the marshaled peer key bundle.
+	Bundle []byte `asn1:"optional"`
 }
 
 // Identity is used to secure connections with TLS.
 type Identity struct {
 	config      tls.Config
 	keyResolver *peer.MemoryKeyResolver
-}
-
-// IdentityConfig is used to configure an Identity.
-type IdentityConfig struct {
-	CertTemplate *x509.Certificate
-	KeyLogWriter io.Writer
-	KeyBundle    *peer.PeerKeyBundle
-	KeyResolver  *peer.MemoryKeyResolver
-}
-
-// IdentityOption transforms an IdentityConfig to apply optional settings.
-type IdentityOption func(r *IdentityConfig)
-
-// WithCertTemplate specifies the template to use when generating a new certificate.
-func WithCertTemplate(template *x509.Certificate) IdentityOption {
-	return func(c *IdentityConfig) {
-		c.CertTemplate = template
-	}
-}
-
-// WithKeyLogWriter optionally specifies a destination for TLS master secrets
-// in NSS key log format that can be used to allow external programs
-// such as Wireshark to decrypt TLS connections.
-func WithKeyLogWriter(w io.Writer) IdentityOption {
-	return func(c *IdentityConfig) {
-		c.KeyLogWriter = w
-	}
-}
-
-// WithKeyBundle attaches a self-signed PeerKeyBundle (carrying the peer's
-// signing and KEM public keys) to the TLS identity certificate extension.
-func WithKeyBundle(bundle *peer.PeerKeyBundle) IdentityOption {
-	return func(c *IdentityConfig) {
-		c.KeyBundle = bundle
-	}
-}
-
-// WithKeyResolver registers verified remote PeerKeyBundles received during
-// p2ptls handshakes into resolver so callers immediately have remote KEM keys.
-func WithKeyResolver(resolver *peer.MemoryKeyResolver) IdentityOption {
-	return func(c *IdentityConfig) {
-		c.KeyResolver = resolver
-	}
 }
 
 // peerCurves are the key exchanges peers offer and accept: the post-quantum

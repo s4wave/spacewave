@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/controller/loader"
 	"github.com/aperturerobotics/controllerbus/controller/resolver"
 	"github.com/aperturerobotics/controllerbus/controller/resolver/static"
@@ -34,16 +33,6 @@ type Daemon struct {
 	// closeCbs holds the node controller reference's release func. No close
 	// path calls it yet.
 	closeCbs []func()
-}
-
-// ConstructOpts are extra options passed to the daemon constructor.
-type ConstructOpts struct {
-	// LogEntry is the root logger to use.
-	// If unset, will use a default logger.
-	LogEntry *logrus.Entry
-	// ExtraControllerFactories is a set of extra controller factories to
-	// make available to the daemon.
-	ExtraControllerFactories []func(bus.Bus) controller.Factory
 }
 
 // NewDaemon constructs a new daemon.

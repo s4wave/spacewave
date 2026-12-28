@@ -62,7 +62,7 @@ func (d *lookupTptAddr) LookupTptAddrTargetPeerId() peer.ID {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lookupTptAddr) Validate() error {
 	if len(d.dest) == 0 {
 		return errors.Wrap(peer.ErrEmptyPeerID, "destination")

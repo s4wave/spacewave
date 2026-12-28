@@ -28,6 +28,7 @@ const shmLockStart, shmLockSpan = 120, 9
 // transactions), makes the lock fail. While the lock is held, no connection
 // can begin a read or write transaction.
 func lockExclusive(f *os.File, path string) (func(), error) {
+	// Take the main database lock bytes and open the WAL index.
 	if err := ofdWrite(f, pendingByte, lockSpan); err != nil {
 		return nil, errors.Wrap(err, "database is in use (SQLite lock bytes)")
 	}

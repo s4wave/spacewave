@@ -12,7 +12,7 @@ import (
 const ConfigID = ControllerID
 
 // Validate validates the configuration.
-// The validation is cursory to see if the values "look correct."
+// The validation is cursory to see if the values "look correct".
 func (c *Config) Validate() error {
 	if _, err := c.ParseTransportPeerID(); err != nil {
 		return errors.Wrap(err, "transport_peer_id")

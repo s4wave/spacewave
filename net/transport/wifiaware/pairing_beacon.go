@@ -31,18 +31,6 @@ type PairingBeaconConfig struct {
 	Timeout time.Duration
 }
 
-// PairingLink holds the direct PathLocal link established by a nearby pairing
-// beacon together with the cleanup function that tears down its temporary
-// pairing transport once pairing completes.
-type PairingLink struct {
-	// Link is the authenticated PathLocal QUIC link to hand to pairing.Engine.StartDirect.
-	Link link.Link
-	// RemotePeerID is the authenticated remote peer identity.
-	RemotePeerID peer.ID
-	// Release closes the temporary pairing transport once enrollment finishes.
-	Release func()
-}
-
 // pairingLinkHandler captures the first established PathLocal link on a
 // temporary nearby pairing transport.
 type pairingLinkHandler struct {

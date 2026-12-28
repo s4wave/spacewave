@@ -34,7 +34,7 @@ func (d *getPeer) GetPeerIDConstraint() ID {
 }
 
 // Validate validates the directive.
-// Validate does a cursory check to see if the values "look correct."
+// Validate does a cursory check to see if the values "look correct".
 func (d *getPeer) Validate() error {
 	return nil
 }

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/hex"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -78,10 +77,15 @@ func readHoles(path string, reasons ...string) (map[string]struct{}, error) {
 	}
 
 	// Collect its lines.
+	allowed := make(map[string]struct{}, len(reasons))
+	for _, reason := range reasons {
+		allowed[reason] = struct{}{}
+	}
 	lines := make(map[string]struct{})
 	for line := range strings.Lines(string(data)) {
 		if line = strings.TrimSpace(line); line != "" {
-			if reason := line[strings.LastIndexByte(line, ' ')+1:]; !slices.Contains(reasons, reason) {
+			reason := line[strings.LastIndexByte(line, ' ')+1:]
+			if _, ok := allowed[reason]; !ok {
 				return nil, errors.Errorf("only %s may be accepted: %s", strings.Join(reasons, ", "), line)
 			}
 			lines[line] = struct{}{}

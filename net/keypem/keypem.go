@@ -52,7 +52,7 @@ func ParseKeyPem(pemDat []byte) (crypto.PrivKey, crypto.PubKey, error) {
 }
 
 // ParsePrivKeyPem parses a private key in pem format.
-// If none is found returns nil
+// If none is found returns nil.
 func ParsePrivKeyPem(pemDat []byte) (crypto.PrivKey, error) {
 	b, _ := pem.Decode(pemDat)
 	if b == nil {
@@ -93,7 +93,7 @@ func marshalSigningPrivKeyPem(key crypto.PrivKey) ([]byte, error) {
 
 // ParsePubKeyPem parses a public key in pem format.
 // Accepts either a private key or a public key.
-// If none is found returns nil
+// If none is found returns nil.
 func ParsePubKeyPem(pemDat []byte) (crypto.PubKey, error) {
 	_, pub, err := ParseKeyPem(pemDat)
 	if err != nil {

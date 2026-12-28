@@ -12,7 +12,7 @@ import (
 const ConfigID = ControllerID
 
 // Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (c *Config) Validate() error {
 	// Validate the signaling identifier, peer, RPC client, protocol, and backoff.
 	if c.GetSignalingId() == "" {

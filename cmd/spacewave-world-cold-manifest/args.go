@@ -35,7 +35,12 @@ type Args struct {
 func (a *Args) BuildFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "source", Usage: "local directory mirroring the cold prefix", Required: true, Destination: &a.Source},
-		&cli.StringFlag{Name: "keys", Usage: "strictly sorted exported keys, one SHA-256 digest or encoded pack key in hex per line", Required: true, Destination: &a.Keys},
+		&cli.StringFlag{
+			Name:        "keys",
+			Usage:       "strictly sorted exported keys, one SHA-256 digest or encoded pack key in hex per line",
+			Required:    true,
+			Destination: &a.Keys,
+		},
 		&cli.StringFlag{Name: "output", Usage: "new manifest file (must not already exist)", Required: true, Destination: &a.Output},
 	}
 }

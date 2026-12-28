@@ -6,7 +6,7 @@ import "github.com/aperturerobotics/controllerbus/config"
 const ConfigID = ControllerID
 
 // Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (c *Config) Validate() error {
 	if err := c.GetServer().Validate(); err != nil {
 		return err

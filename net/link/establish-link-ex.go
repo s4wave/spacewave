@@ -9,7 +9,7 @@ import (
 
 // EstablishLinkWithPeerEx executes a EstablishLinkWithPeer directive.
 // Returns a release function.
-// if returnIfIdle: returns nil, nil, nil if not found (idle directive)
+// if returnIfIdle: returns nil, nil, nil if not found (idle directive).
 func EstablishLinkWithPeerEx(
 	ctx context.Context,
 	b bus.Bus,

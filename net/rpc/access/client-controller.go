@@ -156,8 +156,8 @@ func (c *ClientController) Close() error {
 	return nil
 }
 
-// _ is a type assertion
-var (
-	_ controller.Controller = (*ClientController)(nil)
-	_ AccessClientFunc      = (*ClientController)(nil).AccessClient
-)
+// _ is a type assertion.
+var _ AccessClientFunc = (*ClientController)(nil).AccessClient
+
+// _ is a type assertion.
+var _ controller.Controller = (*ClientController)(nil)

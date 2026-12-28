@@ -319,9 +319,14 @@ func loadOrInitPolicy(statePath string, allowTypes []string) (*device_policy.Pol
 	}
 
 	// Merge requested node types into the allow list and persist if changed.
+	allowed := make(map[string]struct{}, len(policy.NodeTypeId))
+	for _, typeID := range policy.NodeTypeId {
+		allowed[typeID] = struct{}{}
+	}
 	changed := false
 	for _, typeID := range allowTypes {
-		if !slices.Contains(policy.NodeTypeId, typeID) {
+		if _, ok := allowed[typeID]; !ok {
+			allowed[typeID] = struct{}{}
 			policy.NodeTypeId = append(policy.NodeTypeId, typeID)
 			changed = true
 		}

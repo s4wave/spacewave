@@ -15,8 +15,9 @@ import (
 // Raspberry Pi 3/4 Cortex-A53/A72) run ChaCha20-Poly1305 much faster than
 // software AES-GCM.
 func hasHardwareAES() bool {
-	return (cpu.X86.HasAES && cpu.X86.HasPCLMULQDQ) ||
-		(cpu.ARM64.HasAES && cpu.ARM64.HasPMULL)
+	x86AES := cpu.X86.HasAES && cpu.X86.HasPCLMULQDQ
+	arm64AES := cpu.ARM64.HasAES && cpu.ARM64.HasPMULL
+	return x86AES || arm64AES
 }
 
 // skipInterfacePrefixes lists the container and bridge interfaces native

@@ -112,9 +112,6 @@ func (h *HTTPHandler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// _ is a type assertion
-var _ http.Handler = (*HTTPHandler)(nil)
-
 type responseStateWriter struct {
 	rw        http.ResponseWriter
 	committed atomic.Bool
@@ -131,28 +128,34 @@ func buildHTTPHandlerResolveContext(ctx context.Context) (context.Context, conte
 	return context.WithTimeoutCause(ctx, httpHandlerResolveTimeout, errHTTPHandlerResolveTimeout)
 }
 
+// Header returns the underlying response header map.
 func (w *responseStateWriter) Header() http.Header {
 	return w.rw.Header()
 }
 
+// WriteHeader marks the response committed and forwards the status code.
 func (w *responseStateWriter) WriteHeader(statusCode int) {
 	w.committed.Store(true)
 	w.rw.WriteHeader(statusCode)
 }
 
+// Write marks the response committed and writes p to the underlying writer.
 func (w *responseStateWriter) Write(p []byte) (int, error) {
 	w.committed.Store(true)
 	return w.rw.Write(p)
 }
 
+// Committed reports whether headers or body bytes have been written.
 func (w *responseStateWriter) Committed() bool {
 	return w.committed.Load()
 }
 
+// Unwrap returns the underlying http.ResponseWriter.
 func (w *responseStateWriter) Unwrap() http.ResponseWriter {
 	return w.rw
 }
 
+// Flush marks the response committed and flushes if supported.
 func (w *responseStateWriter) Flush() {
 	if f, ok := w.rw.(http.Flusher); ok {
 		w.committed.Store(true)
@@ -160,6 +163,7 @@ func (w *responseStateWriter) Flush() {
 	}
 }
 
+// Hijack marks the response committed and hijacks the connection if supported.
 func (w *responseStateWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	h, ok := w.rw.(http.Hijacker)
 	if !ok {
@@ -169,6 +173,7 @@ func (w *responseStateWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return h.Hijack()
 }
 
+// Push initiates an HTTP/2 server push if supported.
 func (w *responseStateWriter) Push(target string, opts *http.PushOptions) error {
 	p, ok := w.rw.(http.Pusher)
 	if !ok {
@@ -177,6 +182,7 @@ func (w *responseStateWriter) Push(target string, opts *http.PushOptions) error 
 	return p.Push(target, opts)
 }
 
+// ReadFrom streams from r using io.ReaderFrom when supported.
 func (w *responseStateWriter) ReadFrom(r io.Reader) (int64, error) {
 	rf, ok := w.rw.(io.ReaderFrom)
 	if !ok {
@@ -201,3 +207,6 @@ var _ http.Pusher = (*responseStateWriter)(nil)
 
 // _ is a type assertion
 var _ io.ReaderFrom = (*responseStateWriter)(nil)
+
+// _ is a type assertion
+var _ http.Handler = (*HTTPHandler)(nil)

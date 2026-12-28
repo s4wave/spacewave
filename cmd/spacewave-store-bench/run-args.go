@@ -41,7 +41,12 @@ func (a *RunArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "cpu-profile", Usage: "write the measured CPU profile here", Destination: &a.Load.ProfilePath},
 		&cli.StringFlag{Name: "alloc-profile", Usage: "write heap allocation profiles of the window's start and end here", Destination: &a.Load.AllocProfilePath},
 		&cli.StringFlag{Name: "stall-dump-dir", Usage: "write an execution trace of the first stalled write here", Destination: &a.Load.StallDumpDir},
-		&cli.DurationFlag{Name: "stall-threshold", Usage: "how long a write runs before it counts as stalled", Destination: &a.Load.StallThreshold, Value: 500 * time.Millisecond},
+		&cli.DurationFlag{
+			Name:        "stall-threshold",
+			Usage:       "how long a write runs before it counts as stalled",
+			Destination: &a.Load.StallThreshold,
+			Value:       500 * time.Millisecond,
+		},
 		&cli.BoolFlag{Name: "stall-stacks", Usage: "also dump goroutine stacks at each stall, which stops the world", Destination: &a.Load.StallStacks},
 		&cli.BoolFlag{Name: "gc", Usage: "run collection passes back to back through the measured window", Destination: &a.Load.GCMark},
 		&cli.StringFlag{Name: "report", Usage: "write the JSON report here instead of printing it", Destination: &a.ReportPath},

@@ -89,7 +89,7 @@ func (d *lookupMethod) AuthLookupMethodID() string {
 }
 
 // Validate validates the directive.
-// This validation is cursory to see if the values "look correct."
+// This validation is cursory to see if the values "look correct".
 func (d *lookupMethod) Validate() error {
 	if d.id == "" {
 		return errors.New("id must be set")

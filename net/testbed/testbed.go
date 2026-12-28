@@ -32,16 +32,6 @@ type Testbed struct {
 	Release func()
 }
 
-// TestbedOpts are extra options to construct the testbed.
-type TestbedOpts struct {
-	// PrivKey overrides the private key.
-	PrivKey crypto.PrivKey
-	// NoPeer disables generating + starting the peer and filling PrivKey.
-	NoPeer bool
-	// NoEcho disables starting the echo listener.
-	NoEcho bool
-}
-
 // NewTestbed constructs a new core bus with a attached kvtx in-memory volume,
 // logger, and other core controllers required for a test to function.
 func NewTestbed(ctx context.Context, le *logrus.Entry, opts TestbedOpts) (*Testbed, error) {

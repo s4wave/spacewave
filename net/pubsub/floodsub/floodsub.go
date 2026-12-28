@@ -24,6 +24,7 @@ import (
 const maxMessageSize = 2000000
 
 const (
+	// FloodSubID is the FloodSub pubsub protocol identifier.
 	FloodSubID = protocol.ID("bifrost/floodsub")
 )
 
@@ -457,9 +458,6 @@ func (m *FloodSub) wake() {
 	}
 }
 
-// _ is a type assertion
-var _ pubsub.PubSub = (*FloodSub)(nil)
-
 // WaitForPeerSubscription waits until a peer announces channelID.
 // It observes the router's subscription state without polling or publishing probes.
 func (m *FloodSub) WaitForPeerSubscription(ctx context.Context, channelID string, id peer.ID) error {
@@ -485,3 +483,6 @@ func (m *FloodSub) WaitForPeerSubscription(ctx context.Context, channelID string
 		}
 	}
 }
+
+// _ is a type assertion
+var _ pubsub.PubSub = (*FloodSub)(nil)

@@ -14,8 +14,10 @@ const HashSize = 32
 
 // SolicitEntry is a (protocolID, context) pair for hash computation.
 type SolicitEntry struct {
+	// ProtocolID identifies the solicited protocol.
 	ProtocolID protocol.ID
-	Context    []byte
+	// Context holds the domain-separation context bytes.
+	Context []byte
 }
 
 // ComputeSessionID returns BLAKE3(lower_peer || higher_peer).

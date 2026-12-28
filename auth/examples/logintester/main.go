@@ -255,13 +255,14 @@ func runAuthTester(c *cli.Context) error {
 	defer clientRef.Release()
 
 	// Collect the username used for the authentication lookup.
-	if username == "" {
-		username, err = (&promptui.Prompt{Label: "Username"}).Run()
+	user := username
+	if user == "" {
+		user, err = (&promptui.Prompt{Label: "Username"}).Run()
 		if err != nil {
 			return err
 		}
 	}
-	if username == "" {
+	if user == "" {
 		return errors.New("username cannot be empty")
 	}
 
@@ -269,7 +270,7 @@ func runAuthTester(c *cli.Context) error {
 	entityRecordInter, _, di, err := bus.ExecOneOff(
 		ctx,
 		tb.Bus,
-		identity.NewIdentityLookupEntity(domainID, username),
+		identity.NewIdentityLookupEntity(domainID, user),
 		nil,
 		nil,
 	)
@@ -308,19 +309,20 @@ func runAuthTester(c *cli.Context) error {
 	}
 
 	// Collect and normalize the password for authentication.
-	if password == "" {
-		password, err = (&promptui.Prompt{Label: "Password", Mask: '*'}).Run()
+	pass := password
+	if pass == "" {
+		pass, err = (&promptui.Prompt{Label: "Password", Mask: '*'}).Run()
 		if err != nil {
 			return err
 		}
 	}
-	if password == "" {
+	if pass == "" {
 		return errors.New("password cannot be empty")
 	}
-	if password[len(password)-1] == '\n' {
-		password = password[:len(password)-1]
+	if pass[len(pass)-1] == '\n' {
+		pass = pass[:len(pass)-1]
 	}
-	le.Debugf("%q", password)
+	le.Debugf("%q", pass)
 
 	// Decode the selected keypair's authentication parameters.
 	selectedParams, err := authMethod.UnmarshalParameters(selectedKeypair.GetAuthMethodParams())
@@ -329,7 +331,7 @@ func runAuthTester(c *cli.Context) error {
 	}
 
 	// Authenticate the password and derive the peer identity.
-	derivedPrivKey, err := authMethod.Authenticate(selectedParams, []byte(password))
+	derivedPrivKey, err := authMethod.Authenticate(selectedParams, []byte(pass))
 	if err != nil {
 		return err
 	}
