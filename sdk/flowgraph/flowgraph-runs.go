@@ -3,6 +3,7 @@ package s4wave_flowgraph
 import (
 	"context"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/tx"
 	"github.com/s4wave/spacewave/db/world"
@@ -29,6 +30,15 @@ type RunControl interface {
 	ResumeRun(ctx context.Context, ws world.WorldState, request *ResumeFlowgraphRunRequest) error
 	// ReadValue reads the newest value a run carries on one connection.
 	ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID string) (*WatchFlowgraphValueResponse, error)
+	// PreviewRuleOnRecording replays a recording against the live graph and a
+	// candidate rule revision without mutating state or sending any output.
+	PreviewRuleOnRecording(
+		ctx context.Context,
+		ws world.WorldState,
+		b bus.Bus,
+		engineID, flowgraphKey string,
+		request *PreviewFlowgraphRuleOnRecordingRequest,
+	) (*PreviewFlowgraphRuleOnRecordingResponse, error)
 }
 
 // WatchFlowgraphRuns streams the graph's newest runs. The first message
@@ -297,6 +307,25 @@ func (r *FlowgraphResource) readValueWatched(ctx context.Context, request *Watch
 	}
 	value, err := r.runControl.ReadValue(ctx, tracked, request.GetRunKey(), request.GetConnectionId())
 	return value, reads, seqno, err
+}
+
+// PreviewFlowgraphRuleOnRecording replays a recording through the live graph
+// and a proposed candidate rule revision without mutating the graph or sending
+// any downstream action to an output.
+func (r *FlowgraphResource) PreviewFlowgraphRuleOnRecording(
+	ctx context.Context,
+	request *PreviewFlowgraphRuleOnRecordingRequest,
+) (*PreviewFlowgraphRuleOnRecordingResponse, error) {
+	// Require run control and a read-only snapshot of this graph's World.
+	if r.runControl == nil {
+		return nil, errors.New("run control is not available")
+	}
+	ws, release, err := r.readState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return r.runControl.PreviewRuleOnRecording(ctx, ws, r.bus, r.engineID, r.key, request)
 }
 
 // PreviewFlowgraphRunResume compares a run's pinned revision with the graph's

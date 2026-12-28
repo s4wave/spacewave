@@ -3,6 +3,7 @@ package flowgraph_run
 import (
 	"context"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
@@ -46,6 +47,17 @@ func (Control) ResumeRun(
 // ReadValue implements s4wave_flowgraph.RunControl.
 func (Control) ReadValue(ctx context.Context, ws world.WorldState, runKey, connectionID string) (*s4wave_flowgraph.WatchFlowgraphValueResponse, error) {
 	return ReadValue(ctx, ws, runKey, connectionID)
+}
+
+// PreviewRuleOnRecording implements s4wave_flowgraph.RunControl.
+func (Control) PreviewRuleOnRecording(
+	ctx context.Context,
+	ws world.WorldState,
+	b bus.Bus,
+	engineID, flowgraphKey string,
+	request *s4wave_flowgraph.PreviewFlowgraphRuleOnRecordingRequest,
+) (*s4wave_flowgraph.PreviewFlowgraphRuleOnRecordingResponse, error) {
+	return PreviewRuleOnRecording(ctx, ws, b, engineID, flowgraphKey, request)
 }
 
 // _ is a type assertion.

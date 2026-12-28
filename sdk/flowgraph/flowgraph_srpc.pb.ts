@@ -13,9 +13,15 @@ import {
   GetFlowgraphResponse,
   ListFlowgraphChangesRequest,
   ListFlowgraphChangesResponse,
+  ListFlowgraphPreparedRevisionsRequest,
+  ListFlowgraphPreparedRevisionsResponse,
   NodeTrackEvent,
   PauseFlowgraphRunRequest,
   PauseFlowgraphRunResponse,
+  PrepareFlowgraphRevisionRequest,
+  PrepareFlowgraphRevisionResponse,
+  PreviewFlowgraphRuleOnRecordingRequest,
+  PreviewFlowgraphRuleOnRecordingResponse,
   PreviewFlowgraphRunResumeRequest,
   PreviewFlowgraphRunResumeResponse,
   RestoreFlowgraphRevisionRequest,
@@ -33,6 +39,8 @@ import {
   WatchFlowgraphValueRequest,
   WatchFlowgraphValueResponse,
   WatchNodeTrackRequest,
+  WithdrawFlowgraphPreparedRevisionRequest,
+  WithdrawFlowgraphPreparedRevisionResponse,
 } from './flowgraph.pb.js'
 import {
   buildDecodeMessageTransform,
@@ -228,6 +236,55 @@ export const FlowgraphResourceServiceDefinition = {
       O: ResumeFlowgraphRunResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * PrepareFlowgraphRevision stages a validated candidate graph revision
+     * without changing the live Flowgraph or any active running selection.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PrepareFlowgraphRevision
+     */
+    PrepareFlowgraphRevision: {
+      name: 'PrepareFlowgraphRevision',
+      I: PrepareFlowgraphRevisionRequest,
+      O: PrepareFlowgraphRevisionResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+     * for this graph alongside the current active revision.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphPreparedRevisions
+     */
+    ListFlowgraphPreparedRevisions: {
+      name: 'ListFlowgraphPreparedRevisions',
+      I: ListFlowgraphPreparedRevisionsRequest,
+      O: ListFlowgraphPreparedRevisionsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+     * subsequent resume requests report it unavailable.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WithdrawFlowgraphPreparedRevision
+     */
+    WithdrawFlowgraphPreparedRevision: {
+      name: 'WithdrawFlowgraphPreparedRevision',
+      I: WithdrawFlowgraphPreparedRevisionRequest,
+      O: WithdrawFlowgraphPreparedRevisionResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+     * and a candidate revision, listing the actions old and new rules would take
+     * while sending none to any output.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRuleOnRecording
+     */
+    PreviewFlowgraphRuleOnRecording: {
+      name: 'PreviewFlowgraphRuleOnRecording',
+      I: PreviewFlowgraphRuleOnRecordingRequest,
+      O: PreviewFlowgraphRuleOnRecordingResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -399,6 +456,51 @@ export interface FlowgraphResourceService {
     request: ResumeFlowgraphRunRequest,
     abortSignal?: AbortSignal,
   ): Promise<ResumeFlowgraphRunResponse>
+
+  /**
+   * PrepareFlowgraphRevision stages a validated candidate graph revision
+   * without changing the live Flowgraph or any active running selection.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PrepareFlowgraphRevision
+   */
+  PrepareFlowgraphRevision(
+    request: PrepareFlowgraphRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PrepareFlowgraphRevisionResponse>
+
+  /**
+   * ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+   * for this graph alongside the current active revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphPreparedRevisions
+   */
+  ListFlowgraphPreparedRevisions(
+    request: ListFlowgraphPreparedRevisionsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListFlowgraphPreparedRevisionsResponse>
+
+  /**
+   * WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+   * subsequent resume requests report it unavailable.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WithdrawFlowgraphPreparedRevision
+   */
+  WithdrawFlowgraphPreparedRevision(
+    request: WithdrawFlowgraphPreparedRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<WithdrawFlowgraphPreparedRevisionResponse>
+
+  /**
+   * PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+   * and a candidate revision, listing the actions old and new rules would take
+   * while sending none to any output.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRuleOnRecording
+   */
+  PreviewFlowgraphRuleOnRecording(
+    request: PreviewFlowgraphRuleOnRecordingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRuleOnRecordingResponse>
 }
 
 /**
@@ -584,6 +686,55 @@ export interface FlowgraphResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ResumeFlowgraphRunResponse>
+
+  /**
+   * PrepareFlowgraphRevision stages a validated candidate graph revision
+   * without changing the live Flowgraph or any active running selection.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PrepareFlowgraphRevision
+   */
+  PrepareFlowgraphRevision(
+    request: PrepareFlowgraphRevisionRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PrepareFlowgraphRevisionResponse>
+
+  /**
+   * ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+   * for this graph alongside the current active revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphPreparedRevisions
+   */
+  ListFlowgraphPreparedRevisions(
+    request: ListFlowgraphPreparedRevisionsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListFlowgraphPreparedRevisionsResponse>
+
+  /**
+   * WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+   * subsequent resume requests report it unavailable.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WithdrawFlowgraphPreparedRevision
+   */
+  WithdrawFlowgraphPreparedRevision(
+    request: WithdrawFlowgraphPreparedRevisionRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<WithdrawFlowgraphPreparedRevisionResponse>
+
+  /**
+   * PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+   * and a candidate revision, listing the actions old and new rules would take
+   * while sending none to any output.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRuleOnRecording
+   */
+  PreviewFlowgraphRuleOnRecording(
+    request: PreviewFlowgraphRuleOnRecordingRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PreviewFlowgraphRuleOnRecordingResponse>
 }
 
 export const FlowgraphResourceServiceServiceName =
@@ -610,6 +761,13 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.CancelFlowgraphRun = this.CancelFlowgraphRun.bind(this)
     this.PreviewFlowgraphRunResume = this.PreviewFlowgraphRunResume.bind(this)
     this.ResumeFlowgraphRun = this.ResumeFlowgraphRun.bind(this)
+    this.PrepareFlowgraphRevision = this.PrepareFlowgraphRevision.bind(this)
+    this.ListFlowgraphPreparedRevisions =
+      this.ListFlowgraphPreparedRevisions.bind(this)
+    this.WithdrawFlowgraphPreparedRevision =
+      this.WithdrawFlowgraphPreparedRevision.bind(this)
+    this.PreviewFlowgraphRuleOnRecording =
+      this.PreviewFlowgraphRuleOnRecording.bind(this)
   }
   /**
    * OpenNodePort opens a stream port through this graph's granting Session.
@@ -906,5 +1064,89 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
       abortSignal || undefined,
     )
     return ResumeFlowgraphRunResponse.fromBinary(result)
+  }
+
+  /**
+   * PrepareFlowgraphRevision stages a validated candidate graph revision
+   * without changing the live Flowgraph or any active running selection.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PrepareFlowgraphRevision
+   */
+  async PrepareFlowgraphRevision(
+    request: PrepareFlowgraphRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PrepareFlowgraphRevisionResponse> {
+    const requestMsg = PrepareFlowgraphRevisionRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.PrepareFlowgraphRevision.name,
+      PrepareFlowgraphRevisionRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PrepareFlowgraphRevisionResponse.fromBinary(result)
+  }
+
+  /**
+   * ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+   * for this graph alongside the current active revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ListFlowgraphPreparedRevisions
+   */
+  async ListFlowgraphPreparedRevisions(
+    request: ListFlowgraphPreparedRevisionsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListFlowgraphPreparedRevisionsResponse> {
+    const requestMsg = ListFlowgraphPreparedRevisionsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.ListFlowgraphPreparedRevisions
+        .name,
+      ListFlowgraphPreparedRevisionsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListFlowgraphPreparedRevisionsResponse.fromBinary(result)
+  }
+
+  /**
+   * WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+   * subsequent resume requests report it unavailable.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WithdrawFlowgraphPreparedRevision
+   */
+  async WithdrawFlowgraphPreparedRevision(
+    request: WithdrawFlowgraphPreparedRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<WithdrawFlowgraphPreparedRevisionResponse> {
+    const requestMsg = WithdrawFlowgraphPreparedRevisionRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods
+        .WithdrawFlowgraphPreparedRevision.name,
+      WithdrawFlowgraphPreparedRevisionRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return WithdrawFlowgraphPreparedRevisionResponse.fromBinary(result)
+  }
+
+  /**
+   * PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+   * and a candidate revision, listing the actions old and new rules would take
+   * while sending none to any output.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PreviewFlowgraphRuleOnRecording
+   */
+  async PreviewFlowgraphRuleOnRecording(
+    request: PreviewFlowgraphRuleOnRecordingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRuleOnRecordingResponse> {
+    const requestMsg = PreviewFlowgraphRuleOnRecordingRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.PreviewFlowgraphRuleOnRecording
+        .name,
+      PreviewFlowgraphRuleOnRecordingRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PreviewFlowgraphRuleOnRecordingResponse.fromBinary(result)
   }
 }

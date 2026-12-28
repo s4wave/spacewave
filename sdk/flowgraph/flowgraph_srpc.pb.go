@@ -58,6 +58,19 @@ type SRPCFlowgraphResourceServiceClient interface {
 	// revision. It also moves a standing run onto that revision when an edit
 	// left the run behind.
 	ResumeFlowgraphRun(ctx context.Context, in *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error)
+	// PrepareFlowgraphRevision stages a validated candidate graph revision
+	// without changing the live Flowgraph or any active running selection.
+	PrepareFlowgraphRevision(ctx context.Context, in *PrepareFlowgraphRevisionRequest) (*PrepareFlowgraphRevisionResponse, error)
+	// ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+	// for this graph alongside the current active revision.
+	ListFlowgraphPreparedRevisions(ctx context.Context, in *ListFlowgraphPreparedRevisionsRequest) (*ListFlowgraphPreparedRevisionsResponse, error)
+	// WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+	// subsequent resume requests report it unavailable.
+	WithdrawFlowgraphPreparedRevision(ctx context.Context, in *WithdrawFlowgraphPreparedRevisionRequest) (*WithdrawFlowgraphPreparedRevisionResponse, error)
+	// PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+	// and a candidate revision, listing the actions old and new rules would take
+	// while sending none to any output.
+	PreviewFlowgraphRuleOnRecording(ctx context.Context, in *PreviewFlowgraphRuleOnRecordingRequest) (*PreviewFlowgraphRuleOnRecordingResponse, error)
 }
 
 type srpcFlowgraphResourceServiceClient struct {
@@ -363,6 +376,42 @@ func (c *srpcFlowgraphResourceServiceClient) ResumeFlowgraphRun(ctx context.Cont
 	return out, nil
 }
 
+func (c *srpcFlowgraphResourceServiceClient) PrepareFlowgraphRevision(ctx context.Context, in *PrepareFlowgraphRevisionRequest) (*PrepareFlowgraphRevisionResponse, error) {
+	out := new(PrepareFlowgraphRevisionResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "PrepareFlowgraphRevision", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcFlowgraphResourceServiceClient) ListFlowgraphPreparedRevisions(ctx context.Context, in *ListFlowgraphPreparedRevisionsRequest) (*ListFlowgraphPreparedRevisionsResponse, error) {
+	out := new(ListFlowgraphPreparedRevisionsResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ListFlowgraphPreparedRevisions", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcFlowgraphResourceServiceClient) WithdrawFlowgraphPreparedRevision(ctx context.Context, in *WithdrawFlowgraphPreparedRevisionRequest) (*WithdrawFlowgraphPreparedRevisionResponse, error) {
+	out := new(WithdrawFlowgraphPreparedRevisionResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "WithdrawFlowgraphPreparedRevision", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcFlowgraphResourceServiceClient) PreviewFlowgraphRuleOnRecording(ctx context.Context, in *PreviewFlowgraphRuleOnRecordingRequest) (*PreviewFlowgraphRuleOnRecordingResponse, error) {
+	out := new(PreviewFlowgraphRuleOnRecordingResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "PreviewFlowgraphRuleOnRecording", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCFlowgraphResourceServiceServer interface {
 	// OpenNodePort opens a stream port through this graph's granting Session.
 	// RpcStreamInit.component_id is "<node>/<port>". The host resolves the node's
@@ -407,6 +456,19 @@ type SRPCFlowgraphResourceServiceServer interface {
 	// revision. It also moves a standing run onto that revision when an edit
 	// left the run behind.
 	ResumeFlowgraphRun(context.Context, *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error)
+	// PrepareFlowgraphRevision stages a validated candidate graph revision
+	// without changing the live Flowgraph or any active running selection.
+	PrepareFlowgraphRevision(context.Context, *PrepareFlowgraphRevisionRequest) (*PrepareFlowgraphRevisionResponse, error)
+	// ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+	// for this graph alongside the current active revision.
+	ListFlowgraphPreparedRevisions(context.Context, *ListFlowgraphPreparedRevisionsRequest) (*ListFlowgraphPreparedRevisionsResponse, error)
+	// WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+	// subsequent resume requests report it unavailable.
+	WithdrawFlowgraphPreparedRevision(context.Context, *WithdrawFlowgraphPreparedRevisionRequest) (*WithdrawFlowgraphPreparedRevisionResponse, error)
+	// PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+	// and a candidate revision, listing the actions old and new rules would take
+	// while sending none to any output.
+	PreviewFlowgraphRuleOnRecording(context.Context, *PreviewFlowgraphRuleOnRecordingRequest) (*PreviewFlowgraphRuleOnRecordingResponse, error)
 }
 
 const SRPCFlowgraphResourceServiceServiceID = "s4wave.flowgraph.FlowgraphResourceService"
@@ -450,6 +512,10 @@ func (SRPCFlowgraphResourceServiceHandler) GetMethodIDs() []string {
 		"CancelFlowgraphRun",
 		"PreviewFlowgraphRunResume",
 		"ResumeFlowgraphRun",
+		"PrepareFlowgraphRevision",
+		"ListFlowgraphPreparedRevisions",
+		"WithdrawFlowgraphPreparedRevision",
+		"PreviewFlowgraphRuleOnRecording",
 	}
 }
 
@@ -492,6 +558,14 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_PreviewFlowgraphRunResume(d.impl, strm)
 	case "ResumeFlowgraphRun":
 		return true, d.InvokeMethod_ResumeFlowgraphRun(d.impl, strm)
+	case "PrepareFlowgraphRevision":
+		return true, d.InvokeMethod_PrepareFlowgraphRevision(d.impl, strm)
+	case "ListFlowgraphPreparedRevisions":
+		return true, d.InvokeMethod_ListFlowgraphPreparedRevisions(d.impl, strm)
+	case "WithdrawFlowgraphPreparedRevision":
+		return true, d.InvokeMethod_WithdrawFlowgraphPreparedRevision(d.impl, strm)
+	case "PreviewFlowgraphRuleOnRecording":
+		return true, d.InvokeMethod_PreviewFlowgraphRuleOnRecording(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -649,6 +723,54 @@ func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_ResumeFlowgraphRun(impl 
 		return err
 	}
 	out, err := impl.ResumeFlowgraphRun(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_PrepareFlowgraphRevision(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(PrepareFlowgraphRevisionRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.PrepareFlowgraphRevision(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_ListFlowgraphPreparedRevisions(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(ListFlowgraphPreparedRevisionsRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ListFlowgraphPreparedRevisions(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WithdrawFlowgraphPreparedRevision(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(WithdrawFlowgraphPreparedRevisionRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.WithdrawFlowgraphPreparedRevision(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_PreviewFlowgraphRuleOnRecording(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(PreviewFlowgraphRuleOnRecordingRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.PreviewFlowgraphRuleOnRecording(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -876,5 +998,37 @@ type SRPCFlowgraphResourceService_ResumeFlowgraphRunStream interface {
 }
 
 type srpcFlowgraphResourceService_ResumeFlowgraphRunStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_PrepareFlowgraphRevisionStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_PrepareFlowgraphRevisionStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_ListFlowgraphPreparedRevisionsStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_ListFlowgraphPreparedRevisionsStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_WithdrawFlowgraphPreparedRevisionStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_WithdrawFlowgraphPreparedRevisionStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_PreviewFlowgraphRuleOnRecordingStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_PreviewFlowgraphRuleOnRecordingStream struct {
 	srpc.Stream
 }

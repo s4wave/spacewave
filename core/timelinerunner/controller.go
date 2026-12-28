@@ -59,12 +59,15 @@ func NewController(
 		conf.GetFlowgraphKey(),
 		conf.GetNodeId(),
 	)
-	serviceOpts := make([]s4wave_timeline_runner.RunServiceOption, 0, len(opts)+2)
+	serviceOpts := make([]s4wave_timeline_runner.RunServiceOption, 0, len(opts)+3)
 	serviceOpts = append(
 		serviceOpts,
 		s4wave_timeline_runner.WithLeaseTTL(conf.LeaseTTL()),
 		s4wave_timeline_runner.WithCheckpointStore(NewWorldCheckpointStore(engine, checkpointKey)),
 	)
+	if devKey := conf.GetDeviceKey(); devKey != "" {
+		serviceOpts = append(serviceOpts, s4wave_timeline_runner.WithDeviceKey(devKey))
+	}
 	serviceOpts = append(serviceOpts, opts...)
 	return &Controller{
 		le:      le,

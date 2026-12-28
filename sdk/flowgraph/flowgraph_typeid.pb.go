@@ -55,6 +55,14 @@ func (*FlowgraphFailure) TypeID() string {
 	return FlowgraphFailureTypeID
 }
 
+// FlowgraphPreparedRevisionTypeID is the type ID of FlowgraphPreparedRevision.
+const FlowgraphPreparedRevisionTypeID = "flowgraph/prepared-revision"
+
+// TypeID returns the type ID of FlowgraphPreparedRevision.
+func (*FlowgraphPreparedRevision) TypeID() string {
+	return FlowgraphPreparedRevisionTypeID
+}
+
 // FlowgraphTypes lists the typed messages of flowgraph.proto.
 var FlowgraphTypes = []typeid.Type{
 	{ID: FlowgraphTypeID, New: func() any { return new(Flowgraph) }},
@@ -63,4 +71,5 @@ var FlowgraphTypes = []typeid.Type{
 	{ID: FlowgraphRunTypeID, New: func() any { return new(FlowgraphRun) }},
 	{ID: FlowgraphGateTypeID, New: func() any { return new(FlowgraphGate) }},
 	{ID: FlowgraphFailureTypeID, New: func() any { return new(FlowgraphFailure) }},
+	{ID: FlowgraphPreparedRevisionTypeID, New: func() any { return new(FlowgraphPreparedRevision) }},
 }

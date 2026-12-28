@@ -447,6 +447,101 @@ export const FlowgraphRunState_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * FlowgraphRecordingEventKind classifies a recorded sample or fault-injection
+ * event replayed during rule preview.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphRecordingEventKind
+ */
+export enum FlowgraphRecordingEventKind {
+  /**
+   * FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED defaults to a normal sample.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE is a normal recorded input sample.
+   */
+  SAMPLE = 1,
+
+  /**
+   * FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION simulates an incomplete or
+   * interrupted transfer before completion.
+   */
+  INTERRUPTION = 2,
+
+  /**
+   * FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE replays an already-seen event_id
+   * to verify duplicate suppression.
+   */
+  DUPLICATE = 3,
+
+  /**
+   * FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT supplies corrupted input that must
+   * be rejected without acknowledgment.
+   */
+  CORRUPT = 4,
+}
+
+export const FlowgraphRecordingEventKind_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphRecordingEventKind',
+  [
+    [0, 'FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED'],
+    [1, 'FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE'],
+    [2, 'FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION'],
+    [3, 'FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE'],
+    [4, 'FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT'],
+  ],
+)
+
+/**
+ * FlowgraphRuleActionStatus classifies what a rule decided for one recorded
+ * event during preview.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphRuleActionStatus
+ */
+export enum FlowgraphRuleActionStatus {
+  /**
+   * FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN is unset.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * FLOWGRAPH_RULE_ACTION_STATUS_EMIT means the rule would emit an action to
+   * TargetOutput if enabled live (never sent during preview).
+   */
+  EMIT = 1,
+
+  /**
+   * FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED means the rule intentionally took
+   * no action (for example, below threshold or duplicate suppressed).
+   */
+  SUPPRESSED = 2,
+
+  /**
+   * FLOWGRAPH_RULE_ACTION_STATUS_REJECTED means the rule safely rejected an
+   * incomplete, duplicate, or corrupt input without acknowledging it.
+   */
+  REJECTED = 3,
+
+  /**
+   * FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE means the rule improperly
+   * acknowledged an incomplete or corrupt transfer, triggering rejection.
+   */
+  ACK_INCOMPLETE = 4,
+}
+
+export const FlowgraphRuleActionStatus_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphRuleActionStatus',
+  [
+    [0, 'FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN'],
+    [1, 'FLOWGRAPH_RULE_ACTION_STATUS_EMIT'],
+    [2, 'FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED'],
+    [3, 'FLOWGRAPH_RULE_ACTION_STATUS_REJECTED'],
+    [4, 'FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE'],
+  ],
+)
+
+/**
  * Flowgraph holds an authored composition of Device nodes and Steps.
  *
  * @generated from message s4wave.flowgraph.Flowgraph
@@ -1644,6 +1739,11 @@ export interface FlowgraphRunSummary {
    * Pause holds the active owner-requested pause and its safe point, if any.
    */
   pause?: FlowgraphRunPause
+  /**
+   * SelectedPreparedRevisionId names the prepared revision pinned by this run,
+   * or is empty when pinned directly to a live revision.
+   */
+  selectedPreparedRevisionId?: string
 }
 
 export const FlowgraphRunSummary: MessageType<FlowgraphRunSummary> =
@@ -1662,6 +1762,7 @@ export const FlowgraphRunSummary: MessageType<FlowgraphRunSummary> =
       [10, 'pause_reason', 9],
       [11, 'parent_run_key', 9],
       [12, 'pause', 11, 0, FlowgraphRunPause.codec],
+      [13, 'selected_prepared_revision_id', 9],
     ],
   )
 
@@ -2225,6 +2326,17 @@ export interface PreviewFlowgraphRunResumeRequest {
    * matching ResumeFlowgraphRunRequest.capture_decisions.
    */
   captureDecisions?: { [key: string]: FlowgraphCaptureDecision }
+  /**
+   * TargetRevision optionally selects an exact reviewed live revision. When
+   * set and the graph moved past it, preview reports it unavailable instead of
+   * silently substituting a newer revision.
+   */
+  targetRevision?: bigint
+  /**
+   * PreparedRevisionId optionally selects an exact prepared revision ID to
+   * preview against without changing the live graph.
+   */
+  preparedRevisionId?: string
 }
 
 export const PreviewFlowgraphRunResumeRequest: MessageType<PreviewFlowgraphRunResumeRequest> =
@@ -2235,6 +2347,8 @@ export const PreviewFlowgraphRunResumeRequest: MessageType<PreviewFlowgraphRunRe
       [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
       [3, 'extra_visits', 13, 584],
       [4, 'capture_decisions', 14, 584, FlowgraphCaptureDecision_Enum],
+      [5, 'target_revision', 4],
+      [6, 'prepared_revision_id', 9],
     ],
   )
 
@@ -2268,6 +2382,15 @@ export interface PreviewFlowgraphRunResumeResponse {
    * Pause holds the run's active owner-requested pause and safe point, if any.
    */
   pause?: FlowgraphRunPause
+  /**
+   * PreparedRevisionId echoes the selected prepared revision ID, if any.
+   */
+  preparedRevisionId?: string
+  /**
+   * ActiveRevision is the live Flowgraph revision observed during preview so
+   * callers can see both the reviewed revision and the current active revision.
+   */
+  activeRevision?: bigint
 }
 
 export const PreviewFlowgraphRunResumeResponse: MessageType<PreviewFlowgraphRunResumeResponse> =
@@ -2279,6 +2402,8 @@ export const PreviewFlowgraphRunResumeResponse: MessageType<PreviewFlowgraphRunR
       [3, 'steps', 11, 1, FlowgraphResumeStepPreview.codec],
       [4, 'requires_effect_approval', 8],
       [5, 'pause', 11, 0, FlowgraphRunPause.codec],
+      [6, 'prepared_revision_id', 9],
+      [7, 'active_revision', 4],
     ],
   )
 
@@ -2309,6 +2434,23 @@ export interface ResumeFlowgraphRunRequest {
    * (marking downstream dependents stale).
    */
   captureDecisions?: { [key: string]: FlowgraphCaptureDecision }
+  /**
+   * TargetRevision optionally requires resuming against this exact reviewed
+   * live revision, refusing with an unavailable error if the graph moved on.
+   */
+  targetRevision?: bigint
+  /**
+   * PreparedRevisionId optionally resumes against this exact prepared revision
+   * without mutating the live Flowgraph, refusing if missing or withdrawn.
+   */
+  preparedRevisionId?: string
+  /**
+   * SelectionId is an optional caller idempotency token for this resume
+   * selection. Retrying the same selection after a post-selection interruption
+   * succeeds idempotently and keeps strictly one activation per accepted
+   * assignment.
+   */
+  selectionId?: string
 }
 
 export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
@@ -2319,6 +2461,9 @@ export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
       [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
       [3, 'extra_visits', 13, 584],
       [4, 'capture_decisions', 14, 584, FlowgraphCaptureDecision_Enum],
+      [5, 'target_revision', 4],
+      [6, 'prepared_revision_id', 9],
+      [7, 'selection_id', 9],
     ],
   )
 
@@ -2459,6 +2604,16 @@ export interface FlowgraphRun {
    * stale reason.
    */
   staleNodes?: { [key: string]: string }
+  /**
+   * SelectedPreparedRevisionId names the prepared revision pinned by this run,
+   * or is empty when pinned to a live revision.
+   */
+  selectedPreparedRevisionId?: string
+  /**
+   * AcceptedSelections records durably accepted caller selection_ids so
+   * retrying after an interruption never duplicates activations or visit grants.
+   */
+  acceptedSelections?: { [key: string]: FlowgraphAcceptedSelection }
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -2489,6 +2644,46 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [22, 'pause', 11, 0, FlowgraphRunPause.codec],
       [23, 'captures', 11, 584, FlowgraphCaptureRecord.codec],
       [24, 'stale_nodes', 9, 584],
+      [25, 'selected_prepared_revision_id', 9],
+      [26, 'accepted_selections', 11, 584, FlowgraphAcceptedSelection.codec],
+    ],
+  )
+
+/**
+ * FlowgraphAcceptedSelection records one durably accepted resume selection on
+ * a run so retrying the same caller selection after an interruption is an
+ * idempotent no-op.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphAcceptedSelection
+ */
+export interface FlowgraphAcceptedSelection {
+  /**
+   * SelectionId is the caller idempotency token.
+   */
+  selectionId?: string
+  /**
+   * TargetRevision is the Flowgraph revision pinned by this selection.
+   */
+  targetRevision?: bigint
+  /**
+   * PreparedRevisionId is the prepared revision ID pinned by this selection,
+   * or empty when a live revision was selected.
+   */
+  preparedRevisionId?: string
+  /**
+   * AcceptedAt is when this selection committed on the run.
+   */
+  acceptedAt?: Date
+}
+
+export const FlowgraphAcceptedSelection: MessageType<FlowgraphAcceptedSelection> =
+  /* @__PURE__ */ createMessageType<FlowgraphAcceptedSelection>(
+    's4wave.flowgraph.FlowgraphAcceptedSelection',
+    () => [
+      [1, 'selection_id', 9],
+      [2, 'target_revision', 4],
+      [3, 'prepared_revision_id', 9],
+      [4, 'accepted_at', 11, 0, Timestamp.codec],
     ],
   )
 
@@ -2926,5 +3121,524 @@ export const FlowgraphVisits: MessageType<FlowgraphVisits> =
       [1, 'count', 13],
       [2, 'spend', 4],
       [3, 'extra_visits', 13],
+    ],
+  )
+
+/**
+ * FlowgraphPreparedRevision holds one validated candidate revision staged for
+ * review without changing the live Flowgraph or any active running selection.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphPreparedRevision
+ */
+export interface FlowgraphPreparedRevision {
+  /**
+   * PreparedId uniquely identifies this prepared revision within its Flowgraph.
+   */
+  preparedId?: string
+  /**
+   * FlowgraphKey is the owning Flowgraph object key.
+   */
+  flowgraphKey?: string
+  /**
+   * BaseRevision is the live Flowgraph revision this candidate was composed
+   * against.
+   */
+  baseRevision?: bigint
+  /**
+   * CallerId optionally identifies the preparing caller (for example, rewrite).
+   */
+  callerId?: string
+  /**
+   * Summary briefly describes this prepared candidate revision.
+   */
+  summary?: string
+  /**
+   * State is the validated candidate Flowgraph body.
+   */
+  state?: Flowgraph
+  /**
+   * Placements are the validated candidate placement edges keyed by node ID.
+   */
+  placements?: { [key: string]: FlowgraphPlacements }
+  /**
+   * CreatedAt is when this prepared revision was stored.
+   */
+  createdAt?: Date
+  /**
+   * Withdrawn marks a candidate withdrawn by its author so subsequent resumes
+   * report it unavailable.
+   */
+  withdrawn?: boolean
+  /**
+   * WithdrawnAt is when this prepared revision was withdrawn, if withdrawn.
+   */
+  withdrawnAt?: Date
+}
+
+export const FlowgraphPreparedRevision: MessageType<FlowgraphPreparedRevision> =
+  /* @__PURE__ */ createMessageType<FlowgraphPreparedRevision>(
+    's4wave.flowgraph.FlowgraphPreparedRevision',
+    () => [
+      [1, 'prepared_id', 9],
+      [2, 'flowgraph_key', 9],
+      [3, 'base_revision', 4],
+      [4, 'caller_id', 9],
+      [5, 'summary', 9],
+      [6, 'state', 11, 0, Flowgraph.codec],
+      [7, 'placements', 11, 584, FlowgraphPlacements.codec],
+      [8, 'created_at', 11, 0, Timestamp.codec],
+      [9, 'withdrawn', 8],
+      [10, 'withdrawn_at', 11, 0, Timestamp.codec],
+    ],
+  )
+
+/**
+ * PrepareFlowgraphRevisionRequest stages a candidate graph edit without
+ * changing the live Flowgraph or active running selection.
+ *
+ * @generated from message s4wave.flowgraph.PrepareFlowgraphRevisionRequest
+ */
+export interface PrepareFlowgraphRevisionRequest {
+  /**
+   * PreparedId uniquely identifies the candidate revision within the graph.
+   */
+  preparedId?: string
+  /**
+   * CallerId optionally identifies the caller preparing this candidate.
+   */
+  callerId?: string
+  /**
+   * Summary briefly describes the candidate change.
+   */
+  summary?: string
+  /**
+   * Edit is the authored edit composed against the live graph. When
+   * edit.expected_revision is set and does not match the live graph, nothing
+   * is stored and Stale is returned.
+   */
+  edit?: UpdateFlowgraphRequest
+}
+
+export const PrepareFlowgraphRevisionRequest: MessageType<PrepareFlowgraphRevisionRequest> =
+  /* @__PURE__ */ createMessageType<PrepareFlowgraphRevisionRequest>(
+    's4wave.flowgraph.PrepareFlowgraphRevisionRequest',
+    () => [
+      [1, 'prepared_id', 9],
+      [2, 'caller_id', 9],
+      [3, 'summary', 9],
+      [4, 'edit', 11, 0, UpdateFlowgraphRequest.codec],
+    ],
+  )
+
+/**
+ * PrepareFlowgraphRevisionResponse returns the stored candidate revision, or
+ * the current live snapshot marked stale when expected_revision mismatched.
+ *
+ * @generated from message s4wave.flowgraph.PrepareFlowgraphRevisionResponse
+ */
+export interface PrepareFlowgraphRevisionResponse {
+  /**
+   * Revision is the stored prepared revision when Stale is false.
+   */
+  revision?: FlowgraphPreparedRevision
+  /**
+   * Stale is true when edit.expected_revision did not match the live graph.
+   */
+  stale?: boolean
+  /**
+   * Current is the live Flowgraph snapshot when Stale is true.
+   */
+  current?: FlowgraphSnapshot
+}
+
+export const PrepareFlowgraphRevisionResponse: MessageType<PrepareFlowgraphRevisionResponse> =
+  /* @__PURE__ */ createMessageType<PrepareFlowgraphRevisionResponse>(
+    's4wave.flowgraph.PrepareFlowgraphRevisionResponse',
+    () => [
+      [1, 'revision', 11, 0, FlowgraphPreparedRevision.codec],
+      [2, 'stale', 8],
+      [3, 'current', 11, 0, FlowgraphSnapshot.codec],
+    ],
+  )
+
+/**
+ * ListFlowgraphPreparedRevisionsRequest lists staged candidate revisions.
+ *
+ * @generated from message s4wave.flowgraph.ListFlowgraphPreparedRevisionsRequest
+ */
+export interface ListFlowgraphPreparedRevisionsRequest {
+  /**
+   * IncludeWithdrawn includes withdrawn prepared revisions when true.
+   */
+  includeWithdrawn?: boolean
+}
+
+export const ListFlowgraphPreparedRevisionsRequest: MessageType<ListFlowgraphPreparedRevisionsRequest> =
+  /* @__PURE__ */ createMessageType<ListFlowgraphPreparedRevisionsRequest>(
+    's4wave.flowgraph.ListFlowgraphPreparedRevisionsRequest',
+    () => [[1, 'include_withdrawn', 8]],
+  )
+
+/**
+ * ListFlowgraphPreparedRevisionsResponse lists prepared revisions alongside
+ * the current live Flowgraph revision.
+ *
+ * @generated from message s4wave.flowgraph.ListFlowgraphPreparedRevisionsResponse
+ */
+export interface ListFlowgraphPreparedRevisionsResponse {
+  /**
+   * Revisions lists the graph's prepared revisions in prepared_id order.
+   */
+  revisions?: FlowgraphPreparedRevision[]
+  /**
+   * ActiveRevision is the current live Flowgraph revision.
+   */
+  activeRevision?: bigint
+}
+
+export const ListFlowgraphPreparedRevisionsResponse: MessageType<ListFlowgraphPreparedRevisionsResponse> =
+  /* @__PURE__ */ createMessageType<ListFlowgraphPreparedRevisionsResponse>(
+    's4wave.flowgraph.ListFlowgraphPreparedRevisionsResponse',
+    () => [
+      [1, 'revisions', 11, 1, FlowgraphPreparedRevision.codec],
+      [2, 'active_revision', 4],
+    ],
+  )
+
+/**
+ * WithdrawFlowgraphPreparedRevisionRequest marks a prepared revision withdrawn
+ * so callers can no longer resume against it.
+ *
+ * @generated from message s4wave.flowgraph.WithdrawFlowgraphPreparedRevisionRequest
+ */
+export interface WithdrawFlowgraphPreparedRevisionRequest {
+  /**
+   * PreparedId identifies the prepared revision to withdraw.
+   */
+  preparedId?: string
+}
+
+export const WithdrawFlowgraphPreparedRevisionRequest: MessageType<WithdrawFlowgraphPreparedRevisionRequest> =
+  /* @__PURE__ */ createMessageType<WithdrawFlowgraphPreparedRevisionRequest>(
+    's4wave.flowgraph.WithdrawFlowgraphPreparedRevisionRequest',
+    () => [[1, 'prepared_id', 9]],
+  )
+
+/**
+ * WithdrawFlowgraphPreparedRevisionResponse returns the withdrawn revision.
+ *
+ * @generated from message s4wave.flowgraph.WithdrawFlowgraphPreparedRevisionResponse
+ */
+export interface WithdrawFlowgraphPreparedRevisionResponse {
+  /**
+   * Revision is the updated prepared revision with Withdrawn set.
+   */
+  revision?: FlowgraphPreparedRevision
+}
+
+export const WithdrawFlowgraphPreparedRevisionResponse: MessageType<WithdrawFlowgraphPreparedRevisionResponse> =
+  /* @__PURE__ */ createMessageType<WithdrawFlowgraphPreparedRevisionResponse>(
+    's4wave.flowgraph.WithdrawFlowgraphPreparedRevisionResponse',
+    () => [[1, 'revision', 11, 0, FlowgraphPreparedRevision.codec]],
+  )
+
+/**
+ * FlowgraphRecordingEvent is one timestamped input sample from a recording
+ * replayed during rule preview without contacting any output.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRecordingEvent
+ */
+export interface FlowgraphRecordingEvent {
+  /**
+   * EventId uniquely identifies the logical recorded event (reused on DUPLICATE).
+   */
+  eventId?: string
+  /**
+   * RecordedAtUnixMs is the recorded timestamp in Unix milliseconds.
+   */
+  recordedAtUnixMs?: bigint
+  /**
+   * SourceNode identifies the input node or sensor supplying this event.
+   */
+  sourceNode?: string
+  /**
+   * SourcePort identifies the output port of SourceNode or rule entry port.
+   */
+  sourcePort?: string
+  /**
+   * Key is the optional entity or routing key.
+   */
+  key?: string
+  /**
+   * Kind distinguishes normal samples from interruption, duplicate, or corrupt
+   * replay cases.
+   */
+  kind?: FlowgraphRecordingEventKind
+  /**
+   * Payload holds the recorded payload bytes.
+   */
+  payload?: Uint8Array
+  /**
+   * ExpectedBytes records the expected complete byte length for transfer checks.
+   */
+  expectedBytes?: bigint
+  /**
+   * Attributes holds structured key-value readings (for example, distance or
+   * confidence) evaluated by declarative rules.
+   */
+  attributes?: { [key: string]: string }
+}
+
+export const FlowgraphRecordingEvent: MessageType<FlowgraphRecordingEvent> =
+  /* @__PURE__ */ createMessageType<FlowgraphRecordingEvent>(
+    's4wave.flowgraph.FlowgraphRecordingEvent',
+    () => [
+      [1, 'event_id', 9],
+      [2, 'recorded_at_unix_ms', 3],
+      [3, 'source_node', 9],
+      [4, 'source_port', 9],
+      [5, 'key', 9],
+      [6, 'kind', 14, 0, FlowgraphRecordingEventKind_Enum],
+      [7, 'payload', 12],
+      [8, 'expected_bytes', 4],
+      [9, 'attributes', 9, 584],
+    ],
+  )
+
+/**
+ * FlowgraphRuleAction describes one downstream action a rule revision would
+ * take for a recorded event. Sent is always false during preview.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRuleAction
+ */
+export interface FlowgraphRuleAction {
+  /**
+   * EventId is the recorded event that triggered this evaluation.
+   */
+  eventId?: string
+  /**
+   * RecordedAtUnixMs echoes the recorded event timestamp.
+   */
+  recordedAtUnixMs?: bigint
+  /**
+   * NodeId is the rule or action node that produced this outcome.
+   */
+  nodeId?: string
+  /**
+   * OutputPort is the node output port selected.
+   */
+  outputPort?: string
+  /**
+   * TargetOutput identifies the downstream output or actuator that would
+   * receive the action live (never contacted during preview).
+   */
+  targetOutput?: string
+  /**
+   * ActionKind names the downstream command (for example, slow, stop, or ack).
+   */
+  actionKind?: string
+  /**
+   * Status classifies emit, suppressed, rejected, or ack-incomplete.
+   */
+  status?: FlowgraphRuleActionStatus
+  /**
+   * Detail explains why the rule chose this outcome.
+   */
+  detail?: string
+  /**
+   * Payload holds the action payload that would be sent live.
+   */
+  payload?: Uint8Array
+  /**
+   * Sent is always false during preview.
+   */
+  sent?: boolean
+}
+
+export const FlowgraphRuleAction: MessageType<FlowgraphRuleAction> =
+  /* @__PURE__ */ createMessageType<FlowgraphRuleAction>(
+    's4wave.flowgraph.FlowgraphRuleAction',
+    () => [
+      [1, 'event_id', 9],
+      [2, 'recorded_at_unix_ms', 3],
+      [3, 'node_id', 9],
+      [4, 'output_port', 9],
+      [5, 'target_output', 9],
+      [6, 'action_kind', 9],
+      [7, 'status', 14, 0, FlowgraphRuleActionStatus_Enum],
+      [8, 'detail', 9],
+      [9, 'payload', 12],
+      [10, 'sent', 8],
+    ],
+  )
+
+/**
+ * FlowgraphRuleActionDiff compares the actions old and new rules would take
+ * for one recorded event.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRuleActionDiff
+ */
+export interface FlowgraphRuleActionDiff {
+  /**
+   * EventId is the recorded event ID.
+   */
+  eventId?: string
+  /**
+   * RecordedAtUnixMs echoes the recorded timestamp.
+   */
+  recordedAtUnixMs?: bigint
+  /**
+   * EventKind echoes the recorded event kind.
+   */
+  eventKind?: FlowgraphRecordingEventKind
+  /**
+   * OldActions lists every action the live rule would take.
+   */
+  oldActions?: FlowgraphRuleAction[]
+  /**
+   * NewActions lists every action the candidate rule would take.
+   */
+  newActions?: FlowgraphRuleAction[]
+  /**
+   * Changed is true when NewActions differs from OldActions.
+   */
+  changed?: boolean
+  /**
+   * SafetyViolation explains any integrity or safety violation detected on the
+   * candidate rule for this event, or is empty when safe.
+   */
+  safetyViolation?: string
+}
+
+export const FlowgraphRuleActionDiff: MessageType<FlowgraphRuleActionDiff> =
+  /* @__PURE__ */ createMessageType<FlowgraphRuleActionDiff>(
+    's4wave.flowgraph.FlowgraphRuleActionDiff',
+    () => [
+      [1, 'event_id', 9],
+      [2, 'recorded_at_unix_ms', 3],
+      [3, 'event_kind', 14, 0, FlowgraphRecordingEventKind_Enum],
+      [4, 'old_actions', 11, 1, FlowgraphRuleAction.codec],
+      [5, 'new_actions', 11, 1, FlowgraphRuleAction.codec],
+      [6, 'changed', 8],
+      [7, 'safety_violation', 9],
+    ],
+  )
+
+/**
+ * PreviewFlowgraphRuleOnRecordingRequest replays a recording through the live
+ * Flowgraph and a candidate revision without modifying the live graph or
+ * sending any downstream output.
+ *
+ * @generated from message s4wave.flowgraph.PreviewFlowgraphRuleOnRecordingRequest
+ */
+export interface PreviewFlowgraphRuleOnRecordingRequest {
+  /**
+   * CandidateEdit proposes a revised rule edit without committing it. Mutually
+   * exclusive with CandidateRevisionId.
+   */
+  candidateEdit?: UpdateFlowgraphRequest
+  /**
+   * CandidateRevisionId selects a prepared revision to compare against the live
+   * graph. Mutually exclusive with CandidateEdit.
+   */
+  candidateRevisionId?: string
+  /**
+   * RecordingKey optionally names the recording being replayed.
+   */
+  recordingKey?: string
+  /**
+   * Events are the recorded input events replayed in order.
+   */
+  events?: FlowgraphRecordingEvent[]
+  /**
+   * RequirePortCompatibility rejects a candidate whose replaced nodes change
+   * declared port names, directions, or type IDs.
+   */
+  requirePortCompatibility?: boolean
+}
+
+export const PreviewFlowgraphRuleOnRecordingRequest: MessageType<PreviewFlowgraphRuleOnRecordingRequest> =
+  /* @__PURE__ */ createMessageType<PreviewFlowgraphRuleOnRecordingRequest>(
+    's4wave.flowgraph.PreviewFlowgraphRuleOnRecordingRequest',
+    () => [
+      [1, 'candidate_edit', 11, 0, UpdateFlowgraphRequest.codec],
+      [2, 'candidate_revision_id', 9],
+      [3, 'recording_key', 9],
+      [4, 'events', 11, 1, FlowgraphRecordingEvent.codec],
+      [5, 'require_port_compatibility', 8],
+    ],
+  )
+
+/**
+ * PreviewFlowgraphRuleOnRecordingResponse compares old and new rule actions on
+ * the recording, reports whether the change is permitted, and names the live
+ * working revision and rollback path.
+ *
+ * @generated from message s4wave.flowgraph.PreviewFlowgraphRuleOnRecordingResponse
+ */
+export interface PreviewFlowgraphRuleOnRecordingResponse {
+  /**
+   * BaseRevision is the live Flowgraph revision compared against.
+   */
+  baseRevision?: bigint
+  /**
+   * CandidateRevisionId echoes the prepared revision ID when one was used.
+   */
+  candidateRevisionId?: string
+  /**
+   * RecordingKey echoes the replayed recording identifier.
+   */
+  recordingKey?: string
+  /**
+   * Permitted is true when the candidate passed validation and produced zero
+   * safety or transfer-integrity violations on the recording.
+   */
+  permitted?: boolean
+  /**
+   * RejectionReasons lists why the candidate was rejected, empty when Permitted.
+   */
+  rejectionReasons?: string[]
+  /**
+   * RetainedRevision is the live working revision still active after preview.
+   */
+  retainedRevision?: bigint
+  /**
+   * RollbackSeqno is the World changelog seqno to restore the working revision
+   * via RestoreFlowgraphRevision, or zero when the changelog is disabled.
+   */
+  rollbackSeqno?: bigint
+  /**
+   * OldActions lists all actions the old (live) rule would take.
+   */
+  oldActions?: FlowgraphRuleAction[]
+  /**
+   * NewActions lists all actions the new (candidate) rule would take.
+   */
+  newActions?: FlowgraphRuleAction[]
+  /**
+   * Diffs pairs old and new actions per recorded event.
+   */
+  diffs?: FlowgraphRuleActionDiff[]
+  /**
+   * OutputsDispatched is always zero during preview.
+   */
+  outputsDispatched?: number
+}
+
+export const PreviewFlowgraphRuleOnRecordingResponse: MessageType<PreviewFlowgraphRuleOnRecordingResponse> =
+  /* @__PURE__ */ createMessageType<PreviewFlowgraphRuleOnRecordingResponse>(
+    's4wave.flowgraph.PreviewFlowgraphRuleOnRecordingResponse',
+    () => [
+      [1, 'base_revision', 4],
+      [2, 'candidate_revision_id', 9],
+      [3, 'recording_key', 9],
+      [4, 'permitted', 8],
+      [5, 'rejection_reasons', 9, 1],
+      [6, 'retained_revision', 4],
+      [7, 'rollback_seqno', 4],
+      [8, 'old_actions', 11, 1, FlowgraphRuleAction.codec],
+      [9, 'new_actions', 11, 1, FlowgraphRuleAction.codec],
+      [10, 'diffs', 11, 1, FlowgraphRuleActionDiff.codec],
+      [11, 'outputs_dispatched', 13],
     ],
   )

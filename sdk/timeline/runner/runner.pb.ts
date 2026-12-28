@@ -278,6 +278,11 @@ export interface Config {
    * the service default.
    */
   leaseTtlMs?: bigint
+  /**
+   * DeviceKey optionally identifies the shared Device World object governed by
+   * this runner's control lease.
+   */
+  deviceKey?: string
 }
 
 export const Config: MessageType<Config> =
@@ -293,6 +298,7 @@ export const Config: MessageType<Config> =
       [7, 'sync_interval_ms', 4],
       [8, 'run_protocol_id', 9],
       [9, 'lease_ttl_ms', 4],
+      [10, 'device_key', 9],
     ],
   )
 
@@ -410,6 +416,16 @@ export interface ControlLease {
    * LastHolderName records the display name of the holder whose lease was lost.
    */
   lastHolderName?: string
+  /**
+   * DeviceKey identifies the shared Device World object governed by this lease,
+   * when configured on the runner.
+   */
+  deviceKey?: string
+  /**
+   * LostReason explains why the lease transitioned to CONTROL_LEASE_STATUS_LOST
+   * (for example, controller connection dropped or lease expired).
+   */
+  lostReason?: string
 }
 
 export const ControlLease: MessageType<ControlLease> =
@@ -423,6 +439,8 @@ export const ControlLease: MessageType<ControlLease> =
       [5, 'expires_at_unix_ms', 3],
       [6, 'last_holder_id', 9],
       [7, 'last_holder_name', 9],
+      [8, 'device_key', 9],
+      [9, 'lost_reason', 9],
     ],
   )
 
@@ -1084,4 +1102,68 @@ export const WatchRunStateResponse: MessageType<WatchRunStateResponse> =
   /* @__PURE__ */ createMessageType<WatchRunStateResponse>(
     's4wave.timeline.runner.WatchRunStateResponse',
     () => [[1, 'snapshot', 11, 0, RunSnapshot.codec]],
+  )
+
+/**
+ * HoldControlRequest opens a connection-bound control lease stream. When the
+ * controller's stream drops before a voluntary ReleaseControl, the lease
+ * transitions immediately to CONTROL_LEASE_STATUS_LOST and every watcher sees it.
+ *
+ * @generated from message s4wave.timeline.runner.HoldControlRequest
+ */
+export interface HoldControlRequest {
+  /**
+   * HolderId uniquely identifies the requesting controller.
+   */
+  holderId?: string
+  /**
+   * HolderName is the human-readable name shown to other viewers and Scenes.
+   */
+  holderName?: string
+  /**
+   * TtlMs optionally requests a lease duration in milliseconds. Zero uses the
+   * service default lease TTL.
+   */
+  ttlMs?: bigint
+}
+
+export const HoldControlRequest: MessageType<HoldControlRequest> =
+  /* @__PURE__ */ createMessageType<HoldControlRequest>(
+    's4wave.timeline.runner.HoldControlRequest',
+    () => [
+      [1, 'holder_id', 9],
+      [2, 'holder_name', 9],
+      [3, 'ttl_ms', 4],
+    ],
+  )
+
+/**
+ * HoldControlResponse confirms the connection-bound lease grant or refusal and
+ * streams authoritative RunSnapshot updates while the connection stays open.
+ *
+ * @generated from message s4wave.timeline.runner.HoldControlResponse
+ */
+export interface HoldControlResponse {
+  /**
+   * Granted is true when this connection holds the active control lease.
+   */
+  granted?: boolean
+  /**
+   * RefusedReason explains why control was refused, naming the current holder.
+   */
+  refusedReason?: string
+  /**
+   * Snapshot is the authoritative run state including the active ControlLease.
+   */
+  snapshot?: RunSnapshot
+}
+
+export const HoldControlResponse: MessageType<HoldControlResponse> =
+  /* @__PURE__ */ createMessageType<HoldControlResponse>(
+    's4wave.timeline.runner.HoldControlResponse',
+    () => [
+      [1, 'granted', 8],
+      [2, 'refused_reason', 9],
+      [3, 'snapshot', 11, 0, RunSnapshot.codec],
+    ],
   )

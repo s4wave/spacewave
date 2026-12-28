@@ -413,6 +413,19 @@ service FlowgraphResourceService {
   // revision. It also moves a standing run onto that revision when an edit
   // left the run behind.
   rpc ResumeFlowgraphRun(ResumeFlowgraphRunRequest) returns (ResumeFlowgraphRunResponse);
+  // PrepareFlowgraphRevision stages a validated candidate graph revision
+  // without changing the live Flowgraph or any active running selection.
+  rpc PrepareFlowgraphRevision(PrepareFlowgraphRevisionRequest) returns (PrepareFlowgraphRevisionResponse);
+  // ListFlowgraphPreparedRevisions lists staged candidate revisions prepared
+  // for this graph alongside the current active revision.
+  rpc ListFlowgraphPreparedRevisions(ListFlowgraphPreparedRevisionsRequest) returns (ListFlowgraphPreparedRevisionsResponse);
+  // WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+  // subsequent resume requests report it unavailable.
+  rpc WithdrawFlowgraphPreparedRevision(WithdrawFlowgraphPreparedRevisionRequest) returns (WithdrawFlowgraphPreparedRevisionResponse);
+  // PreviewFlowgraphRuleOnRecording replays a recording against the live graph
+  // and a candidate revision, listing the actions old and new rules would take
+  // while sending none to any output.
+  rpc PreviewFlowgraphRuleOnRecording(PreviewFlowgraphRuleOnRecordingRequest) returns (PreviewFlowgraphRuleOnRecordingResponse);
 }
 
 // GetFlowgraphRequest reads the mounted graph.
@@ -592,6 +605,9 @@ message FlowgraphRunSummary {
   string parent_run_key = 11;
   // Pause holds the active owner-requested pause and its safe point, if any.
   FlowgraphRunPause pause = 12;
+  // SelectedPreparedRevisionId names the prepared revision pinned by this run,
+  // or is empty when pinned directly to a live revision.
+  string selected_prepared_revision_id = 13;
 }
 
 // FlowgraphRunList is a graph's newest runs, newest first.
@@ -898,6 +914,13 @@ message PreviewFlowgraphRunResumeRequest {
   // CaptureDecisions simulates per-capture reuse vs new-capture choices,
   // matching ResumeFlowgraphRunRequest.capture_decisions.
   map<string, FlowgraphCaptureDecision> capture_decisions = 4;
+  // TargetRevision optionally selects an exact reviewed live revision. When
+  // set and the graph moved past it, preview reports it unavailable instead of
+  // silently substituting a newer revision.
+  uint64 target_revision = 5;
+  // PreparedRevisionId optionally selects an exact prepared revision ID to
+  // preview against without changing the live graph.
+  string prepared_revision_id = 6;
 }
 
 // PreviewFlowgraphRunResumeResponse lists every affected Step and whether
@@ -916,6 +939,11 @@ message PreviewFlowgraphRunResumeResponse {
   bool requires_effect_approval = 4;
   // Pause holds the run's active owner-requested pause and safe point, if any.
   FlowgraphRunPause pause = 5;
+  // PreparedRevisionId echoes the selected prepared revision ID, if any.
+  string prepared_revision_id = 6;
+  // ActiveRevision is the live Flowgraph revision observed during preview so
+  // callers can see both the reviewed revision and the current active revision.
+  uint64 active_revision = 7;
 }
 
 // ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
@@ -933,6 +961,17 @@ message ResumeFlowgraphRunRequest {
   // capture (keeping its original time and source) or take a new capture
   // (marking downstream dependents stale).
   map<string, FlowgraphCaptureDecision> capture_decisions = 4;
+  // TargetRevision optionally requires resuming against this exact reviewed
+  // live revision, refusing with an unavailable error if the graph moved on.
+  uint64 target_revision = 5;
+  // PreparedRevisionId optionally resumes against this exact prepared revision
+  // without mutating the live Flowgraph, refusing if missing or withdrawn.
+  string prepared_revision_id = 6;
+  // SelectionId is an optional caller idempotency token for this resume
+  // selection. Retrying the same selection after a post-selection interruption
+  // succeeds idempotently and keeps strictly one activation per accepted
+  // assignment.
+  string selection_id = 7;
 }
 
 // ResumeFlowgraphRunResponse confirms the resume committed.
@@ -1029,6 +1068,27 @@ message FlowgraphRun {
   // a new capture and have not yet produced a fresh output, mapped to the
   // stale reason.
   map<string, string> stale_nodes = 24;
+  // SelectedPreparedRevisionId names the prepared revision pinned by this run,
+  // or is empty when pinned to a live revision.
+  string selected_prepared_revision_id = 25;
+  // AcceptedSelections records durably accepted caller selection_ids so
+  // retrying after an interruption never duplicates activations or visit grants.
+  map<string, FlowgraphAcceptedSelection> accepted_selections = 26;
+}
+
+// FlowgraphAcceptedSelection records one durably accepted resume selection on
+// a run so retrying the same caller selection after an interruption is an
+// idempotent no-op.
+message FlowgraphAcceptedSelection {
+  // SelectionId is the caller idempotency token.
+  string selection_id = 1;
+  // TargetRevision is the Flowgraph revision pinned by this selection.
+  uint64 target_revision = 2;
+  // PreparedRevisionId is the prepared revision ID pinned by this selection,
+  // or empty when a live revision was selected.
+  string prepared_revision_id = 3;
+  // AcceptedAt is when this selection committed on the run.
+  google.protobuf.Timestamp accepted_at = 4;
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to
@@ -1204,4 +1264,244 @@ message FlowgraphVisits {
   // approved across resumes beyond FlowgraphBound.max_visits. Count is never
   // reset on resume.
   uint32 extra_visits = 3;
+}
+
+// FlowgraphPreparedRevision holds one validated candidate revision staged for
+// review without changing the live Flowgraph or any active running selection.
+message FlowgraphPreparedRevision {
+  option (typeid.id) = "flowgraph/prepared-revision";
+
+  // PreparedId uniquely identifies this prepared revision within its Flowgraph.
+  string prepared_id = 1;
+  // FlowgraphKey is the owning Flowgraph object key.
+  string flowgraph_key = 2;
+  // BaseRevision is the live Flowgraph revision this candidate was composed
+  // against.
+  uint64 base_revision = 3;
+  // CallerId optionally identifies the preparing caller (for example, rewrite).
+  string caller_id = 4;
+  // Summary briefly describes this prepared candidate revision.
+  string summary = 5;
+  // State is the validated candidate Flowgraph body.
+  Flowgraph state = 6;
+  // Placements are the validated candidate placement edges keyed by node ID.
+  map<string, FlowgraphPlacements> placements = 7;
+  // CreatedAt is when this prepared revision was stored.
+  google.protobuf.Timestamp created_at = 8;
+  // Withdrawn marks a candidate withdrawn by its author so subsequent resumes
+  // report it unavailable.
+  bool withdrawn = 9;
+  // WithdrawnAt is when this prepared revision was withdrawn, if withdrawn.
+  google.protobuf.Timestamp withdrawn_at = 10;
+}
+
+// PrepareFlowgraphRevisionRequest stages a candidate graph edit without
+// changing the live Flowgraph or active running selection.
+message PrepareFlowgraphRevisionRequest {
+  // PreparedId uniquely identifies the candidate revision within the graph.
+  string prepared_id = 1;
+  // CallerId optionally identifies the caller preparing this candidate.
+  string caller_id = 2;
+  // Summary briefly describes the candidate change.
+  string summary = 3;
+  // Edit is the authored edit composed against the live graph. When
+  // edit.expected_revision is set and does not match the live graph, nothing
+  // is stored and Stale is returned.
+  UpdateFlowgraphRequest edit = 4;
+}
+
+// PrepareFlowgraphRevisionResponse returns the stored candidate revision, or
+// the current live snapshot marked stale when expected_revision mismatched.
+message PrepareFlowgraphRevisionResponse {
+  // Revision is the stored prepared revision when Stale is false.
+  FlowgraphPreparedRevision revision = 1;
+  // Stale is true when edit.expected_revision did not match the live graph.
+  bool stale = 2;
+  // Current is the live Flowgraph snapshot when Stale is true.
+  FlowgraphSnapshot current = 3;
+}
+
+// ListFlowgraphPreparedRevisionsRequest lists staged candidate revisions.
+message ListFlowgraphPreparedRevisionsRequest {
+  // IncludeWithdrawn includes withdrawn prepared revisions when true.
+  bool include_withdrawn = 1;
+}
+
+// ListFlowgraphPreparedRevisionsResponse lists prepared revisions alongside
+// the current live Flowgraph revision.
+message ListFlowgraphPreparedRevisionsResponse {
+  // Revisions lists the graph's prepared revisions in prepared_id order.
+  repeated FlowgraphPreparedRevision revisions = 1;
+  // ActiveRevision is the current live Flowgraph revision.
+  uint64 active_revision = 2;
+}
+
+// WithdrawFlowgraphPreparedRevisionRequest marks a prepared revision withdrawn
+// so callers can no longer resume against it.
+message WithdrawFlowgraphPreparedRevisionRequest {
+  // PreparedId identifies the prepared revision to withdraw.
+  string prepared_id = 1;
+}
+
+// WithdrawFlowgraphPreparedRevisionResponse returns the withdrawn revision.
+message WithdrawFlowgraphPreparedRevisionResponse {
+  // Revision is the updated prepared revision with Withdrawn set.
+  FlowgraphPreparedRevision revision = 1;
+}
+
+// FlowgraphRecordingEventKind classifies a recorded sample or fault-injection
+// event replayed during rule preview.
+enum FlowgraphRecordingEventKind {
+  // FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED defaults to a normal sample.
+  FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED = 0;
+  // FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE is a normal recorded input sample.
+  FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE = 1;
+  // FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION simulates an incomplete or
+  // interrupted transfer before completion.
+  FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION = 2;
+  // FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE replays an already-seen event_id
+  // to verify duplicate suppression.
+  FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE = 3;
+  // FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT supplies corrupted input that must
+  // be rejected without acknowledgment.
+  FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT = 4;
+}
+
+// FlowgraphRecordingEvent is one timestamped input sample from a recording
+// replayed during rule preview without contacting any output.
+message FlowgraphRecordingEvent {
+  // EventId uniquely identifies the logical recorded event (reused on DUPLICATE).
+  string event_id = 1;
+  // RecordedAtUnixMs is the recorded timestamp in Unix milliseconds.
+  int64 recorded_at_unix_ms = 2;
+  // SourceNode identifies the input node or sensor supplying this event.
+  string source_node = 3;
+  // SourcePort identifies the output port of SourceNode or rule entry port.
+  string source_port = 4;
+  // Key is the optional entity or routing key.
+  string key = 5;
+  // Kind distinguishes normal samples from interruption, duplicate, or corrupt
+  // replay cases.
+  FlowgraphRecordingEventKind kind = 6;
+  // Payload holds the recorded payload bytes.
+  bytes payload = 7;
+  // ExpectedBytes records the expected complete byte length for transfer checks.
+  uint64 expected_bytes = 8;
+  // Attributes holds structured key-value readings (for example, distance or
+  // confidence) evaluated by declarative rules.
+  map<string, string> attributes = 9;
+}
+
+// FlowgraphRuleActionStatus classifies what a rule decided for one recorded
+// event during preview.
+enum FlowgraphRuleActionStatus {
+  // FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN is unset.
+  FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN = 0;
+  // FLOWGRAPH_RULE_ACTION_STATUS_EMIT means the rule would emit an action to
+  // TargetOutput if enabled live (never sent during preview).
+  FLOWGRAPH_RULE_ACTION_STATUS_EMIT = 1;
+  // FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED means the rule intentionally took
+  // no action (for example, below threshold or duplicate suppressed).
+  FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED = 2;
+  // FLOWGRAPH_RULE_ACTION_STATUS_REJECTED means the rule safely rejected an
+  // incomplete, duplicate, or corrupt input without acknowledging it.
+  FLOWGRAPH_RULE_ACTION_STATUS_REJECTED = 3;
+  // FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE means the rule improperly
+  // acknowledged an incomplete or corrupt transfer, triggering rejection.
+  FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE = 4;
+}
+
+// FlowgraphRuleAction describes one downstream action a rule revision would
+// take for a recorded event. Sent is always false during preview.
+message FlowgraphRuleAction {
+  // EventId is the recorded event that triggered this evaluation.
+  string event_id = 1;
+  // RecordedAtUnixMs echoes the recorded event timestamp.
+  int64 recorded_at_unix_ms = 2;
+  // NodeId is the rule or action node that produced this outcome.
+  string node_id = 3;
+  // OutputPort is the node output port selected.
+  string output_port = 4;
+  // TargetOutput identifies the downstream output or actuator that would
+  // receive the action live (never contacted during preview).
+  string target_output = 5;
+  // ActionKind names the downstream command (for example, slow, stop, or ack).
+  string action_kind = 6;
+  // Status classifies emit, suppressed, rejected, or ack-incomplete.
+  FlowgraphRuleActionStatus status = 7;
+  // Detail explains why the rule chose this outcome.
+  string detail = 8;
+  // Payload holds the action payload that would be sent live.
+  bytes payload = 9;
+  // Sent is always false during preview.
+  bool sent = 10;
+}
+
+// FlowgraphRuleActionDiff compares the actions old and new rules would take
+// for one recorded event.
+message FlowgraphRuleActionDiff {
+  // EventId is the recorded event ID.
+  string event_id = 1;
+  // RecordedAtUnixMs echoes the recorded timestamp.
+  int64 recorded_at_unix_ms = 2;
+  // EventKind echoes the recorded event kind.
+  FlowgraphRecordingEventKind event_kind = 3;
+  // OldActions lists every action the live rule would take.
+  repeated FlowgraphRuleAction old_actions = 4;
+  // NewActions lists every action the candidate rule would take.
+  repeated FlowgraphRuleAction new_actions = 5;
+  // Changed is true when NewActions differs from OldActions.
+  bool changed = 6;
+  // SafetyViolation explains any integrity or safety violation detected on the
+  // candidate rule for this event, or is empty when safe.
+  string safety_violation = 7;
+}
+
+// PreviewFlowgraphRuleOnRecordingRequest replays a recording through the live
+// Flowgraph and a candidate revision without modifying the live graph or
+// sending any downstream output.
+message PreviewFlowgraphRuleOnRecordingRequest {
+  // CandidateEdit proposes a revised rule edit without committing it. Mutually
+  // exclusive with CandidateRevisionId.
+  UpdateFlowgraphRequest candidate_edit = 1;
+  // CandidateRevisionId selects a prepared revision to compare against the live
+  // graph. Mutually exclusive with CandidateEdit.
+  string candidate_revision_id = 2;
+  // RecordingKey optionally names the recording being replayed.
+  string recording_key = 3;
+  // Events are the recorded input events replayed in order.
+  repeated FlowgraphRecordingEvent events = 4;
+  // RequirePortCompatibility rejects a candidate whose replaced nodes change
+  // declared port names, directions, or type IDs.
+  bool require_port_compatibility = 5;
+}
+
+// PreviewFlowgraphRuleOnRecordingResponse compares old and new rule actions on
+// the recording, reports whether the change is permitted, and names the live
+// working revision and rollback path.
+message PreviewFlowgraphRuleOnRecordingResponse {
+  // BaseRevision is the live Flowgraph revision compared against.
+  uint64 base_revision = 1;
+  // CandidateRevisionId echoes the prepared revision ID when one was used.
+  string candidate_revision_id = 2;
+  // RecordingKey echoes the replayed recording identifier.
+  string recording_key = 3;
+  // Permitted is true when the candidate passed validation and produced zero
+  // safety or transfer-integrity violations on the recording.
+  bool permitted = 4;
+  // RejectionReasons lists why the candidate was rejected, empty when Permitted.
+  repeated string rejection_reasons = 5;
+  // RetainedRevision is the live working revision still active after preview.
+  uint64 retained_revision = 6;
+  // RollbackSeqno is the World changelog seqno to restore the working revision
+  // via RestoreFlowgraphRevision, or zero when the changelog is disabled.
+  uint64 rollback_seqno = 7;
+  // OldActions lists all actions the old (live) rule would take.
+  repeated FlowgraphRuleAction old_actions = 8;
+  // NewActions lists all actions the new (candidate) rule would take.
+  repeated FlowgraphRuleAction new_actions = 9;
+  // Diffs pairs old and new actions per recorded event.
+  repeated FlowgraphRuleActionDiff diffs = 10;
+  // OutputsDispatched is always zero during preview.
+  uint32 outputs_dispatched = 11;
 }

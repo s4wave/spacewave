@@ -20,6 +20,9 @@ type SRPCTimelineRunServiceClient interface {
 	WatchRunState(ctx context.Context, in *WatchRunStateRequest) (SRPCTimelineRunService_WatchRunStateClient, error)
 	// AcquireControl acquires or renews the exclusive control lease.
 	AcquireControl(ctx context.Context, in *AcquireControlRequest) (*AcquireControlResponse, error)
+	// HoldControl acquires a connection-bound control lease that transitions
+	// immediately to LOST if the controller's connection drops before release.
+	HoldControl(ctx context.Context, in *HoldControlRequest) (SRPCTimelineRunService_HoldControlClient, error)
 	// ReleaseControl voluntarily releases the active control lease.
 	ReleaseControl(ctx context.Context, in *ReleaseControlRequest) (*ReleaseControlResponse, error)
 	// SendCommand requests a state transition or playhead seek on the run.
@@ -99,6 +102,39 @@ func (c *srpcTimelineRunServiceClient) AcquireControl(ctx context.Context, in *A
 	return out, nil
 }
 
+func (c *srpcTimelineRunServiceClient) HoldControl(ctx context.Context, in *HoldControlRequest) (SRPCTimelineRunService_HoldControlClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "HoldControl", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcTimelineRunService_HoldControlClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCTimelineRunService_HoldControlClient interface {
+	srpc.Stream
+	Recv() (*HoldControlResponse, error)
+	RecvTo(*HoldControlResponse) error
+}
+
+type srpcTimelineRunService_HoldControlClient struct {
+	srpc.Stream
+}
+
+func (x *srpcTimelineRunService_HoldControlClient) Recv() (*HoldControlResponse, error) {
+	m := new(HoldControlResponse)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcTimelineRunService_HoldControlClient) RecvTo(m *HoldControlResponse) error {
+	return x.MsgRecv(m)
+}
+
 func (c *srpcTimelineRunServiceClient) ReleaseControl(ctx context.Context, in *ReleaseControlRequest) (*ReleaseControlResponse, error) {
 	out := new(ReleaseControlResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "ReleaseControl", in, out)
@@ -142,6 +178,9 @@ type SRPCTimelineRunServiceServer interface {
 	WatchRunState(*WatchRunStateRequest, SRPCTimelineRunService_WatchRunStateStream) error
 	// AcquireControl acquires or renews the exclusive control lease.
 	AcquireControl(context.Context, *AcquireControlRequest) (*AcquireControlResponse, error)
+	// HoldControl acquires a connection-bound control lease that transitions
+	// immediately to LOST if the controller's connection drops before release.
+	HoldControl(*HoldControlRequest, SRPCTimelineRunService_HoldControlStream) error
 	// ReleaseControl voluntarily releases the active control lease.
 	ReleaseControl(context.Context, *ReleaseControlRequest) (*ReleaseControlResponse, error)
 	// SendCommand requests a state transition or playhead seek on the run.
@@ -181,6 +220,7 @@ func (SRPCTimelineRunServiceHandler) GetMethodIDs() []string {
 		"GetRunState",
 		"WatchRunState",
 		"AcquireControl",
+		"HoldControl",
 		"ReleaseControl",
 		"SendCommand",
 		"ReportOutput",
@@ -203,6 +243,8 @@ func (d *SRPCTimelineRunServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchRunState(d.impl, strm)
 	case "AcquireControl":
 		return true, d.InvokeMethod_AcquireControl(d.impl, strm)
+	case "HoldControl":
+		return true, d.InvokeMethod_HoldControl(d.impl, strm)
 	case "ReleaseControl":
 		return true, d.InvokeMethod_ReleaseControl(d.impl, strm)
 	case "SendCommand":
@@ -247,6 +289,15 @@ func (SRPCTimelineRunServiceHandler) InvokeMethod_AcquireControl(impl SRPCTimeli
 		return err
 	}
 	return strm.MsgSend(out)
+}
+
+func (SRPCTimelineRunServiceHandler) InvokeMethod_HoldControl(impl SRPCTimelineRunServiceServer, strm srpc.Stream) error {
+	req := new(HoldControlRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcTimelineRunService_HoldControlStream{strm}
+	return impl.HoldControl(req, serverStrm)
 }
 
 func (SRPCTimelineRunServiceHandler) InvokeMethod_ReleaseControl(impl SRPCTimelineRunServiceServer, strm srpc.Stream) error {
@@ -334,6 +385,29 @@ type SRPCTimelineRunService_AcquireControlStream interface {
 
 type srpcTimelineRunService_AcquireControlStream struct {
 	srpc.Stream
+}
+
+type SRPCTimelineRunService_HoldControlStream interface {
+	srpc.Stream
+	Send(*HoldControlResponse) error
+	SendAndClose(*HoldControlResponse) error
+}
+
+type srpcTimelineRunService_HoldControlStream struct {
+	srpc.Stream
+}
+
+func (x *srpcTimelineRunService_HoldControlStream) Send(m *HoldControlResponse) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcTimelineRunService_HoldControlStream) SendAndClose(m *HoldControlResponse) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
 }
 
 type SRPCTimelineRunService_ReleaseControlStream interface {

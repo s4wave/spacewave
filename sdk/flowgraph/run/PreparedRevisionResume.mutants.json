@@ -1,0 +1,52 @@
+[
+  {
+    "name": "prepare mutates active selection",
+    "replace": [
+      [
+        "  /\\ preparedBase' = [preparedBase EXCEPT ![p] = liveRev]\n  /\\ UNCHANGED <<liveRev, editor1Base, editor2Base, editor1Committed,\n                 editor2Committed, runPhase, runPinnedRev, runSelectedPrepared,",
+        "  /\\ preparedBase' = [preparedBase EXCEPT ![p] = liveRev]\n  /\\ runSelectedPrepared' = p\n  /\\ UNCHANGED <<liveRev, editor1Base, editor2Base, editor1Committed,\n                 editor2Committed, runPhase, runPinnedRev,"
+      ]
+    ],
+    "expect": "PrepareDoesNotChangeSelection"
+  },
+  {
+    "name": "editor 2 skips expected_revision check",
+    "replace": [
+      [
+        "/\\ editor2Base = liveRev",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "EditorRaceNoSilentOverwrite"
+  },
+  {
+    "name": "resume exact live silently runs newer live revision",
+    "replace": [
+      [
+        "/\\ targetRev = liveRev",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "ExactReviewedRevisionOnly"
+  },
+  {
+    "name": "resume prepared allows withdrawn revision",
+    "replace": [
+      [
+        "/\\ runPhase = \"paused\"\n  /\\ preparedState[p] = \"ready\"",
+        "/\\ runPhase = \"paused\"\n  /\\ preparedState[p] # \"absent\""
+      ]
+    ],
+    "expect": "ExactReviewedRevisionOnly"
+  },
+  {
+    "name": "retry after interrupt creates duplicate activation",
+    "replace": [
+      [
+        "/\\ retriedAfterInterrupt' = TRUE\n  /\\ UNCHANGED <<liveRev, editor1Base, editor2Base, editor1Committed,\n                 editor2Committed, preparedState, preparedBase, runPhase,\n                 runPinnedRev, runSelectedPrepared, acceptedSelections,\n                 acceptedPrepared, acceptedTargetRev, activations,\n                 extraVisitsGranted, interruptedAfterSel>>",
+        "/\\ retriedAfterInterrupt' = TRUE\n  /\\ activations' = activations + 1\n  /\\ UNCHANGED <<liveRev, editor1Base, editor2Base, editor1Committed,\n                 editor2Committed, preparedState, preparedBase, runPhase,\n                 runPinnedRev, runSelectedPrepared, acceptedSelections,\n                 acceptedPrepared, acceptedTargetRev,\n                 extraVisitsGranted, interruptedAfterSel>>"
+      ]
+    ],
+    "expect": "OneActivationPerAcceptedAssignment"
+  }
+]

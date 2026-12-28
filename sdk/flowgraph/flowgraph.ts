@@ -14,10 +14,16 @@ import {
   type FlowgraphSnapshot,
   type GetFlowgraphCatalogResponse,
   type ListFlowgraphChangesResponse,
+  type ListFlowgraphPreparedRevisionsResponse,
   type NodeTrackEvent,
+  type PrepareFlowgraphRevisionRequest,
+  type PrepareFlowgraphRevisionResponse,
+  type PreviewFlowgraphRuleOnRecordingRequest,
+  type PreviewFlowgraphRuleOnRecordingResponse,
   type PreviewFlowgraphRunResumeResponse,
   type RestoreFlowgraphRevisionResponse,
   type UpdateFlowgraphRequest,
+  type WithdrawFlowgraphPreparedRevisionResponse,
   type WatchFlowgraphValueResponse,
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
@@ -234,6 +240,8 @@ export class FlowgraphHandle extends Resource {
       effectDecisions?: Record<string, FlowgraphEffectDecision>
       extraVisits?: Record<string, number>
       captureDecisions?: Record<string, FlowgraphCaptureDecision>
+      targetRevision?: bigint
+      preparedRevisionId?: string
     },
     abortSignal?: AbortSignal,
   ): Promise<PreviewFlowgraphRunResumeResponse> {
@@ -243,6 +251,8 @@ export class FlowgraphHandle extends Resource {
         effectDecisions: options?.effectDecisions,
         extraVisits: options?.extraVisits,
         captureDecisions: options?.captureDecisions,
+        targetRevision: options?.targetRevision,
+        preparedRevisionId: options?.preparedRevisionId,
       },
       abortSignal,
     )
@@ -250,8 +260,7 @@ export class FlowgraphHandle extends Resource {
 
   /**
    * resumeRun continues a paused run, or a running one's paused branches, on
-   * the graph's current revision. It also moves a standing run onto that
-   * revision.
+   * the graph's current revision or an explicitly reviewed revision.
    */
   async resumeRun(
     runKey: string,
@@ -260,6 +269,9 @@ export class FlowgraphHandle extends Resource {
       effectDecisions?: Record<string, FlowgraphEffectDecision>
       extraVisits?: Record<string, number>
       captureDecisions?: Record<string, FlowgraphCaptureDecision>
+      targetRevision?: bigint
+      preparedRevisionId?: string
+      selectionId?: string
     },
   ): Promise<void> {
     await this.service.ResumeFlowgraphRun(
@@ -268,8 +280,65 @@ export class FlowgraphHandle extends Resource {
         effectDecisions: options?.effectDecisions,
         extraVisits: options?.extraVisits,
         captureDecisions: options?.captureDecisions,
+        targetRevision: options?.targetRevision,
+        preparedRevisionId: options?.preparedRevisionId,
+        selectionId: options?.selectionId,
       },
       abortSignal,
     )
+  }
+
+  /**
+   * prepareRevision stages a validated candidate graph revision without
+   * changing the live Flowgraph or active running selection.
+   */
+  async prepareRevision(
+    request: PrepareFlowgraphRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PrepareFlowgraphRevisionResponse> {
+    const response = await this.service.PrepareFlowgraphRevision(
+      request,
+      abortSignal,
+    )
+    if (response.stale && response.current) {
+      throw new StaleRevisionError(
+        request.edit?.expectedRevision ?? 0n,
+        response.current,
+      )
+    }
+    return response
+  }
+
+  /** listPreparedRevisions lists staged candidate revisions and active revision. */
+  async listPreparedRevisions(
+    includeWithdrawn = false,
+    abortSignal?: AbortSignal,
+  ): Promise<ListFlowgraphPreparedRevisionsResponse> {
+    return this.service.ListFlowgraphPreparedRevisions(
+      { includeWithdrawn },
+      abortSignal,
+    )
+  }
+
+  /** withdrawPreparedRevision marks a pending prepared revision unavailable. */
+  async withdrawPreparedRevision(
+    preparedId: string,
+    abortSignal?: AbortSignal,
+  ): Promise<WithdrawFlowgraphPreparedRevisionResponse> {
+    return this.service.WithdrawFlowgraphPreparedRevision(
+      { preparedId },
+      abortSignal,
+    )
+  }
+
+  /**
+   * previewRuleOnRecording replays a recording against the live graph and a
+   * candidate revision, listing old and new actions while sending none.
+   */
+  async previewRuleOnRecording(
+    request: PreviewFlowgraphRuleOnRecordingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PreviewFlowgraphRuleOnRecordingResponse> {
+    return this.service.PreviewFlowgraphRuleOnRecording(request, abortSignal)
   }
 }

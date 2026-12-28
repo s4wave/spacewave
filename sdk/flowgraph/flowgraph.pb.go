@@ -529,6 +529,111 @@ func (x FlowgraphRunState) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// FlowgraphRecordingEventKind classifies a recorded sample or fault-injection
+// event replayed during rule preview.
+type FlowgraphRecordingEventKind int32
+
+const (
+	// FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED defaults to a normal sample.
+	FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED FlowgraphRecordingEventKind = 0
+	// FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE is a normal recorded input sample.
+	FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE FlowgraphRecordingEventKind = 1
+	// FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION simulates an incomplete or
+	// interrupted transfer before completion.
+	FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION FlowgraphRecordingEventKind = 2
+	// FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE replays an already-seen event_id
+	// to verify duplicate suppression.
+	FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE FlowgraphRecordingEventKind = 3
+	// FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT supplies corrupted input that must
+	// be rejected without acknowledgment.
+	FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT FlowgraphRecordingEventKind = 4
+)
+
+// Enum value maps for FlowgraphRecordingEventKind.
+var (
+	FlowgraphRecordingEventKind_name = map[int32]string{
+		0: "FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED",
+		1: "FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE",
+		2: "FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION",
+		3: "FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE",
+		4: "FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT",
+	}
+	FlowgraphRecordingEventKind_value = map[string]int32{
+		"FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED":  0,
+		"FLOWGRAPH_RECORDING_EVENT_KIND_SAMPLE":       1,
+		"FLOWGRAPH_RECORDING_EVENT_KIND_INTERRUPTION": 2,
+		"FLOWGRAPH_RECORDING_EVENT_KIND_DUPLICATE":    3,
+		"FLOWGRAPH_RECORDING_EVENT_KIND_CORRUPT":      4,
+	}
+)
+
+func (x FlowgraphRecordingEventKind) Enum() *FlowgraphRecordingEventKind {
+	p := new(FlowgraphRecordingEventKind)
+	*p = x
+	return p
+}
+
+func (x FlowgraphRecordingEventKind) String() string {
+	name, valid := FlowgraphRecordingEventKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// FlowgraphRuleActionStatus classifies what a rule decided for one recorded
+// event during preview.
+type FlowgraphRuleActionStatus int32
+
+const (
+	// FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN is unset.
+	FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN FlowgraphRuleActionStatus = 0
+	// FLOWGRAPH_RULE_ACTION_STATUS_EMIT means the rule would emit an action to
+	// TargetOutput if enabled live (never sent during preview).
+	FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_EMIT FlowgraphRuleActionStatus = 1
+	// FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED means the rule intentionally took
+	// no action (for example, below threshold or duplicate suppressed).
+	FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED FlowgraphRuleActionStatus = 2
+	// FLOWGRAPH_RULE_ACTION_STATUS_REJECTED means the rule safely rejected an
+	// incomplete, duplicate, or corrupt input without acknowledging it.
+	FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_REJECTED FlowgraphRuleActionStatus = 3
+	// FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE means the rule improperly
+	// acknowledged an incomplete or corrupt transfer, triggering rejection.
+	FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE FlowgraphRuleActionStatus = 4
+)
+
+// Enum value maps for FlowgraphRuleActionStatus.
+var (
+	FlowgraphRuleActionStatus_name = map[int32]string{
+		0: "FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN",
+		1: "FLOWGRAPH_RULE_ACTION_STATUS_EMIT",
+		2: "FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED",
+		3: "FLOWGRAPH_RULE_ACTION_STATUS_REJECTED",
+		4: "FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE",
+	}
+	FlowgraphRuleActionStatus_value = map[string]int32{
+		"FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN":        0,
+		"FLOWGRAPH_RULE_ACTION_STATUS_EMIT":           1,
+		"FLOWGRAPH_RULE_ACTION_STATUS_SUPPRESSED":     2,
+		"FLOWGRAPH_RULE_ACTION_STATUS_REJECTED":       3,
+		"FLOWGRAPH_RULE_ACTION_STATUS_ACK_INCOMPLETE": 4,
+	}
+)
+
+func (x FlowgraphRuleActionStatus) Enum() *FlowgraphRuleActionStatus {
+	p := new(FlowgraphRuleActionStatus)
+	*p = x
+	return p
+}
+
+func (x FlowgraphRuleActionStatus) String() string {
+	name, valid := FlowgraphRuleActionStatus_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // Flowgraph holds an authored composition of Device nodes and Steps.
 type Flowgraph struct {
 	unknownFields []byte
@@ -2086,6 +2191,9 @@ type FlowgraphRunSummary struct {
 	ParentRunKey string `protobuf:"bytes,11,opt,name=parent_run_key,json=parentRunKey,proto3" json:"parentRunKey,omitempty"`
 	// Pause holds the active owner-requested pause and its safe point, if any.
 	Pause *FlowgraphRunPause `protobuf:"bytes,12,opt,name=pause,proto3" json:"pause,omitempty"`
+	// SelectedPreparedRevisionId names the prepared revision pinned by this run,
+	// or is empty when pinned directly to a live revision.
+	SelectedPreparedRevisionId string `protobuf:"bytes,13,opt,name=selected_prepared_revision_id,json=selectedPreparedRevisionId,proto3" json:"selectedPreparedRevisionId,omitempty"`
 }
 
 func (x *FlowgraphRunSummary) Reset() {
@@ -2176,6 +2284,13 @@ func (x *FlowgraphRunSummary) GetPause() *FlowgraphRunPause {
 		return x.Pause
 	}
 	return nil
+}
+
+func (x *FlowgraphRunSummary) GetSelectedPreparedRevisionId() string {
+	if x != nil {
+		return x.SelectedPreparedRevisionId
+	}
+	return ""
 }
 
 // FlowgraphRunList is a graph's newest runs, newest first.
@@ -2932,6 +3047,13 @@ type PreviewFlowgraphRunResumeRequest struct {
 	// CaptureDecisions simulates per-capture reuse vs new-capture choices,
 	// matching ResumeFlowgraphRunRequest.capture_decisions.
 	CaptureDecisions map[string]FlowgraphCaptureDecision `protobuf:"bytes,4,rep,name=capture_decisions,json=captureDecisions,proto3" json:"captureDecisions,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+	// TargetRevision optionally selects an exact reviewed live revision. When
+	// set and the graph moved past it, preview reports it unavailable instead of
+	// silently substituting a newer revision.
+	TargetRevision uint64 `protobuf:"varint,5,opt,name=target_revision,json=targetRevision,proto3" json:"targetRevision,omitempty"`
+	// PreparedRevisionId optionally selects an exact prepared revision ID to
+	// preview against without changing the live graph.
+	PreparedRevisionId string `protobuf:"bytes,6,opt,name=prepared_revision_id,json=preparedRevisionId,proto3" json:"preparedRevisionId,omitempty"`
 }
 
 func (x *PreviewFlowgraphRunResumeRequest) Reset() {
@@ -2968,6 +3090,20 @@ func (x *PreviewFlowgraphRunResumeRequest) GetCaptureDecisions() map[string]Flow
 	return nil
 }
 
+func (x *PreviewFlowgraphRunResumeRequest) GetTargetRevision() uint64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRunResumeRequest) GetPreparedRevisionId() string {
+	if x != nil {
+		return x.PreparedRevisionId
+	}
+	return ""
+}
+
 // PreviewFlowgraphRunResumeResponse lists every affected Step and whether
 // Resume with these options requires explicit effect approval.
 type PreviewFlowgraphRunResumeResponse struct {
@@ -2985,6 +3121,11 @@ type PreviewFlowgraphRunResumeResponse struct {
 	RequiresEffectApproval bool `protobuf:"varint,4,opt,name=requires_effect_approval,json=requiresEffectApproval,proto3" json:"requiresEffectApproval,omitempty"`
 	// Pause holds the run's active owner-requested pause and safe point, if any.
 	Pause *FlowgraphRunPause `protobuf:"bytes,5,opt,name=pause,proto3" json:"pause,omitempty"`
+	// PreparedRevisionId echoes the selected prepared revision ID, if any.
+	PreparedRevisionId string `protobuf:"bytes,6,opt,name=prepared_revision_id,json=preparedRevisionId,proto3" json:"preparedRevisionId,omitempty"`
+	// ActiveRevision is the live Flowgraph revision observed during preview so
+	// callers can see both the reviewed revision and the current active revision.
+	ActiveRevision uint64 `protobuf:"varint,7,opt,name=active_revision,json=activeRevision,proto3" json:"activeRevision,omitempty"`
 }
 
 func (x *PreviewFlowgraphRunResumeResponse) Reset() {
@@ -3028,6 +3169,20 @@ func (x *PreviewFlowgraphRunResumeResponse) GetPause() *FlowgraphRunPause {
 	return nil
 }
 
+func (x *PreviewFlowgraphRunResumeResponse) GetPreparedRevisionId() string {
+	if x != nil {
+		return x.PreparedRevisionId
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRunResumeResponse) GetActiveRevision() uint64 {
+	if x != nil {
+		return x.ActiveRevision
+	}
+	return 0
+}
+
 // ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
 type ResumeFlowgraphRunRequest struct {
 	unknownFields []byte
@@ -3044,6 +3199,17 @@ type ResumeFlowgraphRunRequest struct {
 	// capture (keeping its original time and source) or take a new capture
 	// (marking downstream dependents stale).
 	CaptureDecisions map[string]FlowgraphCaptureDecision `protobuf:"bytes,4,rep,name=capture_decisions,json=captureDecisions,proto3" json:"captureDecisions,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+	// TargetRevision optionally requires resuming against this exact reviewed
+	// live revision, refusing with an unavailable error if the graph moved on.
+	TargetRevision uint64 `protobuf:"varint,5,opt,name=target_revision,json=targetRevision,proto3" json:"targetRevision,omitempty"`
+	// PreparedRevisionId optionally resumes against this exact prepared revision
+	// without mutating the live Flowgraph, refusing if missing or withdrawn.
+	PreparedRevisionId string `protobuf:"bytes,6,opt,name=prepared_revision_id,json=preparedRevisionId,proto3" json:"preparedRevisionId,omitempty"`
+	// SelectionId is an optional caller idempotency token for this resume
+	// selection. Retrying the same selection after a post-selection interruption
+	// succeeds idempotently and keeps strictly one activation per accepted
+	// assignment.
+	SelectionId string `protobuf:"bytes,7,opt,name=selection_id,json=selectionId,proto3" json:"selectionId,omitempty"`
 }
 
 func (x *ResumeFlowgraphRunRequest) Reset() {
@@ -3078,6 +3244,27 @@ func (x *ResumeFlowgraphRunRequest) GetCaptureDecisions() map[string]FlowgraphCa
 		return x.CaptureDecisions
 	}
 	return nil
+}
+
+func (x *ResumeFlowgraphRunRequest) GetTargetRevision() uint64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *ResumeFlowgraphRunRequest) GetPreparedRevisionId() string {
+	if x != nil {
+		return x.PreparedRevisionId
+	}
+	return ""
+}
+
+func (x *ResumeFlowgraphRunRequest) GetSelectionId() string {
+	if x != nil {
+		return x.SelectionId
+	}
+	return ""
 }
 
 // ResumeFlowgraphRunResponse confirms the resume committed.
@@ -3164,6 +3351,12 @@ type FlowgraphRun struct {
 	// a new capture and have not yet produced a fresh output, mapped to the
 	// stale reason.
 	StaleNodes map[string]string `protobuf:"bytes,24,rep,name=stale_nodes,json=staleNodes,proto3" json:"staleNodes,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// SelectedPreparedRevisionId names the prepared revision pinned by this run,
+	// or is empty when pinned to a live revision.
+	SelectedPreparedRevisionId string `protobuf:"bytes,25,opt,name=selected_prepared_revision_id,json=selectedPreparedRevisionId,proto3" json:"selectedPreparedRevisionId,omitempty"`
+	// AcceptedSelections records durably accepted caller selection_ids so
+	// retrying after an interruption never duplicates activations or visit grants.
+	AcceptedSelections map[string]*FlowgraphAcceptedSelection `protobuf:"bytes,26,rep,name=accepted_selections,json=acceptedSelections,proto3" json:"acceptedSelections,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 }
 
 func (x *FlowgraphRun) Reset() {
@@ -3336,6 +3529,70 @@ func (x *FlowgraphRun) GetCaptures() map[string]*FlowgraphCaptureRecord {
 func (x *FlowgraphRun) GetStaleNodes() map[string]string {
 	if x != nil {
 		return x.StaleNodes
+	}
+	return nil
+}
+
+func (x *FlowgraphRun) GetSelectedPreparedRevisionId() string {
+	if x != nil {
+		return x.SelectedPreparedRevisionId
+	}
+	return ""
+}
+
+func (x *FlowgraphRun) GetAcceptedSelections() map[string]*FlowgraphAcceptedSelection {
+	if x != nil {
+		return x.AcceptedSelections
+	}
+	return nil
+}
+
+// FlowgraphAcceptedSelection records one durably accepted resume selection on
+// a run so retrying the same caller selection after an interruption is an
+// idempotent no-op.
+type FlowgraphAcceptedSelection struct {
+	unknownFields []byte
+	// SelectionId is the caller idempotency token.
+	SelectionId string `protobuf:"bytes,1,opt,name=selection_id,json=selectionId,proto3" json:"selectionId,omitempty"`
+	// TargetRevision is the Flowgraph revision pinned by this selection.
+	TargetRevision uint64 `protobuf:"varint,2,opt,name=target_revision,json=targetRevision,proto3" json:"targetRevision,omitempty"`
+	// PreparedRevisionId is the prepared revision ID pinned by this selection,
+	// or empty when a live revision was selected.
+	PreparedRevisionId string `protobuf:"bytes,3,opt,name=prepared_revision_id,json=preparedRevisionId,proto3" json:"preparedRevisionId,omitempty"`
+	// AcceptedAt is when this selection committed on the run.
+	AcceptedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=accepted_at,json=acceptedAt,proto3" json:"acceptedAt,omitempty"`
+}
+
+func (x *FlowgraphAcceptedSelection) Reset() {
+	*x = FlowgraphAcceptedSelection{}
+}
+
+func (*FlowgraphAcceptedSelection) ProtoMessage() {}
+
+func (x *FlowgraphAcceptedSelection) GetSelectionId() string {
+	if x != nil {
+		return x.SelectionId
+	}
+	return ""
+}
+
+func (x *FlowgraphAcceptedSelection) GetTargetRevision() uint64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *FlowgraphAcceptedSelection) GetPreparedRevisionId() string {
+	if x != nil {
+		return x.PreparedRevisionId
+	}
+	return ""
+}
+
+func (x *FlowgraphAcceptedSelection) GetAcceptedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AcceptedAt
 	}
 	return nil
 }
@@ -3951,6 +4208,739 @@ func (x *FlowgraphVisits) GetSpend() uint64 {
 func (x *FlowgraphVisits) GetExtraVisits() uint32 {
 	if x != nil {
 		return x.ExtraVisits
+	}
+	return 0
+}
+
+// FlowgraphPreparedRevision holds one validated candidate revision staged for
+// review without changing the live Flowgraph or any active running selection.
+type FlowgraphPreparedRevision struct {
+	unknownFields []byte
+	// PreparedId uniquely identifies this prepared revision within its Flowgraph.
+	PreparedId string `protobuf:"bytes,1,opt,name=prepared_id,json=preparedId,proto3" json:"preparedId,omitempty"`
+	// FlowgraphKey is the owning Flowgraph object key.
+	FlowgraphKey string `protobuf:"bytes,2,opt,name=flowgraph_key,json=flowgraphKey,proto3" json:"flowgraphKey,omitempty"`
+	// BaseRevision is the live Flowgraph revision this candidate was composed
+	// against.
+	BaseRevision uint64 `protobuf:"varint,3,opt,name=base_revision,json=baseRevision,proto3" json:"baseRevision,omitempty"`
+	// CallerId optionally identifies the preparing caller (for example, rewrite).
+	CallerId string `protobuf:"bytes,4,opt,name=caller_id,json=callerId,proto3" json:"callerId,omitempty"`
+	// Summary briefly describes this prepared candidate revision.
+	Summary string `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	// State is the validated candidate Flowgraph body.
+	State *Flowgraph `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	// Placements are the validated candidate placement edges keyed by node ID.
+	Placements map[string]*FlowgraphPlacements `protobuf:"bytes,7,rep,name=placements,proto3" json:"placements,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// CreatedAt is when this prepared revision was stored.
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"createdAt,omitempty"`
+	// Withdrawn marks a candidate withdrawn by its author so subsequent resumes
+	// report it unavailable.
+	Withdrawn bool `protobuf:"varint,9,opt,name=withdrawn,proto3" json:"withdrawn,omitempty"`
+	// WithdrawnAt is when this prepared revision was withdrawn, if withdrawn.
+	WithdrawnAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=withdrawn_at,json=withdrawnAt,proto3" json:"withdrawnAt,omitempty"`
+}
+
+func (x *FlowgraphPreparedRevision) Reset() {
+	*x = FlowgraphPreparedRevision{}
+}
+
+func (*FlowgraphPreparedRevision) ProtoMessage() {}
+
+func (x *FlowgraphPreparedRevision) GetPreparedId() string {
+	if x != nil {
+		return x.PreparedId
+	}
+	return ""
+}
+
+func (x *FlowgraphPreparedRevision) GetFlowgraphKey() string {
+	if x != nil {
+		return x.FlowgraphKey
+	}
+	return ""
+}
+
+func (x *FlowgraphPreparedRevision) GetBaseRevision() uint64 {
+	if x != nil {
+		return x.BaseRevision
+	}
+	return 0
+}
+
+func (x *FlowgraphPreparedRevision) GetCallerId() string {
+	if x != nil {
+		return x.CallerId
+	}
+	return ""
+}
+
+func (x *FlowgraphPreparedRevision) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *FlowgraphPreparedRevision) GetState() *Flowgraph {
+	if x != nil {
+		return x.State
+	}
+	return nil
+}
+
+func (x *FlowgraphPreparedRevision) GetPlacements() map[string]*FlowgraphPlacements {
+	if x != nil {
+		return x.Placements
+	}
+	return nil
+}
+
+func (x *FlowgraphPreparedRevision) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *FlowgraphPreparedRevision) GetWithdrawn() bool {
+	if x != nil {
+		return x.Withdrawn
+	}
+	return false
+}
+
+func (x *FlowgraphPreparedRevision) GetWithdrawnAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.WithdrawnAt
+	}
+	return nil
+}
+
+// PrepareFlowgraphRevisionRequest stages a candidate graph edit without
+// changing the live Flowgraph or active running selection.
+type PrepareFlowgraphRevisionRequest struct {
+	unknownFields []byte
+	// PreparedId uniquely identifies the candidate revision within the graph.
+	PreparedId string `protobuf:"bytes,1,opt,name=prepared_id,json=preparedId,proto3" json:"preparedId,omitempty"`
+	// CallerId optionally identifies the caller preparing this candidate.
+	CallerId string `protobuf:"bytes,2,opt,name=caller_id,json=callerId,proto3" json:"callerId,omitempty"`
+	// Summary briefly describes the candidate change.
+	Summary string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	// Edit is the authored edit composed against the live graph. When
+	// edit.expected_revision is set and does not match the live graph, nothing
+	// is stored and Stale is returned.
+	Edit *UpdateFlowgraphRequest `protobuf:"bytes,4,opt,name=edit,proto3" json:"edit,omitempty"`
+}
+
+func (x *PrepareFlowgraphRevisionRequest) Reset() {
+	*x = PrepareFlowgraphRevisionRequest{}
+}
+
+func (*PrepareFlowgraphRevisionRequest) ProtoMessage() {}
+
+func (x *PrepareFlowgraphRevisionRequest) GetPreparedId() string {
+	if x != nil {
+		return x.PreparedId
+	}
+	return ""
+}
+
+func (x *PrepareFlowgraphRevisionRequest) GetCallerId() string {
+	if x != nil {
+		return x.CallerId
+	}
+	return ""
+}
+
+func (x *PrepareFlowgraphRevisionRequest) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *PrepareFlowgraphRevisionRequest) GetEdit() *UpdateFlowgraphRequest {
+	if x != nil {
+		return x.Edit
+	}
+	return nil
+}
+
+// PrepareFlowgraphRevisionResponse returns the stored candidate revision, or
+// the current live snapshot marked stale when expected_revision mismatched.
+type PrepareFlowgraphRevisionResponse struct {
+	unknownFields []byte
+	// Revision is the stored prepared revision when Stale is false.
+	Revision *FlowgraphPreparedRevision `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// Stale is true when edit.expected_revision did not match the live graph.
+	Stale bool `protobuf:"varint,2,opt,name=stale,proto3" json:"stale,omitempty"`
+	// Current is the live Flowgraph snapshot when Stale is true.
+	Current *FlowgraphSnapshot `protobuf:"bytes,3,opt,name=current,proto3" json:"current,omitempty"`
+}
+
+func (x *PrepareFlowgraphRevisionResponse) Reset() {
+	*x = PrepareFlowgraphRevisionResponse{}
+}
+
+func (*PrepareFlowgraphRevisionResponse) ProtoMessage() {}
+
+func (x *PrepareFlowgraphRevisionResponse) GetRevision() *FlowgraphPreparedRevision {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+func (x *PrepareFlowgraphRevisionResponse) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
+}
+
+func (x *PrepareFlowgraphRevisionResponse) GetCurrent() *FlowgraphSnapshot {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+// ListFlowgraphPreparedRevisionsRequest lists staged candidate revisions.
+type ListFlowgraphPreparedRevisionsRequest struct {
+	unknownFields []byte
+	// IncludeWithdrawn includes withdrawn prepared revisions when true.
+	IncludeWithdrawn bool `protobuf:"varint,1,opt,name=include_withdrawn,json=includeWithdrawn,proto3" json:"includeWithdrawn,omitempty"`
+}
+
+func (x *ListFlowgraphPreparedRevisionsRequest) Reset() {
+	*x = ListFlowgraphPreparedRevisionsRequest{}
+}
+
+func (*ListFlowgraphPreparedRevisionsRequest) ProtoMessage() {}
+
+func (x *ListFlowgraphPreparedRevisionsRequest) GetIncludeWithdrawn() bool {
+	if x != nil {
+		return x.IncludeWithdrawn
+	}
+	return false
+}
+
+// ListFlowgraphPreparedRevisionsResponse lists prepared revisions alongside
+// the current live Flowgraph revision.
+type ListFlowgraphPreparedRevisionsResponse struct {
+	unknownFields []byte
+	// Revisions lists the graph's prepared revisions in prepared_id order.
+	Revisions []*FlowgraphPreparedRevision `protobuf:"bytes,1,rep,name=revisions,proto3" json:"revisions,omitempty"`
+	// ActiveRevision is the current live Flowgraph revision.
+	ActiveRevision uint64 `protobuf:"varint,2,opt,name=active_revision,json=activeRevision,proto3" json:"activeRevision,omitempty"`
+}
+
+func (x *ListFlowgraphPreparedRevisionsResponse) Reset() {
+	*x = ListFlowgraphPreparedRevisionsResponse{}
+}
+
+func (*ListFlowgraphPreparedRevisionsResponse) ProtoMessage() {}
+
+func (x *ListFlowgraphPreparedRevisionsResponse) GetRevisions() []*FlowgraphPreparedRevision {
+	if x != nil {
+		return x.Revisions
+	}
+	return nil
+}
+
+func (x *ListFlowgraphPreparedRevisionsResponse) GetActiveRevision() uint64 {
+	if x != nil {
+		return x.ActiveRevision
+	}
+	return 0
+}
+
+// WithdrawFlowgraphPreparedRevisionRequest marks a prepared revision withdrawn
+// so callers can no longer resume against it.
+type WithdrawFlowgraphPreparedRevisionRequest struct {
+	unknownFields []byte
+	// PreparedId identifies the prepared revision to withdraw.
+	PreparedId string `protobuf:"bytes,1,opt,name=prepared_id,json=preparedId,proto3" json:"preparedId,omitempty"`
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionRequest) Reset() {
+	*x = WithdrawFlowgraphPreparedRevisionRequest{}
+}
+
+func (*WithdrawFlowgraphPreparedRevisionRequest) ProtoMessage() {}
+
+func (x *WithdrawFlowgraphPreparedRevisionRequest) GetPreparedId() string {
+	if x != nil {
+		return x.PreparedId
+	}
+	return ""
+}
+
+// WithdrawFlowgraphPreparedRevisionResponse returns the withdrawn revision.
+type WithdrawFlowgraphPreparedRevisionResponse struct {
+	unknownFields []byte
+	// Revision is the updated prepared revision with Withdrawn set.
+	Revision *FlowgraphPreparedRevision `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionResponse) Reset() {
+	*x = WithdrawFlowgraphPreparedRevisionResponse{}
+}
+
+func (*WithdrawFlowgraphPreparedRevisionResponse) ProtoMessage() {}
+
+func (x *WithdrawFlowgraphPreparedRevisionResponse) GetRevision() *FlowgraphPreparedRevision {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+// FlowgraphRecordingEvent is one timestamped input sample from a recording
+// replayed during rule preview without contacting any output.
+type FlowgraphRecordingEvent struct {
+	unknownFields []byte
+	// EventId uniquely identifies the logical recorded event (reused on DUPLICATE).
+	EventId string `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"eventId,omitempty"`
+	// RecordedAtUnixMs is the recorded timestamp in Unix milliseconds.
+	RecordedAtUnixMs int64 `protobuf:"varint,2,opt,name=recorded_at_unix_ms,json=recordedAtUnixMs,proto3" json:"recordedAtUnixMs,omitempty"`
+	// SourceNode identifies the input node or sensor supplying this event.
+	SourceNode string `protobuf:"bytes,3,opt,name=source_node,json=sourceNode,proto3" json:"sourceNode,omitempty"`
+	// SourcePort identifies the output port of SourceNode or rule entry port.
+	SourcePort string `protobuf:"bytes,4,opt,name=source_port,json=sourcePort,proto3" json:"sourcePort,omitempty"`
+	// Key is the optional entity or routing key.
+	Key string `protobuf:"bytes,5,opt,name=key,proto3" json:"key,omitempty"`
+	// Kind distinguishes normal samples from interruption, duplicate, or corrupt
+	// replay cases.
+	Kind FlowgraphRecordingEventKind `protobuf:"varint,6,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Payload holds the recorded payload bytes.
+	Payload []byte `protobuf:"bytes,7,opt,name=payload,proto3" json:"payload,omitempty"`
+	// ExpectedBytes records the expected complete byte length for transfer checks.
+	ExpectedBytes uint64 `protobuf:"varint,8,opt,name=expected_bytes,json=expectedBytes,proto3" json:"expectedBytes,omitempty"`
+	// Attributes holds structured key-value readings (for example, distance or
+	// confidence) evaluated by declarative rules.
+	Attributes map[string]string `protobuf:"bytes,9,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+}
+
+func (x *FlowgraphRecordingEvent) Reset() {
+	*x = FlowgraphRecordingEvent{}
+}
+
+func (*FlowgraphRecordingEvent) ProtoMessage() {}
+
+func (x *FlowgraphRecordingEvent) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *FlowgraphRecordingEvent) GetRecordedAtUnixMs() int64 {
+	if x != nil {
+		return x.RecordedAtUnixMs
+	}
+	return 0
+}
+
+func (x *FlowgraphRecordingEvent) GetSourceNode() string {
+	if x != nil {
+		return x.SourceNode
+	}
+	return ""
+}
+
+func (x *FlowgraphRecordingEvent) GetSourcePort() string {
+	if x != nil {
+		return x.SourcePort
+	}
+	return ""
+}
+
+func (x *FlowgraphRecordingEvent) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphRecordingEvent) GetKind() FlowgraphRecordingEventKind {
+	if x != nil {
+		return x.Kind
+	}
+	return FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED
+}
+
+func (x *FlowgraphRecordingEvent) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *FlowgraphRecordingEvent) GetExpectedBytes() uint64 {
+	if x != nil {
+		return x.ExpectedBytes
+	}
+	return 0
+}
+
+func (x *FlowgraphRecordingEvent) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+// FlowgraphRuleAction describes one downstream action a rule revision would
+// take for a recorded event. Sent is always false during preview.
+type FlowgraphRuleAction struct {
+	unknownFields []byte
+	// EventId is the recorded event that triggered this evaluation.
+	EventId string `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"eventId,omitempty"`
+	// RecordedAtUnixMs echoes the recorded event timestamp.
+	RecordedAtUnixMs int64 `protobuf:"varint,2,opt,name=recorded_at_unix_ms,json=recordedAtUnixMs,proto3" json:"recordedAtUnixMs,omitempty"`
+	// NodeId is the rule or action node that produced this outcome.
+	NodeId string `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"nodeId,omitempty"`
+	// OutputPort is the node output port selected.
+	OutputPort string `protobuf:"bytes,4,opt,name=output_port,json=outputPort,proto3" json:"outputPort,omitempty"`
+	// TargetOutput identifies the downstream output or actuator that would
+	// receive the action live (never contacted during preview).
+	TargetOutput string `protobuf:"bytes,5,opt,name=target_output,json=targetOutput,proto3" json:"targetOutput,omitempty"`
+	// ActionKind names the downstream command (for example, slow, stop, or ack).
+	ActionKind string `protobuf:"bytes,6,opt,name=action_kind,json=actionKind,proto3" json:"actionKind,omitempty"`
+	// Status classifies emit, suppressed, rejected, or ack-incomplete.
+	Status FlowgraphRuleActionStatus `protobuf:"varint,7,opt,name=status,proto3" json:"status,omitempty"`
+	// Detail explains why the rule chose this outcome.
+	Detail string `protobuf:"bytes,8,opt,name=detail,proto3" json:"detail,omitempty"`
+	// Payload holds the action payload that would be sent live.
+	Payload []byte `protobuf:"bytes,9,opt,name=payload,proto3" json:"payload,omitempty"`
+	// Sent is always false during preview.
+	Sent bool `protobuf:"varint,10,opt,name=sent,proto3" json:"sent,omitempty"`
+}
+
+func (x *FlowgraphRuleAction) Reset() {
+	*x = FlowgraphRuleAction{}
+}
+
+func (*FlowgraphRuleAction) ProtoMessage() {}
+
+func (x *FlowgraphRuleAction) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetRecordedAtUnixMs() int64 {
+	if x != nil {
+		return x.RecordedAtUnixMs
+	}
+	return 0
+}
+
+func (x *FlowgraphRuleAction) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetOutputPort() string {
+	if x != nil {
+		return x.OutputPort
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetTargetOutput() string {
+	if x != nil {
+		return x.TargetOutput
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetActionKind() string {
+	if x != nil {
+		return x.ActionKind
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetStatus() FlowgraphRuleActionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return FlowgraphRuleActionStatus_FLOWGRAPH_RULE_ACTION_STATUS_UNKNOWN
+}
+
+func (x *FlowgraphRuleAction) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleAction) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *FlowgraphRuleAction) GetSent() bool {
+	if x != nil {
+		return x.Sent
+	}
+	return false
+}
+
+// FlowgraphRuleActionDiff compares the actions old and new rules would take
+// for one recorded event.
+type FlowgraphRuleActionDiff struct {
+	unknownFields []byte
+	// EventId is the recorded event ID.
+	EventId string `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"eventId,omitempty"`
+	// RecordedAtUnixMs echoes the recorded timestamp.
+	RecordedAtUnixMs int64 `protobuf:"varint,2,opt,name=recorded_at_unix_ms,json=recordedAtUnixMs,proto3" json:"recordedAtUnixMs,omitempty"`
+	// EventKind echoes the recorded event kind.
+	EventKind FlowgraphRecordingEventKind `protobuf:"varint,3,opt,name=event_kind,json=eventKind,proto3" json:"eventKind,omitempty"`
+	// OldActions lists every action the live rule would take.
+	OldActions []*FlowgraphRuleAction `protobuf:"bytes,4,rep,name=old_actions,json=oldActions,proto3" json:"oldActions,omitempty"`
+	// NewActions lists every action the candidate rule would take.
+	NewActions []*FlowgraphRuleAction `protobuf:"bytes,5,rep,name=new_actions,json=newActions,proto3" json:"newActions,omitempty"`
+	// Changed is true when NewActions differs from OldActions.
+	Changed bool `protobuf:"varint,6,opt,name=changed,proto3" json:"changed,omitempty"`
+	// SafetyViolation explains any integrity or safety violation detected on the
+	// candidate rule for this event, or is empty when safe.
+	SafetyViolation string `protobuf:"bytes,7,opt,name=safety_violation,json=safetyViolation,proto3" json:"safetyViolation,omitempty"`
+}
+
+func (x *FlowgraphRuleActionDiff) Reset() {
+	*x = FlowgraphRuleActionDiff{}
+}
+
+func (*FlowgraphRuleActionDiff) ProtoMessage() {}
+
+func (x *FlowgraphRuleActionDiff) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *FlowgraphRuleActionDiff) GetRecordedAtUnixMs() int64 {
+	if x != nil {
+		return x.RecordedAtUnixMs
+	}
+	return 0
+}
+
+func (x *FlowgraphRuleActionDiff) GetEventKind() FlowgraphRecordingEventKind {
+	if x != nil {
+		return x.EventKind
+	}
+	return FlowgraphRecordingEventKind_FLOWGRAPH_RECORDING_EVENT_KIND_UNSPECIFIED
+}
+
+func (x *FlowgraphRuleActionDiff) GetOldActions() []*FlowgraphRuleAction {
+	if x != nil {
+		return x.OldActions
+	}
+	return nil
+}
+
+func (x *FlowgraphRuleActionDiff) GetNewActions() []*FlowgraphRuleAction {
+	if x != nil {
+		return x.NewActions
+	}
+	return nil
+}
+
+func (x *FlowgraphRuleActionDiff) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *FlowgraphRuleActionDiff) GetSafetyViolation() string {
+	if x != nil {
+		return x.SafetyViolation
+	}
+	return ""
+}
+
+// PreviewFlowgraphRuleOnRecordingRequest replays a recording through the live
+// Flowgraph and a candidate revision without modifying the live graph or
+// sending any downstream output.
+type PreviewFlowgraphRuleOnRecordingRequest struct {
+	unknownFields []byte
+	// CandidateEdit proposes a revised rule edit without committing it. Mutually
+	// exclusive with CandidateRevisionId.
+	CandidateEdit *UpdateFlowgraphRequest `protobuf:"bytes,1,opt,name=candidate_edit,json=candidateEdit,proto3" json:"candidateEdit,omitempty"`
+	// CandidateRevisionId selects a prepared revision to compare against the live
+	// graph. Mutually exclusive with CandidateEdit.
+	CandidateRevisionId string `protobuf:"bytes,2,opt,name=candidate_revision_id,json=candidateRevisionId,proto3" json:"candidateRevisionId,omitempty"`
+	// RecordingKey optionally names the recording being replayed.
+	RecordingKey string `protobuf:"bytes,3,opt,name=recording_key,json=recordingKey,proto3" json:"recordingKey,omitempty"`
+	// Events are the recorded input events replayed in order.
+	Events []*FlowgraphRecordingEvent `protobuf:"bytes,4,rep,name=events,proto3" json:"events,omitempty"`
+	// RequirePortCompatibility rejects a candidate whose replaced nodes change
+	// declared port names, directions, or type IDs.
+	RequirePortCompatibility bool `protobuf:"varint,5,opt,name=require_port_compatibility,json=requirePortCompatibility,proto3" json:"requirePortCompatibility,omitempty"`
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) Reset() {
+	*x = PreviewFlowgraphRuleOnRecordingRequest{}
+}
+
+func (*PreviewFlowgraphRuleOnRecordingRequest) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) GetCandidateEdit() *UpdateFlowgraphRequest {
+	if x != nil {
+		return x.CandidateEdit
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) GetCandidateRevisionId() string {
+	if x != nil {
+		return x.CandidateRevisionId
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) GetRecordingKey() string {
+	if x != nil {
+		return x.RecordingKey
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) GetEvents() []*FlowgraphRecordingEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) GetRequirePortCompatibility() bool {
+	if x != nil {
+		return x.RequirePortCompatibility
+	}
+	return false
+}
+
+// PreviewFlowgraphRuleOnRecordingResponse compares old and new rule actions on
+// the recording, reports whether the change is permitted, and names the live
+// working revision and rollback path.
+type PreviewFlowgraphRuleOnRecordingResponse struct {
+	unknownFields []byte
+	// BaseRevision is the live Flowgraph revision compared against.
+	BaseRevision uint64 `protobuf:"varint,1,opt,name=base_revision,json=baseRevision,proto3" json:"baseRevision,omitempty"`
+	// CandidateRevisionId echoes the prepared revision ID when one was used.
+	CandidateRevisionId string `protobuf:"bytes,2,opt,name=candidate_revision_id,json=candidateRevisionId,proto3" json:"candidateRevisionId,omitempty"`
+	// RecordingKey echoes the replayed recording identifier.
+	RecordingKey string `protobuf:"bytes,3,opt,name=recording_key,json=recordingKey,proto3" json:"recordingKey,omitempty"`
+	// Permitted is true when the candidate passed validation and produced zero
+	// safety or transfer-integrity violations on the recording.
+	Permitted bool `protobuf:"varint,4,opt,name=permitted,proto3" json:"permitted,omitempty"`
+	// RejectionReasons lists why the candidate was rejected, empty when Permitted.
+	RejectionReasons []string `protobuf:"bytes,5,rep,name=rejection_reasons,json=rejectionReasons,proto3" json:"rejectionReasons,omitempty"`
+	// RetainedRevision is the live working revision still active after preview.
+	RetainedRevision uint64 `protobuf:"varint,6,opt,name=retained_revision,json=retainedRevision,proto3" json:"retainedRevision,omitempty"`
+	// RollbackSeqno is the World changelog seqno to restore the working revision
+	// via RestoreFlowgraphRevision, or zero when the changelog is disabled.
+	RollbackSeqno uint64 `protobuf:"varint,7,opt,name=rollback_seqno,json=rollbackSeqno,proto3" json:"rollbackSeqno,omitempty"`
+	// OldActions lists all actions the old (live) rule would take.
+	OldActions []*FlowgraphRuleAction `protobuf:"bytes,8,rep,name=old_actions,json=oldActions,proto3" json:"oldActions,omitempty"`
+	// NewActions lists all actions the new (candidate) rule would take.
+	NewActions []*FlowgraphRuleAction `protobuf:"bytes,9,rep,name=new_actions,json=newActions,proto3" json:"newActions,omitempty"`
+	// Diffs pairs old and new actions per recorded event.
+	Diffs []*FlowgraphRuleActionDiff `protobuf:"bytes,10,rep,name=diffs,proto3" json:"diffs,omitempty"`
+	// OutputsDispatched is always zero during preview.
+	OutputsDispatched uint32 `protobuf:"varint,11,opt,name=outputs_dispatched,json=outputsDispatched,proto3" json:"outputsDispatched,omitempty"`
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) Reset() {
+	*x = PreviewFlowgraphRuleOnRecordingResponse{}
+}
+
+func (*PreviewFlowgraphRuleOnRecordingResponse) ProtoMessage() {}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetBaseRevision() uint64 {
+	if x != nil {
+		return x.BaseRevision
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetCandidateRevisionId() string {
+	if x != nil {
+		return x.CandidateRevisionId
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetRecordingKey() string {
+	if x != nil {
+		return x.RecordingKey
+	}
+	return ""
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetPermitted() bool {
+	if x != nil {
+		return x.Permitted
+	}
+	return false
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetRejectionReasons() []string {
+	if x != nil {
+		return x.RejectionReasons
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetRetainedRevision() uint64 {
+	if x != nil {
+		return x.RetainedRevision
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetRollbackSeqno() uint64 {
+	if x != nil {
+		return x.RollbackSeqno
+	}
+	return 0
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetOldActions() []*FlowgraphRuleAction {
+	if x != nil {
+		return x.OldActions
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetNewActions() []*FlowgraphRuleAction {
+	if x != nil {
+		return x.NewActions
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetDiffs() []*FlowgraphRuleActionDiff {
+	if x != nil {
+		return x.Diffs
+	}
+	return nil
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) GetOutputsDispatched() uint32 {
+	if x != nil {
+		return x.OutputsDispatched
 	}
 	return 0
 }
@@ -4573,6 +5563,84 @@ func (x *FlowgraphRun_StaleNodesEntry) GetKey() string {
 }
 
 func (x *FlowgraphRun_StaleNodesEntry) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type FlowgraphRun_AcceptedSelectionsEntry struct {
+	unknownFields []byte
+	Key           string                      `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         *FlowgraphAcceptedSelection `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *FlowgraphRun_AcceptedSelectionsEntry) Reset() {
+	*x = FlowgraphRun_AcceptedSelectionsEntry{}
+}
+
+func (*FlowgraphRun_AcceptedSelectionsEntry) ProtoMessage() {}
+
+func (x *FlowgraphRun_AcceptedSelectionsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphRun_AcceptedSelectionsEntry) GetValue() *FlowgraphAcceptedSelection {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+type FlowgraphPreparedRevision_PlacementsEntry struct {
+	unknownFields []byte
+	Key           string               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         *FlowgraphPlacements `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *FlowgraphPreparedRevision_PlacementsEntry) Reset() {
+	*x = FlowgraphPreparedRevision_PlacementsEntry{}
+}
+
+func (*FlowgraphPreparedRevision_PlacementsEntry) ProtoMessage() {}
+
+func (x *FlowgraphPreparedRevision_PlacementsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphPreparedRevision_PlacementsEntry) GetValue() *FlowgraphPlacements {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+type FlowgraphRecordingEvent_AttributesEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *FlowgraphRecordingEvent_AttributesEntry) Reset() {
+	*x = FlowgraphRecordingEvent_AttributesEntry{}
+}
+
+func (*FlowgraphRecordingEvent_AttributesEntry) ProtoMessage() {}
+
+func (x *FlowgraphRecordingEvent_AttributesEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *FlowgraphRecordingEvent_AttributesEntry) GetValue() string {
 	if x != nil {
 		return x.Value
 	}
@@ -5312,6 +6380,7 @@ func (m *FlowgraphRunSummary) CloneVT() *FlowgraphRunSummary {
 	r.PausedBranches = m.PausedBranches
 	r.PauseReason = m.PauseReason
 	r.ParentRunKey = m.ParentRunKey
+	r.SelectedPreparedRevisionId = m.SelectedPreparedRevisionId
 	r.StartedAt = protobuf_go_lite.CloneVTValue(m.StartedAt)
 	r.SettledAt = protobuf_go_lite.CloneVTValue(m.SettledAt)
 	r.Pause = protobuf_go_lite.CloneVTValue(m.Pause)
@@ -5683,6 +6752,8 @@ func (m *PreviewFlowgraphRunResumeRequest) CloneVT() *PreviewFlowgraphRunResumeR
 	}
 	r := new(PreviewFlowgraphRunResumeRequest)
 	r.RunKey = m.RunKey
+	r.TargetRevision = m.TargetRevision
+	r.PreparedRevisionId = m.PreparedRevisionId
 	r.EffectDecisions = protobuf_go_lite.CloneMap(m.EffectDecisions)
 	r.ExtraVisits = protobuf_go_lite.CloneMap(m.ExtraVisits)
 	r.CaptureDecisions = protobuf_go_lite.CloneMap(m.CaptureDecisions)
@@ -5704,6 +6775,8 @@ func (m *PreviewFlowgraphRunResumeResponse) CloneVT() *PreviewFlowgraphRunResume
 	r.PinnedRevision = m.PinnedRevision
 	r.TargetRevision = m.TargetRevision
 	r.RequiresEffectApproval = m.RequiresEffectApproval
+	r.PreparedRevisionId = m.PreparedRevisionId
+	r.ActiveRevision = m.ActiveRevision
 	r.Steps = protobuf_go_lite.CloneVTSlice(m.Steps)
 	r.Pause = protobuf_go_lite.CloneVTValue(m.Pause)
 	if len(m.unknownFields) > 0 {
@@ -5722,6 +6795,9 @@ func (m *ResumeFlowgraphRunRequest) CloneVT() *ResumeFlowgraphRunRequest {
 	}
 	r := new(ResumeFlowgraphRunRequest)
 	r.RunKey = m.RunKey
+	r.TargetRevision = m.TargetRevision
+	r.PreparedRevisionId = m.PreparedRevisionId
+	r.SelectionId = m.SelectionId
 	r.EffectDecisions = protobuf_go_lite.CloneMap(m.EffectDecisions)
 	r.ExtraVisits = protobuf_go_lite.CloneMap(m.ExtraVisits)
 	r.CaptureDecisions = protobuf_go_lite.CloneMap(m.CaptureDecisions)
@@ -5765,6 +6841,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.ClusterKey = m.ClusterKey
 	r.ParentDelivered = m.ParentDelivered
 	r.NextActivationSeq = m.NextActivationSeq
+	r.SelectedPreparedRevisionId = m.SelectedPreparedRevisionId
 	r.GraphRef = protobuf_go_lite.CloneVTValue(m.GraphRef)
 	r.Activations = protobuf_go_lite.CloneVTSlice(m.Activations)
 	r.Arrivals = protobuf_go_lite.CloneVTSlice(m.Arrivals)
@@ -5779,6 +6856,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.Pause = protobuf_go_lite.CloneVTValue(m.Pause)
 	r.Captures = protobuf_go_lite.CloneVTMap(m.Captures)
 	r.StaleNodes = protobuf_go_lite.CloneMap(m.StaleNodes)
+	r.AcceptedSelections = protobuf_go_lite.CloneVTMap(m.AcceptedSelections)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5786,6 +6864,25 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 }
 
 func (m *FlowgraphRun) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphAcceptedSelection) CloneVT() *FlowgraphAcceptedSelection {
+	if m == nil {
+		return (*FlowgraphAcceptedSelection)(nil)
+	}
+	r := new(FlowgraphAcceptedSelection)
+	r.SelectionId = m.SelectionId
+	r.TargetRevision = m.TargetRevision
+	r.PreparedRevisionId = m.PreparedRevisionId
+	r.AcceptedAt = protobuf_go_lite.CloneVTValue(m.AcceptedAt)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphAcceptedSelection) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -6029,6 +7126,250 @@ func (m *FlowgraphVisits) CloneVT() *FlowgraphVisits {
 }
 
 func (m *FlowgraphVisits) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphPreparedRevision) CloneVT() *FlowgraphPreparedRevision {
+	if m == nil {
+		return (*FlowgraphPreparedRevision)(nil)
+	}
+	r := new(FlowgraphPreparedRevision)
+	r.PreparedId = m.PreparedId
+	r.FlowgraphKey = m.FlowgraphKey
+	r.BaseRevision = m.BaseRevision
+	r.CallerId = m.CallerId
+	r.Summary = m.Summary
+	r.Withdrawn = m.Withdrawn
+	r.State = protobuf_go_lite.CloneVTValue(m.State)
+	r.Placements = protobuf_go_lite.CloneVTMap(m.Placements)
+	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
+	r.WithdrawnAt = protobuf_go_lite.CloneVTValue(m.WithdrawnAt)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphPreparedRevision) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PrepareFlowgraphRevisionRequest) CloneVT() *PrepareFlowgraphRevisionRequest {
+	if m == nil {
+		return (*PrepareFlowgraphRevisionRequest)(nil)
+	}
+	r := new(PrepareFlowgraphRevisionRequest)
+	r.PreparedId = m.PreparedId
+	r.CallerId = m.CallerId
+	r.Summary = m.Summary
+	r.Edit = protobuf_go_lite.CloneVTValue(m.Edit)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PrepareFlowgraphRevisionRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PrepareFlowgraphRevisionResponse) CloneVT() *PrepareFlowgraphRevisionResponse {
+	if m == nil {
+		return (*PrepareFlowgraphRevisionResponse)(nil)
+	}
+	r := new(PrepareFlowgraphRevisionResponse)
+	r.Stale = m.Stale
+	r.Revision = protobuf_go_lite.CloneVTValue(m.Revision)
+	r.Current = protobuf_go_lite.CloneVTValue(m.Current)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PrepareFlowgraphRevisionResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) CloneVT() *ListFlowgraphPreparedRevisionsRequest {
+	if m == nil {
+		return (*ListFlowgraphPreparedRevisionsRequest)(nil)
+	}
+	r := new(ListFlowgraphPreparedRevisionsRequest)
+	r.IncludeWithdrawn = m.IncludeWithdrawn
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) CloneVT() *ListFlowgraphPreparedRevisionsResponse {
+	if m == nil {
+		return (*ListFlowgraphPreparedRevisionsResponse)(nil)
+	}
+	r := new(ListFlowgraphPreparedRevisionsResponse)
+	r.ActiveRevision = m.ActiveRevision
+	r.Revisions = protobuf_go_lite.CloneVTSlice(m.Revisions)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) CloneVT() *WithdrawFlowgraphPreparedRevisionRequest {
+	if m == nil {
+		return (*WithdrawFlowgraphPreparedRevisionRequest)(nil)
+	}
+	r := new(WithdrawFlowgraphPreparedRevisionRequest)
+	r.PreparedId = m.PreparedId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) CloneVT() *WithdrawFlowgraphPreparedRevisionResponse {
+	if m == nil {
+		return (*WithdrawFlowgraphPreparedRevisionResponse)(nil)
+	}
+	r := new(WithdrawFlowgraphPreparedRevisionResponse)
+	r.Revision = protobuf_go_lite.CloneVTValue(m.Revision)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphRecordingEvent) CloneVT() *FlowgraphRecordingEvent {
+	if m == nil {
+		return (*FlowgraphRecordingEvent)(nil)
+	}
+	r := new(FlowgraphRecordingEvent)
+	r.EventId = m.EventId
+	r.RecordedAtUnixMs = m.RecordedAtUnixMs
+	r.SourceNode = m.SourceNode
+	r.SourcePort = m.SourcePort
+	r.Key = m.Key
+	r.Kind = m.Kind
+	r.ExpectedBytes = m.ExpectedBytes
+	r.Payload = protobuf_go_lite.CloneBytes(m.Payload)
+	r.Attributes = protobuf_go_lite.CloneMap(m.Attributes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphRecordingEvent) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphRuleAction) CloneVT() *FlowgraphRuleAction {
+	if m == nil {
+		return (*FlowgraphRuleAction)(nil)
+	}
+	r := new(FlowgraphRuleAction)
+	r.EventId = m.EventId
+	r.RecordedAtUnixMs = m.RecordedAtUnixMs
+	r.NodeId = m.NodeId
+	r.OutputPort = m.OutputPort
+	r.TargetOutput = m.TargetOutput
+	r.ActionKind = m.ActionKind
+	r.Status = m.Status
+	r.Detail = m.Detail
+	r.Sent = m.Sent
+	r.Payload = protobuf_go_lite.CloneBytes(m.Payload)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphRuleAction) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphRuleActionDiff) CloneVT() *FlowgraphRuleActionDiff {
+	if m == nil {
+		return (*FlowgraphRuleActionDiff)(nil)
+	}
+	r := new(FlowgraphRuleActionDiff)
+	r.EventId = m.EventId
+	r.RecordedAtUnixMs = m.RecordedAtUnixMs
+	r.EventKind = m.EventKind
+	r.Changed = m.Changed
+	r.SafetyViolation = m.SafetyViolation
+	r.OldActions = protobuf_go_lite.CloneVTSlice(m.OldActions)
+	r.NewActions = protobuf_go_lite.CloneVTSlice(m.NewActions)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphRuleActionDiff) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) CloneVT() *PreviewFlowgraphRuleOnRecordingRequest {
+	if m == nil {
+		return (*PreviewFlowgraphRuleOnRecordingRequest)(nil)
+	}
+	r := new(PreviewFlowgraphRuleOnRecordingRequest)
+	r.CandidateRevisionId = m.CandidateRevisionId
+	r.RecordingKey = m.RecordingKey
+	r.RequirePortCompatibility = m.RequirePortCompatibility
+	r.CandidateEdit = protobuf_go_lite.CloneVTValue(m.CandidateEdit)
+	r.Events = protobuf_go_lite.CloneVTSlice(m.Events)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) CloneVT() *PreviewFlowgraphRuleOnRecordingResponse {
+	if m == nil {
+		return (*PreviewFlowgraphRuleOnRecordingResponse)(nil)
+	}
+	r := new(PreviewFlowgraphRuleOnRecordingResponse)
+	r.BaseRevision = m.BaseRevision
+	r.CandidateRevisionId = m.CandidateRevisionId
+	r.RecordingKey = m.RecordingKey
+	r.Permitted = m.Permitted
+	r.RetainedRevision = m.RetainedRevision
+	r.RollbackSeqno = m.RollbackSeqno
+	r.OutputsDispatched = m.OutputsDispatched
+	r.RejectionReasons = protobuf_go_lite.CloneSlice(m.RejectionReasons)
+	r.OldActions = protobuf_go_lite.CloneVTSlice(m.OldActions)
+	r.NewActions = protobuf_go_lite.CloneVTSlice(m.NewActions)
+	r.Diffs = protobuf_go_lite.CloneVTSlice(m.Diffs)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -7116,6 +8457,9 @@ func (this *FlowgraphRunSummary) EqualVT(that *FlowgraphRunSummary) bool {
 	if !protobuf_go_lite.IsEqualVT(this.Pause, that.Pause) {
 		return false
 	}
+	if this.SelectedPreparedRevisionId != that.SelectedPreparedRevisionId {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -7656,6 +9000,12 @@ func (this *PreviewFlowgraphRunResumeRequest) EqualVT(that *PreviewFlowgraphRunR
 	if !protobuf_go_lite.EqualMap(this.CaptureDecisions, that.CaptureDecisions) {
 		return false
 	}
+	if this.TargetRevision != that.TargetRevision {
+		return false
+	}
+	if this.PreparedRevisionId != that.PreparedRevisionId {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -7688,6 +9038,12 @@ func (this *PreviewFlowgraphRunResumeResponse) EqualVT(that *PreviewFlowgraphRun
 	if !protobuf_go_lite.IsEqualVT(this.Pause, that.Pause) {
 		return false
 	}
+	if this.PreparedRevisionId != that.PreparedRevisionId {
+		return false
+	}
+	if this.ActiveRevision != that.ActiveRevision {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -7715,6 +9071,15 @@ func (this *ResumeFlowgraphRunRequest) EqualVT(that *ResumeFlowgraphRunRequest) 
 		return false
 	}
 	if !protobuf_go_lite.EqualMap(this.CaptureDecisions, that.CaptureDecisions) {
+		return false
+	}
+	if this.TargetRevision != that.TargetRevision {
+		return false
+	}
+	if this.PreparedRevisionId != that.PreparedRevisionId {
+		return false
+	}
+	if this.SelectionId != that.SelectionId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -7823,11 +9188,46 @@ func (this *FlowgraphRun) EqualVT(that *FlowgraphRun) bool {
 	if !protobuf_go_lite.EqualMap(this.StaleNodes, that.StaleNodes) {
 		return false
 	}
+	if this.SelectedPreparedRevisionId != that.SelectedPreparedRevisionId {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTMapImplicit(this.AcceptedSelections, that.AcceptedSelections, func() *FlowgraphAcceptedSelection { return &FlowgraphAcceptedSelection{} }) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *FlowgraphRun) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphRun)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphAcceptedSelection) EqualVT(that *FlowgraphAcceptedSelection) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SelectionId != that.SelectionId {
+		return false
+	}
+	if this.TargetRevision != that.TargetRevision {
+		return false
+	}
+	if this.PreparedRevisionId != that.PreparedRevisionId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.AcceptedAt, that.AcceptedAt) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphAcceptedSelection) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphAcceptedSelection)
 	if !ok {
 		return false
 	}
@@ -8202,6 +9602,402 @@ func (this *FlowgraphVisits) EqualVT(that *FlowgraphVisits) bool {
 
 func (this *FlowgraphVisits) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphVisits)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphPreparedRevision) EqualVT(that *FlowgraphPreparedRevision) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PreparedId != that.PreparedId {
+		return false
+	}
+	if this.FlowgraphKey != that.FlowgraphKey {
+		return false
+	}
+	if this.BaseRevision != that.BaseRevision {
+		return false
+	}
+	if this.CallerId != that.CallerId {
+		return false
+	}
+	if this.Summary != that.Summary {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.State, that.State) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTMapImplicit(this.Placements, that.Placements, func() *FlowgraphPlacements { return &FlowgraphPlacements{} }) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.CreatedAt, that.CreatedAt) {
+		return false
+	}
+	if this.Withdrawn != that.Withdrawn {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.WithdrawnAt, that.WithdrawnAt) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphPreparedRevision) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphPreparedRevision)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PrepareFlowgraphRevisionRequest) EqualVT(that *PrepareFlowgraphRevisionRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PreparedId != that.PreparedId {
+		return false
+	}
+	if this.CallerId != that.CallerId {
+		return false
+	}
+	if this.Summary != that.Summary {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Edit, that.Edit) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PrepareFlowgraphRevisionRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PrepareFlowgraphRevisionRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PrepareFlowgraphRevisionResponse) EqualVT(that *PrepareFlowgraphRevisionResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Revision, that.Revision) {
+		return false
+	}
+	if this.Stale != that.Stale {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Current, that.Current) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PrepareFlowgraphRevisionResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PrepareFlowgraphRevisionResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ListFlowgraphPreparedRevisionsRequest) EqualVT(that *ListFlowgraphPreparedRevisionsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.IncludeWithdrawn != that.IncludeWithdrawn {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ListFlowgraphPreparedRevisionsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ListFlowgraphPreparedRevisionsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ListFlowgraphPreparedRevisionsResponse) EqualVT(that *ListFlowgraphPreparedRevisionsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Revisions, that.Revisions, func() *FlowgraphPreparedRevision { return &FlowgraphPreparedRevision{} }) {
+		return false
+	}
+	if this.ActiveRevision != that.ActiveRevision {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ListFlowgraphPreparedRevisionsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ListFlowgraphPreparedRevisionsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WithdrawFlowgraphPreparedRevisionRequest) EqualVT(that *WithdrawFlowgraphPreparedRevisionRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PreparedId != that.PreparedId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WithdrawFlowgraphPreparedRevisionRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WithdrawFlowgraphPreparedRevisionRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WithdrawFlowgraphPreparedRevisionResponse) EqualVT(that *WithdrawFlowgraphPreparedRevisionResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Revision, that.Revision) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WithdrawFlowgraphPreparedRevisionResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WithdrawFlowgraphPreparedRevisionResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphRecordingEvent) EqualVT(that *FlowgraphRecordingEvent) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.EventId != that.EventId {
+		return false
+	}
+	if this.RecordedAtUnixMs != that.RecordedAtUnixMs {
+		return false
+	}
+	if this.SourceNode != that.SourceNode {
+		return false
+	}
+	if this.SourcePort != that.SourcePort {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Payload, that.Payload) {
+		return false
+	}
+	if this.ExpectedBytes != that.ExpectedBytes {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.Attributes, that.Attributes) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphRecordingEvent) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphRecordingEvent)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphRuleAction) EqualVT(that *FlowgraphRuleAction) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.EventId != that.EventId {
+		return false
+	}
+	if this.RecordedAtUnixMs != that.RecordedAtUnixMs {
+		return false
+	}
+	if this.NodeId != that.NodeId {
+		return false
+	}
+	if this.OutputPort != that.OutputPort {
+		return false
+	}
+	if this.TargetOutput != that.TargetOutput {
+		return false
+	}
+	if this.ActionKind != that.ActionKind {
+		return false
+	}
+	if this.Status != that.Status {
+		return false
+	}
+	if this.Detail != that.Detail {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Payload, that.Payload) {
+		return false
+	}
+	if this.Sent != that.Sent {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphRuleAction) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphRuleAction)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphRuleActionDiff) EqualVT(that *FlowgraphRuleActionDiff) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.EventId != that.EventId {
+		return false
+	}
+	if this.RecordedAtUnixMs != that.RecordedAtUnixMs {
+		return false
+	}
+	if this.EventKind != that.EventKind {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.OldActions, that.OldActions, func() *FlowgraphRuleAction { return &FlowgraphRuleAction{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.NewActions, that.NewActions, func() *FlowgraphRuleAction { return &FlowgraphRuleAction{} }) {
+		return false
+	}
+	if this.Changed != that.Changed {
+		return false
+	}
+	if this.SafetyViolation != that.SafetyViolation {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphRuleActionDiff) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphRuleActionDiff)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PreviewFlowgraphRuleOnRecordingRequest) EqualVT(that *PreviewFlowgraphRuleOnRecordingRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.CandidateEdit, that.CandidateEdit) {
+		return false
+	}
+	if this.CandidateRevisionId != that.CandidateRevisionId {
+		return false
+	}
+	if this.RecordingKey != that.RecordingKey {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Events, that.Events, func() *FlowgraphRecordingEvent { return &FlowgraphRecordingEvent{} }) {
+		return false
+	}
+	if this.RequirePortCompatibility != that.RequirePortCompatibility {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PreviewFlowgraphRuleOnRecordingRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PreviewFlowgraphRuleOnRecordingRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PreviewFlowgraphRuleOnRecordingResponse) EqualVT(that *PreviewFlowgraphRuleOnRecordingResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.BaseRevision != that.BaseRevision {
+		return false
+	}
+	if this.CandidateRevisionId != that.CandidateRevisionId {
+		return false
+	}
+	if this.RecordingKey != that.RecordingKey {
+		return false
+	}
+	if this.Permitted != that.Permitted {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RejectionReasons, that.RejectionReasons) {
+		return false
+	}
+	if this.RetainedRevision != that.RetainedRevision {
+		return false
+	}
+	if this.RollbackSeqno != that.RollbackSeqno {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.OldActions, that.OldActions, func() *FlowgraphRuleAction { return &FlowgraphRuleAction{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.NewActions, that.NewActions, func() *FlowgraphRuleAction { return &FlowgraphRuleAction{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Diffs, that.Diffs, func() *FlowgraphRuleActionDiff { return &FlowgraphRuleActionDiff{} }) {
+		return false
+	}
+	if this.OutputsDispatched != that.OutputsDispatched {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PreviewFlowgraphRuleOnRecordingResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PreviewFlowgraphRuleOnRecordingResponse)
 	if !ok {
 		return false
 	}
@@ -8645,6 +10441,86 @@ func (x *FlowgraphRunState) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the FlowgraphRunState from JSON.
 func (x *FlowgraphRunState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRecordingEventKind to JSON.
+func (x FlowgraphRecordingEventKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphRecordingEventKind_name)
+}
+
+// MarshalText marshals the FlowgraphRecordingEventKind to text.
+func (x FlowgraphRecordingEventKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphRecordingEventKind_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphRecordingEventKind to JSON.
+func (x FlowgraphRecordingEventKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRecordingEventKind from JSON.
+func (x *FlowgraphRecordingEventKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphRecordingEventKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphRecordingEventKind enum: %v", err)
+		return
+	}
+	*x = FlowgraphRecordingEventKind(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphRecordingEventKind from text.
+func (x *FlowgraphRecordingEventKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphRecordingEventKind_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphRecordingEventKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRecordingEventKind from JSON.
+func (x *FlowgraphRecordingEventKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRuleActionStatus to JSON.
+func (x FlowgraphRuleActionStatus) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), FlowgraphRuleActionStatus_name)
+}
+
+// MarshalText marshals the FlowgraphRuleActionStatus to text.
+func (x FlowgraphRuleActionStatus) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), FlowgraphRuleActionStatus_name)), nil
+}
+
+// MarshalJSON marshals the FlowgraphRuleActionStatus to JSON.
+func (x FlowgraphRuleActionStatus) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRuleActionStatus from JSON.
+func (x *FlowgraphRuleActionStatus) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(FlowgraphRuleActionStatus_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read FlowgraphRuleActionStatus enum: %v", err)
+		return
+	}
+	*x = FlowgraphRuleActionStatus(v)
+}
+
+// UnmarshalText unmarshals the FlowgraphRuleActionStatus from text.
+func (x *FlowgraphRuleActionStatus) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), FlowgraphRuleActionStatus_value)
+	if err != nil {
+		return err
+	}
+	*x = FlowgraphRuleActionStatus(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRuleActionStatus from JSON.
+func (x *FlowgraphRuleActionStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -11857,6 +13733,11 @@ func (x *FlowgraphRunSummary) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("pause")
 		x.Pause.MarshalProtoJSON(s.WithField("pause"))
 	}
+	if x.SelectedPreparedRevisionId != "" || s.HasField("selectedPreparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("selectedPreparedRevisionId")
+		s.WriteString(x.SelectedPreparedRevisionId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -11922,6 +13803,9 @@ func (x *FlowgraphRunSummary) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Pause = &FlowgraphRunPause{}
 			x.Pause.UnmarshalProtoJSON(s.WithField("pause", true))
+		case "selected_prepared_revision_id", "selectedPreparedRevisionId":
+			s.AddField("selected_prepared_revision_id")
+			x.SelectedPreparedRevisionId = s.ReadString()
 		}
 	})
 }
@@ -13285,6 +15169,16 @@ func (x *PreviewFlowgraphRunResumeRequest) MarshalProtoJSON(s *json.MarshalState
 		}
 		s.WriteObjectEnd()
 	}
+	if x.TargetRevision != 0 || s.HasField("targetRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetRevision")
+		s.WriteUint64(x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" || s.HasField("preparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedRevisionId")
+		s.WriteString(x.PreparedRevisionId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -13339,6 +15233,12 @@ func (x *PreviewFlowgraphRunResumeRequest) UnmarshalProtoJSON(s *json.UnmarshalS
 				v.UnmarshalProtoJSON(s)
 				x.CaptureDecisions[key] = v
 			})
+		case "target_revision", "targetRevision":
+			s.AddField("target_revision")
+			x.TargetRevision = s.ReadUint64()
+		case "prepared_revision_id", "preparedRevisionId":
+			s.AddField("prepared_revision_id")
+			x.PreparedRevisionId = s.ReadString()
 		}
 	})
 }
@@ -13386,6 +15286,16 @@ func (x *PreviewFlowgraphRunResumeResponse) MarshalProtoJSON(s *json.MarshalStat
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("pause")
 		x.Pause.MarshalProtoJSON(s.WithField("pause"))
+	}
+	if x.PreparedRevisionId != "" || s.HasField("preparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedRevisionId")
+		s.WriteString(x.PreparedRevisionId)
+	}
+	if x.ActiveRevision != 0 || s.HasField("activeRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activeRevision")
+		s.WriteUint64(x.ActiveRevision)
 	}
 	s.WriteObjectEnd()
 }
@@ -13438,6 +15348,12 @@ func (x *PreviewFlowgraphRunResumeResponse) UnmarshalProtoJSON(s *json.Unmarshal
 			}
 			x.Pause = &FlowgraphRunPause{}
 			x.Pause.UnmarshalProtoJSON(s.WithField("pause", true))
+		case "prepared_revision_id", "preparedRevisionId":
+			s.AddField("prepared_revision_id")
+			x.PreparedRevisionId = s.ReadString()
+		case "active_revision", "activeRevision":
+			s.AddField("active_revision")
+			x.ActiveRevision = s.ReadUint64()
 		}
 	})
 }
@@ -13649,6 +15565,21 @@ func (x *ResumeFlowgraphRunRequest) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteObjectEnd()
 	}
+	if x.TargetRevision != 0 || s.HasField("targetRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetRevision")
+		s.WriteUint64(x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" || s.HasField("preparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedRevisionId")
+		s.WriteString(x.PreparedRevisionId)
+	}
+	if x.SelectionId != "" || s.HasField("selectionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("selectionId")
+		s.WriteString(x.SelectionId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -13703,6 +15634,15 @@ func (x *ResumeFlowgraphRunRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				v.UnmarshalProtoJSON(s)
 				x.CaptureDecisions[key] = v
 			})
+		case "target_revision", "targetRevision":
+			s.AddField("target_revision")
+			x.TargetRevision = s.ReadUint64()
+		case "prepared_revision_id", "preparedRevisionId":
+			s.AddField("prepared_revision_id")
+			x.PreparedRevisionId = s.ReadString()
+		case "selection_id", "selectionId":
+			s.AddField("selection_id")
+			x.SelectionId = s.ReadString()
 		}
 	})
 }
@@ -14058,6 +15998,60 @@ func (x *FlowgraphRun_StaleNodesEntry) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the FlowgraphRun_AcceptedSelectionsEntry message to JSON.
+func (x *FlowgraphRun_AcceptedSelectionsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != nil || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s.WithField("value"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphRun_AcceptedSelectionsEntry to JSON.
+func (x *FlowgraphRun_AcceptedSelectionsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRun_AcceptedSelectionsEntry message from JSON.
+func (x *FlowgraphRun_AcceptedSelectionsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			if s.ReadNil() {
+				x.Value = nil
+				return
+			}
+			x.Value = &FlowgraphAcceptedSelection{}
+			x.Value.UnmarshalProtoJSON(s.WithField("value", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRun_AcceptedSelectionsEntry from JSON.
+func (x *FlowgraphRun_AcceptedSelectionsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the FlowgraphRun message to JSON.
 func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -14249,6 +16243,24 @@ func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteElement)
 			s.WriteObjectStringField(k)
 			s.WriteString(v)
+		}
+		s.WriteObjectEnd()
+	}
+	if x.SelectedPreparedRevisionId != "" || s.HasField("selectedPreparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("selectedPreparedRevisionId")
+		s.WriteString(x.SelectedPreparedRevisionId)
+	}
+	if x.AcceptedSelections != nil || s.HasField("acceptedSelections") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("acceptedSelections")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.AcceptedSelections)) {
+			v := x.AcceptedSelections[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s.WithField("acceptedSelections"))
 		}
 		s.WriteObjectEnd()
 	}
@@ -14456,12 +16468,97 @@ func (x *FlowgraphRun) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			s.ReadStringMap(func(key string) {
 				x.StaleNodes[key] = s.ReadString()
 			})
+		case "selected_prepared_revision_id", "selectedPreparedRevisionId":
+			s.AddField("selected_prepared_revision_id")
+			x.SelectedPreparedRevisionId = s.ReadString()
+		case "accepted_selections", "acceptedSelections":
+			s.AddField("accepted_selections")
+			if s.ReadNil() {
+				x.AcceptedSelections = nil
+				return
+			}
+			x.AcceptedSelections = make(map[string]*FlowgraphAcceptedSelection)
+			s.ReadStringMap(func(key string) {
+				var v FlowgraphAcceptedSelection
+				v.UnmarshalProtoJSON(s)
+				x.AcceptedSelections[key] = &v
+			})
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the FlowgraphRun from JSON.
 func (x *FlowgraphRun) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphAcceptedSelection message to JSON.
+func (x *FlowgraphAcceptedSelection) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SelectionId != "" || s.HasField("selectionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("selectionId")
+		s.WriteString(x.SelectionId)
+	}
+	if x.TargetRevision != 0 || s.HasField("targetRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetRevision")
+		s.WriteUint64(x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" || s.HasField("preparedRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedRevisionId")
+		s.WriteString(x.PreparedRevisionId)
+	}
+	if x.AcceptedAt != nil || s.HasField("acceptedAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("acceptedAt")
+		x.AcceptedAt.MarshalProtoJSON(s.WithField("acceptedAt"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphAcceptedSelection to JSON.
+func (x *FlowgraphAcceptedSelection) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphAcceptedSelection message from JSON.
+func (x *FlowgraphAcceptedSelection) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "selection_id", "selectionId":
+			s.AddField("selection_id")
+			x.SelectionId = s.ReadString()
+		case "target_revision", "targetRevision":
+			s.AddField("target_revision")
+			x.TargetRevision = s.ReadUint64()
+		case "prepared_revision_id", "preparedRevisionId":
+			s.AddField("prepared_revision_id")
+			x.PreparedRevisionId = s.ReadString()
+		case "accepted_at", "acceptedAt":
+			if s.ReadNil() {
+				x.AcceptedAt = nil
+				return
+			}
+			x.AcceptedAt = &timestamppb.Timestamp{}
+			x.AcceptedAt.UnmarshalProtoJSON(s.WithField("accepted_at", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphAcceptedSelection from JSON.
+func (x *FlowgraphAcceptedSelection) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -15296,6 +17393,1245 @@ func (x *FlowgraphVisits) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the FlowgraphVisits from JSON.
 func (x *FlowgraphVisits) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphPreparedRevision_PlacementsEntry message to JSON.
+func (x *FlowgraphPreparedRevision_PlacementsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != nil || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s.WithField("value"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphPreparedRevision_PlacementsEntry to JSON.
+func (x *FlowgraphPreparedRevision_PlacementsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphPreparedRevision_PlacementsEntry message from JSON.
+func (x *FlowgraphPreparedRevision_PlacementsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			if s.ReadNil() {
+				x.Value = nil
+				return
+			}
+			x.Value = &FlowgraphPlacements{}
+			x.Value.UnmarshalProtoJSON(s.WithField("value", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphPreparedRevision_PlacementsEntry from JSON.
+func (x *FlowgraphPreparedRevision_PlacementsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphPreparedRevision message to JSON.
+func (x *FlowgraphPreparedRevision) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PreparedId != "" || s.HasField("preparedId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedId")
+		s.WriteString(x.PreparedId)
+	}
+	if x.FlowgraphKey != "" || s.HasField("flowgraphKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("flowgraphKey")
+		s.WriteString(x.FlowgraphKey)
+	}
+	if x.BaseRevision != 0 || s.HasField("baseRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseRevision")
+		s.WriteUint64(x.BaseRevision)
+	}
+	if x.CallerId != "" || s.HasField("callerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("callerId")
+		s.WriteString(x.CallerId)
+	}
+	if x.Summary != "" || s.HasField("summary") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("summary")
+		s.WriteString(x.Summary)
+	}
+	if x.State != nil || s.HasField("state") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("state")
+		x.State.MarshalProtoJSON(s.WithField("state"))
+	}
+	if x.Placements != nil || s.HasField("placements") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("placements")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Placements)) {
+			v := x.Placements[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s.WithField("placements"))
+		}
+		s.WriteObjectEnd()
+	}
+	if x.CreatedAt != nil || s.HasField("createdAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("createdAt")
+		x.CreatedAt.MarshalProtoJSON(s.WithField("createdAt"))
+	}
+	if x.Withdrawn || s.HasField("withdrawn") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("withdrawn")
+		s.WriteBool(x.Withdrawn)
+	}
+	if x.WithdrawnAt != nil || s.HasField("withdrawnAt") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("withdrawnAt")
+		x.WithdrawnAt.MarshalProtoJSON(s.WithField("withdrawnAt"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphPreparedRevision to JSON.
+func (x *FlowgraphPreparedRevision) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphPreparedRevision message from JSON.
+func (x *FlowgraphPreparedRevision) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "prepared_id", "preparedId":
+			s.AddField("prepared_id")
+			x.PreparedId = s.ReadString()
+		case "flowgraph_key", "flowgraphKey":
+			s.AddField("flowgraph_key")
+			x.FlowgraphKey = s.ReadString()
+		case "base_revision", "baseRevision":
+			s.AddField("base_revision")
+			x.BaseRevision = s.ReadUint64()
+		case "caller_id", "callerId":
+			s.AddField("caller_id")
+			x.CallerId = s.ReadString()
+		case "summary":
+			s.AddField("summary")
+			x.Summary = s.ReadString()
+		case "state":
+			if s.ReadNil() {
+				x.State = nil
+				return
+			}
+			x.State = &Flowgraph{}
+			x.State.UnmarshalProtoJSON(s.WithField("state", true))
+		case "placements":
+			s.AddField("placements")
+			if s.ReadNil() {
+				x.Placements = nil
+				return
+			}
+			x.Placements = make(map[string]*FlowgraphPlacements)
+			s.ReadStringMap(func(key string) {
+				var v FlowgraphPlacements
+				v.UnmarshalProtoJSON(s)
+				x.Placements[key] = &v
+			})
+		case "created_at", "createdAt":
+			if s.ReadNil() {
+				x.CreatedAt = nil
+				return
+			}
+			x.CreatedAt = &timestamppb.Timestamp{}
+			x.CreatedAt.UnmarshalProtoJSON(s.WithField("created_at", true))
+		case "withdrawn":
+			s.AddField("withdrawn")
+			x.Withdrawn = s.ReadBool()
+		case "withdrawn_at", "withdrawnAt":
+			if s.ReadNil() {
+				x.WithdrawnAt = nil
+				return
+			}
+			x.WithdrawnAt = &timestamppb.Timestamp{}
+			x.WithdrawnAt.UnmarshalProtoJSON(s.WithField("withdrawn_at", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphPreparedRevision from JSON.
+func (x *FlowgraphPreparedRevision) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PrepareFlowgraphRevisionRequest message to JSON.
+func (x *PrepareFlowgraphRevisionRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PreparedId != "" || s.HasField("preparedId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedId")
+		s.WriteString(x.PreparedId)
+	}
+	if x.CallerId != "" || s.HasField("callerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("callerId")
+		s.WriteString(x.CallerId)
+	}
+	if x.Summary != "" || s.HasField("summary") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("summary")
+		s.WriteString(x.Summary)
+	}
+	if x.Edit != nil || s.HasField("edit") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("edit")
+		x.Edit.MarshalProtoJSON(s.WithField("edit"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PrepareFlowgraphRevisionRequest to JSON.
+func (x *PrepareFlowgraphRevisionRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PrepareFlowgraphRevisionRequest message from JSON.
+func (x *PrepareFlowgraphRevisionRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "prepared_id", "preparedId":
+			s.AddField("prepared_id")
+			x.PreparedId = s.ReadString()
+		case "caller_id", "callerId":
+			s.AddField("caller_id")
+			x.CallerId = s.ReadString()
+		case "summary":
+			s.AddField("summary")
+			x.Summary = s.ReadString()
+		case "edit":
+			if s.ReadNil() {
+				x.Edit = nil
+				return
+			}
+			x.Edit = &UpdateFlowgraphRequest{}
+			x.Edit.UnmarshalProtoJSON(s.WithField("edit", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PrepareFlowgraphRevisionRequest from JSON.
+func (x *PrepareFlowgraphRevisionRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PrepareFlowgraphRevisionResponse message to JSON.
+func (x *PrepareFlowgraphRevisionResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Revision != nil || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		x.Revision.MarshalProtoJSON(s.WithField("revision"))
+	}
+	if x.Stale || s.HasField("stale") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("stale")
+		s.WriteBool(x.Stale)
+	}
+	if x.Current != nil || s.HasField("current") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("current")
+		x.Current.MarshalProtoJSON(s.WithField("current"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PrepareFlowgraphRevisionResponse to JSON.
+func (x *PrepareFlowgraphRevisionResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PrepareFlowgraphRevisionResponse message from JSON.
+func (x *PrepareFlowgraphRevisionResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			if s.ReadNil() {
+				x.Revision = nil
+				return
+			}
+			x.Revision = &FlowgraphPreparedRevision{}
+			x.Revision.UnmarshalProtoJSON(s.WithField("revision", true))
+		case "stale":
+			s.AddField("stale")
+			x.Stale = s.ReadBool()
+		case "current":
+			if s.ReadNil() {
+				x.Current = nil
+				return
+			}
+			x.Current = &FlowgraphSnapshot{}
+			x.Current.UnmarshalProtoJSON(s.WithField("current", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PrepareFlowgraphRevisionResponse from JSON.
+func (x *PrepareFlowgraphRevisionResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ListFlowgraphPreparedRevisionsRequest message to JSON.
+func (x *ListFlowgraphPreparedRevisionsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.IncludeWithdrawn || s.HasField("includeWithdrawn") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("includeWithdrawn")
+		s.WriteBool(x.IncludeWithdrawn)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ListFlowgraphPreparedRevisionsRequest to JSON.
+func (x *ListFlowgraphPreparedRevisionsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ListFlowgraphPreparedRevisionsRequest message from JSON.
+func (x *ListFlowgraphPreparedRevisionsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "include_withdrawn", "includeWithdrawn":
+			s.AddField("include_withdrawn")
+			x.IncludeWithdrawn = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ListFlowgraphPreparedRevisionsRequest from JSON.
+func (x *ListFlowgraphPreparedRevisionsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ListFlowgraphPreparedRevisionsResponse message to JSON.
+func (x *ListFlowgraphPreparedRevisionsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Revisions) > 0 || s.HasField("revisions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revisions")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Revisions {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("revisions"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.ActiveRevision != 0 || s.HasField("activeRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("activeRevision")
+		s.WriteUint64(x.ActiveRevision)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ListFlowgraphPreparedRevisionsResponse to JSON.
+func (x *ListFlowgraphPreparedRevisionsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ListFlowgraphPreparedRevisionsResponse message from JSON.
+func (x *ListFlowgraphPreparedRevisionsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revisions":
+			s.AddField("revisions")
+			if s.ReadNil() {
+				x.Revisions = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Revisions = append(x.Revisions, nil)
+					return
+				}
+				v := &FlowgraphPreparedRevision{}
+				v.UnmarshalProtoJSON(s.WithField("revisions", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Revisions = append(x.Revisions, v)
+			})
+		case "active_revision", "activeRevision":
+			s.AddField("active_revision")
+			x.ActiveRevision = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ListFlowgraphPreparedRevisionsResponse from JSON.
+func (x *ListFlowgraphPreparedRevisionsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WithdrawFlowgraphPreparedRevisionRequest message to JSON.
+func (x *WithdrawFlowgraphPreparedRevisionRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PreparedId != "" || s.HasField("preparedId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preparedId")
+		s.WriteString(x.PreparedId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WithdrawFlowgraphPreparedRevisionRequest to JSON.
+func (x *WithdrawFlowgraphPreparedRevisionRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WithdrawFlowgraphPreparedRevisionRequest message from JSON.
+func (x *WithdrawFlowgraphPreparedRevisionRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "prepared_id", "preparedId":
+			s.AddField("prepared_id")
+			x.PreparedId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WithdrawFlowgraphPreparedRevisionRequest from JSON.
+func (x *WithdrawFlowgraphPreparedRevisionRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WithdrawFlowgraphPreparedRevisionResponse message to JSON.
+func (x *WithdrawFlowgraphPreparedRevisionResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Revision != nil || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		x.Revision.MarshalProtoJSON(s.WithField("revision"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WithdrawFlowgraphPreparedRevisionResponse to JSON.
+func (x *WithdrawFlowgraphPreparedRevisionResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WithdrawFlowgraphPreparedRevisionResponse message from JSON.
+func (x *WithdrawFlowgraphPreparedRevisionResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			if s.ReadNil() {
+				x.Revision = nil
+				return
+			}
+			x.Revision = &FlowgraphPreparedRevision{}
+			x.Revision.UnmarshalProtoJSON(s.WithField("revision", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WithdrawFlowgraphPreparedRevisionResponse from JSON.
+func (x *WithdrawFlowgraphPreparedRevisionResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRecordingEvent_AttributesEntry message to JSON.
+func (x *FlowgraphRecordingEvent_AttributesEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != "" || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteString(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphRecordingEvent_AttributesEntry to JSON.
+func (x *FlowgraphRecordingEvent_AttributesEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRecordingEvent_AttributesEntry message from JSON.
+func (x *FlowgraphRecordingEvent_AttributesEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRecordingEvent_AttributesEntry from JSON.
+func (x *FlowgraphRecordingEvent_AttributesEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRecordingEvent message to JSON.
+func (x *FlowgraphRecordingEvent) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.EventId != "" || s.HasField("eventId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eventId")
+		s.WriteString(x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 || s.HasField("recordedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recordedAtUnixMs")
+		s.WriteInt64(x.RecordedAtUnixMs)
+	}
+	if x.SourceNode != "" || s.HasField("sourceNode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourceNode")
+		s.WriteString(x.SourceNode)
+	}
+	if x.SourcePort != "" || s.HasField("sourcePort") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourcePort")
+		s.WriteString(x.SourcePort)
+	}
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if len(x.Payload) > 0 || s.HasField("payload") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payload")
+		s.WriteBytes(x.Payload)
+	}
+	if x.ExpectedBytes != 0 || s.HasField("expectedBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedBytes")
+		s.WriteUint64(x.ExpectedBytes)
+	}
+	if x.Attributes != nil || s.HasField("attributes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("attributes")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Attributes)) {
+			v := x.Attributes[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			s.WriteString(v)
+		}
+		s.WriteObjectEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphRecordingEvent to JSON.
+func (x *FlowgraphRecordingEvent) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRecordingEvent message from JSON.
+func (x *FlowgraphRecordingEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "event_id", "eventId":
+			s.AddField("event_id")
+			x.EventId = s.ReadString()
+		case "recorded_at_unix_ms", "recordedAtUnixMs":
+			s.AddField("recorded_at_unix_ms")
+			x.RecordedAtUnixMs = s.ReadInt64()
+		case "source_node", "sourceNode":
+			s.AddField("source_node")
+			x.SourceNode = s.ReadString()
+		case "source_port", "sourcePort":
+			s.AddField("source_port")
+			x.SourcePort = s.ReadString()
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "payload":
+			s.AddField("payload")
+			x.Payload = s.ReadBytes()
+		case "expected_bytes", "expectedBytes":
+			s.AddField("expected_bytes")
+			x.ExpectedBytes = s.ReadUint64()
+		case "attributes":
+			s.AddField("attributes")
+			if s.ReadNil() {
+				x.Attributes = nil
+				return
+			}
+			x.Attributes = make(map[string]string)
+			s.ReadStringMap(func(key string) {
+				x.Attributes[key] = s.ReadString()
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRecordingEvent from JSON.
+func (x *FlowgraphRecordingEvent) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRuleAction message to JSON.
+func (x *FlowgraphRuleAction) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.EventId != "" || s.HasField("eventId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eventId")
+		s.WriteString(x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 || s.HasField("recordedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recordedAtUnixMs")
+		s.WriteInt64(x.RecordedAtUnixMs)
+	}
+	if x.NodeId != "" || s.HasField("nodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nodeId")
+		s.WriteString(x.NodeId)
+	}
+	if x.OutputPort != "" || s.HasField("outputPort") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputPort")
+		s.WriteString(x.OutputPort)
+	}
+	if x.TargetOutput != "" || s.HasField("targetOutput") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetOutput")
+		s.WriteString(x.TargetOutput)
+	}
+	if x.ActionKind != "" || s.HasField("actionKind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("actionKind")
+		s.WriteString(x.ActionKind)
+	}
+	if x.Status != 0 || s.HasField("status") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("status")
+		x.Status.MarshalProtoJSON(s)
+	}
+	if x.Detail != "" || s.HasField("detail") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("detail")
+		s.WriteString(x.Detail)
+	}
+	if len(x.Payload) > 0 || s.HasField("payload") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payload")
+		s.WriteBytes(x.Payload)
+	}
+	if x.Sent || s.HasField("sent") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sent")
+		s.WriteBool(x.Sent)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphRuleAction to JSON.
+func (x *FlowgraphRuleAction) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRuleAction message from JSON.
+func (x *FlowgraphRuleAction) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "event_id", "eventId":
+			s.AddField("event_id")
+			x.EventId = s.ReadString()
+		case "recorded_at_unix_ms", "recordedAtUnixMs":
+			s.AddField("recorded_at_unix_ms")
+			x.RecordedAtUnixMs = s.ReadInt64()
+		case "node_id", "nodeId":
+			s.AddField("node_id")
+			x.NodeId = s.ReadString()
+		case "output_port", "outputPort":
+			s.AddField("output_port")
+			x.OutputPort = s.ReadString()
+		case "target_output", "targetOutput":
+			s.AddField("target_output")
+			x.TargetOutput = s.ReadString()
+		case "action_kind", "actionKind":
+			s.AddField("action_kind")
+			x.ActionKind = s.ReadString()
+		case "status":
+			s.AddField("status")
+			x.Status.UnmarshalProtoJSON(s)
+		case "detail":
+			s.AddField("detail")
+			x.Detail = s.ReadString()
+		case "payload":
+			s.AddField("payload")
+			x.Payload = s.ReadBytes()
+		case "sent":
+			s.AddField("sent")
+			x.Sent = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRuleAction from JSON.
+func (x *FlowgraphRuleAction) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphRuleActionDiff message to JSON.
+func (x *FlowgraphRuleActionDiff) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.EventId != "" || s.HasField("eventId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eventId")
+		s.WriteString(x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 || s.HasField("recordedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recordedAtUnixMs")
+		s.WriteInt64(x.RecordedAtUnixMs)
+	}
+	if x.EventKind != 0 || s.HasField("eventKind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("eventKind")
+		x.EventKind.MarshalProtoJSON(s)
+	}
+	if len(x.OldActions) > 0 || s.HasField("oldActions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("oldActions")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.OldActions {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("oldActions"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.NewActions) > 0 || s.HasField("newActions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("newActions")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.NewActions {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("newActions"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.Changed || s.HasField("changed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changed")
+		s.WriteBool(x.Changed)
+	}
+	if x.SafetyViolation != "" || s.HasField("safetyViolation") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("safetyViolation")
+		s.WriteString(x.SafetyViolation)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphRuleActionDiff to JSON.
+func (x *FlowgraphRuleActionDiff) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphRuleActionDiff message from JSON.
+func (x *FlowgraphRuleActionDiff) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "event_id", "eventId":
+			s.AddField("event_id")
+			x.EventId = s.ReadString()
+		case "recorded_at_unix_ms", "recordedAtUnixMs":
+			s.AddField("recorded_at_unix_ms")
+			x.RecordedAtUnixMs = s.ReadInt64()
+		case "event_kind", "eventKind":
+			s.AddField("event_kind")
+			x.EventKind.UnmarshalProtoJSON(s)
+		case "old_actions", "oldActions":
+			s.AddField("old_actions")
+			if s.ReadNil() {
+				x.OldActions = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.OldActions = append(x.OldActions, nil)
+					return
+				}
+				v := &FlowgraphRuleAction{}
+				v.UnmarshalProtoJSON(s.WithField("old_actions", false))
+				if s.Err() != nil {
+					return
+				}
+				x.OldActions = append(x.OldActions, v)
+			})
+		case "new_actions", "newActions":
+			s.AddField("new_actions")
+			if s.ReadNil() {
+				x.NewActions = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.NewActions = append(x.NewActions, nil)
+					return
+				}
+				v := &FlowgraphRuleAction{}
+				v.UnmarshalProtoJSON(s.WithField("new_actions", false))
+				if s.Err() != nil {
+					return
+				}
+				x.NewActions = append(x.NewActions, v)
+			})
+		case "changed":
+			s.AddField("changed")
+			x.Changed = s.ReadBool()
+		case "safety_violation", "safetyViolation":
+			s.AddField("safety_violation")
+			x.SafetyViolation = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphRuleActionDiff from JSON.
+func (x *FlowgraphRuleActionDiff) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRuleOnRecordingRequest message to JSON.
+func (x *PreviewFlowgraphRuleOnRecordingRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.CandidateEdit != nil || s.HasField("candidateEdit") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("candidateEdit")
+		x.CandidateEdit.MarshalProtoJSON(s.WithField("candidateEdit"))
+	}
+	if x.CandidateRevisionId != "" || s.HasField("candidateRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("candidateRevisionId")
+		s.WriteString(x.CandidateRevisionId)
+	}
+	if x.RecordingKey != "" || s.HasField("recordingKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recordingKey")
+		s.WriteString(x.RecordingKey)
+	}
+	if len(x.Events) > 0 || s.HasField("events") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("events")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Events {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("events"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.RequirePortCompatibility || s.HasField("requirePortCompatibility") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requirePortCompatibility")
+		s.WriteBool(x.RequirePortCompatibility)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRuleOnRecordingRequest to JSON.
+func (x *PreviewFlowgraphRuleOnRecordingRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRuleOnRecordingRequest message from JSON.
+func (x *PreviewFlowgraphRuleOnRecordingRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "candidate_edit", "candidateEdit":
+			if s.ReadNil() {
+				x.CandidateEdit = nil
+				return
+			}
+			x.CandidateEdit = &UpdateFlowgraphRequest{}
+			x.CandidateEdit.UnmarshalProtoJSON(s.WithField("candidate_edit", true))
+		case "candidate_revision_id", "candidateRevisionId":
+			s.AddField("candidate_revision_id")
+			x.CandidateRevisionId = s.ReadString()
+		case "recording_key", "recordingKey":
+			s.AddField("recording_key")
+			x.RecordingKey = s.ReadString()
+		case "events":
+			s.AddField("events")
+			if s.ReadNil() {
+				x.Events = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Events = append(x.Events, nil)
+					return
+				}
+				v := &FlowgraphRecordingEvent{}
+				v.UnmarshalProtoJSON(s.WithField("events", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Events = append(x.Events, v)
+			})
+		case "require_port_compatibility", "requirePortCompatibility":
+			s.AddField("require_port_compatibility")
+			x.RequirePortCompatibility = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRuleOnRecordingRequest from JSON.
+func (x *PreviewFlowgraphRuleOnRecordingRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreviewFlowgraphRuleOnRecordingResponse message to JSON.
+func (x *PreviewFlowgraphRuleOnRecordingResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.BaseRevision != 0 || s.HasField("baseRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseRevision")
+		s.WriteUint64(x.BaseRevision)
+	}
+	if x.CandidateRevisionId != "" || s.HasField("candidateRevisionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("candidateRevisionId")
+		s.WriteString(x.CandidateRevisionId)
+	}
+	if x.RecordingKey != "" || s.HasField("recordingKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("recordingKey")
+		s.WriteString(x.RecordingKey)
+	}
+	if x.Permitted || s.HasField("permitted") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("permitted")
+		s.WriteBool(x.Permitted)
+	}
+	if len(x.RejectionReasons) > 0 || s.HasField("rejectionReasons") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rejectionReasons")
+		s.WriteStringArray(x.RejectionReasons)
+	}
+	if x.RetainedRevision != 0 || s.HasField("retainedRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("retainedRevision")
+		s.WriteUint64(x.RetainedRevision)
+	}
+	if x.RollbackSeqno != 0 || s.HasField("rollbackSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rollbackSeqno")
+		s.WriteUint64(x.RollbackSeqno)
+	}
+	if len(x.OldActions) > 0 || s.HasField("oldActions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("oldActions")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.OldActions {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("oldActions"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.NewActions) > 0 || s.HasField("newActions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("newActions")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.NewActions {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("newActions"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.Diffs) > 0 || s.HasField("diffs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("diffs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Diffs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("diffs"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.OutputsDispatched != 0 || s.HasField("outputsDispatched") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputsDispatched")
+		s.WriteUint32(x.OutputsDispatched)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreviewFlowgraphRuleOnRecordingResponse to JSON.
+func (x *PreviewFlowgraphRuleOnRecordingResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreviewFlowgraphRuleOnRecordingResponse message from JSON.
+func (x *PreviewFlowgraphRuleOnRecordingResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "base_revision", "baseRevision":
+			s.AddField("base_revision")
+			x.BaseRevision = s.ReadUint64()
+		case "candidate_revision_id", "candidateRevisionId":
+			s.AddField("candidate_revision_id")
+			x.CandidateRevisionId = s.ReadString()
+		case "recording_key", "recordingKey":
+			s.AddField("recording_key")
+			x.RecordingKey = s.ReadString()
+		case "permitted":
+			s.AddField("permitted")
+			x.Permitted = s.ReadBool()
+		case "rejection_reasons", "rejectionReasons":
+			s.AddField("rejection_reasons")
+			if s.ReadNil() {
+				x.RejectionReasons = nil
+				return
+			}
+			x.RejectionReasons = s.ReadStringArray()
+		case "retained_revision", "retainedRevision":
+			s.AddField("retained_revision")
+			x.RetainedRevision = s.ReadUint64()
+		case "rollback_seqno", "rollbackSeqno":
+			s.AddField("rollback_seqno")
+			x.RollbackSeqno = s.ReadUint64()
+		case "old_actions", "oldActions":
+			s.AddField("old_actions")
+			if s.ReadNil() {
+				x.OldActions = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.OldActions = append(x.OldActions, nil)
+					return
+				}
+				v := &FlowgraphRuleAction{}
+				v.UnmarshalProtoJSON(s.WithField("old_actions", false))
+				if s.Err() != nil {
+					return
+				}
+				x.OldActions = append(x.OldActions, v)
+			})
+		case "new_actions", "newActions":
+			s.AddField("new_actions")
+			if s.ReadNil() {
+				x.NewActions = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.NewActions = append(x.NewActions, nil)
+					return
+				}
+				v := &FlowgraphRuleAction{}
+				v.UnmarshalProtoJSON(s.WithField("new_actions", false))
+				if s.Err() != nil {
+					return
+				}
+				x.NewActions = append(x.NewActions, v)
+			})
+		case "diffs":
+			s.AddField("diffs")
+			if s.ReadNil() {
+				x.Diffs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Diffs = append(x.Diffs, nil)
+					return
+				}
+				v := &FlowgraphRuleActionDiff{}
+				v.UnmarshalProtoJSON(s.WithField("diffs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Diffs = append(x.Diffs, v)
+			})
+		case "outputs_dispatched", "outputsDispatched":
+			s.AddField("outputs_dispatched")
+			x.OutputsDispatched = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreviewFlowgraphRuleOnRecordingResponse from JSON.
+func (x *PreviewFlowgraphRuleOnRecordingResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -17417,6 +20753,11 @@ func (m *FlowgraphRunSummary) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SelectedPreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SelectedPreparedRevisionId)
+		i--
+		dAtA[i] = 0x6a
+	}
 	if m.Pause != nil {
 		size, err := m.Pause.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -18479,6 +21820,16 @@ func (m *PreviewFlowgraphRunResumeRequest) MarshalToSizedBufferVT(dAtA []byte) (
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedRevisionId)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.TargetRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TargetRevision))
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.CaptureDecisions) > 0 {
 		for k := range m.CaptureDecisions {
 			v := m.CaptureDecisions[k]
@@ -18561,6 +21912,16 @@ func (m *PreviewFlowgraphRunResumeResponse) MarshalToSizedBufferVT(dAtA []byte) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ActiveRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActiveRevision))
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.PreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedRevisionId)
+		i--
+		dAtA[i] = 0x32
+	}
 	if m.Pause != nil {
 		size, err := m.Pause.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -18629,6 +21990,21 @@ func (m *ResumeFlowgraphRunRequest) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SelectionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SelectionId)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.PreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedRevisionId)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.TargetRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TargetRevision))
+		i--
+		dAtA[i] = 0x28
 	}
 	if len(m.CaptureDecisions) > 0 {
 		for k := range m.CaptureDecisions {
@@ -18743,6 +22119,35 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.AcceptedSelections) > 0 {
+		for k := range m.AcceptedSelections {
+			v := m.AcceptedSelections[k]
+			baseI := i
+			size, err := v.MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x1
+			i--
+			dAtA[i] = 0xd2
+		}
+	}
+	if len(m.SelectedPreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SelectedPreparedRevisionId)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xca
 	}
 	if len(m.StaleNodes) > 0 {
 		for k := range m.StaleNodes {
@@ -19005,6 +22410,63 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.FlowgraphKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphAcceptedSelection) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphAcceptedSelection) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphAcceptedSelection) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.AcceptedAt != nil {
+		size, err := m.AcceptedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.PreparedRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedRevisionId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.TargetRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TargetRevision))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.SelectionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SelectionId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -19678,6 +23140,826 @@ func (m *FlowgraphVisits) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if m.Count != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Count))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphPreparedRevision) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphPreparedRevision) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphPreparedRevision) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.WithdrawnAt != nil {
+		size, err := m.WithdrawnAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	}
+	if m.Withdrawn {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Withdrawn)
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.CreatedAt != nil {
+		size, err := m.CreatedAt.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.Placements) > 0 {
+		for k := range m.Placements {
+			v := m.Placements[k]
+			baseI := i
+			size, err := v.MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
+	if m.State != nil {
+		size, err := m.State.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Summary) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Summary)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.CallerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CallerId)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.BaseRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BaseRevision))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.FlowgraphKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.PreparedId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PrepareFlowgraphRevisionRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PrepareFlowgraphRevisionRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PrepareFlowgraphRevisionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Edit != nil {
+		size, err := m.Edit.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Summary) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Summary)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.CallerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CallerId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.PreparedId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PrepareFlowgraphRevisionResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PrepareFlowgraphRevisionResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PrepareFlowgraphRevisionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Current != nil {
+		size, err := m.Current.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Stale {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Stale)
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Revision != nil {
+		size, err := m.Revision.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.IncludeWithdrawn {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.IncludeWithdrawn)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ActiveRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ActiveRevision))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Revisions) > 0 {
+		for iNdEx := len(m.Revisions) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Revisions[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.PreparedId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PreparedId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Revision != nil {
+		size, err := m.Revision.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphRecordingEvent) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphRecordingEvent) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphRecordingEvent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Attributes) > 0 {
+		for k := range m.Attributes {
+			v := m.Attributes[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeString(dAtA, i, v)
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x4a
+		}
+	}
+	if m.ExpectedBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ExpectedBytes))
+		i--
+		dAtA[i] = 0x40
+	}
+	if len(m.Payload) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Payload)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x30
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.SourcePort) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SourcePort)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.SourceNode) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SourceNode)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.RecordedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RecordedAtUnixMs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.EventId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.EventId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphRuleAction) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphRuleAction) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphRuleAction) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Sent {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Sent)
+		i--
+		dAtA[i] = 0x50
+	}
+	if len(m.Payload) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Payload)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if len(m.Detail) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Detail)
+		i--
+		dAtA[i] = 0x42
+	}
+	if m.Status != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Status))
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.ActionKind) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ActionKind)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.TargetOutput) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TargetOutput)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.OutputPort) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.OutputPort)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.NodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.NodeId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.RecordedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RecordedAtUnixMs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.EventId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.EventId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphRuleActionDiff) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphRuleActionDiff) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphRuleActionDiff) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SafetyViolation) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SafetyViolation)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.Changed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Changed)
+		i--
+		dAtA[i] = 0x30
+	}
+	if len(m.NewActions) > 0 {
+		for iNdEx := len(m.NewActions) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.NewActions[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
+	if len(m.OldActions) > 0 {
+		for iNdEx := len(m.OldActions) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.OldActions[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if m.EventKind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EventKind))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.RecordedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RecordedAtUnixMs))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.EventId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.EventId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.RequirePortCompatibility {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequirePortCompatibility)
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.Events) > 0 {
+		for iNdEx := len(m.Events) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Events[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if len(m.RecordingKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RecordingKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.CandidateRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CandidateRevisionId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.CandidateEdit != nil {
+		size, err := m.CandidateEdit.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.OutputsDispatched != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.OutputsDispatched))
+		i--
+		dAtA[i] = 0x58
+	}
+	if len(m.Diffs) > 0 {
+		for iNdEx := len(m.Diffs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Diffs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x52
+		}
+	}
+	if len(m.NewActions) > 0 {
+		for iNdEx := len(m.NewActions) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.NewActions[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x4a
+		}
+	}
+	if len(m.OldActions) > 0 {
+		for iNdEx := len(m.OldActions) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.OldActions[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x42
+		}
+	}
+	if m.RollbackSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RollbackSeqno))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.RetainedRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetainedRevision))
+		i--
+		dAtA[i] = 0x30
+	}
+	if len(m.RejectionReasons) > 0 {
+		for iNdEx := len(m.RejectionReasons) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RejectionReasons[iNdEx])
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
+	if m.Permitted {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Permitted)
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.RecordingKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RecordingKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.CandidateRevisionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CandidateRevisionId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.BaseRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BaseRevision))
 		i--
 		dAtA[i] = 0x8
 	}
@@ -20418,6 +24700,7 @@ func (m *FlowgraphRunSummary) SizeVT() (n int) {
 		l = m.Pause.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SelectedPreparedRevisionId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -20749,6 +25032,8 @@ func (m *PreviewFlowgraphRunResumeRequest) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedRevisionId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -20770,6 +25055,8 @@ func (m *PreviewFlowgraphRunResumeResponse) SizeVT() (n int) {
 		l = m.Pause.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedRevisionId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ActiveRevision)
 	n += len(m.unknownFields)
 	return n
 }
@@ -20799,6 +25086,9 @@ func (m *ResumeFlowgraphRunRequest) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedRevisionId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SelectionId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -20912,6 +25202,34 @@ func (m *FlowgraphRun) SizeVT() (n int) {
 		_ = v
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeStringValue(1, v)
 		n += protobuf_go_lite.SizeMessage(2, mapEntrySize)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.SelectedPreparedRevisionId)
+	for k, v := range m.AcceptedSelections {
+		_ = k
+		_ = v
+		l = 0
+		if v != nil {
+			l = v.SizeVT()
+		}
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
+		n += protobuf_go_lite.SizeMessage(2, mapEntrySize)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphAcceptedSelection) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SelectionId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TargetRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedRevisionId)
+	if m.AcceptedAt != nil {
+		l = m.AcceptedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
 	return n
@@ -21122,6 +25440,249 @@ func (m *FlowgraphVisits) SizeVT() (n int) {
 	return n
 }
 
+func (m *FlowgraphPreparedRevision) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FlowgraphKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BaseRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CallerId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Summary)
+	if m.State != nil {
+		l = m.State.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for k, v := range m.Placements {
+		_ = k
+		_ = v
+		l = 0
+		if v != nil {
+			l = v.SizeVT()
+		}
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	if m.CreatedAt != nil {
+		l = m.CreatedAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Withdrawn)
+	if m.WithdrawnAt != nil {
+		l = m.WithdrawnAt.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PrepareFlowgraphRevisionRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CallerId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Summary)
+	if m.Edit != nil {
+		l = m.Edit.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PrepareFlowgraphRevisionResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Revision != nil {
+		l = m.Revision.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Stale)
+	if m.Current != nil {
+		l = m.Current.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.IncludeWithdrawn)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Revisions {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ActiveRevision)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PreparedId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Revision != nil {
+		l = m.Revision.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphRecordingEvent) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EventId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RecordedAtUnixMs)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceNode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourcePort)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Payload)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ExpectedBytes)
+	for k, v := range m.Attributes {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeStringValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphRuleAction) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EventId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RecordedAtUnixMs)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.NodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.OutputPort)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TargetOutput)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ActionKind)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Status)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Detail)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Payload)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Sent)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphRuleActionDiff) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EventId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RecordedAtUnixMs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.EventKind)
+	for _, e := range m.OldActions {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.NewActions {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Changed)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SafetyViolation)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.CandidateEdit != nil {
+		l = m.CandidateEdit.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CandidateRevisionId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RecordingKey)
+	for _, e := range m.Events {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequirePortCompatibility)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BaseRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CandidateRevisionId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RecordingKey)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Permitted)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RejectionReasons)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetainedRevision)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RollbackSeqno)
+	for _, e := range m.OldActions {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.NewActions {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.Diffs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.OutputsDispatched)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x FlowgraphPortDirection) MarshalProtoText() string {
 	return x.String()
 }
@@ -21163,6 +25724,14 @@ func (x FlowgraphResumeStepAction) MarshalProtoText() string {
 }
 
 func (x FlowgraphRunState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphRecordingEventKind) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x FlowgraphRuleActionStatus) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -22567,6 +27136,10 @@ func (x *FlowgraphRunSummary) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pause")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Pause)
 	}
+	if x.SelectedPreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "selected_prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SelectedPreparedRevisionId)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -23176,6 +27749,14 @@ func (x *PreviewFlowgraphRunResumeRequest) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
+	if x.TargetRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedRevisionId)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -23216,6 +27797,14 @@ func (x *PreviewFlowgraphRunResumeResponse) MarshalProtoText() string {
 	if x.Pause != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pause")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Pause)
+	}
+	if x.PreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedRevisionId)
+	}
+	if x.ActiveRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.ActiveRevision)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -23329,6 +27918,18 @@ func (x *ResumeFlowgraphRunRequest) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteStringer(&sb, FlowgraphCaptureDecision(v))
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if x.TargetRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedRevisionId)
+	}
+	if x.SelectionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "selection_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SelectionId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -23473,6 +28074,27 @@ func (x *FlowgraphRun_StaleNodesEntry) MarshalProtoText() string {
 }
 
 func (x *FlowgraphRun_StaleNodesEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphRun_AcceptedSelectionsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "AcceptedSelectionsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AcceptedSelectionsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphRun_AcceptedSelectionsEntry) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -23660,10 +28282,58 @@ func (x *FlowgraphRun) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
+	if x.SelectedPreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "selected_prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SelectedPreparedRevisionId)
+	}
+	if len(x.AcceptedSelections) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "accepted_selections")
+		for _, k := range slices.Sorted(maps.Keys(x.AcceptedSelections)) {
+			v := x.AcceptedSelections[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphAcceptedSelection{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *FlowgraphRun) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphAcceptedSelection) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphAcceptedSelection {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphAcceptedSelection")
+	if x.SelectionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "selection_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SelectionId)
+	}
+	if x.TargetRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.TargetRevision)
+	}
+	if x.PreparedRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedRevisionId)
+	}
+	if x.AcceptedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accepted_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.AcceptedAt)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphAcceptedSelection) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -24027,6 +28697,538 @@ func (x *FlowgraphVisits) MarshalProtoText() string {
 }
 
 func (x *FlowgraphVisits) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphPreparedRevision_PlacementsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "PlacementsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PlacementsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphPreparedRevision_PlacementsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphPreparedRevision) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphPreparedRevision {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphPreparedRevision")
+	if x.PreparedId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedId)
+	}
+	if x.FlowgraphKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "flowgraph_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FlowgraphKey)
+	}
+	if x.BaseRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.BaseRevision)
+	}
+	if x.CallerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "caller_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CallerId)
+	}
+	if x.Summary != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "summary")
+		protobuf_go_lite.TextWriteString(&sb, x.Summary)
+	}
+	if x.State != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "state")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.State)
+	}
+	if len(x.Placements) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "placements")
+		for _, k := range slices.Sorted(maps.Keys(x.Placements)) {
+			v := x.Placements[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphPlacements{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if x.CreatedAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "created_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CreatedAt)
+	}
+	if x.Withdrawn != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "withdrawn")
+		protobuf_go_lite.TextWriteBool(&sb, x.Withdrawn)
+	}
+	if x.WithdrawnAt != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "withdrawn_at")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.WithdrawnAt)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphPreparedRevision) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PrepareFlowgraphRevisionRequest) MarshalProtoText() string {
+	if x == nil {
+		return "PrepareFlowgraphRevisionRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PrepareFlowgraphRevisionRequest")
+	if x.PreparedId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedId)
+	}
+	if x.CallerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "caller_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CallerId)
+	}
+	if x.Summary != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "summary")
+		protobuf_go_lite.TextWriteString(&sb, x.Summary)
+	}
+	if x.Edit != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "edit")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Edit)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PrepareFlowgraphRevisionRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PrepareFlowgraphRevisionResponse) MarshalProtoText() string {
+	if x == nil {
+		return "PrepareFlowgraphRevisionResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PrepareFlowgraphRevisionResponse")
+	if x.Revision != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Revision)
+	}
+	if x.Stale != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stale")
+		protobuf_go_lite.TextWriteBool(&sb, x.Stale)
+	}
+	if x.Current != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "current")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Current)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PrepareFlowgraphRevisionResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ListFlowgraphPreparedRevisionsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ListFlowgraphPreparedRevisionsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ListFlowgraphPreparedRevisionsRequest")
+	if x.IncludeWithdrawn != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "include_withdrawn")
+		protobuf_go_lite.TextWriteBool(&sb, x.IncludeWithdrawn)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ListFlowgraphPreparedRevisionsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ListFlowgraphPreparedRevisionsResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ListFlowgraphPreparedRevisionsResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ListFlowgraphPreparedRevisionsResponse")
+	if len(x.Revisions) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "revisions")
+		for i, v := range x.Revisions {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphPreparedRevision{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ActiveRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.ActiveRevision)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ListFlowgraphPreparedRevisionsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WithdrawFlowgraphPreparedRevisionRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WithdrawFlowgraphPreparedRevisionRequest")
+	if x.PreparedId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "prepared_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PreparedId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionResponse) MarshalProtoText() string {
+	if x == nil {
+		return "WithdrawFlowgraphPreparedRevisionResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WithdrawFlowgraphPreparedRevisionResponse")
+	if x.Revision != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Revision)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WithdrawFlowgraphPreparedRevisionResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphRecordingEvent_AttributesEntry) MarshalProtoText() string {
+	if x == nil {
+		return "AttributesEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AttributesEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteString(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphRecordingEvent_AttributesEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphRecordingEvent) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphRecordingEvent {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphRecordingEvent")
+	if x.EventId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "event_id")
+		protobuf_go_lite.TextWriteString(&sb, x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recorded_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.RecordedAtUnixMs)
+	}
+	if x.SourceNode != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_node")
+		protobuf_go_lite.TextWriteString(&sb, x.SourceNode)
+	}
+	if x.SourcePort != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_port")
+		protobuf_go_lite.TextWriteString(&sb, x.SourcePort)
+	}
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphRecordingEventKind(x.Kind))
+	}
+	if len(x.Payload) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Payload)
+	}
+	if x.ExpectedBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.ExpectedBytes)
+	}
+	if len(x.Attributes) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "attributes")
+		for _, k := range slices.Sorted(maps.Keys(x.Attributes)) {
+			v := x.Attributes[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphRecordingEvent) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphRuleAction) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphRuleAction {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphRuleAction")
+	if x.EventId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "event_id")
+		protobuf_go_lite.TextWriteString(&sb, x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recorded_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.RecordedAtUnixMs)
+	}
+	if x.NodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.NodeId)
+	}
+	if x.OutputPort != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "output_port")
+		protobuf_go_lite.TextWriteString(&sb, x.OutputPort)
+	}
+	if x.TargetOutput != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_output")
+		protobuf_go_lite.TextWriteString(&sb, x.TargetOutput)
+	}
+	if x.ActionKind != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "action_kind")
+		protobuf_go_lite.TextWriteString(&sb, x.ActionKind)
+	}
+	if x.Status != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "status")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphRuleActionStatus(x.Status))
+	}
+	if x.Detail != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "detail")
+		protobuf_go_lite.TextWriteString(&sb, x.Detail)
+	}
+	if len(x.Payload) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Payload)
+	}
+	if x.Sent != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sent")
+		protobuf_go_lite.TextWriteBool(&sb, x.Sent)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphRuleAction) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphRuleActionDiff) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphRuleActionDiff {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphRuleActionDiff")
+	if x.EventId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "event_id")
+		protobuf_go_lite.TextWriteString(&sb, x.EventId)
+	}
+	if x.RecordedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recorded_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.RecordedAtUnixMs)
+	}
+	if x.EventKind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "event_kind")
+		protobuf_go_lite.TextWriteStringer(&sb, FlowgraphRecordingEventKind(x.EventKind))
+	}
+	if len(x.OldActions) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "old_actions")
+		for i, v := range x.OldActions {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRuleAction{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.NewActions) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "new_actions")
+		for i, v := range x.NewActions {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRuleAction{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Changed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "changed")
+		protobuf_go_lite.TextWriteBool(&sb, x.Changed)
+	}
+	if x.SafetyViolation != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "safety_violation")
+		protobuf_go_lite.TextWriteString(&sb, x.SafetyViolation)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphRuleActionDiff) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) MarshalProtoText() string {
+	if x == nil {
+		return "PreviewFlowgraphRuleOnRecordingRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PreviewFlowgraphRuleOnRecordingRequest")
+	if x.CandidateEdit != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "candidate_edit")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.CandidateEdit)
+	}
+	if x.CandidateRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "candidate_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CandidateRevisionId)
+	}
+	if x.RecordingKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recording_key")
+		protobuf_go_lite.TextWriteString(&sb, x.RecordingKey)
+	}
+	if len(x.Events) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "events")
+		for i, v := range x.Events {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRecordingEvent{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.RequirePortCompatibility != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "require_port_compatibility")
+		protobuf_go_lite.TextWriteBool(&sb, x.RequirePortCompatibility)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) MarshalProtoText() string {
+	if x == nil {
+		return "PreviewFlowgraphRuleOnRecordingResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PreviewFlowgraphRuleOnRecordingResponse")
+	if x.BaseRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.BaseRevision)
+	}
+	if x.CandidateRevisionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "candidate_revision_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CandidateRevisionId)
+	}
+	if x.RecordingKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "recording_key")
+		protobuf_go_lite.TextWriteString(&sb, x.RecordingKey)
+	}
+	if x.Permitted != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "permitted")
+		protobuf_go_lite.TextWriteBool(&sb, x.Permitted)
+	}
+	if len(x.RejectionReasons) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "rejection_reasons")
+		for i, v := range x.RejectionReasons {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.RetainedRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retained_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.RetainedRevision)
+	}
+	if x.RollbackSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rollback_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.RollbackSeqno)
+	}
+	if len(x.OldActions) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "old_actions")
+		for i, v := range x.OldActions {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRuleAction{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.NewActions) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "new_actions")
+		for i, v := range x.NewActions {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRuleAction{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Diffs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "diffs")
+		for i, v := range x.Diffs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &FlowgraphRuleActionDiff{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.OutputsDispatched != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "outputs_dispatched")
+		protobuf_go_lite.TextWriteUint(&sb, x.OutputsDispatched)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreviewFlowgraphRuleOnRecordingResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -27366,6 +32568,16 @@ func (m *FlowgraphRunSummary) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SelectedPreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SelectedPreparedRevisionId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -28910,6 +34122,25 @@ func (m *PreviewFlowgraphRunResumeRequest) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CaptureDecisions[mapkey] = mapvalue
 			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetRevision", wireType)
+			}
+			m.TargetRevision = 0
+			m.TargetRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedRevisionId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -29009,6 +34240,25 @@ func (m *PreviewFlowgraphRunResumeResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedRevisionId = v
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActiveRevision", wireType)
+			}
+			m.ActiveRevision = 0
+			m.ActiveRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -29192,6 +34442,35 @@ func (m *ResumeFlowgraphRunRequest) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CaptureDecisions[mapkey] = mapvalue
 			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetRevision", wireType)
+			}
+			m.TargetRevision = 0
+			m.TargetRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedRevisionId = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SelectionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SelectionId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -29762,6 +35041,150 @@ func (m *FlowgraphRun) UnmarshalVT(dAtA []byte) error {
 				}
 			}
 			m.StaleNodes[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 25:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SelectedPreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SelectedPreparedRevisionId = v
+		case 26:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AcceptedSelections", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.AcceptedSelections == nil {
+				m.AcceptedSelections = make(map[string]*FlowgraphAcceptedSelection)
+			}
+			var mapkey string
+			var mapvalue *FlowgraphAcceptedSelection
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					msgStartmapvalue, postmsgIndexmapvalue, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					mapvalue = &FlowgraphAcceptedSelection{}
+					if err := mapvalue.UnmarshalVT(dAtA[msgStartmapvalue:postmsgIndexmapvalue]); err != nil {
+						return err
+					}
+					iNdEx = postmsgIndexmapvalue
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.AcceptedSelections[mapkey] = mapvalue
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphAcceptedSelection) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphAcceptedSelection: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphAcceptedSelection: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SelectionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SelectionId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetRevision", wireType)
+			}
+			m.TargetRevision = 0
+			m.TargetRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedRevisionId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AcceptedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.AcceptedAt == nil {
+				m.AcceptedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.AcceptedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -30761,6 +36184,1281 @@ func (m *FlowgraphVisits) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ExtraVisits = 0
 			m.ExtraVisits, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphPreparedRevision) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphPreparedRevision: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphPreparedRevision: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FlowgraphKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FlowgraphKey = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseRevision", wireType)
+			}
+			m.BaseRevision = 0
+			m.BaseRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CallerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CallerId = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Summary", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Summary = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field State", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.State == nil {
+				m.State = &Flowgraph{}
+			}
+			if err := m.State.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Placements", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Placements == nil {
+				m.Placements = make(map[string]*FlowgraphPlacements)
+			}
+			var mapkey string
+			var mapvalue *FlowgraphPlacements
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					msgStartmapvalue, postmsgIndexmapvalue, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					mapvalue = &FlowgraphPlacements{}
+					if err := mapvalue.UnmarshalVT(dAtA[msgStartmapvalue:postmsgIndexmapvalue]); err != nil {
+						return err
+					}
+					iNdEx = postmsgIndexmapvalue
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Placements[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CreatedAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.CreatedAt == nil {
+				m.CreatedAt = &timestamppb.Timestamp{}
+			}
+			if err := m.CreatedAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Withdrawn", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Withdrawn = bool(v)
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WithdrawnAt", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.WithdrawnAt == nil {
+				m.WithdrawnAt = &timestamppb.Timestamp{}
+			}
+			if err := m.WithdrawnAt.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PrepareFlowgraphRevisionRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PrepareFlowgraphRevisionRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PrepareFlowgraphRevisionRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CallerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CallerId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Summary", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Summary = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Edit", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Edit == nil {
+				m.Edit = &UpdateFlowgraphRequest{}
+			}
+			if err := m.Edit.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PrepareFlowgraphRevisionResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PrepareFlowgraphRevisionResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PrepareFlowgraphRevisionResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Revision == nil {
+				m.Revision = &FlowgraphPreparedRevision{}
+			}
+			if err := m.Revision.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Stale", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Stale = bool(v)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Current", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Current == nil {
+				m.Current = &FlowgraphSnapshot{}
+			}
+			if err := m.Current.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ListFlowgraphPreparedRevisionsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ListFlowgraphPreparedRevisionsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field IncludeWithdrawn", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.IncludeWithdrawn = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ListFlowgraphPreparedRevisionsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ListFlowgraphPreparedRevisionsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ListFlowgraphPreparedRevisionsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revisions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Revisions = append(m.Revisions, &FlowgraphPreparedRevision{})
+			if err := m.Revisions[len(m.Revisions)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActiveRevision", wireType)
+			}
+			m.ActiveRevision = 0
+			m.ActiveRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WithdrawFlowgraphPreparedRevisionRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WithdrawFlowgraphPreparedRevisionRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreparedId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreparedId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WithdrawFlowgraphPreparedRevisionResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WithdrawFlowgraphPreparedRevisionResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WithdrawFlowgraphPreparedRevisionResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Revision == nil {
+				m.Revision = &FlowgraphPreparedRevision{}
+			}
+			if err := m.Revision.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphRecordingEvent) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphRecordingEvent: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphRecordingEvent: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EventId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EventId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecordedAtUnixMs", wireType)
+			}
+			m.RecordedAtUnixMs = 0
+			m.RecordedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourceNode", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourceNode = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourcePort", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourcePort = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = FlowgraphRecordingEventKind(_v)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			m.Payload, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Payload, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedBytes", wireType)
+			}
+			m.ExpectedBytes = 0
+			m.ExpectedBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Attributes", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Attributes == nil {
+				m.Attributes = make(map[string]string)
+			}
+			var mapkey string
+			var mapvalue string
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					mapvalue, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Attributes[mapkey] = mapvalue
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphRuleAction) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphRuleAction: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphRuleAction: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EventId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EventId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecordedAtUnixMs", wireType)
+			}
+			m.RecordedAtUnixMs = 0
+			m.RecordedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NodeId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OutputPort", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OutputPort = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetOutput", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TargetOutput = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ActionKind", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ActionKind = v
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Status", wireType)
+			}
+			m.Status = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Status = FlowgraphRuleActionStatus(_v)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Detail", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Detail = v
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			m.Payload, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Payload, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sent", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Sent = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphRuleActionDiff) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphRuleActionDiff: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphRuleActionDiff: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EventId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EventId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecordedAtUnixMs", wireType)
+			}
+			m.RecordedAtUnixMs = 0
+			m.RecordedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EventKind", wireType)
+			}
+			m.EventKind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.EventKind = FlowgraphRecordingEventKind(_v)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OldActions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OldActions = append(m.OldActions, &FlowgraphRuleAction{})
+			if err := m.OldActions[len(m.OldActions)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewActions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NewActions = append(m.NewActions, &FlowgraphRuleAction{})
+			if err := m.NewActions[len(m.NewActions)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Changed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Changed = bool(v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SafetyViolation", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SafetyViolation = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PreviewFlowgraphRuleOnRecordingRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PreviewFlowgraphRuleOnRecordingRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CandidateEdit", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.CandidateEdit == nil {
+				m.CandidateEdit = &UpdateFlowgraphRequest{}
+			}
+			if err := m.CandidateEdit.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CandidateRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CandidateRevisionId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecordingKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RecordingKey = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Events", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Events = append(m.Events, &FlowgraphRecordingEvent{})
+			if err := m.Events[len(m.Events)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequirePortCompatibility", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequirePortCompatibility = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PreviewFlowgraphRuleOnRecordingResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PreviewFlowgraphRuleOnRecordingResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PreviewFlowgraphRuleOnRecordingResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseRevision", wireType)
+			}
+			m.BaseRevision = 0
+			m.BaseRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CandidateRevisionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CandidateRevisionId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RecordingKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RecordingKey = v
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Permitted", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Permitted = bool(v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RejectionReasons", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RejectionReasons = append(m.RejectionReasons, v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RetainedRevision", wireType)
+			}
+			m.RetainedRevision = 0
+			m.RetainedRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RollbackSeqno", wireType)
+			}
+			m.RollbackSeqno = 0
+			m.RollbackSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OldActions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OldActions = append(m.OldActions, &FlowgraphRuleAction{})
+			if err := m.OldActions[len(m.OldActions)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewActions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NewActions = append(m.NewActions, &FlowgraphRuleAction{})
+			if err := m.NewActions[len(m.NewActions)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Diffs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Diffs = append(m.Diffs, &FlowgraphRuleActionDiff{})
+			if err := m.Diffs[len(m.Diffs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OutputsDispatched", wireType)
+			}
+			m.OutputsDispatched = 0
+			m.OutputsDispatched, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

@@ -482,6 +482,10 @@ var pluginCallerAllowed = map[string][]string{
 		// UpdateFlowgraph already does.
 		"WatchFlowgraphRuns", "WatchFlowgraphRun", "PauseFlowgraphRun",
 		"CancelFlowgraphRun", "PreviewFlowgraphRunResume", "ResumeFlowgraphRun",
+		// Prepared revisions and recording-based rule previews are scoped to
+		// this graph and grant no more than UpdateFlowgraph and read access do.
+		"PrepareFlowgraphRevision", "ListFlowgraphPreparedRevisions",
+		"WithdrawFlowgraphPreparedRevision", "PreviewFlowgraphRuleOnRecording",
 		// The catalog holds templates and starts no plugin. A run's values are
 		// objects and blocks of the World this graph was opened from, which the
 		// caller can already read through its World handle.

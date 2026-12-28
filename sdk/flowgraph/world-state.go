@@ -81,31 +81,34 @@ func UpdateFlowgraph(ctx context.Context, ws world.WorldState, key string, reque
 	return UpdateBoundFlowgraph(ctx, ws, nil, "", key, request)
 }
 
-// UpdateBoundFlowgraph changes the graph as UpdateFlowgraph does, and checks
-// connections to a node bound to an object against the ports the object's type
-// declares on b, scoped to engineID. The returned snapshot carries the bindings
-// read from the same transaction. A request whose expected revision is not the
-// graph's returns a *StaleRevisionError with the current graph. A node set to a
-// type nothing can supply is refused, unless the node already had that type.
-func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, engineID, key string, request *UpdateFlowgraphRequest) (*FlowgraphSnapshot, error) {
-	// Read the latest authored state from the write transaction.
-	previous, err := ReadFlowgraph(ctx, ws, key)
-	if err != nil {
-		return nil, err
-	}
-
-	// Refuse an edit composed against another revision. The write transaction
-	// holds the World's writer, so the revision cannot change before the write.
+// ApplyFlowgraphEdit simulates request against previous in memory and validates
+// all node types, bindings, connections, and placements without mutating World
+// state. A request whose expected_revision differs from previous.Revision
+// returns a *StaleRevisionError carrying previous with bindings populated.
+func ApplyFlowgraphEdit(
+	ctx context.Context,
+	ws world.WorldState,
+	b bus.Bus,
+	engineID string,
+	previous *FlowgraphSnapshot,
+	request *UpdateFlowgraphRequest,
+) (*FlowgraphSnapshot, error) {
+	// Refuse an edit composed against another revision before mutating a copy.
 	if expected := request.GetExpectedRevision(); expected != 0 && expected != previous.GetRevision() {
-		previous.Bindings, err = ReadBindings(ctx, ws, b, engineID, previous.GetState())
+		current := previous.CloneVT()
+		var err error
+		current.Bindings, err = ReadBindings(ctx, ws, b, engineID, current.GetState())
 		if err != nil {
 			return nil, err
 		}
-		return nil, &StaleRevisionError{Expected: expected, Current: previous}
+		return nil, &StaleRevisionError{Expected: expected, Current: current}
 	}
 
-	// Edit a copy, so the previous graph stays readable for comparison.
+	// Clone previous so the caller's live snapshot stays untouched.
 	next := previous.CloneVT()
+	if next.State == nil {
+		next.State = &Flowgraph{}
+	}
 	state := next.GetState()
 	if state.Nodes == nil {
 		state.Nodes = make(map[string]*FlowgraphNode)
@@ -115,6 +118,14 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	}
 	if next.Placements == nil {
 		next.Placements = make(map[string]*FlowgraphPlacements)
+	}
+	if request == nil {
+		bindings, err := ReadBindings(ctx, ws, b, engineID, state)
+		if err != nil {
+			return nil, err
+		}
+		next.Bindings = bindings
+		return next, nil
 	}
 
 	// Apply graph metadata and trial revision state updates.
@@ -146,7 +157,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 		}
 	}
 
-	// Apply connection edits before validating the complete resulting graph.
+	// Apply connection edits and validate the resulting bound graph.
 	for id, connection := range request.GetSetConnections() {
 		state.Connections[id] = connection.CloneVT()
 	}
@@ -162,7 +173,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	}
 	next.Bindings = bindings
 
-	// Apply authored placement edits before reconciling changed requirements.
+	// Apply placement edits and drop unpinned placements whose requirements changed.
 	for id, placement := range request.GetSetPlacements() {
 		next.Placements[id] = placement.CloneVT()
 		next.Placements[id].Normalize()
@@ -173,31 +184,11 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	for _, id := range request.GetRemovePlacementNodeIds() {
 		delete(next.Placements, id)
 	}
-
-	// A changed resource request releases every copy's grant before re-admission.
-	// Count-only edits keep grants and let claimNode release the newest copies.
 	for id, node := range state.Nodes {
-		old := previous.GetState().GetNodes()[id].GetRequirements().CloneVT()
-		wanted := node.GetRequirements().CloneVT()
-		if old == nil {
-			continue
-		}
-		old.Replicas = 0
-		if wanted != nil {
-			wanted.Replicas = 0
-		}
-		if wanted.EqualVT(old) {
-			continue
-		}
-
-		// An explicit pin can retain an edge while relinquishing its grant.
-		for _, placement := range previous.GetPlacements()[id].GetCopies() {
-			if err := ReleaseNodeCapacity(ctx, ws, key, id, placement.GetObjectKey()); err != nil {
-				return nil, err
+		if requirementsChanged(previous.GetState().GetNodes()[id].GetRequirements(), node.GetRequirements()) {
+			if _, set := request.GetSetPlacements()[id]; !set {
+				delete(next.Placements, id)
 			}
-		}
-		if _, set := request.GetSetPlacements()[id]; !set {
-			delete(next.Placements, id)
 		}
 	}
 
@@ -213,6 +204,55 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 		for _, placement := range group.GetCopies() {
 			if err := ValidatePlacement(ctx, ws, node, placement); err != nil {
 				return nil, errors.Wrapf(err, "node %q", id)
+			}
+		}
+	}
+	return next, nil
+}
+
+// requirementsChanged reports whether a node's non-replica resource request changed.
+func requirementsChanged(prev, next *FlowgraphRequirements) bool {
+	// Skip nodes that previously declared no resource requirements.
+	if prev == nil {
+		return false
+	}
+
+	// Compare clones with replica counts cleared so replica-only edits keep grants.
+	oldReq := prev.CloneVT()
+	oldReq.Replicas = 0
+	newReq := next.CloneVT()
+	if newReq != nil {
+		newReq.Replicas = 0
+	}
+	return !newReq.EqualVT(oldReq)
+}
+
+// UpdateBoundFlowgraph changes the graph as UpdateFlowgraph does, and checks
+// connections to a node bound to an object against the ports the object's type
+// declares on b, scoped to engineID. The returned snapshot carries the bindings
+// read from the same transaction. A request whose expected revision is not the
+// graph's returns a *StaleRevisionError with the current graph. A node set to a
+// type nothing can supply is refused, unless the node already had that type.
+func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, engineID, key string, request *UpdateFlowgraphRequest) (*FlowgraphSnapshot, error) {
+	// Read the latest authored state and validate the edit before writing.
+	previous, err := ReadFlowgraph(ctx, ws, key)
+	if err != nil {
+		return nil, err
+	}
+	next, err := ApplyFlowgraphEdit(ctx, ws, b, engineID, previous, request)
+	if err != nil {
+		return nil, err
+	}
+	state := next.GetState()
+
+	// Release capacity grants for nodes whose non-replica requirements changed.
+	for id, node := range state.Nodes {
+		if !requirementsChanged(previous.GetState().GetNodes()[id].GetRequirements(), node.GetRequirements()) {
+			continue
+		}
+		for _, placement := range previous.GetPlacements()[id].GetCopies() {
+			if err := ReleaseNodeCapacity(ctx, ws, key, id, placement.GetObjectKey()); err != nil {
+				return nil, err
 			}
 		}
 	}

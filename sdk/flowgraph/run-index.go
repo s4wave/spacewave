@@ -78,17 +78,18 @@ func ReadRunIndex(ctx context.Context, ws world.WorldState, flowgraphKey string)
 func SummarizeRun(runKey string, run *FlowgraphRun) *FlowgraphRunSummary {
 	// Copy run metadata and count currently running activations.
 	summary := &FlowgraphRunSummary{
-		RunKey:            runKey,
-		State:             run.GetState(),
-		Standing:          run.GetStanding(),
-		FlowgraphRevision: run.GetFlowgraphRevision(),
-		StartedAt:         run.GetStartedAt(),
-		SettledAt:         run.GetSettledAt(),
-		Activations:       countOf(len(run.GetActivations())),
-		PausedBranches:    countOf(len(run.GetPausedBranches())),
-		PauseReason:       run.GetPauseReason(),
-		ParentRunKey:      run.GetParentCallback().GetParentRunKey(),
-		Pause:             run.GetPause().CloneVT(),
+		RunKey:                     runKey,
+		State:                      run.GetState(),
+		Standing:                   run.GetStanding(),
+		FlowgraphRevision:          run.GetFlowgraphRevision(),
+		StartedAt:                  run.GetStartedAt(),
+		SettledAt:                  run.GetSettledAt(),
+		Activations:                countOf(len(run.GetActivations())),
+		PausedBranches:             countOf(len(run.GetPausedBranches())),
+		PauseReason:                run.GetPauseReason(),
+		ParentRunKey:               run.GetParentCallback().GetParentRunKey(),
+		Pause:                      run.GetPause().CloneVT(),
+		SelectedPreparedRevisionId: run.GetSelectedPreparedRevisionId(),
 	}
 	for _, activation := range run.GetActivations() {
 		if !activation.GetDone() {

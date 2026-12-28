@@ -9,6 +9,8 @@ import {
   CheckReadinessResponse,
   GetRunStateRequest,
   GetRunStateResponse,
+  HoldControlRequest,
+  HoldControlResponse,
   ReleaseControlRequest,
   ReleaseControlResponse,
   ReportOutputRequest,
@@ -68,6 +70,18 @@ export const TimelineRunServiceDefinition = {
       I: AcquireControlRequest,
       O: AcquireControlResponse,
       kind: MethodKind.Unary,
+    },
+    /**
+     * HoldControl acquires a connection-bound control lease that transitions
+     * immediately to LOST if the controller's connection drops before release.
+     *
+     * @generated from rpc s4wave.timeline.runner.TimelineRunService.HoldControl
+     */
+    HoldControl: {
+      name: 'HoldControl',
+      I: HoldControlRequest,
+      O: HoldControlResponse,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * ReleaseControl voluntarily releases the active control lease.
@@ -155,6 +169,17 @@ export interface TimelineRunService {
   ): Promise<AcquireControlResponse>
 
   /**
+   * HoldControl acquires a connection-bound control lease that transitions
+   * immediately to LOST if the controller's connection drops before release.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.HoldControl
+   */
+  HoldControl(
+    request: HoldControlRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<HoldControlResponse>
+
+  /**
    * ReleaseControl voluntarily releases the active control lease.
    *
    * @generated from rpc s4wave.timeline.runner.TimelineRunService.ReleaseControl
@@ -237,6 +262,18 @@ export interface TimelineRunServiceHandler {
   ): Promise<AcquireControlResponse>
 
   /**
+   * HoldControl acquires a connection-bound control lease that transitions
+   * immediately to LOST if the controller's connection drops before release.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.HoldControl
+   */
+  HoldControl(
+    request: HoldControlRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<HoldControlResponse>
+
+  /**
    * ReleaseControl voluntarily releases the active control lease.
    *
    * @generated from rpc s4wave.timeline.runner.TimelineRunService.ReleaseControl
@@ -293,6 +330,7 @@ export class TimelineRunServiceClient implements TimelineRunService {
     this.GetRunState = this.GetRunState.bind(this)
     this.WatchRunState = this.WatchRunState.bind(this)
     this.AcquireControl = this.AcquireControl.bind(this)
+    this.HoldControl = this.HoldControl.bind(this)
     this.ReleaseControl = this.ReleaseControl.bind(this)
     this.SendCommand = this.SendCommand.bind(this)
     this.ReportOutput = this.ReportOutput.bind(this)
@@ -353,6 +391,26 @@ export class TimelineRunServiceClient implements TimelineRunService {
       abortSignal || undefined,
     )
     return AcquireControlResponse.fromBinary(result)
+  }
+
+  /**
+   * HoldControl acquires a connection-bound control lease that transitions
+   * immediately to LOST if the controller's connection drops before release.
+   *
+   * @generated from rpc s4wave.timeline.runner.TimelineRunService.HoldControl
+   */
+  HoldControl(
+    request: HoldControlRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<HoldControlResponse> {
+    const requestMsg = HoldControlRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      TimelineRunServiceDefinition.methods.HoldControl.name,
+      HoldControlRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(HoldControlResponse)(result)
   }
 
   /**

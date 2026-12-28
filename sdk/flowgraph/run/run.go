@@ -208,14 +208,32 @@ func ResumeRunWithOptions(
 	runKey string,
 	req *s4wave_flowgraph.ResumeFlowgraphRunRequest,
 ) error {
-	// Read the run, its pinned graph, and the Flowgraph's current revision,
-	// then plan the resume before mutating any state.
+	// Read the run and short-circuit idempotently when selection_id was already accepted.
 	obj, run, pinnedGraph, err := readRun(ctx, ws, runKey)
 	if err != nil {
 		world.ReleaseObjectState(obj)
 		return err
 	}
-	snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, run.GetFlowgraphKey())
+	selectionID := strings.TrimSpace(req.GetSelectionId())
+	if selectionID != "" {
+		if existing := run.GetAcceptedSelections()[selectionID]; existing != nil {
+			world.ReleaseObjectState(obj)
+			if existing.GetPreparedRevisionId() != strings.TrimSpace(req.GetPreparedRevisionId()) ||
+				(req.GetTargetRevision() != 0 && existing.GetTargetRevision() != req.GetTargetRevision()) {
+				return errors.Errorf("selection_id %q was already accepted for a different revision", selectionID)
+			}
+			return nil
+		}
+	}
+
+	// Resolve the exact reviewed revision (live or prepared) and plan the resume.
+	snapshot, _, selectedPreparedID, err := resolveResumeTarget(
+		ctx,
+		ws,
+		run.GetFlowgraphKey(),
+		req.GetTargetRevision(),
+		req.GetPreparedRevisionId(),
+	)
 	if err != nil {
 		world.ReleaseObjectState(obj)
 		return err
@@ -229,17 +247,17 @@ func ResumeRunWithOptions(
 		world.ReleaseObjectState(obj)
 		return &EffectApprovalRequiredError{Steps: plan.unapproved}
 	}
-	if plan.noop {
+	if plan.noop && selectionID == "" && selectedPreparedID == "" {
 		world.ReleaseObjectState(obj)
 		return nil
 	}
 
-	// Move a standing run onto the edited graph first, then reload it so
-	// paused-branch handling and extra visits layer cleanly on top.
+	// Move a standing run onto the resolved target graph first, then reload it so
+	// paused-branch handling, extra visits, and selection receipts layer cleanly.
 	if run.GetStanding() {
 		flowgraphKey := run.GetFlowgraphKey()
 		world.ReleaseObjectState(obj)
-		if _, err := RepinStandingRun(ctx, ws, flowgraphKey); err != nil {
+		if _, err := repinStandingRunToSnapshot(ctx, ws, flowgraphKey, snapshot, selectedPreparedID); err != nil {
 			return err
 		}
 		obj, run, _, err = readRun(ctx, ws, runKey)
@@ -247,7 +265,8 @@ func ResumeRunWithOptions(
 			world.ReleaseObjectState(obj)
 			return err
 		}
-		if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING &&
+		if selectionID == "" &&
+			run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING &&
 			len(run.GetPausedBranches()) == 0 &&
 			len(req.GetExtraVisits()) == 0 &&
 			len(plan.preview.HeldNodeIDs()) == 0 &&
@@ -359,7 +378,21 @@ func ResumeRunWithOptions(
 		next.PausedNode, next.PauseReason = keptBranches[0].GetNodeId(), keptBranches[0].GetReason()
 	}
 
-	// Write the run with the graph pinned at the current revision.
+	// Record the selected prepared revision and durable idempotency receipt.
+	next.SelectedPreparedRevisionId = selectedPreparedID
+	if selectionID != "" {
+		if next.AcceptedSelections == nil {
+			next.AcceptedSelections = make(map[string]*s4wave_flowgraph.FlowgraphAcceptedSelection)
+		}
+		next.AcceptedSelections[selectionID] = &s4wave_flowgraph.FlowgraphAcceptedSelection{
+			SelectionId:        selectionID,
+			TargetRevision:     snapshot.GetRevision(),
+			PreparedRevisionId: selectedPreparedID,
+			AcceptedAt:         timestamp.Now(),
+		}
+	}
+
+	// Write the run with the graph pinned at the selected revision.
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
 		cursor.SetBlock(next, true)
 		next.Placements = snapshot.GetPlacements()
@@ -387,7 +420,23 @@ func ResumeRunWithOptions(
 // source watchers follow the new graph at once. Unfinished activations of
 // Steps that stay finish and route along the new graph's connections.
 func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey string) (bool, error) {
-	// Read the standing run once and verify it belongs to flowgraphKey.
+	snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, flowgraphKey)
+	if err != nil {
+		return false, err
+	}
+	return repinStandingRunToSnapshot(ctx, ws, flowgraphKey, snapshot, "")
+}
+
+// repinStandingRunToSnapshot moves flowgraphKey's standing run onto snapshot
+// and records selectedPreparedID on the run.
+func repinStandingRunToSnapshot(
+	ctx context.Context,
+	ws world.WorldState,
+	flowgraphKey string,
+	snapshot *s4wave_flowgraph.FlowgraphSnapshot,
+	selectedPreparedID string,
+) (bool, error) {
+	// Confirm the standing run object exists for flowgraphKey.
 	runKey := StandingRunKey(flowgraphKey)
 	found, err := ws.HasObject(ctx, runKey)
 	if err != nil {
@@ -396,6 +445,8 @@ func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey str
 	if !found {
 		return false, errors.Wrapf(world.ErrObjectNotFound, "flowgraph %q has no standing run", flowgraphKey)
 	}
+
+	// Read the standing run and verify ownership before comparing snapshots.
 	obj, run, previous, err := readRun(ctx, ws, runKey)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
@@ -404,16 +455,11 @@ func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey str
 	if !run.GetStanding() || run.GetFlowgraphKey() != flowgraphKey {
 		return false, errors.Errorf("object %q is not the standing run of flowgraph %q", runKey, flowgraphKey)
 	}
-
-	// Read the Flowgraph's current revision.
-	snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, flowgraphKey)
-	if err != nil {
-		return false, err
-	}
 	graph := snapshot.GetState()
 
-	// Leave a run already on this graph and these placements as it is.
+	// Leave a run already on this graph, placements, and prepared selection as it is.
 	if run.GetFlowgraphRevision() == snapshot.GetRevision() &&
+		run.GetSelectedPreparedRevisionId() == selectedPreparedID &&
 		maps.EqualFunc(run.GetPlacements(), snapshot.GetPlacements(), (*s4wave_flowgraph.FlowgraphPlacements).EqualVT) && previous.EqualVT(graph) {
 		return false, nil
 	}
@@ -491,7 +537,8 @@ func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey str
 		next.Arrivals = append(next.Arrivals, &s4wave_flowgraph.FlowgraphArrival{NodeId: id})
 	}
 
-	// Write the run with the graph pinned at the current revision.
+	// Write the run with the graph pinned at the target snapshot.
+	next.SelectedPreparedRevisionId = selectedPreparedID
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
 		cursor.SetBlock(next, true)
 		next.Placements = snapshot.GetPlacements()

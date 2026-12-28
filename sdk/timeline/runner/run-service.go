@@ -51,6 +51,15 @@ func WithSafetyOptions(opts s4wave_timeline_safety.VerifyOptions) RunServiceOpti
 	}
 }
 
+// WithDeviceKey labels every ControlLease snapshot with the shared Device
+// World object key governed by this RunService.
+func WithDeviceKey(deviceKey string) RunServiceOption {
+	return func(s *RunService) {
+		s.deviceKey = deviceKey
+		s.lease.DeviceKey = deviceKey
+	}
+}
+
 // WithOutput registers one named Output sink on the RunService. Only an armed
 // live run that names id dispatches live commands to out; scrubbing, looping,
 // editing, simulation, and replay never call out.
@@ -181,6 +190,12 @@ type RunService struct {
 	armedOutputIDs []string
 	// outputsLostPending stays true after a lost lease until outputs report.
 	outputsLostPending bool
+	// deviceKey optionally identifies the shared Device governed by this lease.
+	deviceKey string
+	// boundLeaseID names the lease currently bound to an active HoldControl stream.
+	boundLeaseID string
+	// boundConnSeq distinguishes the latest HoldControl stream from older ones.
+	boundConnSeq uint64
 	// readinessRequired blocks rearming after an unconfirmed stop or restart
 	// from a live run until CheckReadiness succeeds.
 	readinessRequired bool
@@ -483,13 +498,15 @@ func (s *RunService) AcquireControl(ctx context.Context, req *AcquireControlRequ
 			s.lease.LeaseId = "lease-" + strconv.FormatUint(s.leaseSeq, 10)
 		}
 
-		// Record the active holder and lease expiry timestamp.
+		// Record the active holder, expiry, and device identity.
 		s.lease.Status = ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD
 		s.lease.HolderId = holderID
 		s.lease.HolderName = holderName
 		s.lease.ExpiresAtUnixMs = now.Add(ttl).UnixMilli()
 		s.lease.LastHolderId = ""
 		s.lease.LastHolderName = ""
+		s.lease.DeviceKey = s.deviceKey
+		s.lease.LostReason = ""
 
 		// Advance revision, notify watchers, and return the granted snapshot.
 		s.revision++
@@ -500,6 +517,175 @@ func (s *RunService) AcquireControl(ctx context.Context, req *AcquireControlRequ
 		}
 	})
 	return resp, nil
+}
+
+// HoldControl acquires a connection-bound control lease and streams
+// authoritative RunSnapshots until the stream ends. If the controller drops
+// its connection before a voluntary ReleaseControl, the lease transitions
+// immediately to CONTROL_LEASE_STATUS_LOST, halts any armed outputs, persists
+// the disarmed checkpoint, and broadcasts the lost state to every watcher.
+func (s *RunService) HoldControl(req *HoldControlRequest, strm SRPCTimelineRunService_HoldControlStream) error {
+	// Require a non-empty caller identity and resolve the requested TTL.
+	holderID := req.GetHolderId()
+	if holderID == "" {
+		return errors.New("holder_id is required")
+	}
+	holderName := cmp.Or(req.GetHolderName(), holderID)
+	ttl := s.defaultTTL
+	if reqTTL := req.GetTtlMs(); reqTTL > 0 {
+		ttl = time.Duration(min(reqTTL, MaxLeaseTTLMs)) * time.Millisecond
+	}
+
+	// Acquire or refuse the control lease in monotonic opMtx -> bcast order,
+	// releasing s.opMtx before any stream Send.
+	ctx := strm.Context()
+	unlock, err := s.opMtx.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	s.advanceDeadlinesOp(context.WithoutCancel(ctx))
+	var (
+		granted       bool
+		refusedReason string
+		leaseID       string
+		connSeq       uint64
+		initSnap      *RunSnapshot
+		lastRev       uint64
+	)
+	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Refuse a second holder while another unexpired lease is active.
+		now := s.now()
+		if s.lease.Status == ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD && s.lease.HolderId != holderID {
+			holder := cmp.Or(s.lease.HolderName, s.lease.HolderId)
+			refusedReason = "control is held by " + holder
+			initSnap = s.snapshotLocked(now)
+			return
+		}
+
+		// Issue a fresh lease ID and bind it to this stream connection sequence.
+		if s.lease.Status != ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD {
+			s.leaseSeq++
+			s.lease.LeaseId = "lease-" + strconv.FormatUint(s.leaseSeq, 10)
+		}
+		s.boundConnSeq++
+		connSeq = s.boundConnSeq
+		leaseID = s.lease.LeaseId
+		s.boundLeaseID = leaseID
+
+		// Record the active holder, expiry, and device identity.
+		s.lease.Status = ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD
+		s.lease.HolderId = holderID
+		s.lease.HolderName = holderName
+		s.lease.ExpiresAtUnixMs = now.Add(ttl).UnixMilli()
+		s.lease.LastHolderId = ""
+		s.lease.LastHolderName = ""
+		s.lease.DeviceKey = s.deviceKey
+		s.lease.LostReason = ""
+
+		// Advance revision, notify watchers, and snapshot the granted state.
+		s.revision++
+		lastRev = s.revision
+		granted = true
+		broadcast()
+		initSnap = s.snapshotLocked(now)
+	})
+	unlock()
+
+	// Report refusal once and close cleanly when another holder owns the lease.
+	if !granted {
+		return strm.Send(&HoldControlResponse{
+			Granted:       false,
+			RefusedReason: refusedReason,
+			Snapshot:      initSnap,
+		})
+	}
+
+	// Mark the lease lost immediately if this connection drops before release,
+	// executing output stops and checkpoint writes under opMtx outside bcast.
+	defer func() {
+		// Detach from the canceled stream context so safety stops always run.
+		safeCtx := context.WithoutCancel(ctx)
+		unlockDrop, lockErr := s.opMtx.Lock(safeCtx)
+		if lockErr != nil {
+			return
+		}
+		defer unlockDrop()
+
+		// Transition only if this exact stream still owns the active lease.
+		var eff *pendingSideEffect
+		s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			if s.lease.Status == ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD &&
+				s.lease.LeaseId == leaseID &&
+				s.boundLeaseID == leaseID &&
+				s.boundConnSeq == connSeq {
+				eff = s.loseLeaseLocked(
+					s.now(),
+					"controller connection dropped",
+					"Controller connection dropped; waiting for output report",
+				)
+				if eff == nil {
+					broadcast()
+				}
+			}
+		})
+		if eff != nil {
+			s.execSideEffectOp(safeCtx, eff)
+		}
+	}()
+
+	// Send the initial grant snapshot and stream updates mirroring WatchRunState.
+	if err := strm.Send(&HoldControlResponse{
+		Granted:  true,
+		Snapshot: initSnap,
+	}); err != nil {
+		return err
+	}
+	for {
+		// Read any unseen revision under s.bcast, or detect a due deadline.
+		var (
+			snap      *RunSnapshot
+			stillHeld bool
+			due       bool
+			waitCh    <-chan struct{}
+		)
+		s.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			// Check due deadlines, lease ownership, and unseen revisions under s.bcast.
+			now := s.now()
+			due = s.hasDueDeadlineLocked(now)
+			stillHeld = s.lease.Status == ControlLeaseStatus_CONTROL_LEASE_STATUS_HELD &&
+				s.lease.LeaseId == leaseID &&
+				s.boundConnSeq == connSeq
+			if !due && s.revision != lastRev {
+				snap = s.snapshotLocked(now)
+				lastRev = s.revision
+			}
+			waitCh = getWaitCh()
+		})
+
+		// Advance due deadlines outside s.bcast using s.opMtx.
+		if due {
+			s.CheckDeadlines()
+			continue
+		}
+
+		// Push the updated snapshot before waiting for the next broadcast.
+		if snap != nil {
+			if err := strm.Send(&HoldControlResponse{
+				Granted:  stillHeld,
+				Snapshot: snap,
+			}); err != nil {
+				return err
+			}
+		}
+		if !stillHeld {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-waitCh:
+		}
+	}
 }
 
 // ReleaseControl voluntarily releases an active control lease once the run is
@@ -554,9 +740,11 @@ func (s *RunService) ReleaseControl(ctx context.Context, req *ReleaseControlRequ
 			return
 		}
 
-		// Clear the lease back to AVAILABLE and broadcast.
+		// Clear the lease back to AVAILABLE and detach any bound stream.
+		s.boundLeaseID = ""
 		s.lease = ControlLease{
-			Status: ControlLeaseStatus_CONTROL_LEASE_STATUS_AVAILABLE,
+			Status:    ControlLeaseStatus_CONTROL_LEASE_STATUS_AVAILABLE,
+			DeviceKey: s.deviceKey,
 		}
 		s.revision++
 		broadcast()
@@ -1484,14 +1672,27 @@ func (s *RunService) checkDeadlinesLocked(now time.Time) (bool, *pendingSideEffe
 	return s.advancePlayheadDeadlinesLocked(now)
 }
 
-// expireLeaseLocked transitions an expired lease into LOST, halts any active
-// simulation or live run, and marks all tracked outputs unknown until reported.
+// expireLeaseLocked transitions an expired lease into LOST.
 func (s *RunService) expireLeaseLocked(now time.Time) *pendingSideEffect {
+	return s.loseLeaseLocked(
+		now,
+		"control lease expired",
+		"Control lease lost; waiting for output report",
+	)
+}
+
+// loseLeaseLocked transitions the active lease into LOST with lostReason,
+// halts any active simulation or live run, marks tracked outputs unknown until
+// reported, and returns any off-bcast stop and checkpoint side effect.
+func (s *RunService) loseLeaseLocked(now time.Time, lostReason, outputDetail string) *pendingSideEffect {
 	// Record the lost holder and clear active lease ownership.
+	s.boundLeaseID = ""
 	s.lease = ControlLease{
 		Status:         ControlLeaseStatus_CONTROL_LEASE_STATUS_LOST,
 		LastHolderId:   s.lease.HolderId,
 		LastHolderName: s.lease.HolderName,
+		DeviceKey:      s.deviceKey,
+		LostReason:     lostReason,
 	}
 
 	// Stop active commands and motion immediately while preserving latched ESTOP.
@@ -1516,7 +1717,7 @@ func (s *RunService) expireLeaseLocked(now time.Time) *pendingSideEffect {
 	s.outputsLostPending = true
 	for _, out := range s.outputs {
 		out.Status = OutputReportStatus_OUTPUT_REPORT_STATUS_UNKNOWN
-		out.Detail = "Control lease lost; waiting for output report"
+		out.Detail = outputDetail
 		out.ReportedAtUnixMs = 0
 	}
 

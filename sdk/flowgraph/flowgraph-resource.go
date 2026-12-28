@@ -212,6 +212,87 @@ func (r *FlowgraphResource) RestoreFlowgraphRevision(ctx context.Context, reques
 	return resp, nil
 }
 
+// PrepareFlowgraphRevision stages a validated candidate graph revision without
+// modifying the live Flowgraph or any active running selection.
+func (r *FlowgraphResource) PrepareFlowgraphRevision(
+	ctx context.Context,
+	request *PrepareFlowgraphRevisionRequest,
+) (*PrepareFlowgraphRevisionResponse, error) {
+	// Require write authority before staging a prepared revision.
+	if r.ws.GetReadOnly() || r.engine == nil {
+		return nil, tx.ErrNotWrite
+	}
+	write, err := r.engine.NewTransaction(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer write.Discard()
+
+	// Stage the validated candidate revision; a stale edit returns Current without writing.
+	resp, err := PrepareFlowgraphRevision(ctx, write, r.bus, r.engineID, r.key, request)
+	stale, isStale := errors.AsType[*StaleRevisionError](err)
+	if isStale {
+		current := stale.Current
+		current.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, current.GetState())
+		if err != nil {
+			return nil, err
+		}
+		current.PlacementStatuses, err = ReadPlacementStatuses(ctx, write, r.key, current)
+		if err != nil {
+			return nil, err
+		}
+		return &PrepareFlowgraphRevisionResponse{Stale: true, Current: current}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := write.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// ListFlowgraphPreparedRevisions lists staged candidate revisions prepared for
+// this graph alongside its active live revision.
+func (r *FlowgraphResource) ListFlowgraphPreparedRevisions(
+	ctx context.Context,
+	request *ListFlowgraphPreparedRevisionsRequest,
+) (*ListFlowgraphPreparedRevisionsResponse, error) {
+	ws, release, err := r.readState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return ListPreparedRevisions(ctx, ws, r.key, request.GetIncludeWithdrawn())
+}
+
+// WithdrawFlowgraphPreparedRevision withdraws a pending prepared revision so
+// subsequent resumes report it unavailable.
+func (r *FlowgraphResource) WithdrawFlowgraphPreparedRevision(
+	ctx context.Context,
+	request *WithdrawFlowgraphPreparedRevisionRequest,
+) (*WithdrawFlowgraphPreparedRevisionResponse, error) {
+	// Require write authority before updating the prepared revision.
+	if r.ws.GetReadOnly() || r.engine == nil {
+		return nil, tx.ErrNotWrite
+	}
+	write, err := r.engine.NewTransaction(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer write.Discard()
+
+	// Mark the prepared revision withdrawn and commit atomically.
+	resp, err := WithdrawPreparedRevision(ctx, write, r.key, request.GetPreparedId())
+	if err != nil {
+		return nil, err
+	}
+	if err := write.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 // WatchFlowgraph streams committed graph changes until the stream is canceled.
 // It also sends a snapshot when a bound object appears, changes type or is
 // deleted, when a Device reports a node's state or could now take a waiting one,

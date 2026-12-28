@@ -49,6 +49,9 @@ message Config {
   // LeaseTtlMs is the default control lease duration in milliseconds. Zero uses
   // the service default.
   uint64 lease_ttl_ms = 9;
+  // DeviceKey optionally identifies the shared Device World object governed by
+  // this runner's control lease.
+  string device_key = 10;
 }
 
 // ClockSyncRequest is sent by a downstream peer over Bifrost to measure RTT
@@ -111,6 +114,12 @@ message ControlLease {
   string last_holder_id = 6;
   // LastHolderName records the display name of the holder whose lease was lost.
   string last_holder_name = 7;
+  // DeviceKey identifies the shared Device World object governed by this lease,
+  // when configured on the runner.
+  string device_key = 8;
+  // LostReason explains why the lease transitioned to CONTROL_LEASE_STATUS_LOST
+  // (for example, controller connection dropped or lease expired).
+  string lost_reason = 9;
 }
 
 // OutputReportStatus reports whether an output state is confirmed or unknown.
@@ -394,6 +403,30 @@ message WatchRunStateResponse {
   RunSnapshot snapshot = 1;
 }
 
+// HoldControlRequest opens a connection-bound control lease stream. When the
+// controller's stream drops before a voluntary ReleaseControl, the lease
+// transitions immediately to CONTROL_LEASE_STATUS_LOST and every watcher sees it.
+message HoldControlRequest {
+  // HolderId uniquely identifies the requesting controller.
+  string holder_id = 1;
+  // HolderName is the human-readable name shown to other viewers and Scenes.
+  string holder_name = 2;
+  // TtlMs optionally requests a lease duration in milliseconds. Zero uses the
+  // service default lease TTL.
+  uint64 ttl_ms = 3;
+}
+
+// HoldControlResponse confirms the connection-bound lease grant or refusal and
+// streams authoritative RunSnapshot updates while the connection stays open.
+message HoldControlResponse {
+  // Granted is true when this connection holds the active control lease.
+  bool granted = 1;
+  // RefusedReason explains why control was refused, naming the current holder.
+  string refused_reason = 2;
+  // Snapshot is the authoritative run state including the active ControlLease.
+  RunSnapshot snapshot = 3;
+}
+
 // TimelineRunService is served by the standing timeline-runner Flowgraph node
 // on its "run" stream port. Browsers and operators send requests and watch the
 // single service-owned run state through this service.
@@ -404,6 +437,9 @@ service TimelineRunService {
   rpc WatchRunState(WatchRunStateRequest) returns (stream WatchRunStateResponse);
   // AcquireControl acquires or renews the exclusive control lease.
   rpc AcquireControl(AcquireControlRequest) returns (AcquireControlResponse);
+  // HoldControl acquires a connection-bound control lease that transitions
+  // immediately to LOST if the controller's connection drops before release.
+  rpc HoldControl(HoldControlRequest) returns (stream HoldControlResponse);
   // ReleaseControl voluntarily releases the active control lease.
   rpc ReleaseControl(ReleaseControlRequest) returns (ReleaseControlResponse);
   // SendCommand requests a state transition or playhead seek on the run.

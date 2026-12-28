@@ -269,6 +269,9 @@ type Config struct {
 	// LeaseTtlMs is the default control lease duration in milliseconds. Zero uses
 	// the service default.
 	LeaseTtlMs uint64 `protobuf:"varint,9,opt,name=lease_ttl_ms,json=leaseTtlMs,proto3" json:"leaseTtlMs,omitempty"`
+	// DeviceKey optionally identifies the shared Device World object governed by
+	// this runner's control lease.
+	DeviceKey string `protobuf:"bytes,10,opt,name=device_key,json=deviceKey,proto3" json:"deviceKey,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -338,6 +341,13 @@ func (x *Config) GetLeaseTtlMs() uint64 {
 		return x.LeaseTtlMs
 	}
 	return 0
+}
+
+func (x *Config) GetDeviceKey() string {
+	if x != nil {
+		return x.DeviceKey
+	}
+	return ""
 }
 
 // ClockSyncRequest is sent by a downstream peer over Bifrost to measure RTT
@@ -465,6 +475,12 @@ type ControlLease struct {
 	LastHolderId string `protobuf:"bytes,6,opt,name=last_holder_id,json=lastHolderId,proto3" json:"lastHolderId,omitempty"`
 	// LastHolderName records the display name of the holder whose lease was lost.
 	LastHolderName string `protobuf:"bytes,7,opt,name=last_holder_name,json=lastHolderName,proto3" json:"lastHolderName,omitempty"`
+	// DeviceKey identifies the shared Device World object governed by this lease,
+	// when configured on the runner.
+	DeviceKey string `protobuf:"bytes,8,opt,name=device_key,json=deviceKey,proto3" json:"deviceKey,omitempty"`
+	// LostReason explains why the lease transitioned to CONTROL_LEASE_STATUS_LOST
+	// (for example, controller connection dropped or lease expired).
+	LostReason string `protobuf:"bytes,9,opt,name=lost_reason,json=lostReason,proto3" json:"lostReason,omitempty"`
 }
 
 func (x *ControlLease) Reset() {
@@ -518,6 +534,20 @@ func (x *ControlLease) GetLastHolderId() string {
 func (x *ControlLease) GetLastHolderName() string {
 	if x != nil {
 		return x.LastHolderName
+	}
+	return ""
+}
+
+func (x *ControlLease) GetDeviceKey() string {
+	if x != nil {
+		return x.DeviceKey
+	}
+	return ""
+}
+
+func (x *ControlLease) GetLostReason() string {
+	if x != nil {
+		return x.LostReason
 	}
 	return ""
 }
@@ -1448,6 +1478,86 @@ func (x *WatchRunStateResponse) GetSnapshot() *RunSnapshot {
 	return nil
 }
 
+// HoldControlRequest opens a connection-bound control lease stream. When the
+// controller's stream drops before a voluntary ReleaseControl, the lease
+// transitions immediately to CONTROL_LEASE_STATUS_LOST and every watcher sees it.
+type HoldControlRequest struct {
+	unknownFields []byte
+	// HolderId uniquely identifies the requesting controller.
+	HolderId string `protobuf:"bytes,1,opt,name=holder_id,json=holderId,proto3" json:"holderId,omitempty"`
+	// HolderName is the human-readable name shown to other viewers and Scenes.
+	HolderName string `protobuf:"bytes,2,opt,name=holder_name,json=holderName,proto3" json:"holderName,omitempty"`
+	// TtlMs optionally requests a lease duration in milliseconds. Zero uses the
+	// service default lease TTL.
+	TtlMs uint64 `protobuf:"varint,3,opt,name=ttl_ms,json=ttlMs,proto3" json:"ttlMs,omitempty"`
+}
+
+func (x *HoldControlRequest) Reset() {
+	*x = HoldControlRequest{}
+}
+
+func (*HoldControlRequest) ProtoMessage() {}
+
+func (x *HoldControlRequest) GetHolderId() string {
+	if x != nil {
+		return x.HolderId
+	}
+	return ""
+}
+
+func (x *HoldControlRequest) GetHolderName() string {
+	if x != nil {
+		return x.HolderName
+	}
+	return ""
+}
+
+func (x *HoldControlRequest) GetTtlMs() uint64 {
+	if x != nil {
+		return x.TtlMs
+	}
+	return 0
+}
+
+// HoldControlResponse confirms the connection-bound lease grant or refusal and
+// streams authoritative RunSnapshot updates while the connection stays open.
+type HoldControlResponse struct {
+	unknownFields []byte
+	// Granted is true when this connection holds the active control lease.
+	Granted bool `protobuf:"varint,1,opt,name=granted,proto3" json:"granted,omitempty"`
+	// RefusedReason explains why control was refused, naming the current holder.
+	RefusedReason string `protobuf:"bytes,2,opt,name=refused_reason,json=refusedReason,proto3" json:"refusedReason,omitempty"`
+	// Snapshot is the authoritative run state including the active ControlLease.
+	Snapshot *RunSnapshot `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+}
+
+func (x *HoldControlResponse) Reset() {
+	*x = HoldControlResponse{}
+}
+
+func (*HoldControlResponse) ProtoMessage() {}
+
+func (x *HoldControlResponse) GetGranted() bool {
+	if x != nil {
+		return x.Granted
+	}
+	return false
+}
+
+func (x *HoldControlResponse) GetRefusedReason() string {
+	if x != nil {
+		return x.RefusedReason
+	}
+	return ""
+}
+
+func (x *HoldControlResponse) GetSnapshot() *RunSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -1462,6 +1572,7 @@ func (m *Config) CloneVT() *Config {
 	r.SyncIntervalMs = m.SyncIntervalMs
 	r.RunProtocolId = m.RunProtocolId
 	r.LeaseTtlMs = m.LeaseTtlMs
+	r.DeviceKey = m.DeviceKey
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1523,6 +1634,8 @@ func (m *ControlLease) CloneVT() *ControlLease {
 	r.ExpiresAtUnixMs = m.ExpiresAtUnixMs
 	r.LastHolderId = m.LastHolderId
 	r.LastHolderName = m.LastHolderName
+	r.DeviceKey = m.DeviceKey
+	r.LostReason = m.LostReason
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1869,6 +1982,42 @@ func (m *WatchRunStateResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *HoldControlRequest) CloneVT() *HoldControlRequest {
+	if m == nil {
+		return (*HoldControlRequest)(nil)
+	}
+	r := new(HoldControlRequest)
+	r.HolderId = m.HolderId
+	r.HolderName = m.HolderName
+	r.TtlMs = m.TtlMs
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *HoldControlRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *HoldControlResponse) CloneVT() *HoldControlResponse {
+	if m == nil {
+		return (*HoldControlResponse)(nil)
+	}
+	r := new(HoldControlResponse)
+	r.Granted = m.Granted
+	r.RefusedReason = m.RefusedReason
+	r.Snapshot = protobuf_go_lite.CloneVTValue(m.Snapshot)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *HoldControlResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (this *Config) EqualVT(that *Config) bool {
 	if this == that {
 		return true
@@ -1900,6 +2049,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.LeaseTtlMs != that.LeaseTtlMs {
+		return false
+	}
+	if this.DeviceKey != that.DeviceKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1999,6 +2151,12 @@ func (this *ControlLease) EqualVT(that *ControlLease) bool {
 		return false
 	}
 	if this.LastHolderName != that.LastHolderName {
+		return false
+	}
+	if this.DeviceKey != that.DeviceKey {
+		return false
+	}
+	if this.LostReason != that.LostReason {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2544,6 +2702,58 @@ func (this *WatchRunStateResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *HoldControlRequest) EqualVT(that *HoldControlRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.HolderId != that.HolderId {
+		return false
+	}
+	if this.HolderName != that.HolderName {
+		return false
+	}
+	if this.TtlMs != that.TtlMs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *HoldControlRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*HoldControlRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *HoldControlResponse) EqualVT(that *HoldControlResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Granted != that.Granted {
+		return false
+	}
+	if this.RefusedReason != that.RefusedReason {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Snapshot, that.Snapshot) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *HoldControlResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*HoldControlResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the TimelineRunState to JSON.
 func (x TimelineRunState) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), TimelineRunState_name)
@@ -2757,6 +2967,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("leaseTtlMs")
 		s.WriteUint64(x.LeaseTtlMs)
 	}
+	if x.DeviceKey != "" || s.HasField("deviceKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deviceKey")
+		s.WriteString(x.DeviceKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2801,6 +3016,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "lease_ttl_ms", "leaseTtlMs":
 			s.AddField("lease_ttl_ms")
 			x.LeaseTtlMs = s.ReadUint64()
+		case "device_key", "deviceKey":
+			s.AddField("device_key")
+			x.DeviceKey = s.ReadString()
 		}
 	})
 }
@@ -2993,6 +3211,16 @@ func (x *ControlLease) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("lastHolderName")
 		s.WriteString(x.LastHolderName)
 	}
+	if x.DeviceKey != "" || s.HasField("deviceKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deviceKey")
+		s.WriteString(x.DeviceKey)
+	}
+	if x.LostReason != "" || s.HasField("lostReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("lostReason")
+		s.WriteString(x.LostReason)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3031,6 +3259,12 @@ func (x *ControlLease) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "last_holder_name", "lastHolderName":
 			s.AddField("last_holder_name")
 			x.LastHolderName = s.ReadString()
+		case "device_key", "deviceKey":
+			s.AddField("device_key")
+			x.DeviceKey = s.ReadString()
+		case "lost_reason", "lostReason":
+			s.AddField("lost_reason")
+			x.LostReason = s.ReadString()
 		}
 	})
 }
@@ -4356,6 +4590,126 @@ func (x *WatchRunStateResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the HoldControlRequest message to JSON.
+func (x *HoldControlRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.HolderId != "" || s.HasField("holderId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holderId")
+		s.WriteString(x.HolderId)
+	}
+	if x.HolderName != "" || s.HasField("holderName") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holderName")
+		s.WriteString(x.HolderName)
+	}
+	if x.TtlMs != 0 || s.HasField("ttlMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ttlMs")
+		s.WriteUint64(x.TtlMs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the HoldControlRequest to JSON.
+func (x *HoldControlRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the HoldControlRequest message from JSON.
+func (x *HoldControlRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "holder_id", "holderId":
+			s.AddField("holder_id")
+			x.HolderId = s.ReadString()
+		case "holder_name", "holderName":
+			s.AddField("holder_name")
+			x.HolderName = s.ReadString()
+		case "ttl_ms", "ttlMs":
+			s.AddField("ttl_ms")
+			x.TtlMs = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the HoldControlRequest from JSON.
+func (x *HoldControlRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the HoldControlResponse message to JSON.
+func (x *HoldControlResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Granted || s.HasField("granted") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("granted")
+		s.WriteBool(x.Granted)
+	}
+	if x.RefusedReason != "" || s.HasField("refusedReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("refusedReason")
+		s.WriteString(x.RefusedReason)
+	}
+	if x.Snapshot != nil || s.HasField("snapshot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("snapshot")
+		x.Snapshot.MarshalProtoJSON(s.WithField("snapshot"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the HoldControlResponse to JSON.
+func (x *HoldControlResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the HoldControlResponse message from JSON.
+func (x *HoldControlResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "granted":
+			s.AddField("granted")
+			x.Granted = s.ReadBool()
+		case "refused_reason", "refusedReason":
+			s.AddField("refused_reason")
+			x.RefusedReason = s.ReadString()
+		case "snapshot":
+			if s.ReadNil() {
+				x.Snapshot = nil
+				return
+			}
+			x.Snapshot = &RunSnapshot{}
+			x.Snapshot.UnmarshalProtoJSON(s.WithField("snapshot", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the HoldControlResponse from JSON.
+func (x *HoldControlResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *Config) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4384,6 +4738,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.DeviceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceKey)
+		i--
+		dAtA[i] = 0x52
 	}
 	if m.LeaseTtlMs != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LeaseTtlMs))
@@ -4570,6 +4929,16 @@ func (m *ControlLease) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.LostReason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LostReason)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if len(m.DeviceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceKey)
+		i--
+		dAtA[i] = 0x42
 	}
 	if len(m.LastHolderName) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.LastHolderName)
@@ -5642,6 +6011,105 @@ func (m *WatchRunStateResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	return len(dAtA) - i, nil
 }
 
+func (m *HoldControlRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *HoldControlRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *HoldControlRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.TtlMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TtlMs))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.HolderName) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HolderName)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.HolderId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.HolderId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *HoldControlResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *HoldControlResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *HoldControlResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Snapshot != nil {
+		size, err := m.Snapshot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.RefusedReason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RefusedReason)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Granted {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Granted)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *Config) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -5657,6 +6125,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SyncIntervalMs)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RunProtocolId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.LeaseTtlMs)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5703,6 +6172,8 @@ func (m *ControlLease) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ExpiresAtUnixMs)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LastHolderId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LastHolderName)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LostReason)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5988,6 +6459,35 @@ func (m *WatchRunStateResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *HoldControlRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HolderId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.HolderName)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TtlMs)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *HoldControlResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Granted)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RefusedReason)
+	if m.Snapshot != nil {
+		l = m.Snapshot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x TimelineRunState) MarshalProtoText() string {
 	return x.String()
 }
@@ -6045,6 +6545,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.LeaseTtlMs != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lease_ttl_ms")
 		protobuf_go_lite.TextWriteUint(&sb, x.LeaseTtlMs)
+	}
+	if x.DeviceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6148,6 +6652,14 @@ func (x *ControlLease) MarshalProtoText() string {
 	if x.LastHolderName != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "last_holder_name")
 		protobuf_go_lite.TextWriteString(&sb, x.LastHolderName)
+	}
+	if x.DeviceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceKey)
+	}
+	if x.LostReason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lost_reason")
+		protobuf_go_lite.TextWriteString(&sb, x.LostReason)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6741,6 +7253,56 @@ func (x *WatchRunStateResponse) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *HoldControlRequest) MarshalProtoText() string {
+	if x == nil {
+		return "HoldControlRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "HoldControlRequest")
+	if x.HolderId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holder_id")
+		protobuf_go_lite.TextWriteString(&sb, x.HolderId)
+	}
+	if x.HolderName != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "holder_name")
+		protobuf_go_lite.TextWriteString(&sb, x.HolderName)
+	}
+	if x.TtlMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ttl_ms")
+		protobuf_go_lite.TextWriteUint(&sb, x.TtlMs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *HoldControlRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *HoldControlResponse) MarshalProtoText() string {
+	if x == nil {
+		return "HoldControlResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "HoldControlResponse")
+	if x.Granted != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "granted")
+		protobuf_go_lite.TextWriteBool(&sb, x.Granted)
+	}
+	if x.RefusedReason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "refused_reason")
+		protobuf_go_lite.TextWriteString(&sb, x.RefusedReason)
+	}
+	if x.Snapshot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "snapshot")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Snapshot)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *HoldControlResponse) String() string {
+	return x.MarshalProtoText()
+}
+
 func (m *Config) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -6849,6 +7411,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeviceKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -7132,6 +7704,26 @@ func (m *ControlLease) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.LastHolderName = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DeviceKey = v
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LostReason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LostReason = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -8696,6 +9288,156 @@ func (m *WatchRunStateResponse) UnmarshalVT(dAtA []byte) error {
 		}
 		switch fieldNum {
 		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Snapshot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Snapshot == nil {
+				m.Snapshot = &RunSnapshot{}
+			}
+			if err := m.Snapshot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *HoldControlRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: HoldControlRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: HoldControlRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HolderId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HolderId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HolderName", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.HolderName = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TtlMs", wireType)
+			}
+			m.TtlMs = 0
+			m.TtlMs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *HoldControlResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: HoldControlResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: HoldControlResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Granted", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Granted = bool(v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RefusedReason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RefusedReason = v
+		case 3:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field Snapshot", wireType)
 			}

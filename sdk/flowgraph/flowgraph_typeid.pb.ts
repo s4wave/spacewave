@@ -8,6 +8,7 @@ import {
   FlowgraphRun,
   FlowgraphGate,
   FlowgraphFailure,
+  FlowgraphPreparedRevision,
 } from './flowgraph.pb.js'
 
 // FlowgraphTypeID is the type ID of Flowgraph.
@@ -28,6 +29,9 @@ export const FlowgraphGateTypeID = 'flowgraph/gate'
 // FlowgraphFailureTypeID is the type ID of FlowgraphFailure.
 export const FlowgraphFailureTypeID = 'flowgraph/failure'
 
+// FlowgraphPreparedRevisionTypeID is the type ID of FlowgraphPreparedRevision.
+export const FlowgraphPreparedRevisionTypeID = 'flowgraph/prepared-revision'
+
 // FlowgraphTypes lists the typed messages of flowgraph.proto.
 export const FlowgraphTypes = [
   { id: FlowgraphTypeID, message: Flowgraph },
@@ -36,4 +40,5 @@ export const FlowgraphTypes = [
   { id: FlowgraphRunTypeID, message: FlowgraphRun },
   { id: FlowgraphGateTypeID, message: FlowgraphGate },
   { id: FlowgraphFailureTypeID, message: FlowgraphFailure },
+  { id: FlowgraphPreparedRevisionTypeID, message: FlowgraphPreparedRevision },
 ] as const

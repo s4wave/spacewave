@@ -5078,7 +5078,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "b7b9bc86b5db635732d135d9d8506ed0f1d808dcdc570954453203fbb2ac9c28",
+          "hash": "80718f3d5cde570114b3d40876392bbd31b882523b01af89ca2211c8b683c278",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",
@@ -5756,7 +5756,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {
-          "hash": "65f5c79f70558b58aa3a71331d2c52413c66651d9cfe4e5ac7a812b178cd0f7d",
+          "hash": "a4804754dfe546833c1bd088358ad844f868e73add1e3caa39c28b4a0feb0a5e",
           "generatedFiles": [
             "sdk/timeline/runner/runner.pb.go",
             "sdk/timeline/runner/runner.pb.ts",

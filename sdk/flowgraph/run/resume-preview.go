@@ -45,21 +45,88 @@ type resumePlan struct {
 	noop bool
 }
 
+// resolveResumeTarget loads the exact target graph snapshot selected by
+// targetRevision or preparedRevisionID, refusing with *RevisionUnavailableError
+// if the reviewed revision was superseded, missing, or withdrawn.
+func resolveResumeTarget(
+	ctx context.Context,
+	ws world.WorldState,
+	flowgraphKey string,
+	targetRevision uint64,
+	preparedRevisionID string,
+) (*s4wave_flowgraph.FlowgraphSnapshot, uint64, string, error) {
+	// Read the active live Flowgraph revision first so every error reports it.
+	preparedID := strings.TrimSpace(preparedRevisionID)
+	if targetRevision != 0 && preparedID != "" {
+		return nil, 0, "", errors.New("target_revision and prepared_revision_id cannot both be set")
+	}
+	live, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, flowgraphKey)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	activeRev := live.GetRevision()
+
+	// Resolve an explicit prepared revision without mutating the live graph.
+	if preparedID != "" {
+		rev, readErr := s4wave_flowgraph.ReadPreparedRevision(ctx, ws, flowgraphKey, preparedID)
+		if errors.Is(readErr, world.ErrObjectNotFound) {
+			return nil, activeRev, "", &s4wave_flowgraph.RevisionUnavailableError{
+				PreparedRevisionID: preparedID,
+				ActiveRevision:     activeRev,
+				Reason:             "prepared revision not found",
+			}
+		}
+		if readErr != nil {
+			return nil, activeRev, "", readErr
+		}
+		if rev.GetWithdrawn() {
+			return nil, activeRev, "", &s4wave_flowgraph.RevisionUnavailableError{
+				PreparedRevisionID: preparedID,
+				ActiveRevision:     activeRev,
+				Reason:             "prepared revision was withdrawn",
+			}
+		}
+		snap := &s4wave_flowgraph.FlowgraphSnapshot{
+			State:      rev.GetState().CloneVT(),
+			Placements: rev.GetPlacements(),
+			Revision:   rev.GetBaseRevision(),
+		}
+		return snap, activeRev, preparedID, nil
+	}
+
+	// Enforce exact live revision matching so a newer revision never runs silently.
+	if targetRevision != 0 && activeRev != targetRevision {
+		return nil, activeRev, "", &s4wave_flowgraph.RevisionUnavailableError{
+			RequestedRevision: targetRevision,
+			ActiveRevision:    activeRev,
+			Reason:            "flowgraph moved past the reviewed revision",
+		}
+	}
+	return live, activeRev, "", nil
+}
+
 // PreviewResume compares a run's pinned Flowgraph revision with the
-// Flowgraph's current revision and lists the Steps that would rerun, be
-// reused, be dropped, stay held, or continue in flight without mutating state.
+// Flowgraph's current (or explicitly selected) revision and lists the Steps
+// that would rerun, be reused, be dropped, stay held, or continue in flight
+// without mutating state.
 func PreviewResume(
 	ctx context.Context,
 	ws world.WorldState,
 	req *s4wave_flowgraph.PreviewFlowgraphRunResumeRequest,
 ) (*s4wave_flowgraph.PreviewFlowgraphRunResumeResponse, error) {
-	// Read the run, its pinned graph, and the Flowgraph's current revision.
+	// Read the run, its pinned graph, and the exact target graph snapshot.
 	obj, run, pinnedGraph, err := readRun(ctx, ws, req.GetRunKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
 		return nil, err
 	}
-	targetSnapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, run.GetFlowgraphKey())
+	targetSnapshot, activeRev, selectedPreparedID, err := resolveResumeTarget(
+		ctx,
+		ws,
+		run.GetFlowgraphKey(),
+		req.GetTargetRevision(),
+		req.GetPreparedRevisionId(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +136,8 @@ func PreviewResume(
 	if err != nil {
 		return nil, err
 	}
+	plan.preview.PreparedRevisionId = selectedPreparedID
+	plan.preview.ActiveRevision = activeRev
 	return plan.preview, nil
 }
 
