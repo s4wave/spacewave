@@ -78,7 +78,10 @@ func (c *Controller) resolveObjectType(dir objecttype.LookupObjectType) (directi
 }
 
 // resolveObjectTypeMetadata resolves LookupObjectTypeMetadata for built-in
-// ObjectTypes that implement s4wave_objecttype_registry.MetadataProvider.
+// ObjectTypes. A type that implements no
+// s4wave_objecttype_registry.MetadataProvider resolves to empty metadata, as a
+// plugin's registration without metadata does, so a caller can tell it from a
+// type nothing registers.
 func (c *Controller) resolveObjectTypeMetadata(dir s4wave_objecttype_registry.LookupObjectTypeMetadata) (directive.Resolver, error) {
 	typeID := dir.LookupObjectTypeMetadataTypeID()
 	if typeID == "" {
@@ -86,20 +89,21 @@ func (c *Controller) resolveObjectTypeMetadata(dir s4wave_objecttype_registry.Lo
 	}
 
 	return directive.NewFuncResolver(func(ctx context.Context, handler directive.ResolverHandler) error {
-		// Look up the built-in object type and return a copy of its static metadata.
+		// Look up the built-in object type.
 		objType, err := c.lookupFunc(ctx, typeID)
-		if err != nil {
+		if err != nil || objType == nil {
 			return err
 		}
-		mp, ok := objType.(s4wave_objecttype_registry.MetadataProvider)
-		if !ok {
-			return nil
+
+		// Return a copy of its static metadata, or empty metadata.
+		var meta *s4wave_objecttype_registry.ObjectTypeMetadata
+		if mp, ok := objType.(s4wave_objecttype_registry.MetadataProvider); ok {
+			meta = mp.GetObjectTypeMetadata().CloneVT()
 		}
-		meta := mp.GetObjectTypeMetadata()
 		if meta == nil {
-			return nil
+			meta = &s4wave_objecttype_registry.ObjectTypeMetadata{}
 		}
-		if _, ok := handler.AddValue(meta.CloneVT()); !ok {
+		if _, ok := handler.AddValue(meta); !ok {
 			return ctx.Err()
 		}
 		return nil

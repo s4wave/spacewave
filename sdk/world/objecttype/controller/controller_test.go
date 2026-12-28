@@ -24,8 +24,8 @@ func (s stubMetadataObjectType) GetObjectTypeMetadata() *s4wave_objecttype_regis
 }
 
 // TestControllerResolvesBuiltinMetadata verifies LookupObjectTypeMetadata
-// resolves for built-in ObjectTypes implementing MetadataProvider and returns
-// nil for types without metadata.
+// resolves for built-in ObjectTypes implementing MetadataProvider, returns empty
+// metadata for a built-in type that declares none, and nil for an unknown type.
 func TestControllerResolvesBuiltinMetadata(t *testing.T) {
 	// Register a built-in lookup controller with one metadata-bearing type and one plain type.
 	ctx := t.Context()
@@ -69,13 +69,22 @@ func TestControllerResolvesBuiltinMetadata(t *testing.T) {
 		t.Fatalf("got metadata = %+v, want event output port", got)
 	}
 
-	// Confirm a built-in type without MetadataProvider returns nil without error.
+	// Confirm a built-in type without MetadataProvider returns empty metadata.
 	plain, err := s4wave_objecttype_registry.ExLookupObjectTypeMetadata(ctx, b, "plain/type")
 	if err != nil {
 		t.Fatalf("ExLookupObjectTypeMetadata(plain/type): %v", err)
 	}
-	if plain != nil {
-		t.Fatalf("got plain metadata = %+v, want nil", plain)
+	if plain == nil || plain.SizeVT() != 0 {
+		t.Fatalf("got plain metadata = %+v, want empty", plain)
+	}
+
+	// Confirm a type nothing registers returns nil without error.
+	unknown, err := s4wave_objecttype_registry.ExLookupObjectTypeMetadata(ctx, b, "unknown/type")
+	if err != nil {
+		t.Fatalf("ExLookupObjectTypeMetadata(unknown/type): %v", err)
+	}
+	if unknown != nil {
+		t.Fatalf("got unknown metadata = %+v, want nil", unknown)
 	}
 }
 
