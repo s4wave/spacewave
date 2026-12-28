@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -177,6 +178,42 @@ func (k *KeyIndex) Size() (keys int, at uint64) {
 		return len(set.keys), set.at
 	}
 	return 0, 0
+}
+
+// Holds reports whether the published set has key, and whether a set is
+// published at all. The set may trail the World by a catch-up and no view
+// reruns on the answer, so it serves a choice that may be a moment old, such as
+// the order in which waiting views build, and never what a view shows. A nil
+// index is never ready.
+func (k *KeyIndex) Holds(key string) (held, ready bool) {
+	// Without a published set the index knows nothing yet.
+	if k == nil {
+		return false, false
+	}
+	set := k.set.Load()
+	if set == nil {
+		return false, false
+	}
+
+	// Look the key up.
+	_, held = set.keys[key]
+	return held, true
+}
+
+// Keys returns the keys of the published set in no order, and false before the
+// first build ends. Like Holds, it may trail the World by a catch-up.
+func (k *KeyIndex) Keys() ([]string, bool) {
+	// Without a published set the index knows nothing yet.
+	if k == nil {
+		return nil, false
+	}
+	set := k.set.Load()
+	if set == nil {
+		return nil, false
+	}
+
+	// Copy the keys out of the shared set.
+	return slices.Collect(maps.Keys(set.keys)), true
 }
 
 // edges returns the lookup of key's edges of the index's predicate.
