@@ -38,7 +38,7 @@ func TestDevImagePublish(t *testing.T) {
 	images := map[string]*devimagetest.Fixture{"1": devimagetest.New(t, "1"), "2": devimagetest.New(t, "2")}
 	current := images["1"]
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
-	h.tb.StaticResolver.AddFactory(os_devimage_build.NewFactory(current.Fetch))
+	h.tb.StaticResolver.AddFactory(os_devimage_build.NewFetchFactory(current.Fetch))
 	h.tb.StaticResolver.AddFactory(os_image_name.NewFactory())
 	h.tb.StaticResolver.AddFactory(os_image_sign.NewFactory(h.tb.Bus))
 	h.tb.StaticResolver.AddFactory(os_release_publish.NewFactory())

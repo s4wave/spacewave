@@ -31,7 +31,7 @@ import (
 // serves them only in a native build.
 func osImageFactories(b bus.Bus) []controller.Factory {
 	return []controller.Factory{
-		os_devimage_build.NewFactory(nil),
+		os_devimage_build.NewFactory(),
 		os_image_build.NewFactory(),
 		os_image_name.NewFactory(),
 		os_image_sign.NewFactory(b),

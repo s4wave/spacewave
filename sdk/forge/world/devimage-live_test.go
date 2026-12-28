@@ -149,7 +149,7 @@ func TestDevImageSandboxLive(t *testing.T) {
 	// Serve the Steps of the publishing and cache fill Flowgraphs.
 	h.tb.StaticResolver.AddFactory(sandboxes)
 	h.tb.StaticResolver.AddFactory(flowgraph_run.NewFactory(h.tb.Bus))
-	h.tb.StaticResolver.AddFactory(os_devimage_build.NewFactory(os_devimage.NewFetcher()))
+	h.tb.StaticResolver.AddFactory(os_devimage_build.NewFetchFactory(os_devimage.NewFetcher()))
 	h.tb.StaticResolver.AddFactory(os_image_name.NewFactory())
 	h.tb.StaticResolver.AddFactory(os_image_sign.NewFactory(h.tb.Bus))
 	h.tb.StaticResolver.AddFactory(os_release_publish.NewFactory())
