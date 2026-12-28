@@ -4,7 +4,13 @@ import {
   type Clip,
   type ControlLane,
   type Timeline,
+  type Track,
 } from '@s4wave/sdk/timeline/timeline.pb.js'
+
+import {
+  compareTrackRecording,
+  type RecordingComparisonView,
+} from './recording-comparison.js'
 
 // LaneKind is the domain a lane draws: the Timeline's track kinds, named for
 // the person reading the lanes.
@@ -28,21 +34,24 @@ export const LANE_LABELS: Record<LaneKind, string> = {
 
 // ClipView is one clip block: where it starts and how long it runs, in
 // nanoseconds, and a short detail line from its body.
-interface ClipView {
+export interface ClipView {
   id: string
   name: string
   startNs: number
   durationNs: number
   detail: string
+  clip?: Clip
 }
 
 // LaneView is one track's lane.
-interface LaneView {
+export interface LaneView {
   id: string
   name: string
   kind: LaneKind
   muted: boolean
   clips: ClipView[]
+  track?: Track
+  recordingComparison?: RecordingComparisonView | null
 }
 
 // SegmentView is one segment band. gate is set for a WAIT_OPERATOR segment,
@@ -96,6 +105,7 @@ export function buildTimelineModel(timeline: Timeline): TimelineModel {
         startNs: Number(clip.startNs ?? 0n),
         durationNs: Number(clip.durationNs ?? 0n),
         detail: clipDetail(clip.body),
+        clip,
       }))
       clips.sort((a, b) => a.startNs - b.startNs)
       return [
@@ -105,6 +115,8 @@ export function buildTimelineModel(timeline: Timeline): TimelineModel {
           kind,
           muted: track.muted ?? false,
           clips,
+          track,
+          recordingComparison: compareTrackRecording(track, timeline.timebase),
         },
       ]
     })

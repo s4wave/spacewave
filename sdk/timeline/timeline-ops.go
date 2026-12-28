@@ -12,6 +12,10 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// ErrStaleRevision indicates a conditional Timeline edit targeted a revision
+// that no longer matches the object's current revision in World.
+var ErrStaleRevision = errors.New("timeline revision is stale")
+
 // Validate requires the object key, name, valid timebase, optional safety
 // bounds, and timestamp.
 func (o *CreateTimelineOp) Validate() error {
@@ -125,17 +129,22 @@ func (o *PutTrackOp) Validate() error {
 	return o.GetTimestamp().Validate(false)
 }
 
-// ApplyWorldOp atomically inserts or replaces the Track on the Timeline.
+// ApplyWorldOp atomically inserts or replaces the Track on the Timeline,
+// refusing the edit when expected_revision is non-zero and does not match the
+// object's current revision.
 func (o *PutTrackOp) ApplyWorldOp(
 	ctx context.Context,
 	_ *logrus.Entry,
 	ws world.WorldState,
 	_ peer.ID,
 ) (sysErr bool, err error) {
+	// Validate the request before inspecting or mutating World state.
 	if err := o.Validate(); err != nil {
 		return false, err
 	}
-	return mutateTimeline(ctx, ws, o.GetObjectKey(), o.GetTimestamp(), func(tl *Timeline) error {
+
+	// Enforce the optimistic revision check inside the write transaction.
+	return mutateTimelineChecked(ctx, ws, o.GetObjectKey(), o.GetExpectedRevision(), o.GetTimestamp(), func(tl *Timeline) error {
 		tl.PutTrack(o.GetTrack().CloneVT())
 		return nil
 	})
@@ -356,10 +365,42 @@ func mutateTimeline(
 	ts *timestamppb.Timestamp,
 	fn func(tl *Timeline) error,
 ) (sysErr bool, err error) {
+	return mutateTimelineChecked(ctx, ws, key, 0, ts, fn)
+}
+
+// mutateTimelineChecked loads the Timeline at key, optionally enforces
+// expectedRev against the object's current revision before mutating, runs fn
+// under write access, stamps UpdatedAt, and writes the updated block back
+// atomically.
+func mutateTimelineChecked(
+	ctx context.Context,
+	ws world.WorldState,
+	key string,
+	expectedRev uint64,
+	ts *timestamppb.Timestamp,
+	fn func(tl *Timeline) error,
+) (sysErr bool, err error) {
 	// Require the target object to be an existing Timeline.
 	if err := world_types.CheckObjectType(ctx, ws, key, TimelineTypeID); err != nil {
 		return !world.IsOpRefusedError(err), err
 	}
+
+	// Check expectedRev against the current World object revision before reading
+	// or mutating the block so concurrent edits never overwrite each other.
+	if expectedRev > 0 {
+		rev, revFound, revErr := world.GetObjectRev(ctx, ws, key)
+		if revErr != nil {
+			return true, revErr
+		}
+		if !revFound {
+			return false, world.NewOpRefusedError(errors.Errorf("timeline %q not found", key))
+		}
+		if rev != expectedRev {
+			return false, world.NewOpRefusedError(errors.Wrapf(ErrStaleRevision, "timeline %q is at revision %d, expected %d", key, rev, expectedRev))
+		}
+	}
+
+	// Load the target Timeline object state for block mutation.
 	objState, found, err := ws.GetObject(ctx, key)
 	defer world.ReleaseObjectState(objState)
 	if err != nil {

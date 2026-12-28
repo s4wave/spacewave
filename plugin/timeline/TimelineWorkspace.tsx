@@ -2,17 +2,30 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
 
-import type { Timeline } from '@s4wave/sdk/timeline/timeline.pb.js'
+import type {
+  CurveInterpolation,
+  Timeline,
+  Track,
+} from '@s4wave/sdk/timeline/timeline.pb.js'
 import { useMediaQuery } from '@s4wave/web/hooks/useMediaQuery.js'
 import {
   useStateAtom,
   useStateNamespace,
 } from '@s4wave/web/state/persist-store.js'
 
+import {
+  initialLaneEditorState,
+  laneEditorReducer,
+  moveKeyframeInTrackWithIndex,
+  setKeyframeInterpolationInTrack,
+  type DragPreview,
+  type KeyframeSelection,
+} from './lane-editor.js'
 import { OperatorConsole } from './OperatorConsole.js'
 import { PlayheadClock, type FrameScheduler } from './playhead-clock.js'
 import { buildTimelineModel, type TimelineModel } from './timeline-model.js'
@@ -46,8 +59,159 @@ const phoneQuery = '(max-width: 639px)'
 // TimelineRunService in either editor or Operator Console mode. Both modes
 // share one TimelineTransport subscription, so switching modes keeps the same
 // watch stream without mutating run state in the browser.
+// formatSaveError formats a failed PutTrack error into a short active-verb
+// notice, naming stale concurrent edits explicitly.
+function formatSaveError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err)
+  if (/stale|revision/i.test(message)) {
+    return 'Refresh before saving: another viewer updated this track.'
+  }
+  return message
+}
+
+// controlKeyframeAt reads one keyframe from a track's control clip.
+function controlKeyframeAt(track: Track, clipId: string, index: number) {
+  const clip = (track.clips ?? []).find((c) => c.id === clipId)
+  return clip?.body?.case === 'control'
+    ? clip.body.value.keyframes?.[index]
+    : undefined
+}
+
+// resolveMovedTrack returns the updated track and post-sort keyframe index,
+// or null when the clamped drag leaves the keyframe unchanged.
+function resolveMovedTrack(
+  previous: Track,
+  drag: DragPreview,
+): { track: Track; keyframeIndex: number } | null {
+  const prevKf = controlKeyframeAt(previous, drag.clipId, drag.keyframeIndex)
+  const moved = moveKeyframeInTrackWithIndex(
+    previous,
+    drag.clipId,
+    drag.keyframeIndex,
+    drag.offsetNs,
+    drag.value,
+  )
+  const nextKf = controlKeyframeAt(moved.track, drag.clipId, moved.keyframeIndex)
+  if (
+    prevKf &&
+    nextKf &&
+    (prevKf.offsetNs ?? 0n) === (nextKf.offsetNs ?? 0n) &&
+    (prevKf.value ?? 0) === (nextKf.value ?? 0)
+  ) {
+    return null
+  }
+  return moved
+}
+
+// useLaneEditor manages keyframe selection, drag previews, undo history, and
+// optimistic PutTrack saves for TimelineWorkspace.
+function useLaneEditor(
+  tracks: readonly Track[] | undefined,
+  timelineRevision: bigint | undefined,
+  onPutTrack: ((track: Track, expectedRevision: bigint) => Promise<void>) | undefined,
+) {
+  const [editor, dispatch] = useReducer(
+    laneEditorReducer,
+    initialLaneEditorState,
+  )
+  const commitTrack = useCallback(
+    async (
+      nextTrack: Track,
+      opts: {
+        pushUndo?: Track
+        popUndo?: boolean
+        selected?: KeyframeSelection
+      },
+    ) => {
+      if (!onPutTrack) return
+      dispatch({ type: 'save-start' })
+      try {
+        await onPutTrack(nextTrack, timelineRevision ?? 0n)
+        const undoEntry = opts.pushUndo
+          ? { trackId: nextTrack.id ?? '', previous: opts.pushUndo }
+          : undefined
+        dispatch({
+          type: 'save-ok',
+          pushUndo: undoEntry,
+          popUndo: opts.popUndo,
+          selected: opts.selected,
+        })
+      } catch (err) {
+        dispatch({ type: 'save-error', notice: formatSaveError(err) })
+      }
+    },
+    [onPutTrack, timelineRevision],
+  )
+  const onSelectKeyframe = useCallback((selection: KeyframeSelection) => {
+    dispatch({ type: 'select', selection })
+  }, [])
+  const onDragStart = useCallback((drag: DragPreview) => {
+    dispatch({ type: 'drag-start', drag })
+  }, [])
+  const onDragMove = useCallback((offsetNs: bigint, value: number) => {
+    dispatch({ type: 'drag-move', offsetNs, value })
+  }, [])
+  const onDragCancel = useCallback(() => {
+    dispatch({ type: 'drag-cancel' })
+  }, [])
+  const onDragEnd = useCallback(
+    (drag: DragPreview) => {
+      const previous = (tracks ?? []).find((t) => t.id === drag.trackId)
+      const moved = previous ? resolveMovedTrack(previous, drag) : null
+      if (!previous || !moved) {
+        dispatch({ type: 'drag-cancel' })
+        return
+      }
+      void commitTrack(moved.track, {
+        pushUndo: previous,
+        selected: {
+          trackId: drag.trackId,
+          clipId: drag.clipId,
+          keyframeIndex: moved.keyframeIndex,
+        },
+      })
+    },
+    [tracks, commitTrack],
+  )
+  const onChangeInterpolation = useCallback(
+    (mode: CurveInterpolation) => {
+      const sel = editor.selected
+      const previous = sel
+        ? (tracks ?? []).find((t) => t.id === sel.trackId)
+        : undefined
+      if (!sel || !previous) return
+      const nextTrack = setKeyframeInterpolationInTrack(
+        previous,
+        sel.clipId,
+        sel.keyframeIndex,
+        mode,
+      )
+      void commitTrack(nextTrack, { pushUndo: previous })
+    },
+    [editor.selected, tracks, commitTrack],
+  )
+  const onUndo = useCallback(() => {
+    const entry = editor.undoStack[editor.undoStack.length - 1]
+    if (!entry) return
+    void commitTrack(entry.previous, { popUndo: true })
+  }, [editor.undoStack, commitTrack])
+
+  return {
+    editor,
+    onSelectKeyframe,
+    onDragStart: onPutTrack ? onDragStart : undefined,
+    onDragMove: onPutTrack ? onDragMove : undefined,
+    onDragEnd: onPutTrack ? onDragEnd : undefined,
+    onDragCancel: onPutTrack ? onDragCancel : undefined,
+    onChangeInterpolation: onPutTrack ? onChangeInterpolation : undefined,
+    onUndo: onPutTrack ? onUndo : undefined,
+  }
+}
+
 export function TimelineWorkspace({
   timeline,
+  timelineRevision,
+  onPutTrack,
   runClient = null,
   holderId = 'viewer/local',
   holderName = 'Operator',
@@ -56,6 +220,8 @@ export function TimelineWorkspace({
   frames,
 }: {
   timeline: Timeline
+  timelineRevision?: bigint
+  onPutTrack?: (track: Track, expectedRevision: bigint) => Promise<void>
   runClient?: TimelineRunClient | null
   holderId?: string
   holderName?: string
@@ -84,6 +250,7 @@ export function TimelineWorkspace({
   const [picked, setPicked] = useStateAtom<WorkspaceMode | ''>(ns, 'mode', '')
   const phone = useMediaQuery(phoneQuery)
   const mode: WorkspaceMode = picked || (phone ? 'console' : 'editor')
+  const lane = useLaneEditor(timeline.tracks, timelineRevision, onPutTrack)
 
   // Hand an edited Timeline to the watching transport, and abort its watch
   // stream when the workspace unmounts or switches runner clients.
@@ -123,6 +290,7 @@ export function TimelineWorkspace({
   const onReleaseControl = useCallback(() => {
     void transport.releaseControl()
   }, [transport])
+
   const now = useMemo(() => (frames ? () => frames.now() : undefined), [frames])
   const notice = transportNotice ?? serviceNotice
   const showScene = scenePane !== undefined && scene
@@ -175,6 +343,14 @@ export function TimelineWorkspace({
             timebase={timeline.timebase}
             clock={transport.clock}
             beats={beats}
+            editor={lane.editor}
+            onSelectKeyframe={lane.onSelectKeyframe}
+            onDragStart={lane.onDragStart}
+            onDragMove={lane.onDragMove}
+            onDragEnd={lane.onDragEnd}
+            onDragCancel={lane.onDragCancel}
+            onChangeInterpolation={lane.onChangeInterpolation}
+            onUndo={lane.onUndo}
           />
         </div>
         {showScene && (

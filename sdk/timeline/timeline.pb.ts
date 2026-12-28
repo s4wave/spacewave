@@ -348,6 +348,87 @@ export const Segment: MessageType<Segment> =
   ])
 
 /**
+ * RecordingSample is one recorded scalar sample aligned to a recording clock.
+ *
+ * @generated from message s4wave.timeline.RecordingSample
+ */
+export interface RecordingSample {
+  /**
+   * OffsetNs is the sample timestamp relative to the recording origin, in
+   * nanoseconds.
+   */
+  offsetNs?: bigint
+  /**
+   * Value is the recorded scalar value when present is true.
+   */
+  value?: number
+  /**
+   * Present reports whether a reading existed at offset_ns. When false, the
+   * sample marks a missing-data gap rather than a zero value.
+   */
+  present?: boolean
+}
+
+export const RecordingSample: MessageType<RecordingSample> =
+  /* @__PURE__ */ createMessageType<RecordingSample>(
+    's4wave.timeline.RecordingSample',
+    () => [
+      [1, 'offset_ns', 3],
+      [2, 'value', 1],
+      [3, 'present', 8],
+    ],
+  )
+
+/**
+ * TrackRecordingRef attaches recorded samples to a Track for comparison
+ * against its simulated curve on one timeline clock.
+ *
+ * @generated from message s4wave.timeline.TrackRecordingRef
+ */
+export interface TrackRecordingRef {
+  /**
+   * SourceKey identifies the recording source or World object key.
+   */
+  sourceKey?: string
+  /**
+   * Label is the display label for the recording overlay.
+   */
+  label?: string
+  /**
+   * Channel optionally selects the control channel to compare against.
+   */
+  channel?: string
+  /**
+   * ClockOffsetNs shifts recording sample offsets onto the timeline clock, in
+   * nanoseconds.
+   */
+  clockOffsetNs?: bigint
+  /**
+   * MaxGapNs splits the overlay into separate segments when consecutive
+   * present samples are farther apart than this duration. Zero disables
+   * distance-based splitting.
+   */
+  maxGapNs?: bigint
+  /**
+   * Samples are ordered by non-decreasing offset_ns.
+   */
+  samples?: RecordingSample[]
+}
+
+export const TrackRecordingRef: MessageType<TrackRecordingRef> =
+  /* @__PURE__ */ createMessageType<TrackRecordingRef>(
+    's4wave.timeline.TrackRecordingRef',
+    () => [
+      [1, 'source_key', 9],
+      [2, 'label', 9],
+      [3, 'channel', 9],
+      [4, 'clock_offset_ns', 3],
+      [5, 'max_gap_ns', 3],
+      [6, 'samples', 11, 1, RecordingSample.codec],
+    ],
+  )
+
+/**
  * Track is one typed lane of clips on a Timeline.
  *
  * @generated from message s4wave.timeline.Track
@@ -382,6 +463,11 @@ export interface Track {
    * Clips are the timed items scheduled on this track, each with a unique id.
    */
   clips?: Clip[]
+  /**
+   * RecordingRef optionally links recorded samples to compare against this
+   * track's simulated curve.
+   */
+  recordingRef?: TrackRecordingRef
 }
 
 export const Track: MessageType<Track> =
@@ -393,6 +479,7 @@ export const Track: MessageType<Track> =
     [5, 'port_name', 9],
     [6, 'muted', 8],
     [7, 'clips', 11, 1, Clip.codec],
+    [8, 'recording_ref', 11, 0, TrackRecordingRef.codec],
   ])
 
 /**
@@ -1021,6 +1108,11 @@ export interface PutTrackOp {
    * Timestamp is the update timestamp.
    */
   timestamp?: Date
+  /**
+   * ExpectedRevision refuses the edit unless the Timeline object is still at
+   * this revision. Zero applies the edit regardless of current revision.
+   */
+  expectedRevision?: bigint
 }
 
 export const PutTrackOp: MessageType<PutTrackOp> =
@@ -1030,6 +1122,7 @@ export const PutTrackOp: MessageType<PutTrackOp> =
       [1, 'object_key', 9],
       [2, 'track', 11, 0, Track.codec],
       [3, 'timestamp', 11, 0, Timestamp.codec],
+      [4, 'expected_revision', 4],
     ],
   )
 

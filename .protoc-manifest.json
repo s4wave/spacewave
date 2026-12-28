@@ -5704,7 +5704,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline": {
-          "hash": "736f0213ff9ea1c7e5d4726fdbca16aeb3ee1265fa1a449e6349f65b26a49d82",
+          "hash": "a67d8fd19b485c56b5a7df8c836ae3d3e567639849ade7ec8344a1d690903bbc",
           "generatedFiles": [
             "sdk/timeline/timeline.pb.go",
             "sdk/timeline/timeline.pb.ts",

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
@@ -303,6 +304,35 @@ func (t *Track) Validate() error {
 			return errors.Errorf("track %q: duplicate clip id %q", t.GetId(), clip.GetId())
 		}
 		clipIDs[clip.GetId()] = struct{}{}
+	}
+
+	// Validate the optional linked recording reference.
+	return validateRecordingRef(t.GetRecordingRef())
+}
+
+// validateRecordingRef ensures a TrackRecordingRef names a source, uses a
+// non-negative gap threshold, and orders samples by non-decreasing offset_ns.
+func validateRecordingRef(ref *TrackRecordingRef) error {
+	// Allow tracks with no linked recording.
+	if ref == nil || ref.SizeVT() == 0 {
+		return nil
+	}
+
+	// Require a non-empty source key and non-negative gap threshold.
+	if strings.TrimSpace(ref.GetSourceKey()) == "" {
+		return errors.New("track recording source_key is empty")
+	}
+	if ref.GetMaxGapNs() < 0 {
+		return errors.Errorf("track recording %q: max_gap_ns must be non-negative", ref.GetSourceKey())
+	}
+
+	// Require sample offsets to be monotonically non-decreasing.
+	var prev int64
+	for i, sample := range ref.GetSamples() {
+		if i > 0 && sample.GetOffsetNs() < prev {
+			return errors.Errorf("track recording %q: samples out of order at index %d", ref.GetSourceKey(), i)
+		}
+		prev = sample.GetOffsetNs()
 	}
 	return nil
 }

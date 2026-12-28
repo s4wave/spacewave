@@ -89,6 +89,38 @@ enum TrackKind {
   TRACK_KIND_SPATIAL = 4;
 }
 
+// RecordingSample is one recorded scalar sample aligned to a recording clock.
+message RecordingSample {
+  // OffsetNs is the sample timestamp relative to the recording origin, in
+  // nanoseconds.
+  int64 offset_ns = 1;
+  // Value is the recorded scalar value when present is true.
+  double value = 2;
+  // Present reports whether a reading existed at offset_ns. When false, the
+  // sample marks a missing-data gap rather than a zero value.
+  bool present = 3;
+}
+
+// TrackRecordingRef attaches recorded samples to a Track for comparison
+// against its simulated curve on one timeline clock.
+message TrackRecordingRef {
+  // SourceKey identifies the recording source or World object key.
+  string source_key = 1;
+  // Label is the display label for the recording overlay.
+  string label = 2;
+  // Channel optionally selects the control channel to compare against.
+  string channel = 3;
+  // ClockOffsetNs shifts recording sample offsets onto the timeline clock, in
+  // nanoseconds.
+  int64 clock_offset_ns = 4;
+  // MaxGapNs splits the overlay into separate segments when consecutive
+  // present samples are farther apart than this duration. Zero disables
+  // distance-based splitting.
+  int64 max_gap_ns = 5;
+  // Samples are ordered by non-decreasing offset_ns.
+  repeated RecordingSample samples = 6;
+}
+
 // Track is one typed lane of clips on a Timeline.
 message Track {
   // Id uniquely identifies this track within the Timeline.
@@ -106,6 +138,9 @@ message Track {
   bool muted = 6;
   // Clips are the timed items scheduled on this track, each with a unique id.
   repeated Clip clips = 7;
+  // RecordingRef optionally links recorded samples to compare against this
+  // track's simulated curve.
+  TrackRecordingRef recording_ref = 8;
 }
 
 // Clip is a timed item on a Track. Its body variant must match the track kind.
@@ -394,6 +429,9 @@ message PutTrackOp {
   Track track = 2;
   // Timestamp is the update timestamp.
   .google.protobuf.Timestamp timestamp = 3;
+  // ExpectedRevision refuses the edit unless the Timeline object is still at
+  // this revision. Zero applies the edit regardless of current revision.
+  uint64 expected_revision = 4;
 }
 
 // DeleteTrackOp removes a Track by id from a Timeline.

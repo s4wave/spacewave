@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { LuClapperboard } from 'react-icons/lu'
 
 import {
@@ -6,11 +6,15 @@ import {
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
-import { Timeline } from '@s4wave/sdk/timeline/timeline.pb.js'
+import {
+  PutTrackOp,
+  Timeline,
+  type Track,
+} from '@s4wave/sdk/timeline/timeline.pb.js'
+import { PutTrackOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
 import { TimelineRunServiceClient } from '@s4wave/sdk/timeline/runner/runner_srpc.pb.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
 import { iriToKey, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
-import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
@@ -38,11 +42,24 @@ function createViewerId(): string {
   return `viewer/${viewerCounter}`
 }
 
-// readTimeline decodes the Timeline block at the object's root.
-const readTimeline: ObjectQuery<Timeline | null> = async (object, signal) => {
-  using cursor = await accessObjectRootWorldState(object, signal)
+// TimelineSnapshot pairs a decoded Timeline with its World object revision.
+interface TimelineSnapshot {
+  timeline: Timeline
+  rev: bigint
+}
+
+// readTimeline decodes the Timeline block at the object's root along with its
+// current object revision for optimistic track edits.
+const readTimeline: ObjectQuery<TimelineSnapshot | null> = async (
+  object,
+  signal,
+) => {
+  const root = await object.getRootRef(signal)
+  using cursor = await object.accessWorldState(root.rootRef, signal)
   const block = await cursor.getBlock({}, signal)
-  return block.found && block.data ? Timeline.fromBinary(block.data) : null
+  return block.found && block.data
+    ? { timeline: Timeline.fromBinary(block.data), rev: root.rev ?? 0n }
+    : null
 }
 
 // decodeNodeId unquotes the Go strconv.Quote label stored on a
@@ -66,7 +83,25 @@ export default function TimelineViewer({
 }: ObjectViewerComponentProps) {
   const timelineKey = getObjectKey(objectInfo)
   const timeline = useObjectQuery(worldState, timelineKey, readTimeline)
+  const world = useResourceValue(worldState)
   const [viewerId] = useState(createViewerId)
+  const onPutTrack = useCallback(
+    async (track: Track, expectedRevision: bigint) => {
+      if (!world) throw new Error('World state is unavailable.')
+      const op = PutTrackOp.create({
+        objectKey: timelineKey,
+        track,
+        timestamp: new Date(),
+        expectedRevision,
+      })
+      await world.applyWorldOp(
+        PutTrackOpTypeID,
+        PutTrackOp.toBinary(op),
+        '',
+      )
+    },
+    [world, timelineKey],
+  )
 
   // Resolve the standing timeline-runner Flowgraph node controlling this
   // Timeline and open its "run" SRPC stream port.
@@ -131,7 +166,9 @@ export default function TimelineViewer({
 
   return (
     <TimelineWorkspace
-      timeline={timeline.value}
+      timeline={timeline.value.timeline}
+      timelineRevision={timeline.value.rev}
+      onPutTrack={onPutTrack}
       runClient={runClient}
       holderId={viewerId}
       holderName="Operator"
