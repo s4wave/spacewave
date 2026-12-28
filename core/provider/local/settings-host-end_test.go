@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 )
 
@@ -48,6 +50,82 @@ func TestPlacedStoreKeepsQueueAcrossSettingsRestart(t *testing.T) {
 		}
 		if uploaded, err := now.UploadedBefore(ctx, time.Now()); err != nil || uploaded {
 			t.Fatalf("restart %d: the held write counts as uploaded: %v, %v", i, uploaded, err)
+		}
+	}
+}
+
+// TestSettingsWatchOutlivesFailedRemount fails a remount of the account
+// settings. The placed store stays mounted with its upload queue, the watch of
+// the account's sessions keeps running, since the transport ends with it, and
+// both follow a change made once a later mount succeeds.
+func TestSettingsWatchOutlivesFailedRemount(t *testing.T) {
+	// Queue a write in a placed store.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	p := setupPlacedStore(ctx, t)
+	p.place(ctx, t, &account_settings.BlockStoreCache{SettleSeconds: 3600, SkipBackfill: true})
+	bs := p.waitUpload(ctx, t, func(status UploadStatus) bool {
+		return status.Policy.Settle == time.Hour && status.Pending == 0
+	})
+	if _, _, err := bs.PutBlock(ctx, []byte("held block"), &block.PutOpts{RefsKnown: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Watch the account's sessions as its transport does.
+	changes, ended := make(chan struct{}, 64), make(chan error, 1)
+	go func() {
+		ended <- p.acc.watchAccountSessions(ctx, func() { changes <- struct{}{} })
+	}()
+	waitChange := func() {
+		t.Helper()
+		select {
+		case <-changes:
+		case err := <-ended:
+			t.Fatalf("the session watch ended: %v", err)
+		}
+	}
+	waitChange()
+
+	// Put a failed run in place of the settings' mount.
+	ref, err := p.acc.GetAccountSettingsRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ref.GetProviderResourceRef().GetId()
+	tkrRef, tkr, _ := p.acc.sobjects.AddKeyRef(id)
+	defer tkrRef.Release()
+	for i := range 3 {
+		run, err := tkr.res.start(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mountErr := errors.New("mount failed")
+		run.publish(sobject.BuildSharedObjectHealthFromError(
+			sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT, mountErr,
+		), nil, mountErr)
+
+		// Give both watchers time to meet the failure.
+		select {
+		case err := <-ended:
+			t.Fatalf("the failed mount ended the session watch: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+
+		// Mount again, change the settings, and see both follow.
+		for len(changes) != 0 {
+			<-changes
+		}
+		p.acc.restartSharedObject(id, nil)
+		waitChange()
+		p.place(ctx, t, &account_settings.BlockStoreCache{SettleSeconds: uint32(7200 + i), SkipBackfill: true}) //nolint:gosec // small.
+		now := p.waitUpload(ctx, t, func(status UploadStatus) bool {
+			if !status.Enabled || status.Pending != 1 || status.Target != p.backendID {
+				t.Fatalf("failure %d changed the upload queue: %+v", i, status.Status)
+			}
+			return status.Policy.Settle == time.Duration(7200+i)*time.Second
+		})
+		if now != bs {
+			t.Fatal("the failed settings mount remounted the store")
 		}
 	}
 }

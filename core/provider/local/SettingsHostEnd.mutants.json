@@ -6,7 +6,12 @@
   },
   {
     "name": "the watch stays on the mount that ended",
-    "replace": [["Follow == /\\ live /\\ seen < mount\n", "Follow == /\\ FALSE /\\ seen < mount\n"]],
+    "replace": [["Follow == /\\ watching /\\ live /\\ seen < mount\n", "Follow == /\\ FALSE /\\ live /\\ seen < mount\n"]],
     "expect": "FollowsSettings"
+  },
+  {
+    "name": "a failed mount ends the watch",
+    "replace": [["MeetFailure == FALSE", "MeetFailure == /\\ watching /\\ failed /\\ ~live /\\ seen < mount\n               /\\ watching' = FALSE\n               /\\ UNCHANGED <<placed, mount, live, failed, seen, enabled, queued, uploaded, removed>>"]],
+    "expect": "WatchRuns"
   }
 ]
