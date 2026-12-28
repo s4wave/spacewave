@@ -23,6 +23,7 @@ import (
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
 	s4wave_canvas_world "github.com/s4wave/spacewave/sdk/canvas/world"
@@ -76,6 +77,7 @@ func TestBuiltInHandlersDecodeAndSerializePopulatedWorldPayloads(t *testing.T) {
 		{"app-connector", s4wave_appconnector.AppConnectorTypeID, s4wave_appconnector.NewAppConnectorBlock()},
 		{"app-snapshot", s4wave_appconnector.AppSnapshotTypeID, s4wave_appconnector.NewAppSnapshotBlock()},
 		{"secret", s4wave_secret.SecretTypeID, s4wave_secret.NewSecretBlock()},
+		{"alarm", s4wave_alarm.AlarmTypeID, &s4wave_alarm.Alarm{Title: "disk"}},
 	}
 	for _, fixture := range fixtures {
 		setObjectBlock(t, ctx, tb.WorldState, fixture.key, fixture.typeID, fixture.payload)
@@ -223,6 +225,12 @@ func TestForgeHandlersOwnPopulatedIdentities(t *testing.T) {
 		{
 			key: "dashboard", typeID: forge_dashboard.ForgeDashboardTypeID,
 			payload: &forge_dashboard.ForgeDashboard{Name: "dashboard-name"},
+		},
+		{
+			key: "alarm", typeID: s4wave_alarm.AlarmTypeID,
+			payload: &s4wave_alarm.Alarm{Title: "disk", AcknowledgedBy: "alarm-peer"},
+			before:  []space_migration.TypedReference{{Kind: space_migration.ReferenceExternal, Value: "alarm-peer"}},
+			after:   []space_migration.TypedReference{{Kind: space_migration.ReferenceExternal, Value: "alarm-peer"}},
 		},
 	}
 	for _, fixture := range fixtures {

@@ -24,6 +24,7 @@ import (
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	s4wave_canvas "github.com/s4wave/spacewave/sdk/canvas"
@@ -1649,6 +1650,22 @@ func inspectForgeWorker(ctx context.Context, object *ObjectDescriptor) (*Inspect
 
 func inspectForgeDashboard(ctx context.Context, object *ObjectDescriptor) (*Inspection, error) {
 	return inspectForgePayload[forge_dashboard.ForgeDashboard](ctx, object, "Forge dashboard", inspectForgeDashboardFields)
+}
+
+// inspectAlarmFields discloses the peer that acknowledged an Alarm. The body
+// names no object. Graph edges link the Alarm to the objects its watch reads.
+func inspectAlarmFields(alarm *s4wave_alarm.Alarm, addReference func(ReferenceKind, string)) error {
+	addReference(ReferenceExternal, alarm.GetAcknowledgedBy())
+	return nil
+}
+
+func inspectAlarm(ctx context.Context, object *ObjectDescriptor) (*Inspection, error) {
+	return inspectForgePayload[s4wave_alarm.Alarm](ctx, object, "Alarm", inspectAlarmFields)
+}
+
+// rewriteAlarm carries the Alarm over unchanged.
+func rewriteAlarm(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {
+	return rewriteForgePayload[s4wave_alarm.Alarm](ctx, object, mapping, "Alarm", nil, inspectAlarmFields)
 }
 
 func rewriteForgeCluster(ctx context.Context, object *ObjectDescriptor, mapping *IdentityMap) (*RewriteResult, error) {

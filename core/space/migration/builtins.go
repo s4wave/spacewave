@@ -12,6 +12,7 @@ import (
 	forge_sandbox_checkpoint "github.com/s4wave/spacewave/forge/sandbox/checkpoint"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
+	s4wave_alarm "github.com/s4wave/spacewave/sdk/alarm"
 	s4wave_appconnector "github.com/s4wave/spacewave/sdk/appconnector"
 	s4wave_appconnector_world "github.com/s4wave/spacewave/sdk/appconnector/world"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
@@ -86,6 +87,7 @@ func BuiltInRegistry() (*Registry, error) {
 		NewSchemaRefusalHandler(s4wave_sandbox.SandboxTypeID, ClassificationNonMigratable, "sandbox runtime state is non-migratable"),
 		NewSchemaRefusalHandler(forge_sandbox_checkpoint.SandboxCheckpointTypeID, ClassificationNonMigratable, "sandbox checkpoint state is non-migratable"),
 		NewSchemaRefusalHandler(s4wave_org.OrgStateTypeID, ClassificationNonMigratable, "organization state is non-migratable"),
+		NewSchemaHandler(s4wave_alarm.AlarmTypeID, ClassificationRewrite, false, false, false, true, false, inspectAlarm, rewriteAlarm),
 		NewSchemaHandler(s4wave_secret_world.SecretTypeID, ClassificationRewrite, false, true, false, false, true, inspectSecret, rewriteSecret),
 		NewSchemaRefusalHandler(bldr_manifest_world.ManifestTypeID, ClassificationExternalRef, "manifest payload is external and not admitted for rewrite"),
 	}
