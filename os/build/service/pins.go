@@ -1583,18 +1583,14 @@ func recordTreeDigestsFromWorld(
 		if out.basePins.PatchDigests == nil {
 			out.basePins.PatchDigests = make(map[string]string, len(patchDigests))
 		}
-		for p, dig := range patchDigests {
-			out.basePins.PatchDigests[p] = dig
-		}
+		maps.Copy(out.basePins.PatchDigests, patchDigests)
 		out.hasExtraPins = true
 	}
 	if len(hashDigests) > 0 {
 		if out.basePins.HashFileDigests == nil {
 			out.basePins.HashFileDigests = make(map[string]string, len(hashDigests))
 		}
-		for h, dig := range hashDigests {
-			out.basePins.HashFileDigests[h] = dig
-		}
+		maps.Copy(out.basePins.HashFileDigests, hashDigests)
 		out.hasExtraPins = true
 	}
 	return nil
@@ -1747,9 +1743,7 @@ func sliceGraphPackageDownloads(
 		if out.basePins.SourceDigests == nil {
 			out.basePins.SourceDigests = make(map[string]string, len(sourceDigests))
 		}
-		for src, dig := range sourceDigests {
-			out.basePins.SourceDigests[src] = dig
-		}
+		maps.Copy(out.basePins.SourceDigests, sourceDigests)
 		out.hasExtraPins = true
 	}
 	if len(pkgInputs) > 0 {
@@ -1768,9 +1762,7 @@ func sliceGraphPackageDownloads(
 			if out.pkgMat[pkgName] == nil {
 				out.pkgMat[pkgName] = make(map[string]*block.BlockRef, len(mats))
 			}
-			for name, ref := range mats {
-				out.pkgMat[pkgName][name] = ref
-			}
+			maps.Copy(out.pkgMat[pkgName], mats)
 		}
 	}
 	return nil
