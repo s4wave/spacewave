@@ -195,7 +195,7 @@ func CompleteLocalSetupLockStep(t testing.TB, page playwright.Page) {
 	if err := page.Locator("button:visible:has-text('Set a PIN lock')").First().Click(); err != nil {
 		failWithPageBody(t, page, "expand pin lock step", err)
 	}
-	if err := page.Locator("button:visible:has-text('Enter PIN on each app launch')").First().Click(); err != nil {
+	if err := page.Locator("[role='radio']:visible:has-text('PIN lock')").First().Click(); err != nil {
 		failWithPageBody(t, page, "select pin lock mode", err)
 	}
 	if err := page.Locator("input:visible[placeholder='Enter PIN']").Fill("2468"); err != nil {
