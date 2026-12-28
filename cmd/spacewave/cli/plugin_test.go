@@ -13,6 +13,9 @@ import (
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
+	transform_s2 "github.com/s4wave/spacewave/db/block/transform/s2"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_plugin_approval "github.com/s4wave/spacewave/sdk/plugin/approval"
@@ -289,5 +292,63 @@ func TestPendingApprovalRowsNameTheAdmittedRoot(t *testing.T) {
 	})
 	if len(merged) != 2 || !merged[0].pending || merged[0].state != s4wave_plugin_approval.PluginApprovalState_PluginApprovalState_DECLINED {
 		t.Fatalf("merged rows = %+v", merged)
+	}
+}
+
+// TestFormatPluginRevisionsSameContent verifies that formatPluginRevisions
+// compares manifest root hash and transform configuration while ignoring bucket
+// ID, and falls back to exact string equality for opaque refs.
+func TestFormatPluginRevisionsSameContent(t *testing.T) {
+	sum := func(data string) *block.BlockRef {
+		t.Helper()
+		h, err := hash.Sum(hash.HashType_HashType_SHA256, []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &block.BlockRef{Hash: h}
+	}
+	gzipConf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: transform_gzip.ConfigID}}}
+	s2Conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: transform_s2.ConfigID}}}
+
+	// Same root hash and transform across different buckets reads as live.
+	refA := (&bucket.ObjectRef{BucketId: "bucket-a", RootRef: sum("build-807"), TransformConf: gzipConf}).MarshalB58()
+	refB := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: sum("build-807"), TransformConf: gzipConf}).MarshalB58()
+	otherRoot := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: sum("build-807-b"), TransformConf: gzipConf}).MarshalB58()
+	otherTransform := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: sum("build-807"), TransformConf: s2Conf}).MarshalB58()
+	otherTransformID := (&bucket.ObjectRef{
+		BucketId:      "bucket-b",
+		RootRef:       &block.BlockRef{Hash: sum("build-807").GetHash(), TransformId: 2},
+		TransformConf: gzipConf,
+	}).MarshalB58()
+	otherEarlier := (&bucket.ObjectRef{
+		BucketId:              "bucket-b",
+		RootRef:               sum("build-807"),
+		TransformConf:         gzipConf,
+		EarlierTransformConfs: []*block_transform.EarlierConfig{{Id: 1, Conf: s2Conf}},
+	}).MarshalB58()
+
+	for _, tc := range []struct {
+		name     string
+		selected string
+		running  string
+		want     string
+	}{
+		{"same root and transform different bucket", refA, refB, "rev 807 live"},
+		{"different root hash", refA, otherRoot, "rev 807 selected, another build of rev 807 running"},
+		{"different transform config", refA, otherTransform, "rev 807 selected, another build of rev 807 running"},
+		{"different block transform id", refA, otherTransformID, "rev 807 selected, another build of rev 807 running"},
+		{"different earlier transform confs", refA, otherEarlier, "rev 807 selected, another build of rev 807 running"},
+		{"opaque equal", "ref-807", "ref-807", "rev 807 live"},
+		{"opaque distinct", "ref-807a", "ref-807b", "rev 807 selected, another build of rev 807 running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &s4wave_space.SpacePluginStatus{
+				PluginId: "sample-plugin", ManifestRef: tc.selected, ManifestRev: 807,
+				RunningManifestRef: tc.running, RunningManifestRev: 807,
+			}
+			if got := formatPluginRevisions(p, time.UTC); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
@@ -390,6 +391,61 @@ func formatPluginStatus(p *s4wave_space.SpacePluginStatus, loc *time.Location) s
 	return strings.Join(fields, "  ") + "\n"
 }
 
+// samePluginManifestContent reports whether two encoded manifest references
+// name the same root block and transform configuration, ignoring bucket ID.
+// Empty or unparseable references fall back to exact string equality.
+func samePluginManifestContent(a, b string) bool {
+	// Fall back to string equality when either ref is empty or unparseable.
+	if a == "" || b == "" {
+		return a == b
+	}
+	aRef, err := bucket.ParseObjectRef(a)
+	if err != nil || aRef == nil || aRef.GetRootRef().GetEmpty() {
+		return a == b
+	}
+	bRef, err := bucket.ParseObjectRef(b)
+	if err != nil || bRef == nil || bRef.GetRootRef().GetEmpty() {
+		return a == b
+	}
+	return sameObjectRefContent(aRef, bRef)
+}
+
+// sameObjectRefContent reports whether two parsed object refs share the same
+// root block hash and transform configuration, ignoring bucket ID.
+func sameObjectRefContent(a, b *bucket.ObjectRef) bool {
+	// Compare root hash and transform fields while ignoring bucket ID.
+	if a == nil || b == nil {
+		return a == b
+	}
+	aRoot, bRoot := a.GetRootRef(), b.GetRootRef()
+	if aRoot.GetEmpty() || bRoot.GetEmpty() {
+		return a.EqualVT(b)
+	}
+	if !aRoot.EqualsRef(bRoot) {
+		return false
+	}
+	return aRoot.GetTransformId() == bRoot.GetTransformId() &&
+		a.SameTransformTable(b.GetTransformConfId(), b.GetEarlierTransformConfs()) &&
+		sameOptionalBlockRef(a.GetTransformConfRef(), b.GetTransformConfRef()) &&
+		sameOptionalTransformConf(a.GetTransformConf(), b.GetTransformConf())
+}
+
+// sameOptionalBlockRef compares two optional block refs treating nil and empty as equal.
+func sameOptionalBlockRef(a, b *block.BlockRef) bool {
+	if a.SizeVT() == 0 && b.SizeVT() == 0 {
+		return true
+	}
+	return a.EqualVT(b)
+}
+
+// sameOptionalTransformConf compares two optional transform configs treating nil and empty as equal.
+func sameOptionalTransformConf(a, b *block_transform.Config) bool {
+	if a.SizeVT() == 0 && b.SizeVT() == 0 {
+		return true
+	}
+	return a.EqualVT(b)
+}
+
 // formatPluginRevisions says whether the selected manifest is the running one
 // and, when not, where the swap between them stands.
 func formatPluginRevisions(p *s4wave_space.SpacePluginStatus, loc *time.Location) string {
@@ -403,7 +459,7 @@ func formatPluginRevisions(p *s4wave_space.SpacePluginStatus, loc *time.Location
 		return strings.TrimPrefix(formatPluginSwap(p.GetPluginId(), p.GetSwap(), loc), "; ")
 	case running == "":
 		revs = selectedRev + " selected, none running"
-	case selected == running:
+	case samePluginManifestContent(selected, running):
 		revs = selectedRev + " live"
 	case selected == "":
 		revs = "rev " + strconv.FormatUint(p.GetRunningManifestRev(), 10) + " running, none selected"

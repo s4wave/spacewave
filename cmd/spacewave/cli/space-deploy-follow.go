@@ -68,7 +68,7 @@ func (d *deployedSet) holds(ref string) bool {
 		return false
 	}
 	for _, deployed := range d.refs {
-		if deployed.GetManifestRef().GetRootRef().EqualsRef(objRef.GetRootRef()) {
+		if sameObjectRefContent(deployed.GetManifestRef(), objRef) {
 			return true
 		}
 	}

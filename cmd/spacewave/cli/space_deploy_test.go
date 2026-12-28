@@ -13,6 +13,9 @@ import (
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/db/block"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
+	transform_s2 "github.com/s4wave/spacewave/db/block/transform/s2"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
@@ -192,5 +195,41 @@ func TestFollowDeployStopsStates(t *testing.T) {
 	warnDeployOverlap(&out, other, set)
 	if !strings.HasPrefix(out.String(), "warning: the space already selects another build of rev 2;") {
 		t.Fatalf("same rev output:\n%s", out.String())
+	}
+}
+
+// TestDeployedSetHoldsIgnoresBucketChecksTransform verifies deployedSet.holds
+// matches identical root hash and transform across buckets while rejecting a
+// different root hash or transform configuration.
+func TestDeployedSetHoldsIgnoresBucketChecksTransform(t *testing.T) {
+	h1, err := hash.Sum(hash.HashType_HashType_SHA256, []byte("build-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := hash.Sum(hash.HashType_HashType_SHA256, []byte("build-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzipConf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: transform_gzip.ConfigID}}}
+	s2Conf := &block_transform.Config{Steps: []*block_transform.StepConfig{{Id: transform_s2.ConfigID}}}
+	set := &deployedSet{manifestID: "sample-plugin", refs: []*bldr_manifest.ManifestRef{{
+		Meta:        bldr_manifest.NewManifestMeta("sample-plugin", bldr_manifest.BuildType_RELEASE, "desktop/linux/amd64", 807),
+		ManifestRef: &bucket.ObjectRef{BucketId: "bucket-a", RootRef: &block.BlockRef{Hash: h1}, TransformConf: gzipConf},
+	}}}
+
+	same := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: &block.BlockRef{Hash: h1}, TransformConf: gzipConf}).MarshalB58()
+	diffRoot := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: &block.BlockRef{Hash: h2}, TransformConf: gzipConf}).MarshalB58()
+	diffTransform := (&bucket.ObjectRef{BucketId: "bucket-b", RootRef: &block.BlockRef{Hash: h1}, TransformConf: s2Conf}).MarshalB58()
+	if !set.holds(same) {
+		t.Fatal("expected same root and transform in different bucket to match")
+	}
+	if set.holds(diffRoot) {
+		t.Fatal("expected different root hash to be rejected")
+	}
+	if set.holds(diffTransform) {
+		t.Fatal("expected different transform config to be rejected")
+	}
+	if set.holds("opaque-ref") {
+		t.Fatal("expected unparseable ref to be rejected")
 	}
 }
