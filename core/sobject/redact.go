@@ -9,6 +9,7 @@ import (
 // (encryption keys) zeroed. The algorithm and other non-sensitive fields
 // are preserved. Returns the original step unchanged for non-blockenc steps.
 func RedactStepConfig(step *block_transform.StepConfig) *block_transform.StepConfig {
+	// Clone blockenc step configs that carry encoded bytes.
 	if step == nil {
 		return nil
 	}
@@ -20,18 +21,20 @@ func RedactStepConfig(step *block_transform.StepConfig) *block_transform.StepCon
 	if len(data) == 0 {
 		return out
 	}
+
+	// Decode config bytes as JSON when starting with '{', or as protobuf.
 	conf := &blockenc.Config{}
-	// config bytes can be proto or JSON (first byte '{')
 	if data[0] == '{' {
 		if err := conf.UnmarshalJSON(data); err != nil {
 			return out
 		}
-	}
-	if data[0] != '{' {
+	} else {
 		if err := conf.UnmarshalVT(data); err != nil {
 			return out
 		}
 	}
+
+	// Clear the encryption key and store the re-encoded config.
 	conf.Key = nil
 	redacted, err := conf.MarshalVT()
 	if err != nil {

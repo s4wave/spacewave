@@ -204,8 +204,11 @@ func (l List) root(d *Descriptor) []byte {
 		return d.GetOps()
 	case ListSequence:
 		return d.GetSequence()
+	case ListControlMessages:
+		return d.GetControlMessages()
+	default:
+		return d.GetControlMessages()
 	}
-	return d.GetControlMessages()
 }
 
 // setRoot sets list l's root hash in d.

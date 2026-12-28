@@ -166,8 +166,11 @@ func (w *Walk) hash(kind pieceKind, data []byte) Hash {
 		return DescriptorHash(w.sharedObjectID, data)
 	case pieceNode:
 		return NodeHash(w.sharedObjectID, data)
+	case pieceRecord:
+		return sha256.Sum256(data)
+	default:
+		return sha256.Sum256(data)
 	}
-	return sha256.Sum256(data)
 }
 
 // read parses a descriptor or node piece and checks its shape. A record piece
@@ -195,8 +198,11 @@ func (w *Walk) read(wt want, data []byte) (*Descriptor, *Node, error) {
 			return nil, nil, errors.Wrap(ErrMalformed, "node is at the wrong level")
 		}
 		return nil, n, nil
+	case pieceRecord:
+		return nil, nil, nil
+	default:
+		return nil, nil, nil
 	}
-	return nil, nil, nil
 }
 
 // expand wants the pieces a read descriptor or node names.
@@ -216,6 +222,8 @@ func (w *Walk) expand(h Hash, wt want) error {
 				return err
 			}
 		}
+	case pieceRecord:
+		return nil
 	case pieceNode:
 		n := w.nodes[h]
 		child := want{kind: pieceRecord}

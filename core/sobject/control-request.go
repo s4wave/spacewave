@@ -423,11 +423,17 @@ func encryptGrantForPeerID(
 func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.PrivKey, self string, resolver peer.KeyResolver) error {
 	// Find the readers.
 	cfg := state.GetConfig()
+	readerSet := make(map[string]struct{})
 	var readers []string
 	for _, p := range cfg.GetParticipants() {
-		if CanReadState(p.GetRole()) && !slices.Contains(readers, p.GetPeerId()) {
-			readers = append(readers, p.GetPeerId())
+		if !CanReadState(p.GetRole()) {
+			continue
 		}
+		if _, ok := readerSet[p.GetPeerId()]; ok {
+			continue
+		}
+		readerSet[p.GetPeerId()] = struct{}{}
+		readers = append(readers, p.GetPeerId())
 	}
 	slices.Sort(readers)
 
@@ -435,7 +441,8 @@ func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.
 	for _, epoch := range state.GetKeyEpochs() {
 		// Take the key from members who no longer read.
 		epoch.Grants = slices.DeleteFunc(epoch.Grants, func(g *SOGrant) bool {
-			return !slices.Contains(readers, g.GetPeerId())
+			_, ok := readerSet[g.GetPeerId()]
+			return !ok
 		})
 		own := epoch.FindGrant(self)
 		if own == nil {
@@ -448,16 +455,21 @@ func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.
 
 		// Wrap again each grant the config no longer authorizes, and hand
 		// the key to each reader without one.
+		grantIndex := make(map[string]int, len(epoch.Grants))
+		for i, g := range epoch.Grants {
+			grantIndex[g.GetPeerId()] = i
+		}
 		for _, reader := range readers {
-			i := slices.IndexFunc(epoch.Grants, func(g *SOGrant) bool { return g.GetPeerId() == reader })
-			if i != -1 && epoch.Grants[i].ValidateSignature(sharedObjectID, cfg) == nil {
+			i, exists := grantIndex[reader]
+			if exists && epoch.Grants[i].ValidateSignature(sharedObjectID, cfg) == nil {
 				continue
 			}
 			grant, err := encryptGrantForPeerID(privKey, resolver, reader, sharedObjectID, inner)
 			if err != nil {
 				return errors.Wrapf(err, "key epoch %d", epoch.GetEpoch())
 			}
-			if i == -1 {
+			if !exists {
+				grantIndex[reader] = len(epoch.Grants)
 				epoch.Grants = append(epoch.Grants, grant)
 			} else {
 				epoch.Grants[i] = grant

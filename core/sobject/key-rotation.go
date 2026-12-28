@@ -2,7 +2,6 @@ package sobject
 
 import (
 	"crypto/rand"
-	"slices"
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/util/scrub"
@@ -140,11 +139,17 @@ func NeedsKeyRotation(history []*SOConfigChange, epochs []*SOKeyEpoch) bool {
 		if history[i].GetConfigSeqno() <= since {
 			continue
 		}
-		next := history[i].GetConfig().GetParticipants()
+		nextReaders := make(map[string]struct{})
+		for _, n := range history[i].GetConfig().GetParticipants() {
+			if CanReadState(n.GetRole()) {
+				nextReaders[n.GetPeerId()] = struct{}{}
+			}
+		}
 		for _, p := range history[i-1].GetConfig().GetParticipants() {
-			if CanReadState(p.GetRole()) && !slices.ContainsFunc(next, func(n *SOParticipantConfig) bool {
-				return n.GetPeerId() == p.GetPeerId() && CanReadState(n.GetRole())
-			}) {
+			if !CanReadState(p.GetRole()) {
+				continue
+			}
+			if _, ok := nextReaders[p.GetPeerId()]; !ok {
 				return true
 			}
 		}

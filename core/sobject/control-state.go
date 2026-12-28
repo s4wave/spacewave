@@ -152,6 +152,7 @@ func (s *SOState) trimControlRounds(inner *SOControlMessageInner) error {
 		hash  []byte
 	}
 	var mine []entry
+	roundSet := make(map[uint32]struct{})
 	for _, msg := range s.GetControlMessages() {
 		other, err := msg.body()
 		if err != nil {
@@ -161,7 +162,8 @@ func (s *SOState) trimControlRounds(inner *SOControlMessageInner) error {
 			continue
 		}
 		mine = append(mine, entry{inner: other, hash: msg.Hash()})
-		if !slices.Contains(rounds, other.GetRound()) {
+		if _, ok := roundSet[other.GetRound()]; !ok {
+			roundSet[other.GetRound()] = struct{}{}
 			rounds = append(rounds, other.GetRound())
 		}
 		if other.GetType() == SOControlMessageType_SO_CONTROL_MESSAGE_TYPE_PRECOMMIT && len(other.GetValueHash()) != 0 && other.GetRound() >= lockRound {

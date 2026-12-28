@@ -175,8 +175,12 @@ func ReadSOOwnershipSuccessor(ctx context.Context, host *SOHost) (string, error)
 	if err != nil {
 		return "", err
 	}
+	departingSet := make(map[string]struct{}, len(peers))
+	for _, peerID := range peers {
+		departingSet[peerID] = struct{}{}
+	}
 	for _, p := range entry.GetConfig().GetParticipants() {
-		if IsOwner(p.GetRole()) && !slices.Contains(peers, p.GetPeerId()) {
+		if _, departing := departingSet[p.GetPeerId()]; IsOwner(p.GetRole()) && !departing {
 			return p.GetPeerId(), nil
 		}
 	}
@@ -221,9 +225,14 @@ func isSODepartureTransfer(entry *SOConfigChange) bool {
 // the earliest in configuration order among equals, or an empty string if none
 // remains.
 func selectSOSuccessor(config *SharedObjectConfig, departing []string) string {
+	// Index departing peers, then pick the highest remaining role.
+	departingSet := make(map[string]struct{}, len(departing))
+	for _, peerID := range departing {
+		departingSet[peerID] = struct{}{}
+	}
 	var successor *SOParticipantConfig
 	for _, p := range config.GetParticipants() {
-		if !slices.Contains(departing, p.GetPeerId()) && p.GetRole() > successor.GetRole() {
+		if _, leaves := departingSet[p.GetPeerId()]; !leaves && p.GetRole() > successor.GetRole() {
 			successor = p
 		}
 	}

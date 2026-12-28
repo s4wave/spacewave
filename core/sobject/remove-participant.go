@@ -172,9 +172,13 @@ func pinRemovedAuthors(sharedObjectID string, state *SOState, next *SharedObject
 	// Keep each earlier pin and skip a later checkpoint or rejoin has not made
 	// redundant.
 	pruneSkippedOperations(set, next)
+	participants := make(map[string]struct{}, len(next.GetParticipants()))
+	for _, p := range next.GetParticipants() {
+		participants[p.GetPeerId()] = struct{}{}
+	}
 	pins := make(map[string]*SOOperationPosition, len(next.GetRemovedAuthors())+len(peers))
 	for _, pin := range next.GetRemovedAuthors() {
-		participates := slices.ContainsFunc(next.GetParticipants(), func(p *SOParticipantConfig) bool { return p.GetPeerId() == pin.GetPeerId() })
+		_, participates := participants[pin.GetPeerId()]
 		if !participates && !set.Covers(pin.GetPeerId(), pin.GetNonce()) {
 			pins[pin.GetPeerId()] = pin
 		}

@@ -99,12 +99,16 @@ func (s *SOHost) refuseDepartingSigners(ctx context.Context, entry *SOConfigChan
 	}
 
 	// Refuse a change any departing owner signs.
+	departingSet := make(map[string]struct{}, len(departing))
+	for _, peerID := range departing {
+		departingSet[peerID] = struct{}{}
+	}
 	for _, sig := range entry.GetSignatures() {
 		_, signer, err := sig.Signer()
 		if err != nil {
 			return err
 		}
-		if slices.Contains(departing, signer.String()) {
+		if _, ok := departingSet[signer.String()]; ok {
 			return ErrHandingOver
 		}
 	}

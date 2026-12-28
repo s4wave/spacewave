@@ -388,15 +388,20 @@ func mergeByKey[T any](target, parent, next []T, key func(T) string, equal func(
 		_, kept := after[key(item)]
 		return held && !kept
 	})
+	outIndex := make(map[string]int, len(out))
+	for i, existing := range out {
+		outIndex[key(existing)] = i
+	}
 	for _, item := range next {
-		if prev, ok := before[key(item)]; ok && equal(prev, item) {
+		k := key(item)
+		if prev, ok := before[k]; ok && equal(prev, item) {
 			continue
 		}
-		i := slices.IndexFunc(out, func(existing T) bool { return key(existing) == key(item) })
-		if i == -1 {
-			out = append(out, clone(item))
-		} else {
+		if i, ok := outIndex[k]; ok {
 			out[i] = clone(item)
+		} else {
+			outIndex[k] = len(out)
+			out = append(out, clone(item))
 		}
 	}
 	return out

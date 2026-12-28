@@ -34,29 +34,33 @@ const (
 // QuorumHealthSnapshot summarizes live quorum reachability and recovery
 // envelope metadata for a SharedObject.
 type QuorumHealthSnapshot struct {
-	Control             SOControl
-	QuorumUp            bool
-	Degraded            bool
-	LocalWritesEnabled  bool
-	TotalWeight         uint64
-	QuorumWeight        uint64
-	ReachableWeight     uint64
+	// Control holds the current control consensus state.
+	Control SOControl
+	// QuorumUp reports whether reachable voting weight meets quorum.
+	QuorumUp bool
+	// Degraded reports whether any voter is unreachable while quorum holds.
+	Degraded bool
+	// LocalWritesEnabled reports whether the local peer can admit writes.
+	LocalWritesEnabled bool
+	// TotalWeight is the sum of voting weights in the current config.
+	TotalWeight uint64
+	// QuorumWeight is the minimum voting weight required for quorum.
+	QuorumWeight uint64
+	// ReachableWeight is the voting weight currently reachable.
+	ReachableWeight uint64
+	// HasRecoveryEnvelope reports whether a recovery envelope is present.
 	HasRecoveryEnvelope bool
 	// SharesHandedOut reports that an owner proved they hold the envelope's
 	// shares. Without it nobody may be able to use the envelope.
-	SharesHandedOut         bool
-	RecoveryEnvelopeID      string
-	SharesNeeded            uint32
-	TotalShares             uint32
+	SharesHandedOut bool
+	// RecoveryEnvelopeID identifies the active recovery envelope.
+	RecoveryEnvelopeID string
+	// SharesNeeded is the number of shares required to unlock the envelope.
+	SharesNeeded uint32
+	// TotalShares is the total number of shares generated for the envelope.
+	TotalShares uint32
+	// UnreachableVoterPeerIDs lists voting peers that are not reachable.
 	UnreachableVoterPeerIDs []string
-}
-
-// QuorumRecoveryResult reports the outcome of a Shamir quorum recovery attempt.
-type QuorumRecoveryResult struct {
-	Recovered        bool
-	SharesAvailable  uint32
-	SharesNeeded     uint32
-	ConfigChainSeqno uint64
 }
 
 // QuorumRecoveryHost is an optional interface on SharedObject implementations

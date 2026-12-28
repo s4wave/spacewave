@@ -521,26 +521,8 @@ func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOper
 		added = append(added, admitNode{op: op, inner: inner, hash: string(op.Hash())})
 	}
 
-	// Hash the held operations at the author positions the new operations
-	// link to, so a link to a held operation is found by its hash. A held
-	// operation no new one links to is never hashed.
-	heldHash := make(map[string]struct{})
-	for _, n := range added {
-		for _, link := range links(n.inner) {
-			pos := soAuthorSeq{author: link.GetPeerId(), nonce: link.GetNonce()}
-			for _, op := range heldAt[pos] {
-				heldHash[string(op.Hash())] = struct{}{}
-			}
-			delete(heldAt, pos)
-		}
-	}
-	q := newParentFirst(added, func(link *SOOperationPosition) bool {
-		if covered.Covers(link.GetPeerId(), link.GetNonce()) {
-			return true
-		}
-		_, ok := heldHash[string(link.GetOpHash())]
-		return ok
-	})
+	// Hash only the held operations linked by added operations and order them parent first.
+	q := newParentFirstForAdded(added, heldAt, covered)
 
 	// Add the candidates parent first until the caps refuse each author, and
 	// stop at the operation count limit.
@@ -913,4 +895,26 @@ func (s *SOHost) AddLocalOperationWithReceipt(
 		return "", nil, err
 	}
 	return localID, position, nil
+}
+
+// newParentFirstForAdded hashes held operations at the author positions linked
+// by added operations and returns a parent-first queue over added.
+func newParentFirstForAdded(added []admitNode, heldAt map[soAuthorSeq][]*SOOperation, covered *SOOperationSet) *parentFirst {
+	heldHash := make(map[string]struct{})
+	for _, n := range added {
+		for _, link := range links(n.inner) {
+			pos := soAuthorSeq{author: link.GetPeerId(), nonce: link.GetNonce()}
+			for _, op := range heldAt[pos] {
+				heldHash[string(op.Hash())] = struct{}{}
+			}
+			delete(heldAt, pos)
+		}
+	}
+	return newParentFirst(added, func(link *SOOperationPosition) bool {
+		if covered.Covers(link.GetPeerId(), link.GetNonce()) {
+			return true
+		}
+		_, ok := heldHash[string(link.GetOpHash())]
+		return ok
+	})
 }

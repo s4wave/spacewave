@@ -146,6 +146,7 @@ type PeerObserver interface {
 // the local held config drops a participant so departed peers leave the sync
 // peer health set instead of remaining as disconnected errors.
 type ParticipantObserver interface {
+	// PrunePeers drops any tracked peer for which keep returns false.
 	PrunePeers(keep func(peerID string) bool)
 }
 
@@ -1187,7 +1188,7 @@ func (r *peerRenewal) stop() {
 // _ is a type assertion.
 var (
 	_ PeerObserver        = HealthObserver(nil)
-	_ PeerObserver        = peerStateObserver{}
 	_ ParticipantObserver = HealthObserver(nil)
-	_ ParticipantObserver = peerStateObserver{}
+	_ PeerObserver        = (*peerStateObserver)(nil)
+	_ ParticipantObserver = (*peerStateObserver)(nil)
 )

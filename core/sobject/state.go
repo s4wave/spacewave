@@ -1041,14 +1041,16 @@ func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) er
 
 		// Add or replace each authorized grant.
 		changed := false
+		grantIndex := make(map[string]int, len(merged.GetGrants()))
+		for i, g := range merged.GetGrants() {
+			grantIndex[g.GetPeerId()] = i
+		}
 		for _, grant := range epoch.GetGrants() {
 			if removed(grant) {
 				continue
 			}
-			i := slices.IndexFunc(merged.GetGrants(), func(g *SOGrant) bool {
-				return g.GetPeerId() == grant.GetPeerId()
-			})
-			if i != -1 && merged.GetGrants()[i].ValidateSignature(sharedObjectID, cfg) == nil {
+			i, exists := grantIndex[grant.GetPeerId()]
+			if exists && merged.GetGrants()[i].ValidateSignature(sharedObjectID, cfg) == nil {
 				continue
 			}
 			signer, err := grant.Verify(sharedObjectID)
@@ -1058,9 +1060,10 @@ func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) er
 			if grant.validateSigner(signer, cfg) != nil {
 				continue
 			}
-			if i != -1 {
+			if exists {
 				merged.Grants[i] = grant.CloneVT()
 			} else {
+				grantIndex[grant.GetPeerId()] = len(merged.Grants)
 				merged.Grants = append(merged.Grants, grant.CloneVT())
 			}
 			changed = true

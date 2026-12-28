@@ -72,30 +72,6 @@ type ExportOptions struct {
 	SinceRef string
 }
 
-// ExportResult summarizes a completed sneakernet pack export.
-type ExportResult struct {
-	Manifest     *sobject.SOSneakernetPackManifest
-	BytesWritten uint64
-}
-
-// ImportOptions configures zero-trust sneakernet pack import.
-type ImportOptions struct {
-	// ExpectedSpaceID optionally enforces that the pack matches this Space ID.
-	ExpectedSpaceID string
-}
-
-// ImportResult summarizes a completed sneakernet pack import.
-type ImportResult struct {
-	Manifest       *sobject.SOSneakernetPackManifest
-	BlocksImported uint64
-	// OpsInState is the number of the pack's operations the receiver holds
-	// or its checkpoint covers after the import. The import takes at most
-	// the pending byte caps of each author, so it can be below the
-	// manifest's OpCount; the exporting device keeps the rest for a later
-	// pack once a checkpoint covers the taken prefix.
-	OpsInState uint64
-}
-
 // ExportPack streams missing encrypted blocks, config-chain suffix entries, and
 // the Space's SOState into a self-contained kvfile pack archive written to out.
 // Memory usage stays bounded to one block at a time regardless of Space size.
@@ -373,12 +349,6 @@ func countTakenOps(ctx context.Context, dst PackTarget, candidate *sobject.SOSta
 		}
 	}
 	return taken, nil
-}
-
-// InspectResult holds the manifest and sorted hex block keys of a sneakernet pack.
-type InspectResult struct {
-	Manifest  *sobject.SOSneakernetPackManifest
-	BlockKeys []string
 }
 
 // InspectPack streams a sneakernet pack archive read-only and returns its

@@ -244,11 +244,7 @@ func RedeemInvite(inv *SOInvite, peerID string, held map[string]*SharedObjectCon
 	}
 
 	// A participant of a named held Space is admitted.
-	if slices.ContainsFunc(participation.GetSharedObjectIds(), func(id string) bool {
-		return slices.ContainsFunc(held[id].GetParticipants(), func(p *SOParticipantConfig) bool {
-			return p.GetPeerId() == peerID
-		})
-	}) {
+	if isParticipantOfHeldSpace(participation.GetSharedObjectIds(), held, peerID) {
 		return InviteRedemptionAdmit
 	}
 
@@ -291,4 +287,16 @@ func (s *SOHost) applyInviteChange(ctx context.Context, signerPrivKey crypto.Pri
 		return struct{}{}, s.ApplyConfigChange(ctx, entry, fn)
 	})
 	return err
+}
+
+// isParticipantOfHeldSpace reports whether peerID participates in any named Space in held.
+func isParticipantOfHeldSpace(ids []string, held map[string]*SharedObjectConfig, peerID string) bool {
+	for _, id := range ids {
+		for _, p := range held[id].GetParticipants() {
+			if p.GetPeerId() == peerID {
+				return true
+			}
+		}
+	}
+	return false
 }

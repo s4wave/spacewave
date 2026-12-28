@@ -199,7 +199,11 @@ func omitRequestHeld(state *sobject.SOState, index *sobject_stateindex.Index, he
 	state.KeyEpochs, restore.KeyEpochs = omitHeld(state.KeyEpochs, index.RecordHashes(sobject_stateindex.ListKeyEpochs), held.GetKeyEpochs())
 	state.Ops, restore.Ops = omitHeld(state.Ops, index.RecordHashes(sobject_stateindex.ListOps), held.GetOps())
 	state.Sequence, restore.Sequence = omitHeld(state.Sequence, index.RecordHashes(sobject_stateindex.ListSequence), held.GetSequence())
-	state.ControlMessages, restore.ControlMessages = omitHeld(state.ControlMessages, index.RecordHashes(sobject_stateindex.ListControlMessages), held.GetControlMessages())
+	state.ControlMessages, restore.ControlMessages = omitHeld(
+		state.ControlMessages,
+		index.RecordHashes(sobject_stateindex.ListControlMessages),
+		held.GetControlMessages(),
+	)
 	return restore
 }
 
