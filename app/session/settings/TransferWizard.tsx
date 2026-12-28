@@ -54,8 +54,8 @@ interface TransferRecovery {
 // loadTransferRecovery checks for an active transfer or checkpoint (crash
 // recovery) and resumes a checkpointed transfer. It returns null when there is
 // nothing to recover, and throws when the check fails. When the resume fails it
-// returns the transfer with the error, so the person can start it again or
-// choose another.
+// clears the recovered selection and returns the error, so the wizard shows the
+// failure without auto-retrying or leaving a mismatched session index selected.
 async function loadTransferRecovery(
   session: Session,
   signal: AbortSignal,
@@ -72,7 +72,9 @@ async function loadTransferRecovery(
   }
   if (status.active) return recovery
 
-  // The checkpoint exists: auto-resume the transfer.
+  // The checkpoint exists: attempt a single resume. If the backend refuses
+  // (for example, because a session index changed), clear the stale draft and
+  // report the error instead of retrying.
   if (state?.sourceSessionIndex && state.targetSessionIndex && state.mode) {
     try {
       await session.startTransfer({
@@ -84,6 +86,9 @@ async function loadTransferRecovery(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       recovery.error = `An unfinished transfer could not resume: ${message}`
+      recovery.sourceIdx = null
+      recovery.targetIdx = null
+      recovery.mode = TransferMode.TransferMode_MIRROR
     }
   }
   return recovery

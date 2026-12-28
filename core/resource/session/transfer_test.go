@@ -658,3 +658,389 @@ func TestTransferRefusesSameAccount(t *testing.T) {
 	}
 	otx.Discard()
 }
+
+// newAccountCheckpointStore builds a CheckpointStore on acc's local volume.
+func newAccountCheckpointStore(env *testEnv, acc *provider_local.ProviderAccount) provider_transfer.CheckpointStore {
+	return provider_transfer.NewObjectStoreCheckpointLazy(
+		env.tb.Bus,
+		acc.TransferCheckpointObjectStoreID(),
+		acc.GetVolume().GetID(),
+	)
+}
+
+// TestTransferRefusesResumeIntoReusedIndex checks that a start resuming an
+// interrupted Merge by its session indexes is refused, and neither deletes the
+// source nor mutates the target, when the target index now names another
+// account than the one the run started with.
+func TestTransferRefusesResumeIntoReusedIndex(t *testing.T) {
+	// Create a source with one Space and a target that took a reused index.
+	ctx := t.Context()
+	env := setupTestEnv(ctx, t)
+	srcRef, srcIdx := env.createSession(ctx, t)
+	srcAcc := env.accessAccount(ctx, t, srcRef)
+	env.createSpaceOnAccount(ctx, t, srcAcc, "ResumeSpace")
+	tgtRef, tgtIdx := env.createSession(ctx, t)
+	_ = env.accessAccount(ctx, t, tgtRef)
+
+	// Record an interrupted Merge at those indexes into an account since gone.
+	provRef := srcRef.GetProviderResourceRef()
+	checkpoint := newAccountCheckpointStore(env, srcAcc)
+	gone := tgtRef.GetProviderResourceRef().CloneVT()
+	gone.Id, gone.ProviderAccountId = ulid.NewULID(), ulid.NewULID()
+	err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+		State: &provider_transfer.TransferState{
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+			Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+			SourceSessionIndex: srcIdx,
+			TargetSessionIndex: tgtIdx,
+		},
+		SourceSession: provRef.CloneVT(),
+		TargetSession: gone,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Refuse the resume, drop the stale checkpoint, keep the source, and leave
+	// the wrong target untouched.
+	resource := env.buildSessionResource(ctx, t, tgtRef)
+	_, err = resource.StartTransfer(ctx, &s4wave_session.StartTransferRequest{
+		SourceSessionIndex: srcIdx,
+		TargetSessionIndex: tgtIdx,
+		Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+	})
+	if err == nil || !strings.Contains(err.Error(), "sessions changed") {
+		t.Fatalf("resume into a reused index: expected a refusal, got %v", err)
+	}
+	if cp, err := checkpoint.LoadCheckpoint(ctx); err != nil || cp != nil {
+		t.Fatalf("checkpoint after the refusal = %v, %v; want none", cp, err)
+	}
+	if entry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx); err != nil || entry == nil {
+		t.Fatalf("source session after the refusal = %v, %v; want listed", entry, err)
+	}
+	srcInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: srcIdx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcInv.GetSpaces()) != 1 {
+		t.Fatalf("source spaces after refusal = %d, want 1", len(srcInv.GetSpaces()))
+	}
+	tgtInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tgtInv.GetSpaces()) != 0 {
+		t.Fatalf("wrong target spaces after refusal = %d, want 0", len(tgtInv.GetSpaces()))
+	}
+}
+
+// TestTransferRefusesResumeWithReusedSourceIndex checks that a resumed Merge is
+// refused both when the source index holds a different session of the same
+// account and when the source index was reassigned to another account while the
+// original source holds the checkpoint on its own volume.
+func TestTransferRefusesResumeWithReusedSourceIndex(t *testing.T) {
+	t.Run("different_session_same_account", func(t *testing.T) {
+		// Create source with one Space and target with none.
+		ctx := t.Context()
+		env := setupTestEnv(ctx, t)
+		srcRef, srcIdx := env.createSession(ctx, t)
+		srcAcc := env.accessAccount(ctx, t, srcRef)
+		env.createSpaceOnAccount(ctx, t, srcAcc, "SourceReuseSpace")
+		tgtRef, tgtIdx := env.createSession(ctx, t)
+		_ = env.accessAccount(ctx, t, tgtRef)
+
+		// Save a checkpoint naming a different session ID at srcIdx.
+		checkpoint := newAccountCheckpointStore(env, srcAcc)
+		oldSrc := srcRef.GetProviderResourceRef().CloneVT()
+		oldSrc.Id = ulid.NewULID()
+		err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+			State: &provider_transfer.TransferState{
+				Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+				Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+				SourceSessionIndex: srcIdx,
+				TargetSessionIndex: tgtIdx,
+			},
+			SourceSession: oldSrc,
+			TargetSession: tgtRef.GetProviderResourceRef().CloneVT(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Refuse the resume without deleting source or mutating target.
+		resource := env.buildSessionResource(ctx, t, tgtRef)
+		_, err = resource.StartTransfer(ctx, &s4wave_session.StartTransferRequest{
+			SourceSessionIndex: srcIdx,
+			TargetSessionIndex: tgtIdx,
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+		})
+		if err == nil || !strings.Contains(err.Error(), "sessions changed") {
+			t.Fatalf("resume with changed source session: expected refusal, got %v", err)
+		}
+		if cp, err := checkpoint.LoadCheckpoint(ctx); err != nil || cp != nil {
+			t.Fatalf("checkpoint after refusal = %v, %v; want none", cp, err)
+		}
+		srcInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: srcIdx})
+		if err != nil || len(srcInv.GetSpaces()) != 1 {
+			t.Fatalf("source inventory after refusal = %v, %v; want 1 space", srcInv, err)
+		}
+		tgtInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
+		if err != nil || len(tgtInv.GetSpaces()) != 0 {
+			t.Fatalf("target inventory after refusal = %v, %v; want 0 spaces", tgtInv, err)
+		}
+	})
+
+	t.Run("different_account_reassigned_source_index", func(t *testing.T) {
+		// Create an innocent account at srcIdx, a target at tgtIdx, and the
+		// original source account now mounted at a third index.
+		ctx := t.Context()
+		env := setupTestEnv(ctx, t)
+		otherSrcRef, srcIdx := env.createSession(ctx, t)
+		otherSrcAcc := env.accessAccount(ctx, t, otherSrcRef)
+		env.createSpaceOnAccount(ctx, t, otherSrcAcc, "InnocentSpace")
+		tgtRef, tgtIdx := env.createSession(ctx, t)
+		_ = env.accessAccount(ctx, t, tgtRef)
+		origSrcRef, _ := env.createSession(ctx, t)
+		origSrcAcc := env.accessAccount(ctx, t, origSrcRef)
+
+		// Store the interrupted Merge checkpoint on the original source volume
+		// referring to the old indexes (srcIdx -> tgtIdx).
+		checkpoint := newAccountCheckpointStore(env, origSrcAcc)
+		err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+			State: &provider_transfer.TransferState{
+				Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+				Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+				SourceSessionIndex: srcIdx,
+				TargetSessionIndex: tgtIdx,
+			},
+			SourceSession: origSrcRef.GetProviderResourceRef().CloneVT(),
+			TargetSession: tgtRef.GetProviderResourceRef().CloneVT(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Calling StartTransfer on the original source's resource (as the
+		// wizard's crash recovery does after GetTransferStatus) must refuse and
+		// protect the innocent account now occupying srcIdx.
+		resource := env.buildSessionResource(ctx, t, origSrcRef)
+		_, err = resource.StartTransfer(ctx, &s4wave_session.StartTransferRequest{
+			SourceSessionIndex: srcIdx,
+			TargetSessionIndex: tgtIdx,
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+		})
+		if err == nil || !strings.Contains(err.Error(), "sessions changed") {
+			t.Fatalf("resume with reassigned source index: expected refusal, got %v", err)
+		}
+		if cp, err := checkpoint.LoadCheckpoint(ctx); err != nil || cp != nil {
+			t.Fatalf("stale checkpoint on original source = %v, %v; want none", cp, err)
+		}
+		if entry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx); err != nil || entry == nil {
+			t.Fatalf("innocent source session = %v, %v; want listed", entry, err)
+		}
+		otherInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: srcIdx})
+		if err != nil || len(otherInv.GetSpaces()) != 1 {
+			t.Fatalf("innocent source spaces = %v, %v; want 1", otherInv, err)
+		}
+		tgtInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
+		if err != nil || len(tgtInv.GetSpaces()) != 0 {
+			t.Fatalf("target spaces after refusal = %v, %v; want 0", tgtInv, err)
+		}
+	})
+}
+
+// TestTransferRefusesResumeWithSwappedSessions checks that when source and
+// target accounts swap session indexes after an interruption, resuming by the
+// saved indexes is refused even when started from a third session.
+func TestTransferRefusesResumeWithSwappedSessions(t *testing.T) {
+	// Create account A at idxA, account B at idxB, and a third caller session.
+	ctx := t.Context()
+	env := setupTestEnv(ctx, t)
+	refA, idxA := env.createSession(ctx, t)
+	accA := env.accessAccount(ctx, t, refA)
+	env.createSpaceOnAccount(ctx, t, accA, "SpaceA")
+	refB, idxB := env.createSession(ctx, t)
+	accB := env.accessAccount(ctx, t, refB)
+	env.createSpaceOnAccount(ctx, t, accB, "SpaceB")
+	callerRef, _ := env.createSession(ctx, t)
+	_ = env.accessAccount(ctx, t, callerRef)
+
+	// Record a checkpoint on B from before A and B swapped indexes: the run
+	// originally moved B (at idxA) into A (at idxB).
+	checkpoint := newAccountCheckpointStore(env, accB)
+	err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+		State: &provider_transfer.TransferState{
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+			Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+			SourceSessionIndex: idxA,
+			TargetSessionIndex: idxB,
+		},
+		SourceSession: refB.GetProviderResourceRef().CloneVT(),
+		TargetSession: refA.GetProviderResourceRef().CloneVT(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Resuming (idxA -> idxB) must be refused and leave both accounts untouched.
+	resource := env.buildSessionResource(ctx, t, callerRef)
+	_, err = resource.StartTransfer(ctx, &s4wave_session.StartTransferRequest{
+		SourceSessionIndex: idxA,
+		TargetSessionIndex: idxB,
+		Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+	})
+	if err == nil || !strings.Contains(err.Error(), "sessions changed") {
+		t.Fatalf("swapped resume: expected refusal, got %v", err)
+	}
+	if cp, err := checkpoint.LoadCheckpoint(ctx); err != nil || cp != nil {
+		t.Fatalf("checkpoint after swapped refusal = %v, %v; want none", cp, err)
+	}
+	invA, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: idxA})
+	if err != nil || len(invA.GetSpaces()) != 1 || invA.GetSpaces()[0].GetSpaceMeta().GetName() != "SpaceA" {
+		t.Fatalf("account A inventory = %v, %v; want only SpaceA", invA, err)
+	}
+	invB, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: idxB})
+	if err != nil || len(invB.GetSpaces()) != 1 || invB.GetSpaces()[0].GetSpaceMeta().GetName() != "SpaceB" {
+		t.Fatalf("account B inventory = %v, %v; want only SpaceB", invB, err)
+	}
+}
+
+// TestTransferRefusesResumeLegacyCheckpointWithoutIdentity checks that a
+// checkpoint lacking complete source and target session identities fails closed
+// without copying or deleting data.
+func TestTransferRefusesResumeLegacyCheckpointWithoutIdentity(t *testing.T) {
+	cases := []struct {
+		name      string
+		buildRefs func(src, tgt *provider.ProviderResourceRef) (*provider.ProviderResourceRef, *provider.ProviderResourceRef)
+	}{
+		{
+			name: "missing_both_identities",
+			buildRefs: func(_, _ *provider.ProviderResourceRef) (*provider.ProviderResourceRef, *provider.ProviderResourceRef) {
+				return nil, nil
+			},
+		},
+		{
+			name: "missing_target_identity",
+			buildRefs: func(src, _ *provider.ProviderResourceRef) (*provider.ProviderResourceRef, *provider.ProviderResourceRef) {
+				return src.CloneVT(), nil
+			},
+		},
+		{
+			name: "missing_source_identity",
+			buildRefs: func(_, tgt *provider.ProviderResourceRef) (*provider.ProviderResourceRef, *provider.ProviderResourceRef) {
+				return nil, tgt.CloneVT()
+			},
+		},
+		{
+			name: "empty_session_id",
+			buildRefs: func(src, tgt *provider.ProviderResourceRef) (*provider.ProviderResourceRef, *provider.ProviderResourceRef) {
+				partial := tgt.CloneVT()
+				partial.Id = ""
+				return src.CloneVT(), partial
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Create source with one Space and target with none.
+			ctx := t.Context()
+			env := setupTestEnv(ctx, t)
+			srcRef, srcIdx := env.createSession(ctx, t)
+			srcAcc := env.accessAccount(ctx, t, srcRef)
+			env.createSpaceOnAccount(ctx, t, srcAcc, "LegacySpace")
+			tgtRef, tgtIdx := env.createSession(ctx, t)
+			_ = env.accessAccount(ctx, t, tgtRef)
+
+			// Persist a legacy checkpoint without complete session identities.
+			checkpoint := newAccountCheckpointStore(env, srcAcc)
+			cpSrc, cpTgt := tc.buildRefs(srcRef.GetProviderResourceRef(), tgtRef.GetProviderResourceRef())
+			err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+				State: &provider_transfer.TransferState{
+					Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+					Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+					SourceSessionIndex: srcIdx,
+					TargetSessionIndex: tgtIdx,
+				},
+				SourceSession: cpSrc,
+				TargetSession: cpTgt,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Fail closed, drop the unverified checkpoint, and keep both
+			// accounts intact.
+			resource := env.buildSessionResource(ctx, t, tgtRef)
+			_, err = resource.StartTransfer(ctx, &s4wave_session.StartTransferRequest{
+				SourceSessionIndex: srcIdx,
+				TargetSessionIndex: tgtIdx,
+				Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+			})
+			if err == nil || !strings.Contains(err.Error(), "lacks session identities") {
+				t.Fatalf("legacy checkpoint resume: expected refusal, got %v", err)
+			}
+			if cp, err := checkpoint.LoadCheckpoint(ctx); err != nil || cp != nil {
+				t.Fatalf("checkpoint after legacy refusal = %v, %v; want none", cp, err)
+			}
+			if entry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx); err != nil || entry == nil {
+				t.Fatalf("source session after legacy refusal = %v, %v; want listed", entry, err)
+			}
+			srcInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: srcIdx})
+			if err != nil || len(srcInv.GetSpaces()) != 1 {
+				t.Fatalf("source spaces after legacy refusal = %v, %v; want 1", srcInv, err)
+			}
+			tgtInv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
+			if err != nil || len(tgtInv.GetSpaces()) != 0 {
+				t.Fatalf("target spaces after legacy refusal = %v, %v; want 0", tgtInv, err)
+			}
+		})
+	}
+}
+
+// TestTransferResumesWhenSessionIdentitiesMatch verifies that resuming an
+// interrupted Merge succeeds when both recorded session identities still match
+// the sessions at the saved indexes.
+func TestTransferResumesWhenSessionIdentitiesMatch(t *testing.T) {
+	// Create source with one Space and target with none.
+	ctx := t.Context()
+	env := setupTestEnv(ctx, t)
+	srcRef, srcIdx := env.createSession(ctx, t)
+	srcAcc := env.accessAccount(ctx, t, srcRef)
+	env.createSpaceOnAccount(ctx, t, srcAcc, "MatchedSpace")
+	tgtRef, tgtIdx := env.createSession(ctx, t)
+	_ = env.accessAccount(ctx, t, tgtRef)
+
+	// Record an interrupted Merge checkpoint with matching session identities.
+	checkpoint := newAccountCheckpointStore(env, srcAcc)
+	err := checkpoint.SaveCheckpoint(ctx, &provider_transfer.TransferCheckpoint{
+		State: &provider_transfer.TransferState{
+			Mode:               provider_transfer.TransferMode_TransferMode_MERGE,
+			Phase:              provider_transfer.TransferPhase_TransferPhase_COPYING_BLOCKS,
+			SourceSessionIndex: srcIdx,
+			TargetSessionIndex: tgtIdx,
+		},
+		SourceSession: srcRef.GetProviderResourceRef().CloneVT(),
+		TargetSession: tgtRef.GetProviderResourceRef().CloneVT(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Resume and verify the Space moved and the source session was removed.
+	resource := env.buildSessionResource(ctx, t, tgtRef)
+	state := runTransfer(ctx, t, resource, srcIdx, tgtIdx, provider_transfer.TransferMode_TransferMode_MERGE)
+	if state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_COMPLETE {
+		t.Fatalf("expected COMPLETE, got %s: %s", state.GetPhase(), state.GetErrorMessage())
+	}
+	inv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.GetSpaces()) != 1 || inv.GetSpaces()[0].GetSpaceMeta().GetName() != "MatchedSpace" {
+		t.Fatalf("target spaces after matched resume = %v, want MatchedSpace", inv.GetSpaces())
+	}
+	if entry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx); err != nil || entry != nil {
+		t.Fatalf("source session after completed resume = %v, %v; want removed", entry, err)
+	}
+}

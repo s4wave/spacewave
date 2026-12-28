@@ -215,13 +215,45 @@ func (r *SessionResource) StartTransfer(
 		return nil, errors.New("target session not found")
 	}
 
-	// Refuse two sessions of one account: the account is both ends, so a
-	// Merge or Migrate would delete the target with the source.
+	// Require complete source and target session identities so checkpoints
+	// always record immutable provider, account, and session IDs.
 	srcProv := srcEntry.GetSessionRef().GetProviderResourceRef()
 	tgtProv := tgtEntry.GetSessionRef().GetProviderResourceRef()
-	if srcProv.GetProviderId() == tgtProv.GetProviderId() &&
-		srcProv.GetProviderAccountId() == tgtProv.GetProviderAccountId() {
+	if !hasSessionIdentity(srcProv) || !hasSessionIdentity(tgtProv) {
+		return nil, errors.New("source and target sessions must have complete identities")
+	}
+
+	// Refuse two sessions of one account: the account is both ends, so a
+	// Merge or Migrate would delete the target with the source.
+	if sameProviderAccount(srcProv, tgtProv) {
 		return nil, errors.New("source and target sessions belong to the same account")
+	}
+
+	// Build the checkpoint store on the source account and refuse to resume an
+	// interrupted run whose indexes no longer name its recorded sessions. Check
+	// before fencing, copying, or deleting anything.
+	checkpoint, err := buildCheckpointStore(ctx, r.b, srcEntry)
+	if err != nil {
+		return nil, errors.Wrap(err, "build checkpoint store")
+	}
+	if err := checkResume(ctx, checkpoint, srcIdx, tgtIdx, srcProv, tgtProv); err != nil {
+		return nil, err
+	}
+
+	// Also check checkpoints on the target and calling accounts in case the
+	// source index was swapped or reassigned to another account since the
+	// interrupted run saved its checkpoint on the original source volume.
+	tgtCheckpoint, err := buildCheckpointStore(ctx, r.b, tgtEntry)
+	if err != nil {
+		return nil, errors.Wrap(err, "build target checkpoint store")
+	}
+	if err := checkResume(ctx, tgtCheckpoint, srcIdx, tgtIdx, srcProv, tgtProv); err != nil {
+		return nil, err
+	}
+	if callerCheckpoint := buildCallerCheckpointStore(r, srcProv, tgtProv); callerCheckpoint != nil {
+		if err := checkResume(ctx, callerCheckpoint, srcIdx, tgtIdx, srcProv, tgtProv); err != nil {
+			return nil, err
+		}
 	}
 
 	// Build source and target transfer adapters.
@@ -250,12 +282,6 @@ func (r *SessionResource) StartTransfer(
 	target, err := buildTransferTarget(ctx, r.b, tgtEntry)
 	if err != nil {
 		return nil, errors.Wrap(err, "build transfer target")
-	}
-
-	// Build the checkpoint store on the source account.
-	checkpoint, err := buildCheckpointStore(ctx, r.b, srcEntry)
-	if err != nil {
-		return nil, errors.Wrap(err, "build checkpoint store")
 	}
 
 	// Log the transfer with its source and target sessions.
@@ -323,6 +349,8 @@ func (r *SessionResource) StartTransfer(
 			Cleanup:        cleanup,
 			DeleteSource:   deleteSource,
 			Checkpoint:     checkpoint,
+			SourceSession:  srcProv,
+			TargetSession:  tgtProv,
 			FilterSpaceIDs: req.GetSpaceIds(),
 			CopyIdentity:   copyIdentity,
 		},
@@ -605,6 +633,105 @@ type transferCheckpointAccount interface {
 	GetVolume() volume.Volume
 	// TransferCheckpointObjectStoreID returns the checkpoint object store ID.
 	TransferCheckpointObjectStoreID() string
+}
+
+// hasSessionIdentity reports whether ref carries non-empty provider, account,
+// and session identifiers.
+func hasSessionIdentity(ref *provider.ProviderResourceRef) bool {
+	return ref != nil &&
+		ref.GetId() != "" &&
+		ref.GetProviderId() != "" &&
+		ref.GetProviderAccountId() != ""
+}
+
+// sameProviderAccount reports whether two session refs name the same provider
+// account.
+func sameProviderAccount(a, b *provider.ProviderResourceRef) bool {
+	return a.GetProviderId() == b.GetProviderId() &&
+		a.GetProviderAccountId() == b.GetProviderAccountId()
+}
+
+// checkResume refuses a start that resumes an interrupted run recorded in
+// checkpoint when either session index no longer names the session the run
+// started with, or when a legacy checkpoint lacks recorded session identities.
+//
+// Invariants (data-deletion guard):
+//   - Session indexes are reused after account deletion, so matching indexes
+//     alone never proves the source and target are the same accounts.
+//   - Resume is allowed only when the checkpoint records complete source and
+//     target session identities and both exactly match srcProv and tgtProv.
+//   - Any mismatch or missing identity fails closed before copying or deleting
+//     anything, and drops the stale checkpoint so the user can start a fresh
+//     transfer explicitly.
+func checkResume(
+	ctx context.Context,
+	checkpoint provider_transfer.CheckpointStore,
+	srcIdx, tgtIdx uint32,
+	srcProv, tgtProv *provider.ProviderResourceRef,
+) error {
+	// Skip when no checkpoint store is available.
+	if checkpoint == nil {
+		return nil
+	}
+
+	// Load the interrupted run, if any.
+	cp, err := checkpoint.LoadCheckpoint(ctx)
+	if err != nil {
+		return errors.Wrap(err, "load transfer checkpoint")
+	}
+	if cp == nil {
+		return nil
+	}
+
+	// A start with different session indexes is a new run, not a resume of
+	// this checkpoint.
+	if cp.GetState().GetSourceSessionIndex() != srcIdx || cp.GetState().GetTargetSessionIndex() != tgtIdx {
+		return nil
+	}
+
+	// Resume only when both recorded session identities are present and still
+	// match the sessions at srcIdx and tgtIdx. Legacy checkpoints without
+	// recorded identities fail closed.
+	if hasSessionIdentity(cp.GetSourceSession()) &&
+		hasSessionIdentity(cp.GetTargetSession()) &&
+		cp.GetSourceSession().EqualVT(srcProv) &&
+		cp.GetTargetSession().EqualVT(tgtProv) {
+		return nil
+	}
+
+	// Drop the stale or unverified checkpoint before refusing so the user is
+	// not blocked behind an unresumable run and can start a new transfer.
+	if err := checkpoint.DeleteCheckpoint(ctx); err != nil {
+		return errors.Wrap(err, "drop stale transfer checkpoint")
+	}
+	if !hasSessionIdentity(cp.GetSourceSession()) || !hasSessionIdentity(cp.GetTargetSession()) {
+		return errors.New("the interrupted transfer checkpoint lacks session identities; start a new transfer")
+	}
+	return errors.New("the interrupted transfer's sessions changed since it started; start a new transfer")
+}
+
+// buildCallerCheckpointStore returns a checkpoint store for the calling
+// session's account when that account differs from both srcProv and tgtProv.
+func buildCallerCheckpointStore(
+	r *SessionResource,
+	srcProv, tgtProv *provider.ProviderResourceRef,
+) provider_transfer.CheckpointStore {
+	// Skip when the calling session has no mounted checkpoint account or
+	// already matches the source or target account.
+	if r.session == nil {
+		return nil
+	}
+	callerProv := r.session.GetSessionRef().GetProviderResourceRef()
+	if sameProviderAccount(callerProv, srcProv) || sameProviderAccount(callerProv, tgtProv) {
+		return nil
+	}
+
+	// Build a checkpoint store when the calling account exposes a volume.
+	cpAcc, ok := r.session.GetProviderAccount().(transferCheckpointAccount)
+	if !ok || cpAcc.GetVolume() == nil {
+		return nil
+	}
+	return provider_transfer.NewObjectStoreCheckpointLazy(r.b, cpAcc.TransferCheckpointObjectStoreID(), cpAcc.GetVolume().GetID())
 }
 
 // buildCheckpointStore creates a CheckpointStore from a session entry.

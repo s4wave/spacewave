@@ -1,6 +1,10 @@
 package provider_transfer
 
-import "context"
+import (
+	"context"
+
+	"github.com/s4wave/spacewave/core/provider"
+)
 
 // TransferOptions carries the optional collaborators of a Transfer. The zero
 // value is valid: no cleanup, no checkpointing, and no space-ID filter.
@@ -18,6 +22,12 @@ type TransferOptions struct {
 	// Checkpoint persists resumable transfer progress. It lives on the source
 	// account's volume, so a DeleteSource that succeeds removes it too.
 	Checkpoint CheckpointStore
+	// SourceSession names the source session the run moves from. The checkpoint
+	// records it so a resume verifies its session index still names it.
+	SourceSession *provider.ProviderResourceRef
+	// TargetSession names the target session the run moves to. The checkpoint
+	// records it so a resume verifies its session index still names it.
+	TargetSession *provider.ProviderResourceRef
 	// FilterSpaceIDs restricts the transfer to the listed Space IDs. With
 	// Cleanup set, Merge and Migrate delete the whole source account, so they
 	// refuse a filter that leaves out a Space.

@@ -2198,3 +2198,82 @@ func TestWaitOperation(t *testing.T) {
 		}
 	}
 }
+
+// failingListSource is a TransferSource whose GetSharedObjectList fails so a
+// test can observe the checkpoint written at the start of Execute.
+type failingListSource struct {
+	provider_transfer.TransferSource
+}
+
+// GetSharedObjectList fails so Execute stops right after saving its checkpoint.
+func (s *failingListSource) GetSharedObjectList(context.Context) (*sobject.SharedObjectList, error) {
+	return nil, errors.New("simulated interruption after checkpoint")
+}
+
+// TestTransferCheckpointRecordsSessionIdentities verifies that Execute writes
+// the configured source and target session identities into TransferCheckpoint.
+func TestTransferCheckpointRecordsSessionIdentities(t *testing.T) {
+	// Set up a testbed and a local account to host the checkpoint object store.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	providerID := "local"
+	prov, provRel := setupLocalProvider(ctx, t, tb, providerID)
+	defer provRel()
+	srcAcc, srcAccountID, srcRel := createAccount(ctx, t, prov)
+	defer srcRel()
+	srcObjStore, srcObjRel, err := buildTestObjectStore(ctx, tb, srcAcc, providerID, srcAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srcObjRel()
+
+	// Execute a transfer that fails after saving its checkpoint.
+	cpStore := provider_transfer.NewObjectStoreCheckpoint(srcObjStore)
+	srcSess := &provider.ProviderResourceRef{
+		Id:                "src-session-id",
+		ProviderId:        "local",
+		ProviderAccountId: srcAccountID,
+	}
+	tgtSess := &provider.ProviderResourceRef{
+		Id:                "tgt-session-id",
+		ProviderId:        "local",
+		ProviderAccountId: "tgt-account-id",
+	}
+	le := logrus.NewEntry(logrus.StandardLogger())
+	xfer := provider_transfer.NewTransfer(
+		le,
+		provider_transfer.TransferMode_TransferMode_MERGE,
+		&failingListSource{},
+		nil,
+		nil,
+		1,
+		2,
+		&provider_transfer.TransferOptions{
+			Checkpoint:    cpStore,
+			SourceSession: srcSess,
+			TargetSession: tgtSess,
+		},
+	)
+	if err := xfer.Execute(ctx); err == nil {
+		t.Fatal("expected Execute to fail after saving checkpoint")
+	}
+
+	// Verify the stored checkpoint preserves both session identities.
+	loaded, err := cpStore.LoadCheckpoint(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded == nil {
+		t.Fatal("expected checkpoint to be persisted")
+	}
+	if !loaded.GetSourceSession().EqualVT(srcSess) {
+		t.Fatalf("checkpoint source_session = %v, want %v", loaded.GetSourceSession(), srcSess)
+	}
+	if !loaded.GetTargetSession().EqualVT(tgtSess) {
+		t.Fatalf("checkpoint target_session = %v, want %v", loaded.GetTargetSession(), tgtSess)
+	}
+}

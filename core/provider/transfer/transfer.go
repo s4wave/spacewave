@@ -8,6 +8,7 @@ import (
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/provider"
 	provider_migration "github.com/s4wave/spacewave/core/provider/migration"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -25,6 +26,8 @@ type Transfer struct {
 	cleanup        CleanupSource
 	deleteSource   func(ctx context.Context) error
 	checkpoint     CheckpointStore
+	sourceSession  *provider.ProviderResourceRef
+	targetSession  *provider.ProviderResourceRef
 	owner          crypto.PrivKey
 	filterSpaceIDs []string
 	copyIdentity   func(ctx context.Context) error
@@ -56,6 +59,8 @@ func NewTransfer(
 		cleanup:        opts.Cleanup,
 		deleteSource:   opts.DeleteSource,
 		checkpoint:     opts.Checkpoint,
+		sourceSession:  opts.SourceSession.CloneVT(),
+		targetSession:  opts.TargetSession.CloneVT(),
 		owner:          owner,
 		filterSpaceIDs: opts.FilterSpaceIDs,
 		copyIdentity:   opts.CopyIdentity,
@@ -663,8 +668,10 @@ func (t *Transfer) saveCheckpoint(ctx context.Context) {
 		return
 	}
 	err := t.checkpoint.SaveCheckpoint(ctx, &TransferCheckpoint{
-		State:    t.GetState(),
-		SpaceIds: slices.Clone(t.filterSpaceIDs),
+		State:         t.GetState(),
+		SpaceIds:      slices.Clone(t.filterSpaceIDs),
+		SourceSession: t.sourceSession.CloneVT(),
+		TargetSession: t.targetSession.CloneVT(),
 	})
 	if err != nil {
 		t.le.WithError(err).Warn("failed to save checkpoint")

@@ -58,15 +58,25 @@ describe('TransferWizard', () => {
   })
 
   it('opens the wizard with the reason when a transfer cannot resume', async () => {
+    startTransfer.mockClear()
     getTransferStatus.mockResolvedValueOnce({
       hasCheckpoint: true,
       state: { sourceSessionIndex: 1, targetSessionIndex: 2, mode: 1 },
     })
-    startTransfer.mockRejectedValueOnce(new Error('session 2 is gone'))
+    startTransfer.mockRejectedValueOnce(
+      new Error(
+        "the interrupted transfer's sessions changed since it started; start a new transfer",
+      ),
+    )
     render(<TransferWizard />)
 
-    expect(await screen.findByText(/session 2 is gone/)).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDefined()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('sessions changed')
+    expect(startTransfer).toHaveBeenCalledTimes(1)
+    const nextBtn = screen.getByRole('button', {
+      name: 'Next',
+    }) as HTMLButtonElement
+    expect(nextBtn.disabled).toBe(true)
   })
 
   it('moves all Spaces with empty spaceIds after unchecking in Copy and switching to Merge', async () => {
