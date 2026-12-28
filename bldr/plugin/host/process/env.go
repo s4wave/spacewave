@@ -13,10 +13,13 @@ const (
 	// defaultPluginGOGC sizes a plugin's heap in normal use.
 	defaultPluginGOGC = "50"
 	// defaultPluginGOMEMLIMIT backs up GOGC when a plugin's heap grows without
-	// bound. Go collects continuously once live memory nears the limit, so it
-	// must exceed the 1.4 GiB heap GOGC allows a 930 MiB live set, the largest
-	// a code index build has reached.
-	defaultPluginGOMEMLIMIT = "1536MiB"
+	// bound. Go collects continuously once live memory nears the limit, on up
+	// to half the cores, so it must exceed what GOGC allows the largest live
+	// set. Six running agent sessions have held 1.2 GiB live, which GOGC lets
+	// grow to 1.8 GiB, and the runtime's own memory and fragmentation took
+	// another 0.4 GiB. A smaller live set never reaches the limit, so raising
+	// it costs such a plugin no memory.
+	defaultPluginGOMEMLIMIT = "2560MiB"
 )
 
 // pluginProcessEnv builds a native plugin child environment from base plus extra.
