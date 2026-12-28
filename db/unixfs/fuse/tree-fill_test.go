@@ -587,7 +587,9 @@ func TestTreeFillWithoutPrefetchStartsAtOnce(t *testing.T) {
 }
 
 // TestTreeFillYieldsToForeground stalls every background CDN request and
-// checks that foreground reads complete while the fill cannot progress.
+// checks that foreground reads complete meanwhile. A foreground read releases a
+// stalled request whose range it needs, and may fetch the rest of the small tree
+// with it, so the fill may finish early, but only once the whole tree is cached.
 func TestTreeFillYieldsToForeground(t *testing.T) {
 	// Start the fill while no background request can complete.
 	f := newFillFixture(t)
@@ -622,7 +624,11 @@ func TestTreeFillYieldsToForeground(t *testing.T) {
 		t.Fatalf("foreground reads waited %s behind the stalled fill", elapsed)
 	}
 	if state := f.jobState(t, func(*background.JobState) bool { return true }); state.GetDone() != nil {
-		t.Fatal("the fill finished while its requests were stalled")
+		filled := f.mounted.Store.SnapshotStats()
+		f.readWholeTree(t, fg)
+		if after := f.mounted.Store.SnapshotStats(); !sameFetches(filled, after) {
+			t.Fatalf("the fill finished before the tree was cached: %s -> %s", statsLine(filled), statsLine(after))
+		}
 	}
 
 	// Releasing the stall lets the fill finish, and stopping releases it.
