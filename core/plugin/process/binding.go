@@ -17,7 +17,7 @@ const ProcessBindingKeyPrefix = "process-binding"
 const DefaultObjectStoreID = "platform-account"
 
 // ProcessBindingKey returns the KV key for a process binding.
-// Key format: process-binding/{spaceID}/{objectKey}
+// Key format: process-binding/{spaceID}/{objectKey}.
 func ProcessBindingKey(spaceID, objectKey string) []byte {
 	return []byte(strings.Join([]string{
 		ProcessBindingKeyPrefix,

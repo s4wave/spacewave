@@ -30,12 +30,6 @@ type AvailablePlugin struct {
 	ManifestInfo *ManifestInfo
 }
 
-// AvailablePluginList wraps a slice of AvailablePlugin for use as a directive value.
-type AvailablePluginList struct {
-	// Plugins is the list of available plugins.
-	Plugins []*AvailablePlugin
-}
-
 // ListAvailablePluginsValue is the result type for ListAvailablePlugins.
 type ListAvailablePluginsValue = *AvailablePluginList
 

@@ -78,13 +78,20 @@ func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) 
 		return
 	}
 
+	// Index the listed manifest IDs once before scanning entries.
+	listedIDs := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		listedIDs[id] = struct{}{}
+	}
+
 	// Read the manifests once for the entries whose manifest ID is listed.
 	le := c.GetLogger()
 	var objKeys []string
 	var manifestRoots []*world.ObjectRootRef
 	var rootsErr error
 	if slices.ContainsFunc(entries, func(e *resolverEntry) bool {
-		return slices.Contains(ids, e.dir.GetManifestId())
+		_, ok := listedIDs[e.dir.GetManifestId()]
+		return ok
 	}) {
 		objKeys, manifestRoots, rootsErr = c.readManifestRoots(ctx, ws)
 		if rootsErr != nil {
@@ -102,7 +109,8 @@ func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) 
 		// Skip an entry that already resolved against these inputs. An entry
 		// that could not read its inputs resolves on the next World change.
 		mid := entry.dir.GetManifestId()
-		inputs := &resolverInputs{listed: slices.Contains(ids, mid)}
+		_, listed := listedIDs[mid]
+		inputs := &resolverInputs{listed: listed}
 		if inputs.listed {
 			if rootsErr != nil {
 				continue
@@ -191,6 +199,7 @@ func (c *Controller) processResolvers(ctx context.Context, ws world.WorldState) 
 // these objects, and deploys link each Manifest from its store, so the stores
 // are the roots.
 func (c *Controller) readManifestRoots(ctx context.Context, ws world.WorldState) ([]string, []*world.ObjectRootRef, error) {
+	// Fall back to every manifest store when no object keys are configured.
 	objKeys := c.GetConfig().GetObjectKeys()
 	if len(objKeys) == 0 {
 		var err error

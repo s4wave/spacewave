@@ -19,7 +19,7 @@ import (
 const KeyPrefix = "plugin-approval"
 
 // Key returns the KV key of one decision.
-// Key format: plugin-approval/{peerID}/{pluginID}/{manifestRoot}
+// Key format: plugin-approval/{peerID}/{pluginID}/{manifestRoot}.
 func Key(peerID, pluginID, manifestRoot string) []byte {
 	return []byte(strings.Join([]string{KeyPrefix, peerID, pluginID, manifestRoot}, "/"))
 }
