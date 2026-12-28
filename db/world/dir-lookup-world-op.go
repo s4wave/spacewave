@@ -38,7 +38,7 @@ func NewLookupWorldOp(operationTypeID, engineID string) LookupWorldOp {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to check whether the values look correct.
 func (d *lookupWorldOp) Validate() error {
 	if d.operationTypeID == "" {
 		return ErrEmptyOp

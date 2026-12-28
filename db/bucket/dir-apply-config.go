@@ -94,13 +94,21 @@ func CheckApplyBucketConfigMatchesVolume(dir ApplyBucketConfig, volID string, al
 
 	// Otherwise match any listed volume ID, or every volume when none is listed.
 	volumeIDList := dir.ApplyBucketConfigVolumeIDList()
-	return len(volumeIDList) == 0 || slices.ContainsFunc(volumeIDList, func(id string) bool {
-		return id == volID || slices.Contains(alias, id)
+	if len(volumeIDList) == 0 {
+		return true
+	}
+	aliasSet := make(map[string]struct{}, len(alias))
+	for _, a := range alias {
+		aliasSet[a] = struct{}{}
+	}
+	return slices.ContainsFunc(volumeIDList, func(id string) bool {
+		_, ok := aliasSet[id]
+		return id == volID || ok
 	})
 }
 
 // Validate validates the directive.
-// The validation is cursory to see if the values "look correct."
+// The validation is cursory to check whether the values look correct.
 func (d *applyBucketConfig) Validate() error {
 	if d.bucketConf == nil {
 		return errors.New("bucket config cannot be empty")

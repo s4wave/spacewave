@@ -265,6 +265,7 @@ type quadDirectionKey struct {
 	dir quad.Direction
 }
 
+// ValueOf resolves val and caches its reference for this read handle.
 func (h *cachedCayleyHandle) ValueOf(ctx context.Context, val quad.Value) (graph.Ref, error) {
 	// Resolve a graph value and retain its reference for this read operation.
 	if err := ctx.Err(); err != nil {
@@ -284,6 +285,7 @@ func (h *cachedCayleyHandle) ValueOf(ctx context.Context, val quad.Value) (graph
 	return ref, nil
 }
 
+// NameOf resolves ref and caches its value for this read handle.
 func (h *cachedCayleyHandle) NameOf(ctx context.Context, ref graph.Ref) (quad.Value, error) {
 	// Resolve a graph reference and retain its name for this read operation.
 	if err := ctx.Err(); err != nil {
@@ -303,6 +305,7 @@ func (h *cachedCayleyHandle) NameOf(ctx context.Context, ref graph.Ref) (quad.Va
 	return val, nil
 }
 
+// QuadIteratorSize reads and caches the iterator size for dir and ref.
 func (h *cachedCayleyHandle) QuadIteratorSize(ctx context.Context, dir quad.Direction, ref graph.Ref) (refs.Size, error) {
 	// Read and retain the quad iterator size for this read operation.
 	if err := ctx.Err(); err != nil {
@@ -317,6 +320,7 @@ func (h *cachedCayleyHandle) QuadIteratorSize(ctx context.Context, dir quad.Dire
 	return size, err
 }
 
+// Quad resolves ref through cached direction names or the underlying handle.
 func (h *cachedCayleyHandle) Quad(ctx context.Context, ref graph.Ref) (quad.Quad, error) {
 	if err := ctx.Err(); err != nil {
 		return quad.Quad{}, err
@@ -353,6 +357,7 @@ func (h *cachedCayleyHandle) quadFromDirections(ctx context.Context, ref graph.R
 	return q, true, nil
 }
 
+// QuadDirection resolves and caches the direction reference of ref.
 func (h *cachedCayleyHandle) QuadDirection(ctx context.Context, ref graph.Ref, dir quad.Direction) (graph.Ref, error) {
 	// Resolve and retain the quad direction for this read operation.
 	if err := ctx.Err(); err != nil {

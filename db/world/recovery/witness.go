@@ -70,7 +70,10 @@ func (s *Scanner) witness(ctx context.Context) error {
 		beforeOK := tx.Bucket([]byte("state")).Get(worldKey(before, "membership-incomplete")) == nil
 		coverOK := tx.Bucket([]byte("state")).Get(worldKey(cover, "membership-incomplete")) == nil
 		refusalOK := tx.Bucket([]byte("state")).Get(worldKey(refusal, "membership-incomplete")) == nil
-		if beforeOK && coverOK && refusalOK && !bytes.Equal(prior, version) && !bytes.Equal(covered, version) && !bytes.Equal(refusedVersion, version) && !bytes.Equal(current, version) && tx.Bucket([]byte("deletes")).Get(objectKey) == nil {
+		if beforeOK && coverOK && refusalOK &&
+			!bytes.Equal(prior, version) && !bytes.Equal(covered, version) &&
+			!bytes.Equal(refusedVersion, version) && !bytes.Equal(current, version) &&
+			tx.Bucket([]byte("deletes")).Get(objectKey) == nil {
 			if err := tx.Bucket([]byte("confirmed")).Put(version, []byte{1}); err != nil {
 				return err
 			}
@@ -102,11 +105,22 @@ func (s *Scanner) validateWitness(ctx context.Context, input *WitnessInput) (*Wi
 	if roots == nil {
 		return nil, errors.New("native witness interpreter returned no evidence")
 	}
-	after, afterOK := s.findWorld(input.GetSpaceId(), roots.GetAcceptedAfter())
-	before, beforeOK := s.findWorld(input.GetSpaceId(), roots.GetAcceptedBefore())
-	cover, coverOK := s.findWorld(input.GetSpaceId(), roots.GetCovering())
-	refusal, refusalOK := s.findWorld(input.GetSpaceId(), roots.GetRefusedAfter())
-	if !afterOK || !beforeOK || !coverOK || !refusalOK {
+	after, ok := s.findWorld(input.GetSpaceId(), roots.GetAcceptedAfter())
+	if !ok {
+		return nil, errors.New("causal witness typed context unavailable")
+	}
+	before, ok := s.findWorld(input.GetSpaceId(), roots.GetAcceptedBefore())
+	if !ok {
+		return nil, errors.New("causal witness typed context unavailable")
+	}
+
+	// Resolve covering and refusal witness Worlds.
+	cover, ok := s.findWorld(input.GetSpaceId(), roots.GetCovering())
+	if !ok {
+		return nil, errors.New("causal witness typed context unavailable")
+	}
+	refusal, ok := s.findWorld(input.GetSpaceId(), roots.GetRefusedAfter())
+	if !ok {
 		return nil, errors.New("causal witness typed context unavailable")
 	}
 	return &WitnessPosition{Accepted: after, Before: before, Covering: cover, Refused: refusal}, nil

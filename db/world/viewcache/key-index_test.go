@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/s4wave/spacewave/db/world"
@@ -181,13 +182,15 @@ func TestKeyIndexBehindWalks(t *testing.T) {
 	// An index published at the old revision, with no worker to move it.
 	index := &KeyIndex{c: &Cache{engine: engine}, filter: world.NewGraphQuad("", keyPred, "", ""), first: make(chan struct{})}
 	index.running.Store(true)
-	start := time.Now()
-	if index.Absent(ctx, old, "a") {
-		t.Fatal("an index with no set answered")
-	}
-	if waited := time.Since(start); waited >= keyIndexWait {
-		t.Fatalf("a reader waited %v for the first build", waited)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		if index.Absent(ctx, old, "a") {
+			t.Fatal("an index with no set answered")
+		}
+		if waited := time.Since(start); waited >= keyIndexWait {
+			t.Fatalf("a reader waited %v for the first build", waited)
+		}
+	})
 	index.publish(map[string]struct{}{}, old)
 
 	// Only a reader at the old revision may use it.

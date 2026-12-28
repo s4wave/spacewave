@@ -23,7 +23,10 @@ func WriteReport(writer io.Writer, result *Result) error {
 	// Render safe capture boundaries before the count table.
 	var output strings.Builder
 	output.WriteString("Recovery count: " + state + "\n")
-	output.WriteString("Capture: " + result.GetInput().GetCaptureId() + "\nFile: " + result.GetInput().GetPath() + "\nTables: " + strings.Join(result.GetInput().GetTables(), ", ") + "\nInput: " + hex.EncodeToString(result.GetInputIdentity()) + "\n")
+	output.WriteString("Capture: " + result.GetInput().GetCaptureId() +
+		"\nFile: " + result.GetInput().GetPath() +
+		"\nTables: " + strings.Join(result.GetInput().GetTables(), ", ") +
+		"\nInput: " + hex.EncodeToString(result.GetInputIdentity()) + "\n")
 	if result.GetFailure() != "" {
 		output.WriteString("Stopped: " + result.GetFailure() + "\n")
 	}
@@ -69,7 +72,9 @@ func WriteReport(writer io.Writer, result *Result) error {
 		output.WriteString(", " + tier + " " + p.GetPath())
 	}
 	output.WriteString(" and captured typed Worlds\n")
-	output.WriteString("Confirmed losses and versions at observed delete keys are subsets of attributable absent versions.\nObserved deletes are key-level evidence, not proof each older exact version was intentionally deleted.\nUnbound candidates have no proven Space membership. Zero confirmed does not prove zero loss.\n")
+	output.WriteString("Confirmed losses and versions at observed delete keys are subsets of attributable absent versions.\n" +
+		"Observed deletes are key-level evidence, not proof each older exact version was intentionally deleted.\n" +
+		"Unbound candidates have no proven Space membership. Zero confirmed does not prove zero loss.\n")
 	for _, gap := range result.GetGaps() {
 		output.WriteString("Unknown: " + gap + "\n")
 	}

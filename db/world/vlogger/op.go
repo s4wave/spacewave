@@ -32,7 +32,7 @@ func (o *Operation) Validate() error {
 }
 
 // ApplyWorldOp applies the operation as a world operation.
-// returns false, ErrUnhandledOp if the operation cannot handle a world op
+// It returns false, ErrUnhandledOp if the operation cannot handle a world op.
 func (o *Operation) ApplyWorldOp(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -57,7 +57,7 @@ func (o *Operation) ApplyWorldOp(
 }
 
 // ApplyWorldObjectOp applies the operation to a world object handle.
-// returns false, ErrUnhandledOp if the operation cannot handle a object op
+// It returns false, ErrUnhandledOp if the operation cannot handle an object op.
 func (o *Operation) ApplyWorldObjectOp(
 	ctx context.Context,
 	le *logrus.Entry,

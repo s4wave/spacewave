@@ -55,15 +55,6 @@ func ReadChangeLogEntriesFromCursor(
 	return entries, nil
 }
 
-// ChangeLogWalkOptions bounds a changelog walk.
-type ChangeLogWalkOptions struct {
-	// BeforeSeqno skips entries at or above this seqno without reading their
-	// change batches. Zero skips nothing.
-	BeforeSeqno uint64
-	// AfterSeqno stops the walk before entries at or below this seqno.
-	AfterSeqno uint64
-}
-
 // WalkChangeLogFromCursor visits retained changelog entries from a cursor at
 // the World root, newest first, until visit returns false, the walk reaches
 // AfterSeqno, or it passes the oldest retained entry. Entries at or above

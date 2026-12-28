@@ -240,6 +240,8 @@ func (r *Regenerator) Step(ctx context.Context) (RegenStage, error) {
 		}
 	case RegenSwitchedBack:
 		err = ErrRegenSwitchedBack
+	case RegenDone:
+		// Done takes no step.
 	}
 	if err != nil {
 		return s.stage, err

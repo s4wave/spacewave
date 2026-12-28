@@ -59,7 +59,7 @@ func ExBuildBucketLookup(
 }
 
 // Validate validates the directive.
-// Validate cursorily checks whether the values "look correct."
+// Validate cursorily checks whether the values look correct.
 func (d *buildBucketLookup) Validate() error {
 	if d.bucketID == "" {
 		return errors.New("bucket id cannot be empty")

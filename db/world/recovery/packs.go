@@ -233,7 +233,8 @@ func packGaps(packs []*PackSource) []string {
 	return append(gaps,
 		"remote catalogs are not read; packs outside the declared directories, including uncataloged ones, are not covered",
 		"s4db stores are not read: no read-only s4db capture reader exists",
-		"paylog BlockDomain values (browser Volumes) are not read: its index opener replays the whole index into memory and starts new segments, so no bounded read-only reader exists",
+		"paylog BlockDomain values (browser Volumes) are not read: its index opener replays the whole index "+
+			"into memory and starts new segments, so no bounded read-only reader exists",
 	)
 }
 

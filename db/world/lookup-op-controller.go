@@ -19,7 +19,7 @@ var LookupOpControllerVersion = controller.MustParseVersion("0.0.1")
 
 // NewLookupOpController builds a new operation controller with the handlers.
 // controllerID is the id of the operation controller on the bus.
-// if engineID is empty, does not filter that field
+// If engineID is empty, it does not filter that field.
 func NewLookupOpController(
 	controllerID string,
 	engineID string,

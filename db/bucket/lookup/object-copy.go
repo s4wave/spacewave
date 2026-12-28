@@ -290,7 +290,13 @@ func copyObjectToBucket(
 				if len(ent.Data) > maxPendingBytes {
 					batchTarget = target
 				}
-				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ent.Ref), Data: ent.Data, Refs: block.IdentityRefs(edges.Walk), HeldRefs: block.IdentityRefs(edges.Held), RefsKnown: source.Asserted()}})
+				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{
+					Ref:       block.IdentityRef(ent.Ref),
+					Data:      ent.Data,
+					Refs:      block.IdentityRefs(edges.Walk),
+					HeldRefs:  block.IdentityRefs(edges.Held),
+					RefsKnown: source.Asserted(),
+				}})
 			}
 			if err != nil && err != context.Canceled {
 				err = errors.Wrapf(err, "write ref %s", ent.Ref.MarshalString())

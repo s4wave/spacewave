@@ -39,12 +39,15 @@ type GraphLogAudit struct {
 	// log held.
 	LogHoleKeys uint64
 
-	// Size and Horizon are the stored live quad count and highest ID, -1 when
-	// unreadable.
-	Size, Horizon int64
+	// Size is the stored live quad count, -1 when unreadable.
+	Size int64
+	// Horizon is the highest stored ID, -1 when unreadable.
+	Horizon int64
 
-	// Nodes and Quads are the readable live log records.
-	Nodes, Quads int
+	// Nodes is the count of readable live node records.
+	Nodes int
+	// Quads is the count of readable live quad records.
+	Quads int
 	// LabeledQuads is the number of readable quads with a label, which no
 	// posting index holds.
 	LabeledQuads int
@@ -52,9 +55,10 @@ type GraphLogAudit struct {
 	DeletedRecords int
 	// MaxID is the highest readable or referenced ID.
 	MaxID uint64
-	// InlineValues and FetchedValues count the log values read from the page
-	// and from their own block.
-	InlineValues, FetchedValues int
+	// InlineValues counts log values read from the page.
+	InlineValues int
+	// FetchedValues counts log values read from their own block.
+	FetchedValues int
 
 	// MissingQuads are the live quads the postings list without a log record.
 	MissingQuads []*GraphMissingQuad
@@ -68,46 +72,10 @@ type GraphLogAudit struct {
 	// reference.
 	NodeValues map[uint64]quad.Value
 
-	// ObjectKeys and ObjectHoles count the World object keys hashed as
-	// candidates for missing node values and the object tree's missing
-	// pages, respectively.
-	ObjectKeys  int
+	// ObjectKeys counts World object keys hashed as candidates for missing node values.
+	ObjectKeys int
+	// ObjectHoles counts missing pages in the object tree.
 	ObjectHoles int
-}
-
-// GraphMissingQuad is a live quad with no log record.
-type GraphMissingQuad struct {
-	// ID is the quad ID.
-	ID uint64
-	// Dirs are the subject, predicate, object and label node IDs, by
-	// quad.Direction minus one.
-	Dirs [4]uint64
-	// Known marks the directions a posting key gave.
-	Known [4]bool
-	// InLogHole is set when the ID's log key lies in a missing page.
-	InLogHole bool
-}
-
-// GraphMissingNode is a node with no log record.
-type GraphMissingNode struct {
-	// ID is the node ID.
-	ID uint64
-	// Hash is the value hash from the value index, nil when that is missing.
-	Hash []byte
-	// Refs is the stored reference count, -1 when unread.
-	Refs int64
-	// KnownRefs is the number of quad directions known to reference the
-	// node.
-	KnownRefs int
-	// Value is the recovered value, nil when no candidate matched.
-	Value quad.Value
-	// InLogHole is set when the ID's log key lies in a missing page.
-	InLogHole bool
-}
-
-// Complete reports whether every direction but the label is known.
-func (q *GraphMissingQuad) Complete() bool {
-	return q.Known[0] && q.Known[1] && q.Known[2]
 }
 
 // AuditGraphLog walks the current graph tree and reports what its primitive
@@ -205,6 +173,7 @@ func (a *graphAudit) walkGraph(ctx context.Context) error {
 
 // hole records a missing page by the buckets its range spans.
 func (a *graphAudit) hole(hole kvtx_block_okra.SalvageHole) {
+	// Record the hole by bucket range and track log bucket overlap.
 	a.report.Holes = append(a.report.Holes, hole)
 	name := flatBucket(hole.Low, "start") + ".." + flatBucket(hole.High, "end")
 	got := a.report.HoleBuckets[name]
@@ -217,6 +186,7 @@ func (a *graphAudit) hole(hole kvtx_block_okra.SalvageHole) {
 
 // entry reads one graph key.
 func (a *graphAudit) entry(ctx context.Context, entry kvtx_block_okra.BuildEntry) error {
+	// Dispatch the entry by its flat bucket prefix.
 	parts := flat.KeyUnescape(flat.Key(entry.Key))
 	if len(parts) < 2 {
 		return nil
@@ -237,6 +207,7 @@ func (a *graphAudit) entry(ctx context.Context, entry kvtx_block_okra.BuildEntry
 
 // value returns an entry's value, from the page when it is inline.
 func (a *graphAudit) value(ctx context.Context, entry kvtx_block_okra.BuildEntry) ([]byte, error) {
+	// Return inline raw data or fetch the external value block.
 	if v := entry.ValueBlob; v != nil && v.GetBlobType() == blob.BlobType_BlobType_RAW {
 		a.report.InlineValues++
 		return v.GetRawData(), nil
@@ -254,6 +225,7 @@ func (a *graphAudit) value(ctx context.Context, entry kvtx_block_okra.BuildEntry
 
 // logRecord reads one live primitive.
 func (a *graphAudit) logRecord(ctx context.Context, entry kvtx_block_okra.BuildEntry) error {
+	// Read and decode the log record primitive.
 	data, err := a.value(ctx, entry)
 	if err != nil {
 		return err
@@ -262,6 +234,8 @@ func (a *graphAudit) logRecord(ctx context.Context, entry kvtx_block_okra.BuildE
 	if err := p.UnmarshalVT(data); err != nil {
 		return errors.Wrapf(err, "decode log record %q", entry.Key)
 	}
+
+	// Record node or quad presence and update direction references.
 	a.have.set(p.ID)
 	a.seeID(p.ID)
 	if p.Deleted {
@@ -306,6 +280,7 @@ func (a *graphAudit) meta(ctx context.Context, entry kvtx_block_okra.BuildEntry,
 // posting reads one posting list, recording each listed quad that has no log
 // record with the node IDs the posting key gives.
 func (a *graphAudit) posting(ctx context.Context, entry kvtx_block_okra.BuildEntry, dirs []quad.Direction, key []byte) error {
+	// Decode the posting key and quad list before recording missing quads.
 	ids, err := decodePostingKey(key, len(dirs))
 	if err != nil {
 		return errors.Wrapf(err, "decode posting key %q", entry.Key)
@@ -347,6 +322,7 @@ func (a *graphAudit) posting(ctx context.Context, entry kvtx_block_okra.BuildEnt
 // with no log record. The first one fixes the missing nodes: every live quad
 // the walk can know of has been read by then.
 func (a *graphAudit) valueIndex(ctx context.Context, entry kvtx_block_okra.BuildEntry, key []byte) error {
+	// Finalize missing nodes on the first value index entry and decode its ID.
 	if a.missingN == nil {
 		a.collectMissingNodes()
 	}
@@ -361,6 +337,8 @@ func (a *graphAudit) valueIndex(ctx context.Context, entry kvtx_block_okra.Build
 	if a.have.has(id) {
 		return nil
 	}
+
+	// Decode the value hash and attach it to the missing node record.
 	hash, err := b58.Decode(string(key))
 	if err != nil {
 		return errors.Wrapf(err, "decode value hash %q", entry.Key)
@@ -418,6 +396,7 @@ func (a *graphAudit) resolveNodes(ctx context.Context) error {
 // matchObjectKeys hashes every World object key as an IRI and a string and
 // recovers each missing node value that matches.
 func (a *graphAudit) matchObjectKeys(ctx context.Context, t *WorldState) error {
+	// Index missing nodes that still have a hash to match.
 	want := make(map[string]*GraphMissingNode)
 	for _, mn := range a.missingN {
 		if mn.Hash != nil {
@@ -584,6 +563,7 @@ func (b idBitset) has(id uint64) bool {
 // decodePostingKey returns the IDs of a posting key: n base62 IDs joined by
 // ':'.
 func decodePostingKey(key []byte, n int) ([]uint64, error) {
+	// Split the posting key into n base62-encoded uint64 IDs.
 	parts := strings.Split(string(key), ":")
 	if len(parts) != n {
 		return nil, errors.Errorf("want %d IDs, got %d", n, len(parts))

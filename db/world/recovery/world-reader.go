@@ -33,7 +33,10 @@ func (s *Scanner) openWorld(ctx context.Context, index uint32) (*world_block.Wor
 	}
 
 	// Every native capability resolves to copied scratch bytes, never the source.
-	cursor := bucket_lookup.NewCursor(ctx, nil, logger, factories, s.blocks, transformer, ref.CloneVT(), &bucket.BucketOpArgs{BucketId: ref.GetBucketId()}, ref.GetTransformConf())
+	cursor := bucket_lookup.NewCursor(
+		ctx, nil, logger, factories, s.blocks, transformer, ref.CloneVT(),
+		&bucket.BucketOpArgs{BucketId: ref.GetBucketId()}, ref.GetTransformConf(),
+	)
 	state, err := world_block.BuildWorldStateFromCursor(ctx, logger, false, cursor, nil, nil, false)
 	if err != nil {
 		cursor.Release()

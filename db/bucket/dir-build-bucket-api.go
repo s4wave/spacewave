@@ -55,7 +55,7 @@ func ExBuildBucketAPI(
 }
 
 // Validate validates the directive.
-// The validation is cursory to see if the values "look correct."
+// The validation is cursory to check whether the values look correct.
 func (d *buildBucketAPI) Validate() error {
 	if d.bucketID == "" {
 		return ErrBucketIDEmpty

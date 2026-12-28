@@ -47,7 +47,8 @@ type Scanner struct {
 // NewScanner opens a capture and a separate durable work index.
 func NewScanner(ctx context.Context, source *Source, scratch string, opts Options) (*Scanner, error) {
 	// Bound manifest-dependent memory and require one current World per Space.
-	if source == nil || source.GetCaptureId() == "" || len(source.GetTables()) == 0 || len(source.GetTables()) > 32 || len(source.GetWorlds()) > 64 || source.SizeVT() > 1<<20 {
+	if source == nil || source.GetCaptureId() == "" || len(source.GetTables()) == 0 ||
+		len(source.GetTables()) > 32 || len(source.GetWorlds()) > 64 || source.SizeVT() > 1<<20 {
 		return nil, errors.New("capture identity, bounded tables and World contexts are required")
 	}
 	if (opts.Lookup != nil || opts.Witness != nil) && opts.InterpretationID == "" {
@@ -155,7 +156,20 @@ func NewScanner(ctx context.Context, source *Source, scratch string, opts Option
 	// Initialize the indexes or retain the prior run, including a paused cursor.
 	err = s.db.Update(func(tx *scratchTx) error {
 		// Initialize the durable report and named indexes in the same transaction.
-		s.result = &Result{Input: source.CloneVT(), Progress: &Progress{}, InputIdentity: bytes.Clone(identity[:]), Phase: Phase_PHASE_INVENTORY, Counts: &Counts{}, Gaps: append(packGaps(source.GetPacks()), "wholly absent versions cannot be counted; structural decoding does not prove Space membership", "unbound detection probes separate plain Object records only, not every declared transform context or detached World, IAVL, Okra or changelog roots; zero candidates cannot prove absence", "unsupported constructors or transformations and missing descendants keep closures partial")}
+		s.result = &Result{
+			Input:         source.CloneVT(),
+			Progress:      &Progress{},
+			InputIdentity: bytes.Clone(identity[:]),
+			Phase:         Phase_PHASE_INVENTORY,
+			Counts:        &Counts{},
+			Gaps: append(
+				packGaps(source.GetPacks()),
+				"wholly absent versions cannot be counted; structural decoding does not prove Space membership",
+				"unbound detection probes separate plain Object records only, not every declared transform context "+
+					"or detached World, IAVL, Okra or changelog roots; zero candidates cannot prove absence",
+				"unsupported constructors or transformations and missing descendants keep closures partial",
+			),
+		}
 		s.result.Input.Path = abs
 		if previous := tx.Bucket([]byte("state")).Get([]byte("result")); previous != nil {
 			durable := &Result{}
@@ -347,7 +361,13 @@ func sameDir(a, b string) bool {
 func keyNode(node *Node) []byte {
 	// Exclude incidental World provenance while retaining decoder constraints.
 	context := normalizedContext(node.GetContext())
-	data, _ := (&Node{Ref: node.GetRef(), Constructor: node.GetConstructor(), TreeKey: node.GetTreeKey(), Context: context, ExpectedSize: node.GetExpectedSize()}).MarshalVT()
+	data, _ := (&Node{
+		Ref:          node.GetRef(),
+		Constructor:  node.GetConstructor(),
+		TreeKey:      node.GetTreeKey(),
+		Context:      context,
+		ExpectedSize: node.GetExpectedSize(),
+	}).MarshalVT()
 	key := sha256.Sum256(data)
 	return key[:]
 }
