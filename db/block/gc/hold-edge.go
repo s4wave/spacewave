@@ -531,6 +531,8 @@ func (r *Records) holdEdges(
 		switch info.state {
 		case childMarked, childWrittenOff:
 			// Holder up alone suffices.
+		case childParked, childUnmarked, childSwept:
+			// isMissingEdge refused these states before the pass.
 		case childPeerHeld, childPeerMissing:
 			// Clear any in-progress unrefScan mark on kindFront if present so a
 			// concurrent PromotePeerMissing cannot race with an unreferenced pop.

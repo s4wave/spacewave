@@ -8,8 +8,8 @@ import (
 // ConfigID is the string used to identify this config object.
 const ConfigID = ControllerID
 
-// Validate validates the configuration.
-// The validation is cursory to see if the values "look correct."
+// Validate checks that the store ID is set and that the bucket configuration
+// it carries is itself valid.
 func (c *Config) Validate() error {
 	if c.GetBlockStoreId() == "" {
 		return block_store.ErrBlockStoreIDEmpty

@@ -325,6 +325,10 @@ func TestWrongExtentReadsBlock(t *testing.T) {
 // nor falls back to the pack readers, whose window and tail reads would add
 // load to the throttled bucket, but returns the block once the throttle lifts,
 // having sent only the requests the gate's pauses let through.
+//
+// The read's block comes from the bucket alone, so its success proves it
+// waited past the throttle, and the elapsed time is only a lower bound: an
+// upper bound would fail on a loaded runner.
 func TestLongThrottleExtentReadWaits(t *testing.T) {
 	// Index three blocks, and cap the gate's pauses at a second so the read
 	// ends soon after the throttle lifts.
@@ -360,8 +364,8 @@ func TestLongThrottleExtentReadWaits(t *testing.T) {
 	if err != nil || !found || string(data) != "t block 0" {
 		t.Fatalf("read = %q, %v, %v; want the block", data, found, err)
 	}
-	if took < throttleFor || took > throttleFor+2*time.Second {
-		t.Fatalf("read took %v; want just over %v", took, throttleFor)
+	if took < throttleFor {
+		t.Fatalf("read took %v; want no less than the throttle's %v", took, throttleFor)
 	}
 	if throttled < 10 || throttled > 40 {
 		t.Fatalf("read was throttled %d times; want one refusal per pause", throttled)

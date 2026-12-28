@@ -5,8 +5,8 @@ import (
 	"github.com/s4wave/spacewave/db/util/blockenc"
 )
 
-// Validate validates the configuration.
-// The validation is cursory to see if the values "look correct."
+// Validate checks the configured key size against the block encryption and
+// that the block encryption settings are themselves well formed.
 func (c *Config) Validate() error {
 	if err := c.GetBlockEnc().Validate(); err != nil {
 		return err

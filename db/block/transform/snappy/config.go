@@ -4,8 +4,8 @@ import (
 	"github.com/aperturerobotics/controllerbus/config"
 )
 
-// Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// Validate accepts every configuration, because the snappy transform has no
+// options to check.
 func (c *Config) Validate() error {
 	return nil
 }

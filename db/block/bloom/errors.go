@@ -2,6 +2,8 @@ package bloom
 
 import "github.com/pkg/errors"
 
+// ErrIncompatibleBloom is returned when two bloom filters disagree on the
+// parameters that let one filter be merged with the other.
 var ErrIncompatibleBloom = errors.New("incompatible bloom filters")
 
 // ErrInconsistentBloom is returned for a bloom filter whose words hold fewer

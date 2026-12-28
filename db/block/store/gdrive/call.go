@@ -13,11 +13,12 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// PacerInterval is the least time between two calls of one credential once
-// its burst is spent, and PacerBurst the calls it may make at once.
 const (
+	// PacerInterval is the least time between two calls of one credential
+	// once its burst is spent.
 	PacerInterval = 100 * time.Millisecond
-	PacerBurst    = 100
+	// PacerBurst is the calls one credential may make at once.
+	PacerBurst = 100
 )
 
 // pacers holds the pacer of each credential.

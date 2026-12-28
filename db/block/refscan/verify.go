@@ -27,6 +27,7 @@ var scanScratchPool = sync.Pool{
 // allocDecoder is optionally implemented by transformers that accept a
 // caller-provided output buffer allocator for DecodeBlock.
 type allocDecoder interface {
+	// DecodeBlockWithAlloc decodes data into buffers that alloc makes.
 	DecodeBlockWithAlloc(data []byte, alloc func(int) []byte) ([]byte, error)
 }
 

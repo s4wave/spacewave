@@ -2058,6 +2058,8 @@ func (l *lander) requireTree(ctx context.Context, ref *block.BlockRef, staged st
 		return l.requireHeld(ctx, ref, staged, NotHeldRoot, notHeld)
 	case carryCopied:
 		return notHeld(NotHeldRoot, ref)
+	case carryKnown:
+		// The batch stores the root, so its children are the boundary.
 	}
 
 	// Walk the blocks the batch stores from content, requiring each boundary

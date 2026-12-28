@@ -108,44 +108,45 @@ type RequestGate struct {
 }
 
 // gates holds the process's request gates by endpoint and access key.
-var gates struct {
+var gates = &gateRegistry{m: make(map[string]*RequestGate)}
+
+// gateRegistry names each request gate of the process once, by its endpoint
+// and access key. One gate serves every client of an account, because the
+// service throttles them together.
+type gateRegistry struct {
 	// mtx guards m.
 	mtx sync.Mutex
-	// m holds the gates by gateKey.
+	// m holds the gates by endpoint and access key.
 	m map[string]*RequestGate
 }
 
-// requestGate returns the process's gate for an endpoint and access key,
-// creating it on first use.
-func requestGate(endpoint, accessKey string) *RequestGate {
+// gate returns the registry's gate for an endpoint and access key, creating
+// it on first use.
+func (r *gateRegistry) gate(endpoint, accessKey string) *RequestGate {
 	// Return the account's gate, or add one.
 	key := endpoint + "\x00" + accessKey
-	gates.mtx.Lock()
-	defer gates.mtx.Unlock()
-	if g := gates.m[key]; g != nil {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	if g := r.m[key]; g != nil {
 		return g
-	}
-	if gates.m == nil {
-		gates.m = make(map[string]*RequestGate)
 	}
 
 	// Name the account by a short hash of its key ID, never the ID.
 	sum := sha256.Sum256([]byte(accessKey))
 	g := newRequestGate(endpoint, hex.EncodeToString(sum[:4]))
-	gates.m[key] = g
+	r.m[key] = g
 	return g
 }
 
-// VisitRequestGates calls fn with the state of each of the process's request
-// gates, for metrics.
-func VisitRequestGates(fn func(GateState)) {
+// visit calls fn with the state of each gate, in endpoint and account order.
+func (r *gateRegistry) visit(fn func(GateState)) {
 	// Copy the gates, then read each without the registry lock.
-	gates.mtx.Lock()
-	list := make([]*RequestGate, 0, len(gates.m))
-	for _, g := range gates.m {
+	r.mtx.Lock()
+	list := make([]*RequestGate, 0, len(r.m))
+	for _, g := range r.m {
 		list = append(list, g)
 	}
-	gates.mtx.Unlock()
+	r.mtx.Unlock()
 	slices.SortFunc(list, func(a, b *RequestGate) int {
 		return cmp.Or(cmp.Compare(a.endpoint, b.endpoint), cmp.Compare(a.account, b.account))
 	})
@@ -153,6 +154,18 @@ func VisitRequestGates(fn func(GateState)) {
 		st, _ := g.State()
 		fn(st)
 	}
+}
+
+// requestGate returns the process's gate for an endpoint and access key,
+// creating it on first use.
+func requestGate(endpoint, accessKey string) *RequestGate {
+	return gates.gate(endpoint, accessKey)
+}
+
+// VisitRequestGates calls fn with the state of each of the process's request
+// gates, for metrics.
+func VisitRequestGates(fn func(GateState)) {
+	gates.visit(fn)
 }
 
 // newRequestGate builds an unpaused gate at the starting limit for an

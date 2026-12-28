@@ -25,8 +25,6 @@ func (b *Blob) DecodedBlockCacheTypeKey() string {
 	return "db/block/blob.Blob"
 }
 
-var _ block.DecodedBlockCacheable = (*Blob)(nil)
-
 // NewBlobSubBlockCtor returns the sub-block constructor.
 func NewBlobSubBlockCtor(r **Blob) block.SubBlockCtor {
 	if r == nil {
@@ -730,8 +728,9 @@ func (b *Blob) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 
 // _ is a type assertion
 var (
-	_ block.Block              = (*Blob)(nil)
-	_ block.BlockWithSubBlocks = (*Blob)(nil)
+	_ block.Block                 = (*Blob)(nil)
+	_ block.BlockWithSubBlocks    = (*Blob)(nil)
+	_ block.DecodedBlockCacheable = (*Blob)(nil)
 )
 
 // _ is a type assertion

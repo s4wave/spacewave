@@ -98,18 +98,6 @@ func kindOf(class block.ReadClass) kind {
 	}
 }
 
-// Lease is a lane a call holds until it returns it with Pool.Put.
-type Lease[T comparable] struct {
-	// Lane is the lane the call holds.
-	Lane T
-	// Capped reports whether the lease counts against the refill and
-	// background cap: the call was neither urgent nor interactive.
-	Capped bool
-	// Probe reports whether the call took the lane as a probe while the
-	// limit was zero.
-	Probe bool
-}
-
 // waiter is one call waiting for a lane.
 type waiter[T comparable] struct {
 	// grant receives the lease. It holds one, so a grant never blocks.
@@ -315,8 +303,14 @@ func (p *Pool[T]) nextKindLocked() kind {
 // preferWindow that prefers a free lane, or 0 for the oldest.
 func (p *Pool[T]) preferredLocked(queue []*waiter[T]) int {
 	for i, w := range queue[:min(len(queue), preferWindow)] {
-		if w.prefer != nil && slices.ContainsFunc(p.free, w.prefer) {
-			return i
+		if w.prefer == nil {
+			continue
+		}
+		// Take the waiter when any free lane is one it prefers.
+		for _, lane := range p.free {
+			if w.prefer(lane) {
+				return i
+			}
 		}
 	}
 	return 0

@@ -42,20 +42,6 @@ type packedCounts struct {
 	diverted, divertedBytes, held, fills atomic.Uint64
 }
 
-// PackedStats counts a PackedStore's writes since it was built.
-type PackedStats struct {
-	// Diverted counts the values appended to the Log.
-	Diverted uint64
-	// DivertedBytes is their encoded size.
-	DivertedBytes uint64
-	// Held counts the diverted values the Log held durably already, so
-	// appended nothing.
-	Held uint64
-	// Fills counts the cache fills sent to the local store while diverting,
-	// which the upload markers, not the Log, upload.
-	Fills uint64
-}
-
 // NewPackedStore builds a PackedStore reading log before local, and keeping
 // new values in log, landing their child lists and roots in local, when
 // divert is set.

@@ -160,6 +160,8 @@ func Adopt(ctx context.Context, store Store, now func() time.Time) (AdoptResult,
 		if err := markAdopting(ctx, store, run, now); err != nil {
 			return res, err
 		}
+	case adoptResumed:
+		// The run continues from the Volume's adoption cursor.
 	}
 
 	// Count the holders, refuse a block stored without a child list, and

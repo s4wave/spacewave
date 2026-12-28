@@ -5,8 +5,8 @@ import (
 	"github.com/pkg/errors"
 )
 
-// Validate validates the configuration.
-// This validation is cursory to see if the values "look correct."
+// Validate checks that the configured checksum type is one this transform
+// computes, which is CRC32 or the unset default.
 func (c *Config) Validate() error {
 	if c.GetChksumType() != ChksumType_ChksumType_CRC32 &&
 		c.GetChksumType() != ChksumType_ChksumType_UNKNOWN {

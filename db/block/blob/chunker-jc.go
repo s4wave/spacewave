@@ -80,11 +80,12 @@ func buildChunkIndexJC(
 		}
 
 		// Append the JC chunk and advance the index byte position.
-		totalSize += uint64(nchk.Length)                                                     //nolint:gosec // chunker lengths are nonnegative and bounded by the fixed chunk buffer.
-		if err := chunks.append(idx, uint64(nchk.Length), chkStart, nchk.Data); err != nil { //nolint:gosec // chunker lengths are nonnegative and bounded by the fixed chunk buffer.
+		size := uint64(nchk.Length) //nolint:gosec // nchk.Length is nonnegative and bounded by the chunk buffer.
+		totalSize += size
+		if err := chunks.append(idx, size, chkStart, nchk.Data); err != nil {
 			return 0, err
 		}
-		chkStart += uint64(nchk.Length) //nolint:gosec // chunker lengths are nonnegative and bounded by the fixed chunk buffer.
+		chkStart += size
 		idx++
 
 		// Stop chunk construction when the request context is canceled.

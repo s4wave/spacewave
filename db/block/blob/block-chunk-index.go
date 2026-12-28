@@ -18,8 +18,6 @@ func (r *ChunkIndex) DecodedBlockCacheTypeKey() string {
 	return "db/block/blob.ChunkIndex"
 }
 
-var _ block.DecodedBlockCacheable = (*ChunkIndex)(nil)
-
 // UnmarshalChunkIndex unmarshals a chunk index from a cursor.
 // If empty, returns nil, nil.
 func UnmarshalChunkIndex(ctx context.Context, bcs *block.Cursor) (*ChunkIndex, error) {
@@ -114,6 +112,7 @@ func (r *ChunkIndex) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 
 // _ is a type assertion
 var (
-	_ block.Block              = (*ChunkIndex)(nil)
-	_ block.BlockWithSubBlocks = (*ChunkIndex)(nil)
+	_ block.Block                 = (*ChunkIndex)(nil)
+	_ block.BlockWithSubBlocks    = (*ChunkIndex)(nil)
+	_ block.DecodedBlockCacheable = (*ChunkIndex)(nil)
 )

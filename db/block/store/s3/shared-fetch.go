@@ -73,7 +73,7 @@ func (g *fetchGroup[V]) doOnce(ctx context.Context, key string, fn func(context.
 	if f != nil {
 		f.demand.Raise(class)
 	} else {
-		fctx, cancel := context.WithCancel(context.WithoutCancel(ctx)) //nolint:gosec // the fetch keeps cancel: run calls it at the end, leave when its last caller leaves.
+		fctx, cancel := context.WithCancel(context.WithoutCancel(ctx)) //nolint:gosec // run or leave calls cancel.
 		f = &sharedFetch[V]{done: make(chan struct{}), cancel: cancel, demand: block.NewDemand(class)}
 		if g.m == nil {
 			g.m = make(map[string]*sharedFetch[V])

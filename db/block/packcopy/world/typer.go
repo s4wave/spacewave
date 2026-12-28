@@ -29,25 +29,6 @@ import (
 // defaultTypeLogInterval is how often NewWithOptions logs type-listing progress.
 const defaultTypeLogInterval = 30 * time.Second
 
-// Options configures NewWithOptions.
-type Options struct {
-	// ProgressInterval bounds how often progress is logged during type listing.
-	// Zero uses defaultTypeLogInterval.
-	ProgressInterval time.Duration
-	// Stats, when set, supplies extra source and cache counters for progress
-	// and completion logs.
-	Stats func() logrus.Fields
-	// ListingPath, when set, is the type listing file. A listing saved there
-	// for the same heads is read, and only the types it lacks are listed. A
-	// listing in which no type failed is saved there. The heads must be
-	// pinned: a listing of a moving head is stale on the next run.
-	ListingPath string
-	// Lookup types each Object when the walk reaches it, from the World root
-	// the walk came from, in place of listing every object of the head. It
-	// reads a listing saved at ListingPath for the same heads and saves none.
-	Lookup bool
-}
-
 // RootTypes maps an object type ID to the constructor of its root block.
 type RootTypes map[string]block.Ctor
 
@@ -206,7 +187,13 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		if err != nil {
 			return nil, err
 		}
-		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{ctor: world_block.NewWorldBlock, xfrm: xfrm, xfrmConf: h.GetTransformConf(), xfrmTable: table, world: t.worldRoot(h)}
+		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{
+			ctor:      world_block.NewWorldBlock,
+			xfrm:      xfrm,
+			xfrmConf:  h.GetTransformConf(),
+			xfrmTable: table,
+			world:     t.worldRoot(h),
+		}
 	}
 	head := heads[0]
 	t.head = t.worldRoot(head)
@@ -496,7 +483,15 @@ func (t *Typer) children(ctx context.Context, blk any, nt *nodeType, values bloc
 			if err != nil {
 				return nil, errors.Wrapf(err, "ref %s", ref.MarshalString())
 			}
-			out = append(out, packcopy.TypedRef{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmTable: nt.xfrmTable, values: values, world: nt.world}})
+			typ := &nodeType{
+				ctor:      ctor,
+				xfrm:      xfrm,
+				xfrmConf:  nt.xfrmConf,
+				xfrmTable: nt.xfrmTable,
+				values:    values,
+				world:     nt.world,
+			}
+			out = append(out, packcopy.TypedRef{Ref: ref, Type: typ})
 		}
 	}
 

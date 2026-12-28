@@ -1611,6 +1611,8 @@ func (c *Collector) frontSlice(ctx context.Context, rec *Records, blocks block.S
 		if proof != frontPop {
 			kept++
 			switch proof {
+			case frontPop:
+				// The guard above skips a proof that pops.
 			case frontRipening:
 				wake = minWake(wake, ripe)
 			case frontDamaged:

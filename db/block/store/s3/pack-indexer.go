@@ -194,14 +194,6 @@ func (s *PackStore) LocateBlocks(ctx context.Context, refs []*block.BlockRef) ([
 	return s.index.locateAll(ctx, keys)
 }
 
-// BlockPlace is where a store keeps a block. The zero place is unknown.
-type BlockPlace struct {
-	// Pack is the id of the pack.
-	Pack string
-	// Off is the offset of the block's bytes in the pack.
-	Off int64
-}
-
 // PlaceBlocks returns the place the local index gives each ref, without reading
 // any pack. A block that is not indexed, or whose row holds no extent, has the
 // zero place. The store must have been opened with an Index.

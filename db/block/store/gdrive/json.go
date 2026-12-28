@@ -12,14 +12,22 @@ import (
 
 // driveFile is the Drive file resource, as sent and received.
 type driveFile struct {
-	ID            string
-	Name          string
-	MimeType      string
-	Parents       []string
-	Size          string
-	MD5Checksum   string
+	// ID is the file's Drive ID.
+	ID string
+	// Name is the file's name.
+	Name string
+	// MimeType is the file's MIME type.
+	MimeType string
+	// Parents are the IDs of the folders holding the file.
+	Parents []string
+	// Size is the file's size in bytes, as Drive reports it.
+	Size string
+	// MD5Checksum is the hex MD5 Drive reports of the content.
+	MD5Checksum string
+	// AppProperties are the app properties attached to the file.
 	AppProperties map[string]string
-	CreatedTime   string
+	// CreatedTime is when the file was created, as Drive reports it.
+	CreatedTime string
 }
 
 // size returns the file's size, or -1 when Drive reported none.

@@ -20,6 +20,7 @@ type Metric struct {
 
 // MetricsRecorder consumes blob-build metrics.
 type MetricsRecorder interface {
+	// RecordBlobMetric takes one decision point the blob build reached.
 	RecordBlobMetric(Metric)
 }
 

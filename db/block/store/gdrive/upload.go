@@ -44,7 +44,7 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, data []byte,
 	}
 
 	// Describe the file with its key, size and digests.
-	sumMD5, sumSHA := md5.Sum(data), sha256.Sum256(data) //nolint:gosec // Drive checks uploads by MD5 (https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
+	sumMD5, sumSHA := md5.Sum(data), sha256.Sum256(data) //nolint:gosec // Drive checks uploads with the MD5.
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
@@ -255,7 +255,8 @@ func (c *Client) chunkFailed(st *resumable, err error) error {
 // startSession opens a resumable session for the upload and returns its URI.
 func (c *Client) startSession(ctx context.Context, up *upload) (string, error) {
 	// Build the session request from the file's metadata.
-	req, err := http.NewRequest(http.MethodPost, c.uploadURL+"?uploadType=resumable&supportsAllDrives=true&fields="+url.QueryEscape(fileFields), bytes.NewReader(up.meta.marshal()))
+	target := c.uploadURL + "?uploadType=resumable&supportsAllDrives=true&fields=" + url.QueryEscape(fileFields)
+	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(up.meta.marshal()))
 	if err != nil {
 		return "", err
 	}

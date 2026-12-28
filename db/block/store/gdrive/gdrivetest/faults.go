@@ -10,7 +10,11 @@ func RateLimitFault() Fault {
 // UserRateLimitFault is a 403 userRateLimitExceeded answer for a burst of
 // calls, which a client retries.
 func UserRateLimitFault() Fault {
-	return Fault{Status: http.StatusForbidden, Reason: "userRateLimitExceeded", Message: "User Rate Limit Exceeded. Rate of requests for user exceed configured project quota."}
+	return Fault{
+		Status:  http.StatusForbidden,
+		Reason:  "userRateLimitExceeded",
+		Message: "User Rate Limit Exceeded. Rate of requests for user exceed configured project quota.",
+	}
 }
 
 // TooManyRequestsFault is a 429 answer.

@@ -95,6 +95,7 @@ func (s *PackStore) KeepsBlocks() bool {
 
 // objectStatter reports an object's size without reading its body.
 type objectStatter interface {
+	// HeadObject returns the stored object's stat without its body.
 	HeadObject(ctx context.Context, bucket, key string) (*ObjectStat, error)
 }
 
