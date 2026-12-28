@@ -2,7 +2,6 @@ package provider_spacewave
 
 import (
 	"context"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,8 +169,6 @@ type placementAccount struct {
 	ref *sobject.SharedObjectRef
 	// mounts is the ordered list of mounts to serve.
 	mounts []*placementSO
-	// idx counts MountSharedObject calls.
-	idx atomic.Int32
 }
 
 // GetAccountSettingsRef returns ref.
@@ -179,13 +176,15 @@ func (a *placementAccount) GetAccountSettingsRef(context.Context) (*sobject.Shar
 	return a.ref, nil
 }
 
-// MountSharedObject returns the next scripted mount, staying on the last one.
+// MountSharedObject returns the first mount that has not ended, or the last one.
+// A watch and a direct read that mount at the same time share that mount.
 func (a *placementAccount) MountSharedObject(context.Context, *sobject.SharedObjectRef, func()) (sobject.SharedObject, func(), error) {
-	i := int(a.idx.Add(1)) - 1
-	if i >= len(a.mounts) {
-		i = len(a.mounts) - 1
+	for _, so := range a.mounts {
+		if so.watch.GetValue() != nil {
+			return so, func() {}, nil
+		}
 	}
-	return a.mounts[i], func() {}, nil
+	return a.mounts[len(a.mounts)-1], func() {}, nil
 }
 
 func marshalPlacementSettings(t *testing.T, bstoreID, backendID string) []byte {
