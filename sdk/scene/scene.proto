@@ -42,6 +42,10 @@ message SpatialFrame {
   // Anchor places a root frame on the Earth. Only AnchorSpatialFrameOp sets
   // it, and only on a frame with no parent.
   GeodeticAnchor anchor = 4;
+  // LivePoses names additional Flowgraph node ports whose pose tracks observe
+  // this frame, allowing multiple sources and separate estimates to feed one
+  // SpatialFrame without replacing each other.
+  repeated LivePose live_poses = 5;
 }
 
 // GeodeticAnchor places a root SpatialFrame on the WGS84 ellipsoid. The
@@ -227,6 +231,8 @@ message PlaceSpatialFrameOp {
   .google.protobuf.Timestamp timestamp = 5;
   // LivePose, when set, names the node whose pose track moves the new frame.
   LivePose live_pose = 6;
+  // LivePoses names additional pose tracks observing the new frame.
+  repeated LivePose live_poses = 7;
 }
 
 // CreateSpatialTagOp creates a SpatialTag object, which a person then places

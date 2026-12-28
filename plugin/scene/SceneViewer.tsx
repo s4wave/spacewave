@@ -39,6 +39,8 @@ import {
 } from '@s4wave/web/state/persist-store.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
+import type { PoseComparison } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
+
 import {
   composeFrames,
   framePlaceKey,
@@ -46,7 +48,9 @@ import {
   type PlacedFrame,
   type PlacedObject,
 } from './frame-tree.js'
-import type { FrameView, LivePoses } from './live-poses.js'
+import { allLivePoses, type FrameView, type LivePoses } from './live-poses.js'
+import { buildComparisonMarkers, comparePosesAt } from './pose-compare.js'
+import { ComparePanel } from './ComparePanel.js'
 import type { SceneHistory } from './pose-history.js'
 import { SceneClock } from './scene-clock.js'
 import { PlacePicker } from './PlacePicker.js'
@@ -150,6 +154,7 @@ async function writePlacement(
 // under live frames between renders, or is null when there are none.
 interface PlacedView {
   markers: LabelledMarker[]
+  canvasMarkers: FrameMarker[]
   unplaced: number
   objects: Set<string>
   live: LiveMatrices | null
@@ -164,8 +169,14 @@ interface LabelledMarker extends FrameMarker {
 
 // liveTransform reads each live frame's newest pose from poses.
 function liveTransform(poses: LivePoses): LiveTransform {
-  return (key, frame) =>
-    frame.livePose ? poses.transform(frame.livePose, key) : undefined
+  return (key, frame) => {
+    const feeds = allLivePoses(frame)
+    for (const feed of feeds) {
+      const tr = poses.transform(feed, key)
+      if (tr) return tr
+    }
+    return undefined
+  }
 }
 
 // Scrubbed is the stored history a scrubbed clock shows.
@@ -181,10 +192,21 @@ function historyTransform(
   { clock, history }: Scrubbed,
 ): LiveTransform {
   return (key, frame) => {
-    if (!frame.livePose) return undefined
+    const feeds = allLivePoses(frame)
+    if (feeds.length === 0) return undefined
     const t = clock.time()
-    if (t === undefined) return poses.transform(frame.livePose, key)
-    return history.at(poses.recorder(frame.livePose), key, t) ?? null
+    if (t === undefined) {
+      for (const feed of feeds) {
+        const tr = poses.transform(feed, key)
+        if (tr) return tr
+      }
+      return undefined
+    }
+    for (const feed of feeds) {
+      const tr = history.at(poses.recorder(feed), key, t)
+      if (tr) return tr
+    }
+    return null
   }
 }
 
@@ -197,7 +219,7 @@ function liveSource(
   for (let depth = 0; key && depth <= set.keys.length; depth++) {
     const row = set.rows.get(key)
     if (!row) return undefined
-    if (row.frame?.livePose) return { key, frame: row }
+    if (allLivePoses(row.frame).length > 0) return { key, frame: row }
     key = row.parent ?? ''
   }
   return undefined
@@ -212,9 +234,11 @@ function placedView(
   root: string,
   poses: LivePoses,
   scrubbed: Scrubbed | null,
+  comparison: PoseComparison | null,
 ): PlacedView {
   const view: PlacedView = {
     markers: [],
+    canvasMarkers: [],
     unplaced: 0,
     objects: new Set(),
     live: null,
@@ -231,7 +255,8 @@ function placedView(
       continue
     }
     const source = liveSource(set, frameKey)
-    const livePose = source?.frame.frame?.livePose
+    const feeds = allLivePoses(source?.frame.frame)
+    const livePose = feeds[0]
     if (livePose) moved.add(frameKey)
     for (const object of objects) {
       view.markers.push({
@@ -248,8 +273,19 @@ function placedView(
       })
     }
   }
+
+  // Evaluate comparison markers in the same frame tree mode (past when
+  // scrubbed, live otherwise) and keep them separate from PlacedList and moved.
+  const past = scrubbed ? historyTransform(poses, scrubbed) : null
+  const comparisonMarkers = buildComparisonMarkers(
+    set,
+    root,
+    past ?? live,
+    comparison,
+  )
+  view.canvasMarkers = [...view.markers, ...comparisonMarkers]
   if (moved.size === 0) return view
-  if (!scrubbed) {
+  if (!scrubbed || !past) {
     view.live = {
       subscribe: poses.subscribePoses,
       matrices: () => composeFrames(set, root, live, moved),
@@ -259,13 +295,13 @@ function placedView(
   }
 
   // A scrubbed marker shows what history stores at the shown time.
-  const past = historyTransform(poses, scrubbed)
   const shown = composeFrames(set, root, past, moved)
   for (const marker of view.markers) {
     if (!marker.live) continue
     marker.live = shown.get(marker.frameKey) ? 'history' : 'gap'
     marker.liveMessage = undefined
   }
+  view.canvasMarkers = [...view.markers, ...comparisonMarkers]
   view.live = {
     subscribe: (onChange) => {
       const ticks = scrubbed.clock.subscribeTicks(onChange)
@@ -452,6 +488,77 @@ export default function SceneViewer({
   const [clock] = useState(() => new SceneClock(() => past.history.through()))
   useEffect(() => () => clock.dispose(), [clock])
   const time = useSyncExternalStore(clock.subscribeState, clock.getState)
+  // Track the frame being compared at a pinned time.
+  const [compareState, setCompareState] = useState<{
+    frameKey: string
+    pinnedAtMs: number
+  } | null>(null)
+  const effectivePinnedAt = compareState
+    ? time.kind === 'paused'
+      ? time.at
+      : compareState.pinnedAtMs
+    : null
+  const comparison = useMemo(() => {
+    if (!compareState || effectivePinnedAt === null) return null
+    const histObs = past.history.observationsAt(
+      compareState.frameKey,
+      effectivePinnedAt,
+    )
+    const histEst = past.history.estimatesAt(
+      compareState.frameKey,
+      effectivePinnedAt,
+    )
+    const observations =
+      histObs.length > 0
+        ? histObs
+        : live.poses.observations(compareState.frameKey).map((obs) => ({
+            source: obs.source,
+            transform: obs.transform,
+            observedAt: obs.capturedAt,
+            confidence: obs.confidence,
+            calibrationRev: obs.calibrationRev,
+          }))
+    const estimates =
+      histEst.length > 0
+        ? histEst
+        : live.poses.estimates(compareState.frameKey).map((est) => ({
+            source: est.source,
+            transform: est.transform,
+            observedAt: est.capturedAt,
+            confidence: est.confidence,
+            rule: est.rule,
+            inputs: est.inputs,
+            flowgraphKey: est.flowgraphKey,
+            nodeId: est.nodeId,
+          }))
+    return comparePosesAt(
+      compareState.frameKey,
+      effectivePinnedAt,
+      observations,
+      estimates,
+    )
+  }, [compareState, effectivePinnedAt, past, live])
+
+  const openCompare = useCallback(
+    (frameKey: string) => {
+      if (recorders.length > 0) want()
+      const at = clock.time() ?? (live.poses.newestCapture() || Date.now())
+      setCompareState({ frameKey, pinnedAtMs: at })
+    },
+    [recorders.length, want, clock, live],
+  )
+  const repinCompare = useCallback(() => {
+    setCompareState((prev) =>
+      prev
+        ? {
+            frameKey: prev.frameKey,
+            pinnedAtMs:
+              clock.time() ?? (live.poses.newestCapture() || Date.now()),
+          }
+        : null,
+    )
+  }, [clock, live])
+
   const placed = useMemo(
     () =>
       placedView(
@@ -459,8 +566,9 @@ export default function SceneViewer({
         root,
         live.poses,
         time.kind === 'live' ? null : { clock, history: past.history },
+        comparison,
       ),
-    [frames.value, root, live, past, clock, time],
+    [frames.value, root, live, past, clock, time, comparison],
   )
 
   // The camera is per tab, so a reload keeps the view. The canvas reads it
@@ -519,7 +627,7 @@ export default function SceneViewer({
           anchor={anchor}
           ground={groundSession(globe.ground)}
           onAttribution={setAttribution}
-          markers={placed.markers}
+          markers={placed.canvasMarkers}
           live={placed.live}
           {...placingProps(place, gizmo)}
           onOpen={openObject}
@@ -545,6 +653,10 @@ export default function SceneViewer({
         onPress={(button) => presses[button]()}
         onPick={pick}
         onGraph={graph.add}
+        comparison={comparison}
+        onCompare={openCompare}
+        onRepinCompare={repinCompare}
+        onCloseCompare={() => setCompareState(null)}
         onPlace={(objectKey) => press({ type: 'place', objectKey })}
         onOpen={openObject}
       />
@@ -679,6 +791,10 @@ function SceneOverlay({
   onPress,
   onPick,
   onGraph,
+  comparison,
+  onCompare,
+  onRepinCompare,
+  onCloseCompare,
   onPlace,
   onOpen,
 }: {
@@ -689,6 +805,10 @@ function SceneOverlay({
   placed: PlacedView
   notes: readonly string[]
   timeBar: ReactNode
+  comparison: PoseComparison | null
+  onCompare: (frameKey: string) => void
+  onRepinCompare: () => void
+  onCloseCompare: () => void
   onPress: (button: ScenePress) => void
   onPick: (splat: SplatRef) => void
   onGraph: (typeIds: readonly string[]) => void
@@ -730,6 +850,14 @@ function SceneOverlay({
           </button>
         ))}
       </div>
+      {comparison && !open ? (
+        <ComparePanel
+          comparison={comparison}
+          onRepin={onRepinCompare}
+          onClose={onCloseCompare}
+          onOpen={onOpen}
+        />
+      ) : null}
       {open ? (
         <OverlayMenu
           menu={open}
@@ -737,6 +865,10 @@ function SceneOverlay({
           sceneKey={sceneKey}
           placed={placed}
           onClose={() => setMenu(null)}
+          onCompare={(frameKey) => {
+            setMenu(null)
+            onCompare(frameKey)
+          }}
           onPick={onPick}
           onGraph={onGraph}
           onPlace={onPlace}
@@ -755,6 +887,7 @@ function OverlayMenu({
   sceneKey,
   placed,
   onClose,
+  onCompare,
   onPick,
   onGraph,
   onPlace,
@@ -765,6 +898,7 @@ function OverlayMenu({
   sceneKey: string
   placed: PlacedView
   onClose: () => void
+  onCompare: (frameKey: string) => void
   onPick: (splat: SplatRef) => void
   onGraph: (typeIds: readonly string[]) => void
   onPlace: (objectKey: string) => void
@@ -775,6 +909,7 @@ function OverlayMenu({
       {menu === 'open' ? (
         <PlacedList
           markers={placed.markers}
+          onCompare={onCompare}
           onOpen={(object) => {
             onClose()
             onOpen(object)
@@ -833,9 +968,11 @@ const liveLabels: Record<FrameView, string> = {
 // track stopped.
 function PlacedList({
   markers,
+  onCompare,
   onOpen,
 }: {
   markers: readonly LabelledMarker[]
+  onCompare: (frameKey: string) => void
   onOpen: (object: PickedObject) => void
 }) {
   if (markers.length === 0) {
@@ -848,10 +985,10 @@ function PlacedList({
   return (
     <ul aria-label="Placed things" className="flex flex-col gap-1 text-sm">
       {markers.map((marker) => (
-        <li key={marker.id}>
+        <li key={marker.id} className="flex items-center gap-1">
           <button
             type="button"
-            className="hover:bg-background-secondary w-full rounded px-2 py-1 text-left"
+            className="hover:bg-background-secondary flex-1 rounded px-2 py-1 text-left"
             onClick={() => onOpen(marker)}
           >
             <span className="flex justify-between gap-2">
@@ -866,6 +1003,15 @@ function PlacedList({
               </span>
             </span>
           </button>
+          {marker.live ? (
+            <button
+              type="button"
+              className="text-foreground-alt hover:text-foreground shrink-0 px-1.5 py-1 text-xs underline"
+              onClick={() => onCompare(marker.frameKey)}
+            >
+              Compare
+            </button>
+          ) : null}
         </li>
       ))}
     </ul>

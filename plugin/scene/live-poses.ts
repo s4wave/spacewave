@@ -3,8 +3,15 @@ import type {
   Flowgraph,
   NodeTrackEvent,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
-import { Poses } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
-import type { LivePose, Transform } from '@s4wave/sdk/scene/scene.pb.js'
+import {
+  Poses,
+  type PoseEstimateInput,
+} from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
+import type {
+  LivePose,
+  SpatialFrame,
+  Transform,
+} from '@s4wave/sdk/scene/scene.pb.js'
 
 // FRESH_MS is how long a pose shows as live after it arrives. Poses carry
 // their source's capture time, but the source's clock is another Device's,
@@ -41,6 +48,53 @@ export type TrackEvent =
 
 // initialTrack is a track before its first event.
 export const initialTrack: TrackState = { kind: 'connecting' }
+
+// LiveObservation is one source's newest live reading of a SpatialFrame.
+export interface LiveObservation {
+  frameKey: string
+  source: string
+  transform: Transform
+  capturedAt: number
+  freshUntil: number
+  confidence?: number
+  calibrationRev: string
+}
+
+// LiveEstimate is one separate live estimate of a SpatialFrame, linking its
+// raw input observations without overwriting them.
+export interface LiveEstimate {
+  frameKey: string
+  source: string
+  transform: Transform
+  capturedAt: number
+  freshUntil: number
+  confidence?: number
+  rule: string
+  inputs: readonly PoseEstimateInput[]
+  flowgraphKey: string
+  nodeId: string
+}
+
+// allLivePoses returns the deduplicated live pose feeds attached to frame,
+// combining the primary livePose and any additional livePoses entries.
+export function allLivePoses(frame: SpatialFrame | undefined): LivePose[] {
+  // Return early when the frame is unset.
+  if (!frame) return []
+
+  // Collect the primary feed and extra feeds, skipping unset or duplicate keys.
+  const seen = new Set<string>()
+  const out: LivePose[] = []
+  const add = (live: LivePose | undefined) => {
+    if (!live?.flowgraphKey || !live.nodeId || !live.port) return
+    const key = trackKey(live)
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(live)
+  }
+  add(frame.livePose)
+  for (const extra of frame.livePoses ?? []) add(extra)
+  return out
+}
 
 // reduceTrack moves a track by one event. A unit or Opened that the server
 // sent before it saw the Device go is ignored, so offline holds until the
@@ -85,18 +139,12 @@ export function parseTrackKey(key: string): LivePose {
   return { flowgraphKey, nodeId, port }
 }
 
-// LiveFrame is a frame's newest live pose and when it stops being fresh.
-interface LiveFrame {
-  transform: Transform
-  capturedAt: number
-  freshUntil: number
-}
-
-// Track is one followed pose track, its frames' newest poses, and the
-// object key of the TimeSeries that records it, if a recorder does.
+// Track is one followed pose track, its per-source observations, its separate
+// estimates, and the object key of the TimeSeries that records it, if any.
 interface Track {
   state: TrackState
-  frames: Map<string, LiveFrame>
+  observations: Map<string, Map<string, LiveObservation>>
+  estimates: Map<string, Map<string, LiveEstimate>>
   recorder?: string
 }
 
@@ -122,10 +170,10 @@ export function findRecorder(
   return undefined
 }
 
-// LivePoses holds the live poses of a Scene's tracked frames outside React:
-// the canvas reads them on every unit, while React re-renders only when a
-// frame's LiveState changes. One timer, set for the earliest fresh pose's
-// deadline, marks poses stale.
+// LivePoses holds the live observations and separate estimates of a Scene's
+// tracked frames outside React: the canvas reads them on every unit, while
+// React re-renders only when a frame's LiveState changes. One timer, set for
+// the earliest fresh pose's deadline, marks poses stale.
 export class LivePoses {
   private readonly tracks = new Map<string, Track>()
   private readonly poseListeners = new Set<() => void>()
@@ -156,10 +204,13 @@ export class LivePoses {
 
   // dispatch applies one event to the track named by key.
   dispatch(key: string, ev: TrackEvent) {
+    // Advance track connection state.
     const track = this.track(key)
     const next = reduceTrack(track.state, ev)
     let changed = next !== track.state
     track.state = next
+
+    // Decode and apply observation and estimate batches when the track is open.
     if (
       ev.kind === 'watch' &&
       ev.event.state?.case === 'unit' &&
@@ -202,11 +253,19 @@ export class LivePoses {
 
   // state is what a frame moved by live shows.
   state(live: LivePose, frameKey: string): LiveState {
+    // Report non-open track states directly.
     const track = this.tracks.get(trackKey(live))
     const state = track?.state ?? initialTrack
     if (state.kind !== 'open') return state.kind
-    const frame = track?.frames.get(frameKey)
-    return frame && frame.freshUntil > this.now() ? 'live' : 'stale'
+
+    // Report live if any observation on the track for frameKey is still fresh.
+    const bySource = track?.observations.get(frameKey)
+    if (!bySource) return 'stale'
+    const now = this.now()
+    for (const obs of bySource.values()) {
+      if (obs.freshUntil > now) return 'live'
+    }
+    return 'stale'
   }
 
   // message is why a frame's track ended, or undefined.
@@ -215,15 +274,52 @@ export class LivePoses {
     return state?.kind === 'ended' ? state.message : undefined
   }
 
-  // transform is a frame's newest live pose relative to its parent, kept
-  // through stale, offline and ended so the marker holds its last spot; or
-  // undefined before the first pose.
+  // transform is a frame's default newest live observation relative to its
+  // parent, kept through stale, offline and ended so the marker holds its
+  // last spot; or undefined before the first pose.
   transform(live: LivePose, frameKey: string): Transform | undefined {
-    return this.tracks.get(trackKey(live))?.frames.get(frameKey)?.transform
+    const bySource = this.tracks.get(trackKey(live))?.observations.get(frameKey)
+    return primaryObservation(bySource)?.transform
   }
 
-  // newestCapture is the latest capture time of any pose applied, in
-  // milliseconds since the epoch on the source Device's clock, or 0.
+  // observations returns all live raw observations currently held for
+  // frameKey across every watched track, ordered by source.
+  observations(frameKey: string): LiveObservation[] {
+    // Merge observations across tracks, keeping the newest capture per source.
+    const merged = new Map<string, LiveObservation>()
+    for (const track of this.tracks.values()) {
+      const bySource = track.observations.get(frameKey)
+      if (!bySource) continue
+      for (const [source, obs] of bySource) {
+        const prev = merged.get(source)
+        if (!prev || obs.capturedAt > prev.capturedAt) merged.set(source, obs)
+      }
+    }
+
+    // Return a fresh array ordered deterministically by source identifier.
+    return [...merged.values()].sort((a, b) => a.source.localeCompare(b.source))
+  }
+
+  // estimates returns all separate live estimates currently held for frameKey
+  // across every watched track, ordered by source.
+  estimates(frameKey: string): LiveEstimate[] {
+    // Merge estimates across tracks, keeping the newest capture per source.
+    const merged = new Map<string, LiveEstimate>()
+    for (const track of this.tracks.values()) {
+      const bySource = track.estimates.get(frameKey)
+      if (!bySource) continue
+      for (const [source, est] of bySource) {
+        const prev = merged.get(source)
+        if (!prev || est.capturedAt > prev.capturedAt) merged.set(source, est)
+      }
+    }
+
+    // Return a fresh array ordered deterministically by source identifier.
+    return [...merged.values()].sort((a, b) => a.source.localeCompare(b.source))
+  }
+
+  // newestCapture is the latest capture time of any observation or estimate
+  // applied, in milliseconds since the epoch on the source Device's clock, or 0.
   newestCapture(): number {
     return this.newest
   }
@@ -237,33 +333,100 @@ export class LivePoses {
   private track(key: string): Track {
     let track = this.tracks.get(key)
     if (!track) {
-      track = { state: initialTrack, frames: new Map() }
+      track = {
+        state: initialTrack,
+        observations: new Map(),
+        estimates: new Map(),
+      }
       this.tracks.set(key, track)
     }
     return track
   }
 
-  // apply moves the frames a unit names; a keyframe also forgets frames the
-  // track no longer serves. It reports whether a frame turned fresh or left.
+  // apply records the observations and separate estimates a unit carries; a
+  // keyframe also forgets records the track no longer serves. It reports
+  // whether a frame turned fresh or left.
   private apply(track: Track, poses: Poses, keyframe: boolean): boolean {
+    // Prepare destination maps, replacing them on a keyframe.
     const now = this.now()
     let turned = false
-    const frames = keyframe ? new Map<string, LiveFrame>() : track.frames
+    const observations = keyframe
+      ? new Map<string, Map<string, LiveObservation>>()
+      : track.observations
+    const estimates = keyframe
+      ? new Map<string, Map<string, LiveEstimate>>()
+      : track.estimates
+
+    // Apply every raw observation keyed by (frameKey, source).
     for (const pose of poses.poses ?? []) {
-      const key = pose.frameKey ?? ''
-      if (!key || !pose.transform) continue
+      const frameKey = pose.frameKey ?? ''
+      if (!frameKey || !pose.transform) continue
+      const source = pose.source ?? ''
       const capturedAt = pose.capturedAt?.getTime() ?? 0
       if (capturedAt > this.newest) this.newest = capturedAt
-      const prev = track.frames.get(key)
+      const prev = track.observations.get(frameKey)?.get(source)
       let freshUntil = prev?.freshUntil ?? 0
       if (!prev || capturedAt > prev.capturedAt) {
         if (freshUntil <= now) turned = true
         freshUntil = now + FRESH_MS
       }
-      frames.set(key, { transform: pose.transform, capturedAt, freshUntil })
+      let bySource = observations.get(frameKey)
+      if (!bySource) {
+        bySource = new Map()
+        observations.set(frameKey, bySource)
+      }
+      bySource.set(source, {
+        frameKey,
+        source,
+        transform: pose.transform,
+        capturedAt,
+        freshUntil,
+        confidence: pose.confidence,
+        calibrationRev: pose.calibrationRev ?? '',
+      })
     }
-    if (frames.size < track.frames.size) turned = true
-    track.frames = frames
+
+    // Apply every separate estimate keyed by (frameKey, source).
+    for (const est of poses.estimates ?? []) {
+      const frameKey = est.frameKey ?? ''
+      if (!frameKey || !est.transform) continue
+      const source = est.source ?? ''
+      const capturedAt = est.capturedAt?.getTime() ?? 0
+      if (capturedAt > this.newest) this.newest = capturedAt
+      const prev = track.estimates.get(frameKey)?.get(source)
+      let freshUntil = prev?.freshUntil ?? 0
+      if (!prev || capturedAt > prev.capturedAt) {
+        if (freshUntil <= now) turned = true
+        freshUntil = now + FRESH_MS
+      }
+      let bySource = estimates.get(frameKey)
+      if (!bySource) {
+        bySource = new Map()
+        estimates.set(frameKey, bySource)
+      }
+      bySource.set(source, {
+        frameKey,
+        source,
+        transform: est.transform,
+        capturedAt,
+        freshUntil,
+        confidence: est.confidence,
+        rule: est.rule ?? '',
+        inputs: est.inputs ?? [],
+        flowgraphKey: est.flowgraphKey ?? '',
+        nodeId: est.nodeId ?? '',
+      })
+    }
+
+    // Detect frames removed by a keyframe and schedule the stale timer.
+    if (
+      observations.size < track.observations.size ||
+      estimates.size < track.estimates.size
+    ) {
+      turned = true
+    }
+    track.observations = observations
+    track.estimates = estimates
     if (turned) this.schedule(now + FRESH_MS)
     return turned
   }
@@ -279,17 +442,26 @@ export class LivePoses {
   // expire marks the poses whose second passed since the last check stale,
   // and sets the timer for the next fresh one.
   private expire() {
+    // Clear the current timer and inspect every observation and estimate deadline.
     this.timer = undefined
     this.timerAt = Infinity
     const now = this.now()
     let next = Infinity
     let expired = false
+    const check = (freshUntil: number) => {
+      if (freshUntil > now) next = Math.min(next, freshUntil)
+      else if (freshUntil > this.checkedAt) expired = true
+    }
     for (const track of this.tracks.values()) {
-      for (const { freshUntil } of track.frames.values()) {
-        if (freshUntil > now) next = Math.min(next, freshUntil)
-        else if (freshUntil > this.checkedAt) expired = true
+      for (const bySource of track.observations.values()) {
+        for (const obs of bySource.values()) check(obs.freshUntil)
+      }
+      for (const bySource of track.estimates.values()) {
+        for (const est of bySource.values()) check(est.freshUntil)
       }
     }
+
+    // Notify subscribers when any pose turned stale and arm the next deadline.
     this.checkedAt = now
     if (expired) this.statesChanged()
     if (next !== Infinity) this.schedule(next)
@@ -300,4 +472,29 @@ export class LivePoses {
     this.statesVersion++
     for (const listener of this.stateListeners) listener()
   }
+}
+
+// primaryObservation chooses the default observation for a frame: unnamed
+// legacy source first, otherwise the newest capture time with deterministic
+// source tie-breaking.
+function primaryObservation(
+  bySource: Map<string, LiveObservation> | undefined,
+): LiveObservation | undefined {
+  // Return early when no observations exist or a legacy unnamed source is present.
+  if (!bySource || bySource.size === 0) return undefined
+  const legacy = bySource.get('')
+  if (legacy) return legacy
+
+  // Pick the newest observation by capture time, breaking ties by source.
+  let best: LiveObservation | undefined
+  for (const obs of bySource.values()) {
+    if (
+      !best ||
+      obs.capturedAt > best.capturedAt ||
+      (obs.capturedAt === best.capturedAt && obs.source < best.source)
+    ) {
+      best = obs
+    }
+  }
+  return best
 }

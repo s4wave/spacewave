@@ -182,11 +182,11 @@ func (c *Controller) record(ctx context.Context, rec *recorder) error {
 		err := track_client.Subscribe(ctx, c.b, local, remote, protocol.ID(in.GetProtocolId()), poseWindow,
 			func(stream.Stream) error { return nil },
 			func(packet *track.Packet) error {
-				poses, err := view.Apply(packet)
+				poses, estimates, err := view.ApplyUnit(packet)
 				if err != nil {
 					return err
 				}
-				return rec.apply(poses)
+				return rec.applyUnit(poses, estimates)
 			})
 		if ctx.Err() != nil {
 			return context.Cause(ctx)

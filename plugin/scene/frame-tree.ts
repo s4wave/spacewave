@@ -272,7 +272,7 @@ export function composeFrames(
 
 // localMatrix is a frame's transform to its parent: scale, then rotate,
 // then translate.
-function localMatrix(t: Transform | undefined): Matrix4 {
+export function localMatrix(t: Transform | undefined): Matrix4 {
   const p = t?.position
   const q = t?.orientation
   const s = t?.scale ?? 1

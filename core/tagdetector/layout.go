@@ -123,8 +123,14 @@ func readFollower(ctx context.Context, le *logrus.Entry, ws world.WorldState, ke
 	if err != nil {
 		return follower{}, nil, false, err
 	}
-	live := frame.GetLivePose()
-	if live.GetNodeId() != nodeID || live.GetPort() != s4wave_tagdetector.PosesPort {
+	matched := false
+	for _, live := range frame.AllLivePoses() {
+		if live.GetNodeId() == nodeID && live.GetPort() == s4wave_tagdetector.PosesPort {
+			matched = true
+			break
+		}
+	}
+	if !matched {
 		return follower{}, nil, false, nil
 	}
 

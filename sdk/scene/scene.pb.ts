@@ -115,6 +115,12 @@ export interface SpatialFrame {
    * it, and only on a frame with no parent.
    */
   anchor?: GeodeticAnchor
+  /**
+   * LivePoses names additional Flowgraph node ports whose pose tracks observe
+   * this frame, allowing multiple sources and separate estimates to feed one
+   * SpatialFrame without replacing each other.
+   */
+  livePoses?: LivePose[]
 }
 
 export const SpatialFrame: MessageType<SpatialFrame> =
@@ -125,6 +131,7 @@ export const SpatialFrame: MessageType<SpatialFrame> =
       [2, 'created_at', 11, 0, Timestamp.codec],
       [3, 'live_pose', 11, 0, LivePose.codec],
       [4, 'anchor', 11, 0, GeodeticAnchor.codec],
+      [5, 'live_poses', 11, 1, LivePose.codec],
     ],
   )
 
@@ -525,6 +532,10 @@ export interface PlaceSpatialFrameOp {
    * LivePose, when set, names the node whose pose track moves the new frame.
    */
   livePose?: LivePose
+  /**
+   * LivePoses names additional pose tracks observing the new frame.
+   */
+  livePoses?: LivePose[]
 }
 
 export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
@@ -537,6 +548,7 @@ export const PlaceSpatialFrameOp: MessageType<PlaceSpatialFrameOp> =
       [4, 'transform', 11, 0, Transform.codec],
       [5, 'timestamp', 11, 0, Timestamp.codec],
       [6, 'live_pose', 11, 0, LivePose.codec],
+      [7, 'live_poses', 11, 1, LivePose.codec],
     ],
   )
 

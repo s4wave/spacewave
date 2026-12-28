@@ -7,23 +7,185 @@ import "github.com/s4wave/spacewave/sdk/scene/scene.proto";
 option go_package = "github.com/s4wave/spacewave/sdk/scene/posetrack;s4wave_posetrack";
 
 // Poses is one unit of a pose track, carried as a track frame's data. A
-// keyframe carries the newest pose of every frame the track serves, and that
-// set replaces the frames a viewer holds. A later unit in the group carries the
-// newest pose of each frame that changed since the unit before it. Every pose
-// is absolute, never a difference, so a viewer that misses a unit shows an
-// older pose until the next one arrives. Pose groups carry an empty format.
+// keyframe carries the newest observation of every (frame, source) pair and
+// the newest separate estimate of every (frame, source) pair the track serves,
+// and that set replaces the records a viewer holds. A later unit in the group
+// carries only the observations and estimates that changed since the unit
+// before it. Every pose is absolute, never a difference, so a viewer that
+// misses a unit shows an older pose until the next one arrives. Pose groups
+// carry an empty format.
 message Poses {
-  // Poses lists at most one pose for each frame, ordered by frame key.
+  // Poses lists at most one observation per (frame_key, source) pair, ordered
+  // by frame key and then source. Legacy single-source feeds leave source
+  // empty.
   repeated Pose poses = 1;
+  // Estimates lists derived or fused pose estimates kept separate from raw
+  // observations, at most one per (frame_key, source) pair, ordered by frame
+  // key and then source. Estimates link their inputs and never overwrite raw
+  // observations.
+  repeated PoseEstimate estimates = 2;
 }
 
-// Pose is a SpatialFrame's transform at the time a source observed it.
+// Pose is a SpatialFrame's transform observed by one source at captured_at.
 message Pose {
-  // FrameKey is the World object key of the SpatialFrame the pose moves.
+  // FrameKey is the World object key of the SpatialFrame the pose locates.
   string frame_key = 1;
   // Transform is the frame's pose relative to its parent frame.
   .s4wave.scene.Transform transform = 2;
   // CapturedAt is when the source observed the pose, such as the capture time
   // of the picture a detector found it in.
   .google.protobuf.Timestamp captured_at = 3;
+  // Source identifies the observation source, such as a tracker node or sensor
+  // identifier. Empty denotes an unnamed legacy source.
+  string source = 4;
+  // Confidence is the source's reported confidence in [0, 1], when reported.
+  // Unset records the absence of confidence rather than zero confidence.
+  optional double confidence = 5;
+  // CalibrationRev identifies the calibration revision applied when producing
+  // this observation. Empty denotes missing or unknown calibration.
+  string calibration_rev = 6;
+}
+
+// PoseEstimateInput links one raw source observation that fed a PoseEstimate.
+message PoseEstimateInput {
+  // FrameKey is the World object key of the observed SpatialFrame.
+  string frame_key = 1;
+  // Source is the source identifier of the input observation.
+  string source = 2;
+  // CapturedAt is the capture time of the input observation consumed.
+  .google.protobuf.Timestamp captured_at = 3;
+  // CalibrationRev is the calibration revision of the input observation, or
+  // empty when the input lacked calibration.
+  string calibration_rev = 4;
+}
+
+// PoseEstimate is a derived or fused pose record kept separate from raw
+// observations, linking every input observation it consumed.
+message PoseEstimate {
+  // FrameKey is the World object key of the SpatialFrame being estimated.
+  string frame_key = 1;
+  // Source identifies the estimator or fusion rule that produced this record.
+  string source = 2;
+  // Transform is the estimated pose relative to the frame's parent frame.
+  .s4wave.scene.Transform transform = 3;
+  // CapturedAt is the reference time the estimate applies to.
+  .google.protobuf.Timestamp captured_at = 4;
+  // Confidence is the estimate's reported confidence in [0, 1], when reported.
+  // Unset records the absence of confidence rather than zero confidence.
+  optional double confidence = 5;
+  // Inputs links the raw Pose observations consumed to produce this estimate.
+  repeated PoseEstimateInput inputs = 6;
+  // Rule names the fusion or selection rule that produced the estimate, such
+  // as "confidence-weighted" or "prefer-camera".
+  string rule = 7;
+  // FlowgraphKey optionally names the Flowgraph object holding the producer
+  // node, so a viewer can open the operation that produced this estimate.
+  string flowgraph_key = 8;
+  // NodeId optionally names the graph-local ID of the node that produced this
+  // estimate.
+  string node_id = 9;
+}
+
+// ObservationStatus describes the freshness of a compared pose at a pinned
+// time.
+enum ObservationStatus {
+  // OBSERVATION_STATUS_UNKNOWN is the unset zero value.
+  OBSERVATION_STATUS_UNKNOWN = 0;
+  // OBSERVATION_STATUS_OBSERVED means a recorded or live reading covers the
+  // pinned time within the freshness window.
+  OBSERVATION_STATUS_OBSERVED = 1;
+  // OBSERVATION_STATUS_STALE means the source stopped reporting before the
+  // pinned time; transform holds the last reliable position and age_ms reports
+  // its age without inventing a current location.
+  OBSERVATION_STATUS_STALE = 2;
+  // OBSERVATION_STATUS_ABSENT means no reading was recorded at or before the
+  // pinned time.
+  OBSERVATION_STATUS_ABSENT = 3;
+}
+
+// ComparedObservation is one source's observation evaluated at a pinned time.
+message ComparedObservation {
+  // Source identifies the observation source.
+  string source = 1;
+  // Transform is the observation's pose in meters, or unset when absent.
+  .s4wave.scene.Transform transform = 2;
+  // ObservedAt is when the source captured the reading shown in transform.
+  .google.protobuf.Timestamp observed_at = 3;
+  // AgeMs is pinned_at minus observed_at in milliseconds.
+  int64 age_ms = 4;
+  // Confidence is the source's reported confidence in [0, 1], or unset when
+  // the source reported none.
+  optional double confidence = 5;
+  // CalibrationRev is the calibration revision applied, or empty when missing.
+  string calibration_rev = 6;
+  // MissingCalibration is true when calibration_rev is empty.
+  bool missing_calibration = 7;
+  // Status reports whether the observation is current, stale or absent at the
+  // pinned time.
+  ObservationStatus status = 8;
+}
+
+// ComparedEstimate is one separate estimate evaluated at a pinned time.
+message ComparedEstimate {
+  // Source identifies the estimator that produced this record.
+  string source = 1;
+  // Transform is the estimated pose in meters, or unset when absent.
+  .s4wave.scene.Transform transform = 2;
+  // ObservedAt is the estimate's timestamp.
+  .google.protobuf.Timestamp observed_at = 3;
+  // AgeMs is pinned_at minus observed_at in milliseconds.
+  int64 age_ms = 4;
+  // Confidence is the estimate's reported confidence in [0, 1], or unset when
+  // unreported.
+  optional double confidence = 5;
+  // Rule names the fusion or selection rule that produced the estimate.
+  string rule = 6;
+  // Inputs links the raw observations consumed by the estimate.
+  repeated PoseEstimateInput inputs = 7;
+  // FlowgraphKey optionally names the Flowgraph holding the producer node.
+  string flowgraph_key = 8;
+  // NodeId optionally names the producer node within the Flowgraph.
+  string node_id = 9;
+  // MissingCalibration is true when any linked input lacks calibration.
+  bool missing_calibration = 10;
+  // Status reports whether the estimate is current, stale or absent at the
+  // pinned time.
+  ObservationStatus status = 11;
+}
+
+// SourceDisagreement records the spatial distance between two raw observation
+// sources at a pinned time.
+message SourceDisagreement {
+  // SourceA is the first observation source identifier.
+  string source_a = 1;
+  // SourceB is the second observation source identifier.
+  string source_b = 2;
+  // DistanceMeters is the Euclidean distance in meters between the two
+  // observations' positions.
+  double distance_meters = 3;
+  // MissingCalibration is true when either source lacked calibration.
+  bool missing_calibration = 4;
+  // MissingCalibrationSources lists the sources in this pair that lacked
+  // calibration, ordered by source identifier.
+  repeated string missing_calibration_sources = 5;
+}
+
+// PoseComparison holds all source observations, separate estimates and
+// pairwise disagreements for one SpatialFrame at a pinned time. Both the 3D
+// Scene and text readouts render from this message.
+message PoseComparison {
+  // FrameKey is the World object key of the compared SpatialFrame.
+  string frame_key = 1;
+  // PinnedAt is the timestamp the comparison evaluates.
+  .google.protobuf.Timestamp pinned_at = 2;
+  // Observations lists each source's observation, ordered by source.
+  repeated ComparedObservation observations = 3;
+  // Estimates lists each separate estimate, ordered by source.
+  repeated ComparedEstimate estimates = 4;
+  // Disagreements lists pairwise distances between raw observations that have
+  // positions, ordered by (source_a, source_b).
+  repeated SourceDisagreement disagreements = 5;
+  // MissingCalibration is true when any compared observation or linked
+  // estimate input lacks calibration.
+  bool missing_calibration = 6;
 }

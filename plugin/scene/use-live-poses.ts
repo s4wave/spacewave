@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { FlowgraphPlacements } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
+import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import type { LivePose } from '@s4wave/sdk/scene/scene.pb.js'
 import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -10,16 +11,16 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { PlacedFrame } from './frame-tree.js'
 import {
   LivePoses,
+  allLivePoses,
   findRecorder,
   parseTrackKey,
   trackKey,
 } from './live-poses.js'
-import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 
-// useLivePoses follows the pose track of every frame below the Scene's root
-// that names one, one watch per track, and returns the store the canvas and
-// the placed list read. The returned object changes with any frame's
-// LiveState, not with each pose.
+// useLivePoses follows every pose track of every frame below the Scene's root,
+// one watch per distinct track, and returns the store the canvas and placed
+// list read. The returned object changes with any frame's LiveState, not with
+// each pose.
 export function useLivePoses(
   worldState: Resource<IWorldState>,
   frames: KeyedSet<PlacedFrame> | null | undefined,
@@ -27,13 +28,12 @@ export function useLivePoses(
   const [poses] = useState(() => new LivePoses())
   useEffect(() => () => poses.dispose(), [poses])
 
-  // The tracks the frames name, as one string of sorted track keys, so a
-  // new revision naming the same tracks leaves their watches running.
+  // Collect every distinct track key named by livePose or livePoses on any
+  // frame so unchanged tracks stay running across unrelated revisions.
   const names = useMemo(() => {
     const keys = new Set<string>()
     for (const row of frames?.rows.values() ?? []) {
-      const live = row.frame?.livePose
-      if (live?.flowgraphKey && live.nodeId && live.port) {
+      for (const live of allLivePoses(row.frame)) {
         keys.add(trackKey(live))
       }
     }
@@ -64,8 +64,8 @@ export function useLivePoses(
 // followTrack follows one pose track until signal ends. It watches the
 // track's Flowgraph and subscribes again whenever the node's placement
 // changes, since the server reads the placement once per watch. Each
-// snapshot also names the recorder, if any, that stores the track. A watch that
-// fails ends the track with its reason until the placement or the Device
+// snapshot also names the recorder, if any, that stores the track. A watch
+// that fails ends the track with its reason until the placement or the Device
 // changes, so a refused track does not retry in a loop.
 async function followTrack(
   world: IWorldState,

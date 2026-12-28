@@ -290,3 +290,56 @@ func TestPinGraphNode(t *testing.T) {
 		}
 	}
 }
+
+// TestPlaceSpatialFrameMultipleLivePoses checks that a SpatialFrame can bind
+// multiple pose tracks across distinct Flowgraphs, indexes every Flowgraph via
+// <spatial/live> quads and deduplicates repeated entries in AllLivePoses.
+func TestPlaceSpatialFrameMultipleLivePoses(t *testing.T) {
+	// Start a World with the Scene operations.
+	ctx := t.Context()
+	tb, err := world_testbed.Default(ctx, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	opc := world.NewLookupOpController("test-scene-ops-multi", tb.EngineID, world.NewSchema(SceneTypes).LookupOp)
+	if _, err := tb.Bus.AddController(ctx, opc, nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	now := timestamppb.Now()
+
+	// Create a Scene and place a SpatialFrame fed by two trackers and an estimator.
+	if _, _, err := ws.ApplyWorldOp(ctx, &CreateSceneOp{ObjectKey: "scene/lab", Name: "Lab", Timestamp: now}, ""); err != nil {
+		t.Fatalf("create scene: %v", err)
+	}
+	place := &PlaceSpatialFrameOp{
+		FrameKey:  "frame/rover",
+		ParentKey: RootFrameKey("scene/lab"),
+		Transform: IdentityTransform(),
+		Timestamp: now,
+		LivePose:  &LivePose{FlowgraphKey: "flowgraph/cam", NodeId: "detector-1", Port: "poses"},
+		LivePoses: []*LivePose{
+			{FlowgraphKey: "flowgraph/odom", NodeId: "odom-1", Port: "poses"},
+			{FlowgraphKey: "flowgraph/cam", NodeId: "detector-1", Port: "poses"},
+		},
+	}
+	if _, _, err := ws.ApplyWorldOp(ctx, place, ""); err != nil {
+		t.Fatalf("place multi-live frame: %v", err)
+	}
+
+	// Verify both Flowgraphs index the frame and AllLivePoses deduplicates the repeat.
+	for _, fg := range []string{"flowgraph/cam", "flowgraph/odom"} {
+		frames, err := LiveFrames(ctx, ws, fg)
+		if err != nil || len(frames) != 1 || frames[0] != "frame/rover" {
+			t.Fatalf("LiveFrames(%s) = %v, %v", fg, frames, err)
+		}
+	}
+	frame, err := ReadSpatialFrame(ctx, ws, "frame/rover")
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	if got := len(frame.AllLivePoses()); got != 2 {
+		t.Fatalf("AllLivePoses len = %d, want 2", got)
+	}
+}

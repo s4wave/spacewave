@@ -2,42 +2,99 @@
 // @generated from file github.com/s4wave/spacewave/sdk/scene/posetrack/posetrack.proto (package s4wave.scene.posetrack, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Transform } from '../scene.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 
 /**
+ * ObservationStatus describes the freshness of a compared pose at a pinned
+ * time.
+ *
+ * @generated from enum s4wave.scene.posetrack.ObservationStatus
+ */
+export enum ObservationStatus {
+  /**
+   * OBSERVATION_STATUS_UNKNOWN is the unset zero value.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * OBSERVATION_STATUS_OBSERVED means a recorded or live reading covers the
+   * pinned time within the freshness window.
+   */
+  OBSERVED = 1,
+
+  /**
+   * OBSERVATION_STATUS_STALE means the source stopped reporting before the
+   * pinned time; transform holds the last reliable position and age_ms reports
+   * its age without inventing a current location.
+   */
+  STALE = 2,
+
+  /**
+   * OBSERVATION_STATUS_ABSENT means no reading was recorded at or before the
+   * pinned time.
+   */
+  ABSENT = 3,
+}
+
+export const ObservationStatus_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.scene.posetrack.ObservationStatus',
+  [
+    [0, 'OBSERVATION_STATUS_UNKNOWN'],
+    [1, 'OBSERVATION_STATUS_OBSERVED'],
+    [2, 'OBSERVATION_STATUS_STALE'],
+    [3, 'OBSERVATION_STATUS_ABSENT'],
+  ],
+)
+
+/**
  * Poses is one unit of a pose track, carried as a track frame's data. A
- * keyframe carries the newest pose of every frame the track serves, and that
- * set replaces the frames a viewer holds. A later unit in the group carries the
- * newest pose of each frame that changed since the unit before it. Every pose
- * is absolute, never a difference, so a viewer that misses a unit shows an
- * older pose until the next one arrives. Pose groups carry an empty format.
+ * keyframe carries the newest observation of every (frame, source) pair and
+ * the newest separate estimate of every (frame, source) pair the track serves,
+ * and that set replaces the records a viewer holds. A later unit in the group
+ * carries only the observations and estimates that changed since the unit
+ * before it. Every pose is absolute, never a difference, so a viewer that
+ * misses a unit shows an older pose until the next one arrives. Pose groups
+ * carry an empty format.
  *
  * @generated from message s4wave.scene.posetrack.Poses
  */
 export interface Poses {
   /**
-   * Poses lists at most one pose for each frame, ordered by frame key.
+   * Poses lists at most one observation per (frame_key, source) pair, ordered
+   * by frame key and then source. Legacy single-source feeds leave source
+   * empty.
    */
   poses?: Pose[]
+  /**
+   * Estimates lists derived or fused pose estimates kept separate from raw
+   * observations, at most one per (frame_key, source) pair, ordered by frame
+   * key and then source. Estimates link their inputs and never overwrite raw
+   * observations.
+   */
+  estimates?: PoseEstimate[]
 }
 
 export const Poses: MessageType<Poses> =
   /* @__PURE__ */ createMessageType<Poses>(
     's4wave.scene.posetrack.Poses',
-    () => [[1, 'poses', 11, 1, Pose.codec]],
+    () => [
+      [1, 'poses', 11, 1, Pose.codec],
+      [2, 'estimates', 11, 1, PoseEstimate.codec],
+    ],
   )
 
 /**
- * Pose is a SpatialFrame's transform at the time a source observed it.
+ * Pose is a SpatialFrame's transform observed by one source at captured_at.
  *
  * @generated from message s4wave.scene.posetrack.Pose
  */
 export interface Pose {
   /**
-   * FrameKey is the World object key of the SpatialFrame the pose moves.
+   * FrameKey is the World object key of the SpatialFrame the pose locates.
    */
   frameKey?: string
   /**
@@ -49,6 +106,21 @@ export interface Pose {
    * of the picture a detector found it in.
    */
   capturedAt?: Date
+  /**
+   * Source identifies the observation source, such as a tracker node or sensor
+   * identifier. Empty denotes an unnamed legacy source.
+   */
+  source?: string
+  /**
+   * Confidence is the source's reported confidence in [0, 1], when reported.
+   * Unset records the absence of confidence rather than zero confidence.
+   */
+  confidence?: number
+  /**
+   * CalibrationRev identifies the calibration revision applied when producing
+   * this observation. Empty denotes missing or unknown calibration.
+   */
+  calibrationRev?: string
 }
 
 export const Pose: MessageType<Pose> = /* @__PURE__ */ createMessageType<Pose>(
@@ -57,5 +129,330 @@ export const Pose: MessageType<Pose> = /* @__PURE__ */ createMessageType<Pose>(
     [1, 'frame_key', 9],
     [2, 'transform', 11, 0, Transform.codec],
     [3, 'captured_at', 11, 0, Timestamp.codec],
+    [4, 'source', 9],
+    [5, 'confidence', 1, 4],
+    [6, 'calibration_rev', 9],
   ],
 )
+
+/**
+ * PoseEstimateInput links one raw source observation that fed a PoseEstimate.
+ *
+ * @generated from message s4wave.scene.posetrack.PoseEstimateInput
+ */
+export interface PoseEstimateInput {
+  /**
+   * FrameKey is the World object key of the observed SpatialFrame.
+   */
+  frameKey?: string
+  /**
+   * Source is the source identifier of the input observation.
+   */
+  source?: string
+  /**
+   * CapturedAt is the capture time of the input observation consumed.
+   */
+  capturedAt?: Date
+  /**
+   * CalibrationRev is the calibration revision of the input observation, or
+   * empty when the input lacked calibration.
+   */
+  calibrationRev?: string
+}
+
+export const PoseEstimateInput: MessageType<PoseEstimateInput> =
+  /* @__PURE__ */ createMessageType<PoseEstimateInput>(
+    's4wave.scene.posetrack.PoseEstimateInput',
+    () => [
+      [1, 'frame_key', 9],
+      [2, 'source', 9],
+      [3, 'captured_at', 11, 0, Timestamp.codec],
+      [4, 'calibration_rev', 9],
+    ],
+  )
+
+/**
+ * PoseEstimate is a derived or fused pose record kept separate from raw
+ * observations, linking every input observation it consumed.
+ *
+ * @generated from message s4wave.scene.posetrack.PoseEstimate
+ */
+export interface PoseEstimate {
+  /**
+   * FrameKey is the World object key of the SpatialFrame being estimated.
+   */
+  frameKey?: string
+  /**
+   * Source identifies the estimator or fusion rule that produced this record.
+   */
+  source?: string
+  /**
+   * Transform is the estimated pose relative to the frame's parent frame.
+   */
+  transform?: Transform
+  /**
+   * CapturedAt is the reference time the estimate applies to.
+   */
+  capturedAt?: Date
+  /**
+   * Confidence is the estimate's reported confidence in [0, 1], when reported.
+   * Unset records the absence of confidence rather than zero confidence.
+   */
+  confidence?: number
+  /**
+   * Inputs links the raw Pose observations consumed to produce this estimate.
+   */
+  inputs?: PoseEstimateInput[]
+  /**
+   * Rule names the fusion or selection rule that produced the estimate, such
+   * as "confidence-weighted" or "prefer-camera".
+   */
+  rule?: string
+  /**
+   * FlowgraphKey optionally names the Flowgraph object holding the producer
+   * node, so a viewer can open the operation that produced this estimate.
+   */
+  flowgraphKey?: string
+  /**
+   * NodeId optionally names the graph-local ID of the node that produced this
+   * estimate.
+   */
+  nodeId?: string
+}
+
+export const PoseEstimate: MessageType<PoseEstimate> =
+  /* @__PURE__ */ createMessageType<PoseEstimate>(
+    's4wave.scene.posetrack.PoseEstimate',
+    () => [
+      [1, 'frame_key', 9],
+      [2, 'source', 9],
+      [3, 'transform', 11, 0, Transform.codec],
+      [4, 'captured_at', 11, 0, Timestamp.codec],
+      [5, 'confidence', 1, 4],
+      [6, 'inputs', 11, 1, PoseEstimateInput.codec],
+      [7, 'rule', 9],
+      [8, 'flowgraph_key', 9],
+      [9, 'node_id', 9],
+    ],
+  )
+
+/**
+ * ComparedObservation is one source's observation evaluated at a pinned time.
+ *
+ * @generated from message s4wave.scene.posetrack.ComparedObservation
+ */
+export interface ComparedObservation {
+  /**
+   * Source identifies the observation source.
+   */
+  source?: string
+  /**
+   * Transform is the observation's pose in meters, or unset when absent.
+   */
+  transform?: Transform
+  /**
+   * ObservedAt is when the source captured the reading shown in transform.
+   */
+  observedAt?: Date
+  /**
+   * AgeMs is pinned_at minus observed_at in milliseconds.
+   */
+  ageMs?: bigint
+  /**
+   * Confidence is the source's reported confidence in [0, 1], or unset when
+   * the source reported none.
+   */
+  confidence?: number
+  /**
+   * CalibrationRev is the calibration revision applied, or empty when missing.
+   */
+  calibrationRev?: string
+  /**
+   * MissingCalibration is true when calibration_rev is empty.
+   */
+  missingCalibration?: boolean
+  /**
+   * Status reports whether the observation is current, stale or absent at the
+   * pinned time.
+   */
+  status?: ObservationStatus
+}
+
+export const ComparedObservation: MessageType<ComparedObservation> =
+  /* @__PURE__ */ createMessageType<ComparedObservation>(
+    's4wave.scene.posetrack.ComparedObservation',
+    () => [
+      [1, 'source', 9],
+      [2, 'transform', 11, 0, Transform.codec],
+      [3, 'observed_at', 11, 0, Timestamp.codec],
+      [4, 'age_ms', 3],
+      [5, 'confidence', 1, 4],
+      [6, 'calibration_rev', 9],
+      [7, 'missing_calibration', 8],
+      [8, 'status', 14, 0, ObservationStatus_Enum],
+    ],
+  )
+
+/**
+ * ComparedEstimate is one separate estimate evaluated at a pinned time.
+ *
+ * @generated from message s4wave.scene.posetrack.ComparedEstimate
+ */
+export interface ComparedEstimate {
+  /**
+   * Source identifies the estimator that produced this record.
+   */
+  source?: string
+  /**
+   * Transform is the estimated pose in meters, or unset when absent.
+   */
+  transform?: Transform
+  /**
+   * ObservedAt is the estimate's timestamp.
+   */
+  observedAt?: Date
+  /**
+   * AgeMs is pinned_at minus observed_at in milliseconds.
+   */
+  ageMs?: bigint
+  /**
+   * Confidence is the estimate's reported confidence in [0, 1], or unset when
+   * unreported.
+   */
+  confidence?: number
+  /**
+   * Rule names the fusion or selection rule that produced the estimate.
+   */
+  rule?: string
+  /**
+   * Inputs links the raw observations consumed by the estimate.
+   */
+  inputs?: PoseEstimateInput[]
+  /**
+   * FlowgraphKey optionally names the Flowgraph holding the producer node.
+   */
+  flowgraphKey?: string
+  /**
+   * NodeId optionally names the producer node within the Flowgraph.
+   */
+  nodeId?: string
+  /**
+   * MissingCalibration is true when any linked input lacks calibration.
+   */
+  missingCalibration?: boolean
+  /**
+   * Status reports whether the estimate is current, stale or absent at the
+   * pinned time.
+   */
+  status?: ObservationStatus
+}
+
+export const ComparedEstimate: MessageType<ComparedEstimate> =
+  /* @__PURE__ */ createMessageType<ComparedEstimate>(
+    's4wave.scene.posetrack.ComparedEstimate',
+    () => [
+      [1, 'source', 9],
+      [2, 'transform', 11, 0, Transform.codec],
+      [3, 'observed_at', 11, 0, Timestamp.codec],
+      [4, 'age_ms', 3],
+      [5, 'confidence', 1, 4],
+      [6, 'rule', 9],
+      [7, 'inputs', 11, 1, PoseEstimateInput.codec],
+      [8, 'flowgraph_key', 9],
+      [9, 'node_id', 9],
+      [10, 'missing_calibration', 8],
+      [11, 'status', 14, 0, ObservationStatus_Enum],
+    ],
+  )
+
+/**
+ * SourceDisagreement records the spatial distance between two raw observation
+ * sources at a pinned time.
+ *
+ * @generated from message s4wave.scene.posetrack.SourceDisagreement
+ */
+export interface SourceDisagreement {
+  /**
+   * SourceA is the first observation source identifier.
+   */
+  sourceA?: string
+  /**
+   * SourceB is the second observation source identifier.
+   */
+  sourceB?: string
+  /**
+   * DistanceMeters is the Euclidean distance in meters between the two
+   * observations' positions.
+   */
+  distanceMeters?: number
+  /**
+   * MissingCalibration is true when either source lacked calibration.
+   */
+  missingCalibration?: boolean
+  /**
+   * MissingCalibrationSources lists the sources in this pair that lacked
+   * calibration, ordered by source identifier.
+   */
+  missingCalibrationSources?: string[]
+}
+
+export const SourceDisagreement: MessageType<SourceDisagreement> =
+  /* @__PURE__ */ createMessageType<SourceDisagreement>(
+    's4wave.scene.posetrack.SourceDisagreement',
+    () => [
+      [1, 'source_a', 9],
+      [2, 'source_b', 9],
+      [3, 'distance_meters', 1],
+      [4, 'missing_calibration', 8],
+      [5, 'missing_calibration_sources', 9, 1],
+    ],
+  )
+
+/**
+ * PoseComparison holds all source observations, separate estimates and
+ * pairwise disagreements for one SpatialFrame at a pinned time. Both the 3D
+ * Scene and text readouts render from this message.
+ *
+ * @generated from message s4wave.scene.posetrack.PoseComparison
+ */
+export interface PoseComparison {
+  /**
+   * FrameKey is the World object key of the compared SpatialFrame.
+   */
+  frameKey?: string
+  /**
+   * PinnedAt is the timestamp the comparison evaluates.
+   */
+  pinnedAt?: Date
+  /**
+   * Observations lists each source's observation, ordered by source.
+   */
+  observations?: ComparedObservation[]
+  /**
+   * Estimates lists each separate estimate, ordered by source.
+   */
+  estimates?: ComparedEstimate[]
+  /**
+   * Disagreements lists pairwise distances between raw observations that have
+   * positions, ordered by (source_a, source_b).
+   */
+  disagreements?: SourceDisagreement[]
+  /**
+   * MissingCalibration is true when any compared observation or linked
+   * estimate input lacks calibration.
+   */
+  missingCalibration?: boolean
+}
+
+export const PoseComparison: MessageType<PoseComparison> =
+  /* @__PURE__ */ createMessageType<PoseComparison>(
+    's4wave.scene.posetrack.PoseComparison',
+    () => [
+      [1, 'frame_key', 9],
+      [2, 'pinned_at', 11, 0, Timestamp.codec],
+      [3, 'observations', 11, 1, ComparedObservation.codec],
+      [4, 'estimates', 11, 1, ComparedEstimate.codec],
+      [5, 'disagreements', 11, 1, SourceDisagreement.codec],
+      [6, 'missing_calibration', 8],
+    ],
+  )

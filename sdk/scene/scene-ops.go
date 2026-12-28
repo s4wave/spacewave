@@ -139,6 +139,11 @@ func (o *PlaceSpatialFrameOp) Validate() error {
 			return err
 		}
 	}
+	for _, live := range o.GetLivePoses() {
+		if err := live.Validate(); err != nil {
+			return err
+		}
+	}
 	return o.GetTimestamp().Validate(false)
 }
 
@@ -180,7 +185,16 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 	}
 
 	// Create the frame and link it to its parent and its object.
-	frame := &SpatialFrame{Transform: o.GetTransform().CloneVT(), CreatedAt: o.GetTimestamp(), LivePose: o.GetLivePose().CloneVT()}
+	extraLive := make([]*LivePose, 0, len(o.GetLivePoses()))
+	for _, live := range o.GetLivePoses() {
+		extraLive = append(extraLive, live.CloneVT())
+	}
+	frame := &SpatialFrame{
+		Transform: o.GetTransform().CloneVT(),
+		CreatedAt: o.GetTimestamp(),
+		LivePose:  o.GetLivePose().CloneVT(),
+		LivePoses: extraLive,
+	}
 	if err := createTypedObject(ctx, ws, o.GetFrameKey(), frame, SpatialFrameTypeID); err != nil {
 		return false, err
 	}
@@ -197,10 +211,16 @@ func (o *PlaceSpatialFrameOp) ApplyWorldOp(
 		}
 	}
 
-	// Index a live frame under its Flowgraph for the node that moves it.
-	if live := o.GetLivePose(); live.SizeVT() != 0 {
+	// Index a live frame under each Flowgraph whose nodes observe it.
+	indexedFlowgraphs := make(map[string]struct{}, 1+len(extraLive))
+	for _, live := range frame.AllLivePoses() {
+		fg := live.GetFlowgraphKey()
+		if _, seen := indexedFlowgraphs[fg]; seen {
+			continue
+		}
+		indexedFlowgraphs[fg] = struct{}{}
 		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(
-			o.GetFrameKey(), PredSpatialLive.String(), live.GetFlowgraphKey(), "",
+			o.GetFrameKey(), PredSpatialLive.String(), fg, "",
 		)); err != nil {
 			return true, err
 		}

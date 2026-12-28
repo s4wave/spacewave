@@ -112,4 +112,74 @@ describe('LivePoses', () => {
     expect(poses.state(live, 'b')).toBe('stale')
     expect(poses.state(live, 'a')).toBe('live')
   })
+
+  it('keeps competing source observations and separate linked estimates without overwriting', () => {
+    const poses = new LivePoses(() => 1500)
+    poses.dispatch(key, opened)
+    const data = Poses.toBinary({
+      poses: [
+        {
+          frameKey: 'frame/rover',
+          source: 'tracker/camera',
+          transform: { position: { x: 3.6, y: 0, z: 0 }, scale: 1 },
+          capturedAt: new Date(1000),
+          confidence: 0.9,
+          calibrationRev: 'cal-1',
+        },
+        {
+          frameKey: 'frame/rover',
+          source: 'tracker/odom',
+          transform: { position: { x: 4.2, y: 0.8, z: 0 }, scale: 1 },
+          capturedAt: new Date(1200),
+        },
+      ],
+      estimates: [
+        {
+          frameKey: 'frame/rover',
+          source: 'estimate/fused',
+          transform: { position: { x: 3.8, y: 0.2, z: 0 }, scale: 1 },
+          capturedAt: new Date(1200),
+          confidence: 0.85,
+          rule: 'confidence-weighted',
+          flowgraphKey: 'flowgraph/lab',
+          nodeId: 'fuse-1',
+          inputs: [
+            {
+              frameKey: 'frame/rover',
+              source: 'tracker/camera',
+              capturedAt: new Date(1000),
+              calibrationRev: 'cal-1',
+            },
+            {
+              frameKey: 'frame/rover',
+              source: 'tracker/odom',
+              capturedAt: new Date(1200),
+            },
+          ],
+        },
+      ],
+    })
+    poses.dispatch(key, {
+      kind: 'watch',
+      event: {
+        state: { case: 'unit', value: { frame: { keyframe: true, data } } },
+      },
+    })
+
+    const obs = poses.observations('frame/rover')
+    expect(obs).toHaveLength(2)
+    expect(obs[0]?.source).toBe('tracker/camera')
+    expect(obs[0]?.transform.position?.x).toBe(3.6)
+    expect(obs[0]?.confidence).toBe(0.9)
+    expect(obs[0]?.calibrationRev).toBe('cal-1')
+    expect(obs[1]?.source).toBe('tracker/odom')
+    expect(obs[1]?.transform.position?.x).toBe(4.2)
+    expect(obs[1]?.confidence).toBeUndefined()
+    expect(obs[1]?.calibrationRev).toBe('')
+
+    const ests = poses.estimates('frame/rover')
+    expect(ests).toHaveLength(1)
+    expect(ests[0]?.source).toBe('estimate/fused')
+    expect(ests[0]?.inputs).toHaveLength(2)
+  })
 })

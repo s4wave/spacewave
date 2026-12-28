@@ -27,6 +27,46 @@ func (l *LivePose) Validate() error {
 	return nil
 }
 
+// AllLivePoses returns the deduplicated live pose feeds attached to f,
+// starting with the primary LivePose followed by LivePoses.
+func (f *SpatialFrame) AllLivePoses() []*LivePose {
+	return collectLivePoses(f.GetLivePose(), f.GetLivePoses())
+}
+
+// collectLivePoses combines a primary LivePose with additional LivePoses,
+// omitting empty entries and duplicate (flowgraph, node, port) feeds.
+func collectLivePoses(primary *LivePose, extra []*LivePose) []*LivePose {
+	// Track seen feed identities so duplicates are omitted in stable order.
+	type feedKey struct {
+		flowgraph string
+		node      string
+		port      string
+	}
+	seen := make(map[feedKey]struct{}, 1+len(extra))
+	out := make([]*LivePose, 0, 1+len(extra))
+
+	// Append the primary feed first, followed by each distinct additional feed.
+	add := func(live *LivePose) {
+		// Skip unset feeds and feeds already recorded.
+		if live.SizeVT() == 0 {
+			return
+		}
+		k := feedKey{flowgraph: live.GetFlowgraphKey(), node: live.GetNodeId(), port: live.GetPort()}
+		if _, dup := seen[k]; dup {
+			return
+		}
+
+		// Record the distinct feed in order.
+		seen[k] = struct{}{}
+		out = append(out, live)
+	}
+	add(primary)
+	for _, live := range extra {
+		add(live)
+	}
+	return out
+}
+
 // ReadSpatialFrame reads the SpatialFrame at key, refusing a missing object.
 func ReadSpatialFrame(ctx context.Context, ws world.WorldState, key string) (*SpatialFrame, error) {
 	frame, err := readObjectBlock[SpatialFrame](ctx, ws, key)
@@ -82,7 +122,7 @@ func ResolveFrame(ctx context.Context, ws world.WorldState, key string) (*Resolv
 			return nil, err
 		}
 		out.ToRoot = frame.GetTransform().Compose(out.ToRoot)
-		out.Live = out.Live || frame.GetLivePose().SizeVT() != 0
+		out.Live = out.Live || len(frame.AllLivePoses()) != 0
 
 		// Stop at the frame with no parent.
 		parent, found, err := world.LookupGraphObjectKey(ctx, ws, key, PredSpatialParent.String())
