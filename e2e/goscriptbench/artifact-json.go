@@ -10,14 +10,23 @@ import (
 )
 
 type artifactManifest struct {
-	SchemaVersion           int
-	ResultFile              string
-	ResultSHA256            string
-	DiagnosticFile          string
-	DiagnosticSHA256        string
-	RuntimeTraceFile        string
-	RuntimeTraceSHA256      string
-	BrowserCPUProfileFile   string
+	// SchemaVersion identifies the artifact manifest JSON format version.
+	SchemaVersion int
+	// ResultFile names the serialized benchmark result file.
+	ResultFile string
+	// ResultSHA256 holds the SHA-256 hex digest of ResultFile.
+	ResultSHA256 string
+	// DiagnosticFile names the captured diagnostic JSON file.
+	DiagnosticFile string
+	// DiagnosticSHA256 holds the SHA-256 hex digest of DiagnosticFile.
+	DiagnosticSHA256 string
+	// RuntimeTraceFile names the Go or runtime trace file.
+	RuntimeTraceFile string
+	// RuntimeTraceSHA256 holds the SHA-256 hex digest of RuntimeTraceFile.
+	RuntimeTraceSHA256 string
+	// BrowserCPUProfileFile names the browser CPU profile file.
+	BrowserCPUProfileFile string
+	// BrowserCPUProfileSHA256 holds the SHA-256 hex digest of BrowserCPUProfileFile.
 	BrowserCPUProfileSHA256 string
 }
 

@@ -17,6 +17,7 @@ import (
 // then triggers a heap snapshot, collects all chunks, and writes
 // them to outPath. Returns the written file path.
 func CaptureHeapSnapshot(ctx playwright.BrowserContext, page playwright.Page, outPath string) (string, error) {
+	// Open a CDP session and detach it when snapshot capture finishes.
 	session, err := ctx.NewCDPSession(page)
 	if err != nil {
 		return "", errors.Wrap(err, "new CDP session")
@@ -32,7 +33,9 @@ func CaptureHeapSnapshot(ctx playwright.BrowserContext, page playwright.Page, ou
 	var mu sync.Mutex
 	var chunks []string
 
+	// Append incoming snapshot chunk strings while holding mu.
 	handler := func(params any) {
+		// Ignore events without a string chunk payload.
 		m, ok := params.(map[string]any)
 		if !ok {
 			return
@@ -55,6 +58,7 @@ func CaptureHeapSnapshot(ctx playwright.BrowserContext, page playwright.Page, ou
 		return "", errors.Wrap(err, "take heap snapshot")
 	}
 
+	// Stop collecting chunks after the snapshot finishes.
 	session.RemoveListener("HeapProfiler.addHeapSnapshotChunk", handler)
 
 	// Write concatenated chunks to file.
@@ -62,6 +66,7 @@ func CaptureHeapSnapshot(ctx playwright.BrowserContext, page playwright.Page, ou
 		return "", errors.Wrap(err, "create snapshot dir")
 	}
 
+	// Concatenate collected snapshot chunks into one buffer.
 	var sb strings.Builder
 	mu.Lock()
 	for _, c := range chunks {
@@ -69,6 +74,7 @@ func CaptureHeapSnapshot(ctx playwright.BrowserContext, page playwright.Page, ou
 	}
 	mu.Unlock()
 
+	// Write the assembled heap snapshot to outPath.
 	if err := os.WriteFile(outPath, []byte(sb.String()), 0o644); err != nil {
 		return "", errors.Wrap(err, "write snapshot")
 	}

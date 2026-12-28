@@ -86,5 +86,9 @@ func prepare(destination string) error {
 	if err := os.WriteFile(filepath.Join(out, "package.json"), []byte(`{"name":"shared-daemon-fixture","version":"0.0.1","main":"index.mjs"}`), 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "index.html"), []byte(`<!doctype html><html><head><meta charset="utf-8"><title>Shared daemon fixture</title></head><body><pre id="identity">Connecting</pre><script type="module" src="./renderer.mjs"></script></body></html>`), 0o644)
+	indexHTML := `<!doctype html><html><head><meta charset="utf-8">` +
+		`<title>Shared daemon fixture</title></head>` +
+		`<body><pre id="identity">Connecting</pre>` +
+		`<script type="module" src="./renderer.mjs"></script></body></html>`
+	return os.WriteFile(filepath.Join(out, "index.html"), []byte(indexHTML), 0o644)
 }

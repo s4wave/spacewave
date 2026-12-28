@@ -3,7 +3,6 @@ package scenario
 import (
 	"context"
 	"path"
-	"slices"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/e2e/runtime"
@@ -139,6 +138,10 @@ func matchesSelection(s Scenario, opts RunOptions) bool {
 	if len(opts.Tags) > 0 && selected(s, opts.Tags) {
 		return true
 	}
+	tagSet := make(map[string]struct{}, len(s.Tags))
+	for _, tag := range s.Tags {
+		tagSet[tag] = struct{}{}
+	}
 	for _, pat := range opts.Patterns {
 		if pat == s.Name {
 			return true
@@ -146,7 +149,7 @@ func matchesSelection(s Scenario, opts RunOptions) bool {
 		if ok, err := path.Match(pat, s.Name); err == nil && ok {
 			return true
 		}
-		if slices.Contains(s.Tags, pat) {
+		if _, ok := tagSet[pat]; ok {
 			return true
 		}
 	}

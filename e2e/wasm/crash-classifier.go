@@ -9,11 +9,16 @@ const exitedGoProgramMessage = "Go program has already exited"
 // CrashReport classifies browser and worker messages captured during a WASM
 // E2E scenario.
 type CrashReport struct {
+	// GoFatalStackTrace holds captured Go fatal stack trace lines.
 	GoFatalStackTrace []string
-	PageErrors        []string
-	RuntimeErrors     []string
-	WorkerErrors      []string
-	ExitedGoCount     int
+	// PageErrors holds captured uncaught page error messages.
+	PageErrors []string
+	// RuntimeErrors holds captured runtime error messages.
+	RuntimeErrors []string
+	// WorkerErrors holds captured worker error messages.
+	WorkerErrors []string
+	// ExitedGoCount counts messages reporting that the Go program exited.
+	ExitedGoCount int
 }
 
 // AddMessage records one browser or worker diagnostic line.

@@ -19,13 +19,20 @@ const (
 
 // EngineCapability records why an engine cannot enter the benchmark workload.
 type EngineCapability struct {
+	// SchemaVersion identifies the engine capability JSON format version.
 	SchemaVersion int
-	RunID         string
-	Engine        string
+	// RunID identifies the benchmark run that produced this record.
+	RunID string
+	// Engine names the browser or runtime engine.
+	Engine string
+	// EngineVersion identifies the engine version string.
 	EngineVersion string
-	Capability    string
-	Status        string
-	Reason        string
+	// Capability names the tested runtime capability.
+	Capability string
+	// Status reports whether the capability is supported or unsupported.
+	Status string
+	// Reason explains why the capability could not enter the workload.
+	Reason string
 }
 
 // Validate checks that an unsupported capability record is complete.

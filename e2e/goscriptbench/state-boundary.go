@@ -3,8 +3,6 @@
 package goscriptbench
 
 import (
-	"slices"
-
 	"github.com/pkg/errors"
 )
 
@@ -18,27 +16,32 @@ type StateBoundary struct {
 
 // Validate checks that every state declaration is present and unambiguous.
 func (s StateBoundary) Validate() error {
+	// Require non-empty retained and recreated state declarations.
 	if len(s.Retained) == 0 || len(s.Recreated) == 0 {
 		return errors.New("retained and recreated state declarations are required")
 	}
-	for idx, name := range s.Retained {
+	retained := make(map[string]struct{}, len(s.Retained))
+	for _, name := range s.Retained {
 		if name == "" {
 			return errors.New("retained state contains an empty declaration")
 		}
-		if slices.Contains(s.Retained[:idx], name) {
+		if _, dup := retained[name]; dup {
 			return errors.Errorf("retained state declaration %q is duplicated", name)
 		}
+		retained[name] = struct{}{}
 	}
-	for idx, name := range s.Recreated {
+	recreated := make(map[string]struct{}, len(s.Recreated))
+	for _, name := range s.Recreated {
 		if name == "" {
 			return errors.New("recreated state contains an empty declaration")
 		}
-		if slices.Contains(s.Recreated[:idx], name) {
+		if _, dup := recreated[name]; dup {
 			return errors.Errorf("recreated state declaration %q is duplicated", name)
 		}
-		if slices.Contains(s.Retained, name) {
+		if _, overlap := retained[name]; overlap {
 			return errors.Errorf("state declaration %q is both retained and recreated", name)
 		}
+		recreated[name] = struct{}{}
 	}
 	return nil
 }

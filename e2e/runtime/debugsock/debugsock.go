@@ -27,15 +27,8 @@ const defaultTimeout = 30 * time.Second
 // EvalClient is the minimal EvalJS subset of SRPCDebugBridgeServiceClient
 // required by Adapter, allowing both live sockets and in-process test stubs.
 type EvalClient interface {
+	// EvalJS evaluates JavaScript in the connected browser tab.
 	EvalJS(ctx context.Context, req *s4wave_debug.EvalJSRequest) (*s4wave_debug.EvalJSResponse, error)
-}
-
-// Options configures a debugsock Runtime adapter.
-type Options struct {
-	// Timeout bounds individual DOM/readiness waits (defaults to 30s).
-	Timeout time.Duration
-	// ReloadReconnect optionally reconnects the EvalClient after ReloadPage.
-	ReloadReconnect func(ctx context.Context) (EvalClient, error)
 }
 
 // Adapter drives e2e scenarios against a live browser tab via spacewave-debug.sock.
@@ -529,18 +522,6 @@ func (a *Adapter) ReloadPage() error {
 // RestartWorkerHost is unsupported over the live tab debug socket.
 func (a *Adapter) RestartWorkerHost() error {
 	return runtime.Unsupported("restart worker host", "debugsock cannot restart the host worker process")
-}
-
-// FailureArtifact holds structured diagnostics captured when a scenario fails.
-type FailureArtifact struct {
-	Scenario    string `json:"scenario"`
-	Runtime     string `json:"runtime"`
-	Error       string `json:"error"`
-	CapturedAt  string `json:"capturedAt"`
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	ReadyState  string `json:"readyState"`
-	TextExcerpt string `json:"textExcerpt"`
 }
 
 // CaptureFailureArtifacts snapshots the failing page state (failure.json and

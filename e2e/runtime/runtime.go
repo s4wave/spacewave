@@ -37,8 +37,11 @@ const (
 
 // File is an in-memory upload fixture supplied through the user-action API.
 type File struct {
-	Name     string
+	// Name holds the uploaded filename.
+	Name string
+	// MIMEType holds the file MIME type.
 	MIMEType string
+	// Contents holds the raw file bytes.
 	Contents []byte
 }
 
@@ -87,21 +90,6 @@ type Runtime interface {
 	ReloadPage() error
 	// RestartWorkerHost restarts the runtime worker host when supported.
 	RestartWorkerHost() error
-}
-
-// SkipError records an adapter capability or environment limitation that
-// should produce a SKIP row rather than a failed scenario.
-type SkipError struct {
-	Control string
-	Reason  string
-}
-
-// Error returns the skip reason, prefixed by the unavailable control.
-func (e *SkipError) Error() string {
-	if e.Control == "" {
-		return e.Reason
-	}
-	return e.Control + ": " + e.Reason
 }
 
 // Unsupported returns a skip error for an unavailable runtime control.

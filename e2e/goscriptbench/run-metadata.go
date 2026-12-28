@@ -98,13 +98,19 @@ func validateUnavailableFields(fields []string) error {
 	}
 
 	// Require each field to be a known, non-duplicated sample field.
-	for idx, field := range fields {
-		if !slices.Contains(optionalSampleFields, field) {
+	known := make(map[string]struct{}, len(optionalSampleFields))
+	for _, field := range optionalSampleFields {
+		known[field] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(fields))
+	for _, field := range fields {
+		if _, ok := known[field]; !ok {
 			return errors.Errorf("unavailable sample field %q is unknown", field)
 		}
-		if slices.Contains(fields[:idx], field) {
+		if _, dup := seen[field]; dup {
 			return errors.Errorf("unavailable sample field %q is duplicated", field)
 		}
+		seen[field] = struct{}{}
 	}
 	return nil
 }

@@ -15,8 +15,8 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// CompiledScripts maps base filenames to their served URL paths.
-// e.g. "navigate-hash.ts" -> "/e2e/navigate-hash.mjs"
+// CompiledScripts maps base filenames to their served URL paths,
+// such as "navigate-hash.ts" -> "/e2e/navigate-hash.mjs".
 type CompiledScripts map[string]string
 
 // CompileTestScripts discovers and bundles *.ts files as ESM modules.

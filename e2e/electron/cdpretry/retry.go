@@ -19,6 +19,7 @@ const (
 
 // Page evaluates JavaScript in a renderer page.
 type Page interface {
+	// Evaluate runs a JavaScript expression in the renderer page.
 	Evaluate(expression string, arg ...any) (any, error)
 }
 

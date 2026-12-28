@@ -12,32 +12,19 @@ import (
 // ResourceConnectionTiming records the devtool-to-browser resource connection
 // lifecycle for one TestSession.
 type ResourceConnectionTiming struct {
-	StartedAt   time.Time
+	// StartedAt records when resource connection setup began.
+	StartedAt time.Time
+	// CompletedAt records when resource connection setup finished.
 	CompletedAt time.Time
-	Err         string
+	// Err records the connection setup error message, if any.
+	Err string
 
-	PeerWaits      []PeerWaitTiming
-	Attempts       []ResourceConnectionAttemptTiming
+	// PeerWaits records each wait for a browser peer mount observation.
+	PeerWaits []PeerWaitTiming
+	// Attempts records each Resource SDK connection attempt.
+	Attempts []ResourceConnectionAttemptTiming
+	// StartupReloads counts startup page reloads during connection setup.
 	StartupReloads int
-}
-
-// PeerWaitTiming records one wait for a browser peer mount observation.
-type PeerWaitTiming struct {
-	StartedAt           time.Time
-	CompletedAt         time.Time
-	PeerID              peer.ID
-	ObservationSequence uint64
-	ObservationAge      time.Duration
-	Err                 string
-}
-
-// ResourceConnectionAttemptTiming records one Resource SDK connection attempt
-// against a browser peer.
-type ResourceConnectionAttemptTiming struct {
-	StartedAt   time.Time
-	CompletedAt time.Time
-	PeerID      peer.ID
-	Err         string
 }
 
 // Elapsed returns the total measured resource connection duration.

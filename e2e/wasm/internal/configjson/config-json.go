@@ -12,6 +12,7 @@ import (
 // Marshaler is the protobuf-go-lite JSON marshaler shape used by e2e config
 // messages.
 type Marshaler interface {
+	// MarshalJSON encodes the message as JSON bytes.
 	MarshalJSON() ([]byte, error)
 }
 
@@ -20,6 +21,7 @@ type Marshaler interface {
 // Go map iteration order, so harness-mutated builder config bytes otherwise
 // churn between identical boots and invalidate the startup Manifest cache.
 func MarshalCanonical(m Marshaler) ([]byte, error) {
+	// Marshal and parse the input JSON before emitting sorted keys.
 	data, err := m.MarshalJSON()
 	if err != nil {
 		return nil, err
@@ -61,6 +63,7 @@ func appendCanonicalJSON(dst []byte, value *fastjson.Value) []byte {
 }
 
 func appendCanonicalObject(dst []byte, obj *fastjson.Object) []byte {
+	// Collect and sort object keys before writing each property.
 	dst = append(dst, '{')
 	keys := make([]string, 0, obj.Len())
 	obj.Visit(func(key []byte, _ *fastjson.Value) {

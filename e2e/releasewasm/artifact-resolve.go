@@ -39,10 +39,12 @@ func newReleaseShape(le *logrus.Entry, repoRoot, storeDir string, identity *arti
 	return &releaseShape{le: le, repoRoot: repoRoot, storeDir: storeDir, identity: identity}
 }
 
+// ContentKey returns the release artifact identity digest.
 func (s *releaseShape) ContentKey(context.Context) (string, error) {
 	return s.identity.Digest, nil
 }
 
+// Lookup returns valid published release generations matching the identity.
 func (s *releaseShape) Lookup(ctx context.Context, key string) ([]e2eharness.Generation[releaseArtifact], error) {
 	// Find valid published release generations for the current artifact identity.
 	if err := ctx.Err(); err != nil {
@@ -81,6 +83,7 @@ func (s *releaseShape) Lookup(ctx context.Context, key string) ([]e2eharness.Gen
 	return results, nil
 }
 
+// Build rebuilds and publishes a fresh release artifact generation.
 func (s *releaseShape) Build(ctx context.Context, key string) (e2eharness.Generation[releaseArtifact], error) {
 	// Remove previous prerender and release state before building.
 	if err := os.RemoveAll(filepath.Join(s.repoRoot, prerenderDistRelPath)); err != nil {

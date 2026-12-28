@@ -8,11 +8,16 @@ import (
 
 // Thresholds defines per-type delta thresholds for leak assertions.
 type Thresholds struct {
-	ClientRpc     int
+	// ClientRpc bounds retained ClientRpc object growth.
+	ClientRpc int
+	// ChannelStream bounds retained ChannelStream object growth.
 	ChannelStream int
-	Promise       int
-	Generator     int
-	OnNext        int
+	// Promise bounds retained Promise object growth.
+	Promise int
+	// Generator bounds retained Generator object growth.
+	Generator int
+	// OnNext bounds retained OnNext object growth.
+	OnNext int
 }
 
 // DefaultThresholds returns conservative initial thresholds.
@@ -29,6 +34,7 @@ func DefaultThresholds() Thresholds {
 
 // AssertDeltas fails the test if any delta exceeds its threshold.
 func AssertDeltas(t testing.TB, result *AnalysisResult, thresholds Thresholds) {
+	// Check each tracked object type delta against its threshold.
 	t.Helper()
 	d := result.Deltas
 	check := func(name string, delta, threshold int) {
@@ -44,6 +50,7 @@ func AssertDeltas(t testing.TB, result *AnalysisResult, thresholds Thresholds) {
 	check("Generator", d.Generator, thresholds.Generator)
 	check("OnNext", d.OnNext, thresholds.OnNext)
 
+	// Log retained ClientRPC pairs and baseline-to-final deltas.
 	if len(result.TopRetained) > 0 {
 		t.Log("top retained ClientRPC service/method pairs:")
 		for _, e := range result.TopRetained {

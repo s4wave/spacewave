@@ -12,9 +12,12 @@ import (
 
 // RelayProgress records one direction's cumulative signaling relay traffic.
 type RelayProgress struct {
+	// Direction names the forwarding direction.
 	Direction string
-	Messages  uint64
-	Bytes     uint64
+	// Messages counts forwarded signaling messages.
+	Messages uint64
+	// Bytes counts forwarded signaling payload bytes.
+	Bytes uint64
 }
 
 // RelayCrossConnect forwards signaling messages between two SignalRelay

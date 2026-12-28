@@ -84,9 +84,7 @@ func WriteTraceArtifact(path string, data []byte) error {
 }
 
 // TraceArtifactPath returns a deterministic artifact path beside the test
-// file. The path is derived from the test name and a suffix:
-//
-//	<test-package-dir>/testdata/<TestName>.trace
+// file, derived as <test-package-dir>/testdata/<TestName>.trace.
 func TraceArtifactPath(t testing.TB) string {
 	name := sanitizeTestName(t.Name())
 	return filepath.Join("testdata", name+".trace")

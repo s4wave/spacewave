@@ -22,14 +22,23 @@ const identitySchemaVersion = 1
 // Identity binds a release artifact to every source and build input that can
 // determine its contents.
 type Identity struct {
-	SchemaVersion         int
-	Digest                string
-	Compiler              string
-	Mode                  string
-	SourceDigest          string
-	BuildDigest           string
-	LockfileDigest        string
-	BldrDigest            string
+	// SchemaVersion identifies the identity schema version.
+	SchemaVersion int
+	// Digest holds the combined digest over all identity inputs.
+	Digest string
+	// Compiler names the compiler used for the build.
+	Compiler string
+	// Mode names the build mode.
+	Mode string
+	// SourceDigest holds the digest of tracked and unignored source files.
+	SourceDigest string
+	// BuildDigest holds the digest of BuildInputs.
+	BuildDigest string
+	// LockfileDigest holds the digest of dependency lockfiles.
+	LockfileDigest string
+	// BldrDigest holds the digest of files under bldr/.
+	BldrDigest string
+	// PrerenderInputsDigest holds the digest of files under app/prerender/.
 	PrerenderInputsDigest string
 }
 

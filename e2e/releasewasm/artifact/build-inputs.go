@@ -12,10 +12,14 @@ import (
 // BuildInputs identifies the compiler, mode, tools, and environment that
 // determine release artifact bytes.
 type BuildInputs struct {
-	Compiler    string
-	Mode        string
+	// Compiler names the Go or WASM compiler used for the build.
+	Compiler string
+	// Mode names the build mode.
+	Mode string
+	// Environment records relevant build environment variables.
 	Environment map[string]string
-	Tools       map[string]string
+	// Tools records versions or digests of build tools.
+	Tools map[string]string
 }
 
 func (i *BuildInputs) digest() (string, error) {
