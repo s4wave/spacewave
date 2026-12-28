@@ -89,16 +89,10 @@ func (o *orderedTxOps) ScanPrefixKeysOrdered(ctx context.Context, prefix, from [
 	return o.scanner.ScanPrefixKeysOrdered(ctx, prefix, from, reverse, cb)
 }
 
-// _ is a type assertion
-var _ kvtx_iterator.OrderedOps = (*orderedTxOps)(nil)
-
 // Exists checks if a key exists.
 func (o *kvtxTxOps) Exists(ctx context.Context, key []byte) (bool, error) {
 	return o.m.m.Exists(ctx, key)
 }
-
-// _ is a type assertion
-var _ kvtx.TxOps = (*kvtxTxOps)(nil)
 
 // Commit commits the transaction to storage.
 // Can return an error to indicate tx failure.
@@ -121,4 +115,8 @@ func (o *kvtxTxOps) Discard() {
 }
 
 // _ is a type assertion
-var _ kvtx.Tx = (*kvtxTxOps)(nil)
+var (
+	_ kvtx_iterator.OrderedOps = (*orderedTxOps)(nil)
+	_ kvtx.TxOps               = (*kvtxTxOps)(nil)
+	_ kvtx.Tx                  = (*kvtxTxOps)(nil)
+)

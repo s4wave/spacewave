@@ -272,7 +272,8 @@ func Decode(data []byte) (uint8, []Entry, error) {
 		if unshared > end-off || payloadLen > end-off-unshared {
 			return 0, nil, errors.Wrapf(ErrMalformedPage, "entry %d overruns page", i)
 		}
-		e := Entry{Suffix: uint32(off), Shared: uint32(shared), Unshared: uint32(unshared), Tag: uint32(fields[2])} //nolint:gosec // each field is below MaxPageBytes<<KindBits
+		// Each field is below MaxPageBytes<<KindBits.
+		e := Entry{Suffix: uint32(off), Shared: uint32(shared), Unshared: uint32(unshared), Tag: uint32(fields[2])} //nolint:gosec
 		suffix := data[off : off+unshared]
 		off += unshared + payloadLen
 

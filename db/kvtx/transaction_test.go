@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -354,134 +355,137 @@ func TestRunTransactionRetriesTypedOpenFailure(t *testing.T) {
 // conflicts with every commit still finishes in a few attempts. It keeps a
 // slow attempt's rerun optimistic, keeps every attempt optimistic while
 // BackgroundHoldEnv is "off", refuses a mistyped switch, and holds the
-// writer throughout while OptimisticEnv is "off".
+// writer throughout while OptimisticEnv is "off". It runs in a synctest
+// bubble, so the sleeps and the hold bound read the bubble's clock.
 func TestRunBackgroundTransactionHolds(t *testing.T) {
-	// Run a body whose optimistic commits conflict the first conflicts
-	// times, taking took each, recording each open's mode, on a store whose
-	// reads the hold bounds.
-	runOn := func(bounded bool, conflicts int, took time.Duration) ([]bool, error) {
-		var events []string
-		var modes []bool
-		err := RunBackgroundTransaction(
-			t.Context(),
-			bounded,
-			func(ctx context.Context) (*retryTestTx, error) {
-				modes = append(modes, IsOptimisticContext(ctx))
-				tx := &retryTestTx{id: len(modes), events: &events}
-				if len(modes) <= conflicts && IsOptimisticContext(ctx) {
-					tx.commitErr = ErrConflict
+	synctest.Test(t, func(t *testing.T) {
+		// Run a body whose optimistic commits conflict the first conflicts
+		// times, taking took each, recording each open's mode, on a store whose
+		// reads the hold bounds.
+		runOn := func(bounded bool, conflicts int, took time.Duration) ([]bool, error) {
+			var events []string
+			var modes []bool
+			err := RunBackgroundTransaction(
+				t.Context(),
+				bounded,
+				func(ctx context.Context) (*retryTestTx, error) {
+					modes = append(modes, IsOptimisticContext(ctx))
+					tx := &retryTestTx{id: len(modes), events: &events}
+					if len(modes) <= conflicts && IsOptimisticContext(ctx) {
+						tx.commitErr = ErrConflict
+					}
+					return tx, nil
+				},
+				func(context.Context, *retryTestTx) error {
+					time.Sleep(took)
+					return nil
+				},
+				func(error) bool { return false },
+			)
+			return modes, err
+		}
+		run := func(conflicts int, took time.Duration) ([]bool, error) {
+			return runOn(true, conflicts, took)
+		}
+		want := func(name string, modes []bool, err error, optimistic int, held bool) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			n := optimistic
+			if held {
+				n++
+			}
+			if len(modes) != n {
+				t.Fatalf("%s: opened %d attempts %v, want %d", name, len(modes), modes, n)
+			}
+			for i, o := range modes {
+				if o != (i < optimistic) {
+					t.Fatalf("%s: attempt %d optimistic %v, modes %v", name, i+1, o, modes)
 				}
-				return tx, nil
-			},
-			func(context.Context, *retryTestTx) error {
-				time.Sleep(took)
-				return nil
-			},
-			func(error) bool { return false },
-		)
-		return modes, err
-	}
-	run := func(conflicts int, took time.Duration) ([]bool, error) {
-		return runOn(true, conflicts, took)
-	}
-	want := func(name string, modes []bool, err error, optimistic int, held bool) {
-		t.Helper()
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		n := optimistic
-		if held {
-			n++
-		}
-		if len(modes) != n {
-			t.Fatalf("%s: opened %d attempts %v, want %d", name, len(modes), modes, n)
-		}
-		for i, o := range modes {
-			if o != (i < optimistic) {
-				t.Fatalf("%s: attempt %d optimistic %v, modes %v", name, i+1, o, modes)
 			}
 		}
-	}
 
-	// A body conflicting every time commits in the attempt after the bound,
-	// holding the writer.
-	modes, err := run(8, 0)
-	want("warm", modes, err, backgroundOptimisticAttempts, true)
+		// A body conflicting every time commits in the attempt after the bound,
+		// holding the writer.
+		modes, err := run(8, 0)
+		want("warm", modes, err, backgroundOptimisticAttempts, true)
 
-	// A body well inside the collector's 20 ms slice budget still qualifies,
-	// with room for a loaded host's oversleep below the 25 ms limit.
-	modes, err = run(8, 15*time.Millisecond)
-	want("budget", modes, err, backgroundOptimisticAttempts, true)
+		// A body well inside the collector's 20 ms slice budget still qualifies,
+		// with room for a loaded host's oversleep below the 25 ms limit.
+		modes, err = run(8, 15*time.Millisecond)
+		want("budget", modes, err, backgroundOptimisticAttempts, true)
 
-	// A store whose reads cannot be bounded is never held.
-	modes, err = runOn(false, 8, 0)
-	want("unbounded", modes, err, 9, false)
+		// A store whose reads cannot be bounded is never held.
+		modes, err = runOn(false, 8, 0)
+		want("unbounded", modes, err, 9, false)
 
-	// An attempt past half the 50 ms bound is followed by an optimistic one.
-	modes, err = run(backgroundOptimisticAttempts, 35*time.Millisecond)
-	want("slow", modes, err, backgroundOptimisticAttempts+1, false)
+		// An attempt past half the 50 ms bound is followed by an optimistic one.
+		modes, err = run(backgroundOptimisticAttempts, 35*time.Millisecond)
+		want("slow", modes, err, backgroundOptimisticAttempts+1, false)
 
-	// A held attempt opens its transaction bounding its reads, which a body
-	// reading with another context meets as its reads failing within 100 ms.
-	// Running past the bound, it commits nothing, whether it returns the
-	// failed read or swallows it, and the slow attempt's rerun is
-	// optimistic.
-	for _, swallow := range []bool{false, true} {
-		var events []string
-		var opened []bool
-		var bounds []context.Context
-		var ended time.Duration
-		err = RunBackgroundTransaction(
-			t.Context(),
-			true,
-			func(ctx context.Context) (*retryTestTx, error) {
-				opened, bounds = append(opened, IsOptimisticContext(ctx)), append(bounds, BoundReads(ctx))
-				tx := &retryTestTx{id: len(opened), events: &events}
-				if len(opened) <= backgroundOptimisticAttempts {
-					tx.commitErr = ErrConflict
-				}
-				return tx, nil
-			},
-			func(_ context.Context, tx *retryTestTx) error {
-				bound := bounds[tx.id-1]
-				if opened[tx.id-1] || bound == nil {
-					return nil
-				}
-				start := time.Now()
-				<-bound.Done()
-				ended = time.Since(start)
-				if swallow {
-					return nil
-				}
-				return bound.Err()
-			},
-			func(error) bool { return false },
-		)
-		if err != nil || !slices.Equal(opened, []bool{true, true, true, false, true}) || slices.Contains(events, "commit:4") {
-			t.Fatalf("overrun, swallow %v: opened %v, events %v, err %v, want the held attempt discarded", swallow, opened, events, err)
+		// A held attempt opens its transaction bounding its reads, which a body
+		// reading with another context meets as its reads failing within 100 ms.
+		// Running past the bound, it commits nothing, whether it returns the
+		// failed read or swallows it, and the slow attempt's rerun is
+		// optimistic.
+		for _, swallow := range []bool{false, true} {
+			var events []string
+			var opened []bool
+			var bounds []context.Context
+			var ended time.Duration
+			err = RunBackgroundTransaction(
+				t.Context(),
+				true,
+				func(ctx context.Context) (*retryTestTx, error) {
+					opened, bounds = append(opened, IsOptimisticContext(ctx)), append(bounds, BoundReads(ctx))
+					tx := &retryTestTx{id: len(opened), events: &events}
+					if len(opened) <= backgroundOptimisticAttempts {
+						tx.commitErr = ErrConflict
+					}
+					return tx, nil
+				},
+				func(_ context.Context, tx *retryTestTx) error {
+					bound := bounds[tx.id-1]
+					if opened[tx.id-1] || bound == nil {
+						return nil
+					}
+					start := time.Now()
+					<-bound.Done()
+					ended = time.Since(start)
+					if swallow {
+						return nil
+					}
+					return bound.Err()
+				},
+				func(error) bool { return false },
+			)
+			if err != nil || !slices.Equal(opened, []bool{true, true, true, false, true}) || slices.Contains(events, "commit:4") {
+				t.Fatalf("overrun, swallow %v: opened %v, events %v, err %v, want the held attempt discarded", swallow, opened, events, err)
+			}
+			if bounds[3] == nil || slices.ContainsFunc(slices.Delete(slices.Clone(bounds), 3, 4), func(b context.Context) bool { return b != nil }) {
+				t.Fatalf("overrun, swallow %v: bounds %v, want only the held attempt's reads bounded", swallow, bounds)
+			}
+			if ended > 100*time.Millisecond {
+				t.Fatalf("overrun, swallow %v: the held reads ended after %v, want under 100 ms", swallow, ended)
+			}
 		}
-		if bounds[3] == nil || slices.ContainsFunc(slices.Delete(slices.Clone(bounds), 3, 4), func(b context.Context) bool { return b != nil }) {
-			t.Fatalf("overrun, swallow %v: bounds %v, want only the held attempt's reads bounded", swallow, bounds)
+
+		// With the hold off every attempt is optimistic.
+		t.Setenv(BackgroundHoldEnv, "off")
+		modes, err = run(8, 0)
+		want("hold off", modes, err, 9, false)
+
+		// A mistyped switch fails before any attempt.
+		t.Setenv(BackgroundHoldEnv, "Off")
+		if modes, err = run(0, 0); err == nil || len(modes) != 0 {
+			t.Fatalf("mistyped switch: modes %v, err %v, want a refusal", modes, err)
 		}
-		if ended > 100*time.Millisecond {
-			t.Fatalf("overrun, swallow %v: the held reads ended after %v, want under 100 ms", swallow, ended)
-		}
-	}
 
-	// With the hold off every attempt is optimistic.
-	t.Setenv(BackgroundHoldEnv, "off")
-	modes, err = run(8, 0)
-	want("hold off", modes, err, 9, false)
-
-	// A mistyped switch fails before any attempt.
-	t.Setenv(BackgroundHoldEnv, "Off")
-	if modes, err = run(0, 0); err == nil || len(modes) != 0 {
-		t.Fatalf("mistyped switch: modes %v, err %v, want a refusal", modes, err)
-	}
-
-	// With the mode off the one attempt holds the writer.
-	t.Setenv(BackgroundHoldEnv, "")
-	t.Setenv(OptimisticEnv, "off")
-	modes, err = run(8, 0)
-	want("mode off", modes, err, 0, true)
+		// With the mode off the one attempt holds the writer.
+		t.Setenv(BackgroundHoldEnv, "")
+		t.Setenv(OptimisticEnv, "off")
+		modes, err = run(8, 0)
+		want("mode off", modes, err, 0, true)
+	})
 }

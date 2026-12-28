@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/errors"
 	kvtx_kvtest "github.com/s4wave/spacewave/db/kvtx/kvtest"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	world_parent "github.com/s4wave/spacewave/db/world/parent"
 )
 
 // Seeded graph shape of the scaling test: each object links to one of a few
@@ -43,7 +44,7 @@ func scaleHub(i int) quad.Value    { return quad.IRI("type/" + strconv.Itoa(i%sc
 
 var (
 	scaleTypePred   = quad.IRI("type")
-	scaleParentPred = quad.IRI("parent")
+	scaleParentPred = world_parent.ParentPred
 	scaleList       = quad.IRI("list")
 	scaleMemberPred = quad.IRI("member")
 )

@@ -345,6 +345,7 @@ func (p *Page) SharesDecodedBlock() {}
 // embedded child page. A child page is placed by SetAsSubBlock, never
 // created by a follow, so its constructor returns only the existing page.
 func (p *Page) GetSubBlockCtor(id uint32) block.SubBlockCtor {
+	// Return the reader that hands out an embedded child page as it stands.
 	if index, ok := entryIndexFromChildPageID(id); ok {
 		if index >= len(p.Entries) || p.Entries[index] == nil {
 			return nil
@@ -352,6 +353,9 @@ func (p *Page) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 		ent := p.Entries[index]
 		return func(bool) block.SubBlock { return ent.ChildPage }
 	}
+
+	// Otherwise hand out the inline value at the entry the id names, creating
+	// its Blob only when the caller creates one.
 	index, ok := entryIndexFromValueRefID(id)
 	if !ok || index >= len(p.Entries) || p.Entries[index] == nil {
 		return nil
@@ -370,12 +374,15 @@ func (p *Page) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 // ApplySubBlock applies an inline value or embedded child page update to its
 // page entry.
 func (p *Page) ApplySubBlock(id uint32, next block.SubBlock) error {
+	// Apply an embedded child page update to the entry the id names.
 	if index, ok := entryIndexFromChildPageID(id); ok {
 		if index >= len(p.Entries) || p.Entries[index] == nil {
 			return ErrUnexpectedEntryMetadata
 		}
 		return block.ApplySubBlock(&p.Entries[index].ChildPage, next)
 	}
+
+	// Apply an inline value update, refusing a block that is not a Blob.
 	index, ok := entryIndexFromValueRefID(id)
 	if !ok || index >= len(p.Entries) || p.Entries[index] == nil {
 		return ErrUnexpectedEntryMetadata

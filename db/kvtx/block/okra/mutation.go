@@ -36,14 +36,19 @@ type okraBuiltPage struct {
 
 // newLevelValueNode snapshots the public builder input at the ownership boundary.
 func newLevelValueNode(next BuildEntry) (okraLevelNode, error) {
+	// Hash the leaf entry the builder input describes.
 	leafHash, err := hashBuildEntry(next)
 	if err != nil {
 		return okraLevelNode{}, err
 	}
+
+	// Keep an inline value in its oneof field when the entry carries one.
 	var valueBlobPresence isEntry_ValueBlobPresence
 	if next.ValueBlob != nil {
 		valueBlobPresence = &Entry_ValueBlob{ValueBlob: next.ValueBlob.CloneVT()}
 	}
+
+	// Build the level node around the hashed entry.
 	return okraLevelNode{
 		entry: &Entry{
 			Key:               slices.Clone(next.Key),

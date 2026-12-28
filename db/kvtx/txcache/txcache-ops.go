@@ -39,9 +39,6 @@ func (s *opsSorter) Swap(i, j int) {
 	s.opsKeys[i] = kj
 }
 
-// _ is a type assertion
-var _ sort.Interface = (*opsSorter)(nil)
-
 // BuildOps returns a sorted set of operations.
 func (t *TXCache) BuildOps(ctx context.Context, sorted bool) ([]Op, error) {
 	// Reserve operation storage and optional keys for sorting the transaction changes.
@@ -88,3 +85,6 @@ func (t *TXCache) BuildOps(ctx context.Context, sorted bool) ([]Op, error) {
 	}
 	return opsSet, nil
 }
+
+// _ is a type assertion
+var _ sort.Interface = (*opsSorter)(nil)

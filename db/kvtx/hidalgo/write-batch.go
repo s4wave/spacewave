@@ -202,7 +202,6 @@ func (t *bufferedTx) flush(ctx context.Context) error {
 
 // Scan flushes pending writes, then lends the underlying transaction's
 // iterator so it sees all preceding writes.
-
 func (t *bufferedTx) Scan(ctx context.Context, opts ...kv.IteratorOption) kv.Iterator {
 	// Flush before lending the iterator so it sees all preceding writes,
 	// without adding a second merged-iterator/snapshot implementation.
@@ -236,11 +235,22 @@ func (t *bufferedTx) Close() error {
 // the flush error that prevented the scan from starting.
 type batchErrorIterator struct{ err error }
 
+// Next reports that the iterator has no entry to yield.
 func (i *batchErrorIterator) Next(context.Context) bool { return false }
-func (i *batchErrorIterator) Err() error                { return i.err }
-func (i *batchErrorIterator) Key() kv.Key               { return nil }
-func (i *batchErrorIterator) Val() kv.Value             { return nil }
-func (i *batchErrorIterator) Reset()                    {}
-func (i *batchErrorIterator) Close() error              { return nil }
+
+// Err returns the flush error that prevented the scan from starting.
+func (i *batchErrorIterator) Err() error { return i.err }
+
+// Key returns nil, since the iterator yields no entry.
+func (i *batchErrorIterator) Key() kv.Key { return nil }
+
+// Val returns nil, since the iterator yields no entry.
+func (i *batchErrorIterator) Val() kv.Value { return nil }
+
+// Reset changes nothing, since the iterator holds no cursor.
+func (i *batchErrorIterator) Reset() {}
+
+// Close releases nothing, since the iterator holds no resource.
+func (i *batchErrorIterator) Close() error { return nil }
 
 var _ kv.Tx = (*bufferedTx)(nil)

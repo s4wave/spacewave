@@ -122,6 +122,8 @@ type faultTx struct {
 	attempt int
 }
 
+// Commit injects the selected fault boundary once, then delegates a clean
+// commit to the wrapped transaction.
 func (t *faultTx) Commit(ctx context.Context) error {
 	if t.inject(FaultBeforeCommit) {
 		return kvtx.ErrInvalidSnapshot
@@ -133,6 +135,8 @@ func (t *faultTx) Commit(ctx context.Context) error {
 	return err
 }
 
+// Discard records the attempt's discard, then delegates it to the wrapped
+// transaction.
 func (t *faultTx) Discard() {
 	t.recordDiscard(t.attempt)
 	t.Tx.Discard()

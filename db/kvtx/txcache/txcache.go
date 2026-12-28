@@ -26,9 +26,6 @@ type TXCache struct {
 }
 
 // cacheItem represents an item in the cache.
-//
-// NewTXCache implements the transaction cache in-memory.
-// if sortScan is set, ScanPrefix results will be sorted (costs memory).
 type cacheItem struct {
 	key []byte
 	val []byte
@@ -52,6 +49,8 @@ func (c *cacheItem) Less(than *cacheItem) bool {
 	return cacheItemLess(c, than)
 }
 
+// NewTXCache implements the transaction cache in-memory.
+// if sortScan is set, ScanPrefix results will be sorted (costs memory).
 func NewTXCache(underlying kvtx.TxOps, sortScan bool) *TXCache {
 	return &TXCache{
 		underlying: underlying,

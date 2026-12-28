@@ -13,6 +13,7 @@ import (
 
 	"github.com/s4wave/spacewave/db/block"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
+	world_parent "github.com/s4wave/spacewave/db/world/parent"
 )
 
 // testStore counts the blocks a tree reads from and writes to a mock store.
@@ -253,7 +254,7 @@ func graphKeys(n int, seed uint64) [][]byte {
 	rng := rand.New(rand.NewPCG(seed, 0x5eed))
 	seen := make(map[string]struct{}, n)
 	keys := make([][]byte, 0, n)
-	predicates := []string{"<parent>", "<type>", "<owner>", "<member-of>", "<depends-on>", "<session>"}
+	predicates := []string{world_parent.ParentPred.String(), "<type>", "<owner>", "<member-of>", "<depends-on>", "<session>"}
 	for len(keys) < n {
 		subject := fmt.Sprintf("objects/%016x%010x", rng.Uint64(), rng.Uint64()&0xffffffffff)
 		var key string
