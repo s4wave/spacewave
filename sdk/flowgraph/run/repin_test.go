@@ -221,7 +221,10 @@ func TestRepinStandingRunRunsNewGraph(t *testing.T) {
 	}
 	t.Cleanup(ref.Release)
 	e.deliverStanding("", "c1", event("e1", ""))
-	e.waitFor("first event", func() bool { return e.readStanding().GetVisits()["a"].GetCount() == 1 })
+
+	// Let the first event settle. A visit counts when its Step starts, so an
+	// edit made while a still runs would send the first event to b as well.
+	e.waitVisits(1)
 
 	// Add b after a and repin the running run.
 	e.editGraph(&s4wave_flowgraph.UpdateFlowgraphRequest{
@@ -234,9 +237,9 @@ func TestRepinStandingRunRunsNewGraph(t *testing.T) {
 
 	// The next event crosses both Steps, and the cursor carried over.
 	e.deliverStanding("c1", "c2", event("e2", ""))
-	run := e.waitStanding(2)
-	if run.GetVisits()["b"].GetCount() == 0 {
-		t.Fatalf("b visits = %d, want the new Step to run", run.GetVisits()["b"].GetCount())
+	run := e.waitVisits(2)
+	if count := run.GetVisits()["b"].GetCount(); count != 1 {
+		t.Fatalf("b visits = %d, want only the event after the edit", count)
 	}
 }
 
@@ -259,7 +262,9 @@ func TestResumeStandingRunAppliesEdit(t *testing.T) {
 	}
 	t.Cleanup(ref.Release)
 	e.deliverStanding("", "c1", event("e1", ""))
-	e.waitFor("first event", func() bool { return e.readStanding().GetVisits()["a"].GetCount() == 1 })
+
+	// Let the first event settle, so only the next one can reach b.
+	e.waitVisits(1)
 
 	// Add b after a and resume the run, which is not paused.
 	edited := e.editGraph(&s4wave_flowgraph.UpdateFlowgraphRequest{
@@ -274,7 +279,10 @@ func TestResumeStandingRunAppliesEdit(t *testing.T) {
 
 	// The next event crosses both Steps.
 	e.deliverStanding("c1", "c2", event("e2", ""))
-	e.waitFor("the added Step", func() bool { return e.readStanding().GetVisits()["b"].GetCount() == 1 })
+	run = e.waitVisits(2)
+	if count := run.GetVisits()["b"].GetCount(); count != 1 {
+		t.Fatalf("b visits = %d, want only the event after the edit", count)
+	}
 }
 
 // TestRepinStandingRunInFlightActivations repins while the run holds
