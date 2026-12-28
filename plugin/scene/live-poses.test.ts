@@ -182,4 +182,38 @@ describe('LivePoses', () => {
     expect(ests[0]?.source).toBe('estimate/fused')
     expect(ests[0]?.inputs).toHaveLength(2)
   })
+
+  it('preserves last known position and honest viewer-clock age when a feed stops', () => {
+    let clock = 5000
+    const poses = new LivePoses(() => clock)
+    poses.dispatch(key, online)
+    poses.dispatch(key, opened)
+    poses.dispatch(key, unit(true, 1000, { 'frame/arm': 2.5 }))
+    expect(poses.observationStopped('frame/arm', '')).toBe(false)
+
+    // Stopping 200 ms later immediately marks the feed ended/stopped while
+    // keeping its last known position and advancing its age.
+    clock += 200
+    poses.dispatch(key, ended)
+    expect(poses.observationStopped('frame/arm', '')).toBe(true)
+    const snap1 = poses.snapshot(live, 'frame/arm')
+    expect(snap1.state).toBe('ended')
+    expect(snap1.transform?.position?.x).toBe(2.5)
+    expect(snap1.ageMs).toBe(200)
+    expect(poses.effectiveNowMs()).toBe(1200)
+
+    // Further elapsed time advances the stopped feed's age honestly.
+    clock += 3800
+    const snap2 = poses.snapshot(live, 'frame/arm')
+    expect(snap2.state).toBe('ended')
+    expect(snap2.ageMs).toBe(4000)
+    expect(poses.effectiveNowMs()).toBe(5000)
+
+    // Offline also keeps the last position and honest age.
+    poses.dispatch(key, offline)
+    const snap3 = poses.snapshot(live, 'frame/arm')
+    expect(snap3.state).toBe('offline')
+    expect(snap3.transform?.position?.x).toBe(2.5)
+    expect(snap3.ageMs).toBe(4000)
+  })
 })

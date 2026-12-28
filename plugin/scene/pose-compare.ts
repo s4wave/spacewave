@@ -27,6 +27,7 @@ export interface ObservationSample {
   confidence?: number
   calibrationRev: string
   gapped?: boolean
+  stopped?: boolean
 }
 
 // EstimateSample is one separate estimate supplied to comparePosesAt.
@@ -40,6 +41,7 @@ export interface EstimateSample {
   flowgraphKey: string
   nodeId: string
   gapped?: boolean
+  stopped?: boolean
 }
 
 // comparePosesAt builds a PoseComparison for frameKey at pinnedAtMs from raw
@@ -64,7 +66,9 @@ export function comparePosesAt(
       const ageMs = obs.transform ? pinnedAtMs - obs.observedAt : 0
       const status = !obs.transform
         ? ObservationStatus.ABSENT
-        : obs.gapped || (staleAfterMs > 0 && ageMs > staleAfterMs)
+        : obs.stopped ||
+            obs.gapped ||
+            (staleAfterMs > 0 && ageMs > staleAfterMs)
           ? ObservationStatus.STALE
           : ObservationStatus.OBSERVED
       return {
@@ -92,7 +96,9 @@ export function comparePosesAt(
       const ageMs = est.transform ? pinnedAtMs - est.observedAt : 0
       const status = !est.transform
         ? ObservationStatus.ABSENT
-        : est.gapped || (staleAfterMs > 0 && ageMs > staleAfterMs)
+        : est.stopped ||
+            est.gapped ||
+            (staleAfterMs > 0 && ageMs > staleAfterMs)
           ? ObservationStatus.STALE
           : ObservationStatus.OBSERVED
       return {

@@ -66,3 +66,39 @@ export const MakeSplatOp: MessageType<MakeSplatOp> =
       [7, 'train_steps', 13],
     ],
   )
+
+/**
+ * GenerateScanConfig runs one native capture-to-scan Flowgraph Step: it reads
+ * an ASCII PLY point or Gaussian splat capture from the input UnixFS directory
+ * and writes a loadable 3D Tiles Gaussian splat scan (tileset.json and
+ * tiles/0.glb using KHR_gaussian_splatting) to its output UnixFS directory.
+ *
+ * @generated from message s4wave.scene.capture.GenerateScanConfig
+ */
+export interface GenerateScanConfig {
+  /**
+   * InputName names the Forge input holding the capture UnixFS directory.
+   * Empty defaults to "capture".
+   */
+  inputName?: string
+  /**
+   * SourcePath is the slash-separated path of the PLY capture file inside the
+   * input directory. Empty defaults to "capture.ply".
+   */
+  sourcePath?: string
+  /**
+   * OutputName names the Forge EXEC output holding the generated scan
+   * directory. Empty defaults to "scene".
+   */
+  outputName?: string
+}
+
+export const GenerateScanConfig: MessageType<GenerateScanConfig> =
+  /* @__PURE__ */ createMessageType<GenerateScanConfig>(
+    's4wave.scene.capture.GenerateScanConfig',
+    () => [
+      [1, 'input_name', 9],
+      [2, 'source_path', 9],
+      [3, 'output_name', 9],
+    ],
+  )

@@ -11,6 +11,7 @@ import (
 	forge_skiffos_update "github.com/s4wave/spacewave/forge/lib/skiffos/update"
 	forge_util "github.com/s4wave/spacewave/forge/lib/util"
 	forge_v86 "github.com/s4wave/spacewave/forge/lib/v86"
+	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 )
 
 // AddFactories adds factories to an existing static resolver.
@@ -20,6 +21,7 @@ func AddFactories(b bus.Bus, sr *static.Resolver) {
 	forge_git.AddFactories(b, sr)
 	forge_util.AddFactories(b, sr)
 	forge_v86.AddFactories(b, sr)
+	s4wave_scene_capture.AddFactories(b, sr)
 
 	// Register the SkiffOS and Spacewave OS build controllers. The Spacewave
 	// OS image controllers read and write native volumes, so only native

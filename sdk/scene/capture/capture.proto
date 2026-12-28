@@ -36,3 +36,19 @@ message MakeSplatOp {
   // DefaultTrainSteps.
   uint32 train_steps = 7;
 }
+
+// GenerateScanConfig runs one native capture-to-scan Flowgraph Step: it reads
+// an ASCII PLY point or Gaussian splat capture from the input UnixFS directory
+// and writes a loadable 3D Tiles Gaussian splat scan (tileset.json and
+// tiles/0.glb using KHR_gaussian_splatting) to its output UnixFS directory.
+message GenerateScanConfig {
+  // InputName names the Forge input holding the capture UnixFS directory.
+  // Empty defaults to "capture".
+  string input_name = 1;
+  // SourcePath is the slash-separated path of the PLY capture file inside the
+  // input directory. Empty defaults to "capture.ply".
+  string source_path = 2;
+  // OutputName names the Forge EXEC output holding the generated scan
+  // directory. Empty defaults to "scene".
+  string output_name = 3;
+}

@@ -41,20 +41,20 @@ import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
 import type { PoseComparison } from '@s4wave/sdk/scene/posetrack/posetrack.pb.js'
 
-import {
-  composeFrames,
-  framePlaceKey,
-  type LiveTransform,
-  type PlacedFrame,
-  type PlacedObject,
-} from './frame-tree.js'
-import { allLivePoses, type FrameView, type LivePoses } from './live-poses.js'
-import { buildComparisonMarkers, comparePosesAt } from './pose-compare.js'
+import { framePlaceKey, type PlacedFrame } from './frame-tree.js'
+import { isStoppedLiveState } from './live-poses.js'
+import { formatAgeMs, formatPosition } from './pose-compare.js'
 import { ComparePanel } from './ComparePanel.js'
-import type { SceneHistory } from './pose-history.js'
+import {
+  buildSceneComparison,
+  liveLabels,
+  placedNotes,
+  placedView,
+  type LabelledMarker,
+  type PlacedView,
+} from './placed-view.js'
 import { SceneClock } from './scene-clock.js'
 import { PlacePicker } from './PlacePicker.js'
-import { tagLabel } from './place-picker-utils.js'
 import {
   groundSession,
   initialLayer,
@@ -84,9 +84,6 @@ import { GraphPicker } from './GraphPicker.js'
 import {
   SceneCanvas,
   type CameraPose,
-  type FrameMarker,
-  type LiveMatrices,
-  type MarkerShape,
   type PickedObject,
   type SplatProps,
 } from './SceneCanvas.js'
@@ -155,183 +152,6 @@ async function writePlacement(
     PlaceSpatialFrameOp.toBinary(op),
     '',
   )
-}
-
-// PlacedView is what the frame tree draws: a marker for each object placed
-// in a frame that reaches the root, how many placed objects do not, and the
-// keys of all of them, which the picker leaves out. live moves the markers
-// under live frames between renders, or is null when there are none.
-interface PlacedView {
-  markers: LabelledMarker[]
-  canvasMarkers: FrameMarker[]
-  unplaced: number
-  objects: Set<string>
-  live: LiveMatrices | null
-}
-
-// LabelledMarker is a marker with the name the placed things' list shows,
-// and why a live one is not live.
-interface LabelledMarker extends FrameMarker {
-  label: string
-  liveMessage?: string
-}
-
-// liveTransform reads each live frame's newest pose from poses.
-function liveTransform(poses: LivePoses): LiveTransform {
-  return (key, frame) => {
-    const feeds = allLivePoses(frame)
-    for (const feed of feeds) {
-      const tr = poses.transform(feed, key)
-      if (tr) return tr
-    }
-    return undefined
-  }
-}
-
-// Scrubbed is the stored history a scrubbed clock shows.
-interface Scrubbed {
-  clock: SceneClock
-  history: SceneHistory
-}
-
-// historyTransform reads each live frame's stored pose at the clock's time
-// from the recorder that stores its track, or null in a gap.
-function historyTransform(
-  poses: LivePoses,
-  { clock, history }: Scrubbed,
-): LiveTransform {
-  return (key, frame) => {
-    const feeds = allLivePoses(frame)
-    if (feeds.length === 0) return undefined
-    const t = clock.time()
-    if (t === undefined) {
-      for (const feed of feeds) {
-        const tr = poses.transform(feed, key)
-        if (tr) return tr
-      }
-      return undefined
-    }
-    for (const feed of feeds) {
-      const tr = history.at(poses.recorder(feed), key, t)
-      if (tr) return tr
-    }
-    return null
-  }
-}
-
-// liveSource is the nearest frame from key up to the root that a pose track
-// moves, or undefined.
-function liveSource(
-  set: KeyedSet<PlacedFrame>,
-  key: string,
-): { key: string; frame: PlacedFrame } | undefined {
-  for (let depth = 0; key && depth <= set.keys.length; depth++) {
-    const row = set.rows.get(key)
-    if (!row) return undefined
-    if (allLivePoses(row.frame).length > 0) return { key, frame: row }
-    key = row.parent ?? ''
-  }
-  return undefined
-}
-
-// placedView composes the frame tree into markers, each live frame at its
-// newest pose. The root itself holds the splat, so it has no marker. A
-// marker under a live frame shows that frame's LiveState, or while scrubbed
-// its stored history at the shown time or a gap, moving as the clock does.
-function placedView(
-  set: KeyedSet<PlacedFrame> | null | undefined,
-  root: string,
-  poses: LivePoses,
-  scrubbed: Scrubbed | null,
-  comparison: PoseComparison | null,
-): PlacedView {
-  const view: PlacedView = {
-    markers: [],
-    canvasMarkers: [],
-    unplaced: 0,
-    objects: new Set(),
-    live: null,
-  }
-  if (!set) return view
-  const live = liveTransform(poses)
-  const moved = new Set<string>()
-  for (const [frameKey, pose] of composeFrames(set, root, live)) {
-    const objects = set.rows.get(frameKey)?.objects ?? []
-    if (frameKey === root || objects.length === 0) continue
-    for (const object of objects) view.objects.add(object.key)
-    if (!pose) {
-      view.unplaced += objects.length
-      continue
-    }
-    const source = liveSource(set, frameKey)
-    const feeds = allLivePoses(source?.frame.frame)
-    const livePose = feeds[0]
-    if (livePose) moved.add(frameKey)
-    for (const object of objects) {
-      view.markers.push({
-        id: `${frameKey} ${object.key}`,
-        frameKey,
-        objectKey: object.key,
-        objectType: object.type,
-        matrix: pose,
-        shape: markerShape(object),
-        label: object.tag ? tagLabel(object.tag) : object.key,
-        live:
-          livePose && source ? poses.state(livePose, source.key) : undefined,
-        liveMessage: livePose ? poses.message(livePose) : undefined,
-      })
-    }
-  }
-
-  // Evaluate comparison markers in the same frame tree mode (past when
-  // scrubbed, live otherwise) and keep them separate from PlacedList and moved.
-  const past = scrubbed ? historyTransform(poses, scrubbed) : null
-  const comparisonMarkers = buildComparisonMarkers(
-    set,
-    root,
-    past ?? live,
-    comparison,
-  )
-  view.canvasMarkers = [...view.markers, ...comparisonMarkers]
-  if (moved.size === 0) return view
-  if (!scrubbed || !past) {
-    view.live = {
-      subscribe: poses.subscribePoses,
-      matrices: () => composeFrames(set, root, live, moved),
-      capturedAt: () => poses.newestCapture(),
-    }
-    return view
-  }
-
-  // A scrubbed marker shows what history stores at the shown time.
-  const shown = composeFrames(set, root, past, moved)
-  for (const marker of view.markers) {
-    if (!marker.live) continue
-    marker.live = shown.get(marker.frameKey) ? 'history' : 'gap'
-    marker.liveMessage = undefined
-  }
-  view.canvasMarkers = [...view.markers, ...comparisonMarkers]
-  view.live = {
-    subscribe: (onChange) => {
-      const ticks = scrubbed.clock.subscribeTicks(onChange)
-      const stored = scrubbed.history.subscribe(onChange)
-      return () => {
-        ticks()
-        stored()
-      }
-    },
-    matrices: () => composeFrames(set, root, past, moved),
-    capturedAt: () => 0,
-  }
-  return view
-}
-
-// markerShape is how a placed object draws: a Camera as a frustum, a tag as
-// a square of its printed size, and a Device or anything else as a dot.
-function markerShape(object: PlacedObject): MarkerShape {
-  if (object.type === CameraTypeID) return { kind: 'frustum' }
-  if (object.tag?.size) return { kind: 'square', size: object.tag.size }
-  return { kind: 'dot' }
 }
 
 // usePlacing runs the placing tool: it writes a dropped placement and keeps
@@ -513,49 +333,19 @@ export default function SceneViewer({
     : null
   const comparison = useMemo(() => {
     if (!compareState || effectivePinnedAt === null) return null
-    const histObs = past.history.observationsAt(
+    return buildSceneComparison(
       compareState.frameKey,
       effectivePinnedAt,
+      past.history,
+      live.poses,
+      time.kind === 'live',
     )
-    const histEst = past.history.estimatesAt(
-      compareState.frameKey,
-      effectivePinnedAt,
-    )
-    const observations =
-      histObs.length > 0
-        ? histObs
-        : live.poses.observations(compareState.frameKey).map((obs) => ({
-            source: obs.source,
-            transform: obs.transform,
-            observedAt: obs.capturedAt,
-            confidence: obs.confidence,
-            calibrationRev: obs.calibrationRev,
-          }))
-    const estimates =
-      histEst.length > 0
-        ? histEst
-        : live.poses.estimates(compareState.frameKey).map((est) => ({
-            source: est.source,
-            transform: est.transform,
-            observedAt: est.capturedAt,
-            confidence: est.confidence,
-            rule: est.rule,
-            inputs: est.inputs,
-            flowgraphKey: est.flowgraphKey,
-            nodeId: est.nodeId,
-          }))
-    return comparePosesAt(
-      compareState.frameKey,
-      effectivePinnedAt,
-      observations,
-      estimates,
-    )
-  }, [compareState, effectivePinnedAt, past, live])
+  }, [compareState, effectivePinnedAt, past, live, time.kind])
 
   const openCompare = useCallback(
     (frameKey: string) => {
       if (recorders.length > 0) want()
-      const at = clock.time() ?? (live.poses.newestCapture() || Date.now())
+      const at = clock.time() ?? live.poses.effectiveNowMs()
       setCompareState({ frameKey, pinnedAtMs: at })
     },
     [recorders.length, want, clock, live],
@@ -565,8 +355,7 @@ export default function SceneViewer({
       prev
         ? {
             frameKey: prev.frameKey,
-            pinnedAtMs:
-              clock.time() ?? (live.poses.newestCapture() || Date.now()),
+            pinnedAtMs: clock.time() ?? live.poses.effectiveNowMs(),
           }
         : null,
     )
@@ -670,7 +459,11 @@ export default function SceneViewer({
         sceneKey={sceneKey}
         placed={placed}
         flowgraphOverlay={flowgraphOverlay}
-        notes={placedNotes(placed.unplaced, frames.error?.message)}
+        notes={placedNotes(
+          placed.unplaced,
+          frames.error?.message,
+          placed.markers,
+        )}
         timeBar={
           recorders.length !== 0 ? (
             <TimeBar
@@ -803,17 +596,6 @@ function isMenu(button: SceneButton): button is SceneMenu {
     button === 'addflowgraph' ||
     button === 'flowgraph'
   )
-}
-
-// placedNotes are the lines about placed things the tree cannot show.
-function placedNotes(unplaced: number, frameError?: string): string[] {
-  const notes: string[] = []
-  if (frameError) notes.push(`Could not read the placed things: ${frameError}`)
-  if (unplaced === 1) notes.push('1 placed thing is not attached to this room')
-  else if (unplaced) {
-    notes.push(`${unplaced} placed things are not attached to this room`)
-  }
-  return notes
 }
 
 // SceneOverlay is the line under the canvas: the time bar when a recorder
@@ -1112,21 +894,10 @@ const typeLabels: Record<string, string> = {
   [SpatialTagTypeID]: 'Tag',
 }
 
-// liveLabels name each FrameView in the placed things' list.
-const liveLabels: Record<FrameView, string> = {
-  connecting: 'Connecting',
-  live: 'Live',
-  stale: 'Not seen',
-  ended: 'Stopped',
-  offline: 'Offline',
-  history: 'Recorded',
-  gap: 'Not recorded',
-}
-
 // PlacedList lists the things placed in the room, each opening its viewer as
-// a click on its marker does. A live thing shows its LiveState, and why its
-// track stopped.
-function PlacedList({
+// a click on its marker does. A live thing shows its LiveState, and when
+// stopped, offline or stale shows its last known position and age.
+export function PlacedList({
   markers,
   onCompare,
   onOpen,
@@ -1156,7 +927,17 @@ function PlacedList({
               <span className="text-foreground-alt">
                 {marker.live ? (
                   <span data-live={marker.live} title={marker.liveMessage}>
-                    {liveLabels[marker.live]}{' '}
+                    {liveLabels[marker.live]}
+                    {isStoppedLiveState(marker.live) &&
+                    marker.liveLastPosition ? (
+                      <span
+                        data-testid="stopped-feed-readout"
+                        className="ml-1 tabular-nums"
+                      >
+                        last {formatPosition(marker.liveLastPosition)} (age{' '}
+                        {formatAgeMs(BigInt(marker.liveAgeMs ?? 0))})
+                      </span>
+                    ) : null}{' '}
                   </span>
                 ) : null}
                 {typeLabels[marker.objectType] ?? ''}

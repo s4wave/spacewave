@@ -55,6 +55,7 @@ export interface LiveObservation {
   source: string
   transform: Transform
   capturedAt: number
+  receivedAt: number
   freshUntil: number
   confidence?: number
   calibrationRev: string
@@ -67,12 +68,34 @@ export interface LiveEstimate {
   source: string
   transform: Transform
   capturedAt: number
+  receivedAt: number
   freshUntil: number
   confidence?: number
   rule: string
   inputs: readonly PoseEstimateInput[]
   flowgraphKey: string
   nodeId: string
+}
+
+// LiveFeedSnapshot describes one tracked frame's status, last known transform,
+// viewer-clock age and optional stop reason. A stopped, offline or stale feed
+// keeps its last known transform and age and never reports live.
+export interface LiveFeedSnapshot {
+  state: LiveState
+  transform?: Transform
+  capturedAt?: number
+  ageMs?: number
+  source?: string
+  message?: string
+}
+
+// isStoppedLiveState reports whether view represents a stopped, offline or
+// stale live feed that must show its last known position and age instead of a
+// current live status.
+export function isStoppedLiveState(
+  view: FrameView | undefined,
+): view is 'ended' | 'offline' | 'stale' {
+  return view === 'ended' || view === 'offline' || view === 'stale'
 }
 
 // allLivePoses returns the deduplicated live pose feeds attached to frame,
@@ -183,6 +206,7 @@ export class LivePoses {
   private timerAt = Infinity
   private checkedAt = -Infinity
   private newest = 0
+  private newestReceivedAt = 0
 
   // now reads the viewer's clock in milliseconds.
   constructor(private readonly now: () => number = () => performance.now()) {}
@@ -318,10 +342,81 @@ export class LivePoses {
     return [...merged.values()].sort((a, b) => a.source.localeCompare(b.source))
   }
 
+  // snapshot returns the current status, last known transform and viewer-clock
+  // age of frameKey on live. A stopped, offline or stale feed keeps its last
+  // known position and age and never reports live.
+  snapshot(live: LivePose, frameKey: string): LiveFeedSnapshot {
+    const state = this.state(live, frameKey)
+    const message = this.message(live)
+    const bySource = this.tracks.get(trackKey(live))?.observations.get(frameKey)
+    const obs = primaryObservation(bySource)
+    if (!obs) return { state, message }
+    const ageMs = Math.max(0, Math.round(this.now() - obs.receivedAt))
+    return {
+      state,
+      transform: obs.transform,
+      capturedAt: obs.capturedAt,
+      ageMs,
+      source: obs.source,
+      message,
+    }
+  }
+
+  // observationStopped reports whether the newest observation of (frameKey,
+  // source) comes from a track that is no longer live (ended, offline,
+  // connecting or past FRESH_MS).
+  observationStopped(frameKey: string, source: string): boolean {
+    let bestObs: LiveObservation | undefined
+    let bestTrack: Track | undefined
+    for (const track of this.tracks.values()) {
+      const obs = track.observations.get(frameKey)?.get(source)
+      if (!obs) continue
+      if (!bestObs || obs.capturedAt > bestObs.capturedAt) {
+        bestObs = obs
+        bestTrack = track
+      }
+    }
+    if (!bestObs || !bestTrack) return true
+    return bestTrack.state.kind !== 'open' || bestObs.freshUntil <= this.now()
+  }
+
+  // estimateStopped reports whether the newest estimate of (frameKey, source)
+  // comes from a track that is no longer live (ended, offline, connecting or
+  // past FRESH_MS).
+  estimateStopped(frameKey: string, source: string): boolean {
+    let bestEst: LiveEstimate | undefined
+    let bestTrack: Track | undefined
+    for (const track of this.tracks.values()) {
+      const est = track.estimates.get(frameKey)?.get(source)
+      if (!est) continue
+      if (!bestEst || est.capturedAt > bestEst.capturedAt) {
+        bestEst = est
+        bestTrack = track
+      }
+    }
+    if (!bestEst || !bestTrack) return true
+    return bestTrack.state.kind !== 'open' || bestEst.freshUntil <= this.now()
+  }
+
   // newestCapture is the latest capture time of any observation or estimate
   // applied, in milliseconds since the epoch on the source Device's clock, or 0.
   newestCapture(): number {
     return this.newest
+  }
+
+  // effectiveNowMs estimates the current time in the source clock's epoch by
+  // advancing the newest received capture timestamp by the viewer-clock time
+  // elapsed since it arrived, so a stopped feed's age grows honestly without
+  // cross-device clock skew.
+  effectiveNowMs(fallbackMs?: number): number {
+    if (this.newest > 0) {
+      const elapsed = Math.max(
+        0,
+        Math.round(this.now() - this.newestReceivedAt),
+      )
+      return this.newest + elapsed
+    }
+    return fallbackMs ?? Date.now()
   }
 
   // dispose stops the stale timer.
@@ -363,12 +458,17 @@ export class LivePoses {
       if (!frameKey || !pose.transform) continue
       const source = pose.source ?? ''
       const capturedAt = pose.capturedAt?.getTime() ?? 0
-      if (capturedAt > this.newest) this.newest = capturedAt
+      if (capturedAt > this.newest) {
+        this.newest = capturedAt
+        this.newestReceivedAt = now
+      }
       const prev = track.observations.get(frameKey)?.get(source)
       let freshUntil = prev?.freshUntil ?? 0
+      let receivedAt = prev?.receivedAt ?? now
       if (!prev || capturedAt > prev.capturedAt) {
         if (freshUntil <= now) turned = true
         freshUntil = now + FRESH_MS
+        receivedAt = now
       }
       let bySource = observations.get(frameKey)
       if (!bySource) {
@@ -380,6 +480,7 @@ export class LivePoses {
         source,
         transform: pose.transform,
         capturedAt,
+        receivedAt,
         freshUntil,
         confidence: pose.confidence,
         calibrationRev: pose.calibrationRev ?? '',
@@ -392,12 +493,17 @@ export class LivePoses {
       if (!frameKey || !est.transform) continue
       const source = est.source ?? ''
       const capturedAt = est.capturedAt?.getTime() ?? 0
-      if (capturedAt > this.newest) this.newest = capturedAt
+      if (capturedAt > this.newest) {
+        this.newest = capturedAt
+        this.newestReceivedAt = now
+      }
       const prev = track.estimates.get(frameKey)?.get(source)
       let freshUntil = prev?.freshUntil ?? 0
+      let receivedAt = prev?.receivedAt ?? now
       if (!prev || capturedAt > prev.capturedAt) {
         if (freshUntil <= now) turned = true
         freshUntil = now + FRESH_MS
+        receivedAt = now
       }
       let bySource = estimates.get(frameKey)
       if (!bySource) {
@@ -409,6 +515,7 @@ export class LivePoses {
         source,
         transform: est.transform,
         capturedAt,
+        receivedAt,
         freshUntil,
         confidence: est.confidence,
         rule: est.rule ?? '',

@@ -5379,7 +5379,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/scene/capture": {
-          "hash": "f2aa0e2aa83066aa52e173cb03dbda8c2c4e0697afef77f66a02e58e0cd672d9",
+          "hash": "743fc349fdc09f595729507e4bd52c82b969a98831a6b6f2a9c10843ee79c6f6",
           "generatedFiles": [
             "sdk/scene/capture/capture.pb.go",
             "sdk/scene/capture/capture.pb.ts",
