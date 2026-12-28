@@ -892,8 +892,7 @@ func (r *Remote) lookupRemoteWebWorker(id string) (i int, rwv *remoteWebWorker) 
 }
 
 // _ is a type assertion
-var (
-	_ WebDocument = (*Remote)(nil)
+var _ rpcstream.RpcStreamGetter = (*Remote)(nil).GetWebViewHost
 
-	_ rpcstream.RpcStreamGetter = (*Remote)(nil).GetWebViewHost
-)
+// _ is a type assertion
+var _ WebDocument = (*Remote)(nil)

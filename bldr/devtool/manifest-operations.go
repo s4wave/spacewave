@@ -14,7 +14,11 @@ import (
 
 // AssertManifestFetch requests a manifest on the devtool bus.
 // The caller releases the reference when it no longer needs the fetch.
-func (d *DevtoolBus) AssertManifestFetch(ctx context.Context, fetch bldr_manifest.FetchManifest, handler directive.ReferenceHandler) (directive.Instance, directive.Reference, error) {
+func (d *DevtoolBus) AssertManifestFetch(
+	ctx context.Context,
+	fetch bldr_manifest.FetchManifest,
+	handler directive.ReferenceHandler,
+) (directive.Instance, directive.Reference, error) {
 	return d.b.AddDirective(ctx, fetch, handler)
 }
 

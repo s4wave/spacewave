@@ -131,7 +131,7 @@ func SignWindows(ctx context.Context, le *logrus.Entry, binPath string) error {
 
 	// Keep values out of command syntax and disable interactive credentials.
 	cmd := uexec.NewCmd(ctx, "pwsh", "-NoProfile", "-NonInteractive", "-Command", signWindowsScript)
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(cmd.Environ(),
 		"BLDR_SIGN_ENDPOINT="+endpoint,
 		"BLDR_SIGN_ACCOUNT="+account,
 		"BLDR_SIGN_PROFILE="+profile,

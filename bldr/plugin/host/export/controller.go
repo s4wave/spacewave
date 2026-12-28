@@ -116,26 +116,7 @@ func (c *Controller) resolve(platformIDs []string, value func(*proxyHost) direct
 			if err != nil {
 				return err
 			}
-			var current []*proxyHost
-			for _, host := range set.hosts {
-				if len(platformIDs) == 0 || slices.Contains(platformIDs, host.platformID) {
-					current = append(current, host)
-				}
-			}
-			for host, id := range valueIDs {
-				if !slices.Contains(current, host) {
-					handler.RemoveValue(id)
-					delete(valueIDs, host)
-				}
-			}
-			for _, host := range current {
-				if _, ok := valueIDs[host]; ok {
-					continue
-				}
-				if id, accepted := handler.AddValue(value(host)); accepted {
-					valueIDs[host] = id
-				}
-			}
+			syncExportedHosts(handler, value, valueIDs, matchingProxyHosts(set.hosts, platformIDs))
 			handler.MarkIdle(true)
 		}
 	})
@@ -144,6 +125,55 @@ func (c *Controller) resolve(platformIDs []string, value func(*proxyHost) direct
 // Close releases any resources used by the controller.
 func (c *Controller) Close() error {
 	return nil
+}
+
+// matchingProxyHosts returns hosts matching platformIDs (or all when empty).
+func matchingProxyHosts(hosts []*proxyHost, platformIDs []string) []*proxyHost {
+	// Return all hosts when the caller specifies no platform filter.
+	if len(platformIDs) == 0 {
+		return hosts
+	}
+
+	// Index allowed platform IDs once before filtering hosts.
+	allowed := make(map[string]struct{}, len(platformIDs))
+	for _, pid := range platformIDs {
+		allowed[pid] = struct{}{}
+	}
+	out := make([]*proxyHost, 0, len(hosts))
+	for _, host := range hosts {
+		if _, ok := allowed[host.platformID]; ok {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// syncExportedHosts reconciles handler's published values against current.
+func syncExportedHosts(
+	handler directive.ResolverHandler,
+	value func(*proxyHost) directive.Value,
+	valueIDs map[*proxyHost]uint32,
+	current []*proxyHost,
+) {
+	// Index current hosts and remove published values that left the set.
+	currentSet := make(map[*proxyHost]struct{}, len(current))
+	for _, host := range current {
+		currentSet[host] = struct{}{}
+	}
+	for host, id := range valueIDs {
+		if _, ok := currentSet[host]; !ok {
+			handler.RemoveValue(id)
+			delete(valueIDs, host)
+		}
+	}
+	for _, host := range current {
+		if _, ok := valueIDs[host]; ok {
+			continue
+		}
+		if id, accepted := handler.AddValue(value(host)); accepted {
+			valueIDs[host] = id
+		}
+	}
 }
 
 // _ is a type assertion

@@ -193,7 +193,8 @@ func (v *Validation) checkJsConfig(name string, conf *bldr_plugin_compiler_js.Co
 	// Refuse module paths outside the project and per-module Vite configs.
 	for _, mod := range conf.GetModules() {
 		if len(mod.GetViteConfigPaths()) != 0 {
-			v.refuse(RefusalKind_REFUSAL_KIND_VITE_CONFIG, "Plugin "+name+" sets a Vite config for module "+strconv.Quote(mod.GetPath())+", which would run as code during the build.")
+			msg := "Plugin " + name + " sets a Vite config for module " + strconv.Quote(mod.GetPath()) + ", which would run as code during the build."
+			v.refuse(RefusalKind_REFUSAL_KIND_VITE_CONFIG, msg)
 		}
 		if clean := path.Clean(mod.GetPath()); !fs.ValidPath(clean) || clean == "." {
 			v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "Plugin "+name+" names module "+strconv.Quote(mod.GetPath())+" outside the repository.")

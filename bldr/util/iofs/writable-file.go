@@ -21,6 +21,7 @@ func NewWritableFile(file IoFSFile) *WritableFile {
 	return &WritableFile{IoFSFile: file}
 }
 
+// Stat returns metadata describing the open file.
 func (f *WritableFile) Stat() (fs.FileInfo, error) {
 	fileInfo, err := f.IoFSFile.Stat()
 	if err != nil {

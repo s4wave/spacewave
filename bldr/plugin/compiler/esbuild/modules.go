@@ -48,18 +48,6 @@ type Modules struct {
 	inputs map[string]*builder.InputManifest_File
 }
 
-// ModulesOptions configures optional virtual source files and carried bare imports.
-type ModulesOptions struct {
-	// VirtualFiles overlays generated source files at clean relative paths.
-	VirtualFiles map[string][]byte
-	// Carried maps carried bare import specifiers to pre-bundled ESM bytes.
-	Carried map[string][]byte
-	// CarriedRevision records the SDK revision digest in InputManifest when non-empty.
-	CarriedRevision string
-	// ExtraProvenance records additional synthetic provenance entries (e.g. style compiler version/theme).
-	ExtraProvenance map[string][]byte
-}
-
 // NewModules constructs one build's resolver. dependencies must be populated
 // only with verified tarballs, as required by bunlock.Fetcher.Fetch.
 // maxExpandedSize must be positive and smaller than math.MaxInt64.
@@ -69,7 +57,15 @@ func NewModules(ctx context.Context, source fs.FS, dependencies kvtx.TxOps, pack
 
 // NewModulesWithOptions constructs one build's resolver with optional virtual
 // source files and carried in-memory SDK modules.
-func NewModulesWithOptions(ctx context.Context, source fs.FS, dependencies kvtx.TxOps, packages []bunlock.Package, maxExpandedSize int64, external []string, opts *ModulesOptions) *Modules {
+func NewModulesWithOptions(
+	ctx context.Context,
+	source fs.FS,
+	dependencies kvtx.TxOps,
+	packages []bunlock.Package,
+	maxExpandedSize int64,
+	external []string,
+	opts *ModulesOptions,
+) *Modules {
 	// Map Bun's nested install keys to Node's nested node_modules directories.
 	pins := make(map[string]bunlock.Package, len(packages))
 	for _, pkg := range packages {
@@ -322,7 +318,10 @@ func (m *Modules) resolve(specifier, importer string, kind api.ResolveKind) (str
 		}
 	}
 	if len(m.carried) != 0 {
-		return "", errors.Errorf("import %q is not in the carried set (spacewave/app, spacewave/view, @s4wave/ui, react, zod) and is not pinned; add package.json and bun.lock to use it", specifier)
+		return "", errors.Errorf(
+			"import %q is not in the carried set (spacewave/app, spacewave/view, @s4wave/ui, react, zod) and is not pinned; add package.json and bun.lock to use it",
+			specifier,
+		)
 	}
 	return "", errors.Errorf("npm import is not pinned in bun.lock: %s", specifier)
 }
@@ -449,7 +448,11 @@ func packageExport(value *fastjson.Value, key string, kind api.ResolveKind) stri
 
 			// Match a single wildcard with Node's longest-prefix precedence.
 			prefix, suffix, wildcard := strings.Cut(pattern, "*")
-			if wildcard && (len(prefix) > best || len(prefix) == best && len(pattern) > bestLength) && strings.HasPrefix(key, prefix) && strings.HasSuffix(key, suffix) && len(key) >= len(prefix)+len(suffix) {
+			if wildcard &&
+				(len(prefix) > best || len(prefix) == best && len(pattern) > bestLength) &&
+				strings.HasPrefix(key, prefix) &&
+				strings.HasSuffix(key, suffix) &&
+				len(key) >= len(prefix)+len(suffix) {
 				selected, best = target, len(prefix)
 				bestLength = len(pattern)
 				substitution = key[len(prefix) : len(key)-len(suffix)]

@@ -54,9 +54,17 @@ func (c *Controller) HandleDirective(
 
 	// Select the hosts whose platform ID matches the directive's request.
 	platformIDs := dir.LookupPluginHostPlatformIDs()
+	allowedPlatforms := make(map[string]struct{}, len(platformIDs))
+	for _, pid := range platformIDs {
+		allowedPlatforms[pid] = struct{}{}
+	}
 	var hosts []plugin_host.PluginHost
 	for _, host := range c.hosts {
-		if len(platformIDs) == 0 || slices.Contains(platformIDs, host.GetPlatformId()) {
+		if len(allowedPlatforms) == 0 {
+			hosts = append(hosts, host)
+			continue
+		}
+		if _, ok := allowedPlatforms[host.GetPlatformId()]; ok {
 			hosts = append(hosts, host)
 		}
 	}

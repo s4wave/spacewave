@@ -212,7 +212,6 @@ func runWasmOpt(
 
 	// Execute wasm-opt from the compiler working directory.
 	ecmd := uexec.NewCmd(ctx, "wasm-opt", args...)
-	ecmd.Env = os.Environ()
 	ecmd.Dir = workingPath
 	if err := uexec.ExecCmd(le, ecmd); err != nil {
 		if diagnosticsDir != "" && !diagnosticsPreserved {

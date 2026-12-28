@@ -27,16 +27,6 @@ type WebViewHandlerWithFilters struct {
 	WebViewParentIdFilter *filter.StringFilter
 }
 
-// WebViewHandlersWithFilters wraps multiple handlers with both global and per-handler filters.
-type WebViewHandlersWithFilters struct {
-	// Handlers is the list of handlers with their individual filters.
-	Handlers []WebViewHandlerWithFilters
-	// GlobalWebViewIdFilter filters by web view id (applies to all handlers).
-	GlobalWebViewIdFilter *filter.StringFilter
-	// GlobalWebViewParentIdFilter filters by web view parent id (applies to all handlers).
-	GlobalWebViewParentIdFilter *filter.StringFilter
-}
-
 // MergeWebViewHandlers merges multiple handlers into a single WebViewHandler.
 //
 // Calls all handlers concurrently, returns first error.

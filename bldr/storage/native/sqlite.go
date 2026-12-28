@@ -61,10 +61,8 @@ func (i *SqliteDB) DeleteVolume(ctx context.Context, id string) error {
 	return os.Remove(path)
 }
 
-func init() {
-	storageMethods = append(storageMethods, func(b bus.Bus, rootDir string) []storage.Storage {
-		return []storage.Storage{NewSqliteDB(false, rootDir)}
-	})
+func defaultStorage(_ bus.Bus, rootDir string) []storage.Storage {
+	return []storage.Storage{NewSqliteDB(false, rootDir)}
 }
 
 // _ is a type assertion

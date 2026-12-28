@@ -18,6 +18,7 @@ func newInstallLock(path string) *installLock {
 	return &installLock{path: path}
 }
 
+// Lock acquires the npm install lock until ctx cancels.
 func (l *installLock) Lock(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

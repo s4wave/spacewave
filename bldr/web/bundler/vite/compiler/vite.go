@@ -49,9 +49,14 @@ func BuildViteBundleMeta(bundles []*ViteBundleMeta) ([]*ViteBundleMeta, error) {
 
 func appendMissingStrings(base, extra []string) []string {
 
-	// Append each value missing from the base list.
+	// Index existing values once before appending missing entries.
+	seen := make(map[string]struct{}, len(base))
+	for _, value := range base {
+		seen[value] = struct{}{}
+	}
 	for _, value := range extra {
-		if !slices.Contains(base, value) {
+		if _, ok := seen[value]; !ok {
+			seen[value] = struct{}{}
 			base = append(base, value)
 		}
 	}

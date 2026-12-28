@@ -30,11 +30,16 @@ func SupportsExtension(filename string) bool {
 
 // CjsExportsResult is the result of calling determine-cjs-exports.
 type CjsExportsResult struct {
-	Reexport      string   `json:"reexport,omitempty"`
-	ExportDefault bool     `json:"exportDefault"`
-	Exports       []string `json:"exports"`
-	Error         string   `json:"error"`
-	Stack         string   `json:"stack"`
+	// Reexport is the re-exported module specifier, if any.
+	Reexport string `json:"reexport,omitempty"`
+	// ExportDefault reports whether the module exports a default value.
+	ExportDefault bool `json:"exportDefault"`
+	// Exports lists the detected named exports.
+	Exports []string `json:"exports"`
+	// Error holds the error message if analysis failed.
+	Error string `json:"error"`
+	// Stack holds the error stack trace if analysis failed.
+	Stack string `json:"stack"`
 }
 
 // GenerateRemapExports generates a javascript file which imports and re-exports

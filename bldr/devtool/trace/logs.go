@@ -7,9 +7,12 @@ import (
 
 // LogStats holds aggregated statistics for runtime/trace log events.
 type LogStats struct {
+	// Category is the runtime/trace log category.
 	Category string
-	Message  string
-	Count    int
+	// Message is the log event message.
+	Message string
+	// Count is the number of occurrences.
+	Count int
 }
 
 // WriteLogs writes runtime/trace log events grouped by category and message.

@@ -30,12 +30,19 @@ func (s BldrDevtoolPluginState) String() string {
 
 // BldrDevtoolPluginRow describes one plugin instance row.
 type BldrDevtoolPluginRow struct {
-	ID          string
-	PluginID    string
+	// ID uniquely identifies the plugin instance row.
+	ID string
+	// PluginID identifies the plugin manifest.
+	PluginID string
+	// InstanceKey distinguishes multiple instances of the same plugin.
 	InstanceKey string
-	State       BldrDevtoolPluginState
-	Summary     string
-	Error       string
+	// State is the current plugin lifecycle state.
+	State BldrDevtoolPluginState
+	// Summary is a concise status message.
+	Summary string
+	// Error holds the most recent failure message.
+	Error string
+	// LastErrorAt records when the last error occurred.
 	LastErrorAt string
 }
 

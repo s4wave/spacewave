@@ -112,7 +112,7 @@ func NewFetchManifestBuildMatrix(directive FetchManifest) []*ManifestMeta {
 
 // Validate validates the directive.
 // The directive validation is cursory and checks whether the values
-// "look correct."
+// "look correct".
 func (d *fetchManifest) Validate() error {
 	if d.manifestId == "" {
 		return ErrEmptyManifestID

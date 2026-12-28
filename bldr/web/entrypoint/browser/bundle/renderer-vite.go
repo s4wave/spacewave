@@ -18,20 +18,18 @@ import (
 
 // ConfigFreeRendererOpts describes one internal renderer build through Vite.
 type ConfigFreeRendererOpts struct {
-	OutputDir     string
-	PublicPath    string
-	Defines       map[string]string
+	// OutputDir is the destination directory for rendered assets.
+	OutputDir string
+	// PublicPath is the base public URL path prefix.
+	PublicPath string
+	// Defines holds compile-time string replacements.
+	Defines map[string]string
+	// ExtraExternal lists additional external module specifiers.
 	ExtraExternal []string
-	Minify        bool
-	Sourcemaps    bool
-}
-
-// RendererResult contains normalized renderer provenance and outputs.
-type RendererResult struct {
-	InputFiles  []string
-	OutputFiles []string
-	CSSPaths    []string
-	JSPath      string
+	// Minify enables output minification.
+	Minify bool
+	// Sourcemaps enables source map emission.
+	Sourcemaps bool
 }
 
 func rendererProjectRoot(bldrDistRoot string) string {

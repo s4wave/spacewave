@@ -81,10 +81,15 @@ func (sl WebPkgRefSlice) AppendWebPkgRefValue(add *WebPkgRef) (WebPkgRefSlice, b
 	}
 
 	// Merge distinct imports into the package reference in sorted order.
+	seenImports := make(map[string]struct{}, len(ref.Imports))
+	for _, imp := range ref.Imports {
+		seenImports[imp] = struct{}{}
+	}
 	for _, imp := range add.GetImports() {
-		if slices.Contains(ref.Imports, imp) {
+		if _, ok := seenImports[imp]; ok {
 			continue
 		}
+		seenImports[imp] = struct{}{}
 		ref.Imports = append(ref.Imports, imp)
 		dirty = true
 	}
@@ -94,10 +99,15 @@ func (sl WebPkgRefSlice) AppendWebPkgRefValue(add *WebPkgRef) (WebPkgRefSlice, b
 
 	// Merge distinct cross references into the package reference in sorted order.
 	crossRefsDirty := false
+	seenCross := make(map[string]struct{}, len(ref.CrossRefs))
+	for _, crossRef := range ref.CrossRefs {
+		seenCross[crossRef] = struct{}{}
+	}
 	for _, crossRef := range add.GetCrossRefs() {
-		if slices.Contains(ref.CrossRefs, crossRef) {
+		if _, ok := seenCross[crossRef]; ok {
 			continue
 		}
+		seenCross[crossRef] = struct{}{}
 		ref.CrossRefs = append(ref.CrossRefs, crossRef)
 		crossRefsDirty = true
 	}

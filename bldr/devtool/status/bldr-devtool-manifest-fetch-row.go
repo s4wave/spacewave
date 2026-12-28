@@ -1,7 +1,6 @@
 package status
 
 import (
-	"slices"
 	"strings"
 )
 
@@ -43,18 +42,30 @@ func (s BldrDevtoolManifestState) String() string {
 
 // BldrDevtoolManifestFetchRow describes one manifest fetch status row.
 type BldrDevtoolManifestFetchRow struct {
-	ID                  string
-	ManifestID          string
-	PlatformID          string
-	BuildType           string
-	RemoteID            string
-	State               BldrDevtoolManifestState
-	ReadyRefCount       int
-	ReadyRefs           string
-	LocalBuildIDs       string
+	// ID uniquely identifies the manifest fetch row.
+	ID string
+	// ManifestID identifies the manifest being fetched.
+	ManifestID string
+	// PlatformID is the target platform identifier.
+	PlatformID string
+	// BuildType selects the build profile.
+	BuildType string
+	// RemoteID identifies the remote source host, if any.
+	RemoteID string
+	// State is the current manifest fetch state.
+	State BldrDevtoolManifestState
+	// ReadyRefCount counts ready manifest references.
+	ReadyRefCount int
+	// ReadyRefs summarizes the ready manifest references.
+	ReadyRefs string
+	// LocalBuildIDs lists matching local build row IDs.
+	LocalBuildIDs string
+	// BlockedOnLocalBuild reports whether the fetch waits on an active local build.
 	BlockedOnLocalBuild bool
-	Summary             string
-	Error               string
+	// Summary is a concise fetch status message.
+	Summary string
+	// Error holds the failure message when the fetch errored.
+	Error string
 }
 
 func bldrDevtoolManifestFetchRowEqual(a, b BldrDevtoolManifestFetchRow) bool {
@@ -95,13 +106,17 @@ func enrichManifestFetchRow(
 	// Collect matching build IDs, remote IDs, and pending local build state.
 	var buildIDs []string
 	var remoteIDs []string
+	seenRemotes := make(map[string]struct{})
 	for _, buildRow := range buildRows {
 		if !manifestFetchMatchesBuildRow(row, buildRow) {
 			continue
 		}
 		buildIDs = append(buildIDs, buildRow.ID)
-		if buildRow.RemoteID != "" && !slices.Contains(remoteIDs, buildRow.RemoteID) {
-			remoteIDs = append(remoteIDs, buildRow.RemoteID)
+		if buildRow.RemoteID != "" {
+			if _, ok := seenRemotes[buildRow.RemoteID]; !ok {
+				seenRemotes[buildRow.RemoteID] = struct{}{}
+				remoteIDs = append(remoteIDs, buildRow.RemoteID)
+			}
 		}
 		if row.ReadyRefCount == 0 &&
 			(buildRow.State == BldrDevtoolManifestStateQueued ||

@@ -23,6 +23,7 @@ type manifestBuildStatusAdapter struct {
 	producer *BldrDevtoolStatusProducer
 }
 
+// SetManifestBuilderStatus converts and publishes a builder status update.
 func (a *manifestBuildStatusAdapter) SetManifestBuilderStatus(
 	status bldr_project_controller.ManifestBuilderStatus,
 ) {

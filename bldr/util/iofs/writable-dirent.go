@@ -12,6 +12,7 @@ func NewWritableDirEntry(ent fs.DirEntry) *WritableDirEntry {
 	return &WritableDirEntry{DirEntry: ent}
 }
 
+// Info returns the file metadata for this directory entry.
 func (e *WritableDirEntry) Info() (fs.FileInfo, error) {
 	i, err := e.DirEntry.Info()
 	if err != nil {

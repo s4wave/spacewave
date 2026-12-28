@@ -75,8 +75,12 @@ func (c *Config) Validate() error {
 		if slices.Contains(policy.GetDeniedPluginIds(), "") {
 			return errors.New("platform_selection_policies: denied_plugin_ids cannot contain empty values")
 		}
+		allowed := make(map[string]struct{}, len(policy.GetAllowedPluginIds()))
+		for _, pluginID := range policy.GetAllowedPluginIds() {
+			allowed[pluginID] = struct{}{}
+		}
 		for _, pluginID := range policy.GetDeniedPluginIds() {
-			if slices.Contains(policy.GetAllowedPluginIds(), pluginID) {
+			if _, ok := allowed[pluginID]; ok {
 				return errors.Errorf(
 					"platform_selection_policies: plugin %q cannot be both allowed and denied",
 					pluginID,

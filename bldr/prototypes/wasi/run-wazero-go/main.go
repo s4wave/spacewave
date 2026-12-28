@@ -12,9 +12,10 @@ import (
 	"github.com/tetratelabs/wazero/sys"
 )
 
-// FSConfigWithSysFSMount extends FSConfig to expose the existing WithSysFSMount function.
-// https://github.com/tetratelabs/wazero/issues/2076
+// FSConfigWithSysFSMount extends FSConfig to expose the existing WithSysFSMount function
+// (https://github.com/tetratelabs/wazero/issues/2076).
 type FSConfigWithSysFSMount interface {
+	// WithSysFSMount mounts fs at guestPath inside the guest filesystem.
 	WithSysFSMount(fs wazero_sys.FS, guestPath string) wazero.FSConfig
 }
 

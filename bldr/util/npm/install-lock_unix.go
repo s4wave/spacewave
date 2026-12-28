@@ -37,6 +37,7 @@ func (l *installLock) tryLock() (bool, error) {
 	return true, nil
 }
 
+// Unlock releases the npm install lock.
 func (l *installLock) Unlock() error {
 	// Serialize unlock attempts and ignore a lock that is not held.
 	l.mu.Lock()

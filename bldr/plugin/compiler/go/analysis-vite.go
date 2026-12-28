@@ -42,18 +42,6 @@ type ViteDirective struct {
 	DisableProjectConfig bool
 }
 
-// ViteDirectiveArgs contains the parsed arguments from a vite directive.
-type ViteDirectiveArgs struct {
-	// BundleID is the bundle identifier to use for vite.
-	BundleID string
-	// ViteConfigPaths are the vite config paths options.
-	ViteConfigPaths []string
-	// EntrypointPath is the entrypoint path for vite.
-	EntrypointPath string
-	// DisableProjectConfig indicates whether to disable automatic project config detection.
-	DisableProjectConfig bool
-}
-
 // ParseViteDirectiveArgs parses vite directive arguments to extract bundle ID, config paths, entrypoint path,
 // and whether to disable project config detection.
 // Only one positional argument is allowed as the entrypoint path.

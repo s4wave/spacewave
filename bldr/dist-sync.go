@@ -81,7 +81,6 @@ func SyncDistSources(ctx context.Context, le *logrus.Entry, conf DistSourceSyncC
 		goModWriter := bldr_exec.NewLogWriter(le, logrus.DebugLevel)
 		goVendorCmd.Stderr = goModWriter
 		goVendorCmd.Stdout = goModWriter
-		goVendorCmd.Env = os.Environ()
 
 		// Run the command and log any unterminated last line.
 		err := goVendorCmd.Run()

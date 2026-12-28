@@ -42,8 +42,13 @@ func (sl WebPkgRefConfigSlice) AppendWebPkgRefConfig(addConf *WebPkgRefConfig) (
 			dirty = true
 			ref.Exclude = true
 		}
+		seen := make(map[string]struct{}, len(ref.Imports))
+		for _, imp := range ref.Imports {
+			seen[imp] = struct{}{}
+		}
 		for _, addImport := range addConf.GetImports() {
-			if !slices.Contains(ref.Imports, addImport) {
+			if _, ok := seen[addImport]; !ok {
+				seen[addImport] = struct{}{}
 				dirty = true
 				ref.Imports = append(ref.Imports, addImport)
 			}
@@ -155,8 +160,13 @@ func CompactWebPkgRefConfigs(refs []*WebPkgRefConfig) []*WebPkgRefConfig {
 			}
 
 			// Merge imports
+			seen := make(map[string]struct{}, len(prev.Imports))
+			for _, imp := range prev.Imports {
+				seen[imp] = struct{}{}
+			}
 			for _, imp := range curr.GetImports() {
-				if !slices.Contains(prev.Imports, imp) {
+				if _, ok := seen[imp]; !ok {
+					seen[imp] = struct{}{}
 					prev.Imports = append(prev.Imports, imp)
 				}
 			}

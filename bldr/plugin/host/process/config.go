@@ -45,7 +45,7 @@ func (c *Config) EqualsConfig(other config.Config) bool {
 }
 
 // Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (c *Config) Validate() error {
 	if !filepath.IsAbs(c.GetStateDir()) {
 		return errors.New("state dir: must be absolute path")

@@ -147,21 +147,51 @@ func bootVocabularyContains(values map[string]struct{}, value string) bool {
 	return ok
 }
 
+// bootCharKind classifies one byte in a boot identifier.
+type bootCharKind uint8
+
+const (
+	bootCharInvalid bootCharKind = iota
+	bootCharLetter
+	bootCharDigit
+	bootCharSeparator
+)
+
+// classifyBootChar classifies char for boot identifier validation.
+func classifyBootChar(char byte) bootCharKind {
+	switch {
+	case char >= 'a' && char <= 'z':
+		return bootCharLetter
+	case char >= '0' && char <= '9':
+		return bootCharDigit
+	case char == '-':
+		return bootCharSeparator
+	default:
+		return bootCharInvalid
+	}
+}
+
 func validBootIdentifier(value string) bool {
 	if value == "" || len(value) > maxBootStringBytes || validBootHex(value, 32) {
 		return false
 	}
-	previousSeparator := false
+	prev := bootCharInvalid
 	for idx := 0; idx < len(value); idx++ {
-		char := value[idx]
-		letter := char >= 'a' && char <= 'z'
-		digit := char >= '0' && char <= '9'
-		separator := char == '-'
-		if (!letter && !digit && !separator) || (idx == 0 && !letter) ||
-			(separator && (previousSeparator || idx == len(value)-1)) {
+		kind := classifyBootChar(value[idx])
+		switch kind {
+		case bootCharLetter:
+		case bootCharDigit:
+			if idx == 0 {
+				return false
+			}
+		case bootCharSeparator:
+			if idx == 0 || idx == len(value)-1 || prev == bootCharSeparator {
+				return false
+			}
+		default:
 			return false
 		}
-		previousSeparator = separator
+		prev = kind
 	}
 	return true
 }
@@ -639,7 +669,9 @@ func ValidateBootReport(report *BootReport) *BootValidation {
 	case BootReportState_BOOT_REPORT_STATE_FAILED:
 		terminalInvalid = terminalInvalid || usableMarkCount != 0 || !bootVocabularyContains(bootTerminalErrorCodes, report.GetTerminalErrorCode())
 	case BootReportState_BOOT_REPORT_STATE_ABORTED:
-		terminalInvalid = terminalInvalid || usableMarkCount != 0 || report.GetTerminalErrorCode() != "" && !bootVocabularyContains(bootTerminalErrorCodes, report.GetTerminalErrorCode())
+		terminalInvalid = terminalInvalid ||
+			usableMarkCount != 0 ||
+			report.GetTerminalErrorCode() != "" && !bootVocabularyContains(bootTerminalErrorCodes, report.GetTerminalErrorCode())
 	}
 	if terminalInvalid {
 		validation.Violations = append(validation.Violations,

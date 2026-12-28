@@ -83,7 +83,7 @@ func ExHandleWebView(
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *handleWebView) Validate() error {
 	if d.webView == nil || d.webView.GetId() == "" {
 		return ErrEmptyWebViewID

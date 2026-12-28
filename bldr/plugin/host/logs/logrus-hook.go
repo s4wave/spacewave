@@ -28,6 +28,7 @@ type hostLogrusHookAttachment struct {
 
 // logrusFieldStringer renders a log field value as a string.
 type logrusFieldStringer interface {
+	// String formats the field value as a string.
 	String() string
 }
 

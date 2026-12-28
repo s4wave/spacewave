@@ -22,6 +22,7 @@ type projectStatusSink struct {
 	producer *BldrDevtoolStatusProducer
 }
 
+// SetProjectConfigStatus converts and publishes the project configuration snapshot.
 func (s projectStatusSink) SetProjectConfigStatus(projectConfig *bldr_project.ProjectConfig) {
 	// Publish the converted project snapshot through the producer.
 	project := BuildProjectStatus(projectConfig)

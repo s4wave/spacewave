@@ -8,9 +8,14 @@ import (
 
 // TaskNode represents a single task instance in the critical path tree.
 type TaskNode struct {
-	Name      string
-	Duration  time.Duration
-	ParentPct float64       // duration / parent.Duration * 100
-	TaskID    parser.TaskID // original task ID
-	Children  []*TaskNode
+	// Name is the task type name.
+	Name string
+	// Duration is the task execution duration.
+	Duration time.Duration
+	// ParentPct is duration as a percentage of the parent task duration.
+	ParentPct float64
+	// TaskID is the original runtime/trace task identifier.
+	TaskID parser.TaskID
+	// Children holds nested child task instances.
+	Children []*TaskNode
 }

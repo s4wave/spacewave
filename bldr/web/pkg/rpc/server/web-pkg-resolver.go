@@ -12,6 +12,7 @@ type webPkgResolver struct {
 	buildValue func(context.Context, *webPkgTracker) (directive.Value, error)
 }
 
+// Resolve retains the web package tracker and publishes its directive value.
 func (r *webPkgResolver) Resolve(ctx context.Context, handler directive.ResolverHandler) error {
 	// Retain the web package tracker for the resolver lifetime.
 	ref, data, err := r.c.addWebPkgRef(r.key)

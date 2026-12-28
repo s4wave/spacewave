@@ -17,14 +17,11 @@ import (
 //go:embed index.html
 var indexHTML string
 
-// ImportMap is the <importmap> tag contents.
-type ImportMap struct {
-	Imports map[string]string `json:"imports"`
-}
-
 // IndexData contains the params for the index.html template.
 type IndexData struct {
-	ImportMap      ImportMap
+	// ImportMap holds the serialized module import map.
+	ImportMap ImportMap
+	// EntrypointPath is the URL path of the entrypoint module.
 	EntrypointPath string
 	// ReactVersion is the version of the React build the import map binds.
 	// The shell switches to Development React only when the cached

@@ -76,15 +76,21 @@ func writeNode(w io.Writer, node *TaskNode, prefix string, isLast bool, isRoot b
 
 // aggregatedChild groups same-type children.
 type aggregatedChild struct {
-	Name     string
+	// Name is the task type name.
+	Name string
+	// Duration is the combined duration of the grouped children.
 	Duration time.Duration
-	Count    int
-	// Node is set when count == 1 (single instance).
+	// Count is the number of grouped child instances.
+	Count int
+	// Node is set when Count is 1.
 	Node *TaskNode
-	// Min holds stats for aggregated groups along with Max, P50 and P99.
+	// Min is the minimum duration in the group.
 	Min time.Duration
+	// Max is the maximum duration in the group.
 	Max time.Duration
+	// P50 is the median duration in the group.
 	P50 time.Duration
+	// P99 is the 99th percentile duration in the group.
 	P99 time.Duration
 }
 

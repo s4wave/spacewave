@@ -64,12 +64,10 @@ func CodesignMacOS(ctx context.Context, le *logrus.Entry, binPath string) error 
 
 	// Sign the binary and verify the signature strictly.
 	cmd := uexec.NewCmd(ctx, "codesign", args...)
-	cmd.Env = os.Environ()
 	if err := uexec.ExecCmd(le, cmd); err != nil {
 		return errors.Wrapf(err, "codesign sign (identity=%q)", identity)
 	}
 	verifyCmd := uexec.NewCmd(ctx, "codesign", "--verify", "--strict", binPath)
-	verifyCmd.Env = os.Environ()
 	if err := uexec.ExecCmd(le, verifyCmd); err != nil {
 		return errors.Wrapf(err, "codesign verify (identity=%q, %s=%q)", identity, MacOSSignEntitlementsEnv, os.Getenv(MacOSSignEntitlementsEnv))
 	}

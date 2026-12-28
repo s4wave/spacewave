@@ -50,7 +50,6 @@ func CompressBrotli(ctx context.Context, le *logrus.Entry, workingPath, binPath 
 		"-o", brPathRel,
 		binPathRel,
 	)
-	ecmd.Env = os.Environ()
 	ecmd.Dir = workingPath
 
 	// Run Brotli and measure the compression time.

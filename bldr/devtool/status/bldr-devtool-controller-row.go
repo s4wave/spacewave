@@ -34,12 +34,18 @@ func (s BldrDevtoolControllerState) String() string {
 
 // BldrDevtoolControllerRow describes one controller load or exec directive row.
 type BldrDevtoolControllerRow struct {
-	ID           string
+	// ID uniquely identifies the controller directive row.
+	ID string
+	// ControllerID is the controller configuration ID.
 	ControllerID string
-	Kind         string
-	State        BldrDevtoolControllerState
-	Summary      string
-	Error        string
+	// Kind identifies whether the directive loads or executes the controller.
+	Kind string
+	// State is the current directive state.
+	State BldrDevtoolControllerState
+	// Summary is a concise status message.
+	Summary string
+	// Error holds the failure message if the directive failed.
+	Error string
 }
 
 func bldrDevtoolControllerRowEqual(a, b BldrDevtoolControllerRow) bool {

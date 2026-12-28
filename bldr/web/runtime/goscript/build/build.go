@@ -266,7 +266,11 @@ func BuildWebGoScriptRuntimeScript(
 		return nil, errors.Wrap(err, "write goscript runtime entrypoint")
 	}
 
-	return runRolldownGoScriptBundle(ctx, le, bldrDistRoot, workDir, goScriptOutputRoot, entrypointPath, outPath, goScriptMinifyFrom(minify), sourcemaps, codeSplitting, GoScriptSharedBundleOptions{})
+	return runRolldownGoScriptBundle(
+		ctx, le, bldrDistRoot, workDir, goScriptOutputRoot,
+		entrypointPath, outPath, goScriptMinifyFrom(minify),
+		sourcemaps, codeSplitting, GoScriptSharedBundleOptions{},
+	)
 }
 
 // BuildWebGoScriptSharedProviderScript builds the shared GoScript provider web package.
@@ -443,7 +447,8 @@ func runRolldownGoScriptSharedProvider(
 	}
 
 	// Record the shared provider inputs and output sizes.
-	if err := writeGoScriptBundleDirectoryReport(GoScriptBundleReportPath(workDir), outWebPkgPath, result.Inputs, minify != GoScriptMinifyNone, sourcemaps, true); err != nil {
+	reportPath := GoScriptBundleReportPath(workDir)
+	if err := writeGoScriptBundleDirectoryReport(reportPath, outWebPkgPath, result.Inputs, minify != GoScriptMinifyNone, sourcemaps, true); err != nil {
 		return nil, nil, err
 	}
 	return importMap, result.Inputs, nil

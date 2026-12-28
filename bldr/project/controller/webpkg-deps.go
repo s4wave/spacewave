@@ -133,7 +133,9 @@ func readCompilerWebPkgs(le *logrus.Entry, manifestID string, builder *configset
 // compilerConfig is implemented by compiler configs that support both
 // JSON and binary VT decoding.
 type compilerConfig interface {
+	// UnmarshalJSON decodes a JSON-encoded compiler config.
 	UnmarshalJSON([]byte) error
+	// UnmarshalVT decodes a protobuf-encoded compiler config.
 	UnmarshalVT([]byte) error
 }
 

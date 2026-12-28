@@ -472,7 +472,10 @@ func (c *Controller) Execute(ctx context.Context) error {
 		}
 
 		// Wait for a quiet period after the watched files change.
-		le.WithField("dur", watchDur.String()).Debugf("watching for changes in %d files and %d directories and %d sub-manifests", len(watchedFiles), sourceWatcher.GetDirCount(), subManifestCount)
+		le.WithField("dur", watchDur.String()).Debugf(
+			"watching for changes in %d files and %d directories and %d sub-manifests",
+			len(watchedFiles), sourceWatcher.GetDirCount(), subManifestCount,
+		)
 		c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
 			State:                   ManifestBuilderLifecycleStateDone,
 			CacheHit:                cacheHit,

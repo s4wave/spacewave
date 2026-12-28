@@ -196,48 +196,8 @@ func AnalyzePackages(
 		explicitFactoryPackagePaths[packagePath] = struct{}{}
 	}
 
-	// Identify the modules whose dependency paths belong to the program.
-	programModulePaths := make(map[string]struct{}, len(packagePaths))
-	for _, pkg := range loadedPackages {
-		if pkg.Module == nil {
-			continue
-		}
-		if _, ok := explicitFactoryPackagePaths[pkg.PkgPath]; ok {
-			programModulePaths[pkg.Module.Path] = struct{}{}
-		}
-	}
-
 	// Walk same-module imports without retaining their syntax trees.
-	programPackages := make(map[string]*packages.Package)
-	addPkgsStack := make([]*packages.Package, len(loadedPackages))
-	copy(addPkgsStack, loadedPackages)
-	for len(addPkgsStack) != 0 {
-		pkg := addPkgsStack[len(addPkgsStack)-1]
-		addPkgsStack = addPkgsStack[:len(addPkgsStack)-1]
-		if _, ok := res.packages[pkg.PkgPath]; ok || pkg.Module == nil {
-			continue
-		}
-		if _, ok := programModulePaths[pkg.Module.Path]; !ok {
-			continue
-		}
-		res.packages[pkg.PkgPath] = &Package{
-			Path:        pkg.PkgPath,
-			Name:        pkg.Name,
-			SourceFiles: pkg.CompiledGoFiles,
-			EmbedFiles:  pkg.EmbedFiles,
-		}
-		programPackages[pkg.PkgPath] = pkg
-
-		// add other packages from the same module as well
-		for _, lpkg := range pkg.Imports {
-			if _, ok := res.packages[lpkg.PkgPath]; ok || lpkg.Module == nil {
-				continue
-			}
-			if lpkg.Module.Path == pkg.Module.Path {
-				addPkgsStack = append(addPkgsStack, lpkg)
-			}
-		}
-	}
+	programPackages := collectProgramPackages(loadedPackages, explicitFactoryPackagePaths, res.packages)
 
 	// Require at least one analyzed package before continuing.
 	le.Debugf("loaded %d init packages to analyze", len(res.packages))
@@ -594,4 +554,65 @@ func (a *Analysis) AddVariableDefImports(le *logrus.Entry, varDefs []*vardef.Plu
 			WithField("import-type-name", pkgName).
 			Debug("added package to plugin-file imports list")
 	}
+}
+
+// collectProgramPackages records all packages belonging to the modules of the
+// explicit factory roots without retaining syntax trees.
+func collectProgramPackages(
+	loadedPackages []*packages.Package,
+	explicitFactoryPackagePaths map[string]struct{},
+	dest map[string]*Package,
+) map[string]*packages.Package {
+	// Identify the modules whose dependency paths belong to the program.
+	programModulePaths := collectModulePaths(loadedPackages, explicitFactoryPackagePaths)
+
+	// Walk same-module imports without retaining their syntax trees.
+	programPackages := make(map[string]*packages.Package)
+	addPkgsStack := make([]*packages.Package, len(loadedPackages))
+	copy(addPkgsStack, loadedPackages)
+	for len(addPkgsStack) != 0 {
+		pkg := addPkgsStack[len(addPkgsStack)-1]
+		addPkgsStack = addPkgsStack[:len(addPkgsStack)-1]
+		if _, ok := dest[pkg.PkgPath]; ok || pkg.Module == nil {
+			continue
+		}
+		if _, ok := programModulePaths[pkg.Module.Path]; !ok {
+			continue
+		}
+		dest[pkg.PkgPath] = &Package{
+			Path:        pkg.PkgPath,
+			Name:        pkg.Name,
+			SourceFiles: pkg.CompiledGoFiles,
+			EmbedFiles:  pkg.EmbedFiles,
+		}
+		programPackages[pkg.PkgPath] = pkg
+
+		// Add other packages from the same module as well.
+		for _, lpkg := range pkg.Imports {
+			if _, ok := dest[lpkg.PkgPath]; ok || lpkg.Module == nil {
+				continue
+			}
+			if lpkg.Module.Path == pkg.Module.Path {
+				addPkgsStack = append(addPkgsStack, lpkg)
+			}
+		}
+	}
+	return programPackages
+}
+
+// collectModulePaths returns the module paths containing any explicit root package.
+func collectModulePaths(
+	loadedPackages []*packages.Package,
+	explicitFactoryPackagePaths map[string]struct{},
+) map[string]struct{} {
+	paths := make(map[string]struct{}, len(explicitFactoryPackagePaths))
+	for _, pkg := range loadedPackages {
+		if pkg.Module == nil {
+			continue
+		}
+		if _, ok := explicitFactoryPackagePaths[pkg.PkgPath]; ok {
+			paths[pkg.Module.Path] = struct{}{}
+		}
+	}
+	return paths
 }

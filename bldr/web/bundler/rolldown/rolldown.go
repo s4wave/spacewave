@@ -46,37 +46,13 @@ func ValidateBuildRequest(req *BuildRequest) error {
 	}
 
 	// Require each entrypoint to carry a unique name and absolute input path.
-	if len(req.GetEntrypoints()) == 0 {
-		return errors.New("entrypoints are required")
-	}
-	seenNames := make(map[string]struct{}, len(req.GetEntrypoints()))
-	for i, entrypoint := range req.GetEntrypoints() {
-		if entrypoint == nil {
-			return errors.Errorf("entrypoints[%d] is nil", i)
-		}
-		name := entrypoint.GetName()
-		if strings.TrimSpace(name) == "" {
-			return errors.Errorf("entrypoints[%d].name is required", i)
-		}
-		if _, ok := seenNames[name]; ok {
-			return errors.Errorf("entrypoints[%d].name %q is duplicated", i, name)
-		}
-		seenNames[name] = struct{}{}
-		field := "entrypoints[" + strconv.Itoa(i) + "].input_path"
-		if err := validateAbsolutePath(field, entrypoint.GetInputPath()); err != nil {
-			return err
-		}
+	if err := validateEntrypoints(req.GetEntrypoints()); err != nil {
+		return err
 	}
 
 	// Check the format, platform, and sourcemap against the accepted values.
-	if _, ok := validFormats[req.GetFormat()]; !ok {
-		return errors.Errorf("format %q is invalid", req.GetFormat())
-	}
-	if _, ok := validPlatforms[req.GetPlatform()]; !ok {
-		return errors.Errorf("platform %q is invalid", req.GetPlatform())
-	}
-	if _, ok := validSourcemaps[req.GetSourcemap()]; !ok {
-		return errors.Errorf("sourcemap %q is invalid", req.GetSourcemap())
+	if err := validateBuildTargetOptions(req.GetFormat(), req.GetPlatform(), req.GetSourcemap()); err != nil {
+		return err
 	}
 
 	// Enforce the format-dependent code splitting and iife constraints.
@@ -105,13 +81,8 @@ func ValidateBuildRequest(req *BuildRequest) error {
 	}
 
 	// Check each loader key and kind against the accepted loader kinds.
-	for key, loader := range req.GetLoaders() {
-		if strings.TrimSpace(key) == "" {
-			return errors.New("loaders contains an empty key")
-		}
-		if _, ok := validLoaderKinds[loader]; !ok {
-			return errors.Errorf("loader %q for %q is invalid", loader, key)
-		}
+	if err := validateLoaders(req.GetLoaders()); err != nil {
+		return err
 	}
 
 	// Validate the GoScript output root and the inject, override, and alias path maps.
@@ -201,7 +172,7 @@ func Build(ctx context.Context, le *logrus.Entry, stateDir, toolRoot string, req
 	// Run the Rolldown runner through Bun and read back the structured result.
 	cmd := bldr_exec.NewCmd(ctx, bunPath, runnerPath, requestPath, resultPath, dependencyRoot)
 	cmd.Dir = req.GetWorkingDir()
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "NODE_DISABLE_COLORS=1", "FORCE_COLOR=0", "CI=1")
+	cmd.Env = append(cmd.Environ(), "NO_COLOR=1", "NODE_DISABLE_COLORS=1", "FORCE_COLOR=0", "CI=1")
 	runErr := bldr_exec.StartAndWait(ctx, le, cmd)
 	result, parseErr := readBuildResult(resultPath)
 	if result != nil {
@@ -432,7 +403,12 @@ func sortBuildResult(result *BuildResult) {
 		}
 
 		// Compare the string fields, then the byte count.
-		for _, pair := range [][2]string{{a.GetPath(), b.GetPath()}, {a.GetType(), b.GetType()}, {a.GetEntrypointName(), b.GetEntrypointName()}, {a.GetSha256(), b.GetSha256()}} {
+		for _, pair := range [][2]string{
+			{a.GetPath(), b.GetPath()},
+			{a.GetType(), b.GetType()},
+			{a.GetEntrypointName(), b.GetEntrypointName()},
+			{a.GetSha256(), b.GetSha256()},
+		} {
 			if c := strings.Compare(pair[0], pair[1]); c != 0 {
 				return c
 			}
@@ -459,7 +435,13 @@ func sortBuildResult(result *BuildResult) {
 		}
 
 		// Compare the message fields, then the line and column position.
-		for _, pair := range [][2]string{{a.GetSeverity(), b.GetSeverity()}, {a.GetMessage(), b.GetMessage()}, {a.GetCode(), b.GetCode()}, {a.GetFile(), b.GetFile()}, {a.GetLineText(), b.GetLineText()}} {
+		for _, pair := range [][2]string{
+			{a.GetSeverity(), b.GetSeverity()},
+			{a.GetMessage(), b.GetMessage()},
+			{a.GetCode(), b.GetCode()},
+			{a.GetFile(), b.GetFile()},
+			{a.GetLineText(), b.GetLineText()},
+		} {
 			if c := strings.Compare(pair[0], pair[1]); c != 0 {
 				return c
 			}
@@ -491,4 +473,61 @@ func formatDiagnostic(diagnostic *Diagnostic) string {
 			diagnostic.GetMessage()
 	}
 	return "[" + diagnostic.GetSeverity() + "] " + diagnostic.GetMessage()
+}
+
+// validateEntrypoints checks that entrypoints is non-empty, unique, and absolute.
+func validateEntrypoints(entrypoints []*Entrypoint) error {
+	if len(entrypoints) == 0 {
+		return errors.New("entrypoints are required")
+	}
+	seenNames := make(map[string]struct{}, len(entrypoints))
+	for i, entrypoint := range entrypoints {
+		if entrypoint == nil {
+			return errors.Errorf("entrypoints[%d] is nil", i)
+		}
+		name := entrypoint.GetName()
+		if strings.TrimSpace(name) == "" {
+			return errors.Errorf("entrypoints[%d].name is required", i)
+		}
+		if _, ok := seenNames[name]; ok {
+			return errors.Errorf("entrypoints[%d].name %q is duplicated", i, name)
+		}
+		seenNames[name] = struct{}{}
+		field := "entrypoints[" + strconv.Itoa(i) + "].input_path"
+		if err := validateAbsolutePath(field, entrypoint.GetInputPath()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateBuildTargetOptions checks format, platform, and sourcemap values.
+func validateBuildTargetOptions(format, platform, sourcemap string) error {
+	for _, tc := range []struct {
+		field  string
+		value  string
+		values map[string]struct{}
+	}{
+		{"format", format, validFormats},
+		{"platform", platform, validPlatforms},
+		{"sourcemap", sourcemap, validSourcemaps},
+	} {
+		if _, ok := tc.values[tc.value]; !ok {
+			return errors.Errorf("%s %q is invalid", tc.field, tc.value)
+		}
+	}
+	return nil
+}
+
+// validateLoaders checks that every loader key is non-empty and its kind is valid.
+func validateLoaders(loaders map[string]string) error {
+	for key, loader := range loaders {
+		if strings.TrimSpace(key) == "" {
+			return errors.New("loaders contains an empty key")
+		}
+		if _, ok := validLoaderKinds[loader]; !ok {
+			return errors.Errorf("loader %q for %q is invalid", loader, key)
+		}
+	}
+	return nil
 }

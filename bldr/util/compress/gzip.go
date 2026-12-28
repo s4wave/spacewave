@@ -39,7 +39,6 @@ func CompressGzip(ctx context.Context, le *logrus.Entry, workingPath, binPath st
 		"--suffix", ".gz",
 		binPathRel,
 	)
-	ecmd.Env = os.Environ()
 	ecmd.Dir = workingPath
 
 	// Run gzip and measure the compression time.

@@ -84,7 +84,6 @@ func GetDefaultEnv() []string {
 // NewGoCompilerCmd builds a compiler command with module defaults and the caller's environment.
 func NewGoCompilerCmd(ctx context.Context, cmd string, args ...string) *exec.Cmd {
 	ecmd := uexec.NewCmd(ctx, cmd, args...)
-	ecmd.Env = os.Environ()
 	ecmd.Env = append(ecmd.Env, GetDefaultEnv()...)
 	return ecmd
 }

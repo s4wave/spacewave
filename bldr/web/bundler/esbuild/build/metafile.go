@@ -2,28 +2,12 @@ package bldr_web_bundler_esbuild_build
 
 import "github.com/aperturerobotics/fastjson"
 
-// EsbuildMetafile contains a JSON object with information about inputs and outputs.
-//
-// The paths in the outputs are relative to the working directory.
+// EsbuildMetafile represents an esbuild build metafile.
 type EsbuildMetafile struct {
-	Inputs  map[string]EsbuildMetafileInput  `json:"inputs"`
+	// Inputs maps source file paths to their input metadata.
+	Inputs map[string]EsbuildMetafileInput `json:"inputs"`
+	// Outputs maps output file paths to their output metadata.
 	Outputs map[string]EsbuildMetaFileOutput `json:"outputs"`
-}
-
-// EsbuildMetafileInput is an input in the metafile.
-type EsbuildMetafileInput struct {
-	Bytes int `json:"bytes"`
-}
-
-// EsbuildMetaFileOutput is an output in the metafile.
-type EsbuildMetaFileOutput struct {
-	Bytes      int    `json:"bytes"`
-	EntryPoint string `json:"entryPoint"`
-	CssBundle  string `json:"cssBundle"`
-	// Imports
-	// Exports
-	// EntryPoint?
-	// CssBundle?
 }
 
 // ParseEsbuildMetafile parses an esbuild metafile with the shared fastjson path.

@@ -40,7 +40,7 @@ func (s *PluginHostStorage) AddFactories(b bus.Bus, sr *static.Resolver) {
 
 // BuildVolumeConfig creates the volume config for the store ID.
 // Returns nil if the storage cannot produce Volume.
-// baseVolCtrlConf can be nil
+// baseVolCtrlConf can be nil.
 func (s *PluginHostStorage) BuildVolumeConfig(id string, baseVolCtrlConf *volume_controller.Config) (config.Config, error) {
 	return &plugin_host_storage_volume.Config{
 		StorageId:       s.storageID,

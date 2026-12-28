@@ -101,41 +101,6 @@ func (r *BrowserBundleResult) renderIndex(imports map[string]string) (string, er
 	return string(page), err
 }
 
-// DefaultManifestBundle describes the browser-discoverable manifest bundle
-// transport for first-boot range reads.
-type DefaultManifestBundle struct {
-	// Metadata is the URL of the bundle's range-read metadata.
-	Metadata string `json:"metadata"`
-	// Pack is the URL of the bundle's packfile.
-	Pack string `json:"pack"`
-}
-
-// BuildManifest is the manifest.json structure written alongside index.html.
-// The prerender build script reads this to discover asset URLs.
-type BuildManifest struct {
-	// Entrypoint is the URL of the entrypoint script.
-	Entrypoint string `json:"entrypoint"`
-	// EntrypointDecompressedSize is the byte size of Entrypoint after HTTP decompression.
-	EntrypointDecompressedSize int64 `json:"entrypointDecompressedSize,omitempty"`
-	// ServiceWorker is the URL of the service worker script.
-	ServiceWorker string `json:"serviceWorker"`
-	// SharedWorker is the URL of the shared worker script.
-	SharedWorker string `json:"sharedWorker"`
-	// Wasm is the URL of the runtime WebAssembly module, if any.
-	Wasm string `json:"wasm,omitempty"`
-	// OpfsWorker is the URL of the OPFS worker script, if any.
-	OpfsWorker string `json:"opfsWorker,omitempty"`
-	// RequiredStaticAssets lists the URLs the service worker precaches so the
-	// app restarts offline.
-	RequiredStaticAssets []string `json:"requiredStaticAssets,omitempty"`
-	// CSS lists the stylesheet URLs the document loads.
-	CSS []string `json:"css"`
-	// AutoStart starts the app without waiting for a user action.
-	AutoStart bool `json:"autoStart,omitempty"`
-	// DefaultManifestBundle is the first-boot manifest bundle, if any.
-	DefaultManifestBundle *DefaultManifestBundle `json:"defaultManifestBundle,omitempty"`
-}
-
 const stableBootFilename = "boot.mjs"
 
 // rendererBootPath is the origin-absolute boot script path in the renderer
@@ -330,18 +295,30 @@ const bootStateResetAttemptKey='spacewave-browser-app-state-reset-attempted';
 const bootReloadParam='brr';
 const g=globalThis;
 const bootStorageResetRules=[
-  {area:'localStorage',kind:'key',key:'spacewave-has-session',owner:'browser-boot-session-hint',durability:'derived-shell-hint',resetPolicy:'reset',migrationPolicy:'recompute-from-session-list'},
-  {area:'localStorage',kind:'key',key:'spacewave-has-interacted',owner:'landing-ui',durability:'derived-ui-hint',resetPolicy:'reset',migrationPolicy:'recompute-from-interaction'},
-  {area:'localStorage',kind:'key',key:'spacewave-state-devtools',owner:'devtools-ui',durability:'developer-ui-preference',resetPolicy:'reset',migrationPolicy:'recreate-default-devtools-state'},
-  {area:'localStorage',kind:'key',key:'spacewave-devtools-state',owner:'devtools-ui',durability:'developer-ui-preference',resetPolicy:'reset',migrationPolicy:'recreate-default-devtools-state'},
-  {area:'localStorage',kind:'key',key:'app-persistent',owner:'web-state-atom',durability:'unknown-persistent-state',resetPolicy:'preserve',migrationPolicy:'owner-audit-required-before-reset'},
-  {area:'localStorage',kind:'prefix',key:'tab-state-',owner:'shell-tab-state-atom',durability:'unknown-tab-scoped-state',resetPolicy:'preserve',migrationPolicy:'call-site-audit-required-before-reset'},
-  {area:'sessionStorage',kind:'key',key:'shell-tabs-state',owner:'shell-tabs-ui',durability:'session-ui-state',resetPolicy:'reset',migrationPolicy:'recreate-default-home-tab'},
-  {area:'sessionStorage',kind:'key',key:'shell-tabs-layout',owner:'shell-tabs-ui',durability:'session-ui-state',resetPolicy:'reset',migrationPolicy:'recreate-default-layout'},
-  {area:'sessionStorage',kind:'key',key:'spacewave-sso-start-provider',owner:'sso-start-flow',durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'},
-  {area:'sessionStorage',kind:'key',key:'spacewave-sso-return-to',owner:'sso-start-flow',durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'},
-  {area:'sessionStorage',kind:'key',key:'spacewave-pending-route',owner:'pending-route-flow',durability:'transient-route-workflow-state',resetPolicy:'preserve',migrationPolicy:'pending-route-owner-reset-only'},
-  {area:'sessionStorage',kind:'key',key:'spacewave-auth-handoff-payload',owner:'auth-handoff-flow',durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'}
+  {area:'localStorage',kind:'key',key:'spacewave-has-session',owner:'browser-boot-session-hint',
+    durability:'derived-shell-hint',resetPolicy:'reset',migrationPolicy:'recompute-from-session-list'},
+  {area:'localStorage',kind:'key',key:'spacewave-has-interacted',owner:'landing-ui',
+    durability:'derived-ui-hint',resetPolicy:'reset',migrationPolicy:'recompute-from-interaction'},
+  {area:'localStorage',kind:'key',key:'spacewave-state-devtools',owner:'devtools-ui',
+    durability:'developer-ui-preference',resetPolicy:'reset',migrationPolicy:'recreate-default-devtools-state'},
+  {area:'localStorage',kind:'key',key:'spacewave-devtools-state',owner:'devtools-ui',
+    durability:'developer-ui-preference',resetPolicy:'reset',migrationPolicy:'recreate-default-devtools-state'},
+  {area:'localStorage',kind:'key',key:'app-persistent',owner:'web-state-atom',
+    durability:'unknown-persistent-state',resetPolicy:'preserve',migrationPolicy:'owner-audit-required-before-reset'},
+  {area:'localStorage',kind:'prefix',key:'tab-state-',owner:'shell-tab-state-atom',
+    durability:'unknown-tab-scoped-state',resetPolicy:'preserve',migrationPolicy:'call-site-audit-required-before-reset'},
+  {area:'sessionStorage',kind:'key',key:'shell-tabs-state',owner:'shell-tabs-ui',
+    durability:'session-ui-state',resetPolicy:'reset',migrationPolicy:'recreate-default-home-tab'},
+  {area:'sessionStorage',kind:'key',key:'shell-tabs-layout',owner:'shell-tabs-ui',
+    durability:'session-ui-state',resetPolicy:'reset',migrationPolicy:'recreate-default-layout'},
+  {area:'sessionStorage',kind:'key',key:'spacewave-sso-start-provider',owner:'sso-start-flow',
+    durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'},
+  {area:'sessionStorage',kind:'key',key:'spacewave-sso-return-to',owner:'sso-start-flow',
+    durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'},
+  {area:'sessionStorage',kind:'key',key:'spacewave-pending-route',owner:'pending-route-flow',
+    durability:'transient-route-workflow-state',resetPolicy:'preserve',migrationPolicy:'pending-route-owner-reset-only'},
+  {area:'sessionStorage',kind:'key',key:'spacewave-auth-handoff-payload',owner:'auth-handoff-flow',
+    durability:'transient-auth-workflow-state',resetPolicy:'preserve',migrationPolicy:'auth-flow-owner-reset-only'}
 ];
 g.__swBootStorageResetRules=bootStorageResetRules.map(function(rule){return Object.assign({},rule)});
 function storageResetKeys(area,kind){
@@ -383,7 +360,11 @@ const startupPhaseInfo={
   done:{label:'Done',detail:'Spacewave is ready.'}
 };
 const startupPhaseOrder=['prepare','connect','runtime','frame','done'];
-const bootPhaseStartupPhase={loading:'prepare',manifest:'prepare','manifest-ready':'prepare','manifest-error':'prepare',wasm:'connect',entrypoint:'connect','entrypoint-error':'connect',runtime:'runtime',ready:'runtime','runtime-error':'runtime',app:'frame'};
+const bootPhaseStartupPhase={
+  loading:'prepare',manifest:'prepare','manifest-ready':'prepare','manifest-error':'prepare',
+  wasm:'connect',entrypoint:'connect','entrypoint-error':'connect',
+  runtime:'runtime',ready:'runtime','runtime-error':'runtime',app:'frame'
+};
 function clampBootProgress(progress){
   if(progress===undefined||!Number.isFinite(progress))return undefined;
   return Math.max(0,Math.min(1,progress));
@@ -477,9 +458,19 @@ function updateStaticPhaseRail(currentID,bootState){
     const phaseState=i<currentIdx?'complete':i===currentIdx&&bootState==='error'?'error':i===currentIdx?'current':'pending';
     target.setAttribute('data-sw-boot-phase-state',phaseState);
     const dot=target.querySelector('[data-sw-boot-phase-dot]');
-    if(dot)dot.style.background=phaseState==='error'?'var(--color-destructive,#ef4444)':phaseState==='pending'?'color-mix(in srgb,var(--color-foreground,#fafafa) 15%,transparent)':'var(--color-brand,var(--color-logo-blue,#4f8cff))';
+    if(dot)dot.style.background=phaseState==='error'
+      ?'var(--color-destructive,#ef4444)'
+      :phaseState==='pending'
+        ?'color-mix(in srgb,var(--color-foreground,#fafafa) 15%,transparent)'
+        :'var(--color-brand,var(--color-logo-blue,#4f8cff))';
     const label=target.querySelector('[data-sw-boot-phase-label]');
-    if(label)label.style.color=phaseState==='error'?'var(--color-destructive,#ef4444)':phaseState==='current'?'var(--color-foreground,#fafafa)':phaseState==='complete'?'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 70%,transparent)':'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 40%,transparent)';
+    if(label)label.style.color=phaseState==='error'
+      ?'var(--color-destructive,#ef4444)'
+      :phaseState==='current'
+        ?'var(--color-foreground,#fafafa)'
+        :phaseState==='complete'
+          ?'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 70%,transparent)'
+          :'color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 40%,transparent)';
   }
 }
 function retryBoot(){
@@ -668,8 +659,18 @@ function absPath(path){
 // bootDownloadEvent.
 function readBootDownloads(){return g.__swBootDownloads||[]}
 function bootDownloadFraction(d){if(d.state==='complete')return 1;if(d.total===undefined)return undefined;return Math.max(0,Math.min(1,d.loaded/d.total))}
-function formatBootBytes(bytes){if(!bytes||bytes<=0)return'0 B';const sizes=['B','KiB','MiB','GiB'];const i=Math.min(sizes.length-1,Math.floor(Math.log(bytes)/Math.log(1024)));return parseFloat((bytes/Math.pow(1024,i)).toFixed(1))+' '+sizes[i]}
-function bootDownloadDetail(d){if(d.state==='error')return d.error||'Failed';if(d.total!==undefined)return formatBootBytes(d.loaded)+' / '+formatBootBytes(d.total);if(d.loaded>0)return formatBootBytes(d.loaded);return''}
+function formatBootBytes(bytes){
+  if(!bytes||bytes<=0)return'0 B';
+  const sizes=['B','KiB','MiB','GiB'];
+  const i=Math.min(sizes.length-1,Math.floor(Math.log(bytes)/Math.log(1024)));
+  return parseFloat((bytes/Math.pow(1024,i)).toFixed(1))+' '+sizes[i];
+}
+function bootDownloadDetail(d){
+  if(d.state==='error')return d.error||'Failed';
+  if(d.total!==undefined)return formatBootBytes(d.loaded)+' / '+formatBootBytes(d.total);
+  if(d.loaded>0)return formatBootBytes(d.loaded);
+  return'';
+}
 function upsertBootDownload(id,patch){
   const current=readBootDownloads();
   const index=current.findIndex(function(d){return d.id===id});
@@ -679,9 +680,22 @@ function upsertBootDownload(id,patch){
   renderBootDownloads();
   window.dispatchEvent(new CustomEvent(bootDownloadEvent,{detail:readBootDownloads()}));
 }
-function beginBootDownload(id,label,total){const patch={label:label,loaded:0,state:'active'};if(total&&Number.isFinite(total)&&total>0)patch.total=total;upsertBootDownload(id,patch)}
-function advanceBootDownload(id,loaded,total){const patch={loaded:Math.max(0,loaded),state:'active'};if(total&&Number.isFinite(total)&&total>0)patch.total=total;upsertBootDownload(id,patch)}
-function completeBootDownload(id){const cur=readBootDownloads().find(function(d){return d.id===id});const patch={state:'complete'};if(cur&&cur.total!==undefined)patch.loaded=cur.total;upsertBootDownload(id,patch)}
+function beginBootDownload(id,label,total){
+  const patch={label:label,loaded:0,state:'active'};
+  if(total&&Number.isFinite(total)&&total>0)patch.total=total;
+  upsertBootDownload(id,patch);
+}
+function advanceBootDownload(id,loaded,total){
+  const patch={loaded:Math.max(0,loaded),state:'active'};
+  if(total&&Number.isFinite(total)&&total>0)patch.total=total;
+  upsertBootDownload(id,patch);
+}
+function completeBootDownload(id){
+  const cur=readBootDownloads().find(function(d){return d.id===id});
+  const patch={state:'complete'};
+  if(cur&&cur.total!==undefined)patch.loaded=cur.total;
+  upsertBootDownload(id,patch);
+}
 function failBootDownload(id,error){const patch={state:'error'};if(error!==undefined)patch.error=error;upsertBootDownload(id,patch)}
 async function streamBootDownload(id,label,response,totalHint,onProgress){
   const total=(totalHint&&totalHint>0)?totalHint:parsePositiveByteLength(response.headers&&response.headers.get?response.headers.get('content-length'):undefined);
@@ -735,13 +749,16 @@ function renderBootDownloadRow(container,id){
   head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:0.5rem;font-size:0.7rem';
   const label=document.createElement('span');
   label.setAttribute('data-sw-boot-download-label','');
-  label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:color-mix(in srgb,var(--color-foreground,#fafafa) 85%,transparent)';
+  label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;'
+    +'color:color-mix(in srgb,var(--color-foreground,#fafafa) 85%,transparent)';
   const detail=document.createElement('span');
   detail.setAttribute('data-sw-boot-download-detail','');
-  detail.style.cssText='flex-shrink:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 70%,transparent)';
+  detail.style.cssText='flex-shrink:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;'
+    +'font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--color-foreground-alt,#a1a1aa) 70%,transparent)';
   head.appendChild(label);head.appendChild(detail);
   const track=document.createElement('div');
-  track.style.cssText='position:relative;height:0.375rem;width:100%;overflow:hidden;border-radius:9999px;background:color-mix(in srgb,var(--color-foreground,#fafafa) 8%,transparent)';
+  track.style.cssText='position:relative;height:0.375rem;width:100%;overflow:hidden;border-radius:9999px;'
+    +'background:color-mix(in srgb,var(--color-foreground,#fafafa) 8%,transparent)';
   const bar=document.createElement('div');
   bar.setAttribute('data-sw-boot-download-bar','');
   bar.style.cssText='height:100%;border-radius:9999px;background:var(--color-brand,var(--color-logo-blue,#4f8cff));transition:width 200ms';
@@ -1028,16 +1045,6 @@ func renderIndexHTML(entrypointPath string, importMap web_entrypoint_index.Impor
 		return nil, err
 	}
 	return []byte(indexHTML), nil
-}
-
-// BrowserIceServer is a trusted ICE server embedded in the document shell.
-type BrowserIceServer struct {
-	// URLs lists the server's STUN or TURN URLs.
-	URLs []string `json:"urls"`
-	// Username is the TURN username, if any.
-	Username string `json:"username,omitempty"`
-	// Credential is the TURN credential, if any.
-	Credential string `json:"credential,omitempty"`
 }
 
 const defaultBrowserStunServer = "stun:stun.l.google.com:19302"
@@ -1344,7 +1351,13 @@ func BuildBrowserBundle(
 
 	// Build the renderer bundle and measure the cached phase.
 	rendererStart := time.Now()
-	cssPaths, err := buildRendererCached(ctx, stateDir, cache, sourcesRoot, bldrDistRoot, buildDir, runtimeJsPath, runtimeSwPath, runtimeShwPath, runtimeOpfsWorkerPath, webStartupSrcPath, entrypointHash, minify, sourcemaps, forceDedicatedWorkers, forceMessagePortWorkerComms, devMode, browserIceServers, browserIceServersEndpoint, webPkgImportMap, reactVersion)
+	cssPaths, err := buildRendererCached(
+		ctx, stateDir, cache, sourcesRoot, bldrDistRoot, buildDir,
+		runtimeJsPath, runtimeSwPath, runtimeShwPath, runtimeOpfsWorkerPath,
+		webStartupSrcPath, entrypointHash, minify, sourcemaps,
+		forceDedicatedWorkers, forceMessagePortWorkerComms, devMode,
+		browserIceServers, browserIceServersEndpoint, webPkgImportMap, reactVersion,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1400,7 +1413,14 @@ const ReactDevFilesName = "files.json"
 // reactDevDir, when set, also receives the development build of React and
 // React DOM under ReactDevDir's layout.
 // Returns the import map entries mapping logical specifiers to hashed output paths.
-func BuildWebPkgsBundle(ctx context.Context, le *logrus.Entry, stateDir string, plat bldr_platform.Platform, bldrDistRoot, buildDir, pathPrefix, reactDevDir string, minify, sourcemaps, devMode bool) (web_entrypoint_index.ImportMap, error) {
+func BuildWebPkgsBundle(
+	ctx context.Context,
+	le *logrus.Entry,
+	stateDir string,
+	plat bldr_platform.Platform,
+	bldrDistRoot, buildDir, pathPrefix, reactDevDir string,
+	minify, sourcemaps, devMode bool,
+) (web_entrypoint_index.ImportMap, error) {
 	// build to pkgs/
 	outDir := filepath.Join(buildDir, "pkgs")
 
@@ -1459,7 +1479,15 @@ func BuildWebPkgsBundle(ctx context.Context, le *logrus.Entry, stateDir string, 
 // reactDevDir/pkgs and lists the files with their hashes. The packages keep
 // their production entry names, and import each other through the import map,
 // so each file stands in for the production file at the same path.
-func buildReactDevPkgs(ctx context.Context, le *logrus.Entry, buildDir, stateDir string, refs []*web_pkg.WebPkgRef, reactDevDir, pathPrefix string, client bldr_vite.SRPCViteBundlerClient, cacheDir string) error {
+func buildReactDevPkgs(
+	ctx context.Context,
+	le *logrus.Entry,
+	buildDir, stateDir string,
+	refs []*web_pkg.WebPkgRef,
+	reactDevDir, pathPrefix string,
+	client bldr_vite.SRPCViteBundlerClient,
+	cacheDir string,
+) error {
 	// Take the React refs the release builds, with their production imports.
 	var reactRefs []*web_pkg.WebPkgRef
 	for _, ref := range refs {

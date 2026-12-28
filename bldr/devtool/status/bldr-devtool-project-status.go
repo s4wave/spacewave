@@ -4,22 +4,16 @@ import "slices"
 
 // BldrDevtoolProjectStatus describes the read-only project and build target snapshot.
 type BldrDevtoolProjectStatus struct {
-	ProjectID      string
+	// ProjectID identifies the project.
+	ProjectID string
+	// StartupPlugins lists plugins enabled at startup.
 	StartupPlugins []string
+	// WebStartupPath is the initial web route path.
 	WebStartupPath string
-	ManifestIDs    []string
-	BuildTargets   []BldrDevtoolBuildTargetRow
-}
-
-// BldrDevtoolBuildTargetRow describes one configured build target.
-type BldrDevtoolBuildTargetRow struct {
-	ID                  string
-	ManifestIDs         []string
-	ConfiguredTargetIDs []string
-	ExplicitPlatformIDs []string
-	ResolvedPlatformIDs []string
-	BuildTypes          []string
-	Error               string
+	// ManifestIDs lists all manifests declared by the project.
+	ManifestIDs []string
+	// BuildTargets holds the configured build target rows.
+	BuildTargets []BldrDevtoolBuildTargetRow
 }
 
 func (s BldrDevtoolProjectStatus) clone() BldrDevtoolProjectStatus {

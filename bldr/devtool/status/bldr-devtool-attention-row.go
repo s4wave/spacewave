@@ -30,10 +30,15 @@ func (s BldrDevtoolAttentionSeverity) String() string {
 
 // BldrDevtoolAttentionRow describes one recent attention or error item.
 type BldrDevtoolAttentionRow struct {
-	ID       string
-	Source   string
-	Message  string
-	Detail   string
+	// ID uniquely identifies the attention item.
+	ID string
+	// Source names the subsystem that raised the item.
+	Source string
+	// Message is the short summary displayed to the user.
+	Message string
+	// Detail holds optional expanded diagnostic context.
+	Detail string
+	// Severity indicates the urgency level.
 	Severity BldrDevtoolAttentionSeverity
 }
 

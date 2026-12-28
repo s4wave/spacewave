@@ -10,6 +10,7 @@ type webWorkerHostInvoker struct {
 	invoker     srpc.Invoker
 }
 
+// InvokeMethod forwards the SRPC invocation and wraps any error with the worker ID.
 func (w *webWorkerHostInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
 	ok, err := w.invoker.InvokeMethod(serviceID, methodID, strm)
 	if err != nil {

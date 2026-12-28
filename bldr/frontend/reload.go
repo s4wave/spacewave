@@ -2,7 +2,6 @@ package bldr_frontend
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -258,8 +257,13 @@ func mergeReloadEvent(target, incoming *ReloadEvent) {
 	if incoming.GetDurationMs() > target.GetDurationMs() {
 		target.DurationMs = incoming.GetDurationMs()
 	}
+	seen := make(map[string]struct{}, len(target.Replaced))
+	for _, rep := range target.Replaced {
+		seen[rep] = struct{}{}
+	}
 	for _, rep := range incoming.GetReplaced() {
-		if !slices.Contains(target.Replaced, rep) {
+		if _, ok := seen[rep]; !ok {
+			seen[rep] = struct{}{}
 			target.Replaced = append(target.Replaced, rep)
 		}
 	}

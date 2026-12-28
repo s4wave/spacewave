@@ -80,7 +80,16 @@ func NewCompiler(le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependenc
 // projects. Each module becomes an asset. The host's Bldr entrypoint starts
 // backend modules and configures frontend views with the existing lifecycle.
 // entrypoint is the self-contained bundle of EntrypointSpecifier.
-func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64, entrypoint []byte) (builder.Controller, error) {
+func NewRepositoryCompiler(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	source *unixfs.FSHandle,
+	dependencies kvtx.TxOps,
+	plugin *js.Config,
+	maxExpandedSize int64,
+	entrypoint []byte,
+) (builder.Controller, error) {
 	// Preserve the module order so entrypoint configuration and output paths agree.
 	conf := &Config{
 		Entrypoint: "plugin.mjs", WebPkgs: plugin.GetWebPkgs(), MaxExpandedSize: maxExpandedSize,
@@ -118,7 +127,16 @@ func moduleOutputPath(i int, kind js.JsModuleKind) string {
 // NewSpaceAppCompiler constructs a compiler for a validated two-file Space app
 // folder, overlaying generated entrypoints and resolving carried SDK imports
 // from embedded memory with zero disk writes.
-func NewSpaceAppCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64, opts *ModulesOptions) (builder.Controller, error) {
+func NewSpaceAppCompiler(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	source *unixfs.FSHandle,
+	dependencies kvtx.TxOps,
+	plugin *js.Config,
+	maxExpandedSize int64,
+	opts *ModulesOptions,
+) (builder.Controller, error) {
 	// Reuse the repository module layout and attach the Space app module options.
 	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, opts.Carried[EntrypointSpecifier])
 	if err != nil {
@@ -229,7 +247,14 @@ func (c *Compiler) BuildManifest(ctx context.Context, args *builder.BuildManifes
 }
 
 // compile writes a single esbuild result into an ephemeral output filesystem.
-func (c *Compiler) compile(ctx context.Context, modules *Modules, entries []api.EntryPoint, stdin *api.StdinOptions, output billy.Filesystem, minify, sourcemaps bool) error {
+func (c *Compiler) compile(
+	ctx context.Context,
+	modules *Modules,
+	entries []api.EntryPoint,
+	stdin *api.StdinOptions,
+	output billy.Filesystem,
+	minify, sourcemaps bool,
+) error {
 	// Keep all source resolution in the block plugin and all output in memory.
 	outdir := filepath.Join(string(filepath.Separator), "output")
 	opts := api.BuildOptions{

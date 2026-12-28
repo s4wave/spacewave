@@ -38,10 +38,15 @@ func (s BldrDevtoolCommandState) String() string {
 
 // BldrDevtoolCommandStatus describes the active bldr command.
 type BldrDevtoolCommandStatus struct {
-	Name    string
-	State   BldrDevtoolCommandState
+	// Name identifies the command.
+	Name string
+	// State is the current lifecycle state of the command.
+	State BldrDevtoolCommandState
+	// Summary is a concise status message.
 	Summary string
-	Error   string
+	// Error holds the failure message when State is error.
+	Error string
+	// LogFile is the path to the command log output.
 	LogFile string
 }
 

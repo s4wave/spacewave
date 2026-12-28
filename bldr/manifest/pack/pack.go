@@ -74,6 +74,8 @@ func PackManifestBundle(
 						return false, err
 					}
 					graph.Add(entry.Ref, edges.Walk)
+
+					// replay-safe: WalkObjectBlocks visits immutable blocks once and skips keys already captured.
 					blocks[key] = packBlock{
 						hash:   entry.Ref.GetHash().CloneVT(),
 						stored: &block.StoredBlock{Data: bytes.Clone(entry.Data), Refs: edges.Walk, HeldRefs: edges.Held, RefsSource: source},

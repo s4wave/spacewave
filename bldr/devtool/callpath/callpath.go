@@ -42,17 +42,6 @@ type Options struct {
 // Path is one call path, from its root to its target, as full SSA names.
 type Path []string
 
-// Result is the outcome of a search.
-type Result struct {
-	// Modules are the module paths of the loaded packages.
-	Modules []string
-	// Roots is the number of functions From matched.
-	Roots int
-	// Paths are the shortest path from each root to each target it reaches,
-	// sorted.
-	Paths []Path
-}
-
 // Find loads the packages and returns the call paths from each root to each
 // target it reaches.
 func Find(opts Options) (*Result, error) {

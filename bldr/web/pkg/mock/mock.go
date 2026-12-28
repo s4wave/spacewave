@@ -21,8 +21,14 @@ var MockWebPkgInfo = &web_pkg.WebPkgInfo{
 	Id: MockWebPkgID,
 }
 
+// mockFS and mockFSContents back the exported MockFS and MockFSContents values.
+var mockFS, mockFSContents = iofs_mock.NewMockIoFS()
+
 // MockFS is the mock web package contents fs.
-var MockFS, MockFSContents = iofs_mock.NewMockIoFS()
+var MockFS = mockFS
+
+// MockFSContents holds the backing contents of MockFS.
+var MockFSContents = mockFSContents
 
 // NewMockWebPkg constructs the mock web package.
 func NewMockWebPkg() web_pkg.WebPkg {

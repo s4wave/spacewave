@@ -164,6 +164,7 @@ func isDir(path string) bool {
 
 // ModuleNotFoundError reports the unresolved import path.
 type ModuleNotFoundError struct {
+	// Path is the import specifier that could not be resolved.
 	Path string
 }
 

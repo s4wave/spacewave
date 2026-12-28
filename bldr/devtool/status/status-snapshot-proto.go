@@ -113,13 +113,14 @@ func buildDevtoolStatusManifestFetchRows(rows []BldrDevtoolManifestFetchRow) []*
 	out := make([]*DevtoolStatusManifestFetchRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, &DevtoolStatusManifestFetchRow{
-			Id:                  row.ID,
-			ManifestId:          row.ManifestID,
-			PlatformIds:         splitStatusList(row.PlatformID),
-			BuildTypes:          splitStatusList(row.BuildType),
-			RemoteIds:           splitStatusList(row.RemoteID),
-			State:               buildDevtoolStatusManifestState(row.State),
-			ReadyRefCount:       uint32(row.ReadyRefCount), //nolint:gosec // status counts originate from in-memory slice lengths and are serialized as the proto's uint32 count.
+			Id:          row.ID,
+			ManifestId:  row.ManifestID,
+			PlatformIds: splitStatusList(row.PlatformID),
+			BuildTypes:  splitStatusList(row.BuildType),
+			RemoteIds:   splitStatusList(row.RemoteID),
+			State:       buildDevtoolStatusManifestState(row.State),
+			// ReadyRefCount fits in uint32 because it comes from in-memory slice lengths.
+			ReadyRefCount:       uint32(row.ReadyRefCount), //nolint:gosec
 			ReadyRefs:           row.ReadyRefs,
 			LocalBuildIds:       splitStatusList(row.LocalBuildIDs),
 			BlockedOnLocalBuild: row.BlockedOnLocalBuild,

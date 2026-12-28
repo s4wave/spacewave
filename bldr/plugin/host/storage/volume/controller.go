@@ -108,7 +108,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 			hostVolumeID + "-srv": hostStorageVolumeRpcServerCtrlConf,
 		},
 	}
-	hostConfigSetCtrl, _, hostConfigSetRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_configset.Controller](ctx, c.GetBus(), resolver.NewLoadControllerWithConfig(hostConfigSet), nil)
+	hostConfigSetCtrl, _, hostConfigSetRef, err := loader.WaitExecControllerRunningTyped[*plugin_host_configset.Controller](
+		ctx, c.GetBus(), resolver.NewLoadControllerWithConfig(hostConfigSet), nil,
+	)
 	if err != nil {
 		return err
 	}
@@ -135,7 +137,9 @@ func (c *Controller) Execute(ctx context.Context) error {
 			},
 		},
 	}
-	rpcClient, _, rpcClientRef, err := loader.WaitExecControllerRunningTyped[*volume_rpc_client.Controller](ctx, c.GetBus(), resolver.NewLoadControllerWithConfig(volumeRpcClientConf), nil)
+	rpcClient, _, rpcClientRef, err := loader.WaitExecControllerRunningTyped[*volume_rpc_client.Controller](
+		ctx, c.GetBus(), resolver.NewLoadControllerWithConfig(volumeRpcClientConf), nil,
+	)
 	if err != nil {
 		return err
 	}

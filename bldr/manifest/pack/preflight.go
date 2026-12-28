@@ -79,7 +79,8 @@ func verifyImportedManifestRoot(
 		return errors.Errorf("manifest tuple %s@%s not found from %s", tuple.GetManifestId(), tuple.GetPlatformId(), root)
 	}
 	got := collected[0]
-	if err := validateManifestRefMatchesTuple(bldr_manifest.NewManifestRef(got.Manifest.GetMeta(), got.ManifestRef), tuple, expected.GetMeta().GetBuildType()); err != nil {
+	ref := bldr_manifest.NewManifestRef(got.Manifest.GetMeta(), got.ManifestRef)
+	if err := validateManifestRefMatchesTuple(ref, tuple, expected.GetMeta().GetBuildType()); err != nil {
 		return errors.Wrapf(err, "manifest tuple %s@%s from %s", tuple.GetManifestId(), tuple.GetPlatformId(), root)
 	}
 	if !got.ManifestRef.EqualVT(expected.GetManifestRef()) {

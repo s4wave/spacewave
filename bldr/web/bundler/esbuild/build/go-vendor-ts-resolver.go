@@ -127,6 +127,7 @@ func (r goVendorTsResolver) resolveEscapedRelativeImport(importer, importPath st
 	return resolveExistingSourcePath(r.resolveGoImportPath(modulePath))
 }
 
+// GoVendorTsResolverPlugin returns an esbuild plugin resolving Go vendor TypeScript paths.
 func GoVendorTsResolverPlugin(sourcePath, distSourcePath string) esbuild.Plugin {
 	resolver := newGoVendorTsResolver(sourcePath, distSourcePath)
 	return esbuild.Plugin{

@@ -67,10 +67,8 @@ func (s *S4db) DeleteVolume(ctx context.Context, id string) error {
 	return volume_s4db.Remove(ctx, path)
 }
 
-func init() {
-	storageMethods = append(storageMethods, func(b bus.Bus, rootDir string) []storage.Storage {
-		return []storage.Storage{NewS4db(false, rootDir)}
-	})
+func defaultStorage(_ bus.Bus, rootDir string) []storage.Storage {
+	return []storage.Storage{NewS4db(false, rootDir)}
 }
 
 // _ is a type assertion

@@ -130,6 +130,7 @@ func runDesktopTrayReconcilerUntilCanceled(
 	return context.Canceled
 }
 
+// Execute runs the web runtime and the tray reconciler until ctx cancels.
 func (r *desktopTrayMirroredRuntime) Execute(ctx context.Context) error {
 
 	// Run the web runtime and the tray reconciler under one context.
@@ -232,6 +233,7 @@ func openPluginHostDesktopTray(ctx context.Context, b bus.Bus) (*pluginHostDeskt
 	}, nil
 }
 
+// Release releases the tray resource reference and client.
 func (r *pluginHostDesktopTray) Release() {
 	r.trayRef.Release()
 	r.resources.Release()

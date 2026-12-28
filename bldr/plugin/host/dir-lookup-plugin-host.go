@@ -58,7 +58,7 @@ func ExLookupPluginHostByPlatform(
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation to see if the values "look correct".
 func (d *lLookupPluginHost) Validate() error {
 	return nil
 }

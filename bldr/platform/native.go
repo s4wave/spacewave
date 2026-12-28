@@ -2,7 +2,6 @@ package bldr_platform
 
 import (
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -55,7 +54,7 @@ func ParseNativePlatform(str string) (*NativePlatform, error) {
 	// Resolve the target operating system, architecture, and ARM version.
 	goOsArches := gotargets.GetOsArchValues()
 	pt := &NativePlatform{InputPlatformID: str}
-	var arches []string
+	arches := make(map[string]struct{})
 	for _, component := range components[1:] {
 		if armVerStr, ok := strings.CutPrefix(component, "armv"); ok {
 			armVer, err := strconv.Atoi(armVerStr)
@@ -94,7 +93,7 @@ func ParseNativePlatform(str string) (*NativePlatform, error) {
 				return nil, errors.Errorf("multiple GOOS values: %s and %s", *pt.GOOS, goos)
 			}
 			pt.GOOS = &goos
-			arches = []string{"wasm"}
+			arches = map[string]struct{}{"wasm": {}}
 			continue
 		}
 		if goosArches, isGoos := goOsArches[component]; isGoos {
@@ -103,11 +102,14 @@ func ParseNativePlatform(str string) (*NativePlatform, error) {
 				return nil, errors.Errorf("multiple GOOS values: %s and %s", *pt.GOOS, goos)
 			}
 			pt.GOOS = &goos
-			arches = goosArches
+			arches = make(map[string]struct{}, len(goosArches))
+			for _, arch := range goosArches {
+				arches[arch] = struct{}{}
+			}
 			continue
 		}
 		if pt.GOOS != nil {
-			if slices.Contains(arches, component) {
+			if _, ok := arches[component]; ok {
 				if pt.GOARCH != nil {
 					return nil, errors.Errorf("multiple GOARCH values: %s and %s", *pt.GOARCH, component)
 				}

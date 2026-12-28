@@ -169,12 +169,13 @@ func PluginDistHTTPPath(pluginID, httpPath string) string {
 	return pluginRouteHTTPPath(PluginDistHttpPrefix, pluginID, httpPath)
 }
 
-// PluginWebAssetsDir is the assets directory of a plugin's web build, and
-// PluginWebManifestPath its Vite manifest: a JSON object from the source path
-// of each web module to its built file, relative to the directory. Every plugin
-// compiler writes both, and ResolveWebEntry reads them.
 const (
-	PluginWebAssetsDir    = "v/b/fe/"
+	// PluginWebAssetsDir is the assets directory of a plugin's web build.
+	// Every plugin compiler writes it, and ResolveWebEntry reads it.
+	PluginWebAssetsDir = "v/b/fe/"
+	// PluginWebManifestPath is the Vite manifest path for a plugin's web build,
+	// mapping each web module source path to its built file relative to
+	// PluginWebAssetsDir.
 	PluginWebManifestPath = PluginWebAssetsDir + ".vite/manifest.json"
 )
 

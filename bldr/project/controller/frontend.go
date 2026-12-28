@@ -38,7 +38,8 @@ import (
 
 // refreshExports is the upstream React plugin's module boundary. Every compiler
 // borrows the document's bootstrap runtime so renderer and family state agree.
-const refreshExports = "register, injectIntoGlobalHook, createSignatureFunctionForTransform, registerExportsForReactRefresh, validateRefreshBoundaryAndEnqueueUpdate, __hmr_import"
+const refreshExports = "register, injectIntoGlobalHook, createSignatureFunctionForTransform, " +
+	"registerExportsForReactRefresh, validateRefreshBoundaryAndEnqueueUpdate, __hmr_import"
 
 // FrontendService owns the project's current development environment.
 // The project Controller constructs and configures it, and other packages reach
@@ -483,7 +484,8 @@ func (f *FrontendService) ServeBootstrap(rw http.ResponseWriter, req *http.Reque
 		refresh := strconv.Quote(refreshPath)
 		entry := strconv.Quote("/" + strings.TrimPrefix(entrypoint, "/"))
 		boot := "import " + refresh + "; window.__bldrFrontendEnabled = true;"
-		if svcID, err := frontend.RouteService(env.result.GetSession().GetRoutePrefix()); err == nil && svcID != "" && svcID != "devtool/"+frontend.SRPCFrontendServiceID {
+		svcID, routeErr := frontend.RouteService(env.result.GetSession().GetRoutePrefix())
+		if routeErr == nil && svcID != "" && svcID != "devtool/"+frontend.SRPCFrontendServiceID {
 			boot += " window.__bldrFrontendServiceId = " + strconv.Quote(svcID) + ";"
 		}
 		if startup != "" {
@@ -497,7 +499,9 @@ func (f *FrontendService) ServeBootstrap(rw http.ResponseWriter, req *http.Reque
 		}
 		_, _ = io.WriteString(rw, "\nif (!globalThis.__bldrReactRefresh) {\n"+
 			"globalThis.__bldrReactRefresh = {"+refreshExports+"};\n"+
-			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
+			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; "+
+			"window.$RefreshSig$ = () => type => type; "+
+			"window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
 	default:
 		http.Error(rw, "frontend session expired", http.StatusGone)
 	}
@@ -570,12 +574,8 @@ func (f *FrontendService) waitEntrypointActive(
 		var active, desired bool
 		var waitCh <-chan struct{}
 		f.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			if f.activeEntrypoints != nil {
-				active = slices.Contains(f.activeEntrypoints, entrypoint)
-			} else {
-				active = slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint)
-			}
-			desired = slices.Contains(f.desiredEntrypoints, entrypoint)
+			active = hasEntrypoint(f.activeEntrypoints, env.result.GetSession().GetEntrypoints(), entrypoint)
+			desired = hasEntrypoint(f.desiredEntrypoints, nil, entrypoint)
 			waitCh = getWaitCh()
 		})
 		if active {
@@ -642,7 +642,9 @@ func (f *FrontendService) serveRoutedBootstrap(rw http.ResponseWriter, req *http
 		}
 		_, _ = io.WriteString(rw, "\nif (!globalThis.__bldrReactRefresh) {\n"+
 			"globalThis.__bldrReactRefresh = {"+refreshExports+"};\n"+
-			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
+			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; "+
+			"window.$RefreshSig$ = () => type => type; "+
+			"window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
 	case "boot.mjs":
 		entry := "/entrypoint.mjs"
 		switch req.URL.Query().Get("entry") {
@@ -664,6 +666,14 @@ func (f *FrontendService) serveRoutedBootstrap(rw http.ResponseWriter, req *http
 	default:
 		http.NotFound(rw, req)
 	}
+}
+
+// hasEntrypoint reports whether entrypoint is in active if non-nil, else fallback.
+func hasEntrypoint(active, fallback []string, entrypoint string) bool {
+	if active != nil {
+		return slices.Contains(active, entrypoint)
+	}
+	return slices.Contains(fallback, entrypoint)
 }
 
 // _ asserts that the project service implements the frontend RPC contract.

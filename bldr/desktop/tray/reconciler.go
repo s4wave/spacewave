@@ -187,6 +187,7 @@ type forwardingDesktopTrayActionHandler struct {
 	entryID string
 }
 
+// HandleDesktopTrayAction forwards the action invocation to the source tray.
 func (h *forwardingDesktopTrayActionHandler) HandleDesktopTrayAction(
 	ctx context.Context,
 	req *HandleDesktopTrayActionRequest,
