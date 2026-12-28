@@ -129,3 +129,80 @@ func TestSettingsWatchOutlivesFailedRemount(t *testing.T) {
 		}
 	}
 }
+
+// TestAccountSettingsStoreFollowsRestartWithoutEmptyFlash restarts the account
+// settings mount while accountSettingsStore watches it and verifies that
+// neither Watch nor Read flashes empty settings and that later commits still
+// arrive.
+func TestAccountSettingsStoreFollowsRestartWithoutEmptyFlash(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, acc, _, release := setupProviderAndSessionInternal(ctx, t)
+	defer release()
+
+	// Populate a non-empty display name before starting the watch.
+	store := acc.accountSettingsStore
+	if _, err := store.Commit(ctx, &account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_UpdateDisplayName{
+			UpdateDisplayName: &account_settings.UpdateDisplayNameOp{DisplayName: "Initial"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	defer watchCancel()
+	seenCh := make(chan string, 16)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- store.Watch(watchCtx, func(settings *account_settings.AccountSettings, _ uint64) error {
+			seenCh <- settings.GetDisplayName()
+			return nil
+		})
+	}()
+
+	waitName := func(want string) {
+		t.Helper()
+		for {
+			select {
+			case name := <-seenCh:
+				if name == "" {
+					t.Fatal("accountSettingsStore flashed empty settings across mount restart")
+				}
+				if name == want {
+					return
+				}
+			case err := <-errCh:
+				t.Fatalf("accountSettingsStore watch ended waiting for %q: %v", want, err)
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %q: %v", want, ctx.Err())
+			}
+		}
+	}
+	waitName("Initial")
+
+	ref, err := acc.GetAccountSettingsRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ref.GetProviderResourceRef().GetId()
+	for i := range 3 {
+		acc.restartSharedObject(id, nil)
+		readSettings, _, err := store.Read(ctx)
+		if err != nil {
+			t.Fatalf("restart %d Read error: %v", i, err)
+		}
+		if readSettings.GetDisplayName() == "" {
+			t.Fatalf("restart %d Read returned empty settings", i)
+		}
+		nextName := "After-" + string(rune('A'+i))
+		if _, err := store.Commit(ctx, &account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_UpdateDisplayName{
+				UpdateDisplayName: &account_settings.UpdateDisplayNameOp{DisplayName: nextName},
+			},
+		}); err != nil {
+			t.Fatalf("restart %d Commit error: %v", i, err)
+		}
+		waitName(nextName)
+	}
+}

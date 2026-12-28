@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/s4wave/spacewave/core/sobject"
 	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
 	"github.com/s4wave/spacewave/net/crypto"
@@ -104,7 +103,7 @@ func TestQueueOperationFencesPublishedSnapshot(t *testing.T) {
 	if res.err != nil {
 		t.Fatal(res.err)
 	}
-	snap, err := host.stateSnapCtr.WaitValue(ctx, nil)
+	snap, err := host.stateWatch().WaitValue(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,17 +184,22 @@ func TestWaitQueuedReportsUnknown(t *testing.T) {
 		name    string
 		ctx     context.Context
 		snap    sobject.SharedObjectStateSnapshot
+		endHost bool
 		cause   error
 		reloads int
 	}{
-		{"host ended", ended, nil, context.Canceled, 0},
-		{"unreadable snapshot", t.Context(), unreadableSnapshot{}, errUnreadable, 1},
+		{"host ended", ended, nil, false, context.Canceled, 0},
+		{"mount ended", t.Context(), nil, true, sobject.ErrMountEnded, 0},
+		{"unreadable snapshot", t.Context(), unreadableSnapshot{}, false, errUnreadable, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var reloads int
 			l := &LocalSOHost{
-				stateSnapCtr: ccontainer.NewCContainer(tc.snap),
-				reload:       func() { reloads++ },
+				stateSnap: tc.snap,
+				reload:    func() { reloads++ },
+			}
+			if tc.endHost {
+				l.end()
 			}
 			err := l.waitQueued(tc.ctx, "op", &sobject.SOOperationPosition{Nonce: 1})
 			if !errors.Is(err, sobject.ErrStateWriteUnknown) || !errors.Is(err, tc.cause) {
@@ -205,5 +209,71 @@ func TestWaitQueuedReportsUnknown(t *testing.T) {
 				t.Fatalf("the wait reloaded the mount %d times, want %d", reloads, tc.reloads)
 			}
 		})
+	}
+}
+
+// TestLocalSOHostEndTerminatesWatchWithError checks that ending a LocalSOHost
+// clears GetValue to nil and terminates waiting and subsequent state watches
+// with sobject.ErrMountEnded rather than a nil snapshot.
+func TestLocalSOHostEndTerminatesWatchWithError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	host := newTestLocalSOHost(t, t.Context())
+	watch, rel, err := host.AccessSharedObjectState(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rel()
+
+	// Ending before the first publish wakes WaitValue with ErrMountEnded.
+	waitBefore := make(chan error, 1)
+	go func() {
+		_, err := watch.WaitValue(ctx, nil)
+		waitBefore <- err
+	}()
+	host.end()
+	host.end()
+	if err := <-waitBefore; !errors.Is(err, sobject.ErrMountEnded) {
+		t.Fatalf("WaitValue before first publish = %v, want %v", err, sobject.ErrMountEnded)
+	}
+	if got := watch.GetValue(); got != nil {
+		t.Fatalf("GetValue after end = %v, want nil", got)
+	}
+	if err := watch.WaitValueEmpty(ctx, nil); err != nil {
+		t.Fatalf("WaitValueEmpty after end = %v, want nil", err)
+	}
+
+	// Ending after a snapshot wakes WaitValueChange with ErrMountEnded.
+	live := newTestLocalSOHost(t, t.Context())
+	liveWatch, liveRel, err := live.AccessSharedObjectState(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer liveRel()
+	snap := unreadableSnapshot{}
+	live.publishSnapshot(snap)
+	if got := liveWatch.GetValue(); got != snap {
+		t.Fatalf("GetValue before end = %v, want published snapshot", got)
+	}
+	waitChange := make(chan error, 1)
+	go func() {
+		next, err := liveWatch.WaitValueChange(ctx, snap, nil)
+		if next != nil {
+			t.Errorf("WaitValueChange after end returned snapshot %v, want nil", next)
+		}
+		waitChange <- err
+	}()
+	live.end()
+	if err := <-waitChange; !errors.Is(err, sobject.ErrMountEnded) {
+		t.Fatalf("WaitValueChange after end = %v, want %v", err, sobject.ErrMountEnded)
+	}
+	if _, err := liveWatch.WaitValueChange(ctx, nil, nil); !errors.Is(err, sobject.ErrMountEnded) {
+		t.Fatalf("subsequent WaitValueChange after end = %v, want %v", err, sobject.ErrMountEnded)
+	}
+	if _, err := liveWatch.WaitValueWithValidator(ctx, func(sobject.SharedObjectStateSnapshot) (bool, error) {
+		t.Fatal("validator ran after host ended")
+		return false, nil
+	}, nil); !errors.Is(err, sobject.ErrMountEnded) {
+		t.Fatalf("WaitValueWithValidator after end = %v, want %v", err, sobject.ErrMountEnded)
 	}
 }

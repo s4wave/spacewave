@@ -507,3 +507,120 @@ func TestWaitForLinkedCloudSessionRef(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+// TestWatchAccountSettingsSyncStateLocalMountRestart checks that restarting the
+// local account settings mount terminates watchAccountSettingsSyncState with
+// sobject.ErrMountEnded (non-terminal, no panic, no empty settings) and that a
+// watch on the next mount follows subsequent updates.
+func TestWatchAccountSettingsSyncStateLocalMountRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, _, acc, _, release := setupProviderAndSessionInternal(ctx, t)
+	defer release()
+	if err := acc.writeLinkedCloudAccountID(ctx, "local-session-123", "cloud-account-123"); err != nil {
+		t.Fatal(err)
+	}
+	localSO := mountAccountSettingsForTest(ctx, t, acc)
+	ref, err := acc.GetAccountSettingsRef(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Set a display name before restarting so we can distinguish real settings
+	// from an empty snapshot.
+	opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_UpdateDisplayName{
+			UpdateDisplayName: &account_settings.UpdateDisplayNameOp{DisplayName: "Linked"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sobject.WriteOperation(ctx, localSO, opData, account_settings.ProcessAccountSettingsOps); err != nil {
+		t.Fatal(err)
+	}
+
+	localCtr, relLocalCtr, err := localSO.AccessSharedObjectState(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relLocalCtr()
+
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	defer watchCancel()
+	evCh := make(chan accountSettingsSyncEvent, 4)
+	errCh := make(chan error, 4)
+	panicCh := make(chan any, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicCh <- r
+			}
+		}()
+		watchAccountSettingsSyncState(watchCtx, localCtr, accountSettingsSyncSourceLocal, evCh, errCh)
+	}()
+
+	waitDisplayName := func(want string) {
+		t.Helper()
+		for {
+			select {
+			case ev := <-evCh:
+				if ev.source != accountSettingsSyncSourceLocal {
+					t.Fatalf("event source = %v, want local", ev.source)
+				}
+				if ev.settings.GetDisplayName() == want {
+					return
+				}
+			case err := <-errCh:
+				t.Fatalf("watch ended before seeing %q: %v", want, err)
+			case r := <-panicCh:
+				t.Fatalf("watch panicked before seeing %q: %v", want, r)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	}
+	waitDisplayName("Linked")
+
+	// Restarting the local settings mount ends the watch with ErrMountEnded.
+	acc.restartSharedObject(ref.GetProviderResourceRef().GetId(), nil)
+
+	select {
+	case r := <-panicCh:
+		t.Fatalf("watchAccountSettingsSyncState panicked on mount restart: %v", r)
+	case err := <-errCh:
+		if !errors.Is(err, sobject.ErrMountEnded) {
+			t.Fatalf("watch error = %v, want %v", err, sobject.ErrMountEnded)
+		}
+		if accountSettingsSyncTerminalError(err) {
+			t.Fatalf("mount restart error %v must remain retriable", err)
+		}
+	case ev := <-evCh:
+		t.Fatalf("watchAccountSettingsSyncState emitted settings on ended mount: %+v", ev)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	// Watching the next mount observes updates cleanly.
+	nextSO := mountAccountSettingsForTest(ctx, t, acc)
+	nextCtr, relNextCtr, err := nextSO.AccessSharedObjectState(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relNextCtr()
+	go watchAccountSettingsSyncState(watchCtx, nextCtr, accountSettingsSyncSourceLocal, evCh, errCh)
+	waitDisplayName("Linked")
+
+	opData, err = marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_UpdateDisplayName{
+			UpdateDisplayName: &account_settings.UpdateDisplayNameOp{DisplayName: "Linked-2"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sobject.WriteOperation(ctx, nextSO, opData, account_settings.ProcessAccountSettingsOps); err != nil {
+		t.Fatal(err)
+	}
+	waitDisplayName("Linked-2")
+}

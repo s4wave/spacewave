@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/promise"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
@@ -128,9 +127,7 @@ func (p *mountWaitPromise) AwaitWithCancelCh(ctx context.Context, replaced <-cha
 // newTestRunSharedObject returns a SharedObject with only the host a run's
 // result ends on retire.
 func newTestRunSharedObject() *SharedObject {
-	return &SharedObject{ctx: context.Background(), lsoHost: &LocalSOHost{
-		stateSnapCtr: ccontainer.NewCContainer[sobject.SharedObjectStateSnapshot](nil),
-	}}
+	return &SharedObject{ctx: context.Background(), lsoHost: &LocalSOHost{}}
 }
 
 // listTestSharedObjectWithoutState lists id with a block store and no stored
@@ -281,7 +278,7 @@ func waitTestStateData(ctx context.Context, t *testing.T, so *SharedObject, data
 	t.Helper()
 	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_, err := so.lsoHost.stateSnapCtr.WaitValueWithValidator(wctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+	_, err := so.lsoHost.stateWatch().WaitValueWithValidator(wctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
 		if snap == nil {
 			return false, nil
 		}

@@ -4,10 +4,23 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/util/broadcast"
+	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/sobject"
 )
+
+// healthProvider is an optional interface satisfied by provider accounts that
+// expose SharedObject mount health so watch retries wait for the next attempt
+// without polling.
+type healthProvider interface {
+	// AccessSharedObjectHealth retains a watchable over ref's mount health.
+	AccessSharedObjectHealth(
+		ctx context.Context,
+		ref *sobject.SharedObjectRef,
+		released func(),
+	) (ccontainer.Watchable[*sobject.SharedObjectHealth], func(), error)
+}
 
 // StoreProvider is an optional interface that ProviderAccount implementations
 // satisfy to share one account-settings Store across callers.
@@ -249,8 +262,20 @@ func (s *Store) publishSnapshot(settings *account_settings.AccountSettings) uint
 	return seq
 }
 
-// readDirect mounts the settings SharedObject once and decodes its current state.
+// readDirect mounts the settings SharedObject and decodes its current state,
+// retrying if the mount ends before a snapshot arrives.
 func (s *Store) readDirect(ctx context.Context) (*account_settings.AccountSettings, uint64, error) {
+	for {
+		settings, seq, err := s.readDirectOnce(ctx)
+		if errors.Is(err, sobject.ErrMountEnded) && ctx.Err() == nil {
+			continue
+		}
+		return settings, seq, err
+	}
+}
+
+// readDirectOnce mounts the settings SharedObject once and decodes its state.
+func (s *Store) readDirectOnce(ctx context.Context) (*account_settings.AccountSettings, uint64, error) {
 	// Resolve and mount the settings SharedObject for this one read.
 	ref, err := s.acc.GetAccountSettingsRef(ctx)
 	if err != nil {
@@ -317,15 +342,88 @@ func (s *Store) acquireWatch() func() {
 	}
 }
 
-// runWatchLoop mounts the account-settings SharedObject once and broadcasts
-// each decoded snapshot until ctx ends or the mount fails.
+// runWatchLoop follows the account-settings SharedObject across mount restarts
+// and broadcasts each decoded snapshot until ctx ends or a terminal error
+// occurs. An ended mount leaves the previous snapshot intact until the next
+// mount publishes.
 func (s *Store) runWatchLoop(ctx context.Context) {
-	// Stop the loop cleanly and publish any terminal error on exit.
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	err := s.watchOnce(watchCtx)
-	if err == nil || ctx.Err() != nil {
-		return
+	// Retain a health watch once a mount ends so failed remount attempts wait
+	// for the tracker's next health transition without spinning or missing a
+	// recovery that occurs during the failed mount call.
+	var (
+		following bool
+		health    ccontainer.Watchable[*sobject.SharedObjectHealth]
+		relHealth func()
+		healthRef *sobject.SharedObjectRef
+		seen      *sobject.SharedObjectHealth
+		err       error
+	)
+	clearHealth := func() {
+		if relHealth != nil {
+			relHealth()
+			health, relHealth, healthRef = nil, nil, nil
+		}
+	}
+	defer clearHealth()
+	ensureHealth := func(ref *sobject.SharedObjectRef) {
+		// Keep watching the same ref, or replace the watch when ref changes.
+		if ref == nil {
+			clearHealth()
+			return
+		}
+		if health != nil && healthRef.EqualVT(ref) {
+			return
+		}
+		clearHealth()
+		hp, ok := s.acc.(healthProvider)
+		if !ok {
+			return
+		}
+		h, rel, hErr := hp.AccessSharedObjectHealth(ctx, ref, nil)
+		if hErr != nil {
+			return
+		}
+		health, relHealth, healthRef = h, rel, ref
+	}
+	prepareMount := func(ref *sobject.SharedObjectRef) {
+		if !following {
+			return
+		}
+		ensureHealth(ref)
+		if health != nil {
+			seen = health.GetValue()
+			return
+		}
+		seen = nil
+	}
+
+	// Watch each mount in turn, waiting on health after transient remount failures.
+	for {
+		ref, mountFailed, watchErr := s.watchOnce(ctx, prepareMount)
+		if watchErr == nil || ctx.Err() != nil {
+			return
+		}
+		if errors.Is(watchErr, sobject.ErrMountEnded) {
+			following = true
+			ensureHealth(ref)
+			continue
+		}
+		if following && mountFailed && !errors.Is(watchErr, sobject.ErrSharedObjectNotFound) {
+			if health == nil || ref == nil || !healthRef.EqualVT(ref) {
+				err = watchErr
+				break
+			}
+			if _, waitErr := health.WaitValueChange(ctx, seen, nil); waitErr != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				err = waitErr
+				break
+			}
+			continue
+		}
+		err = watchErr
+		break
 	}
 
 	// Publish the terminal error unless the caller canceled the watch.
@@ -344,36 +442,53 @@ func (s *Store) runWatchLoop(ctx context.Context) {
 }
 
 // watchOnce mounts the settings SharedObject and forwards each state snapshot
-// onto the Store broadcast until ctx ends or the state stream fails.
-func (s *Store) watchOnce(ctx context.Context) error {
+// onto the Store broadcast until ctx ends, the mount ends, or an error occurs.
+// prepareMount runs with the resolved ref immediately before MountSharedObject,
+// and mountFailed reports whether mounting failed before watching began.
+func (s *Store) watchOnce(
+	ctx context.Context,
+	prepareMount func(*sobject.SharedObjectRef),
+) (*sobject.SharedObjectRef, bool, error) {
 	// Resolve and mount the account-settings SharedObject.
 	ref, err := s.acc.GetAccountSettingsRef(ctx)
 	if err != nil {
-		return err
+		return nil, true, err
+	}
+	if prepareMount != nil {
+		prepareMount(ref)
 	}
 	soCtx, soCancel := context.WithCancel(ctx)
 	defer soCancel()
 	so, release, err := s.acc.MountSharedObject(soCtx, ref, soCancel)
 	if err != nil {
-		return err
+		if ctx.Err() == nil && soCtx.Err() != nil {
+			return ref, false, sobject.ErrMountEnded
+		}
+		return ref, true, err
 	}
 	defer release()
 
 	// Access the SharedObject state container and stream decoded changes.
 	stateCtr, relState, err := so.AccessSharedObjectState(soCtx, soCancel)
 	if err != nil {
-		return err
+		if errors.Is(err, sobject.ErrMountEnded) || (ctx.Err() == nil && soCtx.Err() != nil) {
+			return ref, false, sobject.ErrMountEnded
+		}
+		return ref, true, err
 	}
 	defer relState()
 	var raw sobject.SharedObjectStateSnapshot
 	for {
 		raw, err = stateCtr.WaitValueChange(soCtx, raw, nil)
 		if err != nil {
-			return err
+			if errors.Is(err, sobject.ErrMountEnded) || (ctx.Err() == nil && soCtx.Err() != nil) {
+				return ref, false, sobject.ErrMountEnded
+			}
+			return ref, false, err
 		}
 		settings, err := account_settings.ReadSnapshot(soCtx, raw)
 		if err != nil {
-			return err
+			return ref, false, err
 		}
 		s.publishSnapshot(settings)
 	}

@@ -124,6 +124,10 @@ var (
 	// will reload after an unknown or refused write. Nothing was written; the
 	// caller writes again on the reloaded mount.
 	ErrMountReloading = errors.New("shared object mount is reloading")
+	// ErrMountEnded is returned by state watches once their mount ends. GetValue
+	// returns nil after the mount ends, so callers never mistake an ended mount
+	// for an empty snapshot.
+	ErrMountEnded = errors.New("shared object mount ended")
 	// ErrAccountClaimed is returned when an invitee claims an account that
 	// another storage peer already holds in the shared object.
 	ErrAccountClaimed = errors.New("account is claimed by another member")

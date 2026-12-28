@@ -158,7 +158,7 @@ func (w *settingsWatch) waitSnapshot(ctx context.Context) (sobject.SharedObjectS
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err != nil && w.ended.Err() != nil {
+	if err != nil && (w.ended.Err() != nil || errors.Is(err, sobject.ErrMountEnded)) {
 		return nil, nil
 	}
 	return snapshot, err

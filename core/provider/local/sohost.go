@@ -3,8 +3,8 @@ package provider_local
 import (
 	"context"
 	"errors"
-	"sync"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/s4wave/spacewave/core/sobject"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
@@ -29,14 +29,15 @@ type LocalSOHost struct {
 	sfs *block_transform.StepFactorySet
 	// soHost owns the shared object state.
 	soHost *sobject.SOHost
-	// snapMtx orders end with each snapshot Execute publishes.
-	snapMtx sync.Mutex
-	// ended is set by end. No snapshot is published after end. Guarded by
-	// snapMtx.
+	// stateBcast guards ended and stateSnap and wakes waiting state watchers.
+	stateBcast broadcast.Broadcast
+	// ended is set by end. No snapshot is published after end, and waits return
+	// sobject.ErrMountEnded. Guarded by stateBcast.
 	ended bool
-	// stateSnapCtr holds the snapshot of the latest committed host state,
-	// and nil once the host has ended.
-	stateSnapCtr *ccontainer.CContainer[sobject.SharedObjectStateSnapshot]
+	// stateSnap holds the snapshot of the latest committed host state, and nil
+	// before the first publish or once the host has ended. Guarded by
+	// stateBcast.
+	stateSnap sobject.SharedObjectStateSnapshot
 	// publishedConfigCtr holds the config of the latest published snapshot.
 	publishedConfigCtr *ccontainer.CContainer[*sobject.SharedObjectConfig]
 	// lifetime ends when the mount that runs Execute stops. A commit that
@@ -70,7 +71,6 @@ func NewLocalSOHost(
 		sharedObjectID:     sharedObjectID,
 		sfs:                sfs,
 		soHost:             soHost,
-		stateSnapCtr:       ccontainer.NewCContainer[sobject.SharedObjectStateSnapshot](nil),
 		publishedConfigCtr: ccontainer.NewCContainer[*sobject.SharedObjectConfig](nil),
 		lifetime:           lifetime,
 		reload:             reload,
@@ -102,22 +102,152 @@ func (l *LocalSOHost) Execute(ctx context.Context) error {
 
 // publishSnapshot sets the state snapshot unless the host has ended.
 func (l *LocalSOHost) publishSnapshot(snap sobject.SharedObjectStateSnapshot) {
-	l.snapMtx.Lock()
-	defer l.snapMtx.Unlock()
-	if !l.ended {
-		l.stateSnapCtr.SetValue(snap)
+	l.stateBcast.HoldLock(func(wake func(), _ func() <-chan struct{}) {
+		if l.ended || l.stateSnap == snap {
+			return
+		}
+		l.stateSnap = snap
+		wake()
+	})
+}
+
+// end clears the state snapshot for good and terminates state waits with
+// sobject.ErrMountEnded, so a holder of the state watchable stops seeing the
+// state once the mount has ended without mistaking nil for empty state. The
+// tracker calls it when it retires the mount's run, before a delete returns,
+// and Execute calls it as it exits.
+func (l *LocalSOHost) end() {
+	l.stateBcast.HoldLock(func(wake func(), _ func() <-chan struct{}) {
+		if l.ended {
+			return
+		}
+		l.ended = true
+		l.stateSnap = nil
+		wake()
+	})
+}
+
+// stateWatch returns a Watchable over the host's state snapshot that ends waits
+// with sobject.ErrMountEnded once end runs.
+func (l *LocalSOHost) stateWatch() ccontainer.Watchable[sobject.SharedObjectStateSnapshot] {
+	return localSOStateWatchable{host: l}
+}
+
+// localSOStateWatchable adapts LocalSOHost's state snapshot and ended flag to
+// ccontainer.Watchable.
+type localSOStateWatchable struct {
+	// host owns the snapshot and ended state.
+	host *LocalSOHost
+}
+
+// GetValue returns the latest published snapshot, or nil before the first
+// publish or after the host ends.
+func (w localSOStateWatchable) GetValue() sobject.SharedObjectStateSnapshot {
+	var snap sobject.SharedObjectStateSnapshot
+	w.host.stateBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		snap = w.host.stateSnap
+	})
+	return snap
+}
+
+// WaitValueWithValidator waits for a snapshot accepted by valid, or returns
+// sobject.ErrMountEnded once the host ends.
+func (w localSOStateWatchable) WaitValueWithValidator(
+	ctx context.Context,
+	valid func(sobject.SharedObjectStateSnapshot) (bool, error),
+	errCh <-chan error,
+) (sobject.SharedObjectStateSnapshot, error) {
+	for {
+		var snap sobject.SharedObjectStateSnapshot
+		var ended bool
+		var wake <-chan struct{}
+		w.host.stateBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			snap = w.host.stateSnap
+			ended = w.host.ended
+			wake = getWaitCh()
+		})
+		if ended {
+			return nil, sobject.ErrMountEnded
+		}
+		var ok bool
+		var err error
+		if valid != nil {
+			ok, err = valid(snap)
+		} else {
+			ok = snap != nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return snap, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case err, ok := <-errCh:
+			if !ok {
+				return nil, context.Canceled
+			}
+			if err != nil {
+				return nil, err
+			}
+		case <-wake:
+		}
 	}
 }
 
-// end clears the state snapshot for good, so a holder of the state watchable
-// stops seeing the state once the mount has ended. The tracker calls it when
-// it retires the mount's run, before a delete returns, and Execute calls it
-// as it exits.
-func (l *LocalSOHost) end() {
-	l.snapMtx.Lock()
-	defer l.snapMtx.Unlock()
-	l.ended = true
-	l.stateSnapCtr.SetValue(nil)
+// WaitValue waits for a non-nil snapshot, or returns sobject.ErrMountEnded once
+// the host ends.
+func (w localSOStateWatchable) WaitValue(
+	ctx context.Context,
+	errCh <-chan error,
+) (sobject.SharedObjectStateSnapshot, error) {
+	return w.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+		return snap != nil, nil
+	}, errCh)
+}
+
+// WaitValueChange waits for a snapshot different from old, or returns
+// sobject.ErrMountEnded once the host ends.
+func (w localSOStateWatchable) WaitValueChange(
+	ctx context.Context,
+	old sobject.SharedObjectStateSnapshot,
+	errCh <-chan error,
+) (sobject.SharedObjectStateSnapshot, error) {
+	return w.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+		return snap != old, nil
+	}, errCh)
+}
+
+// WaitValueEmpty waits until the snapshot is nil, including when the host ends.
+func (w localSOStateWatchable) WaitValueEmpty(
+	ctx context.Context,
+	errCh <-chan error,
+) error {
+	for {
+		var empty bool
+		var wake <-chan struct{}
+		w.host.stateBcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			empty = w.host.stateSnap == nil || w.host.ended
+			wake = getWaitCh()
+		})
+		if empty {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err, ok := <-errCh:
+			if !ok {
+				return context.Canceled
+			}
+			if err != nil {
+				return err
+			}
+		case <-wake:
+		}
+	}
 }
 
 // buildSnapshot returns the local participant's snapshot of state.
@@ -159,14 +289,14 @@ func (l *LocalSOHost) waitPublishedConfig(ctx context.Context, target *sobject.S
 }
 
 // AccessSharedObjectState adds a reference to the durable state and returns
-// the state container. released is called once the host's lifetime ends. The
-// container then holds nil.
+// the state watchable. released is called once the host's lifetime ends. Once
+// the host ends, GetValue returns nil and waits return sobject.ErrMountEnded.
 func (l *LocalSOHost) AccessSharedObjectState(ctx context.Context, released func()) (ccontainer.Watchable[sobject.SharedObjectStateSnapshot], func(), error) {
 	if released == nil {
-		return l.stateSnapCtr, func() {}, nil
+		return l.stateWatch(), func() {}, nil
 	}
 	stop := context.AfterFunc(l.lifetime, released)
-	return l.stateSnapCtr, func() { stop() }, nil
+	return l.stateWatch(), func() { stop() }, nil
 }
 
 // detach returns ctx's values without its cancellation, ended when the host's
@@ -224,7 +354,7 @@ func (l *LocalSOHost) QueueOperations(ctx context.Context, ops []*sobject.Groupe
 // mount's later writes, so a snapshot that does not read reloads the mount.
 func (l *LocalSOHost) waitQueued(ctx context.Context, localID string, pos *sobject.SOOperationPosition) error {
 	peerID := l.peerID.String()
-	_, err := l.stateSnapCtr.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+	_, err := l.stateWatch().WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
 		if snap == nil {
 			return false, nil
 		}
@@ -235,7 +365,7 @@ func (l *LocalSOHost) waitQueued(ctx context.Context, localID string, pos *sobje
 		return set.Find(peerID, localID) != nil || set.Covers(peerID, pos.GetNonce()), nil
 	}, nil)
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, sobject.ErrMountEnded) {
 			l.reload()
 		}
 		return errors.Join(sobject.ErrStateWriteUnknown, err)
@@ -264,3 +394,6 @@ func (l *LocalSOHost) QueueOperationWithReceipt(ctx context.Context, op []byte, 
 	}
 	return localID, pos, nil
 }
+
+// _ is a type assertion.
+var _ ccontainer.Watchable[sobject.SharedObjectStateSnapshot] = localSOStateWatchable{}
