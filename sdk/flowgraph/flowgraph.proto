@@ -240,6 +240,9 @@ message FlowgraphBinding {
   // connections may reference these ports. Ports is empty unless the state is
   // BOUND.
   repeated FlowgraphPort ports = 4;
+  // Detail names what is missing when the state is UNREGISTERED: the object's
+  // type, or the registration of that type. It is empty in any other state.
+  string detail = 5;
 }
 
 // FlowgraphSnapshot contains authored state and its placement edges together.
@@ -253,6 +256,12 @@ message FlowgraphSnapshot {
   // Bindings contains the binding of each node that references an object, keyed
   // by node ID. An unbound node has no entry.
   map<string, FlowgraphBinding> bindings = 4;
+  // Drafts says, by node ID, why a node cannot run here: nothing in the
+  // process that read the graph supplies its node type. A draft keeps its
+  // settings, placements and connections, and leaves the map once a plugin
+  // that supplies the type loads. Drafts is derived on each read and is never
+  // stored.
+  map<string, string> drafts = 5;
 }
 
 // CreateFlowgraphOp creates one independently addressed Flowgraph.
@@ -336,12 +345,20 @@ message UpdateFlowgraphRequest {
   FlowgraphTrial set_trial = 8;
   // ClearTrial clears the graph's trial revision state.
   bool clear_trial = 9;
+  // ExpectedRevision refuses the edit unless the graph is still at this
+  // revision. Zero applies the edit to whatever revision is current.
+  uint64 expected_revision = 10;
 }
 
 // UpdateFlowgraphResponse contains the committed authored result.
 message UpdateFlowgraphResponse {
-  // Snapshot is the graph at this change's revision.
+  // Snapshot is the graph at this change's revision, or the current graph
+  // when Stale is set.
   FlowgraphSnapshot snapshot = 1;
+  // Stale is set when the graph was not at the request's expected_revision.
+  // The edit changed nothing. It is never set for a request without an
+  // expected_revision.
+  bool stale = 2;
 }
 
 // WatchNodeTrackRequest follows the track one node serves on a track output

@@ -15,6 +15,7 @@ import {
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
 import { CreateFlowgraphOpTypeID } from './flowgraph_typeid.pb.js'
 import { applyRunsChange } from './run-list.js'
+import { StaleRevisionError } from './stale-revision-error.js'
 
 /** createFlowgraph creates the body and type edge in the supplied transaction. */
 export async function createFlowgraph(
@@ -73,7 +74,11 @@ export class FlowgraphHandle extends Resource {
     return response.snapshot
   }
 
-  /** update commits one authored change and returns its committed revision. */
+  /**
+   * update commits one authored change and returns its committed revision. It
+   * throws StaleRevisionError when the request names an expected revision the
+   * graph has moved past.
+   */
   async update(
     request: UpdateFlowgraphRequest,
     abortSignal?: AbortSignal,
@@ -81,6 +86,12 @@ export class FlowgraphHandle extends Resource {
     const response = await this.service.UpdateFlowgraph(request, abortSignal)
     if (!response.snapshot)
       throw new Error('Flowgraph edit returned no snapshot')
+    if (response.stale) {
+      throw new StaleRevisionError(
+        request.expectedRevision ?? 0n,
+        response.snapshot,
+      )
+    }
     return response.snapshot
   }
 

@@ -54,6 +54,7 @@ export interface GraphPort {
 
 // GraphRow is one fact line in a node's body. Each row is one ROW_HEIGHT.
 export type GraphRow =
+  | { kind: 'draft'; reason: string }
   | { kind: 'subgraph'; key: string }
   | {
       kind: 'object'
@@ -75,6 +76,8 @@ export interface GraphNode {
   rows: GraphRow[]
   binding: FlowgraphBinding | null
   copies: FlowgraphPlacement[]
+  // draft says why the node cannot run here, or is empty when it can.
+  draft: string
 }
 
 // GraphCable is one connection from an output port to an input port.
@@ -105,6 +108,7 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
   const connections = snapshot.state?.connections ?? {}
   const placements = snapshot.placements ?? {}
   const bindings = snapshot.bindings ?? {}
+  const drafts = snapshot.drafts ?? {}
 
   // Derive each node's kind, ports and body rows.
   const nodes: GraphNode[] = []
@@ -113,6 +117,7 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
     const node = authored[id]!
     const binding = bindings[id] ?? null
     const copies = placements[id]?.copies ?? []
+    const draft = drafts[id] ?? ''
     const ports = effectivePorts(node, binding)
     const kind = nodeKind(node)
     const graphNode: GraphNode = {
@@ -126,9 +131,10 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
       outputs: ports
         .filter((p) => p.direction === FlowgraphPortDirection.OUTPUT)
         .map(toGraphPort),
-      rows: nodeRows(node, binding, copies),
+      rows: nodeRows(node, binding, copies, draft),
       binding,
       copies,
+      draft,
     }
     nodes.push(graphNode)
     byId.set(id, graphNode)
@@ -154,27 +160,47 @@ export function buildGraph(snapshot: FlowgraphSnapshot): FlowgraphGraph {
 }
 
 /**
- * canConnect reports whether a cable from an output to an input would pass
- * the Flowgraph validator: different nodes, declared ports of one type, and
- * no identical cable already.
+ * connectProblem says why a cable from an output to an input is refused, naming
+ * both ports and their types, or returns null when the input takes it. It
+ * requires different nodes, declared ports of one type, and no identical cable
+ * already, so the Flowgraph validator accepts every cable it allows.
  */
-export function canConnect(
+export function connectProblem(
   graph: FlowgraphGraph,
   from: PortRef,
   to: PortRef,
-): boolean {
-  if (from.nodeId === to.nodeId) return false
+): string | null {
+  // Name both ends the way the backend's refusal does.
   const out = findPort(graph, from, 'out')
   const inp = findPort(graph, to, 'in')
-  if (!out || !inp || out.missing || inp.missing) return false
-  if (out.typeId !== inp.typeId) return false
-  return !graph.cables.some(
+  const ends = `output ${describeEnd(from, out)} to input ${describeEnd(to, inp)}`
+
+  // Check the rules from the ends inward.
+  if (!out || !inp || out.missing || inp.missing) {
+    return `Cannot join ${ends}: both ports must exist`
+  }
+  if (from.nodeId === to.nodeId) {
+    return `Cannot join ${ends}: a node cannot feed itself`
+  }
+  if (out.typeId !== inp.typeId) {
+    return `Cannot join ${ends}: the port types differ`
+  }
+  const joined = graph.cables.some(
     (c) =>
       c.from.nodeId === from.nodeId &&
       c.from.port === from.port &&
       c.to.nodeId === to.nodeId &&
       c.to.port === to.port,
   )
+  return joined ? `Cannot join ${ends}: a cable already joins them` : null
+}
+
+// describeEnd names a cable end and its port type.
+function describeEnd(ref: PortRef, port: GraphPort | undefined): string {
+  const name = `${ref.nodeId}.${ref.port}`
+  return port && !port.missing
+    ? `${name} of type "${port.typeId}"`
+    : `${name} (no such port)`
 }
 
 // findPort returns the socket a PortRef names on the given side.
@@ -293,8 +319,10 @@ function nodeRows(
   node: FlowgraphNode,
   binding: FlowgraphBinding | null,
   copies: FlowgraphPlacement[],
+  draft: string,
 ): GraphRow[] {
   const rows: GraphRow[] = []
+  if (draft) rows.push({ kind: 'draft', reason: draft })
   const composite = nodeStep(node)?.compositeFlowgraphKey
   if (composite) rows.push({ kind: 'subgraph', key: composite })
   if (node.objectKey) {

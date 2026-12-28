@@ -145,6 +145,48 @@ function KeyLink({
 const actionClass =
   'focus-ring flex h-8 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors disabled:opacity-50'
 
+// BindingDetails names the object a node is bound to, its state and what is
+// missing when it is not bound. An unbound node renders nothing.
+function BindingDetails({
+  node,
+  onNavigate,
+}: {
+  node: GraphNode
+  onNavigate: (keys: string[]) => void
+}) {
+  const objectKey = node.node.objectKey
+  if (!objectKey) return null
+  const status = bindingStatus(node.binding?.state ?? null)
+  return (
+    <Section title={node.node.reads ? 'Reads object' : 'Bound object'}>
+      <KeyLink objectKey={objectKey} onNavigate={onNavigate} />
+      <span
+        className={cn(
+          'flex w-fit items-center gap-1 rounded py-0.5 font-medium',
+          // Only a filled status pads its fill; a bare label keeps the
+          // key's left edge.
+          (status.tone === 'error' || status.tone === 'warn') && 'px-1.5',
+          BINDING_TONE_CLASS[status.tone],
+        )}
+      >
+        {status.tone === 'error' ? (
+          <LuTriangleAlert aria-hidden className="size-3" />
+        ) : null}
+        {status.label}
+      </span>
+      {status.tone === 'error' ? (
+        <p className="text-muted-foreground">
+          The object is missing or unreadable. Cables to its declared ports stay
+          until it returns.
+        </p>
+      ) : null}
+      {node.binding?.detail ? (
+        <p className="text-muted-foreground">{node.binding.detail}</p>
+      ) : null}
+    </Section>
+  )
+}
+
 // NodeDetails lists a node's object, placement, Step settings, ports and
 // cables, with Remove node at the end.
 function NodeDetails({
@@ -162,8 +204,6 @@ function NodeDetails({
 }) {
   const step = nodeStep(node.node)
   const composite = step?.compositeFlowgraphKey
-  const objectKey = node.node.objectKey
-  const status = bindingStatus(node.binding?.state ?? null)
   const req = nodeRequirements(node.node)
   const cables = graph.cables.filter(
     (c) => c.from.nodeId === node.id || c.to.nodeId === node.id,
@@ -171,36 +211,17 @@ function NodeDetails({
 
   return (
     <>
+      {node.draft ? (
+        <Section title="Draft, cannot run here">
+          <p className="text-warning">{node.draft}</p>
+        </Section>
+      ) : null}
       {composite ? (
         <Section title="Subgraph">
           <KeyLink objectKey={composite} onNavigate={onNavigate} />
         </Section>
       ) : null}
-      {objectKey ? (
-        <Section title={node.node.reads ? 'Reads object' : 'Bound object'}>
-          <KeyLink objectKey={objectKey} onNavigate={onNavigate} />
-          <span
-            className={cn(
-              'flex w-fit items-center gap-1 rounded py-0.5 font-medium',
-              // Only a filled status pads its fill; a bare label keeps the
-              // key's left edge.
-              (status.tone === 'error' || status.tone === 'warn') && 'px-1.5',
-              BINDING_TONE_CLASS[status.tone],
-            )}
-          >
-            {status.tone === 'error' ? (
-              <LuTriangleAlert aria-hidden className="size-3" />
-            ) : null}
-            {status.label}
-          </span>
-          {status.tone === 'error' ? (
-            <p className="text-muted-foreground">
-              The object is missing or unreadable. Cables to its declared ports
-              stay until it returns.
-            </p>
-          ) : null}
-        </Section>
-      ) : null}
+      <BindingDetails node={node} onNavigate={onNavigate} />
       {node.copies.length > 0 ? (
         <Section title="Placed on">
           <ul className="flex flex-col gap-1.5">

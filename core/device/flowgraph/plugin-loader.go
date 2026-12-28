@@ -48,10 +48,11 @@ func (l *PluginLoader) Execute(ctx context.Context) error {
 	return nil
 }
 
-// HandleDirective holds the plugins of each node type looked up for its World.
+// HandleDirective holds the plugins of each node type looked up for its World,
+// except by a lookup that only observes what is supplied.
 func (l *PluginLoader) HandleDirective(ctx context.Context, di directive.Instance) ([]directive.Resolver, error) {
 	dir, ok := di.GetDirective().(s4wave_flowgraph.LookupFlowgraphNodeType)
-	if !ok || dir.LookupFlowgraphNodeTypeEngineID() != l.engineID {
+	if !ok || dir.LookupFlowgraphNodeTypeEngineID() != l.engineID || dir.LookupFlowgraphNodeTypeObserves() {
 		return nil, nil
 	}
 	return directive.R(&pluginLoadResolver{l: l, typeID: dir.LookupFlowgraphNodeTypeID()}, nil)

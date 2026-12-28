@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn().mockResolvedValue({}),
   navigateToObjects: vi.fn(),
   streamRetry: vi.fn(),
+  toastError: vi.fn(),
 }))
 
 const sampleSnapshot: FlowgraphSnapshot = {
@@ -133,6 +134,10 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   }),
 }))
 
+vi.mock('@s4wave/web/ui/toast.js', () => ({
+  toast: { error: h.toastError },
+}))
+
 vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
@@ -141,8 +146,9 @@ vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   },
 }))
 
+import { FlowgraphInspector } from './FlowgraphInspector.js'
 import { FlowgraphViewer } from './FlowgraphViewer.js'
-import { buildGraph, canConnect } from './flowgraphGraph.js'
+import { buildGraph, connectProblem } from './flowgraphGraph.js'
 import { layoutGraph } from './flowgraphLayout.js'
 
 const sampleObjectInfo = {
@@ -239,6 +245,107 @@ describe('FlowgraphViewer', () => {
       removeConnectionIds: ['ops-to-design'],
     })
   })
+
+  it('says why an input refuses a cable and keeps the output armed', () => {
+    render(
+      <FlowgraphViewer
+        objectInfo={sampleObjectInfo}
+        worldState={{} as never}
+      />,
+    )
+
+    // design.in already has this cable.
+    const reason =
+      'Cannot join output ops.message of type "activation" to input design.in of type "activation": a cable already joins them'
+    fireEvent.click(screen.getByLabelText('Draw a cable from ops.message'))
+    fireEvent.click(screen.getByLabelText(reason))
+    expect(h.toastError).toHaveBeenCalledWith(reason)
+    expect(h.update).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Connect to design.retry')).toBeTruthy()
+  })
+})
+
+describe('flowgraph inspector', () => {
+  afterEach(cleanup)
+
+  it('says why a node is a draft and what its binding is missing', () => {
+    const draft = 'no plugin loaded here supplies node type "test/late"'
+    const detail = 'no plugin loaded here registers object type "test/thing"'
+    const graph = buildGraph({
+      ...sampleSnapshot,
+      drafts: { ops: draft },
+      bindings: {
+        ops: {
+          objectKey: 'thing/one',
+          typeId: 'test/thing',
+          state: FlowgraphBindingState.UNREGISTERED,
+          ports: [],
+          detail,
+        },
+      },
+    })
+    render(
+      <FlowgraphInspector
+        graph={graph}
+        selection={{ kind: 'node', nodeId: 'ops' }}
+        editor={{} as never}
+        nodeRuns={null}
+        onNavigate={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Draft, cannot run here')).toBeTruthy()
+    expect(screen.getByText(draft)).toBeTruthy()
+    expect(screen.getByText('Unregistered type')).toBeTruthy()
+    expect(screen.getByText(detail)).toBeTruthy()
+    // Its placement stays listed.
+    expect(screen.getByText('Placed on')).toBeTruthy()
+  })
+})
+
+describe('flowgraph graph', () => {
+  it('marks a draft node with its reason and keeps its other rows', () => {
+    const reason = 'no plugin loaded here supplies node type "test/late"'
+    const graph = buildGraph({ ...sampleSnapshot, drafts: { ops: reason } })
+    const plain = buildGraph(sampleSnapshot)
+    expect(graph.byId.get('ops')!.draft).toBe(reason)
+    expect(graph.byId.get('ops')!.rows).toEqual([
+      { kind: 'draft', reason },
+      ...plain.byId.get('ops')!.rows,
+    ])
+    expect(graph.byId.get('design')!.draft).toBe('')
+  })
+
+  it('names both ports and their types in a refused cable', () => {
+    const typed: FlowgraphSnapshot = {
+      ...sampleSnapshot,
+      state: {
+        ...sampleSnapshot.state!,
+        nodes: {
+          ...sampleSnapshot.state!.nodes,
+          tcp: {
+            typeId: 'tcp-port',
+            ports: [
+              {
+                name: 'stream',
+                direction: FlowgraphPortDirection.OUTPUT,
+                typeId: 'stream',
+              },
+            ],
+          },
+        },
+      },
+    }
+    expect(
+      connectProblem(
+        buildGraph(typed),
+        { nodeId: 'tcp', port: 'stream' },
+        { nodeId: 'design', port: 'in' },
+      ),
+    ).toBe(
+      'Cannot join output tcp.stream of type "stream" to input design.in of type "activation": the port types differ',
+    )
+  })
 })
 
 describe('flowgraph layout', () => {
@@ -270,14 +377,14 @@ describe('flowgraph layout', () => {
   it('accepts a cable only between free ports of the same type', () => {
     const graph = buildGraph(sampleSnapshot)
     const from = { nodeId: 'ops', port: 'message' }
-    expect(canConnect(graph, from, { nodeId: 'design', port: 'retry' })).toBe(
-      true,
-    )
-    expect(canConnect(graph, from, { nodeId: 'design', port: 'in' })).toBe(
-      false,
-    )
-    expect(canConnect(graph, from, { nodeId: 'ops', port: 'message' })).toBe(
-      false,
-    )
+    expect(
+      connectProblem(graph, from, { nodeId: 'design', port: 'retry' }),
+    ).toBeNull()
+    expect(
+      connectProblem(graph, from, { nodeId: 'design', port: 'in' }),
+    ).toContain('a cable already joins them')
+    expect(
+      connectProblem(graph, from, { nodeId: 'ops', port: 'message' }),
+    ).toContain('ops.message (no such port)')
   })
 })

@@ -2,6 +2,7 @@ package s4wave_flowgraph
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -65,8 +66,8 @@ func (r *FlowgraphResource) GetFlowgraph(ctx context.Context, _ *GetFlowgraphReq
 	return &GetFlowgraphResponse{Snapshot: snapshot}, nil
 }
 
-// readSnapshot reads the graph and derives the binding of each bound node from
-// the same World state.
+// readSnapshot reads the graph, derives the binding of each bound node from the
+// same World state, and marks the nodes whose type nothing supplies.
 func (r *FlowgraphResource) readSnapshot(ctx context.Context, ws world.WorldState) (*FlowgraphSnapshot, error) {
 	// Read the body, then the bindings it names from the same state.
 	snapshot, err := ReadFlowgraph(ctx, ws, r.key)
@@ -74,6 +75,10 @@ func (r *FlowgraphResource) readSnapshot(ctx context.Context, ws world.WorldStat
 		return nil, err
 	}
 	snapshot.Bindings, err = ReadBindings(ctx, ws, r.bus, r.engineID, snapshot.GetState())
+	if err != nil {
+		return nil, err
+	}
+	snapshot.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, snapshot.GetState())
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +99,8 @@ func (r *FlowgraphResource) readState(ctx context.Context) (world.WorldState, fu
 }
 
 // UpdateFlowgraph commits one authored change and returns that change's snapshot.
+// An edit composed against another revision commits nothing and returns the
+// current snapshot marked stale.
 func (r *FlowgraphResource) UpdateFlowgraph(ctx context.Context, request *UpdateFlowgraphRequest) (*UpdateFlowgraphResponse, error) {
 	// Require the granting mount's write capability before opening a transaction.
 	if r.ws.GetReadOnly() || r.engine == nil {
@@ -105,11 +112,27 @@ func (r *FlowgraphResource) UpdateFlowgraph(ctx context.Context, request *Update
 	}
 	defer write.Discard()
 
-	// Apply the edit to the current graph and wait for durable commit.
+	// Apply the edit to the current graph. A stale edit carries the graph it
+	// lost to and writes nothing.
 	snapshot, err := UpdateBoundFlowgraph(ctx, write, r.bus, r.engineID, r.key, request)
+	stale, isStale := errors.AsType[*StaleRevisionError](err)
+	if isStale {
+		snapshot = stale.Current
+	} else if err != nil {
+		return nil, err
+	}
+
+	// Mark the drafts before the commit, so a failed lookup never reports an
+	// error for an edit that was written.
+	snapshot.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, snapshot.GetState())
 	if err != nil {
 		return nil, err
 	}
+	if isStale {
+		return &UpdateFlowgraphResponse{Snapshot: snapshot, Stale: true}, nil
+	}
+
+	// Wait for the durable commit.
 	if err := write.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -128,10 +151,10 @@ func (r *FlowgraphResource) ListFlowgraphChanges(ctx context.Context, request *L
 
 // WatchFlowgraph streams committed graph changes until the stream is canceled.
 // It also sends a snapshot when a bound object appears, changes type or is
-// deleted, or when a plugin registers or releases the type of a bound object,
-// since each of those changes the node's derived binding.
+// deleted, or when a plugin registers or releases the type of a bound object or
+// of a node, since each of those changes a node's derived binding or draft.
 func (r *FlowgraphResource) WatchFlowgraph(_ *WatchFlowgraphRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphStream) error {
-	// Follow the registry for the bound objects' types while the stream runs.
+	// Follow the registries for the graph's types while the stream runs.
 	ctx := stream.Context()
 	watches := newTypeWatches(r.bus, r.engineID)
 	defer watches.close()
@@ -154,7 +177,7 @@ func (r *FlowgraphResource) WatchFlowgraph(_ *WatchFlowgraphRequest, stream SRPC
 			sent = snapshot
 		}
 
-		// Watch the registry for the types bound objects have, and read
+		// Watch the registries for the types the graph uses, and read
 		// again after a new watch since the watch saw no change before
 		// the watch began.
 		added, err := watches.sync(ctx, snapshot)

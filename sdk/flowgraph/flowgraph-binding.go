@@ -2,6 +2,7 @@ package s4wave_flowgraph
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/db/world"
@@ -52,7 +53,14 @@ func readBinding(ctx context.Context, ws world.WorldState, b bus.Bus, engineID, 
 	if err != nil {
 		return nil, err
 	}
-	if binding.GetTypeId() == "" || b == nil {
+	if binding.GetTypeId() == "" {
+		binding.Detail = "the object has no type"
+		return binding, nil
+	}
+
+	// Name the type nothing registers, so its owner knows what to load.
+	binding.Detail = "no plugin loaded here registers object type " + strconv.Quote(binding.GetTypeId())
+	if b == nil {
 		return binding, nil
 	}
 	metadata, err := s4wave_objecttype_registry.ExLookupObjectTypeMetadata(
@@ -63,6 +71,7 @@ func readBinding(ctx context.Context, ws world.WorldState, b bus.Bus, engineID, 
 	}
 
 	// A registered type is bound, with the ports its registration declares.
+	binding.Detail = ""
 	binding.State = FlowgraphBindingState_FLOWGRAPH_BINDING_STATE_BOUND
 	for _, port := range metadata.GetPorts() {
 		binding.Ports = append(binding.Ports, &FlowgraphPort{

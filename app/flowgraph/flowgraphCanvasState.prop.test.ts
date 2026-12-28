@@ -62,6 +62,7 @@ function makeGraph(model: CanvasModel): FlowgraphGraph {
       rows: [],
       binding: null,
       copies: [],
+      draft: '',
     }
     nodes.push(node)
     byId.set(id, node)

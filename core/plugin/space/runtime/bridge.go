@@ -13,14 +13,15 @@ import (
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 )
 
 // bridgeFilter forwards generation lookups that conf's Space may resolve on the
 // parent: its app plugin loads, its own World engine and operations, its plugin
-// volumes, plugin host roots, and root object type registrations and their
-// metadata.
+// volumes, plugin host roots, root object type registrations and their
+// metadata, and which Flowgraph node types its plugins supply.
 func bridgeFilter(conf *plugin_space.Config, appPluginIDs []string) func(directive.Instance) (bool, error) {
 	// Collect the volumes the Space plugin scheduler and process bindings open.
 	volumeIDs := []string{bldr_plugin.PluginVolumeID}
@@ -43,8 +44,10 @@ func bridgeFilter(conf *plugin_space.Config, appPluginIDs []string) func(directi
 // transport lookups forward only for the session's peer, whose running Session
 // holds the key and Bifrost bus on the parent. The host controllers that ask
 // each fix their own signing context. Plugin root admission forwards, since
-// the device's approvals are on the parent. Space plugin loads, manifests, and
-// RPC services stay inside the generation.
+// the device's approvals are on the parent. A Flowgraph node type lookup forwards
+// only for engineID and only when it observes, so a generation can tell what is
+// supplied without starting a plugin or compiling a node. Space plugin loads,
+// manifests, and RPC services stay inside the generation.
 func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, volumeIDs, appPluginIDs []string) bool {
 	switch d := dir.(type) {
 	case bldr_plugin.LoadPlugin:
@@ -65,6 +68,8 @@ func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, vo
 		// A process binding derives a bound node's state and ports from the
 		// metadata, so it resolves where the type does.
 		return true
+	case s4wave_flowgraph.LookupFlowgraphNodeType:
+		return engineID != "" && d.LookupFlowgraphNodeTypeEngineID() == engineID && d.LookupFlowgraphNodeTypeObserves()
 	case bldr_plugin.AdmitPluginRoot:
 		// The device's approvals live on the parent, keyed by the asking peer.
 		return true

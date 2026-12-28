@@ -633,6 +633,11 @@ export interface FlowgraphBinding {
    * BOUND.
    */
   ports?: FlowgraphPort[]
+  /**
+   * Detail names what is missing when the state is UNREGISTERED: the object's
+   * type, or the registration of that type. It is empty in any other state.
+   */
+  detail?: string
 }
 
 export const FlowgraphBinding: MessageType<FlowgraphBinding> =
@@ -643,6 +648,7 @@ export const FlowgraphBinding: MessageType<FlowgraphBinding> =
       [2, 'type_id', 9],
       [3, 'state', 14, 0, FlowgraphBindingState_Enum],
       [4, 'ports', 11, 1, FlowgraphPort.codec],
+      [5, 'detail', 9],
     ],
   )
 
@@ -669,6 +675,14 @@ export interface FlowgraphSnapshot {
    * by node ID. An unbound node has no entry.
    */
   bindings?: { [key: string]: FlowgraphBinding }
+  /**
+   * Drafts says, by node ID, why a node cannot run here: nothing in the
+   * process that read the graph supplies its node type. A draft keeps its
+   * settings, placements and connections, and leaves the map once a plugin
+   * that supplies the type loads. Drafts is derived on each read and is never
+   * stored.
+   */
+  drafts?: { [key: string]: string }
 }
 
 export const FlowgraphSnapshot: MessageType<FlowgraphSnapshot> =
@@ -679,6 +693,7 @@ export const FlowgraphSnapshot: MessageType<FlowgraphSnapshot> =
       [2, 'placements', 11, 584, FlowgraphPlacements.codec],
       [3, 'revision', 4],
       [4, 'bindings', 11, 584, FlowgraphBinding.codec],
+      [5, 'drafts', 9, 584],
     ],
   )
 
@@ -802,6 +817,11 @@ export interface UpdateFlowgraphRequest {
    * ClearTrial clears the graph's trial revision state.
    */
   clearTrial?: boolean
+  /**
+   * ExpectedRevision refuses the edit unless the graph is still at this
+   * revision. Zero applies the edit to whatever revision is current.
+   */
+  expectedRevision?: bigint
 }
 
 export const UpdateFlowgraphRequest: MessageType<UpdateFlowgraphRequest> =
@@ -817,6 +837,7 @@ export const UpdateFlowgraphRequest: MessageType<UpdateFlowgraphRequest> =
       [7, 'remove_placement_node_ids', 9, 1],
       [8, 'set_trial', 11, 0, FlowgraphTrial.codec],
       [9, 'clear_trial', 8],
+      [10, 'expected_revision', 4],
     ],
   )
 
@@ -827,15 +848,25 @@ export const UpdateFlowgraphRequest: MessageType<UpdateFlowgraphRequest> =
  */
 export interface UpdateFlowgraphResponse {
   /**
-   * Snapshot is the graph at this change's revision.
+   * Snapshot is the graph at this change's revision, or the current graph
+   * when Stale is set.
    */
   snapshot?: FlowgraphSnapshot
+  /**
+   * Stale is set when the graph was not at the request's expected_revision.
+   * The edit changed nothing. It is never set for a request without an
+   * expected_revision.
+   */
+  stale?: boolean
 }
 
 export const UpdateFlowgraphResponse: MessageType<UpdateFlowgraphResponse> =
   /* @__PURE__ */ createMessageType<UpdateFlowgraphResponse>(
     's4wave.flowgraph.UpdateFlowgraphResponse',
-    () => [[1, 'snapshot', 11, 0, FlowgraphSnapshot.codec]],
+    () => [
+      [1, 'snapshot', 11, 0, FlowgraphSnapshot.codec],
+      [2, 'stale', 8],
+    ],
   )
 
 /**

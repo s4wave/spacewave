@@ -146,13 +146,23 @@ type placementKey struct {
 	key string
 }
 
-// indexPlacements indexes a node's destinations for linear set differences.
-func indexPlacements(group *FlowgraphPlacements) map[placementKey]struct{} {
-	index := make(map[placementKey]struct{}, len(group.GetCopies()))
-	for _, placement := range group.GetCopies() {
+// without returns the destinations of p that other does not have, in the order p
+// lists them. It reads each group once.
+func (p *FlowgraphPlacements) without(other *FlowgraphPlacements) []*FlowgraphPlacement {
+	// Index the destinations to leave out.
+	index := make(map[placementKey]struct{}, len(other.GetCopies()))
+	for _, placement := range other.GetCopies() {
 		index[placementKey{placement.GetKind(), placement.GetObjectKey()}] = struct{}{}
 	}
-	return index
+
+	// Keep the rest.
+	var rest []*FlowgraphPlacement
+	for _, placement := range p.GetCopies() {
+		if _, found := index[placementKey{placement.GetKind(), placement.GetObjectKey()}]; !found {
+			rest = append(rest, placement)
+		}
+	}
+	return rest
 }
 
 // Normalize sorts and deduplicates destinations to match the graph edge set.

@@ -3,6 +3,7 @@ package s4wave_flowgraph
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -104,7 +105,8 @@ func (g *Flowgraph) ValidateBound(bindings map[string]*FlowgraphBinding, previou
 		}
 	}
 
-	// Require directed, type-compatible endpoints for every connection.
+	// Require directed, type-compatible endpoints for every connection, and
+	// name both ends of the one refused.
 	for id, connection := range g.GetConnections() {
 		if !validID(id) {
 			return errors.Errorf("invalid flowgraph connection id %q", id)
@@ -114,17 +116,50 @@ func (g *Flowgraph) ValidateBound(bindings map[string]*FlowgraphBinding, previou
 		}
 		out := findNodePort(g, bindings, connection.GetOutputNode(), connection.GetOutputPort())
 		in := findNodePort(g, bindings, connection.GetInputNode(), connection.GetInputPort())
-		if out.GetDirection() != FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT {
-			return errors.Errorf("connection %q requires an output port", id)
+		var reason string
+		switch {
+		case out == nil || in == nil:
+			reason = "both ports must exist"
+		case out.GetDirection() != FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT:
+			reason = "a connection starts at an output port"
+		case in.GetDirection() != FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT:
+			reason = "a connection ends at an input port"
+		case out.GetTypeId() != in.GetTypeId():
+			reason = "the port types differ"
+		default:
+			continue
 		}
-		if in.GetDirection() != FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT {
-			return errors.Errorf("connection %q requires an input port", id)
-		}
-		if out.GetTypeId() != in.GetTypeId() {
-			return errors.Errorf("connection %q has incompatible port types", id)
-		}
+		return errors.Errorf(
+			"connection %q cannot join %s to %s: %s", id,
+			describeEnd(g, bindings, connection.GetOutputNode(), connection.GetOutputPort(), out),
+			describeEnd(g, bindings, connection.GetInputNode(), connection.GetInputPort(), in),
+			reason,
+		)
 	}
 	return nil
+}
+
+// describeEnd names one end of a connection with its direction and type, or
+// with what is missing when port is nil.
+func describeEnd(g *Flowgraph, bindings map[string]*FlowgraphBinding, nodeID, name string, port *FlowgraphPort) string {
+	// Say what is missing from an end that resolves to no port.
+	end := nodeID + "." + name
+	if port == nil {
+		if _, found := g.GetNodes()[nodeID]; !found {
+			return end + " (no such node)"
+		}
+		if detail := bindings[nodeID].GetDetail(); detail != "" {
+			return end + " (no such port; " + detail + ")"
+		}
+		return end + " (no such port)"
+	}
+
+	// Name a port by its direction and type.
+	direction := "input "
+	if port.GetDirection() == FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT {
+		direction = "output "
+	}
+	return direction + end + " of type " + strconv.Quote(port.GetTypeId())
 }
 
 // findNodePort returns a port a connection may reference on a node: the

@@ -17,7 +17,7 @@ func TestNodeRequirements(t *testing.T) {
 	_, engine, _ := setupFlowgraphClient(t)
 	ctx := t.Context()
 	node := &s4wave_flowgraph.FlowgraphNode{
-		TypeId: "fixture",
+		TypeId: "test/fixture",
 		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 			Replicas:       2,
 			MilliCpu:       500,
@@ -78,7 +78,7 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 			return s4wave_flowgraph.CheckControl(ctx, ws, graphKey, nodeID, node)
 		})
 	}
-	standing := &s4wave_flowgraph.FlowgraphNode{TypeId: "fixture", ObjectKey: held}
+	standing := &s4wave_flowgraph.FlowgraphNode{TypeId: "test/fixture", ObjectKey: held}
 
 	// An unplaced binding in the second graph holds nothing.
 	if err := update("flowgraph/second", &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"source": {TypeId: s4wave_flowgraph.EventSourceNodeTypeID, ObjectKey: held}}}); err != nil {
@@ -137,7 +137,7 @@ func TestNodeHoldsBoundObject(t *testing.T) {
 
 	// A read holds nothing: beside the holder, it runs on two Devices at once.
 	reader := &s4wave_flowgraph.FlowgraphNode{
-		TypeId:               "fixture",
+		TypeId:               "test/fixture",
 		ObjectKey:            held,
 		Reads:                true,
 		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{Replicas: 2}},

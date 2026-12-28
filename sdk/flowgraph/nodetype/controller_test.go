@@ -2,6 +2,7 @@ package flowgraph_nodetype
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +16,16 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	"github.com/sirupsen/logrus"
 )
+
+// TestCoreNodeTypeIDs checks that the IDs an edit accepts as built in are the
+// ones this controller compiles, plus the Step, which the run controller runs.
+func TestCoreNodeTypeIDs(t *testing.T) {
+	want := append(slices.Collect(maps.Keys(NewController().types)), s4wave_flowgraph.StepNodeTypeID)
+	slices.Sort(want)
+	if got := s4wave_flowgraph.CoreNodeTypeIDs(); !slices.Equal(got, want) {
+		t.Fatalf("core node types = %v, the controller compiles %v", got, want)
+	}
+}
 
 // TestCompileTCPPortToLocalPort resolves both core node types on a bus and
 // compiles a connected TCP Port and Local Port.

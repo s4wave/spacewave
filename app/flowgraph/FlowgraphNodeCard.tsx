@@ -46,7 +46,11 @@ import {
 const DRAG_SLOP = 3
 
 // InputSocketState is how an input socket answers the cable being drawn.
-export type InputSocketState = 'idle' | 'target' | 'blocked'
+// A blocked input says why it refuses the cable.
+export type InputSocketState =
+  | { kind: 'idle' }
+  | { kind: 'target' }
+  | { kind: 'blocked'; reason: string }
 
 // FlowgraphNodeCardProps configures a FlowgraphNodeCard.
 export interface FlowgraphNodeCardProps {
@@ -255,6 +259,18 @@ function NodeHeader({
 // NodeRow is one fact line in the card body.
 function NodeRow({ row }: { row: GraphRow }) {
   switch (row.kind) {
+    case 'draft':
+      return (
+        <div
+          className="flowgraph-node-row text-warning flex min-w-0 items-center gap-1.5 text-xs"
+          title={row.reason}
+        >
+          <LuTriangleAlert aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate font-medium">
+            Draft, cannot run here
+          </span>
+        </div>
+      )
     case 'subgraph':
       return (
         <div className="flowgraph-node-row flex min-w-0 items-center gap-1.5 text-xs">
@@ -394,7 +410,8 @@ function portTitle(port: GraphPort): string {
 }
 
 // InputSocket is an input's pin on the left edge with its name. While a
-// cable is drawn it becomes a button when it accepts the cable.
+// cable is drawn it becomes a button: a target takes the cable, and a blocked
+// input answers with the reason it refuses.
 function InputSocket({
   nodeId,
   port,
@@ -416,30 +433,49 @@ function InputSocket({
     <div
       data-flowgraph-socket
       data-flowgraph-input={
-        state === 'target' ? `${nodeId}\u0000${port.name}` : undefined
+        state.kind !== 'idle' ? `${nodeId}\u0000${port.name}` : undefined
       }
       className={cn(
         'flowgraph-socket absolute left-0 flex w-1/2 items-center ps-4 pe-1 transition-opacity duration-150',
-        state === 'blocked' && 'opacity-35',
+        state.kind === 'blocked' && 'opacity-35',
       )}
       style={{ '--flowgraph-socket-index': String(index) }}
-      title={portTitle(port)}
+      title={state.kind === 'blocked' ? state.reason : portTitle(port)}
     >
-      {state === 'target' ? (
-        <button
-          type="button"
-          aria-label={`Connect to ${nodeId}.${port.name}`}
-          onClick={() => onClick({ nodeId, port: port.name })}
-          className={cn(pinBox, 'focus-ring cursor-crosshair rounded-full')}
-        >
-          <span className="ring-foreground/70 rounded-full ring-2 ring-offset-2 ring-offset-transparent">
-            <Pin port={port} connected={connected} emphasized />
-          </span>
-        </button>
-      ) : (
+      {state.kind === 'idle' ? (
         <span className={pinBox}>
           <Pin port={port} connected={connected} emphasized={false} />
         </span>
+      ) : (
+        <button
+          type="button"
+          aria-label={
+            state.kind === 'target'
+              ? `Connect to ${nodeId}.${port.name}`
+              : state.reason
+          }
+          aria-disabled={state.kind === 'blocked' || undefined}
+          onClick={() => onClick({ nodeId, port: port.name })}
+          className={cn(
+            pinBox,
+            'focus-ring rounded-full',
+            state.kind === 'target' ? 'cursor-crosshair' : 'cursor-not-allowed',
+          )}
+        >
+          <span
+            className={cn(
+              'rounded-full',
+              state.kind === 'target' &&
+                'ring-foreground/70 ring-2 ring-offset-2 ring-offset-transparent',
+            )}
+          >
+            <Pin
+              port={port}
+              connected={connected}
+              emphasized={state.kind === 'target'}
+            />
+          </span>
+        </button>
       )}
       <span className="text-foreground-alt min-w-0 truncate text-xs">
         {port.name}

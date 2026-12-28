@@ -594,7 +594,7 @@ func TestAdapterRefusesSecondHold(t *testing.T) {
 				}
 				_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, ws, first, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
 					"runtime": {
-						TypeId:               "fixture",
+						TypeId:               "test/fixture",
 						ObjectKey:            held,
 						RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{}},
 					},

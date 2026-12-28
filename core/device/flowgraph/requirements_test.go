@@ -88,7 +88,7 @@ func TestRequirementPlacement(t *testing.T) {
 	reconcilers := make(map[string]*Reconciler, 2)
 	for deviceKey, peerID := range map[string]string{testSelfKey: selfPeer, testOtherKey: otherPeer} {
 		stateRoot := t.TempDir()
-		if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "fixture"}}); err != nil {
+		if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "test/fixture"}}); err != nil {
 			t.Fatal(err)
 		}
 		policy, err := device_policy.NewPolicyStore(stateRoot)
@@ -181,7 +181,7 @@ func TestRequirementPlacement(t *testing.T) {
 	// edge and releases the grant in the same write.
 	pin := &s4wave_flowgraph.FlowgraphPlacement{Kind: s4wave_flowgraph.FlowgraphPlacementKind_FLOWGRAPH_PLACEMENT_KIND_DEVICE, ObjectKey: testSelfKey}
 	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{
-		SetNodes:      map[string]*s4wave_flowgraph.FlowgraphNode{"selected": {TypeId: "fixture"}},
+		SetNodes:      map[string]*s4wave_flowgraph.FlowgraphNode{"selected": {TypeId: "test/fixture"}},
 		SetPlacements: map[string]*s4wave_flowgraph.FlowgraphPlacements{"selected": {Copies: []*s4wave_flowgraph.FlowgraphPlacement{pin}}},
 	})
 	waitRequirementPlacement(t, ctx, engine, func(snapshot *s4wave_flowgraph.FlowgraphSnapshot) bool {
@@ -246,7 +246,7 @@ func TestRequirementPlacement(t *testing.T) {
 // requirementNode builds a fixture standing node with a resource request.
 func requirementNode(cpu uint64, backend string, labels map[string]string) *s4wave_flowgraph.FlowgraphNode {
 	return &s4wave_flowgraph.FlowgraphNode{
-		TypeId:               "fixture",
+		TypeId:               "test/fixture",
 		RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{MilliCpu: cpu, MemoryBytes: 1024, RuntimeBackend: backend, MatchLabels: labels}},
 	}
 }
@@ -380,7 +380,7 @@ func TestRequirementCardReservation(t *testing.T) {
 	}
 	defer releaseTypes()
 	stateRoot := t.TempDir()
-	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "fixture"}}); err != nil {
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "test/fixture"}}); err != nil {
 		t.Fatal(err)
 	}
 	policy, err := device_policy.NewPolicyStore(stateRoot)
@@ -396,7 +396,7 @@ func TestRequirementCardReservation(t *testing.T) {
 	// Publish one node requesting 1 card (fits) and one requesting 2 cards (never fits).
 	updateRequirements(t, ctx, engine, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{
 		"one-card": {
-			TypeId: "fixture",
+			TypeId: "test/fixture",
 			RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 				MilliCpu:       500,
 				MemoryBytes:    1024,
@@ -405,7 +405,7 @@ func TestRequirementCardReservation(t *testing.T) {
 			}},
 		},
 		"two-cards": {
-			TypeId: "fixture",
+			TypeId: "test/fixture",
 			RequirementsPresence: &s4wave_flowgraph.FlowgraphNode_Requirements{Requirements: &s4wave_flowgraph.FlowgraphRequirements{
 				MilliCpu:       500,
 				MemoryBytes:    1024,

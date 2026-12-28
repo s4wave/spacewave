@@ -28,6 +28,9 @@ type flowgraphArgs struct {
 	spaceID    string
 	sessionIdx int
 	output     string
+
+	// expectRevision is the revision an edit was read from, or zero to accept any.
+	expectRevision uint64
 }
 
 // BuildFlags returns the flags shared by every flowgraph subcommand.
@@ -98,7 +101,19 @@ func (a *flowgraphArgs) mountResource(c *cli.Context) (flowgraph.SRPCFlowgraphRe
 	return svc, mount.ObjectKey, mount.release, nil
 }
 
-// update applies one edit and prints the resulting snapshot.
+// expectRevisionFlag returns the flag that makes an edit refuse a graph another
+// client changed first.
+func (a *flowgraphArgs) expectRevisionFlag() cli.Flag {
+	return &cli.Uint64Flag{
+		Name:        "expect-revision",
+		Usage:       "refuse the edit unless the Flowgraph is still at this revision (zero accepts any)",
+		Destination: &a.expectRevision,
+	}
+}
+
+// update applies one edit and prints the resulting snapshot. An edit refused as
+// stale prints the current graph and the current body of each node it names, and
+// returns an error.
 func (a *flowgraphArgs) update(c *cli.Context, req *flowgraph.UpdateFlowgraphRequest) error {
 	// Apply the edit through the Flowgraph Resource in one transaction.
 	svc, key, cleanup, err := a.mountResource(c)
@@ -106,11 +121,49 @@ func (a *flowgraphArgs) update(c *cli.Context, req *flowgraph.UpdateFlowgraphReq
 		return err
 	}
 	defer cleanup()
+	req.ExpectedRevision = a.expectRevision
 	resp, err := svc.UpdateFlowgraph(c.Context, req)
 	if err != nil {
 		return errors.Wrap(err, "update flowgraph")
 	}
-	return a.writeSnapshot(key, resp.GetSnapshot())
+	if err := a.writeSnapshot(key, resp.GetSnapshot()); err != nil || !resp.GetStale() {
+		return err
+	}
+
+	// Show the settings the summary leaves out, then fail the command.
+	if a.output != "json" && a.output != "yaml" {
+		if err := writeEditedNodes(os.Stdout, req, resp.GetSnapshot().GetState()); err != nil {
+			return err
+		}
+	}
+	stale := &flowgraph.StaleRevisionError{Expected: a.expectRevision, Current: resp.GetSnapshot()}
+	return errors.Wrap(stale, "edit refused, showing the current flowgraph")
+}
+
+// writeEditedNodes prints the current body of each node the request edits, as
+// JSON, so the person whose edit was refused sees what changed.
+func writeEditedNodes(w io.Writer, req *flowgraph.UpdateFlowgraphRequest, state *flowgraph.Flowgraph) error {
+	// Collect the nodes the request sets, places or removes.
+	ids := slices.Collect(maps.Keys(req.GetSetNodes()))
+	ids = slices.AppendSeq(ids, maps.Keys(req.GetSetPlacements()))
+	ids = append(ids, req.GetRemoveNodeIds()...)
+	slices.Sort(ids)
+
+	// Print each one once, or say that it is gone.
+	for _, id := range slices.Compact(ids) {
+		body := "removed"
+		if node, found := state.GetNodes()[id]; found {
+			data, err := node.MarshalJSON()
+			if err != nil {
+				return errors.Wrap(err, "marshal node")
+			}
+			body = string(data)
+		}
+		if _, err := io.WriteString(w, "\nCurrent node "+id+": "+body+"\n"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeSnapshot prints a snapshot as a summary or a document.
@@ -147,10 +200,23 @@ func (a *flowgraphArgs) writeSnapshot(key string, snapshot *flowgraph.FlowgraphS
 	// Print the bound objects with their derived state and declared ports.
 	if bindings := snapshot.GetBindings(); len(bindings) != 0 {
 		io.WriteString(w, "\nBINDINGS:\n")
-		rows := [][]string{{"NODE", "OBJECT", "TYPE", "STATE", "PORTS"}}
+		rows := [][]string{{"NODE", "OBJECT", "TYPE", "STATE", "PORTS", "DETAIL"}}
 		for _, id := range slices.Sorted(maps.Keys(bindings)) {
 			binding := bindings[id]
-			rows = append(rows, []string{id, binding.GetObjectKey(), binding.GetTypeId(), describeBindingState(binding), describePorts(binding.GetPorts())})
+			rows = append(rows, []string{
+				id, binding.GetObjectKey(), binding.GetTypeId(), describeBindingState(binding),
+				describePorts(binding.GetPorts()), binding.GetDetail(),
+			})
+		}
+		writeTable(w, "  ", rows)
+	}
+
+	// Print the nodes that cannot run here with the reason.
+	if drafts := snapshot.GetDrafts(); len(drafts) != 0 {
+		io.WriteString(w, "\nDRAFTS (cannot run here):\n")
+		rows := [][]string{{"NODE", "REASON"}}
+		for _, id := range slices.Sorted(maps.Keys(drafts)) {
+			rows = append(rows, []string{id, drafts[id]})
 		}
 		writeTable(w, "  ", rows)
 	}
@@ -312,7 +378,7 @@ func buildFlowgraphNodeCommand() *cli.Command {
 				Name:      "rm",
 				Usage:     "remove nodes with their placements and connections",
 				ArgsUsage: "<node-id>...",
-				Flags:     rmArgs.BuildFlags(),
+				Flags:     append(rmArgs.BuildFlags(), rmArgs.expectRevisionFlag()),
 				Action: func(c *cli.Context) error {
 					if c.NArg() == 0 {
 						return errors.New("rm requires at least one <node-id>")
@@ -356,6 +422,7 @@ type flowgraphNodeSetArgs struct {
 func (a *flowgraphNodeSetArgs) BuildFlags() []cli.Flag {
 	return append(
 		a.flowgraphArgs.BuildFlags(),
+		a.expectRevisionFlag(),
 		&cli.StringFlag{
 			Name:        "type",
 			Usage:       "node type (tcp-port, local-port, step, ...)",
@@ -512,6 +579,7 @@ type flowgraphConnectArgs struct {
 func (a *flowgraphConnectArgs) BuildFlags() []cli.Flag {
 	return append(
 		a.flowgraphArgs.BuildFlags(),
+		a.expectRevisionFlag(),
 		&cli.StringFlag{Name: "from", Usage: "output node.port", Required: true, Destination: &a.from},
 		&cli.StringFlag{Name: "to", Usage: "input node.port", Required: true, Destination: &a.to},
 	)
@@ -553,7 +621,7 @@ func buildFlowgraphDisconnectCommand() *cli.Command {
 		Name:      "disconnect",
 		Usage:     "remove connections",
 		ArgsUsage: "<connection-id>...",
-		Flags:     args.BuildFlags(),
+		Flags:     append(args.BuildFlags(), args.expectRevisionFlag()),
 		Action: func(c *cli.Context) error {
 			// Remove every specified connection in one edit.
 			if c.NArg() == 0 {
@@ -695,6 +763,7 @@ func describePlacement(placement *flowgraph.FlowgraphPlacement) string {
 // placementFlags returns the flags shared by node set and node place.
 func (a *flowgraphNodeSetArgs) placementFlags() []cli.Flag {
 	return append(a.flowgraphArgs.BuildFlags(),
+		a.expectRevisionFlag(),
 		&cli.StringFlag{Name: "device", Usage: "Device object key", Destination: &a.device},
 		&cli.StringFlag{Name: "actor", Usage: "actor object key", Destination: &a.actor},
 		&cli.StringFlag{Name: "template", Usage: "actor template object key", Destination: &a.template},

@@ -84,13 +84,27 @@ func UpdateFlowgraph(ctx context.Context, ws world.WorldState, key string, reque
 // UpdateBoundFlowgraph changes the graph as UpdateFlowgraph does, and checks
 // connections to a node bound to an object against the ports the object's type
 // declares on b, scoped to engineID. The returned snapshot carries the bindings
-// read from the same transaction.
+// read from the same transaction. A request whose expected revision is not the
+// graph's returns a *StaleRevisionError with the current graph. A node set to a
+// type nothing can supply is refused, unless the node already had that type.
 func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, engineID, key string, request *UpdateFlowgraphRequest) (*FlowgraphSnapshot, error) {
 	// Read the latest authored state from the write transaction.
 	previous, err := ReadFlowgraph(ctx, ws, key)
 	if err != nil {
 		return nil, err
 	}
+
+	// Refuse an edit composed against another revision. The write transaction
+	// holds the World's writer, so the revision cannot change before the write.
+	if expected := request.GetExpectedRevision(); expected != 0 && expected != previous.GetRevision() {
+		previous.Bindings, err = ReadBindings(ctx, ws, b, engineID, previous.GetState())
+		if err != nil {
+			return nil, err
+		}
+		return nil, &StaleRevisionError{Expected: expected, Current: previous}
+	}
+
+	// Edit a copy, so the previous graph stays readable for comparison.
 	next := previous.CloneVT()
 	state := next.GetState()
 	if state.Nodes == nil {
@@ -115,6 +129,11 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 
 	// Apply node edits and remove every connection incident to a deleted node.
 	for id, node := range request.GetSetNodes() {
+		if node.GetTypeId() != "" && node.GetTypeId() != state.Nodes[id].GetTypeId() {
+			if err := validateNodeTypeID(node.GetTypeId()); err != nil {
+				return nil, errors.Wrapf(err, "node %q", id)
+			}
+		}
 		state.Nodes[id] = node.CloneVT()
 	}
 	for _, id := range request.GetRemoveNodeIds() {
@@ -201,12 +220,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 	// Remove replaced or deleted placement edges.
 	var placed bool
 	for id, group := range previous.GetPlacements() {
-		kept := indexPlacements(next.Placements[id])
-		for _, placement := range group.GetCopies() {
-			if _, ok := kept[placementKey{placement.GetKind(), placement.GetObjectKey()}]; ok {
-				continue
-			}
-
+		for _, placement := range group.without(next.Placements[id]) {
 			// Release the departing copy's grant with its edge.
 			edge, err := PlacementQuad(key, id, placement)
 			if err != nil {
@@ -224,12 +238,7 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 
 	// Add new placement edges in the same transaction as the authored body.
 	for id, group := range next.GetPlacements() {
-		old := indexPlacements(previous.Placements[id])
-		for _, placement := range group.GetCopies() {
-			if _, ok := old[placementKey{placement.GetKind(), placement.GetObjectKey()}]; ok {
-				continue
-			}
-
+		for _, placement := range group.without(previous.Placements[id]) {
 			// Publish the new destination in the authored edit.
 			edge, err := PlacementQuad(key, id, placement)
 			if err != nil {

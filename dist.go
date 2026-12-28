@@ -133,6 +133,7 @@ import "embed"
 //go:embed sdk/flowgraph/flowgraph_typeid.pb.ts
 //go:embed sdk/flowgraph/index.ts
 //go:embed sdk/flowgraph/run-list.ts
+//go:embed sdk/flowgraph/stale-revision-error.ts
 //go:embed sdk/forge/execution.ts
 //go:embed sdk/forge/watch.ts
 //go:embed sdk/kv/index.ts

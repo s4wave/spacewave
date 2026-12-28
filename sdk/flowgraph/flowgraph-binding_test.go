@@ -185,10 +185,10 @@ func TestFlowgraphBindsObject(t *testing.T) {
 
 	// Bind a node to each object and to one that does not exist.
 	updated, err := service.UpdateFlowgraph(ctx, &flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*flowgraph.FlowgraphNode{
-		"one":     {TypeId: "object", ObjectKey: "thing/one"},
-		"plain":   {TypeId: "object", ObjectKey: "thing/plain"},
-		"missing": {TypeId: "object", ObjectKey: "thing/missing"},
-		"free":    {TypeId: "object"},
+		"one":     {TypeId: "test/object", ObjectKey: "thing/one"},
+		"plain":   {TypeId: "test/object", ObjectKey: "thing/plain"},
+		"missing": {TypeId: "test/object", ObjectKey: "thing/missing"},
+		"free":    {TypeId: "test/object"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -315,11 +315,11 @@ func TestFlowgraphConnectsBoundPorts(t *testing.T) {
 	// with no ports, and nodes bound to both objects.
 	output, input := flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT, flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_INPUT
 	if _, err := service.UpdateFlowgraph(ctx, &flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*flowgraph.FlowgraphNode{
-		"src":   {TypeId: "object", Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
-		"sink":  {TypeId: "object", Ports: []*flowgraph.FlowgraphPort{authoredPort("in", input, "test/event")}},
-		"free":  {TypeId: "object"},
-		"one":   {TypeId: "object", ObjectKey: "thing/one"},
-		"plain": {TypeId: "object", ObjectKey: "thing/plain"},
+		"src":   {TypeId: "test/object", Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
+		"sink":  {TypeId: "test/object", Ports: []*flowgraph.FlowgraphPort{authoredPort("in", input, "test/event")}},
+		"free":  {TypeId: "test/object"},
+		"one":   {TypeId: "test/object", ObjectKey: "thing/one"},
+		"plain": {TypeId: "test/object", ObjectKey: "thing/plain"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -379,8 +379,8 @@ func TestFlowgraphWatchFollowsRegistry(t *testing.T) {
 	service := serveGraph(t, tb, "flowgraph/first")
 	output := flowgraph.FlowgraphPortDirection_FLOWGRAPH_PORT_DIRECTION_OUTPUT
 	if _, err := service.UpdateFlowgraph(ctx, &flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*flowgraph.FlowgraphNode{
-		"src": {TypeId: "object", Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
-		"one": {TypeId: "object", ObjectKey: "thing/one"},
+		"src": {TypeId: "test/object", Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
+		"one": {TypeId: "test/object", ObjectKey: "thing/one"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestFlowgraphWatchFollowsRegistry(t *testing.T) {
 	// The connection stands through an unrelated edit, and a new connection to
 	// the unregistered node's port is refused.
 	edited, err := service.UpdateFlowgraph(ctx, &flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*flowgraph.FlowgraphNode{
-		"src": {TypeId: "object", Parameters: map[string]string{"edited": "yes"}, Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
+		"src": {TypeId: "test/object", Parameters: map[string]string{"edited": "yes"}, Ports: []*flowgraph.FlowgraphPort{authoredPort("out", output, "test/stream")}},
 	}})
 	if err != nil {
 		t.Fatalf("edit while unregistered: %v", err)

@@ -183,7 +183,7 @@ func TestPlacementIndexTracksNodeState(t *testing.T) {
 	// Dropping the requirement or the node removes the graph from the index.
 	update(testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{RemovePlacementNodeIds: []string{"n"}})
 	want("unplaced", testFlowgraphKey)
-	update(testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"n": {TypeId: "fixture"}}})
+	update(testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: map[string]*s4wave_flowgraph.FlowgraphNode{"n": {TypeId: "test/fixture"}}})
 	want("requirement removed")
 	update(testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{SetNodes: nodes(1)})
 	want("requirement restored", testFlowgraphKey)
@@ -279,7 +279,7 @@ func TestClaimPassReadsOnlyCandidateGraphs(t *testing.T) {
 	}
 	defer releaseTypes()
 	stateRoot := t.TempDir()
-	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "fixture"}}); err != nil {
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{NodeTypeId: []string{s4wave_flowgraph.ForgeWorkerNodeTypeID, "test/fixture"}}); err != nil {
 		t.Fatal(err)
 	}
 	policy, err := device_policy.NewPolicyStore(stateRoot)

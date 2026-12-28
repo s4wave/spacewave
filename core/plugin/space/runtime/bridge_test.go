@@ -28,6 +28,7 @@ import (
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	sdk_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	sdk_registration "github.com/s4wave/spacewave/sdk/plugin/registration"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
@@ -79,6 +80,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		plugin_host_root.NewLookupRoot([]string{"desktop/darwin/arm64"}),
 		peer.NewSignWithPeer(session, "test context", []byte("data")),
 		transport.NewLookupSessionTransport(session),
+		s4wave_flowgraph.NewObserveFlowgraphNodeType("engine", "test/node"),
 	}
 	for _, id := range plugins {
 		forwarded = append(forwarded, bldr_plugin.NewLoadPlugin(id), bldr_plugin.NewLoadPluginInstanced(id, "space-a"))
@@ -100,6 +102,8 @@ func testAppBridge(t *testing.T, plugins []string) {
 		volume.NewBuildObjectStoreAPI("store", "other-volume"),
 		peer.NewSignWithPeer(other, "test context", []byte("data")),
 		transport.NewLookupSessionTransport(other),
+		s4wave_flowgraph.NewObserveFlowgraphNodeType("other-engine", "test/node"),
+		s4wave_flowgraph.NewLookupFlowgraphNodeType("engine", "test/node"),
 		plugin_host.NewLookupPluginHost(nil),
 		bldr_plugin.NewLoadPluginInstanced("plugin", "space-a"),
 		bldr_manifest.NewFetchManifest("plugin", nil, nil, 0),

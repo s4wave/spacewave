@@ -1,0 +1,22 @@
+[
+  {
+    "name": "commit without comparing the revision",
+    "replace": [
+      [
+        "/\\ (c \\notin Guarded \\/ rev = seenRev[c])",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "GuardedReplacesWhatItRead"
+  },
+  {
+    "name": "keep the writer after a refusal",
+    "replace": [
+      [
+        "/\\ phase' = [phase EXCEPT ![c] = \"refused\"]\n             /\\ writer' = None",
+        "/\\ phase' = [phase EXCEPT ![c] = \"refused\"]\n             /\\ writer' = c"
+      ]
+    ],
+    "expect": "EverySettles"
+  }
+]
