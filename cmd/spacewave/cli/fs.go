@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -11,14 +12,20 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/aperturerobotics/util/ulid"
+	"github.com/ghodss/yaml"
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
+	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
+	"github.com/s4wave/spacewave/db/world"
+	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
@@ -76,6 +83,8 @@ func newFsCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		Name:  "fs",
 		Usage: "filesystem operations on UnixFS objects",
 		Subcommands: []*cli.Command{
+			buildFsCreateCommand(),
+			buildFsListCommand(),
 			newFsSyncCommand(),
 			newFsLinkCommand(),
 			newFsResetRootCommand(),
@@ -88,6 +97,224 @@ func newFsCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			buildFsMvCommand(),
 			buildFsStatCommand(),
 			buildFsNcduCommand(),
+		},
+	}
+}
+
+// typedObjectEntry holds one World object's key and object type ID for list
+// output.
+type typedObjectEntry struct {
+	// key is the World object key.
+	key string
+	// typeID is the World ObjectType identifier.
+	typeID string
+}
+
+// unixfsObjectTypeIDs lists the World ObjectType IDs recognized as UnixFS
+// objects by fs list.
+var unixfsObjectTypeIDs = []string{
+	unixfs_world.FSNodeTypeID,
+	unixfs_world.FSObjectTypeID,
+	unixfs_world.FSHostVolumeTypeID,
+}
+
+// createFsObject creates a new empty UnixFS root object at key in engine.
+func createFsObject(ctx context.Context, engine world.Engine, key string) error {
+	// Validate the object key before opening a write transaction.
+	if key == "" {
+		return errors.New("object key required")
+	}
+	if findSubpathDelimiter(key) >= 0 {
+		return errors.New("object key cannot contain /-/")
+	}
+
+	// Open a write transaction on the World engine.
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		return errors.Wrap(err, "new transaction")
+	}
+	defer tx.Discard()
+
+	// Initialize the empty UnixFS root object and commit the transaction.
+	op := unixfs_world.NewFsInitOp(
+		key,
+		unixfs_world.FSType_FSType_FS_NODE,
+		nil,
+		false,
+		time.Now(),
+	)
+	if _, _, err := tx.ApplyWorldOp(ctx, op, ""); err != nil {
+		return errors.Wrap(err, "create UnixFS object")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return errors.Wrap(err, "commit transaction")
+	}
+	return nil
+}
+
+// listFsObjects returns all UnixFS objects in engine sorted by key.
+func listFsObjects(ctx context.Context, engine world.Engine) ([]typedObjectEntry, error) {
+	// Open a read transaction on the World engine.
+	tx, err := engine.NewTransaction(ctx, false)
+	if err != nil {
+		return nil, errors.Wrap(err, "new transaction")
+	}
+	defer tx.Discard()
+
+	// Collect objects for each recognized UnixFS ObjectType.
+	var entries []typedObjectEntry
+	for _, typeID := range unixfsObjectTypeIDs {
+		keys, err := world_types.ListObjectsWithType(ctx, tx, typeID)
+		if err != nil {
+			return nil, errors.Wrap(err, "list UnixFS objects")
+		}
+		for _, key := range keys {
+			entries = append(entries, typedObjectEntry{
+				key:    key,
+				typeID: typeID,
+			})
+		}
+	}
+
+	// Sort entries by key for deterministic output.
+	slices.SortFunc(entries, func(a, b typedObjectEntry) int {
+		if c := cmp.Compare(a.key, b.key); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.typeID, b.typeID)
+	})
+	return entries, nil
+}
+
+// writeTypedObjectList writes typed World object entries to w in text, JSON, or
+// YAML format.
+func writeTypedObjectList(w io.Writer, entries []typedObjectEntry, emptyMsg, outputFormat string) error {
+	// Emit JSON or YAML when a structured output format was requested.
+	if outputFormat == "json" || outputFormat == "yaml" {
+		buf, ms := newMarshalBuf()
+		ms.WriteArrayStart()
+		var af bool
+		for _, entry := range entries {
+			ms.WriteMoreIf(&af)
+			ms.WriteObjectStart()
+			var f bool
+			writeJSONStringField(ms, &f, "key", entry.key)
+			writeJSONStringField(ms, &f, "type", entry.typeID)
+			ms.WriteObjectEnd()
+		}
+		ms.WriteArrayEnd()
+		if outputFormat == "yaml" {
+			yamlData, err := yaml.JSONToYAML(buf.Bytes())
+			if err != nil {
+				return errors.Wrap(err, "convert json to yaml")
+			}
+			_, err = w.Write(yamlData)
+			return err
+		}
+		_, err := w.Write(append(buf.Bytes(), '\n'))
+		return err
+	}
+
+	// Reject unknown output formats.
+	if outputFormat != "" && outputFormat != "text" && outputFormat != "table" {
+		return errors.Errorf("unsupported output format: %s", outputFormat)
+	}
+
+	// Report when no objects match, otherwise write an aligned table.
+	if len(entries) == 0 {
+		_, err := io.WriteString(w, emptyMsg+"\n")
+		return err
+	}
+	rows := make([][]string, 0, len(entries)+1)
+	rows = append(rows, []string{"KEY", "TYPE"})
+	for _, entry := range entries {
+		rows = append(rows, []string{entry.key, entry.typeID})
+	}
+	writeTable(w, "", rows)
+	return nil
+}
+
+// resolveListOutputFormat resolves the effective output format from --output
+// and the --json convenience flag.
+func resolveListOutputFormat(c *cli.Context) string {
+	if c.Bool("json") {
+		return "json"
+	}
+	return c.String("output")
+}
+
+// buildFsCreateCommand builds the fs create subcommand.
+func buildFsCreateCommand() *cli.Command {
+	var statePath, spaceID string
+	var sessIdx int
+	return &cli.Command{
+		Name:      "create",
+		Usage:     "create a UnixFS object in the Space",
+		ArgsUsage: "[<object-key>]",
+		Flags:     commonFsFlags(&statePath, &spaceID, &sessIdx),
+		Action: func(c *cli.Context) error {
+			// Take the requested object key or generate a unique key when omitted.
+			key := strings.TrimSpace(c.Args().First())
+			if key == "" {
+				key = "fs/" + strings.ToLower(ulid.NewULID())
+			}
+			if findSubpathDelimiter(key) >= 0 {
+				return errors.New("object key cannot contain /-/")
+			}
+
+			// Mount the Space World engine for the selected session.
+			sessionIdx, err := sessionIndexOr(sessIdx, 1)
+			if err != nil {
+				return err
+			}
+			engine, cleanup, _, err := mountSpaceWorldEngine(c.Context, c, statePath, uint(sessionIdx), spaceID)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+
+			// Create the UnixFS object and print its key.
+			if err := createFsObject(c.Context, engine, key); err != nil {
+				return err
+			}
+			_, err = io.WriteString(os.Stdout, key+"\n")
+			return err
+		},
+	}
+}
+
+// buildFsListCommand builds the fs list subcommand.
+func buildFsListCommand() *cli.Command {
+	var statePath, spaceID string
+	var sessIdx int
+	return &cli.Command{
+		Name:  "list",
+		Usage: "list UnixFS objects in the Space",
+		Flags: append(commonFsFlags(&statePath, &spaceID, &sessIdx),
+			outputFlag(),
+			&cli.BoolFlag{
+				Name:  "json",
+				Usage: "output as JSON",
+			},
+		),
+		Action: func(c *cli.Context) error {
+			// Mount the Space World engine for the selected session.
+			sessionIdx, err := sessionIndexOr(sessIdx, 1)
+			if err != nil {
+				return err
+			}
+			engine, cleanup, _, err := mountSpaceWorldEngine(c.Context, c, statePath, uint(sessionIdx), spaceID)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+
+			// List all UnixFS objects and write them in the requested format.
+			entries, err := listFsObjects(c.Context, engine)
+			if err != nil {
+				return err
+			}
+			return writeTypedObjectList(os.Stdout, entries, "no UnixFS objects", resolveListOutputFormat(c))
 		},
 	}
 }

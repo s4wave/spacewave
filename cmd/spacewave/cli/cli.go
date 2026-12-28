@@ -84,6 +84,7 @@ func NewCliCommands(
 		newSSHCommand(),
 		newStorageCommand(getBus),
 		newFsCommand(getBus),
+		newDbCommand(getBus),
 		newGitCommand(getBus),
 		newCanvasCommand(getBus),
 		newFlowgraphCommand(getBus),
