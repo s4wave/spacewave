@@ -90,7 +90,8 @@ func (a *ProviderAccount) FetchParticipantObject(ctx context.Context, request *P
 		if b := request.GetStorageProof().GetKeyBundle(); b.SizeVT() != 0 {
 			storageBundle = b
 		}
-		if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, local.soHost, id, key, owner.GetPeerID().String(), storage.String(), storagePub, storageBundle, role, "", "", nil); err != nil {
+		if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, local.soHost, id, key,
+			owner.GetPeerID().String(), storage.String(), storagePub, storageBundle, role, "", "", nil); err != nil {
 			return nil, errors.Wrap(err, "add storage identity")
 		}
 		if _, err := sobject.DropFromSORoster(ctx, local.soHost, []string{session.String()}, key); err != nil {

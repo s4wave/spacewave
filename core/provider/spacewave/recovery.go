@@ -39,6 +39,7 @@ type RequestEmailVerificationResult struct {
 // RequestEmailVerification requests a verification email be sent to the given
 // address. Session-authenticated.
 func (c *SessionClient) RequestEmailVerification(ctx context.Context, email string) (*RequestEmailVerificationResult, error) {
+	// Marshal the request.
 	body, err := (&api.RequestEmailVerificationRequest{Email: email}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal verify-request request")

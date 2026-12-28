@@ -555,128 +555,26 @@ func buildAccountSettingsSyncOps(
 		ops = append(ops, opData)
 	}
 
-	// Compare paired devices by peer identity.
-	sourceDevices := make(map[string]*account_settings.PairedDevice, len(source.GetPairedDevices()))
-	targetDevices := make(map[string]*account_settings.PairedDevice, len(target.GetPairedDevices()))
-	for _, dev := range source.GetPairedDevices() {
-		sourceDevices[dev.GetPeerId()] = dev
+	// Emit the ops that bring the paired devices to the source's.
+	devOps, err := pairedDeviceSyncOps(source.GetPairedDevices(), target.GetPairedDevices())
+	if err != nil {
+		return nil, err
 	}
-	for _, dev := range target.GetPairedDevices() {
-		targetDevices[dev.GetPeerId()] = dev
-	}
-	for _, peerID := range sortedStringKeys(sourceDevices) {
-		src := sourceDevices[peerID]
-		if dst, ok := targetDevices[peerID]; ok && src.EqualVT(dst) {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_AddPairedDevice{
-				AddPairedDevice: src.CloneVT(),
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
-	for _, peerID := range sortedStringKeys(targetDevices) {
-		if _, ok := sourceDevices[peerID]; ok {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_RemovePairedDevice{
-				RemovePairedDevice: &account_settings.RemovePairedDeviceOp{
-					PeerId: peerID,
-				},
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
+	ops = append(ops, devOps...)
 
-	// Compare entity keypairs by peer identity.
-	sourceKeypairs := make(map[string]*session.EntityKeypair, len(source.GetEntityKeypairs()))
-	targetKeypairs := make(map[string]*session.EntityKeypair, len(target.GetEntityKeypairs()))
-	for _, kp := range source.GetEntityKeypairs() {
-		sourceKeypairs[kp.GetPeerId()] = kp
+	// Emit the ops that bring the entity keypairs to the source's.
+	kpOps, err := entityKeypairSyncOps(source.GetEntityKeypairs(), target.GetEntityKeypairs())
+	if err != nil {
+		return nil, err
 	}
-	for _, kp := range target.GetEntityKeypairs() {
-		targetKeypairs[kp.GetPeerId()] = kp
-	}
-	for _, peerID := range sortedStringKeys(sourceKeypairs) {
-		src := sourceKeypairs[peerID]
-		if dst, ok := targetKeypairs[peerID]; ok && src.EqualVT(dst) {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_AddEntityKeypair{
-				AddEntityKeypair: src.CloneVT(),
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
-	for _, peerID := range sortedStringKeys(targetKeypairs) {
-		if _, ok := sourceKeypairs[peerID]; ok {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_RemoveEntityKeypair{
-				RemoveEntityKeypair: &account_settings.RemoveEntityKeypairOp{
-					PeerId: peerID,
-				},
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
+	ops = append(ops, kpOps...)
 
-	// Compare Session presentations by peer identity.
-	sourcePresentations := make(map[string]*account_settings.SessionPresentation, len(source.GetSessionPresentations()))
-	targetPresentations := make(map[string]*account_settings.SessionPresentation, len(target.GetSessionPresentations()))
-	for _, pres := range source.GetSessionPresentations() {
-		sourcePresentations[pres.GetPeerId()] = pres
+	// Emit the ops that bring the Session presentations to the source's.
+	presOps, err := sessionPresentationSyncOps(source.GetSessionPresentations(), target.GetSessionPresentations())
+	if err != nil {
+		return nil, err
 	}
-	for _, pres := range target.GetSessionPresentations() {
-		targetPresentations[pres.GetPeerId()] = pres
-	}
-	for _, peerID := range sortedStringKeys(sourcePresentations) {
-		src := sourcePresentations[peerID]
-		if dst, ok := targetPresentations[peerID]; ok && src.EqualVT(dst) {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_UpsertSessionPresentation{
-				UpsertSessionPresentation: src.CloneVT(),
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
-	for _, peerID := range sortedStringKeys(targetPresentations) {
-		if _, ok := sourcePresentations[peerID]; ok {
-			continue
-		}
-		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
-			Op: &account_settings.AccountSettingsOp_RemoveSessionPresentation{
-				RemoveSessionPresentation: &account_settings.RemoveSessionPresentationOp{
-					PeerId: peerID,
-				},
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		ops = append(ops, opData)
-	}
+	ops = append(ops, presOps...)
 
 	// The settings never unset the developer Space, so a source without one
 	// leaves the target's developer Space alone.
@@ -695,6 +593,159 @@ func buildAccountSettingsSyncOps(
 		ops = append(ops, opData)
 	}
 
+	return ops, nil
+}
+
+// pairedDeviceSyncOps returns the ops that bring the target's paired devices
+// to the source's, keyed by peer identity.
+func pairedDeviceSyncOps(source, target []*account_settings.PairedDevice) ([][]byte, error) {
+	// Index both lists by peer identity.
+	sourceDevices := make(map[string]*account_settings.PairedDevice, len(source))
+	targetDevices := make(map[string]*account_settings.PairedDevice, len(target))
+	for _, dev := range source {
+		sourceDevices[dev.GetPeerId()] = dev
+	}
+	for _, dev := range target {
+		targetDevices[dev.GetPeerId()] = dev
+	}
+
+	// Add each source device the target lacks or holds differently.
+	var ops [][]byte
+	for _, peerID := range sortedStringKeys(sourceDevices) {
+		src := sourceDevices[peerID]
+		if dst, ok := targetDevices[peerID]; ok && src.EqualVT(dst) {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_AddPairedDevice{
+				AddPairedDevice: src.CloneVT(),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
+
+	// Remove each target device the source lacks.
+	for _, peerID := range sortedStringKeys(targetDevices) {
+		if _, ok := sourceDevices[peerID]; ok {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_RemovePairedDevice{
+				RemovePairedDevice: &account_settings.RemovePairedDeviceOp{
+					PeerId: peerID,
+				},
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
+	return ops, nil
+}
+
+// entityKeypairSyncOps returns the ops that bring the target's entity keypairs
+// to the source's, keyed by peer identity.
+func entityKeypairSyncOps(source, target []*session.EntityKeypair) ([][]byte, error) {
+	// Index both lists by peer identity.
+	sourceKeypairs := make(map[string]*session.EntityKeypair, len(source))
+	targetKeypairs := make(map[string]*session.EntityKeypair, len(target))
+	for _, kp := range source {
+		sourceKeypairs[kp.GetPeerId()] = kp
+	}
+	for _, kp := range target {
+		targetKeypairs[kp.GetPeerId()] = kp
+	}
+
+	// Add each source keypair the target lacks or holds differently.
+	var ops [][]byte
+	for _, peerID := range sortedStringKeys(sourceKeypairs) {
+		src := sourceKeypairs[peerID]
+		if dst, ok := targetKeypairs[peerID]; ok && src.EqualVT(dst) {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_AddEntityKeypair{
+				AddEntityKeypair: src.CloneVT(),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
+
+	// Remove each target keypair the source lacks.
+	for _, peerID := range sortedStringKeys(targetKeypairs) {
+		if _, ok := sourceKeypairs[peerID]; ok {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_RemoveEntityKeypair{
+				RemoveEntityKeypair: &account_settings.RemoveEntityKeypairOp{
+					PeerId: peerID,
+				},
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
+	return ops, nil
+}
+
+// sessionPresentationSyncOps returns the ops that bring the target's Session
+// presentations to the source's, keyed by peer identity.
+func sessionPresentationSyncOps(source, target []*account_settings.SessionPresentation) ([][]byte, error) {
+	// Index both lists by peer identity.
+	sourcePresentations := make(map[string]*account_settings.SessionPresentation, len(source))
+	targetPresentations := make(map[string]*account_settings.SessionPresentation, len(target))
+	for _, pres := range source {
+		sourcePresentations[pres.GetPeerId()] = pres
+	}
+	for _, pres := range target {
+		targetPresentations[pres.GetPeerId()] = pres
+	}
+
+	// Upsert each source presentation the target lacks or holds differently.
+	var ops [][]byte
+	for _, peerID := range sortedStringKeys(sourcePresentations) {
+		src := sourcePresentations[peerID]
+		if dst, ok := targetPresentations[peerID]; ok && src.EqualVT(dst) {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_UpsertSessionPresentation{
+				UpsertSessionPresentation: src.CloneVT(),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
+
+	// Remove each target presentation the source lacks.
+	for _, peerID := range sortedStringKeys(targetPresentations) {
+		if _, ok := sourcePresentations[peerID]; ok {
+			continue
+		}
+		opData, err := marshalAccountSettingsSyncOp(&account_settings.AccountSettingsOp{
+			Op: &account_settings.AccountSettingsOp_RemoveSessionPresentation{
+				RemoveSessionPresentation: &account_settings.RemoveSessionPresentationOp{
+					PeerId: peerID,
+				},
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, opData)
+	}
 	return ops, nil
 }
 

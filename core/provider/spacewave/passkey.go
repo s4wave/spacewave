@@ -18,6 +18,7 @@ import (
 func (c *SessionClient) StartDesktopPasskeyRegister(
 	ctx context.Context,
 ) (*api.DesktopPasskeyStartResponse, error) {
+	// Build and marshal the passkey start request.
 	req := &api.DesktopPasskeyStartRequest{}
 	body, err := req.MarshalVT()
 	if err != nil {
@@ -48,6 +49,7 @@ func (c *SessionClient) StartDesktopPasskeyReauth(
 	ctx context.Context,
 	peerID string,
 ) (*api.DesktopPasskeyStartResponse, error) {
+	// Build and marshal the reauth start request.
 	req := &api.StartDesktopPasskeyReauthRequest{
 		PeerId: peerID,
 	}
@@ -75,6 +77,7 @@ func (c *SessionClient) StartDesktopPasskeyReauth(
 // PasskeyRegisterOptions fetches WebAuthn registration options from the cloud.
 // Session-authenticated.
 func (c *SessionClient) PasskeyRegisterOptions(ctx context.Context) (string, error) {
+	// Marshal the register options request.
 	body, err := (&api.RegisterPasskeyOptionsRequest{}).MarshalVT()
 	if err != nil {
 		return "", errors.Wrap(err, "marshal passkey register options request")
@@ -107,6 +110,7 @@ func (c *SessionClient) PasskeyRegisterVerify(
 	authParams string,
 	prfSalt string,
 ) (string, error) {
+	// Build and marshal the register verify request.
 	req := &api.PasskeyRegisterVerifyRequest{
 		CredentialJson:   credentialJSON,
 		PrfCapable:       prfCapable,

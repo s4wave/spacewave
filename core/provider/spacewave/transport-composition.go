@@ -96,11 +96,14 @@ type transportCompositionOwner struct {
 // first caller constructs the shared state. Subsequent calls return it
 // unchanged.
 func (o *transportCompositionOwner) init(account *ProviderAccount) {
+	// Lock the owner and return the state the first caller built.
 	o.mtx.Lock()
 	defer o.mtx.Unlock()
 	if o.sessions != nil {
 		return
 	}
+
+	// Build the shared state and its direct start and stop hooks.
 	o.account = account
 	o.sessions = make(map[string]*transportCompositionSession)
 	o.startDirect = func(ctx context.Context, sessionID string, sessionKey crypto.PrivKey, signalingURL string) (transportCompositionLinkSource, error) {
@@ -150,6 +153,7 @@ func newTransportCompositionSession() *transportCompositionSession {
 
 // sessionForConfigure returns the shared session state, creating it on first configuration.
 func (o *transportCompositionOwner) sessionForConfigure(sessionID string) *transportCompositionSession {
+	// Lock the owner and return the session state, creating it first when absent.
 	o.mtx.Lock()
 	defer o.mtx.Unlock()
 	state := o.sessions[sessionID]
@@ -213,6 +217,7 @@ func (a *ProviderAccount) directDemandFinished(sessionID string) {
 
 // configure serializes configuration against session shutdown.
 func (o *transportCompositionOwner) configure(ctx context.Context, config *transportCompositionConfig) error {
+	// Look up the session state and refuse when it is closing or replaced.
 	state := o.sessionForConfigure(config.sessionID)
 	state.mtx.Lock()
 	defer state.mtx.Unlock()
@@ -227,19 +232,24 @@ func (o *transportCompositionOwner) configure(ctx context.Context, config *trans
 
 // configureLocked reconciles direct transport and its watcher under the session lock.
 func (o *transportCompositionOwner) configureLocked(ctx context.Context, state *transportCompositionSession, config *transportCompositionConfig) error {
+	// Keep the running link when the policy did not change.
 	if state.config != nil && state.config.enabled == config.enabled &&
 		state.snapshotState() != TransportCompositionP2PStateError {
 		state.config = config
 		return nil
 	}
 
+	// Stop the previous link and record the new policy.
 	o.stopLocked(state, false)
 	state.config = config
+
+	// Disable direct transport when the policy turns it off.
 	if !config.enabled {
 		state.setSnapshot(TransportCompositionSnapshot{DirectP2PEnabled: false, P2PState: TransportCompositionP2PStateDisabled})
 		return nil
 	}
 
+	// Start the direct transport and record a failure in the snapshot.
 	state.setSnapshot(TransportCompositionSnapshot{DirectP2PEnabled: true, P2PState: TransportCompositionP2PStateStarting})
 	linkSource, err := o.startDirect(ctx, config.sessionID, config.sessionKey, config.signalingURL)
 	if err != nil {
@@ -252,11 +262,13 @@ func (o *transportCompositionOwner) configureLocked(ctx context.Context, state *
 		return err
 	}
 
+	// Run the watcher on the composition lifetime, not the caller's context: a
+	// later SetSessionDirectP2PEnabled restart must not inherit a caller whose
+	// lifecycle already ended.
 	state.directRunning = true
-	// The watcher belongs to the composition lifetime, not to the caller's
-	// context: a later SetSessionDirectP2PEnabled restart must not inherit a
-	// caller whose lifecycle already ended.
 	linkCtx, linkCancel := context.WithCancel(context.WithoutCancel(ctx))
+
+	// Publish the running link and start its watcher.
 	state.linkCancel = linkCancel
 	generation := state.nextGeneration()
 	state.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
@@ -277,18 +289,23 @@ func (o *transportCompositionOwner) configureLocked(ctx context.Context, state *
 
 // setEnabled updates the mounted session policy under its lifecycle lock.
 func (o *transportCompositionOwner) setEnabled(ctx context.Context, sessionID string, enabled bool) error {
+	// Read the session policy and lock its state.
 	state := o.findSession(sessionID)
 	if state == nil {
 		return nil
 	}
 	state.mtx.Lock()
 	defer state.mtx.Unlock()
+
+	// Refuse to change a closing or unconfigured session.
 	if state.closing {
 		return errors.New("session transport composition is stopping")
 	}
 	if state.config == nil {
 		return nil
 	}
+
+	// Reconcile the copied policy with enabled.
 	config := *state.config
 	config.enabled = enabled
 	return o.configureLocked(ctx, state, &config)
@@ -296,6 +313,7 @@ func (o *transportCompositionOwner) setEnabled(ctx context.Context, sessionID st
 
 // stop stops the session composition before removing its shared state.
 func (o *transportCompositionOwner) stop(sessionID string) {
+	// Find the session and mark it closing under its lock.
 	state := o.findSession(sessionID)
 	if state == nil {
 		return
@@ -305,12 +323,16 @@ func (o *transportCompositionOwner) stop(sessionID string) {
 		state.mtx.Unlock()
 		return
 	}
+
+	// Drop a session that never configured a transport.
 	state.closing = true
 	if state.config == nil {
 		state.mtx.Unlock()
 		o.removeSession(sessionID, state)
 		return
 	}
+
+	// Stop the running link, publish the disabled state and remove the session.
 	enabled := state.config.enabled
 	o.stopLocked(state, true)
 	state.setSnapshot(TransportCompositionSnapshot{DirectP2PEnabled: enabled, P2PState: TransportCompositionP2PStateDisabled})
@@ -348,6 +370,7 @@ func (o *transportCompositionOwner) awaitLinkExit(state *transportCompositionSes
 
 // stopLocked cancels and joins the watcher before stopping direct transport.
 func (o *transportCompositionOwner) stopLocked(state *transportCompositionSession, clearConfig bool) {
+	// Cancel and join the watcher, then stop the direct transport.
 	state.nextGeneration()
 	if state.linkCancel != nil {
 		state.linkCancel()
@@ -364,7 +387,13 @@ func (o *transportCompositionOwner) stopLocked(state *transportCompositionSessio
 }
 
 // watchLinks projects transport-owned snapshots until cancellation or transport exit.
-func (o *transportCompositionOwner) watchLinks(ctx context.Context, sessionID string, state *transportCompositionSession, generation uint64, source transportCompositionLinkSource) {
+func (o *transportCompositionOwner) watchLinks(
+	ctx context.Context,
+	sessionID string,
+	state *transportCompositionSession,
+	generation uint64,
+	source transportCompositionLinkSource,
+) {
 	for {
 		running, transportWaitCh := o.transportState(sessionID)
 		if !running {
@@ -384,7 +413,9 @@ func (o *transportCompositionOwner) watchLinks(ctx context.Context, sessionID st
 
 // setLinks publishes links only for the current watcher generation.
 func (o *transportCompositionOwner) setLinks(state *transportCompositionSession, generation uint64, count int) {
+	// Publish the link count only for the current watcher generation.
 	state.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Leave the snapshot to the current watcher generation.
 		if generation != state.generation {
 			return
 		}
@@ -410,7 +441,9 @@ func (o *transportCompositionOwner) setLinks(state *transportCompositionSession,
 // setTransportExited records unexpected exit only for the current watcher
 // generation. err is the transport failure, or nil when it stopped cleanly.
 func (o *transportCompositionOwner) setTransportExited(state *transportCompositionSession, generation uint64, err error) {
+	// Record the exit only for the current watcher generation.
 	state.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Leave the snapshot to the current watcher generation.
 		if generation != state.generation {
 			return
 		}
@@ -461,8 +494,10 @@ func (o *transportCompositionOwner) demandFinished(sessionID string) {
 
 // nextGeneration invalidates earlier watcher updates and resets demand history.
 func (state *transportCompositionSession) nextGeneration() uint64 {
+	// Invalidate earlier watcher updates under the broadcast lock.
 	var generation uint64
 	state.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Start a new watcher generation and reset its demand history.
 		state.generation++
 		state.hadPeers = false
 		state.activeDemands = 0
@@ -493,6 +528,7 @@ func (state *transportCompositionSession) snapshotState() TransportCompositionP2
 
 // snapshotWithWait returns the current projection and its matching change channel.
 func (o *transportCompositionOwner) snapshotWithWait(sessionID string) (TransportCompositionSnapshot, <-chan struct{}) {
+	// Read the session projection and its change channel under the lock.
 	state := o.findSession(sessionID)
 	if state == nil {
 		return TransportCompositionSnapshot{

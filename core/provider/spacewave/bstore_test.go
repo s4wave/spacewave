@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
@@ -422,34 +423,38 @@ func TestBlockStoreBatchTombstoneInvalidatesDecodedBlockCache(t *testing.T) {
 }
 
 func TestBlockStoreForceSyncDetachesCancellation(t *testing.T) {
-	parentCtx, cancelParent := context.WithCancel(context.Background())
-	cancelParent()
+	// Run on virtual time, so a ForceSync that waited for its timeout spends
+	// the whole timeout here and fails.
+	synctest.Test(t, func(t *testing.T) {
+		parentCtx, cancelParent := context.WithCancel(context.Background())
+		cancelParent()
 
-	var sawDeadline bool
-	store := &BlockStore{
-		forceSync: func(ctx context.Context) error {
-			if err := ctx.Err(); err != nil {
-				t.Fatalf("force sync context should not inherit cancellation: %v", err)
-			}
-			_, sawDeadline = ctx.Deadline()
-			return nil
-		},
-	}
+		var sawDeadline bool
+		store := &BlockStore{
+			forceSync: func(ctx context.Context) error {
+				if err := ctx.Err(); err != nil {
+					t.Fatalf("force sync context should not inherit cancellation: %v", err)
+				}
+				_, sawDeadline = ctx.Deadline()
+				return nil
+			},
+		}
 
-	if err := store.ForceSync(parentCtx); err != nil {
-		t.Fatalf("ForceSync returned error: %v", err)
-	}
-	if !sawDeadline {
-		t.Fatal("expected force sync context to have a timeout deadline")
-	}
+		if err := store.ForceSync(parentCtx); err != nil {
+			t.Fatalf("ForceSync returned error: %v", err)
+		}
+		if !sawDeadline {
+			t.Fatal("expected force sync context to have a timeout deadline")
+		}
 
-	start := time.Now()
-	if err := store.ForceSync(context.Background()); err != nil {
-		t.Fatalf("ForceSync with live context returned error: %v", err)
-	}
-	if time.Since(start) >= forceSyncTimeout {
-		t.Fatal("ForceSync should not wait for the timeout")
-	}
+		start := time.Now()
+		if err := store.ForceSync(context.Background()); err != nil {
+			t.Fatalf("ForceSync with live context returned error: %v", err)
+		}
+		if time.Since(start) >= forceSyncTimeout {
+			t.Fatal("ForceSync should not wait for the timeout")
+		}
+	})
 }
 
 // TestHTTPReaderAtReadsOffsetFromFullBodyFallback reads the requested offset when a server returns the whole body.

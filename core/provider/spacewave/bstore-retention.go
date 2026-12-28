@@ -18,6 +18,7 @@ type blockPublicationRetention struct {
 // A failure leaves the bytes intact. A crash after invalidation requires a fresh
 // graph walk, even when the physical deletion never completed.
 func (r *blockPublicationRetention) invalidate(ctx context.Context) (func(), error) {
+	// Take the retention lock, or do nothing without a store.
 	if r == nil {
 		return func() {}, nil
 	}

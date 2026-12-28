@@ -161,16 +161,19 @@ func (c *SessionClient) EnrollManagedAccount(ctx context.Context, req *api.Enrol
 // SetApplicationState changes availability under the operator's revision fence.
 // Pausing preserves credentials. Disabling revokes them before reactivation.
 func (c *SessionClient) SetApplicationState(ctx context.Context, req *api.SetApplicationStateRequest) (*api.SetApplicationStateResponse, error) {
+	// Marshal the state request.
 	body, err := req.MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal application state")
 	}
 
+	// Post the request and read the response.
 	data, err := c.doPostBinary(ctx, "/api/applications/state/set", body, nil, SeedReasonMutation)
 	if err != nil {
 		return nil, errors.Wrap(err, "set application state")
 	}
 
+	// Unmarshal the response.
 	var resp api.SetApplicationStateResponse
 	if err := resp.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "unmarshal application state")

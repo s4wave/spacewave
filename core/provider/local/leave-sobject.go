@@ -119,14 +119,9 @@ func (a *ProviderAccount) LeaveSharedObject(ctx context.Context, sessionKey cryp
 			return err
 		}
 	}
-	remaining := participantSet(current.GetParticipants())
-	removed := len(response.GetChanges()) != 0
-	for id := range departing {
-		if _, ok := remaining[id]; ok {
-			removed = false
-		}
-	}
-	if !removed {
+
+	// The response must list a change and leave none of the departing keys.
+	if len(response.GetChanges()) == 0 || !participantsRemoved(current.GetParticipants(), departing) {
 		return errors.New("leave response does not prove participant removal")
 	}
 
@@ -225,6 +220,19 @@ func (a *ProviderAccount) acceptSharedObjectLeave(ctx context.Context, request *
 
 	// Configuration validation independently requires this provider to hold owner authority.
 	return sobject.LeaveSOParticipants(ctx, local.soHost, local.localPriv, request)
+}
+
+// participantsRemoved reports whether none of the departing keys remains in
+// the participants the current config lists.
+func participantsRemoved(participants []*sobject.SOParticipantConfig, departing map[string]struct{}) bool {
+	// Compare the departing keys with the remaining participant set.
+	remaining := participantSet(participants)
+	for id := range departing {
+		if _, ok := remaining[id]; ok {
+			return false
+		}
+	}
+	return true
 }
 
 // participantSet indexes participants by peer ID.

@@ -30,6 +30,7 @@ func defaultFetcherBackoffConf() *backoff.Backoff {
 //
 // periodically retries.
 func (c *Controller) fetchDistConfig(ctx context.Context) (rerr error) {
+	// Read the current launcher info and its revision.
 	currLauncherInfo, err := c.launcherInfoCtr.WaitValue(ctx, nil)
 	if err != nil {
 		return err
@@ -50,6 +51,7 @@ func (c *Controller) fetchDistConfig(ctx context.Context) (rerr error) {
 	defer func() {
 		info := c.launcherInfoCtr.GetValue()
 		c.updateFetchStatus(func(next *spacewave_launcher.FetchStatus) {
+			// Record the fetch outcome and reset the retry counters.
 			next.Fetching = false
 			next.HasConfig = info.GetDistConfig().GetRev() != 0
 			next.SelectedConfigRev = info.GetDistConfig().GetRev()
@@ -66,6 +68,7 @@ func (c *Controller) fetchDistConfig(ctx context.Context) (rerr error) {
 		})
 	}()
 
+	// Keep the first failure across the endpoints.
 	var failErr error
 	setFailErr := func(err error) {
 		if err != nil && failErr == nil {
@@ -141,6 +144,7 @@ func (c *Controller) fetchDistConfig(ctx context.Context) (rerr error) {
 
 // confFetcherExited is called when fetchDistConfig exits.
 func (c *Controller) confFetcherExited(err error) {
+	// Stop the pending refetch timer.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.confFetcherRefetch != nil {
@@ -159,9 +163,9 @@ func (c *Controller) confFetcherExited(err error) {
 	staggerMs := 0.1 * float32(refetchDur.Milliseconds()) * (rand.Float32()*2.0 - 1.0) //nolint:gosec
 	refetchDur += time.Millisecond * time.Duration(staggerMs)
 
+	// Log the scheduled re-check and stamp its time so fetch status watchers
+	// can render a countdown without reimplementing the backoff.
 	c.le.Debugf("scheduling re-check in %v", refetchDur.String())
-	// Stamp the next fetch time so fetch status watchers can render a
-	// countdown without reimplementing the backoff.
 	nextRetryAt := timestamp.ToTimestamp(time.Now().Add(refetchDur))
 	c.updateFetchStatus(func(next *spacewave_launcher.FetchStatus) {
 		next.NextRetryAt = nextRetryAt

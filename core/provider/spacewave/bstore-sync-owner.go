@@ -33,6 +33,7 @@ func newBstoreSyncOwnerWithRoutine(
 	execute func(context.Context) error,
 	opts ...routine.Option,
 ) *bstoreSyncOwner {
+	// Build the owner and its routine container.
 	o := &bstoreSyncOwner{
 		le:      le,
 		sc:      sc,
@@ -47,10 +48,12 @@ func newBstoreSyncOwnerWithRoutine(
 	return o
 }
 
+// Start runs the sync routine until Stop is called.
 func (o *bstoreSyncOwner) Start(ctx context.Context) {
 	o.jobs.SetContext(ctx, true)
 }
 
+// Stop ends the sync routine and waits for it to return.
 func (o *bstoreSyncOwner) Stop() {
 	waitCh, _ := o.jobs.SetRoutine(nil)
 	o.jobs.ClearContext()

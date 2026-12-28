@@ -32,6 +32,7 @@ func (c *Config) EqualsConfig(other config.Config) bool {
 
 // Validate checks the config.
 func (c *Config) Validate() error {
+	// Require a project ID before checking the other fields.
 	projectID := c.GetProjectId()
 	if projectID == "" {
 		return errors.New("project_id: cannot be empty")
@@ -58,7 +59,14 @@ func (c *Config) Validate() error {
 // confMsg is the packedmsg containing distConfig, or empty if none
 // confPeerID is the peer id that signed distConfig
 // err is any error parsing
-func (c *Config) ParseInitDistConfig(projectID string, signerPeerIDs []peer.ID) (distConfig *spacewave_launcher.DistConfig, confMsg string, confPeerID peer.ID, err error) {
+func (c *Config) ParseInitDistConfig(
+	projectID string,
+	signerPeerIDs []peer.ID) (distConfig *spacewave_launcher.DistConfig,
+	confMsg string,
+	confPeerID peer.ID,
+	err error,
+) {
+	// Skip an absent config, and parse the one that is present.
 	initDistConfTxt := c.GetInitDistConfig()
 	if len(initDistConfTxt) == 0 {
 		return nil, "", "", nil
@@ -89,11 +97,14 @@ func (c *Config) CloneSortEndpoints() []*HttpEndpoint {
 
 // ParseEndpointURLs deduplicates and parses the endpoint URLs.
 func (c *Config) ParseEndpointURLs() ([]*url.URL, []*HttpEndpoint, error) {
+	// Collect the sorted endpoint URLs.
 	endps := c.CloneSortEndpoints()
 	endpsUrls := make([]string, len(endps))
 	for i, endp := range endps {
 		endpsUrls[i] = endp.GetUrl()
 	}
+
+	// Parse the URLs.
 	urls, err := confparse.ParseURLs(endpsUrls, true)
 	if err != nil {
 		return nil, endps, err

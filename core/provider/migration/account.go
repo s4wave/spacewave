@@ -91,7 +91,14 @@ type CredentialSource interface {
 // Merge preserves account identities, resource lineage, and source recovery.
 // Provider commits make retries safe. Source attachments change only after the
 // destination resources and returning Session authorization are durable.
-func Merge(ctx context.Context, source Account, mounted session.Session, destination provider.ProviderAccount, destinationRef *session.SessionRef) (func(context.Context) (*session.SessionRef, error), error) {
+func Merge(
+	ctx context.Context,
+	source Account,
+	mounted session.Session,
+	destination provider.ProviderAccount,
+	destinationRef *session.SessionRef) (func(context.Context) (*session.SessionRef, error),
+	error,
+) {
 	// Mount the destination account's Session.
 	target, ok := destination.(Account)
 	if !ok {

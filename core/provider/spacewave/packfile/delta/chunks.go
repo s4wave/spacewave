@@ -100,7 +100,7 @@ func EmitDeltaChunks(
 				Size:   uint64(valueSize),  //nolint:gosec // the value is the in-memory block accepted by the bounded pack writer.
 			}
 			entrySize := entry.SizeVT()
-			entryBytes := int64(entrySize + binary.PutUvarint(sizeBuf[:], uint64(entrySize)) + 8) //nolint:gosec // the writer's pack ceiling bounds the encoded entry size below int64 max.
+			entryBytes := int64(entrySize + binary.PutUvarint(sizeBuf[:], uint64(entrySize)) + 8) //nolint:gosec // the pack byte ceiling bounds it below int64 max.
 
 			// Close the chunk when the block would exceed a limit.
 			remaining := maxBytes - chunkBytes - indexBytes - entryBytes

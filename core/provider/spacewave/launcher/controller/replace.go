@@ -17,6 +17,7 @@ import (
 // prepareAppUpdate returns the verified desktop artifact. Electron owns the
 // installed-app destination and exit. This daemon must remain running.
 func (c *Controller) prepareAppUpdate(ctx context.Context) (string, error) {
+	// Require a staged app update in the launcher info.
 	info := c.launcherInfoCtr.GetValue()
 	if info == nil {
 		return "", errors.New("launcher info not available")
@@ -65,6 +66,8 @@ func (c *Controller) prepareDaemonUpdate(ctx context.Context) (*spacewave_launch
 	if info == nil {
 		return nil, errors.New("launcher info not available")
 	}
+
+	// Take the staged state and path.
 	state := info.GetDaemonUpdateState()
 	stagedPath := state.GetStagedPath()
 	if state.GetTarget() != desktop_update.UpdateTarget_UPDATE_TARGET_DAEMON ||
@@ -121,6 +124,7 @@ func (c *Controller) prepareDaemonUpdate(ctx context.Context) (*spacewave_launch
 // comparisons and diagnostics, never as the installed-app update destination.
 // The launcher runs as a plugin, so the daemon is the plugin host executable.
 func (c *Controller) currentExecutableBundle() (string, bool, string, error) {
+	// Use the test seam when it is set, and otherwise resolve the host binary.
 	if c.currentExecutableBundleFunc != nil {
 		return c.currentExecutableBundleFunc()
 	}

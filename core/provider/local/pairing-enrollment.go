@@ -52,7 +52,12 @@ func (a *ProviderAccount) OfferPairingAccount(ctx context.Context, key crypto.Pr
 	if name == "" {
 		name = "Local account"
 	}
-	offer := &pairing.AccountOffer{ProviderId: a.GetProviderID(), RevokedSessionPeerIds: nil, AccountId: a.GetAccountID(), SettingsId: settings.GetProviderResourceRef().GetId(), OperationId: ulid.NewULID(), StoragePeerId: storagePeer.GetPeerID().String(), DisplayName: name}
+	offer := &pairing.AccountOffer{
+		ProviderId: a.GetProviderID(), RevokedSessionPeerIds: nil,
+		AccountId: a.GetAccountID(), SettingsId: settings.GetProviderResourceRef().GetId(),
+		OperationId: ulid.NewULID(), StoragePeerId: storagePeer.GetPeerID().String(),
+		DisplayName: name,
+	}
 	if bpk, ok := key.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
 		offer.PeerKeyBundle = bpk.GetKeyBundle().CloneVT()
 	}
@@ -109,7 +114,9 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 	// Repair reserves a fresh key before approval when prior access was revoked.
 	if slices.Contains(offer.GetRevokedSessionPeerIds(), sess.GetPeerId().String()) {
 		release()
-		ref = &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{ProviderId: a.GetProviderID(), ProviderAccountId: a.GetAccountID(), Id: ulid.NewULID()}}
+		ref = &session.SessionRef{ProviderResourceRef: &provider.ProviderResourceRef{
+			ProviderId: a.GetProviderID(), ProviderAccountId: a.GetAccountID(), Id: ulid.NewULID(),
+		}}
 		if err := a.storePairingSessionRef(ctx, ref); err != nil {
 			return nil, err
 		}
@@ -162,7 +169,13 @@ func (a *ProviderAccount) storePairingSessionRef(ctx context.Context, ref *sessi
 }
 
 // EnrollPairingReceiver authorizes both receiving keys and transfers checkpoints.
-func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *stream_packet.Session, enrollment *pairing.Enrollment, _ crypto.PrivKey, sourcePeer, receivingPeer peer.ID) error {
+func (a *ProviderAccount) EnrollPairingReceiver(
+	ctx context.Context,
+	stream *stream_packet.Session,
+	enrollment *pairing.Enrollment,
+	_ crypto.PrivKey,
+	sourcePeer, receivingPeer peer.ID,
+) error {
 	// Validate the identity and register the receiving replicas.
 	offer, identity := enrollment.Offer, enrollment.Identity
 	if err := pairing.ValidateIdentity(offer, identity, sourcePeer, receivingPeer); err != nil {
@@ -204,7 +217,13 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 }
 
 // receivePairingEnrollment imports checkpoints and registers the durable attachment.
-func (a *ProviderAccount) receivePairingEnrollment(ctx context.Context, stream *stream_packet.Session, offer *pairing.AccountOffer, sess session.Session, sourcePeer peer.ID) error {
+func (a *ProviderAccount) receivePairingEnrollment(
+	ctx context.Context,
+	stream *stream_packet.Session,
+	offer *pairing.AccountOffer,
+	sess session.Session,
+	sourcePeer peer.ID,
+) error {
 	// Bind the canonical settings identity before importing the replica's catalog.
 	if err := a.bindPairingSettings(ctx, offer); err != nil {
 		return err

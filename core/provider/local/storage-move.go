@@ -53,6 +53,7 @@ type MoveProgress struct {
 // childLister reads the child list a Volume records for a stored block, and
 // reports whether the block has one.
 type childLister interface {
+	// GetChildren returns the child list of ref, and whether it has one.
 	GetChildren(ctx context.Context, ref *block.BlockRef) ([]*block.BlockRef, bool, error)
 }
 

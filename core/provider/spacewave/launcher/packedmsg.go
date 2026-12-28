@@ -25,17 +25,20 @@ const baseEncContext = "bldr/launcher packedmsg 2024-06-05T06:38:23.313394Z proj
 // Data is the unpacked SignedMsg.
 // Returns ErrUnknownDistSigPeer if none of the peer IDs matched the message public key.
 func DecodeSignedDistConfig(data []byte, allowedPeerIDs []peer.ID, projectID string) (*DistConfig, peer.ID, error) {
+	// Unmarshal the signed message envelope.
 	signedMsg := &peer.SignedMsg{}
 	if err := signedMsg.UnmarshalVT(data); err != nil {
 		return nil, "", err
 	}
 
+	// Verify the signature and take the signer's peer ID.
 	signerPub, signerPeerID, err := signedMsg.ExtractAndVerify(baseEncContext + projectID)
 	if err != nil {
 		return nil, "", err
 	}
 	signerPeerIDStr := signerPeerID.String()
 
+	// Match the signer against the allowed peers.
 	var matchedPeerID peer.ID
 	for _, peerID := range allowedPeerIDs {
 		if signerPeerIDStr == peerID.String() || peerID.MatchesPublicKey(signerPub) {
@@ -62,6 +65,7 @@ func DecodeSignedDistConfig(data []byte, allowedPeerIDs []peer.ID, projectID str
 	}
 	defer scrub.Scrub(distConfData)
 
+	// Unmarshal and validate the configuration the message carries.
 	appDistConf := &DistConfig{}
 	if err := appDistConf.UnmarshalVT(distConfData); err != nil {
 		return nil, "", errors.Wrap(err, "valid signature and crypt but invalid body")
@@ -78,6 +82,7 @@ func DecodeSignedDistConfig(data []byte, allowedPeerIDs []peer.ID, projectID str
 //
 // Data is the DistConfig data.
 func EncodeSignedDistConfig(peerPriv crypto.PrivKey, distConf *DistConfig) ([]byte, error) {
+	// Marshal the configuration before compressing it.
 	data, err := distConf.MarshalVT()
 	if err != nil {
 		return nil, err
@@ -102,6 +107,7 @@ func EncodeSignedDistConfig(peerPriv crypto.PrivKey, distConf *DistConfig) ([]by
 	}
 	defer scrub.Scrub(distConfData)
 
+	// Wrap the encrypted configuration in a signed message.
 	signedMsg := &peer.SignedMsg{
 		FromPeerId: peerIDString,
 		Data:       distConfData,
@@ -135,6 +141,7 @@ func EncodeSignedDistConfig(peerPriv crypto.PrivKey, distConf *DistConfig) ([]by
 
 // deriveDistConfigKey derives the 32-byte encrypt key and nonce for DistConfig.
 func deriveDistConfigKey(senderPeerID string, signatureHashType hash.HashType, projectID string) (encKey []byte, nonce []byte, err error) {
+	// Derive the key and nonce from the sender, hash type and project.
 	var out [chacha20poly1305.KeySize]byte
 	material := []byte(strings.Join([]string{senderPeerID, signatureHashType.String(), projectID}, "---COMBUSTIBLE LEMON---"))
 	blockenc.DeriveKeySHA256("bldr/app/dist-config key 2026-06-08 sha256 v1", material, out[:])
@@ -146,6 +153,7 @@ func deriveDistConfigKey(senderPeerID string, signatureHashType hash.HashType, p
 
 // DecryptDistConfig decrypts an encrypted DistConfig.
 func DecryptDistConfig(data []byte, senderPeerID string, signatureHashType hash.HashType, projectID string) ([]byte, error) {
+	// Derive the key and nonce, then open the message with them.
 	key, nonce, err := deriveDistConfigKey(senderPeerID, signatureHashType, projectID)
 	if err != nil {
 		return nil, err
@@ -153,6 +161,7 @@ func DecryptDistConfig(data []byte, senderPeerID string, signatureHashType hash.
 	defer scrub.Scrub(key)
 	defer scrub.Scrub(nonce)
 
+	// Open the message with the derived XChaCha20-Poly1305 key.
 	cipher, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return nil, err
@@ -162,6 +171,7 @@ func DecryptDistConfig(data []byte, senderPeerID string, signatureHashType hash.
 
 // EncryptDistConfig encrypts an DistConfig body for SignedMsg.
 func EncryptDistConfig(data []byte, senderPeerID string, signatureHashType hash.HashType, projectID string) ([]byte, error) {
+	// Derive the key and nonce, then seal the message with them.
 	key, nonce, err := deriveDistConfigKey(senderPeerID, signatureHashType, projectID)
 	if err != nil {
 		return nil, err
@@ -169,6 +179,7 @@ func EncryptDistConfig(data []byte, senderPeerID string, signatureHashType hash.
 	defer scrub.Scrub(key)
 	defer scrub.Scrub(nonce)
 
+	// Seal the message with the derived XChaCha20-Poly1305 key.
 	cipher, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return nil, err

@@ -148,7 +148,14 @@ func (c *EntityClient) RegisterSessionDirect(ctx context.Context, sessionPeerID,
 
 // RegisterSessionDirectWithResponse registers a session and returns the
 // response, which includes the account ID. The private key must already be set.
-func (c *EntityClient) RegisterSessionDirectWithResponse(ctx context.Context, sessionPeerID, deviceInfo, entityID, turnstileToken string) (*api.RegisterSessionResponse, error) {
+func (c *EntityClient) RegisterSessionDirectWithResponse(
+	ctx context.Context,
+	sessionPeerID,
+	deviceInfo,
+	entityID,
+	turnstileToken string) (*api.RegisterSessionResponse,
+	error,
+) {
 	req := &api.RegisterSessionRequest{
 		SessionPeerId: sessionPeerID,
 		DeviceInfo:    deviceInfo,

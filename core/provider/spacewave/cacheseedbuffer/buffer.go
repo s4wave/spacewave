@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/provider/spacewave/seedreason"
 )
 
@@ -26,16 +25,6 @@ type Entry struct {
 	Reason seedreason.Reason
 	// Path is the URL path the request was sent to.
 	Path string
-}
-
-// Buffer is a goroutine-safe bounded ring buffer recording every tagged HTTP
-// call the provider issues. Subscribers receive a snapshot of the current
-// buffer plus any future appends until they stop reading.
-type Buffer struct {
-	bcast   broadcast.Broadcast
-	cap     int
-	entries []record
-	nextSeq uint64
 }
 
 type record struct {
@@ -64,6 +53,7 @@ func (b *Buffer) Record(reason seedreason.Reason, path string) {
 		Path:        path,
 	}
 	b.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Append the entry, evicting the oldest when the ring is full.
 		b.nextSeq++
 		record := record{seq: b.nextSeq, entry: entry}
 		if len(b.entries) < b.cap {
@@ -136,10 +126,12 @@ func (b *Buffer) newSubscription(seq uint64) *subscription {
 	return sub
 }
 
+// Updates returns the channel of entries appended after the snapshot.
 func (s *subscription) Updates() <-chan Entry {
 	return s.updates
 }
 
+// Release ends the subscription and closes its channel.
 func (s *subscription) Release() {
 	s.once.Do(func() {
 		s.cancel()
@@ -186,6 +178,7 @@ type transport struct {
 	buf  *Buffer
 }
 
+// RoundTrip records req when it carries a seed-reason header and forwards it.
 func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.buf != nil {
 		reason := seedreason.Reason(req.Header.Get(seedreason.Header))

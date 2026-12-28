@@ -49,7 +49,9 @@ func (a *ProviderAccount) publishAccountCatalogEntry(ctx context.Context, entry 
 // traffic.
 func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, state *p2pSyncState) error {
 	// Deliver account transitions as the settings change.
-	delivery := routine.NewStateRoutineContainerWithLoggerVT[*account_settings.AccountSettings](a.le.WithField("routine", "account-transition-delivery"), routine.WithRetry(providerBackoff))
+	delivery := routine.NewStateRoutineContainerWithLoggerVT[*account_settings.AccountSettings](
+		a.le.WithField("routine", "account-transition-delivery"), routine.WithRetry(providerBackoff),
+	)
 	delivery.SetStateRoutine(func(ctx context.Context, settings *account_settings.AccountSettings) error {
 		return a.deliverAccountTransitions(ctx, state.sessionTransport, settings)
 	})
@@ -99,7 +101,13 @@ func (a *ProviderAccount) runAccountReplicaSync(ctx context.Context, state *p2pS
 
 // reconcileAccountReplica follows approved membership and discovers new objects
 // through their native owner service. Inventory metadata never supplies trust.
-func (a *ProviderAccount) reconcileAccountReplica(ctx context.Context, state *p2pSyncState, settingsID string, settings *account_settings.AccountSettings, list *sobject.SharedObjectList) error {
+func (a *ProviderAccount) reconcileAccountReplica(
+	ctx context.Context,
+	state *p2pSyncState,
+	settingsID string,
+	settings *account_settings.AccountSettings,
+	list *sobject.SharedObjectList,
+) error {
 	// Only an active Session of the account follows its membership.
 	localPeer := state.peerKey
 	self := settings.FindAccountSession(localPeer)
@@ -190,7 +198,13 @@ func (a *ProviderAccount) reconcileAccountReplica(ctx context.Context, state *p2
 // it. Every removal and metadata change decides under the account lock that
 // the object is still of the generation it planned against, so a create
 // that lands after list was read is never touched.
-func (a *ProviderAccount) reconcileAccountCatalog(ctx context.Context, settingsID string, settings *account_settings.AccountSettings, list *sobject.SharedObjectList) ([]*sobject.SharedObjectListEntry, error) {
+func (a *ProviderAccount) reconcileAccountCatalog(
+	ctx context.Context,
+	settingsID string,
+	settings *account_settings.AccountSettings,
+	list *sobject.SharedObjectList) ([]*sobject.SharedObjectListEntry,
+	error,
+) {
 	// Recover locally created objects whose catalog publication was
 	// interrupted: an object the catalog lacks, or one created under the id
 	// of an earlier object whose tombstone is the record, unless the local
@@ -213,7 +227,8 @@ func (a *ProviderAccount) reconcileAccountCatalog(ctx context.Context, settingsI
 	for _, catalog := range settings.GetCatalog() {
 		entry := catalog.GetEntry()
 		id := entry.GetRef().GetProviderResourceRef().GetId()
-		if entry.GetRef().GetProviderResourceRef().GetProviderAccountId() != a.GetAccountID() || entry.GetRef().GetProviderResourceRef().GetProviderId() != a.GetProviderID() {
+		if entry.GetRef().GetProviderResourceRef().GetProviderAccountId() != a.GetAccountID() ||
+			entry.GetRef().GetProviderResourceRef().GetProviderId() != a.GetProviderID() {
 			return nil, errors.New("catalog object belongs to another account")
 		}
 		current := local[id]
@@ -267,7 +282,13 @@ func (a *ProviderAccount) replayCatalogMeta(ctx context.Context, id string, entr
 
 // fetchAccountReplicaObject tries each approved account peer with a bounded
 // request, allowing a third replica to serve while the original client is offline.
-func (a *ProviderAccount) fetchAccountReplicaObject(ctx context.Context, state *p2pSyncState, settingsID string, entry *sobject.SharedObjectListEntry, members []*account_settings.AccountSession) error {
+func (a *ProviderAccount) fetchAccountReplicaObject(
+	ctx context.Context,
+	state *p2pSyncState,
+	settingsID string,
+	entry *sobject.SharedObjectListEntry,
+	members []*account_settings.AccountSession,
+) error {
 	// Use the transport's live links before waiting on an offline original.
 	// Requests remain sequential because issuing owner grants can mutate a
 	// SharedObject's configuration lineage on the serving replica.

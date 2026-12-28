@@ -47,11 +47,14 @@ func exchange(ctx context.Context, le *logrus.Entry, sess *stream_packet.Session
 
 	// sentHash is the hash of the last announced config.
 	var sentHash []byte
+
 	// remoteRev and remoteHash describe the peer's last announced config.
 	var remoteRev uint64
 	var remoteHash []byte
+
 	// requestedHash is the remote hash last requested.
 	var requestedHash []byte
+
 	// awaitingOffer is true while a request has no offer in reply.
 	var awaitingOffer bool
 	for {

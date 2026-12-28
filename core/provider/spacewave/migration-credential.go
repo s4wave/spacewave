@@ -34,7 +34,10 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 	}
 
 	// Verify the transition authorizes this destination account and Session.
-	if transition.GetDestination().GetProviderId() != a.GetProviderID() || transition.GetDestination().GetProviderAccountId() != a.accountID || transition.GetDestinationEndpoint() != a.p.endpoint || !slices.Contains(transition.GetSessionPeerIds(), source.GetPeerId().String()) {
+	if transition.GetDestination().GetProviderId() != a.GetProviderID() ||
+		transition.GetDestination().GetProviderAccountId() != a.accountID ||
+		transition.GetDestinationEndpoint() != a.p.endpoint ||
+		!slices.Contains(transition.GetSessionPeerIds(), source.GetPeerId().String()) {
 		return nil, errors.New("account transition does not authorize this Session and destination")
 	}
 
@@ -87,7 +90,8 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 	id := ref.GetProviderResourceRef().GetId()
 
 	// Copy the Session credential into the account object store.
-	if err := session_lock.CopyCredential(ctx, credential.SessionCredentialStore(), handle.GetObjectStore(), source.GetSessionRef().GetProviderResourceRef().GetId(), id, source.GetPrivKey(), storageKey); err != nil {
+	if err := session_lock.CopyCredential(ctx, credential.SessionCredentialStore(), handle.GetObjectStore(),
+		source.GetSessionRef().GetProviderResourceRef().GetId(), id, source.GetPrivKey(), storageKey); err != nil {
 		return nil, err
 	}
 

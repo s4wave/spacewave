@@ -4,15 +4,20 @@ import "slices"
 
 // Summary describes the pending shared objects for a self-enrollment run.
 type Summary interface {
+	// GetIDs returns the pending shared object IDs.
 	GetIDs() []string
+	// GetGenerationKey identifies the pending object set.
 	GetGenerationKey() string
+	// GetCount is the number of pending shared objects.
 	GetCount() uint32
 }
 
 // Request is the durable input to a visible self-enrollment run.
 type Request struct {
+	// GenerationKey identifies the pending object set the run enrolls.
 	GenerationKey string
-	IDs           []string
+	// IDs lists the shared objects the run enrolls.
+	IDs []string
 }
 
 // NewRequest builds an owned request snapshot from summary.

@@ -89,7 +89,9 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 		return nil, err
 	}
 	defer releaseStore.Release()
-	if err := session_lock.CopyCredential(ctx, credential.SessionCredentialStore(), handle.GetObjectStore(), source.GetSessionRef().GetProviderResourceRef().GetId(), ref.GetProviderResourceRef().GetId(), source.GetPrivKey(), storageKey); err != nil {
+	if err := session_lock.CopyCredential(ctx, credential.SessionCredentialStore(), handle.GetObjectStore(),
+		source.GetSessionRef().GetProviderResourceRef().GetId(), ref.GetProviderResourceRef().GetId(),
+		source.GetPrivKey(), storageKey); err != nil {
 		return nil, err
 	}
 
@@ -135,7 +137,8 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 					a.le.WithError(err).Warn("no account peer confirmed the migrated Session before the enrollment transport retires")
 				}
 			}
-		} else if member := settings.FindAccountSession(source.GetPeerId().String()); member.GetStoragePeerId() != storagePeer.GetPeerID().String() || member.GetRevoked() {
+		} else if member := settings.FindAccountSession(source.GetPeerId().String()); member.GetStoragePeerId() != storagePeer.GetPeerID().String() ||
+			member.GetRevoked() {
 			return nil, errors.New("returning Session has no approved destination storage binding")
 		}
 	} else if err := a.fetchMigratedEnrollment(ctx, source, transition, ref, storagePrivate); err != nil {
@@ -188,7 +191,11 @@ func (a *ProviderAccount) AttachMigratedSession(ctx context.Context, source sess
 
 // EnrollMigratedSession authorizes the actual authenticated stream peer, then
 // verifies possession of the proposed destination storage key independently.
-func (a *ProviderAccount) EnrollMigratedSession(ctx context.Context, request *provider_migration.MigratedSessionRequest) (*provider_migration.MigratedSessionResponse, error) {
+func (a *ProviderAccount) EnrollMigratedSession(
+	ctx context.Context,
+	request *provider_migration.MigratedSessionRequest) (*provider_migration.MigratedSessionResponse,
+	error,
+) {
 	stream, err := link.MustGetMountedStreamContext(ctx)
 	if err != nil {
 		return nil, err
@@ -196,7 +203,14 @@ func (a *ProviderAccount) EnrollMigratedSession(ctx context.Context, request *pr
 	return a.enrollMigratedSession(ctx, request.GetTransition(), request.GetIdentity(), stream.GetLink().GetLocalPeer(), stream.GetPeerID())
 }
 
-func (a *ProviderAccount) enrollMigratedSession(ctx context.Context, transition *provider.AccountTransition, identity *pairing.Identity, server, caller peer.ID) (*provider_migration.MigratedSessionResponse, error) {
+func (a *ProviderAccount) enrollMigratedSession(
+	ctx context.Context,
+	transition *provider.AccountTransition,
+	identity *pairing.Identity,
+	server,
+	caller peer.ID) (*provider_migration.MigratedSessionResponse,
+	error,
+) {
 	// Authorize the caller against the destination's migration record.
 	release, err := a.replicaAuth.Lock(ctx)
 	if err != nil {
@@ -237,7 +251,9 @@ func (a *ProviderAccount) enrollMigratedSession(ctx context.Context, transition 
 			return nil, errors.Wrapf(err, "enroll returning Session in resource %s", entry.GetRef().GetProviderResourceRef().GetId())
 		}
 	}
-	if err := a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{Op: &account_settings.AccountSettingsOp_UpsertAccountSession{UpsertAccountSession: member}}); err != nil {
+	if err := a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_UpsertAccountSession{UpsertAccountSession: member},
+	}); err != nil {
 		return nil, err
 	}
 
@@ -253,7 +269,13 @@ func (a *ProviderAccount) enrollMigratedSession(ctx context.Context, transition 
 	return response, a.retainPairedAccountPeer(ctx, caller)
 }
 
-func (a *ProviderAccount) fetchMigratedEnrollment(ctx context.Context, source session.Session, transition *provider.AccountTransition, ref *session.SessionRef, storageKey crypto.PrivKey) error {
+func (a *ProviderAccount) fetchMigratedEnrollment(
+	ctx context.Context,
+	source session.Session,
+	transition *provider.AccountTransition,
+	ref *session.SessionRef,
+	storageKey crypto.PrivKey,
+) error {
 	// Connect to the destination through the source's pairing transport.
 	owner, ok := source.(pairing.Session)
 	if !ok {
@@ -280,7 +302,9 @@ func (a *ProviderAccount) fetchMigratedEnrollment(ctx context.Context, source se
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		open := stream_srpc.NewOpenStreamFunc(transport.GetChildBus(), provider_migration.RecoveryProtocol, source.GetPeerId(), server, 0)
-		response, err := provider_migration.NewSRPCAccountMigrationServiceClient(srpc.NewClient(open)).EnrollMigratedSession(requestCtx, &provider_migration.MigratedSessionRequest{Transition: transition, Identity: identity})
+		response, err := provider_migration.NewSRPCAccountMigrationServiceClient(srpc.NewClient(open)).EnrollMigratedSession(
+			requestCtx, &provider_migration.MigratedSessionRequest{Transition: transition, Identity: identity},
+		)
 		cancel()
 		if err != nil {
 			lastErr = err

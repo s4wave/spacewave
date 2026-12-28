@@ -99,11 +99,16 @@ func (a *ProviderAccount) deliverAccountTransitions(ctx context.Context, transpo
 				}
 				retained[id] = reference
 			}
+			// Index the transition's Session peers once, then deliver to each connected one.
+			transitionPeers := make(map[string]struct{}, len(transition.GetSessionPeerIds()))
+			for _, id := range transition.GetSessionPeerIds() {
+				transitionPeers[id] = struct{}{}
+			}
 			var checkpoint *pairing.SharedObject
 			for _, connection := range connections {
 				remote := connection.RemotePeerID
 				key := transition.GetOperationId() + "/" + remote.String()
-				if delivered[key] || !slices.Contains(transition.GetSessionPeerIds(), remote.String()) {
+				if _, member := transitionPeers[remote.String()]; delivered[key] || !member {
 					continue
 				}
 				if checkpoint == nil {

@@ -46,6 +46,7 @@ func (s *Seed) RunWhenReady(
 			ready  bool
 		)
 		bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			// Claim the fetch when the cache is not ready and no caller holds it.
 			waitCh = getWaitCh()
 			if readyFn != nil && readyFn() {
 				ready = true

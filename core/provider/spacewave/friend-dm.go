@@ -20,6 +20,7 @@ func (c *SessionClient) GetFriendDM(
 	ctx context.Context,
 	targetAccountID string,
 ) (*api.GetFriendDmResponse, error) {
+	// Require a client and a target account ID.
 	if c == nil {
 		return nil, errors.New("session client is required")
 	}
@@ -106,6 +107,7 @@ func (c *SessionClient) CreateFriendDMWithState(
 // decodeFriendDmBootstrap decodes and sanity-checks a friend-DM bootstrap
 // response.
 func decodeFriendDmBootstrap(data []byte) (*api.GetFriendDmResponse, error) {
+	// Unmarshal the response and require a found, well-formed bootstrap.
 	resp := &api.GetFriendDmResponse{}
 	if err := resp.UnmarshalVT(data); err != nil {
 		return nil, errors.Wrap(err, "unmarshal friend dm response")

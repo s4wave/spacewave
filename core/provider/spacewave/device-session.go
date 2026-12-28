@@ -100,12 +100,14 @@ func (p *Provider) MountLinkedDeviceSession(
 	}
 	defer relProvAcc()
 
+	// Require the session provider feature of the account.
 	provAcc := provAccValue.(*ProviderAccount)
 	sessProv, err := session.GetSessionProviderAccountFeature(ctx, provAcc)
 	if err != nil {
 		return nil, errors.Wrap(err, "get session provider")
 	}
 
+	// Seed the handoff session under its new reference.
 	sessRef := &session.SessionRef{
 		ProviderResourceRef: &provider.ProviderResourceRef{
 			Id:                sessionID,

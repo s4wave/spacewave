@@ -27,18 +27,8 @@ func (t *AccountTransition) Validate() error {
 
 	// Validate and deduplicate each authorized peer list.
 	for _, peers := range [][]string{t.GetDestinationPeerIds(), t.GetSessionPeerIds()} {
-		if len(peers) == 0 {
-			return errors.New("account transition requires authorized Session peers")
-		}
-		seen := make(map[string]bool, len(peers))
-		for _, id := range peers {
-			if _, err := peer.ParsePeerID(id); err != nil {
-				return err
-			}
-			if seen[id] {
-				return errors.New("account transition repeats a Session peer")
-			}
-			seen[id] = true
+		if err := validateTransitionPeers(peers); err != nil {
+			return err
 		}
 	}
 
@@ -69,4 +59,25 @@ func (t *AccountTransition) Validate() error {
 // peer.
 func (t *AccountTransition) AuthorizesPeer(peerID string) bool {
 	return slices.Contains(t.GetDestinationPeerIds(), peerID) || slices.Contains(t.GetSessionPeerIds(), peerID)
+}
+
+// validateTransitionPeers requires a non-empty list of distinct Session peers.
+func validateTransitionPeers(peers []string) error {
+	// Require at least one peer.
+	if len(peers) == 0 {
+		return errors.New("account transition requires authorized Session peers")
+	}
+
+	// Parse each peer ID and refuse a repeat.
+	seen := make(map[string]bool, len(peers))
+	for _, id := range peers {
+		if _, err := peer.ParsePeerID(id); err != nil {
+			return err
+		}
+		if seen[id] {
+			return errors.New("account transition repeats a Session peer")
+		}
+		seen[id] = true
+	}
+	return nil
 }

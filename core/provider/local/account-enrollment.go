@@ -14,7 +14,14 @@ import (
 )
 
 // buildPairingIdentity proves the Session and volume keys independently.
-func (a *ProviderAccount) buildPairingIdentity(ctx context.Context, offer *pairing.AccountOffer, sess session.Session, sourcePeer, receivingPeer peer.ID) (*pairing.Identity, error) {
+func (a *ProviderAccount) buildPairingIdentity(
+	ctx context.Context,
+	offer *pairing.AccountOffer,
+	sess session.Session,
+	sourcePeer,
+	receivingPeer peer.ID) (*pairing.Identity,
+	error,
+) {
 	// Resolve the volume's storage peer and its key.
 	storagePeer, err := a.vol.GetPeer(ctx, true)
 	if err != nil {

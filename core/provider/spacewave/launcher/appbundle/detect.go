@@ -7,6 +7,7 @@ import (
 
 // Detect returns whether execPath is inside a macOS .app bundle.
 func Detect(execPath string) (bool, string) {
+	// Take the path apart from the executable up to the bundle.
 	clean := filepath.Clean(execPath)
 	dir := filepath.Dir(clean)
 	if filepath.Base(dir) != "MacOS" {

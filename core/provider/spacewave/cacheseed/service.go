@@ -26,15 +26,18 @@ func (s *Service) GetCacheSeedReasons(
 	req *GetCacheSeedReasonsRequest,
 	strm SRPCCacheSeedInspector_GetCacheSeedReasonsStream,
 ) error {
+	// Subscribe to the buffer and send its snapshot first.
 	snap, updates, release := s.buf.Subscribe()
 	defer release()
 
+	// Send each entry the snapshot holds.
 	for _, entry := range snap {
 		if err := strm.Send(toProtoEntry(entry)); err != nil {
 			return err
 		}
 	}
 
+	// Send each entry until the context ends or the subscription closes.
 	ctx := strm.Context()
 	for {
 		select {

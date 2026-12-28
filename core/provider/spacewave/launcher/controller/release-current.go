@@ -18,6 +18,7 @@ import (
 // stagedExecutableSHA256 identifies the exact executable bytes selected for
 // an accepted daemon update, independently of its staging pathname.
 func stagedExecutableSHA256(path string) (string, error) {
+	// Open the file and hash its contents.
 	input, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -36,6 +37,7 @@ func stagedExecutableSHA256(path string) (string, error) {
 // manifests. Any other daemon moves to the staged CLI. A daemon that cannot
 // identify its executable is offered nothing.
 func (c *Controller) stageDaemonUpdate(version, appManifestID, stageRoot, distPath, appPath, cliPath string) error {
+	// Resolve the running executable, skipping an unknown one.
 	executable, bundle, _, err := c.currentExecutableBundle()
 	if errors.Is(err, bldr_plugin.ErrHostExecutableUnknown) {
 		c.le.WithError(err).Warn("skipping daemon update offer")
@@ -77,6 +79,7 @@ func (c *Controller) stageDaemonUpdate(version, appManifestID, stageRoot, distPa
 // sameExecutableBytes compares the running daemon executable to a staged one.
 // A version label alone cannot prove that the running bytes are current.
 func sameExecutableBytes(runningPath, stagedPath string) (bool, error) {
+	// Open both executables.
 	running, err := os.Open(runningPath)
 	if err != nil {
 		return false, err
@@ -101,6 +104,7 @@ func sameExecutableBytes(runningPath, stagedPath string) (bool, error) {
 		return false, nil
 	}
 
+	// Compare the hashes of both executables.
 	runningHash, stagedHash := sha256.New(), sha256.New()
 	if _, err := io.Copy(runningHash, running); err != nil {
 		return false, err

@@ -17,6 +17,7 @@ func (a *ProviderAccount) UpsertSessionPresentation(
 	peerID string,
 	observed *api.ObservedSessionMetadata,
 ) error {
+	// Skip an empty update and one the account may not make.
 	if peerID == "" || observed == nil {
 		return nil
 	}
@@ -24,6 +25,7 @@ func (a *ProviderAccount) UpsertSessionPresentation(
 		return nil
 	}
 
+	// Mount the account settings object the update goes to.
 	ref, err := a.GetAccountSettingsRef(ctx)
 	if err != nil {
 		return errors.Wrap(err, "get account settings ref")
@@ -54,6 +56,7 @@ func (a *ProviderAccount) RemoveSessionPresentation(
 	ctx context.Context,
 	peerID string,
 ) error {
+	// Skip an empty removal and one the account may not make.
 	if peerID == "" {
 		return nil
 	}
@@ -61,6 +64,7 @@ func (a *ProviderAccount) RemoveSessionPresentation(
 		return nil
 	}
 
+	// Mount the account settings object the removal goes to.
 	ref, err := a.GetAccountSettingsRef(ctx)
 	if err != nil {
 		return errors.Wrap(err, "get account settings ref")

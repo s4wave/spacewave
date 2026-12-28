@@ -7,21 +7,24 @@ const Path = "/api/auth/passkey/confirm"
 
 // Request is the passkey confirmation wire payload.
 type Request struct {
-	CredentialJSON   string
-	Username         string
+	// CredentialJSON is the WebAuthn credential assertion as JSON.
+	CredentialJSON string
+	// Username is the account username the passkey signs in.
+	Username string
+	// WrappedEntityKey is the entity key wrapped for the session.
 	WrappedEntityKey string
-	EntityPeerID     string
-	SessionPeerID    string
-	PinWrapped       bool
-	PrfCapable       bool
-	PrfSalt          string
-	AuthParams       string
-}
-
-// DesktopResponse is the native desktop passkey confirmation result.
-type DesktopResponse struct {
-	AccountID     string
+	// EntityPeerID is the peer ID of the entity key.
+	EntityPeerID string
+	// SessionPeerID is the peer ID of the session.
 	SessionPeerID string
+	// PinWrapped reports whether WrappedEntityKey is wrapped with the user's PIN.
+	PinWrapped bool
+	// PrfCapable reports whether the authenticator supports the PRF extension.
+	PrfCapable bool
+	// PrfSalt is the PRF salt the assertion was made with.
+	PrfSalt string
+	// AuthParams carries the Chromium auth params as JSON.
+	AuthParams string
 }
 
 // BuildRequest builds the protobuf request for the passkey confirm endpoint.

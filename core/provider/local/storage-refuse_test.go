@@ -53,13 +53,13 @@ func TestRemoteStorageRefusedDialsNothing(t *testing.T) {
 		t.Fatalf("local read = %q/%v/%v", data, found, err)
 	}
 
-	// Miss the child without waiting for the bucket to open.
-	start := time.Now()
-	missCtx, missCancel := context.WithTimeout(ctx, 10*time.Second)
-	_, found, _ = bs.GetBlock(missCtx, p.childRef)
-	missCancel()
-	if found || time.Since(start) >= remoteOpenWait/2 {
-		t.Fatalf("local miss found=%v after %v", found, time.Since(start))
+	// Miss the child without waiting for the bucket to open: the read
+	// completes under a deadline far inside the open wait.
+	missCtx, missCancel := context.WithTimeout(ctx, time.Second)
+	defer missCancel()
+	data, found, err = bs.GetBlock(missCtx, p.childRef)
+	if found || missCtx.Err() != nil {
+		t.Fatalf("local miss found=%v data=%q err=%v deadline=%v", found, data, err, missCtx.Err())
 	}
 
 	// Queue a new write for upload.

@@ -23,14 +23,22 @@ var currentCloudOffer = readCloudOffer()
 // the spending limit the payer selects from OverageLimitsCents. Reads and
 // writes are counted but not billed.
 type CloudOffer struct {
-	Version                        string   `json:"version"`
-	PolicyVersion                  string   `json:"policyVersion"`
-	Currency                       string   `json:"currency"`
-	MonthlyPriceCents              uint32   `json:"monthlyPriceCents"`
-	StorageBytes                   uint64   `json:"storageBytes"`
-	StorageMicrodollarsPerGibMonth uint32   `json:"storageMicrodollarsPerGibMonth"`
-	OverageLimitsCents             []uint32 `json:"overageLimitsCents"`
-	DefaultOverageLimitCents       uint32   `json:"defaultOverageLimitCents"`
+	// Version is the offer contract version.
+	Version string `json:"version"`
+	// PolicyVersion is the billing policy version the offer states.
+	PolicyVersion string `json:"policyVersion"`
+	// Currency is the currency every price is stated in.
+	Currency string `json:"currency"`
+	// MonthlyPriceCents is the monthly price in cents.
+	MonthlyPriceCents uint32 `json:"monthlyPriceCents"`
+	// StorageBytes is the resident storage the monthly price includes.
+	StorageBytes uint64 `json:"storageBytes"`
+	// StorageMicrodollarsPerGibMonth is the metered price of a GiB-month above the included storage.
+	StorageMicrodollarsPerGibMonth uint32 `json:"storageMicrodollarsPerGibMonth"`
+	// OverageLimitsCents lists the spending limits the payer may select.
+	OverageLimitsCents []uint32 `json:"overageLimitsCents"`
+	// DefaultOverageLimitCents is the spending limit a payer selects without choosing.
+	DefaultOverageLimitCents uint32 `json:"defaultOverageLimitCents"`
 }
 
 // CurrentCloudOffer returns the service contract bundled with this revision.

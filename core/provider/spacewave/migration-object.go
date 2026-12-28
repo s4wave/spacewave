@@ -34,7 +34,13 @@ func (a *ProviderAccount) SpaceBus() bus.Bus {
 // ImportMigrationObject preserves the resource ID, signed history, and accepted
 // state. Cloud resources retain their existing store. Local resources are copied
 // and flushed to the provider before account authority may move.
-func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source provider_migration.Account, object sobject.SharedObject, entry *sobject.SharedObjectListEntry, state *sobject.SOState) error {
+func (a *ProviderAccount) ImportMigrationObject(
+	ctx context.Context,
+	source provider_migration.Account,
+	object sobject.SharedObject,
+	entry *sobject.SharedObjectListEntry,
+	state *sobject.SOState,
+) error {
 	// Within one cloud, the resource only changes accounts.
 	client, _, _, err := a.getReadySessionClient(ctx)
 	if err != nil {
@@ -185,7 +191,14 @@ func (a *ProviderAccount) createMigrationObject(
 // state, since a push needs the store the create makes. A flush that holds a
 // corrupt block back fails the import, and until a repeat import finishes the
 // copy the cloud serves that checkpoint over blocks it lacks.
-func (a *ProviderAccount) copyMigrationSpace(ctx context.Context, client *SessionClient, id string, src block.StoreOps, roots []*block.BlockRef, checkpoint *sobject.SOCheckpoint) error {
+func (a *ProviderAccount) copyMigrationSpace(
+	ctx context.Context,
+	client *SessionClient,
+	id string,
+	src block.StoreOps,
+	roots []*block.BlockRef,
+	checkpoint *sobject.SOCheckpoint,
+) error {
 	// Mount the destination store.
 	store, release, err := a.MountBlockStore(ctx, NewBlockStoreRef(a.GetProviderID(), a.accountID, id), nil)
 	if err != nil {
@@ -214,7 +227,13 @@ func (a *ProviderAccount) copyMigrationSpace(ctx context.Context, client *Sessio
 
 // migrationRecoveryEnvelopes gives the destination entity its ordinary recovery
 // capability. Unknown external entity keys remain an explicit import blocker.
-func (a *ProviderAccount) migrationRecoveryEnvelopes(ctx context.Context, client *SessionClient, object sobject.SharedObject, state *sobject.SOState) ([]*sobject.SOEntityRecoveryEnvelope, error) {
+func (a *ProviderAccount) migrationRecoveryEnvelopes(
+	ctx context.Context,
+	client *SessionClient,
+	object sobject.SharedObject,
+	state *sobject.SOState) ([]*sobject.SOEntityRecoveryEnvelope,
+	error,
+) {
 	// Only this account's entity may read the Space.
 	roles := listReadableEntityRoles(state.GetConfig())
 	if len(roles) == 0 {
@@ -248,7 +267,11 @@ func (a *ProviderAccount) migrationRecoveryEnvelopes(ctx context.Context, client
 		if err != nil {
 			return nil, err
 		}
-		envelope, err := sobject.BuildSOEntityRecoveryEnvelope(a.accountID, epoch.GetEpoch(), state.GetConfig(), &sobject.SOEntityRecoveryMaterial{EntityId: a.accountID, Role: roles[a.accountID], GrantInner: inner}, public)
+		envelope, err := sobject.BuildSOEntityRecoveryEnvelope(
+			a.accountID, epoch.GetEpoch(), state.GetConfig(),
+			&sobject.SOEntityRecoveryMaterial{EntityId: a.accountID, Role: roles[a.accountID], GrantInner: inner},
+			public,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +321,12 @@ func (s *SharedObject) ReadSharedObjectFullConfigHistory(ctx context.Context, ta
 }
 
 // ReadSharedObjectConfigHistory exposes the same lineage to a local destination.
-func (s *SharedObject) ReadSharedObjectConfigHistory(ctx context.Context, target *sobject.SharedObjectConfig) (*sobject.SharedObjectConfig, []*sobject.SOConfigChange, error) {
+func (s *SharedObject) ReadSharedObjectConfigHistory(
+	ctx context.Context,
+	target *sobject.SharedObjectConfig) (*sobject.SharedObjectConfig,
+	[]*sobject.SOConfigChange,
+	error,
+) {
 	// Read the full lineage up to target.
 	changes, err := s.ReadSharedObjectFullConfigHistory(ctx, target)
 	if err != nil {

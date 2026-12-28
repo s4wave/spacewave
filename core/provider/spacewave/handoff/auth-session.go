@@ -34,6 +34,7 @@ func deleteAuthSession(
 	nonce string,
 	wsTicket string,
 ) error {
+	// Marshal the delete request body.
 	reqBody, err := (&api.AuthSessionDeleteRequest{
 		Nonce:    nonce,
 		WsTicket: wsTicket,
@@ -41,6 +42,8 @@ func deleteAuthSession(
 	if err != nil {
 		return errors.Wrap(err, "marshal auth session delete request")
 	}
+
+	// Build the delete request.
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -50,6 +53,8 @@ func deleteAuthSession(
 	if err != nil {
 		return errors.Wrap(err, "build auth session delete request")
 	}
+
+	// Send the delete request and read the response.
 	httpReq.Header.Set("Content-Type", "application/octet-stream")
 	httpResp, err := httpCli.Do(httpReq)
 	if err != nil {
@@ -92,6 +97,7 @@ func exchangeAuthSessionSignInResult(
 	apiEndpoint string,
 	nonce string,
 ) (*api.SSOCodeExchangeResponse, error) {
+	// Exchange the sign-in nonce for the result body.
 	body, err := exchangeAuthSessionResultBody(
 		ctx,
 		httpCli,
@@ -101,6 +107,8 @@ func exchangeAuthSessionSignInResult(
 	if err != nil || body == nil {
 		return nil, err
 	}
+
+	// Unmarshal the result.
 	var result api.SSOCodeExchangeResponse
 	if err := result.UnmarshalVT(body); err != nil {
 		return nil, errors.Wrap(err, "parse sso sign-in exchange response")
@@ -117,6 +125,7 @@ func exchangeAuthSessionLinkResult(
 	apiEndpoint string,
 	nonce string,
 ) (*api.DesktopSSOLinkResult, error) {
+	// Exchange the link nonce for the result body.
 	body, err := exchangeAuthSessionResultBody(
 		ctx,
 		httpCli,
@@ -126,6 +135,8 @@ func exchangeAuthSessionLinkResult(
 	if err != nil || body == nil {
 		return nil, err
 	}
+
+	// Unmarshal the result.
 	var result api.DesktopSSOLinkResult
 	if err := result.UnmarshalVT(body); err != nil {
 		return nil, errors.Wrap(err, "parse sso link exchange response")
@@ -139,10 +150,13 @@ func exchangeAuthSessionResultBody(
 	exchangeURL string,
 	nonce string,
 ) ([]byte, error) {
+	// Marshal the exchange request body.
 	reqBody, err := (&api.AuthSessionResultExchangeRequest{Nonce: nonce}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal auth session exchange request")
 	}
+
+	// Build the exchange request.
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -152,6 +166,8 @@ func exchangeAuthSessionResultBody(
 	if err != nil {
 		return nil, errors.Wrap(err, "build auth session exchange request")
 	}
+
+	// Send the exchange request and read the response.
 	httpReq.Header.Set("Content-Type", "application/octet-stream")
 	httpReq.Header.Set("Accept", "application/octet-stream")
 	httpResp, err := httpCli.Do(httpReq)
@@ -163,6 +179,8 @@ func exchangeAuthSessionResultBody(
 	if err != nil {
 		return nil, errors.Wrap(err, "read auth session exchange response")
 	}
+
+	// Treat a missing result as no result, and report any other failure.
 	if httpResp.StatusCode == http.StatusNotFound {
 		return nil, nil
 	}

@@ -96,6 +96,7 @@ func (c *SessionClient) StartDesktopSSOLink(
 	ctx context.Context,
 	provider string,
 ) (*api.DesktopSSOLinkStartResponse, error) {
+	// Marshal the SSO link start request.
 	req := &api.DesktopSSOLinkStartRequest{Provider: provider}
 	body, err := req.MarshalVT()
 	if err != nil {
@@ -134,6 +135,7 @@ func (c *EntityClient) LinkSSO(
 	entityKeys []crypto.PrivKey,
 	entityPeerIDs []string,
 ) (*api.SsoLinkResult, error) {
+	// Marshal the SSO link action and post it.
 	payload, err := action.MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal sso link action")

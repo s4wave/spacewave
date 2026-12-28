@@ -29,6 +29,7 @@ func (c *DistConfig) ResolvedChannelKey() string {
 
 // Validate checks the config for basic validity.
 func (c *DistConfig) Validate() error {
+	// Require each identifying field before checking the config set.
 	if len(c.GetProjectId()) == 0 {
 		return errors.New("project id cannot be empty")
 	}

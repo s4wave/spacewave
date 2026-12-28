@@ -23,17 +23,21 @@ func (a *ProviderAccount) BuildOnboardingStatusProjection(
 	ctx context.Context,
 	projCtx OnboardingStatusProjectionContext,
 ) (*s4wave_provider_spacewave.WatchOnboardingStatusResponse, error) {
-	var accountStatus provider.ProviderAccountStatus
-	var subStatus s4wave_provider_spacewave.BillingStatus
-	var cancelAt int64
-	var deleteAt int64
-	var lifecycleUpdatedAt int64
-	var deletedAt int64
-	var emailVerified bool
-	var lifecycleState s4wave_provider_spacewave.AccountLifecycleState
-	var selfEnrollmentSummary onboardingstatus.SelfEnrollmentSummary
-	var selfEnrollmentAutoRejoinRunning bool
+	// Capture the account state under its broadcast lock.
+	var (
+		accountStatus                   provider.ProviderAccountStatus
+		subStatus                       s4wave_provider_spacewave.BillingStatus
+		cancelAt                        int64
+		deleteAt                        int64
+		lifecycleUpdatedAt              int64
+		deletedAt                       int64
+		emailVerified                   bool
+		lifecycleState                  s4wave_provider_spacewave.AccountLifecycleState
+		selfEnrollmentSummary           onboardingstatus.SelfEnrollmentSummary
+		selfEnrollmentAutoRejoinRunning bool
+	)
 	a.accountBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// Read the account status and the cached self-enrollment summary.
 		accountStatus = a.state.status
 		if a.state.selfEnrollmentSummary != nil {
 			summary := a.state.selfEnrollmentSummary.clone()
@@ -59,6 +63,7 @@ func (a *ProviderAccount) BuildOnboardingStatusProjection(
 		}
 	})
 
+	// Build the managed billing summary and the projection.
 	managedSummary, err := a.BuildManagedBillingSummary(ctx, accountStatus)
 	if err != nil {
 		managedSummary = ManagedBillingSummary{}

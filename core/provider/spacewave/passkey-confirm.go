@@ -10,29 +10,24 @@ import (
 
 // ConfirmPasskeySignupRequest is the browser-owned passkey signup payload.
 type ConfirmPasskeySignupRequest struct {
-	CredentialJSON   string
-	Username         string
+	// CredentialJSON is the WebAuthn credential creation response as JSON.
+	CredentialJSON string
+	// Username is the account username the passkey is for.
+	Username string
+	// WrappedEntityKey is the entity key wrapped for the session.
 	WrappedEntityKey string
-	EntityPeerID     string
-	SessionPeerID    string
-	PinWrapped       bool
-	PrfCapable       bool
-	PrfSalt          string
-	AuthParams       string
-}
-
-// ConfirmDesktopPasskeyRequest is the native desktop passkey confirm payload.
-type ConfirmDesktopPasskeyRequest struct {
-	Nonce            string
-	Username         string
-	CredentialJSON   string
-	WrappedEntityKey string
-	EntityPeerID     string
-	SessionPeerID    string
-	PinWrapped       bool
-	PrfCapable       bool
-	PrfSalt          string
-	AuthParams       string
+	// EntityPeerID is the peer ID of the entity key.
+	EntityPeerID string
+	// SessionPeerID is the peer ID of the session.
+	SessionPeerID string
+	// PinWrapped reports whether WrappedEntityKey is wrapped with the user's PIN.
+	PinWrapped bool
+	// PrfCapable reports whether the authenticator supports the PRF extension.
+	PrfCapable bool
+	// PrfSalt is the PRF salt the request used.
+	PrfSalt string
+	// AuthParams carries the Chromium auth params as JSON.
+	AuthParams string
 }
 
 // postPasskeyConfirm posts a PasskeyConfirmRequest and returns the response body.
@@ -81,6 +76,7 @@ func ConfirmDesktopPasskey(
 	endpoint string,
 	req *ConfirmDesktopPasskeyRequest,
 ) (*ConfirmDesktopPasskeyResponse, error) {
+	// Build the confirm request from the desktop payload.
 	confirmReq := &passkeyconfirm.Request{
 		CredentialJSON:   req.CredentialJSON,
 		Username:         req.Username,

@@ -50,6 +50,7 @@ func NewFactory(b bus.Bus) controller.Factory {
 // production build-time defaults. Config values replace defaults so
 // release-owned overlays do not inherit production endpoints.
 func ResolveEndpoints(conf *Config) ([]*HttpEndpoint, error) {
+	// Collect the configured endpoint URLs.
 	_, endps, err := conf.ParseEndpointURLs()
 	if err != nil {
 		return nil, err
@@ -58,6 +59,8 @@ func ResolveEndpoints(conf *Config) ([]*HttpEndpoint, error) {
 	for _, endp := range endps {
 		configURLs = append(configURLs, endp.GetUrl())
 	}
+
+	// Resolve them against the build-time defaults, and wrap each result.
 	resolved, err := configresolve.ResolveEndpoints(
 		conf.GetDisableEndpointFetch(),
 		configURLs,

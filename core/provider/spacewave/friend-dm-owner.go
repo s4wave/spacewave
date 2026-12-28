@@ -251,52 +251,17 @@ func validateFriendDmBootstrap(
 
 	// Validate each account's sessions and recovery peers for uniqueness.
 	accountsByID := make(map[string]*api.FriendDmAccount, len(bootstrap.Accounts))
-	sessionPeers := make(map[string]struct{})
-	recoveryPeers := make(map[string]struct{})
+	peers := friendDmPeers{
+		sessions: make(map[string]struct{}),
+		recovery: make(map[string]struct{}),
+	}
 	for _, account := range bootstrap.Accounts {
 		if _, ok := accountsByID[account.GetAccountId()]; ok {
 			return errors.New("friend dm response contains duplicate account")
 		}
 		accountsByID[account.GetAccountId()] = account
-		if len(account.Sessions) == 0 {
-			return errors.Errorf(
-				"friend dm account %s has no active sessions",
-				account.GetAccountId(),
-			)
-		}
-		for _, sess := range account.Sessions {
-			if _, ok := sessionPeers[sess.GetPeerId()]; ok {
-				return errors.Errorf(
-					"friend dm response contains duplicate session peer %s",
-					sess.GetPeerId(),
-				)
-			}
-			sessionPeers[sess.GetPeerId()] = struct{}{}
-			if _, err := peer.ParsePeerID(sess.GetPeerId()); err != nil {
-				return errors.Wrapf(err, "parse friend dm peer %s", sess.GetPeerId())
-			}
-		}
-		if len(account.RecoveryKeypairs) == 0 {
-			return errors.Errorf(
-				"friend dm account %s has no recovery keypairs",
-				account.GetAccountId(),
-			)
-		}
-		for _, recoveryPeer := range account.RecoveryKeypairs {
-			if _, ok := recoveryPeers[recoveryPeer.GetPeerId()]; ok {
-				return errors.Errorf(
-					"friend dm response contains duplicate recovery peer %s",
-					recoveryPeer.GetPeerId(),
-				)
-			}
-			recoveryPeers[recoveryPeer.GetPeerId()] = struct{}{}
-			if _, err := peer.ParsePeerID(recoveryPeer.GetPeerId()); err != nil {
-				return errors.Wrapf(
-					err,
-					"parse friend dm recovery peer %s",
-					recoveryPeer.GetPeerId(),
-				)
-			}
+		if err := peers.addAccount(account); err != nil {
+			return err
 		}
 	}
 
@@ -328,6 +293,64 @@ func validateFriendDmBootstrap(
 			"friend dm response has noncanonical shared object id %q",
 			bootstrap.SharedObjectId,
 		)
+	}
+	return nil
+}
+
+// friendDmPeers holds the session and recovery peers the accounts of a friend
+// DM bootstrap already named, so the second account cannot repeat them.
+type friendDmPeers struct {
+	// sessions holds each session peer ID an account named.
+	sessions map[string]struct{}
+	// recovery holds each recovery peer ID an account named.
+	recovery map[string]struct{}
+}
+
+// addAccount records account's session and recovery peers, refusing a repeated
+// peer ID, an unparsable one or an empty list.
+func (p friendDmPeers) addAccount(account *api.FriendDmAccount) error {
+	// Require each session peer to be listed, unique and well formed.
+	if len(account.Sessions) == 0 {
+		return errors.Errorf(
+			"friend dm account %s has no active sessions",
+			account.GetAccountId(),
+		)
+	}
+	for _, sess := range account.Sessions {
+		if _, ok := p.sessions[sess.GetPeerId()]; ok {
+			return errors.Errorf(
+				"friend dm response contains duplicate session peer %s",
+				sess.GetPeerId(),
+			)
+		}
+		p.sessions[sess.GetPeerId()] = struct{}{}
+		if _, err := peer.ParsePeerID(sess.GetPeerId()); err != nil {
+			return errors.Wrapf(err, "parse friend dm peer %s", sess.GetPeerId())
+		}
+	}
+
+	// Require each recovery peer to be listed, unique and well formed.
+	if len(account.RecoveryKeypairs) == 0 {
+		return errors.Errorf(
+			"friend dm account %s has no recovery keypairs",
+			account.GetAccountId(),
+		)
+	}
+	for _, recoveryPeer := range account.RecoveryKeypairs {
+		if _, ok := p.recovery[recoveryPeer.GetPeerId()]; ok {
+			return errors.Errorf(
+				"friend dm response contains duplicate recovery peer %s",
+				recoveryPeer.GetPeerId(),
+			)
+		}
+		p.recovery[recoveryPeer.GetPeerId()] = struct{}{}
+		if _, err := peer.ParsePeerID(recoveryPeer.GetPeerId()); err != nil {
+			return errors.Wrapf(
+				err,
+				"parse friend dm recovery peer %s",
+				recoveryPeer.GetPeerId(),
+			)
+		}
 	}
 	return nil
 }

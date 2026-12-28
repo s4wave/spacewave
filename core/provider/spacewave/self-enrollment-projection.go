@@ -14,6 +14,7 @@ type SelfEnrollmentRunFailure = selfenrollmentprojection.RunFailure
 // BuildSelfEnrollmentProjection builds a Session Self-Enrollment projection
 // from cached backend state without fetching from the cloud.
 func (a *ProviderAccount) BuildSelfEnrollmentProjection() *SelfEnrollmentProjection {
+	// Read the cached summary and skipped key under the broadcast lock.
 	var summary *SelfEnrollmentSummary
 	var skippedKey string
 	a.accountBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -23,6 +24,7 @@ func (a *ProviderAccount) BuildSelfEnrollmentProjection() *SelfEnrollmentProject
 		skippedKey = a.state.selfEnrollmentSkippedGenerationKey
 	})
 
+	// Read the run snapshot and the unlocked entity key count.
 	run := a.GetSelfEnrollmentRunSnapshot()
 	store := a.GetEntityKeyStore()
 	unlockedCount := 0
@@ -38,6 +40,7 @@ func (a *ProviderAccount) WatchSelfEnrollmentProjection() (
 	*SelfEnrollmentProjection,
 	SelfEnrollmentProjectionWatch,
 ) {
+	// Read the cached summary and account wait channel under the lock.
 	var summary *SelfEnrollmentSummary
 	var skippedKey string
 	var watch SelfEnrollmentProjectionWatch
@@ -49,9 +52,11 @@ func (a *ProviderAccount) WatchSelfEnrollmentProjection() (
 		skippedKey = a.state.selfEnrollmentSkippedGenerationKey
 	})
 
+	// Watch the run snapshot and the entity key count.
 	run, runCh := a.WatchSelfEnrollmentRunSnapshot()
 	watch.RunCh = runCh
 
+	// Watch the entity key count when a store is mounted.
 	store := a.GetEntityKeyStore()
 	unlockedCount := 0
 	if store != nil {

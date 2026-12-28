@@ -13,6 +13,7 @@ import (
 // LinkSession registers the receiving client's independent key through the
 // calling Session's authority. The provider remains the membership authority.
 func (a *ProviderAccount) LinkSession(ctx context.Context, sourceKey crypto.PrivKey, receivingPeer peer.ID, label string) (*api.RegisterSessionResponse, error) {
+	// Require an unlocked authorizing key with a peer ID of its own.
 	if sourceKey == nil {
 		return nil, errors.New("authorizing Session is locked")
 	}
@@ -23,6 +24,8 @@ func (a *ProviderAccount) LinkSession(ctx context.Context, sourceKey crypto.Priv
 	if sourcePeer == receivingPeer {
 		return nil, errors.New("the receiving client must use its own Session key")
 	}
+
+	// Link the receiving session through the authorizing key's client.
 	client := NewSessionClient(a.p.httpCli, a.p.endpoint, a.p.GetSigningEnvPrefix(), sourceKey, sourcePeer.String())
 	result, err := client.LinkSession(ctx, receivingPeer, label)
 	if err != nil {

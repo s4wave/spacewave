@@ -813,12 +813,17 @@ func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState, pulled bo
 	cfg := state.GetConfig()
 	for _, epoch := range state.GetKeyEpochs() {
 		heldEpoch := held.GetKeyEpoch(epoch.GetEpoch())
-		heldGrants := make(map[string][]*sobject.SOGrant, len(heldEpoch.GetGrants()))
+		heldGrants := make(protoVTSet[*sobject.SOGrant], len(heldEpoch.GetGrants()))
 		for _, grant := range heldEpoch.GetGrants() {
-			heldGrants[grant.GetPeerId()] = append(heldGrants[grant.GetPeerId()], grant)
+			if err := heldGrants.add(grant); err != nil {
+				return errors.Wrap(err, "index held key epoch grant")
+			}
 		}
 		for _, grant := range epoch.GetGrants() {
-			unchanged := slices.ContainsFunc(heldGrants[grant.GetPeerId()], grant.EqualVT)
+			unchanged, err := heldGrants.has(grant)
+			if err != nil {
+				return errors.Wrapf(err, "compare key epoch %d grant", epoch.GetEpoch())
+			}
 			if unchanged {
 				continue
 			}
@@ -1070,25 +1075,35 @@ func (h *cloudSOHost) acceptLocalWrite(ctx context.Context, base, written *sobje
 // own writes, which the pending byte caps never refuse.
 func rebaseLocalWrite(sharedObjectID string, base, written, current *sobject.SOState) (*sobject.SOState, *api.PendingSOPublication, error) {
 	// Index the base records by body, retaining variants for exact equality.
-	baseOps := make(map[string][]*sobject.SOOperation, len(base.GetOps()))
+	baseOps := make(protoVTSet[*sobject.SOOperation], len(base.GetOps()))
 	for _, op := range base.GetOps() {
-		baseOps[string(op.GetInner())] = append(baseOps[string(op.GetInner())], op)
+		if err := baseOps.add(op); err != nil {
+			return nil, nil, errors.Wrap(err, "index base operation")
+		}
 	}
-	baseControl := make(map[string][]*sobject.SOControlMessage, len(base.GetControlMessages()))
+	baseControl := make(protoVTSet[*sobject.SOControlMessage], len(base.GetControlMessages()))
 	for _, msg := range base.GetControlMessages() {
-		baseControl[string(msg.GetInner())] = append(baseControl[string(msg.GetInner())], msg)
+		if err := baseControl.add(msg); err != nil {
+			return nil, nil, errors.Wrap(err, "index base control message")
+		}
 	}
 
 	// Collect the operations and control messages the write added.
 	added := &api.PendingSOPublication{}
 	for _, op := range written.GetOps() {
-		unchanged := slices.ContainsFunc(baseOps[string(op.GetInner())], op.EqualVT)
+		unchanged, err := baseOps.has(op)
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "compare operation")
+		}
 		if !unchanged {
 			added.Operations = append(added.Operations, op)
 		}
 	}
 	for _, msg := range written.GetControlMessages() {
-		unchanged := slices.ContainsFunc(baseControl[string(msg.GetInner())], msg.EqualVT)
+		unchanged, err := baseControl.has(msg)
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "compare control message")
+		}
 		if !unchanged {
 			added.Control = append(added.Control, msg)
 		}
@@ -1962,4 +1977,43 @@ func cloneVerifiedStateCache(cache *api.VerifiedSOStateCache) *api.VerifiedSOSta
 	next := metadata.CloneVT()
 	next.PeerState, next.CloudState = cache.PeerState.Clone(), cache.CloudState.Clone()
 	return next
+}
+
+// vtMessage is a protocol message the sets below index and compare.
+type vtMessage[T any] interface {
+	comparable
+	// MarshalVT encodes the message into its set key.
+	MarshalVT() ([]byte, error)
+	// EqualVT reports whether two messages hold equal fields.
+	EqualVT(T) bool
+}
+
+// protoVTSet indexes protocol messages by their encoded body and confirms each
+// membership with EqualVT, which also tells a nil message from an empty one.
+type protoVTSet[T vtMessage[T]] map[string][]T
+
+// add records m under its encoded body.
+func (s protoVTSet[T]) add(m T) error {
+	// Encode m and append it to the bucket of its body.
+	encoded, err := m.MarshalVT()
+	if err != nil {
+		return err
+	}
+	key := string(encoded)
+	s[key] = append(s[key], m)
+	return nil
+}
+
+// has reports whether the set holds a message equal to m.
+func (s protoVTSet[T]) has(m T) (bool, error) {
+	encoded, err := m.MarshalVT()
+	if err != nil {
+		return false, err
+	}
+	for _, held := range s[string(encoded)] {
+		if held.EqualVT(m) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

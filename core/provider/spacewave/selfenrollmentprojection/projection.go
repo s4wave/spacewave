@@ -4,54 +4,33 @@ import "slices"
 
 // Projection is the backend state projection for Session Self-Enrollment.
 type Projection struct {
-	SharedObjectIDs          []string
-	GenerationKey            string
-	Count                    uint32
-	PendingLoaded            bool
-	CredentialRequired       bool
-	Running                  bool
-	CurrentSharedObjectID    string
-	CompletedSharedObjectIDs []string
-	Skipped                  bool
-	SkippedGenerationKey     string
-	Failures                 []*RunFailure
-}
-
-// Summary carries the cached post-login self-enrollment predicate.
-type Summary struct {
-	Present       bool
-	SharedObjects []string
+	// SharedObjectIDs lists the pending shared objects of the generation.
+	SharedObjectIDs []string
+	// GenerationKey identifies the pending object set.
 	GenerationKey string
-	Count         uint32
-	Loaded        bool
-}
-
-// RunFailure describes a failed per-object enrollment.
-type RunFailure struct {
-	SharedObjectID string
-	Err            error
-}
-
-// RunSnapshot is a snapshot of the visible self-enrollment run.
-type RunSnapshot struct {
-	Running               bool
+	// Count is the number of pending shared objects.
+	Count uint32
+	// PendingLoaded reports whether the pending list was read.
+	PendingLoaded bool
+	// CredentialRequired reports whether a passkey confirm is needed first.
+	CredentialRequired bool
+	// Running reports whether a visible self-enrollment run is active.
+	Running bool
+	// CurrentSharedObjectID is the object the run is enrolling.
 	CurrentSharedObjectID string
-	CompletedIDs          []string
-	Failures              []*RunFailure
-}
-
-// Snapshot carries Provider Account state needed by the self-enrollment
-// projection.
-type Snapshot struct {
-	Summary                 Summary
-	Run                     *RunSnapshot
-	SkippedGenerationKey    string
-	HasCredentialStore      bool
-	UnlockedCredentialCount int
+	// CompletedSharedObjectIDs lists the objects the run already enrolled.
+	CompletedSharedObjectIDs []string
+	// Skipped reports that the user skipped this generation.
+	Skipped bool
+	// SkippedGenerationKey names the generation the user skipped.
+	SkippedGenerationKey string
+	// Failures lists the objects the run failed to enroll.
+	Failures []*RunFailure
 }
 
 // Build builds a Session Self-Enrollment projection from cached backend state.
 func Build(snapshot Snapshot) *Projection {
+	// Copy the run state the snapshot carries.
 	proj := &Projection{
 		SkippedGenerationKey: snapshot.SkippedGenerationKey,
 	}
@@ -61,9 +40,13 @@ func Build(snapshot Snapshot) *Projection {
 		proj.CompletedSharedObjectIDs = slices.Clone(snapshot.Run.CompletedIDs)
 		proj.Failures = CloneRunFailures(snapshot.Run.Failures)
 	}
+
+	// Keep the projection empty when no self-enrollment is pending.
 	if !snapshot.Summary.Present {
 		return proj
 	}
+
+	// Copy the pending summary and derive the credential and skip flags.
 	proj.SharedObjectIDs = slices.Clone(snapshot.Summary.SharedObjects)
 	proj.GenerationKey = snapshot.Summary.GenerationKey
 	proj.Count = snapshot.Summary.Count

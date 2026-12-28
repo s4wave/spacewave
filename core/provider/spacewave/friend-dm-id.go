@@ -43,6 +43,7 @@ func deriveFriendDmSharedObjectID(
 	first *api.FriendDmAccount,
 	second *api.FriendDmAccount,
 ) string {
+	// Order the two accounts by account ID, then build the ID from both.
 	low, high := first, second
 	if high.GetAccountId() < low.GetAccountId() {
 		low, high = high, low

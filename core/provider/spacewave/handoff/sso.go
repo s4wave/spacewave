@@ -32,17 +32,28 @@ const (
 
 // SSOResult is the SSO result received from the Worker via WS relay.
 type SSOResult struct {
-	Linked          bool   `json:"linked"`
-	Provider        string `json:"provider"`
-	Email           string `json:"email"`
-	Sub             string `json:"sub"`
-	AccountID       string `json:"accountId,omitempty"`
-	EntityID        string `json:"entityId,omitempty"`
-	Username        string `json:"username,omitempty"`
-	EncryptedBlob   string `json:"encryptedBlob,omitempty"`
-	PinWrapped      bool   `json:"pinWrapped,omitempty"`
-	DeviceEncrypted bool   `json:"deviceEncrypted,omitempty"`
-	Error           string `json:"error,omitempty"`
+	// Linked reports whether the account is linked to the provider.
+	Linked bool `json:"linked"`
+	// Provider is the SSO provider name, such as google or github.
+	Provider string `json:"provider"`
+	// Email is the verified email the provider returned.
+	Email string `json:"email"`
+	// Sub is the provider's subject identifier for the account.
+	Sub string `json:"sub"`
+	// AccountID is the linked Spacewave account ID.
+	AccountID string `json:"accountId,omitempty"`
+	// EntityID is the linked Spacewave entity ID.
+	EntityID string `json:"entityId,omitempty"`
+	// Username is the provider username.
+	Username string `json:"username,omitempty"`
+	// EncryptedBlob is the password-encrypted entity key blob.
+	EncryptedBlob string `json:"encryptedBlob,omitempty"`
+	// PinWrapped reports whether the blob is wrapped with the user's PIN.
+	PinWrapped bool `json:"pinWrapped,omitempty"`
+	// DeviceEncrypted reports whether the blob is encrypted to the device key.
+	DeviceEncrypted bool `json:"deviceEncrypted,omitempty"`
+	// Error is the provider's error message when linking failed.
+	Error string `json:"error,omitempty"`
 }
 
 // ssoProviderHosts lists the authorization hosts that StartSSOHandoff will
@@ -241,13 +252,18 @@ func StartSSOHandoff(
 
 // DecryptDeviceEncrypted decrypts a protobuf browser device-key envelope.
 func DecryptDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) ([]byte, error) {
+	// Refuse an envelope larger than the device key bound.
 	if base64.StdEncoding.DecodedLen(len(encryptedBlob)) > deviceEncryptedKeyMaxLen {
 		return nil, errors.New("encrypted device key exceeds maximum size")
 	}
+
+	// Decode the base64 envelope.
 	encoded, err := base64.StdEncoding.DecodeString(encryptedBlob)
 	if err != nil {
 		return nil, errors.Wrap(err, "decode encrypted device key")
 	}
+
+	// Unmarshal the envelope and open it with the device key.
 	var encrypted api.DeviceEncryptedKey
 	if err := encrypted.UnmarshalVT(encoded); err != nil {
 		return nil, errors.Wrap(err, "parse encrypted device key")
@@ -261,6 +277,7 @@ func DecryptDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) ([]byte,
 }
 
 func decryptDesktopDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) ([]byte, error) {
+	// Refuse an envelope larger than the desktop bound and parse it.
 	if len(encryptedBlob) > base64.StdEncoding.EncodedLen(deviceEncryptedKeyMaxLen)+256 {
 		return nil, errors.New("desktop encrypted device key exceeds maximum size")
 	}
@@ -269,6 +286,8 @@ func decryptDesktopDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) (
 	if err != nil {
 		return nil, errors.Wrap(err, "parse desktop encrypted device key")
 	}
+
+	// Decode the ephemeral public key within its size bound.
 	ephemeralPublicKeyBase64 := value.GetStringBytes("ephemeralPublicKey")
 	if len(ephemeralPublicKeyBase64) > base64.StdEncoding.EncodedLen(32) {
 		return nil, errors.New("desktop ephemeral public key exceeds maximum size")
@@ -277,6 +296,8 @@ func decryptDesktopDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) (
 	if err != nil {
 		return nil, errors.Wrap(err, "decode desktop ephemeral public key")
 	}
+
+	// Decode the nonce within its size bound.
 	nonceBase64 := value.GetStringBytes("iv")
 	if len(nonceBase64) > base64.StdEncoding.EncodedLen(12) {
 		return nil, errors.New("desktop nonce exceeds maximum size")
@@ -285,6 +306,8 @@ func decryptDesktopDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) (
 	if err != nil {
 		return nil, errors.Wrap(err, "decode desktop nonce")
 	}
+
+	// Decode the ciphertext within its size bound, then open it.
 	ciphertextBase64 := value.GetStringBytes("ciphertext")
 	if len(ciphertextBase64) > base64.StdEncoding.EncodedLen(deviceEncryptedKeyMaxLen) {
 		return nil, errors.New("desktop ciphertext exceeds maximum size")
@@ -297,6 +320,7 @@ func decryptDesktopDeviceEncrypted(privateKeyRaw []byte, encryptedBlob string) (
 }
 
 func decryptDeviceKey(privateKeyRaw, ephemeralPublicKey, nonce, ciphertext []byte) ([]byte, error) {
+	// Require the envelope fields to hold their fixed sizes.
 	if len(ephemeralPublicKey) != 32 {
 		return nil, errors.New("encrypted device key has invalid ephemeral public key")
 	}
@@ -306,6 +330,8 @@ func decryptDeviceKey(privateKeyRaw, ephemeralPublicKey, nonce, ciphertext []byt
 	if len(ciphertext) < 16 || len(ciphertext) > deviceEncryptedKeyMaxLen {
 		return nil, errors.New("encrypted device key has invalid ciphertext")
 	}
+
+	// Derive the shared secret from the device key and the ephemeral key.
 	privateKey, err := ecdh.X25519().NewPrivateKey(privateKeyRaw)
 	if err != nil {
 		return nil, errors.Wrap(err, "parse device private key")
@@ -318,6 +344,8 @@ func decryptDeviceKey(privateKeyRaw, ephemeralPublicKey, nonce, ciphertext []byt
 	if err != nil {
 		return nil, errors.Wrap(err, "derive shared secret")
 	}
+
+	// Derive the AES-GCM key and open the ciphertext with it.
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(hkdf.New(sha256.New, sharedSecret, make([]byte, 32), []byte(deviceEncryptInfo)), key); err != nil {
 		return nil, errors.Wrap(err, "derive encryption key")
@@ -330,6 +358,8 @@ func decryptDeviceKey(privateKeyRaw, ephemeralPublicKey, nonce, ciphertext []byt
 	if err != nil {
 		return nil, errors.Wrap(err, "create AES-GCM")
 	}
+
+	// Open the ciphertext with the GCM instance.
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "decrypt AES-GCM ciphertext")
@@ -357,6 +387,7 @@ func ssoResultFromProto(resp *api.SSOCodeExchangeResponse) *SSOResult {
 }
 
 func parseSSOResult(dat []byte) (*SSOResult, error) {
+	// Unmarshal the frame and require the SSO callback body.
 	var frame api.WsAuthSessionServerFrame
 	if err := frame.UnmarshalVT(dat); err != nil {
 		return nil, err
@@ -365,6 +396,8 @@ func parseSSOResult(dat []byte) (*SSOResult, error) {
 	if !ok || body.SsoCallback == nil {
 		return nil, errors.New("auth-session frame missing SSO callback")
 	}
+
+	// Convert the callback into the local result.
 	v := body.SsoCallback
 	return &SSOResult{
 		Linked:          v.GetLinked(),
@@ -382,6 +415,7 @@ func parseSSOResult(dat []byte) (*SSOResult, error) {
 }
 
 func parseJWTSubject(jwt string) (string, error) {
+	// Split the token and decode its payload.
 	parts := strings.Split(jwt, ".")
 	if len(parts) != 3 {
 		return "", errors.New("invalid jwt format")
@@ -390,6 +424,8 @@ func parseJWTSubject(jwt string) (string, error) {
 	if err != nil {
 		return "", errors.Wrap(err, "decode jwt payload")
 	}
+
+	// Parse the payload and require the subject claim.
 	var p fastjson.Parser
 	v, err := p.ParseBytes(payload)
 	if err != nil {

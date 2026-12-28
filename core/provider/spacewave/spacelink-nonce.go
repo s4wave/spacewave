@@ -70,6 +70,7 @@ func (a *ProviderAccount) accessSpaceLinkNonce(
 
 // accessSpaceLinkNonce uses the account service's atomic consent reservation.
 func (c *SessionClient) accessSpaceLinkNonce(ctx context.Context, payload []byte, consume bool) error {
+	// Marshal the nonce request.
 	body, err := (&api.SpaceLinkNonceRequest{Payload: payload, Consume: consume}).MarshalVT()
 	if err != nil {
 		return errors.Wrap(err, "encode spacelink nonce request")
@@ -79,6 +80,7 @@ func (c *SessionClient) accessSpaceLinkNonce(ctx context.Context, payload []byte
 		return errors.Wrap(err, "access account spacelink nonce")
 	}
 
+	// Unmarshal the response and refuse a consumed nonce.
 	var response api.SpaceLinkNonceResponse
 	if err := response.UnmarshalVT(data); err != nil {
 		return errors.Wrap(err, "decode spacelink nonce response")
@@ -104,6 +106,7 @@ func (a *ProviderAccount) checkCachedSpaceLinkNonce(ctx context.Context, agentPe
 			return a.objStore.NewTransaction(ctx, false)
 		},
 		func(ctx context.Context, tx kvtx.Tx) error {
+			// Read and decode the cached nonce marker.
 			data, found, err := tx.Get(ctx, key)
 			if err != nil || !found {
 				return err

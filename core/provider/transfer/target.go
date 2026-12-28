@@ -81,7 +81,15 @@ type TransferTarget interface {
 	// origin, whose head identifies that World, in the same write. It
 	// writes only while the target holds the state expect read, and otherwise
 	// returns ErrTargetChanged, writing nothing.
-	WriteSharedObjectState(ctx context.Context, le *logrus.Entry, sharedObjectID string, owner crypto.PrivKey, stateData []byte, origin *TransferOrigin, expect *TargetSpace) error
+	WriteSharedObjectState(
+		ctx context.Context,
+		le *logrus.Entry,
+		sharedObjectID string,
+		owner crypto.PrivKey,
+		stateData []byte,
+		origin *TransferOrigin,
+		expect *TargetSpace,
+	) error
 }
 
 // ErrTargetChanged is returned by WriteSharedObjectState when the target's

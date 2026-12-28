@@ -30,6 +30,7 @@ type Provider interface {
 // refuses to initialize a volume with no stored peer key, requiring explicit
 // creation when mounting a new account on this device for the first time.
 type AccountCreator interface {
+	// CreateProviderAccount initializes and mounts a new account at accountID.
 	CreateProviderAccount(
 		ctx context.Context,
 		accountID string,

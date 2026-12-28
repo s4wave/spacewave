@@ -25,6 +25,7 @@ func (a *ProviderAccount) loadRecoveryEnvelopeCache(
 	ctx context.Context,
 	soID string,
 ) (*sobject.SOEntityRecoveryEnvelope, error) {
+	// Return nothing without a store or object ID.
 	if a.objStore == nil {
 		return nil, nil
 	}
@@ -32,12 +33,14 @@ func (a *ProviderAccount) loadRecoveryEnvelopeCache(
 		return nil, errors.New("shared object id is required")
 	}
 
+	// Read the cached envelope in a transaction.
 	var env *sobject.SOEntityRecoveryEnvelope
 	err := kvtx.RunTransaction(ctx, false,
 		func(ctx context.Context) (kvtx.Tx, error) {
 			return a.objStore.NewTransaction(ctx, false)
 		},
 		func(ctx context.Context, tx kvtx.Tx) error {
+			// Read and unmarshal the cached envelope when it is stored.
 			data, found, err := tx.Get(ctx, recoveryEnvelopeCacheKey(soID))
 			if err != nil {
 				return errors.Wrap(err, "get recovery envelope cache")
@@ -68,6 +71,7 @@ func (a *ProviderAccount) writeRecoveryEnvelopeCache(
 	soID string,
 	env *sobject.SOEntityRecoveryEnvelope,
 ) error {
+	// Require a store, an object ID and an envelope.
 	if a.objStore == nil {
 		return nil
 	}
@@ -78,6 +82,7 @@ func (a *ProviderAccount) writeRecoveryEnvelopeCache(
 		return errors.New("recovery envelope is required")
 	}
 
+	// Marshal the envelope and store it in a transaction.
 	data, err := env.MarshalVT()
 	if err != nil {
 		return errors.Wrap(err, "marshal recovery envelope")
@@ -87,6 +92,7 @@ func (a *ProviderAccount) writeRecoveryEnvelopeCache(
 			return a.objStore.NewTransaction(ctx, true)
 		},
 		func(ctx context.Context, tx kvtx.Tx) error {
+			// Store the marshaled envelope under its key.
 			if err := tx.Set(ctx, recoveryEnvelopeCacheKey(soID), data); err != nil {
 				return errors.Wrap(err, "set recovery envelope cache")
 			}

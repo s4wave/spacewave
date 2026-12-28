@@ -8,45 +8,14 @@ import (
 // ManagedBillingSummary carries managed billing account counts for the
 // Onboarding Status route-status projection.
 type ManagedBillingSummary struct {
-	ManagedBaCount               uint32
-	ManagedActiveBaCount         uint32
+	// ManagedBaCount is the number of managed billing accounts on the account.
+	ManagedBaCount uint32
+	// ManagedActiveBaCount is the number of managed billing accounts with an active subscription.
+	ManagedActiveBaCount uint32
+	// ManagedNoSubscriptionBaCount is the number of managed billing accounts with no subscription.
 	ManagedNoSubscriptionBaCount uint32
-	BillingSummaryLoaded         bool
-}
-
-// ProjectionContext carries session-scoped inputs for Onboarding Status, the
-// Spacewave cloud session route-status projection served by WatchOnboardingStatus.
-type ProjectionContext struct {
-	HasLinkedLocal          bool
-	LinkedLocalSessionIndex uint32
-	LinkedLocalHasContent   bool
-	HasLinkedCloud          bool
-	LinkedCloudSessionIndex uint32
-}
-
-// SelfEnrollmentSummary carries the self-enrollment gate facts used by the
-// route-status projection.
-type SelfEnrollmentSummary struct {
-	Present       bool
-	GenerationKey string
-	Count         uint32
-	Loaded        bool
-}
-
-// Snapshot carries Provider Account state needed by the route-status projection.
-type Snapshot struct {
-	AccountStatus              provider.ProviderAccountStatus
-	SubscriptionStatus         s4wave_provider_spacewave.BillingStatus
-	CancelAt                   int64
-	DeleteAt                   int64
-	LifecycleUpdatedAt         int64
-	DeletedAt                  int64
-	EmailVerified              bool
-	LifecycleState             s4wave_provider_spacewave.AccountLifecycleState
-	SelfEnrollmentSummary      SelfEnrollmentSummary
-	SelfEnrollmentRejoinActive bool
-	CheckoutInProgress         bool
-	ManagedBillingSummary      ManagedBillingSummary
+	// BillingSummaryLoaded reports whether the managed billing accounts were read.
+	BillingSummaryLoaded bool
 }
 
 // BuildProjection builds the Onboarding Status route-status response from a
@@ -55,10 +24,12 @@ func BuildProjection(
 	snapshot Snapshot,
 	ctx ProjectionContext,
 ) *s4wave_provider_spacewave.WatchOnboardingStatusResponse {
+	// Derive whether the subscription is active or trialing.
 	billingStatus := snapshot.SubscriptionStatus
 	hasSubscription := billingStatus == s4wave_provider_spacewave.BillingStatus_BillingStatus_ACTIVE ||
 		billingStatus == s4wave_provider_spacewave.BillingStatus_BillingStatus_TRIALING
 
+	// Fill the response from the snapshot and the session context.
 	resp := &s4wave_provider_spacewave.WatchOnboardingStatusResponse{
 		HasSubscription:              hasSubscription,
 		SubscriptionStatus:           billingStatus,

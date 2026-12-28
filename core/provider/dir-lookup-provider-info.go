@@ -58,7 +58,7 @@ func NewLookupProviderInfo(id string) LookupProviderInfo {
 }
 
 // Validate validates the directive.
-// This is a cursory validation to see if the values "look correct."
+// It is a cursory check that the values look correct.
 func (d *lookupProviderInfo) Validate() error {
 	return nil
 }

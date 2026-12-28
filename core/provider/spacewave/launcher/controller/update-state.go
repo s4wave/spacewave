@@ -10,12 +10,14 @@ import (
 // selection is still current. The daemon watches this transition independently
 // of the request connection.
 func (c *Controller) setDaemonUpdateApplying(selected *spacewave_launcher.UpdateState) error {
+	// Lock the controller and require a live owner watch.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.daemonUpdateWatchers == 0 {
 		return errors.New("daemon update owner watch is unavailable")
 	}
 	_, _, err := c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
+		// Mark the selected update applying unless it changed meanwhile.
 		if !info.GetDaemonUpdateState().EqualVT(selected) {
 			return false, errors.New("staged daemon update changed before acceptance")
 		}
@@ -44,6 +46,7 @@ func (c *Controller) attachDaemonUpdateWatcher() func() {
 	c.daemonUpdateWatchers++
 	c.mtx.Unlock()
 	return func() {
+		// Release the watch and fail the update when the last owner goes.
 		c.mtx.Lock()
 		defer c.mtx.Unlock()
 		c.daemonUpdateWatchers--
@@ -51,6 +54,7 @@ func (c *Controller) attachDaemonUpdateWatcher() func() {
 			return
 		}
 		_, _, _ = c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
+			// Fail an applying update that lost its owner watch.
 			if info.GetDaemonUpdateState().GetPhase() != spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING {
 				return false, nil
 			}
@@ -64,6 +68,7 @@ func (c *Controller) attachDaemonUpdateWatcher() func() {
 
 // claimAcceptedDaemonUpdate marks only the current accepted selection claimed.
 func (c *Controller) claimAcceptedDaemonUpdate(selected *spacewave_launcher.UpdateState) bool {
+	// Claim the accepted update under the lock.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	if c.daemonUpdateWatchers == 0 || selected == nil ||
@@ -79,6 +84,7 @@ func (c *Controller) claimAcceptedDaemonUpdate(selected *spacewave_launcher.Upda
 // changing its selection or the separately staged installed-app target.
 func (c *Controller) setDaemonUpdateError(err error) {
 	_, _, _ = c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
+		// Record the failure on the update state.
 		if info.GetDaemonUpdateState().GetPhase() == spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING {
 			return false, nil
 		}
@@ -97,6 +103,7 @@ func (c *Controller) setDaemonUpdateError(err error) {
 // the serving daemon. A later selection cannot be overwritten by an old report.
 func (c *Controller) setAcceptedDaemonUpdateError(selected *spacewave_launcher.UpdateState, message string) bool {
 	_, changed, _ := c.modifyLauncherInfo(func(info *spacewave_launcher.LauncherInfo) (bool, error) {
+		// Fail the selected update when it is still the applied one.
 		current := info.GetDaemonUpdateState()
 		if selected == nil || current.GetPhase() != spacewave_launcher.UpdatePhase_UPDATE_PHASE_APPLYING ||
 			current.GetVersion() != selected.GetVersion() ||

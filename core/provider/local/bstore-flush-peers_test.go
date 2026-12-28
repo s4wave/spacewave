@@ -71,9 +71,9 @@ func newSessionPeerLog(peers *sessionPeers) *peerMissLog {
 // PendingStore.Flush: a pin waits for no peer to connect. A World install
 // flushes a payload root that no store holds yet before it takes the lock
 // that holds every World writer, and a peer tier with no session open used to
-// hold that flush for the whole peer read bound. The flush returns within
-// 100 ms with the root in unavailable, as it did after the bound, and in absent
-// when the read path has no peer tier at all.
+// hold that flush for the whole peer read bound. The flush completes under a
+// deadline well short of the bound with the root in unavailable, as it did
+// after the bound, and in absent when the read path has no peer tier at all.
 func TestFlushAbsentRootReturnsAtOnce(t *testing.T) {
 
 	// Find the ref of a root that no store holds.
@@ -118,18 +118,19 @@ func TestFlushAbsentRootReturnsAtOnce(t *testing.T) {
 			}}
 			pending := block.NewPendingStore(store, 1<<20)
 
-			// Flush the root and time it.
-			start := time.Now()
-			release, unavailable, absent, err := pending.Flush(ctx, []*block.BlockRef{root})
-			elapsed := time.Since(start)
+			// Flush the root under a deadline well inside the peer read bound,
+			// so a pin that waited for a peer session fails at the deadline.
+			flushCtx, cancelFlush := context.WithTimeout(ctx, peerReadWait/2)
+			defer cancelFlush()
+			release, unavailable, absent, err := pending.Flush(flushCtx, []*block.BlockRef{root})
 			if err != nil {
 				t.Fatal(err)
 			}
 			release()
 
-			// The flush returned at once with the root unpinned.
-			if elapsed > 100*time.Millisecond {
-				t.Fatalf("flush took %v, want under 100ms", elapsed)
+			// The flush returned with the root unpinned and its deadline met.
+			if flushCtx.Err() != nil {
+				t.Fatalf("flush waited out its deadline: %v", flushCtx.Err())
 			}
 			got, other := unavailable, absent
 			if tc.wantAbsent {
@@ -207,8 +208,8 @@ func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 // TestFlushAbsentRootOverSolicitStore checks the same invariant over the
 // read path production builds: a mounted shared object's block store whose peer
 // tier is the running P2P sync's solicit store, with no peer connected. The
-// flush returns within a second with the root in unavailable rather than
-// waiting the peer read bound.
+// flush completes under a one second deadline with the root in unavailable
+// rather than waiting the peer read bound.
 func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -261,23 +262,25 @@ func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
 		t.Fatal("a peer session is open with no peer")
 	}
 
-	// Flush a root that no store holds, and time it.
+	// Flush a root that no store holds under a one second deadline, well
+	// inside the peer read bound, so a pin that waited for a peer session
+	// fails at the deadline.
 	root, _, err := newBatchForwardTestStore().PutBlock(ctx, []byte("payload not stored yet"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pending := block.NewPendingStore(mounted, 1<<20)
-	start := time.Now()
-	releaseFlush, unavailable, absent, err := pending.Flush(ctx, []*block.BlockRef{root})
-	elapsed := time.Since(start)
+	flushCtx, cancelFlush := context.WithTimeout(ctx, time.Second)
+	defer cancelFlush()
+	releaseFlush, unavailable, absent, err := pending.Flush(flushCtx, []*block.BlockRef{root})
 	if err != nil {
 		t.Fatal(err)
 	}
 	releaseFlush()
 
-	// The flush returned well inside the bound, with the root unavailable.
-	if elapsed > time.Second {
-		t.Fatalf("flush took %v, want under 1s", elapsed)
+	// The flush completed inside its deadline, with the root unavailable.
+	if flushCtx.Err() != nil {
+		t.Fatalf("flush waited out its deadline: %v", flushCtx.Err())
 	}
 	if len(unavailable) != 1 || !unavailable[0].EqualsRef(root) || len(absent) != 0 {
 		t.Fatalf("unavailable %v, absent %v; want the root unavailable", unavailable, absent)

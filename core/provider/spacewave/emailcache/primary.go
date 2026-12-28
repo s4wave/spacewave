@@ -4,10 +4,12 @@ import api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 
 // SetPrimaryEmail clones rows and marks exactly the matching email as primary.
 func SetPrimaryEmail(rows []*api.AccountEmailInfo, email string) ([]*api.AccountEmailInfo, bool) {
+	// Leave the rows alone when there is nothing to match.
 	if email == "" || len(rows) == 0 {
 		return rows, false
 	}
 
+	// Clone each row and mark the one matching email as primary.
 	next := make([]*api.AccountEmailInfo, len(rows))
 	var changed bool
 	var found bool

@@ -3,7 +3,6 @@ package provider_spacewave
 import (
 	"context"
 	"crypto/rand"
-	"slices"
 	"sync"
 	"time"
 
@@ -26,11 +25,14 @@ import (
 
 // OfferPairingAccount reads membership using the offering Session's authority.
 func (a *ProviderAccount) OfferPairingAccount(ctx context.Context, key crypto.PrivKey) (*pairing.AccountOffer, error) {
+	// Build a client for the offering Session's key.
 	peerID, err := peer.IDFromPrivateKey(key)
 	if err != nil {
 		return nil, err
 	}
 	client := NewSessionClient(a.p.httpCli, a.p.endpoint, a.p.GetSigningEnvPrefix(), key, peerID.String())
+
+	// Check that the session belongs to this account, and list its sessions.
 	info, err := client.GetAccountInfo(ctx)
 	if err != nil {
 		return nil, err
@@ -42,6 +44,8 @@ func (a *ProviderAccount) OfferPairingAccount(ctx context.Context, key crypto.Pr
 	if err != nil {
 		return nil, err
 	}
+
+	// Fill the offer from the account and the listed member sessions.
 	offer := &pairing.AccountOffer{
 		ProviderId: a.GetProviderID(), ProviderEndpoint: a.p.endpoint,
 		AccountId: a.accountID, OperationId: ulid.NewULID(), DisplayName: info.GetEntityId(),
@@ -57,9 +61,12 @@ func (a *ProviderAccount) OfferPairingAccount(ctx context.Context, key crypto.Pr
 // The offered endpoint must match the configured provider.
 // The offered endpoint is never dialed.
 func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pairing.AccountOffer, sourcePeer, receivingPeer peer.ID) (*pairing.Receiver, error) {
+	// Require the offer to name this configured provider.
 	if offer.GetAccountId() != a.accountID || offer.GetProviderEndpoint() != a.p.endpoint {
 		return nil, errors.New("the offered cloud account uses a different configured provider")
 	}
+
+	// List the account's sessions.
 	controller, releaseController, err := session.ExLookupSessionController(ctx, a.p.b, "", false, nil)
 	if err != nil {
 		return nil, err
@@ -69,6 +76,8 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 	if err != nil {
 		return nil, err
 	}
+
+	// Read the account storage key.
 	storagePeer, err := a.vol.GetPeer(ctx, true)
 	if err != nil {
 		return nil, err
@@ -77,6 +86,8 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 	if err != nil {
 		return nil, err
 	}
+
+	// Reserve the receiving session and build the enrollment identity.
 	ref, key, err := a.reservePairingSession(ctx, offer, entries, storageKey)
 	if err != nil {
 		return nil, err
@@ -85,10 +96,13 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 	if err != nil {
 		return nil, err
 	}
+
+	// Serve the receiver, mounting the reserved session on its first transport call.
 	var releaseSession func()
 	var releaseMu sync.Mutex
 	var released bool
 	return &pairing.Receiver{Transport: func(ctx context.Context) (*transport.SessionTransport, error) {
+		// Mount the reserved session and start its pairing transport.
 		sess, release, err := a.MountSession(ctx, ref, nil)
 		if err != nil {
 			return nil, err
@@ -98,6 +112,8 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 			release()
 			return nil, err
 		}
+
+		// Refuse a transport call after the receiver released the session.
 		releaseMu.Lock()
 		if released {
 			releaseMu.Unlock()
@@ -108,6 +124,7 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 		releaseMu.Unlock()
 		return owner, nil
 	}, Identity: identity, Release: func() {
+		// Release the mounted session once.
 		releaseMu.Lock()
 		released = true
 		release := releaseSession
@@ -117,6 +134,7 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 			release()
 		}
 	}, Receive: func(ctx context.Context, stream *stream_packet.Session) error {
+		// Read the enrollment frame and register the session once it is complete.
 		frame, err := pairing.ReceiveFrame(stream)
 		if err != nil {
 			return err
@@ -129,8 +147,14 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 }
 
 // EnrollPairingReceiver registers the approved receiving Session with the cloud.
-func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *stream_packet.Session, enrollment *pairing.Enrollment, sourceKey crypto.PrivKey, sourcePeer, receivingPeer peer.ID) error {
-	// Resolve the receiving peer from the validated enrollment identity.
+func (a *ProviderAccount) EnrollPairingReceiver(
+	ctx context.Context,
+	stream *stream_packet.Session,
+	enrollment *pairing.Enrollment,
+	sourceKey crypto.PrivKey,
+	sourcePeer, receivingPeer peer.ID,
+) error {
+	// Validate the enrollment identity and resolve the receiving peer.
 	offer, identity := enrollment.Offer, enrollment.Identity
 	if err := pairing.ValidateIdentity(offer, identity, sourcePeer, receivingPeer); err != nil {
 		return err
@@ -169,17 +193,30 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 // reservePairingSession atomically persists a resumable reference and encrypted
 // credential. Registered keys absent from the offered membership are replaced.
 // PIN-protected Sessions are left untouched and a fresh receiver is reserved.
-func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pairing.AccountOffer, entries []*session.SessionListEntry, storagePriv crypto.PrivKey) (*session.SessionRef, crypto.PrivKey, error) {
-	// Open the account's Session store and derive the key that seals it.
+func (a *ProviderAccount) reservePairingSession(
+	ctx context.Context,
+	offer *pairing.AccountOffer,
+	entries []*session.SessionListEntry,
+	storagePriv crypto.PrivKey,
+) (*session.SessionRef, crypto.PrivKey, error) {
+	// Open the account's Session store.
 	handle, _, release, err := volume.ExBuildObjectStoreAPI(ctx, a.p.b, false, SessionObjectStoreID(a.accountID), a.vol.GetID(), nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer release.Release()
 	store := handle.GetObjectStore()
+
+	// Derive the key that seals the stored key.
 	storageKey, err := session_lock.DeriveStorageKey(storagePriv)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	// Index the offered active session peer IDs once for the candidate scan.
+	activePeers := make(map[string]struct{}, len(offer.GetActiveSessionPeerIds()))
+	for _, activePeerID := range offer.GetActiveSessionPeerIds() {
+		activePeers[activePeerID] = struct{}{}
 	}
 
 	// Choose and persist the receiving Session in one transaction.
@@ -218,7 +255,7 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 			if err != nil {
 				return err
 			}
-			if registered && !slices.Contains(offer.GetActiveSessionPeerIds(), string(marker)) {
+			if _, listed := activePeers[string(marker)]; registered && !listed {
 				continue
 			}
 
@@ -279,6 +316,7 @@ func (a *ProviderAccount) reservePairingSession(ctx context.Context, offer *pair
 // registerPairedSession verifies the receiving key through the configured
 // provider before making its approved reference visible in the Session list.
 func (a *ProviderAccount) registerPairedSession(ctx context.Context, ref *session.SessionRef, key crypto.PrivKey) error {
+	// Verify through the configured provider that the key enrolled this account.
 	peerID, err := peer.IDFromPrivateKey(key)
 	if err != nil {
 		return err
@@ -291,6 +329,8 @@ func (a *ProviderAccount) registerPairedSession(ctx context.Context, ref *sessio
 	if info.GetAccountId() != a.accountID {
 		return errors.New("receiving Session was enrolled into another cloud account")
 	}
+
+	// Return early when the session is already registered.
 	controller, releaseController, err := session.ExLookupSessionController(ctx, a.p.b, "", false, nil)
 	if err != nil {
 		return err
@@ -305,6 +345,8 @@ func (a *ProviderAccount) registerPairedSession(ctx context.Context, ref *sessio
 			return nil
 		}
 	}
+
+	// Seed the handoff session and register it in the list.
 	if err := a.p.seedHandoffSession(ctx, a, ref, key); err != nil {
 		return err
 	}
@@ -313,6 +355,9 @@ func (a *ProviderAccount) registerPairedSession(ctx context.Context, ref *sessio
 		return err
 	}
 	defer releaseSession()
-	_, err = controller.RegisterSession(ctx, ref, &session.SessionMetadata{DisplayName: info.GetEntityId(), ProviderDisplayName: "Cloud", ProviderId: a.GetProviderID(), ProviderAccountId: a.accountID, CreatedAt: time.Now().UnixMilli()})
+	_, err = controller.RegisterSession(ctx, ref, &session.SessionMetadata{
+		DisplayName: info.GetEntityId(), ProviderDisplayName: "Cloud",
+		ProviderId: a.GetProviderID(), ProviderAccountId: a.accountID, CreatedAt: time.Now().UnixMilli(),
+	})
 	return err
 }

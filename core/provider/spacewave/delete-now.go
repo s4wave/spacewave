@@ -15,28 +15,9 @@ type RequestDeleteNowEmailResult struct {
 	Email string
 }
 
-// ConfirmDeleteNowCodeResult is the parsed response from delete-now confirmation.
-type ConfirmDeleteNowCodeResult struct {
-	// DeleteAt is when the pending-delete countdown ends.
-	DeleteAt uint64
-	// InvoiceTotal is Stripe's final invoice total in cents.
-	InvoiceTotal int64
-	// InvoiceAmountDue is the final invoice amount due in cents.
-	InvoiceAmountDue int64
-	// InvoiceCurrency is the final invoice currency code.
-	InvoiceCurrency string
-	// InvoiceStatus is the final invoice status.
-	InvoiceStatus string
-	// ChargeAttempted reports whether Stripe attempted an immediate charge.
-	ChargeAttempted bool
-	// RefundAmount is the immediate refund amount in cents.
-	RefundAmount int64
-	// RefundCurrency is the refund currency code.
-	RefundCurrency string
-}
-
 // RequestDeleteNowEmail sends a delete-now confirmation email with a code and link.
 func (c *SessionClient) RequestDeleteNowEmail(ctx context.Context) (*RequestDeleteNowEmailResult, error) {
+	// Marshal the request.
 	body, err := (&api.RequestDeleteNowEmailRequest{}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal delete-now request")
@@ -57,6 +38,7 @@ func (c *SessionClient) RequestDeleteNowEmail(ctx context.Context) (*RequestDele
 
 // ConfirmDeleteNowCode finalizes delete-now using the 6-digit email code.
 func (c *SessionClient) ConfirmDeleteNowCode(ctx context.Context, code string) (*ConfirmDeleteNowCodeResult, error) {
+	// Marshal the request.
 	body, err := (&api.DeleteNowVerifyCodeRequest{Code: code}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal delete-now verify request")
@@ -86,6 +68,7 @@ func (c *SessionClient) ConfirmDeleteNowCode(ctx context.Context, code string) (
 
 // UndoDeleteNow cancels a pending delete-now countdown.
 func (c *SessionClient) UndoDeleteNow(ctx context.Context) error {
+	// Marshal the request.
 	body, err := (&api.UndoDeleteRequest{}).MarshalVT()
 	if err != nil {
 		return errors.Wrap(err, "marshal undo-delete request")

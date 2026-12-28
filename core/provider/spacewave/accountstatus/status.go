@@ -35,6 +35,7 @@ func IsReadOnly(state *api.AccountStateResponse) bool {
 // permit owner-side cloud mutations and owner-only reads. Unknown cached state
 // does not block. Only known non-write-allowed snapshots short-circuit.
 func CloudMutationAllowed(state *api.AccountStateResponse) bool {
+	// Allow an unknown state, and refuse a deleted or read-only one.
 	if state == nil {
 		return true
 	}
@@ -51,6 +52,7 @@ func CloudMutationAllowed(state *api.AccountStateResponse) bool {
 // CloudSelfEnrollmentAllowed returns true when the account may repair local
 // same-entity session enrollment for read-only export.
 func CloudSelfEnrollmentAllowed(state *api.AccountStateResponse) bool {
+	// Allow an unknown state, and refuse the deleted and suspended ones.
 	if state == nil {
 		return true
 	}

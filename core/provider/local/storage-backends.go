@@ -85,9 +85,6 @@ func (a *ProviderAccount) MoveStorage(
 	})
 }
 
-// _ asserts ProviderAccount satisfies provider_storage.BackendProvider.
-var _ provider_storage.BackendProvider = (*ProviderAccount)(nil)
-
 // commitAccountSettingsOps commits each op to the account settings in order.
 func (a *ProviderAccount) commitAccountSettingsOps(ctx context.Context, ops ...*account_settings.AccountSettingsOp) error {
 	// Mount the account settings shared object and release it when the commit returns.
@@ -202,3 +199,6 @@ func watchHandleUploadStatus(ctx context.Context, bs *BlockStore, fn func(Upload
 		}
 	}
 }
+
+// _ asserts ProviderAccount satisfies provider_storage.BackendProvider.
+var _ provider_storage.BackendProvider = (*ProviderAccount)(nil)

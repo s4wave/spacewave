@@ -22,13 +22,16 @@ func (a *ProviderAccount) reportClientError(
 	resourceID string,
 	detail string,
 ) {
+	// Ignore a report without an error code and component.
 	if errorCode == "" || component == "" {
 		return
 	}
 
+	// Give the report a short window to send.
 	reportCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 
+	// Resolve the session client to post with.
 	cli, _, _, err := a.getReadySessionClient(reportCtx)
 	if err != nil {
 		a.le.WithError(err).

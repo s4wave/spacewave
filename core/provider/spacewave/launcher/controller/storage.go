@@ -71,12 +71,14 @@ func (c *Controller) parseDistConf(distConfDat []byte) (*spacewave_launcher.Dist
 // returns empty if not found.
 // note: returns a packed signed message.
 func (c *Controller) loadDistConf(ctx context.Context) ([]byte, error) {
+	// Open the object store the config is stored in.
 	store, ref, err := c.openObjectStore(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer ref.Release()
 
+	// Read the config bytes in a transaction.
 	var data []byte
 	objs := store.GetObjectStore()
 	err = kvtx.RunTransaction(ctx, false,
@@ -95,6 +97,7 @@ func (c *Controller) loadDistConf(ctx context.Context) ([]byte, error) {
 // loadLocalDistConf loads a package-shipped dist config next to the daemon
 // executable.
 func (c *Controller) loadLocalDistConf() ([]byte, string, error) {
+	// Skip a JS build, and otherwise resolve the host executable.
 	if runtime.GOOS == "js" {
 		return nil, "", nil
 	}
@@ -112,12 +115,14 @@ func (c *Controller) loadLocalDistConf() ([]byte, string, error) {
 // storeDistConf stores an updated dist conf to the store.
 // note: accepts a packed signed message.
 func (c *Controller) storeDistConf(ctx context.Context, data []byte) error {
+	// Open the object store the config is stored in.
 	store, ref, err := c.openObjectStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer ref.Release()
 
+	// Write the config bytes in a transaction.
 	objs := store.GetObjectStore()
 	return kvtx.RunTransaction(ctx, true,
 		func(ctx context.Context) (kvtx.Tx, error) {

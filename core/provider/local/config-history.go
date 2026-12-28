@@ -197,7 +197,12 @@ func readSOConfigEntry(ctx context.Context, tx kvtx.Tx, id string, hash []byte) 
 }
 
 // ReadSharedObjectConfigHistory returns accepted lineage from the local trust checkpoint.
-func (s *SharedObject) ReadSharedObjectConfigHistory(ctx context.Context, target *sobject.SharedObjectConfig) (*sobject.SharedObjectConfig, []*sobject.SOConfigChange, error) {
+func (s *SharedObject) ReadSharedObjectConfigHistory(
+	ctx context.Context,
+	target *sobject.SharedObjectConfig) (*sobject.SharedObjectConfig,
+	[]*sobject.SOConfigChange,
+	error,
+) {
 	// Open a read transaction on the object store.
 	read, err := s.objStore.NewTransaction(ctx, false)
 	if err != nil {

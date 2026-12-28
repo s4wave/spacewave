@@ -9,6 +9,7 @@ import (
 // ResolveEndpoints returns configured endpoints when present, otherwise default
 // endpoints.
 func ResolveEndpoints(disable bool, configURLs []string, defaultURLs []string) ([]string, error) {
+	// Deduplicate the configured endpoints before choosing.
 	configURLs, err := dedupURLs(configURLs, "endpoint")
 	if err != nil {
 		return nil, err

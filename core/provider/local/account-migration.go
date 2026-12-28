@@ -19,7 +19,13 @@ import (
 )
 
 // MergePairingAccount moves the approved source through the destination provider.
-func (a *ProviderAccount) MergePairingAccount(ctx context.Context, mounted session.Session, destination provider.ProviderAccount, ref *session.SessionRef) (func(context.Context) (*session.SessionRef, error), error) {
+func (a *ProviderAccount) MergePairingAccount(
+	ctx context.Context,
+	mounted session.Session,
+	destination provider.ProviderAccount,
+	ref *session.SessionRef) (func(context.Context) (*session.SessionRef, error),
+	error,
+) {
 	return provider_migration.Merge(ctx, a, mounted, destination, ref)
 }
 
@@ -173,7 +179,9 @@ func (a *ProviderAccount) AcceptMigrationSessions(ctx context.Context, transitio
 	}
 
 	// Commit the accepted migration into the account settings.
-	return a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{Op: &account_settings.AccountSettingsOp_AcceptAccountMigration{AcceptAccountMigration: transition}})
+	return a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_AcceptAccountMigration{AcceptAccountMigration: transition},
+	})
 }
 
 // CommitAccountTransition publishes the signed redirect while retaining source data.
@@ -185,7 +193,9 @@ func (a *ProviderAccount) CommitAccountTransition(ctx context.Context, transitio
 	if !transition.GetSource().EqualVT(ref.GetProviderResourceRef()) {
 		return errors.New("account transition belongs to another source")
 	}
-	return a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{Op: &account_settings.AccountSettingsOp_CommitAccountTransition{CommitAccountTransition: transition}})
+	return a.commitMigrationSettings(ctx, &account_settings.AccountSettingsOp{
+		Op: &account_settings.AccountSettingsOp_CommitAccountTransition{CommitAccountTransition: transition},
+	})
 }
 
 func (a *ProviderAccount) commitMigrationSettings(ctx context.Context, op *account_settings.AccountSettingsOp) error {
@@ -227,7 +237,13 @@ func (a *ProviderAccount) validateMigrationDestination(ctx context.Context, tran
 
 // ImportMigrationObject copies the accepted data before publishing its verified
 // checkpoint. Source blocks and grants remain available after failure or retry.
-func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source provider_migration.Account, object sobject.SharedObject, entry *sobject.SharedObjectListEntry, state *sobject.SOState) error {
+func (a *ProviderAccount) ImportMigrationObject(
+	ctx context.Context,
+	source provider_migration.Account,
+	object sobject.SharedObject,
+	entry *sobject.SharedObjectListEntry,
+	state *sobject.SOState,
+) error {
 	// Create the destination block store for the migrated object.
 	id := entry.GetRef().GetProviderResourceRef().GetId()
 	blockID := SobjectBlockStoreID(id)

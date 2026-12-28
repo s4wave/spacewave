@@ -9,6 +9,7 @@ import (
 
 // VerifyEmailCode verifies a 6-digit code for in-app email verification.
 func (c *SessionClient) VerifyEmailCode(ctx context.Context, email, code string) error {
+	// Marshal the request.
 	body, err := (&api.EmailVerifyCodeRequest{Email: email, Code: code}).MarshalVT()
 	if err != nil {
 		return errors.Wrap(err, "marshal verify-code request")
@@ -32,6 +33,7 @@ type AddEmailResult struct {
 
 // AddEmail adds an email address to the account and sends verification.
 func (c *SessionClient) AddEmail(ctx context.Context, email string) (*AddEmailResult, error) {
+	// Marshal the request.
 	body, err := (&api.AddEmailRequest{Email: email}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal add email request")
@@ -51,6 +53,7 @@ func (c *SessionClient) AddEmail(ctx context.Context, email string) (*AddEmailRe
 
 // RemoveEmail removes an email address from the account.
 func (c *SessionClient) RemoveEmail(ctx context.Context, email string) error {
+	// Marshal the request.
 	body, err := (&api.RemoveEmailRequest{Email: email}).MarshalVT()
 	if err != nil {
 		return errors.Wrap(err, "marshal remove email request")
@@ -66,14 +69,9 @@ func (c *SessionClient) RemoveEmail(ctx context.Context, email string) error {
 	return nil
 }
 
-// SetPrimaryEmailResult is the parsed response from a set-primary-email call.
-type SetPrimaryEmailResult struct {
-	// Primary is the email that is now primary after the call.
-	Primary string
-}
-
 // SetPrimaryEmail promotes an existing verified email to primary.
 func (c *SessionClient) SetPrimaryEmail(ctx context.Context, email string) (*SetPrimaryEmailResult, error) {
+	// Marshal the request.
 	body, err := (&api.SetPrimaryEmailRequest{Email: email}).MarshalVT()
 	if err != nil {
 		return nil, errors.Wrap(err, "marshal set primary email request")

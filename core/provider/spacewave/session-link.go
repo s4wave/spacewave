@@ -17,6 +17,7 @@ func linkedLocalKey(sessionID string) []byte {
 
 // GetLinkedLocalSession reads the linked-local session index from the ObjectStore.
 func (a *ProviderAccount) GetLinkedLocalSession(ctx context.Context, sessionID string) (bool, uint32, error) {
+	// Mount the account's session object store.
 	volID := a.vol.GetID()
 	objectStoreID := SessionObjectStoreID(a.accountID)
 	objStoreHandle, _, diRef, err := volume.ExBuildObjectStoreAPI(ctx, a.p.b, false, objectStoreID, volID, nil)
@@ -25,6 +26,7 @@ func (a *ProviderAccount) GetLinkedLocalSession(ctx context.Context, sessionID s
 	}
 	defer diRef.Release()
 
+	// Read the linked-local index in a transaction.
 	var idx uint32
 	var found bool
 	objStore := objStoreHandle.GetObjectStore()
@@ -33,6 +35,7 @@ func (a *ProviderAccount) GetLinkedLocalSession(ctx context.Context, sessionID s
 			return objStore.NewTransaction(ctx, false)
 		},
 		func(ctx context.Context, tx kvtx.Tx) error {
+			// Read the linked-local index when it is stored.
 			data, attemptFound, err := tx.Get(ctx, linkedLocalKey(sessionID))
 			if err != nil {
 				return errors.Wrap(err, "read linked-local key")

@@ -552,6 +552,9 @@ func (t *Transfer) moveSpace(ctx context.Context, idx int, entry *sobject.Shared
 		return nil, reasonTargetHolds, nil
 	case TargetHoldsNoOrigin:
 		return nil, reasonNoOrigin, nil
+	case TargetHoldsArriving, TargetHoldsWritten:
+		// The checks below decide whether the arriving write or the held
+		// World lets this transfer copy the Space.
 	}
 	if tgt.Holds == TargetHoldsWritten && bytes.Equal(tgt.Head, head) {
 		le.Debug("target holds the space at the source's head, skipping")
