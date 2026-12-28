@@ -240,6 +240,43 @@ func TestRepinStandingRunRunsNewGraph(t *testing.T) {
 	}
 }
 
+// TestResumeStandingRunAppliesEdit checks that Resume, the control the CLI and
+// the editor offer, moves a running standing run onto an edited graph, so the
+// next event reaches a Step the edit added and earlier events stay delivered.
+func TestResumeStandingRunAppliesEdit(t *testing.T) {
+	// Start the standing run of a graph whose source feeds a, and cross one event.
+	e := newEnv(t)
+	e.createGraph(map[string]*s4wave_flowgraph.FlowgraphNode{
+		sourceID: sourceNode(),
+		"a":      e.step([]string{"in"}, [2]string{"done", "none"}, true, nil),
+	}, map[string]*s4wave_flowgraph.FlowgraphConnection{"src-a": connect(sourceID, "events", "a", "in")})
+	e.createEventObject()
+	key := e.standingRun()
+	e.startWorker()
+	_, ref, err := flowgraph_run.StartControllerWithConfig(e.ctx, e.tb.Bus, flowgraph_run.NewConfig(e.tb.EngineID, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ref.Release)
+	e.deliverStanding("", "c1", event("e1", ""))
+	e.waitFor("first event", func() bool { return e.readStanding().GetVisits()["a"].GetCount() == 1 })
+
+	// Add b after a and resume the run, which is not paused.
+	edited := e.editGraph(&s4wave_flowgraph.UpdateFlowgraphRequest{
+		SetNodes:       map[string]*s4wave_flowgraph.FlowgraphNode{"b": e.step([]string{"in"}, [2]string{"done", "none"}, true, nil)},
+		SetConnections: map[string]*s4wave_flowgraph.FlowgraphConnection{"a-b": connect("a", "done", "b", "in")},
+	})
+	e.exec(func(ctx context.Context, tx world.WorldState) error { return flowgraph_run.ResumeRun(ctx, tx, key) })
+	run := e.readStanding()
+	if run.GetFlowgraphRevision() != edited || string(run.GetCursor()[sourceID]) != "c1" {
+		t.Fatalf("resumed run at rev %d with cursor %q, want rev %d and c1", run.GetFlowgraphRevision(), run.GetCursor()[sourceID], edited)
+	}
+
+	// The next event crosses both Steps.
+	e.deliverStanding("c1", "c2", event("e2", ""))
+	e.waitFor("the added Step", func() bool { return e.readStanding().GetVisits()["b"].GetCount() == 1 })
+}
+
 // TestRepinStandingRunInFlightActivations repins while the run holds
 // unfinished activations, one of a Step the new graph removes and one of a
 // Step that stays, and checks that the removed one never routes, the kept one

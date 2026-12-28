@@ -188,9 +188,16 @@ func StartRun(
 // ResumeRun continues a paused run on the Flowgraph's current revision: the
 // pinned one when the owner has not edited the graph, or the newer one. The
 // Step the run paused at gets fresh bound counters, and arrivals the current
-// graph no longer accepts are dropped. Call it in a write transaction.
+// graph no longer accepts are dropped. A standing run never ends, so resuming
+// one first moves it onto the current graph as RepinStandingRun does, whether
+// or not it is paused. Call it in a write transaction.
 func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
-	// Read the run. Only a paused run resumes.
+	// Move a standing run onto the edited graph.
+	if err := followGraph(ctx, ws, runKey); err != nil {
+		return err
+	}
+
+	// Read the run. Only a paused run, or a paused branch, has more to resume.
 	obj, run, _, err := readRun(ctx, ws, runKey)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
@@ -235,6 +242,19 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		next.SetGraph(cursor, graph, snapshot.GetRevision())
 		return nil
 	})
+	return err
+}
+
+// followGraph moves runKey onto its Flowgraph's current revision when it is a
+// standing run, and leaves any other run as it is.
+func followGraph(ctx context.Context, ws world.WorldState, runKey string) error {
+	// Leave a run that ends on the graph it started with.
+	obj, run, _, err := readRun(ctx, ws, runKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil || !run.GetStanding() {
+		return err
+	}
+	_, err = RepinStandingRun(ctx, ws, run.GetFlowgraphKey())
 	return err
 }
 
