@@ -8,6 +8,7 @@ import (
 
 // ContextDialer dials host sockets with a caller-owned context.
 type ContextDialer interface {
+	// DialContext opens a host connection to address in network.
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 

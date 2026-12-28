@@ -52,7 +52,8 @@ func buildSharedModule(imports *wasmExternImports, opts HostRuntimeOptions) ([]b
 	}
 
 	// Export the shared v86 memory and table under their imported names.
-	exportSection := appendExternExports(appendU32(nil, uint32(len(imports.Memories)+len(imports.Tables))), imports) //nolint:gosec // wasm export counts are in-memory module slice lengths.
+	// The export count is an in-memory module slice length.
+	exportSection := appendExternExports(appendU32(nil, uint32(len(imports.Memories)+len(imports.Tables))), imports) //nolint:gosec
 	sections = append(sections, wasmSection(7, exportSection))
 
 	return wasmModule(sections...), nil

@@ -38,7 +38,7 @@ func NewConfig(engineID, objectKey string, peerID peer.ID, inpWorld *forge_targe
 }
 
 // Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation of whether the values look correct.
 func (c *Config) Validate() error {
 	// Require a World engine before resolving the Execution object.
 	if len(c.GetEngineId()) == 0 {

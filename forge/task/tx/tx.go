@@ -139,6 +139,7 @@ func (t *Tx) ApplyWorldOp(
 // the World's own bucket is peer-local, so whoever builds the transaction clears
 // it (forge_value.Value.WithoutBucketID).
 func (t *Tx) GetPayloadRefs() []*block.BlockRef {
+	// Collect the payload references of every value set the Task block holds.
 	var refs []*block.BlockRef
 	refs = appendValueSetPayloadRefs(refs, t.GetTxUpdateInputs().GetValueSet())
 	refs = appendValueSetPayloadRefs(refs, t.GetTxRetry().GetNextInputs())

@@ -4,8 +4,10 @@ import "strconv"
 
 // ClaimHeldError reports that another controller owns the live execution claim.
 type ClaimHeldError struct {
+	// ClaimID identifies the claim that holds the execution.
 	ClaimID string
-	Epoch   uint64
+	// Epoch is the claim epoch the holder recorded.
+	Epoch uint64
 }
 
 // Error identifies the claim holding the execution and its epoch.

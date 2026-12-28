@@ -49,6 +49,7 @@ func splitExecTimestamp(ts *timestamppb.Timestamp) (int64, int32) {
 	return ts.Seconds, ts.Nanos
 }
 
+// String returns the execution object key the snapshot names.
 func (k execWatcherKey) String() string {
 	return k.objectKey
 }

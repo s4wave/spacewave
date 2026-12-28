@@ -13,10 +13,14 @@ import (
 
 // ImportReport records the host surface required by the v86 wasm artifact.
 type ImportReport struct {
+	// Functions lists the imported function names as module.name.
 	Functions []string
-	Memories  []string
-	Tables    []string
-	Exports   []string
+	// Memories lists the imported memory names as module.name.
+	Memories []string
+	// Tables lists the imported table names as module.name.
+	Tables []string
+	// Exports lists the exported names of the module.
+	Exports []string
 }
 
 // CompileImportReport compiles a wasm artifact and reports the host surface.
@@ -99,14 +103,19 @@ func valueTypes(types []api.ValueType) string {
 // wasmExternImports collects the memory and table externs the v86 module
 // imports.
 type wasmExternImports struct {
+	// Memories lists the imported linear memories.
 	Memories []wasmMemoryImport
-	Tables   []wasmTableImport
+	// Tables lists the imported tables.
+	Tables []wasmTableImport
 }
 
 // wasmMemoryImport describes one imported linear memory.
 type wasmMemoryImport struct {
+	// Module is the importing module name.
 	Module string
-	Name   string
+	// Name is the memory name within the module.
+	Name string
+	// Limits holds the min and optional max page counts.
 	Limits wasmLimits
 }
 
@@ -117,8 +126,11 @@ func (i wasmMemoryImport) String() string {
 
 // wasmTableImport describes one imported table.
 type wasmTableImport struct {
+	// Module is the importing module name.
 	Module string
-	Name   string
+	// Name is the table name within the module.
+	Name string
+	// Limits holds the min and optional max element counts.
 	Limits wasmLimits
 }
 
@@ -130,7 +142,9 @@ func (i wasmTableImport) String() string {
 // wasmLimits holds the min and optional max size of an imported memory or
 // table.
 type wasmLimits struct {
+	// Min is the smallest allowed size.
 	Min uint32
+	// Max is the largest allowed size, or nil when unbounded.
 	Max *uint32
 }
 

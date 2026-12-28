@@ -117,7 +117,8 @@ func (h *HostRuntime) loadLinuxKernel(ctx context.Context, kernel []byte, initrd
 			return errors.Wrap(err, "write initrd")
 		}
 		binary.LittleEndian.PutUint32(bzimage[linuxBootHdrRamdiskImage:], initrdAddress)
-		binary.LittleEndian.PutUint32(bzimage[linuxBootHdrRamdiskSize:], uint32(len(initrd))) //nolint:gosec // the preceding MaxUint32 check protects the boot protocol field.
+		// The preceding MaxUint32 check protects the boot protocol field.
+		binary.LittleEndian.PutUint32(bzimage[linuxBootHdrRamdiskSize:], uint32(len(initrd))) //nolint:gosec
 	}
 
 	// Install the real-mode setup and protected-mode kernel in their guest regions.

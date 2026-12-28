@@ -4,7 +4,9 @@ import "strconv"
 
 // StaleClaimEpochError reports a write carrying a non-authoritative claim epoch.
 type StaleClaimEpochError struct {
-	ClaimEpoch   uint64
+	// ClaimEpoch is the epoch the rejected write carried.
+	ClaimEpoch uint64
+	// CurrentEpoch is the epoch the durable claim holds now.
 	CurrentEpoch uint64
 }
 

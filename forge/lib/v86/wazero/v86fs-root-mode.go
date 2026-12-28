@@ -18,8 +18,10 @@ const (
 
 // RootMode describes the backing store used for the guest root overlay.
 type RootMode struct {
+	// Mode names the backing store, one of readonly, ram, disk, volume or daemon.
 	Mode string
-	Arg  string
+	// Arg holds the store path or Space name the mode needs.
+	Arg string
 }
 
 // ParseRootMode parses a guest root backing mode string.

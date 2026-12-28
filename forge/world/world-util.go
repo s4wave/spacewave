@@ -17,8 +17,8 @@ import (
 
 const keypairObjectGraphPathLimit uint32 = 1_000_000
 
-// The world is used for managing objects, i.e.:
-// Cluster, Job, Target, Task, Pass, Execution
+// ForgeObjectTypeIDs names the World types the Forge manages: the cluster,
+// job, task, pass, execution and worker objects.
 var ForgeObjectTypeIDs = []string{
 	forge_cluster.ClusterTypeID,
 	forge_job.JobTypeID,
@@ -53,9 +53,14 @@ func ListKeypairObjects(ctx context.Context, w world.WorldState, keypairKeys ...
 	// Keep linked objects whose types belong to Forge.
 	var result []string
 	for _, md := range metadata {
-		if slices.Contains(ForgeObjectTypeIDs, md.TypeID) {
+		if isForgeObjectType(md.TypeID) {
 			result = append(result, md.ObjectKey)
 		}
 	}
 	return result, nil
+}
+
+// isForgeObjectType reports whether typeID names one of the Forge's World types.
+func isForgeObjectType(typeID string) bool {
+	return slices.Contains(ForgeObjectTypeIDs, typeID)
 }

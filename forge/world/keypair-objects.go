@@ -152,7 +152,7 @@ func (k *KeypairObjects) patch(ctx context.Context, w world.WorldState, changes 
 	}
 	forge := make(map[string]struct{}, len(metadata))
 	for _, md := range metadata {
-		if slices.Contains(ForgeObjectTypeIDs, md.TypeID) {
+		if isForgeObjectType(md.TypeID) {
 			forge[md.ObjectKey] = struct{}{}
 		}
 	}

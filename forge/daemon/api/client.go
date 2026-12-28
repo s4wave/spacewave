@@ -31,6 +31,7 @@ func NewForgeDaemonClient(cc srpc.Client) ForgeDaemonClient {
 	}
 }
 
+// SRPCClient returns the underlying starpc client.
 func (c *forgeClient) SRPCClient() srpc.Client { return c.cc }
 
 // _ is a type assertion

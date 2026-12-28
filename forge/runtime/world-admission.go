@@ -582,6 +582,9 @@ func (a *WorldRuntimeAdmission) ScanOwnedCapacity(
 ) ([]OwnedWorkerCapacity, error) {
 	var out []OwnedWorkerCapacity
 	err := a.withTx(ctx, false, func(ctx context.Context, ws world.WorldState) error {
+		// Start each attempt empty, so a replayed callback returns the rows of
+		// this attempt only.
+		out = nil
 		keys, err := listWorkerCapacityKeys(ctx, ws)
 		if err != nil {
 			return err

@@ -22,10 +22,7 @@ func WaitExecutionsCanceled(ctx context.Context, b bus.Bus, engineID, workerKey 
 	for {
 		// Take the change channel before reading the directives it covers.
 		changed := b.GetDirectivesWaitCh()
-		if !slices.ContainsFunc(b.GetDirectives(), func(di directive.Instance) bool {
-			conf, ok := loadedConfig(di.GetDirective()).(*exec_controller.Config)
-			return ok && conf.GetEngineId() == engineID && conf.GetWorkerObjectKey() == workerKey
-		}) {
+		if !hasExecutionDirective(b.GetDirectives(), engineID, workerKey) {
 			return nil
 		}
 
@@ -36,6 +33,15 @@ func WaitExecutionsCanceled(ctx context.Context, b bus.Bus, engineID, workerKey 
 		case <-changed:
 		}
 	}
+}
+
+// hasExecutionDirective reports whether dirs asks for an Execution controller
+// of workerKey in the World engineID.
+func hasExecutionDirective(dirs []directive.Instance, engineID, workerKey string) bool {
+	return slices.ContainsFunc(dirs, func(di directive.Instance) bool {
+		conf, ok := loadedConfig(di.GetDirective()).(*exec_controller.Config)
+		return ok && conf.GetEngineId() == engineID && conf.GetWorkerObjectKey() == workerKey
+	})
 }
 
 // loadedConfig returns the config of the controller that dir asks for, or nil.

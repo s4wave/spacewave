@@ -22,7 +22,7 @@ func NewConfig(engineID, objectKey string, peerID peer.ID, assignSelf bool) *Con
 }
 
 // Validate validates the configuration.
-// This is a cursory validation to see if the values "look correct."
+// This is a cursory validation of whether the values look correct.
 func (c *Config) Validate() error {
 	// Validate the controller peer identity before watching its World object.
 	if len(c.GetPeerId()) == 0 {

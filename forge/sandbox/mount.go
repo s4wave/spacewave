@@ -2,7 +2,6 @@ package forge_sandbox
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -14,6 +13,9 @@ const maxCacheVolumeName = 64
 // validateMounts checks each mount in order. A kind this version does not know
 // is refused, since a backend would otherwise bind its source as a host path.
 func validateMounts(mounts []*Mount) error {
+	// Index the cleaned targets of the earlier cursor mounts, so a later mount
+	// of one target finds it without rescanning the earlier mounts.
+	mountedCursorTargets := make(map[string]struct{}, len(mounts))
 	for i, m := range mounts {
 		// Require a known kind and an absolute target.
 		if _, known := MountKind_name[int32(m.GetKind())]; !known {
@@ -39,10 +41,12 @@ func validateMounts(mounts []*Mount) error {
 
 		// Refuse a second mount of one target with a cursor, since a backend
 		// finds a mount's cursor by its target.
-		if m.hasCursor() && slices.ContainsFunc(mounts[:i], func(other *Mount) bool {
-			return other.hasCursor() && path.Clean(other.GetTarget()) == path.Clean(m.GetTarget())
-		}) {
-			return errors.Errorf("sandbox: target %q is already mounted", m.GetTarget())
+		if m.hasCursor() {
+			target := path.Clean(m.GetTarget())
+			if _, dup := mountedCursorTargets[target]; dup {
+				return errors.Errorf("sandbox: target %q is already mounted", m.GetTarget())
+			}
+			mountedCursorTargets[target] = struct{}{}
 		}
 	}
 	return validateGitMounts(mounts)

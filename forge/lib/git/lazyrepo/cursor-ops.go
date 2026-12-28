@@ -17,26 +17,32 @@ type FSCursorOps struct {
 	base   unixfs.FSCursorOps
 }
 
+// CheckReleased reports whether the cursor or its read-mode ops are released.
 func (o *FSCursorOps) CheckReleased() bool {
 	return o == nil || o.cursor.CheckReleased() || o.base.CheckReleased()
 }
 
+// GetName returns the name of the cursor's own dirent.
 func (o *FSCursorOps) GetName() string {
 	return o.base.GetName()
 }
 
+// GetIsDirectory reports whether the cursor's dirent is a directory.
 func (o *FSCursorOps) GetIsDirectory() bool {
 	return o.base.GetIsDirectory()
 }
 
+// GetIsFile reports whether the cursor's dirent is a file.
 func (o *FSCursorOps) GetIsFile() bool {
 	return o.base.GetIsFile()
 }
 
+// GetIsSymlink reports whether the cursor's dirent is a symbolic link.
 func (o *FSCursorOps) GetIsSymlink() bool {
 	return o.base.GetIsSymlink()
 }
 
+// GetPermissions returns the permission bits of the cursor's dirent.
 func (o *FSCursorOps) GetPermissions(ctx context.Context) (fs.FileMode, error) {
 	var out fs.FileMode
 	err := o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
@@ -47,12 +53,14 @@ func (o *FSCursorOps) GetPermissions(ctx context.Context) (fs.FileMode, error) {
 	return out, err
 }
 
+// SetPermissions updates the permission bits of the cursor's dirent.
 func (o *FSCursorOps) SetPermissions(ctx context.Context, permissions fs.FileMode, ts time.Time) error {
 	return o.mutateCurrent(ctx, "set-permissions", func(ops unixfs.FSCursorOps) error {
 		return ops.SetPermissions(ctx, permissions, ts)
 	})
 }
 
+// GetSize returns the size of the cursor's dirent in bytes.
 func (o *FSCursorOps) GetSize(ctx context.Context) (uint64, error) {
 	var out uint64
 	err := o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
@@ -63,6 +71,7 @@ func (o *FSCursorOps) GetSize(ctx context.Context) (uint64, error) {
 	return out, err
 }
 
+// GetModTimestamp returns the modification time of the cursor's dirent.
 func (o *FSCursorOps) GetModTimestamp(ctx context.Context) (time.Time, error) {
 	var out time.Time
 	err := o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
@@ -73,12 +82,14 @@ func (o *FSCursorOps) GetModTimestamp(ctx context.Context) (time.Time, error) {
 	return out, err
 }
 
+// SetModTimestamp updates the modification time of the cursor's dirent.
 func (o *FSCursorOps) SetModTimestamp(ctx context.Context, mtime time.Time) error {
 	return o.mutateCurrent(ctx, "set-mod-timestamp", func(ops unixfs.FSCursorOps) error {
 		return ops.SetModTimestamp(ctx, mtime)
 	})
 }
 
+// ReadAt reads from offset into data on the cursor's file.
 func (o *FSCursorOps) ReadAt(ctx context.Context, offset int64, data []byte) (int64, error) {
 	var out int64
 	err := o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
@@ -89,6 +100,7 @@ func (o *FSCursorOps) ReadAt(ctx context.Context, offset int64, data []byte) (in
 	return out, err
 }
 
+// GetOptimalWriteSize returns the write size that suits the cursor's file.
 func (o *FSCursorOps) GetOptimalWriteSize(ctx context.Context) (int64, error) {
 	var out int64
 	err := o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
@@ -99,18 +111,21 @@ func (o *FSCursorOps) GetOptimalWriteSize(ctx context.Context) (int64, error) {
 	return out, err
 }
 
+// WriteAt writes data at offset in the cursor's file.
 func (o *FSCursorOps) WriteAt(ctx context.Context, offset int64, data []byte, ts time.Time) error {
 	return o.mutateCurrent(ctx, "write-at", func(ops unixfs.FSCursorOps) error {
 		return ops.WriteAt(ctx, offset, data, ts)
 	})
 }
 
+// Truncate resizes the cursor's file to nsize bytes.
 func (o *FSCursorOps) Truncate(ctx context.Context, nsize uint64, ts time.Time) error {
 	return o.mutateCurrent(ctx, "truncate", func(ops unixfs.FSCursorOps) error {
 		return ops.Truncate(ctx, nsize, ts)
 	})
 }
 
+// Lookup opens the child dirent named name, allocating a writable root on demand.
 func (o *FSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor, error) {
 	// Require a live cursor and a valid child name for lookup.
 	if o.CheckReleased() {
@@ -134,12 +149,14 @@ func (o *FSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor,
 	return o.cursor.child(name, baseChild), nil
 }
 
+// ReaddirAll passes each child dirent after skip to cb.
 func (o *FSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent unixfs.FSCursorDirent) error) error {
 	return o.readOps(ctx, func(ops unixfs.FSCursorOps) error {
 		return ops.ReaddirAll(ctx, skip, cb)
 	})
 }
 
+// Mknod creates child dirents named names in the cursor's directory.
 func (o *FSCursorOps) Mknod(ctx context.Context, checkExist bool, names []string, nodeType unixfs.FSCursorNodeType, permissions fs.FileMode, ts time.Time) error {
 	if err := validateDirentNames(names); err != nil {
 		return err
@@ -149,6 +166,7 @@ func (o *FSCursorOps) Mknod(ctx context.Context, checkExist bool, names []string
 	})
 }
 
+// Symlink creates a symbolic link named name to target in the cursor's directory.
 func (o *FSCursorOps) Symlink(ctx context.Context, checkExist bool, name string, target []string, targetIsAbsolute bool, ts time.Time) error {
 	if err := validateDirentName(name); err != nil {
 		return err
@@ -158,6 +176,7 @@ func (o *FSCursorOps) Symlink(ctx context.Context, checkExist bool, name string,
 	})
 }
 
+// Readlink returns the target of the symbolic link named name.
 func (o *FSCursorOps) Readlink(ctx context.Context, name string) ([]string, bool, error) {
 	var pathNodes []string
 	var isAbsolute bool
@@ -169,6 +188,7 @@ func (o *FSCursorOps) Readlink(ctx context.Context, name string) ([]string, bool
 	return pathNodes, isAbsolute, err
 }
 
+// CopyTo copies the cursor's dirent into tgtDir as tgtName when the target is a lazy cursor.
 func (o *FSCursorOps) CopyTo(ctx context.Context, tgtDir unixfs.FSCursorOps, tgtName string, ts time.Time) (bool, error) {
 	if err := validateDirentName(tgtName); err != nil {
 		return true, err
@@ -180,6 +200,7 @@ func (o *FSCursorOps) CopyTo(ctx context.Context, tgtDir unixfs.FSCursorOps, tgt
 	return true, o.copyToLazyTarget(ctx, tgt, tgtName, false, ts)
 }
 
+// CopyFrom copies srcCursorOps into the cursor's directory as name when the source is a lazy cursor.
 func (o *FSCursorOps) CopyFrom(ctx context.Context, name string, srcCursorOps unixfs.FSCursorOps, ts time.Time) (bool, error) {
 	if err := validateDirentName(name); err != nil {
 		return true, err
@@ -191,6 +212,7 @@ func (o *FSCursorOps) CopyFrom(ctx context.Context, name string, srcCursorOps un
 	return src.CopyTo(ctx, o, name, ts)
 }
 
+// MoveTo moves the cursor's dirent into tgtCursorOps as tgtName when the target is a lazy cursor.
 func (o *FSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCursorOps, tgtName string, ts time.Time) (bool, error) {
 	// Require a valid destination name for the repository move.
 	if err := validateDirentName(tgtName); err != nil {
@@ -211,6 +233,7 @@ func (o *FSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCursorOp
 	return false, nil
 }
 
+// MoveFrom moves srcCursorOps into the cursor's directory as name when the source is a lazy cursor.
 func (o *FSCursorOps) MoveFrom(ctx context.Context, name string, srcCursorOps unixfs.FSCursorOps, ts time.Time) (bool, error) {
 	// Require a valid destination name for the repository move.
 	if err := validateDirentName(name); err != nil {
@@ -231,6 +254,7 @@ func (o *FSCursorOps) MoveFrom(ctx context.Context, name string, srcCursorOps un
 	return false, nil
 }
 
+// Remove deletes the child dirents named names from the cursor's directory.
 func (o *FSCursorOps) Remove(ctx context.Context, names []string, ts time.Time) error {
 	if err := validateDirentNames(names); err != nil {
 		return err
@@ -240,7 +264,16 @@ func (o *FSCursorOps) Remove(ctx context.Context, names []string, ts time.Time) 
 	})
 }
 
-func (o *FSCursorOps) MknodWithContent(ctx context.Context, name string, nodeType unixfs.FSCursorNodeType, dataLen int64, rdr io.Reader, permissions fs.FileMode, ts time.Time) error {
+// MknodWithContent creates the child dirent named name from the bytes of rdr.
+func (o *FSCursorOps) MknodWithContent(
+	ctx context.Context,
+	name string,
+	nodeType unixfs.FSCursorNodeType,
+	dataLen int64,
+	rdr io.Reader,
+	permissions fs.FileMode,
+	ts time.Time,
+) error {
 	if err := validateDirentName(name); err != nil {
 		return err
 	}
@@ -432,6 +465,7 @@ type fsHandleReader struct {
 	size   uint64
 }
 
+// Read fills data from the handle at the recorded offset, stopping at the source size.
 func (r *fsHandleReader) Read(data []byte) (int, error) {
 	// Stop the file stream at the recorded source size.
 	if r.offset >= int64(r.size) { //nolint:gosec
