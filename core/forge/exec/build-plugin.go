@@ -97,19 +97,44 @@ type buildPluginHandler struct {
 
 // NewBuildPluginHandlerWithBus binds the build to the execution's World capability.
 // The bus supplies the assigned device's network transport for live authoring.
-func NewBuildPluginHandlerWithBus(ctx context.Context, b bus.Bus, le *logrus.Entry, ws world.WorldState, handle forge_target.ExecControllerHandle, inputs forge_target.InputMap, data []byte) (Handler, error) {
+func NewBuildPluginHandlerWithBus(
+	ctx context.Context,
+	b bus.Bus,
+	le *logrus.Entry,
+	ws world.WorldState,
+	handle forge_target.ExecControllerHandle,
+	inputs forge_target.InputMap,
+	data []byte,
+) (Handler, error) {
 	return NewBuildPluginHandlerWithRepositoryCompiler(ctx, b, le, ws, handle, inputs, data, newRepositoryCompiler)
 }
 
 // newRepositoryCompiler constructs the repository target with the entrypoint
 // bundle this build carries.
-func newRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64) (builder.Controller, error) {
+func newRepositoryCompiler(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	source *unixfs.FSHandle,
+	dependencies kvtx.TxOps,
+	plugin *js.Config,
+	maxExpandedSize int64,
+) (builder.Controller, error) {
 	return esbuild.NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize, carried.Modules()[esbuild.EntrypointSpecifier])
 }
 
 // NewBuildPluginHandlerWithRepositoryCompiler binds the handler with an on-demand
 // repository target loader. Construction does not load the compiler or read source.
-func NewBuildPluginHandlerWithRepositoryCompiler(_ context.Context, b bus.Bus, le *logrus.Entry, _ world.WorldState, handle forge_target.ExecControllerHandle, inputs forge_target.InputMap, data []byte, load RepositoryCompilerLoader) (Handler, error) {
+func NewBuildPluginHandlerWithRepositoryCompiler(
+	_ context.Context,
+	b bus.Bus,
+	le *logrus.Entry,
+	_ world.WorldState,
+	handle forge_target.ExecControllerHandle,
+	inputs forge_target.InputMap,
+	data []byte,
+	load RepositoryCompilerLoader,
+) (Handler, error) {
 	// Decode the request and validate its mode-specific fields.
 	conf := &PluginBuildConfig{}
 	if err := conf.UnmarshalJSON(data); err != nil {
@@ -264,7 +289,7 @@ func (h *buildPluginHandler) Execute(ctx context.Context) error {
 // completeBuild retains source and provenance, installs the artifact and reports outputs.
 func (h *buildPluginHandler) completeBuild(ctx context.Context, key string, ref *manifest.ManifestRef, result *builder.BuilderResult) error {
 	// Retain the source with the artifact and install under the submitting Session.
-	resultRef, err := h.retainBuild(ctx, key, ref, result)
+	resultRef, rev, err := h.retainBuild(ctx, key, ref, result)
 	if err != nil {
 		return err
 	}
@@ -273,7 +298,7 @@ func (h *buildPluginHandler) completeBuild(ctx context.Context, key string, ref 
 	return h.handle.SetOutputs(ctx, forge_value.ValueSlice{
 		forge_value.NewValueWithWorldObjectSnapshot("source", h.source),
 		forge_value.NewValueWithWorldObjectSnapshot("manifest", &forge_value.WorldObjectSnapshot{
-			Key: key, RootRef: ref.GetManifestRef(), ObjectType: "bldr/manifest",
+			Key: key, RootRef: ref.GetManifestRef(), Rev: rev, ObjectType: "bldr/manifest",
 		}),
 		forge_value.NewValueWithBucketRef("build-result", resultRef),
 	}, true)
@@ -582,52 +607,64 @@ func (h *buildPluginHandler) prepareSDK(ctx context.Context, sourceRoot, distRoo
 // the submitter asked for it, installs the artifact in the same transaction.
 // Execution cleanup must not remove the only local root of an installed plugin's input.
 // A failure before the commit leaves the installed plugins unchanged.
-func (h *buildPluginHandler) retainBuild(ctx context.Context, key string, ref *manifest.ManifestRef, result *builder.BuilderResult) (*bucket.ObjectRef, error) {
+// It returns the build result's reference and the manifest object's revision.
+// A snapshot without the revision reads as unset, so the output would be lost.
+func (h *buildPluginHandler) retainBuild(ctx context.Context, key string, ref *manifest.ManifestRef, result *builder.BuilderResult) (*bucket.ObjectRef, uint64, error) {
 	// Stage the source copy until the transaction that records it commits:
 	// a large or peer backed source can take longer than the Volume's grace
 	// period to copy.
 	stage, err := h.engine.StageWorldState(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer stage.Release()
 
 	// Use the repository result or read the native project's stored provenance.
 	tx, err := h.engine.NewTransaction(ctx, true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer tx.Discard()
 	if result == nil {
 		result, _, err = resultworld.LookupManifestBuildResult(ctx, tx, key)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if !result.GetManifestRef().EqualVT(ref) {
-		return nil, errors.New("build result does not identify the completed manifest")
+		return nil, 0, errors.New("build result does not identify the completed manifest")
 	}
 
 	// Localize the source and record it in the build result.
 	if err := h.retainSource(ctx, stage, result); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	resultRef, err := resultworld.SetManifestBuildResult(ctx, tx, key, result)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	// Install the immutable artifact under the submitter's authority.
 	if h.installer != "" {
 		_, err = space_world_ops.InstallSpacePlugin(ctx, tx, h.installer, h.manifestID, key, time.Now())
 		if err != nil {
-			return nil, errors.Wrap(err, "install plugin build")
+			return nil, 0, errors.Wrap(err, "install plugin build")
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+
+	// Read the manifest object's revision after the last write that could change
+	// it, so the output names the object this transaction commits.
+	rev, found, err := world.GetObjectRev(ctx, tx, key)
+	if err != nil {
+		return nil, 0, err
 	}
-	return resultRef, nil
+	if !found {
+		return nil, 0, errors.Wrapf(world.ErrObjectNotFound, "built manifest %q", key)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, 0, err
+	}
+	return resultRef, rev, nil
 }
 
 // validatePluginBuildMode checks the fields of an immutable build or, when the
