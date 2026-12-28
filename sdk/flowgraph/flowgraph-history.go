@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
@@ -63,6 +65,113 @@ func ReadFlowgraphChanges(ctx context.Context, ws world.WorldState, key string, 
 	return resp, nil
 }
 
+// RestoreFlowgraphRevision restores the graph at key to the revision recorded
+// at target_seqno in the World changelog by committing a new revision. It
+// leaves earlier history and existing runs untouched, starts no run, and
+// repeats no effects. It returns ErrChangelogDisabled when the World keeps no
+// changelog. Call it in a write transaction.
+func RestoreFlowgraphRevision(
+	ctx context.Context,
+	ws world.WorldState,
+	b bus.Bus,
+	engineID, key string,
+	request *RestoreFlowgraphRevisionRequest,
+) (*RestoreFlowgraphRevisionResponse, error) {
+	// Require a target changelog seqno before reading the changelog.
+	targetSeqno := request.GetTargetSeqno()
+	if targetSeqno == 0 {
+		return nil, errors.New("target_seqno is required")
+	}
+
+	// Replay the World changelog to recover the exact graph body and placements at targetSeqno.
+	var (
+		changelogDisabled bool
+		found             bool
+		missingBody       bool
+		targetBody        *Flowgraph
+		targetPlacements  map[string]*FlowgraphPlacements
+	)
+	err := ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
+		// Refuse restore when the Space keeps no changelog.
+		_, rootBcs := root.BuildTransaction(nil)
+		worldRoot, err := world_block.UnmarshalWorld(ctx, rootBcs)
+		if err != nil {
+			return err
+		}
+		if worldRoot.GetLastChangeDisable() {
+			changelogDisabled = true
+			return nil
+		}
+
+		// Replay every retained changelog entry oldest first, capturing targetSeqno.
+		entries, err := world_block.ReadChangeLogEntriesFromCursor(ctx, rootBcs, world_block.ChangeLogReadOptions{})
+		if err != nil {
+			return err
+		}
+		h := &historyReader{ctx: ctx, root: root, key: key, targetSeqno: targetSeqno}
+		for _, entry := range slices.Backward(entries) {
+			for _, change := range entry.Changes {
+				if err := h.apply(entry.Seqno, change); err != nil {
+					return err
+				}
+			}
+		}
+		h.closeRevision(h.seqno, false)
+		found, missingBody = h.targetFound, h.targetMissingBody
+		targetBody, targetPlacements = h.targetBody, h.targetPlacements
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if changelogDisabled {
+		return nil, ErrChangelogDisabled
+	}
+	if missingBody {
+		return nil, errors.Errorf("flowgraph %q body at changelog seqno %d is no longer retained in the Space changelog", key, targetSeqno)
+	}
+	if !found || targetBody == nil {
+		return nil, errors.Errorf("flowgraph %q has no retained changelog revision at seqno %d", key, targetSeqno)
+	}
+
+	// Diff the current graph against the restored revision and commit it as a new revision.
+	previous, err := ReadFlowgraph(ctx, ws, key)
+	if err != nil {
+		return nil, err
+	}
+	edit := buildRestoreEdit(previous, targetBody, targetPlacements, request.GetExpectedRevision())
+	snapshot, err := UpdateBoundFlowgraph(ctx, ws, b, engineID, key, edit)
+	if err != nil {
+		return nil, err
+	}
+	return &RestoreFlowgraphRevisionResponse{
+		Snapshot:          snapshot,
+		RestoredFromSeqno: targetSeqno,
+	}, nil
+}
+
+// buildRestoreEdit builds the UpdateFlowgraphRequest that transforms previous
+// into targetBody and targetPlacements as a new authored revision.
+func buildRestoreEdit(
+	previous *FlowgraphSnapshot,
+	targetBody *Flowgraph,
+	targetPlacements map[string]*FlowgraphPlacements,
+	expectedRevision uint64,
+) *UpdateFlowgraphRequest {
+	// Diff name, nodes, connections, and placements, clearing any active trial.
+	edit := &UpdateFlowgraphRequest{
+		ExpectedRevision: expectedRevision,
+		ClearTrial:       previous.GetState().GetTrial().GetTrialId() != "",
+	}
+	if name := targetBody.GetName(); name != previous.GetState().GetName() {
+		edit.Name = &name
+	}
+	edit.SetNodes, edit.RemoveNodeIds = diffEntries(previous.GetState().GetNodes(), targetBody.GetNodes())
+	edit.SetConnections, edit.RemoveConnectionIds = diffEntries(previous.GetState().GetConnections(), targetBody.GetConnections())
+	edit.SetPlacements, edit.RemovePlacementNodeIds = diffEntries(previous.GetPlacements(), targetPlacements)
+	return edit
+}
+
 // historyReader replays World changes into one graph's revisions.
 type historyReader struct {
 	ctx context.Context
@@ -82,6 +191,17 @@ type historyReader struct {
 	changes []*FlowgraphChange
 	// complete is set when changes start at the graph's creation.
 	complete bool
+	// targetSeqno optionally selects one changelog seqno whose snapshot to capture.
+	targetSeqno uint64
+	// targetFound reports whether targetSeqno matched a revision with a retained body.
+	targetFound bool
+	// targetMissingBody reports that targetSeqno matched a placement-only revision
+	// whose preceding graph body was already truncated from the changelog.
+	targetMissingBody bool
+	// targetBody holds the cloned graph body at targetSeqno.
+	targetBody *Flowgraph
+	// targetPlacements holds the cloned placement map at targetSeqno.
+	targetPlacements map[string]*FlowgraphPlacements
 }
 
 // apply adds one World change recorded at seqno.
@@ -104,7 +224,7 @@ func (h *historyReader) apply(seqno uint64, change *world_block.WorldChange) err
 	// body.
 	switch change.GetChangeType() {
 	case world_block.WorldChangeType_WorldChange_OBJECT_DELETE:
-		*h = historyReader{ctx: h.ctx, root: h.root, key: h.key}
+		*h = historyReader{ctx: h.ctx, root: h.root, key: h.key, targetSeqno: h.targetSeqno}
 		return nil
 	case world_block.WorldChangeType_WorldChange_OBJECT_INC_REV:
 		h.closeRevision(seqno, false)
@@ -116,6 +236,8 @@ func (h *historyReader) apply(seqno uint64, change *world_block.WorldChange) err
 	if created {
 		h.changes, h.complete, h.edit = nil, true, nil
 		h.body = &Flowgraph{}
+		h.placements = nil
+		h.targetFound, h.targetMissingBody, h.targetBody, h.targetPlacements = false, false, nil, nil
 	}
 	if h.body == nil {
 		body, err := h.readBody(change.GetPrevObjectRef())
@@ -200,7 +322,34 @@ func (h *historyReader) closeRevision(seqno uint64, created bool) {
 		return
 	}
 	h.changes = append(h.changes, &FlowgraphChange{Seqno: seqno, Created: created, Edit: h.pending()})
+	if h.targetSeqno != 0 && seqno == h.targetSeqno {
+		if h.body == nil {
+			h.targetMissingBody = true
+		} else {
+			h.targetFound = true
+			h.targetMissingBody = false
+			h.targetBody = h.body.CloneVT()
+			h.targetPlacements = clonePlacementsMap(h.placements)
+		}
+	}
 	h.edit = nil
+}
+
+// clonePlacementsMap returns a deep copy of placements with empty groups omitted.
+func clonePlacementsMap(placements map[string]*FlowgraphPlacements) map[string]*FlowgraphPlacements {
+	if len(placements) == 0 {
+		return nil
+	}
+	out := make(map[string]*FlowgraphPlacements, len(placements))
+	for id, group := range placements {
+		if len(group.GetCopies()) == 0 {
+			continue
+		}
+		cloned := group.CloneVT()
+		cloned.Normalize()
+		out[id] = cloned
+	}
+	return out
 }
 
 // readBody reads the graph body of the World object block at ref.

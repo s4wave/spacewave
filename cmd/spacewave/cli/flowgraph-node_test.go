@@ -205,3 +205,29 @@ func TestFlowgraphNodeEffect(t *testing.T) {
 		t.Fatal("Device node accepted --effect")
 	}
 }
+
+// TestFlowgraphNodeCapture parses Step capture flags and rejects them on
+// non-Step nodes.
+func TestFlowgraphNodeCapture(t *testing.T) {
+	// Parse capture source and summary on a Step node.
+	args := &flowgraphNodeSetArgs{
+		typeID:         flowgraph.StepNodeTypeID,
+		captureSource:  "camera/front",
+		captureSummary: "front RGB frame",
+	}
+	node, err := args.buildNode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !node.GetStep().IsCapture() ||
+		node.GetStep().GetCapture().GetSource() != "camera/front" ||
+		node.GetStep().GetCapture().GetSummary() != "front RGB frame" {
+		t.Fatalf("step capture = %v", node.GetStep().GetCapture())
+	}
+
+	// Reject capture flags on standing non-Step nodes.
+	args.typeID = flowgraph.TCPPortNodeTypeID
+	if _, err := args.buildNode(); err == nil {
+		t.Fatal("Device node accepted --capture-source")
+	}
+}

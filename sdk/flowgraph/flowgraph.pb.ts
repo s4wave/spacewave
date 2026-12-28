@@ -12,8 +12,8 @@ import {
   GraphicsCardRequest,
 } from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
-import { Frame, Opened } from '../../core/track/track.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
+import { Frame, Opened } from '../../core/track/track.pb.js'
 import { BlockRef } from '../../db/block/block.pb.js'
 
 /**
@@ -202,6 +202,75 @@ export const FlowgraphValueState_Enum = /* @__PURE__ */ createEnumType(
     [1, 'FLOWGRAPH_VALUE_STATE_WAITING'],
     [2, 'FLOWGRAPH_VALUE_STATE_IN_USE'],
     [3, 'FLOWGRAPH_VALUE_STATE_CONSUMED'],
+  ],
+)
+
+/**
+ * FlowgraphPauseMode selects how PauseFlowgraphRun handles activations already
+ * running when the pause is requested.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphPauseMode
+ */
+export enum FlowgraphPauseMode {
+  /**
+   * FLOWGRAPH_PAUSE_MODE_UNSPECIFIED defaults to FINISH_IN_FLIGHT.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT lets running activations finish and
+   * route their outputs while starting no new Steps.
+   */
+  FINISH_IN_FLIGHT = 1,
+
+  /**
+   * FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT cancels running activations
+   * immediately, requeues their inputs, and starts no new Steps.
+   */
+  CANCEL_IN_FLIGHT = 2,
+}
+
+export const FlowgraphPauseMode_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphPauseMode',
+  [
+    [0, 'FLOWGRAPH_PAUSE_MODE_UNSPECIFIED'],
+    [1, 'FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT'],
+    [2, 'FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT'],
+  ],
+)
+
+/**
+ * FlowgraphCaptureDecision selects per capture Step whether Resume reuses the
+ * prior capture or takes a new capture.
+ *
+ * @generated from enum s4wave.flowgraph.FlowgraphCaptureDecision
+ */
+export enum FlowgraphCaptureDecision {
+  /**
+   * FLOWGRAPH_CAPTURE_DECISION_UNSPECIFIED defaults to REUSE when a prior
+   * capture exists, keeping its original time and source.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FLOWGRAPH_CAPTURE_DECISION_REUSE keeps the existing capture's original
+   * time, source, and output without taking a fresh capture.
+   */
+  REUSE = 1,
+
+  /**
+   * FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE takes a fresh capture by re-running
+   * the capture Step and marking its downstream dependents stale.
+   */
+  NEW_CAPTURE = 2,
+}
+
+export const FlowgraphCaptureDecision_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.flowgraph.FlowgraphCaptureDecision',
+  [
+    [0, 'FLOWGRAPH_CAPTURE_DECISION_UNSPECIFIED'],
+    [1, 'FLOWGRAPH_CAPTURE_DECISION_REUSE'],
+    [2, 'FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE'],
   ],
 )
 
@@ -674,6 +743,13 @@ export interface FlowgraphStep {
    * an activation with an unknown receipt as possibly already done.
    */
   effect?: FlowgraphEffect
+  /**
+   * Capture marks a Step that takes a time-stamped capture from a source. When
+   * set, Resume lets callers choose per capture whether to reuse the prior
+   * capture (keeping its original time and source) or take a new capture
+   * (marking downstream dependents stale so they recompute).
+   */
+  capture?: FlowgraphCapture
 }
 
 export const FlowgraphStep: MessageType<FlowgraphStep> =
@@ -690,6 +766,70 @@ export const FlowgraphStep: MessageType<FlowgraphStep> =
       [8, 'gate_object_key', 9],
       [9, 'require_fill_eligible_device', 8],
       [10, 'effect', 11, 0, FlowgraphEffect.codec],
+      [11, 'capture', 11, 0, FlowgraphCapture.codec],
+    ],
+  )
+
+/**
+ * FlowgraphCapture declares that a Step takes a capture from a source, such as
+ * a camera, sensor, device, or recorded stream.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphCapture
+ */
+export interface FlowgraphCapture {
+  /**
+   * Source identifies where the capture reads from (for example, a Device key,
+   * camera node, sensor ID, or recording path).
+   */
+  source?: string
+  /**
+   * Summary briefly describes what the capture collects.
+   */
+  summary?: string
+}
+
+export const FlowgraphCapture: MessageType<FlowgraphCapture> =
+  /* @__PURE__ */ createMessageType<FlowgraphCapture>(
+    's4wave.flowgraph.FlowgraphCapture',
+    () => [
+      [1, 'source', 9],
+      [2, 'summary', 9],
+    ],
+  )
+
+/**
+ * FlowgraphCaptureRecord records the durable provenance of one completed
+ * capture. Reusing the capture keeps this original timestamp and source.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphCaptureRecord
+ */
+export interface FlowgraphCaptureRecord {
+  /**
+   * CapturedAt is when the capture completed.
+   */
+  capturedAt?: Date
+  /**
+   * Source identifies the source the capture read from.
+   */
+  source?: string
+  /**
+   * TaskKey is the Forge Task whose output holds the captured value.
+   */
+  taskKey?: string
+  /**
+   * OutputPort is the output port the capture activation emitted.
+   */
+  outputPort?: string
+}
+
+export const FlowgraphCaptureRecord: MessageType<FlowgraphCaptureRecord> =
+  /* @__PURE__ */ createMessageType<FlowgraphCaptureRecord>(
+    's4wave.flowgraph.FlowgraphCaptureRecord',
+    () => [
+      [1, 'captured_at', 11, 0, Timestamp.codec],
+      [2, 'source', 9],
+      [3, 'task_key', 9],
+      [4, 'output_port', 9],
     ],
   )
 
@@ -1391,6 +1531,66 @@ export const ListFlowgraphChangesResponse: MessageType<ListFlowgraphChangesRespo
   )
 
 /**
+ * RestoreFlowgraphRevisionRequest restores the mounted graph to the state
+ * recorded at target_seqno in the World changelog as a new revision.
+ *
+ * @generated from message s4wave.flowgraph.RestoreFlowgraphRevisionRequest
+ */
+export interface RestoreFlowgraphRevisionRequest {
+  /**
+   * TargetSeqno is the World changelog seqno from ListFlowgraphChanges to
+   * restore.
+   */
+  targetSeqno?: bigint
+  /**
+   * ExpectedRevision refuses the restore unless the graph is still at this
+   * revision. Zero restores on top of whatever revision is current.
+   */
+  expectedRevision?: bigint
+}
+
+export const RestoreFlowgraphRevisionRequest: MessageType<RestoreFlowgraphRevisionRequest> =
+  /* @__PURE__ */ createMessageType<RestoreFlowgraphRevisionRequest>(
+    's4wave.flowgraph.RestoreFlowgraphRevisionRequest',
+    () => [
+      [1, 'target_seqno', 4],
+      [2, 'expected_revision', 4],
+    ],
+  )
+
+/**
+ * RestoreFlowgraphRevisionResponse returns the newly committed restored
+ * snapshot, or the current snapshot when Stale is set.
+ *
+ * @generated from message s4wave.flowgraph.RestoreFlowgraphRevisionResponse
+ */
+export interface RestoreFlowgraphRevisionResponse {
+  /**
+   * Snapshot is the newly committed graph snapshot, or the current graph when
+   * Stale is set.
+   */
+  snapshot?: FlowgraphSnapshot
+  /**
+   * RestoredFromSeqno echoes the changelog seqno that was restored.
+   */
+  restoredFromSeqno?: bigint
+  /**
+   * Stale is set when the graph was not at expected_revision.
+   */
+  stale?: boolean
+}
+
+export const RestoreFlowgraphRevisionResponse: MessageType<RestoreFlowgraphRevisionResponse> =
+  /* @__PURE__ */ createMessageType<RestoreFlowgraphRevisionResponse>(
+    's4wave.flowgraph.RestoreFlowgraphRevisionResponse',
+    () => [
+      [1, 'snapshot', 11, 0, FlowgraphSnapshot.codec],
+      [2, 'restored_from_seqno', 4],
+      [3, 'stale', 8],
+    ],
+  )
+
+/**
  * FlowgraphRunSummary is one row of a graph's run list, read from the run.
  *
  * @generated from message s4wave.flowgraph.FlowgraphRunSummary
@@ -1440,6 +1640,10 @@ export interface FlowgraphRunSummary {
    * ParentRunKey is the run whose composite Step started this run, if any.
    */
   parentRunKey?: string
+  /**
+   * Pause holds the active owner-requested pause and its safe point, if any.
+   */
+  pause?: FlowgraphRunPause
 }
 
 export const FlowgraphRunSummary: MessageType<FlowgraphRunSummary> =
@@ -1457,6 +1661,7 @@ export const FlowgraphRunSummary: MessageType<FlowgraphRunSummary> =
       [9, 'paused_branches', 13],
       [10, 'pause_reason', 9],
       [11, 'parent_run_key', 9],
+      [12, 'pause', 11, 0, FlowgraphRunPause.codec],
     ],
   )
 
@@ -1781,6 +1986,123 @@ export const CancelFlowgraphRunResponse: MessageType<CancelFlowgraphRunResponse>
   )
 
 /**
+ * FlowgraphRunPause records an owner-requested pause and its safe point so the
+ * pause survives controller and daemon restarts.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRunPause
+ */
+export interface FlowgraphRunPause {
+  /**
+   * Mode selects whether running activations finish or cancel.
+   */
+  mode?: FlowgraphPauseMode
+  /**
+   * Reason explains why the run was paused.
+   */
+  reason?: string
+  /**
+   * RequestedAt is when the pause was requested.
+   */
+  requestedAt?: Date
+  /**
+   * SafePointReached is true once no activation remains in flight.
+   */
+  safePointReached?: boolean
+  /**
+   * SafePointReachedAt is when the run reached its safe point.
+   */
+  safePointReachedAt?: Date
+  /**
+   * SafePoint summarizes the safe-point boundary shown to the user.
+   */
+  safePoint?: string
+  /**
+   * InFlightNodeIds lists Step node IDs still finishing toward the safe point.
+   */
+  inFlightNodeIds?: string[]
+  /**
+   * CanceledNodeIds lists Step node IDs whose in-flight activations were
+   * canceled by a CANCEL_IN_FLIGHT pause.
+   */
+  canceledNodeIds?: string[]
+  /**
+   * CompletedNodeIds lists Step node IDs with confirmed outputs before the
+   * safe point.
+   */
+  completedNodeIds?: string[]
+  /**
+   * WaitingNodeIds lists Step node IDs queued to run next once resumed.
+   */
+  waitingNodeIds?: string[]
+}
+
+export const FlowgraphRunPause: MessageType<FlowgraphRunPause> =
+  /* @__PURE__ */ createMessageType<FlowgraphRunPause>(
+    's4wave.flowgraph.FlowgraphRunPause',
+    () => [
+      [1, 'mode', 14, 0, FlowgraphPauseMode_Enum],
+      [2, 'reason', 9],
+      [3, 'requested_at', 11, 0, Timestamp.codec],
+      [4, 'safe_point_reached', 8],
+      [5, 'safe_point_reached_at', 11, 0, Timestamp.codec],
+      [6, 'safe_point', 9],
+      [7, 'in_flight_node_ids', 9, 1],
+      [8, 'canceled_node_ids', 9, 1],
+      [9, 'completed_node_ids', 9, 1],
+      [10, 'waiting_node_ids', 9, 1],
+    ],
+  )
+
+/**
+ * PauseFlowgraphRunRequest pauses one run of the mounted graph at a safe point.
+ *
+ * @generated from message s4wave.flowgraph.PauseFlowgraphRunRequest
+ */
+export interface PauseFlowgraphRunRequest {
+  /**
+   * RunKey is the run to pause. It must run the mounted graph.
+   */
+  runKey?: string
+  /**
+   * Mode chooses whether running Steps finish or cancel. Unset defaults to
+   * FINISH_IN_FLIGHT.
+   */
+  mode?: FlowgraphPauseMode
+  /**
+   * Reason optionally explains why the run is being paused.
+   */
+  reason?: string
+}
+
+export const PauseFlowgraphRunRequest: MessageType<PauseFlowgraphRunRequest> =
+  /* @__PURE__ */ createMessageType<PauseFlowgraphRunRequest>(
+    's4wave.flowgraph.PauseFlowgraphRunRequest',
+    () => [
+      [1, 'run_key', 9],
+      [2, 'mode', 14, 0, FlowgraphPauseMode_Enum],
+      [3, 'reason', 9],
+    ],
+  )
+
+/**
+ * PauseFlowgraphRunResponse returns the durable pause state and safe point.
+ *
+ * @generated from message s4wave.flowgraph.PauseFlowgraphRunResponse
+ */
+export interface PauseFlowgraphRunResponse {
+  /**
+   * Pause is the persisted owner pause state and safe point.
+   */
+  pause?: FlowgraphRunPause
+}
+
+export const PauseFlowgraphRunResponse: MessageType<PauseFlowgraphRunResponse> =
+  /* @__PURE__ */ createMessageType<PauseFlowgraphRunResponse>(
+    's4wave.flowgraph.PauseFlowgraphRunResponse',
+    () => [[1, 'pause', 11, 0, FlowgraphRunPause.codec]],
+  )
+
+/**
  * FlowgraphResumeStepPreview reports what resuming onto the target graph would
  * do to one Step, including its effect, receipt, and visit-bound state.
  *
@@ -1834,6 +2156,25 @@ export interface FlowgraphResumeStepPreview {
    * no longer accepts.
    */
   droppedArrivals?: number
+  /**
+   * Capture is set when this Step is a capture Step.
+   */
+  capture?: FlowgraphCapture
+  /**
+   * ExistingCapture holds the prior capture's original time, source, task, and
+   * port when one has already been recorded for this Step.
+   */
+  existingCapture?: FlowgraphCaptureRecord
+  /**
+   * Stale is true when a NEW_CAPTURE choice on an upstream capture Step marks
+   * this dependent Step stale so it must recompute from the fresh capture.
+   */
+  stale?: boolean
+  /**
+   * StaleDueToCaptures lists the sorted capture Step node IDs whose NEW_CAPTURE
+   * choice marked this dependent Step stale.
+   */
+  staleDueToCaptures?: string[]
 }
 
 export const FlowgraphResumeStepPreview: MessageType<FlowgraphResumeStepPreview> =
@@ -1850,6 +2191,10 @@ export const FlowgraphResumeStepPreview: MessageType<FlowgraphResumeStepPreview>
       [8, 'effective_max_visits', 13],
       [9, 'needs_extra_visits', 8],
       [10, 'dropped_arrivals', 13],
+      [11, 'capture', 11, 0, FlowgraphCapture.codec],
+      [12, 'existing_capture', 11, 0, FlowgraphCaptureRecord.codec],
+      [13, 'stale', 8],
+      [14, 'stale_due_to_captures', 9, 1],
     ],
   )
 
@@ -1875,6 +2220,11 @@ export interface PreviewFlowgraphRunResumeRequest {
    * ResumeFlowgraphRunRequest.extra_visits.
    */
   extraVisits?: { [key: string]: number }
+  /**
+   * CaptureDecisions simulates per-capture reuse vs new-capture choices,
+   * matching ResumeFlowgraphRunRequest.capture_decisions.
+   */
+  captureDecisions?: { [key: string]: FlowgraphCaptureDecision }
 }
 
 export const PreviewFlowgraphRunResumeRequest: MessageType<PreviewFlowgraphRunResumeRequest> =
@@ -1884,6 +2234,7 @@ export const PreviewFlowgraphRunResumeRequest: MessageType<PreviewFlowgraphRunRe
       [1, 'run_key', 9],
       [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
       [3, 'extra_visits', 13, 584],
+      [4, 'capture_decisions', 14, 584, FlowgraphCaptureDecision_Enum],
     ],
   )
 
@@ -1913,6 +2264,10 @@ export interface PreviewFlowgraphRunResumeResponse {
    * an explicit decision.
    */
   requiresEffectApproval?: boolean
+  /**
+   * Pause holds the run's active owner-requested pause and safe point, if any.
+   */
+  pause?: FlowgraphRunPause
 }
 
 export const PreviewFlowgraphRunResumeResponse: MessageType<PreviewFlowgraphRunResumeResponse> =
@@ -1923,6 +2278,7 @@ export const PreviewFlowgraphRunResumeResponse: MessageType<PreviewFlowgraphRunR
       [2, 'target_revision', 4],
       [3, 'steps', 11, 1, FlowgraphResumeStepPreview.codec],
       [4, 'requires_effect_approval', 8],
+      [5, 'pause', 11, 0, FlowgraphRunPause.codec],
     ],
   )
 
@@ -1947,6 +2303,12 @@ export interface ResumeFlowgraphRunRequest {
    * resumes.
    */
   extraVisits?: { [key: string]: number }
+  /**
+   * CaptureDecisions chooses per capture Step whether to reuse the prior
+   * capture (keeping its original time and source) or take a new capture
+   * (marking downstream dependents stale).
+   */
+  captureDecisions?: { [key: string]: FlowgraphCaptureDecision }
 }
 
 export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
@@ -1956,6 +2318,7 @@ export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
       [1, 'run_key', 9],
       [2, 'effect_decisions', 14, 584, FlowgraphEffectDecision_Enum],
       [3, 'extra_visits', 13, 584],
+      [4, 'capture_decisions', 14, 584, FlowgraphCaptureDecision_Enum],
     ],
   )
 
@@ -2080,6 +2443,22 @@ export interface FlowgraphRun {
    * never reads it to advance. Pruning keeps the Tasks it names.
    */
   settled?: { [key: string]: FlowgraphActivation }
+  /**
+   * Pause holds the durable owner-requested pause state and safe point while
+   * the run is explicitly paused. Cleared on Resume.
+   */
+  pause?: FlowgraphRunPause
+  /**
+   * Captures holds the latest confirmed capture record per capture Step node
+   * ID. Reusing a capture keeps its original timestamp and source unchanged.
+   */
+  captures?: { [key: string]: FlowgraphCaptureRecord }
+  /**
+   * StaleNodes records Step node IDs whose prior outputs were marked stale by
+   * a new capture and have not yet produced a fresh output, mapped to the
+   * stale reason.
+   */
+  staleNodes?: { [key: string]: string }
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -2107,6 +2486,9 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [19, 'settled_at', 11, 0, Timestamp.codec],
       [20, 'next_activation_seq', 4],
       [21, 'settled', 11, 584, FlowgraphActivation.codec],
+      [22, 'pause', 11, 0, FlowgraphRunPause.codec],
+      [23, 'captures', 11, 584, FlowgraphCaptureRecord.codec],
+      [24, 'stale_nodes', 9, 584],
     ],
   )
 
@@ -2318,6 +2700,11 @@ export interface FlowgraphActivation {
    * with an unknown receipt (possibly already performed externally).
    */
   receipt?: FlowgraphReceiptState
+  /**
+   * Capture records the capture's original time and source when this
+   * activation completed a capture Step.
+   */
+  capture?: FlowgraphCaptureRecord
 }
 
 export const FlowgraphActivation: MessageType<FlowgraphActivation> =
@@ -2335,6 +2722,7 @@ export const FlowgraphActivation: MessageType<FlowgraphActivation> =
       [9, 'actor_key', 9],
       [10, 'child_run_key', 9],
       [11, 'receipt', 14, 0, FlowgraphReceiptState_Enum],
+      [12, 'capture', 11, 0, FlowgraphCaptureRecord.codec],
     ],
   )
 

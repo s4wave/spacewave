@@ -157,6 +157,34 @@ message FlowgraphStep {
   // requires explicit per-Step approval before rerunning this Step, and treats
   // an activation with an unknown receipt as possibly already done.
   FlowgraphEffect effect = 10;
+  // Capture marks a Step that takes a time-stamped capture from a source. When
+  // set, Resume lets callers choose per capture whether to reuse the prior
+  // capture (keeping its original time and source) or take a new capture
+  // (marking downstream dependents stale so they recompute).
+  FlowgraphCapture capture = 11;
+}
+
+// FlowgraphCapture declares that a Step takes a capture from a source, such as
+// a camera, sensor, device, or recorded stream.
+message FlowgraphCapture {
+  // Source identifies where the capture reads from (for example, a Device key,
+  // camera node, sensor ID, or recording path).
+  string source = 1;
+  // Summary briefly describes what the capture collects.
+  string summary = 2;
+}
+
+// FlowgraphCaptureRecord records the durable provenance of one completed
+// capture. Reusing the capture keeps this original timestamp and source.
+message FlowgraphCaptureRecord {
+  // CapturedAt is when the capture completed.
+  google.protobuf.Timestamp captured_at = 1;
+  // Source identifies the source the capture read from.
+  string source = 2;
+  // TaskKey is the Forge Task whose output holds the captured value.
+  string task_key = 3;
+  // OutputPort is the output port the capture activation emitted.
+  string output_port = 4;
 }
 
 // FlowgraphEffectKind classifies a side effect a Step produces outside pure
@@ -368,6 +396,13 @@ service FlowgraphResourceService {
   // WatchFlowgraphValue streams the newest value a run of this graph carries
   // on one connection. A slow reader skips values and never delays the run.
   rpc WatchFlowgraphValue(WatchFlowgraphValueRequest) returns (stream WatchFlowgraphValueResponse);
+  // RestoreFlowgraphRevision restores an earlier revision from the World
+  // changelog as a new revision without rewriting history or repeating run
+  // effects. Refuses when the World keeps no changelog.
+  rpc RestoreFlowgraphRevision(RestoreFlowgraphRevisionRequest) returns (RestoreFlowgraphRevisionResponse);
+  // PauseFlowgraphRun pauses a running or paused run at a safe point, either
+  // letting running Steps finish or canceling them immediately.
+  rpc PauseFlowgraphRun(PauseFlowgraphRunRequest) returns (PauseFlowgraphRunResponse);
   // CancelFlowgraphRun ends a running or paused run of this graph.
   rpc CancelFlowgraphRun(CancelFlowgraphRunRequest) returns (CancelFlowgraphRunResponse);
   // PreviewFlowgraphRunResume compares a run's pinned revision with the
@@ -508,6 +543,29 @@ message ListFlowgraphChangesResponse {
   bool complete = 3;
 }
 
+// RestoreFlowgraphRevisionRequest restores the mounted graph to the state
+// recorded at target_seqno in the World changelog as a new revision.
+message RestoreFlowgraphRevisionRequest {
+  // TargetSeqno is the World changelog seqno from ListFlowgraphChanges to
+  // restore.
+  uint64 target_seqno = 1;
+  // ExpectedRevision refuses the restore unless the graph is still at this
+  // revision. Zero restores on top of whatever revision is current.
+  uint64 expected_revision = 2;
+}
+
+// RestoreFlowgraphRevisionResponse returns the newly committed restored
+// snapshot, or the current snapshot when Stale is set.
+message RestoreFlowgraphRevisionResponse {
+  // Snapshot is the newly committed graph snapshot, or the current graph when
+  // Stale is set.
+  FlowgraphSnapshot snapshot = 1;
+  // RestoredFromSeqno echoes the changelog seqno that was restored.
+  uint64 restored_from_seqno = 2;
+  // Stale is set when the graph was not at expected_revision.
+  bool stale = 3;
+}
+
 // FlowgraphRunSummary is one row of a graph's run list, read from the run.
 message FlowgraphRunSummary {
   // RunKey is the run's World object key.
@@ -532,6 +590,8 @@ message FlowgraphRunSummary {
   string pause_reason = 10;
   // ParentRunKey is the run whose composite Step started this run, if any.
   string parent_run_key = 11;
+  // Pause holds the active owner-requested pause and its safe point, if any.
+  FlowgraphRunPause pause = 12;
 }
 
 // FlowgraphRunList is a graph's newest runs, newest first.
@@ -657,6 +717,77 @@ message CancelFlowgraphRunRequest {
 message CancelFlowgraphRunResponse {
 }
 
+// FlowgraphPauseMode selects how PauseFlowgraphRun handles activations already
+// running when the pause is requested.
+enum FlowgraphPauseMode {
+  // FLOWGRAPH_PAUSE_MODE_UNSPECIFIED defaults to FINISH_IN_FLIGHT.
+  FLOWGRAPH_PAUSE_MODE_UNSPECIFIED = 0;
+  // FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT lets running activations finish and
+  // route their outputs while starting no new Steps.
+  FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT = 1;
+  // FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT cancels running activations
+  // immediately, requeues their inputs, and starts no new Steps.
+  FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT = 2;
+}
+
+// FlowgraphRunPause records an owner-requested pause and its safe point so the
+// pause survives controller and daemon restarts.
+message FlowgraphRunPause {
+  // Mode selects whether running activations finish or cancel.
+  FlowgraphPauseMode mode = 1;
+  // Reason explains why the run was paused.
+  string reason = 2;
+  // RequestedAt is when the pause was requested.
+  google.protobuf.Timestamp requested_at = 3;
+  // SafePointReached is true once no activation remains in flight.
+  bool safe_point_reached = 4;
+  // SafePointReachedAt is when the run reached its safe point.
+  google.protobuf.Timestamp safe_point_reached_at = 5;
+  // SafePoint summarizes the safe-point boundary shown to the user.
+  string safe_point = 6;
+  // InFlightNodeIds lists Step node IDs still finishing toward the safe point.
+  repeated string in_flight_node_ids = 7;
+  // CanceledNodeIds lists Step node IDs whose in-flight activations were
+  // canceled by a CANCEL_IN_FLIGHT pause.
+  repeated string canceled_node_ids = 8;
+  // CompletedNodeIds lists Step node IDs with confirmed outputs before the
+  // safe point.
+  repeated string completed_node_ids = 9;
+  // WaitingNodeIds lists Step node IDs queued to run next once resumed.
+  repeated string waiting_node_ids = 10;
+}
+
+// PauseFlowgraphRunRequest pauses one run of the mounted graph at a safe point.
+message PauseFlowgraphRunRequest {
+  // RunKey is the run to pause. It must run the mounted graph.
+  string run_key = 1;
+  // Mode chooses whether running Steps finish or cancel. Unset defaults to
+  // FINISH_IN_FLIGHT.
+  FlowgraphPauseMode mode = 2;
+  // Reason optionally explains why the run is being paused.
+  string reason = 3;
+}
+
+// PauseFlowgraphRunResponse returns the durable pause state and safe point.
+message PauseFlowgraphRunResponse {
+  // Pause is the persisted owner pause state and safe point.
+  FlowgraphRunPause pause = 1;
+}
+
+// FlowgraphCaptureDecision selects per capture Step whether Resume reuses the
+// prior capture or takes a new capture.
+enum FlowgraphCaptureDecision {
+  // FLOWGRAPH_CAPTURE_DECISION_UNSPECIFIED defaults to REUSE when a prior
+  // capture exists, keeping its original time and source.
+  FLOWGRAPH_CAPTURE_DECISION_UNSPECIFIED = 0;
+  // FLOWGRAPH_CAPTURE_DECISION_REUSE keeps the existing capture's original
+  // time, source, and output without taking a fresh capture.
+  FLOWGRAPH_CAPTURE_DECISION_REUSE = 1;
+  // FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE takes a fresh capture by re-running
+  // the capture Step and marking its downstream dependents stale.
+  FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE = 2;
+}
+
 // FlowgraphReceiptState reports whether an activation's external effect is
 // known to have completed or may have completed without a confirmed reply.
 enum FlowgraphReceiptState {
@@ -739,6 +870,17 @@ message FlowgraphResumeStepPreview {
   // DroppedArrivals counts queued arrivals for this Step that the target graph
   // no longer accepts.
   uint32 dropped_arrivals = 10;
+  // Capture is set when this Step is a capture Step.
+  FlowgraphCapture capture = 11;
+  // ExistingCapture holds the prior capture's original time, source, task, and
+  // port when one has already been recorded for this Step.
+  FlowgraphCaptureRecord existing_capture = 12;
+  // Stale is true when a NEW_CAPTURE choice on an upstream capture Step marks
+  // this dependent Step stale so it must recompute from the fresh capture.
+  bool stale = 13;
+  // StaleDueToCaptures lists the sorted capture Step node IDs whose NEW_CAPTURE
+  // choice marked this dependent Step stale.
+  repeated string stale_due_to_captures = 14;
 }
 
 // PreviewFlowgraphRunResumeRequest compares a run's pinned graph revision with
@@ -753,6 +895,9 @@ message PreviewFlowgraphRunResumeRequest {
   // ExtraVisits simulates explicit additional visits per Step, matching
   // ResumeFlowgraphRunRequest.extra_visits.
   map<string, uint32> extra_visits = 3;
+  // CaptureDecisions simulates per-capture reuse vs new-capture choices,
+  // matching ResumeFlowgraphRunRequest.capture_decisions.
+  map<string, FlowgraphCaptureDecision> capture_decisions = 4;
 }
 
 // PreviewFlowgraphRunResumeResponse lists every affected Step and whether
@@ -769,6 +914,8 @@ message PreviewFlowgraphRunResumeResponse {
   // needs_effect_approval set, so Resume refuses until each such Step receives
   // an explicit decision.
   bool requires_effect_approval = 4;
+  // Pause holds the run's active owner-requested pause and safe point, if any.
+  FlowgraphRunPause pause = 5;
 }
 
 // ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
@@ -782,6 +929,10 @@ message ResumeFlowgraphRunRequest {
   // for named Steps, keyed by Step node ID. Visit counts are preserved across
   // resumes.
   map<string, uint32> extra_visits = 3;
+  // CaptureDecisions chooses per capture Step whether to reuse the prior
+  // capture (keeping its original time and source) or take a new capture
+  // (marking downstream dependents stale).
+  map<string, FlowgraphCaptureDecision> capture_decisions = 4;
 }
 
 // ResumeFlowgraphRunResponse confirms the resume committed.
@@ -868,6 +1019,16 @@ message FlowgraphRun {
   // this is how a reader opens the Task or child run a Step last ended. The run
   // never reads it to advance. Pruning keeps the Tasks it names.
   map<string, FlowgraphActivation> settled = 21;
+  // Pause holds the durable owner-requested pause state and safe point while
+  // the run is explicitly paused. Cleared on Resume.
+  FlowgraphRunPause pause = 22;
+  // Captures holds the latest confirmed capture record per capture Step node
+  // ID. Reusing a capture keeps its original timestamp and source unchanged.
+  map<string, FlowgraphCaptureRecord> captures = 23;
+  // StaleNodes records Step node IDs whose prior outputs were marked stale by
+  // a new capture and have not yet produced a fresh output, mapped to the
+  // stale reason.
+  map<string, string> stale_nodes = 24;
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to
@@ -964,6 +1125,9 @@ message FlowgraphActivation {
   // Receipt records whether this activation's outcome was confirmed or ended
   // with an unknown receipt (possibly already performed externally).
   FlowgraphReceiptState receipt = 11;
+  // Capture records the capture's original time and source when this
+  // activation completed a capture Step.
+  FlowgraphCaptureRecord capture = 12;
 }
 
 // FlowgraphActivationContext is supplied as the flowgraph/context Task input.

@@ -23,6 +23,18 @@ func (p *PreviewFlowgraphRunResumeResponse) HeldNodeIDs() []string {
 	return p.nodeIDsWithAction(FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD)
 }
 
+// StaleNodeIDs returns the sorted node IDs of dependent Steps marked stale by
+// a new capture choice.
+func (p *PreviewFlowgraphRunResumeResponse) StaleNodeIDs() []string {
+	var ids []string
+	for _, step := range p.GetSteps() {
+		if step.GetStale() {
+			ids = append(ids, step.GetNodeId())
+		}
+	}
+	return ids
+}
+
 // UnapprovedEffectNodeIDs returns the sorted node IDs of effectful Steps that
 // would rerun and still require explicit per-Step approval.
 func (p *PreviewFlowgraphRunResumeResponse) UnapprovedEffectNodeIDs() []string {

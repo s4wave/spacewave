@@ -18,6 +18,8 @@ const maxRunListLimit = 500
 // package implements it and the Flowgraph object type sets it, since this
 // package cannot import the run package.
 type RunControl interface {
+	// PauseRun pauses a running or paused run at a safe point.
+	PauseRun(ctx context.Context, ws world.WorldState, request *PauseFlowgraphRunRequest) (*PauseFlowgraphRunResponse, error)
 	// CancelRun ends a running or paused run.
 	CancelRun(ctx context.Context, ws world.WorldState, runKey string) error
 	// PreviewResume compares a run's pinned graph with the current graph.
@@ -315,6 +317,20 @@ func (r *FlowgraphResource) PreviewFlowgraphRunResume(ctx context.Context, reque
 		return nil, err
 	}
 	return r.runControl.PreviewResume(ctx, ws, request)
+}
+
+// PauseFlowgraphRun pauses a running or paused run of this graph at a safe point.
+func (r *FlowgraphResource) PauseFlowgraphRun(ctx context.Context, request *PauseFlowgraphRunRequest) (*PauseFlowgraphRunResponse, error) {
+	var resp *PauseFlowgraphRunResponse
+	err := r.changeRun(ctx, request.GetRunKey(), func(control RunControl, ctx context.Context, ws world.WorldState) error {
+		var err error
+		resp, err = control.PauseRun(ctx, ws, request)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // CancelFlowgraphRun ends a running or paused run of this graph.

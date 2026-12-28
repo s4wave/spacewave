@@ -41,6 +41,13 @@ type SRPCFlowgraphResourceServiceClient interface {
 	// WatchFlowgraphValue streams the newest value a run of this graph carries
 	// on one connection. A slow reader skips values and never delays the run.
 	WatchFlowgraphValue(ctx context.Context, in *WatchFlowgraphValueRequest) (SRPCFlowgraphResourceService_WatchFlowgraphValueClient, error)
+	// RestoreFlowgraphRevision restores an earlier revision from the World
+	// changelog as a new revision without rewriting history or repeating run
+	// effects. Refuses when the World keeps no changelog.
+	RestoreFlowgraphRevision(ctx context.Context, in *RestoreFlowgraphRevisionRequest) (*RestoreFlowgraphRevisionResponse, error)
+	// PauseFlowgraphRun pauses a running or paused run at a safe point, either
+	// letting running Steps finish or canceling them immediately.
+	PauseFlowgraphRun(ctx context.Context, in *PauseFlowgraphRunRequest) (*PauseFlowgraphRunResponse, error)
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(ctx context.Context, in *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
 	// PreviewFlowgraphRunResume compares a run's pinned revision with the
@@ -311,6 +318,24 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphValueClient) RecvTo(m *Watch
 	return x.MsgRecv(m)
 }
 
+func (c *srpcFlowgraphResourceServiceClient) RestoreFlowgraphRevision(ctx context.Context, in *RestoreFlowgraphRevisionRequest) (*RestoreFlowgraphRevisionResponse, error) {
+	out := new(RestoreFlowgraphRevisionResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "RestoreFlowgraphRevision", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcFlowgraphResourceServiceClient) PauseFlowgraphRun(ctx context.Context, in *PauseFlowgraphRunRequest) (*PauseFlowgraphRunResponse, error) {
+	out := new(PauseFlowgraphRunResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "PauseFlowgraphRun", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcFlowgraphResourceServiceClient) CancelFlowgraphRun(ctx context.Context, in *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error) {
 	out := new(CancelFlowgraphRunResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "CancelFlowgraphRun", in, out)
@@ -365,6 +390,13 @@ type SRPCFlowgraphResourceServiceServer interface {
 	// WatchFlowgraphValue streams the newest value a run of this graph carries
 	// on one connection. A slow reader skips values and never delays the run.
 	WatchFlowgraphValue(*WatchFlowgraphValueRequest, SRPCFlowgraphResourceService_WatchFlowgraphValueStream) error
+	// RestoreFlowgraphRevision restores an earlier revision from the World
+	// changelog as a new revision without rewriting history or repeating run
+	// effects. Refuses when the World keeps no changelog.
+	RestoreFlowgraphRevision(context.Context, *RestoreFlowgraphRevisionRequest) (*RestoreFlowgraphRevisionResponse, error)
+	// PauseFlowgraphRun pauses a running or paused run at a safe point, either
+	// letting running Steps finish or canceling them immediately.
+	PauseFlowgraphRun(context.Context, *PauseFlowgraphRunRequest) (*PauseFlowgraphRunResponse, error)
 	// CancelFlowgraphRun ends a running or paused run of this graph.
 	CancelFlowgraphRun(context.Context, *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error)
 	// PreviewFlowgraphRunResume compares a run's pinned revision with the
@@ -413,6 +445,8 @@ func (SRPCFlowgraphResourceServiceHandler) GetMethodIDs() []string {
 		"WatchFlowgraphRuns",
 		"WatchFlowgraphRun",
 		"WatchFlowgraphValue",
+		"RestoreFlowgraphRevision",
+		"PauseFlowgraphRun",
 		"CancelFlowgraphRun",
 		"PreviewFlowgraphRunResume",
 		"ResumeFlowgraphRun",
@@ -448,6 +482,10 @@ func (d *SRPCFlowgraphResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchFlowgraphRun(d.impl, strm)
 	case "WatchFlowgraphValue":
 		return true, d.InvokeMethod_WatchFlowgraphValue(d.impl, strm)
+	case "RestoreFlowgraphRevision":
+		return true, d.InvokeMethod_RestoreFlowgraphRevision(d.impl, strm)
+	case "PauseFlowgraphRun":
+		return true, d.InvokeMethod_PauseFlowgraphRun(d.impl, strm)
 	case "CancelFlowgraphRun":
 		return true, d.InvokeMethod_CancelFlowgraphRun(d.impl, strm)
 	case "PreviewFlowgraphRunResume":
@@ -555,6 +593,30 @@ func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_WatchFlowgraphValue(impl
 	}
 	serverStrm := &srpcFlowgraphResourceService_WatchFlowgraphValueStream{strm}
 	return impl.WatchFlowgraphValue(req, serverStrm)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_RestoreFlowgraphRevision(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(RestoreFlowgraphRevisionRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.RestoreFlowgraphRevision(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_PauseFlowgraphRun(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
+	req := new(PauseFlowgraphRunRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.PauseFlowgraphRun(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
 }
 
 func (SRPCFlowgraphResourceServiceHandler) InvokeMethod_CancelFlowgraphRun(impl SRPCFlowgraphResourceServiceServer, strm srpc.Stream) error {
@@ -775,6 +837,22 @@ func (x *srpcFlowgraphResourceService_WatchFlowgraphValueStream) SendAndClose(m 
 		}
 	}
 	return x.CloseSend()
+}
+
+type SRPCFlowgraphResourceService_RestoreFlowgraphRevisionStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_RestoreFlowgraphRevisionStream struct {
+	srpc.Stream
+}
+
+type SRPCFlowgraphResourceService_PauseFlowgraphRunStream interface {
+	srpc.Stream
+}
+
+type srpcFlowgraphResourceService_PauseFlowgraphRunStream struct {
+	srpc.Stream
 }
 
 type SRPCFlowgraphResourceService_CancelFlowgraphRunStream interface {

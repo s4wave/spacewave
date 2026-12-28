@@ -76,6 +76,7 @@ func ReadRunIndex(ctx context.Context, ws world.WorldState, flowgraphKey string)
 
 // SummarizeRun builds a run's list row from its stored state.
 func SummarizeRun(runKey string, run *FlowgraphRun) *FlowgraphRunSummary {
+	// Copy run metadata and count currently running activations.
 	summary := &FlowgraphRunSummary{
 		RunKey:            runKey,
 		State:             run.GetState(),
@@ -87,6 +88,7 @@ func SummarizeRun(runKey string, run *FlowgraphRun) *FlowgraphRunSummary {
 		PausedBranches:    countOf(len(run.GetPausedBranches())),
 		PauseReason:       run.GetPauseReason(),
 		ParentRunKey:      run.GetParentCallback().GetParentRunKey(),
+		Pause:             run.GetPause().CloneVT(),
 	}
 	for _, activation := range run.GetActivations() {
 		if !activation.GetDone() {
@@ -94,7 +96,14 @@ func SummarizeRun(runKey string, run *FlowgraphRun) *FlowgraphRunSummary {
 		}
 	}
 
-	// A running run with paused branches keeps their reasons on the branches.
+	// Fall back to the owner pause safe point or first paused branch reason.
+	if summary.PauseReason == "" && run.GetPause().IsActive() {
+		if reason := run.GetPause().GetReason(); reason != "" {
+			summary.PauseReason = reason
+		} else {
+			summary.PauseReason = run.GetPause().GetSafePoint()
+		}
+	}
 	if summary.PauseReason == "" && len(run.GetPausedBranches()) != 0 {
 		summary.PauseReason = run.GetPausedBranches()[0].GetReason()
 	}

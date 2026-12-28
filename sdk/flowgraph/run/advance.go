@@ -1,6 +1,7 @@
 package flowgraph_run
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -86,6 +87,10 @@ func advance(ctx context.Context, ws world.WorldState, runKey string) ([]string,
 		return nil, err
 	}
 	r.settle()
+	if r.run.GetPause().IsActive() && r.run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED {
+		r.run.Pause = refreshRunPause(r.run)
+		r.run.PauseReason = cmp.Or(r.run.Pause.GetReason(), r.run.Pause.GetSafePoint())
+	}
 	if err := deliverParentCallback(ctx, ws, runKey, r.run); err != nil {
 		return nil, err
 	}
@@ -219,9 +224,11 @@ func (r *runner) route(ctx context.Context) error {
 		}
 		r.returnInbox(activation)
 
-		// Record the confirmed receipt, spend, and chosen output.
+		// Record the confirmed receipt, capture provenance, spend, and chosen output.
 		activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
 		activation.Output = port
+		r.clearStaleNode(activation.GetNodeId())
+		r.recordCapture(activation, port)
 		r.visits(activation.GetNodeId()).Spend += spend
 		r.deliver(activation.GetNodeId(), port, activation.GetTaskKey(), key)
 	}
@@ -1024,10 +1031,11 @@ func (r *runner) releaseOpenGates(ctx context.Context) error {
 		return nil
 	}
 
-	// Update PausedBranches, invalidate pausedSet, and resume a PAUSED run.
+	// Update PausedBranches, invalidate pausedSet, and wake a gate-paused run
+	// unless an explicit owner pause holds the run at its safe point.
 	r.run.PausedBranches = kept
 	r.pausedSet = nil
-	if r.run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED {
+	if r.run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && !r.run.GetPause().IsActive() {
 		r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
 		r.run.PausedNode = ""
 		r.run.PauseReason = ""
@@ -1125,6 +1133,66 @@ func (r *runner) dropSettled() {
 		}
 		return true
 	})
+}
+
+// clearStaleNode removes nodeID from r.run.StaleNodes once a fresh output is
+// confirmed.
+func (r *runner) clearStaleNode(nodeID string) {
+	if len(r.run.GetStaleNodes()) == 0 {
+		return
+	}
+	delete(r.run.StaleNodes, nodeID)
+	if len(r.run.StaleNodes) == 0 {
+		r.run.StaleNodes = nil
+	}
+}
+
+// recordCapture records the capture timestamp and source on both activation
+// and r.run.Captures when activation completed a capture Step.
+func (r *runner) recordCapture(activation *s4wave_flowgraph.FlowgraphActivation, port string) {
+	// Skip Steps that are not declared as captures.
+	nodeID := activation.GetNodeId()
+	if !r.graph.GetNodes()[nodeID].GetStep().IsCapture() {
+		return
+	}
+
+	// Persist the capture provenance on the activation and the run's capture map.
+	rec := &s4wave_flowgraph.FlowgraphCaptureRecord{
+		CapturedAt: timestamp.Now(),
+		Source:     captureSource(r.graph, nodeID, activation.GetInputs()),
+		TaskKey:    activation.GetTaskKey(),
+		OutputPort: port,
+	}
+	activation.Capture = rec
+	if r.run.Captures == nil {
+		r.run.Captures = make(map[string]*s4wave_flowgraph.FlowgraphCaptureRecord)
+	}
+	r.run.Captures[nodeID] = rec.CloneVT()
+}
+
+// captureSource resolves the source label recorded for a completed capture Step.
+func captureSource(
+	graph *s4wave_flowgraph.Flowgraph,
+	nodeID string,
+	inputs []*s4wave_flowgraph.FlowgraphArrival,
+) string {
+	// Prefer the explicit capture source, then the bound object key, then the first input source.
+	node := graph.GetNodes()[nodeID]
+	if src := strings.TrimSpace(node.GetStep().GetCapture().GetSource()); src != "" {
+		return src
+	}
+	if objKey := strings.TrimSpace(node.GetObjectKey()); objKey != "" {
+		return objKey
+	}
+	for _, in := range inputs {
+		if ev := in.GetEvent(); ev != nil && strings.TrimSpace(ev.GetObjectKey()) != "" {
+			return strings.TrimSpace(ev.GetObjectKey())
+		}
+		if from := strings.TrimSpace(in.GetFromNode()); from != "" {
+			return from
+		}
+	}
+	return nodeID
 }
 
 // visits returns a Step's counters, creating them on first use.

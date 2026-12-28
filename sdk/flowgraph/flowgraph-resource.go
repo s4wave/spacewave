@@ -160,6 +160,58 @@ func (r *FlowgraphResource) ListFlowgraphChanges(ctx context.Context, request *L
 	return ReadFlowgraphChanges(ctx, ws, r.key, request.GetLimit())
 }
 
+// RestoreFlowgraphRevision restores an earlier revision from the World
+// changelog as a new committed revision. A stale expected revision commits
+// nothing and returns the current snapshot marked stale. Refuses with
+// ErrChangelogDisabled when the World keeps no changelog.
+func (r *FlowgraphResource) RestoreFlowgraphRevision(ctx context.Context, request *RestoreFlowgraphRevisionRequest) (*RestoreFlowgraphRevisionResponse, error) {
+	// Require the granting mount's write capability before opening a transaction.
+	if r.ws.GetReadOnly() || r.engine == nil {
+		return nil, tx.ErrNotWrite
+	}
+	write, err := r.engine.NewTransaction(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer write.Discard()
+
+	// Restore the selected changelog revision as a new authored edit.
+	resp, err := RestoreFlowgraphRevision(ctx, write, r.bus, r.engineID, r.key, request)
+	stale, isStale := errors.AsType[*StaleRevisionError](err)
+	var snapshot *FlowgraphSnapshot
+	if isStale {
+		snapshot = stale.Current
+	} else if err != nil {
+		return nil, err
+	} else {
+		snapshot = resp.GetSnapshot()
+	}
+
+	// Read what each node lacks before the commit so readback matches UpdateFlowgraph.
+	snapshot.Drafts, err = ReadDrafts(ctx, r.bus, r.engineID, snapshot.GetState())
+	if err != nil {
+		return nil, err
+	}
+	snapshot.PlacementStatuses, err = ReadPlacementStatuses(ctx, write, r.key, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if isStale {
+		return &RestoreFlowgraphRevisionResponse{
+			Snapshot:          snapshot,
+			RestoredFromSeqno: request.GetTargetSeqno(),
+			Stale:             true,
+		}, nil
+	}
+
+	// Wait for the durable commit.
+	if err := write.Commit(ctx); err != nil {
+		return nil, err
+	}
+	resp.Snapshot = snapshot
+	return resp, nil
+}
+
 // WatchFlowgraph streams committed graph changes until the stream is canceled.
 // It also sends a snapshot when a bound object appears, changes type or is
 // deleted, when a Device reports a node's state or could now take a waiting one,

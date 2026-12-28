@@ -58,6 +58,16 @@ type flowgraphRunArgs struct {
 	keepPaused cli.StringSlice
 	// extraVisits grants additional visits as repeatable <node-id>=<count> flags.
 	extraVisits rawStringSlice
+	// reuseCaptures lists capture Step node IDs explicitly reused on resume.
+	reuseCaptures cli.StringSlice
+	// newCaptures lists capture Step node IDs explicitly taking a new capture.
+	newCaptures cli.StringSlice
+	// pauseMode selects finish or cancel for in-flight Steps when pausing.
+	pauseMode string
+	// pauseReason optionally describes why the run is being paused.
+	pauseReason string
+	// pauseResult records the safe point returned by the latest pause transaction.
+	pauseResult *flowgraph.FlowgraphRunPause
 }
 
 // BuildFlags returns the run command's daemon and placement flags.
@@ -72,11 +82,22 @@ func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
 
 	// Expose resume/preview choices, branch-clearing, or history-pruning flags on their actions.
 	switch a.action {
+	case "pause":
+		flags = append(flags,
+			&cli.StringFlag{Name: "mode", Value: "finish", Usage: "in-flight step handling: finish or cancel", Destination: &a.pauseMode},
+			&cli.StringFlag{Name: "reason", Usage: "optional reason recorded with the pause", Destination: &a.pauseReason},
+		)
 	case "preview", "resume":
 		flags = append(flags,
 			&cli.StringSliceFlag{Name: "approve-effect", Usage: "approve rerunning this effectful Step node ID (repeatable)", Destination: &a.approveEffects},
 			&cli.StringSliceFlag{Name: "keep-paused", Usage: "keep this effectful Step node ID paused during resume (repeatable)", Destination: &a.keepPaused},
 			&cli.GenericFlag{Name: "extra-visits", Usage: "grant additional visits as <node-id>=<count> (repeatable)", Value: &a.extraVisits},
+			&cli.StringSliceFlag{Name: "reuse-capture", Usage: "reuse the prior capture for this capture Step node ID (repeatable)", Destination: &a.reuseCaptures},
+			&cli.StringSliceFlag{
+				Name:        "new-capture",
+				Usage:       "take a new capture for this capture Step node ID and mark dependents stale (repeatable)",
+				Destination: &a.newCaptures,
+			},
 		)
 	case "clear-paused":
 		flags = append(flags,
@@ -141,6 +162,15 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 			"cleared %d paused branches, dropped %d arrivals\n",
 			a.clearResult.ClearedBranches,
 			a.clearResult.DroppedArrivals,
+		)
+		return err
+	}
+	if a.action == "pause" && a.pauseResult != nil {
+		_, err := fmt.Fprintf(
+			os.Stderr,
+			"safe point: %s (reached=%v)\n",
+			a.pauseResult.GetSafePoint(),
+			a.pauseResult.GetSafePointReached(),
 		)
 		return err
 	}
@@ -357,6 +387,7 @@ func buildFlowgraphRunCommand() *cli.Command {
 		{"show", "show a run as protobuf JSON"},
 		{"tasks", "show the run's activation Tasks, and each Step's last one on a standing run, as protobuf JSON"},
 		{"watch", "watch run revisions until it pauses or completes"},
+		{"pause", "pause a running or paused run at a safe point, finishing or canceling in-flight Steps"},
 		{"preview", "compare a run's pinned graph revision with the current revision before resuming"},
 		{"resume", "resume a paused run on the current graph revision, or move a standing run onto it"},
 		{"clear-paused", "clear matching paused branches and optionally drop their queued arrivals"},
@@ -441,15 +472,31 @@ func runPlacement(workerKey, peerID string, sender peer.ID) *forge_worker.Placem
 func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sender peer.ID, key string) error {
 	// Resume, clear paused branches, or cancel a run without changing placement.
 	switch a.action {
+	case "pause":
+		mode, err := parsePauseMode(a.pauseMode)
+		if err != nil {
+			return err
+		}
+		resp, err := flowgraph_run.PauseRunWithOptions(ctx, tx, &flowgraph.PauseFlowgraphRunRequest{
+			RunKey: key,
+			Mode:   mode,
+			Reason: a.pauseReason,
+		})
+		if err != nil {
+			return err
+		}
+		a.pauseResult = resp.GetPause()
+		return nil
 	case "resume":
-		decisions, extras, err := a.parseResumeChoices()
+		decisions, extras, captures, err := a.parseResumeChoices()
 		if err != nil {
 			return err
 		}
 		return flowgraph_run.ResumeRunWithOptions(ctx, tx, key, &flowgraph.ResumeFlowgraphRunRequest{
-			RunKey:          key,
-			EffectDecisions: decisions,
-			ExtraVisits:     extras,
+			RunKey:           key,
+			EffectDecisions:  decisions,
+			ExtraVisits:      extras,
+			CaptureDecisions: captures,
 		})
 	case "clear-paused":
 		res, err := flowgraph_run.ClearPausedBranches(ctx, tx, key, flowgraph_run.ClearPausedOptions{
@@ -479,14 +526,15 @@ func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sende
 // writePreview prints the resume preview for key as protobuf JSON.
 func (a *flowgraphRunArgs) writePreview(ctx context.Context, ws world.WorldState, key string) error {
 	// Parse explicit simulation choices and compute the read-only preview.
-	decisions, extras, err := a.parseResumeChoices()
+	decisions, extras, captures, err := a.parseResumeChoices()
 	if err != nil {
 		return err
 	}
 	resp, err := flowgraph_run.PreviewResume(ctx, ws, &flowgraph.PreviewFlowgraphRunResumeRequest{
-		RunKey:          key,
-		EffectDecisions: decisions,
-		ExtraVisits:     extras,
+		RunKey:           key,
+		EffectDecisions:  decisions,
+		ExtraVisits:      extras,
+		CaptureDecisions: captures,
 	})
 	if err != nil {
 		return err
@@ -501,25 +549,42 @@ func (a *flowgraphRunArgs) writePreview(ctx context.Context, ws world.WorldState
 	return err
 }
 
-// parseResumeChoices converts --approve-effect, --keep-paused, and
-// --extra-visits flags into typed resume maps.
-func (a *flowgraphRunArgs) parseResumeChoices() (map[string]flowgraph.FlowgraphEffectDecision, map[string]uint32, error) {
+// parsePauseMode converts the CLI --mode flag into a FlowgraphPauseMode.
+func parsePauseMode(raw string) (flowgraph.FlowgraphPauseMode, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "finish", "finish-in-flight":
+		return flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT, nil
+	case "cancel", "cancel-in-flight":
+		return flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT, nil
+	default:
+		return flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_UNSPECIFIED, errors.Errorf("unknown --mode %q (want finish or cancel)", raw)
+	}
+}
+
+// parseResumeChoices converts --approve-effect, --keep-paused, --extra-visits,
+// --reuse-capture, and --new-capture flags into typed resume maps.
+func (a *flowgraphRunArgs) parseResumeChoices() (
+	map[string]flowgraph.FlowgraphEffectDecision,
+	map[string]uint32,
+	map[string]flowgraph.FlowgraphCaptureDecision,
+	error,
+) {
 	// Parse per-Step effect decisions and reject conflicting choices on one Step.
 	decisions := make(map[string]flowgraph.FlowgraphEffectDecision)
 	for _, id := range a.approveEffects.Value() {
 		id = strings.TrimSpace(id)
 		if id == "" {
-			return nil, nil, errors.New("--approve-effect requires a Step node ID")
+			return nil, nil, nil, errors.New("--approve-effect requires a Step node ID")
 		}
 		decisions[id] = flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN
 	}
 	for _, id := range a.keepPaused.Value() {
 		id = strings.TrimSpace(id)
 		if id == "" {
-			return nil, nil, errors.New("--keep-paused requires a Step node ID")
+			return nil, nil, nil, errors.New("--keep-paused requires a Step node ID")
 		}
 		if decisions[id] == flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN {
-			return nil, nil, errors.Errorf("step %q cannot have both --approve-effect and --keep-paused", id)
+			return nil, nil, nil, errors.Errorf("step %q cannot have both --approve-effect and --keep-paused", id)
 		}
 		decisions[id] = flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED
 	}
@@ -530,13 +595,33 @@ func (a *flowgraphRunArgs) parseResumeChoices() (map[string]flowgraph.FlowgraphE
 		nodeID, rawCount, ok := strings.Cut(raw, "=")
 		nodeID = strings.TrimSpace(nodeID)
 		if !ok || nodeID == "" {
-			return nil, nil, errors.Errorf("invalid --extra-visits %q (want <node-id>=<count>)", raw)
+			return nil, nil, nil, errors.Errorf("invalid --extra-visits %q (want <node-id>=<count>)", raw)
 		}
 		count, err := strconv.ParseUint(strings.TrimSpace(rawCount), 10, 32)
 		if err != nil || count == 0 {
-			return nil, nil, errors.Errorf("invalid --extra-visits count in %q (want positive uint32)", raw)
+			return nil, nil, nil, errors.Errorf("invalid --extra-visits count in %q (want positive uint32)", raw)
 		}
 		extras[nodeID] = uint32(count)
 	}
-	return decisions, extras, nil
+
+	// Parse per-capture reuse vs new-capture decisions and reject conflicts on one Step.
+	captures := make(map[string]flowgraph.FlowgraphCaptureDecision)
+	for _, id := range a.reuseCaptures.Value() {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil, nil, nil, errors.New("--reuse-capture requires a Step node ID")
+		}
+		captures[id] = flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE
+	}
+	for _, id := range a.newCaptures.Value() {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil, nil, nil, errors.New("--new-capture requires a Step node ID")
+		}
+		if captures[id] == flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE {
+			return nil, nil, nil, errors.Errorf("step %q cannot have both --reuse-capture and --new-capture", id)
+		}
+		captures[id] = flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE
+	}
+	return decisions, extras, captures, nil
 }

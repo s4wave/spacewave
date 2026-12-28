@@ -109,7 +109,7 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING {
 		return nil
 	}
-	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && isGateOnlyPause(childRun) {
+	if childRun.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED && (isGateOnlyPause(childRun) || childRun.GetPause().IsActive()) {
 		return nil
 	}
 
@@ -168,13 +168,17 @@ func (r *runner) routeComposite(ctx context.Context, activation *s4wave_flowgrap
 	}
 	r.returnInbox(activation)
 
-	// Record the confirmed receipt, accumulate child spend, and forward output.
+	// Accumulate child run spend and record the confirmed outcome and capture.
 	var childSpend uint64
 	for _, v := range childRun.GetVisits() {
 		childSpend += v.GetSpend()
 	}
 	activation.Receipt = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
 	activation.Output = outPort
+	r.clearStaleNode(activation.GetNodeId())
+	r.recordCapture(activation, outPort)
+
+	// Charge spend to the composite Step and forward the child output downstream.
 	r.visits(activation.GetNodeId()).Spend += childSpend
 	r.deliverOutput(activation.GetNodeId(), outPort, childTaskKey, childOutPort, activation.GetKey())
 	return nil

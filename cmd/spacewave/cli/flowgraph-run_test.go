@@ -175,10 +175,10 @@ func TestFlowgraphPruneHistoryFlags(t *testing.T) {
 	}
 }
 
-// TestFlowgraphResumeFlags verifies --approve-effect, --keep-paused, and
-// --extra-visits parsing and conflict rejection.
+// TestFlowgraphResumeFlags verifies --approve-effect, --keep-paused,
+// --extra-visits, --reuse-capture, --new-capture, and pause --mode parsing.
 func TestFlowgraphResumeFlags(t *testing.T) {
-	// Parse valid per-Step effect decisions and extra-visit counts.
+	// Parse valid per-Step effect, extra-visit, and capture choices.
 	args := &flowgraphRunArgs{action: "resume"}
 	app := cli.NewApp()
 	app.Flags = args.BuildFlags()
@@ -188,20 +188,24 @@ func TestFlowgraphResumeFlags(t *testing.T) {
 		"--approve-effect", "charge",
 		"--keep-paused", "notify",
 		"--extra-visits", "loop=2",
+		"--reuse-capture", "camA",
+		"--new-capture", "camB",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	decisions, extras, err := args.parseResumeChoices()
+	decisions, extras, captures, err := args.parseResumeChoices()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if decisions["charge"] != flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN ||
 		decisions["notify"] != flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED ||
-		extras["loop"] != 2 {
-		t.Fatalf("parsed choices = decisions:%v extras:%v", decisions, extras)
+		extras["loop"] != 2 ||
+		captures["camA"] != flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE ||
+		captures["camB"] != flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE {
+		t.Fatalf("parsed choices = decisions:%v extras:%v captures:%v", decisions, extras, captures)
 	}
 
-	// Reject conflicting --approve-effect and --keep-paused on the same Step.
+	// Reject conflicting effect or capture flags on the same Step.
 	conflict := &flowgraphRunArgs{action: "resume"}
 	if err := conflict.approveEffects.Set("charge"); err != nil {
 		t.Fatal(err)
@@ -209,7 +213,28 @@ func TestFlowgraphResumeFlags(t *testing.T) {
 	if err := conflict.keepPaused.Set("charge"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := conflict.parseResumeChoices(); err == nil {
+	if _, _, _, err := conflict.parseResumeChoices(); err == nil {
 		t.Fatal("conflicting effect flags succeeded")
+	}
+	capConflict := &flowgraphRunArgs{action: "resume"}
+	if err := capConflict.reuseCaptures.Set("camA"); err != nil {
+		t.Fatal(err)
+	}
+	if err := capConflict.newCaptures.Set("camA"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := capConflict.parseResumeChoices(); err == nil {
+		t.Fatal("conflicting capture flags succeeded")
+	}
+
+	// Parse valid and invalid pause --mode values.
+	if mode, err := parsePauseMode("finish"); err != nil || mode != flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_FINISH_IN_FLIGHT {
+		t.Fatalf("finish mode = %v err=%v", mode, err)
+	}
+	if mode, err := parsePauseMode("cancel"); err != nil || mode != flowgraph.FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_CANCEL_IN_FLIGHT {
+		t.Fatalf("cancel mode = %v err=%v", mode, err)
+	}
+	if _, err := parsePauseMode("bogus"); err == nil {
+		t.Fatal("unknown pause --mode succeeded")
 	}
 }

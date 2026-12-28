@@ -1,0 +1,62 @@
+[
+  {
+    "name": "start waiting step while paused",
+    "replace": [
+      [
+        "/\\ phase = \"running\"\n  /\\ waiting' = waiting \\ {s}",
+        "/\\ waiting' = waiting \\ {s}"
+      ]
+    ],
+    "expect": "NoStartWhilePaused"
+  },
+  {
+    "name": "mark safe point reached while steps remain in flight",
+    "replace": [
+      [
+        "/\\ safePointReached' = (inFlight = {})",
+        "/\\ safePointReached' = TRUE"
+      ]
+    ],
+    "expect": "SafePointAccurate"
+  },
+  {
+    "name": "reuse capture overwrites original timestamp",
+    "replace": [
+      [
+        "IF (c = \"c1\" /\\ newC1) \\/ (c = \"c2\" /\\ newC2) THEN 2 ELSE captureTime[c]]",
+        "2]"
+      ]
+    ],
+    "expect": "ReusePreservesOrigin"
+  },
+  {
+    "name": "new capture forgets to mark dependent stale",
+    "replace": [
+      [
+        "/\\ stale' = stale \\cup addedStale",
+        "/\\ UNCHANGED stale"
+      ]
+    ],
+    "expect": "NewCaptureStalesDependent"
+  },
+  {
+    "name": "restore overwrites history instead of appending new revision",
+    "replace": [
+      [
+        "/\\ graphRev' = graphRev + 1\n  /\\ history' = history \\cup {graphRev + 1}",
+        "/\\ graphRev' = 1\n  /\\ history' = {1}"
+      ]
+    ],
+    "expect": "HistoryAppendOnly"
+  },
+  {
+    "name": "new capture reruns effectful dependent without approval",
+    "replace": [
+      [
+        "/\\ (c2Choice # \"new\" \\/ approveD2)",
+        "/\\ TRUE"
+      ]
+    ],
+    "expect": "RestorePreservesPinnedAndEffects"
+  }
+]

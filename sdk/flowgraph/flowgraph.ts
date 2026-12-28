@@ -5,14 +5,18 @@ import { Client, openRpcStream } from 'starpc'
 import type { IWorldState } from '../world/world-state.js'
 import {
   CreateFlowgraphOp,
+  type FlowgraphCaptureDecision,
   type FlowgraphEffectDecision,
+  type FlowgraphPauseMode,
   type FlowgraphRun,
   type FlowgraphRunList,
+  type FlowgraphRunPause,
   type FlowgraphSnapshot,
   type GetFlowgraphCatalogResponse,
   type ListFlowgraphChangesResponse,
   type NodeTrackEvent,
   type PreviewFlowgraphRunResumeResponse,
+  type RestoreFlowgraphRevisionResponse,
   type UpdateFlowgraphRequest,
   type WatchFlowgraphValueResponse,
 } from './flowgraph.pb.js'
@@ -110,6 +114,26 @@ export class FlowgraphHandle extends Resource {
     return this.service.ListFlowgraphChanges({ limit }, abortSignal)
   }
 
+  /**
+   * restoreRevision restores an earlier changelog revision as a new committed
+   * revision without rewriting history or repeating run effects. Throws
+   * StaleRevisionError when expectedRevision no longer matches.
+   */
+  async restoreRevision(
+    targetSeqno: bigint,
+    expectedRevision = 0n,
+    abortSignal?: AbortSignal,
+  ): Promise<RestoreFlowgraphRevisionResponse> {
+    const response = await this.service.RestoreFlowgraphRevision(
+      { targetSeqno, expectedRevision },
+      abortSignal,
+    )
+    if (response.stale && response.snapshot) {
+      throw new StaleRevisionError(expectedRevision, response.snapshot)
+    }
+    return response
+  }
+
   /** watch pushes committed graph changes until canceled or released. */
   async *watch(abortSignal?: AbortSignal): AsyncIterable<FlowgraphSnapshot> {
     const stream = this.service.WatchFlowgraph({}, abortSignal)
@@ -169,6 +193,29 @@ export class FlowgraphHandle extends Resource {
   }
 
   /**
+   * pauseRun pauses a running or paused run at a safe point, letting running
+   * Steps finish or canceling them immediately.
+   */
+  async pauseRun(
+    runKey: string,
+    options?: {
+      mode?: FlowgraphPauseMode
+      reason?: string
+    },
+    abortSignal?: AbortSignal,
+  ): Promise<FlowgraphRunPause | undefined> {
+    const response = await this.service.PauseFlowgraphRun(
+      {
+        runKey,
+        mode: options?.mode,
+        reason: options?.reason,
+      },
+      abortSignal,
+    )
+    return response.pause
+  }
+
+  /**
    * cancelRun ends a running or paused run of this graph. A standing or
    * complete run is refused.
    */
@@ -186,6 +233,7 @@ export class FlowgraphHandle extends Resource {
     options?: {
       effectDecisions?: Record<string, FlowgraphEffectDecision>
       extraVisits?: Record<string, number>
+      captureDecisions?: Record<string, FlowgraphCaptureDecision>
     },
     abortSignal?: AbortSignal,
   ): Promise<PreviewFlowgraphRunResumeResponse> {
@@ -194,6 +242,7 @@ export class FlowgraphHandle extends Resource {
         runKey,
         effectDecisions: options?.effectDecisions,
         extraVisits: options?.extraVisits,
+        captureDecisions: options?.captureDecisions,
       },
       abortSignal,
     )
@@ -210,6 +259,7 @@ export class FlowgraphHandle extends Resource {
     options?: {
       effectDecisions?: Record<string, FlowgraphEffectDecision>
       extraVisits?: Record<string, number>
+      captureDecisions?: Record<string, FlowgraphCaptureDecision>
     },
   ): Promise<void> {
     await this.service.ResumeFlowgraphRun(
@@ -217,6 +267,7 @@ export class FlowgraphHandle extends Resource {
         runKey,
         effectDecisions: options?.effectDecisions,
         extraVisits: options?.extraVisits,
+        captureDecisions: options?.captureDecisions,
       },
       abortSignal,
     )

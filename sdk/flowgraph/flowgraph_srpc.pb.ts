@@ -14,8 +14,12 @@ import {
   ListFlowgraphChangesRequest,
   ListFlowgraphChangesResponse,
   NodeTrackEvent,
+  PauseFlowgraphRunRequest,
+  PauseFlowgraphRunResponse,
   PreviewFlowgraphRunResumeRequest,
   PreviewFlowgraphRunResumeResponse,
+  RestoreFlowgraphRevisionRequest,
+  RestoreFlowgraphRevisionResponse,
   ResumeFlowgraphRunRequest,
   ResumeFlowgraphRunResponse,
   UpdateFlowgraphRequest,
@@ -161,6 +165,31 @@ export const FlowgraphResourceServiceDefinition = {
       I: WatchFlowgraphValueRequest,
       O: WatchFlowgraphValueResponse,
       kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * RestoreFlowgraphRevision restores an earlier revision from the World
+     * changelog as a new revision without rewriting history or repeating run
+     * effects. Refuses when the World keeps no changelog.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.RestoreFlowgraphRevision
+     */
+    RestoreFlowgraphRevision: {
+      name: 'RestoreFlowgraphRevision',
+      I: RestoreFlowgraphRevisionRequest,
+      O: RestoreFlowgraphRevisionResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * PauseFlowgraphRun pauses a running or paused run at a safe point, either
+     * letting running Steps finish or canceling them immediately.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PauseFlowgraphRun
+     */
+    PauseFlowgraphRun: {
+      name: 'PauseFlowgraphRun',
+      I: PauseFlowgraphRunRequest,
+      O: PauseFlowgraphRunResponse,
+      kind: MethodKind.Unary,
     },
     /**
      * CancelFlowgraphRun ends a running or paused run of this graph.
@@ -313,6 +342,29 @@ export interface FlowgraphResourceService {
     request: WatchFlowgraphValueRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<WatchFlowgraphValueResponse>
+
+  /**
+   * RestoreFlowgraphRevision restores an earlier revision from the World
+   * changelog as a new revision without rewriting history or repeating run
+   * effects. Refuses when the World keeps no changelog.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.RestoreFlowgraphRevision
+   */
+  RestoreFlowgraphRevision(
+    request: RestoreFlowgraphRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RestoreFlowgraphRevisionResponse>
+
+  /**
+   * PauseFlowgraphRun pauses a running or paused run at a safe point, either
+   * letting running Steps finish or canceling them immediately.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PauseFlowgraphRun
+   */
+  PauseFlowgraphRun(
+    request: PauseFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PauseFlowgraphRunResponse>
 
   /**
    * CancelFlowgraphRun ends a running or paused run of this graph.
@@ -472,6 +524,31 @@ export interface FlowgraphResourceServiceHandler {
   ): MessageStream<WatchFlowgraphValueResponse>
 
   /**
+   * RestoreFlowgraphRevision restores an earlier revision from the World
+   * changelog as a new revision without rewriting history or repeating run
+   * effects. Refuses when the World keeps no changelog.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.RestoreFlowgraphRevision
+   */
+  RestoreFlowgraphRevision(
+    request: RestoreFlowgraphRevisionRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RestoreFlowgraphRevisionResponse>
+
+  /**
+   * PauseFlowgraphRun pauses a running or paused run at a safe point, either
+   * letting running Steps finish or canceling them immediately.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PauseFlowgraphRun
+   */
+  PauseFlowgraphRun(
+    request: PauseFlowgraphRunRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<PauseFlowgraphRunResponse>
+
+  /**
    * CancelFlowgraphRun ends a running or paused run of this graph.
    *
    * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
@@ -528,6 +605,8 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.WatchFlowgraphRuns = this.WatchFlowgraphRuns.bind(this)
     this.WatchFlowgraphRun = this.WatchFlowgraphRun.bind(this)
     this.WatchFlowgraphValue = this.WatchFlowgraphValue.bind(this)
+    this.RestoreFlowgraphRevision = this.RestoreFlowgraphRevision.bind(this)
+    this.PauseFlowgraphRun = this.PauseFlowgraphRun.bind(this)
     this.CancelFlowgraphRun = this.CancelFlowgraphRun.bind(this)
     this.PreviewFlowgraphRunResume = this.PreviewFlowgraphRunResume.bind(this)
     this.ResumeFlowgraphRun = this.ResumeFlowgraphRun.bind(this)
@@ -725,6 +804,47 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(WatchFlowgraphValueResponse)(result)
+  }
+
+  /**
+   * RestoreFlowgraphRevision restores an earlier revision from the World
+   * changelog as a new revision without rewriting history or repeating run
+   * effects. Refuses when the World keeps no changelog.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.RestoreFlowgraphRevision
+   */
+  async RestoreFlowgraphRevision(
+    request: RestoreFlowgraphRevisionRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RestoreFlowgraphRevisionResponse> {
+    const requestMsg = RestoreFlowgraphRevisionRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.RestoreFlowgraphRevision.name,
+      RestoreFlowgraphRevisionRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RestoreFlowgraphRevisionResponse.fromBinary(result)
+  }
+
+  /**
+   * PauseFlowgraphRun pauses a running or paused run at a safe point, either
+   * letting running Steps finish or canceling them immediately.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.PauseFlowgraphRun
+   */
+  async PauseFlowgraphRun(
+    request: PauseFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PauseFlowgraphRunResponse> {
+    const requestMsg = PauseFlowgraphRunRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.PauseFlowgraphRun.name,
+      PauseFlowgraphRunRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return PauseFlowgraphRunResponse.fromBinary(result)
   }
 
   /**

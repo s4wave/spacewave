@@ -220,7 +220,7 @@ func ResumeRunWithOptions(
 		world.ReleaseObjectState(obj)
 		return err
 	}
-	plan, err := planResume(ctx, ws, run, pinnedGraph, snapshot, req.GetEffectDecisions(), req.GetExtraVisits())
+	plan, err := planResume(ctx, ws, run, pinnedGraph, snapshot, req.GetEffectDecisions(), req.GetExtraVisits(), req.GetCaptureDecisions())
 	if err != nil {
 		world.ReleaseObjectState(obj)
 		return err
@@ -250,7 +250,10 @@ func ResumeRunWithOptions(
 		if run.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING &&
 			len(run.GetPausedBranches()) == 0 &&
 			len(req.GetExtraVisits()) == 0 &&
-			len(plan.preview.HeldNodeIDs()) == 0 {
+			len(plan.preview.HeldNodeIDs()) == 0 &&
+			len(plan.newCaptures) == 0 &&
+			len(plan.reuseCaptures) == 0 &&
+			!run.GetPause().IsActive() {
 			world.ReleaseObjectState(obj)
 			return nil
 		}
@@ -328,10 +331,11 @@ func ResumeRunWithOptions(
 			heldSeen[pk] = true
 		}
 	}
+
+	// Update paused branches, clear any active owner pause, and apply capture choices.
 	next.PausedBranches = keptBranches
-	next.Arrivals = slices.DeleteFunc(next.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
-		return !accepts(graph, arrival)
-	})
+	next.Pause = nil
+	applyCaptureResume(next, graph, plan)
 
 	// Transition to RUNNING when work can proceed or no held branch remains;
 	// otherwise stay PAUSED on the remaining held branches without flickering.
@@ -610,4 +614,100 @@ func accepts(graph *s4wave_flowgraph.Flowgraph, arrival *s4wave_flowgraph.Flowgr
 		return len(ports) == 0
 	}
 	return slices.Contains(ports, arrival.GetPort())
+}
+
+// applyCaptureResume queues fresh capture triggers, records stale dependents
+// in run.StaleNodes, and re-supplies reused sibling outputs into stale joins.
+func applyCaptureResume(
+	run *s4wave_flowgraph.FlowgraphRun,
+	graph *s4wave_flowgraph.Flowgraph,
+	plan *resumePlan,
+) {
+	// Drop arrivals unaccepted by targetGraph, targeting reused captures, or
+	// emitted by captures and dependents invalidated by NEW_CAPTURE.
+	run.Arrivals = slices.DeleteFunc(run.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
+		if !accepts(graph, arrival) {
+			return true
+		}
+		if plan.reuseCaptures[arrival.GetNodeId()] {
+			return true
+		}
+		from := arrival.GetFromNode()
+		return from != "" && (plan.newCaptures[from] || len(plan.staleByNode[from]) > 0)
+	})
+
+	// Queue fresh arrivals for each capture Step taking a new capture.
+	for _, capID := range slices.Sorted(maps.Keys(plan.newCaptures)) {
+		step := graph.GetNodes()[capID].GetStep()
+		existing := make([]*s4wave_flowgraph.FlowgraphArrival, 0)
+		for _, arrival := range run.GetArrivals() {
+			if arrival.GetNodeId() == capID {
+				existing = append(existing, arrival)
+			}
+		}
+		if len(readyArrivalKeys(graph, capID, step, existing, nil)) == 0 {
+			run.Arrivals = append(run.Arrivals, captureRetriggerArrivals(run, graph, capID)...)
+		}
+	}
+	if len(plan.staleByNode) == 0 {
+		return
+	}
+
+	// Index each non-stale Step's latest confirmed activation for join re-supply.
+	latestConfirmed := make(map[string]*s4wave_flowgraph.FlowgraphActivation)
+	for _, act := range run.GetActivations() {
+		if act.GetDone() && act.GetOutput() != "" {
+			latestConfirmed[act.GetNodeId()] = act
+		}
+	}
+	for id, settled := range run.GetSettled() {
+		if settled.GetDone() && settled.GetOutput() != "" {
+			latestConfirmed[id] = settled
+		}
+	}
+
+	// Mark every dependent stale and re-supply reused sibling inputs on joins.
+	if run.StaleNodes == nil {
+		run.StaleNodes = make(map[string]string, len(plan.staleByNode))
+	}
+	for _, depID := range slices.Sorted(maps.Keys(plan.staleByNode)) {
+		sources := plan.staleByNode[depID]
+		run.StaleNodes[depID] = "stale: new capture on " + strings.Join(sources, ", ")
+		for _, connID := range slices.Sorted(maps.Keys(graph.GetConnections())) {
+			conn := graph.GetConnections()[connID]
+			if conn.GetInputNode() != depID {
+				continue
+			}
+			upID := conn.GetOutputNode()
+			if plan.newCaptures[upID] || len(plan.staleByNode[upID]) > 0 {
+				continue
+			}
+			act := latestConfirmed[upID]
+			if act == nil || act.GetOutput() != conn.GetOutputPort() || act.GetTaskKey() == "" {
+				continue
+			}
+			if hasWaitingArrivalOnPort(run, depID, conn.GetInputPort()) {
+				continue
+			}
+			arrival := newArrival(conn, act.GetKey())
+			arrival.Source = &s4wave_flowgraph.FlowgraphArrival_TaskOutput{
+				TaskOutput: &s4wave_flowgraph.FlowgraphTaskOutput{
+					TaskKey:    act.GetTaskKey(),
+					OutputName: conn.GetOutputPort(),
+				},
+			}
+			run.Arrivals = append(run.Arrivals, arrival)
+		}
+	}
+}
+
+// hasWaitingArrivalOnPort reports whether run already holds an arrival for
+// (nodeID, port).
+func hasWaitingArrivalOnPort(run *s4wave_flowgraph.FlowgraphRun, nodeID, port string) bool {
+	for _, arrival := range run.GetArrivals() {
+		if arrival.GetNodeId() == nodeID && arrival.GetPort() == port {
+			return true
+		}
+	}
+	return false
 }

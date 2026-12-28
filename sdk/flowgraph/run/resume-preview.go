@@ -13,6 +13,14 @@ import (
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
 
+// resumeStepExecState summarizes whether one Step has completed or in-flight activations.
+type resumeStepExecState struct {
+	// completed reports whether the Step has at least one routed activation output.
+	completed bool
+	// inFlight reports whether the Step has an unfinished activation.
+	inFlight bool
+}
+
 // resumePlan holds the computed preview and per-Step decisions shared by
 // PreviewResume and ResumeRunWithOptions.
 type resumePlan struct {
@@ -26,7 +34,14 @@ type resumePlan struct {
 	heldGateKey map[string]string
 	// unapproved lists effectful Steps that would rerun without approval.
 	unapproved []*s4wave_flowgraph.FlowgraphResumeStepPreview
-	// noop is true when a non-standing running run has no paused branches.
+	// newCaptures lists capture Step node IDs chosen as NEW_CAPTURE that will run.
+	newCaptures map[string]bool
+	// reuseCaptures lists capture Step node IDs explicitly chosen as REUSE.
+	reuseCaptures map[string]bool
+	// staleByNode maps each dependent Step node ID to the sorted capture Step
+	// node IDs whose NEW_CAPTURE choice marked it stale.
+	staleByNode map[string][]string
+	// noop is true when a non-standing running run has no paused branches or new captures.
 	noop bool
 }
 
@@ -50,7 +65,7 @@ func PreviewResume(
 	}
 
 	// Compute the shared resume plan without modifying any World state.
-	plan, err := planResume(ctx, ws, run, pinnedGraph, targetSnapshot, req.GetEffectDecisions(), req.GetExtraVisits())
+	plan, err := planResume(ctx, ws, run, pinnedGraph, targetSnapshot, req.GetEffectDecisions(), req.GetExtraVisits(), req.GetCaptureDecisions())
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +73,8 @@ func PreviewResume(
 }
 
 // planResume computes the deterministic per-Step actions for resuming run from
-// pinnedGraph onto targetSnapshot under effectDecisions and extraVisits.
+// pinnedGraph onto targetSnapshot under effectDecisions, extraVisits, and
+// captureDecisions.
 func planResume(
 	ctx context.Context,
 	ws world.WorldState,
@@ -67,13 +83,19 @@ func planResume(
 	targetSnapshot *s4wave_flowgraph.FlowgraphSnapshot,
 	effectDecisions map[string]s4wave_flowgraph.FlowgraphEffectDecision,
 	extraVisits map[string]uint32,
+	captureDecisions map[string]s4wave_flowgraph.FlowgraphCaptureDecision,
 ) (*resumePlan, error) {
-	// Validate the run's lifecycle state and every supplied effect decision.
+	// Validate the run's lifecycle state and every supplied effect and capture decision.
+	targetGraph := targetSnapshot.GetState()
+	newCaptures, reuseCaptures, err := validateCaptureDecisions(run, pinnedGraph, targetGraph, captureDecisions)
+	if err != nil {
+		return nil, err
+	}
 	var noop bool
 	switch run.GetState() {
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED:
 	case s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING:
-		if !run.GetStanding() && len(run.GetPausedBranches()) == 0 {
+		if !run.GetStanding() && len(run.GetPausedBranches()) == 0 && len(newCaptures) == 0 {
 			noop = true
 		}
 	default:
@@ -89,16 +111,16 @@ func planResume(
 		}
 	}
 
-	// Index the run's completed, settled, and in-flight activations per Step.
-	targetGraph := targetSnapshot.GetState()
+	// Index each Step's completed, settled, and in-flight activation state.
 	candidates := collectResumeStepIDs(run, pinnedGraph, targetGraph)
-	hasCompleted := make(map[string]bool)
-	hasInFlight := make(map[string]bool)
+	stepState := make(map[string]resumeStepExecState)
 	activeKeys := make(map[string]map[string]bool)
 	for _, act := range run.GetActivations() {
 		id := act.GetNodeId()
+		st := stepState[id]
 		if !act.GetDone() {
-			hasInFlight[id] = true
+			st.inFlight = true
+			stepState[id] = st
 			if activeKeys[id] == nil {
 				activeKeys[id] = make(map[string]bool)
 			}
@@ -106,12 +128,15 @@ func planResume(
 			continue
 		}
 		if act.GetOutput() != "" {
-			hasCompleted[id] = true
+			st.completed = true
+			stepState[id] = st
 		}
 	}
 	for id, settled := range run.GetSettled() {
 		if settled.GetDone() && settled.GetOutput() != "" {
-			hasCompleted[id] = true
+			st := stepState[id]
+			st.completed = true
+			stepState[id] = st
 		}
 	}
 
@@ -131,18 +156,44 @@ func planResume(
 		}
 	}
 
+	// Determine which NEW_CAPTURE Steps will actually rerun so only active new
+	// captures mark downstream dependents stale.
+	activeNewCaptures := make(map[string]bool, len(newCaptures))
+	for _, capID := range slices.Sorted(maps.Keys(newCaptures)) {
+		st := stepState[capID]
+		capPreview, _, _, err := classifyResumeStep(
+			ctx, ws, run, pinnedGraph, targetGraph, capID, noop,
+			st.completed, st.inFlight, activeKeys[capID],
+			pausedByNode[capID], acceptedByNode[capID], droppedByNode[capID],
+			effectDecisions[capID], extraVisits[capID],
+			s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE, nil,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if capPreview.GetAction() == s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_RERUN {
+			activeNewCaptures[capID] = true
+		}
+	}
+	staleByNode := collectStaleDependents(targetGraph, activeNewCaptures)
+
 	// Classify each candidate Step in deterministic node ID order.
 	plan := &resumePlan{
 		preview: &s4wave_flowgraph.PreviewFlowgraphRunResumeResponse{
 			PinnedRevision: run.GetFlowgraphRevision(),
 			TargetRevision: targetSnapshot.GetRevision(),
+			Pause:          run.GetPause().CloneVT(),
 		},
-		stepByID:    make(map[string]*s4wave_flowgraph.FlowgraphResumeStepPreview, len(candidates)),
-		heldKeys:    make(map[string][]string),
-		heldGateKey: make(map[string]string),
-		noop:        noop,
+		stepByID:      make(map[string]*s4wave_flowgraph.FlowgraphResumeStepPreview, len(candidates)),
+		heldKeys:      make(map[string][]string),
+		heldGateKey:   make(map[string]string),
+		newCaptures:   activeNewCaptures,
+		reuseCaptures: reuseCaptures,
+		staleByNode:   staleByNode,
+		noop:          noop,
 	}
 	for _, id := range candidates {
+		st := stepState[id]
 		stepPreview, readyKeys, gateKey, err := classifyResumeStep(
 			ctx,
 			ws,
@@ -151,14 +202,16 @@ func planResume(
 			targetGraph,
 			id,
 			noop,
-			hasCompleted[id],
-			hasInFlight[id],
+			st.completed,
+			st.inFlight,
 			activeKeys[id],
 			pausedByNode[id],
 			acceptedByNode[id],
 			droppedByNode[id],
 			effectDecisions[id],
 			extraVisits[id],
+			captureDecisions[id],
+			staleByNode[id],
 		)
 		if err != nil {
 			return nil, err
@@ -203,15 +256,22 @@ func classifyResumeStep(
 	droppedArrivals uint32,
 	decision s4wave_flowgraph.FlowgraphEffectDecision,
 	reqExtra uint32,
+	captureDecision s4wave_flowgraph.FlowgraphCaptureDecision,
+	staleSources []string,
 ) (*s4wave_flowgraph.FlowgraphResumeStepPreview, []string, string, error) {
 	// Resolve the Step's pinned and target node definitions.
+	newCapture := captureDecision == s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE
+	reuseCapture := captureDecision == s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE
 	pinnedNode := pinnedGraph.GetNodes()[id]
 	targetNode := targetGraph.GetNodes()[id]
 	wasStep := pinnedNode.GetTypeId() == s4wave_flowgraph.StepNodeTypeID
 	isStep := targetNode.GetTypeId() == s4wave_flowgraph.StepNodeTypeID
 
-	// Combine effect declarations, receipt state, and preserved visit counts.
+	// Combine effect, capture, receipt, staleness, and preserved visit state.
 	effect := mergedStepEffect(pinnedNode.GetStep(), targetNode.GetStep())
+	capture := mergedStepCapture(pinnedNode.GetStep(), targetNode.GetStep())
+	existingCapture := existingCaptureForStep(run, id)
+	stale := len(staleSources) > 0 || run.GetStaleNodes()[id] != ""
 	receipt := stepReceiptState(run, id, pausedBranches, effect != nil)
 	if effect == nil && receipt == s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN {
 		effect = &s4wave_flowgraph.FlowgraphEffect{
@@ -223,17 +283,21 @@ func classifyResumeStep(
 
 	// Report a Step removed from the target graph as DROPPED.
 	if !isStep {
-		if !wasStep && !hasCompleted && !hasInFlight && len(pausedBranches) == 0 && droppedArrivals == 0 && visits == nil {
+		if !wasStep && !hasCompleted && !hasInFlight && len(pausedBranches) == 0 && droppedArrivals == 0 && visits == nil && existingCapture == nil {
 			return nil, nil, "", nil
 		}
 		return &s4wave_flowgraph.FlowgraphResumeStepPreview{
-			NodeId:          id,
-			Action:          s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_DROPPED,
-			Reason:          "step removed from target graph",
-			Effect:          effect,
-			Receipt:         receipt,
-			CurrentVisits:   curVisits,
-			DroppedArrivals: droppedArrivals,
+			NodeId:             id,
+			Action:             s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_DROPPED,
+			Reason:             "step removed from target graph",
+			Effect:             effect,
+			Receipt:            receipt,
+			CurrentVisits:      curVisits,
+			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}, nil, "", nil
 	}
 
@@ -241,8 +305,8 @@ func classifyResumeStep(
 	targetStep := targetNode.GetStep()
 	effectiveMax := effectiveVisitLimit(targetStep, visits, reqExtra)
 
-	// Build the Step's effective waiting arrivals, including a synthetic start
-	// arrival for a source Step newly added to a standing run.
+	// Build the Step's effective waiting arrivals, including synthetic arrivals
+	// for a new standing source or a capture Step explicitly taking a new capture.
 	virtualArrivals := acceptedArrivals
 	newStandingSource := run.GetStanding() &&
 		len(inputPorts(targetGraph, id)) == 0 &&
@@ -251,14 +315,24 @@ func classifyResumeStep(
 		virtualArrivals = append(slices.Clone(acceptedArrivals), &s4wave_flowgraph.FlowgraphArrival{NodeId: id})
 	}
 	var readyKeys []string
-	if !noop {
+	if !noop && !reuseCapture {
 		readyKeys = readyArrivalKeys(targetGraph, id, targetStep, virtualArrivals, activeKeys)
+		if newCapture && len(readyKeys) == 0 {
+			synth := captureRetriggerArrivals(run, targetGraph, id)
+			if len(synth) != 0 {
+				readyKeys = readyArrivalKeys(targetGraph, id, targetStep, append(slices.Clone(virtualArrivals), synth...), activeKeys)
+			}
+		}
 	}
 
-	// Classify ready Steps into HELD (bound/keep-paused/gate) or RERUN.
-	// Check KEEP_PAUSED before closed gates so opening a gate never releases
-	// an effectful Step the caller explicitly kept paused.
-	if len(readyKeys) != 0 {
+	// Mark downstream dependents of a NEW_CAPTURE as needing recomputation once
+	// the fresh capture arrives, applying the same bound, effect, and gate checks.
+	staleRerun := len(staleSources) > 0 && len(readyKeys) == 0 && !hasInFlight
+	if len(readyKeys) != 0 || staleRerun {
+		effectiveKeys := readyKeys
+		if len(effectiveKeys) == 0 {
+			effectiveKeys = []string{""}
+		}
 		entry := &s4wave_flowgraph.FlowgraphResumeStepPreview{
 			NodeId:             id,
 			Effect:             effect,
@@ -266,17 +340,21 @@ func classifyResumeStep(
 			CurrentVisits:      curVisits,
 			EffectiveMaxVisits: clampUint32(effectiveMax),
 			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}
 		if reason, visitBlocked := stepBlockReason(targetStep, visits, reqExtra); reason != "" {
 			entry.Action = s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD
 			entry.Reason = reason
 			entry.NeedsExtraVisits = visitBlocked
-			return entry, readyKeys, "", nil
+			return entry, effectiveKeys, "", nil
 		}
 		if effect != nil && decision == s4wave_flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_KEEP_PAUSED {
 			entry.Action = s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD
 			entry.Reason = "effectful step kept paused"
-			return entry, readyKeys, "", nil
+			return entry, effectiveKeys, "", nil
 		}
 		if gateKey := strings.TrimSpace(targetStep.GetGateObjectKey()); gateKey != "" {
 			snap, err := lookupGateSnapshot(ctx, ws, gateKey)
@@ -286,11 +364,15 @@ func classifyResumeStep(
 			if !snap.open {
 				entry.Action = s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_HELD
 				entry.Reason = snap.reason
-				return entry, readyKeys, gateKey, nil
+				return entry, effectiveKeys, gateKey, nil
 			}
 		}
 		entry.Action = s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_RERUN
 		switch {
+		case newCapture:
+			entry.Reason = "new capture requested"
+		case len(staleSources) > 0:
+			entry.Reason = "stale: new capture requested on " + strings.Join(staleSources, ", ")
 		case len(pausedBranches) != 0:
 			entry.Reason = pausedBranches[0].GetReason()
 		case newStandingSource:
@@ -301,7 +383,7 @@ func classifyResumeStep(
 		if effect != nil && decision != s4wave_flowgraph.FlowgraphEffectDecision_FLOWGRAPH_EFFECT_DECISION_APPROVE_RERUN {
 			entry.NeedsEffectApproval = true
 		}
-		return entry, readyKeys, "", nil
+		return entry, effectiveKeys, "", nil
 	}
 
 	// Classify non-ready Steps: in-flight, reused, dropped pending arrivals, or held.
@@ -316,17 +398,29 @@ func classifyResumeStep(
 			CurrentVisits:      curVisits,
 			EffectiveMaxVisits: clampUint32(effectiveMax),
 			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}, nil, "", nil
-	case hasCompleted:
+	case hasCompleted || reuseCapture:
+		reason := "prior output reused"
+		if existingCapture != nil {
+			reason = "prior capture reused"
+		}
 		return &s4wave_flowgraph.FlowgraphResumeStepPreview{
 			NodeId:             id,
 			Action:             s4wave_flowgraph.FlowgraphResumeStepAction_FLOWGRAPH_RESUME_STEP_ACTION_REUSED,
-			Reason:             "prior output reused",
+			Reason:             reason,
 			Effect:             effect,
 			Receipt:            receipt,
 			CurrentVisits:      curVisits,
 			EffectiveMaxVisits: clampUint32(effectiveMax),
 			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}, nil, "", nil
 	case droppedArrivals > 0:
 		return &s4wave_flowgraph.FlowgraphResumeStepPreview{
@@ -338,6 +432,10 @@ func classifyResumeStep(
 			CurrentVisits:      curVisits,
 			EffectiveMaxVisits: clampUint32(effectiveMax),
 			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}, nil, "", nil
 	case len(pausedBranches) > 0:
 		return &s4wave_flowgraph.FlowgraphResumeStepPreview{
@@ -349,6 +447,10 @@ func classifyResumeStep(
 			CurrentVisits:      curVisits,
 			EffectiveMaxVisits: clampUint32(effectiveMax),
 			DroppedArrivals:    droppedArrivals,
+			Capture:            capture,
+			ExistingCapture:    existingCapture.CloneVT(),
+			Stale:              stale,
+			StaleDueToCaptures: slices.Clone(staleSources),
 		}, nil, "", nil
 	default:
 		return nil, nil, "", nil
@@ -454,27 +556,22 @@ func stepReceiptState(
 		}
 	}
 
-	// Track the latest completed activation's receipt per arrival key.
+	// Track the latest completed activation's receipt per arrival key, including
+	// standing-run activations moved into run.Settled.
 	byKey := make(map[string]s4wave_flowgraph.FlowgraphReceiptState)
 	for _, act := range run.GetActivations() {
 		if act.GetNodeId() != nodeID || !act.GetDone() {
 			continue
 		}
-		state := act.GetReceipt()
-		if state == s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
-			if act.GetOutput() != "" {
-				state = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
-			} else if effectful {
-				state = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
-			}
-		}
-		if state != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
+		if state := activationReceiptState(act, effectful); state != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
 			byKey[act.GetKey()] = state
 		}
 	}
-	if settled := run.GetSettled()[nodeID]; settled != nil && settled.GetDone() && settled.GetOutput() != "" {
+	if settled := run.GetSettled()[nodeID]; settled != nil && settled.GetDone() {
 		if _, exists := byKey[settled.GetKey()]; !exists {
-			byKey[settled.GetKey()] = s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
+			if state := activationReceiptState(settled, effectful); state != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
+				byKey[settled.GetKey()] = state
+			}
 		}
 	}
 
@@ -490,6 +587,25 @@ func stepReceiptState(
 	}
 	if confirmed {
 		return s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
+	}
+	return s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED
+}
+
+// activationReceiptState returns act's explicit receipt state, inferring
+// CONFIRMED when an output was routed or UNKNOWN when an effectful activation
+// ended without a confirmed output.
+func activationReceiptState(
+	act *s4wave_flowgraph.FlowgraphActivation,
+	effectful bool,
+) s4wave_flowgraph.FlowgraphReceiptState {
+	if state := act.GetReceipt(); state != s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED {
+		return state
+	}
+	if act.GetOutput() != "" {
+		return s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_CONFIRMED
+	}
+	if effectful {
+		return s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNKNOWN
 	}
 	return s4wave_flowgraph.FlowgraphReceiptState_FLOWGRAPH_RECEIPT_STATE_UNSPECIFIED
 }
@@ -618,4 +734,144 @@ func clampUint32(v uint64) uint32 {
 		return math.MaxUint32
 	}
 	return uint32(v)
+}
+
+// validateCaptureDecisions validates per-capture reuse vs new-capture choices
+// and returns the sets of NEW_CAPTURE and explicit REUSE Step node IDs.
+func validateCaptureDecisions(
+	run *s4wave_flowgraph.FlowgraphRun,
+	pinnedGraph *s4wave_flowgraph.Flowgraph,
+	targetGraph *s4wave_flowgraph.Flowgraph,
+	decisions map[string]s4wave_flowgraph.FlowgraphCaptureDecision,
+) (map[string]bool, map[string]bool, error) {
+	// Validate each per-capture choice in deterministic node ID order.
+	newCaptures := make(map[string]bool)
+	reuseCaptures := make(map[string]bool)
+	for _, nodeID := range slices.Sorted(maps.Keys(decisions)) {
+		decision := decisions[nodeID]
+		switch decision {
+		case s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_UNSPECIFIED:
+			continue
+		case s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE,
+			s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_NEW_CAPTURE:
+		default:
+			return nil, nil, errors.Errorf("invalid capture decision %v for step %q", decision, nodeID)
+		}
+
+		// Require the named Step to be declared or recorded as a capture.
+		pinnedStep := pinnedGraph.GetNodes()[nodeID].GetStep()
+		targetNode := targetGraph.GetNodes()[nodeID]
+		existing := existingCaptureForStep(run, nodeID)
+		if !pinnedStep.IsCapture() && !targetNode.GetStep().IsCapture() && existing == nil {
+			return nil, nil, errors.Errorf("step %q is not a capture step", nodeID)
+		}
+		if decision == s4wave_flowgraph.FlowgraphCaptureDecision_FLOWGRAPH_CAPTURE_DECISION_REUSE {
+			if existing == nil {
+				return nil, nil, errors.Errorf("capture step %q has no prior capture to reuse", nodeID)
+			}
+			reuseCaptures[nodeID] = true
+			continue
+		}
+		if targetNode.GetTypeId() != s4wave_flowgraph.StepNodeTypeID {
+			return nil, nil, errors.Errorf("cannot take a new capture for removed step %q", nodeID)
+		}
+		newCaptures[nodeID] = true
+	}
+	return newCaptures, reuseCaptures, nil
+}
+
+// mergedStepCapture returns the target capture declaration, falling back to
+// the pinned capture declaration when absent.
+func mergedStepCapture(pinned, target *s4wave_flowgraph.FlowgraphStep) *s4wave_flowgraph.FlowgraphCapture {
+	if target.IsCapture() {
+		return target.GetCapture().CloneVT()
+	}
+	if pinned.IsCapture() {
+		return pinned.GetCapture().CloneVT()
+	}
+	return nil
+}
+
+// existingCaptureForStep returns the latest recorded capture provenance for
+// nodeID from run.Captures or its activations, or nil when none exists.
+func existingCaptureForStep(run *s4wave_flowgraph.FlowgraphRun, nodeID string) *s4wave_flowgraph.FlowgraphCaptureRecord {
+	if rec := run.GetCaptures()[nodeID]; rec.IsRecorded() {
+		return rec
+	}
+	if settled := run.GetSettled()[nodeID]; settled.GetCapture().IsRecorded() {
+		return settled.GetCapture()
+	}
+	for _, act := range slices.Backward(run.GetActivations()) {
+		if act.GetNodeId() == nodeID && act.GetCapture().IsRecorded() {
+			return act.GetCapture()
+		}
+	}
+	return nil
+}
+
+// collectStaleDependents walks downstream Step connections from each capture
+// in newCaptures and returns each reachable dependent mapped to the sorted
+// capture Step node IDs that invalidated it.
+func collectStaleDependents(
+	targetGraph *s4wave_flowgraph.Flowgraph,
+	newCaptures map[string]bool,
+) map[string][]string {
+	// Walk outgoing Step connections from each active new capture.
+	if len(newCaptures) == 0 {
+		return nil
+	}
+	staleSets := make(map[string]map[string]bool)
+	for _, capID := range slices.Sorted(maps.Keys(newCaptures)) {
+		queue := []string{capID}
+		visited := map[string]bool{capID: true}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, conn := range outgoing(targetGraph, cur) {
+				nextID := conn.GetInputNode()
+				if visited[nextID] {
+					continue
+				}
+				visited[nextID] = true
+				if staleSets[nextID] == nil {
+					staleSets[nextID] = make(map[string]bool)
+				}
+				staleSets[nextID][capID] = true
+				queue = append(queue, nextID)
+			}
+		}
+	}
+	out := make(map[string][]string, len(staleSets))
+	for depID, sources := range staleSets {
+		out[depID] = slices.Sorted(maps.Keys(sources))
+	}
+	return out
+}
+
+// captureRetriggerArrivals returns the arrivals needed to re-trigger capture
+// Step nodeID on targetGraph: a start arrival when it has no connected inputs,
+// or the accepted cloned inputs of its latest activation otherwise.
+func captureRetriggerArrivals(
+	run *s4wave_flowgraph.FlowgraphRun,
+	targetGraph *s4wave_flowgraph.Flowgraph,
+	nodeID string,
+) []*s4wave_flowgraph.FlowgraphArrival {
+	if len(inputPorts(targetGraph, nodeID)) == 0 {
+		return []*s4wave_flowgraph.FlowgraphArrival{{NodeId: nodeID}}
+	}
+	for _, act := range slices.Backward(run.GetActivations()) {
+		if act.GetNodeId() != nodeID || len(act.GetInputs()) == 0 {
+			continue
+		}
+		var out []*s4wave_flowgraph.FlowgraphArrival
+		for _, in := range act.GetInputs() {
+			if accepts(targetGraph, in) {
+				out = append(out, in.CloneVT())
+			}
+		}
+		if len(out) != 0 {
+			return out
+		}
+	}
+	return nil
 }

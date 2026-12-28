@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
 	"github.com/s4wave/spacewave/db/world"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
 	cluster_controller "github.com/s4wave/spacewave/forge/cluster/controller"
@@ -58,11 +59,11 @@ type env struct {
 }
 
 // newEnv starts a testbed whose Cluster controller runs for the whole test.
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...world_testbed.Option) *env {
 	// Start the testbed.
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	t.Cleanup(cancel)
-	tb, err := testbed.Default(ctx)
+	tb, err := testbed.Default(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

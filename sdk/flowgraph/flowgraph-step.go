@@ -57,6 +57,22 @@ func (s *FlowgraphStep) IsEffectful() bool {
 	return s.EffectiveEffect() != nil
 }
 
+// IsCapture reports whether s takes a time-stamped capture from a source.
+func (s *FlowgraphStep) IsCapture() bool {
+	cap := s.GetCapture()
+	return cap.GetSource() != "" || cap.GetSummary() != ""
+}
+
+// IsActive reports whether p records an active owner-requested pause.
+func (p *FlowgraphRunPause) IsActive() bool {
+	return p.GetMode() != FlowgraphPauseMode_FLOWGRAPH_PAUSE_MODE_UNSPECIFIED
+}
+
+// IsRecorded reports whether r holds a recorded capture provenance entry.
+func (r *FlowgraphCaptureRecord) IsRecorded() bool {
+	return r.GetTaskKey() != "" || r.GetSource() != "" || r.GetOutputPort() != ""
+}
+
 // stepDeclaresSpendOutput reports whether s's Forge Target declares the
 // reserved spend output port.
 func stepDeclaresSpendOutput(s *FlowgraphStep) bool {

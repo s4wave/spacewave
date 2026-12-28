@@ -293,6 +293,7 @@ func newFlowgraphCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			buildFlowgraphConnectCommand(),
 			buildFlowgraphDisconnectCommand(),
 			buildFlowgraphHistoryCommand(),
+			buildFlowgraphRestoreCommand(),
 			buildFlowgraphUsesCommand(),
 			buildFlowgraphRunCommand(),
 			buildFlowgraphSplatCommand(),
@@ -510,6 +511,10 @@ type flowgraphNodeSetArgs struct {
 	effects cli.StringSlice
 	// effectSummary briefly describes what an effectful Step does externally.
 	effectSummary string
+	// captureSource identifies the source for a capture Step.
+	captureSource string
+	// captureSummary briefly describes what a capture Step collects.
+	captureSummary string
 	// keyed makes the Step hold one running activation per arrival key.
 	keyed bool
 	// reads makes the node's binding a read that holds nothing.
@@ -555,6 +560,8 @@ func (a *flowgraphNodeSetArgs) BuildFlags() []cli.Flag {
 		&cli.Uint64Flag{Name: "max-spend", Usage: "Step spend bound (zero is unlimited)", Destination: &a.maxSpend},
 		&cli.StringSliceFlag{Name: "effect", Usage: "mark Step side-effect kind: model, spend, external (repeatable)", Destination: &a.effects},
 		&cli.StringFlag{Name: "effect-summary", Usage: "describe what an effectful Step does externally", Destination: &a.effectSummary},
+		&cli.StringFlag{Name: "capture-source", Usage: "mark Step as a capture from this source", Destination: &a.captureSource},
+		&cli.StringFlag{Name: "capture-summary", Usage: "describe what a capture Step collects", Destination: &a.captureSummary},
 		&cli.BoolFlag{Name: "keyed", Usage: "Step holds one running activation per arrival key", Destination: &a.keyed},
 		&cli.StringFlag{Name: "subgraph", Usage: "run this Flowgraph object key as the Step, matching ports by name", Destination: &a.subgraph},
 		&cli.GenericFlag{Name: "need-label", Usage: "let a Device with this label key=value take the node (repeatable)", Value: &a.needLabels},
@@ -650,15 +657,24 @@ func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 			return nil, err
 		}
 		step.Effect = effect
+		if strings.TrimSpace(a.captureSource) != "" || strings.TrimSpace(a.captureSummary) != "" {
+			step.Capture = &flowgraph.FlowgraphCapture{
+				Source:  strings.TrimSpace(a.captureSource),
+				Summary: strings.TrimSpace(a.captureSummary),
+			}
+		}
 		node.StepPresence = &flowgraph.FlowgraphNode_Step{Step: step}
 	}
 
-	// Keyed delivery and effect declarations apply only to Steps.
+	// Keyed delivery, effect, and capture declarations apply only to Steps.
 	if a.keyed && a.typeID != flowgraph.StepNodeTypeID {
 		return nil, errors.New("--keyed requires --type step")
 	}
 	if (len(a.effects.Value()) != 0 || a.effectSummary != "") && a.typeID != flowgraph.StepNodeTypeID {
 		return nil, errors.New("--effect and --effect-summary require --type step")
+	}
+	if (strings.TrimSpace(a.captureSource) != "" || strings.TrimSpace(a.captureSummary) != "") && a.typeID != flowgraph.StepNodeTypeID {
+		return nil, errors.New("--capture-source and --capture-summary require --type step")
 	}
 	if a.subgraph != "" && (a.typeID != flowgraph.StepNodeTypeID || a.targetFile != "") {
 		return nil, errors.New("--subgraph requires --type step without --target-file")
@@ -847,6 +863,46 @@ func buildFlowgraphHistoryCommand() *cli.Command {
 				os.Stdout.WriteString("Older revisions are no longer in the Space changelog.\n")
 			}
 			return nil
+		},
+	}
+}
+
+// buildFlowgraphRestoreCommand builds the restore subcommand.
+func buildFlowgraphRestoreCommand() *cli.Command {
+	args := &flowgraphArgs{}
+	return &cli.Command{
+		Name:      "restore",
+		Usage:     "restore an earlier Flowgraph revision from the Space changelog as a new revision",
+		ArgsUsage: "<seqno>",
+		Flags:     append(args.BuildFlags(), args.expectRevisionFlag()),
+		Action: func(c *cli.Context) error {
+			// Parse the target changelog seqno from the first positional argument.
+			if c.NArg() != 1 {
+				return errors.New("restore requires <seqno> from flowgraph history")
+			}
+			seqno, err := strconv.ParseUint(strings.TrimSpace(c.Args().First()), 10, 64)
+			if err != nil || seqno == 0 {
+				return errors.Errorf("invalid changelog seqno %q", c.Args().First())
+			}
+
+			// Restore the selected revision through the Flowgraph Resource.
+			svc, key, cleanup, err := args.mountResource(c)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			resp, err := svc.RestoreFlowgraphRevision(c.Context, &flowgraph.RestoreFlowgraphRevisionRequest{
+				TargetSeqno:      seqno,
+				ExpectedRevision: args.expectRevision,
+			})
+			if err != nil {
+				return errors.Wrap(err, "restore flowgraph revision")
+			}
+			if err := args.writeSnapshot(key, resp.GetSnapshot()); err != nil || !resp.GetStale() {
+				return err
+			}
+			stale := &flowgraph.StaleRevisionError{Expected: args.expectRevision, Current: resp.GetSnapshot()}
+			return errors.Wrap(stale, "restore refused, showing the current flowgraph")
 		},
 	}
 }
